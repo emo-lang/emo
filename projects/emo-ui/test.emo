@@ -626,6 +626,49 @@ def order_checks() {
     ui.next_focus([], "a"))
 }
 
+// ---- Effects (step 99) ----------------------------------------------
+//
+// A subscription is a value; the manual clock records the set and
+// delivers a tag on demand.
+
+class EventLog {
+  def init() {
+    self.got = Box.new([])
+  }
+
+  def deliver(tag Int64, text String, key Int64) Void {
+    self.got.replace(self.got.read().append(tag))
+  }
+
+  def tags() Array[Int64] {
+    return self.got.read()
+  }
+}
+
+def effect_checks() {
+  const t = ui.every(7, 100)
+  check(t.kind() == ui.SubKind.timer && t.tag() == 7 && t.ms() == 100,
+    "every is a recurring timer with its tag and period")
+  check(ui.after(8, 10).kind() == ui.SubKind.once,
+    "after is a one-shot")
+  const f = ui.on_frame(9)
+  check(f.kind() == ui.SubKind.frame && f.ms() == 0,
+    "on_frame is a frame with no period of its own")
+  check(ui.on_channel(10).kind() == ui.SubKind.channel,
+    "on_channel is a live channel")
+
+  const clock = ui.ManualClock.new()
+  const log = EventLog.new()
+  clock.schedule([ui.every(1, 50), ui.after(2, 10), ui.on_frame(3)], log)
+  check(clock.count() == 3, "the manual clock holds the set")
+  check(clock.tags() == [1, 2, 3], "and its tags")
+  clock.fire(2)
+  check(log.tags() == [2], "fire delivers the tag to the sink")
+  clock.schedule([ui.every(4, 5)], log)
+  check(clock.count() == 1 && clock.tags() == [4],
+    "a new set replaces the old one whole")
+}
+
 // ---- The pointer (step 97) ------------------------------------------
 //
 // The registry's pointer slot, the factory's six values, and the loop
@@ -751,6 +794,7 @@ def pointer_checks() {
 scene_checks()
 focus_checks()
 order_checks()
+effect_checks()
 pointer_checks()
 payload_checks()
 tag_checks()

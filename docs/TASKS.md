@@ -5559,3 +5559,30 @@ byte-unchanged.
 - [x] **T98.8** — Docs and trackers: `docs/ui.md`,
       `docs/emo-ui-missing.md`, the plan and task trackers and their zh
       mirrors, and `CHECK.md`'s settle record.
+
+### Step 99 — Effects and subscriptions · `plan/step-99-effects.md`
+
+**Prereq:** step 98 (focus; the loop and the two sinks).
+**Done when:** a timer, a one-shot, a frame and a channel are values the
+loop schedules through a backend's clock; the manual clock steps a
+corpus on every target; and the existing goldens are byte-unchanged.
+
+- [x] **T99.1** — The vocabulary and the manual clock: `Sub`, the four
+      constructors, `Clock`, `ManualClock`, `NullClock`, and the
+      assertions for the set, `fire` and `tags`.
+- [ ] **T99.2** — The loop: the `subs`/`clock` slots on `App` and
+      `RawApp`, `reschedule` after every delivery, and the additive
+      `run_subs`/`run_subs_raw` entry points.
+- [ ] **T99.3** — The effects corpus: a counter advanced by a manual
+      timer, a one-shot and a frame, pinned on all five targets and
+      wired into the umbrella gate.
+- [ ] **T99.4** — The terminal and debug: the manual clock is the test
+      source; the terminal's scripted input keeps its place.
+- [ ] **T99.5** — The DOM: `clock_clear`, `clock_timer`, `clock_after`
+      and `clock_frame` in the browser host, a `DomClock`, and a
+      stub-page golden.
+- [ ] **T99.6** — AppKit: an `NSTimer` clock behind a `UiClock` class.
+- [ ] **T99.7** — GTK: a `g_timeout` clock behind the same class.
+- [ ] **T99.8** — Docs and trackers: `docs/ui.md`,
+      `docs/emo-ui-missing.md`, the plan and task trackers and their zh
+      mirrors, and `CHECK.md`'s settle record.

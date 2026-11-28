@@ -1039,6 +1039,118 @@ class PointerEvent {
   }
 }
 
+// ---- Effects and subscriptions (step 99) ----
+//
+// A loop whose `update` and `view` are pure cannot start anything by
+// itself: a tick, a frame, a message from a channel. A subscription is a
+// value — a kind, a registry tag and a period — and the loop hands the
+// current set to a backend's clock after every render. The tag is the
+// application's own message, exactly as a click's is; the clock delivers
+// it through the same sink.
+
+enum SubKind { timer, once, frame, channel }
+
+class Sub {
+  def init(kind SubKind, tag Int64, ms Int64) {
+    self.kind = kind
+    self.tag = tag
+    self.ms = ms
+  }
+
+  def kind() SubKind {
+    return self.kind
+  }
+
+  def tag() Int64 {
+    return self.tag
+  }
+
+  def ms() Int64 {
+    return self.ms
+  }
+}
+
+// A recurring timer: the tag every `ms` milliseconds.
+def every(tag Int64, ms Int64) Sub {
+  return Sub.new(kind: SubKind.timer, tag: tag, ms: ms)
+}
+
+// A one-shot: the tag once, after `ms`.
+def after(tag Int64, ms Int64) Sub {
+  return Sub.new(kind: SubKind.once, tag: tag, ms: ms)
+}
+
+// An animation frame: the tag on every frame the backend draws. The
+// period is the backend's; the model names only the delivery.
+def on_frame(tag Int64) Sub {
+  return Sub.new(kind: SubKind.frame, tag: tag, ms: 0)
+}
+
+// A live channel: the tag whenever the backend's source produces. The
+// transport is the backend's; the loop only knows the delivery.
+def on_channel(tag Int64) Sub {
+  return Sub.new(kind: SubKind.channel, tag: tag, ms: 0)
+}
+
+// The backend's clock. `schedule` replaces the active set whole: a
+// subscription the model no longer names stops because the set is
+// replaced, not diffed.
+interface Clock {
+  def schedule(subs Array[Sub], events Events) Void
+}
+
+// The clock before an application sets one: it schedules nothing.
+class NullClock {
+  def schedule(subs Array[Sub], events Events) Void {
+  }
+}
+
+def null_clock() Clock {
+  return NullClock.new()
+}
+
+// An `Events` that delivers to no one, for a clock before `schedule`.
+class NullEvents {
+  def deliver(tag Int64, text String, key Int64) Void {
+  }
+}
+
+def null_events() Events {
+  return NullEvents.new()
+}
+
+// The manual clock: it records the set and delivers a tag when a test
+// or a corpus asks, so an effect is pinned without wall time. A real
+// backend's clock is the toolkit's own (step 99's backends).
+class ManualClock {
+  def init() {
+    self.subs = Box.new([])
+    self.events = Box.new(null_events())
+  }
+
+  def schedule(subs Array[Sub], events Events) Void {
+    self.subs.replace(subs)
+    self.events.replace(events)
+  }
+
+  def fire(tag Int64) Void {
+    self.events.read().deliver(tag, "", 0)
+  }
+
+  def count() Int64 {
+    return self.subs.read().length()
+  }
+
+  def tags() Array[Int64] {
+    const out = ArrayBuilder.new()
+    const ss = self.subs.read()
+    for var i = 0; i < ss.length(); i = i + 1 {
+      out.push(ss[i].tag())
+    }
+    return out.to_array()
+  }
+}
+
 // The tag table: a tag is the index of the message it stands for, and
 // `on` hands back the tag a message already has. Stability is the point
 // of the dedup — a tree is rebuilt on every event, and a backend that saw

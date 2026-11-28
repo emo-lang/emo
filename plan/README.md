@@ -193,9 +193,13 @@ incrementally shippable steps — one file per step, executed in order.
   owns which field is focused (a value on the node), Tab and Shift-Tab
   are keys the core consumes and moves by, the focus order is the
   application's list, and a field's caret is steering a backend applies
-  on change. Step 99 gives the loop effects and
-  subscriptions — timers, animation frames and a live data channel —
-  and answers the two-event-loop question. Step 100 puts colour, type,
+  on change. Step 99 gives the loop effects and subscriptions: a
+  subscription is a value (timer, one-shot, frame, channel), a backend's
+  `Clock` schedules the current set and delivers its tags into the same
+  sink, `run_subs` re-schedules after every delivery, and a manual clock
+  steps a test or a corpus without wall time. The live channel's
+  transport stays the backend's, so the browser's network calls can land
+  later without touching the loop. Step 100 puts colour, type,
   borders and text measurement into style. Step 101 adds overlay
   layout, scroll viewports and split panes. Step 102 lands the widget
   vocabulary (tabs, dropdowns, virtualized tables, dialogs, menus,
@@ -315,5 +319,6 @@ incrementally shippable steps — one file per step, executed in order.
 | 96 | The drawing surface: `scene` and `ui.canvas` | landed 2026-11-28 — the shared vector-canvas contract becomes data: a `scene.Op` interface with `rect`, `line` and `text`, a `scene.Painter` interface with `paint` walking one scene, and `ui.canvas(ops, event, style)` as the core's ninth node. Every backend supplies a painter — SVG and terminal in pure Emo, AppKit over Core Graphics, GTK over cairo, the DOM over Canvas 2D, the framebuffer over its existing surface — so one scene value renders a candlestick chart everywhere. The text legs (debug, SSR, terminal) are byte-identical on all five hosted targets; the raster legs pin their own digests, because antialiasing is not portable. The scene is plain coordinates, three ops and an alpha channel; circle/polygon, transforms and dashes wait for named triggers. No new syntax and no new marshaling tier (`plan/step-96-scene-canvas.md`) |
 | 97 | The pointer: a second sink, local coordinates, hover, drag, wheel | landed 2026-11-28 — `Pointer.point(tag, code, x, y, dx, dy)` as the seam's second single-method interface (kind and mods packed into `code`), `Backend.mount`'s third parameter, and `Registry.on_pointer`'s name-keyed factory. Kinds and modifier bits are the core's vocabulary (the keys' shape); the canvas node's `event` is the target and coordinates are local to its frame. AppKit, GTK and the DOM take the point from the widget under the pointer, the framebuffer scans its frames, and the debug and terminal backends step one by hand or from a script. A pointer tag and a click tag refuse each other's sink. Focus is step 98, deliberately not folded in (`plan/step-97-pointer.md`) |
 | 98 | Focus: application-owned identity, Tab traversal, the caret | landed 2026-11-28 — focus is application state, not a toolkit fact: the model names the focused field, `ui.focused_input(value, event, caret, style)` marks it, and a backend mirrors the decision to its toolkit (`makeFirstResponder`, `grab_focus`, `focus()`). `key_shift_tab` joins `key_tab`, a backend forwards both on the focused field's tag and consumes the toolkit's own traversal, and `ui.next_focus`/`prev_focus` move through the application's list with wrapping. A caret is steering applied only when the value changed, so typing is not reset; reading the native caret back waits for an editor that needs it. The terminal and framebuffer have no first responder and say so; SSR renders `autofocus` (`plan/step-98-focus.md`) |
+| 99 | Effects and subscriptions: a clock, timers, frames, a channel | planned — a subscription is a value (`timer`, `once`, `frame`, `channel`) carrying a registry tag and a period; `Clock.schedule(subs, events)` is the backend's one method (browser timers and `requestAnimationFrame`, `NSTimer`, `g_timeout`), and a `ManualClock` records the set and fires a tag on demand. `ui.run_subs`/`run_subs_raw` add the `subs` function and the clock without changing `run`, the loop re-schedules after every delivery so a model that drops a sub stops it, and a timer tick is the application's own message. The channel's transport is the backend's, named as a later rung (`plan/step-99-effects.md`) |
 
 The deep-C-FFI assessment (`plan/hosted-native-ffi.md`) precedes step 23; it is a design record, not a numbered step.
