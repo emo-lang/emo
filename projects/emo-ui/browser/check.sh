@@ -193,6 +193,29 @@ expect 0 "the pointer golden's page run exits 0" "$rc"
 expect_same_file "$P/expected.txt" "$POUT/run.txt" \
   "and prints the pointer messages"
 
+# --- the focus golden (step 98) ----------------------------------------
+#
+# Two fields; Tab moves the model's focus, and the page's own focus
+# follows. The stub page records the `focus` call and `--draw` prints it.
+
+FG=$PWD/focus
+FGOUT=$PWD/.emo-build/check/focus
+mkdir -p "$FGOUT"
+
+( cd "$FG" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target browser -o \
+    "$FGOUT/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+expect 0 "the focus golden builds for browser" "$rc"
+: >"$FGOUT/run.txt"
+if [ "$rc" = 0 ]; then
+  perl -e 'alarm 30; exec @ARGV' node page.mjs "$FGOUT/out.js" "0^9" --draw \
+    >"$FGOUT/run.txt" 2>"$FGOUT/run.err" && rc=0 || rc=$?
+else
+  rc=99
+fi
+expect 0 "the focus golden's page run exits 0" "$rc"
+expect_same_file "$FG/expected.txt" "$FGOUT/run.txt" \
+  "and records the focus move"
+
 # --- the backend's own golden: the page read back ------------------------
 #
 # `retained/` drives the backend by hand — one `mount`, then a `patch` a

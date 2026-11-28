@@ -86,6 +86,12 @@ function element(tagName) {
     getContext(kind) {
       return kind === "2d" ? canvasContext() : null;
     },
+    focus() {
+      record("focus " + (el.name || ""));
+    },
+    setSelectionRange(at, to) {
+      record("select " + (el.name || "") + " " + at + " " + to);
+    },
     children: [],
     parentNode: null,
     textContent: "",
@@ -199,8 +205,10 @@ await import(pathToFileURL(resolve(bundle)).href);
 await tick();
 
 // The core's key vocabulary, for the steps that press a key.
-const keyNumbers = { Enter: 10, Escape: 27 };
-const keyNames = { 10: "Enter", 27: "Escape" };
+const keyNumbers = { Enter: 10, Escape: 27, Tab: 9 };
+// 1017 is Shift-Tab: the same DOM key with the shift held, which is what
+// the host maps onto the core's key.
+const keyNames = { 10: "Enter", 27: "Escape", 9: "Tab", 1017: "Tab" };
 
 // A step is a tag to click, `tag=text` to type into the field carrying
 // that tag, or `tag^key` to press a key on it: the field's `keydown`
@@ -260,7 +268,7 @@ for (const step of script.split(",").filter((s) => s.length > 0)) {
       process.exit(1);
     }
     for (const fn of target.listeners.keydown ?? []) {
-      fn({ key: name });
+      fn({ key: name, shiftKey: key === 1017, preventDefault() {} });
     }
     await tick();
     continue;
@@ -283,6 +291,10 @@ for (const step of script.split(",").filter((s) => s.length > 0)) {
   }
   await tick();
 }
+
+// One more turn for a deferred focus or selection the last step
+// scheduled, so the record is complete before it is printed.
+await tick();
 
 // The canvas golden reads the recorded 2D calls instead of a page.
 if (process.argv[4] === "--draw") {

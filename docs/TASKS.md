@@ -5553,7 +5553,7 @@ byte-unchanged.
       backend applying focus and caret on change.
 - [x] **T98.6** — GTK: `ui_focus` and `ui_set_selection`, the key
       controller's Tab/ISO_Left_Tab, and the backend applying both.
-- [ ] **T98.7** — The DOM: `dom_focus` and `dom_set_selection`, the
+- [x] **T98.7** — The DOM: `dom_focus` and `dom_set_selection`, the
       keydown Tab/Shift-Tab with `preventDefault`, a stub page that
       records both, and a focus golden.
 - [ ] **T98.8** — Docs and trackers: `docs/ui.md`,

@@ -177,6 +177,7 @@ class Dom {
   def update(el Int64, p ui.Patch) {
     const n = p.node()
     self.paint(el, n)
+    self.focus_field(el, n, p.old())
     const before = p.old()
     case before {
       (R.error, _) then { }
@@ -403,11 +404,43 @@ class Dom {
     apply_styles(h, self.kind_of(n), n.style())
   }
 
+  // The field's focus and caret (step 98), applied only when they
+  // changed: a kept field's typing is never reset, and a page's focus
+  // is not fought on the next frame. A new element applies both.
+  def focus_field(el Int64, n ui.Node, old (R, ui.Node)) {
+    if n.is(ui.TextInput) {
+      var focus = n.focused()
+      var caret = n.caret()
+      case old {
+        (R.error, _) then { }
+        (R.ok, was) then {
+          if was.is(ui.TextInput) {
+            if was.focused() {
+              focus = false
+            }
+            if was.caret() == caret {
+              caret = 0 - 1
+            }
+          }
+        }
+      }
+      if focus {
+        emo.dom_focus(el)
+      }
+      if caret >= 0 {
+        emo.dom_set_selection(el, caret)
+      }
+    }
+  }
+
   // A node's element with everything below it: a first render's whole
   // work, and what a new or replaced slot still costs.
   def build(n ui.Node) Int64 {
     const h = self.make(n)
     self.paint(h, n)
+    // The element is focused only once it is in the document; the host
+    // defers the call a turn for exactly that reason.
+    self.focus_field(h, n, (R.error, n))
     if n.is(ui.Button) {
       emo.dom_connect(h, "click", n.event())
     }

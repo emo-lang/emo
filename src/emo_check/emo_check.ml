@@ -1406,6 +1406,21 @@ let runtime_impl_bindings =
         depth = 0;
         span = Emo_support.Span.zero;
       } );
+    (* The focus half (step 98): the page's focus and a field's caret. *)
+    ( "dom_focus",
+      {
+        vtype = FuncType ([ ("node", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "dom_set_selection",
+      {
+        vtype = FuncType ([ ("node", Int64); ("caret", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
     ( "dom_value",
       {
         vtype = FuncType ([ ("node", Int64) ], String);

@@ -148,8 +148,16 @@ function domClear(handle: any): void {
 function domConnect(handle: any, event: any, tag: any): void {
   domNode(handle).addEventListener(String(event), (e: any) => {
     if (String(event) === "keydown") {
-      const key = domKeyNumber(e && e.key ? String(e.key) : "");
+      const key = domKeyNumber(
+        e && e.key ? String(e.key) : "",
+        !!(e && e.shiftKey)
+      );
       if (key !== 0n) {
+        // The application's focus move (step 98): the page's own Tab
+        // traversal is consumed so the focus moves once.
+        if (e && typeof e.preventDefault === "function") {
+          e.preventDefault();
+        }
         domDeliver(BigInt(tag), "", key);
       }
       return;
@@ -160,9 +168,10 @@ function domConnect(handle: any, event: any, tag: any): void {
 }
 
 // The core's key vocabulary, for the keys a page hands over.
-function domKeyNumber(key: string): bigint {
+function domKeyNumber(key: string, shift: boolean): bigint {
   if (key === "Enter") return 10n;
   if (key === "Escape") return 27n;
+  if (key === "Tab") return shift ? 1017n : 9n;
   return 0n;
 }
 
@@ -392,6 +401,36 @@ function domConnectPoint(handle: any, tag: any): void {
   listen("mouseleave", 6n, false);
 }
 
+// ---- the focus half (step 98) ----
+//
+// The page's focus and a field's caret. Both are deferred one turn: a
+// build hands an element over before its parent attaches it, and an
+// element takes the focus only once it is in the document.
+
+function domFocus(handle: any): void {
+  const node = domNode(handle);
+  setTimeout(() => {
+    try {
+      node.focus();
+    } catch (e) {
+      console.error(e);
+    }
+  }, 0);
+}
+
+function domSetSelection(handle: any, caret: any): void {
+  const node = domNode(handle);
+  const at = num(caret);
+  setTimeout(() => {
+    if (typeof node.setSelectionRange !== "function") {
+      return;
+    }
+    const len = String(node.value ?? "").length;
+    const p = at < 0 ? 0 : at > len ? len : at;
+    node.setSelectionRange(p, p);
+  }, 0);
+}
+
 function browserRuntimeImpl(name: string, args: any[]): any {
   switch (name) {
     case "time_now_ms":
@@ -439,6 +478,10 @@ function browserRuntimeImpl(name: string, args: any[]): any {
       return domSetPointSink(args[0]);
     case "dom_connect_point":
       return domConnectPoint(args[0], args[1]);
+    case "dom_focus":
+      return domFocus(args[0]);
+    case "dom_set_selection":
+      return domSetSelection(args[0], args[1]);
     case "dom_title":
       return domSetTitle(args[0]);
     case "dom_viewport":
