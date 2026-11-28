@@ -347,6 +347,40 @@ for t in ocaml c typescript wasm beam; do
     "the focus's bytes on $t are the interpreter's"
 done
 
+# --- the effects corpus: one clock, every target (step 99) ---------------
+#
+# A manual clock steps a timer, a frame and a one-shot; the subscription
+# set is pinned after each delivery, so a model that drops one stops it.
+
+EC=$PWD/effects_corpus
+ECG=$PWD/.emo-build/check/effects
+mkdir -p "$ECG"
+
+( cd "$EC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$ECG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the effects corpus runs on the interpreter" "$rc"
+expect_same_file "$EC/expected.txt" "$ECG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$ECG/$t"
+  ( cd "$EC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$ECG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the effects corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$ECG/$t/out" >"$ECG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$ECG/$t/out.ts" >"$ECG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$ECG/$t/out.wasm" \
+                  >"$ECG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$ECG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$ECG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the effects corpus exits 0 on $t" "$rc"
+  expect_same_file "$EC/expected.txt" "$ECG/$t.txt" \
+    "the effects' bytes on $t are the interpreter's"
+done
+
 # --- the diff's two refusals --------------------------------------------
 #
 # Both are raises — an uncaught exception ends the program — so each is

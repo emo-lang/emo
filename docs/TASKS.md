@@ -5573,7 +5573,7 @@ corpus on every target; and the existing goldens are byte-unchanged.
 - [x] **T99.2** — The loop: the `subs`/`clock` slots on `App` and
       `RawApp`, `reschedule` after every delivery, and the additive
       `run_subs`/`run_subs_raw` entry points.
-- [ ] **T99.3** — The effects corpus: a counter advanced by a manual
+- [x] **T99.3** — The effects corpus: a counter advanced by a manual
       timer, a one-shot and a frame, pinned on all five targets and
       wired into the umbrella gate.
 - [ ] **T99.4** — The terminal and debug: the manual clock is the test

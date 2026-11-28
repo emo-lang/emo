@@ -699,9 +699,10 @@ def e_view(reg ui.Registry, m EModel) ui.Node {
   return ui.text("${m.count()}", ui.style())
 }
 
-def e_subs(m EModel) Array[ui.Sub] {
+def e_subs(reg ui.Registry, m EModel) Array[ui.Sub] {
+  const tag = reg.on(Tick.new())
   if m.count() < 2 {
-    return [ui.every(0, 10)]
+    return [ui.every(tag, 10)]
   }
   return []
 }

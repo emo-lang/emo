@@ -1152,8 +1152,10 @@ class ManualClock {
 }
 
 // A loop without effects schedules nothing: the default `subs` a plain
-// `run` carries.
-def no_subs(model Block) Array[Sub] {
+// `run` carries. `subs` takes the registry as `view` does, so an
+// application can name its messages with `reg.on` instead of hardcoding
+// the tags.
+def no_subs(reg Registry, model Block) Array[Sub] {
   return []
 }
 
@@ -1349,7 +1351,8 @@ class App {
   // every delivery: the set is replaced whole, so a subscription the
   // model no longer names stops.
   def reschedule() Void {
-    self.clock.read().schedule(self.subs_fn.read()(self.model.read()), self)
+    self.clock.read().schedule(self.subs_fn.read()(self.registry,
+      self.model.read()), self)
   }
 
   // One event, start to finish: the delivery becomes its message — a
@@ -1445,7 +1448,8 @@ class RawApp {
   }
 
   def reschedule() Void {
-    self.clock.read().schedule(self.subs_fn.read()(self.model.read()), self)
+    self.clock.read().schedule(self.subs_fn.read()(self.registry,
+      self.model.read()), self)
   }
 
   def deliver(tag Int64, text String, key Int64) Void {
