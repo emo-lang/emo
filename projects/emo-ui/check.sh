@@ -312,6 +312,41 @@ for t in ocaml c typescript wasm beam; do
     "the pointer's bytes on $t are the interpreter's"
 done
 
+# --- the focus corpus: one move, every target (step 98) ------------------
+#
+# Two fields whose focus Tab and Shift-Tab move by the application's
+# order, stepped on the reference backend: the same transitions on every
+# hosted target.
+
+FC=$PWD/focus_corpus
+FCG=$PWD/.emo-build/check/focus
+mkdir -p "$FCG"
+
+( cd "$FC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$FCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the focus corpus runs on the interpreter" "$rc"
+expect_same_file "$FC/expected.txt" "$FCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$FCG/$t"
+  ( cd "$FC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$FCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the focus corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$FCG/$t/out" >"$FCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$FCG/$t/out.ts" >"$FCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$FCG/$t/out.wasm" \
+                  >"$FCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$FCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$FCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the focus corpus exits 0 on $t" "$rc"
+  expect_same_file "$FC/expected.txt" "$FCG/$t.txt" \
+    "the focus's bytes on $t are the interpreter's"
+done
+
 # --- the diff's two refusals --------------------------------------------
 #
 # Both are raises — an uncaught exception ends the program — so each is

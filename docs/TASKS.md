@@ -5544,7 +5544,7 @@ byte-unchanged.
       `keyed`'s copy, and the debug suffix only when focused.
 - [x] **T98.2** — The order helpers: `next_focus`/`prev_focus` with
       wrapping and an unknown current name; core assertions.
-- [ ] **T98.3** — The loop test: a two-field app whose Tab moves the
+- [x] **T98.3** — The loop test: a two-field app whose Tab moves the
       focus, stepped through the debug backend and pinned.
 - [ ] **T98.4** — The terminal and SSR: the scripted Tab step; a
       focused field renders `autofocus`.

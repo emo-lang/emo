@@ -1,0 +1,107 @@
+// The focus corpus (step 98): two fields whose focus Tab and Shift-Tab
+// move through the application's order, stepped on the reference
+// backend and pinned byte for byte on every hosted target.
+//
+// The application owns the state: `update` moves the focus with
+// `next_focus`/`prev_focus`, and the next render marks the field with
+// `focused_input`. A backend gives its toolkit the focus; here the
+// debug form is what the bytes show.
+
+class Tab {
+}
+
+class BackTab {
+}
+
+class Type {
+  def init(text String) {
+    self.text = text
+  }
+
+  def text() String {
+    return self.text
+  }
+}
+
+class Model {
+  def init(focus String, text String) {
+    self.focus = focus
+    self.text = text
+  }
+
+  def focus() String {
+    return self.focus
+  }
+
+  def text() String {
+    return self.text
+  }
+}
+
+def names() Array[String] {
+  return ["a", "b"]
+}
+
+def update(msg Block, m Model) Model {
+  if msg.is(Tab) {
+    const next = Model.new(focus: ui.next_focus(names(), m.focus()),
+      text: m.text())
+    println("focus ${next.focus()}")
+    return next
+  }
+  if msg.is(BackTab) {
+    const next = Model.new(focus: ui.prev_focus(names(), m.focus()),
+      text: m.text())
+    println("focus ${next.focus()}")
+    return next
+  }
+  if msg.is(Type) {
+    return Model.new(focus: m.focus(), text: msg.text())
+  }
+  return m
+}
+
+// One field's factory: Tab and Shift-Tab become the moves, anything else
+// is typed text.
+def message(t String, k Int64) Block {
+  if k == ui.key_tab() {
+    return Tab.new()
+  }
+  if k == ui.key_shift_tab() {
+    return BackTab.new()
+  }
+  return Type.new(text: t)
+}
+
+def field(name String, tag Int64, on Bool) ui.Node {
+  const value = "value-" + name
+  if on {
+    return ui.focused_input(value, tag, 0 - 1, ui.style())
+  }
+  return ui.text_input(value, tag, ui.style())
+}
+
+def view(reg ui.Registry, m Model) ui.Node {
+  const a = reg.on_input("a", -> (t String, k Int64) {
+    return message(t, k)
+  })
+  const b = reg.on_input("b", -> (t String, k Int64) {
+    return message(t, k)
+  })
+  return ui.column([
+    field("a", a, m.focus() == "a"),
+    field("b", b, m.focus() == "b")
+  ], ui.style())
+}
+
+def main() {
+  const be = ui.debug.Debug.new()
+  ui.run(view, update, Model.new(focus: "a", text: ""), be)
+  // Tag 0 is field "a", tag 1 is field "b" — the registration order in
+  // `view`. Tab on a, Shift-Tab on b.
+  be.deliver_key(0, ui.key_tab())
+  be.deliver_key(1, ui.key_shift_tab())
+  println("frames ${be.log().length()}")
+}
+
+main()
