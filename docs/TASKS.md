@@ -5556,6 +5556,6 @@ byte-unchanged.
 - [x] **T98.7** — The DOM: `dom_focus` and `dom_set_selection`, the
       keydown Tab/Shift-Tab with `preventDefault`, a stub page that
       records both, and a focus golden.
-- [ ] **T98.8** — Docs and trackers: `docs/ui.md`,
+- [x] **T98.8** — Docs and trackers: `docs/ui.md`,
       `docs/emo-ui-missing.md`, the plan and task trackers and their zh
       mirrors, and `CHECK.md`'s settle record.

@@ -3,7 +3,9 @@
 **Milestone:** M45 — EmoUI v2: the interactive surface · **Prereq:**
 step 97 (the pointer and the seam's second sink) · **Related:**
 `docs/emo-ui.md` (Layer 5), `docs/emo-ui-missing.md` (§1),
-`projects/emo-ui/` · **Status:** planned.
+`projects/emo-ui/` · **Status:** landed (2026-11-28) — T98.1–T98.8. The pure paths (corpus,
+debug, SSR, terminal) and the browser golden run; AppKit and GTK compile
+with the focus verbs and their window legs run on their hosts.
 
 ## Why this step exists
 

@@ -82,16 +82,26 @@ on all five targets. The vocabulary is deliberately three ops: a circle, a
 polygon, a transform and a dash each wait for a named trigger.
 
 The **pointer** (step 97) is the seam's second single-method sink:
-`Pointer.point(tag, kind, x, y, dx, dy, mods)` and `mount`'s third
-parameter, with the kind and the four modifier bits as the core's own
-vocabulary. A canvas's `event` is the target, and the point is local to
+`Pointer.point(tag, code, x, y, dx, dy)` and `mount`'s third parameter,
+with the kind and the four modifier bits packed into one `code` — the
+core's own vocabulary, in one integer because the metal's dynamic call
+caps at eight arguments including the receiver. A canvas's `event` is the target, and the point is local to
 that canvas's frame — AppKit, GTK and the DOM take it from the widget
 under the pointer, the framebuffer scans its canvas frames, and the debug
 and terminal backends step one by hand or from a script. The application
 registers `reg.on_pointer(name, make)` once per canvas; the factory takes
 one `PointerEvent`, because six scalars would meet the `c` target's
 four-argument dynamic-call limit. Hover, drag and wheel are what a chart
-needs; focus (step 98) and a scroll viewport are still open.
+needs.
+
+**Focus** (step 98) is the application's: the model names the focused
+field, `ui.focused_input(value, event, caret, style)` marks it, and the
+order is the application's own list (`ui.next_focus`/`prev_focus`).
+`key_tab` and `key_shift_tab` are keys a backend consumes and hands over;
+a backend mirrors the decision to its toolkit (`makeFirstResponder`,
+`grab_focus`, `focus()`) and applies the caret only when it changed.
+Reading the toolkit's focus or the native caret back, and a scroll
+viewport, are still open.
 
 A tree is rebuilt on every event, and `ui.diff` (2026-11-24) is how a backend
 that keeps its widgets knows which old node each new one continues: it lays the

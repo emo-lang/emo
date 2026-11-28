@@ -34,6 +34,8 @@ def text(body String, style Style) Node
 def marked_text(body String, start Int64, len Int64, style Style) Node
 def button(label String, event Int64, style Style) Node
 def text_input(value String, event Int64, style Style) Node
+def focused_input(value String, event Int64, caret Int64,
+                  style Style) Node
 def image(src String, style Style) Node
 def spacer(style Style) Node
 def canvas(ops Array[scene.Op], event Int64, style Style) Node
@@ -193,7 +195,53 @@ takes **one** value because the `c` target's dynamic call carries at
 most four arguments, and six scalars would leak that limit into the
 language's surface. A pointer tag and a click tag refuse each other's
 sink — `deliver` on a canvas raises, and `point` on a click tag raises.
-Focus is not part of this: it is the next input round (step 98).
+Focus is its own round below.
+
+## Focus
+
+The toolkit used to own the keyboard: a field held the typing because
+AppKit, GTK or the page said so, and the application could not ask which
+control had it. Focus is **application state** now (step 98) — the model
+names the focused field, and a backend mirrors the decision.
+
+```emo
+def focused_input(value String, event Int64, caret Int64,
+                  style Style) Node
+
+// TextInput's accessors
+def focused() Bool
+def caret() Int64          // a byte offset, or -1 to leave it alone
+
+def key_shift_tab() Int64  // 1017; key_tab() is 9
+
+def next_focus(names Array[String], current String) String
+def prev_focus(names Array[String], current String) String
+```
+
+`text_input` is the simple field (`focused = false`, `caret = -1`);
+`focused_input` marks the one the application wants focused. The focus
+order is the application's own list — `update` receives no tree, and the
+application already knows its fields; `next_focus`/`prev_focus` wrap and
+start at the near end when the current name is stale.
+
+Tab and Shift-Tab are keys. A backend forwards both on the focused
+field's tag and **consumes its toolkit's traversal**, so the focus moves
+once, by the application's rule.
+
+| Backend | Focus and caret |
+|---|---|
+| `ui_macos` | `makeFirstResponder`, `setSelectedRange`; the field delegate's `doCommandBySelector:` for Tab/Shift-Tab |
+| `ui_gtk` | `gtk_widget_grab_focus`, `gtk_editable_select_region`; the key controller's Tab/ISO_Left_Tab |
+| `ui_browser` | `focus()`, `setSelectionRange()` (deferred a turn, so the element is attached); `keydown` with `preventDefault` |
+| `ui_ssr` | `autofocus` on the focused field; a page can honor that and nothing else |
+| `ui_tui`, `ui_fb` | no first responder: the model is accepted, the Tab key comes from the script or the raw loop |
+
+A backend applies focus and a caret **only when they changed** from the
+tree it last painted, so a kept field's typing is never reset and a
+click that moves the focus is not fought on the next frame. Reading the
+native caret and selection back is not modeled in v1 — `caret` steers,
+it does not report; an editor that needs the read-back decides the
+payload.
 
 ## Styles
 

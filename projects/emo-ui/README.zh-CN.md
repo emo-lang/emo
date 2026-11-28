@@ -34,7 +34,9 @@ def inbox(users Array[User]) ui.Node {
 
 **画布**(step 96)承载的是一幅绘制，而不是子节点：`scene` 模块是带 alpha 的颜色上的三个操作——填充 `rect`、描边 `line`，以及落在笔位上的 `text`——`scene.paint` 把它们一次性走查进一个 `Painter`，每个后端各提供一个实现。`ui_ssr` 输出内联 `<svg>`，终端画单元格，帧缓冲画自己的表面，AppKit 用 Core Graphics 画进位图，GTK 用 cairo 画进 image surface，DOM 经 `cv_*` host 调用画 Canvas 2D。场景是值，因为闭包过不了 FFI，也因为值可以被 diff 与固定；坐标系是节点自己的 frame，从数据到像素的映射留在应用里。场景的文本与 SVG 在每个宿主 target 上逐字节一致；光栅化后的像素不一致，所以每个光栅后端各自固定自己的摘要。`chart_corpus/` 是证明——一个 K 线场景由一个函数构建，经 debug 与 SVG 两个 painter 渲染，在五个 target 上全部固定。词汇刻意只有三个操作：circle、polygon、transform 与 dash 各自等待一个命名的触发点。
 
-**指针**(step 97)是 seam 的第二个单方法 sink：`Pointer.point(tag, kind, x, y, dx, dy, mods)` 与 `mount` 的第三个参数，kind 与四个修饰位都是核心自己的词汇。canvas 的 `event` 就是目标，坐标局部于该 canvas 的 frame——AppKit、GTK 与 DOM 从指针下的控件直接取得，帧缓冲扫描自己的 canvas frame，debug 与终端后端手动或按脚本步进。应用为每个 canvas 注册一次 `reg.on_pointer(name, make)`;工厂接收一个 `PointerEvent`，因为六个标量会撞上 `c` target 动态调用最多四个参数的上限。悬停、拖拽与滚轮是图表需要的;focus(step 98)与滚动视口仍未完成。
+**指针**(step 97)是 seam 的第二个单方法 sink：`Pointer.point(tag, code, x, y, dx, dy)` 与 `mount` 的第三个参数，kind 与四个修饰位打包进一个 `code`——核心自己的词汇，之所以是一个整数，是因为金属的动态调用含 receiver 最多八个参数。canvas 的 `event` 就是目标，坐标局部于该 canvas 的 frame——AppKit、GTK 与 DOM 从指针下的控件直接取得，帧缓冲扫描自己的 canvas frame，debug 与终端后端手动或按脚本步进。应用为每个 canvas 注册一次 `reg.on_pointer(name, make)`;工厂接收一个 `PointerEvent`，因为六个标量会撞上 `c` target 动态调用最多四个参数的上限。悬停、拖拽与滚轮是图表需要的。
+
+**focus**(step 98)属于应用：模型命名当前聚焦的字段，`ui.focused_input(value, event, caret, style)` 标记它，顺序是应用自己的列表(`ui.next_focus`/`prev_focus`)。`key_tab` 与 `key_shift_tab` 是后端消费并转交的按键;后端把决定镜像给工具包(`makeFirstResponder`、`grab_focus`、`focus()`)，并且只在 caret 变化时应用它。读回工具包的 focus 或原生 caret，以及滚动视口，仍未完成。
 
 树在每个事件后都会重建，`ui.diff`(2026-11-24)就是保留控件的后端用来判断「新树的每个节点续接的是旧树的哪一个」的办法：它把旧树与新树对照，为新树的每个槽位交回一个 `Patch`。身份是位置加种类——不带 key 的子节点续接旧列表里在无 key 兄弟中占同一位置的那个，前提是两者节点类相同——而 `ui.keyed(key, node)` 为会重排、新到达或离开的子节点用 key 取代位置。换了类的槽位是替换而不是续接;同一个节点下两个子节点用同一个 key 会报错。`debug.diff_text` 把一份 diff 渲染成文本，于是 `golden/` 像钉住树那样，在每个 target 上钉住匹配。包参考见 [`docs/ui.md`](docs/ui.md)。
 

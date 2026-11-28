@@ -85,26 +85,22 @@ no event, so it was read-only on every backend: `ui_ssr` emitted
 a label. No application could take a line of typed text through the
 core, on any platform.
 
-**Keyboard and focus.** *The keys half landed 2026-11-28, the same day
-(`feat/emo-ui`): an event is `deliver(tag, text, key)`, a field registers
-one `on_input` tag for both its text and its keys, and the backend
-forwards what its toolkit does not consume — Enter everywhere a field
-owns a key, Escape on GTK and the DOM — to the focused field's tag.
-Focus itself stays toolkit-internal, decided: routing keys needs the
-focused widget and the toolkit knows it; the focus *model* — events,
-steering, the caret an application can see, Tab traversal in the core —
-is the next input-model round, and until it lands the application still
-cannot ask which control has the keyboard.* Through the rest of the
-core's seam the only event any backend delivers is a button's click — the three that keep their widgets connect
-exactly that one (`projects/emo-ui/macos/shim.m`,
-`projects/emo-ui/gtk/shim.c`, `projects/emo-ui/browser/ui_browser.emo`'s
-`dom_connect`) — or, on the terminal, a scripted list. Real keys and real
-pointer positions arrive only where the desktop project decodes them
-itself, the framebuffer's seat and the Wayland client's `LiveInput`, and
-reach `update` through the raw loop as integers the application interprets.
-There is no focus in the core: no focused node, no focus order, no Tab
-traversal, and no way for an application to ask which control has the
-keyboard.
+**Keyboard and focus.** *Landed: the keys 2026-11-28 and the focus model
+the same day (step 98).* An event is `deliver(tag, text, key)`, a field
+registers one `on_input` tag for both its text and its keys, and a
+backend forwards what its toolkit does not consume — Enter everywhere a
+field owns a key, Escape on GTK and the DOM. Focus is application state
+now: the model names the focused field, `focused_input` marks it, the
+order is the application's own list (`next_focus`/`prev_focus`), and Tab
+and Shift-Tab are keys (`key_tab`, `key_shift_tab`) the backend consumes
+and the application moves by. A field's `caret` is steering a backend
+applies only when it changed; reading the toolkit's focus or the native
+caret back is not modeled — a click message is how the application
+learns the former, and the latter waits for an editor. Through the rest
+of the seam a backend delivers a button's click, a field's text and
+keys, a canvas's point and a field's focus; real keys and pointer
+positions still reach the framebuffer and Wayland seats through the raw
+loop.
 
 **Pointer and scrolling.** *The pointer half landed 2026-11-28 (step 97):
 `Pointer.point(tag, kind, x, y, dx, dy, mods)`, local to a canvas's
@@ -306,13 +302,12 @@ so a loop that takes one payload takes every message as a class instance
 and the raw loop refuses a payload of either kind, because its message
 is the tag itself. The shape is in [`emo-ui.md`](emo-ui.md), Layer 5.
 
-What the decision carried is the text and the key. After it, in the
-order the dependencies allow: the focus model (events, steering, the
-caret — the keys' routing already rides the toolkit's); pointer, scroll,
-resize; a `Style` that can say a color; the effect model, with the
-two-event-loop question it has always been; and only then a wider widget
-vocabulary — widgets are cheap to add once input and style can serve
-them.
+What the decision carried is the text and the key. The pointer and the
+focus model have landed (steps 97 and 98); what remains, in the order the
+dependencies allow: effects and subscriptions, with the two-event-loop
+question they have always had; a `Style` that can say a colour; scrolling
+as a viewport and overlay layout; and only then a wider widget vocabulary
+— widgets are cheap once input and style can serve them.
 
 **The drawing surface landed 2026-11-28 (M45, step 96).** The canvas gap
 §3 names is closed at the portable level: a `Canvas` node carries a
@@ -352,7 +347,19 @@ framebuffer's walk fills a canvas hit table beside its buttons'; the
 debug and terminal backends step one by hand or from a script. The
 proof corpus (`projects/emo-ui/pointer_corpus/`) pins the same
 transitions on all five hosted targets, and the browser pointer golden
-pins the six events through the stub page. What it does not close:
-focus (step 98 — identity, Tab traversal, the caret), scrolling as a
-viewport, context menus, and the native window runs, which happen on
-their hosts.
+pins the six events through the stub page. What it did not close then:
+focus (landed in step 98), scrolling as a viewport, context menus, and
+the native window runs, which happen on their hosts.
+
+**Focus landed 2026-11-28 (M45, step 98).** Focus is application state,
+not a toolkit fact: the model names the focused field, `focused_input`
+marks it, the order is the application's own list (`next_focus`/
+`prev_focus` wrap), and Tab and Shift-Tab are keys the backend consumes
+and the application moves by. A field's `caret` is steering a backend
+applies when it changed; AppKit, GTK and the DOM mirror the decision
+(`makeFirstResponder`, `grab_focus`, `focus()`), SSR renders
+`autofocus`, and the terminal and framebuffer have no first responder and
+say so. What it does not close: reading the toolkit's focus or the native
+caret back (a click message carries the former; the latter waits for an
+editor), a focusable control that is not a field, and accessibility's
+focus order.

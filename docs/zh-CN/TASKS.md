@@ -2646,7 +2646,7 @@ EmoUI 已经证明一棵控件树能在所有后端渲染，但它从未被要�
 **前置：** step 96(canvas 携带事件 tag 与 frame)。
 **完成标准：** 指针事件以应用自己的消息到达，坐标局部于接收它的 canvas;悬停、拖拽与滚轮在拥有设备的每个后端上可用;click tag 与 pointer tag 互相拒绝对方的 sink;既有金标逐字节不变。
 
-- [x] **T97.1** — 词汇与 sink：`ui.Pointer` 的 `point(tag, kind, x, y, dx, dy, mods)`、六种 kind(`move`/`down`/`up`/`wheel`/`enter`/`leave`)、四个修饰位、`Backend.mount` 的第三个参数，以及 `App`/`RawApp` 实现 `point`。
+- [x] **T97.1** — 词汇与 sink：`ui.Pointer` 的 `point(tag, code, x, y, dx, dy)`(kind 与 mods 打包进 `code`)、六种 kind(`move`/`down`/`up`/`wheel`/`enter`/`leave`)、四个修饰位、`Backend.mount` 的第三个参数，以及 `App`/`RawApp` 实现 `point`。
 - [x] **T97.2** — 注册表：`on_pointer(name, make)` 与 `message_for_pointer`、指针槽位数组，以及两个跨 sink 拒绝。
 - [x] **T97.3** — debug 后端：存下指针 sink 并提供手动的 `point(...)`;核心测试补工厂、tag 稳定性与拒绝的断言。
 - [x] **T97.4** — 终端：`Step` 增加指针字段(kind 0 = 普通事件)，`point_step` 构造指针步，`run` 路由到正确的 sink;加脚本测试。
@@ -2655,3 +2655,17 @@ EmoUI 已经证明一棵控件树能在所有后端渲染，但它从未被要�
 - [x] **T97.7** — GTK：同样的 tag 动词与 drawing area 上的 motion/click/scroll 控制器;`ui_run` 的第二个 sink。
 - [x] **T97.8** — DOM：浏览器 host 的 `dom_point_sink` 与 `dom_connect_point`，后端为 canvas 安装监听并给出局部坐标，以及存根页面金标。
 - [x] **T97.9** — 文档与追踪：`docs/ui.md`、`docs/emo-ui-missing.md`、计划与任务追踪及其中文镜像，以及 `CHECK.md` 的 settle 记录。
+
+### Step 98 — focus · `plan/step-98-focus.md`
+
+**前置：** step 97(指针与 seam 的第二个 sink)。
+**完成标准：** 焦点归属由应用决定;Tab 与 Shift-Tab 按应用的顺序移动它;聚焦字段的 caret 是后端在变化时应用的 steer;既有金标逐字节不变。
+
+- [x] **T98.1** — 节点与词汇：`TextInput` 的 `focused` 与 `caret`、`focused_input`、`key_shift_tab`、`keyed` 的拷贝，以及只在聚焦时出现的 debug 后缀。
+- [x] **T98.2** — 顺序助手：`next_focus`/`prev_focus` 的环绕与未知当前名;核心断言。
+- [x] **T98.3** — 循环测试：两个字段、Tab 移动焦点的应用，经 debug 后端步进并固定。
+- [x] **T98.4** — 终端与 SSR：脚本化 Tab 步;聚焦字段渲染 `autofocus`。
+- [x] **T98.5** — AppKit：`ui_focus` 与 `ui_set_selection`、delegate 的 `doCommandBySelector:` 处理 Tab/Shift-Tab，后端在变化时应用 focus 与 caret。
+- [x] **T98.6** — GTK：`ui_focus` 与 `ui_set_selection`、key controller 的 Tab/ISO_Left_Tab，后端应用两者。
+- [x] **T98.7** — DOM：`dom_focus` 与 `dom_set_selection`、keydown 的 Tab/Shift-Tab 与 `preventDefault`、记录两者的存根页面，以及 focus 金标。
+- [x] **T98.8** — 文档与追踪：`docs/ui.md`、`docs/emo-ui-missing.md`、计划与任务追踪及其中文镜像，以及 `CHECK.md` 的 settle 记录。
