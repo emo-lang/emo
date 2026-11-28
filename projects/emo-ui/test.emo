@@ -669,6 +669,76 @@ def effect_checks() {
     "a new set replaces the old one whole")
 }
 
+// ---- The loop's effects (step 99) ------------------------------------
+//
+// A manual clock steps the tagged and the raw loops: the model's own
+// subscription set is what the clock holds after every delivery.
+
+class Tick {
+}
+
+class EModel {
+  def init(count Int64) {
+    self.count = count
+  }
+
+  def count() Int64 {
+    return self.count
+  }
+}
+
+def e_update(msg Block, m EModel) EModel {
+  if msg.is(Tick) {
+    return EModel.new(count: m.count() + 1)
+  }
+  return m
+}
+
+def e_view(reg ui.Registry, m EModel) ui.Node {
+  const tag = reg.on(Tick.new())
+  return ui.text("${m.count()}", ui.style())
+}
+
+def e_subs(m EModel) Array[ui.Sub] {
+  if m.count() < 2 {
+    return [ui.every(0, 10)]
+  }
+  return []
+}
+
+def r_update(tag Int64, m EModel) EModel {
+  if tag == 0 {
+    return EModel.new(count: m.count() + 1)
+  }
+  return m
+}
+
+def r_view(reg ui.Registry, m EModel) ui.Node {
+  return ui.text("${m.count()}", ui.style())
+}
+
+def effects_loop_checks() {
+  const be = debug.Debug.new()
+  const clock = ui.ManualClock.new()
+  ui.run_subs(e_view, e_update, e_subs, EModel.new(count: 0), be, clock)
+  check(clock.count() == 1, "the loop schedules the initial model's set")
+  check(clock.tags() == [0], "and the tag is the application's message")
+  clock.fire(0)
+  check(clock.count() == 1, "a tick reschedules the set it still wants")
+  clock.fire(0)
+  check(clock.count() == 0, "and a set the model drops stops")
+  check(be.log().length() == 3, "each tick is one patch")
+
+  const be2 = debug.Debug.new()
+  const clock2 = ui.ManualClock.new()
+  ui.run_subs_raw(r_view, r_update, e_subs, EModel.new(count: 0), be2,
+    clock2)
+  check(clock2.count() == 1, "the raw loop schedules too")
+  clock2.fire(0)
+  clock2.fire(0)
+  check(clock2.count() == 0, "and its ticks are the tags themselves")
+}
+
 // ---- The pointer (step 97) ------------------------------------------
 //
 // The registry's pointer slot, the factory's six values, and the loop
@@ -795,6 +865,7 @@ scene_checks()
 focus_checks()
 order_checks()
 effect_checks()
+effects_loop_checks()
 pointer_checks()
 payload_checks()
 tag_checks()

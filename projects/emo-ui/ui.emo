@@ -1151,6 +1151,12 @@ class ManualClock {
   }
 }
 
+// A loop without effects schedules nothing: the default `subs` a plain
+// `run` carries.
+def no_subs(model Block) Array[Sub] {
+  return []
+}
+
 // The tag table: a tag is the index of the message it stands for, and
 // `on` hands back the tag a message already has. Stability is the point
 // of the dedup — a tree is rebuilt on every event, and a backend that saw
@@ -1325,6 +1331,25 @@ class App {
     self.backend = backend
     self.registry = Registry.new()
     self.current = Box.new(view(self.registry, model))
+    // Effects (step 99): a plain `run` schedules nothing; `run_subs`
+    // sets both before the loop runs.
+    self.subs_fn = Box.new(no_subs)
+    self.clock = Box.new(null_clock())
+  }
+
+  // Give the loop its subscriptions and its clock, and schedule the
+  // current model's set. Called once by `run_subs` after the mount.
+  def effects(subs Block, clock Clock) Void {
+    self.subs_fn.replace(subs)
+    self.clock.replace(clock)
+    self.reschedule()
+  }
+
+  // Hand the current model's subscriptions to the clock. Called after
+  // every delivery: the set is replaced whole, so a subscription the
+  // model no longer names stops.
+  def reschedule() Void {
+    self.clock.read().schedule(self.subs_fn.read()(self.model.read()), self)
   }
 
   // One event, start to finish: the delivery becomes its message — a
@@ -1345,6 +1370,7 @@ class App {
     const tree = self.view_fn.read()(self.registry, next)
     self.backend.patch(self.current.read(), tree)
     self.current.replace(tree)
+    self.reschedule()
   }
 
   // A pointer event, the same step through a canvas's factory. Nothing
@@ -1358,6 +1384,7 @@ class App {
     const tree = self.view_fn.read()(self.registry, next)
     self.backend.patch(self.current.read(), tree)
     self.current.replace(tree)
+    self.reschedule()
   }
 
   def root() Node {
@@ -1374,6 +1401,18 @@ def run(view Block, update Block, model Block, backend Backend) Void {
   // The same object is both sinks: `Events` and `Pointer` are two
   // single-method interfaces, and the App implements both.
   backend.mount(app.root(), app, app)
+  backend.run()
+}
+
+// The loop with effects (step 99): `subs` names the subscriptions the
+// current model wants, and `clock` schedules them after every delivery.
+// The mount paints first, then the initial set is scheduled.
+def run_subs(view Block, update Block, subs Block, model Block,
+             backend Backend, clock Clock) Void {
+  const app = App.new(view: view, update: update, model: model,
+    backend: backend)
+  backend.mount(app.root(), app, app)
+  app.effects(subs, clock)
   backend.run()
 }
 
@@ -1395,6 +1434,18 @@ class RawApp {
     self.backend = backend
     self.registry = Registry.new()
     self.current = Box.new(view(self.registry, model))
+    self.subs_fn = Box.new(no_subs)
+    self.clock = Box.new(null_clock())
+  }
+
+  def effects(subs Block, clock Clock) Void {
+    self.subs_fn.replace(subs)
+    self.clock.replace(clock)
+    self.reschedule()
+  }
+
+  def reschedule() Void {
+    self.clock.read().schedule(self.subs_fn.read()(self.model.read()), self)
   }
 
   def deliver(tag Int64, text String, key Int64) Void {
@@ -1411,6 +1462,7 @@ class RawApp {
     const tree = self.view_fn.read()(self.registry, next)
     self.backend.patch(self.current.read(), tree)
     self.current.replace(tree)
+    self.reschedule()
   }
 
   // The raw loop's messages are tags, and a pointer carries six values
@@ -1433,6 +1485,17 @@ def run_raw(view Block, update Block, model Block, backend Backend) Void {
   const app = RawApp.new(view: view, update: update, model: model,
     backend: backend)
   backend.mount(app.root(), app, app)
+  backend.run()
+}
+
+// The raw loop with effects; its messages are the tags themselves, so a
+// timer tick is the tag with nothing to turn.
+def run_subs_raw(view Block, update Block, subs Block, model Block,
+                 backend Backend, clock Clock) Void {
+  const app = RawApp.new(view: view, update: update, model: model,
+    backend: backend)
+  backend.mount(app.root(), app, app)
+  app.effects(subs, clock)
   backend.run()
 }
 

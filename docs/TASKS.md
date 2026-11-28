@@ -5570,7 +5570,7 @@ corpus on every target; and the existing goldens are byte-unchanged.
 - [x] **T99.1** — The vocabulary and the manual clock: `Sub`, the four
       constructors, `Clock`, `ManualClock`, `NullClock`, and the
       assertions for the set, `fire` and `tags`.
-- [ ] **T99.2** — The loop: the `subs`/`clock` slots on `App` and
+- [x] **T99.2** — The loop: the `subs`/`clock` slots on `App` and
       `RawApp`, `reschedule` after every delivery, and the additive
       `run_subs`/`run_subs_raw` entry points.
 - [ ] **T99.3** — The effects corpus: a counter advanced by a manual
