@@ -5576,7 +5576,7 @@ corpus on every target; and the existing goldens are byte-unchanged.
 - [x] **T99.3** — The effects corpus: a counter advanced by a manual
       timer, a one-shot and a frame, pinned on all five targets and
       wired into the umbrella gate.
-- [ ] **T99.4** — The terminal and debug: the manual clock is the test
+- [x] **T99.4** — The terminal and debug: the manual clock is the test
       source; the terminal's scripted input keeps its place.
 - [ ] **T99.5** — The DOM: `clock_clear`, `clock_timer`, `clock_after`
       and `clock_frame` in the browser host, a `DomClock`, and a

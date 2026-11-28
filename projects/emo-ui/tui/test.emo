@@ -182,6 +182,51 @@ def tab_run_check() {
   check(rec.got() == "5 9", "a scripted Tab reaches the sink as a key")
 }
 
+// A manual clock with the terminal backend: the script owns the person's
+// events and the clock owns time; the loop schedules the model's set
+// after every delivery (step 99).
+class CTick {
+}
+
+class CModel {
+  def init(count Int64) {
+    self.count = count
+  }
+
+  def count() Int64 {
+    return self.count
+  }
+}
+
+def c_update(msg Block, m CModel) CModel {
+  if msg.is(CTick) {
+    return CModel.new(count: m.count() + 1)
+  }
+  return m
+}
+
+def c_view(reg ui.Registry, m CModel) ui.Node {
+  const tag = reg.on(CTick.new())
+  return ui.text("${m.count()}", ui.style())
+}
+
+def c_subs(reg ui.Registry, m CModel) Array[ui.Sub] {
+  const tag = reg.on(CTick.new())
+  if m.count() < 1 {
+    return [ui.every(tag, 10)]
+  }
+  return []
+}
+
+def clock_run_check() {
+  const clock = ui.ManualClock.new()
+  const be = ui_tui.backend(width: 10, height: 3, input: ui_tui.steps([]))
+  ui.run_subs(c_view, c_update, c_subs, CModel.new(count: 0), be, clock)
+  check(clock.count() == 1, "the terminal schedules the model's set")
+  clock.fire(0)
+  check(clock.count() == 0, "and a tick goes through its loop")
+}
+
 def layout_checks() {
   assert_rows([
     "      ",
@@ -255,3 +300,4 @@ def layout_checks() {
 layout_checks()
 script_checks()
 tab_run_check()
+clock_run_check()
