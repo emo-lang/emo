@@ -5542,7 +5542,7 @@ byte-unchanged.
 - [x] **T98.1** — The node and the vocabulary: `TextInput`'s
       `focused` and `caret`, `focused_input`, `key_shift_tab`,
       `keyed`'s copy, and the debug suffix only when focused.
-- [ ] **T98.2** — The order helpers: `next_focus`/`prev_focus` with
+- [x] **T98.2** — The order helpers: `next_focus`/`prev_focus` with
       wrapping and an unknown current name; core assertions.
 - [ ] **T98.3** — The loop test: a two-field app whose Tab moves the
       focus, stepped through the debug backend and pinned.

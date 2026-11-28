@@ -608,6 +608,24 @@ def focus_checks() {
     "the debug form says a focused field and its caret")
 }
 
+// The order helpers wrap, and a current name the list does not hold
+// starts at its near end.
+def order_checks() {
+  const names = ["a", "b", "c"]
+  assert_same("b", "next_focus moves forward", ui.next_focus(names, "a"))
+  assert_same("a", "next_focus wraps at the end", ui.next_focus(names, "c"))
+  assert_same("a", "an unknown current starts at the first",
+    ui.next_focus(names, "zzz"))
+  assert_same("a", "prev_focus moves back",
+    ui.prev_focus(names, "b"))
+  assert_same("c", "prev_focus wraps at the front",
+    ui.prev_focus(names, "a"))
+  assert_same("c", "an unknown current starts at the last",
+    ui.prev_focus(names, "zzz"))
+  assert_same("a", "an empty order keeps the current name",
+    ui.next_focus([], "a"))
+}
+
 // ---- The pointer (step 97) ------------------------------------------
 //
 // The registry's pointer slot, the factory's six values, and the loop
@@ -732,6 +750,7 @@ def pointer_checks() {
 
 scene_checks()
 focus_checks()
+order_checks()
 pointer_checks()
 payload_checks()
 tag_checks()
