@@ -5551,7 +5551,7 @@ byte-unchanged.
 - [x] **T98.5** — AppKit: `ui_focus` and `ui_set_selection`, the
       delegate's `doCommandBySelector:` for Tab/Shift-Tab, and the
       backend applying focus and caret on change.
-- [ ] **T98.6** — GTK: `ui_focus` and `ui_set_selection`, the key
+- [x] **T98.6** — GTK: `ui_focus` and `ui_set_selection`, the key
       controller's Tab/ISO_Left_Tab, and the backend applying both.
 - [ ] **T98.7** — The DOM: `dom_focus` and `dom_set_selection`, the
       keydown Tab/Shift-Tab with `preventDefault`, a stub page that

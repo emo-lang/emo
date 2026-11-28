@@ -351,6 +351,27 @@ void ui_canvas_flush(int64_t child) {
   gtk_widget_queue_draw(widget);
 }
 
+// The application's focus decision (step 98): the field takes the
+// keyboard, and its caret is placed after.
+void ui_focus(int64_t child) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  gtk_widget_grab_focus(widget);
+}
+
+void ui_set_selection(int64_t child, int64_t caret) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  if (!GTK_IS_ENTRY(widget)) {
+    return;
+  }
+  const char *text = gtk_editable_get_text(GTK_EDITABLE(widget));
+  int len = (int)strlen(text);
+  int at = caret < 0 ? 0 : (int)caret;
+  if (at > len) {
+    at = len;
+  }
+  gtk_editable_select_region(GTK_EDITABLE(widget), at, at);
+}
+
 // Place a widget at a frame: one already on the canvas moves, and a new
 // one is put there.
 void ui_place(int64_t child, double x, double y, double w, double h) {
@@ -433,6 +454,12 @@ static gboolean emo_entry_key(GtkEventControllerKey *controller,
     key = 10;
   } else if (keyval == GDK_KEY_Escape) {
     key = 27;
+  } else if (keyval == GDK_KEY_Tab || keyval == GDK_KEY_KP_Tab) {
+    // The application's focus move (step 98): consumed, so GTK's own
+    // traversal never moves it twice.
+    key = 9;
+  } else if (keyval == GDK_KEY_ISO_Left_Tab) {
+    key = 1017;
   } else {
     return FALSE;
   }

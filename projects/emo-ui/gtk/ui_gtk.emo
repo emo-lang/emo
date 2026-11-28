@@ -44,6 +44,11 @@ foreign def ui_canvas_flush(child Int64) Void = "ui_canvas_flush"
 // The tag a canvas delivers its pointer events on (step 97).
 foreign def ui_canvas_tag(child Int64, tag Int64) Void = "ui_canvas_tag"
 
+// Focus and the caret (step 98): the application's decision, given to
+// the toolkit.
+foreign def ui_focus(child Int64) Void = "ui_focus"
+foreign def ui_set_selection(child Int64, caret Int64) Void = "ui_set_selection"
+
 // The scene painter over the canvas verbs. The enums have no foreign
 // form, so their members cross as numbers — the same codes every
 // backend's painter uses.
@@ -210,6 +215,33 @@ class Gtk {
         ui_canvas_flush(handle)
       }
       ui_place(handle, d.x(), d.y(), d.w(), d.h())
+      // The field's focus and caret are the application's (step 98),
+      // applied only when they changed, so a kept field's typing is not
+      // reset; a new widget applies both.
+      const n = f.slot().node()
+      if n.is(ui.TextInput) {
+        var apply_focus = n.focused()
+        var apply_caret = n.caret() >= 0
+        case f.slot().old() {
+          (R.error, _) then { }
+          (R.ok, old) then {
+            if old.is(ui.TextInput) {
+              if old.focused() {
+                apply_focus = false
+              }
+              if old.caret() == n.caret() {
+                apply_caret = false
+              }
+            }
+          }
+        }
+        if apply_focus {
+          ui_focus(handle)
+        }
+        if apply_caret {
+          ui_set_selection(handle, n.caret())
+        }
+      }
       next_slots.push(f.slot().path())
       next_widgets.push(handle)
     }
