@@ -575,6 +575,39 @@ def scene_checks() {
   check(p.calls()[2] == "text hi", "and a text reaches text")
 }
 
+// ---- Focus (step 98) ------------------------------------------------
+//
+// The field's focus and caret are values on the node; the debug form
+// says so only when they are set.
+
+def focus_checks() {
+  const f = ui.focused_input("draft", 7, 3, ui.style())
+  check(f.is(ui.TextInput), "a focused input is a text input")
+  if f.is(ui.TextInput) {
+    check(f.focused() && f.caret() == 3,
+      "focused_input sets the flag and the caret")
+  } else {
+    check(false, "focused_input sets the flag and the caret")
+  }
+  const p = ui.text_input("draft", 7, ui.style())
+  if p.is(ui.TextInput) {
+    check(!p.focused() && p.caret() == 0 - 1,
+      "text_input carries neither focus nor a caret")
+  } else {
+    check(false, "text_input carries neither focus nor a caret")
+  }
+  const k = ui.keyed("row-1", f)
+  if k.is(ui.TextInput) {
+    check(k.focused() && k.caret() == 3 && ui.key_of(k) == "row-1",
+      "keyed keeps the focus, the caret and the key")
+  } else {
+    check(false, "keyed keeps the focus, the caret and the key")
+  }
+  const text = debug.render(ui.column([f], ui.style()))
+  check(contains(text, "focus caret=3"),
+    "the debug form says a focused field and its caret")
+}
+
 // ---- The pointer (step 97) ------------------------------------------
 //
 // The registry's pointer slot, the factory's six values, and the loop
@@ -698,6 +731,7 @@ def pointer_checks() {
 }
 
 scene_checks()
+focus_checks()
 pointer_checks()
 payload_checks()
 tag_checks()

@@ -5539,7 +5539,7 @@ Shift-Tab move it by the application's order; a focused field's caret is
 steering a backend applies on change; and the existing goldens are
 byte-unchanged.
 
-- [ ] **T98.1** — The node and the vocabulary: `TextInput`'s
+- [x] **T98.1** — The node and the vocabulary: `TextInput`'s
       `focused` and `caret`, `focused_input`, `key_shift_tab`,
       `keyed`'s copy, and the debug suffix only when focused.
 - [ ] **T98.2** — The order helpers: `next_focus`/`prev_focus` with
