@@ -46,6 +46,11 @@ foreign def ui_canvas_flush(child Int64) Void = "ui_canvas_flush"
 // canvas re-registers it every frame.
 foreign def ui_canvas_tag(child Int64, tag Int64) Void = "ui_canvas_tag"
 
+// Focus and the caret (step 98). The application owns which field holds
+// the keyboard; these two verbs give the toolkit the decision.
+foreign def ui_focus(child Int64) Void = "ui_focus"
+foreign def ui_set_selection(child Int64, caret Int64) Void = "ui_set_selection"
+
 // The scene painter over the canvas verbs. The enums have no foreign
 // form, so their members cross as numbers — the same codes the browser
 // host takes.
@@ -212,6 +217,34 @@ class Mac {
         ui_canvas_flush(handle)
       }
       ui_place(handle, d.x(), d.y(), d.w(), d.h())
+      // The field's focus and caret are the application's (step 98):
+      // give the toolkit the decision when it changed, so a kept field's
+      // typing is never reset and a click that moves the focus is not
+      // fought on the next frame. A new widget applies both.
+      const n = f.slot().node()
+      if n.is(ui.TextInput) {
+        var apply_focus = n.focused()
+        var apply_caret = n.caret() >= 0
+        case f.slot().old() {
+          (R.error, _) then { }
+          (R.ok, old) then {
+            if old.is(ui.TextInput) {
+              if old.focused() {
+                apply_focus = false
+              }
+              if old.caret() == n.caret() {
+                apply_caret = false
+              }
+            }
+          }
+        }
+        if apply_focus {
+          ui_focus(handle)
+        }
+        if apply_caret {
+          ui_set_selection(handle, n.caret())
+        }
+      }
       next_slots.push(f.slot().path())
       next_widgets.push(handle)
     }

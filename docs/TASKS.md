@@ -5548,7 +5548,7 @@ byte-unchanged.
       focus, stepped through the debug backend and pinned.
 - [x] **T98.4** — The terminal and SSR: the scripted Tab step; a
       focused field renders `autofocus`.
-- [ ] **T98.5** — AppKit: `ui_focus` and `ui_set_selection`, the
+- [x] **T98.5** — AppKit: `ui_focus` and `ui_set_selection`, the
       delegate's `doCommandBySelector:` for Tab/Shift-Tab, and the
       backend applying focus and caret on change.
 - [ ] **T98.6** — GTK: `ui_focus` and `ui_set_selection`, the key

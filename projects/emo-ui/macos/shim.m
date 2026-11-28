@@ -424,6 +424,35 @@ void ui_connect(int64_t child, int64_t tag) {
   }
 }
 
+// The application's focus decision (step 98): the field becomes the
+// first responder, and its caret is placed after the focus so the field
+// editor exists.
+void ui_focus(int64_t child) {
+  @autoreleasepool {
+    NSView *view = handle_to_id(child);
+    [g_window makeFirstResponder:view];
+  }
+}
+
+void ui_set_selection(int64_t child, int64_t caret) {
+  @autoreleasepool {
+    id view = handle_to_id(child);
+    if (![view isKindOfClass:[NSTextField class]]) {
+      return;
+    }
+    NSTextField *field = (NSTextField *)view;
+    NSInteger len = (NSInteger)field.stringValue.length;
+    NSInteger at = caret < 0 ? 0 : (NSInteger)caret;
+    if (at > len) {
+      at = len;
+    }
+    NSText *editor = [field currentEditor];
+    if (editor != nil) {
+      [editor setSelectedRange:NSMakeRange(at, 0)];
+    }
+  }
+}
+
 int64_t ui_root(void) { return id_to_handle(g_window.contentView); }
 
 // ---- The event loop -----------------------------------------------------
@@ -444,6 +473,28 @@ int64_t ui_root(void) { return id_to_handle(g_window.contentView); }
   if (g_sink != NULL) {
     g_sink((int64_t)sender.tag, "", 10, g_sink_data);
   }
+}
+
+// Tab and Shift-Tab are the application's focus move (step 98): the
+// toolkit's own traversal is consumed, and the key rides the field's tag
+// like Enter's.
+- (BOOL)control:(NSControl *)control
+       textView:(NSTextView *)textView
+    doCommandBySelector:(SEL)selector {
+  (void)textView;
+  if (selector == @selector(insertTab:)) {
+    if (g_sink != NULL) {
+      g_sink((int64_t)control.tag, "", 9, g_sink_data);
+    }
+    return YES;
+  }
+  if (selector == @selector(insertBacktab:)) {
+    if (g_sink != NULL) {
+      g_sink((int64_t)control.tag, "", 1017, g_sink_data);
+    }
+    return YES;
+  }
+  return NO;
 }
 
 // A field's typed text: the tag is whatever the frame gave the field
