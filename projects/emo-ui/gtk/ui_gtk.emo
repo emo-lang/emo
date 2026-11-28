@@ -23,8 +23,69 @@ foreign def ui_place(child Int64, x Float64, y Float64, w Float64, h Float64) Vo
 foreign def ui_remove(child Int64) Void = "ui_remove"
 foreign def ui_connect(child Int64, tag Int64) Void = "ui_connect"
 foreign def ui_root() Int64 = "ui_root"
-foreign def ui_run(events ui.Events) Void = "ui_run"
+foreign def ui_run(events ui.Events, pointer ui.Pointer) Void = "ui_run"
 foreign def ui_autotest_arm(script String) Void = "ui_autotest_arm"
+
+// The canvas verbs (step 96). Colours cross as four channels, and the
+// anchor and weight as the scene enums' numbers, because neither an
+// enum nor a class is in the foreign tier. The drawing area paints from
+// a cairo image surface the verbs draw into; `ui_canvas_flush` queues
+// the redraw.
+foreign def ui_canvas_make(w Float64, h Float64) Int64 = "ui_canvas_make"
+foreign def ui_canvas_clear(child Int64) Void = "ui_canvas_clear"
+foreign def ui_canvas_rect(child Int64, x Float64, y Float64, w Float64,
+  h Float64, r Int64, g Int64, b Int64, a Int64) Void = "ui_canvas_rect"
+foreign def ui_canvas_line(child Int64, x1 Float64, y1 Float64, x2 Float64,
+  y2 Float64, width Float64, r Int64, g Int64, b Int64, a Int64) Void = "ui_canvas_line"
+foreign def ui_canvas_text(child Int64, x Float64, y Float64, body String,
+  size Float64, anchor Int64, weight Int64, r Int64, g Int64, b Int64,
+  a Int64) Void = "ui_canvas_text"
+foreign def ui_canvas_flush(child Int64) Void = "ui_canvas_flush"
+// The tag a canvas delivers its pointer events on (step 97).
+foreign def ui_canvas_tag(child Int64, tag Int64) Void = "ui_canvas_tag"
+
+// The scene painter over the canvas verbs. The enums have no foreign
+// form, so their members cross as numbers — the same codes every
+// backend's painter uses.
+def anchor_code(a ui.scene.Anchor) Int64 {
+  case a {
+    ui.scene.Anchor.start then { return 0 }
+    ui.scene.Anchor.middle then { return 1 }
+    ui.scene.Anchor.end then { return 2 }
+  }
+}
+
+def weight_code(w ui.scene.Weight) Int64 {
+  case w {
+    ui.scene.Weight.regular then { return 0 }
+    ui.scene.Weight.bold then { return 1 }
+  }
+}
+
+class CanvasPainter {
+  def init(h Int64) {
+    self.h = h
+  }
+
+  def rect(x Float64, y Float64, w Float64, h Float64,
+           fill ui.scene.Color) Void {
+    ui_canvas_rect(self.h, x, y, w, h, fill.r(), fill.g(), fill.b(),
+      fill.a())
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke ui.scene.Color) Void {
+    ui_canvas_line(self.h, x1, y1, x2, y2, width, stroke.r(), stroke.g(),
+      stroke.b(), stroke.a())
+  }
+
+  def text(x Float64, y Float64, body String, size Float64,
+           anchor ui.scene.Anchor, weight ui.scene.Weight,
+           fill ui.scene.Color) Void {
+    ui_canvas_text(self.h, x, y, body, size, anchor_code(anchor),
+      weight_code(weight), fill.r(), fill.g(), fill.b(), fill.a())
+  }
+}
 
 // The sink before `mount`. A backend is built before the loop hands it
 // the application, and a `Box` is typed by what it is born holding, so
@@ -37,6 +98,16 @@ class Unmounted {
 
 def unmounted() ui.Events {
   return Unmounted.new()
+}
+
+class UnmountedPointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+  }
+}
+
+def unmounted_pointer() ui.Pointer {
+  return UnmountedPointer.new()
 }
 
 // Whether a handle is among the ones a frame keeps.
@@ -71,12 +142,14 @@ class Gtk {
     self.height = height
     self.script = script
     self.sink = Box.new(unmounted())
+    self.pointer_sink = Box.new(unmounted_pointer())
     self.slots = Box.new([])
     self.widgets = Box.new([])
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.sink.replace(events)
+    self.pointer_sink.replace(pointer)
     ui_window_make(self.title, self.width, self.height)
     self.paint(ui.fresh(root))
   }
@@ -114,14 +187,27 @@ class Gtk {
       if handle < 0 {
         handle = self.make(d)
       } else {
-        // A kept field's text is written back only where it differs from
-        // the model's — the keystrokes typed since the last frame stay
-        // (the comparison is the shim's, in `ui_set_text`). The tag a
-        // control raises is refreshed whatever it is.
-        ui_set_text(handle, d.text())
-        if d.kind() == box.Kind.button || d.kind() == box.Kind.input {
-          ui_connect(handle, d.event())
+        if d.kind() == box.Kind.canvas {
+          // A canvas repaints whole: a display list has no widget
+          // identity below it, so the surface is cleared and the scene
+          // drawn again.
+          ui_canvas_clear(handle)
+        } else {
+          // A kept field's text is written back only where it differs
+          // from the model's — the keystrokes typed since the last frame
+          // stay (the comparison is the shim's, in `ui_set_text`). The
+          // tag a control raises is refreshed whatever it is.
+          ui_set_text(handle, d.text())
+          if d.kind() == box.Kind.button || d.kind() == box.Kind.input {
+            ui_connect(handle, d.event())
+          }
         }
+      }
+      if d.kind() == box.Kind.canvas {
+        const painter = CanvasPainter.new(h: handle)
+        ui.scene.paint(d.ops(), painter)
+        ui_canvas_tag(handle, d.event())
+        ui_canvas_flush(handle)
       }
       ui_place(handle, d.x(), d.y(), d.w(), d.h())
       next_slots.push(f.slot().path())
@@ -148,6 +234,9 @@ class Gtk {
   }
 
   def make(d box.Draw) Int64 {
+    if d.kind() == box.Kind.canvas {
+      return ui_canvas_make(d.w(), d.h())
+    }
     if d.kind() == box.Kind.button {
       const handle = ui_button_make(d.text())
       ui_connect(handle, d.event())
@@ -163,7 +252,7 @@ class Gtk {
 
   def run() {
     ui_autotest_arm(self.script)
-    ui_run(self.sink.read())
+    ui_run(self.sink.read(), self.pointer_sink.read())
   }
 }
 

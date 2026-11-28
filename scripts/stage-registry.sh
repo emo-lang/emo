@@ -48,7 +48,7 @@ put() {
 }
 
 mkfamily emo/ui
-put "$UI" emo/ui package.emo ui.emo debug.emo
+put "$UI" emo/ui package.emo ui.emo scene.emo debug.emo
 mkfamily emo/ui_tui
 put "$UI/tui" emo/ui_tui package.emo ui_tui.emo
 mkfamily emo/ui_ssr

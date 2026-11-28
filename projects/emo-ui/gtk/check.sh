@@ -83,7 +83,7 @@ expect_same_file() {
 # The directory is named for the sources' content, so a run can never
 # serve a module the package no longer has. `shim.c` is part of the
 # digest too: the c target keys native sources by content.
-sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
+sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/scene.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
 csum=$(cat "$UP/corpus/package.emo" "$UP/corpus/main.emo" | cksum | awk '{print $1}')
 msum=$(cat package.emo ui_gtk.emo box.emo shim.c | cksum | awk '{print $1}')
 REG=$PWD/.emo-build/registry-$sum-$csum-$msum

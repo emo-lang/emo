@@ -84,8 +84,17 @@ def head(n ui.Node) String {
       + brief(n.style()) + "\n"
   }
   if n.is(ui.TextInput) {
-    return "Input \"" + n.value() + "\" #" + n.event().to_string() + " "
-      + brief(n.style()) + "\n"
+    // Focus and the caret print only when they are set, so a field that
+    // carries neither is the line it has always been (step 98).
+    var extra = ""
+    if n.focused() {
+      extra = " focus"
+    }
+    if n.caret() >= 0 {
+      extra = extra + " caret=" + n.caret().to_string()
+    }
+    return "Input \"" + n.value() + "\" #" + n.event().to_string() + extra
+      + " " + brief(n.style()) + "\n"
   }
   if n.is(ui.Image) {
     return "Image \"" + n.src() + "\" " + brief(n.style()) + "\n"
@@ -102,6 +111,10 @@ def head(n ui.Node) String {
   if n.is(ui.Scroll) {
     return "Scroll " + brief(n.style()) + "\n"
   }
+  if n.is(ui.Canvas) {
+    return "Canvas #" + n.event().to_string() + " ops="
+      + n.ops().length().to_string() + " " + brief(n.style()) + "\n"
+  }
   // A node class this walk does not know. It is not a slot for a
   // non-node: `is()` raises on a value that is not an instance, so an
   // array smuggled into a child slot ends the walk here rather than
@@ -117,6 +130,9 @@ def head(n ui.Node) String {
 def kids_text(n ui.Node, depth Int64) String {
   if n.is(ui.Column) || n.is(ui.Row) || n.is(ui.Scroll) {
     return render_kids(n.children(), depth + 1)
+  }
+  if n.is(ui.Canvas) {
+    return scene.render(n.ops(), depth + 1)
   }
   return ""
 }
@@ -184,6 +200,18 @@ def unmounted() ui.Events {
   return Unmounted.new()
 }
 
+// The pointer sink before `mount`, the same shape for the second
+// interface.
+class UnmountedPointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+  }
+}
+
+def unmounted_pointer() ui.Pointer {
+  return UnmountedPointer.new()
+}
+
 // The backend half of the seam (docs/emo-ui.md, Layer 6). It renders
 // every tree the loop hands it into a log rather than printing, so a
 // caller decides when the text reaches stdout and a golden is never
@@ -199,10 +227,12 @@ class Debug {
   def init() {
     self.trees = Box.new([])
     self.sink = Box.new(unmounted())
+    self.pointer = Box.new(unmounted_pointer())
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.sink.replace(events)
+    self.pointer.replace(pointer)
     self.trees.replace(self.trees.read().append(render(root)))
   }
 
@@ -223,6 +253,14 @@ class Debug {
 
   def deliver_key(tag Int64, key Int64) {
     self.sink.read().deliver(tag, "", key)
+  }
+
+  // A pointer event, stepped by hand: the kind, the canvas-local point,
+  // the deltas and the modifiers, exactly as a backend would deliver
+  // them.
+  def point(tag Int64, kind Int64, x Float64, y Float64, dx Float64,
+            dy Float64, mods Int64) {
+    self.pointer.read().point(tag, ui.pointer_code(kind, mods), x, y, dx, dy)
   }
 
   def log() Array[String] {

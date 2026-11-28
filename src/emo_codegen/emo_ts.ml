@@ -29,7 +29,7 @@ type env = {
    the emitted calls may name. A browser has no processes, no sockets,
    and no filesystem, so the constructs that need them are refused at
    build time rather than left to fail in the page. *)
-let is_dom = Emo_ir.is_dom_impl
+let is_dom = Emo_ir.is_browser_impl
 
 let refuse_browser env what =
   if env.browser then

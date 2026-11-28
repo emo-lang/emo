@@ -237,12 +237,28 @@ class Button {
 // keystrokes in the widget and delivers them through this tag, and the
 // next render's value — now the model's answer — is written back only
 // where it differs. -1 is a display-only field, the mark's convention.
+// A text field. `focused` says the application wants this field to hold
+// the keyboard, and `caret` is a byte offset the backend places (a
+// collapsed selection) — `-1` leaves the widget's own caret alone. Both
+// are values, so the diff keeps the widget and the backend applies the
+// change (step 98).
 class TextInput {
-  def init(value String, event Int64, style Style, key String) {
+  def init(value String, event Int64, style Style, key String,
+           focused Bool, caret Int64) {
     self.value = value
     self.event = event
     self.style = style
     self.key = key
+    self.focused = focused
+    self.caret = caret
+  }
+
+  def focused() Bool {
+    return self.focused
+  }
+
+  def caret() Int64 {
+    return self.caret
   }
 
   def style() Style {
@@ -309,6 +325,40 @@ class Spacer {
   }
 }
 
+// A canvas (step 96): a leaf whose value is a drawing — the scene ops
+// painted at the node's frame, in the scene's canvas-local coordinates.
+// The event tag is where a pointer event lands (step 97); -1 is no
+// event, the field's and the mark's convention. The node carries its
+// ops, so a backend with nothing to keep repaints it whole.
+class Canvas {
+  def init(ops Array[scene.Op], event Int64, style Style, key String) {
+    self.ops = ops
+    self.event = event
+    self.style = style
+    self.key = key
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return []
+  }
+
+  def key() String {
+    return self.key
+  }
+
+  def ops() Array[scene.Op] {
+    return self.ops
+  }
+
+  def event() Int64 {
+    return self.event
+  }
+}
+
 // The primitives are lowercase defs and take their children positionally;
 // `.new` never appears in a tree. Names are convergent across the
 // platform packages, so a component built from these compiles on all of
@@ -344,7 +394,15 @@ def button(label String, event Int64, style Style) Node {
 }
 
 def text_input(value String, event Int64, style Style) Node {
-  return TextInput.new(value: value, event: event, style: style, key: "")
+  return TextInput.new(value: value, event: event, style: style, key: "",
+    focused: false, caret: 0 - 1)
+}
+
+// A field the application wants focused (step 98). `caret` is a byte
+// offset to place, or -1 to leave the widget's own caret alone.
+def focused_input(value String, event Int64, caret Int64, style Style) Node {
+  return TextInput.new(value: value, event: event, style: style, key: "",
+    focused: true, caret: caret)
 }
 
 def image(src String, style Style) Node {
@@ -353,6 +411,13 @@ def image(src String, style Style) Node {
 
 def spacer(style Style) Node {
   return Spacer.new(style: style, key: "")
+}
+
+// A drawing at a node's frame. The scene is canvas-local pixels; the
+// painter clips to the frame. `event` is the pointer target (step 97),
+// -1 for a canvas nothing points at.
+def canvas(ops Array[scene.Op], event Int64, style Style) Node {
+  return Canvas.new(ops: ops, event: event, style: style, key: "")
 }
 
 // ---- Keys and the retained diff ----
@@ -386,13 +451,17 @@ def keyed(key String, n Node) Node {
   }
   if n.is(TextInput) {
     return TextInput.new(value: n.value(), event: n.event(), style: n.style(),
-      key: key)
+      key: key, focused: n.focused(), caret: n.caret())
   }
   if n.is(Image) {
     return Image.new(src: n.src(), style: n.style(), key: key)
   }
   if n.is(Spacer) {
     return Spacer.new(style: n.style(), key: key)
+  }
+  if n.is(Canvas) {
+    return Canvas.new(ops: n.ops(), event: n.event(), style: n.style(),
+      key: key)
   }
   if n.is(Column) {
     return Column.new(style: n.style(), children: n.children(), key: key)
@@ -425,6 +494,9 @@ def same_kind(a Node, b Node) Bool {
   if a.is(Spacer) {
     return b.is(Spacer)
   }
+  if a.is(Canvas) {
+    return b.is(Canvas)
+  }
   if a.is(Column) {
     return b.is(Column)
   }
@@ -452,6 +524,9 @@ def key_of(n Node) String {
     return n.key()
   }
   if n.is(Spacer) {
+    return n.key()
+  }
+  if n.is(Canvas) {
     return n.key()
   }
   if n.is(Column) {
@@ -777,6 +852,111 @@ def key_shift_end() Int64 {
   return 1016
 }
 
+// Shift-Tab (step 98): the backward move through the application's
+// focus order. Its own number, because a key carries no modifier.
+def key_shift_tab() Int64 {
+  return 1017
+}
+
+// ---- The focus order (step 98) ----
+//
+// Focus is application state, so the order is the application's list.
+// `next` and `prev` wrap, and a current name the list does not hold
+// starts at the first (or last) entry — a stale name never strands the
+// keyboard.
+def next_focus(names Array[String], current String) String {
+  if names.length() == 0 {
+    return current
+  }
+  for var i = 0; i < names.length(); i = i + 1 {
+    if names[i] == current {
+      return names[(i + 1) % names.length()]
+    }
+  }
+  return names[0]
+}
+
+def prev_focus(names Array[String], current String) String {
+  if names.length() == 0 {
+    return current
+  }
+  for var i = 0; i < names.length(); i = i + 1 {
+    if names[i] == current {
+      if i == 0 {
+        return names[names.length() - 1]
+      }
+      return names[i - 1]
+    }
+  }
+  return names[names.length() - 1]
+}
+
+// ---- The pointer vocabulary (step 97) ----
+//
+// A pointer event is its kind, its point (local to the canvas that
+// received it), its deltas — a drag's movement, a wheel's scroll — and
+// the modifier bits. The numbers are a contract like the keys': a
+// backend translates its toolkit's event and an application reads these,
+// never a platform's own number. Kinds start at 1 so that 0 can mean "no
+// pointer event" in a scripted step.
+def pointer_move() Int64 {
+  return 1
+}
+
+def pointer_down() Int64 {
+  return 2
+}
+
+def pointer_up() Int64 {
+  return 3
+}
+
+def pointer_wheel() Int64 {
+  return 4
+}
+
+def pointer_enter() Int64 {
+  return 5
+}
+
+def pointer_leave() Int64 {
+  return 6
+}
+
+// The sink's wire shape: the kind in the low byte, the modifier bits
+// above it. One integer because the metal's dynamic method call takes at
+// most eight arguments including the receiver, and seven scalars would
+// be one too many; the application never sees the packing — the
+// registry hands its factory a `PointerEvent`.
+def pointer_code(kind Int64, mods Int64) Int64 {
+  return (mods << 8) | (kind & 255)
+}
+
+def pointer_kind(code Int64) Int64 {
+  return code & 255
+}
+
+def pointer_mods(code Int64) Int64 {
+  return code >> 8
+}
+
+// The modifier bits, OR-ed together: Shift, Control, Alt and Meta.
+def mod_shift() Int64 {
+  return 1
+}
+
+def mod_ctrl() Int64 {
+  return 2
+}
+
+def mod_alt() Int64 {
+  return 4
+}
+
+def mod_meta() Int64 {
+  return 8
+}
+
 // ---- The Elm loop (docs/emo-ui.md, Layer 5) ----
 //
 // A model, a pure `update`, a pure `view`, and a backend that delivers
@@ -805,6 +985,58 @@ def key_shift_end() Int64 {
 // payload crosses as the method's own marshaled parameters.
 interface Events {
   def deliver(tag Int64, text String, key Int64) Void
+}
+
+// The pointer sink (step 97). A second single-method interface, because
+// a pointer is not a longer click: its tag names a canvas rather than a
+// control, and its payload is six scalars — the kind, the local point,
+// the deltas and the modifiers. A backend that owns a pointer device
+// calls `point`; a canvas's tag is the target, and its coordinates are
+// local to that canvas's frame.
+interface Pointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void
+}
+
+// The payload a pointer factory receives, one value: a dynamic call on
+// the `c` target carries at most four arguments, and a register that
+// called its factory with six would be a target limit leaking into the
+// language's surface. The class is the same shape every message with a
+// value already has.
+class PointerEvent {
+  def init(kind Int64, x Float64, y Float64, dx Float64, dy Float64,
+           mods Int64) {
+    self.kind = kind
+    self.x = x
+    self.y = y
+    self.dx = dx
+    self.dy = dy
+    self.mods = mods
+  }
+
+  def kind() Int64 {
+    return self.kind
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+
+  def dx() Float64 {
+    return self.dx
+  }
+
+  def dy() Float64 {
+    return self.dy
+  }
+
+  def mods() Int64 {
+    return self.mods
+  }
 }
 
 // The tag table: a tag is the index of the message it stands for, and
@@ -841,10 +1073,10 @@ interface Events {
 class Registry {
   def init() {
     self.table = Box.new([])
-    // One mark per tag: whether the tag's delivery carries text (a
-    // factory slot, from `on_text`), and the name it dedups on. Three
-    // arrays grow in step; the tag indexes all three.
-    self.carries = Box.new([])
+    // One mark per tag — 0 a message, 1 a field's factory, 2 a canvas's
+    // pointer factory — and the name it dedups on. Three arrays grow in
+    // step; the tag indexes all three.
+    self.kinds = Box.new([])
     self.names = Box.new([])
   }
 
@@ -859,15 +1091,20 @@ class Registry {
     return self.index_of(msg, i + 1)
   }
 
-  def named_at(name String, i Int64) Int64 {
+  // The tag a name already has among the slots of one kind; -1 when
+  // there is none. A field's name and a canvas's name are separate
+  // namespaces: one carries text, the other a point.
+  def named_slot(name String, kind Int64, i Int64) Int64 {
     const marks = self.names.read()
     if i >= marks.length() {
       return -1
     }
     if marks[i] == name {
-      return i
+      if self.kinds.read()[i] == kind {
+        return i
+      }
     }
-    return self.named_at(name, i + 1)
+    return self.named_slot(name, kind, i + 1)
   }
 
   def on(msg Block) Int64 {
@@ -877,7 +1114,7 @@ class Registry {
     }
     const reg = self.table.read()
     self.table.replace(reg.append(msg))
-    self.carries.replace(self.carries.read().append(false))
+    self.kinds.replace(self.kinds.read().append(0))
     self.names.replace(self.names.read().append(""))
     return reg.length()
   }
@@ -886,13 +1123,33 @@ class Registry {
     if name == "" {
       raise Exception.new(message: "ui.on_input: the name is empty")
     }
-    const known = self.named_at(name, 0)
+    const known = self.named_slot(name, 1, 0)
     if known >= 0 {
       return known
     }
     const reg = self.table.read()
     self.table.replace(reg.append(make))
-    self.carries.replace(self.carries.read().append(true))
+    self.kinds.replace(self.kinds.read().append(1))
+    self.names.replace(self.names.read().append(name))
+    return reg.length()
+  }
+
+  // A canvas's factory (step 97): one stable tag per name, and the
+  // factory builds the application's message from the pointer's six
+  // values. The name-keyed dedup is `on_input`'s, for the same reason —
+  // the pointer's coordinates change on every move, and a tag per value
+  // would allocate one per event.
+  def on_pointer(name String, make Block) Int64 {
+    if name == "" {
+      raise Exception.new(message: "ui.on_pointer: the name is empty")
+    }
+    const known = self.named_slot(name, 2, 0)
+    if known >= 0 {
+      return known
+    }
+    const reg = self.table.read()
+    self.table.replace(reg.append(make))
+    self.kinds.replace(self.kinds.read().append(2))
     self.names.replace(self.names.read().append(name))
     return reg.length()
   }
@@ -903,11 +1160,16 @@ class Registry {
   // payload on a click tag is a backend bug, refused here where it is
   // made.
   def message_for(tag Int64, text String, key Int64) Block {
+    const kind = self.kinds.read()[tag]
+    if kind == 2 {
+      raise Exception.new(message:
+        "ui: the event at tag ${tag} is a canvas's pointer tag, and a delivery is not a pointer")
+    }
     if text != "" && key != 0 {
       raise Exception.new(message:
         "ui: the event at tag ${tag} carries text and a key, and a delivery carries one")
     }
-    if self.carries.read()[tag] {
+    if kind == 1 {
       if text == "" && key == 0 {
         raise Exception.new(message:
           "ui: the event at tag ${tag} carries nothing")
@@ -920,6 +1182,20 @@ class Registry {
         "ui: the event at tag ${tag} carries a payload, and no field registered it")
     }
     return self.table.read()[tag]
+  }
+
+  // The message a pointer event becomes: its canvas's factory, called
+  // with the kind, the local point, the deltas and the modifiers. A tag
+  // no canvas registered is a backend bug, refused where it is made.
+  def message_for_pointer(tag Int64, code Int64, x Float64, y Float64,
+                          dx Float64, dy Float64) Block {
+    if self.kinds.read()[tag] != 2 {
+      raise Exception.new(message:
+        "ui: the pointer at tag ${tag} names no canvas")
+    }
+    const make = self.table.read()[tag]
+    return make(PointerEvent.new(kind: pointer_kind(code), x: x, y: y,
+      dx: dx, dy: dy, mods: pointer_mods(code)))
   }
 
   // An unregistered tag is a backend bug, not data: indexing the table
@@ -959,6 +1235,19 @@ class App {
     self.current.replace(tree)
   }
 
+  // A pointer event, the same step through a canvas's factory. Nothing
+  // else differs: the event becomes a message, the message a model, the
+  // model a tree, and the backend patches.
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+    const next = self.update_fn.read()(self.registry.message_for_pointer(
+      tag, code, x, y, dx, dy), self.model.read())
+    self.model.replace(next)
+    const tree = self.view_fn.read()(self.registry, next)
+    self.backend.patch(self.current.read(), tree)
+    self.current.replace(tree)
+  }
+
   def root() Node {
     return self.current.read()
   }
@@ -970,7 +1259,9 @@ class App {
 def run(view Block, update Block, model Block, backend Backend) Void {
   const app = App.new(view: view, update: update, model: model,
     backend: backend)
-  backend.mount(app.root(), app)
+  // The same object is both sinks: `Events` and `Pointer` are two
+  // single-method interfaces, and the App implements both.
+  backend.mount(app.root(), app, app)
   backend.run()
 }
 
@@ -1010,6 +1301,16 @@ class RawApp {
     self.current.replace(tree)
   }
 
+  // The raw loop's messages are tags, and a pointer carries six values
+  // with no integer to be: a raw application's canvas is a wiring
+  // mistake, refused where it is made. A chart that wants a pointer
+  // takes the tagged loop.
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+    raise Exception.new(message:
+      "ui.run_raw: the pointer at tag ${tag} carries coordinates, and the raw loop's messages are the tags themselves")
+  }
+
   def root() Node {
     return self.current.read()
   }
@@ -1019,7 +1320,7 @@ class RawApp {
 def run_raw(view Block, update Block, model Block, backend Backend) Void {
   const app = RawApp.new(view: view, update: update, model: model,
     backend: backend)
-  backend.mount(app.root(), app)
+  backend.mount(app.root(), app, app)
   backend.run()
 }
 
@@ -1030,7 +1331,7 @@ def run_raw(view Block, update Block, model Block, backend Backend) Void {
 // edge — a full rebuild is right for the terminal and SSR backends, a
 // retained patch for the native and DOM ones.
 interface Backend {
-  def mount(root Node, events Events) Void
+  def mount(root Node, events Events, pointer Pointer) Void
   def patch(old Node, new Node) Void
   def run() Void
 }

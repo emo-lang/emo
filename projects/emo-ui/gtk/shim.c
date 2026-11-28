@@ -47,6 +47,12 @@ typedef void (*emo_sink_fn)(int64_t tag, const char *text, int64_t key,
 static emo_sink_fn g_sink = NULL;
 static void *g_sink_data = NULL;
 
+// The pointer sink (step 97): the second single-method interface.
+typedef void (*emo_point_fn)(int64_t tag, int64_t code, double x, double y,
+                             double dx, double dy, void *userdata);
+static emo_point_fn g_point = NULL;
+static void *g_point_data = NULL;
+
 // Set while `ui_set_text` writes a field's text programmatically, so
 // the "changed" signal the write fires is not delivered as typing.
 static int g_setting_text = 0;
@@ -147,6 +153,202 @@ int64_t ui_entry_make(const char *text) {
                    G_CALLBACK(emo_entry_key), NULL);
   gtk_widget_add_controller(GTK_WIDGET(entry), GTK_EVENT_CONTROLLER(keys));
   return (int64_t)(intptr_t)entry;
+}
+
+// ---- The canvas (step 96) ---------------------------------------------
+//
+// A canvas node is a drawing area over a cairo image surface. The verbs
+// draw into the surface; the area's draw function blits it, and
+// `ui_canvas_flush` queues the redraw. Cairo's surface origin is already
+// the top-left, the origin `box.emo` measures from.
+
+static void emo_canvas_draw(GtkDrawingArea *area, cairo_t *cr, int width,
+                            int height, gpointer data) {
+  (void)width;
+  (void)height;
+  (void)data;
+  cairo_surface_t *surface = g_object_get_data(G_OBJECT(area), "emo-surface");
+  if (surface != NULL) {
+    cairo_set_source_surface(cr, surface, 0, 0);
+    cairo_paint(cr);
+  }
+}
+
+static void emo_rgba(cairo_t *cr, int64_t r, int64_t g, int64_t b,
+                     int64_t a) {
+  cairo_set_source_rgba(cr, (double)(r & 255) / 255.0,
+                        (double)(g & 255) / 255.0,
+                        (double)(b & 255) / 255.0,
+                        (double)(a & 255) / 255.0);
+}
+
+// The tag a canvas delivers its pointer events on (step 97), carried on
+// the widget.
+void ui_canvas_tag(int64_t child, int64_t tag) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  g_object_set_data(G_OBJECT(widget), "emo-tag", (gpointer)(intptr_t)tag);
+}
+
+// One pointer event from a controller. GTK's child coordinates are
+// already the canvas's top-left origin, so no flip is needed; the
+// modifiers are the GDK masks mapped onto the core's four bits.
+static void emo_point_emit(GtkWidget *widget, GtkEventController *ctrl,
+                           int64_t kind, double x, double y, double dx,
+                           double dy) {
+  if (g_point == NULL) {
+    return;
+  }
+  int64_t tag =
+      (int64_t)(intptr_t)g_object_get_data(G_OBJECT(widget), "emo-tag");
+  if (tag < 0) {
+    return;
+  }
+  GdkModifierType state = 0;
+  GdkEvent *event = gtk_event_controller_get_current_event(ctrl);
+  if (event != NULL) {
+    state = gdk_event_get_modifier_state(event);
+  }
+  int64_t mods = 0;
+  if (state & GDK_SHIFT_MASK) mods |= 1;
+  if (state & GDK_CONTROL_MASK) mods |= 2;
+  if (state & GDK_ALT_MASK) mods |= 4;
+  if (state & GDK_SUPER_MASK) mods |= 8;
+  g_point(tag, (mods << 8) | kind, x, y, dx, dy, g_point_data);
+}
+
+static void emo_canvas_motion(GtkEventControllerMotion *ctrl, double x,
+                              double y, gpointer data) {
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(ctrl), 1, x, y, 0.0,
+                 0.0);
+}
+
+static void emo_canvas_enter(GtkEventControllerMotion *ctrl, double x,
+                             double y, gpointer data) {
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(ctrl), 5, x, y, 0.0,
+                 0.0);
+}
+
+static void emo_canvas_leave(GtkEventControllerMotion *ctrl, gpointer data) {
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(ctrl), 6, 0.0, 0.0,
+                 0.0, 0.0);
+}
+
+static void emo_canvas_pressed(GtkGestureClick *gesture, int n_press, double x,
+                               double y, gpointer data) {
+  (void)n_press;
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(gesture), 2, x, y,
+                 0.0, 0.0);
+}
+
+static void emo_canvas_released(GtkGestureClick *gesture, int n_press,
+                                double x, double y, gpointer data) {
+  (void)n_press;
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(gesture), 3, x, y,
+                 0.0, 0.0);
+}
+
+// A wheel's deltas are the event's; the position is 0,0 — the surface
+// under the pointer is the same canvas, and a zoom reads the delta.
+static gboolean emo_canvas_scroll(GtkEventControllerScroll *ctrl, double dx,
+                                  double dy, gpointer data) {
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(ctrl), 4, 0.0, 0.0,
+                 dx, dy);
+  return FALSE;
+}
+
+int64_t ui_canvas_make(double w, double h) {
+  g_made++;
+  int pw = (int)w;
+  int ph = (int)h;
+  if (pw < 1) pw = 1;
+  if (ph < 1) ph = 1;
+  GtkWidget *area = gtk_drawing_area_new();
+  gtk_widget_set_size_request(area, pw, ph);
+  cairo_surface_t *surface =
+      cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+  g_object_set_data_full(G_OBJECT(area), "emo-surface", surface,
+                         (GDestroyNotify)cairo_surface_destroy);
+  gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(area), emo_canvas_draw, NULL,
+                                 NULL);
+  g_object_set_data(G_OBJECT(area), "emo-tag", (gpointer)(intptr_t)-1);
+  GtkEventController *motion = gtk_event_controller_motion_new();
+  g_signal_connect(motion, "motion", G_CALLBACK(emo_canvas_motion), area);
+  g_signal_connect(motion, "enter", G_CALLBACK(emo_canvas_enter), area);
+  g_signal_connect(motion, "leave", G_CALLBACK(emo_canvas_leave), area);
+  gtk_widget_add_controller(area, motion);
+  GtkGesture *click = gtk_gesture_click_new();
+  g_signal_connect(click, "pressed", G_CALLBACK(emo_canvas_pressed), area);
+  g_signal_connect(click, "released", G_CALLBACK(emo_canvas_released), area);
+  gtk_widget_add_controller(area, GTK_EVENT_CONTROLLER(click));
+  GtkEventController *scroll = gtk_event_controller_scroll_new(
+      GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+  g_signal_connect(scroll, "scroll", G_CALLBACK(emo_canvas_scroll), area);
+  gtk_widget_add_controller(area, scroll);
+  return (int64_t)(intptr_t)area;
+}
+
+void ui_canvas_clear(int64_t child) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  cairo_surface_t *surface = g_object_get_data(G_OBJECT(widget), "emo-surface");
+  cairo_t *cr = cairo_create(surface);
+  cairo_save(cr);
+  cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+  cairo_paint(cr);
+  cairo_restore(cr);
+  cairo_destroy(cr);
+}
+
+void ui_canvas_rect(int64_t child, double x, double y, double w, double h,
+                    int64_t r, int64_t g, int64_t b, int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  cairo_surface_t *surface = g_object_get_data(G_OBJECT(widget), "emo-surface");
+  cairo_t *cr = cairo_create(surface);
+  emo_rgba(cr, r, g, b, a);
+  cairo_rectangle(cr, x, y, w, h);
+  cairo_fill(cr);
+  cairo_destroy(cr);
+}
+
+void ui_canvas_line(int64_t child, double x1, double y1, double x2, double y2,
+                    double width, int64_t r, int64_t g, int64_t b,
+                    int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  cairo_surface_t *surface = g_object_get_data(G_OBJECT(widget), "emo-surface");
+  cairo_t *cr = cairo_create(surface);
+  emo_rgba(cr, r, g, b, a);
+  cairo_set_line_width(cr, width);
+  cairo_move_to(cr, x1, y1);
+  cairo_line_to(cr, x2, y2);
+  cairo_stroke(cr);
+  cairo_destroy(cr);
+}
+
+// The pen is the baseline, which is the current point cairo's text takes;
+// the anchor moves it sideways by the measured width.
+void ui_canvas_text(int64_t child, double x, double y, const char *body,
+                    double size, int64_t anchor, int64_t weight, int64_t r,
+                    int64_t g, int64_t b, int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  cairo_surface_t *surface = g_object_get_data(G_OBJECT(widget), "emo-surface");
+  cairo_t *cr = cairo_create(surface);
+  emo_rgba(cr, r, g, b, a);
+  cairo_select_font_face(cr, "sans-serif", CAIRO_FONT_SLANT_NORMAL,
+                         weight == 1 ? CAIRO_FONT_WEIGHT_BOLD
+                                     : CAIRO_FONT_WEIGHT_NORMAL);
+  cairo_set_font_size(cr, size);
+  cairo_text_extents_t extents;
+  cairo_text_extents(cr, body, &extents);
+  double ox = x;
+  if (anchor == 1) ox -= extents.width / 2.0;
+  if (anchor == 2) ox -= extents.width;
+  cairo_move_to(cr, ox, y);
+  cairo_show_text(cr, body);
+  cairo_destroy(cr);
+}
+
+void ui_canvas_flush(int64_t child) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  gtk_widget_queue_draw(widget);
 }
 
 // Place a widget at a frame: one already on the canvas moves, and a new
@@ -263,9 +465,15 @@ int64_t ui_root(void) { return (int64_t)(intptr_t)g_canvas; }
 
 void ui_run(void (*events_cb)(int64_t __p0, const char *__p1, int64_t __p2,
                               void *userdata),
-            void *events_data) {
+            void *events_data,
+            void (*pointer_cb)(int64_t __p0, int64_t __p1, double __p2,
+                               double __p3, double __p4, double __p5,
+                               void *userdata),
+            void *pointer_data) {
   g_sink = events_cb;
   g_sink_data = events_data;
+  g_point = pointer_cb;
+  g_point_data = pointer_data;
   g_loop = g_main_loop_new(NULL, FALSE);
   gtk_window_present(GTK_WINDOW(g_window));
   if (g_autotest_requested) {

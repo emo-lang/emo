@@ -112,8 +112,10 @@ def script_checks() {
   }
   // A typed step carries its text beside the tag; a key step carries the
   // key.
-  const t = ui_tui.steps([ui_tui.Step.new(tag: 7, text: "hi", key: 0),
-    ui_tui.Step.new(tag: 7, text: "", key: ui.key_enter())])
+  const t = ui_tui.steps([ui_tui.Step.new(tag: 7, text: "hi", key: 0,
+      kind: 0, x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, mods: 0),
+    ui_tui.Step.new(tag: 7, text: "", key: ui.key_enter(), kind: 0,
+      x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, mods: 0)])
   step = t.next()
   case step {
     (R.ok, got) then {
@@ -132,6 +134,23 @@ def script_checks() {
     }
     (R.error, _) then {
       check(false, "a key step keeps its key")
+    }
+  }
+  // A pointer step carries its kind, point, deltas and modifiers, and
+  // says it is one so `run` routes it to the pointer sink.
+  const p = ui_tui.steps([ui_tui.point_step(9, ui.pointer_wheel(), 1.5,
+    2.5, 0.0, 0.0 - 3.0, ui.mod_ctrl())])
+  step = p.next()
+  case step {
+    (R.ok, got) then {
+      check(got.is_pointer() && got.tag() == 9
+        && got.kind() == ui.pointer_wheel() && got.x() == 1.5
+        && got.y() == 2.5 && got.dy() == 0.0 - 3.0
+        && got.mods() == ui.mod_ctrl(),
+        "a pointer step carries its kind, point, deltas and mods")
+    }
+    (R.error, _) then {
+      check(false, "a pointer step carries its kind, point, deltas and mods")
     }
   }
 }

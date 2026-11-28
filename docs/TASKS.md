@@ -71,6 +71,7 @@ holds its full goal, scope, and acceptance details. This file is the tracker.
 | M42 — The GC ladder | 90 | The heap grows its own allocator and its wings: step 90 lands the arena — `heap_new` makes it, the raw `heap_load`/`heap_store` lane moves words, `heap_carve`/`heap_release` bind and unbind ranges — and the `gc` package's free list (first fit over two maps, split and neighbor-merge) becomes the only allocator, `struct_new`/`array_new`/`heap_free` retiring with the doors' blessing; handles carry offset + generation so a stale handle dies loudly without tombstones; the header word packs magic/kind/generation/mark/size; the demo's second generation lands inside the sweep's own words, the arena never growing (`CHECK.md`). |
 | M43 — The GC heap's riscv64 host | 91 | The metal joins the heap's hosts: the image grants the collector a region in its `.bss` (the mebibyte arena, the binding table, the root table, the slide's stage), the twenty-four doors land as runtime helpers compiled beside the program, `Ref` joins the tagged value model as kind 12 and the metal's `Map` as kind 13 (identity kinds under the runtime's reference counting, a zero release unlinking the root table), the raise gap this host carried since the hash twin closes (`Raise` lowers to `emo_raise`, the exception value rendering the `c` host's way), and module-level `var`s lower (cells in static memory, the prologue initializing) so the `gc` package's own geometry rides the image; the demo's 24 gold lines answer byte-for-byte on the interpreter, the `c` host and the metal — three boots stable, through the EmoOS kernel and direct — with the debug round's six walls named in `CHECK.md` (the prologue's double pool, the Map's half-taken +8 shift, the slide's raw pairs, the forwarding map's split key shapes, the rehash that copied only `next`, the unrounded arena cursor) and the gold leg riding `@emo_os`'s `gc_metal` group (`CHECK.md`, `docs/gc-heap.md`, `plan/step-91-riscv64-gc-host.md`). |
 | M44 — The shell's daily surface | 92–95 | `emosh` grows into a daily driver on the `os`+`bufio` face it already rides: the script-file and `-c` invocation with the positional parameters, the braced `${…}` forms, the stderr redirections, and the bare glob; `&` background jobs over `os.waitpid_nohang` — one process group per job, the job table, `jobs`/`fg`/`bg`/`wait`/`kill`, `$!` and `$$`; Emo's own control flow — brace compounds, `const`/`var`, `def` with its function table, and the break/continue/return signal; and an in-Emo line editor over the `os` terminal tier — raw mode, the 1000-line history, and Tab completion. Every fixture runs byte-identically on the ocaml and c targets (`CHECK.md`, `docs/emosh-guide.md`, `plan/step-92-emosh-everyday.md`, `plan/step-93-emosh-jobs.md`, `plan/step-94-emosh-control-flow.md`, `plan/step-95-emosh-line-editor.md`). |
+| M45 — EmoUI v2: the interactive surface | 96–103 | EmoUI grows from a form framework into one that can carry a complex, long-running GUI: a data drawing surface every backend paints (`scene` + `ui.canvas`, the shared vector-canvas contract); a pointer with local coordinates, hover, drag and wheel, then a core focus model; effects and subscriptions so timers, animation frames and a live data channel reach the pure loop; colour, typography, borders and text measurement in `Style`; overlay layout, scroll viewports and split panes; and the widget vocabulary a real application is made of (tabs, dropdowns, virtualized tables, dialogs, menus, tooltips). The milestone's proof is one application — a candlestick chart with pan, zoom, crosshair and a live feed — rendered by every backend, with the text legs byte-identical and each raster backend's own digest pinned (`plan/step-96-scene-canvas.md`, `plan/step-97-pointer.md`). |
 
 ## Design gates
 
@@ -5435,3 +5436,126 @@ step's record.)
 ### Step 95 — The editor in Emo over the os terminal tier
 
 The os package grew `tty_raw(fd)`/`tty_restore(fd, saved)` in place at 0.1.0 — `cfmakeraw` the portable policy (the flag bits themselves differ between macOS and Linux, so the words never cross the boundary), the saved state an opaque `Array[Int64]` the same runtime alone unpacks, the failures data-driven values with the errno text (`os: tty_raw: Inappropriate ioctl for device` byte-identical on both targets, wasm raising naming the capability). `emosh` spent it: `edit.emo` decodes keys one byte at a time, walks the UTF-8 continuation bytes so a multi-byte character is one insert, one erase, one cursor step, renders through raw `os.write` on the stderr descriptor, and answers three outcomes — accepted, end of input, abandoned. The session driver puts the terminal raw around every read and restores it before anything runs: children keep the classic cooked terminal, Ctrl-C abandons the half-typed line and asks again fresh, a running command dies to Ctrl-C as always. History rides the last 1000 lines through the repl's own state-dir chain (`EMO_STATE_DIR` → `XDG_STATE_HOME/emo` → `$HOME/.local/state/emo`), loaded at the session's start and written once at its end. Completion takes the word under the cursor to every candidate's common prefix, a second Tab listing them: the first word rides the command vocabulary — the builtins' roster, the session's functions, then every command the PATH serves — a later word rides the working directory. `EMOSH_ASSUME_TTY` skips the raw pair only, so the editor's keys and rendering run over a pipe and the goldens drive it by its bytes; the eleven fixtures stay byte-identical (the editor never engages on a pipe without the hook), and the pty hand-checks ran the whole key suite on both targets.
+
+## M45 — EmoUI v2: the interactive surface
+
+EmoUI proved that one widget tree renders everywhere; it was never asked
+to carry an application of real size. The milestone measures it against
+one question — what does a complex, long-running GUI need that the tree
+does not have? The answers are a drawing surface, a pointer and focus
+model, effects and subscriptions for live data, colour and typography,
+overlay layout and viewports, and the widget vocabulary an application
+is made of. The proof is a candlestick chart application with pan,
+zoom, crosshair and a live feed, one application every backend renders.
+
+### Step 96 — The drawing surface: `scene` and `ui.canvas` · `plan/step-96-scene-canvas.md`
+
+**Prereq:** step 48 (the portable core, the six backends, the convergence
+corpus).
+**Done when:** one scene value renders on every backend — debug text,
+server-rendered SVG, a terminal grid, a framebuffer digest, an AppKit
+window, a GTK 4 window and a browser page — with the text legs
+byte-identical on all five hosted targets and each raster backend's own
+digest pinned; the existing goldens are unchanged and
+`projects/emo-ui/check.sh` is green.
+
+- [x] **T96.1** — The scene module: `projects/emo-ui/scene.emo` —
+      `Color` with its alpha channel, the `Rect`/`Line`/`Text` ops over
+      an `Op` interface, the `Painter` interface and `paint`; unit
+      assertions for the walk, the empty list and the colour
+      conversion.
+- [x] **T96.2** — The canvas node: `ui.Canvas` and `ui.canvas(ops,
+      event, style)` in the core, the `keyed`/`same_kind`/`key_of`
+      entries, a one-line scene summary in `debug.render`, and a
+      canvas screen in `golden/` pinned on all five hosted targets.
+- [x] **T96.3** — The SVG painter: `ui_ssr` renders a canvas node as
+      inline `<svg>` (`<rect>`, `<line>`, `<text>`) through one
+      target-stable float writer; a byte-identical golden on all five
+      targets.
+- [x] **T96.4** — The terminal painter: `ui_tui` paints rects as block
+      cells, lines through a Bresenham walk and text as cells; a
+      scripted golden beside the existing one.
+- [x] **T96.5** — The framebuffer painter: `emo/ui_fb` implements
+      `scene.Painter` over `ui_fb.Surface` with a segment rasterizer;
+      the hosted canvas pins a digest and the metal legs are unchanged.
+- [x] **T96.6** — The AppKit painter: `shim.m` gains `canvas_make`,
+      `canvas_clear`, `canvas_rect`, `canvas_line` and `canvas_text`
+      over Core Graphics; `box.emo` hands the canvas its frame; an
+      offscreen bitmap pins a digest.
+- [x] **T96.7** — The GTK painter: the same five verbs in `shim.c`
+      over cairo into a per-canvas image surface, blitted by the
+      drawing area's draw function; the container gate pins a digest.
+- [x] **T96.8** — The DOM painter: `ts_browser.ts` gains the canvas
+      host calls over a 2D context; `ui_browser` makes a `<canvas>`
+      per node, sized from the style's explicit width and height, and
+      repaints on patch; the stub page pins the draw calls.
+- [x] **T96.9** — The proof and the docs:
+      `projects/emo-ui/chart_corpus/` (one candle-chart scene, one
+      entry per backend, the gates wired), the package reference and
+      `docs/emo-ui-missing.md` updated, the plan and task trackers and
+      their zh mirrors, and `CHECK.md`'s settle record.
+
+### Step 97 — The pointer · `plan/step-97-pointer.md`
+
+**Prereq:** step 96 (the canvas carries an event tag and a frame).
+**Done when:** a pointer event reaches the application as a typed
+message with coordinates local to its canvas; hover, drag and wheel
+work on every backend that owns a device; a click tag and a pointer
+tag refuse each other's sink; and the existing goldens are byte-
+unchanged.
+
+- [x] **T97.1** — The vocabulary and the sink: `ui.Pointer` with
+      `point(tag, kind, x, y, dx, dy, mods)`, the six kinds
+      (`move`/`down`/`up`/`wheel`/`enter`/`leave`), the four modifier
+      bits, `Backend.mount`'s third parameter, and `App`/`RawApp`
+      implementing `point`.
+- [x] **T97.2** — The registry: `on_pointer(name, make)` and
+      `message_for_pointer`, the pointer slot array, and the two
+      cross-sink refusals.
+- [x] **T97.3** — The debug backend: a stored pointer sink and
+      `point(...)` for hand-stepping; core-test assertions for the
+      factory, tag stability and the refusals.
+- [x] **T97.4** — The terminal: `Step` grows the pointer fields (kind
+      0 = an event), `point_step` builds one, and `run` routes to the
+      right sink; a scripted test.
+- [x] **T97.5** — The framebuffer: `Fb` carries the pointer sink and
+      `ui_fb` finds a canvas frame and its tag; a hand-stepped test.
+- [x] **T97.6** — AppKit: `ui_canvas_tag`, a tracking area and the
+      mouse/wheel events on `EmoCanvas`, and `ui_run`'s second sink.
+- [x] **T97.7** — GTK: the same tag verb and motion/click/scroll
+      controllers on the drawing area; `ui_run`'s second sink.
+- [x] **T97.8** — The DOM: `dom_point_sink` and
+      `dom_connect_point` in the browser host, the backend's canvas
+      listener and local coordinates, and a stub-page golden.
+- [x] **T97.9** — The docs and trackers: `docs/ui.md`,
+      `docs/emo-ui-missing.md`, the plan and task trackers and their zh
+      mirrors, and `CHECK.md`'s settle record.
+
+### Step 98 — Focus · `plan/step-98-focus.md`
+
+**Prereq:** step 97 (the pointer and the seam's second sink).
+**Done when:** the application owns which field is focused; Tab and
+Shift-Tab move it by the application's order; a focused field's caret is
+steering a backend applies on change; and the existing goldens are
+byte-unchanged.
+
+- [ ] **T98.1** — The node and the vocabulary: `TextInput`'s
+      `focused` and `caret`, `focused_input`, `key_shift_tab`,
+      `keyed`'s copy, and the debug suffix only when focused.
+- [ ] **T98.2** — The order helpers: `next_focus`/`prev_focus` with
+      wrapping and an unknown current name; core assertions.
+- [ ] **T98.3** — The loop test: a two-field app whose Tab moves the
+      focus, stepped through the debug backend and pinned.
+- [ ] **T98.4** — The terminal and SSR: the scripted Tab step; a
+      focused field renders `autofocus`.
+- [ ] **T98.5** — AppKit: `ui_focus` and `ui_set_selection`, the
+      delegate's `doCommandBySelector:` for Tab/Shift-Tab, and the
+      backend applying focus and caret on change.
+- [ ] **T98.6** — GTK: `ui_focus` and `ui_set_selection`, the key
+      controller's Tab/ISO_Left_Tab, and the backend applying both.
+- [ ] **T98.7** — The DOM: `dom_focus` and `dom_set_selection`, the
+      keydown Tab/Shift-Tab with `preventDefault`, a stub page that
+      records both, and a focus golden.
+- [ ] **T98.8** — Docs and trackers: `docs/ui.md`,
+      `docs/emo-ui-missing.md`, the plan and task trackers and their zh
+      mirrors, and `CHECK.md`'s settle record.

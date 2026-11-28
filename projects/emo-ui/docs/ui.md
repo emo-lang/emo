@@ -36,6 +36,7 @@ def button(label String, event Int64, style Style) Node
 def text_input(value String, event Int64, style Style) Node
 def image(src String, style Style) Node
 def spacer(style Style) Node
+def canvas(ops Array[scene.Op], event Int64, style Style) Node
 def keyed(key String, n Node) Node
 ```
 
@@ -66,6 +67,133 @@ key-taking loop are classes like every other message.
 A backend narrows a node with `is()` — each backend knows the core
 classes plus its own platform's classes, and that union is its dispatch
 table.
+
+## The scene and the canvas
+
+A widget tree cannot draw a chart: a hundred candles are not a hundred
+widgets. The ninth node carries a **drawing** instead — a value, painted
+by every backend through its own primitives (step 96).
+
+```emo
+// the module `scene` of this package, reached as `ui.scene` outside it
+class Color { def init(r Int64, g Int64, b Int64, a Int64) }
+def rgb(r Int64, g Int64, b Int64) Color
+def rgba(r Int64, g Int64, b Int64, a Int64) Color
+
+enum Anchor { start, middle, end }
+enum Weight { regular, bold }
+
+interface Op { }
+
+def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Op
+def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+         stroke Color) Op
+def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
+         weight Weight, fill Color) Op
+
+interface Painter {
+  def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Void
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke Color) Void
+  def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
+           weight Weight, fill Color) Void
+}
+
+def paint(ops Array[Op], p Painter) Void
+```
+
+The scene is **data**, not a paint callback: a closure cannot cross the
+FFI, and a value can be cached, compared and pinned. Three ops are the
+whole vocabulary — a candle is a filled rect and a wick line, a grid and
+a crosshair are lines, an axis and a tooltip are text. A circle, a
+polygon, a transform and a dash each wait for a named trigger; `plot`'s
+adoption is the trigger for the first two.
+
+Coordinates are **canvas-local**, in the backend's own unit — points on
+AppKit and GTK, CSS pixels in the DOM, cells in the terminal, pixels on
+the framebuffer — with the origin at the node's top-left. The painter
+clips to the node's frame. A text's pen is its **baseline**, which is
+what SVG, Core Graphics and cairo all mean by a text origin. The
+data-to-pixel mapping stays in the application.
+
+`scene.paint` walks the list once and calls the backend's `Painter`:
+
+| Backend | The painter |
+|---|---|
+| `debug` | `scene.TextPainter`, the reference form a golden pins |
+| `ui_ssr` | inline `<svg>`, `<rect>` / `<line>` / `<text>` |
+| `ui_tui` | cells — `#` fills and letters, colour dropped |
+| `ui_fb` | `Surface.fill` / `blend`, a Bresenham line, `Surface.ink` |
+| `ui_macos` | Core Graphics into a bitmap, the view's image |
+| `ui_gtk` | cairo into an image surface, the drawing area's draw func |
+| `ui_browser` | Canvas 2D through the `cv_*` host calls |
+
+The **scene is cross-backend comparable; the pixels are not.** Antialias-
+ing, hinting and gamma differ between Core Graphics, cairo, Canvas 2D and
+the framebuffer's rasterizer, so the convergence claim is at the scene
+level: the debug form and the SVG are byte-identical on every hosted
+target, and each raster backend pins its own digest.
+
+Two limits are named rather than hidden. The browser backend sizes the
+backing store from the style's explicit `width`/`height` and draws
+nothing without them — a measurement door is step 99's. The terminal
+paints the scene 1 unit = 1 cell and drops colour; a terminal chart
+authors its scene in cells.
+
+## The pointer
+
+A click is not a pointer: a chart pans while the button is down, zooms
+on the wheel, and reads a crosshair from where the pointer is. The seam
+therefore has a **second single-method sink** (step 97), and `mount`
+receives both (step 97):
+
+```emo
+interface Pointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void
+}
+
+def pointer_move() Int64   // 1
+def pointer_down() Int64   // 2
+def pointer_up() Int64     // 3
+def pointer_wheel() Int64  // 4
+def pointer_enter() Int64  // 5
+def pointer_leave() Int64  // 6
+
+def mod_shift() Int64      // 1
+def mod_ctrl() Int64       // 2
+def mod_alt() Int64        // 4
+def mod_meta() Int64       // 8
+
+// `code` is the kind in the low byte and the modifiers above it:
+// `pointer_code(kind, mods)`, `pointer_kind(code)`, `pointer_mods(code)`.
+// One integer because the metal's dynamic call caps at eight arguments
+// including the receiver; the application never sees the packing.
+```
+
+The tag is a **canvas's** `event` (`-1` receives nothing); `x`/`y` are
+local to that canvas's frame, and `dx`/`dy` are the deltas a drag or a
+wheel carries (zero otherwise). A backend that owns a device translates
+its toolkit's event once and never invents a number: AppKit, GTK and the
+DOM have the canvas under the pointer and give local coordinates
+directly; the framebuffer scans the canvas frames its walk produced; the
+debug and terminal backends step one by hand or from a script; the
+server-rendered backend satisfies the seam and delivers none.
+
+The application registers a factory, as a field does:
+
+```emo
+reg.on_pointer(name String, make Block) Int64   // make: (e PointerEvent) Msg
+class PointerEvent { def kind() Int64; def x() Float64; def y() Float64
+                     def dx() Float64; def dy() Float64; def mods() Int64 }
+```
+
+One stable tag per canvas however often the pointer moves; the factory
+takes **one** value because the `c` target's dynamic call carries at
+most four arguments, and six scalars would leak that limit into the
+language's surface. A pointer tag and a click tag refuse each other's
+sink — `deliver` on a canvas raises, and `point` on a click tag raises.
+Focus is not part of this: it is the next input round (step 98).
 
 ## Styles
 
@@ -323,13 +451,15 @@ sink to `backend.mount`, and then calls `backend.run()`.
 
 ```emo
 interface Backend {
-  def mount(root Node, events Events) Void
+  def mount(root Node, events Events, pointer Pointer) Void
   def patch(old Node, new Node) Void
   def run() Void
 }
 ```
 
-`mount` receives the first tree and the sink; `patch` receives the tree
+`mount` receives the first tree and the two sinks — `Events` for a
+click, a field's text and a key, `Pointer` for a canvas's point; the
+same `App` object implements both; `patch` receives the tree
 the backend last saw and the next one, so a backend may diff or ignore
 the old tree: AppKit, GTK and the DOM call `diff` in `patch` and keep
 what it keeps, and a backend that repaints whole — the terminal, the

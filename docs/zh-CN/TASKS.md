@@ -63,6 +63,7 @@
 | M42 — GC 阶梯 | 90 | 堆长出自己的分配器与翅膀：step 90 落地 arena——`heap_new` 造它，裸 `heap_load`/`heap_store` 通道搬词，`heap_carve`/`heap_release` 绑定与解绑区间——`gc` 包的自由表(两张 Map 上的首适配、切分、邻合并)成为唯一分配器，`struct_new`/`array_new`/`heap_free` 随门退休;句柄携带 offset+代数，陈旧句柄无需墓碑即响亮死去;头词打包 magic/kind/代数/标记/尺寸;demo 的第二代落进 sweep 自己的词里，arena 从不增长(`CHECK.md`)。 |
 | M43 — GC 堆的 riscv64 宿主 | 91 | 金属加入堆的宿主环：镜像在自己的 `.bss` 里给收集器授予一个区域(一 MiB arena、绑定表、根表、slide 暂存)，二十四扇门落成随程序编译的运行时助手，`Ref` 以 kind 12、金属的 Map 以 kind 13 加入 tagged 值模型(运行时引用计数之下的 identity kind，归零的释放从根表摘链)，hash 孪生以来本宿主背负的 raise 缺口就此关上(`Raise` 降为 `emo_raise`，异常值按 `c` 宿主的方式渲染)，模块级 `var` 也就位(静态内存里的格、序言初始化)，`gc` 包自己的几何骑进镜像;demo 的 24 行金测在解释器、`c` 宿主与金属上逐字节一致——三 boot 稳定，经 EmoOS 内核与直跑皆然——调试轮的六面墙记录在 `CHECK.md`(序言的双重入池、Map 只落一半的 +8 平移、slide 的裸数组对、前向表的分裂键形状、只拷 `next` 的 rehash、不圆整的 arena 游标)，金测腿骑 `@emo_os` 的 `gc_metal` 组(`CHECK.md`、`docs/gc-heap.md`、`plan/step-91-riscv64-gc-host.md`)。 |
 | M44 — shell 的日用表面 | 92–95 | `emosh` 在已有的 `os`+`bufio` 面上长成日常驱动的 shell：脚本文件与 `-c` 调用及位置参数、花括号 `${…}` 形态、stderr 重定向与裸写 glob;基于 `os.waitpid_nohang` 的 `&` 后台作业——每个作业一个进程组、作业表、`jobs`/`fg`/`bg`/`wait`/`kill` 与 `$!`/`$$`;Emo 自己的控制流——大括号复合命令、`const`/`var`、带函数表的 `def`、break/continue/return 信号;以及写在 `os` 终端层之上的 Emo 行编辑器——raw 模式、1000 行历史、Tab 补全。全部 fixture 在 ocaml 与 c 两个 target 上逐字节一致(`CHECK.md`、`docs/emosh-guide.md`、`plan/step-92-emosh-everyday.md`、`plan/step-93-emosh-jobs.md`、`plan/step-94-emosh-control-flow.md`、`plan/step-95-emosh-line-editor.md`)。 |
+| M45 — EmoUI v2：可交互的绘制表面 | 96–103 | EmoUI 从一个表单框架长成能承载复杂、长时间运行的 GUI 的框架：每个后端都会绘制的数据式画布(`scene` + `ui.canvas`，即共享的矢量画布契约);带局部坐标的指针(悬停、拖拽、滚轮)，随后是核心 focus 模型;让定时器、动画帧与实时数据通道能进入纯循环的 effects/subscriptions;`Style` 里的颜色、排版、边框与文本测量;叠加布局、滚动视口与可拖分割;以及真实应用所需的控件词汇(标签页、下拉、虚拟化表格、对话框、菜单、tooltip)。里程碑的验收是一个应用——带平移、缩放、十字线与实时行情的 K 线图——由每个后端渲染，文本腿逐字节一致，每个光栅后端各自的金标摘要固定(`plan/step-96-scene-canvas.md`、`plan/step-97-pointer.md`)。 |
 
 ## 设计闸门
 
@@ -2620,3 +2621,37 @@ size 与 filetype)、四个路径突变——目录经 DIRECTORY oflag 打开，
 ### Step 95 — Emo 写在 os 终端层之上的编辑器
 
 os 包在 0.1.0 原位长出 `tty_raw(fd)`/`tty_restore(fd, saved)`——`cfmakeraw` 是可移植的策略(旗标位本身在 macOS 与 Linux 之间不同，字因此永不过界)，保存的状态是不透明 `Array[Int64]`、只归同一运行时解包，失败是带 errno 文本的数据驱动值(`os: tty_raw: Inappropriate ioctl for device` 双目标逐字节，wasm 点名能力抛出)。`emosh` 消费它：`edit.emo` 逐字节解码按键，走查 UTF-8 续字节让多字节字符整插、整擦、整步，渲染经裸 `os.write` 走 stderr 描述符，应答三种结局——接受、输入结束、废弃。会话驱动在每次读入前后配对 raw/恢复：子进程保持经典熟终端，Ctrl-C 废弃半输入的行并重新提问，在跑的命令照旧死于 Ctrl-C。历史骑最近 1000 条，走 repl 自己的状态目录链(`EMO_STATE_DIR` → `XDG_STATE_HOME/emo` → `$HOME/.local/state/emo`)，会话开始时装载、结束时一次写盘。补全把光标下的词补到全部候选的公共前缀，第二次 Tab 列出它们：行首词骑命令词汇表——内建名单、会话函数、然后 PATH 服务的每条命令——后继词骑工作目录。`EMOSH_ASSUME_TTY` 只跳过 raw 配对，编辑器的按键与渲染照跑在管道上，金测按它的字节驱动;十一套 fixture 保持逐字节(无钩子时编辑器在管道上从不接手)，pty 手验双腿跑完全套按键。
+
+## M45 — EmoUI v2：可交互的绘制表面
+
+EmoUI 已经证明一棵控件树能在所有后端渲染，但它从未被要求承载真正规模的应用。本里程碑用一个问题来衡量它——一个复杂、长时间运行的 GUI，需要树里还没有的什么？答案是绘制表面、指针与 focus 模型、实时数据所需的 effects/subscriptions、颜色与排版、叠加布局与视口，以及应用赖以构成的控件词汇。验收是一个带平移、缩放、十字线与实时行情的 K 线图应用，同一个应用由每个后端渲染。
+
+### Step 96 — 绘制表面：`scene` 与 `ui.canvas` · `plan/step-96-scene-canvas.md`
+
+**前置：** step 48(可移植核心、六个后端、收敛语料)。
+**完成标准：** 同一个场景值在每个后端渲染——debug 文本、服务端 SVG、终端网格、帧缓冲摘要、AppKit 窗口、GTK 4 窗口与浏览器页面——文本腿在五个宿主 target 上逐字节一致，每个光栅后端各自的金标摘要固定;既有金标不变，`projects/emo-ui/check.sh` 通过。
+
+- [x] **T96.1** — 场景模块：`projects/emo-ui/scene.emo`——带 alpha 通道的 `Color`、`Op` 接口下的 `Rect`/`Line`/`Text` 三个操作、`Painter` 接口与 `paint`;为走查、空列表与颜色转换写断言。
+- [x] **T96.2** — 画布节点：核心里的 `ui.Canvas` 与 `ui.canvas(ops, event, style)`，`keyed`/`same_kind`/`key_of` 的条目，`debug.render` 里的一行场景摘要，以及 `golden/` 中在五个宿主 target 上固定的画布屏。
+- [x] **T96.3** — SVG painter：`ui_ssr` 把画布节点渲染为内联 `<svg>`(`<rect>`、`<line>`、`<text>`)，浮点数走同一个目标稳定写法;五个 target 上逐字节一致的金标。
+- [x] **T96.4** — 终端 painter：`ui_tui` 把矩形画成块状单元、线段走 Bresenham、文本按单元落位;既有金标旁新增一个脚本金标。
+- [x] **T96.5** — 帧缓冲 painter：`emo/ui_fb` 在 `ui_fb.Surface` 上实现 `scene.Painter` 并补一个线段光栅器;托管画布固定摘要，金属腿保持不变。
+- [x] **T96.6** — AppKit painter：`shim.m` 增加 `canvas_make`、`canvas_clear`、`canvas_rect`、`canvas_line`、`canvas_text`，走 Core Graphics;`box.emo` 把画布的 frame 交给它;离屏位图固定摘要。
+- [x] **T96.7** — GTK painter：`shim.c` 里同样的五个动词，经 cairo 画进每画布的 image surface，由 drawing area 的 draw 函数贴出;容器闸门固定摘要。
+- [x] **T96.8** — DOM painter：`ts_browser.ts` 增加 2D context 上的画布 host 调用;`ui_browser` 为每个节点造一个 `<canvas>`，尺寸取自 style 里显式的宽高，在 patch 时重绘;存根页面固定绘制调用。
+- [x] **T96.9** — 证明与文档：`projects/emo-ui/chart_corpus/`(一个 K 线场景、每个后端一个入口、闸门接好)，包参考与 `docs/emo-ui-missing.md` 更新，计划与任务追踪及其中文镜像，以及 `CHECK.md` 的 settle 记录。
+
+### Step 97 — 指针 · `plan/step-97-pointer.md`
+
+**前置：** step 96(canvas 携带事件 tag 与 frame)。
+**完成标准：** 指针事件以应用自己的消息到达，坐标局部于接收它的 canvas;悬停、拖拽与滚轮在拥有设备的每个后端上可用;click tag 与 pointer tag 互相拒绝对方的 sink;既有金标逐字节不变。
+
+- [x] **T97.1** — 词汇与 sink：`ui.Pointer` 的 `point(tag, kind, x, y, dx, dy, mods)`、六种 kind(`move`/`down`/`up`/`wheel`/`enter`/`leave`)、四个修饰位、`Backend.mount` 的第三个参数，以及 `App`/`RawApp` 实现 `point`。
+- [x] **T97.2** — 注册表：`on_pointer(name, make)` 与 `message_for_pointer`、指针槽位数组，以及两个跨 sink 拒绝。
+- [x] **T97.3** — debug 后端：存下指针 sink 并提供手动的 `point(...)`;核心测试补工厂、tag 稳定性与拒绝的断言。
+- [x] **T97.4** — 终端：`Step` 增加指针字段(kind 0 = 普通事件)，`point_step` 构造指针步，`run` 路由到正确的 sink;加脚本测试。
+- [x] **T97.5** — 帧缓冲：`Fb` 携带指针 sink，`ui_fb` 能从一个点找到 canvas 的 frame 与 tag;加手动步测试。
+- [x] **T97.6** — AppKit：`ui_canvas_tag`、`EmoCanvas` 上的 tracking area 与鼠标/滚轮事件，以及 `ui_run` 的第二个 sink。
+- [x] **T97.7** — GTK：同样的 tag 动词与 drawing area 上的 motion/click/scroll 控制器;`ui_run` 的第二个 sink。
+- [x] **T97.8** — DOM：浏览器 host 的 `dom_point_sink` 与 `dom_connect_point`，后端为 canvas 安装监听并给出局部坐标，以及存根页面金标。
+- [x] **T97.9** — 文档与追踪：`docs/ui.md`、`docs/emo-ui-missing.md`、计划与任务追踪及其中文镜像，以及 `CHECK.md` 的 settle 记录。

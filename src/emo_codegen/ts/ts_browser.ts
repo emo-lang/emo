@@ -205,6 +205,193 @@ function domDeliver(tag: bigint, text: string, key: bigint): void {
   });
 }
 
+// ---- the canvas family (step 96) ----
+//
+// A `Canvas` node is a real `<canvas>`; the scene's ops are painted
+// through its 2D context. Coordinates are the element's own pixels, so
+// the interface program's numbers and the backing store agree; the
+// backend sets the element's `width`/`height` from the node's style.
+// Colours arrive as the scene's packed RGBA word.
+
+function cvColor(word: any): string {
+  const w = BigInt(word);
+  const a = Number((w >> 24n) & 255n);
+  const r = Number((w >> 16n) & 255n);
+  const g = Number((w >> 8n) & 255n);
+  const b = Number(w & 255n);
+  return "rgba(" + r + "," + g + "," + b + "," + a / 255 + ")";
+}
+
+function cvContext(handle: any): any {
+  const node = domNode(handle);
+  if (typeof node.getContext !== "function") {
+    throw new Error("cv: handle " + handle + " is not a canvas");
+  }
+  const ctx = node.getContext("2d");
+  if (ctx === null) {
+    throw new Error("cv: the canvas at " + handle + " has no 2d context");
+  }
+  return ctx;
+}
+
+function cvClear(handle: any): void {
+  const node = domNode(handle);
+  const ctx = cvContext(handle);
+  ctx.clearRect(0, 0, Number(node.width ?? 0), Number(node.height ?? 0));
+}
+
+function cvRect(
+  handle: any,
+  x: any,
+  y: any,
+  w: any,
+  h: any,
+  color: any
+): void {
+  const ctx = cvContext(handle);
+  ctx.fillStyle = cvColor(color);
+  ctx.fillRect(unfloat(x), unfloat(y), unfloat(w), unfloat(h));
+}
+
+function cvLine(
+  handle: any,
+  x1: any,
+  y1: any,
+  x2: any,
+  y2: any,
+  width: any,
+  color: any
+): void {
+  const ctx = cvContext(handle);
+  ctx.strokeStyle = cvColor(color);
+  ctx.lineWidth = unfloat(width);
+  ctx.lineCap = "butt";
+  ctx.beginPath();
+  ctx.moveTo(unfloat(x1), unfloat(y1));
+  ctx.lineTo(unfloat(x2), unfloat(y2));
+  ctx.stroke();
+}
+
+// The pen is the baseline, which is what `textBaseline`'s default means;
+// the anchor is the core's enum as a number (0 start, 1 middle, 2 end),
+// and the weight as one (0 regular, 1 bold).
+function cvText(
+  handle: any,
+  x: any,
+  y: any,
+  body: any,
+  size: any,
+  anchor: any,
+  weight: any,
+  color: any
+): void {
+  const ctx = cvContext(handle);
+  ctx.fillStyle = cvColor(color);
+  ctx.font =
+    (num(weight) === 1 ? "bold " : "") +
+    unfloat(size) +
+    "px system-ui, sans-serif";
+  const a = num(anchor);
+  ctx.textAlign = a === 1 ? "center" : a === 2 ? "right" : "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText(String(body), unfloat(x), unfloat(y));
+}
+
+// ---- the pointer family (step 97) ----
+//
+// A canvas's listeners deliver a point to the loop's `ui.Pointer` sink.
+// The point is the element's own (offsetX/offsetY), which is the canvas
+// backing store's coordinate system; the modifiers are the event's four
+// booleans mapped onto the core's bits; a wheel's deltas ride the event.
+// Float64 crosses as `EFloat`, as every dynamic float does.
+
+let _domPointSink:
+  | ((
+      tag: bigint,
+      code: bigint,
+      x: any,
+      y: any,
+      dx: any,
+      dy: any
+    ) => any)
+  | null = null;
+
+function domSetPointSink(sink: any): void {
+  _domPointSink = sink;
+}
+
+function domPointDeliver(
+  tag: bigint,
+  kind: bigint,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  mods: bigint
+): void {
+  if (_domPointSink === null) {
+    console.error(
+      "dom: a pointer event fired before dom_point_sink registered a sink"
+    );
+    return;
+  }
+  // The kind and the modifier bits ride one integer: the metal's
+  // dynamic call caps at eight arguments including the receiver, and
+  // the sink is the same shape on every target.
+  Promise.resolve(
+    _domPointSink(
+      tag,
+      (mods << 8n) | kind,
+      new EFloat(x),
+      new EFloat(y),
+      new EFloat(dx),
+      new EFloat(dy)
+    )
+  ).catch((e: any) => {
+    try {
+      _taskError(e);
+    } catch (err) {
+      console.error(err);
+    }
+  });
+}
+
+function domModsOf(e: any): bigint {
+  let mods = 0n;
+  if (e && e.shiftKey) mods |= 1n;
+  if (e && e.ctrlKey) mods |= 2n;
+  if (e && e.altKey) mods |= 4n;
+  if (e && e.metaKey) mods |= 8n;
+  return mods;
+}
+
+function domConnectPoint(handle: any, tag: any): void {
+  const node = domNode(handle);
+  const t = BigInt(tag);
+  node.emoPointTag = Number(t);
+  const local = (e: any): [number, number] => {
+    if (typeof e.offsetX === "number" && typeof e.offsetY === "number") {
+      return [e.offsetX, e.offsetY];
+    }
+    const rect = node.getBoundingClientRect();
+    return [e.clientX - rect.left, e.clientY - rect.top];
+  };
+  const listen = (type: string, kind: bigint, wheel: boolean): void => {
+    node.addEventListener(type, (e: any) => {
+      const at = local(e);
+      const dx = wheel ? Number(e.deltaX ?? 0) : 0;
+      const dy = wheel ? Number(e.deltaY ?? 0) : 0;
+      domPointDeliver(t, kind, at[0], at[1], dx, dy, domModsOf(e));
+    });
+  };
+  listen("mousemove", 1n, false);
+  listen("mousedown", 2n, false);
+  listen("mouseup", 3n, false);
+  listen("wheel", 4n, true);
+  listen("mouseenter", 5n, false);
+  listen("mouseleave", 6n, false);
+}
+
 function browserRuntimeImpl(name: string, args: any[]): any {
   switch (name) {
     case "time_now_ms":
@@ -248,10 +435,39 @@ function browserRuntimeImpl(name: string, args: any[]): any {
       return domValue(args[0]);
     case "dom_sink":
       return domSetSink(args[0]);
+    case "dom_point_sink":
+      return domSetPointSink(args[0]);
+    case "dom_connect_point":
+      return domConnectPoint(args[0], args[1]);
     case "dom_title":
       return domSetTitle(args[0]);
     case "dom_viewport":
       return domViewport();
+    case "cv_clear":
+      return cvClear(args[0]);
+    case "cv_rect":
+      return cvRect(args[0], args[1], args[2], args[3], args[4], args[5]);
+    case "cv_line":
+      return cvLine(
+        args[0],
+        args[1],
+        args[2],
+        args[3],
+        args[4],
+        args[5],
+        args[6]
+      );
+    case "cv_text":
+      return cvText(
+        args[0],
+        args[1],
+        args[2],
+        args[3],
+        args[4],
+        args[5],
+        args[6],
+        args[7]
+      );
     default:
       throw new Error(
         "the `" +

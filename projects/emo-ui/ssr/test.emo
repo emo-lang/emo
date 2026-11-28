@@ -87,6 +87,20 @@ def markup_checks() {
     ui_ssr.fragment(ui.column([
       ui.row([ui.scroll([], style())], style())
     ], style())))
+
+  same("<svg class=\"e0\" width=\"100%\" height=\"100%\">"
+    + "<rect x=\"0.0\" y=\"0.0\" width=\"4.0\" height=\"2.0\" fill=\"#010203ff\"/>\n"
+    + "<line x1=\"0.0\" y1=\"0.0\" x2=\"4.0\" y2=\"2.0\" stroke=\"#0a141e28\" stroke-width=\"1.0\"/>\n"
+    + "<text x=\"2.0\" y=\"1.0\" font-size=\"8.0\" text-anchor=\"end\" font-weight=\"normal\" fill=\"#ffffffff\">a &amp; b</text>\n"
+    + "</svg>",
+    "a canvas is inline svg, one element per op, its text escaped",
+    ui_ssr.fragment(ui.canvas([
+      ui.scene.rect(0.0, 0.0, 4.0, 2.0, ui.scene.rgb(1, 2, 3)),
+      ui.scene.line(0.0, 0.0, 4.0, 2.0, 1.0,
+        ui.scene.rgba(10, 20, 30, 40)),
+      ui.scene.text(2.0, 1.0, "a & b", 8.0, ui.scene.Anchor.end,
+        ui.scene.Weight.regular, ui.scene.rgb(255, 255, 255))
+    ], 0 - 1, style())))
 }
 
 // ---- the interaction model -------------------------------------------

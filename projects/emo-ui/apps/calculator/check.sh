@@ -176,7 +176,7 @@ container_cc() {
 
 FB=$ROOT/projects/emo-desktop/fb
 sum=$(cat "$ROOT/scripts/stage-registry.sh" \
-  "$UI/package.emo" "$UI/ui.emo" "$UI/debug.emo" \
+  "$UI/package.emo" "$UI/ui.emo" "$UI/scene.emo" "$UI/debug.emo" \
   "$UI/tui/package.emo" "$UI/tui/ui_tui.emo" \
   "$UI/ssr/package.emo" "$UI/ssr/ui_ssr.emo" \
   "$UI/browser/package.emo" "$UI/browser/ui_browser.emo" "$UI/browser/css.emo" \

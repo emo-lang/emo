@@ -177,6 +177,33 @@ incrementally shippable steps — one file per step, executed in order.
   by cell. `MANPAGER`/`PAGER` is used only when it can run; an
   unknown name refuses on 65. The plan is `plan/step-86-emo-man.md`.
 
+- **M45 — EmoUI v2: the interactive surface (steps 96–103):** the
+  widget tree grows the capabilities a complex, long-running GUI needs
+  and never had — a drawing surface, a pointer, focus, effects and
+  subscriptions for live data, and colour and typography.
+  Step 96 lands `scene` and `ui.canvas`: a canvas node carries a data
+  display list (`rect`, `line`, `text`) that every backend paints
+  through its own primitives, so one scene renders on AppKit, GTK 4 the
+  DOM, the framebuffer, the terminal and server-rendered SVG — the
+  shared vector-canvas contract `docs/visualization.md` already named.
+  Step 97 adds the pointer: a second single-method sink
+  `point(tag, kind, x, y, dx, dy, mods)` and `mount`'s third
+  parameter, with local coordinates, hover, drag and wheel on every
+  backend that owns a device. Step 98 settles focus: the application
+  owns which field is focused (a value on the node), Tab and Shift-Tab
+  are keys the core consumes and moves by, the focus order is the
+  application's list, and a field's caret is steering a backend applies
+  on change. Step 99 gives the loop effects and
+  subscriptions — timers, animation frames and a live data channel —
+  and answers the two-event-loop question. Step 100 puts colour, type,
+  borders and text measurement into style. Step 101 adds overlay
+  layout, scroll viewports and split panes. Step 102 lands the widget
+  vocabulary (tabs, dropdowns, virtualized tables, dialogs, menus,
+  tooltips). Step 103 is the proof application: a candlestick chart
+  with pan, zoom, crosshair and a live feed, on every backend. The
+  design is `docs/emo-ui-missing.md` measured against one question:
+  what does complex, robust GUI software need?
+
 ## Ground rules
 
 - Every step ends with the repo building, `dune test` green, and the step's
@@ -285,5 +312,8 @@ incrementally shippable steps — one file per step, executed in order.
 | 86 | The standard library's manual pages: `emo man` | landed — `emo man` lists the pages the bundled standard library carries and `emo man <package>` renders one as a man page (NAME from the overview's table, SYNOPSIS from the embedded manifest's pin and `require`, DESCRIPTION carrying the doc's own sections and examples, SEE ALSO); the pages ride the binary as generated data — `devtools/gen-man-data.sh` reads `docs/stdlib.md` and `docs/stdlib/*.md` at build time, the stdlib-source route — so an installed binary answers with nothing beside it, and the renderer reads the docs' Markdown subset (body reflowed to `COLUMNS`, code never reflowed, wide tables wrapped cell by cell); `emo man stdlib` renders the overview, `MANPAGER`/`PAGER` is used only when it can run, an unknown name refuses on 65, and `test/emo_cli`'s `man` group pins the list, a page, and the refusal (`plan/step-86-emo-man.md`) |
 | 87 | WASI's file half: preopens and path_open | landed — the preview1 host reads and writes files inside a granted directory: the preopen table is the grant (`wasm.set_wasi_preopens`, the CLI's `--dir HOST[::GUEST]`), empty by default — no grant, no file system — `fd_prestat_get`/`fd_prestat_dir_name` walk the discovery, `path_open` resolves lexically inside a preopen's root (a climb past it ENOTCAPABLE, an absolute path under no preopen the same refusal), and every open rides one os door — read, write (create + truncate, the stdio "w" shape, the CREAT/TRUNC oflags), append (the APPEND fdflag) — with `fd_read` (one os read at the iovecs' total length, the bytes scattered back in order), `fd_write`, `fd_seek` (the new `os_lseek` door), `fd_close`, and `fd_fdstat_get` grown to file fds; the foundation is the os package's own POSIX semantics, not a second file story, and the ring flushed three pre-existing drifts — the errno table's ENOSYS and ESPIPE off by one against wasip1.h (51/69 → 52/70), fd_seek's import shape pinning its i64 offset as an i32, and the fixture's link-refusal probe now naming `fd_readdir`; the fixture builds its own sandbox through the os doors and pins every verdict byte for byte (`plan/step-87-wasi-files.md`) |
 | 88 | WASI's file half, rung two: listing, stats, mutations | landed — directories open (the DIRECTORY oflag, a stat before the open answering ENOTDIR for a file), the fd table carries the host path and the grant root so every resolution stays confined, `fd_readdir` lists statelessly (the caller's cookie the position, entries whole-only into the buffer, d_type UNKNOWN with `path_filestat_get` the type channel), `fd_filestat_get`/`path_filestat_get` stat through the new path-shaped `os_stat` door (the times at the wall door's millisecond resolution scaled to nanoseconds; stdio answering character device; an unlinked-open's stat answering the miss, named), and the four path mutations (create/remove directory, unlink file, rename — both sides resolving under their own dirfds) ride the os doors that already exist, the errno text channel grown to EEXIST/ENOTEMPTY/EXDEV/EPERM; the lookupflags' symlink-follow bit is required (no lstat — a no-follow lookup refuses EINVAL rather than follow silently); the fixture lists the root by cookie, opens and lists a made directory, pins the stats' filetype and size, and walks the rename/unlink/rmdir chain, the link-refusal probe now naming `fd_pread` (`plan/step-88-wasi-files2.md`) |
+| 96 | The drawing surface: `scene` and `ui.canvas` | landed 2026-11-28 — the shared vector-canvas contract becomes data: a `scene.Op` interface with `rect`, `line` and `text`, a `scene.Painter` interface with `paint` walking one scene, and `ui.canvas(ops, event, style)` as the core's ninth node. Every backend supplies a painter — SVG and terminal in pure Emo, AppKit over Core Graphics, GTK over cairo, the DOM over Canvas 2D, the framebuffer over its existing surface — so one scene value renders a candlestick chart everywhere. The text legs (debug, SSR, terminal) are byte-identical on all five hosted targets; the raster legs pin their own digests, because antialiasing is not portable. The scene is plain coordinates, three ops and an alpha channel; circle/polygon, transforms and dashes wait for named triggers. No new syntax and no new marshaling tier (`plan/step-96-scene-canvas.md`) |
+| 97 | The pointer: a second sink, local coordinates, hover, drag, wheel | landed 2026-11-28 — `Pointer.point(tag, kind, x, y, dx, dy, mods)` as the seam's second single-method interface, `Backend.mount`'s third parameter, and `Registry.on_pointer`'s name-keyed factory. Kinds and modifier bits are the core's vocabulary (the keys' shape); the canvas node's `event` is the target and coordinates are local to its frame. AppKit, GTK and the DOM take the point from the widget under the pointer, the framebuffer scans its frames, and the debug and terminal backends step one by hand or from a script. A pointer tag and a click tag refuse each other's sink. Focus is step 98, deliberately not folded in (`plan/step-97-pointer.md`) |
+| 98 | Focus: application-owned identity, Tab traversal, the caret | planned — focus is application state, not a toolkit fact: the model names the focused field, `ui.focused_input(value, event, caret, style)` marks it, and a backend mirrors the decision to its toolkit (`makeFirstResponder`, `grab_focus`, `focus()`). `key_shift_tab` joins `key_tab`, a backend forwards both on the focused field's tag and consumes the toolkit's own traversal, and `ui.next_focus`/`prev_focus` move through the application's list with wrapping. A caret is steering applied only when the value changed, so typing is not reset; reading the native caret back waits for an editor that needs it. The terminal and framebuffer have no first responder and say so; SSR renders `autofocus` (`plan/step-98-focus.md`) |
 
 The deep-C-FFI assessment (`plan/hosted-native-ffi.md`) precedes step 23; it is a design record, not a numbered step.

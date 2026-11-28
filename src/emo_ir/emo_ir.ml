@@ -191,6 +191,12 @@ let is_builtin = function
    its functions, so the emitter gates each target by prefix. *)
 let is_dom_impl name = String.length name >= 4 && String.sub name 0 4 = "dom_"
 
+(* The canvas family (step 96): the `<canvas>` 2D context the browser
+   host supplies beside the DOM family. Browser-only for the same
+   reason. *)
+let is_cv_impl name = String.length name >= 3 && String.sub name 0 3 = "cv_"
+let is_browser_impl name = is_dom_impl name || is_cv_impl name
+
 (* The time package's clock and timing doors: the wall clock, the
    monotonic clock, and the sleep park. *)
 let is_time_impl name = String.length name >= 5 && String.sub name 0 5 = "time_"
@@ -201,7 +207,7 @@ let is_runtime_impl = function
       || (String.length name >= 5 && String.sub name 0 5 = "file_")
       || (String.length name >= 3 && String.sub name 0 3 = "os_")
       || (String.length name >= 5 && String.sub name 0 5 = "rand_")
-      || is_time_impl name || is_dom_impl name
+      || is_time_impl name || is_browser_impl name
 
 let type_of env (span : Emo_support.Span.t) : Emo_check.t =
   match

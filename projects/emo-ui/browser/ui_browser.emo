@@ -49,6 +49,58 @@ def carries(n ui.Node) Bool {
   return n.is(ui.Column) || n.is(ui.Row) || n.is(ui.Scroll)
 }
 
+// The backing store's size, from the style's `(R, Float64)` slot. A
+// canvas without an explicit width or height is 0 — the browser cannot
+// measure a page box for Emo until the typography round's door exists.
+def canvas_px(slot (R, Float64)) Int64 {
+  case slot {
+    (R.ok, v) then { return v.to_int64() }
+    (R.error, _) then { return 0 }
+  }
+}
+
+// The scene's enums as the numbers the browser host speaks: an enum has
+// no marshaled form, and its members are the only thing the painter
+// reads.
+def anchor_code(a ui.scene.Anchor) Int64 {
+  case a {
+    ui.scene.Anchor.start then { return 0 }
+    ui.scene.Anchor.middle then { return 1 }
+    ui.scene.Anchor.end then { return 2 }
+  }
+}
+
+def weight_code(w ui.scene.Weight) Int64 {
+  case w {
+    ui.scene.Weight.regular then { return 0 }
+    ui.scene.Weight.bold then { return 1 }
+  }
+}
+
+// The scene painter over the browser host's canvas calls.
+class DomPainter {
+  def init(h Int64) {
+    self.h = h
+  }
+
+  def rect(x Float64, y Float64, w Float64, h Float64,
+           fill ui.scene.Color) Void {
+    emo.cv_rect(self.h, x, y, w, h, fill.to_int())
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke ui.scene.Color) Void {
+    emo.cv_line(self.h, x1, y1, x2, y2, width, stroke.to_int())
+  }
+
+  def text(x Float64, y Float64, body String, size Float64,
+           anchor ui.scene.Anchor, weight ui.scene.Weight,
+           fill ui.scene.Color) Void {
+    emo.cv_text(self.h, x, y, body, size, anchor_code(anchor),
+      weight_code(weight), fill.to_int())
+  }
+}
+
 // The sink before `mount`. A backend is built before the loop hands it
 // the application, and a `Box` is typed by what it is born holding, so
 // the cell starts as an `Events` that delivers to no one — never as a
@@ -63,16 +115,28 @@ def unmounted() ui.Events {
   return Unmounted.new()
 }
 
+class UnmountedPointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+  }
+}
+
+def unmounted_pointer() ui.Pointer {
+  return UnmountedPointer.new()
+}
+
 class Dom {
   def init(title String) {
     self.title = title
     self.sink = Box.new(unmounted())
+    self.pointer_sink = Box.new(unmounted_pointer())
     self.root = Box.new(0)
     self.top = Box.new(0)
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.sink.replace(events)
+    self.pointer_sink.replace(pointer)
     const point = emo.dom_root()
     self.root.replace(point)
     emo.dom_title(self.title)
@@ -83,6 +147,10 @@ class Dom {
     }
     emo.dom_sink() -> (tag Int64, text String, key Int64) {
       self.sink.read().deliver(tag, text, key)
+    }
+    emo.dom_point_sink() -> (tag Int64, code Int64, x Float64, y Float64,
+                             dx Float64, dy Float64) {
+      self.pointer_sink.read().point(tag, code, x, y, dx, dy)
     }
     const top = self.build(root)
     emo.dom_append(point, top)
@@ -209,6 +277,21 @@ class Dom {
         }
       }
     }
+    // A canvas's listeners carry the tag they were given, so a changed
+    // tag is a new element, as a changed button's is.
+    if n.is(ui.Canvas) {
+      const before = p.old()
+      case before {
+        (R.error, _) then { }
+        (R.ok, was_node) then {
+          if was_node.is(ui.Canvas) {
+            if was_node.event() != n.event() {
+              return false
+            }
+          }
+        }
+      }
+    }
     return true
   }
 
@@ -261,6 +344,9 @@ class Dom {
     if n.is(ui.Scroll) {
       return "scroll"
     }
+    if n.is(ui.Canvas) {
+      return "canvas"
+    }
     // An unknown node class is a broken contract, not data: a renderer
     // that does not know a node cannot guess an element for it.
     raise Exception.new(message:
@@ -304,6 +390,16 @@ class Dom {
       emo.dom_set_prop(h, "src", n.src())
       emo.dom_set_prop(h, "alt", "")
     }
+    if n.is(ui.Canvas) {
+      // The backing store is the style's own size: coordinates and
+      // pixels agree, and a browser canvas without them draws nothing
+      // (the measurement door is step 99's).
+      emo.dom_set_prop(h, "width", canvas_px(n.style().width()).to_string())
+      emo.dom_set_prop(h, "height", canvas_px(n.style().height()).to_string())
+      emo.cv_clear(h)
+      const painter = DomPainter.new(h: h)
+      ui.scene.paint(n.ops(), painter)
+    }
     apply_styles(h, self.kind_of(n), n.style())
   }
 
@@ -319,6 +415,11 @@ class Dom {
       if n.event() >= 0 {
         emo.dom_connect(h, "input", n.event())
         emo.dom_connect(h, "keydown", n.event())
+      }
+    }
+    if n.is(ui.Canvas) {
+      if n.event() >= 0 {
+        emo.dom_connect_point(h, n.event())
       }
     }
     if carries(n) {
@@ -344,6 +445,9 @@ class Dom {
     }
     if n.is(ui.Image) {
       return emo.dom_element("img")
+    }
+    if n.is(ui.Canvas) {
+      return emo.dom_element("canvas")
     }
     if n.is(ui.Spacer) || carries(n) {
       return emo.dom_element("div")

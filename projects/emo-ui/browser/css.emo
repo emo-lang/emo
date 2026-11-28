@@ -74,6 +74,9 @@ def declarations(kind String, s ui.Style) Array[(String, String)] {
   if kind == "spacer" {
     out.push(("display", "block"))
   }
+  if kind == "canvas" {
+    out.push(("display", "block"))
+  }
   out.push(("padding", px(s.padding())))
   out.push(("gap", px(s.gap())))
   out.push(("align-items", align_css(s.align())))

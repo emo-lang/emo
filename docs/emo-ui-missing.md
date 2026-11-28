@@ -106,9 +106,13 @@ There is no focus in the core: no focused node, no focus order, no Tab
 traversal, and no way for an application to ask which control has the
 keyboard.
 
-**Pointer and scrolling.** The core has no pointer event of any kind — no
-move, drag, wheel, hover or context menu; where the pointer reaches an
-application at all, it is a click on a `Button`'s rectangle
+**Pointer and scrolling.** *The pointer half landed 2026-11-28 (step 97):
+`Pointer.point(tag, kind, x, y, dx, dy, mods)`, local to a canvas's
+frame, with hover, drag and wheel; what remains here is scrolling as a
+viewport's offset and the context menu.* The core had no pointer event of
+any kind — no
+move, drag, wheel, hover or context menu; where the pointer reached an
+application at all, it was a click on a `Button`'s rectangle
 (`projects/emo-desktop/fb/ui_fb.emo`'s hit table). `Scroll` is not a
 viewport: on the framebuffer it "measures and places exactly like a column"
 (`ui_fb.emo`), and `projects/emo-ui/tui/ui_tui.emo` says of it "not yet a
@@ -309,3 +313,46 @@ resize; a `Style` that can say a color; the effect model, with the
 two-event-loop question it has always been; and only then a wider widget
 vocabulary — widgets are cheap to add once input and style can serve
 them.
+
+**The drawing surface landed 2026-11-28 (M45, step 96).** The canvas gap
+§3 names is closed at the portable level: a `Canvas` node carries a
+`scene.Op` list — a filled rect, a stroked line, a text at a pen — and
+every backend paints it through its own primitives (SVG, terminal
+cells, the framebuffer's surface, Core Graphics, cairo, Canvas 2D). The
+vocabulary is deliberately three ops; a circle, a polygon, a transform
+and a dash each wait for a named trigger, and `plot`'s adoption is the
+trigger for the first two. The convergence claim is at the scene level:
+the debug form and the SVG are byte-identical on all five hosted
+targets, while each raster backend pins its own digest, because
+antialiasing is not portable. The proof application is
+`projects/emo-ui/chart_corpus/` — a candlestick scene through both pure
+painters, pinned on every target. What this does not close, in the
+order it is scheduled: pointer events and focus (step 97); effects and
+live data (98); colour and typography in `Style` (99), which is why a
+canvas still carries its own colours; overlay layout and viewports
+(100); and the widget vocabulary (101). Two limits are named rather than
+hidden — the browser backend needs an explicit canvas size until step
+99's measurement door, and the terminal paints one scene unit per cell
+with no colour.
+
+**The pointer landed 2026-11-28 (M45, step 97).** The seam has a second
+single-method sink, `Pointer.point(tag, kind, x, y, dx, dy, mods)`, and
+`mount` receives it beside `Events`; the canvas node's `event` is the
+target and the point is local to that canvas's frame. The kinds are
+move, down, up, wheel, enter and leave; the four modifier bits are the
+core's vocabulary. The application registers a factory with
+`on_pointer(name, make)`, one stable tag per canvas, and the factory
+takes **one** `PointerEvent` — a six-scalar factory would meet the `c`
+target's four-argument dynamic-call limit, and a target limit is not a
+language surface. A pointer tag and a click tag refuse each other's
+sink. AppKit and GTK install tracking on each canvas widget and compile
+with the four-argument sink; the DOM host's `dom_connect_point` delivers
+the element's own point, the wheel's deltas and the modifier bits; the
+framebuffer's walk fills a canvas hit table beside its buttons'; the
+debug and terminal backends step one by hand or from a script. The
+proof corpus (`projects/emo-ui/pointer_corpus/`) pins the same
+transitions on all five hosted targets, and the browser pointer golden
+pins the six events through the stub page. What it does not close:
+focus (step 98 — identity, Tab traversal, the caret), scrolling as a
+viewport, context menus, and the native window runs, which happen on
+their hosts.

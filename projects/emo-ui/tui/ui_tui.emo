@@ -94,7 +94,146 @@ def intrinsic(n ui.Node) Extent {
   if n.is(ui.Spacer) {
     return Extent.new(w: 0, h: 0)
   }
+  if n.is(ui.Canvas) {
+    return Extent.new(w: 0, h: 0)
+  }
   return Extent.new(w: label_of(n).length(), h: 1)
+}
+
+// ---- the canvas painter (step 96) ------------------------------------
+//
+// A terminal has no pixels, so a scene is painted as cells: a rect fills
+// with `#`, a line walks Bresenham with `#`, and a text lands its body at
+// the pen. The unit is one cell — the terminal's own, as `Style` already
+// measures there — and a scene authored at pixel scale is clipped, not
+// scaled; a terminal chart authors its scene in cells.
+//
+// The cells are emitted as the same `Draw` values every leaf produces, so
+// a canvas keeps its place in the paint order rather than jumping ahead
+// of its siblings. Colour has no channel here and is dropped, which the
+// backend reference records as the terminal's approximation.
+
+def run(ch String, n Int64) String {
+  var out = ""
+  for var i = 0; i < n; i = i + 1 {
+    out = out + ch
+  }
+  return out
+}
+
+class CellPainter {
+  def init(ox Int64, oy Int64, fw Int64, fh Int64) {
+    self.ox = ox
+    self.oy = oy
+    self.fw = fw
+    self.fh = fh
+    self.out = Box.new([])
+  }
+
+  def rect(x Float64, y Float64, w Float64, h Float64,
+           fill ui.scene.Color) Void {
+    const lx = clamp_lo(x.to_int64(), 0, self.fw)
+    const rx = clamp_hi(x.to_int64() + w.to_int64(), 0, self.fw)
+    const ly = clamp_lo(y.to_int64(), 0, self.fh)
+    const ry = clamp_hi(y.to_int64() + h.to_int64(), 0, self.fh)
+    for var row = ly; row < ry; row = row + 1 {
+      if rx > lx {
+        self.push(self.ox + lx, self.oy + row, run("#", rx - lx))
+      }
+    }
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke ui.scene.Color) Void {
+    var px = x1.to_int64()
+    var py = y1.to_int64()
+    const ax = x2.to_int64()
+    const ay = y2.to_int64()
+    const dx = abs(ax - px)
+    const dy = abs(ay - py)
+    const sx = if px < ax { 1 } else { 0 - 1 }
+    const sy = if py < ay { 1 } else { 0 - 1 }
+    var err = dx - dy
+    var more = true
+    while more {
+      if inside(px, py, self.fw, self.fh) {
+        self.push(self.ox + px, self.oy + py, "#")
+      }
+      if px == ax && py == ay {
+        more = false
+      } else {
+        const e2 = err * 2
+        if e2 > 0 - dy {
+          err = err - dy
+          px = px + sx
+        }
+        if e2 < dx {
+          err = err + dx
+          py = py + sy
+        }
+      }
+    }
+  }
+
+  // The pen is the baseline elsewhere; a cell has one line, so the body
+  // starts on it. `anchor` still moves the pen, by bytes — the same
+  // measure the rest of this backend uses.
+  def text(x Float64, y Float64, body String, size Float64,
+           anchor ui.scene.Anchor, weight ui.scene.Weight,
+           fill ui.scene.Color) Void {
+    var lx = x.to_int64()
+    case anchor {
+      ui.scene.Anchor.start then { }
+      ui.scene.Anchor.middle then { lx = lx - body.length() / 2 }
+      ui.scene.Anchor.end then { lx = lx - body.length() }
+    }
+    const ly = y.to_int64() - 1
+    if inside(lx, ly, self.fw, self.fh) {
+      self.push(self.ox + lx, self.oy + ly, body)
+    }
+  }
+
+  def push(x Int64, y Int64, text String) {
+    self.out.replace(self.out.read().append(Draw.new(x: x, y: y,
+      text: text)))
+  }
+
+  def draws() Array[Draw] {
+    return self.out.read()
+  }
+}
+
+def abs(v Int64) Int64 {
+  if v < 0 {
+    return 0 - v
+  }
+  return v
+}
+
+def clamp_lo(v Int64, lo Int64, hi Int64) Int64 {
+  if v < lo {
+    return lo
+  }
+  if v > hi {
+    return hi
+  }
+  return v
+}
+
+def clamp_hi(v Int64, lo Int64, hi Int64) Int64 {
+  return clamp_lo(v, lo, hi)
+}
+
+def inside(x Int64, y Int64, w Int64, h Int64) Bool {
+  return x >= 0 && x < w && y >= 0 && y < h
+}
+
+// A canvas's scene as cell draws inside its frame.
+def cell_scene(ops Array[ui.scene.Op], ox Int64, oy Int64, w Int64,
+               h Int64) Array[Draw] {
+  const painter = CellPainter.new(ox: ox, oy: oy, fw: w, fh: h)
+  ui.scene.paint(ops, painter)
+  return painter.draws()
 }
 
 // A node's own size: the style's fixed width/height when set, the
@@ -183,6 +322,13 @@ def place(n ui.Node, x Int64, y Int64, w Int64, h Int64,
   }
   if n.is(ui.Row) {
     return place_row(n, x, y, w, h, out)
+  }
+  if n.is(ui.Canvas) {
+    const draws = cell_scene(n.ops(), x, y, w, h)
+    for var j = 0; j < draws.length(); j = j + 1 {
+      out.push(draws[j])
+    }
+    return out
   }
   const text = label_of(n)
   if text.length() > 0 {
@@ -431,12 +577,22 @@ interface Input {
   def next() (R, Step)
 }
 
-// One delivery.
+// One step: a delivery (`kind` 0 — a click, typed text, a key) or a
+// pointer event (`kind` a `ui.pointer_*` number). The pointer fields
+// are zero on a delivery, and the text/key are empty on a pointer; one
+// class rather than two because a script is one list.
 class Step {
-  def init(tag Int64, text String, key Int64) {
+  def init(tag Int64, text String, key Int64, kind Int64, x Float64,
+           y Float64, dx Float64, dy Float64, mods Int64) {
     self.tag = tag
     self.text = text
     self.key = key
+    self.kind = kind
+    self.x = x
+    self.y = y
+    self.dx = dx
+    self.dy = dy
+    self.mods = mods
   }
 
   def tag() Int64 {
@@ -450,6 +606,34 @@ class Step {
   def key() Int64 {
     return self.key
   }
+
+  def kind() Int64 {
+    return self.kind
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+
+  def dx() Float64 {
+    return self.dx
+  }
+
+  def dy() Float64 {
+    return self.dy
+  }
+
+  def mods() Int64 {
+    return self.mods
+  }
+
+  def is_pointer() Bool {
+    return self.kind != 0
+  }
 }
 
 // A fixed list of steps, consumed once, then `(R.error, _)` forever.
@@ -461,7 +645,8 @@ class Script {
 
   def next() (R, Step) {
     if self.pos.read() >= self.steps.length() {
-      return (R.error, Step.new(tag: 0, text: "", key: 0))
+      return (R.error, Step.new(tag: 0, text: "", key: 0, kind: 0, x: 0.0,
+        y: 0.0, dx: 0.0, dy: 0.0, mods: 0))
     }
     const step = self.steps[self.pos.read()]
     self.pos.replace(self.pos.read() + 1)
@@ -469,19 +654,32 @@ class Script {
   }
 }
 
+// A click-only step: a delivery with no text and no key.
+def click_step(tag Int64) Step {
+  return Step.new(tag: tag, text: "", key: 0, kind: 0, x: 0.0, y: 0.0,
+    dx: 0.0, dy: 0.0, mods: 0)
+}
+
+// A pointer step: the canvas tag, the kind, the local point, the deltas
+// and the modifiers.
+def point_step(tag Int64, kind Int64, x Float64, y Float64, dx Float64,
+               dy Float64, mods Int64) Step {
+  return Step.new(tag: tag, text: "", key: 0, kind: kind, x: x, y: y,
+    dx: dx, dy: dy, mods: mods)
+}
+
 // A click-only script: each tag delivers with no text and no key.
 def script(tags Array[Int64]) Input {
   const out = ArrayBuilder.new()
   for var i = 0; i < tags.length(); i = i + 1 {
-    out.push(Step.new(tag: tags[i], text: "", key: 0))
+    out.push(click_step(tags[i]))
   }
   return Script.new(steps: out.to_array())
 }
 
-// A script with typed text and keys in it: the caller builds the steps,
-// a click as `Step.new(tag: n, text: "", key: 0)`, typing as
-// `Step.new(tag: field, text: "hi", key: 0)` and a key on the focused
-// field as `Step.new(tag: field, text: "", key: ui.key_enter())`.
+// A script with typed text, keys and pointer steps in it: the caller
+// builds the steps — `click_step`, `point_step`, or a `Step.new` for
+// typed text and a key.
 def steps(xs Array[Step]) Input {
   return Script.new(steps: xs)
 }
@@ -499,21 +697,35 @@ def unmounted() ui.Events {
   return Unmounted.new()
 }
 
+// The pointer sink before `mount`, the second interface's cell.
+class UnmountedPointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+  }
+}
+
+def unmounted_pointer() ui.Pointer {
+  return UnmountedPointer.new()
+}
+
 // The backend itself. `mount` and `patch` paint; `run` pulls the input
 // and hands each step to the loop's sink, which is the whole of what a
 // backend knows about the application (`ui.Events`, a tag and its
-// text). A screen is a size in cells — the terminal's size, which T48.5
-// will read from the terminal rather than take as an argument.
+// text; `ui.Pointer` for a canvas). A screen is a size in cells — the
+// terminal's size, which T48.5 will read from the terminal rather than
+// take as an argument.
 class Tui {
   def init(width Int64, height Int64, input Input) {
     self.width = width
     self.height = height
     self.input = input
     self.sink = Box.new(unmounted())
+    self.pointer_sink = Box.new(unmounted_pointer())
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.sink.replace(events)
+    self.pointer_sink.replace(pointer)
     paint(root, self.width, self.height)
   }
 
@@ -526,7 +738,15 @@ class Tui {
     while more {
       const step = self.input.next()
       case step {
-        (R.ok, s) then { self.sink.read().deliver(s.tag(), s.text(), s.key()) }
+        (R.ok, s) then {
+          if s.is_pointer() {
+            self.pointer_sink.read().point(s.tag(),
+              ui.pointer_code(s.kind(), s.mods()), s.x(), s.y(), s.dx(),
+              s.dy())
+          } else {
+            self.sink.read().deliver(s.tag(), s.text(), s.key())
+          }
+        }
         (R.error, _) then { more = false }
       }
     }

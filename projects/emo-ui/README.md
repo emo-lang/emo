@@ -54,7 +54,7 @@ standard-library **`term` package** in `stdlib/` — line reads, raw mode,
 decoded key events, and the terminal's size, in the `sqlite3` shape and
 reached by an ordinary `require`.
 `ui.emo` is the node spine — a `Node` interface plus the `Column`, `Row`, `Text`,
-`Button`, `TextInput`, `Image`, `Spacer` and `Scroll` classes with their
+`Button`, `TextInput`, `Image`, `Spacer`, `Scroll` and `Canvas` classes with their
 positional lowercase constructors — the typed `Style` with its `style()` factory
 and `with_*` copies, the layout vocabulary (`Align`, and padding, gap, grow,
 width and height on the style), the `Backend` interface (`mount`/`patch`/`run`),
@@ -64,6 +64,34 @@ with no platform and no FFI, and it declares all five hosted targets.
 the framebuffer's selection highlight, the one property a backend is allowed to
 ignore, because a selection is the painter's concern and no layout depends on
 it.
+
+A **canvas** (step 96) carries a drawing instead of children: the module
+`scene` is three ops over a colour with alpha — a filled `rect`, a stroked
+`line` and a `text` at a pen — and `scene.paint` walks them once into a
+`Painter`, which every backend supplies. `ui_ssr` emits inline `<svg>`, the
+terminal paints cells, the framebuffer paints its surface, AppKit draws Core
+Graphics into a bitmap, GTK draws cairo into an image surface, and the DOM
+paints Canvas 2D through the `cv_*` host calls. The scene is a value because
+a closure cannot cross the FFI and because a value can be diffed and pinned;
+the coordinate space is the node's own frame, and the data-to-pixel mapping
+stays in the application. The scene's text and SVG are byte-identical on
+every hosted target; the rasterized pixels are not, so each raster backend
+pins its own digest. `chart_corpus/` is the proof — one candlestick scene
+built by one function, rendered through the debug and SVG painters and pinned
+on all five targets. The vocabulary is deliberately three ops: a circle, a
+polygon, a transform and a dash each wait for a named trigger.
+
+The **pointer** (step 97) is the seam's second single-method sink:
+`Pointer.point(tag, kind, x, y, dx, dy, mods)` and `mount`'s third
+parameter, with the kind and the four modifier bits as the core's own
+vocabulary. A canvas's `event` is the target, and the point is local to
+that canvas's frame — AppKit, GTK and the DOM take it from the widget
+under the pointer, the framebuffer scans its canvas frames, and the debug
+and terminal backends step one by hand or from a script. The application
+registers `reg.on_pointer(name, make)` once per canvas; the factory takes
+one `PointerEvent`, because six scalars would meet the `c` target's
+four-argument dynamic-call limit. Hover, drag and wheel are what a chart
+needs; focus (step 98) and a scroll viewport are still open.
 
 A tree is rebuilt on every event, and `ui.diff` (2026-11-24) is how a backend
 that keeps its widgets knows which old node each new one continues: it lays the

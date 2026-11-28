@@ -61,6 +61,16 @@ typedef void (*emo_sink_fn)(int64_t tag, const char *text, int64_t key,
 static emo_sink_fn g_sink = NULL;
 static void *g_sink_data = NULL;
 
+// The pointer sink (step 97): the second single-method interface, its
+// own function pointer and userdata.
+// The pointer sink: the kind and the modifier bits ride one integer
+// (kind in the low byte) — the metal's dynamic call caps at eight
+// arguments including the receiver.
+typedef void (*emo_point_fn)(int64_t tag, int64_t code, double x, double y,
+                             double dx, double dy, void *userdata);
+static emo_point_fn g_point = NULL;
+static void *g_point_data = NULL;
+
 // Every button is wired to this one action, and every editable field
 // takes this one object as its delegate: the tag is the whole message,
 // so no per-control selector or target is needed. The object exists
@@ -90,6 +100,9 @@ int64_t ui_window_make(const char *title_utf8, double w, double h) {
                     backing:NSBackingStoreBuffered
                       defer:NO];
     win.title = [NSString stringWithUTF8String:title_utf8];
+    // The canvas views read the pointer as it moves, not only on a
+    // drag (step 97).
+    win.acceptsMouseMovedEvents = YES;
     g_window = win;
     g_height = h;
     return id_to_handle(win);
@@ -141,6 +154,214 @@ int64_t ui_entry_make(const char *text_utf8) {
     entry.delegate = g_delegate;
     [g_window.contentView addSubview:entry];
     return id_to_handle(entry);
+  }
+}
+
+// ---- The canvas (step 96) ---------------------------------------------
+//
+// A canvas node is an image view over a bitmap the scene is drawn into.
+// The bitmap is created once, at the node's size; a frame clears it and
+// replays the scene, and `ui_canvas_flush` hands the view the image. The
+// context is flipped once so the scene's top-left origin is the window's,
+// the same origin `box.emo` measures from.
+
+@interface EmoCanvas : NSImageView
+@property(nonatomic) CGContextRef ctx;
+@property(nonatomic) NSBitmapImageRep *rep;
+@property(nonatomic) NSInteger cw;
+@property(nonatomic) NSInteger ch;
+// The tag this canvas delivers its pointer events on (step 97); -1 is
+// no tag. `emoTag` rather than `tag`, which NSView already owns.
+@property(nonatomic) int64_t emoTag;
+@end
+
+@implementation EmoCanvas
+- (void)dealloc {
+  if (_ctx != NULL) {
+    CGContextRelease(_ctx);
+  }
+}
+
+// AppKit's view origin is bottom-left; the scene's is top-left, and the
+// canvas's local point is the one the application maps. `convertPoint`
+// gives the window point in the view, so the flip is one subtraction.
+- (void)emit:(NSEvent *)event kind:(int64_t)kind {
+  if (g_point == NULL || self.emoTag < 0) {
+    return;
+  }
+  NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+  double y = self.bounds.size.height - p.y;
+  double dx = 0.0;
+  double dy = 0.0;
+  if (kind == 4) {
+    dx = event.scrollingDeltaX;
+    dy = event.scrollingDeltaY;
+  }
+  int64_t mods = 0;
+  NSEventModifierFlags flags = event.modifierFlags;
+  if (flags & NSEventModifierFlagShift) mods |= 1;
+  if (flags & NSEventModifierFlagControl) mods |= 2;
+  if (flags & NSEventModifierFlagOption) mods |= 4;
+  if (flags & NSEventModifierFlagCommand) mods |= 8;
+  g_point(self.emoTag, (mods << 8) | kind, p.x, y, dx, dy, g_point_data);
+}
+
+- (void)mouseMoved:(NSEvent *)event {
+  [self emit:event kind:1];
+}
+
+- (void)mouseDown:(NSEvent *)event {
+  [self emit:event kind:2];
+}
+
+- (void)mouseUp:(NSEvent *)event {
+  [self emit:event kind:3];
+}
+
+- (void)scrollWheel:(NSEvent *)event {
+  [self emit:event kind:4];
+}
+
+- (void)mouseEntered:(NSEvent *)event {
+  [self emit:event kind:5];
+}
+
+- (void)mouseExited:(NSEvent *)event {
+  [self emit:event kind:6];
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+  return YES;
+}
+@end
+
+static CGFloat ch8(int64_t v) { return (CGFloat)(v & 255) / 255.0; }
+
+int64_t ui_canvas_make(double w, double h) {
+  g_made++;
+  @autoreleasepool {
+    NSInteger pw = (NSInteger)w;
+    NSInteger ph = (NSInteger)h;
+    if (pw < 1) pw = 1;
+    if (ph < 1) ph = 1;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL
+                     pixelsWide:pw
+                     pixelsHigh:ph
+                  bitsPerSample:8
+                samplesPerPixel:4
+                       hasAlpha:YES
+                       isPlanar:NO
+                 colorSpaceName:NSCalibratedRGBColorSpace
+                    bytesPerRow:0
+                   bitsPerPixel:0];
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef cg = CGBitmapContextCreate(
+        rep.bitmapData, pw, ph, 8, rep.bytesPerRow, cs,
+        (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(cs);
+    CGContextTranslateCTM(cg, 0, ph);
+    CGContextScaleCTM(cg, 1, -1);
+    EmoCanvas *view = [[EmoCanvas alloc] initWithFrame:NSZeroRect];
+    view.ctx = cg;
+    view.rep = rep;
+    view.cw = pw;
+    view.ch = ph;
+    view.emoTag = -1;
+    view.imageScaling = NSImageScaleAxesIndependently;
+    NSTrackingArea *area = [[NSTrackingArea alloc]
+        initWithRect:NSZeroRect
+             options:NSTrackingMouseMoved |
+                     NSTrackingMouseEnteredAndExited |
+                     NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+               owner:view
+            userInfo:nil];
+    [view addTrackingArea:area];
+    [g_window.contentView addSubview:view];
+    return id_to_handle(view);
+  }
+}
+
+void ui_canvas_clear(int64_t child) {
+  @autoreleasepool {
+    EmoCanvas *v = (EmoCanvas *)handle_to_id(child);
+    CGContextClearRect(v.ctx, CGRectMake(0, 0, v.cw, v.ch));
+  }
+}
+
+void ui_canvas_rect(int64_t child, double x, double y, double w, double h,
+                    int64_t r, int64_t g, int64_t b, int64_t a) {
+  @autoreleasepool {
+    EmoCanvas *v = (EmoCanvas *)handle_to_id(child);
+    CGContextSaveGState(v.ctx);
+    CGContextSetRGBFillColor(v.ctx, ch8(r), ch8(g), ch8(b), ch8(a));
+    CGContextFillRect(v.ctx, CGRectMake(x, y, w, h));
+    CGContextRestoreGState(v.ctx);
+  }
+}
+
+void ui_canvas_line(int64_t child, double x1, double y1, double x2,
+                    double y2, double width, int64_t r, int64_t g,
+                    int64_t b, int64_t a) {
+  @autoreleasepool {
+    EmoCanvas *v = (EmoCanvas *)handle_to_id(child);
+    CGContextSaveGState(v.ctx);
+    CGContextSetRGBStrokeColor(v.ctx, ch8(r), ch8(g), ch8(b), ch8(a));
+    CGContextSetLineWidth(v.ctx, width);
+    CGContextMoveToPoint(v.ctx, x1, y1);
+    CGContextAddLineToPoint(v.ctx, x2, y2);
+    CGContextStrokePath(v.ctx);
+    CGContextRestoreGState(v.ctx);
+  }
+}
+
+// The pen is the baseline. `drawAtPoint:` puts the text's top-left there
+// in a flipped context, so the baseline moves up by the font's ascender;
+// the anchor moves it sideways by the measured width.
+void ui_canvas_text(int64_t child, double x, double y, const char *body,
+                    double size, int64_t anchor, int64_t weight, int64_t r,
+                    int64_t g, int64_t b, int64_t a) {
+  @autoreleasepool {
+    EmoCanvas *v = (EmoCanvas *)handle_to_id(child);
+    NSGraphicsContext *gctx =
+        [NSGraphicsContext graphicsContextWithCGContext:v.ctx flipped:YES];
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:gctx];
+    NSFont *font = weight == 1 ? [NSFont boldSystemFontOfSize:size]
+                               : [NSFont systemFontOfSize:size];
+    NSColor *color = [NSColor colorWithSRGBRed:ch8(r)
+                                         green:ch8(g)
+                                          blue:ch8(b)
+                                         alpha:ch8(a)];
+    NSDictionary *attrs = @{
+      NSFontAttributeName : font,
+      NSForegroundColorAttributeName : color
+    };
+    NSString *text = [NSString stringWithUTF8String:body];
+    NSSize sz = [text sizeWithAttributes:attrs];
+    double ox = x;
+    if (anchor == 1) ox -= sz.width / 2.0;
+    if (anchor == 2) ox -= sz.width;
+    [text drawAtPoint:NSMakePoint(ox, y - font.ascender)
+       withAttributes:attrs];
+    [NSGraphicsContext restoreGraphicsState];
+  }
+}
+
+// The tag the canvas delivers its pointer events on (step 97). A kept
+// canvas re-registers it every frame, so a changed tag is a wiring
+// change rather than a new widget.
+void ui_canvas_tag(int64_t child, int64_t tag) {
+  ((EmoCanvas *)handle_to_id(child)).emoTag = tag;
+}
+
+void ui_canvas_flush(int64_t child) {
+  @autoreleasepool {
+    EmoCanvas *v = (EmoCanvas *)handle_to_id(child);
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(v.cw, v.ch)];
+    [image addRepresentation:v.rep];
+    v.image = image;
+    [v setNeedsDisplay:YES];
   }
 }
 
@@ -394,10 +615,16 @@ static void emo_autotest_schedule(void) {
 
 void ui_run(void (*events_cb)(int64_t __p0, const char *__p1, int64_t __p2,
                               void *userdata),
-            void *events_data) {
+            void *events_data,
+            void (*pointer_cb)(int64_t __p0, int64_t __p1, double __p2,
+                               double __p3, double __p4, double __p5,
+                               void *userdata),
+            void *pointer_data) {
   @autoreleasepool {
     g_sink = events_cb;
     g_sink_data = events_data;
+    g_point = pointer_cb;
+    g_point_data = pointer_data;
     if (g_delegate == nil) {
       g_delegate = [EmoSink new];
     }

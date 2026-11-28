@@ -28,10 +28,64 @@ if (!bundle) {
   process.exit(2);
 }
 
+// The 2D canvas stub: every draw call is recorded as one line, so a
+// golden can pin what the scene painter asked for without a browser.
+// `--draw` prints the record after the bundle runs.
+const drawCalls = [];
+
+function record(line) {
+  drawCalls.push(line);
+}
+
+function canvasContext() {
+  const state = { moveX: 0, moveY: 0, lineX: 0, lineY: 0 };
+  const ctx = {
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    font: "",
+    textAlign: "left",
+    textBaseline: "alphabetic",
+    clearRect(x, y, w, h) {
+      record("clear " + w + " " + h);
+    },
+    fillRect(x, y, w, h) {
+      record("rect " + x + " " + y + " " + w + " " + h + " " + ctx.fillStyle);
+    },
+    beginPath() {},
+    moveTo(x, y) {
+      state.moveX = x;
+      state.moveY = y;
+    },
+    lineTo(x, y) {
+      state.lineX = x;
+      state.lineY = y;
+    },
+    stroke() {
+      record(
+        "line " + state.moveX + " " + state.moveY + " " + state.lineX + " " +
+          state.lineY + " " + ctx.lineWidth + " " + ctx.strokeStyle
+      );
+    },
+    fillText(body, x, y) {
+      record(
+        "text " + body + " " + x + " " + y + " " + ctx.font + " " +
+          ctx.textAlign + " " + ctx.fillStyle
+      );
+    },
+  };
+  return ctx;
+}
+
 function element(tagName) {
   const el = {
     tagName,
     nodeType: 1,
+    width: 0,
+    height: 0,
+    getContext(kind) {
+      return kind === "2d" ? canvasContext() : null;
+    },
     children: [],
     parentNode: null,
     textContent: "",
@@ -116,6 +170,29 @@ function findInput(node, name) {
   return null;
 }
 
+// The canvas carrying a pointer tag, set by `dom_connect_point`.
+function findPoint(node, tag) {
+  if (node.emoPointTag === Number(tag)) {
+    return node;
+  }
+  for (const child of node.children) {
+    const found = findPoint(child, tag);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
+const pointerTypes = {
+  1: "mousemove",
+  2: "mousedown",
+  3: "mouseup",
+  4: "wheel",
+  5: "mouseenter",
+  6: "mouseleave",
+};
+
 const tick = () => new Promise((done) => setTimeout(done, 0));
 
 await import(pathToFileURL(resolve(bundle)).href);
@@ -130,6 +207,39 @@ const keyNames = { 10: "Enter", 27: "Escape" };
 // listeners fire with the key's name, which is what a pressed key is to
 // the runtime's host.
 for (const step of script.split(",").filter((s) => s.length > 0)) {
+  // A pointer step: `tag@kind:x:y:dx:dy:mods`, fired on the canvas
+  // carrying the tag with the element's own coordinates.
+  const at = step.indexOf("@");
+  if (at >= 0) {
+    const tag = step.slice(0, at);
+    const [kind, x, y, dx, dy, mods] = step.slice(at + 1).split(":").map(Number);
+    const node = findPoint(root, tag);
+    if (node === null) {
+      console.error("page: no canvas carries pointer event " + tag);
+      process.exit(1);
+    }
+    const type = pointerTypes[kind];
+    if (type === undefined) {
+      console.error("page: no pointer kind " + kind);
+      process.exit(1);
+    }
+    const event = {
+      offsetX: x,
+      offsetY: y,
+      deltaX: dx,
+      deltaY: dy,
+      shiftKey: (mods & 1) !== 0,
+      ctrlKey: (mods & 2) !== 0,
+      altKey: (mods & 4) !== 0,
+      metaKey: (mods & 8) !== 0,
+    };
+    for (const fn of node.listeners[type] ?? []) {
+      fn(event);
+    }
+    await tick();
+    continue;
+  }
+
   const caret = step.indexOf("^");
   const eq = step.indexOf("=");
   const tag = step.slice(0, caret >= 0 ? caret : eq >= 0 ? eq : step.length);
@@ -172,4 +282,11 @@ for (const step of script.split(",").filter((s) => s.length > 0)) {
     click();
   }
   await tick();
+}
+
+// The canvas golden reads the recorded 2D calls instead of a page.
+if (process.argv[4] === "--draw") {
+  for (const line of drawCalls) {
+    console.log(line);
+  }
 }

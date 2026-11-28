@@ -148,7 +148,7 @@ class Recorder {
     self.tree = Box.new(ui.text("", ui.style()))
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.mounts.replace(self.mounts.read() + 1)
     self.events.replace(events)
     self.tree.replace(root)
@@ -172,7 +172,7 @@ class Rebuild {
     self.tree = Box.new(ui.text("", ui.style()))
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.mounts.replace(self.mounts.read() + 1)
     self.events.replace(events)
     self.tree.replace(root)
@@ -513,6 +513,192 @@ def payload_checks() {
     "and a click after it keeps the model's text")
 }
 
+// ---- The scene (step 96) -------------------------------------------
+//
+// A painter that records what it is asked to draw, so the walk and each
+// op's props are asserted as text. The backend painters are this same
+// interface over bytes or foreign calls; this one is the reference.
+
+class DrawLog {
+  def init() {
+    self.calls = Box.new([])
+  }
+
+  def rect(x Float64, y Float64, w Float64, h Float64,
+           fill scene.Color) Void {
+    self.calls.replace(self.calls.read().append("rect " + x.to_string()
+      + " " + y.to_string() + " " + w.to_string() + " " + h.to_string()
+      + " " + fill.to_int().to_string()))
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke scene.Color) Void {
+    self.calls.replace(self.calls.read().append("line " + x1.to_string()
+      + " " + y1.to_string() + " " + x2.to_string() + " " + y2.to_string()
+      + " " + width.to_string() + " " + stroke.to_int().to_string()))
+  }
+
+  def text(x Float64, y Float64, body String, size Float64,
+           anchor scene.Anchor, weight scene.Weight,
+           fill scene.Color) Void {
+    self.calls.replace(self.calls.read().append("text " + body))
+  }
+
+  def calls() Array[String] {
+    return self.calls.read()
+  }
+}
+
+def scene_checks() {
+  check(scene.rgb(255, 0, 0).to_int() == 4294901760,
+    "rgb packs opaque red, alpha in the top byte")
+  check(scene.rgba(1, 2, 3, 4).to_int() == 67174915,
+    "rgba packs its alpha into the top byte")
+  check(scene.rgb(255, 0, 0).a() == 255 && scene.rgba(0, 0, 0, 4).a() == 4,
+    "the alpha is readable")
+
+  const p = DrawLog.new()
+  scene.paint([], p)
+  check(p.calls().length() == 0, "an empty scene paints nothing")
+
+  scene.paint([
+    scene.rect(1.0, 2.0, 3.0, 4.0, scene.rgb(0, 128, 0)),
+    scene.line(1.0, 1.0, 9.0, 5.0, 1.5, scene.rgb(0, 0, 255)),
+    scene.text(0.0, 10.0, "hi", 12.0, scene.Anchor.start,
+      scene.Weight.bold, scene.rgb(255, 255, 255))
+  ], p)
+  check(p.calls().length() == 3, "every op reaches its painter method")
+  check(p.calls()[0] == "rect 1.0 2.0 3.0 4.0 4278222848",
+    "a rect carries its frame and its colour")
+  check(p.calls()[1] == "line 1.0 1.0 9.0 5.0 1.5 4278190335",
+    "a line carries its ends, its width and its colour")
+  check(p.calls()[2] == "text hi", "and a text reaches text")
+}
+
+// ---- The pointer (step 97) ------------------------------------------
+//
+// The registry's pointer slot, the factory's six values, and the loop
+// stepping a pointer through the same path a backend uses.
+
+class Point {
+  def init(kind Int64, x Float64, y Float64, dx Float64, dy Float64,
+           mods Int64) {
+    self.kind = kind
+    self.x = x
+    self.y = y
+    self.dx = dx
+    self.dy = dy
+    self.mods = mods
+  }
+
+  def kind() Int64 {
+    return self.kind
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+
+  def dx() Float64 {
+    return self.dx
+  }
+
+  def dy() Float64 {
+    return self.dy
+  }
+
+  def mods() Int64 {
+    return self.mods
+  }
+}
+
+class PModel {
+  def init(x Float64, y Float64) {
+    self.x = x
+    self.y = y
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+}
+
+def pview(reg ui.Registry, m PModel) ui.Node {
+  const tag = reg.on_pointer("chart", -> (e ui.PointerEvent) {
+    return Point.new(kind: e.kind(), x: e.x(), y: e.y(), dx: e.dx(),
+      dy: e.dy(), mods: e.mods())
+  })
+  return ui.column([
+    ui.text("${m.x()},${m.y()}", ui.style()),
+    ui.canvas([], tag, ui.style())
+  ], ui.style())
+}
+
+def pupdate(msg Point, m PModel) PModel {
+  return PModel.new(x: msg.x(), y: msg.y())
+}
+
+def contains(hay String, needle String) Bool {
+  if needle.length() == 0 {
+    return true
+  }
+  for var i = 0; i + needle.length() <= hay.length(); i = i + 1 {
+    if hay.substring(i, needle.length()) == needle {
+      return true
+    }
+  }
+  return false
+}
+
+def pointer_checks() {
+  const reg = ui.Registry.new()
+  const chart = reg.on_pointer("chart", -> (e ui.PointerEvent) {
+    return Point.new(kind: e.kind(), x: e.x(), y: e.y(), dx: e.dx(),
+      dy: e.dy(), mods: e.mods())
+  })
+  check(chart == 0, "a canvas factory gets the first tag")
+  check(reg.on_pointer("chart", -> (e ui.PointerEvent) {
+      return Point.new(kind: e.kind(), x: e.x(), y: e.y(), dx: e.dx(),
+        dy: e.dy(), mods: e.mods())
+    }) == chart, "a name keeps the pointer tag it was first given")
+  check(reg.on_pointer("other", -> (e ui.PointerEvent) {
+      return Point.new(kind: e.kind(), x: e.x(), y: e.y(), dx: e.dx(),
+        dy: e.dy(), mods: e.mods())
+    }) == 1, "another canvas gets another tag")
+  const click = reg.on(Bump.new())
+  check(click == 2, "a click message gets the tag after the pointer slots")
+  // A field's name and a canvas's name are separate namespaces.
+  const field = reg.on_input("chart", -> (t String, k Int64) {
+    return SetText.new(text: t)
+  })
+  check(field == 3, "a field may reuse a canvas's name and gets its own tag")
+
+  const built = reg.message_for_pointer(chart,
+    ui.pointer_code(ui.pointer_wheel(), ui.mod_ctrl()), 12.5, 4.0, 0.0,
+    0.0 - 3.0)
+  check(built.is(Point) && built.kind() == ui.pointer_wheel()
+    && built.x() == 12.5 && built.y() == 4.0 && built.dx() == 0.0
+    && built.dy() == 0.0 - 3.0 && built.mods() == ui.mod_ctrl(),
+    "a pointer message carries the kind, the point, the deltas and the mods")
+
+  const be = debug.Debug.new()
+  ui.run(pview, pupdate, PModel.new(x: 0.0, y: 0.0), be)
+  be.point(0, ui.pointer_move(), 12.5, 4.0, 0.0, 0.0, ui.mod_shift())
+  check(be.log().length() == 2, "a pointer event is one patch, like a click")
+  check(contains(be.log()[1], "\"12.5,4.0\""),
+    "the loop hands the application the canvas-local point")
+}
+
+scene_checks()
+pointer_checks()
 payload_checks()
 tag_checks()
 retained_checks()

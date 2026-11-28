@@ -232,7 +232,7 @@ class PanelSurface {
 // the model — the face reads the tree back off `root()` and paints
 // it where the desktop wants it.
 class QuietBackend {
-  def mount(root ui.Node, events ui.Events) Void {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) Void {
   }
 
   def patch(old ui.Node, next ui.Node) Void {

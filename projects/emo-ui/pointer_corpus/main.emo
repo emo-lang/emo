@@ -1,0 +1,81 @@
+// The pointer corpus (step 97): a canvas's pointer events through the
+// tagged loop on the reference backend, pinned byte for byte on every
+// hosted target. The same `PointerEvent` value and the same one-tag-per-
+// name factory are what every backend's painter delivers into.
+
+class P {
+  def init(kind Int64, x Float64, y Float64, dx Float64, dy Float64,
+           mods Int64) {
+    self.kind = kind
+    self.x = x
+    self.y = y
+    self.dx = dx
+    self.dy = dy
+    self.mods = mods
+  }
+
+  def kind() Int64 {
+    return self.kind
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+
+  def dx() Float64 {
+    return self.dx
+  }
+
+  def dy() Float64 {
+    return self.dy
+  }
+
+  def mods() Int64 {
+    return self.mods
+  }
+}
+
+class Model {
+  def init(x Float64, y Float64) {
+    self.x = x
+    self.y = y
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+}
+
+def update(msg P, m Model) Model {
+  println("point ${msg.kind()} ${msg.x()} ${msg.y()} ${msg.dx()} ${msg.dy()} ${msg.mods()}")
+  return Model.new(x: msg.x(), y: msg.y())
+}
+
+def view(reg ui.Registry, m Model) ui.Node {
+  const tag = reg.on_pointer("chart", -> (e ui.PointerEvent) {
+    return P.new(kind: e.kind(), x: e.x(), y: e.y(), dx: e.dx(),
+      dy: e.dy(), mods: e.mods())
+  })
+  return ui.column([
+    ui.text("${m.x()},${m.y()}", ui.style()),
+    ui.canvas([], tag, ui.style())
+  ], ui.style())
+}
+
+def main() {
+  const be = ui.debug.Debug.new()
+  ui.run(view, update, Model.new(x: 0.0, y: 0.0), be)
+  be.point(0, ui.pointer_move(), 1.5, 2.5, 0.0, 0.0, ui.mod_shift())
+  be.point(0, ui.pointer_wheel(), 1.5, 2.5, 0.0, 0.0 - 2.0, ui.mod_ctrl())
+  println("frames ${be.log().length()}")
+}
+
+main()

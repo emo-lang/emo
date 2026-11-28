@@ -15407,45 +15407,72 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
           List.map
             (fun (c : Emo_ir.class_) ->
               let info = class_of env c.Emo_ir.cdisplay in
-              List.mapi
-                (fun idx ((m, _, _) as dsig) ->
-                  match
-                    List.find_opt
-                      (fun (d, _) -> String.equal d m)
-                      info.cls_methods
-                  with
-                  | Some (_, mangled) -> (
-                      let _, params, result = dsig in
-                      let dconv =
-                        if !Clargs.no_typed_ifaces then
-                          dynamic_conv (1 + List.length params)
-                        else declared_conv params result
-                      in
-                      match
-                        Option.bind (List.assoc_opt mangled env.mfuncs) conv_of
-                      with
-                      | Some conv when conv = dconv -> func_label mangled
-                      | _ when !Clargs.no_typed_ifaces -> func_label mangled
-                      | impl_conv ->
-                          let label =
-                            Printf.sprintf "emo_dthunk_%s_%d_%d"
-                              (Emo_ir.sanitize_ident iname)
-                              info.cls_id idx
-                          in
-                          let impl_dst =
-                            match
-                              (List.assoc_opt mangled env.mfuncs, impl_conv)
-                            with
-                            | Some impl, Some conv -> conv
-                            | Some impl, None ->
-                                dynamic_conv (List.length impl.Emo_ir.fparams)
-                            | None, _ -> dynamic_conv (1 + List.length params)
-                          in
-                          emit_conv_adapter ~label ~src:dconv ~dst:impl_dst
-                            ~target:(func_label mangled);
-                          label)
-                  | None -> "0")
-                dsigs)
+              (* A class is an implementor only when it defines every
+                 method the interface declares. Matching one method by
+                 name is not conformance: two unrelated classes may share
+                 a method name with another kind — the scene's `Line`
+                 and the framebuffer's `Surface` both have a `width`, in
+                 different units — and a slot built from that match is a
+                 thunk between conventions that never meet. A class that
+                 does not conform leaves zeroes, which the checker's type
+                 rule makes unreachable at a call. *)
+              let conforms =
+                List.for_all
+                  (fun (m, params, _) ->
+                    List.exists
+                      (fun (d, mangled) ->
+                        String.equal d m
+                        &&
+                        match List.assoc_opt mangled env.mfuncs with
+                        | Some impl ->
+                            List.length impl.Emo_ir.fparams = List.length params
+                        | None -> false)
+                      info.cls_methods)
+                  dsigs
+              in
+              if not conforms then List.map (fun _ -> "0") dsigs
+              else
+                List.mapi
+                  (fun idx ((m, _, _) as dsig) ->
+                    match
+                      List.find_opt
+                        (fun (d, _) -> String.equal d m)
+                        info.cls_methods
+                    with
+                    | Some (_, mangled) -> (
+                        let _, params, result = dsig in
+                        let dconv =
+                          if !Clargs.no_typed_ifaces then
+                            dynamic_conv (1 + List.length params)
+                          else declared_conv params result
+                        in
+                        match
+                          Option.bind
+                            (List.assoc_opt mangled env.mfuncs)
+                            conv_of
+                        with
+                        | Some conv when conv = dconv -> func_label mangled
+                        | _ when !Clargs.no_typed_ifaces -> func_label mangled
+                        | impl_conv ->
+                            let label =
+                              Printf.sprintf "emo_dthunk_%s_%d_%d"
+                                (Emo_ir.sanitize_ident iname)
+                                info.cls_id idx
+                            in
+                            let impl_dst =
+                              match
+                                (List.assoc_opt mangled env.mfuncs, impl_conv)
+                              with
+                              | Some impl, Some conv -> conv
+                              | Some impl, None ->
+                                  dynamic_conv (List.length impl.Emo_ir.fparams)
+                              | None, _ -> dynamic_conv (1 + List.length params)
+                            in
+                            emit_conv_adapter ~label ~src:dconv ~dst:impl_dst
+                              ~target:(func_label mangled);
+                            label)
+                    | None -> "0")
+                  dsigs)
             program.pclasses ))
       env.iface_sigs
   in

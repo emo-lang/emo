@@ -1,0 +1,35 @@
+require "emo/ui"
+require "emo/ui_browser"
+
+// The browser canvas golden (step 96): one scene painted through the
+// `cv_*` host calls. There is no browser here — `page.mjs` records each
+// 2D call as a line and `--draw` prints the record, so the painter's
+// requests are pinned byte for byte.
+//
+//   node page.mjs out.js "" --draw   -> the record below
+
+class Model {
+  def init() {
+  }
+}
+
+def update(msg Int64, m Model) Model {
+  return m
+}
+
+def view(reg ui.Registry, m Model) ui.Node {
+  return ui.column([
+    ui.canvas([
+      ui.scene.rect(0.0, 0.0, 4.0, 2.0, ui.scene.rgb(10, 20, 30)),
+      ui.scene.line(0.0, 4.0, 9.0, 4.0, 1.0, ui.scene.rgb(255, 0, 0)),
+      ui.scene.text(0.0, 10.0, "A", 8.0, ui.scene.Anchor.start,
+        ui.scene.Weight.regular, ui.scene.rgb(255, 255, 255))
+    ], 0 - 1, ui.style().with_width(20.0).with_height(12.0))
+  ], ui.style())
+}
+
+def main() {
+  ui.run(view, update, Model.new(), ui_browser.backend("chart"))
+}
+
+main()

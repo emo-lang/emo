@@ -311,6 +311,9 @@ def base_css(kind String) String {
   if kind == "spacer" {
     return "display: block;"
   }
+  if kind == "canvas" {
+    return "display: block;"
+  }
   return "display: inline;"
 }
 
@@ -344,6 +347,91 @@ def base_rules() String {
 
 def css(sheet Sheet) String {
   return base_rules() + css_rules(sheet, 0)
+}
+
+// ---- the SVG painter (step 96) ---------------------------------------
+//
+// A canvas node becomes inline `<svg>`: the scene's ops are `<rect>`,
+// `<line>` and `<text>`, in order. The pen is the text's baseline, which
+// is what SVG, Core Graphics and cairo all mean by a text origin, and
+// what the app computes against.
+//
+// Colours are 8-digit hex (`#rrggbbaa`), never a decimal alpha: a
+// division into a fraction would print a long binary64 every target
+// would have to agree on, while hex is integer arithmetic. Numbers are
+// the same `to_string` the rest of the goldens already pin.
+
+const hex_digits = "0123456789abcdef"
+
+def hex2(v Int64) String {
+  const n = v & 255
+  return hex_digits.substring(n / 16, 1) + hex_digits.substring(n % 16, 1)
+}
+
+def css_color(c ui.scene.Color) String {
+  return "#" + hex2(c.r()) + hex2(c.g()) + hex2(c.b()) + hex2(c.a())
+}
+
+def anchor_svg(a ui.scene.Anchor) String {
+  case a {
+    ui.scene.Anchor.start then { return "start" }
+    ui.scene.Anchor.middle then { return "middle" }
+    ui.scene.Anchor.end then { return "end" }
+  }
+}
+
+def weight_svg(w ui.scene.Weight) String {
+  case w {
+    ui.scene.Weight.regular then { return "normal" }
+    ui.scene.Weight.bold then { return "bold" }
+  }
+}
+
+class SvgPainter {
+  def init() {
+    self.out = Box.new("")
+  }
+
+  def rect(x Float64, y Float64, w Float64, h Float64,
+           fill ui.scene.Color) Void {
+    self.add("<rect x=\"" + x.to_string() + "\" y=\"" + y.to_string()
+      + "\" width=\"" + w.to_string() + "\" height=\"" + h.to_string()
+      + "\" fill=\"" + css_color(fill) + "\"/>\n")
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke ui.scene.Color) Void {
+    self.add("<line x1=\"" + x1.to_string() + "\" y1=\"" + y1.to_string()
+      + "\" x2=\"" + x2.to_string() + "\" y2=\"" + y2.to_string()
+      + "\" stroke=\"" + css_color(stroke) + "\" stroke-width=\""
+      + width.to_string() + "\"/>\n")
+  }
+
+  def text(x Float64, y Float64, body String, size Float64,
+           anchor ui.scene.Anchor, weight ui.scene.Weight,
+           fill ui.scene.Color) Void {
+    self.add("<text x=\"" + x.to_string() + "\" y=\"" + y.to_string()
+      + "\" font-size=\"" + size.to_string() + "\" text-anchor=\""
+      + anchor_svg(anchor) + "\" font-weight=\"" + weight_svg(weight)
+      + "\" fill=\"" + css_color(fill) + "\">" + escape(body) + "</text>\n")
+  }
+
+  def add(s String) Void {
+    self.out.replace(self.out.read() + s)
+  }
+
+  def body() String {
+    return self.out.read()
+  }
+}
+
+// The svg element's size: the style's own numbers when it has them, and
+// the CSS box when it does not (the class's rule then governs).
+def svg_size(name String, slot (R, Float64)) String {
+  case slot {
+    (R.ok, v) then { return " " + name + "=\"" + v.to_string() + "\"" }
+    (R.error, _) then { return " " + name + "=\"100%\"" }
+  }
 }
 
 // ---- the renderer ----------------------------------------------------
@@ -409,6 +497,14 @@ def render_at(sheet Sheet, n ui.Node) String {
   }
   if n.is(ui.Scroll) {
     return container(sheet, "scroll", n.style(), n.children())
+  }
+  if n.is(ui.Canvas) {
+    const painter = SvgPainter.new()
+    ui.scene.paint(n.ops(), painter)
+    return "<svg" + class_attr(sheet, "canvas", n.style())
+      + svg_size("width", n.style().width())
+      + svg_size("height", n.style().height())
+      + ">" + painter.body() + "</svg>"
   }
   if n.is(Form) {
     return "<form" + class_attr(sheet, "form", n.style())
@@ -476,6 +572,19 @@ def unmounted() ui.Events {
   return Unmounted.new()
 }
 
+// The pointer sink before `mount`. A server has no pointer device, so
+// this backend keeps the sink only for a request that steps one by hand
+// (a browser posting a coordinate), the way it steps a click.
+class UnmountedPointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+  }
+}
+
+def unmounted_pointer() ui.Pointer {
+  return UnmountedPointer.new()
+}
+
 // A server request is two shapes: the first response is a whole
 // document, and every later round trip is the fragment the browser
 // swaps in (the htmx shape docs/emo-ui.md settles on). `mount` prints
@@ -489,10 +598,12 @@ class Ssr {
   def init(title String) {
     self.title = title
     self.sink = Box.new(unmounted())
+    self.pointer = Box.new(unmounted_pointer())
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.sink.replace(events)
+    self.pointer.replace(pointer)
     println(page(self.title, root))
   }
 
@@ -513,6 +624,13 @@ class Ssr {
 
   def deliver_key(tag Int64, key Int64) {
     self.sink.read().deliver(tag, "", key)
+  }
+
+  // A pointer event stepped by hand — a page that posts one, or a test.
+  def point(tag Int64, kind Int64, x Float64, y Float64, dx Float64,
+            dy Float64, mods Int64) {
+    self.pointer.read().point(tag, ui.pointer_code(kind, mods), x, y, dx,
+      dy)
   }
 }
 

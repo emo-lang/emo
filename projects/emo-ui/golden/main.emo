@@ -54,6 +54,15 @@ def screen(reg ui.Registry, name String) ui.Node {
       ui.text("older messages", ui.style()),
       ui.spacer(ui.style().with_grow(true))
     ], ui.style().with_height(120.0).with_align(ui.Align.stretch)),
+    // A drawing: the scene's three ops, an alpha colour, and a text at
+    // the middle anchor, so the canvas form is pinned with the rest.
+    ui.canvas([
+      ui.scene.rect(0.0, 0.0, 40.0, 20.0, ui.scene.rgb(20, 30, 40)),
+      ui.scene.line(0.0, 0.0, 40.0, 20.0, 1.0,
+        ui.scene.rgba(200, 100, 50, 128)),
+      ui.scene.text(20.0, 12.0, "hi", 12.0, ui.scene.Anchor.middle,
+        ui.scene.Weight.bold, ui.scene.rgb(255, 255, 255))
+    ], 0 - 1, ui.style().with_width(40.0).with_height(20.0)),
     ui.row([
       ui.button("Save", save, ui.style().with_padding(6.0)),
       ui.button("Cancel", cancel, ui.style()),

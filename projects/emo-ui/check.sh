@@ -52,7 +52,7 @@ expect 0 "the core and its test type-check" "$rc"
 "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the loop's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 54 "all fifty-four assertions pass" "$n"
+expect 70 "all seventy assertions pass" "$n"
 
 # --- which targets can compile the package -------------------------------
 #
@@ -172,10 +172,10 @@ expect "red (ok, 12.5)" "enum_print -- and prints the bare tag" "$got"
 # differently — a float that prints short, an enum that prints qualified,
 # a field order that drifts — fails here rather than in a screenshot.
 
-sum=$(cat package.emo ui.emo debug.emo | cksum | awk '{print $1}')
+sum=$(cat package.emo ui.emo scene.emo debug.emo | cksum | awk '{print $1}')
 REG=$PWD/.emo-build/registry-$sum
 mkdir -p "$REG/emo/ui/0.1.0"
-cp package.emo ui.emo debug.emo "$REG/emo/ui/0.1.0/"
+cp package.emo ui.emo scene.emo debug.emo "$REG/emo/ui/0.1.0/"
 
 G=$PWD/.emo-build/check/golden
 mkdir -p "$G"
@@ -232,6 +232,86 @@ for t in ocaml c typescript wasm beam; do
     "the golden's bytes on $t are the interpreter's"
 done
 
+# --- the chart corpus: one scene, every target (step 96) -----------------
+#
+# A candlestick chart through the two pure painters: the debug form and
+# server-rendered SVG. It is the milestone's own shape — the data-to-pixel
+# mapping in the application, the scene as data, the canvas node carrying
+# it — and its bytes are pinned on every hosted target, so a painter or a
+# float that drifts fails here rather than in a screenshot.
+#
+# The registry is the family one (`stage-registry.sh`), because the corpus
+# depends on `ui_ssr` beside the core.
+
+STAGE=$(cd ../.. && pwd)/scripts/stage-registry.sh
+CHREG=$PWD/.emo-build/check/chart-registry
+"$STAGE" "$CHREG"
+
+CH=$PWD/chart_corpus
+CG=$PWD/.emo-build/check/chart
+mkdir -p "$CG"
+
+( cd "$CH" && EMO_REGISTRY="$CHREG" "$EMO" run main.emo ) >"$CG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the chart corpus runs on the interpreter" "$rc"
+expect_same_file "$CH/expected.txt" "$CG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$CG/$t"
+  ( cd "$CH" && EMO_REGISTRY="$CHREG" "$EMO" build main.emo --target "$t" \
+      -o "$CG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the chart corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$CG/$t/out" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$CG/$t/out.ts" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$CG/$t/out.wasm" >"$CG/$t.txt" \
+                  2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$CG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$CG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the chart corpus exits 0 on $t" "$rc"
+  expect_same_file "$CH/expected.txt" "$CG/$t.txt" \
+    "the chart's bytes on $t are the interpreter's"
+done
+
+# --- the pointer corpus: one event, every target (step 97) ---------------
+#
+# A canvas's pointer events through the tagged loop, with the reference
+# backend stepping them: the same transition bytes on every hosted
+# target. The factory takes one `PointerEvent`, so the `c` target's
+# four-argument dynamic call carries it.
+
+PC=$PWD/pointer_corpus
+PCG=$PWD/.emo-build/check/pointer
+mkdir -p "$PCG"
+
+( cd "$PC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$PCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the pointer corpus runs on the interpreter" "$rc"
+expect_same_file "$PC/expected.txt" "$PCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$PCG/$t"
+  ( cd "$PC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$PCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the pointer corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$PCG/$t/out" >"$PCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$PCG/$t/out.ts" >"$PCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$PCG/$t/out.wasm" \
+                  >"$PCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$PCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$PCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the pointer corpus exits 0 on $t" "$rc"
+  expect_same_file "$PC/expected.txt" "$PCG/$t.txt" \
+    "the pointer's bytes on $t are the interpreter's"
+done
+
 # --- the diff's two refusals --------------------------------------------
 #
 # Both are raises — an uncaught exception ends the program — so each is
@@ -268,6 +348,9 @@ expect_refusal key_on_click \
   "ui: the event at tag 0 carries a payload, and no field registered it"
 expect_refusal key_and_text \
   "ui: the event at tag 0 carries text and a key, and a delivery carries one"
+expect_refusal pointer_on_click \
+  "ui: the event at tag 0 is a canvas's pointer tag, and a delivery is not a pointer"
+expect_refusal click_on_pointer "ui: the pointer at tag 0 names no canvas"
 
 # --- the backends' package gates ----------------------------------------
 #

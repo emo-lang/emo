@@ -282,6 +282,81 @@ def backend_checks() {
     "the backend paints on mount and repaints the event's tree")
 }
 
+// ---- the scene: a canvas node's display list on the surface ----------
+//
+// The three ops, at pixel scale: a rect's fill and its edge, a line's
+// far end, and a text's ink below its baseline. The backend's own gate
+// pins the painted bytes; these are the values a mistake shows up in
+// first.
+
+def ink_in(s ui_fb.Surface, x0 Int64, y0 Int64, w Int64, h Int64) Int64 {
+  var n = 0
+  for var y = y0; y < y0 + h; y = y + 1 {
+    for var x = x0; x < x0 + w; x = x + 1 {
+      if s.at(x, y) != 0 {
+        n = n + 1
+      }
+    }
+  }
+  return n
+}
+
+def scene_checks() {
+  const f = iface()
+  const c = ui_fb_canvas.canvas(20, 24)
+  const root = ui.canvas([
+    ui.scene.rect(0.0, 0.0, 4.0, 2.0, ui.scene.rgb(10, 20, 30)),
+    ui.scene.line(0.0, 4.0, 9.0, 4.0, 1.0, ui.scene.rgb(255, 0, 0)),
+    ui.scene.text(0.0, 18.0, "A", 16.0, ui.scene.Anchor.start,
+      ui.scene.Weight.regular, ui.scene.rgb(255, 255, 255))
+  ], 0 - 1, ui.style().with_width(20.0).with_height(24.0))
+  ui_fb.paint(root, c, f)
+  word_is(c.at(1, 1), 0x0A141E,
+    "a rect fills its pixels in the scene's colour")
+  word_is(c.at(4, 1), 0x000000, "and stops at its edge")
+  word_is(c.at(9, 4), 0xFF0000, "a line walks to its end pixel")
+  check(ink_in(c, 0, 6, 12, 18) > 0,
+    "a text inks glyphs below its baseline")
+}
+
+// ---- the pointer (step 97): a surface point routed to its canvas ----
+//
+// The backend's walk fills a canvas hit table beside the buttons'; a
+// surface point finds the canvas under it and is delivered local to it.
+
+class PRec {
+  def init() {
+    self.got = Box.new("")
+  }
+
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+    self.got.replace("${tag} ${ui.pointer_kind(code)} ${x} ${y} ${dx} ${dy} ${ui.pointer_mods(code)}")
+  }
+
+  def got() String {
+    return self.got.read()
+  }
+}
+
+def canvas_pointer_checks() {
+  const f = iface()
+  const c = ui_fb_canvas.canvas(20, 20)
+  const rec = PRec.new()
+  const be = ui_fb.Fb.new(surface: c, input: ui_fb.script([]), strike: f)
+  const root = ui.column([
+    ui.canvas([], 7, ui.style().with_width(10.0).with_height(10.0))
+  ], ui.style().with_padding(5.0))
+  be.mount(root, ui_fb.unmounted(), rec)
+  be.point_at(3, 3, ui.pointer_move(), 0.0, 0.0, 0)
+  check(rec.got() == "", "a point outside every canvas delivers nothing")
+  be.point_at(7, 8, ui.pointer_move(), 0.0, 0.0, 0)
+  check(rec.got() == "7 1 2.0 3.0 0.0 0.0 0",
+    "a point inside routes to the canvas's tag with local coordinates")
+}
+
+scene_checks()
+canvas_pointer_checks()
 canvas_checks()
 glyph_checks()
 paint_checks()
