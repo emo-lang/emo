@@ -475,9 +475,13 @@ def render_at(sheet Sheet, n ui.Node) String {
     // `deliver_text`. A field without one is display-only, as the input
     // has always been here.
     if n.event() >= 0 {
+      // A focused field asks the page for the focus (step 98). A server
+      // can honor `autofocus` on load and nothing else — the caret is a
+      // native widget's, after the load.
+      const focus = if n.focused() { " autofocus" } else { "" }
       return "<input" + class_attr(sheet, "input", n.style())
         + " type=\"text\" name=\"emo-" + n.event().to_string()
-        + "\" value=\"" + escape(n.value()) + "\">"
+        + "\" value=\"" + escape(n.value()) + "\"" + focus + ">"
     }
     return "<input" + class_attr(sheet, "input", n.style())
       + " type=\"text\" value=\"" + escape(n.value()) + "\" readonly>"

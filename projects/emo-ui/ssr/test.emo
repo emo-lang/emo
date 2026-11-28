@@ -76,6 +76,10 @@ def markup_checks() {
     "a core text input with an event submits its typed text under emo-<tag>",
     ui_ssr.fragment(ui.text_input("Ada & Bob", 7, style())))
 
+  same("<input class=\"e0\" type=\"text\" name=\"emo-7\" value=\"draft\" autofocus>",
+    "a focused field asks the page for the focus",
+    ui_ssr.fragment(ui.focused_input("draft", 7, 0 - 1, style())))
+
   same("<img class=\"e0\" src=\"a&amp;b.png\" alt=\"\">",
     "an image carries its escaped source", ui_ssr.fragment(ui.image("a&b.png", style())))
 

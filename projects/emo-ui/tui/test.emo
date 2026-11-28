@@ -155,6 +155,33 @@ def script_checks() {
   }
 }
 
+// A scripted key step reaches the loop's sink; Tab is a key like any
+// other (step 98).
+class KeyRec {
+  def init() {
+    self.got = Box.new("")
+  }
+
+  def deliver(tag Int64, text String, key Int64) Void {
+    self.got.replace("${tag} ${key}")
+  }
+
+  def got() String {
+    return self.got.read()
+  }
+}
+
+def tab_run_check() {
+  const rec = KeyRec.new()
+  const be = ui_tui.backend(width: 10, height: 3,
+    input: ui_tui.steps([ui_tui.Step.new(tag: 5, text: "",
+      key: ui.key_tab(), kind: 0, x: 0.0, y: 0.0, dx: 0.0, dy: 0.0,
+      mods: 0)]))
+  be.mount(ui.text("x", ui.style()), rec, ui_tui.unmounted_pointer())
+  be.run()
+  check(rec.got() == "5 9", "a scripted Tab reaches the sink as a key")
+}
+
 def layout_checks() {
   assert_rows([
     "      ",
@@ -227,3 +254,4 @@ def layout_checks() {
 
 layout_checks()
 script_checks()
+tab_run_check()

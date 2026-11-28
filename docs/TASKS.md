@@ -5546,7 +5546,7 @@ byte-unchanged.
       wrapping and an unknown current name; core assertions.
 - [x] **T98.3** — The loop test: a two-field app whose Tab moves the
       focus, stepped through the debug backend and pinned.
-- [ ] **T98.4** — The terminal and SSR: the scripted Tab step; a
+- [x] **T98.4** — The terminal and SSR: the scripted Tab step; a
       focused field renders `autofocus`.
 - [ ] **T98.5** — AppKit: `ui_focus` and `ui_set_selection`, the
       delegate's `doCommandBySelector:` for Tab/Shift-Tab, and the
