@@ -1390,6 +1390,85 @@ let runtime_impl_bindings =
         depth = 0;
         span = Emo_support.Span.zero;
       } );
+    (* The pointer half of the DOM family (step 97): a canvas's listeners
+       deliver a point to the loop's `ui.Pointer` sink. *)
+    ( "dom_point_sink",
+      {
+        vtype = FuncType ([ ("sink", Unknown) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "dom_connect_point",
+      {
+        vtype = FuncType ([ ("node", Int64); ("tag", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    (* The browser clock (step 99): the page's timers and frames. *)
+    ( "clock_clear",
+      {
+        vtype = FuncType ([], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "clock_timer",
+      {
+        vtype = FuncType ([ ("tag", Int64); ("ms", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "clock_after",
+      {
+        vtype = FuncType ([ ("tag", Int64); ("ms", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "clock_frame",
+      {
+        vtype = FuncType ([ ("tag", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    (* The harmony capability family: the ArkUI page's present bridge
+       and the touch queue. The frame rides as the surface's own Bytes
+       (XRGB8888, little-endian); a poll answers the packed touch word,
+       0 when the queue is empty. Only the harmony host defines them,
+       the same per-target gating the DOM family rides. *)
+    ( "hm_present",
+      {
+        vtype = FuncType ([ ("frame", Bytes); ("w", Int64); ("h", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "hm_poll",
+      {
+        vtype = FuncType ([], Int64);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    (* The focus half (step 98): the page's focus and a field's caret. *)
+    ( "dom_focus",
+      {
+        vtype = FuncType ([ ("node", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "dom_set_selection",
+      {
+        vtype = FuncType ([ ("node", Int64); ("caret", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
     ( "dom_value",
       {
         vtype = FuncType ([ ("node", Int64) ], String);
@@ -1414,6 +1493,85 @@ let runtime_impl_bindings =
     ( "dom_viewport",
       {
         vtype = FuncType ([], TupleType [ Float64; Float64 ]);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "dom_scale",
+      {
+        vtype = FuncType ([], Float64);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "dom_watch_resize",
+      {
+        vtype = FuncType ([ ("tag", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    (* The canvas family (step 96): a `<canvas>` element's 2D context.
+       Colours cross as the scene's packed RGBA word; the anchor and the
+       weight as the core enums' numbers (0 start/middle/end, 0
+       regular/bold). *)
+    ( "cv_clear",
+      {
+        vtype = FuncType ([ ("node", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "cv_rect",
+      {
+        vtype =
+          FuncType
+            ( [
+                ("node", Int64);
+                ("x", Float64);
+                ("y", Float64);
+                ("w", Float64);
+                ("h", Float64);
+                ("color", Int64);
+              ],
+              Void );
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "cv_line",
+      {
+        vtype =
+          FuncType
+            ( [
+                ("node", Int64);
+                ("x1", Float64);
+                ("y1", Float64);
+                ("x2", Float64);
+                ("y2", Float64);
+                ("width", Float64);
+                ("color", Int64);
+              ],
+              Void );
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "cv_text",
+      {
+        vtype =
+          FuncType
+            ( [
+                ("node", Int64);
+                ("x", Float64);
+                ("y", Float64);
+                ("body", String);
+                ("size", Float64);
+                ("anchor", Int64);
+                ("weight", Int64);
+                ("color", Int64);
+              ],
+              Void );
         is_var = false;
         depth = 0;
         span = Emo_support.Span.zero;

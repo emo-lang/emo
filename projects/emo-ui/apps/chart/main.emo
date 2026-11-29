@@ -1,0 +1,355 @@
+require "emo/ui"
+
+// The proof application (step 103): a candlestick chart with pan, zoom, a
+// crosshair and a live feed, portable — a model, a pure `update`, a pure
+// `view` and a pure `subs` — so the same application renders on every
+// backend. It is the milestone's acceptance: the whole EmoUI surface in
+// one screen.
+//
+// Pan and zoom are the model's numbers: a `pan` (candles scrolled) and a
+// `zoom` (how many candles show) move from the pointer's drag and the
+// wheel, and `view` maps the window to pixels. The crosshair is a pointer
+// read — a `move` sets the cursor, a `leave` clears it. The live feed is a
+// clock subscription: a `timer` advances one synthetic candle per tick
+// while the feed runs, and `describe` renders the window, the pan, the
+// zoom, the cursor and the count as one line, so a drag and a tick are
+// visible in a golden without pixels.
+
+class Candle {
+  def init(open Float64, high Float64, low Float64, close Float64) {
+    self.open = open
+    self.high = high
+    self.low = low
+    self.close = close
+  }
+
+  def open() Float64 {
+    return self.open
+  }
+
+  def high() Float64 {
+    return self.high
+  }
+
+  def low() Float64 {
+    return self.low
+  }
+
+  def close() Float64 {
+    return self.close
+  }
+}
+
+class Model {
+  def init(pan Float64, zoom Float64, cursor (R, (Float64, Float64)),
+           live Bool, ticks Int64, candles Array[Candle]) {
+    self.pan = pan
+    self.zoom = zoom
+    self.cursor = cursor
+    self.live = live
+    self.ticks = ticks
+    self.candles = candles
+  }
+
+  def pan() Float64 {
+    return self.pan
+  }
+
+  def zoom() Float64 {
+    return self.zoom
+  }
+
+  def cursor() (R, (Float64, Float64)) {
+    return self.cursor
+  }
+
+  def live() Bool {
+    return self.live
+  }
+
+  def ticks() Int64 {
+    return self.ticks
+  }
+
+  def candles() Array[Candle] {
+    return self.candles
+  }
+}
+
+// The window the candles show: `zoom` candles starting at `pan`. A model
+// carries the two numbers and `view` reads the slice, so a drag is one
+// field the model changes.
+def window(m Model) Array[Candle] {
+  const cs = m.candles()
+  const out = ArrayBuilder.new()
+  const start = m.pan().to_int64()
+  const count = m.zoom().to_int64()
+  for var i = 0; i < count; i = i + 1 {
+    const at = start + i
+    if at >= 0 && at < cs.length() {
+      out.push(cs[at])
+    }
+  }
+  return out.to_array()
+}
+
+def lo_of(cs Array[Candle]) Float64 {
+  var lo = 1000000.0
+  for var i = 0; i < cs.length(); i = i + 1 {
+    if cs[i].low() < lo {
+      lo = cs[i].low()
+    }
+  }
+  return lo
+}
+
+def hi_of(cs Array[Candle]) Float64 {
+  var hi = 0.0 - 1000000.0
+  for var i = 0; i < cs.length(); i = i + 1 {
+    if cs[i].high() > hi {
+      hi = cs[i].high()
+    }
+  }
+  return hi
+}
+
+def y_of(price Float64, lo Float64, hi Float64, h Float64) Float64 {
+  const span = hi - lo
+  if span == 0.0 {
+    return h / 2.0
+  }
+  return (1.0 - (price - lo) / span) * h
+}
+
+def fmax(a Float64, b Float64) Float64 {
+  if a > b {
+    return a
+  }
+  return b
+}
+
+def fmin(a Float64, b Float64) Float64 {
+  if a < b {
+    return a
+  }
+  return b
+}
+
+def grid_prices(lo Float64, hi Float64) Array[Float64] {
+  const step = (hi - lo) / 4.0
+  return [hi, hi - step, hi - step * 2.0, hi - step * 3.0, lo]
+}
+
+// The scene: a faint grid, a price axis, then the windowed candles — each
+// a wick from its high to its low and a body from its open to its close.
+// Green closes up, red closes down. The crosshair, when the cursor is set,
+// is a vertical and a horizontal line at the point.
+def scene_of(cs Array[Candle], w Float64, h Float64, cursor (R, (Float64,
+             Float64))) Array[ui.scene.Op] {
+  const out = ArrayBuilder.new()
+  const lo = lo_of(cs)
+  const hi = hi_of(cs)
+  const grid = ui.scene.rgb(230, 233, 238)
+  const axis = ui.scene.rgb(110, 118, 128)
+  const up = ui.scene.rgb(38, 166, 91)
+  const down = ui.scene.rgb(214, 69, 69)
+  const cross = ui.scene.rgb(120, 120, 200)
+
+  const prices = grid_prices(lo, hi)
+  for var i = 0; i < prices.length(); i = i + 1 {
+    const gy = y_of(prices[i], lo, hi, h)
+    out.push(ui.scene.line(0.0, gy, w, gy, 1.0, grid))
+    out.push(ui.scene.text(2.0, gy - 2.0, prices[i].to_string(), 10.0,
+      ui.scene.Anchor.start, ui.scene.Weight.regular, axis))
+  }
+
+  if cs.length() > 0 {
+    const slot = w / cs.length().to_float64()
+    const body = slot * 0.5
+    for var i = 0; i < cs.length(); i = i + 1 {
+      const c = cs[i]
+      const cx = slot * i.to_float64() + slot / 2.0
+      const tone = if c.close() >= c.open() { up } else { down }
+      out.push(ui.scene.line(cx, y_of(c.high(), lo, hi, h), cx,
+        y_of(c.low(), lo, hi, h), 1.0, tone))
+      const top = y_of(fmax(c.open(), c.close()), lo, hi, h)
+      const bottom = y_of(fmin(c.open(), c.close()), lo, hi, h)
+      out.push(ui.scene.rect(cx - body / 2.0, top, body, bottom - top, tone))
+    }
+  }
+
+  case cursor {
+    (R.ok, p) then {
+      const (cx, cy) = p
+      out.push(ui.scene.line(cx, 0.0, cx, h, 1.0, cross))
+      out.push(ui.scene.line(0.0, cy, w, cy, 1.0, cross))
+    }
+    (R.error, _) then { }
+  }
+  return out.to_array()
+}
+
+// The messages the chart takes: a pointer event through the canvas's
+// factory, a feed toggle from a button, and a tick from the clock.
+class Cursor {
+  def init(e ui.PointerEvent) {
+    self.e = e
+  }
+
+  def e() ui.PointerEvent {
+    return self.e
+  }
+}
+
+class Toggle {
+}
+
+class Tick {
+}
+
+// The messages the application also takes from a caller that is not a
+// backend — a test or a corpus — built here so the classes stay private to
+// the application and the corpus names a function, not a class.
+def cursor_msg(e ui.PointerEvent) Block {
+  return Cursor.new(e: e)
+}
+
+def toggle_msg() Block {
+  return Toggle.new()
+}
+
+def tick() Block {
+  return Tick.new()
+}
+
+def update(msg Block, m Model) Model {
+  if msg.is(Cursor) {
+    const e = msg.e()
+    if e.kind() == ui.pointer_leave() {
+      return Model.new(pan: m.pan(), zoom: m.zoom(),
+        cursor: (R.error, (0.0, 0.0)), live: m.live(), ticks: m.ticks(),
+        candles: m.candles())
+    }
+    if e.kind() == ui.pointer_down() {
+      // A left-button drag pans: the horizontal delta scrolls the window,
+      // and the clamp keeps the window inside the candles.
+      const next = clamp(m.pan() - e.dx() / 24.0, m.candles())
+      return Model.new(pan: next, zoom: m.zoom(),
+        cursor: (R.ok, (e.x(), e.y())), live: m.live(), ticks: m.ticks(),
+        candles: m.candles())
+    }
+    if e.kind() == ui.pointer_wheel() {
+      // The wheel zooms: a positive delta widens the window, a negative
+      // narrows it, between a floor and the candle count.
+      const next = clamp_zoom(m.zoom() + e.dy() / 60.0, m.candles())
+      return Model.new(pan: m.pan(), zoom: next,
+        cursor: (R.ok, (e.x(), e.y())), live: m.live(), ticks: m.ticks(),
+        candles: m.candles())
+    }
+    // A move sets the crosshair's point.
+    return Model.new(pan: m.pan(), zoom: m.zoom(),
+      cursor: (R.ok, (e.x(), e.y())), live: m.live(), ticks: m.ticks(),
+      candles: m.candles())
+  }
+  if msg.is(Toggle) {
+    return Model.new(pan: m.pan(), zoom: m.zoom(), cursor: m.cursor(),
+      live: !m.live(), ticks: m.ticks(), candles: m.candles())
+  }
+  if msg.is(Tick) {
+    // One synthetic candle per tick, appended: a live feed's shape, on the
+    // clock, deterministic under a manual clock.
+    const cs = m.candles()
+    const last = cs[cs.length() - 1]
+    const next = Candle.new(open: last.close(),
+      high: last.close() + 1.5, low: last.close() - 1.5,
+      close: last.close() + 0.5)
+    return Model.new(pan: m.pan(), zoom: m.zoom(), cursor: m.cursor(),
+      live: m.live(), ticks: m.ticks() + 1, candles: cs.append(next))
+  }
+  return m
+}
+
+def clamp(pan Float64, cs Array[Candle]) Float64 {
+  const most = cs.length().to_float64() - 1.0
+  if pan < 0.0 {
+    return 0.0
+  }
+  if pan > most {
+    return most
+  }
+  return pan
+}
+
+def clamp_zoom(zoom Float64, cs Array[Candle]) Float64 {
+  const top = cs.length().to_float64()
+  if zoom < 1.0 {
+    return 1.0
+  }
+  if zoom > top {
+    return top
+  }
+  return zoom
+}
+
+def view(reg ui.Registry, m Model) ui.Node {
+  const cursor_tag = reg.on_pointer("chart", -> (e ui.PointerEvent) {
+    return Cursor.new(e: e)
+  })
+  const toggle = reg.on(Toggle.new())
+  const cs = window(m)
+  const ops = scene_of(cs, 320.0, 180.0, m.cursor())
+  var feed = "feed on"
+  if !m.live() {
+    feed = "feed off"
+  }
+  const canvas_style = ui.style().with_width(320.0).with_height(180.0)
+  return ui.column([
+    ui.text(describe(m), ui.style()),
+    ui.canvas(ops, cursor_tag, canvas_style),
+    ui.row([
+      ui.button(feed, toggle, ui.style()),
+      ui.text("ticks ${m.ticks()}", ui.style())
+    ], ui.style().with_gap(8.0))
+  ], ui.style().with_padding(8.0).with_gap(6.0))
+}
+
+// The model as one line, so a drag and a tick are visible in a golden
+// without pixels: the pan, the zoom, the cursor (or "none") and the tick
+// count.
+def describe(m Model) String {
+  var cur = "none"
+  case m.cursor() {
+    (R.ok, p) then {
+      const (x, y) = p
+      cur = x.to_string() + "," + y.to_string()
+    }
+    (R.error, _) then { }
+  }
+  return "pan ${m.pan()} zoom ${m.zoom()} cursor ${cur} ticks ${m.ticks()}"
+}
+
+def subs(reg ui.Registry, m Model) Array[ui.Sub] {
+  const out = ArrayBuilder.new()
+  if m.live() {
+    out.push(ui.every(reg.on(Tick.new()), 500))
+  }
+  return out.to_array()
+}
+
+def initial() Model {
+  return Model.new(pan: 0.0, zoom: 8.0, cursor: (R.error, (0.0, 0.0)),
+    live: true, ticks: 0, candles: candles())
+}
+
+def candles() Array[Candle] {
+  return [
+    Candle.new(open: 96.0, high: 102.0, low: 94.0, close: 100.0),
+    Candle.new(open: 100.0, high: 104.0, low: 98.0, close: 99.0),
+    Candle.new(open: 99.0, high: 101.0, low: 95.0, close: 96.5),
+    Candle.new(open: 96.5, high: 103.0, low: 96.0, close: 102.0),
+    Candle.new(open: 102.0, high: 106.0, low: 101.0, close: 105.0),
+    Candle.new(open: 105.0, high: 107.0, low: 100.0, close: 101.0),
+    Candle.new(open: 101.0, high: 104.0, low: 97.0, close: 98.0),
+    Candle.new(open: 98.0, high: 100.0, low: 93.0, close: 95.0)
+  ]
+}

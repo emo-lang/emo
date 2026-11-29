@@ -1,0 +1,24 @@
+// A delivery on a canvas's pointer tag — the cross-sink refusal: a
+// pointer tag carries six values, and a click is not one, so the
+// registry raises rather than handing the factory in as a message. The
+// gate pins the exit status and the message, on the interpreter and on
+// the `c` target.
+//
+//   emo run pointer_on_click.emo   -> exits 1 with E3010
+
+class Pm {
+  def init(kind Int64) {
+    self.kind = kind
+  }
+}
+
+def main() {
+  const reg = ui.Registry.new()
+  const chart = reg.on_pointer("chart", -> (e ui.PointerEvent) {
+    return Pm.new(kind: e.kind())
+  })
+  reg.message_for(chart, "", 0)
+  println("delivered")
+}
+
+main()

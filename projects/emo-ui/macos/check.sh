@@ -73,7 +73,7 @@ expect_same_file() {
 # The directory is named for the sources' content, so a run can never
 # serve a module the package no longer has. `shim.m` is part of the
 # digest too: the c target keys native sources by content.
-sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
+sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/scene.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
 csum=$(cat "$UP/corpus/package.emo" "$UP/corpus/main.emo" | cksum | awk '{print $1}')
 msum=$(cat package.emo ui_macos.emo box.emo shim.m | cksum | awk '{print $1}')
 REG=$PWD/.emo-build/registry-$sum-$csum-$msum
@@ -91,7 +91,7 @@ expect 0 "the box model and its test type-check" "$rc"
 EMO_REGISTRY="$REG" "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the box model's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 29 "all twenty-nine assertions pass" "$n"
+expect 32 "all thirty-two assertions pass" "$n"
 
 # --- the shim and the package -------------------------------------------
 #
@@ -146,6 +146,28 @@ expect_same_file "$C/expected.txt" "$COUT/run.txt" \
 got=$(cat "$COUT/count.txt" 2>/dev/null || true)
 expect "ui: made 9 widgets" \
   "and the window keeps its widgets across the five events" "$got"
+
+# --- the clock (step 99) -------------------------------------------------
+#
+# `UiClock` translates the loop's set into NSTimers on the main run loop;
+# the shim's callback delivers the tag through the same sink a click uses.
+# A one-shot at 100 ms is the whole set, and the model drops it once seen,
+# so the tag arrives exactly once however many autotest turns pass: the
+# pin is the delivery, not wall time. The script's tags carry no control,
+# so each turn is a no-op click and the run ends the way the corpus does.
+
+K=$PWD/clock
+KOUT=$PWD/.emo-build/check/clock
+mkdir -p "$KOUT"
+( cd "$K" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c -o \
+    "$KOUT/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+expect 0 "the clock golden builds for c" "$rc"
+
+EMO_GUI_AUTOTEST=1 perl -e 'alarm 30; exec @ARGV' "$KOUT/out" \
+  >"$KOUT/run.txt" 2>&1 && rc=0 || rc=$?
+expect 0 "the clock golden's window run exits 0" "$rc"
+expect_same_file "$K/expected.txt" "$KOUT/run.txt" \
+  "and the NSTimer delivers its tag once"
 
 # The dependency's manifest is reached before any emitter, so the
 # corpus's refusal is `ui_macos`'s target list, not the FFI.

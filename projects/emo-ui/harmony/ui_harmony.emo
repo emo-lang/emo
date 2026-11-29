@@ -1,0 +1,134 @@
+require "emo/ui"
+require "emo/ui_fb"
+require "emo/ui_fb_canvas"
+require "time"
+
+// The harmony backend (2026-11-29): the framebuffer backend on the
+// ArkUI page — the pixel twin's seventh host. The box model, the walk,
+// the glyphs and the hit table are `ui_fb`'s to the letter; what sits
+// behind the Surface is the page's own business, as the assessment
+// drew the line: `present` hands the frame's Bytes to the page through
+// `emo.hm_present`, and the input source reads the page's touches back
+// through `emo.hm_poll`, one packed word at a time, sleeping between
+// polls until a touch arrives.
+//
+// The bundle runs on the page's main thread — one pid, one event loop,
+// the browser backend's shape with an ArkUI Canvas under it — so a
+// frame is pushed exactly when the walk paints one, and a tap crosses
+// the bridge, the hit table and the loop's sink inside one poll.
+
+// The page's own surface: the hosted canvas under a wrapper whose
+// `present` is the bridge. Every verb but `store` delegates; `store` is
+// withheld as the frame golden's eye withholds it (the interface call
+// is what the corpus keeps off the hot path, and nothing in the walk
+// reaches it), so this wrapper stays the same shape on every host to
+// come.
+class HarmonySurface {
+  def init(canvas ui_fb_canvas.Canvas) {
+    self.canvas = canvas
+  }
+
+  def width() Int64 {
+    return self.canvas.width()
+  }
+
+  def height() Int64 {
+    return self.canvas.height()
+  }
+
+  def at(x Int64, y Int64) Int64 {
+    return self.canvas.at(x, y)
+  }
+
+  def fill(x Int64, y Int64, w Int64, h Int64, color Int64) {
+    self.canvas.fill(x, y, w, h, color)
+  }
+
+  def blend(x Int64, y Int64, w Int64, h Int64, color Int64) {
+    self.canvas.blend(x, y, w, h, color)
+  }
+
+  def ink(x Int64, y Int64, f ui_fb.raster.Strike, glyph Int64, color Int64) {
+    self.canvas.ink(x, y, f, glyph, color)
+  }
+
+  def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
+              bottom Int64) {
+    self.canvas.rounded(x, y, w, h, radius, top, bottom)
+  }
+
+  def stroke(x Int64, y Int64, w Int64, h Int64, radius Int64, width Int64,
+             color Int64) {
+    self.canvas.stroke(x, y, w, h, radius, width, color)
+  }
+
+  def shadow(x Int64, y Int64, w Int64, h Int64, radius Int64, soft Int64,
+             color Int64) {
+    self.canvas.shadow(x, y, w, h, radius, soft, color)
+  }
+
+  def store(x Int64, y Int64, word Int64) {
+    // Withheld, the Eye's reason: the walk's painters never reach it
+    // through the interface, and the wrapper stays honest about what
+    // the bridge carries.
+  }
+
+  // The commit: one frame to the page, the canvas's own words —
+  // XRGB8888 bytes, little-endian — with the size the buffer speaks.
+  def present() {
+    emo.hm_present(self.canvas.bytes(), self.canvas.width(),
+      self.canvas.height())
+  }
+}
+
+// The input source's resolver: the tag of the frame's button rect under
+// a point. The app arms it once the backend exists, because the hit
+// table lives in the backend and the backend takes its input at birth.
+def no_hit(x Int64, y Int64) (R, Int64) {
+  return (R.error, 0)
+}
+
+// The touch word's packing: `1<<56 | kind<<48 | x<<24 | y`, 0 the empty
+// poll. Kind 0 is a press — the only touch v1 delivers; a move or a
+// release wakes the poll and is dropped, so a dragging finger costs
+// one sleep each, not one frame each.
+class HarmonyInput {
+  def init() {
+    self.pending = Box.new(0)
+    self.hit = Box.new(ui_harmony.no_hit)
+  }
+
+  def arm(f Block) {
+    self.hit.replace(f)
+  }
+
+  def next() (R, Int64) {
+    const word = emo.hm_poll()
+    if word == 0 {
+      time.sleep(0.016)
+      return self.next()
+    }
+    const kind = (word >> 48) & 0xFF
+    if kind != 0 {
+      return self.next()
+    }
+    const x = (word >> 24) & 0xFFFFFF
+    const y = word & 0xFFFFFF
+    const f = self.hit.read()
+    return f(x, y)
+  }
+}
+
+// The whole wiring in one call: the surface the walk paints, the input
+// the loop parks on, and the backend over both, its resolver armed with
+// the hit test the backend itself answers. The app hands the third
+// element to `ui.run` and keeps nothing else.
+def backend(w Int64, h Int64, strike ui_fb.raster.Strike) ui_fb.Fb {
+  const canvas = ui_fb_canvas.Canvas.new(width: w, height: h)
+  const s = HarmonySurface.new(canvas: canvas)
+  const i = HarmonyInput.new()
+  const fb = ui_fb.Fb.new(surface: s, input: i, strike: strike)
+  const resolver = ->(x Int64, y Int64) { return fb.tag_at(x, y) }
+  i.arm(resolver)
+  return fb
+}

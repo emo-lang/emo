@@ -13,6 +13,10 @@ Column pad=16.0 gap=12.0 align=start grow=true w=auto h=auto
   Scroll pad=0.0 gap=0.0 align=stretch grow=false w=auto h=120.0
     Text "older messages" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
     Spacer pad=0.0 gap=0.0 align=start grow=true w=auto h=auto
+  Canvas #-1 ops=3 pad=0.0 gap=0.0 align=start grow=false w=40.0 h=20.0
+    Rect 0.0 0.0 40.0 20.0 #4279508520
+    Line 0.0 0.0 40.0 20.0 1.0 #2160616498
+    Text 20.0 12.0 "hi" 12.0 middle bold #4294967295
   Row pad=0.0 gap=8.0 align=end grow=false w=auto h=auto
     Button "Save" #0 pad=6.0 gap=0.0 align=start grow=false w=auto h=auto
     Button "Cancel" #1 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto

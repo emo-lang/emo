@@ -46,7 +46,7 @@ build() {
 # serve a module the package no longer has. The core's `test.emo` is left
 # out: a dependency's modules are what a consumer reaches, and the core's
 # test is the core package's own business.
-sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
+sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/scene.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
 ssum=$(cat package.emo ui_ssr.emo | cksum | awk '{print $1}')
 REG=$PWD/.emo-build/registry-$sum-$ssum
 "$STAGE" "$REG"
@@ -63,7 +63,7 @@ expect 0 "the renderer and its test type-check" "$rc"
 EMO_REGISTRY="$REG" "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the renderer's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 13 "all thirteen assertions pass" "$n"
+expect 18 "all eighteen assertions pass" "$n"
 
 # --- which targets can compile the package ------------------------------
 #

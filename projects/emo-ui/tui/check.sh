@@ -46,7 +46,7 @@ build() {
 # serve a module the package no longer has. The core's `test.emo` is left
 # out: a dependency's modules are what a consumer reaches, and the core's
 # test is the core package's own business.
-sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
+sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/scene.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
 tsum=$(cat package.emo ui_tui.emo | cksum | awk '{print $1}')
 REG=$PWD/.emo-build/registry-$sum-$tsum
 "$STAGE" "$REG"
@@ -63,7 +63,7 @@ expect 0 "the backend and its test type-check" "$rc"
 EMO_REGISTRY="$REG" "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the box model's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 15 "all fifteen assertions pass" "$n"
+expect 28 "all twenty-eight assertions pass" "$n"
 
 # --- which targets can compile the package ------------------------------
 #
@@ -168,6 +168,15 @@ check_corpus() {
 # it needs EmoUI's registry, which those suites do not carry — so this
 # gate is where it is checked.
 check_corpus golden golden/expected.txt "$PWD/.emo-build/check/golden" "golden"
+# `colored/` is one looked leaf (step 100): its frame carries the SGR the
+# style contributes, and every target writes the same bytes.
+check_corpus colored colored/expected.txt "$PWD/.emo-build/check/colored" "colored leaf"
+# `layout/` is an overlay, a split and a scrolled viewport on one screen
+# (step 101), so all three placements and the viewport's clip are pinned.
+check_corpus layout layout/expected.txt "$PWD/.emo-build/check/layout" "layout"
+# `text/` is a wrapped paragraph and an ellipsized caption on one screen
+# (step 105), so the terminal's wrap is pinned on every target.
+check_corpus text text/expected.txt "$PWD/.emo-build/check/text" "text"
 EX=$PWD/../../../examples/tui_menu
 check_corpus "$EX" "$EX/expected.txt" "$PWD/.emo-build/check/example" "example"
 

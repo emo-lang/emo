@@ -1,0 +1,321 @@
+// The scene (step 96): a drawing as data. A `Canvas` node carries an
+// `Array[ui.scene.Op]`, and every backend paints that list through its
+// own primitives — SVG and the terminal in pure Emo, AppKit over Core
+// Graphics, GTK over cairo, the DOM over Canvas 2D, the framebuffer over
+// its existing surface. The vocabulary is exactly the one a candlestick
+// chart needs: a filled `Rect`, a stroked `Line`, and a `Text` at a pen.
+//
+// It is data rather than a paint callback because a closure cannot cross
+// the FFI (E4200), because a value can be cached and compared, and
+// because the tree already carries values it did not invent: the
+// framebuffer's display list and plot's `Renderer` are the same shape,
+// one without a portable type and one without a data form
+// (docs/visualization.md, the shared vector-canvas contract).
+//
+// Coordinates are canvas-local: the node's top-left is the origin, and
+// the numbers are the backend's own unit — points, CSS pixels, cells or
+// pixels. The painter clips to the node's frame. The cursor geometry and
+// the data-to-pixel mapping stay in the application; the scene receives
+// pixels.
+
+// A colour with an alpha channel. The alpha is load-bearing: a crosshair
+// band and a tooltip scrim composite, and every backend already
+// composites (AppKit and cairo by default, the DOM through CSS, the
+// framebuffer through `ui_fb.over`). `to_int` is the packed RGBA word the
+// painters and the debug form both read.
+class Color {
+  def init(r Int64, g Int64, b Int64, a Int64) {
+    self.r = r
+    self.g = g
+    self.b = b
+    self.a = a
+  }
+
+  def r() Int64 {
+    return self.r
+  }
+
+  def g() Int64 {
+    return self.g
+  }
+
+  def b() Int64 {
+    return self.b
+  }
+
+  def a() Int64 {
+    return self.a
+  }
+
+  def to_int() Int64 {
+    return ((self.a & 255) << 24) | ((self.r & 255) << 16)
+      | ((self.g & 255) << 8) | (self.b & 255)
+  }
+}
+
+def rgb(r Int64, g Int64, b Int64) Color {
+  return Color.new(r: r, g: g, b: b, a: 255)
+}
+
+def rgba(r Int64, g Int64, b Int64, a Int64) Color {
+  return Color.new(r: r, g: g, b: b, a: a)
+}
+
+// A pen's horizontal reference: the text's left edge, its centre, or its
+// right edge. The enum's member names are the only thing a painter reads;
+// a text op never prints them (an enum has no portable display form).
+enum Anchor { start, middle, end }
+
+enum Weight { regular, bold }
+
+// The op spine: an interface plus concrete classes, the same shape the
+// node tree uses, so `Array[Op]` holds any drawing and each op's props
+// are checked at construction. An op class the walk does not know is a
+// raise, never a silent skip.
+interface Op { }
+
+class Rect {
+  def init(x Float64, y Float64, w Float64, h Float64, fill Color) {
+    self.x = x
+    self.y = y
+    self.w = w
+    self.h = h
+    self.fill = fill
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+
+  def w() Float64 {
+    return self.w
+  }
+
+  def h() Float64 {
+    return self.h
+  }
+
+  def fill() Color {
+    return self.fill
+  }
+}
+
+class Line {
+  def init(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke Color) {
+    self.x1 = x1
+    self.y1 = y1
+    self.x2 = x2
+    self.y2 = y2
+    self.width = width
+    self.stroke = stroke
+  }
+
+  def x1() Float64 {
+    return self.x1
+  }
+
+  def y1() Float64 {
+    return self.y1
+  }
+
+  def x2() Float64 {
+    return self.x2
+  }
+
+  def y2() Float64 {
+    return self.y2
+  }
+
+  def width() Float64 {
+    return self.width
+  }
+
+  def stroke() Color {
+    return self.stroke
+  }
+}
+
+class Text {
+  def init(x Float64, y Float64, body String, size Float64, anchor Anchor,
+           weight Weight, fill Color) {
+    self.x = x
+    self.y = y
+    self.body = body
+    self.size = size
+    self.anchor = anchor
+    self.weight = weight
+    self.fill = fill
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+
+  def body() String {
+    return self.body
+  }
+
+  def size() Float64 {
+    return self.size
+  }
+
+  def anchor() Anchor {
+    return self.anchor
+  }
+
+  def weight() Weight {
+    return self.weight
+  }
+
+  def fill() Color {
+    return self.fill
+  }
+}
+
+// The op constructors, lowercase like the node primitives. A scene is
+// built by calling these; `.new` never appears in an application.
+def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Op {
+  return Rect.new(x: x, y: y, w: w, h: h, fill: fill)
+}
+
+def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+         stroke Color) Op {
+  return Line.new(x1: x1, y1: y1, x2: x2, y2: y2, width: width,
+    stroke: stroke)
+}
+
+def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
+         weight Weight, fill Color) Op {
+  return Text.new(x: x, y: y, body: body, size: size, anchor: anchor,
+    weight: weight, fill: fill)
+}
+
+// The painting seam: one method per op kind. This is plot's `Renderer`
+// shape — rect, line, text answered by SVG, terminal and PNG — with the
+// data form the FFI needs. Every backend supplies one; `paint` is the one
+// walk, so the dispatch lives here rather than in six painters.
+interface Painter {
+  def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Void
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke Color) Void
+  def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
+           weight Weight, fill Color) Void
+}
+
+// A list of ops, in paint order. An empty list paints nothing; an op the
+// walk does not know raises, the same refusal `ui.keyed` makes for a node
+// class it cannot copy.
+def paint(ops Array[Op], p Painter) Void {
+  for var i = 0; i < ops.length(); i = i + 1 {
+    paint_op(ops[i], p)
+  }
+}
+
+def paint_op(op Op, p Painter) Void {
+  if op.is(Rect) {
+    p.rect(op.x(), op.y(), op.w(), op.h(), op.fill())
+  } else {
+    if op.is(Line) {
+      p.line(op.x1(), op.y1(), op.x2(), op.y2(), op.width(), op.stroke())
+    } else {
+      if op.is(Text) {
+        p.text(op.x(), op.y(), op.body(), op.size(), op.anchor(),
+          op.weight(), op.fill())
+      } else {
+        raise Exception.new(message:
+          "ui.scene: this op class is not one of the scene's")
+      }
+    }
+  }
+}
+
+// ---- The reference painter: a scene as text ----
+//
+// The scene's own textual form, one line per op, two spaces per level —
+// what `debug` puts under a canvas node and what a golden reads as a
+// diff. It is also a concrete `Painter`: the `wasm` and `beam` emitters
+// build an interface call's dispatch from the classes in the program
+// that define the method, so an interface with no implementor has no
+// dispatch to emit. A scene-only consumer (the golden) reaches `paint`
+// without a backend painter, and this one is always there.
+//
+// What may be printed is narrow, for the reason the style summary is
+// narrow: an enum and a colour are destructured, never interpolated.
+
+def indent(depth Int64) String {
+  if depth <= 0 {
+    return ""
+  }
+  return "  " + indent(depth - 1)
+}
+
+def anchor_name(a Anchor) String {
+  case a {
+    Anchor.start then { return "start" }
+    Anchor.middle then { return "middle" }
+    Anchor.end then { return "end" }
+  }
+}
+
+def weight_name(w Weight) String {
+  case w {
+    Weight.regular then { return "regular" }
+    Weight.bold then { return "bold" }
+  }
+}
+
+// A colour as its packed RGBA word: one integer, so every target prints
+// the same bytes.
+def color_text(c Color) String {
+  return "#" + c.to_int().to_string()
+}
+
+class TextPainter {
+  def init(depth Int64) {
+    self.depth = depth
+    self.lines = Box.new("")
+  }
+
+  def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Void {
+    self.add("Rect " + x.to_string() + " " + y.to_string() + " "
+      + w.to_string() + " " + h.to_string() + " " + color_text(fill))
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke Color) Void {
+    self.add("Line " + x1.to_string() + " " + y1.to_string() + " "
+      + x2.to_string() + " " + y2.to_string() + " " + width.to_string()
+      + " " + color_text(stroke))
+  }
+
+  def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
+           weight Weight, fill Color) Void {
+    self.add("Text " + x.to_string() + " " + y.to_string() + " \"" + body
+      + "\" " + size.to_string() + " " + anchor_name(anchor) + " "
+      + weight_name(weight) + " " + color_text(fill))
+  }
+
+  def add(s String) Void {
+    self.lines.replace(self.lines.read() + indent(self.depth) + s + "\n")
+  }
+
+  def text_of() String {
+    return self.lines.read()
+  }
+}
+
+// A scene as text at `depth`: the form `debug` puts under a canvas node.
+def render(ops Array[Op], depth Int64) String {
+  const painter = TextPainter.new(depth: depth)
+  paint(ops, painter)
+  return painter.text_of()
+}

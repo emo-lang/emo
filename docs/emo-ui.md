@@ -508,6 +508,26 @@ for anything else that wants explicit positions, e.g. a future canvas).
 That engine is the spike's, kept for the backends that need it — not
 imposed on the ones that do not.
 
+**Overlay, split and the viewport landed in step 101.** The two axes gain
+three nodes: `overlay` stacks its children in one frame in draw order,
+`split` divides one axis at a ratio with a divider a pointer drag resizes,
+and `scrolled` gives a `Scroll` a model-owned offset so it is a real
+viewport, its content placed at the offset and clipped to the frame. They
+are values, the diff continues them by class, and what still waits is an
+element placed at explicit coordinates (the overlay shares its parent's
+frame).
+
+**The widget vocabulary landed in step 102.** The controls a screen is made
+of are composable functions in the core's `widgets` module — `checkbox`,
+`tabs`, `slider`, `separator`, `dropdown`, `menu`, `tooltip`, `table` and
+`dialog` — each a pure `(state) -> Node` built from the elements above, so
+no backend learned a new node and every control runs on every backend at
+once. The state is the model's and the events are the registry tags `view`
+already takes, so no sink or payload is added. What it does not close: a
+native control's platform fidelity, a recycling virtualized table, a radio
+group and a progress indicator, keyboard operation for a drop-down's menu,
+and an element at explicit coordinates.
+
 ### Layer 4 — style
 
 Style is a typed value with a factory and `with_*` copy methods, exactly
@@ -538,6 +558,22 @@ rather than a magic sentinel. The spike's `Map[String, Float64]` cascade
 is gone: it was stringly, and it accepted any key silently. If a
 cascading theme is wanted later, it is a `Theme` value passed down, not
 a hidden merge.
+
+**The look landed in step 100.** Colour, fill, type and border are a
+`Look` value on the style, reached by `with_color`, `with_fill`,
+`with_font`, `with_size`, `with_weight`, `with_border` and
+`with_border_color`. A colour is the packed RGBA word `scene.Color`
+already answers, in `(R, Int64)` so "unset" stays explicit; type is a
+family, an optional size and a `regular`/`bold` weight; the border is a
+width and a colour. Every backend paints what its platform honors — the
+Web backends emit CSS, the terminal truecolor SGR, AppKit and GTK their
+toolkit's own — and a leaf whose style sets nothing writes the bytes it
+wrote before this step. `ui.text_width` measures a run at `0.6 × size`
+per byte, an estimate stated as one, so a `size`d label widens its box;
+the platform's exact metrics are a `Meter` the backend would supply, the
+named follow-up. What the look deliberately does not add: a cascade (a
+`Theme` is a value the application threads), corner radius, opacity, or
+font files (the family is one the toolkit resolves).
 
 ### Layer 5 — state and the app loop
 
@@ -658,7 +694,14 @@ The facts that bound this layer are honest caveats, not design choices:
   story (the toolkit loop pumping the scheduler, or events delivered as
   messages into a process). The synchronous Elm loop the spike used
   sidesteps it and is the right v1: processes and supervision arrive
-  after the loop is proven.
+  after the loop is proven. **A clock landed in step 99** and closes the
+  effect half without closing this one: `run_subs` hands the model's
+  subscriptions to a backend's `Clock`, the toolkit's own timer source
+  delivers their tags through the same sink a click uses, and
+  `ManualClock` steps a corpus without wall time. The clock is the
+  backend's, not the scheduler's, for exactly the reason above — a
+  delivery from another thread would need the sink marshaled across
+  threads.
 - **Backend consistency.** The `c` target's `raise` ended the process
   rather than the offending process, and `send` shared rather than
   snapshotted — both closed 2026-10-15 (`CHECK.md`, step 50). A GUI was

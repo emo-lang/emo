@@ -13,12 +13,14 @@ require "emo/ui_corpus"
 def main() {
   const backend = ui_tui.backend(width: 34, height: 13,
     input: ui_tui.steps([
-      ui_tui.Step.new(tag: 0, text: "", key: 0),
-      ui_tui.Step.new(tag: 0, text: "", key: 0),
-      ui_tui.Step.new(tag: 1, text: "", key: 0),
-      ui_tui.Step.new(tag: 3, text: "hi", key: 0),
-      ui_tui.Step.new(tag: 3, text: "", key: ui.key_enter()),
-      ui_tui.Step.new(tag: 2, text: "", key: 0)
+      ui_tui.click_step(0),
+      ui_tui.click_step(0),
+      ui_tui.click_step(1),
+      ui_tui.Step.new(tag: 3, text: "hi", key: 0, kind: 0, x: 0.0, y: 0.0,
+        dx: 0.0, dy: 0.0, mods: 0),
+      ui_tui.Step.new(tag: 3, text: "", key: ui.key_enter(), kind: 0,
+        x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, mods: 0),
+      ui_tui.click_step(2)
     ]))
   ui.run(ui_corpus.view, ui_corpus.update, ui_corpus.initial(), backend)
 }

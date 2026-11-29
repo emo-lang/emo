@@ -1276,7 +1276,8 @@ let handle_execute_command (state : state) (params : Yojson.Safe.t) :
   // This package's own version: exact major.minor.patch.
   version = "0.1.0"
   // The backends this package runs and builds on. Known targets:
-  // "ocaml", "c", "wasm", "typescript", "beam", "riscv64".
+  // "ocaml", "c", "wasm", "typescript", "browser", "harmony", "beam",
+  // "riscv64".
   targets = ["ocaml", "wasm"]
   // Optional: system libraries the c target links, as bare names.
   // link = ["sqlite3"]

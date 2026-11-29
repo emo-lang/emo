@@ -60,6 +60,37 @@ def stylesheet_checks() {
       ui.text("a", plain),
       ui.text("b", plain)
     ], plain)))
+
+  const lit = plain.with_color(0xFF3366CC).with_fill(0xFFEEEEEE).with_font(
+    "Inter").with_size(14.0).with_weight(ui.Weight.bold).with_border(1.0)
+  same("* { box-sizing: border-box; }\n"
+    + "body { margin: 0; font-family: system-ui, sans-serif; }\n"
+    + ".e0 { display: inline; padding: 0.0px; gap: 0.0px;"
+    + " align-items: flex-start; flex-grow: 0;"
+    + " color: rgba(51, 102, 204, 255);"
+    + " background-color: rgba(238, 238, 238, 255);"
+    + " font-family: Inter; font-size: 14.0px; font-weight: bold;"
+    + " border: 1.0px solid currentColor; }\n",
+    "the look follows the layout in ink, fill, type and border order",
+    ui_ssr.stylesheet(ui.text("x", lit)))
+
+  // An overlay and a split (step 101): the overlay is a grid of shared
+  // cells; a split is a flex row whose two children carry the ratio as
+  // their basis.
+  same("<div class=\"e0\"><span class=\"e1\">a</span>"
+    + "<span class=\"e1\">b</span></div>",
+    "an overlay is a shared-cell container",
+    ui_ssr.fragment(ui.overlay([
+      ui.text("a", plain),
+      ui.text("b", plain)
+    ], plain)))
+  same("<div class=\"e0\"><div style=\"flex-basis: 25.0%; flex-shrink: 0;\">"
+    + "<span class=\"e1\">l</span></div>"
+    + "<div style=\"flex-basis: 75.0%; flex-shrink: 0;\">"
+    + "<span class=\"e1\">r</span></div></div>",
+    "a split gives its two children the ratio's basis",
+    ui_ssr.fragment(ui.split(ui.text("l", plain), ui.text("r", plain),
+      0.25, ui.SplitAxis.horizontal, 0 - 1, plain)))
 }
 
 // ---- one assertion per node kind's markup ----------------------------
@@ -76,6 +107,10 @@ def markup_checks() {
     "a core text input with an event submits its typed text under emo-<tag>",
     ui_ssr.fragment(ui.text_input("Ada & Bob", 7, style())))
 
+  same("<input class=\"e0\" type=\"text\" name=\"emo-7\" value=\"draft\" autofocus>",
+    "a focused field asks the page for the focus",
+    ui_ssr.fragment(ui.focused_input("draft", 7, 0 - 1, style())))
+
   same("<img class=\"e0\" src=\"a&amp;b.png\" alt=\"\">",
     "an image carries its escaped source", ui_ssr.fragment(ui.image("a&b.png", style())))
 
@@ -87,6 +122,20 @@ def markup_checks() {
     ui_ssr.fragment(ui.column([
       ui.row([ui.scroll([], style())], style())
     ], style())))
+
+  same("<svg class=\"e0\" width=\"100%\" height=\"100%\">"
+    + "<rect x=\"0.0\" y=\"0.0\" width=\"4.0\" height=\"2.0\" fill=\"#010203ff\"/>\n"
+    + "<line x1=\"0.0\" y1=\"0.0\" x2=\"4.0\" y2=\"2.0\" stroke=\"#0a141e28\" stroke-width=\"1.0\"/>\n"
+    + "<text x=\"2.0\" y=\"1.0\" font-size=\"8.0\" text-anchor=\"end\" font-weight=\"normal\" fill=\"#ffffffff\">a &amp; b</text>\n"
+    + "</svg>",
+    "a canvas is inline svg, one element per op, its text escaped",
+    ui_ssr.fragment(ui.canvas([
+      ui.scene.rect(0.0, 0.0, 4.0, 2.0, ui.scene.rgb(1, 2, 3)),
+      ui.scene.line(0.0, 0.0, 4.0, 2.0, 1.0,
+        ui.scene.rgba(10, 20, 30, 40)),
+      ui.scene.text(2.0, 1.0, "a & b", 8.0, ui.scene.Anchor.end,
+        ui.scene.Weight.regular, ui.scene.rgb(255, 255, 255))
+    ], 0 - 1, style())))
 }
 
 // ---- the interaction model -------------------------------------------

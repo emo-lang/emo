@@ -1,0 +1,57 @@
+require "emo/ui"
+require "emo/ui_chart"
+
+// The chart proof's corpus (step 103): the milestone's application stepped
+// through a drag, a zoom, a crosshair and a live tick, then printed as the
+// debug form and the server-rendered SVG — the two pure painters, so the
+// whole screen is pinned byte for byte on every target without pixels.
+//
+// The corpus plays the backend's part at the `update` boundary: it builds
+// each pointer message with `ui_chart.cursor_msg` (the same `Cursor` a
+// backend's pointer factory delivers), applies it with `update`, and
+// prints the model's `describe` line — plus the tree and the SVG of the
+// final model — so the interaction is visible without reading the scene.
+
+def ptr(kind Int64, x Float64, y Float64, dx Float64, dy Float64,
+        mods Int64) ui.PointerEvent {
+  return ui.PointerEvent.new(kind: kind, x: x, y: y, dx: dx, dy: dy,
+    mods: mods)
+}
+
+def main() {
+  var m = ui_chart.initial()
+  println("start  " + ui_chart.describe(m))
+
+  // A drag pans: a down with a negative dx scrolls the window forward.
+  m = ui_chart.update(ui_chart.cursor_msg(ptr(ui.pointer_down(), 40.0, 30.0,
+    0.0 - 96.0, 0.0, ui.mod_ctrl())), m)
+  println("drag   " + ui_chart.describe(m))
+
+  // The wheel zooms.
+  m = ui_chart.update(ui_chart.cursor_msg(ptr(ui.pointer_wheel(), 40.0,
+    30.0, 0.0, 0.0 - 120.0, ui.mod_ctrl())), m)
+  println("wheel  " + ui_chart.describe(m))
+
+  // A move sets the crosshair.
+  m = ui_chart.update(ui_chart.cursor_msg(ptr(ui.pointer_move(), 120.0,
+    90.0, 0.0, 0.0, ui.mod_ctrl())), m)
+  println("move   " + ui_chart.describe(m))
+
+  // A tick advances the live candle.
+  m = ui_chart.update(ui_chart.tick(), m)
+  println("tick   " + ui_chart.describe(m))
+
+  // A leave clears the crosshair.
+  m = ui_chart.update(ui_chart.cursor_msg(ptr(ui.pointer_leave(), 0.0, 0.0,
+    0.0, 0.0, ui.mod_ctrl())), m)
+  println("leave  " + ui_chart.describe(m))
+
+  const reg = ui.Registry.new()
+  const root = ui_chart.view(reg, m)
+  println("--- debug")
+  println(ui.debug.render(root))
+  println("--- svg")
+  println(ui_ssr.fragment(root))
+}
+
+main()

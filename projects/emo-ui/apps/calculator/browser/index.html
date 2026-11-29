@@ -5,27 +5,40 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Calculator</title>
   <style>
-    /* The page is the web's own half of the calculator. A Style says
-       layout and nothing about color, type or a panel, so the card, its
-       paper and the key font are said here, in the page the bundle
-       mounts into; the tree's own boxes fill the card below. */
+    /* The page is the web's own half of the calculator. The app's own
+       styles paint the dark panel, its rounded keys and the display; the
+       page centers that panel and gives it a soft shadow, the way a
+       calculator sits on a desktop. */
+    html, body {
+      height: 100%;
+    }
     body {
       margin: 0;
-      min-height: 100vh;
       display: grid;
       place-items: center;
-      background: #f2f2f7;
+      background: radial-gradient(circle at 30% 20%, #2b2b31, #111114 70%);
       font-size: 18px;
+      color: #fff;
     }
     #emo-root {
-      width: 240px;
-      padding: 16px;
-      border-radius: 16px;
-      background: #ffffff;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+      width: 300px;
+      filter: drop-shadow(0 24px 48px rgba(0, 0, 0, 0.55));
     }
     #emo-root button {
       font: inherit;
+      border: none;
+      cursor: pointer;
+      transition: filter 120ms ease;
+    }
+    #emo-root button:hover {
+      filter: brightness(1.15);
+    }
+    #emo-root button:active {
+      filter: brightness(0.85);
+    }
+    #emo-root span {
+      line-height: 1.2;
+      white-space: pre;
     }
   </style>
 </head>

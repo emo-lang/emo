@@ -85,53 +85,55 @@ no event, so it was read-only on every backend: `ui_ssr` emitted
 a label. No application could take a line of typed text through the
 core, on any platform.
 
-**Keyboard and focus.** *The keys half landed 2026-11-28, the same day
-(`feat/emo-ui`): an event is `deliver(tag, text, key)`, a field registers
-one `on_input` tag for both its text and its keys, and the backend
-forwards what its toolkit does not consume — Enter everywhere a field
-owns a key, Escape on GTK and the DOM — to the focused field's tag.
-Focus itself stays toolkit-internal, decided: routing keys needs the
-focused widget and the toolkit knows it; the focus *model* — events,
-steering, the caret an application can see, Tab traversal in the core —
-is the next input-model round, and until it lands the application still
-cannot ask which control has the keyboard.* Through the rest of the
-core's seam the only event any backend delivers is a button's click — the three that keep their widgets connect
-exactly that one (`projects/emo-ui/macos/shim.m`,
-`projects/emo-ui/gtk/shim.c`, `projects/emo-ui/browser/ui_browser.emo`'s
-`dom_connect`) — or, on the terminal, a scripted list. Real keys and real
-pointer positions arrive only where the desktop project decodes them
-itself, the framebuffer's seat and the Wayland client's `LiveInput`, and
-reach `update` through the raw loop as integers the application interprets.
-There is no focus in the core: no focused node, no focus order, no Tab
-traversal, and no way for an application to ask which control has the
-keyboard.
+**Keyboard and focus.** *Landed: the keys 2026-11-28 and the focus model
+the same day (step 98).* An event is `deliver(tag, text, key)`, a field
+registers one `on_input` tag for both its text and its keys, and a
+backend forwards what its toolkit does not consume — Enter everywhere a
+field owns a key, Escape on GTK and the DOM. Focus is application state
+now: the model names the focused field, `focused_input` marks it, the
+order is the application's own list (`next_focus`/`prev_focus`), and Tab
+and Shift-Tab are keys (`key_tab`, `key_shift_tab`) the backend consumes
+and the application moves by. A field's `caret` is steering a backend
+applies only when it changed; reading the toolkit's focus or the native
+caret back is not modeled — a click message is how the application
+learns the former, and the latter waits for an editor. Through the rest
+of the seam a backend delivers a button's click, a field's text and
+keys, a canvas's point and a field's focus; real keys and pointer
+positions still reach the framebuffer and Wayland seats through the raw
+loop.
 
-**Pointer and scrolling.** The core has no pointer event of any kind — no
-move, drag, wheel, hover or context menu; where the pointer reaches an
-application at all, it is a click on a `Button`'s rectangle
-(`projects/emo-desktop/fb/ui_fb.emo`'s hit table). `Scroll` is not a
-viewport: on the framebuffer it "measures and places exactly like a column"
-(`ui_fb.emo`), and `projects/emo-ui/tui/ui_tui.emo` says of it "not yet a
-viewport with an offset"; on the native backends it is a column at a fixed
-height, and only the Web backends scroll it, through CSS `overflow: auto` —
-without telling the application, because a scroll offset is an event the
-seam cannot carry.
+**Pointer and scrolling.** *The pointer half landed 2026-11-28 (step 97):
+`Pointer.point(tag, kind, x, y, dx, dy, mods)`, local to a canvas's
+frame, with hover, drag and wheel. The scrolling half landed 2026-11-29
+(step 104): a `Scroll` carries a pointer event tag (`scrolled_event`),
+`scroll_by`/`scroll_clamp` move and clamp the model's offset, the Web
+backends stop scrolling themselves and paint the offset, and every
+backend hit-tests the wheel against the viewport's frame. What remains
+here is the context menu.*
 
-**Window events.** The core has no window of its own. A window is the
-backend's, one per native backend (`shim.m` and `shim.c` each hold a single
-window), and its size is an argument — `backend(title, width, height,
-script)`; "reading the screen size and reflowing on resize is not wired
-yet" (`projects/emo-ui/docs/ui_macos.md`). There is no resize event and no
-scale factor.
+**Window events.** *Landed 2026-11-29 (step 104).* The window is a
+readable `ui.Window` (width, height, scale) a backend answers through the
+structural `Screen`, and a resize is an `on_resize` subscription delivered
+into the same `Events` sink, so `update` re-reads the facts and reflows;
+the native and Web backends report the live size. What remains: a scale
+change no toolkit announces is read at the next delivery.
 
 ## 2. The widget vocabulary
 
-Eight nodes are the whole portable vocabulary. Missing are the controls a
-complex application is made of — a toggle, a checkbox, a radio group, a
-slider, a drop-down, a list, a table, tabs, a menu, a dialog, a progress
-indicator, a tooltip — and the containers that organize a screen: nothing
-stacks or overlays, nothing is placed at an explicit position, and there is
-no separator and no multi-line text.
+Eight nodes were the whole portable vocabulary. *The containers landed in
+step 101:* an `overlay` stacks its children in one frame, a `split` divides
+an axis at a ratio with a draggable divider, and a `Scroll` carries an
+offset so it is a real viewport, clipped to its frame on every backend.
+*The control vocabulary landed in step 102*, as composable functions over
+those primitives (`widgets` in the core package): a `checkbox`, `tabs`, a
+`slider`, a `separator`, a `dropdown` with a `menu`, a `tooltip`, a `table`
+and a `dialog`. None is a new node, so each composes on every backend.
+*An explicit position landed 2026-11-29 (step 106):* `with_float(x, y)`
+takes a child out of its container's flow to that point on every backend.
+What still waits is a radio group, a progress
+indicator, and a genuinely virtualized (row-recycling) table, which the
+application builds from `table` over a viewport. There is still no
+multi-line text.
 
 On the native backends the vocabulary is thinner still. `ui_macos.emo`'s
 `make` builds a button for a `Button` and a label for everything else, so a
@@ -146,34 +148,55 @@ that is forty pieces of bookkeeping the application writes.
 
 ## 3. Style and typography
 
-`Style` is layout and nothing else. There is no color, font, size, weight,
-border, corner, visibility or opacity, so there is no theme and no dark
-mode: a palette exists only in the metal desktop's skin layer
-(`projects/emo-desktop`, M30–M31), which the portable core never sees.
+*Colour, type and border landed — step 100, 2026-11-29.* `Style` carries a
+`Look` value: an ink and a fill (packed RGBA words in `(R, Int64)`), a font
+family, an optional size, a `regular`/`bold` weight, and a border width and
+colour, each set by a `with_*` copy. Every backend paints what its platform
+honors — the Web backends emit CSS, the terminal SGR truecolor, AppKit and
+GTK their toolkit's own — and `ui.text_width` measures a run at a size, so a
+box follows its type. The style corpus (`projects/emo-ui/style_corpus/`) is
+byte-identical on the interpreter and all five compiled targets.
 
-Text is one line. There is no wrapping, no selection, no clipboard and no
-input method in the core or any hosted backend; the clipboard the metal
-desktop grew is its own (`projects/emo-desktop/docs/TASKS.md`, M34). Fonts
-exist only as the framebuffer's `raster.Strike` and the browser root's
-`system-ui`.
-
-Layout has no stacking, no absolute placement, no overflow rule and no
-minimum or maximum size, and the native backends estimate a text's width at
-eight points per character (`projects/emo-ui/macos/box.emo`, and the GTK
-package's copy). One style number is not one length: `box.emo` measures it
-in points, `ui_tui` in cells and `projects/emo-ui/browser/css.emo` in CSS
-pixels. The assessment promises nothing here: "no layout parity guarantee"
-is on its list of what v1 does not give ([`emo-ui.md`](emo-ui.md), Risks).
+What it does not close: *a theme and the paint facts landed 2026-11-29
+(step 106):* `Theme` is a value `with_theme` merges once, and `radius`,
+`opacity`, `visible` and `float` ride `Style`. *Wrapping landed 2026-11-29
+(step 105):*
+`Wrap` (`no_wrap`/`words`/`ellipsis`) rides `Style`, `ui.paragraph` is the
+words form, and every backend performs it with its own layout. *Still
+open:* selection, no clipboard, no input method in the core or any hosted
+backend;
+the clipboard the metal desktop grew is its own (`projects/emo-desktop/docs/TASKS.md`,
+M34). Fonts are the family name a toolkit resolves, not a font file the
+core loads — the framebuffer's `raster.Strike` is still its own. Layout has
+no stacking, no absolute placement, no overflow rule and no minimum or
+maximum size, and text measurement is the `0.6 × size` estimate, not a real
+metric: the native box models and `ui.text_width` agree on the estimate, and
+the platform's exact metrics are a `Meter` the backend would supply. One
+style number is still not one length: `box.emo` measures it in points,
+`ui_tui` in cells and `projects/emo-ui/browser/css.emo` in CSS pixels. The
+assessment promises nothing here: "no layout parity guarantee" is on its
+list of what v1 does not give ([`emo-ui.md`](emo-ui.md), Risks).
 
 ## 4. Application architecture
 
-**Effects and asynchronous work.** `update` and `view` are pure, and nothing
-else is allowed to happen during an event: a timer, a network reply, a file
-read or a message from another process has no modeled way into the tree.
-The assessment names the cause — the toolkit's loop blocks in `ui_run()`
-while Emo's scheduler does not own that thread — under "Two event loops"
-([`emo-ui.md`](emo-ui.md), Layer 5), and it is as open today as it was
-then.
+**Effects and asynchronous work.** *The clock landed — step 99, 2026-11-29.*
+A subscription is a value — a `timer`, a `once`, a `frame` or a `channel`,
+each carrying a registry tag and a period — and the loop hands the current
+set to a backend's `Clock` after every delivery. The tag is the
+application's own message, so a tick arrives through the same sink a click
+does and `update` never changes. `run_subs`/`run_subs_raw` add the `subs`
+function and the clock without touching `run`; `ManualClock` steps a test
+or a corpus without wall time. The browser uses `setInterval`/
+`setTimeout` and `requestAnimationFrame`, AppKit an `NSTimer`, GTK a
+`g_timeout` source. The cause the assessment named — the toolkit owns the
+thread `ui_run()` blocks in — is what leaves the clock the backend's
+rather than the scheduler's: a delivery that came from another thread
+would need the sink marshaled across threads. What it does not close: the
+channel has a kind and a delivery but no transport (the browser host's
+network calls are a later rung), Emo's own process scheduler is still not
+pumped by the toolkit's loop, and the clock is not a timer wheel — a
+subscription set is replaced whole, which is right for a model's own set
+and wasteful for thousands of independent timers.
 
 **Recovering from a mistake.** "A raise cannot be caught — Emo has no catch
 construct" ([`intro/syntax.md`](intro/syntax.md)), and an unhandled error
@@ -302,10 +325,115 @@ so a loop that takes one payload takes every message as a class instance
 and the raw loop refuses a payload of either kind, because its message
 is the tag itself. The shape is in [`emo-ui.md`](emo-ui.md), Layer 5.
 
-What the decision carried is the text and the key. After it, in the
-order the dependencies allow: the focus model (events, steering, the
-caret — the keys' routing already rides the toolkit's); pointer, scroll,
-resize; a `Style` that can say a color; the effect model, with the
-two-event-loop question it has always been; and only then a wider widget
-vocabulary — widgets are cheap to add once input and style can serve
-them.
+What the decision carried is the text and the key. The pointer and the
+focus model have landed (steps 97 and 98); what remains, in the order the
+dependencies allow: effects and subscriptions, with the two-event-loop
+question they have always had; a `Style` that can say a colour; scrolling
+as a viewport and overlay layout; and only then a wider widget vocabulary
+— widgets are cheap once input and style can serve them.
+
+**The drawing surface landed 2026-11-28 (M45, step 96).** The canvas gap
+§3 names is closed at the portable level: a `Canvas` node carries a
+`scene.Op` list — a filled rect, a stroked line, a text at a pen — and
+every backend paints it through its own primitives (SVG, terminal
+cells, the framebuffer's surface, Core Graphics, cairo, Canvas 2D). The
+vocabulary is deliberately three ops; a circle, a polygon, a transform
+and a dash each wait for a named trigger, and `plot`'s adoption is the
+trigger for the first two. The convergence claim is at the scene level:
+the debug form and the SVG are byte-identical on all five hosted
+targets, while each raster backend pins its own digest, because
+antialiasing is not portable. The proof application is
+`projects/emo-ui/chart_corpus/` — a candlestick scene through both pure
+painters, pinned on every target. What this does not close, in the
+order it is scheduled: pointer events and focus (step 97); effects and
+live data (98); colour and typography in `Style` (99), which is why a
+canvas still carries its own colours; overlay layout and viewports
+(100); and the widget vocabulary (101). Two limits are named rather than
+hidden — the browser backend needs an explicit canvas size until step
+99's measurement door, and the terminal paints one scene unit per cell
+with no colour.
+
+**The pointer landed 2026-11-28 (M45, step 97).** The seam has a second
+single-method sink, `Pointer.point(tag, kind, x, y, dx, dy, mods)`, and
+`mount` receives it beside `Events`; the canvas node's `event` is the
+target and the point is local to that canvas's frame. The kinds are
+move, down, up, wheel, enter and leave; the four modifier bits are the
+core's vocabulary. The application registers a factory with
+`on_pointer(name, make)`, one stable tag per canvas, and the factory
+takes **one** `PointerEvent` — a six-scalar factory would meet the `c`
+target's four-argument dynamic-call limit, and a target limit is not a
+language surface. A pointer tag and a click tag refuse each other's
+sink. AppKit and GTK install tracking on each canvas widget and compile
+with the four-argument sink; the DOM host's `dom_connect_point` delivers
+the element's own point, the wheel's deltas and the modifier bits; the
+framebuffer's walk fills a canvas hit table beside its buttons'; the
+debug and terminal backends step one by hand or from a script. The
+proof corpus (`projects/emo-ui/pointer_corpus/`) pins the same
+transitions on all five hosted targets, and the browser pointer golden
+pins the six events through the stub page. What it did not close then:
+focus (landed in step 98), scrolling as a viewport, context menus, and
+the native window runs, which happen on their hosts.
+
+**Focus landed 2026-11-28 (M45, step 98).** Focus is application state,
+not a toolkit fact: the model names the focused field, `focused_input`
+marks it, the order is the application's own list (`next_focus`/
+`prev_focus` wrap), and Tab and Shift-Tab are keys the backend consumes
+and the application moves by. A field's `caret` is steering a backend
+applies when it changed; AppKit, GTK and the DOM mirror the decision
+(`makeFirstResponder`, `grab_focus`, `focus()`), SSR renders
+`autofocus`, and the terminal and framebuffer have no first responder and
+say so. What it does not close: reading the toolkit's focus or the native
+caret back (a click message carries the former; the latter waits for an
+editor), a focusable control that is not a field, and accessibility's
+focus order.
+
+**Effects landed 2026-11-29 (M45, step 99).** A subscription is a value —
+`timer`, `once`, `frame`, `channel` — carrying a registry tag and a
+period, and a backend's `Clock.schedule(subs, events)` replaces the active
+set after every delivery, so a subscription the model drops stops. The tag
+is the application's own message, delivered through the same sink as a
+click; `run_subs`/`run_subs_raw` add the `subs` function and the clock
+without changing `run`, and `ManualClock` steps a corpus without wall
+time. The effects corpus (`projects/emo-ui/effects_corpus/`) is
+byte-identical on the interpreter and all five compiled targets; the
+browser golden pins `setInterval`, `setTimeout` and `requestAnimationFrame`
+through the stub page; and the macOS and GTK gates run a one-shot through
+their real toolkits' loops. What it does not close: a transport for the
+`channel` kind (the browser host has no network calls yet), Emo's process
+scheduler living on the toolkit's thread, and a timer wheel — the set is
+replaced whole, which fits a model's own subscriptions and not thousands
+of independent ones.
+
+**The layout containers landed 2026-11-29 (M45, step 101).** Three nodes
+extend the two-axis layout: an `overlay` stacks its children in one frame
+in draw order, a `split` divides one axis at a ratio with a divider tag a
+drag can resize, and a `Scroll` carries an `(R, (Float64, Float64))` offset
+so it is a real viewport — the content sits at the offset and is clipped
+to the frame on every backend that paints. The offset is the model's, as
+focus is, so a scroll position is a value the application owns. The layout
+corpus (`projects/emo-ui/layout_corpus/`) is byte-identical on the
+interpreter and all five compiled targets; the terminal's `layout/` golden
+pins the placement and the viewport's clip. What it does not close: an
+element placed at explicit coordinates (the overlay shares its parent's
+frame, it does not float a child anywhere), a separator, and the control
+vocabulary — a toggle, a checkbox, a drop-down, a table, a menu, a
+dialog — which is step 102.
+
+**The widget vocabulary landed 2026-11-29 (M45, step 102).** The controls a
+complex screen is made of are composable functions in the `widgets` module
+of the core package — `checkbox`, `tabs`/`tab`, `slider`, `separator`,
+`dropdown`, `menu`, `tooltip`, `table` and `dialog` — each a pure
+`(state) -> Node` built from the primitives the tree already has. None is a
+new node class: a checkbox is a row of a box and a label, a drop-down an
+overlay, a dialog a scrim and a panel in an overlay. So every control runs
+on every backend on day one, and no backend learned a new node. The state
+is the model's, as focus and a scroll offset are; the events are the
+registry tags `view` already takes, so the vocabulary adds no sink and no
+payload. The widget corpus (`projects/emo-ui/widgets_corpus/`) renders
+every control through the debug backend, byte-identical on the interpreter
+and all five compiled targets, and prints no `Unknown`. What it does not
+close: a native control's platform fidelity (a checkbox here is two
+primitives, not an `NSButton`'s box), a genuinely recycling virtualized
+table, a radio group and a progress indicator, keyboard operation for a
+drop-down's menu (the focus model is the application's to drive), and an
+element placed at explicit coordinates.

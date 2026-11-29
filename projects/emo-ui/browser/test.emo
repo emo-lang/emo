@@ -61,8 +61,8 @@ def mapping_checks() {
   const plain = ui.style()
   check(at(css.declarations("row", plain), "flex-direction") == "row",
     "a row lines its children up")
-  check(at(css.declarations("scroll", plain), "overflow") == "auto",
-    "a scroll clips and scrolls")
+  check(at(css.declarations("scroll", plain), "overflow") == "hidden",
+    "a scroll clips; the model owns the offset")
   check(at(css.declarations("scroll", plain), "flex-direction") == "column",
     "and stacks like the column it is")
   check(at(css.declarations("text", plain), "display") == "inline",
@@ -98,6 +98,58 @@ def mapping_checks() {
   check(at(root_ds, "margin") == "0", "and carries no page margin")
   check(at(root_ds, "font-family") == "system-ui, sans-serif",
     "and the Web backends' font")
+
+  const inked = plain.with_color(0xFF3366CC)
+  check(at(css.declarations("text", inked), "color")
+    == "rgba(51, 102, 204, 255)", "an ink is the packed word as rgba")
+  const filled = plain.with_fill(0xFFEEEEEE)
+  check(at(css.declarations("column", filled), "background-color")
+    == "rgba(238, 238, 238, 255)", "a fill is the background colour")
+  const typed = plain.with_font("Inter").with_size(14.0).with_weight(
+    ui.Weight.bold)
+  check(at(css.declarations("text", typed), "font-family") == "Inter",
+    "a font family is emitted")
+  check(at(css.declarations("text", typed), "font-size") == "14.0px",
+    "a size is emitted in pixels")
+  check(at(css.declarations("text", typed), "font-weight") == "bold",
+    "a bold weight is emitted")
+  check(!has(css.declarations("text", plain), "font-weight"),
+    "a regular weight emits nothing")
+  const framed = plain.with_border(1.0).with_border_color(0xFF888888)
+  check(at(css.declarations("column", framed), "border")
+    == "1.0px solid rgba(136, 136, 136, 255)",
+    "a border is width, style and colour")
+  check(!has(css.declarations("column", plain), "color"),
+    "an unstyled node emits no ink")
+
+  check(at(css.declarations("overlay", plain), "display") == "grid",
+    "an overlay is a grid, so its children share one cell")
+  check(at(css.declarations("split-h", plain), "flex-direction") == "row",
+    "a horizontal split is a row")
+  check(at(css.declarations("split-v", plain), "flex-direction") == "column",
+    "a vertical split is a column")
+
+  check(!has(css.declarations("text", plain), "white-space"),
+    "an unwrapped run emits no wrap rule")
+  check(at(css.declarations("text", plain.with_wrap(ui.Wrap.words)),
+    "white-space") == "pre-wrap", "words wrapping preserves and breaks")
+  const clipped = css.declarations("text", plain.with_wrap(ui.Wrap.ellipsis))
+  check(at(clipped, "white-space") == "nowrap"
+    && at(clipped, "text-overflow") == "ellipsis",
+    "an ellipsis clips one line and marks it")
+
+  const painted = plain.with_radius(6.0).with_opacity(0.5).with_visible(false)
+  const pds = css.declarations("column", painted)
+  check(at(pds, "border-radius") == "6.0px", "a radius is a length")
+  check(at(pds, "opacity") == "0.5", "opacity crosses as itself")
+  check(at(pds, "visibility") == "hidden", "a hidden node is hidden")
+  check(!has(css.declarations("column", plain), "border-radius"),
+    "a plain style emits no paint fact")
+
+  const floated = css.declarations("column", plain.with_float(10.0, 20.0))
+  check(at(floated, "position") == "absolute"
+    && at(floated, "left") == "10.0px" && at(floated, "top") == "20.0px",
+    "a float is out of the flow at its point")
 }
 
 mapping_checks()

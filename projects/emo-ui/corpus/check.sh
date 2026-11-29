@@ -56,7 +56,7 @@ expect_same_file() {
 # out: a dependency's modules are what a consumer reaches, and the core's
 # test is the core package's own business.
 
-sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
+sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/scene.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
 csum=$(cat package.emo main.emo | cksum | awk '{print $1}')
 ssum=$(cat "$UP/ssr/package.emo" "$UP/ssr/ui_ssr.emo" | cksum | awk '{print $1}')
 tsum=$(cat "$UP/tui/package.emo" "$UP/tui/ui_tui.emo" | cksum | awk '{print $1}')

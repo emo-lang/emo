@@ -27,6 +27,13 @@ def indent(depth Int64) String {
   return "  " + indent(depth - 1)
 }
 
+def split_axis_name(a ui.SplitAxis) String {
+  case a {
+    ui.SplitAxis.horizontal then { return "horizontal" }
+    ui.SplitAxis.vertical then { return "vertical" }
+  }
+}
+
 def align_name(a ui.Align) String {
   case a {
     ui.Align.start then { return "start" }
@@ -49,7 +56,80 @@ def extent(slot (R, Float64)) String {
 def brief(s ui.Style) String {
   return "pad=" + s.padding().to_string() + " gap=" + s.gap().to_string()
     + " align=" + align_name(s.align()) + " grow=" + s.grow().to_string()
-    + " w=" + extent(s.width()) + " h=" + extent(s.height())
+    + " w=" + extent(s.width()) + " h=" + extent(s.height()) + look_brief(s)
+}
+
+// The look's fragment, appended only where a field is set: an unset field
+// prints nothing, so a tree from before step 100 — every existing golden —
+// reads exactly as it did. The packed colour prints as its decimal word,
+// the same integer the painters read and the one form every target agrees
+// on (`Float64` and enum slots are destructured, per the note above).
+def brief_color(slot (R, Int64)) String {
+  case slot {
+    (R.ok, v) then { return v.to_string() }
+    (R.error, _) then { return "" }
+  }
+}
+
+def weight_name(w ui.Weight) String {
+  case w {
+    ui.Weight.regular then { return "regular" }
+    ui.Weight.bold then { return "bold" }
+  }
+}
+
+def look_brief(s ui.Style) String {
+  var out = ""
+  const c = brief_color(s.color())
+  if c != "" {
+    out = out + " color=" + c
+  }
+  const f = brief_color(s.fill())
+  if f != "" {
+    out = out + " fill=" + f
+  }
+  if s.font() != "" {
+    out = out + " font=" + s.font()
+  }
+  const z = extent(s.size())
+  if z != "auto" {
+    out = out + " size=" + z
+  }
+  if weight_name(s.weight()) == "bold" {
+    out = out + " weight=bold"
+  }
+  const b = extent(s.border())
+  if b != "auto" {
+    out = out + " border=" + b
+  }
+  const bc = brief_color(s.border_color())
+  if bc != "" {
+    out = out + " border_color=" + bc
+  }
+  case s.wrap() {
+    ui.Wrap.no_wrap then { }
+    ui.Wrap.words then { out = out + " wrap=words" }
+    ui.Wrap.ellipsis then { out = out + " wrap=ellipsis" }
+  }
+  // The paint facts (step 106): only the non-default ones print, so every
+  // earlier golden is byte-unchanged.
+  if s.radius() != 0.0 {
+    out = out + " radius=" + s.radius().to_string()
+  }
+  if s.opacity() != 1.0 {
+    out = out + " opacity=" + s.opacity().to_string()
+  }
+  if !s.visible() {
+    out = out + " hidden"
+  }
+  case s.float() {
+    (R.ok, p) then {
+      const (fx, fy) = p
+      out = out + " float=" + fx.to_string() + "," + fy.to_string()
+    }
+    (R.error, _) then { }
+  }
+  return out
 }
 
 def render_kids(kids Array[ui.Node], depth Int64) String {
@@ -84,8 +164,17 @@ def head(n ui.Node) String {
       + brief(n.style()) + "\n"
   }
   if n.is(ui.TextInput) {
-    return "Input \"" + n.value() + "\" #" + n.event().to_string() + " "
-      + brief(n.style()) + "\n"
+    // Focus and the caret print only when they are set, so a field that
+    // carries neither is the line it has always been (step 98).
+    var extra = ""
+    if n.focused() {
+      extra = " focus"
+    }
+    if n.caret() >= 0 {
+      extra = extra + " caret=" + n.caret().to_string()
+    }
+    return "Input \"" + n.value() + "\" #" + n.event().to_string() + extra
+      + " " + brief(n.style()) + "\n"
   }
   if n.is(ui.Image) {
     return "Image \"" + n.src() + "\" " + brief(n.style()) + "\n"
@@ -100,7 +189,29 @@ def head(n ui.Node) String {
     return "Row " + brief(n.style()) + "\n"
   }
   if n.is(ui.Scroll) {
-    return "Scroll " + brief(n.style()) + "\n"
+    // The offset prints only when set, so a plain viewport is the line it
+    // has always been (step 101).
+    var extra = ""
+    case n.offset() {
+      (R.ok, d) then {
+        const (dx, dy) = d
+        extra = " offset=" + dx.to_string() + "," + dy.to_string()
+      }
+      (R.error, _) then { }
+    }
+    return "Scroll" + extra + " " + brief(n.style()) + "\n"
+  }
+  if n.is(ui.Overlay) {
+    return "Overlay " + brief(n.style()) + "\n"
+  }
+  if n.is(ui.Split) {
+    return "Split " + split_axis_name(n.axis()) + " ratio="
+      + n.ratio().to_string() + " #" + n.event().to_string() + " "
+      + brief(n.style()) + "\n"
+  }
+  if n.is(ui.Canvas) {
+    return "Canvas #" + n.event().to_string() + " ops="
+      + n.ops().length().to_string() + " " + brief(n.style()) + "\n"
   }
   // A node class this walk does not know. It is not a slot for a
   // non-node: `is()` raises on a value that is not an instance, so an
@@ -115,8 +226,12 @@ def head(n ui.Node) String {
 // other node shows none: its line is the whole of what this walk knows
 // about it.
 def kids_text(n ui.Node, depth Int64) String {
-  if n.is(ui.Column) || n.is(ui.Row) || n.is(ui.Scroll) {
+  if n.is(ui.Column) || n.is(ui.Row) || n.is(ui.Scroll) || n.is(ui.Overlay)
+    || n.is(ui.Split) {
     return render_kids(n.children(), depth + 1)
+  }
+  if n.is(ui.Canvas) {
+    return scene.render(n.ops(), depth + 1)
   }
   return ""
 }
@@ -184,6 +299,18 @@ def unmounted() ui.Events {
   return Unmounted.new()
 }
 
+// The pointer sink before `mount`, the same shape for the second
+// interface.
+class UnmountedPointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+  }
+}
+
+def unmounted_pointer() ui.Pointer {
+  return UnmountedPointer.new()
+}
+
 // The backend half of the seam (docs/emo-ui.md, Layer 6). It renders
 // every tree the loop hands it into a log rather than printing, so a
 // caller decides when the text reaches stdout and a golden is never
@@ -199,11 +326,24 @@ class Debug {
   def init() {
     self.trees = Box.new([])
     self.sink = Box.new(unmounted())
+    self.pointer = Box.new(unmounted_pointer())
+    // The headless window (step 104): a fixed frame a caller sets by
+    // hand, so a corpus reflows without a toolkit or wall time.
+    self.screen = Box.new(ui.ManualScreen.new(800.0, 600.0, 1.0))
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.sink.replace(events)
+    self.pointer.replace(pointer)
     self.trees.replace(self.trees.read().append(render(root)))
+  }
+
+  def window() ui.Window {
+    return self.screen.read().window()
+  }
+
+  def resize(width Float64, height Float64, scale Float64) {
+    self.screen.read().resize(width, height, scale)
   }
 
   def patch(old ui.Node, next ui.Node) {
@@ -223,6 +363,14 @@ class Debug {
 
   def deliver_key(tag Int64, key Int64) {
     self.sink.read().deliver(tag, "", key)
+  }
+
+  // A pointer event, stepped by hand: the kind, the canvas-local point,
+  // the deltas and the modifiers, exactly as a backend would deliver
+  // them.
+  def point(tag Int64, kind Int64, x Float64, y Float64, dx Float64,
+            dy Float64, mods Int64) {
+    self.pointer.read().point(tag, ui.pointer_code(kind, mods), x, y, dx, dy)
   }
 
   def log() Array[String] {

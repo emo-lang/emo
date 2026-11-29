@@ -1,6 +1,6 @@
 # EmoUI
 
-用 Emo 写的组件式 UI 框架：一棵声明式树渲染到终端、服务端页面、macOS/AppKit 窗口、GTK 4 窗口与浏览器 DOM。Emo 的语法就是为它塑形的，原则是**没有模板语言——UI 就是普通的 Emo 代码**，与配置同一哲学。
+用 Emo 写的组件式 UI 框架：一棵声明式树渲染到终端、服务端页面、macOS/AppKit 窗口、GTK 4 窗口、浏览器 DOM 与鸿蒙（ArkTS）页面。Emo 的语法就是为它塑形的，原则是**没有模板语言——UI 就是普通的 Emo 代码**，与配置同一哲学。
 
 组件树是嵌套调用，子节点是一份显式的 `Array[ui.Node]`：
 
@@ -28,9 +28,23 @@ def inbox(users Array[User]) ui.Node {
 
 ## 状态
 
-可移植的 **`ui` 核心**(T48.1)、**Elm 循环**(T48.2)、无头 **`debug` 后端及其金标**(T48.3)、终端 **`ui_tui` 后端及其脚本化输入金标**(T48.4)、服务端渲染的 **`ui_ssr` 后端**(T48.6)、原生 **`ui_macos` 后端及其自驱动语料**(T48.8)、**GTK 4 `ui_gtk` 后端**(T48.9)、浏览器 **`ui_browser` 后端及其 DOM 语料**(T48.10、T48.11)与**收敛语料**——同一个共享应用跑在每个后端上(T48.12)——都已落地;**帧缓冲 `ui_fb` 后端**是第六个运行时家族，住在 [`projects/emo-desktop`](../emo-desktop)，让同一份收敛语料经 Elm 循环跑在像素表面上——五个宿主目标加金属(emo-desktop A7–A10)。终端输入本身(T48.5)也已落地，是 `stdlib/` 里的标准库 **`term` 包**——按行读取、raw mode、解码后的按键事件与终端尺寸，形状同 `sqlite3`，普通 `require` 即可到达。`ui.emo` 是节点脊柱——一个 `Node` 接口，加上 `Column`、`Row`、`Text`、`Button`、`TextInput`、`Image`、`Spacer`、`Scroll` 这些带类型化属性、由位置参数小写构造函数建起的类——以及带 `style()` 工厂与 `with_*` 拷贝的类型化 `Style`、布局词汇(`Align`，以及 style 上的 padding、gap、grow、width、height)、`Backend` 接口(`mount`/`patch`/`run`)，还有循环本身：`App`，以及事件登记 tag 用的 `Registry`。它是纯 Emo：没有平台、没有 FFI，并声明了全部五个宿主目标。
+可移植的 **`ui` 核心**(T48.1)、**Elm 循环**(T48.2)、无头 **`debug` 后端及其金标**(T48.3)、终端 **`ui_tui` 后端及其脚本化输入金标**(T48.4)、服务端渲染的 **`ui_ssr` 后端**(T48.6)、原生 **`ui_macos` 后端及其自驱动语料**(T48.8)、**GTK 4 `ui_gtk` 后端**(T48.9)、浏览器 **`ui_browser` 后端及其 DOM 语料**(T48.10、T48.11)与**收敛语料**——同一个共享应用跑在每个后端上(T48.12)——都已落地;**帧缓冲 `ui_fb` 后端**是第六个运行时家族，住在 [`projects/emo-desktop`](../emo-desktop)，让同一份收敛语料经 Elm 循环跑在像素表面上——五个宿主目标加金属(emo-desktop A7–A10)。终端输入本身(T48.5)也已落地，是 `stdlib/` 里的标准库 **`term` 包**——按行读取、raw mode、解码后的按键事件与终端尺寸，形状同 `sqlite3`，普通 `require` 即可到达。`ui.emo` 是节点脊柱——一个 `Node` 接口，加上 `Column`、`Row`、`Text`、`Button`、`TextInput`、`Image`、`Spacer`、`Scroll`、`Canvas` 这些带类型化属性、由位置参数小写构造函数建起的类——以及带 `style()` 工厂与 `with_*` 拷贝的类型化 `Style`、布局词汇(`Align`，以及 style 上的 padding、gap、grow、width、height)、`Backend` 接口(`mount`/`patch`/`run`)，还有循环本身：`App`，以及事件登记 tag 用的 `Registry`。它是纯 Emo：没有平台、没有 FFI，并声明了全部五个宿主目标。
 
 `marked_text` 是一个 `Text`，其字节区间允许后端在正文之下绘制——帧缓冲的选区高亮，也是后端唯一允许忽略的属性：选区是绘制者的关切，没有任何布局依赖它。
+
+**画布**(step 96)承载的是一幅绘制，而不是子节点：`scene` 模块是带 alpha 的颜色上的三个操作——填充 `rect`、描边 `line`，以及落在笔位上的 `text`——`scene.paint` 把它们一次性走查进一个 `Painter`，每个后端各提供一个实现。`ui_ssr` 输出内联 `<svg>`，终端画单元格，帧缓冲画自己的表面，AppKit 用 Core Graphics 画进位图，GTK 用 cairo 画进 image surface，DOM 经 `cv_*` host 调用画 Canvas 2D。场景是值，因为闭包过不了 FFI，也因为值可以被 diff 与固定；坐标系是节点自己的 frame，从数据到像素的映射留在应用里。场景的文本与 SVG 在每个宿主 target 上逐字节一致；光栅化后的像素不一致，所以每个光栅后端各自固定自己的摘要。`chart_corpus/` 是证明——一个 K 线场景由一个函数构建，经 debug 与 SVG 两个 painter 渲染，在五个 target 上全部固定。词汇刻意只有三个操作：circle、polygon、transform 与 dash 各自等待一个命名的触发点。
+
+**指针**(step 97)是 seam 的第二个单方法 sink：`Pointer.point(tag, code, x, y, dx, dy)` 与 `mount` 的第三个参数，kind 与四个修饰位打包进一个 `code`——核心自己的词汇，之所以是一个整数，是因为金属的动态调用含 receiver 最多八个参数。canvas 的 `event` 就是目标，坐标局部于该 canvas 的 frame——AppKit、GTK 与 DOM 从指针下的控件直接取得，帧缓冲扫描自己的 canvas frame，debug 与终端后端手动或按脚本步进。应用为每个 canvas 注册一次 `reg.on_pointer(name, make)`;工厂接收一个 `PointerEvent`，因为六个标量会撞上 `c` target 动态调用最多四个参数的上限。悬停、拖拽与滚轮是图表需要的。
+
+**focus**(step 98)属于应用：模型命名当前聚焦的字段，`ui.focused_input(value, event, caret, style)` 标记它，顺序是应用自己的列表(`ui.next_focus`/`prev_focus`)。`key_tab` 与 `key_shift_tab` 是后端消费并转交的按键;后端把决定镜像给工具包(`makeFirstResponder`、`grab_focus`、`focus()`)，并且只在 caret 变化时应用它。读回工具包的 focus 或原生 caret，以及滚动视口，仍未完成。
+
+**effects**(step 99)让纯循环也能启动事情：订阅是值——循环的 `timer`、一次性的 `once`、动画 `frame`、实时 `channel`，各自带一个 registry tag 与周期——`ui.run_subs` 在 `run` 之外再加一个 `subs(reg, model)` 函数与一个 clock。每次投递后循环把当前集合交给 clock，`schedule` 整体替换它，所以模型不再命名的订阅会停。tag 是应用自己的消息，经点击用同一个 sink 投递，因此 `update` 不变。浏览器用 `setInterval`/`setTimeout` 与 `requestAnimationFrame`，AppKit 用 `NSTimer`，GTK 用 `g_timeout` source，而 `ManualClock` 不靠墙钟就能步进一个测试或语料。`channel` 种类已建模，但还没有传输。
+
+**style** 既布局也上色(step 100)：一个 `Look` 值带 ink 与 fill(打包 RGBA word)、一个字体族、可选字号、`regular`/`bold` 字重与一个边框，各由一个 `with_*` 拷贝设置。Web 后端发 CSS，终端发 truecolor SGR，AppKit 与 GTK 设置原生控件的颜色与字体，`ui.text_width` 按字号测量一段文本，于是设了 size 的标签会把盒子撑宽。什么都没设的叶子写出的字节与这一步之前相同，所以早先的金标全都不变。
+
+**布局容器**(step 101)扩展了两个轴：`ui.overlay` 按绘制顺序把子节点叠在同一帧里，`ui.split` 按比例划分一个轴、分隔条可被指针拖拽，`ui.scrolled` 给 `Scroll` 一个模型持有的偏移，使它成为真正的视口，内容在每个后端都裁剪到帧内。layout 语料在解释器与全部五个编译 target 上逐字节一致。
+
+**控件词表**(step 102)是一个 `widgets` 模块，用这些原语组合出函数：`checkbox`、`tabs`、`slider`、`separator`、`dropdown`、`menu`、`tooltip`、`table` 与 `dialog`。它们都不是新节点——checkbox 是一行「一个方块加一个标签」，dialog 是 overlay 里的一层遮罩加一块面板——所以每个控件在每个后端上都直接可用，状态归模型，widget 语料在解释器与全部五个编译 target 上逐字节一致。
 
 树在每个事件后都会重建，`ui.diff`(2026-11-24)就是保留控件的后端用来判断「新树的每个节点续接的是旧树的哪一个」的办法：它把旧树与新树对照，为新树的每个槽位交回一个 `Patch`。身份是位置加种类——不带 key 的子节点续接旧列表里在无 key 兄弟中占同一位置的那个，前提是两者节点类相同——而 `ui.keyed(key, node)` 为会重排、新到达或离开的子节点用 key 取代位置。换了类的槽位是替换而不是续接;同一个节点下两个子节点用同一个 key 会报错。`debug.diff_text` 把一份 diff 渲染成文本，于是 `golden/` 像钉住树那样，在每个 target 上钉住匹配。包参考见 [`docs/ui.md`](docs/ui.md)。
 
@@ -61,7 +75,7 @@ tag 登记表是循环自己持有的对象，而不是 `docs/emo-ui.md` Layer 5
 
 这份文本形式比看上去要窄，原因在 target：它只插值 `String`、`Int64`、`Bool` 与 `Float64`，因为插值枚举或元组在每个 target 上产出的字节并不相同——`typescript` 会带上限定名，`beam` 干脆没有这个类别的转换——所以那份样式摘要改用解构(`align_name`、`extent`)并自己拼出要打印的名字;这处分歧连同最小对照记在 `CHECK.md` 里(`probe/enum_print`)。金标也先在建树之前用独立语句取好事件 tag，绝不写在构成树的实参表里：`on` 是副作用，独立语句让注册顺序在调用处一眼可见。操作数顺序本身不再是跨 target 的变量——语言已写明从左到右，每个 target 都遵守——`probe/eval_order` 钉住的正是这条规则。
 
-`./check.sh` 是它的关口：包能通过类型检查、循环的四十一条断言会跑，每个 target 的构建结果——以及每一次拒绝——都在里面钉死，金标的字节——先是屏幕，再是各段 diff——也在全部五个托管 target 上逐一比对(`wasm` 产物跑在 `wasm-runner.mjs` 的宿主边界下，而后者经导出的 import 对象复用编译器自己的 `wasm_host.mjs`)。diff 的两个拒绝——重复的 key、给核心不认识的节点设 key——在解释器与 `c` 上以退出码和报错信息钉住。最后接着跑 `tui/check.sh`、`ssr/check.sh`、`macos/check.sh`、`gtk/check.sh`、`browser/check.sh`、`corpus/check.sh` 与 `apps/calculator/check.sh`，让整个项目只留一个入口。
+`./check.sh` 是它的关口：包能通过类型检查、循环的四十一条断言会跑，每个 target 的构建结果——以及每一次拒绝——都在里面钉死，金标的字节——先是屏幕，再是各段 diff——也在全部五个托管 target 上逐一比对(`wasm` 产物跑在 `wasm-runner.mjs` 的宿主边界下，而后者经导出的 import 对象复用编译器自己的 `wasm_host.mjs`)。diff 的两个拒绝——重复的 key、给核心不认识的节点设 key——在解释器与 `c` 上以退出码和报错信息钉住。最后接着跑 `tui/check.sh`、`ssr/check.sh`、`macos/check.sh`、`gtk/check.sh`、`browser/check.sh`、`corpus/check.sh` 与 `apps/calculator/check.sh`、`apps/chart/check.sh`，让整个项目只留一个入口。
 
 `tui/` 是终端后端(T48.4)，是一个自己的包——`emo/ui_tui`，对 `emo/ui` 取版本——因为它带一个核心没有的平台。终端没有原生布局引擎，所以盒模型就在这里：以字符格为单位度量核心的 `Style`，列纵向堆叠、行横向排列，`padding`/`gap`/`align`/`grow`/`width`/`height` 决定每个子节点的位置。`screen(root, w, h)` 把网格作为 `Array[String]` 交回，于是这套算术不必靠字节就能测;`paint(root, w, h)` 把一帧写成 ANSI(清屏、归位、每行一行)，转义字节经 `printf("%c", [27])` 到达 stdout，因为字符串字面量的转义是最小集合、0x1b 不在其中。`Tui` 在其之上实现 `ui.Backend`，`Input`/`Script` 是脚本化事件源：`run()` 从输入拉取 tag，交给循环的 sink，直到输入说没有了。`term` 包(T48.5)为真实输入源提供 raw mode 的终端读取;接入它换的是那个源，而不是那条接缝——两者都是 `Input`。这个包声明四个能写 stdout 的托管目标;`wasm` 没有 `printf`，不在其中。`tui/golden/` 是两个包的消费者，里面一块界面由一段点击 Add、Add、Sub 的脚本驱动，它的 `expected.txt` 是解释器的输出，在 `ocaml`、`typescript`、`beam` 上相同。`c` 也能编译后端;金标那个循环形状以前被它拒绝(`Global`)，直到 T48.8 给该 target 补上 def-as-value，如今它的字节也在 `c` 上比对。`tui/check.sh` 是这个包的关口;金标逼出的 `beam` 降级缺陷已修好，记在 `CHECK.md`。用法示例在 `examples/tui_menu/`——一个由脚本化输入驱动的终端菜单——同一个关口也会检查它。
 
@@ -78,6 +92,8 @@ tag 登记表是循环自己持有的对象，而不是 `docs/emo-ui.md` Layer 5
 `corpus/` 就是收敛语料本身(T48.12)，包名 `emo/ui_corpus`。它是每个后端都跑的那一个应用：状态是计数器，表单是显示计数的一个输入框与一个提交按钮，列表是可滚动列表，另有 `view` 注册的三个 tag。`update` 打印每次状态转移，所以 `expected.txt` 是循环的字节而不是某次渲染，同一份文件钉在每个入口上。只有后端包与入口模块提到平台——`corpus/debug`、`corpus/ssr` 与 `corpus/tui` 在本包的 `check.sh` 下，`macos/corpus`、`gtk/corpus` 与 `browser/corpus` 在各自后端的关口下。debug 与 SSR 入口在全部五个托管 target(`ocaml`、`c`、`typescript`、`wasm`、`beam`)上逐字节相同;终端入口在跑得动它的四个上相同，并按其名钉住 `wasm` 的拒绝。共享入口还找出了一个 `wasm` codegen 缺陷：以值的形式出现的 def 是一个 `ref.func`，而声明式 element 段里只有隐藏闭包，所以校验器一直拒绝这份语料，直到把所有已定义的函数都声明进去(`CHECK.md`)。
 
 `apps/` 是应用住的地方。每个应用都是一个独立的项目——一个独立的应用，写一次，跑在每个后端上——从这里开始，它们就是 EmoUI 设计往前走的方式：一个应用说不出的东西，就是核心的下一个问题。第一个是 [`apps/calculator`](apps/calculator/README.zh-CN.md)(2026-11-24)：一台十九个键的四则计算器，一个应用包，每个平台一个入口，它的门禁在无头、服务端渲染、终端、帧缓冲、AppKit、GTK 4 与浏览器这些后端上，钉住每次按键之后同样的显示。它需要的只有每个后端都递交的那一种事件——一次点击;它需要而 EmoUI 没有对应的词的东西——带单位的长度、节点的均分、颜色、键盘——它的 README 把它们记作留给核心的问题。
+
+第二个是本里程碑的验收，[`apps/chart`](apps/chart/main.emo)(2026-11-29)：一张 K 线图，拖拽平移、滚轮缩放、从指针读十字光标、在 clock 上推进一根实时 K 线——整块 EmoUI 表面浓缩在一屏里。它的 model、`update`、`view` 与 `subs` 都可移植，每个后端一个两行入口，语料(`chart_app_corpus/`)把 debug 形式与 SVG 在解释器与全部五个编译 target 上固定;它自己的闸门构建服务端渲染、终端与浏览器入口，并把它们的字节钉到解释器上。
 
 接下来：把 `term` 接进 `ui_tui` 的输入源。各包的参考文档在 [`docs/`](docs/README.zh-CN.md)，每个包一页。设计与证据：
 

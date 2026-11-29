@@ -101,13 +101,54 @@ function domSetStyle(handle: any, name: any, value: any): void {
   domNode(handle).style.setProperty(String(name), String(value));
 }
 
+// The display's own pixel density. A browser canvas without this is a
+// bitmap at its CSS size, stretched by the compositor on a HiDPI screen
+// and so blurred; scaling the backing store and the context by it makes
+// a drawing in logical coordinates land on the screen's own pixels.
+function pixelRatio(): number {
+  const d =
+    typeof window !== "undefined" ? (window as any).devicePixelRatio : 1;
+  return typeof d === "number" && d > 0 ? d : 1;
+}
+
+function isCanvas(node: any): boolean {
+  return (
+    typeof node === "object" &&
+    node !== null &&
+    typeof node.tagName === "string" &&
+    node.tagName.toLowerCase() === "canvas"
+  );
+}
+
+// A size assignment resets the context's state, the scale included, so
+// the scale is applied again after every one. A stub canvas without a 2D
+// context or `setTransform` (the page harness) keeps its plain size.
+function scaleCanvasContext(node: any): void {
+  if (typeof node.getContext !== "function") return;
+  const ctx = node.getContext("2d");
+  if (ctx && typeof ctx.setTransform === "function") {
+    const dpr = pixelRatio();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+}
+
 // A property or attribute by its DOM name (`type`, `value`, `disabled`,
 // `class`). The value is the dynamic Emo value as the runtime carries
-// it; the interface program passes strings and booleans.
+// it; the interface program passes strings and booleans. A canvas's
+// `width`/`height` is its backing store, so those two are device pixels
+// while the CSS box stays the style's logical size.
 function domSetProp(handle: any, name: any, value: any): void {
   const node = domNode(handle);
-  if (name === "class") node.className = String(value);
-  else node[String(name)] = value;
+  if (name === "class") {
+    node.className = String(value);
+    return;
+  }
+  if ((name === "width" || name === "height") && isCanvas(node)) {
+    node[String(name)] = Math.round(Number(value) * pixelRatio());
+    scaleCanvasContext(node);
+    return;
+  }
+  node[String(name)] = value;
 }
 
 function domAppend(parent: any, child: any): void {
@@ -148,8 +189,16 @@ function domClear(handle: any): void {
 function domConnect(handle: any, event: any, tag: any): void {
   domNode(handle).addEventListener(String(event), (e: any) => {
     if (String(event) === "keydown") {
-      const key = domKeyNumber(e && e.key ? String(e.key) : "");
+      const key = domKeyNumber(
+        e && e.key ? String(e.key) : "",
+        !!(e && e.shiftKey)
+      );
       if (key !== 0n) {
+        // The application's focus move (step 98): the page's own Tab
+        // traversal is consumed so the focus moves once.
+        if (e && typeof e.preventDefault === "function") {
+          e.preventDefault();
+        }
         domDeliver(BigInt(tag), "", key);
       }
       return;
@@ -160,9 +209,10 @@ function domConnect(handle: any, event: any, tag: any): void {
 }
 
 // The core's key vocabulary, for the keys a page hands over.
-function domKeyNumber(key: string): bigint {
+function domKeyNumber(key: string, shift: boolean): bigint {
   if (key === "Enter") return 10n;
   if (key === "Escape") return 27n;
+  if (key === "Tab") return shift ? 1017n : 9n;
   return 0n;
 }
 
@@ -205,8 +255,317 @@ function domDeliver(tag: bigint, text: string, key: bigint): void {
   });
 }
 
+// ---- the canvas family (step 96) ----
+//
+// A `Canvas` node is a real `<canvas>`; the scene's ops are painted
+// through its 2D context. Coordinates are the element's own pixels, so
+// the interface program's numbers and the backing store agree; the
+// backend sets the element's `width`/`height` from the node's style.
+// Colours arrive as the scene's packed RGBA word.
+
+function cvColor(word: any): string {
+  const w = BigInt(word);
+  const a = Number((w >> 24n) & 255n);
+  const r = Number((w >> 16n) & 255n);
+  const g = Number((w >> 8n) & 255n);
+  const b = Number(w & 255n);
+  return "rgba(" + r + "," + g + "," + b + "," + a / 255 + ")";
+}
+
+function cvContext(handle: any): any {
+  const node = domNode(handle);
+  if (typeof node.getContext !== "function") {
+    throw new Error("cv: handle " + handle + " is not a canvas");
+  }
+  const ctx = node.getContext("2d");
+  if (ctx === null) {
+    throw new Error("cv: the canvas at " + handle + " has no 2d context");
+  }
+  return ctx;
+}
+
+function cvClear(handle: any): void {
+  const node = domNode(handle);
+  const ctx = cvContext(handle);
+  // The store is device pixels; the context is scaled, so the clear is
+  // stated in the logical size it actually covers.
+  const dpr = pixelRatio();
+  ctx.clearRect(
+    0,
+    0,
+    Number(node.width ?? 0) / dpr,
+    Number(node.height ?? 0) / dpr
+  );
+}
+
+function cvRect(
+  handle: any,
+  x: any,
+  y: any,
+  w: any,
+  h: any,
+  color: any
+): void {
+  const ctx = cvContext(handle);
+  ctx.fillStyle = cvColor(color);
+  ctx.fillRect(unfloat(x), unfloat(y), unfloat(w), unfloat(h));
+}
+
+function cvLine(
+  handle: any,
+  x1: any,
+  y1: any,
+  x2: any,
+  y2: any,
+  width: any,
+  color: any
+): void {
+  const ctx = cvContext(handle);
+  ctx.strokeStyle = cvColor(color);
+  ctx.lineWidth = unfloat(width);
+  ctx.lineCap = "butt";
+  ctx.beginPath();
+  ctx.moveTo(unfloat(x1), unfloat(y1));
+  ctx.lineTo(unfloat(x2), unfloat(y2));
+  ctx.stroke();
+}
+
+// The pen is the baseline, which is what `textBaseline`'s default means;
+// the anchor is the core's enum as a number (0 start, 1 middle, 2 end),
+// and the weight as one (0 regular, 1 bold).
+function cvText(
+  handle: any,
+  x: any,
+  y: any,
+  body: any,
+  size: any,
+  anchor: any,
+  weight: any,
+  color: any
+): void {
+  const ctx = cvContext(handle);
+  ctx.fillStyle = cvColor(color);
+  ctx.font =
+    (num(weight) === 1 ? "bold " : "") +
+    unfloat(size) +
+    "px system-ui, sans-serif";
+  const a = num(anchor);
+  ctx.textAlign = a === 1 ? "center" : a === 2 ? "right" : "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText(String(body), unfloat(x), unfloat(y));
+}
+
+// ---- the pointer family (step 97) ----
+//
+// A canvas's listeners deliver a point to the loop's `ui.Pointer` sink.
+// The point is the element's own (offsetX/offsetY), which is the canvas
+// backing store's coordinate system; the modifiers are the event's four
+// booleans mapped onto the core's bits; a wheel's deltas ride the event.
+// Float64 crosses as `EFloat`, as every dynamic float does.
+
+let _domPointSink:
+  | ((
+      tag: bigint,
+      code: bigint,
+      x: any,
+      y: any,
+      dx: any,
+      dy: any
+    ) => any)
+  | null = null;
+
+function domSetPointSink(sink: any): void {
+  _domPointSink = sink;
+}
+
+function domPointDeliver(
+  tag: bigint,
+  kind: bigint,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  mods: bigint
+): void {
+  if (_domPointSink === null) {
+    console.error(
+      "dom: a pointer event fired before dom_point_sink registered a sink"
+    );
+    return;
+  }
+  // The kind and the modifier bits ride one integer: the metal's
+  // dynamic call caps at eight arguments including the receiver, and
+  // the sink is the same shape on every target.
+  Promise.resolve(
+    _domPointSink(
+      tag,
+      (mods << 8n) | kind,
+      new EFloat(x),
+      new EFloat(y),
+      new EFloat(dx),
+      new EFloat(dy)
+    )
+  ).catch((e: any) => {
+    try {
+      _taskError(e);
+    } catch (err) {
+      console.error(err);
+    }
+  });
+}
+
+function domModsOf(e: any): bigint {
+  let mods = 0n;
+  if (e && e.shiftKey) mods |= 1n;
+  if (e && e.ctrlKey) mods |= 2n;
+  if (e && e.altKey) mods |= 4n;
+  if (e && e.metaKey) mods |= 8n;
+  return mods;
+}
+
+function domConnectPoint(handle: any, tag: any): void {
+  const node = domNode(handle);
+  const t = BigInt(tag);
+  node.emoPointTag = Number(t);
+  const local = (e: any): [number, number] => {
+    if (typeof e.offsetX === "number" && typeof e.offsetY === "number") {
+      return [e.offsetX, e.offsetY];
+    }
+    const rect = node.getBoundingClientRect();
+    return [e.clientX - rect.left, e.clientY - rect.top];
+  };
+  const listen = (type: string, kind: bigint, wheel: boolean): void => {
+    node.addEventListener(type, (e: any) => {
+      const at = local(e);
+      const dx = wheel ? Number(e.deltaX ?? 0) : 0;
+      const dy = wheel ? Number(e.deltaY ?? 0) : 0;
+      domPointDeliver(t, kind, at[0], at[1], dx, dy, domModsOf(e));
+    });
+  };
+  listen("mousemove", 1n, false);
+  listen("mousedown", 2n, false);
+  listen("mouseup", 3n, false);
+  listen("wheel", 4n, true);
+  listen("mouseenter", 5n, false);
+  listen("mouseleave", 6n, false);
+}
+
+// ---- the focus half (step 98) ----
+//
+// The page's focus and a field's caret. Both are deferred one turn: a
+// build hands an element over before its parent attaches it, and an
+// element takes the focus only once it is in the document.
+
+function domFocus(handle: any): void {
+  const node = domNode(handle);
+  setTimeout(() => {
+    try {
+      node.focus();
+    } catch (e) {
+      console.error(e);
+    }
+  }, 0);
+}
+
+function domSetSelection(handle: any, caret: any): void {
+  const node = domNode(handle);
+  const at = num(caret);
+  setTimeout(() => {
+    if (typeof node.setSelectionRange !== "function") {
+      return;
+    }
+    const len = String(node.value ?? "").length;
+    const p = at < 0 ? 0 : at > len ? len : at;
+    node.setSelectionRange(p, p);
+  }, 0);
+}
+
+// ---- the clock (step 99) ----
+//
+// The backend's clock over the page's own timers and frames. Every
+// delivery is the loop's sink with the tag; `clock_clear` replaces the
+// set, so a subscription the model drops stops.
+
+let _clockTimers: any[] = [];
+let _clockFrames: any[] = [];
+// A frame re-arms itself after each delivery, so the callback has to know
+// whether the set it belonged to is still the active one: `schedule`
+// replaces the set whole, and a stale frame must stop rather than arm a
+// new request into the array the replacement just emptied.
+let _clockGeneration = 0;
+
+function clockClear(): void {
+  _clockGeneration += 1;
+  for (const id of _clockTimers) {
+    clearInterval(id);
+    clearTimeout(id);
+  }
+  _clockTimers = [];
+  for (const id of _clockFrames) {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(id);
+    }
+  }
+  _clockFrames = [];
+}
+
+function clockTimer(tag: any, ms: any): void {
+  const t = BigInt(tag);
+  _clockTimers.push(
+    setInterval(() => domDeliver(t, "", 0n), Number(ms))
+  );
+}
+
+function clockAfter(tag: any, ms: any): void {
+  const t = BigInt(tag);
+  _clockTimers.push(
+    setTimeout(() => domDeliver(t, "", 0n), Number(ms))
+  );
+}
+
+function clockFrame(tag: any): void {
+  const t = BigInt(tag);
+  const gen = _clockGeneration;
+  const loop = (): void => {
+    // The delivery replaces the whole set, which bumps the generation:
+    // a frame the new set did not name has nothing left to re-arm.
+    if (gen !== _clockGeneration) {
+      return;
+    }
+    domDeliver(t, "", 0n);
+    if (gen !== _clockGeneration) {
+      return;
+    }
+    _clockFrames.push(requestAnimationFrame(loop));
+  };
+  _clockFrames.push(requestAnimationFrame(loop));
+}
+
+// The window's resize (step 104): the active subscription's tag, or -1
+// when the model wants none. One listener for the page, installed lazily;
+// a resize delivers the current tag into the loop's sink, and the
+// application re-reads the window through `dom_viewport`/`dom_scale`.
+let _resizeTag = -1;
+let _resizeInstalled = false;
+
+function domWatchResize(tag: any): void {
+  _resizeTag = Number(tag);
+  if (_resizeInstalled) return;
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+    return;
+  }
+  _resizeInstalled = true;
+  window.addEventListener("resize", () => {
+    if (_resizeTag >= 0) domDeliver(BigInt(_resizeTag), "", 0n);
+  });
+}
+
 function browserRuntimeImpl(name: string, args: any[]): any {
   switch (name) {
+    case "dom_scale":
+      return new EFloat(pixelRatio());
+    case "dom_watch_resize":
+      return domWatchResize(args[0]);
     case "time_now_ms":
       // The wall clock, UTC epoch milliseconds: Date.now is exactly
       // that, and the answer rides the Int64 shape.
@@ -248,10 +607,51 @@ function browserRuntimeImpl(name: string, args: any[]): any {
       return domValue(args[0]);
     case "dom_sink":
       return domSetSink(args[0]);
+    case "dom_point_sink":
+      return domSetPointSink(args[0]);
+    case "dom_connect_point":
+      return domConnectPoint(args[0], args[1]);
+    case "dom_focus":
+      return domFocus(args[0]);
+    case "dom_set_selection":
+      return domSetSelection(args[0], args[1]);
+    case "clock_clear":
+      return clockClear();
+    case "clock_timer":
+      return clockTimer(args[0], args[1]);
+    case "clock_after":
+      return clockAfter(args[0], args[1]);
+    case "clock_frame":
+      return clockFrame(args[0]);
     case "dom_title":
       return domSetTitle(args[0]);
     case "dom_viewport":
       return domViewport();
+    case "cv_clear":
+      return cvClear(args[0]);
+    case "cv_rect":
+      return cvRect(args[0], args[1], args[2], args[3], args[4], args[5]);
+    case "cv_line":
+      return cvLine(
+        args[0],
+        args[1],
+        args[2],
+        args[3],
+        args[4],
+        args[5],
+        args[6]
+      );
+    case "cv_text":
+      return cvText(
+        args[0],
+        args[1],
+        args[2],
+        args[3],
+        args[4],
+        args[5],
+        args[6],
+        args[7]
+      );
     default:
       throw new Error(
         "the `" +

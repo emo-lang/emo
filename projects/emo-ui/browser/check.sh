@@ -76,7 +76,7 @@ expect_same_file() {
 # The directory is named for the sources' content, so a run can never
 # serve a module the package no longer has.
 
-sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
+sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/scene.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
 csum=$(cat "$UP/corpus/package.emo" "$UP/corpus/main.emo" | cksum | awk '{print $1}')
 msum=$(cat package.emo ui_browser.emo css.emo | cksum | awk '{print $1}')
 REG=$PWD/.emo-build/registry-$sum-$csum-$msum
@@ -94,7 +94,7 @@ expect 0 "the style mapping and its test type-check" "$rc"
 EMO_REGISTRY="$REG" "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the style mapping's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 27 "all twenty-seven assertions pass" "$n"
+expect 38 "all thirty-eight assertions pass" "$n"
 
 # --- the backend --------------------------------------------------------
 #
@@ -142,6 +142,80 @@ expect 0 "the corpus's page run exits 0" "$rc"
 expect_same_file "$C/expected.txt" "$COUT/run.txt" \
   "and prints the file it is pinned to"
 
+# --- the canvas golden (step 96) ---------------------------------------
+#
+# One scene through the `cv_*` host calls. The stub page records each 2D
+# call as a line and `--draw` prints the record, so the painter's
+# requests — the clear, the rect, the line and the text — are pinned
+# without a browser.
+
+V=$PWD/canvas
+VOUT=$PWD/.emo-build/check/canvas
+mkdir -p "$VOUT"
+
+( cd "$V" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target browser -o \
+    "$VOUT/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+expect 0 "the canvas golden builds for browser" "$rc"
+: >"$VOUT/run.txt"
+if [ "$rc" = 0 ]; then
+  perl -e 'alarm 30; exec @ARGV' node page.mjs "$VOUT/out.js" "" --draw \
+    >"$VOUT/run.txt" 2>"$VOUT/run.err" && rc=0 || rc=$?
+else
+  rc=99
+fi
+expect 0 "the canvas golden's page run exits 0" "$rc"
+expect_same_file "$V/expected.txt" "$VOUT/run.txt" \
+  "and records the scene's draw calls"
+
+# --- the pointer golden (step 97) --------------------------------------
+#
+# A canvas's six pointer events reach the application with the element's
+# own point, a wheel's deltas and the modifier bits. The stub page fires
+# each step on the canvas (`tag@kind:x:y:dx:dy:mods`) and the loop prints
+# the message it built.
+
+P=$PWD/pointer
+POUT=$PWD/.emo-build/check/pointer
+mkdir -p "$POUT"
+
+( cd "$P" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target browser -o \
+    "$POUT/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+expect 0 "the pointer golden builds for browser" "$rc"
+: >"$POUT/run.txt"
+if [ "$rc" = 0 ]; then
+  perl -e 'alarm 30; exec @ARGV' node page.mjs "$POUT/out.js" \
+    "0@1:3:5:0:0:0,0@2:3:5:0:0:1,0@4:3:5:0:-2:8,0@3:4:6:0:0:0,0@5:0:0:0:0:0,0@6:0:0:0:0:0" \
+    >"$POUT/run.txt" 2>"$POUT/run.err" && rc=0 || rc=$?
+else
+  rc=99
+fi
+expect 0 "the pointer golden's page run exits 0" "$rc"
+expect_same_file "$P/expected.txt" "$POUT/run.txt" \
+  "and prints the pointer messages"
+
+# --- the focus golden (step 98) ----------------------------------------
+#
+# Two fields; Tab moves the model's focus, and the page's own focus
+# follows. The stub page records the `focus` call and `--draw` prints it.
+
+FG=$PWD/focus
+FGOUT=$PWD/.emo-build/check/focus
+mkdir -p "$FGOUT"
+
+( cd "$FG" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target browser -o \
+    "$FGOUT/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+expect 0 "the focus golden builds for browser" "$rc"
+: >"$FGOUT/run.txt"
+if [ "$rc" = 0 ]; then
+  perl -e 'alarm 30; exec @ARGV' node page.mjs "$FGOUT/out.js" "0^9" --draw \
+    >"$FGOUT/run.txt" 2>"$FGOUT/run.err" && rc=0 || rc=$?
+else
+  rc=99
+fi
+expect 0 "the focus golden's page run exits 0" "$rc"
+expect_same_file "$FG/expected.txt" "$FGOUT/run.txt" \
+  "and records the focus move"
+
 # --- the backend's own golden: the page read back ------------------------
 #
 # `retained/` drives the backend by hand — one `mount`, then a `patch` a
@@ -171,6 +245,32 @@ fi
 expect 0 "the retained frames' page run exits 0" "$rc"
 expect_same_file "$R/expected.txt" "$ROUT/run.txt" \
   "and prints the file it is pinned to"
+
+# --- the clock golden (step 99) ----------------------------------------
+#
+# A timer, a one-shot and a frame, each delivered by the page's own clock
+# and dropped by the model once seen. The stub page pumps turns until the
+# program stops printing, so the delivery is pinned without wall time: the
+# periods are zero, and the model's own subscription set decides how many
+# turns each source gets.
+
+EF=$PWD/effects
+EFOUT=$PWD/.emo-build/check/effects
+mkdir -p "$EFOUT"
+
+( cd "$EF" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target browser -o \
+    "$EFOUT/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+expect 0 "the effects golden builds for browser" "$rc"
+: >"$EFOUT/run.txt"
+if [ "$rc" = 0 ]; then
+  perl -e 'alarm 30; exec @ARGV' node page.mjs "$EFOUT/out.js" "" \
+    >"$EFOUT/run.txt" 2>"$EFOUT/run.err" && rc=0 || rc=$?
+else
+  rc=99
+fi
+expect 0 "the effects golden's page run exits 0" "$rc"
+expect_same_file "$EF/expected.txt" "$EFOUT/run.txt" \
+  "and prints the clock's deliveries"
 
 # The dependency's manifest is reached before any emitter, so the
 # corpus's refusal is `ui_browser`'s target list, not the DOM family.

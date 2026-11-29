@@ -1,0 +1,21 @@
+require "emo/ui"
+
+// The theme corpus (step 106): one card under the light and the dark
+// theme, printed through the debug form so the resolved looks are
+// byte-identical on the interpreter and all five compiled targets.
+//
+//   emo run main.emo   -> the trees below
+
+def card(t ui.Theme) ui.Node {
+  return ui.with_theme(t, ui.column([
+    ui.text("a", ui.style().with_role(ui.Role.accent)),
+    ui.text("b", ui.style())
+  ], ui.style().with_role(ui.Role.fill)))
+}
+
+def main() {
+  println(ui.debug.render(card(ui.theme_light())))
+  println(ui.debug.render(card(ui.theme_dark())))
+}
+
+main()

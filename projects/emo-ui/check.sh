@@ -52,7 +52,7 @@ expect 0 "the core and its test type-check" "$rc"
 "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the loop's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 54 "all fifty-four assertions pass" "$n"
+expect 155 "all one hundred fifty-five assertions pass" "$n"
 
 # --- which targets can compile the package -------------------------------
 #
@@ -172,10 +172,15 @@ expect "red (ok, 12.5)" "enum_print -- and prints the bare tag" "$got"
 # differently — a float that prints short, an enum that prints qualified,
 # a field order that drifts — fails here rather than in a screenshot.
 
-sum=$(cat package.emo ui.emo debug.emo | cksum | awk '{print $1}')
+sum=$(cat package.emo ui.emo scene.emo debug.emo widgets.emo | cksum | awk '{print $1}')
 REG=$PWD/.emo-build/registry-$sum
 mkdir -p "$REG/emo/ui/0.1.0"
-cp package.emo ui.emo debug.emo "$REG/emo/ui/0.1.0/"
+cp package.emo ui.emo scene.emo debug.emo widgets.emo "$REG/emo/ui/0.1.0/"
+# The chart proof (step 103) is a package of its own beside the SSR backend,
+# so the umbrella gate stages both beside the core for its corpus.
+mkdir -p "$REG/emo/ui_chart/0.1.0" "$REG/emo/ui_ssr/0.1.0"
+cp apps/chart/package.emo apps/chart/main.emo "$REG/emo/ui_chart/0.1.0/"
+cp ssr/package.emo ssr/ui_ssr.emo "$REG/emo/ui_ssr/0.1.0/"
 
 G=$PWD/.emo-build/check/golden
 mkdir -p "$G"
@@ -232,6 +237,403 @@ for t in ocaml c typescript wasm beam; do
     "the golden's bytes on $t are the interpreter's"
 done
 
+# --- the chart corpus: one scene, every target (step 96) -----------------
+#
+# A candlestick chart through the two pure painters: the debug form and
+# server-rendered SVG. It is the milestone's own shape — the data-to-pixel
+# mapping in the application, the scene as data, the canvas node carrying
+# it — and its bytes are pinned on every hosted target, so a painter or a
+# float that drifts fails here rather than in a screenshot.
+#
+# The registry is the family one (`stage-registry.sh`), because the corpus
+# depends on `ui_ssr` beside the core.
+
+STAGE=$(cd ../.. && pwd)/scripts/stage-registry.sh
+CHREG=$PWD/.emo-build/check/chart-registry
+"$STAGE" "$CHREG"
+
+CH=$PWD/chart_corpus
+CG=$PWD/.emo-build/check/chart
+mkdir -p "$CG"
+
+( cd "$CH" && EMO_REGISTRY="$CHREG" "$EMO" run main.emo ) >"$CG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the chart corpus runs on the interpreter" "$rc"
+expect_same_file "$CH/expected.txt" "$CG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$CG/$t"
+  ( cd "$CH" && EMO_REGISTRY="$CHREG" "$EMO" build main.emo --target "$t" \
+      -o "$CG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the chart corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$CG/$t/out" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$CG/$t/out.ts" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$CG/$t/out.wasm" >"$CG/$t.txt" \
+                  2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$CG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$CG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the chart corpus exits 0 on $t" "$rc"
+  expect_same_file "$CH/expected.txt" "$CG/$t.txt" \
+    "the chart's bytes on $t are the interpreter's"
+done
+
+# --- the pointer corpus: one event, every target (step 97) ---------------
+#
+# A canvas's pointer events through the tagged loop, with the reference
+# backend stepping them: the same transition bytes on every hosted
+# target. The factory takes one `PointerEvent`, so the `c` target's
+# four-argument dynamic call carries it.
+
+PC=$PWD/pointer_corpus
+PCG=$PWD/.emo-build/check/pointer
+mkdir -p "$PCG"
+
+( cd "$PC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$PCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the pointer corpus runs on the interpreter" "$rc"
+expect_same_file "$PC/expected.txt" "$PCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$PCG/$t"
+  ( cd "$PC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$PCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the pointer corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$PCG/$t/out" >"$PCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$PCG/$t/out.ts" >"$PCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$PCG/$t/out.wasm" \
+                  >"$PCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$PCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$PCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the pointer corpus exits 0 on $t" "$rc"
+  expect_same_file "$PC/expected.txt" "$PCG/$t.txt" \
+    "the pointer's bytes on $t are the interpreter's"
+done
+
+# --- the focus corpus: one move, every target (step 98) ------------------
+#
+# Two fields whose focus Tab and Shift-Tab move by the application's
+# order, stepped on the reference backend: the same transitions on every
+# hosted target.
+
+FC=$PWD/focus_corpus
+FCG=$PWD/.emo-build/check/focus
+mkdir -p "$FCG"
+
+( cd "$FC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$FCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the focus corpus runs on the interpreter" "$rc"
+expect_same_file "$FC/expected.txt" "$FCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$FCG/$t"
+  ( cd "$FC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$FCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the focus corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$FCG/$t/out" >"$FCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$FCG/$t/out.ts" >"$FCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$FCG/$t/out.wasm" \
+                  >"$FCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$FCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$FCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the focus corpus exits 0 on $t" "$rc"
+  expect_same_file "$FC/expected.txt" "$FCG/$t.txt" \
+    "the focus's bytes on $t are the interpreter's"
+done
+
+# --- the effects corpus: one clock, every target (step 99) ---------------
+#
+# A manual clock steps a timer, a frame and a one-shot; the subscription
+# set is pinned after each delivery, so a model that drops one stops it.
+
+EC=$PWD/effects_corpus
+ECG=$PWD/.emo-build/check/effects
+mkdir -p "$ECG"
+
+( cd "$EC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$ECG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the effects corpus runs on the interpreter" "$rc"
+expect_same_file "$EC/expected.txt" "$ECG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$ECG/$t"
+  ( cd "$EC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$ECG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the effects corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$ECG/$t/out" >"$ECG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$ECG/$t/out.ts" >"$ECG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$ECG/$t/out.wasm" \
+                  >"$ECG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$ECG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$ECG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the effects corpus exits 0 on $t" "$rc"
+  expect_same_file "$EC/expected.txt" "$ECG/$t.txt" \
+    "the effects' bytes on $t are the interpreter's"
+done
+
+# --- the style corpus: one look, every target (step 100) -----------------
+#
+# A tree that sets every look field prints through the debug backend, and
+# `debug.brief` appends only what is set: the first leaf is the pre-step-100
+# shape, the rest carry the fragment. The bytes are the interpreter's on
+# every target, so a colour that prints differently — or a fragment that
+# leaks onto an unstyled leaf — fails here.
+
+SC=$PWD/style_corpus
+SCG=$PWD/.emo-build/check/style
+mkdir -p "$SCG"
+
+( cd "$SC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$SCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the style corpus runs on the interpreter" "$rc"
+expect_same_file "$SC/expected.txt" "$SCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$SCG/$t"
+  ( cd "$SC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$SCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the style corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$SCG/$t/out" >"$SCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$SCG/$t/out.ts" >"$SCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$SCG/$t/out.wasm" \
+                  >"$SCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$SCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$SCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the style corpus exits 0 on $t" "$rc"
+  expect_same_file "$SC/expected.txt" "$SCG/$t.txt" \
+    "the style's bytes on $t are the interpreter's"
+done
+
+# --- the layout corpus: overlay, split, viewport (step 101) --------------
+#
+# The three new nodes print through the debug backend, so their names, the
+# split's axis and ratio, and the viewport's offset are byte-identical on
+# every target — a node the core knows that a target renders differently
+# fails here.
+
+LC=$PWD/layout_corpus
+LCG=$PWD/.emo-build/check/layout_corpus
+mkdir -p "$LCG"
+
+( cd "$LC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$LCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the layout corpus runs on the interpreter" "$rc"
+expect_same_file "$LC/expected.txt" "$LCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$LCG/$t"
+  ( cd "$LC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$LCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the layout corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$LCG/$t/out" >"$LCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$LCG/$t/out.ts" >"$LCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$LCG/$t/out.wasm" \
+                  >"$LCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$LCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$LCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the layout corpus exits 0 on $t" "$rc"
+  expect_same_file "$LC/expected.txt" "$LCG/$t.txt" \
+    "the layout's bytes on $t are the interpreter's"
+done
+
+# --- the window corpus: facts, resize and scroll (step 104) --------------
+#
+# The debug backend answers a `Window`, a stepped resize replaces it, and
+# the scroll helpers move and clamp a viewport's offset; the lines are the
+# interpreter's on every target.
+
+WN=$PWD/window_corpus
+WNG=$PWD/.emo-build/check/window_corpus
+mkdir -p "$WNG"
+
+( cd "$WN" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$WNG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the window corpus runs on the interpreter" "$rc"
+expect_same_file "$WN/expected.txt" "$WNG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$WNG/$t"
+  ( cd "$WN" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$WNG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the window corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$WNG/$t/out" >"$WNG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$WNG/$t/out.ts" >"$WNG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$WNG/$t/out.wasm" \
+                  >"$WNG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$WNG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$WNG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the window corpus exits 0 on $t" "$rc"
+  expect_same_file "$WN/expected.txt" "$WNG/$t.txt" \
+    "the window's bytes on $t are the interpreter's"
+done
+
+# --- the text corpus: the wrap mode's two legs (step 105) ---------------
+#
+# A fixed-width card holds a wrapped paragraph and an ellipsized caption;
+# the debug form names each mode and the SVG emits its declaration, so the
+# text legs are byte-identical on every target.
+
+TX=$PWD/text_corpus
+TXG=$PWD/.emo-build/check/text_corpus
+mkdir -p "$TXG"
+
+( cd "$TX" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$TXG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the text corpus runs on the interpreter" "$rc"
+expect_same_file "$TX/expected.txt" "$TXG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$TXG/$t"
+  ( cd "$TX" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$TXG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the text corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$TXG/$t/out" >"$TXG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$TXG/$t/out.ts" >"$TXG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$TXG/$t/out.wasm" \
+                  >"$TXG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$TXG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$TXG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the text corpus exits 0 on $t" "$rc"
+  expect_same_file "$TX/expected.txt" "$TXG/$t.txt" \
+    "the text's bytes on $t are the interpreter's"
+done
+
+# --- the theme and placement corpora (step 106) -------------------------
+#
+# One card under the light and dark themes, and one floated tip over a
+# base, each through the debug form and (for the tip) the SVG page.
+
+for pair in "theme_corpus" "placement_corpus"; do
+  CD=$PWD/$pair
+  CG=$PWD/.emo-build/check/$pair
+  mkdir -p "$CG"
+  ( cd "$CD" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$CG/interp.txt" \
+    2>&1 && rc=0 || rc=$?
+  expect 0 "the $pair runs on the interpreter" "$rc"
+  expect_same_file "$CD/expected.txt" "$CG/interp.txt" \
+    "and prints the file it is pinned to"
+  for t in ocaml c typescript wasm beam; do
+    mkdir -p "$CG/$t"
+    ( cd "$CD" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+        -o "$CG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+    expect 0 "the $pair builds for $t" "$rc"
+    case $t in
+      ocaml|c)    "$CG/$t/out" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+      typescript) node "$CG/$t/out.ts" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+      wasm)       node "$PWD/wasm-runner.mjs" "$CG/$t/out.wasm" \
+                    >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+      beam)       erl -noshell -pa "$CG/$t" \
+                    -eval 'out:main(), erlang:halt(0).' >"$CG/$t.txt" 2>&1 \
+                    && rc=0 || rc=$? ;;
+    esac
+    expect 0 "the $pair exits 0 on $t" "$rc"
+    expect_same_file "$CD/expected.txt" "$CG/$t.txt" \
+      "the $pair's bytes on $t are the interpreter's"
+  done
+done
+
+# --- the widget corpus: every control, every target (step 102) ----------
+#
+# Each control is a tree of primitives, so the debug form reads the whole
+# vocabulary; a control that grew a node the core does not know would print
+# `Unknown` and fail here. The bytes are the interpreter's on every target.
+
+WC=$PWD/widgets_corpus
+WCG=$PWD/.emo-build/check/widgets_corpus
+mkdir -p "$WCG"
+
+( cd "$WC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$WCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the widget corpus runs on the interpreter" "$rc"
+expect_same_file "$WC/expected.txt" "$WCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$WCG/$t"
+  ( cd "$WC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$WCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the widget corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$WCG/$t/out" >"$WCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$WCG/$t/out.ts" >"$WCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$WCG/$t/out.wasm" \
+                  >"$WCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$WCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$WCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the widget corpus exits 0 on $t" "$rc"
+  expect_same_file "$WC/expected.txt" "$WCG/$t.txt" \
+    "the widget's bytes on $t are the interpreter's"
+done
+
+# --- the chart proof: the whole surface in one app (step 103) ------------
+#
+# The milestone's application — pan, zoom, crosshair and a live tick —
+# stepped through `update` and printed as the debug form and the SVG. The
+# two pure painters are where a chart's structure compares byte for byte;
+# the raster backends paint the same scene through their own primitives.
+
+CC=$PWD/chart_app_corpus
+CCG=$PWD/.emo-build/check/chart_app
+mkdir -p "$CCG"
+
+( cd "$CC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$CCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the chart proof runs on the interpreter" "$rc"
+expect_same_file "$CC/expected.txt" "$CCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$CCG/$t"
+  ( cd "$CC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$CCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the chart proof builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$CCG/$t/out" >"$CCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$CCG/$t/out.ts" >"$CCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$CCG/$t/out.wasm" \
+                  >"$CCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$CCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$CCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the chart proof exits 0 on $t" "$rc"
+  expect_same_file "$CC/expected.txt" "$CCG/$t.txt" \
+    "the chart's bytes on $t are the interpreter's"
+done
+
 # --- the diff's two refusals --------------------------------------------
 #
 # Both are raises — an uncaught exception ends the program — so each is
@@ -268,6 +670,9 @@ expect_refusal key_on_click \
   "ui: the event at tag 0 carries a payload, and no field registered it"
 expect_refusal key_and_text \
   "ui: the event at tag 0 carries text and a key, and a delivery carries one"
+expect_refusal pointer_on_click \
+  "ui: the event at tag 0 is a canvas's pointer tag, and a delivery is not a pointer"
+expect_refusal click_on_pointer "ui: the pointer at tag 0 names no canvas"
 
 # --- the backends' package gates ----------------------------------------
 #
@@ -290,5 +695,6 @@ EMO="$EMO" ./gtk/check.sh || fail=1
 EMO="$EMO" ./browser/check.sh || fail=1
 EMO="$EMO" ./corpus/check.sh || fail=1
 EMO="$EMO" ./apps/calculator/check.sh || fail=1
+EMO="$EMO" ./apps/chart/check.sh || fail=1
 
 exit $fail

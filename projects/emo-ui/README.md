@@ -2,7 +2,7 @@
 
 The component-based UI framework written in Emo: one declarative tree rendering
 on a terminal, a server-rendered page, a macOS/AppKit window, a GTK 4 window,
-and the browser DOM. Emo's syntax is shaped to serve
+the browser DOM, and a HarmonyOS (ArkTS) page. Emo's syntax is shaped to serve
 it, and the principle is **no template language — the UI is plain Emo code**,
 the same philosophy as configuration.
 
@@ -48,13 +48,21 @@ corpus** (T48.8), the **GTK 4 `ui_gtk` backend** (T48.9), the **browser
 have landed — and the **framebuffer `ui_fb` backend**, the sixth runtime
 family, lives in [`projects/emo-desktop`](../emo-desktop) and runs the
 same convergence corpus through the Elm loop on the pixel surface, on the
-five hosted targets and on the metal (emo-desktop A7–A10). So
+five hosted targets and on the metal (emo-desktop A7–A10). The
+**`ui_harmony` backend** (2026-11-29) rides the framebuffer's pixel route
+onto the eighth compilation target: the `harmony` target emits one
+TypeScript bundle — the shared runtime core, the program, and the
+`hm_*` present-and-touch host — that a HarmonyOS ArkTS page imports and
+drives, its Canvas showing the frames the walk paints and its touches
+coming back as tags through the framebuffer's own hit table
+([`docs/ui_harmony.md`](docs/ui_harmony.md)); the calculator runs it
+(`apps/calculator/harmony/`). So
 has terminal input itself (T48.5), as the
 standard-library **`term` package** in `stdlib/` — line reads, raw mode,
 decoded key events, and the terminal's size, in the `sqlite3` shape and
 reached by an ordinary `require`.
 `ui.emo` is the node spine — a `Node` interface plus the `Column`, `Row`, `Text`,
-`Button`, `TextInput`, `Image`, `Spacer` and `Scroll` classes with their
+`Button`, `TextInput`, `Image`, `Spacer`, `Scroll` and `Canvas` classes with their
 positional lowercase constructors — the typed `Style` with its `style()` factory
 and `with_*` copies, the layout vocabulary (`Align`, and padding, gap, grow,
 width and height on the style), the `Backend` interface (`mount`/`patch`/`run`),
@@ -64,6 +72,80 @@ with no platform and no FFI, and it declares all five hosted targets.
 the framebuffer's selection highlight, the one property a backend is allowed to
 ignore, because a selection is the painter's concern and no layout depends on
 it.
+
+A **canvas** (step 96) carries a drawing instead of children: the module
+`scene` is three ops over a colour with alpha — a filled `rect`, a stroked
+`line` and a `text` at a pen — and `scene.paint` walks them once into a
+`Painter`, which every backend supplies. `ui_ssr` emits inline `<svg>`, the
+terminal paints cells, the framebuffer paints its surface, AppKit draws Core
+Graphics into a bitmap, GTK draws cairo into an image surface, and the DOM
+paints Canvas 2D through the `cv_*` host calls. The scene is a value because
+a closure cannot cross the FFI and because a value can be diffed and pinned;
+the coordinate space is the node's own frame, and the data-to-pixel mapping
+stays in the application. The scene's text and SVG are byte-identical on
+every hosted target; the rasterized pixels are not, so each raster backend
+pins its own digest. `chart_corpus/` is the proof — one candlestick scene
+built by one function, rendered through the debug and SVG painters and pinned
+on all five targets. The vocabulary is deliberately three ops: a circle, a
+polygon, a transform and a dash each wait for a named trigger.
+
+The **pointer** (step 97) is the seam's second single-method sink:
+`Pointer.point(tag, code, x, y, dx, dy)` and `mount`'s third parameter,
+with the kind and the four modifier bits packed into one `code` — the
+core's own vocabulary, in one integer because the metal's dynamic call
+caps at eight arguments including the receiver. A canvas's `event` is the target, and the point is local to
+that canvas's frame — AppKit, GTK and the DOM take it from the widget
+under the pointer, the framebuffer scans its canvas frames, and the debug
+and terminal backends step one by hand or from a script. The application
+registers `reg.on_pointer(name, make)` once per canvas; the factory takes
+one `PointerEvent`, because six scalars would meet the `c` target's
+four-argument dynamic-call limit. Hover, drag and wheel are what a chart
+needs.
+
+**Focus** (step 98) is the application's: the model names the focused
+field, `ui.focused_input(value, event, caret, style)` marks it, and the
+order is the application's own list (`ui.next_focus`/`prev_focus`).
+`key_tab` and `key_shift_tab` are keys a backend consumes and hands over;
+a backend mirrors the decision to its toolkit (`makeFirstResponder`,
+`grab_focus`, `focus()`) and applies the caret only when it changed.
+Reading the toolkit's focus or the native caret back, and a scroll
+viewport, are still open.
+
+**Effects** (step 99) let a pure loop start something: a subscription is
+a value — a recurring `timer`, a one-shot `once`, an animation `frame` or
+a live `channel`, each carrying a registry tag and a period — and
+`ui.run_subs` adds a `subs(reg, model)` function and a clock beside `run`.
+After every delivery the loop hands the current set to the clock, whose
+`schedule` replaces it whole, so a subscription the model stops naming
+stops. The tag is the application's own message, delivered through the
+same sink a click uses, so `update` does not change. The browser uses
+`setInterval`/`setTimeout` and `requestAnimationFrame`, AppKit an
+`NSTimer`, GTK a `g_timeout` source, and `ManualClock` steps a test or a
+corpus without wall time. The `channel` kind is modeled but has no
+transport yet.
+
+A **style** is painted as well as laid out (step 100): a `Look` value
+carries an ink and a fill (packed RGBA words), a font family, an optional
+size, a `regular`/`bold` weight, and a border, each a `with_*` copy. The
+Web backends emit CSS, the terminal truecolor SGR, AppKit and GTK set the
+native control's colour and font, and `ui.text_width` measures a run at a
+size so a sized label widens its box. An unstyled leaf writes the bytes it
+wrote before this step, so every earlier golden is unchanged.
+
+**Layout containers** (step 101) extend the two axes: `ui.overlay`
+stacks its children in one frame in draw order, `ui.split` divides one
+axis at a ratio with a divider a pointer drag resizes, and `ui.scrolled`
+gives a `Scroll` a model-owned offset so it is a real viewport, its
+content clipped to the frame on every backend. The layout corpus is
+byte-identical on the interpreter and all five compiled targets.
+
+The **widget vocabulary** (step 102) is a `widgets` module of composable
+functions over those primitives: `checkbox`, `tabs`, `slider`,
+`separator`, `dropdown`, `menu`, `tooltip`, `table` and `dialog`. None is
+a new node — a checkbox is a row of a box and a label, a dialog a scrim
+and a panel in an overlay — so every control runs on every backend without
+a backend change, its state is the model's, and the widget corpus is
+byte-identical on the interpreter and all five compiled targets.
 
 A tree is rebuilt on every event, and `ui.diff` (2026-11-24) is how a backend
 that keeps its widgets knows which old node each new one continues: it lays the
@@ -349,6 +431,15 @@ browser backends. It needs only the one event every backend delivers, a
 click; what it needed and EmoUI has no word for — a length with a unit, a
 node's equal share, a color, a keyboard — its README records as questions
 for the core.
+
+The second is the milestone's proof, [`apps/chart`](apps/chart/main.emo)
+(2026-11-29): a candlestick chart that pans by drag, zooms by wheel, reads
+a crosshair from the pointer and advances a live candle on the clock —
+the whole EmoUI surface in one screen. Its model, `update`, `view` and
+`subs` are portable, each backend gets a two-line entry, and the corpus
+(`chart_app_corpus/`) pins the debug form and the SVG on the interpreter
+and all five compiled targets; its own gate builds the server-rendered,
+terminal and browser entries and pins their bytes to the interpreter's.
 
 Still to come: wiring `term` into `ui_tui`'s input source. The package
 references are in [`docs/`](docs/README.md), one page per package. The

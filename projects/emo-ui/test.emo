@@ -148,7 +148,7 @@ class Recorder {
     self.tree = Box.new(ui.text("", ui.style()))
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.mounts.replace(self.mounts.read() + 1)
     self.events.replace(events)
     self.tree.replace(root)
@@ -172,7 +172,7 @@ class Rebuild {
     self.tree = Box.new(ui.text("", ui.style()))
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.mounts.replace(self.mounts.read() + 1)
     self.events.replace(events)
     self.tree.replace(root)
@@ -513,6 +513,666 @@ def payload_checks() {
     "and a click after it keeps the model's text")
 }
 
+// ---- The scene (step 96) -------------------------------------------
+//
+// A painter that records what it is asked to draw, so the walk and each
+// op's props are asserted as text. The backend painters are this same
+// interface over bytes or foreign calls; this one is the reference.
+
+class DrawLog {
+  def init() {
+    self.calls = Box.new([])
+  }
+
+  def rect(x Float64, y Float64, w Float64, h Float64,
+           fill scene.Color) Void {
+    self.calls.replace(self.calls.read().append("rect " + x.to_string()
+      + " " + y.to_string() + " " + w.to_string() + " " + h.to_string()
+      + " " + fill.to_int().to_string()))
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke scene.Color) Void {
+    self.calls.replace(self.calls.read().append("line " + x1.to_string()
+      + " " + y1.to_string() + " " + x2.to_string() + " " + y2.to_string()
+      + " " + width.to_string() + " " + stroke.to_int().to_string()))
+  }
+
+  def text(x Float64, y Float64, body String, size Float64,
+           anchor scene.Anchor, weight scene.Weight,
+           fill scene.Color) Void {
+    self.calls.replace(self.calls.read().append("text " + body))
+  }
+
+  def calls() Array[String] {
+    return self.calls.read()
+  }
+}
+
+def scene_checks() {
+  check(scene.rgb(255, 0, 0).to_int() == 4294901760,
+    "rgb packs opaque red, alpha in the top byte")
+  check(scene.rgba(1, 2, 3, 4).to_int() == 67174915,
+    "rgba packs its alpha into the top byte")
+  check(scene.rgb(255, 0, 0).a() == 255 && scene.rgba(0, 0, 0, 4).a() == 4,
+    "the alpha is readable")
+
+  const p = DrawLog.new()
+  scene.paint([], p)
+  check(p.calls().length() == 0, "an empty scene paints nothing")
+
+  scene.paint([
+    scene.rect(1.0, 2.0, 3.0, 4.0, scene.rgb(0, 128, 0)),
+    scene.line(1.0, 1.0, 9.0, 5.0, 1.5, scene.rgb(0, 0, 255)),
+    scene.text(0.0, 10.0, "hi", 12.0, scene.Anchor.start,
+      scene.Weight.bold, scene.rgb(255, 255, 255))
+  ], p)
+  check(p.calls().length() == 3, "every op reaches its painter method")
+  check(p.calls()[0] == "rect 1.0 2.0 3.0 4.0 4278222848",
+    "a rect carries its frame and its colour")
+  check(p.calls()[1] == "line 1.0 1.0 9.0 5.0 1.5 4278190335",
+    "a line carries its ends, its width and its colour")
+  check(p.calls()[2] == "text hi", "and a text reaches text")
+}
+
+// ---- Focus (step 98) ------------------------------------------------
+//
+// The field's focus and caret are values on the node; the debug form
+// says so only when they are set.
+
+def focus_checks() {
+  const f = ui.focused_input("draft", 7, 3, ui.style())
+  check(f.is(ui.TextInput), "a focused input is a text input")
+  if f.is(ui.TextInput) {
+    check(f.focused() && f.caret() == 3,
+      "focused_input sets the flag and the caret")
+  } else {
+    check(false, "focused_input sets the flag and the caret")
+  }
+  const p = ui.text_input("draft", 7, ui.style())
+  if p.is(ui.TextInput) {
+    check(!p.focused() && p.caret() == 0 - 1,
+      "text_input carries neither focus nor a caret")
+  } else {
+    check(false, "text_input carries neither focus nor a caret")
+  }
+  const k = ui.keyed("row-1", f)
+  if k.is(ui.TextInput) {
+    check(k.focused() && k.caret() == 3 && ui.key_of(k) == "row-1",
+      "keyed keeps the focus, the caret and the key")
+  } else {
+    check(false, "keyed keeps the focus, the caret and the key")
+  }
+  const text = debug.render(ui.column([f], ui.style()))
+  check(contains(text, "focus caret=3"),
+    "the debug form says a focused field and its caret")
+}
+
+// The order helpers wrap, and a current name the list does not hold
+// starts at its near end.
+def order_checks() {
+  const names = ["a", "b", "c"]
+  assert_same("b", "next_focus moves forward", ui.next_focus(names, "a"))
+  assert_same("a", "next_focus wraps at the end", ui.next_focus(names, "c"))
+  assert_same("a", "an unknown current starts at the first",
+    ui.next_focus(names, "zzz"))
+  assert_same("a", "prev_focus moves back",
+    ui.prev_focus(names, "b"))
+  assert_same("c", "prev_focus wraps at the front",
+    ui.prev_focus(names, "a"))
+  assert_same("c", "an unknown current starts at the last",
+    ui.prev_focus(names, "zzz"))
+  assert_same("a", "an empty order keeps the current name",
+    ui.next_focus([], "a"))
+}
+
+// ---- Effects (step 99) ----------------------------------------------
+//
+// A subscription is a value; the manual clock records the set and
+// delivers a tag on demand.
+
+class EventLog {
+  def init() {
+    self.got = Box.new([])
+  }
+
+  def deliver(tag Int64, text String, key Int64) Void {
+    self.got.replace(self.got.read().append(tag))
+  }
+
+  def tags() Array[Int64] {
+    return self.got.read()
+  }
+}
+
+def effect_checks() {
+  const t = ui.every(7, 100)
+  check(t.kind() == ui.SubKind.timer && t.tag() == 7 && t.ms() == 100,
+    "every is a recurring timer with its tag and period")
+  check(ui.after(8, 10).kind() == ui.SubKind.once,
+    "after is a one-shot")
+  const f = ui.on_frame(9)
+  check(f.kind() == ui.SubKind.frame && f.ms() == 0,
+    "on_frame is a frame with no period of its own")
+  check(ui.on_channel(10).kind() == ui.SubKind.channel,
+    "on_channel is a live channel")
+  const r = ui.on_resize(11)
+  check(r.kind() == ui.SubKind.resize && r.tag() == 11 && r.ms() == 0,
+    "on_resize is a resize carrying its tag")
+
+  const clock = ui.ManualEffects.new()
+  const log = EventLog.new()
+  clock.schedule([ui.every(1, 50), ui.after(2, 10), ui.on_frame(3)], log)
+  check(clock.count() == 3, "the manual clock holds the set")
+  check(clock.tags() == [1, 2, 3], "and its tags")
+  clock.fire(2)
+  check(log.tags() == [2], "fire delivers the tag to the sink")
+  clock.schedule([ui.every(4, 5)], log)
+  check(clock.count() == 1 && clock.tags() == [4],
+    "a new set replaces the old one whole")
+}
+
+// ---- The loop's effects (step 99) ------------------------------------
+//
+// A manual clock steps the tagged and the raw loops: the model's own
+// subscription set is what the clock holds after every delivery.
+
+class Tick {
+}
+
+class EModel {
+  def init(count Int64) {
+    self.count = count
+  }
+
+  def count() Int64 {
+    return self.count
+  }
+}
+
+def e_update(msg Block, m EModel) EModel {
+  if msg.is(Tick) {
+    return EModel.new(count: m.count() + 1)
+  }
+  return m
+}
+
+def e_view(reg ui.Registry, m EModel) ui.Node {
+  const tag = reg.on(Tick.new())
+  return ui.text("${m.count()}", ui.style())
+}
+
+def e_subs(reg ui.Registry, m EModel) Array[ui.Sub] {
+  const tag = reg.on(Tick.new())
+  if m.count() < 2 {
+    return [ui.every(tag, 10)]
+  }
+  return []
+}
+
+def r_update(tag Int64, m EModel) EModel {
+  if tag == 0 {
+    return EModel.new(count: m.count() + 1)
+  }
+  return m
+}
+
+def r_view(reg ui.Registry, m EModel) ui.Node {
+  return ui.text("${m.count()}", ui.style())
+}
+
+// ---- The style's look (step 100) ------------------------------------
+//
+// Colour, fill, type and border as values: each `with_*` sets one field
+// and keeps the others, an unset style carries the platform's own, and a
+// size moves a measured width. The debug form appends a fragment only
+// where a field is set, which is why every golden from before this step
+// still reads the same.
+
+def style_checks() {
+  const base = ui.style()
+  check(base.font() == "", "an unstyled style has no font family")
+  check(base.color() == (R.error, 0), "and no ink of its own")
+  check(base.fill() == (R.error, 0), "and no fill")
+  check(base.size() == (R.error, 0.0), "and no size")
+  check(base.weight() == ui.Weight.regular, "and regular weight")
+  check(base.border() == (R.error, 0.0), "and no border")
+
+  const ink = base.with_color(0xFF0000FF)
+  check(ink.color() == (R.ok, 0xFF0000FF), "with_color sets the ink")
+  check(ink.fill() == (R.error, 0), "and leaves the fill unset")
+  check(ink.font() == "", "and the font unset")
+
+  const both = ink.with_fill(0xFF000000)
+  check(both.color() == (R.ok, 0xFF0000FF), "with_fill keeps the ink")
+  check(both.fill() == (R.ok, 0xFF000000), "and sets the fill")
+
+  const typed = both.with_font("Inter").with_size(14.0).with_weight(
+    ui.Weight.bold)
+  check(typed.font() == "Inter", "with_font sets the family")
+  check(typed.size() == (R.ok, 14.0), "with_size sets the size")
+  check(typed.weight() == ui.Weight.bold, "with_weight sets the weight")
+  check(typed.color() == (R.ok, 0xFF0000FF),
+    "and the type copies keep the look's other fields")
+
+  const framed = typed.with_border(1.0).with_border_color(0xFF888888)
+  check(framed.border() == (R.ok, 1.0), "with_border sets the width")
+  check(framed.border_color() == (R.ok, 0xFF888888),
+    "with_border_color sets its own colour")
+  check(framed.size() == (R.ok, 14.0), "and the frame keeps the size")
+
+  const laid = framed.with_padding(8.0).with_gap(4.0).with_width(120.0)
+  check(laid.padding() == 8.0 && laid.gap() == 4.0,
+    "a layout copy keeps the look")
+  check(laid.color() == (R.ok, 0xFF0000FF),
+    "and the look survives a layout copy")
+
+  check(ui.text_width("abcd", 10.0) == 24.0,
+    "text_width is 0.6 of the size per byte")
+  check(ui.text_width("abcd", 20.0) > ui.text_width("abcd", 10.0),
+    "and it grows with the size")
+  check(ui.text_width("", 10.0) == 0.0, "an empty run is zero wide")
+
+  const shown = debug.brief(laid)
+  check(contains(shown, "font=Inter"), "the debug form names the font")
+  check(contains(shown, "size=14.0"), "and the size")
+  check(contains(shown, "weight=bold"), "and the weight")
+  check(contains(shown, "color="), "and the ink")
+  check(contains(shown, "fill="), "and the fill")
+  check(contains(shown, "border=1.0"), "and the border")
+  check(!contains(debug.brief(base), "font="),
+    "an unstyled style's form carries no look fragment")
+
+  check(base.wrap() == ui.Wrap.no_wrap,
+    "an unstyled style does not wrap")
+  const wrapped = base.with_wrap(ui.Wrap.ellipsis)
+  check(wrapped.wrap() == ui.Wrap.ellipsis, "with_wrap sets the mode")
+  check(wrapped.with_padding(2.0).wrap() == ui.Wrap.ellipsis,
+    "and a layout copy keeps it")
+  check(ui.paragraph("a b", ui.style()).style().wrap() == ui.Wrap.words,
+    "a paragraph wraps between words")
+  check(contains(debug.brief(wrapped), "wrap=ellipsis"),
+    "the debug form names the wrap mode")
+  check(!contains(debug.brief(base), "wrap="),
+    "and an unwrapped style carries no wrap fragment")
+
+  check(base.radius() == 0.0 && base.opacity() == 1.0 && base.visible(),
+    "a style starts square, opaque and visible")
+  const painted = base.with_radius(6.0).with_opacity(0.5).with_visible(false)
+  check(painted.radius() == 6.0, "with_radius sets the corner")
+  check(painted.opacity() == 0.5, "with_opacity sets the alpha")
+  check(!painted.visible(), "with_visible hides the node")
+  check(painted.with_padding(2.0).radius() == 6.0,
+    "and a layout copy keeps the paint facts")
+  check(contains(debug.brief(painted), "radius=6.0")
+    && contains(debug.brief(painted), "opacity=0.5")
+    && contains(debug.brief(painted), "hidden"),
+    "the debug form names the paint facts")
+  check(!contains(debug.brief(base), "hidden"),
+    "and a plain style carries none")
+
+  check(base.float() == (R.error, (0.0, 0.0)),
+    "a style starts in the flow")
+  const floated = base.with_float(10.0, 20.0)
+  check(floated.float() == (R.ok, (10.0, 20.0)), "with_float sets the point")
+  check(floated.with_padding(1.0).float() == (R.ok, (10.0, 20.0)),
+    "and a layout copy keeps it")
+  check(contains(debug.brief(floated), "float=10.0,20.0"),
+    "the debug form names the point")
+}
+
+def theme_checks() {
+  const t = ui.theme_light()
+  check(t.ink().color() == (R.ok, 0xFF1A1A1A), "the light theme's ink")
+  check(t.fill().fill() == (R.ok, 0xFFFFFFFF), "and its fill")
+  check(t.muted().color() == (R.ok, 0xFF777777), "and its muted ink")
+  check(t.accent().color() == (R.ok, 0xFF3366CC), "and its accent")
+  check(t.danger().color() == (R.ok, 0xFFCC3333), "and its danger")
+  const d = ui.theme_dark()
+  check(d.fill().fill() == (R.ok, 0xFF1E1E1E),
+    "the dark theme's ground is its own")
+  const ink = ui.theme_ink(0xFF000000)
+  const swapped = t.with_ink(ink)
+  check(swapped.ink() == ink, "with_ink replaces the role")
+  check(swapped.fill().fill() == (R.ok, 0xFFFFFFFF),
+    "and leaves the others alone")
+  check(t.with_accent(ink).accent() == ink
+    && t.with_danger(ink).danger() == ink,
+    "the role copies each replace one role")
+
+  const tree = ui.column([
+    ui.text("a", ui.style().with_role(ui.Role.accent)),
+    ui.text("b", ui.style())
+  ], ui.style().with_role(ui.Role.fill))
+  const themed = ui.with_theme(t, tree)
+  check(themed.style().fill() == (R.ok, 0xFFFFFFFF),
+    "a role container takes the theme's ground")
+  const kids = themed.children()
+  check(kids[0].style().color() == (R.ok, 0xFF3366CC),
+    "a role text takes the role's ink")
+  check(kids[1].style().color() == (R.error, 0),
+    "an unroled text is untouched")
+  const again = ui.with_theme(t, themed)
+  check(again.children()[0].style().color() == (R.ok, 0xFF3366CC),
+    "a second walk leaves the resolved tree alone")
+}
+
+// ---- The layout additions (step 101) --------------------------------
+//
+// An overlay stacks in draw order, a split divides an axis, a viewport
+// carries an offset — each a value the debug form prints, and each a class
+// the diff continues.
+
+def layout_tree() ui.Node {
+  return ui.overlay([
+    ui.text("base", ui.style()),
+    ui.text("tip", ui.style())
+  ], ui.style())
+}
+
+def split_tree() ui.Node {
+  return ui.split(ui.text("left", ui.style()), ui.text("right",
+    ui.style()), 0.35, ui.SplitAxis.horizontal, 7, ui.style())
+}
+
+def scrolled_tree() ui.Node {
+  return ui.scrolled([ui.text("row", ui.style())], 0.0, 12.0, ui.style())
+}
+
+def layout_checks() {
+  const o = debug.render(layout_tree())
+  check(contains(o, "Overlay "), "the debug form names an overlay")
+  check(contains(o, "  Text \"base\""), "and prints its children in order")
+  check(contains(o, "  Text \"tip\""), "through the last on top")
+
+  const sp = debug.render(split_tree())
+  check(contains(sp, "Split horizontal ratio=0.35 #7"),
+    "a split names its axis, its ratio and its event")
+  check(contains(sp, "  Text \"left\"") && contains(sp, "  Text \"right\""),
+    "and holds its two children")
+
+  const vs = debug.render(ui.split(ui.text("a", ui.style()),
+    ui.text("b", ui.style()), 0.5, ui.SplitAxis.vertical, 0 - 1,
+    ui.style()))
+  check(contains(vs, "Split vertical"), "a vertical split names its axis")
+
+  check(contains(debug.render(scrolled_tree()), "offset=0.0,12.0"),
+    "a viewport prints its offset")
+  check(contains(debug.render(ui.scroll([], ui.style())), "Scroll pad="),
+    "and a plain viewport prints as before")
+
+  check(ui.same_kind(layout_tree(), layout_tree()),
+    "an overlay continues an overlay")
+  check(ui.same_kind(split_tree(), split_tree()),
+    "a split continues a split")
+  check(ui.same_kind(scrolled_tree(), scrolled_tree()),
+    "a viewport continues a viewport")
+  const p = ui.diff(ui.scrolled([ui.text("x", ui.style())], 0.0, 0.0,
+    ui.style()), scrolled_tree())
+  check(p.kept(), "a changed offset keeps the viewport")
+
+  // `keyed` copies the node, setting its key and keeping its class and
+  // fields; a split or a viewport keyed is still that node.
+  const kd = ui.diff(ui.split(ui.text("l", ui.style()), ui.text("r",
+    ui.style()), 0.5, ui.SplitAxis.horizontal, 7, ui.style()),
+    ui.keyed("k", split_tree()))
+  check(kd.kept(), "keying a split lets the diff continue it")
+
+  const se = ui.Scroll.new(style: ui.style(), children: [], key: "",
+    offset: (R.ok, (0.0, 0.0)), event: 9)
+  check(se.event() == 9, "a viewport may carry a wheel tag")
+  const plain = ui.Scroll.new(style: ui.style(), children: [], key: "",
+    offset: (R.error, (0.0, 0.0)), event: 0 - 1)
+  check(plain.event() == 0 - 1, "and a plain viewport takes no wheel")
+  const (R.ok, mp) = ui.scroll_by((R.ok, (1.0, 2.0)), 3.0, 4.0)
+  const (mx, my) = mp
+  check(mx == 4.0 && my == 6.0,
+    "scroll_by moves the offset by the wheel's deltas")
+  const (R.ok, cp) = ui.scroll_clamp((R.ok, (10.0, 0.0 - 5.0)), 4.0, 8.0)
+  const (cx, cy) = cp
+  check(cx == 4.0 && cy == 0.0,
+    "scroll_clamp keeps the offset inside the content's extent")
+}
+
+// ---- The widget vocabulary (step 102) -------------------------------
+//
+// Each control is a tree of primitives, so its shape is read through the
+// debug form: the debug backend knows every primitive a control composes,
+// and a control that grew a node the core does not know would print
+// `Unknown` and fail here.
+
+def widget_checks() {
+  const box = widgets.checkbox(true, 3, "on", ui.style())
+  const bt = debug.render(box)
+  check(contains(bt, "Row ") && contains(bt, "\"[x]\" #3"),
+    "a checked checkbox is a row with a checked box on its tag")
+  const unchecked = debug.render(widgets.checkbox(false, 4, "off",
+    ui.style()))
+  check(contains(unchecked, "\"[ ]\" #4"),
+    "an unchecked one shows an empty box on the same tag")
+
+  const tabs = debug.render(widgets.tabs(["a", "b", "c"], 1, ui.style()))
+  check(contains(tabs, "\"a\" #0") && contains(tabs, "\"b\" #1")
+    && contains(tabs, "\"c\" #2"),
+    "tabs are buttons, one tag per label in order")
+  check(contains(tabs, "fill="),
+    "and the selected tab is filled")
+
+  const bar = debug.render(widgets.slider(50.0, 9, ui.style()))
+  check(contains(bar, "Spacer ") && contains(bar, "Canvas #9"),
+    "a slider is a track and a thumb, the thumb on the pointer's tag")
+
+  const rule = debug.render(widgets.separator(ui.style()))
+  check(contains(rule, "Spacer ") && contains(rule, "h=1.0"),
+    "a separator is a one-pixel filled spacer")
+
+  const closed = debug.render(widgets.dropdown("pick", false, [], 2,
+    ui.style()))
+  check(!contains(closed, "Overlay "),
+    "a closed drop-down is only its button")
+  const open = debug.render(widgets.dropdown("pick", true, [
+    ui.text("one", ui.style())
+  ], 2, ui.style()))
+  check(contains(open, "Overlay ") && contains(open, "\"pick\" #2"),
+    "an open drop-down raises its menu over the button")
+  check(contains(open, "\"one\""), "and the menu holds the items")
+
+  const tip = debug.render(widgets.tooltip(ui.text("hover", ui.style()),
+    "tip", ui.style()))
+  check(contains(tip, "Overlay ") && contains(tip, "\"hover\"")
+    && contains(tip, "\"tip\""),
+    "a tooltip raises its text over the target")
+
+  const grid = debug.render(widgets.table(["a", "b"], [["1", "2"], ["3",
+    "4"]], ui.style()))
+  check(contains(grid, "\"a\"") && contains(grid, "\"4\""),
+    "a table shows its header and its body cells")
+  check(contains(grid, "weight=bold"),
+    "and the header is bold")
+
+  const dlg = debug.render(widgets.dialog("Sure?", ui.text("body",
+    ui.style()), [ui.button("ok", 5, ui.style())], ui.style()))
+  check(contains(dlg, "Overlay "), "a dialog is an overlay")
+  check(contains(dlg, "\"Sure?\"") && contains(dlg, "\"body\"")
+    && contains(dlg, "\"ok\" #5"),
+    "with a title, a body and its buttons")
+  check(contains(dlg, "fill=96"),
+    "and a scrim under the panel")
+}
+
+def effects_loop_checks() {
+  const be = debug.Debug.new()
+  const clock = ui.ManualEffects.new()
+  ui.run_subs(e_view, e_update, e_subs, EModel.new(count: 0), be, clock)
+  check(clock.count() == 1, "the loop schedules the initial model's set")
+  check(clock.tags() == [0], "and the tag is the application's message")
+  clock.fire(0)
+  check(clock.count() == 1, "a tick reschedules the set it still wants")
+  clock.fire(0)
+  check(clock.count() == 0, "and a set the model drops stops")
+  check(be.log().length() == 3, "each tick is one patch")
+
+  const be2 = debug.Debug.new()
+  const clock2 = ui.ManualEffects.new()
+  ui.run_subs_raw(r_view, r_update, e_subs, EModel.new(count: 0), be2,
+    clock2)
+  check(clock2.count() == 1, "the raw loop schedules too")
+  clock2.fire(0)
+  clock2.fire(0)
+  check(clock2.count() == 0, "and its ticks are the tags themselves")
+}
+
+// ---- The pointer (step 97) ------------------------------------------
+//
+// The registry's pointer slot, the factory's six values, and the loop
+// stepping a pointer through the same path a backend uses.
+
+class Point {
+  def init(kind Int64, x Float64, y Float64, dx Float64, dy Float64,
+           mods Int64) {
+    self.kind = kind
+    self.x = x
+    self.y = y
+    self.dx = dx
+    self.dy = dy
+    self.mods = mods
+  }
+
+  def kind() Int64 {
+    return self.kind
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+
+  def dx() Float64 {
+    return self.dx
+  }
+
+  def dy() Float64 {
+    return self.dy
+  }
+
+  def mods() Int64 {
+    return self.mods
+  }
+}
+
+class PModel {
+  def init(x Float64, y Float64) {
+    self.x = x
+    self.y = y
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+}
+
+def pview(reg ui.Registry, m PModel) ui.Node {
+  const tag = reg.on_pointer("chart", -> (e ui.PointerEvent) {
+    return Point.new(kind: e.kind(), x: e.x(), y: e.y(), dx: e.dx(),
+      dy: e.dy(), mods: e.mods())
+  })
+  return ui.column([
+    ui.text("${m.x()},${m.y()}", ui.style()),
+    ui.canvas([], tag, ui.style())
+  ], ui.style())
+}
+
+def pupdate(msg Point, m PModel) PModel {
+  return PModel.new(x: msg.x(), y: msg.y())
+}
+
+def contains(hay String, needle String) Bool {
+  if needle.length() == 0 {
+    return true
+  }
+  for var i = 0; i + needle.length() <= hay.length(); i = i + 1 {
+    if hay.substring(i, needle.length()) == needle {
+      return true
+    }
+  }
+  return false
+}
+
+def pointer_checks() {
+  const reg = ui.Registry.new()
+  const chart = reg.on_pointer("chart", -> (e ui.PointerEvent) {
+    return Point.new(kind: e.kind(), x: e.x(), y: e.y(), dx: e.dx(),
+      dy: e.dy(), mods: e.mods())
+  })
+  check(chart == 0, "a canvas factory gets the first tag")
+  check(reg.on_pointer("chart", -> (e ui.PointerEvent) {
+      return Point.new(kind: e.kind(), x: e.x(), y: e.y(), dx: e.dx(),
+        dy: e.dy(), mods: e.mods())
+    }) == chart, "a name keeps the pointer tag it was first given")
+  check(reg.on_pointer("other", -> (e ui.PointerEvent) {
+      return Point.new(kind: e.kind(), x: e.x(), y: e.y(), dx: e.dx(),
+        dy: e.dy(), mods: e.mods())
+    }) == 1, "another canvas gets another tag")
+  const click = reg.on(Bump.new())
+  check(click == 2, "a click message gets the tag after the pointer slots")
+  // A field's name and a canvas's name are separate namespaces.
+  const field = reg.on_input("chart", -> (t String, k Int64) {
+    return SetText.new(text: t)
+  })
+  check(field == 3, "a field may reuse a canvas's name and gets its own tag")
+
+  const built = reg.message_for_pointer(chart,
+    ui.pointer_code(ui.pointer_wheel(), ui.mod_ctrl()), 12.5, 4.0, 0.0,
+    0.0 - 3.0)
+  check(built.is(Point) && built.kind() == ui.pointer_wheel()
+    && built.x() == 12.5 && built.y() == 4.0 && built.dx() == 0.0
+    && built.dy() == 0.0 - 3.0 && built.mods() == ui.mod_ctrl(),
+    "a pointer message carries the kind, the point, the deltas and the mods")
+
+  const be = debug.Debug.new()
+  ui.run(pview, pupdate, PModel.new(x: 0.0, y: 0.0), be)
+  be.point(0, ui.pointer_move(), 12.5, 4.0, 0.0, 0.0, ui.mod_shift())
+  check(be.log().length() == 2, "a pointer event is one patch, like a click")
+  check(contains(be.log()[1], "\"12.5,4.0\""),
+    "the loop hands the application the canvas-local point")
+}
+
+def window_checks() {
+  const w = ui.Window.new(width: 800.0, height: 600.0, scale: 2.0)
+  check(w.width() == 800.0 && w.height() == 600.0 && w.scale() == 2.0,
+    "a window carries its logical size and its scale")
+  const screen = ui.ManualScreen.new(800.0, 600.0, 1.0)
+  check(screen.window().width() == 800.0, "a manual screen answers its size")
+  screen.resize(1024.0, 768.0, 1.5)
+  const next = screen.window()
+  check(next.width() == 1024.0 && next.height() == 768.0
+    && next.scale() == 1.5, "a manual resize replaces the window facts")
+  const be = debug.Debug.new()
+  check(be.window().width() == 800.0 && be.window().scale() == 1.0,
+    "the debug backend answers a window before any mount")
+  be.resize(640.0, 480.0, 2.0)
+  check(be.window().width() == 640.0 && be.window().scale() == 2.0,
+    "and follows a stepped resize")
+}
+
+scene_checks()
+focus_checks()
+order_checks()
+effect_checks()
+window_checks()
+theme_checks()
+style_checks()
+layout_checks()
+widget_checks()
+effects_loop_checks()
+pointer_checks()
 payload_checks()
 tag_checks()
 retained_checks()

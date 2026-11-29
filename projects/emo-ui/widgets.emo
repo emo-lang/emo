@@ -1,0 +1,175 @@
+// The widget vocabulary (step 102): the controls an application is made
+// of, as composable functions over the primitives the tree already has.
+//
+// A control is a pure `(state) -> Node` the application calls in `view`;
+// its state is the model's, as focus (step 98) and a scroll offset (step
+// 101) are. None is a new node class: a checkbox is a row of a filled cell
+// and a label, a slider a track and a thumb, a tab a button that shows its
+// selection, a drop-down an overlay. The primitives already carry layout,
+// style and the diff, so a new node would duplicate them for no behavior
+// the functions cannot compose (docs/emo-ui.md, Layer 2; plan/step-102).
+//
+// Events are the seam's own: a control calls back with a registry tag the
+// application took in `view`. The vocabulary adds no sink and no payload —
+// a control that needs a value reads it from a `Box` the application
+// passes, as the metal desktop does.
+
+// A colour from the packed scene word, as a Style fill or ink. The control
+// helpers nearly all want one; this keeps the packing in one place.
+def ink(packed Int64, s ui.Style) ui.Style {
+  return s.with_color(packed)
+}
+
+def fill(packed Int64, s ui.Style) ui.Style {
+  return s.with_fill(packed)
+}
+
+// A box a person clicks to check or uncheck: a small filled square or an
+// empty one, then the label. The tag is the click's — the same tag checks
+// and unchecks, and the model flips the flag.
+def checkbox(checked Bool, tag Int64, label String, style ui.Style) ui.Node {
+  var mark = "[ ]"
+  if checked {
+    mark = "[x]"
+  }
+  return ui.row([
+    ui.button(mark, tag, ui.style()),
+    ui.text(label, ui.style())
+  ], style.with_gap(4.0))
+}
+
+// One of a set of tabs; `selected` marks it. The selected tab is drawn as
+// a filled button, the others plain, and both deliver their own tag so the
+// model sets the selection.
+def tab(label String, tag Int64, selected Bool, style ui.Style) ui.Node {
+  var s = style
+  if selected {
+    s = style.with_fill(0xFFDDDDDD)
+  }
+  return ui.button(label, tag, s)
+}
+
+// A row of tabs, in the order given; `selected` names the index. The tags,
+// one per label, are the click's.
+def tabs(labels Array[String], selected Int64, style ui.Style) ui.Node {
+  const out = ArrayBuilder.new()
+  for var i = 0; i < labels.length(); i = i + 1 {
+    out.push(tab(labels[i], i, i == selected, ui.style()))
+  }
+  return ui.row(out.to_array(), style.with_gap(2.0))
+}
+
+// A slider: a track and a thumb. `value` is 0..100; the thumb is placed by
+// a width the model sets, and the tag is the pointer's, delivered through
+// the raw pointer sink the application already receives. The track's fill
+// and the thumb's fill are the two colours a slider reads by.
+def slider(value Float64, tag Int64, style ui.Style) ui.Node {
+  var share = value
+  if share < 0.0 {
+    share = 0.0
+  }
+  if share > 100.0 {
+    share = 100.0
+  }
+  const track = ui.style().with_grow(true).with_fill(0xFFCCCCCC).with_border(
+    1.0).with_border_color(0xFF888888)
+  const thumb = ui.style().with_width(8.0).with_height(8.0)
+  return ui.row([
+    ui.spacer(track),
+    ui.canvas([
+      scene.rect(0.0, 0.0, 8.0, 8.0, scene.rgb(40, 90, 200))
+    ], tag, thumb)
+  ], style.with_gap(0.0))
+}
+
+// A one-pixel rule: a spacer with a fill and a small fixed height (or
+// width). The kind of separation a column or a row wants.
+def separator(style ui.Style) ui.Node {
+  return ui.spacer(ui.style().with_height(1.0).with_fill(0xFFCCCCCC))
+}
+
+// A vertical separator for a row.
+def vseparator(style ui.Style) ui.Node {
+  return ui.spacer(ui.style().with_width(1.0).with_fill(0xFFCCCCCC))
+}
+
+// A drop-down: the button that opens it, and (when open) its items in an
+// overlay above the button. `open` is the model's flag; the button's tag
+// toggles it, and each item carries its own tag. The menu is a column in
+// an overlay, so the later element paints over the sibling below the
+// drop-down (step 101).
+def dropdown(label String, open Bool, items Array[ui.Node], tag Int64,
+             style ui.Style) ui.Node {
+  const head = ui.button(label, tag, style)
+  if !open {
+    return head
+  }
+  return ui.overlay([
+    head,
+    menu(items, style)
+  ], ui.style().with_align(ui.Align.start))
+}
+
+// A menu: a column of items, each a node the application built — a button,
+// a label, a separator. The menu itself adds only the vertical stack and
+// the frame it paints in.
+def menu(items Array[ui.Node], style ui.Style) ui.Node {
+  const frame = style.with_padding(0.0).with_gap(2.0).with_fill(
+    0xFFFFFFFF).with_border(1.0).with_border_color(0xFFBBBBBB)
+  return ui.column(items, frame)
+}
+
+// A tooltip: text in an overlay above a target. The target stays the
+// application's node; the tip is a filled label raised over it.
+def tooltip(target ui.Node, text String, style ui.Style) ui.Node {
+  const tip = ui.text(text, ui.style().with_fill(0xFFFFFFC0).with_padding(
+    2.0).with_border(1.0).with_border_color(0xFF888888))
+  return ui.overlay([target, tip], ui.style().with_align(ui.Align.start))
+}
+
+// A table: the header row, a rule, then the body rows; each row is a row
+// of cells, each cell a text. The header is bold and ruled off, and every
+// column is a `grow` cell so the table fills its width. A virtualized
+// table — one that renders only the rows in view — is the application's,
+// by handing `rows` just those; the core's viewport (step 101) is what it
+// scrolls in.
+def table(header Array[String], rows Array[Array[String]],
+          style ui.Style) ui.Node {
+  const out = ArrayBuilder.new()
+  out.push(table_row(header, true))
+  out.push(ui.column([separator(ui.style())], ui.style()))
+  for var r = 0; r < rows.length(); r = r + 1 {
+    out.push(table_row(rows[r], false))
+  }
+  return ui.column(out.to_array(), style)
+}
+
+def table_row(cells Array[String], head Bool) ui.Node {
+  const out = ArrayBuilder.new()
+  for var c = 0; c < cells.length(); c = c + 1 {
+    var s = ui.style().with_grow(true)
+    if head {
+      s = s.with_weight(ui.Weight.bold)
+    }
+    out.push(ui.text(cells[c], s))
+  }
+  return ui.row(out.to_array(), ui.style().with_gap(8.0))
+}
+
+// A dialog over a scrim: a dimming full-frame cell, then a framed column
+// with its title, its body and its buttons. The scrim is a filled spacer
+// under the panel, so the panel paints over it. The application decides
+// whether the dialog is in the tree at all — an open flag in its model.
+def dialog(title String, body ui.Node, buttons Array[ui.Node],
+           style ui.Style) ui.Node {
+  const scrim = ui.spacer(ui.style().with_grow(true).with_fill(0x00000060))
+  const title_line = ui.text(title, ui.style().with_weight(
+    ui.Weight.bold))
+  const panel = ui.column([
+    title_line,
+    body,
+    ui.row(buttons, ui.style().with_gap(6.0))
+  ], ui.style().with_padding(12.0).with_gap(8.0).with_fill(
+    0xFFFFFFFF).with_border(1.0).with_border_color(0xFF666666))
+  return ui.overlay([scrim, panel], style)
+}

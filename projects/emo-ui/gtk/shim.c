@@ -47,6 +47,12 @@ typedef void (*emo_sink_fn)(int64_t tag, const char *text, int64_t key,
 static emo_sink_fn g_sink = NULL;
 static void *g_sink_data = NULL;
 
+// The pointer sink (step 97): the second single-method interface.
+typedef void (*emo_point_fn)(int64_t tag, int64_t code, double x, double y,
+                             double dx, double dy, void *userdata);
+static emo_point_fn g_point = NULL;
+static void *g_point_data = NULL;
+
 // Set while `ui_set_text` writes a field's text programmatically, so
 // the "changed" signal the write fires is not delivered as typing.
 static int g_setting_text = 0;
@@ -149,6 +155,223 @@ int64_t ui_entry_make(const char *text) {
   return (int64_t)(intptr_t)entry;
 }
 
+// ---- The canvas (step 96) ---------------------------------------------
+//
+// A canvas node is a drawing area over a cairo image surface. The verbs
+// draw into the surface; the area's draw function blits it, and
+// `ui_canvas_flush` queues the redraw. Cairo's surface origin is already
+// the top-left, the origin `box.emo` measures from.
+
+static void emo_canvas_draw(GtkDrawingArea *area, cairo_t *cr, int width,
+                            int height, gpointer data) {
+  (void)width;
+  (void)height;
+  (void)data;
+  cairo_surface_t *surface = g_object_get_data(G_OBJECT(area), "emo-surface");
+  if (surface != NULL) {
+    cairo_set_source_surface(cr, surface, 0, 0);
+    cairo_paint(cr);
+  }
+}
+
+static void emo_rgba(cairo_t *cr, int64_t r, int64_t g, int64_t b,
+                     int64_t a) {
+  cairo_set_source_rgba(cr, (double)(r & 255) / 255.0,
+                        (double)(g & 255) / 255.0,
+                        (double)(b & 255) / 255.0,
+                        (double)(a & 255) / 255.0);
+}
+
+// The tag a canvas delivers its pointer events on (step 97), carried on
+// the widget.
+void ui_canvas_tag(int64_t child, int64_t tag) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  g_object_set_data(G_OBJECT(widget), "emo-tag", (gpointer)(intptr_t)tag);
+}
+
+// One pointer event from a controller. GTK's child coordinates are
+// already the canvas's top-left origin, so no flip is needed; the
+// modifiers are the GDK masks mapped onto the core's four bits.
+static void emo_point_emit(GtkWidget *widget, GtkEventController *ctrl,
+                           int64_t kind, double x, double y, double dx,
+                           double dy) {
+  if (g_point == NULL) {
+    return;
+  }
+  int64_t tag =
+      (int64_t)(intptr_t)g_object_get_data(G_OBJECT(widget), "emo-tag");
+  if (tag < 0) {
+    return;
+  }
+  GdkModifierType state = 0;
+  GdkEvent *event = gtk_event_controller_get_current_event(ctrl);
+  if (event != NULL) {
+    state = gdk_event_get_modifier_state(event);
+  }
+  int64_t mods = 0;
+  if (state & GDK_SHIFT_MASK) mods |= 1;
+  if (state & GDK_CONTROL_MASK) mods |= 2;
+  if (state & GDK_ALT_MASK) mods |= 4;
+  if (state & GDK_SUPER_MASK) mods |= 8;
+  g_point(tag, (mods << 8) | kind, x, y, dx, dy, g_point_data);
+}
+
+static void emo_canvas_motion(GtkEventControllerMotion *ctrl, double x,
+                              double y, gpointer data) {
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(ctrl), 1, x, y, 0.0,
+                 0.0);
+}
+
+static void emo_canvas_enter(GtkEventControllerMotion *ctrl, double x,
+                             double y, gpointer data) {
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(ctrl), 5, x, y, 0.0,
+                 0.0);
+}
+
+static void emo_canvas_leave(GtkEventControllerMotion *ctrl, gpointer data) {
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(ctrl), 6, 0.0, 0.0,
+                 0.0, 0.0);
+}
+
+static void emo_canvas_pressed(GtkGestureClick *gesture, int n_press, double x,
+                               double y, gpointer data) {
+  (void)n_press;
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(gesture), 2, x, y,
+                 0.0, 0.0);
+}
+
+static void emo_canvas_released(GtkGestureClick *gesture, int n_press,
+                                double x, double y, gpointer data) {
+  (void)n_press;
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(gesture), 3, x, y,
+                 0.0, 0.0);
+}
+
+// A wheel's deltas are the event's; the position is 0,0 — the surface
+// under the pointer is the same canvas, and a zoom reads the delta.
+static gboolean emo_canvas_scroll(GtkEventControllerScroll *ctrl, double dx,
+                                  double dy, gpointer data) {
+  emo_point_emit(GTK_WIDGET(data), GTK_EVENT_CONTROLLER(ctrl), 4, 0.0, 0.0,
+                 dx, dy);
+  return FALSE;
+}
+
+int64_t ui_canvas_make(double w, double h) {
+  g_made++;
+  int pw = (int)w;
+  int ph = (int)h;
+  if (pw < 1) pw = 1;
+  if (ph < 1) ph = 1;
+  GtkWidget *area = gtk_drawing_area_new();
+  gtk_widget_set_size_request(area, pw, ph);
+  cairo_surface_t *surface =
+      cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+  g_object_set_data_full(G_OBJECT(area), "emo-surface", surface,
+                         (GDestroyNotify)cairo_surface_destroy);
+  gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(area), emo_canvas_draw, NULL,
+                                 NULL);
+  g_object_set_data(G_OBJECT(area), "emo-tag", (gpointer)(intptr_t)-1);
+  GtkEventController *motion = gtk_event_controller_motion_new();
+  g_signal_connect(motion, "motion", G_CALLBACK(emo_canvas_motion), area);
+  g_signal_connect(motion, "enter", G_CALLBACK(emo_canvas_enter), area);
+  g_signal_connect(motion, "leave", G_CALLBACK(emo_canvas_leave), area);
+  gtk_widget_add_controller(area, motion);
+  GtkGesture *click = gtk_gesture_click_new();
+  g_signal_connect(click, "pressed", G_CALLBACK(emo_canvas_pressed), area);
+  g_signal_connect(click, "released", G_CALLBACK(emo_canvas_released), area);
+  gtk_widget_add_controller(area, GTK_EVENT_CONTROLLER(click));
+  GtkEventController *scroll = gtk_event_controller_scroll_new(
+      GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+  g_signal_connect(scroll, "scroll", G_CALLBACK(emo_canvas_scroll), area);
+  gtk_widget_add_controller(area, scroll);
+  return (int64_t)(intptr_t)area;
+}
+
+void ui_canvas_clear(int64_t child) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  cairo_surface_t *surface = g_object_get_data(G_OBJECT(widget), "emo-surface");
+  cairo_t *cr = cairo_create(surface);
+  cairo_save(cr);
+  cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+  cairo_paint(cr);
+  cairo_restore(cr);
+  cairo_destroy(cr);
+}
+
+void ui_canvas_rect(int64_t child, double x, double y, double w, double h,
+                    int64_t r, int64_t g, int64_t b, int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  cairo_surface_t *surface = g_object_get_data(G_OBJECT(widget), "emo-surface");
+  cairo_t *cr = cairo_create(surface);
+  emo_rgba(cr, r, g, b, a);
+  cairo_rectangle(cr, x, y, w, h);
+  cairo_fill(cr);
+  cairo_destroy(cr);
+}
+
+void ui_canvas_line(int64_t child, double x1, double y1, double x2, double y2,
+                    double width, int64_t r, int64_t g, int64_t b,
+                    int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  cairo_surface_t *surface = g_object_get_data(G_OBJECT(widget), "emo-surface");
+  cairo_t *cr = cairo_create(surface);
+  emo_rgba(cr, r, g, b, a);
+  cairo_set_line_width(cr, width);
+  cairo_move_to(cr, x1, y1);
+  cairo_line_to(cr, x2, y2);
+  cairo_stroke(cr);
+  cairo_destroy(cr);
+}
+
+// The pen is the baseline, which is the current point cairo's text takes;
+// the anchor moves it sideways by the measured width.
+void ui_canvas_text(int64_t child, double x, double y, const char *body,
+                    double size, int64_t anchor, int64_t weight, int64_t r,
+                    int64_t g, int64_t b, int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  cairo_surface_t *surface = g_object_get_data(G_OBJECT(widget), "emo-surface");
+  cairo_t *cr = cairo_create(surface);
+  emo_rgba(cr, r, g, b, a);
+  cairo_select_font_face(cr, "sans-serif", CAIRO_FONT_SLANT_NORMAL,
+                         weight == 1 ? CAIRO_FONT_WEIGHT_BOLD
+                                     : CAIRO_FONT_WEIGHT_NORMAL);
+  cairo_set_font_size(cr, size);
+  cairo_text_extents_t extents;
+  cairo_text_extents(cr, body, &extents);
+  double ox = x;
+  if (anchor == 1) ox -= extents.width / 2.0;
+  if (anchor == 2) ox -= extents.width;
+  cairo_move_to(cr, ox, y);
+  cairo_show_text(cr, body);
+  cairo_destroy(cr);
+}
+
+void ui_canvas_flush(int64_t child) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  gtk_widget_queue_draw(widget);
+}
+
+// The application's focus decision (step 98): the field takes the
+// keyboard, and its caret is placed after.
+void ui_focus(int64_t child) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  gtk_widget_grab_focus(widget);
+}
+
+void ui_set_selection(int64_t child, int64_t caret) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  if (!GTK_IS_ENTRY(widget)) {
+    return;
+  }
+  const char *text = gtk_editable_get_text(GTK_EDITABLE(widget));
+  int len = (int)strlen(text);
+  int at = caret < 0 ? 0 : (int)caret;
+  if (at > len) {
+    at = len;
+  }
+  gtk_editable_select_region(GTK_EDITABLE(widget), at, at);
+}
+
 // Place a widget at a frame: one already on the canvas moves, and a new
 // one is put there.
 void ui_place(int64_t child, double x, double y, double w, double h) {
@@ -231,6 +454,12 @@ static gboolean emo_entry_key(GtkEventControllerKey *controller,
     key = 10;
   } else if (keyval == GDK_KEY_Escape) {
     key = 27;
+  } else if (keyval == GDK_KEY_Tab || keyval == GDK_KEY_KP_Tab) {
+    // The application's focus move (step 98): consumed, so GTK's own
+    // traversal never moves it twice.
+    key = 9;
+  } else if (keyval == GDK_KEY_ISO_Left_Tab) {
+    key = 1017;
   } else {
     return FALSE;
   }
@@ -259,13 +488,326 @@ void ui_connect(int64_t child, int64_t tag) {
 
 int64_t ui_root(void) { return (int64_t)(intptr_t)g_canvas; }
 
+// ---- The look (step 100) ------------------------------------------------
+//
+// A widget's ink, fill, type and border. The colour crosses as four
+// channels in the packed word's order (alpha in the top byte), the same the
+// canvas verbs take. GTK 4 styles a widget through CSS, so each call records
+// that widget's declarations in one display-wide provider — the widget is
+// reached by a class unique to it — and reloads the sheet. One provider for
+// the whole window means a widget's later call rewrites its own rule and
+// leaves its neighbours' alone, and the sheet is the same bytes on every
+// run because the classes are handed out in frame order.
+
+static GtkCssProvider *g_look_css = NULL;
+// class -> that widget's declarations ("color: …; font-size: …;"), so a
+// frame's restyle of one widget replaces its own row and the sheet is
+// rebuilt from every row.
+static GHashTable *g_look_rules = NULL;
+
+// Each widget needs a class unique to itself for the sheet to reach one node.
+// A static counter names them, and the class is added once.
+static void emo_name_widget(GtkWidget *widget) {
+  if (g_object_get_data(G_OBJECT(widget), "emo-class") == NULL) {
+    static int next = 0;
+    next++;
+    char name[32];
+    snprintf(name, sizeof(name), "emo-w%d", next);
+    gtk_widget_add_css_class(widget, name);
+    g_object_set_data_full(G_OBJECT(widget), "emo-class", g_strdup(name),
+                           g_free);
+  }
+}
+
+static void emo_sheet_rebuild(void) {
+  GString *sheet = g_string_new("");
+  GList *keys = g_hash_table_get_keys(g_look_rules);
+  for (GList *k = keys; k != NULL; k = k->next) {
+    const char *cls = (const char *)k->data;
+    const char *decls = (const char *)g_hash_table_lookup(g_look_rules, cls);
+    g_string_append_printf(sheet, ".%s { %s }\n", cls, decls);
+  }
+  g_list_free(keys);
+  gtk_css_provider_load_from_string(g_look_css, sheet->str);
+  g_string_free(sheet, TRUE);
+}
+
+// A widget's declarations, kept under its class. The colour and the font
+// arrive as separate calls, so the row accumulates rather than replacing:
+// one property per call, one rule per widget.
+static void emo_style_set(GtkWidget *widget, const char *prop,
+                          const char *value) {
+  if (g_look_css == NULL) {
+    g_look_css = gtk_css_provider_new();
+    gtk_style_context_add_provider_for_display(
+        gtk_widget_get_display(widget), GTK_STYLE_PROVIDER(g_look_css),
+        GTK_STYLE_PROVIDER_PRIORITY_USER);
+  }
+  if (g_look_rules == NULL) {
+    g_look_rules = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+                                        g_free);
+  }
+  emo_name_widget(widget);
+  const char *cls = (const char *)g_object_get_data(G_OBJECT(widget),
+                                                    "emo-class");
+  const char *old = (const char *)g_hash_table_lookup(g_look_rules, cls);
+  char buf[512];
+  if (old == NULL) {
+    snprintf(buf, sizeof(buf), "%s: %s;", prop, value);
+  } else {
+    snprintf(buf, sizeof(buf), "%s %s: %s;", old, prop, value);
+  }
+  g_hash_table_replace(g_look_rules, g_strdup(cls), g_strdup(buf));
+  emo_sheet_rebuild();
+}
+
+void ui_set_color(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  char value[128];
+  snprintf(value, sizeof(value), "rgba(%d, %d, %d, %.3f)", (int)(r & 255),
+           (int)(g & 255), (int)(b & 255), (double)(a & 255) / 255.0);
+  emo_style_set(widget, "color", value);
+}
+
+void ui_set_fill(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  char value[128];
+  snprintf(value, sizeof(value), "rgba(%d, %d, %d, %.3f)", (int)(r & 255),
+           (int)(g & 255), (int)(b & 255), (double)(a & 255) / 255.0);
+  emo_style_set(widget, "background-color", value);
+}
+
+// A family and a size; size 0.0 keeps the widget's own. A bold weight is
+// the CSS weight, so a family and a weight together still cross.
+// A label's wrap mode (step 105): 0 clips one line, 1 wraps between
+// words, 2 truncates the tail on one line.
+void ui_set_wrap(int64_t child, int64_t mode) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  if (widget == NULL || !GTK_IS_LABEL(widget)) {
+    return;
+  }
+  GtkLabel *label = GTK_LABEL(widget);
+  if (mode == 2) {
+    gtk_label_set_wrap(label, FALSE);
+    gtk_label_set_ellipsize(label, PANGO_ELLIPSIZE_END);
+    gtk_label_set_lines(label, 1);
+  } else if (mode == 1) {
+    gtk_label_set_ellipsize(label, PANGO_ELLIPSIZE_NONE);
+    gtk_label_set_wrap(label, TRUE);
+    gtk_label_set_wrap_mode(label, PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_lines(label, -1);
+  } else {
+    gtk_label_set_wrap(label, FALSE);
+    gtk_label_set_ellipsize(label, PANGO_ELLIPSIZE_NONE);
+    gtk_label_set_lines(label, 1);
+  }
+}
+
+void ui_set_font(int64_t child, const char *family_utf8, double size,
+                 bool bold) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  if (family_utf8 != NULL && family_utf8[0] != '\0') {
+    char value[256];
+    snprintf(value, sizeof(value), "\"%s\"", family_utf8);
+    emo_style_set(widget, "font-family", value);
+  }
+  if (size > 0.0) {
+    char value[64];
+    snprintf(value, sizeof(value), "%.1fpx", size);
+    emo_style_set(widget, "font-size", value);
+  }
+  if (bold) {
+    emo_style_set(widget, "font-weight", "bold");
+  }
+}
+
+// GTK 4 draws a CSS border inside the widget's box; a zero width removes it,
+// and the colour's opaque channel is the CSS alpha.
+void ui_set_border(int64_t child, double width, int64_t r, int64_t g,
+                   int64_t b, int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  char value[192];
+  if (width <= 0.0) {
+    emo_style_set(widget, "border", "none");
+  } else {
+    snprintf(value, sizeof(value), "%.1fpx solid rgba(%d, %d, %d, %.3f)",
+             width, (int)(r & 255), (int)(g & 255), (int)(b & 255),
+             (double)(a & 255) / 255.0);
+    emo_style_set(widget, "border", value);
+  }
+}
+
+// ---- The clock (step 99) ------------------------------------------------
+//
+// The loop hands its subscription set to `ui_clock_clear` plus one verb
+// per subscription. Each verb adds a `g_timeout_add` source to the GLib
+// main context, so a tick fires on the toolkit's own loop. A delivery is
+// the same sink pairing a click uses: the tag a frame registered, an
+// empty text and no key — the loop's `update` sees a tick as it sees a
+// click.
+//
+// A source's tag and whether it repeats ride one small struct; a
+// repeating source answers `G_SOURCE_CONTINUE`, a one-shot
+// `G_SOURCE_REMOVE` so it fires once. `schedule` replaces the set whole,
+// and `ui_clock_clear` removes every source the old set named and frees
+// its struct.
+
+typedef struct {
+  int64_t tag;
+  gboolean repeats;
+  guint id;
+} emo_clock_source;
+
+static GArray *g_clock_sources = NULL;
+
+static gboolean emo_clock_fire(gpointer data) {
+  emo_clock_source *src = (emo_clock_source *)data;
+  // The delivery reschedules, and `ui_clock_clear` frees this struct; its
+  // fields are read before the sink runs, and nothing after it touches
+  // `src`. A removed-but-dispatching source is GLib's own case: the
+  // dispatch finishes, then the source is destroyed.
+  int64_t tag = src->tag;
+  gboolean repeats = src->repeats;
+  if (g_sink != NULL) {
+    g_sink(tag, "", 0, g_sink_data);
+  }
+  return repeats ? G_SOURCE_CONTINUE : G_SOURCE_REMOVE;
+}
+
+static void emo_clock_add(int64_t tag, guint ms, gboolean repeats) {
+  if (g_clock_sources == NULL) {
+    g_clock_sources = g_array_new(FALSE, FALSE, sizeof(emo_clock_source *));
+  }
+  emo_clock_source *src = g_new0(emo_clock_source, 1);
+  src->tag = tag;
+  src->repeats = repeats;
+  src->id = g_timeout_add(ms, emo_clock_fire, src);
+  g_array_append_val(g_clock_sources, src);
+}
+
+void ui_clock_clear(void) {
+  if (g_clock_sources == NULL) {
+    return;
+  }
+  for (guint i = 0; i < g_clock_sources->len; i++) {
+    emo_clock_source *src =
+        g_array_index(g_clock_sources, emo_clock_source *, i);
+    // A one-shot that already fired removed itself; its id is 0.
+    if (src->id != 0) {
+      g_source_remove(src->id);
+    }
+    g_free(src);
+  }
+  g_array_set_size(g_clock_sources, 0);
+}
+
+// A recurring timer: the tag every `ms`.
+void ui_clock_timer(int64_t tag, int64_t ms) {
+  emo_clock_add(tag, (guint)ms, TRUE);
+}
+
+// A one-shot: the tag once, after `ms`.
+void ui_clock_after(int64_t tag, int64_t ms) {
+  emo_clock_add(tag, (guint)ms, FALSE);
+}
+
+// A frame at the display's cadence: GTK 4 has no
+// `requestAnimationFrame`, and a 60 Hz source is what an animation
+// schedules between turns.
+void ui_clock_frame(int64_t tag) { emo_clock_add(tag, 16, TRUE); }
+
+// ---- The window's facts and gestures (step 104) -------------------------
+
+double ui_window_width(void) {
+  return g_window != NULL ? (double)gtk_widget_get_width(g_window) : 0.0;
+}
+
+double ui_window_height(void) {
+  return g_window != NULL ? (double)gtk_widget_get_height(g_window) : 0.0;
+}
+
+// The resize tag the model's `on_resize` named, or -1. GTK 4's window has
+// no size-changed signal, so a tick callback compares the widget's size
+// with the last one it saw and delivers through the same sink a click
+// uses.
+static int64_t g_resize_tag = -1;
+
+static gboolean emo_resize_tick(GtkWidget *widget, GdkFrameClock *clock,
+                                gpointer data) {
+  static int last_w = -1;
+  static int last_h = -1;
+  int w = gtk_widget_get_width(widget);
+  int h = gtk_widget_get_height(widget);
+  if (w != last_w || h != last_h) {
+    last_w = w;
+    last_h = h;
+    if (g_resize_tag >= 0 && g_sink != NULL) {
+      g_sink(g_resize_tag, "", 0, g_sink_data);
+    }
+  }
+  return G_SOURCE_CONTINUE;
+}
+
+void ui_watch_resize(int64_t tag) {
+  g_resize_tag = tag;
+  static gboolean installed = FALSE;
+  if (installed || g_window == NULL) {
+    return;
+  }
+  installed = TRUE;
+  gtk_widget_add_tick_callback(g_window, emo_resize_tick, NULL, NULL);
+}
+
+// The window's wheel (step 104): a scroll controller on the window sees
+// every wheel event with the window point. The backend hit-tests its
+// viewport regions and delivers the pointer itself.
+typedef void (*emo_scroll_fn)(double x, double y, double dx, double dy,
+                              void *userdata);
+static emo_scroll_fn g_scroll = NULL;
+static void *g_scroll_data = NULL;
+
+static gboolean emo_window_scroll(GtkEventControllerScroll *ctrl, double dx,
+                                  double dy, gpointer data) {
+  if (g_scroll != NULL) {
+    double x = 0.0;
+    double y = 0.0;
+    GdkEvent *event = gtk_event_controller_get_current_event(
+        GTK_EVENT_CONTROLLER(ctrl));
+    if (event != NULL) {
+      gdk_event_get_position(event, &x, &y);
+    }
+    g_scroll(x, y, dx, dy, g_scroll_data);
+  }
+  return GDK_EVENT_PROPAGATE;
+}
+
+void ui_watch_scroll(emo_scroll_fn cb, void *data) {
+  g_scroll = cb;
+  g_scroll_data = data;
+  static gboolean installed = FALSE;
+  if (installed || g_window == NULL) {
+    return;
+  }
+  installed = TRUE;
+  GtkEventController *scroll = gtk_event_controller_scroll_new(
+      GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+  g_signal_connect(scroll, "scroll", G_CALLBACK(emo_window_scroll), NULL);
+  gtk_widget_add_controller(g_window, scroll);
+}
+
 // ---- The event loop -----------------------------------------------------
 
 void ui_run(void (*events_cb)(int64_t __p0, const char *__p1, int64_t __p2,
                               void *userdata),
-            void *events_data) {
+            void *events_data,
+            void (*pointer_cb)(int64_t __p0, int64_t __p1, double __p2,
+                               double __p3, double __p4, double __p5,
+                               void *userdata),
+            void *pointer_data) {
   g_sink = events_cb;
   g_sink_data = events_data;
+  g_point = pointer_cb;
+  g_point_data = pointer_data;
   g_loop = g_main_loop_new(NULL, FALSE);
   gtk_window_present(GTK_WINDOW(g_window));
   if (g_autotest_requested) {

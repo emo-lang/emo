@@ -1,0 +1,85 @@
+require "emo/ui"
+require "emo/ui_browser"
+
+// The browser focus golden (step 98): two fields, Tab moves the model's
+// focus, and the page's own focus follows. The stub page records the
+// `focus` call, and `--draw` prints it after the run.
+//
+//   node page.mjs out.js "0^9" --draw   -> the record below
+
+class Tab {
+}
+
+class BackTab {
+}
+
+class Type {
+  def init(text String) {
+    self.text = text
+  }
+
+  def text() String {
+    return self.text
+  }
+}
+
+class Model {
+  def init(focus String) {
+    self.focus = focus
+  }
+
+  def focus() String {
+    return self.focus
+  }
+}
+
+def update(msg Block, m Model) Model {
+  if msg.is(Tab) {
+    const next = Model.new(focus: ui.next_focus(["a", "b"], m.focus()))
+    println("focus ${next.focus()}")
+    return next
+  }
+  if msg.is(BackTab) {
+    const next = Model.new(focus: ui.prev_focus(["a", "b"], m.focus()))
+    println("focus ${next.focus()}")
+    return next
+  }
+  return m
+}
+
+def message(t String, k Int64) Block {
+  if k == ui.key_tab() {
+    return Tab.new()
+  }
+  if k == ui.key_shift_tab() {
+    return BackTab.new()
+  }
+  return Type.new(text: t)
+}
+
+def field(tag Int64, on Bool, value String) ui.Node {
+  const style = ui.style().with_width(40.0)
+  if on {
+    return ui.focused_input(value, tag, 0 - 1, style)
+  }
+  return ui.text_input(value, tag, style)
+}
+
+def view(reg ui.Registry, m Model) ui.Node {
+  const a = reg.on_input("a", -> (t String, k Int64) {
+    return message(t, k)
+  })
+  const b = reg.on_input("b", -> (t String, k Int64) {
+    return message(t, k)
+  })
+  return ui.column([
+    field(a, m.focus() == "a", "alpha"),
+    field(b, m.focus() == "b", "beta")
+  ], ui.style())
+}
+
+def main() {
+  ui.run(view, update, Model.new(focus: "a"), ui_browser.backend("focus"))
+}
+
+main()

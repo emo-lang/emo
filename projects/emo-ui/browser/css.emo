@@ -29,6 +29,55 @@ def px(v Float64) String {
   return v.to_string() + "px"
 }
 
+// A packed colour as a CSS `rgba(...)` value: the scene's own word
+// (`Color.to_int`), alpha in the top byte, destructured to the four
+// channels CSS reads. The SSR backend writes the identical value, so one
+// styled tree paints the same on both Web paths.
+def rgba_value(w Int64) String {
+  const a = (w >> 24) & 255
+  const r = (w >> 16) & 255
+  const g = (w >> 8) & 255
+  const b = w & 255
+  return "rgba(" + r.to_string() + ", " + g.to_string() + ", "
+    + b.to_string() + ", " + a.to_string() + ")"
+}
+
+// The look's declarations, after the layout's: ink, fill, type, border.
+// An unset field pushes nothing, so an unstyled node's rule is the one
+// from before step 100.
+def push_look(out ArrayBuilder, s ui.Style) Void {
+  case s.color() {
+    (R.ok, w) then { out.push(("color", rgba_value(w))) }
+    (R.error, _) then { }
+  }
+  case s.fill() {
+    (R.ok, w) then { out.push(("background-color", rgba_value(w))) }
+    (R.error, _) then { }
+  }
+  if s.font() != "" {
+    out.push(("font-family", s.font()))
+  }
+  case s.size() {
+    (R.ok, v) then { out.push(("font-size", px(v))) }
+    (R.error, _) then { }
+  }
+  case s.weight() {
+    ui.Weight.bold then { out.push(("font-weight", "bold")) }
+    ui.Weight.regular then { }
+  }
+  case s.border() {
+    (R.ok, w) then {
+      var colour = "currentColor"
+      case s.border_color() {
+        (R.ok, c) then { colour = rgba_value(c) }
+        (R.error, _) then { }
+      }
+      out.push(("border", px(w) + " solid " + colour))
+    }
+    (R.error, _) then { }
+  }
+}
+
 // The mount point's own reset: the three rules the SSR page emits as
 // `*` and `body`, applied to the one element the backend is given. A
 // page that supplies `#emo-root` inside a styled body still owns its
@@ -57,7 +106,25 @@ def declarations(kind String, s ui.Style) Array[(String, String)] {
   if kind == "scroll" {
     out.push(("display", "flex"))
     out.push(("flex-direction", "column"))
-    out.push(("overflow", "auto"))
+    // The offset is the model's (step 104): the page does not scroll
+    // itself, so there is one owner and the app can persist it.
+    out.push(("overflow", "hidden"))
+  }
+  // An overlay stacks its children in one grid cell: every child sits at
+  // the same origin, so the later ones paint over the earlier (step 101).
+  if kind == "overlay" {
+    out.push(("display", "grid"))
+    out.push(("grid-template-areas", "\"overlay\""))
+  }
+  // A split is two children on one axis; the SSR rule gives the shares
+  // their basis, and here the flex direction is the axis (step 101).
+  if kind == "split-h" {
+    out.push(("display", "flex"))
+    out.push(("flex-direction", "row"))
+  }
+  if kind == "split-v" {
+    out.push(("display", "flex"))
+    out.push(("flex-direction", "column"))
   }
   if kind == "text" {
     out.push(("display", "inline"))
@@ -74,6 +141,9 @@ def declarations(kind String, s ui.Style) Array[(String, String)] {
   if kind == "spacer" {
     out.push(("display", "block"))
   }
+  if kind == "canvas" {
+    out.push(("display", "block"))
+  }
   out.push(("padding", px(s.padding())))
   out.push(("gap", px(s.gap())))
   out.push(("align-items", align_css(s.align())))
@@ -84,6 +154,39 @@ def declarations(kind String, s ui.Style) Array[(String, String)] {
   }
   case s.height() {
     (R.ok, v) then { out.push(("height", px(v))) }
+    (R.error, _) then { }
+  }
+  push_look(out, s)
+  // The wrap mode (step 105): a `no_wrap` run emits nothing, so every
+  // pre-step-105 rule is byte-identical.
+  case s.wrap() {
+    ui.Wrap.no_wrap then { }
+    ui.Wrap.words then { out.push(("white-space", "pre-wrap")) }
+    ui.Wrap.ellipsis then {
+      out.push(("white-space", "nowrap"))
+      out.push(("overflow", "hidden"))
+      out.push(("text-overflow", "ellipsis"))
+    }
+  }
+  // The paint facts (step 106): radius, opacity and visibility, each only
+  // when it says something, so an unstyled rule is byte-unchanged.
+  if s.radius() != 0.0 {
+    out.push(("border-radius", px(s.radius())))
+  }
+  if s.opacity() != 1.0 {
+    out.push(("opacity", s.opacity().to_string()))
+  }
+  if !s.visible() {
+    out.push(("visibility", "hidden"))
+  }
+  // A floated child is out of the flow at its point (step 106).
+  case s.float() {
+    (R.ok, p) then {
+      const (fx, fy) = p
+      out.push(("position", "absolute"))
+      out.push(("left", px(fx)))
+      out.push(("top", px(fy)))
+    }
     (R.error, _) then { }
   }
   return out.to_array()

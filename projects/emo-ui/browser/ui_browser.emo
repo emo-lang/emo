@@ -47,6 +47,59 @@ def has(ds Array[(String, String)], name String) Bool {
 // containers. A leaf's element holds its text and nothing below it.
 def carries(n ui.Node) Bool {
   return n.is(ui.Column) || n.is(ui.Row) || n.is(ui.Scroll)
+    || n.is(ui.Overlay) || n.is(ui.Split)
+}
+
+// The backing store's size, from the style's `(R, Float64)` slot. A
+// canvas without an explicit width or height is 0 — the browser cannot
+// measure a page box for Emo until the typography round's door exists.
+def canvas_px(slot (R, Float64)) Int64 {
+  case slot {
+    (R.ok, v) then { return v.to_int64() }
+    (R.error, _) then { return 0 }
+  }
+}
+
+// The scene's enums as the numbers the browser host speaks: an enum has
+// no marshaled form, and its members are the only thing the painter
+// reads.
+def anchor_code(a ui.scene.Anchor) Int64 {
+  case a {
+    ui.scene.Anchor.start then { return 0 }
+    ui.scene.Anchor.middle then { return 1 }
+    ui.scene.Anchor.end then { return 2 }
+  }
+}
+
+def weight_code(w ui.scene.Weight) Int64 {
+  case w {
+    ui.scene.Weight.regular then { return 0 }
+    ui.scene.Weight.bold then { return 1 }
+  }
+}
+
+// The scene painter over the browser host's canvas calls.
+class DomPainter {
+  def init(h Int64) {
+    self.h = h
+  }
+
+  def rect(x Float64, y Float64, w Float64, h Float64,
+           fill ui.scene.Color) Void {
+    emo.cv_rect(self.h, x, y, w, h, fill.to_int())
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke ui.scene.Color) Void {
+    emo.cv_line(self.h, x1, y1, x2, y2, width, stroke.to_int())
+  }
+
+  def text(x Float64, y Float64, body String, size Float64,
+           anchor ui.scene.Anchor, weight ui.scene.Weight,
+           fill ui.scene.Color) Void {
+    emo.cv_text(self.h, x, y, body, size, anchor_code(anchor),
+      weight_code(weight), fill.to_int())
+  }
 }
 
 // The sink before `mount`. A backend is built before the loop hands it
@@ -63,16 +116,28 @@ def unmounted() ui.Events {
   return Unmounted.new()
 }
 
+class UnmountedPointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+  }
+}
+
+def unmounted_pointer() ui.Pointer {
+  return UnmountedPointer.new()
+}
+
 class Dom {
   def init(title String) {
     self.title = title
     self.sink = Box.new(unmounted())
+    self.pointer_sink = Box.new(unmounted_pointer())
     self.root = Box.new(0)
     self.top = Box.new(0)
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.sink.replace(events)
+    self.pointer_sink.replace(pointer)
     const point = emo.dom_root()
     self.root.replace(point)
     emo.dom_title(self.title)
@@ -83,6 +148,10 @@ class Dom {
     }
     emo.dom_sink() -> (tag Int64, text String, key Int64) {
       self.sink.read().deliver(tag, text, key)
+    }
+    emo.dom_point_sink() -> (tag Int64, code Int64, x Float64, y Float64,
+                             dx Float64, dy Float64) {
+      self.pointer_sink.read().point(tag, code, x, y, dx, dy)
     }
     const top = self.build(root)
     emo.dom_append(point, top)
@@ -109,6 +178,7 @@ class Dom {
   def update(el Int64, p ui.Patch) {
     const n = p.node()
     self.paint(el, n)
+    self.focus_field(el, n, p.old())
     const before = p.old()
     case before {
       (R.error, _) then { }
@@ -209,6 +279,21 @@ class Dom {
         }
       }
     }
+    // A canvas's listeners carry the tag they were given, so a changed
+    // tag is a new element, as a changed button's is.
+    if n.is(ui.Canvas) {
+      const before = p.old()
+      case before {
+        (R.error, _) then { }
+        (R.ok, was_node) then {
+          if was_node.is(ui.Canvas) {
+            if was_node.event() != n.event() {
+              return false
+            }
+          }
+        }
+      }
+    }
     return true
   }
 
@@ -261,6 +346,20 @@ class Dom {
     if n.is(ui.Scroll) {
       return "scroll"
     }
+    if n.is(ui.Overlay) {
+      return "overlay"
+    }
+    if n.is(ui.Split) {
+      // The two split kinds differ only by their axis; the CSS base rule
+      // is the one place the direction lives (step 101).
+      if n.axis() == ui.SplitAxis.horizontal {
+        return "split-h"
+      }
+      return "split-v"
+    }
+    if n.is(ui.Canvas) {
+      return "canvas"
+    }
     // An unknown node class is a broken contract, not data: a renderer
     // that does not know a node cannot guess an element for it.
     raise Exception.new(message:
@@ -304,7 +403,58 @@ class Dom {
       emo.dom_set_prop(h, "src", n.src())
       emo.dom_set_prop(h, "alt", "")
     }
+    if n.is(ui.Scroll) {
+      // The page does not scroll itself (step 104); the model's offset is
+      // the position, applied through the element's own scroll box.
+      case n.offset() {
+        (R.ok, p) then {
+          const (x, y) = p
+          emo.dom_set_prop(h, "scrollLeft", x.to_string())
+          emo.dom_set_prop(h, "scrollTop", y.to_string())
+        }
+        (R.error, _) then { }
+      }
+    }
+    if n.is(ui.Canvas) {
+      // The backing store is the style's own size: coordinates and
+      // pixels agree, and a browser canvas without them draws nothing
+      // (the measurement door is step 99's).
+      emo.dom_set_prop(h, "width", canvas_px(n.style().width()).to_string())
+      emo.dom_set_prop(h, "height", canvas_px(n.style().height()).to_string())
+      emo.cv_clear(h)
+      const painter = DomPainter.new(h: h)
+      ui.scene.paint(n.ops(), painter)
+    }
     apply_styles(h, self.kind_of(n), n.style())
+  }
+
+  // The field's focus and caret (step 98), applied only when they
+  // changed: a kept field's typing is never reset, and a page's focus
+  // is not fought on the next frame. A new element applies both.
+  def focus_field(el Int64, n ui.Node, old (R, ui.Node)) {
+    if n.is(ui.TextInput) {
+      var focus = n.focused()
+      var caret = n.caret()
+      case old {
+        (R.error, _) then { }
+        (R.ok, was) then {
+          if was.is(ui.TextInput) {
+            if was.focused() {
+              focus = false
+            }
+            if was.caret() == caret {
+              caret = 0 - 1
+            }
+          }
+        }
+      }
+      if focus {
+        emo.dom_focus(el)
+      }
+      if caret >= 0 {
+        emo.dom_set_selection(el, caret)
+      }
+    }
   }
 
   // A node's element with everything below it: a first render's whole
@@ -312,6 +462,9 @@ class Dom {
   def build(n ui.Node) Int64 {
     const h = self.make(n)
     self.paint(h, n)
+    // The element is focused only once it is in the document; the host
+    // defers the call a turn for exactly that reason.
+    self.focus_field(h, n, (R.error, n))
     if n.is(ui.Button) {
       emo.dom_connect(h, "click", n.event())
     }
@@ -321,13 +474,41 @@ class Dom {
         emo.dom_connect(h, "keydown", n.event())
       }
     }
+    if n.is(ui.Canvas) {
+      if n.event() >= 0 {
+        emo.dom_connect_point(h, n.event())
+      }
+    }
+    // A viewport's wheel is the model's offset (step 104): the same
+    // pointer channel a canvas uses, on the viewport's own tag.
+    if n.is(ui.Scroll) {
+      if n.event() >= 0 {
+        emo.dom_connect_point(h, n.event())
+      }
+    }
     if carries(n) {
       const kids = n.children()
       for var i = 0; i < kids.length(); i = i + 1 {
-        emo.dom_append(h, self.build(kids[i]))
+        const kh = self.build(kids[i])
+        if n.is(ui.Split) {
+          self.split_basis(kh, n.ratio(), i)
+        }
+        emo.dom_append(h, kh)
       }
     }
     return h
+  }
+
+  // A split's two children take the ratio's share and the rest as their
+  // flex basis, so the browser's own flex engine divides the axis (step
+  // 101). The first child gets the ratio, the second the remainder.
+  def split_basis(kh Int64, ratio Float64, i Int64) {
+    var share = ratio
+    if i > 0 {
+      share = 1.0 - ratio
+    }
+    emo.dom_set_style(kh, "flex-basis", (share * 100.0).to_string() + "%")
+    emo.dom_set_style(kh, "flex-shrink", "0")
   }
 
   // The element a node is: a span for a text, the control itself for a
@@ -345,11 +526,21 @@ class Dom {
     if n.is(ui.Image) {
       return emo.dom_element("img")
     }
+    if n.is(ui.Canvas) {
+      return emo.dom_element("canvas")
+    }
     if n.is(ui.Spacer) || carries(n) {
       return emo.dom_element("div")
     }
     raise Exception.new(message:
       "ui_browser: this renderer does not know the node class")
+  }
+
+  // The page's window facts (step 104): the CSS viewport and the
+  // compositor's scale, read from the host.
+  def window() ui.Window {
+    const (w, h) = emo.dom_viewport()
+    return ui.Window.new(width: w, height: h, scale: emo.dom_scale())
   }
 
   def run() {
@@ -358,4 +549,43 @@ class Dom {
 
 def backend(title String) ui.Backend {
   return Dom.new(title: title)
+}
+
+// A stateless screen over the same host calls: an entry that keeps only
+// the `ui.Backend` it was handed can still read the window by holding
+// this value.
+class BrowserScreen {
+  def window() ui.Window {
+    const (w, h) = emo.dom_viewport()
+    return ui.Window.new(width: w, height: h, scale: emo.dom_scale())
+  }
+}
+
+def screen() ui.Screen {
+  return BrowserScreen.new()
+}
+
+// The backend's clock (step 99): the page's own timers and frames. Every
+// delivery goes through the loop's sink; `schedule` replaces the set, so
+// a subscription the model drops stops.
+class DomClock {
+  def schedule(subs Array[ui.Sub], events ui.Events) Void {
+    emo.clock_clear()
+    emo.dom_watch_resize(0 - 1)
+    for var i = 0; i < subs.length(); i = i + 1 {
+      const s = subs[i]
+      case s.kind() {
+        ui.SubKind.timer then { emo.clock_timer(s.tag(), s.ms()) }
+        ui.SubKind.once then { emo.clock_after(s.tag(), s.ms()) }
+        ui.SubKind.frame then { emo.clock_frame(s.tag()) }
+        ui.SubKind.channel then { }
+        // The page's own resize event delivers this tag.
+        ui.SubKind.resize then { emo.dom_watch_resize(s.tag()) }
+      }
+    }
+  }
+}
+
+def clock() ui.Effects {
+  return DomClock.new()
 }

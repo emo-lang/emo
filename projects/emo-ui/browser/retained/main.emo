@@ -75,7 +75,7 @@ def main() {
   const lines = Box.new([])
   const seen = Box.new([])
   const first = col([k("a", t("a")), k("b", t("b"))])
-  be.mount(first, ui.debug.unmounted())
+  be.mount(first, ui.debug.unmounted(), ui.debug.unmounted_pointer())
   const held = Box.new(first)
   lines.replace(lines.read().append("mount\n"))
   read_page(first, [], lines, seen)

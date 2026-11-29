@@ -46,13 +46,13 @@ interface Events {
 
 **键盘与焦点。** *键的那一半已于同日落地(2026-11-28，`feat/emo-ui`)：事件是 `deliver(tag, text, key)`，一个字段用 `on_input` 登记一个 tag 同时收文本与键，后端把 toolkit 不消费的键——拥有字段处 Enter,GTK 与 DOM 加 Escape——投到焦点字段的 tag 上。焦点本身保持 toolkit 内部，已决定：路由键需要焦点控件，而 toolkit 本来就知道;焦点**模型**——事件、转向、应用看得见的插入点、核心里的 Tab 遍历——是下一个输入模型轮，在它落地之前，应用依旧问不出哪个控件握着键盘。*经由核心接缝的其余部分，后端能递交的事件只有按钮的点击——保留控件的三个后端接的恰恰只有这一个(`projects/emo-ui/macos/shim.m`、`projects/emo-ui/gtk/shim.c`、`projects/emo-ui/browser/ui_browser.emo` 的 `dom_connect`)——终端上则是一份脚本化的列表。真实的按键和真实的指针位置，只在桌面项目自己解码它们的地方才到达，也就是帧缓冲的 seat 和 Wayland 客户端的 `LiveInput`，并经 raw loop 以整数交给 `update`，由应用自己去解释。核心里没有焦点：没有被聚焦的节点，没有焦点顺序，没有 Tab 遍历，应用也没法问哪个控件正握着键盘。
 
-**指针与滚动。** 核心没有任何一种指针事件——移动、拖拽、滚轮、悬停、右键菜单都没有;指针能到达应用的地方，它也只是落在某个 `Button` 矩形上的一次点击(`projects/emo-desktop/fb/ui_fb.emo` 的命中表)。`Scroll` 不是视口：在帧缓冲上它「measures and places exactly like a column」——量出来、放下去都和 column 一模一样(`ui_fb.emo`)，终端那边的 `projects/emo-ui/tui/ui_tui.emo` 则说它「not yet a viewport with an offset」;在原生后端上它是定高的 column，只有 Web 两端会滚动它，靠的是 CSS 的 `overflow: auto`——而且不会告诉应用，因为滚动偏移正是这条接缝带不了的事件。
+**指针与滚动。** *指针那一半已于 2026-11-28 落地(step 97)：`Pointer.point(tag, kind, x, y, dx, dy, mods)`，坐标局部于 canvas 的帧，悬停、拖拽、滚轮俱全。滚动那一半已于 2026-11-29 落地(step 104)：`Scroll` 带指针事件 tag(`scrolled_event`)，`scroll_by`/`scroll_clamp` 移动并夹紧模型的偏移，Web 两端不再自己滚动而是按偏移绘制，每个后端都按视口的帧对滚轮做命中测试。这里剩下的只有右键菜单。*
 
-**窗口事件。** 核心自己没有窗口。窗口是后端的，每个原生后端一个(`shim.m` 与 `shim.c` 各自只持有一个窗口)，尺寸是一个参数：`backend(title, width, height, script)`，而「reading the screen size and reflowing on resize is not wired yet」——读取屏幕尺寸、在缩放时重排，还没有接(`projects/emo-ui/docs/ui_macos.md`)。没有缩放事件，也没有缩放系数。
+**窗口事件。** *已于 2026-11-29 落地(step 104)。* 窗口是可读的 `ui.Window`(宽、高、scale)，后端经结构化的 `Screen` 回答;resize 是 `on_resize` 订阅，经同一个 `Events` sink 递交，于是 `update` 重读事实并重排;原生与 Web 后端报告实时尺寸。剩下的：某个 toolkit 不宣告的 scale 变化，要等到下一次递交才被读到。
 
 ## 2. 组件词表
 
-八个节点就是全部可移植词表。缺的是复杂应用赖以构成的控件——开关、复选框、单选组、滑块、下拉、列表、表格、标签页、菜单、对话框、进度指示、提示——以及组织屏幕的容器：没有东西能层叠或覆盖，没有东西能放到显式的位置上，没有分隔线，也没有多行文本。
+八个节点曾是全部可移植词表。*容器已于 step 101 落地：* `overlay` 在同一帧里叠放子节点、`split` 按比例划分一个轴且分隔条可拖拽、`Scroll` 带一个偏移因而成为真正的视口(在每个后端都裁剪到帧内)。*显式坐标已于 2026-11-29 落地(step 106)：*`with_float(x, y)` 在每个后端上把子节点移出容器的流、放到那个点。仍然缺的是分隔线与多行文本。
 
 在原生后端上词表还要更薄。`ui_macos.emo` 的 `make` 给 `Button` 造按钮，给其余一切造标签，于是 `Text`、`TextInput`、`Image`、`Spacer` 全是标签——`Image` 显示的是它的 `src` 字符串。只有 Web 两端能显示图片。
 
@@ -60,15 +60,13 @@ interface Events {
 
 ## 3. 样式与排版
 
-`Style` 只有布局，别无其他。没有颜色、字体、字号、字重、边框、圆角、可见性、不透明度，于是没有主题，也没有深色模式：调色板只存在于金属桌面的皮肤层(`projects/emo-desktop`，M30–M31)，可移植核心从没见过它。
+*颜色、排版与边框已落地——step 100，2026-11-29。* `Style` 带一个 `Look` 值：ink 与 fill(打包 RGBA word，放在 `(R, Int64)` 里)、一个字体族、可选字号、`regular`/`bold` 字重，以及一个边框宽度与颜色，各由一个 `with_*` 拷贝设置。每个后端绘制其平台能兑现的部分——Web 后端发出 CSS，终端发出 truecolor SGR，AppKit 与 GTK 用各自工具包的——而 `ui.text_width` 按字号测量一段文本，于是盒子随排版撑宽。style 语料(`projects/emo-ui/style_corpus/`)在解释器与全部五个编译 target 上逐字节一致。
 
-文本只有一行。核心和所有托管后端里都没有折行、选区、剪贴板和输入法;金属桌面长出的剪贴板是它自己的(`projects/emo-desktop/docs/TASKS.md`，M34)。字体只以帧缓冲的 `raster.Strike` 和浏览器根元素的 `system-ui` 两种形态存在。
-
-布局没有层叠、没有绝对定位、没有溢出规则、没有最小或最大尺寸，原生后端按每字符八个 point 估算文本宽度(`projects/emo-ui/macos/box.emo`，GTK 包里是同一份)。同一个样式数字并不是同一个长度：`box.emo` 以 point 量它，`ui_tui` 以字符格，`projects/emo-ui/browser/css.emo` 以 CSS 像素。评估文档在这里不许诺任何事：「no layout parity guarantee」——不保证布局一致——就在它列出的 v1 不提供的东西之中([`emo-ui.md`](emo-ui.md)，Risks)。
+它没有关掉什么：*主题与绘制事实已于 2026-11-29 落地(step 106)：*`Theme` 是 `with_theme` 合并一次的值，`radius`、`opacity`、`visible` 与 `float` 骑在 `Style` 上。*折行已于 2026-11-29 落地(step 105)：*`Wrap`(`no_wrap`/`words`/`ellipsis`)骑在 `Style` 上，`ui.paragraph` 是 words 形态，每个后端用自己的布局执行它。*仍然开着：*选区、剪贴板和输入法，核心与任何托管后端里都还没有;金属桌面长出的剪贴板是它自己的(`projects/emo-desktop/docs/TASKS.md`，M34)。字体是工具包解析的字体族名，不是核心加载的字体文件——帧缓冲的 `raster.Strike` 仍是它自己的。布局没有层叠、没有绝对定位、没有溢出规则、没有最小或最大尺寸，文本测量是 `0.6 × size` 的估算而不是真实度量：原生盒模型与 `ui.text_width` 在这个估算上一致，平台精确的度量是后端会提供的 `Meter`。同一个样式数字仍不是同一个长度：`box.emo` 以 point 量它，`ui_tui` 以字符格，`projects/emo-ui/browser/css.emo` 以 CSS 像素。评估文档在这里不许诺任何事：「no layout parity guarantee」——不保证布局一致——就在它列出的 v1 不提供的东西之中([`emo-ui.md`](emo-ui.md)，Risks)。
 
 ## 4. 应用架构
 
-**副作用与异步工作。** `update` 和 `view` 是纯的，而一个事件期间不允许发生别的事：定时器、网络应答、文件读取、来自另一个进程的消息，都没有被建模成进入树的方式。评估文档在「Two event loops」之下点出了原因——工具包的循环阻塞在 `ui_run()` 里，而 Emo 的调度器并不拥有那个线程([`emo-ui.md`](emo-ui.md)，Layer 5)——它今天和当时一样开放。
+**副作用与异步工作。** *clock 已落地——step 99，2026-11-29。* 订阅是值——`timer`、`once`、`frame` 或 `channel`，各自带一个 registry tag 与周期——循环在每次投递后把当前集合交给后端的 `Clock`。tag 是应用自己的消息，经与点击相同的 sink 到达，`update` 从不改动。`run_subs`/`run_subs_raw` 在不动 `run` 的前提下加上 `subs` 函数与 clock;`ManualClock` 不靠墙钟就能步进一个测试或语料。浏览器用 `setInterval`/`setTimeout` 与 `requestAnimationFrame`，AppKit 用 `NSTimer`，GTK 用 `g_timeout` source。评估文档点出的那个原因——`ui_run()` 所阻塞的线程归工具包所有——正是 clock 属于后端而非调度器的理由：一次来自别的线程的投递，需要把 sink 跨线程编组。它没有关掉什么：`channel` 有种类与投递但没有传输(浏览器 host 的网络调用是后面的一级)，Emo 自己的进程调度器仍不由工具包循环驱动，而且 clock 不是时间轮——订阅集合整体替换，对模型自己的集合是对的，对成千上万个独立定时器则浪费。
 
 **从错误中恢复。**「A raise cannot be caught — Emo has no catch construct」——raise 接不住，Emo 没有 catch 构造([`intro/syntax.md`](intro/syntax.md));未处理的错误会结束它所在的那个进程([`intro/concurrency.md`](intro/concurrency.md))。事件循环跑在一个进程里，所以一个事件处理器里的异常会结束整个应用。语言提供的隔离单元是进程，而由许多进程搭成的 UI，恰恰是双事件循环那个问题尚未回答的东西。
 
@@ -120,4 +118,10 @@ EmoUI 抵达 macOS、经 GTK 4 与经 Wayland 的 Linux、浏览器、终端和 
 
 **已决定并落地，2026-11-28(`feat/emo-ui`)。** 事件是 `deliver(tag, text, key)`——单方法，载荷以方法自己的编组参数穿过，因为 C→Emo 回调契约只认单方法接口，而 `String` 与 `Int64` 都在它的编组层里。带值的消息是应用自己的类，由 registry 按名字存下的工厂构造(`on_input`——一个字段一个 tag，收文本也收键)，「每个值一个 tag」的限制在同一轮里了结。握着可编辑控件的后端，以「kept 字段只在模型的值不同时才写回」在多次渲染之间保住按键，并把 toolkit 不消费的键投到焦点字段的 tag 上。决定消息形状的是语言的两个事实：`is()` 对枚举成员直接 raise，所以带一份载荷的循环，每条消息都是类实例(无字段的类照样去重——类实例的相等是结构相等);raw 循环拒绝任何一种载荷，因为它的消息就是 tag 本身。形状记在 [`emo-ui.md`](emo-ui.md) Layer 5。
 
-这份决定带走的是文本与键。之后，按依赖允许的顺序：焦点模型(事件、转向、插入点——键的路由已经骑着 toolkit 的);指针、滚动、缩放;一个说得出颜色的 `Style`;副作用模型，连同一直是它一部分的双事件循环问题;然后才是更宽的组件词表——控件要等输入和样式能服务它们之后，才变得便宜。
+**副作用已落地，2026-11-29(M45，step 99)。** 订阅是值——`timer`、`once`、`frame`、`channel`——带一个 registry tag 与周期;后端的 `Clock.schedule(subs, events)` 在每次投递后整体替换活动集合，所以模型不再命名的订阅会停。tag 是应用自己的消息，经与点击相同的 sink 投递;`run_subs`/`run_subs_raw` 加上 `subs` 函数与 clock 而不改 `run`，`ManualClock` 不靠墙钟就能步进一个语料。effects 语料(`projects/emo-ui/effects_corpus/`)在解释器与全部五个编译 target 上逐字节一致;浏览器金标经存根页面钉住 `setInterval`、`setTimeout` 与 `requestAnimationFrame`;macOS 与 GTK 的关口各自在真实 toolkit 的循环里跑一次 one-shot。它没有关掉什么：`channel` 种类还没有传输(浏览器 host 至今没有网络调用)，Emo 的进程调度器仍住在工具包的线程上，而且没有时间轮——集合整体替换，适合模型自己的订阅，不适合成千上万个独立定时器。
+
+这份决定带走的是文本与键。之后，按依赖允许的顺序：焦点模型(事件、转向、插入点——键的路由已经骑着 toolkit 的);指针、滚动、缩放;一个说得出颜色的 `Style`;副作用模型(已落地，step 99)，连同一直是它一部分的双事件循环问题;然后才是更宽的组件词表——控件要等输入和样式能服务它们之后，才变得便宜。
+
+**布局容器已于 2026-11-29 落地(M45，step 101)。** 三个节点扩展了两个轴的布局：`overlay` 按绘制顺序把子节点叠在同一帧里，`split` 按比例划分一个轴、分隔条的 tag 可被拖拽调整，`Scroll` 带一个 `(R, (Float64, Float64))` 偏移因而成为真正的视口——内容放在偏移处，并在每个会绘制的后端上裁剪到帧内。偏移是模型的，和 focus 一样，所以滚动位置是应用拥有的值。layout 语料(`projects/emo-ui/layout_corpus/`)在解释器与全部五个编译 target 上逐字节一致;终端的 `layout/` 金标固定三个放置与视口的裁剪。它没有关掉什么：把元素放到显式坐标(overlay 共享父帧，不会把子节点漂到任意位置)、分隔线，以及控件词表——开关、复选框、下拉、表格、菜单、对话框——那是 step 102。
+
+**控件词表已于 2026-11-29 落地(M45，step 102)。** 复杂界面赖以构成的控件是核心包里 `widgets` 模块的可组合函数——`checkbox`、`tabs`/`tab`、`slider`、`separator`、`dropdown`、`menu`、`tooltip`、`table` 与 `dialog`——每个都是纯 `(state) -> Node`，用树里已有的原语搭出来。都不是新节点类：checkbox 是一行「方块 + 标签」，dropdown 是一个 overlay，dialog 是 overlay 里的遮罩与面板。因此每个控件在每个后端上都直接可用，没有后端学新节点。状态归模型(与 focus、滚动偏移一样)，事件是 `view` 已拿到的 registry tag，所以词表不新增 sink、不新增载荷。widget 语料(`projects/emo-ui/widgets_corpus/`)经 debug 后端渲染每个控件，在解释器与全部五个编译 target 上逐字节一致，且不打印 `Unknown`。它没有关掉什么：原生控件的平台保真度(这里的 checkbox 是两个原语，不是 `NSButton` 的方块)、真正回收行的虚拟化表格、单选组与进度指示、下拉菜单的键盘操作(焦点模型归应用驱动)，以及把元素放到显式坐标。

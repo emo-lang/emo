@@ -1,0 +1,42 @@
+require "emo/ui"
+
+// The style corpus (step 100): one tree that sets every look field — ink,
+// fill, font, size, weight, border and border colour — plus a style that
+// leaves them all unset, so the debug form's fragment is pinned for a set
+// field and its absence for an unset one. `debug.brief` appends only what
+// is set, so the first line is the pre-step-100 shape and the rest carry
+// the fragment; the bytes are the interpreter's on every target.
+//
+//   emo run main.emo   -> the lines below
+
+def view(reg ui.Registry, m Int64) ui.Node {
+  const inked = ui.style().with_color(0xFF3366CC)
+  const filled = ui.style().with_fill(0xFFEEEEEE)
+  const typed = ui.style().with_font("Inter").with_size(14.0).with_weight(
+    ui.Weight.bold)
+  const framed = ui.style().with_border(1.0).with_border_color(0xFF888888)
+  const base = ui.style()
+  const whole = base.with_color(0xFF112233).with_fill(0xFFDDEEFF).with_font(
+    "Mono").with_size(12.0).with_weight(ui.Weight.bold).with_border(
+    2.0).with_border_color(0xFF445566)
+  return ui.column([
+    ui.text("plain", ui.style()),
+    ui.text("inked", inked),
+    ui.text("filled", filled),
+    ui.text("typed", typed),
+    ui.text("framed", framed),
+    ui.text("whole", whole)
+  ], ui.style().with_gap(2.0))
+}
+
+def update(msg Block, m Int64) Int64 {
+  return m
+}
+
+def main() {
+  const be = ui.debug.Debug.new()
+  ui.run(view, update, 0, be)
+  println(be.log()[0])
+}
+
+main()

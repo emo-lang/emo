@@ -41,6 +41,34 @@
 目录解析为绝对路径——否则相对的 `dist` 参数会从暂存目录内解析，
 必然失败。
 
+## PATH 上只有一个 `emo`，否则整轮运行停下
+
+PATH 上出现两个名为 `emo` 的二进制，是一种静默的失败：`~/.emo` 下的
+发布版盖住了开发安装(或反过来)，它用自己的版本、自己的页面、自己的
+标准库作答，命令看起来就是成功了——只要 `VERSION` 没动，这一对甚至
+打印同一个版本号。所以以 `emo` 这个名字发起的运行会数一数 PATH 能
+解析出几个 `emo`，达到两个及以上时，逐个点名并停在退出码 78
+(EX_CONFIG)，而不是去猜：
+
+```console
+$ emo docs tour
+emo: PATH resolves `emo` to 2 binaries — refusing to guess which one you meant
+  /home/me/.emo/bin/emo  (this one — it would run)
+  /home/me/.local/bin/emo -> /home/me/src/emo/_build/default/src/emo_cli/emo.exe  (shadowed)
+Remove one, or order PATH so the one you mean comes first.
+```
+
+在终端上，首行与真正会执行的那个二进制是红色，每个被遮蔽的是黄色，
+于是那个错的二进制在读路径之前就一眼可见;走管道输出时是纯文本，
+`NO_COLOR` 关掉颜色。(这里用不上 `--no-color`：这道检查早在 Cmdliner
+解析参数之前就跑了。)
+
+这道检查针对的是 PATH 解析，而不是磁盘上有多少份拷贝：按路径调用
+——`_build/default/src/emo_cli/emo.exe`，basename 是 `emo.exe`——永远
+不检查，于是构建规则与测试照旧跑它们自己构建出来的那个二进制。两个
+PATH 条目解析到同一个文件，算作一个二进制;空的 PATH 条目被跳过;
+不是可执行正规文件的 `emo` 不算候选。
+
 ## ocaml target 只需要 OCaml 工具链
 
 自步骤 25(target independence)起，每个 target 的 runtime 都以
@@ -124,7 +152,9 @@ $ emo docs type-system
 分页器，也没有排版。不指定主题时，列出它携带的页面。页面随二进制
 携带的方式与参考页相同：构建时由 `devtools/gen-docs-data.sh` 从
 `docs/intro/*.md` 生成 `(名字, Markdown)` 数据模块。页面只有英文;
-`docs/zh-CN/intro/` 下的中文译本供在仓库里阅读。
+`docs/zh-CN/intro/` 下的中文译本供在仓库里阅读。`just docs-check`(或
+`devtools/check-docs-data.sh`)会把二进制输出的每一页与对应的文件逐字节
+比较，所以生成器或读取端漏掉的页面会直接报错，而不是悄悄少一个主题。
 
 ## 参考
 

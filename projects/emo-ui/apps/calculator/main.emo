@@ -313,11 +313,11 @@ def update(msg Msg, m Model) Model {
 // on the other.
 def keypad() Array[Array[Msg]] {
   return [
-    [Msg.clear, Msg.back, Msg.sign],
-    [Msg.d7, Msg.d8, Msg.d9, Msg.div],
-    [Msg.d4, Msg.d5, Msg.d6, Msg.mul],
-    [Msg.d1, Msg.d2, Msg.d3, Msg.sub],
-    [Msg.d0, Msg.dot, Msg.add, Msg.equals]
+    [Msg.clear, Msg.back, Msg.sign, Msg.div],
+    [Msg.d7, Msg.d8, Msg.d9, Msg.mul],
+    [Msg.d4, Msg.d5, Msg.d6, Msg.sub],
+    [Msg.d1, Msg.d2, Msg.d3, Msg.add],
+    [Msg.d0, Msg.dot, Msg.equals]
   ]
 }
 
@@ -416,12 +416,30 @@ def script_of(labels Array[String]) String {
 
 // ---- the view ----
 
-// Every key asks for an equal share of its row and nothing more. A
-// fixed width is not portable — a `Style` number is a cell on a
-// terminal, a point in a window and a pixel on the web — so the keys
-// grow instead, and because a digit's label and an operator's are one
-// byte each, the four columns come out one width on every backend that
-// measures a label (a browser measures by the font, and does not).
+// The dark calculator look, said once per key kind: the utilities are
+// light with dark ink, the operators orange with white ink, the digits
+// dark with white ink, and every key has rounded corners. Colours are
+// packed RGBA words; the radius is the Web's own and is ignored by the
+// cell grid, as every paint fact is what a platform honors.
+def key_style(msg Msg) ui.Style {
+  const base = ui.style().with_grow(true).with_size(18.0).with_radius(12.0)
+  if msg == Msg.clear || msg == Msg.back || msg == Msg.sign {
+    return base.with_fill(0xFFA5A5A5).with_color(0xFF1C1C1E)
+  }
+  if msg == Msg.add || msg == Msg.sub || msg == Msg.mul || msg == Msg.div || msg == Msg.equals {
+    return base.with_fill(0xFFFF9F0A).with_color(0xFFFFFFFF)
+  }
+  return base.with_fill(0xFF333333).with_color(0xFFFFFFFF)
+}
+
+// The display: a large bold readout, right-aligned by a growing spacer
+// in its row, so the number sits where a calculator's does.
+def display_style() ui.Style {
+  return ui.style().with_color(0xFFFFFFFF).with_size(30.0).with_weight(ui.Weight.bold)
+}
+
+// Every key asks for an equal share of its row and nothing more, so the
+// four columns come out one width on every backend that measures a label.
 // `unit` is the one number an entry chooses for its platform: the gap
 // between keys and the margin around them.
 def view_at(reg ui.Registry, m Model, unit Float64) ui.Node {
@@ -433,19 +451,22 @@ def view_at(reg ui.Registry, m Model, unit Float64) ui.Node {
     const row = ArrayBuilder.new()
     for var c = 0; c < keys[r].length(); c = c + 1 {
       row.push(ui.button(label_of(keys[r][c]), tags[i],
-        ui.style().with_grow(true)))
+        key_style(keys[r][c])))
       i = i + 1
     }
     pad.push(ui.row(row.to_array(), ui.style().with_gap(unit)))
   }
   const body = ArrayBuilder.new()
-  body.push(ui.text(display(m), ui.style()))
+  body.push(ui.row([
+    ui.spacer(ui.style().with_grow(true)),
+    ui.text(display(m), display_style())
+  ], ui.style()))
   const rows = pad.to_array()
   for var r = 0; r < rows.length(); r = r + 1 {
     body.push(rows[r])
   }
   return ui.column(body.to_array(),
-    ui.style().with_padding(unit).with_gap(unit).with_align(ui.Align.stretch))
+    ui.style().with_padding(unit).with_gap(unit).with_align(ui.Align.stretch).with_fill(0xFF1C1C1E).with_radius(18.0))
 }
 
 // The display in cells, which is the terminal's unit and the one a tree

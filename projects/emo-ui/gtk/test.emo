@@ -175,5 +175,39 @@ def slot_checks() {
     "a leaf that paints nothing leaves no frame, and the next one's slot is its own")
 }
 
+// ---- overlay, split and the viewport offset (step 101) ----------------
+
+def layout101_checks() {
+  // An overlay's children share one frame: both leaves start at 0,0.
+  const ov = box.layout_of(ui.fresh(ui.overlay([
+    ui.text("a", ui.style()),
+    ui.text("b", ui.style())
+  ], ui.style())), 100.0, 40.0)
+  check(ov.length() == 2 && ov[0].draw().x() == 0.0
+    && ov[1].draw().x() == 0.0 && ov[0].draw().y() == ov[1].draw().y(),
+    "an overlay's children share one frame")
+
+  // A split at 0.25 puts the first at the left edge and the second at a
+  // quarter of the width.
+  const sp = box.layout_of(ui.fresh(ui.split(ui.text("l", ui.style()),
+    ui.text("r", ui.style()), 0.25, ui.SplitAxis.horizontal, 0 - 1,
+    ui.style())), 100.0, 20.0)
+  check(sp.length() == 2 && sp[0].draw().x() == 0.0
+    && sp[1].draw().x() == 25.0, "a split divides its axis at the ratio")
+
+  // A scrolled viewport shifts its content up by the offset and clips a
+  // child that would sit outside the frame.
+  const sc = box.layout_of(ui.fresh(ui.scrolled([
+    ui.text("top", ui.style()),
+    ui.text("low", ui.style())
+  ], 0.0, 30.0, ui.style().with_height(40.0))), 100.0, 40.0)
+  // "top" at y=0 shifts to -30 and falls outside the frame; "low" at y=20
+  // shifts to -10 and is kept, so the clip leaves the one child visible.
+  check(sc.length() == 1 && sc[0].draw().text() == "low"
+    && sc[0].draw().y() == 0.0 - 10.0,
+    "a viewport shifts its content by the offset and clips the rest")
+}
+
 layout_checks()
 slot_checks()
+layout101_checks()

@@ -176,7 +176,7 @@ container_cc() {
 
 FB=$ROOT/projects/emo-desktop/fb
 sum=$(cat "$ROOT/scripts/stage-registry.sh" \
-  "$UI/package.emo" "$UI/ui.emo" "$UI/debug.emo" \
+  "$UI/package.emo" "$UI/ui.emo" "$UI/scene.emo" "$UI/debug.emo" \
   "$UI/tui/package.emo" "$UI/tui/ui_tui.emo" \
   "$UI/ssr/package.emo" "$UI/ssr/ui_ssr.emo" \
   "$UI/browser/package.emo" "$UI/browser/ui_browser.emo" "$UI/browser/css.emo" \
@@ -316,6 +316,17 @@ if have_node; then
 else
   printf 'skip the page: Node >= 22.13 is missing\n'
 fi
+
+# --- the harmony target -----------------------------------------------------
+
+# The ArkUI page's bundle: the fb calculator compiled for the harmony
+# host — the frame crosses to the page as bytes and the page's taps come
+# back as packed words, so the gate pins the build alone (the device run
+# is stage.sh's and the probe project's story).
+HOUT=$PWD/.emo-build/check/harmony
+mkdir -p "$HOUT"
+build harmony main.emo harmony "$HOUT/out" && rc=0 || rc=$?
+expect 0 "the calculator's harmony bundle builds" "$rc"
 
 # --- the macOS window -----------------------------------------------------
 

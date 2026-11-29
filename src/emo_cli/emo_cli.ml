@@ -246,7 +246,8 @@ let ocaml_target_ok () : bool =
    toolchain; c emits C compiled by the system cc into a standalone
    binary; typescript emits one self-contained .ts file that runs on
    Node; browser emits one .js bundle that runs in a page (the same
-   runtime with the browser host, types stripped by Node). A
+   runtime with the browser host, types stripped by Node) plus an
+   index.html beside it that loads the bundle. A
    `package.emo` is a manifest rather than a program, so it is refused
    like one (66) — `emo emoji build` is what builds a package. *)
 (* The cache key's compiler component: the running executable's own
@@ -366,6 +367,55 @@ let beam_stem_claims_otp_module (stem : string) : bool =
     Emo_tool.run_status ~timeout:Emo_tool.probe_deadline
       (Printf.sprintf "erl -noshell -eval %s" (Filename.quote query))
     = 65
+
+(* The browser target's artifact is a script a page loads, so a build also
+   leaves an index.html beside it that mounts `#emo-root` and pulls in the
+   bundle by its own name — the output opens in a browser without a page
+   written by hand. An index.html that is already there belongs to the
+   author (a styled page, a test harness), so it is kept, not overwritten;
+   the answer says whether one was written. *)
+let write_browser_page ~(out : string) : bool =
+  let page = Filename.concat (Filename.dirname out) "index.html" in
+  if Sys.file_exists page then false
+  else begin
+    let escape s =
+      let b = Buffer.create (String.length s) in
+      String.iter
+        (fun c ->
+          match c with
+          | '&' -> Buffer.add_string b "&amp;"
+          | '<' -> Buffer.add_string b "&lt;"
+          | '>' -> Buffer.add_string b "&gt;"
+          | '"' -> Buffer.add_string b "&quot;"
+          | c -> Buffer.add_char b c)
+        s;
+      Buffer.contents b
+    in
+    let html =
+      String.concat "\n"
+        [
+          "<!doctype html>";
+          "<html lang=\"en\">";
+          "<head>";
+          "  <meta charset=\"utf-8\">";
+          "  <meta name=\"viewport\" content=\"width=device-width, \
+           initial-scale=1\">";
+          "  <title>Emo</title>";
+          "</head>";
+          "<body>";
+          "  <div id=\"emo-root\"></div>";
+          Printf.sprintf "  <script src=\"%s\"></script>"
+            (escape (Filename.basename out));
+          "</body>";
+          "</html>";
+          "";
+        ]
+    in
+    let oc = open_out_bin page in
+    output_string oc html;
+    close_out oc;
+    true
+  end
 
 let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
     ~(cclibs : string list) ~(native : Emo_project.native_inputs)
@@ -574,6 +624,9 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                           (Filename.quote cache_file)
                           (Filename.quote out)));
                   Printf.printf "built %s (cached)\n" out;
+                  if write_browser_page ~out then
+                    Printf.printf "wrote %s\n"
+                      (Filename.concat (Filename.dirname out) "index.html");
                   0
                 end
                 else if not (tool_exists "node") then begin
@@ -615,8 +668,54 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                             (Filename.quote cache_file)
                             (Filename.quote out)));
                     Printf.printf "built %s\n" out;
+                    if write_browser_page ~out then
+                      Printf.printf "wrote %s\n"
+                        (Filename.concat (Filename.dirname out) "index.html");
                     0
                   end
+                end
+            | "harmony" ->
+                (* One bundle for the ArkUI page: the shared runtime core
+                   plus the harmony host, then the program. The bundle
+                   keeps its TypeScript types — the ArkTS runtime
+                   compiles plain .ts — so there is no strip step and no
+                   Node in the build. The artifact lands as one .ts the
+                   page's side imports, its two exports the seam the
+                   page installs itself through. *)
+                let source = Emo_codegen.Ts.emit_harmony program in
+                let digest =
+                  Digest.to_hex
+                    (Digest.string
+                       (Printf.sprintf "harmony|%s|%s" source
+                          Emo_codegen.Ts.ts_harmony_prelude))
+                in
+                let cache_file =
+                  Filename.concat build_dir ("harmony-" ^ digest ^ ".ts")
+                in
+                let out =
+                  if Filename.check_suffix output ".ts" then output
+                  else output ^ ".ts"
+                in
+                if Sys.file_exists cache_file then begin
+                  ignore
+                    (Emo_tool.run_or_warn ~what:"emo build"
+                       (Printf.sprintf "cp %s %s"
+                          (Filename.quote cache_file)
+                          (Filename.quote out)));
+                  Printf.printf "built %s (cached)\n" out;
+                  0
+                end
+                else begin
+                  let oc = open_out_bin cache_file in
+                  output_string oc source;
+                  close_out oc;
+                  ignore
+                    (Emo_tool.run_or_warn ~what:"emo build"
+                       (Printf.sprintf "cp %s %s"
+                          (Filename.quote cache_file)
+                          (Filename.quote out)));
+                  Printf.printf "built %s\n" out;
+                  0
                 end
             | "c" ->
                 (* Emit one main.c plus the Emo runtime sources, compile
@@ -1111,7 +1210,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                 prerr_endline
                   (Printf.sprintf
                      "emo build: unknown target `%s` (ocaml, c, typescript, \
-                      browser, wasm, beam, riscv64)"
+                      browser, harmony, wasm, beam, riscv64)"
                      other);
                 65
           with
@@ -1171,8 +1270,8 @@ let build =
       value & opt string "c"
       & info [ "target" ] ~docv:"TARGET"
           ~doc:
-            "The compilation target: c, ocaml, typescript, browser, wasm, \
-             beam, or riscv64.")
+            "The compilation target: c, ocaml, typescript, browser, harmony, \
+             wasm, beam, or riscv64.")
   in
   let profile =
     Arg.(
@@ -2852,6 +2951,16 @@ let doctor ~(emit : string -> unit) : int =
     line "browser:" warn_text;
     detail
       "the browser target needs Node >= 22.13 (module.stripTypeScriptTypes)");
+  (* The harmony build needs no tool outside the compiler — the bundle
+     keeps its TypeScript and the ArkTS runtime compiles it — so the
+     line probes for hvigorw, the packaging half, and calls the target
+     ok on its absence with the detail naming what misses. *)
+  if tool_exists "hvigorw" then line "harmony:" ok_text
+  else (
+    line "harmony:" warn_text;
+    detail
+      "the harmony build needs no extra tool; packaging and running need \
+       DevEco Studio's hvigorw (not on PATH)");
   if tool_exists "erlc" then line "beam:" ok_text
   else (
     line "beam:" warn_text;
@@ -2990,7 +3099,8 @@ let scaffold ~(path : string) : int =
   // This package's own version: exact major.minor.patch.
   version = "0.1.0"
   // The backends this package runs and builds on. Known targets:
-  // "ocaml", "c", "wasm", "typescript", "browser", "beam", "riscv64".
+  // "ocaml", "c", "wasm", "typescript", "browser", "harmony", "beam",
+  // "riscv64".
   targets = ["ocaml", "c"]
   // Optional: system libraries the c target links, as bare names.
   // link = ["sqlite3"]
@@ -3098,7 +3208,10 @@ let man_cmd =
 (* `emo docs`: the language's introduction pages, carried by the binary
    the same way the manual's pages are. They pass through as the
    markdown they are written in — the reader is an AI harness, which
-   reads markdown and pipes — so there is no renderer here. *)
+   reads markdown and pipes — so there is no renderer here. Re-exported
+   so a test can read a page without the CLI. *)
+module Docs = Emo_docs
+
 let docs_cmd =
   let topic =
     Arg.(
@@ -3166,7 +3279,8 @@ let scaffold_package ~(name : string) ~(path : string) : int =
   // existing version is rejected — bump it before re-publishing.
   version = "0.1.0"
   // The backends this package runs and builds on. Known targets:
-  // "ocaml", "c", "wasm", "typescript", "browser", "beam", "riscv64".
+  // "ocaml", "c", "wasm", "typescript", "browser", "harmony", "beam",
+  // "riscv64".
   targets = ["ocaml", "c"]
   // Optional: system libraries the c target links, as bare names.
   // link = ["sqlite3"]
@@ -3807,11 +3921,112 @@ let cmd =
       version_cmd;
     ]
 
+(* ---- the PATH guard: one `emo`, or the run stops ----
+
+   Two binaries named `emo` on PATH is a silent failure: a release copy
+   under ~/.emo shadowing a dev install (or the reverse) answers with its
+   own version, its own pages and its own stdlib, and the command looks
+   like it worked — the pair even prints the same version whenever VERSION
+   has not moved. So a run invoked by the name `emo` refuses to guess
+   which one the caller meant: it names every binary PATH resolves `emo`
+   to and leaves on EX_CONFIG (78).
+
+   Only an invocation by that name is checked. The build's rules run
+   _build/.../emo.exe by path — basename `emo.exe` — and must go on doing
+   so: the guard is about PATH resolution, not about how many copies
+   exist on the machine. Sys.argv.(0), not Sys.executable_name: the
+   latter is /proc/self/exe on Linux, which a symlink-less path hides —
+   the guard has to see the name the caller typed. *)
+
+(* PATH's binaries named `emo`, in PATH order, deduplicated by identity —
+   two entries resolving to one file are one binary, and an empty entry
+   names no directory. Returns (candidate, resolved) pairs. *)
+let path_binaries ~(path : string) : (string * string) list =
+  let seen = Hashtbl.create 4 in
+  String.split_on_char ':' path
+  |> List.filter (fun dir -> dir <> "")
+  |> List.filter_map (fun dir ->
+      let candidate = Filename.concat dir "emo" in
+      match
+        try Some (Unix.realpath candidate) with Unix.Unix_error _ -> None
+      with
+      | None -> None
+      | Some real -> (
+          match try Some (Unix.stat real) with Unix.Unix_error _ -> None with
+          | Some st
+            when st.Unix.st_kind = Unix.S_REG && st.Unix.st_perm land 0o111 <> 0
+            ->
+              let id = (st.Unix.st_dev, st.Unix.st_ino) in
+              if Hashtbl.mem seen id then None
+              else begin
+                Hashtbl.add seen id ();
+                Some (candidate, real)
+              end
+          | _ -> None))
+
+(* Color as the diagnostics do it: only on a terminal, and off under
+   NO_COLOR (https://no-color.org). The guard runs before Cmdliner parses
+   `--no-color`, so the environment variable is the switch here. *)
+let path_guard_color () : bool =
+  Unix.isatty Unix.stderr
+  && match Sys.getenv_opt "NO_COLOR" with None -> true | Some v -> v = ""
+
+(* The message paints the binaries by what they do: the first — the one
+   PATH actually runs, and so the wrong one answering the caller — is red,
+   and each shadowed one behind it is yellow. Color is a hint, not the
+   content: the paths read the same piped, where no escape is written. *)
+let path_guard_message ?(color = false) (found : (string * string) list) :
+    string =
+  let paint code text =
+    if color then Printf.sprintf "\027[%sm%s\027[0m" code text else text
+  in
+  let b = Buffer.create 256 in
+  Buffer.add_string b
+    (Printf.sprintf
+       "%s PATH resolves `emo` to %d binaries — refusing to guess which one \
+        you meant\n"
+       (paint "1;31" "emo:") (List.length found));
+  List.iteri
+    (fun i (candidate, real) ->
+      let arrow =
+        if candidate = real then "" else Printf.sprintf " -> %s" real
+      in
+      let this, path_code =
+        if i = 0 then (paint "1;31" "  (this one — it would run)", "1;31")
+        else (paint "33" "  (shadowed)", "33")
+      in
+      Buffer.add_string b
+        (Printf.sprintf "  %s%s%s\n" (paint path_code candidate) arrow this))
+    found;
+  Buffer.add_string b
+    (paint "1;31" "Remove one, or order PATH so the one you mean comes first.\n");
+  Buffer.contents b
+
+(* The conflict itself, apart from the exit: only an invocation named `emo`
+   can be ambiguous, and only two or more binaries make it so. *)
+let path_conflicts ~(argv0 : string) ~(path : string) : (string * string) list =
+  if Filename.basename argv0 <> "emo" then []
+  else match path_binaries ~path with _ :: _ :: _ as found -> found | _ -> []
+
+(* The check itself: a run invoked as `emo` with more than one `emo` on
+   PATH leaves on EX_CONFIG (78). Any other invocation name passes — the
+   build's own calls included. *)
+let guard_path () : unit =
+  match Sys.getenv_opt "PATH" with
+  | None -> ()
+  | Some path -> (
+      match path_conflicts ~argv0:Sys.argv.(0) ~path with
+      | [] -> ()
+      | found ->
+          prerr_string (path_guard_message ~color:(path_guard_color ()) found);
+          exit 78)
+
 (* A wait that ran out of time outside `emo build` — a package command,
    say — still has to name the command that hung and leave on the same
    code an external command's failure does, rather than print a
    backtrace. *)
 let main () =
+  guard_path ();
   match Cmd.eval' cmd with
   | code -> exit code
   | exception Emo_tool.Timeout { command; timeout } ->

@@ -1,0 +1,22 @@
+require "emo/ui"
+require "emo/ui_tui"
+
+// A looked leaf through the terminal (step 100): one line whose ink is a
+// truecolor foreground and whose weight is bold, so the frame carries the
+// `ESC [ 38;2;r;g;b;1 m` lead-in and a reset around the run. Unstyled, the
+// same frame is the plain row.
+
+def view(reg ui.Registry, m Int64) ui.Node {
+  return ui.text("hi", ui.style().with_color(0xFF3366CC).with_weight(
+    ui.Weight.bold))
+}
+
+def update(msg Block, m Int64) Int64 {
+  return m
+}
+
+def main() {
+  ui.run(view, update, 0, ui_tui.backend(6, 1, ui_tui.Script.new([])))
+}
+
+main()

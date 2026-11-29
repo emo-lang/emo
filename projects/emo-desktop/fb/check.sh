@@ -77,7 +77,7 @@ build() {
 # serve a module a package no longer has. A dependency's modules are
 # what a consumer reaches, so each package is staged without its test;
 # the goldens and the probe are consumers and are built in place.
-sum=$(cat "$UI/package.emo" "$UI/ui.emo" "$UI/debug.emo" package.emo ui_fb.emo pointer.emo \
+sum=$(cat "$UI/package.emo" "$UI/ui.emo" "$UI/scene.emo" "$UI/debug.emo" package.emo ui_fb.emo pointer.emo \
   raster.emo face_inter.emo face_mono.emo \
   canvas/package.emo canvas/ui_fb_canvas.emo frame/package.emo frame/ui_fb_frame.emo \
   frame/counter.emo win/package.emo win/ui_fb_win.emo \
@@ -137,7 +137,7 @@ expect 0 "the canvas and its test type-check" "$rc"
 ( cd canvas && EMO_REGISTRY="$REG" "$EMO" run test.emo ) >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the canvas's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 58 "all fifty-eight canvas assertions pass" "$n"
+expect 64 "all sixty-four canvas assertions pass" "$n"
 
 ( cd frame && EMO_REGISTRY="$REG" "$EMO" check ui_fb_frame.emo ) >/dev/null 2>&1 && rc=0 || rc=$?
 expect 0 "the first frame type-checks" "$rc"

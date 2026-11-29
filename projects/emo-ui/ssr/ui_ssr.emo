@@ -192,6 +192,46 @@ def same_extent(a (R, Float64), b (R, Float64)) Bool {
   }
 }
 
+def same_int_slot(a (R, Int64), b (R, Int64)) Bool {
+  const (ra, va) = a
+  const (rb, vb) = b
+  if ra != rb {
+    return false
+  }
+  case ra {
+    R.ok then { return va == vb }
+    R.error then { return true }
+  }
+}
+
+// Two looks are equal when every field agrees; a style that differs only
+// in its ink must not share a class, or the second node paints with the
+// first's colour.
+def same_look(a ui.Look, b ui.Look) Bool {
+  if !same_int_slot(a.color(), b.color()) {
+    return false
+  }
+  if !same_int_slot(a.fill(), b.fill()) {
+    return false
+  }
+  if a.font() != b.font() {
+    return false
+  }
+  if !same_extent(a.size(), b.size()) {
+    return false
+  }
+  if a.weight() != b.weight() {
+    return false
+  }
+  if !same_extent(a.border(), b.border()) {
+    return false
+  }
+  if a.role() != b.role() {
+    return false
+  }
+  return same_int_slot(a.border_color(), b.border_color())
+}
+
 def same_style(a ui.Style, b ui.Style) Bool {
   if a.padding() != b.padding() {
     return false
@@ -208,7 +248,17 @@ def same_style(a ui.Style, b ui.Style) Bool {
   if !same_extent(a.width(), b.width()) {
     return false
   }
-  return same_extent(a.height(), b.height())
+  if !same_extent(a.height(), b.height()) {
+    return false
+  }
+  if a.wrap() != b.wrap() {
+    return false
+  }
+  if a.radius() != b.radius() || a.opacity() != b.opacity()
+    || a.visible() != b.visible() || a.float() != b.float() {
+    return false
+  }
+  return same_look(a.look(), b.look())
 }
 
 class Sheet {
@@ -283,6 +333,74 @@ def size_css(name String, slot (R, Float64)) String {
   }
 }
 
+// A packed colour as a CSS `rgba(...)` value. The word is the scene's own
+// (`Color.to_int`): alpha in the top byte, then red, green, blue. It is
+// destructured here because an `Int64` shifts the same way on every
+// target, and CSS reads the four channels, not the word.
+def rgba_value(w Int64) String {
+  const a = (w >> 24) & 255
+  const r = (w >> 16) & 255
+  const g = (w >> 8) & 255
+  const b = w & 255
+  return "rgba(" + r.to_string() + ", " + g.to_string() + ", "
+    + b.to_string() + ", " + a.to_string() + ")"
+}
+
+// A packed-colour slot as one declaration, or nothing when unset.
+def color_css(name String, slot (R, Int64)) String {
+  case slot {
+    (R.ok, w) then { return " " + name + ": " + rgba_value(w) + ";" }
+    (R.error, _) then { return "" }
+  }
+}
+
+// The look's declarations, in the same order the layout's follow: ink,
+// fill, then the type, then the border. An unset field emits nothing, so
+// an unstyled rule is byte-identical to the one from before step 100.
+def look_css(s ui.Style) String {
+  var out = ""
+  out = out + color_css("color", s.color())
+  out = out + color_css("background-color", s.fill())
+  if s.font() != "" {
+    out = out + " font-family: " + s.font() + ";"
+  }
+  out = out + size_css("font-size", s.size())
+  case s.weight() {
+    ui.Weight.bold then { out = out + " font-weight: bold;" }
+    ui.Weight.regular then { }
+  }
+  case s.border() {
+    (R.ok, w) then {
+      var colour = "currentColor"
+      case s.border_color() {
+        (R.ok, c) then { colour = rgba_value(c) }
+        (R.error, _) then { }
+      }
+      out = out + " border: " + w.to_string() + "px solid " + colour + ";"
+    }
+    (R.error, _) then { }
+  }
+  // The paint facts (step 106), each only when it says something.
+  if s.radius() != 0.0 {
+    out = out + " border-radius: " + s.radius().to_string() + "px;"
+  }
+  if s.opacity() != 1.0 {
+    out = out + " opacity: " + s.opacity().to_string() + ";"
+  }
+  if !s.visible() {
+    out = out + " visibility: hidden;"
+  }
+  case s.float() {
+    (R.ok, p) then {
+      const (fx, fy) = p
+      out = out + " position: absolute; left: " + fx.to_string() + "px; top: "
+        + fy.to_string() + "px;"
+    }
+    (R.error, _) then { }
+  }
+  return out
+}
+
 def base_css(kind String) String {
   if kind == "column" {
     return "display: flex; flex-direction: column;"
@@ -292,6 +410,15 @@ def base_css(kind String) String {
   }
   if kind == "scroll" {
     return "display: flex; flex-direction: column; overflow: auto;"
+  }
+  if kind == "overlay" {
+    return "display: grid; grid-template-areas: \"overlay\";"
+  }
+  if kind == "split-h" {
+    return "display: flex; flex-direction: row;"
+  }
+  if kind == "split-v" {
+    return "display: flex; flex-direction: column;"
   }
   if kind == "form" {
     return "display: flex; flex-direction: column;"
@@ -311,7 +438,22 @@ def base_css(kind String) String {
   if kind == "spacer" {
     return "display: block;"
   }
+  if kind == "canvas" {
+    return "display: block;"
+  }
   return "display: inline;"
+}
+
+// The wrap mode's declarations (step 105): only the two modes that change
+// a line emit anything, so a `no_wrap` rule is byte-identical to before.
+def wrap_css(s ui.Style) String {
+  case s.wrap() {
+    ui.Wrap.no_wrap then { return "" }
+    ui.Wrap.words then { return " white-space: pre-wrap;" }
+    ui.Wrap.ellipsis then {
+      return " white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+    }
+  }
 }
 
 def css_rule(selector String, base String, s ui.Style) String {
@@ -322,6 +464,8 @@ def css_rule(selector String, base String, s ui.Style) String {
     + " flex-grow: " + grow_css(s.grow()) + ";"
     + size_css("width", s.width())
     + size_css("height", s.height())
+    + look_css(s)
+    + wrap_css(s)
     + " }\n"
 }
 
@@ -346,6 +490,91 @@ def css(sheet Sheet) String {
   return base_rules() + css_rules(sheet, 0)
 }
 
+// ---- the SVG painter (step 96) ---------------------------------------
+//
+// A canvas node becomes inline `<svg>`: the scene's ops are `<rect>`,
+// `<line>` and `<text>`, in order. The pen is the text's baseline, which
+// is what SVG, Core Graphics and cairo all mean by a text origin, and
+// what the app computes against.
+//
+// Colours are 8-digit hex (`#rrggbbaa`), never a decimal alpha: a
+// division into a fraction would print a long binary64 every target
+// would have to agree on, while hex is integer arithmetic. Numbers are
+// the same `to_string` the rest of the goldens already pin.
+
+const hex_digits = "0123456789abcdef"
+
+def hex2(v Int64) String {
+  const n = v & 255
+  return hex_digits.substring(n / 16, 1) + hex_digits.substring(n % 16, 1)
+}
+
+def css_color(c ui.scene.Color) String {
+  return "#" + hex2(c.r()) + hex2(c.g()) + hex2(c.b()) + hex2(c.a())
+}
+
+def anchor_svg(a ui.scene.Anchor) String {
+  case a {
+    ui.scene.Anchor.start then { return "start" }
+    ui.scene.Anchor.middle then { return "middle" }
+    ui.scene.Anchor.end then { return "end" }
+  }
+}
+
+def weight_svg(w ui.scene.Weight) String {
+  case w {
+    ui.scene.Weight.regular then { return "normal" }
+    ui.scene.Weight.bold then { return "bold" }
+  }
+}
+
+class SvgPainter {
+  def init() {
+    self.out = Box.new("")
+  }
+
+  def rect(x Float64, y Float64, w Float64, h Float64,
+           fill ui.scene.Color) Void {
+    self.add("<rect x=\"" + x.to_string() + "\" y=\"" + y.to_string()
+      + "\" width=\"" + w.to_string() + "\" height=\"" + h.to_string()
+      + "\" fill=\"" + css_color(fill) + "\"/>\n")
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke ui.scene.Color) Void {
+    self.add("<line x1=\"" + x1.to_string() + "\" y1=\"" + y1.to_string()
+      + "\" x2=\"" + x2.to_string() + "\" y2=\"" + y2.to_string()
+      + "\" stroke=\"" + css_color(stroke) + "\" stroke-width=\""
+      + width.to_string() + "\"/>\n")
+  }
+
+  def text(x Float64, y Float64, body String, size Float64,
+           anchor ui.scene.Anchor, weight ui.scene.Weight,
+           fill ui.scene.Color) Void {
+    self.add("<text x=\"" + x.to_string() + "\" y=\"" + y.to_string()
+      + "\" font-size=\"" + size.to_string() + "\" text-anchor=\""
+      + anchor_svg(anchor) + "\" font-weight=\"" + weight_svg(weight)
+      + "\" fill=\"" + css_color(fill) + "\">" + escape(body) + "</text>\n")
+  }
+
+  def add(s String) Void {
+    self.out.replace(self.out.read() + s)
+  }
+
+  def body() String {
+    return self.out.read()
+  }
+}
+
+// The svg element's size: the style's own numbers when it has them, and
+// the CSS box when it does not (the class's rule then governs).
+def svg_size(name String, slot (R, Float64)) String {
+  case slot {
+    (R.ok, v) then { return " " + name + "=\"" + v.to_string() + "\"" }
+    (R.error, _) then { return " " + name + "=\"100%\"" }
+  }
+}
+
 // ---- the renderer ----------------------------------------------------
 
 def class_attr(sheet Sheet, kind String, s ui.Style) String {
@@ -364,6 +593,28 @@ def container(sheet Sheet, kind String, style ui.Style,
               kids Array[ui.Node]) String {
   return "<div" + class_attr(sheet, kind, style) + ">"
     + render_kids(sheet, kids) + "</div>"
+}
+
+// A split's two children take the ratio's share and the rest as an inline
+// flex basis, so the browser's own flex engine divides the axis; the first
+// child gets the ratio, the second the remainder (step 101).
+def split_html(sheet Sheet, kind String, n ui.Node) String {
+  if n.is(ui.Split) {
+    const kids = n.children()
+    if kids.length() >= 2 {
+      const first = (n.ratio() * 100.0).to_string() + "%"
+      const second = ((1.0 - n.ratio()) * 100.0).to_string() + "%"
+      return "<div" + class_attr(sheet, kind, n.style()) + ">"
+        + basis_wrap(sheet, kids[0], first)
+        + basis_wrap(sheet, kids[1], second) + "</div>"
+    }
+  }
+  return container(sheet, kind, n.style(), n.children())
+}
+
+def basis_wrap(sheet Sheet, n ui.Node, share String) String {
+  return "<div style=\"flex-basis: " + share
+    + "; flex-shrink: 0;\">" + render_at(sheet, n) + "</div>"
 }
 
 // The walk is pre-order: a node interns its own class before its
@@ -387,9 +638,13 @@ def render_at(sheet Sheet, n ui.Node) String {
     // `deliver_text`. A field without one is display-only, as the input
     // has always been here.
     if n.event() >= 0 {
+      // A focused field asks the page for the focus (step 98). A server
+      // can honor `autofocus` on load and nothing else — the caret is a
+      // native widget's, after the load.
+      const focus = if n.focused() { " autofocus" } else { "" }
       return "<input" + class_attr(sheet, "input", n.style())
         + " type=\"text\" name=\"emo-" + n.event().to_string()
-        + "\" value=\"" + escape(n.value()) + "\">"
+        + "\" value=\"" + escape(n.value()) + "\"" + focus + ">"
     }
     return "<input" + class_attr(sheet, "input", n.style())
       + " type=\"text\" value=\"" + escape(n.value()) + "\" readonly>"
@@ -409,6 +664,23 @@ def render_at(sheet Sheet, n ui.Node) String {
   }
   if n.is(ui.Scroll) {
     return container(sheet, "scroll", n.style(), n.children())
+  }
+  if n.is(ui.Overlay) {
+    return container(sheet, "overlay", n.style(), n.children())
+  }
+  if n.is(ui.Split) {
+    if n.axis() == ui.SplitAxis.horizontal {
+      return split_html(sheet, "split-h", n)
+    }
+    return split_html(sheet, "split-v", n)
+  }
+  if n.is(ui.Canvas) {
+    const painter = SvgPainter.new()
+    ui.scene.paint(n.ops(), painter)
+    return "<svg" + class_attr(sheet, "canvas", n.style())
+      + svg_size("width", n.style().width())
+      + svg_size("height", n.style().height())
+      + ">" + painter.body() + "</svg>"
   }
   if n.is(Form) {
     return "<form" + class_attr(sheet, "form", n.style())
@@ -476,6 +748,19 @@ def unmounted() ui.Events {
   return Unmounted.new()
 }
 
+// The pointer sink before `mount`. A server has no pointer device, so
+// this backend keeps the sink only for a request that steps one by hand
+// (a browser posting a coordinate), the way it steps a click.
+class UnmountedPointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+  }
+}
+
+def unmounted_pointer() ui.Pointer {
+  return UnmountedPointer.new()
+}
+
 // A server request is two shapes: the first response is a whole
 // document, and every later round trip is the fragment the browser
 // swaps in (the htmx shape docs/emo-ui.md settles on). `mount` prints
@@ -489,10 +774,12 @@ class Ssr {
   def init(title String) {
     self.title = title
     self.sink = Box.new(unmounted())
+    self.pointer = Box.new(unmounted_pointer())
   }
 
-  def mount(root ui.Node, events ui.Events) {
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.sink.replace(events)
+    self.pointer.replace(pointer)
     println(page(self.title, root))
   }
 
@@ -513,6 +800,13 @@ class Ssr {
 
   def deliver_key(tag Int64, key Int64) {
     self.sink.read().deliver(tag, "", key)
+  }
+
+  // A pointer event stepped by hand — a page that posts one, or a test.
+  def point(tag Int64, kind Int64, x Float64, y Float64, dx Float64,
+            dy Float64, mods Int64) {
+    self.pointer.read().point(tag, ui.pointer_code(kind, mods), x, y, dx,
+      dy)
   }
 }
 

@@ -125,7 +125,7 @@ def main() {
   const capp = ui.App.new(view: ui_apps.counter.view,
     update: ui_apps.counter.update, model: ui_apps.counter.initial(),
     backend: cbackend)
-  cbackend.mount(capp.root(), capp)
+  cbackend.mount(capp.root(), capp, capp)
   cbackend.run()
   const feye = Eye.new(canvas: ui_fb_canvas.canvas(384, 128))
   const chf = ui_fb_win.chrome(feye, f, "files")
@@ -133,7 +133,7 @@ def main() {
   const fapp = ui.App.new(view: ui_apps.files.view,
     update: ui_apps.files.update, model: ui_apps.files.initial(),
     backend: fbackend)
-  fbackend.mount(fapp.root(), fapp)
+  fbackend.mount(fapp.root(), fapp, fapp)
   fbackend.run()
   const e = Eye.new(canvas: ui_fb_canvas.canvas(384, 128))
   const che = ui_fb_win.chrome(e, f, "editor")

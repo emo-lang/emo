@@ -1,0 +1,128 @@
+require "emo/ui"
+require "emo/ui_ssr"
+
+// The chart corpus (step 96): one candlestick scene, the shape the
+// milestone is measured against, rendered through the two pure painters
+// — the debug form and server-rendered SVG — and pinned byte for byte on
+// every hosted target.
+//
+// The data-to-pixel mapping stays in the application, as the canvas
+// contract says: `scene_of` computes every coordinate, and the canvas
+// receives pixels. The same scene value is what the native, framebuffer
+// and browser backends paint; this entry picks the two whose output is
+// text a golden can compare.
+
+class Candle {
+  def init(open Float64, high Float64, low Float64, close Float64) {
+    self.open = open
+    self.high = high
+    self.low = low
+    self.close = close
+  }
+
+  def open() Float64 {
+    return self.open
+  }
+
+  def high() Float64 {
+    return self.high
+  }
+
+  def low() Float64 {
+    return self.low
+  }
+
+  def close() Float64 {
+    return self.close
+  }
+}
+
+def fmax(a Float64, b Float64) Float64 {
+  if a > b {
+    return a
+  }
+  return b
+}
+
+def fmin(a Float64, b Float64) Float64 {
+  if a < b {
+    return a
+  }
+  return b
+}
+
+// A price at a height in the canvas: the top of the range is y=0.
+def y_of(p Float64, lo Float64, hi Float64, h Float64) Float64 {
+  return (hi - p) / (hi - lo) * h
+}
+
+// Four prices from the range, top to bottom — the grid and its labels.
+def grid_prices(lo Float64, hi Float64) Array[Float64] {
+  const step = (hi - lo) / 4.0
+  return [hi, hi - step, hi - step * 2.0, hi - step * 3.0, lo]
+}
+
+// The scene: a faint grid, a price axis, then the candles — each a wick
+// line from its high to its low and a body rect from its open to its
+// close. Green closes up, red closes down; the colours are the scene's
+// own, since `Style` still carries only layout.
+def scene_of(cs Array[Candle], w Float64, h Float64, lo Float64,
+             hi Float64) Array[ui.scene.Op] {
+  const out = ArrayBuilder.new()
+  const grid = ui.scene.rgb(230, 233, 238)
+  const axis = ui.scene.rgb(110, 118, 128)
+  const up = ui.scene.rgb(38, 166, 91)
+  const down = ui.scene.rgb(214, 69, 69)
+
+  const prices = grid_prices(lo, hi)
+  for var i = 0; i < prices.length(); i = i + 1 {
+    const gy = y_of(prices[i], lo, hi, h)
+    out.push(ui.scene.line(0.0, gy, w, gy, 1.0, grid))
+    out.push(ui.scene.text(2.0, gy - 2.0, prices[i].to_string(), 10.0,
+      ui.scene.Anchor.start, ui.scene.Weight.regular, axis))
+  }
+
+  const slot = w / cs.length().to_float64()
+  const body = slot * 0.5
+  for var i = 0; i < cs.length(); i = i + 1 {
+    const c = cs[i]
+    const cx = slot * i.to_float64() + slot / 2.0
+    const ink = if c.close() >= c.open() { up } else { down }
+    out.push(ui.scene.line(cx, y_of(c.high(), lo, hi, h), cx,
+      y_of(c.low(), lo, hi, h), 1.0, ink))
+    const top = y_of(fmax(c.open(), c.close()), lo, hi, h)
+    const bottom = y_of(fmin(c.open(), c.close()), lo, hi, h)
+    out.push(ui.scene.rect(cx - body / 2.0, top, body, bottom - top, ink))
+  }
+  return out.to_array()
+}
+
+def candles() Array[Candle] {
+  return [
+    Candle.new(open: 96.0, high: 102.0, low: 94.0, close: 100.0),
+    Candle.new(open: 100.0, high: 104.0, low: 98.0, close: 99.0),
+    Candle.new(open: 99.0, high: 101.0, low: 95.0, close: 96.5),
+    Candle.new(open: 96.5, high: 103.0, low: 96.0, close: 102.0),
+    Candle.new(open: 102.0, high: 106.0, low: 101.0, close: 105.0),
+    Candle.new(open: 105.0, high: 107.0, low: 100.0, close: 101.0),
+    Candle.new(open: 101.0, high: 104.0, low: 97.0, close: 98.0),
+    Candle.new(open: 98.0, high: 100.0, low: 93.0, close: 95.0)
+  ]
+}
+
+def chart() ui.Node {
+  const ops = scene_of(candles(), 320.0, 180.0, 92.0, 108.0)
+  return ui.column([
+    ui.canvas(ops, 0 - 1, ui.style().with_width(320.0).with_height(180.0))
+  ], ui.style())
+}
+
+def main() {
+  const root = chart()
+  println("--- debug")
+  println(ui.debug.render(root))
+  println("--- svg")
+  println(ui_ssr.fragment(root))
+}
+
+main()

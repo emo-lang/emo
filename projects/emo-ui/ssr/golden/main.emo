@@ -47,6 +47,15 @@ def inbox() ui.Node {
     ], feed_style),
     ui.text("Tom & Jerry <\"quoted\"> 'single' — 世界", ui.style()),
     ui.text_input("draft", 0 - 1, input_style),
+    // A drawing: the three ops, an alpha colour, and text that must be
+    // escaped inside the SVG, so the canvas form is pinned with the rest.
+    ui.canvas([
+      ui.scene.rect(0.0, 0.0, 40.0, 20.0, ui.scene.rgb(20, 30, 40)),
+      ui.scene.line(0.0, 0.0, 40.0, 20.0, 1.0,
+        ui.scene.rgba(200, 100, 50, 128)),
+      ui.scene.text(20.0, 12.0, "a & b", 12.0, ui.scene.Anchor.middle,
+        ui.scene.Weight.bold, ui.scene.rgb(255, 255, 255))
+    ], 0 - 1, ui.style().with_width(40.0).with_height(20.0)),
     ui_ssr.form("/send", [
       ui_ssr.field("message", "a & b <c>", field_style),
       ui_ssr.field("empty", "", ui.style()),

@@ -48,7 +48,7 @@ put() {
 }
 
 mkfamily emo/ui
-put "$UI" emo/ui package.emo ui.emo debug.emo
+put "$UI" emo/ui package.emo ui.emo scene.emo debug.emo widgets.emo
 mkfamily emo/ui_tui
 put "$UI/tui" emo/ui_tui package.emo ui_tui.emo
 mkfamily emo/ui_ssr
@@ -57,12 +57,16 @@ mkfamily emo/ui_corpus
 put "$UI/corpus" emo/ui_corpus package.emo main.emo
 mkfamily emo/ui_calculator
 put "$UI/apps/calculator" emo/ui_calculator package.emo main.emo number.emo
+mkfamily emo/ui_chart
+put "$UI/apps/chart" emo/ui_chart package.emo main.emo
 mkfamily emo/ui_browser
 put "$UI/browser" emo/ui_browser package.emo ui_browser.emo css.emo
 mkfamily emo/ui_gtk
 put "$UI/gtk" emo/ui_gtk package.emo ui_gtk.emo box.emo shim.c
 mkfamily emo/ui_macos
 put "$UI/macos" emo/ui_macos package.emo ui_macos.emo box.emo shim.m
+mkfamily emo/ui_harmony
+put "$UI/harmony" emo/ui_harmony package.emo ui_harmony.emo
 
 mkfamily emo/ui_fb
 put "$FB" emo/ui_fb package.emo ui_fb.emo pointer.emo raster.emo \

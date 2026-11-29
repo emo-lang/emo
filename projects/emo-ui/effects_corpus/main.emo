@@ -1,0 +1,113 @@
+// The effects corpus (step 99): a manual clock steps a timer, a frame
+// and a one-shot through the loop, and the subscription set is pinned
+// after every delivery on every hosted target.
+//
+// The tags come from the registry in `subs` — tick 0, boost 1, frame 2 —
+// so the script's fires are the application's own messages.
+
+class Tick {
+}
+
+class Boost {
+}
+
+class Frame {
+}
+
+class Model {
+  def init(count Int64, boosts Int64, frames Int64) {
+    self.count = count
+    self.boosts = boosts
+    self.frames = frames
+  }
+
+  def count() Int64 {
+    return self.count
+  }
+
+  def boosts() Int64 {
+    return self.boosts
+  }
+
+  def frames() Int64 {
+    return self.frames
+  }
+}
+
+def update(msg Block, m Model) Model {
+  if msg.is(Tick) {
+    const n = Model.new(count: m.count() + 1, boosts: m.boosts(),
+      frames: m.frames())
+    println("tick ${n.count()}")
+    return n
+  }
+  if msg.is(Boost) {
+    const n = Model.new(count: m.count() + 10, boosts: m.boosts() + 1,
+      frames: m.frames())
+    println("boost ${n.count()}")
+    return n
+  }
+  if msg.is(Frame) {
+    const n = Model.new(count: m.count(), boosts: m.boosts(),
+      frames: m.frames() + 1)
+    println("frame ${n.frames()}")
+    return n
+  }
+  return m
+}
+
+def view(reg ui.Registry, m Model) ui.Node {
+  return ui.text("count ${m.count()} boosts ${m.boosts()} frames ${m.frames()}",
+    ui.style())
+}
+
+def tags_text(ts Array[Int64]) String {
+  var out = ""
+  for var i = 0; i < ts.length(); i = i + 1 {
+    if i > 0 {
+      out = out + ","
+    }
+    out = out + ts[i].to_string()
+  }
+  return out
+}
+
+// The timer always; the one-shot until it has fired; the frame until
+// two frames have been seen.
+def subs(reg ui.Registry, m Model) Array[ui.Sub] {
+  const tick = reg.on(Tick.new())
+  const boost = reg.on(Boost.new())
+  const frame = reg.on(Frame.new())
+  const out = ArrayBuilder.new()
+  out.push(ui.every(tick, 1000))
+  if m.boosts() == 0 {
+    out.push(ui.after(boost, 5000))
+  }
+  if m.frames() < 2 {
+    out.push(ui.on_frame(frame))
+  }
+  return out.to_array()
+}
+
+def show(clock ui.ManualEffects) {
+  println("subs ${clock.count()} ${tags_text(clock.tags())}")
+}
+
+def main() {
+  const be = ui.debug.Debug.new()
+  const clock = ui.ManualEffects.new()
+  ui.run_subs(view, update, subs, Model.new(count: 0, boosts: 0, frames: 0),
+    be, clock)
+  show(clock)
+  clock.fire(0)
+  clock.fire(0)
+  show(clock)
+  clock.fire(2)
+  clock.fire(2)
+  show(clock)
+  clock.fire(1)
+  show(clock)
+  println("frames ${be.log().length()}")
+}
+
+main()

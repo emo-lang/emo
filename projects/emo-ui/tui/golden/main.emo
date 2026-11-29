@@ -62,6 +62,16 @@ def view(reg ui.Registry, m Model) ui.Node {
       ui.spacer(ui.style().with_grow(true))
     ], ui.style().with_height(2.0)),
     ui.text_input("name", 0 - 1, ui.style().with_width(12.0)),
+    // A drawing at cell scale: a filled rect, a full-width line and two
+    // texts, so each op's cell painting is pinned.
+    ui.canvas([
+      ui.scene.rect(0.0, 0.0, 4.0, 1.0, ui.scene.rgb(0, 0, 0)),
+      ui.scene.line(0.0, 1.0, 11.0, 1.0, 1.0, ui.scene.rgb(0, 0, 0)),
+      ui.scene.text(0.0, 3.0, "hi", 1.0, ui.scene.Anchor.start,
+        ui.scene.Weight.regular, ui.scene.rgb(0, 0, 0)),
+      ui.scene.text(12.0, 3.0, "x", 1.0, ui.scene.Anchor.end,
+        ui.scene.Weight.bold, ui.scene.rgb(0, 0, 0))
+    ], 0 - 1, ui.style().with_width(12.0).with_height(4.0)),
     ui.row([
       ui.button("Add", add, ui.style()),
       ui.button("Sub", sub, ui.style())
@@ -94,7 +104,7 @@ def main() {
   const probe = view(ui.Registry.new(), Model.new(0))
   const tags = [tag_of(probe, "Add"), tag_of(probe, "Add"),
     tag_of(probe, "Sub")]
-  const tui = ui_tui.backend(width: 34, height: 13,
+  const tui = ui_tui.backend(width: 34, height: 18,
     input: ui_tui.script(tags))
   ui.run(view, update, Model.new(0), tui)
 }

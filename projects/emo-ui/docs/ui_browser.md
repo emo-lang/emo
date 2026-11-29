@@ -69,8 +69,17 @@ props and styles:
 | `Button` | `button` with `type="button"` and the tag in the `name="event"`/`value` pair, plus a click listener |
 | `TextInput` | `input type="text"` showing the model's value; with an event it is editable, its tag rides the `name="emo-<tag>"` pair, its `input` events deliver what was typed, and its `keydown`s deliver Enter and Escape as the key |
 | `Image` | `img` with `src` and an empty `alt` |
+| `Canvas` | `canvas`, its scene ops painted over the host's `cv_*` calls |
 | `Spacer` | `div` |
 | `Column`, `Row`, `Scroll` | `div` with its children appended |
+
+A `Canvas`'s `width`/`height` attribute is its backing store. The backend
+states them in the style's logical size and the browser host multiplies by
+`devicePixelRatio` and scales the 2D context by the same ratio, so the
+scene's ops paint at the screen's own pixels — crisp on a HiDPI display
+instead of a stretched bitmap. The element's CSS box keeps the logical
+size (`css.emo` sets `width`/`height` from the style), so layout is
+unchanged.
 
 A `text_input` without an event is read-only; one with an event is
 editable, and a kept field's value is written back only where the
@@ -108,6 +117,26 @@ A node's handle is handed out once and answered again for as long as the
 node lives, so two references to one element compare equal and two
 elements never do: that is what the patch tells them apart by.
 
+The backend also implements `Screen`: `window()` reads `dom_viewport`
+(the CSS viewport) and `dom_scale` (`devicePixelRatio`), and `screen()`
+hands an entry a stateless `BrowserScreen` over the same host calls when it holds
+only the `ui.Backend`. A resize subscription installs one page listener
+(`dom_watch_resize`) that delivers the model's tag; a viewport with an
+event tag stops the page's own scrolling (`overflow: hidden`), paints the
+model's offset into the element's scroll box, and delivers its wheel
+through `dom_connect_point`, the canvas's own pointer channel.
+
+The clock (step 99) stands on four `clock_*` calls behind `ui.DomClock`.
+`clock_clear` stops every timer and frame the previous set armed, and
+one of `clock_timer` (`setInterval`), `clock_after` (`setTimeout`) or
+`clock_frame` (`requestAnimationFrame`) arms each subscription. A
+delivery calls the loop's sink with the tag, an empty text and no key, so
+a tick arrives as a click does. A frame re-arms itself after each
+delivery, guarded by a generation counter that `clock_clear` bumps: a
+frame the replacement set did not name sees the bump and stops, rather
+than arming a new request into the array the clear just emptied. The
+`channel` kind arms nothing — the page host has no live source yet.
+
 ## The gate
 
 `browser/check.sh` is the package's gate. It pins the style mapping's
@@ -115,4 +144,8 @@ assertions and the corpus run in `page.mjs` — the stub page, clicking
 `0,0,1,2` — and then the backend's own golden, `retained/`: the backend
 driven by hand, a frame at a time, and the page read back through
 `dom_child`, each element marked `=` when the frame before already had it
-and `+` when the frame made it.
+and `+` when the frame made it. The effects golden (`effects/`) runs a
+timer, a one-shot and a frame through `DomClock` on the stub page: each
+stage arms the next only after it delivered, the periods are zero, and
+`page.mjs` pumps turns until a run of them prints nothing, so the pin is
+`tick 1 / tick 2 / once / frame 1 / frame 2` without wall time.
