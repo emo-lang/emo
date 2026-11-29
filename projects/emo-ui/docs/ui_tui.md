@@ -76,6 +76,18 @@ columns, so the layout arithmetic is testable without bytes. `paint`
 writes the same frame to stdout as ANSI — clear, home, one row per line
 — with the escape byte emitted through `printf("%c", [27])`.
 
+A looked leaf paints its run with SGR (step 100): `sgr_body` answers the
+parameters a style contributes — the ink as `38;2;r;g;b`, the fill as
+`48;2;r;g;b`, a bold weight as `1`, joined by `;` — and the frame wraps
+the run in `ESC [ <body> m … ESC [ 0 m` when the body is not empty. A
+leaf whose style sets nothing the terminal paints writes no escape, so
+an unstyled frame is exactly the bytes from before this step and every
+existing golden is unchanged. The unit is a truecolor pair: a terminal
+that does not render 24-bit shows the text plain, which the backend
+reference records as the terminal's approximation. The escape byte is
+still emitted through `printf("%c", [27])`, since a string literal
+cannot carry 0x1b.
+
 ## The box model
 
 The model is in cells. A column stacks its children downward inside its

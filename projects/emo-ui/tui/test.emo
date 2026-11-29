@@ -297,7 +297,31 @@ def layout_checks() {
     ui_tui.screen(long_text(), 3, 1))
 }
 
+// ---- the look as SGR (step 100) -------------------------------------
+//
+// The coloured leaf's SGR parameters, read as a value: the bytes a golden
+// would carry around the run. The lead-in and reset are the constant the
+// painter adds; what can drift is this body.
+
+def look_checks() {
+  check(ui_tui.sgr_body(ui.style()) == "",
+    "an unstyled leaf paints no escape")
+  check(ui_tui.sgr_body(ui.style().with_color(0xFF3366CC)) == "38;2;51;102;204",
+    "an ink is a truecolor foreground")
+  check(ui_tui.sgr_body(ui.style().with_fill(0xFFEEEEEE)) == "48;2;238;238;238",
+    "a fill is a truecolor background")
+  check(ui_tui.sgr_body(ui.style().with_weight(ui.Weight.bold)) == "1",
+    "a bold weight is one parameter")
+  check(ui_tui.sgr_body(ui.style().with_color(0xFF3366CC).with_weight(
+    ui.Weight.bold)) == "38;2;51;102;204;1",
+    "an ink and a weight join with a semicolon")
+  check(ui_tui.sgr_body(ui.style().with_color(0xFF3366CC).with_fill(
+    0xFFEEEEEE)) == "38;2;51;102;204;48;2;238;238;238",
+    "the ink and the fill follow one another")
+}
+
 layout_checks()
 script_checks()
 tab_run_check()
 clock_run_check()
+look_checks()

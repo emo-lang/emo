@@ -40,10 +40,11 @@ class Extent {
 // One leaf's text and where it landed. Container nodes produce no draw
 // of their own; the walk flattens them.
 class Draw {
-  def init(x Int64, y Int64, text String) {
+  def init(x Int64, y Int64, text String, body String) {
     self.x = x
     self.y = y
     self.text = text
+    self.body = body
   }
 
   def x() Int64 {
@@ -56,6 +57,10 @@ class Draw {
 
   def text() String {
     return self.text
+  }
+
+  def body() String {
+    return self.body
   }
 }
 
@@ -195,7 +200,7 @@ class CellPainter {
 
   def push(x Int64, y Int64, text String) {
     self.out.replace(self.out.read().append(Draw.new(x: x, y: y,
-      text: text)))
+      text: text, body: "")))
   }
 
   def draws() Array[Draw] {
@@ -332,7 +337,7 @@ def place(n ui.Node, x Int64, y Int64, w Int64, h Int64,
   }
   const text = label_of(n)
   if text.length() > 0 {
-    out.push(Draw.new(x: x, y: y, text: text))
+    out.push(Draw.new(x: x, y: y, text: text, body: sgr_body(n.style())))
   }
   return out
 }
@@ -564,6 +569,105 @@ def paint(root ui.Node, width Int64, height Int64) {
   }
 }
 
+// ---- the look on the terminal (step 100) -----------------------------
+//
+// A cell grid carries no colour, so the look is painted as SGR around a
+// leaf's run: the ink (`38;2;r;g;b`), the bold weight (`1`) and the fill
+// (`48;2;r;g;b`), one lead-in before the text and a reset after. A run
+// with no look writes no escape, so an unstyled tree paints exactly as
+// before and every existing golden stays byte-identical.
+//
+// The escape byte cannot ride a string literal (0x1b is not one of the
+// language's escapes), so a styled leaf is emitted as its own `printf`
+// around the plain row's cell text: the lead-in's three pieces are the
+// `%c[` of the clear, the parameter body, and the `m`; the row is painted
+// in as many writes as it has looked leaves. `sgr_body` is what a test
+// reads as a value — the parameters are the thing that can drift, and the
+// `ESC` and `m` are the constant around them.
+
+// The SGR parameters for a run — what sits between `ESC [` and `m` — or ""
+// when the style sets nothing the terminal paints.
+def sgr_body(s ui.Style) String {
+  var parts = ""
+  case s.color() {
+    (R.ok, w) then {
+      parts = parts + "38;2;" + ((w >> 16) & 255).to_string() + ";"
+        + ((w >> 8) & 255).to_string() + ";" + (w & 255).to_string()
+    }
+    (R.error, _) then { }
+  }
+  case s.fill() {
+    (R.ok, w) then {
+      if parts != "" {
+        parts = parts + ";"
+      }
+      parts = parts + "48;2;" + ((w >> 16) & 255).to_string() + ";"
+        + ((w >> 8) & 255).to_string() + ";" + (w & 255).to_string()
+    }
+    (R.error, _) then { }
+  }
+  case s.weight() {
+    ui.Weight.bold then {
+      if parts != "" {
+        parts = parts + ";"
+      }
+      parts = parts + "1"
+    }
+    ui.Weight.regular then { }
+  }
+  return parts
+}
+
+// The frame with each looked leaf's SGR, or the plain frame when no leaf is
+// looked. A looked leaf is emitted as the lead-in, its text and a reset;
+// the cells between run in the plain text, so the columns stay the ones the
+// grid gave. The escape byte is `%c` with 27, the same way the clear writes
+// it — a literal cannot carry 0x1b.
+def styled_paint(root ui.Node, width Int64, height Int64) Void {
+  const draws = ArrayBuilder.new()
+  place(root, 0, 0, width, height, draws)
+  const rows = screen(root, width, height)
+  printf("%c[2J%c[H", [27, 27])
+  emit_rows(draws.to_array(), rows, width, 0)
+}
+
+// The rows, each written with its looked leaves wrapped. The array is typed
+// by this parameter — `ArrayBuilder.to_array()` is `Array[Unknown]`, and a
+// field read on an unknown element is unknown, so the walk is typed here
+// the way `fill` types its own.
+def emit_rows(ds Array[Draw], rows Array[String], width Int64,
+              y Int64) Void {
+  if y < rows.length() {
+    emit_row(ds, rows[y], width, y, 0, 0)
+    emit_rows(ds, rows, width, y + 1)
+  }
+}
+
+// One row: the plain cells between looked leaves, and each looked leaf as
+// the lead-in, its text and a reset. `x` is the column written so far, so a
+// run's plain gap is the row's own bytes up to the run.
+def emit_row(ds Array[Draw], row String, width Int64, y Int64, i Int64,
+             x Int64) Void {
+  if i >= ds.length() {
+    if x < width {
+      printf("%s", [row.substring(x, width - x)])
+    }
+    printf("\n", [])
+  } else {
+    const d = ds[i]
+    if d.y() == y && d.body() != "" {
+      if d.x() > x {
+        printf("%s", [row.substring(x, d.x() - x)])
+      }
+      printf("%c[%sm%s%c[0m", [27, d.body(), d.text(), 27])
+      emit_row(ds, row, width, y, i + 1, d.x() + d.text().length())
+    } else {
+      emit_row(ds, row, width, y, i + 1, x)
+    }
+  }
+}
+
+
 // ---- the backend and its input ----
 
 // Where a backend's events come from. Reading a terminal in raw mode is
@@ -726,11 +830,11 @@ class Tui {
   def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.sink.replace(events)
     self.pointer_sink.replace(pointer)
-    paint(root, self.width, self.height)
+    styled_paint(root, self.width, self.height)
   }
 
   def patch(old ui.Node, next ui.Node) {
-    paint(next, self.width, self.height)
+    styled_paint(next, self.width, self.height)
   }
 
   def run() {
