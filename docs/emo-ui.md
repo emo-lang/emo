@@ -515,7 +515,18 @@ and `scrolled` gives a `Scroll` a model-owned offset so it is a real
 viewport, its content placed at the offset and clipped to the frame. They
 are values, the diff continues them by class, and what still waits is an
 element placed at explicit coordinates (the overlay shares its parent's
-frame), a separator, and the control vocabulary (step 102).
+frame).
+
+**The widget vocabulary landed in step 102.** The controls a screen is made
+of are composable functions in the core's `widgets` module — `checkbox`,
+`tabs`, `slider`, `separator`, `dropdown`, `menu`, `tooltip`, `table` and
+`dialog` — each a pure `(state) -> Node` built from the elements above, so
+no backend learned a new node and every control runs on every backend at
+once. The state is the model's and the events are the registry tags `view`
+already takes, so no sink or payload is added. What it does not close: a
+native control's platform fidelity, a recycling virtualized table, a radio
+group and a progress indicator, keyboard operation for a drop-down's menu,
+and an element at explicit coordinates.
 
 ### Layer 4 — style
 

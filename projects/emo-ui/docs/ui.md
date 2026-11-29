@@ -655,6 +655,60 @@ from a collapsing one without seeing the modifier.
 `run` builds the `App`, hands the first tree and the loop's `Events`
 sink to `backend.mount`, and then calls `backend.run()`.
 
+## The widget vocabulary
+
+The controls a complex screen is made of are **composable functions** in
+the `widgets` module, not new node classes (step 102). Each is a pure
+`(state) -> Node` the application calls in `view`; the primitives already
+carry layout, style and the diff, so a control that composes them runs on
+every backend on day one and the backend never learns a new node.
+
+```emo
+def checkbox(checked Bool, tag Int64, label String, style ui.Style) Node
+def tabs(labels Array[String], selected Int64, style ui.Style) Node
+def slider(value Float64, tag Int64, style ui.Style) Node
+def separator(style ui.Style) Node
+def vseparator(style ui.Style) Node
+
+def dropdown(label String, open Bool, items Array[Node], tag Int64,
+             style ui.Style) Node
+def menu(items Array[Node], style ui.Style) Node
+def tooltip(target Node, text String, style ui.Style) Node
+
+def table(header Array[String], rows Array[Array[String]],
+          style ui.Style) Node
+def dialog(title String, body Node, buttons Array[Node],
+           style ui.Style) Node
+```
+
+Reached as `ui.widgets.*` once the package is required. Each control is a
+tree of primitives:
+
+| Control | Built from |
+|---|---|
+| `checkbox` | a `row` of a `button` (`"[x]"`/`"[ ]"`) and a `text` |
+| `tab`, `tabs` | a `button` (filled when selected); a `row` of them |
+| `slider` | a `row` of a `spacer` track and a `canvas` thumb on a pointer tag |
+| `dropdown` | the button, and its `menu` in an `overlay` when open |
+| `menu`, `dialog` | a framed `column`; a `dialog` a scrim and a panel in an `overlay` |
+| `tooltip` | an `overlay` of the target and a filled tip |
+| `table` | a bold header, a `separator`, then rows of `grow` cells |
+| `separator` | a one-pixel filled `spacer` |
+
+The state is the **model's** — a checked flag, an open menu, the selected
+tab, a slider's value, a table's first visible row, whether a dialog is in
+the tree — exactly as focus and a scroll offset are. A control holds
+nothing; the events are the registry tags `view` already takes, so the
+vocabulary adds **no sink and no payload**. A virtualized table is the
+application's: it passes `table` only the rows in view and scrolls them in
+a viewport (step 101).
+
+What this deliberately does not add: native controls (a checkbox here is
+two primitives, not an `NSButton`'s checkbox state — the trade is that it
+composes on every backend at once), component-local state (the model owns
+it, Layer 5), and keyboard operation for a drop-down's menu (the focus
+model, step 98, is the application's to drive).
+
 ## The backend seam
 
 ```emo

@@ -131,6 +131,14 @@ gives a `Scroll` a model-owned offset so it is a real viewport, its
 content clipped to the frame on every backend. The layout corpus is
 byte-identical on the interpreter and all five compiled targets.
 
+The **widget vocabulary** (step 102) is a `widgets` module of composable
+functions over those primitives: `checkbox`, `tabs`, `slider`,
+`separator`, `dropdown`, `menu`, `tooltip`, `table` and `dialog`. None is
+a new node — a checkbox is a row of a box and a label, a dialog a scrim
+and a panel in an overlay — so every control runs on every backend without
+a backend change, its state is the model's, and the widget corpus is
+byte-identical on the interpreter and all five compiled targets.
+
 A tree is rebuilt on every event, and `ui.diff` (2026-11-24) is how a backend
 that keeps its widgets knows which old node each new one continues: it lays the
 old tree against the new one and answers a `Patch` for every slot of the new

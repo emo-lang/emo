@@ -3,7 +3,7 @@
 **Milestone:** M45 — EmoUI v2: the interactive surface · **Prereq:**
 step 101 (overlay, split and the viewport) · **Related:**
 `docs/emo-ui.md` (Layer 2), `docs/emo-ui-missing.md` (§2),
-`projects/emo-ui/` · **Status:** planned.
+`projects/emo-ui/` · **Status:** landed (2026-11-29) — T102.1–T102.5. Every control in the `widgets` module is a tree of primitives, the widget corpus is byte-identical on the interpreter and all five compiled targets, and no backend learned a new node.
 
 ## Why this step exists
 
@@ -109,14 +109,14 @@ def separator(style ui.Style) ui.Node
 
 ## Tasks
 
-- [ ] **T102.1** — `checkbox`, `slider`, `separator` and `tab`, over a
+- [x] **T102.1** — `checkbox`, `slider`, `separator` and `tab`, over a
   `row`, a `button` and a filled `spacer`; core assertions.
-- [ ] **T102.2** — `dropdown`, `menu` and `tooltip`, over an `overlay`
+- [x] **T102.2** — `dropdown`, `menu` and `tooltip`, over an `overlay`
   and a `column`; assertions.
-- [ ] **T102.3** — `table` and `dialog`; assertions.
-- [ ] **T102.4** — The widget corpus: every control through the debug
+- [x] **T102.3** — `table` and `dialog`; assertions.
+- [x] **T102.4** — The widget corpus: every control through the debug
   backend, pinned on all five targets and wired into the umbrella gate.
-- [ ] **T102.5** — Docs and trackers: `docs/ui.md` and its zh mirror,
+- [x] **T102.5** — Docs and trackers: `docs/ui.md` and its zh mirror,
   `docs/emo-ui-missing.md` §2, the plan and task trackers, and
   `CHECK.md`'s settle record.
 

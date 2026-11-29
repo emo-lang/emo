@@ -204,6 +204,8 @@ TUI 是证明规则的例外：它没有原生布局引擎，所以核心为终�
 
 **叠加、分割与视口随 step 101 落地。** 两轴布局之外多了三个节点：`overlay` 在同一帧里按绘制顺序叠放子节点(最后在上)、`split` 按 `ratio` 划分一个轴(`SplitAxis.horizontal` 是左右、`vertical` 是上下)，分隔条的 tag 让指针拖拽调整它、`scrolled` 给 `Scroll` 一个模型持有的 `(dx, dy)` 偏移——真正的视口，内容放在偏移处并在每个后端裁剪到帧内。三者都是值，diff 按类续接它们，于是只改了偏移的视口重绘而不重建内容。仍然没有：把元素放到显式坐标的放置(overlay 共享父帧)、分隔线，以及控件词表(step 102)。
 
+**控件词表随 step 102 落地。** 复杂界面的控件是核心包 `widgets` 模块里的可组合函数——`checkbox`、`tabs`、`slider`、`separator`、`dropdown`、`menu`、`tooltip`、`table` 与 `dialog`——每个都用已有原语搭成，不是新节点，所以每个后端都直接可用;状态归模型，事件是 `view` 已有的 tag。它不新增原生控件(保真度是权衡)、可回收行的虚拟化表格、单选组、进度指示，以及下拉菜单的键盘操作。
+
 ### Layer 4 —— 样式
 
 样式是一个带类型值，配一个工厂与 `with_*` 复制方法，恰是 `docs/visualization.md` 为 plot 定下的形态(decision 2 与 20)，因为 Emo 没有默认参数(已验证：`def hello(name String, count Int64)` 的 `hello("a")` 是 E4009;probe 4)。核心 `Style` 携带可移植布局词汇表;平台特有的样式是一个平台类：

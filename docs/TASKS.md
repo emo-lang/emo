@@ -5632,3 +5632,21 @@ byte-unchanged.
 - [x] **T101.6** — Docs and trackers: `docs/ui.md` and its zh mirror,
       `docs/emo-ui-missing.md` §2, the plan and task trackers, and
       `CHECK.md`'s settle record.
+
+### Step 102 — The widget vocabulary · `plan/step-102-widgets.md`
+
+**Prereq:** step 101 (overlay, split and the viewport).
+**Done when:** the controls an application is made of are composable
+functions over the primitives, run on every backend without a new node,
+and the existing goldens are byte-unchanged.
+
+- [x] **T102.1** — `checkbox`, `slider`, `separator` and `tab`, over a
+      `row`, a `button` and a filled `spacer`; core assertions.
+- [x] **T102.2** — `dropdown`, `menu` and `tooltip`, over an `overlay`
+      and a `column`; assertions.
+- [x] **T102.3** — `table` and `dialog`; assertions.
+- [x] **T102.4** — The widget corpus: every control through the debug
+      backend, pinned on all five targets and wired into the umbrella gate.
+- [x] **T102.5** — Docs and trackers: `docs/ui.md` and its zh mirror,
+      `docs/emo-ui-missing.md` §2, the plan and task trackers, and
+      `CHECK.md`'s settle record.

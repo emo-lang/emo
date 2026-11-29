@@ -130,12 +130,16 @@ Eight nodes were the whole portable vocabulary. *The containers landed in
 step 101:* an `overlay` stacks its children in one frame, a `split` divides
 an axis at a ratio with a draggable divider, and a `Scroll` carries an
 offset so it is a real viewport, clipped to its frame on every backend.
-What still waits is the **control** vocabulary a complex application is
-made of — a toggle, a checkbox, a radio group, a slider, a drop-down, a
-list, a table, tabs, a menu, a dialog, a progress indicator, a tooltip —
-and the two placements not yet modeled: an element at an explicit position
-(the overlay shares its parent's frame, it does not float a child at
-arbitrary coordinates) and a separator. There is still no multi-line text.
+*The control vocabulary landed in step 102*, as composable functions over
+those primitives (`widgets` in the core package): a `checkbox`, `tabs`, a
+`slider`, a `separator`, a `dropdown` with a `menu`, a `tooltip`, a `table`
+and a `dialog`. None is a new node, so each composes on every backend. What
+still waits is the two placements not yet modeled — an element at an
+explicit position (the overlay shares its parent's frame, it does not float
+a child at arbitrary coordinates) — and a radio group, a progress
+indicator, and a genuinely virtualized (row-recycling) table, which the
+application builds from `table` over a viewport. There is still no
+multi-line text.
 
 On the native backends the vocabulary is thinner still. `ui_macos.emo`'s
 `make` builds a button for a `Button` and a label for everything else, so a
@@ -416,3 +420,22 @@ element placed at explicit coordinates (the overlay shares its parent's
 frame, it does not float a child anywhere), a separator, and the control
 vocabulary — a toggle, a checkbox, a drop-down, a table, a menu, a
 dialog — which is step 102.
+
+**The widget vocabulary landed 2026-11-29 (M45, step 102).** The controls a
+complex screen is made of are composable functions in the `widgets` module
+of the core package — `checkbox`, `tabs`/`tab`, `slider`, `separator`,
+`dropdown`, `menu`, `tooltip`, `table` and `dialog` — each a pure
+`(state) -> Node` built from the primitives the tree already has. None is a
+new node class: a checkbox is a row of a box and a label, a drop-down an
+overlay, a dialog a scrim and a panel in an overlay. So every control runs
+on every backend on day one, and no backend learned a new node. The state
+is the model's, as focus and a scroll offset are; the events are the
+registry tags `view` already takes, so the vocabulary adds no sink and no
+payload. The widget corpus (`projects/emo-ui/widgets_corpus/`) renders
+every control through the debug backend, byte-identical on the interpreter
+and all five compiled targets, and prints no `Unknown`. What it does not
+close: a native control's platform fidelity (a checkbox here is two
+primitives, not an `NSButton`'s box), a genuinely recycling virtualized
+table, a radio group and a progress indicator, keyboard operation for a
+drop-down's menu (the focus model is the application's to drive), and an
+element placed at explicit coordinates.

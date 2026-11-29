@@ -2707,3 +2707,14 @@ EmoUI 已经证明一棵控件树能在所有后端渲染，但它从未被要�
 - [x] **T101.4** — AppKit 与 GTK：三者在该盒模型里的 place/measure，以及工具包的裁剪。
 - [x] **T101.5** — layout 语料：三个节点在每个 target 上固定，并接进总闸门。
 - [x] **T101.6** — 文档与追踪：`docs/ui.md` 及其中文镜像、`docs/emo-ui-missing.md` §2、计划与任务追踪，以及 `CHECK.md` 的 settle 记录。
+
+### Step 102 — 控件词表 · `plan/step-102-widgets.md`
+
+**前置：** step 101(overlay、split 与视口)。
+**完成标准：** 复杂应用赖以构成的控件都是组合原语的可组合函数，在每个后端上都跑，不新增节点;既有金标逐字节不变。
+
+- [x] **T102.1** — `checkbox`、`slider`、`separator` 与 `tab`，组合 `row`、`button` 与填充的 `spacer`;核心断言。
+- [x] **T102.2** — `dropdown`、`menu` 与 `tooltip`，组合 `overlay` 与 `column`;断言。
+- [x] **T102.3** — `table` 与 `dialog`;断言。
+- [x] **T102.4** — widget 语料：每个控件经 debug 后端，在五个 target 上固定并接进总闸门。
+- [x] **T102.5** — 文档与追踪：`docs/ui.md` 及其中文镜像、`docs/emo-ui-missing.md` §2、计划与任务追踪，以及 `CHECK.md` 的 settle 记录。
