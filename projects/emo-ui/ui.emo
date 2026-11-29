@@ -23,10 +23,14 @@ enum Weight { regular, bold }
 // `Look` can be copied whole. A colour is the packed RGBA word
 // `scene.Color.to_int` already answers, in `(R, Int64)`: `(R.error, 0)` is
 // the platform's own, the same "unset is explicit" idiom the widths use.
+// A look's theme role (step 106): a node marked with one is resolved by
+// `with_theme` into the theme's concrete look; `none` is an ordinary look.
+enum Role { none, ink, fill, muted, accent, danger }
+
 class Look {
   def init(color (R, Int64), fill (R, Int64), font String,
            size (R, Float64), weight Weight, border (R, Float64),
-           border_color (R, Int64)) {
+           border_color (R, Int64), role Role) {
     self.color = color
     self.fill = fill
     self.font = font
@@ -34,6 +38,7 @@ class Look {
     self.weight = weight
     self.border = border
     self.border_color = border_color
+    self.role = role
   }
 
   def color() (R, Int64) {
@@ -63,6 +68,10 @@ class Look {
   def border_color() (R, Int64) {
     return self.border_color
   }
+
+  def role() Role {
+    return self.role
+  }
 }
 
 // Every field unset: the platform's own ink, no fill, its default face and
@@ -70,7 +79,7 @@ class Look {
 def plain_look() Look {
   return Look.new(color: (R.error, 0), fill: (R.error, 0), font: "",
     size: (R.error, 0.0), weight: Weight.regular, border: (R.error, 0.0),
-    border_color: (R.error, 0))
+    border_color: (R.error, 0), role: Role.none)
 }
 
 // ---- Theme (step 106) ----
@@ -140,13 +149,13 @@ class Theme {
 def theme_ink(packed Int64) Look {
   return Look.new(color: (R.ok, packed), fill: (R.error, 0), font: "",
     size: (R.error, 0.0), weight: Weight.regular, border: (R.error, 0.0),
-    border_color: (R.error, 0))
+    border_color: (R.error, 0), role: Role.none)
 }
 
 def theme_fill(packed Int64) Look {
   return Look.new(color: (R.error, 0), fill: (R.ok, packed), font: "",
     size: (R.error, 0.0), weight: Weight.regular, border: (R.error, 0.0),
-    border_color: (R.error, 0))
+    border_color: (R.error, 0), role: Role.none)
 }
 
 def theme_light() Theme {
@@ -159,6 +168,91 @@ def theme_dark() Theme {
   return Theme.new(ink: theme_ink(0xFFF2F2F2),
     fill: theme_fill(0xFF1E1E1E), muted: theme_ink(0xFFAAAAAA),
     accent: theme_ink(0xFF66A3FF), danger: theme_ink(0xFFFF6666))
+}
+
+// The theme's own look for a role.
+def theme_look_of(t Theme, r Role) Look {
+  case r {
+    Role.ink then { return t.ink() }
+    Role.fill then { return t.fill() }
+    Role.muted then { return t.muted() }
+    Role.accent then { return t.accent() }
+    Role.danger then { return t.danger() }
+    Role.none then { return plain_look() }
+  }
+}
+
+// A role-bearing look resolved: the theme's colour and ground replace the
+// style's, the node's own type and border stay. The role clears, so a
+// second walk is idempotent.
+def resolve_role(t Theme, s Style) Style {
+  const r = s.look().role()
+  if r == Role.none {
+    return s
+  }
+  const by = theme_look_of(t, r)
+  const l = s.look()
+  return s.with_look(Look.new(color: by.color(), fill: by.fill(),
+    font: l.font(), size: l.size(), weight: l.weight(), border: l.border(),
+    border_color: l.border_color(), role: Role.none))
+}
+
+def theme_kids(t Theme, kids Array[Node]) Array[Node] {
+  const out = ArrayBuilder.new()
+  for var i = 0; i < kids.length(); i = i + 1 {
+    out.push(with_theme(t, kids[i]))
+  }
+  return out.to_array()
+}
+
+// Resolve every role in the tree once at build time (step 106). There is
+// no selector and no ambient theme: the tree the reader sees is the tree
+// a backend paints.
+def with_theme(t Theme, n Node) Node {
+  const s = resolve_role(t, n.style())
+  if n.is(Column) {
+    return Column.new(style: s, children: theme_kids(t, n.children()),
+      key: n.key())
+  }
+  if n.is(Row) {
+    return Row.new(style: s, children: theme_kids(t, n.children()),
+      key: n.key())
+  }
+  if n.is(Overlay) {
+    return Overlay.new(style: s, children: theme_kids(t, n.children()),
+      key: n.key())
+  }
+  if n.is(Scroll) {
+    return Scroll.new(style: s, children: theme_kids(t, n.children()),
+      key: n.key(), offset: n.offset(), event: n.event())
+  }
+  if n.is(Split) {
+    return Split.new(ratio: n.ratio(), axis: n.axis(), event: n.event(),
+      style: s, children: theme_kids(t, n.children()), key: n.key())
+  }
+  if n.is(Text) {
+    return Text.new(body: n.body(), style: s, mark: n.mark(),
+      key: n.key())
+  }
+  if n.is(Button) {
+    return Button.new(label: n.label(), event: n.event(), style: s,
+      key: n.key())
+  }
+  if n.is(TextInput) {
+    return TextInput.new(value: n.value(), event: n.event(), style: s,
+      key: n.key(), focused: n.focused(), caret: n.caret())
+  }
+  if n.is(Image) {
+    return Image.new(src: n.src(), style: s, key: n.key())
+  }
+  if n.is(Spacer) {
+    return Spacer.new(style: s, key: n.key())
+  }
+  if n.is(Canvas) {
+    return Canvas.new(ops: n.ops(), event: n.event(), style: s,
+      key: n.key())
+  }
+  return n
 }
 
 // Style is a typed value with a factory and `with_*` copies, because Emo
@@ -292,7 +386,7 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: (R.ok, packed),
         fill: l.fill(), font: l.font(), size: l.size(), weight: l.weight(),
-        border: l.border(), border_color: l.border_color()), wrap: self.wrap)
+        border: l.border(), border_color: l.border_color(), role: self.look.role()), wrap: self.wrap)
   }
 
   def with_fill(packed Int64) Style {
@@ -302,7 +396,7 @@ class Style {
       height: self.height, look: Look.new(color: l.color(),
         fill: (R.ok, packed), font: l.font(), size: l.size(),
         weight: l.weight(), border: l.border(),
-        border_color: l.border_color()), wrap: self.wrap)
+        border_color: l.border_color(), role: self.look.role()), wrap: self.wrap)
   }
 
   def with_font(family String) Style {
@@ -311,7 +405,7 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
         font: family, size: l.size(), weight: l.weight(),
-        border: l.border(), border_color: l.border_color()), wrap: self.wrap)
+        border: l.border(), border_color: l.border_color(), role: self.look.role()), wrap: self.wrap)
   }
 
   def with_size(px Float64) Style {
@@ -320,7 +414,7 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
         font: l.font(), size: (R.ok, px), weight: l.weight(),
-        border: l.border(), border_color: l.border_color()), wrap: self.wrap)
+        border: l.border(), border_color: l.border_color(), role: self.look.role()), wrap: self.wrap)
   }
 
   def with_weight(w Weight) Style {
@@ -329,7 +423,7 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
         font: l.font(), size: l.size(), weight: w, border: l.border(),
-        border_color: l.border_color()), wrap: self.wrap)
+        border_color: l.border_color(), role: self.look.role()), wrap: self.wrap)
   }
 
   def with_border(px Float64) Style {
@@ -338,7 +432,7 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
         font: l.font(), size: l.size(), weight: l.weight(),
-        border: (R.ok, px), border_color: l.border_color()), wrap: self.wrap)
+        border: (R.ok, px), border_color: l.border_color(), role: self.look.role()), wrap: self.wrap)
   }
 
   def with_border_color(packed Int64) Style {
@@ -347,7 +441,8 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
         font: l.font(), size: l.size(), weight: l.weight(),
-        border: l.border(), border_color: (R.ok, packed)),
+        border: l.border(), border_color: (R.ok, packed),
+        role: self.look.role()),
       wrap: self.wrap)
   }
 
@@ -356,6 +451,25 @@ class Style {
     return Style.new(padding: self.padding, gap: self.gap,
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: self.look, wrap: w)
+  }
+
+  // The look's own copy (step 106): `with_theme` replaces a role-bearing
+  // look with the theme's concrete one this way.
+  def with_look(l Look) Style {
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: l, wrap: self.wrap)
+  }
+
+  def with_role(r Role) Style {
+    const l = self.look
+    return self.with_look(Look.new(color: l.color(), fill: l.fill(),
+      font: l.font(), size: l.size(), weight: l.weight(),
+      border: l.border(), border_color: l.border_color(), role: r))
+  }
+
+  def role() Role {
+    return self.look.role()
   }
 }
 

@@ -103,7 +103,7 @@ def with_float(x Float64, y Float64) ui.Style
 - [x] **T106.1** — `Theme` with its five roles and the `with_*` copies;
   `theme_light`/`theme_dark`; core assertions for the copy and the
   defaults.
-- [ ] **T106.2** — `ui.with_theme`: one pre-order walk that resolves
+- [x] **T106.2** — `ui.with_theme`: one pre-order walk that resolves
   role-bearing `Look`s into concrete ones, with no backend change; a
   test that the tree's bytes change exactly at the roles.
 - [ ] **T106.3** — `with_radius`, `with_opacity`, `with_visible` on

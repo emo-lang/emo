@@ -815,6 +815,22 @@ def theme_checks() {
   check(t.with_accent(ink).accent() == ink
     && t.with_danger(ink).danger() == ink,
     "the role copies each replace one role")
+
+  const tree = ui.column([
+    ui.text("a", ui.style().with_role(ui.Role.accent)),
+    ui.text("b", ui.style())
+  ], ui.style().with_role(ui.Role.fill))
+  const themed = ui.with_theme(t, tree)
+  check(themed.style().fill() == (R.ok, 0xFFFFFFFF),
+    "a role container takes the theme's ground")
+  const kids = themed.children()
+  check(kids[0].style().color() == (R.ok, 0xFF3366CC),
+    "a role text takes the role's ink")
+  check(kids[1].style().color() == (R.error, 0),
+    "an unroled text is untouched")
+  const again = ui.with_theme(t, themed)
+  check(again.children()[0].style().color() == (R.ok, 0xFF3366CC),
+    "a second walk leaves the resolved tree alone")
 }
 
 // ---- The layout additions (step 101) --------------------------------

@@ -2769,7 +2769,7 @@ M45 证明了一个应用能在每个后端渲染。M46 让这个表面真正能
 **完成标准：** `Theme` 值在 `view` 中合并一次，后端无需改动;`radius`/`opacity`/`visible`/`float` 是 `Style` 属性，每个后端绘制或摆放;隐藏节点在 patch 中保持身份;主题与定位语料在解释器与全部五个编译 target 上固定。
 
 - [x] **T106.1** — `Theme`、它的五个 role 与 `theme_light`/`theme_dark`。
-- [ ] **T106.2** — `ui.with_theme` 的一次前序遍历解析。
+- [x] **T106.2** — `ui.with_theme` 的一次前序遍历解析。
 - [ ] **T106.3** — `with_radius`/`with_opacity`/`with_visible` 与 CSS 映射。
 - [ ] **T106.4** — `with_float(x, y)` 与每个后端的摆放。
 - [ ] **T106.5** — 主题与定位语料，接进闸门。
