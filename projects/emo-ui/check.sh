@@ -176,6 +176,11 @@ sum=$(cat package.emo ui.emo scene.emo debug.emo widgets.emo | cksum | awk '{pri
 REG=$PWD/.emo-build/registry-$sum
 mkdir -p "$REG/emo/ui/0.1.0"
 cp package.emo ui.emo scene.emo debug.emo widgets.emo "$REG/emo/ui/0.1.0/"
+# The chart proof (step 103) is a package of its own beside the SSR backend,
+# so the umbrella gate stages both beside the core for its corpus.
+mkdir -p "$REG/emo/ui_chart/0.1.0" "$REG/emo/ui_ssr/0.1.0"
+cp apps/chart/package.emo apps/chart/main.emo "$REG/emo/ui_chart/0.1.0/"
+cp ssr/package.emo ssr/ui_ssr.emo "$REG/emo/ui_ssr/0.1.0/"
 
 G=$PWD/.emo-build/check/golden
 mkdir -p "$G"
@@ -487,6 +492,42 @@ for t in ocaml c typescript wasm beam; do
   expect 0 "the widget corpus exits 0 on $t" "$rc"
   expect_same_file "$WC/expected.txt" "$WCG/$t.txt" \
     "the widget's bytes on $t are the interpreter's"
+done
+
+# --- the chart proof: the whole surface in one app (step 103) ------------
+#
+# The milestone's application — pan, zoom, crosshair and a live tick —
+# stepped through `update` and printed as the debug form and the SVG. The
+# two pure painters are where a chart's structure compares byte for byte;
+# the raster backends paint the same scene through their own primitives.
+
+CC=$PWD/chart_app_corpus
+CCG=$PWD/.emo-build/check/chart_app
+mkdir -p "$CCG"
+
+( cd "$CC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$CCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the chart proof runs on the interpreter" "$rc"
+expect_same_file "$CC/expected.txt" "$CCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$CCG/$t"
+  ( cd "$CC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$CCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the chart proof builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$CCG/$t/out" >"$CCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$CCG/$t/out.ts" >"$CCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$CCG/$t/out.wasm" \
+                  >"$CCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$CCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$CCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the chart proof exits 0 on $t" "$rc"
+  expect_same_file "$CC/expected.txt" "$CCG/$t.txt" \
+    "the chart's bytes on $t are the interpreter's"
 done
 
 # --- the diff's two refusals --------------------------------------------
