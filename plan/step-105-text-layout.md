@@ -94,7 +94,7 @@ def ui.paragraph(body String, style ui.Style) ui.Node
 - [x] **T105.2** — The debug form and SVG painter render the wrap mode
   (a summary fragment for debug, a style attribute for SVG), so the
   corpus has a byte-stable leg.
-- [ ] **T105.3** — The Web backends map `Wrap` onto
+- [x] **T105.3** — The Web backends map `Wrap` onto
   `white-space`/`overflow-wrap`/`text-overflow`; `css.emo` tests grow.
 - [ ] **T105.4** — The terminal wraps greedily and clips an ellipsis to
   the frame; a scripted golden pins both.

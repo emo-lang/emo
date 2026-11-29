@@ -5725,7 +5725,7 @@ unchanged; and multi-line editing is explicitly out of scope.
 
 - [x] **T105.1** — `Wrap`, `with_wrap` and `ui.paragraph` as sugar.
 - [x] **T105.2** — The debug form and the SVG painter render the mode.
-- [ ] **T105.3** — The Web backends map the mode onto CSS; `css.emo`
+- [x] **T105.3** — The Web backends map the mode onto CSS; `css.emo`
       tests grow.
 - [ ] **T105.4** — The terminal's greedy wrap and clipped ellipsis, with
       a scripted golden.

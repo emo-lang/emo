@@ -61,8 +61,8 @@ def mapping_checks() {
   const plain = ui.style()
   check(at(css.declarations("row", plain), "flex-direction") == "row",
     "a row lines its children up")
-  check(at(css.declarations("scroll", plain), "overflow") == "auto",
-    "a scroll clips and scrolls")
+  check(at(css.declarations("scroll", plain), "overflow") == "hidden",
+    "a scroll clips; the model owns the offset")
   check(at(css.declarations("scroll", plain), "flex-direction") == "column",
     "and stacks like the column it is")
   check(at(css.declarations("text", plain), "display") == "inline",
@@ -128,6 +128,15 @@ def mapping_checks() {
     "a horizontal split is a row")
   check(at(css.declarations("split-v", plain), "flex-direction") == "column",
     "a vertical split is a column")
+
+  check(!has(css.declarations("text", plain), "white-space"),
+    "an unwrapped run emits no wrap rule")
+  check(at(css.declarations("text", plain.with_wrap(ui.Wrap.words)),
+    "white-space") == "pre-wrap", "words wrapping preserves and breaks")
+  const clipped = css.declarations("text", plain.with_wrap(ui.Wrap.ellipsis))
+  check(at(clipped, "white-space") == "nowrap"
+    && at(clipped, "text-overflow") == "ellipsis",
+    "an ellipsis clips one line and marks it")
 }
 
 mapping_checks()

@@ -157,5 +157,16 @@ def declarations(kind String, s ui.Style) Array[(String, String)] {
     (R.error, _) then { }
   }
   push_look(out, s)
+  // The wrap mode (step 105): a `no_wrap` run emits nothing, so every
+  // pre-step-105 rule is byte-identical.
+  case s.wrap() {
+    ui.Wrap.no_wrap then { }
+    ui.Wrap.words then { out.push(("white-space", "pre-wrap")) }
+    ui.Wrap.ellipsis then {
+      out.push(("white-space", "nowrap"))
+      out.push(("overflow", "hidden"))
+      out.push(("text-overflow", "ellipsis"))
+    }
+  }
   return out.to_array()
 }
