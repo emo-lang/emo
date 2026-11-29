@@ -388,11 +388,12 @@ class Split {
 // the scroll position lives in the model, as focus does (step 101).
 class Scroll {
   def init(style Style, children Array[Node], key String,
-           offset (R, (Float64, Float64))) {
+           offset (R, (Float64, Float64)), event Int64) {
     self.style = style
     self.children = children
     self.key = key
     self.offset = offset
+    self.event = event
   }
 
   def style() Style {
@@ -409,6 +410,13 @@ class Scroll {
 
   def offset() (R, (Float64, Float64)) {
     return self.offset
+  }
+
+  // The pointer tag a wheel over the viewport lands on (step 104), or -1
+  // when the viewport takes no gesture. The app registers it with
+  // `on_pointer`, as it does a canvas's.
+  def event() Int64 {
+    return self.event
   }
 }
 
@@ -622,7 +630,7 @@ def row(children Array[Node], style Style) Node {
 
 def scroll(children Array[Node], style Style) Node {
   return Scroll.new(style: style, children: children, key: "",
-    offset: (R.error, (0.0, 0.0)))
+    offset: (R.error, (0.0, 0.0)), event: 0 - 1)
 }
 
 // A viewport whose content sits at `(dx, dy)`: a `Scroll` with its offset
@@ -631,7 +639,55 @@ def scroll(children Array[Node], style Style) Node {
 def scrolled(children Array[Node], dx Float64, dy Float64,
              style Style) Node {
   return Scroll.new(style: style, children: children, key: "",
-    offset: (R.ok, (dx, dy)))
+    offset: (R.ok, (dx, dy)), event: 0 - 1)
+}
+
+// A viewport that also takes a wheel: `event` is the pointer tag a wheel
+// over its frame lands on, so the model owns the offset it moves.
+def scrolled_event(children Array[Node], dx Float64, dy Float64,
+                   event Int64, style Style) Node {
+  return Scroll.new(style: style, children: children, key: "",
+    offset: (R.ok, (dx, dy)), event: event)
+}
+
+// Move a viewport's offset by a wheel's deltas, keeping whatever the
+// `(R, point)` already carries.
+def scroll_by(offset (R, (Float64, Float64)), dx Float64,
+              dy Float64) (R, (Float64, Float64)) {
+  var ox = 0.0
+  var oy = 0.0
+  case offset {
+    (R.ok, p) then {
+      const (x, y) = p
+      ox = x
+      oy = y
+    }
+    (R.error, _) then { }
+  }
+  return (R.ok, (ox + dx, oy + dy))
+}
+
+// Clamp an offset to a content's own extent: [0, max]. A negative max is
+// no room, which clamps to the origin.
+def scroll_clamp(offset (R, (Float64, Float64)), max_x Float64,
+                 max_y Float64) (R, (Float64, Float64)) {
+  const (R.ok, p) = scroll_by(offset, 0.0, 0.0)
+  const (x, y) = p
+  var cx = x
+  var cy = y
+  if cx < 0.0 {
+    cx = 0.0
+  }
+  if cy < 0.0 {
+    cy = 0.0
+  }
+  if cx > max_x {
+    cx = max_x
+  }
+  if cy > max_y {
+    cy = max_y
+  }
+  return (R.ok, (cx, cy))
 }
 
 def overlay(children Array[Node], style Style) Node {
@@ -740,7 +796,7 @@ def keyed(key String, n Node) Node {
   }
   if n.is(Scroll) {
     return Scroll.new(style: n.style(), children: n.children(), key: key,
-      offset: n.offset())
+      offset: n.offset(), event: n.event())
   }
   if n.is(Overlay) {
     return Overlay.new(style: n.style(), children: n.children(), key: key)

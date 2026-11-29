@@ -5707,7 +5707,7 @@ byte-identically on the interpreter and all five compiled targets.
       kind; `ManualClock` → `ManualEffects`; every backend updated.
 - [x] **T104.3** — The Web backends deliver resize and scale through
       `dom_viewport`/`devicePixelRatio`; the stub page steps both.
-- [ ] **T104.4** — `Scroll`'s event tag and the wheel-to-tag delivery.
+- [x] **T104.4** — `Scroll`'s event tag and the wheel-to-tag delivery.
 - [ ] **T104.5** — The Web viewport paints the model's offset instead of
       scrolling itself; the browser golden follows.
 - [ ] **T104.6** — AppKit, GTK, the framebuffer and Wayland deliver the

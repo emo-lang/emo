@@ -844,6 +844,21 @@ def layout_checks() {
     ui.style()), 0.5, ui.SplitAxis.horizontal, 7, ui.style()),
     ui.keyed("k", split_tree()))
   check(kd.kept(), "keying a split lets the diff continue it")
+
+  const se = ui.Scroll.new(style: ui.style(), children: [], key: "",
+    offset: (R.ok, (0.0, 0.0)), event: 9)
+  check(se.event() == 9, "a viewport may carry a wheel tag")
+  const plain = ui.Scroll.new(style: ui.style(), children: [], key: "",
+    offset: (R.error, (0.0, 0.0)), event: 0 - 1)
+  check(plain.event() == 0 - 1, "and a plain viewport takes no wheel")
+  const (R.ok, mp) = ui.scroll_by((R.ok, (1.0, 2.0)), 3.0, 4.0)
+  const (mx, my) = mp
+  check(mx == 4.0 && my == 6.0,
+    "scroll_by moves the offset by the wheel's deltas")
+  const (R.ok, cp) = ui.scroll_clamp((R.ok, (10.0, 0.0 - 5.0)), 4.0, 8.0)
+  const (cx, cy) = cp
+  check(cx == 4.0 && cy == 0.0,
+    "scroll_clamp keeps the offset inside the content's extent")
 }
 
 // ---- The widget vocabulary (step 102) -------------------------------

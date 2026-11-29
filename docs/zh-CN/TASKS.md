@@ -2746,7 +2746,7 @@ M45 证明了一个应用能在每个后端渲染。M46 让这个表面真正能
 - [x] **T104.1** — `ui.Window`、`Screen` 接口与 debug 后端自己的窗口;`ManualScreen` 与核心断言。
 - [x] **T104.2** — `Clock` → `Effects` 改名，`on_resize` 作为一种 kind;`ManualClock` → `ManualEffects`;每个后端同步更新。
 - [x] **T104.3** — Web 后端经 `dom_viewport`/`devicePixelRatio` 送达 resize 与 scale;存根页面步进两者。
-- [ ] **T104.4** — `Scroll` 的事件 tag 与滚轮到 tag 的送达。
+- [x] **T104.4** — `Scroll` 的事件 tag 与滚轮到 tag 的送达。
 - [ ] **T104.5** — Web 视口按模型的偏移绘制，而不是自己滚动;浏览器金标随之更新。
 - [ ] **T104.6** — AppKit、GTK、帧缓冲与 Wayland 送达同样的 resize 与滚动。
 - [ ] **T104.7** — 窗口/视口语料、文档、追踪与 `CHECK.md` 的记录。

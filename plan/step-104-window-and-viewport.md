@@ -117,7 +117,7 @@ class ManualScreen {
 - [x] **T104.3** — The Web backends listen for resize and scale and
   deliver the app's tag; `dom_viewport` and `devicePixelRatio` feed
   `Window`; the stub page steps both.
-- [ ] **T104.4** — `Scroll`'s event tag and the wheel-to-tag delivery,
+- [x] **T104.4** — `Scroll`'s event tag and the wheel-to-tag delivery,
   with a `scroll_by`/clamp helper; core assertions.
 - [ ] **T104.5** — The Web viewport stops scrolling itself and paints the
   model's offset; the browser golden and `page.mjs` follow.
