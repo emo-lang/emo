@@ -10811,6 +10811,16 @@ emo_sched_pick:
     addi t3, t3, -1
     sd t3, 0(t2)
     sd a1, 0(t0)
+    # DIAG T18.1: the popped entry must name a slot in the table —
+    # otherwise the runq was fed a non-slot word, and the loud dump
+    # catches it at the feed
+    la t2, emo_procs
+    sub t2, a1, t2
+    li t6, 64
+    li t5, 888
+    mul t6, t6, t5
+    bgeu t2, t6, .Lpick_bad
+.Lpick_ok:
     ld t2, 56(a1)
     la t3, emo_slice_left
     sd t2, 0(t3)
@@ -10904,6 +10914,37 @@ emo_deadlock:
     csrci sstatus, 2         # back under the region's mask
     j emo_sched_pick         # the ISR may have queued someone
 emo_fail_blocked:
+    la a0, msg_blocked
+    la a1, msg_blocked_end
+    call emo_fail
+
+.Lpick_bad:
+    # the runq held a non-slot word: dump it and the ring's first
+    # entries, then the loud end
+    mv a0, a1
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    la t0, emo_runq_head
+    ld a0, 0(t0)
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    la a0, emo_runq
+    ld a0, 0(a0)
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    la a0, emo_runq
+    ld a0, 8(a0)
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    la a0, emo_runq
+    ld a0, 16(a0)
+    call emo_print_dec
+    li a0, 10
+    call emo_console_emit
     la a0, msg_blocked
     la a1, msg_blocked_end
     call emo_fail

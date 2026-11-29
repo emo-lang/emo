@@ -1206,22 +1206,28 @@ on both transports.
     `ArrayBuilder` — boxes that escape — so the runaway children still
     die of their arenas once the serving lands, instead of riding the
     freelist flat.
-  - **The round after (2026-11-29, on `feat/emo-os`):** the scan and
-    the masks, tested alone on the committed state, run clean — the
-    literal-argument spawn (`do doubler(self_pid(), 21)`) passed five
-    runs, the two-shape probe passed three, and `examples/processes`
-    was golden with the list served. The previous round's literal-arg
-    hang was an artifact of the stacked uncommitted changes, not the
-    scan. The ten-thousand message floods name the next wall: the
-    root's freelist grew a cycle (a sixty-four-link cap added to the
-    walk fires the loud end `freelist cycle in emo_alloc's serving
-    walk`, the head at a root-arena block), and the child still dies
-    of its arena at about two thousand messages — the freed clone's
-    header count stands one under the next clone's alloc request, so
-    the chain's blocks never serve and the carve runs out. The commit
-    lands the masks, the cap, the cycle's dump, and the disabled
-    entry: the serving round re-enables behind the clone capacity fix
-    and hunts the cycle's maker (a double push is the classic shape).
+  - **The isolation round (2026-11-30, on `feat/emo-os`):** the scan
+    and the masks, alone on the committed state, were cleared — the
+    literal-argument spawn ran five-for-five and the two-shape probe
+    three-for-three (the earlier hang was the stacked changes). The
+    ten-thousand message flood then grew a cycle on the root's
+    freelist, caught by a sixty-four-link cap that ends loudly; the
+    self-push guard caught the double push in the act, its head a
+    .rodata address — the static cell a message had shared, driven
+    onto the list by a retain/release round-trip. The static/const
+    marker was written for exactly that and landed with the stamp's
+    value corrected (the first cut's shift chain produced 0xFFFFFFFF,
+    not the 0xFFFFFFF0 the checks compare), and the four pieces still
+    hang the boot with the runq holding `0xFFFFFFFF` as a slot
+    pointer — the stamp exonerated by a bisect, so the header
+    emission or the checks themselves are the boot's breaker, and the
+    round's commit keeps the marker out. What landed: the pick's
+    popped-entry validation (a non-slot word dumps the runq and stops
+    loudly), the cycle's cap and dump behind the disabled scan entry,
+    and this record. The next round's entry: a register-safe print
+    helper at `emo_runq_push` (the naked prints eat the caller's
+    t-registers), the marker's pieces tested one at a time, and the
+    runq's `0xFFFFFFFF` push caught at the feed.
 - [x] **T18.2** — The display driver's supervisor and a flush timeout:
   `comp_supervisor`'s lineage grown onto `gpu_service` itself (the
   death hook, the restart into the same cache block), and the
