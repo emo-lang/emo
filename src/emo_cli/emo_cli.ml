@@ -674,6 +674,49 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                     0
                   end
                 end
+            | "harmony" ->
+                (* One bundle for the ArkUI page: the shared runtime core
+                   plus the harmony host, then the program. The bundle
+                   keeps its TypeScript types — the ArkTS runtime
+                   compiles plain .ts — so there is no strip step and no
+                   Node in the build. The artifact lands as one .ts the
+                   page's side imports, its two exports the seam the
+                   page installs itself through. *)
+                let source = Emo_codegen.Ts.emit_harmony program in
+                let digest =
+                  Digest.to_hex
+                    (Digest.string
+                       (Printf.sprintf "harmony|%s|%s" source
+                          Emo_codegen.Ts.ts_harmony_prelude))
+                in
+                let cache_file =
+                  Filename.concat build_dir ("harmony-" ^ digest ^ ".ts")
+                in
+                let out =
+                  if Filename.check_suffix output ".ts" then output
+                  else output ^ ".ts"
+                in
+                if Sys.file_exists cache_file then begin
+                  ignore
+                    (Emo_tool.run_or_warn ~what:"emo build"
+                       (Printf.sprintf "cp %s %s"
+                          (Filename.quote cache_file)
+                          (Filename.quote out)));
+                  Printf.printf "built %s (cached)\n" out;
+                  0
+                end
+                else begin
+                  let oc = open_out_bin cache_file in
+                  output_string oc source;
+                  close_out oc;
+                  ignore
+                    (Emo_tool.run_or_warn ~what:"emo build"
+                       (Printf.sprintf "cp %s %s"
+                          (Filename.quote cache_file)
+                          (Filename.quote out)));
+                  Printf.printf "built %s\n" out;
+                  0
+                end
             | "c" ->
                 (* Emit one main.c plus the Emo runtime sources, compile
                with the system cc: a standalone binary with no OCaml
@@ -1167,7 +1210,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                 prerr_endline
                   (Printf.sprintf
                      "emo build: unknown target `%s` (ocaml, c, typescript, \
-                      browser, wasm, beam, riscv64)"
+                      browser, harmony, wasm, beam, riscv64)"
                      other);
                 65
           with
@@ -1227,8 +1270,8 @@ let build =
       value & opt string "c"
       & info [ "target" ] ~docv:"TARGET"
           ~doc:
-            "The compilation target: c, ocaml, typescript, browser, wasm, \
-             beam, or riscv64.")
+            "The compilation target: c, ocaml, typescript, browser, harmony, \
+             wasm, beam, or riscv64.")
   in
   let profile =
     Arg.(
@@ -2908,6 +2951,16 @@ let doctor ~(emit : string -> unit) : int =
     line "browser:" warn_text;
     detail
       "the browser target needs Node >= 22.13 (module.stripTypeScriptTypes)");
+  (* The harmony build needs no tool outside the compiler — the bundle
+     keeps its TypeScript and the ArkTS runtime compiles it — so the
+     line probes for hvigorw, the packaging half, and calls the target
+     ok on its absence with the detail naming what misses. *)
+  if tool_exists "hvigorw" then line "harmony:" ok_text
+  else (
+    line "harmony:" warn_text;
+    detail
+      "the harmony build needs no extra tool; packaging and running need \
+       DevEco Studio's hvigorw (not on PATH)");
   if tool_exists "erlc" then line "beam:" ok_text
   else (
     line "beam:" warn_text;
@@ -3046,7 +3099,8 @@ let scaffold ~(path : string) : int =
   // This package's own version: exact major.minor.patch.
   version = "0.1.0"
   // The backends this package runs and builds on. Known targets:
-  // "ocaml", "c", "wasm", "typescript", "browser", "beam", "riscv64".
+  // "ocaml", "c", "wasm", "typescript", "browser", "harmony", "beam",
+  // "riscv64".
   targets = ["ocaml", "c"]
   // Optional: system libraries the c target links, as bare names.
   // link = ["sqlite3"]
@@ -3225,7 +3279,8 @@ let scaffold_package ~(name : string) ~(path : string) : int =
   // existing version is rejected — bump it before re-publishing.
   version = "0.1.0"
   // The backends this package runs and builds on. Known targets:
-  // "ocaml", "c", "wasm", "typescript", "browser", "beam", "riscv64".
+  // "ocaml", "c", "wasm", "typescript", "browser", "harmony", "beam",
+  // "riscv64".
   targets = ["ocaml", "c"]
   // Optional: system libraries the c target links, as bare names.
   // link = ["sqlite3"]

@@ -1,0 +1,12 @@
+package {
+  name = "emo/ui_harmony"
+  version = "0.1.0"
+  targets = ["harmony"]
+
+  deps {
+    "emo/ui" = "0.1.0"
+    "emo/ui_fb" = "0.1.0"
+    "emo/ui_fb_canvas" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}

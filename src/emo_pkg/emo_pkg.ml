@@ -46,7 +46,9 @@ type manifest = {
 }
 
 let known_targets =
-  [ "ocaml"; "c"; "wasm"; "typescript"; "browser"; "beam"; "riscv64" ]
+  [
+    "ocaml"; "c"; "wasm"; "typescript"; "browser"; "harmony"; "beam"; "riscv64";
+  ]
 
 (* The manifest's shape:
      package {

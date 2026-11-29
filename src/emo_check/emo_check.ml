@@ -1435,6 +1435,25 @@ let runtime_impl_bindings =
         depth = 0;
         span = Emo_support.Span.zero;
       } );
+    (* The harmony capability family: the ArkUI page's present bridge
+       and the touch queue. The frame rides as the surface's own Bytes
+       (XRGB8888, little-endian); a poll answers the packed touch word,
+       0 when the queue is empty. Only the harmony host defines them,
+       the same per-target gating the DOM family rides. *)
+    ( "hm_present",
+      {
+        vtype = FuncType ([ ("frame", Bytes); ("w", Int64); ("h", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "hm_poll",
+      {
+        vtype = FuncType ([], Int64);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
     (* The focus half (step 98): the page's focus and a field's caret. *)
     ( "dom_focus",
       {
