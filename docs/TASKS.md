@@ -5701,8 +5701,8 @@ model's, with a wheel delivered on its own tag and the Web backends no
 longer scrolling themselves; and a stepped corpus reflows and scrolls
 byte-identically on the interpreter and all five compiled targets.
 
-- [ ] **T104.1** — `ui.Window`, the `Screen` interface and `mount`'s
-      fourth parameter; a `ManualScreen` and core assertions.
+- [ ] **T104.1** — `ui.Window`, the `Screen` interface and the debug
+      backend's own window; a `ManualScreen` and core assertions.
 - [ ] **T104.2** — The `Clock` → `Effects` rename with `on_resize` as a
       kind; `ManualClock` → `ManualEffects`; every backend updated.
 - [ ] **T104.3** — The Web backends deliver resize and scale through

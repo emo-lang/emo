@@ -1053,10 +1053,29 @@ def pointer_checks() {
     "the loop hands the application the canvas-local point")
 }
 
+def window_checks() {
+  const w = ui.Window.new(width: 800.0, height: 600.0, scale: 2.0)
+  check(w.width() == 800.0 && w.height() == 600.0 && w.scale() == 2.0,
+    "a window carries its logical size and its scale")
+  const screen = ui.ManualScreen.new(800.0, 600.0, 1.0)
+  check(screen.window().width() == 800.0, "a manual screen answers its size")
+  screen.resize(1024.0, 768.0, 1.5)
+  const next = screen.window()
+  check(next.width() == 1024.0 && next.height() == 768.0
+    && next.scale() == 1.5, "a manual resize replaces the window facts")
+  const be = debug.Debug.new()
+  check(be.window().width() == 800.0 && be.window().scale() == 1.0,
+    "the debug backend answers a window before any mount")
+  be.resize(640.0, 480.0, 2.0)
+  check(be.window().width() == 640.0 && be.window().scale() == 2.0,
+    "and follows a stepped resize")
+}
+
 scene_checks()
 focus_checks()
 order_checks()
 effect_checks()
+window_checks()
 style_checks()
 layout_checks()
 widget_checks()

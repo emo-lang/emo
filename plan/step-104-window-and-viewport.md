@@ -33,10 +33,11 @@ interpreter and all five compiled targets.
 
 - **Window facts are one value, `ui.Window`.** Width, height and scale
   are read together, because a reflow reads all three. The backend
-  supplies it through a `Screen` interface handed to `mount` as a fourth
-  parameter — the same shape step 97 gave `Pointer`, and for the same
-  reason: a toolkit fact is asked of the toolkit, not assumed by the
-  core.
+  implements `Screen` — a structural interface with one `window()`
+  query — and the application holds the concrete backend it constructs,
+  so `update` reads the current facts when a resize message arrives.
+  `mount` gains no parameter: its three arguments are delivery sinks,
+  and a query object handed through it would have no reader.
 - **Resize is a subscription, not a fourth sink.** The seam that carries
   `timer`, `once`, `frame` and `channel` is renamed **`Effects`** from
   `Clock` — its name now that it carries more than time — and
@@ -64,8 +65,8 @@ interpreter and all five compiled targets.
 ## The surface
 
 ```emo
-// The backend's window facts; `mount` receives it beside events and
-// pointer.
+// The backend's window facts; the concrete backend implements it, so the
+// entry that constructs the backend also holds the screen.
 interface Screen {
   def window() Window
 }
@@ -107,9 +108,9 @@ class ManualScreen {
 
 ## Tasks
 
-- [ ] **T104.1** — `ui.Window`, the `Screen` interface and `mount`'s
-  fourth parameter; the debug backend answers its constructor size and a
-  `ManualScreen`; core assertions for the value and the manual stepping.
+- [ ] **T104.1** — `ui.Window`, the `Screen` interface and the debug
+  backend's own window; a `ManualScreen`; core assertions for the value,
+  the manual resize and the debug backend's facts.
 - [ ] **T104.2** — The `Clock` → `Effects` rename with `on_resize` as a
   kind; `ManualClock` → `ManualEffects`; `run_subs`/`run_subs_raw`
   unchanged in surface, every backend updated mechanically.

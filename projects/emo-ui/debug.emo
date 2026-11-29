@@ -304,12 +304,23 @@ class Debug {
     self.trees = Box.new([])
     self.sink = Box.new(unmounted())
     self.pointer = Box.new(unmounted_pointer())
+    // The headless window (step 104): a fixed frame a caller sets by
+    // hand, so a corpus reflows without a toolkit or wall time.
+    self.screen = Box.new(ui.ManualScreen.new(800.0, 600.0, 1.0))
   }
 
   def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
     self.sink.replace(events)
     self.pointer.replace(pointer)
     self.trees.replace(self.trees.read().append(render(root)))
+  }
+
+  def window() ui.Window {
+    return self.screen.read().window()
+  }
+
+  def resize(width Float64, height Float64, scale Float64) {
+    self.screen.read().resize(width, height, scale)
   }
 
   def patch(old ui.Node, next ui.Node) {

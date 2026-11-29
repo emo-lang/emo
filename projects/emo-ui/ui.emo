@@ -1408,6 +1408,57 @@ def null_events() Events {
   return NullEvents.new()
 }
 
+// ---- Window facts (step 104) ----
+//
+// The window a backend paints into is a value: its logical size and the
+// ratio between a logical length and the display's own pixels. A backend
+// answers it through `Screen`; the application holds the concrete
+// backend, so `update` can reflow when a resize message arrives. Scale is
+// read, never stored in `Style`: a backend multiplies at paint.
+
+class Window {
+  def init(width Float64, height Float64, scale Float64) {
+    self.width = width
+    self.height = height
+    self.scale = scale
+  }
+
+  def width() Float64 {
+    return self.width
+  }
+
+  def height() Float64 {
+    return self.height
+  }
+
+  def scale() Float64 {
+    return self.scale
+  }
+}
+
+// The backend's window facts. Structural, like every Emo interface: a
+// backend that answers `window()` is one.
+interface Screen {
+  def window() Window
+}
+
+// A screen a test or a corpus sets by hand: no toolkit, no wall time.
+class ManualScreen {
+  def init(width Float64, height Float64, scale Float64) {
+    self.current = Box.new(Window.new(width: width, height: height,
+      scale: scale))
+  }
+
+  def window() Window {
+    return self.current.read()
+  }
+
+  def resize(width Float64, height Float64, scale Float64) {
+    self.current.replace(Window.new(width: width, height: height,
+      scale: scale))
+  }
+}
+
 // The manual clock: it records the set and delivers a tag when a test
 // or a corpus asks, so an effect is pinned without wall time. A real
 // backend's clock is the toolkit's own (step 99's backends).
