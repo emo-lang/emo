@@ -491,6 +491,27 @@ Every backend paints what its platform honors and ignores the rest:
 font metrics are the backend's to tighten; the core's job is that a size
 moves a width at all.
 
+## Text
+
+```emo
+enum Wrap { no_wrap, words, ellipsis }
+
+def paragraph(body String, style Style) Node
+def with_wrap(w Wrap) Style
+```
+
+`Wrap` is a layout value on `Style`: `no_wrap` keeps one line (the
+default, so every pre-step-105 tree is byte-identical), `words` wraps
+between spaces, and `ellipsis` clips one line and marks it. `paragraph`
+is the one text node with `Wrap.words`; there is no second node. Each
+backend performs the mode with its own layout: the Web backends emit
+`white-space`/`overflow-wrap`/`text-overflow`, the terminal and the
+framebuffer split the body into lines by their own measure, and AppKit and
+GTK set the label's line-break and ellipsize mode. `ui.text_width` stays
+the portable estimate (`0.6 × size` per byte); a backend measures its own
+layout. Multi-line editing, selection, the clipboard and input methods are
+not part of this mode.
+
 ## Keys and the diff
 
 ```emo

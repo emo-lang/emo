@@ -98,10 +98,10 @@ def ui.paragraph(body String, style ui.Style) ui.Node
   `white-space`/`overflow-wrap`/`text-overflow`; `css.emo` tests grow.
 - [x] **T105.4** — The terminal wraps greedily and clips an ellipsis to
   the frame; a scripted golden pins both.
-- [ ] **T105.5** — AppKit and GTK set each label's line-break and
+- [x] **T105.5** — AppKit and GTK set each label's line-break and
   ellipsize mode; the framebuffer wraps with its `Strike`; the hosted
   digests are pinned where they are comparable.
-- [ ] **T105.6** — The text corpus, the package references EN and zh,
+- [x] **T105.6** — The text corpus, the package references EN and zh,
   `docs/emo-ui-missing.md` §3 revised, the plan and task trackers, and
   `CHECK.md`'s record.
 

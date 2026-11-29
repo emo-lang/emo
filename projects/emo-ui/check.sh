@@ -494,6 +494,41 @@ for t in ocaml c typescript wasm beam; do
     "the window's bytes on $t are the interpreter's"
 done
 
+# --- the text corpus: the wrap mode's two legs (step 105) ---------------
+#
+# A fixed-width card holds a wrapped paragraph and an ellipsized caption;
+# the debug form names each mode and the SVG emits its declaration, so the
+# text legs are byte-identical on every target.
+
+TX=$PWD/text_corpus
+TXG=$PWD/.emo-build/check/text_corpus
+mkdir -p "$TXG"
+
+( cd "$TX" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$TXG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the text corpus runs on the interpreter" "$rc"
+expect_same_file "$TX/expected.txt" "$TXG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$TXG/$t"
+  ( cd "$TX" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$TXG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the text corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$TXG/$t/out" >"$TXG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$TXG/$t/out.ts" >"$TXG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$TXG/$t/out.wasm" \
+                  >"$TXG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$TXG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$TXG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the text corpus exits 0 on $t" "$rc"
+  expect_same_file "$TX/expected.txt" "$TXG/$t.txt" \
+    "the text's bytes on $t are the interpreter's"
+done
+
 # --- the widget corpus: every control, every target (step 102) ----------
 #
 # Each control is a tree of primitives, so the debug form reads the whole

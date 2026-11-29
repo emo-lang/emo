@@ -5729,8 +5729,8 @@ unchanged; and multi-line editing is explicitly out of scope.
       tests grow.
 - [x] **T105.4** — The terminal's greedy wrap and clipped ellipsis, with
       a scripted golden.
-- [ ] **T105.5** — AppKit, GTK and the framebuffer wrap natively.
-- [ ] **T105.6** — The text corpus, docs, trackers and `CHECK.md`.
+- [x] **T105.5** — AppKit, GTK and the framebuffer wrap natively.
+- [x] **T105.6** — The text corpus, docs, trackers and `CHECK.md`.
 
 ### Step 106 — Theme and placed style · `plan/step-106-theme-and-placement.md`
 

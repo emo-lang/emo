@@ -159,8 +159,11 @@ byte-identical on the interpreter and all five compiled targets.
 
 What it does not close: there is still no theme or cascade — a palette is a
 value the application threads, not a `Theme` the core merges — and no corner
-radius, visibility or opacity. Text stays one line: no wrapping, no
-selection, no clipboard, no input method in the core or any hosted backend;
+radius, visibility or opacity. *Wrapping landed 2026-11-29 (step 105):*
+`Wrap` (`no_wrap`/`words`/`ellipsis`) rides `Style`, `ui.paragraph` is the
+words form, and every backend performs it with its own layout. *Still
+open:* selection, no clipboard, no input method in the core or any hosted
+backend;
 the clipboard the metal desktop grew is its own (`projects/emo-desktop/docs/TASKS.md`,
 M34). Fonts are the family name a toolkit resolves, not a font file the
 core loads — the framebuffer's `raster.Strike` is still its own. Layout has
