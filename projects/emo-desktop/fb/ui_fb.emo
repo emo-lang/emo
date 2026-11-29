@@ -385,6 +385,100 @@ def intrinsic(n ui.Node, f raster.Strike) Extent {
   return Extent.new(w: text_width(f, label_of(n)), h: f.line_height())
 }
 
+def min64(a Int64, b Int64) Int64 {
+  if a < b {
+    return a
+  }
+  return b
+}
+
+// A label clipped to `width` pixels with a tail ellipsis (step 105).
+def clip_fb(f raster.Strike, label String, width Int64) String {
+  if text_width(f, label) <= width {
+    return label
+  }
+  const dots = text_width(f, "...")
+  var pen = 0
+  var i = 0
+  while i < label.length() {
+    const adv = f.advance(f.glyph_of(label.substring(i, 1)))
+    if pen + adv + dots > width {
+      break
+    }
+    pen = pen + adv
+    i = i + 1
+  }
+  return label.substring(0, i) + "..."
+}
+
+// A body's lines in pixels (step 105), measured by the Strike's own
+// advances: `words` breaks between spaces and breaks an over-long word,
+// `ellipsis` clips one line. A newline always ends a line.
+def wrap_fb(f raster.Strike, body String, width Int64,
+            mode ui.Wrap) Array[String] {
+  if width <= 0 || mode == ui.Wrap.no_wrap {
+    return [body]
+  }
+  if mode == ui.Wrap.ellipsis {
+    return [clip_fb(f, body, width)]
+  }
+  const out = ArrayBuilder.new()
+  var line = ""
+  var i = 0
+  while i < body.length() {
+    const ch = body.substring(i, 1)
+    if ch == "\n" {
+      out.push(line)
+      line = ""
+      i = i + 1
+    } else {
+      if ch == " " {
+        i = i + 1
+      } else {
+        var j = i
+        while j < body.length() {
+          const c = body.substring(j, 1)
+          if c == " " || c == "\n" {
+            break
+          }
+          j = j + 1
+        }
+        const word = body.substring(i, j - i)
+        const sep = if line.length() > 0 { " " } else { "" }
+        if text_width(f, line + sep + word) <= width {
+          line = line + sep + word
+        } else {
+          if line.length() > 0 {
+            out.push(line)
+          }
+          var rest = word
+          while text_width(f, rest) > width {
+            var pen = 0
+            var k = 0
+            while k < rest.length() {
+              const adv = f.advance(f.glyph_of(rest.substring(k, 1)))
+              if pen + adv > width {
+                break
+              }
+              pen = pen + adv
+              k = k + 1
+            }
+            if k == 0 {
+              k = 1
+            }
+            out.push(rest.substring(0, k))
+            rest = rest.substring(k, rest.length() - k)
+          }
+          line = rest
+        }
+        i = j
+      }
+    }
+  }
+  out.push(line)
+  return out.to_array()
+}
+
 // A node's own size: the style's fixed width/height when set, the
 // intrinsic size otherwise. `avail_w` is the width the parent has to
 // offer (-1 when unbounded), which a column needs to measure its
@@ -406,8 +500,24 @@ def measure(n ui.Node, avail_w Int64, f raster.Strike) Extent {
     return measure_row(n, s, fw, fh, f)
   }
   const e = intrinsic(n, f)
-  const w = if fw >= 0 { fw } else { e.w() }
-  const h = if fh >= 0 { fh } else { e.h() }
+  var w = if fw >= 0 { fw } else { e.w() }
+  var h = if fh >= 0 { fh } else { e.h() }
+  // A wrapped run's height is its lines (step 105); an ellipsis stays one.
+  if n.is(ui.Text) && s.wrap() != ui.Wrap.no_wrap {
+    var bound = fw
+    if bound < 0 && avail_w >= 0 {
+      bound = avail_w
+    }
+    if bound > 0 {
+      const lines = wrap_fb(f, label_of(n), bound, s.wrap())
+      if fw < 0 {
+        w = min64(e.w(), bound)
+      }
+      if fh < 0 {
+        h = lines.length() * f.line_height()
+      }
+    }
+  }
   return Extent.new(w: w, h: h)
 }
 
@@ -828,21 +938,30 @@ def place(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
   }
   const label = label_of(n)
   if label.length() > 0 {
-    // The marked span's ground (emo-desktop M35): the bytes the
-    // selection covers blended behind the glyphs, the pen advanced
-    // through the prefix's own advances — the selection's highlight.
-    if n.is(ui.Text) {
-      if n.mark() >= 0 {
-        const start = n.mark() >> 32
-        const len = n.mark() & 4294967295
-        if start >= 0 && len > 0 && start + len <= label.length() {
-          const x0 = x + text_width(f, label.substring(0, start))
-          const mw = text_width(f, label.substring(start, len))
-          s.blend(x0, y, mw, h, selection_ink())
+    // A wrapped run is one line a row (step 105); the ellipsis is the one
+    // clipped line `wrap_fb` answers.
+    if n.is(ui.Text) && n.style().wrap() != ui.Wrap.no_wrap && w > 0 {
+      const lines = wrap_fb(f, label, w, n.style().wrap())
+      for var i = 0; i < lines.length(); i = i + 1 {
+        text(f, lines[i], x, y + i * f.line_height(), ink_of(n), s)
+      }
+    } else {
+      // The marked span's ground (emo-desktop M35): the bytes the
+      // selection covers blended behind the glyphs, the pen advanced
+      // through the prefix's own advances — the selection's highlight.
+      if n.is(ui.Text) {
+        if n.mark() >= 0 {
+          const start = n.mark() >> 32
+          const len = n.mark() & 4294967295
+          if start >= 0 && len > 0 && start + len <= label.length() {
+            const x0 = x + text_width(f, label.substring(0, start))
+            const mw = text_width(f, label.substring(start, len))
+            s.blend(x0, y, mw, h, selection_ink())
+          }
         }
       }
+      text(f, label, x, y, ink_of(n), s)
     }
-    text(f, label, x, y, ink_of(n), s)
   }
 }
 

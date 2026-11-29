@@ -455,6 +455,28 @@ void ui_set_selection(int64_t child, int64_t caret) {
 
 int64_t ui_root(void) { return id_to_handle(g_window.contentView); }
 
+// A label's wrap mode (step 105): 0 clips one line, 1 wraps between
+// words, 2 truncates the tail on one line. A button's title is a single
+// line by nature, so only a text field is touched.
+void ui_set_wrap(int64_t child, int64_t mode) {
+  id w = handle_to_id(child);
+  if (![w isKindOfClass:[NSTextField class]]) {
+    return;
+  }
+  NSTextField *f = (NSTextField *)w;
+  if (mode == 2) {
+    [f setLineBreakMode:NSLineBreakByTruncatingTail];
+    [f setMaximumNumberOfLines:1];
+  } else if (mode == 1) {
+    [f setLineBreakMode:NSLineBreakByWordWrapping];
+    [f setMaximumNumberOfLines:0];
+    [f setUsesSingleLineMode:NO];
+  } else {
+    [f setLineBreakMode:NSLineBreakByClipping];
+    [f setMaximumNumberOfLines:1];
+  }
+}
+
 // The window's live size (step 104): the content view's bounds, so a
 // frame laid out after a resize uses the size the person sees.
 double ui_window_width(void) {

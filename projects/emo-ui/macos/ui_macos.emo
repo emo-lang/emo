@@ -51,6 +51,18 @@ foreign def ui_canvas_tag(child Int64, tag Int64) Void = "ui_canvas_tag"
 foreign def ui_focus(child Int64) Void = "ui_focus"
 foreign def ui_set_selection(child Int64, caret Int64) Void = "ui_set_selection"
 
+// The wrap mode on a label (step 105): 0 no wrap, 1 word wrapping, 2 a
+// one-line tail ellipsis.
+foreign def ui_set_wrap(child Int64, mode Int64) Void = "ui_set_wrap"
+
+def wrap_code(w ui.Wrap) Int64 {
+  case w {
+    ui.Wrap.no_wrap then { return 0 }
+    ui.Wrap.words then { return 1 }
+    ui.Wrap.ellipsis then { return 2 }
+  }
+}
+
 // The clock (step 99). The loop hands its subscription set to the clock
 // after every delivery; these four verbs replace that set with NSTimers
 // on the main run loop.
@@ -321,6 +333,10 @@ class Mac {
         ui_canvas_flush(handle)
       }
       ui_place(handle, d.x(), d.y(), d.w(), d.h())
+      // The wrap mode (step 105): the label's own line-break behavior.
+      if d.kind() != box.Kind.canvas {
+        ui_set_wrap(handle, wrap_code(f.slot().node().style().wrap()))
+      }
       // The look (step 100): only the fields the style sets cross to the
       // toolkit, applied on a kept widget as on a new one so a restyled
       // leaf repaints.

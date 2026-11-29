@@ -579,6 +579,30 @@ void ui_set_fill(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a) {
 
 // A family and a size; size 0.0 keeps the widget's own. A bold weight is
 // the CSS weight, so a family and a weight together still cross.
+// A label's wrap mode (step 105): 0 clips one line, 1 wraps between
+// words, 2 truncates the tail on one line.
+void ui_set_wrap(int64_t child, int64_t mode) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  if (widget == NULL || !GTK_IS_LABEL(widget)) {
+    return;
+  }
+  GtkLabel *label = GTK_LABEL(widget);
+  if (mode == 2) {
+    gtk_label_set_wrap(label, FALSE);
+    gtk_label_set_ellipsize(label, PANGO_ELLIPSIZE_END);
+    gtk_label_set_lines(label, 1);
+  } else if (mode == 1) {
+    gtk_label_set_ellipsize(label, PANGO_ELLIPSIZE_NONE);
+    gtk_label_set_wrap(label, TRUE);
+    gtk_label_set_wrap_mode(label, PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_lines(label, -1);
+  } else {
+    gtk_label_set_wrap(label, FALSE);
+    gtk_label_set_ellipsize(label, PANGO_ELLIPSIZE_NONE);
+    gtk_label_set_lines(label, 1);
+  }
+}
+
 void ui_set_font(int64_t child, const char *family_utf8, double size,
                  bool bold) {
   GtkWidget *widget = (GtkWidget *)(intptr_t)child;
