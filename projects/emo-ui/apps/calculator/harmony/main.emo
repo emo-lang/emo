@@ -1,0 +1,36 @@
+require "emo/ui"
+require "emo/ui_fb"
+require "emo/ui_harmony"
+require "emo/ui_calculator"
+
+// The calculator's harmony entry (2026-11-29): the framebuffer app on
+// the ArkUI page, the hosted twin of the desktop's window and the
+// browser's page. The surface, the input and the backend come from
+// `ui_harmony.backend` — a 256x148 canvas, the frame's Bytes crossing
+// to the page on every present, the page's touches crossing back as
+// packed words the backend's hit table turns into tags. Everything
+// else is the fb entry's to the letter: the view, the update, the
+// model, the interface strike at the chrome's size.
+//
+// The artifact runs inside the DevEco probe project's page:
+// `stage.sh` builds this entry and copies the bundle beside it.
+
+def strike() ui_fb.raster.Strike {
+  const holder = ArrayBuilder.new()
+  case ui_fb.raster.strike(ui_fb.raster.inter(), 16) {
+    (R.error, why) then { println("the interface strike refused: ${why}") }
+    (R.ok, s) then { holder.push(s) }
+  }
+  return holder.get(0)
+}
+
+def view(reg ui.Registry, m ui_calculator.Model) ui.Node {
+  return ui_calculator.view_at(reg, m, 4.0)
+}
+
+def main() {
+  ui.run(view, ui_calculator.update, ui_calculator.initial(),
+    ui_harmony.backend(256, 148, strike()))
+}
+
+main()

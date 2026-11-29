@@ -8,6 +8,16 @@
 
 module Ast = Emo_ast
 
+(* The three hosts share one emitter and one core runtime; they differ
+   in the host half prepended to the program and in which capabilities
+   the emitted calls may name. *)
+type host = Node | Browser | Harmony
+
+let host_name = function
+  | Node -> "typescript"
+  | Browser -> "browser"
+  | Harmony -> "harmony"
+
 type env = {
   buf : Buffer.t;
   mutable refs : string list; (* mutable local bindings, innermost first *)
@@ -19,20 +29,24 @@ type env = {
          receive arms and arrow blocks cross a boundary and reset it *)
   mutable fname : string; (* the function being emitted, for trampolining *)
   mutable fparams : string list; (* its parameters, in order *)
-  browser : bool; (* the browser target: the page host, not Node *)
+  host : host; (* which host half runs the program *)
   fforeigns : string list;
       (* `foreign def` names: the binding is skipped, a call refuses *)
 }
 
-(* The two targets share one emitter and one core runtime; they differ
+(* The three targets share one emitter and one core runtime; they differ
    in the host half prepended to the program and in which capabilities
    the emitted calls may name. A browser has no processes, no sockets,
    and no filesystem, so the constructs that need them are refused at
-   build time rather than left to fail in the page. *)
+   build time rather than left to fail in the page. A harmony app keeps
+   the browser's single-pid, callback-driven shape over an ArkUI page:
+   its host defines the `hm_*` present-and-touch family and nothing
+   else of the browser's capability layer. *)
 let is_dom = Emo_ir.is_browser_impl
+let is_hm = Emo_ir.is_hm_impl
 
 let refuse_browser env what =
-  if env.browser then
+  if env.host = Browser then
     raise
       (Emo_ir.Lower_error
          (Printf.sprintf "%s is not available on the browser target" what))
@@ -276,8 +290,7 @@ let rec expr env (e : Emo_ir.expr) : string =
              (Printf.sprintf
                 "the %s target does not support taking the value of the \
                  foreign definition `%s`"
-                (if env.browser then "browser" else "typescript")
-                name));
+                (host_name env.host) name));
       name
   | Tuple es ->
       Printf.sprintf "E.tuple(%s)" (String.concat ", " (List.map (expr env) es))
@@ -378,8 +391,7 @@ let rec expr env (e : Emo_ir.expr) : string =
              (Printf.sprintf
                 "the %s target does not support a call to the foreign \
                  definition `%s`"
-                (if env.browser then "browser" else "typescript")
-                func));
+                (host_name env.host) func));
       Printf.sprintf "(await %s(%s))" func
         (String.concat ", " (List.map (expr env) args))
   | Call_value { f; args } ->
@@ -405,21 +417,29 @@ let rec expr env (e : Emo_ir.expr) : string =
       else if name = "fence" then "E.fence()"
       else Printf.sprintf "E.builtin(%S, [%s])" name args_code
   | Runtime_impl { name; args } ->
-      if env.browser && (not (is_dom name)) && not (Emo_ir.is_time_impl name)
-      then
+      (* One gate, three hosts: the browser names the DOM/canvas/clock
+         families, harmony names its own `hm_*` family, and both keep
+         the time package; node names neither capability layer. The
+         refusal sentence names the host and points a capability call at
+         the one target that admits it. *)
+      let allowed =
+        match env.host with
+        | Browser -> is_dom name || Emo_ir.is_time_impl name
+        | Harmony -> is_hm name || Emo_ir.is_time_impl name
+        | Node -> (not (is_dom name)) && not (is_hm name)
+      in
+      if not allowed then
         raise
           (Emo_ir.Lower_error
              (Printf.sprintf
-                "the `%s` runtime implementation is not available on the \
-                 browser target"
-                name));
-      if (not env.browser) && is_dom name then
-        raise
-          (Emo_ir.Lower_error
-             (Printf.sprintf
-                "the `%s` runtime implementation is not available on the \
-                 typescript target; build for the browser target"
-                name));
+                "the `%s` runtime implementation is not available on the %s \
+                 target%s"
+                name (host_name env.host)
+                (if env.host = Node && is_dom name then
+                   "; build for the browser target"
+                 else if env.host <> Harmony && is_hm name then
+                   "; build for the harmony target"
+                 else "")));
       (* The implementations answer promises; awaiting every one keeps a
          direct builtin call usable wherever an expression goes. *)
       Printf.sprintf "(await E.runtimeImpl(%S, [%s]))" name
@@ -849,6 +869,26 @@ let emit_class env (c : Emo_ir.class_) : string =
       "  __eq(o: any): boolean {\n    return o instanceof %s && %s;\n  }\n"
       c.Emo_ir.cname conj
   in
+  (* The content fields ride as declarations: the ArkTS compiler type-
+     checks the bundle's `.ts` the way it checks the page's `.ets`, and
+     a field created only by `init`'s first assignment is a property
+     that does not exist on the type. A field whose name a method also
+     carries stays undeclared — the method is the declaration the type
+     check reads, the instance property shadows it at runtime exactly
+     as the dynamic behavior wants, and a declaration would be a
+     duplicate identifier. *)
+  let plain_fields =
+    List.filter
+      (fun f ->
+        not
+          (List.exists
+             (fun (m : Emo_ir.func) -> member_name c m = f)
+             c.Emo_ir.cmethods))
+      fields
+  in
+  let field_decls =
+    plain_fields |> List.map (fun f -> Printf.sprintf "  %s: any;\n" f)
+  in
   (* The constructor is empty: `init` runs in the async `__emo_init`
      method the factory awaits, since an init body may await a call. *)
   let ctor = "  constructor() {}\n" in
@@ -890,10 +930,11 @@ let emit_class env (c : Emo_ir.class_) : string =
     "class %s {\n\
     \  static __emo = %S;\n\
     \  static __emoFields = [%s];\n\
-     %s%s%s%s\n\
+     %s%s%s%s%s\n\
      }\n"
     c.Emo_ir.cname c.Emo_ir.cdisplay
     (String.concat ", " (List.map (fun f -> Printf.sprintf "%S" f) fields))
+    (String.concat "" field_decls)
     ctor init_method eq_method methods
 
 (* ---- The program ---- *)
@@ -902,12 +943,13 @@ let emit_class env (c : Emo_ir.class_) : string =
    (src/emo_codegen/ts, the C runtime's mechanism); nothing is read
    from beside the binary or the host build tree. Each is the shared
    core plus one host: Node for the typescript target, the page host
-   for the browser target. *)
+   for the browser target, the ArkUI host for the harmony target. *)
 let ts_prelude = Emo_ts_runtime_data.ts_prelude
 let ts_browser_prelude = Emo_ts_runtime_data.ts_browser_prelude
+let ts_harmony_prelude = Emo_ts_runtime_data.ts_harmony_prelude
 
-let emit_program ~(browser : bool) ~(prelude : string)
-    (program : Emo_ir.program) : string =
+let emit_program ~(host : host) ~(prelude : string) (program : Emo_ir.program) :
+    string =
   const_thunks := program.Emo_ir.pconsts;
   let buf = Buffer.create (16 * 1024) in
   let env =
@@ -919,7 +961,7 @@ let emit_program ~(browser : bool) ~(prelude : string)
       fparams = [];
       in_receive = false;
       in_loop = false;
-      browser;
+      host;
       fforeigns =
         List.filter_map
           (fun (f : Emo_ir.func) ->
@@ -986,11 +1028,14 @@ let emit_program ~(browser : bool) ~(prelude : string)
     \  %s\n\
      });\n"
     root_body
-    (if browser then "" else "process.exitCode = 70;");
+    (if host = Node then "process.exitCode = 70;" else "");
   Buffer.contents buf
 
 let emit_ts (program : Emo_ir.program) : string =
-  emit_program ~browser:false ~prelude:ts_prelude program
+  emit_program ~host:Node ~prelude:ts_prelude program
 
 let emit_browser (program : Emo_ir.program) : string =
-  emit_program ~browser:true ~prelude:ts_browser_prelude program
+  emit_program ~host:Browser ~prelude:ts_browser_prelude program
+
+let emit_harmony (program : Emo_ir.program) : string =
+  emit_program ~host:Harmony ~prelude:ts_harmony_prelude program

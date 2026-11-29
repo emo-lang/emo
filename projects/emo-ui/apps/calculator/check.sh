@@ -317,6 +317,17 @@ else
   printf 'skip the page: Node >= 22.13 is missing\n'
 fi
 
+# --- the harmony target -----------------------------------------------------
+
+# The ArkUI page's bundle: the fb calculator compiled for the harmony
+# host — the frame crosses to the page as bytes and the page's taps come
+# back as packed words, so the gate pins the build alone (the device run
+# is stage.sh's and the probe project's story).
+HOUT=$PWD/.emo-build/check/harmony
+mkdir -p "$HOUT"
+build harmony main.emo harmony "$HOUT/out" && rc=0 || rc=$?
+expect 0 "the calculator's harmony bundle builds" "$rc"
+
 # --- the macOS window -----------------------------------------------------
 
 # `EMO_GUI_AUTOTEST` makes the shim click the tags in the script and then

@@ -65,6 +65,8 @@ mkfamily emo/ui_gtk
 put "$UI/gtk" emo/ui_gtk package.emo ui_gtk.emo box.emo shim.c
 mkfamily emo/ui_macos
 put "$UI/macos" emo/ui_macos package.emo ui_macos.emo box.emo shim.m
+mkfamily emo/ui_harmony
+put "$UI/harmony" emo/ui_harmony package.emo ui_harmony.emo
 
 mkfamily emo/ui_fb
 put "$FB" emo/ui_fb package.emo ui_fb.emo pointer.emo raster.emo \

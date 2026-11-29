@@ -1263,6 +1263,22 @@ class Fb {
     }
   }
 
+  // The button-sized hit test: the tag of the frame's button rect under
+  // the point, `(R.error, _)` when no button covers it. `point_at`
+  // answers the canvases; the flat table answers the widgets — the
+  // harmony input source routes a page touch through here on its way to
+  // the loop's sink. First rect wins, the paint walk's own order.
+  def tag_at(x Int64, y Int64) (R, Int64) {
+    const ts = self.rects.table()
+    for var i = 0; i < ts.length(); i = i + 1 {
+      const e = ts[i]
+      if x >= e[0] && x < e[0] + e[2] && y >= e[1] && y < e[1] + e[3] {
+        return (R.ok, e[4])
+      }
+    }
+    return (R.error, 0)
+  }
+
   def patch(old ui.Node, next ui.Node) {
     self.rects.clear()
     paint_rects(next, self.surface, self.strike, self.rects)

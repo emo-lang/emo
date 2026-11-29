@@ -2,7 +2,7 @@
 
 The component-based UI framework written in Emo: one declarative tree rendering
 on a terminal, a server-rendered page, a macOS/AppKit window, a GTK 4 window,
-and the browser DOM. Emo's syntax is shaped to serve
+the browser DOM, and a HarmonyOS (ArkTS) page. Emo's syntax is shaped to serve
 it, and the principle is **no template language — the UI is plain Emo code**,
 the same philosophy as configuration.
 
@@ -48,7 +48,15 @@ corpus** (T48.8), the **GTK 4 `ui_gtk` backend** (T48.9), the **browser
 have landed — and the **framebuffer `ui_fb` backend**, the sixth runtime
 family, lives in [`projects/emo-desktop`](../emo-desktop) and runs the
 same convergence corpus through the Elm loop on the pixel surface, on the
-five hosted targets and on the metal (emo-desktop A7–A10). So
+five hosted targets and on the metal (emo-desktop A7–A10). The
+**`ui_harmony` backend** (2026-11-29) rides the framebuffer's pixel route
+onto the eighth compilation target: the `harmony` target emits one
+TypeScript bundle — the shared runtime core, the program, and the
+`hm_*` present-and-touch host — that a HarmonyOS ArkTS page imports and
+drives, its Canvas showing the frames the walk paints and its touches
+coming back as tags through the framebuffer's own hit table
+([`docs/ui_harmony.md`](docs/ui_harmony.md)); the calculator runs it
+(`apps/calculator/harmony/`). So
 has terminal input itself (T48.5), as the
 standard-library **`term` package** in `stdlib/` — line reads, raw mode,
 decoded key events, and the terminal's size, in the `sqlite3` shape and
