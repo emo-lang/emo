@@ -246,7 +246,8 @@ let ocaml_target_ok () : bool =
    toolchain; c emits C compiled by the system cc into a standalone
    binary; typescript emits one self-contained .ts file that runs on
    Node; browser emits one .js bundle that runs in a page (the same
-   runtime with the browser host, types stripped by Node). A
+   runtime with the browser host, types stripped by Node) plus an
+   index.html beside it that loads the bundle. A
    `package.emo` is a manifest rather than a program, so it is refused
    like one (66) — `emo emoji build` is what builds a package. *)
 (* The cache key's compiler component: the running executable's own
@@ -366,6 +367,55 @@ let beam_stem_claims_otp_module (stem : string) : bool =
     Emo_tool.run_status ~timeout:Emo_tool.probe_deadline
       (Printf.sprintf "erl -noshell -eval %s" (Filename.quote query))
     = 65
+
+(* The browser target's artifact is a script a page loads, so a build also
+   leaves an index.html beside it that mounts `#emo-root` and pulls in the
+   bundle by its own name — the output opens in a browser without a page
+   written by hand. An index.html that is already there belongs to the
+   author (a styled page, a test harness), so it is kept, not overwritten;
+   the answer says whether one was written. *)
+let write_browser_page ~(out : string) : bool =
+  let page = Filename.concat (Filename.dirname out) "index.html" in
+  if Sys.file_exists page then false
+  else begin
+    let escape s =
+      let b = Buffer.create (String.length s) in
+      String.iter
+        (fun c ->
+          match c with
+          | '&' -> Buffer.add_string b "&amp;"
+          | '<' -> Buffer.add_string b "&lt;"
+          | '>' -> Buffer.add_string b "&gt;"
+          | '"' -> Buffer.add_string b "&quot;"
+          | c -> Buffer.add_char b c)
+        s;
+      Buffer.contents b
+    in
+    let html =
+      String.concat "\n"
+        [
+          "<!doctype html>";
+          "<html lang=\"en\">";
+          "<head>";
+          "  <meta charset=\"utf-8\">";
+          "  <meta name=\"viewport\" content=\"width=device-width, \
+           initial-scale=1\">";
+          "  <title>Emo</title>";
+          "</head>";
+          "<body>";
+          "  <div id=\"emo-root\"></div>";
+          Printf.sprintf "  <script src=\"%s\"></script>"
+            (escape (Filename.basename out));
+          "</body>";
+          "</html>";
+          "";
+        ]
+    in
+    let oc = open_out_bin page in
+    output_string oc html;
+    close_out oc;
+    true
+  end
 
 let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
     ~(cclibs : string list) ~(native : Emo_project.native_inputs)
@@ -574,6 +624,9 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                           (Filename.quote cache_file)
                           (Filename.quote out)));
                   Printf.printf "built %s (cached)\n" out;
+                  if write_browser_page ~out then
+                    Printf.printf "wrote %s\n"
+                      (Filename.concat (Filename.dirname out) "index.html");
                   0
                 end
                 else if not (tool_exists "node") then begin
@@ -615,6 +668,9 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                             (Filename.quote cache_file)
                             (Filename.quote out)));
                     Printf.printf "built %s\n" out;
+                    if write_browser_page ~out then
+                      Printf.printf "wrote %s\n"
+                        (Filename.concat (Filename.dirname out) "index.html");
                     0
                   end
                 end

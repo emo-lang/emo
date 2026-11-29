@@ -54,7 +54,7 @@ riscv64:    ok (QEMU emulator version 11.1.2)
 | `c`（默认） | `emo build main.emo` | 原生可执行文件 `main` | `./main` |
 | `ocaml` | `emo build --target ocaml main.emo -o demo-ocaml` | 原生可执行文件 | `./demo-ocaml` |
 | `typescript` | `emo build --target typescript main.emo -o demo-ts` | 单文件 `demo-ts.ts` | `node demo-ts.ts` |
-| `browser` | `emo build --target browser main.emo -o app` | 单文件 `app.js` | 页面里 `<script src="app.js">` |
+| `browser` | `emo build --target browser main.emo -o app` | `app.js` 加一个加载它的 `index.html` | 在浏览器里打开 `index.html` |
 | `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` + `.wat` | 提供 `emo` imports 的 JS 宿主(`emo run --target wasm` 用随编译器走的宿主在 Node 下运行) |
 | `beam` | `emo build --target beam main.emo -o demo` | `demo.core` + `demo.beam` | `erl -noshell -pa . -eval 'demo:main(), ...'` 或 `emo run --target beam` |
 | `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv` | freestanding ELF | `qemu-system-riscv64 ... -kernel` 或 `emo run --target riscv64` |
@@ -114,7 +114,13 @@ Hello, world!
 ```console
 $ emo build --target browser main.emo -o app
 built app.js
+wrote ./index.html
+$ open index.html
 ```
+
+构建会在 bundle 旁边写出 `index.html`：它挂载 `#emo-root`，按 bundle 自己的文件名引入它，所以产物可直接在浏览器打开。若目录里已有 `index.html`——自定义样式的页面或测试用的页面——那是作者的，保持原样不改写。
+
+它写出的就是最简页面，也是自己写页面时照抄的形状：
 
 ```html
 <!doctype html>

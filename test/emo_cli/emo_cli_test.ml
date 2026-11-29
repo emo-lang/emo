@@ -5824,6 +5824,14 @@ println("ready")
           (build_entry ~target:"browser" entry (Filename.concat dir "app"));
         let bundle = Filename.concat dir "app.js" in
         Alcotest.(check bool) "one bundle" true (Sys.file_exists bundle);
+        let page = Filename.concat dir "index.html" in
+        Alcotest.(check bool) "a page beside the bundle" true
+          (Sys.file_exists page);
+        let page_text = read_file page in
+        Alcotest.(check bool) "the page loads the bundle" true
+          (contains page_text "app.js");
+        Alcotest.(check bool) "the page mounts the root" true
+          (contains page_text "#emo-root");
         let text = read_file bundle in
         List.iter
           (fun marker ->

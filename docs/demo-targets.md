@@ -55,7 +55,7 @@ riscv64:    ok (QEMU emulator version 11.1.2)
 | `c` (default) | `emo build main.emo` | native executable `main` | `./main` |
 | `ocaml` | `emo build --target ocaml main.emo -o demo-ocaml` | native executable | `./demo-ocaml` |
 | `typescript` | `emo build --target typescript main.emo -o demo-ts` | one `demo-ts.ts` | `node demo-ts.ts` |
-| `browser` | `emo build --target browser main.emo -o app` | one `app.js` | `<script src="app.js">` in a page |
+| `browser` | `emo build --target browser main.emo -o app` | `app.js` plus an `index.html` that loads it | open `index.html` in a browser |
 | `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` + `.wat` | a JS host providing the `emo` imports (`emo run --target wasm` runs one under Node with the bundled host) |
 | `beam` | `emo build --target beam main.emo -o demo` | `demo.core` + `demo.beam` | `erl -noshell -pa . -eval 'demo:main(), ...'` or `emo run --target beam` |
 | `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv` | freestanding ELF | `qemu-system-riscv64 ... -kernel` or `emo run --target riscv64` |
@@ -115,7 +115,13 @@ The artifact is one self-contained `.ts` file: the TypeScript runtime prelude pl
 ```console
 $ emo build --target browser main.emo -o app
 built app.js
+wrote ./index.html
+$ open index.html
 ```
+
+The build writes `index.html` beside the bundle: it mounts `#emo-root` and loads the bundle by its own name, so the output opens in a browser directly. When an `index.html` is already there — a styled page, or a test harness — it is the author's and is left untouched.
+
+The page it writes is the minimal one, and the shape to copy when writing your own:
 
 ```html
 <!doctype html>
