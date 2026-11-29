@@ -3,7 +3,7 @@
 **Milestone:** M45 — EmoUI v2: the interactive surface · **Prereq:**
 steps 96–102 (scene, pointer, focus, effects, style, layout, widgets) ·
 **Related:** `docs/emo-ui.md` (all layers), `projects/emo-ui/` ·
-**Status:** planned.
+**Status:** landed (2026-11-29) — T103.1–T103.4. The chart application pans, zooms, reads a crosshair and advances a live candle; its debug form and SVG are byte-identical on the interpreter and all five compiled targets, and its server-rendered, terminal and browser entries build and run through its gate.
 
 ## Why this step exists
 
@@ -86,14 +86,14 @@ def main() {
 
 ## Tasks
 
-- [ ] **T103.1** — The model and the scene: candles, the windowed mapping,
+- [x] **T103.1** — The model and the scene: candles, the windowed mapping,
   pan/zoom/crosshair, `update`, `view`, `subs`, `describe`.
-- [ ] **T103.2** — The corpus: the chart's debug form and SVG pinned on the
+- [x] **T103.2** — The corpus: the chart's debug form and SVG pinned on the
   interpreter and all five targets, a manual-clock tick and a pointer drag
   stepped in, and the goldens wired into the gate.
-- [ ] **T103.3** — The backend entries: one `apps/chart` package with an
+- [x] **T103.3** — The backend entries: one `apps/chart` package with an
   entry per backend it can render, and the gate that builds them.
-- [ ] **T103.4** — Docs and trackers: `docs/ui.md` and its zh mirror, the
+- [x] **T103.4** — Docs and trackers: `docs/ui.md` and its zh mirror, the
   plan and task trackers, the milestone close, and `CHECK.md`'s record.
 
 ## Risks

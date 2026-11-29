@@ -19,6 +19,14 @@ require "emo/ui"
 
 The package is `emo/ui` version `0.1.0`; a manifest pins it in `deps`.
 
+The proof that the whole surface carries a real application is
+[`apps/chart`](../apps/chart/main.emo) (step 103): a candlestick chart
+that pans by drag, zooms by wheel, reads a crosshair from the pointer and
+advances a live candle on the clock — a model, a pure `update`, a pure
+`view` and a pure `subs`, its debug form and SVG byte-identical on the
+interpreter and all five compiled targets. It is the reference an
+application is written against.
+
 ## Nodes
 
 ```emo

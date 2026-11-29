@@ -424,6 +424,15 @@ click; what it needed and EmoUI has no word for — a length with a unit, a
 node's equal share, a color, a keyboard — its README records as questions
 for the core.
 
+The second is the milestone's proof, [`apps/chart`](apps/chart/main.emo)
+(2026-11-29): a candlestick chart that pans by drag, zooms by wheel, reads
+a crosshair from the pointer and advances a live candle on the clock —
+the whole EmoUI surface in one screen. Its model, `update`, `view` and
+`subs` are portable, each backend gets a two-line entry, and the corpus
+(`chart_app_corpus/`) pins the debug form and the SVG on the interpreter
+and all five compiled targets; its own gate builds the server-rendered,
+terminal and browser entries and pins their bytes to the interpreter's.
+
 Still to come: wiring `term` into `ui_tui`'s input source. The package
 references are in [`docs/`](docs/README.md), one page per package. The
 design and its evidence:

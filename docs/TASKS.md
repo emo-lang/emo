@@ -5439,6 +5439,8 @@ The os package grew `tty_raw(fd)`/`tty_restore(fd, saved)` in place at 0.1.0 —
 
 ## M45 — EmoUI v2: the interactive surface
 
+**Complete (2026-11-29) — steps 96–103. The proof is `projects/emo-ui/apps/chart/`: a portable candlestick chart a drag pans, a wheel zooms, the pointer sets a crosshair and the clock advances a live candle, its debug form and SVG byte-identical on the interpreter and all five compiled targets.**
+
 EmoUI proved that one widget tree renders everywhere; it was never asked
 to carry an application of real size. The milestone measures it against
 one question — what does a complex, long-running GUI need that the tree
@@ -5650,3 +5652,22 @@ and the existing goldens are byte-unchanged.
 - [x] **T102.5** — Docs and trackers: `docs/ui.md` and its zh mirror,
       `docs/emo-ui-missing.md` §2, the plan and task trackers, and
       `CHECK.md`'s settle record.
+
+### Step 103 — The proof application: a live candlestick chart · `plan/step-103-chart.md`
+
+**Prereq:** steps 96–102 (scene, pointer, focus, effects, style, layout,
+widgets).
+**Done when:** one application pans, zooms, reads a crosshair and advances a
+live candle, its pure painters are byte-identical on every target, and each
+backend entry builds and runs.
+
+- [x] **T103.1** — The model and the scene: candles, the windowed mapping,
+      pan/zoom/crosshair, `update`, `view`, `subs`, `describe`.
+- [x] **T103.2** — The corpus: the chart's debug form and SVG pinned on the
+      interpreter and all five targets, a drag, a wheel, a crosshair and a
+      tick stepped in, and the goldens wired into the gate.
+- [x] **T103.3** — The backend entries: one `apps/chart` package with a
+      server-rendered, terminal and browser entry, and the gate that
+      builds them.
+- [x] **T103.4** — Docs and trackers: `docs/ui.md` and its zh mirror, the
+      plan and task trackers, the milestone close, and `CHECK.md`'s record.

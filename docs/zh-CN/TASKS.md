@@ -2624,6 +2624,8 @@ os 包在 0.1.0 原位长出 `tty_raw(fd)`/`tty_restore(fd, saved)`——`cfmake
 
 ## M45 — EmoUI v2：可交互的绘制表面
 
+**已完成(2026-11-29)——steps 96–103。验收是 `projects/emo-ui/apps/chart/`：一张可移植的 K 线图，拖拽平移、滚轮缩放、指针设定十字光标、clock 推进实时 K 线，它的 debug 形式与 SVG 在解释器与全部五个编译 target 上逐字节一致。**
+
 EmoUI 已经证明一棵控件树能在所有后端渲染，但它从未被要求承载真正规模的应用。本里程碑用一个问题来衡量它——一个复杂、长时间运行的 GUI，需要树里还没有的什么？答案是绘制表面、指针与 focus 模型、实时数据所需的 effects/subscriptions、颜色与排版、叠加布局与视口，以及应用赖以构成的控件词汇。验收是一个带平移、缩放、十字线与实时行情的 K 线图应用，同一个应用由每个后端渲染。
 
 ### Step 96 — 绘制表面：`scene` 与 `ui.canvas` · `plan/step-96-scene-canvas.md`
@@ -2718,3 +2720,13 @@ EmoUI 已经证明一棵控件树能在所有后端渲染，但它从未被要�
 - [x] **T102.3** — `table` 与 `dialog`;断言。
 - [x] **T102.4** — widget 语料：每个控件经 debug 后端，在五个 target 上固定并接进总闸门。
 - [x] **T102.5** — 文档与追踪：`docs/ui.md` 及其中文镜像、`docs/emo-ui-missing.md` §2、计划与任务追踪，以及 `CHECK.md` 的 settle 记录。
+
+### Step 103 — 证明应用：实时 K 线图 · `plan/step-103-chart.md`
+
+**前置：** steps 96–102(scene、指针、焦点、effects、样式、布局、控件)。
+**完成标准：** 一个应用能平移、缩放、读十字光标并在 clock 上推进一根实时 K 线;它的纯绘制器在每个 target 上逐字节一致;每个后端入口都能构建并运行。
+
+- [x] **T103.1** — 模型与场景：K 线、窗口映射、pan/zoom/十字光标、`update`、`view`、`subs`、`describe`。
+- [x] **T103.2** — 语料：chart 的 debug 形式与 SVG 在解释器与五个 target 上固定，拖拽、滚轮、十字光标与 tick 各自步进，金标接进闸门。
+- [x] **T103.3** — 后端入口：一个 `apps/chart` 包带服务端渲染、终端与浏览器入口，以及构建它们的闸门。
+- [x] **T103.4** — 文档与追踪：`docs/ui.md` 及其中文镜像、计划与任务追踪、里程碑收尾，以及 `CHECK.md` 的记录。
