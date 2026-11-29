@@ -80,9 +80,15 @@ def plain_look() Look {
 // `(R.error, 0.0)` is auto — and the slot is never read on the error
 // branch. Every layout property is the portable intersection the platforms
 // honor; the look rides one `Look` beside them (step 100).
+// How a text run treats the width it is given (step 105): the line as
+// authored, wrapped between words, or clipped with an ellipsis. A layout
+// value, so it rides `Style` beside `width`.
+enum Wrap { no_wrap, words, ellipsis }
+
 class Style {
   def init(padding Float64, gap Float64, align Align, grow Bool,
-           width (R, Float64), height (R, Float64), look Look) {
+           width (R, Float64), height (R, Float64), look Look,
+           wrap Wrap) {
     self.padding = padding
     self.gap = gap
     self.align = align
@@ -90,6 +96,7 @@ class Style {
     self.width = width
     self.height = height
     self.look = look
+    self.wrap = wrap
   }
 
   def padding() Float64 {
@@ -118,6 +125,10 @@ class Style {
 
   def look() Look {
     return self.look
+  }
+
+  def wrap() Wrap {
+    return self.wrap
   }
 
   def color() (R, Int64) {
@@ -151,37 +162,37 @@ class Style {
   def with_padding(p Float64) Style {
     return Style.new(padding: p, gap: self.gap, align: self.align,
       grow: self.grow, width: self.width, height: self.height,
-      look: self.look)
+      look: self.look, wrap: self.wrap)
   }
 
   def with_gap(g Float64) Style {
     return Style.new(padding: self.padding, gap: g, align: self.align,
       grow: self.grow, width: self.width, height: self.height,
-      look: self.look)
+      look: self.look, wrap: self.wrap)
   }
 
   def with_align(a Align) Style {
     return Style.new(padding: self.padding, gap: self.gap, align: a,
       grow: self.grow, width: self.width, height: self.height,
-      look: self.look)
+      look: self.look, wrap: self.wrap)
   }
 
   def with_grow(g Bool) Style {
     return Style.new(padding: self.padding, gap: self.gap,
       align: self.align, grow: g, width: self.width, height: self.height,
-      look: self.look)
+      look: self.look, wrap: self.wrap)
   }
 
   def with_width(w Float64) Style {
     return Style.new(padding: self.padding, gap: self.gap,
       align: self.align, grow: self.grow, width: (R.ok, w),
-      height: self.height, look: self.look)
+      height: self.height, look: self.look, wrap: self.wrap)
   }
 
   def with_height(h Float64) Style {
     return Style.new(padding: self.padding, gap: self.gap,
       align: self.align, grow: self.grow, width: self.width,
-      height: (R.ok, h), look: self.look)
+      height: (R.ok, h), look: self.look, wrap: self.wrap)
   }
 
   // The look's own copies: each sets one field and keeps the rest. The
@@ -193,7 +204,7 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: (R.ok, packed),
         fill: l.fill(), font: l.font(), size: l.size(), weight: l.weight(),
-        border: l.border(), border_color: l.border_color()))
+        border: l.border(), border_color: l.border_color()), wrap: self.wrap)
   }
 
   def with_fill(packed Int64) Style {
@@ -203,7 +214,7 @@ class Style {
       height: self.height, look: Look.new(color: l.color(),
         fill: (R.ok, packed), font: l.font(), size: l.size(),
         weight: l.weight(), border: l.border(),
-        border_color: l.border_color()))
+        border_color: l.border_color()), wrap: self.wrap)
   }
 
   def with_font(family String) Style {
@@ -212,7 +223,7 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
         font: family, size: l.size(), weight: l.weight(),
-        border: l.border(), border_color: l.border_color()))
+        border: l.border(), border_color: l.border_color()), wrap: self.wrap)
   }
 
   def with_size(px Float64) Style {
@@ -221,7 +232,7 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
         font: l.font(), size: (R.ok, px), weight: l.weight(),
-        border: l.border(), border_color: l.border_color()))
+        border: l.border(), border_color: l.border_color()), wrap: self.wrap)
   }
 
   def with_weight(w Weight) Style {
@@ -230,7 +241,7 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
         font: l.font(), size: l.size(), weight: w, border: l.border(),
-        border_color: l.border_color()))
+        border_color: l.border_color()), wrap: self.wrap)
   }
 
   def with_border(px Float64) Style {
@@ -239,7 +250,7 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
         font: l.font(), size: l.size(), weight: l.weight(),
-        border: (R.ok, px), border_color: l.border_color()))
+        border: (R.ok, px), border_color: l.border_color()), wrap: self.wrap)
   }
 
   def with_border_color(packed Int64) Style {
@@ -248,13 +259,22 @@ class Style {
       align: self.align, grow: self.grow, width: self.width,
       height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
         font: l.font(), size: l.size(), weight: l.weight(),
-        border: l.border(), border_color: (R.ok, packed)))
+        border: l.border(), border_color: (R.ok, packed)),
+      wrap: self.wrap)
+  }
+
+  // The wrap mode's own copy.
+  def with_wrap(w Wrap) Style {
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: w)
   }
 }
 
 def style() Style {
   return Style.new(padding: 0.0, gap: 0.0, align: Align.start, grow: false,
-    width: (R.error, 0.0), height: (R.error, 0.0), look: plain_look())
+    width: (R.error, 0.0), height: (R.error, 0.0), look: plain_look(),
+    wrap: Wrap.no_wrap)
 }
 
 // A run of text's width at a size, as the portable estimate: 0.6 of the
@@ -702,6 +722,13 @@ def split(first Node, second Node, ratio Float64, axis SplitAxis,
 
 def text(body String, style Style) Node {
   return Text.new(body: body, style: style, mark: 0 - 1, key: "")
+}
+
+// A paragraph: the one text node with `Wrap.words`, so a long body breaks
+// between words in the width its container gives it (step 105).
+def paragraph(body String, style Style) Node {
+  return Text.new(body: body, style: style.with_wrap(Wrap.words),
+    mark: 0 - 1, key: "")
 }
 
 // A text whose byte span `[start, start + len)` a backend may paint

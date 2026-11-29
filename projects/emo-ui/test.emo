@@ -782,6 +782,15 @@ def style_checks() {
   check(contains(shown, "border=1.0"), "and the border")
   check(!contains(debug.brief(base), "font="),
     "an unstyled style's form carries no look fragment")
+
+  check(base.wrap() == ui.Wrap.no_wrap,
+    "an unstyled style does not wrap")
+  const wrapped = base.with_wrap(ui.Wrap.ellipsis)
+  check(wrapped.wrap() == ui.Wrap.ellipsis, "with_wrap sets the mode")
+  check(wrapped.with_padding(2.0).wrap() == ui.Wrap.ellipsis,
+    "and a layout copy keeps it")
+  check(ui.paragraph("a b", ui.style()).style().wrap() == ui.Wrap.words,
+    "a paragraph wraps between words")
 }
 
 // ---- The layout additions (step 101) --------------------------------

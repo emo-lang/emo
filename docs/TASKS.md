@@ -5723,7 +5723,7 @@ each backend performs with its own layout; a paragraph and an ellipsized
 caption render everywhere; `no_wrap` leaves every existing golden
 unchanged; and multi-line editing is explicitly out of scope.
 
-- [ ] **T105.1** — `Wrap`, `with_wrap` and `ui.paragraph` as sugar.
+- [x] **T105.1** — `Wrap`, `with_wrap` and `ui.paragraph` as sugar.
 - [ ] **T105.2** — The debug form and the SVG painter render the mode.
 - [ ] **T105.3** — The Web backends map the mode onto CSS; `css.emo`
       tests grow.
