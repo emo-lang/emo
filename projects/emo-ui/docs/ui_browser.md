@@ -69,8 +69,17 @@ props and styles:
 | `Button` | `button` with `type="button"` and the tag in the `name="event"`/`value` pair, plus a click listener |
 | `TextInput` | `input type="text"` showing the model's value; with an event it is editable, its tag rides the `name="emo-<tag>"` pair, its `input` events deliver what was typed, and its `keydown`s deliver Enter and Escape as the key |
 | `Image` | `img` with `src` and an empty `alt` |
+| `Canvas` | `canvas`, its scene ops painted over the host's `cv_*` calls |
 | `Spacer` | `div` |
 | `Column`, `Row`, `Scroll` | `div` with its children appended |
+
+A `Canvas`'s `width`/`height` attribute is its backing store. The backend
+states them in the style's logical size and the browser host multiplies by
+`devicePixelRatio` and scales the 2D context by the same ratio, so the
+scene's ops paint at the screen's own pixels — crisp on a HiDPI display
+instead of a stretched bitmap. The element's CSS box keeps the logical
+size (`css.emo` sets `width`/`height` from the style), so layout is
+unchanged.
 
 A `text_input` without an event is read-only; one with an event is
 editable, and a kept field's value is written back only where the

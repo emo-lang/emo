@@ -101,13 +101,54 @@ function domSetStyle(handle: any, name: any, value: any): void {
   domNode(handle).style.setProperty(String(name), String(value));
 }
 
+// The display's own pixel density. A browser canvas without this is a
+// bitmap at its CSS size, stretched by the compositor on a HiDPI screen
+// and so blurred; scaling the backing store and the context by it makes
+// a drawing in logical coordinates land on the screen's own pixels.
+function pixelRatio(): number {
+  const d =
+    typeof window !== "undefined" ? (window as any).devicePixelRatio : 1;
+  return typeof d === "number" && d > 0 ? d : 1;
+}
+
+function isCanvas(node: any): boolean {
+  return (
+    typeof node === "object" &&
+    node !== null &&
+    typeof node.tagName === "string" &&
+    node.tagName.toLowerCase() === "canvas"
+  );
+}
+
+// A size assignment resets the context's state, the scale included, so
+// the scale is applied again after every one. A stub canvas without a 2D
+// context or `setTransform` (the page harness) keeps its plain size.
+function scaleCanvasContext(node: any): void {
+  if (typeof node.getContext !== "function") return;
+  const ctx = node.getContext("2d");
+  if (ctx && typeof ctx.setTransform === "function") {
+    const dpr = pixelRatio();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+}
+
 // A property or attribute by its DOM name (`type`, `value`, `disabled`,
 // `class`). The value is the dynamic Emo value as the runtime carries
-// it; the interface program passes strings and booleans.
+// it; the interface program passes strings and booleans. A canvas's
+// `width`/`height` is its backing store, so those two are device pixels
+// while the CSS box stays the style's logical size.
 function domSetProp(handle: any, name: any, value: any): void {
   const node = domNode(handle);
-  if (name === "class") node.className = String(value);
-  else node[String(name)] = value;
+  if (name === "class") {
+    node.className = String(value);
+    return;
+  }
+  if ((name === "width" || name === "height") && isCanvas(node)) {
+    node[String(name)] = Math.round(Number(value) * pixelRatio());
+    scaleCanvasContext(node);
+    return;
+  }
+  node[String(name)] = value;
 }
 
 function domAppend(parent: any, child: any): void {
@@ -246,7 +287,15 @@ function cvContext(handle: any): any {
 function cvClear(handle: any): void {
   const node = domNode(handle);
   const ctx = cvContext(handle);
-  ctx.clearRect(0, 0, Number(node.width ?? 0), Number(node.height ?? 0));
+  // The store is device pixels; the context is scaled, so the clear is
+  // stated in the logical size it actually covers.
+  const dpr = pixelRatio();
+  ctx.clearRect(
+    0,
+    0,
+    Number(node.width ?? 0) / dpr,
+    Number(node.height ?? 0) / dpr
+  );
 }
 
 function cvRect(
