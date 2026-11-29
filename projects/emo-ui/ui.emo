@@ -316,7 +316,10 @@ class Row {
   }
 }
 
-class Scroll {
+// `Overlay` stacks its children in one frame, in draw order: the last is on
+// top. A tooltip, a scrim, a dialog — where a column would stack, an overlay
+// shares the frame (step 101).
+class Overlay {
   def init(style Style, children Array[Node], key String) {
     self.style = style
     self.children = children
@@ -333,6 +336,79 @@ class Scroll {
 
   def key() String {
     return self.key
+  }
+}
+
+enum SplitAxis { horizontal, vertical }
+
+// `Split` puts two children on one axis, divided at `ratio` (0..1 of the
+// axis): `first` gets the ratio's share, `second` the rest. `axis` says
+// which way the divider runs — `horizontal` splits left/right (a vertical
+// divider), `vertical` splits top/bottom. The drag is the pointer's: the
+// divider carries an event tag, and the application reads the drag to set a
+// new ratio (step 101).
+class Split {
+  def init(ratio Float64, axis SplitAxis, event Int64, style Style,
+           children Array[Node], key String) {
+    self.ratio = ratio
+    self.axis = axis
+    self.event = event
+    self.style = style
+    self.children = children
+    self.key = key
+  }
+
+  def ratio() Float64 {
+    return self.ratio
+  }
+
+  def axis() SplitAxis {
+    return self.axis
+  }
+
+  def event() Int64 {
+    return self.event
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return self.children
+  }
+
+  def key() String {
+    return self.key
+  }
+}
+
+// A viewport: a vertical box whose content sits at an offset and is clipped
+// to the viewport's frame. The offset is a value — unset is the origin — so
+// the scroll position lives in the model, as focus does (step 101).
+class Scroll {
+  def init(style Style, children Array[Node], key String,
+           offset (R, (Float64, Float64))) {
+    self.style = style
+    self.children = children
+    self.key = key
+    self.offset = offset
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return self.children
+  }
+
+  def key() String {
+    return self.key
+  }
+
+  def offset() (R, (Float64, Float64)) {
+    return self.offset
   }
 }
 
@@ -545,7 +621,27 @@ def row(children Array[Node], style Style) Node {
 }
 
 def scroll(children Array[Node], style Style) Node {
-  return Scroll.new(style: style, children: children, key: "")
+  return Scroll.new(style: style, children: children, key: "",
+    offset: (R.error, (0.0, 0.0)))
+}
+
+// A viewport whose content sits at `(dx, dy)`: a `Scroll` with its offset
+// set. The offset is the model's value; a backend clips the content to the
+// viewport's frame.
+def scrolled(children Array[Node], dx Float64, dy Float64,
+             style Style) Node {
+  return Scroll.new(style: style, children: children, key: "",
+    offset: (R.ok, (dx, dy)))
+}
+
+def overlay(children Array[Node], style Style) Node {
+  return Overlay.new(style: style, children: children, key: "")
+}
+
+def split(first Node, second Node, ratio Float64, axis SplitAxis,
+          event Int64, style Style) Node {
+  return Split.new(ratio: ratio, axis: axis, event: event, style: style,
+    children: [first, second], key: "")
 }
 
 def text(body String, style Style) Node {
@@ -643,7 +739,15 @@ def keyed(key String, n Node) Node {
     return Row.new(style: n.style(), children: n.children(), key: key)
   }
   if n.is(Scroll) {
-    return Scroll.new(style: n.style(), children: n.children(), key: key)
+    return Scroll.new(style: n.style(), children: n.children(), key: key,
+      offset: n.offset())
+  }
+  if n.is(Overlay) {
+    return Overlay.new(style: n.style(), children: n.children(), key: key)
+  }
+  if n.is(Split) {
+    return Split.new(ratio: n.ratio(), axis: n.axis(), event: n.event(),
+      style: n.style(), children: n.children(), key: key)
   }
   // A node class this walk does not know cannot be copied, and handing
   // it back unkeyed would be a silent fallback: the key would not exist.
@@ -679,6 +783,12 @@ def same_kind(a Node, b Node) Bool {
   if a.is(Scroll) {
     return b.is(Scroll)
   }
+  if a.is(Overlay) {
+    return b.is(Overlay)
+  }
+  if a.is(Split) {
+    return b.is(Split)
+  }
   return false
 }
 
@@ -709,6 +819,12 @@ def key_of(n Node) String {
     return n.key()
   }
   if n.is(Scroll) {
+    return n.key()
+  }
+  if n.is(Overlay) {
+    return n.key()
+  }
+  if n.is(Split) {
     return n.key()
   }
   return ""

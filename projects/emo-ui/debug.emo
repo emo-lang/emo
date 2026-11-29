@@ -27,6 +27,13 @@ def indent(depth Int64) String {
   return "  " + indent(depth - 1)
 }
 
+def split_axis_name(a ui.SplitAxis) String {
+  case a {
+    ui.SplitAxis.horizontal then { return "horizontal" }
+    ui.SplitAxis.vertical then { return "vertical" }
+  }
+}
+
 def align_name(a ui.Align) String {
   case a {
     ui.Align.start then { return "start" }
@@ -159,7 +166,25 @@ def head(n ui.Node) String {
     return "Row " + brief(n.style()) + "\n"
   }
   if n.is(ui.Scroll) {
-    return "Scroll " + brief(n.style()) + "\n"
+    // The offset prints only when set, so a plain viewport is the line it
+    // has always been (step 101).
+    var extra = ""
+    case n.offset() {
+      (R.ok, d) then {
+        const (dx, dy) = d
+        extra = " offset=" + dx.to_string() + "," + dy.to_string()
+      }
+      (R.error, _) then { }
+    }
+    return "Scroll" + extra + " " + brief(n.style()) + "\n"
+  }
+  if n.is(ui.Overlay) {
+    return "Overlay " + brief(n.style()) + "\n"
+  }
+  if n.is(ui.Split) {
+    return "Split " + split_axis_name(n.axis()) + " ratio="
+      + n.ratio().to_string() + " #" + n.event().to_string() + " "
+      + brief(n.style()) + "\n"
   }
   if n.is(ui.Canvas) {
     return "Canvas #" + n.event().to_string() + " ops="
@@ -178,7 +203,8 @@ def head(n ui.Node) String {
 // other node shows none: its line is the whole of what this walk knows
 // about it.
 def kids_text(n ui.Node, depth Int64) String {
-  if n.is(ui.Column) || n.is(ui.Row) || n.is(ui.Scroll) {
+  if n.is(ui.Column) || n.is(ui.Row) || n.is(ui.Scroll) || n.is(ui.Overlay)
+    || n.is(ui.Split) {
     return render_kids(n.children(), depth + 1)
   }
   if n.is(ui.Canvas) {

@@ -781,6 +781,68 @@ def style_checks() {
     "an unstyled style's form carries no look fragment")
 }
 
+// ---- The layout additions (step 101) --------------------------------
+//
+// An overlay stacks in draw order, a split divides an axis, a viewport
+// carries an offset — each a value the debug form prints, and each a class
+// the diff continues.
+
+def layout_tree() ui.Node {
+  return ui.overlay([
+    ui.text("base", ui.style()),
+    ui.text("tip", ui.style())
+  ], ui.style())
+}
+
+def split_tree() ui.Node {
+  return ui.split(ui.text("left", ui.style()), ui.text("right",
+    ui.style()), 0.35, ui.SplitAxis.horizontal, 7, ui.style())
+}
+
+def scrolled_tree() ui.Node {
+  return ui.scrolled([ui.text("row", ui.style())], 0.0, 12.0, ui.style())
+}
+
+def layout_checks() {
+  const o = debug.render(layout_tree())
+  check(contains(o, "Overlay "), "the debug form names an overlay")
+  check(contains(o, "  Text \"base\""), "and prints its children in order")
+  check(contains(o, "  Text \"tip\""), "through the last on top")
+
+  const sp = debug.render(split_tree())
+  check(contains(sp, "Split horizontal ratio=0.35 #7"),
+    "a split names its axis, its ratio and its event")
+  check(contains(sp, "  Text \"left\"") && contains(sp, "  Text \"right\""),
+    "and holds its two children")
+
+  const vs = debug.render(ui.split(ui.text("a", ui.style()),
+    ui.text("b", ui.style()), 0.5, ui.SplitAxis.vertical, 0 - 1,
+    ui.style()))
+  check(contains(vs, "Split vertical"), "a vertical split names its axis")
+
+  check(contains(debug.render(scrolled_tree()), "offset=0.0,12.0"),
+    "a viewport prints its offset")
+  check(contains(debug.render(ui.scroll([], ui.style())), "Scroll pad="),
+    "and a plain viewport prints as before")
+
+  check(ui.same_kind(layout_tree(), layout_tree()),
+    "an overlay continues an overlay")
+  check(ui.same_kind(split_tree(), split_tree()),
+    "a split continues a split")
+  check(ui.same_kind(scrolled_tree(), scrolled_tree()),
+    "a viewport continues a viewport")
+  const p = ui.diff(ui.scrolled([ui.text("x", ui.style())], 0.0, 0.0,
+    ui.style()), scrolled_tree())
+  check(p.kept(), "a changed offset keeps the viewport")
+
+  // `keyed` copies the node, setting its key and keeping its class and
+  // fields; a split or a viewport keyed is still that node.
+  const kd = ui.diff(ui.split(ui.text("l", ui.style()), ui.text("r",
+    ui.style()), 0.5, ui.SplitAxis.horizontal, 7, ui.style()),
+    ui.keyed("k", split_tree()))
+  check(kd.kept(), "keying a split lets the diff continue it")
+}
+
 def effects_loop_checks() {
   const be = debug.Debug.new()
   const clock = ui.ManualClock.new()
@@ -930,6 +992,7 @@ focus_checks()
 order_checks()
 effect_checks()
 style_checks()
+layout_checks()
 effects_loop_checks()
 pointer_checks()
 payload_checks()
