@@ -1206,6 +1206,22 @@ on both transports.
     `ArrayBuilder` — boxes that escape — so the runaway children still
     die of their arenas once the serving lands, instead of riding the
     freelist flat.
+  - **The round after (2026-11-29, on `feat/emo-os`):** the scan and
+    the masks, tested alone on the committed state, run clean — the
+    literal-argument spawn (`do doubler(self_pid(), 21)`) passed five
+    runs, the two-shape probe passed three, and `examples/processes`
+    was golden with the list served. The previous round's literal-arg
+    hang was an artifact of the stacked uncommitted changes, not the
+    scan. The ten-thousand message floods name the next wall: the
+    root's freelist grew a cycle (a sixty-four-link cap added to the
+    walk fires the loud end `freelist cycle in emo_alloc's serving
+    walk`, the head at a root-arena block), and the child still dies
+    of its arena at about two thousand messages — the freed clone's
+    header count stands one under the next clone's alloc request, so
+    the chain's blocks never serve and the carve runs out. The commit
+    lands the masks, the cap, the cycle's dump, and the disabled
+    entry: the serving round re-enables behind the clone capacity fix
+    and hunts the cycle's maker (a double push is the classic shape).
 - [x] **T18.2** — The display driver's supervisor and a flush timeout:
   `comp_supervisor`'s lineage grown onto `gpu_service` itself (the
   death hook, the restart into the same cache block), and the

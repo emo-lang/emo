@@ -5278,14 +5278,30 @@ emo_alloc:
     li t4, 0                #   copies would exhaust the bump alone, the
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
-    # the serving walk sits here, written and verified, until the
-    # literal-argument spawn's hang under it is diagnosed: the scan
-    # itself breaks a spawn whose arguments carry a literal (the arg1
-    # repro hangs where the no-literal spawn runs green), and with the
-    # list served the machine cannot finish a boot that touches it
-    # (T18.1's tracker record carries the forensics). The pop path
-    # below stays for that round.
+    # the serving walk is disabled at the entry (T18.1): the ten-thousand
+    # message flood put a cycle on the root's freelist — the cap below
+    # fired at the sixty-fourth link and the loud end named it — while
+    # the child's clones never serve their next request, the clone's
+    # alloc count standing one over its header count. The walk, the
+    # cap, and the cycle's dump stay for the round that lands the
+    # capacity fix and the static marker together.
     j .Lalloc_bump
+    li t5, 64               # the walk's cap (T18.1): a legit chain here
+                            #   holds the round's handful of freed blocks —
+                            #   longer means the list is corrupted, and a
+                            #   cycle would spin this walk forever
+    beqz t5, .Lalloc_cycle
+.Lalloc_step:
+    ld t6, 0(t3)            # the freed header: refcount 0, the count below
+    slli t6, t6, 32
+    srli t6, t6, 32         # the count, zero-extended
+    bgeu t6, a0, .Lalloc_fit
+    mv t4, t3               # the walk's predecessor
+    ld t3, 8(t3)            # the link rides the freed payload's first word
+    beqz t3, .Lalloc_bump
+    addi t5, t5, -1
+    bnez t5, .Lalloc_step
+    j .Lalloc_cycle
 .Lalloc_bump:
     ld t2, 576(t1)          # its arena cursor
     addi t2, t2, 31
@@ -5318,6 +5334,40 @@ emo_alloc:
     csrsi sstatus, 2        # the entry was unmasked: re-enable
 3:  addi sp, sp, 16
     ret
+.Lalloc_cycle:
+    la a0, msg_freecycle
+    la a1, msg_freecycle_end
+    call emo_print_bytes
+    # DIAG T18.1: the head, then three [addr, count, link] hops
+    la t0, emo_cur_slot
+    ld t0, 0(t0)
+    ld t1, 584(t0)
+    addi t1, t1, -8
+    ld t2, 0(t1)            # the head
+    mv a0, t2
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    li t3, 3
+.Ldl_hop:
+    beqz t2, .Ldl_done
+    ld a0, 0(t2)
+    slli a0, a0, 32
+    srli a0, a0, 32
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    ld t2, 8(t2)            # the link
+    mv a0, t2
+    call emo_print_dec
+    li a0, 10
+    call emo_console_emit
+    addi t3, t3, -1
+    bnez t3, .Ldl_hop
+.Ldl_done:
+    la a0, msg_blocked
+    la a1, msg_blocked_end
+    call emo_fail
 
 # emo_alloc_const: the const region's bump, shaped like emo_alloc but
 # growing down from the heap's top — a region no pass's arena shares and
@@ -10364,6 +10414,10 @@ msg_procs_end:
 msg_noproc:
     .ascii "a message was sent to a process that does not exist"
 msg_noproc_end:
+msg_freecycle:
+    .ascii "freelist cycle in emo_alloc's serving walk"
+msg_freecycle_end:
+
 msg_mbox:
     .ascii "a process mailbox is full"
 msg_mbox_end:
