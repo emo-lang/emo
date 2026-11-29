@@ -52,7 +52,7 @@ expect 0 "the core and its test type-check" "$rc"
 "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the loop's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 146 "all one hundred forty-six assertions pass" "$n"
+expect 150 "all one hundred fifty assertions pass" "$n"
 
 # --- which targets can compile the package -------------------------------
 #

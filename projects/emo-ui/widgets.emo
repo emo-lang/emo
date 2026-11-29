@@ -92,3 +92,37 @@ def separator(style ui.Style) ui.Node {
 def vseparator(style ui.Style) ui.Node {
   return ui.spacer(ui.style().with_width(1.0).with_fill(0xFFCCCCCC))
 }
+
+// A drop-down: the button that opens it, and (when open) its items in an
+// overlay above the button. `open` is the model's flag; the button's tag
+// toggles it, and each item carries its own tag. The menu is a column in
+// an overlay, so the later element paints over the sibling below the
+// drop-down (step 101).
+def dropdown(label String, open Bool, items Array[ui.Node], tag Int64,
+             style ui.Style) ui.Node {
+  const head = ui.button(label, tag, style)
+  if !open {
+    return head
+  }
+  return ui.overlay([
+    head,
+    menu(items, style)
+  ], ui.style().with_align(ui.Align.start))
+}
+
+// A menu: a column of items, each a node the application built — a button,
+// a label, a separator. The menu itself adds only the vertical stack and
+// the frame it paints in.
+def menu(items Array[ui.Node], style ui.Style) ui.Node {
+  const frame = style.with_padding(0.0).with_gap(2.0).with_fill(
+    0xFFFFFFFF).with_border(1.0).with_border_color(0xFFBBBBBB)
+  return ui.column(items, frame)
+}
+
+// A tooltip: text in an overlay above a target. The target stays the
+// application's node; the tip is a filled label raised over it.
+def tooltip(target ui.Node, text String, style ui.Style) ui.Node {
+  const tip = ui.text(text, ui.style().with_fill(0xFFFFFFC0).with_padding(
+    2.0).with_border(1.0).with_border_color(0xFF888888))
+  return ui.overlay([target, tip], ui.style().with_align(ui.Align.start))
+}

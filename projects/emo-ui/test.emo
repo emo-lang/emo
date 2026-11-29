@@ -874,6 +874,23 @@ def widget_checks() {
   const rule = debug.render(widgets.separator(ui.style()))
   check(contains(rule, "Spacer ") && contains(rule, "h=1.0"),
     "a separator is a one-pixel filled spacer")
+
+  const closed = debug.render(widgets.dropdown("pick", false, [], 2,
+    ui.style()))
+  check(!contains(closed, "Overlay "),
+    "a closed drop-down is only its button")
+  const open = debug.render(widgets.dropdown("pick", true, [
+    ui.text("one", ui.style())
+  ], 2, ui.style()))
+  check(contains(open, "Overlay ") && contains(open, "\"pick\" #2"),
+    "an open drop-down raises its menu over the button")
+  check(contains(open, "\"one\""), "and the menu holds the items")
+
+  const tip = debug.render(widgets.tooltip(ui.text("hover", ui.style()),
+    "tip", ui.style()))
+  check(contains(tip, "Overlay ") && contains(tip, "\"hover\"")
+    && contains(tip, "\"tip\""),
+    "a tooltip raises its text over the target")
 }
 
 def effects_loop_checks() {
