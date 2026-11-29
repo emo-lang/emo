@@ -18,7 +18,7 @@
 
 require "emo/ui"
 
-enum Kind { label, button, input, image, canvas }
+enum Kind { label, button, input, image, canvas, viewport }
 
 // A layout result: the size a node measures to, in points.
 class Extent {
@@ -374,6 +374,12 @@ def place_viewport(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
                    out ArrayBuilder) ArrayBuilder {
   const n = p.node()
   if n.is(ui.Scroll) {
+    // The viewport's own frame (step 104): hit-testing data for the wheel,
+    // not a painted leaf; `layout` drops it from the golden form.
+    if n.event() >= 0 {
+      out.push(Frame.new(draw: Draw.new(x: x, y: y, w: w, h: h,
+        kind: Kind.viewport, text: "", event: n.event(), ops: []), slot: p))
+    }
     var dx = 0.0
     var dy = 0.0
     case n.offset() {
@@ -525,7 +531,10 @@ def layout(root ui.Node, width Float64, height Float64) Array[Draw] {
   const frames = layout_of(ui.fresh(root), width, height)
   const out = ArrayBuilder.new()
   for var i = 0; i < frames.length(); i = i + 1 {
-    out.push(frames[i].draw())
+    // A viewport's frame is hit-testing data, not a painted leaf.
+    if frames[i].draw().kind() != Kind.viewport {
+      out.push(frames[i].draw())
+    }
   }
   return out.to_array()
 }

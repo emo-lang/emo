@@ -5710,7 +5710,7 @@ byte-identically on the interpreter and all five compiled targets.
 - [x] **T104.4** — `Scroll`'s event tag and the wheel-to-tag delivery.
 - [x] **T104.5** — The Web viewport paints the model's offset instead of
       scrolling itself; the browser golden follows.
-- [ ] **T104.6** — AppKit, GTK, the framebuffer and Wayland deliver the
+- [x] **T104.6** — AppKit, GTK, the framebuffer and Wayland deliver the
       same resize and scroll.
 - [ ] **T104.7** — The window/viewport corpus, docs, trackers and
       `CHECK.md`'s record.

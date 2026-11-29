@@ -692,6 +692,85 @@ void ui_clock_after(int64_t tag, int64_t ms) {
 // schedules between turns.
 void ui_clock_frame(int64_t tag) { emo_clock_add(tag, 16, TRUE); }
 
+// ---- The window's facts and gestures (step 104) -------------------------
+
+double ui_window_width(void) {
+  return g_window != NULL ? (double)gtk_widget_get_width(g_window) : 0.0;
+}
+
+double ui_window_height(void) {
+  return g_window != NULL ? (double)gtk_widget_get_height(g_window) : 0.0;
+}
+
+// The resize tag the model's `on_resize` named, or -1. GTK 4's window has
+// no size-changed signal, so a tick callback compares the widget's size
+// with the last one it saw and delivers through the same sink a click
+// uses.
+static int64_t g_resize_tag = -1;
+
+static gboolean emo_resize_tick(GtkWidget *widget, GdkFrameClock *clock,
+                                gpointer data) {
+  static int last_w = -1;
+  static int last_h = -1;
+  int w = gtk_widget_get_width(widget);
+  int h = gtk_widget_get_height(widget);
+  if (w != last_w || h != last_h) {
+    last_w = w;
+    last_h = h;
+    if (g_resize_tag >= 0 && g_sink != NULL) {
+      g_sink(g_resize_tag, "", 0, g_sink_data);
+    }
+  }
+  return G_SOURCE_CONTINUE;
+}
+
+void ui_watch_resize(int64_t tag) {
+  g_resize_tag = tag;
+  static gboolean installed = FALSE;
+  if (installed || g_window == NULL) {
+    return;
+  }
+  installed = TRUE;
+  gtk_widget_add_tick_callback(g_window, emo_resize_tick, NULL, NULL);
+}
+
+// The window's wheel (step 104): a scroll controller on the window sees
+// every wheel event with the window point. The backend hit-tests its
+// viewport regions and delivers the pointer itself.
+typedef void (*emo_scroll_fn)(double x, double y, double dx, double dy,
+                              void *userdata);
+static emo_scroll_fn g_scroll = NULL;
+static void *g_scroll_data = NULL;
+
+static gboolean emo_window_scroll(GtkEventControllerScroll *ctrl, double dx,
+                                  double dy, gpointer data) {
+  if (g_scroll != NULL) {
+    double x = 0.0;
+    double y = 0.0;
+    GdkEvent *event = gtk_event_controller_get_current_event(
+        GTK_EVENT_CONTROLLER(ctrl));
+    if (event != NULL) {
+      gdk_event_get_position(event, &x, &y);
+    }
+    g_scroll(x, y, dx, dy, g_scroll_data);
+  }
+  return GDK_EVENT_PROPAGATE;
+}
+
+void ui_watch_scroll(emo_scroll_fn cb, void *data) {
+  g_scroll = cb;
+  g_scroll_data = data;
+  static gboolean installed = FALSE;
+  if (installed || g_window == NULL) {
+    return;
+  }
+  installed = TRUE;
+  GtkEventController *scroll = gtk_event_controller_scroll_new(
+      GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+  g_signal_connect(scroll, "scroll", G_CALLBACK(emo_window_scroll), NULL);
+  gtk_widget_add_controller(g_window, scroll);
+}
+
 // ---- The event loop -----------------------------------------------------
 
 void ui_run(void (*events_cb)(int64_t __p0, const char *__p1, int64_t __p2,

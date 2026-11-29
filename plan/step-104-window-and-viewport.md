@@ -121,7 +121,7 @@ class ManualScreen {
   with a `scroll_by`/clamp helper; core assertions.
 - [x] **T104.5** — The Web viewport stops scrolling itself and paints the
   model's offset; the browser golden and `page.mjs` follow.
-- [ ] **T104.6** — AppKit and GTK deliver their resize and their
+- [x] **T104.6** — AppKit and GTK deliver their resize and their
   wheel/scrollbar movement on the same tag; the framebuffer and Wayland
   seats deliver a scroll from their own devices.
 - [ ] **T104.7** — A window/viewport corpus, the package references EN

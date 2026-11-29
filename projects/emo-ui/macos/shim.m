@@ -455,6 +455,16 @@ void ui_set_selection(int64_t child, int64_t caret) {
 
 int64_t ui_root(void) { return id_to_handle(g_window.contentView); }
 
+// The window's live size (step 104): the content view's bounds, so a
+// frame laid out after a resize uses the size the person sees.
+double ui_window_width(void) {
+  return g_window != nil ? g_window.contentView.bounds.size.width : 0.0;
+}
+
+double ui_window_height(void) {
+  return g_window != nil ? g_window.contentView.bounds.size.height : 0.0;
+}
+
 // ---- The look (step 100) ------------------------------------------------
 //
 // A widget's ink, fill, type and border. The colour crosses as four
@@ -575,6 +585,61 @@ static void emo_clock_deliver(int64_t tag) {
   if (g_sink != NULL) {
     g_sink(tag, "", 0, g_sink_data);
   }
+}
+
+// The window's resize (step 104): the tag the model's `on_resize` named,
+// or -1 when it names none. The observer is installed once, on the window
+// `ui_window_make` made, and delivers through the same sink a click uses.
+static int64_t g_resize_tag = -1;
+
+void ui_watch_resize(int64_t tag) {
+  g_resize_tag = tag;
+  static BOOL installed = NO;
+  if (installed || g_window == nil) {
+    return;
+  }
+  installed = YES;
+  NSWindow *w = g_window;
+  [[NSNotificationCenter defaultCenter]
+      addObserverForName:NSWindowDidResizeNotification
+                  object:w
+                   queue:[NSOperationQueue mainQueue]
+              usingBlock:^(NSNotification *note) {
+                g_height = w.contentView.bounds.size.height;
+                if (g_resize_tag >= 0) {
+                  emo_clock_deliver(g_resize_tag);
+                }
+              }];
+}
+
+// The window's wheel (step 104): a local monitor sees every scroll event
+// with the window point, flipped to the box model's top-left origin. The
+// backend hit-tests its viewport regions and delivers the pointer itself.
+typedef void (*emo_scroll_fn)(double x, double y, double dx, double dy,
+                              void *userdata);
+static emo_scroll_fn g_scroll = NULL;
+static void *g_scroll_data = NULL;
+
+void ui_watch_scroll(emo_scroll_fn cb, void *data) {
+  g_scroll = cb;
+  g_scroll_data = data;
+  static BOOL installed = NO;
+  if (installed) {
+    return;
+  }
+  installed = YES;
+  [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskScrollWheel
+                                        handler:^NSEvent *(NSEvent *event) {
+                                          if (g_scroll != NULL && g_window != nil) {
+                                            NSPoint p = [event locationInWindow];
+                                            double h = g_window.contentView.bounds.size.height;
+                                            g_scroll(p.x, h - p.y,
+                                                     event.scrollingDeltaX,
+                                                     event.scrollingDeltaY,
+                                                     g_scroll_data);
+                                          }
+                                          return event;
+                                        }];
 }
 
 @interface EmoClock : NSObject

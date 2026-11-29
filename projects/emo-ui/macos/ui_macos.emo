@@ -54,6 +54,20 @@ foreign def ui_set_selection(child Int64, caret Int64) Void = "ui_set_selection"
 // The clock (step 99). The loop hands its subscription set to the clock
 // after every delivery; these four verbs replace that set with NSTimers
 // on the main run loop.
+// The window's own facts and gestures (step 104): its live size, its
+// resize notification, and the page's wheel as a sink the backend
+// hit-tests against the viewport regions the box model reports.
+foreign def ui_window_width() Float64 = "ui_window_width"
+foreign def ui_window_height() Float64 = "ui_window_height"
+foreign def ui_watch_resize(tag Int64) Void = "ui_watch_resize"
+
+interface ScrollSink {
+  def scroll(x Float64, y Float64, dx Float64, dy Float64) Void
+}
+
+foreign def ui_watch_scroll(sink ScrollSink) Void = "ui_watch_scroll"
+
+// The clock (step 99). The loop hands its subscription set to the clock
 foreign def ui_clock_clear() Void = "ui_clock_clear"
 foreign def ui_clock_timer(tag Int64, ms Int64) Void = "ui_clock_timer"
 foreign def ui_clock_after(tag Int64, ms Int64) Void = "ui_clock_after"
@@ -222,6 +236,9 @@ class Mac {
     self.pointer_sink = Box.new(unmounted_pointer())
     self.slots = Box.new([])
     self.widgets = Box.new([])
+    // The viewport regions the last frame laid out: the scroll sink's
+    // hit table (step 104).
+    self.regions = Box.new([])
   }
 
   def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
@@ -242,7 +259,24 @@ class Mac {
   // still describe the frame before; the widgets no slot keeps leave; and
   // then each slot gets its widget, kept or made, where the frame wants it.
   def paint(p ui.Patch) {
-    const frames = box.layout_of(p, self.width, self.height)
+    // The window's live size (step 104): a resize message reflows, so the
+    // frame is laid out from what the toolkit says now, not from the
+    // constructor's numbers.
+    const width = ui_window_width()
+    const height = ui_window_height()
+    const all = box.layout_of(p, width, height)
+    const frames_b = ArrayBuilder.new()
+    const regions_b = ArrayBuilder.new()
+    for var i = 0; i < all.length(); i = i + 1 {
+      const f = all[i]
+      if f.draw().kind() == box.Kind.viewport {
+        regions_b.push(f.draw())
+      } else {
+        frames_b.push(f)
+      }
+    }
+    self.regions.replace(regions_b.to_array())
+    const frames = frames_b.to_array()
     const slots = self.slots.read()
     const widgets = self.widgets.read()
     const found = ArrayBuilder.new()
@@ -361,8 +395,26 @@ class Mac {
     return ui_label_make(d.text())
   }
 
+  // A wheel over a viewport region (step 104): the innermost region that
+  // contains the point gets a pointer event on its tag, in the region's
+  // own coordinates. A wheel outside every viewport goes nowhere.
+  def scroll(x Float64, y Float64, dx Float64, dy Float64) {
+    const rs = self.regions.read()
+    var i = rs.length() - 1
+    while i >= 0 {
+      const r = rs[i]
+      if x >= r.x() && x < r.x() + r.w() && y >= r.y() && y < r.y() + r.h() {
+        self.pointer_sink.read().point(r.event(),
+          ui.pointer_code(ui.pointer_wheel(), 0), x - r.x(), y - r.y(), dx, dy)
+        break
+      }
+      i = i - 1
+    }
+  }
+
   def run() {
     ui_autotest_arm(self.script)
+    ui_watch_scroll(self)
     ui_run(self.sink.read(), self.pointer_sink.read())
   }
 }
@@ -385,6 +437,7 @@ def backend(title String, width Float64, height Float64, script String) ui.Backe
 class UiClock {
   def schedule(subs Array[ui.Sub], events ui.Events) Void {
     ui_clock_clear()
+    ui_watch_resize(0 - 1)
     for var i = 0; i < subs.length(); i = i + 1 {
       const s = subs[i]
       case s.kind() {
@@ -393,7 +446,7 @@ class UiClock {
         ui.SubKind.frame then { ui_clock_frame(s.tag()) }
         ui.SubKind.channel then { }
         // The window's own resize delivers the tag (T104.6).
-        ui.SubKind.resize then { }
+        ui.SubKind.resize then { ui_watch_resize(s.tag()) }
       }
     }
   }
