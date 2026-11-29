@@ -541,8 +541,31 @@ function clockFrame(tag: any): void {
   _clockFrames.push(requestAnimationFrame(loop));
 }
 
+// The window's resize (step 104): the active subscription's tag, or -1
+// when the model wants none. One listener for the page, installed lazily;
+// a resize delivers the current tag into the loop's sink, and the
+// application re-reads the window through `dom_viewport`/`dom_scale`.
+let _resizeTag = -1;
+let _resizeInstalled = false;
+
+function domWatchResize(tag: any): void {
+  _resizeTag = Number(tag);
+  if (_resizeInstalled) return;
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+    return;
+  }
+  _resizeInstalled = true;
+  window.addEventListener("resize", () => {
+    if (_resizeTag >= 0) domDeliver(BigInt(_resizeTag), "", 0n);
+  });
+}
+
 function browserRuntimeImpl(name: string, args: any[]): any {
   switch (name) {
+    case "dom_scale":
+      return new EFloat(pixelRatio());
+    case "dom_watch_resize":
+      return domWatchResize(args[0]);
     case "time_now_ms":
       // The wall clock, UTC epoch milliseconds: Date.now is exactly
       // that, and the answer rides the Int64 shape.

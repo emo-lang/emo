@@ -5705,7 +5705,7 @@ byte-identically on the interpreter and all five compiled targets.
       backend's own window; a `ManualScreen` and core assertions.
 - [x] **T104.2** — The `Clock` → `Effects` rename with `on_resize` as a
       kind; `ManualClock` → `ManualEffects`; every backend updated.
-- [ ] **T104.3** — The Web backends deliver resize and scale through
+- [x] **T104.3** — The Web backends deliver resize and scale through
       `dom_viewport`/`devicePixelRatio`; the stub page steps both.
 - [ ] **T104.4** — `Scroll`'s event tag and the wheel-to-tag delivery.
 - [ ] **T104.5** — The Web viewport paints the model's offset instead of

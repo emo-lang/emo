@@ -114,7 +114,7 @@ class ManualScreen {
 - [x] **T104.2** — The `Clock` → `Effects` rename with `on_resize` as a
   kind; `ManualClock` → `ManualEffects`; `run_subs`/`run_subs_raw`
   unchanged in surface, every backend updated mechanically.
-- [ ] **T104.3** — The Web backends listen for resize and scale and
+- [x] **T104.3** — The Web backends listen for resize and scale and
   deliver the app's tag; `dom_viewport` and `devicePixelRatio` feed
   `Window`; the stub page steps both.
 - [ ] **T104.4** — `Scroll`'s event tag and the wheel-to-tag delivery,

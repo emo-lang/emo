@@ -1478,6 +1478,20 @@ let runtime_impl_bindings =
         depth = 0;
         span = Emo_support.Span.zero;
       } );
+    ( "dom_scale",
+      {
+        vtype = FuncType ([], Float64);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "dom_watch_resize",
+      {
+        vtype = FuncType ([ ("tag", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
     (* The canvas family (step 96): a `<canvas>` element's 2D context.
        Colours cross as the scene's packed RGBA word; the anchor and the
        weight as the core enums' numbers (0 start/middle/end, 0
