@@ -536,21 +536,28 @@ let sp_store env reg (off : int) : unit =
 
 (* Whether a value of this type may be an identity the claims track:
    the Unknown of a dynamic body, the class and interface names, the
-   Box, the closure, the Bytes. The value kinds — the numerics, the
-   string, the tuple, the array, the enum family, the Pid — carry no
-   claims, and the Atomic crosses processes, so its cell carries no
-   count either: the helpers would answer no-ops, and the emitter skips
-   the work. The Bytes counts (the crypto engines construct per
-   operation and the bump never gave a byte back): the cargo is raw
-   bytes, so its release is the freelist and no holdings walk. The Ref
-   does count (step 91): its cell is the root registry's resident, and
-   a dropped root leaves the table the moment its last claim releases —
-   the same exactness the c runtime's EMO_REF gives the collector. *)
+   Box, the closure, the Bytes, and — since the mailbox's accounting
+   (EmoOS T18.1) — the tuple and the array. The value kinds count on
+   the metal now (the c target's own model): a message's copy must
+   come home, and a copy shared by value with no count could never.
+   The numerics, the string, the enum family, and the Pid carry no
+   claims still (immutable data the boundary shares), and the Atomic
+   crosses processes, so its cell carries no count either. The Bytes
+   counts (the crypto engines construct per operation and the bump
+   never gave a byte back): the cargo is raw bytes, so its release is
+   the freelist and no holdings walk. The Ref does count (step 91):
+   its cell is the root registry's resident, and a dropped root leaves
+   the table the moment its last claim releases — the same exactness
+   the c runtime's EMO_REF gives the collector. A tuple or array born
+   in a const thunk claims nothing (the region's blocks stay
+   underflow-pinned, the memo's own claim the only one) — the birth
+   sites skip the pool there. *)
 let may_own (t : Emo_check.t) : bool =
   match t with
   | Emo_check.Unknown | Emo_check.ClassType _ | Emo_check.InterfaceType _
   | Emo_check.BoxType _ | Emo_check.FuncType _ | Emo_check.Ref
-  | Emo_check.MapType _ | Emo_check.Bytes ->
+  | Emo_check.MapType _ | Emo_check.Bytes | Emo_check.ArrayType _
+  | Emo_check.TupleType _ ->
       true
   | _ -> false
 
@@ -577,13 +584,18 @@ let pool_drain env (f : frame) : unit =
 
 (* The pooled birth: a0 holds a word whose claim the frame's pool now
    owns — the birth's own, transferred (T8.7's pool). The live counter
-   rides the pre-pass's mirror. *)
+   rides the pre-pass's mirror. A const thunk's births pool nowhere:
+   the memo's own claim (taken before the thunk's drain) is the only
+   one a region block answers for, and a pool entry here would free
+   the memo's block the day the tuple's birth claim drained to it
+   (T18.1's accounting made the value kinds pinnable). *)
 let pool_result env (t : Emo_check.t) : unit =
   if may_own t then
     match env.cur with
-    | Some f ->
+    | Some f when not (env.region && List.mem f.fname !const_thunks) ->
         env.pool_live <- env.pool_live + 1;
         pool_put env f
+    | Some _ -> ()
     | None -> ()
 
 (* The read's claim: the reader takes a word of its own and pools it —
@@ -2185,14 +2197,15 @@ and emit_seq_static env n (values : Int64.t array) (tag : int) : unit =
   let cells = Array.map (fun v -> cell_label env v 0) values in
   let label = Printf.sprintf "emo_arr_%d" (List.length env.arr_blobs) in
   env.arr_blobs <- (label, cells) :: env.arr_blobs;
-  put env "    li a0, %d\n" (n + 1);
-  if
+  let const_region =
     match env.cur with
     | Some f when env.region && List.mem f.fname !const_thunks ->
         const_region_words := !const_region_words + (n + 1);
         true
     | _ -> false
-  then call_runtime env "emo_alloc_const"
+  in
+  put env "    li a0, %d\n" (n + 1);
+  if const_region then call_runtime env "emo_alloc_const"
   else call_runtime env "emo_alloc";
   put env "    li t0, %d\n" n;
   put env "    sd t0, 8(a0)\n";
@@ -2211,7 +2224,12 @@ and emit_seq_static env n (values : Int64.t array) (tag : int) : unit =
   put env "    j %s\n" l_fill;
   put env "%s_done:\n" l_fill;
   put env "    mv a0, t5\n";
-  put env "    ori a0, a0, %d\n" tag
+  put env "    ori a0, a0, %d\n" tag;
+  if not const_region then
+    (* the birth's own claim (T18.1): the site pools it, the boundary's
+       drain brings the block home — a const region's block claims
+       nothing, the memo's own claim the only one *)
+    put env "    call emo_retain\n"
 
 and emit_seq_elements env d (es : Emo_ir.expr list) (n : int) (tag : int) : unit
     =
@@ -2221,18 +2239,19 @@ and emit_seq_elements env d (es : Emo_ir.expr list) (n : int) (tag : int) : unit
       box_if_numeric env el.Emo_ir.ety;
       sp_store env "a0" (temp_offset env (d + i)))
     es;
-  put env "    li a0, %d\n" (n + 1);
-  (* a const initializer's blocks come from the const region (emo_riscv's
-     runtime: the memo they park in is the image's shared static memory,
-     and a builder's arena dies with the builder); the block's words are
-     the region demand's to count *)
-  if
+  let const_region =
+    (* a const initializer's blocks come from the const region (emo_riscv's
+       runtime: the memo they park in is the image's shared static memory,
+       and a builder's arena dies with the builder); the block's words are
+       the region demand's to count *)
     match env.cur with
     | Some f when env.region && List.mem f.fname !const_thunks ->
         const_region_words := !const_region_words + (n + 1);
         true
     | _ -> false
-  then call_runtime env "emo_alloc_const"
+  in
+  put env "    li a0, %d\n" (n + 1);
+  if const_region then call_runtime env "emo_alloc_const"
   else call_runtime env "emo_alloc";
   put env "    li t0, %d\n" n;
   put env "    sd t0, 8(a0)\n";
@@ -2241,12 +2260,13 @@ and emit_seq_elements env d (es : Emo_ir.expr list) (n : int) (tag : int) : unit
      a0, and the tag lands on the block at the end *)
   put env "    mv t5, a0\n";
   if n = 0 || (last_fill <= 2047 && temp_offset env (d + n - 1) <= 2047) then
-    (* the unrolled fill: the aggregate holds every identity word it
-       stores (T8.7's pool) *)
+    (* the unrolled fill: the aggregate holds every word it stores
+       (T8.7's pool) — every element, the numeric cells included since
+       the mailbox's accounting (T18.1) made them count *)
     List.iteri
       (fun i el ->
         put env "    ld a0, %d(sp)\n" (temp_offset env (d + i));
-        if may_own el.Emo_ir.ety then put env "    call emo_retain\n";
+        put env "    call emo_retain\n";
         put env "    sd a0, %d(t5)\n" (16 + (8 * i)))
       es
   else begin
@@ -2282,7 +2302,12 @@ and emit_seq_elements env d (es : Emo_ir.expr list) (n : int) (tag : int) : unit
     put env "    addi sp, sp, 24\n"
   end;
   put env "    mv a0, t5\n";
-  put env "    ori a0, a0, %d\n" tag
+  put env "    ori a0, a0, %d\n" tag;
+  if not const_region then
+    (* the birth's own claim (T18.1): the site pools it, the boundary's
+       drain brings the block home — a const region's block claims
+       nothing, the memo's own claim the only one *)
+    put env "    call emo_retain\n"
 
 and emit_index env d (b : Emo_ir.expr) (i : Emo_ir.expr) : unit =
   let spill = temp_offset env d in
@@ -4825,16 +4850,18 @@ let emit_function env ~(label : string) ~(fname : string)
   | _ -> ());
   if conv.cresult = R_word then begin
     (* a trailing expression whose type names a claimable kind hands
-       its value to the caller; an Unknown one — println and friends
-       leave nothing honest in a0 — keeps the old no-retain shape *)
+       its value to the caller — the counted kinds since the mailbox's
+       accounting (T18.1): a tuple or array answer whose birth claim
+       the drain releases would hand the caller a freed block. An
+       Unknown one keeps the old no-retain shape: println and friends
+       leave nothing honest in a0, and a retain over that garbage
+       writes a header wherever the word points. *)
     let trailing_claims =
       match List.rev body with
       | Emo_ir.Effect e :: _ -> (
           match e.Emo_ir.ety with
-          | Emo_check.ClassType _ | Emo_check.InterfaceType _
-          | Emo_check.BoxType _ | Emo_check.FuncType _ ->
-              true
-          | _ -> false)
+          | Emo_check.Unknown -> false
+          | _ -> may_own e.Emo_ir.ety)
       | _ -> false
     in
     if trailing_claims then put env "    call emo_retain\n"
@@ -5236,6 +5263,13 @@ emo_alloc:
     andi t0, t0, -32
     la t1, emo_cur_slot
     ld t1, 0(t1)            # the allocator is the current process
+    ld t2, 584(t1)          # its arena end — the freelist's head word
+    addi t2, t2, -8         #   rides there (T8.7's pool): the freed
+    ld t3, 0(t2)            #   blocks serve first (T18.1) — a message's
+    li t4, 0                #   copies would exhaust the bump alone, the
+    beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
+.Lalloc_scan:
+.Lalloc_bump:
     ld t2, 576(t1)          # its arena cursor
     addi t2, t2, 31
     andi t2, t2, -32        # the block on the 32-line — the tagged word's
@@ -5252,6 +5286,15 @@ emo_alloc:
     sd t3, 576(t1)
     sd a0, 0(t2)
     mv a0, t2
+    ret
+.Lalloc_fit:
+    ld t6, 8(t3)            # the successor
+    beqz t4, 1f
+    sd t6, 8(t4)            # the predecessor's link skips it
+    j 2f
+1:  sd t6, 0(t2)            # the head moves
+2:  sd a0, 0(t3)            # the count, refcount 0: the birth's claim is
+    mv a0, t3               #   the constructor's to take (T18.1)
     ret
 
 # emo_alloc_const: the const region's bump, shaped like emo_alloc but
@@ -5447,6 +5490,12 @@ emo_retain:
     beqz t1, .Lret_out
 2:  srli t0, a0, 1
     andi t0, t0, 0xF        # the kind
+    li t1, 0                # the Int64 cell: a heap block the claims
+    beq t0, t1, .Lret_bump  #   track since the mailbox's accounting
+                            #   (T18.1) — a message's rect fields come
+                            #   home only through a count
+    li t1, 1                # the Float64 cell: the same
+    beq t0, t1, .Lret_bump
     li t1, 5                # Box
     beq t0, t1, .Lret_bump
     li t1, 6                # Closure
@@ -5457,6 +5506,14 @@ emo_retain:
     beq t0, t1, .Lret_bump
     li t1, 13               # Map: the entries' claims ride the cell
     beq t0, t1, .Lret_bump
+    li t1, 3                # Tuple: the value kinds count since the
+    beq t0, t1, .Lret_bump  #   mailbox's accounting (T18.1) — a message's
+                            #   copy comes home only through a count
+    li t1, 4                # Array: the same count, the raw-numbers
+    bne t0, t1, .Lret_out   #   shape excepted — its header carries the
+    andi t2, a0, -32        #   mark, no count behind it
+    ld t1, 0(t2)
+    bltz t1, .Lret_out
     li t1, 7                # Instance
     bne t0, t1, .Lret_out
 .Lret_bump:
@@ -5502,6 +5559,10 @@ emo_release_walk:
     sd a0, 16(sp)           # the word, its kind decoded from it below
     srli t0, a0, 1
     andi t0, t0, 0xF        # the kind
+    li t2, 0                # the Int64 cell: counted since T18.1's
+    beq t0, t2, .Lrel_ident #   accounting — the message's rect fields
+    li t2, 1                # the Float64 cell: the same
+    beq t0, t2, .Lrel_ident
     li t2, 5                # Box
     beq t0, t2, .Lrel_ident
     li t2, 6                # Closure
@@ -5514,13 +5575,20 @@ emo_release_walk:
     beq t0, t2, .Lrel_ident #   the registry's exact oracle (step 91)
     li t2, 13               # Map: counted like the identity kinds
     beq t0, t2, .Lrel_ident
+    li t2, 3                # Tuple: counted since the mailbox's
+    beq t0, t2, .Lrel_ident #   accounting (T18.1) — at zero the elements'
+                            #   claims come home and the block rejoins
+                            #   the freelist. The raw-numbers array never
+                            #   reaches here: no claim was ever taken on
+                            #   it, and its -1 mark reads as a count that
+                            #   cannot fall to zero
+    li t2, 4                # Array: the same walk
+    beq t0, t2, .Lrel_ident
     j .Lrel_done            # every other kind carries no claim: the
-                            #   value kinds (Tuple, Array among them) are
-                            #   shared by value with no count of their
-                            #   own, so a release never walks them — the
-                            #   identity words they hold keep the claims
-                            #   their construction took (the documented
-                            #   leak), and their blocks stay arena-resident
+                            #   numerics, the string, the enum family and
+                            #   the Pid are shared with no count of their
+                            #   own, and the Atomic crosses processes —
+                            #   a release answers their no-op
 .Lrel_ident:
     andi t2, a0, -32
     sd t2, 16(sp)           # the block rides the frame to the push
@@ -5531,6 +5599,10 @@ emo_release_walk:
     sd t3, 0(t2)
     srli t4, t3, 32
     bnez t4, .Lrel_done     # still held
+    li t4, 0                # the Int64 cell: raw payload, straight to
+    beq t0, t4, .Lrel_free  #   the freelist
+    li t4, 1                # the Float64 cell: the same
+    beq t0, t4, .Lrel_free
     li t4, 10               # the Bytes: raw cargo, straight to the freelist
     beq t0, t4, .Lrel_free
     li t4, 12               # the Ref's cell: unlink, no holdings walk —
@@ -5540,7 +5612,10 @@ emo_release_walk:
     beq t0, t4, .Lrel_map   #   backing blocks home to the freelist
     li t4, 5                # Box: the payload's one word
     beq t0, t4, .Lrel_box
-    ld t4, 0(t2)            # the count: code or class id, then the rest
+    ld t4, 0(t2)            # the count: code or class id — or the
+                            #   tuple's and array's own header (T18.1),
+                            #   payload words one past the elements — the
+                            #   same shape the walk serves
     slli t5, t4, 32
     srli t5, t5, 32         # zero-extended
     addi t5, t5, -1         # the captures or fields
@@ -5548,8 +5623,9 @@ emo_release_walk:
     j .Lrel_seq_loop
 .Lrel_box:
     ld a0, 8(t2)
-    call emo_release
-    j .Lrel_free
+    ld a1, 8(sp)            # the serving slot threads through every
+    call emo_release_in     #   nested release (T18.1): a cross-arena
+    j .Lrel_free            #   walk frees into the block's own arena
 .Lrel_seq_loop:
     # the field walk's state rides s-regs saved on a sub-frame of the
     # release's own: a field that is itself a Closure or Instance runs
@@ -5566,7 +5642,10 @@ emo_release_walk:
 .Lrel_seq:
     beqz s3, .Lrel_seq_out
     ld a0, 0(s2)
-    call emo_release
+    ld a1, 48(sp)           # the serving slot threads through every
+    call emo_release_in     #   nested release (T18.1) — the walk's own
+                            #   save, read past this loop's 40-byte
+                            #   sub-frame (the s-regs' save sits at 8(sp))
     addi s2, s2, 8
     addi s3, s3, -1
     j .Lrel_seq
@@ -5600,14 +5679,17 @@ emo_release_walk:
     add t5, t5, t6          # the entry's 24-byte stride
     add t5, s3, t5
     ld a0, 0(t5)
-    call emo_release        # the key's claim
+    mv a1, s1               # the serving slot threads through every
+    call emo_release_in     #   nested release (T18.1) — the key's claim
     ld t4, 24(sp)
     slli t5, t4, 3
     slli t6, t4, 4
     add t5, t5, t6
     add t5, s3, t5
     ld a0, 8(t5)
-    call emo_release        # the value's claim
+    mv a1, s1
+    call emo_release_in     # the value's claim
+    ld t4, 24(sp)
     ld t4, 24(sp)
     addi t4, t4, 1
     sd t4, 24(sp)
@@ -6971,6 +7053,9 @@ emo_arr_tagged:
     andi s0, a0, -32
     ld t0, 0(s0)
     bltz t0, 1f               # a tagged array answers as it came
+    call emo_retain           # the answer's claim rides home (T18.1):
+                              #   the call site pools the word it hands
+                              #   back, and the source keeps its own
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)
@@ -6989,12 +7074,20 @@ emo_arr_tagged:
     addi s3, s0, 16
 2:  ld a0, 0(s1)
     call emo_box_i64          # each raw payload re-enters tagged
+    call emo_retain           # the copy holds the cell it stores (T18.1)
     sd a0, 0(s3)
     addi s1, s1, 8
     addi s3, s3, 8
     addi s2, s2, -1
     bnez s2, 2b
 3:  ori a0, s0, 8
+    ld t1, 0(s0)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(s0)              # the birth's own claim (T18.1): the call
+                              #   site pools the copy and the drain
+                              #   brings it home
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)
@@ -7247,12 +7340,21 @@ emo_builder_to_array:
     # own, and a counted Bytes would free under the array otherwise
     ld s2, 8(s5)
     addi s1, s5, 16
-6:  beqz s2, .Lbta_done
+6:  beqz s2, .Lbta_birth
     ld a0, 0(s1)
     call emo_retain
     addi s1, s1, 8
     addi s2, s2, -1
     j 6b
+.Lbta_birth:
+    # the birth's own claim (T18.1): the call site pools the array and
+    # the statement's drain brings it home
+    ld t1, 0(s5)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(s5)
+    j .Lbta_done
 .Lbta_done:
     mv a0, s5
     ori a0, a0, 8
@@ -7445,6 +7547,13 @@ emo_array_append:
     sd a0, 0(s4)
     mv a0, s5
     ori a0, a0, 8
+    ld t1, 0(s5)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(s5)              # the birth's own claim (T18.1): the call
+                              #   site pools the answer and the drain
+                              #   brings it home
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)
@@ -7732,14 +7841,22 @@ emo_array_sort:
     slli t1, t0, 3
     add t2, t1, s0
     addi t2, t2, 16
-    ld t3, 0(t2)
+    ld a0, 0(t2)
+    call emo_retain           # the answer holds every word it shares
+                              #   with the input (T18.1) — the input's
+                              #   death must not dangle the answer
     add t2, t1, s6
     addi t2, t2, 16
-    sd t3, 0(t2)
+    sd a0, 0(t2)
     addi t0, t0, 1
     j .Las_copy
 .Las_ret:
     ori a0, s6, 8             # the Array word: tag 8
+    ld t1, 0(s6)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(s6)              # the birth's own claim (T18.1)
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)
@@ -11360,7 +11477,7 @@ emo_mb_at:                      # a0 = the scan index; a0 = the word
     .globl emo_mb_remove
 emo_mb_remove:
     csrci sstatus, 2
-    addi sp, sp, -32
+    addi sp, sp, -48
     sd ra, 0(sp)
     la t0, emo_cur_slot
     ld t0, 0(t0)
@@ -11371,12 +11488,24 @@ emo_mb_remove:
     add a1, t0, a1
     ld a1, 608(a1)
     sd a1, 8(sp)                # the removed message's sender slot
-    # the ring word's claim stays with the send (T8.7's pool): the
-    # snapshot's cells release at the receive's copy-out boundary on
-    # the receiver's side, and the send's own claim reads as the
-    # documented-perpetual one — the walk home through the sender's
-    # arena belongs to the mailbox design, not to this counter's first
-    # piece.
+    sd a0, 16(sp)               # the scan index, across the release
+    sd t1, 24(sp)               # the removed position, across the release
+    # the snapshot's walk home (T18.1): the ring word's claim drops
+    # through the sender's own arena — the receive copied out before
+    # this remove, so the ring held the only claim, and a value kind
+    # walks its holdings into the sender's freelist. A raw gate request
+    # (no sender) has no claim to drop; a shared Atomic was never
+    # claimed, so the pin logic below is untouched.
+    beqz a1, .Lmb_rm_home
+    slli t2, t1, 3
+    add t2, t0, t2
+    ld a0, 64(t2)               # the removed message's word
+    call emo_release_in         # a1 still names the sender's slot
+.Lmb_rm_home:
+    ld a0, 16(sp)               # the scan index back
+    la t0, emo_cur_slot
+    ld t0, 0(t0)                # the release spent the temps
+    ld t1, 24(sp)               # the removed position back
     ld t3, 32(t0)               # the length, the shift loop's bound
     mv t2, a0                   # the scan index, into the shift loop
 .Lmb_rm_loop:
@@ -11430,7 +11559,7 @@ emo_mb_remove:
     call emo_arena_reap         # a done sender with nothing left queued
 .Lmb_rm_ret:
     ld ra, 0(sp)
-    addi sp, sp, 32
+    addi sp, sp, 48
     csrsi sstatus, 2
     ret
 
@@ -11881,11 +12010,13 @@ emo_copy_deep:
     ld t2, 24(sp)
     andi t4, a0, -32
     ld t5, 0(t2)
-    li t6, 14
-    bne t0, t6, 1f
-    slli t5, t5, 32             # the instance clone: the source's refcount
-    srli t5, t5, 32             #   stays behind, the clone starts unclaimed
-1:  sd t5, 0(t4)                # the header, verbatim
+    slli t5, t5, 32             # every clone starts unclaimed (T18.1): the
+    srli t5, t5, 32             #   source's refcount stays behind, the
+                                #   holders take their own — a verbatim
+                                #   height baked a second holder's count
+                                #   into the fresh block and nothing ever
+                                #   released it
+1:  sd t5, 0(t4)                # the header, count verbatim, height zero
     ld t5, 8(t2)
     sd t5, 8(t4)                # the length or class id, verbatim
     li t6, 2
@@ -11994,6 +12125,14 @@ emo_copy_deep:
     ld a0, 8(t0)
     call emo_copy_deep
     call emo_box_new
+    andi t0, a0, -32
+    ld t1, 0(t0)
+    slli t1, t1, 32
+    srli t1, t1, 32          # the clone starts unclaimed (T18.1): the
+    sd t1, 0(t0)             #   constructor's birth claim stays behind,
+                             #   the holders take their own — a copy
+                             #   inheriting it answers a count nobody
+                             #   releases
 .Lcd_asis:
 .Lcd_out:
     ld ra, 0(sp)
@@ -12044,10 +12183,10 @@ emo_copy_out:
     # 0, 2, 6, 8, 12, 14, 18: the block clone — verbatim header and
     # first word, every further word recursed (an Int64 cell, a Float64
     # cell, and a Pid all carry header 1, so the clone is the fresh
-    # cell they need). The clone's header carries no refcount (T8.7's
-    # pool): a closure's or an instance's verbatim header would carry
-    # the source's count, so the height masks off, and the claims are
-    # the containers', taken at every store below.
+    # cell they need). Every clone starts unclaimed (T18.1): the
+    # source's refcount stays behind, the holders take their own — a
+    # verbatim height baked a second holder's count into the fresh
+    # block, and under the counting nothing ever released it.
     andi t2, a0, -32
     sd t2, 24(sp)               # 24 the source block
     ld t3, 0(t2)
@@ -12063,13 +12202,9 @@ emo_copy_out:
     ld t2, 24(sp)
     andi t4, a0, -32
     ld t5, 0(t2)
-    li t6, 12
-    beq t0, t6, 2f
-    li t6, 14
-    bne t0, t6, 3f
-2:  slli t5, t5, 32             # the closure/instance clone: the source's
-    srli t5, t5, 32             #   refcount stays behind
-3:  sd t5, 0(t4)                # the header, verbatim
+    slli t5, t5, 32             # every clone starts unclaimed (T18.1)
+    srli t5, t5, 32
+3:  sd t5, 0(t4)                # the header, count verbatim, height zero
     ld t5, 8(t2)
     sd t5, 8(t4)                # the first word (length, code, class)
     li t6, 2
@@ -12168,6 +12303,11 @@ emo_copy_out:
     ld a0, 8(t0)
     call emo_copy_out
     call emo_box_new
+    andi t0, a0, -32
+    ld t1, 0(t0)
+    slli t1, t1, 32
+    srli t1, t1, 32          # the clone starts unclaimed (T18.1)
+    sd t1, 0(t0)
     j .Lco_ret
 .Lco_builder:
     # the builder's forced copy: the size word verbatim, the array deep
@@ -12203,6 +12343,9 @@ emo_copy_out:
 # a pointer — so it rides as-is, as the services expect it.
     .globl emo_copy_out_at
 emo_copy_out_at:
+    addi sp, sp, -16
+    sd ra, 0(sp)                # the frame: two calls ride this helper
+                                #   now, and the last one spends ra
     la t0, emo_copy_shared
     sd zero, 0(t0)              # no Atomic crossed yet; the copy says if one does
     la t0, emo_cur_slot
@@ -12214,8 +12357,11 @@ emo_copy_out_at:
     add t1, t0, t1
     ld t1, 608(t1)              # the sender's slot, or 0
     beqz t1, 1f
-    j emo_copy_out              # the copy lands in this arena
-1:  ret
+    call emo_copy_out           # the copy lands in this arena
+1:  call emo_retain             # the receive pool's claim (T18.1)
+    ld ra, 0(sp)
+    addi sp, sp, 16
+    ret
 |asm}
 
 (* The allocator's exhaustion tail, per profile (EmoOS T5.1). A kernel
@@ -13244,13 +13390,22 @@ emo_gc_ref_roots:
     bge t2, s1, .Lgrr_done
     slli t3, t2, 3
     add t3, s0, t3
-    ld t4, 0(t3)
-    sd t4, 0(t1)
+    ld a0, 0(t3)
+    call emo_retain           # the array holds every Ref word it lists
+                              #   (T18.1) — the registry's residents are
+                              #   the bindings', never the listing's
+    sd a0, 0(t1)
     addi t1, t1, 8
     addi t2, t2, 1
     j .Lgrr_loop
 .Lgrr_done:
     ori a0, s2, 8
+    ld t1, 0(s2)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(s2)              # the birth's own claim (T18.1); the
+                              #   handles are immediates, no claims ride
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)
@@ -13290,12 +13445,18 @@ emo_gc_heap_blocks:
     or a0, t0, t1
     ori a0, a0, 1
     call emo_box_i64
+    call emo_retain         # the array holds the cell it stores (T18.1)
     sd a0, 0(s3)
     addi s3, s3, 8
     addi s0, s0, 32
     j .Lgbk_loop
 .Lgbk_done:
     ori a0, s2, 8
+    ld t1, 0(s2)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(s2)            # the birth's own claim (T18.1)
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)

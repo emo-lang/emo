@@ -1,0 +1,65 @@
+// The mailbox's leak probe (EmoOS T18.1): the value-kind message's two
+// halves both land in the child's 64 KiB carve — the receive's copy-out
+// clone (phase one, the receiving side) and the send's snapshot whose
+// ring claim never comes home (phase two, the sending side). Twenty
+// thousand tuple-and-box messages must leave the carve flat: the child
+// answers both phases and the run ends `probe ok`. Before the message
+// path's accounting lands, the child dies of its arena partway — the
+// loud `heap gone in process` line this probe pins flat.
+//
+//   emo build main.emo --target riscv64
+
+// The child: ten thousand in, then ten thousand out. Each receive
+// clones the message into this arena; each send snapshots it here.
+def probe_child(boss Pid) Void {
+  var i = 0
+  while i < 10000 {
+    receive {
+      (b, n) then {
+        if b.read() != n {
+          println("probe: bad payload")
+          halt()
+        }
+      }
+    }
+    i = i + 1
+  }
+  boss <- "phase one drained"
+  i = 0
+  while i < 10000 {
+    boss <- (Box.new(i), i)
+    i = i + 1
+  }
+  boss <- "phase two sent"
+}
+
+const kid = do probe_child(self_pid())
+
+// Phase one: flood the child with tuple-and-box messages.
+var i = 0
+while i < 10000 {
+  kid <- (Box.new(i), i)
+  i = i + 1
+}
+
+// The child's answers arrive in its own order: the drain line, then
+// its flood, then the last line. The selective receives pull them
+// apart; every tuple the flood carries is checked on arrival.
+receive {
+  "phase one drained" then { println("phase one drained") }
+}
+i = 0
+while i < 10000 {
+  receive {
+    (b, n) then {
+      if b.read() != n {
+        println("probe: bad payload")
+        halt()
+      }
+    }
+  }
+  i = i + 1
+}
+receive {
+  "phase two sent" then { println("probe ok") }
+}

@@ -465,6 +465,7 @@ let beyond_the_interpreter =
     "processes";
     "parity_metal";
     "arena_gone";
+    "mailbox_probe";
     "outlives";
     "survivors";
     "os_fs_demo";
@@ -4217,6 +4218,7 @@ let riscv64_examples_tests =
       "native_image";
       "processes";
       "arena_gone";
+      "mailbox_probe";
       "outlives";
       "survivors";
       "wide_literal";

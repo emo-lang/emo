@@ -1159,6 +1159,52 @@ on both transports.
   home; the c target's frame-scoped pool is the fallback road, taken
   only if the message path will not close. Done when the probe's 10k
   messages leave the arena flat and `run.sh` is green.
+  - **The probe and the counting road (2026-11-29, in flight on
+    `feat/emo-os`, uncommitted):** the probe is
+    `examples/mailbox_probe` — two phases of ten thousand
+    tuple-and-box messages between the root and a child, both halves'
+    copies landing in the child's 64 KiB carve, the child's death the
+    red gate. The counting road landed in `emo_riscv.ml`: the value
+    kinds count on the metal now (Tuple, Array, and the Int64/Float64
+    cells — the c target's own model; `may_own` widened, the reads,
+    stores, bindings, barriers and drains uniform), `emo_retain` and
+    `emo_release_walk` take the new kinds (the raw-numbers array's -1
+    mark excepted), every clone starts unclaimed (the verbatim header's
+    height masked off in `emo_copy_deep` and `emo_copy_out` — a
+    verbatim height baked a second holder's count into the fresh block,
+    and nothing ever released it), `emo_mb_remove` walks the dequeued
+    snapshot home through the sender's arena (`emo_release_in`, the
+    serving slot threaded through the walk's nested releases — the seq
+    and map arms read it past their 40-byte sub-frames, at 48(sp) and
+    s1), `emo_copy_out_at` takes the receive pool's claim and grew a
+    frame (two calls spend ra now), `emo_alloc` serves the freelist
+    first (the bump alone exhausted arenas with freed blocks sitting on
+    the list; the scan avoids t5 — the literal fill's block pointer
+    rides t5 across the element allocations), the literal fills take
+    their birth claims (the arena branch only — a const region's block
+    stays underflow-pinned, the memo's own claim the only one), and
+    `pool_result` skips const thunks. Six finds on the way, all fixed:
+    the Instance test dropped from `emo_retain`'s list, the Unknown
+    trailing retain writing a header over println's garbage a0, the
+    seq/map arms reading their own sub-frame's s3 as the serving slot
+    (illegal-instruction loops in OpenSBI's shadow), `emo_copy_out_at`'s
+    ra destroyed by its own last call (the ret re-entering itself),
+    `emo_alloc`'s t5 against the fill's t5, and the clone-height
+    phantoms. In-process, the accounting balances: a hundred-thousand
+    iteration allocate-and-release loop of tuple-and-box births runs
+    flat on the freelist. **Open, found and not fixed:** the cross-arena
+    push — `emo_mb_remove`'s walk freeing the sender's-arena blocks —
+    breaks the send/receive ping-pong (the small flood deadlocks with
+    both processes parked on empty mailboxes and an empty run queue,
+    both slots already picked once; serving the receiver's arena, or
+    suppressing the push, runs green — so the trigger is the push into
+    the sender's freelist, not the walk), and the child's arena still
+    climbs across the twenty-thousand-message run (`heap gone in
+    process 2`). The gdb state at the deadlock: runq head 2, len 0,
+    both slots parked state 2, both mailboxes empty. Next round: keep
+    the probe red, isolate the push's interference with the wake (the
+    sends' state checks and `emo_runq_push` are the surface), and re-run
+    the two-phase flood.
 - [x] **T18.2** — The display driver's supervisor and a flush timeout:
   `comp_supervisor`'s lineage grown onto `gpu_service` itself (the
   death hook, the restart into the same cache block), and the
