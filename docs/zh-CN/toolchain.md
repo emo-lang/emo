@@ -124,7 +124,9 @@ $ emo docs type-system
 分页器，也没有排版。不指定主题时，列出它携带的页面。页面随二进制
 携带的方式与参考页相同：构建时由 `devtools/gen-docs-data.sh` 从
 `docs/intro/*.md` 生成 `(名字, Markdown)` 数据模块。页面只有英文;
-`docs/zh-CN/intro/` 下的中文译本供在仓库里阅读。
+`docs/zh-CN/intro/` 下的中文译本供在仓库里阅读。`just docs-check`(或
+`devtools/check-docs-data.sh`)会把二进制输出的每一页与对应的文件逐字节
+比较，所以生成器或读取端漏掉的页面会直接报错，而不是悄悄少一个主题。
 
 ## 参考
 

@@ -148,7 +148,10 @@ The pages ride the binary the same way the manual's do:
 `devtools/gen-docs-data.sh` generates the `(name, markdown)` data
 module from `docs/intro/*.md` at build time. The pages are English;
 the Chinese translations under `docs/zh-CN/intro/` are for reading in
-the repository.
+the repository. `just docs-check` (or `devtools/check-docs-data.sh`)
+compares every page the binary serves with its file byte for byte, so
+a page the generator or the reader has stopped carrying shows up as a
+failure rather than as a silently missing topic.
 
 ## References
 

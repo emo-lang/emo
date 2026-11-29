@@ -385,6 +385,17 @@ tour:
 tour-selftest:
     devtools/tour-check-selftest.sh
 
+# docs-check: the pages `emo docs` carries are docs/intro/*.md byte for
+# byte. The pages ride the binary as generated data (docs_data.ml), so
+# this holds the chain to its one promise: `emo docs <name>` prints
+# docs/intro/<name>.md unchanged, and the listing names exactly the
+# directory's files. Run it after editing a page or the generator.
+#
+# docs-check: verify `emo docs` serves docs/intro/*.md unchanged
+docs-check:
+    dune build src/emo_cli/emo.exe
+    devtools/check-docs-data.sh
+
 # docs-site: render the documentation pages (the language tour and the
 # EmoUI guide, each with its Chinese mirror) into the static site under
 # _build/docs-site (inline CSS, GitHub links for the docs a page points
