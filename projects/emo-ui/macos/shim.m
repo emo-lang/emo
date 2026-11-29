@@ -455,6 +455,89 @@ void ui_set_selection(int64_t child, int64_t caret) {
 
 int64_t ui_root(void) { return id_to_handle(g_window.contentView); }
 
+// ---- The clock (step 99) ------------------------------------------------
+//
+// The loop hands its subscription set to `ui_clock_clear` plus one verb
+// per subscription. Each verb schedules an NSTimer on the main run loop
+// in the common modes, so a tick keeps firing while a menu or a tracking
+// loop is up. A delivery is the same sink pairing a click uses: the tag
+// a frame registered, an empty text and no key — which is why the loop's
+// `update` sees a tick exactly as it sees a click.
+//
+// `schedule` replaces the set whole, so a timer the model no longer
+// names is invalidated by the next `ui_clock_clear`; a repeating timer
+// re-arms itself while a one-shot does not.
+
+static NSMutableArray *g_clock_timers = nil;
+
+static void emo_clock_deliver(int64_t tag) {
+  if (g_sink != NULL) {
+    g_sink(tag, "", 0, g_sink_data);
+  }
+}
+
+@interface EmoClock : NSObject
+- (void)fire:(NSTimer *)timer;
+@end
+
+@implementation EmoClock
+
+- (void)fire:(NSTimer *)timer {
+  // A timer the set no longer names was invalidated by `ui_clock_clear`,
+  // so this runs only for an active one; the tag rides the user info
+  // because a timer callback takes the timer, not the tag.
+  if (!timer.isValid) {
+    return;
+  }
+  emo_clock_deliver((int64_t)[(NSNumber *)timer.userInfo longLongValue]);
+}
+
+@end
+
+static EmoClock *g_clock_target = nil;
+
+static void emo_clock_add(int64_t tag, NSTimeInterval interval, BOOL repeats) {
+  if (g_clock_target == nil) {
+    g_clock_target = [EmoClock new];
+  }
+  if (g_clock_timers == nil) {
+    g_clock_timers = [NSMutableArray array];
+  }
+  NSTimer *timer = [NSTimer timerWithTimeInterval:interval
+                                           target:g_clock_target
+                                         selector:@selector(fire:)
+                                         userInfo:@(tag)
+                                          repeats:repeats];
+  [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+  [g_clock_timers addObject:timer];
+}
+
+void ui_clock_clear(void) {
+  if (g_clock_timers == nil) {
+    return;
+  }
+  for (NSTimer *timer in g_clock_timers) {
+    [timer invalidate];
+  }
+  [g_clock_timers removeAllObjects];
+}
+
+// A recurring timer. A zero period is AppKit's own "every run-loop
+// pass", which is what a zero-period subscription means.
+void ui_clock_timer(int64_t tag, int64_t ms) {
+  emo_clock_add(tag, (NSTimeInterval)ms / 1000.0, YES);
+}
+
+// A one-shot: fired once, then left invalid.
+void ui_clock_after(int64_t tag, int64_t ms) {
+  emo_clock_add(tag, (NSTimeInterval)ms / 1000.0, NO);
+}
+
+// A frame is the display's cadence: AppKit has no
+// `requestAnimationFrame`, and a 60 Hz main-loop timer is what an
+// animation schedules between turns.
+void ui_clock_frame(int64_t tag) { emo_clock_add(tag, 1.0 / 60.0, YES); }
+
 // ---- The event loop -----------------------------------------------------
 
 @implementation EmoSink

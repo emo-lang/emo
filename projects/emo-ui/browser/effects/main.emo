@@ -1,0 +1,100 @@
+require "emo/ui"
+require "emo/ui_browser"
+
+// The browser clock golden (step 99): the page's own timer, one-shot and
+// frame, each delivered by the clock and each dropped by the model once
+// it has been seen.
+//
+// No wall time is pinned: every period is zero, so the page's turns are
+// the clock. The three sources run in sequence, not together — a stage
+// arms the next only after the one before it delivered — so the order of
+// the lines is causal rather than a race between three timers. The page
+// drains a bounded run of turns; a stage that has finished arms nothing,
+// so the extra turns cost no lines.
+//
+//   node page.mjs out.js ""   -> the lines below
+
+class Tick {
+}
+
+class Once {
+}
+
+class Frame {
+}
+
+class Model {
+  def init(stage Int64, ticks Int64, frames Int64) {
+    self.stage = stage
+    self.ticks = ticks
+    self.frames = frames
+  }
+
+  def stage() Int64 {
+    return self.stage
+  }
+
+  def ticks() Int64 {
+    return self.ticks
+  }
+
+  def frames() Int64 {
+    return self.frames
+  }
+}
+
+def update(msg Block, m Model) Model {
+  if msg.is(Tick) {
+    const ticks = m.ticks() + 1
+    println("tick ${ticks}")
+    if ticks >= 2 {
+      return Model.new(stage: 1, ticks: ticks, frames: m.frames())
+    }
+    return Model.new(stage: m.stage(), ticks: ticks, frames: m.frames())
+  }
+  if msg.is(Once) {
+    println("once")
+    return Model.new(stage: 2, ticks: m.ticks(), frames: m.frames())
+  }
+  if msg.is(Frame) {
+    const frames = m.frames() + 1
+    println("frame ${frames}")
+    if frames >= 2 {
+      return Model.new(stage: 3, ticks: m.ticks(), frames: frames)
+    }
+    return Model.new(stage: m.stage(), ticks: m.ticks(), frames: frames)
+  }
+  return m
+}
+
+def view(reg ui.Registry, m Model) ui.Node {
+  return ui.text("s ${m.stage()} t ${m.ticks()} f ${m.frames()}",
+    ui.style())
+}
+
+// A stage at a time: the timer until it has ticked twice, then the
+// one-shot, then the frame until two frames have been seen. A sub the
+// model drops stops because `schedule` replaces the set whole.
+def subs(reg ui.Registry, m Model) Array[ui.Sub] {
+  const tick = reg.on(Tick.new())
+  const once = reg.on(Once.new())
+  const frame = reg.on(Frame.new())
+  const out = ArrayBuilder.new()
+  if m.stage() == 0 && m.ticks() < 2 {
+    out.push(ui.every(tick, 0))
+  }
+  if m.stage() == 1 {
+    out.push(ui.after(once, 0))
+  }
+  if m.stage() == 2 && m.frames() < 2 {
+    out.push(ui.on_frame(frame))
+  }
+  return out.to_array()
+}
+
+def main() {
+  ui.run_subs(view, update, subs, Model.new(stage: 0, ticks: 0, frames: 0),
+    ui_browser.backend("effects"), ui_browser.clock())
+}
+
+main()

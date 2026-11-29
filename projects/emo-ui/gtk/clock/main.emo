@@ -1,0 +1,60 @@
+require "emo/ui"
+require "emo/ui_gtk"
+
+// The GTK clock's host run (step 99): one `g_timeout_add` delivery
+// through the toolkit's own main loop, pinned without wall time.
+//
+// A one-shot at 100 ms is the only subscription, and the model drops it
+// the moment it fires, so the tag arrives exactly once however long the
+// window stays up: `ui_clock_clear` on the next `schedule` removes the
+// source, and an empty set arms nothing. The script is a run of no-op
+// clicks — tags no control carries — which the autotest consumes one per
+// 0.4 s turn before it quits; five turns outlast the one-shot with room
+// to spare, and the count of deliveries does not depend on how long they
+// took.
+//
+//   EMO_GUI_AUTOTEST=1 ./out   -> the single line below
+
+class Tick {
+}
+
+class Model {
+  def init(ticks Int64) {
+    self.ticks = ticks
+  }
+
+  def ticks() Int64 {
+    return self.ticks
+  }
+}
+
+def update(msg Block, m Model) Model {
+  if msg.is(Tick) {
+    const n = m.ticks() + 1
+    println("tick ${n}")
+    return Model.new(ticks: n)
+  }
+  return m
+}
+
+def view(reg ui.Registry, m Model) ui.Node {
+  return ui.text("ticks ${m.ticks()}", ui.style())
+}
+
+// The one-shot until it has fired; nothing after, so the clock's set is
+// replaced by an empty one and the source is removed.
+def subs(reg ui.Registry, m Model) Array[ui.Sub] {
+  const out = ArrayBuilder.new()
+  if m.ticks() == 0 {
+    out.push(ui.after(reg.on(Tick.new()), 100))
+  }
+  return out.to_array()
+}
+
+def main() {
+  ui.run_subs(view, update, subs, Model.new(ticks: 0),
+    ui_gtk.backend("Emo clock", 240.0, 120.0, "999,999,999,999,999"),
+    ui_gtk.clock())
+}
+
+main()

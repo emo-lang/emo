@@ -496,3 +496,25 @@ class Dom {
 def backend(title String) ui.Backend {
   return Dom.new(title: title)
 }
+
+// The backend's clock (step 99): the page's own timers and frames. Every
+// delivery goes through the loop's sink; `schedule` replaces the set, so
+// a subscription the model drops stops.
+class DomClock {
+  def schedule(subs Array[ui.Sub], events ui.Events) Void {
+    emo.clock_clear()
+    for var i = 0; i < subs.length(); i = i + 1 {
+      const s = subs[i]
+      case s.kind() {
+        ui.SubKind.timer then { emo.clock_timer(s.tag(), s.ms()) }
+        ui.SubKind.once then { emo.clock_after(s.tag(), s.ms()) }
+        ui.SubKind.frame then { emo.clock_frame(s.tag()) }
+        ui.SubKind.channel then { }
+      }
+    }
+  }
+}
+
+def clock() ui.Clock {
+  return DomClock.new()
+}

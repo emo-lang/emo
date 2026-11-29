@@ -195,7 +195,14 @@ let is_dom_impl name = String.length name >= 4 && String.sub name 0 4 = "dom_"
    host supplies beside the DOM family. Browser-only for the same
    reason. *)
 let is_cv_impl name = String.length name >= 3 && String.sub name 0 3 = "cv_"
-let is_browser_impl name = is_dom_impl name || is_cv_impl name
+
+(* The browser clock (step 99): the page's timers and frames, browser-only
+   like the DOM and canvas families. *)
+let is_clock_impl name =
+  String.length name >= 6 && String.sub name 0 6 = "clock_"
+
+let is_browser_impl name =
+  is_dom_impl name || is_cv_impl name || is_clock_impl name
 
 (* The time package's clock and timing doors: the wall clock, the
    monotonic clock, and the sleep park. *)

@@ -49,6 +49,14 @@ foreign def ui_canvas_tag(child Int64, tag Int64) Void = "ui_canvas_tag"
 foreign def ui_focus(child Int64) Void = "ui_focus"
 foreign def ui_set_selection(child Int64, caret Int64) Void = "ui_set_selection"
 
+// The clock (step 99). The loop hands its subscription set to the clock
+// after every delivery; these four verbs replace that set with
+// `g_timeout_add` sources on the main loop.
+foreign def ui_clock_clear() Void = "ui_clock_clear"
+foreign def ui_clock_timer(tag Int64, ms Int64) Void = "ui_clock_timer"
+foreign def ui_clock_after(tag Int64, ms Int64) Void = "ui_clock_after"
+foreign def ui_clock_frame(tag Int64) Void = "ui_clock_frame"
+
 // The scene painter over the canvas verbs. The enums have no foreign
 // form, so their members cross as numbers — the same codes every
 // backend's painter uses.
@@ -290,4 +298,34 @@ class Gtk {
 
 def backend(title String, width Float64, height Float64, script String) ui.Backend {
   return Gtk.new(title: title, width: width, height: height, script: script)
+}
+
+// The backend's clock (step 99): the GLib main loop, through
+// `g_timeout_add` sources. Each verb names one source; `schedule` clears
+// the set first, so a subscription the model drops stops. A frame rides
+// the same timeout at the display's cadence — GTK 4 has no
+// `requestAnimationFrame`, and a main-loop source is what the toolkit
+// schedules between turns.
+//
+// A delivery rides the sink pairing `ui_run` stored, exactly as a click
+// does: the clock translates the set, and the toolkit's own loop calls
+// the sink. The `events` argument is the loop's — the same object
+// `ui_run` received.
+class UiClock {
+  def schedule(subs Array[ui.Sub], events ui.Events) Void {
+    ui_clock_clear()
+    for var i = 0; i < subs.length(); i = i + 1 {
+      const s = subs[i]
+      case s.kind() {
+        ui.SubKind.timer then { ui_clock_timer(s.tag(), s.ms()) }
+        ui.SubKind.once then { ui_clock_after(s.tag(), s.ms()) }
+        ui.SubKind.frame then { ui_clock_frame(s.tag()) }
+        ui.SubKind.channel then { }
+      }
+    }
+  }
+}
+
+def clock() ui.Clock {
+  return UiClock.new()
 }

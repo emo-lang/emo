@@ -5578,11 +5578,11 @@ corpus on every target; and the existing goldens are byte-unchanged.
       wired into the umbrella gate.
 - [x] **T99.4** — The terminal and debug: the manual clock is the test
       source; the terminal's scripted input keeps its place.
-- [ ] **T99.5** — The DOM: `clock_clear`, `clock_timer`, `clock_after`
+- [x] **T99.5** — The DOM: `clock_clear`, `clock_timer`, `clock_after`
       and `clock_frame` in the browser host, a `DomClock`, and a
       stub-page golden.
-- [ ] **T99.6** — AppKit: an `NSTimer` clock behind a `UiClock` class.
-- [ ] **T99.7** — GTK: a `g_timeout` clock behind the same class.
-- [ ] **T99.8** — Docs and trackers: `docs/ui.md`,
+- [x] **T99.6** — AppKit: an `NSTimer` clock behind a `UiClock` class.
+- [x] **T99.7** — GTK: a `g_timeout` clock behind the same class.
+- [x] **T99.8** — Docs and trackers: `docs/ui.md`,
       `docs/emo-ui-missing.md`, the plan and task trackers and their zh
       mirrors, and `CHECK.md`'s settle record.

@@ -3,7 +3,12 @@
 **Milestone:** M45 — EmoUI v2: the interactive surface · **Prereq:**
 step 98 (focus; the loop and the two sinks) · **Related:**
 `docs/emo-ui.md` (Layer 5, "Two event loops"), `docs/emo-ui-missing.md`
-(§4), `projects/emo-ui/` · **Status:** planned.
+(§4), `projects/emo-ui/` · **Status:** landed (2026-11-29) — T99.1–T99.8.
+The effects corpus is byte-identical on the interpreter and all five
+compiled targets, the browser golden pins `setInterval`/`setTimeout`/
+`requestAnimationFrame` through the stub page, and the macOS and GTK gates
+run a one-shot through their real toolkits' loops (AppKit `NSTimer`, GTK
+`g_timeout`). The `channel` kind is modeled but has no transport.
 
 ## Why this step exists
 
@@ -107,23 +112,23 @@ class ManualClock { def schedule(subs, events); def fire(tag); def tags() }
 
 ## Tasks
 
-- [ ] **T99.1** — The vocabulary and the manual clock: `Sub`, the four
+- [x] **T99.1** — The vocabulary and the manual clock: `Sub`, the four
       constructors, `Clock`, `ManualClock`, `NullClock`, and the
       assertions for the set, `fire` and `tags`.
-- [ ] **T99.2** — The loop: the `subs`/`clock` slots on `App` and
+- [x] **T99.2** — The loop: the `subs`/`clock` slots on `App` and
       `RawApp`, `reschedule` after every delivery, and the additive
       `run_subs`/`run_subs_raw` entry points.
-- [ ] **T99.3** — The effects corpus: a counter advanced by a manual
+- [x] **T99.3** — The effects corpus: a counter advanced by a manual
       timer, a one-shot and a frame, pinned on all five targets and
       wired into the umbrella gate.
-- [ ] **T99.4** — The terminal and debug: the manual clock is the test
+- [x] **T99.4** — The terminal and debug: the manual clock is the test
       source; the terminal's scripted input keeps its place.
-- [ ] **T99.5** — The DOM: `clock_clear`, `clock_timer`, `clock_after`
+- [x] **T99.5** — The DOM: `clock_clear`, `clock_timer`, `clock_after`
       and `clock_frame` in the browser host, a `DomClock`, and a
       stub-page golden.
-- [ ] **T99.6** — AppKit: an `NSTimer` clock behind a `UiClock` class.
-- [ ] **T99.7** — GTK: a `g_timeout` clock behind the same class.
-- [ ] **T99.8** — Docs and trackers: `docs/ui.md`,
+- [x] **T99.6** — AppKit: an `NSTimer` clock behind a `UiClock` class.
+- [x] **T99.7** — GTK: a `g_timeout` clock behind the same class.
+- [x] **T99.8** — Docs and trackers: `docs/ui.md`,
       `docs/emo-ui-missing.md`, the plan and task trackers and their zh
       mirrors, and `CHECK.md`'s settle record.
 

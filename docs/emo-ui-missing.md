@@ -167,13 +167,24 @@ is on its list of what v1 does not give ([`emo-ui.md`](emo-ui.md), Risks).
 
 ## 4. Application architecture
 
-**Effects and asynchronous work.** `update` and `view` are pure, and nothing
-else is allowed to happen during an event: a timer, a network reply, a file
-read or a message from another process has no modeled way into the tree.
-The assessment names the cause — the toolkit's loop blocks in `ui_run()`
-while Emo's scheduler does not own that thread — under "Two event loops"
-([`emo-ui.md`](emo-ui.md), Layer 5), and it is as open today as it was
-then.
+**Effects and asynchronous work.** *The clock landed — step 99, 2026-11-29.*
+A subscription is a value — a `timer`, a `once`, a `frame` or a `channel`,
+each carrying a registry tag and a period — and the loop hands the current
+set to a backend's `Clock` after every delivery. The tag is the
+application's own message, so a tick arrives through the same sink a click
+does and `update` never changes. `run_subs`/`run_subs_raw` add the `subs`
+function and the clock without touching `run`; `ManualClock` steps a test
+or a corpus without wall time. The browser uses `setInterval`/
+`setTimeout` and `requestAnimationFrame`, AppKit an `NSTimer`, GTK a
+`g_timeout` source. The cause the assessment named — the toolkit owns the
+thread `ui_run()` blocks in — is what leaves the clock the backend's
+rather than the scheduler's: a delivery that came from another thread
+would need the sink marshaled across threads. What it does not close: the
+channel has a kind and a delivery but no transport (the browser host's
+network calls are a later rung), Emo's own process scheduler is still not
+pumped by the toolkit's loop, and the clock is not a timer wheel — a
+subscription set is replaced whole, which is right for a model's own set
+and wasteful for thousands of independent timers.
 
 **Recovering from a mistake.** "A raise cannot be caught — Emo has no catch
 construct" ([`intro/syntax.md`](intro/syntax.md)), and an unhandled error
@@ -363,3 +374,20 @@ say so. What it does not close: reading the toolkit's focus or the native
 caret back (a click message carries the former; the latter waits for an
 editor), a focusable control that is not a field, and accessibility's
 focus order.
+
+**Effects landed 2026-11-29 (M45, step 99).** A subscription is a value —
+`timer`, `once`, `frame`, `channel` — carrying a registry tag and a
+period, and a backend's `Clock.schedule(subs, events)` replaces the active
+set after every delivery, so a subscription the model drops stops. The tag
+is the application's own message, delivered through the same sink as a
+click; `run_subs`/`run_subs_raw` add the `subs` function and the clock
+without changing `run`, and `ManualClock` steps a corpus without wall
+time. The effects corpus (`projects/emo-ui/effects_corpus/`) is
+byte-identical on the interpreter and all five compiled targets; the
+browser golden pins `setInterval`, `setTimeout` and `requestAnimationFrame`
+through the stub page; and the macOS and GTK gates run a one-shot through
+their real toolkits' loops. What it does not close: a transport for the
+`channel` kind (the browser host has no network calls yet), Emo's process
+scheduler living on the toolkit's thread, and a timer wheel — the set is
+replaced whole, which fits a model's own subscriptions and not thousands
+of independent ones.

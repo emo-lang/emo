@@ -658,7 +658,14 @@ The facts that bound this layer are honest caveats, not design choices:
   story (the toolkit loop pumping the scheduler, or events delivered as
   messages into a process). The synchronous Elm loop the spike used
   sidesteps it and is the right v1: processes and supervision arrive
-  after the loop is proven.
+  after the loop is proven. **A clock landed in step 99** and closes the
+  effect half without closing this one: `run_subs` hands the model's
+  subscriptions to a backend's `Clock`, the toolkit's own timer source
+  delivers their tags through the same sink a click uses, and
+  `ManualClock` steps a corpus without wall time. The clock is the
+  backend's, not the scheduler's, for exactly the reason above — a
+  delivery from another thread would need the sink marshaled across
+  threads.
 - **Backend consistency.** The `c` target's `raise` ended the process
   rather than the offending process, and `send` shared rather than
   snapshotted — both closed 2026-10-15 (`CHECK.md`, step 50). A GUI was

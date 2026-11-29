@@ -246,6 +246,32 @@ expect 0 "the retained frames' page run exits 0" "$rc"
 expect_same_file "$R/expected.txt" "$ROUT/run.txt" \
   "and prints the file it is pinned to"
 
+# --- the clock golden (step 99) ----------------------------------------
+#
+# A timer, a one-shot and a frame, each delivered by the page's own clock
+# and dropped by the model once seen. The stub page pumps turns until the
+# program stops printing, so the delivery is pinned without wall time: the
+# periods are zero, and the model's own subscription set decides how many
+# turns each source gets.
+
+EF=$PWD/effects
+EFOUT=$PWD/.emo-build/check/effects
+mkdir -p "$EFOUT"
+
+( cd "$EF" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target browser -o \
+    "$EFOUT/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+expect 0 "the effects golden builds for browser" "$rc"
+: >"$EFOUT/run.txt"
+if [ "$rc" = 0 ]; then
+  perl -e 'alarm 30; exec @ARGV' node page.mjs "$EFOUT/out.js" "" \
+    >"$EFOUT/run.txt" 2>"$EFOUT/run.err" && rc=0 || rc=$?
+else
+  rc=99
+fi
+expect 0 "the effects golden's page run exits 0" "$rc"
+expect_same_file "$EF/expected.txt" "$EFOUT/run.txt" \
+  "and prints the clock's deliveries"
+
 # The dependency's manifest is reached before any emitter, so the
 # corpus's refusal is `ui_browser`'s target list, not the DOM family.
 why "$C" main.emo typescript "does not declare the \`typescript\` target" \

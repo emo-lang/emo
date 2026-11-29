@@ -105,6 +105,23 @@ are the verbs a kept frame needs; `ui_place` moves a view as readily as
 it places a new one. The ten verbs are the native implementation detail
 behind `ui.Backend`.
 
+The clock (step 99) is four more verbs behind `ui.UiClock`:
+
+```emo
+foreign def ui_clock_clear() Void = "ui_clock_clear"
+foreign def ui_clock_timer(tag Int64, ms Int64) Void = "ui_clock_timer"
+foreign def ui_clock_after(tag Int64, ms Int64) Void = "ui_clock_after"
+foreign def ui_clock_frame(tag Int64) Void = "ui_clock_frame"
+```
+
+`ui_clock_clear` invalidates every `NSTimer` the previous set armed;
+each of the other three adds one, on the main run loop in the common
+modes, so a tick keeps firing while a menu or a tracking loop is up. A
+delivery calls the same sink pairing a click uses — the tag, an empty
+text, no key — so the loop's `update` sees a tick exactly as it sees a
+click. A frame rides a 60 Hz main-loop timer, since AppKit has no
+`requestAnimationFrame`.
+
 ## The gate
 
 `macos/check.sh` is the package's gate and runs only on Darwin. It
@@ -113,6 +130,11 @@ corpus entry (`macos/corpus/`) driven by the `0,0,1,2` script — and,
 through `EMO_GUI_COUNT`, that the window kept its widgets: the shim
 writes how many it made into the named file, and the run makes the
 first frame's eight and no more.
+
+The clock golden (`macos/clock/`) is a one-shot at 100 ms and nothing
+else; the model drops it once seen, so its `NSTimer` prints `tick 1`
+exactly once under `EMO_GUI_AUTOTEST`, and the script's no-op clicks only
+give the run time to deliver. The pin is the delivery, not wall time.
 
 The `c` target's long-running memory was step 49; reclamation landed
 there, so the render loop holds its working set flat.

@@ -243,6 +243,84 @@ native caret and selection back is not modeled in v1 — `caret` steers,
 it does not report; an editor that needs the read-back decides the
 payload.
 
+## Effects and subscriptions
+
+`update` and `view` are pure, so nothing inside them can start anything: a
+tick, an animation frame, a message from a socket. That input is a
+**subscription** (step 99) — a value the model names, which a backend's
+clock turns into deliveries through the same sink a click uses. A timer is
+a message, and a frame is a message.
+
+```emo
+enum SubKind { timer, once, frame, channel }
+
+class Sub {
+  def init(kind SubKind, tag Int64, ms Int64)
+  def kind() SubKind
+  def tag() Int64
+  def ms() Int64
+}
+
+def every(tag Int64, ms Int64) Sub      // a recurring timer
+def after(tag Int64, ms Int64) Sub      // a one-shot
+def on_frame(tag Int64) Sub             // the backend's animation frame
+def on_channel(tag Int64) Sub           // the backend's live source
+
+interface Clock {
+  def schedule(subs Array[Sub], events Events) Void
+}
+
+def run_subs(view Block, update Block, subs Block, model Block,
+             backend Backend, clock Clock) Void
+def run_subs_raw(view Block, update Block, subs Block, model Block,
+                 backend Backend, clock Clock) Void
+```
+
+A `tag` is a registry tag, taken with `reg.on` exactly as a click's is, so
+a tick is the application's own message: `update` cannot tell a timer's
+delivery from a click's, and nothing about `update` changes. `subs` takes
+the registry and then the model, as `view` does:
+
+```emo
+def subs(reg ui.Registry, m Model) Array[ui.Sub] {
+  const out = ArrayBuilder.new()
+  out.push(ui.every(reg.on(Tick.new()), 1000))
+  if m.playing() {
+    out.push(ui.on_frame(reg.on(Advance.new())))
+  }
+  return out.to_array()
+}
+
+def main() {
+  ui.run_subs(view, update, subs, Model.new(0), backend, clock)
+}
+```
+
+The loop calls `subs` on the initial model and after **every** delivery,
+and hands the whole set to the clock. `schedule` replaces the active set
+rather than diffing it, so a subscription the model stops naming stops
+because the next set does not contain it. `run` and `run_raw` keep their
+signatures and schedule nothing; `run_subs` and `run_subs_raw` add the
+`subs` function and the clock, so an application without effects pays
+nothing.
+
+The clock is the backend's. `ManualClock` records the set and delivers a
+tag on demand (`fire`), so a test or a corpus steps an effect without wall
+time; `NullClock` is the clock a plain `run` carries. A real backend's
+clock is its toolkit's loop:
+
+| Backend | Clock |
+|---|---|
+| `ui_browser` | `setInterval`/`setTimeout` for timers and one-shots, `requestAnimationFrame` for a frame |
+| `ui_macos` | `NSTimer` on the main run loop in the common modes |
+| `ui_gtk` | `g_timeout_add` sources on the GLib main loop |
+| `ui_tui`, `ui_fb`, `ui_ssr`, `ui.debug` | none: the manual clock is the test source; a target with no clock passes one |
+
+Every clock delivers through the loop's `Events` sink, so a tick arrives
+as a click does. The channel kind is in the model and the clock can
+deliver it; wiring a live transport into each backend — a WebSocket in the
+page — is later work the clock contract does not need to change for.
+
 ## Styles
 
 ```emo

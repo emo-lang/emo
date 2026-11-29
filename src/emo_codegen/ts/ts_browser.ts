@@ -431,6 +431,67 @@ function domSetSelection(handle: any, caret: any): void {
   }, 0);
 }
 
+// ---- the clock (step 99) ----
+//
+// The backend's clock over the page's own timers and frames. Every
+// delivery is the loop's sink with the tag; `clock_clear` replaces the
+// set, so a subscription the model drops stops.
+
+let _clockTimers: any[] = [];
+let _clockFrames: any[] = [];
+// A frame re-arms itself after each delivery, so the callback has to know
+// whether the set it belonged to is still the active one: `schedule`
+// replaces the set whole, and a stale frame must stop rather than arm a
+// new request into the array the replacement just emptied.
+let _clockGeneration = 0;
+
+function clockClear(): void {
+  _clockGeneration += 1;
+  for (const id of _clockTimers) {
+    clearInterval(id);
+    clearTimeout(id);
+  }
+  _clockTimers = [];
+  for (const id of _clockFrames) {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(id);
+    }
+  }
+  _clockFrames = [];
+}
+
+function clockTimer(tag: any, ms: any): void {
+  const t = BigInt(tag);
+  _clockTimers.push(
+    setInterval(() => domDeliver(t, "", 0n), Number(ms))
+  );
+}
+
+function clockAfter(tag: any, ms: any): void {
+  const t = BigInt(tag);
+  _clockTimers.push(
+    setTimeout(() => domDeliver(t, "", 0n), Number(ms))
+  );
+}
+
+function clockFrame(tag: any): void {
+  const t = BigInt(tag);
+  const gen = _clockGeneration;
+  const loop = (): void => {
+    // The delivery replaces the whole set, which bumps the generation:
+    // a frame the new set did not name has nothing left to re-arm.
+    if (gen !== _clockGeneration) {
+      return;
+    }
+    domDeliver(t, "", 0n);
+    if (gen !== _clockGeneration) {
+      return;
+    }
+    _clockFrames.push(requestAnimationFrame(loop));
+  };
+  _clockFrames.push(requestAnimationFrame(loop));
+}
+
 function browserRuntimeImpl(name: string, args: any[]): any {
   switch (name) {
     case "time_now_ms":
@@ -482,6 +543,14 @@ function browserRuntimeImpl(name: string, args: any[]): any {
       return domFocus(args[0]);
     case "dom_set_selection":
       return domSetSelection(args[0], args[1]);
+    case "clock_clear":
+      return clockClear();
+    case "clock_timer":
+      return clockTimer(args[0], args[1]);
+    case "clock_after":
+      return clockAfter(args[0], args[1]);
+    case "clock_frame":
+      return clockFrame(args[0]);
     case "dom_title":
       return domSetTitle(args[0]);
     case "dom_viewport":

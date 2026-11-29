@@ -38,6 +38,8 @@ def inbox(users Array[User]) ui.Node {
 
 **focus**(step 98)属于应用：模型命名当前聚焦的字段，`ui.focused_input(value, event, caret, style)` 标记它，顺序是应用自己的列表(`ui.next_focus`/`prev_focus`)。`key_tab` 与 `key_shift_tab` 是后端消费并转交的按键;后端把决定镜像给工具包(`makeFirstResponder`、`grab_focus`、`focus()`)，并且只在 caret 变化时应用它。读回工具包的 focus 或原生 caret，以及滚动视口，仍未完成。
 
+**effects**(step 99)让纯循环也能启动事情：订阅是值——循环的 `timer`、一次性的 `once`、动画 `frame`、实时 `channel`，各自带一个 registry tag 与周期——`ui.run_subs` 在 `run` 之外再加一个 `subs(reg, model)` 函数与一个 clock。每次投递后循环把当前集合交给 clock，`schedule` 整体替换它，所以模型不再命名的订阅会停。tag 是应用自己的消息，经点击用同一个 sink 投递，因此 `update` 不变。浏览器用 `setInterval`/`setTimeout` 与 `requestAnimationFrame`，AppKit 用 `NSTimer`，GTK 用 `g_timeout` source，而 `ManualClock` 不靠墙钟就能步进一个测试或语料。`channel` 种类已建模，但还没有传输。
+
 树在每个事件后都会重建，`ui.diff`(2026-11-24)就是保留控件的后端用来判断「新树的每个节点续接的是旧树的哪一个」的办法：它把旧树与新树对照，为新树的每个槽位交回一个 `Patch`。身份是位置加种类——不带 key 的子节点续接旧列表里在无 key 兄弟中占同一位置的那个，前提是两者节点类相同——而 `ui.keyed(key, node)` 为会重排、新到达或离开的子节点用 key 取代位置。换了类的槽位是替换而不是续接;同一个节点下两个子节点用同一个 key 会报错。`debug.diff_text` 把一份 diff 渲染成文本，于是 `golden/` 像钉住树那样，在每个 target 上钉住匹配。包参考见 [`docs/ui.md`](docs/ui.md)。
 
 一个应用就是 model、纯 `update`、纯 `view` 加一个后端：

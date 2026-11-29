@@ -148,6 +148,13 @@ globalThis.document = {
 };
 globalThis.window = { innerWidth: 800, innerHeight: 600 };
 
+// The page's animation frame, absent from Node: a timer turn is enough
+// for a stub, and the backend's clock only calls it for a frame sub.
+if (typeof globalThis.requestAnimationFrame !== "function") {
+  globalThis.requestAnimationFrame = (fn) => setTimeout(() => fn(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+}
+
 function findTagged(node, tag) {
   if (node.name === "event" && String(node.value) === tag) {
     return node;
@@ -201,8 +208,34 @@ const pointerTypes = {
 
 const tick = () => new Promise((done) => setTimeout(done, 0));
 
+// A clock-driven program (step 99) keeps scheduling turns after the
+// import returns: a timer fires, the model reschedules, a frame re-arms.
+// The harness cannot see the bundle's clock, so it watches the one thing
+// a delivery is observable by — a printed line — and pumps turns until a
+// run of them prints nothing new. The cap keeps a runaway clock from
+// hanging the gate; a program whose subscriptions never stop is a
+// failure the alarm would otherwise have to catch.
+let printed = 0;
+const emit = console.log.bind(console);
+console.log = (...args) => {
+  printed += 1;
+  emit(...args);
+};
+
+async function settle() {
+  let quiet = 0;
+  for (let turn = 0; turn < 400 && quiet < 3; turn += 1) {
+    const before = printed;
+    await tick();
+    quiet = printed === before ? quiet + 1 : 0;
+  }
+}
+
 await import(pathToFileURL(resolve(bundle)).href);
 await tick();
+// A clock-driven bundle delivers on turns it schedules itself, so the
+// import returning is not the program being done. Pump until it quiets.
+await settle();
 
 // The core's key vocabulary, for the steps that press a key.
 const keyNumbers = { Enter: 10, Escape: 27, Tab: 9 };

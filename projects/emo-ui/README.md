@@ -103,6 +103,19 @@ a backend mirrors the decision to its toolkit (`makeFirstResponder`,
 Reading the toolkit's focus or the native caret back, and a scroll
 viewport, are still open.
 
+**Effects** (step 99) let a pure loop start something: a subscription is
+a value — a recurring `timer`, a one-shot `once`, an animation `frame` or
+a live `channel`, each carrying a registry tag and a period — and
+`ui.run_subs` adds a `subs(reg, model)` function and a clock beside `run`.
+After every delivery the loop hands the current set to the clock, whose
+`schedule` replaces it whole, so a subscription the model stops naming
+stops. The tag is the application's own message, delivered through the
+same sink a click uses, so `update` does not change. The browser uses
+`setInterval`/`setTimeout` and `requestAnimationFrame`, AppKit an
+`NSTimer`, GTK a `g_timeout` source, and `ManualClock` steps a test or a
+corpus without wall time. The `channel` kind is modeled but has no
+transport yet.
+
 A tree is rebuilt on every event, and `ui.diff` (2026-11-24) is how a backend
 that keeps its widgets knows which old node each new one continues: it lays the
 old tree against the new one and answers a `Patch` for every slot of the new

@@ -68,7 +68,7 @@ interface Events {
 
 ## 4. 应用架构
 
-**副作用与异步工作。** `update` 和 `view` 是纯的，而一个事件期间不允许发生别的事：定时器、网络应答、文件读取、来自另一个进程的消息，都没有被建模成进入树的方式。评估文档在「Two event loops」之下点出了原因——工具包的循环阻塞在 `ui_run()` 里，而 Emo 的调度器并不拥有那个线程([`emo-ui.md`](emo-ui.md)，Layer 5)——它今天和当时一样开放。
+**副作用与异步工作。** *clock 已落地——step 99，2026-11-29。* 订阅是值——`timer`、`once`、`frame` 或 `channel`，各自带一个 registry tag 与周期——循环在每次投递后把当前集合交给后端的 `Clock`。tag 是应用自己的消息，经与点击相同的 sink 到达，`update` 从不改动。`run_subs`/`run_subs_raw` 在不动 `run` 的前提下加上 `subs` 函数与 clock;`ManualClock` 不靠墙钟就能步进一个测试或语料。浏览器用 `setInterval`/`setTimeout` 与 `requestAnimationFrame`，AppKit 用 `NSTimer`，GTK 用 `g_timeout` source。评估文档点出的那个原因——`ui_run()` 所阻塞的线程归工具包所有——正是 clock 属于后端而非调度器的理由：一次来自别的线程的投递，需要把 sink 跨线程编组。它没有关掉什么：`channel` 有种类与投递但没有传输(浏览器 host 的网络调用是后面的一级)，Emo 自己的进程调度器仍不由工具包循环驱动，而且 clock 不是时间轮——订阅集合整体替换，对模型自己的集合是对的，对成千上万个独立定时器则浪费。
 
 **从错误中恢复。**「A raise cannot be caught — Emo has no catch construct」——raise 接不住，Emo 没有 catch 构造([`intro/syntax.md`](intro/syntax.md));未处理的错误会结束它所在的那个进程([`intro/concurrency.md`](intro/concurrency.md))。事件循环跑在一个进程里，所以一个事件处理器里的异常会结束整个应用。语言提供的隔离单元是进程，而由许多进程搭成的 UI，恰恰是双事件循环那个问题尚未回答的东西。
 
@@ -120,4 +120,6 @@ EmoUI 抵达 macOS、经 GTK 4 与经 Wayland 的 Linux、浏览器、终端和 
 
 **已决定并落地，2026-11-28(`feat/emo-ui`)。** 事件是 `deliver(tag, text, key)`——单方法，载荷以方法自己的编组参数穿过，因为 C→Emo 回调契约只认单方法接口，而 `String` 与 `Int64` 都在它的编组层里。带值的消息是应用自己的类，由 registry 按名字存下的工厂构造(`on_input`——一个字段一个 tag，收文本也收键)，「每个值一个 tag」的限制在同一轮里了结。握着可编辑控件的后端，以「kept 字段只在模型的值不同时才写回」在多次渲染之间保住按键，并把 toolkit 不消费的键投到焦点字段的 tag 上。决定消息形状的是语言的两个事实：`is()` 对枚举成员直接 raise，所以带一份载荷的循环，每条消息都是类实例(无字段的类照样去重——类实例的相等是结构相等);raw 循环拒绝任何一种载荷，因为它的消息就是 tag 本身。形状记在 [`emo-ui.md`](emo-ui.md) Layer 5。
 
-这份决定带走的是文本与键。之后，按依赖允许的顺序：焦点模型(事件、转向、插入点——键的路由已经骑着 toolkit 的);指针、滚动、缩放;一个说得出颜色的 `Style`;副作用模型，连同一直是它一部分的双事件循环问题;然后才是更宽的组件词表——控件要等输入和样式能服务它们之后，才变得便宜。
+**副作用已落地，2026-11-29(M45，step 99)。** 订阅是值——`timer`、`once`、`frame`、`channel`——带一个 registry tag 与周期;后端的 `Clock.schedule(subs, events)` 在每次投递后整体替换活动集合，所以模型不再命名的订阅会停。tag 是应用自己的消息，经与点击相同的 sink 投递;`run_subs`/`run_subs_raw` 加上 `subs` 函数与 clock 而不改 `run`，`ManualClock` 不靠墙钟就能步进一个语料。effects 语料(`projects/emo-ui/effects_corpus/`)在解释器与全部五个编译 target 上逐字节一致;浏览器金标经存根页面钉住 `setInterval`、`setTimeout` 与 `requestAnimationFrame`;macOS 与 GTK 的关口各自在真实 toolkit 的循环里跑一次 one-shot。它没有关掉什么：`channel` 种类还没有传输(浏览器 host 至今没有网络调用)，Emo 的进程调度器仍住在工具包的线程上，而且没有时间轮——集合整体替换，适合模型自己的订阅，不适合成千上万个独立定时器。
+
+这份决定带走的是文本与键。之后，按依赖允许的顺序：焦点模型(事件、转向、插入点——键的路由已经骑着 toolkit 的);指针、滚动、缩放;一个说得出颜色的 `Style`;副作用模型(已落地，step 99)，连同一直是它一部分的双事件循环问题;然后才是更宽的组件词表——控件要等输入和样式能服务它们之后，才变得便宜。

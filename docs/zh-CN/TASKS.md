@@ -2675,11 +2675,11 @@ EmoUI 已经证明一棵控件树能在所有后端渲染，但它从未被要�
 **前置：** step 98(focus;loop 与两个 sink)。
 **完成标准：** timer、one-shot、frame、channel 都是值，loop 经后端的 clock 调度它们;manual clock 能在每个 target 上步进语料;既有金标逐字节不变。
 
-- [ ] **T99.1** — 词汇与 manual clock：`Sub`、四个构造器、`Clock`、`ManualClock`、`NullClock`，以及集合、`fire`、`tags` 的断言。
-- [ ] **T99.2** — loop：`App` 与 `RawApp` 的 `subs`/`clock` 槽位、每次投递后的 `reschedule`，以及增量的 `run_subs`/`run_subs_raw` 入口。
-- [ ] **T99.3** — effects 语料：由 manual timer、one-shot 与 frame 推进的计数器，在五个 target 上固定并接进总闸门。
-- [ ] **T99.4** — 终端与 debug：manual clock 就是测试源;终端的脚本化输入保持不变。
-- [ ] **T99.5** — DOM：浏览器 host 的 `clock_clear`、`clock_timer`、`clock_after`、`clock_frame`，一个 `DomClock`，以及存根页面金标。
-- [ ] **T99.6** — AppKit：`UiClock` 类背后的 `NSTimer` clock。
-- [ ] **T99.7** — GTK：同一个类背后的 `g_timeout` clock。
-- [ ] **T99.8** — 文档与追踪：`docs/ui.md`、`docs/emo-ui-missing.md`、计划与任务追踪及其中文镜像，以及 `CHECK.md` 的 settle 记录。
+- [x] **T99.1** — 词汇与 manual clock：`Sub`、四个构造器、`Clock`、`ManualClock`、`NullClock`，以及集合、`fire`、`tags` 的断言。
+- [x] **T99.2** — loop：`App` 与 `RawApp` 的 `subs`/`clock` 槽位、每次投递后的 `reschedule`，以及增量的 `run_subs`/`run_subs_raw` 入口。
+- [x] **T99.3** — effects 语料：由 manual timer、one-shot 与 frame 推进的计数器，在五个 target 上固定并接进总闸门。
+- [x] **T99.4** — 终端与 debug：manual clock 就是测试源;终端的脚本化输入保持不变。
+- [x] **T99.5** — DOM：浏览器 host 的 `clock_clear`、`clock_timer`、`clock_after`、`clock_frame`，一个 `DomClock`，以及存根页面金标。
+- [x] **T99.6** — AppKit：`UiClock` 类背后的 `NSTimer` clock。
+- [x] **T99.7** — GTK：同一个类背后的 `g_timeout` clock。
+- [x] **T99.8** — 文档与追踪：`docs/ui.md`、`docs/emo-ui-missing.md`、计划与任务追踪及其中文镜像，以及 `CHECK.md` 的 settle 记录。

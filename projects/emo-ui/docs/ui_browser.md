@@ -108,6 +108,17 @@ A node's handle is handed out once and answered again for as long as the
 node lives, so two references to one element compare equal and two
 elements never do: that is what the patch tells them apart by.
 
+The clock (step 99) stands on four `clock_*` calls behind `ui.DomClock`.
+`clock_clear` stops every timer and frame the previous set armed, and
+one of `clock_timer` (`setInterval`), `clock_after` (`setTimeout`) or
+`clock_frame` (`requestAnimationFrame`) arms each subscription. A
+delivery calls the loop's sink with the tag, an empty text and no key, so
+a tick arrives as a click does. A frame re-arms itself after each
+delivery, guarded by a generation counter that `clock_clear` bumps: a
+frame the replacement set did not name sees the bump and stops, rather
+than arming a new request into the array the clear just emptied. The
+`channel` kind arms nothing — the page host has no live source yet.
+
 ## The gate
 
 `browser/check.sh` is the package's gate. It pins the style mapping's
@@ -115,4 +126,8 @@ assertions and the corpus run in `page.mjs` — the stub page, clicking
 `0,0,1,2` — and then the backend's own golden, `retained/`: the backend
 driven by hand, a frame at a time, and the page read back through
 `dom_child`, each element marked `=` when the frame before already had it
-and `+` when the frame made it.
+and `+` when the frame made it. The effects golden (`effects/`) runs a
+timer, a one-shot and a frame through `DomClock` on the stub page: each
+stage arms the next only after it delivered, the periods are zero, and
+`page.mjs` pumps turns until a run of them prints nothing, so the pin is
+`tick 1 / tick 2 / once / frame 1 / frame 2` without wall time.

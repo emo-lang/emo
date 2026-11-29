@@ -92,6 +92,15 @@ A kept field's text is written back only where the model's value
 differs, and the programmatic write is flagged so the signal it fires
 delivers to no one.
 
+The clock (step 99) is `ui_clock_clear`, `ui_clock_timer`,
+`ui_clock_after` and `ui_clock_frame` behind `ui.UiClock`. Each timer and
+one-shot is a `g_timeout_add` source on the GLib main loop; a source
+carries its tag and whether it repeats, answering `G_SOURCE_CONTINUE` for
+a timer and `G_SOURCE_REMOVE` for a one-shot, so a one-shot fires once.
+A delivery calls the same sink a click uses, and `ui_clock_clear` removes
+every source the previous set armed. A frame rides a 16 ms source, GTK 4
+having no `requestAnimationFrame`.
+
 ## The gate
 
 `gtk/check.sh` is the package's gate. It builds and runs natively where
@@ -100,4 +109,7 @@ generated C in the `emo-ui-gtk-build` container (GTK 4 plus Xvfb),
 which is how a macOS host checks it. With neither it says so and
 passes. The run pins the corpus's bytes, and — through `EMO_GUI_COUNT`,
 a file the shim writes its widget count into — that the window kept its
-widgets: the first frame's eight, and no more.
+widgets: the first frame's eight, and no more. The clock golden
+(`gtk/clock/`) runs a one-shot at 100 ms whose model drops it once seen,
+so its `g_timeout` source prints `tick 1` exactly once, through either
+leg.

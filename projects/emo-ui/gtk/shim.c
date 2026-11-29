@@ -488,6 +488,85 @@ void ui_connect(int64_t child, int64_t tag) {
 
 int64_t ui_root(void) { return (int64_t)(intptr_t)g_canvas; }
 
+// ---- The clock (step 99) ------------------------------------------------
+//
+// The loop hands its subscription set to `ui_clock_clear` plus one verb
+// per subscription. Each verb adds a `g_timeout_add` source to the GLib
+// main context, so a tick fires on the toolkit's own loop. A delivery is
+// the same sink pairing a click uses: the tag a frame registered, an
+// empty text and no key — the loop's `update` sees a tick as it sees a
+// click.
+//
+// A source's tag and whether it repeats ride one small struct; a
+// repeating source answers `G_SOURCE_CONTINUE`, a one-shot
+// `G_SOURCE_REMOVE` so it fires once. `schedule` replaces the set whole,
+// and `ui_clock_clear` removes every source the old set named and frees
+// its struct.
+
+typedef struct {
+  int64_t tag;
+  gboolean repeats;
+  guint id;
+} emo_clock_source;
+
+static GArray *g_clock_sources = NULL;
+
+static gboolean emo_clock_fire(gpointer data) {
+  emo_clock_source *src = (emo_clock_source *)data;
+  // The delivery reschedules, and `ui_clock_clear` frees this struct; its
+  // fields are read before the sink runs, and nothing after it touches
+  // `src`. A removed-but-dispatching source is GLib's own case: the
+  // dispatch finishes, then the source is destroyed.
+  int64_t tag = src->tag;
+  gboolean repeats = src->repeats;
+  if (g_sink != NULL) {
+    g_sink(tag, "", 0, g_sink_data);
+  }
+  return repeats ? G_SOURCE_CONTINUE : G_SOURCE_REMOVE;
+}
+
+static void emo_clock_add(int64_t tag, guint ms, gboolean repeats) {
+  if (g_clock_sources == NULL) {
+    g_clock_sources = g_array_new(FALSE, FALSE, sizeof(emo_clock_source *));
+  }
+  emo_clock_source *src = g_new0(emo_clock_source, 1);
+  src->tag = tag;
+  src->repeats = repeats;
+  src->id = g_timeout_add(ms, emo_clock_fire, src);
+  g_array_append_val(g_clock_sources, src);
+}
+
+void ui_clock_clear(void) {
+  if (g_clock_sources == NULL) {
+    return;
+  }
+  for (guint i = 0; i < g_clock_sources->len; i++) {
+    emo_clock_source *src =
+        g_array_index(g_clock_sources, emo_clock_source *, i);
+    // A one-shot that already fired removed itself; its id is 0.
+    if (src->id != 0) {
+      g_source_remove(src->id);
+    }
+    g_free(src);
+  }
+  g_array_set_size(g_clock_sources, 0);
+}
+
+// A recurring timer: the tag every `ms`.
+void ui_clock_timer(int64_t tag, int64_t ms) {
+  emo_clock_add(tag, (guint)ms, TRUE);
+}
+
+// A one-shot: the tag once, after `ms`.
+void ui_clock_after(int64_t tag, int64_t ms) {
+  emo_clock_add(tag, (guint)ms, FALSE);
+}
+
+// A frame at the display's cadence: GTK 4 has no
+// `requestAnimationFrame`, and a 60 Hz source is what an animation
+// schedules between turns.
+void ui_clock_frame(int64_t tag) { emo_clock_add(tag, 16, TRUE); }
+
 // ---- The event loop -----------------------------------------------------
 
 void ui_run(void (*events_cb)(int64_t __p0, const char *__p1, int64_t __p2,

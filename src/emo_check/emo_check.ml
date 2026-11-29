@@ -1406,6 +1406,35 @@ let runtime_impl_bindings =
         depth = 0;
         span = Emo_support.Span.zero;
       } );
+    (* The browser clock (step 99): the page's timers and frames. *)
+    ( "clock_clear",
+      {
+        vtype = FuncType ([], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "clock_timer",
+      {
+        vtype = FuncType ([ ("tag", Int64); ("ms", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "clock_after",
+      {
+        vtype = FuncType ([ ("tag", Int64); ("ms", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "clock_frame",
+      {
+        vtype = FuncType ([ ("tag", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
     (* The focus half (step 98): the page's focus and a field's caret. *)
     ( "dom_focus",
       {
