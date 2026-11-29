@@ -73,6 +73,94 @@ def plain_look() Look {
     border_color: (R.error, 0))
 }
 
+// ---- Theme (step 106) ----
+//
+// A palette said once: five roles, each a `Look`, that `with_theme`
+// resolves into the concrete looks a tree carries. It is an explicit
+// value the application threads, never a cascade: no selector, no
+// ambient state, and the tree the reader sees is the tree the backend
+// paints.
+
+class Theme {
+  def init(ink Look, fill Look, muted Look, accent Look, danger Look) {
+    self.ink = ink
+    self.fill = fill
+    self.muted = muted
+    self.accent = accent
+    self.danger = danger
+  }
+
+  def ink() Look {
+    return self.ink
+  }
+
+  def fill() Look {
+    return self.fill
+  }
+
+  def muted() Look {
+    return self.muted
+  }
+
+  def accent() Look {
+    return self.accent
+  }
+
+  def danger() Look {
+    return self.danger
+  }
+
+  def with_ink(l Look) Theme {
+    return Theme.new(ink: l, fill: self.fill, muted: self.muted,
+      accent: self.accent, danger: self.danger)
+  }
+
+  def with_fill(l Look) Theme {
+    return Theme.new(ink: self.ink, fill: l, muted: self.muted,
+      accent: self.accent, danger: self.danger)
+  }
+
+  def with_muted(l Look) Theme {
+    return Theme.new(ink: self.ink, fill: self.fill, muted: l,
+      accent: self.accent, danger: self.danger)
+  }
+
+  def with_accent(l Look) Theme {
+    return Theme.new(ink: self.ink, fill: self.fill, muted: self.muted,
+      accent: l, danger: self.danger)
+  }
+
+  def with_danger(l Look) Theme {
+    return Theme.new(ink: self.ink, fill: self.fill, muted: self.muted,
+      accent: self.accent, danger: l)
+  }
+}
+
+// A role's look: an ink sets the colour, a fill sets the ground.
+def theme_ink(packed Int64) Look {
+  return Look.new(color: (R.ok, packed), fill: (R.error, 0), font: "",
+    size: (R.error, 0.0), weight: Weight.regular, border: (R.error, 0.0),
+    border_color: (R.error, 0))
+}
+
+def theme_fill(packed Int64) Look {
+  return Look.new(color: (R.error, 0), fill: (R.ok, packed), font: "",
+    size: (R.error, 0.0), weight: Weight.regular, border: (R.error, 0.0),
+    border_color: (R.error, 0))
+}
+
+def theme_light() Theme {
+  return Theme.new(ink: theme_ink(0xFF1A1A1A),
+    fill: theme_fill(0xFFFFFFFF), muted: theme_ink(0xFF777777),
+    accent: theme_ink(0xFF3366CC), danger: theme_ink(0xFFCC3333))
+}
+
+def theme_dark() Theme {
+  return Theme.new(ink: theme_ink(0xFFF2F2F2),
+    fill: theme_fill(0xFF1E1E1E), muted: theme_ink(0xFFAAAAAA),
+    accent: theme_ink(0xFF66A3FF), danger: theme_ink(0xFFFF6666))
+}
+
 // Style is a typed value with a factory and `with_*` copies, because Emo
 // has no default parameters (E4009): `text("a")` for a two-parameter def
 // is refused, so the unstyled call is spelled `text("a", ui.style())`.

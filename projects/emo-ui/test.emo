@@ -797,6 +797,26 @@ def style_checks() {
     "and an unwrapped style carries no wrap fragment")
 }
 
+def theme_checks() {
+  const t = ui.theme_light()
+  check(t.ink().color() == (R.ok, 0xFF1A1A1A), "the light theme's ink")
+  check(t.fill().fill() == (R.ok, 0xFFFFFFFF), "and its fill")
+  check(t.muted().color() == (R.ok, 0xFF777777), "and its muted ink")
+  check(t.accent().color() == (R.ok, 0xFF3366CC), "and its accent")
+  check(t.danger().color() == (R.ok, 0xFFCC3333), "and its danger")
+  const d = ui.theme_dark()
+  check(d.fill().fill() == (R.ok, 0xFF1E1E1E),
+    "the dark theme's ground is its own")
+  const ink = ui.theme_ink(0xFF000000)
+  const swapped = t.with_ink(ink)
+  check(swapped.ink() == ink, "with_ink replaces the role")
+  check(swapped.fill().fill() == (R.ok, 0xFFFFFFFF),
+    "and leaves the others alone")
+  check(t.with_accent(ink).accent() == ink
+    && t.with_danger(ink).danger() == ink,
+    "the role copies each replace one role")
+}
+
 // ---- The layout additions (step 101) --------------------------------
 //
 // An overlay stacks in draw order, a split divides an axis, a viewport
@@ -1107,6 +1127,7 @@ focus_checks()
 order_checks()
 effect_checks()
 window_checks()
+theme_checks()
 style_checks()
 layout_checks()
 widget_checks()

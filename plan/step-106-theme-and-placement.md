@@ -100,7 +100,7 @@ def with_float(x Float64, y Float64) ui.Style
 
 ## Tasks
 
-- [ ] **T106.1** — `Theme` with its five roles and the `with_*` copies;
+- [x] **T106.1** — `Theme` with its five roles and the `with_*` copies;
   `theme_light`/`theme_dark`; core assertions for the copy and the
   defaults.
 - [ ] **T106.2** — `ui.with_theme`: one pre-order walk that resolves
