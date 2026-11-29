@@ -2695,3 +2695,15 @@ EmoUI 已经证明一棵控件树能在所有后端渲染，但它从未被要�
 - [x] **T100.4** — AppKit 与 GTK：原生控件上的文本颜色、字号与字重、背景填充与边框。
 - [x] **T100.5** — style 语料：一棵设了所有 look 字段的树，在每个 target 上固定，并接进总闸门。
 - [x] **T100.6** — 文档与追踪：`docs/ui.md` 及其中文镜像、`docs/emo-ui-missing.md` §3、计划与任务追踪，以及 `CHECK.md` 的 settle 记录。
+
+### Step 101 — 叠加布局、滚动视口与分割面板 · `plan/step-101-layout.md`
+
+**前置：** step 100(look;颜色、排版与边框)。
+**完成标准：** overlay 在同一帧里叠放、split 按比例划分一个轴、滚动的视口把内容放在偏移处并裁剪;每个后端都布局这三者;既有金标逐字节不变。
+
+- [x] **T101.1** — 词汇：`Overlay`、`Split`、`SplitAxis`、`Scroll.offset`、构造器与 `scrolled`、diff 的 `same_kind`/`keyed`/`key_of`、debug 头部，以及核心断言。
+- [x] **T101.2** — 终端：按绘制顺序的 overlay、split 的两个格子，以及裁剪到其行的滚动视口。
+- [x] **T101.3** — Web 后端：`css.emo` 与 `ui_ssr` 发出共享的 grid 单元、split 的 flex 轴与比例 basis。
+- [x] **T101.4** — AppKit 与 GTK：三者在该盒模型里的 place/measure，以及工具包的裁剪。
+- [x] **T101.5** — layout 语料：三个节点在每个 target 上固定，并接进总闸门。
+- [x] **T101.6** — 文档与追踪：`docs/ui.md` 及其中文镜像、`docs/emo-ui-missing.md` §2、计划与任务追踪，以及 `CHECK.md` 的 settle 记录。

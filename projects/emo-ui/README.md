@@ -124,6 +124,13 @@ native control's colour and font, and `ui.text_width` measures a run at a
 size so a sized label widens its box. An unstyled leaf writes the bytes it
 wrote before this step, so every earlier golden is unchanged.
 
+**Layout containers** (step 101) extend the two axes: `ui.overlay`
+stacks its children in one frame in draw order, `ui.split` divides one
+axis at a ratio with a divider a pointer drag resizes, and `ui.scrolled`
+gives a `Scroll` a model-owned offset so it is a real viewport, its
+content clipped to the frame on every backend. The layout corpus is
+byte-identical on the interpreter and all five compiled targets.
+
 A tree is rebuilt on every event, and `ui.diff` (2026-11-24) is how a backend
 that keeps its widgets knows which old node each new one continues: it lays the
 old tree against the new one and answers a `Patch` for every slot of the new

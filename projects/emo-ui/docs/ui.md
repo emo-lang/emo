@@ -39,6 +39,11 @@ def focused_input(value String, event Int64, caret Int64,
 def image(src String, style Style) Node
 def spacer(style Style) Node
 def canvas(ops Array[scene.Op], event Int64, style Style) Node
+def overlay(children Array[Node], style Style) Node
+def split(first Node, second Node, ratio Float64, axis SplitAxis,
+          event Int64, style Style) Node
+def scrolled(children Array[Node], dx Float64, dy Float64,
+             style Style) Node
 def keyed(key String, n Node) Node
 ```
 
@@ -69,6 +74,33 @@ key-taking loop are classes like every other message.
 A backend narrows a node with `is()` — each backend knows the core
 classes plus its own platform's classes, and that union is its dispatch
 table.
+
+### Overlay, split and the viewport's offset
+
+Three nodes extend the two-axis layout (step 101):
+
+- **`overlay(children, style)`** stacks its children in one frame, in
+  draw order — the last on top. It is a container, not a property on a
+  sibling, so every position stays the application's; a tooltip, a scrim
+  and a dialog are its children.
+- **`split(first, second, ratio, axis, event, style)`** puts two children
+  on one axis, divided at `ratio` (0..1): `first` gets the ratio's share,
+  `second` the rest. `axis` is `SplitAxis.horizontal` (a vertical divider,
+  left/right) or `SplitAxis.vertical` (top/bottom). The `event` tag is the
+  divider's, so a drag resizes it — the application reads the pointer and
+  sets a new `ratio`; no new event kind, the tag is a value.
+- **`scrolled(children, dx, dy, style)`** is a `Scroll` whose content sits
+  at `(dx, dy)` and is clipped to the viewport's frame; `scroll` is the
+  plain form (`offset` unset). The offset is the model's, as focus is.
+
+A backend keeps all three through the diff by class (`same_kind`,
+`keyed`, `key_of`), so a scrolled viewport that only changed its offset
+repaints without rebuilding its content. The debug form prints `Overlay`,
+`Split <axis> ratio=… #<event>` and `Scroll offset=x,y` — the offset only
+when set, so a pre-step-101 tree reads as before. What the three
+deliberately do not add: an overlay does not trap focus (the toolkit's
+focus is the model's, step 98), and a split's drag arithmetic is the
+application's, as a chart's pan is.
 
 ## The scene and the canvas
 

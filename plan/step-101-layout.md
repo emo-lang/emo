@@ -3,7 +3,7 @@
 **Milestone:** M45 — EmoUI v2: the interactive surface · **Prereq:**
 step 100 (the look; colour, type and borders) · **Related:**
 `docs/emo-ui.md` (Layers 0, 3), `docs/emo-ui-missing.md` (§2),
-`projects/emo-ui/` · **Status:** planned.
+`projects/emo-ui/` · **Status:** landed (2026-11-29) — T101.1–T101.6. An overlay, a split and a scrolled viewport are portable nodes every backend lays out and the debug form prints; the layout corpus is byte-identical on the interpreter and all five compiled targets.
 
 ## Why this step exists
 
@@ -86,18 +86,18 @@ def offset() (R, (Float64, Float64))
 
 ## Tasks
 
-- [ ] **T101.1** — The vocabulary: `Overlay`, `Split`, `SplitAxis`,
+- [x] **T101.1** — The vocabulary: `Overlay`, `Split`, `SplitAxis`,
   `Scroll.offset`, the constructors and `scrolled`, the diff's
   `same_kind`/`keyed`/`key_of`, the debug head, and core assertions.
-- [ ] **T101.2** — The terminal: an overlay in draw order, a split's two
+- [x] **T101.2** — The terminal: an overlay in draw order, a split's two
   cells, and a scrolled viewport clipped to its rows.
-- [ ] **T101.3** — The Web backends: `css.emo` and `ui_ssr` emit absolute
+- [x] **T101.3** — The Web backends: `css.emo` and `ui_ssr` emit absolute
   positioning, `overflow`, and the split's percentages.
-- [ ] **T101.4** — AppKit and GTK: the box model's place/measure for the
+- [x] **T101.4** — AppKit and GTK: the box model's place/measure for the
   three, and the toolkit's clipping.
-- [ ] **T101.5** — The layout corpus: the three nodes pinned on every
+- [x] **T101.5** — The layout corpus: the three nodes pinned on every
   target, wired into the umbrella gate.
-- [ ] **T101.6** — Docs and trackers: `docs/ui.md` and its zh mirror,
+- [x] **T101.6** — Docs and trackers: `docs/ui.md` and its zh mirror,
   `docs/emo-ui-missing.md` §2, the plan and task trackers, and
   `CHECK.md`'s settle record.
 

@@ -126,12 +126,16 @@ scale factor.
 
 ## 2. The widget vocabulary
 
-Eight nodes are the whole portable vocabulary. Missing are the controls a
-complex application is made of — a toggle, a checkbox, a radio group, a
-slider, a drop-down, a list, a table, tabs, a menu, a dialog, a progress
-indicator, a tooltip — and the containers that organize a screen: nothing
-stacks or overlays, nothing is placed at an explicit position, and there is
-no separator and no multi-line text.
+Eight nodes were the whole portable vocabulary. *The containers landed in
+step 101:* an `overlay` stacks its children in one frame, a `split` divides
+an axis at a ratio with a draggable divider, and a `Scroll` carries an
+offset so it is a real viewport, clipped to its frame on every backend.
+What still waits is the **control** vocabulary a complex application is
+made of — a toggle, a checkbox, a radio group, a slider, a drop-down, a
+list, a table, tabs, a menu, a dialog, a progress indicator, a tooltip —
+and the two placements not yet modeled: an element at an explicit position
+(the overlay shares its parent's frame, it does not float a child at
+arbitrary coordinates) and a separator. There is still no multi-line text.
 
 On the native backends the vocabulary is thinner still. `ui_macos.emo`'s
 `make` builds a button for a `Button` and a label for everything else, so a
@@ -397,3 +401,18 @@ their real toolkits' loops. What it does not close: a transport for the
 scheduler living on the toolkit's thread, and a timer wheel — the set is
 replaced whole, which fits a model's own subscriptions and not thousands
 of independent ones.
+
+**The layout containers landed 2026-11-29 (M45, step 101).** Three nodes
+extend the two-axis layout: an `overlay` stacks its children in one frame
+in draw order, a `split` divides one axis at a ratio with a divider tag a
+drag can resize, and a `Scroll` carries an `(R, (Float64, Float64))` offset
+so it is a real viewport — the content sits at the offset and is clipped
+to the frame on every backend that paints. The offset is the model's, as
+focus is, so a scroll position is a value the application owns. The layout
+corpus (`projects/emo-ui/layout_corpus/`) is byte-identical on the
+interpreter and all five compiled targets; the terminal's `layout/` golden
+pins the placement and the viewport's clip. What it does not close: an
+element placed at explicit coordinates (the overlay shares its parent's
+frame, it does not float a child anywhere), a separator, and the control
+vocabulary — a toggle, a checkbox, a drop-down, a table, a menu, a
+dialog — which is step 102.

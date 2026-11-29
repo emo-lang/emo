@@ -5609,3 +5609,26 @@ byte-unchanged.
 - [x] **T100.6** — Docs and trackers: `docs/ui.md` and its zh mirror,
       `docs/emo-ui-missing.md` §3, the plan and task trackers, and
       `CHECK.md`'s settle record.
+
+### Step 101 — Overlay layout, scroll viewports and split panes · `plan/step-101-layout.md`
+
+**Prereq:** step 100 (the look; colour, type and borders).
+**Done when:** an overlay stacks in one frame, a split divides an axis at a
+ratio, and a scrolled viewport places its content at an offset and clips
+it; every backend lays the three out, and the existing goldens are
+byte-unchanged.
+
+- [x] **T101.1** — The vocabulary: `Overlay`, `Split`, `SplitAxis`,
+      `Scroll.offset`, the constructors and `scrolled`, the diff's
+      `same_kind`/`keyed`/`key_of`, the debug head, and core assertions.
+- [x] **T101.2** — The terminal: an overlay in draw order, a split's two
+      cells, and a scrolled viewport clipped to its rows.
+- [x] **T101.3** — The Web backends: `css.emo` and `ui_ssr` emit a shared
+      grid cell, the split's flex axis and the ratio's basis.
+- [x] **T101.4** — AppKit and GTK: the box model's place/measure for the
+      three, and the toolkit's clipping.
+- [x] **T101.5** — The layout corpus: the three nodes pinned on every
+      target, wired into the umbrella gate.
+- [x] **T101.6** — Docs and trackers: `docs/ui.md` and its zh mirror,
+      `docs/emo-ui-missing.md` §2, the plan and task trackers, and
+      `CHECK.md`'s settle record.

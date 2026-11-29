@@ -508,6 +508,15 @@ for anything else that wants explicit positions, e.g. a future canvas).
 That engine is the spike's, kept for the backends that need it — not
 imposed on the ones that do not.
 
+**Overlay, split and the viewport landed in step 101.** The two axes gain
+three nodes: `overlay` stacks its children in one frame in draw order,
+`split` divides one axis at a ratio with a divider a pointer drag resizes,
+and `scrolled` gives a `Scroll` a model-owned offset so it is a real
+viewport, its content placed at the offset and clipped to the frame. They
+are values, the diff continues them by class, and what still waits is an
+element placed at explicit coordinates (the overlay shares its parent's
+frame), a separator, and the control vocabulary (step 102).
+
 ### Layer 4 — style
 
 Style is a typed value with a factory and `with_*` copy methods, exactly
