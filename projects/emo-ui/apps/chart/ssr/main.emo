@@ -1,0 +1,17 @@
+require "emo/ui"
+require "emo/ui_ssr"
+require "emo/ui_chart"
+
+// The chart's server-rendered entry: the application on the SSR backend,
+// where `mount` prints the page. The milestone's proof is that the same
+// chart renders here as on every other backend; the page's first frame
+// is the model's `describe` line and the SVG, which `expected.txt` pins.
+//
+//   emo run main.emo   -> the page below
+
+def main() {
+  const backend = ui_ssr.backend("Chart")
+  ui.run(ui_chart.view, ui_chart.update, ui_chart.initial(), backend)
+}
+
+main()

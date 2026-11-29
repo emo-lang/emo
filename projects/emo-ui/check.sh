@@ -591,5 +591,6 @@ EMO="$EMO" ./gtk/check.sh || fail=1
 EMO="$EMO" ./browser/check.sh || fail=1
 EMO="$EMO" ./corpus/check.sh || fail=1
 EMO="$EMO" ./apps/calculator/check.sh || fail=1
+EMO="$EMO" ./apps/chart/check.sh || fail=1
 
 exit $fail

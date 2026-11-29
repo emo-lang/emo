@@ -1,0 +1,15 @@
+require "emo/ui"
+require "emo/ui_browser"
+require "emo/ui_chart"
+
+// The chart's browser entry: the application on the DOM backend, whose
+// `run` returns because the page owns the loop. The corpus page
+// (`page.mjs`) imports the bundle and reads the canvas and the `describe`
+// line back; `check.sh` builds it and asserts the run exits cleanly.
+
+def main() {
+  ui.run(ui_chart.view, ui_chart.update, ui_chart.initial(),
+    ui_browser.backend("Chart"))
+}
+
+main()
