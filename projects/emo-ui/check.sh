@@ -52,7 +52,7 @@ expect 0 "the core and its test type-check" "$rc"
 "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the loop's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 140 "all one hundred forty assertions pass" "$n"
+expect 146 "all one hundred forty-six assertions pass" "$n"
 
 # --- which targets can compile the package -------------------------------
 #
@@ -172,10 +172,10 @@ expect "red (ok, 12.5)" "enum_print -- and prints the bare tag" "$got"
 # differently — a float that prints short, an enum that prints qualified,
 # a field order that drifts — fails here rather than in a screenshot.
 
-sum=$(cat package.emo ui.emo scene.emo debug.emo | cksum | awk '{print $1}')
+sum=$(cat package.emo ui.emo scene.emo debug.emo widgets.emo | cksum | awk '{print $1}')
 REG=$PWD/.emo-build/registry-$sum
 mkdir -p "$REG/emo/ui/0.1.0"
-cp package.emo ui.emo scene.emo debug.emo "$REG/emo/ui/0.1.0/"
+cp package.emo ui.emo scene.emo debug.emo widgets.emo "$REG/emo/ui/0.1.0/"
 
 G=$PWD/.emo-build/check/golden
 mkdir -p "$G"

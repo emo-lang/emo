@@ -843,6 +843,39 @@ def layout_checks() {
   check(kd.kept(), "keying a split lets the diff continue it")
 }
 
+// ---- The widget vocabulary (step 102) -------------------------------
+//
+// Each control is a tree of primitives, so its shape is read through the
+// debug form: the debug backend knows every primitive a control composes,
+// and a control that grew a node the core does not know would print
+// `Unknown` and fail here.
+
+def widget_checks() {
+  const box = widgets.checkbox(true, 3, "on", ui.style())
+  const bt = debug.render(box)
+  check(contains(bt, "Row ") && contains(bt, "\"[x]\" #3"),
+    "a checked checkbox is a row with a checked box on its tag")
+  const unchecked = debug.render(widgets.checkbox(false, 4, "off",
+    ui.style()))
+  check(contains(unchecked, "\"[ ]\" #4"),
+    "an unchecked one shows an empty box on the same tag")
+
+  const tabs = debug.render(widgets.tabs(["a", "b", "c"], 1, ui.style()))
+  check(contains(tabs, "\"a\" #0") && contains(tabs, "\"b\" #1")
+    && contains(tabs, "\"c\" #2"),
+    "tabs are buttons, one tag per label in order")
+  check(contains(tabs, "fill="),
+    "and the selected tab is filled")
+
+  const bar = debug.render(widgets.slider(50.0, 9, ui.style()))
+  check(contains(bar, "Spacer ") && contains(bar, "Canvas #9"),
+    "a slider is a track and a thumb, the thumb on the pointer's tag")
+
+  const rule = debug.render(widgets.separator(ui.style()))
+  check(contains(rule, "Spacer ") && contains(rule, "h=1.0"),
+    "a separator is a one-pixel filled spacer")
+}
+
 def effects_loop_checks() {
   const be = debug.Debug.new()
   const clock = ui.ManualClock.new()
@@ -993,6 +1026,7 @@ order_checks()
 effect_checks()
 style_checks()
 layout_checks()
+widget_checks()
 effects_loop_checks()
 pointer_checks()
 payload_checks()
