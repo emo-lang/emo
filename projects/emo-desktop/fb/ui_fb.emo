@@ -904,6 +904,9 @@ def shadow_pad(soft Int64) Int64 {
 // residue (A8.3's count).
 def place(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
           f raster.Strike, rects Rects) {
+  // A hidden node paints nothing and its subtree with it; its measure
+  // keeps the frame's shape (step 106).
+  if n.style().visible() {
   if paints_box(n) {
     const r = clip(x, y, w, h, s.width(), s.height())
     if r.w() > 0 && r.h() > 0 {
@@ -962,6 +965,7 @@ def place(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
       }
       text(f, label, x, y, ink_of(n), s)
     }
+  }
   }
 }
 

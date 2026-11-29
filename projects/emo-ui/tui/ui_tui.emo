@@ -452,6 +452,11 @@ def measure_row(n ui.Node, s ui.Style, fw Int64, fh Int64) Extent {
 // not `return`, and four orthogonal cases would otherwise nest.
 def place(n ui.Node, x Int64, y Int64, w Int64, h Int64,
           out ArrayBuilder) ArrayBuilder {
+  // A hidden node paints nothing and its subtree with it; it keeps its
+  // measured space so the frame does not reflow (step 106).
+  if !n.style().visible() {
+    return out
+  }
   if n.is(ui.Column) {
     return place_column(n, x, y, w, h, out)
   }

@@ -168,5 +168,16 @@ def declarations(kind String, s ui.Style) Array[(String, String)] {
       out.push(("text-overflow", "ellipsis"))
     }
   }
+  // The paint facts (step 106): radius, opacity and visibility, each only
+  // when it says something, so an unstyled rule is byte-unchanged.
+  if s.radius() != 0.0 {
+    out.push(("border-radius", px(s.radius())))
+  }
+  if s.opacity() != 1.0 {
+    out.push(("opacity", s.opacity().to_string()))
+  }
+  if !s.visible() {
+    out.push(("visibility", "hidden"))
+  }
   return out.to_array()
 }

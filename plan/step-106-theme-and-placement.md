@@ -106,7 +106,7 @@ def with_float(x Float64, y Float64) ui.Style
 - [x] **T106.2** — `ui.with_theme`: one pre-order walk that resolves
   role-bearing `Look`s into concrete ones, with no backend change; a
   test that the tree's bytes change exactly at the roles.
-- [ ] **T106.3** — `with_radius`, `with_opacity`, `with_visible` on
+- [x] **T106.3** — `with_radius`, `with_opacity`, `with_visible` on
   `Style`; `css.emo` maps them; the terminal ignores radius and pins the
   rest.
 - [ ] **T106.4** — `with_float(x, y)`: the diff keeps identity by

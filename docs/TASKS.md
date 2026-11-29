@@ -5743,7 +5743,7 @@ and all five compiled targets.
 
 - [x] **T106.1** — `Theme`, its five roles and `theme_light`/`theme_dark`.
 - [x] **T106.2** — `ui.with_theme`'s one pre-order resolution walk.
-- [ ] **T106.3** — `with_radius`/`with_opacity`/`with_visible` and the
+- [x] **T106.3** — `with_radius`/`with_opacity`/`with_visible` and the
       CSS mapping.
 - [ ] **T106.4** — `with_float(x, y)` and each backend's placement.
 - [ ] **T106.5** — The theme and placement corpora, wired into the gate.

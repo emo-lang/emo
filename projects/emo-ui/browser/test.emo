@@ -137,6 +137,14 @@ def mapping_checks() {
   check(at(clipped, "white-space") == "nowrap"
     && at(clipped, "text-overflow") == "ellipsis",
     "an ellipsis clips one line and marks it")
+
+  const painted = plain.with_radius(6.0).with_opacity(0.5).with_visible(false)
+  const pds = css.declarations("column", painted)
+  check(at(pds, "border-radius") == "6.0px", "a radius is a length")
+  check(at(pds, "opacity") == "0.5", "opacity crosses as itself")
+  check(at(pds, "visibility") == "hidden", "a hidden node is hidden")
+  check(!has(css.declarations("column", plain), "border-radius"),
+    "a plain style emits no paint fact")
 }
 
 mapping_checks()

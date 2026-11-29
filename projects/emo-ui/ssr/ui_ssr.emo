@@ -251,6 +251,10 @@ def same_style(a ui.Style, b ui.Style) Bool {
   if a.wrap() != b.wrap() {
     return false
   }
+  if a.radius() != b.radius() || a.opacity() != b.opacity()
+    || a.visible() != b.visible() {
+    return false
+  }
   return same_look(a.look(), b.look())
 }
 
@@ -372,6 +376,16 @@ def look_css(s ui.Style) String {
       out = out + " border: " + w.to_string() + "px solid " + colour + ";"
     }
     (R.error, _) then { }
+  }
+  // The paint facts (step 106), each only when it says something.
+  if s.radius() != 0.0 {
+    out = out + " border-radius: " + s.radius().to_string() + "px;"
+  }
+  if s.opacity() != 1.0 {
+    out = out + " opacity: " + s.opacity().to_string() + ";"
+  }
+  if !s.visible() {
+    out = out + " visibility: hidden;"
   }
   return out
 }

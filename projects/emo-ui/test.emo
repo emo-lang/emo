@@ -795,6 +795,21 @@ def style_checks() {
     "the debug form names the wrap mode")
   check(!contains(debug.brief(base), "wrap="),
     "and an unwrapped style carries no wrap fragment")
+
+  check(base.radius() == 0.0 && base.opacity() == 1.0 && base.visible(),
+    "a style starts square, opaque and visible")
+  const painted = base.with_radius(6.0).with_opacity(0.5).with_visible(false)
+  check(painted.radius() == 6.0, "with_radius sets the corner")
+  check(painted.opacity() == 0.5, "with_opacity sets the alpha")
+  check(!painted.visible(), "with_visible hides the node")
+  check(painted.with_padding(2.0).radius() == 6.0,
+    "and a layout copy keeps the paint facts")
+  check(contains(debug.brief(painted), "radius=6.0")
+    && contains(debug.brief(painted), "opacity=0.5")
+    && contains(debug.brief(painted), "hidden"),
+    "the debug form names the paint facts")
+  check(!contains(debug.brief(base), "hidden"),
+    "and a plain style carries none")
 }
 
 def theme_checks() {

@@ -111,6 +111,17 @@ def look_brief(s ui.Style) String {
     ui.Wrap.words then { out = out + " wrap=words" }
     ui.Wrap.ellipsis then { out = out + " wrap=ellipsis" }
   }
+  // The paint facts (step 106): only the non-default ones print, so every
+  // earlier golden is byte-unchanged.
+  if s.radius() != 0.0 {
+    out = out + " radius=" + s.radius().to_string()
+  }
+  if s.opacity() != 1.0 {
+    out = out + " opacity=" + s.opacity().to_string()
+  }
+  if !s.visible() {
+    out = out + " hidden"
+  }
   return out
 }
 
