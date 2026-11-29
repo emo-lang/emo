@@ -174,6 +174,9 @@ check_corpus colored colored/expected.txt "$PWD/.emo-build/check/colored" "color
 # `layout/` is an overlay, a split and a scrolled viewport on one screen
 # (step 101), so all three placements and the viewport's clip are pinned.
 check_corpus layout layout/expected.txt "$PWD/.emo-build/check/layout" "layout"
+# `text/` is a wrapped paragraph and an ellipsized caption on one screen
+# (step 105), so the terminal's wrap is pinned on every target.
+check_corpus text text/expected.txt "$PWD/.emo-build/check/text" "text"
 EX=$PWD/../../../examples/tui_menu
 check_corpus "$EX" "$EX/expected.txt" "$PWD/.emo-build/check/example" "example"
 

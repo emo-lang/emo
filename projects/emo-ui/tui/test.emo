@@ -359,9 +359,24 @@ def look_checks() {
     "the ink and the fill follow one another")
 }
 
+def text_checks() {
+  const w = ui_tui.wrap_text("alpha beta gamma", 10, ui.Wrap.words)
+  check(w.length() == 2, "a paragraph splits into the lines that fit")
+  check(w[0] == "alpha beta", "greedily, keeping whole words")
+  const e = ui_tui.wrap_text("abcdefghijklmno", 6, ui.Wrap.ellipsis)
+  check(e.length() == 1 && e[0] == "abc...",
+    "an ellipsis clips one line and marks it")
+  const n = ui_tui.wrap_text("a\nb", 5, ui.Wrap.words)
+  check(n.length() == 2, "an explicit newline ends a line")
+  const one = ui_tui.wrap_text("abc def", 20, ui.Wrap.words)
+  check(one.length() == 1 && one[0] == "abc def",
+    "a run that fits keeps its one line")
+}
+
 layout_checks()
 layout101_checks()
 script_checks()
 tab_run_check()
 clock_run_check()
 look_checks()
+text_checks()

@@ -96,7 +96,7 @@ def ui.paragraph(body String, style ui.Style) ui.Node
   corpus has a byte-stable leg.
 - [x] **T105.3** — The Web backends map `Wrap` onto
   `white-space`/`overflow-wrap`/`text-overflow`; `css.emo` tests grow.
-- [ ] **T105.4** — The terminal wraps greedily and clips an ellipsis to
+- [x] **T105.4** — The terminal wraps greedily and clips an ellipsis to
   the frame; a scripted golden pins both.
 - [ ] **T105.5** — AppKit and GTK set each label's line-break and
   ellipsize mode; the framebuffer wraps with its `Strike`; the hosted
