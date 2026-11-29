@@ -5675,7 +5675,7 @@ backend entry builds and runs.
 
 ## M46 — EmoUI v3: the production surface
 
-**Planned (2026-11-29) — steps 104–106.**
+**Complete (2026-11-29) — steps 104–106.**
 
 M45 proved one application renders on every backend. M46 makes that
 surface usable for the work it is meant for: the window becomes a value a
@@ -5747,4 +5747,4 @@ and all five compiled targets.
       CSS mapping.
 - [x] **T106.4** — `with_float(x, y)` and each backend's placement.
 - [x] **T106.5** — The theme and placement corpora, wired into the gate.
-- [ ] **T106.6** — Docs, trackers, the milestone close and `CHECK.md`.
+- [x] **T106.6** — Docs, trackers, the milestone close and `CHECK.md`.

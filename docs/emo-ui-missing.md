@@ -127,10 +127,10 @@ offset so it is a real viewport, clipped to its frame on every backend.
 *The control vocabulary landed in step 102*, as composable functions over
 those primitives (`widgets` in the core package): a `checkbox`, `tabs`, a
 `slider`, a `separator`, a `dropdown` with a `menu`, a `tooltip`, a `table`
-and a `dialog`. None is a new node, so each composes on every backend. What
-still waits is the two placements not yet modeled — an element at an
-explicit position (the overlay shares its parent's frame, it does not float
-a child at arbitrary coordinates) — and a radio group, a progress
+and a `dialog`. None is a new node, so each composes on every backend.
+*An explicit position landed 2026-11-29 (step 106):* `with_float(x, y)`
+takes a child out of its container's flow to that point on every backend.
+What still waits is a radio group, a progress
 indicator, and a genuinely virtualized (row-recycling) table, which the
 application builds from `table` over a viewport. There is still no
 multi-line text.
@@ -157,9 +157,10 @@ GTK their toolkit's own — and `ui.text_width` measures a run at a size, so a
 box follows its type. The style corpus (`projects/emo-ui/style_corpus/`) is
 byte-identical on the interpreter and all five compiled targets.
 
-What it does not close: there is still no theme or cascade — a palette is a
-value the application threads, not a `Theme` the core merges — and no corner
-radius, visibility or opacity. *Wrapping landed 2026-11-29 (step 105):*
+What it does not close: *a theme and the paint facts landed 2026-11-29
+(step 106):* `Theme` is a value `with_theme` merges once, and `radius`,
+`opacity`, `visible` and `float` ride `Style`. *Wrapping landed 2026-11-29
+(step 105):*
 `Wrap` (`no_wrap`/`words`/`ellipsis`) rides `Style`, `ui.paragraph` is the
 words form, and every backend performs it with its own layout. *Still
 open:* selection, no clipboard, no input method in the core or any hosted

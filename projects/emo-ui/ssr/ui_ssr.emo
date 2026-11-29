@@ -226,6 +226,9 @@ def same_look(a ui.Look, b ui.Look) Bool {
   if !same_extent(a.border(), b.border()) {
     return false
   }
+  if a.role() != b.role() {
+    return false
+  }
   return same_int_slot(a.border_color(), b.border_color())
 }
 

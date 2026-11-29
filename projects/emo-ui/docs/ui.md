@@ -512,6 +512,43 @@ the portable estimate (`0.6 × size` per byte); a backend measures its own
 layout. Multi-line editing, selection, the clipboard and input methods are
 not part of this mode.
 
+## Theme and paint
+
+```emo
+class Theme {
+  def ink() Look
+  def fill() Look
+  def muted() Look
+  def accent() Look
+  def danger() Look
+  def with_ink(l Look) Theme
+  // ... one copy per role
+}
+
+def theme_light() Theme
+def theme_dark() Theme
+def with_theme(t Theme, root Node) Node
+
+def with_radius(r Float64) Style
+def with_opacity(a Float64) Style
+def with_visible(on Bool) Style
+def with_float(x Float64, y Float64) Style
+```
+
+A `Theme` is five roles, each a `Look`. `with_theme` walks the tree once
+at build time: a look carrying a `Role` (`with_role`) is replaced by the
+theme's look for it and the role clears, so a backend paints the concrete
+tree and learns nothing. There is no cascade, no selector and no ambient
+theme — the tree the reader sees is the tree a backend paints.
+
+`with_radius`, `with_opacity` and `with_visible` are paint facts, and
+`with_float(x, y)` takes a child out of its container's flow to that
+point. Each backend maps them to what it honors: the Web backends emit
+`border-radius`/`opacity`/`visibility`/absolute `left`/`top`, the cell,
+pixel and native layouts shift a floated subtree (their hit tables with
+it), and the terminal skips a hidden subtree while keeping its measured
+space, so the frame does not reflow.
+
 ## Keys and the diff
 
 ```emo

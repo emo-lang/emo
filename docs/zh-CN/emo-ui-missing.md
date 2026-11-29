@@ -52,7 +52,7 @@ interface Events {
 
 ## 2. 组件词表
 
-八个节点曾是全部可移植词表。*容器已于 step 101 落地：* `overlay` 在同一帧里叠放子节点、`split` 按比例划分一个轴且分隔条可拖拽、`Scroll` 带一个偏移因而成为真正的视口(在每个后端都裁剪到帧内)。仍然缺的是复杂应用赖以构成的**控件**词表——开关、复选框、单选组、滑块、下拉、列表、表格、标签页、菜单、对话框、进度指示、提示——以及两种尚未建模的放置：把元素放到显式坐标(overlay 共享父帧，并不会把子节点漂到任意位置)和分隔线。仍然没有多行文本。
+八个节点曾是全部可移植词表。*容器已于 step 101 落地：* `overlay` 在同一帧里叠放子节点、`split` 按比例划分一个轴且分隔条可拖拽、`Scroll` 带一个偏移因而成为真正的视口(在每个后端都裁剪到帧内)。*显式坐标已于 2026-11-29 落地(step 106)：*`with_float(x, y)` 在每个后端上把子节点移出容器的流、放到那个点。仍然缺的是分隔线与多行文本。
 
 在原生后端上词表还要更薄。`ui_macos.emo` 的 `make` 给 `Button` 造按钮，给其余一切造标签，于是 `Text`、`TextInput`、`Image`、`Spacer` 全是标签——`Image` 显示的是它的 `src` 字符串。只有 Web 两端能显示图片。
 
@@ -62,7 +62,7 @@ interface Events {
 
 *颜色、排版与边框已落地——step 100，2026-11-29。* `Style` 带一个 `Look` 值：ink 与 fill(打包 RGBA word，放在 `(R, Int64)` 里)、一个字体族、可选字号、`regular`/`bold` 字重，以及一个边框宽度与颜色，各由一个 `with_*` 拷贝设置。每个后端绘制其平台能兑现的部分——Web 后端发出 CSS，终端发出 truecolor SGR，AppKit 与 GTK 用各自工具包的——而 `ui.text_width` 按字号测量一段文本，于是盒子随排版撑宽。style 语料(`projects/emo-ui/style_corpus/`)在解释器与全部五个编译 target 上逐字节一致。
 
-它没有关掉什么：仍然没有主题或层叠——调色板是应用自己穿起来的值，不是核心合并的 `Theme`——也没有圆角、可见性或不透明度。*折行已于 2026-11-29 落地(step 105)：*`Wrap`(`no_wrap`/`words`/`ellipsis`)骑在 `Style` 上，`ui.paragraph` 是 words 形态，每个后端用自己的布局执行它。*仍然开着：*选区、剪贴板和输入法，核心与任何托管后端里都还没有;金属桌面长出的剪贴板是它自己的(`projects/emo-desktop/docs/TASKS.md`，M34)。字体是工具包解析的字体族名，不是核心加载的字体文件——帧缓冲的 `raster.Strike` 仍是它自己的。布局没有层叠、没有绝对定位、没有溢出规则、没有最小或最大尺寸，文本测量是 `0.6 × size` 的估算而不是真实度量：原生盒模型与 `ui.text_width` 在这个估算上一致，平台精确的度量是后端会提供的 `Meter`。同一个样式数字仍不是同一个长度：`box.emo` 以 point 量它，`ui_tui` 以字符格，`projects/emo-ui/browser/css.emo` 以 CSS 像素。评估文档在这里不许诺任何事：「no layout parity guarantee」——不保证布局一致——就在它列出的 v1 不提供的东西之中([`emo-ui.md`](emo-ui.md)，Risks)。
+它没有关掉什么：*主题与绘制事实已于 2026-11-29 落地(step 106)：*`Theme` 是 `with_theme` 合并一次的值，`radius`、`opacity`、`visible` 与 `float` 骑在 `Style` 上。*折行已于 2026-11-29 落地(step 105)：*`Wrap`(`no_wrap`/`words`/`ellipsis`)骑在 `Style` 上，`ui.paragraph` 是 words 形态，每个后端用自己的布局执行它。*仍然开着：*选区、剪贴板和输入法，核心与任何托管后端里都还没有;金属桌面长出的剪贴板是它自己的(`projects/emo-desktop/docs/TASKS.md`，M34)。字体是工具包解析的字体族名，不是核心加载的字体文件——帧缓冲的 `raster.Strike` 仍是它自己的。布局没有层叠、没有绝对定位、没有溢出规则、没有最小或最大尺寸，文本测量是 `0.6 × size` 的估算而不是真实度量：原生盒模型与 `ui.text_width` 在这个估算上一致，平台精确的度量是后端会提供的 `Meter`。同一个样式数字仍不是同一个长度：`box.emo` 以 point 量它，`ui_tui` 以字符格，`projects/emo-ui/browser/css.emo` 以 CSS 像素。评估文档在这里不许诺任何事：「no layout parity guarantee」——不保证布局一致——就在它列出的 v1 不提供的东西之中([`emo-ui.md`](emo-ui.md)，Risks)。
 
 ## 4. 应用架构
 

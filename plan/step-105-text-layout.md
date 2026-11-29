@@ -3,7 +3,7 @@
 **Milestone:** M46 — EmoUI v3: the production surface · **Prereq:**
 steps 100 and 104 (style's look, the window and viewport facts) ·
 **Related:** `docs/emo-ui.md` (§3), `docs/emo-ui-missing.md` (§3),
-`projects/emo-ui/` · **Status:** planned (2026-11-29).
+`projects/emo-ui/` · **Status:** landed (2026-11-29) — T105.1–T105.6.
 
 ## Why this step exists
 

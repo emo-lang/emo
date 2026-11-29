@@ -3,7 +3,7 @@
 **Milestone:** M46 — EmoUI v3: the production surface · **Prereq:**
 step 105 (text layout) · **Related:** `docs/emo-ui.md` (§3, Layer 4),
 `docs/emo-ui-missing.md` (§2, §3), `projects/emo-ui/` · **Status:**
-planned (2026-11-29).
+landed (2026-11-29) — T106.1–T106.6.
 
 ## Why this step exists
 
@@ -114,7 +114,7 @@ def with_float(x Float64, y Float64) ui.Style
   framebuffer and Wayland hit tables learn the offset.
 - [x] **T106.5** — The theme corpus and the placement corpus, pinned on
   the interpreter and all five targets, wired into the umbrella gate.
-- [ ] **T106.6** — The package references EN and zh,
+- [x] **T106.6** — The package references EN and zh,
   `docs/emo-ui-missing.md` §2/§3 revised, the plan and task trackers, the
   milestone close, and `CHECK.md`'s record.
 
