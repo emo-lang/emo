@@ -298,8 +298,25 @@ def measure_row(n ui.Node, s ui.Style, fw Float64, fh Float64) Extent {
 // Lay one slot into `(x, y, w, h)` from the window's top-left and append
 // its leaf's frame to `out`. The builder is threaded back as the return
 // value, the same shape the terminal backend uses.
+def float_shift_f(s ui.Style, x Float64, y Float64) (Float64, Float64) {
+  case s.float() {
+    (R.ok, p) then {
+      const (fx, fy) = p
+      return (x + fx, y + fy)
+    }
+    (R.error, _) then { return (x, y) }
+  }
+}
+
+// A floated node shifts its whole subtree to its point (step 106).
 def place(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
           out ArrayBuilder) ArrayBuilder {
+  const (px, py) = float_shift_f(p.node().style(), x, y)
+  return place_plain(p, px, py, w, h, out)
+}
+
+def place_plain(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
+                out ArrayBuilder) ArrayBuilder {
   const n = p.node()
   if n.is(ui.Column) {
     return place_column(p, x, y, w, h, out)

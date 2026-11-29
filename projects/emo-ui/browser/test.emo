@@ -145,6 +145,11 @@ def mapping_checks() {
   check(at(pds, "visibility") == "hidden", "a hidden node is hidden")
   check(!has(css.declarations("column", plain), "border-radius"),
     "a plain style emits no paint fact")
+
+  const floated = css.declarations("column", plain.with_float(10.0, 20.0))
+  check(at(floated, "position") == "absolute"
+    && at(floated, "left") == "10.0px" && at(floated, "top") == "20.0px",
+    "a float is out of the flow at its point")
 }
 
 mapping_checks()

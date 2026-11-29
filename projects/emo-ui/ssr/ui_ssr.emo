@@ -252,7 +252,7 @@ def same_style(a ui.Style, b ui.Style) Bool {
     return false
   }
   if a.radius() != b.radius() || a.opacity() != b.opacity()
-    || a.visible() != b.visible() {
+    || a.visible() != b.visible() || a.float() != b.float() {
     return false
   }
   return same_look(a.look(), b.look())
@@ -386,6 +386,14 @@ def look_css(s ui.Style) String {
   }
   if !s.visible() {
     out = out + " visibility: hidden;"
+  }
+  case s.float() {
+    (R.ok, p) then {
+      const (fx, fy) = p
+      out = out + " position: absolute; left: " + fx.to_string() + "px; top: "
+        + fy.to_string() + "px;"
+    }
+    (R.error, _) then { }
   }
   return out
 }

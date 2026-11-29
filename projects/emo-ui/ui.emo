@@ -31,7 +31,8 @@ class Look {
   def init(color (R, Int64), fill (R, Int64), font String,
            size (R, Float64), weight Weight, border (R, Float64),
            border_color (R, Int64), role Role, radius Float64,
-           opacity Float64, visible Bool) {
+           opacity Float64, visible Bool,
+           float (R, (Float64, Float64))) {
     self.color = color
     self.fill = fill
     self.font = font
@@ -43,6 +44,7 @@ class Look {
     self.radius = radius
     self.opacity = opacity
     self.visible = visible
+    self.float = float
   }
 
   def color() (R, Int64) {
@@ -88,6 +90,12 @@ class Look {
   def visible() Bool {
     return self.visible
   }
+
+  // A floated look's point inside its container (step 106): the one
+  // placement the overlay's shared frame cannot express.
+  def float() (R, (Float64, Float64)) {
+    return self.float
+  }
 }
 
 // Every field unset: the platform's own ink, no fill, its default face and
@@ -96,7 +104,7 @@ def plain_look() Look {
   return Look.new(color: (R.error, 0), fill: (R.error, 0), font: "",
     size: (R.error, 0.0), weight: Weight.regular, border: (R.error, 0.0),
     border_color: (R.error, 0), role: Role.none, radius: 0.0,
-    opacity: 1.0, visible: true)
+    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)))
 }
 
 // ---- Theme (step 106) ----
@@ -167,14 +175,14 @@ def theme_ink(packed Int64) Look {
   return Look.new(color: (R.ok, packed), fill: (R.error, 0), font: "",
     size: (R.error, 0.0), weight: Weight.regular, border: (R.error, 0.0),
     border_color: (R.error, 0), role: Role.none, radius: 0.0,
-    opacity: 1.0, visible: true)
+    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)))
 }
 
 def theme_fill(packed Int64) Look {
   return Look.new(color: (R.error, 0), fill: (R.ok, packed), font: "",
     size: (R.error, 0.0), weight: Weight.regular, border: (R.error, 0.0),
     border_color: (R.error, 0), role: Role.none, radius: 0.0,
-    opacity: 1.0, visible: true)
+    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)))
 }
 
 def theme_light() Theme {
@@ -214,7 +222,7 @@ def resolve_role(t Theme, s Style) Style {
   return s.with_look(Look.new(color: by.color(), fill: by.fill(),
     font: l.font(), size: l.size(), weight: l.weight(), border: l.border(),
     border_color: l.border_color(), role: Role.none, radius: l.radius(),
-    opacity: l.opacity(), visible: l.visible()))
+    opacity: l.opacity(), visible: l.visible(), float: l.float()))
 }
 
 def theme_kids(t Theme, kids Array[Node]) Array[Node] {
@@ -408,7 +416,7 @@ class Style {
         fill: l.fill(), font: l.font(), size: l.size(), weight: l.weight(),
         border: l.border(), border_color: l.border_color(), role: self.look.role(),
         radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible()), wrap: self.wrap)
+        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
   }
 
   def with_fill(packed Int64) Style {
@@ -420,7 +428,7 @@ class Style {
         weight: l.weight(), border: l.border(),
         border_color: l.border_color(), role: self.look.role(),
         radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible()), wrap: self.wrap)
+        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
   }
 
   def with_font(family String) Style {
@@ -431,7 +439,7 @@ class Style {
         font: family, size: l.size(), weight: l.weight(),
         border: l.border(), border_color: l.border_color(), role: self.look.role(),
         radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible()), wrap: self.wrap)
+        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
   }
 
   def with_size(px Float64) Style {
@@ -442,7 +450,7 @@ class Style {
         font: l.font(), size: (R.ok, px), weight: l.weight(),
         border: l.border(), border_color: l.border_color(), role: self.look.role(),
         radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible()), wrap: self.wrap)
+        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
   }
 
   def with_weight(w Weight) Style {
@@ -453,7 +461,7 @@ class Style {
         font: l.font(), size: l.size(), weight: w, border: l.border(),
         border_color: l.border_color(), role: self.look.role(),
         radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible()), wrap: self.wrap)
+        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
   }
 
   def with_border(px Float64) Style {
@@ -464,7 +472,7 @@ class Style {
         font: l.font(), size: l.size(), weight: l.weight(),
         border: (R.ok, px), border_color: l.border_color(), role: self.look.role(),
         radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible()), wrap: self.wrap)
+        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
   }
 
   def with_border_color(packed Int64) Style {
@@ -475,7 +483,7 @@ class Style {
         font: l.font(), size: l.size(), weight: l.weight(),
         border: l.border(), border_color: (R.ok, packed),
         role: self.look.role(), radius: self.look.radius(),
-        opacity: self.look.opacity(), visible: self.look.visible()),
+        opacity: self.look.opacity(), visible: self.look.visible(), float: self.look.float()),
       wrap: self.wrap)
   }
 
@@ -499,7 +507,7 @@ class Style {
     return self.with_look(Look.new(color: l.color(), fill: l.fill(),
       font: l.font(), size: l.size(), weight: l.weight(),
       border: l.border(), border_color: l.border_color(), role: r,
-      radius: l.radius(), opacity: l.opacity(), visible: l.visible()))
+      radius: l.radius(), opacity: l.opacity(), visible: l.visible(), float: l.float()))
   }
 
   def role() Role {
@@ -523,7 +531,7 @@ class Style {
     return self.with_look(Look.new(color: l.color(), fill: l.fill(),
       font: l.font(), size: l.size(), weight: l.weight(),
       border: l.border(), border_color: l.border_color(), role: l.role(),
-      radius: r, opacity: l.opacity(), visible: l.visible()))
+      radius: r, opacity: l.opacity(), visible: l.visible(), float: l.float()))
   }
 
   def with_opacity(a Float64) Style {
@@ -531,7 +539,7 @@ class Style {
     return self.with_look(Look.new(color: l.color(), fill: l.fill(),
       font: l.font(), size: l.size(), weight: l.weight(),
       border: l.border(), border_color: l.border_color(), role: l.role(),
-      radius: l.radius(), opacity: a, visible: l.visible()))
+      radius: l.radius(), opacity: a, visible: l.visible(), float: l.float()))
   }
 
   def with_visible(on Bool) Style {
@@ -539,7 +547,21 @@ class Style {
     return self.with_look(Look.new(color: l.color(), fill: l.fill(),
       font: l.font(), size: l.size(), weight: l.weight(),
       border: l.border(), border_color: l.border_color(), role: l.role(),
-      radius: l.radius(), opacity: l.opacity(), visible: on))
+      radius: l.radius(), opacity: l.opacity(), visible: on,
+      float: l.float()))
+  }
+
+  def float() (R, (Float64, Float64)) {
+    return self.look.float()
+  }
+
+  def with_float(x Float64, y Float64) Style {
+    const l = self.look
+    return self.with_look(Look.new(color: l.color(), fill: l.fill(),
+      font: l.font(), size: l.size(), weight: l.weight(),
+      border: l.border(), border_color: l.border_color(), role: l.role(),
+      radius: l.radius(), opacity: l.opacity(), visible: l.visible(),
+      float: (R.ok, (x, y))))
   }
 }
 

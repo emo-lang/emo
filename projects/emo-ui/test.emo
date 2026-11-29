@@ -810,6 +810,15 @@ def style_checks() {
     "the debug form names the paint facts")
   check(!contains(debug.brief(base), "hidden"),
     "and a plain style carries none")
+
+  check(base.float() == (R.error, (0.0, 0.0)),
+    "a style starts in the flow")
+  const floated = base.with_float(10.0, 20.0)
+  check(floated.float() == (R.ok, (10.0, 20.0)), "with_float sets the point")
+  check(floated.with_padding(1.0).float() == (R.ok, (10.0, 20.0)),
+    "and a layout copy keeps it")
+  check(contains(debug.brief(floated), "float=10.0,20.0"),
+    "the debug form names the point")
 }
 
 def theme_checks() {

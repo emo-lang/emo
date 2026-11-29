@@ -450,8 +450,25 @@ def measure_row(n ui.Node, s ui.Style, fw Int64, fh Int64) Extent {
 // to `out`. The builder is threaded back as the return value so the
 // container cases can hand each other the same one — a `Void` def may
 // not `return`, and four orthogonal cases would otherwise nest.
+def float_shift_i(s ui.Style, x Int64, y Int64) (Int64, Int64) {
+  case s.float() {
+    (R.ok, p) then {
+      const (fx, fy) = p
+      return (x + fx.to_int64(), y + fy.to_int64())
+    }
+    (R.error, _) then { return (x, y) }
+  }
+}
+
+// A floated node shifts its whole subtree to its point (step 106).
 def place(n ui.Node, x Int64, y Int64, w Int64, h Int64,
           out ArrayBuilder) ArrayBuilder {
+  const (px, py) = float_shift_i(n.style(), x, y)
+  return place_plain(n, px, py, w, h, out)
+}
+
+def place_plain(n ui.Node, x Int64, y Int64, w Int64, h Int64,
+                out ArrayBuilder) ArrayBuilder {
   // A hidden node paints nothing and its subtree with it; it keeps its
   // measured space so the frame does not reflow (step 106).
   if !n.style().visible() {

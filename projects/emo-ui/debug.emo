@@ -122,6 +122,13 @@ def look_brief(s ui.Style) String {
   if !s.visible() {
     out = out + " hidden"
   }
+  case s.float() {
+    (R.ok, p) then {
+      const (fx, fy) = p
+      out = out + " float=" + fx.to_string() + "," + fy.to_string()
+    }
+    (R.error, _) then { }
+  }
   return out
 }
 

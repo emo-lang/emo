@@ -179,5 +179,15 @@ def declarations(kind String, s ui.Style) Array[(String, String)] {
   if !s.visible() {
     out.push(("visibility", "hidden"))
   }
+  // A floated child is out of the flow at its point (step 106).
+  case s.float() {
+    (R.ok, p) then {
+      const (fx, fy) = p
+      out.push(("position", "absolute"))
+      out.push(("left", px(fx)))
+      out.push(("top", px(fy)))
+    }
+    (R.error, _) then { }
+  }
   return out.to_array()
 }

@@ -109,7 +109,7 @@ def with_float(x Float64, y Float64) ui.Style
 - [x] **T106.3** — `with_radius`, `with_opacity`, `with_visible` on
   `Style`; `css.emo` maps them; the terminal ignores radius and pins the
   rest.
-- [ ] **T106.4** — `with_float(x, y)`: the diff keeps identity by
+- [x] **T106.4** — `with_float(x, y)`: the diff keeps identity by
   position; each backend places the floated child inside its frame; the
   framebuffer and Wayland hit tables learn the offset.
 - [ ] **T106.5** — The theme corpus and the placement corpus, pinned on

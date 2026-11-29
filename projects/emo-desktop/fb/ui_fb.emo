@@ -902,8 +902,25 @@ def shadow_pad(soft Int64) Int64 {
 // can afford per event — the tree's nodes go back through the pool at
 // the event's end, and the walk's own boxed numbers are the frame's
 // residue (A8.3's count).
+def float_shift_i(s ui.Style, x Int64, y Int64) (Int64, Int64) {
+  case s.float() {
+    (R.ok, p) then {
+      const (fx, fy) = p
+      return (x + fx.to_int64(), y + fy.to_int64())
+    }
+    (R.error, _) then { return (x, y) }
+  }
+}
+
+// A floated node shifts its whole subtree to its point (step 106).
 def place(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
           f raster.Strike, rects Rects) {
+  const (px, py) = float_shift_i(n.style(), x, y)
+  place_plain(n, px, py, w, h, s, f, rects)
+}
+
+def place_plain(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
+                f raster.Strike, rects Rects) {
   // A hidden node paints nothing and its subtree with it; its measure
   // keeps the frame's shape (step 106).
   if n.style().visible() {
