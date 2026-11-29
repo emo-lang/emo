@@ -8,11 +8,11 @@ def title() String {
 }
 
 def width() Float64 {
-  return 240.0
+  return 300.0
 }
 
 def height() Float64 {
-  return 240.0
+  return 340.0
 }
 
 def unit() Float64 {

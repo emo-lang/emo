@@ -14,7 +14,7 @@ require "emo/ui_calculator"
 
 def view(reg ui.Registry, m ui_calculator.Model) ui.Node {
   println("display ${ui_calculator.display(m)}")
-  return ui_calculator.view_at(reg, m, 6.0)
+  return ui_calculator.view_at(reg, m, 8.0)
 }
 
 def main() {
