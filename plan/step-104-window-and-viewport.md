@@ -119,7 +119,7 @@ class ManualScreen {
   `Window`; the stub page steps both.
 - [x] **T104.4** — `Scroll`'s event tag and the wheel-to-tag delivery,
   with a `scroll_by`/clamp helper; core assertions.
-- [ ] **T104.5** — The Web viewport stops scrolling itself and paints the
+- [x] **T104.5** — The Web viewport stops scrolling itself and paints the
   model's offset; the browser golden and `page.mjs` follow.
 - [ ] **T104.6** — AppKit and GTK deliver their resize and their
   wheel/scrollbar movement on the same tag; the framebuffer and Wayland

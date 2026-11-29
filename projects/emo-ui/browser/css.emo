@@ -106,7 +106,9 @@ def declarations(kind String, s ui.Style) Array[(String, String)] {
   if kind == "scroll" {
     out.push(("display", "flex"))
     out.push(("flex-direction", "column"))
-    out.push(("overflow", "auto"))
+    // The offset is the model's (step 104): the page does not scroll
+    // itself, so there is one owner and the app can persist it.
+    out.push(("overflow", "hidden"))
   }
   // An overlay stacks its children in one grid cell: every child sits at
   // the same origin, so the later ones paint over the earlier (step 101).

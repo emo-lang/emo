@@ -5708,7 +5708,7 @@ byte-identically on the interpreter and all five compiled targets.
 - [x] **T104.3** — The Web backends deliver resize and scale through
       `dom_viewport`/`devicePixelRatio`; the stub page steps both.
 - [x] **T104.4** — `Scroll`'s event tag and the wheel-to-tag delivery.
-- [ ] **T104.5** — The Web viewport paints the model's offset instead of
+- [x] **T104.5** — The Web viewport paints the model's offset instead of
       scrolling itself; the browser golden follows.
 - [ ] **T104.6** — AppKit, GTK, the framebuffer and Wayland deliver the
       same resize and scroll.

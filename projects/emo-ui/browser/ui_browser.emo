@@ -403,6 +403,18 @@ class Dom {
       emo.dom_set_prop(h, "src", n.src())
       emo.dom_set_prop(h, "alt", "")
     }
+    if n.is(ui.Scroll) {
+      // The page does not scroll itself (step 104); the model's offset is
+      // the position, applied through the element's own scroll box.
+      case n.offset() {
+        (R.ok, p) then {
+          const (x, y) = p
+          emo.dom_set_prop(h, "scrollLeft", x.to_string())
+          emo.dom_set_prop(h, "scrollTop", y.to_string())
+        }
+        (R.error, _) then { }
+      }
+    }
     if n.is(ui.Canvas) {
       // The backing store is the style's own size: coordinates and
       // pixels agree, and a browser canvas without them draws nothing
@@ -463,6 +475,13 @@ class Dom {
       }
     }
     if n.is(ui.Canvas) {
+      if n.event() >= 0 {
+        emo.dom_connect_point(h, n.event())
+      }
+    }
+    // A viewport's wheel is the model's offset (step 104): the same
+    // pointer channel a canvas uses, on the viewport's own tag.
+    if n.is(ui.Scroll) {
       if n.event() >= 0 {
         emo.dom_connect_point(h, n.event())
       }
