@@ -418,6 +418,42 @@ for t in ocaml c typescript wasm beam; do
     "the style's bytes on $t are the interpreter's"
 done
 
+# --- the layout corpus: overlay, split, viewport (step 101) --------------
+#
+# The three new nodes print through the debug backend, so their names, the
+# split's axis and ratio, and the viewport's offset are byte-identical on
+# every target — a node the core knows that a target renders differently
+# fails here.
+
+LC=$PWD/layout_corpus
+LCG=$PWD/.emo-build/check/layout_corpus
+mkdir -p "$LCG"
+
+( cd "$LC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$LCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the layout corpus runs on the interpreter" "$rc"
+expect_same_file "$LC/expected.txt" "$LCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$LCG/$t"
+  ( cd "$LC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$LCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the layout corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$LCG/$t/out" >"$LCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$LCG/$t/out.ts" >"$LCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$LCG/$t/out.wasm" \
+                  >"$LCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$LCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$LCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the layout corpus exits 0 on $t" "$rc"
+  expect_same_file "$LC/expected.txt" "$LCG/$t.txt" \
+    "the layout's bytes on $t are the interpreter's"
+done
+
 # --- the diff's two refusals --------------------------------------------
 #
 # Both are raises — an uncaught exception ends the program — so each is

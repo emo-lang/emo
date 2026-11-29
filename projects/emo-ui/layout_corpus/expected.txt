@@ -1,0 +1,13 @@
+Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Overlay pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Text "base" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Text "tip" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Split horizontal ratio=0.4 #5 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Text "left" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Text "right" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Split vertical ratio=0.6 #-1 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Text "top" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Text "bottom" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Scroll offset=0.0,8.0 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Text "row" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+

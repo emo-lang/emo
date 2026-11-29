@@ -1,0 +1,34 @@
+require "emo/ui"
+
+// The layout corpus (step 101): an overlay, a split and a scrolled
+// viewport printed through the debug backend, so the three new nodes and
+// the viewport's offset are pinned on the interpreter and all five
+// compiled targets.
+//
+//   emo run main.emo   -> the tree below
+
+def view(reg ui.Registry, m Int64) ui.Node {
+  return ui.column([
+    ui.overlay([
+      ui.text("base", ui.style()),
+      ui.text("tip", ui.style())
+    ], ui.style()),
+    ui.split(ui.text("left", ui.style()), ui.text("right", ui.style()),
+      0.4, ui.SplitAxis.horizontal, 5, ui.style()),
+    ui.split(ui.text("top", ui.style()), ui.text("bottom", ui.style()),
+      0.6, ui.SplitAxis.vertical, 0 - 1, ui.style()),
+    ui.scrolled([ui.text("row", ui.style())], 0.0, 8.0, ui.style())
+  ], ui.style())
+}
+
+def update(msg Block, m Int64) Int64 {
+  return m
+}
+
+def main() {
+  const be = ui.debug.Debug.new()
+  ui.run(view, update, 0, be)
+  println(be.log()[0])
+}
+
+main()
