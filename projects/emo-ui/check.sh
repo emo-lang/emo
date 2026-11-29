@@ -459,6 +459,41 @@ for t in ocaml c typescript wasm beam; do
     "the layout's bytes on $t are the interpreter's"
 done
 
+# --- the window corpus: facts, resize and scroll (step 104) --------------
+#
+# The debug backend answers a `Window`, a stepped resize replaces it, and
+# the scroll helpers move and clamp a viewport's offset; the lines are the
+# interpreter's on every target.
+
+WN=$PWD/window_corpus
+WNG=$PWD/.emo-build/check/window_corpus
+mkdir -p "$WNG"
+
+( cd "$WN" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$WNG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the window corpus runs on the interpreter" "$rc"
+expect_same_file "$WN/expected.txt" "$WNG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$WNG/$t"
+  ( cd "$WN" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$WNG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the window corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$WNG/$t/out" >"$WNG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$WNG/$t/out.ts" >"$WNG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$WNG/$t/out.wasm" \
+                  >"$WNG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$WNG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$WNG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the window corpus exits 0 on $t" "$rc"
+  expect_same_file "$WN/expected.txt" "$WNG/$t.txt" \
+    "the window's bytes on $t are the interpreter's"
+done
+
 # --- the widget corpus: every control, every target (step 102) ----------
 #
 # Each control is a tree of primitives, so the debug form reads the whole

@@ -5712,7 +5712,7 @@ byte-identically on the interpreter and all five compiled targets.
       scrolling itself; the browser golden follows.
 - [x] **T104.6** — AppKit, GTK, the framebuffer and Wayland deliver the
       same resize and scroll.
-- [ ] **T104.7** — The window/viewport corpus, docs, trackers and
+- [x] **T104.7** — The window/viewport corpus, docs, trackers and
       `CHECK.md`'s record.
 
 ### Step 105 — Text layout: wrapping, ellipsis and multi-line display · `plan/step-105-text-layout.md`

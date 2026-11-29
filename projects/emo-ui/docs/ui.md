@@ -305,15 +305,16 @@ def every(tag Int64, ms Int64) Sub      // a recurring timer
 def after(tag Int64, ms Int64) Sub      // a one-shot
 def on_frame(tag Int64) Sub             // the backend's animation frame
 def on_channel(tag Int64) Sub           // the backend's live source
+def on_resize(tag Int64) Sub            // the backend's window changed
 
-interface Clock {
+interface Effects {
   def schedule(subs Array[Sub], events Events) Void
 }
 
 def run_subs(view Block, update Block, subs Block, model Block,
-             backend Backend, clock Clock) Void
+             backend Backend, effects Effects) Void
 def run_subs_raw(view Block, update Block, subs Block, model Block,
-                 backend Backend, clock Clock) Void
+                 backend Backend, effects Effects) Void
 ```
 
 A `tag` is a registry tag, taken with `reg.on` exactly as a click's is, so
@@ -344,22 +345,62 @@ signatures and schedule nothing; `run_subs` and `run_subs_raw` add the
 `subs` function and the clock, so an application without effects pays
 nothing.
 
-The clock is the backend's. `ManualClock` records the set and delivers a
+The seam is the backend's. `ManualEffects` records the set and delivers a
 tag on demand (`fire`), so a test or a corpus steps an effect without wall
-time; `NullClock` is the clock a plain `run` carries. A real backend's
-clock is its toolkit's loop:
+time; `NullEffects` is what a plain `run` carries. A real backend's seam
+is its toolkit's loop and its window:
 
-| Backend | Clock |
+| Backend | Effects |
 |---|---|
 | `ui_browser` | `setInterval`/`setTimeout` for timers and one-shots, `requestAnimationFrame` for a frame |
 | `ui_macos` | `NSTimer` on the main run loop in the common modes |
 | `ui_gtk` | `g_timeout_add` sources on the GLib main loop |
 | `ui_tui`, `ui_fb`, `ui_ssr`, `ui.debug` | none: the manual clock is the test source; a target with no clock passes one |
 
-Every clock delivers through the loop's `Events` sink, so a tick arrives
-as a click does. The channel kind is in the model and the clock can
+Every effect delivers through the loop's `Events` sink, so a tick arrives
+as a click does. The channel kind is in the model and the seam can
 deliver it; wiring a live transport into each backend — a WebSocket in the
-page — is later work the clock contract does not need to change for.
+page — is later work the contract does not need to change for.
+
+## Window and viewport
+
+```emo
+class Window {
+  def width() Float64
+  def height() Float64
+  def scale() Float64
+}
+
+interface Screen {
+  def window() Window
+}
+
+class Scroll {
+  def offset() (R, (Float64, Float64))
+  def event() Int64
+}
+
+def scrolled_event(children Array[Node], dx Float64, dy Float64,
+                   event Int64, style Style) Node
+def scroll_by(offset (R, (Float64, Float64)), dx Float64,
+              dy Float64) (R, (Float64, Float64))
+def scroll_clamp(offset (R, (Float64, Float64)), max_x Float64,
+                 max_y Float64) (R, (Float64, Float64))
+```
+
+A backend implements `Screen`, and the application holds the concrete
+backend it constructs, so `update` can read the live window on a resize
+message. A resize is a subscription like a timer (`on_resize`), and the
+tag arrives through the same `Events` sink, so `update` is unchanged.
+`scale` is the ratio between a logical length and the display's own
+pixels; `Style` lengths stay logical and a backend multiplies at paint.
+
+A viewport's offset is the model's, as focus is. `scrolled_event` gives
+the viewport a pointer tag; a wheel over its frame arrives as a pointer
+event on that tag, local to the viewport, and `scroll_by`/`scroll_clamp`
+move and clamp the offset the application stores. The Web backends stop
+scrolling themselves (`overflow: hidden`) so the model's offset is the
+only one.
 
 ## Styles
 

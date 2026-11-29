@@ -1,0 +1,38 @@
+require "emo/ui"
+
+// The window corpus (step 104): the application's window facts, a
+// stepped resize, and the viewport's scroll arithmetic, printed so they
+// are byte-identical on the interpreter and all five compiled targets.
+//
+//   emo run main.emo   -> the lines below
+
+def view(reg ui.Registry, m Int64) ui.Node {
+  return ui.column([
+    ui.text("sized ${m}", ui.style()),
+    ui.scrolled_event([ui.text("row", ui.style())], 0.0, 8.0, 3,
+      ui.style())
+  ], ui.style())
+}
+
+def update(msg Block, m Int64) Int64 {
+  return m
+}
+
+def main() {
+  const be = ui.debug.Debug.new()
+  ui.run(view, update, 0, be)
+  const w = be.window()
+  println("window ${w.width()} ${w.height()} ${w.scale()}")
+  be.resize(1024.0, 768.0, 2.0)
+  const r = be.window()
+  println("resized ${r.width()} ${r.height()} ${r.scale()}")
+  const (R.ok, moved) = ui.scroll_by((R.ok, (0.0, 8.0)), 0.0, 4.0)
+  const (mx, my) = moved
+  println("scroll ${mx} ${my}")
+  const (R.ok, clamped) = ui.scroll_clamp((R.ok, (0.0, 40.0)), 0.0, 12.0)
+  const (cx, cy) = clamped
+  println("clamped ${cx} ${cy}")
+  println(be.log()[0])
+}
+
+main()

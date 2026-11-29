@@ -124,7 +124,7 @@ class ManualScreen {
 - [x] **T104.6** — AppKit and GTK deliver their resize and their
   wheel/scrollbar movement on the same tag; the framebuffer and Wayland
   seats deliver a scroll from their own devices.
-- [ ] **T104.7** — A window/viewport corpus, the package references EN
+- [x] **T104.7** — A window/viewport corpus, the package references EN
   and zh, `docs/emo-ui-missing.md` §1 revised, the plan and task
   trackers, and `CHECK.md`'s record.
 

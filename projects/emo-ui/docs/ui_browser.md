@@ -117,6 +117,15 @@ A node's handle is handed out once and answered again for as long as the
 node lives, so two references to one element compare equal and two
 elements never do: that is what the patch tells them apart by.
 
+The backend also implements `Screen`: `window()` reads `dom_viewport`
+(the CSS viewport) and `dom_scale` (`devicePixelRatio`), and `screen()`
+hands an entry a stateless `BrowserScreen` over the same host calls when it holds
+only the `ui.Backend`. A resize subscription installs one page listener
+(`dom_watch_resize`) that delivers the model's tag; a viewport with an
+event tag stops the page's own scrolling (`overflow: hidden`), paints the
+model's offset into the element's scroll box, and delivers its wheel
+through `dom_connect_point`, the canvas's own pointer channel.
+
 The clock (step 99) stands on four `clock_*` calls behind `ui.DomClock`.
 `clock_clear` stops every timer and frame the previous set armed, and
 one of `clock_timer` (`setInterval`), `clock_after` (`setTimeout`) or

@@ -46,9 +46,9 @@ interface Events {
 
 **键盘与焦点。** *键的那一半已于同日落地(2026-11-28，`feat/emo-ui`)：事件是 `deliver(tag, text, key)`，一个字段用 `on_input` 登记一个 tag 同时收文本与键，后端把 toolkit 不消费的键——拥有字段处 Enter,GTK 与 DOM 加 Escape——投到焦点字段的 tag 上。焦点本身保持 toolkit 内部，已决定：路由键需要焦点控件，而 toolkit 本来就知道;焦点**模型**——事件、转向、应用看得见的插入点、核心里的 Tab 遍历——是下一个输入模型轮，在它落地之前，应用依旧问不出哪个控件握着键盘。*经由核心接缝的其余部分，后端能递交的事件只有按钮的点击——保留控件的三个后端接的恰恰只有这一个(`projects/emo-ui/macos/shim.m`、`projects/emo-ui/gtk/shim.c`、`projects/emo-ui/browser/ui_browser.emo` 的 `dom_connect`)——终端上则是一份脚本化的列表。真实的按键和真实的指针位置，只在桌面项目自己解码它们的地方才到达，也就是帧缓冲的 seat 和 Wayland 客户端的 `LiveInput`，并经 raw loop 以整数交给 `update`，由应用自己去解释。核心里没有焦点：没有被聚焦的节点，没有焦点顺序，没有 Tab 遍历，应用也没法问哪个控件正握着键盘。
 
-**指针与滚动。** 核心没有任何一种指针事件——移动、拖拽、滚轮、悬停、右键菜单都没有;指针能到达应用的地方，它也只是落在某个 `Button` 矩形上的一次点击(`projects/emo-desktop/fb/ui_fb.emo` 的命中表)。`Scroll` 不是视口：在帧缓冲上它「measures and places exactly like a column」——量出来、放下去都和 column 一模一样(`ui_fb.emo`)，终端那边的 `projects/emo-ui/tui/ui_tui.emo` 则说它「not yet a viewport with an offset」;在原生后端上它是定高的 column，只有 Web 两端会滚动它，靠的是 CSS 的 `overflow: auto`——而且不会告诉应用，因为滚动偏移正是这条接缝带不了的事件。
+**指针与滚动。** *指针那一半已于 2026-11-28 落地(step 97)：`Pointer.point(tag, kind, x, y, dx, dy, mods)`，坐标局部于 canvas 的帧，悬停、拖拽、滚轮俱全。滚动那一半已于 2026-11-29 落地(step 104)：`Scroll` 带指针事件 tag(`scrolled_event`)，`scroll_by`/`scroll_clamp` 移动并夹紧模型的偏移，Web 两端不再自己滚动而是按偏移绘制，每个后端都按视口的帧对滚轮做命中测试。这里剩下的只有右键菜单。*
 
-**窗口事件。** 核心自己没有窗口。窗口是后端的，每个原生后端一个(`shim.m` 与 `shim.c` 各自只持有一个窗口)，尺寸是一个参数：`backend(title, width, height, script)`，而「reading the screen size and reflowing on resize is not wired yet」——读取屏幕尺寸、在缩放时重排，还没有接(`projects/emo-ui/docs/ui_macos.md`)。没有缩放事件，也没有缩放系数。
+**窗口事件。** *已于 2026-11-29 落地(step 104)。* 窗口是可读的 `ui.Window`(宽、高、scale)，后端经结构化的 `Screen` 回答;resize 是 `on_resize` 订阅，经同一个 `Events` sink 递交，于是 `update` 重读事实并重排;原生与 Web 后端报告实时尺寸。剩下的：某个 toolkit 不宣告的 scale 变化，要等到下一次递交才被读到。
 
 ## 2. 组件词表
 

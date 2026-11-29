@@ -104,25 +104,19 @@ loop.
 
 **Pointer and scrolling.** *The pointer half landed 2026-11-28 (step 97):
 `Pointer.point(tag, kind, x, y, dx, dy, mods)`, local to a canvas's
-frame, with hover, drag and wheel; what remains here is scrolling as a
-viewport's offset and the context menu.* The core had no pointer event of
-any kind — no
-move, drag, wheel, hover or context menu; where the pointer reached an
-application at all, it was a click on a `Button`'s rectangle
-(`projects/emo-desktop/fb/ui_fb.emo`'s hit table). `Scroll` is not a
-viewport: on the framebuffer it "measures and places exactly like a column"
-(`ui_fb.emo`), and `projects/emo-ui/tui/ui_tui.emo` says of it "not yet a
-viewport with an offset"; on the native backends it is a column at a fixed
-height, and only the Web backends scroll it, through CSS `overflow: auto` —
-without telling the application, because a scroll offset is an event the
-seam cannot carry.
+frame, with hover, drag and wheel. The scrolling half landed 2026-11-29
+(step 104): a `Scroll` carries a pointer event tag (`scrolled_event`),
+`scroll_by`/`scroll_clamp` move and clamp the model's offset, the Web
+backends stop scrolling themselves and paint the offset, and every
+backend hit-tests the wheel against the viewport's frame. What remains
+here is the context menu.*
 
-**Window events.** The core has no window of its own. A window is the
-backend's, one per native backend (`shim.m` and `shim.c` each hold a single
-window), and its size is an argument — `backend(title, width, height,
-script)`; "reading the screen size and reflowing on resize is not wired
-yet" (`projects/emo-ui/docs/ui_macos.md`). There is no resize event and no
-scale factor.
+**Window events.** *Landed 2026-11-29 (step 104).* The window is a
+readable `ui.Window` (width, height, scale) a backend answers through the
+structural `Screen`, and a resize is an `on_resize` subscription delivered
+into the same `Events` sink, so `update` re-reads the facts and reflows;
+the native and Web backends report the live size. What remains: a scale
+change no toolkit announces is read at the next delivery.
 
 ## 2. The widget vocabulary
 
