@@ -360,6 +360,56 @@ the portable layout vocabulary, the intersection every backend can map
 onto its own native layout; the TUI and the two native backends keep a
 box model that measures this style in cells or points.
 
+### The look
+
+A style is also *painted*, not only laid out (step 100). The look is a
+`Look` value on the style — colour, fill, type and border — reached with
+its own `with_*` copies:
+
+```emo
+enum Weight { regular, bold }
+
+def with_color(packed Int64) Style       // the text's ink
+def with_fill(packed Int64) Style        // the box's background
+def with_font(family String) Style       // "" is the platform's own
+def with_size(px Float64) Style
+def with_weight(w Weight) Style
+def with_border(px Float64) Style
+def with_border_color(packed Int64) Style
+
+def text_width(body String, size Float64) Float64
+
+// the accessors
+def color() (R, Int64)
+def fill() (R, Int64)
+def font() String
+def size() (R, Float64)
+def weight() Weight
+def border() (R, Float64)
+def border_color() (R, Int64)
+```
+
+A colour is the packed RGBA word `scene.Color.to_int` answers — alpha in
+the top byte, then red, green, blue — in `(R, Int64)`, so `(R.error, 0)`
+is the platform's own, the same "unset is explicit" idiom the widths
+use. Each `with_*` returns a copy with one field set; an unset field
+leaves the widget to the toolkit.
+
+Every backend paints what its platform honors and ignores the rest:
+
+| Backend | The look |
+|---|---|
+| `ui_browser`, `ui_ssr` | CSS: `color`, `background-color`, `font-family`, `font-size`, `font-weight`, `border` — the two Web paths emit the same declarations |
+| `ui_tui` | SGR: the ink and fill as truecolor, the weight as bold; an unstyled frame writes no escape |
+| `ui_macos` | `textColor`, the layer's `backgroundColor` and `border`, the control's `font` |
+| `ui_gtk` | a per-widget CSS provider: `color`, `background-color`, the font and the border |
+| `ui.debug` | the fields appended to the style summary, only where set |
+
+`text_width` is a portable *estimate* — `0.6 × size` per byte — so a
+`size`d label measurably widens the box it sits in. The platform's real
+font metrics are the backend's to tighten; the core's job is that a size
+moves a width at all.
+
 ## Keys and the diff
 
 ```emo

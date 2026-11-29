@@ -539,6 +539,22 @@ is gone: it was stringly, and it accepted any key silently. If a
 cascading theme is wanted later, it is a `Theme` value passed down, not
 a hidden merge.
 
+**The look landed in step 100.** Colour, fill, type and border are a
+`Look` value on the style, reached by `with_color`, `with_fill`,
+`with_font`, `with_size`, `with_weight`, `with_border` and
+`with_border_color`. A colour is the packed RGBA word `scene.Color`
+already answers, in `(R, Int64)` so "unset" stays explicit; type is a
+family, an optional size and a `regular`/`bold` weight; the border is a
+width and a colour. Every backend paints what its platform honors — the
+Web backends emit CSS, the terminal truecolor SGR, AppKit and GTK their
+toolkit's own — and a leaf whose style sets nothing writes the bytes it
+wrote before this step. `ui.text_width` measures a run at `0.6 × size`
+per byte, an estimate stated as one, so a `size`d label widens its box;
+the platform's exact metrics are a `Meter` the backend would supply, the
+named follow-up. What the look deliberately does not add: a cascade (a
+`Theme` is a value the application threads), corner radius, opacity, or
+font files (the family is one the toolkit resolves).
+
 ### Layer 5 — state and the app loop
 
 The README commits to Elm (a UI process, a model, `update`, `view`) with

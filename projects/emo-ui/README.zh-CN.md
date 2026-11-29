@@ -40,6 +40,8 @@ def inbox(users Array[User]) ui.Node {
 
 **effects**(step 99)让纯循环也能启动事情：订阅是值——循环的 `timer`、一次性的 `once`、动画 `frame`、实时 `channel`，各自带一个 registry tag 与周期——`ui.run_subs` 在 `run` 之外再加一个 `subs(reg, model)` 函数与一个 clock。每次投递后循环把当前集合交给 clock，`schedule` 整体替换它，所以模型不再命名的订阅会停。tag 是应用自己的消息，经点击用同一个 sink 投递，因此 `update` 不变。浏览器用 `setInterval`/`setTimeout` 与 `requestAnimationFrame`，AppKit 用 `NSTimer`，GTK 用 `g_timeout` source，而 `ManualClock` 不靠墙钟就能步进一个测试或语料。`channel` 种类已建模，但还没有传输。
 
+**style** 既布局也上色(step 100)：一个 `Look` 值带 ink 与 fill(打包 RGBA word)、一个字体族、可选字号、`regular`/`bold` 字重与一个边框，各由一个 `with_*` 拷贝设置。Web 后端发 CSS，终端发 truecolor SGR，AppKit 与 GTK 设置原生控件的颜色与字体，`ui.text_width` 按字号测量一段文本，于是设了 size 的标签会把盒子撑宽。什么都没设的叶子写出的字节与这一步之前相同，所以早先的金标全都不变。
+
 树在每个事件后都会重建，`ui.diff`(2026-11-24)就是保留控件的后端用来判断「新树的每个节点续接的是旧树的哪一个」的办法：它把旧树与新树对照，为新树的每个槽位交回一个 `Patch`。身份是位置加种类——不带 key 的子节点续接旧列表里在无 key 兄弟中占同一位置的那个，前提是两者节点类相同——而 `ui.keyed(key, node)` 为会重排、新到达或离开的子节点用 key 取代位置。换了类的槽位是替换而不是续接;同一个节点下两个子节点用同一个 key 会报错。`debug.diff_text` 把一份 diff 渲染成文本，于是 `golden/` 像钉住树那样，在每个 target 上钉住匹配。包参考见 [`docs/ui.md`](docs/ui.md)。
 
 一个应用就是 model、纯 `update`、纯 `view` 加一个后端：

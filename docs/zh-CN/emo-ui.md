@@ -223,6 +223,8 @@ text("Hello", style().with_padding(12.0))
 
 `(R, Float64)` 携带「未设置或一个值」——README 自己的可选标量惯用法(元组里的 `R` 枚举)——于是「auto」是显式的，不是魔法哨兵。spike 的 `Map[String, Float64]` 层叠被去掉了：它字符串化，而且静默接受任何键。若之后想要层叠主题，那是一个向下传的 `Theme` 值，不是隐式合并。
 
+**look 已随 step 100 落地。** 颜色、填充、排版与边框是样式上的一个 `Look` 值，经 `with_color`、`with_fill`、`with_font`、`with_size`、`with_weight`、`with_border` 与 `with_border_color` 设置。颜色是 `scene.Color` 已经交回的那个打包 RGBA word，放在 `(R, Int64)` 里，于是「未设置」保持显式;排版是字体族、可选字号与 `regular`/`bold` 字重;边框是一个宽度与一个颜色。每个后端绘制其平台能兑现的部分——Web 后端发出 CSS，终端发出 truecolor SGR，AppKit 与 GTK 用各自工具包的——而一个什么都没设的叶子写出的字节与这一步之前完全相同。`ui.text_width` 按每字节 `0.6 × size` 测量一段文本，明说是估算，于是设了 `size` 的标签会把盒子撑宽;平台精确的度量是后端可以提供的 `Meter`，已记为后续。look 刻意不加入的：层叠(一个 `Theme` 是应用自己穿起来的值)、圆角、不透明度，或字体文件(字体族是工具包自己解析的)。
+
 ### Layer 5 —— 状态与 app 循环
 
 README 承诺 Elm(一个 UI 进程、一个 model、`update`、`view`)加显式响应式原语。设计照字面来：

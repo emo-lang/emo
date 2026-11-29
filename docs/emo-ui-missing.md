@@ -146,24 +146,30 @@ that is forty pieces of bookkeeping the application writes.
 
 ## 3. Style and typography
 
-`Style` is layout and nothing else. There is no color, font, size, weight,
-border, corner, visibility or opacity, so there is no theme and no dark
-mode: a palette exists only in the metal desktop's skin layer
-(`projects/emo-desktop`, M30–M31), which the portable core never sees.
+*Colour, type and border landed — step 100, 2026-11-29.* `Style` carries a
+`Look` value: an ink and a fill (packed RGBA words in `(R, Int64)`), a font
+family, an optional size, a `regular`/`bold` weight, and a border width and
+colour, each set by a `with_*` copy. Every backend paints what its platform
+honors — the Web backends emit CSS, the terminal SGR truecolor, AppKit and
+GTK their toolkit's own — and `ui.text_width` measures a run at a size, so a
+box follows its type. The style corpus (`projects/emo-ui/style_corpus/`) is
+byte-identical on the interpreter and all five compiled targets.
 
-Text is one line. There is no wrapping, no selection, no clipboard and no
-input method in the core or any hosted backend; the clipboard the metal
-desktop grew is its own (`projects/emo-desktop/docs/TASKS.md`, M34). Fonts
-exist only as the framebuffer's `raster.Strike` and the browser root's
-`system-ui`.
-
-Layout has no stacking, no absolute placement, no overflow rule and no
-minimum or maximum size, and the native backends estimate a text's width at
-eight points per character (`projects/emo-ui/macos/box.emo`, and the GTK
-package's copy). One style number is not one length: `box.emo` measures it
-in points, `ui_tui` in cells and `projects/emo-ui/browser/css.emo` in CSS
-pixels. The assessment promises nothing here: "no layout parity guarantee"
-is on its list of what v1 does not give ([`emo-ui.md`](emo-ui.md), Risks).
+What it does not close: there is still no theme or cascade — a palette is a
+value the application threads, not a `Theme` the core merges — and no corner
+radius, visibility or opacity. Text stays one line: no wrapping, no
+selection, no clipboard, no input method in the core or any hosted backend;
+the clipboard the metal desktop grew is its own (`projects/emo-desktop/docs/TASKS.md`,
+M34). Fonts are the family name a toolkit resolves, not a font file the
+core loads — the framebuffer's `raster.Strike` is still its own. Layout has
+no stacking, no absolute placement, no overflow rule and no minimum or
+maximum size, and text measurement is the `0.6 × size` estimate, not a real
+metric: the native box models and `ui.text_width` agree on the estimate, and
+the platform's exact metrics are a `Meter` the backend would supply. One
+style number is still not one length: `box.emo` measures it in points,
+`ui_tui` in cells and `projects/emo-ui/browser/css.emo` in CSS pixels. The
+assessment promises nothing here: "no layout parity guarantee" is on its
+list of what v1 does not give ([`emo-ui.md`](emo-ui.md), Risks).
 
 ## 4. Application architecture
 

@@ -116,6 +116,14 @@ same sink a click uses, so `update` does not change. The browser uses
 corpus without wall time. The `channel` kind is modeled but has no
 transport yet.
 
+A **style** is painted as well as laid out (step 100): a `Look` value
+carries an ink and a fill (packed RGBA words), a font family, an optional
+size, a `regular`/`bold` weight, and a border, each a `with_*` copy. The
+Web backends emit CSS, the terminal truecolor SGR, AppKit and GTK set the
+native control's colour and font, and `ui.text_width` measures a run at a
+size so a sized label widens its box. An unstyled leaf writes the bytes it
+wrote before this step, so every earlier golden is unchanged.
+
 A tree is rebuilt on every event, and `ui.diff` (2026-11-24) is how a backend
 that keeps its widgets knows which old node each new one continues: it lays the
 old tree against the new one and answers a `Patch` for every slot of the new

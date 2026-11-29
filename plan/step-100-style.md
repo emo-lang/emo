@@ -3,7 +3,7 @@
 **Milestone:** M45 — EmoUI v2: the interactive surface · **Prereq:**
 step 99 (effects; the loop, the clock and the corpus) · **Related:**
 `docs/emo-ui.md` (Layer 4), `docs/emo-ui-missing.md` (§3),
-`projects/emo-ui/` · **Status:** planned.
+`projects/emo-ui/` · **Status:** landed (2026-11-29) — T100.1–T100.6. Every target paints the look: the Web backends emit CSS, the terminal SGR, AppKit and GTK their toolkit's own, and the style corpus is byte-identical on the interpreter and all five compiled targets.
 
 ## Why this step exists
 
@@ -104,18 +104,18 @@ def text_width(body String, size Float64) Float64
 
 ## Tasks
 
-- [ ] **T100.1** — The vocabulary: `Weight`, the seven `Style` fields and
+- [x] **T100.1** — The vocabulary: `Weight`, the seven `Style` fields and
   their `with_*` copies, `ui.text_width`, the debug suffix, and the core
   assertions.
-- [ ] **T100.2** — The Web backends: `css.emo` and `ui_ssr` emit ink,
+- [x] **T100.2** — The Web backends: `css.emo` and `ui_ssr` emit ink,
   fill, font, size, weight and border, and the two agree.
-- [ ] **T100.3** — The terminal: the ink as ANSI SGR, the weight as bold,
+- [x] **T100.3** — The terminal: the ink as ANSI SGR, the weight as bold,
   the fill as the cell's background.
-- [ ] **T100.4** — AppKit and GTK: text colour, font size and weight,
+- [x] **T100.4** — AppKit and GTK: text colour, font size and weight,
   background fill and border on the native widget.
-- [ ] **T100.5** — The style corpus: one styled tree pinned on every
+- [x] **T100.5** — The style corpus: one styled tree pinned on every
   target, wired into the umbrella gate.
-- [ ] **T100.6** — Docs and trackers: `docs/ui.md` and its zh mirror,
+- [x] **T100.6** — Docs and trackers: `docs/ui.md` and its zh mirror,
   `docs/emo-ui-missing.md` §3, the plan and task trackers, and
   `CHECK.md`'s settle record.
 

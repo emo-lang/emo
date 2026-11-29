@@ -5586,3 +5586,26 @@ corpus on every target; and the existing goldens are byte-unchanged.
 - [x] **T99.8** — Docs and trackers: `docs/ui.md`,
       `docs/emo-ui-missing.md`, the plan and task trackers and their zh
       mirrors, and `CHECK.md`'s settle record.
+
+### Step 100 — Style: colour, type, borders and text measurement · `plan/step-100-style.md`
+
+**Prereq:** step 99 (effects; the loop, the clock and the corpus).
+**Done when:** a `Style` carries a text colour, a fill, a font and size, a
+weight and a border; every backend paints what its platform honors; a
+measured run widens a box by its size; and the existing goldens are
+byte-unchanged.
+
+- [x] **T100.1** — The vocabulary: `Weight`, the seven `Style` fields and
+      their `with_*` copies, `ui.text_width`, the debug suffix, and the
+      core assertions.
+- [x] **T100.2** — The Web backends: `css.emo` and `ui_ssr` emit ink,
+      fill, font, size, weight and border, and the two agree.
+- [x] **T100.3** — The terminal: the ink as ANSI SGR, the weight as bold,
+      the fill as the run's background, and a colored golden.
+- [x] **T100.4** — AppKit and GTK: text colour, font size and weight,
+      background fill and border on the native widget.
+- [x] **T100.5** — The style corpus: one styled tree pinned on every
+      target, wired into the umbrella gate.
+- [x] **T100.6** — Docs and trackers: `docs/ui.md` and its zh mirror,
+      `docs/emo-ui-missing.md` §3, the plan and task trackers, and
+      `CHECK.md`'s settle record.

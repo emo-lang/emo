@@ -2683,3 +2683,15 @@ EmoUI 已经证明一棵控件树能在所有后端渲染，但它从未被要�
 - [x] **T99.6** — AppKit：`UiClock` 类背后的 `NSTimer` clock。
 - [x] **T99.7** — GTK：同一个类背后的 `g_timeout` clock。
 - [x] **T99.8** — 文档与追踪：`docs/ui.md`、`docs/emo-ui-missing.md`、计划与任务追踪及其中文镜像，以及 `CHECK.md` 的 settle 记录。
+
+### Step 100 — Style：颜色、排版、边框与文本测量 · `plan/step-100-style.md`
+
+**前置：** step 99(effects;loop、clock 与语料)。
+**完成标准：** `Style` 带文本颜色、填充、字体与字号、字重与边框;每个后端绘制其平台能兑现的部分;测量的文本随字号把盒子撑宽;既有金标逐字节不变。
+
+- [x] **T100.1** — 词汇：`Weight`、`Style` 的七个新字段及其 `with_*` 拷贝、`ui.text_width`、debug 后缀，以及核心断言。
+- [x] **T100.2** — Web 后端：`css.emo` 与 `ui_ssr` 发出 ink、fill、font、size、weight 与 border，且两者一致。
+- [x] **T100.3** — 终端：ink 作为 ANSI SGR、weight 作为粗体、fill 作为该段背景，以及一个彩色金标。
+- [x] **T100.4** — AppKit 与 GTK：原生控件上的文本颜色、字号与字重、背景填充与边框。
+- [x] **T100.5** — style 语料：一棵设了所有 look 字段的树，在每个 target 上固定，并接进总闸门。
+- [x] **T100.6** — 文档与追踪：`docs/ui.md` 及其中文镜像、`docs/emo-ui-missing.md` §3、计划与任务追踪，以及 `CHECK.md` 的 settle 记录。
