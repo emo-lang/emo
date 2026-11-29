@@ -248,6 +248,9 @@ def same_style(a ui.Style, b ui.Style) Bool {
   if !same_extent(a.height(), b.height()) {
     return false
   }
+  if a.wrap() != b.wrap() {
+    return false
+  }
   return same_look(a.look(), b.look())
 }
 
@@ -416,6 +419,18 @@ def base_css(kind String) String {
   return "display: inline;"
 }
 
+// The wrap mode's declarations (step 105): only the two modes that change
+// a line emit anything, so a `no_wrap` rule is byte-identical to before.
+def wrap_css(s ui.Style) String {
+  case s.wrap() {
+    ui.Wrap.no_wrap then { return "" }
+    ui.Wrap.words then { return " white-space: pre-wrap;" }
+    ui.Wrap.ellipsis then {
+      return " white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+    }
+  }
+}
+
 def css_rule(selector String, base String, s ui.Style) String {
   return selector + " { " + base
     + " padding: " + s.padding().to_string() + "px;"
@@ -425,6 +440,7 @@ def css_rule(selector String, base String, s ui.Style) String {
     + size_css("width", s.width())
     + size_css("height", s.height())
     + look_css(s)
+    + wrap_css(s)
     + " }\n"
 }
 

@@ -91,7 +91,7 @@ def ui.paragraph(body String, style ui.Style) ui.Node
 
 - [x] **T105.1** — `Wrap` and `with_wrap` in the core; `text` stays one
   node; `ui.paragraph` as sugar; core assertions for the copies.
-- [ ] **T105.2** — The debug form and SVG painter render the wrap mode
+- [x] **T105.2** — The debug form and SVG painter render the wrap mode
   (a summary fragment for debug, a style attribute for SVG), so the
   corpus has a byte-stable leg.
 - [ ] **T105.3** — The Web backends map `Wrap` onto

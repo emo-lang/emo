@@ -791,6 +791,10 @@ def style_checks() {
     "and a layout copy keeps it")
   check(ui.paragraph("a b", ui.style()).style().wrap() == ui.Wrap.words,
     "a paragraph wraps between words")
+  check(contains(debug.brief(wrapped), "wrap=ellipsis"),
+    "the debug form names the wrap mode")
+  check(!contains(debug.brief(base), "wrap="),
+    "and an unwrapped style carries no wrap fragment")
 }
 
 // ---- The layout additions (step 101) --------------------------------
