@@ -126,3 +126,50 @@ def tooltip(target ui.Node, text String, style ui.Style) ui.Node {
     2.0).with_border(1.0).with_border_color(0xFF888888))
   return ui.overlay([target, tip], ui.style().with_align(ui.Align.start))
 }
+
+// A table: the header row, a rule, then the body rows; each row is a row
+// of cells, each cell a text. The header is bold and ruled off, and every
+// column is a `grow` cell so the table fills its width. A virtualized
+// table — one that renders only the rows in view — is the application's,
+// by handing `rows` just those; the core's viewport (step 101) is what it
+// scrolls in.
+def table(header Array[String], rows Array[Array[String]],
+          style ui.Style) ui.Node {
+  const out = ArrayBuilder.new()
+  out.push(table_row(header, true))
+  out.push(ui.column([separator(ui.style())], ui.style()))
+  for var r = 0; r < rows.length(); r = r + 1 {
+    out.push(table_row(rows[r], false))
+  }
+  return ui.column(out.to_array(), style)
+}
+
+def table_row(cells Array[String], head Bool) ui.Node {
+  const out = ArrayBuilder.new()
+  for var c = 0; c < cells.length(); c = c + 1 {
+    var s = ui.style().with_grow(true)
+    if head {
+      s = s.with_weight(ui.Weight.bold)
+    }
+    out.push(ui.text(cells[c], s))
+  }
+  return ui.row(out.to_array(), ui.style().with_gap(8.0))
+}
+
+// A dialog over a scrim: a dimming full-frame cell, then a framed column
+// with its title, its body and its buttons. The scrim is a filled spacer
+// under the panel, so the panel paints over it. The application decides
+// whether the dialog is in the tree at all — an open flag in its model.
+def dialog(title String, body ui.Node, buttons Array[ui.Node],
+           style ui.Style) ui.Node {
+  const scrim = ui.spacer(ui.style().with_grow(true).with_fill(0x00000060))
+  const title_line = ui.text(title, ui.style().with_weight(
+    ui.Weight.bold))
+  const panel = ui.column([
+    title_line,
+    body,
+    ui.row(buttons, ui.style().with_gap(6.0))
+  ], ui.style().with_padding(12.0).with_gap(8.0).with_fill(
+    0xFFFFFFFF).with_border(1.0).with_border_color(0xFF666666))
+  return ui.overlay([scrim, panel], style)
+}

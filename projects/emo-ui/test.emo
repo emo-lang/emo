@@ -891,6 +891,22 @@ def widget_checks() {
   check(contains(tip, "Overlay ") && contains(tip, "\"hover\"")
     && contains(tip, "\"tip\""),
     "a tooltip raises its text over the target")
+
+  const grid = debug.render(widgets.table(["a", "b"], [["1", "2"], ["3",
+    "4"]], ui.style()))
+  check(contains(grid, "\"a\"") && contains(grid, "\"4\""),
+    "a table shows its header and its body cells")
+  check(contains(grid, "weight=bold"),
+    "and the header is bold")
+
+  const dlg = debug.render(widgets.dialog("Sure?", ui.text("body",
+    ui.style()), [ui.button("ok", 5, ui.style())], ui.style()))
+  check(contains(dlg, "Overlay "), "a dialog is an overlay")
+  check(contains(dlg, "\"Sure?\"") && contains(dlg, "\"body\"")
+    && contains(dlg, "\"ok\" #5"),
+    "with a title, a body and its buttons")
+  check(contains(dlg, "fill=96"),
+    "and a scrim under the panel")
 }
 
 def effects_loop_checks() {
