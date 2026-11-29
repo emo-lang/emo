@@ -200,9 +200,54 @@ def measure(n ui.Node, avail_w Float64) Extent {
   if n.is(ui.Row) {
     return measure_row(n, s, fw, fh)
   }
+  if n.is(ui.Overlay) {
+    return measure_overlay(n, s, fw, fh, avail_w)
+  }
+  if n.is(ui.Split) {
+    return measure_split(n, s, fw, fh)
+  }
   const e = intrinsic(n)
   const w = if fw >= 0.0 { fw } else { e.w() }
   const h = if fh >= 0.0 { fh } else { e.h() }
+  return Extent.new(w: w, h: h)
+}
+
+def measure_overlay(n ui.Node, s ui.Style, fw Float64, fh Float64,
+                    avail_w Float64) Extent {
+  const pad = s.padding()
+  const kids = n.children()
+  var maxw = 0.0
+  var maxh = 0.0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], avail_w - pad * 2.0)
+    if e.w() > maxw {
+      maxw = e.w()
+    }
+    if e.h() > maxh {
+      maxh = e.h()
+    }
+  }
+  const w = if fw >= 0.0 { fw } else { maxw + pad * 2.0 }
+  const h = if fh >= 0.0 { fh } else { maxh + pad * 2.0 }
+  return Extent.new(w: w, h: h)
+}
+
+def measure_split(n ui.Node, s ui.Style, fw Float64, fh Float64) Extent {
+  const pad = s.padding()
+  const kids = n.children()
+  var aw = 0.0
+  var ah = 0.0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], 0.0 - 1.0)
+    if e.w() > aw {
+      aw = e.w()
+    }
+    if e.h() > ah {
+      ah = e.h()
+    }
+  }
+  const w = if fw >= 0.0 { fw } else { aw + pad * 2.0 }
+  const h = if fh >= 0.0 { fh } else { ah + pad * 2.0 }
   return Extent.new(w: w, h: h)
 }
 
@@ -260,10 +305,18 @@ def place(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
     return place_column(p, x, y, w, h, out)
   }
   if n.is(ui.Scroll) {
-    return place_column(p, x, y, w, h, out)
+    // A viewport: its content shifts by the offset and is clipped to the
+    // frame, so a scrolled list does not paint over its siblings (step 101).
+    return place_viewport(p, x, y, w, h, out)
   }
   if n.is(ui.Row) {
     return place_row(p, x, y, w, h, out)
+  }
+  if n.is(ui.Overlay) {
+    return place_overlay(p, x, y, w, h, out)
+  }
+  if n.is(ui.Split) {
+    return place_split(p, x, y, w, h, out)
   }
   const text = line_of(n)
   // A leaf takes a frame when it says something or carries an event: an
@@ -280,6 +333,71 @@ def place(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
 // A column's children stack downward inside its padding, one gap apart.
 // A child with `grow` takes an equal share of the height left over; the
 // last one takes the remainder so the box stays flush.
+def place_overlay(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
+                  out ArrayBuilder) ArrayBuilder {
+  const s = p.node().style()
+  const pad = s.padding()
+  const kids = p.kids()
+  for var i = 0; i < kids.length(); i = i + 1 {
+    place(kids[i], x + pad, y + pad, w - pad * 2.0, h - pad * 2.0, out)
+  }
+  return out
+}
+
+def place_split(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
+                out ArrayBuilder) ArrayBuilder {
+  const n = p.node()
+  if n.is(ui.Split) {
+    const s = n.style()
+    const pad = s.padding()
+    const kids = p.kids()
+    if kids.length() >= 2 {
+      const ix = x + pad
+      const iy = y + pad
+      const iw = w - pad * 2.0
+      const ih = h - pad * 2.0
+      if n.axis() == ui.SplitAxis.horizontal {
+        const first_w = iw * n.ratio()
+        place(kids[0], ix, iy, first_w, ih, out)
+        place(kids[1], ix + first_w, iy, iw - first_w, ih, out)
+      } else {
+        const first_h = ih * n.ratio()
+        place(kids[0], ix, iy, iw, first_h, out)
+        place(kids[1], ix, iy + first_h, iw, ih - first_h, out)
+      }
+    }
+  }
+  return out
+}
+
+def place_viewport(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
+                   out ArrayBuilder) ArrayBuilder {
+  const n = p.node()
+  if n.is(ui.Scroll) {
+    var dx = 0.0
+    var dy = 0.0
+    case n.offset() {
+      (R.ok, d) then {
+        const (ox, oy) = d
+        dx = ox
+        dy = oy
+      }
+      (R.error, _) then { }
+    }
+    const inner = place_column(p, x - dx, y - dy, w, h, ArrayBuilder.new())
+    const fs = inner.to_array()
+    for var i = 0; i < fs.length(); i = i + 1 {
+      const fr = fs[i]
+      const d = fr.draw()
+      if d.y() + d.h() > y && d.y() < y + h && d.x() + d.w() > x
+        && d.x() < x + w {
+        out.push(fr)
+      }
+    }
+  }
+  return out
+}
+
 def place_column(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
                  out ArrayBuilder) ArrayBuilder {
   const n = p.node()
