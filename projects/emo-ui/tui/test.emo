@@ -219,7 +219,7 @@ def c_subs(reg ui.Registry, m CModel) Array[ui.Sub] {
 }
 
 def clock_run_check() {
-  const clock = ui.ManualClock.new()
+  const clock = ui.ManualEffects.new()
   const be = ui_tui.backend(width: 10, height: 3, input: ui_tui.steps([]))
   ui.run_subs(c_view, c_update, c_subs, CModel.new(count: 0), be, clock)
   check(clock.count() == 1, "the terminal schedules the model's set")

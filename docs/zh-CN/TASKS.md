@@ -2743,8 +2743,8 @@ M45 证明了一个应用能在每个后端渲染。M46 让这个表面真正能
 **前置：** steps 99–103。
 **完成标准：** 窗口是可读的 `ui.Window`(宽、高、scale)，由后端经 `Screen` 提供;resize 作为 `Effects` 订阅进入同一个 sink;`Scroll` 的偏移归模型，滚轮按它自己的 tag 送达，Web 后端不再自己滚动;一个步进的语料在解释器与全部五个编译 target 上逐字节一致地重排与滚动。
 
-- [ ] **T104.1** — `ui.Window`、`Screen` 接口与 debug 后端自己的窗口;`ManualScreen` 与核心断言。
-- [ ] **T104.2** — `Clock` → `Effects` 改名，`on_resize` 作为一种 kind;`ManualClock` → `ManualEffects`;每个后端同步更新。
+- [x] **T104.1** — `ui.Window`、`Screen` 接口与 debug 后端自己的窗口;`ManualScreen` 与核心断言。
+- [x] **T104.2** — `Clock` → `Effects` 改名，`on_resize` 作为一种 kind;`ManualClock` → `ManualEffects`;每个后端同步更新。
 - [ ] **T104.3** — Web 后端经 `dom_viewport`/`devicePixelRatio` 送达 resize 与 scale;存根页面步进两者。
 - [ ] **T104.4** — `Scroll` 的事件 tag 与滚轮到 tag 的送达。
 - [ ] **T104.5** — Web 视口按模型的偏移绘制，而不是自己滚动;浏览器金标随之更新。

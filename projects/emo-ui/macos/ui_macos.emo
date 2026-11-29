@@ -392,11 +392,13 @@ class UiClock {
         ui.SubKind.once then { ui_clock_after(s.tag(), s.ms()) }
         ui.SubKind.frame then { ui_clock_frame(s.tag()) }
         ui.SubKind.channel then { }
+        // The window's own resize delivers the tag (T104.6).
+        ui.SubKind.resize then { }
       }
     }
   }
 }
 
-def clock() ui.Clock {
+def clock() ui.Effects {
   return UiClock.new()
 }

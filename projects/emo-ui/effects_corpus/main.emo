@@ -89,13 +89,13 @@ def subs(reg ui.Registry, m Model) Array[ui.Sub] {
   return out.to_array()
 }
 
-def show(clock ui.ManualClock) {
+def show(clock ui.ManualEffects) {
   println("subs ${clock.count()} ${tags_text(clock.tags())}")
 }
 
 def main() {
   const be = ui.debug.Debug.new()
-  const clock = ui.ManualClock.new()
+  const clock = ui.ManualEffects.new()
   ui.run_subs(view, update, subs, Model.new(count: 0, boosts: 0, frames: 0),
     be, clock)
   show(clock)

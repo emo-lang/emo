@@ -108,10 +108,10 @@ class ManualScreen {
 
 ## Tasks
 
-- [ ] **T104.1** — `ui.Window`, the `Screen` interface and the debug
+- [x] **T104.1** — `ui.Window`, the `Screen` interface and the debug
   backend's own window; a `ManualScreen`; core assertions for the value,
   the manual resize and the debug backend's facts.
-- [ ] **T104.2** — The `Clock` → `Effects` rename with `on_resize` as a
+- [x] **T104.2** — The `Clock` → `Effects` rename with `on_resize` as a
   kind; `ManualClock` → `ManualEffects`; `run_subs`/`run_subs_raw`
   unchanged in surface, every backend updated mechanically.
 - [ ] **T104.3** — The Web backends listen for resize and scale and
