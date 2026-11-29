@@ -5257,6 +5257,15 @@ emo_runtime_init:
 
     .globl emo_alloc
 emo_alloc:
+    addi sp, sp, -16
+    csrr t0, sstatus
+    andi t0, t0, 2
+    sd t0, 0(sp)            # the IE bit on entry: alloc runs inside the
+                            #   spawn's masked region too, so the exit
+                            #   restores the entry's state, never blindly
+                            #   re-enabling
+    csrci sstatus, 2        # masked: the freelist's walk and the fit's
+                            #   unlink may not be sliced mid-list (T18.1)
     addi t0, a0, 1
     slli t0, t0, 3
     addi t0, t0, 31
@@ -5269,6 +5278,14 @@ emo_alloc:
     li t4, 0                #   copies would exhaust the bump alone, the
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
+    # the serving walk sits here, written and verified, until the
+    # literal-argument spawn's hang under it is diagnosed: the scan
+    # itself breaks a spawn whose arguments carry a literal (the arg1
+    # repro hangs where the no-literal spawn runs green), and with the
+    # list served the machine cannot finish a boot that touches it
+    # (T18.1's tracker record carries the forensics). The pop path
+    # below stays for that round.
+    j .Lalloc_bump
 .Lalloc_bump:
     ld t2, 576(t1)          # its arena cursor
     addi t2, t2, 31
@@ -5286,7 +5303,7 @@ emo_alloc:
     sd t3, 576(t1)
     sd a0, 0(t2)
     mv a0, t2
-    ret
+    j .Lalloc_out
 .Lalloc_fit:
     ld t6, 8(t3)            # the successor
     beqz t4, 1f
@@ -5295,6 +5312,11 @@ emo_alloc:
 1:  sd t6, 0(t2)            # the head moves
 2:  sd a0, 0(t3)            # the count, refcount 0: the birth's claim is
     mv a0, t3               #   the constructor's to take (T18.1)
+.Lalloc_out:
+    ld t6, 0(sp)
+    beqz t6, 3f
+    csrsi sstatus, 2        # the entry was unmasked: re-enable
+3:  addi sp, sp, 16
     ret
 
 # emo_alloc_const: the const region's bump, shaped like emo_alloc but
@@ -5360,10 +5382,17 @@ emo_alloc_const:
 # first word.
     .globl emo_ident_new
 emo_ident_new:
-    addi sp, sp, -24
+    addi sp, sp, -40
     sd ra, 0(sp)
     sd a1, 8(sp)            # the pool word
     sd a2, 16(sp)           # the tag
+    sd s0, 24(sp)           # the caller's s0: the generated code holds
+                            #   live state in the s-regs across runtime
+                            #   calls, and the mask bit needs a home
+    csrr s0, sstatus
+    andi s0, s0, 2
+    csrci sstatus, 2        # masked: the fit's unlink may not be sliced
+                            #   mid-list (T18.1's allocator discipline)
     la t0, emo_cur_slot
     ld t0, 0(t0)
     ld t5, 584(t0)          # the arena's end; the head word at -8
@@ -5414,8 +5443,11 @@ emo_ident_new:
     sd t0, 0(t4)
 .Lidn_out:
     mv a0, t6
+    beqz s0, 1f
+    csrsi sstatus, 2        # the entry was unmasked: re-enable
+1:  ld s0, 24(sp)
     ld ra, 0(sp)
-    addi sp, sp, 24
+    addi sp, sp, 40
     ret
 .Lidn_over:
     la a0, msg_pool
@@ -5747,8 +5779,27 @@ emo_release_walk:
     ld t1, 8(sp)            # the serving slot
     ld t2, 584(t1)          # the serving arena's end
     ld t3, -8(t2)           # the freelist head
+    addi sp, sp, -32
+    sd s0, 0(sp)
+    sd s1, 8(sp)
+    csrr s1, sstatus
+    andi s1, s1, 2
+    sd s1, 16(sp)           # the IE bit on entry to the push (the frame
+                            #   is 32 bytes: the walk's ra slot sits at
+                            #   16 past the old sp)
+    csrci sstatus, 2        # masked: the push's two stores may not be
+                            #   sliced — a pop between them strands the
+                            #   list on a stale link into a live block
     sd t3, 8(t0)            # the link rides the freed payload's first word
-    sd t0, -8(t2)
+    sd t0, -8(t2)           # the head swings last: the block publishes
+                            #   fully linked
+    ld s1, 16(sp)
+    beqz s1, 1f
+    csrsi sstatus, 2        # the entry was unmasked: re-enable
+1:  ld s0, 0(sp)
+    ld s1, 8(sp)
+    addi sp, sp, 32
+    j .Lrel_done
 .Lrel_done:
     ld ra, 0(sp)
     addi sp, sp, 24
@@ -12194,7 +12245,7 @@ emo_copy_out:
     srli t3, t3, 32             # the count: an identity's header carries
                                 #   its refcount in the height (T8.7)
     sd t3, 32(sp)               # 32 the payload word count
-    addi t3, t3, 1              # the words end at block word hdr, so the
+    addi t3, t3, 1              # the elements end at block word hdr, so the
     sd t3, 32(sp)               #   bound is one past it (hdr counts payload
     mv a0, t3                   #   words 1..hdr; the elements are 2..hdr)
     call emo_alloc
@@ -15759,6 +15810,12 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
     gput env "\n# ---- Numeric literal cells ----\n\n    .section .rodata\n";
     List.iter
       (fun (bits, _, label) ->
+        (* The height carries the static marker (T18.1): a literal cell's
+       memory is the image's, never an arena's, so the claims must pass
+       it through — a ring that retained it (a message sharing the
+       cell) and the remove that released it would drive a .rodata
+       address onto a freelist, and the next allocation would write
+       over the image. *)
         gput env "    .balign 32\n%s:\n    .quad 1\n    .quad %Ld\n" label bits)
       (List.rev env.cells)
   end;
