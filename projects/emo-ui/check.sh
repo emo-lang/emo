@@ -381,6 +381,43 @@ for t in ocaml c typescript wasm beam; do
     "the effects' bytes on $t are the interpreter's"
 done
 
+# --- the style corpus: one look, every target (step 100) -----------------
+#
+# A tree that sets every look field prints through the debug backend, and
+# `debug.brief` appends only what is set: the first leaf is the pre-step-100
+# shape, the rest carry the fragment. The bytes are the interpreter's on
+# every target, so a colour that prints differently — or a fragment that
+# leaks onto an unstyled leaf — fails here.
+
+SC=$PWD/style_corpus
+SCG=$PWD/.emo-build/check/style
+mkdir -p "$SCG"
+
+( cd "$SC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$SCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the style corpus runs on the interpreter" "$rc"
+expect_same_file "$SC/expected.txt" "$SCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$SCG/$t"
+  ( cd "$SC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$SCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the style corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$SCG/$t/out" >"$SCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$SCG/$t/out.ts" >"$SCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$SCG/$t/out.wasm" \
+                  >"$SCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$SCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$SCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the style corpus exits 0 on $t" "$rc"
+  expect_same_file "$SC/expected.txt" "$SCG/$t.txt" \
+    "the style's bytes on $t are the interpreter's"
+done
+
 # --- the diff's two refusals --------------------------------------------
 #
 # Both are raises — an uncaught exception ends the program — so each is
