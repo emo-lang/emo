@@ -98,6 +98,29 @@ def mapping_checks() {
   check(at(root_ds, "margin") == "0", "and carries no page margin")
   check(at(root_ds, "font-family") == "system-ui, sans-serif",
     "and the Web backends' font")
+
+  const inked = plain.with_color(0xFF3366CC)
+  check(at(css.declarations("text", inked), "color")
+    == "rgba(51, 102, 204, 255)", "an ink is the packed word as rgba")
+  const filled = plain.with_fill(0xFFEEEEEE)
+  check(at(css.declarations("column", filled), "background-color")
+    == "rgba(238, 238, 238, 255)", "a fill is the background colour")
+  const typed = plain.with_font("Inter").with_size(14.0).with_weight(
+    ui.Weight.bold)
+  check(at(css.declarations("text", typed), "font-family") == "Inter",
+    "a font family is emitted")
+  check(at(css.declarations("text", typed), "font-size") == "14.0px",
+    "a size is emitted in pixels")
+  check(at(css.declarations("text", typed), "font-weight") == "bold",
+    "a bold weight is emitted")
+  check(!has(css.declarations("text", plain), "font-weight"),
+    "a regular weight emits nothing")
+  const framed = plain.with_border(1.0).with_border_color(0xFF888888)
+  check(at(css.declarations("column", framed), "border")
+    == "1.0px solid rgba(136, 136, 136, 255)",
+    "a border is width, style and colour")
+  check(!has(css.declarations("column", plain), "color"),
+    "an unstyled node emits no ink")
 }
 
 mapping_checks()

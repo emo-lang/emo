@@ -60,6 +60,19 @@ def stylesheet_checks() {
       ui.text("a", plain),
       ui.text("b", plain)
     ], plain)))
+
+  const lit = plain.with_color(0xFF3366CC).with_fill(0xFFEEEEEE).with_font(
+    "Inter").with_size(14.0).with_weight(ui.Weight.bold).with_border(1.0)
+  same("* { box-sizing: border-box; }\n"
+    + "body { margin: 0; font-family: system-ui, sans-serif; }\n"
+    + ".e0 { display: inline; padding: 0.0px; gap: 0.0px;"
+    + " align-items: flex-start; flex-grow: 0;"
+    + " color: rgba(51, 102, 204, 255);"
+    + " background-color: rgba(238, 238, 238, 255);"
+    + " font-family: Inter; font-size: 14.0px; font-weight: bold;"
+    + " border: 1.0px solid currentColor; }\n",
+    "the look follows the layout in ink, fill, type and border order",
+    ui_ssr.stylesheet(ui.text("x", lit)))
 }
 
 // ---- one assertion per node kind's markup ----------------------------
