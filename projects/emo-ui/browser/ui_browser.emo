@@ -47,6 +47,7 @@ def has(ds Array[(String, String)], name String) Bool {
 // containers. A leaf's element holds its text and nothing below it.
 def carries(n ui.Node) Bool {
   return n.is(ui.Column) || n.is(ui.Row) || n.is(ui.Scroll)
+    || n.is(ui.Overlay) || n.is(ui.Split)
 }
 
 // The backing store's size, from the style's `(R, Float64)` slot. A
@@ -345,6 +346,17 @@ class Dom {
     if n.is(ui.Scroll) {
       return "scroll"
     }
+    if n.is(ui.Overlay) {
+      return "overlay"
+    }
+    if n.is(ui.Split) {
+      // The two split kinds differ only by their axis; the CSS base rule
+      // is the one place the direction lives (step 101).
+      if n.axis() == ui.SplitAxis.horizontal {
+        return "split-h"
+      }
+      return "split-v"
+    }
     if n.is(ui.Canvas) {
       return "canvas"
     }
@@ -458,10 +470,26 @@ class Dom {
     if carries(n) {
       const kids = n.children()
       for var i = 0; i < kids.length(); i = i + 1 {
-        emo.dom_append(h, self.build(kids[i]))
+        const kh = self.build(kids[i])
+        if n.is(ui.Split) {
+          self.split_basis(kh, n.ratio(), i)
+        }
+        emo.dom_append(h, kh)
       }
     }
     return h
+  }
+
+  // A split's two children take the ratio's share and the rest as their
+  // flex basis, so the browser's own flex engine divides the axis (step
+  // 101). The first child gets the ratio, the second the remainder.
+  def split_basis(kh Int64, ratio Float64, i Int64) {
+    var share = ratio
+    if i > 0 {
+      share = 1.0 - ratio
+    }
+    emo.dom_set_style(kh, "flex-basis", (share * 100.0).to_string() + "%")
+    emo.dom_set_style(kh, "flex-shrink", "0")
   }
 
   // The element a node is: a span for a text, the control itself for a

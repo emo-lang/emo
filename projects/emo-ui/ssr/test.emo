@@ -73,6 +73,24 @@ def stylesheet_checks() {
     + " border: 1.0px solid currentColor; }\n",
     "the look follows the layout in ink, fill, type and border order",
     ui_ssr.stylesheet(ui.text("x", lit)))
+
+  // An overlay and a split (step 101): the overlay is a grid of shared
+  // cells; a split is a flex row whose two children carry the ratio as
+  // their basis.
+  same("<div class=\"e0\"><span class=\"e1\">a</span>"
+    + "<span class=\"e1\">b</span></div>",
+    "an overlay is a shared-cell container",
+    ui_ssr.fragment(ui.overlay([
+      ui.text("a", plain),
+      ui.text("b", plain)
+    ], plain)))
+  same("<div class=\"e0\"><div style=\"flex-basis: 25.0%; flex-shrink: 0;\">"
+    + "<span class=\"e1\">l</span></div>"
+    + "<div style=\"flex-basis: 75.0%; flex-shrink: 0;\">"
+    + "<span class=\"e1\">r</span></div></div>",
+    "a split gives its two children the ratio's basis",
+    ui_ssr.fragment(ui.split(ui.text("l", plain), ui.text("r", plain),
+      0.25, ui.SplitAxis.horizontal, 0 - 1, plain)))
 }
 
 // ---- one assertion per node kind's markup ----------------------------

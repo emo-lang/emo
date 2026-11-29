@@ -108,6 +108,22 @@ def declarations(kind String, s ui.Style) Array[(String, String)] {
     out.push(("flex-direction", "column"))
     out.push(("overflow", "auto"))
   }
+  // An overlay stacks its children in one grid cell: every child sits at
+  // the same origin, so the later ones paint over the earlier (step 101).
+  if kind == "overlay" {
+    out.push(("display", "grid"))
+    out.push(("grid-template-areas", "\"overlay\""))
+  }
+  // A split is two children on one axis; the SSR rule gives the shares
+  // their basis, and here the flex direction is the axis (step 101).
+  if kind == "split-h" {
+    out.push(("display", "flex"))
+    out.push(("flex-direction", "row"))
+  }
+  if kind == "split-v" {
+    out.push(("display", "flex"))
+    out.push(("flex-direction", "column"))
+  }
   if kind == "text" {
     out.push(("display", "inline"))
   }

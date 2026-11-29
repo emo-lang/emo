@@ -383,6 +383,15 @@ def base_css(kind String) String {
   if kind == "scroll" {
     return "display: flex; flex-direction: column; overflow: auto;"
   }
+  if kind == "overlay" {
+    return "display: grid; grid-template-areas: \"overlay\";"
+  }
+  if kind == "split-h" {
+    return "display: flex; flex-direction: row;"
+  }
+  if kind == "split-v" {
+    return "display: flex; flex-direction: column;"
+  }
   if kind == "form" {
     return "display: flex; flex-direction: column;"
   }
@@ -545,6 +554,28 @@ def container(sheet Sheet, kind String, style ui.Style,
     + render_kids(sheet, kids) + "</div>"
 }
 
+// A split's two children take the ratio's share and the rest as an inline
+// flex basis, so the browser's own flex engine divides the axis; the first
+// child gets the ratio, the second the remainder (step 101).
+def split_html(sheet Sheet, kind String, n ui.Node) String {
+  if n.is(ui.Split) {
+    const kids = n.children()
+    if kids.length() >= 2 {
+      const first = (n.ratio() * 100.0).to_string() + "%"
+      const second = ((1.0 - n.ratio()) * 100.0).to_string() + "%"
+      return "<div" + class_attr(sheet, kind, n.style()) + ">"
+        + basis_wrap(sheet, kids[0], first)
+        + basis_wrap(sheet, kids[1], second) + "</div>"
+    }
+  }
+  return container(sheet, kind, n.style(), n.children())
+}
+
+def basis_wrap(sheet Sheet, n ui.Node, share String) String {
+  return "<div style=\"flex-basis: " + share
+    + "; flex-shrink: 0;\">" + render_at(sheet, n) + "</div>"
+}
+
 // The walk is pre-order: a node interns its own class before its
 // children, so the class numbers follow document order from the root
 // down. Every entry point walks the same way, which is what lets
@@ -592,6 +623,15 @@ def render_at(sheet Sheet, n ui.Node) String {
   }
   if n.is(ui.Scroll) {
     return container(sheet, "scroll", n.style(), n.children())
+  }
+  if n.is(ui.Overlay) {
+    return container(sheet, "overlay", n.style(), n.children())
+  }
+  if n.is(ui.Split) {
+    if n.axis() == ui.SplitAxis.horizontal {
+      return split_html(sheet, "split-h", n)
+    }
+    return split_html(sheet, "split-v", n)
   }
   if n.is(ui.Canvas) {
     const painter = SvgPainter.new()

@@ -121,6 +121,13 @@ def mapping_checks() {
     "a border is width, style and colour")
   check(!has(css.declarations("column", plain), "color"),
     "an unstyled node emits no ink")
+
+  check(at(css.declarations("overlay", plain), "display") == "grid",
+    "an overlay is a grid, so its children share one cell")
+  check(at(css.declarations("split-h", plain), "flex-direction") == "row",
+    "a horizontal split is a row")
+  check(at(css.declarations("split-v", plain), "flex-direction") == "column",
+    "a vertical split is a column")
 }
 
 mapping_checks()
