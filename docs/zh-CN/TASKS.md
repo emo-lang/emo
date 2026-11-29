@@ -64,6 +64,7 @@
 | M43 — GC 堆的 riscv64 宿主 | 91 | 金属加入堆的宿主环：镜像在自己的 `.bss` 里给收集器授予一个区域(一 MiB arena、绑定表、根表、slide 暂存)，二十四扇门落成随程序编译的运行时助手，`Ref` 以 kind 12、金属的 Map 以 kind 13 加入 tagged 值模型(运行时引用计数之下的 identity kind，归零的释放从根表摘链)，hash 孪生以来本宿主背负的 raise 缺口就此关上(`Raise` 降为 `emo_raise`，异常值按 `c` 宿主的方式渲染)，模块级 `var` 也就位(静态内存里的格、序言初始化)，`gc` 包自己的几何骑进镜像;demo 的 24 行金测在解释器、`c` 宿主与金属上逐字节一致——三 boot 稳定，经 EmoOS 内核与直跑皆然——调试轮的六面墙记录在 `CHECK.md`(序言的双重入池、Map 只落一半的 +8 平移、slide 的裸数组对、前向表的分裂键形状、只拷 `next` 的 rehash、不圆整的 arena 游标)，金测腿骑 `@emo_os` 的 `gc_metal` 组(`CHECK.md`、`docs/gc-heap.md`、`plan/step-91-riscv64-gc-host.md`)。 |
 | M44 — shell 的日用表面 | 92–95 | `emosh` 在已有的 `os`+`bufio` 面上长成日常驱动的 shell：脚本文件与 `-c` 调用及位置参数、花括号 `${…}` 形态、stderr 重定向与裸写 glob;基于 `os.waitpid_nohang` 的 `&` 后台作业——每个作业一个进程组、作业表、`jobs`/`fg`/`bg`/`wait`/`kill` 与 `$!`/`$$`;Emo 自己的控制流——大括号复合命令、`const`/`var`、带函数表的 `def`、break/continue/return 信号;以及写在 `os` 终端层之上的 Emo 行编辑器——raw 模式、1000 行历史、Tab 补全。全部 fixture 在 ocaml 与 c 两个 target 上逐字节一致(`CHECK.md`、`docs/emosh-guide.md`、`plan/step-92-emosh-everyday.md`、`plan/step-93-emosh-jobs.md`、`plan/step-94-emosh-control-flow.md`、`plan/step-95-emosh-line-editor.md`)。 |
 | M45 — EmoUI v2：可交互的绘制表面 | 96–103 | EmoUI 从一个表单框架长成能承载复杂、长时间运行的 GUI 的框架：每个后端都会绘制的数据式画布(`scene` + `ui.canvas`，即共享的矢量画布契约);带局部坐标的指针(悬停、拖拽、滚轮)，随后是核心 focus 模型;让定时器、动画帧与实时数据通道能进入纯循环的 effects/subscriptions;`Style` 里的颜色、排版、边框与文本测量;叠加布局、滚动视口与可拖分割;以及真实应用所需的控件词汇(标签页、下拉、虚拟化表格、对话框、菜单、tooltip)。里程碑的验收是一个应用——带平移、缩放、十字线与实时行情的 K 线图——由每个后端渲染，文本腿逐字节一致，每个光栅后端各自的金标摘要固定(`plan/step-96-scene-canvas.md`、`plan/step-97-pointer.md`)。 |
+| M46 — EmoUI v3：可生产表面 | 104–106 | 让 EmoUI 已被证明的表面真正能干实事，分三步，不改语言：窗口是可读的 `ui.Window`(宽、高、scale)，由后端经 `Screen` 提供，resize 作为 `Effects` 订阅进入同一个 sink(`Clock` 改名);`Scroll` 的偏移只有一个归属——模型，Web 后端不再自己滚动;文本按每个后端自己执行的 `Style` 值换行与省略，`ui.text_width` 仍只作为文档化的估算;`Theme` 值在 `view` 中合并一次，`radius`/`opacity`/`visible`/`float` 是 `Style` 属性，于是调色板说一次，显式定位是样式而非节点。文本腿在解释器与全部五个编译 target 上逐字节一致，每个光栅后端固定自己的金标。明确不做：多行编辑、选择、剪贴板与输入法;右键菜单、无障碍、打包、Windows 与移动端;以及语言级事项(checked `Block`、事件级错误隔离、两个事件循环、targeted refresh、虚拟化列表)(`plan/step-104-window-and-viewport.md` 至 `plan/step-106-theme-and-placement.md`)。 |
 
 ## 设计闸门
 
@@ -2730,3 +2731,46 @@ EmoUI 已经证明一棵控件树能在所有后端渲染，但它从未被要�
 - [x] **T103.2** — 语料：chart 的 debug 形式与 SVG 在解释器与五个 target 上固定，拖拽、滚轮、十字光标与 tick 各自步进，金标接进闸门。
 - [x] **T103.3** — 后端入口：一个 `apps/chart` 包带服务端渲染、终端与浏览器入口，以及构建它们的闸门。
 - [x] **T103.4** — 文档与追踪：`docs/ui.md` 及其中文镜像、计划与任务追踪、里程碑收尾，以及 `CHECK.md` 的记录。
+
+## M46 — EmoUI v3：可生产表面
+
+**已规划(2026-11-29)——steps 104–106。**
+
+M45 证明了一个应用能在每个后端渲染。M46 让这个表面真正能干它该干的活：窗口成为一个值，长时间运行的应用据此重排;视口的偏移只有一个归属;文本按布局换行与省略，而不是永远一行;主题说一次，而不是穿过每个 `Style`。三步都是纯 Emo 与后端工作，不改语言，可以按序落地。M46 明确不做的：多行编辑、选择、剪贴板与输入法(编辑表面)，右键菜单，无障碍，打包，Windows 与移动端，以及评估记录里的语言级事项(checked `Block`、事件级错误隔离、两个事件循环、targeted refresh、虚拟化列表)。这些留给后续里程碑，写在这里是为了让"缺席"是一个决定，而不是遗漏。
+
+### Step 104 — 窗口事实与视口滚动 · `plan/step-104-window-and-viewport.md`
+
+**前置：** steps 99–103。
+**完成标准：** 窗口是可读的 `ui.Window`(宽、高、scale)，由后端经 `Screen` 提供;resize 作为 `Effects` 订阅进入同一个 sink;`Scroll` 的偏移归模型，滚轮按它自己的 tag 送达，Web 后端不再自己滚动;一个步进的语料在解释器与全部五个编译 target 上逐字节一致地重排与滚动。
+
+- [ ] **T104.1** — `ui.Window`、`Screen` 接口与 `mount` 的第四个参数;`ManualScreen` 与核心断言。
+- [ ] **T104.2** — `Clock` → `Effects` 改名，`on_resize` 作为一种 kind;`ManualClock` → `ManualEffects`;每个后端同步更新。
+- [ ] **T104.3** — Web 后端经 `dom_viewport`/`devicePixelRatio` 送达 resize 与 scale;存根页面步进两者。
+- [ ] **T104.4** — `Scroll` 的事件 tag 与滚轮到 tag 的送达。
+- [ ] **T104.5** — Web 视口按模型的偏移绘制，而不是自己滚动;浏览器金标随之更新。
+- [ ] **T104.6** — AppKit、GTK、帧缓冲与 Wayland 送达同样的 resize 与滚动。
+- [ ] **T104.7** — 窗口/视口语料、文档、追踪与 `CHECK.md` 的记录。
+
+### Step 105 — 文本布局：换行、省略与多行显示 · `plan/step-105-text-layout.md`
+
+**前置：** steps 100 与 104。
+**完成标准：** `Wrap`(`no_wrap`/`words`/`ellipsis`)是每个后端用自己的布局执行的 `Style` 值;段落与带省略号的说明在每个后端都能渲染;`no_wrap` 让所有既有金标逐字节不变;多行编辑明确不在范围内。
+
+- [ ] **T105.1** — `Wrap`、`with_wrap` 与作为糖的 `ui.paragraph`。
+- [ ] **T105.2** — debug 形式与 SVG painter 渲染该模式。
+- [ ] **T105.3** — Web 后端把该模式映射到 CSS;`css.emo` 的测试增加。
+- [ ] **T105.4** — 终端的贪心换行与裁剪省略，配一个脚本金标。
+- [ ] **T105.5** — AppKit、GTK 与帧缓冲原生换行。
+- [ ] **T105.6** — 文本语料、文档、追踪与 `CHECK.md`。
+
+### Step 106 — 主题与定位样式 · `plan/step-106-theme-and-placement.md`
+
+**前置：** step 105。
+**完成标准：** `Theme` 值在 `view` 中合并一次，后端无需改动;`radius`/`opacity`/`visible`/`float` 是 `Style` 属性，每个后端绘制或摆放;隐藏节点在 patch 中保持身份;主题与定位语料在解释器与全部五个编译 target 上固定。
+
+- [ ] **T106.1** — `Theme`、它的五个 role 与 `theme_light`/`theme_dark`。
+- [ ] **T106.2** — `ui.with_theme` 的一次前序遍历解析。
+- [ ] **T106.3** — `with_radius`/`with_opacity`/`with_visible` 与 CSS 映射。
+- [ ] **T106.4** — `with_float(x, y)` 与每个后端的摆放。
+- [ ] **T106.5** — 主题与定位语料，接进闸门。
+- [ ] **T106.6** — 文档、追踪、里程碑收尾与 `CHECK.md`。

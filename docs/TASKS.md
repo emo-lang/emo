@@ -72,6 +72,7 @@ holds its full goal, scope, and acceptance details. This file is the tracker.
 | M43 — The GC heap's riscv64 host | 91 | The metal joins the heap's hosts: the image grants the collector a region in its `.bss` (the mebibyte arena, the binding table, the root table, the slide's stage), the twenty-four doors land as runtime helpers compiled beside the program, `Ref` joins the tagged value model as kind 12 and the metal's `Map` as kind 13 (identity kinds under the runtime's reference counting, a zero release unlinking the root table), the raise gap this host carried since the hash twin closes (`Raise` lowers to `emo_raise`, the exception value rendering the `c` host's way), and module-level `var`s lower (cells in static memory, the prologue initializing) so the `gc` package's own geometry rides the image; the demo's 24 gold lines answer byte-for-byte on the interpreter, the `c` host and the metal — three boots stable, through the EmoOS kernel and direct — with the debug round's six walls named in `CHECK.md` (the prologue's double pool, the Map's half-taken +8 shift, the slide's raw pairs, the forwarding map's split key shapes, the rehash that copied only `next`, the unrounded arena cursor) and the gold leg riding `@emo_os`'s `gc_metal` group (`CHECK.md`, `docs/gc-heap.md`, `plan/step-91-riscv64-gc-host.md`). |
 | M44 — The shell's daily surface | 92–95 | `emosh` grows into a daily driver on the `os`+`bufio` face it already rides: the script-file and `-c` invocation with the positional parameters, the braced `${…}` forms, the stderr redirections, and the bare glob; `&` background jobs over `os.waitpid_nohang` — one process group per job, the job table, `jobs`/`fg`/`bg`/`wait`/`kill`, `$!` and `$$`; Emo's own control flow — brace compounds, `const`/`var`, `def` with its function table, and the break/continue/return signal; and an in-Emo line editor over the `os` terminal tier — raw mode, the 1000-line history, and Tab completion. Every fixture runs byte-identically on the ocaml and c targets (`CHECK.md`, `docs/emosh-guide.md`, `plan/step-92-emosh-everyday.md`, `plan/step-93-emosh-jobs.md`, `plan/step-94-emosh-control-flow.md`, `plan/step-95-emosh-line-editor.md`). |
 | M45 — EmoUI v2: the interactive surface | 96–103 | EmoUI grows from a form framework into one that can carry a complex, long-running GUI: a data drawing surface every backend paints (`scene` + `ui.canvas`, the shared vector-canvas contract); a pointer with local coordinates, hover, drag and wheel, then a core focus model; effects and subscriptions so timers, animation frames and a live data channel reach the pure loop; colour, typography, borders and text measurement in `Style`; overlay layout, scroll viewports and split panes; and the widget vocabulary a real application is made of (tabs, dropdowns, virtualized tables, dialogs, menus, tooltips). The milestone's proof is one application — a candlestick chart with pan, zoom, crosshair and a live feed — rendered by every backend, with the text legs byte-identical and each raster backend's own digest pinned (`plan/step-96-scene-canvas.md`, `plan/step-97-pointer.md`). |
+| M46 — EmoUI v3: the production surface | 104–106 | EmoUI's proved surface becomes usable for real work, in three steps with no language change: the window is a readable `ui.Window` (width, height, scale) a backend supplies through `Screen`, and resize is an `Effects` subscription delivered into the same sink (`Clock` renamed), while a `Scroll`'s offset has one owner — the model — and the Web backends stop scrolling themselves; text wraps and ellipsizes as a `Style` value each backend performs, with `ui.text_width` kept as the documented estimate; and a `Theme` value is merged once in `view` with `radius`/`opacity`/`visible`/`float` as `Style` properties, so a palette is said once and explicit placement is a style rather than a node. The text legs are byte-identical on the interpreter and all five compiled targets and each raster backend pins its own. Deliberately out: multi-line editing, selection, the clipboard and input methods; context menus, accessibility, packaging, Windows and mobile; and the language-level items (checked `Block`, event-level error isolation, the two-event-loop question, targeted refresh, virtualized lists) (`plan/step-104-window-and-viewport.md` through `plan/step-106-theme-and-placement.md`). |
 
 ## Design gates
 
@@ -5671,3 +5672,79 @@ backend entry builds and runs.
       builds them.
 - [x] **T103.4** — Docs and trackers: `docs/ui.md` and its zh mirror, the
       plan and task trackers, the milestone close, and `CHECK.md`'s record.
+
+## M46 — EmoUI v3: the production surface
+
+**Planned (2026-11-29) — steps 104–106.**
+
+M45 proved one application renders on every backend. M46 makes that
+surface usable for the work it is meant for: the window becomes a value a
+long-running application reflows on, a viewport's offset has one owner,
+text wraps and ellipsizes as layout instead of one unwrapped line, and a
+theme is said once instead of threaded through every `Style`. The three
+steps are pure Emo and backend work with no language change, so they can
+land in order. What M46 deliberately does not carry: multi-line editing,
+selection, the clipboard and input methods (the editing surface), context
+menus, accessibility, packaging, Windows and mobile, and the
+language-level items the assessment names (a checked `Block`, event-level
+error isolation, the two-event-loop question, targeted refresh,
+virtualized lists). Those are later milestones, named here so their
+absence is a decision, not an oversight.
+
+### Step 104 — Window facts and viewport scrolling · `plan/step-104-window-and-viewport.md`
+
+**Prereq:** steps 99–103.
+**Done when:** the window is a readable `ui.Window` (width, height,
+scale) a backend supplies through `Screen`; a resize arrives as an
+`Effects` subscription into the same sink; a `Scroll`'s offset is the
+model's, with a wheel delivered on its own tag and the Web backends no
+longer scrolling themselves; and a stepped corpus reflows and scrolls
+byte-identically on the interpreter and all five compiled targets.
+
+- [ ] **T104.1** — `ui.Window`, the `Screen` interface and `mount`'s
+      fourth parameter; a `ManualScreen` and core assertions.
+- [ ] **T104.2** — The `Clock` → `Effects` rename with `on_resize` as a
+      kind; `ManualClock` → `ManualEffects`; every backend updated.
+- [ ] **T104.3** — The Web backends deliver resize and scale through
+      `dom_viewport`/`devicePixelRatio`; the stub page steps both.
+- [ ] **T104.4** — `Scroll`'s event tag and the wheel-to-tag delivery.
+- [ ] **T104.5** — The Web viewport paints the model's offset instead of
+      scrolling itself; the browser golden follows.
+- [ ] **T104.6** — AppKit, GTK, the framebuffer and Wayland deliver the
+      same resize and scroll.
+- [ ] **T104.7** — The window/viewport corpus, docs, trackers and
+      `CHECK.md`'s record.
+
+### Step 105 — Text layout: wrapping, ellipsis and multi-line display · `plan/step-105-text-layout.md`
+
+**Prereq:** steps 100 and 104.
+**Done when:** `Wrap` (`no_wrap`/`words`/`ellipsis`) is a `Style` value
+each backend performs with its own layout; a paragraph and an ellipsized
+caption render everywhere; `no_wrap` leaves every existing golden
+unchanged; and multi-line editing is explicitly out of scope.
+
+- [ ] **T105.1** — `Wrap`, `with_wrap` and `ui.paragraph` as sugar.
+- [ ] **T105.2** — The debug form and the SVG painter render the mode.
+- [ ] **T105.3** — The Web backends map the mode onto CSS; `css.emo`
+      tests grow.
+- [ ] **T105.4** — The terminal's greedy wrap and clipped ellipsis, with
+      a scripted golden.
+- [ ] **T105.5** — AppKit, GTK and the framebuffer wrap natively.
+- [ ] **T105.6** — The text corpus, docs, trackers and `CHECK.md`.
+
+### Step 106 — Theme and placed style · `plan/step-106-theme-and-placement.md`
+
+**Prereq:** step 105.
+**Done when:** a `Theme` value is merged once in `view` with no backend
+change; `radius`/`opacity`/`visible`/`float` are `Style` properties each
+backend paints or places; a hidden node keeps its identity across a
+patch; and the theme and placement corpora are pinned on the interpreter
+and all five compiled targets.
+
+- [ ] **T106.1** — `Theme`, its five roles and `theme_light`/`theme_dark`.
+- [ ] **T106.2** — `ui.with_theme`'s one pre-order resolution walk.
+- [ ] **T106.3** — `with_radius`/`with_opacity`/`with_visible` and the
+      CSS mapping.
+- [ ] **T106.4** — `with_float(x, y)` and each backend's placement.
+- [ ] **T106.5** — The theme and placement corpora, wired into the gate.
+- [ ] **T106.6** — Docs, trackers, the milestone close and `CHECK.md`.

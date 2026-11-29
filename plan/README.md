@@ -208,6 +208,29 @@ incrementally shippable steps — one file per step, executed in order.
   design is `docs/emo-ui-missing.md` measured against one question:
   what does complex, robust GUI software need?
 
+- **M46 — EmoUI v3: the production surface (steps 104–106):** M45
+  proved one application renders on every backend; M46 makes that
+  surface usable for the work it is meant for, in three pure-Emo and
+  backend steps with no language change. Step 104 turns the window into
+  a readable `ui.Window` (width, height, scale) a backend supplies
+  through `Screen`, makes resize an `Effects` subscription delivered
+  into the same sink (`Clock` renamed, `on_resize` added), and gives a
+  viewport's offset one owner — the model — with a `Scroll` event tag
+  and a wheel delivered on it while the Web backends stop scrolling
+  themselves. Step 105 makes text layout a backend's job declared by a
+  `Style` `Wrap` value (`no_wrap`/`words`/`ellipsis`), so paragraphs and
+  ellipsized captions render everywhere; `ui.text_width` stays the
+  documented estimate because a pure `view` has no backend to ask.
+  Step 106 adds a `Theme` value merged once in `view` (no cascade, no
+  selector), `radius`/`opacity`/`visible`/`float` as `Style` properties,
+  and explicit placement as a style rather than a node. Deliberately not
+  here: multi-line editing, selection, the clipboard and input methods;
+  context menus, accessibility, packaging, Windows and mobile; and the
+  language-level items (checked `Block`, event-level error isolation,
+  the two-event-loop question, targeted refresh, virtualized lists). The
+  plans are `plan/step-104-window-and-viewport.md` through
+  `plan/step-106-theme-and-placement.md`.
+
 ## Ground rules
 
 - Every step ends with the repo building, `dune test` green, and the step's
@@ -324,5 +347,8 @@ incrementally shippable steps — one file per step, executed in order.
 | 101 | Overlay layout, scroll viewports and split panes | landed 2026-11-29 — three nodes extend the two-axis layout: `overlay(children, style)` stacks its children in one frame in draw order, `split(first, second, ratio, axis, event, style)` divides one axis at a ratio with a divider a drag resizes, and `Scroll` carries an `(R, (Float64, Float64))` offset (`scrolled`) so it is a real viewport, its content placed at the offset and clipped to the frame. The diff continues all three by class, the debug form prints only the set offset, and the terminal clips a scrolled viewport to its rows. The layout corpus is byte-identical on the interpreter and all five compiled targets, the terminal's `layout/` golden pins the three placements, and existing goldens are unchanged (`plan/step-101-layout.md`) |
 | 102 | The widget vocabulary | landed 2026-11-29 — the controls a screen is made of are composable functions in the core's `widgets` module, not new node classes: `checkbox`, `tabs`/`tab`, `slider`, `separator`/`vseparator`, `dropdown`, `menu`, `tooltip`, `table` and `dialog`, each built from the primitives the tree already has (a row of a box and a label, a track and a thumb, an overlay). Because none is a new node, every control runs on every backend at once and no backend learns anything; the state is the model's, as focus and a scroll offset are, and the events are the registry tags `view` already takes, so no sink or payload is added. The widget corpus renders every control through the debug backend and is byte-identical on the interpreter and all five compiled targets (`plan/step-102-widgets.md`) |
 | 103 | The proof application: a live candlestick chart | landed 2026-11-29 — the milestone's acceptance: `apps/chart/` is a portable model, `update`, `view` and `subs` that pans by drag, zooms by wheel, reads a crosshair from the pointer and advances a live candle on the clock. The data-to-pixel mapping stays in the application, the crosshair is a pointer read, and the live feed is a `timer` subscription stepped by a `ManualClock`. The chart corpus steps a drag, a wheel, a crosshair and a tick and pins the debug form and the SVG on the interpreter and all five compiled targets; `apps/chart/check.sh` builds the server-rendered, terminal and browser entries and pins their bytes to the interpreter's. M45's proof — one application every backend renders — is this chart (`plan/step-103-chart.md`) |
+| 104 | Window facts and viewport scrolling | planned — the window becomes a readable `ui.Window` (width, height, scale) a backend supplies through `Screen`; resize is an `Effects` subscription (`Clock` renamed, `on_resize` added) delivered into the same sink; a `Scroll`'s offset is the model's, with an event tag and a wheel delivered on it while the Web backends stop scrolling themselves; a stepped `ManualScreen` reflows and scrolls a corpus byte-identically on the interpreter and all five compiled targets (`plan/step-104-window-and-viewport.md`) |
+| 105 | Text layout: wrapping, ellipsis and multi-line display | planned — `Wrap` (`no_wrap`/`words`/`ellipsis`) is a `Style` value each backend performs with its own layout; `ui.paragraph` is sugar over the one text node; `ui.text_width` stays the documented estimate because a pure `view` has no backend to ask; multi-line editing, selection, the clipboard and input methods are explicitly out of scope; a text corpus is byte-identical on the interpreter and all five compiled targets, and `no_wrap` leaves every existing golden unchanged (`plan/step-105-text-layout.md`) |
+| 106 | Theme and placed style | planned — a `Theme` value is resolved once in `view` with no cascade, selector or backend change; `radius`/`opacity`/`visible`/`float` are `Style` properties each backend paints or places, and explicit placement is a style rather than a node; a hidden node keeps its identity across a patch; the theme and placement corpora are pinned on the interpreter and all five compiled targets (`plan/step-106-theme-and-placement.md`) |
 
 The deep-C-FFI assessment (`plan/hosted-native-ffi.md`) precedes step 23; it is a design record, not a numbered step.
