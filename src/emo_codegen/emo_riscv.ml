@@ -10913,6 +10913,55 @@ emo_deadlock:
     wfi
     csrci sstatus, 2         # back under the region's mask
     j emo_sched_pick         # the ISR may have queued someone
+# emo_diag_dec: a0 = the word; prints it in decimal, every a/t/fa
+# register restored on the way out — a probe the scheduler's hot paths
+# can call without eating the caller's live state (T18.1's forensics:
+# the naked prints ate the pick's a1 and rewrote this bug three ways).
+    .globl emo_diag_dec
+emo_diag_dec:
+    addi sp, sp, -160
+    sd ra, 0(sp)
+    sd a0, 8(sp)            # the value, across the print
+    sd a1, 16(sp)
+    sd a2, 24(sp)
+    sd a3, 32(sp)
+    sd a4, 40(sp)
+    sd a5, 48(sp)
+    sd a6, 56(sp)
+    sd a7, 64(sp)
+    sd t0, 72(sp)
+    sd t1, 80(sp)
+    sd t2, 88(sp)
+    sd t3, 96(sp)
+    sd t4, 104(sp)
+    sd t5, 112(sp)
+    sd t6, 120(sp)
+    fsd fa0, 128(sp)
+    fsd fa1, 136(sp)
+    fsd fa2, 144(sp)
+    ld a0, 8(sp)
+    call emo_print_dec
+    ld a1, 16(sp)
+    ld a2, 24(sp)
+    ld a3, 32(sp)
+    ld a4, 40(sp)
+    ld a5, 48(sp)
+    ld a6, 56(sp)
+    ld a7, 64(sp)
+    ld t0, 72(sp)
+    ld t1, 80(sp)
+    ld t2, 88(sp)
+    ld t3, 96(sp)
+    ld t4, 104(sp)
+    ld t5, 112(sp)
+    ld t6, 120(sp)
+    fld fa0, 128(sp)
+    fld fa1, 136(sp)
+    fld fa2, 144(sp)
+    ld ra, 0(sp)
+    addi sp, sp, 160
+    ret
+
 emo_fail_blocked:
     la a0, msg_blocked
     la a1, msg_blocked_end
