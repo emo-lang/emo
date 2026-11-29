@@ -11,9 +11,10 @@
 // allocation finds the carve full; the allocator prints and ends this
 // process, and the machine goes on without it.
 def burn(n Int64) Void {
+  const kept = ArrayBuilder.new()
   var i = 0
   while i < n {
-    var b = Box.new(i)
+    kept.push(Box.new(i))
     i = i + 1
   }
 }
