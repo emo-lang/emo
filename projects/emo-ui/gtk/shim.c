@@ -488,6 +488,131 @@ void ui_connect(int64_t child, int64_t tag) {
 
 int64_t ui_root(void) { return (int64_t)(intptr_t)g_canvas; }
 
+// ---- The look (step 100) ------------------------------------------------
+//
+// A widget's ink, fill, type and border. The colour crosses as four
+// channels in the packed word's order (alpha in the top byte), the same the
+// canvas verbs take. GTK 4 styles a widget through CSS, so each call records
+// that widget's declarations in one display-wide provider — the widget is
+// reached by a class unique to it — and reloads the sheet. One provider for
+// the whole window means a widget's later call rewrites its own rule and
+// leaves its neighbours' alone, and the sheet is the same bytes on every
+// run because the classes are handed out in frame order.
+
+static GtkCssProvider *g_look_css = NULL;
+// class -> that widget's declarations ("color: …; font-size: …;"), so a
+// frame's restyle of one widget replaces its own row and the sheet is
+// rebuilt from every row.
+static GHashTable *g_look_rules = NULL;
+
+// Each widget needs a class unique to itself for the sheet to reach one node.
+// A static counter names them, and the class is added once.
+static void emo_name_widget(GtkWidget *widget) {
+  if (g_object_get_data(G_OBJECT(widget), "emo-class") == NULL) {
+    static int next = 0;
+    next++;
+    char name[32];
+    snprintf(name, sizeof(name), "emo-w%d", next);
+    gtk_widget_add_css_class(widget, name);
+    g_object_set_data_full(G_OBJECT(widget), "emo-class", g_strdup(name),
+                           g_free);
+  }
+}
+
+static void emo_sheet_rebuild(void) {
+  GString *sheet = g_string_new("");
+  GList *keys = g_hash_table_get_keys(g_look_rules);
+  for (GList *k = keys; k != NULL; k = k->next) {
+    const char *cls = (const char *)k->data;
+    const char *decls = (const char *)g_hash_table_lookup(g_look_rules, cls);
+    g_string_append_printf(sheet, ".%s { %s }\n", cls, decls);
+  }
+  g_list_free(keys);
+  gtk_css_provider_load_from_string(g_look_css, sheet->str);
+  g_string_free(sheet, TRUE);
+}
+
+// A widget's declarations, kept under its class. The colour and the font
+// arrive as separate calls, so the row accumulates rather than replacing:
+// one property per call, one rule per widget.
+static void emo_style_set(GtkWidget *widget, const char *prop,
+                          const char *value) {
+  if (g_look_css == NULL) {
+    g_look_css = gtk_css_provider_new();
+    gtk_style_context_add_provider_for_display(
+        gtk_widget_get_display(widget), GTK_STYLE_PROVIDER(g_look_css),
+        GTK_STYLE_PROVIDER_PRIORITY_USER);
+  }
+  if (g_look_rules == NULL) {
+    g_look_rules = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+                                        g_free);
+  }
+  emo_name_widget(widget);
+  const char *cls = (const char *)g_object_get_data(G_OBJECT(widget),
+                                                    "emo-class");
+  const char *old = (const char *)g_hash_table_lookup(g_look_rules, cls);
+  char buf[512];
+  if (old == NULL) {
+    snprintf(buf, sizeof(buf), "%s: %s;", prop, value);
+  } else {
+    snprintf(buf, sizeof(buf), "%s %s: %s;", old, prop, value);
+  }
+  g_hash_table_replace(g_look_rules, g_strdup(cls), g_strdup(buf));
+  emo_sheet_rebuild();
+}
+
+void ui_set_color(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  char value[128];
+  snprintf(value, sizeof(value), "rgba(%d, %d, %d, %.3f)", (int)(r & 255),
+           (int)(g & 255), (int)(b & 255), (double)(a & 255) / 255.0);
+  emo_style_set(widget, "color", value);
+}
+
+void ui_set_fill(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  char value[128];
+  snprintf(value, sizeof(value), "rgba(%d, %d, %d, %.3f)", (int)(r & 255),
+           (int)(g & 255), (int)(b & 255), (double)(a & 255) / 255.0);
+  emo_style_set(widget, "background-color", value);
+}
+
+// A family and a size; size 0.0 keeps the widget's own. A bold weight is
+// the CSS weight, so a family and a weight together still cross.
+void ui_set_font(int64_t child, const char *family_utf8, double size,
+                 bool bold) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  if (family_utf8 != NULL && family_utf8[0] != '\0') {
+    char value[256];
+    snprintf(value, sizeof(value), "\"%s\"", family_utf8);
+    emo_style_set(widget, "font-family", value);
+  }
+  if (size > 0.0) {
+    char value[64];
+    snprintf(value, sizeof(value), "%.1fpx", size);
+    emo_style_set(widget, "font-size", value);
+  }
+  if (bold) {
+    emo_style_set(widget, "font-weight", "bold");
+  }
+}
+
+// GTK 4 draws a CSS border inside the widget's box; a zero width removes it,
+// and the colour's opaque channel is the CSS alpha.
+void ui_set_border(int64_t child, double width, int64_t r, int64_t g,
+                   int64_t b, int64_t a) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  char value[192];
+  if (width <= 0.0) {
+    emo_style_set(widget, "border", "none");
+  } else {
+    snprintf(value, sizeof(value), "%.1fpx solid rgba(%d, %d, %d, %.3f)",
+             width, (int)(r & 255), (int)(g & 255), (int)(b & 255),
+             (double)(a & 255) / 255.0);
+    emo_style_set(widget, "border", value);
+  }
+}
+
 // ---- The clock (step 99) ------------------------------------------------
 //
 // The loop hands its subscription set to `ui_clock_clear` plus one verb

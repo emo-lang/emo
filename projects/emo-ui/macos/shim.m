@@ -455,6 +455,107 @@ void ui_set_selection(int64_t child, int64_t caret) {
 
 int64_t ui_root(void) { return id_to_handle(g_window.contentView); }
 
+// ---- The look (step 100) ------------------------------------------------
+//
+// A widget's ink, fill, type and border. The colour crosses as four
+// channels in the packed word's order (alpha in the top byte), the same
+// the canvas verbs take, so one word means one colour on both paths. The
+// family is a real font name ("" the system's), a size of 0.0 leaves the
+// widget's own, and a weight of bold sets it as a bold trait on the font
+// the widget already has, so a bold label keeps its family.
+
+static NSColor *emo_color(int64_t r, int64_t g, int64_t b, int64_t a) {
+  return [NSColor colorWithSRGBRed:(CGFloat)(r & 255) / 255.0
+                             green:(CGFloat)(g & 255) / 255.0
+                              blue:(CGFloat)(b & 255) / 255.0
+                             alpha:(CGFloat)(a & 255) / 255.0];
+}
+
+// A label and a button are both NSTextField subclasses (a button through
+// its cell), so the text colour and the font are set through whichever
+// the handle is; a field edits its own string the same way.
+void ui_set_color(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a) {
+  @autoreleasepool {
+    id view = handle_to_id(child);
+    NSColor *c = emo_color(r, g, b, a);
+    if ([view isKindOfClass:[NSButton class]]) {
+      NSButton *btn = (NSButton *)view;
+      NSMutableAttributedString *title =
+          [[NSMutableAttributedString alloc] initWithAttributedString:btn.attributedTitle];
+      [title addAttribute:NSForegroundColorAttributeName
+                    value:c
+                    range:NSMakeRange(0, title.length)];
+      btn.attributedTitle = title;
+    } else if ([view isKindOfClass:[NSTextField class]]) {
+      ((NSTextField *)view).textColor = c;
+    }
+  }
+}
+
+void ui_set_fill(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a) {
+  @autoreleasepool {
+    id view = handle_to_id(child);
+    NSColor *c = emo_color(r, g, b, a);
+    if ([view isKindOfClass:[NSButton class]]) {
+      ((NSButton *)view).wantsLayer = YES;
+      ((NSButton *)view).layer.backgroundColor = c.CGColor;
+    } else if ([view isKindOfClass:[NSTextField class]]) {
+      NSTextField *field = (NSTextField *)view;
+      field.drawsBackground = YES;
+      field.backgroundColor = c;
+    } else {
+      NSView *v = (NSView *)view;
+      v.wantsLayer = YES;
+      v.layer.backgroundColor = c.CGColor;
+    }
+  }
+}
+
+// A family and a size; a size of 0.0 keeps the widget's own, which is what
+// a style that sets only a family asks for.
+void ui_set_font(int64_t child, const char *family_utf8, double size,
+                 bool bold) {
+  @autoreleasepool {
+    id view = handle_to_id(child);
+    NSControl *control = [view isKindOfClass:[NSControl class]]
+                             ? (NSControl *)view
+                             : nil;
+    if (control == nil) {
+      return;
+    }
+    NSFont *current = control.font ?: [NSFont systemFontOfSize:0.0];
+    CGFloat px = (CGFloat)size > 0.0 ? (CGFloat)size : current.pointSize;
+    NSString *family = [NSString stringWithUTF8String:family_utf8];
+    NSFont *font = nil;
+    if (family.length > 0) {
+      font = [NSFont fontWithName:family size:px];
+    }
+    if (font == nil) {
+      font = bold ? [NSFont boldSystemFontOfSize:px]
+                  : [NSFont systemFontOfSize:px];
+    }
+    control.font = font;
+  }
+}
+
+// The border is a layer inset rect, drawn on the widget's own layer; a
+// colour of all-zero alpha is AppKit's own (a clear, so no border), and a
+// zero width removes it.
+void ui_set_border(int64_t child, double width, int64_t r, int64_t g,
+                   int64_t b, int64_t a) {
+  @autoreleasepool {
+    id view = handle_to_id(child);
+    NSView *v = (NSView *)view;
+    v.wantsLayer = YES;
+    if (width <= 0.0) {
+      v.layer.borderWidth = 0.0;
+      return;
+    }
+    v.layer.borderWidth = (CGFloat)width;
+    v.layer.borderColor = emo_color(r, g, b, a).CGColor;
+  }
+}
+
 // ---- The clock (step 99) ------------------------------------------------
 //
 // The loop hands its subscription set to `ui_clock_clear` plus one verb
