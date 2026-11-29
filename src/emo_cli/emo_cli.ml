@@ -3098,7 +3098,10 @@ let man_cmd =
 (* `emo docs`: the language's introduction pages, carried by the binary
    the same way the manual's pages are. They pass through as the
    markdown they are written in — the reader is an AI harness, which
-   reads markdown and pipes — so there is no renderer here. *)
+   reads markdown and pipes — so there is no renderer here. Re-exported
+   so a test can read a page without the CLI. *)
+module Docs = Emo_docs
+
 let docs_cmd =
   let topic =
     Arg.(
@@ -3807,11 +3810,112 @@ let cmd =
       version_cmd;
     ]
 
+(* ---- the PATH guard: one `emo`, or the run stops ----
+
+   Two binaries named `emo` on PATH is a silent failure: a release copy
+   under ~/.emo shadowing a dev install (or the reverse) answers with its
+   own version, its own pages and its own stdlib, and the command looks
+   like it worked — the pair even prints the same version whenever VERSION
+   has not moved. So a run invoked by the name `emo` refuses to guess
+   which one the caller meant: it names every binary PATH resolves `emo`
+   to and leaves on EX_CONFIG (78).
+
+   Only an invocation by that name is checked. The build's rules run
+   _build/.../emo.exe by path — basename `emo.exe` — and must go on doing
+   so: the guard is about PATH resolution, not about how many copies
+   exist on the machine. Sys.argv.(0), not Sys.executable_name: the
+   latter is /proc/self/exe on Linux, which a symlink-less path hides —
+   the guard has to see the name the caller typed. *)
+
+(* PATH's binaries named `emo`, in PATH order, deduplicated by identity —
+   two entries resolving to one file are one binary, and an empty entry
+   names no directory. Returns (candidate, resolved) pairs. *)
+let path_binaries ~(path : string) : (string * string) list =
+  let seen = Hashtbl.create 4 in
+  String.split_on_char ':' path
+  |> List.filter (fun dir -> dir <> "")
+  |> List.filter_map (fun dir ->
+      let candidate = Filename.concat dir "emo" in
+      match
+        try Some (Unix.realpath candidate) with Unix.Unix_error _ -> None
+      with
+      | None -> None
+      | Some real -> (
+          match try Some (Unix.stat real) with Unix.Unix_error _ -> None with
+          | Some st
+            when st.Unix.st_kind = Unix.S_REG && st.Unix.st_perm land 0o111 <> 0
+            ->
+              let id = (st.Unix.st_dev, st.Unix.st_ino) in
+              if Hashtbl.mem seen id then None
+              else begin
+                Hashtbl.add seen id ();
+                Some (candidate, real)
+              end
+          | _ -> None))
+
+(* Color as the diagnostics do it: only on a terminal, and off under
+   NO_COLOR (https://no-color.org). The guard runs before Cmdliner parses
+   `--no-color`, so the environment variable is the switch here. *)
+let path_guard_color () : bool =
+  Unix.isatty Unix.stderr
+  && match Sys.getenv_opt "NO_COLOR" with None -> true | Some v -> v = ""
+
+(* The message paints the binaries by what they do: the first — the one
+   PATH actually runs, and so the wrong one answering the caller — is red,
+   and each shadowed one behind it is yellow. Color is a hint, not the
+   content: the paths read the same piped, where no escape is written. *)
+let path_guard_message ?(color = false) (found : (string * string) list) :
+    string =
+  let paint code text =
+    if color then Printf.sprintf "\027[%sm%s\027[0m" code text else text
+  in
+  let b = Buffer.create 256 in
+  Buffer.add_string b
+    (Printf.sprintf
+       "%s PATH resolves `emo` to %d binaries — refusing to guess which one \
+        you meant\n"
+       (paint "1;31" "emo:") (List.length found));
+  List.iteri
+    (fun i (candidate, real) ->
+      let arrow =
+        if candidate = real then "" else Printf.sprintf " -> %s" real
+      in
+      let this, path_code =
+        if i = 0 then (paint "1;31" "  (this one — it would run)", "1;31")
+        else (paint "33" "  (shadowed)", "33")
+      in
+      Buffer.add_string b
+        (Printf.sprintf "  %s%s%s\n" (paint path_code candidate) arrow this))
+    found;
+  Buffer.add_string b
+    (paint "1;31" "Remove one, or order PATH so the one you mean comes first.\n");
+  Buffer.contents b
+
+(* The conflict itself, apart from the exit: only an invocation named `emo`
+   can be ambiguous, and only two or more binaries make it so. *)
+let path_conflicts ~(argv0 : string) ~(path : string) : (string * string) list =
+  if Filename.basename argv0 <> "emo" then []
+  else match path_binaries ~path with _ :: _ :: _ as found -> found | _ -> []
+
+(* The check itself: a run invoked as `emo` with more than one `emo` on
+   PATH leaves on EX_CONFIG (78). Any other invocation name passes — the
+   build's own calls included. *)
+let guard_path () : unit =
+  match Sys.getenv_opt "PATH" with
+  | None -> ()
+  | Some path -> (
+      match path_conflicts ~argv0:Sys.argv.(0) ~path with
+      | [] -> ()
+      | found ->
+          prerr_string (path_guard_message ~color:(path_guard_color ()) found);
+          exit 78)
+
 (* A wait that ran out of time outside `emo build` — a package command,
    say — still has to name the command that hung and leave on the same
    code an external command's failure does, rather than print a
    backtrace. *)
 let main () =
+  guard_path ();
   match Cmd.eval' cmd with
   | code -> exit code
   | exception Emo_tool.Timeout { command; timeout } ->

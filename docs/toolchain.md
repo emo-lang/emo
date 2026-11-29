@@ -62,6 +62,37 @@ what makes re-installs work); `just package` requires
 an absolute path before staging — a relative `dist` argument would
 otherwise resolve from inside the staging directory and fail.
 
+## One `emo` on PATH, or the run stops
+
+Two binaries named `emo` on PATH is a silent failure: a release copy
+under `~/.emo` shadowing a dev install (or the reverse) answers with its
+own version, its own pages, and its own stdlib, and the command looks
+like it worked — the pair even prints the same version whenever
+`VERSION` has not moved. So a run invoked by the name `emo` counts the
+`emo` binaries PATH resolves and, on two or more, names every one of
+them and leaves on exit 78 (EX_CONFIG) rather than guess:
+
+```console
+$ emo docs tour
+emo: PATH resolves `emo` to 2 binaries — refusing to guess which one you meant
+  /home/me/.emo/bin/emo  (this one — it would run)
+  /home/me/.local/bin/emo -> /home/me/src/emo/_build/default/src/emo_cli/emo.exe  (shadowed)
+Remove one, or order PATH so the one you mean comes first.
+```
+
+On a terminal the first line and the binary that would run are red and
+each shadowed one is yellow, so the wrong binary stands out before the
+paths are read; a piped run writes the message plain, and `NO_COLOR`
+turns the color off. (`--no-color` cannot ride here: the guard runs
+before Cmdliner parses the flags.)
+
+The guard is about PATH resolution, not about copies on disk: an
+invocation by a path — `_build/default/src/emo_cli/emo.exe`, basename
+`emo.exe` — is never checked, so the build's own rules and the tests go
+on running the binary they built. Two PATH entries resolving to the
+same file count as one binary, and an empty `PATH` entry is skipped;
+a `emo` that is not a regular executable file is not a candidate.
+
 ## The repl's line editor
 
 `emo repl` edits its input with a vendored

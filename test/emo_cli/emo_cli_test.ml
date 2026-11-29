@@ -5456,6 +5456,184 @@ let emoji_tests =
 
 (* ---- doctor: the target-aware environment check (T24.5) ---- *)
 
+(* ---- the PATH guard: one `emo`, or the run stops ---- *)
+
+(* A scratch directory holding a `emo`-named entry of the given shape. *)
+let path_fixture name (make : string -> unit) : string =
+  let dir =
+    Filename.concat scratch
+      (Printf.sprintf "path-guard-%s-%d" name (Unix.getpid ()))
+  in
+  let rec mkdir_p path =
+    if not (Sys.file_exists path) then begin
+      mkdir_p (Filename.dirname path);
+      try Unix.mkdir path 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+    end
+  in
+  mkdir_p dir;
+  make dir;
+  dir
+
+let guard_tests =
+  [
+    tc "path_binaries names every `emo` a PATH resolves, in order" (fun () ->
+        let a = path_fixture "a" (fun _ -> ()) in
+        let b = path_fixture "b" (fun _ -> ()) in
+        write_file (Filename.concat a "emo") "#!/bin/sh\n";
+        write_file (Filename.concat b "emo") "#!/bin/sh\n";
+        Unix.chmod (Filename.concat a "emo") 0o755;
+        Unix.chmod (Filename.concat b "emo") 0o755;
+        let found =
+          Emo_cli.path_binaries ~path:(a ^ ":" ^ b ^ ":/usr/bin:/bin")
+        in
+        Alcotest.(check (list string))
+          "both candidates named"
+          [ Filename.concat a "emo"; Filename.concat b "emo" ]
+          (List.map fst found);
+        (* The resolved half follows a symlink to its target. *)
+        let c =
+          path_fixture "c" (fun d ->
+              Unix.symlink (Filename.concat a "emo") (Filename.concat d "emo"))
+        in
+        match Emo_cli.path_binaries ~path:c with
+        | [ (_, real) ] ->
+            Alcotest.(check string)
+              "symlink resolved"
+              (Unix.realpath (Filename.concat a "emo"))
+              real
+        | other ->
+            Alcotest.failf "expected one candidate, got %d" (List.length other));
+    tc "path_binaries dedupes two entries for one file" (fun () ->
+        let a =
+          path_fixture "dedupe" (fun d ->
+              write_file (Filename.concat d "emo") "#!/bin/sh\n")
+        in
+        Unix.chmod (Filename.concat a "emo") 0o755;
+        let b =
+          path_fixture "dedupe-link" (fun d ->
+              Unix.symlink (Filename.concat a "emo") (Filename.concat d "emo"))
+        in
+        let found = Emo_cli.path_binaries ~path:(a ^ ":" ^ b) in
+        Alcotest.(check int) "one binary, two entries" 1 (List.length found));
+    tc "path_binaries ignores a non-executable and a directory" (fun () ->
+        let plain =
+          path_fixture "plain" (fun d ->
+              write_file (Filename.concat d "emo") "data\n")
+        in
+        Unix.chmod (Filename.concat plain "emo") 0o644;
+        let dir =
+          path_fixture "is-dir" (fun d ->
+              Unix.mkdir (Filename.concat d "emo") 0o755)
+        in
+        let found =
+          Emo_cli.path_binaries ~path:(plain ^ ":" ^ dir ^ ":/usr/bin:/bin")
+        in
+        Alcotest.(check int) "neither counts" 0 (List.length found));
+    tc "a run named emo passes when PATH holds one emo" (fun () ->
+        let a =
+          path_fixture "one" (fun d ->
+              write_file (Filename.concat d "emo") "#!/bin/sh\n")
+        in
+        Unix.chmod (Filename.concat a "emo") 0o755;
+        let found =
+          Emo_cli.path_conflicts ~argv0:"emo" ~path:(a ^ ":/usr/bin:/bin")
+        in
+        Alcotest.(check int) "no conflict" 0 (List.length found));
+    tc "a run named emo conflicts on two emo" (fun () ->
+        let a =
+          path_fixture "stop-a" (fun d ->
+              write_file (Filename.concat d "emo") "#!/bin/sh\n")
+        in
+        let b =
+          path_fixture "stop-b" (fun d ->
+              write_file (Filename.concat d "emo") "#!/bin/sh\n")
+        in
+        Unix.chmod (Filename.concat a "emo") 0o755;
+        Unix.chmod (Filename.concat b "emo") 0o755;
+        let found = Emo_cli.path_conflicts ~argv0:"emo" ~path:(a ^ ":" ^ b) in
+        Alcotest.(check int) "both named" 2 (List.length found);
+        let message = Emo_cli.path_guard_message found in
+        Alcotest.(check bool)
+          "names the count" true
+          (contains message "2 binaries");
+        Alcotest.(check bool)
+          "names both paths" true
+          (contains message (Filename.concat a "emo")
+          && contains message (Filename.concat b "emo"));
+        Alcotest.(check bool)
+          "marks the one that would run" true
+          (contains message "it would run");
+        Alcotest.(check bool)
+          "marks the shadowed one" true
+          (contains message "shadowed");
+        Alcotest.(check bool)
+          "says how to fix it" true
+          (contains message "order PATH so the one you mean comes first"));
+    tc "the message paints the running emo red and the shadowed one yellow"
+      (fun () ->
+        let a =
+          path_fixture "paint-a" (fun d ->
+              write_file (Filename.concat d "emo") "#!/bin/sh\n")
+        in
+        let b =
+          path_fixture "paint-b" (fun d ->
+              write_file (Filename.concat d "emo") "#!/bin/sh\n")
+        in
+        Unix.chmod (Filename.concat a "emo") 0o755;
+        Unix.chmod (Filename.concat b "emo") 0o755;
+        let found = Emo_cli.path_conflicts ~argv0:"emo" ~path:(a ^ ":" ^ b) in
+        let colored = Emo_cli.path_guard_message ~color:true found in
+        Alcotest.(check bool)
+          "the running one is red" true
+          (contains colored ("\027[1;31m" ^ Filename.concat a "emo"));
+        Alcotest.(check bool)
+          "the shadowed one is yellow" true
+          (contains colored ("\027[33m" ^ Filename.concat b "emo"));
+        (* Plain when piped: the same message with no escape at all. *)
+        let plain = Emo_cli.path_guard_message found in
+        Alcotest.(check bool)
+          "no escape without color" false (contains plain "\027["));
+    tc "a run invoked by another name is never ambiguous" (fun () ->
+        let a =
+          path_fixture "exe-a" (fun d ->
+              write_file (Filename.concat d "emo") "#!/bin/sh\n")
+        in
+        let b =
+          path_fixture "exe-b" (fun d ->
+              write_file (Filename.concat d "emo") "#!/bin/sh\n")
+        in
+        Unix.chmod (Filename.concat a "emo") 0o755;
+        Unix.chmod (Filename.concat b "emo") 0o755;
+        let found =
+          Emo_cli.path_conflicts ~argv0:"emo.exe" ~path:(a ^ ":" ^ b)
+        in
+        Alcotest.(check int)
+          "emo.exe by path passes despite the pair" 0 (List.length found));
+  ]
+
+(* ---- docs: the language's introduction pages ---- *)
+
+let docs_tests =
+  [
+    tc "lists every bundled page" (fun () ->
+        let page = Emo_cli.Docs.list_page () in
+        List.iter
+          (fun name ->
+            Alcotest.(check bool) ("lists " ^ name) true (contains page name))
+          [ "syntax"; "type-system"; "concurrency"; "tour" ]);
+    tc "serves a page's markdown unchanged" (fun () ->
+        match Emo_cli.Docs.find "tour" with
+        | None -> Alcotest.fail "the tour page is not in the binary"
+        | Some markdown ->
+            Alcotest.(check bool)
+              "the tour's heading" true
+              (contains markdown "# A tour of Emo"));
+    tc "an unknown name has no page" (fun () ->
+        Alcotest.(check bool)
+          "no entry" true
+          (Emo_cli.Docs.find "no-such-page" = None));
+  ]
+
 let doctor_tests =
   [
     tc "doctor reports every target and exits healthy" (fun () ->
@@ -8384,6 +8562,8 @@ let () =
       ("manifest_entry", manifest_entry_tests);
       ("emoji", emoji_tests);
       ("doctor", doctor_tests);
+      ("path_guard", guard_tests);
+      ("docs", docs_tests);
       ("man", man_tests);
       ("browser", browser_tests);
       ("wasm_run", wasm_run_tests);
