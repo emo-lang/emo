@@ -718,6 +718,69 @@ def r_view(reg ui.Registry, m EModel) ui.Node {
   return ui.text("${m.count()}", ui.style())
 }
 
+// ---- The style's look (step 100) ------------------------------------
+//
+// Colour, fill, type and border as values: each `with_*` sets one field
+// and keeps the others, an unset style carries the platform's own, and a
+// size moves a measured width. The debug form appends a fragment only
+// where a field is set, which is why every golden from before this step
+// still reads the same.
+
+def style_checks() {
+  const base = ui.style()
+  check(base.font() == "", "an unstyled style has no font family")
+  check(base.color() == (R.error, 0), "and no ink of its own")
+  check(base.fill() == (R.error, 0), "and no fill")
+  check(base.size() == (R.error, 0.0), "and no size")
+  check(base.weight() == ui.Weight.regular, "and regular weight")
+  check(base.border() == (R.error, 0.0), "and no border")
+
+  const ink = base.with_color(0xFF0000FF)
+  check(ink.color() == (R.ok, 0xFF0000FF), "with_color sets the ink")
+  check(ink.fill() == (R.error, 0), "and leaves the fill unset")
+  check(ink.font() == "", "and the font unset")
+
+  const both = ink.with_fill(0xFF000000)
+  check(both.color() == (R.ok, 0xFF0000FF), "with_fill keeps the ink")
+  check(both.fill() == (R.ok, 0xFF000000), "and sets the fill")
+
+  const typed = both.with_font("Inter").with_size(14.0).with_weight(
+    ui.Weight.bold)
+  check(typed.font() == "Inter", "with_font sets the family")
+  check(typed.size() == (R.ok, 14.0), "with_size sets the size")
+  check(typed.weight() == ui.Weight.bold, "with_weight sets the weight")
+  check(typed.color() == (R.ok, 0xFF0000FF),
+    "and the type copies keep the look's other fields")
+
+  const framed = typed.with_border(1.0).with_border_color(0xFF888888)
+  check(framed.border() == (R.ok, 1.0), "with_border sets the width")
+  check(framed.border_color() == (R.ok, 0xFF888888),
+    "with_border_color sets its own colour")
+  check(framed.size() == (R.ok, 14.0), "and the frame keeps the size")
+
+  const laid = framed.with_padding(8.0).with_gap(4.0).with_width(120.0)
+  check(laid.padding() == 8.0 && laid.gap() == 4.0,
+    "a layout copy keeps the look")
+  check(laid.color() == (R.ok, 0xFF0000FF),
+    "and the look survives a layout copy")
+
+  check(ui.text_width("abcd", 10.0) == 24.0,
+    "text_width is 0.6 of the size per byte")
+  check(ui.text_width("abcd", 20.0) > ui.text_width("abcd", 10.0),
+    "and it grows with the size")
+  check(ui.text_width("", 10.0) == 0.0, "an empty run is zero wide")
+
+  const shown = debug.brief(laid)
+  check(contains(shown, "font=Inter"), "the debug form names the font")
+  check(contains(shown, "size=14.0"), "and the size")
+  check(contains(shown, "weight=bold"), "and the weight")
+  check(contains(shown, "color="), "and the ink")
+  check(contains(shown, "fill="), "and the fill")
+  check(contains(shown, "border=1.0"), "and the border")
+  check(!contains(debug.brief(base), "font="),
+    "an unstyled style's form carries no look fragment")
+}
+
 def effects_loop_checks() {
   const be = debug.Debug.new()
   const clock = ui.ManualClock.new()
@@ -866,6 +929,7 @@ scene_checks()
 focus_checks()
 order_checks()
 effect_checks()
+style_checks()
 effects_loop_checks()
 pointer_checks()
 payload_checks()

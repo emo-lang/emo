@@ -49,7 +49,57 @@ def extent(slot (R, Float64)) String {
 def brief(s ui.Style) String {
   return "pad=" + s.padding().to_string() + " gap=" + s.gap().to_string()
     + " align=" + align_name(s.align()) + " grow=" + s.grow().to_string()
-    + " w=" + extent(s.width()) + " h=" + extent(s.height())
+    + " w=" + extent(s.width()) + " h=" + extent(s.height()) + look_brief(s)
+}
+
+// The look's fragment, appended only where a field is set: an unset field
+// prints nothing, so a tree from before step 100 — every existing golden —
+// reads exactly as it did. The packed colour prints as its decimal word,
+// the same integer the painters read and the one form every target agrees
+// on (`Float64` and enum slots are destructured, per the note above).
+def brief_color(slot (R, Int64)) String {
+  case slot {
+    (R.ok, v) then { return v.to_string() }
+    (R.error, _) then { return "" }
+  }
+}
+
+def weight_name(w ui.Weight) String {
+  case w {
+    ui.Weight.regular then { return "regular" }
+    ui.Weight.bold then { return "bold" }
+  }
+}
+
+def look_brief(s ui.Style) String {
+  var out = ""
+  const c = brief_color(s.color())
+  if c != "" {
+    out = out + " color=" + c
+  }
+  const f = brief_color(s.fill())
+  if f != "" {
+    out = out + " fill=" + f
+  }
+  if s.font() != "" {
+    out = out + " font=" + s.font()
+  }
+  const z = extent(s.size())
+  if z != "auto" {
+    out = out + " size=" + z
+  }
+  if weight_name(s.weight()) == "bold" {
+    out = out + " weight=bold"
+  }
+  const b = extent(s.border())
+  if b != "auto" {
+    out = out + " border=" + b
+  }
+  const bc = brief_color(s.border_color())
+  if bc != "" {
+    out = out + " border_color=" + bc
+  }
+  return out
 }
 
 def render_kids(kids Array[ui.Node], depth Int64) String {
