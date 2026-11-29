@@ -1,0 +1,39 @@
+require "emo/ui"
+
+// The widget corpus (step 102): every control the widgets module builds,
+// rendered through the debug backend, so the whole vocabulary is pinned on
+// the interpreter and all five compiled targets. Each control is a tree of
+// primitives, so the debug form reads it in full — a control that grew a
+// node the core does not know would print `Unknown` and fail here.
+//
+//   emo run main.emo   -> the tree below
+
+def view(reg ui.Registry, m Int64) ui.Node {
+  return ui.column([
+    ui.widgets.checkbox(true, 1, "on", ui.style()),
+    ui.widgets.checkbox(false, 2, "off", ui.style()),
+    ui.widgets.tabs(["one", "two"], 1, ui.style()),
+    ui.widgets.slider(40.0, 3, ui.style()),
+    ui.widgets.separator(ui.style()),
+    ui.widgets.dropdown("pick", true, [
+      ui.text("first", ui.style()),
+      ui.text("second", ui.style())
+    ], 4, ui.style()),
+    ui.widgets.tooltip(ui.text("hover", ui.style()), "tip", ui.style()),
+    ui.widgets.table(["a", "b"], [["1", "2"]], ui.style()),
+    ui.widgets.dialog("Sure?", ui.text("body", ui.style()),
+      [ui.button("ok", 5, ui.style())], ui.style())
+  ], ui.style())
+}
+
+def update(msg Block, m Int64) Int64 {
+  return m
+}
+
+def main() {
+  const be = ui.debug.Debug.new()
+  ui.run(view, update, 0, be)
+  println(be.log()[0])
+}
+
+main()

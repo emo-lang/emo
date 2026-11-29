@@ -454,6 +454,41 @@ for t in ocaml c typescript wasm beam; do
     "the layout's bytes on $t are the interpreter's"
 done
 
+# --- the widget corpus: every control, every target (step 102) ----------
+#
+# Each control is a tree of primitives, so the debug form reads the whole
+# vocabulary; a control that grew a node the core does not know would print
+# `Unknown` and fail here. The bytes are the interpreter's on every target.
+
+WC=$PWD/widgets_corpus
+WCG=$PWD/.emo-build/check/widgets_corpus
+mkdir -p "$WCG"
+
+( cd "$WC" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$WCG/interp.txt" \
+  2>&1 && rc=0 || rc=$?
+expect 0 "the widget corpus runs on the interpreter" "$rc"
+expect_same_file "$WC/expected.txt" "$WCG/interp.txt" \
+  "and prints the file it is pinned to"
+
+for t in ocaml c typescript wasm beam; do
+  mkdir -p "$WCG/$t"
+  ( cd "$WC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+      -o "$WCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+  expect 0 "the widget corpus builds for $t" "$rc"
+  case $t in
+    ocaml|c)    "$WCG/$t/out" >"$WCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$WCG/$t/out.ts" >"$WCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$WCG/$t/out.wasm" \
+                  >"$WCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$WCG/$t" \
+                  -eval 'out:main(), erlang:halt(0).' >"$WCG/$t.txt" 2>&1 \
+                  && rc=0 || rc=$? ;;
+  esac
+  expect 0 "the widget corpus exits 0 on $t" "$rc"
+  expect_same_file "$WC/expected.txt" "$WCG/$t.txt" \
+    "the widget's bytes on $t are the interpreter's"
+done
+
 # --- the diff's two refusals --------------------------------------------
 #
 # Both are raises — an uncaught exception ends the program — so each is
