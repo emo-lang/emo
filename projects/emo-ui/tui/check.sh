@@ -63,7 +63,7 @@ expect 0 "the backend and its test type-check" "$rc"
 EMO_REGISTRY="$REG" "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the box model's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 25 "all twenty-five assertions pass" "$n"
+expect 28 "all twenty-eight assertions pass" "$n"
 
 # --- which targets can compile the package ------------------------------
 #
@@ -171,6 +171,9 @@ check_corpus golden golden/expected.txt "$PWD/.emo-build/check/golden" "golden"
 # `colored/` is one looked leaf (step 100): its frame carries the SGR the
 # style contributes, and every target writes the same bytes.
 check_corpus colored colored/expected.txt "$PWD/.emo-build/check/colored" "colored leaf"
+# `layout/` is an overlay, a split and a scrolled viewport on one screen
+# (step 101), so all three placements and the viewport's clip are pinned.
+check_corpus layout layout/expected.txt "$PWD/.emo-build/check/layout" "layout"
 EX=$PWD/../../../examples/tui_menu
 check_corpus "$EX" "$EX/expected.txt" "$PWD/.emo-build/check/example" "example"
 

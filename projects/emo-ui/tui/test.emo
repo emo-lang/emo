@@ -297,6 +297,45 @@ def layout_checks() {
     ui_tui.screen(long_text(), 3, 1))
 }
 
+// ---- overlay, split and the viewport offset (step 101) ---------------
+
+def overlay_tree() ui.Node {
+  return ui.overlay([
+    ui.text("abc", ui.style()),
+    ui.text("XY", ui.style())
+  ], ui.style())
+}
+
+def split_tree() ui.Node {
+  return ui.split(ui.text("L", ui.style()), ui.text("R", ui.style()),
+    0.5, ui.SplitAxis.horizontal, 0 - 1, ui.style())
+}
+
+def scrolled_tree() ui.Node {
+  return ui.scrolled([
+    ui.text("row0", ui.style()),
+    ui.text("row1", ui.style())
+  ], 0.0, 1.0, ui.style())
+}
+
+def layout101_checks() {
+  assert_rows([
+    "XYc  "
+  ], "an overlay paints its children in order, the last on top",
+    ui_tui.screen(overlay_tree(), 5, 1))
+
+  assert_rows([
+    "L  R  "
+  ], "a split divides its axis at the ratio",
+    ui_tui.screen(split_tree(), 6, 1))
+
+  assert_rows([
+    "row1  ",
+    "      "
+  ], "a viewport shifts its content by the offset",
+    ui_tui.screen(scrolled_tree(), 6, 2))
+}
+
 // ---- the look as SGR (step 100) -------------------------------------
 //
 // The coloured leaf's SGR parameters, read as a value: the bytes a golden
@@ -321,6 +360,7 @@ def look_checks() {
 }
 
 layout_checks()
+layout101_checks()
 script_checks()
 tab_run_check()
 clock_run_check()

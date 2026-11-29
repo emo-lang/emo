@@ -95,6 +95,47 @@ def label_of(n ui.Node) String {
   return ""
 }
 
+def measure_overlay(n ui.Node, s ui.Style, fw Int64, fh Int64,
+                    avail_w Int64) Extent {
+  const pad = s.padding().to_int64()
+  const kids = n.children()
+  var maxw = 0
+  var maxh = 0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], avail_w - pad * 2)
+    if e.w() > maxw {
+      maxw = e.w()
+    }
+    if e.h() > maxh {
+      maxh = e.h()
+    }
+  }
+  const w = if fw >= 0 { fw } else { maxw + pad * 2 }
+  const h = if fh >= 0 { fh } else { maxh + pad * 2 }
+  return Extent.new(w: w, h: h)
+}
+
+// A split's extent on its axis is the two children's sum plus the padding;
+// across the axis it is the larger child.
+def measure_split(n ui.Node, s ui.Style, fw Int64, fh Int64) Extent {
+  const pad = s.padding().to_int64()
+  const kids = n.children()
+  var aw = 0
+  var ah = 0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], 0 - 1)
+    if e.w() > aw {
+      aw = e.w()
+    }
+    if e.h() > ah {
+      ah = e.h()
+    }
+  }
+  const w = if fw >= 0 { fw } else { aw + pad * 2 }
+  const h = if fh >= 0 { fh } else { ah + pad * 2 }
+  return Extent.new(w: w, h: h)
+}
+
 def intrinsic(n ui.Node) Extent {
   if n.is(ui.Spacer) {
     return Extent.new(w: 0, h: 0)
@@ -262,6 +303,14 @@ def measure(n ui.Node, avail_w Int64) Extent {
   if n.is(ui.Row) {
     return measure_row(n, s, fw, fh)
   }
+  // An overlay's children share one frame, so it is as large as the
+  // largest child (step 101); a split takes the two children on its axis.
+  if n.is(ui.Overlay) {
+    return measure_overlay(n, s, fw, fh, avail_w)
+  }
+  if n.is(ui.Split) {
+    return measure_split(n, s, fw, fh)
+  }
   const e = intrinsic(n)
   const w = if fw >= 0 { fw } else { e.w() }
   const h = if fh >= 0 { fh } else { e.h() }
@@ -321,12 +370,19 @@ def place(n ui.Node, x Int64, y Int64, w Int64, h Int64,
   if n.is(ui.Column) {
     return place_column(n, x, y, w, h, out)
   }
-  // `Scroll`, as above: a vertical box, not yet a viewport with an offset.
+  // `Scroll` is a vertical box; with an offset its content shifts by it
+  // and is clipped to the viewport's frame (step 101).
   if n.is(ui.Scroll) {
-    return place_column(n, x, y, w, h, out)
+    return place_viewport(n, x, y, w, h, out)
   }
   if n.is(ui.Row) {
     return place_row(n, x, y, w, h, out)
+  }
+  if n.is(ui.Overlay) {
+    return place_overlay(n, x, y, w, h, out)
+  }
+  if n.is(ui.Split) {
+    return place_split(n, x, y, w, h, out)
   }
   if n.is(ui.Canvas) {
     const draws = cell_scene(n.ops(), x, y, w, h)
@@ -338,6 +394,76 @@ def place(n ui.Node, x Int64, y Int64, w Int64, h Int64,
   const text = label_of(n)
   if text.length() > 0 {
     out.push(Draw.new(x: x, y: y, text: text, body: sgr_body(n.style())))
+  }
+  return out
+}
+
+// A viewport: its children laid out with the offset applied, then every
+// draw clipped to the viewport's own frame, so a scrolled list cannot paint
+// over its siblings (step 101). Clipping a cell means dropping any row
+// outside `y..y+h` and any column outside `x..x+w`; a draw is one run on one
+// row, so the row test is all the vertical clip this cell grid needs.
+def place_viewport(n ui.Node, x Int64, y Int64, w Int64, h Int64,
+                   out ArrayBuilder) ArrayBuilder {
+  if n.is(ui.Scroll) {
+    var dx = 0
+    var dy = 0
+    case n.offset() {
+      (R.ok, d) then {
+        const (ox, oy) = d
+        dx = ox.to_int64()
+        dy = oy.to_int64()
+      }
+      (R.error, _) then { }
+    }
+    const inner = place_column(n, x - dx, y - dy, w, h, ArrayBuilder.new())
+    const ds = inner.to_array()
+    for var i = 0; i < ds.length(); i = i + 1 {
+      const d = ds[i]
+      if d.y() >= y && d.y() < y + h && d.x() >= x && d.x() < x + w {
+        out.push(d)
+      }
+    }
+  }
+  return out
+}
+
+// An overlay's children share one frame, in draw order: each is placed in
+// the whole box, and the later ones paint over the earlier (step 101).
+def place_overlay(n ui.Node, x Int64, y Int64, w Int64, h Int64,
+                  out ArrayBuilder) ArrayBuilder {
+  const s = n.style()
+  const pad = s.padding().to_int64()
+  const kids = n.children()
+  for var i = 0; i < kids.length(); i = i + 1 {
+    place(kids[i], x + pad, y + pad, w - pad * 2, h - pad * 2, out)
+  }
+  return out
+}
+
+// A split's two children divide the axis at `ratio`; the first gets the
+// ratio's share and the second the rest (step 101).
+def place_split(n ui.Node, x Int64, y Int64, w Int64, h Int64,
+                out ArrayBuilder) ArrayBuilder {
+  if n.is(ui.Split) {
+    const s = n.style()
+    const pad = s.padding().to_int64()
+    const kids = n.children()
+    if kids.length() >= 2 {
+      const ix = x + pad
+      const iy = y + pad
+      const iw = w - pad * 2
+      const ih = h - pad * 2
+      if n.axis() == ui.SplitAxis.horizontal {
+        const first_w = (iw.to_float64() * n.ratio()).to_int64()
+        place(kids[0], ix, iy, first_w, ih, out)
+        place(kids[1], ix + first_w, iy, iw - first_w, ih, out)
+      } else {
+        const first_h = (ih.to_float64() * n.ratio()).to_int64()
+        place(kids[0], ix, iy, iw, first_h, out)
+        place(kids[1], ix, iy + first_h, iw, ih - first_h, out)
+      }
+    }
   }
   return out
 }
