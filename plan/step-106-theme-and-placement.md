@@ -112,7 +112,7 @@ def with_float(x Float64, y Float64) ui.Style
 - [x] **T106.4** — `with_float(x, y)`: the diff keeps identity by
   position; each backend places the floated child inside its frame; the
   framebuffer and Wayland hit tables learn the offset.
-- [ ] **T106.5** — The theme corpus and the placement corpus, pinned on
+- [x] **T106.5** — The theme corpus and the placement corpus, pinned on
   the interpreter and all five targets, wired into the umbrella gate.
 - [ ] **T106.6** — The package references EN and zh,
   `docs/emo-ui-missing.md` §2/§3 revised, the plan and task trackers, the

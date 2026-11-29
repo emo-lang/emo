@@ -5746,5 +5746,5 @@ and all five compiled targets.
 - [x] **T106.3** — `with_radius`/`with_opacity`/`with_visible` and the
       CSS mapping.
 - [x] **T106.4** — `with_float(x, y)` and each backend's placement.
-- [ ] **T106.5** — The theme and placement corpora, wired into the gate.
+- [x] **T106.5** — The theme and placement corpora, wired into the gate.
 - [ ] **T106.6** — Docs, trackers, the milestone close and `CHECK.md`.

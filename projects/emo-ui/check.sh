@@ -529,6 +529,40 @@ for t in ocaml c typescript wasm beam; do
     "the text's bytes on $t are the interpreter's"
 done
 
+# --- the theme and placement corpora (step 106) -------------------------
+#
+# One card under the light and dark themes, and one floated tip over a
+# base, each through the debug form and (for the tip) the SVG page.
+
+for pair in "theme_corpus" "placement_corpus"; do
+  CD=$PWD/$pair
+  CG=$PWD/.emo-build/check/$pair
+  mkdir -p "$CG"
+  ( cd "$CD" && EMO_REGISTRY="$REG" "$EMO" run main.emo ) >"$CG/interp.txt" \
+    2>&1 && rc=0 || rc=$?
+  expect 0 "the $pair runs on the interpreter" "$rc"
+  expect_same_file "$CD/expected.txt" "$CG/interp.txt" \
+    "and prints the file it is pinned to"
+  for t in ocaml c typescript wasm beam; do
+    mkdir -p "$CG/$t"
+    ( cd "$CD" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
+        -o "$CG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+    expect 0 "the $pair builds for $t" "$rc"
+    case $t in
+      ocaml|c)    "$CG/$t/out" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+      typescript) node "$CG/$t/out.ts" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+      wasm)       node "$PWD/wasm-runner.mjs" "$CG/$t/out.wasm" \
+                    >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
+      beam)       erl -noshell -pa "$CG/$t" \
+                    -eval 'out:main(), erlang:halt(0).' >"$CG/$t.txt" 2>&1 \
+                    && rc=0 || rc=$? ;;
+    esac
+    expect 0 "the $pair exits 0 on $t" "$rc"
+    expect_same_file "$CD/expected.txt" "$CG/$t.txt" \
+      "the $pair's bytes on $t are the interpreter's"
+  done
+done
+
 # --- the widget corpus: every control, every target (step 102) ----------
 #
 # Each control is a tree of primitives, so the debug form reads the whole

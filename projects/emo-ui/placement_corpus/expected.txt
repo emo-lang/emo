@@ -1,0 +1,22 @@
+Overlay pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Text "base" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Text "tip" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto radius=4.0 opacity=0.5 float=10.0,20.0
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>placement</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; }
+.e0 { display: grid; grid-template-areas: "overlay"; padding: 0.0px; gap: 0.0px; align-items: flex-start; flex-grow: 0; }
+.e1 { display: inline; padding: 0.0px; gap: 0.0px; align-items: flex-start; flex-grow: 0; }
+.e2 { display: inline; padding: 0.0px; gap: 0.0px; align-items: flex-start; flex-grow: 0; border-radius: 4.0px; opacity: 0.5; position: absolute; left: 10.0px; top: 20.0px; }
+</style>
+</head>
+<body>
+<div class="e0"><span class="e1">base</span><span class="e2">tip</span></div>
+</body>
+</html>
