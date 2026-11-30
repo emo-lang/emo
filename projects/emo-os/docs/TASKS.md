@@ -1206,28 +1206,35 @@ on both transports.
     `ArrayBuilder` — boxes that escape — so the runaway children still
     die of their arenas once the serving lands, instead of riding the
     freelist flat.
-  - **The isolation round (2026-11-30, on `feat/emo-os`):** the scan
-    and the masks, alone on the committed state, were cleared — the
-    literal-argument spawn ran five-for-five and the two-shape probe
-    three-for-three (the earlier hang was the stacked changes). The
-    ten-thousand message flood then grew a cycle on the root's
-    freelist, caught by a sixty-four-link cap that ends loudly; the
-    self-push guard caught the double push in the act, its head a
-    .rodata address — the static cell a message had shared, driven
-    onto the list by a retain/release round-trip. The static/const
-    marker was written for exactly that and landed with the stamp's
-    value corrected (the first cut's shift chain produced 0xFFFFFFFF,
-    not the 0xFFFFFFF0 the checks compare), and the four pieces still
-    hang the boot with the runq holding `0xFFFFFFFF` as a slot
-    pointer — the stamp exonerated by a bisect, so the header
-    emission or the checks themselves are the boot's breaker, and the
-    round's commit keeps the marker out. What landed: the pick's
-    popped-entry validation (a non-slot word dumps the runq and stops
-    loudly), the cycle's cap and dump behind the disabled scan entry,
-    and this record. The next round's entry: a register-safe print
-    helper at `emo_runq_push` (the naked prints eat the caller's
-    t-registers), the marker's pieces tested one at a time, and the
-    runq's `0xFFFFFFFF` push caught at the feed.
+  - **The isolation round (2026-11-30, on `feat/emo-os`) and the
+    marker's verdict:** the scan and the masks, alone on the committed
+    state, were cleared — the literal-argument spawn ran five-for-five
+    and the two-shape probe three-for-three (the earlier hangs were
+    the stacked changes, not the scan). The flood's cycle was caught
+    twice more: the self-push guard fired with the head a .rodata
+    address (the static cell a message had shared, driven onto the
+    list by a retain/release round-trip), and with the serving on and
+    the marker shielding that, a heap block still reached the guard —
+    a double push of a live heap block, `block == head` at
+    `.Lrel_free`, in `examples/survivors`' box-passing shape. The
+    static/const marker was written for the .rodata half (its stamp's
+    shift chain corrected to produce the exact 0xFFFFFFF0 height the
+    checks compare) and ran green on the small programs —
+    `examples/processes` golden, the literal-argument spawn instant —
+    but `examples/survivors` still boots in a loop with it: the crash
+    the marker does not fix. The commit lands the watch instead of the
+    marker: the pick's popped-entry validation, the walk's
+    sixty-four-link cap, the cycle's serve-ring dump (a silent
+    `.bss` log — console prints inside the masked windows freeze the
+    machine, the ecall traps through the kernel's own handler and the
+    register survival is not to be trusted), and the self-push guard
+    with its register-safe dump. The serving stays disabled at the
+    entry; `emo_fail`'s SBI reset returning is its own finding — a
+    loud end that does not end turns every corruption into a boot
+    loop, and the next round's entry is a gdb watchpoint on the
+    double-pushed header (the batch recipe needs a working recipe —
+    the console-probe route is closed) and the marker's return behind
+    it, with `examples/survivors` as the test case.
 - [x] **T18.2** — The display driver's supervisor and a flush timeout:
   `comp_supervisor`'s lineage grown onto `gpu_service` itself (the
   death hook, the restart into the same cache block), and the

@@ -5278,13 +5278,13 @@ emo_alloc:
     li t4, 0                #   copies would exhaust the bump alone, the
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
-    # the serving walk is disabled at the entry (T18.1): the ten-thousand
-    # message flood put a cycle on the root's freelist — the cap below
-    # fired at the sixty-fourth link and the loud end named it — while
-    # the child's clones never serve their next request, the clone's
-    # alloc count standing one over its header count. The walk, the
-    # cap, and the cycle's dump stay for the round that lands the
-    # capacity fix and the static marker together.
+    # the serving walk sits disabled at the entry (T18.1): with the list
+    # served, a box-passing program (`examples/survivors`) still reaches
+    # the double push the guard catches — its `emo_fail` loud end does
+    # not stick (the SBI reset returns), and the machine boots in a
+    # loop. The double release's maker needs the gdb watchpoint round;
+    # the walk, the cap, the guard, the serve ring, and this record all
+    # stay for it.
     j .Lalloc_bump
     li t5, 64               # the walk's cap (T18.1): a legit chain here
                             #   holds the round's handful of freed blocks —
@@ -5321,6 +5321,14 @@ emo_alloc:
     mv a0, t2
     j .Lalloc_out
 .Lalloc_fit:
+    la t6, emo_diag_ring    # the silent serve log (T18.1): the console
+    ld a0, 0(t6)            #   print inside the masked window froze the
+    andi a0, a0, 63         #   machine — the ecall traps through the
+    addi t5, a0, 1          #   kernel's own handler and nobody said the
+    sd t5, 0(t6)            #   t-registers survive it; the ring is read
+    slli a0, a0, 3          #   out on the loud end instead
+    add t5, t6, a0
+    sd t3, 8(t5)
     ld t6, 8(t3)            # the successor
     beqz t4, 1f
     sd t6, 8(t4)            # the predecessor's link skips it
@@ -5338,7 +5346,29 @@ emo_alloc:
     la a0, msg_freecycle
     la a1, msg_freecycle_end
     call emo_print_bytes
-    # DIAG T18.1: the head, then three [addr, count, link] hops
+    li a0, 10
+    call emo_console_emit
+    # the serve log: the last forty served [block, header] pairs
+    la t0, emo_diag_ring
+    li a0, 0
+    sd a0, 0(t0)            # the index resets for the next boot's read
+    addi t1, t0, 8
+    li t2, 40
+.Lcyc_ring:
+    beqz t2, .Lcyc_head
+    ld a0, 0(t1)
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    ld a0, 8(t1)
+    call emo_print_dec
+    li a0, 10
+    call emo_console_emit
+    addi t1, t1, 16
+    addi t2, t2, -1
+    j .Lcyc_ring
+.Lcyc_head:
+    # the freelist head, then three [addr, count, link] hops
     la t0, emo_cur_slot
     ld t0, 0(t0)
     ld t1, 584(t0)
@@ -5349,8 +5379,8 @@ emo_alloc:
     li a0, 32
     call emo_console_emit
     li t3, 3
-.Ldl_hop:
-    beqz t2, .Ldl_done
+.Lcyc_hop:
+    beqz t2, .Lcyc_end
     ld a0, 0(t2)
     slli a0, a0, 32
     srli a0, a0, 32
@@ -5363,8 +5393,8 @@ emo_alloc:
     li a0, 10
     call emo_console_emit
     addi t3, t3, -1
-    bnez t3, .Ldl_hop
-.Ldl_done:
+    bnez t3, .Lcyc_hop
+.Lcyc_end:
     la a0, msg_blocked
     la a1, msg_blocked_end
     call emo_fail
@@ -5840,6 +5870,7 @@ emo_release_walk:
     csrci sstatus, 2        # masked: the push's two stores may not be
                             #   sliced — a pop between them strands the
                             #   list on a stale link into a live block
+    beq t0, t3, .Lrel_dbl   # the block is the head already: pushed twice
     sd t3, 8(t0)            # the link rides the freed payload's first word
     sd t0, -8(t2)           # the head swings last: the block publishes
                             #   fully linked
@@ -5850,6 +5881,25 @@ emo_release_walk:
     ld s1, 8(sp)
     addi sp, sp, 32
     j .Lrel_done
+.Lrel_dbl:
+    mv a0, t0
+    call emo_diag_dec       # the block's address
+    li a0, 32
+    call emo_console_emit
+    andi t2, t0, -32
+    ld a0, 0(t2)
+    call emo_diag_dec       # the block's full header (count | height)
+    li a0, 32
+    call emo_console_emit
+    la t0, emo_cur_slot
+    ld t0, 0(t0)
+    ld a0, 8(t0)
+    call emo_diag_dec       # the freeing pid
+    li a0, 10
+    call emo_console_emit
+    la a0, msg_freecycle
+    la a1, msg_freecycle_end
+    call emo_fail
 .Lrel_done:
     ld ra, 0(sp)
     addi sp, sp, 24
@@ -10811,7 +10861,9 @@ emo_sched_pick:
     addi t3, t3, -1
     sd t3, 0(t2)
     sd a1, 0(t0)
-    # DIAG T18.1: the popped entry must name a slot in the table —
+    ld t2, 56(a1)
+    la t3, emo_slice_left
+    sd t2, 0(t3)
     # otherwise the runq was fed a non-slot word, and the loud dump
     # catches it at the feed
     la t2, emo_procs
@@ -10961,6 +11013,13 @@ emo_diag_dec:
     ld ra, 0(sp)
     addi sp, sp, 160
     ret
+
+    .globl emo_diag_cap
+emo_diag_cap:
+    .zero 8
+    .globl emo_diag_ring
+emo_diag_ring:
+    .zero 512
 
 emo_fail_blocked:
     la a0, msg_blocked
