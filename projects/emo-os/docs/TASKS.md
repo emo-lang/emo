@@ -1206,22 +1206,35 @@ on both transports.
     `ArrayBuilder` — boxes that escape — so the runaway children still
     die of their arenas once the serving lands, instead of riding the
     freelist flat.
-  - **The clone-fill round (2026-11-30, on `feat/emo-os`):** the
-    zero-element sentinels on both clone loops fired and named the
-    shape — with the list served, `examples/survivors`' receive cloned
-    a container whose header read **count 8, height 2** and whose
-    first element slot was zero: the burn child's `ArrayBuilder`
-    backing (the builder's third growth capacity, the two live
-    element claims) riding the receive's clone path. A builder backing
-    must never be a mailbox candidate — the candidate set is polluted,
-    most plausibly by the burn's death-notice posting or a stale ring
-    slot outliving its length. The round landed the sentinels (both
-    clone loops stop loudly on a zero element, dumping the tagged
-    source word, the block, the index and the caller's ra), the
-    silent serve ring, the cycle cap and dump, the self-push guard,
-    and the pick's entry validation — with the serving disabled until
-    the candidate set's pollution is instrumented (the death notice's
-    posting and the ring's stale slots are the two probes).
+  - **The clone-fill round (2026-11-30, on `feat/emo-os`) and the
+    serving round after it (2026-12-01):** the clone fill's sizing was
+    wrong twice over and is now right once: the clone's alloc request
+    equals the container's count — the block is `[header][count
+    words]` exactly, so a freed clone serves its own shape and the +1
+    slop word that stood between every freed clone and its next
+    request is gone — while the word-walk's bound stays `count + 1`
+    (the elements live at words two through count; the first cut of
+    this fix shrank the bound too and dropped every container's last
+    element). With the serving on, the small programs ran clean and
+    the floods still died, and the round's forensics answered two
+    questions and closed two traps. *The answers.* The flood child's
+    death dump (cursor, end, freelist head, head header —
+    terminal-safe prints on their own line) read a fitting count-one
+    head the walk left unserved on the first build and a head count of
+    one with the serving off on the second — the leak is one block per
+    message, the freed snapshot's count one against the clone's former
+    request of two. *The traps.* The death dump itself
+    null-dereferenced on an empty freelist (the head is zero, the
+    header load fetched address zero, the trap panicked, the SBI reset
+    returned, and the machine booted in a loop — fifty-seven thousand
+    lines of it in one run), and the serve ring's probe clobbered `a0`
+    inside the fit path, stamping the ring index into the served
+    header and wrapping it to zero every sixty-fourth serve. Both are
+    out; the console-from-critical path stays closed. The serving is
+    disabled again at the entry (the flood's leak is the clone
+    request's own history, now fixed, and needs a re-measure with the
+    probe gone), the sentinels, the validation, the cap, the guard and
+    the register-safe print stay behind it.
 - [x] **T18.2** — The display driver's supervisor and a flush timeout:
   `comp_supervisor`'s lineage grown onto `gpu_service` itself (the
   death hook, the restart into the same cache block), and the
