@@ -1206,36 +1206,22 @@ on both transports.
     `ArrayBuilder` — boxes that escape — so the runaway children still
     die of their arenas once the serving lands, instead of riding the
     freelist flat.
-  - **The isolation round (2026-11-30, on `feat/emo-os`) — the
-    marker's verdict and the serving's second wall:** the scan and the
-    masks, alone on the committed state, were cleared — the
-    literal-argument spawn ran five-for-five, the two-shape probe
-    three-for-three, and with the marker landed (its stamp's shift
-    chain corrected to produce the exact 0xFFFFFFF0 height the checks
-    compare) `examples/processes` was golden instantly. The marker
-    itself was never broken: every earlier "marker hang" carried
-    another culprit (the wrong capacity fix truncating clones, the
-    wrong stamp value, the stacked interactions). The floods name the
-    wall precisely: the self-push guard fired with the head a .rodata
-    address (the static cell a message had shared, driven onto the
-    list by a retain/release round-trip — the marker shields exactly
-    this), and with the marker shielding it, the serving's second wall
-    surfaced in `examples/survivors`' second-round send: a fault inside
-    `emo_copy_out` on a container whose element word is zero — the
-    freelist-served block's stale link word (zero for a list tail)
-    sitting in an element slot the clone's fill never wrote, or the
-    fill's bound misfiring on a recycled header. The zero-word guard
-    at `emo_copy_out_at` did not fire: the null rides inside a
-    container, not as the queued word. `emo_fail`'s SBI reset
-    returning is its own finding — a loud end that does not end turns
-    every corruption into a boot loop, the repeats that made three
-    rounds of output look like thousands of pushes. The commit lands
-    the watch (the pick's popped-entry validation, the walk's
-    sixty-four-link cap, the cycle's serve-ring dump, the self-push
-    guard, the register-safe print) with the serving disabled, and the
-    marker held out: its pieces run green alone, but the fill/clone
-    path above is the test they must pass — `examples/survivors` is
-    the case.
+  - **The clone-fill round (2026-11-30, on `feat/emo-os`):** the
+    zero-element sentinels on both clone loops fired and named the
+    shape — with the list served, `examples/survivors`' receive cloned
+    a container whose header read **count 8, height 2** and whose
+    first element slot was zero: the burn child's `ArrayBuilder`
+    backing (the builder's third growth capacity, the two live
+    element claims) riding the receive's clone path. A builder backing
+    must never be a mailbox candidate — the candidate set is polluted,
+    most plausibly by the burn's death-notice posting or a stale ring
+    slot outliving its length. The round landed the sentinels (both
+    clone loops stop loudly on a zero element, dumping the tagged
+    source word, the block, the index and the caller's ra), the
+    silent serve ring, the cycle cap and dump, the self-push guard,
+    and the pick's entry validation — with the serving disabled until
+    the candidate set's pollution is instrumented (the death notice's
+    posting and the ring's stale slots are the two probes).
 - [x] **T18.2** — The display driver's supervisor and a flush timeout:
   `comp_supervisor`'s lineage grown onto `gpu_service` itself (the
   death hook, the restart into the same cache block), and the

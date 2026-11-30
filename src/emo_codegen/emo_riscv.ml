@@ -5279,13 +5279,14 @@ emo_alloc:
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
     # the serving walk sits disabled at the entry (T18.1): with the list
-    # served, `examples/survivors`' second-round send faults inside
-    # `emo_copy_out` on a container whose element word is zero — the
-    # freelist-served block's stale link word sitting in an element slot
-    # the clone's fill never wrote, or the fill bound misfiring on a
-    # recycled header. The zero-word guard at `emo_copy_out_at` did not
-    # fire: the null rides inside a container, not as the queued word.
-    # The walk stays for the round that instruments the clone's fill.
+    # served, `examples/survivors` reaches the zero-element sentinel in
+    # `emo_copy_out`'s clone loop — the cloned container's header read
+    # count 8, height 2: the burn child's ArrayBuilder backing (the
+    # builder's capacity, two live element claims) — a builder backing
+    # must never ride the receive's clone path, so the mailbox's
+    # candidate set is polluted, most plausibly by the burn's death
+    # notice posting or a stale ring slot. The walk stays for the round
+    # that instruments the candidate set.
     j .Lalloc_bump
     li t5, 64               # the walk's cap (T18.1): a legit chain here
                             #   holds the round's handful of freed blocks —
@@ -12286,6 +12287,8 @@ emo_copy_deep:
     slli t5, t6, 3
     add t5, t2, t5
     ld a0, 0(t5)
+    beqz a0, .Lcd_zero      # DIAG T18.1: a zero element in the source —
+                            #   the fill's own confession
     call emo_copy_deep
     call emo_retain             # the clone holds every word it stores
     ld t4, 16(sp)
@@ -12372,6 +12375,26 @@ emo_copy_deep:
     li t0, 22
     sd t0, 48(sp)
     j .Lcd_wrap
+.Lcd_zero:
+    ld a0, 8(sp)
+    call emo_diag_dec       # the tagged source word (the kind rides it)
+    li a0, 32
+    call emo_console_emit
+    mv a0, t2
+    call emo_diag_dec       # the source block
+    li a0, 32
+    call emo_console_emit
+    mv a0, t6
+    call emo_diag_dec       # the index
+    li a0, 32
+    call emo_console_emit
+    ld a0, 0(sp)
+    call emo_diag_dec       # the caller's ra
+    li a0, 10
+    call emo_console_emit
+    la a0, msg_freecycle
+    la a1, msg_freecycle_end
+    call emo_fail
 .Lcd_wrap:
     ld a0, 16(sp)
     ld t2, 48(sp)
@@ -12474,6 +12497,8 @@ emo_copy_out:
     slli t5, t6, 3
     add t5, t2, t5
     ld a0, 0(t5)
+    beqz a0, .Lco_zero      # DIAG T18.1: the same sentinel on the
+                            #   receive's clone path
     call emo_copy_out
     call emo_retain             # the clone holds every word it stores
     ld t4, 16(sp)
@@ -12485,6 +12510,26 @@ emo_copy_out:
     addi t6, t6, 1
     sd t6, 40(sp)
     j .Lco_loop
+.Lco_zero:
+    mv a0, t2
+    call emo_diag_dec       # the source block
+    li a0, 32
+    call emo_console_emit
+    mv a0, t6
+    call emo_diag_dec       # the index
+    li a0, 32
+    call emo_console_emit
+    mv a0, t3
+    call emo_diag_dec       # the bound
+    li a0, 32
+    call emo_console_emit
+    ld a0, 0(t2)
+    call emo_diag_dec       # the source header
+    li a0, 10
+    call emo_console_emit
+    la a0, msg_freecycle
+    la a1, msg_freecycle_end
+    call emo_fail
 .Lco_wrap:
     ld a0, 16(sp)
     ld t2, 48(sp)
