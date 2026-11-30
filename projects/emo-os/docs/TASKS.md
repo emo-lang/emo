@@ -1206,35 +1206,36 @@ on both transports.
     `ArrayBuilder` — boxes that escape — so the runaway children still
     die of their arenas once the serving lands, instead of riding the
     freelist flat.
-  - **The isolation round (2026-11-30, on `feat/emo-os`) and the
-    marker's verdict:** the scan and the masks, alone on the committed
-    state, were cleared — the literal-argument spawn ran five-for-five
-    and the two-shape probe three-for-three (the earlier hangs were
-    the stacked changes, not the scan). The flood's cycle was caught
-    twice more: the self-push guard fired with the head a .rodata
+  - **The isolation round (2026-11-30, on `feat/emo-os`) — the
+    marker's verdict and the serving's second wall:** the scan and the
+    masks, alone on the committed state, were cleared — the
+    literal-argument spawn ran five-for-five, the two-shape probe
+    three-for-three, and with the marker landed (its stamp's shift
+    chain corrected to produce the exact 0xFFFFFFF0 height the checks
+    compare) `examples/processes` was golden instantly. The marker
+    itself was never broken: every earlier "marker hang" carried
+    another culprit (the wrong capacity fix truncating clones, the
+    wrong stamp value, the stacked interactions). The floods name the
+    wall precisely: the self-push guard fired with the head a .rodata
     address (the static cell a message had shared, driven onto the
-    list by a retain/release round-trip), and with the serving on and
-    the marker shielding that, a heap block still reached the guard —
-    a double push of a live heap block, `block == head` at
-    `.Lrel_free`, in `examples/survivors`' box-passing shape. The
-    static/const marker was written for the .rodata half (its stamp's
-    shift chain corrected to produce the exact 0xFFFFFFF0 height the
-    checks compare) and ran green on the small programs —
-    `examples/processes` golden, the literal-argument spawn instant —
-    but `examples/survivors` still boots in a loop with it: the crash
-    the marker does not fix. The commit lands the watch instead of the
-    marker: the pick's popped-entry validation, the walk's
-    sixty-four-link cap, the cycle's serve-ring dump (a silent
-    `.bss` log — console prints inside the masked windows freeze the
-    machine, the ecall traps through the kernel's own handler and the
-    register survival is not to be trusted), and the self-push guard
-    with its register-safe dump. The serving stays disabled at the
-    entry; `emo_fail`'s SBI reset returning is its own finding — a
-    loud end that does not end turns every corruption into a boot
-    loop, and the next round's entry is a gdb watchpoint on the
-    double-pushed header (the batch recipe needs a working recipe —
-    the console-probe route is closed) and the marker's return behind
-    it, with `examples/survivors` as the test case.
+    list by a retain/release round-trip — the marker shields exactly
+    this), and with the marker shielding it, the serving's second wall
+    surfaced in `examples/survivors`' second-round send: a fault inside
+    `emo_copy_out` on a container whose element word is zero — the
+    freelist-served block's stale link word (zero for a list tail)
+    sitting in an element slot the clone's fill never wrote, or the
+    fill's bound misfiring on a recycled header. The zero-word guard
+    at `emo_copy_out_at` did not fire: the null rides inside a
+    container, not as the queued word. `emo_fail`'s SBI reset
+    returning is its own finding — a loud end that does not end turns
+    every corruption into a boot loop, the repeats that made three
+    rounds of output look like thousands of pushes. The commit lands
+    the watch (the pick's popped-entry validation, the walk's
+    sixty-four-link cap, the cycle's serve-ring dump, the self-push
+    guard, the register-safe print) with the serving disabled, and the
+    marker held out: its pieces run green alone, but the fill/clone
+    path above is the test they must pass — `examples/survivors` is
+    the case.
 - [x] **T18.2** — The display driver's supervisor and a flush timeout:
   `comp_supervisor`'s lineage grown onto `gpu_service` itself (the
   death hook, the restart into the same cache block), and the
