@@ -5279,12 +5279,13 @@ emo_alloc:
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
     # the serving walk sits disabled at the entry (T18.1): with the list
-    # served, a box-passing program (`examples/survivors`) still reaches
-    # the double push the guard catches — its `emo_fail` loud end does
-    # not stick (the SBI reset returns), and the machine boots in a
-    # loop. The double release's maker needs the gdb watchpoint round;
-    # the walk, the cap, the guard, the serve ring, and this record all
-    # stay for it.
+    # served, `examples/survivors`' second-round send faults inside
+    # `emo_copy_out` on a container whose element word is zero — the
+    # freelist-served block's stale link word sitting in an element slot
+    # the clone's fill never wrote, or the fill bound misfiring on a
+    # recycled header. The zero-word guard at `emo_copy_out_at` did not
+    # fire: the null rides inside a container, not as the queued word.
+    # The walk stays for the round that instruments the clone's fill.
     j .Lalloc_bump
     li t5, 64               # the walk's cap (T18.1): a legit chain here
                             #   holds the round's handful of freed blocks —
@@ -5882,13 +5883,15 @@ emo_release_walk:
     addi sp, sp, 32
     j .Lrel_done
 .Lrel_dbl:
-    mv a0, t0
-    call emo_diag_dec       # the block's address
+    # the walk frame sits 32 bytes up (the sub-frame the push pushed):
+    # its ra is the second release's caller — the one value this dump
+    # exists for
+    ld a0, 32(sp)
+    call emo_diag_dec
     li a0, 32
     call emo_console_emit
-    andi t2, t0, -32
-    ld a0, 0(t2)
-    call emo_diag_dec       # the block's full header (count | height)
+    mv a0, t0
+    call emo_diag_dec       # the block's address
     li a0, 32
     call emo_console_emit
     la t0, emo_cur_slot
@@ -12610,9 +12613,35 @@ emo_copy_out_at:
     slli t1, t1, 3
     add t1, t0, t1
     ld t1, 608(t1)              # the sender's slot, or 0
+    beq a0, zero, .Lcoa_zero    # DIAG T18.1: a zero word queued as a
+                                #   value is the mailbox bookkeeping's
+                                #   loud confession — dump and stop
     beqz t1, 1f
     call emo_copy_out           # the copy lands in this arena
 1:  call emo_retain             # the receive pool's claim (T18.1)
+    ld ra, 0(sp)
+    addi sp, sp, 16
+    ret
+.Lcoa_zero:
+    sd a0, 8(sp)
+    mv a0, a1
+    call emo_diag_dec           # the scan index
+    li a0, 32
+    call emo_console_emit
+    la t0, emo_cur_slot
+    ld t0, 0(t0)
+    ld a0, 32(t0)
+    call emo_diag_dec           # the mailbox's length
+    li a0, 32
+    call emo_console_emit
+    ld a0, 24(t0)
+    call emo_diag_dec           # the ring's head
+    li a0, 10
+    call emo_console_emit
+    ld a0, 8(sp)
+    la a0, msg_blocked
+    la a1, msg_blocked_end
+    call emo_fail
     ld ra, 0(sp)
     addi sp, sp, 16
     ret
