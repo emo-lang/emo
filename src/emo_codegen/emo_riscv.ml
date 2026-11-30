@@ -12260,9 +12260,10 @@ emo_copy_deep:
     srli t3, t3, 32             # the count: an identity's header carries
                                 #   its refcount in the height (T8.7)
     sd t3, 32(sp)               # 32 the payload word count
-    addi t3, t3, 1              # the elements end at block word hdr, so the
-    sd t3, 32(sp)               #   bound is one past it (hdr counts payload
-    mv a0, t3                   #   words 1..hdr; the elements are 2..hdr)
+    mv a0, t3                   # the alloc's request IS the count (T18.1):
+                                #   the block = [header][count words] exactly,
+                                #   so a freed clone serves its own shape
+                                #   and no slop word sits between shapes
     call emo_alloc
     sd a0, 16(sp)               # 16 the new word
     ld t2, 24(sp)
@@ -12277,11 +12278,14 @@ emo_copy_deep:
 1:  sd t5, 0(t4)                # the header, count verbatim, height zero
     ld t5, 8(t2)
     sd t5, 8(t4)                # the length or class id, verbatim
+    ld t3, 32(sp)
+    addi t3, t3, 1              # the word walk's bound: one past the
+    sd t3, 56(sp)               #   last element (indices 2..count)
     li t6, 2
     sd t6, 40(sp)               # 40 the word index
 .Lcd_loop:
     ld t2, 24(sp)
-    ld t3, 32(sp)
+    ld t3, 56(sp)
     ld t6, 40(sp)
     bgeu t6, t3, .Lcd_wrap
     slli t5, t6, 3
@@ -12474,9 +12478,10 @@ emo_copy_out:
     srli t3, t3, 32             # the count: an identity's header carries
                                 #   its refcount in the height (T8.7)
     sd t3, 32(sp)               # 32 the payload word count
-    addi t3, t3, 1              # the elements end at block word hdr, so the
-    sd t3, 32(sp)               #   bound is one past it (hdr counts payload
-    mv a0, t3                   #   words 1..hdr; the elements are 2..hdr)
+    mv a0, t3                   # the alloc's request IS the count (T18.1):
+                                #   the block = [header][count words] exactly,
+                                #   so a freed clone serves its own shape
+                                #   and no slop word sits between shapes
     call emo_alloc
     sd a0, 16(sp)               # 16 the new word
     ld t2, 24(sp)
@@ -12487,11 +12492,14 @@ emo_copy_out:
 3:  sd t5, 0(t4)                # the header, count verbatim, height zero
     ld t5, 8(t2)
     sd t5, 8(t4)                # the first word (length, code, class)
+    ld t3, 32(sp)
+    addi t3, t3, 1              # the word walk's bound: one past the
+    sd t3, 56(sp)               #   last element (indices 2..count)
     li t6, 2
     sd t6, 40(sp)               # 40 the word index
 .Lco_loop:
     ld t2, 24(sp)
-    ld t3, 32(sp)
+    ld t3, 56(sp)
     ld t6, 40(sp)
     bgeu t6, t3, .Lco_wrap
     slli t5, t6, 3
@@ -12511,16 +12519,16 @@ emo_copy_out:
     sd t6, 40(sp)
     j .Lco_loop
 .Lco_zero:
+    ld a0, 8(sp)
+    call emo_diag_dec       # the tagged candidate (the kind rides it)
+    li a0, 32
+    call emo_console_emit
     mv a0, t2
     call emo_diag_dec       # the source block
     li a0, 32
     call emo_console_emit
     mv a0, t6
     call emo_diag_dec       # the index
-    li a0, 32
-    call emo_console_emit
-    mv a0, t3
-    call emo_diag_dec       # the bound
     li a0, 32
     call emo_console_emit
     ld a0, 0(t2)
