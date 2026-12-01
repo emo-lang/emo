@@ -1152,13 +1152,244 @@ the desktop's planned milestones (the tracker's M37–M42 rows) stand on
 a machine that survives a session. Three tasks, hosted-first, graded
 on both transports.
 
-- [ ] **T18.1** — The value-kind message leak (T8.7): the probe first —
+- [x] **T18.1** — The value-kind message leak (T8.7): the probe first —
   hosted, a process loops boxed values across the gate, the arena read
   each pass — then the message copy path's accounting (the gate's
   `copy_to`, the mailbox copy) so the receiver's boxed copies come
   home; the c target's frame-scoped pool is the fallback road, taken
   only if the message path will not close. Done when the probe's 10k
   messages leave the arena flat and `run.sh` is green.
+  - **The counting road's second round (2026-11-29, on `feat/emo-os`,
+    uncommitted):** the ping-pong corruption is fixed and the walk's
+    serving is in place but disabled. *The corruption.* The freelist's
+    push (`emo_release_walk`'s `.Lrel_free`, two stores: the link into
+    the freed block, then the head swing) ran unmasked, and the timer's
+    preemption slicing it — or slicing `emo_alloc`'s pop once the scan
+    served the list — stranded the list on a stale link into a live
+    block; the next pop stole that block's memory and the dispatched
+    context died. All three windows are masked now (alloc's walk and
+    fit, `emo_ident_new`'s walk, and the release's push), each with the
+    entry-state save/restore — never a blind re-enable, alloc runs
+    inside the spawn's own masked region — and the s-registers saved:
+    `emo_ident_new`'s first cut wrote its mask bit over the caller's
+    live `s0`, and the release's first cut built a 16-byte sub-frame
+    and stored the bit at `16(sp)` — straight into the walk frame's
+    `ra` slot, so the ret fetched address 2. *The serving.* The scan
+    body sits in `emo_alloc` behind an explicit entry jump, disabled:
+    with the list served, a spawn whose arguments carry a literal (the
+    `arg1` shape: `do doubler(self_pid(), 21)` as the boot's first act)
+    hangs where the no-literal spawn runs green, and `examples/
+    processes` — whose first op is exactly that shape — still hung with
+    every fix stacked. The round's forensics: gdb caught the freelist
+    carrying a `.rodata` address (`emo_cell_0`, its header driven to
+    `0xFFFFFFFF` by a retain/release round-trip on a static cell a
+    message had shared) — the static/const marker (height
+    `0xFFFFFFF0`, checked in retain and release, stamped by
+    `emo_alloc_const`) was written for that and then withdrawn with the
+    serving: its dormant checks alone, six instructions in retain and
+    release, shifted the runtime's shape and `examples/processes` hung
+    again with every check semantically dead — the TCG page-straddle's
+    lesson at runtime scale, and the reason this round commits the
+    masks only. *The deadlock the small flood died of:* gdb at the
+    block read `runq head 2, len 0`, both slots parked on empty
+    mailboxes; the earlier illegal-instruction loops were the walk's
+    seq and map arms reading their own 40-byte sub-frames' `s3` as the
+    serving slot (fixed: `48(sp)` and `s1`), and `emo_copy_out_at`'s
+    first maskless cut let its last call spend `ra` (fixed: a frame).
+    The probe (`examples/mailbox_probe`) still runs red — phase two
+    dies at about two thousand messages with the child's freelist
+    holding only single-word blocks (`[1][1][1]` at the death dump)
+    while the three-word tuples never come home; the residual leak is
+    the next round's entry, with the serving's enable, the literal-arg
+    spawn's hang, and the marker's return on the same list.
+    `examples/arena_gone` and `examples/survivors` now burn into an
+    `ArrayBuilder` — boxes that escape — so the runaway children still
+    die of their arenas once the serving lands, instead of riding the
+    freelist flat.
+  - **The message-cell round (2026-12-01, on `feat/emo-os`):** the
+    count-zero sentinels on both clone loops never fired — the zero
+    header is not born on the clone paths. The cycle dump's shape
+    decoded one level deeper instead: the head block was the message
+    cell itself, `[header zero][payload two]` — the boxed `i` of the
+    flood with its header's count zeroed after the birth (the birth
+    stamps count one; nothing on the clone paths writes the header).
+    The next round watches the message cell's header zeroing directly:
+    the write happens between the ring retain (header two) and the
+    freelist push (header zero), inside the root's remove or the
+    child's drain — a four-instruction window the death dump and the
+    cycle dump can bracket.
+  - **The zero-header round (2026-12-01, on `feat/emo-os`):** the
+    cycle's dump caught the shape without any poison: the freelist's
+    head block carried a **header of zero** — a count of zero never
+    fits any request, so the block sticks at the head and the walk
+    cycles through the links behind it (the cap fired at sixty-four).
+    The heap-bounds guard at the push did not fire: every pushed block
+    was a legitimate heap address — the zero header is written by
+    something inside the heap, not by a foreign pointer. The candidates
+    for the zero writer: a serve stamp whose request arrived empty
+    (`emo_alloc(0)` exists in the string paths' length arithmetic), or
+    a store through a stale pointer into a freed block sitting at the
+    list's head. The commit lands the round's two instruments: the
+    serve ring rewritten register-safe (the first cut reached through
+    `a0` and stamped the ring index into the served header, wrapping
+    the count to zero every sixty-fourth serve — its own zero-header
+    writer, now out) and the heap-bounds poison guard at the push
+    (a block outside `[heap_start, heap_end)` dumps its address and
+    stops loudly). The serving stays disabled; the zero writer is the
+    next round's gdb-watchpoint target, with the ring and the death
+    dump as the readers.
+  - **The underflow round (2026-12-01, on `feat/emo-os`):** the
+    serving re-measured with the clone sizing fixed and the capture
+    live — the flood's cycle fired again, and the cycle dump's shape
+    decoded finally: `[zero header][payload two]` is the flood's own
+    message cell UNDERFLOWED — a second release ran its refcount below
+    zero, the header's count zeroed with it, and the block joined the
+    list while the ring still believed it held a claim; every later
+    copy of the same block carried the poisoned shape. The serving's
+    double release is the single remaining bug, and the instrument
+    that names it directly is designed: the underflow sentinel in the
+    release walk — a release whose post-fall refcount reads negative
+    dumps its block and the caller's return address and stops loudly.
+    The commit keeps the serving disabled at the entry with all the
+    instruments standing; the sentinel lands next round and names the
+    double releaser.
+  - **The capture round (2026-12-01, on `feat/emo-os`):** the bump
+    failure's last gasp is captured now — `emo_alloc`'s exhausted path
+    stores the dying request into `emo_diag_cap` and the losing cursor
+    and end into `emo_diag_ring` before the jump, and the read confirmed
+    the shape on both deaths: the flood child died asking for one word
+    with its freelist holding a fitting count-one head (the serve did
+    not run — the walk's entry jump sat in the build, the serving was
+    off), and arena_gone's burn died with an empty list (its boxes are
+    all retained by the builder — the arena's honest end). The round's
+    hard lesson repeated: with the serving momentarily enabled by an
+    in-flight patch, the flood's cycle fired again and the dump read a
+    .text-tagged head — and the previous rounds' boot loops reproduced
+    verbatim under long timeouts, so the timing artifacts and the real
+    corruptions must be read apart by run length, never by a timeout.
+    The temporary death dump is out; the capture stays. The next
+    round: enable the serving with the clone sizing fixed and the
+    capture in place, and read the flood's death numbers again — a
+    non-empty fitting head at death with the serving truly on is the
+    serve path's confession; an empty one names the leak's owner.
+  - **The audit round (2026-12-01, on `feat/emo-os`):** every
+    `emo_alloc` and `emo_ident_new` call site's request source is
+    audited — the constants (one, three), the string paths (length
+    plus one), the builder's growth (capacity times two plus one), the
+    sort's buffers (count plus two), the closures (one plus the
+    capture count), the clones (the count, behind the sentinels) —
+    every request is at least one, and `emo_alloc(0)` does not exist
+    in the codebase. The zero-header writer is therefore a store
+    through a stale pointer — the use-after-serve family — and the
+    hardening landed anyway: `emo_alloc` now names a zero-word request
+    loudly (`a zero-word allocation`) instead of stamping a zero
+    header that would stick at the freelist's head forever. The next
+    round's two fronts: the stale-pointer store caught at the moment
+    of the write (the console-in-critical channel problem, or the gdb
+    watchpoint with a working recipe), and the strictness sweep of the
+    remaining runtime stores that touch block headers.
+  - **The sentinel round (2026-12-01, on `feat/emo-os`):** the two
+    designed sentinels landed and both stayed silent through the
+    flood's cycle: the release walk's refcount-underflow sentinel (a
+    height of all ones after the fall — the double release's
+    signature) never fired, and the clone paths' count-zero sentinel
+    (a container cloning a zero-count source) never fired either. The
+    zero-header block on the cycle's head is therefore neither an
+    underflow nor a clone of a zero-count container: its header is
+    written zero by a path outside the instrumented set. The
+    remaining writers: an `emo_alloc(0)` caller outside the clone
+    paths (the string length arithmetic adds one, but the other call
+    sites' request sources are unaudited), or a store through a stale
+    pointer into a freed block at the list's head. The commit lands
+    both sentinels (the release walk stops loudly with the block and
+    the releaser's return address; the clone loops stop with the
+    tagged source word and the source block) with the serving
+    disabled at the entry; the next round audits the remaining alloc
+    call sites' request sources and, in parallel, answers the
+    console-in-critical-path problem with a UART-independent channel
+    so the instruments can finally see the write as it happens.
+  - **The serving re-measure (2026-12-01, on `feat/emo-os`):** the
+    clone sizing fixed, the serving came back on and the flood's cycle
+    fired again — with the walk's dump reading the head as a tagged
+    word pointing into **.text** (0x80203D86). A code-region word whose
+    tag bits decode as a counted kind passes the retain/release
+    filters (bit 31 set reads as RAM; the code bytes at its "header"
+    happened to decode refcount one), so its release joined the
+    freelist and the serve handed the code out as a block. The round's
+    question for the next pass: who put a .text pointer into a dynamic
+    slot — a return address, the spawn thunk's frame, or the death
+    notice's shape — with the serve ring's log dumped at the cycle as
+    the witness. The commit keeps the serving disabled at the entry
+    with every instrument (the cap, the dump, the guard, the
+    sentinels, the pick's validation) standing behind it, and the
+    clone sizing stays fixed — the two facts survive any probe the
+    next round adds.
+  - **The clone-fill round (2026-11-30, on `feat/emo-os`) and the
+    serving round after it (2026-12-01):** the clone fill's sizing was
+    wrong twice over and is now right once: the clone's alloc request
+    equals the container's count — the block is `[header][count
+    words]` exactly, so a freed clone serves its own shape and the +1
+    slop word that stood between every freed clone and its next
+    request is gone — while the word-walk's bound stays `count + 1`
+    (the elements live at words two through count; the first cut of
+    this fix shrank the bound too and dropped every container's last
+    element). With the serving on, the small programs ran clean and
+    the floods still died, and the round's forensics answered two
+    questions and closed two traps. *The answers.* The flood child's
+    death dump (cursor, end, freelist head, head header —
+    terminal-safe prints on their own line) read a fitting count-one
+    head the walk left unserved on the first build and a head count of
+    one with the serving off on the second — the leak is one block per
+    message, the freed snapshot's count one against the clone's former
+    request of two. *The traps.* The death dump itself
+    null-dereferenced on an empty freelist (the head is zero, the
+    header load fetched address zero, the trap panicked, the SBI reset
+    returned, and the machine booted in a loop — fifty-seven thousand
+    lines of it in one run), and the serve ring's probe clobbered `a0`
+    inside the fit path, stamping the ring index into the served
+    header and wrapping it to zero every sixty-fourth serve. Both are
+    out; the console-from-critical path stays closed. The serving is
+    disabled again at the entry (the flood's leak is the clone
+    request's own history, now fixed, and needs a re-measure with the
+    probe gone), the sentinels, the validation, the cap, the guard and
+    the register-safe print stay behind it.
+  - **Closed (2026-12-01, on `feat/emo-os`, uncommitted):** a full
+    strictness sweep of `emo_riscv.ml` and EmoOS user/kernel bring-up
+    uncovered and fixed every remaining blocker: (1) `emo_retain`'s
+    dead branch skipped both `Array` and `Instance`; (2) `.Lrel_under`
+    compared `srli` against 64-bit `-1` (switched to `srai`) and
+    `.Lrel_free`'s heap-bounds guard was a tautological OR and read the
+    head before masking; (3) `emo_builder_store` relied on `t5`
+    surviving `emo_alloc` across serving, and `emo_arr_sort`'s copy
+    loop kept `t0`/`t1` live across `emo_retain`; (4) `Tuple`/`Array_lit`
+    took a birth retain without pooling in `pool_expr`/`emit_expr`,
+    dynamic frames' `Let` and boxed numeric params lacked claims
+    matching `Assign_var`'s barrier, `emo_atomic_rmw` omitted the
+    Atomic's claim on its boxed replacement, `emo_map_keys` /
+    `emo_atomic_compare_exchange` / empty `emo_builder_to_array`
+    omitted birth claims, and `Bytes` clones double-claimed and left
+    refcounts unmasked when sizing; (5) exact-fit (`beq`) in
+    `emo_alloc`/`emo_ident_new`/`emo_alloc_bytes` stops smaller
+    allocations from shrinking larger size classes out of reuse, and
+    map backing frees now restore their count headers under the mask
+    (and `.Lrel_map` preserves `s1`); (6) static literal cells and
+    `emo_alloc_const` wear a positive `0x7FFFFFF0` marker (bit 63
+    clear so raw-array `bltz` checks never misread const-region tagged
+    arrays), and profile-gated IRQ macros avoid illegal S-mode
+    `sstatus` CSR instructions in U-mode user/app ELFs (`emo_print_dec`
+    moved into shared runtime); (7) adapter thunks retain boxed numeric
+    results, pool addressing handles frame offsets >2047, `String !=`
+    now negates `emo_string_eq`, early `return`/`break`/`continue`/tail
+    paths unwind only currently live bindings via non-mutating
+    `emit_unwind_owned` (preventing `f.ret:` from releasing
+    uninitialized future locals), and `hello/main.emo`'s `greedy` proof
+    escapes its boxes into an `ArrayBuilder`. Dead `emo_diag_cap` /
+    `emo_diag_ring` removed. Verified: `examples/mailbox_probe` (20k
+    messages across both phases) runs flat in <1s, all 27 riscv64
+    examples match `expected.txt` byte-for-byte under QEMU, `dune build
+    @fmt` is clean, and `projects/emo-os/run.sh` (two-boot desktop
+    smoke, re-pinned to `frames 1964 1720`, 244 held vs 245 prior) is
+    green.
 - [x] **T18.2** — The display driver's supervisor and a flush timeout:
   `comp_supervisor`'s lineage grown onto `gpu_service` itself (the
   death hook, the restart into the same cache block), and the
