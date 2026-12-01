@@ -5278,13 +5278,16 @@ emo_alloc:
     li t4, 0                #   copies would exhaust the bump alone, the
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
-    # the serving walk sits disabled at the entry (T18.1): the flood's
-    # cycle dump read the head block as [header zero][payload two] — the
-    # message cell itself with its header's count zeroed (the count-0
-    # clone sentinels never fired, so the zero header is not born on
-    # the clone paths; the cell's header is zeroed after its birth).
-    # The next round watches the header zeroing on the message cell —
-    # the walk, the cap, the dump, the guard, the sentinels and the
+    # the serving walk sits disabled at the entry (T18.1): the floods'
+    # cycle persists with the clone sizing fixed — the cycle dump's
+    # [zero header][payload two] shape is the message cell itself
+    # UNDERFLOWED: a second release ran its refcount below zero, the
+    # header's count zeroed with it, and the block joined the list
+    # while the ring still believed it held a claim. The next round's
+    # instrument is the underflow sentinel in the release walk (the
+    # release whose post-fall refcount reads negative dumps its block
+    # and the caller's ra) — it names the double releaser directly.
+    # The walk, the cap, the dump, the guard, the sentinels and the
     # pick's validation all stay behind this entry.
     j .Lalloc_bump
     li t5, 64               # the walk's cap (T18.1): a legit chain here
