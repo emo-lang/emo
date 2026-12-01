@@ -5278,15 +5278,17 @@ emo_alloc:
     li t4, 0                #   copies would exhaust the bump alone, the
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
-    # the serving walk sits disabled at the entry (T18.1): with the list
-    # served, `examples/survivors` reaches the zero-element sentinel in
-    # `emo_copy_out`'s clone loop — the cloned container's header read
-    # count 8, height 2: the burn child's ArrayBuilder backing (the
-    # builder's capacity, two live element claims) — a builder backing
-    # must never ride the receive's clone path, so the mailbox's
-    # candidate set is polluted, most plausibly by the burn's death
-    # notice posting or a stale ring slot. The walk stays for the round
-    # that instruments the candidate set.
+    # the serving walk sits disabled at the entry (T18.1): the floods'
+    # cycle fired again with the clone sizing fixed, and the walk's dump
+    # read the head as 0x80203D86 — a tagged word pointing into .text.
+    # A code-region word whose tag bits read as a counted kind passes
+    # the retain/release filters (bit 31 set reads as RAM), and a code
+    # "header" that happens to decode rc one falls to zero and joins
+    # the freelist. The next round hunts the word's origin (who put a
+    # .text pointer into a dynamic slot — a return address, the spawn
+    # thunk's frame, or the death-notice shape) with the serve ring's
+    # log dumped on the cycle; the walk, the cap, the guard, the
+    # sentinels and the pick's validation all stay behind this entry.
     j .Lalloc_bump
     li t5, 64               # the walk's cap (T18.1): a legit chain here
                             #   holds the round's handful of freed blocks —
