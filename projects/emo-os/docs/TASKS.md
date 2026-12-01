@@ -1272,6 +1272,22 @@ on both transports.
     capture in place, and read the flood's death numbers again — a
     non-empty fitting head at death with the serving truly on is the
     serve path's confession; an empty one names the leak's owner.
+  - **The audit round (2026-12-01, on `feat/emo-os`):** every
+    `emo_alloc` and `emo_ident_new` call site's request source is
+    audited — the constants (one, three), the string paths (length
+    plus one), the builder's growth (capacity times two plus one), the
+    sort's buffers (count plus two), the closures (one plus the
+    capture count), the clones (the count, behind the sentinels) —
+    every request is at least one, and `emo_alloc(0)` does not exist
+    in the codebase. The zero-header writer is therefore a store
+    through a stale pointer — the use-after-serve family — and the
+    hardening landed anyway: `emo_alloc` now names a zero-word request
+    loudly (`a zero-word allocation`) instead of stamping a zero
+    header that would stick at the freelist's head forever. The next
+    round's two fronts: the stale-pointer store caught at the moment
+    of the write (the console-in-critical channel problem, or the gdb
+    watchpoint with a working recipe), and the strictness sweep of the
+    remaining runtime stores that touch block headers.
   - **The sentinel round (2026-12-01, on `feat/emo-os`):** the two
     designed sentinels landed and both stayed silent through the
     flood's cycle: the release walk's refcount-underflow sentinel (a

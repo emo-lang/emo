@@ -5257,6 +5257,9 @@ emo_runtime_init:
 
     .globl emo_alloc
 emo_alloc:
+    beqz a0, .Lalloc_zero   # DIAG T18.1: a zero-word request names
+                            #   itself — its header would read zero on
+                            #   the freelist and stick at the head
     addi sp, sp, -16
     csrr t0, sstatus
     andi t0, t0, 2
@@ -5354,6 +5357,10 @@ emo_alloc:
     csrsi sstatus, 2        # the entry was unmasked: re-enable
 3:  addi sp, sp, 16
     ret
+.Lalloc_zero:
+    la a0, msg_alloc0
+    la a1, msg_alloc0_end
+    call emo_fail
 .Lalloc_cycle:
     la a0, msg_freecycle
     la a1, msg_freecycle_end
@@ -10509,6 +10516,10 @@ msg_noproc_end:
 msg_freecycle:
     .ascii "freelist cycle in emo_alloc's serving walk"
 msg_freecycle_end:
+
+msg_alloc0:
+    .ascii "a zero-word allocation"
+msg_alloc0_end:
 
 msg_mbox:
     .ascii "a process mailbox is full"
