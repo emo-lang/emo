@@ -5279,14 +5279,13 @@ emo_alloc:
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
     # the serving walk sits disabled at the entry (T18.1): the flood's
-    # cycle fired with the clone sizing fixed and the walk's dump read
-    # a head block whose header is ZERO — a count of zero never fits any
-    # request, so the block sticks at the head and the walk cycles
-    # through the links behind it. Who writes a zero header (a serve
-    # stamp with an empty request, or a store through a stale pointer)
-    # is the next round's hunt; the walk, the cap, the dump, the
-    # self-push guard, the heap-bounds poison guard and the serve ring
-    # (now register-safe) all stay behind this entry.
+    # cycle dump read the head block as [header zero][payload two] — the
+    # message cell itself with its header's count zeroed (the count-0
+    # clone sentinels never fired, so the zero header is not born on
+    # the clone paths; the cell's header is zeroed after its birth).
+    # The next round watches the header zeroing on the message cell —
+    # the walk, the cap, the dump, the guard, the sentinels and the
+    # pick's validation all stay behind this entry.
     j .Lalloc_bump
     li t5, 64               # the walk's cap (T18.1): a legit chain here
                             #   holds the round's handful of freed blocks —
@@ -12271,6 +12270,8 @@ emo_copy_deep:
     slli t3, t3, 32
     srli t3, t3, 32             # the count: an identity's header carries
                                 #   its refcount in the height (T8.7)
+    beqz t3, .Lcd_count0       # DIAG T18.1: a zero-count container is
+                                #   the zero header's maker — name it
     sd t3, 32(sp)               # 32 the payload word count
     mv a0, t3                   # the alloc's request IS the count (T18.1):
                                 #   the block = [header][count words] exactly,
@@ -12293,6 +12294,20 @@ emo_copy_deep:
     ld t3, 32(sp)
     addi t3, t3, 1              # the word walk's bound: one past the
     sd t3, 56(sp)               #   last element (indices 2..count)
+    j .Lcd_loop_go
+.Lcd_count0:
+    ld a0, 8(sp)
+    call emo_diag_dec           # the tagged source word (the kind)
+    li a0, 32
+    call emo_console_emit
+    ld a0, 24(sp)
+    call emo_diag_dec           # the source block
+    li a0, 10
+    call emo_console_emit
+    la a0, msg_freecycle
+    la a1, msg_freecycle_end
+    call emo_fail
+.Lcd_loop_go:
     li t6, 2
     sd t6, 40(sp)               # 40 the word index
 .Lcd_loop:
@@ -12489,6 +12504,8 @@ emo_copy_out:
     slli t3, t3, 32
     srli t3, t3, 32             # the count: an identity's header carries
                                 #   its refcount in the height (T8.7)
+    beqz t3, .Lco_count0       # DIAG T18.1: the same sentinel on the
+                                #   receive's clone path
     sd t3, 32(sp)               # 32 the payload word count
     mv a0, t3                   # the alloc's request IS the count (T18.1):
                                 #   the block = [header][count words] exactly,
@@ -12504,6 +12521,20 @@ emo_copy_out:
 3:  sd t5, 0(t4)                # the header, count verbatim, height zero
     ld t5, 8(t2)
     sd t5, 8(t4)                # the first word (length, code, class)
+    j .Lco_loop_go
+.Lco_count0:
+    ld a0, 8(sp)
+    call emo_diag_dec           # the tagged source word (the kind)
+    li a0, 32
+    call emo_console_emit
+    ld a0, 24(sp)
+    call emo_diag_dec           # the source block
+    li a0, 10
+    call emo_console_emit
+    la a0, msg_freecycle
+    la a1, msg_freecycle_end
+    call emo_fail
+.Lco_loop_go:
     ld t3, 32(sp)
     addi t3, t3, 1              # the word walk's bound: one past the
     sd t3, 56(sp)               #   last element (indices 2..count)

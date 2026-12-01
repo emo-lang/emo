@@ -1206,6 +1206,18 @@ on both transports.
     `ArrayBuilder` — boxes that escape — so the runaway children still
     die of their arenas once the serving lands, instead of riding the
     freelist flat.
+  - **The message-cell round (2026-12-01, on `feat/emo-os`):** the
+    count-zero sentinels on both clone loops never fired — the zero
+    header is not born on the clone paths. The cycle dump's shape
+    decoded one level deeper instead: the head block was the message
+    cell itself, `[header zero][payload two]` — the boxed `i` of the
+    flood with its header's count zeroed after the birth (the birth
+    stamps count one; nothing on the clone paths writes the header).
+    The next round watches the message cell's header zeroing directly:
+    the write happens between the ring retain (header two) and the
+    freelist push (header zero), inside the root's remove or the
+    child's drain — a four-instruction window the death dump and the
+    cycle dump can bracket.
   - **The zero-header round (2026-12-01, on `feat/emo-os`):** the
     cycle's dump caught the shape without any poison: the freelist's
     head block carried a **header of zero** — a count of zero never
