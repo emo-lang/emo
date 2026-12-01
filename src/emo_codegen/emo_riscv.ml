@@ -5278,17 +5278,15 @@ emo_alloc:
     li t4, 0                #   copies would exhaust the bump alone, the
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
-    # the serving walk sits disabled at the entry (T18.1): the floods'
-    # cycle fired again with the clone sizing fixed, and the walk's dump
-    # read the head as 0x80203D86 — a tagged word pointing into .text.
-    # A code-region word whose tag bits read as a counted kind passes
-    # the retain/release filters (bit 31 set reads as RAM), and a code
-    # "header" that happens to decode rc one falls to zero and joins
-    # the freelist. The next round hunts the word's origin (who put a
-    # .text pointer into a dynamic slot — a return address, the spawn
-    # thunk's frame, or the death-notice shape) with the serve ring's
-    # log dumped on the cycle; the walk, the cap, the guard, the
-    # sentinels and the pick's validation all stay behind this entry.
+    # the serving walk sits disabled at the entry (T18.1): the flood's
+    # cycle fired with the clone sizing fixed and the walk's dump read
+    # a head block whose header is ZERO — a count of zero never fits any
+    # request, so the block sticks at the head and the walk cycles
+    # through the links behind it. Who writes a zero header (a serve
+    # stamp with an empty request, or a store through a stale pointer)
+    # is the next round's hunt; the walk, the cap, the dump, the
+    # self-push guard, the heap-bounds poison guard and the serve ring
+    # (now register-safe) all stay behind this entry.
     j .Lalloc_bump
     li t5, 64               # the walk's cap (T18.1): a legit chain here
                             #   holds the round's handful of freed blocks —
@@ -5325,13 +5323,13 @@ emo_alloc:
     mv a0, t2
     j .Lalloc_out
 .Lalloc_fit:
-    la t6, emo_diag_ring    # the silent serve log (T18.1): the console
-    ld a0, 0(t6)            #   print inside the masked window froze the
-    andi a0, a0, 63         #   machine — the ecall traps through the
-    addi t5, a0, 1          #   kernel's own handler and nobody said the
-    sd t5, 0(t6)            #   t-registers survive it; the ring is read
-    slli a0, a0, 3          #   out on the loud end instead
-    add t5, t6, a0
+    la t5, emo_diag_ring    # the silent serve log (T18.1): the ring write
+    ld t1, 0(t5)            #   rides t5/t1 only — the first cut reached
+    andi t1, t1, 63         #   through a0 and stamped the ring index into
+    addi t6, t1, 1          #   the served header, wrapping it to zero
+    sd t6, 0(t5)            #   every sixty-fourth serve
+    slli t1, t1, 3
+    add t5, t5, t1
     sd t3, 8(t5)
     ld t6, 8(t3)            # the successor
     beqz t4, 1f
@@ -5875,6 +5873,18 @@ emo_release_walk:
                             #   sliced — a pop between them strands the
                             #   list on a stale link into a live block
     beq t0, t3, .Lrel_dbl   # the block is the head already: pushed twice
+    la t2, emo_heap_start
+    bgeu t0, t2, 3f         # the block below the heap's start: a .text
+    la t2, emo_heap_end     #   or .rodata word the filters let through —
+    bltu t0, t2, 3f         #   the poison push, caught at the feed
+    mv a0, t0
+    call emo_diag_dec
+    li a0, 10
+    call emo_console_emit
+    la a0, msg_freecycle
+    la a1, msg_freecycle_end
+    call emo_fail
+3:  ld t2, 584(t1)          # the serving arena's end
     sd t3, 8(t0)            # the link rides the freed payload's first word
     sd t0, -8(t2)           # the head swings last: the block publishes
                             #   fully linked

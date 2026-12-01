@@ -1206,6 +1206,26 @@ on both transports.
     `ArrayBuilder` — boxes that escape — so the runaway children still
     die of their arenas once the serving lands, instead of riding the
     freelist flat.
+  - **The zero-header round (2026-12-01, on `feat/emo-os`):** the
+    cycle's dump caught the shape without any poison: the freelist's
+    head block carried a **header of zero** — a count of zero never
+    fits any request, so the block sticks at the head and the walk
+    cycles through the links behind it (the cap fired at sixty-four).
+    The heap-bounds guard at the push did not fire: every pushed block
+    was a legitimate heap address — the zero header is written by
+    something inside the heap, not by a foreign pointer. The candidates
+    for the zero writer: a serve stamp whose request arrived empty
+    (`emo_alloc(0)` exists in the string paths' length arithmetic), or
+    a store through a stale pointer into a freed block sitting at the
+    list's head. The commit lands the round's two instruments: the
+    serve ring rewritten register-safe (the first cut reached through
+    `a0` and stamped the ring index into the served header, wrapping
+    the count to zero every sixty-fourth serve — its own zero-header
+    writer, now out) and the heap-bounds poison guard at the push
+    (a block outside `[heap_start, heap_end)` dumps its address and
+    stops loudly). The serving stays disabled; the zero writer is the
+    next round's gdb-watchpoint target, with the ring and the death
+    dump as the readers.
   - **The serving re-measure (2026-12-01, on `feat/emo-os`):** the
     clone sizing fixed, the serving came back on and the flood's cycle
     fired again — with the walk's dump reading the head as a tagged
