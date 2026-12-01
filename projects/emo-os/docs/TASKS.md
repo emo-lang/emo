@@ -1206,6 +1206,22 @@ on both transports.
     `ArrayBuilder` — boxes that escape — so the runaway children still
     die of their arenas once the serving lands, instead of riding the
     freelist flat.
+  - **The serving re-measure (2026-12-01, on `feat/emo-os`):** the
+    clone sizing fixed, the serving came back on and the flood's cycle
+    fired again — with the walk's dump reading the head as a tagged
+    word pointing into **.text** (0x80203D86). A code-region word whose
+    tag bits decode as a counted kind passes the retain/release
+    filters (bit 31 set reads as RAM; the code bytes at its "header"
+    happened to decode refcount one), so its release joined the
+    freelist and the serve handed the code out as a block. The round's
+    question for the next pass: who put a .text pointer into a dynamic
+    slot — a return address, the spawn thunk's frame, or the death
+    notice's shape — with the serve ring's log dumped at the cycle as
+    the witness. The commit keeps the serving disabled at the entry
+    with every instrument (the cap, the dump, the guard, the
+    sentinels, the pick's validation) standing behind it, and the
+    clone sizing stays fixed — the two facts survive any probe the
+    next round adds.
   - **The clone-fill round (2026-11-30, on `feat/emo-os`) and the
     serving round after it (2026-12-01):** the clone fill's sizing was
     wrong twice over and is now right once: the clone's alloc request
