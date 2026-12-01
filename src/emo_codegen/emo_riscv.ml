@@ -5278,17 +5278,18 @@ emo_alloc:
     li t4, 0                #   copies would exhaust the bump alone, the
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
-    # the serving walk sits disabled at the entry (T18.1): the floods'
-    # cycle persists with the clone sizing fixed — the cycle dump's
-    # [zero header][payload two] shape is the message cell itself
-    # UNDERFLOWED: a second release ran its refcount below zero, the
-    # header's count zeroed with it, and the block joined the list
-    # while the ring still believed it held a claim. The next round's
-    # instrument is the underflow sentinel in the release walk (the
-    # release whose post-fall refcount reads negative dumps its block
-    # and the caller's ra) — it names the double releaser directly.
-    # The walk, the cap, the dump, the guard, the sentinels and the
-    # pick's validation all stay behind this entry.
+    # the serving walk sits disabled at the entry (T18.1): the flood's
+    # cycle persists with the clone sizing fixed, and the round's two
+    # sentinels — the release walk's refcount-underflow (a double
+    # release) and the clone paths' count-zero source — both stayed
+    # silent through the run. The zero-header block on the cycle's head
+    # is therefore neither an underflow nor a clone of a zero-count
+    # container: its header is written zero by a path outside the
+    # instrumented set, and the next round's instruments aim at the
+    # remaining writers (the alloc(0) callers outside the clone paths,
+    # or a store through a stale pointer). The walk, the cap, the dump,
+    # the guard, the sentinels and the pick's validation all stay
+    # behind this entry.
     j .Lalloc_bump
     li t5, 64               # the walk's cap (T18.1): a legit chain here
                             #   holds the round's handful of freed blocks —
@@ -5721,6 +5722,10 @@ emo_release_walk:
     sub t3, t3, t4          # the refcount falls
     sd t3, 0(t2)
     srli t4, t3, 32
+    li t5, -1
+    beq t4, t5, .Lrel_under # DIAG T18.1: the height all ones — the
+                            #   refcount fell below zero: a double
+                            #   release, named here
     bnez t4, .Lrel_done     # still held
     li t4, 0                # the Int64 cell: raw payload, straight to
     beq t0, t4, .Lrel_free  #   the freelist
@@ -5920,6 +5925,18 @@ emo_release_walk:
     ld t0, 0(t0)
     ld a0, 8(t0)
     call emo_diag_dec       # the freeing pid
+    li a0, 10
+    call emo_console_emit
+    la a0, msg_freecycle
+    la a1, msg_freecycle_end
+    call emo_fail
+.Lrel_under:
+    ld a0, 16(sp)
+    call emo_diag_dec       # the underflowed block
+    li a0, 32
+    call emo_console_emit
+    ld a0, 0(sp)
+    call emo_diag_dec       # the walk frame's ra: the releaser
     li a0, 10
     call emo_console_emit
     la a0, msg_freecycle

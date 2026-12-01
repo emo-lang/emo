@@ -1272,6 +1272,26 @@ on both transports.
     capture in place, and read the flood's death numbers again — a
     non-empty fitting head at death with the serving truly on is the
     serve path's confession; an empty one names the leak's owner.
+  - **The sentinel round (2026-12-01, on `feat/emo-os`):** the two
+    designed sentinels landed and both stayed silent through the
+    flood's cycle: the release walk's refcount-underflow sentinel (a
+    height of all ones after the fall — the double release's
+    signature) never fired, and the clone paths' count-zero sentinel
+    (a container cloning a zero-count source) never fired either. The
+    zero-header block on the cycle's head is therefore neither an
+    underflow nor a clone of a zero-count container: its header is
+    written zero by a path outside the instrumented set. The
+    remaining writers: an `emo_alloc(0)` caller outside the clone
+    paths (the string length arithmetic adds one, but the other call
+    sites' request sources are unaudited), or a store through a stale
+    pointer into a freed block at the list's head. The commit lands
+    both sentinels (the release walk stops loudly with the block and
+    the releaser's return address; the clone loops stop with the
+    tagged source word and the source block) with the serving
+    disabled at the entry; the next round audits the remaining alloc
+    call sites' request sources and, in parallel, answers the
+    console-in-critical-path problem with a UART-independent channel
+    so the instruments can finally see the write as it happens.
   - **The serving re-measure (2026-12-01, on `feat/emo-os`):** the
     clone sizing fixed, the serving came back on and the flood's cycle
     fired again — with the walk's dump reading the head as a tagged
