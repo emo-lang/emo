@@ -5316,11 +5316,18 @@ emo_alloc:
                             #   top (T8.7's pool): the head is arena memory
                             #   and travels with it, so no boundary crossing
                             #   ever hands it across
-    bgeu t3, t4, emo_arena_gone
+    bgeu t3, t4, 4f
     sd t3, 576(t1)
     sd a0, 0(t2)
     mv a0, t2
     j .Lalloc_out
+4:  la t6, emo_diag_cap
+    sd a0, 0(t6)            # DIAG T18.1: the dying request rides
+                            #   emo_diag_cap into the arena-gone report
+    la t6, emo_diag_ring
+    sd t3, 8(t6)            #   and the cursor that lost the race
+    sd t4, 16(t6)
+    j emo_arena_gone
 .Lalloc_fit:
     la t5, emo_diag_ring    # the silent serve log (T18.1): the ring write
     ld t1, 0(t5)            #   rides t5/t1 only — the first cut reached

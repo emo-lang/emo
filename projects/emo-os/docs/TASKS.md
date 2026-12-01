@@ -1238,6 +1238,25 @@ on both transports.
     stops loudly). The serving stays disabled; the zero writer is the
     next round's gdb-watchpoint target, with the ring and the death
     dump as the readers.
+  - **The capture round (2026-12-01, on `feat/emo-os`):** the bump
+    failure's last gasp is captured now — `emo_alloc`'s exhausted path
+    stores the dying request into `emo_diag_cap` and the losing cursor
+    and end into `emo_diag_ring` before the jump, and the read confirmed
+    the shape on both deaths: the flood child died asking for one word
+    with its freelist holding a fitting count-one head (the serve did
+    not run — the walk's entry jump sat in the build, the serving was
+    off), and arena_gone's burn died with an empty list (its boxes are
+    all retained by the builder — the arena's honest end). The round's
+    hard lesson repeated: with the serving momentarily enabled by an
+    in-flight patch, the flood's cycle fired again and the dump read a
+    .text-tagged head — and the previous rounds' boot loops reproduced
+    verbatim under long timeouts, so the timing artifacts and the real
+    corruptions must be read apart by run length, never by a timeout.
+    The temporary death dump is out; the capture stays. The next
+    round: enable the serving with the clone sizing fixed and the
+    capture in place, and read the flood's death numbers again — a
+    non-empty fitting head at death with the serving truly on is the
+    serve path's confession; an empty one names the leak's owner.
   - **The serving re-measure (2026-12-01, on `feat/emo-os`):** the
     clone sizing fixed, the serving came back on and the flood's cycle
     fired again — with the walk's dump reading the head as a tagged
