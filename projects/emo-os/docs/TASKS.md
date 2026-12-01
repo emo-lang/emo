@@ -1238,6 +1238,21 @@ on both transports.
     stops loudly). The serving stays disabled; the zero writer is the
     next round's gdb-watchpoint target, with the ring and the death
     dump as the readers.
+  - **The underflow round (2026-12-01, on `feat/emo-os`):** the
+    serving re-measured with the clone sizing fixed and the capture
+    live — the flood's cycle fired again, and the cycle dump's shape
+    decoded finally: `[zero header][payload two]` is the flood's own
+    message cell UNDERFLOWED — a second release ran its refcount below
+    zero, the header's count zeroed with it, and the block joined the
+    list while the ring still believed it held a claim; every later
+    copy of the same block carried the poisoned shape. The serving's
+    double release is the single remaining bug, and the instrument
+    that names it directly is designed: the underflow sentinel in the
+    release walk — a release whose post-fall refcount reads negative
+    dumps its block and the caller's return address and stops loudly.
+    The commit keeps the serving disabled at the entry with all the
+    instruments standing; the sentinel lands next round and names the
+    double releaser.
   - **The capture round (2026-12-01, on `feat/emo-os`):** the bump
     failure's last gasp is captured now — `emo_alloc`'s exhausted path
     stores the dying request into `emo_diag_cap` and the losing cursor
