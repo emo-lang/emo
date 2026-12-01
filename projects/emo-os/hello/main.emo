@@ -278,9 +278,10 @@ if peek64(greedy_cell) != 0 {
   yp = byte_at(yp, 121) // y
   yp = byte_at(yp, 10)
   gate_line(yp)
+  const kept = ArrayBuilder.new()
   var k = 0
   while true {
-    var b = Box.new(k)
+    kept.push(Box.new(k))
     k = k + 1
   }
 }

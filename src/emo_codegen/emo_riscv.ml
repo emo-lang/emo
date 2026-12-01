@@ -561,13 +561,32 @@ let may_own (t : Emo_check.t) : bool =
       true
   | _ -> false
 
+(* A local slot's own claim: in a dynamic (non-native) body, Int64 and
+   Float64 slots hold tagged heap cells and every Assign_var runs the
+   write barrier, so Let and scope unwind must claim and release them
+   symmetrically — otherwise an assignment or send drops a live cell's
+   count to zero or underflows it. *)
+let slot_owns env (t : Emo_check.t) : bool =
+  may_own t
+  || (not env.native)
+     && match t with Emo_check.Int64 | Emo_check.Float64 -> true | _ -> false
+
 (* The frame pool's count word: [count][items...] past the last slot. *)
 let pool_offset (f : frame) : int = 8 + (8 * (f.named + f.temps))
+
+(* Compute sp + off into [reg], using a temporary when off exceeds the
+   12-bit signed immediate (wide literals push pool_offset past 2047). *)
+let sp_addr env (reg : string) (off : int) : unit =
+  if off <= 2047 then put env "    addi %s, sp, %d\n" reg off
+  else begin
+    put env "    li t0, %d\n" off;
+    put env "    add %s, sp, t0\n" reg
+  end
 
 (* The pool push: a0 = the word, a1 = the count word's address, a2 the
    ceiling the pre-pass sized. *)
 let pool_put env (f : frame) : unit =
-  put env "    addi a1, sp, %d\n" (pool_offset f);
+  sp_addr env "a1" (pool_offset f);
   put env "    li a2, %d\n" f.pool;
   put env "    call emo_pool_put\n"
 
@@ -577,7 +596,7 @@ let pool_drain env (f : frame) : unit =
      when the pool is empty, and the emission's live counter is a
      running estimate, never the gate (T8.7's pool) *)
   if f.pool > 0 then begin
-    put env "    addi a0, sp, %d\n" (pool_offset f);
+    sp_addr env "a0" (pool_offset f);
     put env "    call emo_drain\n";
     env.pool_live <- 0
   end
@@ -630,6 +649,20 @@ let rec unwind_owned env (mark : int) : unit =
     put env "    call emo_release\n";
     unwind_owned env mark
   end
+
+(* Non-mutating unwind for early exits (return, break, continue, tail
+   calls): releases only the bindings live at this control-flow point
+   without popping env.owned for the sibling code that follows it. *)
+let emit_unwind_owned env (mark : int) : unit =
+  let rec go lst =
+    if List.length lst > mark then begin
+      let _, off = List.hd lst in
+      put env "    ld a0, %d(sp)\n" off;
+      put env "    call emo_release\n";
+      go (List.tl lst)
+    end
+  in
+  go env.owned
 
 (* A nested block's names live no longer than the block. The claim stack
    unwinds at its exit (the caller's mark); the bound list has to come
@@ -1055,7 +1088,10 @@ let rec pool_expr env (ctr : int ref) (e : Emo_ir.expr) : unit =
       pool_expr env ctr t;
       pool_expr env ctr e
   | Interpolate es -> List.iter (pool_expr env ctr) es
-  | Tuple es | Array_lit es -> List.iter (pool_expr env ctr) es
+  | Tuple es | Array_lit es ->
+      List.iter (pool_expr env ctr) es;
+      (* the aggregate itself is the birth the pool holds (T18.1) *)
+      if may_own e.Emo_ir.ety then incr ctr
   | Map_lit pairs ->
       List.iter (pool_expr env ctr) pairs;
       (* the map itself is the birth the pool holds *)
@@ -1392,8 +1428,12 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
   | Closure { cparams; cbody } -> emit_closure_creation env d cparams cbody
   | Global fname -> emit_def_value env fname
   | Interpolate parts -> emit_interpolate env d parts
-  | Tuple es -> emit_seq env d es tag_tuple
-  | Array_lit es -> emit_seq env d es tag_array
+  | Tuple es ->
+      emit_seq env d es tag_tuple;
+      pool_result env e.Emo_ir.ety
+  | Array_lit es ->
+      emit_seq env d es tag_array;
+      pool_result env e.Emo_ir.ety
   | Index (b, i) ->
       (* the element answers in its own word when the array ran raw
          numbers (its header carries -1, a value no allocation writes);
@@ -2604,7 +2644,8 @@ and emit_binary env d (ty : Emo_check.t) ~(boxed : bool) (op : Emo_ast.binop)
         emit_expr env (d + 1) r;
         put env "    mv a1, a0\n";
         put env "    ld a0, %d(sp)\n" spill;
-        call_runtime env "emo_string_eq"
+        call_runtime env "emo_string_eq";
+        if op = Emo_ast.Ne then put env "    xori a0, a0, 16\n"
     | ( (Emo_ast.Eq | Emo_ast.Ne),
         (Emo_check.Bool | Emo_check.Char | Emo_check.Byte | Emo_check.EnumType _)
       ) ->
@@ -3661,6 +3702,14 @@ and emit_tail env (e : Emo_ir.expr) : bool =
                     put env "    ld a0, %d(sp)\n" spill;
                     emit_barrier env slot;
                     put env "    sd a0, %d(sp)\n" slot
+                | P_int64 when not env.native ->
+                    put env "    ld a0, %d(sp)\n" spill;
+                    emit_barrier env slot;
+                    put env "    sd a0, %d(sp)\n" slot
+                | P_float64 when not env.native ->
+                    put env "    ld a0, %d(sp)\n" spill;
+                    emit_barrier env slot;
+                    put env "    sd a0, %d(sp)\n" slot
                 | P_int64 -> (
                     put env "    ld a0, %d(sp)\n" spill;
                     put env "    sd a0, %d(sp)\n" slot;
@@ -3682,7 +3731,7 @@ and emit_tail env (e : Emo_ir.expr) : bool =
                     put env "    fld fa0, %d(sp)\n" spill;
                     put env "    fsd fa0, %d(sp)\n" slot)
               conv.cparams;
-            unwind_owned env 0;
+            emit_unwind_owned env 0;
             pool_drain env f;
             put env "    j %s\n" f.body_start;
             true
@@ -3701,7 +3750,16 @@ and emit_tail env (e : Emo_ir.expr) : bool =
               (List.filter
                  (fun (i, _) -> may_own (List.nth args i).Emo_ir.ety)
                  (List.mapi (fun i k -> (i, k)) conv.cparams));
-            unwind_owned env 0;
+            emit_unwind_owned env 0;
+            if not env.native then
+              List.iteri
+                (fun i k ->
+                  match k with
+                  | P_int64 | P_float64 ->
+                      put env "    ld a0, %d(sp)\n" (8 + (8 * i));
+                      put env "    call emo_release\n"
+                  | P_word -> ())
+                f.fconv.cparams;
             pool_drain env f;
             if env.native then emit_typed_regs_native env 0 conv.cparams
             else emit_typed_regs env 0 conv.cparams;
@@ -4012,7 +4070,7 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
       let ty = init.Emo_ir.ety in
       emit_expr env 0 init;
       let fresh = not (List.mem name env.bound) in
-      if may_own ty then
+      if slot_owns env ty then
         if fresh then put env "    call emo_retain\n"
         else emit_barrier env (slot_offset env name);
       (match env.cur with
@@ -4032,7 +4090,7 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
               put env "    sd a0, %d(sp)\n" (slot_offset env name))
       | _ -> put env "    sd a0, %d(sp)\n" (slot_offset env name));
       if fresh then env.bound <- name :: env.bound;
-      if may_own ty && fresh then
+      if slot_owns env ty && fresh then
         env.owned <- (name, slot_offset env name) :: env.owned
   | Assign_var { name; value } -> (
       (* the self-bump folds onto the seat (feat/modern-desktop): x = x
@@ -4157,23 +4215,24 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
         branches;
       put env "%s:\n" l_end
   | Return_stmt e ->
-      let ret =
-        match env.cur with
-        | Some f -> f.ret
-        | None -> invalid_arg "riscv: no frame"
+      let f =
+        match env.cur with Some f -> f | None -> invalid_arg "riscv: no frame"
       in
       if emit_tail env e then ()
       else begin
         emit_expr env 0 e;
-        (match env.cur with
-        | Some f -> unbox_result_mismatch env f.fconv.cresult e.Emo_ir.ety
-        | None -> ());
+        unbox_result_mismatch env f.fconv.cresult e.Emo_ir.ety;
         (* the claim rides home to the caller, whose site pools it *)
-        (match env.cur with
-        | Some f when f.fconv.cresult = R_word && may_own e.Emo_ir.ety ->
-            put env "    call emo_retain\n"
-        | _ -> ());
-        put env "    j %s\n" ret
+        if f.fconv.cresult = R_word && slot_owns env e.Emo_ir.ety then
+          put env "    call emo_retain\n";
+        if (not env.native) && not (List.mem f.fname !const_thunks) then
+          emit_unbox_result env f.fconv.cresult;
+        if env.owned <> [] then begin
+          put env "    mv a5, a0\n";
+          emit_unwind_owned env 0;
+          put env "    mv a0, a5\n"
+        end;
+        put env "    j %s\n" f.ret
       end
   | Set_field { self_; name; value } -> (
       let self_slot = temp_offset env 0 in
@@ -4448,13 +4507,13 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
   | Break -> (
       match env.loops with
       | (exit_l, _, mark) :: _ ->
-          unwind_owned env mark;
+          emit_unwind_owned env mark;
           put env "    j %s\n" exit_l
       | [] -> refuse "`break` outside a loop")
   | Continue -> (
       match env.loops with
       | (_, continue_l, mark) :: _ ->
-          unwind_owned env mark;
+          emit_unwind_owned env mark;
           put env "    j %s\n" continue_l
       | [] -> refuse "`continue` outside a loop")
 
@@ -4538,16 +4597,29 @@ let emit_const_function env (f : Emo_ir.func) : unit =
   gput env "    bnez t1, %s\n" hit;
   (* the pool word starts at zero — the frame is dirty stack memory,
      and the body's first push reads it (T8.7's pool) *)
-  if frm.pool > 0 then gput env "    sd zero, %d(sp)\n" (pool_offset frm);
+  if frm.pool > 0 then begin
+    let off = pool_offset frm in
+    if off <= 2047 then gput env "    sd zero, %d(sp)\n" off
+    else begin
+      gput env "    li t0, %d\n" off;
+      gput env "    add t0, sp, t0\n";
+      gput env "    sd zero, 0(t0)\n"
+    end
+  end;
   (* The body writes into [frm.fbuf] through [put]; its `return` jumps
      to the store label, so the value is in a0 when the store block
      runs. Everything after the prologue shares the frame buffer, and
      the whole function is appended to the module in one place — the
      order [emit_function] keeps. *)
   emit_stmts env f.Emo_ir.fbody;
+  if env.owned <> [] then begin
+    put env "    mv a5, a0\n";
+    unwind_owned env 0;
+    put env "    mv a0, a5\n"
+  end;
   put env "%s:\n" store;
-  (* the result rides a5 across the unwind and the drain, whatever its
-     kind (the function epilogue's rule) *)
+  (* the result rides a5 across the drain, whatever its kind (the
+     function epilogue's rule) *)
   put env "    mv a5, a0\n";
   if conv.cresult = R_word then put env "    call emo_retain\n"
     (* the memo's own claim — taken BEFORE the drain, which releases the
@@ -4555,7 +4627,6 @@ let emit_const_function env (f : Emo_ir.func) : unit =
      pooled record, and a claim taken after the drain parked the
      freelist cell the memo then answered every later reader
      (emo-desktop A9.1's find) *);
-  unwind_owned env 0;
   pool_drain env frm;
   put env "    mv a0, a5\n";
   put env "    la t2, %s\n" val_label;
@@ -4792,7 +4863,8 @@ let emit_function env ~(label : string) ~(fname : string)
         gput env "    call emo_retain\n")
       word_params;
   (* the dynamic body's entry adapter: box each raw numeric param into
-     the cell the body reads *)
+     the cell the body reads, and claim it so Assign_var barriers and
+     sends never drop or free it under the frame *)
   if not native then
     List.iteri
       (fun i k ->
@@ -4801,10 +4873,12 @@ let emit_function env ~(label : string) ~(fname : string)
         | P_int64 ->
             gput env "    ld a0, %d(sp)\n" off;
             box_result env "emo_box_i64";
+            gput env "    call emo_retain\n";
             gput env "    sd a0, %d(sp)\n" off
         | P_float64 ->
             gput env "    fld fa0, %d(sp)\n" off;
             box_result env "emo_box_f64";
+            gput env "    call emo_retain\n";
             gput env "    sd a0, %d(sp)\n" off
         | P_word -> ())
       conv.cparams;
@@ -4821,7 +4895,15 @@ let emit_function env ~(label : string) ~(fname : string)
      the only writer — the c host's own init sequence. The inits pool
      their births one after another with no boundary between them —
      one walk carries the accumulation. *)
-  if f.pool > 0 then put env "    sd zero, %d(sp)\n" (pool_offset f);
+  if f.pool > 0 then begin
+    let off = pool_offset f in
+    if off <= 2047 then put env "    sd zero, %d(sp)\n" off
+    else begin
+      put env "    li t0, %d\n" off;
+      put env "    add t0, sp, t0\n";
+      put env "    sd zero, 0(t0)\n"
+    end
+  end;
   let gctr = ref 0 in
   List.iter
     (fun (g, init) ->
@@ -4861,18 +4943,34 @@ let emit_function env ~(label : string) ~(fname : string)
       | Emo_ir.Effect e :: _ -> (
           match e.Emo_ir.ety with
           | Emo_check.Unknown -> false
-          | _ -> may_own e.Emo_ir.ety)
+          | _ -> slot_owns env e.Emo_ir.ety)
       | _ -> false
     in
     if trailing_claims then put env "    call emo_retain\n"
   end;
+  (* a dynamic body returning a raw Int64/Float64 unboxes before the
+     unwind and drain release the local cells it may have read from *)
+  if not native then emit_unbox_result env conv.cresult;
+  if env.owned <> [] then begin
+    put env "    mv a5, a0\n";
+    unwind_owned env 0;
+    put env "    mv a0, a5\n"
+  end;
   put env "%s:\n" f.ret;
-  (* the result rides a5 across the unwind and the drain, whatever its
-     kind: a raw Int64 answers in a0 like a tagged word does, and the
-     releases spend a0 — the kernel's read_byte returned its own pool
-     address until this held for every result (T8.7's pool) *)
+  (* the result rides a5 across the param releases and the drain,
+     whatever its kind: a raw Int64 answers in a0 like a tagged word
+     does, and the releases spend a0 — the kernel's read_byte returned
+     its own pool address until this held for every result (T8.7's pool) *)
   put env "    mv a5, a0\n";
-  unwind_owned env 0;
+  if not native then
+    List.iteri
+      (fun i k ->
+        match k with
+        | P_int64 | P_float64 ->
+            put env "    ld a0, %d(sp)\n" (8 + (8 * i));
+            put env "    call emo_release\n"
+        | P_word -> ())
+      conv.cparams;
   if self_tail then
     List.iter
       (fun (i, _) ->
@@ -4887,7 +4985,6 @@ let emit_function env ~(label : string) ~(fname : string)
       put env "    ld %s, %d(sp)\n" (sreg_name i)
         (f.size - (8 * sreg_count) + (8 * i)))
     f.sregs;
-  if not native then emit_unbox_result env conv.cresult;
   put env "    ld ra, 0(sp)\n";
   sp_frame_adjust env ~module_buf:false ~up:true f.size;
   put env "    ret\n";
@@ -4962,14 +5059,24 @@ let emit_ctor env (c : Emo_ir.class_) (info : class_info) : unit =
   env.owned <- [ ("self", 8 + (8 * nparams)) ];
   gput env "    sd a0, %d(sp)\n" (8 + (8 * nparams));
   (* the pool word starts at zero, like every body's (T8.7's pool) *)
-  if f.pool > 0 then gput env "    sd zero, %d(sp)\n" (pool_offset f);
+  if f.pool > 0 then begin
+    let off = pool_offset f in
+    if off <= 2047 then gput env "    sd zero, %d(sp)\n" off
+    else begin
+      gput env "    li t0, %d\n" off;
+      gput env "    add t0, sp, t0\n";
+      gput env "    sd zero, 0(t0)\n"
+    end
+  end;
   emit_stmts env body;
   put env "    ld a0, %d(sp)\n" (8 + (8 * nparams));
   put env "    call emo_retain\n";
   (* the caller's claim on self *)
-  put env "%s:\n" f.ret;
   put env "    mv a5, a0\n";
   unwind_owned env 0;
+  put env "    mv a0, a5\n";
+  put env "%s:\n" f.ret;
+  put env "    mv a5, a0\n";
   pool_drain env f;
   put env "    mv a0, a5\n";
   put env "    ld ra, 0(sp)\n";
@@ -5198,6 +5305,44 @@ emo_user_console_byte:
    always provides it; a package's boot stub calls into it like the
    program does. The allocator's exhaustion tail is not part of it:
    the profile picks that (arena_gone_asm below). *)
+(* S-mode interrupt masking macros for the shared runtime's freelist
+   windows: kernel images run in S-mode where timer preemption can slice
+   a freelist push or pop, while user and app images run in U-mode where
+   accessing sstatus traps with illegal instruction (cause 2) and no
+   in-process green preemption exists. Likewise, a user/app pass's arena
+   is swapped by the kernel's trap shim via cursor/end only (not slot
+   offset 880), so the per-slot floor check applies to kernel images. *)
+let irq_macros_asm ~profile =
+  match profile with
+  | "kernel" ->
+      {asm|.macro emo_irq_save reg
+    csrr \reg, sstatus
+    andi \reg, \reg, 2
+    csrci sstatus, 2
+.endm
+.macro emo_irq_restore reg
+    beqz \reg, .Lirq_done_\@
+    csrsi sstatus, 2
+.Lirq_done_\@:
+.endm
+.macro emo_rel_floor_check blk, slot, ok_label
+    ld t4, 880(\slot)
+    bnez t4, .Lrf_\@
+    la t4, emo_heap_start
+.Lrf_\@:
+    bgeu \blk, t4, \ok_label
+.endm
+|asm}
+  | _ ->
+      {asm|.macro emo_irq_save reg
+.endm
+.macro emo_irq_restore reg
+.endm
+.macro emo_rel_floor_check blk, slot, ok_label
+    j \ok_label
+.endm
+|asm}
+
 let runtime_asm =
   {asm|# ---- The bump allocator ----
 #
@@ -5261,14 +5406,11 @@ emo_alloc:
                             #   itself — its header would read zero on
                             #   the freelist and stick at the head
     addi sp, sp, -16
-    csrr t0, sstatus
-    andi t0, t0, 2
+    emo_irq_save t0
     sd t0, 0(sp)            # the IE bit on entry: alloc runs inside the
                             #   spawn's masked region too, so the exit
                             #   restores the entry's state, never blindly
-                            #   re-enabling
-    csrci sstatus, 2        # masked: the freelist's walk and the fit's
-                            #   unlink may not be sliced mid-list (T18.1)
+                            #   re-enabling (no-op in U-mode user/app)
     addi t0, a0, 1
     slli t0, t0, 3
     addi t0, t0, 31
@@ -5281,29 +5423,15 @@ emo_alloc:
     li t4, 0                #   copies would exhaust the bump alone, the
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
-    # the serving walk sits disabled at the entry (T18.1): the flood's
-    # cycle persists with the clone sizing fixed, and the round's two
-    # sentinels — the release walk's refcount-underflow (a double
-    # release) and the clone paths' count-zero source — both stayed
-    # silent through the run. The zero-header block on the cycle's head
-    # is therefore neither an underflow nor a clone of a zero-count
-    # container: its header is written zero by a path outside the
-    # instrumented set, and the next round's instruments aim at the
-    # remaining writers (the alloc(0) callers outside the clone paths,
-    # or a store through a stale pointer). The walk, the cap, the dump,
-    # the guard, the sentinels and the pick's validation all stay
-    # behind this entry.
-    j .Lalloc_bump
-    li t5, 64               # the walk's cap (T18.1): a legit chain here
-                            #   holds the round's handful of freed blocks —
-                            #   longer means the list is corrupted, and a
-                            #   cycle would spin this walk forever
-    beqz t5, .Lalloc_cycle
+    li t5, 4096             # the walk's cap (T18.1): a 64 KiB carve holds
+                            #   at most 2048 32-byte blocks — walking past
+                            #   this means the list holds a cycle
 .Lalloc_step:
     ld t6, 0(t3)            # the freed header: refcount 0, the count below
     slli t6, t6, 32
     srli t6, t6, 32         # the count, zero-extended
-    bgeu t6, a0, .Lalloc_fit
+    beq t6, a0, .Lalloc_fit # exact-fit (T18.1): smaller requests never
+                            #   shrink larger blocks out of their size class
     mv t4, t3               # the walk's predecessor
     ld t3, 8(t3)            # the link rides the freed payload's first word
     beqz t3, .Lalloc_bump
@@ -5323,27 +5451,12 @@ emo_alloc:
                             #   top (T8.7's pool): the head is arena memory
                             #   and travels with it, so no boundary crossing
                             #   ever hands it across
-    bgeu t3, t4, 4f
+    bgeu t3, t4, emo_arena_gone
     sd t3, 576(t1)
     sd a0, 0(t2)
     mv a0, t2
     j .Lalloc_out
-4:  la t6, emo_diag_cap
-    sd a0, 0(t6)            # DIAG T18.1: the dying request rides
-                            #   emo_diag_cap into the arena-gone report
-    la t6, emo_diag_ring
-    sd t3, 8(t6)            #   and the cursor that lost the race
-    sd t4, 16(t6)
-    j emo_arena_gone
 .Lalloc_fit:
-    la t5, emo_diag_ring    # the silent serve log (T18.1): the ring write
-    ld t1, 0(t5)            #   rides t5/t1 only — the first cut reached
-    andi t1, t1, 63         #   through a0 and stamped the ring index into
-    addi t6, t1, 1          #   the served header, wrapping it to zero
-    sd t6, 0(t5)            #   every sixty-fourth serve
-    slli t1, t1, 3
-    add t5, t5, t1
-    sd t3, 8(t5)
     ld t6, 8(t3)            # the successor
     beqz t4, 1f
     sd t6, 8(t4)            # the predecessor's link skips it
@@ -5353,9 +5466,8 @@ emo_alloc:
     mv a0, t3               #   the constructor's to take (T18.1)
 .Lalloc_out:
     ld t6, 0(sp)
-    beqz t6, 3f
-    csrsi sstatus, 2        # the entry was unmasked: re-enable
-3:  addi sp, sp, 16
+    emo_irq_restore t6
+    addi sp, sp, 16
     ret
 .Lalloc_zero:
     la a0, msg_alloc0
@@ -5367,52 +5479,33 @@ emo_alloc:
     call emo_print_bytes
     li a0, 10
     call emo_console_emit
-    # the serve log: the last forty served [block, header] pairs
-    la t0, emo_diag_ring
-    li a0, 0
-    sd a0, 0(t0)            # the index resets for the next boot's read
-    addi t1, t0, 8
-    li t2, 40
-.Lcyc_ring:
-    beqz t2, .Lcyc_head
-    ld a0, 0(t1)
-    call emo_print_dec
+    # the freelist head, then three [addr, count, link] hops (s-regs so
+    # console helpers cannot clobber the cursor across calls)
+    la s0, emo_cur_slot
+    ld s0, 0(s0)
+    ld s1, 584(s0)
+    addi s1, s1, -8
+    ld s2, 0(s1)            # the head
+    mv a0, s2
+    call emo_diag_dec
     li a0, 32
     call emo_console_emit
-    ld a0, 8(t1)
-    call emo_print_dec
-    li a0, 10
-    call emo_console_emit
-    addi t1, t1, 16
-    addi t2, t2, -1
-    j .Lcyc_ring
-.Lcyc_head:
-    # the freelist head, then three [addr, count, link] hops
-    la t0, emo_cur_slot
-    ld t0, 0(t0)
-    ld t1, 584(t0)
-    addi t1, t1, -8
-    ld t2, 0(t1)            # the head
-    mv a0, t2
-    call emo_print_dec
-    li a0, 32
-    call emo_console_emit
-    li t3, 3
+    li s3, 3
 .Lcyc_hop:
-    beqz t2, .Lcyc_end
-    ld a0, 0(t2)
+    beqz s2, .Lcyc_end
+    ld a0, 0(s2)
     slli a0, a0, 32
     srli a0, a0, 32
-    call emo_print_dec
+    call emo_diag_dec
     li a0, 32
     call emo_console_emit
-    ld t2, 8(t2)            # the link
-    mv a0, t2
-    call emo_print_dec
+    ld s2, 8(s2)            # the link
+    mv a0, s2
+    call emo_diag_dec
     li a0, 10
     call emo_console_emit
-    addi t3, t3, -1
-    bnez t3, .Lcyc_hop
+    addi s3, s3, -1
+    bnez s3, .Lcyc_hop
 .Lcyc_end:
     la a0, msg_blocked
     la a1, msg_blocked_end
@@ -5447,7 +5540,10 @@ emo_alloc_const:
     ld t4, 0(t4)
     bltu t3, t4, emo_arena_gone
     sd t3, 0(t1)
-    sd a0, 0(t3)            # the count header, emo_alloc's own
+    li t4, 0x7FFFFFF0       # positive static marker (bit 63 clear so raw-
+    slli t4, t4, 32         #   array bltz checks never misread const-region
+    or t4, t4, a0           #   tagged arrays)
+    sd t4, 0(t3)
     mv a0, t3
     ret
 
@@ -5488,10 +5584,7 @@ emo_ident_new:
     sd s0, 24(sp)           # the caller's s0: the generated code holds
                             #   live state in the s-regs across runtime
                             #   calls, and the mask bit needs a home
-    csrr s0, sstatus
-    andi s0, s0, 2
-    csrci sstatus, 2        # masked: the fit's unlink may not be sliced
-                            #   mid-list (T18.1's allocator discipline)
+    emo_irq_save s0         # masked in kernel; no-op in U-mode user/app
     la t0, emo_cur_slot
     ld t0, 0(t0)
     ld t5, 584(t0)          # the arena's end; the head word at -8
@@ -5502,7 +5595,7 @@ emo_ident_new:
     ld t4, 0(t2)            # the freed header: refcount 0, the count below
     slli t6, t4, 32
     srli t6, t6, 32         # the count, zero-extended
-    bgeu t6, a0, .Lidn_fit
+    beq t6, a0, .Lidn_fit   # exact-fit: keep size classes intact
     mv t3, t2
     ld t2, 8(t2)            # the link
     j .Lidn_scan
@@ -5542,9 +5635,8 @@ emo_ident_new:
     sd t0, 0(t4)
 .Lidn_out:
     mv a0, t6
-    beqz s0, 1f
-    csrsi sstatus, 2        # the entry was unmasked: re-enable
-1:  ld s0, 24(sp)
+    emo_irq_restore s0
+    ld s0, 24(sp)
     ld ra, 0(sp)
     addi sp, sp, 40
     ret
@@ -5640,16 +5732,20 @@ emo_retain:
     li t1, 3                # Tuple: the value kinds count since the
     beq t0, t1, .Lret_bump  #   mailbox's accounting (T18.1) — a message's
                             #   copy comes home only through a count
+    li t1, 7                # Instance
+    beq t0, t1, .Lret_bump
     li t1, 4                # Array: the same count, the raw-numbers
     bne t0, t1, .Lret_out   #   shape excepted — its header carries the
     andi t2, a0, -32        #   mark, no count behind it
     ld t1, 0(t2)
     bltz t1, .Lret_out
-    li t1, 7                # Instance
-    bne t0, t1, .Lret_out
 .Lret_bump:
     andi t0, a0, -32
     ld t1, 0(t0)
+    srli t2, t1, 32         # static/immortal marker (0x7FFFFFF0): adding 16
+    addi t2, t2, 16         #   sets bit 31 only for height >= 0x7FFFFFF0
+    srli t2, t2, 31
+    bnez t2, .Lret_out
     li t2, 1
     slli t2, t2, 32
     add t1, t1, t2
@@ -5724,14 +5820,18 @@ emo_release_walk:
     andi t2, a0, -32
     sd t2, 16(sp)           # the block rides the frame to the push
     ld t3, 0(t2)
+    srli t4, t3, 32         # static/immortal marker (0x7FFFFFF0): .rodata
+    li t5, 0x7FFFFFF0       #   and const-region cells never drop
+    beq t4, t5, .Lrel_done
+    addi t5, t3, 1          # raw-numbers array (-1): never counted
+    beqz t5, .Lrel_done
     li t4, 1
     slli t4, t4, 32
     sub t3, t3, t4          # the refcount falls
     sd t3, 0(t2)
-    srli t4, t3, 32
+    srai t4, t3, 32
     li t5, -1
-    beq t4, t5, .Lrel_under # DIAG T18.1: the height all ones — the
-                            #   refcount fell below zero: a double
+    beq t4, t5, .Lrel_under # DIAG T18.1: the height fell to -1 — a double
                             #   release, named here
     bnez t4, .Lrel_done     # still held
     li t4, 0                # the Int64 cell: raw payload, straight to
@@ -5801,6 +5901,7 @@ emo_release_walk:
     sd s3, 8(sp)
     sd s4, 16(sp)
     sd zero, 24(sp)         # the walk's index
+    sd s1, 32(sp)           # preserve caller's s1
     ld s2, 56(sp)           # the map block (the release frame's word)
     ld s1, 48(sp)           # the serving slot (the release frame's own)
     ld s3, 32(s2)           # the entries block (payload word 3)
@@ -5830,21 +5931,32 @@ emo_release_walk:
     sd t4, 24(sp)
     j .Lrmp_walk
 .Lrmp_eblock:
+    emo_irq_save t5         # masked: freelist push and header restore
+    ld t4, 24(s2)           # cap: entries block holds cap * 3 payload words
+    slli t6, t4, 1
+    add t6, t6, t4
+    sd t6, 0(s3)            # restore allocator count header
     ld t2, 584(s1)
     ld t3, -8(t2)
     sd t3, 8(s3)            # the link rides the entries block's payload
     sd s3, -8(t2)
+    emo_irq_restore t5
 .Lrmp_buckets:
     ld t0, 48(s2)           # the buckets block (payload word 5)
     beqz t0, .Lrmp_done
+    emo_irq_save t5
+    ld t4, 24(s2)           # cap: buckets block holds cap payload words
+    sd t4, 0(t0)            # restore allocator count header
     ld t2, 584(s1)
     ld t3, -8(t2)
     sd t3, 8(t0)
     sd t0, -8(t2)
+    emo_irq_restore t5
 .Lrmp_done:
     ld s2, 0(sp)
     ld s3, 8(sp)
     ld s4, 16(sp)
+    ld s1, 32(sp)
     addi sp, sp, 40
     j .Lrel_free
 .Lrel_ref:
@@ -5880,24 +5992,19 @@ emo_release_walk:
 .Lrel_free:
     ld t0, 16(sp)           # the block
     ld t1, 8(sp)            # the serving slot
-    ld t2, 584(t1)          # the serving arena's end
-    ld t3, -8(t2)           # the freelist head
     addi sp, sp, -32
     sd s0, 0(sp)
     sd s1, 8(sp)
-    csrr s1, sstatus
-    andi s1, s1, 2
+    emo_irq_save s1
     sd s1, 16(sp)           # the IE bit on entry to the push (the frame
                             #   is 32 bytes: the walk's ra slot sits at
                             #   16 past the old sp)
-    csrci sstatus, 2        # masked: the push's two stores may not be
-                            #   sliced — a pop between them strands the
-                            #   list on a stale link into a live block
+    ld t2, 584(t1)          # the serving arena's end
+    ld t3, -8(t2)           # the freelist head (read under mask)
     beq t0, t3, .Lrel_dbl   # the block is the head already: pushed twice
-    la t2, emo_heap_start
-    bgeu t0, t2, 3f         # the block below the heap's start: a .text
-    la t2, emo_heap_end     #   or .rodata word the filters let through —
-    bltu t0, t2, 3f         #   the poison push, caught at the feed
+    bgeu t0, t2, .Lrel_poison
+    emo_rel_floor_check t0, t1, 3f
+.Lrel_poison:
     mv a0, t0
     call emo_diag_dec
     li a0, 10
@@ -5905,14 +6012,12 @@ emo_release_walk:
     la a0, msg_freecycle
     la a1, msg_freecycle_end
     call emo_fail
-3:  ld t2, 584(t1)          # the serving arena's end
-    sd t3, 8(t0)            # the link rides the freed payload's first word
+3:  sd t3, 8(t0)            # the link rides the freed payload's first word
     sd t0, -8(t2)           # the head swings last: the block publishes
                             #   fully linked
     ld s1, 16(sp)
-    beqz s1, 1f
-    csrsi sstatus, 2        # the entry was unmasked: re-enable
-1:  ld s0, 0(sp)
+    emo_irq_restore s1
+    ld s0, 0(sp)
     ld s1, 8(sp)
     addi sp, sp, 32
     j .Lrel_done
@@ -6236,6 +6341,11 @@ emo_atomic_compare_exchange:
     mv s3, a0               #   claim of the tuple's own (T8.7's pool)
     li a0, 3
     call emo_alloc
+    li t0, 1
+    slli t0, t0, 32
+    ld t1, 0(a0)
+    or t1, t1, t0
+    sd t1, 0(a0)            # the birth's own claim (T18.1)
     li t0, 2
     sd t0, 8(a0)
     ld t0, 40(sp)
@@ -6361,6 +6471,8 @@ emo_atomic_rmw:
     bne t1, s2, .Lrmw_read
     sc.d.rl t2, s3, (s0)
     bnez t2, .Lrmw_try
+    mv a0, s3
+    call emo_retain         # the new payload's claim: the Atomic's
     mv a0, s2
     call emo_retain         # the previous rides home with a claim
     ld ra, 0(sp)
@@ -6901,14 +7013,16 @@ emo_string_eq:
 # emo_alloc_bytes: a0 = length; a0 = a zeroed, tagged Bytes, refcount 1.
     .globl emo_alloc_bytes
 emo_alloc_bytes:
-    addi sp, sp, -32
+    addi sp, sp, -40
     sd ra, 0(sp)
     sd s0, 8(sp)
     sd a0, 16(sp)           # the length
+    sd s1, 32(sp)           # IE state across the freelist walk
     addi t0, a0, 7
     srli t0, t0, 3
     addi t0, t0, 1          # payload words = the length word + the bytes
     sd t0, 24(sp)
+    emo_irq_save s1         # masked: freelist scan and unlink
     la t1, emo_cur_slot
     ld t1, 0(t1)
     ld t5, 584(t1)          # the arena's end; the freelist head at -8
@@ -6920,7 +7034,7 @@ emo_alloc_bytes:
     slli t6, t4, 32
     srli t6, t6, 32         # the count, zero-extended
     ld t0, 24(sp)
-    bgeu t6, t0, .Lab_fit
+    beq t6, t0, .Lab_fit    # exact-fit: keep size classes intact
     mv t3, t2
     ld t2, 8(t2)            # the link
     j .Lab_scan
@@ -6936,7 +7050,7 @@ emo_alloc_bytes:
     or t4, t4, t0           # refcount 1, the requested count
     sd t4, 0(t2)
     mv s0, t2
-    j .Lab_shape
+    j .Lab_unmask
 .Lab_bump:
     ld a0, 24(sp)
     call emo_alloc
@@ -6946,6 +7060,8 @@ emo_alloc_bytes:
     or t4, t4, t3
     sd t4, 0(a0)            # refcount 1
     mv s0, a0
+.Lab_unmask:
+    emo_irq_restore s1
 .Lab_shape:
     ld t1, 16(sp)
     sd t1, 8(s0)            # the length word
@@ -6963,7 +7079,8 @@ emo_alloc_bytes:
     ori a0, a0, 20
     ld ra, 0(sp)
     ld s0, 8(sp)
-    addi sp, sp, 32
+    ld s1, 32(sp)
+    addi sp, sp, 40
     ret
 
 # emo_bytes_new: a0 = the raw byte count (the emitter detags a boxed
@@ -7366,9 +7483,10 @@ emo_builder_store:
     li a0, 1
     beqz t2, 3f
     slli a0, t2, 1
-3:  mv t5, a0                 # the new capacity (t5 survives the alloc)
+3:  sd a0, 8(sp)              # the new capacity rides the frame across alloc
     addi a0, a0, 1            # payload = the length word + the capacity
     call emo_alloc
+    ld t5, 8(sp)              # the new capacity back
     andi t1, a0, -32
     sd t5, 8(t1)              # the length word = the capacity
     ori a0, a0, 8
@@ -7523,7 +7641,7 @@ emo_builder_to_array:
     andi t2, a0, -32
     mv s5, t2                 # the base the tag lands on at the end
     sd s2, 8(t2)              # the length = the size
-    beqz s2, .Lbta_done
+    beqz s2, .Lbta_empty
     addi t3, t2, 16           # the destination cursor
 5:  ld t5, 0(s1)
     sd t5, 0(t3)
@@ -7531,6 +7649,7 @@ emo_builder_to_array:
     addi t3, t3, 8
     addi s2, s2, -1
     bnez s2, 5b
+.Lbta_empty:
     beqz s4, .Lbta_claim
     li t0, -1
     sd t0, 0(s5)              # a raw builder's array wears the raw mark
@@ -8035,20 +8154,21 @@ emo_array_sort:
     slli s3, s3, 1            # width *= 2
     j .Las_width
 .Las_done:
-    li t0, 0                  # the sorted words land in `from`
+    li s3, 0                  # the sorted words land in `from` (s3 survives retain)
 .Las_copy:
-    bge t0, s2, .Las_ret
-    slli t1, t0, 3
+    bge s3, s2, .Las_ret
+    slli t1, s3, 3
     add t2, t1, s0
     addi t2, t2, 16
     ld a0, 0(t2)
     call emo_retain           # the answer holds every word it shares
                               #   with the input (T18.1) — the input's
                               #   death must not dangle the answer
+    slli t1, s3, 3
     add t2, t1, s6
     addi t2, t2, 16
     sd a0, 0(t2)
-    addi t0, t0, 1
+    addi s3, s3, 1
     j .Las_copy
 .Las_ret:
     ori a0, s6, 8             # the Array word: tag 8
@@ -11067,12 +11187,33 @@ emo_diag_dec:
     addi sp, sp, 160
     ret
 
-    .globl emo_diag_cap
-emo_diag_cap:
-    .zero 8
-    .globl emo_diag_ring
-emo_diag_ring:
-    .zero 512
+# emo_print_dec: a0 = a non-negative integer; its decimal digits ride
+# the console, most significant first. Shared across profiles so the
+# runtime's own diagnostic helpers link in user and app images too.
+    .globl emo_print_dec
+emo_print_dec:
+    addi sp, sp, -16
+    sd ra, 0(sp)
+    li t0, 10
+    bgeu a0, t0, 1f
+    addi a0, a0, 48
+    call emo_console_emit
+    j 2f
+1:
+    divu t1, a0, t0
+    remu t2, a0, t0
+    addi sp, sp, -16
+    sd t2, 0(sp)
+    mv a0, t1
+    call emo_print_dec
+    ld t2, 0(sp)
+    addi sp, sp, 16
+    addi a0, t2, 48
+    call emo_console_emit
+2:
+    ld ra, 0(sp)
+    addi sp, sp, 16
+    ret
 
 emo_fail_blocked:
     la a0, msg_blocked
@@ -12396,13 +12537,17 @@ emo_copy_deep:
     andi t2, a0, -32
     sd t2, 24(sp)
     ld t3, 0(t2)
-    addi a0, t3, 1              # header + every payload word
+    slli t3, t3, 32
+    srli t3, t3, 32             # mask refcount out of the header
+    mv a0, t3                   # payload word count
     call emo_alloc
     ld t2, 24(sp)
     andi t4, a0, -32
     ld t3, 0(t2)
+    slli t3, t3, 32
+    srli t3, t3, 32
     addi t3, t3, 1
-    li t6, 0
+    li t6, 1                    # copy payload words only; keep fresh header
 1:  bgeu t6, t3, 2f
     slli t5, t6, 3
     add t5, t2, t5
@@ -12413,17 +12558,8 @@ emo_copy_deep:
     addi t6, t6, 1
     j 1b
 2:  sd a0, 16(sp)
-    # the clone is born with one claim of its own: the verbatim header
-    #   carried the source's refcount, and a copy that inherited it would
-    #   answer a count nobody holds
-    andi t4, a0, -32
-    ld t5, 0(t4)
-    slli t5, t5, 32
-    srli t5, t5, 32
-    li t6, 1
-    slli t6, t6, 32
-    or t5, t5, t6
-    sd t5, 0(t4)
+    # every clone starts unclaimed (T18.1): emo_alloc stamped height zero,
+    #   and the caller (emo_send, container fill, or box_new) takes its claim
     j .Lcd_wrap                 # 48(sp) already holds the tag (20)
 .Lcd_builder:
     # the builder's clone: the size word verbatim, the array deep
@@ -12649,18 +12785,22 @@ emo_copy_out:
 2:  sd a0, 16(sp)
     j .Lco_wrap
 .Lco_string:
-    # a String's payload is bytes, not values: the clone is verbatim
+    # a String's (or Bytes's) payload is bytes, not values: the clone is verbatim
     andi t2, a0, -32
     sd t2, 24(sp)
     ld t3, 0(t2)
-    addi a0, t3, 1              # header + every payload word
+    slli t3, t3, 32
+    srli t3, t3, 32             # mask refcount/static marker out of header
+    mv a0, t3                   # payload word count
     call emo_alloc
     sd a0, 16(sp)
     ld t2, 24(sp)
     andi t4, a0, -32
     ld t3, 0(t2)
+    slli t3, t3, 32
+    srli t3, t3, 32
     addi t3, t3, 1
-    li t6, 0
+    li t6, 1                    # copy payload words only; keep fresh header
 1:  bgeu t6, t3, .Lco_wraps
     slli t5, t6, 3
     add t5, t2, t5
@@ -12673,20 +12813,9 @@ emo_copy_out:
 .Lco_wraps:
     ld a0, 16(sp)
     ld t2, 48(sp)
-    li t3, 20
-    bne t2, t3, 3f
-    # a Bytes clone is born with one claim of its own: the verbatim
-    #   header carried the sender's refcount, which the receiver never
-    #   held (a String has no count and rides as it came)
-    andi t4, a0, -32
-    ld t5, 0(t4)
-    slli t5, t5, 32
-    srli t5, t5, 32
-    li t6, 1
-    slli t6, t6, 32
-    or t5, t5, t6
-    sd t5, 0(t4)
-3:  or a0, a0, t2
+    # every clone starts unclaimed (T18.1): emo_alloc stamped height zero,
+    #   and emo_copy_out_at / container fill / box_new takes its own claim
+    or a0, a0, t2
     j .Lco_ret
 .Lco_box:
     # a Box's payload rides in its first word: unbox, recurse, rebox
@@ -14554,6 +14683,11 @@ emo_map_store:
     andi t0, s0, -32
     ld t5, 32(t0)           # the old entries
     beqz t5, .Lms_swap
+    emo_irq_save t6         # masked: restore headers and push old blocks
+    ld t4, 24(t0)           # old cap
+    slli t1, t4, 1
+    add t1, t1, t4          # old cap * 3
+    sd t1, 0(t5)            # restore allocator count header
     la t1, emo_cur_slot
     ld t1, 0(t1)
     ld t2, 584(t1)          # the arena's end
@@ -14561,9 +14695,11 @@ emo_map_store:
     sd t3, 8(t5)
     sd t5, -8(t2)           # the old entries home
     ld t5, 48(t0)           # the old buckets
+    sd t4, 0(t5)            # restore allocator count header (old cap)
     ld t3, -8(t2)
     sd t3, 8(t5)
     sd t5, -8(t2)           # and the old buckets after them
+    emo_irq_restore t6
 .Lms_swap:
     andi t0, s0, -32
     sd s3, 32(t0)           # the new entries
@@ -14880,6 +15016,11 @@ emo_map_keys:
     addi s5, s5, 1
     j .Lmk_walk
 .Lmk_done:
+    ld t1, 0(s2)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(s2)            # the birth's own claim (T18.1)
     ori a0, s2, 8           # the Array word (kind 4)
     ld ra, 0(sp)
     ld s0, 8(sp)
@@ -14965,33 +15106,6 @@ emo_heap_gone:
     la a0, msg_heap
     la a1, msg_heap_end
     call emo_fail
-
-# emo_print_dec: a0 = a non-negative integer; its decimal digits ride
-# the console, most significant first. The exhausted arena's report is
-# its only caller.
-emo_print_dec:
-    addi sp, sp, -16
-    sd ra, 0(sp)
-    li t0, 10
-    bgeu a0, t0, 1f
-    addi a0, a0, 48
-    call emo_console_emit
-    j 2f
-1:
-    divu t1, a0, t0
-    remu t2, a0, t0
-    addi sp, sp, -16
-    sd t2, 0(sp)
-    mv a0, t1
-    call emo_print_dec
-    ld t2, 0(sp)
-    addi sp, sp, 16
-    addi a0, t2, 48
-    call emo_console_emit
-2:
-    ld ra, 0(sp)
-    addi sp, sp, 16
-    ret
 
 |asm}
   | "user" | "app" ->
@@ -15726,6 +15840,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
   walk_stmts_enum env program.pinit;
   gput env "%s" arch_directive;
   if boot_stub then gput env "%s\n" profile_stub;
+  gput env "%s\n" (irq_macros_asm ~profile);
   gput env "%s\n" runtime_asm;
   gput env "%s\n" gc_doors_asm;
   gput env "%s\n" map_asm;
@@ -15877,8 +15992,12 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
       (bank_assign conv.cparams);
     gput env "    call %s\n" (func_label fname);
     (match conv.cresult with
-    | R_int64 -> gput env "    call emo_box_i64\n"
-    | R_float64 -> gput env "    call emo_box_f64\n"
+    | R_int64 ->
+        gput env "    call emo_box_i64\n";
+        gput env "    call emo_retain\n"
+    | R_float64 ->
+        gput env "    call emo_box_f64\n";
+        gput env "    call emo_retain\n"
     | R_void -> gput env "    li a0, %d\n" bool_false
     | R_word -> ());
     gput env "    ld ra, 8(sp)\n    addi sp, sp, 16\n    ret\n"
@@ -15944,8 +16063,12 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
     | R_word, R_float64 ->
         gput env "    andi t0, a0, -32\n";
         gput env "    fld fa0, 8(t0)\n"
-    | R_int64, R_word -> gput env "    call emo_box_i64\n"
-    | R_float64, R_word -> gput env "    call emo_box_f64\n"
+    | R_int64, R_word ->
+        gput env "    call emo_box_i64\n";
+        gput env "    call emo_retain\n"
+    | R_float64, R_word ->
+        gput env "    call emo_box_f64\n";
+        gput env "    call emo_retain\n"
     | R_void, R_word -> gput env "    li a0, %d\n" bool_false
     | R_int64, R_int64
     | R_float64, R_float64
@@ -16182,7 +16305,9 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
        cell) and the remove that released it would drive a .rodata
        address onto a freelist, and the next allocation would write
        over the image. *)
-        gput env "    .balign 32\n%s:\n    .quad 1\n    .quad %Ld\n" label bits)
+        gput env
+          "    .balign 32\n%s:\n    .quad 0x7ffffff000000001\n    .quad %Ld\n"
+          label bits)
       (List.rev env.cells)
   end;
   if env.arr_blobs <> [] then begin

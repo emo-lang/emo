@@ -1152,7 +1152,7 @@ the desktop's planned milestones (the tracker's M37–M42 rows) stand on
 a machine that survives a session. Three tasks, hosted-first, graded
 on both transports.
 
-- [ ] **T18.1** — The value-kind message leak (T8.7): the probe first —
+- [x] **T18.1** — The value-kind message leak (T8.7): the probe first —
   hosted, a process loops boxed values across the gate, the arena read
   each pass — then the message copy path's accounting (the gate's
   `copy_to`, the mailbox copy) so the receiver's boxed copies come
@@ -1353,6 +1353,43 @@ on both transports.
     request's own history, now fixed, and needs a re-measure with the
     probe gone), the sentinels, the validation, the cap, the guard and
     the register-safe print stay behind it.
+  - **Closed (2026-12-01, on `feat/emo-os`, uncommitted):** a full
+    strictness sweep of `emo_riscv.ml` and EmoOS user/kernel bring-up
+    uncovered and fixed every remaining blocker: (1) `emo_retain`'s
+    dead branch skipped both `Array` and `Instance`; (2) `.Lrel_under`
+    compared `srli` against 64-bit `-1` (switched to `srai`) and
+    `.Lrel_free`'s heap-bounds guard was a tautological OR and read the
+    head before masking; (3) `emo_builder_store` relied on `t5`
+    surviving `emo_alloc` across serving, and `emo_arr_sort`'s copy
+    loop kept `t0`/`t1` live across `emo_retain`; (4) `Tuple`/`Array_lit`
+    took a birth retain without pooling in `pool_expr`/`emit_expr`,
+    dynamic frames' `Let` and boxed numeric params lacked claims
+    matching `Assign_var`'s barrier, `emo_atomic_rmw` omitted the
+    Atomic's claim on its boxed replacement, `emo_map_keys` /
+    `emo_atomic_compare_exchange` / empty `emo_builder_to_array`
+    omitted birth claims, and `Bytes` clones double-claimed and left
+    refcounts unmasked when sizing; (5) exact-fit (`beq`) in
+    `emo_alloc`/`emo_ident_new`/`emo_alloc_bytes` stops smaller
+    allocations from shrinking larger size classes out of reuse, and
+    map backing frees now restore their count headers under the mask
+    (and `.Lrel_map` preserves `s1`); (6) static literal cells and
+    `emo_alloc_const` wear a positive `0x7FFFFFF0` marker (bit 63
+    clear so raw-array `bltz` checks never misread const-region tagged
+    arrays), and profile-gated IRQ macros avoid illegal S-mode
+    `sstatus` CSR instructions in U-mode user/app ELFs (`emo_print_dec`
+    moved into shared runtime); (7) adapter thunks retain boxed numeric
+    results, pool addressing handles frame offsets >2047, `String !=`
+    now negates `emo_string_eq`, early `return`/`break`/`continue`/tail
+    paths unwind only currently live bindings via non-mutating
+    `emit_unwind_owned` (preventing `f.ret:` from releasing
+    uninitialized future locals), and `hello/main.emo`'s `greedy` proof
+    escapes its boxes into an `ArrayBuilder`. Dead `emo_diag_cap` /
+    `emo_diag_ring` removed. Verified: `examples/mailbox_probe` (20k
+    messages across both phases) runs flat in <1s, all 27 riscv64
+    examples match `expected.txt` byte-for-byte under QEMU, `dune build
+    @fmt` is clean, and `projects/emo-os/run.sh` (two-boot desktop
+    smoke, re-pinned to `frames 1964 1720`, 244 held vs 245 prior) is
+    green.
 - [x] **T18.2** — The display driver's supervisor and a flush timeout:
   `comp_supervisor`'s lineage grown onto `gpu_service` itself (the
   death hook, the restart into the same cache block), and the
