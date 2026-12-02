@@ -10,11 +10,11 @@ encode(decode(x)) reproduces the tree.
 ## Using the package
 
 ```emo
-require "xml"
+import "xml"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "xml"` needs `"xml" = "0.1.0"` in
+versioned like any other: `import "xml"` needs `"xml" = "0.1.0"` in
 the manifest's `deps` block.
 
 ## Values

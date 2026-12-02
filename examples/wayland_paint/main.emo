@@ -7,9 +7,9 @@
 // it live while grim captures, and the event loop here reads until
 // the compositor lets go.
 
-require "wayland"
-require "net"
-require "os"
+import "wayland"
+import "net"
+import "os"
 
 const w = 320
 const h = 200

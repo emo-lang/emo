@@ -1,5 +1,5 @@
-require "json"
-require "template"
+import "json"
+import "template"
 
 // The template package end to end: one-shot rendering, a set with
 // partials, the control tags, every filter, the trim markers, and the

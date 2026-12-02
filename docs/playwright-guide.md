@@ -24,7 +24,7 @@ npx playwright run-server --port 9933 --browser firefox
 
 ## 2. Add the packages
 
-`require "playwright"`, with the manifest pinning exact versions:
+`import "playwright"`, with the manifest pinning exact versions:
 
 ```emo
 deps {
@@ -56,8 +56,8 @@ deps {
    takes the browser down with it.
 
 ```emo
-require "dom"
-require "playwright"
+import "dom"
+import "playwright"
 
 case playwright.connect("127.0.0.1", 9933, 30.0) {
   (R.error, why) then { println("connect: ${why}") }

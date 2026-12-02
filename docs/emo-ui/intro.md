@@ -58,8 +58,8 @@ package {
 
 ```emo
 // main.emo
-require "emo/ui"
-require "emo/ui_macos"
+import "emo/ui"
+import "emo/ui_macos"
 
 def view(reg ui.Registry, model Int64) ui.Node {
   return ui.column([
@@ -167,8 +167,8 @@ package {
 
 ```emo
 // main.emo
-require "emo/ui"
-require "emo/ui_macos"
+import "emo/ui"
+import "emo/ui_macos"
 
 enum Msg {
   inc,

@@ -1,5 +1,5 @@
-require "net"
-require "time"
+import "net"
+import "time"
 
 // The standard HTTP client: requests over the net surface, direct
 // style — a request reads like any other function call. Serving HTTP

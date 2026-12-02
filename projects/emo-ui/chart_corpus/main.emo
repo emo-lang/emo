@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_ssr"
+import "emo/ui"
+import "emo/ui_ssr"
 
 // The chart corpus (step 96): one candlestick scene, the shape the
 // milestone is measured against, rendered through the two pure painters

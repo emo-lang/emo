@@ -14,10 +14,10 @@ of them — the listener decides the scheme.
 ## Using the package
 
 ```emo
-require "httpd"
+import "httpd"
 ```
 
-`require "httpd"` needs `"httpd" = "0.1.0"` in the manifest's `deps`
+`import "httpd"` needs `"httpd" = "0.1.0"` in the manifest's `deps`
 block. `httpd` runs on the runtime's socket types and pins nothing
 itself, so the program that opens its listener with `net.listen` pins
 `"net" = "0.1.0"` beside it. The package declares the `ocaml`, `c`, and
@@ -29,8 +29,8 @@ The simplest server is `httpd.serve` with the handler as an attached
 block — a `(Request) Response`:
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const (R.ok, listener) = net.listen("127.0.0.1", 8902)
 
@@ -58,9 +58,9 @@ directly as the program's main work, or serve and let the program's own
 logic carry on — which is how a client and a server live in one program:
 
 ```emo
-require "httpd"
-require "http"
-require "net"
+import "httpd"
+import "http"
+import "net"
 
 const (R.ok, listener) = net.listen("127.0.0.1", 0)
 

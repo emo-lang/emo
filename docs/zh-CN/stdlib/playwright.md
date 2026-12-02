@@ -27,7 +27,7 @@ page.close()        // (R, Page)
 
 ## 引入
 
-`require "playwright"`，manifest 里钉住包：
+`import "playwright"`，manifest 里钉住包：
 
 ```emo
 deps {

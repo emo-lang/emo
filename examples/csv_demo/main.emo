@@ -1,4 +1,4 @@
-require "csv"
+import "csv"
 
 // The csv package end to end: decode a UTF-8 table that uses the full
 // RFC 4180 quoting, read it as records, encode it back, and round-trip

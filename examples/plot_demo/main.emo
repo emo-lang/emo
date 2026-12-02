@@ -3,7 +3,7 @@
 //
 //   emo run main.emo
 
-require "plot"
+import "plot"
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
 const sales = [12.0, 18.0, 15.0, 24.0, 21.0, 30.0]

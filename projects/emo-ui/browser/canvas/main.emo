@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_browser"
+import "emo/ui"
+import "emo/ui_browser"
 
 // The browser canvas golden (step 96): one scene painted through the
 // `cv_*` host calls. There is no browser here — `page.mjs` records each

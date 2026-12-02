@@ -30,13 +30,13 @@ models — against `demo/expected_show.txt`.
 
 ## The `.emoui` grammar (v1)
 
-A file is **require lines and view defs, nothing else** — a `class`,
-`const` or `enum` at the top level is refused loudly. Require lines and
+A file is **import lines and view defs, nothing else** — a `class`,
+`const` or `enum` at the top level is refused loudly. Import lines and
 comments before the first def are copied verbatim into the output.
 Sibling modules (`ui`, `components`, …) are named directly; a packaged
-core's `require` lines ride along verbatim.
+core's `import` lines ride along verbatim.
 
-    file   := (require | comment | blank | view-def)*
+    file   := (import | comment | blank | view-def)*
     view-def := "def" name "(" params ")" type "{" tree "}"
 
 The def header is copied verbatim; the body is **exactly one tree**
@@ -100,7 +100,7 @@ Everything the translator refuses, it refuses with the 1-based source
 line: unterminated blocks and headers, a body that is not exactly one
 tree, a root that is an iteration or a conditional, an iteration
 without exactly one positional source, a top-level construct that is
-not a require or a view def.
+not an import or a view def.
 
 ## What v1 does not do
 

@@ -1,4 +1,4 @@
-require "os"
+import "os"
 
 // Word expansion: the pass that turns the lexer's parts into the
 // strings a command runs with. Emosh's contract is deliberately

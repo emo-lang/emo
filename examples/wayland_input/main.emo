@@ -9,9 +9,9 @@
 // print happens while the other side is parked on a read; three
 // runs must agree byte for byte.
 
-require "wayland"
-require "net"
-require "os"
+import "wayland"
+import "net"
+import "os"
 
 def bytes_equal(a Bytes, b Bytes) Bool {
   if a.length() != b.length() {

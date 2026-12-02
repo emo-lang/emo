@@ -15,13 +15,13 @@ every other build target the whole family refuses at check time
 ## Using the package
 
 ```emo
-require "gc"
+import "gc"
 
 gc.arena(65536)   // once per run: the arena the allocator carves from
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "gc"` needs `"gc" = "0.1.0"` in the
+versioned like any other: `import "gc"` needs `"gc" = "0.1.0"` in the
 manifest's `deps` block. `arena` makes the heap — a finite arena is
 the point, and an allocation no free range can answer is the loud end.
 

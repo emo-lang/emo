@@ -748,7 +748,7 @@ def scale(n Int64) Int64 {
 |};
   write_file
     (Filename.concat trans_dir "trans_tools.emo")
-    {|require "acme/leaf_tools"
+    {|import "acme/leaf_tools"
 
 def span() Int64 {
   return leaf_tools.leaf()
@@ -945,7 +945,7 @@ let app_manifest =
 }
 |}
 
-let app_main = {|require "acme/c_tools"
+let app_main = {|import "acme/c_tools"
 println(c_tools.halve(84))
 |}
 
@@ -968,7 +968,7 @@ let trans_app () =
   with_project
     [
       ("package.emo", trans_app_manifest);
-      ("main.emo", {|require "acme/trans_tools"
+      ("main.emo", {|import "acme/trans_tools"
 println(trans_tools.span())
 |});
     ]
@@ -992,7 +992,7 @@ let shadow_app () =
 }
 |}
       );
-      ("main.emo", {|require "acme/shadow"
+      ("main.emo", {|import "acme/shadow"
 println(shadow.pick())
 |});
     ]
@@ -1187,8 +1187,8 @@ let deps_tests =
 |}
               );
               ( "main.emo",
-                {|require "acme/entry_tools"
-require "acme/both_tools"
+                {|import "acme/entry_tools"
+import "acme/both_tools"
 println(entry_tools.tagged())
 println(both_tools.pick())
 |}
@@ -1221,7 +1221,7 @@ println(both_tools.pick())
 |}
               );
               ( "main.emo",
-                {|require "acme/entry_tools"
+                {|import "acme/entry_tools"
 println(entry_tools.tagged())
 println(entry_tools.test.smoke.smoke())
 |}
@@ -1380,7 +1380,7 @@ println(entry_tools.test.smoke.smoke())
 |};
             write_file
               (Filename.concat dir "main.emo")
-              {|require "acme/leaf_tools"
+              {|import "acme/leaf_tools"
 println(leaf_tools.leaf())
 |};
             match Emo_project.run_entry ~entry_file:entry ~check:true () with
@@ -1473,7 +1473,7 @@ println(leaf_tools.leaf())
 |}
               );
               ( "main.emo",
-                {|require "acme/json_tools"
+                {|import "acme/json_tools"
 println(json_tools.parse("hello"))
 |}
               );
@@ -1514,7 +1514,7 @@ println(json_tools.parse("hello"))
 |}
               );
               ( "main.emo",
-                {|require "acme/wasm_tools"
+                {|import "acme/wasm_tools"
 println(wasm_tools.shrink(4))
 |} );
             ]
@@ -1545,7 +1545,7 @@ println(wasm_tools.shrink(4))
 |}
               );
               ( "main.emo",
-                {|require "acme/json_tools"
+                {|import "acme/json_tools"
 println(json_tools.parse("hello"))
 |}
               );
@@ -1585,7 +1585,7 @@ println(json_tools.parse("hello"))
 }
 |}
               );
-              ("main.emo", {|require "acme/c_tools"
+              ("main.emo", {|import "acme/c_tools"
 println(c_tools.halve(8))
 |});
             ]
@@ -1617,7 +1617,7 @@ println(c_tools.halve(8))
 |}
               );
               ( "main.emo",
-                {|require "acme/json_tools"
+                {|import "acme/json_tools"
 println(json_tools.parse("hello"))
 |}
               );
@@ -1660,7 +1660,7 @@ println(json_tools.parse("hello"))
 |}
               );
               ( "main.emo",
-                {|require "acme/ts_tools"
+                {|import "acme/ts_tools"
 println(ts_tools.bump(41))
 |} );
             ]
@@ -1693,7 +1693,7 @@ println(ts_tools.bump(41))
 |}
               );
               ( "main.emo",
-                {|require "acme/nested_tools"
+                {|import "acme/nested_tools"
 println(nested_tools.scale(21))
 |}
               );
@@ -1724,7 +1724,7 @@ println(nested_tools.scale(21))
 |}
               );
               ( "main.emo",
-                {|require "acme/nested_tools"
+                {|import "acme/nested_tools"
 println(nested_tools.internal.helper.twice(21))
 |}
               );
@@ -1754,7 +1754,7 @@ println(nested_tools.internal.helper.twice(21))
 |}
               );
               ( "main.emo",
-                {|require "acme/nested_tools"
+                {|import "acme/nested_tools"
 println(helper.twice(21))
 |} );
             ]
@@ -1820,7 +1820,7 @@ println(helper.twice(21))
 |}
               );
               ( "main.emo",
-                {|require "acme/trans_tools"
+                {|import "acme/trans_tools"
 println(trans_tools.span())
 |} );
             ]
@@ -1878,7 +1878,7 @@ println(trans_tools.span())
 |}
               );
               ( "main.emo",
-                {|require "acme/rogue_tools"
+                {|import "acme/rogue_tools"
 println(rogue_tools.rogue())
 |} );
             ]
@@ -2083,9 +2083,9 @@ let stdlib_http_tests =
 }|}
               );
               ( "main.emo",
-                {|require "httpd"
-require "http"
-require "net"
+                {|import "httpd"
+import "http"
+import "net"
 
 const (R.ok, listener) = net.listen("127.0.0.1", 0)
 
@@ -2149,9 +2149,9 @@ case http.get("http://127.0.0.1:" + listener.port().to_string() + "/hello") {
               );
               ( "main.emo",
                 Printf.sprintf
-                  {|require "httpd"
-require "http"
-require "net"
+                  {|import "httpd"
+import "http"
+import "net"
 
 const (R.ok, listener) = net.listen_tls("127.0.0.1", 0, "%s", "%s")
 
@@ -2879,10 +2879,10 @@ let emosh_golden_tests =
           [ ("ocaml", ocaml_bin); ("c", c_bin) ]);
   ]
 
-let stdlib_require_tests =
+let stdlib_import_tests =
   [
     tc
-      "an unscoped require without a manifest pin is E5006 naming the version \
+      "an unscoped import without a manifest pin is E5006 naming the version \
        to add" (fun () ->
         ignore (use_workspace_registry ());
         let entry =
@@ -2899,7 +2899,7 @@ let stdlib_require_tests =
 |}
               );
               ( "main.emo",
-                {|require "sync"
+                {|import "sync"
 
 const wg = sync.WaitGroup.new(1)
 wg.done()
@@ -2951,7 +2951,7 @@ println("ok")
 |}
               );
               ( "main.emo",
-                {|require "json"
+                {|import "json"
 
 const (R.ok, v) = json.decode("1")
 println("ok")
@@ -2980,7 +2980,7 @@ println("ok")
 }
 |}
               );
-              ("main.emo", "require \"not_a_package\"\n");
+              ("main.emo", "import \"not_a_package\"\n");
             ]
             "main.emo"
         in
@@ -3007,7 +3007,7 @@ println("ok")
 |}
               );
               ( "main.emo",
-                {|require "sync"
+                {|import "sync"
 
 const wg = sync.WaitGroup.new(1)
 wg.done()
@@ -3451,7 +3451,7 @@ let native_dep_tests =
 |}
               );
               ( "main.emo",
-                {|require "acme/native_tools"
+                {|import "acme/native_tools"
 println(native_tools.halve_floor(9.0))
 |}
               );
@@ -3489,7 +3489,7 @@ println(native_tools.halve_floor(9.0))
 |}
               );
               ( "main.emo",
-                {|require "acme/native_tools"
+                {|import "acme/native_tools"
 println(native_tools.halve_floor(9.0))
 |}
               );
@@ -3537,7 +3537,7 @@ let riscv_native_tests =
 |}
               );
               ( "main.emo",
-                {|require "acme/metal_tools"
+                {|import "acme/metal_tools"
 println(metal_tools.idle())
 |} );
             ]
@@ -3665,7 +3665,7 @@ println(metal_tools.idle())
 |}
               );
               ( "main.emo",
-                {|require "acme/metal_tools"
+                {|import "acme/metal_tools"
 println(metal_tools.idle())
 |} );
             ]
@@ -3736,7 +3736,7 @@ println(metal_tools.idle())
 |}
               );
               ( "main.emo",
-                {|require "acme/native_tools"
+                {|import "acme/native_tools"
 println(native_tools.halve_floor(9.0))
 |}
               );
@@ -3775,7 +3775,7 @@ println(native_tools.halve_floor(9.0))
 |}
               );
               ( "main.emo",
-                {|require "acme/metal_tools"
+                {|import "acme/metal_tools"
 println(metal_tools.idle())
 |} );
               ("runtime.S", "    .globl emo_start\nemo_start:\n    wfi\n");
@@ -3829,7 +3829,7 @@ package {
 }
 |}
               );
-              ("main.emo", {|require "json"
+              ("main.emo", {|import "json"
 println(1)
 |});
             ]
@@ -3872,7 +3872,7 @@ println(1)
 }
 |}
               );
-              ("main.emo", {|require "jsson"
+              ("main.emo", {|import "jsson"
 println(1)
 |});
             ]
@@ -3913,7 +3913,7 @@ println(1)
 }
 |}
               );
-              ("main.emo", {|require "json"
+              ("main.emo", {|import "json"
 println(1)
 |});
             ]
@@ -3949,7 +3949,7 @@ println(1)
 }
 |}
               );
-              ("main.emo", {|require "syscall"
+              ("main.emo", {|import "syscall"
 println(1)
 |});
             ]
@@ -4820,7 +4820,7 @@ let () =
       ("compiled_sched", compiled_sched_tests);
       ("stdlib_http", stdlib_http_tests);
       ("emosh_golden", emosh_golden_tests);
-      ("stdlib_require", stdlib_require_tests);
+      ("stdlib_import", stdlib_import_tests);
       ("ffi", ffi_tests);
       ("native_dep", native_dep_tests);
       ("riscv_native", riscv_native_tests);

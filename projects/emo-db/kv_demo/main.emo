@@ -1,4 +1,4 @@
-require "emo/rocksdb"
+import "emo/rocksdb"
 
 // The KV half end to end (M28): open a database with two column
 // families, write and read text, round-trip a value carrying an

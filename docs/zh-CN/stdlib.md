@@ -1,6 +1,6 @@
 # 标准库
 
-标准库是编译器自带的一组包：它们随编译器内置的 registry 一起分发，像普通依赖一样参与解析——每个包都带版本，并且都要在 manifest 的 `deps` 块里钉住。使用一个包，就是这条钉住的版本加上 `require`：
+标准库是编译器自带的一组包：它们随编译器内置的 registry 一起分发，像普通依赖一样参与解析——每个包都带版本，并且都要在 manifest 的 `deps` 块里钉住。使用一个包，就是这条钉住的版本加上 `import`：
 
 ```emo
 // package.emo
@@ -10,12 +10,12 @@ deps {
 ```
 
 ```emo
-require "json"
+import "json"
 ```
 
-manifest 没有钉住的 `require` 是编译错误(E5006)，错误消息直接指出要补哪一行;被引入的包自身依赖什么，由它自己的 manifest 带入。包的 `targets` 不含本次构建目标的，在解析阶段直接拒绝——格式类包在所有目标上运行，系统类包只声明拥有 Unix 形态宿主的目标，网络类包声明 `ocaml`、`c` 与 `typescript`。
+manifest 没有钉住的 `import` 是编译错误(E5006)，错误消息直接指出要补哪一行;被引入的包自身依赖什么，由它自己的 manifest 带入。包的 `targets` 不含本次构建目标的，在解析阶段直接拒绝——格式类包在所有目标上运行，系统类包只声明拥有 Unix 形态宿主的目标，网络类包声明 `ocaml`、`c` 与 `typescript`。
 
-REPL 是唯一没有 manifest 的 `require`：会话不钉任何版本，标准库的名字直接从内置 registry 解析(`require "math"` 之后，`math.pow(2.0, 10.0)` 即答)。带 scope 的名字或标准库没有的名字在 REPL 里拒绝(E5015)并指回项目路径——registry 包仍然是 manifest 的事。
+REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准库的名字直接从内置 registry 解析(`import "math"` 之后，`math.pow(2.0, 10.0)` 即答)。带 scope 的名字或标准库没有的名字在 REPL 里拒绝(E5015)并指回项目路径——registry 包仍然是 manifest 的事。
 
 两条约定贯穿所有包：
 
@@ -24,7 +24,7 @@ REPL 是唯一没有 manifest 的 `require`：会话不钉任何版本，标准�
 
 ## `emo` 运行时命名空间
 
-编译器自带一个不属于任何包的命名空间：`emo`，运行时自己的门。需要宿主能力的包只包一层门——`file.read` 就是 `return emo.file_read(path)`，`write` 同理;`os`、`net`、`rand`、`time` 用同样的写法调用各自的门，浏览器目标的 `emo.dom_*` 家族就是 DOM 能力层。`emo` 是内建的：不需要 `dep` 条目，不需要 `require`，也没有版本号。任何程序都可以调用它;命名空间里没有的名字是编译错误，而不带 `emo.` 的裸门名(`file_read(...)`)根本不存在。
+编译器自带一个不属于任何包的命名空间：`emo`，运行时自己的门。需要宿主能力的包只包一层门——`file.read` 就是 `return emo.file_read(path)`，`write` 同理;`os`、`net`、`rand`、`time` 用同样的写法调用各自的门，浏览器目标的 `emo.dom_*` 家族就是 DOM 能力层。`emo` 是内建的：不需要 `dep` 条目，不需要 `import`，也没有版本号。任何程序都可以调用它;命名空间里没有的名字是编译错误，而不带 `emo.` 的裸门名(`file_read(...)`)根本不存在。
 
 各包一览：
 
@@ -84,7 +84,7 @@ def write(path String, contents String) (R, Int64)
 `read` 返回文件的字节，文件缺失或不可读时返回 `(R.error, reason)`。`write` 创建或截断，写完全部字节，返回写入的字节数。需要流式、缓冲或追加的 IO，用 `os` 和 `bufio`——`file` 是一次性读写的那一档。
 
 ```emo
-require "file"
+import "file"
 
 const (R.ok, n) = file.write("notes.txt", "hello from disk\n")
 const (R.ok, text) = file.read("notes.txt")
@@ -716,7 +716,7 @@ def emit(handle String, level Int64, msg String, attrs Map[String, String])
 级别有序，`debug < info < warn < error`;低于最低级别的记录不打印，`enabled` 让调用方在构造记录之前问同一个问题。`child` 把自己的名字嵌在父名之下(`web` 加 `db` 得 `web.db`)，继承级别和格式。记录写到 stdout，不带时间戳——手头有时间的调用方把它当普通属性传入。
 
 ```emo
-require "slog"
+import "slog"
 
 const log = slog.new("web", slog.level_info(), slog.format_logfmt())
 slog.info(log, "listening", {"addr": "127.0.0.1:8080"})
@@ -756,7 +756,7 @@ class WaitGroup {
 会抛出而非悬挂。
 
 ```emo
-require "sync"
+import "sync"
 
 const wg = sync.WaitGroup.new(3)  // 三份工作在前
 do worker(wg)                // ……每个以 wg.done() 收尾
@@ -784,7 +784,7 @@ wg.stop()
 止。
 
 ```emo
-require "time"
+import "time"
 
 const t = time.now()
 println(t.format_iso())                  // 2026-11-13T08:30:15.123Z
@@ -838,7 +838,7 @@ def split(text String) (R, Array[String])
 字节偏移;不 raise、没有错误码、没有 nil。
 
 ```emo
-require "sql"
+import "sql"
 
 const (R.ok, stmt) = sql.parse("SELECT * FROM users WHERE id = ?1")
 println(stmt.to_string())   // SELECT * FROM users WHERE id = ?1
@@ -911,7 +911,7 @@ libpq 还须经 pkg-config 解析得到。参考：
 绑定。`Database` 是一个打开的连接;`Statement` 是一条编译好的
 SQL，逐行步进、按类型读取列。它是标准库第一个原生绑定包：调用经
 `foreign def` 落到包自带的 C shim，系统 sqlite3 库由清单的 `link`
-字段声明——消费方只需 `require`，无需 `--cclib`。
+字段声明——消费方只需 `import`，无需 `--cclib`。
 
 ```emo
 def open(path String) Database
@@ -958,7 +958,7 @@ SQLite 自己的错误文本;而行读到尽头是值(`step()` 回答
 
 stdin 上的终端输入：按行读取、raw mode、解码后的按键事件，以及终端
 尺寸。它是标准库里另一个原生绑定包——调用是 `foreign def`，绑定到
-包自带的一小段 C shim——使用它只需普通 `require`。
+包自带的一小段 C shim——使用它只需普通 `import`。
 
 ```emo
 def is_tty() Bool

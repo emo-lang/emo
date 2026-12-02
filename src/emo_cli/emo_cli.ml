@@ -1640,7 +1640,7 @@ type answer = Line of string | Aborted | Eof
 (* The interactive loop: definitions register, statements run, and expression
    lines echo their value (a REPL convenience, not a language rule). Runtime
    errors print and the environment survives. The session's module tree is
-   the working directory's, and a require fetches the bundled standard
+   the working directory's, and an import fetches the bundled standard
    library's packages into it on demand — the repl pins nothing, so
    registry packages stay a project's business. The prompt text passes to
    the input function — the editor renders it itself — and when [prompt]
@@ -1669,8 +1669,8 @@ let repl_loop ~(prompt : bool) ~(input : string -> answer)
                         ("= "
                         ^ Emo_eval.to_string (Emo_eval.eval_expr env e)
                         ^ "\n")
-                  | Emo_ast.Item_require name -> (
-                      match Emo_project.repl_require session name with
+                  | Emo_ast.Item_import name -> (
+                      match Emo_project.repl_import session name with
                       | Ok () -> ()
                       | Error message ->
                           render
@@ -2401,7 +2401,7 @@ let json_string_field = Emo_pkg.json_string_field
    the host maps it to a plain error, exactly like before the failures
    became values. *)
 let upload_program =
-  {|require "http"
+  {|import "http"
 
 const resp = http.request("POST", __url, [("Authorization", "Bearer " + __token), ("Content-Type", "application/octet-stream")], __body, 120.0)
 case resp {
@@ -2415,7 +2415,7 @@ case resp {
 
 (* The login step: email + password as JSON, no credentials header yet. *)
 let login_program =
-  {|require "http"
+  {|import "http"
 
 const resp = http.request("POST", __url, [("Content-Type", "application/json")], __body, 60.0)
 case resp {
@@ -2430,7 +2430,7 @@ case resp {
 (* The token-minting step: HTTP basic auth — the account API's documented
    path for the CLI — in exchange for a fresh API token. *)
 let token_program =
-  {|require "http"
+  {|import "http"
 
 const resp = http.request("POST", __url, [("Authorization", "Basic " + __basic), ("Content-Type", "application/json")], __body, 60.0)
 case resp {
@@ -3107,13 +3107,13 @@ let scaffold ~(path : string) : int =
 
   // Dependencies — one per line, as  "name" = "exact version".
   // Versions are exact major.minor.patch pins, never ranges. The name
-  // is what `require` names in your .emo files, and every one is
+  // is what `import` names in your .emo files, and every one is
   // pinned here: a standard-library short name like "json" (the
   // compiler ships it) and a registry package's owner/name alike. The
   // package binds in code under its short name.
   deps {
-    // "json" = "0.1.0"       then:  require "json"       binds `json`
-    // "acme/leaf" = "1.0.0"  then:  require "acme/leaf"  binds `leaf`
+    // "json" = "0.1.0"       then:  import "json"       binds `json`
+    // "acme/leaf" = "1.0.0"  then:  import "acme/leaf"  binds `leaf`
   }
   // After editing deps: `emo deps add <name> <version>` pins a package
   // and locks it, `emo deps resolve` writes package.lock,
@@ -3168,7 +3168,7 @@ let new_cmd =
           ~doc:
             "The project directory, and the package name unless an owner/name \
              form is given. Each part is a lowercase identifier — a letter, \
-             then letters, digits or `_` — the form a `require` can name.")
+             then letters, digits or `_` — the form an `import` can name.")
   in
   Cmd.v
     (Cmd.info "new" ~doc:"Scaffold a new Emo project.")
@@ -3287,13 +3287,13 @@ let scaffold_package ~(name : string) ~(path : string) : int =
 
   // Dependencies — one per line, as  "name" = "exact version".
   // Versions are exact major.minor.patch pins, never ranges. The name
-  // is what `require` names in your .emo files, and every one is
+  // is what `import` names in your .emo files, and every one is
   // pinned here: a standard-library short name like "json" (the
   // compiler ships it) and a registry package's owner/name alike. The
   // package binds in code under its short name.
   deps {
-    // "json" = "0.1.0"       then:  require "json"       binds `json`
-    // "acme/leaf" = "1.0.0"  then:  require "acme/leaf"  binds `leaf`
+    // "json" = "0.1.0"       then:  import "json"       binds `json`
+    // "acme/leaf" = "1.0.0"  then:  import "acme/leaf"  binds `leaf`
   }
   // After editing deps: `emo deps add <name> <version>` pins a package
   // and locks it, `emo deps resolve` writes package.lock,
@@ -3305,7 +3305,7 @@ let scaffold_package ~(name : string) ~(path : string) : int =
              owner short);
         write (short ^ ".emo")
           (Printf.sprintf
-             {|// %s, the public module of %s/%s — consumers require it as
+             {|// %s, the public module of %s/%s — consumers import it as
 // "%s" once the package is in their deps.
 
 def hello(whom String) String {
@@ -3369,7 +3369,7 @@ let emoji_build ~(dir : string) : int =
                 (String.length m.Emo_pkg.name - i - 1)
           | None -> m.Emo_pkg.name
         in
-        (* The entry module is the one a consumer's require binds: the
+        (* The entry module is the one a consumer's import binds: the
            package root's `main.emo`, else the file named after the short
            name. *)
         let entry =
@@ -3779,7 +3779,7 @@ let dump_item (it : Emo_ast.item) : string list =
   in
   let body =
     match it.Emo_ast.item_desc with
-    | Emo_ast.Item_require name -> [ Printf.sprintf "require \"%s\"" name ]
+    | Emo_ast.Item_import name -> [ Printf.sprintf "import \"%s\"" name ]
     | Emo_ast.Item_def d -> dump_def d
     | Emo_ast.Item_foreign f ->
         [

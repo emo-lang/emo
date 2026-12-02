@@ -1,7 +1,7 @@
-require "emo/ui_fb"
-require "emo/ui_fb_canvas"
-require "emo/ui_fb_frame"
-require "emo_notify"
+import "emo/ui_fb"
+import "emo/ui_fb_canvas"
+import "emo/ui_fb_frame"
+import "emo_notify"
 
 // The notification center's hosted twin (emo-desktop M25): the states
 // the center lives in, in the order they arrive — the quiet corner

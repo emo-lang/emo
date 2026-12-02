@@ -7,7 +7,7 @@
 //
 //   emo build --target c main.emo && ./main
 
-require "fastmath"
+import "fastmath"
 
 println(fastmath.pi)
 println(fastmath.e)

@@ -31,7 +31,7 @@
 // bytes. The arrays are read one element at a time into raw memory;
 // no array-element assignment anywhere (the target refuses it).
 
-require "syscall"
+import "syscall"
 
 // This image's scratch (main.emo's buf), the shell's addresses above
 // the proof chain's: the line, the list's and the read's buffers, and

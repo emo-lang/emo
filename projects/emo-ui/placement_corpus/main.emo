@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_ssr"
+import "emo/ui"
+import "emo/ui_ssr"
 
 // The placement corpus (step 106): a floated, rounded, translucent tip
 // over a base in one overlay, printed through the debug form and the SVG

@@ -7,10 +7,10 @@
 ## 使用包
 
 ```emo
-require "json"
+import "json"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "json"` 需要在 manifest 的 `deps` 块里钉上 `"json" = "0.1.0"`。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "json"` 需要在 manifest 的 `deps` 块里钉上 `"json" = "0.1.0"`。
 
 ## 值
 

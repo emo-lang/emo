@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_calculator"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_calculator"
 
 // The calculator's framebuffer entry (the hosted twin of the desktop's
 // window): the application run through `ui_fb` on a canvas the size it

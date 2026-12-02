@@ -7,10 +7,10 @@
 ## 使用这个包
 
 ```emo
-require "fastmath"
+import "fastmath"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "fastmath"` 需要在 manifest 的 `deps` 块里钉上 `"fastmath" = "0.1.0"`。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "fastmath"` 需要在 manifest 的 `deps` 块里钉上 `"fastmath" = "0.1.0"`。
 
 ## 常量
 
@@ -62,7 +62,7 @@ foreign def lgamma(x Float64) Float64 = "lgamma"
 
 ## 目标
 
-`ocaml` 与 `c`，能绑定宿主符号的两个目标。其余目标上 `require` 在装载期失败(E5007);解释器没有可绑定的 foreign 实现，调用抛 E3009。
+`ocaml` 与 `c`，能绑定宿主符号的两个目标。其余目标上 `import` 在装载期失败(E5007);解释器没有可绑定的 foreign 实现，调用抛 E3009。
 
 ## 精度记录
 

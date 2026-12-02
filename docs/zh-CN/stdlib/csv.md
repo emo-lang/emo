@@ -7,10 +7,10 @@ UTF-8。纯 Emo 写在共享运行时之上——字节与数组——所以每�
 ## 使用包
 
 ```emo
-require "csv"
+import "csv"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "csv"` 需要在 manifest 的 `deps` 块里钉上 `"csv" = "0.1.0"`。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "csv"` 需要在 manifest 的 `deps` 块里钉上 `"csv" = "0.1.0"`。
 
 ## 接口
 
@@ -32,7 +32,7 @@ def encode_delimited(rows Array[Array[String]], delimiter String) String
 分号。`decode`/`encode` 是同一套文法在逗号下的特例。
 
 ```emo
-require "csv"
+import "csv"
 
 const (R.ok, rows) = csv.decode("name,city\r\n\"Smith, John\",上海\r\n")
 println(rows[0][0] + " / " + rows[0][1])      // name / city

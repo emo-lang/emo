@@ -16,11 +16,11 @@ de Doncker, K.U.Leuven), freely distributable with acknowledgment.
 ## Using the package
 
 ```emo
-require "quad"
+import "quad"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "quad"` needs `"quad" = "0.1.0"` in
+versioned like any other: `import "quad"` needs `"quad" = "0.1.0"` in
 the manifest's `deps` block.
 
 ## The integrand
@@ -124,7 +124,7 @@ raw pair is QUADPACK's own interval code — 1, −1, 2 as `from_bound`,
 ## Targets and reproducibility
 
 `c` only — the vendored translation and the shim are native code the
-build compiles and links. A `require` on any other target fails at load
+build compiles and links. An `import` on any other target fails at load
 (E5007); under the interpreter a call raises E3009, so `emo run` cannot
 execute a program that touches this package — build it with
 `emo build --target c`.

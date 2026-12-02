@@ -2656,11 +2656,11 @@ class Ink {
 raise Ink.new()|}
         in
         Alcotest.(check bool) "class raise" true (has_code diagnostics "E4024"));
-    tc "a require cannot bind a package as `emo`, the registry's name"
+    tc "an import cannot bind a package as `emo`, the registry's name"
       (fun () ->
-        let diagnostics = check {|require "acme/emo"|} in
+        let diagnostics = check {|import "acme/emo"|} in
         Alcotest.(check bool) "E4025" true (has_code diagnostics "E4025");
-        let diagnostics = check {|require "acme/emoji"|} in
+        let diagnostics = check {|import "acme/emoji"|} in
         Alcotest.(check bool)
           "emoji is fine" false
           (has_code diagnostics "E4025"));

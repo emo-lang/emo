@@ -60,7 +60,7 @@ coming back as tags through the framebuffer's own hit table
 has terminal input itself (T48.5), as the
 standard-library **`term` package** in `stdlib/` — line reads, raw mode,
 decoded key events, and the terminal's size, in the `sqlite3` shape and
-reached by an ordinary `require`.
+reached by an ordinary `import`.
 `ui.emo` is the node spine — a `Node` interface plus the `Column`, `Row`, `Text`,
 `Button`, `TextInput`, `Image`, `Spacer`, `Scroll` and `Canvas` classes with their
 positional lowercase constructors — the typed `Style` with its `style()` factory
@@ -242,7 +242,7 @@ hand through `deliver`, on the sink `mount` was given.
 
 `golden/` is what the text form is for: the harness the core and every later
 backend are measured against. It is a package in the consumer's position —
-`deps { "emo/ui" = "0.1.0" }` and a `require`, reached through a registry the
+`deps { "emo/ui" = "0.1.0" }` and an `import`, reached through a registry the
 gate stages from the sources under test — and it holds one screen that carries
 every primitive, both `w=`/`h=` branches, all four `Align` values, an empty
 string prop and nested containers. `expected.txt` is the interpreter's own
@@ -463,7 +463,7 @@ the standalone repository with its history (`CHECK.md`, the in-tree project
 layout).
 
 The directory is rooted by its own `package.emo` — the portable core's, whose
-`ui.emo` is the module `require "emo/ui"` binds — and the repository root
+`ui.emo` is the module `import "emo/ui"` binds — and the repository root
 carries no manifest, so this package's modules are checked as its own program
 and no compiler build sweeps them in. The `debug` backend is a *module* of that
 package rather than one of the packages below, because it carries no platform

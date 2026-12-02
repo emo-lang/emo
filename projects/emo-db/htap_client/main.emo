@@ -1,5 +1,5 @@
-require "postgres"
-require "os"
+import "postgres"
+import "os"
 
 // The two-engine proof's client (M37): the standard library's
 // `postgres` package against the seeding server, through libpq's

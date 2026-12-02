@@ -1,4 +1,4 @@
-require "emo/rocksdb"
+import "emo/rocksdb"
 
 // The record layer: emo-db's own data model over the KV half. A Store
 // is an open database holding tables; a Table knows its columns, its

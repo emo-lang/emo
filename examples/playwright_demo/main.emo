@@ -20,10 +20,10 @@
 // answers {id, result} or {id, error}, events {guid, method, params},
 // object references {guid}, binary as base64.
 
-require "base64"
-require "crypto"
-require "net"
-require "playwright"
+import "base64"
+import "crypto"
+import "net"
+import "playwright"
 
 // ---- the client half ----
 

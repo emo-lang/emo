@@ -1,4 +1,4 @@
-require "os"
+import "os"
 
 // The shell's own commands — the builtins a forked child cannot do
 // for the session: `cd` and the environment change this process,

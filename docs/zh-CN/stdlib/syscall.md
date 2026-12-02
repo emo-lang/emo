@@ -12,10 +12,10 @@ EmoOS 门的用户侧：机器裸 `ecall` 之上的带类型 Emo 表面，也是
 ## 使用包
 
 ```emo
-require "syscall"
+import "syscall"
 ```
 
-标准库随编译器一起发布，但它的包和其他包一样带版本：`require "syscall"`
+标准库随编译器一起发布，但它的包和其他包一样带版本：`import "syscall"`
 需要 manifest 的 `deps` 块里有 `"syscall" = "0.1.0"`。用
 `emo build --target riscv64` 构建镜像;其余目标在解析阶段拒绝这个包，
 解释器拒绝它骑的 `ecall` 内建。

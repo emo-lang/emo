@@ -132,12 +132,12 @@ let diagnostic_to_lsp (text : string) (starts : int array) (d : Diagnostic.t) :
       ("message", `String message);
     ]
 
-(* Requires listed in a file, with their spans. *)
-let requires_of (items : Ast.item list) : (string * Span.t) list =
+(* Imports listed in a file, with their spans. *)
+let imports_of (items : Ast.item list) : (string * Span.t) list =
   List.filter_map
     (fun (item : Ast.item) ->
       match item.Ast.item_desc with
-      | Ast.Item_require name -> Some (name, item.Ast.item_span)
+      | Ast.Item_import name -> Some (name, item.Ast.item_span)
       | _ -> None)
     items
 
@@ -150,7 +150,7 @@ let manifest_deps (root : string) : (string * Emo_pkg.Version.t) list =
       | m -> m.Emo_pkg.deps
       | exception Emo_pkg.Manifest_error _ -> [])
 
-(* Every require pairs with a manifest pin — a scoped name (`acme/tools`)
+(* Every import pairs with a manifest pin — a scoped name (`acme/tools`)
    and a standard-library short name alike — and a missing pin is a
    compile error in the compiler (E5006); surface it here as a
    quick-fixable diagnostic. For a standard-library name the hint names
@@ -179,7 +179,7 @@ let missing_dep_diagnostics ?(registry : string option) (root : string)
               code = Some "E5006";
               message =
                 Printf.sprintf
-                  "`require \"%s\"` is not listed in package.emo deps" name;
+                  "`import \"%s\"` is not listed in package.emo deps" name;
               span;
               hint = Some "add the package to the manifest's deps block";
             }
@@ -192,9 +192,12 @@ let missing_dep_diagnostics ?(registry : string option) (root : string)
                   code = Some "E5009";
                   message =
                     Printf.sprintf
-                      "`require \"%s\"` names no standard-library package" name;
+                      "`import \"%s\"` names no standard-library package" name;
                   span;
-                  hint = Some "check the package name";
+                  hint =
+                    Some
+                      "check the package name; same-package modules need no \
+                       import";
                 }
           | versions ->
               let highest = List.nth versions (List.length versions - 1) in
@@ -204,7 +207,7 @@ let missing_dep_diagnostics ?(registry : string option) (root : string)
                   code = Some "E5006";
                   message =
                     Printf.sprintf
-                      "`require \"%s\"` is not listed in package.emo deps" name;
+                      "`import \"%s\"` is not listed in package.emo deps" name;
                   span;
                   hint =
                     Some
@@ -213,7 +216,7 @@ let missing_dep_diagnostics ?(registry : string option) (root : string)
                          name
                          (Emo_pkg.Version.to_string highest));
                 })
-      (requires_of items)
+      (imports_of items)
 
 let manifest_diagnostics ~(file : string) (text : string) : Diagnostic.t list =
   match Emo_pkg.parse_manifest ~file ~source:text with
@@ -646,7 +649,7 @@ let document_symbols_of_items (text : string) (starts : int array)
                ~detail:(if mutable_ then "var" else "const")
                ~kind:(if mutable_ then Ix.Kind.variable else Ix.Kind.constant)
                ~span:stmt_span ~children:[])
-      | Ast.Item_stmt _ | Ast.Item_require _ -> None)
+      | Ast.Item_stmt _ | Ast.Item_import _ -> None)
     items
 
 (* ---- Running the CLI (package commands) ----------------------------- *)
@@ -879,7 +882,7 @@ let code_actions (state : state) (file : string) (text : string) :
                        ("kind", `String "quickfix");
                        ("edit", edit);
                      ]))
-        (requires_of items)
+        (imports_of items)
 
 (* ---- Capabilities --------------------------------------------------- *)
 
@@ -1284,13 +1287,13 @@ let handle_execute_command (state : state) (params : Yojson.Safe.t) :
 
   // Dependencies — one per line, as  "name" = "exact version".
   // Versions are exact major.minor.patch pins, never ranges. The name
-  // is what `require` names in your .emo files, and every one is
+  // is what `import` names in your .emo files, and every one is
   // pinned here: a standard-library short name like "json" (the
   // compiler ships it) and a registry package's owner/name alike. The
   // package binds in code under its short name.
   deps {
-    // "json" = "0.1.0"       then:  require "json"       binds `json`
-    // "acme/leaf" = "1.0.0"  then:  require "acme/leaf"  binds `leaf`
+    // "json" = "0.1.0"       then:  import "json"       binds `json`
+    // "acme/leaf" = "1.0.0"  then:  import "acme/leaf"  binds `leaf`
   }
   // After editing deps: `emo deps add <name> <version>` pins a package
   // and locks it, `emo deps resolve` writes package.lock,

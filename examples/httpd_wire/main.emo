@@ -6,8 +6,8 @@
 // chunk framing, 431 over the header limit, 413 over the body limit.
 // Everything the client side prints is byte-deterministic: the
 // listeners ride port 0, the clock is a fixed string.
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 // The app the probes talk to.
 def wire_app(req httpd.Request) httpd.Response {

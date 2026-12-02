@@ -1,4 +1,4 @@
-require "postgres"
+import "postgres"
 
 // The postgres package end to end: connect through options, DDL
 // through exec, writes through $1 parameters (including one SQL NULL),

@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The widget corpus (step 102): every control the widgets module builds,
 // rendered through the debug backend, so the whole vocabulary is pinned on

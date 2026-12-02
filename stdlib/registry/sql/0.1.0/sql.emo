@@ -1,4 +1,4 @@
-require "float"
+import "float"
 
 // The sql package: parse SQL text into an abstract syntax tree. Pure
 // Emo over the shared runtimes — bytes and the float package's

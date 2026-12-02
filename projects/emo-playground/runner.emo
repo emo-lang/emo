@@ -1,7 +1,7 @@
-require "crypto"
-require "file"
-require "os"
-require "rand"
+import "crypto"
+import "file"
+import "os"
+import "rand"
 
 // The run engine: one submission's code becomes a fresh directory's
 // main.emo, an own child process runs the interpreter on it under a

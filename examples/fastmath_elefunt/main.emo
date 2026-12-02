@@ -20,8 +20,8 @@
 //
 //   emo build --target c main.emo && ./main
 
-require "math"
-require "fastmath"
+import "math"
+import "fastmath"
 
 const n_samples = 512
 

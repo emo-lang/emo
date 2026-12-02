@@ -23,7 +23,7 @@
 // module path is `ui`; a module path is claimed once in a program, so
 // the console renderer carries its own name.
 
-require "syscall"
+import "syscall"
 
 // This image's scratch (main.emo's buf), the renderer's addresses
 // above the shell's: the grid, the app's texts, and the two bracket

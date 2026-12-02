@@ -12,9 +12,9 @@ through this package.
 ## Using the package
 
 ```emo
-require "wayland"
-require "net"
-require "os"
+import "wayland"
+import "net"
+import "os"
 
 case net.connect_unix(path, 5.0) {
   (R.error, why) then { println(why) }

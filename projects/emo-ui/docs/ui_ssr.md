@@ -8,8 +8,8 @@ targets: `ocaml`, `c`, `typescript`, `wasm` and `beam`.
 ## Using the package
 
 ```emo
-require "emo/ui"
-require "emo/ui_ssr"
+import "emo/ui"
+import "emo/ui_ssr"
 ```
 
 The package is `emo/ui_ssr` version `0.1.0`; a manifest pins both it

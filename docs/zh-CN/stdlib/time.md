@@ -9,10 +9,10 @@
 ## 使用包
 
 ```emo
-require "time"
+import "time"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "time"` 需要在 manifest 的 `deps` 块里钉上 `"time" = "0.1.0"`。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "time"` 需要在 manifest 的 `deps` 块里钉上 `"time" = "0.1.0"`。
 
 ## 单位
 

@@ -7,10 +7,10 @@
 ## 使用包
 
 ```emo
-require "base64"
+import "base64"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "base64"` 需要在 manifest 的 `deps` 块里钉上 `"base64" = "0.1.0"`。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "base64"` 需要在 manifest 的 `deps` 块里钉上 `"base64" = "0.1.0"`。
 
 ## 接口
 

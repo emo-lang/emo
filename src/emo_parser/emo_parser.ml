@@ -66,7 +66,7 @@ let keyword_spelling = function
   | Tok.Raise -> "raise"
   | Tok.Self -> "self"
   | Tok.Do -> "do"
-  | Tok.Require -> "require"
+  | Tok.Import -> "import"
 
 let describe_kind (k : Tok.kind) =
   match k with
@@ -910,6 +910,15 @@ and parse_stmt st =
       end_statement st;
       stmt start_span (Ast.Raise e)
   | Tok.Op Tok.Colon -> parse_sugar st
+  | Tok.Lower_ident "require"
+    when let next = Emo_lexer.Stream.peek_ahead st.stream 1 in
+         (not next.Tok.newline_before)
+         &&
+         match next.Tok.kind with
+         | Tok.String_chunk _ | Tok.String_end | Tok.Interp_open -> true
+         | _ -> false ->
+      error "E2009" start_span "`require` is not a keyword"
+        ~hint:"use `import` to bring a package into scope"
   | _ ->
       let e = parse_expr st in
       let stmt_desc =
@@ -1472,7 +1481,7 @@ and expect_bare st word =
            "`%s` stands alone; it takes no value and no parentheses" word)
 
 (* `x = v` rebinds a variable; `self.x = v` is a field assignment, legal
-   only inside init. A dependency's name is data — as it is in `require`
+   only inside init. A dependency's name is data — as it is in `import`
    and in the manifest's own `name` field — so a manifest's deps entry
    writes it as a string literal, the one target position `allow_string`
    opens, and the manifest reader holds it to that. *)
@@ -1671,25 +1680,24 @@ and parse_item st =
 and parse_item_decl st =
   let item_span = span st in
   match kind st with
-  | Tok.Keyword Tok.Require ->
+  | Tok.Keyword Tok.Import ->
       advance st |> ignore;
       if at_eof st || newline_before st then
         error "E2009" (span st)
-          "`require` expects a package name string on the same line";
+          "`import` expects a package name string on the same line";
       let e = parse_string st in
       let name =
         match e.Ast.desc with
         | Ast.String s when s <> "" -> s
         | Ast.String _ ->
-            error "E2009" e.Ast.span "`require` expects a package name"
+            error "E2009" e.Ast.span "`import` expects a package name"
         | Ast.Interpolated _ ->
             error "E2009" e.Ast.span
-              "`require` takes a plain string, not interpolation"
-        | _ ->
-            error "E2009" e.Ast.span "`require` expects a package name string"
+              "`import` takes a plain string, not interpolation"
+        | _ -> error "E2009" e.Ast.span "`import` expects a package name string"
       in
       end_statement st;
-      { Ast.item_span; item_desc = Ast.Item_require name; directives = [] }
+      { Ast.item_span; item_desc = Ast.Item_import name; directives = [] }
   | Tok.Keyword Tok.Def ->
       let d = parse_def st ~in_class:false in
       {
@@ -2565,7 +2573,7 @@ let parse_program_with_diagnostics ~file ~source =
   parse_program_with_diagnostics_in ~manifest:false ~file ~source
 
 (* Parses a file: a sequence of top-level items ended by newlines. Raises on
-   the first diagnostic. Duplicate `require`s of one package in a file are
+   the first diagnostic. Duplicate `import`s of one package in a file are
    an error. In the manifest profile a `deps` entry's name is a string
    literal and so may stand in assignment-target position. *)
 let parse_program_in ~manifest ~file ~source =
@@ -2575,12 +2583,12 @@ let parse_program_in ~manifest ~file ~source =
       List.iter
         (fun item ->
           match item.Ast.item_desc with
-          | Ast.Item_require name -> (
+          | Ast.Item_import name -> (
               match Hashtbl.find_opt seen name with
               | Some span ->
                   error "E2010" span
-                    (Printf.sprintf
-                       "`require \"%s\"` appears twice in this file" name)
+                    (Printf.sprintf "`import \"%s\"` appears twice in this file"
+                       name)
               | None -> Hashtbl.replace seen name item.Ast.item_span)
           | _ -> ())
         items;

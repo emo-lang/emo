@@ -1,4 +1,4 @@
-require "sql"
+import "sql"
 
 // The sql package end to end: parse statements, read the AST through
 // the interfaces, and render every tree back to canonical SQL. Every

@@ -28,10 +28,10 @@ Reserved words are lowercase and case-sensitive. Their capitalized spellings
 | `enum` | Enum declaration. |
 | `for` | Three-clause loop. |
 | `if` | Conditional statement, or the one-line conditional expression. |
+| `import` | Brings a package's short name into scope. |
 | `interface` | Interface declaration. |
 | `raise` | Raises an `Exception`. |
 | `receive` | Selective receive from the process mailbox. |
-| `require` | Brings a package's short name into scope. |
 | `return` | Returns from a function. |
 | `self` | The current instance inside a class method. |
 | `then` | Introduces the body of a `case` or `receive` branch. |
@@ -184,9 +184,10 @@ receive {
 
 ## Modules and packages
 
-- **`require`** is a file-level statement that brings a package's short name
-  into scope: `require "acme/json_tools"`. Every `require` pairs with a `deps`
-  pin in the manifest, the standard library included.
+- **`import`** is a file-level statement that brings a package's short name
+  into scope: `import "acme/json_tools"`. Every `import` pairs with a `deps`
+  pin in the manifest, the standard library included. Modules inside the same
+  package need no `import` — they are addressed directly by path.
 
 ## Reserved literals
 

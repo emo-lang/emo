@@ -11,8 +11,8 @@
 //
 //   emo build --target c main.emo && ./main
 
-require "math"
-require "quad"
+import "math"
+import "quad"
 
 // The circle's quarter: 4/(1+x²) over [0, 1] answers π — the
 // integrand a plain class instance, the callback contract carrying it

@@ -4,7 +4,7 @@
 //   EMO_REGISTRY=<repo>/stdlib/registry emo run main.emo
 //
 // Networking is direct style — the calls read like blocking IO, and
-// the scheduler switches processes underneath. `require "net"` pulls
+// the scheduler switches processes underneath. `import "net"` pulls
 // the standard library's socket package, resolved through the
 // registry; the standard library is Emo source, so `net` and `http`
 // are ordinary modules you can open and read. The listener binds
@@ -12,7 +12,7 @@
 // self-contained, nothing to clean up. Failures come back as
 // (R.error, reason); a demo answers them with a line, not a crash.
 
-require "net"
+import "net"
 
 // The echo server: accept one connection, echo every line with a
 // prefix, and close politely when the client says goodbye.

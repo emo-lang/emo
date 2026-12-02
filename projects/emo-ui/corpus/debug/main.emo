@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_corpus"
+import "emo/ui"
+import "emo/ui_corpus"
 
 // The headless entry of the convergence corpus (T48.12): the shared
 // application, run through the debug backend. The backend has no input

@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The counter (emo-desktop A8.3): the Elm architecture's own example on
 // the desktop's framebuffer — a model, a pure `update`, a pure `view` —

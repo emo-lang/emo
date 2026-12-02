@@ -1,4 +1,4 @@
-require "emo/ui_fb"
+import "emo/ui_fb"
 
 // The desktop shell's dock (emo-desktop A10.2; the shelf A14.4): the
 // machine's desktop chrome, painted direct — fills and glyphs through

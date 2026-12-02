@@ -7,7 +7,7 @@
 // answers that can be pinned are byte-identical on every target the
 // package declares.
 //
-//   require "time"
+//   import "time"
 //   const t = time.now()
 //   println(t.format_iso())        // 2026-11-13T08:30:15.123Z
 //   println(t.format("Www, DD Mmm YYYY hh:mm:ss GMT"))

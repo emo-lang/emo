@@ -15,9 +15,9 @@
 // holds the pre-launched browser in its deny-launch mode and takes
 // it down when the client hangs up — `pw.close()` is the goodbye.
 
-require "httpd"
-require "net"
-require "playwright"
+import "httpd"
+import "net"
+import "playwright"
 
 const (R.ok, listener) = net.listen("127.0.0.1", 0)
 

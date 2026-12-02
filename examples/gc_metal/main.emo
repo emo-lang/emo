@@ -1,4 +1,4 @@
-require "gc"
+import "gc"
 
 // The GC bootstrap's acceptance (plan/step-89, docs/gc-heap.md): a
 // rooted chain survives the collection that kills the garbage around

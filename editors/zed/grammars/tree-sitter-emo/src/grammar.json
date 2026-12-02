@@ -31,7 +31,7 @@
       "members": [
         {
           "type": "SYMBOL",
-          "name": "require_declaration"
+          "name": "import_declaration"
         },
         {
           "type": "SYMBOL",
@@ -63,12 +63,12 @@
         }
       ]
     },
-    "require_declaration": {
+    "import_declaration": {
       "type": "SEQ",
       "members": [
         {
           "type": "STRING",
-          "value": "require"
+          "value": "import"
         },
         {
           "type": "FIELD",

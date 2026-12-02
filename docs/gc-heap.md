@@ -185,7 +185,7 @@ allocates or roots is a `var`, never a `const` — the `c` target
 memoizes script consts, and an impure initializer would re-run at the
 first read, a second allocation wearing the first one's name. On the
 metal the region rides every profile's image, and a kernel-profile
-program can call the doors bare but still cannot `require` the package
+program can call the doors bare but still cannot `import` the package
 (E5014, the kernel profile's own rule). A `Ref` crosses a process
 boundary as the same cell — the registry is the run's own, and one
 root either way. `heap_words` counts physical words; the interpreter's

@@ -1,4 +1,4 @@
-require "crypto"
+import "crypto"
 
 // RFC 6234's million-`a` vector through the streaming path — a
 // million bytes, 126 chunks of 7919 and one tail of 2206. It rides

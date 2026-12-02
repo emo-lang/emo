@@ -32,7 +32,7 @@ module.exports = grammar({
     comment: $ => token(seq('//', /.*/)),
 
     _item: $ => choice(
-      $.require_declaration,
+      $.import_declaration,
       $.foreign_def_declaration,
       $.def_declaration,
       $.class_declaration,
@@ -42,7 +42,7 @@ module.exports = grammar({
       $._statement,
     ),
 
-    require_declaration: $ => seq('require', field('package', $.string)),
+    import_declaration: $ => seq('import', field('package', $.string)),
 
     foreign_def_declaration: $ => seq(
       alias('foreign', $.keyword),

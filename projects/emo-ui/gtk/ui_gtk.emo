@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The GTK 4 backend (T48.9): the GTK shim over the callback contract.
 //

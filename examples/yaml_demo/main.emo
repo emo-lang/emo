@@ -1,4 +1,4 @@
-require "yaml"
+import "yaml"
 
 // The yaml package end to end: decode a configuration, read it
 // through narrowing and the scalar accessors, and encode it back to

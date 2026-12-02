@@ -21,7 +21,7 @@ Targets: `["ocaml", "c"]`. Reference:
 
 ## Using the package
 
-`require "wasm"`, with the package pinned in your manifest:
+`import "wasm"`, with the package pinned in your manifest:
 
 ```emo
 deps {

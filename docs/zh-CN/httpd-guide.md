@@ -35,8 +35,8 @@ package {
 ## 最小的服务器
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const (R.ok, listener) = net.listen("127.0.0.1", 8080)
 println("listening on http://127.0.0.1:8080")
@@ -91,8 +91,8 @@ Hello, world!
 外加两个查找：`req.header(name)` 大小写不敏感地答第一个值(不存在时 `""`)，`req.header_all(name)` 按线上顺序答每个值。
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 // The query value under `key`, or `fallback` when the request has none.
 def query_or(req httpd.Request, key String, fallback String) String {
@@ -163,8 +163,8 @@ httpd: bad request: the escape at byte 0 decodes to byte 228, outside printable 
 `httpd.response(status, headers, body)` 把三者放在一处;`httpd.error(status, message)` 是纯文本捷径——消息原样成为体，内容类型在写出的时刻定好。
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const home_page = "<!doctype html>\n<title>Emo</title>\n<h1>Hello from Emo</h1>\n"
 
@@ -223,8 +223,8 @@ nothing at /nope
 `httpd.router()` 一次注册一条地建路由表，`httpd.serve_routes` 把表放进 handler 的座位。每次注册应答一个新的 `Router`——表是不可变的值——而一行不能以 `.` 开头，所以 builder 在 def 里经局部重绑串起来：
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 def home(req httpd.Request) httpd.Response {
   return httpd.response(200, [], "home\n")
@@ -343,8 +343,8 @@ HTTP/1.1 404 Not Found
 handler 是一个从 `Request` 到 `Response` 的值，所以中间件就是收一个 handler、答一个新 handler 的函数。包里没有框架式的词——组合就是全部机制：
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 // ---- middleware: each takes a handler and answers a handler ----
 
@@ -450,8 +450,8 @@ GET /missing 404
 handler 是函数，那状态住在哪里?Emo 的答案就是并发的答案：**一个进程持有它，handler 们去问它**。`do 调用()` 起一个进程并应答它的 pid;`pid <- 消息` 发送;`receive { ... }` 取一条匹配某分支的消息。计数器是能想到的最小的有状态服务：
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 // The counter process owns the number. It handles one message at a
 // time, in arrival order, so two requests can never race on it.
@@ -503,8 +503,8 @@ handler 上面倚仗的两个 `receive` 事实：
 
 ```emo
 // app.emo
-require "httpd"
-require "json"
+import "httpd"
+import "json"
 
 // ---- the store: one process owns every note ----
 
@@ -695,8 +695,8 @@ def options() httpd.ServerOptions {
 
 ```emo
 // main.emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const store = do app.notes_store(Map.new(), 1)
 
@@ -768,9 +768,9 @@ $ curl http://127.0.0.1:8080/notes
 
 ```emo
 // test/app_test.emo
-require "http"
-require "httpd"
-require "net"
+import "http"
+import "httpd"
+import "net"
 
 // A request exactly as the server would build it from these bytes.
 def request(method String, target String, body String) httpd.Request {
@@ -830,8 +830,8 @@ ok test.app_test.test_unknown_id_is_404
 浏览器以 `application/x-www-form-urlencoded` 提交表单——与查询串同一拼写，所以 `httpd.parse_query(text)`(包自己的纯查询解析器，`parse_head` 喂的正是它)把 body 读成字段。要回到 HTML 里的文本先做转义：
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const form_page = "<!doctype html>\n<form method=\"post\" action=\"/hello\">\n  <input name=\"name\">\n  <button>Greet me</button>\n</form>\n"
 
@@ -913,9 +913,9 @@ the form needs a name
 rest 通配加 `file.read` 就是一个静态 handler——带着路由器无法替你设的那道防线：**捕获是数据，在它变成路径之前必须拒绝会爬的段**。捕获里解码过的 `..`(`/static/%2e%2e/secret.txt`)是 handler 收到的文本;拒绝点开头的段把这一族全数挡掉，`.`、`..` 连同隐藏文件：
 
 ```emo
-require "file"
-require "httpd"
-require "net"
+import "file"
+import "httpd"
+import "net"
 
 def ends_with(s String, suffix String) Bool {
   if s.length() < suffix.length() {
@@ -1001,8 +1001,8 @@ PNG 按字节照走(`curl -o` 与原件逐字节一致)。两个限制要诚实�
 `httpd.server_options()` 从默认值出发;每个 `with_*` 应答一个新值。默认：无超时(`0.0`——不设上限)，头块预算 1 MiB，请求体不设限。
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 def options() httpd.ServerOptions {
   var o = httpd.server_options()
@@ -1045,8 +1045,8 @@ HTTP/1.1 431 Request Header Fields Too Large
 `server.stop()` 关闭监听者;`server.wait()` 在最后一条在途连接跑完时返回。优雅的形状：一条路由给主进程捎信，主进程停在 `receive`，程序等到排干发话才结束。
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 def options() httpd.ServerOptions {
   var o = httpd.server_options()
@@ -1112,8 +1112,8 @@ $ openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem \
 ```
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const (R.ok, listener) = net.listen_tls("127.0.0.1", 8443, "cert.pem", "key.pem")
 const server = httpd.serve(listener) -> (req httpd.Request) {

@@ -5,7 +5,7 @@ libpq, PostgreSQL's own C client library. The calls are `foreign def`s
 against a small C shim the package carries in its own tree, and libpq
 is resolved by the manifest's `pkg_config` field — pkg-config answers
 the include path for the shim and the `-lpq` for the link. Consuming
-the package is plain `require`, with no `--cclib` and nothing to
+the package is plain `import`, with no `--cclib` and nothing to
 install beyond the platform's libpq (on Debian and friends,
 `libpq-dev`; on Homebrew, `libpq` or `postgresql@18` with its
 pkgconfig directory on `PKG_CONFIG_PATH`). It targets PostgreSQL 18's
@@ -20,11 +20,11 @@ touches it; build with `emo build` (the default target is `c`).
 ## Using the package
 
 ```emo
-require "postgres"
+import "postgres"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "postgres"` needs
+versioned like any other: `import "postgres"` needs
 `"postgres" = "0.1.0"` in the manifest's `deps` block. The package
 declares the `c` target — it carries native code, so only the `c`
 target can build it.
@@ -207,7 +207,7 @@ modern deployment's default.
 ## Example
 
 ```emo
-require "postgres"
+import "postgres"
 
 const local = postgres.options().with_host("localhost").with_port(5432)
 const (R.ok, conn) = postgres.connect(local.with_database("postgres"))

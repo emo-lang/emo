@@ -1,4 +1,4 @@
-require "time"
+import "time"
 
 // The wasi fixture (T77.4 onward): hand-built modules riding the
 // preview1 host — the iovec walk byte-exact, proc_exit's code on the

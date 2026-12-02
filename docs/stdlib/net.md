@@ -30,11 +30,11 @@ Match it; don't let it crash the process.
 ## Using the package
 
 ```emo
-require "net"
+import "net"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "net"` needs `"net" = "0.1.0"` in
+versioned like any other: `import "net"` needs `"net" = "0.1.0"` in
 the manifest's `deps` block. The package declares the `ocaml`, `c`, and
 `typescript` targets.
 
@@ -182,7 +182,7 @@ A TCP echo round-trip in one program — the server runs in its own process
 ride `(R.ok, ...)`:
 
 ```emo
-require "net"
+import "net"
 
 def echo_once(listener TcpListener) Int64 {
   case listener.accept() {
@@ -220,7 +220,7 @@ case net.connect("127.0.0.1", listener.port(), 5.0) {
 UDP, both ends on loopback:
 
 ```emo
-require "net"
+import "net"
 
 const (R.ok, a) = net.udp_bind("127.0.0.1", 0)
 const (R.ok, b) = net.udp_bind("127.0.0.1", 0)
@@ -240,7 +240,7 @@ TLS against a self-signed certificate (the development setup — production
 clients use `net.tls_connect`, which verifies):
 
 ```emo
-require "net"
+import "net"
 
 def serve(listener TcpListener) Int64 {
   case listener.accept() {
@@ -273,7 +273,7 @@ TLS against a private trust store, with a client certificate and a
 verification name that differs from the address being dialed:
 
 ```emo
-require "net"
+import "net"
 
 const options = net.tls_client_options().with_ca_file("internal-ca.pem").with_client_certificate("client.pem", "client-key.pem").with_server_name("api.internal.example")
 

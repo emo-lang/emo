@@ -1,4 +1,4 @@
-require "os"
+import "os"
 
 // The run engine, driven directly. The binary under test is the one
 // running this suite — argv[0], the interpreter itself — so the
@@ -40,14 +40,14 @@ def test_runaway_stops_at_the_curfew() {
 }
 
 def test_stdlib_packages_are_pinned() {
-  const program = "require \"json\"\nconst (R.ok, d) = json.decode(\"[1, 2]\")\nif d.is(json.JsonArray) {\n  println(d.items().length())\n} else {\n  println(\"not an array\")\n}"
+  const program = "import \"json\"\nconst (R.ok, d) = json.decode(\"[1, 2]\")\nif d.is(json.JsonArray) {\n  println(d.items().length())\n} else {\n  println(\"not an array\")\n}"
   const result = runner.run_code(emo_bin, 5.0, "runs", program)
   expect_equal("ok", result.status)
   expect_equal("2\n", result.stdout)
 }
 
 def test_a_package_off_the_list_is_refused() {
-  const result = runner.run_code(emo_bin, 5.0, "runs", "require \"dom\"")
+  const result = runner.run_code(emo_bin, 5.0, "runs", "import \"dom\"")
   expect_equal("compile", result.status)
   expect_true(contains(result.stderr, "E5006"))
 }
@@ -77,7 +77,7 @@ def test_the_run_directory_is_swept() {
 // whole group: the answer arrives, status ok, at the curfew plus the
 // margin.
 def test_a_fork_that_lingers_still_answers() {
-  const program = "require \"os\"\nconst (R.ok, (r1, w1)) = os.pipe()\nconst (R.ok, (r2, w2)) = os.pipe()\nconst (R.ok, g1) = os.fork()\nif g1 == 0 {\n  os.close(r1)\n  os.read(r2, 1)\n  os._exit(0)\n}\nconst (R.ok, g2) = os.fork()\nif g2 == 0 {\n  os.close(r2)\n  os.read(r1, 1)\n  os._exit(0)\n}\nos.close(r1)\nos.close(r2)\nos.close(w1)\nos.close(w2)\nprintln(\"parent done\")"
+  const program = "import \"os\"\nconst (R.ok, (r1, w1)) = os.pipe()\nconst (R.ok, (r2, w2)) = os.pipe()\nconst (R.ok, g1) = os.fork()\nif g1 == 0 {\n  os.close(r1)\n  os.read(r2, 1)\n  os._exit(0)\n}\nconst (R.ok, g2) = os.fork()\nif g2 == 0 {\n  os.close(r2)\n  os.read(r1, 1)\n  os._exit(0)\n}\nos.close(r1)\nos.close(r2)\nos.close(w1)\nos.close(w2)\nprintln(\"parent done\")"
   const result = runner.run_code(emo_bin, 1.0, "runs", program)
   expect_equal("ok", result.status)
   expect_equal("parent done\n", result.stdout)
@@ -90,7 +90,7 @@ def test_a_fork_that_lingers_still_answers() {
 // whole group at the curfew plus the margin, and the verdict says what
 // happened: a signal death, exit 137.
 def test_a_wedged_run_is_stopped_by_the_watchdog() {
-  const program = "require \"os\"\nconst (R.ok, (r, w)) = os.pipe()\nconst (R.ok, (r2, w2)) = os.pipe()\nconst (R.ok, pid) = os.fork()\nif pid == 0 {\n  os.close(r)\n  os.read(r2, 1)\n  os._exit(0)\n}\nos.close(r2)\nos.close(w)\nos.read(r, 1)\nprintln(\"unreachable\")"
+  const program = "import \"os\"\nconst (R.ok, (r, w)) = os.pipe()\nconst (R.ok, (r2, w2)) = os.pipe()\nconst (R.ok, pid) = os.fork()\nif pid == 0 {\n  os.close(r)\n  os.read(r2, 1)\n  os._exit(0)\n}\nos.close(r2)\nos.close(w)\nos.read(r, 1)\nprintln(\"unreachable\")"
   const result = runner.run_code(emo_bin, 1.0, "runs", program)
   expect_equal("crash", result.status)
   expect_equal(137, result.exit_code)

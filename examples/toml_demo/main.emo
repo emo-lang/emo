@@ -1,4 +1,4 @@
-require "toml"
+import "toml"
 
 // The toml package end to end: decode a document using tables, dotted
 // keys, arrays of tables, inline tables, every number spelling, all

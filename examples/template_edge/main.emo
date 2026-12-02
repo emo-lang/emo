@@ -1,5 +1,5 @@
-require "json"
-require "template"
+import "json"
+import "template"
 
 // The refusal matrix: every parse error shape and every render error
 // shape, each answered as `(R.error, reason)` with the byte position —

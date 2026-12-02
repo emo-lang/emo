@@ -4,7 +4,7 @@
 的直接风格绑定。它是标准库第一个原生绑定包——调用经
 `foreign def` 落到包目录里自带的一个小型 C shim，系统 sqlite3 库
 由清单的 `link` 字段声明。构建会自行编译 shim 并链接该库：消费方
-只需 `require`，不需要 `--cclib`，除了平台自带的 sqlite3 之外也
+只需 `import`，不需要 `--cclib`，除了平台自带的 sqlite3 之外也
 无需安装任何东西。
 
 包声明 `targets = ["c"]`——它的调用是外部代码，解释器会以
@@ -14,10 +14,10 @@ E3009 拒绝，其他目标则在解析或构建期拒绝。`emo run` 无法执�
 ## 使用
 
 ```emo
-require "sqlite3"
+import "sqlite3"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "sqlite3"` 需要在 manifest 的 `deps` 块里钉上 `"sqlite3" = "0.1.0"`。本包只声明 `c` 目标——它带有原生代码，只有 `c` 目标能构建它。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "sqlite3"` 需要在 manifest 的 `deps` 块里钉上 `"sqlite3" = "0.1.0"`。本包只声明 `c` 目标——它带有原生代码，只有 `c` 目标能构建它。
 
 ## 错误
 
@@ -93,7 +93,7 @@ SQLite 的类型转换规则;NULL 列按访问器读出为 `0`、`0.0` 或
 ## 示例
 
 ```emo
-require "sqlite3"
+import "sqlite3"
 
 const db = sqlite3.open(":memory:")
 db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")

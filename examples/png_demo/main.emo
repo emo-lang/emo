@@ -7,7 +7,7 @@
 //
 //   emo run main.emo
 
-require "plot"
+import "plot"
 
 def show_png(name String, data Bytes) Void {
   println("-- ${name}.png ${data.length()} bytes")

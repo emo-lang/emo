@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The theme corpus (step 106): one card under the light and the dark
 // theme, printed through the debug form so the resolved looks are

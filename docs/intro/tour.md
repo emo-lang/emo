@@ -515,12 +515,12 @@ def check(n Int64) Int64 {
 ## 8 · Modules and packages
 
 A file is a module, and a directory is a module path. A package is a
-module prefix: `require "json"` brings the standard library's JSON
+module prefix: `import "json"` brings the standard library's JSON
 package into scope, and the manifest pins the version. There is no
 install step — the compiler carries the standard library inside it.
 
 ```emo run id=modules-json-decode deps=json
-require "json"
+import "json"
 
 const (R.ok, doc) = json.decode("{\"name\": \"tea\", \"price\": 12}")
 if doc.is(json.JsonObject) {
@@ -539,7 +539,7 @@ arrays are built from explicit pairs and arrays, and `encode` writes the
 compact form:
 
 ```emo run id=modules-json-build deps=json
-require "json"
+import "json"
 
 const order = json.object([
   ("id", json.int64(7)),
@@ -617,7 +617,7 @@ report, and integer arithmetic for money. It decodes an order, validates
 each line, totals by category, and adds tax — the shape of a small service:
 
 ```emo run id=business deps=json
-require "json"
+import "json"
 
 class Line {
   def init(name String, category String, price Int64, qty Int64) {

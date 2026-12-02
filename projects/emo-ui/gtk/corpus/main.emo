@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_gtk"
-require "emo/ui_corpus"
+import "emo/ui"
+import "emo/ui_gtk"
+import "emo/ui_corpus"
 
 // The GTK 4 entry of the convergence corpus (T48.12): the shared
 // application is `emo/ui_corpus`, and this module is the only

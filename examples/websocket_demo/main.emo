@@ -7,8 +7,8 @@
 // the goodbye. The server side prints nothing — every line of the
 // golden is the client's reading of what the wire brought back.
 
-require "net"
-require "websocket"
+import "net"
+import "websocket"
 
 // ---- the client half ----
 

@@ -1,4 +1,4 @@
-require "crypto"
+import "crypto"
 
 // X25519 (RFC 7748 §5.2): the iterated vector — k and u start at the
 // base point's 9, and each round sets k to X25519(k, u) and u to the

@@ -17,11 +17,11 @@ back as values, and what the wire breaks comes back as values too.
 ## Using the package
 
 ```emo
-require "valkey"
+import "valkey"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "valkey"` needs `"valkey" = "0.1.0"`
+versioned like any other: `import "valkey"` needs `"valkey" = "0.1.0"`
 in the manifest's `deps` block; the `net` package it builds on comes
 through `valkey`'s own manifest. The package declares the `ocaml`, `c`,
 and `typescript` targets.
@@ -194,8 +194,8 @@ RESP2 server riding in the same program — the client half of the wire
 talking to the file's own server half, no external process needed:
 
 ```emo
-require "valkey"
-require "net"
+import "valkey"
+import "net"
 
 const (R.ok, listener) = net.listen("127.0.0.1", 0)
 // ... a server process accepts on the listener ...

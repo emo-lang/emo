@@ -1,4 +1,4 @@
-require "float"
+import "float"
 
 // The standard JSON library: decode and encode between JSON text and
 // ordinary Emo values. Pure Emo over the shared runtimes — bytes,

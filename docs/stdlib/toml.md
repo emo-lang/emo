@@ -10,11 +10,11 @@ independent — requiring toml does not require json.
 ## Using the package
 
 ```emo
-require "toml"
+import "toml"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "toml"` needs `"toml" = "0.1.0"` in
+versioned like any other: `import "toml"` needs `"toml" = "0.1.0"` in
 the manifest's `deps` block.
 
 ## Values

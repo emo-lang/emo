@@ -1,7 +1,7 @@
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_fb_frame"
-require "emo/ui_fb_win"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_fb_frame"
+import "emo/ui_fb_win"
 
 // The metal's lowering, pinned without a machine: the core, the font,
 // the pointer, the first frame, the counter and the window shell's

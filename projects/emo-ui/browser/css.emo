@@ -7,7 +7,7 @@
 // the browser's own layout engine is the one the core's vocabulary maps
 // to, so this module is pure data and the interpreter tests it.
 
-require "emo/ui"
+import "emo/ui"
 
 def align_css(a ui.Align) String {
   case a {

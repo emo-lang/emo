@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The terminal backend (T48.4): the cell-grid layout and ANSI painting.
 //

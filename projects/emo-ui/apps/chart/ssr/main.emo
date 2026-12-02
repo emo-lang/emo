@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_ssr"
-require "emo/ui_chart"
+import "emo/ui"
+import "emo/ui_ssr"
+import "emo/ui_chart"
 
 // The chart's server-rendered entry: the application on the SSR backend,
 // where `mount` prints the page. The milestone's proof is that the same

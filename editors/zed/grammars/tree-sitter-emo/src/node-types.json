@@ -2314,6 +2314,22 @@
     }
   },
   {
+    "type": "import_declaration",
+    "named": true,
+    "fields": {
+      "package": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "index_expression",
     "named": true,
     "fields": {
@@ -2653,22 +2669,6 @@
     }
   },
   {
-    "type": "require_declaration",
-    "named": true,
-    "fields": {
-      "package": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "string",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "return_statement",
     "named": true,
     "fields": {
@@ -2768,6 +2768,10 @@
           "named": true
         },
         {
+          "type": "import_declaration",
+          "named": true
+        },
+        {
           "type": "interface_declaration",
           "named": true
         },
@@ -2777,10 +2781,6 @@
         },
         {
           "type": "receive_statement",
-          "named": true
-        },
-        {
-          "type": "require_declaration",
           "named": true
         },
         {
@@ -3405,6 +3405,10 @@
     "named": false
   },
   {
+    "type": "import",
+    "named": false
+  },
+  {
     "type": "in",
     "named": false
   },
@@ -3426,10 +3430,6 @@
   },
   {
     "type": "receive",
-    "named": false
-  },
-  {
-    "type": "require",
     "named": false
   },
   {

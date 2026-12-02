@@ -1,6 +1,6 @@
 (* Completion items: keywords, built-in types and functions, declarations
    from the current file and the project index, members after a dot, and
-   package names inside a `require "..."`. *)
+   package names inside an `import "..."`. *)
 
 module Ix = Lsp_index
 module Resolve = Lsp_resolve
@@ -52,7 +52,7 @@ let keyword_items : item list =
     kw "raise" "raise an exception";
     kw "self" "the current instance";
     kw "do" "start a process";
-    kw "require" "bring a package into scope";
+    kw "import" "bring a package into scope";
     kw "true" "boolean literal";
     kw "false" "boolean literal";
     make ~label:"foreign" ~kind:12
@@ -491,7 +491,7 @@ let package_items (endpoint : string) : item list =
     (registry_packages endpoint)
 
 (* The packages of the standard library bundled in the compiler binary,
-   each with its newest version — what a require string offers when no
+   each with its newest version — what an import string offers when no
    filesystem registry is configured, the names a build resolves with
    nothing beside it. *)
 let stdlib_package_items () : item list =
@@ -511,8 +511,8 @@ let stdlib_package_items () : item list =
 
 (* ---- Context detection ---------------------------------------------- *)
 
-(* True when [offset] sits inside the string of a `require "..."`. *)
-let in_require_string (text : string) (offset : int) : bool =
+(* True when [offset] sits inside the string of an `import "..."`. *)
+let in_import_string (text : string) (offset : int) : bool =
   let line_start =
     let rec back i =
       if i <= 0 then 0 else if text.[i - 1] = '\n' then i else back (i - 1)
@@ -521,7 +521,7 @@ let in_require_string (text : string) (offset : int) : bool =
   in
   let prefix = String.sub text line_start (offset - line_start) in
   let trimmed = String.trim prefix in
-  Lsp_util.starts_with ~prefix:"require" trimmed && String.contains trimmed '"'
+  Lsp_util.starts_with ~prefix:"import" trimmed && String.contains trimmed '"'
 
 (* ---- Public entry points -------------------------------------------- *)
 
@@ -566,14 +566,14 @@ let member_items (ix : Ix.t) (items : Emo_ast.item list) (text : string)
       | Some t -> builtin_type_member_items t
       | None -> []
 
-(* Items for a completion request selected by the cursor context. A
-   require string offers package names the way a build routes them: a
+(* Items for a completion request selected by the cursor context. An
+   import string offers package names the way a build routes them: a
    filesystem registry serves every name it publishes; with none — or an
    HTTP endpoint, which the editor never waits on — the bundled standard
    library's names. *)
 let items_for ~(ix : Ix.t) ~(file : string) ~(items : Emo_ast.item list)
     ~(offset : int) ~(text : string) ~(registry : string option) : item list =
-  if in_require_string text offset then
+  if in_import_string text offset then
     match registry with
     | Some endpoint when not (Ix.is_http_endpoint endpoint) ->
         package_items endpoint

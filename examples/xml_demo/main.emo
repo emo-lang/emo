@@ -1,4 +1,4 @@
-require "xml"
+import "xml"
 
 // The xml package end to end: decode a document, walk it through
 // narrowing and the element accessors, and encode it back. The tree

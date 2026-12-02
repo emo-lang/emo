@@ -1,8 +1,8 @@
-require "emo/engine"
-require "emo/record"
-require "emo/rocksdb"
-require "file"
-require "os"
+import "emo/engine"
+import "emo/record"
+import "emo/rocksdb"
+import "file"
+import "os"
 
 // emo-db's SQL corpus runner (M34): the corpus files in `../corpus/`
 // are the engine's surface stated as data, and this program is the

@@ -7,10 +7,10 @@
 ## 引入
 
 ```emo
-require "net"
+import "net"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "net"` 需要在 manifest 的 `deps` 块里钉上 `"net" = "0.1.0"`。本包声明 `ocaml`、`c`、`typescript` 三个目标。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "net"` 需要在 manifest 的 `deps` 块里钉上 `"net" = "0.1.0"`。本包声明 `ocaml`、`c`、`typescript` 三个目标。
 
 ## 函数
 
@@ -87,7 +87,7 @@ socket.set_timeout(seconds)
 一个程序里的 TCP echo 往返——服务器跑在自己的进程里(`do`)，客户端与它对话。失败用 `case` 接住，正常路径走 `(R.ok, ...)`：
 
 ```emo
-require "net"
+import "net"
 
 def echo_once(listener TcpListener) Int64 {
   case listener.accept() {
@@ -125,7 +125,7 @@ case net.connect("127.0.0.1", listener.port(), 5.0) {
 UDP，两端都在 loopback：
 
 ```emo
-require "net"
+import "net"
 
 const (R.ok, a) = net.udp_bind("127.0.0.1", 0)
 const (R.ok, b) = net.udp_bind("127.0.0.1", 0)
@@ -144,7 +144,7 @@ a.close()
 自签证书的 TLS(开发环境写法——生产客户端用会校验的 `net.tls_connect`)：
 
 ```emo
-require "net"
+import "net"
 
 def serve(listener TcpListener) Int64 {
   case listener.accept() {
@@ -176,7 +176,7 @@ case net.tls_connect_insecure("localhost", listener.port(), 5.0) {
 使用私有信任库、带客户端证书、且校验名与实际拨号地址不同的 TLS：
 
 ```emo
-require "net"
+import "net"
 
 const options = net.tls_client_options().with_ca_file("internal-ca.pem").with_client_certificate("client.pem", "client-key.pem").with_server_name("api.internal.example")
 

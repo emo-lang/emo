@@ -1,4 +1,4 @@
-require "sqlite3"
+import "sqlite3"
 
 // The sqlite3 package end to end: an in-memory database, DDL through
 // exec, writes through a prepared statement with bound parameters, and

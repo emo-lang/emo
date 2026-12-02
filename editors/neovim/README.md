@@ -103,7 +103,7 @@ lazy.nvim, `:Lazy` also lists the plugin as a local plugin.
 - **Code completion.** Keywords, built-in types and functions, declarations
   from the current file and the project, members after `.` (class methods and
   fields, group members, module members), and package names inside
-  `require "..."`. Nothing pops up while typing: `<C-n>`, `<C-p>`, and Tab
+  `import "..."`. Nothing pops up while typing: `<C-n>`, `<C-p>`, and Tab
   off indentation ask for the candidates (`<C-n>` and Tab move to the next
   one, `<C-p>` to the previous), and typing on narrows the list — `os.getp`
   leaves `getpid` and `getppid`, signatures in the menu. Where only
@@ -112,7 +112,7 @@ lazy.nvim, `:Lazy` also lists the plugin as a local plugin.
   completes by hand too. Set `completion = false` if a completion plugin
   (nvim-cmp and friends) drives the server instead.
 - **Diagnostics.** Lex, parse, and type errors from the compiler, plus
-  manifest/`require` pairing errors, published as you type.
+  manifest/`import` pairing errors, published as you type.
 - **Hover and go-to-definition.** Signatures and jump-to-declaration across
   the project's module tree.
 - **Document and workspace symbols.** An outline for the current file and a
@@ -165,7 +165,7 @@ looked up on the `PATH`, and `emo_path` and `registry` fall back to the
 server's `$EMO_BIN` and `$EMO_REGISTRY`. The `registry` option is for
 registry packages and development against a local `stdlib/registry` tree;
 the standard library itself is bundled in the server binary, so
-`require "json"` and friends resolve with nothing else configured.
+`import "json"` and friends resolve with nothing else configured.
 
 ## Configuration
 

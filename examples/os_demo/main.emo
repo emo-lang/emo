@@ -1,4 +1,4 @@
-require "os"
+import "os"
 
 // The os package end to end: raw unbuffered file IO through fds, a
 // directory listing with create/list/rename/remove, and a fork child

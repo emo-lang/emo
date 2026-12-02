@@ -1,4 +1,4 @@
-require "dom"
+import "dom"
 
 // The dom package end to end: strict-parse a small page, query it
 // with CSS selectors, walk and filter the results, and encode it

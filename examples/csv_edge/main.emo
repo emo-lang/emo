@@ -1,4 +1,4 @@
-require "csv"
+import "csv"
 
 // The csv package's edge matrix: every record shape, every malformed
 // quoting shape, the UTF-8 boundary bytes on both sides of valid and

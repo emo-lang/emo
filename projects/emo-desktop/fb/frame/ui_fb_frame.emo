@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_fb"
+import "emo/ui"
+import "emo/ui_fb"
 
 // The first frame (emo-desktop A7.2, A8.3): the tree the machine's
 // screen pass paints first, and the digest the golden's eye reads off

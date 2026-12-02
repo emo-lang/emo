@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_macos"
-require "emo/ui_corpus"
+import "emo/ui"
+import "emo/ui_macos"
+import "emo/ui_corpus"
 
 // The macOS entry of the convergence corpus (T48.12): the shared
 // application is `emo/ui_corpus`, and this module is the only

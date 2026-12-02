@@ -2,7 +2,7 @@
 # tour-check-selftest — the checker must reject what the grammar forbids.
 #
 # Builds throwaway fixtures and asserts the exit code of each rejection:
-# parse errors (2) for an unlabeled fence, a duplicate id, a require
+# parse errors (2) for an unlabeled fence, a duplicate id, an import
 # without deps, and a stray output block; block failures (1) for wrong
 # stdout and for a program that does not compile.
 #
@@ -37,7 +37,7 @@ expect() {
 
 printf '# bad\n\n```emo id=a\nprintln(1)\n```\n' >"$TMP/unlabeled.md"
 printf '# bad\n\n```emo run id=a\nprintln(1)\n```\n\n```emo run id=a\nprintln(2)\n```\n' >"$TMP/duplicate.md"
-printf '# bad\n\n```emo run id=a deps=json\nrequire "yaml"\n```\n' >"$TMP/deps.md"
+printf '# bad\n\n```emo run id=a deps=json\nimport "yaml"\n```\n' >"$TMP/deps.md"
 printf '# bad\n\n```output\nx\n```\n' >"$TMP/stray-output.md"
 printf '# bad\n\n```emo run id=a\nprintln(1)\n```\n\n```output\n2\n```\n' >"$TMP/wrong-output.md"
 printf '# bad\n\n```emo run id=a\nprintln(nope)\n```\n' >"$TMP/compile.md"

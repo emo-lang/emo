@@ -1,5 +1,5 @@
-require "sql"
-require "emo/record"
+import "sql"
+import "emo/record"
 
 // The embedded SQL engine: the first full text-to-rows path over the
 // record layer. It parses with the `sql` package, resolves names and

@@ -1,5 +1,5 @@
-require "rand"
-require "time"
+import "rand"
+import "time"
 
 // The wasi_snapshot_preview1 host (step 77): the preview1 functions a
 // real toolchain's module touches to start, print, seed its hashes,

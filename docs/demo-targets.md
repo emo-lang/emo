@@ -314,4 +314,4 @@ It writes the ELF to `.emo-build/emo_run.elf` and runs the QEMU command above.
 ## Two things that trip people up
 
 1. `.emo-build/` is the build cache. Every `-o` merely copies the cached artifact out; if a change does not appear, remove that directory first (the scaffold already ignores it in `.gitignore`).
-2. `emo build --target typescript|browser|wasm|beam|riscv64` does not check the entry project's own `targets` list, but it does check every `require`d **dependency** — a package that does not declare the target is refused before emission, as a resolution error.
+2. `emo build --target typescript|browser|wasm|beam|riscv64` does not check the entry project's own `targets` list, but it does check every `import`ed **dependency** — a package that does not declare the target is refused before emission, as a resolution error.

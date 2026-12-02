@@ -1,4 +1,4 @@
-require "crypto"
+import "crypto"
 
 // The SHA-2, SHA-3, and legacy vectors: FIPS 180-4 / RFC 6234 / FIPS
 // 202 and RFC 1321's one-shot suites, the padding boundaries, a

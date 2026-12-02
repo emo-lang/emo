@@ -115,7 +115,7 @@ let run_tests =
         in
         let file =
           fixture ~manifest "argv.emo"
-            {|require "os"
+            {|import "os"
 const a = os.argv()
 println(a.length().to_string())
 println(a[0])
@@ -256,17 +256,17 @@ let repl_tests =
                ])
           ~output:(Buffer.add_string out);
         Alcotest.(check string) "output" "= hi\n" (Buffer.contents out));
-    tc "a require fetches the standard library's package" (fun () ->
+    tc "an import fetches the standard library's package" (fun () ->
         let out = Buffer.create 128 in
         Emo_cli.repl_loop ~prompt:false
           ~input:
-            (queue_input [ "require \"math\""; "math.pow(2.0, 10.0)"; "exit" ])
+            (queue_input [ "import \"math\""; "math.pow(2.0, 10.0)"; "exit" ])
           ~output:(Buffer.add_string out);
         Alcotest.(check string) "output" "= 1024.0\n" (Buffer.contents out));
-    tc "a scoped require refuses and the repl survives" (fun () ->
+    tc "a scoped import refuses and the repl survives" (fun () ->
         let out = Buffer.create 128 in
         Emo_cli.repl_loop ~prompt:false
-          ~input:(queue_input [ {|require "acme/leaf"|}; "1 + 1"; "exit" ])
+          ~input:(queue_input [ {|import "acme/leaf"|}; "1 + 1"; "exit" ])
           ~output:(Buffer.add_string out);
         let text = Buffer.contents out in
         Alcotest.(check bool) "refusal reported" true (contains text "E5015");
@@ -440,15 +440,15 @@ let smoke_tests =
 (* Every examples/<name>/ runs end to end and prints its expected.txt. *)
 let examples_dir = "../../examples"
 
-(* A program that requires nothing needs no project resolution, so it runs
-   through the bare interpreter; one that requires a package runs through
+(* A program that imports nothing needs no project resolution, so it runs
+   through the bare interpreter; one that imports a package runs through
    the rooted tree in test/emo_project, not here. *)
-let requires_nothing source =
+let imports_nothing source =
   not
     (String.split_on_char '\n' source
     |> List.exists (fun line ->
-        String.length (String.trim line) >= 7
-        && String.sub (String.trim line) 0 7 = "require"))
+        String.length (String.trim line) >= 6
+        && String.sub (String.trim line) 0 6 = "import"))
 
 (* The bare interpreter resolves no package, links no C symbol, and runs
    no scheduler, so three examples cannot go through it: `numerics` binds
@@ -486,7 +486,7 @@ let example_names () =
       Sys.is_directory dir
       && Sys.file_exists (Filename.concat dir "main.emo")
       && (not (List.mem name beyond_the_interpreter))
-      && requires_nothing (read_file (Filename.concat dir "main.emo"))
+      && imports_nothing (read_file (Filename.concat dir "main.emo"))
       &&
       let entries = Sys.readdir dir |> Array.to_list in
       let modules =
@@ -1408,7 +1408,7 @@ let wasm_process_refusal_test =
       if not (Lazy.force node_available) then Alcotest.skip ();
       let source =
         {|
-require "os"
+import "os"
 
 println("before")
 os.fork()
@@ -1465,7 +1465,7 @@ let wasm_process_group_refusal_tests =
         if not (Lazy.force node_available) then Alcotest.skip ();
         let source =
           {|
-require "os"
+import "os"
 
 println("before")
 os.kill(1, os.sig_term)
@@ -1516,7 +1516,7 @@ println("unreachable")
         if not (Lazy.force node_available) then Alcotest.skip ();
         let source =
           {|
-require "os"
+import "os"
 
 println("before")
 os.waitpid_nohang(1)
@@ -1567,7 +1567,7 @@ println("unreachable")
         if not (Lazy.force node_available) then Alcotest.skip ();
         let source =
           {|
-require "os"
+import "os"
 
 println("before")
 os.setpgid(0, 0)
@@ -2453,7 +2453,7 @@ package {
         let entry = Filename.concat dir "main.emo" in
         write_file entry
           (Printf.sprintf
-             {|require "net"
+             {|import "net"
 
 def echo_lines(conn TcpConn) Void {
   case conn.read_line() {
@@ -2531,7 +2531,7 @@ package {
         let entry = Filename.concat dir "main.emo" in
         write_file entry
           (Printf.sprintf
-             {|require "net"
+             {|import "net"
 
 interface Dialer {
   def dial(port Int64) (R, TcpConn)
@@ -2624,7 +2624,7 @@ package {
         let entry = Filename.concat dir "main.emo" in
         write_file entry
           (Printf.sprintf
-             {|require "net"
+             {|import "net"
 
 def echo_lines(conn TcpConn) Void {
   case conn.read_line() {
@@ -2707,7 +2707,7 @@ package {
            and the insecure variant to the same listener round-trips. *)
         write_file entry
           (Printf.sprintf
-             {|require "net"
+             {|import "net"
 
 def echo_lines(conn TcpConn) Void {
   case conn.read_line() {
@@ -2792,7 +2792,7 @@ package {
         let entry = Filename.concat dir "main.emo" in
         write_file entry
           (Printf.sprintf
-             {|require "net"
+             {|import "net"
 
 def serve(listener TcpListener) Void {
   case listener.accept() {
@@ -4906,7 +4906,7 @@ let http_pull_tests =
 |}
          registry_url);
     write "main.emo"
-      {|require "acme/p"
+      {|import "acme/p"
 
 def main() Int64 {
   return p.one()
@@ -5072,7 +5072,7 @@ let locked_tests =
 }
 |}
          deps);
-    write "main.emo" "require \"base64\"\n";
+    write "main.emo" "import \"base64\"\n";
     dir
   in
   let with_deps = " \"base64\" = \"0.1.0\" " in
@@ -5684,7 +5684,7 @@ let man_tests =
                 "NAME";
                 "json — JSON decode and encode";
                 "deps { \"json\" = \"0.1.0\" }";
-                "require \"json\"";
+                "import \"json\"";
                 "DECODE";
                 "def decode(text String) (R, Json)";
               ]);
@@ -5827,12 +5827,14 @@ println("ready")
         let bundle = Filename.concat dir "app.js" in
         Alcotest.(check bool) "one bundle" true (Sys.file_exists bundle);
         let page = Filename.concat dir "index.html" in
-        Alcotest.(check bool) "a page beside the bundle" true
-          (Sys.file_exists page);
+        Alcotest.(check bool)
+          "a page beside the bundle" true (Sys.file_exists page);
         let page_text = read_file page in
-        Alcotest.(check bool) "the page loads the bundle" true
+        Alcotest.(check bool)
+          "the page loads the bundle" true
           (contains page_text "app.js");
-        Alcotest.(check bool) "the page mounts the root" true
+        Alcotest.(check bool)
+          "the page mounts the root" true
           (contains page_text "#emo-root");
         let text = read_file bundle in
         List.iter
@@ -6494,7 +6496,7 @@ let term_tests =
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let bin =
           build_term "term-lines"
-            {|require "term"
+            {|import "term"
 
 def show(r (R, String)) {
   case r {
@@ -6520,7 +6522,7 @@ main()
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let bin =
           build_term "term-keys"
-            {|require "term"
+            {|import "term"
 
 def name_of(k term.Key) String {
   if k == term.Key.char {
@@ -6592,7 +6594,7 @@ main()
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let bin =
           build_term "term-errors"
-            {|require "term"
+            {|import "term"
 
 def say(label String, r (R, Int64)) {
   case r {

@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_tui"
+import "emo/ui"
+import "emo/ui_tui"
 
 // A terminal menu: the smallest complete use of the TUI backend.
 //

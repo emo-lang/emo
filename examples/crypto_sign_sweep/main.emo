@@ -1,4 +1,4 @@
-require "crypto"
+import "crypto"
 
 // Ed25519 (RFC 8032): the Go-companion sweep — a seed and a message
 // from the byte sweep at each of thirteen lengths around the SHA-512

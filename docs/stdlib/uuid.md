@@ -15,11 +15,11 @@ reserved layouts ride the same value.
 ## Using the package
 
 ```emo
-require "uuid"
+import "uuid"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "uuid"` needs `"uuid" = "0.1.0"` in
+versioned like any other: `import "uuid"` needs `"uuid" = "0.1.0"` in
 the manifest's `deps` block.
 
 ## The value

@@ -62,8 +62,8 @@ library ships inside the compiler; the first build writes
 ## The smallest server
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const (R.ok, listener) = net.listen("127.0.0.1", 8080)
 println("listening on http://127.0.0.1:8080")
@@ -141,8 +141,8 @@ case-insensitively (`""` when absent), `req.header_all(name)` answers
 every value in wire order.
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 // The query value under `key`, or `fallback` when the request has none.
 def query_or(req httpd.Request, key String, fallback String) String {
@@ -220,8 +220,8 @@ follow-up, a public `Bytes` bridge.
 message as it stands is the body, the content type set at write time.
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const home_page = "<!doctype html>\n<title>Emo</title>\n<h1>Hello from Emo</h1>\n"
 
@@ -289,8 +289,8 @@ registration answers a new `Router` — the table is an immutable value
 local rebinding inside a def:
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 def home(req httpd.Request) httpd.Response {
   return httpd.response(200, [], "home\n")
@@ -440,8 +440,8 @@ a function that takes one and answers a new one. No framework word
 exists in the package — composition is the whole mechanism:
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 // ---- middleware: each takes a handler and answers a handler ----
 
@@ -560,8 +560,8 @@ concurrency answer: **a process owns it, and handlers talk to it**.
 the smallest stateful service there is:
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 // The counter process owns the number. It handles one message at a
 // time, in arrival order, so two requests can never race on it.
@@ -626,8 +626,8 @@ test wants; `main.emo` is the five-line shell that serves it.
 
 ```emo
 // app.emo
-require "httpd"
-require "json"
+import "httpd"
+import "json"
 
 // ---- the store: one process owns every note ----
 
@@ -818,8 +818,8 @@ def options() httpd.ServerOptions {
 
 ```emo
 // main.emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const store = do app.notes_store(Map.new(), 1)
 
@@ -906,9 +906,9 @@ the last test rides the wire end to end:
 
 ```emo
 // test/app_test.emo
-require "http"
-require "httpd"
-require "net"
+import "http"
+import "httpd"
+import "net"
 
 // A request exactly as the server would build it from these bytes.
 def request(method String, target String, body String) httpd.Request {
@@ -974,8 +974,8 @@ parser, the one `parse_head` itself calls) reads a body as fields.
 Text that will ride back inside HTML is escaped first:
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const form_page = "<!doctype html>\n<form method=\"post\" action=\"/hello\">\n  <input name=\"name\">\n  <button>Greet me</button>\n</form>\n"
 
@@ -1067,9 +1067,9 @@ handler receives; refusing dot-prefixed segments turns the whole
 family away, `.` and `..` and hidden files with them:
 
 ```emo
-require "file"
-require "httpd"
-require "net"
+import "file"
+import "httpd"
+import "net"
 
 def ends_with(s String, suffix String) Bool {
   if s.length() < suffix.length() {
@@ -1164,8 +1164,8 @@ answers a new value. Defaults: no timeouts (`0.0` — unbounded), a
 1 MiB header budget, an unbounded body.
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 def options() httpd.ServerOptions {
   var o = httpd.server_options()
@@ -1226,8 +1226,8 @@ the main process, the main process parks in `receive`, and the
 program ends only when the drain says so.
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 def options() httpd.ServerOptions {
   var o = httpd.server_options()
@@ -1302,8 +1302,8 @@ $ openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem \
 ```
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const (R.ok, listener) = net.listen_tls("127.0.0.1", 8443, "cert.pem", "key.pem")
 const server = httpd.serve(listener) -> (req httpd.Request) {

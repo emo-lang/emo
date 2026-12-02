@@ -2094,7 +2094,7 @@ let item_binders (item : Ast.item) : scope =
       @ List.map (fun (_, cname, _) -> (cname, 0)) g.Ast.group_consts
   | Ast.Item_stmt { stmt_desc = Ast.Binding { pattern; _ }; _ } ->
       List.map (fun n -> (n, 0)) (pattern_names pattern)
-  | Ast.Item_require _ | Ast.Item_foreign _ | Ast.Item_stmt _ -> []
+  | Ast.Item_import _ | Ast.Item_foreign _ | Ast.Item_stmt _ -> []
 
 let rec eval_unary env span op x =
   let v = eval_expr env x in
@@ -6474,7 +6474,7 @@ let qualify_ename (module_path : string list) (name : string) : string =
 let eval_item ?(module_path = []) env item =
   match item.Ast.item_desc with
   | Ast.Item_stmt s -> eval_stmt env s
-  | Ast.Item_require _ ->
+  | Ast.Item_import _ ->
       (* Scope comes from the module table once the package layer registers
          the package; the statement itself needs no evaluation. *)
       ()
@@ -7015,7 +7015,7 @@ let run_restricted ~(budget : int) ~(file : string) (items : Ast.item list) :
     | Ast.String s -> deps := !deps @ [ (name, s) ]
     | _ -> raise (Impure_field name)
   in
-  (* A deps entry names its package with a string literal, as `require` does.
+  (* A deps entry names its package with a string literal, as `import` does.
      Anything else in the block is a mistake the reader must be told about. *)
   let dep_entry (s : Ast.stmt) =
     match s.Ast.stmt_desc with

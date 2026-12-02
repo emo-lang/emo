@@ -1,5 +1,5 @@
-require "crypto"
-require "rand"
+import "crypto"
+import "rand"
 
 // The RFC 9562 UUID package: the identifier as one 16-byte value, the
 // versions as named doors, and the text and byte forms as strict

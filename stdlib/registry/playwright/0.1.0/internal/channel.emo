@@ -1,5 +1,5 @@
-require "json"
-require "websocket"
+import "json"
+import "websocket"
 
 // The Playwright channel engine: the wire beneath the facade's
 // doors. One WebSocket text frame carries one JSON document; a

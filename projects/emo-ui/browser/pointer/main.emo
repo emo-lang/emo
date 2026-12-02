@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_browser"
+import "emo/ui"
+import "emo/ui_browser"
 
 // The browser pointer golden (step 97): a canvas's `mousemove`,
 // `mousedown`, `mouseup`, `wheel`, `mouseenter` and `mouseleave` reach

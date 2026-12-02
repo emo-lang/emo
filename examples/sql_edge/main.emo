@@ -1,4 +1,4 @@
-require "sql"
+import "sql"
 
 // The sql package's edges: malformed inputs answer with a reason, the
 // number boundaries hold, and the strictness rules (no chained

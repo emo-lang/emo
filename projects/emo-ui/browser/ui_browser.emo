@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The DOM backend (T48.11): the portable tree rendered into the page,
 // over the browser runtime's `emo.dom_*` family.

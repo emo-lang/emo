@@ -1,4 +1,4 @@
-require "sync"
+import "sync"
 
 // The wait group in three acts: fan-out/fan-in, several waiters, and
 // the zero case. Every process owns exactly one message protocol —

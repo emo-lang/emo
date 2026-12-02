@@ -1,7 +1,7 @@
-require "file"
-require "httpd"
-require "json"
-require "os"
+import "file"
+import "httpd"
+import "json"
+import "os"
 
 // The routes and their handlers: the editor page and its assets, the
 // example list a page fills its dropdown from, and the one API call —

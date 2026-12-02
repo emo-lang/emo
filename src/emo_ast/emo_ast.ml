@@ -157,8 +157,8 @@ and foreign_def = {
 
 and item_desc =
   | Item_stmt of stmt
-  | Item_require of string
-    (* file-level `require "owner/name"`; the short name enters scope *)
+  | Item_import of string
+    (* file-level `import "owner/name"`; the short name enters scope *)
   | Item_def of fun_def
   | Item_foreign of foreign_def
   | Item_class of class_def

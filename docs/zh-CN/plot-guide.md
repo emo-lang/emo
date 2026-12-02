@@ -2,7 +2,7 @@
 
 如何用 `plot` 包画图——整个公开 API，按你要构建的东西分节组织。这个包是声明式的：一张图就是一个值，建一次，渲染多次。`Figure` 持有 `Axes`，每个 `Axes` 持有 mark，一次调用就把整张值图走成 SVG、终端文本或 PNG。全部是纯 Emo，所以五个托管目标逐字节相同。
 
-一个 `require` 背后是三层：
+一个 `import` 背后是三层：
 
 - **图这一层**——`figure()` / `axes()` 与它们的 `with_*` 细化、给整张图定妆的主题、三个渲染入口;
 - **数据集这一层**——一个带校验的 `Table`、八个词的通道词汇表、十四个直接回答整张图的图表函数;
@@ -12,7 +12,7 @@
 
 ## 入门
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本——先在 manifest 里钉上版本再 `require`：
+标准库随编译器一起发布，但它的包和其他依赖一样带版本——先在 manifest 里钉上版本再 `import`：
 
 ```emo
 // package.emo
@@ -22,7 +22,7 @@ deps {
 ```
 
 ```emo
-require "plot"
+import "plot"
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
 const sales = [12.0, 18.0, 15.0, 24.0, 21.0, 30.0]
@@ -33,7 +33,7 @@ const fig = plot.figure().with_title("Monthly sales").with_axes([ax])
 println(plot.svg(fig))
 ```
 
-一个 `require "plot"` 把两个公开模块都带进作用域：`plot`(图的表面与数据集图表)和 `plot.mark`(mark)。所有类都不可变——`with_*` 方法返回一个新值、原值原封不动，所以图靠链式细化拼装，底下没有任何东西在你脚下变。
+一个 `import "plot"` 把两个公开模块都带进作用域：`plot`(图的表面与数据集图表)和 `plot.mark`(mark)。所有类都不可变——`with_*` 方法返回一个新值、原值原封不动，所以图靠链式细化拼装，底下没有任何东西在你脚下变。
 
 ## 图与坐标轴
 

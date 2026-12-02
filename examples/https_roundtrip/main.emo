@@ -18,9 +18,9 @@
 // the https request after it is the proof, bounded so a server that
 // stopped accepting fails the run instead of hanging it.
 
-require "httpd"
-require "http"
-require "net"
+import "httpd"
+import "http"
+import "net"
 
 const (R.ok, listener) = emo.net_listen_tls("127.0.0.1", 0, "fixtures/tls-server-cert.pem", "fixtures/tls-server-key.pem")
 

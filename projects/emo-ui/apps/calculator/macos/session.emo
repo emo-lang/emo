@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_macos"
-require "emo/ui_calculator"
+import "emo/ui"
+import "emo/ui_macos"
+import "emo/ui_calculator"
 
 // The gate's entry of the same window: the application, the same frame,
 // and the window session's tags handed to the shim's self-driving

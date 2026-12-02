@@ -14,8 +14,8 @@ One submission is one fresh directory and one child process:
    64 KiB by the server's body budget.
 2. The run engine writes the code as `main.emo` into a fresh directory
    under `runs/`, beside a manifest pinning the standard library's
-   hosted packages as dependencies — so `require "json"`,
-   `require "os"`, and their siblings resolve, and the resolution
+   hosted packages as dependencies — so `import "json"`,
+   `import "os"`, and their siblings resolve, and the resolution
    gate's own error is the refusal a visitor sees for anything else
    (`dom` and the bare-metal and FFI-only packages are off the list on
    purpose).

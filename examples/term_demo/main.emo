@@ -1,4 +1,4 @@
-require "term"
+import "term"
 
 // Line mode, the package's first surface: read stdin a line at a time
 // and echo each one back with its byte count. Typing a line and pressing

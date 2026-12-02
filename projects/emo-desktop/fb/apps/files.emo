@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The second of the desktop's apps (emo-desktop A10.3): the file
 // browser, a corpus package of its own — the same discipline the

@@ -9,7 +9,7 @@
 //
 //   emo run main.emo
 
-require "math"
+import "math"
 
 // atan: the series range, the fold boundary, the reciprocal identity,
 // and the approach to ±π/2.

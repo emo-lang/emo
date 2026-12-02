@@ -6,7 +6,7 @@ descriptor 0). It is the second native-binding package in the standard
 library — the calls are `foreign def`s against a small C shim the
 package carries in its own tree — and it declares `targets = ["c"]`.
 The build compiles the shim by itself: consuming the package is plain
-`require`, with no flags to pass.
+`import`, with no flags to pass.
 
 The interpreter refuses foreign code (E3009) and the other targets
 refuse the package at resolution, so `emo run` cannot execute a
@@ -16,11 +16,11 @@ program that touches it; build with `emo build` (the default target is
 ## Using the package
 
 ```emo
-require "term"
+import "term"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "term"` needs `"term" = "0.1.0"` in
+versioned like any other: `import "term"` needs `"term" = "0.1.0"` in
 the manifest's `deps` block.
 
 ## Errors
@@ -132,7 +132,7 @@ decoded; they arrive as `Key.unknown`.
 ## Example
 
 ```emo
-require "term"
+import "term"
 
 def main() {
   const (R.ok, _) = term.enable_raw()

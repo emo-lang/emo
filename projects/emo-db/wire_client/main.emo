@@ -1,5 +1,5 @@
-require "postgres"
-require "os"
+import "postgres"
+import "os"
 
 // The standard library's `postgres` client against emo-db's wire (M33):
 // the same SQL script psql runs, through libpq's simple query path (the

@@ -8,11 +8,11 @@ compiles the language answers identically, byte for byte.
 ## Using the package
 
 ```emo
-require "json"
+import "json"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "json"` needs `"json" = "0.1.0"` in
+versioned like any other: `import "json"` needs `"json" = "0.1.0"` in
 the manifest's `deps` block.
 
 ## Values

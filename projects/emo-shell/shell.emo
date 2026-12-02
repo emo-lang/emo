@@ -1,5 +1,5 @@
-require "os"
-require "bufio"
+import "os"
+import "bufio"
 
 // The shell's session: the state every command shares and the writers
 // every command uses. The parsing, the expansion, and the execution

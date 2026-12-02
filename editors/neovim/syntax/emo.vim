@@ -80,7 +80,7 @@ syn match emoType '\<[A-Z][A-Za-z0-9_]*\>'
 
 syn keyword emoBoolean true false
 syn keyword emoConditional if else case when then
-syn keyword emoKeyword const def class emo enum interface require var
+syn keyword emoKeyword const def class emo enum import interface var
 syn keyword emoRepeat for while
 syn keyword emoSelf self
 syn keyword emoStatement break continue do raise receive return

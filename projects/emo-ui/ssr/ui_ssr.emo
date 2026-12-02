@@ -18,7 +18,7 @@
 // node is namespaced, so a portable component never grows an SSR-only
 // name.
 
-require "emo/ui"
+import "emo/ui"
 
 // ---- nodes this backend adds -----------------------------------------
 

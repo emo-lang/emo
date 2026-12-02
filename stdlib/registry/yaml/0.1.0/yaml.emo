@@ -1,4 +1,4 @@
-require "float"
+import "float"
 
 // The yaml package: decode and encode YAML 1.2 (core schema) into a
 // Yaml value tree that mirrors the json package's design — one

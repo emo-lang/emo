@@ -8,7 +8,7 @@ local defaults = {
   -- server falls back to `$EMO_BIN`, then to `emo` on `PATH`.
   emo_path = nil,
   -- Directory holding the published package registry, used to complete
-  -- names in `require "..."`. Unset means `$EMO_REGISTRY`.
+  -- names in `import "..."`. Unset means `$EMO_REGISTRY`.
   registry = nil,
   -- Drive insert completion through Neovim's built-in
   -- `vim.lsp.completion`. Nothing opens while typing: `<C-n>`, `<C-p>`,

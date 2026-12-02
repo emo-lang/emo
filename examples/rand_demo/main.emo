@@ -1,4 +1,4 @@
-require "rand"
+import "rand"
 
 // The rand package: the deterministic stream pinned byte for byte
 // (SP 800-90A HMAC-DRBG, SHA-256, the one-shot shape — the same seed

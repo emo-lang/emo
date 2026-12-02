@@ -1,4 +1,4 @@
-require "crypto"
+import "crypto"
 
 // The entropy package: the target's own source of random bytes, and a
 // deterministic stream for everything that must be reproducible. The

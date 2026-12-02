@@ -9,9 +9,9 @@ Emo 程序落在真实 compositor 上的第一帧，走的就是这个包。
 ## 引入
 
 ```emo
-require "wayland"
-require "net"
-require "os"
+import "wayland"
+import "net"
+import "os"
 
 case net.connect_unix(path, 5.0) {
   (R.error, why) then { println(why) }

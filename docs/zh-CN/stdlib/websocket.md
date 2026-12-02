@@ -6,7 +6,7 @@
 
 ## 引入
 
-`require "websocket"`，manifest 里钉住包与其传递依赖：
+`import "websocket"`，manifest 里钉住包与其传递依赖：
 
 ```emo
 deps {

@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_fb_canvas"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_fb_canvas"
 
 // The fb backend's golden (emo-desktop A7.1): one application through
 // the Elm loop, every frame painted by the backend onto a canvas, and

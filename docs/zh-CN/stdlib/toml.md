@@ -8,10 +8,10 @@
 ## 使用包
 
 ```emo
-require "toml"
+import "toml"
 ```
 
-标准库随编译器一起发布，但各包和其他包一样带版本：`require "toml"`
+标准库随编译器一起发布，但各包和其他包一样带版本：`import "toml"`
 需要在 manifest 的 `deps` 块里写上 `"toml" = "0.1.0"`。
 
 ## 值

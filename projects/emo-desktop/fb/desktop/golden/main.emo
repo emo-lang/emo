@@ -1,8 +1,8 @@
-require "emo/ui_fb"
-require "emo/ui_fb_canvas"
-require "emo/ui_fb_frame"
-require "emo_desktop"
-require "hash"
+import "emo/ui_fb"
+import "emo/ui_fb_canvas"
+import "emo/ui_fb_frame"
+import "emo_desktop"
+import "hash"
 
 // The dock's hosted twin (emo-desktop A10.2, A12.1): the strip painted
 // onto a canvas the dock buffer's own size (1920x40 — the metal's dock

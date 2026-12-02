@@ -9,15 +9,15 @@ the five hosted targets the package declares answer byte-for-byte.
 ## Using the package
 
 ```emo
-require "plot"
+import "plot"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "plot"` needs `"plot" = "0.1.0"` in
+versioned like any other: `import "plot"` needs `"plot" = "0.1.0"` in
 the manifest's `deps` block.
 
 The package carries two public modules: `plot` (the figure surface) and
-`mark` (the marks). One `require "plot"` brings both into scope.
+`mark` (the marks). One `import "plot"` brings both into scope.
 
 ## The surface
 
@@ -579,7 +579,7 @@ metrics.
 ## A worked example
 
 ```emo
-require "plot"
+import "plot"
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
 const sales = [12.0, 18.0, 15.0, 24.0, 21.0, 30.0]

@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_tui"
-require "emo/ui_corpus"
+import "emo/ui"
+import "emo/ui_tui"
+import "emo/ui_corpus"
 
 // The terminal entry of the convergence corpus (T48.12): the shared
 // application, painted by `ui_tui`. The input is a script rather than a

@@ -1,4 +1,4 @@
-require "toml"
+import "toml"
 
 // One decode, one printed verdict per line.
 def try_decode(label String, text String) {

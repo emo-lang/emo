@@ -3,7 +3,7 @@
 // fields, malformed ones refused with the reason the server will
 // answer 400 with. No sockets: the parser is pure Emo, and the same
 // bytes must come back on every hosted target.
-require "httpd"
+import "httpd"
 
 // One parsed head, printed field by field — the query in map order,
 // the interesting headers through the case-insensitive lookups.

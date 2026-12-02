@@ -25,10 +25,10 @@
 ## 使用包
 
 ```emo
-require "crypto"
+import "crypto"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "crypto"` 需要在 manifest 的 `deps` 块里钉上 `"crypto" = "0.1.0"`。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "crypto"` 需要在 manifest 的 `deps` 块里钉上 `"crypto" = "0.1.0"`。
 
 ```emo
 const digest = crypto.sha2.sha256("abc".to_bytes())

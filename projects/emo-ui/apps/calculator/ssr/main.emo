@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_ssr"
-require "emo/ui_calculator"
+import "emo/ui"
+import "emo/ui_ssr"
+import "emo/ui_calculator"
 
 // The calculator's server-rendered entry: the application on the SSR
 // backend, where `mount` prints the page and every event a fragment —

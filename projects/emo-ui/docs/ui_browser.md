@@ -10,8 +10,8 @@ into Emo as an `Int64` handle.
 ## Using the package
 
 ```emo
-require "emo/ui"
-require "emo/ui_browser"
+import "emo/ui"
+import "emo/ui_browser"
 ```
 
 The package is `emo/ui_browser` version `0.1.0`; a manifest pins both it

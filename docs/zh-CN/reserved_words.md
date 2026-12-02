@@ -27,10 +27,10 @@ expected a def name, found `if` (a reserved word)
 | `enum` | 枚举声明。 |
 | `for` | 三子句循环。 |
 | `if` | 条件语句，或单行条件表达式。 |
+| `import` | 把一个包的短名引入作用域。 |
 | `interface` | 接口声明。 |
 | `raise` | 抛出一个 `Exception`。 |
 | `receive` | 从进程邮箱选择性接收。 |
-| `require` | 把一个包的短名引入作用域。 |
 | `return` | 从函数返回。 |
 | `self` | 类方法内的当前实例。 |
 | `then` | 引入 `case` 或 `receive` 分支的体。 |
@@ -177,9 +177,9 @@ receive {
 
 ## 模块与包
 
-- **`require`** 是文件级语句，把一个包的短名引入作用域：
-  `require "acme/json_tools"`。每个 `require` 在 manifest 里都配对一条
-  `deps` 钉，标准库也不例外。
+- **`import`** 是文件级语句，把一个包的短名引入作用域：
+  `import "acme/json_tools"`。每个 `import` 在 manifest 里都配对一条
+  `deps` 钉，标准库也不例外。同包内的模块不用 `import`，直接按路径引用。
 
 ## 保留字面量
 

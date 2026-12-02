@@ -13,11 +13,11 @@ Targets: `["riscv64"]`.
 ## Using the package
 
 ```emo
-require "syscall"
+import "syscall"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "syscall"` needs
+versioned like any other: `import "syscall"` needs
 `"syscall" = "0.1.0"` in the manifest's `deps` block. Build the image
 with `emo build --target riscv64`; every other target refuses the
 package at resolution, and the interpreter refuses the `ecall` builtin

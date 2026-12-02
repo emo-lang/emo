@@ -1,6 +1,6 @@
-require "emo/engine"
-require "emo/record"
-require "emo/rocksdb"
+import "emo/engine"
+import "emo/record"
+import "emo/rocksdb"
 
 // The embedded engine end to end (M31): SQL text in, rows out. The
 // golden walks CREATE TABLE, a multi-row INSERT, a table scan, a

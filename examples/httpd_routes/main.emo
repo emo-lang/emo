@@ -5,9 +5,9 @@
 // Everything printed is byte-deterministic: the listener rides port 0
 // and the http client never follows a redirect, so each 301 is read as
 // the answer it is.
-require "httpd"
-require "http"
-require "net"
+import "httpd"
+import "http"
+import "net"
 
 // ---- handlers ----
 

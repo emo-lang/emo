@@ -7,10 +7,10 @@
 // the far end. Every print happens while the other side is parked
 // on a read, the discipline the transcript's determinism rides.
 
-require "wayland"
-require "crypto"
-require "net"
-require "os"
+import "wayland"
+import "crypto"
+import "net"
+import "os"
 
 def bytes_equal(a Bytes, b Bytes) Bool {
   if a.length() != b.length() {

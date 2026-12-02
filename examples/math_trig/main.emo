@@ -4,7 +4,7 @@
 //
 //   emo run main.emo
 
-require "math"
+import "math"
 
 println(math.sin(0.0))
 println(math.cos(0.0))

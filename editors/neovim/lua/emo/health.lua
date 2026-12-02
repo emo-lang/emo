@@ -34,7 +34,7 @@ function M.check()
     vim.health.ok('registry: ' .. vim.env.EMO_REGISTRY .. ' (from $EMO_REGISTRY)')
   else
     vim.health.info(
-      'no registry configured; `require "..."` completion falls back to the server default'
+      'no registry configured; `import "..."` completion falls back to the server default'
     )
   end
 

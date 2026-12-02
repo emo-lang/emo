@@ -1,6 +1,6 @@
-require "httpd"
-require "net"
-require "os"
+import "httpd"
+import "net"
+import "os"
 
 // The server's start: the runs directory comes into being, the
 // listener binds, and the route table takes the handler's seat. The

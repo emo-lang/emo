@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The third of the desktop's apps (emo-desktop A10.3): the editor, a
 // corpus package of its own — the same discipline the counter and the

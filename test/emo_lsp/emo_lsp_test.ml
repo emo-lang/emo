@@ -526,7 +526,7 @@ let test_standalone_stdlib_hover () =
       | None -> Alcotest.fail "no doc comment above wait_exit_code")
   | [] -> Alcotest.fail "os.wait_exit_code did not resolve outside a project"
 
-(* Every require needs a manifest pin: a scoped name and a standard-library
+(* Every import needs a manifest pin: a scoped name and a standard-library
    short name alike are E5006, the latter's hint naming the version to add;
    a name the registry does not publish is E5009. *)
 let test_missing_dep_diagnostics () =
@@ -554,12 +554,12 @@ let test_missing_dep_diagnostics () =
       let check source = diagnostic_codes (diagnostics source) in
       manifest "";
       Alcotest.(check (list string))
-        "a scoped require needs a pin" [ "E5006" ]
-        (check "require \"acme/tools\"\n");
+        "a scoped import needs a pin" [ "E5006" ]
+        (check "import \"acme/tools\"\n");
       Alcotest.(check (list string))
-        "an unpinned stdlib require needs a pin too" [ "E5006" ]
-        (check "require \"sync\"\n");
-      (match diagnostics "require \"sync\"\n" with
+        "an unpinned stdlib import needs a pin too" [ "E5006" ]
+        (check "import \"sync\"\n");
+      (match diagnostics "import \"sync\"\n" with
       | [ d ] ->
           Alcotest.(check (option string))
             "the hint names the version to add"
@@ -568,18 +568,18 @@ let test_missing_dep_diagnostics () =
       | _ -> Alcotest.fail "expected one diagnostic");
       Alcotest.(check (list string))
         "an unknown unscoped name" [ "E5009" ]
-        (check "require \"nope\"\n");
+        (check "import \"nope\"\n");
       manifest " \"sync\" = \"0.1.0\" ";
       Alcotest.(check (list string))
-        "a pinned stdlib require is fine" []
-        (check "require \"sync\"\n"))
+        "a pinned stdlib import is fine" []
+        (check "import \"sync\"\n"))
 
 (* ---- Protocol -------------------------------------------------------- *)
 
 (* The index follows the manifest's pins and nothing else: an unscoped
-   require the manifest does not pin contributes no modules (the compiler
-   refuses it), and the same require pinned registers its package. *)
-let test_stdlib_requires_indexed () =
+   import the manifest does not pin contributes no modules (the compiler
+   refuses it), and the same import pinned registers its package. *)
+let test_stdlib_imports_indexed () =
   with_temp_dir (fun root ->
       let reg = Filename.concat root "registry" in
       Unix.mkdir reg 0o755;
@@ -609,20 +609,20 @@ let test_stdlib_requires_indexed () =
       write
         (Filename.concat pkg "sync.emo")
         "def wait_group(n Int64) Pid {\n  return self_pid()\n}\n";
-      write (Filename.concat root "main.emo") "require \"sync\"\n";
+      write (Filename.concat root "main.emo") "import \"sync\"\n";
       let indexed () =
         Lsp_index.dependency_modules ~root ~registry:(Some reg)
         |> List.map fst |> List.mem [ "sync" ]
       in
       manifest "";
       Alcotest.(check bool)
-        "an unpinned stdlib require registers nothing" false (indexed ());
+        "an unpinned stdlib import registers nothing" false (indexed ());
       manifest " \"sync\" = \"0.1.0\" ";
       Alcotest.(check bool)
-        "a pinned stdlib require registers its package" true (indexed ()))
+        "a pinned stdlib import registers its package" true (indexed ()))
 
 (* A dependency published from a project carries a `main.emo`: that file is
-   the module a `require` binds, and the index mounts it under its own name
+   the module an `import` binds, and the index mounts it under its own name
    beside it too — the compiler's `register_package` registers both paths,
    and the editor has to see the same two spellings. *)
 let test_dependency_main_entry () =
@@ -650,11 +650,11 @@ let test_dependency_main_entry () =
       write
         (Filename.concat reg "foo/0.1.0/main.emo")
         "def bar() Int64 {\n  return 1\n}\n";
-      write (Filename.concat root "main.emo") "require \"foo\"\n";
+      write (Filename.concat root "main.emo") "import \"foo\"\n";
       let modules = Lsp_index.dependency_modules ~root ~registry:(Some reg) in
       let paths = List.map fst modules in
       Alcotest.(check bool)
-        "the entry file is the module a require binds" true
+        "the entry file is the module an import binds" true
         (List.mem [ "foo" ] paths);
       Alcotest.(check bool)
         "the entry file keeps its own name beside it" true
@@ -745,7 +745,7 @@ let test_dependency_members_resolve () =
       write
         (Filename.concat reg "foo/0.1.0/foo.emo")
         "def bar() Int64 {\n  return 1\n}\n";
-      let source = "require \"foo\"\n\nprintln(foo.bar())\n" in
+      let source = "import \"foo\"\n\nprintln(foo.bar())\n" in
       write (Filename.concat root "main.emo") source;
       let ix = Lsp_index.get ~registry:reg root in
       let items = parse_items source in
@@ -780,12 +780,12 @@ let test_embedded_stdlib_resolves () =
             \  targets = [\"ocaml\"]\n\
             \  deps { \"plot\" = \"0.1.0\" }\n\
              }\n";
-          let source = "require \"plot\"\n\nconst m = plot.marker_at(0)\n" in
+          let source = "import \"plot\"\n\nconst m = plot.marker_at(0)\n" in
           write (Filename.concat root "main.emo") source;
           let tree = Lsp_index.dependency_tree ~root ~registry:None in
           let paths = List.map fst tree.Lsp_index.dep_modules in
           Alcotest.(check bool)
-            "the required package mounts with no registry" true
+            "the imported package mounts with no registry" true
             (List.mem [ "plot" ] paths);
           Alcotest.(check bool)
             "its modules ride under the prefix" true
@@ -826,10 +826,10 @@ let test_embedded_stdlib_needs_pin () =
             \  targets = [\"ocaml\"]\n\
             \  deps {}\n\
              }\n";
-          write (Filename.concat root "main.emo") "require \"plot\"\n";
+          write (Filename.concat root "main.emo") "import \"plot\"\n";
           let tree = Lsp_index.dependency_tree ~root ~registry:None in
           Alcotest.(check bool)
-            "an unpinned stdlib require registers nothing" true
+            "an unpinned stdlib import registers nothing" true
             (tree.Lsp_index.dep_modules = [])))
 
 (* `package.emo` is a manifest, not a module: a valid one produces no
@@ -947,8 +947,7 @@ let () =
           tc "locals" test_locals_not_members;
           tc "members" test_members_of;
           tc "dependency modules" test_dependency_modules;
-          tc "stdlib requires index only when pinned"
-            test_stdlib_requires_indexed;
+          tc "stdlib imports index only when pinned" test_stdlib_imports_indexed;
           tc "dependency main entry" test_dependency_main_entry;
           tc "dependency children prefixed" test_dependency_children_prefixed;
           tc "missing dep diagnostics" test_missing_dep_diagnostics;
