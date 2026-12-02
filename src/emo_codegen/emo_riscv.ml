@@ -1366,8 +1366,8 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
           emit_typed_call env d func conv args;
           pool_result env e.Emo_ir.ety
       | None ->
-          emit_args env d args;
-          put env "    call %s\n" (func_label func);
+          emit_dynamic_call env d args ~from:0
+            ~invoke:(fun _area -> put env "    call %s\n" (func_label func));
           pool_result env e.Emo_ir.ety;
           (* a dynamic callee answers the tagged word; a raw numeric
              consumer reads the payload *)
@@ -1376,11 +1376,12 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       let fslot = temp_offset env d in
       emit_expr env (d + 1) f;
       put env "    sd a0, %d(sp)\n" fslot;
-      emit_args_from env (d + 1) ~from:0 args;
-      put env "    ld t0, %d(sp)\n" fslot;
-      put env "    andi t0, t0, -32\n";
-      put env "    ld t2, 8(t0)\n";
-      put env "    jalr t2\n";
+      emit_dynamic_call env (d + 1) args ~from:0
+        ~invoke:(fun area ->
+          put env "    ld t0, %d(sp)\n" (fslot + area);
+          put env "    andi t0, t0, -32\n";
+          put env "    ld t2, 8(t0)\n";
+          put env "    jalr t2\n");
       pool_result env e.Emo_ir.ety;
       unbox_if_numeric env e.Emo_ir.ety
   | Spawn_value { f; args } ->
@@ -2124,6 +2125,58 @@ and emit_args_from env d ~(from : int) (args : Emo_ir.expr list) : unit =
 
 and emit_args env d (args : Emo_ir.expr list) : unit =
   emit_args_from env d ~from:0 args
+
+(* A dynamic call whose arguments may exceed the register bank: the
+   first `8 - from` arguments ride a[from]..a7, the rest take the psABI's
+   stack area — sp lowers by the 16-byte-aligned area just before the
+   call and raises right after it. The window shifts every sp-relative
+   address by the same constant, so the extras copy out of their spill
+   slots through the shifted offsets, and the invoke thunk reads any
+   state it kept in a slot the same way. Nesting is safe: a window
+   closes around its one call before anything else can open one. *)
+and emit_dynamic_call env d ~(from : int) (args : Emo_ir.expr list)
+    ~(invoke : int -> unit) : unit =
+  let n = List.length args in
+  let regs = 8 - from in
+  List.iteri
+    (fun i arg ->
+      let spill = temp_offset env (d + i) in
+      emit_expr env (d + n) arg;
+      box_if_numeric env arg.Emo_ir.ety;
+      put env "    sd a0, %d(sp)\n" spill)
+    args;
+  let stack = if n > regs then n - regs else 0 in
+  let area = (8 * stack + 15) / 16 * 16 in
+  List.iteri
+    (fun i _ ->
+      if i < regs then
+        put env "    ld a%d, %d(sp)\n" (from + i) (temp_offset env (d + i)))
+    args;
+  if stack = 0 then invoke 0
+  else begin
+    put env "    addi sp, sp, -%d\n" area;
+    List.iteri
+      (fun i _ ->
+        if i >= regs then begin
+          let src = temp_offset env (d + i) + area in
+          if src <= 2047 then begin
+            put env "    ld t6, %d(sp)\n" src;
+            put env "    sd t6, %d(sp)\n" (8 * (i - regs))
+          end
+          else begin
+            put env "    li t6, %d\n" src;
+            put env "    add t6, t6, sp\n";
+            put env "    ld t6, 0(t6)\n";
+            put env "    mv t5, t6\n";
+            put env "    li t6, %d\n" (8 * (i - regs));
+            put env "    add t6, t6, sp\n";
+            put env "    sd t5, 0(t6)\n"
+          end
+        end)
+      args;
+    invoke area;
+    put env "    addi sp, sp, %d\n" area
+  end
 
 (* ---- The typed-convention adapters (T2.1) ----
 
@@ -3483,9 +3536,10 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
                   let self_slot = temp_offset env d in
                   emit_expr env (d + 1) self_;
                   put env "    sd a0, %d(sp)\n" self_slot;
-                  emit_args_from env (d + 1) ~from:1 args;
-                  put env "    ld a0, %d(sp)\n" self_slot;
-                  put env "    call %s\n" (func_label mangled);
+                  emit_dynamic_call env (d + 1) args ~from:1
+                    ~invoke:(fun area ->
+                      put env "    ld a0, %d(sp)\n" (self_slot + area);
+                      put env "    call %s\n" (func_label mangled));
                   (* the callee is a dynamic-convention body: its tagged
                      result crosses back through the boundary *)
                   if not boxed then unbox_if_numeric env ty)
@@ -3545,19 +3599,20 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
                   let self_slot = temp_offset env d in
                   emit_expr env (d + 1) self_;
                   put env "    sd a0, %d(sp)\n" self_slot;
-                  emit_args_from env (d + 1) ~from:1 args;
-                  put env "    ld a0, %d(sp)\n" self_slot;
-                  put env "    ld t0, %d(sp)\n" self_slot;
-                  put env "    andi t0, t0, -32\n";
-                  put env "    ld t1, 8(t0)\n";
-                  put env "    la t2, emo_iface_%s\n"
-                    (Emo_ir.sanitize_ident display);
-                  put env "    li t3, %d\n" (List.length sigs);
-                  put env "    mul t1, t1, t3\n";
-                  put env "    slli t1, t1, 3\n";
-                  put env "    add t2, t2, t1\n";
-                  put env "    ld t2, %d(t2)\n" (idx * 8);
-                  put env "    jalr t2\n";
+                  emit_dynamic_call env (d + 1) args ~from:1
+                    ~invoke:(fun area ->
+                      put env "    ld a0, %d(sp)\n" (self_slot + area);
+                      put env "    ld t0, %d(sp)\n" (self_slot + area);
+                      put env "    andi t0, t0, -32\n";
+                      put env "    ld t1, 8(t0)\n";
+                      put env "    la t2, emo_iface_%s\n"
+                        (Emo_ir.sanitize_ident display);
+                      put env "    li t3, %d\n" (List.length sigs);
+                      put env "    mul t1, t1, t3\n";
+                      put env "    slli t1, t1, 3\n";
+                      put env "    add t2, t2, t1\n";
+                      put env "    ld t2, %d(t2)\n" (idx * 8);
+                      put env "    jalr t2\n");
                   if not boxed then unbox_if_numeric env ty)
           | Some _ ->
               refuse (Printf.sprintf "the method `%s` of `%s`" name display)
@@ -5004,8 +5059,6 @@ let emit_ctor env (c : Emo_ir.class_) (info : class_info) : unit =
   let body =
     match c.Emo_ir.cinit with Some init -> init.Emo_ir.fbody | None -> []
   in
-  if List.length real_params > 7 then
-    refuse (Printf.sprintf "the constructor `%s.new`" c.Emo_ir.cdisplay);
   let f =
     {
       fbuf = Buffer.create 512;
@@ -5045,7 +5098,28 @@ let emit_ctor env (c : Emo_ir.class_) (info : class_info) : unit =
   sp_frame_adjust env ~module_buf:true ~up:false f.size;
   gput env "    sd ra, 0(sp)\n";
   List.iteri
-    (fun i _ -> gput env "    sd a%d, %d(sp)\n" i (8 + (8 * i)))
+    (fun i _ ->
+      if i < 8 then gput env "    sd a%d, %d(sp)\n" i (8 + (8 * i)))
+    real_params;
+  (* the stack-passed params (the ones past a7) ride the caller's area
+     at 0(sp) at entry; the frame's own allocation has moved them to
+     (f.size + 8*j)(sp), and they spill into their slots here — before
+     anything can overwrite that area *)
+  List.iteri
+    (fun i _ ->
+      if i >= 8 then begin
+        let src = f.size + (8 * (i - 8)) in
+        if src <= 2047 then begin
+          gput env "    ld t1, %d(sp)\n" src;
+          gput env "    sd t1, %d(sp)\n" (8 + (8 * i))
+        end
+        else begin
+          gput env "    li t6, %d\n" src;
+          gput env "    add t6, t6, sp\n";
+          gput env "    ld t1, 0(t6)\n";
+          gput env "    sd t1, %d(sp)\n" (8 + (8 * i))
+        end
+      end)
     real_params;
   gput env "    li a0, %d\n" info.cls_id;
   gput env "    li a1, %d\n" (List.length info.cls_fields);
@@ -16126,7 +16200,12 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
                         &&
                         match List.assoc_opt mangled env.mfuncs with
                         | Some impl ->
-                            List.length impl.Emo_ir.fparams = List.length params
+                            (* the impl's params carry the receiver the
+                               declared signature leaves implicit — the
+                               same `1 +` the adapter's own dynamic
+                               arity below answers *)
+                            List.length impl.Emo_ir.fparams
+                            = 1 + List.length params
                         | None -> false)
                       info.cls_methods)
                   dsigs
