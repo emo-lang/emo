@@ -1,4 +1,4 @@
-require "os"
+import "os"
 
 // The playground's configuration: one Config value, read from the
 // environment when the server starts. Every knob has a decided default,

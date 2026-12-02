@@ -7,7 +7,7 @@ over the shared runtimes, so every hosted target answers alike.
 ## Using the package
 
 ```emo
-require "dom"
+import "dom"
 ```
 
 with the manifest pinning the exact version:

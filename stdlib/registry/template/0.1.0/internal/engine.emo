@@ -15,8 +15,8 @@
 // `}}` are ASCII, so UTF-8 content passes through untouched); the
 // parser recurses only per construct, bounded by the 512 nesting cap.
 
-require "json"
-require "float"
+import "json"
+import "float"
 
 // ---- tokens ----
 

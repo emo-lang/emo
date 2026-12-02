@@ -13,7 +13,7 @@ RFC 9562 的 UUID 标准库包：标识符是一个不可变的 16 字节值，�
 ## 使用包
 
 ```emo
-require "uuid"
+import "uuid"
 ```
 
 标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require

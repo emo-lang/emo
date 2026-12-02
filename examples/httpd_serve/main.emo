@@ -3,9 +3,9 @@
 // shutdown — stop() stops accepting, wait() joins the drain. No ports
 // printed: the listener rides port 0 and the URL builds from the
 // handle.
-require "httpd"
-require "http"
-require "net"
+import "httpd"
+import "http"
+import "net"
 
 const (R.ok, listener) = net.listen("127.0.0.1", 0)
 

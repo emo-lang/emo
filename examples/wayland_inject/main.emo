@@ -10,9 +10,9 @@
 // own word that a window holds focus — keys fired before it land on
 // nothing.
 
-require "wayland"
-require "net"
-require "os"
+import "wayland"
+import "net"
+import "os"
 
 def get_u32(src Bytes, off Int64) Int64 {
   return src.get(off) | (src.get(off + 1) << 8) | (src.get(off + 2) << 16) | (src.get(off + 3) << 24)

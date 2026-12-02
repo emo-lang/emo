@@ -142,7 +142,7 @@ $ emo man stdlib     # the standard library's overview
 ```
 
 A package page reads like a man page: NAME, SYNOPSIS with the
-manifest's pin and the `require`, DESCRIPTION holding the doc's own
+manifest's pin and the `import`, DESCRIPTION holding the doc's own
 sections, and SEE ALSO. The renderer reads the Markdown subset the
 pages are written in — headings, paragraphs, fenced code, bullets,
 numbered lists, tables, inline code, links, and emphasis — and lays it

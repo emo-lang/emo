@@ -17,11 +17,11 @@ to guard. A wait group guards nothing; it only counts.
 ## Using the package
 
 ```emo
-require "sync"
+import "sync"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "sync"` needs `"sync" = "0.1.0"` in
+versioned like any other: `import "sync"` needs `"sync" = "0.1.0"` in
 the manifest's `deps` block.
 
 The wait group is pure message passing over primitives every target

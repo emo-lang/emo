@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_tui"
-require "emo/ui_chart"
+import "emo/ui"
+import "emo/ui_tui"
+import "emo/ui_chart"
 
 // The chart's terminal entry: the application painted by `ui_tui` as a
 // cell screen. The chart's own text is the `describe` line; the canvas is

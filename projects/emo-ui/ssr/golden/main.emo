@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_ssr"
+import "emo/ui"
+import "emo/ui_ssr"
 
 // The SSR golden (T48.6): one page rendered three ways — its
 // stylesheet, its fragment, and the whole document — from one tree.

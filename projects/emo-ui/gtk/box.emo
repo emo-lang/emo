@@ -16,7 +16,7 @@
 // def at load time (E3009): the package's test can require the layout
 // without pulling in the AppKit verbs.
 
-require "emo/ui"
+import "emo/ui"
 
 enum Kind { label, button, input, image, canvas, viewport }
 

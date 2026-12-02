@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_browser"
-require "emo/ui_calculator"
+import "emo/ui"
+import "emo/ui_browser"
+import "emo/ui_calculator"
 
 // The calculator as a page: the shared application on the DOM backend,
 // mounted into `index.html`'s `#emo-root`. The page owns the event loop

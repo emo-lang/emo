@@ -9,8 +9,8 @@ and links the `AppKit` framework through `frameworks` in its manifest.
 ## Using the package
 
 ```emo
-require "emo/ui"
-require "emo/ui_macos"
+import "emo/ui"
+import "emo/ui_macos"
 ```
 
 The package is `emo/ui_macos` version `0.1.0`; a manifest pins both it

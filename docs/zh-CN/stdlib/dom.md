@@ -5,7 +5,7 @@
 ## 引入
 
 ```emo
-require "dom"
+import "dom"
 ```
 
 manifest 里钉上精确版本：

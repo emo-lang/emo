@@ -1,4 +1,4 @@
-require "json"
+import "json"
 
 // The template package: text with holes, rendered from a `json`
 // context — the shape of Go's text/template with Emo's own surface,

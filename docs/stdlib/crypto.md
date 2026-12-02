@@ -29,11 +29,11 @@ qualified names:
 ## Using the package
 
 ```emo
-require "crypto"
+import "crypto"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "crypto"` needs `"crypto" = "0.1.0"`
+versioned like any other: `import "crypto"` needs `"crypto" = "0.1.0"`
 in the manifest's `deps` block.
 
 ```emo

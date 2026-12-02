@@ -1,4 +1,4 @@
-require "emo/ui_fb"
+import "emo/ui_fb"
 
 // The notification center's surfaces (emo-desktop M25, D16): the toast,
 // the history and do-not-disturb as one module the shell's face feeds

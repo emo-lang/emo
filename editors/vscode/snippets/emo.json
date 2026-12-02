@@ -69,9 +69,9 @@
     "body": ["-> (${1:arg} ${2:Type}) {", "\t$0", "}"],
     "description": "An anonymous block"
   },
-  "Require": {
-    "prefix": "require",
-    "body": ["require \"${1:owner/name}\""],
+  "Import": {
+    "prefix": "import",
+    "body": ["import \"${1:owner/name}\""],
     "description": "Bring a package into scope"
   },
   "Println": {

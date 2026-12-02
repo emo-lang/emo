@@ -4,7 +4,7 @@
 //
 //   emo run main.emo
 
-require "math"
+import "math"
 
 println(math.sqrt(2.0))
 println(math.abs(0.0 - 3.5))

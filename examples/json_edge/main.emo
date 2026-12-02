@@ -1,4 +1,4 @@
-require "json"
+import "json"
 
 // The json package's edges: the escape matrix, the number formats at
 // their boundaries, deep nesting at the cap, duplicate keys, and

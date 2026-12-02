@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_gtk"
+import "emo/ui"
+import "emo/ui_gtk"
 
 // The GTK clock's host run (step 99): one `g_timeout_add` delivery
 // through the toolkit's own main loop, pinned without wall time.

@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_browser"
+import "emo/ui"
+import "emo/ui_browser"
 
 // The DOM backend's own golden: the page read back, frame by frame. The
 // backend is driven the way the loop drives it — one `mount`, then a

@@ -1,4 +1,4 @@
-require "wasm"
+import "wasm"
 
 // The wasm_demo example: the whole step-72 ladder in one program —
 // load a module from bytes, serve its imports with Emo closures,

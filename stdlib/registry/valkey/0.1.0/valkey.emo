@@ -1,4 +1,4 @@
-require "net"
+import "net"
 
 // The Valkey client: RESP2 commands over the net surface, direct
 // style — a command reads like any other function call, and the

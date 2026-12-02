@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_tui"
+import "emo/ui"
+import "emo/ui_tui"
 
 // A looked leaf through the terminal (step 100): one line whose ink is a
 // truecolor foreground and whose weight is bold, so the frame carries the

@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The calculator's own test: the arithmetic, the display's twelve digits,
 // and what each key does to what the display shows — all as values, on

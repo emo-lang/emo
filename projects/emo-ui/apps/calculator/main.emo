@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The calculator application: a model, a pure `update`, a pure `view`, and
 // nothing that names a platform. It is the first application under

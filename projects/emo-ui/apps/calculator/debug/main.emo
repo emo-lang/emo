@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_calculator"
+import "emo/ui"
+import "emo/ui_calculator"
 
 // The calculator's headless entry: the application run through the debug
 // backend, which paints nothing and has no input source. The session —

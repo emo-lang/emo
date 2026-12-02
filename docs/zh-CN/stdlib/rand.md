@@ -8,10 +8,10 @@
 ## 使用包
 
 ```emo
-require "rand"
+import "rand"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "rand"` 需要在 manifest 的 `deps` 块里钉上 `"rand" = "0.1.0"`(`crypto` 经 `rand` 自己的 manifest 带进来)。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "rand"` 需要在 manifest 的 `deps` 块里钉上 `"rand" = "0.1.0"`(`crypto` 经 `rand` 自己的 manifest 带进来)。
 
 ## 接口
 

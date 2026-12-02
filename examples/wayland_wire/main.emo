@@ -6,8 +6,8 @@
 // (examples/wayland_handshake) once the c runtime's Unix-socket tier
 // lands; next_event's framing belongs to that golden.
 
-require "wayland"
-require "crypto"
+import "wayland"
+import "crypto"
 
 def hexed(data Bytes) String {
   return crypto.hex_encode(data)

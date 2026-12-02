@@ -1,9 +1,9 @@
-require "syscall"
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_apps"
-require "emo/ui_fb_win"
-require "emo/ui_fb_winbuf"
+import "syscall"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_apps"
+import "emo/ui_fb_win"
+import "emo/ui_fb_winbuf"
 
 // The file browser as its own program (emo-desktop A11.1): the app's
 // image is a disk ELF the desktop's parent execs by name — the kernel

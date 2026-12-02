@@ -6,7 +6,7 @@
 //
 //   emo run main.emo
 
-require "math"
+import "math"
 
 // sinh: the series range, the exp composition, and the sign of a
 // negative zero preserved.

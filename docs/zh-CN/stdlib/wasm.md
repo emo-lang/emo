@@ -8,7 +8,7 @@
 
 ## 引入
 
-`require "wasm"`，manifest 里钉住包：
+`import "wasm"`，manifest 里钉住包：
 
 ```emo
 deps {

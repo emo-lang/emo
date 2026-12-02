@@ -5,10 +5,10 @@
 ## 引入
 
 ```emo
-require "http"
+import "http"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "http"` 需要在 manifest 的 `deps` 块里钉上 `"http" = "0.1.0"`;它依赖的 `net` 由 `http` 自己的 manifest 带入。本包声明 `ocaml`、`c`、`typescript` 三个目标。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "http"` 需要在 manifest 的 `deps` 块里钉上 `"http" = "0.1.0"`;它依赖的 `net` 由 `http` 自己的 manifest 带入。本包声明 `ocaml`、`c`、`typescript` 三个目标。
 
 ## 客户端
 
@@ -48,7 +48,7 @@ class HttpResponse {
 `http.request_with` 就是 `http.request` 加上逐连接 TLS 策略：`tls_options` 是 `net.tls_client_options()` 给出的 `net.TlsClientOptions`(`with_ca_file`、`with_client_certificate`、`with_server_name`、`without_verification`)，`https://` URL 经 `net.tls_connect_with` 连接。普通 `http://` URL 没有 TLS 环节，所以策略只作用于 `https`。`http.request_with_via` 是同一对 API 加上显式代理。
 
 ```emo
-require "http"
+import "http"
 
 case http.get("http://127.0.0.1:8901/hello.txt") {
   (R.error, why) then { println("request failed: ${why}") }

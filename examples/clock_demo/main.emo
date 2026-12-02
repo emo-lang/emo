@@ -1,4 +1,4 @@
-require "time"
+import "time"
 
 // The clocks' golden: the time doors' run on every target, the WASI
 // 0.3 component included. Only derived facts print — a live reading

@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_browser"
+import "emo/ui"
+import "emo/ui_browser"
 
 // The browser clock golden (step 99): the page's own timer, one-shot and
 // frame, each delivered by the clock and each dropped by the model once

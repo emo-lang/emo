@@ -8,11 +8,11 @@ language answers identically, byte for byte.
 ## Using the package
 
 ```emo
-require "csv"
+import "csv"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "csv"` needs `"csv" = "0.1.0"` in
+versioned like any other: `import "csv"` needs `"csv" = "0.1.0"` in
 the manifest's `deps` block.
 
 ## The surface
@@ -37,7 +37,7 @@ for TSV, a semicolon for the European convention. `decode`/`encode`
 are the comma-separated special case of the same grammar.
 
 ```emo
-require "csv"
+import "csv"
 
 const (R.ok, rows) = csv.decode("name,city\r\n\"Smith, John\",上海\r\n")
 println(rows[0][0] + " / " + rows[0][1])      // name / city

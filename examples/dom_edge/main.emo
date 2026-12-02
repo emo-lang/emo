@@ -1,4 +1,4 @@
-require "dom"
+import "dom"
 
 // The edges of the dom package: the strict parser refusing malformed
 // input, character references at their corners, raw text and RCDATA,

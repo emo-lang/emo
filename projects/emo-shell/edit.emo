@@ -1,4 +1,4 @@
-require "os"
+import "os"
 
 // The line editor: raw mode, history, completion — the interactive
 // session's own reading, written in Emo over the os terminal tier.

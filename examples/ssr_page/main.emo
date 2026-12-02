@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_ssr"
+import "emo/ui"
+import "emo/ui_ssr"
 
 // A server-rendered page: the smallest complete use of the SSR backend.
 //

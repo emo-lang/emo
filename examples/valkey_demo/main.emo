@@ -9,8 +9,8 @@
 // replies, a WRONGTYPE error value, the generic door, and
 // multi-byte payloads.
 
-require "net"
-require "valkey"
+import "net"
+import "valkey"
 
 // ---- the client half ----
 

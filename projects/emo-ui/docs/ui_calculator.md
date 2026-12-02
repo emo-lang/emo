@@ -11,8 +11,8 @@ say about EmoUI are in [`apps/calculator/README.md`](../apps/calculator/README.m
 ## Using the package
 
 ```emo
-require "emo/ui"
-require "emo/ui_calculator"
+import "emo/ui"
+import "emo/ui_calculator"
 ```
 
 The package is `emo/ui_calculator` version `0.1.0`, and it declares all

@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_tui"
+import "emo/ui"
+import "emo/ui_tui"
 
 // The layout golden (step 101): an overlay, a split and a scrolled
 // viewport on one screen, so the terminal's placement of all three is

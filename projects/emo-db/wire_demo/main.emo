@@ -1,9 +1,9 @@
-require "emo/wire"
-require "emo/record"
-require "net"
-require "emo/rocksdb"
-require "file"
-require "os"
+import "emo/wire"
+import "emo/record"
+import "net"
+import "emo/rocksdb"
+import "file"
+import "os"
 
 // emo-db's wire server (M33): a fresh database, a listener, and the
 // PostgreSQL simple-query path. Arguments: port (0 = an ephemeral

@@ -498,12 +498,12 @@ def check(n Int64) Int64 {
 
 ## 8 · 模块与包
 
-文件就是模块，目录就是模块路径。包是模块前缀：`require "json"` 把标准库
+文件就是模块，目录就是模块路径。包是模块前缀：`import "json"` 把标准库
 的 JSON 包引入作用域，manifest 钉住版本。没有安装步骤——编译器把标准库
 带在二进制里。
 
 ```emo run id=modules-json-decode deps=json
-require "json"
+import "json"
 
 const (R.ok, doc) = json.decode("{\"name\": \"tea\", \"price\": 12}")
 if doc.is(json.JsonObject) {
@@ -521,7 +521,7 @@ tea
 `encode` 写出紧凑形式：
 
 ```emo run id=modules-json-build deps=json
-require "json"
+import "json"
 
 const order = json.object([
   ("id", json.int64(7)),
@@ -595,7 +595,7 @@ second
 解码一笔订单，逐行校验，按类别汇总，再加上税额——一个小服务的形状：
 
 ```emo run id=business deps=json
-require "json"
+import "json"
 
 class Line {
   def init(name String, category String, price Int64, qty Int64) {

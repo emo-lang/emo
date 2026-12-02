@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The style corpus (step 100): one tree that sets every look field — ink,
 // fill, font, size, weight, border and border colour — plus a style that

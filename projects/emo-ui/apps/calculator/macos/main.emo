@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_macos"
-require "emo/ui_calculator"
+import "emo/ui"
+import "emo/ui_macos"
+import "emo/ui_calculator"
 
 // The calculator as a macOS application: the shared application on an
 // AppKit window, and no script — a person drives it with the pointer.

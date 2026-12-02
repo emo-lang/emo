@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The proof application (step 103): a candlestick chart with pan, zoom, a
 // crosshair and a live feed, portable — a model, a pure `update`, a pure

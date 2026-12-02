@@ -12,11 +12,11 @@ package declares.
 ## Using the package
 
 ```emo
-require "time"
+import "time"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "time"` needs `"time" = "0.1.0"`
+versioned like any other: `import "time"` needs `"time" = "0.1.0"`
 in the manifest's `deps` block.
 
 ## The units

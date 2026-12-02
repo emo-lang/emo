@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The macOS backend (T48.8): the ten-verb AppKit shim over the callback
 // contract.

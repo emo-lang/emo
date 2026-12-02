@@ -21,7 +21,7 @@
 //
 //   emo run main.emo
 
-require "math"
+import "math"
 
 const n_samples = 512
 

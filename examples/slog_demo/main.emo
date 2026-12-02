@@ -1,4 +1,4 @@
-require "slog"
+import "slog"
 
 // A logger is a value: name, minimum level, output format. Records
 // below the minimum print nothing, so the debug line here is silent.

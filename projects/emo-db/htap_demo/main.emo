@@ -1,10 +1,10 @@
-require "emo/wire"
-require "emo/record"
-require "emo/rocksdb"
-require "emo/engine"
-require "net"
-require "file"
-require "os"
+import "emo/wire"
+import "emo/record"
+import "emo/rocksdb"
+import "emo/engine"
+import "net"
+import "file"
+import "os"
 
 // The two-engine proof's server (M37): one database holding a row
 // table and a column table, seeded through the engine, then served

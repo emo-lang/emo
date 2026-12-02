@@ -8,7 +8,7 @@
 // The module is pure, so the interpreter runs it: `ui_browser.emo` is
 // not loaded, and the `dom_*` calls in it never run.
 
-require "emo/ui"
+import "emo/ui"
 
 def check(ok Bool, what String) {
   if ok {

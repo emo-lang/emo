@@ -1,7 +1,7 @@
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_fb_canvas"
-require "time"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_fb_canvas"
+import "time"
 
 // The harmony backend (2026-11-29): the framebuffer backend on the
 // ArkUI page — the pixel twin's seventh host. The box model, the walk,

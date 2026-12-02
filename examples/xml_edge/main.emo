@@ -1,4 +1,4 @@
-require "xml"
+import "xml"
 
 // The xml package's edges: entity forms, CDATA, self-closing
 // elements, same-name children (get takes the first), attribute

@@ -7,10 +7,10 @@
 ## 引入
 
 ```emo
-require "valkey"
+import "valkey"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "valkey"` 需要在 manifest 的 `deps` 块里钉上 `"valkey" = "0.1.0"`;它依赖的 `net` 由 `valkey` 自己的 manifest 带入。本包声明 `ocaml`、`c`、`typescript` 三个目标。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "valkey"` 需要在 manifest 的 `deps` 块里钉上 `"valkey" = "0.1.0"`;它依赖的 `net` 由 `valkey` 自己的 manifest 带入。本包声明 `ocaml`、`c`、`typescript` 三个目标。
 
 ## 连接
 
@@ -141,8 +141,8 @@ case v.command(["OBJECT", "ENCODING", "greeting"]) {
 `valkey_demo` 示例让整个命令面对一个迷你 RESP2 服务器跑全程——服务器就骑在同一个程序里，线上客户端的这半边和文件自己的服务器那半边对话，不需要任何外部进程：
 
 ```emo
-require "valkey"
-require "net"
+import "valkey"
+import "net"
 
 const (R.ok, listener) = net.listen("127.0.0.1", 0)
 // ...一个服务器进程在 listener 上 accept ...

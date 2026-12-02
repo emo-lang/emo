@@ -4,7 +4,7 @@
 库——的直接风格绑定。调用经 `foreign def` 落到包目录里自带的
 一个小型 C shim,libpq 由清单的 `pkg_config` 字段解析——
 pkg-config 同时供给 shim 的头文件路径和链接用的 `-lpq`。消费方
-只需 `require`，不需要 `--cclib`，除了平台自带的 libpq 之外也
+只需 `import`，不需要 `--cclib`，除了平台自带的 libpq 之外也
 无需安装任何东西(Debian 系是 `libpq-dev`;Homebrew 是 `libpq`，
 或 `postgresql@18` 加上其 pkgconfig 目录进 `PKG_CONFIG_PATH`)。
 它面向 PostgreSQL 18 的 libpq 构建，能对线协议可达的任何服务端
@@ -17,11 +17,11 @@ E3009 拒绝，其他目标则在解析或构建期拒绝。`emo run` 无法执�
 ## 使用
 
 ```emo
-require "postgres"
+import "postgres"
 ```
 
 标准库随编译器一起发布，但它的包和其他依赖一样带版本：
-`require "postgres"` 需要在 manifest 的 `deps` 块里钉上
+`import "postgres"` 需要在 manifest 的 `deps` 块里钉上
 `"postgres" = "0.1.0"`。本包只声明 `c` 目标——它带有原生代码，
 只有 `c` 目标能构建它。
 
@@ -188,7 +188,7 @@ while r < rows.count() {
 ## 示例
 
 ```emo
-require "postgres"
+import "postgres"
 
 const local = postgres.options().with_host("localhost").with_port(5432)
 const (R.ok, conn) = postgres.connect(local.with_database("postgres"))

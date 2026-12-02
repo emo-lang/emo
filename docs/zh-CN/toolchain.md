@@ -123,7 +123,7 @@ $ emo man stdlib     # 标准库总览
 ```
 
 包页面读起来就是一张 man page:NAME、SYNOPSIS(清单里的版本钉与
-`require`)、DESCRIPTION(文档自己的各小节)与 SEE ALSO。渲染器读取
+`import`)、DESCRIPTION(文档自己的各小节)与 SEE ALSO。渲染器读取
 这些页面所用的 Markdown 子集——标题、段落、围栏代码块、无序与有序
 列表、表格、行内代码、链接与强调——按终端排版：正文按 man 的缩进、
 折行到 `COLUMNS`(未设置时 80);代码块只缩进、不折行;过宽的表格

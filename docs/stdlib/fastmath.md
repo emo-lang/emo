@@ -14,11 +14,11 @@ programs that need the speed require this package.
 ## Using the package
 
 ```emo
-require "fastmath"
+import "fastmath"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "fastmath"` needs
+versioned like any other: `import "fastmath"` needs
 `"fastmath" = "0.1.0"` in the manifest's `deps` block.
 
 ## Constants
@@ -82,7 +82,7 @@ subnormal. The caller filters its data before the call.
 
 ## Targets
 
-`ocaml` and `c`, the two targets that bind a host symbol. A `require`
+`ocaml` and `c`, the two targets that bind a host symbol. An `import`
 on any other target fails at load (E5007); under the interpreter, which
 has no foreign implementation to bind, a call raises E3009.
 

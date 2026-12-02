@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_tui"
+import "emo/ui"
+import "emo/ui_tui"
 
 // The text golden (step 105): a paragraph wrapped between words and a
 // caption clipped with an ellipsis, on one cell grid, so the terminal's

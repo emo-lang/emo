@@ -8,11 +8,11 @@ same direct style the `net` package uses for sockets.
 ## Using the package
 
 ```emo
-require "file"
+import "file"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "file"` needs `"file" = "0.1.0"` in
+versioned like any other: `import "file"` needs `"file" = "0.1.0"` in
 the manifest's `deps` block. The package declares the `ocaml`, `c`,
 and `wasm` targets, so a build for another target refuses it.
 

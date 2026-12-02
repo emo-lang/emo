@@ -1,8 +1,8 @@
-require "syscall"
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_fb_win"
-require "emo_desktop"
+import "syscall"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_fb_win"
+import "emo_desktop"
 
 // The window buffer's metal side (emo-desktop A11.1): the package an
 // application program requires to run as its own image — the raw shim

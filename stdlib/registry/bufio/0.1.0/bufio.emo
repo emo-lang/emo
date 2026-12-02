@@ -1,4 +1,4 @@
-require "os"
+import "os"
 
 // The buffered IO library: a fixed-size memory buffer in front of any
 // byte stream, so readers issue few large reads instead of many small

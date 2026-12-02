@@ -33,7 +33,7 @@
         },
         {
           "name": "keyword.declaration.emo",
-          "match": "\\b(def|const|var|class|interface|enum|emo|require|foreign)\\b"
+          "match": "\\b(def|const|var|class|interface|enum|emo|import|foreign)\\b"
         },
         {
           "name": "constant.language.boolean.emo",
@@ -72,8 +72,8 @@
           }
         },
         {
-          "name": "meta.require.emo",
-          "match": "\\b(require)\\s+(\"(?:[^\"\\\\]|\\\\.)*\")",
+          "name": "meta.import.emo",
+          "match": "\\b(import)\\s+(\"(?:[^\"\\\\]|\\\\.)*\")",
           "captures": {
             "1": { "name": "keyword.declaration.emo" },
             "2": { "name": "string.quoted.double.package.emo" }

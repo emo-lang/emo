@@ -47,13 +47,13 @@
 //   cd hello && EMO_REGISTRY=<the staged registry> emo build main.emo \
 //        --target riscv64 --profile user -o ../hello.elf
 
-require "syscall"
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_fb_frame"
-require "emo/ui_fb_win"
-require "emo/ui_fb_winbuf"
-require "emo_desktop"
+import "syscall"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_fb_frame"
+import "emo/ui_fb_win"
+import "emo/ui_fb_winbuf"
+import "emo_desktop"
 
 // A scratch page inside this image's read-write segment — the buffer
 // every line is built in and sent from, with the two token cells the

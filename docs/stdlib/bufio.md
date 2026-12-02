@@ -15,11 +15,11 @@ and wasm, where the fd calls ride the module's syscalls.
 ## Using the package
 
 ```emo
-require "bufio"
+import "bufio"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "bufio"` needs `"bufio" = "0.1.0"`
+versioned like any other: `import "bufio"` needs `"bufio" = "0.1.0"`
 in the manifest's `deps` block; the `os` package it builds on comes
 through `bufio`'s own manifest.
 

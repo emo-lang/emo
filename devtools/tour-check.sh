@@ -135,9 +135,9 @@ extract() {
       return ""
     }
     function setreq(line,   s) {
-      if (match(line, /require[ \t]+"[^"]*"/)) {
+      if (match(line, /import[ \t]+"[^"]*"/)) {
         s = substr(line, RSTART, RLENGTH)
-        sub(/^require[ \t]+"/, "", s)
+        sub(/^import[ \t]+"/, "", s)
         sub(/"$/, "", s)
         req[s] = 1
       }
@@ -158,13 +158,13 @@ extract() {
       add_dep(deps_of)
       for (d in req) {
         if (!(d in seen)) {
-          msg = sprintf("block `%s`: require \"%s\" is missing from deps=", id, d)
+          msg = sprintf("block `%s`: import \"%s\" is missing from deps=", id, d)
           fail(msg)
         }
       }
       for (d in seen) {
         if (!(d in req)) {
-          msg = sprintf("block `%s`: deps=%s is not required by the block", id, d)
+          msg = sprintf("block `%s`: deps=%s is not imported by the block", id, d)
           fail(msg)
         }
       }

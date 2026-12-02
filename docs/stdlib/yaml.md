@@ -10,11 +10,11 @@ independent — requiring yaml does not require json.
 ## Using the package
 
 ```emo
-require "yaml"
+import "yaml"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "yaml"` needs `"yaml" = "0.1.0"` in
+versioned like any other: `import "yaml"` needs `"yaml" = "0.1.0"` in
 the manifest's `deps` block.
 
 ## Values

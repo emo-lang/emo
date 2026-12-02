@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_calculator"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_calculator"
 
 // The framebuffer entry's short leg: the same surface, the same type and
 // the same view, with the page session's tags in the input's seat. It is

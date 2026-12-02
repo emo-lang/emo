@@ -1,4 +1,4 @@
-require "json"
+import "json"
 
 // The json package end to end: decode a document, read it through
 // narrowing, encode it back compact and pretty, and round-trip the

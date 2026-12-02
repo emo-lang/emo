@@ -5,10 +5,10 @@
 ## 使用这个包
 
 ```emo
-require "sql"
+import "sql"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "sql"` 需要在 manifest 的 `deps` 块里钉上 `"sql" = "0.1.0"`。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "sql"` 需要在 manifest 的 `deps` 块里钉上 `"sql" = "0.1.0"`。
 
 ## 语法树
 

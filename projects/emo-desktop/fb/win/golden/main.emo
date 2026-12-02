@@ -1,7 +1,7 @@
-require "emo/ui_fb"
-require "emo/ui_fb_canvas"
-require "emo/ui_fb_frame"
-require "emo/ui_fb_win"
+import "emo/ui_fb"
+import "emo/ui_fb_canvas"
+import "emo/ui_fb_frame"
+import "emo/ui_fb_win"
 
 // The window shell's hosted twin (emo-desktop A9.1): the two windows
 // the shell pass on the metal paints into their own buffers, painted

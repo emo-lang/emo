@@ -1,4 +1,4 @@
-require "yaml"
+import "yaml"
 
 // The yaml package's edges: quoted scalars and their escapes, the
 // number formats, block scalars with chomping, flow collections,

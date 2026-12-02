@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_macos"
+import "emo/ui"
+import "emo/ui_macos"
 
 // The macOS clock's host run (step 99): one `NSTimer` delivery through
 // the toolkit's own run loop, pinned without wall time.

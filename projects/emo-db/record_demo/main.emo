@@ -1,5 +1,5 @@
-require "emo/record"
-require "emo/rocksdb"
+import "emo/record"
+import "emo/rocksdb"
 
 // The record layer end to end (M29): create a table in the catalog,
 // insert rows covering every v0 type (NULLs, an embedded NUL in BYTEA,

@@ -215,19 +215,19 @@ def parse_top(data Bytes, i Int64, header String,
       }
     }
   }
-  // Anything else at the top is a verbatim header line: `require`, a
+  // Anything else at the top is a verbatim header line: `import`, a
   // comment, a blank line. A construct that is none of those is refused
-  // — a .emoui file holds requires and view defs, nothing else.
+  // — a .emoui file holds imports and view defs, nothing else.
   const eol = line_end(data, i)
   const text = lex.slice(data, i, eol)
   const trimmed = lex.trim(data, i, eol)
-  if trimmed == "" || lex.starts_with(trimmed.to_bytes(), 0, "require ")
+  if trimmed == "" || lex.starts_with(trimmed.to_bytes(), 0, "import ")
     || lex.starts_with(trimmed.to_bytes(), 0, "//") {
     return parse_top(data, lex.skip_ws(data, eol),
       header + text + "\n", defs)
   }
   return fail_file(lex.line_of(data, i),
-    "a .emoui file holds require lines and view defs, not \""
+    "a .emoui file holds import lines and view defs, not \""
     + first_word(trimmed) + "\"")
 }
 

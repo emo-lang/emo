@@ -1,6 +1,6 @@
-require "emo/engine"
-require "emo/record"
-require "emo/rocksdb"
+import "emo/engine"
+import "emo/record"
+import "emo/rocksdb"
 
 // The transaction and session plane (M32), as two concurrent sessions
 // and a lock manager: read committed on per-statement snapshots, a

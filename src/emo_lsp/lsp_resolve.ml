@@ -409,11 +409,11 @@ let resolve_receiver (ix : Ix.t) (items : Ast.item list) (file : string)
 
 (* ---- Modules --------------------------------------------------------- *)
 
-(* The module a bare or dotted name names — the package a require binds
+(* The module a bare or dotted name names — the package an import binds
    (`plot`), or a module path (`plot.mark`, `shop.order`) — as a symbol
    standing for its entry file, so definition and hover reach the module
    when no declaration carries the name. A package module reads as the
-   require that binds it; a project module as its path. *)
+   import that binds it; a project module as its path. *)
 let module_symbol (ix : Ix.t) (name : string) : Ix.symbol option =
   let path = String.split_on_char '.' name in
   match Ix.module_file ix path with
@@ -427,7 +427,7 @@ let module_symbol (ix : Ix.t) (name : string) : Ix.symbol option =
                 (fun n -> Emo_pkg.short_name n = short)
                 (List.concat_map snd ix.Ix.package_deps)
             in
-            Printf.sprintf "require \"%s\""
+            Printf.sprintf "import \"%s\""
               (Option.value ~default:short declared)
         | _ -> "module " ^ name
       in

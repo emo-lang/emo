@@ -1,4 +1,4 @@
-require "crypto"
+import "crypto"
 
 // X25519 (RFC 7748): the §5.2 vectors, the §6.1 Diffie-Hellman
 // exchange both ways, the first iteration of the §5.2 ladder, the

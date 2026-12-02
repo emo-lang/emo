@@ -1,4 +1,4 @@
-require "os"
+import "os"
 
 // The executor and the session driver. The driver reads lines until
 // the input ends or `exit` stops the shell; each line goes lex →

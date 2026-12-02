@@ -5,18 +5,18 @@
 ## 引入
 
 ```emo
-require "httpd"
+import "httpd"
 ```
 
-`require "httpd"` 需要在 manifest 的 `deps` 块里钉上 `"httpd" = "0.1.0"`。`httpd` 跑在运行时的 socket 类型上，自身什么都不钉，所以用 `net.listen` 打开监听者的程序要在旁边钉上 `"net" = "0.1.0"`。本包声明 `ocaml`、`c`、`typescript` 三个目标。
+`import "httpd"` 需要在 manifest 的 `deps` 块里钉上 `"httpd" = "0.1.0"`。`httpd` 跑在运行时的 socket 类型上，自身什么都不钉，所以用 `net.listen` 打开监听者的程序要在旁边钉上 `"net" = "0.1.0"`。本包声明 `ocaml`、`c`、`typescript` 三个目标。
 
 ## 服务
 
 最简单的服务器是 `httpd.serve`，处理者以附着块给出——一个 `(Request) Response`：
 
 ```emo
-require "httpd"
-require "net"
+import "httpd"
+import "net"
 
 const (R.ok, listener) = net.listen("127.0.0.1", 8902)
 
@@ -38,9 +38,9 @@ class Server {
 `server.stop()` 关闭监听者，让在途连接跑到各自的终点;`server.wait()` 在最后一个完成后返回(空闲的 keep-alive 连接经空闲超时终结——没设超时的服务器对它和对在途请求一样等)。可以直接把 `wait()` 当作程序的主工作来跑，也可以让服务起来后程序自己的逻辑继续——这也是客户端与服务器同住一个程序的写法：
 
 ```emo
-require "httpd"
-require "http"
-require "net"
+import "httpd"
+import "http"
+import "net"
 
 const (R.ok, listener) = net.listen("127.0.0.1", 0)
 

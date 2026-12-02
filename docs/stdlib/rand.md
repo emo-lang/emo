@@ -10,11 +10,11 @@ depends on `crypto`, whose HMAC the deterministic stream rides.
 ## Using the package
 
 ```emo
-require "rand"
+import "rand"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "rand"` needs `"rand" = "0.1.0"` in
+versioned like any other: `import "rand"` needs `"rand" = "0.1.0"` in
 the manifest's `deps` block (and `crypto` comes through `rand`'s own
 manifest).
 

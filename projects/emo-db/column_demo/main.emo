@@ -1,5 +1,5 @@
-require "emo/record"
-require "emo/rocksdb"
+import "emo/record"
+import "emo/rocksdb"
 
 // The column store's format half (M35): create a column table, insert
 // rows across the 1024-row block boundary inside one transaction (the

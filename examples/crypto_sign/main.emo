@@ -1,4 +1,4 @@
-require "crypto"
+import "crypto"
 
 // Ed25519 (RFC 8032): the five §7.1 vectors — the public key derived
 // from the seed, the signature, and its verification — each line

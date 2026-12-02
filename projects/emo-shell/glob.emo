@@ -1,4 +1,4 @@
-require "os"
+import "os"
 
 // The glob: the `*` and `?` a word carried bare become the directory
 // names the word runs with. The rules are the strict ones:

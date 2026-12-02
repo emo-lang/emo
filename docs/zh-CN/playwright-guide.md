@@ -20,7 +20,7 @@ npx playwright run-server --port 9933 --browser firefox
 
 ## 二、引入包
 
-`require "playwright"`，manifest 里钉住精确版本：
+`import "playwright"`，manifest 里钉住精确版本：
 
 ```emo
 deps {
@@ -47,8 +47,8 @@ deps {
    挂断连接，server 随之收走浏览器。
 
 ```emo
-require "dom"
-require "playwright"
+import "dom"
+import "playwright"
 
 case playwright.connect("127.0.0.1", 9933, 30.0) {
   (R.error, why) then { println("connect: ${why}") }

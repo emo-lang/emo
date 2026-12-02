@@ -7,7 +7,7 @@ chart is a value, built once, rendered many times. A `Figure` holds
 SVG, terminal text, or PNG. Everything is pure Emo, so the five hosted
 targets answer byte-for-byte.
 
-Three layers sit behind one `require`:
+Three layers sit behind one `import`:
 
 - **the figure layer** — `figure()` / `axes()` and their `with_*`
   refinements, the theme that dresses it all, and the three render
@@ -25,7 +25,7 @@ runnable program covering every chart kind, `examples/plot_demo`.
 
 The standard library ships with the compiler, but its packages are
 versioned like any other dependency — pin the version in the manifest
-before `require`:
+before `import`:
 
 ```emo
 // package.emo
@@ -35,7 +35,7 @@ deps {
 ```
 
 ```emo
-require "plot"
+import "plot"
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
 const sales = [12.0, 18.0, 15.0, 24.0, 21.0, 30.0]
@@ -46,7 +46,7 @@ const fig = plot.figure().with_title("Monthly sales").with_axes([ax])
 println(plot.svg(fig))
 ```
 
-One `require "plot"` brings both public modules into scope: `plot` (the
+One `import "plot"` brings both public modules into scope: `plot` (the
 figure surface and the dataset charts) and `plot.mark` (the marks).
 Every class is immutable — a `with_*` method answers a new value and
 leaves the old one alone, so a figure is assembled by chained

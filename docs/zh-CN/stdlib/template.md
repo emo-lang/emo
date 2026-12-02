@@ -9,7 +9,7 @@
 ## 使用包
 
 ```emo
-require "template"
+import "template"
 ```
 
 manifest 里钉上准确版本：

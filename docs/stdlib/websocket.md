@@ -17,7 +17,7 @@ Reference: [`docs/stdlib/websocket.md`](websocket.md) · Demo:
 
 ## Using the package
 
-`require "websocket"`, with the package and its transitive deps pinned
+`import "websocket"`, with the package and its transitive deps pinned
 in your manifest:
 
 ```emo

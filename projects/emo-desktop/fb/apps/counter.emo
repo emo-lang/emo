@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The first of the desktop's apps (emo-desktop A10.3): the counter, a
 // corpus package of its own — portable defs and nothing platform-naming,

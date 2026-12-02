@@ -14,11 +14,11 @@ state anywhere in the package.
 ## Using the package
 
 ```emo
-require "slog"
+import "slog"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "slog"` needs `"slog" = "0.1.0"` in
+versioned like any other: `import "slog"` needs `"slog" = "0.1.0"` in
 the manifest's `deps` block. The package declares all five hosted
 targets: `ocaml`, `c`, `typescript`, `wasm`, and `beam`.
 

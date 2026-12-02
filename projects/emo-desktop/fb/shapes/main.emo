@@ -1,6 +1,6 @@
-require "emo/ui_fb"
-require "emo/ui_fb_canvas"
-require "emo/ui_fb_frame"
+import "emo/ui_fb"
+import "emo/ui_fb_canvas"
+import "emo/ui_fb_frame"
 
 // The shapes' golden (emo-desktop A14.1): one card painted stage by
 // stage on the hosted canvas — every shape `ui_fb`'s shapes section

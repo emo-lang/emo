@@ -509,7 +509,7 @@ let check_project ?(entry : string list option = None) ?(target = "c")
     * Emo_support.Diagnostic.t list =
   let module_paths = module_paths p in
   let graph : (string list, string list list) Hashtbl.t = Hashtbl.create 8 in
-  let requires_table :
+  let imports_table :
       (string list, (string * Emo_support.Span.t) list) Hashtbl.t =
     Hashtbl.create 8
   in
@@ -524,13 +524,13 @@ let check_project ?(entry : string list option = None) ?(target = "c")
   let errors, entries =
     List.fold_left
       (fun (errors, entries) (path, items) ->
-        let diagnostics, refs, requires =
+        let diagnostics, refs, imports =
           Emo_check.check_module ~modules:module_paths ~packages:p.packages
             ~package_deps:p.package_deps ~aliases:p.aliases ~current:path
             ~program ~target ~entry items
         in
         Hashtbl.replace graph path refs;
-        Hashtbl.replace requires_table path requires;
+        Hashtbl.replace imports_table path imports;
         match diagnostics with
         | [] -> (errors, entries)
         | ds -> (ds @ errors, (path, refs) :: entries))
@@ -559,13 +559,13 @@ let check_project ?(entry : string list option = None) ?(target = "c")
             };
         ]
   in
-  (* Strict pairing: every require must name a dependency its own
-     package's manifest declares. The require is paired against the
-     requiring module's package, not the project's: a package's internal
-     `require` answers to that package's deps block. *)
+  (* Strict pairing: every import must name a dependency its own
+     package's manifest declares. The import is paired against the
+     importing module's package, not the project's: a package's internal
+     `import` answers to that package's deps block. *)
   let pairing_errors =
     List.concat_map
-      (fun (path, requires) ->
+      (fun (path, imports) ->
         let pkg = package_of p path in
         let declared =
           match List.assoc_opt pkg p.package_deps with
@@ -582,27 +582,27 @@ let check_project ?(entry : string list option = None) ?(target = "c")
                   code = Some "E5006";
                   message =
                     Printf.sprintf
-                      "module `%s` requires `%s`, but its package's manifest \
+                      "module `%s` imports `%s`, but its package's manifest \
                        (package.emo) does not list it in deps"
                       (String.concat "." path) dep;
                   span;
                   hint =
                     Some
                       "add the package to the manifest's deps block, or remove \
-                       the require";
+                       the import";
                 })
-          requires)
-      (Hashtbl.fold (fun k v acc -> (k, v) :: acc) requires_table [])
+          imports)
+      (Hashtbl.fold (fun k v acc -> (k, v) :: acc) imports_table [])
   in
   let entries =
     List.map
       (fun (path, refs) ->
-        let requires =
-          match Hashtbl.find_opt requires_table path with
+        let imports =
+          match Hashtbl.find_opt imports_table path with
           | Some r -> r
           | None -> []
         in
-        (path, refs, requires))
+        (path, refs, imports))
       entries
   in
   ( module_paths,
@@ -1144,13 +1144,13 @@ let resolve_deps ~(manifest : Emo_pkg.manifest) ~(manifest_dir : string)
   solved_entries ~registry:(registry ~manifest) ~manifest_dir ~target
     manifest.Emo_pkg.deps
 
-(* The root project's unscoped requires — the standard-library short names
-   — each once, with the module and span of its first require; a name the
+(* The root project's unscoped imports — the standard-library short names
+   — each once, with the module and span of its first import; a name the
    project already defines as a module is left to that module. A scoped
-   require pairs with the manifest through the strict pairing check; an
+   import pairs with the manifest through the strict pairing check; an
    unscoped one is pinned the same way and is checked here, where the
    registry can name the version to add. *)
-let stdlib_requires (p : project) :
+let stdlib_imports (p : project) :
     (string * (string list * Emo_support.Span.t)) list =
   let seen : (string, string list * Emo_support.Span.t) Hashtbl.t =
     Hashtbl.create 8
@@ -1161,7 +1161,7 @@ let stdlib_requires (p : project) :
       List.iter
         (fun (item : Ast.item) ->
           match item.Ast.item_desc with
-          | Ast.Item_require name
+          | Ast.Item_import name
             when (not (String.contains name '/'))
                  && (not (Hashtbl.mem p.files [ name ]))
                  && not (Hashtbl.mem p.dirs [ name ]) ->
@@ -1173,17 +1173,17 @@ let stdlib_requires (p : project) :
   Hashtbl.fold (fun name at acc -> (name, at) :: acc) seen []
   |> List.sort (fun (a, _) (b, _) -> String.compare a b)
 
-(* Every require pairs with a manifest pin, the standard library included:
+(* Every import pairs with a manifest pin, the standard library included:
    its packages are versioned like any other and ship in the bundled
    registry, so a compiler upgrade must not move a program's `json` any
-   more than its `acme/tools`. An unscoped require the manifest does not
+   more than its `acme/tools`. An unscoped import the manifest does not
    pin is E5006 — the code the strict pairing reports for a scoped one —
    naming the version to add; a name the registry does not publish is
    neither a standard-library package nor (being unscoped) a third-party
-   one, E5009 at the require. *)
+   one, E5009 at the import. *)
 let unpinned_stdlib_errors (registry : Emo_pkg.Registry.t)
     ~(explicit : string list)
-    (requires : (string * (string list * Emo_support.Span.t)) list) :
+    (imports : (string * (string list * Emo_support.Span.t)) list) :
     Emo_support.Diagnostic.t list =
   List.filter_map
     (fun (name, (path, span)) ->
@@ -1200,14 +1200,15 @@ let unpinned_stdlib_errors (registry : Emo_pkg.Registry.t)
                 code = Some "E5009";
                 message =
                   Printf.sprintf
-                    "`require \"%s\"` names no standard-library package in %s"
+                    "`import \"%s\"` names no standard-library package in %s"
                     name
                     (Emo_pkg.Registry.describe reg);
                 span;
                 hint =
                   Some
                     "check the package name; a third-party package needs its \
-                     scoped name and a manifest deps entry";
+                     scoped name and a manifest deps entry, and same-package \
+                     modules need no import";
               }
         | versions ->
             let highest = List.nth versions (List.length versions - 1) in
@@ -1217,7 +1218,7 @@ let unpinned_stdlib_errors (registry : Emo_pkg.Registry.t)
                 code = Some "E5006";
                 message =
                   Printf.sprintf
-                    "module `%s` requires `%s`, but its package's manifest \
+                    "module `%s` imports `%s`, but its package's manifest \
                      (package.emo) does not list it in deps"
                     (String.concat "." path) name;
                 span;
@@ -1225,11 +1226,11 @@ let unpinned_stdlib_errors (registry : Emo_pkg.Registry.t)
                   Some
                     (Printf.sprintf
                        "add `\"%s\" = \"%s\"` to the manifest's deps block, or \
-                        remove the require"
+                        remove the import"
                        name
                        (Emo_pkg.Version.to_string highest));
               })
-    requires
+    imports
 
 (* The build-time resolution: a satisfied lockfile is used as recorded; a
    mismatch is an error prompting explicit regeneration — never a silent
@@ -1299,8 +1300,8 @@ let register_package (p : project) (short : string) (dir : string) : unit =
   p.packages <- [ short ] :: p.packages;
   match diagnostics p with [] -> () | ds -> raise (Static_errors ds)
 
-(* The repl's require: the session has no manifest and pins nothing — it is
-   scratch, not a published unit — so a require resolves against the
+(* The repl's import: the session has no manifest and pins nothing — it is
+   scratch, not a published unit — so an import resolves against the
    standard library the compiler bundles. The package fetches from the
    embedded copy, materializes into the shared cache (a cache hit after
    the first time), and registers under its short name; the session's
@@ -1308,7 +1309,7 @@ let register_package (p : project) (short : string) (dir : string) : unit =
    on. A scoped name names a registry package, which needs a manifest pin
    and a fetched version — not a session's business — so it refuses with
    the project path; so does a name the standard library does not carry. *)
-let repl_require (p : project) (name : string) : (unit, string) result =
+let repl_import (p : project) (name : string) : (unit, string) result =
   let embedded = Emo_pkg.Registry.embedded_names () in
   if List.mem [ name ] p.packages then Ok ()
   else if String.contains name '/' then
@@ -1316,12 +1317,12 @@ let repl_require (p : project) (name : string) : (unit, string) result =
       (Printf.sprintf
          "the repl resolves the standard library's packages, and `%s` names a \
           registry package — registry packages need a manifest pin: add it to \
-          a project's deps and require it from there"
+          a project's deps and import it from there"
          name)
   else if not (List.mem name embedded) then
     Error
       (Printf.sprintf
-         "the repl requires `%s`, but the bundled standard library carries no \
+         "the repl imports `%s`, but the bundled standard library carries no \
           such package — its names: %s"
          name
          (String.concat ", " embedded))
@@ -1485,15 +1486,15 @@ let load_deps ~(manifest : Emo_pkg.manifest) ~(manifest_dir : string)
     ~(target : string) (p : project) : native_dep list =
   let reg = registry ~manifest in
   let explicit = List.map fst manifest.Emo_pkg.deps in
-  (* Every require pairs with a manifest pin, the standard library
-     included: an unscoped require the manifest leaves out is reported
+  (* Every import pairs with a manifest pin, the standard library
+     included: an unscoped import the manifest leaves out is reported
      here with the version to add; a scoped one answers to the strict
      pairing check. *)
-  (match unpinned_stdlib_errors reg ~explicit (stdlib_requires p) with
+  (match unpinned_stdlib_errors reg ~explicit (stdlib_imports p) with
   | [] -> ()
   | ds -> raise (Static_errors ds));
   (* The root project's own deps, for the visibility rule and the
-     require/manifest pairing. *)
+     import/manifest pairing. *)
   p.package_deps <- ([], explicit) :: p.package_deps;
   if explicit = [] then []
   else begin
@@ -1693,9 +1694,9 @@ let compile_inputs ~entry_file ~target ~profile :
          ]);
   (* The kernel's layering (EmoOS T3.2): the kernel profile builds the
      kernel, and `core` is the kernel's only library layer. A
-     standard-library require refuses here — before resolution, so the
+     standard-library import refuses here — before resolution, so the
      layering answer preempts the pin and target gates — naming the
-     require at its own site. Scoped requires stay legal: a kernel
+     import at its own site. Scoped imports stay legal: a kernel
      service is an ordinary package that declares the target. The user
      profile (EmoOS T4.3) is an ordinary program: its packages declare
      their own targets, and the resolution's target gate governs — the
@@ -1703,7 +1704,7 @@ let compile_inputs ~entry_file ~target ~profile :
      there, by whose own answer. *)
   if target = "riscv64" && profile = "kernel" then begin
     let kernel_offenders =
-      stdlib_requires p
+      stdlib_imports p
       |> List.filter (fun (name, _) -> Emo_pkg.Registry.bundled_name name)
     in
     match kernel_offenders with
@@ -2176,8 +2177,8 @@ let run_embedded ~(tag : string) ~(program : string)
    one Exception — the embedded programs' error channel — and reaches
    the CLI as the error verdict. *)
 let wasm_cli_driver =
-  {|require "wasm"
-require "file"
+  {|import "wasm"
+import "file"
 
 def fmt(v (Int64, Int64)) String {
   var shown = v[1].to_string()

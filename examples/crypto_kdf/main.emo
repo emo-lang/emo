@@ -1,4 +1,4 @@
-require "crypto"
+import "crypto"
 
 // PBKDF2 at the classic 4096 iterations, the shape every off-by-one
 // in the iteration loop turns wrong first. Sixty seconds on the

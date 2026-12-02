@@ -1,4 +1,4 @@
-require "base64"
+import "base64"
 
 // The RFC 4648 section 10 test vectors, encoded and decoded back —
 // every padding remainder (0, 1, 2 bytes) rides through.

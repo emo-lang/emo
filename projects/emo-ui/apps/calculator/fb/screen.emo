@@ -1,7 +1,7 @@
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_fb_frame"
-require "emo/ui_calculator"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_fb_frame"
+import "emo/ui_calculator"
 
 // What the two entries of this package share: the surface, the type and
 // the view. The canvas is the size the calculator measures to at its

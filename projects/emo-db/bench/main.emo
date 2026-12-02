@@ -1,7 +1,7 @@
-require "emo/engine"
-require "emo/record"
-require "emo/rocksdb"
-require "os"
+import "emo/engine"
+import "emo/record"
+import "emo/rocksdb"
+import "os"
 
 // emo-db's benchmark workloads (M34): one named mode per run, printing
 // only counts so the timing is the shell's. The modes share one table,

@@ -9,8 +9,8 @@ backend package and that entry module differ.
 ## Using the package
 
 ```emo
-require "emo/ui"
-require "emo/ui_corpus"
+import "emo/ui"
+import "emo/ui_corpus"
 ```
 
 The package is `emo/ui_corpus` version `0.1.0`; a manifest pins both it
@@ -63,7 +63,7 @@ Six entries consume the package:
 | `gtk/corpus` | `ui_gtk` | `gtk/check.sh` |
 | `browser/corpus` | `ui_browser` | `browser/check.sh` |
 
-Each entry is a `require` of the shared package plus a single `ui.run`
+Each entry is an `import` of the shared package plus a single `ui.run`
 over that backend. The debug entry steps `inc, inc, dec, the draft
 field typed, Enter on it, submit` by hand — `deliver` for a click,
 `deliver_text` for the field's text, `deliver_key` for the key — and

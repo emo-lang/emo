@@ -174,7 +174,7 @@ and pp_item fmt (i : Emo_ast.item) =
   | Emo_ast.Item_enum e -> pp_enum_def fmt e
   | Emo_ast.Item_emo_group g ->
       Format.fprintf fmt "(emo group %s)" g.Emo_ast.group_name
-  | Emo_ast.Item_require name -> Format.fprintf fmt "(require %s)" name
+  | Emo_ast.Item_import name -> Format.fprintf fmt "(import %s)" name
 
 and pp_params fmt = function
   | [] -> Format.pp_print_string fmt "()"
@@ -1514,17 +1514,17 @@ def ok() Int64 {
           (code_of (List.nth diagnostics 0)));
   ]
 
-let require_tests =
+let import_tests =
   [
-    tc "require parses with the package name" (fun () ->
+    tc "import parses with the package name" (fun () ->
         match
           parse_program
-            {|require "acme/json_tools"
+            {|import "acme/json_tools"
 println(json_tools.parse("{}"))|}
         with
-        | [ req; call ] ->
+        | [ imp; call ] ->
             Alcotest.(check string)
-              "require" "(require acme/json_tools)" (render pp_item req);
+              "import" "(import acme/json_tools)" (render pp_item imp);
             Alcotest.(check string)
               "call" "(println call ((json_tools.parse) call \"{}\"))"
               (render pp_item call)
@@ -1532,31 +1532,38 @@ println(json_tools.parse("{}"))|}
             Alcotest.fail
               (Printf.sprintf "expected 2 items, got %d" (List.length items)));
     tc "a scoped name keeps owner/name shape" (fun () ->
-        match parse_program {|require "a/b/c"|} with
-        | [ req ] ->
+        match parse_program {|import "a/b/c"|} with
+        | [ imp ] ->
             Alcotest.(check string)
-              "shape" "(require a/b/c)" (render pp_item req)
+              "shape" "(import a/b/c)" (render pp_item imp)
         | items ->
             Alcotest.fail
               (Printf.sprintf "expected 1 item, got %d" (List.length items)));
-    tc "duplicate requires in one file are errors" (fun () ->
+    tc "duplicate imports in one file are errors" (fun () ->
         try
-          ignore (parse_program {|require "a/b"
-require "a/b"|});
-          Alcotest.fail "expected a duplicate-require error"
+          ignore (parse_program {|import "a/b"
+import "a/b"|});
+          Alcotest.fail "expected a duplicate-import error"
         with Emo_parser.Error d ->
           Alcotest.(check string) "code" "E2010" (code_of d));
-    tc "require is file-level only" (fun () ->
+    tc "import is file-level only" (fun () ->
         let diagnostic =
           program_err {|def f() Int64 {
-  require "a/b"
+  import "a/b"
   return 1
 }|}
         in
         Alcotest.(check string) "code" "E2001" (code_of diagnostic));
-    tc "require takes a plain string" (fun () ->
-        let diagnostic = program_err {|require "a/${"b"}"|} in
+    tc "import takes a plain string" (fun () ->
+        let diagnostic = program_err {|import "a/${"b"}"|} in
         Alcotest.(check string) "code" "E2009" (code_of diagnostic));
+    tc "require before a string reports that require is not a keyword"
+      (fun () ->
+        let diagnostic = program_err {|require "json"|} in
+        Alcotest.(check string) "code" "E2009" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "`require` is not a keyword"
+          diagnostic.Emo_support.Diagnostic.message);
   ]
 
 (* The manifest profile: a `deps` entry names its package with a string
@@ -1778,7 +1785,7 @@ let () =
       ("naming", naming_tests);
       ("recovery", recovery_tests);
       ("golden", golden_tests);
-      ("require", require_tests);
+      ("import", import_tests);
       ("manifest", manifest_tests);
       ("atomic", atomic_tests);
     ]

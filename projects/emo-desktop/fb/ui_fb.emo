@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The framebuffer backend's hosted core (emo-desktop A7.1): the terminal
 // backend's pixel twin. The box model is `ui_tui`'s to the letter — a

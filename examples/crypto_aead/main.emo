@@ -1,4 +1,4 @@
-require "crypto"
+import "crypto"
 
 // ChaCha20-Poly1305 (RFC 8439): the keystream, the stream cipher, the
 // Poly1305 MAC, and the AEAD pair — each line pinned against the

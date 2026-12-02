@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_tui"
+import "emo/ui"
+import "emo/ui_tui"
 
 // The terminal backend's golden (T48.4): one screen through the box
 // model and out as ANSI, from a scripted input rather than a terminal.

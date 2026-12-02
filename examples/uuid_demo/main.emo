@@ -1,4 +1,4 @@
-require "uuid"
+import "uuid"
 
 // The uuid package walked end to end: the RFC 9562 text form, the two
 // special UUIDs, the name-based vectors, and the random doors shown

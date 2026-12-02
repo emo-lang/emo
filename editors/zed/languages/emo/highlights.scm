@@ -15,7 +15,7 @@
   "interface"
   "enum"
   "emo"
-  "require"
+  "import"
 ] @keyword
 
 [

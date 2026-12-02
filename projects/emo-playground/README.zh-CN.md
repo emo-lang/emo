@@ -12,8 +12,8 @@
 1. `POST /api/run` 携带 `{"code": "..."}`——一个 JSON 请求体，由服务器的
    body 预算封顶在 64 KiB。
 2. 运行引擎把代码写成 `runs/` 下一个新目录里的 `main.emo`，旁边是一份把
-   标准库的托管包固定为依赖的 manifest——于是 `require "json"`、
-   `require "os"` 们都能解析，而解析门自己的错误就是访客看到的一切其余
+   标准库的托管包固定为依赖的 manifest——于是 `import "json"`、
+   `import "os"` 们都能解析，而解析门自己的错误就是访客看到的一切其余
    包的拒绝(`dom`、裸金属和仅 FFI 的包刻意不在这个名单上)。
 3. 两根管道、一次 fork、一次 exec：子进程的 stdin 是 `/dev/null`，工作目录
    就是那个新目录，stderr 是运行目录里的一个文件(`stderr.txt`——文件永远

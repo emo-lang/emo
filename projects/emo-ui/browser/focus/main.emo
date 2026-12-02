@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_browser"
+import "emo/ui"
+import "emo/ui_browser"
 
 // The browser focus golden (step 98): two fields, Tab moves the model's
 // focus, and the page's own focus follows. The stub page records the

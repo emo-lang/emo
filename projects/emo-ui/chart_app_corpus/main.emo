@@ -1,5 +1,5 @@
-require "emo/ui"
-require "emo/ui_chart"
+import "emo/ui"
+import "emo/ui_chart"
 
 // The chart proof's corpus (step 103): the milestone's application stepped
 // through a drag, a zoom, a crosshair and a live tick, then printed as the

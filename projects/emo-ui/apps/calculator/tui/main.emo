@@ -1,6 +1,6 @@
-require "emo/ui"
-require "emo/ui_tui"
-require "emo/ui_calculator"
+import "emo/ui"
+import "emo/ui_tui"
+import "emo/ui_calculator"
 
 // The calculator's terminal entry: the application painted by `ui_tui`
 // in a 29x13 frame — four five-cell keys and the spaces between them,

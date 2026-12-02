@@ -6,7 +6,7 @@
 //
 //   emo run main.emo
 
-require "math"
+import "math"
 
 const two_pi = 6.283185307179586
 

@@ -1,4 +1,4 @@
-require "float"
+import "float"
 
 // The toml package: decode and encode TOML 1.1.0 into a Toml value
 // tree that mirrors the json and yaml packages' design — one

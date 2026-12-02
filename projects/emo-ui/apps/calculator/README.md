@@ -40,7 +40,7 @@ Neither names a platform.
 
 Every other directory is one platform's entry: a package of its own with
 the application and that platform's backend as dependencies, so only an
-entry ever names the platform. An entry is a few lines — a `require`, a
+entry ever names the platform. An entry is a few lines — an `import`, a
 `view` that passes the platform's unit, and one `ui.run` — and the two
 window packages and the browser's hold two: `main.emo`, which a person
 drives, and `session.emo`, which prints each frame's display for the gate.

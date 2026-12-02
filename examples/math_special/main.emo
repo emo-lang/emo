@@ -16,7 +16,7 @@
 //
 //   emo run main.emo
 
-require "math"
+import "math"
 
 // The series side: erf small and middle, then the odd symmetry.
 println(math.erf(0.0))

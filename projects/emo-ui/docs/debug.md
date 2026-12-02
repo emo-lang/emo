@@ -8,7 +8,7 @@ platform and no native code.
 ## Using the module
 
 ```emo
-require "emo/ui"
+import "emo/ui"
 ```
 
 The module is reached through the package's module path:

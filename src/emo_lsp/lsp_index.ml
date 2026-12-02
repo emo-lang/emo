@@ -236,7 +236,7 @@ let collect_items ~(file : string) ~(module_path : string list)
                     (if mutable_ then "var" else "const")
                     name (expr_to_text init))
                ~file ~span:stmt_span ~container:None ~module_path ~local:false)
-      | Ast.Item_stmt _ | Ast.Item_require _ -> ())
+      | Ast.Item_stmt _ | Ast.Item_import _ -> ())
     items;
   List.rev !out
 

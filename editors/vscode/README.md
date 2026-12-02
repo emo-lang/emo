@@ -13,11 +13,11 @@ document symbols, semantic tokens, and package management.
 - **Code completion** — keywords, built-in types and functions, declarations
   from the current file and the project, members after `.` (class methods and
   fields, group members, module members), and package names inside
-  `require "..."`.
+  `import "..."`.
 - **Diagnostics** — lex, parse, and type errors from the compiler across the
-  project's modules and its dependencies, plus manifest/`require` pairing
+  project's modules and its dependencies, plus manifest/`import` pairing
   errors for scoped packages, published as you type. An unscoped
-  `require "sync"` resolves the standard library with no manifest entry,
+  `import "sync"` resolves the standard library with no manifest entry,
   and `package.emo` is validated as a manifest rather than checked as Emo
   source.
 - **Hover and go-to-definition** — signatures and jump-to-declaration across
@@ -57,7 +57,7 @@ or tell the extension where it is:
 If neither is set, the extension looks for `emo-lsp` on your `PATH`. The
 `emo.registry` setting is for registry packages and development against a
 local `stdlib/registry` tree; the standard library itself is bundled in the
-server binary, so `require "json"` and friends resolve — completion, hover,
+server binary, so `import "json"` and friends resolve — completion, hover,
 go-to-definition, diagnostics — with nothing else configured.
 
 ## Commands

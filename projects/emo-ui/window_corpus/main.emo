@@ -1,4 +1,4 @@
-require "emo/ui"
+import "emo/ui"
 
 // The window corpus (step 104): the application's window facts, a
 // stepped resize, and the viewport's scroll arithmetic, printed so they

@@ -1,9 +1,9 @@
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_fb_canvas"
-require "emo/ui_fb_frame"
-require "emo/ui_apps"
-require "emo/ui_fb_win"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_fb_canvas"
+import "emo/ui_fb_frame"
+import "emo/ui_apps"
+import "emo/ui_fb_win"
 
 // The desktop's first apps, the hosted twin (emo-desktop A10.3, the
 // launcher's replay A12.1): the counter, the file browser and the

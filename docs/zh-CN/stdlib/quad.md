@@ -7,10 +7,10 @@ vendored 的翻译是原 Fortran 的 f2c C 转译(`dqags`、`dqagse`、`dqk21`�
 ## 使用这个包
 
 ```emo
-require "quad"
+import "quad"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "quad"` 需要在 manifest 的 `deps` 块里钉上 `"quad" = "0.1.0"`。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "quad"` 需要在 manifest 的 `deps` 块里钉上 `"quad" = "0.1.0"`。
 
 ## 被积函数
 
@@ -83,7 +83,7 @@ foreign def raw_integrate_infinite(bound Float64, inf Int64,
 
 ## 目标与可复现性
 
-仅 `c`——vendored 翻译与 shim 都是构建编译链接的原生代码。其余目标上 `require` 在装载期失败(E5007);解释器下调用抛 E3009，`emo run` 无法执行触及这个包的程序——用 `emo build --target c` 构建。
+仅 `c`——vendored 翻译与 shim 都是构建编译链接的原生代码。其余目标上 `import` 在装载期失败(E5007);解释器下调用抛 E3009，`emo run` 无法执行触及这个包的程序——用 `emo build --target c` 构建。
 
 求解器自身的算术是逐运算精确的 IEEE-754(构建带 `-ffp-contract=off`;vendored 代码不用超越函数——唯一一个分数幂写成 `x*sqrt(x)`，而 `sqrt` 按 IEEE-754 是精确的)，所以细分路径在每个宿主上落在同一批子区间。答案的位是被积函数自身的算术加上这条路径：纯算术或 `math` 纯级数的被积函数处处逐字节一致;调用 libm 的被积函数把答案交给宿主——与 `fastmath` 同一条规则。
 

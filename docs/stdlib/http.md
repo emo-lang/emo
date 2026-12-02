@@ -14,11 +14,11 @@ package's coverage notes).
 ## Using the package
 
 ```emo
-require "http"
+import "http"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "http"` needs `"http" = "0.1.0"` in
+versioned like any other: `import "http"` needs `"http" = "0.1.0"` in
 the manifest's `deps` block; the `net` package it builds on comes
 through `http`'s own manifest. The package declares the `ocaml`, `c`,
 and `typescript` targets.
@@ -82,7 +82,7 @@ TLS leg, so the policy applies only to `https`. `http.request_with_via`
 is the same pair with an explicit proxy.
 
 ```emo
-require "http"
+import "http"
 
 case http.get("http://127.0.0.1:8901/hello.txt") {
   (R.error, why) then { println("request failed: ${why}") }

@@ -1,8 +1,8 @@
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_fb_canvas"
-require "emo/ui_fb_frame"
-require "emo/ui_corpus"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_fb_canvas"
+import "emo/ui_fb_frame"
+import "emo/ui_corpus"
 
 // The framebuffer family's convergence-corpus entry (emo-desktop
 // A10.1): the shared application — the counter, the form, the list,

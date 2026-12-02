@@ -311,4 +311,4 @@ $ emo run --target riscv64 main.emo
 ## 两个容易踩的坑
 
 1. `.emo-build/` 是构建缓存目录。每次 `-o` 只是把缓存里的产物拷出来；如果改动没有生效，先删掉这个目录（脚手架已把它写进 `.gitignore`）。
-2. `emo build --target typescript|browser|wasm|beam|riscv64` 不检查入口项目自己的 `targets` 列表，但会检查每个被 `require` 的**依赖**——没声明该 target 的包会在发射前以解析错误被拒绝。
+2. `emo build --target typescript|browser|wasm|beam|riscv64` 不检查入口项目自己的 `targets` 列表，但会检查每个被 `import` 的**依赖**——没声明该 target 的包会在发射前以解析错误被拒绝。

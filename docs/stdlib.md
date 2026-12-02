@@ -3,7 +3,7 @@
 The standard library is a set of packages the compiler ships with:
 they live in the bundled registry and resolve like any other
 dependency — every one is versioned, and every one is pinned in the
-manifest's `deps` block. Using one is that pin plus `require`:
+manifest's `deps` block. Using one is that pin plus `import`:
 
 ```emo
 // package.emo
@@ -13,10 +13,10 @@ deps {
 ```
 
 ```emo
-require "json"
+import "json"
 ```
 
-A `require` the manifest does not pin is a compile error (E5006) whose
+An `import` the manifest does not pin is a compile error (E5006) whose
 message names the line to add; the packages the required one depends
 on come through its own manifest. A package whose `targets` do not
 include the build's target is refused at resolution time — the format
@@ -26,7 +26,7 @@ host, and the network packages declare `ocaml`, `c`, and
 
 The REPL is the one require without a manifest: a session pins
 nothing, so a stdlib name resolves straight from the bundled registry
-(`require "math"`, then `math.pow(2.0, 10.0)` answers). A scoped name
+(`import "math"`, then `math.pow(2.0, 10.0)` answers). A scoped name
 or a name the standard library does not carry refuses there (E5015)
 with the project path — registry packages stay a manifest's business.
 
@@ -58,7 +58,7 @@ doors. A package that needs the host wraps one door and nothing else —
 `file.read` is `return emo.file_read(path)`, and its `write` is the same
 shape; `os`, `net`, `rand`, and `time` call their doors the same way,
 and the browser target's `emo.dom_*` family is the DOM capability layer.
-`emo` is built in: no `dep` entry, no `require`, no version. Every
+`emo` is built in: no `dep` entry, no `import`, no version. Every
 program may call it; a name the namespace does not carry is a compile
 error, and a bare door name (`file_read(...)`) is not defined at all.
 
@@ -137,7 +137,7 @@ buffered, or appended, use `os` and `bufio` underneath — `file` is the
 one-shot shape.
 
 ```emo
-require "file"
+import "file"
 
 const (R.ok, n) = file.write("notes.txt", "hello from disk\n")
 const (R.ok, text) = file.read("notes.txt")
@@ -1016,7 +1016,7 @@ the bits follow the host and are not byte-identical across platforms,
 and there are no domain guards: an out-of-range argument returns
 whatever the host returns, not a raise.
 
-Targets: `ocaml` and `c` (a `require` elsewhere fails E5007 at load;
+Targets: `ocaml` and `c` (an `import` elsewhere fails E5007 at load;
 under the interpreter a call raises E3009). Reference:
 [`docs/stdlib/fastmath.md`](stdlib/fastmath.md) ·
 Demos: `examples/fastmath_demo`, `examples/fastmath_elefunt`.
@@ -1050,7 +1050,7 @@ netlib's own wording — a convergence failure is a value, not a
 violation, and the whole mapping is in
 [`docs/stdlib/quad.md`](stdlib/quad.md).
 
-Targets: `c` (a `require` elsewhere fails E5007 at load; under the
+Targets: `c` (an `import` elsewhere fails E5007 at load; under the
 interpreter a call raises E3009). Reference:
 [`docs/stdlib/quad.md`](stdlib/quad.md) ·
 Demo: `examples/quad_demo`.
@@ -1126,7 +1126,7 @@ Records go to stdout with no timestamp — a caller with a time in hand
 passes it as an ordinary attribute.
 
 ```emo
-require "slog"
+import "slog"
 
 const log = slog.new("web", slog.level_info(), slog.format_logfmt())
 slog.info(log, "listening", {"addr": "127.0.0.1:8080"})
@@ -1173,7 +1173,7 @@ single-use. A `done` past the count raises at its caller rather than
 vanishing; a `wait` parked when `stop` lands raises instead of hanging.
 
 ```emo
-require "sync"
+import "sync"
 
 const wg = sync.WaitGroup.new(3)  // three units of work ahead
 do worker(wg)                // ... each ends with wg.done()
@@ -1204,7 +1204,7 @@ wherever a golden can pin them. The timing family speaks seconds, like
 seconds, forever, the block's own `halt()` the stop.
 
 ```emo
-require "time"
+import "time"
 
 const t = time.now()
 println(t.format_iso())                  // 2026-11-13T08:30:15.123Z
@@ -1263,7 +1263,7 @@ multi-statement string at the lexer's own semicolons. Malformed input is the val
 offset; nothing raises, no error codes, no nil.
 
 ```emo
-require "sql"
+import "sql"
 
 const (R.ok, stmt) = sql.parse("SELECT * FROM users WHERE id = ?1")
 println(stmt.to_string())   // SELECT * FROM users WHERE id = ?1
@@ -1340,7 +1340,7 @@ compiled SQL text, stepped row by row with typed column reads. It is
 the standard library's first native-binding package: the calls are
 `foreign def`s against a C shim the package carries, and the manifest's
 `link` field names the system sqlite3 library — consuming it is plain
-`require`, no `--cclib`.
+`import`, no `--cclib`.
 
 ```emo
 def open(path String) Database
@@ -1390,7 +1390,7 @@ package; build it with `emo build`. Reference:
 Terminal input on stdin: lines, raw mode, decoded key events, and the
 terminal's size. It is the standard library's other native-binding
 package — the calls are `foreign def`s against a C shim the package
-carries — and consuming it is plain `require`.
+carries — and consuming it is plain `import`.
 
 ```emo
 def is_tty() Bool

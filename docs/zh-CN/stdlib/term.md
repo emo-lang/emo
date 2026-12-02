@@ -1,16 +1,16 @@
 # `term` 包
 
-标准库的终端输入表面：按行读取、raw mode、解码后的按键事件，以及终端尺寸——全部作用在 stdin(文件描述符 0)上。它是标准库里第二个原生绑定包：调用是 `foreign def`，绑定到包自带的一小段 C shim;包声明 `targets = ["c"]`。构建会自己编译这段 shim，使用方只需普通 `require`，不用传任何标志。
+标准库的终端输入表面：按行读取、raw mode、解码后的按键事件，以及终端尺寸——全部作用在 stdin(文件描述符 0)上。它是标准库里第二个原生绑定包：调用是 `foreign def`，绑定到包自带的一小段 C shim;包声明 `targets = ["c"]`。构建会自己编译这段 shim，使用方只需普通 `import`，不用传任何标志。
 
 解释器拒绝外来代码(E3009)，其他 target 在解析阶段就拒绝这个包，所以 `emo run` 跑不了触碰它的程序;用 `emo build`(默认 target 就是 `c`)。
 
 ## 使用这个包
 
 ```emo
-require "term"
+import "term"
 ```
 
-标准库随编译器发布，但它的包和别的包一样带版本：`require "term"` 需要在 manifest 的 `deps` 里写 `"term" = "0.1.0"`。
+标准库随编译器发布，但它的包和别的包一样带版本：`import "term"` 需要在 manifest 的 `deps` 里写 `"term" = "0.1.0"`。
 
 ## 错误
 
@@ -83,7 +83,7 @@ Raw mode 让按键按下即到达;不开 raw mode 时终端自己的行规程仍
 ## 示例
 
 ```emo
-require "term"
+import "term"
 
 def main() {
   const (R.ok, _) = term.enable_raw()

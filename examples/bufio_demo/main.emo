@@ -1,5 +1,5 @@
-require "os"
-require "bufio"
+import "os"
+import "bufio"
 
 // The bufio package end to end: in-memory streams first (every value
 // visible), then a file written through an 8-byte buffer that really

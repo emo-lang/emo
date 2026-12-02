@@ -1,7 +1,7 @@
-require "http"
-require "httpd"
-require "json"
-require "net"
+import "http"
+import "httpd"
+import "json"
+import "net"
 
 // The routes, driven the way the guide's own tests drive them: a
 // request parsed from the bytes the server would see, dispatched

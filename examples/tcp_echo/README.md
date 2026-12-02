@@ -13,7 +13,7 @@ What to notice:
   `conn.read_line()`, `conn.write(...)` read like blocking IO — the
   scheduler switches processes underneath, and no function is colored
   async. The server is a plain recursive function sitting in `accept`.
-- **The standard library is Emo source.** `require "net"` resolves the
+- **The standard library is Emo source.** `import "net"` resolves the
   `net` package through the registry — the compiler's bundled registry
   (the standard library that ships with it) serves by default, and
   `EMO_REGISTRY` points resolution at any other registry. Open

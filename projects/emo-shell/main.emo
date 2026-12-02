@@ -1,4 +1,4 @@
-require "os"
+import "os"
 
 // emosh — the entry: open the session, run it, leave with its last
 // command's exit status. The `_exit` is deliberate: the shell writes

@@ -10,7 +10,7 @@
 //
 //   emo run main.emo
 
-require "math"
+import "math"
 
 def show(v Array[Float64]) {
   var i = 0

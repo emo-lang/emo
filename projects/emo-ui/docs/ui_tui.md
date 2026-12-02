@@ -10,8 +10,8 @@ targets that can write stdout: `ocaml`, `c`, `typescript` and `beam`.
 ## Using the package
 
 ```emo
-require "emo/ui"
-require "emo/ui_tui"
+import "emo/ui"
+import "emo/ui_tui"
 ```
 
 The package is `emo/ui_tui` version `0.1.0`; a manifest pins both it

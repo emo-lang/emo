@@ -1,4 +1,4 @@
-require "emo/ui_fb"
+import "emo/ui_fb"
 
 // The window shell's windows (emo-desktop A9.1; the shared title bar
 // A14.5, the one-button bar A16.1): what a toplevel surface looks

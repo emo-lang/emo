@@ -67,7 +67,7 @@ The registry used for package completion and dependency resolution comes from
 Standard-library packages need none of them: they ride the server binary
 itself, and the editor fetches a pinned one into the shared package cache —
 the same content-addressed directory a build fetches into — so
-`require "json"` and friends resolve with nothing else configured. A scoped
+`import "json"` and friends resolve with nothing else configured. A scoped
 package resolves from a filesystem registry, or from the build's cache once a
 build has fetched it; the editor never waits on the network.
 
@@ -122,7 +122,7 @@ the options table.
 - **Completion.** Keywords, built-in types and functions, declarations from
   the current file and the project, members after `.` (class fields and
   methods, function-group members, module members), and package names inside
-  `require "..."`. Members answer for the language's own types too —
+  `import "..."`. Members answer for the language's own types too —
   `String.`, `Bytes.`, `Array.` and friends complete the method surface the
   checker answers with, as does a literal receiver (`"abc".`) or a value
   whose declared type is one of them. A member name still empty — the dot
@@ -130,8 +130,8 @@ the options table.
   that lives only in the open buffer, and a value initialized through a
   module path (`ui.Registry.new()`) names its class too.
 - **Diagnostics.** Lex, parse, and type-check errors, plus a check that every
-  `require` — standard library or scoped — is paired with a `deps` entry in
-  `package.emo` (E5006) and that an unscoped `require` names a published
+  `import` — standard library or scoped — is paired with a `deps` entry in
+  `package.emo` (E5006) and that an unscoped `import` names a published
   standard-library package (E5009). The pairing error carries a quick fix that adds the dependency. A
   buffer outside any package — no `package.emo` at the root the server was
   given — gets none of them: no project is indexed there, and one message
@@ -181,7 +181,7 @@ by the extension's package view:
   project's, and the no-project index a scratch file gets. `os.` completes
   and `os.getenv` hovers with its parameter types in a file no manifest
   claims. A pin is still the build's road in: the missing-dep diagnostic
-  (E5006) keeps reporting an unpaired `require`, with its quick fix, exactly
+  (E5006) keeps reporting an unpaired `import`, with its quick fix, exactly
   as a build refuses one.
 - **Positions are UTF-16.** Emo spans are byte offsets into UTF-8 source; the
   server converts at every boundary, so non-ASCII sources (Emo examples

@@ -18,15 +18,15 @@
 // own `ui.App`, the trees painted through the rect-exporting walk
 // so the windows' own buttons take the pointer.
 
-require "emo/ui"
-require "emo/ui_fb"
-require "emo/ui_fb_canvas"
-require "emo/ui_fb_frame"
-require "emo/ui_apps"
-require "emo_desktop"
-require "wayland"
-require "net"
-require "os"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_fb_canvas"
+import "emo/ui_fb_frame"
+import "emo/ui_apps"
+import "emo_desktop"
+import "wayland"
+import "net"
+import "os"
 
 // ---- LiveEye: the canvas's words pushed into the window the
 // moment a frame is painted. ----

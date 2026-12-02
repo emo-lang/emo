@@ -12,7 +12,7 @@ code.
 ## Using the package
 
 ```emo
-require "template"
+import "template"
 ```
 
 with the manifest pinning the exact version:

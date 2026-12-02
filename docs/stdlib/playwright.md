@@ -37,7 +37,7 @@ Targets: `["ocaml", "c", "typescript"]` (it builds on `websocket`,
 
 ## Using the package
 
-`require "playwright"`, with the package pinned in your manifest:
+`import "playwright"`, with the package pinned in your manifest:
 
 ```emo
 deps {

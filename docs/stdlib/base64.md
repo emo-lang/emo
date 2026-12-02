@@ -8,11 +8,11 @@ first standard-library package that does.
 ## Using the package
 
 ```emo
-require "base64"
+import "base64"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "base64"` needs `"base64" = "0.1.0"`
+versioned like any other: `import "base64"` needs `"base64" = "0.1.0"`
 in the manifest's `deps` block.
 
 ## The surface

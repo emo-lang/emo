@@ -5,12 +5,12 @@
 ## 使用这个包
 
 ```emo
-require "plot"
+import "plot"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`require "plot"` 需要在 manifest 的 `deps` 块里钉上 `"plot" = "0.1.0"`。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "plot"` 需要在 manifest 的 `deps` 块里钉上 `"plot" = "0.1.0"`。
 
-这个包有两个公开模块：`plot`(图的表面)与 `mark`(mark)。一个 `require "plot"` 把两者都带进作用域。
+这个包有两个公开模块：`plot`(图的表面)与 `mark`(mark)。一个 `import "plot"` 把两者都带进作用域。
 
 ## 表面
 
@@ -321,7 +321,7 @@ mark 通过 `Mark` 接口把自己画进坐标轴——`draw`，加上它要求�
 ## 完整例子
 
 ```emo
-require "plot"
+import "plot"
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
 const sales = [12.0, 18.0, 15.0, 24.0, 21.0, 30.0]

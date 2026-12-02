@@ -14,7 +14,7 @@ handed over as `to_array()`.
 ## Using the package
 
 ```emo
-require "emo/ui"
+import "emo/ui"
 ```
 
 The package is `emo/ui` version `0.1.0`; a manifest pins it in `deps`.

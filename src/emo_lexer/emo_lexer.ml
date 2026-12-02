@@ -21,7 +21,7 @@ module Token = struct
     | Raise
     | Self
     | Do
-    | Require
+    | Import
 
   type op =
     | LParen
@@ -160,7 +160,7 @@ let keyword_of_string = function
   | "raise" -> Some Token.Raise
   | "self" -> Some Token.Self
   | "do" -> Some Token.Do
-  | "require" -> Some Token.Require
+  | "import" -> Some Token.Import
   | _ -> None
 
 let escape_char = function

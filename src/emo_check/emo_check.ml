@@ -102,14 +102,14 @@ type ctx = {
          package's subtree and its own declared deps *)
   aliases : (string list * string list) list;
       (* module path → the path it resolves to: a package's entry file is
-         reachable both as the module a require binds and by its own name
+         reachable both as the module an import binds and by its own name
          beside it, and the two are one module — resolution answers the
          path the declarations are keyed by, so both spellings reach the
          same types, members, and refs *)
   current : string list; (* the module being checked *)
   refs : string list list ref; (* module paths referenced by this module *)
-  requires : (string * Emo_support.Span.t) list ref;
-      (* packages required by this module, with the require's span *)
+  imports : (string * Emo_support.Span.t) list ref;
+      (* packages imported by this module, with the import's span *)
   types : (string * int * int, t) Hashtbl.t;
       (* every checked expression's type, keyed by its span's file and
          start/stop offset pair — a bare start collides whenever
@@ -832,7 +832,7 @@ let collect ctx (items : Ast.item list) : unit =
               def_return = Some f.Ast.foreign_return;
               def_body = [];
             }
-      | Ast.Item_require _ -> () (* pairing is the driver's job *)
+      | Ast.Item_import _ -> () (* pairing is the driver's job *)
       | Ast.Item_stmt _ -> ())
     items
 
@@ -855,7 +855,7 @@ let analyze ~file ~(source : string) : ctx * Ast.item list =
       aliases = [];
       current = [];
       refs = ref [];
-      requires = ref [];
+      imports = ref [];
       types = Hashtbl.create 64;
       pdefs = Hashtbl.create 0;
       pvalues = Hashtbl.create 0;
@@ -5399,9 +5399,9 @@ let check_items ctx (items : Ast.item list) : unit =
        (fun env item ->
          check_directive_args ctx item;
          match item.Ast.item_desc with
-         | Ast.Item_require name ->
-             (* the short name `emo` is the language keyword's — a
-                require cannot bind a package under it *)
+         | Ast.Item_import name ->
+             (* the short name `emo` is the language keyword's — an
+                import cannot bind a package under it *)
              let short =
                match String.index_opt name '/' with
                | Some i -> String.sub name (i + 1) (String.length name - i - 1)
@@ -5410,10 +5410,10 @@ let check_items ctx (items : Ast.item list) : unit =
              if String.equal short "emo" then
                report ctx item.Ast.item_span "E4025"
                  (Printf.sprintf
-                    "`require \"%s\"` would bind as `emo`, the language \
+                    "`import \"%s\"` would bind as `emo`, the language \
                      keyword's name"
                     name);
-             ctx.requires := (name, item.Ast.item_span) :: !(ctx.requires);
+             ctx.imports := (name, item.Ast.item_span) :: !(ctx.imports);
              env
          | Ast.Item_stmt s ->
              let env = check_stmt ctx env s in
@@ -5568,7 +5568,7 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
     aliases;
     current;
     refs = ref [];
-    requires = ref [];
+    imports = ref [];
     types = Hashtbl.create 0;
     pdefs = tables.pdefs;
     pvalues = tables.pvalues;
@@ -5862,7 +5862,7 @@ let check_module_typed ~(modules : string list list)
       aliases;
       current;
       refs = ref [];
-      requires = ref [];
+      imports = ref [];
       types = Hashtbl.create 64;
       pdefs =
         (match program with
@@ -5894,7 +5894,7 @@ let check_module_typed ~(modules : string list list)
   if List.length !(ctx.diagnostics) = 0 then check_items ctx items;
   ( sort_diagnostics (List.rev !(ctx.diagnostics)),
     List.rev !(ctx.refs),
-    List.rev !(ctx.requires),
+    List.rev !(ctx.imports),
     ctx.types )
 
 (* The plain entry: same checking, types discarded. The target rides
@@ -5909,11 +5909,11 @@ let check_module ~(modules : string list list)
     Emo_support.Diagnostic.t list
     * string list list
     * (string * Emo_support.Span.t) list =
-  let diagnostics, refs, requires, _types =
+  let diagnostics, refs, imports, _types =
     check_module_typed ~modules ~packages ~package_deps ~aliases ~current
       ?program ~target ~entry items
   in
-  (diagnostics, refs, requires)
+  (diagnostics, refs, imports)
 
 (* The expansion-time gate (docs/macros.md): before a macro body ever
    runs, the macro domain checks — the `#macro` defs' shape and bodies
@@ -6015,7 +6015,7 @@ let check_macro_domain ~(modules : string list list)
 (* Checks pre-parsed items without module context. Every diagnostic found,
    sorted by position. *)
 let check_parsed (items : Ast.item list) : Emo_support.Diagnostic.t list =
-  let diagnostics, _refs, _requires =
+  let diagnostics, _refs, _imports =
     check_module ~modules:[] ~current:[] items
   in
   diagnostics

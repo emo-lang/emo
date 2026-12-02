@@ -43,7 +43,7 @@ let pp_kind fmt (k : Token.kind) =
         | Raise -> "raise"
         | Self -> "self"
         | Do -> "do"
-        | Require -> "require")
+        | Import -> "import")
     | Token.Op o -> (
         "Op "
         ^
@@ -191,7 +191,7 @@ let ident_tests =
     tc "every keyword lexes" (fun () ->
         let source =
           "def const var emo class interface enum if else for while break \
-           continue case when receive require return raise self do"
+           continue case when receive import return raise self do"
         in
         let expected =
           [
@@ -211,7 +211,7 @@ let ident_tests =
             Token.Keyword Token.Case;
             Token.Keyword Token.When;
             Token.Keyword Token.Receive;
-            Token.Keyword Token.Require;
+            Token.Keyword Token.Import;
             Token.Keyword Token.Return;
             Token.Keyword Token.Raise;
             Token.Keyword Token.Self;

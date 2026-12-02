@@ -1,4 +1,4 @@
-require "emo/ui_fb"
+import "emo/ui_fb"
 
 // The hosted surface (emo-desktop A7.1): the pixel words in one `Bytes`,
 // row-major, four bytes to a pixel, `set_u32_le` the store and

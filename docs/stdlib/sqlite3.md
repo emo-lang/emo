@@ -6,7 +6,7 @@ native-binding package — the calls are `foreign def`s against a small C
 shim the package carries in its own tree, and the system sqlite3
 library is named by the manifest's `link` field. The build compiles the
 shim and links the library by itself: consuming the package is plain
-`require`, with no `--cclib` and nothing to install beyond the
+`import`, with no `--cclib` and nothing to install beyond the
 platform's sqlite3.
 
 The package declares `targets = ["c"]` — its calls are foreign code,
@@ -17,11 +17,11 @@ touches it; build with `emo build` (the default target is `c`).
 ## Using the package
 
 ```emo
-require "sqlite3"
+import "sqlite3"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "sqlite3"` needs `"sqlite3" = "0.1.0"`
+versioned like any other: `import "sqlite3"` needs `"sqlite3" = "0.1.0"`
 in the manifest's `deps` block. The package declares the `c` target —
 it carries native code, so only the `c` target can build it.
 
@@ -108,7 +108,7 @@ surface is a package change rather than a language one.
 ## Example
 
 ```emo
-require "sqlite3"
+import "sqlite3"
 
 const db = sqlite3.open(":memory:")
 db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")

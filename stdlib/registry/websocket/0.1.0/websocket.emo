@@ -1,7 +1,7 @@
-require "base64"
-require "crypto"
-require "net"
-require "rand"
+import "base64"
+import "crypto"
+import "net"
+import "rand"
 
 // The WebSocket halves (RFC 6455) over the net surface: the client
 // dials with `connect`, the server takes an accepted connection with

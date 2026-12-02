@@ -1,6 +1,6 @@
-require "emo/engine"
-require "emo/record"
-require "sql"
+import "emo/engine"
+import "emo/record"
+import "sql"
 
 // emo-db's PostgreSQL wire, protocol v3's simple query path. A `net`
 // listener accepts; one process per connection reads the startup

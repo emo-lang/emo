@@ -521,7 +521,7 @@ let package_page name markdown =
     | Some version ->
         [
           Printf.sprintf "deps { \"%s\" = \"%s\" }" name version;
-          Printf.sprintf "require \"%s\"" name;
+          Printf.sprintf "import \"%s\"" name;
         ]
     | None -> []
   in

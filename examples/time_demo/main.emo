@@ -1,4 +1,4 @@
-require "time"
+import "time"
 
 // The time package's golden: every part of it that can be pinned is a
 // fixed moment built from parts, so the whole walk is deterministic.

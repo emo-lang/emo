@@ -18,11 +18,11 @@ this package stays byte-identical on all five targets.
 ## Using the package
 
 ```emo
-require "math"
+import "math"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "math"` needs `"math" = "0.1.0"` in
+versioned like any other: `import "math"` needs `"math" = "0.1.0"` in
 the manifest's `deps` block.
 
 ## Constants

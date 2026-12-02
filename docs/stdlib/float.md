@@ -16,11 +16,11 @@ home to fix.
 ## Using the package
 
 ```emo
-require "float"
+import "float"
 ```
 
 The standard library ships with the compiler, but its packages are
-versioned like any other: `require "float"` needs `"float" = "0.1.0"`
+versioned like any other: `import "float"` needs `"float" = "0.1.0"`
 in the manifest's `deps` block.
 
 ## The surface

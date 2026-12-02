@@ -1577,8 +1577,8 @@ module Http_registry = struct
      after the status line, so the registry's error JSON reaches the host
      for [refused] to format. *)
   let versions_program =
-    {|require "http"
-require "json"
+    {|import "http"
+import "json"
 
 var headers = []
 if __token != "" {
@@ -1620,8 +1620,8 @@ case resp {
 |}
 
   let deps_program =
-    {|require "http"
-require "json"
+    {|import "http"
+import "json"
 
 var headers = []
 if __token != "" {
@@ -1673,7 +1673,7 @@ case resp {
      strings are byte strings (publish's upload test pins binary intactness
      through this channel), so the archive arrives verbatim. *)
   let download_program =
-    {|require "http"
+    {|import "http"
 
 var headers = []
 if __token != "" {
