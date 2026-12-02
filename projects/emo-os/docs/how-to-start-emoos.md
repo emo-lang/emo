@@ -98,10 +98,10 @@ byte-identical is the bar the tracker's tasks are held to.
 they are missing or stale, creates the disk when it is missing
 (`--fresh` trades the volume for a blank one), **feeds the proof
 chain's windows automatically** — the same beats the golden asserts —
-and boots to the shell; the terminal becomes the REPL's console at
-the prompt, and the line's `desktop` command opens the desktop when
-it is wanted. `--hand` keeps the raw ride, and the raw steps follow
-for anyone driving by hand.
+and boots to the shell; the terminal becomes the shell's console at
+the prompt, with the desktop already dressed beside it. `--hand`
+keeps the raw ride, and the raw steps follow for anyone driving by
+hand.
 
 The disk is a raw 4 MiB image. The filesystem formats a blank one at
 its first mount and keeps its files across boots, so create it once

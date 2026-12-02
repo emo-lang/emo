@@ -7,10 +7,10 @@ cd "$(dirname "$0")"
 # it the terminal — the hand-driven boot of
 # docs/how-to-start-emoos.md in one command. run.sh is the golden smoke
 # that asserts the serial chain; this one asserts nothing and drives.
-# The boot ends at the shell, not at the desktop: the ride feeds the
-# proof chain's windows, the banner and the prompt arrive, and the
-# terminal is the REPL's console — the line's `desktop` word opens the
-# desktop whenever it is wanted. The display leg (T8.8): the machine's
+# The boot ends at the shell with the desktop dressed beside it: the
+# ride feeds the proof chain's windows, the banner and the prompt
+# arrive, and the terminal is the shell's console. The display leg
+# (T8.8): the machine's
 # screen is a cocoa window — the same virtio-gpu and 1920x1080
 # baseline the golden asserts through the monitor's screendump, here
 # shown live — while the serial console stays the terminal
@@ -260,9 +260,8 @@ if [ "$hand" = yes ]; then
 fi
 
 echo 'EmoOS: the machine'"'"'s screen is the window that opens; the boot drives itself to' >&2
-echo '  the shell — the proof chain'"'"'s windows are fed automatically. At the prompt' >&2
-echo '  this terminal is the REPL'"'"'s console: type `desktop` to open the desktop,' >&2
-echo '  poweroff ends the machine, Ctrl-A X kills QEMU.' >&2
+echo '  the shell — the proof chain'"'"'s windows are fed automatically, the desktop' >&2
+echo '  dresses beside the prompt, poweroff ends the machine, Ctrl-A X kills QEMU.' >&2
 
 # The serial rides a FIFO so the ride's feeder and, after the prompt,
 # the terminal relay both write it; the serial's bytes land in
@@ -368,12 +367,9 @@ ride() {
       ride_wait 'dash ok'
     else
       if [ "$EMO_SHELL" = 1 ]; then
-        ride_wait 'emosh>' || return 1
-        # The desktop era at boot (T18.4): the shell's own word flies
-        # the release, the held pass dresses, the terminal stays the
-        # shell's. The icons' line the dressing's tell on the wire.
-        ride_type 'desktop
-'
+        # The desktop era at boot (T18.4): the pass dresses beside the
+        # shell's prompt the moment the spawn lands — no word asks it.
+        # The icons' line the dressing's tell on the wire.
         ride_wait 'desktop icons' || return 1
       else
         ride_wait 'emo-os>'
@@ -393,7 +389,7 @@ if ride; then
     else
       if [ "$EMO_SHELL" = 1 ]; then
         echo 'EmoOS: emosh is up — this terminal is its console now,' >&2
-        echo '  and the desktop dresses beside it (`desktop` opens it).' >&2
+        echo '  and the desktop dresses beside it.' >&2
         echo '  Ctrl-A X ends the machine.' >&2
       else
         echo 'EmoOS: the shell is up — this terminal is the REPL'"'"'s console now.' >&2

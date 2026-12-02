@@ -468,16 +468,10 @@ const exit_ring_seats = 8
 const exit_ring_seat = 16
 const ev_exit = 0x4558
 
-// The desktop era's release (T18.4): the held desktop pass reads the
-// merged stream for this one word — type 0x4552 ("ER", the machine
-// types' own family beside "EM" and "EX"), the dress signal the era's
-// door flies. The verb's one-shot cell sits on the handoff page's free
-// stretch past the exits' table; the serial cell beside it is the
-// lane's sticky hand-over (the terminal the shell's from the door's
-// first flight on), the parked verb-2 read the derived half between
-// the shell's bytes.
-const ev_release = 0x4552
-const desk_release_cell = koff + 0x87002510
+// The serial lane's sticky hand-over (T18.4): the terminal the shell's
+// from the boot's door flight on — the merged stream's judgment skips
+// the 0x454D heads while the cell sits, the bytes waiting in the UART
+// ring for the shell's own read.
 const input_serial_cell = koff + 0x87002518
 
 // Whether the shell lane holds a read (T18.4): a parked verb-2 word
@@ -2670,19 +2664,6 @@ def input_hold_serve(dev Int64, q Int64) Void {
               gate_reply(caller_of(w), input_byte())
             }
           } else {
-          // The release before the deaths (T18.4): the shell's door
-          // flew while this reader held — the dress signal is its
-          // alone, the era painted the moment the loop top judges.
-          var rel = 0
-          if peek64(desk_release_cell) != 0 {
-            poke64(desk_release_cell, 0)
-            rel = (ev_release << 48) | 1
-          }
-          if rel != 0 {
-            var w = peek64(seat + 8)
-            poke64(seat, 0)
-            gate_reply(caller_of(w), rel)
-          } else {
             var e = exit_event_take(pid)
             if e >= 0 {
               var w = peek64(seat + 8)
@@ -2708,8 +2689,7 @@ def input_hold_serve(dev Int64, q Int64) Void {
                 }
               }
             }
-          }
-          }
+            }
           }
         }
       }
@@ -2736,17 +2716,7 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
   // swallows it.
   var served = false
   while !served {
-    // The release first (T18.4): the shell's `desktop` door flew the
-    // cell while this serve was parked on the device world — the
-    // route's post woke it — and the dress signal outranks whatever
-    // the stream holds, the held desktop painting the era the moment
-    // its reader's next judgment runs.
-    if peek64(desk_release_cell) != 0 {
-      poke64(desk_release_cell, 0)
-      gate_reply(caller_of(w), (ev_release << 48) | 1)
-      served = true
-    } else {
-      var ex = exit_event_take(caller_of(w))
+    var ex = exit_event_take(caller_of(w))
       if ex >= 0 {
         gate_reply(caller_of(w), ex)
         served = true
@@ -2798,7 +2768,6 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
         }
       }
     }
-    }
   }
   return 0
 }
@@ -2836,17 +2805,11 @@ def input_parked(w Int64, dev Int64, q Int64) Void {
         // pass, nothing to answer
       } else {
       if op == 66 {
-        // desk_release (T18.4): the desktop era's door — the boot's
-        // shell stage flies it the moment the spawn lands (the root's
-        // own raw ecall), emosh's `desktop` word flies it again by
-        // hand. The one-shot cell is the held desktop pass's dress
-        // signal, the loop top's judgment (or the parked serve's own
-        // wake — the post woke it) hands the release event to the
-        // verb-12 reader that asks next. The serial cell rides sticky:
-        // the terminal is the shell's for its life, the merged
-        // stream's 0x454D heads skipped from here on. The answer flies
-        // now: the caller's next act costs it nothing.
-        poke64(desk_release_cell, 1)
+        // the serial lane's hand-over (T18.4): the boot's shell stage
+        // flies it the moment the spawn lands (the root's own raw
+        // ecall) — the terminal is the shell's for its life, the
+        // merged stream's 0x454D heads skipped from here on. The
+        // answer flies now: the caller's next act costs it nothing.
         poke64(input_serial_cell, 1)
         gate_reply(caller_of(w), 0)
       } else {
