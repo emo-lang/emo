@@ -5167,6 +5167,7 @@ def shell_mode() Void {
 // names `desktop` (shell_mode above): its texts are poked and its
 // banner and prompt are on the console, so this body paints the era
 // and takes the stream.
+
 def desktop() Void {
   // The era opens at the boot's own hand (T18.4): the shell stage
   // spawns emosh and runs this pass straight — the desktop paints
@@ -5360,7 +5361,14 @@ def desktop() Void {
         }
       }
     }
-    const ev = syscall.input_read()
+    // The era's events, drained source by source — the exits' ring,
+    // the chord's cell, the pointer's ring: the cells the root's own
+    // identity alias maps, the same words the merged stream served.
+    // The merged ask (input_read) parks behind the shell's byte lane —
+    // T18.4's guard holds the service's judgment for the shell's
+    // read's life, and this era asks nothing of the service.
+    const ev = ecall(67, 0, 0, 0, 0, 0, 0)
+    if ev > 0 {
     const t = ev_type(ev)
     // The death's word (emo-desktop A12.1): type 0x4558, the child's
     // pid in the code, its exit code in the value. A slot's pid ends
@@ -5589,4 +5597,5 @@ def desktop() Void {
       }
     }
   }
+}
 }

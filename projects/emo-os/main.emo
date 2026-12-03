@@ -384,6 +384,15 @@ const screen_pending_cell = koff + 0x870029e0
 // past the staging area and the screen's pending cell.
 const input_svc_cell = koff + 0x870029e8
 const input_irq_cell = koff + 0x870029f0
+// The verb-12 asks' stash (the gate drops the ask here on the way to
+// the route): the input service's guard serves it per wake, the ask's
+// judgment no longer queued behind the shell's byte seat.
+const input_stash_cell = koff + 0x87002510
+// The verb-12 asks' stash (the desk_release cell's old seat, the
+// removal freed): the gate drops the ask here on its way to the
+// route, and the input service's guard — the shell lane's own spin —
+// serves it per wake, the ask's judgment no longer queued behind the
+// shell's byte seat.
 
 // The pointer's cells (T8.11, emo-desktop A8.2): the pointer driver's
 // half of the merged stream and of the cursor plane. The ring the
@@ -2722,6 +2731,8 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
         served = true
       } else {
       var ty = input_peek_type(dev, q)
+      if ty >= 0 {
+      }
       if ty < 0 {
         device_wait()
         if input_peek_type(dev, q) < 0 {
@@ -2776,6 +2787,20 @@ def input_parked(w Int64, dev Int64, q Int64) Void {
   var op = op_of(w)
   if op == 12 {
     var pid = caller_of(w)
+    // The dead reader's events are nobody's (emo-desktop A12.1's own
+    // dead-cell check beside the walk's): a pass the fault killed
+    // leaves its verb-12 word in the mailbox, and the merged stream's
+    // head — the pointer's events, the dead pass's own focus — would
+    // serve to a slot whose state is done, the reply's loud end. The
+    // head is taken and dropped, the slot's done state the drop's.
+    if peek64(comp_dead_cells + (pid * 8)) != 0 {
+      var ty = input_peek_type(dev, q)
+      if ty >= 0 {
+        input_take_head(dev, q, ty)
+      }
+      // no reply: the dead pass's slot is done, and a gate_reply to a
+      // done slot is the reply's own loud end
+    } else {
     // the death's word first (emo-desktop A12.1): an exit event whose
     // parent names this reader is answered now, the read never parked
     var e = exit_event_take(pid)
@@ -2786,6 +2811,7 @@ def input_parked(w Int64, dev Int64, q Int64) Void {
         println("input: the hold overflowed")
         halt()
       }
+    }
     }
   } else {
     if op == 2 {
@@ -2867,6 +2893,17 @@ def input_service(boss Pid) Void {
     while input_byte_lane_waiting() && peek64(in_cons) == peek64(in_prod) {
       device_wait()
       input_hold_serve(dev, q)
+      // The stash's ask, served the wake the gate's own route hands the
+      // guard — the desktop era's verb-12 word rides here, and its
+      // judgment is the era's input's whole life.
+      if peek64(input_stash_cell) != 0 {
+        var sw = peek64(input_stash_cell)
+        poke64(input_stash_cell, 0)
+        var sr = input_serve_read(sw, dev, q)
+        if sr == 2 {
+          device_wait()
+        }
+      }
     }
     receive {
       x then {
@@ -3038,6 +3075,8 @@ def pointer_service(boss Pid) Void {
   boss <- self_pid()
   while true {
     device_wait()
+    if eventq_pending(q) {
+    }
     pointer_drain(dev, q)
   }
 }

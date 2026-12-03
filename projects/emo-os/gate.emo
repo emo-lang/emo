@@ -218,6 +218,11 @@ def comp_slot_take() Int64 {
 // The input service's argument cell (T8.13): input_info's index — the
 // one word the enumeration verb stages, past the pointer's cells.
 const input_args = koff + 0x87002ef8
+// The verb-12 asks' stash: the gate drops the ask here on the way to
+// the route, the input service's guard serves it per wake (the shell
+// lane's guard spins the service's own judgment — the ask rides the
+// stash, never queued behind the shell's byte seat).
+const input_stash_cell = koff + 0x87002510
 
 // The surface roles (T8.13, emo-desktop A9.1 — the protocol's third
 // seam): the vocabulary win_role names a surface by. The gate bounds
@@ -984,6 +989,14 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // The desktop segment's first verb (T8.3): the next event of the
     // input service's merged stream — the serial's bytes first, then
     // the device's. No arguments; the ABI in docs/syscalls.md.
+    //
+    // The ask lands in the stash first: the input service's judgment
+    // sits behind the shell's byte lane (T18.4's guard — the shell's
+    // read holds a seat for its life in the desktop era, and a desktop
+    // that never types never feeds the lane), so the route's own post
+    // would starve behind it. The stash hands the ask to the service's
+    // own per-wake serve.
+    poke64(input_stash_cell, (12 << 32) | peek64(handoff_caller))
     return route_input_event
   }
   if n == 66 {
@@ -1107,11 +1120,22 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // never a constant of its own. The index is the enumeration's
     // shape; an index no device answers is the input service's reason
     // 4 (one pointer is the first answer, not the only shape).
+    //
+    // Answered here, from the pointer driver's own cells: routing the
+    // ask to the input service parks it behind the shell's byte lane
+    // (T18.4's guard — the shell's read waits for its byte for its
+    // life in the desktop era, and a guard's wake re-parks without
+    // ever reaching the receive), and the desktop's own pre-loop ask
+    // would starve inside it — the era never reaching its loop at
+    // all.
     if r0 < 0 {
       return -reason_argument
     }
-    poke64(input_args, r0)
-    return route_input_info
+    if r0 != 0 {
+      return 0 - 4
+    }
+    return (peek64(koff + 0x87002ed0) << 32)
+      | peek64(koff + 0x87002ed8)
   }
   if n == 19 {
     // win_parent(grant, parent) (T8.15, emo-desktop A9.3): the roles'

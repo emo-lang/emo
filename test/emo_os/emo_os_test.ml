@@ -330,7 +330,7 @@ let smoke_tests =
               ] );
             ( "../../projects/emo-ui",
               "emo/ui/0.1.0",
-              [ "package.emo"; "ui.emo"; "scene.emo"; "debug.emo" ] );
+              [ "package.emo"; "ui.emo"; "scene.emo"; "debug.emo"; "widgets.emo" ] );
             ( "../../projects/emo-desktop/fb",
               "emo/ui_fb/0.1.0",
               [
@@ -750,7 +750,7 @@ let gc_metal_tests =
               [ "package.emo"; "syscall.emo" ] );
             ( "../../projects/emo-ui",
               "emo/ui/0.1.0",
-              [ "package.emo"; "ui.emo"; "scene.emo"; "debug.emo" ] );
+              [ "package.emo"; "ui.emo"; "scene.emo"; "debug.emo"; "widgets.emo" ] );
             ( "../../projects/emo-desktop/fb",
               "emo/ui_fb/0.1.0",
               [
