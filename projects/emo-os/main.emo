@@ -347,6 +347,20 @@ const comp_paint_pad = comp_page + 3464
 const comp_dead_cells = comp_page + 600
 const comp_dead_pids = 256
 
+// The input service's dead bits (T18.4-followup): one cell per pid,
+// the process service's write — set at the death, cleared at the
+// spawn (the recycled pid's fresh life) — the durable truth the
+// input service's serves judge their askers by. The comp page's dead
+// cells are the reclaim's own notice: one shot, consumed by the next
+// composition, and a serve that judged a stale ask by them passes a
+// dead asker for alive forever after — the seat then eats every
+// stream head its verdict entitles, the reply's checked drop
+// swallowing the event whole. The row's free stretch sits past the
+// exits' table, the stash and the serial cell, short of the input
+// argument's cell.
+const input_dead_row = koff + 0x87002520
+const input_dead_bound = 256
+
 
 // The filesystem's pages (T7.2, docs/fs.md): the service's pid cell
 // the gate routes by — cleared by the death notice the moment the
@@ -1039,9 +1053,14 @@ def process_serve_gate(w Int64) Void {
               // the parent's own cell (emo-desktop A12.1, EmoOS
               // T8.19): the spawner's pid, one write per pid ever —
               // the dead-owners' discipline, the exit event's reader
-              // named at the birth
+              // named at the birth. The dead bit's clear rides it:
+              // the recycled pid's fresh life, the input service's
+              // serves never judging it by a predecessor's death.
               if child < parent_bound {
                 poke64(parent_for + (child * 8), caller_of(w))
+              }
+              if child < input_dead_bound {
+                poke64(input_dead_row + (child * 8), 0)
               }
               gate_reply(caller_of(w), child)
             }
@@ -1422,6 +1441,13 @@ def process_serve_gate(w Int64) Void {
           // service's kick the wake: a held read of the parent's is
           // judged the next pass, a serve-parked one wakes to find
           // the event at its loop's top — gate_post wakes both parks.
+          // The dead bit rides first (T18.4-followup): the row cell
+          // set inside the death's own processing, the input service's
+          // serves reaping this pid's stale asks the next pass — the
+          // durable write the comp page's one-shot cell can never be.
+          if pid < input_dead_bound {
+            poke64(input_dead_row + (pid * 8), 1)
+          }
           if pid > 0 {
             if pid < parent_bound {
               var parent = peek64(parent_for + (pid * 8))
@@ -2659,7 +2685,7 @@ def input_hold_serve(dev Int64, q Int64) Void {
       var seat = input_hold + (i * input_hold_seat)
       var pid = peek64(seat)
       if pid != 0 {
-        if peek64(comp_dead_cells + (pid * 8)) != 0 {
+        if peek64(input_dead_row + (pid * 8)) != 0 {
           poke64(seat, 0)
         } else {
           // The lanes split by the seat's own word (T18.4): a verb-2
@@ -2670,14 +2696,14 @@ def input_hold_serve(dev Int64, q Int64) Void {
             if peek64(in_cons) != peek64(in_prod) {
               var w = peek64(seat + 8)
               poke64(seat, 0)
-              gate_reply(caller_of(w), input_byte())
+              gate_reply_waiting(caller_of(w), input_byte())
             }
           } else {
             var e = exit_event_take(pid)
             if e >= 0 {
               var w = peek64(seat + 8)
               poke64(seat, 0)
-              gate_reply(caller_of(w), e)
+              gate_reply_waiting(caller_of(w), e)
             } else {
             // the shortcut before the focus's judgment (T16.1): the
             // panel's owner hears the chord whatever the focus names —
@@ -2687,7 +2713,7 @@ def input_hold_serve(dev Int64, q Int64) Void {
             if sc != 0 {
               var w = peek64(seat + 8)
               poke64(seat, 0)
-              gate_reply(caller_of(w), sc)
+              gate_reply_waiting(caller_of(w), sc)
             } else {
               if input_entitled_for(pid, input_peek_type(dev, q)) {
                   var w = peek64(seat + 8)
@@ -2725,9 +2751,19 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
   // swallows it.
   var served = false
   while !served {
+    // The asker's death between the park and the wake (T18.4-followup,
+    // the dead-row check): a serve parked on the device world can wake
+    // to an asker the death reaped — the reply would land on a slot
+    // whose state is done, the checked reply's own drop. The word dies
+    // here and the stream's head stays: the head is the merge's shared
+    // next event, the next reader's to judge, never the dead asker's
+    // to eat.
+    if peek64(input_dead_row + (caller_of(w) * 8)) != 0 {
+      return 0
+    }
     var ex = exit_event_take(caller_of(w))
       if ex >= 0 {
-        gate_reply(caller_of(w), ex)
+        gate_reply_waiting(caller_of(w), ex)
         served = true
       } else {
       var ty = input_peek_type(dev, q)
@@ -2756,6 +2792,10 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
         if ch >= 0 {
           input_take_head(dev, q, ty)
           poke64(input_shortcut_cell, (ev_shortcut << 48) | ch)
+          // The chord's wake: the era's poll parks on the device world
+          // empty-handed — the cell is its news, and a line that woke
+          // the service woke nothing else once the serves re-parked.
+          device_wake()
           if !input_hold_put(caller_of(w), w) {
             println("input: the hold overflowed")
             halt()
@@ -2773,7 +2813,7 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
             input_take_head(dev, q, ty)
           } else {
             var e = input_take_head(dev, q, ty)
-            gate_reply(caller_of(w), e)
+            gate_reply_waiting(caller_of(w), e)
             served = true
           }
         }
@@ -2785,33 +2825,25 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
 
 def input_parked(w Int64, dev Int64, q Int64) Void {
   var op = op_of(w)
+  var pid = caller_of(w)
+  // The dead asker's word is nobody's (the dead-row check,
+  // T18.4-followup): a pass the death reaped leaves its asks in the
+  // mailbox, and a reply to a slot whose state is done is the
+  // checked reply's own drop. The word is consumed and dropped — no
+  // reply, and the stream's head the next reader's.
+  if peek64(input_dead_row + (pid * 8)) != 0 {
+  } else {
   if op == 12 {
-    var pid = caller_of(w)
-    // The dead reader's events are nobody's (emo-desktop A12.1's own
-    // dead-cell check beside the walk's): a pass the fault killed
-    // leaves its verb-12 word in the mailbox, and the merged stream's
-    // head — the pointer's events, the dead pass's own focus — would
-    // serve to a slot whose state is done, the reply's loud end. The
-    // head is taken and dropped, the slot's done state the drop's.
-    if peek64(comp_dead_cells + (pid * 8)) != 0 {
-      var ty = input_peek_type(dev, q)
-      if ty >= 0 {
-        input_take_head(dev, q, ty)
-      }
-      // no reply: the dead pass's slot is done, and a gate_reply to a
-      // done slot is the reply's own loud end
-    } else {
     // the death's word first (emo-desktop A12.1): an exit event whose
     // parent names this reader is answered now, the read never parked
     var e = exit_event_take(pid)
     if e >= 0 {
-      gate_reply(caller_of(w), e)
+      gate_reply_waiting(caller_of(w), e)
     } else {
       if !input_hold_put(pid, w) {
         println("input: the hold overflowed")
         halt()
       }
-    }
     }
   } else {
     if op == 2 {
@@ -2853,6 +2885,7 @@ def input_parked(w Int64, dev Int64, q Int64) Void {
       }
       }
     }
+  }
   }
 }
 
@@ -2899,9 +2932,16 @@ def input_service(boss Pid) Void {
       if peek64(input_stash_cell) != 0 {
         var sw = peek64(input_stash_cell)
         poke64(input_stash_cell, 0)
-        var sr = input_serve_read(sw, dev, q)
-        if sr == 2 {
-          device_wait()
+        // The dead asker's word is nobody's (the dead-row check, the
+        // hold's and the parked dispatch's shape): a pass the death
+        // reaped leaves its stashed ask behind, and the serve's reply
+        // would land on a slot whose state is done — the checked
+        // reply's own drop. The word is consumed and dropped.
+        if peek64(input_dead_row + (caller_of(sw) * 8)) == 0 {
+          var sr = input_serve_read(sw, dev, q)
+          if sr == 2 {
+            device_wait()
+          }
         }
       }
     }
@@ -4679,7 +4719,7 @@ def comp_cb_reply() Void {
   var n = peek64(comp_cb_count)
   var i = 0
   while i < n {
-    gate_reply(peek64(comp_cb_cells + (i * 8)), 0)
+    gate_reply_waiting(peek64(comp_cb_cells + (i * 8)), 0)
     i = i + 1
   }
   poke64(comp_cb_count, 0)

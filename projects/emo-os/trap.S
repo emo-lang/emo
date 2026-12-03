@@ -752,9 +752,17 @@ emo_os_trap_trampoline:
 .Lroute_desktop:
     li t3, 66
     beq t6, t3, .Lroute_input # op 66, desk_release (T18.4): the shell's
-                              # `desktop` door — the input service's
-                              # judgment flies the held pass its dress
-                              # signal
+                              #   `desktop` door — the input service's
+                              #   judgment flies the held pass its dress
+                              #   signal
+    li t3, 67
+    beq t6, t3, .Lroute_era_park # op 67, the era's poll (T18.4-
+                                 #   followup): the drain came up empty —
+                                 #   the caller parks on the device world
+                                 #   with the ecall standing, the input
+                                 #   lines' broadcast, the deaths' own
+                                 #   wake and the tick's re-issue all
+                                 #   re-running the verb at its own pc
     li t3, 18
     beq t6, t3, .Lroute_input # op 18, input_info: the input service's
                               # (T8.13 — the route's op, not the verb's
@@ -843,6 +851,25 @@ emo_os_trap_trampoline:
     ld t4, 152(t3)
     addi t4, t4, 4           # the ecall is consumed
     sd t4, 152(t3)
+    j emo_sched_pick
+.Lroute_era_park:
+    # The era poll's park (T18.4-followup): the drain ran and every
+    # source came up empty — the answer is nothing yet. The caller
+    # parks on the device world (state 4, the wake the input lines'
+    # broadcast and the deaths' own wake both carry) and the ecall
+    # STANDS — no sepc advance, the resume landing on the verb itself:
+    # the poll re-runs from its own ecall, the drain its own retry,
+    # until a source holds an event for the answer to ride home in.
+    la t0, emo_cur_slot
+    ld t0, 0(t0)             # the caller's slot
+    la t1, emo_os_trap_frame
+    ld t1, 0(t1)             # the frame's base (T6.3)
+    addi t1, t1, 336         # the frame's switch-section base — the tick's
+    sd t1, 0(t0)             # own preempt passes the same shape
+    ld t2, emo_trap_resume_hook
+    sd t2, 0(t1)             # the resume is the trap resume
+    li t3, 4
+    sd t3, 16(t0)            # state 4: device-wait
     j emo_sched_pick
 .Lroute_exit:
     # The death route: the request reaches the process service exactly
