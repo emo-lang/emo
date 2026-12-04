@@ -1618,6 +1618,9 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
                 (Printf.sprintf "emo_str_length(emo_str_of(%s))" recv)
           | "split", [ sep ] ->
               Printf.sprintf "emo_cell_split(%s, %s)" recv (as_dyn env sep)
+          | "replace", [ needle; replacement ] ->
+              Printf.sprintf "emo_cell_replace(%s, %s, %s)" recv
+                (as_dyn env needle) (as_dyn env replacement)
           | "chars", [] -> Printf.sprintf "emo_cell_chars(%s)" recv
           | _ -> refuse (Printf.sprintf "the String method `%s`" name))
       | _, _

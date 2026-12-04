@@ -598,6 +598,12 @@ emo_value emo_cell_split(emo_value s, emo_value sep) {
   return emo_autorelease(out);
 }
 
+emo_value emo_cell_replace(emo_value s, emo_value needle,
+                           emo_value replacement) {
+  return emo_autorelease(emo_box_str(emo_str_replace(
+      emo_str_of(s), emo_str_of(needle), emo_str_of(replacement))));
+}
+
 /* The to_string surface over a dynamic value: the rendered bytes copy
    into a cell, and the memstream transient dies here. */
 emo_value emo_to_string_cell(emo_value v) {
@@ -5309,6 +5315,38 @@ emo_value emo_str_split(emo_str s, emo_str sep) {
   return emo_array_new(count, elems);
 }
 
+/* Every occurrence of the needle swapped for the replacement — left to
+   right, never overlapping, the replacement never rescanned — the c
+   runtime's split rule rejoined. An empty needle raises the
+   interpreter's message. The bytes come off the arena; the caller
+   boxes them. */
+emo_str emo_str_replace(emo_str s, emo_str needle, emo_str with) {
+  if (needle.len == 0) emo_fatal("the needle must not be empty");
+  int64_t hits = 0;
+  for (int64_t i = 0; i + needle.len <= s.len;)
+    if (memcmp(s.bytes + i, needle.bytes, (size_t)needle.len) == 0) {
+      hits++;
+      i += needle.len;
+    } else
+      i++;
+  int64_t grow = with.len - needle.len; /* per hit; may shrink */
+  if (grow > 0 && hits > (INT64_MAX - s.len) / grow)
+    abort(); /* length overflow */
+  char *p = emo_alloc((size_t)(s.len + hits * grow));
+  int64_t i = 0, o = 0;
+  while (i < s.len) {
+    if (i + needle.len <= s.len &&
+        memcmp(s.bytes + i, needle.bytes, (size_t)needle.len) == 0) {
+      memcpy(p + o, with.bytes, (size_t)with.len);
+      o += with.len;
+      i += needle.len;
+    } else
+      p[o++] = s.bytes[i++];
+  }
+  emo_str out = {s.len + hits * grow, p};
+  return out;
+}
+
 EMO_NORETURN int64_t emo_unsupported(const char *what) {
   fprintf(stderr,
           "uncaught exception: %s is not supported on this target yet\n",
@@ -6091,6 +6129,12 @@ static emo_value emo_bm_split(emo_value recv, const emo_value *args) {
   return emo_str_split(emo_str_of(recv), emo_str_of(args[0]));
 }
 
+static emo_value emo_bm_string_replace(emo_value recv,
+                                       const emo_value *args) {
+  return emo_box_str(emo_str_replace(emo_str_of(recv), emo_str_of(args[0]),
+                                     emo_str_of(args[1])));
+}
+
 static emo_value emo_bm_chars(emo_value recv, const emo_value *args) {
   (void)args;
   return emo_cell_chars(recv);
@@ -6367,6 +6411,7 @@ static const emo_builtin_method emo_builtin_methods[] = {
     {"trim", 0, emo_bm_trim},
     {"to_int64", 0, emo_bm_to_int64},
     {"split", 1, emo_bm_split},
+    {"replace", 2, emo_bm_string_replace},
     {"chars", 0, emo_bm_chars},
     {"read_line", 0, emo_bm_read_line},
     {"read_exactly", 1, emo_bm_read_exactly},

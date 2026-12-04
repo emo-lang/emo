@@ -4033,6 +4033,18 @@ and check_method_call ctx env span recv mname args : t =
                 (Printf.sprintf "`starts_with` expects 1 argument, got %d"
                    (List.length arg_values));
               Bool)
+      | String, "replace" -> (
+          match arg_values with
+          | [ (None, String); (None, String) ] -> String
+          | [ _; _ ] ->
+              report ctx span "E4004"
+                "`replace` expects (needle String, replacement String)";
+              String
+          | _ ->
+              report ctx span "E4009"
+                (Printf.sprintf "`replace` expects 2 arguments, got %d"
+                   (List.length arg_values));
+              String)
       | String, "to_int64" -> builtin0 Int64
       | ArrayType elem, "append" -> (
           match arg_values with

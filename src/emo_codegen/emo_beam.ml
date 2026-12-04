@@ -149,6 +149,7 @@ let unguarded_builtin_arms =
     ("lower", 0);
     ("upper", 0);
     ("split", 1);
+    ("replace", 2);
     ("chars", 0);
     ("append", 1);
     ("sort", 0);
@@ -1054,6 +1055,9 @@ and builtin_method_call env self_ name args =
       | "split", [ sep ] ->
           put env "apply 'emo_str_split'/2 ";
           args_list env [ self_; sep ]
+      | "replace", [ needle; replacement ] ->
+          put env "apply 'emo_str_replace'/3 ";
+          args_list env [ self_; needle; replacement ]
       | "chars", [] ->
           put env "apply 'emo_str_chars'/1 ";
           args_list env [ self_ ]
@@ -2651,6 +2655,7 @@ let op_refusal_source : string =
         Printf.sprintf "\t  <{'emo_bad_utf8', _b}> when 'true' -> _b";
         Printf.sprintf "\t  <{'emo_bad_int64', _b}> when 'true' -> _b";
         Printf.sprintf "\t  <{'emo_empty_sep', _b}> when 'true' -> _b";
+        Printf.sprintf "\t  <{'emo_empty_needle', _b}> when 'true' -> _b";
         Printf.sprintf "\t  <{'emo_no_key', _b}> when 'true' -> _b";
         "\t  <_other> when 'true' ->";
         "\t      call 'erlang':'iolist_to_binary'";
@@ -3953,6 +3958,20 @@ let rt_source =
 		<'nomatch'> when 'true' -> call 'erlang':'-'(0, 1)
 		<{_pos, _mlen}> when 'true' -> _pos
 	      end
+	end
+
+%% replace: every occurrence of the needle swapped for the replacement,
+%%   left to right and never overlapping; an empty needle is the named
+%%   failure.
+'emo_str_replace'/3 =
+    fun (_s, _n, _w) ->
+	case call 'erlang':'byte_size'(_n) of
+	  <0> when 'true' ->
+	      call 'erlang':'error'
+		({'emo_empty_needle',
+		  call 'erlang':'list_to_binary'("the needle must not be empty")})
+	  <_nlen> when 'true' ->
+	      call 'binary':'replace'(_s, _n, _w, ['global'])
 	end
 
 'emo_trim_space'/1 =

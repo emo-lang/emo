@@ -3014,6 +3014,27 @@ module Emo_runtime = struct
         match List.hd args with
         | Emo_eval.String prefix -> Emo_eval.Bool (String.starts_with ~prefix s)
         | _ -> failwith "`starts_with` expects a String")
+    | Emo_eval.String s, "replace" -> (
+        match args with
+        | [ Emo_eval.String needle; Emo_eval.String replacement ]
+          when needle <> "" ->
+            let seplen = String.length needle in
+            let last = String.length s - seplen in
+            let rec find j =
+              if j > last then None
+              else if String.sub s j seplen = needle then Some j
+              else find (j + 1)
+            in
+            let rec go i acc =
+              match find i with
+              | Some j -> go (j + seplen) (String.sub s i (j - i) :: acc)
+              | None ->
+                  List.rev (String.sub s i (String.length s - i) :: acc)
+            in
+            Emo_eval.String (String.concat replacement (go 0 []))
+        | [ Emo_eval.String _; Emo_eval.String _ ] ->
+            failwith "the needle must not be empty"
+        | _ -> failwith "`replace` expects (needle String, replacement String)")
     | Emo_eval.String s, "to_int64" -> (
         none_expected ();
         let body =

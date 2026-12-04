@@ -541,7 +541,7 @@ let rt name =
   | "array_sort" -> if !wasi_mode then b + 122 else b + 106
   | "str_upper" -> if !wasi_mode then b + 123 else b + 107
   | "str_chars" -> if !wasi_mode then b + 124 else b + 108
-  (* the gradual operators' refusal rides last in both modes: the kind
+  (* the gradual operators' refusal rides late in both modes: the kind
      names, the binary sentence, the unary one *)
   | "type_name" -> if !wasi_mode then b + 125 else b + 109
   | "op_mismatch" -> if !wasi_mode then b + 126 else b + 110
@@ -550,6 +550,8 @@ let rt name =
   | "not_checked" -> if !wasi_mode then b + 129 else b + 113
   | "and_checked" -> if !wasi_mode then b + 130 else b + 114
   | "or_checked" -> if !wasi_mode then b + 131 else b + 115
+  (* the String replace rides after the refusal, last in both modes *)
+  | "str_replace" -> if !wasi_mode then b + 132 else b + 116
   | _ -> failwith ("wasm: bad runtime function: " ^ name)
 
 (* imports, then the runtime funcs above (the numeric core, the
@@ -568,8 +570,9 @@ let rt name =
    the argv array, the entropy fill, the directory-entry scan — and the
    Array sort's compare and merge pair after those in both modes, and
    the gradual operators' refusal after the pair: the kind names, the
-   two sentences, the missing-member one. *)
-let runtime_count () = !import_base + if !wasi_mode then 132 else 116
+   two sentences, the missing-member one — and the String replace after
+   the refusal. *)
+let runtime_count () = !import_base + if !wasi_mode then 133 else 117
 
 (* ---- Lowering state ---- *)
 
@@ -655,6 +658,7 @@ let unguarded_builtin_arms =
     ("lower", 0);
     ("upper", 0);
     ("split", 1);
+    ("replace", 2);
     ("chars", 0);
     ("append", 1);
     ("read", 0);
@@ -2936,6 +2940,11 @@ and builtin_method_call env self_ name args =
       expr env self_;
       expr env sep;
       e env (W.Call (rt "str_split"))
+  | "replace", [ needle; replacement ] ->
+      expr env self_;
+      expr env needle;
+      expr env replacement;
+      e env (W.Call (rt "str_replace"))
   | "chars", [] ->
       expr env self_;
       e env (W.Call (rt "str_chars"))
@@ -8529,6 +8538,219 @@ let rt_str_split () : W.func_type =
         ];
   }
 
+(* replace(recv, needle, with) -> $vstring: every occurrence of the
+   needle swapped for the replacement — left to right, never
+   overlapping, the replacement never rescanned — the c runtime's
+   emo_str_replace rule; an empty needle raises the interpreter's
+   message. One pass counts the hits, the answer is then allocated
+   whole and a second pass copies into it. The type is the three-anyref
+   one bytes_set declares. Locals: 3 src, 4 needle, 5 with, 6 total,
+   7 nlen, 8 wlen, 9 i, 10 hits, 11 out, 12 o, 13 k, 14 matched. *)
+let rt_str_replace () : W.func_type =
+  (* does the needle sit at the cursor i? matched ends 0 on a differing
+     byte; the scan's block is two labels out in both passes *)
+  let match_at () : W.instr list =
+    [
+      W.I32_const 1;
+      W.Local_set 14;
+      W.I32_const 0;
+      W.Local_set 13;
+      W.Block
+        ( W.Void,
+          [
+            W.Loop
+              ( W.Void,
+                [
+                  W.Local_get 13;
+                  W.Local_get 7;
+                  W.I32_ge;
+                  W.Br_if 1;
+                  W.Local_get 3;
+                  W.Local_get 9;
+                  W.Local_get 13;
+                  W.I32_add;
+                  W.Array_get_u t_bytes;
+                  W.Local_get 4;
+                  W.Local_get 13;
+                  W.Array_get_u t_bytes;
+                  W.I32_ne;
+                  W.If (W.Void, [ W.I32_const 0; W.Local_set 14; W.Br 2 ], []);
+                  W.Local_get 13;
+                  W.I32_const 1;
+                  W.I32_add;
+                  W.Local_set 13;
+                  W.Br 0;
+                ] );
+          ] );
+    ]
+  in
+  {
+    W.ftype_idx = t_bytes_set;
+    fparams = [ "s"; "needle"; "with" ];
+    flocals =
+      [ (3, W.RefNull t_bytes); (5, W.I32); (1, W.RefNull t_bytes); (3, W.I32) ];
+    fbody =
+      bytes_of 0 @ [ W.Local_set 3 ] @ bytes_of 1 @ [ W.Local_set 4 ]
+      @ bytes_of 2 @ [ W.Local_set 5 ]
+      @ [
+          W.Local_get 3;
+          W.Array_len t_bytes;
+          W.Local_set 6;
+          W.Local_get 4;
+          W.Array_len t_bytes;
+          W.Local_set 7;
+          W.Local_get 5;
+          W.Array_len t_bytes;
+          W.Local_set 8;
+          (* the needle must not be empty *)
+          W.Local_get 7;
+          W.I32_eqz;
+          W.If
+            ( W.Void,
+              bytes_const "the needle must not be empty"
+              @ [ W.Struct_new t_vstring; W.Call (rt "throw"); W.Unreachable ],
+              [] );
+          (* pass one: the hits *)
+          W.I32_const 0;
+          W.Local_set 9;
+          W.I32_const 0;
+          W.Local_set 10;
+          W.Block
+            ( W.Void,
+              [
+                W.Loop
+                  ( W.Void,
+                    [
+                      W.Local_get 9;
+                      W.Local_get 7;
+                      W.I32_add;
+                      W.Local_get 6;
+                      W.I32_gt;
+                      W.Br_if 1;
+                    ]
+                    @ match_at ()
+                    @ [
+                        W.If_else
+                          ( W.Void,
+                            [ W.Local_get 14 ],
+                            [
+                              W.Local_get 10;
+                              W.I32_const 1;
+                              W.I32_add;
+                              W.Local_set 10;
+                              W.Local_get 9;
+                              W.Local_get 7;
+                              W.I32_add;
+                              W.Local_set 9;
+                            ],
+                            [
+                              W.Local_get 9;
+                              W.I32_const 1;
+                              W.I32_add;
+                              W.Local_set 9;
+                            ] );
+                        W.Br 0;
+                      ] );
+              ] );
+          (* the answer, allocated whole: total + hits * (wlen - nlen) *)
+          W.Local_get 6;
+          W.Local_get 10;
+          W.Local_get 8;
+          W.Local_get 7;
+          W.I32_sub;
+          W.I32_mul;
+          W.I32_add;
+          W.Array_new_default t_bytes;
+          W.Local_set 11;
+          W.I32_const 0;
+          W.Local_set 9;
+          W.I32_const 0;
+          W.Local_set 12;
+          (* pass two: the copy *)
+          W.Block
+            ( W.Void,
+              [
+                W.Loop
+                  ( W.Void,
+                    [
+                      W.Local_get 9;
+                      W.Local_get 6;
+                      W.I32_ge;
+                      W.Br_if 1;
+                      (* a needle longer than what is left cannot match *)
+                      W.I32_const 0;
+                      W.Local_set 14;
+                      W.Local_get 6;
+                      W.Local_get 9;
+                      W.Local_get 7;
+                      W.I32_add;
+                      W.I32_ge;
+                      W.If (W.Void, match_at (), []);
+                      W.If_else
+                        ( W.Void,
+                          [ W.Local_get 14 ],
+                          [
+                            (* the replacement, then the scan resumes
+                               past the match *)
+                            W.I32_const 0;
+                            W.Local_set 13;
+                            W.Block
+                              ( W.Void,
+                                [
+                                  W.Loop
+                                    ( W.Void,
+                                      [
+                                        W.Local_get 13;
+                                        W.Local_get 8;
+                                        W.I32_ge;
+                                        W.Br_if 1;
+                                        W.Local_get 11;
+                                        W.Local_get 12;
+                                        W.Local_get 5;
+                                        W.Local_get 13;
+                                        W.Array_get_u t_bytes;
+                                        W.Array_set t_bytes;
+                                        W.Local_get 12;
+                                        W.I32_const 1;
+                                        W.I32_add;
+                                        W.Local_set 12;
+                                        W.Local_get 13;
+                                        W.I32_const 1;
+                                        W.I32_add;
+                                        W.Local_set 13;
+                                        W.Br 0;
+                                      ] );
+                                ] );
+                            W.Local_get 9;
+                            W.Local_get 7;
+                            W.I32_add;
+                            W.Local_set 9;
+                          ],
+                          [
+                            (* one byte through *)
+                            W.Local_get 11;
+                            W.Local_get 12;
+                            W.Local_get 3;
+                            W.Local_get 9;
+                            W.Array_get_u t_bytes;
+                            W.Array_set t_bytes;
+                            W.Local_get 12;
+                            W.I32_const 1;
+                            W.I32_add;
+                            W.Local_set 12;
+                            W.Local_get 9;
+                            W.I32_const 1;
+                            W.I32_add;
+                            W.Local_set 9;
+                          ] );
+                      W.Br 0;
+                    ] );
+              ] );
+          W.Local_get 11;
+          W.Struct_new t_vstring;
+        ];
+  }
+
 (* ---- The ArrayBuilder ----
 
    A doubling buffer: `$vbuilder` holds the backing array, the live
@@ -13424,6 +13646,8 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         rt_not_checked ~t_sig:t_bool_checked;
         rt_and_checked ~t_sig:t_bool_checked;
         rt_or_checked ~t_sig:t_bool_checked;
+        (* the String replace, after the refusal in both modes *)
+        rt_str_replace ();
       ]
     @ List.map snd lowered @ List.map snd class_funcs @ List.map snd hidden
   in

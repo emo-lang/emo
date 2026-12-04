@@ -3132,6 +3132,15 @@ and call_method_value env span base mname args =
       match eval_args () with
       | [ String prefix ] -> Bool (String.starts_with ~prefix s)
       | _ -> error span "E3007" "`starts_with` expects a String prefix")
+  | String s, "replace" -> (
+      match eval_args () with
+      | [ String needle; String replacement ] when needle <> "" ->
+          String (String.concat replacement (split_on_string needle s))
+      | [ String _; String _ ] ->
+          error span "E3007" "the needle must not be empty"
+      | _ ->
+          error span "E3007"
+            "`replace` expects (needle String, replacement String)")
   | String s, "to_int64" -> (
       match parse_decimal s with
       | Some n -> Int64 n
