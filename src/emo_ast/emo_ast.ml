@@ -77,6 +77,9 @@ and stmt_desc =
   | Binding of {
       mutable_ : bool; (* true = var, false = const *)
       pattern : pattern; (* the binding's target: a name, or a full pattern *)
+      annotation : type_decl option;
+      (* the optional type after the target — `const b ArrayBuilder[String] =
+         ...`; absent, the binding takes the initializer's type *)
       init : expr;
     }
   | Assign of {
@@ -170,10 +173,11 @@ and emo_group = {
   group_span : Emo_support.Span.t;
   group_name : string;
   group_defs : fun_def list;
-  group_consts : (Emo_support.Span.t * string * expr) list;
+  group_consts : (Emo_support.Span.t * string * type_decl option * expr) list;
 }
 (** An `emo` function group: a named, stateless namespace of defs and consts,
-    referenced as `Foo.hello()` / `Foo.version`. *)
+    referenced as `Foo.hello()` / `Foo.version`. A const carries its span, its
+    name, its optional type annotation, and its initializer. *)
 
 and fun_def = {
   def_span : Emo_support.Span.t;

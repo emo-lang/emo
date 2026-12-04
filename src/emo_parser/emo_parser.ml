@@ -826,13 +826,14 @@ and parse_stmt st =
       advance st |> ignore;
       let mutable_ = kw = Tok.Var in
       let pattern = binding_pattern st in
+      let annotation = binding_annotation st in
       expect_op st Tok.Assign "`=`" |> ignore;
       if at_eof st || newline_before st then
         error "E2002" (span st)
           "the binding's initializer must stay on the `=`'s line";
       let init = parse_expr st in
       end_statement st;
-      stmt start_span (Ast.Binding { mutable_; pattern; init })
+      stmt start_span (Ast.Binding { mutable_; pattern; annotation; init })
   | Tok.Keyword Tok.While ->
       advance st |> ignore;
       st.suppress_block_sugar <- true;
@@ -1280,6 +1281,7 @@ and parse_foreach st colon_tok =
                {
                  mutable_ = false;
                  pattern = element;
+                 annotation = None;
                  init = expr (Ast.Index (xs_ident, i_ident));
                });
         ]
@@ -1299,6 +1301,7 @@ and parse_foreach st colon_tok =
                         Ast.pattern_span = fresh_span ();
                         pattern_desc = Ast.Pattern_binding i_name;
                       };
+                    annotation = None;
                     init = int64_lit 0L;
                   });
            cond = expr (Ast.Binary (Ast.Lt, i_ident, length_call));
@@ -1322,6 +1325,7 @@ and parse_foreach st colon_tok =
                Ast.pattern_span = fresh_span ();
                pattern_desc = Ast.Pattern_binding xs_name;
              };
+           annotation = None;
            init = iterable;
          })
   in
@@ -1415,6 +1419,14 @@ and binding_pattern st =
       { Ast.pattern_span = name_span; pattern_desc = Ast.Pattern_binding name }
   | _ -> parse_pattern st
 
+(* A binding's optional type annotation: a type declaration standing
+   between the target and `=`, on the target's line — `const b
+   ArrayBuilder[String] = ...`, the way a parameter declares its type.
+   Absent, the binding takes its initializer's type. *)
+and binding_annotation st =
+  if (not (newline_before st)) && starts_type st then Some (parse_type_decl st)
+  else None
+
 (* The `for` header's first clause is exactly a `var` declaration — the
    loop's one binding, scoped to the header and the body. *)
 and parse_for_init st =
@@ -1423,6 +1435,7 @@ and parse_for_init st =
   | Tok.Keyword Tok.Var ->
       advance st |> ignore;
       let name, name_span = parse_binding_name st in
+      let annotation = binding_annotation st in
       expect_op st Tok.Assign "`=`" |> ignore;
       if at_eof st || newline_before st then
         error "E2002" (span st)
@@ -1437,6 +1450,7 @@ and parse_for_init st =
                  Ast.pattern_span = name_span;
                  pattern_desc = Ast.Pattern_binding name;
                };
+             annotation;
              init;
            })
   | Tok.Keyword Tok.Const ->
@@ -2006,12 +2020,13 @@ and parse_emo_group st =
                {
                  mutable_ = false;
                  pattern = { pattern_desc = Ast.Pattern_binding name; _ };
+                 annotation;
                  init;
                  _;
                };
            _;
           } ->
-              consts := (const_tok, name, init) :: !consts
+              consts := (const_tok, name, annotation, init) :: !consts
           | { Ast.stmt_desc = Ast.Binding _; _ } ->
               error "E2001" const_tok "a group's `const` binds a plain name"
           | _ ->

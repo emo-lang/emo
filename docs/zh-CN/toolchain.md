@@ -156,6 +156,26 @@ $ emo docs type-system
 `devtools/check-docs-data.sh`)会把二进制输出的每一页与对应的文件逐字节
 比较，所以生成器或读取端漏掉的页面会直接报错，而不是悄悄少一个主题。
 
+## 语言的核心结构
+
+`emo lang` 输出 `docs/lang/` 下的核心结构页——每种结构一页：`Array`、
+`ArrayBuilder`、`Atomic`、`Box`、`Bytes`、`List`、`Map` 与 `Tuple`，写的是
+接口、什么会被拒绝，以及跨进程时的行为：
+
+```console
+$ emo lang                 # 列出二进制携带的页面
+$ emo lang ArrayBuilder    # 按结构名输出一页
+$ emo lang array_builder   # 同一页，按文件名
+```
+
+页面与 `emo docs` 一样按原样输出为 Markdown，随二进制携带的方式也相同：
+构建时由 `devtools/gen-lang-data.sh` 从 `docs/lang/*.md` 生成
+`(名字, 文件名, Markdown)` 数据模块——一页的名字是它的第一个标题。每一页的
+每个 `run` 块都是导览检查器会编译并运行的程序(`just lang-tour`)，
+`docs/zh-CN/lang/` 下的中文镜像携带逐字节相同的代码块。`just lang-check`
+(或 `devtools/check-lang-data.sh`)会把二进制输出的每一页与对应的文件逐字节
+比较。
+
 ## 参考
 
 - [`docs/toolchain-distribution.md`](toolchain-distribution.md) ——

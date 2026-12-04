@@ -1446,7 +1446,7 @@ let lower (input : input) : program =
                     (S_func { mangled; params }))
                 g.Ast.group_defs;
               List.iter
-                (fun (_, cname, _) ->
+                (fun (_, cname, _, _) ->
                   let mangled =
                     mangle m.mpath (g.Ast.group_name ^ "__" ^ cname)
                   in
@@ -1727,7 +1727,7 @@ let lower (input : input) : program =
                     :: !funcs)
                 g.Ast.group_defs;
               List.iter
-                (fun (_, cname, cexpr) ->
+                (fun (_, cname, _, cexpr) ->
                   let body : Ast.stmt =
                     {
                       stmt_span = item.Ast.item_span;

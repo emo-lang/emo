@@ -17,7 +17,7 @@ version = "0.7.0"
 # at the published grammar repo (or the Emo monorepo plus a `path` entry).
 [grammars.emo]
 repository = "file:///Users/daqing/mzevo/open-source/emo-lang/emo/editors/zed/.grammar/emo.git"
-rev = "0643f760b36919c35dd00252c0873ea2265fbe1a"
+rev = "39a94b8d0e7086139965d80f31fe1c71df66d995"
 
 [language_servers.emo-lsp]
 languages = ["Emo"]

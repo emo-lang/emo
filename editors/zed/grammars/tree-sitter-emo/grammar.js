@@ -172,6 +172,7 @@ module.exports = grammar({
     for_binding: $ => seq(
       choice('const', 'var'),
       field('pattern', $.pattern),
+      optional(field('type', $.type)),
       '=',
       field('value', $._condition_expression),
     ),
@@ -207,6 +208,7 @@ module.exports = grammar({
     binding_statement: $ => seq(
       choice('const', 'var'),
       field('pattern', $.pattern),
+      optional(field('type', $.type)),
       '=',
       field('value', $._expression),
     ),
@@ -214,6 +216,7 @@ module.exports = grammar({
     const_binding: $ => seq(
       'const',
       field('pattern', $.pattern),
+      optional(field('type', $.type)),
       '=',
       field('value', $._expression),
     ),

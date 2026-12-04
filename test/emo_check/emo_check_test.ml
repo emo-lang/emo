@@ -2724,6 +2724,143 @@ println(Rep.new().length())|}
           (match hint with Some h -> h | None -> ""));
   ]
 
+(* ---- the binding's optional type annotation ---- *)
+
+let binding_type_tests =
+  [
+    tc "an annotation types the binding" (fun () ->
+        let diagnostics =
+          check
+            {|const b ArrayBuilder[String] = ArrayBuilder.new()
+b.push("a")
+b.push(1)|}
+        in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "an annotated empty array can sort" (fun () ->
+        let diagnostics =
+          check "const a Array[Int64] = []\nprintln(a.sort())"
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "an annotation the initializer breaks is the certain error" (fun () ->
+        let diagnostics = check {|const n Int64 = "forty-one"|} in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");
+        Alcotest.(check string) "span" "test.emo:1:9" (span_of diagnostics));
+    tc "an annotation names a real type" (fun () ->
+        let diagnostics = check "const n Nope = 1" in
+        Alcotest.(check bool) "E4005" true (has_code diagnostics "E4005"));
+    tc "a numeric width does not widen into an annotation" (fun () ->
+        let diagnostics = check "const ratio Float64 = 2" in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "a gradual initializer takes the annotation" (fun () ->
+        let diagnostics =
+          check
+            {|const mixed = [1, "two"]
+const n Int64 = mixed[0]
+const s String = mixed[1]
+println(n + 1)
+println(s.length())|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "an annotation checks every later assignment of a var" (fun () ->
+        let diagnostics = check "var n Int64 = 0\nn = \"zero\"" in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "the for header's var declares its type" (fun () ->
+        let diagnostics =
+          check "for var i Int64 = 0; i < 3; i = i + 1 {\n  i = \"x\"\n}"
+        in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "a destructuring binding declares a tuple type" (fun () ->
+        let diagnostics =
+          check
+            {|const (n, label) (Int64, String) = (7, "seven")
+println(n + 1)|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics);
+        let mismatch = check "const (n, label) (Int64, String) = (7, 7)" in
+        Alcotest.(check bool)
+          "the initializer must conform" true
+          (has_code mismatch "E4004"));
+    tc "a group's const declares its type" (fun () ->
+        let diagnostics =
+          check "emo Config {\n  const limit Int64 = \"many\"\n}"
+        in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "a bare container keeps the initializer's element type" (fun () ->
+        let box_mismatch =
+          check "const cell Box = Box.new(0)\ncell.replace(\"zero\")"
+        in
+        Alcotest.(check bool)
+          "the box's element" true
+          (has_code box_mismatch "E4004");
+        let array_mismatch =
+          check "const xs Array = [1, 2]\nxs.append(\"x\")"
+        in
+        Alcotest.(check bool)
+          "the array's element" true
+          (has_code array_mismatch "E4004"));
+    tc "a bare container stays open on a gradual initializer" (fun () ->
+        let diagnostics =
+          check
+            {|const items Array = [1, "two"]
+println(items[1])
+println(items.length())|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a bare container still names the kind" (fun () ->
+        let text = check "const xs Array = \"text\"" in
+        Alcotest.(check bool)
+          "a String is no Array" true (has_code text "E4004");
+        let box = check "const xs Array = Box.new(1)" in
+        Alcotest.(check bool) "a Box is no Array" true (has_code box "E4004"));
+    tc "Array takes the bare spelling in a parameter" (fun () ->
+        let diagnostics =
+          check
+            {|def show(xs Array) Int64 {
+  return xs.length()
+}
+
+println(show([1, "two"]))|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics);
+        let sorted =
+          check "def sorted(xs Array) Array {\n  return xs.sort()\n}"
+        in
+        Alcotest.(check bool)
+          "an open element type cannot sort" true (has_code sorted "E4004"));
+    tc "Block keeps the initializer's own type" (fun () ->
+        let diagnostics =
+          check
+            {|const double Block = -> (n Int64) { return n * 2 }
+println(double("x"))|}
+        in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "a class annotation keeps the class's members" (fun () ->
+        let diagnostics =
+          check
+            {|class User {
+  def init(name String) {
+    self.name = name
+  }
+}
+
+const u User = User.new(name: "ada")
+println(u.name.length())
+u.nope()|}
+        in
+        Alcotest.(check bool) "E4001" true (has_code diagnostics "E4001");
+        Alcotest.(check int) "the one diagnostic" 1 (List.length diagnostics));
+  ]
+
 let () =
   Alcotest.run ~bail:true "emo_check"
     [
@@ -2746,6 +2883,7 @@ let () =
       ("raw_memory", raw_memory_tests);
       ("gc_heap", gc_heap_tests);
       ("array_builder", array_builder_tests);
+      ("binding_type", binding_type_tests);
       ("member_signature", member_signature_tests);
       ("field_type", field_type_tests);
       ("cross_module", cross_module_tests);

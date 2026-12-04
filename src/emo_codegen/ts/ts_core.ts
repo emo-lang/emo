@@ -682,6 +682,8 @@ function deepEq(a: any, b: any): boolean {
     return a.items.every((x: any, i: number) => deepEq(x, b.items[i]));
   }
   if (a instanceof EPid && b instanceof EPid) return a.id === b.id;
+  if (a instanceof EBox && b instanceof EBox)
+    return deepEq(a.v, b.v); // the values the cells hold now
   if (a instanceof EAtomic && b instanceof EAtomic)
     return deepEq(a.v, b.v); // the values the cells hold now
   if (
@@ -1817,12 +1819,20 @@ const E: any = {
         if (name === "length") return BigInt(recv.items.length);
         if (name === "to_string") return toStrP(recv);
       }
+      if (name === "length" && recv instanceof ETuple)
+        return BigInt(recv.items.length);
       if (name === "length" && recv instanceof EArray)
         return BigInt(recv.items.length);
       if (name === "append" && recv instanceof EArray)
         return new EArray(recv.items.concat([args[0]]));
       if (name === "sort" && recv instanceof EArray)
         return new EArray(emoArraySort(recv.items));
+      // An Array and a Tuple render through the shared rule `println` reads.
+      if (
+        name === "to_string" &&
+        (recv instanceof EArray || recv instanceof ETuple)
+      )
+        return toStrP(recv);
       if (recv instanceof EMap) {
         if (name === "get") {
           const hit = recv.entries.get(emoMapKey(args[0]));

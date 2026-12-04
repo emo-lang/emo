@@ -924,6 +924,9 @@ and builtin_method_call env self_ name args =
         "  <_str> when call 'erlang':'is_binary'(_str) ->\n\
         \    call 'erlang':'byte_size'(_str)\n";
       put env
+        "  <_tup> when call 'erlang':'is_tuple'(_tup) ->\n\
+        \    call 'erlang':'tuple_size'(_tup)\n";
+      put env
         (Printf.sprintf
            "  <_> when 'true' ->\n    call 'erlang':'length'(%s)\nend" recv)
   | "to_string", [] ->
@@ -4267,13 +4270,10 @@ let rt_source =
 	end
 
 %% The ArrayBuilder: BEAM's terms are immutable, so the builder is a
-%% {emo_builder, Key} tag over a per-process {Count, Reversed} pair in the
-%% process dictionary — the same mechanism emo_list_new uses. Push
-%% conses onto the reversed list, so it is O(1); get is O(n) (it walks to
-%% the index), which only push is required to avoid.
-%% The ArrayBuilder is the List's row shape without the two ends: a row
-%%   per element at {{K, 'i', I}, V} and a count at {{K, 'n'}, N}, so
-%%   push is O(1) and get reads one row.
+%% {emo_builder, Key} tag over the per-process cells table — the same
+%% mechanism emo_list_new uses. It is the List's row shape without the
+%% two ends: a row per element at {{K, 'i', I}, V} and a count at
+%% {{K, 'n'}, N}, so push is O(1) and get reads one row.
 'emo_builder_new'/0 =
     fun () ->
 	let <_k> = call 'erlang':'make_ref'()
@@ -4797,13 +4797,15 @@ let rt_source =
 	  <{'emo_list', _ka}> when 'true' ->
 	      case _b of
 		  <{'emo_list', _kb}> when 'true' ->
-		      call 'erlang':'=='(apply 'emo_list_elems'/1 (_a), apply 'emo_list_elems'/1 (_b))
+		      apply 'emo_eq_list_walk'/2
+			(apply 'emo_list_elems'/1 (_a), apply 'emo_list_elems'/1 (_b))
 		<_other> when 'true' -> 'false'
 	      end
 	  <{'emo_builder', _ka}> when 'true' ->
 	      case _b of
 		  <{'emo_builder', _kb}> when 'true' ->
-		      call 'erlang':'=='(apply 'emo_builder_elems'/1 (_a), apply 'emo_builder_elems'/1 (_b))
+		      apply 'emo_eq_list_walk'/2
+			(apply 'emo_builder_elems'/1 (_a), apply 'emo_builder_elems'/1 (_b))
 		<_other> when 'true' -> 'false'
 	      end
 	  <{'emo_map', _ka}> when 'true' ->
@@ -4863,6 +4865,32 @@ let rt_source =
 		    apply 'emo_eq_tuple'/3 (_a, _b,
 					    call 'erlang':'+'(_i, 1))
 		<'false'> when 'true' -> 'false'
+	      end
+	end
+
+%% The element-wise walk behind emo_eq's List and Builder arms — the
+%%   tuple walk's own rule: a Box is a reference and every container is a
+%%   tag over a per-process key, so a bare '==' over two element lists
+%%   compares identities, not contents (found 2026-12-04: two lists
+%%   holding equal boxes answered false on the beam). The walk recurses
+%%   through emo_eq, and a list that ends first is a difference.
+'emo_eq_list_walk'/2 =
+    fun (_a, _b) ->
+	case _a of
+	  <[_va | _ra]> when 'true' ->
+	      case _b of
+		<[_vb | _rb]> when 'true' ->
+		    case apply 'emo_eq'/2 (_va, _vb) of
+		      <'true'> when 'true' ->
+			  apply 'emo_eq_list_walk'/2 (_ra, _rb)
+		      <'false'> when 'true' -> 'false'
+		    end
+		<_other> when 'true' -> 'false'
+	      end
+	  <[]> when 'true' ->
+	      case _b of
+		<[]> when 'true' -> 'true'
+		<_other> when 'true' -> 'false'
 	      end
 	end
 

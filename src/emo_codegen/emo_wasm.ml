@@ -6617,7 +6617,11 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
         | None -> None)
       env.class_type
   in
-  let array_arms (x : int) (y : int) =
+  (* [items l] is the element array operand [l] holds and [length l] its
+     live length: the array and tuple arms read an array, the builder arm
+     reads the builder's backing array and its size. *)
+  let seq_arms (items : int -> W.instr list) (length : int -> W.instr list)
+      (x : int) (y : int) =
     (* lengths equal, then element-wise deep_eq; the differ exit lands
        past the inner block, the equal exit carries 1 to the outer. The
        operands ride [x] and [y] — the tuple arm spills its unwrapped
@@ -6629,48 +6633,65 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
           [
             W.Block
               ( W.Void,
-                [
-                  W.Local_get x;
-                  W.Ref_cast t_anyarray;
-                  W.Array_len t_anyarray;
-                  W.Local_set 2;
-                  W.Local_get y;
-                  W.Ref_cast t_anyarray;
-                  W.Array_len t_anyarray;
-                  W.Local_get 2;
-                  W.I32_ne;
-                  W.Br_if 0;
-                  W.I32_const 0;
-                  W.Local_set 3;
-                  W.Loop
-                    ( W.Void,
-                      [
-                        W.I32_const 1;
-                        W.Local_get 3;
-                        W.Local_get 2;
-                        W.I32_ge;
-                        W.Br_if 2;
-                        W.Local_get x;
-                        W.Ref_cast t_anyarray;
-                        W.Local_get 3;
-                        W.Array_get t_anyarray;
-                        W.Local_get y;
-                        W.Ref_cast t_anyarray;
-                        W.Local_get 3;
-                        W.Array_get t_anyarray;
-                        W.Call (rt "deep_eq");
-                        W.I32_eqz;
-                        W.Br_if 1;
-                        W.Local_get 3;
-                        W.I32_const 1;
-                        W.I32_add;
-                        W.Local_set 3;
-                        W.Br 0;
-                      ] );
-                ] );
+                length x @ [ W.Local_set 2 ] @ length y
+                @ [
+                    W.Local_get 2;
+                    W.I32_ne;
+                    W.Br_if 0;
+                    W.I32_const 0;
+                    W.Local_set 3;
+                    W.Loop
+                      ( W.Void,
+                        [
+                          W.I32_const 1;
+                          W.Local_get 3;
+                          W.Local_get 2;
+                          W.I32_ge;
+                          W.Br_if 2;
+                        ]
+                        @ items x
+                        @ [ W.Local_get 3; W.Array_get t_anyarray ]
+                        @ items y
+                        @ [
+                            W.Local_get 3;
+                            W.Array_get t_anyarray;
+                            W.Call (rt "deep_eq");
+                            W.I32_eqz;
+                            W.Br_if 1;
+                            W.Local_get 3;
+                            W.I32_const 1;
+                            W.I32_add;
+                            W.Local_set 3;
+                            W.Br 0;
+                          ] );
+                  ] );
             W.I32_const 0;
           ] );
     ]
+  in
+  let array_arms (x : int) (y : int) =
+    seq_arms
+      (fun l -> [ W.Local_get l; W.Ref_cast t_anyarray ])
+      (fun l ->
+        [ W.Local_get l; W.Ref_cast t_anyarray; W.Array_len t_anyarray ])
+      x y
+  in
+  (* A builder is its backing array in field 0 and its live size in
+     field 1: the elements compare like an array's, over the pushed
+     prefix alone — the spare room past the size is never read. *)
+  let builder_arm =
+    let items l =
+      [
+        W.Local_get l;
+        W.Ref_cast t_vbuilder;
+        W.Struct_get (t_vbuilder, 0);
+        W.Ref_cast t_anyarray;
+      ]
+    in
+    let length l =
+      [ W.Local_get l; W.Ref_cast t_vbuilder; W.Struct_get (t_vbuilder, 1) ]
+    in
+    seq_arms items length 0 1
   in
   let bytes_arm =
     (* both receivers are $vbytes: lengths equal, then every i8 pair *)
@@ -6935,6 +6956,19 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
           W.Struct_get (t_vatomic, 0);
           W.Call (rt "deep_eq");
         ] );
+      (* a box compares by the value it holds, the way an atomic cell
+         does *)
+      ( both t_vbox 0 1,
+        [
+          W.Local_get 0;
+          W.Ref_cast t_vbox;
+          W.Struct_get (t_vbox, 0);
+          W.Local_get 1;
+          W.Ref_cast t_vbox;
+          W.Struct_get (t_vbox, 0);
+          W.Call (rt "deep_eq");
+        ] );
+      (both t_vbuilder 0 1, builder_arm);
     ]
     @ class_arms
   in

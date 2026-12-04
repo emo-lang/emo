@@ -9,7 +9,8 @@ Emo 是渐近类型的：**运行时类型动态，编译期静态检查**。
 - 编译器内置类型检查。类型声明在全语言可选——函数签名的参数类型除外，返回类型可省略（省略即 Void）——无类型声明的代码仍被推断与检查，只报告确定的错误；有类型声明的代码严格检查。
 - 类型是结构化的，`is` 测试会窄化——`if user.is(Admin)` 之后，`user` 在分支内是 `Admin`，且不会泄漏到分支之外——符合鸭子类型直觉。
 - 没有泛型机制：没有泛型定义语法，也没有类型约束系统。参数化类型只作为类型声明词汇存在（如 `Array[User]`、`Map[String, Int64]`、`Box[Int64]`），服务检查器与库签名；应用代码依赖推断，几乎看不到任何类型拼写。接收块的参数类型声明为 `Block`。
-- 容器类型另有裸拼写——`List`、`Box`、`Map`、`ArrayBuilder`——表示「任意元素」：`Map` 参数同样乐于接受 `Map[String, Int64]` 或 `Map[Int64, User]`，从中读回的值按渐进规则检查。四者之中只有裸 `ArrayBuilder` 的元素类型不是简单的「任意」：它保持未知，直到第一条静态可知类型的 `push` 把它定下来，此后每一条 `push` 都按它检查。
+- 容器类型另有裸拼写——`Array`、`List`、`Box`、`Map`、`ArrayBuilder`、`Atomic`——表示「任意元素」：`Map` 参数同样乐于接受 `Map[String, Int64]` 或 `Map[Int64, User]`，从中读回的值按渐进规则检查。六者之中只有裸 `ArrayBuilder` 的元素类型不是简单的「任意」：它保持未知，直到第一条静态可知类型的 `push` 把它定下来，此后每一条 `push` 都按它检查。
+- **`const` 与 `var` 绑定可以声明类型**——`const b ArrayBuilder[String] = ArrayBuilder.new()`、`for var i Int64 = 0; ...`，以及函数组里的 `const limit Int64 = 42`——写法与参数相同。标注是初值必须遵守的声明：已知类型的初值不相符即编译错误（`const n Int64 = "x"`），渐进类型的初值则采用声明的类型（`const n Int64 = mixed[0]`）。标注的检查强度绝不低于不标注：裸容器只指明种类并保留初值自己的元素类型（`const cell Box = Box.new(0)` 照样拒绝 `cell.replace("x")`），初值类型未知时则保持开放（`const items Array = [1, "two"]`）。
 - **集合构造器会给出答案的类型。** `List.new(array)` 是元素同数组的 `List`，`Bytes.new(n)` 是 `Bytes`，`Box.new(v)` 与 `Atomic.new(v)` 携带实参的类型。内建方法的参数规则与裸拼写一样接受渐进（`Unknown`)实参——构造器给出类型的 receiver 按字段或动态值索引，照样过检查。
 - 严格度默认高，可显式放宽。
 - 类型信息反哺性能：类型知识足够完整的模块可在 `ocaml` 与 `c` 后端特化（去箱表示、直接调用）。

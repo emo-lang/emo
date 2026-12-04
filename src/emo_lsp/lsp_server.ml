@@ -623,7 +623,7 @@ let document_symbols_of_items (text : string) (starts : int array)
                   ~kind:Ix.Kind.function_ ~span:d.Ast.def_span ~children:[])
               g.Ast.group_defs
             @ List.map
-                (fun (span, name, init) ->
+                (fun (span, name, _, _) ->
                   node ~name
                     ~detail:(Printf.sprintf "const %s" name)
                     ~kind:Ix.Kind.constant ~span ~children:[])

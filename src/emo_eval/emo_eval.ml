@@ -2093,7 +2093,7 @@ let item_binders (item : Ast.item) : scope =
   | Ast.Item_enum e -> [ (e.Ast.enum_name, 0) ]
   | Ast.Item_emo_group g ->
       List.map (fun d -> (d.Ast.def_name, 0)) g.Ast.group_defs
-      @ List.map (fun (_, cname, _) -> (cname, 0)) g.Ast.group_consts
+      @ List.map (fun (_, cname, _, _) -> (cname, 0)) g.Ast.group_consts
   | Ast.Item_stmt { stmt_desc = Ast.Binding { pattern; _ }; _ } ->
       List.map (fun n -> (n, 0)) (pattern_names pattern)
   | Ast.Item_import _ | Ast.Item_foreign _ | Ast.Item_stmt _ -> []
@@ -3813,11 +3813,12 @@ and subst_stmt holes (s : Ast.stmt) : Ast.stmt =
   match s.Ast.stmt_desc with
   | Ast.Expr_stmt e ->
       { s with Ast.stmt_desc = Ast.Expr_stmt (subst_expr holes e) }
-  | Ast.Binding { mutable_; pattern; init } ->
+  | Ast.Binding { mutable_; pattern; annotation; init } ->
       {
         s with
         Ast.stmt_desc =
-          Ast.Binding { mutable_; pattern; init = subst_expr holes init };
+          Ast.Binding
+            { mutable_; pattern; annotation; init = subst_expr holes init };
       }
   | Ast.Assign { target; value } ->
       {
@@ -4209,6 +4210,7 @@ and apply_builtin span name args =
                          Ast.pattern_span = gen_span span;
                          pattern_desc = Ast.Pattern_binding name;
                        };
+                     annotation = None;
                      init = e;
                    };
              })
@@ -4252,6 +4254,7 @@ and apply_builtin span name args =
                                Ast.pattern_span = gen_span span;
                                pattern_desc = Ast.Pattern_binding name;
                              };
+                           annotation = None;
                            init = e;
                          };
                    };
@@ -6547,7 +6550,7 @@ let eval_item ?(module_path = []) env item =
                }))
         g.Ast.group_defs;
       List.iter
-        (fun (_, cname, cexpr) ->
+        (fun (_, cname, _, cexpr) ->
           define env cname ~mutable_:false (eval_expr env cexpr))
         g.Ast.group_consts;
       let member_values =
@@ -6559,7 +6562,7 @@ let eval_item ?(module_path = []) env item =
               | None -> assert false ))
           g.Ast.group_defs
         @ List.map
-            (fun (_, cname, _) ->
+            (fun (_, cname, _, _) ->
               ( cname,
                 match lookup_opt env cname with
                 | Some v -> v

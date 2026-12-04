@@ -1,0 +1,192 @@
+# Array
+
+An `Array` is a fixed-length sequence whose element slots mutate in place. Its length never changes: the operations that transform an array answer a new one.
+
+## The surface
+
+| Form | Answers | What it does |
+| --- | --- | --- |
+| `[a, b, c]` | `Array` | a literal; `[]` is the empty array |
+| `a[i]` | the element | reads slot `i`, counting from 0 |
+| `a[i] = v` | — | writes `v` into slot `i`; every holder of the array sees the write |
+| `a.length()` | `Int64` | the number of slots |
+| `a.append(v)` | `Array` | a **new** array with `v` at the end; the receiver is untouched |
+| `a.sort()` | `Array` | a **new** array in ascending order; the receiver is untouched |
+
+The type is spelled `Array[T]`, where `T` is the element type; a bare `Array` means any elements.
+
+## Reading and writing slots
+
+```emo run id=array-read-write
+const xs = [3, 1, 4]
+println(xs.length())
+println(xs[0])
+xs[1] = 10
+println(xs)
+```
+
+```output
+3
+3
+[3, 10, 4]
+```
+
+`const` fixes the binding, not the slots: the array bound with `const` is still written through `a[i] = v`. Indexing is an Array-only form — on a tuple or anything else it is a compile error.
+
+## Transforming answers a new array
+
+`append` and `sort` never touch the receiver:
+
+```emo run id=array-transform
+const xs = [3, 1, 4]
+println(xs.append(5))
+println(xs.sort())
+println(xs)
+```
+
+```output
+[3, 1, 4, 5]
+[1, 3, 4]
+[3, 1, 4]
+```
+
+`sort` orders the comparable scalars — `Int64`, `Float64`, `String`, `Byte`, `Char`, `Bool` — and needs to know which one it is sorting. An empty literal has no element type to read, so the binding declares it:
+
+```emo run id=array-sort-empty
+const a Array[Int64] = []
+println(a.sort())
+println(["pear", "fig", "apple"].sort())
+```
+
+```output
+[]
+[apple, fig, pear]
+```
+
+An array of anything else — an instance, an empty literal with no declared type — is refused at the check.
+
+## Aliases share the slots
+
+An array is one object with many names; a write through one is seen through them all:
+
+```emo run id=array-alias
+const xs = [1, 2]
+const same = xs
+same[0] = 9
+println(xs[0])
+```
+
+```output
+9
+```
+
+## Walking an array
+
+```emo run id=array-loop
+const xs = [10, 20, 30]
+for var i = 0; i < xs.length(); i = i + 1 {
+  println(xs[i])
+}
+```
+
+```output
+10
+20
+30
+```
+
+## Rows and nested arrays
+
+An element assignment's base is a name or a field chain, so bind the row before writing into it — the bound row is the nested array itself, not a copy:
+
+```emo run id=array-nested
+const rows = [[1, 2], [3]]
+const row = rows[1]
+row[0] = 30
+println(rows)
+println(rows[0][1])
+```
+
+```output
+[[1, 2], [30]]
+2
+```
+
+Reading nests directly, `rows[0][1]`; writing asks for the name.
+
+## The element type
+
+A literal types its array from its elements — `[1, 2]` is an `Array[Int64]` — and writes and `append` are checked against it:
+
+```emo no-run id=array-write-refuses
+const xs = [1, 2]
+xs[0] = "one"    // error[E4004]: cannot assign String into an Int64 element
+```
+
+A mixed literal, `[1, "two"]`, leaves the element type open and its slots unchecked. The type may be declared on the binding — `const xs Array[Int64] = []` — or on a parameter, `def total(xs Array[Int64]) Int64`.
+
+## Equality
+
+`==` compares slot by slot, length first:
+
+```emo run id=array-equal
+println([1, 2] == [1, 2])
+println([1, 2] == [2, 1])
+println([1, 2] == [1, 2, 3])
+```
+
+```output
+true
+false
+false
+```
+
+## What refuses
+
+| Written | The diagnostic | Where |
+| --- | --- | --- |
+| `xs[2]` on two slots | `` index 2 is out of bounds for a length-2 Array `` (E3004) | at the run |
+| `xs[2] = 3` on two slots | the same sentence (E3004) | at the run |
+| `pair[0] = 9` on a tuple | `` `a[i] = v` assigns into an Array, got (Int64, Int64) `` (E4004) | at the check |
+| `rows[1][0] = 30` | `` invalid assignment target `` — the base is a name or a field chain (E2015) | at the check |
+| `xs.push(2)` | `` NoMethodError: `Array[Int64]` has no method `push` `` (E4001) | at the check |
+
+An out-of-bounds index is a runtime error on a read and a write alike.
+
+## Across processes
+
+Sending an array to another process delivers a snapshot copy; the sender's later writes stay its own.
+
+```emo run id=array-send
+def sender(boss Pid, xs Array) {
+  xs[0] = 9
+  boss <- xs
+  xs[1] = 8
+  boss <- xs
+}
+
+def take() {
+  receive {
+    got then { println(got) }
+  }
+}
+
+const me = self_pid()
+do sender(me, [1, 2])
+take()
+take()
+```
+
+```output
+[9, 2]
+[9, 8]
+```
+
+## Growing an array
+
+An array's length is fixed. To build one without knowing its length up front, grow an `ArrayBuilder` and call `to_array()`.
+
+## See also
+
+- `emo lang array_builder` — the growing array
+- `emo lang tuple` — the fixed group that does not mutate

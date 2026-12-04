@@ -107,10 +107,15 @@ and pp_type_ann fmt { Emo_ast.type_desc; _ } =
 and pp_stmt fmt (s : Emo_ast.stmt) =
   match s.Emo_ast.stmt_desc with
   | Emo_ast.Expr_stmt e -> pp_expr fmt e
-  | Emo_ast.Binding { mutable_; pattern; init } ->
-      Format.fprintf fmt "(%s %a %a)"
+  | Emo_ast.Binding { mutable_; pattern; annotation; init } ->
+      let declared fmt () =
+        match annotation with
+        | None -> ()
+        | Some t -> Format.fprintf fmt " %a" pp_type_ann t
+      in
+      Format.fprintf fmt "(%s %a%a %a)"
         (if mutable_ then "var" else "const")
-        pp_pattern pattern pp_expr init
+        pp_pattern pattern declared () pp_expr init
   | Emo_ast.Assign { target; value } ->
       Format.fprintf fmt "(= %a %a)" pp_expr target pp_expr value
   | Emo_ast.Return None -> Format.pp_print_string fmt "return"
@@ -1762,6 +1767,84 @@ let atomic_tests =
           (render pp_expr (parse_expr "fence()")));
   ]
 
+(* ---- the binding's optional type annotation ---- *)
+
+let one_item source =
+  match parse_program source with
+  | [ item ] -> item
+  | items ->
+      Alcotest.fail
+        (Printf.sprintf "expected 1 item in %S, got %d" source
+           (List.length items))
+
+let binding_type_tests =
+  [
+    tc "a const binding may declare its type" (fun () ->
+        Alcotest.(check string)
+          "shape"
+          "(const b ArrayBuilder[String] (((type ArrayBuilder).new) call))"
+          (render pp_item
+             (one_item "const b ArrayBuilder[String] = ArrayBuilder.new()")));
+    tc "a var binding may declare its type" (fun () ->
+        Alcotest.(check string)
+          "shape" "(var n Int64 1)"
+          (render pp_item (one_item "var n Int64 = 1")));
+    tc "a bare container names the kind" (fun () ->
+        Alcotest.(check string)
+          "shape" "(const xs Array (array 1 2))"
+          (render pp_item (one_item "const xs Array = [1, 2]")));
+    tc "a module-qualified type is an annotation too" (fun () ->
+        Alcotest.(check string)
+          "shape" "(const wg sync.WaitGroup (make call))"
+          (render pp_item (one_item "const wg sync.WaitGroup = make()")));
+    tc "a tuple type annotates a name" (fun () ->
+        Alcotest.(check string)
+          "shape" {|(const pair (tuple_type Int64 String) (tuple 1 "one"))|}
+          (render pp_item
+             (one_item {|const pair (Int64, String) = (1, "one")|})));
+    tc "a destructuring binding declares a tuple type" (fun () ->
+        Alcotest.(check string)
+          "shape"
+          "(const (tuple n label) (tuple_type Int64 String) (pair call))"
+          (render pp_item
+             (one_item "const (n, label) (Int64, String) = pair()")));
+    tc "the annotation stays on the target's line" (fun () ->
+        let diagnostic = program_err "const b\nInt64 = 1" in
+        Alcotest.(check string) "code" "E2001" (code_of diagnostic));
+    tc "an annotation without an initializer is refused" (fun () ->
+        let diagnostic = program_err "const b ArrayBuilder" in
+        Alcotest.(check string) "code" "E2001" (code_of diagnostic));
+    tc "the for header's var declares its type" (fun () ->
+        match
+          one_item "for var i Int64 = 0; i < 3; i = i + 1 { println(i) }"
+        with
+        | { Emo_ast.item_desc = Emo_ast.Item_stmt s; _ } ->
+            Alcotest.(check string)
+              "shape"
+              "(for (var i Int64 0) (< i 3) (= i (+ i 1)) (println call i))"
+              (render pp_stmt s)
+        | _ -> Alcotest.fail "expected a statement");
+    tc "a group's const declares its type" (fun () ->
+        match
+          one_item
+            {|emo Config {
+  const limit Int64 = 42
+  const name = "emo"
+}|}
+        with
+        | { Emo_ast.item_desc = Emo_ast.Item_emo_group g; _ } -> (
+            match g.Emo_ast.group_consts with
+            | [ (_, "limit", Some declared, _); (_, "name", None, _) ] ->
+                Alcotest.(check string)
+                  "type" "Int64"
+                  (render pp_type_ann declared)
+            | consts ->
+                Alcotest.fail
+                  (Printf.sprintf "expected two consts, got %d"
+                     (List.length consts)))
+        | _ -> Alcotest.fail "expected a group");
+  ]
+
 let () =
   Alcotest.run ~bail:true "emo_parser"
     [
@@ -1775,6 +1858,7 @@ let () =
       ("call", call_tests);
       ("control", control_tests);
       ("stmt", stmt_tests);
+      ("binding type", binding_type_tests);
       ("loop", loop_tests);
       ("string", string_tests);
       ("item", item_tests);

@@ -20,8 +20,8 @@ Emo 借的是 Go 的**机制**，保留的是自己的**外表**。让一门语�
   编译器认识的类型声明词汇;应用依赖推断，很少写出类型。
 - **小而全的工具链。** 一个 `emo` 二进制带着标准库与各编译器。
   `emo build` 只需要系统的 C 编译器;`emo new`、`emo run`、`emo check`、
-  `emo test`、`emo doctor`、`emo docs` 与 `emo man` 组成完整命令集。
-  库没有安装步骤。
+  `emo test`、`emo doctor`、`emo docs`、`emo lang` 与 `emo man` 组成完整
+  命令集。库没有安装步骤。
 
 Emo 不从 Go 借的是外表：语法、关键字、工具命名都是自己的。机制可以从
 任何语言借;可辨认的单一来源指纹不行。
@@ -70,13 +70,14 @@ WebAssembly、TypeScript 与 BEAM。
 ## 文档如何组织
 
 文档是 `docs/` 下的一棵树，中文镜像在 `docs/zh-CN/`。每页都是普通
-Markdown;其中两套同时嵌入编译器二进制。
+Markdown;其中三套同时嵌入编译器二进制。
 
 | 位置 | 内容 |
 | --- | --- |
 | [`README.md`](../../README.md) | 项目概览、安装，以及完整的文档索引 |
 | `docs/main.md` | 本页地图与阅读路径 |
 | [`docs/intro/`](intro/) | 语言：语法、类型、模块、包、并发、网络、配置、测试、原生构建、宏，以及语言导览;`emo docs` 渲染这些页面 |
+| [`docs/lang/`](lang/) | 语言的核心结构，一种一页——`Array`、`ArrayBuilder`、`Atomic`、`Box`、`Bytes`、`List`、`Map`、`Tuple`：接口、什么会被拒绝，以及跨进程时的行为;`emo lang` 渲染这些页面 |
 | [`docs/stdlib.md`](stdlib.md)、[`docs/stdlib/`](stdlib/) | 标准库：每个包的导览，然后一包一页 API 参考;`emo man` 渲染这些页面 |
 | `docs/*-guide.md` | 面向任务的指南：[`httpd-guide`](httpd-guide.md)、[`emosh-guide`](emosh-guide.md)、[`plot-guide`](plot-guide.md)、[`playwright-guide`](playwright-guide.md)、[`macro-guide`](macro-guide.md)、[`emo-testing-guide`](emo-testing-guide.md) |
 | [`docs/emo-ui/intro.md`](emo-ui/intro.md) | EmoUI 入门指南 |
@@ -90,6 +91,7 @@ Markdown;其中两套同时嵌入编译器二进制。
 两个通道读同一批页面：
 
 - **终端里。** `emo docs` 列出导言页，`emo docs <page>` 打印其中一页;
+  `emo lang` 对核心结构做同样的事(`emo lang`、`emo lang ArrayBuilder`);
   `emo man` 对标准库做同样的事(`emo man`、`emo man json`、
   `emo man stdlib`)。二进制带着这些页面，安装后的编译器身边什么都不
   需要。

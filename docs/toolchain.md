@@ -184,6 +184,29 @@ compares every page the binary serves with its file byte for byte, so
 a page the generator or the reader has stopped carrying shows up as a
 failure rather than as a silently missing topic.
 
+## The language's core structures
+
+`emo lang` serves the core structure pages under `docs/lang/` — one page
+per structure, `Array`, `ArrayBuilder`, `Atomic`, `Box`, `Bytes`, `List`,
+`Map`, and `Tuple`: its surface, what refuses, and how it behaves across
+processes:
+
+```console
+$ emo lang                 # list the pages the binary carries
+$ emo lang ArrayBuilder    # print the page, by the structure's name
+$ emo lang array_builder   # the same page, by its file's name
+```
+
+The pages pass through as markdown, the way `emo docs` passes its own
+through, and ride the binary the same way:
+`devtools/gen-lang-data.sh` generates the `(name, file name, markdown)`
+data module from `docs/lang/*.md` at build time — a page's name is its
+first heading. Every `run` block of every page is a program the tour
+checker compiles and runs (`just lang-tour`), and the Chinese mirrors
+under `docs/zh-CN/lang/` carry the same blocks byte for byte. `just
+lang-check` (or `devtools/check-lang-data.sh`) compares every page the
+binary serves with its file byte for byte.
+
 ## References
 
 - [`docs/toolchain-distribution.md`](toolchain-distribution.md) — why

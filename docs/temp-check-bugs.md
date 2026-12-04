@@ -28,8 +28,12 @@ the same day (the beam already answered, c and ocaml scoped their
 children, the metal's split rides the proven death machinery — wasm's
 constraint stands); 7(e) closed too — the sentence already named the
 Char and printf's `%c` learned the tagged shape; 7(f) closed the same
-day — c's and the metal's missing dynamic lanes landed. **Open: nothing — item 7 closed, its last gap (the metal's float
-remainder) closed the same day after the user asked what it was.**
+day — c's and the metal's missing dynamic lanes landed. Item 7 closed
+with them, its last gap (the metal's float remainder) closing the same
+day after the user asked what it was. Item 11 was found on 2026-12-04,
+while the `docs/lang/` pages were verified against the implementation.
+Item 12 was found the same day, by the tour checker on the
+`docs/lang/array_builder.md` page's first draft. **Open: items 11 and 12.**
 
 ## 1. beam: a Pid does not render — closed 2026-11-25
 
@@ -652,3 +656,74 @@ value; the `has`/`keys` doors over Bool and String keys answer
 `true/true/[true, false, s]` and the getter sums `3`, byte-identical
 with the interpreter; and a map built as a plain `var` statement,
 through a `def`'s return, and as a top-level `const` all print.
+
+## 11. checker: `fetch_add`/`fetch_sub` on a known `Atomic[Bytes]` is left to the run
+
+**Symptom.** The op set is checked loudly and early everywhere else — a
+`fetch_add` on an `Atomic[Bool]` refuses at check time with E4004 — but on a
+cell the checker already knows holds `Bytes`, the arithmetic pair passes the
+check and dies at the run:
+
+```emo
+const buf = Atomic.new("seed".to_bytes())   // Atomic[Bytes], by the constructor's own rule
+buf.fetch_add(1)                             // checks clean; at the run: exit 70
+```
+
+`error[E3001]: \`fetch_add\` expects an Int64 or Bool cell, got Bytes`. The
+same through the annotation (`const buf Atomic[Bytes] = ...`) and for
+`fetch_sub`. The bitwise family (`fetch_and`, `fetch_or`, `fetch_xor`) is
+caught at check time, but by the wrong rule — the argument's type against the
+payload (`\`fetch_and\` expects Bytes, got Int64`) — while a cell reached
+through a bare `Atomic` parameter is the runtime's question on every op, as
+designed.
+
+**Where.** `emo_check.ml`, the builtin member rules: the `fetch_add` /
+`fetch_sub` arm special-cases only `AtomicType Bool`; the `Bytes` payload
+belongs beside it with the same refusal, the sentence `docs/atomics.md`
+already states ("The whole `fetch_` family refuses on `Atomic[Bytes]` — a
+cell's read-modify-write is a scalar word's operation, not a buffer's").
+
+**Found.** 2026-12-04, while verifying the `docs/lang/atomic.md` examples
+against the implementation.
+
+## 12. wasm: `to_array` and `push` have no dispatch on a builder without a static type
+
+**Symptom.** A value taken from a mailbox has no static type, and on the
+wasm target two of the ArrayBuilder's methods refuse to compile on such a
+receiver — every other container method probed dispatches there:
+
+```emo
+def sender(boss Pid, b ArrayBuilder) {
+  b.push(1)
+  boss <- b
+}
+
+def take() {
+  receive {
+    got then { println(got.to_array()) }
+  }
+}
+
+const me = self_pid()
+do sender(me, ArrayBuilder.new())
+take()
+```
+
+`emo build: wasm: method \`to_array\` has no static dispatch (in __recv_139,
+self type: Unknown)` — the same for `got.push(2)`. On the same receiver
+`got.get(0)`, `got.length()`, `got.to_string()`, and `println(got)` answer,
+and so do `read`/`replace`, the List's `length`/`pop_front`, the Map's
+`get`/`keys`/`set`, `load`/`fetch_add`, the Array's `length`/`sort`/`append`,
+the Bytes' `get`/`set`, and the String's `length`/`upper`. The interpreter, c,
+typescript, beam, and ocaml compile the block and print `[1]`.
+
+**Workaround.** Hand the value to a function whose parameter declares the
+type — `def show(b ArrayBuilder) { println(b.to_array()) }` called as
+`show(got)` — which compiles on wasm and is byte-identical on every target.
+
+**Where.** `emo_wasm.ml`, the member-call lowering: the Unknown-receiver
+lanes carry the other containers' methods and the builder's `get` and
+`length`, not its `to_array` and `push`.
+
+**Found.** 2026-12-04, by `devtools/tour-check.sh` on the first draft of
+`docs/lang/array_builder.md`.
