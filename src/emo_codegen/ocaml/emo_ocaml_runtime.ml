@@ -4921,7 +4921,31 @@ module Emo_runtime = struct
           (fun acc (d, _) -> min acc (max 0.001 (d -. now)))
           1.0 later
       in
-      let readable, writable, _ = Unix.select read_fds write_fds [] timeout in
+      let readable, writable, _ =
+        (* A fd closed out from under its wait — another process closing
+           the connection — must not poison the whole select with EBADF:
+           drop the stale registration and wake its waiters, whose next
+           read or write observes the closure for itself. *)
+        let sweep fds =
+          let rec go acc = function
+            | [] -> acc
+            | fd :: rest -> (
+                match Unix.fstat fd with
+                | exception Unix.Unix_error (Unix.EBADF, _, _) ->
+                    (match Hashtbl.find_opt state.io fd with
+                    | Some l ->
+                        Hashtbl.remove state.io fd;
+                        List.iter (fun w -> w.iowake ()) l
+                    | None -> ());
+                    go acc rest
+                | _ -> go (fd :: acc) rest)
+          in
+          List.rev (go [] fds)
+        in
+        let read_fds = sweep read_fds in
+        let write_fds = sweep write_fds in
+        Unix.select read_fds write_fds [] timeout
+      in
       let take_ready fd kind =
         match Hashtbl.find_opt state.io fd with
         | None -> ()

@@ -4800,6 +4800,49 @@ let two_legs name ~target ~artifact ~package ~program ~expected =
         check output);
   ]
 
+(* Another process closes a TcpConn while one is parked reading it: the
+   reader answers the error tuple. The standalone runtime's select loop
+   had no sweep for the closed fd, and the whole program died with
+   `Unix.Unix_error(EBADF, "select", "")` instead. *)
+let close_under_reader_tests =
+  two_legs "a connection closed under a parked reader answers the reader"
+    ~target:"ocaml" ~artifact:"close-under-reader"
+    ~package:
+      {|package {
+  name = "net_close_under_reader"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "net" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}|}
+    ~program:
+      {|import "net"
+import "time"
+
+def parked(conn TcpConn) Int64 {
+  case conn.read_exactly(1) {
+    (R.error, why) then { println("parked read: " + why) }
+    (R.ok, byte)   then { println("parked read ok [" + byte + "]") }
+  }
+  return 0
+}
+
+const (R.ok, listener) = net.listen("127.0.0.1", 0)
+const (R.ok, peer) = net.connect("127.0.0.1", listener.port(), 5.0)
+const (R.ok, conn) = listener.accept()
+do parked(conn)
+time.sleep(0.2)
+conn.close()
+println("the root closed the connection under the reader")
+time.sleep(0.3)
+|}
+    ~expected:
+      "the root closed the connection under the reader\n\
+       parked read: cannot read on 127.0.0.1:PORT: Bad file descriptor\n"
+
 let bootstrap_tests =
   [
     tc "alias_demo compiles to a binary with the interpreter's output"
@@ -5638,15 +5681,16 @@ let () =
      case, the suite's long poles. They are opt-in: `dune build
      @bootstrap` / `@ts_golden` (just test-bootstrap / test-ts-golden)
      set the env var and run only that group; a plain `dune test`
-     leaves both out. The Node host's own probes lead the group that builds for them. *)
+     leaves both out. The standalone runtime's and the Node host's own probes lead the group that builds for them. *)
   let groups =
     match (Sys.getenv_opt "EMO_BOOTSTRAP", Sys.getenv_opt "EMO_TS_GOLDEN") with
     | Some "1", Some "1" ->
         [
-          ("bootstrap", bootstrap_tests);
+          ("bootstrap", close_under_reader_tests @ bootstrap_tests);
           ("ts_golden", close_read_tests @ ts_golden_tests);
         ]
-    | Some "1", _ -> [ ("bootstrap", bootstrap_tests) ]
+    | Some "1", _ ->
+        [ ("bootstrap", close_under_reader_tests @ bootstrap_tests) ]
     | _, Some "1" -> [ ("ts_golden", close_read_tests @ ts_golden_tests) ]
     | _ -> all_groups
   in
