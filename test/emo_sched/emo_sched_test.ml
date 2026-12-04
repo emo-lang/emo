@@ -50,6 +50,79 @@ println("done")
 |}
         in
         Alcotest.(check string) "output" "42\ndone\n" output);
+    tc "a spawn on a method call runs the method in the new process" (fun () ->
+        let output =
+          run_source
+            {|
+class Speaker {
+  def init(name String, owner Pid) {
+    self.name = name
+    self.owner = owner
+  }
+
+  def say(text String) Int64 {
+    self.owner <- (self_pid(), self.name + " says " + text)
+    return 0
+  }
+}
+
+const me = self_pid()
+const ada = Speaker.new(name: "ada", owner: me)
+const pid = do ada.say("hello")
+receive {
+  (from, text) then {
+    println(text)
+    println(from == pid)
+  }
+}
+println("done")
+|}
+        in
+        Alcotest.(check string) "output" "ada says hello\ntrue\ndone\n" output);
+    tc "a method spawn's receiver and arguments are the spawner's" (fun () ->
+        let output =
+          run_source
+            {|
+class Speaker {
+  def init(owner Pid) {
+    self.owner = owner
+  }
+
+  def say(caller Pid, text String) Int64 {
+    self.owner <- (self_pid(), text + (caller == self_pid()).to_string())
+    return 0
+  }
+}
+
+def pick(who Speaker, owner Pid) Speaker {
+  owner <- (self_pid(), "the receiver was evaluated")
+  return who
+}
+
+const me = self_pid()
+const ada = Speaker.new(owner: me)
+const pid = do pick(ada, me).say(self_pid(), "the argument names the child: ")
+receive {
+  (from, text) then {
+    println(text)
+    println(from == me)
+  }
+}
+receive {
+  (from, text) then {
+    println(text)
+    println(from == pid)
+  }
+}
+|}
+        in
+        Alcotest.(check string)
+          "output"
+          "the receiver was evaluated\n\
+           true\n\
+           the argument names the child: false\n\
+           true\n"
+          output);
     tc "pids render as <pid N> and compare by identity" (fun () ->
         let output =
           run_source

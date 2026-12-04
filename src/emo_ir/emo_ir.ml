@@ -160,6 +160,9 @@ type env = {
       (* the short-name prefix of every fetched package *)
   mutable aliases : (string * string list) list;
       (* `const order = shop.order` — a name bound to a module path *)
+  lifted : func list ref;
+      (* shared by every environment of one lowering: the defs that `do`
+         on a method call lifts into, collected until the program assembles *)
 }
 
 (* The language's own built-ins: bare names, no declaration and no import,
@@ -523,9 +526,22 @@ and lower_expr env (e : Ast.expr) : expr =
           | Some (mangled, params) ->
               expr
                 (Do_spawn { func = mangled; args = order_args env params args })
-          | None ->
-              let f, arg_exprs = lower_apply env operand in
-              expr (Spawn_value { f; args = arg_exprs }))
+          | None -> (
+              match callee.Ast.desc with
+              | Ast.Member (recv, name) when is_value_receiver env callee recv
+                ->
+                  (* A method call. It lifts into a def of its own — the
+                     receiver its first parameter — so every target spawns
+                     it through the one door it already has, `do work(args)`:
+                     the receiver and the arguments are the spawner's, the
+                     call itself is the child's. The function-value door
+                     instead reads the callee as a field access, which the
+                     c target refuses and the Node host resolves to no
+                     method. *)
+                  lift_method_spawn env e operand recv name args
+              | _ ->
+                  let f, arg_exprs = lower_apply env operand in
+                  expr (Spawn_value { f; args = arg_exprs })))
       | _ -> raise (Lower_error "`do` lowers from a call only"))
   | Ast.Quote _ ->
       (* a quote lives only inside a macro body, and macro defs are erased
@@ -770,6 +786,82 @@ and lower_apply env (call : Ast.expr) : expr * expr list =
       ( lower_expr env callee,
         List.map (fun { Ast.arg_value; _ } -> lower_expr env arg_value) args )
   | _ -> raise (Lower_error "expected a call")
+
+(* The receiver of a dotted call is a value — not a type name, and not a
+   module, a group, or an enum member: no program-wide symbol answers the
+   dotted path. Only then does `a.b(...)` name a method. *)
+and is_value_receiver env (callee : Ast.expr) (recv : Ast.expr) : bool =
+  match recv.Ast.desc with
+  | Ast.Type_ident _ -> false
+  | _ -> (
+      match dotted_path callee with
+      | None -> true
+      | Some (module_path, name) ->
+          let module_path = relativize env (substitute_alias env module_path) in
+          not (Hashtbl.mem env.symbols (module_path, name)))
+
+(* `do conn.serve()` lifts into a def of its own, so every target spawns
+   it as `Do_spawn`: the receiver becomes the def's first parameter, and
+   the def's one statement is the method call on that parameter. The
+   name carries the `do`'s source position — one site, one def, however
+   often the module is lowered — and the spawn's own type is read there
+   too: the call's position carries the method's result, and the c
+   target boxes the pid by the type the spawn is used at. *)
+and lift_method_spawn env (spawn : Ast.expr) (operand : Ast.expr)
+    (recv : Ast.expr) name (args : Ast.arg list) : expr =
+  let site = spawn.Ast.span in
+  let fname =
+    mangle env.current
+      (Printf.sprintf "__spawn_%s_L%d_C%d" (sanitize_ident name)
+         site.Emo_support.Span.line site.Emo_support.Span.col)
+  in
+  (* A parameter reads with the type its source expression was checked
+     at, so the dispatch is as direct as the same call written out as a
+     statement. *)
+  let var span name = { ety = type_of env span; desc = Var name } in
+  let recv_param = "__recv" in
+  let arg_params = List.mapi (fun i _ -> Printf.sprintf "__arg%d" i) args in
+  let arg_values = List.map (fun (a : Ast.arg) -> a.Ast.arg_value) args in
+  env.lifted :=
+    {
+      fname;
+      fmodule = env.current;
+      fparams =
+        (recv_param, type_of env recv.Ast.span)
+        :: List.map2
+             (fun p v -> (p, type_of env v.Ast.span))
+             arg_params arg_values;
+      fresult = Emo_check.Void;
+      fbody =
+        [
+          Effect
+            {
+              ety = type_of env operand.Ast.span;
+              desc =
+                Method
+                  {
+                    self_ = var recv.Ast.span recv_param;
+                    name;
+                    args =
+                      List.map2
+                        (fun p v -> var v.Ast.span p)
+                        arg_params arg_values;
+                  };
+            };
+        ];
+      fspecializable = false;
+      fforeign = None;
+    }
+    :: !(env.lifted);
+  {
+    ety = type_of env site;
+    desc =
+      Do_spawn
+        {
+          func = fname;
+          args = lower_expr env recv :: List.map (lower_expr env) arg_values;
+        };
+  }
 
 and lower_scoped env (params : Ast.param list) (body : Ast.stmt list) :
     stmt list =
@@ -1541,6 +1633,7 @@ let lower (input : input) : program =
       input.modules
   in
   let funcs = ref [] in
+  let lifted = ref [] in
   let consts = ref [] in
   let classes = ref [] in
   let interfaces = ref [] in
@@ -1578,6 +1671,7 @@ let lower (input : input) : program =
       let const_env =
         {
           symbols;
+          lifted;
           current = m.mpath;
           locals = [];
           types = m.mtypes;
@@ -1663,6 +1757,7 @@ let lower (input : input) : program =
       let env =
         {
           symbols;
+          lifted;
           current = m.mpath;
           locals = [];
           types = m.mtypes;
@@ -1822,6 +1917,7 @@ let lower (input : input) : program =
   let env =
     {
       symbols;
+      lifted;
       current = input.entry;
       locals = [];
       types = entry_module.mtypes;
@@ -1988,7 +2084,7 @@ let lower (input : input) : program =
         else (
           Hashtbl.replace seen f.fname ();
           true))
-      (specialize !funcs)
+      (specialize (!lifted @ !funcs))
   in
   {
     pfuncs;

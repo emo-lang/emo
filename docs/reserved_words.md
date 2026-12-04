@@ -168,8 +168,8 @@ def discount(cart Cart) Int64 {
 ## Processes
 
 - **`do`** starts a process from a call and yields the new process's pid; the
-  call's own result is discarded. Its operand must be a call:
-  `const worker = do work(item)`.
+  call's own result is discarded. Its operand must be a call, to a def or to
+  a method: `const worker = do work(item)`, `do conn.serve()`.
 - **`receive`** takes the same branches as `case` and scans the mailbox for the
   first message matching any branch. Non-matching messages stay queued, and the
   process blocks while nothing matches.

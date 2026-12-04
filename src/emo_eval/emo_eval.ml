@@ -6426,8 +6426,31 @@ and eval_expr env e =
       SyntaxTree (Sx_seq (List.map (fun i -> Sx_item i) items))
   | Ast.Do operand -> (
       (* `do work(args)` runs the call in a new process: the caller gets the
-         child's pid immediately, and the call's own result is discarded. *)
+         child's pid immediately, and the call's own result is discarded.
+         The receiver and the arguments are the spawner's to evaluate, as
+         on every compiled target; the call alone is the child's. *)
       match operand.Ast.desc with
+      | Ast.Call ({ Ast.desc = Ast.Member (recv, mname); _ }, arg_exprs) ->
+          (* a dotted call — a method on the receiver's value, or a member
+             of a module or a group — dispatched exactly as the same call
+             written as a statement is *)
+          let base = eval_expr env recv in
+          let codes =
+            List.map
+              (fun { Ast.arg_name; arg_value } ->
+                let v = eval_expr env arg_value in
+                (arg_name, fun _ -> v))
+              arg_exprs
+          in
+          let args = method_args_of_codes span codes in
+          let pid =
+            Effect.perform
+              (Spawn
+                 ( (fun () ->
+                     ignore (call_method_value env span base mname args)),
+                   span ))
+          in
+          Pid pid
       | Ast.Call (callee, arg_exprs) ->
           let f = eval_expr env callee in
           let args =

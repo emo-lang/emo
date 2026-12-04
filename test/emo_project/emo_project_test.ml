@@ -4843,6 +4843,76 @@ time.sleep(0.3)
       "the root closed the connection under the reader\n\
        parked read: cannot read on 127.0.0.1:PORT: Bad file descriptor\n"
 
+(* A spawn on a method call, `do conn.serve()`, is one shape on every
+   target: the receiver and the arguments are the spawner's, and the call
+   runs in the new process. It lowered as a function-value spawn whose
+   callee was read as a field — a door only the ocaml target survived,
+   and only for a builtin receiver. *)
+let method_spawn_program =
+  {|class Speaker {
+  def init(name String, owner Pid) {
+    self.name = name
+    self.owner = owner
+  }
+
+  def say(text String) Int64 {
+    self.owner <- (self_pid(), self.name + " says " + text)
+    return 0
+  }
+
+  def ask(other Speaker, text String) Int64 {
+    other.owner <- (self_pid(), self.name + " asks " + text)
+    return 0
+  }
+}
+
+def hear(child Pid) Int64 {
+  receive {
+    (from, text) then {
+      println(text)
+      println("ran in the spawned process: " + (from == child).to_string())
+      return 0
+    }
+  }
+}
+
+const me = self_pid()
+const ada = Speaker.new(name: "ada", owner: me)
+const grace = Speaker.new(name: "grace", owner: me)
+
+const first = do ada.say("hello")
+hear(first)
+
+const second = do ada.ask(grace, "a favor")
+hear(second)
+
+println("two distinct processes: " + ((first == second) == false).to_string())
+|}
+
+let method_spawn_package =
+  {|package {
+  name = "do_method_spawn"
+  version = "0.1.0"
+  targets = ["ocaml", "typescript"]
+}|}
+
+let method_spawn_expected =
+  "ada says hello\n\
+   ran in the spawned process: true\n\
+   ada asks a favor\n\
+   ran in the spawned process: true\n\
+   two distinct processes: true\n"
+
+let method_spawn_on_ocaml =
+  two_legs "a spawn on a method call runs the method in the new process"
+    ~target:"ocaml" ~artifact:"method-spawn" ~package:method_spawn_package
+    ~program:method_spawn_program ~expected:method_spawn_expected
+
+let method_spawn_on_typescript =
+  two_legs "a spawn on a method call runs the method in the new process"
+    ~target:"typescript" ~artifact:"method-spawn" ~package:method_spawn_package
+    ~program:method_spawn_program ~expected:method_spawn_expected
+
 let bootstrap_tests =
   [
     tc "alias_demo compiles to a binary with the interpreter's output"
@@ -5681,17 +5751,29 @@ let () =
      case, the suite's long poles. They are opt-in: `dune build
      @bootstrap` / `@ts_golden` (just test-bootstrap / test-ts-golden)
      set the env var and run only that group; a plain `dune test`
-     leaves both out. The standalone runtime's and the Node host's own probes lead the group that builds for them. *)
+     leaves both out. The standalone runtime's and the Node host's own
+     probes lead the group that builds for them. *)
   let groups =
     match (Sys.getenv_opt "EMO_BOOTSTRAP", Sys.getenv_opt "EMO_TS_GOLDEN") with
     | Some "1", Some "1" ->
         [
-          ("bootstrap", close_under_reader_tests @ bootstrap_tests);
-          ("ts_golden", close_read_tests @ ts_golden_tests);
+          ( "bootstrap",
+            method_spawn_on_ocaml @ close_under_reader_tests @ bootstrap_tests
+          );
+          ( "ts_golden",
+            method_spawn_on_typescript @ close_read_tests @ ts_golden_tests );
         ]
     | Some "1", _ ->
-        [ ("bootstrap", close_under_reader_tests @ bootstrap_tests) ]
-    | _, Some "1" -> [ ("ts_golden", close_read_tests @ ts_golden_tests) ]
+        [
+          ( "bootstrap",
+            method_spawn_on_ocaml @ close_under_reader_tests @ bootstrap_tests
+          );
+        ]
+    | _, Some "1" ->
+        [
+          ( "ts_golden",
+            method_spawn_on_typescript @ close_read_tests @ ts_golden_tests );
+        ]
     | _ -> all_groups
   in
   Alcotest.run ~bail:true "emo_project" groups
