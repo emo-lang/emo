@@ -1,8 +1,9 @@
 # The `dom` Package
 
-The read-only DOM: strict HTML parsed into a `Node` tree, queried
-with CSS selectors — the shape of Go's goquery, written in pure Emo
-over the shared runtimes, so every hosted target answers alike.
+The read-only DOM: HTML parsed into a `Node` tree — strict by
+default, relaxed on request — queried with CSS selectors — the shape
+of Go's goquery, written in pure Emo over the shared runtimes, so
+every hosted target answers alike.
 
 ## Using the package
 
@@ -18,22 +19,24 @@ deps {
 }
 ```
 
-## Parsing: strict, with no synthesized skeleton
+## Parsing: strict by default, relaxed on request, never a synthesized skeleton
 
 ```emo
 def parse(text String) (R, Document)
+def parse_relaxed(text String) (R, Document)
 def encode(n Node) String
 ```
 
-Parsing is strict, the xml.decode direction: malformed input answers
-`(R.error, reason)` with the byte position, never a repaired tree.
-The package does not synthesize `html` / `head` / `body` — the tree
-mirrors the source, so a fragment parses into exactly the elements it
-names, and `doc.roots()` holds whatever top-level nodes the input
-names (typically a doctype, the `html` element, and the text and
-comments around them).
+Neither door synthesizes `html` / `head` / `body` — the tree mirrors
+the source, so a fragment parses into exactly the elements it names,
+and `doc.roots()` holds whatever top-level nodes the input names
+(typically a doctype, the `html` element, and the text and comments
+around them).
 
-The rules a document must satisfy:
+### `parse`: strict, the xml.decode direction
+
+Malformed input answers `(R.error, reason)` with the byte position,
+never a repaired tree. The rules a document must satisfy:
 
 - Every element opened must be closed, honestly nested: a close tag
   names the element the stack says is open, or the parse fails
@@ -56,6 +59,44 @@ The rules a document must satisfy:
 - Comments and a `<!doctype ...>` ride the tree as nodes; CDATA
   sections and processing instructions refuse.
 - Nesting deeper than 512 refuses.
+
+### `parse_relaxed`: recover instead of refuse
+
+The browser's direction: every malformation the strict door refuses
+gets a repair, and the tree always builds. Only nesting deeper than
+512 still answers `(R.error, reason)`. The repairs, one per strict
+rule:
+
+- An element the input ends inside closes there; so do `script`,
+  `style`, `title`, and `textarea` — the content keeps, the close
+  tag the input never wrote is implied.
+- A close tag naming an open ancestor closes the elements inside it
+  first (`<div><p>x</div>` is a div holding a finished p). A close
+  tag naming nothing open — or naming a void element, or `</>` — is
+  dropped and the run continues. A close tag's stray attributes and
+  extra content are consumed and ignored.
+- A non-void element's `/>` makes an empty element: `<div/>` is a
+  div with no children.
+- A duplicate attribute's repeat loses; the first value stays.
+- Junk in a tag is skipped: a `/` that starts no self-close, a byte
+  that starts no attribute name. A tag the input truncates
+  (`<div class="x` at the end) is dropped — it names no node.
+- A raw `<` in text or inside a quoted value is literal; quotes,
+  `<`, and `=` inside an unquoted value are literal too.
+- A bare `&` passes through as written. A named reference without
+  its `;` passes through whole. A numeric reference decodes its
+  digits even without the `;` (the browser's legacy rule). A number
+  naming nothing — `&#0;`, a lone surrogate, beyond Unicode —
+  passes through as written.
+- `<?...>` and an unsupported `<!...>` become a comment holding
+  their raw bytes — the browser's bogus comment. A comment or
+  doctype the input ends inside keeps what was written.
+
+The recovery is close-driven: a fresh `<li>` does not imply the
+previous `<li>`'s close, so `<ul><li>a<li>b</ul>` recovers into
+nested `li` elements where a browser would sibling them — the one
+place a relaxed tree can differ in shape from a browser's, not just
+in what it forgives.
 
 ## The node model
 
@@ -198,7 +239,9 @@ case dom.parse(page) {
 Parse reasons carry the byte position and both sides of a nesting
 mistake; selector reasons carry the byte position within the
 selector. The accessors a node cannot honestly answer (`tag()` on a
-text node) raise — the caller's assertion, json's rule.
+text node) raise — the caller's assertion, json's rule. `parse`
+refuses every malformation the strict rules list; `parse_relaxed`
+answers the depth guard and nothing else.
 
 ## Example
 
@@ -207,16 +250,21 @@ through find, slicing, attributes, pseudo-classes, traversal,
 filtering, `each`, and the encode round trip;
 [`examples/dom_edge`](../../examples/dom_edge/) walks the strict
 refusals, the character-reference corners, raw text, attribute
-shapes, fragments, and the selector compiler's refusals. Both run
-byte-identically on the interpreter and the compiled targets.
+shapes, fragments, and the selector compiler's refusals;
+[`examples/dom_relaxed`](../../examples/dom_relaxed/) walks the
+relaxed repairs — one case per recovery, the tree each one builds.
+All three run byte-identically on the interpreter and the compiled
+targets.
 
 ## Limitations
 
 - No DOM mutation: the package reads and queries; building or
   reshaping a tree is not its business.
 - No HTML5 tree construction: no `html`/`head`/`body` synthesis, no
-  implied end tags (`<li>a<li>b` refuses), no foster parenting — a
-  strict reader of what the source names.
+  foster parenting. Open-tag-driven implied end tags are missing in
+  both doors: `parse` refuses the misnesting (`<li>a<li>b</ul>`), and
+  `parse_relaxed` nests instead of siblinging — a close-driven
+  recovery only.
 - The six common named character references only; the full HTML5
   entity table is not carried. Unknown but well-formed names pass
   through literally.

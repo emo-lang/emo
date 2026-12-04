@@ -43,7 +43,7 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | [`yaml`](#yaml-包) | YAML 1.2(core schema)解码与编码 | 全部五个 |
 | [`toml`](#toml-包) | TOML 1.1.0 解码与编码 | 全部五个 |
 | [`xml`](#xml-包) | XML 解码与编码 | 全部五个 |
-| [`dom`](#dom-包) | 严格 HTML 解析与 CSS 选择器查询 | 全部五个 |
+| [`dom`](#dom-包) | HTML 解析(严格或宽容)与 CSS 选择器查询 | 全部五个 |
 | [`template`](#template-包) | 文本加洞，从 json 上下文渲染，步步从严 | 全部五个 |
 | [`base64`](#base64-包) | RFC 4648 base64 编解码 | 全部五个 |
 | [`crypto`](#crypto-包) | SHA-2/SHA-3、HMAC、HKDF/PBKDF2、ChaCha20-Poly1305、AES-GCM、Ed25519、X25519 | 全部五个与 `riscv64` |
@@ -432,10 +432,11 @@ def text(s String) Xml
 
 ## dom 包
 
-只读的 DOM：严格 HTML 解析成 `Node` 树，用 CSS 选择器查询——goquery 的形状，纯 Emo 写在共享运行时之上。解析走 `xml.decode` 的方向：格式错误的输入以 `(R.error, reason)` 带字节位置回答，绝不返修一棵树;也不合成 `html`/`head`/`body`——树忠实反映源码，片段解析出它点名的那些元素。
+只读的 DOM：HTML 解析成 `Node` 树，用 CSS 选择器查询——goquery 的形状，纯 Emo 写在共享运行时之上。`parse` 走 `xml.decode` 的方向：格式错误的输入以 `(R.error, reason)` 带字节位置回答，绝不返修一棵树。`parse_relaxed` 按浏览器的方式恢复——未闭合的元素在它的语境结束处闭合,杂散闭标签丢弃——只答深度守卫一个错误。两扇门都不合成 `html`/`head`/`body`——树忠实反映源码，片段解析出它点名的那些元素。
 
 ```emo
 dom.parse(text)               // (R, Document) —— 严格
+dom.parse_relaxed(text)       // (R, Document) —— 宽容恢复
 dom.encode(n Node) String     // 规范化 HTML 写出
 
 doc.find(sel)                 // (R, Selection) —— 命中的全部元素
@@ -451,7 +452,7 @@ sel.each(f Block)             // 尾随块走完整个 selection
 
 选择器带类型、`*`、类、id、属性测试(`[href]`、`=`、`^=`、`$=`、`*=`、`~=`、`|=`)、四个组合器、逗号分组、结构伪类(`:first-child`、`:nth-child(an+b)`、`:not(...)`、`:empty`、`:root`……)，以及 goquery 的 `:contains`。伪元素和未知伪类以选择器错误回答——`find` 从不悄悄匹配成空。`script`/`style` 存原始文本，`title`/`textarea` 只存字符引用;标签名和属性名折叠为小写。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/dom.md`](stdlib/dom.md) · 示例：`examples/dom_demo`、`examples/dom_edge`。
+目标：全部五个。参考：[`docs/zh-CN/stdlib/dom.md`](stdlib/dom.md) · 示例：`examples/dom_demo`、`examples/dom_edge`、`examples/dom_relaxed`。
 
 ## template 包
 

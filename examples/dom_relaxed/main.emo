@@ -1,0 +1,179 @@
+import "dom"
+
+// The relaxed parser recovering what the strict one refuses: one
+// case per repair — unclosed elements, closes naming an ancestor or
+// nothing at all, close-tag extras, self-closing non-void elements,
+// duplicate attributes, junk in tags and values, literal `<`, every
+// malformed character reference, bogus comments, truncated input,
+// and the depth guard that stays. Every case prints one line — the
+// tree the recovery built (canonical encode), the text, or the one
+// error relaxed mode still answers.
+
+// 513 open tags for the depth guard — the one error relaxed keeps.
+def deep_divs(n Int64) String {
+  var s = ""
+  var k = 0
+  while k < n {
+    s = s + "<div>"
+    k = k + 1
+  }
+  return s
+}
+
+// ---- elements that end without their close tag ----
+
+case dom.parse_relaxed("<div><p>hi") {
+  (R.error, why) then { println("unclosed: " + why) }
+  (R.ok, doc)    then { println("unclosed=" + doc.encode()) }
+}
+case dom.parse_relaxed("<div><p>x</div>") {
+  (R.error, why) then { println("ancestor: " + why) }
+  (R.ok, doc)    then { println("ancestor=" + doc.encode()) }
+}
+case dom.parse_relaxed("<ul><li>a<li>b</ul>") {
+  (R.error, why) then { println("implied: " + why) }
+  (R.ok, doc)    then { println("implied=" + doc.encode()) }
+}
+case dom.parse_relaxed("<script>var a = 1") {
+  (R.error, why) then { println("script-eof: " + why) }
+  (R.ok, doc)    then { println("script-eof=" + doc.encode()) }
+}
+case dom.parse_relaxed("<textarea>a<b") {
+  (R.error, why) then { println("textarea-eof: " + why) }
+  (R.ok, doc)    then { println("textarea-eof=" + doc.encode()) }
+}
+
+// ---- close tags that name nothing, or carry extras ----
+
+case dom.parse_relaxed("<div>x</span>y</div>") {
+  (R.error, why) then { println("nobody: " + why) }
+  (R.ok, doc)    then { println("nobody=" + doc.encode()) }
+}
+case dom.parse_relaxed("</div>hi") {
+  (R.error, why) then { println("top-stray: " + why) }
+  (R.ok, doc)    then { println("top-stray=" + doc.encode()) }
+}
+case dom.parse_relaxed("<p>a</p></p>") {
+  (R.error, why) then { println("extra-close: " + why) }
+  (R.ok, doc)    then { println("extra-close=" + doc.encode()) }
+}
+case dom.parse_relaxed("<br></br>x") {
+  (R.error, why) then { println("void-close: " + why) }
+  (R.ok, doc)    then { println("void-close=" + doc.encode()) }
+}
+case dom.parse_relaxed("<div>x</div class=\"oops\">y") {
+  (R.error, why) then { println("close-attrs: " + why) }
+  (R.ok, doc)    then { println("close-attrs=" + doc.encode()) }
+}
+case dom.parse_relaxed("<script>x</script foo>y") {
+  (R.error, why) then { println("script-junk: " + why) }
+  (R.ok, doc)    then { println("script-junk=" + doc.encode()) }
+}
+case dom.parse_relaxed("</>") {
+  (R.error, why) then { println("empty-close: " + why) }
+  (R.ok, doc)    then { println("empty-close=" + doc.encode()) }
+}
+
+// ---- attributes ----
+
+case dom.parse_relaxed("<div/>x") {
+  (R.error, why) then { println("selfclose: " + why) }
+  (R.ok, doc)    then { println("selfclose=" + doc.encode()) }
+}
+case dom.parse_relaxed("<div class=\"a\" class=\"b\">x</div>") {
+  (R.error, why) then { println("dup-attr: " + why) }
+  (R.ok, doc)    then { println("dup-attr=" + doc.encode()) }
+}
+case dom.parse_relaxed("<div/ class=\"a\">x</div>") {
+  (R.error, why) then { println("stray-slash: " + why) }
+  (R.ok, doc)    then { println("stray-slash=" + doc.encode()) }
+}
+case dom.parse_relaxed("<div class=\"a\" !>x</div>") {
+  (R.error, why) then { println("junk-tag: " + why) }
+  (R.ok, doc)    then { println("junk-tag=" + doc.encode()) }
+}
+case dom.parse_relaxed("<img alt=\"a<b\">") {
+  (R.error, why) then { println("lt-value: " + why) }
+  (R.ok, doc)    then { println("lt-value=" + doc.encode()) }
+}
+case dom.parse_relaxed("<a href=a\"b>c</a>") {
+  (R.error, why) then { println("junk-value: " + why) }
+  (R.ok, doc)    then { println("junk-value=" + doc.encode()) }
+}
+
+// ---- text and character references ----
+
+case dom.parse_relaxed("<p>a < b</p>") {
+  (R.error, why) then { println("raw-lt: " + why) }
+  (R.ok, doc)    then { println("raw-lt=" + doc.encode()) }
+}
+case dom.parse_relaxed("<p>AT&T</p>") {
+  (R.error, why) then { println("bare-amp: " + why) }
+  (R.ok, doc)    then { println("bare-amp=" + doc.encode()) }
+}
+case dom.parse_relaxed("<p>&#zz;</p>") {
+  (R.error, why) then { println("bad-ref: " + why) }
+  (R.ok, doc)    then { println("bad-ref=" + doc.encode()) }
+}
+case dom.parse_relaxed("<p>&copy</p>") {
+  (R.error, why) then { println("no-semi: " + why) }
+  (R.ok, doc)    then { println("no-semi=" + doc.encode()) }
+}
+case dom.parse_relaxed("<p>&#65 rings</p>") {
+  (R.error, why) then { println("numeric-no-semi: " + why) }
+  (R.ok, doc)    then { println("numeric-no-semi=" + doc.encode()) }
+}
+case dom.parse_relaxed("<p>&#0;</p>") {
+  (R.error, why) then { println("zero-ref: " + why) }
+  (R.ok, doc)    then { println("zero-ref=" + doc.encode()) }
+}
+case dom.parse_relaxed("<p>&#xD800;</p>") {
+  (R.error, why) then { println("surrogate: " + why) }
+  (R.ok, doc)    then { println("surrogate=" + doc.encode()) }
+}
+case dom.parse_relaxed("<p>&#99999999999;</p>") {
+  (R.error, why) then { println("beyond: " + why) }
+  (R.ok, doc)    then { println("beyond=" + doc.encode()) }
+}
+
+// ---- bogus comments and truncated input ----
+
+case dom.parse_relaxed("<p>a<![CDATA[x]]>b</p>") {
+  (R.error, why) then { println("cdata: " + why) }
+  (R.ok, doc)    then { println("cdata=" + doc.encode()) }
+}
+case dom.parse_relaxed("<?php echo 1; ?>") {
+  (R.error, why) then { println("pi: " + why) }
+  (R.ok, doc)    then { println("pi=" + doc.encode()) }
+}
+case dom.parse_relaxed("<!--howdy") {
+  (R.error, why) then { println("comment-eof: " + why) }
+  (R.ok, doc)    then { println("comment-eof=" + doc.encode()) }
+}
+case dom.parse_relaxed("<!doctype html") {
+  (R.error, why) then { println("doctype-eof: " + why) }
+  (R.ok, doc)    then { println("doctype-eof=" + doc.encode()) }
+}
+case dom.parse_relaxed("<div class=\"x") {
+  (R.error, why) then { println("truncated: " + why) }
+  (R.ok, doc)    then { println("truncated=" + doc.encode()) }
+}
+
+// ---- the one error relaxed mode still answers ----
+
+case dom.parse_relaxed(deep_divs(513)) {
+  (R.error, why) then { println("depth: " + why) }
+  (R.ok, _)      then { println("depth parsed?") }
+}
+
+// ---- the tree a recovery builds still queries ----
+
+case dom.parse_relaxed("<ul><li>a<li>b</ul>") {
+  (R.error, why) then { println("query: " + why) }
+  (R.ok, doc)    then {
+    case doc.find("li") {
+      (R.ok, s)    then { println("find-li=" + s.length().to_string()) }
+      (R.error, w) then { println("find-li: " + w) }
+    }
+  }
+}
