@@ -155,6 +155,9 @@ release TAG:
 test:
     dune test --stop-on-first-error
 
+fmt:
+    dune build @fmt
+
 # Run the test suite with Alcotest's per-case output, so a hang points
 # at the test case it is stuck in. `--force` reruns suites dune would
 # otherwise skip, `--no-buffer` streams a suite's output instead of
@@ -395,6 +398,33 @@ tour-selftest:
 docs-check:
     dune build src/emo_cli/emo.exe
     devtools/check-docs-data.sh
+
+# lang-tour: compile and run every ```emo block of the core structure
+# pages (docs/lang/*.md) under the tour's rule, then check that each
+# Chinese mirror carries the same executable payload as its page — the
+# mirrors are not run again, since an identical payload has just run.
+#
+# lang-tour: check the executable core structure pages
+lang-tour:
+    #!/bin/sh
+    set -e
+    dune build src/emo_cli/emo.exe
+    devtools/tour-check.sh docs/lang/*.md
+    for page in docs/lang/*.md; do
+        devtools/tour-check.sh --pair "$page" "docs/zh-CN/lang/$(basename "$page")"
+    done
+
+# lang-check: the pages `emo lang` carries are docs/lang/*.md byte for
+# byte. The pages ride the binary as generated data (lang_data.ml), so
+# this holds the chain to its one promise: `emo lang <name>` prints the
+# page unchanged, by its name and by its file's name, and the listing
+# names exactly the directory's pages. Run it after editing a page or
+# the generator.
+#
+# lang-check: verify `emo lang` serves docs/lang/*.md unchanged
+lang-check:
+    dune build src/emo_cli/emo.exe
+    devtools/check-lang-data.sh
 
 # docs-site: render the documentation pages (the language tour and the
 # EmoUI guide, each with its Chinese mirror) into the static site under

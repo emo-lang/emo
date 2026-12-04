@@ -5640,6 +5640,54 @@ let docs_tests =
           (Emo_cli.Docs.find "no-such-page" = None));
   ]
 
+(* ---- lang: the language's core structures ---- *)
+
+let lang_tests =
+  [
+    tc "lists every bundled page" (fun () ->
+        let page = Emo_cli.Lang.list_page () in
+        List.iter
+          (fun name ->
+            Alcotest.(check bool) ("lists " ^ name) true (contains page name))
+          [
+            "Array";
+            "ArrayBuilder";
+            "Atomic";
+            "Box";
+            "Bytes";
+            "List";
+            "Map";
+            "Tuple";
+          ]);
+    tc "a page answers to its name and to its file's name" (fun () ->
+        match
+          (Emo_cli.Lang.find "ArrayBuilder", Emo_cli.Lang.find "array_builder")
+        with
+        | Some by_name, Some by_file ->
+            Alcotest.(check string) "one page, two spellings" by_name by_file
+        | None, _ -> Alcotest.fail "the ArrayBuilder page is not in the binary"
+        | Some _, None ->
+            Alcotest.fail
+              "the ArrayBuilder page does not answer to its file name");
+    tc "serves a page's markdown unchanged" (fun () ->
+        match Emo_cli.Lang.find "Box" with
+        | None -> Alcotest.fail "the Box page is not in the binary"
+        | Some markdown ->
+            Alcotest.(check bool)
+              "the box's opening" true
+              (contains markdown
+                 "# Box\n\n`Box` is the language's one mutable cell"));
+    tc "the listing carries each page's opening sentence" (fun () ->
+        let page = Emo_cli.Lang.list_page () in
+        Alcotest.(check bool)
+          "the builder, from what its sentence says about the name" true
+          (contains page "ArrayBuilder    grows an Array one element at a time."));
+    tc "an unknown name has no page" (fun () ->
+        Alcotest.(check bool)
+          "no entry" true
+          (Emo_cli.Lang.find "no-such-page" = None));
+  ]
+
 let doctor_tests =
   [
     tc "doctor reports every target and exits healthy" (fun () ->
@@ -8458,6 +8506,7 @@ let () =
       ("doctor", doctor_tests);
       ("path_guard", guard_tests);
       ("docs", docs_tests);
+      ("lang", lang_tests);
       ("man", man_tests);
       ("browser", browser_tests);
     ]

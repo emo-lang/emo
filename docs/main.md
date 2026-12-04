@@ -25,8 +25,8 @@ mechanics that make a language small and predictable are here:
 - **A small toolchain.** One `emo` binary carries the standard library
   and the compilers. `emo build` needs only the system C compiler;
   `emo new`, `emo run`, `emo check`, `emo test`, `emo doctor`, `emo
-  docs`, and `emo man` complete the command set. There is no install
-  step for libraries.
+  docs`, `emo lang`, and `emo man` complete the command set. There is no
+  install step for libraries.
 
 What Emo does not take from Go is the look: the syntax, the keywords,
 and the tooling names are its own. Mechanisms may be borrowed from any
@@ -83,7 +83,7 @@ Ruby-style tree idea stopped and Emo's own array children began.
 ## How the documentation is organized
 
 The documentation is one tree under `docs/`, mirrored in Chinese under
-`docs/zh-CN/`. Every page is plain Markdown; two sets are also embedded
+`docs/zh-CN/`. Every page is plain Markdown; three sets are also embedded
 in the compiler binary.
 
 | Where | What lives there |
@@ -91,6 +91,7 @@ in the compiler binary.
 | [`README.md`](../README.md) | the project overview, install, and the complete documentation index |
 | `docs/main.md` | this map and the reading paths |
 | [`docs/intro/`](intro/) | the language: syntax, types, modules, packages, concurrency, networking, configuration, testing, native builds, macros, and the tour; `emo docs` renders these pages |
+| [`docs/lang/`](lang/) | the language's core structures, one page each — `Array`, `ArrayBuilder`, `Atomic`, `Box`, `Bytes`, `List`, `Map`, `Tuple`: the surface, what refuses, and the behavior across processes; `emo lang` renders these pages |
 | [`docs/stdlib.md`](stdlib.md), [`docs/stdlib/`](stdlib/) | the standard library: the tour of every package, then one API reference per package; `emo man` renders these pages |
 | `docs/*-guide.md` | task-oriented guides: [`httpd-guide`](httpd-guide.md), [`emosh-guide`](emosh-guide.md), [`plot-guide`](plot-guide.md), [`playwright-guide`](playwright-guide.md), [`macro-guide`](macro-guide.md), [`emo-testing-guide`](emo-testing-guide.md) |
 | [`docs/emo-ui/intro.md`](emo-ui/intro.md) | the EmoUI getting-started guide |
@@ -104,10 +105,11 @@ in the compiler binary.
 Two channels read the same pages:
 
 - **In the terminal.** `emo docs` lists the introduction pages and
-  `emo docs <page>` prints one; `emo man` does the same for the standard
-  library (`emo man`, `emo man json`, `emo man stdlib`). The binary
-  carries the pages, so an installed compiler answers with nothing
-  beside it.
+  `emo docs <page>` prints one; `emo lang` does the same for the core
+  structures (`emo lang`, `emo lang ArrayBuilder`); `emo man` does the
+  same for the standard library (`emo man`, `emo man json`,
+  `emo man stdlib`). The binary carries the pages, so an installed
+  compiler answers with nothing beside it.
 - **On the web.** <https://docs.emo-lang.cn/> serves the guides built
   from this tree: the language tour at
   <https://docs.emo-lang.cn/guides/tour/> and the EmoUI guide at

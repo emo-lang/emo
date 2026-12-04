@@ -3090,6 +3090,34 @@ let docs_cmd =
           match Emo_docs.run topic with 0 -> Cmd.Exit.ok | code -> exit code)
       $ topic)
 
+(* `emo lang`: the language's core structures, one page each — `Array`,
+   `Box`, `ArrayBuilder`, and the rest — carried by the binary the same
+   way. A page passes through as the markdown it is written in, for the
+   reader `emo docs` serves. Re-exported so a test can read a page
+   without the CLI. *)
+module Lang = Emo_lang
+
+let lang_cmd =
+  let structure =
+    Arg.(
+      value
+      & pos 0 (some string) None
+      & info [] ~docv:"STRUCTURE"
+          ~doc:
+            "The core structure whose page to print, by its name \
+             (`ArrayBuilder`) or by its page's name under docs/lang/ \
+             (`array_builder`). Without one, the pages the binary carries are \
+             listed.")
+  in
+  Cmd.v
+    (Cmd.info "lang" ~doc:"Read the language's core structures.")
+    Term.(
+      const (fun structure ->
+          match Emo_lang.run structure with
+          | 0 -> Cmd.Exit.ok
+          | code -> exit code)
+      $ structure)
+
 (* ---- `emo emoji`: the shared-package lifecycle ----
 
    The group gathers the authoring flow for packages meant for the
@@ -3787,6 +3815,7 @@ let cmd =
       doctor_cmd;
       man_cmd;
       docs_cmd;
+      lang_cmd;
       version_cmd;
     ]
 

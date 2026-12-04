@@ -1,0 +1,192 @@
+# Array
+
+`Array` 是定长序列，元素槽位可原地修改。长度永不改变：变换数组的操作返回新数组。
+
+## 接口
+
+| 写法 | 返回 | 做什么 |
+| --- | --- | --- |
+| `[a, b, c]` | `Array` | 字面量；`[]` 是空数组 |
+| `a[i]` | 元素 | 读槽位 `i`，从 0 计数 |
+| `a[i] = v` | — | 把 `v` 写入槽位 `i`；数组的每个持有者都看得见这次写入 |
+| `a.length()` | `Int64` | 槽位个数 |
+| `a.append(v)` | `Array` | 一个**新**数组，`v` 在末尾；接收者不动 |
+| `a.sort()` | `Array` | 一个**新**的升序数组；接收者不动 |
+
+类型写作 `Array[T]`，`T` 是元素类型；裸 `Array` 表示任意元素。
+
+## 读写槽位
+
+```emo run id=array-read-write
+const xs = [3, 1, 4]
+println(xs.length())
+println(xs[0])
+xs[1] = 10
+println(xs)
+```
+
+```output
+3
+3
+[3, 10, 4]
+```
+
+`const` 固定的是绑定，不是槽位：用 `const` 绑定的数组照样能通过 `a[i] = v` 写入。索引是只有数组才有的形式——对元组或别的任何东西用，都是编译错误。
+
+## 变换返回新数组
+
+`append` 与 `sort` 从不动接收者：
+
+```emo run id=array-transform
+const xs = [3, 1, 4]
+println(xs.append(5))
+println(xs.sort())
+println(xs)
+```
+
+```output
+[3, 1, 4, 5]
+[1, 3, 4]
+[3, 1, 4]
+```
+
+`sort` 给可比较的标量排序——`Int64`、`Float64`、`String`、`Byte`、`Char`、`Bool`——而且需要知道自己在给哪一种排序。空字面量没有元素类型可读，所以在绑定上声明：
+
+```emo run id=array-sort-empty
+const a Array[Int64] = []
+println(a.sort())
+println(["pear", "fig", "apple"].sort())
+```
+
+```output
+[]
+[apple, fig, pear]
+```
+
+其他任何东西的数组——实例、没有声明类型的空字面量——在检查时被拒绝。
+
+## 别名共享槽位
+
+数组是一个有许多名字的对象；通过一个名字写入，所有名字都看得见：
+
+```emo run id=array-alias
+const xs = [1, 2]
+const same = xs
+same[0] = 9
+println(xs[0])
+```
+
+```output
+9
+```
+
+## 遍历数组
+
+```emo run id=array-loop
+const xs = [10, 20, 30]
+for var i = 0; i < xs.length(); i = i + 1 {
+  println(xs[i])
+}
+```
+
+```output
+10
+20
+30
+```
+
+## 行与嵌套数组
+
+元素赋值的基座只能是一个名字或字段链，所以要往行里写，先把行绑定出来——绑定出来的行就是嵌套数组本身，不是副本：
+
+```emo run id=array-nested
+const rows = [[1, 2], [3]]
+const row = rows[1]
+row[0] = 30
+println(rows)
+println(rows[0][1])
+```
+
+```output
+[[1, 2], [30]]
+2
+```
+
+读取可以直接嵌套，`rows[0][1]`；写入则要求一个名字。
+
+## 元素类型
+
+字面量从元素得出数组的类型——`[1, 2]` 是 `Array[Int64]`——写入与 `append` 都按它检查：
+
+```emo no-run id=array-write-refuses
+const xs = [1, 2]
+xs[0] = "one"    // error[E4004]: cannot assign String into an Int64 element
+```
+
+混合字面量 `[1, "two"]` 让元素类型保持开放，其槽位不受检查。类型可以声明在绑定上——`const xs Array[Int64] = []`——或参数上，`def total(xs Array[Int64]) Int64`。
+
+## 相等
+
+`==` 逐槽位比较，先比长度：
+
+```emo run id=array-equal
+println([1, 2] == [1, 2])
+println([1, 2] == [2, 1])
+println([1, 2] == [1, 2, 3])
+```
+
+```output
+true
+false
+false
+```
+
+## 什么会被拒绝
+
+| 写法 | 诊断信息 | 时机 |
+| --- | --- | --- |
+| 对两个槽位 `xs[2]` | `` index 2 is out of bounds for a length-2 Array ``（E3004） | 运行时 |
+| 对两个槽位 `xs[2] = 3` | 同一句话（E3004） | 运行时 |
+| 对元组 `pair[0] = 9` | `` `a[i] = v` assigns into an Array, got (Int64, Int64) ``（E4004） | 检查时 |
+| `rows[1][0] = 30` | `` invalid assignment target ``——基座只能是一个名字或字段链（E2015） | 检查时 |
+| `xs.push(2)` | `` NoMethodError: `Array[Int64]` has no method `push` ``（E4001） | 检查时 |
+
+越界下标在读取与写入时同样是运行时错误。
+
+## 跨进程
+
+把数组发给另一个进程，送达的是快照副本；发送者其后的写入留在它自己手里。
+
+```emo run id=array-send
+def sender(boss Pid, xs Array) {
+  xs[0] = 9
+  boss <- xs
+  xs[1] = 8
+  boss <- xs
+}
+
+def take() {
+  receive {
+    got then { println(got) }
+  }
+}
+
+const me = self_pid()
+do sender(me, [1, 2])
+take()
+take()
+```
+
+```output
+[9, 2]
+[9, 8]
+```
+
+## 增长数组
+
+数组的长度是固定的。要事先不知道长度就建一个数组，用 `ArrayBuilder` 增长，再调用 `to_array()`。
+
+## 参见
+
+- `emo lang array_builder`——会增长的那个
+- `emo lang tuple`——不变动的固定一组
