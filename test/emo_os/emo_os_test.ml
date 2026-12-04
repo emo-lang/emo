@@ -220,11 +220,9 @@ let smoke_tests =
             "user.S";
             "dash-test.sh";
             (* what user.S incbins beside the images the test builds:
-               the shell's four programs and the C door's toolchain. The
-               kernel's build fails at the assembler without them
-               (`<file>: No such file or directory`), so the copy list
-               carries every one. *)
-            "emosh.elf";
+               the C door's toolchain slots. The kernel's build fails
+               at the assembler without them (`<file>: No such file or
+               directory`), so the copy list carries every one. *)
             "dash.elf";
             "uutils.elf";
             "tcc.elf";
@@ -682,11 +680,9 @@ let gc_metal_tests =
             "dash-test.sh";
             "link.ld";
             (* what user.S incbins beside the images this leg builds:
-               the shell's programs and the C door's toolchain (the
-               empty placeholders skip their installs) — the smoke
-               leg's own rule, the kernel's build fails at the
-               assembler without them *)
-            "emosh.elf";
+               the C door's toolchain (the empty placeholders skip their
+               installs) — the smoke leg's own rule, the kernel's build
+               fails at the assembler without them *)
             "dash.elf";
             "uutils.elf";
             "tcc.elf";
@@ -854,9 +850,12 @@ let gc_metal_tests =
            services speak to — the disk the apps install onto, the
            display the desktop's frame composes to, the input pair the
            input service scans — and the serial carries both the boot's
-           proof chain and the demo's gold. The feed waits for the
-           checksum line (the kernel reads the five bytes there), the
-           gold waits for the demo's last line. *)
+           proof chain and the demo's gold. The chain is the boot word's
+           (T18.4's re-cut): the generic loader writes its tag on the
+           user cells page's last word before the machine starts, so the
+           kernel runs its five readers' proof as it always did. The
+           feed waits for the checksum line (the kernel reads the five
+           bytes there), the gold waits for the demo's last line. *)
         let boot i =
           let log = Filename.concat root (Printf.sprintf "boot%d.log" i) in
           let blk = Filename.concat root (Printf.sprintf "blk%d.img" i) in
@@ -867,7 +866,7 @@ let gc_metal_tests =
 set -e
 mkfifo %s
 dd if=/dev/zero of=%s bs=4194304 count=1 status=none
-qemu-system-riscv64 -machine virt -nographic -display none -global virtio-mmio.force-legacy=false -drive file=%s,format=raw,if=none,id=emoos-blk -device virtio-blk-device,drive=emoos-blk -device virtio-gpu-device,xres=1920,yres=1080 -device virtio-keyboard-device -device virtio-tablet-device -kernel %s <%s >%s 2>&1 &
+qemu-system-riscv64 -machine virt -nographic -display none -global virtio-mmio.force-legacy=false -drive file=%s,format=raw,if=none,id=emoos-blk -device virtio-blk-device,drive=emoos-blk -device virtio-gpu-device,xres=1920,yres=1080 -device virtio-keyboard-device -device virtio-tablet-device -device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,data-len=8 -kernel %s <%s >%s 2>&1 &
 qemu_pid=$!
 exec 3>%s
 for i in $(seq 1 300); do

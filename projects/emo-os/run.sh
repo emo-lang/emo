@@ -254,7 +254,8 @@ dd if=/dev/zero of="$img" bs=4194304 count=1 status=none
 # display's PPM once the moved copy's flush has landed, and every
 # pixel reads back against the composition history's union — the
 # gradient, the first copy's surviving rows, the moved copy on top) —
-# the shell REPL taking the foreground (T7.3: the prompt,
+# the shell's line taking the foreground, the desktop behind it (T7.3,
+# T18.4: the prompt,
 # the help line, the echo, the list, the boot file read back, the
 # refusal after the remove, the unknown word named, and `poweroff`
 # reaching the exit route) with the counter command starting the
@@ -291,7 +292,12 @@ boot() {
   # tablet (T8.11) the pointer's — absolute axes, so the position the
   # monitor's mouse_move names is the position the device reports; the
   # monitor socket is the run's hand — the sendkey and the mouse_move
-  # the input beat waits for.
+  # the input beat waits for. The boot word is the golden's own (T18.4's
+  # re-cut): the proof chain is the explicit mode's, and the generic
+  # loader writes its tag on the user cells page's last word before the
+  # machine starts — the kernel's five readers' proof and the user
+  # image's chain both read it; a plain boot, the ride's, carries no
+  # device and runs neither.
   qemu-system-riscv64 -machine virt -nographic -display none -d int -cpu "$cpu" \
     -global virtio-mmio.force-legacy=false \
     -drive file="$img",format=raw,if=none,id=emoos-blk \
@@ -299,6 +305,7 @@ boot() {
     -device virtio-gpu-device,xres=1920,yres=1080 \
     -device virtio-keyboard-device \
     -device virtio-tablet-device \
+    -device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,data-len=8 \
     -monitor unix:"$mon",server,nowait \
     -qmp unix:"$qmp",server,nowait \
     -kernel "$elf" <"$fifo" >"$log" 2>"$log.trace" &
@@ -331,8 +338,9 @@ boot() {
   done
   printf 'X' >&3
 
-  # The shell (T7.3, docs/shell.md): the REPL takes the machine's
-  # foreground once the proof chain is done — the first prompt is the
+  # The shell (T7.3, docs/shell.md): its line is the machine's
+  # foreground once the proof chain is done, the desktop era dressing
+  # behind it (T18.4) — the first prompt is the
   # sync point, and every command waits for its answer before the next
   # feed. A line goes out in chunks no longer than the UART's receive
   # FIFO (16 bytes): QEMU delivers a burst before the guest's ISR
@@ -1735,13 +1743,12 @@ PYLOCK
   desk_is .deskw4.ppm 64 128 576 384 "$(win_line 8)" '' "$(win_line 2)" 16 700 "$(dock_line 1)" 'both home' 1 1
   printf 'q' >&3
   await 'desk 0'
-  # The shell's foreground (T7.3): the desk pass's exit hands the
-  # machine to the REPL — the banner and the prompt are the console's
-  # face — and the desktop waits for the line to name it. The `desktop`
-  # word is the era's door: the wallpaper, the header, the dock and
-  # the icons compose only after it.
+  # The shell's line and the desktop (T7.3, T18.4): the desk pass's
+  # exit lands the boot on the desktop — the banner and the prompt are
+  # the console's face, and the era dresses behind the prompt at once,
+  # no word asking for it (the line's `desktop` word answers `already
+  # up`).
   await 'emo-os>'
-  feed 'desktop'
   # The desktop era (emo-desktop A12.1): the launcher's dock is up
   # from the era's first composition — the panel the walk paints over
   # everything. The presses are the tiles': the counter's first, the browser's
@@ -2550,7 +2557,7 @@ PYLOCK
   # rect, the transfer and the flush completed before the line); the
   # input pass's `present r3` is the authorization table's edge, the
   # permission refusal a non-holder meets. Then the shell
-  # (T7.3, docs/shell.md): the first prompt — the REPL took the
+  # (T7.3, docs/shell.md): the first prompt — the shell's line took the
   # foreground when the proof chain ended — and the counter command
   # (T7.5, docs/ui.md) starting the machine's program from it (T7.4's
   # console renderer pass): the title line, the count's 000, the
@@ -2558,10 +2565,11 @@ PYLOCK
   # the pass (the second `count 000` unasserted — the first occurrence
   # already proves the frame), its exit answering the shell's wait and
   # the prompt back — the full-boot golden's beat: a user program
-  # begun from the shell. The line's `desktop` word is the era's door
-  # (emo-desktop A12.1): the wallpaper, the header, the dock and the
-  # icons compose after it and the launcher's tiles become the apps'
-  # door. Then the shell's filesystem roundtrip: the
+  # begun from the shell. The desktop era composes at once behind the
+  # prompt (emo-desktop A12.1, T18.4): the wallpaper, the header, the
+  # dock and the icons, the launcher's tiles the apps' door, and the
+  # line's `desktop` word answers `already up`. Then the shell's
+  # filesystem roundtrip: the
   # help line
   # (the twelve commands), the echo
   # command's echo, the list naming hello.txt, the boot file's bytes

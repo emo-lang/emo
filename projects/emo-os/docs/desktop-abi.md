@@ -298,6 +298,12 @@ is kernel-private and no part of the contract. The compositor reads
 the header at each composition, hides the sprite around every window
 blit so its save-under never holds stale words, moves it by the
 pointer's position, and presents the rectangle both places lie in.
+Every boot owes the sprite one such pass before the desktop's era
+begins: the proof chain's screen pass (T8.2) wrote it on the way up,
+and since the chain became the explicit mode's (T18.4's re-cut) the
+plain boot spawns a screen pass for the sprite alone — a boot that ran
+neither composited no pointer, the header RAM's zero (the first plain
+boot by hand, 2026-12-04).
 A cursor verb may yet join the desktop segment (Tier C, additions
 only); the memory contract stands under it either way.
 

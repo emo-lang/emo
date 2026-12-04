@@ -3,7 +3,7 @@
 # source is vendored at third_party/dash; this overlay builds it
 # through the musl sysroot's wrapper, with the host's cc for the
 # generators dash's make runs at build time. The image lands in the
-# boot tree's `dash.elf` slot, beside emosh's.
+# boot tree's `dash.elf` slot.
 
 set -euo pipefail
 cd "$(dirname "$0")"

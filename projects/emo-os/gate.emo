@@ -224,11 +224,13 @@ const input_args = koff + 0x87002ef8
 // route itself parks the caller WITHOUT a post: the mailbox word was
 // the ask's second copy, and a mailbox nobody drains while the shell
 // lane's guard spins filled it loud. The ring's cursors boot-zero;
-// a full ring is the resource refusal, the retry the caller's.
-const input_stash_cells = koff + 0x87002d20
+// a full ring is the resource refusal, the retry the caller's. On the
+// input ring's page past the chord's cells, never on the handoff page
+// (main.emo's twin carries the reason).
+const input_stash_cells = koff + 0x87001930
 const input_stash_depth = 16
-const input_stash_head = koff + 0x87002da0
-const input_stash_tail = koff + 0x87002da8
+const input_stash_head = koff + 0x870019b0
+const input_stash_tail = koff + 0x870019b8
 
 // The era poll's cells (T18.4-followup): the exits' ring, the chord's
 // cell, the pointer's ring and cursors, the serial's lane and the
@@ -240,13 +242,13 @@ const era_exit_ring = koff + 0x87002f60
 const era_exit_ring_seats = 8
 const era_exit_ring_seat = 16
 const era_shortcut_cell = koff + 0x87001928
+const era_live_cell = koff + 0x870019c0
 const era_pointer_ring_prod = koff + 0x87001800
 const era_pointer_ring_cons = koff + 0x87001808
 const era_pointer_ring = koff + 0x87001810
 const era_in_prod = koff + 0x87001000
 const era_in_cons = koff + 0x87001008
 const era_in_ring = koff + 0x87001010
-const era_serial_cell = koff + 0x87002518
 const era_input_hold = koff + 0x87002f10
 const era_input_hold_seats = 4
 const era_input_hold_seat = 16
@@ -324,16 +326,13 @@ const route_desk_workspace = -1029
 // the notification service's, the rest the compositor's.
 const route_notify_raise = -1027
 const route_notify_take = -1028
-// The serial lane's hand-over (T18.4): verb 66, the boot's shell stage
-// flying it the moment the emosh spawn lands — the terminal the shell's
-// for its life. The additions rule's next number: every verb through 65
-// is taken.
-const route_desk_release = -1066
 // The desktop era's poll (T18.4-followup): verb 67, the era's own
 // events drained source by source. Empty across the sources is the
 // park — the caller on the device world, the ecall standing (no sepc
 // advance), the wakes re-running the verb at its own pc. The route is
-// the family's `-(1000 + op)`.
+// the family's `-(1000 + op)`. Verb 66 was the serial lane's
+// hand-over (T18.4), retired with the shell's image (2026-12-04); a
+// verb's number is never reused.
 const route_era_park = -1067
 // The verb-12 ask's ring carrier (T18.4-followup): the guard posture's
 // stash push, the caller parked WITHOUT a post — the route's op (112,
@@ -1062,12 +1061,6 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     }
     return route_input_event
   }
-  if n == 66 {
-    // the serial lane's hand-over (T18.4): the boot's shell stage's
-    // own fly — no arguments, no answer the caller waits on
-    // meaningfully; the input service's sticky cell does the rest.
-    return route_desk_release
-  }
   if n == 67 {
     // The desktop era's poll (T18.4-followup): one event of the
     // caller's own, drained source by source — the exits' ring (the
@@ -1081,7 +1074,7 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // its own pc. The liveness cell rides first: while the era polls,
     // the merged stream's pointer source yields — the moves are the
     // era's alone, the apps' reads judge nothing of them.
-    poke64(koff + 0x87002db0, 1)
+    poke64(era_live_cell, 1)
     var caller = peek64(handoff_caller)
     var head = peek64(era_exit_ring_head)
     var tail = peek64(era_exit_ring_tail)
@@ -1130,18 +1123,18 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
       poke64(era_pointer_ring_cons, peek64(era_pointer_ring_cons) + 1)
       return ev
     }
-    var lane = peek64(era_serial_cell) != 0
-    if !lane {
-      var s = 0
-      while s < era_input_hold_seats {
-        var hseat = era_input_hold + (s * era_input_hold_seat)
-        if peek64(hseat) != 0 {
-          if (peek64(hseat + 8) >> 32) == 2 {
-            lane = true
-          }
+    // The serial's byte when no read holds the lane: a parked verb-2
+    // seat is the read.
+    var lane = false
+    var s = 0
+    while s < era_input_hold_seats {
+      var hseat = era_input_hold + (s * era_input_hold_seat)
+      if peek64(hseat) != 0 {
+        if (peek64(hseat + 8) >> 32) == 2 {
+          lane = true
         }
-        s = s + 1
       }
+      s = s + 1
     }
     if !lane {
       if peek64(era_in_cons) != peek64(era_in_prod) {

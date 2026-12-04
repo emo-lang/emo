@@ -523,6 +523,8 @@ def dump() Void {
 // marks a node gone). The answer is the run's base, kernel address,
 // or 0 when no run of n sits free. The give-back is the block give,
 // one block at a time — the claimed-bit checks make each strict.
+// Nothing here writes the run's words: a run goes out as its last
+// holder left it, and win_new blanks its own (main.emo).
 def take_run(n Int64) Int64 {
   var total_blocks = peek64(total)
   var i = 0

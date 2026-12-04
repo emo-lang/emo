@@ -107,13 +107,11 @@ const app_blob_w_end = koff + 0x87002218
 // first boot installs it on the volume like the apps above.
 const app_blob_x = koff + 0x87002220
 const app_blob_x_end = koff + 0x87002228
-// The emosh boot shell (T3.2): its image's bounds ride the next free
-// pair; the first boot installs it when the image is not empty.
-const app_blob_m = koff + 0x87002230
-const app_blob_m_end = koff + 0x87002238
 // dash and its acceptance script (T4.1): the first real POSIX
 // program, installed like the apps and exec'd by the root's shell
-// stage when the image carries it.
+// stage when the image carries it. The pair at +0x2230 between the C
+// door's and these is nobody's: the emosh image rode it (T3.2) until
+// the boot stopped carrying the shell's image (2026-12-04).
 const app_blob_d = koff + 0x87002240
 const app_blob_d_end = koff + 0x87002248
 const app_blob_t = koff + 0x87002250
@@ -355,10 +353,14 @@ const comp_dead_pids = 256
 // composition, and a serve that judged a stale ask by them passes a
 // dead asker for alive forever after — the seat then eats every
 // stream head its verdict entitles, the reply's checked drop
-// swallowing the event whole. The row's free stretch sits past the
-// exits' table, the stash and the serial cell, short of the input
-// argument's cell.
-const input_dead_row = koff + 0x87002520
+// swallowing the event whole. The row sits on the tick page's tail:
+// the tick ring ends at +0x218, and the 256 cells fill +0x800 to the
+// page's end. Its first cut lay on the handoff page, past the exits'
+// table and the serial cell, and ran to +0x2d20 — over the screen's
+// pending cell, the input and display services' cells and the grant
+// table's first rows, where a pid above 151 would have written
+// another's word (2026-12-04, the stash ring's own neighbor).
+const input_dead_row = koff + 0x87000800
 const input_dead_bound = 256
 
 
@@ -405,12 +407,18 @@ const input_irq_cell = koff + 0x870029f0
 // serve takes one ask per pass (the serve parks inside itself on an
 // empty stream; a drain of many would hold the whole judgment in the
 // first ask's park), the dead-row check reaping before the serve. The
-// cursors boot-zero; the ring sits past the dead row, short of the
-// input argument's cell.
-const input_stash_cells = koff + 0x87002d20
+// cursors boot-zero. The ring, its cursors and the era's liveness
+// cell (era_live_cell below) sit on the input ring's page past the
+// chord's cells — the pointer's ring's own precedent — never on the
+// handoff page: their first cut (+0x2d20..+0x2db0) lay inside the
+// grant table (eight rows of 112 bytes, +0x2b00..+0x2e80), the
+// cursors row six's id and owner and the liveness cell its base word,
+// and the seventh surface's blit read its pixels from address 1 — the
+// calendar opened over three apps, the kernel's page fault.
+const input_stash_cells = koff + 0x87001930
 const input_stash_depth = 16
-const input_stash_head = koff + 0x87002da0
-const input_stash_tail = koff + 0x87002da8
+const input_stash_head = koff + 0x870019b0
+const input_stash_tail = koff + 0x870019b8
 
 // The pointer's cells (T8.11, emo-desktop A8.2): the pointer driver's
 // half of the merged stream and of the cursor plane. The ring the
@@ -431,8 +439,9 @@ const pointer_ring = koff + 0x87001810
 // pokes it at every drain — the era's own hand on the pointer's ring.
 // While it sits, the merged stream's pointer source yields: the moves
 // are the era's alone, the apps' reads judge nothing of them, and the
-// serve/hold churn their heads used to feed is gone.
-const era_live_cell = koff + 0x87002db0
+// serve/hold churn their heads used to feed is gone. On the input
+// ring's page, past the stash ring's cursors.
+const era_live_cell = koff + 0x870019c0
 // The global shortcut layer (emo-desktop M36, EmoOS T16.1): the
 // input service parses the machine's chords without any app's help —
 // Alt is the layer's modifier, Ctrl and Shift the apps' — and the
@@ -500,12 +509,6 @@ const exit_ring = koff + 0x87002f60
 const exit_ring_seats = 8
 const exit_ring_seat = 16
 const ev_exit = 0x4558
-
-// The serial lane's sticky hand-over (T18.4): the terminal the shell's
-// from the boot's door flight on — the merged stream's judgment skips
-// the 0x454D heads while the cell sits, the bytes waiting in the UART
-// ring for the shell's own read.
-const input_serial_cell = koff + 0x87002518
 
 // Whether the shell lane holds a read (T18.4): a parked verb-2 word
 // in the hold is the C shell's read waiting for its byte — the merged
@@ -774,6 +777,58 @@ def fault_report(pid Int64, cause Int64, epc Int64, addr Int64) Void {
   console_put_byte(10)
 }
 
+// The kernel's own fault report: the shim's bad path — an exception the
+// kernel took itself, or an interrupt cause it owns no handler for —
+// names its seat before the loud end, the user fault's precedent (the
+// same typed def on the trap stack, the polled console). Only the
+// frame's words: a kernel fault may have left any pointer it would
+// dereference broken, and the three the hardware saved need none. The
+// cause prints hex — an interrupt's word rides its top bit, and decimal
+// mangles it; the epc and stval are the hardware's own. The calendar's
+// page fault (2026-12-04) took a gdb session and a dump of the grant
+// table to name address 1 in a window's base; this line says where.
+def kernel_fault_report(cause Int64, epc Int64, addr Int64) Void {
+  console_put_byte(107) // k
+  console_put_byte(101) // e
+  console_put_byte(114) // r
+  console_put_byte(110) // n
+  console_put_byte(101) // e
+  console_put_byte(108) // l
+  console_put_byte(32)  // space
+  console_put_byte(102) // f
+  console_put_byte(97)  // a
+  console_put_byte(117) // u
+  console_put_byte(108) // l
+  console_put_byte(116) // t
+  console_put_byte(32)  // space
+  console_put_byte(99)  // c
+  console_put_byte(97)  // a
+  console_put_byte(117) // u
+  console_put_byte(115) // s
+  console_put_byte(101) // e
+  console_put_byte(32)  // space
+  console_put_byte(48)  // 0
+  console_put_byte(120) // x
+  fault_hex(cause)
+  console_put_byte(32)  // space
+  console_put_byte(97)  // a
+  console_put_byte(116) // t
+  console_put_byte(32)  // space
+  console_put_byte(48)  // 0
+  console_put_byte(120) // x
+  fault_hex(epc)
+  console_put_byte(32)  // space
+  console_put_byte(97)  // a
+  console_put_byte(100) // d
+  console_put_byte(100) // d
+  console_put_byte(114) // r
+  console_put_byte(32)  // space
+  console_put_byte(48)  // 0
+  console_put_byte(120) // x
+  fault_hex(addr)
+  console_put_byte(10)
+}
+
 // The heap's death report (T5.1), the arena track's eyes added: the
 // prefix the transcripts pin (`user heap <pid> gone`), then the error
 // emo_fail parked in s2/s3 — a runtime failure and an exhausted arena
@@ -851,6 +906,49 @@ def uart_init() Void {
   poke8(uart + 3, 3B)
   poke8(uart + 2, 7B)
   poke8(uart + 1, 1B)
+}
+
+// The boot word (T18.4's re-cut): the machine's loader writes it on the
+// user cells page's last word before the boot — QEMU's generic loader,
+// the flag `start.sh --proof` and the golden's own — and nothing of the
+// kernel's, the stub's or the shim's touches it: their cells grow up
+// from the page's base (the entry, the arena's words, the tokens, the
+// exec's), and the word sits at the page's end, where they never meet.
+// RAM's zero at reset is the plain boot — the machine takes no key on
+// its way to the desktop; the proof tag asks the proof chain: the five
+// readers' proof here, the user image's chain after it (the image reads
+// the same word at its own first statement).
+const boot_word_cell = koff + 0x87fffff8
+const boot_word_proof = 0x50524F4F46454D4F
+
+// The boot word, judged once at the entry: the plain boot's false, the
+// proof tag's true, and the loud end for a word that is neither — a
+// flag typed wrong is not a plain boot in disguise. The word prints
+// hex, as the loader wrote it (the fault reports' printer).
+def boot_proof_asked() Bool {
+  var word = peek64(boot_word_cell)
+  if word == 0 {
+    return false
+  }
+  if word == boot_word_proof {
+    return true
+  }
+  console_put_byte(98)  // b
+  console_put_byte(111) // o
+  console_put_byte(111) // o
+  console_put_byte(116) // t
+  console_put_byte(32)  // space
+  console_put_byte(119) // w
+  console_put_byte(111) // o
+  console_put_byte(114) // r
+  console_put_byte(100) // d
+  console_put_byte(32)  // space
+  console_put_byte(48)  // 0
+  console_put_byte(120) // x
+  fault_hex(word)
+  console_put_byte(10)
+  halt()
+  return false
 }
 
 // The live table (T6.1): the satp the stub read back from the switch
@@ -2156,6 +2254,14 @@ def gpu_service(boss Pid) Void {
                   }
                   gate_reply(caller_of(w), -5)
                 } else {
+                  // The run goes out blank: a window's first paint is
+                  // over nothing, the hosted twin's fresh bytes. The
+                  // allocator hands a freed run back as it was left
+                  // (frames.take_run claims, the give links), and a
+                  // translucent ground composited over the last
+                  // holder's frame is that frame's ghost — the calendar
+                  // shut and opened again stood lighter (2026-12-04).
+                  blk_zero(base, n * (block / 8))
                   space.map_run(peek64(gpu_args + 40), sv39.pa_of(base), n * block)
                   var id = peek64(grant_next_cell) + 1
                   poke64(grant_next_cell, id)
@@ -2504,17 +2610,10 @@ def shortcut_take_for(pid Int64) Int64 {
 // is who the moves serve; no panel, and every head — the moves beside
 // the rest — falls to the focus's verdict, the A11.2 shape.
 def input_entitled_for(pid Int64, ty Int64) Bool {
-  // The serial lane's owner (T18.4): the shell's door flew (the cell,
-  // sticky — the terminal is the shell's for its life) or a shell read
-  // sits parked between its bytes — the merged stream's reader skips
-  // the 0x454D heads either way, the bytes waiting in the UART ring
-  // for the read that pops them. The REPL's era (the golden's) knows
-  // neither and the bytes ride the stream, the desktop loop's own
-  // hand.
+  // The shell's read parked between its bytes (T18.4's two-lane serve):
+  // the merged stream's reader skips the 0x454D heads, the bytes
+  // waiting in the UART ring for the read that pops them.
   if ty == 17741 {
-    if peek64(input_serial_cell) != 0 {
-      return false
-    }
     if input_byte_lane_waiting() {
       return false
     }
@@ -2928,15 +3027,6 @@ def input_parked(w Int64, dev Int64, q Int64) Void {
         // world moved — the held reads are judged by the loop's next
         // pass, nothing to answer
       } else {
-      if op == 66 {
-        // the serial lane's hand-over (T18.4): the boot's shell stage
-        // flies it the moment the spawn lands (the root's own raw
-        // ecall) — the terminal is the shell's for its life, the
-        // merged stream's 0x454D heads skipped from here on. The
-        // answer flies now: the caller's next act costs it nothing.
-        poke64(input_serial_cell, 1)
-        gate_reply(caller_of(w), 0)
-      } else {
       if op == 18 {
         // input_info (T8.13): the index-th pointer's axes, the
         // maxima the pointer driver read off its config, packed
@@ -2947,7 +3037,6 @@ def input_parked(w Int64, dev Int64, q Int64) Void {
         } else {
           gate_reply(caller_of(w), -4)
         }
-      }
       }
       }
     }
@@ -3005,7 +3094,7 @@ def input_service(boss Pid) Void {
     receive {
       x then {
         var op = op_of(x)
-        if op == 2 || op == 12 || op == 13 || op == 18 || op == 66 {
+        if op == 2 || op == 12 || op == 13 || op == 18 {
           input_parked(x, dev, q)
         } else {
           x <- input_byte()
@@ -6476,16 +6565,23 @@ receive { f1 then { fs_svc = f1 } }
 // receive.
 do notify_supervisor(me)
 receive { ny1 then { notify_svc = ny1 } }
-do reader(input_svc, me, 1)
-do reader(input_svc, me, 2)
-do reader(input_svc, me, 3)
-do reader(input_svc, me, 4)
-var root_b = read_byte(input_svc)
-println("0:${root_b}")
-receive { done1 then {} }
-receive { done2 then {} }
-receive { done3 then {} }
-receive { done4 then {} }
+// The five readers' proof (T3.7): four spawned readers and the root
+// take one byte each off the input service — the oldest-request
+// discipline's proof, five bytes on the wire. It is the proof chain's
+// first beat, and the boot word asks it: the plain boot reads nothing
+// here and waits for no key.
+if boot_proof_asked() {
+  do reader(input_svc, me, 1)
+  do reader(input_svc, me, 2)
+  do reader(input_svc, me, 3)
+  do reader(input_svc, me, 4)
+  var root_b = read_byte(input_svc)
+  println("0:${root_b}")
+  receive { done1 then {} }
+  receive { done2 then {} }
+  receive { done3 then {} }
+  receive { done4 then {} }
+}
 
 // The disk ELFs' install (emo-desktop A11.1): the three apps' images,
 // embedded in this image, written onto the volume through the first
@@ -6562,19 +6658,6 @@ def put_c_name(a Int64) Int64 {
   poke8(a + 8, 108B)  // l
   poke8(a + 9, 102B)  // f
   return 10
-}
-
-def put_emosh_name(a Int64) Int64 {
-  poke8(a, 101B)      // e
-  poke8(a + 1, 109B)  // m
-  poke8(a + 2, 111B)  // o
-  poke8(a + 3, 115B)  // s
-  poke8(a + 4, 104B)  // h
-  poke8(a + 5, 46B)   // .
-  poke8(a + 6, 101B)  // e
-  poke8(a + 7, 108B)  // l
-  poke8(a + 8, 102B)  // f
-  return 9
 }
 
 def put_dash_name(a Int64) Int64 {
@@ -6748,11 +6831,6 @@ install_img(fs_svc, install_scratch, sn, peek64(app_blob_s),
 var xn = put_c_name(install_scratch)
 install_img(fs_svc, install_scratch, xn, peek64(app_blob_x),
   peek64(app_blob_x_end), "chello.elf")
-if peek64(app_blob_m_end) > peek64(app_blob_m) {
-  var mn = put_emosh_name(install_scratch)
-  install_img(fs_svc, install_scratch, mn, peek64(app_blob_m),
-    peek64(app_blob_m_end), "emosh.elf")
-}
 if peek64(app_blob_d_end) > peek64(app_blob_d) {
   var dn = put_dash_name(install_scratch)
   install_img(fs_svc, install_scratch, dn, peek64(app_blob_d),

@@ -92,15 +92,18 @@ pixel is read back against the composition history's union — the
 golden has eyes as well as ears (T8.8). Three consecutive runs
 byte-identical is the bar the tracker's tasks are held to.
 
-## Driving it by hand
+## Driving it
 
 `start.sh` is this section in one command: it builds the images when
 they are missing or stale, creates the disk when it is missing
-(`--fresh` trades the volume for a blank one), **feeds the proof
-chain's windows automatically** — the same beats the golden asserts —
-and boots to the shell; the terminal becomes the shell's console at
-the prompt, with the desktop already dressed beside it. `--hand`
-keeps the raw ride, and the raw steps follow for anyone driving by
+(`--fresh` trades the volume for a blank one), and boots to the desktop
+(T18.4) with no key on the way — the banner and the prompt arrive on
+the terminal, the era composes by itself, no word asks for it, and the
+terminal is the shell's line. **The proof chain is the explicit
+mode's:** `./start.sh --proof` runs it before the desktop and feeds its
+windows automatically — the same beats the golden asserts. `--hand`
+keeps the raw ride (QEMU on the terminal, no feeder and no relay),
+with or without `--proof`; the raw steps follow for anyone driving by
 hand.
 
 The disk is a raw 4 MiB image. The filesystem formats a blank one at
@@ -124,16 +127,53 @@ golden's screendump asserts (T8.8), the keyboard aboard because the
 input service's scan ends loudly without a DeviceID 18 — and the
 serial console stays the terminal (`-serial mon:stdio` holds the mux
 `-nographic` used to keep; Ctrl-A C reaches the QEMU monitor).
-OpenSBI's banner goes by, the
-kernel boots paged on the table it built (the `sv39 8 0x…` line), the
-block device and the filesystem report — and the chain stops for keys
-on its way to the shell. **Until the shell composes, the screen
-holds the boot's own gradient flush** — the banded colors are the
-machine waiting for its keys, not a fault. The windows, in order:
+OpenSBI's banner goes by, the kernel boots paged on the table it built
+(the `sv39 8 0x…` line), the block device and the filesystem report,
+the user image is staged (`user: staged`) — and the banner and the
+prompt arrive. The plain boot stops for nothing. **Until the desktop
+composes, the screen holds the boot's own gradient flush** — the banded
+colors are the machine between its kernel's first pixels and the era's
+first frame, not a fault — and the era composes by itself: the
+wallpaper, the header bar, the dock and the volume's icons on it
+(emo-desktop A13), the dock's tiles becoming the apps' launcher and the
+line staying the shell's, the terminal's; no word asks for it.
+
+    _____                      ____     ____
+   | ____|  __  __    ____    / __ \   / ___|
+   |  _|   |  \/  |  / __ \  | |  | |  \___ \
+   | |___  | |\/| | | |  | | | |__| |   ___) |
+   |_____| |_|  |_|  \____/   \____/   |____/
+
+    emo-os>
+
+### The proof chain (`--proof`)
+
+The chain is the machine's own self-test, grown rung by rung from the
+first gate proof to the window shell (T1.0 … emo-desktop A9.2), and it
+is asked for, never assumed. The switch is one word of memory — the
+boot word — written before the machine starts: QEMU's generic loader
+puts the proof tag on the user cells page's last word,
+
+```console
+-device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,data-len=8
+```
+
+and the kernel reads it at its entry — its five readers' proof (T3.7)
+is the chain's first beat — as the user image does at its own first
+statement (its chain). Without the device the word is RAM's zero: the
+plain boot, no proof run. `run.sh` carries the device (the golden is
+the chain's own) and `start.sh` adds it for `--proof` alone; by hand,
+add it to the command above. A word that is neither zero nor the tag
+is nobody's: the kernel names it (`boot word 0x…`) and the machine
+powers off — a flag typed wrong is not a plain boot in disguise.
+
+With the chain asked for, it stops for keys on its way up. The
+windows, in order:
 
 - **five keys once the filesystem's mount line has gone by** — the
-  console service's delivery test reads five bytes off the wire
-  (`0:97` … `4:101` is what an `abcde` answers);
+  kernel's five readers' proof: four spawned readers and the root take
+  one byte each off the input service (`0:97` … `4:101` is what an
+  `abcde` answers);
 - **one key when the `gate 500500 w0 r2` line appears** — the read
   proof blocks on the console until a byte exists (`echo 88` is the
   answer to an X);
@@ -159,23 +199,10 @@ The four kill reports before the counter are the proof chain doing
 its job — misbehaving passes dying alone (one of them by its own
 allocator's exhaustion) while the machine goes on — not trouble. Then
 the banner and the prompt arrive (the `O` and `S` in ANSI cyan) and
-the machine is the shell:
+the machine is the desktop — the one the plain boot lands on, none of
+the chain's windows left on it.
 
-    _____                      ____     ____
-   | ____|  __  __    ____    / __ \   / ___|
-   |  _|   |  \/  |  / __ \  | |  | |  \___ \
-   | |___  | |\/| | | |  | | | |__| |   ___) |
-   |_____| |_|  |_|  \____/   \____/   |____/
-
-    emo-os>
-
-Type `desktop` at the prompt and the machine composes the desktop —
-the wallpaper, the header bar, the dock and the volume's icons on it
-(emo-desktop A13) — the dock's tiles becoming the apps' launcher and
-the line staying the REPL's. Until then the screen holds the boot's
-own gradient flush.
-
-Keys typed outside those three windows are not simply lost. OpenSBI
+Keys typed outside the chain's windows are not simply lost. OpenSBI
 drains the UART while it runs, and whatever it leaves sits in the FIFO
 until the kernel's driver picks it up — the bytes surface later, in
 order, feeding whichever reader comes next: the proof chain's answers
@@ -192,7 +219,7 @@ The prompt answers twelve commands, lowercase and exact:
 | `cat NAME` | prints a file's bytes |
 | `write NAME TEXT` | makes the file the text's bytes; quiet on success |
 | `rm NAME` | removes the file; quiet on success |
-| `desktop` | opens the desktop — the wallpaper, the header, the dock and the icons; the boot itself lands at the shell |
+| `desktop` | the desktop is already up when the boot lands on it (T18.4) — the word answers `desktop: already up` |
 | `counter` | starts the machine's program — the console renderer: the frames paint on the console, `a`/`b` add and subtract, `q` returns to the prompt |
 | `exec NAME.elf [ARGS…]` | starts a disk ELF on the desktop with the rest of the line as its arguments — the dock's tiles are the same door by click |
 | `passwd SECRET` | writes the secret's digest to `lock.hash`; 1 to 64 bytes |

@@ -17,8 +17,6 @@ host_cc=${HOST_CC:-cc}
 
 {
   sleep 45
-  printf 'desktop\n'
-  sleep 8
   printf 'exec chello.elf\n'
   sleep 20
   printf 'poweroff\n'
