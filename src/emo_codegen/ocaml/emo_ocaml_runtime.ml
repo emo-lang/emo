@@ -4892,7 +4892,9 @@ module Emo_runtime = struct
 
   (* Fires due timers, then polls fd readiness once and wakes the parked
      operations whose fd is ready. Waiters that stay parked are
-     untouched. *)
+     untouched. A timer that fired and queued its wake ends the pass
+     there: the loop runs the wake before the next poll, so a socket
+     timeout answers at its deadline instead of a whole poll late. *)
   let pump_io state =
     let now = Unix.gettimeofday () in
     let due, later = List.partition (fun (d, _) -> d <= now) state.timers in
@@ -4910,7 +4912,10 @@ module Emo_runtime = struct
           if List.exists (fun w -> w.iokind = `W) l then fd :: acc else acc)
         state.io []
     in
-    if read_fds <> [] || write_fds <> [] || later <> [] then begin
+    if
+      Queue.is_empty state.runq
+      && (read_fds <> [] || write_fds <> [] || later <> [])
+    then begin
       let timeout =
         List.fold_left
           (fun acc (d, _) -> min acc (max 0.001 (d -. now)))

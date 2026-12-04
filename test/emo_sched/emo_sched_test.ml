@@ -787,7 +787,12 @@ case result {
           "output"
           (Printf.sprintf "connection refused to 127.0.0.1:%d\n" port)
           output);
-    tc "a read deadline answers a precise reason" (fun () ->
+    (* The deadline is also a clock: its wake must not wait behind the
+       poll. With a socket waiter parked, a fired timer used to leave the
+       loop in `select` for the rest of its whole-second timeout, and
+       every deadline answered that second late. *)
+    tc "a read deadline answers its reason at the deadline" (fun () ->
+        let started = Unix.gettimeofday () in
         let output, _events =
           run_det
             {|
@@ -812,13 +817,17 @@ case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
 }
 |}
         in
+        let elapsed = Unix.gettimeofday () -. started in
         let expected_prefix = "timed out reading a line from 127.0.0.1:" in
         let ok =
           String.length output >= String.length expected_prefix
           && String.sub output 0 (String.length expected_prefix)
              = expected_prefix
         in
-        Alcotest.(check bool) "timeout reason names the peer" true ok);
+        Alcotest.(check bool) "timeout reason names the peer" true ok;
+        Alcotest.(check bool)
+          (Printf.sprintf "a 0.2s deadline answered in %.3fs" elapsed)
+          true (elapsed < 0.9));
     tc "reading a closed connection answers the reason" (fun () ->
         let output, _events =
           run_det

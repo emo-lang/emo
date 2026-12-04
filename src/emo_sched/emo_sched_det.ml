@@ -1703,7 +1703,10 @@ and recvmsg_fd_loop state proc
    One fold builds both interest lists, the kind checks are pattern
    matches rather than polymorphic compares, and a stale fd's liveness
    costs one fstat — the sweep answers the kept list instead of a
-   separate wake pass plus a filter pass re-asking. *)
+   separate wake pass plus a filter pass re-asking. A timer that fired
+   and queued its wake ends the pass there: the loop runs the wake
+   before the next poll, so a socket timeout answers at its deadline
+   instead of a whole poll late. *)
 let pump_io state =
   let now = Unix.gettimeofday () in
   let due, later = List.partition (fun (d, _) -> d <= now) state.timers in
@@ -1725,7 +1728,10 @@ let pump_io state =
           if has_w then fd :: writes else writes ))
       state.io ([], [])
   in
-  if read_fds <> [] || write_fds <> [] || later <> [] then begin
+  if
+    Queue.is_empty state.runq
+    && (read_fds <> [] || write_fds <> [] || later <> [])
+  then begin
     let timeout =
       match later with
       | [] -> 1.0
