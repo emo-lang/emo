@@ -398,15 +398,19 @@ const screen_pending_cell = koff + 0x870029e0
 // past the staging area and the screen's pending cell.
 const input_svc_cell = koff + 0x870029e8
 const input_irq_cell = koff + 0x870029f0
-// The verb-12 asks' stash (the gate drops the ask here on the way to
-// the route): the input service's guard serves it per wake, the ask's
-// judgment no longer queued behind the shell's byte seat.
-const input_stash_cell = koff + 0x87002510
-// The verb-12 asks' stash (the desk_release cell's old seat, the
-// removal freed): the gate drops the ask here on its way to the
-// route, and the input service's guard — the shell lane's own spin —
-// serves it per wake, the ask's judgment no longer queued behind the
-// shell's byte seat.
+// The verb-12 asks' stash ring (T18.4-followup): the gate pushes the
+// ask and the route parks the caller WITHOUT a post — the mailbox
+// copy was a second delivery nobody drained while the shell lane's
+// guard spins, and a full mailbox is the loud end it earned. The
+// serve takes one ask per pass (the serve parks inside itself on an
+// empty stream; a drain of many would hold the whole judgment in the
+// first ask's park), the dead-row check reaping before the serve. The
+// cursors boot-zero; the ring sits past the dead row, short of the
+// input argument's cell.
+const input_stash_cells = koff + 0x87002d20
+const input_stash_depth = 16
+const input_stash_head = koff + 0x87002da0
+const input_stash_tail = koff + 0x87002da8
 
 // The pointer's cells (T8.11, emo-desktop A8.2): the pointer driver's
 // half of the merged stream and of the cursor plane. The ring the
@@ -423,6 +427,12 @@ const input_stash_cell = koff + 0x87002510
 const pointer_ring_prod = koff + 0x87001800
 const pointer_ring_cons = koff + 0x87001808
 const pointer_ring = koff + 0x87001810
+// The desktop era's liveness (T18.4-followup): the gate's verb-67 poll
+// pokes it at every drain — the era's own hand on the pointer's ring.
+// While it sits, the merged stream's pointer source yields: the moves
+// are the era's alone, the apps' reads judge nothing of them, and the
+// serve/hold churn their heads used to feed is gone.
+const era_live_cell = koff + 0x87002db0
 // The global shortcut layer (emo-desktop M36, EmoOS T16.1): the
 // input service parses the machine's chords without any app's help —
 // Alt is the layer's modifier, Ctrl and Shift the apps' — and the
@@ -513,6 +523,46 @@ def input_byte_lane_waiting() Bool {
     i = i + 1
   }
   return false
+}
+
+// The input service's kick (T18.4-followup): the re-judgment nudge,
+// delivered by whichever signal the service's posture answers. A lane
+// seat parked means the guard loop holds the judgment and the
+// mailbox would only bank the word — the device world's broadcast is
+// the wake there, the post skipped. No lane seat means the service
+// may sit at its receive (state 2, the device lines' alone) — the
+// post is the only death-or-focus wake it gets, and the word it
+// banks drains at the very pass it wakes to. The broadcast rides
+// either way.
+def input_kick() Void {
+  var isvc = peek64(input_svc_cell)
+  if isvc != 0 {
+    if !input_byte_lane_waiting() {
+      gate_post(isvc, 13 << 32)
+    }
+  }
+  device_wake()
+}
+
+// The stash ring's drain (T18.4-followup): one ask per pass, the
+// oldest first — the serve parks inside itself on an empty stream,
+// and a drain of many would hold the whole judgment in the first
+// ask's park. The dead-row check reaps a dead asker's word before
+// the serve; the serve's own park is the caller's wake, the drained
+// ring's rest the next pass's.
+def input_stash_serve(dev Int64, q Int64) Void {
+  var head = peek64(input_stash_head)
+  var tail = peek64(input_stash_tail)
+  if head != tail {
+    var w = peek64(input_stash_cells + ((head % input_stash_depth) * 8))
+    poke64(input_stash_head, head + 1)
+    if peek64(input_dead_row + (caller_of(w) * 8)) == 0 {
+      var sr = input_serve_read(w, dev, q)
+      if sr == 2 {
+        device_wait()
+      }
+    }
+  }
 }
 
 // The parents (emo-desktop A12.1): one cell per pid, the spawner's
@@ -1454,11 +1504,7 @@ def process_serve_gate(w Int64) Void {
               if parent > 0 {
                 exit_event_push(parent,
                   (ev_exit << 48) | (pid << 32) | code)
-                var isvc = peek64(input_svc_cell)
-                if isvc != 0 {
-                  gate_post(isvc, 13 << 32)
-                }
-                device_wake()
+                input_kick()
               }
             }
           }
@@ -2160,11 +2206,7 @@ def gpu_service(boss Pid) Void {
                   // beside it (emo-desktop A16.3): a serve parked on
                   // the empty stream sleeps at the device world, a
                   // state the mailbox word alone never reaches
-                  var isvc = peek64(input_svc_cell)
-                  if isvc != 0 {
-                    gate_post(isvc, 13 << 32)
-                  }
-                  device_wake()
+                  input_kick()
                   gate_reply(caller_of(w), 0)
                 }
               } else {
@@ -2276,6 +2318,11 @@ def pointer_ring_push(e Int64) Void {
 }
 
 def pointer_ring_take() Int64 {
+  // The desktop era's liveness: its poll owns the ring while it sits —
+  // the merged stream's take yields with the peek's own verdict.
+  if peek64(era_live_cell) != 0 {
+    return 0
+  }
   var cons = peek64(pointer_ring_cons)
   if cons == peek64(pointer_ring_prod) {
     return 0
@@ -2574,9 +2621,11 @@ def input_peek_type(dev Int64, q Int64) Int64 {
     var buf = q + 0x3000 + (id * 8)
     return peek16r(buf)
   }
-  if peek64(pointer_ring_cons) != peek64(pointer_ring_prod) {
-    var e = peek64(pointer_ring + ((peek64(pointer_ring_cons) % 32) * 8))
-    return (e >> 48) & 65535
+  if peek64(era_live_cell) == 0 {
+    if peek64(pointer_ring_cons) != peek64(pointer_ring_prod) {
+      var e = peek64(pointer_ring + ((peek64(pointer_ring_cons) % 32) * 8))
+      return (e >> 48) & 65535
+    }
   }
   return -1
 }
@@ -2649,7 +2698,21 @@ def input_chord(e Int64) Int64 {
 // receive park (the ISR's emo_sched_wake_input) re-scans the mailbox
 // alone and re-parks, a spurious pass and nothing more.
 def input_hold_put(pid Int64, w Int64) Bool {
+  // The reader's own seat first (T18.4-followup): a reader the focus
+  // turns away re-asks every time its loop consumes an event, and a
+  // fresh seat per ask banks the same reader four deep — the hold is
+  // the reader's park, one seat per reader, the word updated in
+  // place; only a first-time reader takes an empty seat.
   var i = 0
+  while i < input_hold_seats {
+    var seat = input_hold + (i * input_hold_seat)
+    if peek64(seat) == pid {
+      poke64(seat + 8, w)
+      return true
+    }
+    i = i + 1
+  }
+  i = 0
   while i < input_hold_seats {
     var seat = input_hold + (i * input_hold_seat)
     if peek64(seat) == 0 {
@@ -2696,14 +2759,14 @@ def input_hold_serve(dev Int64, q Int64) Void {
             if peek64(in_cons) != peek64(in_prod) {
               var w = peek64(seat + 8)
               poke64(seat, 0)
-              gate_reply_waiting(caller_of(w), input_byte())
+              gate_reply_waiting(caller_of(w), input_byte(), 2)
             }
           } else {
             var e = exit_event_take(pid)
             if e >= 0 {
               var w = peek64(seat + 8)
               poke64(seat, 0)
-              gate_reply_waiting(caller_of(w), e)
+              gate_reply_waiting(caller_of(w), e, 12)
             } else {
             // the shortcut before the focus's judgment (T16.1): the
             // panel's owner hears the chord whatever the focus names —
@@ -2713,7 +2776,7 @@ def input_hold_serve(dev Int64, q Int64) Void {
             if sc != 0 {
               var w = peek64(seat + 8)
               poke64(seat, 0)
-              gate_reply_waiting(caller_of(w), sc)
+              gate_reply_waiting(caller_of(w), sc, 12)
             } else {
               if input_entitled_for(pid, input_peek_type(dev, q)) {
                   var w = peek64(seat + 8)
@@ -2763,7 +2826,7 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
     }
     var ex = exit_event_take(caller_of(w))
       if ex >= 0 {
-        gate_reply_waiting(caller_of(w), ex)
+        gate_reply_waiting(caller_of(w), ex, 12)
         served = true
       } else {
       var ty = input_peek_type(dev, q)
@@ -2813,7 +2876,7 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
             input_take_head(dev, q, ty)
           } else {
             var e = input_take_head(dev, q, ty)
-            gate_reply_waiting(caller_of(w), e)
+            gate_reply_waiting(caller_of(w), e, 12)
             served = true
           }
         }
@@ -2834,16 +2897,19 @@ def input_parked(w Int64, dev Int64, q Int64) Void {
   if peek64(input_dead_row + (pid * 8)) != 0 {
   } else {
   if op == 12 {
-    // the death's word first (emo-desktop A12.1): an exit event whose
-    // parent names this reader is answered now, the read never parked
-    var e = exit_event_take(pid)
-    if e >= 0 {
-      gate_reply_waiting(caller_of(w), e)
+    // The receive posture's own judgment (T18.4-followup): the post
+    // is both the wake and the carrier here — the word dispatched is
+    // the ask's only copy, judged on the spot. The deaths' word
+    // first (A12.1), then the stream's serve: the serve parks this
+    // service on the device world when the stream is empty, the
+    // byte's arrival the wake, and its own hold put parks an ask the
+    // focus does not name — the seat the guard posture's per-wake
+    // serve judges when the lane seat returns.
+    var ex = exit_event_take(pid)
+    if ex >= 0 {
+      gate_reply_waiting(caller_of(w), ex, 12)
     } else {
-      if !input_hold_put(pid, w) {
-        println("input: the hold overflowed")
-        halt()
-      }
+      input_serve_read(w, dev, q)
     }
   } else {
     if op == 2 {
@@ -2916,6 +2982,11 @@ def input_service(boss Pid) Void {
     // sender's own pid) go back a byte, the one send only a dynamic
     // binding carries.
     input_hold_serve(dev, q)
+    // The stash ring's drain at the loop's top: the receive posture's
+    // share of the asks (T18.4-followup) — the route parks without a
+    // post, and the tick's own wake of this service is what runs the
+    // ring when no input line fires.
+    input_stash_serve(dev, q)
     // The shell lane's starvation guard (T18.4): a verb-2 seat waits
     // on the UART ring, the ring holds no byte — the service parks on
     // the device world and the judgment re-runs at every wake until
@@ -2926,24 +2997,10 @@ def input_service(boss Pid) Void {
     while input_byte_lane_waiting() && peek64(in_cons) == peek64(in_prod) {
       device_wait()
       input_hold_serve(dev, q)
-      // The stash's ask, served the wake the gate's own route hands the
-      // guard — the desktop era's verb-12 word rides here, and its
-      // judgment is the era's input's whole life.
-      if peek64(input_stash_cell) != 0 {
-        var sw = peek64(input_stash_cell)
-        poke64(input_stash_cell, 0)
-        // The dead asker's word is nobody's (the dead-row check, the
-        // hold's and the parked dispatch's shape): a pass the death
-        // reaped leaves its stashed ask behind, and the serve's reply
-        // would land on a slot whose state is done — the checked
-        // reply's own drop. The word is consumed and dropped.
-        if peek64(input_dead_row + (caller_of(sw) * 8)) == 0 {
-          var sr = input_serve_read(sw, dev, q)
-          if sr == 2 {
-            device_wait()
-          }
-        }
-      }
+      // The stash ring's oldest ask, served the wake the gate's own
+      // route hands the guard — the desktop's verb-12 words ride here,
+      // and their judgment is the desktop's input's whole life.
+      input_stash_serve(dev, q)
     }
     receive {
       x then {
@@ -4719,7 +4776,7 @@ def comp_cb_reply() Void {
   var n = peek64(comp_cb_count)
   var i = 0
   while i < n {
-    gate_reply_waiting(peek64(comp_cb_cells + (i * 8)), 0)
+    gate_reply_waiting(peek64(comp_cb_cells + (i * 8)), 0, 22)
     i = i + 1
   }
   poke64(comp_cb_count, 0)
@@ -4794,11 +4851,7 @@ def comp_reclaim(pid Int64) Void {
     // it, and the input service's judgment waits for the news — the
     // device wake beside it (emo-desktop A16.3), the serve-parked
     // reader the mailbox word alone never reaches
-    var isvc = peek64(input_svc_cell)
-    if isvc != 0 {
-      gate_post(isvc, 13 << 32)
-    }
-    device_wake()
+    input_kick()
     println("comp reclaim ${pid}")
   }
 }
@@ -5332,11 +5385,7 @@ def comp_press_raise() Void {
     if was != 0 {
       comp_popups_fold(was)
     }
-    var isvc = peek64(input_svc_cell)
-    if isvc != 0 {
-      gate_post(isvc, 13 << 32)
-    }
-    device_wake()
+    input_kick()
   }
 }
 
@@ -5467,11 +5516,7 @@ def comp_word(w Int64, gpu Pid, me Pid) Void {
         // is marked, the desktop's own focus beats the quiet case.
         comp_raise_mark(entry)
         comp_stack_raise(entry)
-        var isvc = peek64(input_svc_cell)
-        if isvc != 0 {
-          gate_post(isvc, 13 << 32)
-        }
-        device_wake()
+        input_kick()
         gate_reply(caller_of(w), 0)
       }
     }
@@ -5707,11 +5752,7 @@ def comp_word(w Int64, gpu Pid, me Pid) Void {
                           }
                         }
                       }
-                      var isvc = peek64(input_svc_cell)
-                      if isvc != 0 {
-                        gate_post(isvc, 13 << 32)
-                      }
-                      device_wake()
+                      input_kick()
                     }
                     var sum = comp_compose(gpu, me)
                     println("comp ${pb >> 32} ${pb & 4294967295} ${sum & 4294967295}")
@@ -5799,11 +5840,7 @@ def comp_word(w Int64, gpu Pid, me Pid) Void {
                       poke64(comp_focus_cell, grant)
                       comp_raise_mark(fentry)
                       comp_stack_raise(fentry)
-                      var isvc = peek64(input_svc_cell)
-                      if isvc != 0 {
-                        gate_post(isvc, 13 << 32)
-                      }
-                      device_wake()
+                      input_kick()
                       comp_stack_prune()
                       var sum = comp_compose(gpu, me)
                       println("comp ${both >> 32} ${both & 4294967295} ${sum & 4294967295}")
@@ -5858,11 +5895,7 @@ def comp_word(w Int64, gpu Pid, me Pid) Void {
                               }
                             }
                             comp_popups_fold(grant)
-                            var isvc = peek64(input_svc_cell)
-                            if isvc != 0 {
-                              gate_post(isvc, 13 << 32)
-                            }
-                            device_wake()
+                            input_kick()
                           }
                         } else {
                           if nd == shown {
@@ -5922,11 +5955,7 @@ def comp_word(w Int64, gpu Pid, me Pid) Void {
                             comp_dmg_mark(0, 0, peek64(comp_mode_w),
                               peek64(comp_mode_h),
                               comp_shadow_pad(comp_win_soft))
-                            var isvc = peek64(input_svc_cell)
-                            if isvc != 0 {
-                              gate_post(isvc, 13 << 32)
-                            }
-                            device_wake()
+                            input_kick()
                             var sum = comp_compose(gpu, me)
                             println("comp 0 0 ${sum & 4294967295}")
                             gate_reply(caller_of(w), 0)

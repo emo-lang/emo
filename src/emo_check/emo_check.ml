@@ -2081,14 +2081,18 @@ let raw_mem_bindings =
         span = Emo_support.Span.zero;
       } );
     (* gate_reply_waiting (EmoOS T18.4-followup): the reply that
-       requires the wait — the target still parked at its gate-wait
-       takes the answer and the wake; a target that is no longer
-       waiting takes the drop, the word unanswered. The input service's
-       serve paths answer through parks whose addressee can be gone by
-       the time the answer exists. Same admission rule. *)
+       requires the wait — the target still parked at its gate-wait ON
+       THE GIVEN VERB takes the answer and the wake; anything else
+       takes the drop, the word unanswered. The input service's serve
+       paths answer through parks whose addressee can be gone or
+       parked on another transaction by the time the answer exists.
+       Same admission rule. *)
     ( "gate_reply_waiting",
       {
-        vtype = FuncType ([ ("target", Int64); ("answer", Int64) ], Void);
+        vtype =
+          FuncType
+            ([ ("target", Int64); ("answer", Int64); ("verb", Int64) ],
+            Void );
         is_var = false;
         depth = 0;
         span = Emo_support.Span.zero;

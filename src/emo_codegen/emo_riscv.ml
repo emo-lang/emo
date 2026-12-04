@@ -1676,25 +1676,31 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
         put env "    ld a1, 8(t0)\n";
         call_runtime env "emo_gate_reply"
       end
-  | Builtin { name = "gate_reply_waiting"; args = [ target; answer ] } ->
+  | Builtin { name = "gate_reply_waiting"; args = [ target; answer; verb ] } ->
       (* T18.4-followup: the reply that requires the wait — the input
          service's answers ride parked serves, the hold and the stash,
          so the word's addressee can be gone by the time the answer
-         exists. The target still parked at its gate-wait gets the
-         answer and the wake, exactly `gate_reply`'s; a target that is
-         no longer waiting takes the drop, the word unanswered, the
-         machine going on. *)
-      emit_expr env (d + 2) target;
+         exists, or parked on a different verb entirely (a stale ask's
+         serve would inject its event into another transaction's
+         answer slot). The target still parked at its gate-wait ON
+         THIS VERB gets the answer and the wake, exactly `gate_reply`'s;
+         anything else takes the drop, the word unanswered, the machine
+         going on. *)
+      emit_expr env (d + 3) target;
       put env "    sd a0, %d(sp)\n" (temp_offset env d);
-      emit_expr env (d + 2) answer;
+      emit_expr env (d + 3) verb;
+      put env "    sd a0, %d(sp)\n" (temp_offset env (d + 1));
+      emit_expr env (d + 3) answer;
       if env.native then begin
         put env "    mv a1, a0\n";
         put env "    ld a0, %d(sp)\n" (temp_offset env d);
+        put env "    ld a2, %d(sp)\n" (temp_offset env (d + 1));
         call_runtime env "emo_gate_reply_checked"
       end
       else begin
         put env "    mv a1, a0\n";
         put env "    ld a0, %d(sp)\n" (temp_offset env d);
+        put env "    ld a2, %d(sp)\n" (temp_offset env (d + 1));
         put env "    andi t0, a0, -32\n";
         put env "    ld a0, 8(t0)\n";
         put env "    andi t0, a1, -32\n";
@@ -12261,6 +12267,11 @@ emo_gate_post:
     addi sp, sp, 32
     ret
 .Lgp_full:
+    # TEMPORARY DIAG T18.4-followup: the full mailbox's owner — the
+    # service's raw pid the post named — printed before the loud death
+    call emo_print_dec
+    li a0, 10
+    call emo_console_emit
     la a0, msg_mbox
     la a1, msg_mbox_end
     call emo_fail
@@ -12369,14 +12380,16 @@ emo_gate_reply:
                                 # returns, and a wild ra for one that does)
     ret
 
-# emo_gate_reply_checked: the reply that requires the wait. The input
-# service's answers ride parked serves, the hold and the stash — a
-# word's addressee can be long gone by the time the answer exists, and
-# the plain reply's loud end names that a service bug, when there the
-# lateness is the serve's own design. The scan is emo_gate_reply's own;
-# a target still parked at its gate-wait (state 5) takes the answer in
-# its trap frame and the wake, and a target that is no longer waiting
-# takes the drop — the word dies unanswered, the machine goes on.
+# emo_gate_reply_checked: the reply that requires the wait. a0 = the
+# target's raw pid, a1 = the answer, a2 = the verb the ask rode. The
+# input service's answers ride parked serves, the hold and the stash — a
+# word's addressee can be long gone by the time the answer exists, or
+# parked on a different verb entirely, and a stale ask's serve would
+# otherwise inject its event into that transaction's answer slot. The
+# scan is emo_gate_reply's own; a target still parked at its gate-wait
+# (state 5) ON THIS VERB (the trap frame's a7) takes the answer in its
+# trap frame and the wake, and anything else takes the drop — the word
+# dies unanswered, the machine goes on.
     .globl emo_gate_reply_checked
 emo_gate_reply_checked:
     csrci sstatus, 2
@@ -12405,8 +12418,10 @@ emo_gate_reply_checked:
     ld t5, 16(t4)
     li t6, 5
     bne t5, t6, .Lgrw_drop
-    ld a0, 16(sp)
     ld t5, 0(t4)                # the caller's switch-section base
+    ld t6, -200(t5)             # the frame's parked a7 (136 - 336)
+    bne t6, a2, .Lgrw_drop      # parked on another verb: not this ask's
+    ld a0, 16(sp)
     addi t5, t5, -256           # the trap frame's a0 slot (544 - 80 - 208)
     sd a0, 0(t5)
     li t5, 1

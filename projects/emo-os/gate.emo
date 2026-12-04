@@ -218,11 +218,17 @@ def comp_slot_take() Int64 {
 // The input service's argument cell (T8.13): input_info's index — the
 // one word the enumeration verb stages, past the pointer's cells.
 const input_args = koff + 0x87002ef8
-// The verb-12 asks' stash: the gate drops the ask here on the way to
-// the route, the input service's guard serves it per wake (the shell
-// lane's guard spins the service's own judgment — the ask rides the
-// stash, never queued behind the shell's byte seat).
-const input_stash_cell = koff + 0x87002510
+// The verb-12 asks' stash (T18.4-followup): a single-producer ring —
+// the gate pushes the ask here on the way to the route, the input
+// service's guard serves one per wake, the head cursor its own. The
+// route itself parks the caller WITHOUT a post: the mailbox word was
+// the ask's second copy, and a mailbox nobody drains while the shell
+// lane's guard spins filled it loud. The ring's cursors boot-zero;
+// a full ring is the resource refusal, the retry the caller's.
+const input_stash_cells = koff + 0x87002d20
+const input_stash_depth = 16
+const input_stash_head = koff + 0x87002da0
+const input_stash_tail = koff + 0x87002da8
 
 // The era poll's cells (T18.4-followup): the exits' ring, the chord's
 // cell, the pointer's ring and cursors, the serial's lane and the
@@ -329,6 +335,11 @@ const route_desk_release = -1066
 // advance), the wakes re-running the verb at its own pc. The route is
 // the family's `-(1000 + op)`.
 const route_era_park = -1067
+// The verb-12 ask's ring carrier (T18.4-followup): the guard posture's
+// stash push, the caller parked WITHOUT a post — the route's op (112,
+// the additions rule's next shape above the input's) names the trap's
+// no-post park, nothing posts, the ring is the ask's only carrier.
+const route_input_hold = -1112
 // The wall clock's own answer (emo-desktop M26, EmoOS T12.1): verb
 // 29 is the gate's, no service between — the board's RTC, two loads.
 const route_poweroff = -103
@@ -1018,13 +1029,37 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // input service's merged stream — the serial's bytes first, then
     // the device's. No arguments; the ABI in docs/syscalls.md.
     //
-    // The ask lands in the stash first: the input service's judgment
-    // sits behind the shell's byte lane (T18.4's guard — the shell's
-    // read holds a seat for its life in the desktop era, and a desktop
-    // that never types never feeds the lane), so the route's own post
-    // would starve behind it. The stash hands the ask to the service's
-    // own per-wake serve.
-    poke64(input_stash_cell, (12 << 32) | peek64(handoff_caller))
+    // The carrier is the service's posture (T18.4-followup): a shell
+    // lane seat parked means the guard loop holds the judgment — its
+    // per-wake serve drains the stash ring, so the ask rides the ring
+    // and the route parks the caller WITHOUT a post (the mailbox copy
+    // was a second delivery nobody drained, and a full mailbox is the
+    // loud end it earned). No lane seat means the service may sit at
+    // its receive — a park the wakes re-enter, never the loop top
+    // (the A11.2 rule) — so the ask rides the post itself: the word
+    // is both the wake and the carrier, dispatched the moment the
+    // service's receive takes it.
+    var lane = false
+    var s = 0
+    while s < era_input_hold_seats {
+      var hseat = era_input_hold + (s * era_input_hold_seat)
+      if peek64(hseat) != 0 {
+        if (peek64(hseat + 8) >> 32) == 2 {
+          lane = true
+        }
+      }
+      s = s + 1
+    }
+    if lane {
+      var cnt = peek64(input_stash_tail) - peek64(input_stash_head)
+      if cnt >= input_stash_depth {
+        return -reason_resource
+      }
+      var tail = peek64(input_stash_tail)
+      poke64(input_stash_cells + ((tail % input_stash_depth) * 8), (12 << 32) | peek64(handoff_caller))
+      poke64(input_stash_tail, tail + 1)
+      return route_input_hold
+    }
     return route_input_event
   }
   if n == 66 {
@@ -1043,7 +1078,10 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // four is the park: the route leaves the ecall standing and the
     // caller on the device world — the input lines' broadcast, the
     // deaths' own wake and the tick's re-issue all re-run the verb at
-    // its own pc.
+    // its own pc. The liveness cell rides first: while the era polls,
+    // the merged stream's pointer source yields — the moves are the
+    // era's alone, the apps' reads judge nothing of them.
+    poke64(koff + 0x87002db0, 1)
     var caller = peek64(handoff_caller)
     var head = peek64(era_exit_ring_head)
     var tail = peek64(era_exit_ring_tail)

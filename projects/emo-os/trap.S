@@ -784,7 +784,24 @@ emo_os_trap_trampoline:
                               # present's composition; T8.13 — 19 the
                               # role request, verb 17's)
     li t3, 12
-    beq t6, t3, .Lroute_input # verb 12, input_read: the input service's
+    beq t6, t3, .Lroute_input # verb 12, input_read: the receive posture's
+                              #   carrier — no lane seat parked, the
+                              #   service may sit at its receive (a park
+                              #   the wakes re-enter, never the loop
+                              #   top), so the post is both the wake and
+                              #   the carrier, dispatched the moment the
+                              #   receive takes it. The guard posture's
+                              #   asks ride the stash ring and op 112:
+    li t3, 112
+    beq t6, t3, .Lroute_parked # op 112, input_read's ring carrier
+                               #   (T18.4-followup): a lane seat parked,
+                               #   the guard loop holds the judgment and
+                               #   its per-wake serve drains the stash
+                               #   ring — the caller parks gate-wait
+                               #   WITHOUT a post, the mailbox word was
+                               #   a second delivery nobody drained, and
+                               #   a full mailbox is the loud end it
+                               #   earned.
     li a0, EMO_KOFF + 0x870029f8  # verbs 10, 11, 13, 14: the display
                                   # service's pid cell (T8.4)
     j .Lroute_post
