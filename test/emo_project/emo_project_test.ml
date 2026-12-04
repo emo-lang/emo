@@ -2062,6 +2062,125 @@ println("root done")|}
              "runnable-exit"));
   ]
 
+(* A stand-in HTTP proxy in Emo for the client's proxy route: a plain
+   http request is answered with what the proxy saw, and a CONNECT
+   request opens a tunnel relayed both ways. *)
+let stand_in_proxy =
+  {|// One direction of a tunnel: every byte from `from` to `to`, until
+// the peer closes `from`. Each connection is closed by the process
+// parked reading it — closing it from the other direction would pull
+// the socket out from under that reader.
+def relay(from TcpConn, to TcpConn) Int64 {
+  case from.read_exactly(1) {
+    (R.error, _) then {
+      from.close()
+      return 0
+    }
+    (R.ok, byte) then {
+      case to.write(byte) {
+        (R.error, _) then {
+          from.close()
+          return 0
+        }
+        (R.ok, _) then { return relay(from, to) }
+      }
+    }
+  }
+}
+
+// The request head: its lines up to the blank one.
+def read_head(conn TcpConn, acc Array[String]) Array[String] {
+  const (R.ok, line) = conn.read_line()
+  if line == "" {
+    return acc
+  }
+  return read_head(conn, acc.append(line))
+}
+
+// A header line's value among the head's lines — "" when absent.
+def head_value(lines Array[String], name String, i Int64) String {
+  if i >= lines.length() {
+    return ""
+  }
+  const line = lines[i]
+  if line.starts_with(name) {
+    return line.substring(name.length(), line.length() - name.length())
+  }
+  return head_value(lines, name, i + 1)
+}
+
+// One proxied connection: a plain http request carries its absolute
+// target to the proxy, which answers with what it saw; a CONNECT
+// request opens the tunnel and relays both ways.
+def proxy_connection(client TcpConn) Int64 {
+  const lines = read_head(client, [])
+  const parts = lines[0].split(" ")
+  if parts[0] == "CONNECT" {
+    const authority = parts[1]
+    const colon = authority.index_of(":")
+    const host = authority.substring(0, colon)
+    const port = authority.substring(colon + 1, authority.length() - colon - 1).to_int64()
+    case net.connect(host, port, 5.0) {
+      (R.error, _) then {
+        client.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+        client.close()
+        return 0
+      }
+      (R.ok, target) then {
+        client.write("HTTP/1.1 200 Connection established\r\n\r\n")
+        do relay(client, target)
+        return relay(target, client)
+      }
+    }
+  }
+  var body = ""
+  const length = head_value(lines, "Content-Length:", 1).trim().to_int64()
+  if length > 0 {
+    const (R.ok, read) = client.read_exactly(length)
+    body = read
+  }
+  const seen = "proxied " + parts[0] + " " + parts[1] + " | host=" + head_value(lines, "Host:", 1).trim() + " | body=" + body
+  client.write("HTTP/1.1 200 OK\r\nContent-Length: " + seen.length().to_string() + "\r\nConnection: close\r\n\r\n" + seen)
+  client.close()
+  return 0
+}
+
+def proxy_loop(listener TcpListener) Int64 {
+  case listener.accept() {
+    (R.error, _) then { return 0 }
+    (R.ok, client) then {
+      do proxy_connection(client)
+      return proxy_loop(listener)
+    }
+  }
+}|}
+
+(* A program holding the stand-in proxy's defs and a TLS origin behind
+   it, followed by the client script — which is handed the CA the
+   origin's certificate chains to. *)
+let proxied_program client_script =
+  let fixtures = from_original_cwd "../../test/emo_sched/fixtures" in
+  let fixture name = Filename.concat fixtures name in
+  Printf.sprintf
+    {|import "httpd"
+import "http"
+import "net"
+
+%s
+
+const (R.ok, origin) = net.listen_tls("127.0.0.1", 0, "%s", "%s")
+
+const server = httpd.serve(origin) -> (req httpd.Request) {
+  return httpd.response(200, [], "origin saw " + req.method + " " + req.body)
+}
+
+%s
+|}
+    stand_in_proxy
+    (fixture "tls-server-cert.pem")
+    (fixture "tls-server-key.pem")
+    (client_script (fixture "tls-ca.pem"))
+
 let stdlib_http_tests =
   [
     tc "an http server and client round-trip on localhost" (fun () ->
@@ -2196,6 +2315,213 @@ case http.request_with("GET", "https://localhost:" + listener.port().to_string()
                           ds)))
         in
         Alcotest.(check string) "output" "hello over https\n200\n" output);
+    tc "a client from with_proxy sends plain http through the proxy" (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "proxied_plain"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "httpd" = "0.1.0"
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                proxied_program (fun _ca ->
+                    {|const (R.ok, proxy_listener) = net.listen("127.0.0.1", 0)
+do proxy_loop(proxy_listener)
+
+const proxy = "http://127.0.0.1:" + proxy_listener.port().to_string()
+// A port nobody listens on: only the proxy can answer.
+const plain = "http://127.0.0.1:1/hello"
+
+case http.with_proxy(proxy).get(plain) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+}
+
+const client = http.with_proxy(proxy)
+
+case client.post(plain, "hello") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+}
+
+case client.put(plain, "put-body") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+}
+
+case client.delete(plain) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+}
+
+case client.request("PATCH", plain, [], "patch-body", 5.0) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+|})
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "200 proxied GET http://127.0.0.1:1/hello | host=127.0.0.1:1 | body=\n\
+           200 proxied POST http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=hello\n\
+           200 proxied PUT http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=put-body\n\
+           200 proxied DELETE http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=\n\
+           200 proxied PATCH http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=patch-body\n"
+          output);
+    tc "a client from with_proxy tunnels https through the proxy" (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "proxied_tls"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "httpd" = "0.1.0"
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                proxied_program (fun ca ->
+                    Printf.sprintf
+                      {|const (R.ok, proxy_listener) = net.listen("127.0.0.1", 0)
+do proxy_loop(proxy_listener)
+
+const client = http.with_proxy("http://127.0.0.1:" + proxy_listener.port().to_string())
+const tls = net.tls_client_options().with_ca_file("%s")
+
+case client.request_with("POST", "https://localhost:" + origin.port().to_string() + "/hello", [], "over tls", 5.0, tls) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+}|}
+                      ca) );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string) "output" "200 origin saw POST over tls\n" output);
+    tc "a client from with_proxy refuses an empty proxy" (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "proxied_refused"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "httpd" = "0.1.0"
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                proxied_program (fun _ca ->
+                    {|case http.with_proxy("").get("http://127.0.0.1:1/hello") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println("unexpected ok") }
+}
+
+case http.with_proxy("socks5://127.0.0.1:1").get("http://127.0.0.1:1/hello") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println("unexpected ok") }
+|})
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "request failed: http: a client from with_proxy needs a proxy url\n\
+           request failed: http: only http:// proxies are supported, got \
+           `socks5://127.0.0.1:1`\n"
+          output);
     tc "the http_roundtrip example runs through the committed lockfile"
       (fun () ->
         use_workspace_registry () |> ignore;

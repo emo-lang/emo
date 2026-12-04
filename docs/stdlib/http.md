@@ -37,6 +37,7 @@ http.request(method, url, headers, body, timeout)
 http.request_with(method, url, headers, body, timeout, tls_options)
 http.request_via(proxy, method, url, headers, body, timeout)
 http.request_with_via(proxy, method, url, headers, body, timeout, tls_options)
+http.with_proxy(proxy)                       // a Client bound to one proxy
 ```
 
 `http.request`'s full signature:
@@ -101,6 +102,52 @@ request) is the caller's explicit, visible move.
 Each request opens one connection and closes it after the exchange — the
 client always sends `Connection: close`, so there is no pooling to reason
 about.
+
+## One proxy for many requests: `http.with_proxy`
+
+`request_via` states the proxy on every call. `http.with_proxy` states it
+once and answers a `Client` that sends every request through it:
+
+```emo
+import "http"
+
+const client = http.with_proxy("http://localhost:7892")
+
+case client.get("https://example.com/") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status) }
+}
+
+case client.post("https://example.com/submit", "hello") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status) }
+}
+```
+
+The call chains straight through, so a one-off request never names a
+client: `http.with_proxy("http://localhost:7892").get(url)`. The client's
+calls are the package's six request calls minus the leading proxy
+argument, and each takes `request_via`'s route — no environment lookup:
+
+```emo
+class Client {
+  // fields: proxy String
+  def get(url String) (R, HttpResponse)
+  def post(url String, body String) (R, HttpResponse)
+  def put(url String, body String) (R, HttpResponse)
+  def delete(url String) (R, HttpResponse)
+  def request(method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse)
+  def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
+}
+```
+
+The proxy url follows the rules above — `http://host:port`, an `https://`
+URL through a `CONNECT` tunnel — and a proxy url `request_via` would
+refuse is the error tuple on each request, the same reason. `""` is the
+one difference: `request_via("")` is a direct connection, but a client
+from `with_proxy` stated a proxy, so the empty string is the error tuple
+(`http: a client from with_proxy needs a proxy url`) instead of a request
+sent where the caller never pointed it.
 
 ## Limitations
 

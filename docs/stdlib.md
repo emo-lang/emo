@@ -340,6 +340,7 @@ def request(method String, url String, headers Array[(String, String)], body Str
 def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
 def request_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse)
 def request_with_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
+def with_proxy(proxy String) Client
 ```
 
 `timeout` is one budget for the whole request. The proxy comes from
@@ -347,6 +348,13 @@ def request_with_via(proxy String, method String, url String, headers Array[(Str
 `request_via` states one explicitly (`""` forces a direct connection).
 Chunked responses are decoded, and a close-delimited body reads to the
 close.
+
+`http.with_proxy(proxy)` states the proxy once and answers a `Client`
+whose `get`, `post`, `put`, `delete`, `request`, and `request_with` are
+the package's calls minus the proxy argument, each on `request_via`'s
+route — `http.with_proxy("http://localhost:7892").get(url)` chains
+straight through. The empty proxy is the error tuple there, never a
+direct connection.
 
 The URL must carry an explicit `http://` or `https://` scheme;
 `https` rides `net.tls_connect` — verification on. `request_with`
