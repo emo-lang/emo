@@ -55,7 +55,7 @@ conn.close()              // (R, TcpConn)
 conn.set_timeout(seconds) // TcpConn —— 约束其后的操作
 ```
 
-- **EOF 永远不会是静默的部分结果。** `read_line` 剥掉 `\n`(以及前面的 `\r`);行边界上的干净关闭返回 `(R.ok, "")`，但**行中途关闭是错误元组**(`the connection to ... closed mid-line`)。`read_exactly(n)` 在对端提前关闭时以 reason 失败(`closed after M of N bytes`)。`read_all` 是唯一把 EOF 视为正常的读：它交付已到达的全部，包括空。未发送 `close_notify` 就关闭的 TLS 对端按同样的边界算作关闭——是流的结束，不是传输失败。
+- **EOF 永远不会是静默的部分结果。** `read_line` 剥掉 `\n`(以及前面的 `\r`);行边界上的干净关闭返回 `(R.ok, "")`，但**行中途关闭是错误元组**(`the connection to ... closed mid-line`)。`read_exactly(n)` 在对端提前关闭时以 reason 失败(`closed after M of N bytes`)，这样失败的读取，字节随错误一起离去——半行或短缺部分已到的字节，不会留给下一次读取。`read_all` 是唯一把 EOF 视为正常的读：它交付已到达的全部，包括空。未发送 `close_notify` 就关闭的 TLS 对端按同样的边界算作关闭——是流的结束，不是传输失败。
 - `write(data)` 写整个字符串(字节而非字符——Emo 字符串是字节串)，并回答连接本身，写经解构出的 `(R.ok, conn)` 链下去。优雅的 `close()` 会先交付未发完的写。
 - `set_timeout(seconds)` 为其后的读写设置**按操作计**的期限：预算在每个操作开始时计算，多步读取共享一份预算。`0.0`——默认值——表示不超时;负数是错误。超过期限是错误元组(`timed out ...`)。
 

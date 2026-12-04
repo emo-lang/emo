@@ -221,7 +221,7 @@ socket.close()                   // (R, UdpSocket)
 socket.set_timeout(seconds)
 ```
 
-EOF 绝不是静默的部分结果：对端提前关闭时 `read_exactly` 以 reason 失败，行中途中闭是错误元组，`read_all` 是唯一把 EOF 当作正常读完的读取。Unix 域监听器没有端口——对它调 `port()` 是错误。
+EOF 绝不是静默的部分结果：对端提前关闭时 `read_exactly` 以 reason 失败，行中途中闭是错误元组，`read_all` 是唯一把 EOF 当作正常读完的读取。这样失败的读取，字节随错误一起离去——半行或短缺部分已到的字节，不会留给下一次读取。Unix 域监听器没有端口——对它调 `port()` 是错误。
 
 目标：`["ocaml", "c", "typescript"]`。在 `c` 上本包覆盖 TCP 与 TLS;UDP、Unix 域套接字与 `net.resolve` 在 `c` 上运行时被拒绝。参考：[`docs/zh-CN/stdlib/net.md`](stdlib/net.md) · 示例：`examples/tcp_echo`。
 

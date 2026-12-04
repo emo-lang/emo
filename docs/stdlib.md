@@ -316,8 +316,10 @@ socket.set_timeout(seconds)
 
 EOF is never a silent partial result: `read_exactly` fails with its
 reason when the peer closes early, a close mid-line is the error
-tuple, and `read_all` is the one read that treats EOF as normal. A
-Unix-domain listener has no port — `port()` on one is an error.
+tuple, and `read_all` is the one read that treats EOF as normal. The
+bytes of a read that fails this way go with the error — what had arrived
+of the half line, or of the short count, is not left for the next read.
+A Unix-domain listener has no port — `port()` on one is an error.
 
 Targets: `["ocaml", "c", "typescript"]`. On `c` the package is TCP and
 TLS; UDP, Unix-domain sockets, and `net.resolve` are refused at runtime

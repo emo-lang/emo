@@ -4703,6 +4703,103 @@ let bootstrap_example ?(target = "ocaml") root name entry =
     (name ^ ": binary matches interpreter")
     interpreted compiled
 
+(* A socket's reason names the peer's port, which the machine picks per
+   run: the digits after the address give way to a fixed word. *)
+let mask_ports text =
+  let marker = "127.0.0.1:" in
+  let m = String.length marker and n = String.length text in
+  let b = Buffer.create n in
+  let i = ref 0 in
+  while !i < n do
+    if !i + m <= n && String.sub text !i m = marker then (
+      Buffer.add_string b "127.0.0.1:PORT";
+      i := !i + m;
+      while !i < n && text.[!i] >= '0' && text.[!i] <= '9' do
+        incr i
+      done)
+    else (
+      Buffer.add_char b text.[!i];
+      incr i)
+  done;
+  Buffer.contents b
+
+(* One program run by the interpreter; its output, the ports masked. *)
+let run_interpreted entry =
+  let output =
+    capture_output (fun () ->
+        match
+          Emo_project.run_entry ~entry_file:entry ~check:true
+            ~sched:Emo_project.Own ()
+        with
+        | _project -> ()
+        | exception Emo_project.Static_errors ds ->
+            Alcotest.fail
+              (String.concat "\n"
+                 (List.map
+                    (fun d ->
+                      Printf.sprintf "%s at %s: %s"
+                        (match d.Emo_support.Diagnostic.code with
+                        | Some c -> c
+                        | None -> "?")
+                        (Emo_support.Span.to_string
+                           d.Emo_support.Diagnostic.span)
+                        d.Emo_support.Diagnostic.message)
+                    ds)))
+  in
+  mask_ports output
+
+(* One program, one expected output, two legs: the interpreter, and one
+   compiled leg — the ocaml target's binary, or the typescript target
+   under Node. [artifact] names the compiled output. *)
+let two_legs name ~target ~artifact ~package ~program ~expected =
+  let project () =
+    use_workspace_registry () |> ignore;
+    with_project [ ("package.emo", package); ("main.emo", program) ] "main.emo"
+  in
+  let check output =
+    Alcotest.(check string) "output" expected (mask_ports output)
+  in
+  let compiled_leg =
+    if target = "typescript" then "typescript" else "the " ^ target ^ " target"
+  in
+  [
+    tc (name ^ " on the interpreter") (fun () ->
+        let entry = project () in
+        check (run_interpreted entry));
+    tc
+      (name ^ " on " ^ compiled_leg)
+      (fun () ->
+        let entry = project () in
+        let dir = Filename.dirname entry in
+        let output =
+          if target = "typescript" then (
+            let out = Filename.concat dir artifact in
+            let build =
+              Printf.sprintf
+                "exec 2>&1; %s build main.emo --target typescript -o %s"
+                (Filename.quote (emo_exe_path ()))
+                (Filename.quote out)
+            in
+            let build_out, _, _ = Emo_test_support.run_cmd build in
+            if not (Sys.file_exists (out ^ ".ts")) then
+              Alcotest.fail ("build failed: " ^ build_out);
+            let compiled, _, _ =
+              Emo_test_support.run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
+            in
+            compiled)
+          else
+            let status, build_out, bin =
+              build_example ~target dir "main.emo" artifact
+            in
+            (match status with
+            | Unix.WEXITED 0 -> ()
+            | _ -> Alcotest.fail ("build failed: " ^ build_out));
+            let compiled, _, _ = Emo_test_support.run_cmd bin in
+            compiled
+        in
+        check output);
+  ]
+
 let bootstrap_tests =
   [
     tc "alias_demo compiles to a binary with the interpreter's output"
@@ -4972,6 +5069,101 @@ let bootstrap_tests =
 
    Each core example builds with --target typescript and the emitted
    program, run on Node, must match the example's golden output. *)
+
+(* A read that fails at a close takes its bytes with it: what had arrived
+   of the half line, or of the short count, is not left for the next read.
+   The native targets always did; the Node host kept the bytes buffered and
+   served them to the reads after the error. *)
+let close_read_tests =
+  two_legs "a read that fails at a close takes its bytes with it"
+    ~target:"typescript" ~artifact:"close-read"
+    ~package:
+      {|package {
+  name = "net_close_read"
+  version = "0.1.0"
+  targets = ["ocaml", "typescript"]
+
+  deps {
+    "net" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}|}
+    ~program:
+      {|import "net"
+import "time"
+
+def show(label String, text String) Int64 {
+  println(label + " " + text)
+  return 0
+}
+
+def line(conn TcpConn, label String) Int64 {
+  case conn.read_line() {
+    (R.error, why) then { return show(label, "read_line error: " + why) }
+    (R.ok, text)   then { return show(label, "read_line ok [" + text + "]") }
+  }
+}
+
+def exact(conn TcpConn, count Int64, label String) Int64 {
+  case conn.read_exactly(count) {
+    (R.error, why) then { return show(label, "read_exactly(" + count.to_string() + ") error: " + why) }
+    (R.ok, text)   then { return show(label, "read_exactly(" + count.to_string() + ") ok [" + text + "]") }
+  }
+}
+
+def serve(listener TcpListener, which Int64) Int64 {
+  if which > 2 {
+    return 0
+  }
+  case listener.accept() {
+    (R.error, _) then { return 0 }
+    (R.ok, conn) then {
+      if which == 1 {
+        line(conn, "half line")
+        exact(conn, 1, "then a byte")
+        exact(conn, 1, "then a byte")
+        line(conn, "then a line")
+      } else {
+        exact(conn, 3, "short by one")
+        exact(conn, 2, "then a pair")
+        exact(conn, 1, "then a byte")
+        line(conn, "then a line")
+      }
+      conn.close()
+      return serve(listener, which + 1)
+    }
+  }
+}
+
+const (R.ok, listener) = net.listen("127.0.0.1", 0)
+do serve(listener, 1)
+
+const (R.ok, first) = net.connect("127.0.0.1", listener.port(), 5.0)
+first.write("hello")
+first.close()
+time.sleep(0.1)
+
+const (R.ok, second) = net.connect("127.0.0.1", listener.port(), 5.0)
+second.write("hi")
+second.close()
+time.sleep(0.3)
+|}
+    ~expected:
+      "half line read_line error: the connection to 127.0.0.1:PORT closed \
+       mid-line\n\
+       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 1 bytes\n\
+       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 1 bytes\n\
+       then a line read_line ok []\n\
+       short by one read_exactly(3) error: the connection to 127.0.0.1:PORT \
+       closed after 2 of 3 bytes\n\
+       then a pair read_exactly(2) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 2 bytes\n\
+       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 1 bytes\n\
+       then a line read_line ok []\n"
+
 let ts_golden_tests =
   List.map
     (fun (name, entry) ->
@@ -5446,13 +5638,16 @@ let () =
      case, the suite's long poles. They are opt-in: `dune build
      @bootstrap` / `@ts_golden` (just test-bootstrap / test-ts-golden)
      set the env var and run only that group; a plain `dune test`
-     leaves both out. *)
+     leaves both out. The Node host's own probes lead the group that builds for them. *)
   let groups =
     match (Sys.getenv_opt "EMO_BOOTSTRAP", Sys.getenv_opt "EMO_TS_GOLDEN") with
     | Some "1", Some "1" ->
-        [ ("bootstrap", bootstrap_tests); ("ts_golden", ts_golden_tests) ]
+        [
+          ("bootstrap", bootstrap_tests);
+          ("ts_golden", close_read_tests @ ts_golden_tests);
+        ]
     | Some "1", _ -> [ ("bootstrap", bootstrap_tests) ]
-    | _, Some "1" -> [ ("ts_golden", ts_golden_tests) ]
+    | _, Some "1" -> [ ("ts_golden", close_read_tests @ ts_golden_tests) ]
     | _ -> all_groups
   in
   Alcotest.run ~bail:true "emo_project" groups

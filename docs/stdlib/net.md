@@ -132,7 +132,9 @@ conn.set_timeout(seconds) // TcpConn — bounds the operations that follow
   `(R.ok, "")`, but a close **mid-line is the error tuple**
   (`the connection to ... closed mid-line`). `read_exactly(n)` fails
   with its reason when the peer closes early (`closed after M of N
-  bytes`). `read_all` is the one read that treats EOF as normal: it
+  bytes`), and a read that fails this way takes its bytes with it: what
+  had arrived of the half line, or of the short count, is not left for
+  the next read. `read_all` is the one read that treats EOF as normal: it
   delivers everything that arrived, empty included. A TLS peer that
   closes without sending `close_notify` counts as a close at the same
   boundaries — end of stream, not a transport failure.

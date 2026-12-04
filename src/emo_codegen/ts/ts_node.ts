@@ -349,6 +349,9 @@ async function connReadLine(c: EConn): Promise<string> {
     }
     if (c.eof) {
       if (c.acc.length === 0) return "";
+      // The half line goes with the error, as on the native targets: bytes a
+      // read reports as lost must not come back through the next read.
+      c.acc = Buffer.alloc(0);
       netFail("the connection to " + c.desc + " closed mid-line");
     }
     connCheckRead(c);
@@ -371,16 +374,21 @@ async function connReadExactly(c: EConn, n: any): Promise<string> {
       c.acc = c.acc.subarray(count);
       return utf8Decode(out);
     }
-    if (c.eof)
+    if (c.eof) {
+      // The short count goes with the error too — what arrived of it is not
+      // left for the next read.
+      const got = c.acc.length;
+      c.acc = Buffer.alloc(0);
       netFail(
         "the connection to " +
           c.desc +
           " closed after " +
-          c.acc.length +
+          got +
           " of " +
           count +
           " bytes"
       );
+    }
     connCheckRead(c);
     await connWait(c, deadline, message);
   }
