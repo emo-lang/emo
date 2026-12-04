@@ -159,6 +159,7 @@ Each project has its own documentation beside its code:
 - **EmoDB** — [`projects/emo-db/`](projects/emo-db/README.md), with the design record in [`docs/emo-db.md`](docs/emo-db.md): one SQL surface over two engines.
 - **Emo shell** — [`projects/emo-shell/`](projects/emo-shell/), with the guide in [`docs/emosh-guide.md`](docs/emosh-guide.md).
 - **Emo Playground** — [`projects/emo-playground/`](projects/emo-playground/README.md): the browser playground served by Emo's own `httpd`.
+- **Emo Wasm** — [`projects/emo-wasm/`](projects/emo-wasm/README.md): the standalone WebAssembly runner built on the `wasm` package.
 
 ### Assessments and design records
 

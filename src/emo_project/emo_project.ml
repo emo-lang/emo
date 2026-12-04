@@ -2059,9 +2059,8 @@ let rec remove_tree path =
    resolves `http` against the standard library shipped with the binary —
    never the user's EMO_REGISTRY or manifest registry, which may point at a
    remote endpoint or a fixture the bundled packages are not in. *)
-let run_embedded_deps_out ~(tag : string) ~(deps : string list)
-    ~(program : string) ~(globals : (string * Emo_eval.value) list) :
-    (string, string) result * string =
+let run_embedded_deps ~(tag : string) ~(deps : string list) ~(program : string)
+    ~(globals : (string * Emo_eval.value) list) : (string, string) result =
   let reg = bundled_registry () in
   (* Every embedded require pairs with a manifest pin — same as a user
      project — at the highest version the bundled standard library
@@ -2084,7 +2083,7 @@ let run_embedded_deps_out ~(tag : string) ~(deps : string list)
       (Ok []) deps
   in
   match pinned with
-  | Error m -> (Error m, "")
+  | Error m -> Error m
   | Ok pins ->
       let deps_block =
         String.concat "\n"
@@ -2146,177 +2145,15 @@ let run_embedded_deps_out ~(tag : string) ~(deps : string list)
             run_entry ~entry_file:"main.emo" ~check:false ~sched:Own ~globals ()
           with
           | exception Static_errors ds ->
-              ( Error
-                  (String.concat "; "
-                     (List.map (fun d -> d.Emo_support.Diagnostic.message) ds)),
-                Buffer.contents out )
-          | exception Emo_eval.Error d ->
-              (Error d.Emo_support.Diagnostic.message, Buffer.contents out)
-          | _ -> (Ok (Buffer.contents out), Buffer.contents out))
-
-(* The exchange programs (publish, login, the fetch transport) read the
-   verdict alone. `emo wasm run` wants the module's partial stdout even
-   when the run errored — a module that prints and then traps still
-   printed — so its runner takes the pair. *)
-let run_embedded_deps ~(tag : string) ~(deps : string list) ~(program : string)
-    ~(globals : (string * Emo_eval.value) list) : (string, string) result =
-  let result, _ = run_embedded_deps_out ~tag ~deps ~program ~globals in
-  result
+              Error
+                (String.concat "; "
+                   (List.map (fun d -> d.Emo_support.Diagnostic.message) ds))
+          | exception Emo_eval.Error d -> Error d.Emo_support.Diagnostic.message
+          | _ -> Ok (Buffer.contents out))
 
 let run_embedded ~(tag : string) ~(program : string)
     ~(globals : (string * Emo_eval.value) list) : (string, string) result =
   run_embedded_deps ~tag ~deps:[ "http"; "json" ] ~program ~globals
-
-(* `emo wasm run`: the artifact's absolute path rides in as a
-   host-injected binding; the driver reads it through `file`, loads it
-   through `wasm`, and instantiates it — the instance's start function
-   runs here, as the spec says it does. The entry ladder follows: the
-   `_start` export, then `main`, then the one-line summary for a module
-   that names neither (initialization is running it). Results print in
-   the runtime's own `value : kind` format. Every failure raises the
-   one Exception — the embedded programs' error channel — and reaches
-   the CLI as the error verdict. *)
-let wasm_cli_driver =
-  {|import "wasm"
-import "file"
-
-def fmt(v (Int64, Int64)) String {
-  var shown = v[1].to_string()
-  case wasm.as_i32(v) {
-    (R.ok, n) then {
-      shown = n.to_string()
-    }
-    (R.error, _) then {
-      case wasm.as_i64(v) {
-        (R.ok, n) then {
-          shown = n.to_string()
-        }
-        (R.error, _) then {
-          case wasm.as_f32(v) {
-            (R.ok, f) then {
-              shown = f.to_string()
-            }
-            (R.error, _) then {
-              case wasm.as_f64(v) {
-                (R.ok, f) then {
-                  shown = f.to_string()
-                }
-                (R.error, _) then {
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-  return shown + " : " + wasm.kind_name(v[0])
-}
-
-def print_results(results Array[(Int64, Int64)], i Int64) Int64 {
-  if i >= results.length() {
-    return 0
-  }
-  println(fmt(results[i]))
-  return print_results(results, i + 1)
-}
-
-def call_entry(inst Int64, name String) Bool {
-  case wasm.call(inst, name, []) {
-    (R.ok, results) then {
-      print_results(results, 0)
-      return true
-    }
-    (R.error, why) then {
-      if why == "unknown export" {
-        return false
-      }
-      if why.starts_with("emo-wasm: proc_exit(") {
-        println(why)
-        return true
-      }
-      raise Exception.new(message: "emo-wasm: " + name + ": " + why)
-    }
-  }
-}
-
-// The preopen grants: each __dirs entry is "host::guest" — the guest
-// name "/" when the operator wrote only the host side — decoded into
-// the (guest, host) pairs the host's table takes, one grant at the
-// end. Empty entries mean no grant at all.
-def set_grants(entries Array[String], i Int64, acc Array[(String, String)]) Int64 {
-  if i >= entries.length() {
-    return wasm.set_wasi_preopens(acc)
-  }
-  const e = entries[i]
-  const cut = e.index_of("::")
-  var guest = "/"
-  var host = e
-  if cut >= 0 {
-    guest = e.substring(cut + 2, e.length() - cut - 2)
-    host = e.substring(0, cut)
-  }
-  return set_grants(entries, i + 1, acc.append((guest, host)))
-}
-
-def run() Int64 {
-  wasm.set_wasi_args(__args)
-  set_grants(__dirs, 0, [])
-  case file.read(__artifact) {
-    (R.error, why) then {
-      raise Exception.new(message: "emo-wasm: " + why)
-    }
-    (R.ok, text) then {
-      case wasm.load(text.to_bytes()) {
-        (R.error, why) then {
-          raise Exception.new(message: "emo-wasm: " + why)
-        }
-        (R.ok, module) then {
-          case wasm.instantiate(module, []) {
-            (R.error, why) then {
-              if why.starts_with("emo-wasm: proc_exit(") {
-                raise Exception.new(message: why)
-              }
-              raise Exception.new(message: "emo-wasm: " + why)
-            }
-            (R.ok, inst) then {
-              if call_entry(inst, "_start") {
-                return 0
-              }
-              if call_entry(inst, "main") {
-                return 0
-              }
-              println(wasm.describe(module))
-              return 0
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-run()
-|}
-
-let run_wasm_cli ~(artifact : string) ~(args : string list)
-    ~(dirs : string list) : (string, string * string) result =
-  let argv = Filename.basename artifact :: args in
-  let result, partial =
-    run_embedded_deps_out ~tag:"wasm-run" ~deps:[ "wasm"; "file" ]
-      ~globals:
-        [
-          ("__artifact", Emo_eval.String artifact);
-          ( "__args",
-            Emo_eval.Array
-              (Array.map (fun a -> Emo_eval.String a) (Array.of_list argv)) );
-          ( "__dirs",
-            Emo_eval.Array
-              (Array.map (fun d -> Emo_eval.String d) (Array.of_list dirs)) );
-        ]
-      ~program:wasm_cli_driver
-  in
-  match result with Ok body -> Ok body | Error why -> Error (why, partial)
 
 (* The HTTP registry's transport: [run_embedded] under a fixed tag. Filled
    at module initialization — the cell exists because [run_embedded] needs

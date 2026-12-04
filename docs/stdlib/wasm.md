@@ -157,30 +157,25 @@ program does. A module loads once and instantiates many times;
 later, which is how two modules link (the corpus's `linking.wast`
 family exercises it).
 
-## The CLI: `emo wasm run`
+## The standalone runner: `projects/emo-wasm`
 
-The CLI executes a `.wasm` artifact through the same package, driving
-its own interpreter over an embedded driver — the compiler never
-links the runtime, so a lone `emo` binary runs an artifact with no
-registry and no project of its own:
+Direct execution of `.wasm` artifacts lives in the standalone project
+[`projects/emo-wasm`](../../projects/emo-wasm/README.md) rather than as
+an `emo` toolchain subcommand:
 
 ```bash
-emo wasm run demo.wasm
+cd projects/emo-wasm
+emo build main.emo -o emo-wasm
+./emo-wasm demo.wasm
 ```
 
-The module loads, validates, and instantiates — its start function
-runs, as the spec says it does — and then the entry ladder follows:
-the `_start` export, then `main`, then the one-line `describe`
-summary for a module that names neither (initialization is running
-it). Results print one per line in the runtime's `value : kind`
-format. Every failure — a bad artifact, a failed link (the import's
-name in the reason), a trap — reaches you as the reason on stderr
-with exit 1, never a raise or a backtrace.
-
-The host table stays empty at this rung: a module whose imports
-`wasm` cannot serve (anything beyond `spectest`) links-fails
-honestly. WASI and the `emo` host module are the next rung. The
-doctor's wasm line names the command; it needs no external tools.
+The runner loads, validates, and instantiates the module — its start
+function runs, as the spec says it does — and then walks the entry
+ladder: the `_start` export, then `main`, then the one-line `describe`
+summary for a module that names neither (initialization is running it).
+Results print one per line in the runtime's `value : kind` format.
+Failures — a bad artifact, a failed link (the import's name in the
+reason), a trap — print to stderr and exit with status 1.
 
 ## WASI: the rung other toolchains' modules run on
 
@@ -191,9 +186,9 @@ namespace link-refuses with the function's name — no silent stubs:
 
 | function | answers |
 | --- | --- |
-| `args_sizes_get`, `args_get` | the argv (`emo wasm run`'s extra arguments; argv[0] is the artifact's name) |
+| `args_sizes_get`, `args_get` | the argv (`wasm.set_wasi_args`, populated by `emo-wasm` from its extra arguments with `argv[0]` as the artifact's basename) |
 | `environ_sizes_get`, `environ_get` | an empty environment |
-| `proc_exit(code)` | unwinds; the CLI maps the code to its exit code |
+| `proc_exit(code)` | unwinds; `emo-wasm` maps the code to its exit status |
 | `fd_write` | fds 1 and 2 write through the process output channel, iovec bytes raw; opened files write through the os door; a directory EISDIR, fd 0 EBADF |
 | `fd_read` | one os read at the iovecs' total length, the bytes scattered back in order; a directory EISDIR, fds 1/2 EBADF, fd 0 the process's stdin |
 | `fd_close` | stdio success; a preopen's slot holes out (the grant is a name mapping); an opened file closes through the os door |
@@ -211,7 +206,7 @@ namespace link-refuses with the function's name — no silent stubs:
 | `path_rename` | both sides resolve under their own dirfds, one os rename between them; a file-system crossing answers EXDEV |
 
 The file system is the preopen grant, and the grant is explicit:
-`emo wasm run app.wasm --dir HOST[::GUEST]` (repeatable, the guest
+`emo-wasm --dir HOST[::GUEST] app.wasm` (repeatable, the guest
 name defaulting to `/`), or `wasm.set_wasi_preopens` from an embedder
 — empty by default, so no grant means no file system. Resolution is
 lexical inside the grant: ".." cannot climb past the preopen root an
@@ -241,7 +236,7 @@ wanting Emo's host surface takes it through the explicit host table,
 which serves any module name an Emo program chooses.
 
 The live check: `rustc --target wasm32-wasip1` hello world — real
-wasi-libc — prints through `emo wasm run` with argv counting and
+wasi-libc — prints through the runtime with argv counting and
 `process::exit`'s code riding through; a HashMap-seeding module
 answers through `random_get`. WASI's stdout is the process output
 channel: a module that prints and then exits (or traps) still has its
@@ -264,10 +259,6 @@ package's `testdata/README.md`.
 
 ## What it is not
 
-- **WASI preview1's filesystem half stays out.** No preopens, no
-  `path_open` — a module asking refuses at the link, naming the
-  function; the file story opens when the runtime's own file
-  semantics are decided as WASI preopens, a rung of its own.
 - **No GC types.** The interpreter targets the core spec's MVP plus
   the five extensions above — function references, SIMD, GC, threads,
   and memory64 stay out. The GC proposal is the exit sign: when it

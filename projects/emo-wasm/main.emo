@@ -1,0 +1,247 @@
+import "file"
+import "os"
+import "wasm"
+
+def empty_strings() Array[String] {
+  return []
+}
+
+def usage() String {
+  return "Usage: emo-wasm [--dir HOST[::GUEST]]... <artifact.wasm> [ARG...]\n"
+}
+
+def basename(path String) String {
+  const parts = path.split("/")
+  var i = parts.length() - 1
+  while i >= 0 {
+    if parts[i] != "" {
+      return parts[i]
+    }
+    i = i - 1
+  }
+  return path
+}
+
+def parse_proc_exit(why String) (Bool, Int64) {
+  const prefix = "emo-wasm: proc_exit("
+  if !why.starts_with(prefix) {
+    return (false, 0)
+  }
+  const b = why.to_bytes()
+  const plen = prefix.to_bytes().length()
+  const n = b.length()
+  if n <= plen + 1 || b.get(n - 1) != 41 {
+    return (false, 0)
+  }
+  var i = plen
+  var neg = false
+  if b.get(i) == 45 {
+    neg = true
+    i = i + 1
+  }
+  if i >= n - 1 {
+    return (false, 0)
+  }
+  var code = 0
+  while i < n - 1 {
+    const ch = b.get(i)
+    if ch < 48 || ch > 57 {
+      return (false, 0)
+    }
+    code = code * 10 + (ch - 48)
+    i = i + 1
+  }
+  if neg {
+    code = 0 - code
+  }
+  return (true, code)
+}
+
+def fmt(v (Int64, Int64)) String {
+  var shown = v[1].to_string()
+  case wasm.as_i32(v) {
+    (R.ok, n) then {
+      shown = n.to_string()
+    }
+    (R.error, _) then {
+      case wasm.as_i64(v) {
+        (R.ok, n) then {
+          shown = n.to_string()
+        }
+        (R.error, _) then {
+          case wasm.as_f32(v) {
+            (R.ok, f) then {
+              shown = f.to_string()
+            }
+            (R.error, _) then {
+              case wasm.as_f64(v) {
+                (R.ok, f) then {
+                  shown = f.to_string()
+                }
+                (R.error, _) then {
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return shown + " : " + wasm.kind_name(v[0])
+}
+
+def print_results(results Array[(Int64, Int64)], i Int64) Int64 {
+  if i >= results.length() {
+    return 0
+  }
+  println(fmt(results[i]))
+  return print_results(results, i + 1)
+}
+
+def set_grants(entries Array[String], i Int64, acc Array[(String, String)]) Int64 {
+  if i >= entries.length() {
+    return wasm.set_wasi_preopens(acc)
+  }
+  const e = entries[i]
+  const cut = e.index_of("::")
+  var guest = "/"
+  var host = e
+  if cut >= 0 {
+    guest = e.substring(cut + 2, e.length() - cut - 2)
+    host = e.substring(0, cut)
+  }
+  return set_grants(entries, i + 1, acc.append((guest, host)))
+}
+
+def call_entry(inst Int64, name String) (Bool, Int64) {
+  case wasm.call(inst, name, []) {
+    (R.ok, results) then {
+      print_results(results, 0)
+      return (true, 0)
+    }
+    (R.error, why) then {
+      if why == "unknown export" {
+        return (false, 0)
+      }
+      const pe = parse_proc_exit(why)
+      if pe[0] {
+        return (true, pe[1])
+      }
+      os.write(2, "emo-wasm: " + name + ": " + why + "\n")
+      return (true, 1)
+    }
+  }
+}
+
+def run_artifact(artifact String, dirs Array[String], extra Array[String]) Int64 {
+  var wasi_args = empty_strings().append(basename(artifact))
+  var k = 0
+  while k < extra.length() {
+    wasi_args = wasi_args.append(extra[k])
+    k = k + 1
+  }
+  wasm.set_wasi_args(wasi_args)
+  set_grants(dirs, 0, [])
+  case file.read(artifact) {
+    (R.error, why) then {
+      os.write(2, "emo-wasm: " + why + "\n")
+      return 1
+    }
+    (R.ok, text) then {
+      case wasm.load(text.to_bytes()) {
+        (R.error, why) then {
+          os.write(2, "emo-wasm: " + why + "\n")
+          return 1
+        }
+        (R.ok, module) then {
+          case wasm.instantiate(module, []) {
+            (R.error, why) then {
+              const pe = parse_proc_exit(why)
+              if pe[0] {
+                return pe[1]
+              }
+              os.write(2, "emo-wasm: " + why + "\n")
+              return 1
+            }
+            (R.ok, inst) then {
+              const s = call_entry(inst, "_start")
+              if s[0] {
+                return s[1]
+              }
+              const m = call_entry(inst, "main")
+              if m[0] {
+                return m[1]
+              }
+              println(wasm.describe(module))
+              return 0
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+def run() Int64 {
+  const argv = os.argv()
+  var dirs = empty_strings()
+  var extra = empty_strings()
+  var artifact = ""
+  var have_artifact = false
+  var opts_done = false
+  var i = 1
+  while i < argv.length() {
+    const arg = argv[i]
+    if have_artifact {
+      extra = extra.append(arg)
+    } else {
+      if !opts_done && (arg == "-h" || arg == "--help") {
+        os.write(1, usage())
+        return 0
+      }
+      if !opts_done && arg == "--" {
+        opts_done = true
+      } else {
+        if !opts_done && arg == "--dir" {
+          if i + 1 >= argv.length() {
+            os.write(2, "emo-wasm: --dir requires HOST[::GUEST]\n")
+            return 2
+          }
+          i = i + 1
+          dirs = dirs.append(argv[i])
+        } else {
+          if !opts_done && arg.starts_with("--dir=") {
+            const spec = arg.substring(6, arg.length() - 6)
+            if spec == "" {
+              os.write(2, "emo-wasm: --dir requires HOST[::GUEST]\n")
+              return 2
+            }
+            dirs = dirs.append(spec)
+          } else {
+            if !opts_done && arg.starts_with("-") {
+              os.write(2, "emo-wasm: unknown option: " + arg + "\n")
+              return 2
+            }
+            artifact = arg
+            have_artifact = true
+          }
+        }
+      }
+    }
+    i = i + 1
+  }
+  if !have_artifact {
+    os.write(2, usage())
+    return 2
+  }
+  return run_artifact(artifact, dirs, extra)
+}
+
+def main() {
+  const code = run()
+  if code != 0 {
+    os._exit(code)
+  }
+}
+
+main()
