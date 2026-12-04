@@ -604,6 +604,8 @@ emo_value emo_os_read(int64_t fd, int64_t n);
 emo_value emo_rand_bytes(int64_t n);
 emo_value emo_os_write(int64_t fd, emo_str data);
 emo_value emo_os_close(int64_t fd);
+emo_value emo_os_lseek(int64_t fd, int64_t offset, int64_t whence);
+emo_value emo_os_stat(emo_str path);
 emo_value emo_os_list_dir(emo_str path);
 emo_value emo_os_mkdir(emo_str path);
 emo_value emo_os_rmdir(emo_str path);

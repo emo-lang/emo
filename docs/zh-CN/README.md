@@ -203,6 +203,9 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
 - **Emo Playground**——
   [`../../projects/emo-playground/`](../../projects/emo-playground/README.zh-CN.md):
   由 Emo 自己的 `httpd` 服务的浏览器演练场。
+- **Emo Wasm**——
+  [`../../projects/emo-wasm/`](../../projects/emo-wasm/README.zh-CN.md):
+  基于 `wasm` 标准库包的独立 WebAssembly 运行器。
 
 ### 评估与设计记录
 

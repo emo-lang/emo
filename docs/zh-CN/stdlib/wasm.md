@@ -107,17 +107,19 @@ wasm.as_f64(v) (R, Float64)
 
 模块与实例句柄是包自己表里的索引;没有东西释放它们，一个程序的 wasm 状态与程序同寿。一个模块加载一次、实例化多次;`register_instance` 把一个实例的导出发布给后来加载的模块——这正是两个模块链接的方式(语料的 `linking.wast` 家族就在考它)。
 
-## CLI:`emo wasm run`
+## 独立运行器：`projects/emo-wasm`
 
-CLI 经同一个包执行 `.wasm` 工件——驱动自家解释器跑一个嵌入式 driver——编译器永不链接运行时，所以一个孤零零的 `emo` 二进制在既无 registry 又无项目的情况下就能跑工件：
+直接执行 `.wasm` 工件由独立项目
+[`projects/emo-wasm`](../../../projects/emo-wasm/README.zh-CN.md)
+承担，不再作为 `emo` 工具链子命令：
 
 ```bash
-emo wasm run demo.wasm
+cd projects/emo-wasm
+emo build main.emo -o emo-wasm
+./emo-wasm demo.wasm
 ```
 
-模块加载、验证、实例化——它的 start 函数在此运行，spec 就是这么说的——然后走入口阶梯：先 `_start` 导出，再 `main`，两者都不指认的模块应答一行 `describe` 摘要(初始化就是在运行它)。结果按运行时的 `value : kind` 格式逐行打印。一切失败——坏工件、链接失败(原因里带着 import 的名字)、trap——都以原因落到 stderr 并以退出码 1 收场，从不 raise，从不回溯。
-
-本环宿主表保持为空：模块的 import 若 `wasm` 伺候不了(`spectest` 之外的)，链接就诚实地失败。WASI 与 `emo` 宿主模块是下一环。doctor 的 wasm 行点名这条命令;它不需要任何外部工具。
+运行器加载、验证并实例化模块——它的 start 函数在此运行，spec 就是这么说的——然后走入口阶梯：先 `_start` 导出，再 `main`，两者都不指认的模块应答一行 `describe` 摘要(初始化就是在运行它)。结果按运行时的 `value : kind` 格式逐行打印。一切失败——坏工件、链接失败(原因里带着 import 的名字)、trap——都以原因落到 stderr 并以退出码 1 收场。
 
 ## WASI：其他工具链的模块赖以运行的一环
 
@@ -125,9 +127,9 @@ emo wasm run demo.wasm
 
 | 函数 | 应答 |
 | --- | --- |
-| `args_sizes_get`、`args_get` | argv(`emo wasm run` 的多余实参;argv[0] 是工件名) |
+| `args_sizes_get`、`args_get` | argv(`wasm.set_wasi_args`，`emo-wasm` 将多余实参传入并以工件文件名作为 `argv[0]`) |
 | `environ_sizes_get`、`environ_get` | 空环境 |
-| `proc_exit(code)` | 解卷;CLI 把代码映射为退出码 |
+| `proc_exit(code)` | 解卷;`emo-wasm` 将代码映射为进程退出码 |
 | `fd_write` | fd 1 和 2 走进程输出通道，iovec 字节原样;已打开文件走 os 门;目录 EISDIR,fd 0 EBADF |
 | `fd_read` | 按 iovec 总长做一次 os 读，字节按序散回;目录 EISDIR,fd 1/2 EBADF,fd 0 读进程 stdin |
 | `fd_close` | stdio 成功;preopen 的槽位打洞(授予只是名字映射);已打开文件经 os 门关闭 |
@@ -144,13 +146,13 @@ emo wasm run demo.wasm
 | `path_create_directory`、`path_remove_directory`、`path_unlink_file` | 突变走 os 门，与一切路径调用一样在 dirfd 下解析 |
 | `path_rename` | 两侧各在自己的 dirfd 下解析，中间一扇 os rename;跨文件系统答 EXDEV |
 
-文件系统就是 preopen 授予，而授予是显式的：`emo wasm run app.wasm --dir HOST[::GUEST]`(可重复，guest 名默认 `/`)，或嵌入方的 `wasm.set_wasi_preopens`——默认为空，不授予就没有文件系统。解析在授予内做词法走查：".." 爬不出 fd 所来自的 preopen 根(越界答 ENOTCAPABLE)，不点名任何 preopen 的绝对路径同样拒绝。每个调用骑一扇 os 门——open、read、write、seek、close、list、stat、mkdir、rmdir、unlink、rename——所以基座是 os 包自己的 POSIX 语义，不是第二套文件故事;编译到 wasm 的方向经 `wasi:filesystem`(`emo build --target wasm --wasi`)说同一套语义。
+文件系统就是 preopen 授予，而授予是显式的：`emo-wasm --dir HOST[::GUEST] app.wasm`(可重复，guest 名默认 `/`)，或嵌入方的 `wasm.set_wasi_preopens`——默认为空，不授予就没有文件系统。解析在授予内做词法走查：".." 爬不出 fd 所来自的 preopen 根(越界答 ENOTCAPABLE)，不点名任何 preopen 的绝对路径同样拒绝。每个调用骑一扇 os 门——open、read、write、seek、close、list、stat、mkdir、rmdir、unlink、rename——所以基座是 os 包自己的 POSIX 语义，不是第二套文件故事;编译到 wasm 的方向经 `wasi:filesystem`(`emo build --target wasm --wasi`)说同一套语义。
 
 解析序：显式宿主表最先(调用者可覆盖任何 `wasi_snapshot_preview1` import)，然后 wasi 宿主，再 register 命名空间，再 `spectest`。import 签名对着表逐项检查——签错的 import 什么都绑不上。errno 值是 preview1 的编号，按 `wasi/wasip1.h` 的拼法(EBADF 8、EINVAL 28、EEXIST 20、EISDIR 31、ENAMETOOLONG 37、ENOENT 44、ENOSYS 52、ENOTDIR 54、ENOTEMPTY 55、EPERM 63、ESPIPE 70、XDEV 75、ENOTCAPABLE 76)，由包的 fixture 钉死——落地文件半边的这一环同时纠正了 ENOSYS 与 ESPIPE，它们此前对真表偏了一位。
 
 梯子曾点名的 `emo` 宿主模块继续缓议：没有生产者点名它——外来模块不可能，它不认识 Emo——而一个构造要落地需要具体的消费者。想要 Emo 宿主表面的模块走显式宿主表，Emo 程序点名什么模块名它就伺候什么。
 
-live check：`rustc --target wasm32-wasip1` 的 hello world——真 wasi-libc——经 `emo wasm run` 打印，argv 计数与 `process::exit` 的退出码一路骑通;播种 HashMap 的模块经 `random_get` 应答。WASI 的 stdout 就是进程输出通道：先打印再退出(或 trap)的模块，字节照样送达。
+live check：`rustc --target wasm32-wasip1` 的 hello world——真 wasi-libc——经运行时打印，argv 计数与 `process::exit` 的退出码一路骑通;播种 HashMap 的模块经 `random_get` 应答。WASI 的 stdout 就是进程输出通道：先打印再退出(或 trap)的模块，字节照样送达。
 
 ## 一致性
 
@@ -167,6 +169,5 @@ dune build @wasm_runs   # 全部 25135 条运行命令(解释器,约 1 分钟)
 
 ## 它不是什么
 
-- **WASI preview1 的文件系统半边仍在门外。** 无 preopen、无 `path_open`——点名的模块在链接时拒绝并带函数名;文件的故事等运行时自己的文件语义被定为 WASI preopen 之时再开，那是独立的一环。
 - **没有 GC 类型。** 解释器瞄准核心 spec 的 MVP 加上述五个扩展——函数引用、SIMD、GC、线程、memory64 都在门外。GC proposal 是出口信号：它落地之日，运行时就能跑 `emo build --target wasm` 的输出。
 - **只有 `["ocaml", "c"]`，诚实声明。** 解释器在它跑的任何地方消费这个包;两个编译 target 是逐字节验证过的(demo 的金测在两边逐字节一致)。

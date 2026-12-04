@@ -1,0 +1,11 @@
+package {
+  name = "emo/emo-wasm"
+  version = "0.1.0"
+  targets = ["ocaml", "c"]
+
+  deps {
+    "file" = "0.1.0"
+    "os" = "0.1.0"
+    "wasm" = "0.1.0"
+  }
+}
