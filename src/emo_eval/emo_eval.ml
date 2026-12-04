@@ -4381,8 +4381,7 @@ and apply_builtin span name args =
           "`ecall` reaches the machine's gate: only the `riscv64` target \
            admits it, not the interpreter"
     | ( (( "user_spawn" | "user_replace" | "gate_reply" | "gate_reply_waiting"
-         | "gate_post"
-         | "pid_num" | "pid_at" ) as name),
+         | "gate_post" | "pid_num" | "pid_at" ) as name),
         _ ) ->
         error span "E4028"
           (Printf.sprintf

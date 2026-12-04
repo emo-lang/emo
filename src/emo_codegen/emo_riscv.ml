@@ -1366,8 +1366,8 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
           emit_typed_call env d func conv args;
           pool_result env e.Emo_ir.ety
       | None ->
-          emit_dynamic_call env d args ~from:0
-            ~invoke:(fun _area -> put env "    call %s\n" (func_label func));
+          emit_dynamic_call env d args ~from:0 ~invoke:(fun _area ->
+              put env "    call %s\n" (func_label func));
           pool_result env e.Emo_ir.ety;
           (* a dynamic callee answers the tagged word; a raw numeric
              consumer reads the payload *)
@@ -1376,8 +1376,7 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       let fslot = temp_offset env d in
       emit_expr env (d + 1) f;
       put env "    sd a0, %d(sp)\n" fslot;
-      emit_dynamic_call env (d + 1) args ~from:0
-        ~invoke:(fun area ->
+      emit_dynamic_call env (d + 1) args ~from:0 ~invoke:(fun area ->
           put env "    ld t0, %d(sp)\n" (fslot + area);
           put env "    andi t0, t0, -32\n";
           put env "    ld t2, 8(t0)\n";
@@ -2177,7 +2176,7 @@ and emit_dynamic_call env d ~(from : int) (args : Emo_ir.expr list)
       put env "    sd a0, %d(sp)\n" spill)
     args;
   let stack = if n > regs then n - regs else 0 in
-  let area = (8 * stack + 15) / 16 * 16 in
+  let area = ((8 * stack) + 15) / 16 * 16 in
   List.iteri
     (fun i _ ->
       if i < regs then
@@ -5129,8 +5128,7 @@ let emit_ctor env (c : Emo_ir.class_) (info : class_info) : unit =
   sp_frame_adjust env ~module_buf:true ~up:false f.size;
   gput env "    sd ra, 0(sp)\n";
   List.iteri
-    (fun i _ ->
-      if i < 8 then gput env "    sd a%d, %d(sp)\n" i (8 + (8 * i)))
+    (fun i _ -> if i < 8 then gput env "    sd a%d, %d(sp)\n" i (8 + (8 * i)))
     real_params;
   (* the stack-passed params (the ones past a7) ride the caller's area
      at 0(sp) at entry; the frame's own allocation has moved them to
