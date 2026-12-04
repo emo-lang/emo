@@ -870,6 +870,12 @@ not the T2.2 body's), no `%f`/`%Lf` (the quad cut), and no
 
 ### M3 — emosh as the default shell
 
+Superseded 2026-12-04 (T18.4, [`TASKS.md`](TASKS.md)): the boot
+launches no shell — `start.sh` boots straight to the desktop, the
+terminal the Emo shell's line inside the era — and the boot carries
+the C shell's image no more: the `EMO_SHELL` build switch is gone,
+`emosh.elf` neither built, embedded nor installed.
+
 - [x] **T3.1** — emosh builds against the sysroot. Every source edit
   forced by the port is listed; the goal is none.
 - [x] **T3.2** — emosh becomes the boot foreground — the line

@@ -107,12 +107,8 @@ emo_start:
     sd t0, 0(t1)
     la t0, emo_os_user_blob_x_end
     sd t0, 8(t1)
-    # the emosh shell (T3.2): the same handoff tail, the next free pair
-    la t0, emo_os_user_blob_m
-    li t1, 0xFFFFFFC087002230
-    sd t0, 0(t1)
-    la t0, emo_os_user_blob_m_end
-    sd t0, 8(t1)
+    # the pair at 0x…2230 is nobody's: the emosh image's (T3.2) until the
+    # boot stopped carrying the shell's image
     # dash and its acceptance script (T4.1)
     la t0, emo_os_user_blob_d
     li t1, 0xFFFFFFC087002240

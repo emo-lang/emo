@@ -620,6 +620,14 @@ so the user image's own allocator charges whichever pass is running:
 | `0x87fff000` | the user image's `emo_program` entry (the process service starts spawned passes here) |
 | `0x87fff008` | the address of the user image's arena cursor (its root slot's word) |
 | `0x87fff010` | the address of its arena end |
+| `0x87fffff8` | the boot word (T18.4's re-cut) — the machine's loader writes it before the boot, no stub and no shim touches it, and the kernel and the user image each read it at their entry: zero is the plain boot, `0x50524F4F46454D4F` asks the proof chain (the kernel's five readers' proof, then the user image's chain), any other word is the kernel's loud end (`boot word 0x…`, then the poweroff) |
+
+The boot word is the page's last word on purpose: the stub's and the
+shim's cells grow up from the page's base, and the two never meet. The
+loader is QEMU's generic device — `-device loader,addr=0x87fffff8,
+data=0x50524f4f46454d4f,data-len=8`, `run.sh`'s own line and
+`start.sh --proof`'s; a plain boot carries no device and the word is
+RAM's zero.
 
 The filesystem's pages (T7.2, `.emo_fs`, three pages from
 `0x87005000`) hold the service's pid cell the gate routes by, the

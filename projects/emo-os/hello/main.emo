@@ -24,12 +24,13 @@
 // spawn is the resource refusal — and, since emo-desktop A7.2, the
 // pass's first act is the desktop's first frame: the tree the fb core
 // lays out and paints into the carve, its digest on the wire, the
-// grant's present putting it on the display), and then the shell (T7.3,
-// shell.emo, its
-// design in docs/shell.md) takes the machine's foreground: the top
-// level enters the REPL instead of exiting, and the machine ends the
-// way the proof's exit did — the poweroff command's verb 0, the boot
-// pass's exit landing in the kernel. The counter pass (T7.4, console_ui.emo,
+// grant's present putting it on the display), and then the shell's
+// line and the desktop era (T7.3, shell.emo, its design in
+// docs/shell.md; T18.4) take the machine's foreground: the top level
+// readies the line and enters the desktop instead of exiting, and the
+// machine ends the way the proof's exit did — the poweroff command's
+// verb 0, the boot pass's exit landing in the kernel. The counter pass
+// (T7.4, console_ui.emo,
 // its design in docs/ui.md) is the machine's program: the shell's
 // `counter` command (T7.5) pokes ui_cell, spawns it, and waits for
 // its exit — a user program begun from the prompt, the closure
@@ -80,6 +81,13 @@ const desk_cell = buf + 2112
 // stack's reclaim proof — and the one reborn after it.
 const client_cell = buf + 2120
 const client2_cell = buf + 2128
+// The boot word (T18.4's re-cut): the machine's loader's word on the
+// user cells page's last word — the kernel judged it before the image
+// ran (an unknown word is the machine's loud end there), so here it is
+// the plain boot's zero or the proof tag. Zero is the desktop's boot:
+// no proof between the kernel's lines and the shell's line.
+const boot_word_cell = 0x87fffff8
+const boot_word_proof = 0x50524F4F46454D4F
 // The screen grant's channel and the carve itself (T8.2): the token on
 // the user cells page — the one crossing every table maps, so the
 // kernel's spawn-side read sees the poke — and the carve's base by its
@@ -233,152 +241,6 @@ def lines(a Int64, n Int64) Int64 {
     i = i + 1
   }
   return count
-}
-
-// The doomed branch (T4.6): a spawned pass finds this token, claims
-// it (clears it — the good child re-enters this same top level and
-// must not follow), says its line through the gate, then misbehaves —
-// one load where its own table maps nothing. Pre-T6.2 the same load
-// reached the firmware's PMP-locked region and died as an access
-// fault (cause 5); on its own address space the address is simply
-// unmapped, and the walk fails — the load page fault, cause 13. The
-// supervisor's report is the last thing this pass prints; the kill is
-// this pass's slot ending done.
-if peek64(doomed_cell) != 0 {
-  poke64(doomed_cell, 0)
-  var dp = byte_at(0, 100) // d
-  dp = byte_at(dp, 111) // o
-  dp = byte_at(dp, 111) // o
-  dp = byte_at(dp, 109) // m
-  dp = byte_at(dp, 101) // e
-  dp = byte_at(dp, 100) // d
-  dp = byte_at(dp, 10)
-  gate_line(dp)
-  var wild = peek64(0x80000000)
-  var dp2 = byte_at(0, 48 + (wild % 10)) // unreachable — the load faults
-  dp2 = byte_at(dp2, 10)
-  gate_line(dp2)
-  syscall.exit(1)
-}
-
-// The greedy branch (T5.1): a spawned pass whose allocations outrun
-// its own 64 KiB arena — the block the kernel's spawn took from its
-// frame allocator (T5.3), handed across the boundary by the trap shim,
-// and mapped RW with U by the pass's own table (T6.2). Its allocator
-// says so through the gate (verb 5); the supervisor's report is the
-// last thing this pass prints, and the machine continues — the good
-// child's round trip rides after the report.
-if peek64(greedy_cell) != 0 {
-  poke64(greedy_cell, 0)
-  var yp = byte_at(0, 103) // g
-  yp = byte_at(yp, 114) // r
-  yp = byte_at(yp, 101) // e
-  yp = byte_at(yp, 101) // e
-  yp = byte_at(yp, 100) // d
-  yp = byte_at(yp, 121) // y
-  yp = byte_at(yp, 10)
-  gate_line(yp)
-  const kept = ArrayBuilder.new()
-  var k = 0
-  while true {
-    kept.push(Box.new(k))
-    k = k + 1
-  }
-}
-
-// The smash branch (T6.4): a spawned pass stores where its own table
-// maps nothing — the store page fault, cause 15 — and the
-// supervisor's report names the address the hardware refused (stval).
-// The parent does not wait on it, as with the doomed pass: a killed
-// process never exited.
-if peek64(smash_cell) != 0 {
-  poke64(smash_cell, 0)
-  var mp = byte_at(0, 115) // s
-  mp = byte_at(mp, 109) // m
-  mp = byte_at(mp, 97) // a
-  mp = byte_at(mp, 115) // s
-  mp = byte_at(mp, 104) // h
-  mp = byte_at(mp, 10)
-  gate_line(mp)
-  poke64(0x40000000, 1)
-  var mp2 = byte_at(0, 63) // '?' — unreachable, the store faults
-  mp2 = byte_at(mp2, 10)
-  gate_line(mp2)
-  syscall.exit(1)
-}
-
-// The reach branch (T6.5): a spawned pass stores at a kernel address.
-// Unlike the smash branch's unmapped store, the mapping IS in this
-// pass's table — the kernel's half, without U — so the walk reaches
-// the leaf and the permission fails: the store page fault, cause 15,
-// the kernel address named in the report. The parent does not wait on
-// it, as with the other killed passes.
-if peek64(reach_cell) != 0 {
-  poke64(reach_cell, 0)
-  var rp = byte_at(0, 114) // r
-  rp = byte_at(rp, 101) // e
-  rp = byte_at(rp, 97) // a
-  rp = byte_at(rp, 99) // c
-  rp = byte_at(rp, 104) // h
-  rp = byte_at(rp, 10)
-  gate_line(rp)
-  poke64(kernel_hi, 1)
-  var rp2 = byte_at(0, 63) // '?' — unreachable, the store faults
-  rp2 = byte_at(rp2, 10)
-  gate_line(rp2)
-  syscall.exit(1)
-}
-
-// The screen branch (T8.2, emo-desktop A7.2, A8.3): the machine's first
-// full-screen pass, and its first event-driven program. The cells-page
-// token is the grant's channel — the kernel's spawn-side read handed
-// the carve into this pass's table at the spawn (the identity of the
-// carve's physical addresses, RW with U, frames.emo's one hand). The
-// pass claims the token and runs the desktop's counter through EmoUI's
-// Elm loop, unchanged from the hosted backends': the mode is the
-// device's own answer (T8.4's output_info), the carve at that mode is
-// the fb core's surface, the sprite goes into the carve's sprite memory
-// first (A8.2), and `ui.run` takes the counter's defs as values — the
-// loop's `mount` paints the first frame through the core into the
-// carve's own words and the carve's `present` says its digest on the
-// wire before the grant's present puts the frame on the display (the
-// gate checks the carve's holder, the display service judges the rect,
-// and the pixels reach the display before the line does); then every
-// byte the merged stream delivers (`Keys`) is an event, the tree is
-// rebuilt, repainted and presented — the frame before it going back to
-// the arena through the pool — until the quit key ends the loop. Then
-// T8.2's proof: one pattern word per 64 KiB across the whole 4 MiB,
-// poked over the last frame after its present — the exit is when the
-// process service reads them back through the kernel's half, and the
-// display already holds what the presents transferred (every later
-// whole-screen flush shows the words again, over the frame). A pass
-// whose spawn carried no grant maps none of the carve: its first store
-// here is the page fault that kills it.
-if peek64(screen_cell) != 0 {
-  poke64(screen_cell, 0)
-  case syscall.output_info(0) {
-    (R.error, _) then { mark() }
-    (R.ok, mode) then {
-      output_line(mode)
-      const screen = Carve.new(base: screen_base, width: out_w(mode),
-        height: out_h(mode))
-      sprite_upload()
-      const sholder = ArrayBuilder.new()
-      case desk_strike() {
-        (R.error, _) then { mark() }
-        (R.ok, s2) then { sholder.push(s2) }
-      }
-      const b = ui_fb.backend(screen, Keys.new(), sholder.get(0))
-      ui.run(ui_fb_frame.counter.view, ui_fb_frame.counter.update,
-        ui_fb_frame.counter.initial(), b)
-    }
-  }
-  var k = 0
-  while k < 64 {
-    poke64(screen_base + (k * 65536), 0x7363726E + k)
-    k = k + 1
-  }
-  syscall.exit(0)
 }
 
 // The merged event stream as the loop's input (emo-desktop A8.3): the
@@ -1586,327 +1448,6 @@ def move_line(ev Int64) Void {
   gate_line(mp)
 }
 
-// The input branch (T8.3, T8.11): a pass parked on the machine's merged
-// input stream — `keys?` on the wire as it waits. The run's hands (the
-// monitor's sendkey) deliver the device's key event, and the serial's
-// byte rides the same stream after it: one stream, the bytes first.
-// The key's release and the reports' separators ride the stream too,
-// unasserted — the pass reads on to the byte. Then the pointer's half
-// (T8.11): the monitor's mouse_move moves the tablet, and its absolute
-// report comes through the same stream after the keyboard's events —
-// the X and the Y in the device's own order, each on the wire — the
-// pass reading until the Y lands. Three sources, one stream. Every
-// line through the gate; the pass ends and the parent's wait answers.
-if peek64(key_cell) != 0 {
-  poke64(key_cell, 0)
-  var kp = byte_at(0, 107) // k
-  kp = byte_at(kp, 101) // e
-  kp = byte_at(kp, 121) // y
-  kp = byte_at(kp, 115) // s
-  kp = byte_at(kp, 63) // ?
-  kp = byte_at(kp, 10)
-  gate_line(kp)
-  input_line(syscall.input_read())
-  var byte_seen = false
-  while !byte_seen {
-    const ev = syscall.input_read()
-    if ev_type(ev) == 17741 {
-      input_line(ev)
-      byte_seen = true
-    }
-  }
-  var y_seen = false
-  while !y_seen {
-    const ev = syscall.input_read()
-    if ev_type(ev) == 3 {
-      move_line(ev)
-      if ev_code(ev) == 1 {
-        y_seen = true
-      }
-    }
-  }
-  // The grant's edge (T8.4): the pass holds no display grant — the
-  // present is the permission refusal, the reason number on the wire.
-  case syscall.present(0, 0, 0, 1, 1) {
-    (R.error, why) then { present_refused_line(reason_num(why)) }
-    (R.ok, _) then { mark() }
-  }
-  // The grant table's edge (T8.5): no window exists yet — the close
-  // is the argument refusal, the unknown grant the table cannot name.
-  case syscall.win_close(1) {
-    (R.error, why) then {
-      var cp = byte_at(0, 99) // c
-      cp = byte_at(cp, 108) // l
-      cp = byte_at(cp, 111) // o
-      cp = byte_at(cp, 115) // s
-      cp = byte_at(cp, 101) // e
-      cp = byte_at(cp, 32) // space
-      cp = byte_at(cp, 114) // r
-      cp = num_at(reason_num(why), cp)
-      cp = byte_at(cp, 10)
-      gate_line(cp)
-    }
-    (R.ok, _) then { mark() }
-  }
-  syscall.exit(0)
-}
-
-// The window branch (T8.5, emo-desktop A9.1): a pass holding its own
-// buffer — the run win_new handed, mapped into this pass's own table at
-// the identity of its physical addresses. The buffer is no surface yet:
-// the pass asks for the three roles the compositor does not implement
-// and names each refusal (`role popup r4`, `role subsurface r4`, `role
-// panel r4` — the kernel refuses by the number, the caller who chose
-// the role names it), presents the role-less buffer and meets the
-// surface's absence (`present r4` — the gate's checks pass, the
-// compositor's stack has no entry for it), then declares the toplevel
-// role, and from there the buffer is a window: the pass paints it,
-// reads it back (the mapping is the proof), commits it (the compositor's
-// walk carries it into the carve), moves it, commits again, focuses it
-// (the stack's raise), and closes it (the run home, the grant gone) —
-// the buffer's whole lifecycle, every state named on the wire.
-if peek64(win_cell) != 0 {
-  poke64(win_cell, 0)
-  case syscall.win_new(512, 128) {
-    (R.error, why) then {
-      var wp = byte_at(0, 119) // w
-      wp = byte_at(wp, 105) // i
-      wp = byte_at(wp, 110) // n
-      wp = byte_at(wp, 32) // space
-      wp = byte_at(wp, 114) // r
-      wp = num_at(reason_num(why), wp)
-      wp = byte_at(wp, 10)
-      gate_line(wp)
-    }
-    (R.ok, ans) then {
-      var id = win_id(ans)
-      win_line(id)
-      case syscall.present(id, 0, 0, 512, 128) {
-        (R.error, why) then { present_refused_line(reason_num(why)) }
-        (R.ok, _) then { mark() }
-      }
-      case syscall.win_role(id, 0) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then {}
-      }
-      role_refusal(id, 0)
-      paint_win(win_base(ans), 128, 256, 0x57494E00)
-      if win_verify(win_base(ans), 128, 256) {
-        win_ok_line()
-      } else {
-        mark()
-      }
-      // The frame's sum on the wire (T8.6): the compositor's
-      // composition line carries the same number — the blit's proof.
-      var sp = byte_at(0, 119) // w
-      sp = byte_at(sp, 105) // i
-      sp = byte_at(sp, 110) // n
-      sp = byte_at(sp, 32) // space
-      sp = byte_at(sp, 115) // s
-      sp = byte_at(sp, 117) // u
-      sp = byte_at(sp, 109) // m
-      sp = byte_at(sp, 32) // space
-      sp = num_at(buffer_sum(win_base(ans), 128, 256) & 4294967295, sp)
-      sp = byte_at(sp, 10)
-      gate_line(sp)
-      // The negotiation's fields (emo-desktop A9.3, EmoOS T8.15; the
-      // scale's growth A16.4): the buffer's format and scale are words
-      // on the row, named by the client and recorded by the gate —
-      // XRGB8888 (0) the first format, scale 1 the first scale, a
-      // whole number past one the walk's own multiple now, and below
-      // one the argument refusal — and the protocol's version the one
-      // word the gate answers itself. The two's answer is the proof
-      // the values grew; the row is left at 1 again, the pass's own
-      // geometry the one the walk carried before it.
-      case syscall.win_format(id, 0) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { fmt_ok_line() }
-      }
-      case syscall.win_format(id, 1) {
-        (R.error, _) then { fmt_no_line() }
-        (R.ok, _) then { mark() }
-      }
-      case syscall.win_scale(id, 1) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { scale_ok_line() }
-      }
-      case syscall.win_scale(id, 2) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { scale_two_line() }
-      }
-      case syscall.win_scale(id, 0) {
-        (R.error, _) then { scale_no_line() }
-        (R.ok, _) then { mark() }
-      }
-      case syscall.win_scale(id, 1) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then {}
-      }
-      // The shape's words (emo-desktop M30, A30.2; verb 33): the
-      // radius and the softness the walk's mask and shadow wear — the
-      // toplevel's own defaults its word names (the sums the same
-      // bytes), the second call the argument refusal the format's own
-      // rule. The popup below declares six and six, the corners the
-      // composition's words carry.
-      case syscall.win_shape(id, 10, 16) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { shape_ok_line() }
-      }
-      case syscall.win_shape(id, 0, 0) {
-        (R.error, _) then { shape_no_line() }
-        (R.ok, _) then { mark() }
-      }
-      case syscall.desktop_version() {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { protocol_line() }
-      }
-      case syscall.present(id, 0, 0, 512, 128) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { win_shown_line() }
-      }
-      // The roles' substance (emo-desktop A9.3): a popup and a
-      // subsurface hang from this toplevel by verb 19 — their
-      // coordinates the parent's from the binding on, the walk painting
-      // each immediately above it — and a panel stands alone as the
-      // walk's topmost strip, refusing a parent by its role. Each is
-      // painted, presented (the composition names its absolute place),
-      // and closed — the runs home before the pass moves its own.
-      var ppop = 0
-      case syscall.win_new(128, 64) {
-        (R.error, _) then { mark() }
-        (R.ok, pans) then {
-          ppop = win_id(pans)
-          case syscall.win_role(ppop, 1) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          case syscall.win_parent(ppop, id) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          case syscall.win_move(ppop, 48, 32) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          case syscall.win_shape(ppop, 6, 6) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          paint_win(win_base(pans), 64, 64, 0x504F5000)
-          case syscall.present(ppop, 0, 0, 128, 64) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then { popup_up_line() }
-          }
-        }
-      }
-      var psub = 0
-      case syscall.win_new(64, 64) {
-        (R.error, _) then { mark() }
-        (R.ok, sans) then {
-          psub = win_id(sans)
-          case syscall.win_role(psub, 2) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          case syscall.win_parent(psub, id) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          case syscall.win_move(psub, 400, 32) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          paint_win(win_base(sans), 64, 32, 0x53554200)
-          case syscall.present(psub, 0, 0, 64, 64) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then { sub_up_line() }
-          }
-        }
-      }
-      var ppan = 0
-      // the panel is the walk's topmost strip: the mode's own width at
-      // the display's bottom edge (A14.3 — the shape derives, the mode
-      // the device's answer)
-      var pmw = 0
-      var pmh = 0
-      case syscall.output_info(0) {
-        (R.error, _) then { mark() }
-        (R.ok, m) then {
-            pmw = m >> 32
-            pmh = m & 4294967295
-          }
-      }
-      case syscall.win_new(pmw, 32) {
-        (R.error, _) then { mark() }
-        (R.ok, qans) then {
-          ppan = win_id(qans)
-          case syscall.win_role(ppan, 3) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          case syscall.win_parent(ppan, id) {
-            (R.error, _) then { parent_panel_line() }
-            (R.ok, _) then { mark() }
-          }
-          case syscall.win_move(ppan, 0, pmh - 32) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          paint_win(win_base(qans), 32, pmw / 2, 0x504E4C00)
-          case syscall.present(ppan, 0, 0, pmw, 32) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then { panel_up_line() }
-          }
-        }
-      }
-      case syscall.win_parent(ppop, 99) {
-        (R.error, _) then { parent_gone_line() }
-        (R.ok, _) then { mark() }
-      }
-      case syscall.win_move(id, 16, 32) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { win_moved_line() }
-      }
-      case syscall.present(id, 0, 0, 512, 128) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then {}
-      }
-      case syscall.win_focus(id) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { win_focused_line() }
-      }
-      case syscall.win_close(ppop) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { popup_closed_line() }
-      }
-      case syscall.win_close(psub) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { sub_closed_line() }
-      }
-      case syscall.win_close(ppan) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { panel_closed_line() }
-      }
-      case syscall.win_close(id) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then { win_closed_line() }
-      }
-    }
-  }
-  // The pass's own exit marker (emo-desktop A9.3): the frame
-  // callback's park below moves this pass's exit past the parent's
-  // era — the wait that printed this line retired with it, the marker
-  // the pass's to say. Then the park: the answer is the machine's
-  // next composition (the client era's first frame carries it), and
-  // the line it wakes to is the callback's proof on the wire.
-  win_zero_line()
-  case syscall.win_frame() {
-    (R.error, _) then { mark() }
-    (R.ok, _) then { cb_ok_line() }
-  }
-  syscall.exit(0)
-}
-
 // The client's line (emo-desktop A9.2): `client up <grant>` — the
 // surface is on the stack and its frame is on the display.
 def client_up_line(id Int64) Void {
@@ -1925,845 +1466,18 @@ def client_up_line(id Int64) Void {
   gate_line(p)
 }
 
-// The client branch (emo-desktop A9.2): a pass of its own that opens a
-// toplevel surface — win_new, win_role(toplevel), win_move to its
-// place, the raw pattern painted into its own buffer, the present
-// putting it on the stack — and says `client up <grant>`. The first
-// client then stores where its table maps nothing and dies without
-// closing: the fault route reaps the pass and writes the comp page's
-// dead-owner cell (T8.14), and the compositor's next composition reads
-// it — the run back to the allocator, the row emptied, the surface off
-// the stack — the acceptance the rebirth proves. The reborn client
-// takes a different place and a different pattern, closes cleanly and
-// exits, so the parent's wait answers and the chain moves on with the
-// machine whole.
-if peek64(client_cell) != 0 {
-  poke64(client_cell, 0)
-  var cplace_x = 96
-  var cword = 0x57494E00
-  case syscall.win_new(384, 128) {
-    (R.error, _) then { mark() }
-    (R.ok, cans) then {
-      var cid = win_id(cans)
-      case syscall.win_role(cid, 0) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then {}
-      }
-      case syscall.win_move(cid, cplace_x, 320) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then {}
-      }
-      paint_win(win_base(cans), 128, 192, cword)
-      case syscall.present(cid, 0, 0, 384, 128) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then {}
-      }
-      client_up_line(cid)
-      poke64(0x20000000, 0) // the kill: a store the table maps nothing —
-                           //   the fault the death-side reclaim waits for
-    }
-  }
-  syscall.exit(1) // unreachable — the store above faults first
-}
-if peek64(client2_cell) != 0 {
-  poke64(client2_cell, 0)
-  case syscall.win_new(384, 128) {
-    (R.error, _) then { mark() }
-    (R.ok, cans) then {
-      var cid = win_id(cans)
-      case syscall.win_role(cid, 0) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then {}
-      }
-      case syscall.win_move(cid, 512, 320) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then {}
-      }
-      paint_win(win_base(cans), 128, 192, 0x52454200)
-      case syscall.present(cid, 0, 0, 384, 128) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then {}
-      }
-      client_up_line(cid)
-      case syscall.win_close(cid) {
-        (R.error, _) then { mark() }
-        (R.ok, _) then {}
-      }
-    }
-  }
-  syscall.exit(0)
-}
-
-// The UI branch (T7.4, docs/ui.md): a spawned pass renders the
-// counter's frame and answers the console's keys until the quit key
-// ends it — the machine's third kind of resident, an application, and
-// the closure demo's last piece: kernel, shell, and UI in one
-// language. Its exit answers the parent's wait, and the REPL takes
-// the console after it.
-if peek64(ui_cell) != 0 {
-  poke64(ui_cell, 0)
-  console_ui.run()
-  syscall.exit(0)
-}
-
-// The window shell (emo-desktop A9.1, EmoOS T8.13): the desktop's first
-// windows — two toplevel surfaces, `alpha` and `beta`, each a buffer of
-// this pass's own, declared a toplevel by its role, placed by the move
-// verb, painted through `ui_fb_win` into its own words and committed by
-// its present, which the compositor answers with the whole stack
-// composited into the carve. Then the pass owns the merged stream and
-// is the desktop's policy over it: a press inside a window focuses it
-// (the focus verb, which raises it to the stack's top; the bar's steel
-// says which one is focused — the window that was focused repaints
-// dim, the new one repaints focused), a press on a window's bar begins
-// a drag — every report of the pointer moves the window with the
-// pointer through the move verb, its x kept on the blit's word
-// granularity and the window kept on the display — and the release is
-// the present that puts the moved window where the drag left it; a key
-// byte `a` is routed to the focused window alone, which counts it on
-// its body line; `q` ends the shell, the windows closed behind it. The
-// pointer's reports are scaled to the display by the device's own range
-// (verb 18's answer, never a constant). Every state on the wire: the
-// range, the grants, each focus, each key routed, each drag's end — the
-// `run.sh` beats, and the frames' digests (`frame <n>`) the hosted
-// twin's file names in the same order.
-if peek64(desk_cell) != 0 {
-  poke64(desk_cell, 0)
-  const thelder = ArrayBuilder.new()
-  case desk_strike() {
-    (R.error, _) then { mark() }
-    (R.ok, s) then { thelder.push(s) }
-  }
-  const tf = thelder.get(0)
-  var mode = 0
-  case syscall.output_info(0) {
-    (R.error, _) then { mark() }
-    (R.ok, m) then { mode = m }
-  }
-  // The pointer's axes, packed as the display's mode is: the X's
-  // maximum above the Y's.
-  var range = 0
-  case syscall.input_info(0) {
-    (R.error, _) then { mark() }
-    (R.ok, r) then { range = r }
-  }
-  const mw = out_w(mode)
-  const mh = out_h(mode)
-  // The chrome's material wants the art (emo-desktop M31, A31.2): the
-  // file's one read before the strip's first paint — the load's guard
-  // no-ops when the desktop's boot already ran it.
-  wall_file_load(mode)
-  const max_x = out_w(range)
-  const max_y = out_h(range)
-  desk_range_line(max_x, max_y)
-  const ww = ui_fb_win.width()
-  const wh = ui_fb_win.height()
-  var ga = 0
-  var base_a = 0
-  case syscall.win_new(ww, wh) {
-    (R.error, _) then { mark() }
-    (R.ok, ans) then {
-      ga = win_id(ans)
-      base_a = win_base(ans)
-    }
-  }
-  var gb = 0
-  var base_b = 0
-  case syscall.win_new(ww, wh) {
-    (R.error, _) then { mark() }
-    (R.ok, ans) then {
-      gb = win_id(ans)
-      base_b = win_base(ans)
-    }
-  }
-  // The shell's dock (emo-desktop A10.2): a panel surface at the
-  // display's bottom edge — the walk's topmost strip, no window over
-  // it — one tile per app, the focused app's lit.
-  const dw = mw
-  const dh = emo_desktop.strip_height()
-  var gd = 0
-  var base_d = 0
-  case syscall.win_new(dw, dh) {
-    (R.error, _) then { mark() }
-    (R.ok, ans) then {
-      gd = win_id(ans)
-      base_d = win_base(ans)
-    }
-  }
-  desk_win_line(97, ga) // a
-  desk_win_line(98, gb) // b
-  case syscall.win_role(ga, 0) {
-    (R.error, _) then { mark() }
-    (R.ok, _) then {}
-  }
-  case syscall.win_role(gb, 0) {
-    (R.error, _) then { mark() }
-    (R.ok, _) then {}
-  }
-  case syscall.win_role(gd, 3) {
-    (R.error, _) then { mark() }
-    (R.ok, _) then {}
-  }
-  var ax = 64
-  var ay = 128
-  var bx = 576
-  var by = 384
-  case syscall.win_move(ga, ax, ay) {
-    (R.error, _) then { mark() }
-    (R.ok, _) then {}
-  }
-  case syscall.win_move(gb, bx, by) {
-    (R.error, _) then { mark() }
-    (R.ok, _) then {}
-  }
-  case syscall.win_move(gd, 0, mh - dh) {
-    (R.error, _) then { mark() }
-    (R.ok, _) then {}
-  }
-  // The start's park (the counter's shape): the pass waits for the
-  // run's first byte before its first frame — the beat between the
-  // window pass's era on the display and this one's, which `run.sh`'s
-  // screendump of the window's moved copy needs to be still. The byte
-  // itself is nothing: the loop's drop rules name what counts.
-  var wake = syscall.input_read()
-  const wa = Win.new(grant: ga, base: base_a, width: ww, height: wh)
-  var wb = Win.new(grant: gb, base: base_b, width: ww, height: wh)
-  const labels = ["a", "b"]
-  // The focus: none until a press names a window; the top of the
-  // stack as this pass knows it — beta, declared last, until a focus
-  // raises the other — is the one the hit test asks first.
-  var focused = 0
-  var top = gb
-  var keys_a = 0
-  var keys_b = 0
-  // The assignment dance's phase (emo-desktop M27, EmoOS T13.2): the
-  // run's hand advances it one `w` at a time.
-  var wphase = 0
-  ui_fb_win.paint(wa, tf, ui_fb_win.title_a(), false, keys_a)
-  wa.present()
-  ui_fb_win.paint(wb, tf, ui_fb_win.title_b(), false, keys_b)
-  wb.present()
-  desk_strip_paint(tf, base_d, gd, dw, mh, labels, -1, 0)
-  var px = 0
-  var py = 0
-  var drag = 0
-  var gdx = 0
-  var gdy = 0
-  var running = true
-  while running {
-    const ev = syscall.input_read()
-    const t = ev_type(ev)
-    if t == 17741 {
-      const b = ev_value(ev)
-      if b == 113 {
-        running = false
-      }
-      // The close-and-reopen beat (EmoOS T9.3): beta closed and another
-      // window opened in the same life — the run's blocks back to the
-      // allocator and the owner's table keeping their leaves was the
-      // machine's end (`sv39: an address mapped twice`); the close's
-      // unmap is the other half, and the reopened window's map — over
-      // the very blocks the close gave back — is the proof it happened.
-      // Beta comes back where it stood, unfocused, its keys count the
-      // fresh window's own.
-      if b == 99 {
-        case syscall.win_close(gb) {
-          (R.error, _) then { mark() }
-          (R.ok, _) then {}
-        }
-        var ngb = 0
-        var nbase = 0
-        case syscall.win_new(ww, wh) {
-          (R.error, _) then { mark() }
-          (R.ok, ans) then {
-            ngb = win_id(ans)
-            nbase = win_base(ans)
-          }
-        }
-        gb = ngb
-        base_b = nbase
-        case syscall.win_role(gb, 0) {
-          (R.error, _) then { mark() }
-          (R.ok, _) then {}
-        }
-        case syscall.win_move(gb, bx, by) {
-          (R.error, _) then { mark() }
-          (R.ok, _) then {}
-        }
-        wb = Win.new(grant: gb, base: base_b, width: ww, height: wh)
-        ui_fb_win.paint(wb, tf, ui_fb_win.title_b(), false, 0)
-        wb.present()
-        desk_win_line(98, gb)
-        focused = 0
-        top = gb
-        desk_strip_paint(tf, base_d, gd, dw, mh, labels, -1, 0)
-      }
-      if b == 97 && focused != 0 {
-        if focused == ga {
-          keys_a = keys_a + 1
-          ui_fb_win.paint(wa, tf, ui_fb_win.title_a(), true, keys_a)
-          wa.present()
-          desk_key_line(ga, keys_a)
-        } else {
-          keys_b = keys_b + 1
-          ui_fb_win.paint(wb, tf, ui_fb_win.title_b(), true, keys_b)
-          wb.present()
-          desk_key_line(gb, keys_b)
-        }
-      }
-      // The workspace beats (emo-desktop M27, EmoOS T13.2, A27.3): the
-      // run's hand walks the assignment one `w` at a time — alpha to
-      // desk 1, desk 1 shown, alpha back to desk 0, desk 0 shown —
-      // each phase its verb (the owner's and the panel authority's,
-      // the strip's grant the panel check answers), the assign's own
-      // line, and the packed word the query answers, the state the
-      // screendumps read. The composition rides the verb's decode —
-      // the comp line is on the wire before the answer — so the
-      // phase's lines follow pixels already set.
-      if b == 119 {
-        if wphase == 0 {
-          case syscall.win_workspace(ga, 1) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          desk_assign_line(97, 1)
-        }
-        if wphase == 1 {
-          case syscall.desk_show(1) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-        }
-        if wphase == 2 {
-          case syscall.win_workspace(ga, 0) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          desk_assign_line(97, 0)
-        }
-        if wphase == 3 {
-          case syscall.desk_show(0) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-        }
-        wphase = wphase + 1
-        case syscall.desk_workspace() {
-          (R.error, _) then { mark() }
-          (R.ok, d) then { desk_word_line(d) }
-        }
-      }
-    }
-    if t == 3 {
-      if ev_code(ev) == 0 {
-        px = scaled(ev_value(ev), mw, max_x)
-      }
-      if ev_code(ev) == 1 {
-        py = scaled(ev_value(ev), mh, max_y)
-      }
-      if drag == ga {
-        const nx = dragged(px, gdx, ww, mw, true)
-        const ny = dragged(py, gdy, wh, mh, false)
-        if nx != ax || ny != ay {
-          case syscall.win_move(ga, nx, ny) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {
-              ax = nx
-              ay = ny
-            }
-          }
-        }
-      }
-      if drag == gb {
-        const nx = dragged(px, gdx, ww, mw, true)
-        const ny = dragged(py, gdy, wh, mh, false)
-        if nx != bx || ny != by {
-          case syscall.win_move(gb, nx, ny) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {
-              bx = nx
-              by = ny
-            }
-          }
-        }
-      }
-    }
-    // The tablet's left button (BTN_LEFT, 272): the press is the hit
-    // test — the stack's top first — and the release ends a drag with
-    // the present that shows where it went.
-    if t == 1 && ev_code(ev) == 272 {
-      if ev_value(ev) == 1 {
-        var hit = 0
-        if py >= mh - dh {
-          // The strip is the dock's: a press there names a tile, and
-          // the tile names its app — no window beneath is consulted,
-          // and no drag begins (the dock is topmost; the walk paints
-          // it over everything).
-          const tile = emo_desktop.press(px, py, mw, mh, 2)
-          if tile == 0 {
-            hit = ga
-          }
-          if tile == 1 {
-            hit = gb
-          }
-        } else {
-          if top == gb {
-            if inside(px, py, bx, by, ww, wh) {
-              hit = gb
-            } else {
-              if inside(px, py, ax, ay, ww, wh) {
-                hit = ga
-              }
-            }
-          } else {
-            if inside(px, py, ax, ay, ww, wh) {
-              hit = ga
-            } else {
-              if inside(px, py, bx, by, ww, wh) {
-                hit = gb
-              }
-            }
-          }
-        }
-        if hit != 0 && hit != focused {
-          case syscall.win_focus(hit) {
-            (R.error, _) then { mark() }
-            (R.ok, _) then {}
-          }
-          if focused == ga {
-            ui_fb_win.paint(wa, tf, ui_fb_win.title_a(), false, keys_a)
-            wa.present()
-          }
-          if focused == gb {
-            ui_fb_win.paint(wb, tf, ui_fb_win.title_b(), false, keys_b)
-            wb.present()
-          }
-          focused = hit
-          top = hit
-          // The focus's arrival (emo-desktop M32, A32.2): the lit paper
-          // sweeping in — four frames the present's reply paces, the
-          // bar the sweep's whole world — then the strip's repaint the
-          // corpus's frame pins.
-          var sweep_s = wa
-          var sweep_t = ui_fb_win.title_a()
-          if hit != ga {
-            sweep_s = wb
-            sweep_t = ui_fb_win.title_b()
-          }
-          var si = 1
-          while si <= 4 {
-            ui_fb_win.paint_bar_sweep(sweep_s, tf, sweep_t, si, 4)
-            sweep_s.present()
-            si = si + 1
-          }
-          var lit = -1
-          if hit == ga {
-            lit = 0
-          }
-          if hit == gb {
-            lit = 1
-          }
-          println("motion focus ${lit}")
-          desk_strip_paint(tf, base_d, gd, dw, mh, labels, lit, 0)
-          desk_focus_line(hit)
-        }
-        if hit == ga && py < mh - dh && (py - ay) < ui_fb_win.bar_height() {
-          drag = ga
-          gdx = px - ax
-          gdy = py - ay
-        }
-        if hit == gb && py < mh - dh && (py - by) < ui_fb_win.bar_height() {
-          drag = gb
-          gdx = px - bx
-          gdy = py - by
-        }
-      } else {
-        if drag == ga {
-          wa.present()
-          desk_drag_line(ga, ax, ay)
-        }
-        if drag == gb {
-          wb.present()
-          desk_drag_line(gb, bx, by)
-        }
-        drag = 0
-      }
-    }
-  }
-  case syscall.win_close(ga) {
-    (R.error, _) then { mark() }
-    (R.ok, _) then {}
-  }
-  case syscall.win_close(gb) {
-    (R.error, _) then { mark() }
-    (R.ok, _) then {}
-  }
-  case syscall.win_close(gd) {
-    (R.error, _) then { mark() }
-    (R.ok, _) then {}
-  }
-  syscall.exit(0)
-}
-
-// The first apps (emo-desktop A10.3) lived here as token branches of
-// this image — each a pass re-entering this top level. A11.1 moved
-// them out: each app is a disk ELF of its own (`fb/apps/counter/` and
-// its siblings, the sources of the images this image's kernel embeds),
-// exec'd by name in the parent's own flow below. No token, no branch.
-
-// The child branch (T4.4): a spawned process re-enters this top level
-// sharing the image — its runtime state, its consts, this cell — so
-// the token the parent pokes just before the spawn is the one
-// difference between the two passes. The child says its line and ends
-// as an exit the parent's wait can answer.
-if peek64(child_cell) != 0 {
-  var bp = byte_at(0, 98) // b
-  bp = byte_at(bp, 111) // o
-  bp = byte_at(bp, 114) // r
-  bp = byte_at(bp, 110) // n
-  bp = byte_at(bp, 10)
-  gate_line(bp)
-  syscall.exit(7)
-}
-
-// The greeting, through the gate: U-mode's world is its own pages now
-// (T6.2) — the 16550A is the kernel's, and the greeting is the gate's
-// first line. The sum is the register file's pin, as it always was.
-var gp = byte_at(0, 85) // U
-gp = byte_at(gp, 45) // -
-gp = byte_at(gp, 77) // M
-gp = byte_at(gp, 79) // O
-gp = byte_at(gp, 68) // D
-gp = byte_at(gp, 69) // E
-gp = byte_at(gp, 32) // space
-var sum = 0
-var i = 0
-while i <= 1000 {
-  sum = sum + i
-  i = i + 1
-}
-gp = num_at(sum, gp)
-gp = byte_at(gp, 10)
-gate_line(gp)
-
-// The gate proof (T1.0): a write whose source is the text segment —
-// readable, not writable — answers now, and answers 0 for a zero
-// length: the source rule is R, not W. The kernel's memory still
-// refuses with reason 2 (out of range), printed by the same gate that
-// refused it. The line reads `gate 500500 w0 r2`.
-var pos = byte_at(0, 103) // g
-pos = byte_at(pos, 97) // a
-pos = byte_at(pos, 116) // t
-pos = byte_at(pos, 101) // e
-pos = byte_at(pos, 32) // space
-pos = num_at(sum, pos)
-pos = byte_at(pos, 32)
-pos = byte_at(pos, 119) // w
-pos = num_at(count_of(syscall.write(text_seg, 0)), pos)
-pos = byte_at(pos, 32)
-pos = byte_at(pos, 114) // r
-pos = num_at(reason_of(syscall.write(kernel_mem, 4)), pos)
-pos = byte_at(pos, 10)
-gate_line(pos)
-
-// The read proof: block on the console until a byte exists, then
-// print it — `echo 88` when the feed is an X.
-var c = syscall.read()
-var rp = byte_at(0, 101) // e
-rp = byte_at(rp, 99) // c
-rp = byte_at(rp, 104) // h
-rp = byte_at(rp, 111) // o
-rp = byte_at(rp, 32) // space
-rp = num_at(c, rp)
-rp = byte_at(rp, 10)
-gate_line(rp)
-
-// The filesystem proof (T7.2, docs/fs.md): a 600-byte file written
-// through the gate — two sectors, the second one's tail zero on the
-// disk — and read back byte for byte; a second file written and
-// removed; the list naming what is left: the root's boot file and
-// this one. `fs rw ok` is the roundtrip, `fs ls 2` the list; a
-// refusal or a wrong byte prints `fs rw ?`. The proof runs before the
-// spawns, so no other pass is on the service meanwhile.
-var fn = put_name(fs_name)
-fill(fs_data, 600)
-var fs_ok = true
-case syscall.file_write(fs_name, fn, fs_data, 600) {
-  (R.error, _) then { fs_ok = false }
-  (R.ok, wn) then {
-    if wn != 600 {
-      fs_ok = false
-    }
-  }
-}
-case syscall.file_read(fs_name, fn, fs_back, 2048) {
-  (R.error, _) then { fs_ok = false }
-  (R.ok, rn) then {
-    if rn != 600 {
-      fs_ok = false
-    }
-  }
-}
-if !same(fs_data, fs_back, 600) {
-  fs_ok = false
-}
-var tn = put_tmp(fs_tmp)
-case syscall.file_write(fs_tmp, tn, fs_data, 1) {
-  (R.error, _) then { fs_ok = false }
-  (R.ok, _) then {}
-}
-case syscall.file_remove(fs_tmp, tn) {
-  (R.error, _) then { fs_ok = false }
-  (R.ok, _) then {}
-}
-var listed = 0
-case syscall.file_list(fs_names, 256) {
-  (R.error, _) then { fs_ok = false }
-  (R.ok, ln) then { listed = ln }
-}
-var xp = byte_at(0, 102) // f
-xp = byte_at(xp, 115) // s
-xp = byte_at(xp, 32) // space
-xp = byte_at(xp, 114) // r
-xp = byte_at(xp, 119) // w
-xp = byte_at(xp, 32) // space
-if fs_ok {
-  xp = byte_at(xp, 111) // o
-  xp = byte_at(xp, 107) // k
-} else {
-  xp = byte_at(xp, 63) // ?
-}
-xp = byte_at(xp, 10)
-gate_line(xp)
-var lp = byte_at(0, 102) // f
-lp = byte_at(lp, 115) // s
-lp = byte_at(lp, 32) // space
-lp = byte_at(lp, 108) // l
-lp = byte_at(lp, 115) // s
-lp = byte_at(lp, 32) // space
-lp = num_at(lines(fs_names, listed), lp)
-lp = byte_at(lp, 10)
-gate_line(lp)
-
-// The kill proof (T4.6): the misbehaving child spawns first — its
-// line, then its fault, then the supervisor's loud report — and the
-// parent does NOT wait on it: a killed process never exited, so its
-// wait would block forever (the stated bound). The runaway proof
-// (T5.1) rides the same shape: a greedy pass whose boxes outrun its
-// own 64 KiB arena — its allocator announces the exhaustion (verb 5),
-// the supervisor's report follows, and the machine goes on. The
-// store-fault proof (T6.4) rides it too: a pass that stores where its
-// own table maps nothing — the page-fault kill named by its address,
-// stval in the report. And the isolation proof (T6.5): a pass that
-// stores at a kernel address, where the mapping is there without U
-// and the permission is what fails — the same kill, the kernel's own
-// address named. The good child's `born`/`wait 7` after the four
-// reports is the survival proof.
-poke64(doomed_cell, 1)
-case syscall.spawn() {
-  (R.error, _) then { mark() }
-  (R.ok, _) then {}
-}
-poke64(greedy_cell, 1)
-case syscall.spawn() {
-  (R.error, _) then { mark() }
-  (R.ok, _) then {}
-}
-poke64(smash_cell, 1)
-case syscall.spawn() {
-  (R.error, _) then { mark() }
-  (R.ok, _) then {}
-}
-poke64(reach_cell, 1)
-case syscall.spawn() {
-  (R.error, _) then { mark() }
-  (R.ok, _) then {}
-}
-
-// The process proof (T4.4): spawn a child — it re-enters this top
-// level, finds the token, prints its line, and exits 7 — then wait
-// for that exit and print the code. `wait 7` on the wire is the
-// whole spawn/wait round trip: the request, the park, the service,
-// and the exit that answers it.
-poke64(child_cell, 1)
-var spawned = syscall.spawn()
-case spawned {
-  (R.error, _) then { mark() }
-  (R.ok, pid) then {
-    var waited = syscall.wait(pid)
-    case waited {
-      (R.error, _) then { mark() }
-      (R.ok, code) then {
-        var wp = byte_at(0, 119) // w
-        wp = byte_at(wp, 97) // a
-        wp = byte_at(wp, 105) // i
-        wp = byte_at(wp, 116) // t
-        wp = byte_at(wp, 32) // space
-        // the wait's status (EmoOS T1.6): the code above the low byte,
-        // the signal's number in it for a signal death — the proof
-        // prints the code
-        wp = num_at(code >> 8, wp)
-        wp = byte_at(wp, 10)
-        gate_line(wp)
-      }
-    }
-  }
-}
-
-// The screen carve's proof (T8.2): the machine's first full-screen
-// pass. The token poked, the spawn's kernel side reads it and hands
-// the carve into the child's table; the child paints its pattern
-// across the whole carve and exits, the process service reads the
-// words back through the kernel's half — `screen 0x86c00000 ok` on the
-// wire — and the parent's wait is answered after the line. The carve
-// was handed once: the second screen spawn is the resource refusal
-// (the reason number on the wire, `screen r5`), the pass that would
-// have claimed it never runs, and the token is cleared by the hand
-// that poked it.
-poke64(screen_cell, 1)
-var screen_spawned = syscall.spawn()
-case screen_spawned {
-  (R.error, _) then { mark() }
-  (R.ok, spid) then {
-    var screen_waited = syscall.wait(spid)
-    case screen_waited {
-      (R.error, _) then { mark() }
-      (R.ok, _) then {}
-    }
-  }
-}
-poke64(screen_cell, 1)
-var screen_again = syscall.spawn()
-case screen_again {
-  (R.error, why) then {
-    poke64(screen_cell, 0)
-    var scp = byte_at(0, 115) // s
-    scp = byte_at(scp, 99) // c
-    scp = byte_at(scp, 114) // r
-    scp = byte_at(scp, 101) // e
-    scp = byte_at(scp, 101) // e
-    scp = byte_at(scp, 110) // n
-    scp = byte_at(scp, 32) // space
-    scp = byte_at(scp, 114) // r
-    scp = num_at(reason_num(why), scp)
-    scp = byte_at(scp, 10)
-    gate_line(scp)
-  }
-  (R.ok, _) then { mark() }
-}
-
-// The input merge's proof (T8.3): the machine's keyboard beyond the
-// serial. The pass above claims the token and parks on the merged
-// stream — the run's hands answer it (the monitor's sendkey, then the
-// serial's byte on the same stream) and its exit answers the parent's
-// wait.
-poke64(key_cell, 1)
-var key_spawned = syscall.spawn()
-case key_spawned {
-  (R.error, _) then { mark() }
-  (R.ok, kpid) then {
-    var key_waited = syscall.wait(kpid)
-    case key_waited {
-      (R.error, _) then { mark() }
-      (R.ok, _) then {}
-    }
-  }
-}
-
-// The window buffer's proof (T8.5): the pass above — the run handed,
-// the mapping painted and read back, the commit recorded, the release
-// home — the buffer's lifecycle whole, and its exit answering the
-// parent's wait.
-poke64(win_cell, 1)
-case syscall.spawn() {
-  (R.error, _) then { mark() }
-  (R.ok, _) then {}
-}
-
-// The client's kill and rebirth (emo-desktop A9.2): the entry parks on
-// the console read first — the era gate, the byte itself nothing — and
-// the run's hand opens it only when the previous era's display beat is
-// done. Then the first client presents its surface and dies without
-// closing — the death notice drops the surface and the run — and the
-// entry parks again until the hand says the reclaim landed. Then the
-// rebirth: a fresh pass, a fresh grant, a different place and pattern,
-// closed cleanly, its exit answering the wait.
-var cgate = syscall.read()
-poke64(client_cell, 1)
-case syscall.spawn() {
-  (R.error, _) then { mark() }
-  (R.ok, _) then {}
-}
-var cwalk = syscall.read()
-poke64(client2_cell, 1)
-case syscall.spawn() {
-  (R.error, _) then { mark() }
-  (R.ok, c2pid) then {
-    var c2wait = syscall.wait(c2pid)
-    case c2wait {
-      (R.error, _) then { mark() }
-      (R.ok, code) then {
-        if code == 0 {
-          var bp = byte_at(0, 99) // c
-          bp = byte_at(bp, 108) // l
-          bp = byte_at(bp, 105) // i
-          bp = byte_at(bp, 101) // e
-          bp = byte_at(bp, 110) // n
-          bp = byte_at(bp, 116) // t
-          bp = byte_at(bp, 32) // space
-          bp = byte_at(bp, 98) // b
-          bp = byte_at(bp, 97) // a
-          bp = byte_at(bp, 99) // c
-          bp = byte_at(bp, 107) // k
-          bp = byte_at(bp, 10)
-          gate_line(bp)
-        } else {
-          mark()
-        }
-      }
-    }
-  }
-}
-
-var cgate3 = syscall.read() // the third era gate: the run's hand has
-                            //   parked the pointer and read the client's
-                            //   display beat — only then does the desk era
-                            //   begin, so its start park takes the queued
-                            //   pointer event, never an early wake
-
-// The window shell (emo-desktop A9.1): the pass above — two toplevel
-// windows up, the run's hands focusing, dragging and keying them until
-// the quit byte — and its exit answering the parent's wait (`desk 0`).
-poke64(desk_cell, 1)
-var desk_spawned = syscall.spawn()
-case desk_spawned {
-  (R.error, _) then { mark() }
-  (R.ok, dpid) then {
-    var desk_waited = syscall.wait(dpid)
-    case desk_waited {
-      (R.error, _) then { mark() }
-      (R.ok, code) then {
-        var dp = desk_at()
-        dp = num_at(code, dp)
-        dp = byte_at(dp, 10)
-        gate_line(dp)
-      }
-    }
-  }
-}
-
-// The shell's foreground (T7.3, docs/shell.md): the desk pass has
-// handed the display over and its exit answered, and the top level
-// takes the machine's foreground as the REPL — the prompt the boot's
-// end. The desktop is the line's own door (the `desktop` word,
-// shell_mode below): when the line names it the era paints — the
+// The desktop's foreground (T7.3, docs/shell.md; T18.4): the desk pass
+// has handed the display over and its exit answered, and the top level
+// takes the machine's foreground as the desktop era — the shell's
+// prompt the boot's end, the terminal the era's own line. The era
+// paints at once — the
 // wallpaper, the header, the dock and the icons (emo-desktop A12.1,
 // EmoOS T8.19) — and the top level's loop becomes the desktop's for
 // its life: the launcher's dock its panel and the merged stream its
 // ear, no wait verb anywhere, the exits riding the stream to their
 // parent now, a launch and a death the same loop's ordinary events. A
 // press on the strip names a tile and the tile launches its app (the
-// exec verb, the disk ELF); a byte names the REPL line and the line
+// exec verb, the disk ELF); a byte names the shell's line and the line
 // names its command (the shell's own assembly, `feed` — the serial's
 // bytes ride the stream as 0x454D events, and the focus is the gate
 // they pass: the desktop hears them when the dock holds the focus, an
@@ -4905,93 +3619,8 @@ def lock_byte(f ui_fb.raster.Strike, b Int64) Void {
   }
 }
 
-// The shell takes the foreground (T7.3, docs/shell.md): the proof
-// chain is done and the terminal is the REPL's console at the prompt.
-// The desktop is a command now, not the boot's own act: the line's
-// `desktop` word opens it (the era's surfaces, its launcher and its
-// loop), and until then the machine is the shell.
-//
-// Since T3.2, when the volume carries the C shell's image (`emosh.elf`
-// — the EMO_SHELL build installs it), the root hands it the foreground
-// with the same exec door; the Emo shell remains the golden's fallback
-// when the image is absent.
-//
-// Since T4.2 the core utilities ride the same stage: when
-// `uutils.elf` is on the volume (the EMO_UTILS build installs it),
-// the root execs it with `selftest` as argv[1] — the file, text and
-// process corpus over the T1 gate's fd surface.
-if uutils_present() {
-  const un = put_uutils_name(buf + 18000)
-  const an = put_selftest_args(buf + 18064)
-  case syscall.execve(buf + 18000, un, buf + 18064, an, 0, 0) {
-    (R.error, why) then {
-      println("uutils: ${why}")
-      shell.desk_err(why)
-    }
-    (R.ok, _) then {}
-  }
-}
-// Since T4.1 the first real POSIX program rides the same stage: when
-// `dash.elf` is on the volume (the EMO_DASH build installs it), the
-// root execs it with the acceptance script as argv[1] — the shell's
-// own features over the T1 gate's fd surface.
-if dash_present() {
-  const dn = put_dash_name(buf + 18000)
-  const an = put_script_name(buf + 18064)
-  case syscall.execve(buf + 18000, dn, buf + 18064, an, 0, 0) {
-    (R.error, why) then {
-      println("dash: ${why}")
-      shell.desk_err(why)
-    }
-    (R.ok, _) then {}
-  }
-}
-if emosh_present() {
-  // The desktop era at boot (T18.4): the shell stage spawns the C
-  // shell (the exec verb — a child of its own, the terminal its lane
-  // of the input service) and runs the desktop itself — the pass
-  // paints beside the shell's prompt, no word asks it. The spawn's
-  // refusal falls through to the REPL — the fallback the golden pins,
-  // byte for byte.
-  const en = put_emosh_name(buf + 18000)
-  case syscall.exec(buf + 18000, en) {
-    (R.error, why) then {
-      println("emosh: ${why}")
-      shell.desk_err(why)
-    }
-    (R.ok, _) then {
-      // The serial lane's hand-over flies now (T18.4): the sticky
-      // cell set, the terminal the shell's — the child's first read
-      // parks on its own lane, and the desktop paints beside it. The
-      // pass never returns: the era's loop is the machine's rest.
-      ecall(66, 0, 0, 0, 0, 0, 0)
-      desktop()
-    }
-  }
-}
-// The self-hosted compiler (T4.5): the image carries TCC and its link
-// inputs, and the desktop's exec command drives it; the marker says the
-// compiler is on the volume, before the shell takes the terminal.
-if tcc_present() {
-  println("tcc ready")
-}
-shell_mode()
-
-// The C shell's name, written into the scratch page; the proof chain's
-// buffers are done with it by now.
-def put_emosh_name(a Int64) Int64 {
-  poke8(a, 101B)     // e
-  poke8(a + 1, 109B) // m
-  poke8(a + 2, 111B) // o
-  poke8(a + 3, 115B) // s
-  poke8(a + 4, 104B) // h
-  poke8(a + 5, 46B)  // .
-  poke8(a + 6, 101B) // e
-  poke8(a + 7, 108B) // l
-  poke8(a + 8, 102B) // f
-  return 9
-}
-
+// The rides' programs' names, written into the scratch page; the proof
+// chain's buffers are done with it by now.
 def put_dash_name(a Int64) Int64 {
   poke8(a, 100B)     // d
   poke8(a + 1, 97B)  // a
@@ -5114,64 +3743,24 @@ def tcc_present() Bool {
   return false
 }
 
-// Whether the volume carries the C shell: the file's size through the
-// read verb's zero-capacity probe, the desktop's own file test shape.
-def emosh_present() Bool {
-  const en = put_emosh_name(buf + 18000)
-  case syscall.file_read(buf + 18000, en, buf + 18032, 0) {
-    (R.ok, size) then {
-      if size > 0 {
-        return true
-      }
-    }
-    (R.error, _) then {}
-  }
-  return false
-}
-
-// The shell's own loop: the banner and the first prompt, then the
-// merged stream's bytes fed to the line; a line that names `desktop`
-// opens the desktop (main.emo's era — the shell module names the word,
-// the era is this module's), every other line the shell's commands.
-// The desktop, once opened, never returns: poweroff ends the machine.
-def shell_mode() Void {
-  shell.sh_init()
-  shell.banner()
-  shell.prompt()
-  while true {
-    const ev = syscall.input_read()
-    if ev_type(ev) == 17741 {
-      const n = shell.feed(ev_value(ev))
-      if n >= 0 {
-        const s = shell.skip_spaces(0, n)
-        const e = shell.word_end(s, n)
-        if shell.desktop_p(s, e - s) {
-          if shell.extra_args(e, n) {
-            shell.desk_err("bad argument")
-            shell.prompt()
-          } else {
-            desktop()
-          }
-        } else {
-          shell.execute(n)
-          shell.prompt()
-        }
-      }
-    }
-  }
+// Whether the boot asks the proof chain: the boot word's tag. The
+// kernel read the same word first — its five readers' proof rides the
+// ask.
+def boot_proof_asked() Bool {
+  return peek64(boot_word_cell) == boot_word_proof
 }
 
 // The desktop's own body (emo-desktop A12.1): the wallpaper, the
 // header and the dock up, the slots' names poked — then the loop that
-// never returns. The shell is already in the foreground when the line
-// names `desktop` (shell_mode above): its texts are poked and its
-// banner and prompt are on the console, so this body paints the era
-// and takes the stream.
+// never returns. The shell's line is already the foreground — the
+// boot's own hand readied it (the shell stage): its texts are poked
+// and its banner and prompt are on the console, so this body paints
+// the era and takes the stream.
 
 def desktop() Void {
   // The era opens at the boot's own hand (T18.4): the shell stage
-  // spawns emosh and runs this pass straight — the desktop paints
-  // beside the shell's prompt, no word asks it.
+  // readies the line and runs this pass straight — the desktop paints
+  // beside the prompt, no word asks it.
   const fholder = ArrayBuilder.new()
   case desk_strike() {
     (R.error, _) then { mark() }
@@ -5362,11 +3951,12 @@ def desktop() Void {
       }
     }
     // The era's events, drained source by source — the exits' ring,
-    // the chord's cell, the pointer's ring: the cells the root's own
-    // identity alias maps, the same words the merged stream served.
-    // The merged ask (input_read) parks behind the shell's byte lane —
-    // T18.4's guard holds the service's judgment for the shell's
-    // read's life, and this era asks nothing of the service.
+    // the chord's cell, the pointer's ring, the serial's byte when no
+    // read holds the lane: the cells the root's own identity alias
+    // maps, the same words the merged stream served. The merged ask
+    // (input_read) would park behind a C program's byte lane — T18.4's
+    // guard holds the service's judgment for that read's life — and
+    // this era asks nothing of the service.
     const ev = ecall(67, 0, 0, 0, 0, 0, 0)
     if ev > 0 {
     const t = ev_type(ev)
@@ -5599,3 +4189,1398 @@ def desktop() Void {
   }
 }
 }
+
+// ---- the entry's statements (T4.1): the branches the spawned passes
+// take, the root's proof chain, the shell stage ----
+//
+// After every def, class and const: a top-level statement may call
+// only the defs the file declares above it — the entry script's def
+// order is its eval order (E3002) — and these call the desktop's, the
+// file's last. The order among them is the proof's own and unchanged:
+// a spawned pass re-enters this top level and finds its branch before
+// the root's chain begins, and the root runs the chain — the proof
+// mode's, the boot word's — to the shell's line and the desktop.
+
+// The doomed branch (T4.6): a spawned pass finds this token, claims
+// it (clears it — the good child re-enters this same top level and
+// must not follow), says its line through the gate, then misbehaves —
+// one load where its own table maps nothing. Pre-T6.2 the same load
+// reached the firmware's PMP-locked region and died as an access
+// fault (cause 5); on its own address space the address is simply
+// unmapped, and the walk fails — the load page fault, cause 13. The
+// supervisor's report is the last thing this pass prints; the kill is
+// this pass's slot ending done.
+if peek64(doomed_cell) != 0 {
+  poke64(doomed_cell, 0)
+  var dp = byte_at(0, 100) // d
+  dp = byte_at(dp, 111) // o
+  dp = byte_at(dp, 111) // o
+  dp = byte_at(dp, 109) // m
+  dp = byte_at(dp, 101) // e
+  dp = byte_at(dp, 100) // d
+  dp = byte_at(dp, 10)
+  gate_line(dp)
+  var wild = peek64(0x80000000)
+  var dp2 = byte_at(0, 48 + (wild % 10)) // unreachable — the load faults
+  dp2 = byte_at(dp2, 10)
+  gate_line(dp2)
+  syscall.exit(1)
+}
+
+// The greedy branch (T5.1): a spawned pass whose allocations outrun
+// its own 64 KiB arena — the block the kernel's spawn took from its
+// frame allocator (T5.3), handed across the boundary by the trap shim,
+// and mapped RW with U by the pass's own table (T6.2). Its allocator
+// says so through the gate (verb 5); the supervisor's report is the
+// last thing this pass prints, and the machine continues — the good
+// child's round trip rides after the report.
+if peek64(greedy_cell) != 0 {
+  poke64(greedy_cell, 0)
+  var yp = byte_at(0, 103) // g
+  yp = byte_at(yp, 114) // r
+  yp = byte_at(yp, 101) // e
+  yp = byte_at(yp, 101) // e
+  yp = byte_at(yp, 100) // d
+  yp = byte_at(yp, 121) // y
+  yp = byte_at(yp, 10)
+  gate_line(yp)
+  const kept = ArrayBuilder.new()
+  var k = 0
+  while true {
+    kept.push(Box.new(k))
+    k = k + 1
+  }
+}
+
+// The smash branch (T6.4): a spawned pass stores where its own table
+// maps nothing — the store page fault, cause 15 — and the
+// supervisor's report names the address the hardware refused (stval).
+// The parent does not wait on it, as with the doomed pass: a killed
+// process never exited.
+if peek64(smash_cell) != 0 {
+  poke64(smash_cell, 0)
+  var mp = byte_at(0, 115) // s
+  mp = byte_at(mp, 109) // m
+  mp = byte_at(mp, 97) // a
+  mp = byte_at(mp, 115) // s
+  mp = byte_at(mp, 104) // h
+  mp = byte_at(mp, 10)
+  gate_line(mp)
+  poke64(0x40000000, 1)
+  var mp2 = byte_at(0, 63) // '?' — unreachable, the store faults
+  mp2 = byte_at(mp2, 10)
+  gate_line(mp2)
+  syscall.exit(1)
+}
+
+// The reach branch (T6.5): a spawned pass stores at a kernel address.
+// Unlike the smash branch's unmapped store, the mapping IS in this
+// pass's table — the kernel's half, without U — so the walk reaches
+// the leaf and the permission fails: the store page fault, cause 15,
+// the kernel address named in the report. The parent does not wait on
+// it, as with the other killed passes.
+if peek64(reach_cell) != 0 {
+  poke64(reach_cell, 0)
+  var rp = byte_at(0, 114) // r
+  rp = byte_at(rp, 101) // e
+  rp = byte_at(rp, 97) // a
+  rp = byte_at(rp, 99) // c
+  rp = byte_at(rp, 104) // h
+  rp = byte_at(rp, 10)
+  gate_line(rp)
+  poke64(kernel_hi, 1)
+  var rp2 = byte_at(0, 63) // '?' — unreachable, the store faults
+  rp2 = byte_at(rp2, 10)
+  gate_line(rp2)
+  syscall.exit(1)
+}
+
+// The screen branch (T8.2, emo-desktop A7.2, A8.3): the machine's first
+// full-screen pass. The cells-page token is the grant's channel — the
+// kernel's spawn-side read handed the carve into this pass's table at
+// the spawn (the identity of the carve's physical addresses, RW with U,
+// frames.emo's one hand). The pass claims the token and writes the
+// pointer's sprite into the carve's sprite memory first (A8.2): the
+// desktop's pointer is the compositor's cursor plane, the plane reads
+// its drawing from there at every composition, and only a pass holding
+// the carve can put it there. The plain boot spawns this pass for the
+// sprite alone (T18.4's re-cut) — until then the proof chain's pass did
+// it on the way up, and a boot without the chain showed no pointer.
+// The proof's half rides the boot word: the counter runs through
+// EmoUI's Elm loop, unchanged from the hosted backends' — the mode is
+// the device's own answer (T8.4's output_info), the carve at that mode
+// is the fb core's surface, and `ui.run` takes the counter's defs as
+// values — the loop's `mount` paints the first frame through the core
+// into the carve's own words and the carve's `present` says its digest
+// on the wire before the grant's present puts the frame on the display
+// (the gate checks the carve's holder, the display service judges the
+// rect, and the pixels reach the display before the line does); then
+// every byte the merged stream delivers (`Keys`) is an event, the tree
+// is rebuilt, repainted and presented — the frame before it going back
+// to the arena through the pool — until the quit key ends the loop.
+// Then T8.2's proof, whichever boot asked for the pass — the kernel
+// reads the words back at the exit and a missing one is its loud end:
+// one pattern word per 64 KiB across the whole 4 MiB, poked over the
+// last frame after its present — the exit is when the process service
+// reads them back through the kernel's half, and the display already
+// holds what the presents transferred (every later whole-screen flush
+// shows the words again, over the frame). A pass whose spawn carried no
+// grant maps none of the carve: its first store here is the page fault
+// that kills it.
+if peek64(screen_cell) != 0 {
+  poke64(screen_cell, 0)
+  sprite_upload()
+  if boot_proof_asked() {
+    case syscall.output_info(0) {
+      (R.error, _) then { mark() }
+      (R.ok, mode) then {
+        output_line(mode)
+        const screen = Carve.new(base: screen_base, width: out_w(mode),
+          height: out_h(mode))
+        const sholder = ArrayBuilder.new()
+        case desk_strike() {
+          (R.error, _) then { mark() }
+          (R.ok, s2) then { sholder.push(s2) }
+        }
+        const b = ui_fb.backend(screen, Keys.new(), sholder.get(0))
+        ui.run(ui_fb_frame.counter.view, ui_fb_frame.counter.update,
+          ui_fb_frame.counter.initial(), b)
+      }
+    }
+  }
+  var k = 0
+  while k < 64 {
+    poke64(screen_base + (k * 65536), 0x7363726E + k)
+    k = k + 1
+  }
+  syscall.exit(0)
+}
+
+// The input branch (T8.3, T8.11): a pass parked on the machine's merged
+// input stream — `keys?` on the wire as it waits. The run's hands (the
+// monitor's sendkey) deliver the device's key event, and the serial's
+// byte rides the same stream after it: one stream, the bytes first.
+// The key's release and the reports' separators ride the stream too,
+// unasserted — the pass reads on to the byte. Then the pointer's half
+// (T8.11): the monitor's mouse_move moves the tablet, and its absolute
+// report comes through the same stream after the keyboard's events —
+// the X and the Y in the device's own order, each on the wire — the
+// pass reading until the Y lands. Three sources, one stream. Every
+// line through the gate; the pass ends and the parent's wait answers.
+if peek64(key_cell) != 0 {
+  poke64(key_cell, 0)
+  var kp = byte_at(0, 107) // k
+  kp = byte_at(kp, 101) // e
+  kp = byte_at(kp, 121) // y
+  kp = byte_at(kp, 115) // s
+  kp = byte_at(kp, 63) // ?
+  kp = byte_at(kp, 10)
+  gate_line(kp)
+  input_line(syscall.input_read())
+  var byte_seen = false
+  while !byte_seen {
+    const ev = syscall.input_read()
+    if ev_type(ev) == 17741 {
+      input_line(ev)
+      byte_seen = true
+    }
+  }
+  var y_seen = false
+  while !y_seen {
+    const ev = syscall.input_read()
+    if ev_type(ev) == 3 {
+      move_line(ev)
+      if ev_code(ev) == 1 {
+        y_seen = true
+      }
+    }
+  }
+  // The grant's edge (T8.4): the pass holds no display grant — the
+  // present is the permission refusal, the reason number on the wire.
+  case syscall.present(0, 0, 0, 1, 1) {
+    (R.error, why) then { present_refused_line(reason_num(why)) }
+    (R.ok, _) then { mark() }
+  }
+  // The grant table's edge (T8.5): no window exists yet — the close
+  // is the argument refusal, the unknown grant the table cannot name.
+  case syscall.win_close(1) {
+    (R.error, why) then {
+      var cp = byte_at(0, 99) // c
+      cp = byte_at(cp, 108) // l
+      cp = byte_at(cp, 111) // o
+      cp = byte_at(cp, 115) // s
+      cp = byte_at(cp, 101) // e
+      cp = byte_at(cp, 32) // space
+      cp = byte_at(cp, 114) // r
+      cp = num_at(reason_num(why), cp)
+      cp = byte_at(cp, 10)
+      gate_line(cp)
+    }
+    (R.ok, _) then { mark() }
+  }
+  syscall.exit(0)
+}
+
+// The window branch (T8.5, emo-desktop A9.1): a pass holding its own
+// buffer — the run win_new handed, mapped into this pass's own table at
+// the identity of its physical addresses. The buffer is no surface yet:
+// the pass asks for the three roles the compositor does not implement
+// and names each refusal (`role popup r4`, `role subsurface r4`, `role
+// panel r4` — the kernel refuses by the number, the caller who chose
+// the role names it), presents the role-less buffer and meets the
+// surface's absence (`present r4` — the gate's checks pass, the
+// compositor's stack has no entry for it), then declares the toplevel
+// role, and from there the buffer is a window: the pass paints it,
+// reads it back (the mapping is the proof), commits it (the compositor's
+// walk carries it into the carve), moves it, commits again, focuses it
+// (the stack's raise), and closes it (the run home, the grant gone) —
+// the buffer's whole lifecycle, every state named on the wire.
+if peek64(win_cell) != 0 {
+  poke64(win_cell, 0)
+  case syscall.win_new(512, 128) {
+    (R.error, why) then {
+      var wp = byte_at(0, 119) // w
+      wp = byte_at(wp, 105) // i
+      wp = byte_at(wp, 110) // n
+      wp = byte_at(wp, 32) // space
+      wp = byte_at(wp, 114) // r
+      wp = num_at(reason_num(why), wp)
+      wp = byte_at(wp, 10)
+      gate_line(wp)
+    }
+    (R.ok, ans) then {
+      var id = win_id(ans)
+      win_line(id)
+      case syscall.present(id, 0, 0, 512, 128) {
+        (R.error, why) then { present_refused_line(reason_num(why)) }
+        (R.ok, _) then { mark() }
+      }
+      case syscall.win_role(id, 0) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      role_refusal(id, 0)
+      paint_win(win_base(ans), 128, 256, 0x57494E00)
+      if win_verify(win_base(ans), 128, 256) {
+        win_ok_line()
+      } else {
+        mark()
+      }
+      // The frame's sum on the wire (T8.6): the compositor's
+      // composition line carries the same number — the blit's proof.
+      var sp = byte_at(0, 119) // w
+      sp = byte_at(sp, 105) // i
+      sp = byte_at(sp, 110) // n
+      sp = byte_at(sp, 32) // space
+      sp = byte_at(sp, 115) // s
+      sp = byte_at(sp, 117) // u
+      sp = byte_at(sp, 109) // m
+      sp = byte_at(sp, 32) // space
+      sp = num_at(buffer_sum(win_base(ans), 128, 256) & 4294967295, sp)
+      sp = byte_at(sp, 10)
+      gate_line(sp)
+      // The negotiation's fields (emo-desktop A9.3, EmoOS T8.15; the
+      // scale's growth A16.4): the buffer's format and scale are words
+      // on the row, named by the client and recorded by the gate —
+      // XRGB8888 (0) the first format, scale 1 the first scale, a
+      // whole number past one the walk's own multiple now, and below
+      // one the argument refusal — and the protocol's version the one
+      // word the gate answers itself. The two's answer is the proof
+      // the values grew; the row is left at 1 again, the pass's own
+      // geometry the one the walk carried before it.
+      case syscall.win_format(id, 0) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { fmt_ok_line() }
+      }
+      case syscall.win_format(id, 1) {
+        (R.error, _) then { fmt_no_line() }
+        (R.ok, _) then { mark() }
+      }
+      case syscall.win_scale(id, 1) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { scale_ok_line() }
+      }
+      case syscall.win_scale(id, 2) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { scale_two_line() }
+      }
+      case syscall.win_scale(id, 0) {
+        (R.error, _) then { scale_no_line() }
+        (R.ok, _) then { mark() }
+      }
+      case syscall.win_scale(id, 1) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      // The shape's words (emo-desktop M30, A30.2; verb 33): the
+      // radius and the softness the walk's mask and shadow wear — the
+      // toplevel's own defaults its word names (the sums the same
+      // bytes), the second call the argument refusal the format's own
+      // rule. The popup below declares six and six, the corners the
+      // composition's words carry.
+      case syscall.win_shape(id, 10, 16) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { shape_ok_line() }
+      }
+      case syscall.win_shape(id, 0, 0) {
+        (R.error, _) then { shape_no_line() }
+        (R.ok, _) then { mark() }
+      }
+      case syscall.desktop_version() {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { protocol_line() }
+      }
+      case syscall.present(id, 0, 0, 512, 128) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { win_shown_line() }
+      }
+      // The roles' substance (emo-desktop A9.3): a popup and a
+      // subsurface hang from this toplevel by verb 19 — their
+      // coordinates the parent's from the binding on, the walk painting
+      // each immediately above it — and a panel stands alone as the
+      // walk's topmost strip, refusing a parent by its role. Each is
+      // painted, presented (the composition names its absolute place),
+      // and closed — the runs home before the pass moves its own.
+      var ppop = 0
+      case syscall.win_new(128, 64) {
+        (R.error, _) then { mark() }
+        (R.ok, pans) then {
+          ppop = win_id(pans)
+          case syscall.win_role(ppop, 1) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          case syscall.win_parent(ppop, id) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          case syscall.win_move(ppop, 48, 32) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          case syscall.win_shape(ppop, 6, 6) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          paint_win(win_base(pans), 64, 64, 0x504F5000)
+          case syscall.present(ppop, 0, 0, 128, 64) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then { popup_up_line() }
+          }
+        }
+      }
+      var psub = 0
+      case syscall.win_new(64, 64) {
+        (R.error, _) then { mark() }
+        (R.ok, sans) then {
+          psub = win_id(sans)
+          case syscall.win_role(psub, 2) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          case syscall.win_parent(psub, id) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          case syscall.win_move(psub, 400, 32) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          paint_win(win_base(sans), 64, 32, 0x53554200)
+          case syscall.present(psub, 0, 0, 64, 64) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then { sub_up_line() }
+          }
+        }
+      }
+      var ppan = 0
+      // the panel is the walk's topmost strip: the mode's own width at
+      // the display's bottom edge (A14.3 — the shape derives, the mode
+      // the device's answer)
+      var pmw = 0
+      var pmh = 0
+      case syscall.output_info(0) {
+        (R.error, _) then { mark() }
+        (R.ok, m) then {
+            pmw = m >> 32
+            pmh = m & 4294967295
+          }
+      }
+      case syscall.win_new(pmw, 32) {
+        (R.error, _) then { mark() }
+        (R.ok, qans) then {
+          ppan = win_id(qans)
+          case syscall.win_role(ppan, 3) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          case syscall.win_parent(ppan, id) {
+            (R.error, _) then { parent_panel_line() }
+            (R.ok, _) then { mark() }
+          }
+          case syscall.win_move(ppan, 0, pmh - 32) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          paint_win(win_base(qans), 32, pmw / 2, 0x504E4C00)
+          case syscall.present(ppan, 0, 0, pmw, 32) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then { panel_up_line() }
+          }
+        }
+      }
+      case syscall.win_parent(ppop, 99) {
+        (R.error, _) then { parent_gone_line() }
+        (R.ok, _) then { mark() }
+      }
+      case syscall.win_move(id, 16, 32) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { win_moved_line() }
+      }
+      case syscall.present(id, 0, 0, 512, 128) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      case syscall.win_focus(id) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { win_focused_line() }
+      }
+      case syscall.win_close(ppop) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { popup_closed_line() }
+      }
+      case syscall.win_close(psub) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { sub_closed_line() }
+      }
+      case syscall.win_close(ppan) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { panel_closed_line() }
+      }
+      case syscall.win_close(id) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then { win_closed_line() }
+      }
+    }
+  }
+  // The pass's own exit marker (emo-desktop A9.3): the frame
+  // callback's park below moves this pass's exit past the parent's
+  // era — the wait that printed this line retired with it, the marker
+  // the pass's to say. Then the park: the answer is the machine's
+  // next composition (the client era's first frame carries it), and
+  // the line it wakes to is the callback's proof on the wire.
+  win_zero_line()
+  case syscall.win_frame() {
+    (R.error, _) then { mark() }
+    (R.ok, _) then { cb_ok_line() }
+  }
+  syscall.exit(0)
+}
+
+// The client branch (emo-desktop A9.2): a pass of its own that opens a
+// toplevel surface — win_new, win_role(toplevel), win_move to its
+// place, the raw pattern painted into its own buffer, the present
+// putting it on the stack — and says `client up <grant>`. The first
+// client then stores where its table maps nothing and dies without
+// closing: the fault route reaps the pass and writes the comp page's
+// dead-owner cell (T8.14), and the compositor's next composition reads
+// it — the run back to the allocator, the row emptied, the surface off
+// the stack — the acceptance the rebirth proves. The reborn client
+// takes a different place and a different pattern, closes cleanly and
+// exits, so the parent's wait answers and the chain moves on with the
+// machine whole.
+if peek64(client_cell) != 0 {
+  poke64(client_cell, 0)
+  var cplace_x = 96
+  var cword = 0x57494E00
+  case syscall.win_new(384, 128) {
+    (R.error, _) then { mark() }
+    (R.ok, cans) then {
+      var cid = win_id(cans)
+      case syscall.win_role(cid, 0) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      case syscall.win_move(cid, cplace_x, 320) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      paint_win(win_base(cans), 128, 192, cword)
+      case syscall.present(cid, 0, 0, 384, 128) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      client_up_line(cid)
+      poke64(0x20000000, 0) // the kill: a store the table maps nothing —
+                           //   the fault the death-side reclaim waits for
+    }
+  }
+  syscall.exit(1) // unreachable — the store above faults first
+}
+if peek64(client2_cell) != 0 {
+  poke64(client2_cell, 0)
+  case syscall.win_new(384, 128) {
+    (R.error, _) then { mark() }
+    (R.ok, cans) then {
+      var cid = win_id(cans)
+      case syscall.win_role(cid, 0) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      case syscall.win_move(cid, 512, 320) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      paint_win(win_base(cans), 128, 192, 0x52454200)
+      case syscall.present(cid, 0, 0, 384, 128) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      client_up_line(cid)
+      case syscall.win_close(cid) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+    }
+  }
+  syscall.exit(0)
+}
+
+// The UI branch (T7.4, docs/ui.md): a spawned pass renders the
+// counter's frame and answers the console's keys until the quit key
+// ends it — the machine's third kind of resident, an application, and
+// the closure demo's last piece: kernel, shell, and UI in one
+// language. Its exit answers the parent's wait, and the proof chain
+// goes on from there.
+if peek64(ui_cell) != 0 {
+  poke64(ui_cell, 0)
+  console_ui.run()
+  syscall.exit(0)
+}
+
+// The window shell (emo-desktop A9.1, EmoOS T8.13): the desktop's first
+// windows — two toplevel surfaces, `alpha` and `beta`, each a buffer of
+// this pass's own, declared a toplevel by its role, placed by the move
+// verb, painted through `ui_fb_win` into its own words and committed by
+// its present, which the compositor answers with the whole stack
+// composited into the carve. Then the pass owns the merged stream and
+// is the desktop's policy over it: a press inside a window focuses it
+// (the focus verb, which raises it to the stack's top; the bar's steel
+// says which one is focused — the window that was focused repaints
+// dim, the new one repaints focused), a press on a window's bar begins
+// a drag — every report of the pointer moves the window with the
+// pointer through the move verb, its x kept on the blit's word
+// granularity and the window kept on the display — and the release is
+// the present that puts the moved window where the drag left it; a key
+// byte `a` is routed to the focused window alone, which counts it on
+// its body line; `q` ends the shell, the windows closed behind it. The
+// pointer's reports are scaled to the display by the device's own range
+// (verb 18's answer, never a constant). Every state on the wire: the
+// range, the grants, each focus, each key routed, each drag's end — the
+// `run.sh` beats, and the frames' digests (`frame <n>`) the hosted
+// twin's file names in the same order.
+if peek64(desk_cell) != 0 {
+  poke64(desk_cell, 0)
+  const thelder = ArrayBuilder.new()
+  case desk_strike() {
+    (R.error, _) then { mark() }
+    (R.ok, s) then { thelder.push(s) }
+  }
+  const tf = thelder.get(0)
+  var mode = 0
+  case syscall.output_info(0) {
+    (R.error, _) then { mark() }
+    (R.ok, m) then { mode = m }
+  }
+  // The pointer's axes, packed as the display's mode is: the X's
+  // maximum above the Y's.
+  var range = 0
+  case syscall.input_info(0) {
+    (R.error, _) then { mark() }
+    (R.ok, r) then { range = r }
+  }
+  const mw = out_w(mode)
+  const mh = out_h(mode)
+  // The chrome's material wants the art (emo-desktop M31, A31.2): the
+  // file's one read before the strip's first paint — the load's guard
+  // no-ops when the desktop's boot already ran it.
+  wall_file_load(mode)
+  const max_x = out_w(range)
+  const max_y = out_h(range)
+  desk_range_line(max_x, max_y)
+  const ww = ui_fb_win.width()
+  const wh = ui_fb_win.height()
+  var ga = 0
+  var base_a = 0
+  case syscall.win_new(ww, wh) {
+    (R.error, _) then { mark() }
+    (R.ok, ans) then {
+      ga = win_id(ans)
+      base_a = win_base(ans)
+    }
+  }
+  var gb = 0
+  var base_b = 0
+  case syscall.win_new(ww, wh) {
+    (R.error, _) then { mark() }
+    (R.ok, ans) then {
+      gb = win_id(ans)
+      base_b = win_base(ans)
+    }
+  }
+  // The shell's dock (emo-desktop A10.2): a panel surface at the
+  // display's bottom edge — the walk's topmost strip, no window over
+  // it — one tile per app, the focused app's lit.
+  const dw = mw
+  const dh = emo_desktop.strip_height()
+  var gd = 0
+  var base_d = 0
+  case syscall.win_new(dw, dh) {
+    (R.error, _) then { mark() }
+    (R.ok, ans) then {
+      gd = win_id(ans)
+      base_d = win_base(ans)
+    }
+  }
+  desk_win_line(97, ga) // a
+  desk_win_line(98, gb) // b
+  case syscall.win_role(ga, 0) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  case syscall.win_role(gb, 0) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  case syscall.win_role(gd, 3) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  var ax = 64
+  var ay = 128
+  var bx = 576
+  var by = 384
+  case syscall.win_move(ga, ax, ay) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  case syscall.win_move(gb, bx, by) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  case syscall.win_move(gd, 0, mh - dh) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  // The start's park (the counter's shape): the pass waits for the
+  // run's first byte before its first frame — the beat between the
+  // window pass's era on the display and this one's, which `run.sh`'s
+  // screendump of the window's moved copy needs to be still. The byte
+  // itself is nothing: the loop's drop rules name what counts.
+  var wake = syscall.input_read()
+  const wa = Win.new(grant: ga, base: base_a, width: ww, height: wh)
+  var wb = Win.new(grant: gb, base: base_b, width: ww, height: wh)
+  const labels = ["a", "b"]
+  // The focus: none until a press names a window; the top of the
+  // stack as this pass knows it — beta, declared last, until a focus
+  // raises the other — is the one the hit test asks first.
+  var focused = 0
+  var top = gb
+  var keys_a = 0
+  var keys_b = 0
+  // The assignment dance's phase (emo-desktop M27, EmoOS T13.2): the
+  // run's hand advances it one `w` at a time.
+  var wphase = 0
+  ui_fb_win.paint(wa, tf, ui_fb_win.title_a(), false, keys_a)
+  wa.present()
+  ui_fb_win.paint(wb, tf, ui_fb_win.title_b(), false, keys_b)
+  wb.present()
+  desk_strip_paint(tf, base_d, gd, dw, mh, labels, -1, 0)
+  var px = 0
+  var py = 0
+  var drag = 0
+  var gdx = 0
+  var gdy = 0
+  var running = true
+  while running {
+    const ev = syscall.input_read()
+    const t = ev_type(ev)
+    if t == 17741 {
+      const b = ev_value(ev)
+      if b == 113 {
+        running = false
+      }
+      // The close-and-reopen beat (EmoOS T9.3): beta closed and another
+      // window opened in the same life — the run's blocks back to the
+      // allocator and the owner's table keeping their leaves was the
+      // machine's end (`sv39: an address mapped twice`); the close's
+      // unmap is the other half, and the reopened window's map — over
+      // the very blocks the close gave back — is the proof it happened.
+      // Beta comes back where it stood, unfocused, its keys count the
+      // fresh window's own.
+      if b == 99 {
+        case syscall.win_close(gb) {
+          (R.error, _) then { mark() }
+          (R.ok, _) then {}
+        }
+        var ngb = 0
+        var nbase = 0
+        case syscall.win_new(ww, wh) {
+          (R.error, _) then { mark() }
+          (R.ok, ans) then {
+            ngb = win_id(ans)
+            nbase = win_base(ans)
+          }
+        }
+        gb = ngb
+        base_b = nbase
+        case syscall.win_role(gb, 0) {
+          (R.error, _) then { mark() }
+          (R.ok, _) then {}
+        }
+        case syscall.win_move(gb, bx, by) {
+          (R.error, _) then { mark() }
+          (R.ok, _) then {}
+        }
+        wb = Win.new(grant: gb, base: base_b, width: ww, height: wh)
+        ui_fb_win.paint(wb, tf, ui_fb_win.title_b(), false, 0)
+        wb.present()
+        desk_win_line(98, gb)
+        focused = 0
+        top = gb
+        desk_strip_paint(tf, base_d, gd, dw, mh, labels, -1, 0)
+      }
+      if b == 97 && focused != 0 {
+        if focused == ga {
+          keys_a = keys_a + 1
+          ui_fb_win.paint(wa, tf, ui_fb_win.title_a(), true, keys_a)
+          wa.present()
+          desk_key_line(ga, keys_a)
+        } else {
+          keys_b = keys_b + 1
+          ui_fb_win.paint(wb, tf, ui_fb_win.title_b(), true, keys_b)
+          wb.present()
+          desk_key_line(gb, keys_b)
+        }
+      }
+      // The workspace beats (emo-desktop M27, EmoOS T13.2, A27.3): the
+      // run's hand walks the assignment one `w` at a time — alpha to
+      // desk 1, desk 1 shown, alpha back to desk 0, desk 0 shown —
+      // each phase its verb (the owner's and the panel authority's,
+      // the strip's grant the panel check answers), the assign's own
+      // line, and the packed word the query answers, the state the
+      // screendumps read. The composition rides the verb's decode —
+      // the comp line is on the wire before the answer — so the
+      // phase's lines follow pixels already set.
+      if b == 119 {
+        if wphase == 0 {
+          case syscall.win_workspace(ga, 1) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          desk_assign_line(97, 1)
+        }
+        if wphase == 1 {
+          case syscall.desk_show(1) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+        }
+        if wphase == 2 {
+          case syscall.win_workspace(ga, 0) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          desk_assign_line(97, 0)
+        }
+        if wphase == 3 {
+          case syscall.desk_show(0) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+        }
+        wphase = wphase + 1
+        case syscall.desk_workspace() {
+          (R.error, _) then { mark() }
+          (R.ok, d) then { desk_word_line(d) }
+        }
+      }
+    }
+    if t == 3 {
+      if ev_code(ev) == 0 {
+        px = scaled(ev_value(ev), mw, max_x)
+      }
+      if ev_code(ev) == 1 {
+        py = scaled(ev_value(ev), mh, max_y)
+      }
+      if drag == ga {
+        const nx = dragged(px, gdx, ww, mw, true)
+        const ny = dragged(py, gdy, wh, mh, false)
+        if nx != ax || ny != ay {
+          case syscall.win_move(ga, nx, ny) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {
+              ax = nx
+              ay = ny
+            }
+          }
+        }
+      }
+      if drag == gb {
+        const nx = dragged(px, gdx, ww, mw, true)
+        const ny = dragged(py, gdy, wh, mh, false)
+        if nx != bx || ny != by {
+          case syscall.win_move(gb, nx, ny) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {
+              bx = nx
+              by = ny
+            }
+          }
+        }
+      }
+    }
+    // The tablet's left button (BTN_LEFT, 272): the press is the hit
+    // test — the stack's top first — and the release ends a drag with
+    // the present that shows where it went.
+    if t == 1 && ev_code(ev) == 272 {
+      if ev_value(ev) == 1 {
+        var hit = 0
+        if py >= mh - dh {
+          // The strip is the dock's: a press there names a tile, and
+          // the tile names its app — no window beneath is consulted,
+          // and no drag begins (the dock is topmost; the walk paints
+          // it over everything).
+          const tile = emo_desktop.press(px, py, mw, mh, 2)
+          if tile == 0 {
+            hit = ga
+          }
+          if tile == 1 {
+            hit = gb
+          }
+        } else {
+          if top == gb {
+            if inside(px, py, bx, by, ww, wh) {
+              hit = gb
+            } else {
+              if inside(px, py, ax, ay, ww, wh) {
+                hit = ga
+              }
+            }
+          } else {
+            if inside(px, py, ax, ay, ww, wh) {
+              hit = ga
+            } else {
+              if inside(px, py, bx, by, ww, wh) {
+                hit = gb
+              }
+            }
+          }
+        }
+        if hit != 0 && hit != focused {
+          case syscall.win_focus(hit) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+          if focused == ga {
+            ui_fb_win.paint(wa, tf, ui_fb_win.title_a(), false, keys_a)
+            wa.present()
+          }
+          if focused == gb {
+            ui_fb_win.paint(wb, tf, ui_fb_win.title_b(), false, keys_b)
+            wb.present()
+          }
+          focused = hit
+          top = hit
+          // The focus's arrival (emo-desktop M32, A32.2): the lit paper
+          // sweeping in — four frames the present's reply paces, the
+          // bar the sweep's whole world — then the strip's repaint the
+          // corpus's frame pins.
+          var sweep_s = wa
+          var sweep_t = ui_fb_win.title_a()
+          if hit != ga {
+            sweep_s = wb
+            sweep_t = ui_fb_win.title_b()
+          }
+          var si = 1
+          while si <= 4 {
+            ui_fb_win.paint_bar_sweep(sweep_s, tf, sweep_t, si, 4)
+            sweep_s.present()
+            si = si + 1
+          }
+          var lit = -1
+          if hit == ga {
+            lit = 0
+          }
+          if hit == gb {
+            lit = 1
+          }
+          println("motion focus ${lit}")
+          desk_strip_paint(tf, base_d, gd, dw, mh, labels, lit, 0)
+          desk_focus_line(hit)
+        }
+        if hit == ga && py < mh - dh && (py - ay) < ui_fb_win.bar_height() {
+          drag = ga
+          gdx = px - ax
+          gdy = py - ay
+        }
+        if hit == gb && py < mh - dh && (py - by) < ui_fb_win.bar_height() {
+          drag = gb
+          gdx = px - bx
+          gdy = py - by
+        }
+      } else {
+        if drag == ga {
+          wa.present()
+          desk_drag_line(ga, ax, ay)
+        }
+        if drag == gb {
+          wb.present()
+          desk_drag_line(gb, bx, by)
+        }
+        drag = 0
+      }
+    }
+  }
+  case syscall.win_close(ga) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  case syscall.win_close(gb) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  case syscall.win_close(gd) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  syscall.exit(0)
+}
+
+// The first apps (emo-desktop A10.3) lived here as token branches of
+// this image — each a pass re-entering this top level. A11.1 moved
+// them out: each app is a disk ELF of its own (`fb/apps/counter/` and
+// its siblings, the sources of the images this image's kernel embeds),
+// exec'd by name in the parent's own flow below. No token, no branch.
+
+// The child branch (T4.4): a spawned process re-enters this top level
+// sharing the image — its runtime state, its consts, this cell — so
+// the token the parent pokes just before the spawn is the one
+// difference between the two passes. The child says its line and ends
+// as an exit the parent's wait can answer.
+if peek64(child_cell) != 0 {
+  var bp = byte_at(0, 98) // b
+  bp = byte_at(bp, 111) // o
+  bp = byte_at(bp, 114) // r
+  bp = byte_at(bp, 110) // n
+  bp = byte_at(bp, 10)
+  gate_line(bp)
+  syscall.exit(7)
+}
+
+// The proof chain is the explicit mode's (T18.4's re-cut): the boot
+// word asks it — `start.sh --proof`, the golden's own flag — and the
+// plain boot goes straight to the shell's line and the desktop, none
+// of the proofs run and no window on the way. The order in the block
+// is the proof's own and unchanged; the greeting was the top level's
+// first statement from T1.0 to this cut.
+if boot_proof_asked() {
+  // The greeting, through the gate: U-mode's world is its own pages now
+  // (T6.2) — the 16550A is the kernel's, and the greeting is the gate's
+  // first line. The sum is the register file's pin, as it always was.
+  var gp = byte_at(0, 85) // U
+  gp = byte_at(gp, 45) // -
+  gp = byte_at(gp, 77) // M
+  gp = byte_at(gp, 79) // O
+  gp = byte_at(gp, 68) // D
+  gp = byte_at(gp, 69) // E
+  gp = byte_at(gp, 32) // space
+  var sum = 0
+  var i = 0
+  while i <= 1000 {
+    sum = sum + i
+    i = i + 1
+  }
+  gp = num_at(sum, gp)
+  gp = byte_at(gp, 10)
+  gate_line(gp)
+
+  // The gate proof (T1.0): a write whose source is the text segment —
+  // readable, not writable — answers now, and answers 0 for a zero
+  // length: the source rule is R, not W. The kernel's memory still
+  // refuses with reason 2 (out of range), printed by the same gate that
+  // refused it. The line reads `gate 500500 w0 r2`.
+  var pos = byte_at(0, 103) // g
+  pos = byte_at(pos, 97) // a
+  pos = byte_at(pos, 116) // t
+  pos = byte_at(pos, 101) // e
+  pos = byte_at(pos, 32) // space
+  pos = num_at(sum, pos)
+  pos = byte_at(pos, 32)
+  pos = byte_at(pos, 119) // w
+  pos = num_at(count_of(syscall.write(text_seg, 0)), pos)
+  pos = byte_at(pos, 32)
+  pos = byte_at(pos, 114) // r
+  pos = num_at(reason_of(syscall.write(kernel_mem, 4)), pos)
+  pos = byte_at(pos, 10)
+  gate_line(pos)
+
+  // The read proof: block on the console until a byte exists, then
+  // print it — `echo 88` when the feed is an X.
+  var c = syscall.read()
+  var rp = byte_at(0, 101) // e
+  rp = byte_at(rp, 99) // c
+  rp = byte_at(rp, 104) // h
+  rp = byte_at(rp, 111) // o
+  rp = byte_at(rp, 32) // space
+  rp = num_at(c, rp)
+  rp = byte_at(rp, 10)
+  gate_line(rp)
+
+  // The filesystem proof (T7.2, docs/fs.md): a 600-byte file written
+  // through the gate — two sectors, the second one's tail zero on the
+  // disk — and read back byte for byte; a second file written and
+  // removed; the list naming what is left: the root's boot file and
+  // this one. `fs rw ok` is the roundtrip, `fs ls 2` the list; a
+  // refusal or a wrong byte prints `fs rw ?`. The proof runs before the
+  // spawns, so no other pass is on the service meanwhile.
+  var fn = put_name(fs_name)
+  fill(fs_data, 600)
+  var fs_ok = true
+  case syscall.file_write(fs_name, fn, fs_data, 600) {
+    (R.error, _) then { fs_ok = false }
+    (R.ok, wn) then {
+      if wn != 600 {
+        fs_ok = false
+      }
+    }
+  }
+  case syscall.file_read(fs_name, fn, fs_back, 2048) {
+    (R.error, _) then { fs_ok = false }
+    (R.ok, rn) then {
+      if rn != 600 {
+        fs_ok = false
+      }
+    }
+  }
+  if !same(fs_data, fs_back, 600) {
+    fs_ok = false
+  }
+  var tn = put_tmp(fs_tmp)
+  case syscall.file_write(fs_tmp, tn, fs_data, 1) {
+    (R.error, _) then { fs_ok = false }
+    (R.ok, _) then {}
+  }
+  case syscall.file_remove(fs_tmp, tn) {
+    (R.error, _) then { fs_ok = false }
+    (R.ok, _) then {}
+  }
+  var listed = 0
+  case syscall.file_list(fs_names, 256) {
+    (R.error, _) then { fs_ok = false }
+    (R.ok, ln) then { listed = ln }
+  }
+  var xp = byte_at(0, 102) // f
+  xp = byte_at(xp, 115) // s
+  xp = byte_at(xp, 32) // space
+  xp = byte_at(xp, 114) // r
+  xp = byte_at(xp, 119) // w
+  xp = byte_at(xp, 32) // space
+  if fs_ok {
+    xp = byte_at(xp, 111) // o
+    xp = byte_at(xp, 107) // k
+  } else {
+    xp = byte_at(xp, 63) // ?
+  }
+  xp = byte_at(xp, 10)
+  gate_line(xp)
+  var lp = byte_at(0, 102) // f
+  lp = byte_at(lp, 115) // s
+  lp = byte_at(lp, 32) // space
+  lp = byte_at(lp, 108) // l
+  lp = byte_at(lp, 115) // s
+  lp = byte_at(lp, 32) // space
+  lp = num_at(lines(fs_names, listed), lp)
+  lp = byte_at(lp, 10)
+  gate_line(lp)
+
+  // The kill proof (T4.6): the misbehaving child spawns first — its
+  // line, then its fault, then the supervisor's loud report — and the
+  // parent does NOT wait on it: a killed process never exited, so its
+  // wait would block forever (the stated bound). The runaway proof
+  // (T5.1) rides the same shape: a greedy pass whose boxes outrun its
+  // own 64 KiB arena — its allocator announces the exhaustion (verb 5),
+  // the supervisor's report follows, and the machine goes on. The
+  // store-fault proof (T6.4) rides it too: a pass that stores where its
+  // own table maps nothing — the page-fault kill named by its address,
+  // stval in the report. And the isolation proof (T6.5): a pass that
+  // stores at a kernel address, where the mapping is there without U
+  // and the permission is what fails — the same kill, the kernel's own
+  // address named. The good child's `born`/`wait 7` after the four
+  // reports is the survival proof.
+  poke64(doomed_cell, 1)
+  case syscall.spawn() {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  poke64(greedy_cell, 1)
+  case syscall.spawn() {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  poke64(smash_cell, 1)
+  case syscall.spawn() {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  poke64(reach_cell, 1)
+  case syscall.spawn() {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+
+  // The process proof (T4.4): spawn a child — it re-enters this top
+  // level, finds the token, prints its line, and exits 7 — then wait
+  // for that exit and print the code. `wait 7` on the wire is the
+  // whole spawn/wait round trip: the request, the park, the service,
+  // and the exit that answers it.
+  poke64(child_cell, 1)
+  var spawned = syscall.spawn()
+  case spawned {
+    (R.error, _) then { mark() }
+    (R.ok, pid) then {
+      var waited = syscall.wait(pid)
+      case waited {
+        (R.error, _) then { mark() }
+        (R.ok, code) then {
+          var wp = byte_at(0, 119) // w
+          wp = byte_at(wp, 97) // a
+          wp = byte_at(wp, 105) // i
+          wp = byte_at(wp, 116) // t
+          wp = byte_at(wp, 32) // space
+          // the wait's status (EmoOS T1.6): the code above the low byte,
+          // the signal's number in it for a signal death — the proof
+          // prints the code
+          wp = num_at(code >> 8, wp)
+          wp = byte_at(wp, 10)
+          gate_line(wp)
+        }
+      }
+    }
+  }
+
+  // The screen carve's proof (T8.2): the machine's first full-screen
+  // pass. The token poked, the spawn's kernel side reads it and hands
+  // the carve into the child's table; the child paints its pattern
+  // across the whole carve and exits, the process service reads the
+  // words back through the kernel's half — `screen 0x86c00000 ok` on the
+  // wire — and the parent's wait is answered after the line. The carve
+  // was handed once: the second screen spawn is the resource refusal
+  // (the reason number on the wire, `screen r5`), the pass that would
+  // have claimed it never runs, and the token is cleared by the hand
+  // that poked it.
+  poke64(screen_cell, 1)
+  var screen_spawned = syscall.spawn()
+  case screen_spawned {
+    (R.error, _) then { mark() }
+    (R.ok, spid) then {
+      var screen_waited = syscall.wait(spid)
+      case screen_waited {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+    }
+  }
+  poke64(screen_cell, 1)
+  var screen_again = syscall.spawn()
+  case screen_again {
+    (R.error, why) then {
+      poke64(screen_cell, 0)
+      var scp = byte_at(0, 115) // s
+      scp = byte_at(scp, 99) // c
+      scp = byte_at(scp, 114) // r
+      scp = byte_at(scp, 101) // e
+      scp = byte_at(scp, 101) // e
+      scp = byte_at(scp, 110) // n
+      scp = byte_at(scp, 32) // space
+      scp = byte_at(scp, 114) // r
+      scp = num_at(reason_num(why), scp)
+      scp = byte_at(scp, 10)
+      gate_line(scp)
+    }
+    (R.ok, _) then { mark() }
+  }
+
+  // The input merge's proof (T8.3): the machine's keyboard beyond the
+  // serial. The pass above claims the token and parks on the merged
+  // stream — the run's hands answer it (the monitor's sendkey, then the
+  // serial's byte on the same stream) and its exit answers the parent's
+  // wait.
+  poke64(key_cell, 1)
+  var key_spawned = syscall.spawn()
+  case key_spawned {
+    (R.error, _) then { mark() }
+    (R.ok, kpid) then {
+      var key_waited = syscall.wait(kpid)
+      case key_waited {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+    }
+  }
+
+  // The window buffer's proof (T8.5): the pass above — the run handed,
+  // the mapping painted and read back, the commit recorded, the release
+  // home — the buffer's lifecycle whole, and its exit answering the
+  // parent's wait.
+  poke64(win_cell, 1)
+  case syscall.spawn() {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+
+  // The client's kill and rebirth (emo-desktop A9.2): the entry parks on
+  // the console read first — the era gate, the byte itself nothing — and
+  // the run's hand opens it only when the previous era's display beat is
+  // done. Then the first client presents its surface and dies without
+  // closing — the death notice drops the surface and the run — and the
+  // entry parks again until the hand says the reclaim landed. Then the
+  // rebirth: a fresh pass, a fresh grant, a different place and pattern,
+  // closed cleanly, its exit answering the wait.
+  var cgate = syscall.read()
+  poke64(client_cell, 1)
+  case syscall.spawn() {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  var cwalk = syscall.read()
+  poke64(client2_cell, 1)
+  case syscall.spawn() {
+    (R.error, _) then { mark() }
+    (R.ok, c2pid) then {
+      var c2wait = syscall.wait(c2pid)
+      case c2wait {
+        (R.error, _) then { mark() }
+        (R.ok, code) then {
+          if code == 0 {
+            var bp = byte_at(0, 99) // c
+            bp = byte_at(bp, 108) // l
+            bp = byte_at(bp, 105) // i
+            bp = byte_at(bp, 101) // e
+            bp = byte_at(bp, 110) // n
+            bp = byte_at(bp, 116) // t
+            bp = byte_at(bp, 32) // space
+            bp = byte_at(bp, 98) // b
+            bp = byte_at(bp, 97) // a
+            bp = byte_at(bp, 99) // c
+            bp = byte_at(bp, 107) // k
+            bp = byte_at(bp, 10)
+            gate_line(bp)
+          } else {
+            mark()
+          }
+        }
+      }
+    }
+  }
+
+  var cgate3 = syscall.read() // the third era gate: the run's hand has
+                              //   parked the pointer and read the client's
+                              //   display beat — only then does the desk era
+                              //   begin, so its start park takes the queued
+                              //   pointer event, never an early wake
+
+  // The window shell (emo-desktop A9.1): the pass above — two toplevel
+  // windows up, the run's hands focusing, dragging and keying them until
+  // the quit byte — and its exit answering the parent's wait (`desk 0`).
+  poke64(desk_cell, 1)
+  var desk_spawned = syscall.spawn()
+  case desk_spawned {
+    (R.error, _) then { mark() }
+    (R.ok, dpid) then {
+      var desk_waited = syscall.wait(dpid)
+      case desk_waited {
+        (R.error, _) then { mark() }
+        (R.ok, code) then {
+          var dp = desk_at()
+          dp = num_at(code, dp)
+          dp = byte_at(dp, 10)
+          gate_line(dp)
+        }
+      }
+    }
+  }
+}
+
+// The plain boot's screen pass (T18.4's re-cut): the desktop's pointer
+// is the compositor's cursor plane, and its drawing reaches the carve's
+// sprite memory only through a pass the carve is granted to. The proof
+// chain's screen pass put it there on the way up — and a boot without
+// the chain showed no pointer, the sprite's header still RAM's zero.
+// So the root spawns the pass once for the sprite alone: no key and no
+// window — the branch uploads the sprite, paints the pattern the kernel
+// reads back at the exit, and ends; `screen 0x… ok` is the wire's one
+// line. The proof's own screen pass is the chain's, and the carve is
+// handed once: the two never both run.
+if !boot_proof_asked() {
+  poke64(screen_cell, 1)
+  case syscall.spawn() {
+    (R.error, _) then { mark() }
+    (R.ok, sprite_pid) then {
+      case syscall.wait(sprite_pid) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+    }
+  }
+}
+
+// The shell's line and the desktop (T7.3, docs/shell.md; T18.4): the
+// proof chain is done or was never asked, and the terminal is the
+// shell's console at the prompt. The root readies the line itself —
+// its texts poked, the banner and the first prompt on the console —
+// and runs the desktop pass: the era paints at once, no word asks it,
+// and the terminal is the era's own line — its poll serves the serial
+// bytes no read holds. The pass never returns: the era's loop is the
+// machine's rest.
+//
+// Since T4.2 the core utilities ride the same stage: when
+// `uutils.elf` is on the volume (the EMO_UTILS build installs it),
+// the root execs it with `selftest` as argv[1] — the file, text and
+// process corpus over the T1 gate's fd surface.
+if uutils_present() {
+  const un = put_uutils_name(buf + 18000)
+  const an = put_selftest_args(buf + 18064)
+  case syscall.execve(buf + 18000, un, buf + 18064, an, 0, 0) {
+    (R.error, why) then {
+      println("uutils: ${why}")
+      shell.desk_err(why)
+    }
+    (R.ok, _) then {}
+  }
+}
+// Since T4.1 the first real POSIX program rides the same stage: when
+// `dash.elf` is on the volume (the EMO_DASH build installs it), the
+// root execs it with the acceptance script as argv[1] — the shell's
+// own features over the T1 gate's fd surface.
+if dash_present() {
+  const dn = put_dash_name(buf + 18000)
+  const an = put_script_name(buf + 18064)
+  case syscall.execve(buf + 18000, dn, buf + 18064, an, 0, 0) {
+    (R.error, why) then {
+      println("dash: ${why}")
+      shell.desk_err(why)
+    }
+    (R.ok, _) then {}
+  }
+}
+// The self-hosted compiler (T4.5): the image carries TCC and its link
+// inputs, and the desktop's exec command drives it; the marker says the
+// compiler is on the volume, before the desktop takes the terminal.
+if tcc_present() {
+  println("tcc ready")
+}
+shell.sh_init()
+shell.banner()
+shell.prompt()
+desktop()

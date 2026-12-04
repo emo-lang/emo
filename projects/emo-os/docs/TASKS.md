@@ -1497,6 +1497,176 @@ on both transports.
     the prompt alive, and the golden's two legs stayed byte for byte
     (the REPL knows none of the new paths — no verb 66, no op 2 seat
     before its own echo beat, no cell).
+  - **T18.4 re-cut (2026-12-04) — the desktop at boot, the shell's
+    image gone.** The emosh spawn is gone from the shell stage, and
+    the ride that needed it with it: the root launches no shell and
+    flies no verb 66 — it readies the Emo shell's line itself
+    (`sh_init`, the banner, the first prompt) and runs the desktop
+    pass, the only ride the boot has; the era's own poll (verb 67)
+    serves the terminal's bytes to the desktop's line, and the finding
+    below ("either emosh grows the door or the default ride mode is
+    the decision's to name") is answered: there is no other ride. The
+    `EMO_SHELL` build switch is gone — `emosh.elf` is neither built
+    (c/build.sh), embedded (user.S's slot, runtime.S's bounds pair:
+    the handoff pair at `+0x2230` stays unwritten) nor installed, and
+    the boot image is five blocks the lighter for it. Verb 66
+    (`desk_release`) left the gate, the shim's route table and the
+    input service with its sticky serial cell: the era's poll judges
+    the serial's lane by the parked verb-2 seat alone. Its caller side
+    went with it: the `os_desk_release` extern (emo_c.ml, the wasm
+    raise list, the ocaml runtime, the C runtime's gated body) and the
+    sysroot wrapper's `EMO_GATE_EMOOS` define, which nothing else
+    consumed. The legacy REPL
+    ride — the bare prompt and its `desktop` word — is gone from
+    hello/main.emo; the TCC ride, which rode it for its `tcc ready`
+    marker, prints the marker before the desktop now. The golden's
+    `feed 'desktop'` and the conformance probe's went with it, and the
+    smoke fixtures' copy lists lost `emosh.elf`. The entry script's
+    statements moved after its last def, their order kept: the day's
+    E3002 rule (the entry script's def order is its eval order)
+    refused the spawned passes' branches and the proof chain where
+    they stood, between the defs they call. Verified: the images build
+    in `start.sh`'s order, and a headless ride on a copy of the
+    volume — the proof chain's beats fed the way `start.sh` feeds
+    them — reaches `desktop icons 2` with nothing typed after `desk
+    0`, `ls` and `echo` answer at the prompt, the screendump shows
+    the wallpaper, the header and the dock, and `poweroff` ends the
+    machine; the wire from the boot through the era's first
+    composition is line for line the previous image's, the lines that
+    moved being the clock's, the volume's generation, and the smaller
+    kernel's (five more free blocks, the root table's address, the
+    greedy pass's arena — and its diagnostic's return address, the
+    hoisted call site's); a blank volume's first boot installs the
+    five apps and no `emosh.elf`. A full rebuild re-hashes `main.elf`
+    with nothing loaded the different: the C door's link names its two
+    assembly sources by the driver's random temp objects (`cc*.o` FILE
+    symbols in `chello.elf`'s symtab, twelve bytes outside both load
+    segments), and the kernel embeds the file whole — the kernel's own
+    link is byte for byte repeatable. The golden (`run.sh`) and the
+    conformance probe were edited, not run.
+  - **The proof chain is the explicit mode's (2026-12-04) — the plain
+    boot takes no key.** The windows before the desktop were the proof
+    chain: the user image's root ran every proof the machine grew —
+    the greeting, the gate and read proofs, the filesystem roundtrip,
+    the four kills, spawn/wait, the screen pass with its counter, the
+    input merge, the window buffer's lifecycle, the client's kill and
+    rebirth, the window shell's `alpha` and `beta` — on every boot
+    before the shell stage, and the kernel's own five readers' proof
+    (T3.7) waited for five bytes before it installed the apps and
+    staged the image. The chain is asked for now: the **boot word**,
+    one word on the user cells page's last word (`0x87fffff8` — the
+    stub's and the shim's cells grow up from the page's base and never
+    reach it), written before the machine starts by QEMU's generic
+    loader (`-device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,
+    data-len=8`). The kernel reads it at its entry — zero is the plain
+    boot, its readers skipped; the tag asks the chain; any other word
+    is `boot word 0x…` and the poweroff — and the user image reads the
+    same word at its first statement, the chain an `if` around the
+    statements that were the top level's preamble, their order kept.
+    `start.sh --proof` adds the device and feeds the beats; the plain
+    ride waits for the icons' line alone, and `--hand` alone boots to
+    the desktop with nothing to type. `run.sh` carries the device — the
+    golden is the chain's own, its wire unchanged — and the gc-metal
+    leg's boot carries it too (its kernel is this kernel). Verified
+    headless: the plain boot on the existing volume and on a blank one
+    reaches `desktop icons` in two seconds with no key typed, the
+    screendump the desktop, `ls`, `echo` and `poweroff` answering; the
+    proof mode's wire from `U-MODE 500500` to `desk 0` is the previous
+    image's, ninety-one lines with one differing (the greedy pass's
+    diagnostic return address, which moves with the image); `boot word
+    0x1234` and nothing after it, the machine off; `start.sh` dry-run
+    against a stubbed QEMU in all four flag combinations, the device on
+    the command line for `--proof` alone. The dry run also showed the
+    ride's live view of the wire noisy and racy: `tail -f "$log" -n +1`
+    names two more files to BSD's tail (two errors and a header before
+    every batch), and the log was truncated at QEMU's own redirect, a
+    moment the tail could beat — the options now come before the file,
+    and the log starts empty before QEMU opens it, the last run's wire
+    never first on the terminal. The golden and the conformance probe
+    were not run.
+  - **Found by hand on the first plain boot (2026-12-04) — no
+    pointer.** The desktop came up and the pointer was nowhere. The
+    headless replay had missed it: its screendump took the desktop
+    before any pointer moved, and a pointer nobody moves is a pointer
+    nobody sees. The still reproduction: three QMP pointer moves left
+    the plain boot's screendumps byte-identical, where the proof
+    mode's each grew or lost an 11 × 17 arrow (90 pixels). The cause
+    is the screen pass's second job. The pointer's drawing lives in
+    the carve's sprite memory (`desktop-abi.md`), only a pass the
+    carve is granted to can write it, and the one writer is
+    `sprite_upload()` — called by the proof chain's screen pass alone.
+    The plain boot skipped the chain, the sprite's header stayed
+    RAM's zero (the physical dump at `0x86ff0040`), and the
+    compositor's cursor plane looped over 0 × 0. The fix keeps the
+    mechanism: the screen branch uploads the sprite first, whichever
+    boot asked for it, and runs the counter only under the boot word;
+    the plain boot's root spawns the pass once for the sprite alone
+    (the pattern the kernel reads back at the exit is still the
+    pass's last act — `screen_check` is the kernel's loud end without
+    it), `screen 0x86800000 ok` the wire's one new line before the
+    banner. Verified: the plain boot's sprite header is the proof
+    mode's (`12 17 0 0`), each move's screendump differs by the arrow
+    at the new place, the arrow seen in the crop; the proof mode's
+    chain is the same ninety-one lines; a blank volume's plain boot
+    the same. The lesson is in the tooling now: a desktop is verified
+    with the pointer moved, not with the screendump of a desktop
+    nobody touched.
+  - **Found on the ride (2026-12-04) — the calendar opened over three
+    apps took the kernel down.** The desktop-at-boot ride's wire ends
+    at the popover's open: `comp 1636 32`, the bar's `comp 0 0`, then
+    "the kernel took an unexpected trap". The fault is the
+    compositor's — a load page fault in `comp_corner_pixel`, `stval`
+    `0x19` — and its seat is the grant table: the seventh live surface
+    (the shell's three, three apps, the popover) is the table's row six
+    (`+0x2da0`), and the T18.4 follow-up's cells had been laid over
+    that table — the input stash's ring at `+0x2d20` (rows four and
+    five's words), its head and tail cursors at `+0x2da0`/`+0x2da8`
+    (row six's id and owner), the era poll's liveness cell at
+    `+0x2db0` (row six's base). `win_new` wrote the true base and the
+    popover composed twice; the era's next poll poked the liveness
+    cell, the base read 1, and the next composition over the popover
+    read its pixels from address 1. The dump at the fault says the
+    same words twice: row six `id 17 owner 1 base 1`, and through the
+    three cells' addresses, `head 17 tail 1 live 1`. The input service
+    wears the overlap too: its stash drain read the cursors as a
+    mismatched head and tail, took row five's base (`0x…86660000`)
+    for an ask, and read the dead row at `+ 0x86660000 × 8` —
+    `stval 0xffffffc4ba302520`, the fault of two more replays, a
+    second after the open. Deterministic on the unfixed image (gdb on
+    the trap handler's two bad paths, a headless replay of the ride):
+    the popover left open across the minute's turn is the
+    compositor's fault every time — the bar's repaint is a
+    whole-screen composition. The ring, its cursors and the liveness
+    cell moved to the input ring's page past the chord's cells
+    (`+0x1930..+0x19c0`; main.emo and gate.emo), the pointer's ring's
+    own precedent — nothing in the tree reads or writes that stretch.
+    Verified on the rebuilt image: the same replay crosses the
+    minute's turn with the popover open (`comp 0 0` composed), shuts
+    it and opens it again, the screendumps show the month grid over
+    the apps, `poweroff` ends the machine; the boot's proof chain is
+    untouched and the era's own line answers (`ls`, `echo`). Two
+    findings beside it, both fixed the same day. The dead row's 256
+    cells (`+0x2520` on the handoff page, to `+0x2d20`) ran past the
+    screen's pending cell, the input and display services' cells and
+    the grant table's first rows — only pids 0..151 lay in the free
+    stretch, and a pid above them would have written those cells, not
+    bits of its own; the row moved whole to the tick page's tail
+    (`+0x800..+0x1000`, the tick ring ending at `+0x218`). And the
+    popover's second open was not its first: `win_new` handed a run
+    out uncleared (`take_run` claims, `give` links back — neither
+    writes), the shut's four blocks were the next open's, and the
+    panel's translucent ground and shadow (`carve_blend_at`
+    composites over the word already there) painted over their own
+    last frame — the frame's digest moved (`2109468233`, then
+    `1116214834`) and the panel stood three to five levels lighter,
+    its corners eighteen. `win_new` blanks the run before the mapping
+    now, and the popover's every open is the one digest
+    (`1157062189` — the first cut's own number was painted over the
+    proof chain's leftovers). The shim's bad path names its seat
+    before the loud end too — `kernel fault cause 0xd at 0x… addr
+    0x…`, the frame's three words through a typed def of the user
+    fault report's own kind, nothing dereferenced: this fault's seat
+    was gdb's alone to find, and it took a dump of the grant table.
   - **Found on the way from the fork (2026-11-28):** the first fork of
     the desktop's era answered EAGAIN with the exit table long fixed —
     the diagnostic's numbers (`rows 115 room 85`) named the growth

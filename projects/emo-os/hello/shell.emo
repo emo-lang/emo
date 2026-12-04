@@ -16,16 +16,16 @@
 // names itself, and refusals the services answer come back as
 // `<command>: <message>`. The `counter` command (T7.5) starts the
 // machine's one program — the console renderer pass, console_ui.emo — and
-// waits for its exit, the REPL parked at the wait while the program
+// waits for its exit, the line parked at the wait while the program
 // owns the console. The `exec` command (emo-desktop A12.1) starts a
 // disk ELF by name — the launcher's own path, the desktop loop's
-// slots its bookkeeping — and the `desktop` word (the desktop era's
-// door) opens the desktop; both are the requiring module's, the
-// shell's `desktop_p` naming the word. The machine ends the way the
+// slots its bookkeeping — and the `desktop` word is the requiring
+// module's too (the desktop loop answers `already up`); the shell's
+// `desktop_p` names the word. The machine ends the way the
 // proof's exit did: the poweroff command is the boot pass's exit verb.
 //
 // The texts are byte-array literals poked into this image's
-// read-write segment at REPL start — the riscv64 backend carries no
+// read-write segment at the shell's start — the riscv64 backend carries no
 // String-to-bytes path (every String method refuses by name), and
 // equality on the stubs' refusal messages maps them back onto these
 // bytes. The arrays are read one element at a time into raw memory;
@@ -38,7 +38,7 @@ import "syscall"
 // the texts (the four refusal messages the file verbs can answer,
 // `unknown command`, the help line, the prompt, the twelve command
 // names, the boot banner, `: `, a LF, and the echo byte with the
-// erase sequence beside it). All poked once, at REPL start.
+// erase sequence beside it). All poked once, at `sh_init`.
 const buf = 0x87200000
 const sh_line = buf + 6144
 const sh_names = buf + 6272
@@ -354,9 +354,9 @@ def exec_p(s Int64, wlen Int64) Bool {
   return word_is(s, wlen, sh_c_exec, 4)
 }
 
-// The desktop command's word (the shell's foreground and the desktop's
-// door): the requiring module intercepts it the way the desktop loop
-// intercepts `exec` — the shell names the word, main.emo owns the era.
+// The desktop word: the desktop loop intercepts it the way it
+// intercepts `exec` — the era is up, `already up` the answer — the
+// shell names the word, main.emo owns the era.
 def desktop_p(s Int64, wlen Int64) Bool {
   return word_is(s, wlen, sh_c_desktop, 7)
 }
@@ -559,7 +559,7 @@ def cmd_rm(e Int64, n Int64) Void {
 
 // The machine's one program (T7.5): the command pokes the token cell
 // the pass claims on re-entering the top level, spawns it, and waits
-// for its exit — the REPL parked at the wait while the program owns
+// for its exit — the line parked at the wait while the program owns
 // the console, the frames its whole output. Silence on success: the
 // frames were the answer, and the next prompt says the program is
 // done.

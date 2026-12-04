@@ -64,9 +64,10 @@ $ (cd hello && emo build main.emo --target riscv64 --profile user -o ../hello.el
 $ emo build main.emo --target riscv64
 $ ./run.sh
 $ ./start.sh
+$ ./start.sh --proof
 ```
 
-`./run.sh` 是金测一条龙;`./start.sh` 是 ride——镜像缺失或过期时先构建，然后把终端交给机器，机器的屏幕在一旁的窗口里活着。机器启动到 shell;在提示符敲 `desktop`，桌面才打开。步骤的完整走法——编译器构建、两个镜像、金测一条龙、直到提示符的手动启动——见 [`docs/how-to-start-emoos.zh-CN.md`](docs/how-to-start-emoos.zh-CN.md)。
+`./run.sh` 是金测一条龙;`./start.sh` 是 ride——镜像缺失或过期时先构建，然后把终端交给机器，机器的屏幕在一旁的窗口里活着。机器直接启动到桌面，途中不敲任何键，终端是它在提示符处的行。证明链是显式模式的——`./start.sh --proof` 在桌面之前跑它，金测也跑它——由 loader 写入的一个 boot word 去要。步骤的完整走法——编译器构建、两个镜像、金测一条龙、启动与证明链——见 [`docs/how-to-start-emoos.zh-CN.md`](docs/how-to-start-emoos.zh-CN.md)。
 
 ## 里程碑
 

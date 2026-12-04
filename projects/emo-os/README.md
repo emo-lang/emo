@@ -64,15 +64,18 @@ $ (cd hello && emo build main.emo --target riscv64 --profile user -o ../hello.el
 $ emo build main.emo --target riscv64
 $ ./run.sh
 $ ./start.sh
+$ ./start.sh --proof
 ```
 
 `./run.sh` is the golden smoke; `./start.sh` is the ride — it builds
 the images when they are missing or stale and hands the terminal to
 the machine, the machine's screen a live window beside it. The
-machine boots to the shell; type `desktop` at the prompt and the
-desktop opens. The walk-through — the compiler build, both images, the
-golden smoke, and the hand-driven boot up to the prompt — is
-[`docs/how-to-start-emoos.md`](docs/how-to-start-emoos.md).
+machine boots straight to the desktop and takes no key on the way, the
+terminal its line at the prompt. The proof chain is the explicit
+mode's — `./start.sh --proof` runs it before the desktop, as the golden
+does — asked for by a boot word the loader writes. The walk-through —
+the compiler build, both images, the golden smoke, the boot and the
+chain — is [`docs/how-to-start-emoos.md`](docs/how-to-start-emoos.md).
 
 ## Milestones
 

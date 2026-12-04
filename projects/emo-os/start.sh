@@ -7,10 +7,12 @@ cd "$(dirname "$0")"
 # it the terminal — the hand-driven boot of
 # docs/how-to-start-emoos.md in one command. run.sh is the golden smoke
 # that asserts the serial chain; this one asserts nothing and drives.
-# The boot ends at the shell with the desktop dressed beside it: the
-# ride feeds the proof chain's windows, the banner and the prompt
-# arrive, and the terminal is the shell's console. The display leg
-# (T8.8): the machine's
+# The boot ends at the desktop, and the plain one takes no key on the
+# way: the banner and the prompt arrive, and the era dresses beside
+# them at once — no word asks it, no shell is spawned, no proof is run
+# — the terminal the shell's line. The proof chain is `--proof`'s
+# (T18.4's re-cut): the boot word asks it, and the ride feeds its
+# windows. The display leg (T8.8): the machine's
 # screen is a cocoa window — the same virtio-gpu and 1920x1080
 # baseline the golden asserts through the monitor's screendump, here
 # shown live — while the serial console stays the terminal
@@ -95,33 +97,44 @@ registry() {
   printf '%s' "$reg"
 }
 
-if [ $# -gt 2 ]; then
-  echo "usage: $0 [--fresh] [--hand]" >&2
+if [ $# -gt 3 ]; then
+  echo "usage: $0 [--fresh] [--hand] [--proof]" >&2
   echo '  --fresh  re-create the disk before booting (a fresh volume loses its files)' >&2
-  echo '  --hand   skip the auto-ride and drive the proof chain'"'"'s windows by hand' >&2
+  echo '  --proof  run the proof chain before the desktop (the boot word asks it)' >&2
+  echo '  --hand   skip the auto-ride: with --proof the chain'"'"'s windows are typed by hand' >&2
   exit 2
 fi
 
 fresh=no
 hand=no
-# The machine's shell (T3.2): the `EMO_SHELL` build installs the C
-# shell's image and the root execs it; `EMO_SHELL=0` keeps the Emo
-# desktop's shell for the legacy ride.
-: "${EMO_SHELL:=1}"
+proof=no
+# The ride's extras (T4.1, T4.2, T4.5): the DASH, UTILS and TCC builds
+# each put their program on the volume for its own ride. The boot's
+# destination is the desktop (T18.4) whatever they carry.
 : "${EMO_DASH:=0}"
 : "${EMO_UTILS:=0}"
 : "${EMO_TCC:=0}"
-if [ "$EMO_TCC" = 1 ]; then
-  EMO_SHELL=0
-fi
-export EMO_SHELL EMO_DASH EMO_UTILS EMO_TCC
+export EMO_DASH EMO_UTILS EMO_TCC
 for arg in "$@"; do
   case $arg in
     --fresh) fresh=yes ;;
     --hand) hand=yes ;;
-    *) echo "usage: $0 [--fresh] [--hand]" >&2; exit 2 ;;
+    --proof) proof=yes ;;
+    *) echo "usage: $0 [--fresh] [--hand] [--proof]" >&2; exit 2 ;;
   esac
 done
+
+# The proof chain is `--proof`'s (T18.4's re-cut): the boot word is the
+# switch — QEMU's generic loader writes the proof tag on the user cells
+# page's last word before the machine starts, and the kernel (its five
+# readers' proof) and the user image (its chain) read it at their first
+# statements. The plain boot carries no device: the word is RAM's zero.
+# The variable expands unquoted below — the device's two words, or
+# nothing.
+proof_loader=''
+if [ "$proof" = yes ]; then
+  proof_loader='-device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,data-len=8'
+fi
 
 stale() {
   local img="$1"; shift
@@ -148,27 +161,21 @@ if [ ! -f wallpaper.rle ] || [ "$wall_src" -nt wallpaper.rle ]; then
   python3 "$wall_src" --out wallpaper.rle
 fi
 
-# The shell mode is a build input (T3.4): switching EMO_SHELL with every
-# file older than the kernel would otherwise keep the previous image —
-# the zero-length placeholder and the C shell are different builds of
-# user.S's tail.
+# The ride's mode is a build input (T3.4): switching the extras with
+# every file older than the kernel would otherwise keep the previous
+# image — user.S embeds the slots the mode fills or blanks.
 mode_stale=no
 if [ "$EMO_TCC" = 1 ]; then
   if [ ! -s tcc.elf ]; then mode_stale=yes; fi
-  if [ -s emosh.elf ] || [ -s dash.elf ] || [ -s uutils.elf ]; then mode_stale=yes; fi
+  if [ -s dash.elf ] || [ -s uutils.elf ]; then mode_stale=yes; fi
 elif [ "$EMO_UTILS" = 1 ]; then
   if [ ! -s uutils.elf ]; then mode_stale=yes; fi
-  if [ -s emosh.elf ] || [ -s dash.elf ] || [ -s tcc.elf ]; then mode_stale=yes; fi
+  if [ -s dash.elf ] || [ -s tcc.elf ]; then mode_stale=yes; fi
 elif [ "$EMO_DASH" = 1 ]; then
   if [ ! -s dash.elf ]; then mode_stale=yes; fi
-  if [ -s emosh.elf ] || [ -s uutils.elf ] || [ -s tcc.elf ]; then mode_stale=yes; fi
+  if [ -s uutils.elf ] || [ -s tcc.elf ]; then mode_stale=yes; fi
 else
   if [ -s dash.elf ] || [ -s uutils.elf ] || [ -s tcc.elf ]; then mode_stale=yes; fi
-  if [ "$EMO_SHELL" = 1 ]; then
-    if [ ! -s emosh.elf ]; then mode_stale=yes; fi
-  else
-    if [ -s emosh.elf ]; then mode_stale=yes; fi
-  fi
 fi
 
 # shellcheck disable=SC2086
@@ -179,11 +186,10 @@ if [ "$mode_stale" = yes ] ||
    stale editor.elf $editor_src $syscall_src $ui_src $fb_src $apps_src $winbuf_src ||
    stale spin.elf $spin_src ||
    stale chello.elf c/hello.c c/emo_syscall.h c/emo_posix.c c/emo_posix.h c/crt0.s c/fork.s c/chello.ld c/build.sh ||
-   stale emosh.elf ../emo-shell/*.emo ../emo-shell/package.emo ../emo-shell/package.lock ||
    stale dash.elf ../c/dash-port/build.sh dash-test.sh ||
    stale uutils.elf ../c/utils/build.sh ||
    stale tcc.elf ../c/tcc-port/build.sh ../c/tcc-port/crt0.s ../c/tcc-port/tcc-test.c ||
-   stale "$elf" *.emo *.S link.ld "$user_elf" counter.elf files.elf editor.elf spin.elf chello.elf emosh.elf dash.elf dash-test.sh uutils.elf tcc.elf tcc-libtcc1.a tcc-crt0.o tcc-libc.a tcc-test.c wallpaper.rle; then
+   stale "$elf" *.emo *.S link.ld "$user_elf" counter.elf files.elf editor.elf spin.elf chello.elf dash.elf dash-test.sh uutils.elf tcc.elf tcc-libtcc1.a tcc-crt0.o tcc-libc.a tcc-test.c wallpaper.rle; then
   if command -v emo >/dev/null 2>&1; then
     emo=emo
   else
@@ -235,20 +241,28 @@ if ! command -v qemu-system-riscv64 >/dev/null 2>&1; then
   exit 1
 fi
 
-# The ride drives itself: the proof chain's windows are fed their bytes
-# automatically — the same beats `run.sh` asserts — so the machine
-# boots to the shell hands-free and the terminal becomes the REPL's
-# console at the prompt; the desktop waits for the line's `desktop`
-# word, whenever it is wanted. `--hand` keeps the old ride: the windows
-# listed in docs/how-to-start-emoos.md, typed by you.
+# The ride drives itself: the machine boots to the desktop hands-free
+# and the terminal becomes the shell's line at the prompt, the era
+# dressed beside it at once. `--proof` adds the proof chain, its
+# windows fed their bytes automatically — the same beats `run.sh`
+# asserts. `--hand` keeps the raw ride: QEMU on the terminal, no feeder
+# and no relay. With `--proof` the chain stops for keys on the boot's
+# way — the windows listed in docs/how-to-start-emoos.md under the
+# proof chain, typed by you; alone, the boot takes no key.
 if [ "$hand" = yes ]; then
   echo 'EmoOS: the machine'"'"'s screen is the window that opens; this terminal is the serial console.' >&2
-  echo '  the proof chain stops for keys on its way to the shell — the windows and' >&2
-  echo '  their bytes are listed in docs/how-to-start-emoos.md (driving it by hand)' >&2
-  echo '  until the shell composes, the screen holds the boot'"'"'s own gradient flush —' >&2
-  echo '  the banded colors are the machine waiting, not a fault' >&2
-  echo '  the kill reports on the way are the proof chain working, not trouble' >&2
+  if [ "$proof" = yes ]; then
+    echo '  the proof chain stops for keys on the boot'"'"'s way — the windows and' >&2
+    echo '  their bytes are listed in docs/how-to-start-emoos.md (the proof chain)' >&2
+    echo '  until the desktop composes, the screen holds the boot'"'"'s own gradient flush —' >&2
+    echo '  the banded colors are the machine waiting, not a fault' >&2
+    echo '  the kill reports on the way are the proof chain working, not trouble' >&2
+  else
+    echo '  the boot drives itself to the desktop — nothing to type on the way;' >&2
+    echo '  the screen holds the boot'"'"'s gradient flush until the era composes.' >&2
+  fi
   echo '  poweroff ends the machine; Ctrl-A X kills QEMU' >&2
+  # shellcheck disable=SC2086
   exec qemu-system-riscv64 -machine virt -display cocoa -serial mon:stdio \
     -global virtio-mmio.force-legacy=false \
     -drive file="$img",format=raw,if=none,id=emoos-blk \
@@ -256,23 +270,34 @@ if [ "$hand" = yes ]; then
     -device virtio-gpu-device,xres=1920,yres=1080 \
     -device virtio-keyboard-device \
     -device virtio-tablet-device \
+    $proof_loader \
     -kernel "$elf"
 fi
 
 echo 'EmoOS: the machine'"'"'s screen is the window that opens; the boot drives itself to' >&2
-echo '  the shell — the proof chain'"'"'s windows are fed automatically, the desktop' >&2
-echo '  dresses beside the prompt, poweroff ends the machine, Ctrl-A X kills QEMU.' >&2
+if [ "$proof" = yes ]; then
+  echo '  the desktop through the proof chain — its windows are fed automatically,' >&2
+else
+  echo '  the desktop — no proof and no key on the way,' >&2
+fi
+echo '  the prompt arrives beside the era, poweroff ends the machine, Ctrl-A X kills QEMU.' >&2
 
 # The serial rides a FIFO so the ride's feeder and, after the prompt,
 # the terminal relay both write it; the serial's bytes land in
 # .ride.log for the feeder's greps (the file, not a tee — a tee's block
 # buffering would lag the greps) and `tail -f` shows them live on the
-# terminal. The pointer beat rides QMP's input-send-event (the absolute
-# report the cocoa mouse also delivers, here without the grab).
+# terminal. The proof chain's pointer beat rides QMP's input-send-event
+# (the absolute report the cocoa mouse also delivers, here without the
+# grab).
 log='.ride.log'
 fifo=$(mktemp -u /tmp/emoos-serial.XXXXXX)
 mkfifo "$fifo"
 qmp_sock=$(mktemp -u /tmp/emoos-qmp.XXXXXX)
+# The log starts empty here, not at QEMU's own redirect: the tail below
+# opens it a moment later, and the last run's wire could be on the
+# terminal before the truncation landed (run.sh's discipline).
+: > "$log"
+# shellcheck disable=SC2086
 qemu-system-riscv64 -machine virt -display cocoa -serial mon:stdio \
   -global virtio-mmio.force-legacy=false \
   -drive file="$img",format=raw,if=none,id=emoos-blk \
@@ -281,13 +306,17 @@ qemu-system-riscv64 -machine virt -display cocoa -serial mon:stdio \
   -device virtio-keyboard-device \
   -device virtio-tablet-device \
   -qmp unix:"$qmp_sock",server,nowait \
+  $proof_loader \
   -kernel "$elf" <"$fifo" >"$log" 2>&1 &
 qemu_pid=$!
-tail -f "$log" -n +1 >&2 &
+# The options come before the file: BSD's tail (macOS's) reads operands
+# after the file as more files — two errors and a header before every
+# batch of the wire — where GNU's permutes them.
+tail -n +1 -f "$log" >&2 &
 tail_pid=$!
 # The hand-off reads the host terminal directly: its line discipline
 # must stop echoing first, or every typed byte rides the serial twice —
-# the host's cooked echo and the guest editor's own render. The saved
+# the host's cooked echo and the guest line's own echo. The saved
 # settings go back on every exit path.
 saved_tty=$(stty -g 2>/dev/null || true)
 restore_tty() {
@@ -329,11 +358,12 @@ s.close()
 PYEOF
 }
 
-# The beats, run.sh's own feeding discipline: each window waited for on
-# the log, its bytes fed when it asks. A beat that never comes (the
-# machine wedged, or a beat the tree outgrew) is not the ride's death —
-# the relay starts anyway and the hand-driven sequence takes over.
-ride() {
+# The proof chain's beats, run.sh's own feeding discipline: each window
+# waited for on the log, its bytes fed when it asks. A beat that never
+# comes (the machine wedged, or a beat the tree outgrew) is not the
+# ride's death — the relay starts anyway and the hand-driven sequence
+# takes over.
+ride_proof() {
   ride_wait '4999999950000000' && ride_type 'abcde' || return 1
   ride_wait 'gate 500500 w0 r2' && ride_type 'X' || return 1
   ride_wait 'present ok' && ride_type 'a' || return 1
@@ -360,20 +390,22 @@ ride() {
   ride_wait 'desk range 32767 32767' || return 1
   sleep 3 && ride_type 'q'
   ride_wait 'desk 0' || return 1
+}
+
+# The ride: `--proof`'s chain first, then the stage the mode rides to.
+# The desktop era at boot (T18.4) dresses behind the shell's prompt with
+# no word asking — the icons' line the tell on the wire.
+ride() {
+  if [ "$proof" = yes ]; then
+    ride_proof || return 1
+  fi
   if [ "$EMO_UTILS" = 1 ]; then
     ride_wait 'utils ok'
   else
     if [ "$EMO_DASH" = 1 ]; then
       ride_wait 'dash ok'
     else
-      if [ "$EMO_SHELL" = 1 ]; then
-        # The desktop era at boot (T18.4): the pass dresses beside the
-        # shell's prompt the moment the spawn lands — no word asks it.
-        # The icons' line the dressing's tell on the wire.
-        ride_wait 'desktop icons' || return 1
-      else
-        ride_wait 'emo-os>'
-      fi
+      ride_wait 'desktop icons' || return 1
     fi
   fi
 }
@@ -387,29 +419,28 @@ if ride; then
       echo 'EmoOS: dash is up — the acceptance script is running;' >&2
       echo '  the machine powers off when it ends, Ctrl-A X kills QEMU.' >&2
     else
-      if [ "$EMO_SHELL" = 1 ]; then
-        echo 'EmoOS: emosh is up — this terminal is its console now,' >&2
-        echo '  and the desktop dresses beside it.' >&2
-        echo '  Ctrl-A X ends the machine.' >&2
-      else
-        echo 'EmoOS: the shell is up — this terminal is the REPL'"'"'s console now.' >&2
-        echo '  type `desktop` for the desktop; poweroff ends the machine,' >&2
-        echo '  Ctrl-D or Ctrl-A X also quit.' >&2
-      fi
+      echo 'EmoOS: the desktop is up — this terminal is the shell'"'"'s line at the prompt;' >&2
+      echo '  its commands answer there, poweroff ends the machine,' >&2
+      echo '  Ctrl-A X ends it too.' >&2
     fi
   fi
 else
-  echo 'EmoOS: the auto-ride stalled — drive the remaining windows by hand;' >&2
-  echo '  docs/how-to-start-emoos.md lists them in order.' >&2
+  if [ "$proof" = yes ]; then
+    echo 'EmoOS: the auto-ride stalled — drive the remaining windows by hand;' >&2
+    echo '  docs/how-to-start-emoos.md lists them in order.' >&2
+  else
+    echo 'EmoOS: the boot did not reach the desktop — .ride.log holds the wire;' >&2
+    echo '  Ctrl-A X kills QEMU.' >&2
+  fi
 fi
 
 # The hand-off: the terminal's bytes ride to the machine byte for byte
 # (`cat`, not a `read -n1` loop — the read eats the newline that ends
 # the REPL's line, and a poweroff without its newline never runs); the
 # feeder is done, fd 3 is the terminal's alone from here. Raw mode
-# turns the host's echo off so the guest editor is the only one.
+# turns the host's echo off so the guest's line is the only echo.
 if [ -n "$saved_tty" ]; then
-  # Raw input (the guest editor owns the keys) but cooked output: the
+  # Raw input (the guest's line owns the keys) but cooked output: the
   # guest writes `\n`, and ONLCR is what returns the carriage so the
   # help text does not staircase.
   stty raw -echo 2>/dev/null || true

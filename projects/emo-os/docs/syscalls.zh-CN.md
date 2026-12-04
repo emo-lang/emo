@@ -315,6 +315,9 @@ loader 与门共享的内核侧布局(内核的 `link.ld` 给 `.emo_user` 段
 | `0x87fff000` | 用户镜像的 `emo_program` 入口(process 服务从这里启动被 spawn 的 pass) |
 | `0x87fff008` | 用户镜像 arena 光标的地址(其 root 槽的字) |
 | `0x87fff010` | 其 arena 终点的地址 |
+| `0x87fffff8` | boot word(T18.4 的重切)——机器的 loader 在启动之前写入它，没有任何 stub 或 shim 碰它，内核与用户镜像各在入口处读它：0 是默认启动，`0x50524F4F46454D4F` 要证明链(先是内核的五个读者证明，再是用户镜像的链)，其余的字是内核的响亮终点(`boot word 0x…`，然后断电) |
+
+boot word 特意放在这一页的最后一个字：stub 与 shim 的 cell 从页的基址向上长，两者永不相遇。loader 是 QEMU 的通用设备——`-device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,data-len=8`，`run.sh` 自己的命令行与 `start.sh --proof` 带着它；默认启动不带设备，这个字就是 RAM 的 0。
 
 文件系统的页(T7.2，`.emo_fs`，自 `0x87005000` 起三页)放着门用来路由的服务 pid cell、运行时死亡通知投递去的 supervisor pid cell、暂存环与门填写的四个请求槽;布局见 [`docs/fs.md`](fs.zh-CN.md)。
 

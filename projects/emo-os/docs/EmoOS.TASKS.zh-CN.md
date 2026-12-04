@@ -234,6 +234,8 @@ musl 的主体在 `projects/emo-os/c/musl-port/`。移植的 crt(`crt0.s`)接内
 
 ### M3——emosh 作为默认 shell
 
+2026-12-04 起被取代(T18.4，见 [`TASKS.md`](TASKS.md))：启动不再启动任何 shell——`start.sh` 直接启动到桌面，终端是时代之内 Emo shell 的行——引导也不再携带 C shell 的镜像:`EMO_SHELL` 构建开关已去掉，`emosh.elf` 既不构建、不嵌入，也不安装。
+
 - [x] **T3.1**——emosh 对着 sysroot 构建。移植被迫改的每一处源码都列出来;目标是零。
 - [x] **T3.2**——emosh 成为启动前台——行编辑、历史、补全——替换 `hello/shell.emo` 作为机器的 shell。
 - [x] **T3.3**——控制台交接：串口字节进 fd 0，写走 fd 1/2，`poweroff` 仍是引导自己拥有的 exit 路由。

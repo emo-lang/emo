@@ -1,15 +1,21 @@
 # The shell — the REPL over the console and the filesystem
 
-How EmoOS ends its boot: the REPL process that takes the machine's
-foreground once the boot proof is done, the line it reads and the
-commands it answers, and the boundaries it states. Fixed as of T7.3
-(2026-10-31); the desktop era (emo-desktop A12.1, EmoOS T8.19,
-2026-11-06) kept the line's assembly driven by the merged stream's
-events, the `exec` command and the launcher's tiles the way a
-program begins — and made the desktop the line's own door: the boot
-ends at the shell, and the `desktop` command opens the era (the
-wallpaper, the header, the dock and the icons) whenever it is
-wanted. Below it are the services the gate routes to — the console
+How EmoOS ends its boot: the shell — the line the terminal reads
+inside the desktop era and the commands it answers, and the
+boundaries it states. Fixed as of T7.3 (2026-10-31); the desktop era
+(emo-desktop A12.1, EmoOS T8.19, 2026-11-06) kept the line's assembly
+driven by the merged stream's events, the `exec` command and the
+launcher's tiles the way a program begins — and made the desktop the
+line's own door. T18.4 (2026-12-04) turned the door's default and
+then took the bare foreground away: the boot ends at the desktop —
+the boot readies the shell's line itself, the banner and the prompt
+on the console, the era composes unasked, and the line is the
+terminal's for the machine's life; no ride lands on the bare prompt,
+and the `desktop` word answers `already up`. The day's re-cut made the
+proof chain the explicit mode's (`--proof`, asked by the boot word):
+the plain boot runs none of it — the line follows the kernel's own
+lines. Below it are the
+services the gate routes to — the console
 service (T3.7/T4.4) and the filesystem service (T7.2, its design in
 [`fs.md`](fs.md)); the verbs it speaks are
 [`syscalls.md`](syscalls.md)'s.
@@ -19,19 +25,21 @@ Chinese translation: [`shell.zh-CN.md`](shell.zh-CN.md).
 ## What the shell is
 
 The shell is a **user process** — the boot pass of the user image
-itself. The boot proof (the gate line, the echo, the filesystem
-roundtrip, the four killed passes, the spawn/wait round trip) is the
-top level's preamble; when the desk pass that follows it exits, the
-top level takes the foreground for its life instead of exiting, and
-the machine stops ending by itself: the shell is the foreground —
-the line the keyboard's face — and the way off it is the `poweroff`
-command, the boot pass's exit verb, the same route that ended the
-machine when the proof was the whole program. The desktop is the
-line's command (`desktop`): it paints the era, the dock's tiles
-become the launcher and the REPL's line stays the keyboard's other
-face. Once opened the desktop never returns to a bare shell — its
-`poweroff` is the machine's end — but the boot itself no longer
-waits for it.
+itself. The proof chain (the gate line, the echo, the filesystem
+roundtrip, the four killed passes, the spawn/wait round trip, the
+screen, the window, the client and the desk passes) was the top
+level's preamble from T1.0 to T18.4's re-cut, and is the explicit
+mode's now — the boot word asks it, `start.sh --proof` and the golden
+set it, and the plain boot has no preamble. Either way the top level
+readies the shell's line and takes the foreground as the desktop era
+for its life instead of exiting, and the machine stops
+ending by itself: the line is the terminal's — the keyboard's face —
+and the way off it is the `poweroff` command, the boot pass's exit
+verb, the same route that ended the machine when the proof was the
+whole program. The era is up around the line from the first moment:
+the dock's tiles are the launcher and the line stays the keyboard's
+other face. The desktop never returns to a bare prompt — its
+`poweroff` is the machine's end.
 
 Everything the shell does crosses the gate: every byte it prints and
 reads rides the write and read verbs through the console service, and
@@ -110,18 +118,16 @@ included. Commands are lowercase and exact. Twelve:
 | `cat` | one name | `file_read` | the file's bytes, then a newline; the read's capacity is 2048, the write bound, so a whole file always fits |
 | `write` | one name, then the text | `file_write` | the file named becomes the text's bytes (an absent text is an empty file); quiet on success |
 | `rm` | one name | `file_remove` | the file is gone; quiet on success |
-| `desktop` | none | the desktop era (emo-desktop A12.1) | the wallpaper, the header, the dock and the icons come up; the launcher's tiles become the apps' door and the line stays the REPL's |
+| `desktop` | none | the desktop era (emo-desktop A12.1) | up from the boot (T18.4): the word answers `desktop: already up` |
 | `counter` | none | the machine's program: `spawn` + `wait` | the console renderer pass (T7.4) runs to its quit key, the frames its whole output; silence on success, the prompt's return saying it is done |
 | `exec` | one file name, then its arguments | `exec_args`, the disk ELF's door (T8.16, T1.4a) | the named image starts on the desktop with the line's rest as its `argv[1..]` (the envp empty); a success the launcher's slots answer with `desktop <name> up`, a foreign image's with silence, a refusal with `desktop: <the reason>` |
 | `passwd` | a secret, 1 to 64 bytes | the digest written to `lock.hash` | the account file's digest; quiet on success, `passwd: a secret of 1 to 64 bytes` outside the bound |
 | `lock` | none | the session locked behind the full-screen face | `lock on`, the next line the secret's check; a missing account answers `lock: no account` |
 | `poweroff` | none | the boot pass's `exit` | the machine ends — the exit route's `dma` line and frames account, then the SBI poweroff |
 
-The desktop-era commands need the era: `desktop` opens it, and
-`exec`/`passwd`/`lock` are the desktop loop's. The shell's own
-commands — `help`, `echo`, `ls`, `cat`, `write`, `rm`, `counter`,
-`poweroff` — work at the bare prompt. A `desktop` typed once the era
-is up answers `desktop: already up`.
+Every ride lands in the desktop era (T18.4): `exec`/`passwd`/`lock`
+are the desktop loop's commands, the rest the shell's own — all of
+them answer at the one prompt.
 
 The strictness is the platform's, carried to the surface:
 
@@ -217,8 +223,8 @@ array is read, the destination is raw memory.
 
 `run.sh`'s chain grows the shell's exchange after the proof chain's
 last line, under both timer transports: the banner and the prompt,
-the line's `desktop` word opening the era, the tile click launching
-the counter (`desktop counter up`, the session, `desktop counter
+the era composing unasked behind them, the tile click launching the
+counter (`desktop counter up`, the session, `desktop counter
 exit 0` — the exit event ring's line), the REPL's `exec` launching
 the other two, the quits' exit lines, the `help` line naming the
 twelve commands, the echo command's echo, the

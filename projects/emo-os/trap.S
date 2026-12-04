@@ -750,11 +750,6 @@ emo_os_trap_trampoline:
     li a0, EMO_KOFF + 0x870029e8  # the input service's pid cell (T8.3)
     j .Lroute_post
 .Lroute_desktop:
-    li t3, 66
-    beq t6, t3, .Lroute_input # op 66, desk_release (T18.4): the shell's
-                              #   `desktop` door — the input service's
-                              #   judgment flies the held pass its dress
-                              #   signal
     li t3, 67
     beq t6, t3, .Lroute_era_park # op 67, the era's poll (T18.4-
                                  #   followup): the drain came up empty —
@@ -1110,6 +1105,16 @@ emo_os_console_irq:
     call emo_fail
 
 .Ltrap_bad:
+    # The fault's own words first, off the frame through the cell (the
+    # dispatch's rule, never sp): a kernel fault's seat was gdb's alone
+    # to name — the calendar's page fault took a dump of the grant
+    # table to find address 1 in a window's base.
+    la t0, emo_os_trap_frame
+    ld t0, 0(t0)
+    ld a0, 160(t0)           # scause
+    ld a1, 152(t0)           # sepc
+    ld a2, 328(t0)           # stval
+    call emo_main__kernel_fault_report
     la a0, msg_unexpected
     la a1, msg_unexpected_end
     call emo_fail
