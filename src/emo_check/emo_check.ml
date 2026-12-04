@@ -3987,7 +3987,11 @@ and check_method_call ctx env span recv mname args : t =
       | String, "chars" -> builtin0 (ArrayType Char)
       | String, "substring" -> (
           match arg_values with
-          | [ (None, Int64); (None, Int64) ] -> String
+          | [ (Some "start", Int64); (Some "length", Int64) ]
+          | [ (Some "start", Int64); (None, Int64) ]
+          | [ (None, Int64); (Some "length", Int64) ]
+          | [ (None, Int64); (None, Int64) ] ->
+              String
           | [ _; _ ] ->
               report ctx span "E4004"
                 "`substring` expects (start Int64, length Int64)";
@@ -4035,7 +4039,11 @@ and check_method_call ctx env span recv mname args : t =
               Bool)
       | String, "replace" -> (
           match arg_values with
-          | [ (None, String); (None, String) ] -> String
+          | [ (Some "needle", String); (Some "replacement", String) ]
+          | [ (Some "needle", String); (None, String) ]
+          | [ (None, String); (Some "replacement", String) ]
+          | [ (None, String); (None, String) ] ->
+              String
           | [ _; _ ] ->
               report ctx span "E4004"
                 "`replace` expects (needle String, replacement String)";

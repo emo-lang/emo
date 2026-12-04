@@ -89,6 +89,14 @@ println(dyn[1].lower())
 println(dyn[1].index_of("d"))
 println(dyn[1].replace("d", "D"))
 
+// The named form is the same call on every target: the checker reads
+// the names, the runtime binds by position.
+println("a,b".split(sep: ","))
+println("abc".index_of(needle: "b"))
+println("abc".starts_with(prefix: "a"))
+println("abc".substring(start: 1, length: 1))
+println("aXb".replace(needle: "X", replacement: "-"))
+
 // The ordering operators compare byte-wise — code point order, the
 // compare `sort` answers: uppercase before lowercase, a prefix before
 // its longer self, supplementary characters above the BMP.

@@ -1093,6 +1093,21 @@ println(u.is_older?())|}));
   }
 }
 println(Calc.new().plus(b: 2, a: 4))|}));
+    tc "a builtin takes its arguments by name too" (fun () ->
+        Alcotest.(check string)
+          "named args" "[a, b]\n1\nb\na-b\n1\nnamed\n"
+          (run_program
+             {|var dyn = []
+dyn = dyn.append("a,b")
+println(dyn[0].split(sep: ","))
+println("ab".index_of(needle: "b"))
+println("ab".substring(start: 1, length: 1))
+println("aXb".replace(needle: "X", replacement: "-"))
+def f() Int64 {
+  return "ab".index_of(needle: "b")
+}
+println(f())
+println(value: "named")|}));
     tc "a missing method names receiver and method" (fun () ->
         let diagnostic =
           program_err

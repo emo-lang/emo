@@ -53,6 +53,11 @@ ABC
 Àbc d
 5
 ÀBC D
+[a, b]
+1
+true
+b
+a-b
 true
 true
 true
