@@ -1676,6 +1676,37 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
         put env "    ld a1, 8(t0)\n";
         call_runtime env "emo_gate_reply"
       end
+  | Builtin { name = "gate_reply_waiting"; args = [ target; answer; verb ] } ->
+      (* T18.4-followup: the reply that requires the wait — the input
+         service's answers ride parked serves, the hold and the stash,
+         so the word's addressee can be gone by the time the answer
+         exists, or parked on a different verb entirely (a stale ask's
+         serve would inject its event into another transaction's
+         answer slot). The target still parked at its gate-wait ON
+         THIS VERB gets the answer and the wake, exactly `gate_reply`'s;
+         anything else takes the drop, the word unanswered, the machine
+         going on. *)
+      emit_expr env (d + 3) target;
+      put env "    sd a0, %d(sp)\n" (temp_offset env d);
+      emit_expr env (d + 3) verb;
+      put env "    sd a0, %d(sp)\n" (temp_offset env (d + 1));
+      emit_expr env (d + 3) answer;
+      if env.native then begin
+        put env "    mv a1, a0\n";
+        put env "    ld a0, %d(sp)\n" (temp_offset env d);
+        put env "    ld a2, %d(sp)\n" (temp_offset env (d + 1));
+        call_runtime env "emo_gate_reply_checked"
+      end
+      else begin
+        put env "    mv a1, a0\n";
+        put env "    ld a0, %d(sp)\n" (temp_offset env d);
+        put env "    ld a2, %d(sp)\n" (temp_offset env (d + 1));
+        put env "    andi t0, a0, -32\n";
+        put env "    ld a0, 8(t0)\n";
+        put env "    andi t0, a1, -32\n";
+        put env "    ld a1, 8(t0)\n";
+        call_runtime env "emo_gate_reply_checked"
+      end
   | Builtin { name = "gate_post"; args = [ target; word ] } ->
       (* EmoOS T8.11: a request word into a service's mailbox by its raw
          pid — the shim's own post for a gate route, from a kernel
@@ -5525,11 +5556,52 @@ emo_alloc:
                             #   top (T8.7's pool): the head is arena memory
                             #   and travels with it, so no boundary crossing
                             #   ever hands it across
-    bgeu t3, t4, emo_arena_gone
+    bgeu t3, t4, .Lalloc_gone_diag
     sd t3, 576(t1)
     sd a0, 0(t2)
     mv a0, t2
     j .Lalloc_out
+.Lalloc_gone_diag:
+    # TEMPORARY DIAG T18.1-followup: the failing allocation's return
+    # address (the call site in the generated body), the rounded size,
+    # the arena's cursor and end, and the heap's own markers — who
+    # asked, how full the row was, and whether the row or the heap
+    # lies, printed before the loud death
+    mv a0, ra
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    mv a0, t0
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    mv a0, t2
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    mv a0, t4
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    la a0, emo_heap_start
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    la a0, emo_heap_end
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    la a0, emo_const_cur
+    ld a0, 0(a0)
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    la a0, emo_const_lim
+    ld a0, 0(a0)
+    call emo_print_dec
+    li a0, 10
+    call emo_console_emit
+    j emo_arena_gone
 .Lalloc_fit:
     ld t6, 8(t3)            # the successor
     beqz t4, 1f
@@ -12195,6 +12267,11 @@ emo_gate_post:
     addi sp, sp, 32
     ret
 .Lgp_full:
+    # TEMPORARY DIAG T18.4-followup: the full mailbox's owner — the
+    # service's raw pid the post named — printed before the loud death
+    call emo_print_dec
+    li a0, 10
+    call emo_console_emit
     la a0, msg_mbox
     la a1, msg_mbox_end
     call emo_fail
@@ -12225,6 +12302,59 @@ emo_gate_reply:
     addi t1, t1, 1
     j .Lgr_scan
 .Lgr_fail:
+    # TEMPORARY DIAG: the replying call site (the saved ra), the reply's
+    # target pid, the replying process's own pid, the answer word, the
+    # target slot's state (-1 when no slot carries the pid), and the
+    # target's comp dead cell — who replied from where, to whom, and
+    # what the death tracker believed, printed before the loud death
+    ld a0, 0(sp)
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    ld a0, 8(sp)
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    la t0, emo_cur_slot
+    ld t0, 0(t0)
+    ld a0, 8(t0)
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    ld a0, 16(sp)
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    ld a0, 8(sp)
+    la t0, emo_procs
+    li t1, 0
+    li t6, -1
+.Lgrf_scan:
+    li t2, 64
+    bgeu t1, t2, .Lgrf_done
+    li t3, 888
+    mul t4, t1, t3
+    add t4, t0, t4
+    ld t5, 8(t4)
+    bne t5, a0, .Lgrf_next
+    ld t6, 16(t4)
+    j .Lgrf_done
+.Lgrf_next:
+    addi t1, t1, 1
+    j .Lgrf_scan
+.Lgrf_done:
+    mv a0, t6
+    call emo_print_dec
+    li a0, 32
+    call emo_console_emit
+    ld a0, 8(sp)
+    li t0, -272612982184
+    slli t1, a0, 3
+    add t0, t0, t1
+    ld a0, 0(t0)
+    call emo_print_dec
+    li a0, 10
+    call emo_console_emit
     la a0, msg_reply
     la a1, msg_reply_end
     call emo_fail
@@ -12248,6 +12378,59 @@ emo_gate_reply:
                                 # of the caller's stack leaked per reply,
                                 # invisible to a service that never
                                 # returns, and a wild ra for one that does)
+    ret
+
+# emo_gate_reply_checked: the reply that requires the wait. a0 = the
+# target's raw pid, a1 = the answer, a2 = the verb the ask rode. The
+# input service's answers ride parked serves, the hold and the stash — a
+# word's addressee can be long gone by the time the answer exists, or
+# parked on a different verb entirely, and a stale ask's serve would
+# otherwise inject its event into that transaction's answer slot. The
+# scan is emo_gate_reply's own; a target still parked at its gate-wait
+# (state 5) ON THIS VERB (the trap frame's a7) takes the answer in its
+# trap frame and the wake, and anything else takes the drop — the word
+# dies unanswered, the machine goes on.
+    .globl emo_gate_reply_checked
+emo_gate_reply_checked:
+    csrci sstatus, 2
+    addi sp, sp, -24
+    sd ra, 0(sp)
+    sd a0, 8(sp)
+    sd a1, 16(sp)
+    la t0, emo_procs
+    li t1, 0
+    li t2, 64
+.Lgrw_scan:
+    bgeu t1, t2, .Lgrw_drop
+    li t3, 888
+    mul t4, t1, t3
+    add t4, t0, t4
+    ld t5, 8(t4)
+    beq t5, a0, .Lgrw_found
+    addi t1, t1, 1
+    j .Lgrw_scan
+.Lgrw_drop:
+    csrsi sstatus, 2
+    ld ra, 0(sp)
+    addi sp, sp, 24
+    ret
+.Lgrw_found:
+    ld t5, 16(t4)
+    li t6, 5
+    bne t5, t6, .Lgrw_drop
+    ld t5, 0(t4)                # the caller's switch-section base
+    ld t6, -200(t5)             # the frame's parked a7 (136 - 336)
+    bne t6, a2, .Lgrw_drop      # parked on another verb: not this ask's
+    ld a0, 16(sp)
+    addi t5, t5, -256           # the trap frame's a0 slot (544 - 80 - 208)
+    sd a0, 0(t5)
+    li t5, 1
+    sd t5, 16(t4)               # alive
+    mv a0, t4
+    call emo_runq_push
+    csrsi sstatus, 2
+    ld ra, 0(sp)
+    addi sp, sp, 24
     ret
 
 # emo_user_spawn: a0 = the entry, a1 = the fresh stack's top — the top

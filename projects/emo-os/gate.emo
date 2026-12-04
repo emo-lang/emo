@@ -218,6 +218,39 @@ def comp_slot_take() Int64 {
 // The input service's argument cell (T8.13): input_info's index — the
 // one word the enumeration verb stages, past the pointer's cells.
 const input_args = koff + 0x87002ef8
+// The verb-12 asks' stash (T18.4-followup): a single-producer ring —
+// the gate pushes the ask here on the way to the route, the input
+// service's guard serves one per wake, the head cursor its own. The
+// route itself parks the caller WITHOUT a post: the mailbox word was
+// the ask's second copy, and a mailbox nobody drains while the shell
+// lane's guard spins filled it loud. The ring's cursors boot-zero;
+// a full ring is the resource refusal, the retry the caller's.
+const input_stash_cells = koff + 0x87002d20
+const input_stash_depth = 16
+const input_stash_head = koff + 0x87002da0
+const input_stash_tail = koff + 0x87002da8
+
+// The era poll's cells (T18.4-followup): the exits' ring, the chord's
+// cell, the pointer's ring and cursors, the serial's lane and the
+// byte lane's hold — the addresses the era's own hand maps (main.emo's
+// consts' twins; the gate reads the same words the services do).
+const era_exit_ring_head = koff + 0x87002f50
+const era_exit_ring_tail = koff + 0x87002f58
+const era_exit_ring = koff + 0x87002f60
+const era_exit_ring_seats = 8
+const era_exit_ring_seat = 16
+const era_shortcut_cell = koff + 0x87001928
+const era_pointer_ring_prod = koff + 0x87001800
+const era_pointer_ring_cons = koff + 0x87001808
+const era_pointer_ring = koff + 0x87001810
+const era_in_prod = koff + 0x87001000
+const era_in_cons = koff + 0x87001008
+const era_in_ring = koff + 0x87001010
+const era_serial_cell = koff + 0x87002518
+const era_input_hold = koff + 0x87002f10
+const era_input_hold_seats = 4
+const era_input_hold_seat = 16
+const era_panel_cell = koff + 0x87008028
 
 // The surface roles (T8.13, emo-desktop A9.1 — the protocol's third
 // seam): the vocabulary win_role names a surface by. The gate bounds
@@ -296,6 +329,17 @@ const route_notify_take = -1028
 // for its life. The additions rule's next number: every verb through 65
 // is taken.
 const route_desk_release = -1066
+// The desktop era's poll (T18.4-followup): verb 67, the era's own
+// events drained source by source. Empty across the sources is the
+// park — the caller on the device world, the ecall standing (no sepc
+// advance), the wakes re-running the verb at its own pc. The route is
+// the family's `-(1000 + op)`.
+const route_era_park = -1067
+// The verb-12 ask's ring carrier (T18.4-followup): the guard posture's
+// stash push, the caller parked WITHOUT a post — the route's op (112,
+// the additions rule's next shape above the input's) names the trap's
+// no-post park, nothing posts, the ring is the ask's only carrier.
+const route_input_hold = -1112
 // The wall clock's own answer (emo-desktop M26, EmoOS T12.1): verb
 // 29 is the gate's, no service between — the board's RTC, two loads.
 const route_poweroff = -103
@@ -984,6 +1028,38 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // The desktop segment's first verb (T8.3): the next event of the
     // input service's merged stream — the serial's bytes first, then
     // the device's. No arguments; the ABI in docs/syscalls.md.
+    //
+    // The carrier is the service's posture (T18.4-followup): a shell
+    // lane seat parked means the guard loop holds the judgment — its
+    // per-wake serve drains the stash ring, so the ask rides the ring
+    // and the route parks the caller WITHOUT a post (the mailbox copy
+    // was a second delivery nobody drained, and a full mailbox is the
+    // loud end it earned). No lane seat means the service may sit at
+    // its receive — a park the wakes re-enter, never the loop top
+    // (the A11.2 rule) — so the ask rides the post itself: the word
+    // is both the wake and the carrier, dispatched the moment the
+    // service's receive takes it.
+    var lane = false
+    var s = 0
+    while s < era_input_hold_seats {
+      var hseat = era_input_hold + (s * era_input_hold_seat)
+      if peek64(hseat) != 0 {
+        if (peek64(hseat + 8) >> 32) == 2 {
+          lane = true
+        }
+      }
+      s = s + 1
+    }
+    if lane {
+      var cnt = peek64(input_stash_tail) - peek64(input_stash_head)
+      if cnt >= input_stash_depth {
+        return -reason_resource
+      }
+      var tail = peek64(input_stash_tail)
+      poke64(input_stash_cells + ((tail % input_stash_depth) * 8), (12 << 32) | peek64(handoff_caller))
+      poke64(input_stash_tail, tail + 1)
+      return route_input_hold
+    }
     return route_input_event
   }
   if n == 66 {
@@ -991,6 +1067,91 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // own fly — no arguments, no answer the caller waits on
     // meaningfully; the input service's sticky cell does the rest.
     return route_desk_release
+  }
+  if n == 67 {
+    // The desktop era's poll (T18.4-followup): one event of the
+    // caller's own, drained source by source — the exits' ring (the
+    // oldest death whose parent names the caller), then the chord's
+    // cell (the era is the shell; a live panel naming another owner
+    // keeps its chord), then the pointer's ring, then the serial's
+    // byte when the shell's lane holds none of it. Empty across the
+    // four is the park: the route leaves the ecall standing and the
+    // caller on the device world — the input lines' broadcast, the
+    // deaths' own wake and the tick's re-issue all re-run the verb at
+    // its own pc. The liveness cell rides first: while the era polls,
+    // the merged stream's pointer source yields — the moves are the
+    // era's alone, the apps' reads judge nothing of them.
+    poke64(koff + 0x87002db0, 1)
+    var caller = peek64(handoff_caller)
+    var head = peek64(era_exit_ring_head)
+    var tail = peek64(era_exit_ring_tail)
+    var i = head
+    while i != tail {
+      var seat = era_exit_ring + ((i % era_exit_ring_seats) * era_exit_ring_seat)
+      if peek64(seat) == caller {
+        var w = peek64(seat + 8)
+        var j = i
+        while j > head {
+          var dst = era_exit_ring + ((j % era_exit_ring_seats) * era_exit_ring_seat)
+          var src = era_exit_ring + (((j - 1) % era_exit_ring_seats) * era_exit_ring_seat)
+          poke64(dst, peek64(src))
+          poke64(dst + 8, peek64(src + 8))
+          j = j - 1
+        }
+        poke64(era_exit_ring_head, head + 1)
+        return w
+      }
+      i = i + 1
+    }
+    var sc = peek64(era_shortcut_cell)
+    if sc != 0 {
+      var mine = true
+      var panel = peek64(era_panel_cell)
+      if panel != 0 {
+        mine = false
+        var r = 0
+        while r < grant_rows {
+          var row = grant_table + (r * grant_row)
+          if peek64(row) == panel {
+            if peek64(row + 8) == caller {
+              mine = true
+            }
+          }
+          r = r + 1
+        }
+      }
+      if mine {
+        poke64(era_shortcut_cell, 0)
+        return sc
+      }
+    }
+    if peek64(era_pointer_ring_cons) != peek64(era_pointer_ring_prod) {
+      var ev = peek64(era_pointer_ring + ((peek64(era_pointer_ring_cons) % 32) * 8))
+      poke64(era_pointer_ring_cons, peek64(era_pointer_ring_cons) + 1)
+      return ev
+    }
+    var lane = peek64(era_serial_cell) != 0
+    if !lane {
+      var s = 0
+      while s < era_input_hold_seats {
+        var hseat = era_input_hold + (s * era_input_hold_seat)
+        if peek64(hseat) != 0 {
+          if (peek64(hseat + 8) >> 32) == 2 {
+            lane = true
+          }
+        }
+        s = s + 1
+      }
+    }
+    if !lane {
+      if peek64(era_in_cons) != peek64(era_in_prod) {
+        var cons = peek64(era_in_cons)
+        var b = peek8(era_in_ring + (cons % 128)).to_int64()
+        poke64(era_in_cons, cons + 1)
+        return (0x454D << 48) | b
+      }
+    }
+    return route_era_park
   }
   if n == 13 {
     // win_new(w, h) (T8.5): the window buffer's creation — the run the
@@ -1107,11 +1268,22 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // never a constant of its own. The index is the enumeration's
     // shape; an index no device answers is the input service's reason
     // 4 (one pointer is the first answer, not the only shape).
+    //
+    // Answered here, from the pointer driver's own cells: routing the
+    // ask to the input service parks it behind the shell's byte lane
+    // (T18.4's guard — the shell's read waits for its byte for its
+    // life in the desktop era, and a guard's wake re-parks without
+    // ever reaching the receive), and the desktop's own pre-loop ask
+    // would starve inside it — the era never reaching its loop at
+    // all.
     if r0 < 0 {
       return -reason_argument
     }
-    poke64(input_args, r0)
-    return route_input_info
+    if r0 != 0 {
+      return 0 - 4
+    }
+    return (peek64(koff + 0x87002ed0) << 32)
+      | peek64(koff + 0x87002ed8)
   }
   if n == 19 {
     // win_parent(grant, parent) (T8.15, emo-desktop A9.3): the roles'

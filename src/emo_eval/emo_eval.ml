@@ -441,6 +441,8 @@ let global_env () =
     { bound = BuiltinFn "user_replace"; mutable_ = false };
   Frame_tbl.replace env.frame "gate_reply"
     { bound = BuiltinFn "gate_reply"; mutable_ = false };
+  Frame_tbl.replace env.frame "gate_reply_waiting"
+    { bound = BuiltinFn "gate_reply_waiting"; mutable_ = false };
   Frame_tbl.replace env.frame "pid_num"
     { bound = BuiltinFn "pid_num"; mutable_ = false };
   Frame_tbl.replace env.frame "pid_at"
@@ -4375,7 +4377,8 @@ and apply_builtin span name args =
         error span "E4028"
           "`ecall` reaches the machine's gate: only the `riscv64` target \
            admits it, not the interpreter"
-    | ( (( "user_spawn" | "user_replace" | "gate_reply" | "gate_post"
+    | ( (( "user_spawn" | "user_replace" | "gate_reply" | "gate_reply_waiting"
+         | "gate_post"
          | "pid_num" | "pid_at" ) as name),
         _ ) ->
         error span "E4028"

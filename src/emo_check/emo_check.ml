@@ -2080,6 +2080,23 @@ let raw_mem_bindings =
         depth = 0;
         span = Emo_support.Span.zero;
       } );
+    (* gate_reply_waiting (EmoOS T18.4-followup): the reply that
+       requires the wait — the target still parked at its gate-wait ON
+       THE GIVEN VERB takes the answer and the wake; anything else
+       takes the drop, the word unanswered. The input service's serve
+       paths answer through parks whose addressee can be gone or
+       parked on another transaction by the time the answer exists.
+       Same admission rule. *)
+    ( "gate_reply_waiting",
+      {
+        vtype =
+          FuncType
+            ([ ("target", Int64); ("answer", Int64); ("verb", Int64) ],
+            Void );
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
     (* gate_post (EmoOS T8.11): a request word into a service's mailbox
        by its raw pid — the post the shim makes for a gate route, from a
        kernel process: one service telling another by the cell that
@@ -2323,7 +2340,8 @@ let gc_heap_builtin = function
 let raw_mem_builtin = function
   | "peek8" | "poke8" | "peek64" | "poke64" | "peek32" | "poke32"
   | "device_wait" | "device_wake" | "ecall" | "user_spawn" | "user_replace"
-  | "gate_reply" | "gate_post" | "pid_num" | "pid_at" | "sfence" ->
+  | "gate_reply" | "gate_reply_waiting" | "gate_post" | "pid_num"
+  | "pid_at" | "sfence" ->
       true
   | _ -> false
 
