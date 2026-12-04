@@ -2181,6 +2181,89 @@ const server = httpd.serve(origin) -> (req httpd.Request) {
     (fixture "tls-server-key.pem")
     (client_script (fixture "tls-ca.pem"))
 
+(* Two more stands-in, on the stand-in proxy's `read_head`, for a
+   client's timeout: one that reads the request and never answers, one
+   that answers after a slow beat. The stall's connection parks until
+   the client gives up and closes it. `masked` swaps a listener's port
+   for a fixed word — the port is the machine's to pick, the text
+   around it is what a run can pin. *)
+let timeout_stands_in =
+  {|def masked(text String, port_text String) String {
+  const at = text.index_of(port_text)
+  const after = at + port_text.length()
+  return text.substring(0, at) + "PORT" + text.substring(after, text.length() - after)
+}
+
+// The whole request — its head, then the body the head's
+// Content-Length names. A stand-in reads all of it before it parks or
+// answers: a body left unread meets the client's close as a half line,
+// the error `read_head` does not survive.
+def read_request(client TcpConn) Array[String] {
+  const lines = read_head(client, [])
+  const length = head_value(lines, "Content-Length:", 1).trim().to_int64()
+  if length > 0 {
+    const (R.ok, _) = client.read_exactly(length)
+  }
+  return lines
+}
+
+// Takes the request and never answers: the connection parks until the
+// client gives up and closes it.
+def stall_connection(client TcpConn) Int64 {
+  const lines = read_request(client)
+  case client.read_exactly(1) {
+    (R.error, _) then {
+      client.close()
+      return 0
+    }
+    (R.ok, _) then { return stall_connection(client) }
+  }
+}
+
+def stall_loop(listener TcpListener) Int64 {
+  case listener.accept() {
+    (R.error, _) then { return 0 }
+    (R.ok, client) then {
+      do stall_connection(client)
+      return stall_loop(listener)
+    }
+  }
+}
+
+// Answers after a slow beat.
+def slow_connection(client TcpConn) Int64 {
+  const lines = read_request(client)
+  time.sleep(0.6)
+  client.write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nslow")
+  client.close()
+  return 0
+}
+
+def slow_loop(listener TcpListener) Int64 {
+  case listener.accept() {
+    (R.error, _) then { return 0 }
+    (R.ok, client) then {
+      do slow_connection(client)
+      return slow_loop(listener)
+    }
+  }
+}|}
+
+(* A program holding the stand-in proxy's defs and the two timeout
+   stands-in, with the clock the slow one waits on. *)
+let timed_program client_script =
+  Printf.sprintf {|import "http"
+import "net"
+import "time"
+
+%s
+
+%s
+
+%s
+|}
+    stand_in_proxy timeout_stands_in client_script
+
 let stdlib_http_tests =
   [
     tc "an http server and client round-trip on localhost" (fun () ->
@@ -2521,6 +2604,177 @@ case http.with_proxy("socks5://127.0.0.1:1").get("http://127.0.0.1:1/hello") {
           "request failed: http: a client from with_proxy needs a proxy url\n\
            request failed: http: only http:// proxies are supported, got \
            `socks5://127.0.0.1:1`\n"
+          output);
+    tc "a client from with_timeout gives up on its four short calls" (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "client_timeout"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                timed_program
+                  {|const (R.ok, stall_listener) = net.listen("127.0.0.1", 0)
+do stall_loop(stall_listener)
+
+const stall = "http://127.0.0.1:" + stall_listener.port().to_string()
+const port_text = stall_listener.port().to_string()
+// A port nobody listens on: only the proxy can answer.
+const plain = "http://127.0.0.1:1/hello"
+
+case http.with_proxy(stall).with_timeout(0.1).get(plain) {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}
+
+const client = http.with_proxy(stall).with_timeout(0.1)
+
+case client.post(plain, "hello") {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}
+
+case client.put(plain, "put-body") {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}
+
+case client.delete(plain) {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}|}
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "request failed: timed out reading a line from 127.0.0.1:PORT\n\
+           request failed: timed out reading a line from 127.0.0.1:PORT\n\
+           request failed: timed out reading a line from 127.0.0.1:PORT\n\
+           request failed: timed out reading a line from 127.0.0.1:PORT\n"
+          output);
+    tc "with_timeout answers a new client, and a call's own timeout decides"
+      (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "client_timeout_scope"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                timed_program
+                  {|const (R.ok, slow_listener) = net.listen("127.0.0.1", 0)
+do slow_loop(slow_listener)
+const (R.ok, stall_listener) = net.listen("127.0.0.1", 0)
+do stall_loop(stall_listener)
+
+const slow = "http://127.0.0.1:" + slow_listener.port().to_string()
+const slow_port = slow_listener.port().to_string()
+const stall = "http://127.0.0.1:" + stall_listener.port().to_string()
+const stall_port = stall_listener.port().to_string()
+const plain = "http://127.0.0.1:1/hello"
+
+const base = http.with_proxy(slow)
+const quick = base.with_timeout(0.1)
+
+case quick.get(plain) {
+  (R.error, why) then { println("quick get: " + masked(why, slow_port)) }
+  (R.ok, resp)   then { println("quick get: " + resp.status.to_string() + " " + resp.body) }
+}
+
+// The slow proxy answers inside 5.0 and outside 0.1: the call's own
+// argument decides, whatever the client carries.
+case quick.request("GET", plain, [], "", 5.0) {
+  (R.error, why) then { println("quick request 5.0: " + masked(why, slow_port)) }
+  (R.ok, resp)   then { println("quick request 5.0: " + resp.status.to_string() + " " + resp.body) }
+}
+
+case base.get(plain) {
+  (R.error, why) then { println("base get: " + masked(why, slow_port)) }
+  (R.ok, resp)   then { println("base get: " + resp.status.to_string() + " " + resp.body) }
+}
+
+// 60.0 on the client, 0.1 on the call, against the stall: the call's
+// 0.1 ends it.
+case http.with_proxy(stall).with_timeout(60.0).request("GET", plain, [], "", 0.1) {
+  (R.error, why) then { println("patient request 0.1: " + masked(why, stall_port)) }
+  (R.ok, resp)   then { println("patient request 0.1: unexpected ok") }
+}|}
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "quick get: timed out reading a line from 127.0.0.1:PORT\n\
+           quick request 5.0: 200 slow\n\
+           base get: 200 slow\n\
+           patient request 0.1: timed out reading a line from 127.0.0.1:PORT\n"
           output);
     tc "the http_roundtrip example runs through the committed lockfile"
       (fun () ->

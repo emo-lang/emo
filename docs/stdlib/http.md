@@ -131,13 +131,14 @@ argument, and each takes `request_via`'s route — no environment lookup:
 
 ```emo
 class Client {
-  // fields: proxy String
+  // fields: proxy String, timeout Float64
   def get(url String) (R, HttpResponse)
   def post(url String, body String) (R, HttpResponse)
   def put(url String, body String) (R, HttpResponse)
   def delete(url String) (R, HttpResponse)
   def request(method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse)
   def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
+  def with_timeout(seconds Float64) Client
 }
 ```
 
@@ -148,6 +149,26 @@ one difference: `request_via("")` is a direct connection, but a client
 from `with_proxy` stated a proxy, so the empty string is the error tuple
 (`http: a client from with_proxy needs a proxy url`) instead of a request
 sent where the caller never pointed it.
+
+The four short calls carry no timeout argument of their own;
+`with_timeout` states one for them, in seconds as `Float64` — the unit
+`net`'s timeouts and `time`'s timing family take:
+
+```emo
+const client = http.with_proxy("http://localhost:7892").with_timeout(1.0)
+
+case client.get("https://example.com/") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status) }
+}
+```
+
+`with_timeout` answers a new client and leaves this one as it is — the
+`with_*` shape `net`'s and `httpd`'s options take. A client straight
+from `with_proxy` carries `0.0`, the verb helpers' own default, so its
+short calls wait indefinitely. `request` and `request_with` name
+their timeout per call, and there the argument decides, whatever the
+client carries.
 
 ## Limitations
 

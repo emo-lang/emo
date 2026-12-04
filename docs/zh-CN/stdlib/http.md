@@ -89,17 +89,31 @@ case client.post("https://example.com/submit", "hello") {
 
 ```emo
 class Client {
-  // 字段:proxy String
+  // 字段:proxy String, timeout Float64
   def get(url String) (R, HttpResponse)
   def post(url String, body String) (R, HttpResponse)
   def put(url String, body String) (R, HttpResponse)
   def delete(url String) (R, HttpResponse)
   def request(method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse)
   def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
+  def with_timeout(seconds Float64) Client
 }
 ```
 
 代理 url 遵循上面的规则——`http://host:port`，`https://` URL 经 `CONNECT` 隧道——`request_via` 会拒绝的代理 url，这里每次请求都以错误元组返回同一条原因。`""` 是唯一的区别:`request_via("")` 是直连，而 `with_proxy` 建立的客户端已经声明了代理，所以空字符串是错误元组(`http: a client from with_proxy needs a proxy url`)，而不是把请求发到调用者从未指向的地方。
+
+四个短调用自己不带超时参数;`with_timeout` 替它们把超时写一次，单位是秒、类型是 `Float64`——与 `net` 的超时和 `time` 的定时家族一致：
+
+```emo
+const client = http.with_proxy("http://localhost:7892").with_timeout(1.0)
+
+case client.get("https://example.com/") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status) }
+}
+```
+
+`with_timeout` 回答一个新客户端，原客户端保持不变——`net` 与 `httpd` 的选项所取的 `with_*` 形状。直接来自 `with_proxy` 的客户端携带 `0.0`，即动词助手自己的默认值，所以它的短调用无限等待。`request` 与 `request_with` 每次调用各自给出超时，在那里由该参数决定，与客户端携带的值无关。
 
 ## 限制
 

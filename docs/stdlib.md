@@ -354,7 +354,10 @@ whose `get`, `post`, `put`, `delete`, `request`, and `request_with` are
 the package's calls minus the proxy argument, each on `request_via`'s
 route — `http.with_proxy("http://localhost:7892").get(url)` chains
 straight through. The empty proxy is the error tuple there, never a
-direct connection.
+direct connection. `with_timeout(seconds)` answers a new client whose
+`get`, `post`, `put`, and `delete` run on that budget —
+`http.with_proxy("http://localhost:7892").with_timeout(1.0).get(url)`;
+`request` and `request_with` still name their timeout per call.
 
 The URL must carry an explicit `http://` or `https://` scheme;
 `https` rides `net.tls_connect` — verification on. `request_with`
