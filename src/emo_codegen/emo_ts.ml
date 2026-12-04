@@ -568,7 +568,8 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
         (expr env index) (expr env value)
   | If { cond; then_; else_ } ->
       Printf.sprintf "if (E.truthy(%s)) {\n%s\n} else {\n%s\n}" (expr env cond)
-        (block env then_) (block env else_)
+        (scoped env then_ ~tail:false)
+        (scoped env else_ ~tail:false)
   | Case { scrutinee; branches } -> case env scrutinee branches ~tail
   | Send { target; message } ->
       refuse_browser env "a `<-` message send";
@@ -591,7 +592,7 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
             let bindings =
               String.concat "\n" (pattern_bindings scratch b.Emo_ir.pattern)
             in
-            let body = stmts env b.Emo_ir.body ~tail:false in
+            let body = scoped env b.Emo_ir.body ~tail:false in
             let next = chain rest in
             match b.Emo_ir.guard with
             | Some g ->
@@ -716,8 +717,15 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
       if env.in_loop then "continue;"
       else failwith "ts: `continue` outside a loop"
 
-and block env (xs : Emo_ir.stmt list) : string =
-  match xs with [] -> "" | xs -> stmts env xs ~tail:false
+(* A branch body is a block of its own, the way a loop body is: a `var`
+   declared inside goes out of scope where the block closes, and its ref
+   registration goes with it — a later binding of the same name in the
+   enclosing body is a plain binding, not a read of the closed cell. *)
+and scoped env (xs : Emo_ir.stmt list) ~(tail : bool) : string =
+  let saved = env.refs in
+  let code = stmts env xs ~tail in
+  env.refs <- saved;
+  code
 
 and case env scrutinee (branches : Emo_ir.branch list) ~(tail : bool) : string =
   let s = fresh env in
@@ -732,7 +740,7 @@ and case env scrutinee (branches : Emo_ir.branch list) ~(tail : bool) : string =
         let bindings =
           String.concat "\n" (pattern_bindings s b.Emo_ir.pattern)
         in
-        let body = stmts env b.Emo_ir.body ~tail in
+        let body = scoped env b.Emo_ir.body ~tail in
         let next = chain rest in
         match b.Emo_ir.guard with
         | Some g ->
@@ -1000,6 +1008,10 @@ let emit_program ~(host : host) ~(prelude : string) (program : Emo_ir.program) :
      and the page keeps running, like a native UI loop survives one bad
      event. Node reports it and exits 70, the compiler's external-step
      code. *)
+  (* The entry is a body of its own: the last def's mutable locals are
+     not its locals, so none of their names may reach the entry's
+     emission as a cell. *)
+  env.refs <- [];
   (* The module-level `var`s initialize in declaration order before the
      entry's own top level, mirroring the interpreter: each initializer
      evaluates once, and the cell keeps the value it lands. *)

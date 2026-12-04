@@ -74,9 +74,9 @@ missing.
 | --- | --- | --- | --- |
 | `ocaml` | `equal_value`, `to_string`, `net_raise`; builtins dispatch through `apply_builtin` | four match arms | small |
 | `c` | `emo_eq_dyn`, `emo_to_string_dyn`, `emo_make_exception`, `emo_raise` | four emitter arms; a `type_name` helper for `E3001` messages | small |
-| `typescript` | `deepEq`, `toStr`, `EEmoException`, `throwException` | four `E.builtin` cases; `deepEq` has no `EBox` arm, so `Box` equality is already wrong; uncaught exit is 70, not 1 | small |
-| `beam` | `emo_eq/2`, `emo_to_str/1`, `throw({'emo_raise', ...})` | four builtin arms; a `Box` is a `make_ref`, so `=:=` compares identity, not contents; no `E3010` runner | medium |
-| `wasm` | `deep_eq`, `to_str`, `strcat`, `throw` | builtin arms; message construction in the hand-written WAT builder; `deep_eq` has no `Box` arm; `Map` is unsupported on this target | medium |
+| `typescript` | `deepEq`, `toStr`, `EEmoException`, `throwException` | four `E.builtin` cases; uncaught exit is 70, not 1 (the `deepEq` `EBox` arm landed 2026-12-04) | small |
+| `beam` | `emo_eq/2`, `emo_to_str/1`, `throw({'emo_raise', ...})` | four builtin arms; no `E3010` runner (a `Box` element inside a `List` or `ArrayBuilder` compared by identity until 2026-12-04, when the element walk joined the tuple walk's) | medium |
+| `wasm` | `deep_eq`, `to_str`, `strcat`, `throw` | builtin arms; message construction in the hand-written WAT builder (the `deep_eq` `Box` and `ArrayBuilder` arms landed 2026-12-04) | medium |
 | `riscv64` | `emo_eq_deep`, `emo_to_string`, `emo_string_concat`, `emo_fail` | `Raise` is refused and `Make_exception` is unsupported | fail-fast: medium; full `Raise`: large |
 
 Two observations shape the recommendation:
@@ -102,9 +102,9 @@ Two observations shape the recommendation:
 
 2. **The hard part is not the assertion; it is parity around it.** Exact
    `E3001` messages need a type-name mapping on every backend, and
-   `expect_equal` inherits each target's equality gaps: `Box` on TypeScript,
-   beam, and wasm, and `Map` on beam and wasm (where maps are unsupported
-   outright). Uncaught-exception rendering and exit status also differ today:
+   `expect_equal` inherits each target's equality gaps — `Box` on TypeScript,
+   beam, and wasm until 2026-12-04, and `Map` on beam and wasm at the time of
+   this assessment. Uncaught-exception rendering and exit status also differ today:
    C and OCaml exit 1, TypeScript exits 70, beam surfaces an Erlang crash,
    wasm aborts through the host, and riscv64 prints and powers off (QEMU exits
    0). Implementing assertions would expose these differences, not create
