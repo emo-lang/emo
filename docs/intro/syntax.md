@@ -38,7 +38,7 @@ Emo's syntax favors explicitness: everything is visibly what it is — a call lo
   }
   ```
 
-  The iterable is bound once ahead of the loop, so the expression is evaluated once — never per iteration — and may be any indexable value with a `length()`, an Array in the ordinary case. The loop variable is the element, not the index, and is a fresh read-only `const` on every pass, so assigning to it is a compile error; write an explicit `for` when the index itself is wanted. `break` and `continue` behave as in a `for`, with `continue` running the update step. The compiler's generated index and array bindings are chosen past every name the iterable and body mention, so they never shadow a name the reader wrote.
+  The iterable is bound once ahead of the loop as an `Array`, so the expression is evaluated once — never per iteration — and a non-Array value such as a tuple is a compile error (the interpreter refuses one at the run too). The loop variable is the element, not the index, and is a fresh read-only `const` on every pass, so assigning to it is a compile error; write an explicit `for` when the index itself is wanted. `break` and `continue` behave as in a `for`, with `continue` running the update step. The compiler's generated index and array bindings are chosen past every name the iterable and body mention, so they never shadow a name the reader wrote.
 - **`:raise` is the raise sugar.** The two fixed shapes of raising the built-in exception, without the constructor ceremony — the sugar borrows the `raise` keyword as its name:
 
   ```emo

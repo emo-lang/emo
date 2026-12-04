@@ -1215,11 +1215,12 @@ and parse_chain st =
   match build lines then_body with [ outer ] -> outer | _ -> assert false
 
 (* `:foreach` — the element loop: `:foreach x in xs { ... }` rewrites to a
-   `for` over indices, the iterable bound once ahead of it so the
-   expression never re-runs and the body reads a fresh `const` binding
-   per element. `foreach` and `in` are ordinary identifiers. The hidden
-   names are generated past every identifier the iterable and body
-   already mention, so they cannot shadow a name the reader wrote. *)
+   `for` over indices, the iterable bound once ahead of it as an `Array` so
+   the expression never re-runs, non-Arrays (including tuples) refuse, and
+   the body reads a fresh `const` binding per element. `foreach` and `in`
+   are ordinary identifiers. The hidden names are generated past every
+   identifier the iterable and body already mention, so they cannot shadow
+   a name the reader wrote. *)
 and parse_foreach st colon_tok =
   let element = binding_pattern st in
   let element_name =
@@ -1325,7 +1326,12 @@ and parse_foreach st colon_tok =
                Ast.pattern_span = fresh_span ();
                pattern_desc = Ast.Pattern_binding xs_name;
              };
-           annotation = None;
+           annotation =
+             Some
+               {
+                 Ast.type_span = iterable.Ast.span;
+                 type_desc = Ast.Named_type "Array";
+               };
            init = iterable;
          })
   in

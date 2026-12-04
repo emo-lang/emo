@@ -4697,14 +4697,15 @@ and annotated_type ctx (what : string) (annotation : Ast.type_decl option)
   | None -> init_t
   | Some decl -> (
       let declared = decl_to_type ctx decl in
-      if not (conforms ctx init_t declared) then
+      let ok = conforms ctx init_t declared in
+      if not ok then
         report ctx decl.Ast.type_span "E4004"
           (Printf.sprintf "%s is declared %s, but its initializer is %s" what
              (type_decl_text decl) (to_string init_t));
       match (declared, init_t) with
       | Unknown, _ -> init_t
       | _, Unknown -> declared
-      | _ when bare_container declared -> init_t
+      | _ when bare_container declared -> if ok then init_t else declared
       | _ -> declared)
 
 and check_stmt ctx env (s : Ast.stmt) : env =
@@ -4722,13 +4723,30 @@ and check_stmt ctx env (s : Ast.stmt) : env =
       let t =
         match annotation with
         | None -> t
-        | Some _ ->
-            let what =
-              match pattern.Ast.pattern_desc with
-              | Ast.Pattern_binding name -> "`" ^ name ^ "`"
-              | _ -> "the binding"
-            in
-            annotated_type ctx what annotation t
+        | Some decl -> (
+            match pattern.Ast.pattern_desc with
+            | Ast.Pattern_binding name
+              when pattern.Ast.pattern_span.start >= 0x4000_0000
+                   && String.starts_with ~prefix:"_foreach_" name ->
+                (* The `:foreach` sugar binds its iterable as a bare `Array`
+                   so tuples and other non-Arrays refuse here rather than
+                   riding `.length()` and `[i]` (or skipping indexing when the
+                   loop variable is `_`). Report the sugar by name instead of
+                   leaking the synthetic binding name. *)
+                let declared = decl_to_type ctx decl in
+                let ok = conforms ctx t declared in
+                if not ok then
+                  report ctx decl.Ast.type_span "E4004"
+                    (Printf.sprintf "`:foreach` expects an Array, got %s"
+                       (to_string t));
+                if ok && t <> Unknown then t else declared
+            | _ ->
+                let what =
+                  match pattern.Ast.pattern_desc with
+                  | Ast.Pattern_binding name -> "`" ^ name ^ "`"
+                  | _ -> "the binding"
+                in
+                annotated_type ctx what annotation t)
       in
       (* The shadow refusal: a block binding may not rebind a name the
          same function frame already declares at a shallower depth — the

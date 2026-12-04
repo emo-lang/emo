@@ -146,6 +146,7 @@ false
 | `const (a, b) = (1, 2, 3)` | `` a 2-element tuple pattern cannot match (Int64, Int64, Int64) ``（E4013） | 检查时 |
 | `const one = (5,)` | `` tuples do not take a trailing comma ``（E2004） | 检查时 |
 | `pair.append(3)` | `` NoMethodError: `(Int64, Int64)` has no method `append` ``（E4001） | 检查时 |
+| `:foreach x in pair { ... }` | `` `:foreach` expects an Array, got (Int64, Int64) ``（E4004） | 检查时 |
 
 元组的长度编译器知道，所以越过末尾的下标在检查时抓住——数组则要到运行时。
 

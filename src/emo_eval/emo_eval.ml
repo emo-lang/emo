@@ -5544,13 +5544,28 @@ and compile_stmt d scope ~tail s : scode =
       fun env ->
         count_step ();
         ignore (ce env)
-  | Ast.Binding { mutable_; pattern; init } -> (
+  | Ast.Binding { mutable_; pattern; annotation; init } -> (
       match pattern.Ast.pattern_desc with
-      | Ast.Pattern_binding name ->
+      | Ast.Pattern_binding name -> (
           let cinit = compile_expr d scope init in
-          fun env ->
-            count_step ();
-            define env name ~mutable_ (cinit env)
+          match annotation with
+          | Some { Ast.type_desc = Ast.Named_type "Array"; type_span }
+            when pattern.Ast.pattern_span.start >= 0x4000_0000
+                 && String.starts_with ~prefix:"_foreach_" name ->
+              fun env ->
+                count_step ();
+                let v = cinit env in
+                (match v with
+                | Array _ -> ()
+                | _ ->
+                    error type_span "E3001"
+                      (Printf.sprintf "`:foreach` expects an Array, got %s"
+                         (type_name v)));
+                define env name ~mutable_ v
+          | _ ->
+              fun env ->
+                count_step ();
+                define env name ~mutable_ (cinit env))
       | _ ->
           let cinit = compile_expr d scope init in
           fun env ->
@@ -5992,10 +6007,22 @@ and eval_stmt ?(tail = false) env s =
               ignore (apply not_a_closure span args))
       | _ -> ignore (eval_expr env e))
   | Ast.Expr_stmt e -> ignore (eval_expr env e)
-  | Ast.Binding { mutable_; pattern; init } -> (
+  | Ast.Binding { mutable_; pattern; annotation; init } -> (
       match pattern.Ast.pattern_desc with
       | Ast.Pattern_binding name ->
-          define env name ~mutable_ (eval_expr env init)
+          let v = eval_expr env init in
+          (match annotation with
+          | Some { Ast.type_desc = Ast.Named_type "Array"; type_span }
+            when pattern.Ast.pattern_span.start >= 0x4000_0000
+                 && String.starts_with ~prefix:"_foreach_" name -> (
+              match v with
+              | Array _ -> ()
+              | _ ->
+                  error type_span "E3001"
+                    (Printf.sprintf "`:foreach` expects an Array, got %s"
+                       (type_name v)))
+          | _ -> ());
+          define env name ~mutable_ v
       | _ ->
           (* A destructured binding binds like a one-arm case whose match
              lands in this scope; a value matching nothing is reported as
