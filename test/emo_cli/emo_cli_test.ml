@@ -5839,7 +5839,7 @@ println("ready")
           (contains page_text "app.js");
         Alcotest.(check bool)
           "the page mounts the root" true
-          (contains page_text "#emo-root");
+          (contains page_text "id=\"emo-root\"");
         let text = read_file bundle in
         List.iter
           (fun marker ->
