@@ -1,7 +1,8 @@
 // String's method surface: length, substring, and index_of count UTF-8
-// bytes; split and starts_with match bytes; trim strips only space, tab,
-// newline, carriage return, and form feed; lower folds A–Z alone,
-// upper folds a–z alone; and
+// bytes; split and starts_with match bytes; replace swaps every
+// occurrence of a non-empty needle, left to right; trim strips only
+// space, tab, newline, carriage return, and form feed; lower folds A–Z
+// alone, upper folds a–z alone; and
 // to_int64 accepts an optional leading minus and digits, nothing else.
 // Every target answers byte-for-byte, as the interpreter does.
 //
@@ -29,6 +30,21 @@ println("a,b,,c".split(","))
 println("日本,語".split(","))
 println("abc".starts_with("ab"))
 println("日本語".starts_with("本"))
+
+// replace swaps every occurrence, left to right and never overlapping,
+// and never rescans the replacement; an empty needle is a runtime
+// error, so it stays out of this example.
+println("aXbXc".replace("X", "-"))
+println("日本語日本".replace("日本", "X"))
+println("aaaa".replace("aa", "b"))
+println("abc".replace("zz", "!"))
+println("a,b".replace(",", ""))
+println("ab".replace("ab", "x"))
+println("".replace("a", "b"))
+println("aXbXc".replace("X", "XY"))
+println("aaa".replace("a", "aa"))
+println("😀x😀".replace("x", "y"))
+println(s.replace("×a", "éa"))
 
 // trim strips the five ASCII spaces only: a no-break space, an
 // ideographic space, and a vertical tab stay.
@@ -71,6 +87,15 @@ dyn = dyn.append("ÀBC d")
 println(dyn[0].trim().to_int64())
 println(dyn[1].lower())
 println(dyn[1].index_of("d"))
+println(dyn[1].replace("d", "D"))
+
+// The named form is the same call on every target: the checker reads
+// the names, the runtime binds by position.
+println("a,b".split(sep: ","))
+println("abc".index_of(needle: "b"))
+println("abc".starts_with(prefix: "a"))
+println("abc".substring(start: 1, length: 1))
+println("aXb".replace(needle: "X", replacement: "-"))
 
 // The ordering operators compare byte-wise — code point order, the
 // compare `sort` answers: uppercase before lowercase, a prefix before

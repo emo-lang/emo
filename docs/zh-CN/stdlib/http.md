@@ -23,6 +23,7 @@ http.request(method, url, headers, body, timeout)
 http.request_with(method, url, headers, body, timeout, tls_options)
 http.request_via(proxy, method, url, headers, body, timeout)
 http.request_with_via(proxy, method, url, headers, body, timeout, tls_options)
+http.with_proxy(proxy)                       // 绑定了一个代理的 Client
 ```
 
 `http.request` 的完整签名：
@@ -63,6 +64,56 @@ case http.get("http://127.0.0.1:8901/hello.txt") {
 重定向从不自动跟随：3xx 和其他响应一样原样返回，跟随它(读 `resp.header("location")` 再发下一个请求)是调用者显式、可见的动作。
 
 每个请求开一条连接、交换完即关——客户端永远发送 `Connection: close`，所以没有连接池需要操心。
+
+## 一个代理发多个请求:`http.with_proxy`
+
+`request_via` 每次调用都要写一遍代理。`http.with_proxy` 只写一次，回答一个 `Client`，它的每个请求都走这个代理：
+
+```emo
+import "http"
+
+const client = http.with_proxy("http://localhost:7892")
+
+case client.get("https://example.com/") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status) }
+}
+
+case client.post("https://example.com/submit", "hello") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status) }
+}
+```
+
+调用可以直接串下去，一次性的请求不必先命名客户端:`http.with_proxy("http://localhost:7892").get(url)`。客户端的调用就是包里那六个请求函数去掉开头的 proxy 参数，每个都走 `request_via` 的路线——不查环境变量：
+
+```emo
+class Client {
+  // 字段:proxy String, timeout Float64
+  def get(url String) (R, HttpResponse)
+  def post(url String, body String) (R, HttpResponse)
+  def put(url String, body String) (R, HttpResponse)
+  def delete(url String) (R, HttpResponse)
+  def request(method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse)
+  def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
+  def with_timeout(seconds Float64) Client
+}
+```
+
+代理 url 遵循上面的规则——`http://host:port`，`https://` URL 经 `CONNECT` 隧道——`request_via` 会拒绝的代理 url，这里每次请求都以错误元组返回同一条原因。`""` 是唯一的区别:`request_via("")` 是直连，而 `with_proxy` 建立的客户端已经声明了代理，所以空字符串是错误元组(`http: a client from with_proxy needs a proxy url`)，而不是把请求发到调用者从未指向的地方。
+
+四个短调用自己不带超时参数;`with_timeout` 替它们把超时写一次，单位是秒、类型是 `Float64`——与 `net` 的超时和 `time` 的定时家族一致：
+
+```emo
+const client = http.with_proxy("http://localhost:7892").with_timeout(1.0)
+
+case client.get("https://example.com/") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status) }
+}
+```
+
+`with_timeout` 回答一个新客户端，原客户端保持不变——`net` 与 `httpd` 的选项所取的 `with_*` 形状。直接来自 `with_proxy` 的客户端携带 `0.0`，即动词助手自己的默认值，所以它的短调用无限等待。`request` 与 `request_with` 每次调用各自给出超时，在那里由该参数决定，与客户端携带的值无关。
 
 ## 限制
 

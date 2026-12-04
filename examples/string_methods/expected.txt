@@ -18,6 +18,17 @@ a
 [日本, 語]
 true
 false
+a-b-c
+X語X
+bb
+abc
+ab
+x
+
+aXYbXYc
+aaaaaa
+😀y😀
+ééa⣿
 x y
 1
 7
@@ -41,6 +52,12 @@ ABC
 -15
 Àbc d
 5
+ÀBC D
+[a, b]
+1
+true
+b
+a-b
 true
 true
 true

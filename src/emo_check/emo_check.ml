@@ -2117,8 +2117,7 @@ let raw_mem_bindings =
       {
         vtype =
           FuncType
-            ([ ("target", Int64); ("answer", Int64); ("verb", Int64) ],
-            Void );
+            ([ ("target", Int64); ("answer", Int64); ("verb", Int64) ], Void);
         is_var = false;
         depth = 0;
         span = Emo_support.Span.zero;
@@ -2366,8 +2365,8 @@ let gc_heap_builtin = function
 let raw_mem_builtin = function
   | "peek8" | "poke8" | "peek64" | "poke64" | "peek32" | "poke32"
   | "device_wait" | "device_wake" | "ecall" | "user_spawn" | "user_replace"
-  | "gate_reply" | "gate_reply_waiting" | "gate_post" | "pid_num"
-  | "pid_at" | "sfence" ->
+  | "gate_reply" | "gate_reply_waiting" | "gate_post" | "pid_num" | "pid_at"
+  | "sfence" ->
       true
   | _ -> false
 
@@ -3988,7 +3987,11 @@ and check_method_call ctx env span recv mname args : t =
       | String, "chars" -> builtin0 (ArrayType Char)
       | String, "substring" -> (
           match arg_values with
-          | [ (None, Int64); (None, Int64) ] -> String
+          | [ (Some "start", Int64); (Some "length", Int64) ]
+          | [ (Some "start", Int64); (None, Int64) ]
+          | [ (None, Int64); (Some "length", Int64) ]
+          | [ (None, Int64); (None, Int64) ] ->
+              String
           | [ _; _ ] ->
               report ctx span "E4004"
                 "`substring` expects (start Int64, length Int64)";
@@ -4034,6 +4037,22 @@ and check_method_call ctx env span recv mname args : t =
                 (Printf.sprintf "`starts_with` expects 1 argument, got %d"
                    (List.length arg_values));
               Bool)
+      | String, "replace" -> (
+          match arg_values with
+          | [ (Some "needle", String); (Some "replacement", String) ]
+          | [ (Some "needle", String); (None, String) ]
+          | [ (None, String); (Some "replacement", String) ]
+          | [ (None, String); (None, String) ] ->
+              String
+          | [ _; _ ] ->
+              report ctx span "E4004"
+                "`replace` expects (needle String, replacement String)";
+              String
+          | _ ->
+              report ctx span "E4009"
+                (Printf.sprintf "`replace` expects 2 arguments, got %d"
+                   (List.length arg_values));
+              String)
       | String, "to_int64" -> builtin0 Int64
       | ArrayType elem, "append" -> (
           match arg_values with

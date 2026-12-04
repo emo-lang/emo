@@ -1902,6 +1902,14 @@ const E: any = {
           throw new Error("`split` expects a non-empty String separator");
         return new EArray(recv.split(sep));
       }
+      // Every occurrence swapped, left to right — the split rule
+      // rejoined with the replacement.
+      if (name === "replace") {
+        const needle = args[0] as string;
+        if (needle === "")
+          throw new Error("the needle must not be empty");
+        return recv.split(needle).join(args[1] as string);
+      }
       if (name === "trim") return asciiTrim(recv);
       if (name === "lower") return asciiLower(recv);
       if (name === "upper") return asciiUpper(recv);

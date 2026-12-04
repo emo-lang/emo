@@ -1366,8 +1366,8 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
           emit_typed_call env d func conv args;
           pool_result env e.Emo_ir.ety
       | None ->
-          emit_dynamic_call env d args ~from:0
-            ~invoke:(fun _area -> put env "    call %s\n" (func_label func));
+          emit_dynamic_call env d args ~from:0 ~invoke:(fun _area ->
+              put env "    call %s\n" (func_label func));
           pool_result env e.Emo_ir.ety;
           (* a dynamic callee answers the tagged word; a raw numeric
              consumer reads the payload *)
@@ -1376,8 +1376,7 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       let fslot = temp_offset env d in
       emit_expr env (d + 1) f;
       put env "    sd a0, %d(sp)\n" fslot;
-      emit_dynamic_call env (d + 1) args ~from:0
-        ~invoke:(fun area ->
+      emit_dynamic_call env (d + 1) args ~from:0 ~invoke:(fun area ->
           put env "    ld t0, %d(sp)\n" (fslot + area);
           put env "    andi t0, t0, -32\n";
           put env "    ld t2, 8(t0)\n";
@@ -2177,7 +2176,7 @@ and emit_dynamic_call env d ~(from : int) (args : Emo_ir.expr list)
       put env "    sd a0, %d(sp)\n" spill)
     args;
   let stack = if n > regs then n - regs else 0 in
-  let area = (8 * stack + 15) / 16 * 16 in
+  let area = ((8 * stack) + 15) / 16 * 16 in
   List.iteri
     (fun i _ ->
       if i < regs then
@@ -3248,6 +3247,18 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               put env "    ld a0, %d(sp)\n" self_slot;
               call_runtime env "emo_string_index_of";
               if boxed then box_result env "emo_box_i64"
+          | "replace", [ needle; replacement ] ->
+              let self_slot = temp_offset env d in
+              let needle_slot = temp_offset env (d + 1) in
+              emit_expr env (d + 1) self_;
+              put env "    sd a0, %d(sp)\n" self_slot;
+              emit_expr env (d + 1) needle;
+              put env "    sd a0, %d(sp)\n" needle_slot;
+              emit_expr env (d + 2) replacement;
+              put env "    mv a2, a0\n";
+              put env "    ld a1, %d(sp)\n" needle_slot;
+              put env "    ld a0, %d(sp)\n" self_slot;
+              call_runtime env "emo_string_replace"
           | "to_bytes", [] ->
               (* the raw reinterpretation: the same bytes as a fresh
                  Bytes block (T8.24); the answer is a tagged word both
@@ -5129,8 +5140,7 @@ let emit_ctor env (c : Emo_ir.class_) (info : class_info) : unit =
   sp_frame_adjust env ~module_buf:true ~up:false f.size;
   gput env "    sd ra, 0(sp)\n";
   List.iteri
-    (fun i _ ->
-      if i < 8 then gput env "    sd a%d, %d(sp)\n" i (8 + (8 * i)))
+    (fun i _ -> if i < 8 then gput env "    sd a%d, %d(sp)\n" i (8 + (8 * i)))
     real_params;
   (* the stack-passed params (the ones past a7) ride the caller's area
      at 0(sp) at entry; the frame's own allocation has moved them to
@@ -7965,6 +7975,121 @@ emo_string_index_of:
     ret
 .Lio_none:
     li a0, -1
+    ret
+
+# emo_string_replace: a0 = a String, a1 = the needle, a2 = the
+# replacement (Strings); a0 = a fresh String with every occurrence of
+# the needle swapped for the replacement — left to right, never
+# overlapping, the replacement never rescanned. An empty needle is the
+# interpreter's E3007 — a named failure here. One pass counts the hits,
+# then the answer is allocated whole and a second pass copies into it.
+    .globl emo_string_replace
+emo_string_replace:
+    addi sp, sp, -48
+    sd ra, 0(sp)
+    sd s0, 8(sp)
+    sd s1, 16(sp)
+    sd s2, 24(sp)
+    andi s0, a0, -32
+    andi s1, a1, -32
+    andi s2, a2, -32
+    ld t0, 8(s0)              # the receiver's byte count
+    ld t1, 8(s1)              # the needle's
+    ld t2, 8(s2)              # the replacement's
+    bnez t1, .Lsr_scan
+    la a0, msg_needle_empty
+    la a1, msg_needle_empty_end
+    call emo_fail
+.Lsr_scan:
+    # t3 = the cursor, t4 = the hits, t5 = cursor + nlen, t6 = the
+    # needle's index
+    li t3, 0
+    li t4, 0
+.Lsr_outer:
+    add t5, t3, t1
+    bgt t5, t0, .Lsr_sized
+    li t6, 0
+.Lsr_cmp:
+    beq t6, t1, .Lsr_hit
+    addi a3, s0, 16
+    add a3, a3, t3
+    add a3, a3, t6
+    addi a4, s1, 16
+    add a4, a4, t6
+    lbu a3, 0(a3)
+    lbu a4, 0(a4)
+    bne a3, a4, .Lsr_next
+    addi t6, t6, 1
+    j .Lsr_cmp
+.Lsr_hit:
+    addi t4, t4, 1
+    add t3, t3, t1            # the scan resumes past the match
+    j .Lsr_outer
+.Lsr_next:
+    addi t3, t3, 1
+    j .Lsr_outer
+.Lsr_sized:
+    # the answer's length: total + hits * (wlen - nlen); the total rides
+    # the stack across the allocation
+    sub t2, t2, t1
+    mul t4, t4, t2
+    add t4, t4, t0
+    sd t0, 32(sp)
+    mv a0, t4
+    call emo_alloc_string
+    andi t5, a0, -32
+    addi t5, t5, 16           # the answer's byte cursor
+    ld t1, 8(s1)              # nlen
+    ld t2, 8(s2)              # wlen
+    ld t0, 32(sp)             # total
+    li t3, 0                  # the cursor
+.Lsr_copy_outer:
+    beq t3, t0, .Lsr_done
+    # a needle longer than what is left cannot match
+    add t6, t3, t1
+    bgt t6, t0, .Lsr_byte
+    li t6, 0
+.Lsr_copy_cmp:
+    beq t6, t1, .Lsr_copy_hit
+    addi a3, s0, 16
+    add a3, a3, t3
+    add a3, a3, t6
+    addi a4, s1, 16
+    add a4, a4, t6
+    lbu a3, 0(a3)
+    lbu a4, 0(a4)
+    bne a3, a4, .Lsr_byte
+    addi t6, t6, 1
+    j .Lsr_copy_cmp
+.Lsr_copy_hit:
+    # the replacement, then the scan resumes past the match
+    li t6, 0
+.Lsr_put:
+    beq t6, t2, .Lsr_put_done
+    addi a3, s2, 16
+    add a3, a3, t6
+    lbu a3, 0(a3)
+    sb a3, 0(t5)
+    addi t5, t5, 1
+    addi t6, t6, 1
+    j .Lsr_put
+.Lsr_put_done:
+    add t3, t3, t1
+    j .Lsr_copy_outer
+.Lsr_byte:
+    addi a3, s0, 16
+    add a3, a3, t3
+    lbu a3, 0(a3)
+    sb a3, 0(t5)
+    addi t5, t5, 1
+    addi t3, t3, 1
+    j .Lsr_copy_outer
+.Lsr_done:
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    addi sp, sp, 48
     ret
 
 # ---- Arrays ----
@@ -10949,6 +11074,9 @@ msg_byte_range_end:
 msg_substring_range:
     .ascii "`substring` needs a range inside the String"
 msg_substring_range_end:
+msg_needle_empty:
+    .ascii "the needle must not be empty"
+msg_needle_empty_end:
 msg_bytes_range:
     .ascii "the byte range is outside the Bytes"
 msg_bytes_range_end:

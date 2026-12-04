@@ -163,7 +163,8 @@ def discount(cart Cart) Int64 {
 ## 进程
 
 - **`do`** 从一次调用启动进程，并给出新进程的 pid;调用自身的结果被
-  丢弃。它的操作数必须是调用：`const worker = do work(item)`。
+  丢弃。它的操作数必须是调用，调的是 def 或方法：
+  `const worker = do work(item)`、`do conn.serve()`。
 - **`receive`** 接受与 `case` 相同的分支，扫描邮箱，取第一条匹配任一
   分支的消息。不匹配的消息留在队列里，什么都不匹配时进程阻塞。
 

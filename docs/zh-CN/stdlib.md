@@ -221,7 +221,7 @@ socket.close()                   // (R, UdpSocket)
 socket.set_timeout(seconds)
 ```
 
-EOF 绝不是静默的部分结果：对端提前关闭时 `read_exactly` 以 reason 失败，行中途中闭是错误元组，`read_all` 是唯一把 EOF 当作正常读完的读取。Unix 域监听器没有端口——对它调 `port()` 是错误。
+EOF 绝不是静默的部分结果：对端提前关闭时 `read_exactly` 以 reason 失败，行中途中闭是错误元组，`read_all` 是唯一把 EOF 当作正常读完的读取。这样失败的读取，字节随错误一起离去——半行或短缺部分已到的字节，不会留给下一次读取。Unix 域监听器没有端口——对它调 `port()` 是错误。
 
 目标：`["ocaml", "c", "typescript"]`。在 `c` 上本包覆盖 TCP 与 TLS;UDP、Unix 域套接字与 `net.resolve` 在 `c` 上运行时被拒绝。参考：[`docs/zh-CN/stdlib/net.md`](stdlib/net.md) · 示例：`examples/tcp_echo`。
 
@@ -238,9 +238,12 @@ def request(method String, url String, headers Array[(String, String)], body Str
 def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
 def request_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse)
 def request_with_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
+def with_proxy(proxy String) Client
 ```
 
 `timeout` 是整个请求的一份预算。代理从 `https_proxy` / `http_proxy` / `all_proxy` 读取，并遵守 `no_proxy`;`request_via` 显式指定代理(`""` 强制直连)。chunked 响应会被解码，靠关闭定界的正文读到关闭为止。
+
+`http.with_proxy(proxy)` 只声明一次代理，回答一个 `Client`，它的 `get`、`post`、`put`、`delete`、`request`、`request_with` 就是包里那几个调用去掉 proxy 参数，每个都走 `request_via` 的路线——`http.with_proxy("http://localhost:7892").get(url)` 可以直接串下去。空代理在这里是错误元组，绝不直连。客户端上的 `with_timeout(seconds)` 回答一个新客户端，它的 `get`、`post`、`put`、`delete` 都按这份预算运行——`http.with_proxy("http://localhost:7892").with_timeout(1.0).get(url)`;`request` 与 `request_with` 仍逐次调用自带超时。
 
 URL 必须带显式的 `http://` 或 `https://` scheme;`https` 走 `net.tls_connect`——证书验证开启。`request_with` 把逐连接 TLS 策略(`net.tls_client_options()`)传给 `net.tls_connect_with`：私有信任库、客户端证书，或校验名覆盖。响应：
 

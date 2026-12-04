@@ -2062,6 +2062,208 @@ println("root done")|}
              "runnable-exit"));
   ]
 
+(* A stand-in HTTP proxy in Emo for the client's proxy route: a plain
+   http request is answered with what the proxy saw, and a CONNECT
+   request opens a tunnel relayed both ways. *)
+let stand_in_proxy =
+  {|// One direction of a tunnel: every byte from `from` to `to`, until
+// the peer closes `from`. Each connection is closed by the process
+// parked reading it — closing it from the other direction would pull
+// the socket out from under that reader.
+def relay(from TcpConn, to TcpConn) Int64 {
+  case from.read_exactly(1) {
+    (R.error, _) then {
+      from.close()
+      return 0
+    }
+    (R.ok, byte) then {
+      case to.write(byte) {
+        (R.error, _) then {
+          from.close()
+          return 0
+        }
+        (R.ok, _) then { return relay(from, to) }
+      }
+    }
+  }
+}
+
+// The request head: its lines up to the blank one.
+def read_head(conn TcpConn, acc Array[String]) Array[String] {
+  const (R.ok, line) = conn.read_line()
+  if line == "" {
+    return acc
+  }
+  return read_head(conn, acc.append(line))
+}
+
+// A header line's value among the head's lines — "" when absent.
+def head_value(lines Array[String], name String, i Int64) String {
+  if i >= lines.length() {
+    return ""
+  }
+  const line = lines[i]
+  if line.starts_with(name) {
+    return line.substring(name.length(), line.length() - name.length())
+  }
+  return head_value(lines, name, i + 1)
+}
+
+// One proxied connection: a plain http request carries its absolute
+// target to the proxy, which answers with what it saw; a CONNECT
+// request opens the tunnel and relays both ways.
+def proxy_connection(client TcpConn) Int64 {
+  const lines = read_head(client, [])
+  const parts = lines[0].split(" ")
+  if parts[0] == "CONNECT" {
+    const authority = parts[1]
+    const colon = authority.index_of(":")
+    const host = authority.substring(0, colon)
+    const port = authority.substring(colon + 1, authority.length() - colon - 1).to_int64()
+    case net.connect(host, port, 5.0) {
+      (R.error, _) then {
+        client.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+        client.close()
+        return 0
+      }
+      (R.ok, target) then {
+        client.write("HTTP/1.1 200 Connection established\r\n\r\n")
+        do relay(client, target)
+        return relay(target, client)
+      }
+    }
+  }
+  var body = ""
+  const length = head_value(lines, "Content-Length:", 1).trim().to_int64()
+  if length > 0 {
+    const (R.ok, read) = client.read_exactly(length)
+    body = read
+  }
+  const seen = "proxied " + parts[0] + " " + parts[1] + " | host=" + head_value(lines, "Host:", 1).trim() + " | body=" + body
+  client.write("HTTP/1.1 200 OK\r\nContent-Length: " + seen.length().to_string() + "\r\nConnection: close\r\n\r\n" + seen)
+  client.close()
+  return 0
+}
+
+def proxy_loop(listener TcpListener) Int64 {
+  case listener.accept() {
+    (R.error, _) then { return 0 }
+    (R.ok, client) then {
+      do proxy_connection(client)
+      return proxy_loop(listener)
+    }
+  }
+}|}
+
+(* A program holding the stand-in proxy's defs and a TLS origin behind
+   it, followed by the client script — which is handed the CA the
+   origin's certificate chains to. *)
+let proxied_program client_script =
+  let fixtures = from_original_cwd "../../test/emo_sched/fixtures" in
+  let fixture name = Filename.concat fixtures name in
+  Printf.sprintf
+    {|import "httpd"
+import "http"
+import "net"
+
+%s
+
+const (R.ok, origin) = net.listen_tls("127.0.0.1", 0, "%s", "%s")
+
+const server = httpd.serve(origin) -> (req httpd.Request) {
+  return httpd.response(200, [], "origin saw " + req.method + " " + req.body)
+}
+
+%s
+|}
+    stand_in_proxy
+    (fixture "tls-server-cert.pem")
+    (fixture "tls-server-key.pem")
+    (client_script (fixture "tls-ca.pem"))
+
+(* Two more stands-in, on the stand-in proxy's `read_head`, for a
+   client's timeout: one that reads the request and never answers, one
+   that answers after a slow beat. The stall's connection parks until
+   the client gives up and closes it. `masked` swaps a listener's port
+   for a fixed word — the port is the machine's to pick, the text
+   around it is what a run can pin. *)
+let timeout_stands_in =
+  {|def masked(text String, port_text String) String {
+  const at = text.index_of(port_text)
+  const after = at + port_text.length()
+  return text.substring(0, at) + "PORT" + text.substring(after, text.length() - after)
+}
+
+// The whole request — its head, then the body the head's
+// Content-Length names. A stand-in reads all of it before it parks or
+// answers: a body left unread meets the client's close as a half line,
+// the error `read_head` does not survive.
+def read_request(client TcpConn) Array[String] {
+  const lines = read_head(client, [])
+  const length = head_value(lines, "Content-Length:", 1).trim().to_int64()
+  if length > 0 {
+    const (R.ok, _) = client.read_exactly(length)
+  }
+  return lines
+}
+
+// Takes the request and never answers: the connection parks until the
+// client gives up and closes it.
+def stall_connection(client TcpConn) Int64 {
+  const lines = read_request(client)
+  case client.read_exactly(1) {
+    (R.error, _) then {
+      client.close()
+      return 0
+    }
+    (R.ok, _) then { return stall_connection(client) }
+  }
+}
+
+def stall_loop(listener TcpListener) Int64 {
+  case listener.accept() {
+    (R.error, _) then { return 0 }
+    (R.ok, client) then {
+      do stall_connection(client)
+      return stall_loop(listener)
+    }
+  }
+}
+
+// Answers after a slow beat.
+def slow_connection(client TcpConn) Int64 {
+  const lines = read_request(client)
+  time.sleep(0.6)
+  client.write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nslow")
+  client.close()
+  return 0
+}
+
+def slow_loop(listener TcpListener) Int64 {
+  case listener.accept() {
+    (R.error, _) then { return 0 }
+    (R.ok, client) then {
+      do slow_connection(client)
+      return slow_loop(listener)
+    }
+  }
+}|}
+
+(* A program holding the stand-in proxy's defs and the two timeout
+   stands-in, with the clock the slow one waits on. *)
+let timed_program client_script =
+  Printf.sprintf {|import "http"
+import "net"
+import "time"
+
+%s
+
+%s
+
+%s
+|}
+    stand_in_proxy timeout_stands_in client_script
+
 let stdlib_http_tests =
   [
     tc "an http server and client round-trip on localhost" (fun () ->
@@ -2196,6 +2398,384 @@ case http.request_with("GET", "https://localhost:" + listener.port().to_string()
                           ds)))
         in
         Alcotest.(check string) "output" "hello over https\n200\n" output);
+    tc "a client from with_proxy sends plain http through the proxy" (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "proxied_plain"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "httpd" = "0.1.0"
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                proxied_program (fun _ca ->
+                    {|const (R.ok, proxy_listener) = net.listen("127.0.0.1", 0)
+do proxy_loop(proxy_listener)
+
+const proxy = "http://127.0.0.1:" + proxy_listener.port().to_string()
+// A port nobody listens on: only the proxy can answer.
+const plain = "http://127.0.0.1:1/hello"
+
+case http.with_proxy(proxy).get(plain) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+}
+
+const client = http.with_proxy(proxy)
+
+case client.post(plain, "hello") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+}
+
+case client.put(plain, "put-body") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+}
+
+case client.delete(plain) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+}
+
+case client.request("PATCH", plain, [], "patch-body", 5.0) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+|})
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "200 proxied GET http://127.0.0.1:1/hello | host=127.0.0.1:1 | body=\n\
+           200 proxied POST http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=hello\n\
+           200 proxied PUT http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=put-body\n\
+           200 proxied DELETE http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=\n\
+           200 proxied PATCH http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=patch-body\n"
+          output);
+    tc "a client from with_proxy tunnels https through the proxy" (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "proxied_tls"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "httpd" = "0.1.0"
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                proxied_program (fun ca ->
+                    Printf.sprintf
+                      {|const (R.ok, proxy_listener) = net.listen("127.0.0.1", 0)
+do proxy_loop(proxy_listener)
+
+const client = http.with_proxy("http://127.0.0.1:" + proxy_listener.port().to_string())
+const tls = net.tls_client_options().with_ca_file("%s")
+
+case client.request_with("POST", "https://localhost:" + origin.port().to_string() + "/hello", [], "over tls", 5.0, tls) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+}|}
+                      ca) );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string) "output" "200 origin saw POST over tls\n" output);
+    tc "a client from with_proxy refuses an empty proxy" (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "proxied_refused"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "httpd" = "0.1.0"
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                proxied_program (fun _ca ->
+                    {|case http.with_proxy("").get("http://127.0.0.1:1/hello") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println("unexpected ok") }
+}
+
+case http.with_proxy("socks5://127.0.0.1:1").get("http://127.0.0.1:1/hello") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println("unexpected ok") }
+|})
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "request failed: http: a client from with_proxy needs a proxy url\n\
+           request failed: http: only http:// proxies are supported, got \
+           `socks5://127.0.0.1:1`\n"
+          output);
+    tc "a client from with_timeout gives up on its four short calls" (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "client_timeout"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                timed_program
+                  {|const (R.ok, stall_listener) = net.listen("127.0.0.1", 0)
+do stall_loop(stall_listener)
+
+const stall = "http://127.0.0.1:" + stall_listener.port().to_string()
+const port_text = stall_listener.port().to_string()
+// A port nobody listens on: only the proxy can answer.
+const plain = "http://127.0.0.1:1/hello"
+
+case http.with_proxy(stall).with_timeout(0.1).get(plain) {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}
+
+const client = http.with_proxy(stall).with_timeout(0.1)
+
+case client.post(plain, "hello") {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}
+
+case client.put(plain, "put-body") {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}
+
+case client.delete(plain) {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}|}
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "request failed: timed out reading a line from 127.0.0.1:PORT\n\
+           request failed: timed out reading a line from 127.0.0.1:PORT\n\
+           request failed: timed out reading a line from 127.0.0.1:PORT\n\
+           request failed: timed out reading a line from 127.0.0.1:PORT\n"
+          output);
+    tc "with_timeout answers a new client, and a call's own timeout decides"
+      (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "client_timeout_scope"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                timed_program
+                  {|const (R.ok, slow_listener) = net.listen("127.0.0.1", 0)
+do slow_loop(slow_listener)
+const (R.ok, stall_listener) = net.listen("127.0.0.1", 0)
+do stall_loop(stall_listener)
+
+const slow = "http://127.0.0.1:" + slow_listener.port().to_string()
+const slow_port = slow_listener.port().to_string()
+const stall = "http://127.0.0.1:" + stall_listener.port().to_string()
+const stall_port = stall_listener.port().to_string()
+const plain = "http://127.0.0.1:1/hello"
+
+const base = http.with_proxy(slow)
+const quick = base.with_timeout(0.1)
+
+case quick.get(plain) {
+  (R.error, why) then { println("quick get: " + masked(why, slow_port)) }
+  (R.ok, resp)   then { println("quick get: " + resp.status.to_string() + " " + resp.body) }
+}
+
+// The slow proxy answers inside 5.0 and outside 0.1: the call's own
+// argument decides, whatever the client carries.
+case quick.request("GET", plain, [], "", 5.0) {
+  (R.error, why) then { println("quick request 5.0: " + masked(why, slow_port)) }
+  (R.ok, resp)   then { println("quick request 5.0: " + resp.status.to_string() + " " + resp.body) }
+}
+
+case base.get(plain) {
+  (R.error, why) then { println("base get: " + masked(why, slow_port)) }
+  (R.ok, resp)   then { println("base get: " + resp.status.to_string() + " " + resp.body) }
+}
+
+// 60.0 on the client, 0.1 on the call, against the stall: the call's
+// 0.1 ends it.
+case http.with_proxy(stall).with_timeout(60.0).request("GET", plain, [], "", 0.1) {
+  (R.error, why) then { println("patient request 0.1: " + masked(why, stall_port)) }
+  (R.ok, resp)   then { println("patient request 0.1: unexpected ok") }
+}|}
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "quick get: timed out reading a line from 127.0.0.1:PORT\n\
+           quick request 5.0: 200 slow\n\
+           base get: 200 slow\n\
+           patient request 0.1: timed out reading a line from 127.0.0.1:PORT\n"
+          output);
     tc "the http_roundtrip example runs through the committed lockfile"
       (fun () ->
         use_workspace_registry () |> ignore;
@@ -4123,6 +4703,216 @@ let bootstrap_example ?(target = "ocaml") root name entry =
     (name ^ ": binary matches interpreter")
     interpreted compiled
 
+(* A socket's reason names the peer's port, which the machine picks per
+   run: the digits after the address give way to a fixed word. *)
+let mask_ports text =
+  let marker = "127.0.0.1:" in
+  let m = String.length marker and n = String.length text in
+  let b = Buffer.create n in
+  let i = ref 0 in
+  while !i < n do
+    if !i + m <= n && String.sub text !i m = marker then (
+      Buffer.add_string b "127.0.0.1:PORT";
+      i := !i + m;
+      while !i < n && text.[!i] >= '0' && text.[!i] <= '9' do
+        incr i
+      done)
+    else (
+      Buffer.add_char b text.[!i];
+      incr i)
+  done;
+  Buffer.contents b
+
+(* One program run by the interpreter; its output, the ports masked. *)
+let run_interpreted entry =
+  let output =
+    capture_output (fun () ->
+        match
+          Emo_project.run_entry ~entry_file:entry ~check:true
+            ~sched:Emo_project.Own ()
+        with
+        | _project -> ()
+        | exception Emo_project.Static_errors ds ->
+            Alcotest.fail
+              (String.concat "\n"
+                 (List.map
+                    (fun d ->
+                      Printf.sprintf "%s at %s: %s"
+                        (match d.Emo_support.Diagnostic.code with
+                        | Some c -> c
+                        | None -> "?")
+                        (Emo_support.Span.to_string
+                           d.Emo_support.Diagnostic.span)
+                        d.Emo_support.Diagnostic.message)
+                    ds)))
+  in
+  mask_ports output
+
+(* One program, one expected output, two legs: the interpreter, and one
+   compiled leg — the ocaml target's binary, or the typescript target
+   under Node. [artifact] names the compiled output. *)
+let two_legs name ~target ~artifact ~package ~program ~expected =
+  let project () =
+    use_workspace_registry () |> ignore;
+    with_project [ ("package.emo", package); ("main.emo", program) ] "main.emo"
+  in
+  let check output =
+    Alcotest.(check string) "output" expected (mask_ports output)
+  in
+  let compiled_leg =
+    if target = "typescript" then "typescript" else "the " ^ target ^ " target"
+  in
+  [
+    tc (name ^ " on the interpreter") (fun () ->
+        let entry = project () in
+        check (run_interpreted entry));
+    tc
+      (name ^ " on " ^ compiled_leg)
+      (fun () ->
+        let entry = project () in
+        let dir = Filename.dirname entry in
+        let output =
+          if target = "typescript" then (
+            let out = Filename.concat dir artifact in
+            let build =
+              Printf.sprintf
+                "exec 2>&1; %s build main.emo --target typescript -o %s"
+                (Filename.quote (emo_exe_path ()))
+                (Filename.quote out)
+            in
+            let build_out, _, _ = Emo_test_support.run_cmd build in
+            if not (Sys.file_exists (out ^ ".ts")) then
+              Alcotest.fail ("build failed: " ^ build_out);
+            let compiled, _, _ =
+              Emo_test_support.run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
+            in
+            compiled)
+          else
+            let status, build_out, bin =
+              build_example ~target dir "main.emo" artifact
+            in
+            (match status with
+            | Unix.WEXITED 0 -> ()
+            | _ -> Alcotest.fail ("build failed: " ^ build_out));
+            let compiled, _, _ = Emo_test_support.run_cmd bin in
+            compiled
+        in
+        check output);
+  ]
+
+(* Another process closes a TcpConn while one is parked reading it: the
+   reader answers the error tuple. The standalone runtime's select loop
+   had no sweep for the closed fd, and the whole program died with
+   `Unix.Unix_error(EBADF, "select", "")` instead. *)
+let close_under_reader_tests =
+  two_legs "a connection closed under a parked reader answers the reader"
+    ~target:"ocaml" ~artifact:"close-under-reader"
+    ~package:
+      {|package {
+  name = "net_close_under_reader"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "net" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}|}
+    ~program:
+      {|import "net"
+import "time"
+
+def parked(conn TcpConn) Int64 {
+  case conn.read_exactly(1) {
+    (R.error, why) then { println("parked read: " + why) }
+    (R.ok, byte)   then { println("parked read ok [" + byte + "]") }
+  }
+  return 0
+}
+
+const (R.ok, listener) = net.listen("127.0.0.1", 0)
+const (R.ok, peer) = net.connect("127.0.0.1", listener.port(), 5.0)
+const (R.ok, conn) = listener.accept()
+do parked(conn)
+time.sleep(0.2)
+conn.close()
+println("the root closed the connection under the reader")
+time.sleep(0.3)
+|}
+    ~expected:
+      "the root closed the connection under the reader\n\
+       parked read: cannot read on 127.0.0.1:PORT: Bad file descriptor\n"
+
+(* A spawn on a method call, `do conn.serve()`, is one shape on every
+   target: the receiver and the arguments are the spawner's, and the call
+   runs in the new process. It lowered as a function-value spawn whose
+   callee was read as a field — a door only the ocaml target survived,
+   and only for a builtin receiver. *)
+let method_spawn_program =
+  {|class Speaker {
+  def init(name String, owner Pid) {
+    self.name = name
+    self.owner = owner
+  }
+
+  def say(text String) Int64 {
+    self.owner <- (self_pid(), self.name + " says " + text)
+    return 0
+  }
+
+  def ask(other Speaker, text String) Int64 {
+    other.owner <- (self_pid(), self.name + " asks " + text)
+    return 0
+  }
+}
+
+def hear(child Pid) Int64 {
+  receive {
+    (from, text) then {
+      println(text)
+      println("ran in the spawned process: " + (from == child).to_string())
+      return 0
+    }
+  }
+}
+
+const me = self_pid()
+const ada = Speaker.new(name: "ada", owner: me)
+const grace = Speaker.new(name: "grace", owner: me)
+
+const first = do ada.say("hello")
+hear(first)
+
+const second = do ada.ask(grace, "a favor")
+hear(second)
+
+println("two distinct processes: " + ((first == second) == false).to_string())
+|}
+
+let method_spawn_package =
+  {|package {
+  name = "do_method_spawn"
+  version = "0.1.0"
+  targets = ["ocaml", "typescript"]
+}|}
+
+let method_spawn_expected =
+  "ada says hello\n\
+   ran in the spawned process: true\n\
+   ada asks a favor\n\
+   ran in the spawned process: true\n\
+   two distinct processes: true\n"
+
+let method_spawn_on_ocaml =
+  two_legs "a spawn on a method call runs the method in the new process"
+    ~target:"ocaml" ~artifact:"method-spawn" ~package:method_spawn_package
+    ~program:method_spawn_program ~expected:method_spawn_expected
+
+let method_spawn_on_typescript =
+  two_legs "a spawn on a method call runs the method in the new process"
+    ~target:"typescript" ~artifact:"method-spawn" ~package:method_spawn_package
+    ~program:method_spawn_program ~expected:method_spawn_expected
+
 let bootstrap_tests =
   [
     tc "alias_demo compiles to a binary with the interpreter's output"
@@ -4392,6 +5182,101 @@ let bootstrap_tests =
 
    Each core example builds with --target typescript and the emitted
    program, run on Node, must match the example's golden output. *)
+
+(* A read that fails at a close takes its bytes with it: what had arrived
+   of the half line, or of the short count, is not left for the next read.
+   The native targets always did; the Node host kept the bytes buffered and
+   served them to the reads after the error. *)
+let close_read_tests =
+  two_legs "a read that fails at a close takes its bytes with it"
+    ~target:"typescript" ~artifact:"close-read"
+    ~package:
+      {|package {
+  name = "net_close_read"
+  version = "0.1.0"
+  targets = ["ocaml", "typescript"]
+
+  deps {
+    "net" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}|}
+    ~program:
+      {|import "net"
+import "time"
+
+def show(label String, text String) Int64 {
+  println(label + " " + text)
+  return 0
+}
+
+def line(conn TcpConn, label String) Int64 {
+  case conn.read_line() {
+    (R.error, why) then { return show(label, "read_line error: " + why) }
+    (R.ok, text)   then { return show(label, "read_line ok [" + text + "]") }
+  }
+}
+
+def exact(conn TcpConn, count Int64, label String) Int64 {
+  case conn.read_exactly(count) {
+    (R.error, why) then { return show(label, "read_exactly(" + count.to_string() + ") error: " + why) }
+    (R.ok, text)   then { return show(label, "read_exactly(" + count.to_string() + ") ok [" + text + "]") }
+  }
+}
+
+def serve(listener TcpListener, which Int64) Int64 {
+  if which > 2 {
+    return 0
+  }
+  case listener.accept() {
+    (R.error, _) then { return 0 }
+    (R.ok, conn) then {
+      if which == 1 {
+        line(conn, "half line")
+        exact(conn, 1, "then a byte")
+        exact(conn, 1, "then a byte")
+        line(conn, "then a line")
+      } else {
+        exact(conn, 3, "short by one")
+        exact(conn, 2, "then a pair")
+        exact(conn, 1, "then a byte")
+        line(conn, "then a line")
+      }
+      conn.close()
+      return serve(listener, which + 1)
+    }
+  }
+}
+
+const (R.ok, listener) = net.listen("127.0.0.1", 0)
+do serve(listener, 1)
+
+const (R.ok, first) = net.connect("127.0.0.1", listener.port(), 5.0)
+first.write("hello")
+first.close()
+time.sleep(0.1)
+
+const (R.ok, second) = net.connect("127.0.0.1", listener.port(), 5.0)
+second.write("hi")
+second.close()
+time.sleep(0.3)
+|}
+    ~expected:
+      "half line read_line error: the connection to 127.0.0.1:PORT closed \
+       mid-line\n\
+       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 1 bytes\n\
+       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 1 bytes\n\
+       then a line read_line ok []\n\
+       short by one read_exactly(3) error: the connection to 127.0.0.1:PORT \
+       closed after 2 of 3 bytes\n\
+       then a pair read_exactly(2) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 2 bytes\n\
+       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 1 bytes\n\
+       then a line read_line ok []\n"
+
 let ts_golden_tests =
   List.map
     (fun (name, entry) ->
@@ -4866,13 +5751,29 @@ let () =
      case, the suite's long poles. They are opt-in: `dune build
      @bootstrap` / `@ts_golden` (just test-bootstrap / test-ts-golden)
      set the env var and run only that group; a plain `dune test`
-     leaves both out. *)
+     leaves both out. The standalone runtime's and the Node host's own
+     probes lead the group that builds for them. *)
   let groups =
     match (Sys.getenv_opt "EMO_BOOTSTRAP", Sys.getenv_opt "EMO_TS_GOLDEN") with
     | Some "1", Some "1" ->
-        [ ("bootstrap", bootstrap_tests); ("ts_golden", ts_golden_tests) ]
-    | Some "1", _ -> [ ("bootstrap", bootstrap_tests) ]
-    | _, Some "1" -> [ ("ts_golden", ts_golden_tests) ]
+        [
+          ( "bootstrap",
+            method_spawn_on_ocaml @ close_under_reader_tests @ bootstrap_tests
+          );
+          ( "ts_golden",
+            method_spawn_on_typescript @ close_read_tests @ ts_golden_tests );
+        ]
+    | Some "1", _ ->
+        [
+          ( "bootstrap",
+            method_spawn_on_ocaml @ close_under_reader_tests @ bootstrap_tests
+          );
+        ]
+    | _, Some "1" ->
+        [
+          ( "ts_golden",
+            method_spawn_on_typescript @ close_read_tests @ ts_golden_tests );
+        ]
     | _ -> all_groups
   in
   Alcotest.run ~bail:true "emo_project" groups

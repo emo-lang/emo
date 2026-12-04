@@ -238,6 +238,10 @@ let () =
   p (m s "index_of" [ Emo_eval.String "Emo" ]);
   p (m s "index_of" [ Emo_eval.String "zz" ]);
   p (m s "starts_with" [ Emo_eval.String "Hello" ]);
+  p (m s "replace" [ Emo_eval.String "Emo"; Emo_eval.String "World" ]);
+  p (m (Emo_eval.String "aaaa") "replace"
+       [ Emo_eval.String "aa"; Emo_eval.String "b" ]);
+  p (m s "replace" [ Emo_eval.String "zz"; Emo_eval.String "!" ]);
   p (m (Emo_eval.String "12") "to_int64" []);
   p (m s "to_bytes" []);
   let b = Emo_runtime.bytes_new (Emo_eval.Int64 4L) in
@@ -249,7 +253,22 @@ let () =
 |}
 
 let strings_out =
-  "10\nEmo\n[a, b, c]\npad\nmixed\n7\n-1\ntrue\n12\nBytes[10]\n65\n4\n258\n"
+  "10\n\
+   Emo\n\
+   [a, b, c]\n\
+   pad\n\
+   mixed\n\
+   7\n\
+   -1\n\
+   true\n\
+   Hello, World\n\
+   bb\n\
+   Hello, Emo\n\
+   12\n\
+   Bytes[10]\n\
+   65\n\
+   4\n\
+   258\n"
 
 let objects_main =
   {|let p v = ignore (Emo_eval.call_builtin "println" [ v ])
@@ -301,6 +320,9 @@ let () =
   show "index" (fun () ->
       Emo_runtime.index (Emo_eval.Array [| |]) (Emo_eval.Int64 0L));
   show "box" (fun () -> Emo_runtime.apply_value (Emo_eval.Int64 1L) []);
+  show "replace-empty" (fun () ->
+      Emo_runtime.method_call (Emo_eval.String "abc") "replace"
+        [ Emo_eval.String ""; Emo_eval.String "x" ]);
   (* the width rule: a mixed Int64/Float64 pair is a refusal naming the
      operator, never a promotion *)
   show "mixed add" (fun () ->
@@ -320,6 +342,7 @@ let errors_out =
    tag: expected Bool, got String\n\
    index: index 0 is out of bounds\n\
    box: calling a non-function\n\
+   replace-empty: the needle must not be empty\n\
    mixed add: operator `+` expects two numbers or two strings, got Float64 and \
    Int64\n\
    mixed lt: operator `<` expects two numbers, got Int64 and Float64\n\

@@ -50,6 +50,79 @@ println("done")
 |}
         in
         Alcotest.(check string) "output" "42\ndone\n" output);
+    tc "a spawn on a method call runs the method in the new process" (fun () ->
+        let output =
+          run_source
+            {|
+class Speaker {
+  def init(name String, owner Pid) {
+    self.name = name
+    self.owner = owner
+  }
+
+  def say(text String) Int64 {
+    self.owner <- (self_pid(), self.name + " says " + text)
+    return 0
+  }
+}
+
+const me = self_pid()
+const ada = Speaker.new(name: "ada", owner: me)
+const pid = do ada.say("hello")
+receive {
+  (from, text) then {
+    println(text)
+    println(from == pid)
+  }
+}
+println("done")
+|}
+        in
+        Alcotest.(check string) "output" "ada says hello\ntrue\ndone\n" output);
+    tc "a method spawn's receiver and arguments are the spawner's" (fun () ->
+        let output =
+          run_source
+            {|
+class Speaker {
+  def init(owner Pid) {
+    self.owner = owner
+  }
+
+  def say(caller Pid, text String) Int64 {
+    self.owner <- (self_pid(), text + (caller == self_pid()).to_string())
+    return 0
+  }
+}
+
+def pick(who Speaker, owner Pid) Speaker {
+  owner <- (self_pid(), "the receiver was evaluated")
+  return who
+}
+
+const me = self_pid()
+const ada = Speaker.new(owner: me)
+const pid = do pick(ada, me).say(self_pid(), "the argument names the child: ")
+receive {
+  (from, text) then {
+    println(text)
+    println(from == me)
+  }
+}
+receive {
+  (from, text) then {
+    println(text)
+    println(from == pid)
+  }
+}
+|}
+        in
+        Alcotest.(check string)
+          "output"
+          "the receiver was evaluated\n\
+           true\n\
+           the argument names the child: false\n\
+           true\n"
+          output);
     tc "pids render as <pid N> and compare by identity" (fun () ->
         let output =
           run_source
@@ -787,7 +860,12 @@ case result {
           "output"
           (Printf.sprintf "connection refused to 127.0.0.1:%d\n" port)
           output);
-    tc "a read deadline answers a precise reason" (fun () ->
+    (* The deadline is also a clock: its wake must not wait behind the
+       poll. With a socket waiter parked, a fired timer used to leave the
+       loop in `select` for the rest of its whole-second timeout, and
+       every deadline answered that second late. *)
+    tc "a read deadline answers its reason at the deadline" (fun () ->
+        let started = Unix.gettimeofday () in
         let output, _events =
           run_det
             {|
@@ -812,13 +890,17 @@ case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
 }
 |}
         in
+        let elapsed = Unix.gettimeofday () -. started in
         let expected_prefix = "timed out reading a line from 127.0.0.1:" in
         let ok =
           String.length output >= String.length expected_prefix
           && String.sub output 0 (String.length expected_prefix)
              = expected_prefix
         in
-        Alcotest.(check bool) "timeout reason names the peer" true ok);
+        Alcotest.(check bool) "timeout reason names the peer" true ok;
+        Alcotest.(check bool)
+          (Printf.sprintf "a 0.2s deadline answered in %.3fs" elapsed)
+          true (elapsed < 0.9));
     tc "reading a closed connection answers the reason" (fun () ->
         let output, _events =
           run_det

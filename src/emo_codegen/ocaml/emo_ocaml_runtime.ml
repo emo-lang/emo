@@ -28,24 +28,28 @@
    errors are plain messages. *)
 
 module Emo_eval = struct
-(* The POSIX call OCaml's Unix module does not wrap: the C stub rides
+  (* The POSIX call OCaml's Unix module does not wrap: the C stub rides
    the runtime (emo_ocaml_stub.c, compiled and linked beside it), and
    raises the module's own Unix_error shape so os_result's formatting
    sees "setpgid" and the reason text is byte-identical with the c
    runtime's and the interpreter's. *)
-external emo_stub_setpgid : int -> int -> unit = "emo_stub_setpgid"
-external emo_stub_waitpid : int -> int = "emo_stub_waitpid"
-external emo_stub_waitpid_nohang : int -> int * int
-  = "emo_stub_waitpid_nohang"
-external emo_stub_tty_raw : int -> int64 array = "emo_stub_tty_raw"
-external emo_stub_tty_restore : int -> int64 array -> unit
-  = "emo_stub_tty_restore"
-(* The monotonic clock, which the Unix module does not wrap either:
+  external emo_stub_setpgid : int -> int -> unit = "emo_stub_setpgid"
+  external emo_stub_waitpid : int -> int = "emo_stub_waitpid"
+
+  external emo_stub_waitpid_nohang : int -> int * int
+    = "emo_stub_waitpid_nohang"
+
+  external emo_stub_tty_raw : int -> int64 array = "emo_stub_tty_raw"
+
+  external emo_stub_tty_restore : int -> int64 array -> unit
+    = "emo_stub_tty_restore"
+
+  (* The monotonic clock, which the Unix module does not wrap either:
    clock_gettime(CLOCK_MONOTONIC), nanoseconds, the same instrument the
    interpreter and the c runtime read. *)
-external emo_stub_monotonic_ns : unit -> int64 = "emo_stub_monotonic_ns"
+  external emo_stub_monotonic_ns : unit -> int64 = "emo_stub_monotonic_ns"
 
-(* The fd passage and the shm tier, the wayland wire's own calls — the
+  (* The fd passage and the shm tier, the wayland wire's own calls — the
    same stubs the interpreter's runtime rides (emo_posix_stub.c): one
    sendmsg carrying one SCM_RIGHTS name, one recvmsg reading the
    ancillary queue back, one pwrite, one ftruncate. The socket pair
@@ -54,20 +58,19 @@ external emo_stub_monotonic_ns : unit -> int64 = "emo_stub_monotonic_ns"
    (got, data, passed fd) with the fd -1 when the frame carried no
    name. Unix.file_descr is an int at the C boundary, so the conn's
    descriptor crosses the stub directly. *)
-external emo_stub_sendmsg_fd : Unix.file_descr -> string -> int -> int
-  = "emo_stub_sendmsg_fd"
+  external emo_stub_sendmsg_fd : Unix.file_descr -> string -> int -> int
+    = "emo_stub_sendmsg_fd"
 
-external emo_stub_recvmsg_fd : Unix.file_descr -> int -> int * string * int
-  = "emo_stub_recvmsg_fd"
+  external emo_stub_recvmsg_fd : Unix.file_descr -> int -> int * string * int
+    = "emo_stub_recvmsg_fd"
 
-external emo_stub_ftruncate : int -> int64 -> unit = "emo_stub_ftruncate"
+  external emo_stub_ftruncate : int -> int64 -> unit = "emo_stub_ftruncate"
+  external emo_stub_pwrite : int -> bytes -> int64 -> int = "emo_stub_pwrite"
 
-external emo_stub_pwrite : int -> bytes -> int64 -> int = "emo_stub_pwrite"
-
-(* Unix.file_descr is an int at the C boundary; the abstract type only
+  (* Unix.file_descr is an int at the C boundary; the abstract type only
    guards the OCaml-side discipline. The stubs take the descriptor
    directly, the shm tier's Int64 fds cross as ints. *)
-let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
+  let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
 
   (* ---- The value ADT ----
 
@@ -92,7 +95,8 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
     | Builder of emo_builder
     | Map of emo_map
     | Box of value ref
-    | Atomic of value Atomic.t (* the synchronized cell: a handle, never copied *)
+    | Atomic of
+        value Atomic.t (* the synchronized cell: a handle, never copied *)
     | Pid of int (* a process identity, from `do` or `self_pid()` *)
     | TcpConn of conn
     | TcpListener of listener
@@ -236,8 +240,13 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
   }
 
   let default_tls_client_options =
-    { tls_ca_file = ""; tls_client_cert_file = ""; tls_client_key_file = "";
-      tls_server_name = ""; tls_insecure = false }
+    {
+      tls_ca_file = "";
+      tls_client_cert_file = "";
+      tls_client_key_file = "";
+      tls_server_name = "";
+      tls_insecure = false;
+    }
 
   let default_tls_server_options =
     { tls_client_ca_file = ""; tls_require_client_cert = false }
@@ -271,21 +280,28 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
     | Net_udp_recv_from : udp -> value Effect.t
     | Net_udp_close : udp -> value Effect.t
     | Net_tls_connect :
-        string * int * float * tls_client_options
-        (* host, port, timeout, options *)
+        string
+        * int
+        * float
+        * tls_client_options (* host, port, timeout, options *)
         -> value Effect.t
     | Net_tls_wrap : conn * tls_client_options -> value Effect.t
     | Net_tls_listen :
-        string * int * string * string * tls_server_options
-        (* host, port, cert, key, options *)
+        string
+        * int
+        * string
+        * string
+        * tls_server_options (* host, port, cert, key, options *)
         -> value Effect.t
     | File_read : string -> value Effect.t
     | File_write : string * string -> value Effect.t
-(* The timing half: [Sleep] parks the performing process for the given
+    | (* The timing half: [Sleep] parks the performing process for the given
    milliseconds; the scheduler keeps the parked continuation on its
    timer list — the one the IO deadlines ride — and fires due timers
    when the run queue empties. *)
-  | Sleep : int64 -> unit Effect.t
+        Sleep :
+        int64
+        -> unit Effect.t
 
   (* The net failures are values: the handler finishes the parked
      continuation with (R.ok, value) or (R.error, reason) — the same
@@ -352,6 +368,7 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
   }
 
   let processes : (int, process) Hashtbl.t = Hashtbl.create 8
+
   (* pid 1 is the root, like the metal kernel, the c runtime, and the
      typescript runtime — a pid reads the same on every target. *)
   let next_pid : int ref = ref 1
@@ -397,13 +414,17 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
 
   let list_push_front (l : emo_list) (v : value) : unit =
     let node = { lval = v; lprev = None; lnext = l.lhead } in
-    (match l.lhead with Some h -> h.lprev <- Some node | None -> l.ltail <- Some node);
+    (match l.lhead with
+    | Some h -> h.lprev <- Some node
+    | None -> l.ltail <- Some node);
     l.lhead <- Some node;
     l.lsize <- l.lsize + 1
 
   let list_push_back (l : emo_list) (v : value) : unit =
     let node = { lval = v; lprev = l.ltail; lnext = None } in
-    (match l.ltail with Some t -> t.lnext <- Some node | None -> l.lhead <- Some node);
+    (match l.ltail with
+    | Some t -> t.lnext <- Some node
+    | None -> l.lhead <- Some node);
     l.ltail <- Some node;
     l.lsize <- l.lsize + 1
 
@@ -412,7 +433,9 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
     | None -> error "E3004" "`pop_front` on an empty List"
     | Some node ->
         l.lhead <- node.lnext;
-        (match node.lnext with Some n -> n.lprev <- None | None -> l.ltail <- None);
+        (match node.lnext with
+        | Some n -> n.lprev <- None
+        | None -> l.ltail <- None);
         l.lsize <- l.lsize - 1;
         node.lval
 
@@ -421,7 +444,9 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
     | None -> error "E3004" "`pop_back` on an empty List"
     | Some node ->
         l.ltail <- node.lprev;
-        (match node.lprev with Some p -> p.lnext <- None | None -> l.lhead <- None);
+        (match node.lprev with
+        | Some p -> p.lnext <- None
+        | None -> l.lhead <- None);
         l.lsize <- l.lsize - 1;
         node.lval
 
@@ -446,8 +471,9 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
         List copy
     | Builder b ->
         Builder
-          { bitems = Array.map snapshot (Array.sub b.bitems 0 b.bsize);
-            bsize = b.bsize
+          {
+            bitems = Array.map snapshot (Array.sub b.bitems 0 b.bsize);
+            bsize = b.bsize;
           }
     | Map m ->
         let copy = { entries = Hashtbl.create 8; order = [] } in
@@ -507,7 +533,8 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
            iclass =
              { cname = "Exception"; cmethods = []; builtin_exception = true };
            ifields =
-             [ ("message", String message);
+             [
+               ("message", String message);
                ("data", Map { entries = Hashtbl.create 8; order = [] });
              ];
          })
@@ -528,9 +555,7 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
       if b0 < 0x80 then Some (b0, 1)
       else if b0 >= 0xC2 && b0 <= 0xDF then
         if not (cont 1) then None
-        else
-          Some
-            (((b0 land 0x1F) lsl 6) lor (Char.code s.[i + 1] land 0x3F), 2)
+        else Some (((b0 land 0x1F) lsl 6) lor (Char.code s.[i + 1] land 0x3F), 2)
       else if b0 >= 0xE0 && b0 <= 0xEF then
         if not (cont 1 && cont 2) then None
         else
@@ -636,8 +661,8 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
         b.bitems.(Int64.to_int n)
     | Int64 n ->
         error "E3004"
-          (Printf.sprintf "index %Ld is out of bounds for a length-%d ArrayBuilder"
-             n b.bsize)
+          (Printf.sprintf
+             "index %Ld is out of bounds for a length-%d ArrayBuilder" n b.bsize)
     | v ->
         error "E3001"
           (Printf.sprintf "the index must be an Int64, got %s" (type_name v))
@@ -729,7 +754,9 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
      file's module nothing, so `main.Local` renders as `#Local(...)`;
      a class in a `main/` subdirectory keeps its full path. *)
   let class_display (name : string) : string =
-    if String.starts_with ~prefix:"main." name && not (String.contains (String.sub name 5 (String.length name - 5)) '.')
+    if
+      String.starts_with ~prefix:"main." name
+      && not (String.contains (String.sub name 5 (String.length name - 5)) '.')
     then String.sub name 5 (String.length name - 5)
     else name
 
@@ -750,9 +777,7 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
     | Array vs ->
         "[" ^ String.concat ", " (List.map to_string (Array.to_list vs)) ^ "]"
     | List l ->
-        "List["
-        ^ String.concat ", " (List.map to_string (list_values l))
-        ^ "]"
+        "List[" ^ String.concat ", " (List.map to_string (list_values l)) ^ "]"
     | Builder b ->
         "ArrayBuilder["
         ^ String.concat ", "
@@ -808,11 +833,14 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
     | Array vs ->
         "[" ^ String.concat ", " (List.map debug_value (Array.to_list vs)) ^ "]"
     | List l ->
-        "List[" ^ String.concat ", " (List.map debug_value (list_values l)) ^ "]"
+        "List["
+        ^ String.concat ", " (List.map debug_value (list_values l))
+        ^ "]"
     | Builder b ->
         "ArrayBuilder["
         ^ String.concat ", "
-            (List.map debug_value (Array.to_list (Array.sub b.bitems 0 b.bsize)))
+            (List.map debug_value
+               (Array.to_list (Array.sub b.bitems 0 b.bsize)))
         ^ "]"
     | Map _ as v -> to_string v
     | v -> to_string v
@@ -953,8 +981,7 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
         let rec fill got =
           if got < n then begin
             let read = Unix.read fd buf got (n - got) in
-            if read = 0 then
-              raise (Sys_error "the entropy source closed early");
+            if read = 0 then raise (Sys_error "the entropy source closed early");
             fill (got + read)
           end
         in
@@ -992,7 +1019,9 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
     if n > 10 then 999_999_999
     else
       let v = ref 0 in
-      String.iter (fun d -> v := (!v * 10) + (Char.code d - Char.code '0')) digits;
+      String.iter
+        (fun d -> v := (!v * 10) + (Char.code d - Char.code '0'))
+        digits;
       Int.min !v 999_999_999
 
   let pf_parse (fmt : string) : pf_part list =
@@ -1000,7 +1029,8 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
     let text_start = ref 0 in
     let flush_text stop =
       if !text_start < stop then
-        parts := Text (String.sub fmt !text_start (stop - !text_start)) :: !parts
+        parts :=
+          Text (String.sub fmt !text_start (stop - !text_start)) :: !parts
     in
     let len = String.length fmt in
     let i = ref 0 in
@@ -1009,7 +1039,8 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
       else begin
         flush_text !i;
         incr i;
-        if !i >= len then raise (Printf_bad "printf: the format ends with a lone `%`");
+        if !i >= len then
+          raise (Printf_bad "printf: the format ends with a lone `%`");
         if fmt.[!i] = '%' then begin
           parts :=
             Spec
@@ -1063,7 +1094,9 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
             end
             else if !i < len && pf_is_digit fmt.[!i] then begin
               let start = !i in
-              while !i < len && pf_is_digit fmt.[!i] do incr i done;
+              while !i < len && pf_is_digit fmt.[!i] do
+                incr i
+              done;
               Some (Fixed (pf_saturate (String.sub fmt start (!i - start))))
             end
             else None
@@ -1077,7 +1110,9 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
               end
               else begin
                 let start = !i in
-                while !i < len && pf_is_digit fmt.[!i] do incr i done;
+                while !i < len && pf_is_digit fmt.[!i] do
+                  incr i
+                done;
                 (* `%.f` spells an explicit precision of zero in C. *)
                 Some (Fixed (pf_saturate (String.sub fmt start (!i - start))))
               end
@@ -1086,16 +1121,18 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
           in
           if
             !i < len
-            && (match fmt.[!i] with
-                | 'h' | 'l' | 'L' | 'z' | 'j' | 't' -> true
-                | _ -> false)
+            &&
+            match fmt.[!i] with
+            | 'h' | 'l' | 'L' | 'z' | 'j' | 't' -> true
+            | _ -> false
           then
             raise
               (Printf_bad
                  "printf: length modifiers (`h`, `l`, `ll`, `z`, ...) have no \
                   meaning in Emo");
           if !i < len && fmt.[!i] = '%' then
-            raise (Printf_bad "printf: `%%` cannot carry flags, width, or precision");
+            raise
+              (Printf_bad "printf: `%%` cannot carry flags, width, or precision");
           if !i >= len then
             raise (Printf_bad "printf: the format ends with a bare `%`");
           let conv = fmt.[!i] in
@@ -1120,14 +1157,16 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
               raise
                 (Printf_bad
                    (Printf.sprintf
-                      "printf: hex-float conversion `%%%c` is not supported" conv))
+                      "printf: hex-float conversion `%%%c` is not supported"
+                      conv))
           | 'n' ->
               raise
                 (Printf_bad
                    "printf: `%n` is not supported (it writes through pointers)")
           | 'p' ->
               raise
-                (Printf_bad "printf: `%p` is not supported (Emo has no pointers)")
+                (Printf_bad
+                   "printf: `%p` is not supported (Emo has no pointers)")
           | other ->
               raise
                 (Printf_bad
@@ -1145,7 +1184,9 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
     | Text _ :: rest -> pf_consumed_slots rest
     | Spec s :: rest ->
         let star = function Some Star -> 1 | _ -> 0 in
-        let own = (if s.pf_conv = '%' then 0 else 1) + star s.pf_width + star s.pf_prec in
+        let own =
+          (if s.pf_conv = '%' then 0 else 1) + star s.pf_width + star s.pf_prec
+        in
         own + pf_consumed_slots rest
 
   let pf_type_name (v : value) : string =
@@ -1188,8 +1229,7 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
     let i = ref 0 in
     while !i < len do
       if
-        !i + 3 <= len
-        && (String.sub s !i 3 = "inf" || String.sub s !i 3 = "nan")
+        !i + 3 <= len && (String.sub s !i 3 = "inf" || String.sub s !i 3 = "nan")
       then begin
         Buffer.add_string b (String.uppercase_ascii (String.sub s !i 3));
         i := !i + 3
@@ -1201,103 +1241,122 @@ let int_of_unix_fd (fd : Unix.file_descr) : int = (Obj.magic fd : int)
     done;
     Buffer.contents b
 
-(* '#' on the float conversions: OCaml's Printf drops the flag, so
+  (* '#' on the float conversions: OCaml's Printf drops the flag, so
    these paths build C's '#'' semantics by hand. *)
-let pf_num_pad sign body width minus zero =
-  let total = String.length sign + String.length body in
-  if width <= total then sign ^ body
-  else begin
-    let fill = width - total in
-    if minus then sign ^ body ^ String.make fill ' '
-    else if zero then sign ^ String.make fill '0' ^ body
-    else String.make fill ' ' ^ sign ^ body
-  end
+  let pf_num_pad sign body width minus zero =
+    let total = String.length sign + String.length body in
+    if width <= total then sign ^ body
+    else begin
+      let fill = width - total in
+      if minus then sign ^ body ^ String.make fill ' '
+      else if zero then sign ^ String.make fill '0' ^ body
+      else String.make fill ' ' ^ sign ^ body
+    end
 
-let pf_hash_float conv minus plus space width prec f =
-  let zero = false in
-  match conv with
-  | 'f' | 'F' ->
-      let rendered = Printf.sprintf "%.*f" (match prec with Some (Fixed p) -> p | _ -> 6) f in
-      let body =
-        match prec with
-        | Some (Fixed 0) when not (String.contains rendered '.') -> rendered ^ "."
-        | _ -> rendered
-      in
-      let sign =
-        if body <> "" && body.[0] = '-' then "-"
-        else if plus then "+"
-        else if space then " "
-        else ""
-      in
-      let body = if sign = "-" then String.sub body 1 (String.length body - 1) else body in
-      pf_num_pad sign body width minus zero
-  | 'e' | 'E' ->
-      let rendered = Printf.sprintf "%.*e" (match prec with Some (Fixed p) -> p | _ -> 6) f in
-      let body =
-        match prec with
-        | Some (Fixed 0) when not (String.contains rendered '.') ->
-            let epos = String.index rendered 'e' in
-            String.sub rendered 0 epos ^ "."
-            ^ String.sub rendered epos (String.length rendered - epos)
-        | _ -> rendered
-      in
-      let sign =
-        if body <> "" && body.[0] = '-' then "-"
-        else if plus then "+"
-        else if space then " "
-        else ""
-      in
-      let body = if sign = "-" then String.sub body 1 (String.length body - 1) else body in
-      pf_num_pad sign body width minus zero
-  | _ ->
-      let p = match prec with Some (Fixed q) -> if q = 0 then 1 else q | _ -> 6 in
-      let sci = Printf.sprintf "%.*e" (p - 1) f in
-      let epos = String.index sci 'e' in
-      let mantissa = String.sub sci 0 epos in
-      let x = int_of_string (String.sub sci (epos + 1) (String.length sci - epos - 1)) in
-      let digits = String.concat "" (String.split_on_char '.' mantissa) in
-      let negative = digits <> "" && digits.[0] = '-' in
-      let digits = if negative then String.sub digits 1 (String.length digits - 1) else digits in
-      let count = String.length digits in
-      let body =
-        if x >= -4 && x < p then begin
-          let point = x + 1 in
-          if point <= 0 then
-            "0." ^ String.make (-point) '0' ^ digits
-          else if point >= count then
-            digits ^ String.make (point - count) '0'
-          else
-            String.sub digits 0 point ^ "."
-            ^ String.sub digits point (count - point)
-        end
-        else begin
-          let frac =
-            if count > 1 then String.sub digits 1 (count - 1) else ""
-          in
-          let e = if conv = 'G' then "E" else "e" in
-          let a = abs x in
-          let xstr =
-            (if x < 0 then "-" else "+")
-            ^ (if a < 10 then "0" else "")
-            ^ string_of_int a
-          in
-          if count > 1 then
-            String.make 1 digits.[0] ^ "." ^ frac ^ e ^ xstr
-          else String.make 1 digits.[0] ^ e ^ xstr
-        end
-      in
-      let sign =
-        if negative then "-"
-        else if plus then "+"
-        else if space then " "
-        else ""
-      in
-      pf_num_pad sign body width minus zero
+  let pf_hash_float conv minus plus space width prec f =
+    let zero = false in
+    match conv with
+    | 'f' | 'F' ->
+        let rendered =
+          Printf.sprintf "%.*f"
+            (match prec with Some (Fixed p) -> p | _ -> 6)
+            f
+        in
+        let body =
+          match prec with
+          | Some (Fixed 0) when not (String.contains rendered '.') ->
+              rendered ^ "."
+          | _ -> rendered
+        in
+        let sign =
+          if body <> "" && body.[0] = '-' then "-"
+          else if plus then "+"
+          else if space then " "
+          else ""
+        in
+        let body =
+          if sign = "-" then String.sub body 1 (String.length body - 1)
+          else body
+        in
+        pf_num_pad sign body width minus zero
+    | 'e' | 'E' ->
+        let rendered =
+          Printf.sprintf "%.*e"
+            (match prec with Some (Fixed p) -> p | _ -> 6)
+            f
+        in
+        let body =
+          match prec with
+          | Some (Fixed 0) when not (String.contains rendered '.') ->
+              let epos = String.index rendered 'e' in
+              String.sub rendered 0 epos ^ "."
+              ^ String.sub rendered epos (String.length rendered - epos)
+          | _ -> rendered
+        in
+        let sign =
+          if body <> "" && body.[0] = '-' then "-"
+          else if plus then "+"
+          else if space then " "
+          else ""
+        in
+        let body =
+          if sign = "-" then String.sub body 1 (String.length body - 1)
+          else body
+        in
+        pf_num_pad sign body width minus zero
+    | _ ->
+        let p =
+          match prec with Some (Fixed q) -> if q = 0 then 1 else q | _ -> 6
+        in
+        let sci = Printf.sprintf "%.*e" (p - 1) f in
+        let epos = String.index sci 'e' in
+        let mantissa = String.sub sci 0 epos in
+        let x =
+          int_of_string
+            (String.sub sci (epos + 1) (String.length sci - epos - 1))
+        in
+        let digits = String.concat "" (String.split_on_char '.' mantissa) in
+        let negative = digits <> "" && digits.[0] = '-' in
+        let digits =
+          if negative then String.sub digits 1 (String.length digits - 1)
+          else digits
+        in
+        let count = String.length digits in
+        let body =
+          if x >= -4 && x < p then begin
+            let point = x + 1 in
+            if point <= 0 then "0." ^ String.make (-point) '0' ^ digits
+            else if point >= count then digits ^ String.make (point - count) '0'
+            else
+              String.sub digits 0 point ^ "."
+              ^ String.sub digits point (count - point)
+          end
+          else begin
+            let frac =
+              if count > 1 then String.sub digits 1 (count - 1) else ""
+            in
+            let e = if conv = 'G' then "E" else "e" in
+            let a = abs x in
+            let xstr =
+              (if x < 0 then "-" else "+")
+              ^ (if a < 10 then "0" else "")
+              ^ string_of_int a
+            in
+            if count > 1 then String.make 1 digits.[0] ^ "." ^ frac ^ e ^ xstr
+            else String.make 1 digits.[0] ^ e ^ xstr
+          end
+        in
+        let sign =
+          if negative then "-"
+          else if plus then "+"
+          else if space then " "
+          else ""
+        in
+        pf_num_pad sign body width minus zero
 
   let pf_render (fmt : string) (items : value array) : string =
     let parts =
-      try pf_parse fmt
-      with Printf_bad message -> error "E3001" message
+      try pf_parse fmt with Printf_bad message -> error "E3001" message
     in
     let slots = pf_consumed_slots parts in
     if slots <> Array.length items then
@@ -1319,7 +1378,8 @@ let pf_hash_float conv minus plus space width prec f =
           Buffer.add_string b (string_of_int p)
       | _ -> ());
       Buffer.add_string b letter;
-      Printf.sprintf (Scanf.format_from_string (Buffer.contents b) template)
+      Printf.sprintf
+        (Scanf.format_from_string (Buffer.contents b) template)
         value
     in
     let pad body width minus =
@@ -1352,7 +1412,11 @@ let pf_hash_float conv minus plus space width prec f =
                         -w
                       end
                       else w
-                  | `I n -> if n < 0 then (minus := true; -n) else n
+                  | `I n ->
+                      if n < 0 then (
+                        minus := true;
+                        -n)
+                      else n
                   | _ -> failwith "printf: internal slot count")
               | Some (Fixed n) -> n
               | None -> 0
@@ -1388,13 +1452,12 @@ let pf_hash_float conv minus plus space width prec f =
                   | 'x' -> "x"
                   | c -> String.make 1 c
                 in
-                pad (via_snprintf "%Ld" flags width prec ("L" ^ letter) n)
+                pad
+                  (via_snprintf "%Ld" flags width prec ("L" ^ letter) n)
                   width !minus
             | `I n ->
                 let letter =
-                  match s.pf_conv with
-                  | 'd' | 'i' -> "d"
-                  | c -> String.make 1 c
+                  match s.pf_conv with 'd' | 'i' -> "d" | c -> String.make 1 c
                 in
                 pad (via_snprintf "%d" flags width prec letter n) width !minus
             | `C c -> pad c width !minus
@@ -1529,8 +1592,8 @@ let pf_hash_float conv minus plus space width prec f =
              "`file_write` expects (path String, contents String), got %d \
               arguments"
              (List.length args))
-        | "file_write", [ String path; String contents ] ->
-      Effect.perform (File_write (path, contents))
+    | "file_write", [ String path; String contents ] ->
+        Effect.perform (File_write (path, contents))
     | "file_write", [ String _; v ] ->
         error "E3001"
           (Printf.sprintf "`file_write` expects String contents, got %s"
@@ -1558,15 +1621,13 @@ let pf_hash_float conv minus plus space width prec f =
         error "E3007"
           (Printf.sprintf "`os_getppid` expects no arguments, got %d"
              (List.length vs))
-    | "os_fork", [] ->
-        os_result (fun () -> Int64 (Int64.of_int (Unix.fork ())))
+    | "os_fork", [] -> os_result (fun () -> Int64 (Int64.of_int (Unix.fork ())))
     | "os_fork", vs ->
         error "E3007"
           (Printf.sprintf "`os_fork` expects no arguments, got %d"
              (List.length vs))
     | "os_waitpid", [ Int64 pid ] ->
-        os_try
-          (fun () ->
+        os_try (fun () ->
             (* The stub answers the kernel's own 16-bit wait status word —
                OCaml's process_status carries the signal in the runtime's
                internal numbering — so the Emo-level decoders read the
@@ -1578,8 +1639,7 @@ let pf_hash_float conv minus plus space width prec f =
           (Printf.sprintf "`os_waitpid` expects (pid Int64), got %d"
              (List.length vs))
     | "os_waitpid_nohang", [ Int64 pid ] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             (* The stub answers (pid-or-0, the kernel's own 16-bit wait
                status word): 0 when children exist and none has exited
                yet, the pid beside the raw word when one has — and the
@@ -1590,31 +1650,26 @@ let pf_hash_float conv minus plus space width prec f =
             Tuple [ Int64 (Int64.of_int r); Int64 (Int64.of_int raw) ])
     | "os_waitpid_nohang", vs ->
         error "E3007"
-          (Printf.sprintf
-             "`os_waitpid_nohang` expects (pid Int64), got %d"
+          (Printf.sprintf "`os_waitpid_nohang` expects (pid Int64), got %d"
              (List.length vs))
     | "os_tty_raw", [ Int64 fd ] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             (* The stub answers the saved state as opaque words — one
                per eight bytes of the kernel's struct termios — and
                raises the Unix error on a foreign descriptor, whose
                reason os_result spells byte-identically with the c
                runtime's emo_os_fail. *)
             Array
-              (Array.map (fun w -> Int64 w) (emo_stub_tty_raw (Int64.to_int fd))))
+              (Array.map
+                 (fun w -> Int64 w)
+                 (emo_stub_tty_raw (Int64.to_int fd))))
     | "os_tty_raw", vs ->
         error "E3007"
           (Printf.sprintf "`os_tty_raw` expects (fd Int64), got %d"
              (List.length vs))
     | "os_tty_restore", [ Int64 fd; Array words ] ->
-        os_result
-          (fun () ->
-            let ints =
-              Array.map
-                (function Int64 w -> w | _ -> 0L)
-                words
-            in
+        os_result (fun () ->
+            let ints = Array.map (function Int64 w -> w | _ -> 0L) words in
             emo_stub_tty_restore (Int64.to_int fd) ints;
             Int64 0L)
     | "os_tty_restore", vs ->
@@ -1646,12 +1701,10 @@ let pf_hash_float conv minus plus space width prec f =
             Int64 0L)
     | "os_setpgid", vs ->
         error "E3007"
-          (Printf.sprintf
-             "`os_setpgid` expects (pid Int64, pgid Int64), got %d"
+          (Printf.sprintf "`os_setpgid` expects (pid Int64, pgid Int64), got %d"
              (List.length vs))
     | "os_pipe", [] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             let r, w = Unix.pipe () in
             Tuple
               [
@@ -1662,21 +1715,20 @@ let pf_hash_float conv minus plus space width prec f =
         error "E3007"
           (Printf.sprintf "`os_pipe` expects no arguments, got %d"
              (List.length vs))
-    | "os_execv", [ String path; Array items ] ->
+    | "os_execv", [ String path; Array items ] -> (
         (* Success never returns — the process is replaced. Failure is a
            data-driven value: the call returns Void, and the fork child
            follows it with `_exit` (the POSIX idiom; a raise here would
            run the parent's cleanup a second time). *)
-        (try
-           let argv =
-             Array.of_list (List.map to_string (Array.to_list items))
-           in
-           Unix.execv path argv
-         with Unix.Unix_error _ -> Void)
+        try
+          let argv = Array.of_list (List.map to_string (Array.to_list items)) in
+          Unix.execv path argv
+        with Unix.Unix_error _ -> Void)
     | "os_execv", vs ->
         error "E3007"
           (Printf.sprintf
-             "`os_execv` expects (path String, argv Array String), got %d arguments"
+             "`os_execv` expects (path String, argv Array String), got %d \
+              arguments"
              (List.length vs))
     | "os__exit", [ Int64 status ] ->
         let (_ : unit) = Unix._exit (Int64.to_int status) in
@@ -1686,8 +1738,7 @@ let pf_hash_float conv minus plus space width prec f =
           (Printf.sprintf "`os__exit` expects (status Int64), got %d"
              (List.length vs))
     | "os_open_read", [ String path ] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             Int64
               (Int64.of_int
                  (Obj.magic (Unix.openfile path [ Unix.O_RDONLY ] 0) : int)))
@@ -1696,27 +1747,27 @@ let pf_hash_float conv minus plus space width prec f =
           (Printf.sprintf "`os_open_read` expects (path String), got %d"
              (List.length vs))
     | "os_open_write", [ String path ] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             Int64
               (Int64.of_int
                  (Obj.magic
                     (Unix.openfile path
                        [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ]
-                       0o644) : int)))
+                       0o644)
+                   : int)))
     | "os_open_write", vs ->
         error "E3007"
           (Printf.sprintf "`os_open_write` expects (path String), got %d"
              (List.length vs))
     | "os_open_append", [ String path ] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             Int64
               (Int64.of_int
                  (Obj.magic
                     (Unix.openfile path
                        [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ]
-                       0o644) : int)))
+                       0o644)
+                   : int)))
     | "os_open_append", vs ->
         error "E3007"
           (Printf.sprintf "`os_open_append` expects (path String), got %d"
@@ -1725,8 +1776,7 @@ let pf_hash_float conv minus plus space width prec f =
         if whence < 0L || whence > 2L then
           error "E3007" "`os_lseek` expects whence 0, 1, or 2"
         else
-          os_result
-            (fun () ->
+          os_result (fun () ->
               let mode =
                 if whence = 0L then Unix.SEEK_SET
                 else if whence = 1L then Unix.SEEK_CUR
@@ -1736,39 +1786,38 @@ let pf_hash_float conv minus plus space width prec f =
                 (Int64.of_int
                    (Unix.lseek
                       (Obj.magic (Int64.to_int fd) : Unix.file_descr)
-                      (Int64.to_int offset)
-                      mode)))
+                      (Int64.to_int offset) mode)))
     | "os_lseek", vs ->
         error "E3007"
           (Printf.sprintf
              "`os_lseek` expects (fd Int64, offset Int64, whence Int64), got %d"
              (List.length vs))
     | "os_stat", [ String path ] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             let s = Unix.stat path in
             let kind = if s.Unix.st_kind = Unix.S_DIR then 1L else 0L in
             let ms t = Int64.of_int (Float.to_int (t *. 1000.0)) in
             Tuple
-              [ Int64 kind;
+              [
+                Int64 kind;
                 Int64 (Int64.of_int s.Unix.st_size);
                 Int64 (ms s.Unix.st_atime);
                 Int64 (ms s.Unix.st_mtime);
-                Int64 (ms s.Unix.st_ctime) ])
+                Int64 (ms s.Unix.st_ctime);
+              ])
     | "os_stat", vs ->
         error "E3007"
           (Printf.sprintf "`os_stat` expects (path String), got %d"
              (List.length vs))
     | "os_read", [ Int64 fd; Int64 n ] ->
-        if n < 0L then
-          error "E3007" "`os_read` expects a non-negative count"
+        if n < 0L then error "E3007" "`os_read` expects a non-negative count"
         else
-          os_result
-            (fun () ->
+          os_result (fun () ->
               let buf = Bytes.create (Int64.to_int n) in
               let got =
-                Unix.read (Obj.magic (Int64.to_int fd) : Unix.file_descr) buf 0
-                  (Int64.to_int n)
+                Unix.read
+                  (Obj.magic (Int64.to_int fd) : Unix.file_descr)
+                  buf 0 (Int64.to_int n)
               in
               String (Bytes.sub_string buf 0 got))
     | "os_read", vs ->
@@ -1795,7 +1844,8 @@ let pf_hash_float conv minus plus space width prec f =
           (Printf.sprintf "`time_mono_ns` expects no arguments, got %d"
              (List.length vs))
     | "time_sleep_ms", [ Int64 ms ] ->
-        if ms < 0L then error "E3007"
+        if ms < 0L then
+          error "E3007"
             "`time_sleep_ms` expects a non-negative millisecond count"
         else begin
           Effect.perform (Sleep ms);
@@ -1808,25 +1858,21 @@ let pf_hash_float conv minus plus space width prec f =
              (type_name v))
     | "time_sleep_ms", vs ->
         error "E3007"
-          (Printf.sprintf
-             "`time_sleep_ms` expects (ms Int64), got %d arguments"
+          (Printf.sprintf "`time_sleep_ms` expects (ms Int64), got %d arguments"
              (List.length vs))
     | "os_write", [ Int64 fd; String data ] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             Int64
               (Int64.of_int
                  (Unix.write
                     (Obj.magic (Int64.to_int fd) : Unix.file_descr)
-                    (Bytes.of_string data) 0
-                    (String.length data))))
+                    (Bytes.of_string data) 0 (String.length data))))
     | "os_write", vs ->
         error "E3007"
           (Printf.sprintf "`os_write` expects (fd Int64, data String), got %d"
              (List.length vs))
     | "os_close", [ Int64 fd ] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             Unix.close (Obj.magic (Int64.to_int fd) : Unix.file_descr);
             Int64 0L)
     | "os_close", vs ->
@@ -1834,8 +1880,7 @@ let pf_hash_float conv minus plus space width prec f =
           (Printf.sprintf "`os_close` expects (fd Int64), got %d"
              (List.length vs))
     | "os_list_dir", [ String path ] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             (* opendir, not Sys.readdir: the failure rides the
                Unix_error branch, so the reason names the call
                (`os: opendir p: ...`) — the text the c runtime prints
@@ -1865,20 +1910,23 @@ let pf_hash_float conv minus plus space width prec f =
           (Printf.sprintf "`os_mkdir` expects (path String), got %d"
              (List.length vs))
     | "os_rmdir", [ String path ] ->
-        os_result (fun () -> Unix.rmdir path; Int64 0L)
+        os_result (fun () ->
+            Unix.rmdir path;
+            Int64 0L)
     | "os_rmdir", vs ->
         error "E3007"
           (Printf.sprintf "`os_rmdir` expects (path String), got %d"
              (List.length vs))
     | "os_unlink", [ String path ] ->
-        os_result (fun () -> Unix.unlink path; Int64 0L)
+        os_result (fun () ->
+            Unix.unlink path;
+            Int64 0L)
     | "os_unlink", vs ->
         error "E3007"
           (Printf.sprintf "`os_unlink` expects (path String), got %d"
              (List.length vs))
     | "os_rename", [ String old_path; String new_path ] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             Unix.rename old_path new_path;
             Int64 0L)
     | "os_rename", vs ->
@@ -1891,46 +1939,47 @@ let pf_hash_float conv minus plus space width prec f =
         error "E3007"
           (Printf.sprintf "`os_getcwd` expects no arguments, got %d"
              (List.length vs))
-    | "os_chdir", [ String path ] -> os_result (fun () -> Unix.chdir path; Int64 0L)
+    | "os_chdir", [ String path ] ->
+        os_result (fun () ->
+            Unix.chdir path;
+            Int64 0L)
     | "os_chdir", vs ->
         error "E3007"
           (Printf.sprintf "`os_chdir` expects (path String), got %d"
              (List.length vs))
     | "os_dup2", [ Int64 old_fd; Int64 new_fd ] ->
-        os_result
-          (fun () ->
+        os_result (fun () ->
             Unix.dup2
               (Obj.magic (Int64.to_int old_fd) : Unix.file_descr)
               (Obj.magic (Int64.to_int new_fd) : Unix.file_descr);
             Int64 0L)
     | "os_dup2", vs ->
         error "E3007"
-          (Printf.sprintf "`os_dup2` expects (old_fd Int64, new_fd Int64), got %d"
+          (Printf.sprintf
+             "`os_dup2` expects (old_fd Int64, new_fd Int64), got %d"
              (List.length vs))
-    | "os_execvp", [ String file; Array items ] ->
+    | "os_execvp", [ String file; Array items ] -> (
         (* Success never returns — the process is replaced, the file
            found through PATH. Failure is a data-driven value: the
            errno reason, spelled without the file name so the text is
            byte-identical with the c runtime's emo_os_fail (Unix_error
            would carry the name as its argument) — the fork child's
            cue to `_exit`. *)
-        (try
-           let argv =
-             Array.of_list (List.map to_string (Array.to_list items))
-           in
-           (Unix.execvp file argv : unit);
-           Int64 0L
-         with Unix.Unix_error (e, _, _) ->
-           Tuple
-             [
-               EnumMember ("R", "error");
-               String
-                 (Printf.sprintf "os: execvp: %s" (Unix.error_message e));
-             ])
+        try
+          let argv = Array.of_list (List.map to_string (Array.to_list items)) in
+          (Unix.execvp file argv : unit);
+          Int64 0L
+        with Unix.Unix_error (e, _, _) ->
+          Tuple
+            [
+              EnumMember ("R", "error");
+              String (Printf.sprintf "os: execvp: %s" (Unix.error_message e));
+            ])
     | "os_execvp", vs ->
         error "E3007"
           (Printf.sprintf
-             "`os_execvp` expects (file String, argv Array String), got %d arguments"
+             "`os_execvp` expects (file String, argv Array String), got %d \
+              arguments"
              (List.length vs))
     | "os_isatty", [ Int64 fd ] ->
         Bool (Unix.isatty (Obj.magic (Int64.to_int fd) : Unix.file_descr))
@@ -1979,8 +2028,7 @@ let pf_hash_float conv minus plus space width prec f =
             in
             (try Unix.unlink path with Unix.Unix_error _ -> ());
             Int64 (Int64.of_int (int_of_unix_fd fd)))
-    | "os_shm_open", _ ->
-        error "E3001" "`os_shm_open` expects (name String)"
+    | "os_shm_open", _ -> error "E3001" "`os_shm_open` expects (name String)"
     | "os_ftruncate", args when List.length args <> 2 ->
         error "E3007"
           (Printf.sprintf
@@ -2028,8 +2076,7 @@ let pf_hash_float conv minus plus space width prec f =
             [
               EnumMember ("R", "error");
               String
-                (Printf.sprintf "os: setenv %s: %s" name
-                   (Unix.error_message e));
+                (Printf.sprintf "os: setenv %s: %s" name (Unix.error_message e));
             ])
     | "os_setenv", vs ->
         error "E3007"
@@ -2177,8 +2224,8 @@ let pf_hash_float conv minus plus space width prec f =
         error "E3007"
           (Printf.sprintf
              "`net_tls_wrap` expects (conn TcpConn, server_name String, \
-              ca_file String, client_cert_file String, client_key_file \
-              String, insecure Bool), got %d arguments"
+              ca_file String, client_cert_file String, client_key_file String, \
+              insecure Bool), got %d arguments"
              (List.length args))
     | ( "net_tls_wrap",
         [
@@ -2213,11 +2260,7 @@ let pf_hash_float conv minus plus space width prec f =
     | "net_listen_tls", [ String host; Int64 port; String cert; String key ] ->
         Effect.perform
           (Net_tls_listen
-             ( host,
-               Int64.to_int port,
-               cert,
-               key,
-               default_tls_server_options ))
+             (host, Int64.to_int port, cert, key, default_tls_server_options))
     | "net_listen_tls", _ ->
         error "E3001"
           "`net_listen_tls` expects (host String, port Int64, cert_path \
@@ -2225,9 +2268,9 @@ let pf_hash_float conv minus plus space width prec f =
     | "net_listen_tls_with", args when List.length args <> 6 ->
         error "E3007"
           (Printf.sprintf
-             "`net_listen_tls_with` expects (host String, port Int64, cert_path \
-              String, key_path String, ca_file String, require_client_cert \
-              Bool), got %d arguments"
+             "`net_listen_tls_with` expects (host String, port Int64, \
+              cert_path String, key_path String, ca_file String, \
+              require_client_cert Bool), got %d arguments"
              (List.length args))
     | ( "net_listen_tls_with",
         [
@@ -2366,8 +2409,7 @@ module Emo_runtime = struct
     | _ -> 0
 
   let emo_array_sort (xs : Emo_eval.value array) : Emo_eval.value array =
-    xs |> Array.to_list |> List.stable_sort emo_scalar_compare
-    |> Array.of_list
+    xs |> Array.to_list |> List.stable_sort emo_scalar_compare |> Array.of_list
 
   let map_insert (m : Emo_eval.emo_map) (k : Emo_eval.value)
       (v : Emo_eval.value) : unit =
@@ -2513,7 +2555,8 @@ module Emo_runtime = struct
 
   let lt a b =
     match (a, b) with
-    | Emo_eval.String x, Emo_eval.String y -> Emo_eval.Bool (String.compare x y < 0)
+    | Emo_eval.String x, Emo_eval.String y ->
+        Emo_eval.Bool (String.compare x y < 0)
     | Emo_eval.Int64 x, Emo_eval.Int64 y -> Emo_eval.Bool (x < y)
     | Emo_eval.Byte x, Emo_eval.Byte y -> Emo_eval.Bool (x < y)
     | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Bool (x < y)
@@ -2521,7 +2564,8 @@ module Emo_runtime = struct
 
   let le a b =
     match (a, b) with
-    | Emo_eval.String x, Emo_eval.String y -> Emo_eval.Bool (String.compare x y <= 0)
+    | Emo_eval.String x, Emo_eval.String y ->
+        Emo_eval.Bool (String.compare x y <= 0)
     | Emo_eval.Int64 x, Emo_eval.Int64 y -> Emo_eval.Bool (x <= y)
     | Emo_eval.Byte x, Emo_eval.Byte y -> Emo_eval.Bool (x <= y)
     | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Bool (x <= y)
@@ -2529,7 +2573,8 @@ module Emo_runtime = struct
 
   let gt a b =
     match (a, b) with
-    | Emo_eval.String x, Emo_eval.String y -> Emo_eval.Bool (String.compare x y > 0)
+    | Emo_eval.String x, Emo_eval.String y ->
+        Emo_eval.Bool (String.compare x y > 0)
     | Emo_eval.Int64 x, Emo_eval.Int64 y -> Emo_eval.Bool (x > y)
     | Emo_eval.Byte x, Emo_eval.Byte y -> Emo_eval.Bool (x > y)
     | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Bool (x > y)
@@ -2537,7 +2582,8 @@ module Emo_runtime = struct
 
   let ge a b =
     match (a, b) with
-    | Emo_eval.String x, Emo_eval.String y -> Emo_eval.Bool (String.compare x y >= 0)
+    | Emo_eval.String x, Emo_eval.String y ->
+        Emo_eval.Bool (String.compare x y >= 0)
     | Emo_eval.Int64 x, Emo_eval.Int64 y -> Emo_eval.Bool (x >= y)
     | Emo_eval.Byte x, Emo_eval.Byte y -> Emo_eval.Bool (x >= y)
     | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Bool (x >= y)
@@ -2545,6 +2591,7 @@ module Emo_runtime = struct
 
   let eq a b = Emo_eval.Bool (Emo_eval.equal_value a b)
   let ne a b = Emo_eval.Bool (not (Emo_eval.equal_value a b))
+
   (* `&&`/`||` short-circuit: the right operand rides a thunk, so a
      false guard never evaluates it — matching the interpreter and the
      other targets. Each side the run actually evaluates is checked:
@@ -2557,12 +2604,15 @@ module Emo_runtime = struct
         failwith
           (Printf.sprintf "operator `%s` expects two Bools, got %s" op
              (Emo_eval.type_name other))
+
   let and_l a (rb : unit -> Emo_eval.value) : Emo_eval.value =
     if bool_checked "&&" a then Emo_eval.Bool (bool_checked "&&" (rb ()))
     else Emo_eval.Bool false
+
   let or_l a (rb : unit -> Emo_eval.value) : Emo_eval.value =
     if bool_checked "||" a then Emo_eval.Bool true
     else Emo_eval.Bool (bool_checked "||" (rb ()))
+
   let not_ v =
     match v with
     | Emo_eval.Bool b -> Emo_eval.Bool (not b)
@@ -2570,6 +2620,7 @@ module Emo_runtime = struct
         failwith
           (Printf.sprintf "operator `!` expects a Bool, got %s"
              (Emo_eval.type_name other))
+
   let no_return () = failwith "reached the end of a function without `return`"
 
   let case_error v =
@@ -2616,8 +2667,8 @@ module Emo_runtime = struct
                  name))
     | other -> failwith (type_error other "an instance")
 
-  let exception_new (message : Emo_eval.value)
-      (data : Emo_eval.value option) : Emo_eval.value =
+  let exception_new (message : Emo_eval.value) (data : Emo_eval.value option) :
+      Emo_eval.value =
     let exception_class =
       { Emo_eval.cname = "Exception"; cmethods = []; builtin_exception = true }
     in
@@ -2872,12 +2923,12 @@ module Emo_runtime = struct
     | Emo_eval.Int64 n, "to_float64" ->
         none_expected ();
         Emo_eval.Float (Int64.to_float n)
-    | _, "to_string" ->
+    | _, "to_string" -> (
         none_expected ();
         (* A compiled object's own to_string answers first — the catch-all
            below renders the debug form, and the method may be that very
            name. *)
-        (match self with
+        match self with
         | Emo_eval.Obj o -> (
             match Hashtbl.find_opt o.Emo_eval.omethods "to_string" with
             | Some (_arity, f) -> f [ self ]
@@ -2963,6 +3014,27 @@ module Emo_runtime = struct
         match List.hd args with
         | Emo_eval.String prefix -> Emo_eval.Bool (String.starts_with ~prefix s)
         | _ -> failwith "`starts_with` expects a String")
+    | Emo_eval.String s, "replace" -> (
+        match args with
+        | [ Emo_eval.String needle; Emo_eval.String replacement ]
+          when needle <> "" ->
+            let seplen = String.length needle in
+            let last = String.length s - seplen in
+            let rec find j =
+              if j > last then None
+              else if String.sub s j seplen = needle then Some j
+              else find (j + 1)
+            in
+            let rec go i acc =
+              match find i with
+              | Some j -> go (j + seplen) (String.sub s i (j - i) :: acc)
+              | None ->
+                  List.rev (String.sub s i (String.length s - i) :: acc)
+            in
+            Emo_eval.String (String.concat replacement (go 0 []))
+        | [ Emo_eval.String _; Emo_eval.String _ ] ->
+            failwith "the needle must not be empty"
+        | _ -> failwith "`replace` expects (needle String, replacement String)")
     | Emo_eval.String s, "to_int64" -> (
         none_expected ();
         let body =
@@ -3055,7 +3127,9 @@ module Emo_runtime = struct
         let swapped = Emo_eval.equal_value old expected in
         if swapped then Atomic.set cell fresh;
         Emo_eval.Tuple [ Emo_eval.Bool swapped; old ]
-    | Emo_eval.Atomic cell, (("fetch_add" | "fetch_sub" | "fetch_and" | "fetch_or" | "fetch_xor") as mname) ->
+    | ( Emo_eval.Atomic cell,
+        (("fetch_add" | "fetch_sub" | "fetch_and" | "fetch_or" | "fetch_xor") as
+         mname) ) ->
         (* The compare-and-set loop the design note names: read, compute
            on the boxed payload, retry the swap. The arithmetic pair is
            Int64's, the bitwise family is Int64's and Bool's — the
@@ -3067,25 +3141,25 @@ module Emo_runtime = struct
           let old = Atomic.get cell in
           let next =
             match (mname, old, v) with
-            | ( "fetch_add" | "fetch_sub" | "fetch_and" | "fetch_or"
-              | "fetch_xor" ),
-              Emo_eval.Int64 a,
-              Emo_eval.Int64 b ->
+            | ( ( "fetch_add" | "fetch_sub" | "fetch_and" | "fetch_or"
+                | "fetch_xor" ),
+                Emo_eval.Int64 a,
+                Emo_eval.Int64 b ) ->
                 Emo_eval.Int64
                   (match mname with
-                   | "fetch_add" -> Int64.add a b
-                   | "fetch_sub" -> Int64.sub a b
-                   | "fetch_and" -> Int64.logand a b
-                   | "fetch_or" -> Int64.logor a b
-                   | _ -> Int64.logxor a b)
-            | ( "fetch_and" | "fetch_or" | "fetch_xor" ),
-              Emo_eval.Bool a,
-              Emo_eval.Bool b ->
+                  | "fetch_add" -> Int64.add a b
+                  | "fetch_sub" -> Int64.sub a b
+                  | "fetch_and" -> Int64.logand a b
+                  | "fetch_or" -> Int64.logor a b
+                  | _ -> Int64.logxor a b)
+            | ( ("fetch_and" | "fetch_or" | "fetch_xor"),
+                Emo_eval.Bool a,
+                Emo_eval.Bool b ) ->
                 Emo_eval.Bool
                   (match mname with
-                   | "fetch_and" -> a && b
-                   | "fetch_or" -> a || b
-                   | _ -> a <> b)
+                  | "fetch_and" -> a && b
+                  | "fetch_or" -> a || b
+                  | _ -> a <> b)
             | _, cellv, v -> (
                 match cellv with
                 | Emo_eval.Bool _ ->
@@ -3509,13 +3583,13 @@ module Emo_runtime = struct
         let rec try_all = function
           | [] -> Error (Printf.sprintf "cannot listen on %s:%d" host port)
           | ai :: rest -> (
-              try bind_addr ai with
-              | Unix.Unix_error (err, _, _) ->
-                  if rest = [] then
-                    Error
-                      (Printf.sprintf "cannot listen on %s:%d: %s" host port
-                         (Unix.error_message err))
-                  else try_all rest)
+              try bind_addr ai
+              with Unix.Unix_error (err, _, _) ->
+                if rest = [] then
+                  Error
+                    (Printf.sprintf "cannot listen on %s:%d: %s" host port
+                       (Unix.error_message err))
+                else try_all rest)
         in
         try_all entries
 
@@ -3650,10 +3724,13 @@ module Emo_runtime = struct
                       Effect.Shallow.continue_with k
                         (Emo_eval.net_ok (Emo_eval.TcpListener l))
                         (handler state proc ()))
-          | Emo_eval.Net_tls_listen (host, port, cert_path, key_path, options) ->
+          | Emo_eval.Net_tls_listen (host, port, cert_path, key_path, options)
+            ->
               Some
                 (fun (k : (a, unit) Effect.Shallow.continuation) ->
-                  match tls_listener ~host ~port ~cert_path ~key_path options with
+                  match
+                    tls_listener ~host ~port ~cert_path ~key_path options
+                  with
                   | Error reason ->
                       Effect.Shallow.continue_with k
                         (Emo_eval.net_error reason)
@@ -3712,8 +3789,7 @@ module Emo_runtime = struct
                               address `%s`; pass server_name with the \
                               certificate's DNS name"
                              name)
-                      else if
-                        (not options.Emo_eval.tls_insecure) && name = ""
+                      else if (not options.Emo_eval.tls_insecure) && name = ""
                       then
                         fail
                           "tls: verifying a certificate needs a DNS name; pass \
@@ -3861,8 +3937,8 @@ module Emo_runtime = struct
                   conn_entry state proc k c (fun live ->
                       let finished = ref false in
                       let deadline = conn_deadline c in
-                      sendmsg_fd_loop state proc k finished c live deadline
-                        data (Int64.to_int pass_fd)))
+                      sendmsg_fd_loop state proc k finished c live deadline data
+                        (Int64.to_int pass_fd)))
           | Emo_eval.Net_recvmsg_fd (c, cap) ->
               Some
                 (fun (k : (a, unit) Effect.Shallow.continuation) ->
@@ -3946,7 +4022,8 @@ module Emo_runtime = struct
                      wake re-queues the parked continuation. A message
                      queues in the process's mailbox and waits for the
                      wake — sleep is woken early by nothing. *)
-                  add_timer state (Int64.to_float ms /. 1000.0)
+                  add_timer state
+                    (Int64.to_float ms /. 1000.0)
                     (fun () -> Queue.add (Continue (proc, k)) state.runq);
                   None)
           | Emo_eval.Net_close_listener l ->
@@ -4096,9 +4173,8 @@ module Emo_runtime = struct
      the TLS handshake takes over, parking through the scheduler. *)
   and connect_tls_entry state proc
       (k : (Emo_eval.value, unit) Effect.Shallow.continuation) ~(host : string)
-      ~(port : int) ~(timeout : float)
-      ~(options : Emo_eval.tls_client_options) (addresses : string list) :
-      Emo_eval.exit_info option =
+      ~(port : int) ~(timeout : float) ~(options : Emo_eval.tls_client_options)
+      (addresses : string list) : Emo_eval.exit_info option =
     let tls_name =
       if options.Emo_eval.tls_server_name = "" then host
       else options.Emo_eval.tls_server_name
@@ -4139,7 +4215,8 @@ module Emo_runtime = struct
             Printf.sprintf "timed out after %gs connecting to %s" timeout target
           in
           connect_next state proc k ~target ~deadline ~message ~tls:(Some ctx)
-            ~tls_name ~tls_verify:(not options.Emo_eval.tls_insecure)
+            ~tls_name
+            ~tls_verify:(not options.Emo_eval.tls_insecure)
             ~last_error:None addrs
 
   (* A unix-domain connect has one candidate address: the path itself. *)
@@ -4232,8 +4309,8 @@ module Emo_runtime = struct
         in
         match Unix.connect fd addr.caddr with
         | () -> succeed st
-        | exception
-            Unix.Unix_error ((Unix.EINPROGRESS | Unix.EWOULDBLOCK), _, _) ->
+        | exception Unix.Unix_error ((Unix.EINPROGRESS | Unix.EWOULDBLOCK), _, _)
+          ->
             add_io st fd `W (fun () -> Queue.add (Io (proc, step)) st.runq);
             None
         | exception Unix.Unix_error (err, _, _) -> refuse st err
@@ -4252,7 +4329,7 @@ module Emo_runtime = struct
     and stagger () =
       add_timer state 0.25 (fun () ->
           if not !finished then
-            Queue.add (Io (proc, (fun st -> start_next st))) state.runq)
+            Queue.add (Io (proc, fun st -> start_next st)) state.runq)
     in
     (match deadline with
     | Some dl ->
@@ -4260,7 +4337,7 @@ module Emo_runtime = struct
         add_timer state budget (fun () ->
             if not !finished then
               Queue.add
-                (Io (proc, (fun st -> finish_failure st message)))
+                (Io (proc, fun st -> finish_failure st message))
                 state.runq)
     | None -> ());
     if addrs = [] then finish_failure state (failure_reason ())
@@ -4312,10 +4389,9 @@ module Emo_runtime = struct
             Ok ctx
           with
           | Ssl.Certificate_error message | Ssl.Private_key_error message ->
-              Error
-                (Printf.sprintf
-                   "cannot load the TLS client certificate `%s`: %s"
-                   options.Emo_eval.tls_client_cert_file message))
+            Error
+              (Printf.sprintf "cannot load the TLS client certificate `%s`: %s"
+                 options.Emo_eval.tls_client_cert_file message))
 
   (* An address literal needs no SNI name; a hostname does. *)
   and tls_name_is_ip_literal (name : string) : bool =
@@ -4395,30 +4471,26 @@ module Emo_runtime = struct
      connection, then attaches the SSL socket to that same connection. *)
   and wrap_handshake state proc
       (k : (Emo_eval.value, unit) Effect.Shallow.continuation)
-      (finished : bool ref) (c : Emo_eval.conn) (live : live)
-      (ssl : Ssl.socket) (desc : string) (deadline : float option) :
-      Emo_eval.exit_info option =
+      (finished : bool ref) (c : Emo_eval.conn) (live : live) (ssl : Ssl.socket)
+      (desc : string) (deadline : float option) : Emo_eval.exit_info option =
     match Ssl.connect ssl with
     | () ->
         Hashtbl.replace state.live c.Emo_eval.cid { live with ltls = Some ssl };
-        finish_w finished state proc k
-          (Emo_eval.net_ok (Emo_eval.TcpConn c))
+        finish_w finished state proc k (Emo_eval.net_ok (Emo_eval.TcpConn c))
     | exception
         ( Ssl.Connection_error (Ssl.Error_want_read as want)
         | Ssl.Accept_error (Ssl.Error_want_read as want) )
       when want = Ssl.Error_want_read ->
         park_fd state proc k finished live.lfd `R ~deadline
           ~timeout_message:(Printf.sprintf "timed out handshaking with %s" desc)
-          (fun st ->
-            wrap_handshake st proc k finished c live ssl desc deadline)
+          (fun st -> wrap_handshake st proc k finished c live ssl desc deadline)
     | exception
         ( Ssl.Connection_error (Ssl.Error_want_write as want)
         | Ssl.Accept_error (Ssl.Error_want_write as want) )
       when want = Ssl.Error_want_write ->
         park_fd state proc k finished live.lfd `W ~deadline
           ~timeout_message:(Printf.sprintf "timed out handshaking with %s" desc)
-          (fun st ->
-            wrap_handshake st proc k finished c live ssl desc deadline)
+          (fun st -> wrap_handshake st proc k finished c live ssl desc deadline)
     | exception
         (Ssl.Connection_error _ | Ssl.Accept_error _ | Ssl.Verify_error _) ->
         finish_w finished state proc k
@@ -4438,38 +4510,38 @@ module Emo_runtime = struct
       && options.Emo_eval.tls_client_ca_file = ""
     then Error "tls: require_client_cert needs a ca_file to verify against"
     else
-    let ctx = tls_context Ssl.Server_context in
-    let trusted =
-      if options.Emo_eval.tls_client_ca_file = "" then Ok ()
-      else
-        try
-          Ssl.set_client_CA_list_from_file ctx
-            options.Emo_eval.tls_client_ca_file;
-          Ssl.load_verify_locations ctx options.Emo_eval.tls_client_ca_file "";
-          Ssl.set_verify ctx
-            (if options.Emo_eval.tls_require_client_cert then
-               [ Ssl.Verify_peer; Ssl.Verify_fail_if_no_peer_cert ]
-             else [ Ssl.Verify_peer ])
-            None;
-          Ok ()
-        with Invalid_argument message ->
-          Error
-            (Printf.sprintf "cannot load the TLS client CA file `%s`: %s"
-               options.Emo_eval.tls_client_ca_file message)
-    in
-    match trusted with
-    | Error reason -> Error reason
-    | Ok () -> (
-        match Ssl.use_certificate ctx cert_path key_path with
-        | () -> (
-            match listen_on host port with
-            | Ok (fd, bound) -> Ok (fd, bound, ctx)
-            | Error reason -> Error reason)
-        | exception (Ssl.Certificate_error message | Ssl.Private_key_error message)
-          ->
+      let ctx = tls_context Ssl.Server_context in
+      let trusted =
+        if options.Emo_eval.tls_client_ca_file = "" then Ok ()
+        else
+          try
+            Ssl.set_client_CA_list_from_file ctx
+              options.Emo_eval.tls_client_ca_file;
+            Ssl.load_verify_locations ctx options.Emo_eval.tls_client_ca_file "";
+            Ssl.set_verify ctx
+              (if options.Emo_eval.tls_require_client_cert then
+                 [ Ssl.Verify_peer; Ssl.Verify_fail_if_no_peer_cert ]
+               else [ Ssl.Verify_peer ])
+              None;
+            Ok ()
+          with Invalid_argument message ->
             Error
-              (Printf.sprintf "cannot load the TLS certificate for %s:%d: %s"
-                 host port message))
+              (Printf.sprintf "cannot load the TLS client CA file `%s`: %s"
+                 options.Emo_eval.tls_client_ca_file message)
+      in
+      match trusted with
+      | Error reason -> Error reason
+      | Ok () -> (
+          match Ssl.use_certificate ctx cert_path key_path with
+          | () -> (
+              match listen_on host port with
+              | Ok (fd, bound) -> Ok (fd, bound, ctx)
+              | Error reason -> Error reason)
+          | exception
+              (Ssl.Certificate_error message | Ssl.Private_key_error message) ->
+              Error
+                (Printf.sprintf "cannot load the TLS certificate for %s:%d: %s"
+                   host port message))
 
   and accept_loop state proc
       (k : (Emo_eval.value, unit) Effect.Shallow.continuation)
@@ -4553,8 +4625,8 @@ module Emo_runtime = struct
   (* Sends one datagram; a full buffer parks the send on write interest.
      The peer address arrives resolved. *)
   and udp_send_entry state proc
-      (k : (Emo_eval.value, unit) Effect.Shallow.continuation)
-      (addr : string) (port : int) (data : string) (u : Emo_eval.udp) :
+      (k : (Emo_eval.value, unit) Effect.Shallow.continuation) (addr : string)
+      (port : int) (data : string) (u : Emo_eval.udp) :
       Emo_eval.exit_info option =
     if u.Emo_eval.uclosed then
       Effect.Shallow.continue_with k
@@ -4578,7 +4650,7 @@ module Emo_runtime = struct
             (Emo_eval.net_error
                (Printf.sprintf "cannot resolve host `%s`" addr))
             (handler state proc ())
-      | resolved :: _ -> (
+      | resolved :: _ ->
           let target =
             Unix.ADDR_INET (Unix.inet_addr_of_string resolved, port)
           in
@@ -4590,15 +4662,13 @@ module Emo_runtime = struct
             | exception Unix.Unix_error (Unix.EAGAIN, _, _) ->
                 park_fd state proc k finished fd `W ~deadline
                   ~timeout_message:
-                    (Printf.sprintf "timed out sending on %s"
-                       u.Emo_eval.udesc)
+                    (Printf.sprintf "timed out sending on %s" u.Emo_eval.udesc)
                   send_step
             | exception Unix.Unix_error (err, _, _) ->
                 finish_w finished st proc k
-                  (Emo_eval.net_error
-                     (io_reason "send" u.Emo_eval.udesc err))
+                  (Emo_eval.net_error (io_reason "send" u.Emo_eval.udesc err))
           in
-          send_step state)
+          send_step state
 
   (* Waits for one datagram and returns it as (data, host, port). *)
   and udp_recv_entry state proc
@@ -4613,7 +4683,7 @@ module Emo_runtime = struct
       let fd = Hashtbl.find state.udps u.Emo_eval.uid in
       let buf = Bytes.create 65536 in
       match Unix.recvfrom fd buf 0 65536 [] with
-      | n, sockaddr -> (
+      | n, sockaddr ->
           let data = Bytes.sub_string buf 0 n in
           let received =
             match sockaddr with
@@ -4627,14 +4697,11 @@ module Emo_runtime = struct
             | Unix.ADDR_UNIX _ ->
                 Emo_eval.Tuple
                   [
-                    Emo_eval.String data;
-                    Emo_eval.String "";
-                    Emo_eval.Int64 0L;
+                    Emo_eval.String data; Emo_eval.String ""; Emo_eval.Int64 0L;
                   ]
           in
-          Effect.Shallow.continue_with k
-            (Emo_eval.net_ok received)
-            (handler state proc ()))
+          Effect.Shallow.continue_with k (Emo_eval.net_ok received)
+            (handler state proc ())
       | exception Unix.Unix_error (Unix.EAGAIN, _, _) ->
           let finished = ref false in
           let deadline =
@@ -4696,9 +4763,8 @@ module Emo_runtime = struct
 
   and read_exactly_loop state proc
       (k : (Emo_eval.value, unit) Effect.Shallow.continuation)
-      (finished : bool ref)
-      (c : Emo_eval.conn) (live : live) (deadline : float option) (n : int) :
-      Emo_eval.exit_info option =
+      (finished : bool ref) (c : Emo_eval.conn) (live : live)
+      (deadline : float option) (n : int) : Emo_eval.exit_info option =
     if Buffer.length live.rbuf >= n then
       finish_w finished state proc k
         (Emo_eval.net_ok (Emo_eval.String (buffer_take live n)))
@@ -4753,7 +4819,8 @@ module Emo_runtime = struct
           (Emo_eval.net_error
              (Printf.sprintf "cannot read on %s: %s" c.Emo_eval.cdesc detail))
 
-  and write_loop state proc (k : (Emo_eval.value, unit) Effect.Shallow.continuation)
+  and write_loop state proc
+      (k : (Emo_eval.value, unit) Effect.Shallow.continuation)
       (finished : bool ref) (c : Emo_eval.conn) (live : live)
       (deadline : float option) (bytes : Bytes.t) (off : int) :
       Emo_eval.exit_info option =
@@ -4776,8 +4843,7 @@ module Emo_runtime = struct
                 Some
                   (`Failed
                      (Printf.sprintf "cannot write on %s: %s" c.Emo_eval.cdesc
-                        ((Ssl.get_error_string [@alert "-deprecated"]) ())))
-              ))
+                        ((Ssl.get_error_string [@alert "-deprecated"]) ()))) ))
     in
     let off = off + sent in
     let park kind =
@@ -4839,8 +4905,7 @@ module Emo_runtime = struct
         park_fd state proc k finished live.lfd `R ~deadline
           ~timeout_message:
             (Printf.sprintf "timed out reading from %s" c.Emo_eval.cdesc)
-          (fun st ->
-            recvmsg_fd_loop st proc k finished c live deadline cap)
+          (fun st -> recvmsg_fd_loop st proc k finished c live deadline cap)
     | exception Unix.Unix_error (err, _, _) ->
         finish_w finished state proc k
           (Emo_eval.net_error
@@ -4848,7 +4913,9 @@ module Emo_runtime = struct
 
   (* Fires due timers, then polls fd readiness once and wakes the parked
      operations whose fd is ready. Waiters that stay parked are
-     untouched. *)
+     untouched. A timer that fired and queued its wake ends the pass
+     there: the loop runs the wake before the next poll, so a socket
+     timeout answers at its deadline instead of a whole poll late. *)
   let pump_io state =
     let now = Unix.gettimeofday () in
     let due, later = List.partition (fun (d, _) -> d <= now) state.timers in
@@ -4866,13 +4933,40 @@ module Emo_runtime = struct
           if List.exists (fun w -> w.iokind = `W) l then fd :: acc else acc)
         state.io []
     in
-    if read_fds <> [] || write_fds <> [] || later <> [] then begin
+    if
+      Queue.is_empty state.runq
+      && (read_fds <> [] || write_fds <> [] || later <> [])
+    then begin
       let timeout =
         List.fold_left
           (fun acc (d, _) -> min acc (max 0.001 (d -. now)))
           1.0 later
       in
-      let readable, writable, _ = Unix.select read_fds write_fds [] timeout in
+      let readable, writable, _ =
+        (* A fd closed out from under its wait — another process closing
+           the connection — must not poison the whole select with EBADF:
+           drop the stale registration and wake its waiters, whose next
+           read or write observes the closure for itself. *)
+        let sweep fds =
+          let rec go acc = function
+            | [] -> acc
+            | fd :: rest -> (
+                match Unix.fstat fd with
+                | exception Unix.Unix_error (Unix.EBADF, _, _) ->
+                    (match Hashtbl.find_opt state.io fd with
+                    | Some l ->
+                        Hashtbl.remove state.io fd;
+                        List.iter (fun w -> w.iowake ()) l
+                    | None -> ());
+                    go acc rest
+                | _ -> go (fd :: acc) rest)
+          in
+          List.rev (go [] fds)
+        in
+        let read_fds = sweep read_fds in
+        let write_fds = sweep write_fds in
+        Unix.select read_fds write_fds [] timeout
+      in
       let take_ready fd kind =
         match Hashtbl.find_opt state.io fd with
         | None -> ()

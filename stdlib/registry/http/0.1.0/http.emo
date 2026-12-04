@@ -87,6 +87,65 @@ def delete(url String) (R, HttpResponse) {
   return request("DELETE", url, [], "", 0.0)
 }
 
+// A client bound to one proxy: `with_proxy` answers it, and every
+// request it makes takes `request_via`'s route — the proxy stated once
+// here instead of on every call. The calls are the package's own six,
+// minus the leading proxy argument.
+class Client {
+  def init(proxy String, timeout Float64) {
+    self.proxy = proxy
+    self.timeout = timeout
+  }
+
+  // The budget the four short calls run on, so a timeout is stated once
+  // too: `with_proxy(proxy).with_timeout(1.0).get(url)`. Answers a new
+  // client and leaves this one as it is — the `with_*` shape net's and
+  // httpd's options take. `request` and `request_with` name their own
+  // timeout per call, and that argument decides there.
+  def with_timeout(seconds Float64) Client {
+    return Client.new(proxy: self.proxy, timeout: seconds)
+  }
+
+  def get(url String) (R, HttpResponse) {
+    return self.request("GET", url, [], "", self.timeout)
+  }
+
+  def post(url String, body String) (R, HttpResponse) {
+    return self.request("POST", url, [], body, self.timeout)
+  }
+
+  def put(url String, body String) (R, HttpResponse) {
+    return self.request("PUT", url, [], body, self.timeout)
+  }
+
+  def delete(url String) (R, HttpResponse) {
+    return self.request("DELETE", url, [], "", self.timeout)
+  }
+
+  def request(method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse) {
+    return client_request(self.proxy, method, url, headers, body, timeout, net.tls_client_options())
+  }
+
+  def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse) {
+    return client_request(self.proxy, method, url, headers, body, timeout, tls_options)
+  }
+}
+
+def with_proxy(proxy String) Client {
+  return Client.new(proxy: proxy, timeout: 0.0)
+}
+
+// The client's request: `request_core` on the bound proxy, behind the
+// one refusal the bound form adds. "" is a direct connection to
+// `request_via`, but `with_proxy` stated a proxy — a client that quietly
+// went direct would send the request where the caller never pointed it.
+def client_request(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse) {
+  if proxy.trim() == "" {
+    return (R.error, "http: a client from with_proxy needs a proxy url")
+  }
+  return request_core(proxy, method, url, headers, body, timeout, tls_options)
+}
+
 def request_core(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse) {
   const budget = budget_from(timeout)
   case parse_url(url) {

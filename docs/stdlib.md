@@ -316,8 +316,10 @@ socket.set_timeout(seconds)
 
 EOF is never a silent partial result: `read_exactly` fails with its
 reason when the peer closes early, a close mid-line is the error
-tuple, and `read_all` is the one read that treats EOF as normal. A
-Unix-domain listener has no port — `port()` on one is an error.
+tuple, and `read_all` is the one read that treats EOF as normal. The
+bytes of a read that fails this way go with the error — what had arrived
+of the half line, or of the short count, is not left for the next read.
+A Unix-domain listener has no port — `port()` on one is an error.
 
 Targets: `["ocaml", "c", "typescript"]`. On `c` the package is TCP and
 TLS; UDP, Unix-domain sockets, and `net.resolve` are refused at runtime
@@ -340,6 +342,7 @@ def request(method String, url String, headers Array[(String, String)], body Str
 def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
 def request_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse)
 def request_with_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
+def with_proxy(proxy String) Client
 ```
 
 `timeout` is one budget for the whole request. The proxy comes from
@@ -347,6 +350,16 @@ def request_with_via(proxy String, method String, url String, headers Array[(Str
 `request_via` states one explicitly (`""` forces a direct connection).
 Chunked responses are decoded, and a close-delimited body reads to the
 close.
+
+`http.with_proxy(proxy)` states the proxy once and answers a `Client`
+whose `get`, `post`, `put`, `delete`, `request`, and `request_with` are
+the package's calls minus the proxy argument, each on `request_via`'s
+route — `http.with_proxy("http://localhost:7892").get(url)` chains
+straight through. The empty proxy is the error tuple there, never a
+direct connection. `with_timeout(seconds)` answers a new client whose
+`get`, `post`, `put`, and `delete` run on that budget —
+`http.with_proxy("http://localhost:7892").with_timeout(1.0).get(url)`;
+`request` and `request_with` still name their timeout per call.
 
 The URL must carry an explicit `http://` or `https://` scheme;
 `https` rides `net.tls_connect` — verification on. `request_with`

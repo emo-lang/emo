@@ -412,6 +412,8 @@ emo_value emo_cell_lower(emo_value s);
 emo_value emo_cell_upper(emo_value s);
 emo_value emo_cell_trim(emo_value s);
 emo_value emo_cell_split(emo_value s, emo_value sep); /* an Array of cells */
+emo_value emo_cell_replace(emo_value s, emo_value needle,
+                           emo_value replacement);
 emo_value emo_cell_chars(emo_value s); /* one Char per scalar, an Array */
 
 /* ---- The systems layer (T23.7) ---- */
@@ -566,6 +568,7 @@ emo_str emo_str_trim(emo_str s);
 int64_t emo_str_length(emo_str s);
 int64_t emo_str_to_int64(emo_str s);
 emo_value emo_str_split(emo_str s, emo_str sep); /* array of Strings */
+emo_str emo_str_replace(emo_str s, emo_str needle, emo_str with);
 
 /* An unimplemented surface (unix sockets, resolve, UDP on this
    tier): the call compiles in any value position (noreturn) and fails

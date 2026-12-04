@@ -2409,7 +2409,10 @@ and eval_method env span recv mname arg_exprs =
    side-effecting receiver expression never runs twice. *)
 (* Argument sources for a method call: one built from the syntax (the
    tree walk), one from staged closures (a compiled call). Both pull
-   lazily, arm by arm, exactly where the dispatch asks for them. *)
+   lazily, arm by arm, exactly where the dispatch asks for them. The two
+   differ only in whether the argument's name rides along: the checker
+   reads the names where a signature is known, and the runtime binds
+   every builtin positionally whatever they say. *)
 and method_args_of_exprs env span arg_exprs : method_args =
   {
     ma_count = List.length arg_exprs;
@@ -2421,15 +2424,7 @@ and method_args_of_exprs env span arg_exprs : method_args =
           arg_exprs);
     ma_positional =
       (fun _ ->
-        List.map
-          (fun { Ast.arg_name; arg_value } ->
-            match arg_name with
-            | Some n ->
-                error span "E3007"
-                  (Printf.sprintf
-                     "methods take positional arguments only (`%s`)" n)
-            | None -> eval_expr env arg_value)
-          arg_exprs);
+        List.map (fun { Ast.arg_value; _ } -> eval_expr env arg_value) arg_exprs);
   }
 
 and method_args_of_codes span (codes : (string option * code) list) :
@@ -2437,17 +2432,7 @@ and method_args_of_codes span (codes : (string option * code) list) :
   {
     ma_count = List.length codes;
     ma_named = (fun env -> List.map (fun (n, c) -> (n, c env)) codes);
-    ma_positional =
-      (fun env ->
-        List.map
-          (fun (n, c) ->
-            match n with
-            | Some n ->
-                error span "E3007"
-                  (Printf.sprintf
-                     "methods take positional arguments only (`%s`)" n)
-            | None -> c env)
-          codes);
+    ma_positional = (fun env -> List.map (fun (_, c) -> c env) codes);
   }
 
 and call_method_value env span base mname args =
@@ -3132,6 +3117,15 @@ and call_method_value env span base mname args =
       match eval_args () with
       | [ String prefix ] -> Bool (String.starts_with ~prefix s)
       | _ -> error span "E3007" "`starts_with` expects a String prefix")
+  | String s, "replace" -> (
+      match eval_args () with
+      | [ String needle; String replacement ] when needle <> "" ->
+          String (String.concat replacement (split_on_string needle s))
+      | [ String _; String _ ] ->
+          error span "E3007" "the needle must not be empty"
+      | _ ->
+          error span "E3007"
+            "`replace` expects (needle String, replacement String)")
   | String s, "to_int64" -> (
       match parse_decimal s with
       | Some n -> Int64 n
@@ -3226,26 +3220,14 @@ and call_method_value env span base mname args =
       error span "E3007"
         (Printf.sprintf "%s has no method `%s`" (type_name v) m)
 
+(* A builtin or a runtime implementation binds positionally whatever names
+   the arguments carry — the checker reads the names; only a closure's
+   parameters are addressed by name at run time. *)
 and apply f span args =
-  let check_positional kind name =
-    List.iter
-      (fun (name_, _) ->
-        match name_ with
-        | Some _ ->
-            error span "E3007"
-              (Printf.sprintf "%s `%s` takes positional arguments only" kind
-                 name)
-        | None -> ())
-      args
-  in
   match f with
   | ArrowBlock closure -> apply_closure closure span args
-  | BuiltinFn name ->
-      check_positional "builtin" name;
-      apply_builtin span name (List.map snd args)
-  | RuntimeImplFn name ->
-      check_positional "runtime implementation" name;
-      apply_runtime_impl span name (List.map snd args)
+  | BuiltinFn name -> apply_builtin span name (List.map snd args)
+  | RuntimeImplFn name -> apply_runtime_impl span name (List.map snd args)
   | ForeignFn name ->
       error span "E3009"
         (Printf.sprintf
@@ -4381,8 +4363,7 @@ and apply_builtin span name args =
           "`ecall` reaches the machine's gate: only the `riscv64` target \
            admits it, not the interpreter"
     | ( (( "user_spawn" | "user_replace" | "gate_reply" | "gate_reply_waiting"
-         | "gate_post"
-         | "pid_num" | "pid_at" ) as name),
+         | "gate_post" | "pid_num" | "pid_at" ) as name),
         _ ) ->
         error span "E4028"
           (Printf.sprintf
@@ -5679,22 +5660,9 @@ and compile_stmt d scope ~tail s : scode =
                 let vals = args.ma_named env in
                 raise (Tail_call (closure, vals, []))
             | not_a_closure ->
-                let vals =
-                  List.map
-                    (fun (n, v) ->
-                      match n with
-                      | Some n ->
-                          error span "E3007"
-                            (Printf.sprintf
-                               "builtins take positional arguments only (`%s`)"
-                               n)
-                      | None -> v)
-                    (args.ma_named env)
-                in
                 raise
-                  (Return_signal
-                     (apply not_a_closure span
-                        (List.map (fun v -> (None, v)) vals))))
+                  (Return_signal (apply not_a_closure span (args.ma_named env)))
+          )
       | _ ->
           let ce = compile_expr d scope e in
           fun env ->
@@ -6126,21 +6094,13 @@ and eval_stmt ?(tail = false) env s =
               in
               raise (Tail_call (closure, args, []))
           | not_a_closure ->
-              let args =
-                List.map
-                  (fun { Ast.arg_name; arg_value } ->
-                    match arg_name with
-                    | Some n ->
-                        error span "E3007"
-                          (Printf.sprintf
-                             "builtins take positional arguments only (`%s`)" n)
-                    | None -> eval_expr env arg_value)
-                  arg_exprs
-              in
               raise
                 (Return_signal
                    (apply not_a_closure span
-                      (List.map (fun v -> (None, v)) args))))
+                      (List.map
+                         (fun { Ast.arg_value; _ } ->
+                           (None, eval_expr env arg_value))
+                         arg_exprs))))
       | _ -> raise (Return_signal (eval_expr env e)))
   | Ast.If { cond; then_body; else_body } -> (
       let c = eval_expr env cond in
@@ -6427,8 +6387,31 @@ and eval_expr env e =
       SyntaxTree (Sx_seq (List.map (fun i -> Sx_item i) items))
   | Ast.Do operand -> (
       (* `do work(args)` runs the call in a new process: the caller gets the
-         child's pid immediately, and the call's own result is discarded. *)
+         child's pid immediately, and the call's own result is discarded.
+         The receiver and the arguments are the spawner's to evaluate, as
+         on every compiled target; the call alone is the child's. *)
       match operand.Ast.desc with
+      | Ast.Call ({ Ast.desc = Ast.Member (recv, mname); _ }, arg_exprs) ->
+          (* a dotted call — a method on the receiver's value, or a member
+             of a module or a group — dispatched exactly as the same call
+             written as a statement is *)
+          let base = eval_expr env recv in
+          let codes =
+            List.map
+              (fun { Ast.arg_name; arg_value } ->
+                let v = eval_expr env arg_value in
+                (arg_name, fun _ -> v))
+              arg_exprs
+          in
+          let args = method_args_of_codes span codes in
+          let pid =
+            Effect.perform
+              (Spawn
+                 ( (fun () ->
+                     ignore (call_method_value env span base mname args)),
+                   span ))
+          in
+          Pid pid
       | Ast.Call (callee, arg_exprs) ->
           let f = eval_expr env callee in
           let args =
