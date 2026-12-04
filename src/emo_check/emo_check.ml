@@ -173,6 +173,27 @@ type ctx = {
          mistake. A closure written in the script's own statements still
          captures them — it runs in the entry's frame — so the flag stays
          false there. *)
+  in_deferred : bool ref;
+      (* true while an arrow block's body is being checked: its reads
+         happen at call time, not while the statement that wrote it runs,
+         so the script's def-order rule (E3002) does not judge them. A
+         `do` runs now and stays judged. *)
+  script_def_order : (string * Emo_support.Span.t * int) list ref;
+      (* the entry script's defs in file order as (name, def span, item
+         index). Eval binds each def when the walk reaches it, so a
+         statement's own expressions may only name the defs before it —
+         the pre-bound env exists for the bodies' mutual visibility, and
+         this table is the order that courtesy hides. *)
+  script_stmt_pos : int ref;
+      (* the item index of the entry script's statement being checked;
+         -1 outside one *)
+  script_stmt_rebinds : (string * int) list ref;
+      (* the entry script's statement bindings so far as (name, item
+         index). A statement binding — const or var — redefines the name
+         in the eval frame from its own statement on, shadowing any
+         pre-bound def; a same-span rebind keeps the def's span in the
+         env, so the span test alone cannot tell the shadow from the
+         shadowed. *)
 }
 
 let report ?hint ctx span code message =
@@ -868,6 +889,10 @@ let analyze ~file ~(source : string) : ctx * Ast.item list =
       entry = None;
       script_only = ref [];
       in_def = ref false;
+      in_deferred = ref false;
+      script_def_order = ref [];
+      script_stmt_pos = ref (-1);
+      script_stmt_rebinds = ref [];
     }
   in
   seed_r_enum ctx.enums;
@@ -2766,6 +2791,26 @@ let refuse_script_binding ctx span name =
        const whose initializer reads another script binding (or a `do`) cannot \
        become the module const a def could call"
 
+(* The E3002 test: the name resolved to an entry-script def the eval
+   walk has not reached. A statement's own expressions run in order —
+   they may name only the defs the file declares before them. A body
+   inside a def (mutual visibility) or inside an arrow block (its reads
+   happen at call time) is exempt. *)
+let later_script_def (ctx : ctx) (name : string) (info : var_info) : bool =
+  (not !(ctx.in_def)) && (not !(ctx.in_deferred))
+  && !(ctx.script_stmt_pos) >= 0
+  && (not
+        (List.exists
+           (fun (n, i) -> String.equal n name && i <= !(ctx.script_stmt_pos))
+           !(ctx.script_stmt_rebinds)))
+  && List.exists
+       (fun (n, s, i) ->
+         String.equal n name && i > !(ctx.script_stmt_pos)
+         && String.equal s.Emo_support.Span.file info.span.Emo_support.Span.file
+         && s.Emo_support.Span.start = info.span.Emo_support.Span.start
+         && s.Emo_support.Span.stop = info.span.Emo_support.Span.stop)
+       !(ctx.script_def_order)
+
 let rec check_expr ctx env (e : Ast.expr) : t =
   let span = e.Ast.span in
   let result = check_expr_desc ctx env span e.Ast.desc in
@@ -2804,6 +2849,8 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
                a `// #macro` def";
           if script_binding ctx name info then
             refuse_script_binding ctx span name;
+          if later_script_def ctx name info then
+            report ctx span "E3002" (Printf.sprintf "`%s` is not defined" name);
           info.vtype
       | None -> (
           if name = "emo" then (
@@ -3135,9 +3182,12 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
       let sink = ref [] in
       let saved = ctx.ret_sink in
       ctx.ret_sink <- sink;
+      let was_deferred = !(ctx.in_deferred) in
+      ctx.in_deferred := true;
       let (_ : env) =
         List.fold_left (fun env s -> check_stmt ctx env s) inner body
       in
+      ctx.in_deferred := was_deferred;
       ctx.ret_sink <- saved;
       let rets = List.rev !sink in
       let inferred =
@@ -5378,9 +5428,31 @@ let check_items ctx (items : Ast.item list) : unit =
   let script_bind name span =
     ctx.script_only := (name, span) :: !(ctx.script_only)
   in
-  (* Every def's signature binds before any body is checked: closures
-     resolve names at call time, so a forward reference works at runtime
-     and the checker admits it too. *)
+  (* The entry script's def order, and only it: eval binds each def when
+     the walk reaches it, so a statement's own expressions may name only
+     the defs before it (E3002). Any other file's items — and the entry's
+     own def bodies — answer through the pre-bound env below, which is
+     what lets the bodies stay mutually recursive. *)
+  let () =
+    ctx.script_stmt_pos := -1;
+    ctx.script_stmt_rebinds := [];
+    if script_module then begin
+      let acc = ref [] in
+      List.iteri
+        (fun i item ->
+          match item.Ast.item_desc with
+          | Ast.Item_def d -> acc := (d.Ast.def_name, d.Ast.def_span, i) :: !acc
+          | _ -> ())
+        items;
+      ctx.script_def_order := List.rev !acc
+    end
+    else ctx.script_def_order := []
+  in
+  (* Every def's signature binds before any body is checked: a def body
+     resolves its calls at call time, so the bodies stay mutually
+     recursive. A statement's own expressions are judged by the def
+     order instead — eval binds each def when the walk reaches it, and
+     `later_script_def` refuses the forward call (E3002). *)
   let env =
     List.fold_left
       (fun env item ->
@@ -5412,9 +5484,11 @@ let check_items ctx (items : Ast.item list) : unit =
         | _ -> env)
       (base_env ctx.target) items
   in
+  let item_i = ref (-1) in
   ignore
     (List.fold_left
        (fun env item ->
+         incr item_i;
          check_directive_args ctx item;
          match item.Ast.item_desc with
          | Ast.Item_import name ->
@@ -5434,6 +5508,16 @@ let check_items ctx (items : Ast.item list) : unit =
              ctx.imports := (name, item.Ast.item_span) :: !(ctx.imports);
              env
          | Ast.Item_stmt s ->
+             if script_module then (
+               ctx.script_stmt_pos := !item_i;
+               match s.Ast.stmt_desc with
+               | Ast.Binding { pattern; _ } ->
+                   List.iter
+                     (fun (n, _) ->
+                       ctx.script_stmt_rebinds :=
+                         (n, !item_i) :: !(ctx.script_stmt_rebinds))
+                     (pattern_bound pattern)
+               | _ -> ());
              let env = check_stmt ctx env s in
              (match s.Ast.stmt_desc with
              | Ast.Binding { mutable_; pattern; init; _ } when script_module
@@ -5599,6 +5683,10 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
     entry = None;
     script_only = ref [];
     in_def = ref false;
+    in_deferred = ref false;
+    script_def_order = ref [];
+    script_stmt_pos = ref (-1);
+    script_stmt_rebinds = ref [];
   }
 
 (* Collects every unit's classes, interfaces, and enums into one table
@@ -5905,6 +5993,10 @@ let check_module_typed ~(modules : string list list)
       entry;
       script_only = ref [];
       in_def = ref false;
+      in_deferred = ref false;
+      script_def_order = ref [];
+      script_stmt_pos = ref (-1);
+      script_stmt_rebinds = ref [];
     }
   in
   seed_r_enum ctx.enums;
