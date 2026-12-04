@@ -1,15 +1,34 @@
-// The dom package: parse strict HTML into a Node tree and query it
-// with CSS selectors — the shape of a read-only goquery. Pure Emo
-// over the shared runtimes.
+// The dom package: parse HTML into a Node tree and query it with
+// CSS selectors — the shape of a read-only goquery. Pure Emo over
+// the shared runtimes.
 //
-// Parsing is strict, in the same direction as xml.decode: every
+// Two doors parse, sharing one tree model. There is no html/head/
+// body synthesis in either: the tree mirrors the source, so a
+// fragment parses into exactly the elements it names.
+//
+// `parse` is strict, in the same direction as xml.decode: every
 // element opened must be closed, close tags must nest honestly, void
 // elements may not carry a close tag, and only void elements may
 // self-close. Malformed input answers `(R.error, reason)` with a
 // byte position instead of a repaired tree — the caller sees the
-// mistake, the library never invents structure. There is no
-// html/head/body synthesis: the tree mirrors the source, so a
-// fragment parses into exactly the elements it names.
+// mistake, the library never invents structure.
+//
+// `parse_relaxed` recovers instead of refusing — the direction of a
+// browser's error handling. An element the input ends inside closes
+// there. A close tag naming an open ancestor closes the elements
+// inside it first; a close tag naming nothing open (or a void
+// element) is dropped. A close tag carries its attributes ignored; a
+// non-void element's `/>` makes an empty element; a duplicate
+// attribute's repeat loses to the first. A `<` that starts no markup
+// is literal text; a bare `&` or a malformed character reference
+// passes through as written, and numeric digits still decode without
+// their `;`. `<?...>` and an unsupported `<!...>` become a comment
+// holding their raw bytes — the browser's bogus comment. Comments
+// and doctypes the input ends inside keep what was written; a tag
+// the input truncates is dropped. Only nesting deeper than 512
+// answers an error. The recovery is close-driven: a fresh `<li>`
+// does not imply the previous `<li>`'s close — where a browser would
+// sibling, this parser nests.
 //
 // Supported: elements, attributes (double or single quoted, unquoted,
 // or valueless), text with `&amp;`-style character references (the
@@ -19,11 +38,12 @@
 // hold text with character references. Tag and attribute names are
 // folded to lowercase, the HTML rule.
 //
-// Not supported (each answers as a parse error): unclosed elements,
-// misnested or stray close tags, close tags with attributes,
-// self-closing non-void elements, duplicate attributes, raw `<` or a
-// bare `&` in text, malformed character references, CDATA sections,
-// processing instructions, and nesting deeper than 512.
+// Not supported under `parse` (each answers as a parse error):
+// unclosed elements, misnested or stray close tags, close tags with
+// attributes, self-closing non-void elements, duplicate attributes,
+// raw `<` or a bare `&` in text, malformed character references,
+// CDATA sections, processing instructions, and nesting deeper than
+// 512.
 //
 // Selectors: type, `*`, `.class`, `#id`, attribute tests
 // (`[href]`, `=`, `^=`, `$=`, `*=`, `~=`, `|=`), the four
@@ -750,8 +770,20 @@ class Sel {
 // Parses one HTML document or fragment into a Document. Strict: the
 // full rules live in the package header and docs/stdlib/dom.md.
 def parse(text String) (R, Document) {
+  return parse_as(text, false)
+}
+
+// Parses with recovery instead of refusal — the direction of a
+// browser's error handling. The repairs are listed in the package
+// header and docs/stdlib/dom.md; only nesting deeper than 512
+// answers an error.
+def parse_relaxed(text String) (R, Document) {
+  return parse_as(text, true)
+}
+
+def parse_as(text String, relaxed Bool) (R, Document) {
   const data = text.to_bytes()
-  case parse_nodes(data, 0, 0, 0, "", -1, []) {
+  case parse_nodes(data, 0, 0, 0, "", -1, [], [], relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
       wire_roots(r[0], 0)
@@ -932,13 +964,15 @@ def scan_plain(data Bytes, i Int64) Int64 {
 // Parses the nodes between position `i` and either the input's end or
 // the close tag of `stop_tag` ("" at the top level). `opener` is the
 // byte position of the open tag whose children these are, for error
-// messages. Answers `(nodes, next position, next id)`.
-def parse_nodes(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node]) (R, (Array[Node], Int64, Int64)) {
+// messages. `open` is the stack of element names this run sits
+// inside, innermost last — `stop_tag` is its last entry. Answers
+// `(nodes, next position, next id)`.
+def parse_nodes(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   if depth > 512 {
     return (R.error, err_at(i, "nesting deeper than 512"))
   }
   if i >= data.length() {
-    if stop_tag != "" {
+    if stop_tag != "" && relaxed == false {
       return (R.error, err_at(opener, "`<" + stop_tag + ">` is never closed — the input ends first"))
     }
     return (R.ok, (acc, i, idc))
@@ -946,23 +980,29 @@ def parse_nodes(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, op
   const b = data.get(i)
   if b == 60 {
     if close_tag_at(data, i) {
-      return parse_close(data, i, idc, stop_tag, opener, acc)
+      return parse_close(data, i, depth, idc, stop_tag, opener, acc, open, relaxed)
     }
     if comment_at(data, i) {
-      return parse_comment(data, i, depth, idc, stop_tag, opener, acc)
+      return parse_comment(data, i, depth, idc, stop_tag, opener, acc, open, relaxed)
     }
     if bang_at(data, i) {
-      return parse_bang(data, i, depth, idc, stop_tag, opener, acc)
+      return parse_bang(data, i, depth, idc, stop_tag, opener, acc, open, relaxed)
     }
     if question_at(data, i) {
+      if relaxed {
+        return parse_bogus_comment(data, i, i + 1, depth, idc, stop_tag, opener, acc, open, relaxed)
+      }
       return (R.error, err_at(i, "processing instructions do not exist in HTML"))
     }
     if i + 1 < data.length() && is_letter(data.get(i + 1)) {
-      return parse_element_root(data, i, depth, idc, stop_tag, opener, acc)
+      return parse_element_root(data, i, depth, idc, stop_tag, opener, acc, open, relaxed)
+    }
+    if relaxed {
+      return parse_stray_lt(data, i, depth, idc, stop_tag, opener, acc, open, relaxed)
     }
     return (R.error, err_at(i, "a stray `<` — write `&lt;` in text"))
   }
-  return parse_text_root(data, i, depth, idc, stop_tag, opener, acc)
+  return parse_text_root(data, i, depth, idc, stop_tag, opener, acc, open, relaxed)
 }
 
 def close_tag_at(data Bytes, i Int64) Bool {
@@ -997,13 +1037,29 @@ def question_at(data Bytes, i Int64) Bool {
 }
 
 // The close tag ends this node run: honest nesting consumes it,
-// anything else is an error naming both sides.
-def parse_close(data Bytes, i Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node]) (R, (Array[Node], Int64, Int64)) {
-  case scan_close_tag(data, i) {
+// anything else is an error naming both sides. Relaxed, the three
+// repairs are: a close tag naming an open ancestor stops this run
+// without consuming — the ancestor frames re-dispatch and close one
+// level each; a close tag naming nothing open (or a void element,
+// or an empty one) is dropped and the run continues.
+def parse_close(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+  case scan_close_tag(data, i, relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
       const name = r[0]
       const after = r[1]
+      if relaxed {
+        if name == "" || is_void_element(name) || stop_tag == "" {
+          return parse_nodes(data, after, depth, idc, stop_tag, opener, acc, open, relaxed)
+        }
+        if name == stop_tag {
+          return (R.ok, (acc, after, idc))
+        }
+        if open_has(open, name, 0) {
+          return (R.ok, (acc, i, idc))
+        }
+        return parse_nodes(data, after, depth, idc, stop_tag, opener, acc, open, relaxed)
+      }
       if is_void_element(name) {
         return (R.error, err_at(i, "`</" + name + ">` — void elements take no close tag"))
       }
@@ -1019,20 +1075,31 @@ def parse_close(data Bytes, i Int64, idc Int64, stop_tag String, opener Int64, a
 }
 
 // Scans `</name ...>` — the name, then nothing but whitespace before
-// `>`. Answers `(name, position after `>`)`.
-def scan_close_tag(data Bytes, i Int64) (R, (String, Int64)) {
+// `>`. Answers `(name, position after `>`)`. Relaxed, a truncated or
+// junk-tailed close tag consumes through the next `>` (or to the
+// input's end) instead of refusing.
+def scan_close_tag(data Bytes, i Int64, relaxed Bool) (R, (String, Int64)) {
   case scan_tag_name(data, i + 2, "") {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
       const name = r[0]
       if name == "" {
+        if relaxed {
+          return (R.ok, ("", scan_gt_end(data, r[1])))
+        }
         return (R.error, err_at(i, "an empty closing tag — name the element you mean to close"))
       }
       const k = skip_ws(data, r[1])
       if k >= data.length() {
+        if relaxed {
+          return (R.ok, (name, data.length()))
+        }
         return (R.error, err_at(i, "an unterminated closing tag"))
       }
       if data.get(k) != 62 {
+        if relaxed {
+          return (R.ok, (name, scan_gt_end(data, k)))
+        }
         return (R.error, err_at(k, "closing tags carry no attributes — `</" + name + ">` must end at `>`"))
       }
       return (R.ok, (name, k + 1))
@@ -1040,36 +1107,68 @@ def scan_close_tag(data Bytes, i Int64) (R, (String, Int64)) {
   }
 }
 
-def parse_comment(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node]) (R, (Array[Node], Int64, Int64)) {
-  case scan_comment(data, i) {
+// The position just past the next `>` at or after `i`, or the
+// input's end when no `>` follows.
+def scan_gt_end(data Bytes, i Int64) Int64 {
+  if i >= data.length() {
+    return i
+  }
+  if data.get(i) == 62 {
+    return i + 1
+  }
+  return scan_gt_end(data, i + 1)
+}
+
+def parse_comment(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+  case scan_comment(data, i, relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
       const node = CommentNode.new(nid: idc, text: r[0], parent_e: [])
-      return parse_nodes(data, r[1], depth, idc + 1, stop_tag, opener, acc.append(node))
+      return parse_nodes(data, r[1], depth, idc + 1, stop_tag, opener, acc.append(node), open, relaxed)
     }
   }
 }
 
-// The content between `<!--` and `-->`, verbatim.
-def scan_comment(data Bytes, i Int64) (R, (String, Int64)) {
-  return scan_comment_end(data, i + 4, i)
+// The content between `<!--` and `-->`, verbatim. Relaxed, a comment
+// the input ends inside holds everything to the input's end.
+def scan_comment(data Bytes, i Int64, relaxed Bool) (R, (String, Int64)) {
+  return scan_comment_end(data, i + 4, i, relaxed)
 }
 
-def scan_comment_end(data Bytes, i Int64, start Int64) (R, (String, Int64)) {
+def scan_comment_end(data Bytes, i Int64, start Int64, relaxed Bool) (R, (String, Int64)) {
   if i + 2 >= data.length() {
+    if relaxed {
+      return (R.ok, (bytes_slice(data, start + 4, data.length()), data.length()))
+    }
     return (R.error, err_at(start, "an unterminated comment"))
   }
   if data.get(i) == 45 && data.get(i + 1) == 45 && data.get(i + 2) == 62 {
     return (R.ok, (bytes_slice(data, start + 4, i), i + 3))
   }
-  return scan_comment_end(data, i + 1, start)
+  return scan_comment_end(data, i + 1, start, relaxed)
 }
 
-def parse_bang(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node]) (R, (Array[Node], Int64, Int64)) {
+def parse_bang(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   if doctype_at(data, i) {
-    return parse_doctype(data, i, depth, idc, stop_tag, opener, acc)
+    return parse_doctype(data, i, depth, idc, stop_tag, opener, acc, open, relaxed)
+  }
+  if relaxed {
+    return parse_bogus_comment(data, i, i + 2, depth, idc, stop_tag, opener, acc, open, relaxed)
   }
   return (R.error, err_at(i, "an unsupported `<!` markup declaration — HTML has no CDATA sections"))
+}
+
+// A bogus comment: `<?...>` or an unsupported `<!...>` — the raw
+// bytes from `from` up to the next `>` (or the input's end),
+// verbatim, as a comment node. The browser's shape.
+def parse_bogus_comment(data Bytes, i Int64, from Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+  const gt = scan_gt_end(data, from)
+  var text_end = gt
+  if data.get(gt - 1) == 62 {
+    text_end = gt - 1
+  }
+  const node = CommentNode.new(nid: idc, text: bytes_slice(data, from, text_end), parent_e: [])
+  return parse_nodes(data, gt, depth, idc + 1, stop_tag, opener, acc.append(node), open, relaxed)
 }
 
 // `<!doctype` — the seven letters, either case.
@@ -1089,70 +1188,98 @@ def doctype_at(data Bytes, i Int64) Bool {
   return true
 }
 
-def parse_doctype(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node]) (R, (Array[Node], Int64, Int64)) {
-  case scan_doctype(data, i + 9, i) {
+def parse_doctype(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+  case scan_doctype(data, i + 9, i, relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
       const node = DoctypeNode.new(nid: idc, text: r[0], parent_e: [])
-      return parse_nodes(data, r[1], depth, idc + 1, stop_tag, opener, acc.append(node))
+      return parse_nodes(data, r[1], depth, idc + 1, stop_tag, opener, acc.append(node), open, relaxed)
     }
   }
 }
 
-// The text between `<!` and `>`, trimmed — `doctype html`.
-def scan_doctype(data Bytes, i Int64, start Int64) (R, (String, Int64)) {
+// The text between `<!` and `>`, trimmed — `doctype html`. Relaxed,
+// a doctype the input ends inside holds everything to the input's
+// end.
+def scan_doctype(data Bytes, i Int64, start Int64, relaxed Bool) (R, (String, Int64)) {
   if i >= data.length() {
+    if relaxed {
+      return (R.ok, (bytes_slice(data, start + 2, data.length()).trim(), data.length()))
+    }
     return (R.error, err_at(start, "an unterminated `<!doctype>`"))
   }
   if data.get(i) == 62 {
     return (R.ok, (bytes_slice(data, start + 2, i).trim(), i + 1))
   }
-  return scan_doctype(data, i + 1, start)
+  return scan_doctype(data, i + 1, start, relaxed)
 }
 
-def parse_element_root(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node]) (R, (Array[Node], Int64, Int64)) {
-  case parse_element(data, i, depth, idc) {
+// An element: 0 or 1 nodes — a tag truncated at the input's end is
+// dropped, answering none.
+def parse_element_root(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+  case parse_element(data, i, depth, idc, open, relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
-      return parse_nodes(data, r[1], depth, r[2], stop_tag, opener, acc.append(r[0]))
+      if r[0].length() == 0 {
+        return parse_nodes(data, r[1], depth, idc, stop_tag, opener, acc, open, relaxed)
+      }
+      return parse_nodes(data, r[1], depth, r[2], stop_tag, opener, acc.append(r[0][0]), open, relaxed)
     }
   }
 }
 
-def parse_text_root(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node]) (R, (Array[Node], Int64, Int64)) {
-  case read_text(data, i, "") {
+def parse_text_root(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+  case read_text(data, i, "", relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
       const node = TextNode.new(nid: idc, text: r[0], parent_e: [])
-      return parse_nodes(data, r[1], depth, idc + 1, stop_tag, opener, acc.append(node))
+      return parse_nodes(data, r[1], depth, idc + 1, stop_tag, opener, acc.append(node), open, relaxed)
     }
   }
 }
 
-def parse_element(data Bytes, i Int64, depth Int64, idc Int64) (R, (Node, Int64, Int64)) {
+// A `<` that starts no markup is literal text here — this node
+// carries it plus the plain text that follows, to the next markup.
+def parse_stray_lt(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+  case read_text(data, i + 1, "<", relaxed) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, r)      then {
+      const node = TextNode.new(nid: idc, text: r[0], parent_e: [])
+      return parse_nodes(data, r[1], depth, idc + 1, stop_tag, opener, acc.append(node), open, relaxed)
+    }
+  }
+}
+
+// One element: 0 or 1 nodes — a tag truncated at the input's end is
+// dropped, answering none. Relaxed, `<x/>` on a non-void element is
+// an empty element instead of an error.
+def parse_element(data Bytes, i Int64, depth Int64, idc Int64, open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   case scan_tag_name(data, i + 1, "") {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
-      case parse_attrs(data, r[1], r[0], i, []) {
+      case parse_attrs(data, r[1], r[0], i, [], relaxed) {
         (R.error, why) then { return (R.error, why) }
         (R.ok, a)      then {
+          if a[3] {
+            return (R.ok, ([], a[1], idc))
+          }
           const name = r[0]
           const attrs = a[0]
           const after_tag = a[1]
-          if is_void_element(name) {
+          if is_void_element(name) || (relaxed && a[2]) {
             const node = Element.new(nid: idc, tag: name, attrs: attrs, children: [], parent_e: [])
-            return (R.ok, (node, after_tag, idc + 1))
+            return (R.ok, ([node], after_tag, idc + 1))
           }
           if a[2] {
             return (R.error, err_at(i, "`<" + name + "/>` — only void elements may self-close"))
           }
           if is_raw_text(name) {
-            return parse_raw_content(data, after_tag, i, idc, name, attrs)
+            return parse_raw_content(data, after_tag, i, idc, name, attrs, relaxed)
           }
           if is_rcdata(name) {
-            return parse_rcdata_content(data, after_tag, i, idc, name, attrs)
+            return parse_rcdata_content(data, after_tag, i, idc, name, attrs, relaxed)
           }
-          return element_with_children(data, after_tag, i, depth, idc, name, attrs)
+          return element_with_children(data, after_tag, i, depth, idc, name, attrs, open, relaxed)
         }
       }
     }
@@ -1160,15 +1287,40 @@ def parse_element(data Bytes, i Int64, depth Int64, idc Int64) (R, (Node, Int64,
 }
 
 // A normal element: the children run until the element's own close
-// tag; the element takes its id before the children's.
-def element_with_children(data Bytes, i Int64, opener Int64, depth Int64, idc Int64, name String, attrs Array[(String, String)]) (R, (Node, Int64, Int64)) {
-  case parse_nodes(data, i, depth + 1, idc + 1, name, opener, []) {
+// tag; the element takes its id before the children's. The children
+// sit one level deeper, so `name` joins the open stack for their run.
+def element_with_children(data Bytes, i Int64, opener Int64, depth Int64, idc Int64, name String, attrs Array[(String, String)], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+  case parse_nodes(data, i, depth + 1, idc + 1, name, opener, [], open_pushed(open, name), relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, kids)   then {
       const node = Element.new(nid: idc, tag: name, attrs: attrs, children: kids[0], parent_e: [])
-      return (R.ok, (node, kids[1], kids[2]))
+      return (R.ok, ([node], kids[1], kids[2]))
     }
   }
+}
+
+// The open stack one level deeper: a fresh array with `name` on top,
+// copied entry by entry so sibling runs never see each other.
+def open_pushed(open Array[String], name String) Array[String] {
+  return open_pushed_at(open, name, 0, [])
+}
+
+def open_pushed_at(open Array[String], name String, i Int64, acc Array[String]) Array[String] {
+  if i >= open.length() {
+    return acc.append(name)
+  }
+  return open_pushed_at(open, name, i + 1, acc.append(open[i]))
+}
+
+// Whether an ancestor (or this run's own element) is named `name`.
+def open_has(open Array[String], name String, i Int64) Bool {
+  if i >= open.length() {
+    return false
+  }
+  if open[i] == name {
+    return true
+  }
+  return open_has(open, name, i + 1)
 }
 
 // The tag name from position `i`, folded to lowercase as it scans.
@@ -1186,24 +1338,37 @@ def scan_tag_name(data Bytes, i Int64, acc String) (R, (String, Int64)) {
 }
 
 // The attribute list up to `>` or `/>`. Answers
-// `(attributes, position after the tag, self-closing)`.
-def parse_attrs(data Bytes, i Int64, tag String, tag_pos Int64, acc Array[(String, String)]) (R, (Array[(String, String)], Int64, Bool)) {
+// `(attributes, position after the tag, self-closing, dropped)` —
+// dropped marks a tag the input ends inside, which carries no node.
+// Relaxed: the tag the input truncates is dropped, a stray `/` and a
+// byte that starts no attribute name are skipped, and a duplicate
+// attribute's repeat loses (the first stays).
+def parse_attrs(data Bytes, i Int64, tag String, tag_pos Int64, acc Array[(String, String)], relaxed Bool) (R, (Array[(String, String)], Int64, Bool, Bool)) {
   const k = skip_ws(data, i)
   if k >= data.length() {
+    if relaxed {
+      return (R.ok, (acc, data.length(), false, true))
+    }
     return (R.error, err_at(tag_pos, "the `<" + tag + ">` tag is never terminated"))
   }
   const b = data.get(k)
   if b == 62 {
-    return (R.ok, (acc, k + 1, false))
+    return (R.ok, (acc, k + 1, false, false))
   }
   if b == 47 {
     const gt = skip_ws(data, k + 1)
     if gt < data.length() && data.get(gt) == 62 {
-      return (R.ok, (acc, gt + 1, true))
+      return (R.ok, (acc, gt + 1, true, false))
+    }
+    if relaxed {
+      return parse_attrs(data, k + 1, tag, tag_pos, acc, relaxed)
     }
     return (R.error, err_at(k, "unexpected content after `/` in the `<" + tag + ">` tag"))
   }
   if is_name_start(b) == false {
+    if relaxed {
+      return parse_attrs(data, k + 1, tag, tag_pos, acc, relaxed)
+    }
     return (R.error, err_at(k, "expected an attribute name inside `<" + tag + ">`"))
   }
   case scan_attr_name(data, k, "") {
@@ -1211,16 +1376,22 @@ def parse_attrs(data Bytes, i Int64, tag String, tag_pos Int64, acc Array[(Strin
     (R.ok, n)      then {
       const name = n[0]
       if attr_has(acc, name, 0) {
+        if relaxed {
+          return skip_attr_tail(data, n[1], tag, tag_pos, acc, relaxed)
+        }
         return (R.error, err_at(k, "a duplicate attribute `" + name + "` on `<" + tag + ">`"))
       }
       const eq = skip_ws(data, n[1])
       if eq >= data.length() {
+        if relaxed {
+          return (R.ok, (acc, data.length(), false, true))
+        }
         return (R.error, err_at(tag_pos, "the `<" + tag + ">` tag is never terminated"))
       }
       if data.get(eq) != 61 {
-        return parse_attrs(data, eq, tag, tag_pos, acc.append((name, "")))
+        return parse_attrs(data, eq, tag, tag_pos, acc.append((name, "")), relaxed)
       }
-      return parse_attr_value(data, skip_ws(data, eq + 1), tag, tag_pos, name, acc)
+      return parse_attr_value(data, skip_ws(data, eq + 1), tag, tag_pos, name, acc, relaxed)
     }
   }
 }
@@ -1246,41 +1417,87 @@ def attr_has(acc Array[(String, String)], name String, i Int64) Bool {
   return attr_has(acc, name, i + 1)
 }
 
+// A duplicate attribute's tail: consumed like any value, but neither
+// the name nor the value lands in the list — the first one stays.
+def skip_attr_tail(data Bytes, i Int64, tag String, tag_pos Int64, acc Array[(String, String)], relaxed Bool) (R, (Array[(String, String)], Int64, Bool, Bool)) {
+  const eq = skip_ws(data, i)
+  if eq >= data.length() {
+    return (R.ok, (acc, data.length(), false, true))
+  }
+  if data.get(eq) != 61 {
+    return parse_attrs(data, eq, tag, tag_pos, acc, relaxed)
+  }
+  return skip_attr_value(data, skip_ws(data, eq + 1), tag, tag_pos, acc, relaxed)
+}
+
+def skip_attr_value(data Bytes, i Int64, tag String, tag_pos Int64, acc Array[(String, String)], relaxed Bool) (R, (Array[(String, String)], Int64, Bool, Bool)) {
+  if i >= data.length() {
+    return (R.ok, (acc, data.length(), false, true))
+  }
+  const q = data.get(i)
+  if q == 34 || q == 39 {
+    return skip_quoted_dup(data, i, q, tag, tag_pos, acc, relaxed)
+  }
+  return skip_unquoted_dup(data, i, tag, tag_pos, acc, relaxed)
+}
+
+def skip_quoted_dup(data Bytes, i Int64, quote Int64, tag String, tag_pos Int64, acc Array[(String, String)], relaxed Bool) (R, (Array[(String, String)], Int64, Bool, Bool)) {
+  case read_quoted(data, i + 1, quote, "", relaxed) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, v)      then { return parse_attrs(data, v[1], tag, tag_pos, acc, relaxed) }
+  }
+}
+
+def skip_unquoted_dup(data Bytes, i Int64, tag String, tag_pos Int64, acc Array[(String, String)], relaxed Bool) (R, (Array[(String, String)], Int64, Bool, Bool)) {
+  case read_unquoted(data, i, "", relaxed) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, v)      then { return parse_attrs(data, v[1], tag, tag_pos, acc, relaxed) }
+  }
+}
+
 // The value after `=`: quoted (double or single), unquoted, or
 // malformed.
-def parse_attr_value(data Bytes, i Int64, tag String, tag_pos Int64, name String, acc Array[(String, String)]) (R, (Array[(String, String)], Int64, Bool)) {
+def parse_attr_value(data Bytes, i Int64, tag String, tag_pos Int64, name String, acc Array[(String, String)], relaxed Bool) (R, (Array[(String, String)], Int64, Bool, Bool)) {
   if i >= data.length() {
+    if relaxed {
+      return (R.ok, (acc, data.length(), false, true))
+    }
     return (R.error, err_at(tag_pos, "the `<" + tag + ">` tag is never terminated"))
   }
   const q = data.get(i)
   if q == 34 || q == 39 {
-    return quoted_value(data, i, q, tag, tag_pos, name, acc)
+    return quoted_value(data, i, q, tag, tag_pos, name, acc, relaxed)
   }
-  return unquoted_value(data, i, tag, tag_pos, name, acc)
+  return unquoted_value(data, i, tag, tag_pos, name, acc, relaxed)
 }
 
-def quoted_value(data Bytes, i Int64, quote Int64, tag String, tag_pos Int64, name String, acc Array[(String, String)]) (R, (Array[(String, String)], Int64, Bool)) {
-  case read_quoted(data, i + 1, quote, "") {
+def quoted_value(data Bytes, i Int64, quote Int64, tag String, tag_pos Int64, name String, acc Array[(String, String)], relaxed Bool) (R, (Array[(String, String)], Int64, Bool, Bool)) {
+  case read_quoted(data, i + 1, quote, "", relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, v)      then {
-      return parse_attrs(data, v[1], tag, tag_pos, acc.append((name, v[0])))
+      return parse_attrs(data, v[1], tag, tag_pos, acc.append((name, v[0])), relaxed)
     }
   }
 }
 
-def unquoted_value(data Bytes, i Int64, tag String, tag_pos Int64, name String, acc Array[(String, String)]) (R, (Array[(String, String)], Int64, Bool)) {
-  case read_unquoted(data, i, "") {
+def unquoted_value(data Bytes, i Int64, tag String, tag_pos Int64, name String, acc Array[(String, String)], relaxed Bool) (R, (Array[(String, String)], Int64, Bool, Bool)) {
+  case read_unquoted(data, i, "", relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, v)      then {
-      return parse_attrs(data, v[1], tag, tag_pos, acc.append((name, v[0])))
+      return parse_attrs(data, v[1], tag, tag_pos, acc.append((name, v[0])), relaxed)
     }
   }
 }
 
 // A double- or single-quoted attribute value: character references
-// decode, a raw `<` refuses.
-def read_quoted(data Bytes, i Int64, quote Int64, acc String) (R, (String, Int64)) {
+// decode, a raw `<` refuses. Relaxed, the `<` is literal and the
+// input ending inside answers what was scanned — the tag is dropped
+// upstream at the input's end.
+def read_quoted(data Bytes, i Int64, quote Int64, acc String, relaxed Bool) (R, (String, Int64)) {
   if i >= data.length() {
+    if relaxed {
+      return (R.ok, (acc, i))
+    }
     return (R.error, err_at(i, "an unterminated attribute value"))
   }
   const b = data.get(i)
@@ -1288,13 +1505,16 @@ def read_quoted(data Bytes, i Int64, quote Int64, acc String) (R, (String, Int64
     return (R.ok, (acc, i + 1))
   }
   if b == 60 {
+    if relaxed {
+      return read_quoted(data, i + 1, quote, acc + "<", relaxed)
+    }
     return (R.error, err_at(i, "a raw `<` inside an attribute value — write `&lt;`"))
   }
   if b == 38 {
-    return quoted_entity(data, i, quote, acc)
+    return quoted_entity(data, i, quote, acc, relaxed)
   }
   const j = scan_quoted_plain(data, i, quote)
-  return read_quoted(data, j, quote, acc + bytes_slice(data, i, j))
+  return read_quoted(data, j, quote, acc + bytes_slice(data, i, j), relaxed)
 }
 
 // The plain run of a quoted value: stops where the value ends, where
@@ -1310,16 +1530,16 @@ def scan_quoted_plain(data Bytes, i Int64, quote Int64) Int64 {
   return scan_quoted_plain(data, i + 1, quote)
 }
 
-def quoted_entity(data Bytes, i Int64, quote Int64, acc String) (R, (String, Int64)) {
-  case decode_entity(data, i) {
+def quoted_entity(data Bytes, i Int64, quote Int64, acc String, relaxed Bool) (R, (String, Int64)) {
+  case decode_entity(data, i, relaxed) {
     (R.error, why) then { return (R.error, why) }
-    (R.ok, r)      then { return read_quoted(data, r[1], quote, acc + r[0]) }
+    (R.ok, r)      then { return read_quoted(data, r[1], quote, acc + r[0], relaxed) }
   }
 }
 
 // An unquoted attribute value: runs to whitespace or `>`; quotes,
-// `<` and `=` inside refuse.
-def read_unquoted(data Bytes, i Int64, acc String) (R, (String, Int64)) {
+// `<` and `=` inside refuse. Relaxed they are literal.
+def read_unquoted(data Bytes, i Int64, acc String, relaxed Bool) (R, (String, Int64)) {
   if i >= data.length() {
     return (R.ok, (acc, i))
   }
@@ -1328,13 +1548,16 @@ def read_unquoted(data Bytes, i Int64, acc String) (R, (String, Int64)) {
     return (R.ok, (acc, i))
   }
   if b == 34 || b == 39 || b == 60 || b == 61 {
+    if relaxed {
+      return read_unquoted(data, i + 1, acc + char_string(b), relaxed)
+    }
     return (R.error, err_at(i, "an unquoted attribute value cannot contain quotes, `<`, or `=`"))
   }
   if b == 38 {
-    return unquoted_entity(data, i, acc)
+    return unquoted_entity(data, i, acc, relaxed)
   }
   const j = scan_unquoted_plain(data, i)
-  return read_unquoted(data, j, acc + bytes_slice(data, i, j))
+  return read_unquoted(data, j, acc + bytes_slice(data, i, j), relaxed)
 }
 
 // The plain run of an unquoted value: stops where the value ends or
@@ -1350,16 +1573,17 @@ def scan_unquoted_plain(data Bytes, i Int64) Int64 {
   return scan_unquoted_plain(data, i + 1)
 }
 
-def unquoted_entity(data Bytes, i Int64, acc String) (R, (String, Int64)) {
-  case decode_entity(data, i) {
+def unquoted_entity(data Bytes, i Int64, acc String, relaxed Bool) (R, (String, Int64)) {
+  case decode_entity(data, i, relaxed) {
     (R.error, why) then { return (R.error, why) }
-    (R.ok, r)      then { return read_unquoted(data, r[1], acc + r[0]) }
+    (R.ok, r)      then { return read_unquoted(data, r[1], acc + r[0], relaxed) }
   }
 }
 
 // Text between markup: character references decode; `<` stops (the
-// caller decides what it means); a bare `&` refuses.
-def read_text(data Bytes, i Int64, acc String) (R, (String, Int64)) {
+// caller decides what it means); a bare `&` refuses. Relaxed it
+// never refuses — every reference decodes or passes through.
+def read_text(data Bytes, i Int64, acc String, relaxed Bool) (R, (String, Int64)) {
   if i >= data.length() {
     return (R.ok, (acc, i))
   }
@@ -1368,39 +1592,53 @@ def read_text(data Bytes, i Int64, acc String) (R, (String, Int64)) {
     return (R.ok, (acc, i))
   }
   if b == 38 {
-    return text_entity(data, i, acc)
+    return text_entity(data, i, acc, relaxed)
   }
   const j = scan_plain(data, i)
-  return read_text(data, j, acc + bytes_slice(data, i, j))
+  return read_text(data, j, acc + bytes_slice(data, i, j), relaxed)
 }
 
-def text_entity(data Bytes, i Int64, acc String) (R, (String, Int64)) {
-  case decode_entity(data, i) {
+def text_entity(data Bytes, i Int64, acc String, relaxed Bool) (R, (String, Int64)) {
+  case decode_entity(data, i, relaxed) {
     (R.error, why) then { return (R.error, why) }
-    (R.ok, r)      then { return read_text(data, r[1], acc + r[0]) }
+    (R.ok, r)      then { return read_text(data, r[1], acc + r[0], relaxed) }
   }
 }
 
 // One character reference at `&`. The six common named entities
 // decode; a well-formed but unknown name passes through literally;
-// anything else is a bare `&` and refuses.
-def decode_entity(data Bytes, i Int64) (R, (String, Int64)) {
+// anything else is a bare `&` and refuses. Relaxed, every malformed
+// reference answers its source text instead: a bare `&` stands
+// alone, a name without `;` passes through whole, a numeric
+// reference decodes its digits even without the `;`, and a number
+// naming nothing (0, a surrogate, beyond Unicode) passes through as
+// written.
+def decode_entity(data Bytes, i Int64, relaxed Bool) (R, (String, Int64)) {
   if i + 1 >= data.length() {
+    if relaxed {
+      return (R.ok, ("&", i + 1))
+    }
     return (R.error, err_at(i, "a bare `&` — write `&amp;`"))
   }
   const c = data.get(i + 1)
   if c == 35 {
-    return decode_numeric(data, i)
+    return decode_numeric(data, i, relaxed)
   }
   if is_letter(c) {
-    return decode_named_ref(data, i)
+    return decode_named_ref(data, i, relaxed)
+  }
+  if relaxed {
+    return (R.ok, ("&", i + 1))
   }
   return (R.error, err_at(i, "a bare `&` — write `&amp;`"))
 }
 
-def decode_named_ref(data Bytes, i Int64) (R, (String, Int64)) {
+def decode_named_ref(data Bytes, i Int64, relaxed Bool) (R, (String, Int64)) {
   const j = scan_word(data, i + 1)
   if j >= data.length() || data.get(j) != 59 {
+    if relaxed {
+      return (R.ok, (bytes_slice(data, i, j), j))
+    }
     return (R.error, err_at(i, "a bare `&` — write `&amp;`"))
   }
   const name = bytes_slice(data, i + 1, j)
@@ -1447,8 +1685,10 @@ def named_entity(name String) String {
 }
 
 // `&#ddd;` or `&#xhh;` — digits required, `;` required, the value
-// must be a real Unicode scalar.
-def decode_numeric(data Bytes, i Int64) (R, (String, Int64)) {
+// must be a real Unicode scalar. Relaxed, digits without the `;`
+// still decode, digits-less `&#` answers its `&` alone, and a value
+// naming nothing passes through as written.
+def decode_numeric(data Bytes, i Int64, relaxed Bool) (R, (String, Int64)) {
   var p = i + 2
   var hex = false
   if p < data.length() && (data.get(p) == 120 || data.get(p) == 88) {
@@ -1460,31 +1700,63 @@ def decode_numeric(data Bytes, i Int64) (R, (String, Int64)) {
     p = p + 1
   }
   if p == start {
+    if relaxed {
+      return (R.ok, ("&", i + 1))
+    }
     return (R.error, err_at(i, "a malformed character reference — digits must follow `&#`"))
   }
   if p >= data.length() || data.get(p) != 59 {
+    if relaxed {
+      return numeric_codepoint(bytes_slice(data, start, p), hex, i, p, false, relaxed)
+    }
     return (R.error, err_at(i, "a malformed character reference — a `;` must end it"))
   }
-  return numeric_codepoint(bytes_slice(data, start, p), hex, i, p + 1)
+  return numeric_codepoint(bytes_slice(data, start, p), hex, i, p + 1, true, relaxed)
 }
 
-def numeric_codepoint(digits String, hex Bool, at Int64, after Int64) (R, (String, Int64)) {
+// `semi` says the source had the closing `;` — the literal a relaxed
+// refusal-free decode answers is written back with or without it.
+def numeric_codepoint(digits String, hex Bool, at Int64, after Int64, semi Bool, relaxed Bool) (R, (String, Int64)) {
   var base = 10
   if hex {
     base = 16
   }
   case ref_value(digits, base, 0) {
-    (R.error, why) then { return (R.error, err_at(at, why)) }
+    (R.error, why) then {
+      if relaxed {
+        return (R.ok, (ref_literal(digits, hex, semi), after))
+      }
+      return (R.error, err_at(at, why))
+    }
     (R.ok, cp)     then {
       if cp == 0 {
+        if relaxed {
+          return (R.ok, (ref_literal(digits, hex, semi), after))
+        }
         return (R.error, err_at(at, "the character reference names no character (`&#0;`)"))
       }
       if cp >= 55296 && cp <= 57343 {
+        if relaxed {
+          return (R.ok, (ref_literal(digits, hex, semi), after))
+        }
         return (R.error, err_at(at, "the character reference names a lone surrogate"))
       }
       return (R.ok, (codepoint_string(cp), after))
     }
   }
+}
+
+// The reference back as source text — `&#0;` stays `&#0;`.
+def ref_literal(digits String, hex Bool, semi Bool) String {
+  var s = "&#"
+  if hex {
+    s = s + "x"
+  }
+  s = s + digits
+  if semi {
+    s = s + ";"
+  }
+  return s
 }
 
 def is_ref_digit(b Int64, hex Bool) Bool {
@@ -1537,17 +1809,19 @@ def ref_digit(b Int64, hex Bool) Int64 {
 // ---- raw text and RCDATA elements ----
 
 // script / style: content is raw text — no markup, no character
-// references — ending at the case-insensitive close tag.
-def parse_raw_content(data Bytes, i Int64, opener Int64, idc Int64, tag String, attrs Array[(String, String)]) (R, (Node, Int64, Int64)) {
+// references — ending at the case-insensitive close tag. Relaxed,
+// content the input ends inside still makes the element, and a close
+// tag with junk before its `>` is taken anyway.
+def parse_raw_content(data Bytes, i Int64, opener Int64, idc Int64, tag String, attrs Array[(String, String)], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   case scan_special_end(data, i, tag) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, stop)   then {
-      case expect_special_close(data, stop, tag, opener) {
+      case expect_special_close(data, stop, tag, opener, relaxed) {
         (R.error, why) then { return (R.error, why) }
         (R.ok, after)  then {
           const content = bytes_slice(data, i, stop)
           const node = Element.new(nid: idc, tag: tag, attrs: attrs, children: one_text_child(idc + 1, content), parent_e: [])
-          return (R.ok, (node, after, after_text_id(idc, content)))
+          return (R.ok, ([node], after, after_text_id(idc, content)))
         }
       }
     }
@@ -1556,16 +1830,16 @@ def parse_raw_content(data Bytes, i Int64, opener Int64, idc Int64, tag String, 
 
 // title / textarea: content is text with character references, still
 // ending at the case-insensitive close tag — markup inside does not
-// parse.
-def parse_rcdata_content(data Bytes, i Int64, opener Int64, idc Int64, tag String, attrs Array[(String, String)]) (R, (Node, Int64, Int64)) {
-  case read_rcdata(data, i, tag, "") {
+// parse. Relaxed like raw content.
+def parse_rcdata_content(data Bytes, i Int64, opener Int64, idc Int64, tag String, attrs Array[(String, String)], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+  case read_rcdata(data, i, tag, "", relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
-      case expect_special_close(data, r[1], tag, opener) {
+      case expect_special_close(data, r[1], tag, opener, relaxed) {
         (R.error, why) then { return (R.error, why) }
         (R.ok, after)  then {
           const node = Element.new(nid: idc, tag: tag, attrs: attrs, children: one_text_child(idc + 1, r[0]), parent_e: [])
-          return (R.ok, (node, after, after_text_id(idc, r[0])))
+          return (R.ok, ([node], after, after_text_id(idc, r[0])))
         }
       }
     }
@@ -1627,7 +1901,7 @@ def special_close_at(data Bytes, i Int64, tag String) Bool {
 
 // RCDATA content: character references decode, everything else —
 // `<` included — is text until the case-insensitive close tag.
-def read_rcdata(data Bytes, i Int64, tag String, acc String) (R, (String, Int64)) {
+def read_rcdata(data Bytes, i Int64, tag String, acc String, relaxed Bool) (R, (String, Int64)) {
   if special_close_at(data, i, tag) {
     return (R.ok, (acc, i))
   }
@@ -1644,26 +1918,33 @@ def read_rcdata(data Bytes, i Int64, tag String, acc String) (R, (String, Int64)
       return (R.ok, (acc2, j))
     }
     // A `<` that opens no close tag is literal text here.
-    return read_rcdata(data, j + 1, tag, acc2 + "<")
+    return read_rcdata(data, j + 1, tag, acc2 + "<", relaxed)
   }
-  return rcdata_entity(data, j, tag, acc2)
+  return rcdata_entity(data, j, tag, acc2, relaxed)
 }
 
-def rcdata_entity(data Bytes, j Int64, tag String, acc String) (R, (String, Int64)) {
-  case decode_entity(data, j) {
+def rcdata_entity(data Bytes, j Int64, tag String, acc String, relaxed Bool) (R, (String, Int64)) {
+  case decode_entity(data, j, relaxed) {
     (R.error, why) then { return (R.error, why) }
-    (R.ok, r)      then { return read_rcdata(data, r[1], tag, acc + r[0]) }
+    (R.ok, r)      then { return read_rcdata(data, r[1], tag, acc + r[0], relaxed) }
   }
 }
 
 // After the raw/RCDATA content: the `</tag` that scan_special_end
-// found, then whitespace, then `>`.
-def expect_special_close(data Bytes, i Int64, tag String, opener Int64) (R, Int64) {
+// found, then whitespace, then `>`. Relaxed, the input ending first
+// closes the element there and junk before the `>` is skipped.
+def expect_special_close(data Bytes, i Int64, tag String, opener Int64, relaxed Bool) (R, Int64) {
   const k = skip_ws(data, i + 2 + tag.length())
   if k >= data.length() {
+    if relaxed {
+      return (R.ok, data.length())
+    }
     return (R.error, err_at(opener, "the `<" + tag + ">` element is never closed"))
   }
   if data.get(k) != 62 {
+    if relaxed {
+      return (R.ok, scan_gt_end(data, k))
+    }
     return (R.error, err_at(k, "the `</" + tag + ">` close tag carries extra content"))
   }
   return (R.ok, k + 1)

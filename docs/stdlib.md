@@ -79,7 +79,7 @@ The packages:
 | [`yaml`](#the-yaml-package) | YAML 1.2 (core schema) decode and encode | all five |
 | [`toml`](#the-toml-package) | TOML 1.1.0 decode and encode | all five |
 | [`xml`](#the-xml-package) | XML decode and encode | all five |
-| [`dom`](#the-dom-package) | strict HTML parse and CSS-selector query | all five |
+| [`dom`](#the-dom-package) | HTML parse (strict or relaxed) and CSS-selector query | all five |
 | [`template`](#the-template-package) | text with holes rendered from a json context, strict at every step | all five |
 | [`base64`](#the-base64-package) | RFC 4648 base64 codec | all five |
 | [`crypto`](#the-crypto-package) | SHA-2/SHA-3, HMAC, HKDF/PBKDF2, ChaCha20-Poly1305, AES-GCM, Ed25519, X25519 | all five and `riscv64` |
@@ -660,15 +660,19 @@ Targets: all five. Reference: [`docs/stdlib/xml.md`](stdlib/xml.md)
 
 ## The `dom` package
 
-The read-only DOM: strict HTML parsed into a `Node` tree, queried
-with CSS selectors — goquery's shape, pure Emo over the shared
-runtimes. Parsing is the xml.decode direction: malformed input
-answers `(R.error, reason)` with the byte position, never a repaired
-tree, and there is no `html`/`head`/`body` synthesis — the tree
-mirrors the source, so fragments parse into what they name.
+The read-only DOM: HTML parsed into a `Node` tree, queried with CSS
+selectors — goquery's shape, pure Emo over the shared runtimes.
+`parse` is the xml.decode direction: malformed input answers
+`(R.error, reason)` with the byte position, never a repaired tree.
+`parse_relaxed` recovers the way a browser does — unclosed elements
+close where their context does, stray close tags drop — answering
+only the depth guard as an error. Neither door synthesizes
+`html`/`head`/`body` — the tree mirrors the source, so fragments
+parse into what they name.
 
 ```emo
 dom.parse(text)               // (R, Document) — strict
+dom.parse_relaxed(text)       // (R, Document) — recovers instead
 dom.encode(n Node) String     // canonical HTML back out
 
 doc.find(sel)                 // (R, Selection) — every matching element
@@ -692,7 +696,8 @@ answer as selector errors — `find` never silently matches nothing.
 references only; tag and attribute names fold to lowercase.
 
 Targets: all five. Reference: [`docs/stdlib/dom.md`](stdlib/dom.md)
-· Demos: `examples/dom_demo`, `examples/dom_edge`.
+· Demos: `examples/dom_demo`, `examples/dom_edge`,
+`examples/dom_relaxed`.
 
 ## The `template` package
 

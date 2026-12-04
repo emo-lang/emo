@@ -614,6 +614,7 @@ let wasm_goldens =
     "xml_demo";
     "dom_demo";
     "dom_edge";
+    "dom_relaxed";
     "template_demo";
     "template_edge";
     "slog_demo";
@@ -712,6 +713,7 @@ let beam_goldens =
     "xml_demo";
     "dom_demo";
     "dom_edge";
+    "dom_relaxed";
     "template_demo";
     "template_edge";
     "slog_demo";
@@ -900,6 +902,7 @@ let wasi_goldens =
     "xml_demo";
     "dom_demo";
     "dom_edge";
+    "dom_relaxed";
     "template_demo";
     "template_edge";
     "slog_demo";
@@ -1097,6 +1100,7 @@ let c_goldens =
     "xml_demo";
     "dom_demo";
     "dom_edge";
+    "dom_relaxed";
     "template_demo";
     "template_edge";
     "sync_demo";
