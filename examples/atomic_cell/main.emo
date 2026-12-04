@@ -5,11 +5,13 @@
 //
 // The cell is sequentially consistent and that is the only order; every
 // read-modify-write answers the value the cell held before it, and a
-// compare_exchange mismatch is a value, not an error. docs/atomics.md
-// is the design note.
+// compare_exchange mismatch is a value, not an error. A binding declares
+// its cell's payload — `Atomic[Int64]`, `Atomic[Bool]`, `Atomic[Bytes]` —
+// and the three scalars are the whole payload scope. docs/atomics.md is
+// the design note.
 
 // ---- 1 · The Int64 cell: the nine operations ----
-const served = Atomic.new(0)
+const served Atomic[Int64] = Atomic.new(0)
 served.store(5)
 const before = served.exchange(7)
 served.fetch_add(3)
@@ -25,7 +27,7 @@ println(swapped[1])
 println(served.load())
 
 // ---- 2 · The Bool cell: the logical family ----
-const flag = Atomic.new(true)
+const flag Atomic[Bool] = Atomic.new(true)
 println(flag.fetch_and(false))
 println(flag.load())
 println(flag.fetch_or(true))
@@ -89,14 +91,14 @@ println(toggle.flip(true))
 println(toggle.flip(false))
 
 // ---- 5 · fetch_add and fetch_sub wrap by the Int64 rule ----
-const edge = Atomic.new(9223372036854775807)
+const edge Atomic[Int64] = Atomic.new(9223372036854775807)
 println(edge.fetch_add(1))
 println(edge.load())
 println(edge.fetch_sub(1))
 println(edge.load())
 
 // ---- 6 · The Bytes cell: the value-generic family ----
-const buf = Atomic.new("seed".to_bytes())
+const buf Atomic[Bytes] = Atomic.new("seed".to_bytes())
 println(buf.load().length())
 buf.store("next".to_bytes())
 println(buf.load().length())

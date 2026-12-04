@@ -70,7 +70,7 @@
 (type_identifier) @type
 
 ((type_identifier) @type.builtin
-  (#match? @type.builtin "^(Int64|Int32|Byte|Float64|Float32|Bool|Char|String|Bytes|Pid|Void|Block|Box|Array|TcpConn|TcpListener|UdpSocket|Exception)$"))
+  (#match? @type.builtin "^(Int64|Int32|Byte|Float64|Float32|Bool|Char|String|Bytes|Pid|Void|Block|Box|Array|List|Map|ArrayBuilder|Atomic|TcpConn|TcpListener|UdpSocket|Exception)$"))
 
 (class_declaration
   name: (type_identifier) @type)

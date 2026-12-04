@@ -84,7 +84,8 @@ syn keyword emoKeyword const def class emo enum import interface var
 syn keyword emoRepeat for while
 syn keyword emoSelf self
 syn keyword emoStatement break continue do raise receive return
-syn keyword emoTypeBuiltin Array Block Bool Box Byte Bytes Char Exception
+syn keyword emoTypeBuiltin Array ArrayBuilder Atomic Block Bool Box Byte
+      \ Bytes Char Exception
 syn keyword emoTypeBuiltin Float64 Int64 List Map Pid R String TcpConn
 syn keyword emoTypeBuiltin TcpListener UdpSocket Void
 

@@ -415,6 +415,7 @@ let rec decl_to_type ?(lenient = false) ctx
   | Ast.Named_type "List" -> ListType Unknown
   | Ast.Named_type "ArrayBuilder" -> BuilderType Unknown
   | Ast.Named_type "Map" -> MapType (Unknown, Unknown)
+  | Ast.Named_type "Array" -> ArrayType Unknown
   | Ast.Named_type name -> (
       match resolve_type_ref ctx span name with
       | Some t -> t
@@ -4635,14 +4636,81 @@ and keep_builder_pins (outer : env) (inner : env) : env =
       | _ -> acc)
     outer (List.rev inner.bindings)
 
+(* A bare container annotation — `Array`, `Box`, `Atomic`, `List`,
+   `ArrayBuilder`, or `Map` without type arguments — names the kind and
+   leaves the elements open; it is the one spelling a container of
+   unknown or mixed elements has. *)
+and bare_container = function
+  | ArrayType Unknown
+  | BoxType Unknown
+  | AtomicType Unknown
+  | ListType Unknown
+  | BuilderType Unknown
+  | MapType (Unknown, Unknown) ->
+      true
+  | _ -> false
+
+(* An annotation as it is written — for the diagnostic: a bare container
+   reads bare (`Array`), not through its open type (`Array[Unknown]`). *)
+and type_decl_text (decl : Ast.type_decl) : string =
+  match decl.Ast.type_desc with
+  | Ast.Named_type name -> name
+  | Ast.Applied_type (name, args) ->
+      name ^ "[" ^ String.concat ", " (List.map type_decl_text args) ^ "]"
+  | Ast.Tuple_type ts ->
+      "(" ^ String.concat ", " (List.map type_decl_text ts) ^ ")"
+
+(* The type a binding takes: its annotation's when it carries one, the
+   initializer's otherwise. The annotation is a claim the initializer
+   must keep — a known initializer type that does not conform is the
+   certain error — and a gradual (Unknown) initializer leaves the claim
+   to the annotation, the way a typed parameter takes a dynamic argument.
+   [what] names the binding in the diagnostic: "`b`", or "the binding"
+   for a destructuring pattern. An annotation that itself reads as
+   Unknown (`Block`, or a name decl_to_type already refused) leaves the
+   initializer's type in place — the more precise one is never dropped —
+   and so does a bare container: the initializer's elements are the
+   binding's, which is what the binding had before it was annotated. An
+   annotation never checks less than no annotation. *)
+and annotated_type ctx (what : string) (annotation : Ast.type_decl option)
+    (init_t : t) : t =
+  match annotation with
+  | None -> init_t
+  | Some decl -> (
+      let declared = decl_to_type ctx decl in
+      if not (conforms ctx init_t declared) then
+        report ctx decl.Ast.type_span "E4004"
+          (Printf.sprintf "%s is declared %s, but its initializer is %s" what
+             (type_decl_text decl) (to_string init_t));
+      match (declared, init_t) with
+      | Unknown, _ -> init_t
+      | _, Unknown -> declared
+      | _ when bare_container declared -> init_t
+      | _ -> declared)
+
 and check_stmt ctx env (s : Ast.stmt) : env =
   let span = s.Ast.stmt_span in
   match s.Ast.stmt_desc with
   | Ast.Expr_stmt e ->
       let t = check_expr ctx env e in
       pin_builder_push env e t
-  | Ast.Binding { mutable_; pattern; init } -> (
+  | Ast.Binding { mutable_; pattern; annotation; init } -> (
       let t = check_expr ctx env init in
+      (* An annotation types the binding: the initializer checked against
+         it above, the names bound at the declared type below — a pinned
+         `ArrayBuilder[String]` from the first line, an empty array that
+         `sort` can read an element type from. *)
+      let t =
+        match annotation with
+        | None -> t
+        | Some _ ->
+            let what =
+              match pattern.Ast.pattern_desc with
+              | Ast.Pattern_binding name -> "`" ^ name ^ "`"
+              | _ -> "the binding"
+            in
+            annotated_type ctx what annotation t
+      in
       (* The shadow refusal: a block binding may not rebind a name the
          same function frame already declares at a shallower depth — the
          paths disagree what the name means afterward (the interpreter's
@@ -5588,8 +5656,11 @@ let check_items ctx (items : Ast.item list) : unit =
              ctx.in_def := true;
              let consts, env =
                List.fold_left
-                 (fun (acc, env) (_, cname, cexpr) ->
+                 (fun (acc, env) (_, cname, cannotation, cexpr) ->
                    let t = check_expr ctx env cexpr in
+                   let t =
+                     annotated_type ctx ("`" ^ cname ^ "`") cannotation t
+                   in
                    let env =
                      bind env cname
                        {
@@ -5882,8 +5953,11 @@ let preregister_types ~(packages : string list list)
                  in
                  let _, gconsts =
                    List.fold_left
-                     (fun (env, acc) (_, name, init) ->
+                     (fun (env, acc) (_, name, annotation, init) ->
                        let t = check_expr ctx env init in
+                       let t =
+                         annotated_type ctx ("`" ^ name ^ "`") annotation t
+                       in
                        let env =
                          bind env name
                            {

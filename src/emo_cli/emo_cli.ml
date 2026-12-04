@@ -3490,6 +3490,10 @@ let dump_params (ps : Emo_ast.param list) : string =
 let dump_ret (r : Emo_ast.type_decl option) : string =
   match r with Some t -> " " ^ dump_type t | None -> ""
 
+(* A binding's optional type annotation renders the way a return type
+   does: a space and the type, or nothing. *)
+let dump_annotation (a : Emo_ast.type_decl option) : string = dump_ret a
+
 (* The expression rendering stays minimal on purpose: it is the surface
    a declaration signature needs — literals, names, calls, operators —
    not a statement formatter. Anything richer prints as `(expr)`. *)
@@ -3582,12 +3586,13 @@ let rec dump_expr (e : Emo_ast.expr) : string =
 let rec dump_stmt (s : Emo_ast.stmt) : string =
   match s.Emo_ast.stmt_desc with
   | Emo_ast.Expr_stmt e -> dump_expr e
-  | Emo_ast.Binding { mutable_; pattern; init } -> (
+  | Emo_ast.Binding { mutable_; pattern; annotation; init } -> (
       let kw = if mutable_ then "var " else "const " in
+      let ann = dump_annotation annotation in
       match pattern.Emo_ast.pattern_desc with
       | Emo_ast.Pattern_binding name ->
-          Printf.sprintf "%s%s = %s" kw name (dump_expr init)
-      | _ -> Printf.sprintf "%s(pattern) = %s" kw (dump_expr init))
+          Printf.sprintf "%s%s%s = %s" kw name ann (dump_expr init)
+      | _ -> Printf.sprintf "%s(pattern)%s = %s" kw ann (dump_expr init))
   | Emo_ast.Assign { target; value } ->
       Printf.sprintf "%s = %s" (dump_expr target) (dump_expr value)
   | Emo_ast.Return r -> (
@@ -3688,18 +3693,22 @@ let dump_item (it : Emo_ast.item) : string list =
             (fun d -> List.map (fun l -> "  " ^ l) (dump_def d))
             g.Emo_ast.group_defs
         @ List.map
-            (fun (_, n, e') ->
-              Printf.sprintf "  const %s = %s" n (dump_expr e'))
+            (fun (_, n, annotation, e') ->
+              Printf.sprintf "  const %s%s = %s" n
+                (dump_annotation annotation)
+                (dump_expr e'))
             g.Emo_ast.group_consts
         @ [ "}" ]
     | Emo_ast.Item_stmt s -> (
         match s.Emo_ast.stmt_desc with
-        | Emo_ast.Binding { mutable_; pattern; init } -> (
+        | Emo_ast.Binding { mutable_; pattern; annotation; init } -> (
             let kw = if mutable_ then "var " else "const " in
+            let ann = dump_annotation annotation in
             match pattern.Emo_ast.pattern_desc with
             | Emo_ast.Pattern_binding name ->
-                [ Printf.sprintf "%s%s = %s" kw name (dump_expr init) ]
-            | _ -> [ Printf.sprintf "%s(pattern) = %s" kw (dump_expr init) ])
+                [ Printf.sprintf "%s%s%s = %s" kw name ann (dump_expr init) ]
+            | _ ->
+                [ Printf.sprintf "%s(pattern)%s = %s" kw ann (dump_expr init) ])
         | Emo_ast.Expr_stmt e -> [ dump_expr e ]
         | _ -> [ "(statement)" ])
   in

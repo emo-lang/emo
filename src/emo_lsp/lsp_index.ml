@@ -63,6 +63,10 @@ let params_to_string (ps : Ast.param list) : string =
        (fun p -> p.Ast.param_name ^ " " ^ type_decl_to_string p.Ast.param_type)
        ps)
 
+(* A binding's optional type annotation: a space and the type, or nothing. *)
+let annotation_to_string (a : Ast.type_decl option) : string =
+  match a with Some t -> " " ^ type_decl_to_string t | None -> ""
+
 let def_signature (d : Ast.fun_def) : string =
   let ret =
     match d.Ast.def_return with
@@ -208,11 +212,13 @@ let collect_items ~(file : string) ~(module_path : string list)
             (fun d -> add_def ~container:g.Ast.group_name d)
             g.Ast.group_defs;
           List.iter
-            (fun (span, name, init) ->
+            (fun (span, name, annotation, init) ->
               add
                 (mk ~name ~kind:Kind.constant
                    ~detail:
-                     (Printf.sprintf "const %s = %s" name (expr_to_text init))
+                     (Printf.sprintf "const %s%s = %s" name
+                        (annotation_to_string annotation)
+                        (expr_to_text init))
                    ~file ~span ~container:(Some g.Ast.group_name) ~module_path
                    ~local:false))
             g.Ast.group_consts
@@ -223,6 +229,7 @@ let collect_items ~(file : string) ~(module_path : string list)
                 {
                   mutable_;
                   pattern = { pattern_desc = Ast.Pattern_binding name; _ };
+                  annotation;
                   init;
                   _;
                 };
@@ -232,9 +239,11 @@ let collect_items ~(file : string) ~(module_path : string list)
             (mk ~name
                ~kind:(if mutable_ then Kind.variable else Kind.constant)
                ~detail:
-                 (Printf.sprintf "%s %s = %s"
+                 (Printf.sprintf "%s %s%s = %s"
                     (if mutable_ then "var" else "const")
-                    name (expr_to_text init))
+                    name
+                    (annotation_to_string annotation)
+                    (expr_to_text init))
                ~file ~span:stmt_span ~container:None ~module_path ~local:false)
       | Ast.Item_stmt _ | Ast.Item_import _ -> ())
     items;
@@ -266,12 +275,16 @@ let collect_locals ~(file : string) ~(module_path : string list)
             {
               mutable_;
               pattern = { pattern_desc = Ast.Pattern_binding name; _ };
+              annotation;
               _;
             } ->
             out :=
               mk ~name
                 ~kind:(if mutable_ then Kind.variable else Kind.constant)
-                ~detail:((if mutable_ then "var " else "const ") ^ name)
+                ~detail:
+                  ((if mutable_ then "var " else "const ")
+                  ^ name
+                  ^ annotation_to_string annotation)
                 ~file ~span:s.Ast.stmt_span ~container:None ~module_path
                 ~local:true
               :: !out
