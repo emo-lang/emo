@@ -2297,6 +2297,45 @@ def probe() Int64 {
 }|}
         in
         Alcotest.(check bool) "E4007" true (has_code diagnostics "E4007"));
+    tc "foreach refuses a tuple" (fun () ->
+        let diagnostics =
+          check {|const p = (1, "a")
+:foreach x in p {
+  println(x)
+}|}
+        in
+        Alcotest.(check int) "single error" 1 (List.length diagnostics);
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");
+        Alcotest.(check bool)
+          "names foreach and tuple" true
+          (List.exists
+             (fun d ->
+               contains_substring d.Diagnostic.message
+                 "`:foreach` expects an Array, got (Int64, String)")
+             diagnostics));
+    tc "foreach with discard refuses a tuple and other non-Arrays" (fun () ->
+        let tuple_diags =
+          check {|:foreach _ in (1, "a") {
+  println("tick")
+}|}
+        in
+        Alcotest.(check int) "tuple single error" 1 (List.length tuple_diags);
+        Alcotest.(check bool) "tuple E4004" true (has_code tuple_diags "E4004");
+        let str_diags = check {|:foreach _ in "abc" {
+  println("tick")
+}|} in
+        Alcotest.(check int) "string single error" 1 (List.length str_diags);
+        Alcotest.(check bool) "string E4004" true (has_code str_diags "E4004"));
+    tc "foreach keeps the element type of a typed Array" (fun () ->
+        Alcotest.(check int)
+          "valid" 0
+          (List.length (check {|:foreach x in [1, 2] {
+  println(x + 1)
+}|}));
+        let mismatch = check {|:foreach x in [1, 2] {
+  println(x + "a")
+}|} in
+        Alcotest.(check bool) "E4004" true (has_code mismatch "E4004"));
     tc "break and continue refuse outside a loop" (fun () ->
         let diagnostics = check {|
 def probe() Int64 {

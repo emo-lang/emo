@@ -1462,6 +1462,13 @@ let loop_tests =
            program meets the checker's E4007 first. *)
         let diagnostic = program_err {|:foreach x in [1] { x = 2 }|} in
         Alcotest.(check string) "code" "E3003" (code_of diagnostic));
+    tc "foreach refuses a tuple at run time" (fun () ->
+        let diag1 = program_err {|:foreach x in (1, "a") { println(x) }|} in
+        Alcotest.(check string) "named code" "E3001" (code_of diag1);
+        let diag2 =
+          program_err {|:foreach _ in (1, "a") { println("tick") }|}
+        in
+        Alcotest.(check string) "discard code" "E3001" (code_of diag2));
     tc "a while counts through its body" (fun () ->
         Alcotest.(check string)
           "output" "n = 0\nn = 1\nn = 2\n"

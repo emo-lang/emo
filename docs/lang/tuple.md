@@ -146,6 +146,7 @@ false
 | `const (a, b) = (1, 2, 3)` | `` a 2-element tuple pattern cannot match (Int64, Int64, Int64) `` (E4013) | at the check |
 | `const one = (5,)` | `` tuples do not take a trailing comma `` (E2004) | at the check |
 | `pair.append(3)` | `` NoMethodError: `(Int64, Int64)` has no method `append` `` (E4001) | at the check |
+| `:foreach x in pair { ... }` | `` `:foreach` expects an Array, got (Int64, Int64) `` (E4004) | at the check |
 
 A tuple's length is known to the compiler, so an index past the end is caught at the check — where an Array's is caught at the run.
 
