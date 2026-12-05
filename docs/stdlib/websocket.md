@@ -31,22 +31,18 @@ deps {
 
 ```emo
 websocket.connect(host, port, path, timeout)          // (R, Websocket) — verifies the accept
-websocket.connect_insecure(host, port, path, timeout) // (R, Websocket) — skips that one check
 websocket.accept(conn)                                // (R, Websocket) — the server's door
 ```
 
 `connect` dials over TCP, sends the upgrade, and verifies the accept
-header against the key it sent — the only proof the peer speaks this
-protocol. The path must start with `/` (a caller's mistake otherwise,
-and it raises). `connect_insecure` is the same dial with that one
-check skipped, named for the peers whose accept does not derive from
-the client's key at all — playwright's `run-server` ships an accept
-its own client never validates — tls_connect_insecure's rule: the
-name says what is not checked. `accept` reads the upgrade request and refuses it
-unless it asks for the upgrade, names version 13, and carries the key;
-then it answers `101` and hands back the server's side. The timeout
-bounds the connect and each later exchange (net's per-operation
-deadline); `0.0` waits indefinitely.
+header against the key it sent — the RFC's proof that the peer speaks
+this protocol, checked before the first frame moves. The path must
+start with `/` (a caller's mistake otherwise, and it raises). `accept`
+reads the upgrade request and refuses it unless it asks for the
+upgrade, names version 13, and carries the key; then it answers `101`
+with the accept derived from that key and hands back the server's
+side. The timeout bounds the connect and each later exchange (net's
+per-operation deadline); `0.0` waits indefinitely.
 
 ## The message surface
 

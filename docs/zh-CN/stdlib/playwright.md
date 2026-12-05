@@ -44,7 +44,7 @@ deps {
 npx playwright run-server --port 9933
 ```
 
-然后 `playwright.connect("127.0.0.1", 9933, 5.0)`。run-server 在连接到达时启动浏览器并随握手交付——浏览器名骑在端点的 `?browser=` 查询参数上(`connect_with("firefox", ...)` 发 `/?browser=firefox`)，客户端自己从不 launch 任何东西。initialize 握手从驱动沿途介绍的对象里钉住根 Playwright 通道与预 launch 的浏览器;应答落下之后，`pw.browser()` 即已就绪。timeout 约束每一次交换;`0.0` 表示无限等待。
+然后 `playwright.connect("127.0.0.1", 9933, 5.0)`。run-server 在连接到达时启动浏览器并随握手交付——浏览器名骑在端点的 `?browser=` 查询参数上(`connect_with("firefox", ...)` 发 `/?browser=firefox`)，客户端自己从不 launch 任何东西。拨号走 `websocket.connect`：驱动的 accept 与任何对端一样、照客户端的 key 校验。initialize 握手从驱动沿途介绍的对象里钉住根 Playwright 通道与预 launch 的浏览器;应答落下之后，`pw.browser()` 即已就绪。timeout 约束每一次交换;`0.0` 表示无限等待。
 
 ## 门面
 
@@ -68,7 +68,6 @@ npx playwright run-server --port 9933
 
 - 三个目标：与 `websocket` 同一道闸。
 - 驱动的协议是驱动自己的，不是公开标准;本包照驱动此刻的讲法跟线，并如实记录验证过的版本，而不是许诺一个永远的版本号。**对照 playwright 1.65.0(chromium 158.0.8127.18，macOS arm64)真机验证，整条阶梯在 `c` 目标上跑通。** 本文钉住的形状：run-server 的预 launch(`denyLaunch`)、`?browser=` 选择、根通道上的 initialize 握手、`new_page` 的先 context 后 page 两跳(browser 通道自己没有 page 门)、metadata 携带的每调用死线、以及上面的门面方法。
-- 驱动的服务端应答的 WebSocket accept 并非派生自客户端 key(它自家的客户端从不校验)，所以拨号走 `websocket.connect_insecure`——这里的协议证明是 initialize 握手本身。
 - 驱动发出的事件(导航、加载、控制台)被吸收或跳过;v1 没有事件门面。`__create__` 与 `__dispose__` 有处理——对象表骑在它们身上。
 - 无 context、无 locator 语义、无 `evaluate`、无落盘截图、无下载、无 tracing。上面那些门就是全部面。
 - `typescript` 的那条注意随 `base64.decode` 自带的载体走。

@@ -186,7 +186,7 @@ def header_value(line String) String {
   return line.substring(at + 1, line.length() - at - 1).trim()
 }
 
-const wire_guid = "258EAFA9-E914-47DA-95CA-C5AB0DC85B11"
+const wire_guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 def fake_answer(key String) String {
   const accept = base64.encode(crypto.legacy.sha1((key + wire_guid).to_bytes()).to_string())

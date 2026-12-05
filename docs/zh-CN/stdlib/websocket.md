@@ -19,11 +19,10 @@ deps {
 
 ```emo
 websocket.connect(host, port, path, timeout)          // (R, Websocket) —— 校验 accept
-websocket.connect_insecure(host, port, path, timeout) // (R, Websocket) —— 跳过这一项校验
 websocket.accept(conn)                                // (R, Websocket) —— 服务端门
 ```
 
-`connect` 走 TCP 拨号、发出升级请求、并拿自己发出的 key 校验 accept 头——这是对端真讲这套协议的唯一证明。path 必须以 `/` 开头(否则是调用方的错，直接 raise)。`connect_insecure` 是同一趟拨号只跳过这一项校验，给那些 accept 根本不派生自客户端 key 的对端——playwright 的 `run-server` 应答的 accept 它自家客户端从不校验——tls_connect_insecure 的规矩：名字说出没校验的是什么。`accept` 读取升级请求，除非它确实请求升级、写明版本 13、并带上 key，否则拒绝;随后应答 `101`，交还服务端的这一侧。timeout 约束拨号与其后每一次交换(net 的每操作期限);`0.0` 表示无限等待。
+`connect` 走 TCP 拨号、发出升级请求、并拿自己发出的 key 校验 accept 头——这是对端真讲这套协议的唯一证明，在第一帧上路之前就校验。path 必须以 `/` 开头(否则是调用方的错，直接 raise)。`accept` 读取升级请求，除非它确实请求升级、写明版本 13、并带上 key，否则拒绝;随后应答 `101`，accept 由这把 key 派生，交还服务端的这一侧。timeout 约束拨号与其后每一次交换(net 的每操作期限);`0.0` 表示无限等待。
 
 ## 消息面
 

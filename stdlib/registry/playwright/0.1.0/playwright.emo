@@ -298,12 +298,7 @@ def connect_with(browser_name String, host String, port Int64, timeout Float64) 
   case checked_timeout(timeout) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, _)      then {
-      // The insecure dial, deliberately: the driver's server answers
-      // an accept that does not derive from the client's key — its
-      // own client never validates it — so the RFC's proof is not
-      // available on this endpoint. The protocol proof this package
-      // carries instead is the initialize handshake itself.
-      case websocket.connect_insecure(host, port, ws_path(browser_name), timeout) {
+      case websocket.connect(host, port, ws_path(browser_name), timeout) {
         (R.error, why) then { return (R.error, why) }
         (R.ok, ws)     then { return initialize_session(internal.channel.Conn.new(ws: ws)) }
       }

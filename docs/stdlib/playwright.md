@@ -59,10 +59,12 @@ launches the browser when the connection arrives and hands it over
 pre-launched — the browser name rides the endpoint's `?browser=`
 query parameter (`connect_with("firefox", ...)` sends
 `/?browser=firefox`), and the client never launches anything itself.
-The initialize handshake pins the root Playwright channel and the
-pre-launched browser out of the objects the driver introduces on the
-way; after it answers, `pw.browser()` is ready. The timeout bounds
-each exchange; `0.0` waits indefinitely.
+The dial is `websocket.connect`: the driver's accept is verified
+against the client's key, as for any peer. The initialize handshake
+pins the root Playwright channel and the pre-launched browser out of
+the objects the driver introduces on the way; after it answers,
+`pw.browser()` is ready. The timeout bounds each exchange; `0.0`
+waits indefinitely.
 
 ## The doors
 
@@ -127,10 +129,6 @@ runs by hand; the driver it was verified against is recorded in
   handshake on the root channel, the context-then-page dance for
   `new_page` (the browser channel has no page door of its own), the
   metadata-borne per-call deadline, and the door methods above.
-- The driver's server answers a WebSocket accept that does not
-  derive from the client's key (its own client never validates it),
-  so the dial goes through `websocket.connect_insecure` — the
-  protocol's proof here is the initialize handshake itself.
 - Events the driver emits (navigations, loads, console) are absorbed
   or skipped; v1 has no event doors. `__create__` and `__dispose__`
   are handled — the object table rides on them.

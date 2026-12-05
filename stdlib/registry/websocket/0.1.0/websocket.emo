@@ -14,11 +14,8 @@ import "rand"
 // answered with their own payload, unsolicited pongs are skipped, and
 // a close frame is answered and ends the message stream. Binary
 // frames are refused: every protocol this package serves speaks text.
-// Two doors dial: `connect` verifies the peer's accept — the RFC's
-// proof — and `connect_insecure` skips that one check, named for the
-// peers whose answer does not derive from the client's key
-// (playwright's `run-server` ships an accept its own client never
-// validates). Everything else about the two dials is identical.
+// The dial verifies the peer's accept — the RFC's proof that the
+// peer speaks this protocol — before the first frame moves.
 //
 // Blocking operations park the process on the scheduler like every
 // net call, and every data-driven failure — a refused handshake, a
@@ -27,7 +24,7 @@ import "rand"
 // failed; only the caller's own mistakes raise. No error codes, no
 // nil.
 
-const accept_guid = "258EAFA9-E914-47DA-95CA-C5AB0DC85B11"
+const accept_guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 const client_agent = "emo-websocket/0.1.0"
 
 const op_continuation = 0
@@ -104,27 +101,13 @@ class Websocket {
 // peer's accept is verified: the only proof the peer speaks this
 // protocol.
 def connect(host String, port Int64, path String, timeout Float64) (R, Websocket) {
-  return connect_either(host, port, path, timeout, true)
-}
-
-// The visibly dangerous twin: the same dial with the accept check
-// skipped — for peers whose answer does not derive from the client's
-// key at all, playwright's `run-server` among them (its own client
-// never validates the accept, so its server never had to be right).
-// The handshake is otherwise identical and the name says what is not
-// checked, tls_connect_insecure's rule.
-def connect_insecure(host String, port Int64, path String, timeout Float64) (R, Websocket) {
-  return connect_either(host, port, path, timeout, false)
-}
-
-def connect_either(host String, port Int64, path String, timeout Float64, verify Bool) (R, Websocket) {
   if !path.starts_with("/") {
     raise Exception.new(message: "websocket: the path must start with `/`")
   }
   :when checked_timeout(timeout) {
     _ then {
       :when net.connect(host, port, timeout) {
-        conn then { return dial(conn, host, port, path, timeout, verify) }
+        conn then { return dial(conn, host, port, path, timeout) }
       }
     }
   }
@@ -137,14 +120,14 @@ def checked_timeout(timeout Float64) (R, Int64) {
   return (R.ok, 0)
 }
 
-def dial(conn TcpConn, host String, port Int64, path String, timeout Float64, verify Bool) (R, Websocket) {
+def dial(conn TcpConn, host String, port Int64, path String, timeout Float64) (R, Websocket) {
   conn.set_timeout(timeout)
   case rand.bytes(16) {
     (R.error, why) then { return (R.error, "websocket: the handshake key needs entropy (" + why + ")") }
     (R.ok, key_bytes) then {
       const key = base64.encode(key_bytes.to_string())
       :when conn.write(handshake_request(path, host, port, key)) {
-        _ then { return read_answer(conn, key, verify) }
+        _ then { return read_answer(conn, key) }
       }
     }
   }
@@ -156,9 +139,8 @@ def handshake_request(path String, host String, port Int64, key String) String {
 
 // The answer's first line must be the upgrade, and somewhere among
 // the headers the accept must match the key we sent — the only proof
-// the peer speaks this protocol. The insecure dial walks the same
-// headers and skips only that check.
-def read_answer(conn TcpConn, key String, verify Bool) (R, Websocket) {
+// the peer speaks this protocol.
+def read_answer(conn TcpConn, key String) (R, Websocket) {
   :when conn.read_line() {
     line then {
       if line == "" {
@@ -167,7 +149,7 @@ def read_answer(conn TcpConn, key String, verify Bool) (R, Websocket) {
       if !status_ok(line) {
         return (R.error, "websocket: the handshake was refused (`" + line + "`)")
       }
-      return read_accept_header(conn, key, 0, "", verify)
+      return read_accept_header(conn, key, 0, "")
     }
   }
 }
@@ -186,28 +168,25 @@ def status_ok(line String) Bool {
 // line consumed, the accept checked only once the walk is done — so
 // the first frame after the handshake is the first byte of the wire,
 // never a half-read header.
-def read_accept_header(conn TcpConn, key String, seen Int64, accept String, verify Bool) (R, Websocket) {
+def read_accept_header(conn TcpConn, key String, seen Int64, accept String) (R, Websocket) {
   if seen > 200 {
     return (R.error, "websocket: the handshake answer carries too many header lines")
   }
   :when conn.read_line() {
     line then {
       if line == "" {
-        if verify {
-          if accept == "" {
-            return (R.error, "websocket: the handshake answer carries no accept header")
-          }
-          if accept == accept_for(key) {
-            return (R.ok, Websocket.new(conn: conn, server_side: false))
-          }
-          return (R.error, "websocket: the accept header does not match the handshake key")
+        if accept == "" {
+          return (R.error, "websocket: the handshake answer carries no accept header")
         }
-        return (R.ok, Websocket.new(conn: conn, server_side: false))
+        if accept == accept_for(key) {
+          return (R.ok, Websocket.new(conn: conn, server_side: false))
+        }
+        return (R.error, "websocket: the accept header does not match the handshake key")
       }
       if line.lower().starts_with("sec-websocket-accept:") {
-        return read_accept_header(conn, key, seen + 1, header_value(line), verify)
+        return read_accept_header(conn, key, seen + 1, header_value(line))
       }
-      return read_accept_header(conn, key, seen + 1, accept, verify)
+      return read_accept_header(conn, key, seen + 1, accept)
     }
   }
 }

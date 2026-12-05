@@ -86,6 +86,15 @@ browser and no Node:
   from the client's key; its own client never validates), so `websocket`
   grew the named `connect_insecure` door and `playwright` dials through
   it, the initialize handshake standing as the protocol proof.
+  **Corrected 2026-12-05: that finding was wrong.** The server's accept
+  is the RFC's, derived from the client's key exactly — a real
+  run-server's answer matches the RFC formula for random keys.
+  `websocket` carried the RFC's GUID mistyped by one character
+  (`258EAFA9` for `258EAFA5`), so the client's own check was what
+  failed against a compliant peer; our "RFC formula" most likely rode
+  the same mistyped GUID. The GUID is fixed, `playwright`
+  dials through the verifying `connect`, and `connect_insecure` is
+  gone — it existed for a peer that was never there.
 - **`Browser.newPage` does not exist in this driver generation** — a page
   is `newContext` then `newPage` on that context; the facade does the
   two-hop dance.
