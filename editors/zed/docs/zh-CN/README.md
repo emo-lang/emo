@@ -10,6 +10,7 @@
 - 括号匹配、自动闭合、缩进、文档大纲和文本对象。
 - Emo 缓冲区自动启动 Emo 语言服务器（`emo-lsp`）。
 - 可通过 Zed 的 `lsp` 设置覆盖服务器路径与参数。
+- 可通过 Zed 的 `lsp` 设置指定 `import "..."` 补全使用的包注册表路径。
 
 ## 环境要求
 
@@ -63,6 +64,36 @@ git 托管平台（或在 Emo 单仓库中使用 `extension.toml` 的 `path` 条
 
 `path`、`arguments` 和 `env` 都是可选的。省略的字段保持默认值：`path`
 使用内置路径，`arguments` 与 `env` 为空。
+
+## 配置包注册表
+
+语言服务器会从包注册表中解析并补全 `import "..."` 里的名字，读取的
+环境变量是 `EMO_REGISTRY`。要指定它，把 `lsp.emo-lsp.settings.emo.registry`
+指向一个目录或 `http(s)://` 端点。
+
+包注册表无法在 Zed 的设置面板里配置。`Languages & Tools / Languages / Emo`
+页面只渲染 Zed 内置的语言设置（Tab Size、LSP 开关等），扩展不能往该页面
+添加字段。请在 `settings.json` 中配置：
+
+```json
+{
+  "lsp": {
+    "emo-lsp": {
+      "settings": {
+        "emo": {
+          "registry": "/path/to/registry"
+        }
+      }
+    }
+  }
+}
+```
+
+扩展会把该值作为 `EMO_REGISTRY` 传给 `emo-lsp`，因此无论服务器是启动
+还是收到配置变更，读到的都是同一个设置。显式写在
+`lsp.emo-lsp.binary.env.EMO_REGISTRY` 里的值优先。请使用绝对路径或 URL：
+扩展不会展开 `~`。Zed 目前没有扩展设置 UI，因此 `settings.json` 是设置
+该选项的唯一入口。
 
 ## 重新生成解析器
 

@@ -14,6 +14,8 @@ Zed extension for the [Emo](https://github.com/emo-lang/emo) programming languag
   text objects.
 - The Emo language server (`emo-lsp`) starts for Emo buffers.
 - The server path and arguments can be overridden through Zed's `lsp` settings.
+- The package registry path used by `import "..."` completion can be set
+  through Zed's `lsp` settings.
 
 ## Requirements
 
@@ -69,6 +71,39 @@ To use another binary, set `lsp.emo-lsp.binary` in Zed's `settings.json`:
 `path`, `arguments`, and `env` are all optional. A field that is omitted keeps
 its default: the built-in path for `path`, and empty values for `arguments`
 and `env`.
+
+## Configuring the package registry
+
+The language server resolves and completes names in `import "..."` against a
+package registry. It reads `EMO_REGISTRY` from its environment; to set that,
+point `lsp.emo-lsp.settings.emo.registry` at a directory or an `http(s)://`
+endpoint.
+
+The registry cannot be set from Zed's Settings Editor. The page under
+`Languages & Tools / Languages / Emo` only renders Zed's built-in language
+settings (tab size, LSP toggles, and so on); extensions cannot add fields to
+that panel. Configure it in `settings.json` instead:
+
+```json
+{
+  "lsp": {
+    "emo-lsp": {
+      "settings": {
+        "emo": {
+          "registry": "/path/to/registry"
+        }
+      }
+    }
+  }
+}
+```
+
+The extension passes the value to `emo-lsp` as `EMO_REGISTRY`, so the server
+sees the same setting whether it starts or receives a configuration change. A
+value set explicitly in `lsp.emo-lsp.binary.env.EMO_REGISTRY` takes
+precedence. Use an absolute path or a URL: the extension does not expand `~`.
+Zed does not currently offer an extension settings UI, so `settings.json` is
+the only place to set this option.
 
 ## Regenerating the parser
 
