@@ -5938,7 +5938,7 @@ emo.dom_sink() -> (tag Int64) { println("event ${tag}") }
           "event 7\nfired\n");
     tc "browser refuses Node's runtime capabilities by name" (fun () ->
         match
-          browser_emit_refusal "const x = emo.file_read(\"a\")\nprintln(x)\n"
+          browser_emit_refusal "println(emo.file_read(\"a\"))\n"
             Emo_codegen.Ts.emit_browser
         with
         | None -> Alcotest.fail "expected a refusal"
@@ -6110,6 +6110,112 @@ let check_tests =
           (in_dir dir (fun () ->
                Emo_cli.check_file ~file:"package.emo" ~color:false
                  ~error_limit:20)));
+  ]
+
+(* ---- the checker's warning (W4001, 2026-12-05) ---- *)
+
+(* What a command writes to stderr while [f] runs: the channel is turned
+   onto a scratch file for the call and read back once it is flushed. *)
+let capture_stderr (f : unit -> 'a) : 'a * string =
+  let path = Filename.concat scratch "stderr.capture" in
+  let saved = Unix.dup Unix.stderr in
+  let oc =
+    Unix.openfile path [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o644
+  in
+  Unix.dup2 oc Unix.stderr;
+  let restore () =
+    flush stderr;
+    Unix.dup2 saved Unix.stderr;
+    Unix.close oc;
+    Unix.close saved
+  in
+  let result = Fun.protect ~finally:restore f in
+  let ic = open_in_bin path in
+  let text = really_input_string ic (in_channel_length ic) in
+  close_in ic;
+  (result, text)
+
+(* A result tuple bound whole to one name: the program is well-typed and
+   runs, and every command reports the warning without failing. *)
+let warned_source =
+  {|def connect() (R, String) {
+  return (R.ok, "conn")
+}
+
+const x = connect()
+println(x)
+|}
+
+let warning_tests =
+  [
+    tc "`emo check` passes with the warning on stderr" (fun () ->
+        let dir =
+          write_fixture_project "warn-check" [ ("main.emo", warned_source) ]
+        in
+        let code, err =
+          in_dir dir (fun () ->
+              capture_stderr (fun () ->
+                  Emo_cli.check_file ~file:"main.emo" ~color:false
+                    ~error_limit:20))
+        in
+        Alcotest.(check int) "exit" 0 code;
+        Alcotest.(check bool)
+          "names the call, the tuple, and the name" true
+          (contains err
+             "warning[W4001]: `connect()` returns a result tuple (R, String), \
+              but only one name, `x`, is bound to it");
+        Alcotest.(check bool) "no error" false (contains err "error["));
+    tc "a warning beside an error still fails the check" (fun () ->
+        let dir =
+          write_fixture_project "warn-check-error"
+            [ ("main.emo", warned_source ^ "\nprintln(1 + \"a\")\n") ]
+        in
+        let code, err =
+          in_dir dir (fun () ->
+              capture_stderr (fun () ->
+                  Emo_cli.check_file ~file:"main.emo" ~color:false
+                    ~error_limit:20))
+        in
+        Alcotest.(check int) "exit" 65 code;
+        Alcotest.(check bool) "the warning" true (contains err "warning[W4001]");
+        Alcotest.(check bool) "the error" true (contains err "error[E4004]"));
+    tc "a warning does not stop `emo run`" (fun () ->
+        let dir =
+          write_fixture_project "warn-run" [ ("main.emo", warned_source) ]
+        in
+        let code, err =
+          in_dir dir (fun () ->
+              capture_stderr (fun () ->
+                  Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+        in
+        Alcotest.(check int) "exit" 0 code;
+        Alcotest.(check bool) "the warning" true (contains err "warning[W4001]"));
+    tc "a warning does not stop `emo test`" (fun () ->
+        let dir =
+          write_fixture_project "warn-test"
+            [
+              add_main;
+              ( "test/held.emo",
+                {|def connect() (R, String) {
+  return (R.ok, "conn")
+}
+
+def test_held() {
+  const x = connect()
+  expect_equal(2, x.length())
+}
+|}
+              );
+            ]
+        in
+        let code, err =
+          in_dir dir (fun () ->
+              capture_stderr (fun () ->
+                  Emo_cli.run_tests_cmd ~color:false ~error_limit:20
+                    ~fail_fast:false))
+        in
+        Alcotest.(check int) "exit" 0 code;
+        Alcotest.(check bool) "the warning" true (contains err "warning[W4001]"));
   ]
 
 (* ---- manifest as an entry: run and build refuse it (step 11) ---- *)
@@ -7261,8 +7367,7 @@ def slot() (R, Float64) {
 }
 
 def main() {
-  const s = slot()
-  println("${Color.red} ${s}")
+  println("${Color.red} ${slot()}")
 }
 
 main()
@@ -8518,6 +8623,7 @@ let () =
       ("new", new_tests);
       ("test_cmd", test_cmd_tests);
       ("check", check_tests);
+      ("warning", warning_tests);
       ("manifest_entry", manifest_entry_tests);
       ("emoji", emoji_tests);
       ("doctor", doctor_tests);

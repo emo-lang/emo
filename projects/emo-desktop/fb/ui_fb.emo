@@ -1288,8 +1288,7 @@ class Fb {
   def run() {
     var more = true
     while more {
-      const step = self.input.next()
-      case step {
+      case self.input.next() {
         (R.ok, tag) then { self.sink.read().deliver(tag, "", 0) }
         (R.error, _) then { more = false }
       }

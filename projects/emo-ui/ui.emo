@@ -1262,8 +1262,7 @@ class Patch {
 // replaces. A backend removes them in the reverse order, so each index
 // still names the child it did.
 def gone(p Patch) Array[Int64] {
-  const before = p.old()
-  case before {
+  case p.old() {
     (R.error, _) then { return [] }
     (R.ok, was_node) then {
       const olds = was_node.children()

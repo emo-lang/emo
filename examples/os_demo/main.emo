@@ -63,8 +63,8 @@ const (R.ok, group_pid) = os.fork()
 if group_pid == 0 {
   os.close(pg_read)
   os.close(park_write)
-  const g = os.setpgid(0, 0)
-  os.write(pg_write, "grouped=" + (g[0] == R.ok).to_string())
+  const (grouped, _) = os.setpgid(0, 0)
+  os.write(pg_write, "grouped=" + (grouped == R.ok).to_string())
   os.close(pg_write)
   // Park on a read nobody answers: the kill is what ends this child.
   os.read(park_read, 1)

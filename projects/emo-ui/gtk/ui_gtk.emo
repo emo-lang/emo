@@ -154,8 +154,7 @@ def apply_look(handle Int64, s ui.Style) Void {
       w & 255, (w >> 24) & 255) }
     (R.error, _) then { }
   }
-  const size = s.size()
-  case size {
+  case s.size() {
     (R.ok, px) then { ui_set_font(handle, s.font(), px,
       s.weight() == ui.Weight.bold) }
     (R.error, _) then {

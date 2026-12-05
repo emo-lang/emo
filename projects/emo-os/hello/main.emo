@@ -170,16 +170,14 @@ def num_at(n Int64, pos Int64) Int64 {
 // comes back refused — the loud wrongness of it is the point.
 def mark() Void {
   poke8(buf, 63B)
-  var r = syscall.write(buf, 1)
-  case r {
+  case syscall.write(buf, 1) {
     (R.error, _) then {}
     (R.ok, _) then {}
   }
 }
 
 def gate_line(len Int64) Void {
-  var r = syscall.write(buf, len)
-  case r {
+  case syscall.write(buf, len) {
     (R.error, _) then { mark() }
     (R.ok, _) then {}
   }
@@ -5345,12 +5343,10 @@ if boot_proof_asked() {
   // whole spawn/wait round trip: the request, the park, the service,
   // and the exit that answers it.
   poke64(child_cell, 1)
-  var spawned = syscall.spawn()
-  case spawned {
+  case syscall.spawn() {
     (R.error, _) then { mark() }
     (R.ok, pid) then {
-      var waited = syscall.wait(pid)
-      case waited {
+      case syscall.wait(pid) {
         (R.error, _) then { mark() }
         (R.ok, code) then {
           var wp = byte_at(0, 119) // w
@@ -5380,20 +5376,17 @@ if boot_proof_asked() {
   // have claimed it never runs, and the token is cleared by the hand
   // that poked it.
   poke64(screen_cell, 1)
-  var screen_spawned = syscall.spawn()
-  case screen_spawned {
+  case syscall.spawn() {
     (R.error, _) then { mark() }
     (R.ok, spid) then {
-      var screen_waited = syscall.wait(spid)
-      case screen_waited {
+      case syscall.wait(spid) {
         (R.error, _) then { mark() }
         (R.ok, _) then {}
       }
     }
   }
   poke64(screen_cell, 1)
-  var screen_again = syscall.spawn()
-  case screen_again {
+  case syscall.spawn() {
     (R.error, why) then {
       poke64(screen_cell, 0)
       var scp = byte_at(0, 115) // s
@@ -5417,12 +5410,10 @@ if boot_proof_asked() {
   // serial's byte on the same stream) and its exit answers the parent's
   // wait.
   poke64(key_cell, 1)
-  var key_spawned = syscall.spawn()
-  case key_spawned {
+  case syscall.spawn() {
     (R.error, _) then { mark() }
     (R.ok, kpid) then {
-      var key_waited = syscall.wait(kpid)
-      case key_waited {
+      case syscall.wait(kpid) {
         (R.error, _) then { mark() }
         (R.ok, _) then {}
       }
@@ -5458,8 +5449,7 @@ if boot_proof_asked() {
   case syscall.spawn() {
     (R.error, _) then { mark() }
     (R.ok, c2pid) then {
-      var c2wait = syscall.wait(c2pid)
-      case c2wait {
+      case syscall.wait(c2pid) {
         (R.error, _) then { mark() }
         (R.ok, code) then {
           if code == 0 {
@@ -5494,12 +5484,10 @@ if boot_proof_asked() {
   // windows up, the run's hands focusing, dragging and keying them until
   // the quit byte — and its exit answering the parent's wait (`desk 0`).
   poke64(desk_cell, 1)
-  var desk_spawned = syscall.spawn()
-  case desk_spawned {
+  case syscall.spawn() {
     (R.error, _) then { mark() }
     (R.ok, dpid) then {
-      var desk_waited = syscall.wait(dpid)
-      case desk_waited {
+      case syscall.wait(dpid) {
         (R.error, _) then { mark() }
         (R.ok, code) then {
           var dp = desk_at()

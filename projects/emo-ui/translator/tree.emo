@@ -207,8 +207,7 @@ def parse_top(data Bytes, i Int64, header String,
     return (R.ok, FileModel.new(header: header, defs: defs))
   }
   if lex.starts_with(data, i, "def") && word_end(data, i + 3) {
-    const r = parse_def(data, i)
-    case r {
+    case parse_def(data, i) {
       (R.error, why)      then { return (R.error, why) }
       (R.ok, found)       then {
         return parse_top(data, found[1], header, defs.append(found[0]))
@@ -260,15 +259,13 @@ def first_word(s String) String {
 def parse_def(data Bytes, i Int64) (R, (ViewDef, Int64)) {
   const at = lex.line_of(data, i)
   const j = i + 3
-  const r = lex.span_to(data, j, "{")
-  case r {
+  case lex.span_to(data, j, "{") {
     (R.error, x) then {
       return fail_def(at, "unterminated def header")
     }
     (R.ok, found) then {
       const header = "def" + " " + found[0]
-      const body = parse_block(data, found[1] + 1)
-      case body {
+      case parse_block(data, found[1] + 1) {
         (R.error, why) then { return (R.error, why) }
         (R.ok, got)     then {
           if got[0].length() != 1 {
@@ -313,12 +310,10 @@ def parse_block(data Bytes, i Int64) (R, (Array[TreeItem], Int64)) {
   if j >= data.length() {
     return fail_block(lex.line_of(data, j), "unterminated block")
   }
-  const r = parse_item(data, j)
-  case r {
+  case parse_item(data, j) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, got)     then {
-      const rest = parse_block(data, got[1])
-      case rest {
+      case parse_block(data, got[1]) {
         (R.error, why2) then { return (R.error, why2) }
         (R.ok, tail)    then {
           return (R.ok, (concat_items([got[0]], tail[0], 0), tail[1]))
@@ -340,8 +335,7 @@ def parse_item(data Bytes, i Int64) (R, (TreeItem, Int64)) {
   if lex.peek(data, j) != 40 {
     return fail_item(at, "expected ( after \"" + p[0] + "\"")
   }
-  const a = parse_args(data, j + 1)
-  case a {
+  case parse_args(data, j + 1) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, got)    then {
       // parse_args answers the index of the closing `)`; the tail
@@ -359,8 +353,7 @@ def parse_tail(data Bytes, i Int64, path String, args Array[Arg],
   const j = lex.skip_ws(data, i)
   const b = lex.peek(data, j)
   if b == 123 {
-    const kids = parse_block(data, j + 1)
-    case kids {
+    case parse_block(data, j + 1) {
       (R.error, why) then { return (R.error, why) }
       (R.ok, got)     then {
         return (R.ok, (Container.new(path: path, args: args, kids: got[0],
@@ -389,16 +382,14 @@ def parse_iter(data Bytes, i Int64, path String, args Array[Arg],
   if bind == "" {
     return fail_item(at, "expected the iteration's binding name")
   }
-  const t = lex.span_to(data, k + bind.length(), ")")
-  case t {
+  case lex.span_to(data, k + bind.length(), ")") {
     (R.error, x) then { return fail_item(at, "unterminated binding") }
     (R.ok, found) then {
       const b = lex.skip_ws(data, found[1] + 1)
       if lex.peek(data, b) != 123 {
         return fail_item(at, "expected { to open the iteration's body")
       }
-      const kids = parse_block(data, b + 1)
-      case kids {
+      case parse_block(data, b + 1) {
         (R.error, why) then { return (R.error, why) }
         (R.ok, got)     then {
           return (R.ok, (Iter.new(src: args[0].expr(), bind: bind,
@@ -411,16 +402,13 @@ def parse_iter(data Bytes, i Int64, path String, args Array[Arg],
 
 def parse_cond(data Bytes, i Int64) (R, (TreeItem, Int64)) {
   const at = lex.line_of(data, i)
-  const c = lex.span_to(data, i + 2, "{")
-  case c {
+  case lex.span_to(data, i + 2, "{") {
     (R.error, x) then { return fail_item(at, "unterminated if condition") }
     (R.ok, found) then {
-      const kids = parse_block(data, found[1] + 1)
-      case kids {
+      case parse_block(data, found[1] + 1) {
         (R.error, why) then { return (R.error, why) }
         (R.ok, got)     then {
-          const e = parse_else(data, got[1] + 1, at)
-          case e {
+          case parse_else(data, got[1] + 1, at) {
             (R.error, why2) then { return (R.error, why2) }
             (R.ok, tail)    then {
               // parse_else answers the position after what it
@@ -445,8 +433,7 @@ def parse_else(data Bytes, i Int64, at Int64) (R, (Array[TreeItem], Int64)) {
   if lex.peek(data, b) != 123 {
     return fail_block(at, "expected { after else")
   }
-  const kids = parse_block(data, b + 1)
-  case kids {
+  case parse_block(data, b + 1) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, got)    then { return (R.ok, (got[0], got[1] + 1)) }
   }
@@ -461,15 +448,13 @@ def parse_args(data Bytes, i Int64) (R, (Array[Arg], Int64)) {
   if lex.peek(data, j) == 41 {
     return (R.ok, ([], j))
   }
-  const r = parse_arg(data, j)
-  case r {
+  case parse_arg(data, j) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, got)    then {
       const sep = lex.skip_ws(data, got[1])
       const b = lex.peek(data, sep)
       if b == 44 {
-        const rest = parse_args(data, sep + 1)
-        case rest {
+        case parse_args(data, sep + 1) {
           (R.error, why2) then { return (R.error, why2) }
           (R.ok, tail)    then {
             return (R.ok, (concat_args([got[0]], tail[0], 0), tail[1]))
@@ -500,8 +485,7 @@ def parse_arg(data Bytes, i Int64) (R, (Arg, Int64)) {
       j = colon + 1
     }
   }
-  const e = lex.span_to(data, j, ",)")
-  case e {
+  case lex.span_to(data, j, ",)") {
     (R.error, x) then {
       return fail_arg(at, "unterminated argument")
     }

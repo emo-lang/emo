@@ -2695,6 +2695,271 @@ def pick(t (R, String)) String {
         Alcotest.(check bool) "E4023" true (has_code diagnostics "E4023"));
   ]
 
+(* The error-handling convention's binding rule: a call answering a result
+   tuple bound whole to one name warns (W4001) and refuses nothing — the
+   compiler's first warning. Every shape that takes the tuple apart, and
+   every initializer that is not such a call, stays clean. *)
+let result_binding_tests =
+  [
+    tc "one name bound to a result tuple warns, naming the call" (fun () ->
+        let diagnostics =
+          check
+            {|def connect() (R, String) {
+  return (R.ok, "conn")
+}
+
+const x = connect()
+println(x)|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        let d = List.hd diagnostics in
+        Alcotest.(check string)
+          "code" "W4001"
+          (match d.Diagnostic.code with Some c -> c | None -> "?");
+        Alcotest.(check string)
+          "severity" "warning"
+          (Severity.to_string d.Diagnostic.severity);
+        Alcotest.(check string)
+          "message"
+          "`connect()` returns a result tuple (R, String), but only one name, \
+           `x`, is bound to it"
+          d.Diagnostic.message;
+        Alcotest.(check bool)
+          "the hint leads with matching the call"
+          (contains_substring
+             (Option.get d.Diagnostic.hint)
+             "case connect() { (R.ok, value) then { ... }")
+          true;
+        Alcotest.(check bool)
+          "and names the destructuring"
+          (contains_substring
+             (Option.get d.Diagnostic.hint)
+             "const (status, value) = connect()")
+          true;
+        Alcotest.(check string) "span" "test.emo:5:1" (span_of diagnostics);
+        (* the caret spans the keyword through the initializer *)
+        Alcotest.(check int)
+          "span length"
+          (String.length "const x = connect()")
+          (d.Diagnostic.span.stop - d.Diagnostic.span.start));
+    tc "a `var` binding warns the same way" (fun () ->
+        let diagnostics =
+          check
+            {|def connect() (R, String) {
+  return (R.ok, "conn")
+}
+
+var x = connect()
+x = (R.error, "again")|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4001" true (has_code diagnostics "W4001"));
+    tc
+      "a warning refuses nothing — and matching the name afterwards is the \
+       spelling it warns on" (fun () ->
+        let diagnostics =
+          check
+            {|def connect() (R, String) {
+  return (R.ok, "conn")
+}
+
+const x = connect()
+case x {
+  (R.ok, conn) then { println(conn) }
+  (R.error, why) then { println(why) }
+}|}
+        in
+        Alcotest.(check int) "the warning alone" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4001" true (has_code diagnostics "W4001"));
+    tc "matching the call itself is the clean spelling" (fun () ->
+        let diagnostics =
+          check
+            {|def connect() (R, String) {
+  return (R.ok, "conn")
+}
+
+case connect() {
+  (R.ok, conn) then { println(conn) }
+  (R.error, why) then { println(why) }
+}|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a destructuring takes the tuple apart and stays clean" (fun () ->
+        List.iter
+          (fun binding ->
+            let source =
+              Printf.sprintf
+                {|def connect() (R, String) {
+  return (R.ok, "conn")
+}
+
+%s
+println(1)|}
+                binding
+            in
+            let diagnostics = check source in
+            if List.length diagnostics > 0 then
+              Alcotest.fail (binding ^ ": " ^ codes_dump diagnostics))
+          [
+            "const (status, value) = connect()";
+            "const (R.ok, conn) = connect()";
+            "const (_, value) = connect()";
+            "const _ = connect()";
+          ]);
+    tc "a call matched where it stands stays clean" (fun () ->
+        List.iter
+          (fun source ->
+            let diagnostics =
+              check
+                (Printf.sprintf
+                   {|def connect() (R, String) {
+  return (R.ok, "conn")
+}
+
+%s|}
+                   source)
+            in
+            if List.length diagnostics > 0 then
+              Alcotest.fail (source ^ ": " ^ codes_dump diagnostics))
+          [
+            "case connect() {\n\
+            \  (R.ok, conn) then { println(conn) }\n\
+            \  (R.error, why) then { println(why) }\n\
+             }";
+            "def again() (R, String) {\n  return connect()\n}";
+            "const x = (R.ok, \"conn\")\nprintln(x)";
+          ]);
+    tc "a tuple that is no result stays clean under one name" (fun () ->
+        let diagnostics =
+          check
+            {|def point() (Float64, Float64) {
+  return (1.0, 2.0)
+}
+
+const p = point()
+println(p)|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a result tuple read through a name is the reader's own spelling"
+      (fun () ->
+        let diagnostics =
+          check
+            {|def show(t (R, String)) {
+  const again = t
+  println(again)
+}|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a bare R answer is no tuple and stays clean" (fun () ->
+        let diagnostics =
+          check {|def vote() R {
+  return R.ok
+}
+
+const r = vote()|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "an annotation does not silence the warning" (fun () ->
+        let diagnostics =
+          check
+            {|def connect() (R, String) {
+  return (R.ok, "conn")
+}
+
+const x (R, String) = connect()|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4001" true (has_code diagnostics "W4001"));
+    tc "an annotation the initializer breaks reports the error alone" (fun () ->
+        let diagnostics =
+          check
+            {|def connect() (R, String) {
+  return (R.ok, "conn")
+}
+
+const x String = connect()|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");
+        Alcotest.(check bool) "W4001" false (has_code diagnostics "W4001"));
+    tc "a method call names its receiver" (fun () ->
+        let diagnostics =
+          check
+            {|class C {
+  def init() {
+  }
+
+  def open() (R, String) {
+    return (R.ok, "x")
+  }
+
+  def go() {
+    const r = self.open()
+    println(r)
+  }
+}|}
+        in
+        Alcotest.(check bool) "W4001" true (has_code diagnostics "W4001");
+        Alcotest.(check bool)
+          "names self.open()"
+          (List.exists
+             (fun d ->
+               contains_substring d.Diagnostic.message
+                 "`self.open()` returns a result tuple (R, String), but only \
+                  one name, `r`")
+             diagnostics)
+          true);
+    tc "a builtin call is covered" (fun () ->
+        let diagnostics = check {|const r = emo.file_read("x.txt")|} in
+        Alcotest.(check bool) "W4001" true (has_code diagnostics "W4001");
+        Alcotest.(check bool)
+          "names emo.file_read()"
+          (List.exists
+             (fun d ->
+               contains_substring d.Diagnostic.message "`emo.file_read()`")
+             diagnostics)
+          true);
+    tc "another module's def is covered, named by its path" (fun () ->
+        let diagnostics =
+          check_program
+            [
+              ("lib", {|def connect() (R, String) {
+  return (R.ok, "x")
+}|});
+              ("main", {|const x = lib.connect()
+println(x)|});
+            ]
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4001" true (has_code diagnostics "W4001");
+        Alcotest.(check bool)
+          "names lib.connect()"
+          (List.exists
+             (fun d ->
+               contains_substring d.Diagnostic.message "`lib.connect()`")
+             diagnostics)
+          true);
+    tc "a warning rides beside an error without hiding it" (fun () ->
+        let diagnostics =
+          check
+            {|def connect() (R, String) {
+  return (R.ok, "conn")
+}
+
+const x = connect()
+println(1 + "a")|}
+        in
+        Alcotest.(check int) "count" 2 (List.length diagnostics);
+        Alcotest.(check bool) "W4001" true (has_code diagnostics "W4001");
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+  ]
+
 (* Bindings take a full pattern; the checker runs it through the same
    `check_pattern` a `case` arm uses — the pattern must fit the
    initializer's type, and the pattern's names enter scope. *)
@@ -2983,4 +3248,5 @@ let () =
       ("shape", shape_tests);
       ("r_enum", r_enum_tests);
       ("binding_pattern", binding_pattern_tests);
+      ("result_binding", result_binding_tests);
     ]

@@ -138,8 +138,7 @@ def copy_range(src Bytes, dst Bytes, si Int64, di Int64, n Int64) {
 // answers (R.error, -1); the caller turns that into a diagnostic with
 // the line it started from.
 def span_to(data Bytes, i Int64, stops String) (R, (String, Int64)) {
-  const r = span_walk(data, i, stops.to_bytes(), 0, List.new([]))
-  case r {
+  case span_walk(data, i, stops.to_bytes(), 0, List.new([])) {
     (R.ok, end) then { return (R.ok, (trim(data, i, end), end)) }
     (R.error, x) then { return (R.error, x) }
   }

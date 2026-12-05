@@ -14,6 +14,33 @@ module Ast = Emo_ast
 (* Raised when the static stages of any module found errors. *)
 exception Static_errors of Emo_support.Diagnostic.t list
 
+(* The checker's two severities part ways at every gate below. An error
+   stops the command — [Static_errors]. A warning is provable exactly like
+   an error and refuses nothing: the program compiles and runs, and the
+   warning is reported on the way. [on_warning] is where each one goes; a
+   caller that names none gets the default, which renders the warning on
+   stderr — no caller drops one silently. *)
+let errors_of (diagnostics : Emo_support.Diagnostic.t list) :
+    Emo_support.Diagnostic.t list =
+  List.filter
+    (fun d -> d.Emo_support.Diagnostic.severity = Emo_support.Severity.Error)
+    diagnostics
+
+let print_warning (d : Emo_support.Diagnostic.t) : unit =
+  prerr_endline (Emo_support.Render.render ~source:"" d)
+
+(* The static gate: the errors of [diagnostics] raise, its warnings reach
+   [on_warning] first. *)
+let gate_static ?(on_warning = print_warning) diagnostics =
+  List.iter
+    (fun d ->
+      if d.Emo_support.Diagnostic.severity = Emo_support.Severity.Warning then
+        on_warning d)
+    diagnostics;
+  match errors_of diagnostics with
+  | [] -> ()
+  | errors -> raise (Static_errors errors)
+
 type module_kind =
   | File of string (* the .emo file backing the module *)
   | Dir of string (* the directory holding child modules *)
@@ -1664,7 +1691,8 @@ let is_test_module = function "test" :: _ :: _ -> true | _ -> false
    if a package provides them — the root package's own .S shapes ride
    in too). Test modules are left out — they are not part of a compiled
    program, and their assertions are interpreter-only. Raises
-   [Static_errors] on any diagnostic. Each native shape is honored by
+   [Static_errors] on any error; a warning is rendered on stderr and the
+   build goes on. Each native shape is honored by
    one target — the C shapes by c, the riscv64 shapes by riscv64 — and
    any other target refuses the program outright — dropping the native
    inputs would be a silent fallback. *)
@@ -1838,7 +1866,7 @@ let compile_inputs ~entry_file ~target ~profile :
         { Emo_ir.mpath = path; mitems = items; mtypes = types } :: acc)
       [] units
   in
-  (match !diagnostics with [] -> () | ds -> raise (Static_errors ds));
+  gate_static !diagnostics;
   (inputs, entry, p.packages, native)
 
 (* `emo check`: the static stages over the whole module tree, including the
@@ -1857,7 +1885,8 @@ let check_entry ~entry_file : Emo_support.Diagnostic.t list =
 type sched = Sequential | Eio | Own
 
 let run_entry ~entry_file ?(check = false) ?(sched = Sequential)
-    ?(globals : (string * Emo_eval.value) list = []) () : project =
+    ?(globals : (string * Emo_eval.value) list = [])
+    ?(on_warning = print_warning) () : project =
   let p, (manifest, dir) = prepare () in
   let entry = entry_module_in_project p entry_file in
   ignore (load_deps ~manifest ~manifest_dir:dir ~target:"c" p);
@@ -1877,7 +1906,7 @@ let run_entry ~entry_file ?(check = false) ?(sched = Sequential)
           admits here and nowhere else (docs/gc-heap.md). *)
        check_project ~entry:(Some entry) ~target:"interpreter" p
      in
-     match errors with [] -> () | ds -> raise (Static_errors ds));
+     gate_static ~on_warning errors);
   let env = Emo_eval.global_env () in
   (* Host-injected bindings: the CLI's internal tooling (publish's uploader)
      passes data in without a language-level channel. *)
@@ -1919,11 +1948,12 @@ type test_result = {
    failing or erroring test, returning the results up to it. Any
    lex/parse/check failure in the tree raises [Static_errors], like
    [run_entry ~check:true]. *)
-let run_tests ?(fail_fast = false) () : test_result list =
+let run_tests ?(fail_fast = false) ?(on_warning = print_warning) () :
+    test_result list =
   let p, (manifest, dir) = prepare () in
   ignore (load_deps ~manifest ~manifest_dir:dir ~target:"c" p);
   let _paths, _graph, _program, errors = check_project p in
-  (match errors with [] -> () | ds -> raise (Static_errors ds));
+  gate_static ~on_warning errors;
   install_hooks p;
   let test_modules =
     List.sort compare (List.filter is_test_module (module_paths p))

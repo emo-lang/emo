@@ -120,6 +120,18 @@ let renderer_tests =
         Alcotest.(check bool)
           "has escape" true
           (contains_substring text "\027[31;1merror\027[0m"));
+    tc "a warning's label and carets are yellow, never red" (fun () ->
+        let d = diagnostic ~code:"W4001" Severity.Warning "held unread" in
+        let text = Render.render ~color:true ~source d in
+        Alcotest.(check bool)
+          "label" true
+          (contains_substring text "\027[33;1mwarning\027[0m");
+        Alcotest.(check bool)
+          "carets" true
+          (contains_substring text "\027[33;1m^^^^^^^^^^^^^\027[0m");
+        Alcotest.(check bool)
+          "no red" false
+          (contains_substring text "\027[31;1m"));
     tc "a multi-line hint shows its first N frames and notes the rest"
       (fun () ->
         let hint =

@@ -172,6 +172,8 @@ When a failure is not expected, a binding pattern says so — a pattern that doe
 const (R.ok, body) = file.read(path)
 ```
 
+A result is read where the call stands. One name bound to the whole tuple — `const result = file.read(path)`, then `case result { ... }` — is a warning (W4001): the status rides beside its payload under a name nothing has read. Write `case file.read(path) { ... }` instead, take the tuple apart with a binding pattern, or discard on purpose with `const _`. A warning refuses nothing — the program compiles and runs, and `emo check` passes — and, like an error, it is reported only where it is provable: the call's answer must be known to be a result tuple, so a tuple that is no result (`(Int64, String)`) stays an ordinary value under one name.
+
 A **violation** — a broken contract, a bug — raises. `Exception` is the language's one exception class. Its constructor takes the `message` String; when the crash should carry machine-readable context (a peer address, a file descriptor) that the crash report and supervision libraries read back, `Exception.with_data` takes the message and a `data` Map. Both are fixed-arity constructors — no argument is optional:
 
 ```emo

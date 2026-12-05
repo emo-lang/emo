@@ -14,8 +14,7 @@ def slot() (R, Float64) {
 }
 
 def main() {
-  const s = slot()
-  println("${Color.red} ${s}")
+  println("${Color.red} ${slot()}")
 }
 
 main()
