@@ -426,6 +426,23 @@ let resolve_module_prefix (ix : t) (segments : string list) :
   in
   go [] segments None
 
+(* The modules of the project itself: the indexed files standing under the
+   index root, under no package's prefix — the tree the compiler reads as
+   the project's own, apart from the dependencies' modules and the standard
+   library's mounted beside them. A scratch file's index has none. *)
+let own_modules (ix : t) : (string list * string) list =
+  if ix.root = "" then []
+  else
+    let under pkg path =
+      List.length pkg <= List.length path
+      && List.for_all2 String.equal pkg (List.take (List.length pkg) path)
+    in
+    List.filter
+      (fun (path, file) ->
+        Lsp_util.is_within ~dir:ix.root file
+        && not (List.exists (fun pkg -> under pkg path) ix.packages))
+      ix.modules
+
 (* ---- Directory walking and the fingerprint cache -------------------- *)
 
 let skip_dir name =

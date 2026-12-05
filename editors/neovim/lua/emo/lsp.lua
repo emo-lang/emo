@@ -10,11 +10,12 @@ local function expand(path)
 end
 
 -- The server `dune build bin/emo_lsp_bin.exe` leaves in this checkout,
--- found relative to this file: <plugin>/lua/emo/lsp.lua.
+-- found relative to this file: <checkout>/editors/neovim/lua/emo/lsp.lua,
+-- so the checkout is four directories above this file's own.
 local function in_tree_server()
   local here = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h')
   local path = vim.fn.simplify(
-    vim.fs.joinpath(here, '..', '..', '..', '_build', 'default', 'bin', 'emo_lsp_bin.exe')
+    vim.fs.joinpath(here, '..', '..', '..', '..', '_build', 'default', 'bin', 'emo_lsp_bin.exe')
   )
   if vim.fn.executable(path) == 1 then
     return path

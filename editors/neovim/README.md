@@ -101,16 +101,19 @@ lazy.nvim, `:Lazy` also lists the plugin as a local plugin.
 - **Indentation.** `=`, `o`, and `O` indent by braces, and a brace inside a
   string, character, or comment does not open a block.
 - **Code completion.** Keywords, built-in types and functions, declarations
-  from the current file and the project, members after `.` (class methods and
-  fields, group members, module members), and package names inside
-  `import "..."`. Nothing pops up while typing: `<C-n>`, `<C-p>`, and Tab
-  off indentation ask for the candidates (`<C-n>` and Tab move to the next
-  one, `<C-p>` to the previous), and typing on narrows the list — `os.getp`
-  leaves `getpid` and `getppid`, signatures in the menu. Where only
-  whitespace precedes the cursor, Tab indents instead of completing, so
-  blank lines and leading margins keep their native meaning. `<C-x><C-o>`
-  completes by hand too. Set `completion = false` if a completion plugin
-  (nvim-cmp and friends) drives the server instead.
+  from the open buffer — saved or not — and the project, the module names a
+  bare word starts a path with (the name each `import` binds, so `ti`
+  completes `time`, and the root of a sibling module's path in the same
+  package), members after `.` (class methods and fields, group members,
+  module members), and package names inside `import "..."`. Nothing pops up
+  while typing: `<C-n>`, `<C-p>`, and Tab off indentation ask for the
+  candidates (`<C-n>` and Tab move to the next one, `<C-p>` to the previous),
+  and typing on narrows the list — `os.getp` leaves `getpid` and `getppid`,
+  signatures in the menu. Where only whitespace precedes the cursor, Tab
+  indents instead of completing, so blank lines and leading margins keep
+  their native meaning. `<C-x><C-o>` completes by hand too. Set
+  `completion = false` if a completion plugin (nvim-cmp and friends) drives
+  the server instead.
 - **Diagnostics.** Lex, parse, and type errors from the compiler, plus
   manifest/`import` pairing errors, published as you type.
 - **Hover and go-to-definition.** Signatures and jump-to-declaration across

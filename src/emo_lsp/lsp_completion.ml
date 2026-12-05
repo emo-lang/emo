@@ -1,6 +1,7 @@
-(* Completion items: keywords, built-in types and functions, declarations
-   from the current file and the project index, members after a dot, and
-   package names inside an `import "..."`. *)
+(* Completion items: keywords, built-in types and functions, the module
+   names a bare word can start a path with, declarations from the open
+   buffer and the project index, members after a dot, and package names
+   inside an `import "..."`. *)
 
 module Ix = Lsp_index
 module Resolve = Lsp_resolve
@@ -524,11 +525,78 @@ let in_import_string (text : string) (offset : int) : bool =
   let trimmed = String.trim prefix in
   Lsp_util.starts_with ~prefix:"import" trimmed && String.contains trimmed '"'
 
+(* ---- Module names ---------------------------------------------------- *)
+
+(* The names a bare word can start a module path with. Neither is a
+   declaration the symbol index files, so the declaration list misses
+   both: the short name each `import` in the buffer binds — `time` for
+   `import "time"`, `json_tools` for `import "acme/json_tools"` — and the
+   root of every module path beside the buffer in its own package, which
+   the language addresses directly with no import. The buffer's own module
+   stays out, and so does an import the checker refuses for binding the
+   keyword's own name (E4025). *)
+let module_items ~(ix : Ix.t) ~(file : string) (items : Emo_ast.item list) :
+    item list =
+  let by_label a b = String.compare a.label b.label in
+  let module_ label detail =
+    make ~label ~kind:9 (* Module *) ~detail ~sort_text:("1" ^ label) ()
+  in
+  let imports =
+    List.sort_uniq by_label
+      (List.filter_map
+         (fun (item : Emo_ast.item) ->
+           match item.Emo_ast.item_desc with
+           | Emo_ast.Item_import name ->
+               let short = Emo_pkg.short_name name in
+               if short = "emo" then None
+               else Some (module_ short (Printf.sprintf "import \"%s\"" name))
+           | _ -> None)
+         items)
+  in
+  let file = Lsp_util.normalize_path file in
+  let beside (_, mfile) = Lsp_util.normalize_path mfile <> file in
+  let own = List.filter beside (Ix.own_modules ix) in
+  let roots =
+    List.sort_uniq String.compare
+      (List.filter_map
+         (fun (path, _) ->
+           match path with root :: _ -> Some root | [] -> None)
+         own)
+  in
+  imports
+  @ List.map
+      (fun root ->
+        module_ root
+          (if List.mem_assoc [ root ] own then "module " ^ root
+           else "modules under " ^ root))
+      roots
+
+(* The declarations a bare word can name in the open buffer: what the
+   buffer itself declares comes first — a file outside any project has no
+   index to answer from, and a declaration still unsaved completes before
+   it reaches disk — then what the on-disk index holds for the same file
+   that no buffer declaration shadows, the way a container's members
+   merge. *)
+let declarations_in_scope ~(ix : Ix.t) ~(file : string)
+    (items : Emo_ast.item list) : Ix.symbol list =
+  let current = Resolve.current_symbols ~file items in
+  current
+  @ List.filter
+      (fun (s : Ix.symbol) ->
+        not
+          (List.exists
+             (fun (c : Ix.symbol) ->
+               c.Ix.name = s.Ix.name && c.Ix.container = s.Ix.container)
+             current))
+      (Ix.symbols_in_file ix file)
+
 (* ---- Public entry points -------------------------------------------- *)
 
-let global_items ~(ix : Ix.t) ~(file : string) : item list =
+let global_items ~(ix : Ix.t) ~(file : string) (items : Emo_ast.item list) :
+    item list =
   keyword_items @ builtin_type_items @ builtin_function_items
-  @ List.map symbol_item (Ix.symbols_in_file ix file)
+  @ module_items ~ix ~file items
+  @ List.map symbol_item (declarations_in_scope ~ix ~file items)
 
 let member_items (ix : Ix.t) (items : Emo_ast.item list) (text : string)
     (file : string) (offset : int) (segments : string list) : item list =
@@ -587,7 +655,7 @@ let items_for ~(ix : Ix.t) ~(file : string) ~(items : Emo_ast.item list)
            chain, yet its type's methods complete. *)
         match Resolve.literal_receiver_type text offset with
         | Some t -> builtin_type_member_items t
-        | None -> global_items ~ix ~file)
+        | None -> global_items ~ix ~file items)
 
 (* The source to parse for a completion request. A member access whose
    name is still empty — the cursor sits right after the dot of `p.` — is

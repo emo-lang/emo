@@ -120,15 +120,19 @@ the options table.
   semantic tokens so user-defined classes, enums, interfaces, functions, and
   parameters are coloured consistently.
 - **Completion.** Keywords, built-in types and functions, declarations from
-  the current file and the project, members after `.` (class fields and
-  methods, function-group members, module members), and package names inside
-  `import "..."`. Members answer for the language's own types too —
-  `String.`, `Bytes.`, `Array.` and friends complete the method surface the
-  checker answers with, as does a literal receiver (`"abc".`) or a value
-  whose declared type is one of them. A member name still empty — the dot
-  just typed — answers from the receiver's declaration, including a class
-  that lives only in the open buffer, and a value initialized through a
-  module path (`ui.Registry.new()`) names its class too.
+  the open buffer — saved or not — and the project, the module names a bare
+  word starts a path with (the short name each `import` binds, so `ti`
+  completes `time` after `import "time"`, and the root of a sibling
+  module's path in the same package, which needs no import), members after
+  `.` (class fields and methods, function-group members, module members),
+  and package names inside `import "..."`. Members answer for the language's
+  own types too — `String.`, `Bytes.`, `Array.` and friends complete the
+  method surface the checker answers with, as does a literal receiver
+  (`"abc".`) or a value whose declared type is one of them. A member name
+  still empty — the dot just typed — answers from the receiver's
+  declaration, including a class that lives only in the open buffer, and a
+  value initialized through a module path (`ui.Registry.new()`) names its
+  class too.
 - **Diagnostics.** Lex, parse, and type-check errors, plus a check that every
   `import` — standard library or scoped — is paired with a `deps` entry in
   `package.emo` (E5006) and that an unscoped `import` names a published

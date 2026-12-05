@@ -313,6 +313,16 @@ let completion_item_named name items =
     (fun (i : Lsp_completion.item) -> i.Lsp_completion.label = name)
     items
 
+let items_named name items =
+  List.filter
+    (fun (i : Lsp_completion.item) -> i.Lsp_completion.label = name)
+    items
+
+(* The parse a completion request works from: the buffer as typed, its
+   diagnostics beside it. *)
+let parse_like_server ~file source =
+  Emo_parser.parse_program_with_diagnostics ~file ~source
+
 let test_builtin_member_completion () =
   (* `s.length` with `s: String` — the receiver carries no class
      declaration, so completion answers from the language's method
@@ -525,6 +535,140 @@ let test_standalone_stdlib_hover () =
             (String.length doc > 0)
       | None -> Alcotest.fail "no doc comment above wait_exit_code")
   | [] -> Alcotest.fail "os.wait_exit_code did not resolve outside a project"
+
+(* A bare word starts a module path with a name no declaration carries —
+   the short name an `import` binds, or the root of a module path in the
+   package itself — and names the open buffer's own declarations, which a
+   file outside any project has no index to answer for. *)
+
+let test_import_name_completion () =
+  (* `ti` in a buffer that imports time: only the import puts `time` in
+     scope, so the bare-word list has to carry the name itself, or the
+     client's prefix filter has nothing to match *)
+  let text =
+    "import \"time\"\nimport \"acme/json_tools\"\nimport \"acme/emo\"\n\nti"
+  in
+  let items, _ = parse_like_server ~file:"test.emo" text in
+  let items =
+    Lsp_completion.items_for ~ix:(Lsp_index.standalone ()) ~file:"test.emo"
+      ~items ~offset:(String.length text) ~text ~registry:None
+  in
+  (match completion_item_named "time" items with
+  | Some i ->
+      Alcotest.(check string)
+        "the name the import binds" "import \"time\"" i.Lsp_completion.detail;
+      Alcotest.(check int) "a module" 9 i.Lsp_completion.kind
+  | None -> Alcotest.fail "no time after ti in a buffer that imports it");
+  (match completion_item_named "json_tools" items with
+  | Some i ->
+      Alcotest.(check string)
+        "a scoped import binds its short name" "import \"acme/json_tools\""
+        i.Lsp_completion.detail
+  | None -> Alcotest.fail "no json_tools after js");
+  (* `emo` is the keyword's alone: an import binding it is E4025 *)
+  match items_named "emo" items with
+  | [ keyword ] ->
+      Alcotest.(check int) "emo stays a keyword" 14 keyword.Lsp_completion.kind
+  | _ -> Alcotest.fail "an import binding `emo` was offered beside the keyword"
+
+let test_own_module_completion () =
+  (* the modules beside the buffer in its own package answer to their
+     path with no import: their root completes as a bare word, the
+     buffer's own module does not, and a dependency's is an import's to
+     bind — never a path, with the registry standing inside the project
+     or out of it *)
+  with_temp_dir (fun root ->
+      let reg = Filename.concat root "registry" in
+      Unix.mkdir reg 0o755;
+      let pkg = Filename.concat reg "foo/0.1.0" in
+      Unix.mkdir (Filename.concat reg "foo") 0o755;
+      Unix.mkdir pkg 0o755;
+      write
+        (Filename.concat root "package.emo")
+        "package {\n\
+        \  name = \"local/demo\"\n\
+        \  version = \"0.1.0\"\n\
+        \  targets = [\"ocaml\"]\n\
+        \  deps { \"foo\" = \"0.1.0\" }\n\
+         }\n";
+      write
+        (Filename.concat pkg "package.emo")
+        "package {\n\
+        \  name = \"foo\"\n\
+        \  version = \"0.1.0\"\n\
+        \  targets = [\"ocaml\"]\n\
+        \  deps {}\n\
+         }\n";
+      write (Filename.concat pkg "foo.emo") "def bar() Int64 {\n  return 1\n}\n";
+      write (Filename.concat root "main.emo") "def start() Void {\n}\n";
+      write (Filename.concat root "utils.emo") "def helper() Void {\n}\n";
+      Unix.mkdir (Filename.concat root "shop") 0o755;
+      write
+        (Filename.concat root "shop/order.emo")
+        "def total(n Int64) Int64 {\n  return 1\n}\n";
+      let file = Filename.concat root "main.emo" in
+      let ix = Lsp_index.get ~registry:reg root in
+      let complete source =
+        let items, _ = parse_like_server ~file source in
+        Lsp_completion.items_for ~ix ~file ~items ~offset:(String.length source)
+          ~text:source ~registry:(Some reg)
+      in
+      let items = complete "def start() Void {\n}\n\nsh" in
+      (match completion_item_named "shop" items with
+      | Some i ->
+          Alcotest.(check string)
+            "a directory of modules" "modules under shop"
+            i.Lsp_completion.detail
+      | None -> Alcotest.fail "no shop root beside the buffer");
+      (match completion_item_named "utils" items with
+      | Some i ->
+          Alcotest.(check string)
+            "a module file" "module utils" i.Lsp_completion.detail
+      | None -> Alcotest.fail "no utils beside the buffer");
+      Alcotest.(check bool)
+        "the buffer's own module stays out" true
+        (completion_item_named "main" items = None);
+      Alcotest.(check bool)
+        "a dependency is an import's to bind, not a path" true
+        (completion_item_named "foo" items = None);
+      let imported = complete "import \"foo\"\n\ndef start() Void {\n}\n\nfo" in
+      (match completion_item_named "foo" imported with
+      | Some i ->
+          Alcotest.(check string)
+            "the import names its package" "import \"foo\""
+            i.Lsp_completion.detail
+      | None -> Alcotest.fail "no foo after import \"foo\"");
+      (* the buffer is the source of its own declarations: one still
+         unsaved completes, and one the index also holds is not offered
+         twice *)
+      let unsaved =
+        complete "def start() Void {\n}\n\ndef extra() Void {\n}\n\nex"
+      in
+      Alcotest.(check bool)
+        "an unsaved declaration completes" true
+        (completion_item_named "extra" unsaved <> None);
+      Alcotest.(check int)
+        "a saved declaration is not offered twice" 1
+        (List.length (items_named "start" unsaved)))
+
+let test_buffer_declaration_completion () =
+  (* a file outside any project has no index to answer for its own
+     declarations: the open buffer alone carries them *)
+  let text = "def ping(url String) Void {\n}\n\npi" in
+  let items, _ = parse_like_server ~file:"scratch.emo" text in
+  let items =
+    Lsp_completion.global_items ~ix:(Lsp_index.standalone ())
+      ~file:"scratch.emo" items
+  in
+  (match completion_item_named "ping" items with
+  | Some i ->
+      Alcotest.(check string)
+        "the signature from the buffer" "def ping(url String) Void"
+        i.Lsp_completion.detail
+  | None -> Alcotest.fail "no ping in a loose file that declares it");
+  Alcotest.(check bool)
+    "a parameter completes too" true
+    (completion_item_named "url" items <> None)
 
 (* Every import needs a manifest pin: a scoped name and a standard-library
    short name alike are E5006, the latter's hint naming the version to add;
@@ -978,6 +1122,9 @@ let () =
           tc "builtin hover" test_builtin_hover;
           tc "standalone stdlib completion" test_standalone_stdlib_completion;
           tc "standalone stdlib hover" test_standalone_stdlib_hover;
+          tc "import name completion" test_import_name_completion;
+          tc "own module name completion" test_own_module_completion;
+          tc "buffer declaration completion" test_buffer_declaration_completion;
         ] );
       ("root", [ tc "find_root" test_find_root ]);
     ]

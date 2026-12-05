@@ -2,7 +2,8 @@
 
    Speaks LSP over stdio and serves:
    - diagnostics (lex, parse, check, and manifest/require pairing)
-   - completion (keywords, built-ins, declarations, members, packages)
+   - completion (keywords, built-ins, module names, declarations, members,
+     packages)
    - hover and go-to-definition
    - document and workspace symbols
    - semantic tokens
