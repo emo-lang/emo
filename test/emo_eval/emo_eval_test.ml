@@ -708,6 +708,50 @@ println(body)|}
         Alcotest.(check string) "code" "E3010" (code_of diagnostic);
         Alcotest.(check string)
           "message" "uncaught exception: seven" diagnostic.Diagnostic.message);
+    tc "a `:when` failure at the top level raises, at the `:when`" (fun () ->
+        let diagnostic =
+          program_err
+            {|def load() (R, Int64) {
+  return (R.error, "nope")
+}
+
+:when load() {
+  n then {
+    println(n)
+  }
+}
+println("after")|}
+        in
+        Alcotest.(check string) "code" "E3010" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "uncaught exception: nope" diagnostic.Diagnostic.message;
+        Alcotest.(check string)
+          "span" "test.emo:5:1"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "a `:when` failure in a Void def raises too, at the `:when`" (fun () ->
+        let diagnostic =
+          program_err
+            {|def load() (R, Int64) {
+  return (R.error, "nope")
+}
+
+def run() {
+  :when load() {
+    n then {
+      println(n)
+    }
+  }
+}
+
+run()
+println("after")|}
+        in
+        Alcotest.(check string) "code" "E3010" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "uncaught exception: nope" diagnostic.Diagnostic.message;
+        Alcotest.(check string)
+          "span" "test.emo:6:3"
+          (Span.to_string diagnostic.Diagnostic.span));
     tc "a `return` outrunning the top level is E4033" (fun () ->
         let diagnostic =
           program_err {|println("before")

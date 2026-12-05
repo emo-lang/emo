@@ -784,21 +784,26 @@ let stmt_tests =
     tc "the when sugar rewrites to the two-arm case" (fun () ->
         let sugared =
           List.hd
-            (parse_program {|:when f() {
-  data then {
-    return data
+            (parse_program
+               {|def step() (R, Int64) {
+  :when f() {
+    data then {
+      return data
+    }
   }
 }|})
         in
         let written =
           List.hd
             (parse_program
-               {|case f() {
-  (R.ok, data) then {
-    return data
-  }
-  (R.error, _when_why) then {
-    return (R.error, _when_why)
+               {|def step() (R, Int64) {
+  case f() {
+    (R.ok, data) then {
+      return data
+    }
+    (R.error, _when_why) then {
+      return (R.error, _when_why)
+    }
   }
 }|})
         in
@@ -808,9 +813,37 @@ let stmt_tests =
         let sugared =
           List.hd
             (parse_program
+               {|def step() (R, Int64) {
+  :when f() {
+    data then {
+      return (R.error, _when_why)
+    }
+  }
+}|})
+        in
+        let written =
+          List.hd
+            (parse_program
+               {|def step() (R, Int64) {
+  case f() {
+    (R.ok, data) then {
+      return (R.error, _when_why)
+    }
+    (R.error, _when_why_1) then {
+      return (R.error, _when_why_1)
+    }
+  }
+}|})
+        in
+        Alcotest.(check string)
+          "tree" (render pp_item written) (render pp_item sugared));
+    tc "the when sugar raises its error where no return can take it" (fun () ->
+        let sugared =
+          List.hd
+            (parse_program
                {|:when f() {
   data then {
-    return (R.error, _when_why)
+    println(data)
   }
 }|})
         in
@@ -819,15 +852,70 @@ let stmt_tests =
             (parse_program
                {|case f() {
   (R.ok, data) then {
-    return (R.error, _when_why)
+    println(data)
   }
-  (R.error, _when_why_1) then {
-    return (R.error, _when_why_1)
+  (R.error, _when_why) then {
+    raise Exception.new(message: _when_why)
   }
 }|})
         in
         Alcotest.(check string)
           "tree" (render pp_item written) (render pp_item sugared));
+    tc "the when sugar raises its error in a Void def too" (fun () ->
+        let sugared =
+          List.hd
+            (parse_program
+               {|def run() {
+  :when f() {
+    data then {
+      println(data)
+    }
+  }
+}|})
+        in
+        let written =
+          List.hd
+            (parse_program
+               {|def run() {
+  case f() {
+    (R.ok, data) then {
+      println(data)
+    }
+    (R.error, _when_why) then {
+      raise Exception.new(message: _when_why)
+    }
+  }
+}|})
+        in
+        Alcotest.(check string)
+          "tree" (render pp_item written) (render pp_item sugared));
+    tc "the when sugar keeps returning its error inside an arrow block"
+      (fun () ->
+        let sugared =
+          parse_expr
+            "f() -> {\n\
+            \  :when g() {\n\
+            \    data then {\n\
+            \      return data\n\
+            \    }\n\
+            \  }\n\
+             }"
+        in
+        let written =
+          parse_expr
+            "f() -> {\n\
+            \  case g() {\n\
+            \    (R.ok, data) then {\n\
+            \      return data\n\
+            \    }\n\
+            \    (R.error, _when_why) then {\n\
+            \      return (R.error, _when_why)\n\
+            \    }\n\
+            \  }\n\
+             }"
+        in
+        Alcotest.(check string)
+          "tree" (render pp_expr written) (render pp_expr sugared));
     tc "bare `:when` is rejected" (fun () ->
         let diagnostic = program_err {|:when f() { }|} in
         Alcotest.(check string) "code" "E2037" (code_of diagnostic));

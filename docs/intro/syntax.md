@@ -47,7 +47,7 @@ Emo's syntax favors explicitness: everything is visibly what it is — a call lo
   ```
 
   The one-expression form rewrites to `raise Exception.new(message: ...)`, the two-expression form to `raise Exception.with_data(message: ..., data: ...)`. The message, and the data map after the comma, stay on the `:raise`'s line, and the checker reads the rewritten call like a hand-written one — a non-String message or a non-Map data is the constructor's type error.
-- **`:when` is the single-step success sugar.** One `(R.ok, ...)` step whose body runs only on success, with a failure returned to the caller unchanged — the sugar borrows the branch-guard keyword `when` as its name:
+- **`:when` is the single-step success sugar.** One `(R.ok, ...)` step whose body runs only on success, the failure handed on rather than dropped — the sugar borrows the branch-guard keyword `when` as its name:
 
   ```emo
   :when load_config(path) {
@@ -57,7 +57,19 @@ Emo's syntax favors explicitness: everything is visibly what it is — a call lo
   }
   ```
 
-  It rewrites to `case load_config(path) { (R.ok, config) then { ... } (R.error, why) then { return (R.error, why) } }`, the error binding compiler-chosen past every name the scrutinee, the pattern, and the body mention. The arm's pattern is a full pattern — a binding, a tuple, `_` — and its bindings reach the body exactly as they would in a `case`. The generated error arm returns `(R.error, why)`, so the `:when` belongs inside a function whose return type accepts that value: in a Void function the rewritten `return` is the checker's type error, and at a module's top level there is no function for it to end, so the refusal is the same one a hand-written top-level `return` takes (E4033) — both reported at the `:when`. A failure at the top level is a `case` written out. One arm only — a second arm belongs in a `case`.
+  It rewrites to `case load_config(path) { (R.ok, config) then { ... } (R.error, why) then { return (R.error, why) } }`, the error binding compiler-chosen past every name the scrutinee, the pattern, and the body mention. The arm's pattern is a full pattern — a binding, a tuple, `_` — and its bindings reach the body exactly as they would in a `case`.
+
+  The generated error arm hands the failure on by where the `:when` stands. Inside a function whose `return` carries a value — a def that declares a return type, an arrow block — it returns `(R.error, why)` to the caller. Anywhere else, a module's top level or a Void def, it raises the reason, the `:raise` rewrite: a failure is never dropped, and the run ends at the `:when`:
+
+  ```emo
+  :when socket.recv_message() {
+    text then {
+      println(text)
+    }
+  }
+  ```
+
+  One arm only — a second arm belongs in a `case`.
 - **Loops are `for` and `while`.** `for var i = 0; i < 100; i = i + 50 { ... }` binds its index in the header — scoped to the loop — and takes three `;`-separated clauses: init, condition, and post. The clauses are all required; the init is a `var` declaration and the post an assignment written out in full (`i = i + 1` — there is no `+=` or `++`). `while cond { ... }` takes a condition and no binding, so its variable is declared before the loop. Both are statements with the same paren-less shape as `if`, and `;` is legal only in a `for` header. `break` leaves the nearest enclosing loop and `continue` skips to the next iteration, running a `for`'s post clause first; both refuse outside a loop, and a loop never satisfies a declared return — the function still has to end in `return`. The element loop over an Array is the `:foreach` sugar above.
 - **Tuples are `(a, b, c)`.** Fixed-length, heterogeneous, immutable values that compare element-wise; the type-declaration form mirrors the literal — `(Int64, String)`. The paren rule resolves by content, with no trailing-comma forms: a comma makes a tuple (`()`, `(a, b)`); a single operator-free value in parentheses is a one-element tuple (`(a)` — grouping a lone value is meaningless); an expression containing operators is a group (`(sum * 3)`, `x && (y || z)`). `(a,)` is a syntax error — the one-element tuple is written `(a)` — and so is a `(` directly opening onto a `(`: `((x))` never parses; bind the inner value to a name first. The pair tuples of `Map.new(("a", 1), ("b", 2))` are the exception — each argument's parentheses are the pair itself, not a nesting. Nesting after a comma is legal and never adjacent: `(a, (b, c))`. In `case` patterns, parentheses are always tuple patterns, destructuring by position: `(Color.red, count) then { ... }`.
 - **Maps are `{ "key": value }`** — the mutable, insertion-ordered hash table. `{}` is the empty map, keys and values are arbitrary expressions whose types unify across the entries exactly like array elements, and keys must be hashable primitives — `String`, `Int64`, `Byte`, `Bool`, `Char`, `Float64` — with a provably unhashable key a compile error. `Map.new(("a", 1), ("b", 2))` builds from `(key, value)` pairs; a later pair overwrites an earlier one. The method surface: `get` (a missing key is a runtime error), `set` (inserts or replaces and returns the map, so `m.set("a", 1).set("b", 2)` chains; a replacement keeps the key's position), `has`, `remove` (a no-op when absent, returns the map), `length`, `keys`, and `values` — the last two as arrays in insertion order. `==` compares entries regardless of order, a map sent to another process arrives as a snapshot copy, and `m[k]` indexing is a compile error — `get` is the reading form.

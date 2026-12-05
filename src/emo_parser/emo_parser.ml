@@ -104,6 +104,10 @@ type parser = {
   mutable manifest : bool;
       (* the manifest profile, where a deps entry's name is a string literal
          and so may stand in assignment-target position *)
+  mutable in_valued_function : bool;
+      (* inside a body whose `return` carries a value — a def that declares
+         a return type, or an arrow block — where `:when`'s error arm
+         returns the error; anywhere else the arm raises it *)
 }
 
 (* A `:chain` step line, before the rewrite into nested cases. *)
@@ -143,6 +147,16 @@ let expect_keyword st k ?hint what =
 let merge_span a b = Emo_support.Span.merge a b
 let node span desc = { Ast.span; desc }
 let stmt span desc = { Ast.stmt_span = span; stmt_desc = desc }
+
+(* The `Exception` construction a raise carries: `:raise`'s rewrite, and
+   the `:when` error arm's where no return can take the error. *)
+let exception_call fresh_span constructor args =
+  node (fresh_span ())
+    (Ast.Call
+       ( node (fresh_span ())
+           (Ast.Member
+              (node (fresh_span ()) (Ast.Type_ident "Exception"), constructor)),
+         args ))
 
 (* What the reader wrote over a span, on one line: a run of whitespace folds
    into one space, so a call whose arguments span lines still reads as a call
@@ -1055,21 +1069,18 @@ and parse_raise st colon_tok =
     | None -> [])
   in
   let last_expr = match data with Some d -> d | None -> message in
-  let raise_expr =
-    node (fresh_span ())
-      (Ast.Call
-         ( node (fresh_span ())
-             (Ast.Member
-                (node (fresh_span ()) (Ast.Type_ident "Exception"), constructor)),
-           args ))
-  in
+  let raise_expr = exception_call fresh_span constructor args in
   stmt (merge_span colon_tok.Tok.span last_expr.Ast.span) (Ast.Raise raise_expr)
 
 (* `:when` — the single-step success sugar: `:when e { p then { body } }`
    rewrites to a `case` over `e` whose success arm carries `p` and whose
-   error arm returns the error unchanged, so the body runs only on
-   `(R.ok, _)`. The word is the branch-guard keyword itself — the sugar
-   borrows it, it does not stay identifier-only. *)
+   error arm hands the failure on, so the body runs only on `(R.ok, _)`.
+   Where a `return` carries a value — a def that declares a return type,
+   an arrow block — the arm returns the error unchanged; anywhere else, a
+   module's top level or a Void def, the arm raises it, the `:raise`
+   rewrite — the failure is never dropped. The word is the branch-guard
+   keyword itself — the sugar borrows it, it does not stay
+   identifier-only. *)
 and parse_when st colon_tok =
   st.brace_opens_body <- true;
   let scrutinee = parse_expr st in
@@ -1131,18 +1142,35 @@ and parse_when st colon_tok =
            pattern_node (Ast.Pattern_binding why_name);
          ])
   in
+  (* The error arm hands the failure on, by where the `:when` stands:
+     returned unchanged where a `return` carries a value, raised where
+     nothing can — `(R.error, why)` binds the reason as the String it is,
+     so the constructor's `message:` takes it. *)
   let error_body =
-    [
-      stmt (fresh_span ())
-        (Ast.Return
-           (Some
-              (expr
-                 (Ast.Tuple
-                    [
-                      expr (Ast.Member (expr (Ast.Type_ident "R"), "error"));
-                      expr (Ast.Ident why_name);
-                    ]))));
-    ]
+    if st.in_valued_function then
+      [
+        stmt (fresh_span ())
+          (Ast.Return
+             (Some
+                (expr
+                   (Ast.Tuple
+                      [
+                        expr (Ast.Member (expr (Ast.Type_ident "R"), "error"));
+                        expr (Ast.Ident why_name);
+                      ]))));
+      ]
+    else
+      [
+        stmt (fresh_span ())
+          (Ast.Raise
+             (exception_call fresh_span "new"
+                [
+                  {
+                    Ast.arg_name = Some "message";
+                    arg_value = expr (Ast.Ident why_name);
+                  };
+                ]));
+      ]
   in
   let branches =
     [
@@ -1908,8 +1936,11 @@ and parse_def st ~in_class =
       error "E2011" (span st) "`init` takes no return type declaration"
         ~hint:"`init` returns the class it constructs";
     let saved_in_init = st.in_init in
+    let saved_valued = st.in_valued_function in
     st.in_init <- true;
+    st.in_valued_function <- false;
     let def_body, close_span = parse_def_body st in
+    st.in_valued_function <- saved_valued;
     st.in_init <- saved_in_init;
     {
       Ast.def_span = merge_span def_tok.Tok.span close_span;
@@ -1928,7 +1959,10 @@ and parse_def st ~in_class =
         Some (parse_type_decl st)
       else None
     in
+    let saved_valued = st.in_valued_function in
+    st.in_valued_function <- def_return <> None;
     let def_body, close_span = parse_def_body st in
+    st.in_valued_function <- saved_valued;
     {
       Ast.def_span = merge_span def_tok.Tok.span close_span;
       def_name = name;
@@ -2237,8 +2271,11 @@ and parse_arrow_params st =
 and parse_arrow_block st arrow_span =
   let params = parse_arrow_params st in
   let header = st.brace_opens_body in
+  let valued = st.in_valued_function in
   st.brace_opens_body <- false;
+  st.in_valued_function <- true;
   let body, close_span = parse_block st in
+  st.in_valued_function <- valued;
   st.brace_opens_body <- header;
   node (merge_span arrow_span close_span) (Ast.Arrow_block (params, body))
 
@@ -2576,6 +2613,7 @@ let parse_expr_source ~file ~source =
       brace_opens_body = false;
       prev_kind = None;
       manifest = false;
+      in_valued_function = false;
     }
   in
   let e = parse_expr st in
@@ -2620,6 +2658,7 @@ let parse_program_with_diagnostics_in ~manifest ~file ~source =
       brace_opens_body = false;
       prev_kind = None;
       manifest;
+      in_valued_function = false;
     }
   in
   let items = ref [] in

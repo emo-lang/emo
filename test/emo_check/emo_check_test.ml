@@ -952,7 +952,7 @@ def f(c Color) Int64 {
 return|} in
         Alcotest.(check bool) "E4033" true (has_code diagnostics "E4033");
         Alcotest.(check bool) "E4018" false (has_code diagnostics "E4018"));
-    tc "`:when` at the top level is E4033, at the `:when`" (fun () ->
+    tc "`:when` at the top level checks clean: its error arm raises" (fun () ->
         let diagnostics =
           check
             {|def load() (R, Int64) {
@@ -965,8 +965,25 @@ return|} in
   }
 }|}
         in
-        Alcotest.(check bool) "E4033" true (has_code diagnostics "E4033");
-        Alcotest.(check string) "span" "test.emo:5:1" (span_of diagnostics));
+        Alcotest.(check bool) "E4033" false (has_code diagnostics "E4033");
+        Alcotest.(check (list string)) "clean" [] (codes_of diagnostics));
+    tc "`:when` in a Void def checks clean: its error arm raises" (fun () ->
+        let diagnostics =
+          check
+            {|def load() (R, Int64) {
+  return (R.error, "nope")
+}
+
+def run() {
+  :when load() {
+    config then {
+      println(config)
+    }
+  }
+}|}
+        in
+        Alcotest.(check bool) "E4016" false (has_code diagnostics "E4016");
+        Alcotest.(check (list string)) "clean" [] (codes_of diagnostics));
     tc "a `return` inside a def or an arrow block stays legal" (fun () ->
         if
           List.length
