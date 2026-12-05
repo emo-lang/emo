@@ -18,6 +18,12 @@ cp -R "$repo/stdlib/registry" "$here/server/registry"
 Because the whole tree is replaced, there is no incremental drift and no
 stale package left behind.
 
+The snapshot carries the registry packages' own `dune` files, so `dune`
+would otherwise run their tests a second time against whatever was staged
+last. The `dune` file in this directory marks `server/` as data-only:
+`dune test` runs the registry's tests once, against `stdlib/registry`
+itself, never against the snapshot.
+
 Two entry points already run that script:
 
 - **Packaging:** `scripts/build-vsix.sh` calls `install-server.sh` before

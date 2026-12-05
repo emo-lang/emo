@@ -1,0 +1,9 @@
+; server/ holds staged artifacts, not source: the emo-lsp binary and
+; server/registry, a snapshot of stdlib/registry that git does not
+; track (see REGISTRY_SYNC.md). The snapshot carries the registry
+; packages' dune files, so without this dune runs their tests a second
+; time against whatever was staged last, and goes red as soon as that
+; snapshot falls behind the tree. The registry is tested once, where
+; it lives: under stdlib/registry.
+
+(data_only_dirs server)
