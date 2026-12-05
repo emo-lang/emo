@@ -933,6 +933,58 @@ def f(c Color) Int64 {
 }|}
         in
         Alcotest.(check bool) "E4018" true (has_code diagnostics "E4018"));
+    tc "a `return` outside every function is E4033" (fun () ->
+        let diagnostics = check {|return (R.error, "hi")|} in
+        Alcotest.(check bool) "E4033" true (has_code diagnostics "E4033");
+        Alcotest.(check string) "span" "test.emo:1:1" (span_of diagnostics));
+    tc "a `return` inside a top-level block is E4033 too" (fun () ->
+        let diagnostics =
+          check
+            {|case (R.ok, 1) {
+  (R.ok, n) then { println(n) }
+  (R.error, why) then { return (R.error, why) }
+}|}
+        in
+        Alcotest.(check bool) "E4033" true (has_code diagnostics "E4033");
+        Alcotest.(check string) "span" "test.emo:3:25" (span_of diagnostics));
+    tc "a valueless `return` at the top level is E4033, not E4018" (fun () ->
+        let diagnostics = check {|println("before")
+return|} in
+        Alcotest.(check bool) "E4033" true (has_code diagnostics "E4033");
+        Alcotest.(check bool) "E4018" false (has_code diagnostics "E4018"));
+    tc "`:when` at the top level is E4033, at the `:when`" (fun () ->
+        let diagnostics =
+          check
+            {|def load() (R, Int64) {
+  return (R.error, "nope")
+}
+
+:when load() {
+  config then {
+    println(config)
+  }
+}|}
+        in
+        Alcotest.(check bool) "E4033" true (has_code diagnostics "E4033");
+        Alcotest.(check string) "span" "test.emo:5:1" (span_of diagnostics));
+    tc "a `return` inside a def or an arrow block stays legal" (fun () ->
+        if
+          List.length
+            (check
+               {|def f() Int64 {
+  return 1
+}
+
+const g = -> (n Int64) {
+  if n > 0 {
+    return n
+  }
+  return 0
+}
+
+println(f() + g(2))|})
+          > 0
+        then Alcotest.fail "expected a clean check");
     tc "a Void block passed to a Block parameter checks clean" (fun () ->
         if
           List.length

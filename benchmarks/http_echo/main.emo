@@ -11,6 +11,8 @@ const server = httpd.serve(listener) -> (req httpd.Request) {
   return httpd.response(200, [], "ok")
 }
 
+// The root parks here: its end would end the program and drop the
+// server's processes with it.
 receive {
-  _ then { return 0 }
+  _ then { }
 }

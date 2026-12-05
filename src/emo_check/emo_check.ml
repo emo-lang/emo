@@ -935,6 +935,10 @@ type env = {
   in_void : bool;
       (* true while checking a function whose return type is Void; any
          `return` inside is E4016 *)
+  in_function : bool;
+      (* true while checking a body a `return` ends — a def, a method,
+         an `init`, an arrow block; a `return` outside every one, at the
+         module's top level, is E4033 *)
   loop_depth : int;
       (* nesting depth of enclosing `for`/`while` bodies; `break` and
          `continue` are legal only when it is above zero — an arrow block
@@ -1100,6 +1104,7 @@ let empty_env =
     block_depth = -1;
     frame_base = 0;
     in_void = false;
+    in_function = false;
     loop_depth = 0;
   }
 
@@ -3175,6 +3180,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
             frame_base = env.depth + 1;
             ret = None;
             in_void = false;
+            in_function = true;
             loop_depth = 0;
           }
           params
@@ -4881,7 +4887,11 @@ and check_stmt ctx env (s : Ast.stmt) : env =
           env
       | _ -> env)
   | Ast.Return None ->
-      if env.in_void then
+      if not env.in_function then
+        report ctx span "E4033"
+          "`return` ends the enclosing function; there is no function to end \
+           here"
+      else if env.in_void then
         report ctx span "E4016"
           "a function returning Void takes no `return`; let the body end \
            instead"
@@ -4892,7 +4902,11 @@ and check_stmt ctx env (s : Ast.stmt) : env =
       env
   | Ast.Return (Some e) ->
       let t = check_expr ctx env e in
-      if env.in_void then
+      if not env.in_function then
+        report ctx span "E4033"
+          "`return` ends the enclosing function; there is no function to end \
+           here"
+      else if env.in_void then
         report ctx span "E4016"
           "a function returning Void takes no `return`; let the body end \
            instead"
@@ -5357,6 +5371,7 @@ let check_fun_def ctx env ?self ?(prebound = []) (d : Ast.fun_def) : unit =
       block_depth = -1;
       frame_base = env.depth + 1;
       in_void = (not is_init) && effective = Void;
+      in_function = true;
       loop_depth = 0;
     }
   in

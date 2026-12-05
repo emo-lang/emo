@@ -6487,9 +6487,27 @@ let method_closure class_name env d =
 let qualify_ename (module_path : string list) (name : string) : string =
   if module_path = [] then name else String.concat "." (module_path @ [ name ])
 
+(* A control-flow signal outrunning a top-level statement is a `return`,
+   `break`, or `continue` written outside the construct that consumes it —
+   the checker's E4033 and E4022, refused again here for the entries that
+   run unchecked (the repl). The statement's own span names the statement
+   the signal escaped. *)
+let run_top_statement (s : Ast.stmt) (run : unit -> unit) : unit =
+  try run () with
+  | Return_signal _ | Tail_call _ ->
+      error s.Ast.stmt_span "E4033"
+        "`return` ends the enclosing function; there is no function to end here"
+  | Break_signal ->
+      error s.Ast.stmt_span "E4022"
+        "`break` leaves the nearest loop; there is no loop to leave here"
+  | Continue_signal ->
+      error s.Ast.stmt_span "E4022"
+        "`continue` skips to the next iteration of a loop; there is no loop to \
+         skip here"
+
 let eval_item ?(module_path = []) env item =
   match item.Ast.item_desc with
-  | Ast.Item_stmt s -> eval_stmt env s
+  | Ast.Item_stmt s -> run_top_statement s (fun () -> eval_stmt env s)
   | Ast.Item_import _ ->
       (* Scope comes from the module table once the package layer registers
          the package; the statement itself needs no evaluation. *)
@@ -6982,7 +7000,9 @@ let run_item (env : env) (item : Ast.item) : unit =
     | None ->
         let code =
           match item.Ast.item_desc with
-          | Ast.Item_stmt s -> compile_stmt 0 !top_scope ~tail:false s
+          | Ast.Item_stmt s ->
+              let run = compile_stmt 0 !top_scope ~tail:false s in
+              fun env -> run_top_statement s (fun () -> run env)
           | _ -> fun env -> eval_item env item
         in
         top_scope := item_binders item @ !top_scope;

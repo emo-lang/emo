@@ -708,6 +708,54 @@ println(body)|}
         Alcotest.(check string) "code" "E3010" (code_of diagnostic);
         Alcotest.(check string)
           "message" "uncaught exception: seven" diagnostic.Diagnostic.message);
+    tc "a `return` outrunning the top level is E4033" (fun () ->
+        let diagnostic =
+          program_err {|println("before")
+return (1, "hi")
+println("after")|}
+        in
+        Alcotest.(check string) "code" "E4033" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:2:1"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "a top-level `return` of a call is E4033, not a leaked tail call"
+      (fun () ->
+        let diagnostic =
+          program_err {|def f() Int64 {
+  return 1
+}
+
+return f()|}
+        in
+        Alcotest.(check string) "code" "E4033" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:5:1"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "a `break` outrunning the top level is E4022" (fun () ->
+        let diagnostic = program_err "break" in
+        Alcotest.(check string) "code" "E4022" (code_of diagnostic));
+    tc "a `continue` inside a top-level `if` is E4022" (fun () ->
+        let diagnostic =
+          program_err "if 1 == 1 {\n  continue\n}\nprintln(\"after\")"
+        in
+        Alcotest.(check string) "code" "E4022" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:1:1"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "a `return` its function consumes never reaches the top level" (fun () ->
+        Alcotest.(check string)
+          "output" "loop ok\n1\n"
+          (run_program
+             {|while false {
+  break
+}
+
+def f() Int64 {
+  return 1
+}
+
+println("loop ok")
+println(f())|}));
     tc "the builtin Exception constructs with a message" (fun () ->
         Alcotest.(check string)
           "field" "boom\n"
