@@ -113,8 +113,7 @@ class MetalClip {
   }
 
   def paste() String {
-    const answer = syscall.clip_get(clip_buf, clip_cap)
-    case answer {
+    case syscall.clip_get(clip_buf, clip_cap) {
       (R.error, _) then { ui_fb_winbuf.mark() }
       (R.ok, n) then {
         if n > 0 {

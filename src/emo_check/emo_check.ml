@@ -1,7 +1,7 @@
 (* The gradual type checker. Type declarations are optional except on
    signatures; code without them stays [Unknown] and only certain errors
    are reported — every diagnostic must be provable from known types.
-   Codes are E4xxx. *)
+   Codes are E4xxx for errors and W4xxx for warnings. *)
 
 module Ast = Emo_ast
 
@@ -200,6 +200,14 @@ let report ?hint ctx span code message =
   ctx.diagnostics :=
     Emo_support.Diagnostic.
       { severity = Error; code = Some code; message; span; hint }
+    :: !(ctx.diagnostics)
+
+(* A warning is provable exactly like an error and refuses nothing: the
+   program compiles and runs, and the command reports it. *)
+let warn ?hint ctx span code message =
+  ctx.diagnostics :=
+    Emo_support.Diagnostic.
+      { severity = Warning; code = Some code; message; span; hint }
     :: !(ctx.diagnostics)
 
 (* The internal rule is a path rule: a type declared in an
@@ -4714,6 +4722,20 @@ and annotated_type ctx (what : string) (annotation : Ast.type_decl option)
       | _ when bare_container declared -> if ok then init_t else declared
       | _ -> declared)
 
+(* A call as a diagnostic names it: the callee's own spelling, the
+   arguments left out — `connect()`, `Tcp.connect()`, `self.open()`,
+   `lib.load()`. A callee with no spelling of its own (`(get())()`) is
+   "the call". *)
+and call_name (callee : Ast.expr) : string =
+  let rec path = function
+    | { Ast.desc = Ast.Ident name | Ast.Type_ident name; _ } -> Some name
+    | { Ast.desc = Ast.Self; _ } -> Some "self"
+    | { Ast.desc = Ast.Member (base, name); _ } ->
+        Option.map (fun base -> base ^ "." ^ name) (path base)
+    | _ -> None
+  in
+  match path callee with Some path -> path ^ "()" | None -> "the call"
+
 and check_stmt ctx env (s : Ast.stmt) : env =
   let span = s.Ast.stmt_span in
   match s.Ast.stmt_desc with
@@ -4777,6 +4799,36 @@ and check_stmt ctx env (s : Ast.stmt) : env =
             bind env name { existing with vtype = t; depth = env.depth; span }
         | _ -> env
       in
+      (* The error-handling convention's binding rule: a call answering a
+         result tuple — `(R.ok, value)` or `(R.error, reason)` — is
+         matched, not held. One name bound to the whole tuple leaves the
+         status riding beside the payload unread, so the binding warns,
+         naming the call and the tuple's type. The tuple's own literal and
+         a name read are the reader's spelling and stay silent, and so
+         does every pattern that takes the tuple apart — `_` included, the
+         deliberate discard. A warning refuses nothing: the binding
+         type-checks, and the name holds the tuple. The caret spans the
+         whole binding, the keyword through the initializer — a statement's
+         own span is its keyword alone. *)
+      (match (pattern.Ast.pattern_desc, init.Ast.desc, t) with
+      | ( Ast.Pattern_binding name,
+          Ast.Call (callee, _),
+          TupleType (EnumType "R" :: _) ) ->
+          let call = call_name callee in
+          warn ctx
+            (Emo_support.Span.merge span init.Ast.span)
+            "W4001"
+            (Printf.sprintf
+               "`%s` returns a result tuple %s, but only one name, `%s`, is \
+                bound to it"
+               call (to_string t) name)
+            ~hint:
+              (Printf.sprintf
+                 "match the call itself — `case %s { (R.ok, value) then { ... \
+                  } (R.error, why) then { ... } }` — or bind its parts: `const \
+                  (status, value) = %s`"
+                 call call)
+      | _ -> ());
       match pattern.Ast.pattern_desc with
       | Ast.Pattern_binding name -> (
           match lookup_env env name with

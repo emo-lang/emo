@@ -173,6 +173,8 @@ case file.read(path) {
 const (R.ok, body) = file.read(path)
 ```
 
+结果在调用处读取。用一个名字接住整个元组——`const result = file.read(path)`，再 `case result { ... }`——是一条警告（W4001）：状态与载荷一起待在一个没人读过的名字下。改写成 `case file.read(path) { ... }`，用绑定模式把元组拆开，或者以 `const _` 明确丢弃。警告不拒绝任何东西——程序照常编译、运行，`emo check` 通过——并且和错误一样只在可证明时报告：调用的答案必须已知是结果元组，不是结果的元组（`(Int64, String)`）照旧是可以用一个名字接住的普通值。
+
 **违例**——被破坏的契约、bug——用抛出表达。`Exception` 是语言中唯一的异常类。它的构造器取 `message` String；若崩溃需要携带机器可读的上下文（对端地址、文件描述符）供崩溃报告与监督库读回，`Exception.with_data` 取 message 与 `data` Map。两者都是定元构造器——没有可选参数：
 
 ```emo

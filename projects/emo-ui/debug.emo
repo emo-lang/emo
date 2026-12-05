@@ -251,9 +251,8 @@ def diff_at(p ui.Patch, depth Int64) String {
     return pad + "= " + head(p.node()) + diff_kids(p.kids(), depth + 1)
       + gone_text(p, depth + 1)
   }
-  const before = p.old()
   var out = ""
-  case before {
+  case p.old() {
     (R.error, _) then { }
     (R.ok, was_node) then { out = pad + "- " + head(was_node) }
   }
@@ -272,9 +271,8 @@ def diff_kids(kids Array[ui.Patch], depth Int64) String {
 // subtree under one went with it.
 def gone_text(p ui.Patch, depth Int64) String {
   const gone = ui.gone(p)
-  const before = p.old()
   var out = ""
-  case before {
+  case p.old() {
     (R.error, _) then { }
     (R.ok, was_node) then {
       const olds = was_node.children()

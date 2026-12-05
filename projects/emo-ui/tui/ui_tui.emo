@@ -1083,8 +1083,7 @@ class Tui {
   def run() {
     var more = true
     while more {
-      const step = self.input.next()
-      case step {
+      case self.input.next() {
         (R.ok, s) then {
           if s.is_pointer() {
             self.pointer_sink.read().point(s.tag(),

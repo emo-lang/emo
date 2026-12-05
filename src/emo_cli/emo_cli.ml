@@ -79,6 +79,11 @@ let render_errors ~(color : bool) ~(error_limit : int)
         (Emo_support.Render.render_all ~color ~limit:(Some error_limit) ~source
            diagnostics)
 
+(* Renders one warning: the checker's verdict that refuses nothing, on
+   stderr while the command goes on. *)
+let render_warning ~(color : bool) (d : Emo_support.Diagnostic.t) : unit =
+  render_errors ~color ~error_limit:1 [ d ]
+
 (* Raised when compiling the generated FFI wrappers with cc fails. *)
 exception Stub_cc_failed
 
@@ -124,7 +129,7 @@ let run_file_args ~(args : string list) ~(file : string) ~(color : bool)
       try
         ignore
           (Emo_project.run_entry ~entry_file:file ~check:true
-             ~sched:Emo_project.Own ());
+             ~sched:Emo_project.Own ~on_warning:(render_warning ~color) ());
         0
       with
       | Emo_project.Static_errors diagnostics ->
@@ -1331,9 +1336,10 @@ let check_file ~(file : string) ~(color : bool) ~(error_limit : int) : int =
           65)
   | true -> (
       try
-        let errors = Emo_project.check_entry ~entry_file:file in
-        render_errors ~color ~error_limit errors;
-        if errors = [] then 0 else 65
+        let diagnostics = Emo_project.check_entry ~entry_file:file in
+        render_errors ~color ~error_limit diagnostics;
+        (* A warning is reported and the check still passes. *)
+        if Emo_project.errors_of diagnostics = [] then 0 else 65
       with
       | Emo_project.Static_errors diagnostics ->
           render_errors ~color ~error_limit diagnostics;
@@ -1848,7 +1854,9 @@ let run_tests_cmd ~(color : bool) ~(error_limit : int) ~(fail_fast : bool) : int
          (Emo_support.Render.render ~color ?hint_limit ~source:(Sys.getcwd ()) d))
   in
   try
-    let results = Emo_project.run_tests ~fail_fast () in
+    let results =
+      Emo_project.run_tests ~fail_fast ~on_warning:(render_warning ~color) ()
+    in
     let total = List.length results in
     if total = 0 then begin
       print_endline "no tests found under test/";

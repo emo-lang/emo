@@ -60,13 +60,13 @@ def test_the_output_budget_truncates() {
 }
 
 def test_the_run_directory_is_swept() {
-  const before = os.list_dir("runs")
+  const (R.ok, before) = os.list_dir("runs")
   const result = runner.run_code(emo_bin, 5.0, "runs", "println(\"swept\")")
   if result.status != "ok" {
     println("DEBUG swept stderr: " + result.stderr)
   }
   expect_equal("ok", result.status)
-  const after = os.list_dir("runs")
+  const (R.ok, after) = os.list_dir("runs")
   expect_equal(before.length(), after.length())
 }
 

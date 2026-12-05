@@ -129,8 +129,14 @@ module Render = struct
          |
          9 |     self.age = 36
          |     ^^^^^^^^^ hint *)
+  (* The label and its carets: an error is red, a warning yellow. *)
+  let color_code = function
+    | Severity.Error -> "31;1"
+    | Severity.Warning -> "33;1"
+
   let render ?(color = false) ?hint_limit ~source (d : Diagnostic.t) : string =
-    let label = styled color "31;1" (Severity.to_string d.severity) in
+    let color_code = color_code d.Diagnostic.severity in
+    let label = styled color color_code (Severity.to_string d.severity) in
     let head =
       match d.code with
       | Some code -> Printf.sprintf "%s[%s]: %s" label code d.message
@@ -155,7 +161,7 @@ module Render = struct
     let caret_column = min d.span.col (line_len + 1) - 1 in
     let span_len = max 1 (d.span.stop - d.span.start) in
     let caret_count = max 1 (min span_len (line_len - caret_column)) in
-    let carets = styled color "31;1" (String.make caret_count '^') in
+    let carets = styled color color_code (String.make caret_count '^') in
     (* A one-line hint trails the caret; a multi-line one (the test
        runner's stack frames) prints under the excerpt, one per line, with
        [hint_limit] capping how many lines show. *)

@@ -205,8 +205,7 @@ def strike_checks() {
   check(mass > 0, "the ink's coverage is not empty")
   word_is(f.ink_left(f.glyph_of("j")), -1,
     "a descender's ink may start left of the pen")
-  const m = raster.strike(raster.mono(), 16)
-  case m {
+  case raster.strike(raster.mono(), 16) {
     (R.error, why) then {
       raise Exception.new(message: "the mono strike refused: ${why}")
     }
@@ -217,8 +216,7 @@ def strike_checks() {
         "the monospace face advances one cell for every glyph")
     }
   }
-  const big = raster.strike(raster.inter(), 24)
-  case big {
+  case raster.strike(raster.inter(), 24) {
     (R.error, why) then {
       raise Exception.new(message: "the 24-pixel strike refused: ${why}")
     }

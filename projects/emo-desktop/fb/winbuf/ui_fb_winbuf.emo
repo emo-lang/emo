@@ -54,16 +54,14 @@ def num_at(n Int64, pos Int64) Int64 {
 // comes back refused — the loud wrongness of it is the point.
 def mark() Void {
   poke8(buf, 63B)
-  var r = syscall.write(buf, 1)
-  case r {
+  case syscall.write(buf, 1) {
     (R.error, _) then {}
     (R.ok, _) then {}
   }
 }
 
 def line(len Int64) Void {
-  var r = syscall.write(buf, len)
-  case r {
+  case syscall.write(buf, len) {
     (R.error, _) then { mark() }
     (R.ok, _) then {}
   }

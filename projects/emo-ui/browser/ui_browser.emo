@@ -179,8 +179,7 @@ class Dom {
     const n = p.node()
     self.paint(el, n)
     self.focus_field(el, n, p.old())
-    const before = p.old()
-    case before {
+    case p.old() {
       (R.error, _) then { }
       (R.ok, was_node) then { self.unstyle(el, was_node, n) }
     }
@@ -254,8 +253,7 @@ class Dom {
     }
     const n = p.node()
     if n.is(ui.Button) {
-      const before = p.old()
-      case before {
+      case p.old() {
         (R.error, _) then { }
         (R.ok, was_node) then {
           if was_node.is(ui.Button) {
@@ -267,8 +265,7 @@ class Dom {
       }
     }
     if n.is(ui.TextInput) {
-      const before = p.old()
-      case before {
+      case p.old() {
         (R.error, _) then { }
         (R.ok, was_node) then {
           if was_node.is(ui.TextInput) {
@@ -282,8 +279,7 @@ class Dom {
     // A canvas's listeners carry the tag they were given, so a changed
     // tag is a new element, as a changed button's is.
     if n.is(ui.Canvas) {
-      const before = p.old()
-      case before {
+      case p.old() {
         (R.error, _) then { }
         (R.ok, was_node) then {
           if was_node.is(ui.Canvas) {
