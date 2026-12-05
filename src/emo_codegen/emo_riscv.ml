@@ -5566,52 +5566,11 @@ emo_alloc:
                             #   top (T8.7's pool): the head is arena memory
                             #   and travels with it, so no boundary crossing
                             #   ever hands it across
-    bgeu t3, t4, .Lalloc_gone_diag
+    bgeu t3, t4, emo_arena_gone
     sd t3, 576(t1)
     sd a0, 0(t2)
     mv a0, t2
     j .Lalloc_out
-.Lalloc_gone_diag:
-    # TEMPORARY DIAG T18.1-followup: the failing allocation's return
-    # address (the call site in the generated body), the rounded size,
-    # the arena's cursor and end, and the heap's own markers — who
-    # asked, how full the row was, and whether the row or the heap
-    # lies, printed before the loud death
-    mv a0, ra
-    call emo_print_dec
-    li a0, 32
-    call emo_console_emit
-    mv a0, t0
-    call emo_print_dec
-    li a0, 32
-    call emo_console_emit
-    mv a0, t2
-    call emo_print_dec
-    li a0, 32
-    call emo_console_emit
-    mv a0, t4
-    call emo_print_dec
-    li a0, 32
-    call emo_console_emit
-    la a0, emo_heap_start
-    call emo_print_dec
-    li a0, 32
-    call emo_console_emit
-    la a0, emo_heap_end
-    call emo_print_dec
-    li a0, 32
-    call emo_console_emit
-    la a0, emo_const_cur
-    ld a0, 0(a0)
-    call emo_print_dec
-    li a0, 32
-    call emo_console_emit
-    la a0, emo_const_lim
-    ld a0, 0(a0)
-    call emo_print_dec
-    li a0, 10
-    call emo_console_emit
-    j emo_arena_gone
 .Lalloc_fit:
     ld t6, 8(t3)            # the successor
     beqz t4, 1f
