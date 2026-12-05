@@ -2778,6 +2778,275 @@ case http.with_proxy(stall).with_timeout(60.0).request("GET", plain, [], "", 0.1
            base get: 200 slow\n\
            patient request 0.1: timed out reading a line from 127.0.0.1:PORT\n"
           output);
+    tc "a client from http.with_timeout gives up on its four short calls"
+      (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "unbound_timeout"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                timed_program
+                  {|const (R.ok, stall_listener) = net.listen("127.0.0.1", 0)
+do stall_loop(stall_listener)
+
+// The origin itself takes the request and never answers.
+const origin = "http://127.0.0.1:" + stall_listener.port().to_string() + "/hello"
+const port_text = stall_listener.port().to_string()
+
+case http.with_timeout(0.1).get(origin) {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}
+
+const client = http.with_timeout(0.1)
+
+case client.post(origin, "hello") {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}
+
+case client.put(origin, "put-body") {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}
+
+case client.delete(origin) {
+  (R.error, why) then { println("request failed: " + masked(why, port_text)) }
+  (R.ok, resp)   then { println("unexpected ok") }
+}|}
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "request failed: timed out reading a line from 127.0.0.1:PORT\n\
+           request failed: timed out reading a line from 127.0.0.1:PORT\n\
+           request failed: timed out reading a line from 127.0.0.1:PORT\n\
+           request failed: timed out reading a line from 127.0.0.1:PORT\n"
+          output);
+    tc "a client from http.with_timeout takes the proxy from the environment"
+      (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "env_timeout"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                timed_program
+                  {|const (R.ok, stall_listener) = net.listen("127.0.0.1", 0)
+do stall_loop(stall_listener)
+
+// The origin takes the request and never answers, and the proxy the
+// environment names is a port nobody listens on: only the proxy's
+// refusal tells which of the two the request went to.
+const origin = "http://127.0.0.1:" + stall_listener.port().to_string() + "/hello"
+const client = http.with_timeout(5.0)
+
+case client.get(origin) {
+  (R.error, why) then { println("get: " + why) }
+  (R.ok, resp)   then { println("get: unexpected ok") }
+}
+
+case client.request("POST", origin, [], "hello", 5.0) {
+  (R.error, why) then { println("request: " + why) }
+  (R.ok, resp)   then { println("request: unexpected ok") }
+}
+
+case client.request_with("PUT", origin, [], "", 5.0, net.tls_client_options()) {
+  (R.error, why) then { println("request_with: " + why) }
+  (R.ok, resp)   then { println("request_with: unexpected ok") }
+}
+
+case client.with_timeout(5.0).get(origin) {
+  (R.error, why) then { println("again: " + why) }
+  (R.ok, resp)   then { println("again: unexpected ok") }
+}|}
+              );
+            ]
+            "main.emo"
+        in
+        (* The lookup reads the process's environment, which the later
+           cases share: the variables it reads are swapped for this run
+           and put back after it. *)
+        let settings = [ "http_proxy"; "no_proxy"; "NO_PROXY" ] in
+        let saved =
+          List.map (fun name -> (name, Sys.getenv_opt name)) settings
+        in
+        let restore () =
+          List.iter
+            (fun (name, value) ->
+              Unix.putenv name (Option.value value ~default:""))
+            saved
+        in
+        Fun.protect ~finally:restore (fun () ->
+            Unix.putenv "http_proxy" "http://127.0.0.1:1";
+            Unix.putenv "no_proxy" "";
+            Unix.putenv "NO_PROXY" "";
+            let output =
+              capture_output (fun () ->
+                  match
+                    Emo_project.run_entry ~entry_file:entry ~check:true
+                      ~sched:Emo_project.Own ()
+                  with
+                  | _project -> ()
+                  | exception Emo_project.Static_errors ds ->
+                      Alcotest.fail
+                        (String.concat "\n"
+                           (List.map
+                              (fun d ->
+                                Printf.sprintf "%s at %s: %s"
+                                  (match d.Emo_support.Diagnostic.code with
+                                  | Some c -> c
+                                  | None -> "?")
+                                  (Emo_support.Span.to_string
+                                     d.Emo_support.Diagnostic.span)
+                                  d.Emo_support.Diagnostic.message)
+                              ds)))
+            in
+            Alcotest.(check string)
+              "output"
+              "get: connection refused to 127.0.0.1:1\n\
+               request: connection refused to 127.0.0.1:1\n\
+               request_with: connection refused to 127.0.0.1:1\n\
+               again: connection refused to 127.0.0.1:1\n"
+              output));
+    tc
+      "with_timeout on a client from http.with_timeout keeps its route, and a \
+       call's own timeout decides" (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "unbound_timeout_scope"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                timed_program
+                  {|const (R.ok, slow_listener) = net.listen("127.0.0.1", 0)
+do slow_loop(slow_listener)
+const (R.ok, stall_listener) = net.listen("127.0.0.1", 0)
+do stall_loop(stall_listener)
+
+const slow = "http://127.0.0.1:" + slow_listener.port().to_string()
+const slow_port = slow_listener.port().to_string()
+const stall = "http://127.0.0.1:" + stall_listener.port().to_string()
+const stall_port = stall_listener.port().to_string()
+
+const base = http.with_timeout(60.0)
+const quick = base.with_timeout(0.1)
+
+case quick.get(slow) {
+  (R.error, why) then { println("quick get: " + masked(why, slow_port)) }
+  (R.ok, resp)   then { println("quick get: " + resp.status.to_string() + " " + resp.body) }
+}
+
+// The slow origin answers inside 5.0 and outside 0.1: the call's own
+// argument decides, whatever the client carries.
+case quick.request("GET", slow, [], "", 5.0) {
+  (R.error, why) then { println("quick request 5.0: " + masked(why, slow_port)) }
+  (R.ok, resp)   then { println("quick request 5.0: " + resp.status.to_string() + " " + resp.body) }
+}
+
+case base.get(slow) {
+  (R.error, why) then { println("base get: " + masked(why, slow_port)) }
+  (R.ok, resp)   then { println("base get: " + resp.status.to_string() + " " + resp.body) }
+}
+
+// 60.0 on the client, 0.1 on the call, against the stall: the call's
+// 0.1 ends it.
+case http.with_timeout(60.0).request("GET", stall, [], "", 0.1) {
+  (R.error, why) then { println("patient request 0.1: " + masked(why, stall_port)) }
+  (R.ok, resp)   then { println("patient request 0.1: unexpected ok") }
+}|}
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "quick get: timed out reading a line from 127.0.0.1:PORT\n\
+           quick request 5.0: 200 slow\n\
+           base get: 200 slow\n\
+           patient request 0.1: timed out reading a line from 127.0.0.1:PORT\n"
+          output);
     tc "the http_roundtrip example runs through the committed lockfile"
       (fun () ->
         use_workspace_registry () |> ignore;

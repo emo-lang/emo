@@ -38,6 +38,7 @@ http.request_with(method, url, headers, body, timeout, tls_options)
 http.request_via(proxy, method, url, headers, body, timeout)
 http.request_with_via(proxy, method, url, headers, body, timeout, tls_options)
 http.with_proxy(proxy)                       // a Client bound to one proxy
+http.with_timeout(seconds)                   // a Client whose short calls run on one budget
 ```
 
 `http.request`'s full signature:
@@ -125,13 +126,14 @@ case client.post("https://example.com/submit", "hello") {
 ```
 
 The call chains straight through, so a one-off request never names a
-client: `http.with_proxy("http://localhost:7892").get(url)`. The client's
-calls are the package's six request calls minus the leading proxy
-argument, and each takes `request_via`'s route — no environment lookup:
+client: `http.with_proxy("http://localhost:7892").get(url)`. A client from
+`with_proxy` is bound to its proxy: its calls are the package's six
+request calls minus the leading proxy argument, and each takes
+`request_via`'s route — no environment lookup:
 
 ```emo
 class Client {
-  // fields: proxy String, timeout Float64
+  // fields: proxy String, timeout Float64, bound Bool
   def get(url String) (R, HttpResponse)
   def post(url String, body String) (R, HttpResponse)
   def put(url String, body String) (R, HttpResponse)
@@ -150,9 +152,35 @@ from `with_proxy` stated a proxy, so the empty string is the error tuple
 (`http: a client from with_proxy needs a proxy url`) instead of a request
 sent where the caller never pointed it.
 
-The four short calls carry no timeout argument of their own;
-`with_timeout` states one for them, in seconds as `Float64` — the unit
-`net`'s timeouts and `time`'s timing family take:
+## One timeout for many requests: `http.with_timeout`
+
+The verb helpers and a client's four short calls carry no timeout
+argument of their own; `with_timeout` states one for them, in seconds as
+`Float64` — the unit `net`'s timeouts and `time`'s timing family take.
+`http.with_timeout` answers a client that is the verb helpers on that
+budget: its `get`, `post`, `put`, and `delete` give up once the budget is
+spent, and every request it makes takes `request`'s route — the proxy
+from the environment:
+
+```emo
+import "http"
+
+const client = http.with_timeout(1.0)
+
+case client.get("http://127.0.0.1:8901/hello.txt") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status) }
+}
+```
+
+The call chains straight through here as well:
+`http.with_timeout(1.0).get(url)` is `http.get(url)` that gives up after
+one second.
+
+On a client, `with_timeout` answers a new client and leaves this one as
+it is — the `with_*` shape `net`'s and `httpd`'s options take — and the
+new client keeps the old one's route (`bound` travels with it), so a
+bound client takes its budget the same way:
 
 ```emo
 const client = http.with_proxy("http://localhost:7892").with_timeout(1.0)
@@ -163,12 +191,10 @@ case client.get("https://example.com/") {
 }
 ```
 
-`with_timeout` answers a new client and leaves this one as it is — the
-`with_*` shape `net`'s and `httpd`'s options take. A client straight
-from `with_proxy` carries `0.0`, the verb helpers' own default, so its
-short calls wait indefinitely. `request` and `request_with` name
-their timeout per call, and there the argument decides, whatever the
-client carries.
+A client straight from `with_proxy` carries `0.0`, the verb helpers' own
+default, so its short calls wait indefinitely. `request` and
+`request_with` name their timeout per call, and there the argument
+decides, whatever the client carries.
 
 ## Limitations
 

@@ -239,11 +239,12 @@ def request_with(method String, url String, headers Array[(String, String)], bod
 def request_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse)
 def request_with_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
 def with_proxy(proxy String) Client
+def with_timeout(seconds Float64) Client
 ```
 
 `timeout` 是整个请求的一份预算。代理从 `https_proxy` / `http_proxy` / `all_proxy` 读取，并遵守 `no_proxy`;`request_via` 显式指定代理(`""` 强制直连)。chunked 响应会被解码，靠关闭定界的正文读到关闭为止。
 
-`http.with_proxy(proxy)` 只声明一次代理，回答一个 `Client`，它的 `get`、`post`、`put`、`delete`、`request`、`request_with` 就是包里那几个调用去掉 proxy 参数，每个都走 `request_via` 的路线——`http.with_proxy("http://localhost:7892").get(url)` 可以直接串下去。空代理在这里是错误元组，绝不直连。客户端上的 `with_timeout(seconds)` 回答一个新客户端，它的 `get`、`post`、`put`、`delete` 都按这份预算运行——`http.with_proxy("http://localhost:7892").with_timeout(1.0).get(url)`;`request` 与 `request_with` 仍逐次调用自带超时。
+`http.with_proxy(proxy)` 只声明一次代理，回答一个绑定在它上面的 `Client`，它的 `get`、`post`、`put`、`delete`、`request`、`request_with` 就是包里那几个调用去掉 proxy 参数，每个都走 `request_via` 的路线——`http.with_proxy("http://localhost:7892").get(url)` 可以直接串下去。空代理在这里是错误元组，绝不直连。`http.with_timeout(seconds)` 回答一个 `Client`，它就是按一份预算运行的动词助手:它的 `get`、`post`、`put`、`delete` 在那么多秒后放弃，每个都走 `request` 的路线——`http.with_timeout(1.0).get(url)` 就是 `http.get(url)`，只是一秒后放弃。在任一种客户端上，`with_timeout` 都回答一个沿用原路线的新客户端，所以 `http.with_proxy("http://localhost:7892").with_timeout(1.0).get(url)` 把两者都声明了;`request` 与 `request_with` 仍逐次调用自带超时。
 
 URL 必须带显式的 `http://` 或 `https://` scheme;`https` 走 `net.tls_connect`——证书验证开启。`request_with` 把逐连接 TLS 策略(`net.tls_client_options()`)传给 `net.tls_connect_with`：私有信任库、客户端证书，或校验名覆盖。响应：
 
