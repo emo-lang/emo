@@ -2450,6 +2450,7 @@ case client.delete(plain) {
 case client.request("PATCH", plain, [], "patch-body", 5.0) {
   (R.error, why) then { println("request failed: ${why}") }
   (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
+}
 |})
               );
             ]
@@ -2573,6 +2574,7 @@ case client.request_with("POST", "https://localhost:" + origin.port().to_string(
 case http.with_proxy("socks5://127.0.0.1:1").get("http://127.0.0.1:1/hello") {
   (R.error, why) then { println("request failed: ${why}") }
   (R.ok, resp)   then { println("unexpected ok") }
+}
 |})
               );
             ]
