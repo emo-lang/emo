@@ -403,10 +403,10 @@ note. **Emo has no implicit child collection, and a `Block` parameter
 is `Unknown`.** Probe 1 shows both halves:
 
 - A block that returns an array delivers the children
-  (`card() { return [text("a"), text("b")] }` — the component receives
+  (`card() -> { return [text("a"), text("b")] }` — the component receives
   the array).
 - A block that is a sequence of child calls delivers `void`
-  (`card() { text("a"); text("b") }` — the component receives nothing;
+  (`card() -> { text("a"); text("b") }` — the component receives nothing;
   the child values are discarded expression statements).
 
 So the README's illustrative tree cannot work as written. There are only
@@ -419,7 +419,7 @@ four ways to make a block-bodied tree real, and three are wrong:
 2. **The block `return`s the children** (`{ return [a, b] }`). Works and
    composes with trailing-block syntax, but adds a `return` to every
    leaf and changes the spelling between one child and many.
-3. **A builder the block appends into** (`card(user) { children.push(a) }`).
+3. **A builder the block appends into** (`card(user) -> { children.push(a) }`).
    Works, but puts mutation and an ambient collector into the tree —
    implicit state, against the design philosophy. This is still rejected:
    the objection is to a collector the block reaches without being told

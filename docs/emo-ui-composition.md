@@ -22,17 +22,18 @@ array form earns a literal spelling — is still open.
 ## The question
 
 [`README.md`](../README.md) published this as illustrative EmoUI syntax
-(revised since; kept here as the record the argument starts from):
+(revised since; kept here as the record the argument starts from, its
+zero-parameter blocks shown in today's `-> { ... }` spelling):
 
 ```emo
-page(title: "Home") {
-  navbar() {
+page(title: "Home") -> {
+  navbar() -> {
     logo()
     menu(routes)
   }
 
   list(users) -> (user User) {
-    card(user) {
+    card(user) -> {
       text(user.name)
       text(user.bio)
     }
@@ -56,7 +57,7 @@ the container it belongs to?**
 Five facts from the language, all of them current:
 
 - **An attached block is the call's final argument.** `page(title:
-  "Home") { ... }` passes a zero-parameter block; `list(users) -> (user
+  "Home") -> { ... }` passes a zero-parameter block; `list(users) -> (user
   User) { ... }` passes a parameterized one ([syntax.md](intro/syntax.md)).
   There is no separate block slot — the callee receives it as a declared
   parameter.

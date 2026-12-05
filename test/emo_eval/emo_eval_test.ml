@@ -556,7 +556,7 @@ tick(2)|}));
   return content
 }
 
-page(title: "title") {
+page(title: "title") -> {
   println("inside block")
 }|}));
     tc "case matches literals first-match, top to bottom" (fun () ->

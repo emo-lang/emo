@@ -11,7 +11,7 @@ import "time"
 // owner a done.
 def heart(total Int64, owner Pid) Void {
   const count = Box.new(0)
-  time.tick(0.05) {
+  time.tick(0.05) -> {
     count.replace(count.read() + 1)
     println("tick ${count.read()}")
     if count.read() == total {
@@ -68,7 +68,7 @@ receive {
 
 // The scheduled one-shot: fires once, 0.15 seconds out, and the root's
 // own sleep keeps the program alive until it has.
-time.after(0.15) {
+time.after(0.15) -> {
   println("after fired")
 }
 time.sleep(0.4)

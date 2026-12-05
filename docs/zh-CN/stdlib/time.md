@@ -25,8 +25,8 @@ import "time"
   每个目标都有的算术。转换家族(`time.seconds(2)`、`time.days(3)`
   ……)扮演常量的角色，`t.add(ms)` 移动一个时刻。
 - **定时家族说秒**，和 `net` 的超时一样：`time.sleep(0.25)` 是四分
-  之一秒，`time.tick(3) { ... }` 是每三秒。区间截断到整毫秒——包
-  诚实的下限——其余的拒绝，而且拒绝得很响。
+  之一秒，`time.tick(3) -> { ... }` 是每三秒。区间截断到整毫秒——
+  包诚实的下限——其余的拒绝，而且拒绝得很响。
 
 ## 错误
 
@@ -181,7 +181,7 @@ def tick(seconds Float64, f Block) Void
 次排定运行的整个契约。
 
 ```emo
-time.after(0.5) {
+time.after(0.5) -> {
   println("半秒之后")
 }
 ```
@@ -195,7 +195,7 @@ time.after(0.5) {
 // 三次 tick,然后心跳自己结束
 def heart(total Int64, owner Pid) Void {
   const count = Box.new(0)
-  time.tick(0.05) {
+  time.tick(0.05) -> {
     count.replace(count.read() + 1)
     println("tick ${count.read()}")
     if count.read() == total {

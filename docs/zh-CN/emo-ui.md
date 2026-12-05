@@ -162,14 +162,14 @@ const rows = each_users(users) -> (u String) { return card(u) }
 
 这能用(probe 3)，但它暴露了本篇开头那条发现。**Emo 没有隐式子节点收集，而 `Block` 参数是 `Unknown`。** probe 1 把两半都摆出来了：
 
-- 返回数组的 block 交付子节点(`card() { return [text("a"), text("b")] }`——组件收到那个数组)。
-- 是一串子节点调用的 block 交付 `void`(`card() { text("a"); text("b") }`——组件什么都收不到;子节点的值是被丢弃的表达式语句)。
+- 返回数组的 block 交付子节点(`card() -> { return [text("a"), text("b")] }`——组件收到那个数组)。
+- 是一串子节点调用的 block 交付 `void`(`card() -> { text("a"); text("b") }`——组件什么都收不到;子节点的值是被丢弃的表达式语句)。
 
 所以 README 那份示意树按原样不成立。要让 block 体的树成真，只有四条路，其中三条是错的：
 
 1. **子节点是显式的 `Array[Node]` 参数。** 受检、顺序可见、不需要新东西。这正是 `docs/visualization.md` 为 plot 选的(decision 14，「Array-only declarative tree,no trailing-block spelling」)。这里也推荐这条。
 2. **block 把子节点 `return` 出来**(`{ return [a, b] }`)。能用，且与尾随 block 语法相容，但每个叶子都要加一个 `return`，而且单个子节点与多个子节点的写法不同。
-3. **一个让 block 往里追加的 builder**(`card(user) { children.push(a) }`)。能用，但把可变状态与一个环境收集器塞进树里——隐式状态，违背设计哲学。这条仍然被否掉：反对针对的是 block 在被没被告知的情况下就能取到的那个收集器，而语言自己的 `ArrayBuilder` 并不提供这样的东西——builder 是传进来的值、在调用点被写名字，所以这条选项只有写成「选项 1、但把数组换成 builder」才算可以接受。
+3. **一个让 block 往里追加的 builder**(`card(user) -> { children.push(a) }`)。能用，但把可变状态与一个环境收集器塞进树里——隐式状态，违背设计哲学。这条仍然被否掉：反对针对的是 block 在被没被告知的情况下就能取到的那个收集器，而语言自己的 `ArrayBuilder` 并不提供这样的东西——builder 是传进来的值、在调用点被写名字，所以这条选项只有写成「选项 1、但把数组换成 builder」才算可以接受。
 4. **给 block 加一条「最后一个表达式即值」的隐式规则。** 这是模板语言机制，与显式 `return` 规则相悖(`docs/intro/syntax.md`)。拒绝。
 
 因此设计说：**子节点列表是显式的 `Array[Node]`;尾随 block 用于回调与迭代，block 产生值时它 `return` 出来。** README 的 EmoUI 示例已改成这种写法(T48.13)。这是需求中「声明式语法」唯一一处实际上是 API 约定而非语法的地方，而这个约定必须写清。

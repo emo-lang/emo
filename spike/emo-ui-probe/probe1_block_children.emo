@@ -20,13 +20,13 @@ def card(f Block) VNode {
 }
 
 // Spelling A: block returns an array (explicit).
-const a = card() {
+const a = card() -> {
   return [text("a"), text("b")]
 }
 println(a.kind())
 
 // Spelling B: the README's spelling — a sequence of child calls.
-const b = card() {
+const b = card() -> {
   text("c")
   text("d")
 }

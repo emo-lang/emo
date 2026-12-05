@@ -431,6 +431,12 @@ module.exports = grammar({
       ']',
     )),
 
+    // A brace after an expression. In the language this is only the macro
+    // template `quote { ... }` and the manifest's `package { ... }` /
+    // `deps { ... }` — a block argument follows `->` — but narrowing the
+    // callee to a bare name makes the brace win an `if`/`while`
+    // condition, so the rule keeps its general shape and the checker is
+    // what refuses the retired spelling.
     attached_block: $ => prec(PREC.postfix, seq(
       field('callee', $._expression),
       field('body', $.block),
@@ -460,9 +466,11 @@ module.exports = grammar({
 
     tuple: $ => seq('(', commaSep($._expression), ')'),
 
+    // The parameter list is dropped for a block with no parameters:
+    // `-> { ... }` says what `-> () { ... }` says.
     arrow_block: $ => seq(
       '->',
-      field('parameters', $.parameter_list),
+      optional(field('parameters', $.parameter_list)),
       field('body', $.block),
     ),
 

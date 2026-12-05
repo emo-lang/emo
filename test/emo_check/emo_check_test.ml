@@ -838,7 +838,7 @@ foo("hi", 33)|})
   body()
 }
 
-page(title: "Home") { println("hi") }|})
+page(title: "Home") -> { println("hi") }|})
           > 0
         then Alcotest.fail "expected a clean check");
     tc "rejection: named arguments out of parameter order" (fun () ->
@@ -995,7 +995,7 @@ println(f() + g(2))|})
   return content
 }
 
-page(title: "Home") {
+page(title: "Home") -> {
   println("inside")
 }|})
           > 0

@@ -1223,9 +1223,9 @@ epoch milliseconds), `time.mono()` reads the monotonic clock
 formatting, and differences are pure Emo over the reading, byte-identical
 wherever a golden can pin them. The timing family speaks seconds, like
 `net`'s timeouts: `time.sleep(0.25)` parks the process;
-`time.after(0.5) { ... }` runs the block once, its own process; and
-`time.tick(3) { ... }` is the calling process's heartbeat — every three
-seconds, forever, the block's own `halt()` the stop.
+`time.after(0.5) -> { ... }` runs the block once, its own process; and
+`time.tick(3) -> { ... }` is the calling process's heartbeat — every
+three seconds, forever, the block's own `halt()` the stop.
 
 ```emo
 import "time"

@@ -32,7 +32,7 @@ in the manifest's `deps` block.
   shares. The conversion family (`time.seconds(2)`, `time.days(3)`, …)
   plays the constants' role, and `t.add(ms)` moves a moment.
 - **The timing family speaks seconds**, the way `net`'s timeouts do:
-  `time.sleep(0.25)` is a quarter of a second, `time.tick(3) { ... }`
+  `time.sleep(0.25)` is a quarter of a second, `time.tick(3) -> { ... }`
   is every three seconds. The interval truncates to whole milliseconds
   — the package's honest floor — and refuses the rest loudly.
 
@@ -207,7 +207,7 @@ only its process. There is no cancel — the interval is the scheduled
 run's whole contract.
 
 ```emo
-time.after(0.5) {
+time.after(0.5) -> {
   println("half a second later")
 }
 ```
@@ -223,7 +223,7 @@ the scheduled one-shot beside it. The first run comes one interval in.
 // three ticks, then the heartbeat ends itself
 def heart(total Int64, owner Pid) Void {
   const count = Box.new(0)
-  time.tick(0.05) {
+  time.tick(0.05) -> {
     count.replace(count.read() + 1)
     println("tick ${count.read()}")
     if count.read() == total {

@@ -91,9 +91,9 @@ type parser = {
   stream : Emo_lexer.Stream.t;
   file : string;
   mutable in_init : bool; (* inside an init body, where self.x = ... is legal *)
-  mutable suppress_block_sugar : bool;
-      (* while parsing an if/case condition, a `{` starts the body, never a
-         call's trailing block *)
+  mutable brace_opens_body : bool;
+      (* while parsing an if/case/for header, the `{` on the header's line
+         opens the construct's body instead of standing where `->` belongs *)
   mutable prev_kind : Tok.kind option;
       (* the token before the current one: the quote template fires only in
          operand-start positions, and this is how the parser knows the
@@ -383,10 +383,11 @@ and parse_postfix st =
         expect_op st Tok.RBracket "`]`";
         e := node (merge_span !e.Ast.span close_span) (Ast.Index (!e, index))
     | Tok.Op Tok.LBrace
-      when (not (newline_before st)) && not st.suppress_block_sugar -> (
-        (* A trailing block attaches to the preceding expression as its final
-           argument: `f(a) { ... }` and the config shape `package { ... }`
-           share this one rule. *)
+      when (not (newline_before st)) && (not st.brace_opens_body) && st.manifest
+      -> (
+        (* The manifest profile alone keeps the bare brace: `package { ... }`
+           and `deps { ... }` are configuration blocks — data, not anonymous
+           functions. *)
         let lbrace_span = span st in
         let body, close_span = parse_block st in
         let block =
@@ -404,6 +405,12 @@ and parse_postfix st =
               node
                 (merge_span !e.Ast.span close_span)
                 (Ast.Call (!e, attach_args [])))
+    | Tok.Op Tok.LBrace
+      when (not (newline_before st)) && not st.brace_opens_body ->
+        error "E2040" (span st) "an anonymous function starts with `->`"
+          ~hint:
+            "write `foo(3) -> { ... }`; with parameters, `foo(3) -> (x Int64) \
+             { ... }`"
     | Tok.Op Tok.LParen when not (newline_before st) -> (
         let lparen = peek st in
         if
@@ -424,15 +431,9 @@ and parse_postfix st =
           | Tok.Op Tok.Arrow when not (newline_before st) ->
               let arrow_span = span st in
               advance st |> ignore;
-              let params = parse_arrow_params st in
-              let body, close_span = parse_block st in
-              let block =
-                node
-                  (merge_span arrow_span close_span)
-                  (Ast.Arrow_block (params, body))
-              in
+              let block = parse_arrow_block st arrow_span in
               node
-                (merge_span call.Ast.span close_span)
+                (merge_span call.Ast.span block.Ast.span)
                 (Ast.Call
                    (!e, args @ [ { Ast.arg_name = None; arg_value = block } ]))
           | _ -> call)
@@ -517,10 +518,9 @@ and parse_primary st =
           error "E2008" (span st) "the operand of `do` must be a call"
             ~hint:"write `do task(x)`")
   | Tok.Op Tok.Arrow ->
+      let arrow_span = tok.Tok.span in
       advance st |> ignore;
-      let params = parse_arrow_params st in
-      let body, close_span = parse_block st in
-      node (merge_span tok.Tok.span close_span) (Ast.Arrow_block (params, body))
+      parse_arrow_block st arrow_span
   | Tok.Keyword Tok.If -> parse_if_expr st
   | Tok.Op Tok.LBracket ->
       let open_span = (advance st).Tok.span in
@@ -541,9 +541,8 @@ and parse_primary st =
           (merge_span open_span close_span)
           (Ast.Array_literal (List.rev !elems))
   | Tok.Op Tok.LBrace ->
-      (* A map literal. A `{` never starts a block in expression position —
-         blocks attach to calls and follow `if`/`case`/def bodies — so the
-         brace here is unambiguously a map. *)
+      (* A map literal. A block always follows `->`, so a `{` in operand
+         position is unambiguously a map. *)
       let open_span = (advance st).Tok.span in
       if at_op st Tok.RBrace then
         let close_span = (advance st).Tok.span in
@@ -678,9 +677,9 @@ and parse_if_expr st =
   let if_span = span st in
   let if_line = if_span.Emo_support.Span.line in
   advance st |> ignore;
-  st.suppress_block_sugar <- true;
+  st.brace_opens_body <- true;
   let cond = parse_expr st in
-  st.suppress_block_sugar <- false;
+  st.brace_opens_body <- false;
   let then_expr, _ = parse_if_expr_branch st if_line "the `if`" in
   (match kind st with
   | Tok.Keyword Tok.Else -> ()
@@ -802,9 +801,9 @@ and parse_stmt st =
          has no meaning"
   | Tok.Keyword Tok.If ->
       advance st |> ignore;
-      st.suppress_block_sugar <- true;
+      st.brace_opens_body <- true;
       let cond = parse_expr st in
-      st.suppress_block_sugar <- false;
+      st.brace_opens_body <- false;
       if at_op st Tok.LBrace && newline_before st then
         error "E2001" (span st)
           "the `if` body must open on the condition's line";
@@ -836,9 +835,9 @@ and parse_stmt st =
       stmt start_span (Ast.Binding { mutable_; pattern; annotation; init })
   | Tok.Keyword Tok.While ->
       advance st |> ignore;
-      st.suppress_block_sugar <- true;
+      st.brace_opens_body <- true;
       let cond = parse_expr st in
-      st.suppress_block_sugar <- false;
+      st.brace_opens_body <- false;
       if at_op st Tok.LBrace && newline_before st then
         error "E2001" (span st)
           "the `while` body must open on the condition's line";
@@ -846,9 +845,9 @@ and parse_stmt st =
       stmt start_span (Ast.While { cond; body })
   | Tok.Keyword Tok.For ->
       advance st |> ignore;
-      (* Every clause parses with block sugar suppressed, so the `{` after
-         the header opens the body and never attaches to a call. *)
-      st.suppress_block_sugar <- true;
+      (* Every clause parses as a header, so the `{` after the last one
+         opens the body. *)
+      st.brace_opens_body <- true;
       let init = parse_for_init st in
       expect_op st Tok.Semi "`;`"
         ~hint:"the `for` header takes three `;`-separated clauses"
@@ -861,7 +860,7 @@ and parse_stmt st =
         ~hint:"the `for` header takes three `;`-separated clauses"
       |> ignore;
       let post = parse_for_post st in
-      st.suppress_block_sugar <- false;
+      st.brace_opens_body <- false;
       if at_op st Tok.LBrace && newline_before st then
         error "E2001" (span st) "the `for` body must open on the header's line";
       let body, close_span = parse_block st in
@@ -878,9 +877,9 @@ and parse_stmt st =
       stmt start_span Ast.Continue
   | Tok.Keyword Tok.Case ->
       advance st |> ignore;
-      st.suppress_block_sugar <- true;
+      st.brace_opens_body <- true;
       let scrutinee = parse_expr st in
-      st.suppress_block_sugar <- false;
+      st.brace_opens_body <- false;
       if at_op st Tok.LBrace && newline_before st then
         error "E2001" (span st)
           "the `case` branches must open on the scrutinee's line";
@@ -1034,9 +1033,9 @@ and parse_raise st colon_tok =
    `(R.ok, _)`. The word is the branch-guard keyword itself — the sugar
    borrows it, it does not stay identifier-only. *)
 and parse_when st colon_tok =
-  st.suppress_block_sugar <- true;
+  st.brace_opens_body <- true;
   let scrutinee = parse_expr st in
-  st.suppress_block_sugar <- false;
+  st.brace_opens_body <- false;
   if at_op st Tok.LBrace && newline_before st then
     error "E2001" (span st) "the when's arm must open on the scrutinee's line";
   expect_op st Tok.LBrace "`{`" |> ignore;
@@ -1238,9 +1237,9 @@ and parse_foreach st colon_tok =
         (Printf.sprintf "expected `in` after the loop variable, found %s"
            (describe_kind t))
         ~hint:"write `:foreach item in xs { ... }`");
-  st.suppress_block_sugar <- true;
+  st.brace_opens_body <- true;
   let iterable = parse_expr st in
-  st.suppress_block_sugar <- false;
+  st.brace_opens_body <- false;
   if at_op st Tok.LBrace && newline_before st then
     error "E2001" (span st) "the foreach body must open on the iterable's line";
   let body, _close_span = parse_block st in
@@ -2179,18 +2178,31 @@ and parse_enum st =
     enum_members = List.rev !members;
   }
 
-(* An arrow block always declares its parameter list, even empty:
-   `-> (x Int64) { ... }` or `-> () { ... }`. A bare `-> { ... }` is not
-   a block — the zero-parameter attached block is `f() { ... }`. *)
+(* An arrow block declares its parameters when it has them — `-> (x Int64)
+   { ... }` — and goes straight to its body when it has none: `-> { ... }`.
+   The empty pair `-> () { ... }` says the same thing. *)
 and parse_arrow_params st =
   if at_op st Tok.LParen then parse_params st
+  else if at_op st Tok.LBrace then []
   else
     error "E2001" (span st)
-      (Printf.sprintf "expected `(` after `->`, found %s"
+      (Printf.sprintf "expected `(` or `{` after `->`, found %s"
          (describe_kind (kind st)))
       ~hint:
         "an arrow block declares its parameters: `-> (x Int64) { ... }`; with \
-         none, `-> () { ... }`"
+         none, `-> { ... }`"
+
+(* The arrow block after a `->`: its parameters, then its body. [arrow_span]
+   is the arrow's own token. A block's body is never a construct header, so
+   the header flag rests while the body parses — inside an `if` condition's
+   block, a stray `{` still reports where the `->` belongs. *)
+and parse_arrow_block st arrow_span =
+  let params = parse_arrow_params st in
+  let header = st.brace_opens_body in
+  st.brace_opens_body <- false;
+  let body, close_span = parse_block st in
+  st.brace_opens_body <- header;
+  node (merge_span arrow_span close_span) (Ast.Arrow_block (params, body))
 
 and parse_params st =
   if at_op st Tok.LParen then (
@@ -2522,7 +2534,7 @@ let parse_expr_source ~file ~source =
       stream;
       file;
       in_init = false;
-      suppress_block_sugar = false;
+      brace_opens_body = false;
       prev_kind = None;
       manifest = false;
     }
@@ -2565,7 +2577,7 @@ let parse_program_with_diagnostics_in ~manifest ~file ~source =
       stream;
       file;
       in_init = false;
-      suppress_block_sugar = false;
+      brace_opens_body = false;
       prev_kind = None;
       manifest;
     }

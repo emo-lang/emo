@@ -8,17 +8,17 @@
 
 ## 问题
 
-[`README.md`](../../README.md) 曾把这段当作 EmoUI 的示意语法公布出来(后来已修订;此处保留为论证的起点)：
+[`README.md`](../../README.md) 曾把这段当作 EmoUI 的示意语法公布出来(后来已修订;此处保留为论证的起点，零参块按今天通行的 `-> { ... }` 写法示出)：
 
 ```emo
-page(title: "Home") {
-  navbar() {
+page(title: "Home") -> {
+  navbar() -> {
     logo()
     menu(routes)
   }
 
   list(users) -> (user User) {
-    card(user) {
+    card(user) -> {
       text(user.name)
       text(user.bio)
     }
@@ -34,7 +34,7 @@ page(title: "Home") {
 
 五条语言事实，全部现行：
 
-- **附着的块就是调用的最后一个实参。** `page(title: "Home") { ... }` 传一个零参块，`list(users) -> (user User) { ... }` 传一个带参块([syntax.md](intro/syntax.md))。语言里没有另一个"块槽位"—— callee 是按声明的形参接它的。
+- **附着的块就是调用的最后一个实参。** `page(title: "Home") -> { ... }` 传一个零参块，`list(users) -> (user User) { ... }` 传一个带参块([syntax.md](intro/syntax.md))。语言里没有另一个"块槽位"—— callee 是按声明的形参接它的。
 - **接收块的形参声明为 `Block`**([type-system.md](intro/type-system.md))，而 `Block` 是 `Unknown`。块实参的块体不会被拿去检查。
 - **被丢弃的表达式语句合法且安静。** checker 对它的全部规则就是 `ignore (check_expr ctx env e)`(`src/emo_check/emo_check.ml:2541`)。这正是 README 那棵树能通过类型检查、却什么也交付不了的原因。
 - **`Void` 块体完全不写 `return`** —— "it takes no `return` at all, its body simply ends" —— 而有声明返回类型的块体每条路径都必须 `return`;没有"最后一条表达式即返回值"这回事([syntax.md](intro/syntax.md))。

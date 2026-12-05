@@ -394,26 +394,45 @@ let call_tests =
         Alcotest.(check string)
           "span" "test.emo:1:3"
           (Span.to_string diagnostic.Diagnostic.span));
-    tc "trailing block sugar adds a final block argument" (fun () ->
+    tc "a block after the call's arrow is its final argument" (fun () ->
         Alcotest.(check string)
           "shape" "(page call title: home (block |(render call)))"
-          (render pp_expr (parse_expr "page(title: home) { render() }")));
-    tc "a trailing block must follow on the same line" (fun () ->
-        let diagnostic = program_err "page(title: home)\n{ render() }" in
-        Alcotest.(check string) "code" "E2001" (code_of diagnostic));
+          (render pp_expr (parse_expr "page(title: home) -> { render() }")));
+    tc "a zero-parameter block may keep its empty pair" (fun () ->
+        Alcotest.check expr "shape"
+          (parse_expr "page(title: home) -> { render() }")
+          (parse_expr "page(title: home) -> () { render() }"));
+    tc "a bare brace after a call is refused" (fun () ->
+        let diagnostic = parse_err "page(title: home) { render() }" in
+        Alcotest.(check string) "code" "E2040" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:1:19"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "a bare brace after a bare name is refused" (fun () ->
+        let diagnostic = program_err {|config { name = "a" }|} in
+        Alcotest.(check string) "code" "E2040" (code_of diagnostic));
+    tc "a bare brace inside a condition's block is refused" (fun () ->
+        let diagnostic =
+          program_err
+            "if list(users) -> (user User) { render(user) { x } } {\n  y\n}"
+        in
+        Alcotest.(check string) "code" "E2040" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:1:46"
+          (Span.to_string diagnostic.Diagnostic.span));
     tc "argument lists reject trailing commas" (fun () ->
         let diagnostic = parse_err "f(a,)" in
         Alcotest.(check string) "code" "E2003" (code_of diagnostic));
     tc "a block holds one statement per line" (fun () ->
         Alcotest.(check string)
           "shape" "(f call a (block |x y))"
-          (render pp_expr (parse_expr "f(a) {\n  x\n  y\n}")));
+          (render pp_expr (parse_expr "f(a) -> {\n  x\n  y\n}")));
     tc "return may omit its value at the end of a block" (fun () ->
         Alcotest.(check string)
           "shape" "(f call (block |return))"
-          (render pp_expr (parse_expr "f() {\n  return\n}")));
+          (render pp_expr (parse_expr "f() -> {\n  return\n}")));
     tc "same-line statements are rejected" (fun () ->
-        let diagnostic = program_err "f() { a b }" in
+        let diagnostic = program_err "f() -> { a b }" in
         Alcotest.(check string) "code" "E2002" (code_of diagnostic));
     tc "programs are newline-separated statements" (fun () ->
         match parse_program "a\nb" with
@@ -433,12 +452,16 @@ let control_tests =
           "shape" "(block (param x Int64) (param y Float64)|(return x))"
           (render pp_expr
              (parse_expr "-> (x Int64, y Float64) {\n  return x\n}")));
-    tc "an arrow block with no parameters carries empty parens" (fun () ->
+    tc "an arrow block with no parameters may keep the empty pair" (fun () ->
         Alcotest.(check string)
           "shape" "(block |(return 1))"
           (render pp_expr (parse_expr "-> () {\n  return 1\n}")));
-    tc "an arrow block requires a parameter list" (fun () ->
-        let diagnostic = parse_err "-> {\n  return 1\n}" in
+    tc "an arrow block with no parameters drops the pair" (fun () ->
+        Alcotest.(check string)
+          "shape" "(block |(return 1))"
+          (render pp_expr (parse_expr "-> {\n  return 1\n}")));
+    tc "an arrow block takes a parameter list or its body" (fun () ->
+        let diagnostic = parse_err "-> return 1" in
         Alcotest.(check string) "code" "E2001" (code_of diagnostic));
     tc "arrow block parameters need type declarations" (fun () ->
         let diagnostic = parse_err "-> (x) { x }" in
@@ -486,7 +509,7 @@ let control_tests =
         Alcotest.(check string)
           "shape" "(f call (block |(if done then return) return))"
           (render pp_expr
-             (parse_expr "f() {\n  if done {\n    return\n  }\n  return\n}")));
+             (parse_expr "f() -> {\n  if done {\n    return\n  }\n  return\n}")));
   ]
 
 let stmt_tests =
@@ -879,7 +902,11 @@ let golden_tests =
            call)))))"
           (render pp_expr
              (parse_expr
-                "page(title: \"Home\") {\n  navbar() {\n    logo()\n  }\n}")));
+                "page(title: \"Home\") -> {\n\
+                \  navbar() -> {\n\
+                \    logo()\n\
+                \  }\n\
+                 }")));
     tc "README: tuples bind to names" (fun () ->
         match parse_program "const point = (x, y)\nmove_to(point)" with
         | [ binding; call ] ->
@@ -979,14 +1006,14 @@ def checkout(cart Cart) Decimal {
     tc "README: a component tree is nested calls with blocks" (fun () ->
         match
           parse_program
-            {|page(title: "Home") {
-  navbar() {
+            {|page(title: "Home") -> {
+  navbar() -> {
     logo()
     menu(routes)
   }
 
   list(users) -> (user User) {
-    card(user) {
+    card(user) -> {
       text(user.name)
       text(user.bio)
     }
@@ -1602,6 +1629,16 @@ let manifest_tests =
     tc "a manifest rejects the old scoped key" (fun () ->
         let diagnostic = manifest_err {|acme/json_tools = "2.3.1"|} in
         Alcotest.(check string) "code" "E2015" (code_of diagnostic));
+    tc "a manifest's package and deps blocks keep their bare brace" (fun () ->
+        Alcotest.(check string)
+          "shape" {|(package call (block |(= name "a") (deps call (block |))))|}
+          (String.concat " "
+             (List.map (render pp_item)
+                (parse_manifest {|package {
+  name = "a"
+
+  deps {}
+}|}))));
     tc "a manifest rejects an interpolated key" (fun () ->
         let diagnostic = manifest_err {|"acme/${short}" = "2.3.1"|} in
         Alcotest.(check string) "code" "E2015" (code_of diagnostic));
