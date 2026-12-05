@@ -90,6 +90,9 @@ let describe_kind (k : Tok.kind) =
 type parser = {
   stream : Emo_lexer.Stream.t;
   file : string;
+  source : string;
+      (* the text the stream was lexed from: a diagnostic that quotes what the
+         reader wrote reads it here *)
   mutable in_init : bool; (* inside an init body, where self.x = ... is legal *)
   mutable brace_opens_body : bool;
       (* while parsing an if/case/for header, the `{` on the header's line
@@ -140,6 +143,29 @@ let expect_keyword st k ?hint what =
 let merge_span a b = Emo_support.Span.merge a b
 let node span desc = { Ast.span; desc }
 let stmt span desc = { Ast.stmt_span = span; stmt_desc = desc }
+
+(* What the reader wrote over a span, on one line: a run of whitespace folds
+   into one space, so a call whose arguments span lines still reads as a call
+   inside a hint. A span that does not lie inside the source answers
+   [fallback]. *)
+let source_spelling ~source ~fallback (span : Emo_support.Span.t) : string =
+  let open Emo_support.Span in
+  let n = String.length source in
+  if span.start < 0 || span.stop > n || span.stop <= span.start then fallback
+  else
+    let buf = Buffer.create (span.stop - span.start) in
+    let space = ref false in
+    String.iteri
+      (fun i c ->
+        if i >= span.start && i < span.stop then
+          if c = ' ' || c = '\t' || c = '\n' || c = '\r' then space := true
+          else (
+            if !space && Buffer.length buf > 0 then Buffer.add_char buf ' ';
+            space := false;
+            Buffer.add_char buf c))
+      source;
+    let folded = Buffer.contents buf in
+    if folded = "" then fallback else folded
 
 (* The names a sugar's expansion must not reuse: every identifier the
    user's own iterable and body mention or bind, so a generated name can
@@ -407,10 +433,22 @@ and parse_postfix st =
                 (Ast.Call (!e, attach_args [])))
     | Tok.Op Tok.LBrace
       when (not (newline_before st)) && not st.brace_opens_body ->
+        (* The hint quotes the reader's own call: `time.tick(1.0) { ... }` is
+           told to write `time.tick(1.0) -> { ... }`. A brace after a bare
+           name needs the call's parentheses as well. *)
+        let fallback = "call" in
+        let spelled =
+          match !e.Ast.desc with
+          | Ast.Call _ ->
+              source_spelling ~source:st.source ~fallback !e.Ast.span
+          | _ -> source_spelling ~source:st.source ~fallback !e.Ast.span ^ "()"
+        in
         error "E2040" (span st) "an anonymous function starts with `->`"
           ~hint:
-            "write `foo(3) -> { ... }`; with parameters, `foo(3) -> (x Int64) \
-             { ... }`"
+            (Printf.sprintf
+               "write `%s -> { ... }`; with parameters, `%s -> (x Int64) { ... \
+                }`"
+               spelled spelled)
     | Tok.Op Tok.LParen when not (newline_before st) -> (
         let lparen = peek st in
         if
@@ -2533,6 +2571,7 @@ let parse_expr_source ~file ~source =
     {
       stream;
       file;
+      source;
       in_init = false;
       brace_opens_body = false;
       prev_kind = None;
@@ -2576,6 +2615,7 @@ let parse_program_with_diagnostics_in ~manifest ~file ~source =
     {
       stream;
       file;
+      source;
       in_init = false;
       brace_opens_body = false;
       prev_kind = None;

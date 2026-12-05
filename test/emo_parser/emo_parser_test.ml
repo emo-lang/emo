@@ -259,6 +259,11 @@ let parse_err source =
 let code_of diagnostic =
   match diagnostic.Diagnostic.code with Some c -> c | None -> ""
 
+let hint_of diagnostic =
+  match diagnostic.Diagnostic.hint with
+  | Some h -> h
+  | None -> Alcotest.fail "expected a hint"
+
 let expression_tests =
   [
     tc "the if expression parses with one-expression branches" (fun () ->
@@ -407,10 +412,27 @@ let call_tests =
         Alcotest.(check string) "code" "E2040" (code_of diagnostic);
         Alcotest.(check string)
           "span" "test.emo:1:19"
-          (Span.to_string diagnostic.Diagnostic.span));
+          (Span.to_string diagnostic.Diagnostic.span);
+        Alcotest.(check string)
+          "hint"
+          "write `page(title: home) -> { ... }`; with parameters, `page(title: \
+           home) -> (x Int64) { ... }`"
+          (hint_of diagnostic));
     tc "a bare brace after a bare name is refused" (fun () ->
         let diagnostic = program_err {|config { name = "a" }|} in
-        Alcotest.(check string) "code" "E2040" (code_of diagnostic));
+        Alcotest.(check string) "code" "E2040" (code_of diagnostic);
+        Alcotest.(check string)
+          "hint"
+          "write `config() -> { ... }`; with parameters, `config() -> (x \
+           Int64) { ... }`"
+          (hint_of diagnostic));
+    tc "the hint names the reader's call on one line" (fun () ->
+        let diagnostic = parse_err "f(\n  a,\n  b\n) { g() }" in
+        Alcotest.(check string)
+          "hint"
+          "write `f( a, b ) -> { ... }`; with parameters, `f( a, b ) -> (x \
+           Int64) { ... }`"
+          (hint_of diagnostic));
     tc "a bare brace inside a condition's block is refused" (fun () ->
         let diagnostic =
           program_err
