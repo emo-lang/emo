@@ -118,5 +118,5 @@ true
 
 ## 参见
 
-- `emo lang atomic`——`Atomic[Bytes]`，容纳缓冲的单元格
+- `emo man atomic`——`Atomic[Bytes]`，容纳缓冲的单元格
 - `docs/intro/syntax.md` 的「可变性」一节

@@ -1,13 +1,79 @@
-(* The standard library's manual pages. The pages ride the binary as
-   generated data (man_data.ml), the same route the stdlib sources take
-   (T24.2), so an installed emo reads its own manual with nothing beside
-   it. The docs under docs/stdlib/ stay the source of truth; the reader
-   below handles the Markdown subset those pages are written in and
-   lays the page out the way man lays out a page. *)
+(* The manual: every page the binary carries, under the one door `emo man`.
+   Three shelves, each riding the binary as generated data — the same
+   route the stdlib sources take (T24.2), so an installed emo reads its
+   own manual with nothing beside it:
+
+     docs/stdlib.md, docs/stdlib/    Man_data    a package's reference page
+     docs/intro/                    Docs_data   the language's introduction
+     docs/lang/                     Lang_data   a core structure
+
+   The docs stay the source of truth. The reader below handles the
+   Markdown subset those pages are written in and lays a page out the
+   way man lays out a page for a terminal; a piped run — a program
+   reading, an AI harness — gets the page as the markdown it is written
+   in. *)
+
+type kind =
+  | Package (* the bundled standard library, the overview among them *)
+  | Introduction (* the language's introduction pages *)
+  | Structure (* the language's core structures *)
+
+type page = {
+  kind : kind;
+  name : string;
+  (* The other names a page answers to: a structure's file name. *)
+  spellings : string list;
+  markdown : string;
+}
 
 let overview = "stdlib"
-let names : string list = List.map fst Man_data.pages
-let find (name : string) : string option = List.assoc_opt name Man_data.pages
+let package_names : string list = List.map fst Man_data.pages
+
+let find_package (name : string) : string option =
+  List.assoc_opt name Man_data.pages
+
+let packages =
+  List.map
+    (fun (name, markdown) -> { kind = Package; name; spellings = []; markdown })
+    Man_data.pages
+
+let introductions =
+  List.map
+    (fun (name, markdown) ->
+      { kind = Introduction; name; spellings = []; markdown })
+    Docs_data.pages
+
+(* A structure answers to two spellings, its name and its file's base
+   name — `ArrayBuilder` and `array_builder`. *)
+let structures =
+  List.map
+    (fun (name, file, markdown) ->
+      { kind = Structure; name; spellings = [ file ]; markdown })
+    Lang_data.pages
+
+(* The pages by the shelf they sit on. Two pages under one name would
+   leave `find` answering by the table's order, so the table refuses to
+   hold both. *)
+let pages : page list =
+  let all = packages @ introductions @ structures in
+  let seen = Hashtbl.create 64 in
+  List.iter
+    (fun page ->
+      List.iter
+        (fun name ->
+          if Hashtbl.mem seen name then
+            invalid_arg
+              (Printf.sprintf "Emo_man: two pages are named `%s`" name);
+          Hashtbl.add seen name ())
+        (page.name :: page.spellings))
+    all;
+  all
+
+(* The page a name asks for: its own, or one of its other spellings. *)
+let find (name : string) : page option =
+  List.find_opt
+    (fun page -> page.name = name || List.mem name page.spellings)
+    pages
 
 (* ---- the text ---- *)
 
@@ -418,7 +484,7 @@ let cell_name cell =
       | Some j -> Some (String.sub cell (i + 1) (j - i - 1)))
 
 let overview_rows () =
-  match find overview with
+  match find_package overview with
   | None -> []
   | Some markdown ->
       lines markdown
@@ -428,7 +494,7 @@ let overview_rows () =
             match split_row l |> List.map String.trim with
             | name_cell :: summary :: targets :: _ -> (
                 match cell_name name_cell with
-                | Some name when List.mem name names ->
+                | Some name when List.mem name package_names ->
                     Some (name, inline summary, inline targets)
                 | _ -> None)
             | _ -> None)
@@ -451,7 +517,9 @@ let first_sentence markdown =
   | Some i -> String.trim (String.sub text 0 i)
   | None -> String.trim text
 
-let summary_of name =
+(* A package's one line: the overview's table names it, and a package
+   without a row falls back to its doc's first sentence. *)
+let package_summary name =
   if name = overview then "the standard library's packages and conventions"
   else
     match
@@ -460,12 +528,91 @@ let summary_of name =
     with
     | Some s -> s
     | None -> (
-        match find name with Some md -> first_sentence md | None -> "")
+        match find_package name with Some md -> first_sentence md | None -> "")
+
+(* An introduction page's first `# ` heading; a page without one is
+   listed by name alone. *)
+let introduction_summary (markdown : string) : string =
+  let rec go = function
+    | [] -> ""
+    | l :: rest ->
+        if String.length l >= 2 && l.[0] = '#' && l.[1] = ' ' then
+          String.trim (String.sub l 2 (String.length l - 2))
+        else go rest
+  in
+  go (String.split_on_char '\n' markdown)
+
+(* A structure's opening sentence, for the listing and the NAME line: up
+   to its first period, the backticks dropped for a terminal, and
+   without the mention of the page's own name that opens it — "An
+   `Array` is ..." and "`ArrayBuilder` grows ..." both read from what the
+   sentence says about the name, whatever its case or article, so the
+   line reads "Array — a fixed-length sequence ...". A page without a
+   sentence is listed by name alone. *)
+let structure_summary (name : string) (markdown : string) : string =
+  let lines = String.split_on_char '\n' markdown in
+  let heading (l : string) : bool =
+    String.length l >= 2 && l.[0] = '#' && l.[1] = ' '
+  in
+  let rec after_heading = function
+    | [] -> ""
+    | l :: rest -> if heading l then first_text rest else after_heading rest
+  and first_text = function
+    | [] -> ""
+    | l :: rest -> if String.trim l = "" then first_text rest else String.trim l
+  in
+  let without_backticks (s : string) : string =
+    String.concat "" (String.split_on_char '`' s)
+  in
+  let text = without_backticks (after_heading lines) in
+  let sentence =
+    match String.index_opt text '.' with
+    | Some i -> String.sub text 0 (i + 1)
+    | None -> text
+  in
+  (* lowercase_ascii is byte for byte, so the lengths carry over *)
+  let lower = String.lowercase_ascii sentence in
+  let name_low = String.lowercase_ascii name in
+  let opening =
+    List.find_opt
+      (fun (article : string) ->
+        String.starts_with ~prefix:(article ^ name_low ^ " ") lower)
+      [ "the "; "an "; "a "; "" ]
+  in
+  let rest =
+    match opening with
+    | None -> sentence
+    | Some article ->
+        let cut = String.length article + String.length name_low + 1 in
+        let rest = String.sub sentence cut (String.length sentence - cut) in
+        (* "`Array` is a ..." names a thing: the sentence's "is" has
+           nothing left to join *)
+        if starts_with "is " rest then String.sub rest 3 (String.length rest - 3)
+        else rest
+  in
+  let n = String.length rest in
+  if n > 0 && rest.[n - 1] = '.' then String.trim (String.sub rest 0 (n - 1))
+  else rest
+
+let summary (page : page) : string =
+  match page.kind with
+  | Package -> package_summary page.name
+  | Introduction -> introduction_summary page.markdown
+  | Structure -> structure_summary page.name page.markdown
 
 let targets_of name =
   match List.find_opt (fun (n, _, _) -> n = name) (overview_rows ()) with
   | Some (_, _, targets) -> targets
   | None -> ""
+
+(* What the listing says of a page: its summary, a package's followed by
+   the targets the overview's table names for it. *)
+let listing_text (page : page) : string =
+  match page.kind with
+  | Package ->
+      let targets = targets_of page.name in
+      if targets = "" then summary page else summary page ^ " (" ^ targets ^ ")"
+  | Introduction | Structure -> summary page
 
 (* ---- the pages ---- *)
 
@@ -485,10 +632,17 @@ let header ~(title : string) ~(section : int) ~(center : string) =
     let lpad = room / 2 in
     left ^ String.make lpad ' ' ^ center ^ String.make (room - lpad) ' ' ^ right
 
-let page ~(title : string) ~(name : string) ~(summary : string)
+(* A page's section number and running title say which shelf it sits on,
+   the way man's own sections do: 3 is the library's, 7 the language's. *)
+let man_section = function
+  | Package -> (3, "Emo Standard Library")
+  | Introduction | Structure -> (7, "Emo Language")
+
+let page ~(kind : kind) ~(name : string) ~(summary : string)
     ~(synopsis : string list) ~(body : string list) ~(see_also : string list) =
+  let section, center = man_section kind in
   let b = Buffer.create 8192 in
-  emit b (header ~title ~section:3 ~center:"Emo Standard Library");
+  emit b (header ~title:name ~section ~center);
   emit b "";
   emit b "NAME";
   let name_line = indent ^ name ^ " — " in
@@ -515,85 +669,103 @@ let latest_version name =
       | v :: _ -> Some (Emo_pkg.Version.to_string v)
       | [] -> None)
 
-let package_page name markdown =
-  let synopsis =
-    match latest_version name with
-    | Some version ->
-        [
-          Printf.sprintf "deps { \"%s\" = \"%s\" }" name version;
-          Printf.sprintf "import \"%s\"" name;
-        ]
-    | None -> []
-  in
-  page ~title:name ~name ~summary:(summary_of name) ~synopsis
-    ~body:(render_body markdown)
-    ~see_also:
+(* A package's SYNOPSIS is the pin the compiler resolves and the import
+   that binds it; the overview and the language's pages have none. *)
+let synopsis (page : page) : string list =
+  match page.kind with
+  | Package when page.name <> overview -> (
+      match latest_version page.name with
+      | Some version ->
+          [
+            Printf.sprintf "deps { \"%s\" = \"%s\" }" page.name version;
+            Printf.sprintf "import \"%s\"" page.name;
+          ]
+      | None -> [])
+  | Package | Introduction | Structure -> []
+
+let see_also (page : page) : string list =
+  match page.kind with
+  | Package when page.name = overview ->
       [
-        "emo man — list the bundled packages";
+        "emo man <package> — read a package's page"; "emo man — list the pages";
+      ]
+  | Package ->
+      [
+        "emo man — list the pages";
         "emo man stdlib — the standard library's overview";
       ]
+  | Introduction | Structure -> [ "emo man — list the pages" ]
 
-let overview_page markdown =
-  page ~title:overview ~name:overview ~summary:(summary_of overview)
-    ~synopsis:[] ~body:(render_body markdown)
-    ~see_also:
-      [
-        "emo man <package> — read a package's page";
-        "emo man — list the bundled packages";
-      ]
+(* The page laid out for a terminal. *)
+let page_text (item : page) : string =
+  page ~kind:item.kind ~name:item.name ~summary:(summary item)
+    ~synopsis:(synopsis item)
+    ~body:(render_body item.markdown)
+    ~see_also:(see_also item)
+
+(* ---- the listing ---- *)
+
+let shelf_title = function
+  | Package -> "STANDARD LIBRARY"
+  | Introduction -> "INTRODUCTION"
+  | Structure -> "CORE STRUCTURES"
+
+(* One line per page, the names padded to the shelf's widest with a
+   gutter after it, each entry wrapped to the page. *)
+let entries (shelf : page list) : string list =
+  let width =
+    List.fold_left (fun m page -> max m (String.length page.name)) 0 shelf
+  in
+  List.concat_map
+    (fun page ->
+      let padded =
+        page.name ^ String.make (width - String.length page.name + 2) ' '
+      in
+      let first = indent ^ padded in
+      wrap ~first
+        ~rest:(String.make (String.length first) ' ')
+        ~width:(columns ())
+        (split_ws (listing_text page)))
+    shelf
 
 let list_page () =
-  let width = columns () in
-  let packages = List.sort String.compare names in
-  let name_width =
-    List.fold_left (fun m n -> max m (String.length n)) 0 packages
-  in
-  let entries =
-    List.concat_map
-      (fun name ->
-        let summary = summary_of name in
-        let targets = targets_of name in
-        let text =
-          if targets = "" then summary else summary ^ " (" ^ targets ^ ")"
-        in
-        let padded =
-          if String.length name >= name_width then name ^ " "
-          else name ^ String.make (name_width - String.length name) ' '
-        in
-        let first = indent ^ padded in
-        wrap ~first
-          ~rest:(String.make (String.length first) ' ')
-          ~width (split_ws text))
-      packages
-  in
   let b = Buffer.create 4096 in
   emit b (header ~title:"emo-man" ~section:1 ~center:"Emo Toolchain");
   emit b "";
   emit b "NAME";
   List.iter (emit b)
     (reflow ~first:indent ~rest:indent
-       [ "emo man — read the standard library's reference pages" ]);
+       [ "emo man — read the manual pages the binary carries" ]);
   emit b "";
   emit b "SYNOPSIS";
   emit b (indent ^ "emo man");
-  emit b (indent ^ "emo man <package>");
+  emit b (indent ^ "emo man <page>");
   emit b "";
   emit b "DESCRIPTION";
   List.iter (emit b)
     (reflow ~first:indent ~rest:indent
        [
-         "The bundled standard library carries its reference inside the \
-          binary: one page per package — the API it exports, every call's \
-          parameters and result, and the examples. Without a package named, \
-          the pages it carries are listed; with one, that package's page is \
-          rendered.";
+         "The binary carries its own manual on three shelves: a reference page \
+          for every package of the bundled standard library, the language's \
+          introduction pages, and one page for each of its core structures. \
+          Without a page named, the pages it carries are listed; with one, \
+          that page is laid out for a terminal, and a piped run prints it as \
+          the markdown it is written in.";
        ]);
-  emit b "";
-  emit b "PACKAGES";
-  List.iter (emit b) entries;
+  List.iter
+    (fun (title, shelf) ->
+      emit b "";
+      emit b title;
+      List.iter (emit b) (entries shelf))
+    [
+      ( shelf_title Package,
+        List.sort (fun a b -> String.compare a.name b.name) packages );
+      (shelf_title Introduction, introductions);
+      (shelf_title Structure, structures);
+    ];
   emit b "";
   emit b "SEE ALSO";
-  emit b (indent ^ "emo man <package> — read a package's page");
+  emit b (indent ^ "emo man <page> — read a page");
   Buffer.contents b
 
 let executable path =
@@ -618,13 +790,36 @@ let command_available command =
                 executable
                   (Filename.concat (if dir = "" then "." else dir) word)))
 
-let pager () =
-  let set name =
-    match Sys.getenv_opt name with
+(* The pager behind the environment's back, for a terminal that set
+   neither MANPAGER nor PAGER: `less` — quitting at once when the page
+   fits one screen, and leaving what was read in the scrollback — and
+   `more` where less is not installed. A dumb terminal gets none. *)
+let default_pager ~(term : string option) : string option =
+  match term with
+  | None | Some "dumb" -> None
+  | Some _ ->
+      if command_available "less" then Some "less -F -X"
+      else if command_available "more" then Some "more"
+      else None
+
+(* The pager for a page, from the three settings that decide it: MANPAGER
+   when it names a command that can run, else PAGER the same way, else
+   the default. `PAGER=cat` is the way to ask for no pager. *)
+let pager_of ~(manpager : string option) ~(pager : string option)
+    ~(term : string option) : string option =
+  let set = function
     | Some p when String.trim p <> "" && command_available p -> Some p
     | _ -> None
   in
-  match set "MANPAGER" with Some _ as p -> p | None -> set "PAGER"
+  match set manpager with
+  | Some _ as p -> p
+  | None -> (
+      match set pager with Some _ as p -> p | None -> default_pager ~term)
+
+let pager () =
+  pager_of
+    ~manpager:(Sys.getenv_opt "MANPAGER")
+    ~pager:(Sys.getenv_opt "PAGER") ~term:(Sys.getenv_opt "TERM")
 
 let show text =
   match pager () with
@@ -640,6 +835,8 @@ let show text =
       print_string text;
       flush stdout
 
+(* A terminal reads a page laid out like a man page; a pipe reads it as
+   written, the markdown a program — an AI harness, a script — is after. *)
 let run (arg : string option) : int =
   match arg with
   | None ->
@@ -647,15 +844,15 @@ let run (arg : string option) : int =
       0
   | Some name -> (
       match find name with
-      | Some markdown when name = overview ->
-          show (overview_page markdown);
+      | Some page when Unix.isatty Unix.stdout ->
+          show (page_text page);
           0
-      | Some markdown ->
-          show (package_page name markdown);
+      | Some page ->
+          print_string page.markdown;
+          flush stdout;
           0
       | None ->
           prerr_endline
             (Printf.sprintf "emo man: no manual entry for `%s`" name);
-          prerr_endline
-            "The bundled standard library carries the pages `emo man` lists.";
+          prerr_endline "The binary carries the pages `emo man` lists.";
           65)

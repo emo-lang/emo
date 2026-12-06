@@ -20,7 +20,7 @@ Emo 借的是 Go 的**机制**，保留的是自己的**外表**。让一门语�
   都一样;每一次使用都按它拿到的类型检查，应用很少写出类型。
 - **小而全的工具链。** 一个 `emo` 二进制带着标准库与各编译器。
   `emo build` 只需要系统的 C 编译器;`emo new`、`emo run`、`emo check`、
-  `emo test`、`emo doctor`、`emo docs`、`emo lang` 与 `emo man` 组成完整
+  `emo test`、`emo doctor` 与 `emo man` 组成完整
   命令集。库没有安装步骤。
 
 Emo 不从 Go 借的是外表：语法、关键字、工具命名都是自己的。机制可以从
@@ -76,9 +76,9 @@ Markdown;其中三套同时嵌入编译器二进制。
 | --- | --- |
 | [`README.md`](../../README.md) | 项目概览、安装，以及完整的文档索引 |
 | `docs/main.md` | 本页地图与阅读路径 |
-| [`docs/intro/`](intro/) | 语言：语法、类型、模块、包、并发、网络、配置、测试、原生构建、宏，以及语言导览;`emo docs` 渲染这些页面 |
-| [`docs/lang/`](lang/) | 语言的核心结构，一种一页——`Array`、`ArrayBuilder`、`Atomic`、`Box`、`Bytes`、`List`、`Map`、`Tuple`：接口、什么会被拒绝，以及跨进程时的行为;`emo lang` 渲染这些页面 |
-| [`docs/stdlib.md`](stdlib.md)、[`docs/stdlib/`](stdlib/) | 标准库：每个包的导览，然后一包一页 API 参考;`emo man` 渲染这些页面 |
+| [`docs/intro/`](intro/) | 语言：语法、类型、模块、包、并发、网络、配置、测试、原生构建、宏，以及语言导览;`emo man` 输出这些页面 |
+| [`docs/lang/`](lang/) | 语言的核心结构，一种一页——`Array`、`ArrayBuilder`、`Atomic`、`Box`、`Bytes`、`List`、`Map`、`Tuple`：接口、什么会被拒绝，以及跨进程时的行为;`emo man` 输出这些页面 |
+| [`docs/stdlib.md`](stdlib.md)、[`docs/stdlib/`](stdlib/) | 标准库：每个包的导览，然后一包一页 API 参考;`emo man` 输出这些页面 |
 | `docs/*-guide.md` | 面向任务的指南：[`httpd-guide`](httpd-guide.md)、[`emosh-guide`](emosh-guide.md)、[`plot-guide`](plot-guide.md)、[`playwright-guide`](playwright-guide.md)、[`macro-guide`](macro-guide.md)、[`emo-testing-guide`](emo-testing-guide.md) |
 | [`docs/emo-ui/intro.md`](emo-ui/intro.md) | EmoUI 入门指南 |
 | [`docs/c-backend.md`](c-backend.md)、[`ocaml-backend.md`](ocaml-backend.md)、[`demo-targets.md`](demo-targets.md)、[`runtime-and-freestanding.md`](runtime-and-freestanding.md)、[`toolchain.md`](toolchain.md)、[`toolchain-distribution.md`](toolchain-distribution.md)、[`lsp.md`](lsp.md)、[`gc-heap.md`](gc-heap.md) | 目标、运行时、工具链、编辑器支持与 GC 堆 |
@@ -90,11 +90,11 @@ Markdown;其中三套同时嵌入编译器二进制。
 
 两个通道读同一批页面：
 
-- **终端里。** `emo docs` 列出导言页，`emo docs <page>` 打印其中一页;
-  `emo lang` 对核心结构做同样的事(`emo lang`、`emo lang ArrayBuilder`);
-  `emo man` 对标准库做同样的事(`emo man`、`emo man json`、
-  `emo man stdlib`)。二进制带着这些页面，安装后的编译器身边什么都不
-  需要。
+- **终端里。** `emo man` 列出二进制携带的页面，`emo man <page>` 读其中
+  一页——一个包(`emo man json`)、一页介绍页(`emo man syntax`)，或一个
+  核心结构(`emo man ArrayBuilder`)。在终端上页面排版成一张 man page;
+  走管道时按原样输出为它本来的 Markdown。二进制带着这些页面，安装后的
+  编译器身边什么都不需要。
 - **网页上。** <https://docs.emo-lang.cn/> 提供由本树构建的指南：
   语言导览在 <https://docs.emo-lang.cn/guides/tour/>，EmoUI 指南在
   <https://docs.emo-lang.cn/guides/emo-ui/intro>;中文页加 `/zh/` 前缀。
@@ -119,7 +119,7 @@ Wasm，并由 `just tour` 逐字节比较输出，所以正文不会和语言脱
 - 一个把它们合在一起的小业务切片。
 
 三种读法：在编辑器里读 [`docs/intro/tour.md`](intro/tour.md);在终端里
-`emo docs tour`;或在网页上读 <https://docs.emo-lang.cn/guides/tour/>
+`emo man tour`;或在网页上读 <https://docs.emo-lang.cn/guides/tour/>
 (中文：<https://docs.emo-lang.cn/zh/guides/tour/>)。
 
 ## 然后用 EmoUI 写界面

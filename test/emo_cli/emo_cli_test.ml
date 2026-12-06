@@ -5634,77 +5634,6 @@ let guard_tests =
           "emo.exe by path passes despite the pair" 0 (List.length found));
   ]
 
-(* ---- docs: the language's introduction pages ---- *)
-
-let docs_tests =
-  [
-    tc "lists every bundled page" (fun () ->
-        let page = Emo_cli.Docs.list_page () in
-        List.iter
-          (fun name ->
-            Alcotest.(check bool) ("lists " ^ name) true (contains page name))
-          [ "syntax"; "type-system"; "concurrency"; "tour" ]);
-    tc "serves a page's markdown unchanged" (fun () ->
-        match Emo_cli.Docs.find "tour" with
-        | None -> Alcotest.fail "the tour page is not in the binary"
-        | Some markdown ->
-            Alcotest.(check bool)
-              "the tour's heading" true
-              (contains markdown "# A tour of Emo"));
-    tc "an unknown name has no page" (fun () ->
-        Alcotest.(check bool)
-          "no entry" true
-          (Emo_cli.Docs.find "no-such-page" = None));
-  ]
-
-(* ---- lang: the language's core structures ---- *)
-
-let lang_tests =
-  [
-    tc "lists every bundled page" (fun () ->
-        let page = Emo_cli.Lang.list_page () in
-        List.iter
-          (fun name ->
-            Alcotest.(check bool) ("lists " ^ name) true (contains page name))
-          [
-            "Array";
-            "ArrayBuilder";
-            "Atomic";
-            "Box";
-            "Bytes";
-            "List";
-            "Map";
-            "Tuple";
-          ]);
-    tc "a page answers to its name and to its file's name" (fun () ->
-        match
-          (Emo_cli.Lang.find "ArrayBuilder", Emo_cli.Lang.find "array_builder")
-        with
-        | Some by_name, Some by_file ->
-            Alcotest.(check string) "one page, two spellings" by_name by_file
-        | None, _ -> Alcotest.fail "the ArrayBuilder page is not in the binary"
-        | Some _, None ->
-            Alcotest.fail
-              "the ArrayBuilder page does not answer to its file name");
-    tc "serves a page's markdown unchanged" (fun () ->
-        match Emo_cli.Lang.find "Box" with
-        | None -> Alcotest.fail "the Box page is not in the binary"
-        | Some markdown ->
-            Alcotest.(check bool)
-              "the box's opening" true
-              (contains markdown
-                 "# Box\n\n`Box` is the language's one mutable cell"));
-    tc "the listing carries each page's opening sentence" (fun () ->
-        let page = Emo_cli.Lang.list_page () in
-        Alcotest.(check bool)
-          "the builder, from what its sentence says about the name" true
-          (contains page "ArrayBuilder    grows an Array one element at a time."));
-    tc "an unknown name has no page" (fun () ->
-        Alcotest.(check bool)
-          "no entry" true
-          (Emo_cli.Lang.find "no-such-page" = None));
-  ]
-
 let doctor_tests =
   [
     tc "doctor reports every target and exits healthy" (fun () ->
@@ -5729,7 +5658,7 @@ let doctor_tests =
           || contains text "no external tools"));
   ]
 
-(* ---- man: the standard library's reference pages ---- *)
+(* ---- man: the manual pages the binary carries ---- *)
 
 let man_tests =
   [
@@ -5738,12 +5667,55 @@ let man_tests =
         List.iter
           (fun name ->
             Alcotest.(check bool) ("lists " ^ name) true (contains page name))
-          [ "json"; "yaml"; "toml"; "stdlib"; "websocket" ]);
+          [
+            "json";
+            "yaml";
+            "toml";
+            "stdlib";
+            "websocket";
+            "syntax";
+            "type-system";
+            "concurrency";
+            "tour";
+            "Array";
+            "ArrayBuilder";
+            "Atomic";
+            "Box";
+            "Bytes";
+            "List";
+            "Map";
+            "Tuple";
+          ]);
+    tc "the listing keeps the three shelves apart" (fun () ->
+        let page = Emo_cli.Man.list_page () in
+        let at needle =
+          let n = String.length page and m = String.length needle in
+          let rec go i =
+            if i + m > n then None
+            else if String.sub page i m = needle then Some i
+            else go (i + 1)
+          in
+          match go 0 with
+          | Some i -> i
+          | None -> Alcotest.fail ("the listing does not carry " ^ needle)
+        in
+        let entry name = "       " ^ name ^ "  " in
+        List.iter
+          (fun (a, b) ->
+            Alcotest.(check bool) (a ^ " comes before " ^ b) true (at a < at b))
+          [
+            ("STANDARD LIBRARY", entry "json");
+            (entry "json", "INTRODUCTION");
+            ("INTRODUCTION", entry "syntax");
+            (entry "syntax", "CORE STRUCTURES");
+            ("CORE STRUCTURES", entry "ArrayBuilder");
+            (entry "ArrayBuilder", "SEE ALSO");
+          ]);
     tc "renders a package's reference" (fun () ->
         match Emo_cli.Man.find "json" with
         | None -> Alcotest.fail "the json page is not in the binary"
-        | Some markdown ->
-            let page = Emo_cli.Man.package_page "json" markdown in
+        | Some found ->
+            let page = Emo_cli.Man.page_text found in
             List.iter
               (fun text ->
                 Alcotest.(check bool)
@@ -5757,10 +5729,81 @@ let man_tests =
                 "DECODE";
                 "def decode(text String) (R, Json)";
               ]);
+    tc "renders a language page the same way" (fun () ->
+        let renders name heading =
+          match Emo_cli.Man.find name with
+          | None -> Alcotest.fail ("the " ^ name ^ " page is not in the binary")
+          | Some found ->
+              let page = Emo_cli.Man.page_text found in
+              List.iter
+                (fun text ->
+                  Alcotest.(check bool)
+                    ("renders " ^ text) true (contains page text))
+                [
+                  heading;
+                  "Emo Language";
+                  "NAME";
+                  name ^ " — ";
+                  "DESCRIPTION";
+                  "SEE ALSO";
+                ];
+              Alcotest.(check bool)
+                "a language page has no synopsis" false
+                (contains page "SYNOPSIS")
+        in
+        renders "syntax" "SYNTAX(7)";
+        renders "Box" "BOX(7)");
+    tc "a page answers to its name and to its file's name" (fun () ->
+        match
+          (Emo_cli.Man.find "ArrayBuilder", Emo_cli.Man.find "array_builder")
+        with
+        | Some by_name, Some by_file ->
+            Alcotest.(check string)
+              "one page, two spellings" by_name.markdown by_file.markdown
+        | None, _ -> Alcotest.fail "the ArrayBuilder page is not in the binary"
+        | Some _, None ->
+            Alcotest.fail
+              "the ArrayBuilder page does not answer to its file name");
+    tc "serves a page's markdown as written" (fun () ->
+        let opens name opening =
+          match Emo_cli.Man.find name with
+          | None -> Alcotest.fail ("the " ^ name ^ " page is not in the binary")
+          | Some found ->
+              Alcotest.(check bool)
+                ("the " ^ name ^ " page's opening")
+                true
+                (contains found.markdown opening)
+        in
+        opens "tour" "# A tour of Emo";
+        opens "Box" "# Box\n\n`Box` is the language's one mutable cell");
+    tc "the listing carries each structure's opening sentence" (fun () ->
+        let page = Emo_cli.Man.list_page () in
+        Alcotest.(check bool)
+          "the builder, from what its sentence says about the name" true
+          (contains page "ArrayBuilder  grows an Array one element at a time"));
     tc "an unknown name has no page" (fun () ->
         Alcotest.(check bool)
           "no entry" true
-          (Emo_cli.Man.find "no-such-package" = None));
+          (Emo_cli.Man.find "no-such-page" = None));
+    tc "the pager takes MANPAGER, then PAGER, then the default" (fun () ->
+        let pager_is ?(manpager = None) ?(pager = None) ?(term = Some "xterm")
+            expected =
+          Alcotest.(check (option string))
+            (match expected with Some p -> p | None -> "no pager")
+            expected
+            (Emo_cli.Man.pager_of ~manpager ~pager ~term)
+        in
+        pager_is ~manpager:(Some "cat") ~pager:(Some "more") (Some "cat");
+        pager_is ~manpager:(Some "") ~pager:(Some "more") (Some "more");
+        pager_is ~pager:(Some "cat") (Some "cat");
+        pager_is ~term:None None;
+        pager_is ~term:(Some "dumb") None;
+        (* the default is less where less is installed, as on a terminal *)
+        if Emo_cli.Man.command_available "less" then begin
+          pager_is (Some "less -F -X");
+          (* a pager that cannot run is no setting: the default stands in *)
+          pager_is ~pager:(Some "/no/such/pager") (Some "less -F -X")
+        end);
   ]
 
 (* ---- browser: the page bundle (T48.10) ---- *)
@@ -8628,8 +8671,6 @@ let () =
       ("emoji", emoji_tests);
       ("doctor", doctor_tests);
       ("path_guard", guard_tests);
-      ("docs", docs_tests);
-      ("lang", lang_tests);
       ("man", man_tests);
       ("browser", browser_tests);
     ]

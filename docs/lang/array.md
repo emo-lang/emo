@@ -188,5 +188,5 @@ An array's length is fixed. To build one without knowing its length up front, gr
 
 ## See also
 
-- `emo lang array_builder` — the growing array
-- `emo lang tuple` — the fixed group that does not mutate
+- `emo man array_builder` — the growing array
+- `emo man tuple` — the fixed group that does not mutate

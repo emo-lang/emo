@@ -51,7 +51,7 @@ PATH 上出现两个名为 `emo` 的二进制，是一种静默的失败：`~/.e
 (EX_CONFIG)，而不是去猜：
 
 ```console
-$ emo docs tour
+$ emo man tour
 emo: PATH resolves `emo` to 2 binaries — refusing to guess which one you meant
   /home/me/.emo/bin/emo  (this one — it would run)
   /home/me/.local/bin/emo -> /home/me/src/emo/_build/default/src/emo_cli/emo.exe  (shadowed)
@@ -111,70 +111,57 @@ release 二进制——只要 OCaml 工具链在 PATH 上：`ocamlfind`，带 ru
 刻意缺席——回调本身就在绑定里，但补全什么(关键字、会话内的名字、
 已 require 的包)是另一项设计。
 
-## 标准库的参考页
+## 手册页
 
-`emo man` 从二进制内部读取标准库的参考——就是 `docs/stdlib/` 里的
-那些页面，每个包一页，外加 [`docs/stdlib.md`](../stdlib.md) 作为总览：
+`emo man` 是读取二进制所携带文档的唯一入口。页面在构建时以生成数据的
+形式随二进制携带，所以安装好的编译器身边什么都不需要。页面分三层：
 
-```console
-$ emo man            # 列出随标准库携带的页面
-$ emo man json       # 渲染 json 包的页面
-$ emo man stdlib     # 标准库总览
-```
-
-包页面读起来就是一张 man page:NAME、SYNOPSIS(清单里的版本钉与
-`import`)、DESCRIPTION(文档自己的各小节)与 SEE ALSO。渲染器读取
-这些页面所用的 Markdown 子集——标题、段落、围栏代码块、无序与有序
-列表、表格、行内代码、链接与强调——按终端排版：正文按 man 的缩进、
-折行到 `COLUMNS`(未设置时 80);代码块只缩进、不折行;过宽的表格
-收缩到页面宽度并逐单元格折行。stdout 是终端、且 `MANPAGER`(或
-`PAGER`)指向一个能运行的命令时，页面交给它分页;否则直接打印。
-
-页面不是手工复制的：构建时由 `devtools/gen-man-data.sh` 从
-`docs/stdlib.md` 与 `docs/stdlib/*.md` 生成 `(名字, Markdown)` 数据
-模块，所以改文档再重新构建就是全部更新——与标准库源码走过的路径
-相同(T24.2)。参考页只有英文;`docs/zh-CN/stdlib/` 下的中文译本供在
-仓库里阅读。
-
-## 语言的介绍页
-
-`emo docs` 从二进制内部输出 `docs/intro/` 下的介绍页——AI harness
-在开发项目时把它们当开发文档读：
+- **标准库**——[`docs/stdlib.md`](../stdlib.md) 作为总览，名为 `stdlib`；
+  [`docs/stdlib/`](../stdlib/) 下每个包一页参考页，以包名命名。
+- **介绍**——[`docs/intro/`](../intro/) 下的页面，以文件名命名：语法、类型
+  系统、模块、包、并发、网络、配置、测试、原生构建、宏，以及语言导览。
+- **核心结构**——[`docs/lang/`](../lang/) 下的页面，每种结构一页，按结构名
+  或按页面自己的名字都能读到(`ArrayBuilder`、`array_builder`)。
 
 ```console
-$ emo docs            # 列出二进制携带的页面
-$ emo docs syntax     # 输出 syntax 页
-$ emo docs type-system
+$ emo man               # 列出二进制携带的页面
+$ emo man json          # 一个包的参考页
+$ emo man stdlib        # 标准库总览
+$ emo man syntax        # 一页介绍页
+$ emo man ArrayBuilder  # 一页核心结构页
 ```
 
-与为终端渲染页面的 `emo man` 不同，`emo docs` 把每页按原样输出为
-它本来的 Markdown——读者是程序，程序读 Markdown、走管道，所以没有
-分页器，也没有排版。不指定主题时，列出它携带的页面。页面随二进制
-携带的方式与参考页相同：构建时由 `devtools/gen-docs-data.sh` 从
-`docs/intro/*.md` 生成 `(名字, Markdown)` 数据模块。页面只有英文;
-`docs/zh-CN/intro/` 下的中文译本供在仓库里阅读。`just docs-check`(或
-`devtools/check-docs-data.sh`)会把二进制输出的每一页与对应的文件逐字节
-比较，所以生成器或读取端漏掉的页面会直接报错，而不是悄悄少一个主题。
+输出跟着读者走。在终端上，页面排版成一张 man page:NAME、SYNOPSIS(清单里
+的版本钉与 `import`，只有包页有)、DESCRIPTION(文档自己的各小节)与
+SEE ALSO——标准库在第 3 节，语言在第 7 节。渲染器读取这些页面所用的
+Markdown 子集——标题、段落、围栏代码块、无序与有序列表、表格、行内代码、
+链接与强调——按终端排版：正文按 man 的缩进、折行到 `COLUMNS`(未设置时
+80);代码块只缩进、不折行;过宽的表格收缩到页面宽度并逐单元格折行。
+在终端上，页面经分页器输出：`MANPAGER` 指向能运行的命令就用它;否则按
+同样的规则看 `PAGER`;两者都没设时用 `less`(没装 `less` 则用 `more`)。
+默认分页器在页面不超过一屏时直接退出，读过的内容留在回滚缓冲里;
+`PAGER=cat` 表示完全不用分页器。
 
-## 语言的核心结构
-
-`emo lang` 输出 `docs/lang/` 下的核心结构页——每种结构一页：`Array`、
-`ArrayBuilder`、`Atomic`、`Box`、`Bytes`、`List`、`Map` 与 `Tuple`，写的是
-接口、什么会被拒绝，以及跨进程时的行为：
+走管道或重定向时，`emo man <page>` 把页面按原样输出为它本来的
+Markdown——这是程序读取的形式，AI harness 或脚本都一样，三层上的每一页
+都相同：
 
 ```console
-$ emo lang                 # 列出二进制携带的页面
-$ emo lang ArrayBuilder    # 按结构名输出一页
-$ emo lang array_builder   # 同一页，按文件名
+$ emo man concurrency | head -1
+# Concurrency
 ```
 
-页面与 `emo docs` 一样按原样输出为 Markdown，随二进制携带的方式也相同：
-构建时由 `devtools/gen-lang-data.sh` 从 `docs/lang/*.md` 生成
-`(名字, 文件名, Markdown)` 数据模块——一页的名字是它的第一个标题。每一页的
-每个 `run` 块都是导览检查器会编译并运行的程序(`just lang-tour`)，
-`docs/zh-CN/lang/` 下的中文镜像携带逐字节相同的代码块。`just lang-check`
-(或 `devtools/check-lang-data.sh`)会把二进制输出的每一页与对应的文件逐字节
-比较。
+页面不是手工复制的：构建时由 `devtools/gen-man-data.sh`、
+`devtools/gen-docs-data.sh` 与 `devtools/gen-lang-data.sh` 分别从
+`docs/stdlib.md` 加 `docs/stdlib/*.md`、`docs/intro/*.md`、`docs/lang/*.md`
+生成数据模块，所以改文档再重新构建就是全部更新——与标准库源码走过的路径
+相同(T24.2)。`just man-check`(或 `devtools/check-man-data.sh`)会把
+二进制输出的每一页与对应的文件逐字节比较，所以生成器或读取端漏掉的页面
+会直接报错，而不是悄悄少一页。核心结构页的每个 `run` 块都是导览检查器会
+编译并运行的程序(`just lang-tour`)，`docs/zh-CN/lang/` 下的中文镜像携带
+逐字节相同的代码块。页面只有英文;`docs/zh-CN/` 下的中文译本供在仓库里
+阅读。未知名字会被拒绝:`emo man nope` 在 stderr 上打印
+``no manual entry for `nope` `` 并以 65 退出，同时点名列出页面的那条命令。
 
 ## 参考
 

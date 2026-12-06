@@ -262,6 +262,6 @@ take()
 
 ## See also
 
-- `emo lang array` — the fixed-length array `to_array` answers
-- `emo lang list` — the double-ended queue that mutates in place
+- `emo man array` — the fixed-length array `to_array` answers
+- `emo man list` — the double-ended queue that mutates in place
 - `docs/intro/syntax.md`, the Mutability section, for the closed set of mutable values

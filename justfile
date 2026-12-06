@@ -393,16 +393,17 @@ tour:
 tour-selftest:
     devtools/tour-check-selftest.sh
 
-# docs-check: the pages `emo docs` carries are docs/intro/*.md byte for
-# byte. The pages ride the binary as generated data (docs_data.ml), so
-# this holds the chain to its one promise: `emo docs <name>` prints
-# docs/intro/<name>.md unchanged, and the listing names exactly the
-# directory's files. Run it after editing a page or the generator.
+# man-check: the pages `emo man` carries are the files under docs/stdlib/,
+# docs/intro/, and docs/lang/, byte for byte. The pages ride the binary as
+# generated data, so this holds the chain to its one promise: piped, `emo
+# man <name>` prints the page's file unchanged, and the listing names
+# exactly the pages the directories hold. Run it after editing a page or a
+# generator.
 #
-# docs-check: verify `emo docs` serves docs/intro/*.md unchanged
-docs-check:
+# man-check: verify `emo man` serves every page file unchanged
+man-check:
     dune build src/emo_cli/emo.exe
-    devtools/check-docs-data.sh
+    devtools/check-man-data.sh
 
 # lang-tour: compile and run every ```emo block of the core structure
 # pages (docs/lang/*.md) under the tour's rule, then check that each
@@ -418,18 +419,6 @@ lang-tour:
     for page in docs/lang/*.md; do
         devtools/tour-check.sh --pair "$page" "docs/zh-CN/lang/$(basename "$page")"
     done
-
-# lang-check: the pages `emo lang` carries are docs/lang/*.md byte for
-# byte. The pages ride the binary as generated data (lang_data.ml), so
-# this holds the chain to its one promise: `emo lang <name>` prints the
-# page unchanged, by its name and by its file's name, and the listing
-# names exactly the directory's pages. Run it after editing a page or
-# the generator.
-#
-# lang-check: verify `emo lang` serves docs/lang/*.md unchanged
-lang-check:
-    dune build src/emo_cli/emo.exe
-    devtools/check-lang-data.sh
 
 # docs-site: render the documentation pages (the language tour and the
 # EmoUI guide, each with its Chinese mirror) into the static site under

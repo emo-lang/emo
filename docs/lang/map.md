@@ -232,5 +232,5 @@ take()
 
 ## See also
 
-- `emo lang array` — what `keys()` and `values()` answer
-- `emo lang list`, `emo lang array_builder` — the other mutable containers
+- `emo man array` — what `keys()` and `values()` answer
+- `emo man list`, `emo man array_builder` — the other mutable containers
