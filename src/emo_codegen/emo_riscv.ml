@@ -462,7 +462,7 @@ let class_of env display =
 let field_index env obj_ety name =
   let display =
     match obj_ety with
-    | Emo_check.ClassType d -> d
+    | Emo_check.ClassType (d, _) -> d
     | _ -> (
         match env.fclass with
         | Some d -> d
@@ -3561,7 +3561,7 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               emit_expr env d self_;
               call_runtime env "emo_bytes_to_string"
           | _ -> refuse (Printf.sprintf "the Bytes method `%s`" name))
-      | Emo_check.ClassType display -> (
+      | Emo_check.ClassType (display, _) -> (
           let c = class_of env display in
           match List.assoc_opt (Emo_ir.sanitize_ident name) c.cls_methods with
           | Some mangled -> (

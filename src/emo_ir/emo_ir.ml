@@ -225,6 +225,28 @@ let is_runtime_impl = function
       || (String.length name >= 5 && String.sub name 0 5 = "rand_")
       || is_time_impl name || is_browser_impl name || is_hm_impl name
 
+(* The checker's type of an expression as the IR reads it — erasure. A
+   class instance keeps its name and drops its type arguments: they are
+   what the checker checks a use against, and no backend reads them. A type
+   parameter stands for a type only the class's own code is checked
+   against, so it is the dynamic value it is at run time. An element type
+   follows the same rule inside its container. *)
+let rec erase_type (t : Emo_check.t) : Emo_check.t =
+  match t with
+  | Emo_check.ClassType (c, _) -> Emo_check.ClassType (c, [])
+  | Emo_check.TypeParam _ -> Emo_check.Unknown
+  | Emo_check.ArrayType e -> Emo_check.ArrayType (erase_type e)
+  | Emo_check.MapType (k, v) -> Emo_check.MapType (erase_type k, erase_type v)
+  | Emo_check.TupleType ts -> Emo_check.TupleType (List.map erase_type ts)
+  | Emo_check.BoxType e -> Emo_check.BoxType (erase_type e)
+  | Emo_check.AtomicType e -> Emo_check.AtomicType (erase_type e)
+  | Emo_check.ListType e -> Emo_check.ListType (erase_type e)
+  | Emo_check.BuilderType e -> Emo_check.BuilderType (erase_type e)
+  | Emo_check.FuncType (ps, r) ->
+      Emo_check.FuncType
+        (List.map (fun (n, p) -> (n, erase_type p)) ps, erase_type r)
+  | other -> other
+
 let type_of env (span : Emo_support.Span.t) : Emo_check.t =
   match
     Hashtbl.find_opt env.types
@@ -232,7 +254,7 @@ let type_of env (span : Emo_support.Span.t) : Emo_check.t =
         span.Emo_support.Span.start,
         span.Emo_support.Span.stop )
   with
-  | Some t -> t
+  | Some t -> erase_type t
   | None -> Emo_check.Unknown
 
 let rec mk env span desc : expr = { ety = type_of env span; desc }
@@ -1177,9 +1199,11 @@ and decl_type env (a : Ast.type_decl) : Emo_check.t =
   | Ast.Named_type name -> (
       match resolve_type_ref env name with
       | Some (_, q, S_interface) -> Emo_check.InterfaceType q
-      | Some (_, q, S_class _) -> Emo_check.ClassType q
+      | Some (_, q, S_class _) -> Emo_check.ClassType (q, [])
       | Some (_, q, S_enum) -> Emo_check.EnumType q
       | _ -> Emo_check.Unknown)
+  (* A class's type parameter resolves to nothing here, so it reads as
+     Unknown — the dynamic value it is at run time. *)
   | Ast.Applied_type ("Array", [ elem ]) ->
       Emo_check.ArrayType (decl_type env elem)
   | Ast.Applied_type ("Box", [ elem ]) -> Emo_check.BoxType (decl_type env elem)
@@ -1191,7 +1215,12 @@ and decl_type env (a : Ast.type_decl) : Emo_check.t =
       Emo_check.BuilderType (decl_type env elem)
   | Ast.Applied_type ("Map", [ key; value ]) ->
       Emo_check.MapType (decl_type env key, decl_type env value)
-  | Ast.Applied_type (_, _) -> Emo_check.Unknown
+  | Ast.Applied_type (name, _) -> (
+      (* a class written with its type arguments: the class, its arguments
+         erased like every instance's *)
+      match resolve_type_ref env name with
+      | Some (_, q, S_class _) -> Emo_check.ClassType (q, [])
+      | _ -> Emo_check.Unknown)
   | Ast.Tuple_type ts -> Emo_check.TupleType (List.map (decl_type env) ts)
 
 (* ---- Stage B completeness ----
@@ -1778,7 +1807,7 @@ let lower (input : input) : program =
           | Ast.Item_class c ->
               let display = c.Ast.class_name in
               let self_type =
-                Some (Emo_check.ClassType (qualify_name m.mpath display))
+                Some (Emo_check.ClassType (qualify_name m.mpath display, []))
               in
               let init =
                 Option.map
@@ -1866,7 +1895,7 @@ let lower (input : input) : program =
                 | Ast.Named_type name -> (
                     match resolve_type_ref env name with
                     | Some (_, q, S_interface) -> Emo_check.InterfaceType q
-                    | Some (_, q, S_class _) -> Emo_check.ClassType q
+                    | Some (_, q, S_class _) -> Emo_check.ClassType (q, [])
                     | _ -> decl_type env a)
                 | Ast.Tuple_type ts ->
                     Emo_check.TupleType (List.map foreign_ffi_type ts)

@@ -19,9 +19,10 @@ mechanics that make a language small and predictable are here:
   package is a module prefix; `internal/` is the one privacy rule.
   There are no import lists, no export lists, and no visibility
   keywords.
-- **No generics machinery.** Parameterized types (`Array[T]`,
-  `Map[K, V]`, `Box[T]`) are type-declaration vocabulary the checker
-  knows; applications rely on inference and rarely spell a type.
+- **No type ceremony.** Parameterized types are declaration vocabulary,
+  the builtin containers and a class's own type parameters alike; every
+  use is checked against the types it gets, and an application rarely
+  spells a type.
 - **A small toolchain.** One `emo` binary carries the standard library
   and the compilers. `emo build` needs only the system C compiler;
   `emo new`, `emo run`, `emo check`, `emo test`, `emo doctor`, `emo

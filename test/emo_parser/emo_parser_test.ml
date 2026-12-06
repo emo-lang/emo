@@ -211,16 +211,21 @@ and pp_fields fmt = function
   | fs -> Format.fprintf fmt "(fields @[<hov>%a@])" (pp_list pp_field) fs
 
 and pp_class_def fmt (c : Emo_ast.class_def) =
+  (* the head: the name, and the type parameters the class declares *)
+  let head =
+    match c.Emo_ast.class_type_params with
+    | [] -> c.Emo_ast.class_name
+    | params -> c.Emo_ast.class_name ^ "[" ^ String.concat " " params ^ "]"
+  in
   match c.Emo_ast.class_init with
   | Some init ->
-      Format.fprintf fmt "(class %s @[<hov>%a (init %a|@[<hov>%a@]) %a@])"
-        c.Emo_ast.class_name pp_fields c.Emo_ast.class_fields pp_params
-        init.Emo_ast.def_params (pp_list pp_stmt) init.Emo_ast.def_body
-        (pp_list pp_fun_def) c.Emo_ast.class_methods
-  | None ->
-      Format.fprintf fmt "(class %s @[<hov>%a %a@])" c.Emo_ast.class_name
-        pp_fields c.Emo_ast.class_fields (pp_list pp_fun_def)
+      Format.fprintf fmt "(class %s @[<hov>%a (init %a|@[<hov>%a@]) %a@])" head
+        pp_fields c.Emo_ast.class_fields pp_params init.Emo_ast.def_params
+        (pp_list pp_stmt) init.Emo_ast.def_body (pp_list pp_fun_def)
         c.Emo_ast.class_methods
+  | None ->
+      Format.fprintf fmt "(class %s @[<hov>%a %a@])" head pp_fields
+        c.Emo_ast.class_fields (pp_list pp_fun_def) c.Emo_ast.class_methods
 
 and pp_interface_def fmt (i : Emo_ast.interface_def) =
   match i.Emo_ast.interface_methods with
@@ -1654,6 +1659,121 @@ def ok() Int64 {
         Alcotest.(check string)
           "code" "E2022"
           (code_of (List.nth diagnostics 0)));
+    tc "a class whose header fails is skipped whole, body and all" (fun () ->
+        let items, diagnostics =
+          parse_program_with_diagnostics
+            {|class Stack[] {
+  def push(v T) Stack[T] {
+    return self
+  }
+}
+println("after")|}
+        in
+        Alcotest.(check int) "error count" 1 (List.length diagnostics);
+        Alcotest.(check string)
+          "code" "E2001"
+          (code_of (List.nth diagnostics 0));
+        Alcotest.(check int)
+          "the item after it still parses" 1 (List.length items));
+    tc "a member that fails does not hide the other members' errors" (fun () ->
+        let items, diagnostics =
+          parse_program_with_diagnostics
+            {|class C {
+  def a() Int64 {
+    return 1 +
+  }
+
+  def b() Int64 {
+    return 1 +
+  }
+}
+println("after")|}
+        in
+        Alcotest.(check int) "error count" 2 (List.length diagnostics);
+        Alcotest.(check string)
+          "first" "test.emo:4:3"
+          (Span.to_string (List.nth diagnostics 0).Diagnostic.span);
+        Alcotest.(check string)
+          "second" "test.emo:8:3"
+          (Span.to_string (List.nth diagnostics 1).Diagnostic.span);
+        Alcotest.(check int)
+          "the item after the class still parses" 1 (List.length items));
+    tc "a class body's error is reported once, not again at its closing brace"
+      (fun () ->
+        let items, diagnostics =
+          parse_program_with_diagnostics
+            {|class C {
+  def init() {
+    self.x =
+  }
+
+  def get() Int64 {
+    return self.x
+  }
+}
+println("after")|}
+        in
+        Alcotest.(check int) "error count" 1 (List.length diagnostics);
+        Alcotest.(check string)
+          "code" "E2001"
+          (code_of (List.nth diagnostics 0));
+        Alcotest.(check int) "item count" 1 (List.length items));
+    tc "a member error leaves the top level in the top level's mode" (fun () ->
+        let _, diagnostics =
+          parse_program_with_diagnostics
+            {|class C {
+  def init() {
+    self.x =
+  }
+}
+self.y = 2
+println("after")|}
+        in
+        Alcotest.(check int) "error count" 2 (List.length diagnostics);
+        Alcotest.(check string)
+          "first" "E2001"
+          (code_of (List.nth diagnostics 0));
+        Alcotest.(check string)
+          "second" "E2016"
+          (code_of (List.nth diagnostics 1)));
+    tc "an `emo` group reads past a failed member for the next one's error"
+      (fun () ->
+        let items, diagnostics =
+          parse_program_with_diagnostics
+            {|emo Math2 {
+  var x = 1
+  def ok() Int64 {
+    return 1
+  }
+  const bad =
+  def late() Int64 {
+    return 2
+  }
+}
+println(Math2.ok())|}
+        in
+        Alcotest.(check int) "error count" 2 (List.length diagnostics);
+        Alcotest.(check string)
+          "first" "E2001"
+          (code_of (List.nth diagnostics 0));
+        Alcotest.(check string)
+          "second" "E2002"
+          (code_of (List.nth diagnostics 1));
+        Alcotest.(check int) "item count" 1 (List.length items));
+    tc "a class left open at end of input reports once" (fun () ->
+        let items, diagnostics =
+          parse_program_with_diagnostics
+            {|class C {
+  def init() {
+    self.x = 1
+  }
+|}
+        in
+        Alcotest.(check int) "error count" 1 (List.length diagnostics);
+        Alcotest.(check string)
+          "code" "E2001"
+          (code_of (List.nth diagnostics 0));
+        Alcotest.(check int) "item count" 0 (List.length items));
   ]
 
 let import_tests =
@@ -1992,6 +2112,169 @@ let binding_type_tests =
         | _ -> Alcotest.fail "expected a group");
   ]
 
+(* The class's type parameters, as the parser collected them from a
+   program holding that one class. *)
+let class_params source =
+  match parse_program source with
+  | [ { Emo_ast.item_desc = Emo_ast.Item_class c; _ } ] ->
+      c.Emo_ast.class_type_params
+  | items ->
+      Alcotest.fail
+        (Printf.sprintf "expected one class, got %d item(s)" (List.length items))
+
+let type_param_tests =
+  [
+    tc "a class declares its type parameters after its name" (fun () ->
+        Alcotest.(check string)
+          "shape"
+          "(class Stack[T] (fields) (def push (param v T) Stack[T] |(return \
+           self)))"
+          (render pp_item
+             (parse_program
+                {|class Stack[T] {
+  def push(v T) Stack[T] {
+    return self
+  }
+}|}
+             |> List.hd)));
+    tc
+      "two parameters read in order, and a signature builds an applied type \
+       from them" (fun () ->
+        let source =
+          {|class Pair[K, V] {
+  def init(key K, value V) {
+    self.key = key
+    self.value = value
+  }
+
+  def swapped() Pair[V, K] {
+    return Pair.new(self.value, self.key)
+  }
+}|}
+        in
+        Alcotest.(check string)
+          "parameters" "K V"
+          (String.concat " " (class_params source));
+        match parse_program source with
+        | [ { Emo_ast.item_desc = Emo_ast.Item_class c; _ } ] -> (
+            match c.Emo_ast.class_methods with
+            | [ { Emo_ast.def_params = []; def_return = Some ret; _ } ] ->
+                Alcotest.(check string)
+                  "return type" "Pair[V K]" (render pp_type_ann ret)
+            | methods ->
+                Alcotest.fail
+                  (Printf.sprintf "expected one method, got %d"
+                     (List.length methods)))
+        | items ->
+            Alcotest.fail
+              (Printf.sprintf "expected one class, got %d item(s)"
+                 (List.length items)));
+    tc "a class with no bracketed list declares none" (fun () ->
+        Alcotest.(check string)
+          "parameters" ""
+          (String.concat " "
+             (class_params
+                {|class Point {
+  def init(x Int64) {
+    self.x = x
+  }
+}|})));
+    tc "an empty parameter list is refused" (fun () ->
+        let diagnostic =
+          program_err
+            "class Stack[] {\n\
+            \  def push(v T) Stack[T] {\n\
+            \    return self\n\
+            \  }\n\
+             }"
+        in
+        Alcotest.(check string) "code" "E2001" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "a type parameter list needs at least one name"
+          diagnostic.Diagnostic.message);
+    tc "a parameter list rejects a trailing comma" (fun () ->
+        let diagnostic =
+          program_err
+            "class Pair[K, V,] {\n\
+            \  def init(key K) {\n\
+            \    self.key = key\n\
+            \  }\n\
+             }"
+        in
+        Alcotest.(check string) "code" "E2001" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "type parameter lists do not take a trailing comma"
+          diagnostic.Diagnostic.message);
+    tc "a parameter is named like a type" (fun () ->
+        let diagnostic =
+          program_err
+            "class Stack[t] {\n\
+            \  def push(v T) Stack[T] {\n\
+            \    return self\n\
+            \  }\n\
+             }"
+        in
+        Alcotest.(check string) "code" "E2017" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "expected a type parameter name, found identifier `t`"
+          diagnostic.Diagnostic.message);
+    tc "a parameter is declared once per class" (fun () ->
+        let diagnostic =
+          program_err
+            "class Pair[K, K] {\n\
+            \  def init(key K) {\n\
+            \    self.key = key\n\
+            \  }\n\
+             }"
+        in
+        Alcotest.(check string) "code" "E2041" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "the type parameter `K` is declared twice in this class"
+          diagnostic.Diagnostic.message);
+    tc "an interface takes no type parameters" (fun () ->
+        let diagnostic =
+          program_err "interface Sized[T] {\n  def length() Int64\n}"
+        in
+        Alcotest.(check string) "code" "E2042" (code_of diagnostic);
+        Alcotest.(check string)
+          "message"
+          "only a class declares type parameters; an interface takes none"
+          diagnostic.Diagnostic.message);
+    tc "an enum takes no type parameters" (fun () ->
+        let diagnostic = program_err "enum Color[T] { red }" in
+        Alcotest.(check string) "code" "E2042" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "only a class declares type parameters; an enum takes none"
+          diagnostic.Diagnostic.message);
+    tc "an `emo` group takes no type parameters" (fun () ->
+        let diagnostic =
+          program_err
+            "emo Math[T] {\n  def abs(x Int64) Int64 {\n    return x\n  }\n}"
+        in
+        Alcotest.(check string) "code" "E2042" (code_of diagnostic);
+        Alcotest.(check string)
+          "message"
+          "only a class declares type parameters; an `emo` group takes none"
+          diagnostic.Diagnostic.message);
+    tc "a def takes no type parameters" (fun () ->
+        let diagnostic =
+          program_err "def f[T](x Int64) Int64 {\n  return x\n}"
+        in
+        Alcotest.(check string) "code" "E2042" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "only a class declares type parameters; a def takes none"
+          diagnostic.Diagnostic.message);
+    tc "a method signature takes no type parameters" (fun () ->
+        let diagnostic =
+          program_err "interface Sized {\n  def length[T]() Int64\n}"
+        in
+        Alcotest.(check string) "code" "E2042" (code_of diagnostic);
+        Alcotest.(check string)
+          "message"
+          "only a class declares type parameters; a method signature takes none"
+          diagnostic.Diagnostic.message);
+  ]
+
 let () =
   Alcotest.run ~bail:true "emo_parser"
     [
@@ -2011,6 +2294,7 @@ let () =
       ("item", item_tests);
       ("def", def_tests);
       ("class", class_tests);
+      ("type parameter", type_param_tests);
       ("interface", interface_tests);
       ("enum", enum_tests);
       ("naming", naming_tests);

@@ -584,8 +584,7 @@ let document_symbols_of_items (text : string) (starts : int array)
             @ List.map field_node c.Ast.class_fields
           in
           Some
-            (node ~name:c.Ast.class_name
-               ~detail:("class " ^ c.Ast.class_name)
+            (node ~name:c.Ast.class_name ~detail:(Ix.class_signature c)
                ~kind:Ix.Kind.class_ ~span:c.Ast.class_span ~children)
       | Ast.Item_interface i ->
           let children =
@@ -1135,9 +1134,14 @@ let handle_hover (state : state) (params : Yojson.Safe.t) : Yojson.Safe.t =
           match Completion.builtin_hover_at ~items text offset with
           | Some value -> hover_reply value
           | None -> (
-              match Lsp_completion.syntax_hover_at text offset with
+              (* a class's type parameter, under the cursor inside the class
+                 that declares it *)
+              match Completion.type_param_hover_at ~items ~text ~offset with
               | Some value -> hover_reply value
-              | None -> `Null))
+              | None -> (
+                  match Lsp_completion.syntax_hover_at text offset with
+                  | Some value -> hover_reply value
+                  | None -> `Null)))
       | (s : Ix.symbol) :: _ ->
           let doc = doc_comment_of_symbol ~buffer:text ~buffer_file:file s in
           let file = if s.Ix.file = "" then None else Some s.Ix.file in

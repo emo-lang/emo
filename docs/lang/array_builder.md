@@ -123,6 +123,7 @@ kids.push(1)    // error[E4004]: `push` expects String, got Int64
 The rules the pin follows:
 
 - It lands on the `const` binding named at the base of the pushed chain — `kids.push("a").push("b")` pins `kids` just as plainly — and a push inside an `if` or a loop body pins the outer binding too.
+- The two branches of an `if` settle the pin between them, for the code after it: a push in either branch pins the outer binding, the same element type from both is that type, and two different element types are one error at the `if` — `error[E4004]: the branches of this \`if\` pin \`b\` to two types: ArrayBuilder[String] in one, ArrayBuilder[Int64] in the other`. A branch that ends in `return`, `raise`, `break`, or `continue` is not counted: nothing after the `if` runs on its behalf.
 - A `var` binding accepts any element type, unless it declares one: `var b ArrayBuilder[String]` is checked like the `const` above.
 - A push written inside a larger expression pins nothing, since only a whole statement is a place a binding's type can be settled: `println(b.push("a"))` leaves `b` open.
 - The pin is per binding. A push through a function's own parameter checks against that parameter's type; a bare `ArrayBuilder` parameter accepts any element.

@@ -1091,7 +1091,7 @@ mid-implementation:
   portable core + TUI + SSR first, native toolkits next, DOM last; no
   layout parity guarantee, no animation, no accessibility story in v1
   beyond what the native widgets give.
-- **No generics and no default parameters.** Node arrays are `Array[Node]`
+- **No generic functions and no default parameters.** Node arrays are `Array[Node]`
   (fine — the interface is the element type), but style factories carry
   `N` copy methods, exactly as `plot` accepted. Bounded boilerplate.
 - **Long-running memory on the `c` target.** Retired: step 49 landed

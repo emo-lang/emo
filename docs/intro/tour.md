@@ -335,6 +335,59 @@ Hello!
 你好!
 ```
 
+A class may declare **type parameters**, a bracketed list after its name.
+They name the types an instance gets, and every use of the class is checked
+against them — the constructor's arguments settle them, and a method's
+answer takes the instance's type. No type is spelled at the call site:
+
+```emo run id=objects-type-params
+class Cell[T] {
+  def init(value T) {
+    self.value = value
+  }
+
+  def get() T {
+    return self.value
+  }
+}
+
+class Pair[K, V] {
+  def init(key K, value V) {
+    self.key = key
+    self.value = value
+  }
+
+  def swap() Pair[V, K] {
+    return Pair.new(self.value, self.key)
+  }
+
+  def second() V {
+    return self.value
+  }
+}
+
+const answer = Cell.new(41)
+println(answer.get() + 1)
+
+const word Cell[String] = Cell.new("hi")
+println(word.get() + "!")
+
+const pair = Pair.new(1, "one")
+println(pair.swap().second())
+```
+
+```output
+42
+hi!
+1
+```
+
+`Cell.new(41)` is a `Cell[Int64]` from its argument, so `answer.get() + 1`
+is checked as Int64 arithmetic; a binding may spell the arguments when it
+wants to, as `word` does. Inside the class a value of `T` is stored,
+passed, and returned, never operated on — its type is the instance's to
+say (see [Type System](type-system.md)).
+
 ## 5 · Enums and `case`
 
 An `enum` is a closed set of named values. `case` matches a value against

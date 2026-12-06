@@ -434,6 +434,39 @@ let builtin_hover_at ~(items : Emo_ast.item list) (text : string) (offset : int)
           | None -> None)
       | _ -> None)
 
+(* The hover for a class's type parameter: the word under the cursor names
+   one, and the cursor stands inside the class that declares it — the one
+   place the name means the parameter. It shows the class's own line, so
+   the hover reads as the declaration does. *)
+let type_param_hover_at ~(items : Emo_ast.item list) ~(text : string)
+    ~(offset : int) : string option =
+  match Resolve.identifier_at text offset with
+  | None -> None
+  | Some (word, _, _) -> (
+      let declares (item : Emo_ast.item) =
+        match item.Emo_ast.item_desc with
+        | Emo_ast.Item_class c ->
+            let span = c.Emo_ast.class_span in
+            span.Emo_support.Span.start <= offset
+            && offset <= span.Emo_support.Span.stop
+            && List.mem word c.Emo_ast.class_type_params
+        | _ -> false
+      in
+      match List.find_opt declares items with
+      | Some item -> (
+          match item.Emo_ast.item_desc with
+          | Emo_ast.Item_class c ->
+              Some
+                (Printf.sprintf
+                   "```emo\n\
+                    %s\n\
+                    ```\n\n\
+                    `%s` is a type parameter of `%s`: the type an instance \
+                    names, usable in this class's signatures and bodies"
+                   (Ix.class_signature c) word c.Emo_ast.class_name)
+          | _ -> None)
+      | None -> None)
+
 (* ---- Registry packages ---------------------------------------------- *)
 
 let is_version_dir name =

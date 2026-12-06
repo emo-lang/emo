@@ -1233,7 +1233,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
       | _ -> (
           let known_class =
             match obj.Emo_ir.ety with
-            | Emo_check.ClassType c ->
+            | Emo_check.ClassType (c, _) ->
                 (* The checker's ClassType carries the display name; the
                    field tables key on the mangled cname. *)
                 Some
@@ -2556,7 +2556,7 @@ and method_call env self_ name args =
   in
   let recv_class =
     match self_.Emo_ir.ety with
-    | Emo_check.ClassType c -> (
+    | Emo_check.ClassType (c, _) -> (
         match
           List.find_opt
             (fun (cl : Emo_ir.class_) -> String.equal cl.Emo_ir.cdisplay c)
@@ -3330,7 +3330,7 @@ and builtin_method_call env self_ name args =
         (* The checker's ClassType carries the display name; the
            function table keys on the mangled one. *)
         match self_.Emo_ir.ety with
-        | Emo_check.ClassType c -> (
+        | Emo_check.ClassType (c, _) -> (
             match
               List.find_opt
                 (fun (cl : Emo_ir.class_) -> String.equal cl.Emo_ir.cdisplay c)
@@ -3540,7 +3540,7 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : W.instr list =
   | Emo_ir.Set_field { self_; name; value } -> (
       let class_name =
         match self_.Emo_ir.ety with
-        | Emo_check.ClassType c -> c
+        | Emo_check.ClassType (c, _) -> c
         | _ -> (
             match env.current_class with
             | Some c -> c

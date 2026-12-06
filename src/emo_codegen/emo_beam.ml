@@ -536,7 +536,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
       | _ -> (
           let known_class =
             match obj.Emo_ir.ety with
-            | Emo_check.ClassType c -> (
+            | Emo_check.ClassType (c, _) -> (
                 match mangled_of_display env.classes c with
                 | Some cname -> Some cname
                 | None -> (
@@ -704,7 +704,7 @@ and method_call env self_ name args =
   in
   let recv_class =
     match self_.Emo_ir.ety with
-    | Emo_check.ClassType c -> mangled_of_display env.classes c
+    | Emo_check.ClassType (c, _) -> mangled_of_display env.classes c
     | _ -> None
   in
   let open_receiver =
@@ -1124,7 +1124,7 @@ and builtin_method_call env self_ name args =
          them — the checker admitted the call) *)
           let candidates =
             match self_.Emo_ir.ety with
-            | Emo_check.ClassType c -> (
+            | Emo_check.ClassType (c, _) -> (
                 match mangled_of_display env.classes c with
                 | Some cname -> [ cname ]
                 | None -> [])
@@ -1532,7 +1532,7 @@ and set_field_call env (self_ : Emo_ir.expr) name (value : Emo_ir.expr) : string
     =
   let class_name =
     match self_.Emo_ir.ety with
-    | Emo_check.ClassType c -> (
+    | Emo_check.ClassType (c, _) -> (
         match mangled_of_display env.classes c with
         | Some cname -> cname
         | None -> (
@@ -6386,7 +6386,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
             @ [
                 Emo_ir.Effect
                   {
-                    ety = Emo_check.ClassType c.Emo_ir.cname;
+                    ety = Emo_check.ClassType (c.Emo_ir.cname, []);
                     desc = Emo_ir.Var "self";
                   };
               ])

@@ -83,6 +83,14 @@ let foreign_signature (f : Ast.foreign_def) : string =
     (type_decl_to_string f.Ast.foreign_return)
     f.Ast.foreign_symbol
 
+(* A class's own line: its name, and the type parameters it declares. *)
+let class_signature (c : Ast.class_def) : string =
+  "class " ^ c.Ast.class_name
+  ^
+  match c.Ast.class_type_params with
+  | [] -> ""
+  | params -> "[" ^ String.concat ", " params ^ "]"
+
 (* ---- Collecting declarations from one file -------------------------- *)
 
 let mk ~name ~kind ~detail ~file ~span ~container ~module_path ~local =
@@ -136,9 +144,8 @@ let collect_items ~(file : string) ~(module_path : string list)
       | Ast.Item_class c ->
           add
             (mk ~name:c.Ast.class_name ~kind:Kind.class_
-               ~detail:("class " ^ c.Ast.class_name)
-               ~file ~span:c.Ast.class_span ~container:None ~module_path
-               ~local:false);
+               ~detail:(class_signature c) ~file ~span:c.Ast.class_span
+               ~container:None ~module_path ~local:false);
           Option.iter
             (fun init ->
               add

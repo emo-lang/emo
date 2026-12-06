@@ -3703,7 +3703,12 @@ let dump_item (it : Emo_ast.item) : string list =
         let init_line =
           match c.Emo_ast.class_init with Some d -> dump_def d | None -> []
         in
-        [ Printf.sprintf "class %s {" c.Emo_ast.class_name ]
+        [
+          Printf.sprintf "class %s%s {" c.Emo_ast.class_name
+            (match c.Emo_ast.class_type_params with
+            | [] -> ""
+            | ps -> Printf.sprintf "[%s]" (String.concat ", " ps));
+        ]
         @ List.map (fun l -> "  " ^ l) (init_line @ fields @ methods)
         @ [ "}" ]
     | Emo_ast.Item_interface i ->
