@@ -189,5 +189,5 @@ The surface is one contract, and each target lowers it its own way: `__atomic` b
 
 ## See also
 
-- `emo lang box` — the unsynchronized cell, and when it is the right one
-- `emo lang bytes` — the buffer a `Atomic[Bytes]` holds
+- `emo man box` — the unsynchronized cell, and when it is the right one
+- `emo man bytes` — the buffer a `Atomic[Bytes]` holds

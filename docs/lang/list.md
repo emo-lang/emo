@@ -194,5 +194,5 @@ List[1, 2, 3]
 
 ## See also
 
-- `emo lang array_builder` — the growing array
-- `emo lang array` — the fixed-length array `List.new` reads
+- `emo man array_builder` — the growing array
+- `emo man array` — the fixed-length array `List.new` reads

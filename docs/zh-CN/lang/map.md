@@ -232,5 +232,5 @@ take()
 
 ## 参见
 
-- `emo lang array`——`keys()` 与 `values()` 返回什么
-- `emo lang list`、`emo lang array_builder`——另外的可变容器
+- `emo man array`——`keys()` 与 `values()` 返回什么
+- `emo man list`、`emo man array_builder`——另外的可变容器

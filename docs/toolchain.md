@@ -73,7 +73,7 @@ like it worked — the pair even prints the same version whenever
 them and leaves on exit 78 (EX_CONFIG) rather than guess:
 
 ```console
-$ emo docs tour
+$ emo man tour
 emo: PATH resolves `emo` to 2 binaries — refusing to guess which one you meant
   /home/me/.emo/bin/emo  (this one — it would run)
   /home/me/.local/bin/emo -> /home/me/src/emo/_build/default/src/emo_cli/emo.exe  (shadowed)
@@ -129,83 +129,72 @@ limitation. TAB completion is deliberately absent — the callback
 rides the binding, but what completes (keywords, the session's names,
 required packages) is a design of its own.
 
-## The standard library's reference pages
+## The manual pages
 
-`emo man` reads the standard library's reference from inside the
-binary — the same pages `docs/stdlib/` carries, one per package plus
-[`docs/stdlib.md`](stdlib.md) as the overview:
+`emo man` is the one door to the documentation the binary carries. The
+pages ride the binary as generated data at build time, so an installed
+compiler answers with nothing beside it. They sit on three shelves:
 
-```console
-$ emo man            # list the pages the bundled library carries
-$ emo man json       # render the json package's page
-$ emo man stdlib     # the standard library's overview
-```
-
-A package page reads like a man page: NAME, SYNOPSIS with the
-manifest's pin and the `import`, DESCRIPTION holding the doc's own
-sections, and SEE ALSO. The renderer reads the Markdown subset the
-pages are written in — headings, paragraphs, fenced code, bullets,
-numbered lists, tables, inline code, links, and emphasis — and lays it
-out for a terminal: body text at the man indent, reflowed to `COLUMNS`
-(80 when unset); code blocks indented and never reflowed; a table too
-wide for the page shrunk and wrapped cell by cell. When stdout is a
-terminal and `MANPAGER` (or `PAGER`) names a command that can run, the
-page is piped through it; otherwise it is printed.
-
-The pages are not copied by hand: `devtools/gen-man-data.sh` generates
-the `(name, markdown)` data module from `docs/stdlib.md` and
-`docs/stdlib/*.md` at build time, so editing a page and rebuilding is
-the whole update — the route the stdlib sources themselves take
-(T24.2). The reference is English; the Chinese translations under
-`docs/zh-CN/stdlib/` are for reading in the repository.
-
-## The language's introduction pages
-
-`emo docs` serves the introduction pages under `docs/intro/` from
-inside the binary — the pages an AI harness reads as development
-documentation alongside a project it is working on:
+- **The standard library** — [`docs/stdlib.md`](stdlib.md) as the
+  overview, named `stdlib`, and one reference page per package under
+  [`docs/stdlib/`](stdlib/), named after the package.
+- **The introduction** — the pages under [`docs/intro/`](intro/), named
+  after their files: the syntax, the type system, modules, packages,
+  concurrency, networking, configuration, testing, native builds,
+  macros, and the tour.
+- **The core structures** — the pages under [`docs/lang/`](lang/), one
+  per structure, answering to the structure's name and to the page's
+  own (`ArrayBuilder`, `array_builder`).
 
 ```console
-$ emo docs            # list the pages the binary carries
-$ emo docs syntax     # print the syntax page
-$ emo docs type-system
+$ emo man               # list the pages the binary carries
+$ emo man json          # a package's reference page
+$ emo man stdlib        # the standard library's overview
+$ emo man syntax        # an introduction page
+$ emo man ArrayBuilder  # a core structure's page
 ```
 
-Unlike `emo man`, which renders its pages for a terminal, `emo docs`
-passes each page through as the markdown it is written in — the reader
-is a program, which reads markdown and pipes, so there is no pager and
-no layout. Without a topic named, the pages it carries are listed.
-The pages ride the binary the same way the manual's do:
-`devtools/gen-docs-data.sh` generates the `(name, markdown)` data
-module from `docs/intro/*.md` at build time. The pages are English;
-the Chinese translations under `docs/zh-CN/intro/` are for reading in
-the repository. `just docs-check` (or `devtools/check-docs-data.sh`)
-compares every page the binary serves with its file byte for byte, so
-a page the generator or the reader has stopped carrying shows up as a
-failure rather than as a silently missing topic.
+What comes out follows the reader. On a terminal a page is laid out
+like a man page: NAME, SYNOPSIS with the manifest's pin and the
+`import` (a package's alone), DESCRIPTION holding the doc's own
+sections, SEE ALSO — the standard library in section 3, the language in
+section 7. The renderer reads the Markdown subset the pages are written
+in — headings, paragraphs, fenced code, bullets, numbered lists,
+tables, inline code, links, and emphasis — and lays it out for the
+terminal: body text at the man indent, reflowed to `COLUMNS` (80 when
+unset); code blocks indented and never reflowed; a table too wide for
+the page shrunk and wrapped cell by cell. On a terminal the page goes
+through a pager: `MANPAGER` when it names a command that can run, else
+`PAGER`, else — with neither set — `less` if it is installed, and `more`
+where it is not. The default quits at once when the page fits one
+screen and leaves what was read in the scrollback; `PAGER=cat` asks for
+no pager at all.
 
-## The language's core structures
-
-`emo lang` serves the core structure pages under `docs/lang/` — one page
-per structure, `Array`, `ArrayBuilder`, `Atomic`, `Box`, `Bytes`, `List`,
-`Map`, and `Tuple`: its surface, what refuses, and how it behaves across
-processes:
+Piped or redirected, `emo man <page>` prints the page as the markdown
+it is written in — the form a program reads, an AI harness or a script,
+the same for every page on the three shelves:
 
 ```console
-$ emo lang                 # list the pages the binary carries
-$ emo lang ArrayBuilder    # print the page, by the structure's name
-$ emo lang array_builder   # the same page, by its file's name
+$ emo man concurrency | head -1
+# Concurrency
 ```
 
-The pages pass through as markdown, the way `emo docs` passes its own
-through, and ride the binary the same way:
-`devtools/gen-lang-data.sh` generates the `(name, file name, markdown)`
-data module from `docs/lang/*.md` at build time — a page's name is its
-first heading. Every `run` block of every page is a program the tour
-checker compiles and runs (`just lang-tour`), and the Chinese mirrors
-under `docs/zh-CN/lang/` carry the same blocks byte for byte. `just
-lang-check` (or `devtools/check-lang-data.sh`) compares every page the
-binary serves with its file byte for byte.
+The pages are not copied by hand: `devtools/gen-man-data.sh`,
+`devtools/gen-docs-data.sh`, and `devtools/gen-lang-data.sh` generate
+the data modules from `docs/stdlib.md` with `docs/stdlib/*.md`, from
+`docs/intro/*.md`, and from `docs/lang/*.md` at build time, so editing
+a page and rebuilding is the whole update — the route the stdlib
+sources themselves take (T24.2). `just man-check` (or
+`devtools/check-man-data.sh`) compares every page the binary serves
+with its file byte for byte, so a page a generator or the reader has
+stopped carrying shows up as a failure rather than as a silently
+missing page. Every `run` block of the core structure pages is a
+program the tour checker compiles and runs (`just lang-tour`), and the
+Chinese mirrors under `docs/zh-CN/lang/` carry the same blocks byte for
+byte. The pages are English; the Chinese translations under
+`docs/zh-CN/` are for reading in the repository. An unknown name
+refuses: `emo man nope` prints ``no manual entry for `nope` `` on
+stderr and exits 65, naming the command that lists the pages.
 
 ## References
 

@@ -262,6 +262,6 @@ take()
 
 ## 参见
 
-- `emo lang array`——`to_array` 返回的定长数组
-- `emo lang list`——原地修改的双端队列
+- `emo man array`——`to_array` 返回的定长数组
+- `emo man list`——原地修改的双端队列
 - `docs/intro/syntax.md` 的「可变性」一节：可变值的封闭集合

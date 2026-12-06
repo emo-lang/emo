@@ -4,7 +4,7 @@
 # docs/lang/*.md. A page's name is its first `# ` heading — the
 # structure's name, `ArrayBuilder` — and its file's base name is the
 # second spelling it answers to, `array_builder`. The pages ride the
-# compiler binary the way the stdlib sources do (T24.2), so `emo lang`
+# compiler binary the way the stdlib sources do (T24.2), so `emo man`
 # answers on an installed binary with nothing beside it. Edit the docs,
 # then rebuild.
 #

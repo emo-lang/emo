@@ -3051,80 +3051,33 @@ let version_cmd =
     (Cmd.info "version" ~doc:"Print the version.")
     Term.(const print_version $ const ())
 
-(* `emo man`: the standard library's reference pages, rendered for the
-   terminal from the pages the binary carries — the same docs/stdlib
-   pages, so an installed binary reads its own manual. The renderer is
-   re-exported so a test can read a page without a terminal. *)
+(* `emo man`: the manual's pages, carried by the binary — the standard
+   library's reference, the language's introduction pages, and its core
+   structures — so an installed binary reads its own manual. A terminal
+   gets a page laid out like a man page, a pipe the markdown it is
+   written in. Re-exported so a test can read a page without a
+   terminal. *)
 module Man = Emo_man
 
 let man_cmd =
-  let package =
+  let page =
     Arg.(
       value
       & pos 0 (some string) None
-      & info [] ~docv:"PACKAGE"
+      & info [] ~docv:"PAGE"
           ~doc:
-            "The standard library package whose reference page to read. \
-             Without one, the pages the bundled library carries are listed.")
-  in
-  Cmd.v
-    (Cmd.info "man" ~doc:"Read the standard library's reference pages.")
-    Term.(
-      const (fun package ->
-          match Emo_man.run package with 0 -> Cmd.Exit.ok | code -> exit code)
-      $ package)
-
-(* `emo docs`: the language's introduction pages, carried by the binary
-   the same way the manual's pages are. They pass through as the
-   markdown they are written in — the reader is an AI harness, which
-   reads markdown and pipes — so there is no renderer here. Re-exported
-   so a test can read a page without the CLI. *)
-module Docs = Emo_docs
-
-let docs_cmd =
-  let topic =
-    Arg.(
-      value
-      & pos 0 (some string) None
-      & info [] ~docv:"TOPIC"
-          ~doc:
-            "The introduction page to print. Without one, the pages the binary \
+            "The page to read, by a name `emo man` lists: a standard library \
+             package (`json`, `stdlib`), an introduction page (`syntax`, \
+             `tour`), or a core structure (`ArrayBuilder`, also read by its \
+             page's name, `array_builder`). Without one, the pages the binary \
              carries are listed.")
   in
   Cmd.v
-    (Cmd.info "docs" ~doc:"Read the language's introduction pages.")
+    (Cmd.info "man" ~doc:"Read the manual pages the binary carries.")
     Term.(
-      const (fun topic ->
-          match Emo_docs.run topic with 0 -> Cmd.Exit.ok | code -> exit code)
-      $ topic)
-
-(* `emo lang`: the language's core structures, one page each — `Array`,
-   `Box`, `ArrayBuilder`, and the rest — carried by the binary the same
-   way. A page passes through as the markdown it is written in, for the
-   reader `emo docs` serves. Re-exported so a test can read a page
-   without the CLI. *)
-module Lang = Emo_lang
-
-let lang_cmd =
-  let structure =
-    Arg.(
-      value
-      & pos 0 (some string) None
-      & info [] ~docv:"STRUCTURE"
-          ~doc:
-            "The core structure whose page to print, by its name \
-             (`ArrayBuilder`) or by its page's name under docs/lang/ \
-             (`array_builder`). Without one, the pages the binary carries are \
-             listed.")
-  in
-  Cmd.v
-    (Cmd.info "lang" ~doc:"Read the language's core structures.")
-    Term.(
-      const (fun structure ->
-          match Emo_lang.run structure with
-          | 0 -> Cmd.Exit.ok
-          | code -> exit code)
-      $ structure)
+      const (fun page ->
+          match Emo_man.run page with 0 -> Cmd.Exit.ok | code -> exit code)
+      $ page)
 
 (* ---- `emo emoji`: the shared-package lifecycle ----
 
@@ -3827,8 +3780,6 @@ let cmd =
       new_cmd;
       doctor_cmd;
       man_cmd;
-      docs_cmd;
-      lang_cmd;
       version_cmd;
     ]
 

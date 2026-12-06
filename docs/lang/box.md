@@ -223,6 +223,6 @@ The first message is the value at the first send; the `replace` that followed st
 
 ## See also
 
-- `emo lang atomic` — the synchronized sibling
-- `emo lang list` and `emo lang map` — the other mutable containers
+- `emo man atomic` — the synchronized sibling
+- `emo man list` and `emo man map` — the other mutable containers
 - `docs/intro/syntax.md`, the Mutability section

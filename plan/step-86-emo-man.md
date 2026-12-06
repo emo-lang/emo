@@ -5,7 +5,9 @@ toolchain: the standard library rides the binary as generated data) ·
 **Related:** `docs/stdlib/`, `docs/stdlib.md`, `docs/toolchain.md`,
 `devtools/gen-stdlib-data.sh` · **Status:** done — every page renders
 from the binary, `emo man` lists the pages and `emo man <package>`
-renders one, and the page data regenerates from the docs.
+renders one, and the page data regenerates from the docs. Widened
+2026-12-06: `emo man` is the manual's one door, the introduction pages
+and the core structures included (`CHECK.done.md`).
 
 ## Why this step exists
 

@@ -194,5 +194,5 @@ List[1, 2, 3]
 
 ## 参见
 
-- `emo lang array_builder`——会增长的那个
-- `emo lang array`——`List.new` 读取的定长数组
+- `emo man array_builder`——会增长的那个
+- `emo man array`——`List.new` 读取的定长数组

@@ -2,7 +2,7 @@
 # Generates the embedded docs data module from the introduction pages:
 # one (name, markdown) pair per page, each docs/intro/*.md under its
 # base name. The pages ride the compiler binary the way the stdlib
-# sources do (T24.2), so `emo docs` answers on an installed binary with
+# sources do (T24.2), so `emo man` answers on an installed binary with
 # nothing beside it. Edit the docs, then rebuild.
 #
 # Usage: gen-docs-data.sh <docs-dir>  (module on stdout)

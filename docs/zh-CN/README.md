@@ -127,7 +127,7 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
 - [`lang/`](lang/)——语言的核心结构，一种一页：`Array`、`ArrayBuilder`、
   `Atomic`、`Box`、`Bytes`、`List`、`Map`、`Tuple`——接口、什么会被拒绝，
   以及跨进程时的行为;每个可运行的 Emo 块在检查文档时编译成 Wasm 并运行。
-  `emo lang <结构>` 在终端输出一页。
+  `emo man <结构>` 在终端读一页。
 
 ### 指南
 
@@ -187,8 +187,9 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
     [`postgres`](stdlib/postgres.md)、[`gc`](stdlib/gc.md)、
     [`wasm`](stdlib/wasm.md)。
 
-标准库导览与 `stdlib/` 下的每一页在构建时嵌入编译器二进制;`emo man <package>`
-在终端渲染其中一页，`emo man` 列出全部。改这里的 Markdown，手册随之更新。
+标准库导览、`stdlib/` 下的每一页、介绍页与核心结构页都在构建时嵌入编译器
+二进制;`emo man <page>` 读其中一页——在终端上排版成 man page，走管道时按原样
+输出 Markdown——`emo man` 列出全部。改这里的 Markdown，手册随之更新。
 
 ### 项目
 

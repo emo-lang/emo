@@ -15,20 +15,11 @@
   emo_runtime
   emo_project
   emo_pkg)
- ; emo_man reads the standard library's reference pages, which ride the
- ; binary as generated data (man_data) the way the stdlib sources do.
- ; emo_docs serves the introduction pages the same way (docs_data), and
- ; emo_lang the core structure pages (lang_data).
- (modules
-  emo_cli
-  emo_man
-  emo_docs
-  emo_lang
-  man_data
-  docs_data
-  lang_data
-  version
-  emo_linenoise)
+ ; emo_man reads the manual's pages — the standard library's reference,
+ ; the language's introduction pages, its core structures — which ride
+ ; the binary as generated data (man_data, docs_data, lang_data) the way
+ ; the stdlib sources do.
+ (modules emo_cli emo_man man_data docs_data lang_data version emo_linenoise)
  ; The vendored linenoise editor (`linenoise.c`, upstream
  ; antirez/linenoise at a473823d74b93eab2ba83480df16ed37617493f2, the
  ; marked emo: patches) and the stubs mapping its verdicts onto
@@ -66,7 +57,7 @@
 
 ; The introduction pages ride the binary as generated data — one
 ; (name, markdown) pair per page, built from docs/intro/*.md, so
-; `emo docs` answers with nothing beside the binary.
+; `emo man` answers with nothing beside the binary.
 
 (rule
  (target docs_data.ml)
@@ -80,7 +71,7 @@
 
 ; The core structure pages ride the binary as generated data — one
 ; (name, file name, markdown) triple per page, built from docs/lang/*.md,
-; so `emo lang` answers with nothing beside the binary.
+; so `emo man` answers with nothing beside the binary.
 
 (rule
  (target lang_data.ml)

@@ -111,7 +111,7 @@ Documentation lives under `docs/`, and this section is its complete map — desi
 - [`docs/intro/testing.md`](docs/intro/testing.md) — `emo test`, the `test/` convention, and the `expect_*` assertions.
 - [`docs/intro/native-builds.md`](docs/intro/native-builds.md) — `emo build`, the runtime inside the binary, and the `foreign def` C interop.
 - [`docs/intro/macros.md`](docs/intro/macros.md) — compile-time macros: the directives, the `Syntax` API, and the quote surface.
-- [`docs/lang/`](docs/lang/) — the language's core structures, one page each: `Array`, `ArrayBuilder`, `Atomic`, `Box`, `Bytes`, `List`, `Map`, `Tuple` — the surface, what refuses, and the behavior across processes; every runnable Emo block compiled to Wasm and run when the docs are checked. `emo lang <Structure>` prints one in the terminal.
+- [`docs/lang/`](docs/lang/) — the language's core structures, one page each: `Array`, `ArrayBuilder`, `Atomic`, `Box`, `Bytes`, `List`, `Map`, `Tuple` — the surface, what refuses, and the behavior across processes; every runnable Emo block compiled to Wasm and run when the docs are checked. `emo man <Structure>` reads one in the terminal.
 
 ### Guides
 
@@ -148,7 +148,7 @@ Documentation lives under `docs/`, and this section is its complete map — desi
   - **Systems and IO** — [`file`](docs/stdlib/file.md), [`os`](docs/stdlib/os.md), [`bufio`](docs/stdlib/bufio.md), [`term`](docs/stdlib/term.md), [`net`](docs/stdlib/net.md), [`http`](docs/stdlib/http.md), [`httpd`](docs/stdlib/httpd.md), [`valkey`](docs/stdlib/valkey.md), [`websocket`](docs/stdlib/websocket.md), [`playwright`](docs/stdlib/playwright.md), [`wayland`](docs/stdlib/wayland.md), [`sync`](docs/stdlib/sync.md), [`time`](docs/stdlib/time.md), [`slog`](docs/stdlib/slog.md), [`syscall`](docs/stdlib/syscall.md) (the EmoOS gate's user side).
   - **Runtime and data** — [`crypto`](docs/stdlib/crypto.md), [`hash`](docs/stdlib/hash.md), [`rand`](docs/stdlib/rand.md), [`uuid`](docs/stdlib/uuid.md), [`sql`](docs/stdlib/sql.md), [`sqlite3`](docs/stdlib/sqlite3.md), [`postgres`](docs/stdlib/postgres.md), [`gc`](docs/stdlib/gc.md), [`wasm`](docs/stdlib/wasm.md).
 
-The standard-library overview and every page under `docs/stdlib/` are embedded into the compiler binary at build time; `emo man <package>` renders one in the terminal and `emo man` lists them. Edit the Markdown there and the manual follows.
+The standard-library overview, every page under `docs/stdlib/`, the introduction pages, and the core-structure pages are embedded into the compiler binary at build time; `emo man <page>` reads one — laid out for a terminal, printed as markdown when piped — and `emo man` lists them. Edit the Markdown there and the manual follows.
 
 ### Projects
 
