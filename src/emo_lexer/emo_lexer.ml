@@ -101,6 +101,10 @@ module Stream : sig
   val advance : t -> Token.t
   val at_eof : t -> bool
   val newline_before : t -> bool
+  val position : t -> int
+  (* how many tokens the cursor has moved past: with [to_list], the
+         tokens one parse consumed lie between two positions *)
+
   val to_list : t -> Token.t list
 end = struct
   type t = { toks : Token.t array; mutable cursor : int }
@@ -117,6 +121,7 @@ end = struct
   let peek_ahead s k = s.toks.(clamp s (s.cursor + k))
   let at_eof s = (peek s).Token.kind = Token.Eof
   let newline_before s = (peek s).Token.newline_before
+  let position s = s.cursor
   let to_list s = Array.to_list s.toks
 end
 

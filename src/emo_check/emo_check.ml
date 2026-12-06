@@ -21,7 +21,11 @@ type t =
   | TcpConn
   | TcpListener
   | UdpSocket
-  | ClassType of string
+  | ClassType of string * t list
+  (* an instance of the class, by its qualified display name, carrying the
+     class's type arguments when it declares type parameters: one entry per
+     parameter, [Unknown] where a use has not settled it, and none for a
+     class that declares none (docs/intro/type-system.md) *)
   | InterfaceType of string
   | EnumType of string
   | ArrayType of t
@@ -33,11 +37,29 @@ type t =
   | BuilderType of
       t (* ArrayBuilder's element type; Unknown until a push pins it *)
   | FuncType of (string * t) list * t
+  | TypeParam of string
+  (* one class's type parameter: in scope only inside the class that
+     declares it, where it stands for the type a use supplies *)
   | SyntaxType
 (* the compile-time macro currency (docs/macros.md): legal only in
          a `// #macro` def's signature and body *)
 
-let rec to_string = function
+(* A type reference written at a use site: the last dotted segment is the
+   type name (UpperCamel); every segment before it names a module
+   (lower_snake), so the split is visible in the spelling. *)
+let split_type_ref (ref_ : string) : string list * string =
+  match List.rev (String.split_on_char '.' ref_) with
+  | name :: rev_mod -> (List.rev rev_mod, name)
+  | [] -> ([], ref_)
+
+(* How a type is spelled in a diagnostic: the way a use site in the module
+   [home] has to spell it. A class, interface, or enum declared in that
+   module goes by its bare name — the way its own declaration names it, so
+   "`p` is declared Point, but its initializer is Int64" reads on both
+   sides — and one of another module by its qualified path, `shapes.Circle`,
+   which is how the use site reaches it. [to_string] is the fully qualified
+   spelling, for everywhere a name is a key rather than a message. *)
+let rec type_text home = function
   | Unknown -> "Unknown"
   | Void -> "Void"
   | Int64 -> "Int64"
@@ -53,25 +75,42 @@ let rec to_string = function
   | TcpConn -> "TcpConn"
   | TcpListener -> "TcpListener"
   | UdpSocket -> "UdpSocket"
-  | ClassType c -> c
-  | InterfaceType i -> i
-  | EnumType e -> e
-  | ArrayType e -> "Array[" ^ to_string e ^ "]"
-  | MapType (k, v) -> "Map[" ^ to_string k ^ ", " ^ to_string v ^ "]"
-  | BoxType e -> "Box[" ^ to_string e ^ "]"
-  | AtomicType e -> "Atomic[" ^ to_string e ^ "]"
-  | ListType e -> "List[" ^ to_string e ^ "]"
-  | BuilderType e -> "ArrayBuilder[" ^ to_string e ^ "]"
-  | TupleType ts -> "(" ^ String.concat ", " (List.map to_string ts) ^ ")"
+  | ClassType (c, []) -> named home c
+  | ClassType (c, args) ->
+      named home c ^ "["
+      ^ String.concat ", " (List.map (type_text home) args)
+      ^ "]"
+  | InterfaceType i -> named home i
+  | EnumType e -> named home e
+  | ArrayType e -> "Array[" ^ type_text home e ^ "]"
+  | MapType (k, v) -> "Map[" ^ type_text home k ^ ", " ^ type_text home v ^ "]"
+  | BoxType e -> "Box[" ^ type_text home e ^ "]"
+  | AtomicType e -> "Atomic[" ^ type_text home e ^ "]"
+  | ListType e -> "List[" ^ type_text home e ^ "]"
+  | BuilderType e -> "ArrayBuilder[" ^ type_text home e ^ "]"
+  | TupleType ts ->
+      "(" ^ String.concat ", " (List.map (type_text home) ts) ^ ")"
   | FuncType (ps, r) ->
       "("
-      ^ String.concat ", " (List.map (fun (n, t) -> n ^ ": " ^ to_string t) ps)
-      ^ ") -> " ^ to_string r
+      ^ String.concat ", "
+          (List.map (fun (n, t) -> n ^ ": " ^ type_text home t) ps)
+      ^ ") -> " ^ type_text home r
+  | TypeParam p -> p
+
+(* The bare name of a type declared in [home], its qualified name
+   otherwise. *)
+and named home q =
+  match split_type_ref q with owner, name when owner = home -> name | _ -> q
+
+let to_string (t : t) : string = type_text [] t
 
 type method_info = { mparams : (string * t) list; mret : t; mdef : Ast.fun_def }
 
 type class_info = {
   cname : string;
+  ctype_params : string list;
+  (* the class's type parameters, the names in `[T, U]` after its name —
+     empty for a class that declares none *)
   cinit_params : (string * t) list option;
   cmethods : (string * method_info) list;
   cfields : string list;
@@ -150,6 +189,16 @@ type ctx = {
   macro_names : (string, unit) Hashtbl.t;
       (* the module's `// #macro` def names, so signature resolution can
          reopen the window without the item at hand *)
+  type_params : string list ref;
+      (* the type parameters in scope where a type declaration resolves:
+         a class's own `[T, U]` while its signatures and bodies are read,
+         empty everywhere else — so `T` names a type inside the class
+         that declares it and is an unknown type outside *)
+  type_arg_notes : (string * Emo_support.Span.t * t list) list ref;
+      (* what the current statement's calls taught about a named const
+         binding's class type arguments, newest first, as (receiver name,
+         call span, the arguments): the Expr_stmt arm of check_stmt reads
+         them into a pin, and every other statement drops them unread *)
   target : string;
       (* the compilation target: the capability table gates `foreign
          def` per target (CHECK.md) — `c` honors Int64 directly on
@@ -329,17 +378,68 @@ let normalize_module ctx (path : string list) : string list option =
 
 (* ---- Type references ---- *)
 
-(* A type reference written at a use site: the last dotted segment is the
-   type name (UpperCamel); every segment before it names a module
-   (lower_snake), so the split is visible in the spelling. *)
-let split_type_ref (ref_ : string) : string list * string =
-  match List.rev (String.split_on_char '.' ref_) with
-  | name :: rev_mod -> (List.rev rev_mod, name)
-  | [] -> ([], ref_)
-
 (* The qualified display name a type is keyed by: `sync.WaitGroup`. *)
 let qualify_path (owner : string list) (name : string) : string =
   if owner = [] then name else String.concat "." (owner @ [ name ])
+
+(* The number of type parameters class [q] declares. *)
+let class_arity ctx (q : string) : int =
+  match Hashtbl.find_opt ctx.classes q with
+  | Some info -> List.length info.ctype_params
+  | None -> 0
+
+(* The type of an instance of class [q] written without type arguments — the
+   bare name `Stack`. A class that declares type parameters answers with one
+   [Unknown] per parameter: any arguments, the way a bare `Array` names the
+   kind and leaves the element open. *)
+let class_instance_type ctx (q : string) : t =
+  ClassType (q, List.init (class_arity ctx q) (fun _ -> Unknown))
+
+(* The type of `self` inside the class that declares the parameters: the
+   class at its own parameters, so a method body reads `self` as a
+   `Stack[T]` for whatever `T` an instance names. *)
+let class_at_own_params (c : Ast.class_def) (q : string) : t =
+  ClassType (q, List.map (fun p -> TypeParam p) c.Ast.class_type_params)
+
+(* Reads [body] with class [c]'s own type parameters in scope — its
+   signatures and its bodies, where a local annotation may name them. *)
+let with_type_params ctx (c : Ast.class_def) (body : unit -> 'a) : 'a =
+  let was = !(ctx.type_params) in
+  ctx.type_params := c.Ast.class_type_params;
+  let result = body () in
+  ctx.type_params := was;
+  result
+
+(* The names a type parameter may not take: the built-in types, which a type
+   declaration resolves before it looks at the parameters in scope — a
+   parameter wearing one would never be reached. *)
+let builtin_type_name (name : string) : bool =
+  List.mem name
+    [
+      "Int64";
+      "Byte";
+      "Float64";
+      "Bool";
+      "Char";
+      "String";
+      "Bytes";
+      "Pid";
+      "Ref";
+      "TcpConn";
+      "TcpListener";
+      "UdpSocket";
+      "Void";
+      "Block";
+      "Syntax";
+      "Array";
+      "Map";
+      "Box";
+      "Atomic";
+      "List";
+      "ArrayBuilder";
+      "R";
+      "Exception";
+    ]
 
 (* Resolves a type reference to its qualified name. A bare name means the
    current module (or a lone file's own declarations); a dotted path is
@@ -367,7 +467,7 @@ let resolve_type_ref ctx span (ref_ : string) : t option =
         if owner <> ctx.current then ctx.refs := owner :: !(ctx.refs);
         check_internal_type_path ctx span owner;
         let q = qualify_path owner name in
-        if Hashtbl.mem ctx.classes q then Some (ClassType q)
+        if Hashtbl.mem ctx.classes q then Some (class_instance_type ctx q)
         else if Hashtbl.mem ctx.interfaces q then Some (InterfaceType q)
         else if Hashtbl.mem ctx.enums q then Some (EnumType q)
         else None
@@ -393,7 +493,7 @@ let refuse_atomic_payload ctx span (payload : t) =
   report ctx span "E4027"
     (Printf.sprintf
        "`Atomic` covers `Int64`, `Bool`, and `Bytes` only, got `%s`"
-       (to_string payload))
+       (type_text ctx.current payload))
 
 let rec decl_to_type ?(lenient = false) ctx
     ({ Ast.type_span = span; type_desc; _ } : Ast.type_decl) =
@@ -425,13 +525,20 @@ let rec decl_to_type ?(lenient = false) ctx
   | Ast.Named_type "Map" -> MapType (Unknown, Unknown)
   | Ast.Named_type "Array" -> ArrayType Unknown
   | Ast.Named_type name -> (
-      match resolve_type_ref ctx span name with
-      | Some t -> t
-      | None ->
-          if lenient then Unknown
-          else (
-            report ctx span "E4005" (Printf.sprintf "unknown type `%s`" name);
-            Unknown))
+      if
+        (* A type parameter in scope stands before any program type of the
+         same name: inside the class that declares it, the name is the
+         parameter. *)
+        List.mem name !(ctx.type_params)
+      then TypeParam name
+      else
+        match resolve_type_ref ctx span name with
+        | Some t -> t
+        | None ->
+            if lenient then Unknown
+            else (
+              report ctx span "E4005" (Printf.sprintf "unknown type `%s`" name);
+              Unknown))
   | Ast.Applied_type ("Array", [ elem ]) ->
       ArrayType (decl_to_type ~lenient ctx elem)
   | Ast.Applied_type ("Map", [ key; value ]) ->
@@ -461,15 +568,181 @@ let rec decl_to_type ?(lenient = false) ctx
       report ctx span "E4005"
         "`ArrayBuilder` takes one type argument: ArrayBuilder[T]";
       BuilderType Unknown
-  | Ast.Applied_type (name, _) ->
-      ignore (resolve_type_ref ctx span name);
-      report ctx span "E4005" (Printf.sprintf "unknown type `%s`" name);
-      Unknown
+  | Ast.Applied_type (name, args) -> (
+      (* A class written with its type arguments — `Stack[Int64]` — is an
+         instance whose arguments the checker checks every use against.
+         One argument per declared parameter, no more and no fewer; an
+         interface, an enum, or a class without parameters takes none. *)
+      match resolve_type_ref ctx span name with
+      | Some (ClassType (q, _) as bare) ->
+          let arity = class_arity ctx q in
+          let got = List.length args in
+          if arity = 0 then (
+            report ctx span "E4034"
+              (Printf.sprintf "class `%s` takes no type arguments" name);
+            bare)
+          else if got <> arity then (
+            report ctx span "E4034"
+              (Printf.sprintf "`%s` takes %d type argument%s, got %d" name arity
+                 (if arity = 1 then "" else "s")
+                 got);
+            bare)
+          else ClassType (q, List.map (decl_to_type ~lenient ctx) args)
+      | Some ((InterfaceType _ | EnumType _) as other) ->
+          report ctx span "E4034"
+            (Printf.sprintf "`%s` takes no type arguments" name);
+          other
+      | Some other -> other
+      | None ->
+          report ctx span "E4005" (Printf.sprintf "unknown type `%s`" name);
+          Unknown)
   | Ast.Tuple_type ts -> TupleType (List.map (decl_to_type ~lenient ctx) ts)
 
-(* The checker's view of one class declaration: init parameters, method
-   signatures, field names. Shared by module collection and the program's
-   type pre-registration. *)
+(* ---- Type parameters (docs/intro/type-system.md) ----
+
+   A class's type parameters stand in its signatures as [TypeParam]; an
+   instance of the class carries one argument per parameter. The three
+   below move between the two: what an argument's type teaches about the
+   parameters, the parameters replaced by one instance's arguments, and an
+   instance's unset arguments filled with what a call taught. *)
+
+(* What an argument's type teaches about the type parameters, read against
+   the parameter's declared type: `v T` met by an Int64 settles T, and so
+   does `items List[T]` met by a `List[String]`. [Unknown] on either side
+   teaches nothing — the gradual rule — and so does a shape that does not
+   match. *)
+let rec infer_type_args (params : string list) (declared : t) (actual : t) :
+    (string * t) list =
+  match (declared, actual) with
+  | TypeParam p, _ when List.mem p params && actual <> Unknown ->
+      [ (p, actual) ]
+  | Unknown, _ | _, Unknown -> []
+  | ListType d, ListType a
+  | ArrayType d, ArrayType a
+  | BoxType d, BoxType a
+  | BuilderType d, BuilderType a
+  | AtomicType d, AtomicType a ->
+      infer_type_args params d a
+  | MapType (dk, dv), MapType (ak, av) ->
+      infer_type_args params dk ak @ infer_type_args params dv av
+  | TupleType ds, TupleType as_ when List.length ds = List.length as_ ->
+      List.concat (List.map2 (infer_type_args params) ds as_)
+  | ClassType (c, ds), ClassType (c', as_)
+    when String.equal c c' && List.length ds = List.length as_ ->
+      List.concat (List.map2 (infer_type_args params) ds as_)
+  | FuncType (dps, dr), FuncType (aps, ar)
+    when List.length dps = List.length aps ->
+      List.concat
+        (List.map2 (fun (_, d) (_, a) -> infer_type_args params d a) dps aps)
+      @ infer_type_args params dr ar
+  | _ -> []
+
+(* The parameters replaced by one instance's arguments, throughout a
+   signature's type: `push(v T)` of a `Stack[Int64]` takes an Int64. An
+   argument the instance has not settled is [Unknown], so the check it
+   gates stays silent. *)
+let subst_type_params (params : string list) (args : t list) (t : t) : t =
+  if List.length params <> List.length args then t
+  else
+    let binding = List.combine params args in
+    let rec sub = function
+      | TypeParam p as tp -> (
+          match List.assoc_opt p binding with Some a -> a | None -> tp)
+      | ClassType (c, ds) -> ClassType (c, List.map sub ds)
+      | ArrayType e -> ArrayType (sub e)
+      | MapType (k, v) -> MapType (sub k, sub v)
+      | TupleType ts -> TupleType (List.map sub ts)
+      | BoxType e -> BoxType (sub e)
+      | AtomicType e -> AtomicType (sub e)
+      | ListType e -> ListType (sub e)
+      | BuilderType e -> BuilderType (sub e)
+      | FuncType (ps, r) ->
+          FuncType (List.map (fun (n, pt) -> (n, sub pt)) ps, sub r)
+      | other -> other
+    in
+    sub t
+
+(* An instance's arguments with what a call taught filled in: an argument
+   the use had not settled ([Unknown]) takes the type learned there, and
+   one already settled keeps its own — the call's arguments are then
+   checked against it, so a second, different type is the ordinary
+   argument mismatch. *)
+let settle_type_args (params : string list) (args : t list)
+    (learned : (string * t) list) : t list =
+  if List.length params <> List.length args then args
+  else
+    List.map2
+      (fun p a ->
+        match (a, List.assoc_opt p learned) with
+        | Unknown, Some fresh -> fresh
+        | _ -> a)
+      params args
+
+(* A method's signature read at one instance: the parameters replaced by
+   the instance's arguments. *)
+let instance_method_type (info : class_info) (targs : t list) (mi : method_info)
+    : t =
+  FuncType
+    ( List.map
+        (fun (n, pt) -> (n, subst_type_params info.ctype_params targs pt))
+        mi.mparams,
+      subst_type_params info.ctype_params targs mi.mret )
+
+(* The checker's view of one class declaration: its type parameters, init
+   parameters, method signatures, field names. Shared by module collection
+   and the program's type pre-registration. The class's own type parameters
+   are in scope while its signatures resolve, so a method may name them. *)
+let class_info_of ctx (c : Ast.class_def) : class_info =
+  List.iter
+    (fun p ->
+      if builtin_type_name p then
+        report ctx c.Ast.class_span "E4035"
+          (Printf.sprintf
+             "the type parameter `%s` names a built-in type; a type parameter \
+              needs a name of its own"
+             p))
+    c.Ast.class_type_params;
+  let methods, cinit_params =
+    with_type_params ctx c (fun () ->
+        let methods =
+          List.map
+            (fun d ->
+              let mret =
+                match d.Ast.def_return with
+                | Some r -> decl_to_type ctx r
+                | None ->
+                    if String.equal d.Ast.def_name "init" then Unknown
+                    else Void (* a method with no type declaration *)
+              in
+              ( d.Ast.def_name,
+                {
+                  mparams =
+                    List.map
+                      (fun p ->
+                        (p.Ast.param_name, decl_to_type ctx p.Ast.param_type))
+                      d.Ast.def_params;
+                  mret;
+                  mdef = d;
+                } ))
+            c.Ast.class_methods
+        in
+        let cinit_params =
+          Option.map
+            (fun init ->
+              List.map
+                (fun p -> (p.Ast.param_name, decl_to_type ctx p.Ast.param_type))
+                init.Ast.def_params)
+            c.Ast.class_init
+        in
+        (methods, cinit_params))
+  in
+  {
+    cname = qualify_path ctx.current c.Ast.class_name;
+    ctype_params = c.Ast.class_type_params;
+    cinit_params;
+    cmethods = methods;
+    cfields = List.map (fun f -> f.Ast.field_name) c.Ast.class_fields;
+  }
 
 (* One suggestion for a misspelled member: the closest declared name
    within two edits — `to_str` for `to_string`, `lenght` for `length`. *)
@@ -502,41 +775,6 @@ let near_miss (name : string) (declared : string list) : string option =
           else best acc rest
   in
   match best None declared with Some (d, _) -> Some d | None -> None
-
-let class_info_of ctx (c : Ast.class_def) : class_info =
-  let methods =
-    List.map
-      (fun d ->
-        let mret =
-          match d.Ast.def_return with
-          | Some r -> decl_to_type ctx r
-          | None ->
-              if String.equal d.Ast.def_name "init" then Unknown
-              else Void (* a method with no type declaration *)
-        in
-        ( d.Ast.def_name,
-          {
-            mparams =
-              List.map
-                (fun p -> (p.Ast.param_name, decl_to_type ctx p.Ast.param_type))
-                d.Ast.def_params;
-            mret;
-            mdef = d;
-          } ))
-      c.Ast.class_methods
-  in
-  {
-    cname = qualify_path ctx.current c.Ast.class_name;
-    cinit_params =
-      Option.map
-        (fun init ->
-          List.map
-            (fun p -> (p.Ast.param_name, decl_to_type ctx p.Ast.param_type))
-            init.Ast.def_params)
-        c.Ast.class_init;
-    cmethods = methods;
-    cfields = List.map (fun f -> f.Ast.field_name) c.Ast.class_fields;
-  }
 
 (* The checker's view of one interface declaration: the required method
    signatures. *)
@@ -742,7 +980,8 @@ let collect ctx (items : Ast.item list) : unit =
                           (Printf.sprintf
                              "callback method `%s` takes only Float64, String, \
                               Bool, or Int64 parameters (`%s` is %s)"
-                             mname pname (to_string pty)))
+                             mname pname
+                             (type_text ctx.current pty)))
                   mparams;
                 if
                   not
@@ -754,7 +993,8 @@ let collect ctx (items : Ast.item list) : unit =
                     (Printf.sprintf
                        "callback method `%s` must return Float64, String, \
                         Bool, Int64, or Void (it returns %s)"
-                       mname (to_string mret))
+                       mname
+                       (type_text ctx.current mret))
             | Some _ ->
                 report ctx span "E4200"
                   (Printf.sprintf
@@ -774,7 +1014,7 @@ let collect ctx (items : Ast.item list) : unit =
                       (Printf.sprintf
                          "carrier class `%s` has no init — a struct shape \
                           needs at least one field"
-                         name)
+                         (named ctx.current name))
                 | Some params ->
                     if info.cfields <> List.map (fun (pname, _) -> pname) params
                     then
@@ -783,7 +1023,7 @@ let collect ctx (items : Ast.item list) : unit =
                            "carrier class `%s` must assign each init parameter \
                             to a same-named field, in order — its shape is its \
                             init signature"
-                           name)
+                           (named ctx.current name))
                     else
                       List.iter
                         (fun (pname, pty) ->
@@ -793,7 +1033,8 @@ let collect ctx (items : Ast.item list) : unit =
                                  "field `%s` of `%s` marshals only Float64, \
                                   String, Bool, or Int64 (nested tuples \
                                   included), not %s"
-                                 pname name (to_string pty)))
+                                 pname name
+                                 (type_text ctx.current pty)))
                         params)
             | None -> ()
           in
@@ -815,7 +1056,7 @@ let collect ctx (items : Ast.item list) : unit =
               | Ast.Named_type name when native -> (
                   match resolve_type_ref ctx span name with
                   | Some (InterfaceType q) -> callback_ok span q
-                  | Some (ClassType q) -> struct_class_ok span q
+                  | Some (ClassType (q, _)) -> struct_class_ok span q
                   | _ ->
                       if not (ffi_ok (Ast.Named_type name)) then
                         report ctx span "E4200"
@@ -893,6 +1134,8 @@ let analyze ~file ~(source : string) : ctx * Ast.item list =
       pgroups = Hashtbl.create 0;
       program_checked = false;
       macro_ok = ref false;
+      type_params = ref [];
+      type_arg_notes = ref [];
       macro_names = Hashtbl.create 4;
       target = "c";
       entry = None;
@@ -1094,7 +1337,7 @@ let empty_env =
           } );
         ( "Exception",
           {
-            vtype = ClassType "Exception";
+            vtype = ClassType ("Exception", []);
             is_var = false;
             depth = 0;
             span = Emo_support.Span.zero;
@@ -2432,8 +2675,11 @@ let child_scope env =
   { env with bindings = env.bindings; depth = env.depth + 1 }
 
 (* A class conforms to an interface when it provides every declared method
-   with a compatible shape — no declaration, exactly the README rule. *)
-let rec structurally_conforms ctx cname iname =
+   with a compatible shape — no declaration, exactly the README rule. A
+   class with type parameters is read at one instance's arguments: a
+   `Cell[Int64]` conforms where its `get()` answers an Int64 and a
+   `Cell[String]` does not. *)
+let rec structurally_conforms ctx cname (targs : t list) iname =
   match
     (Hashtbl.find_opt ctx.classes cname, Hashtbl.find_opt ctx.interfaces iname)
   with
@@ -2441,12 +2687,15 @@ let rec structurally_conforms ctx cname iname =
       List.for_all
         (fun (m, iptypes, iret) ->
           match List.assoc_opt m cls.cmethods with
-          | Some minfo ->
-              List.length minfo.mparams = List.length iptypes
-              && List.for_all2
-                   (fun (_, it) (_, mt) -> conforms ctx mt it)
-                   iptypes minfo.mparams
-              && conforms ctx minfo.mret iret
+          | Some minfo -> (
+              match instance_method_type cls targs minfo with
+              | FuncType (mtypes, mret) ->
+                  List.length mtypes = List.length iptypes
+                  && List.for_all2
+                       (fun (_, it) (_, mt) -> conforms ctx mt it)
+                       iptypes mtypes
+                  && conforms ctx mret iret
+              | _ -> false)
           | None -> false)
         sigs
   | _ -> false
@@ -2459,7 +2708,16 @@ let rec structurally_conforms ctx cname iname =
 and conforms ctx actual expected =
   match (actual, expected) with
   | _, Unknown | Unknown, _ -> true
-  | ClassType a, ClassType b -> String.equal a b
+  | TypeParam a, TypeParam b -> String.equal a b
+  (* A value of a type parameter is strict with everything else: inside the
+     class it may be stored, passed, returned, and compared with `==`, and
+     an operation that needs to know its type is refused — bring a `Block`
+     or an interface for that. *)
+  | TypeParam _, _ | _, TypeParam _ -> false
+  | ClassType (a, as_), ClassType (b, bs) ->
+      String.equal a b
+      && (List.length as_ <> List.length bs
+         || List.for_all2 (conforms ctx) as_ bs)
   | EnumType a, EnumType b -> String.equal a b
   | ArrayType a, ArrayType b -> conforms ctx a b
   | MapType (ka, va), MapType (kb, vb) ->
@@ -2474,7 +2732,7 @@ and conforms ctx actual expected =
       List.length pa = List.length pb
       && List.for_all2 (fun (_, b) (_, a) -> conforms ctx a b) pb pa
       && conforms ctx ra rb
-  | ClassType c, InterfaceType i -> structurally_conforms ctx c i
+  | ClassType (c, targs), InterfaceType i -> structurally_conforms ctx c targs i
   | InterfaceType a, InterfaceType b -> String.equal a b
   | _, InterfaceType _ -> false
   | InterfaceType _, _ -> false
@@ -2568,14 +2826,25 @@ let hashable_key = function
   | String | Int64 | Byte | Bool | Char | Float64 | Unknown -> true
   | _ -> false
 
+(* Whether a type is one of the class's own type parameters — a value of
+   it has no type the class knows. *)
+let is_type_param = function TypeParam _ -> true | _ -> false
+
 (* True when a value of [rt] can provably never satisfy a check for [target]. *)
 let provably_excluded ctx rt target =
   match (rt, target) with
   | Unknown, _ | _, Unknown -> false
   | Int64, _ | Float64, _ | Bool, _ | Char, _ | String, _ -> true
-  | ClassType a, ClassType b -> not (String.equal a b)
-  | ClassType c, InterfaceType i -> not (structurally_conforms ctx c i)
-  | InterfaceType i, ClassType c -> not (structurally_conforms ctx c i)
+  | ClassType (a, _), ClassType (b, _) -> not (String.equal a b)
+  (* Whether an instance conforms to an interface is decided by its
+     arguments, so an argument that is a type parameter leaves it open —
+     the instance's to say, never this class's to rule out. *)
+  | ClassType (c, targs), InterfaceType i ->
+      (not (List.exists is_type_param targs))
+      && not (structurally_conforms ctx c targs i)
+  | InterfaceType i, ClassType (c, targs) ->
+      (not (List.exists is_type_param targs))
+      && not (structurally_conforms ctx c targs i)
   | ClassType _, EnumType _ -> true
   | EnumType a, EnumType b -> not (String.equal a b)
   | EnumType _, _ -> true
@@ -2606,7 +2875,7 @@ let check_printf_slot ctx span conv (ty : t) =
   if not (printf_slot_ok conv ty) then
     report ctx span "E4004"
       (Printf.sprintf "printf: `%%%c` expects %s, got %s" conv
-         (printf_slot_expects conv) (to_string ty))
+         (printf_slot_expects conv) (type_text ctx.current ty))
 
 (* When the format is a literal, the checker reads it: the conversion
    grammar is validated here, and a literal (or homogeneously typed) data
@@ -3058,22 +3327,27 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
                     | None -> (
                         let rt = check_expr ctx env recv in
                         match rt with
-                        | ClassType c -> (
+                        | ClassType (c, targs) -> (
                             match Hashtbl.find_opt ctx.classes c with
                             | Some info when List.mem name info.cfields -> (
                                 (* the type `init` first assigns the field
-                                 (recorded program-wide before any module
-                                 is checked); a field no `init` typed
-                                 stays dynamic *)
+                                   (recorded program-wide before any module
+                                   is checked); a field no `init` typed
+                                   stays dynamic *)
                                 match
                                   Hashtbl.find_opt ctx.field_types (c, name)
                                 with
-                                | Some t -> t
+                                | Some t ->
+                                    (* A field's type may name the class's
+                                       type parameters; read through an
+                                       instance, they are that instance's
+                                       arguments. *)
+                                    subst_type_params info.ctype_params targs t
                                 | None -> Unknown)
                             | Some info ->
                                 report ctx span "E4001"
-                                  (Printf.sprintf "`%s` has no field `%s`" c
-                                     name);
+                                  (Printf.sprintf "`%s` has no field `%s`"
+                                     (named ctx.current c) name);
                                 Unknown
                             | None -> Unknown)
                         | EnumType e -> (
@@ -3083,7 +3357,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
                             | Some members ->
                                 report ctx span "E4001"
                                   (Printf.sprintf "enum `%s` has no member `%s`"
-                                     e name);
+                                     (named ctx.current e) name);
                                 Unknown
                             | None -> Unknown)
                         | BoxType _ ->
@@ -3094,7 +3368,8 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
                         | other ->
                             report ctx span "E4001"
                               (Printf.sprintf "%s has no field `%s`"
-                                 (to_string other) name);
+                                 (type_text ctx.current other)
+                                 name);
                             Unknown)))))
   | Ast.Index (base, index) -> (
       let bt = check_expr ctx env base in
@@ -3105,7 +3380,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
           else (
             report ctx span "E4004"
               (Printf.sprintf "the index must be an Int64, got %s"
-                 (to_string it));
+                 (type_text ctx.current it));
             elem)
       | TupleType ts -> (
           match (index.Ast.desc, it) with
@@ -3117,13 +3392,13 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
           | Ast.Int64 n, _ ->
               report ctx span "E4006"
                 (Printf.sprintf "tuple index %Ld is out of bounds for %s" n
-                   (to_string bt));
+                   (type_text ctx.current bt));
               Unknown
           | _, Int64 -> Unknown
           | _, other ->
               report ctx span "E4004"
                 (Printf.sprintf "the index must be an Int64, got %s"
-                   (to_string other));
+                   (type_text ctx.current other));
               Unknown)
       | Unknown -> Unknown
       | MapType _ ->
@@ -3145,7 +3420,8 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
           Unknown
       | other ->
           report ctx span "E4004"
-            (Printf.sprintf "%s does not support indexing" (to_string other));
+            (Printf.sprintf "%s does not support indexing"
+               (type_text ctx.current other));
           Unknown)
   | Ast.Tuple es -> TupleType (List.map (check_expr ctx env) es)
   | Ast.Array_literal es ->
@@ -3163,7 +3439,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
             (Printf.sprintf
                "map keys must be String, Int64, Byte, Bool, Char, or Float64; \
                 got %s"
-               (to_string other)));
+               (type_text ctx.current other)));
       MapType (kt, vt)
   | Ast.Arrow_block (params, body) ->
       let param_types =
@@ -3224,7 +3500,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
       | Ast.Not, other ->
           report ctx span "E4004"
             (Printf.sprintf "operator `!` expects a Bool, got %s"
-               (to_string other));
+               (type_text ctx.current other));
           Bool
       | Ast.Neg, Int64 -> Int64
       | Ast.Neg, Unknown ->
@@ -3240,7 +3516,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
       | Ast.Neg, other ->
           report ctx span "E4004"
             (Printf.sprintf "operator `-` expects a number, got %s"
-               (to_string other));
+               (type_text ctx.current other));
           Unknown
       | Ast.Bit_not, Int64 -> Int64
       | Ast.Bit_not, Unknown ->
@@ -3252,7 +3528,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
       | Ast.Bit_not, other ->
           report ctx span "E4004"
             (Printf.sprintf "operator `~` expects an Int64, got %s"
-               (to_string other));
+               (type_text ctx.current other));
           Unknown)
   | Ast.Binary (op, l, r) -> check_binary ctx env span op l r
   | Ast.If_expr { cond; then_expr; else_expr } -> (
@@ -3263,7 +3539,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
           report ctx cond.Ast.span "E4004"
             (Printf.sprintf
                "the if expression's condition must be a Bool, got %s"
-               (to_string other)));
+               (type_text ctx.current other)));
       let tt = check_expr ctx (narrowed_then_env ctx env cond) then_expr in
       let et = check_expr ctx (child_scope env) else_expr in
       if tt = et then tt
@@ -3274,7 +3550,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
             report ctx span "E4019"
               (Printf.sprintf
                  "the if expression's branches have different types: %s vs %s"
-                 (to_string tt) (to_string et));
+                 (type_text ctx.current tt) (type_text ctx.current et));
             Unknown)
   | Ast.Do operand ->
       (* `do` spawns a process, and the spawn's callee is one of this
@@ -3407,53 +3683,83 @@ and check_apply ctx env span what ft args : t =
                   (Printf.sprintf "%s has no parameter named `%s`" what name)
           | None -> ())
         arg_values;
-      (* Type conformance: positionals fill the first free slots in order,
-         named arguments address their parameter. *)
-      let used = Array.make (List.length params) false in
+      (* Type conformance, read at the slot each argument fills. *)
       let params = Array.of_list params in
-      let free_slot () =
-        let rec go i =
-          if i >= Array.length params then -1
-          else if used.(i) then go (i + 1)
-          else i
-        in
-        let i = go 0 in
-        if i >= 0 then used.(i) <- true;
-        i
-      in
       List.iter
-        (fun (n, vt) ->
-          let slot =
-            match n with
-            | Some name ->
-                let rec go i =
-                  if i >= Array.length params then -1
-                  else if fst params.(i) = name then i
-                  else go (i + 1)
-                in
-                let i = go 0 in
-                if i >= 0 then used.(i) <- true;
-                i
-            | None -> free_slot ()
-          in
+        (fun (slot, vt) ->
           if slot >= 0 then
             let _, pt = params.(slot) in
             if not (conforms ctx vt pt) then
               report ctx span "E4004"
                 (Printf.sprintf "argument `%s` expects %s, got %s"
                    (fst params.(slot))
-                   (to_string pt) (to_string vt)))
-        arg_values;
+                   (type_text ctx.current pt) (type_text ctx.current vt)))
+        (arg_slots (Array.to_list params) arg_values);
       ret
   | Unknown -> Unknown
-  | ClassType c ->
+  | ClassType (c, _) ->
       report ctx span "E4009"
         (Printf.sprintf "a class is not callable; use `%s.new`" c);
       Unknown
   | other ->
       report ctx span "E4009"
-        (Printf.sprintf "%s is not callable" (to_string other));
+        (Printf.sprintf "%s is not callable" (type_text ctx.current other));
       Unknown
+
+(* The parameter slot each argument of a call fills — the one pairing every
+   rule on a call's arguments reads: a named argument addresses its
+   parameter, a positional one the first free slot in order. -1 is an
+   argument that fits no parameter; the arity and name checks have said so
+   by the time a caller reads the slots. *)
+and arg_slots (params : (string * t) list)
+    (arg_values : (string option * t) list) : (int * t) list =
+  let params = Array.of_list params in
+  let used = Array.make (Array.length params) false in
+  let free_slot () =
+    let rec go i =
+      if i >= Array.length params then -1
+      else if used.(i) then go (i + 1)
+      else i
+    in
+    let i = go 0 in
+    if i >= 0 then used.(i) <- true;
+    i
+  in
+  List.map
+    (fun (n, vt) ->
+      let slot =
+        match n with
+        | Some name ->
+            let rec go i =
+              if i >= Array.length params then -1
+              else if fst params.(i) = name then i
+              else go (i + 1)
+            in
+            let i = go 0 in
+            if i >= 0 then used.(i) <- true;
+            i
+        | None -> free_slot ()
+      in
+      (slot, vt))
+    arg_values
+
+(* What a call's arguments teach the class's type parameters: each argument
+   is read against the parameter it fills — `push(v T)` met by an Int64
+   settles T — and an argument the instance already settled keeps its own
+   type, so the call's argument is checked against it and a second,
+   different type is the ordinary argument mismatch. *)
+and learn_type_args (info : class_info) (targs : t list)
+    (params : (string * t) list) (arg_values : (string option * t) list) :
+    t list =
+  let params = Array.of_list params in
+  let learned =
+    List.concat_map
+      (fun (slot, vt) ->
+        if slot < 0 then []
+        else infer_type_args info.ctype_params (snd params.(slot)) vt)
+      (arg_slots (Array.to_list params) arg_values)
+  in
+  settle_type_args info.ctype_params targs learned
 
 (* Method calls: dispatch on the receiver's known type against the collected
    declarations; the builtin method set is typed inline. Unknown receivers
@@ -3483,6 +3789,27 @@ and check_module_member_call ctx env span (mpath : string list) mname args : t =
           report ctx span "E5004"
             (Printf.sprintf "module `%s` has no member `%s`" dotted mname);
           Unknown)
+
+(* Whether a call's receiver is written as a type's own name and not as a
+   value: a bare path, `Id` or `shapes.Circle`, whose last segment is a
+   type name. A binding's name is lowercase by the parser's own rule
+   (E2007), so an instance is always reached through a lowercase segment
+   — `p.get()`, `self.get()`, `shapes.origin.get()` — and never this way. *)
+and receiver_names_type (recv : Ast.expr) : bool =
+  let rec plain_path e =
+    match e.Ast.desc with
+    | Ast.Ident _ | Ast.Type_ident _ -> true
+    | Ast.Member (inner, _) -> plain_path inner
+    | _ -> false
+  in
+  let last_is_type e =
+    match e.Ast.desc with
+    | Ast.Type_ident _ -> true
+    | Ast.Member (_, name) ->
+        name <> "" && Char.uppercase_ascii name.[0] = name.[0]
+    | _ -> false
+  in
+  plain_path recv && last_is_type recv
 
 and check_method_call ctx env span recv mname args : t =
   if emo_receiver env recv then (
@@ -3585,7 +3912,7 @@ and check_method_call ctx env span recv mname args : t =
         | other ->
             report ctx arg_value.Ast.span "E4004"
               (Printf.sprintf "`List.new` expects an Array, got %s"
-                 (to_string other));
+                 (type_text ctx.current other));
             ListType Unknown)
     else if
       match (recv.Ast.desc, mname) with
@@ -3673,7 +4000,7 @@ and check_method_call ctx env span recv mname args : t =
       | [ (_, vt) ] ->
           report ctx span "E4004"
             (Printf.sprintf "`Bytes.new` expects an Int64 length, got %s"
-               (to_string vt));
+               (type_text ctx.current vt));
           Bytes
       | _ ->
           report ctx span "E4009"
@@ -3702,7 +4029,7 @@ and check_method_call ctx env span recv mname args : t =
       | [ (_, vt) ] ->
           report ctx span "E4004"
             (Printf.sprintf "`Byte.from_int64` expects an Int64, got %s"
-               (to_string vt));
+               (type_text ctx.current vt));
           Byte
       | _ ->
           report ctx span "E4009"
@@ -3726,7 +4053,7 @@ and check_method_call ctx env span recv mname args : t =
       | [ (_, vt) ] ->
           report ctx span "E4004"
             (Printf.sprintf "`Float64.from_bits` expects an Int64, got %s"
-               (to_string vt));
+               (type_text ctx.current vt));
           Float64
       | _ ->
           report ctx span "E4009"
@@ -3754,29 +4081,29 @@ and check_method_call ctx env span recv mname args : t =
         if not (ok v) then
           report ctx span "E4004"
             (Printf.sprintf "`Exception.%s` expects %s, got %s" mname label
-               (to_string v))
+               (type_text ctx.current v))
       in
       match (mname, arg_values) with
       | "new", [ (Some "message", mt) ] | "new", [ (None, mt) ] ->
           check_arg "`message` to be a String" message_ok mt;
-          ClassType "Exception"
+          ClassType ("Exception", [])
       | "with_data", [ (Some "message", mt); (Some "data", dt) ]
       | "with_data", [ (Some "message", mt); (None, dt) ]
       | "with_data", [ (None, mt); (Some "data", dt) ]
       | "with_data", [ (None, mt); (None, dt) ] ->
           check_arg "`message` to be a String" message_ok mt;
           check_arg "`data` to be a Map" data_ok dt;
-          ClassType "Exception"
+          ClassType ("Exception", [])
       | "new", _ ->
           report ctx span "E4009"
             "`Exception.new` expects exactly one argument, the message String; \
              a data Map goes to `Exception.with_data`";
-          ClassType "Exception"
+          ClassType ("Exception", [])
       | _ ->
           report ctx span "E4009"
             "`Exception.with_data` expects `message` and `data`: a String and \
              a Map";
-          ClassType "Exception")
+          ClassType ("Exception", []))
     else if
       match (recv.Ast.desc, mname) with
       | Ast.Type_ident "Map", "new" -> true
@@ -3803,7 +4130,7 @@ and check_method_call ctx env span recv mname args : t =
             | other ->
                 report ctx arg_value.Ast.span "E4009"
                   (Printf.sprintf "`Map.new` takes (key, value) pairs, got %s"
-                     (to_string other));
+                     (type_text ctx.current other));
                 None)
           args
       in
@@ -3816,7 +4143,7 @@ and check_method_call ctx env span recv mname args : t =
             (Printf.sprintf
                "map keys must be String, Int64, Byte, Bool, Char, or Float64; \
                 got %s"
-               (to_string other)));
+               (type_text ctx.current other)));
       MapType (kt, vt))
     else
       let base = check_expr ctx env recv in
@@ -3843,13 +4170,23 @@ and check_method_call ctx env span recv mname args : t =
           result)
       in
       match (base, mname) with
-      | ClassType c, "new" -> (
+      | ClassType (c, targs), "new" -> (
           match Hashtbl.find_opt ctx.classes c with
           | Some info -> (
               match info.cinit_params with
               | Some params ->
+                  (* The constructor's arguments teach the class's type
+                     parameters what they are — `Pair.new(1, "a")` is a
+                     `Pair[Int64, String]` — and every argument is then
+                     checked against the signature read at that instance. *)
+                  let targs = learn_type_args info targs params arg_values in
                   check_apply ctx env span (c ^ ".new")
-                    (FuncType (params, ClassType c))
+                    (FuncType
+                       ( List.map
+                           (fun (n, pt) ->
+                             (n, subst_type_params info.ctype_params targs pt))
+                           params,
+                         ClassType (c, targs) ))
                     args
               | None ->
                   if List.length args > 0 then
@@ -3857,18 +4194,47 @@ and check_method_call ctx env span recv mname args : t =
                       (Printf.sprintf
                          "class `%s` declares no `init`; `new` takes no \
                           arguments"
-                         c);
-                  ClassType c)
+                         (named ctx.current c));
+                  ClassType (c, targs))
           | None -> Unknown)
       | ClassType _, "is" -> one_expected Bool
-      | ClassType c, _ -> (
+      | (ClassType _ | InterfaceType _), _ when receiver_names_type recv ->
+          (* A method runs on an instance, and the receiver here is the
+             type's own name — `Id.of(1)`, `shapes.Circle.area(1)` — with
+             no instance under it. Only the wasm and beam emitters happened
+             to answer such a call; the interpreter, the c, ocaml and
+             typescript legs fail it at run time, and an interface has no
+             dispatch to find on any of them. A def that needs no state is
+             declared in an `emo` group, never on a class. *)
+          let kind, name =
+            match base with
+            | ClassType (c, _) -> ("class", c)
+            | InterfaceType i -> ("interface", i)
+            | _ -> ("type", "")
+          in
+          report ctx span "E4036"
+            ?hint:
+              (Some
+                 "a method runs on an instance; a def that needs no state is \
+                  declared in an `emo` group")
+            (Printf.sprintf
+               "`%s` calls a method on the %s `%s` itself, which has no \
+                instance to run it"
+               (call_name { recv with Ast.desc = Ast.Member (recv, mname) })
+               kind (named ctx.current name));
+          Unknown
+      | ClassType (c, targs), _ -> (
           match Hashtbl.find_opt ctx.classes c with
           | Some info -> (
               match List.assoc_opt mname info.cmethods with
               | Some mi ->
+                  let targs =
+                    learn_type_args info targs mi.mparams arg_values
+                  in
+                  note_type_args ctx env recv span c targs;
                   check_apply ctx env span
                     (c ^ "." ^ mname)
-                    (FuncType (mi.mparams, mi.mret))
+                    (instance_method_type info targs mi)
                     args
               | None when String.equal mname "to_string" -> builtin0 String
               | None ->
@@ -3877,8 +4243,8 @@ and check_method_call ctx env span recv mname args : t =
                       (Option.map
                          (fun d -> Printf.sprintf "did you mean `%s`?" d)
                          (near_miss mname (List.map fst info.cmethods)))
-                    (Printf.sprintf "NoMethodError: `%s` has no method `%s`" c
-                       mname);
+                    (Printf.sprintf "NoMethodError: `%s` has no method `%s`"
+                       (named ctx.current c) mname);
                   Unknown)
           | None -> Unknown)
       | InterfaceType _, "is" -> one_expected Bool
@@ -3900,8 +4266,8 @@ and check_method_call ctx env span recv mname args : t =
                       (Option.map
                          (fun d -> Printf.sprintf "did you mean `%s`?" d)
                          (near_miss mname (List.map (fun (n, _, _) -> n) sigs)))
-                    (Printf.sprintf "NoMethodError: `%s` has no method `%s`" i
-                       mname);
+                    (Printf.sprintf "NoMethodError: `%s` has no method `%s`"
+                       (named ctx.current i) mname);
                   Unknown)
           | None -> Unknown)
       | v, "to_string" -> builtin0 String
@@ -3913,7 +4279,7 @@ and check_method_call ctx env span recv mname args : t =
           | [ (_, other) ] ->
               report ctx span "E4004"
                 (Printf.sprintf "`read_exactly` expects Int64, got %s"
-                   (to_string other));
+                   (type_text ctx.current other));
               TupleType [ EnumType "R"; String ]
           | _ ->
               report ctx span "E4009"
@@ -3928,7 +4294,7 @@ and check_method_call ctx env span recv mname args : t =
           | [ (_, other) ] ->
               report ctx span "E4004"
                 (Printf.sprintf "`write` expects String, got %s"
-                   (to_string other));
+                   (type_text ctx.current other));
               TupleType [ EnumType "R"; TcpConn ]
           | _ ->
               report ctx span "E4009"
@@ -3942,7 +4308,7 @@ and check_method_call ctx env span recv mname args : t =
           | [ (_, other) ] ->
               report ctx span "E4004"
                 (Printf.sprintf "`set_timeout` expects Float64, got %s"
-                   (to_string other));
+                   (type_text ctx.current other));
               TcpConn
           | _ ->
               report ctx span "E4009"
@@ -3959,7 +4325,7 @@ and check_method_call ctx env span recv mname args : t =
           | [ (_, other) ] ->
               report ctx span "E4004"
                 (Printf.sprintf "`set_timeout` expects Float64, got %s"
-                   (to_string other));
+                   (type_text ctx.current other));
               TcpListener
           | _ ->
               report ctx span "E4009"
@@ -3990,7 +4356,7 @@ and check_method_call ctx env span recv mname args : t =
           | [ (_, other) ] ->
               report ctx span "E4004"
                 (Printf.sprintf "`set_timeout` expects Float64, got %s"
-                   (to_string other));
+                   (type_text ctx.current other));
               UdpSocket
           | _ ->
               report ctx span "E4009"
@@ -4073,8 +4439,9 @@ and check_method_call ctx env span recv mname args : t =
           | [ (_, vt) ] ->
               if not (conforms ctx vt elem) then
                 report ctx span "E4004"
-                  (Printf.sprintf "`append` expects %s, got %s" (to_string elem)
-                     (to_string vt));
+                  (Printf.sprintf "`append` expects %s, got %s"
+                     (type_text ctx.current elem)
+                     (type_text ctx.current vt));
               ArrayType elem
           | _ ->
               report ctx span "E4009"
@@ -4103,7 +4470,7 @@ and check_method_call ctx env span recv mname args : t =
                     (Printf.sprintf
                        "`sort` expects comparable elements (Int64, Float64, \
                         String, Byte, Char, Bool), got %s"
-                       (to_string other));
+                       (type_text ctx.current other));
                   ArrayType elem)
           | _ ->
               report ctx span "E4009"
@@ -4119,7 +4486,8 @@ and check_method_call ctx env span recv mname args : t =
               if not (conforms ctx v elem) then
                 report ctx span "E4004"
                   (Printf.sprintf "`replace` expects %s, got %s"
-                     (to_string elem) (to_string v));
+                     (type_text ctx.current elem)
+                     (type_text ctx.current v));
               elem
           | _ ->
               report ctx span "E4009"
@@ -4132,8 +4500,9 @@ and check_method_call ctx env span recv mname args : t =
           | [ v ] ->
               if not (conforms ctx v elem) then
                 report ctx span "E4004"
-                  (Printf.sprintf "`store` expects %s, got %s" (to_string elem)
-                     (to_string v));
+                  (Printf.sprintf "`store` expects %s, got %s"
+                     (type_text ctx.current elem)
+                     (type_text ctx.current v));
               Void
           | _ ->
               report ctx span "E4009"
@@ -4146,7 +4515,8 @@ and check_method_call ctx env span recv mname args : t =
               if not (conforms ctx v elem) then
                 report ctx span "E4004"
                   (Printf.sprintf "`exchange` expects %s, got %s"
-                     (to_string elem) (to_string v));
+                     (type_text ctx.current elem)
+                     (type_text ctx.current v));
               elem
           | _ ->
               report ctx span "E4009"
@@ -4161,12 +4531,14 @@ and check_method_call ctx env span recv mname args : t =
                   (Printf.sprintf
                      "`compare_exchange` expects %s as the expected value, got \
                       %s"
-                     (to_string elem) (to_string expected));
+                     (type_text ctx.current elem)
+                     (type_text ctx.current expected));
               if not (conforms ctx fresh elem) then
                 report ctx span "E4004"
                   (Printf.sprintf
                      "`compare_exchange` expects %s as the new value, got %s"
-                     (to_string elem) (to_string fresh));
+                     (type_text ctx.current elem)
+                     (type_text ctx.current fresh));
               TupleType [ Bool; elem ]
           | _ ->
               report ctx span "E4009"
@@ -4185,7 +4557,7 @@ and check_method_call ctx env span recv mname args : t =
               if not (conforms ctx v Int64) then
                 report ctx span "E4004"
                   (Printf.sprintf "`%s` expects Int64, got %s" mname
-                     (to_string v));
+                     (type_text ctx.current v));
               elem
           | _ ->
               report ctx span "E4009"
@@ -4199,7 +4571,8 @@ and check_method_call ctx env span recv mname args : t =
               if not (conforms ctx v elem) then
                 report ctx span "E4004"
                   (Printf.sprintf "`%s` expects %s, got %s" mname
-                     (to_string elem) (to_string v));
+                     (type_text ctx.current elem)
+                     (type_text ctx.current v));
               elem
           | _ ->
               report ctx span "E4009"
@@ -4212,7 +4585,8 @@ and check_method_call ctx env span recv mname args : t =
               if not (conforms ctx v elem) then
                 report ctx span "E4004"
                   (Printf.sprintf "`%s` expects %s, got %s" mname
-                     (to_string elem) (to_string v));
+                     (type_text ctx.current elem)
+                     (type_text ctx.current v));
               ListType elem
           | _ ->
               report ctx span "E4009"
@@ -4234,7 +4608,8 @@ and check_method_call ctx env span recv mname args : t =
                   if not (conforms ctx v elem) then
                     report ctx span "E4004"
                       (Printf.sprintf "`push` expects %s, got %s"
-                         (to_string elem) (to_string v));
+                         (type_text ctx.current elem)
+                         (type_text ctx.current v));
                   BuilderType elem)
           | _ ->
               report ctx span "E4009"
@@ -4247,7 +4622,8 @@ and check_method_call ctx env span recv mname args : t =
           | [ (_, idx) ] ->
               if not (conforms ctx idx Int64) then
                 report ctx span "E4004"
-                  (Printf.sprintf "`get` expects Int64, got %s" (to_string idx));
+                  (Printf.sprintf "`get` expects Int64, got %s"
+                     (type_text ctx.current idx));
               elem
           | _ ->
               report ctx span "E4009"
@@ -4260,8 +4636,9 @@ and check_method_call ctx env span recv mname args : t =
           | [ (_, key) ] ->
               if not (conforms ctx key kt) then
                 report ctx span "E4004"
-                  (Printf.sprintf "`get` expects %s, got %s" (to_string kt)
-                     (to_string key));
+                  (Printf.sprintf "`get` expects %s, got %s"
+                     (type_text ctx.current kt)
+                     (type_text ctx.current key));
               vt
           | _ ->
               report ctx span "E4009"
@@ -4273,12 +4650,14 @@ and check_method_call ctx env span recv mname args : t =
           | [ (_, key); (_, value) ] ->
               if not (conforms ctx key kt) then
                 report ctx span "E4004"
-                  (Printf.sprintf "`set` expects %s, got %s" (to_string kt)
-                     (to_string key));
+                  (Printf.sprintf "`set` expects %s, got %s"
+                     (type_text ctx.current kt)
+                     (type_text ctx.current key));
               if not (conforms ctx value vt) then
                 report ctx span "E4004"
-                  (Printf.sprintf "`set` expects %s, got %s" (to_string vt)
-                     (to_string value));
+                  (Printf.sprintf "`set` expects %s, got %s"
+                     (type_text ctx.current vt)
+                     (type_text ctx.current value));
               MapType (kt, vt)
           | _ ->
               report ctx span "E4009"
@@ -4290,8 +4669,9 @@ and check_method_call ctx env span recv mname args : t =
           | [ (_, key) ] ->
               if not (conforms ctx key kt) then
                 report ctx span "E4004"
-                  (Printf.sprintf "`has` expects %s, got %s" (to_string kt)
-                     (to_string key));
+                  (Printf.sprintf "`has` expects %s, got %s"
+                     (type_text ctx.current kt)
+                     (type_text ctx.current key));
               Bool
           | _ ->
               report ctx span "E4009"
@@ -4303,8 +4683,9 @@ and check_method_call ctx env span recv mname args : t =
           | [ (_, key) ] ->
               if not (conforms ctx key kt) then
                 report ctx span "E4004"
-                  (Printf.sprintf "`remove` expects %s, got %s" (to_string kt)
-                     (to_string key));
+                  (Printf.sprintf "`remove` expects %s, got %s"
+                     (type_text ctx.current kt)
+                     (type_text ctx.current key));
               MapType (kt, vt)
           | _ ->
               report ctx span "E4009"
@@ -4408,7 +4789,7 @@ and check_method_call ctx env span recv mname args : t =
       | v, m ->
           report ctx span "E4001"
             (Printf.sprintf "NoMethodError: `%s` has no method `%s`"
-               (to_string v) m);
+               (type_text ctx.current v) m);
           Unknown
 
 and check_part ctx env = function
@@ -4430,9 +4811,26 @@ and check_binary ctx env span op l r =
   let mismatch expects =
     report ctx span "E4004"
       (Printf.sprintf "operator expects %s, got %s and %s" expects
-         (to_string lt) (to_string rt))
+         (type_text ctx.current lt) (type_text ctx.current rt))
   in
   match op with
+  | Ast.Add | Ast.Sub | Ast.Mul | Ast.Div | Ast.Mod | Ast.Bit_and | Ast.Bit_or
+  | Ast.Bit_xor | Ast.Shl | Ast.Shr | Ast.Lt | Ast.Le | Ast.Gt | Ast.Ge
+    when is_type_param lt || is_type_param rt ->
+      (* A value of a type parameter has no type the class knows, so an
+         operator that combines by type cannot be checked against it: one
+         error, in the operands' terms, and no result type for the context
+         to compound — `v + 1` is not "an Int64 where a T was due". `==`
+         and `!=` compare any two values and stay. *)
+      report ctx span "E4004"
+        ?hint:
+          (Some
+             "a type parameter's type is the instance's to say — store the \
+              value, pass it on, return it, or compare it with `==`")
+        (Printf.sprintf
+           "operator expects values whose types this class knows, got %s and %s"
+           (type_text ctx.current lt) (type_text ctx.current rt));
+      Unknown
   | (Ast.Add | Ast.Sub | Ast.Mul | Ast.Div | Ast.Mod)
     when lt = Int64 || rt = Int64 || lt = Byte || rt = Byte ->
       (* Fixed-width arithmetic never mixes with other numbers: the
@@ -4545,7 +4943,8 @@ and check_binary ctx env span op l r =
         | Bool | Unknown -> ()
         | other ->
             report ctx span "E4004"
-              (Printf.sprintf "`&&`/`||` expect Bools, got %s" (to_string other))
+              (Printf.sprintf "`&&`/`||` expect Bools, got %s"
+                 (type_text ctx.current other))
       in
       check_bool_side lt;
       check_bool_side rt;
@@ -4585,21 +4984,26 @@ and narrowed_then_env ctx env cond =
         | Char | String
           when provably_excluded ctx rt target_type ->
             report ctx recv.Ast.span "E4011"
-              (Printf.sprintf "`%s` can never narrow to %s" (to_string rt)
-                 (to_string target_type))
+              (Printf.sprintf "`%s` can never narrow to %s"
+                 (type_text ctx.current rt)
+                 (type_text ctx.current target_type))
         | _ -> ());
         let narrows =
           match (rt, target_type) with
-          | Unknown, (ClassType _ | InterfaceType _) -> true
-          | InterfaceType _, ClassType _ -> true
-          | ClassType a, ClassType b -> String.equal a b
-          | _ -> false
+          | Unknown, (ClassType _ | InterfaceType _) -> Some target_type
+          | InterfaceType _, ClassType _ -> Some target_type
+          (* A value already of the target's class stays its own binding.
+             The test says nothing new about the type arguments, so there is
+             nothing to rebind — and a fresh entry one depth down would be
+             the one a push in the branch pins, keeping the pin in the
+             branch where `if c { s.push(1) }` lets it out to the code
+             after the `if`. *)
+          | _ -> None
         in
-        if narrows then
-          Some
-            ( (match recv.Ast.desc with Ast.Ident n -> n | _ -> ""),
-              target_type )
-        else None
+        Option.map
+          (fun t ->
+            ((match recv.Ast.desc with Ast.Ident n -> n | _ -> ""), t))
+          narrows
     | Ast.Call ({ Ast.desc = Ast.Member (recv, "is"); _ }, target :: _) ->
         ignore (check_expr ctx env target.Ast.arg_value);
         None
@@ -4645,29 +5049,184 @@ and pin_builder_push env (e : Ast.expr) (t : t) : env =
       | None -> env)
   | _ -> env
 
-(* The pins a loop body made stay after the loop. A `push` pins the
-   binding wherever the statement runs, and the element type describes
-   the builder object, not the scope the push ran in — a builder fed
-   inside a `for` or `while` body is a builder of what was fed it when
-   the loop is over, which the code after the loop reads and measures
-   by. Only the body's own bindings leave with the body: a pin applies
-   to the outer name when the two entries are the same binding (the
-   pin copies the depth it pinned), and a same-named builder the body
-   declared itself is a different object at a deeper depth. *)
-and keep_builder_pins (outer : env) (inner : env) : env =
+(* Remembers what a call on the name [recv] taught its class's type
+   arguments, for the statement-level pin (`pin_type_args`): the binding is
+   a const whose class has an argument still open, and the call settled
+   one. A `var` may be reassigned another instance, so it takes no pin, and
+   a receiver that is not a plain name has no binding to pin. *)
+and note_type_args ctx env (recv : Ast.expr) (span : Emo_support.Span.t)
+    (c : string) (targs : t list) : unit =
+  match recv.Ast.desc with
+  | Ast.Ident name -> (
+      match lookup_env env name with
+      | Some { vtype = ClassType (c', before); is_var = false; _ }
+        when String.equal c c'
+             && List.length before = List.length targs
+             && List.exists2
+                  (fun b a -> b = Unknown && a <> Unknown)
+                  before targs ->
+          ctx.type_arg_notes := (name, span, targs) :: !(ctx.type_arg_notes)
+      | _ -> ())
+  | _ -> ()
+
+(* A statement-level call pins the const binding it writes through to the
+   type arguments the call taught — the ArrayBuilder pin's rule, for a
+   class's parameters: `s.push(1)` makes `s` a `Stack[Int64]` from that line
+   on, and what reads `s` after it is checked against Int64. The call at
+   the base of a chain is the one that writes through the binding, as with a
+   builder's pushes; a call nested inside a larger expression teaches
+   nothing that outlives the statement. The statement's own call is the word
+   on the binding; a chain leaves the newest call on the base name. *)
+and pin_type_args env (e : Ast.expr)
+    (notes : (string * Emo_support.Span.t * t list) list) : env =
+  let rec base = function
+    | { Ast.desc = Ast.Ident name; _ } -> Some name
+    | { Ast.desc = Ast.Call ({ Ast.desc = Ast.Member (inner, _); _ }, _); _ } ->
+        base inner
+    | _ -> None
+  in
+  match base e with
+  | Some name -> (
+      let taught =
+        match List.find_opt (fun (n, _, _) -> String.equal n name) notes with
+        | Some ((_, call_span, _) as own) when call_span = e.Ast.span ->
+            Some own
+        | Some _ as newest -> newest
+        | None -> None
+      in
+      match (lookup_env env name, taught) with
+      | ( Some ({ vtype = ClassType (c, before); is_var = false; _ } as info),
+          Some (_, _, targs) )
+        when List.length before = List.length targs ->
+          bind env name { info with vtype = ClassType (c, targs) }
+      | _ -> env)
+  | None -> env
+
+(* One open position — a builder's element type, one of an instance's type
+   arguments — as the two branches of an `if` leave it. The type one branch
+   settled it to is the position's type when the other left it open: a
+   branch that pushed nothing only left the builder unfed, not fed
+   otherwise. The same type from both is that type. Two different types
+   are the mismatch the two branches made between them, and no type to
+   pin. *)
+and settled_open ctx (a : t) (b : t) : t option =
+  if a = Unknown then Some b
+  else if b = Unknown then Some a
+  else if conforms ctx a b && conforms ctx b a then Some a
+  else None
+
+(* What an `if` leaves an outer binding's open type as, given how each of
+   its two branches left it: the positions the two settled together, or
+   None where nothing settled or the binding was never open. The mismatch
+   is reported at the `if`, in the two whole types' terms. [rebuild] puts
+   a list of positions back into the whole type, [opened] is the list as it
+   was before the `if`. *)
+and joined_pin ctx span name (before : t) (from_then : t) (from_else : t) :
+    t option =
+  let rebuild, opened, positions =
+    match before with
+    | BuilderType Unknown ->
+        let elem = function BuilderType e -> e | _ -> Unknown in
+        ( (function [ e ] -> BuilderType e | _ -> before),
+          [ Unknown ],
+          [ (elem from_then, elem from_else) ] )
+    | ClassType (c, args) when List.mem Unknown args ->
+        let args_of = function
+          | ClassType (c', args') when String.equal c c' -> args'
+          | _ -> args
+        in
+        ( (fun args -> ClassType (c, args)),
+          args,
+          List.combine (args_of from_then) (args_of from_else) )
+    | _ -> ((fun _ -> before), [], [])
+  in
+  match positions with
+  | [] -> None
+  | _ ->
+      let settled = List.map (fun (a, b) -> settled_open ctx a b) positions in
+      let joined =
+        List.map (fun s -> Option.value s ~default:Unknown) settled
+      in
+      if List.for_all Option.is_some settled && joined = opened then None
+      else (
+        (* the first position the branches disagree on names the mismatch *)
+        (match List.find_index Option.is_none settled with
+        | None -> ()
+        | Some i ->
+            let a, b = List.nth positions i in
+            let either v =
+              List.mapi (fun j x -> if j = i then v else x) opened
+            in
+            report ctx span "E4004"
+              ?hint:
+                (Some
+                   "one binding is one object on every path — push the same \
+                    type on both branches, or give the branches a binding each")
+              (Printf.sprintf
+                 "the branches of this `if` pin `%s` to two types: %s in one, \
+                  %s in the other"
+                 name
+                 (type_text ctx.current (rebuild (either a)))
+                 (type_text ctx.current (rebuild (either b)))));
+        Some (rebuild joined))
+
+(* The pins made inside a construct's branches come out with the outer
+   bindings. A push or a typed call pins the binding wherever the statement
+   runs, and the element or argument type describes the object, not the
+   scope the call ran in — a builder fed inside a `for` or `while` body is
+   a builder of what was fed it when the loop is over, and one fed in a
+   branch of an `if` is fed for good when the `if` is over; a `Stack`
+   pushed Int64s is a `Stack[Int64]`, which the code after reads and
+   measures by. `before` is the scope the construct started in and the two
+   branch scopes are read against it, each name at its own depth. Only the
+   outer scope's own bindings are pinned: a same-named object a branch
+   declared (or narrowed) itself is a different binding at a deeper depth,
+   and reads as untouched. *)
+and join_pins ctx span (before : env) (from_then : env) (from_else : env) : env
+    =
+  let left branch name (info : var_info) =
+    match lookup_env branch name with
+    | Some { vtype; depth; _ } when depth = info.depth -> vtype
+    | _ -> info.vtype
+  in
   List.fold_left
     (fun acc (name, (info : var_info)) ->
-      match info.vtype with
-      | BuilderType elem when elem <> Unknown -> (
-          match lookup_env acc name with
-          | Some
-              ({ vtype = BuilderType Unknown; is_var = false; depth = d; _ } as
-               o)
-            when d = info.depth ->
-              bind acc name { o with vtype = BuilderType elem }
-          | _ -> acc)
-      | _ -> acc)
-    outer (List.rev inner.bindings)
+      if info.is_var then acc
+      else
+        match
+          joined_pin ctx span name info.vtype (left from_then name info)
+            (left from_else name info)
+        with
+        | Some t -> bind acc name { info with vtype = t }
+        | None -> acc)
+    before (List.rev before.bindings)
+
+(* The pins a loop body made stay after the loop. The body is one branch
+   beside the run that never happened, so it settles every open position
+   by itself and nothing can disagree. *)
+and keep_pins ctx span (outer : env) (inner : env) : env =
+  join_pins ctx span outer outer inner
+
+(* Whether a branch body ends by leaving the `if` on every path — a
+   `return`, a `raise`, or a `break`/`continue`, each read through the
+   `if`s and `case`s that end it — so nothing after the `if` runs on that
+   branch's behalf and its pins never reach the join. A loop is never a
+   way out: it may run zero times, and its own `break` leaves only the
+   loop. This is not `definitely_returns`, which asks whether a value
+   comes back, and so reads a bare `return` and a `break` as falling
+   through. *)
+and leaves_if (body : Ast.stmt list) : bool =
+  match List.rev body with
+  | [] -> false
+  | last :: _ -> (
+      match last.Ast.stmt_desc with
+      | Ast.Return _ | Ast.Raise _ | Ast.Break | Ast.Continue -> true
+      | Ast.If { then_body; else_body = Some else_body; _ } ->
+          leaves_if then_body && leaves_if else_body
+      | Ast.Case { branches; _ } | Ast.Receive branches ->
+          branches <> []
+          && List.for_all (fun b -> leaves_if b.Ast.body) branches
+      | _ -> false)
 
 (* A bare container annotation — `Array`, `Box`, `Atomic`, `List`,
    `ArrayBuilder`, or `Map` without type arguments — names the kind and
@@ -4715,7 +5274,8 @@ and annotated_type ctx (what : string) (annotation : Ast.type_decl option)
       if not ok then
         report ctx decl.Ast.type_span "E4004"
           (Printf.sprintf "%s is declared %s, but its initializer is %s" what
-             (type_decl_text decl) (to_string init_t));
+             (type_decl_text decl)
+             (type_text ctx.current init_t));
       match (declared, init_t) with
       | Unknown, _ -> init_t
       | _, Unknown -> declared
@@ -4737,11 +5297,23 @@ and call_name (callee : Ast.expr) : string =
   match path callee with Some path -> path ^ "()" | None -> "the call"
 
 and check_stmt ctx env (s : Ast.stmt) : env =
+  (* What the statement's expressions teach about type arguments is the
+     statement's own: the Expr_stmt arm reads it into a pin, and every
+     other statement drops it unread. *)
+  let enclosing = !(ctx.type_arg_notes) in
+  ctx.type_arg_notes := [];
+  let env = check_stmt_body ctx env s in
+  ctx.type_arg_notes := enclosing;
+  env
+
+and check_stmt_body ctx env (s : Ast.stmt) : env =
   let span = s.Ast.stmt_span in
   match s.Ast.stmt_desc with
   | Ast.Expr_stmt e ->
       let t = check_expr ctx env e in
-      pin_builder_push env e t
+      let notes = !(ctx.type_arg_notes) in
+      ctx.type_arg_notes := [];
+      pin_type_args (pin_builder_push env e t) e notes
   | Ast.Binding { mutable_; pattern; annotation; init } -> (
       let t = check_expr ctx env init in
       (* An annotation types the binding: the initializer checked against
@@ -4766,7 +5338,7 @@ and check_stmt ctx env (s : Ast.stmt) : env =
                 if not ok then
                   report ctx decl.Ast.type_span "E4004"
                     (Printf.sprintf "`:foreach` expects an Array, got %s"
-                       (to_string t));
+                       (type_text ctx.current t));
                 if ok && t <> Unknown then t else declared
             | _ ->
                 let what =
@@ -4821,7 +5393,7 @@ and check_stmt ctx env (s : Ast.stmt) : env =
             (Printf.sprintf
                "`%s` returns a result tuple %s, but only one name, `%s`, is \
                 bound to it"
-               call (to_string t) name)
+               call (type_text ctx.current t) name)
             ~hint:
               (Printf.sprintf
                  "match the call itself — `case %s { (R.ok, value) then { ... \
@@ -4845,7 +5417,9 @@ and check_stmt ctx env (s : Ast.stmt) : env =
               then
                 report ctx span "E4004"
                   (Printf.sprintf "`%s` was bound as %s, this rebinds it as %s"
-                     name (to_string existing.vtype) (to_string t));
+                     name
+                     (type_text ctx.current existing.vtype)
+                     (type_text ctx.current t));
               bind env name { existing with vtype = t }
           | _ ->
               bind env name
@@ -4874,7 +5448,9 @@ and check_stmt ctx env (s : Ast.stmt) : env =
               if not (conforms ctx vt info.vtype) then
                 report ctx span "E4004"
                   (Printf.sprintf "cannot assign %s to the %s variable `%s`"
-                     (to_string vt) (to_string info.vtype) name);
+                     (type_text ctx.current vt)
+                     (type_text ctx.current info.vtype)
+                     name);
               env
           | Some info ->
               report ctx span "E4007"
@@ -4895,7 +5471,7 @@ and check_stmt ctx env (s : Ast.stmt) : env =
              Float64 would store an Int64 word a Float64 read cannot
              unbox). A dynamic-typed field takes any conforming value. *)
           (match lookup_env env "self" with
-          | Some { vtype = ClassType q; _ } -> (
+          | Some { vtype = ClassType (q, _); _ } -> (
               match Hashtbl.find_opt ctx.field_types (q, field) with
               | None -> Hashtbl.replace ctx.field_types (q, field) vt
               | Some declared ->
@@ -4911,7 +5487,8 @@ and check_stmt ctx env (s : Ast.stmt) : env =
                       (Printf.sprintf
                          "cannot assign %s to the field `%s`, which `init` \
                           first assigns %s"
-                         (to_string vt) field (to_string declared)))
+                         (type_text ctx.current vt) field
+                         (type_text ctx.current declared)))
           | _ -> ());
           env
       | Ast.Index (base, idx) ->
@@ -4926,16 +5503,17 @@ and check_stmt ctx env (s : Ast.stmt) : env =
               if not (conforms ctx it Int64) then
                 report ctx idx.Ast.span "E4004"
                   (Printf.sprintf "the index must be an Int64, got %s"
-                     (to_string it));
+                     (type_text ctx.current it));
               if not (conforms ctx vt elem) then
                 report ctx span "E4004"
                   (Printf.sprintf "cannot assign %s into an %s element"
-                     (to_string vt) (to_string elem))
+                     (type_text ctx.current vt)
+                     (type_text ctx.current elem))
           | Unknown -> ()
           | _ ->
               report ctx base.Ast.span "E4004"
                 (Printf.sprintf "`a[i] = v` assigns into an Array, got %s"
-                   (to_string bt)));
+                   (type_text ctx.current bt)));
           env
       | _ -> env)
   | Ast.Return None ->
@@ -4972,7 +5550,8 @@ and check_stmt ctx env (s : Ast.stmt) : env =
             then
               report ctx e.Ast.span "E4008"
                 (Printf.sprintf "return type mismatch: expected %s, got %s"
-                   (to_string expected) (to_string t))
+                   (type_text ctx.current expected)
+                   (type_text ctx.current t))
         | _ -> ());
       env
   | Ast.If { cond; then_body; else_body } ->
@@ -4982,20 +5561,26 @@ and check_stmt ctx env (s : Ast.stmt) : env =
       | other ->
           report ctx cond.Ast.span "E4004"
             (Printf.sprintf "the `if` condition must be a Bool, got %s"
-               (to_string other)));
+               (type_text ctx.current other)));
       let then_env = narrowed_then_env ctx env cond in
-      let (_ : env) =
+      let then_env =
         List.fold_left (fun env s -> check_stmt ctx env s) then_env then_body
       in
-      Option.iter
-        (fun body ->
-          let else_env = child_scope env in
-          let (_ : env) =
-            List.fold_left (fun env s -> check_stmt ctx env s) else_env body
-          in
-          ())
-        else_body;
-      env
+      let else_env, else_leaves =
+        match else_body with
+        | Some body ->
+            let env =
+              List.fold_left
+                (fun env s -> check_stmt ctx env s)
+                (child_scope env) body
+            in
+            (env, leaves_if body)
+        | None -> (child_scope env, false)
+      in
+      let then_leaves = leaves_if then_body in
+      if then_leaves then keep_pins ctx span env else_env
+      else if else_leaves then keep_pins ctx span env then_env
+      else join_pins ctx span env then_env else_env
   | Ast.Case { scrutinee; branches } ->
       let st = check_expr ctx env scrutinee in
       List.iter
@@ -5012,7 +5597,7 @@ and check_stmt ctx env (s : Ast.stmt) : env =
               | other ->
                   report ctx g.Ast.span "E4004"
                     (Printf.sprintf "a `when` guard must be a Bool, got %s"
-                       (to_string other)))
+                       (type_text ctx.current other)))
             b.Ast.guard;
           let (_ : env) =
             List.fold_left (fun env s -> check_stmt ctx env s) inner b.Ast.body
@@ -5042,7 +5627,7 @@ and check_stmt ctx env (s : Ast.stmt) : env =
               | other ->
                   report ctx g.Ast.span "E4004"
                     (Printf.sprintf "a `when` guard must be a Bool, got %s"
-                       (to_string other)))
+                       (type_text ctx.current other)))
             b.Ast.guard;
           let (_ : env) =
             List.fold_left (fun env s -> check_stmt ctx env s) inner b.Ast.body
@@ -5059,17 +5644,18 @@ and check_stmt ctx env (s : Ast.stmt) : env =
       | Unknown | Pid -> ()
       | other ->
           report ctx target.Ast.span "E4004"
-            (Printf.sprintf "`<-` delivers to a Pid, got %s" (to_string other)));
+            (Printf.sprintf "`<-` delivers to a Pid, got %s"
+               (type_text ctx.current other)));
       ignore (check_expr ctx env message);
       env
   | Ast.Raise e ->
       let t = check_expr ctx env e in
       (match t with
-      | ClassType "Exception" | Unknown -> ()
+      | ClassType ("Exception", []) | Unknown -> ()
       | other ->
           report ctx e.Ast.span "E4024"
             (Printf.sprintf "`raise` carries an `Exception` instance, got %s"
-               (to_string other)));
+               (type_text ctx.current other)));
       env
   | Ast.While { cond; body } ->
       let ct = check_expr ctx env cond in
@@ -5078,14 +5664,14 @@ and check_stmt ctx env (s : Ast.stmt) : env =
       | other ->
           report ctx cond.Ast.span "E4004"
             (Printf.sprintf "the `while` condition must be a Bool, got %s"
-               (to_string other)));
+               (type_text ctx.current other)));
       let body_env =
         { (child_scope env) with loop_depth = env.loop_depth + 1 }
       in
       let body_env =
         List.fold_left (fun env s -> check_stmt ctx env s) body_env body
       in
-      keep_builder_pins env body_env
+      keep_pins ctx span env body_env
   | Ast.For { init; cond; post; body } ->
       (* The header is one scope: the `var` covers the condition and the
          post clause. The body is a child of it — an arrow block in the
@@ -5099,7 +5685,7 @@ and check_stmt ctx env (s : Ast.stmt) : env =
       | other ->
           report ctx cond.Ast.span "E4004"
             (Printf.sprintf "the `for` condition must be a Bool, got %s"
-               (to_string other)));
+               (type_text ctx.current other)));
       let loop_env = check_stmt ctx loop_env post in
       let body_env =
         { (child_scope loop_env) with loop_depth = env.loop_depth + 1 }
@@ -5107,7 +5693,7 @@ and check_stmt ctx env (s : Ast.stmt) : env =
       let body_env =
         List.fold_left (fun env s -> check_stmt ctx env s) body_env body
       in
-      keep_builder_pins env body_env
+      keep_pins ctx span env body_env
   | Ast.Break ->
       if env.loop_depth = 0 then
         report ctx span "E4022"
@@ -5126,7 +5712,7 @@ and check_pattern ctx env span scrutinee_t (p : Ast.pattern) : env =
   let mismatch what =
     report ctx p.Ast.pattern_span "E4013"
       (Printf.sprintf "a %s pattern cannot match %s" what
-         (to_string scrutinee_t))
+         (type_text ctx.current scrutinee_t))
   in
   match p.Ast.pattern_desc with
   | Ast.Wildcard -> env
@@ -5144,7 +5730,7 @@ and check_pattern ctx env span scrutinee_t (p : Ast.pattern) : env =
       | Unknown -> env
       | t when conforms ctx lt t -> env
       | _ ->
-          mismatch (String.lowercase_ascii (to_string lt));
+          mismatch (String.lowercase_ascii (type_text ctx.current lt));
           env)
   | Ast.Enum_member (t, m) ->
       let qt =
@@ -5157,7 +5743,7 @@ and check_pattern ctx env span scrutinee_t (p : Ast.pattern) : env =
           if not (String.equal qt e) then
             report ctx p.Ast.pattern_span "E4013"
               (Printf.sprintf "`%s.%s` cannot match %s" t m
-                 (to_string scrutinee_t))
+                 (type_text ctx.current scrutinee_t))
           else
             match Hashtbl.find_opt ctx.enums qt with
             | Some members when not (List.mem m members) ->
@@ -5187,7 +5773,8 @@ and check_pattern ctx env span scrutinee_t (p : Ast.pattern) : env =
           if List.length ps <> List.length slot_types then
             report ctx p.Ast.pattern_span "E4013"
               (Printf.sprintf "a %d-element tuple pattern cannot match %s"
-                 (List.length ps) (to_string scrutinee_t));
+                 (List.length ps)
+                 (type_text ctx.current scrutinee_t));
           let env =
             if List.length ps = List.length slot_types then
               List.fold_left2
@@ -5343,8 +5930,9 @@ and check_member_payloads ctx (branches : Ast.branch list) : unit =
                    "`%s.%s` is matched by two arms with different payload \
                     types — (%s) beside (%s); one member, one payload shape"
                    name m
-                   (String.concat ", " (List.map to_string old))
-                   (String.concat ", " (List.map to_string claims)))
+                   (String.concat ", " (List.map (type_text ctx.current) old))
+                   (String.concat ", "
+                      (List.map (type_text ctx.current) claims)))
           | None -> seen := (name, m, claims) :: !seen))
     branches
 
@@ -5478,24 +6066,27 @@ let check_fun_def ctx env ?self ?(prebound = []) (d : Ast.fun_def) : unit =
     report ctx d.Ast.def_span "E4017"
       (Printf.sprintf
          "`%s` declares the return type %s, so every path must end in `return`"
-         d.Ast.def_name (to_string effective))
+         d.Ast.def_name
+         (type_text ctx.current effective))
 
 (* Class bodies: every method is checked under its signature with self
-   bound to the class. *)
+   bound to the class at its own type parameters — in scope for the bodies,
+   so a local annotation inside a method may name them. *)
 let check_class ctx env (c : Ast.class_def) : unit =
   let q = qualify_path ctx.current c.Ast.class_name in
   let info = Hashtbl.find ctx.classes q in
-  let self = ("self", ClassType q) in
+  let self = ("self", class_at_own_params c q) in
   (* Method signatures are pre-bound so methods can call each other. *)
   let prebound =
     List.map (fun (n, mi) -> (n, FuncType (mi.mparams, mi.mret))) info.cmethods
   in
-  Option.iter
-    (fun init -> check_fun_def ctx env ~self ~prebound init)
-    c.Ast.class_init;
-  List.iter
-    (fun m -> check_fun_def ctx env ~self ~prebound m)
-    c.Ast.class_methods
+  with_type_params ctx c (fun () ->
+      Option.iter
+        (fun init -> check_fun_def ctx env ~self ~prebound init)
+        c.Ast.class_init;
+      List.iter
+        (fun m -> check_fun_def ctx env ~self ~prebound m)
+        c.Ast.class_methods)
 
 (* Checks the statement items of a program; declarations register into the
    environment in source order. *)
@@ -5530,7 +6121,8 @@ let check_directive_args ctx (item : Ast.item) : unit =
                     if not (conforms ctx got want) then
                       report ctx a.Ast.span "E4307"
                         (Printf.sprintf "`@%s` expects `%s` here, got `%s`" name
-                           (to_string want) (to_string got)))
+                           (type_text ctx.current want)
+                           (type_text ctx.current got)))
                   leading args
           | _ -> ()))
     item.Ast.directives
@@ -5853,6 +6445,8 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
     pgroups = tables.pgroups;
     program_checked = false;
     macro_ok = ref false;
+    type_params = ref [];
+    type_arg_notes = ref [];
     macro_names = Hashtbl.create 4;
     target = "c";
     entry = None;
@@ -5903,8 +6497,17 @@ let preregister_types ~(packages : string list list)
           match item.Ast.item_desc with
           | Ast.Item_class c ->
               let q = qualify_path path c.Ast.class_name in
+              (* The seed carries the type parameters already: a signature
+                 naming a class this pass has not filled in yet reads its
+                 arity here, so `Stack[Int64]` resolves in any order. *)
               Hashtbl.replace tables.pclasses q
-                { cname = q; cinit_params = None; cmethods = []; cfields = [] }
+                {
+                  cname = q;
+                  ctype_params = c.Ast.class_type_params;
+                  cinit_params = None;
+                  cmethods = [];
+                  cfields = [];
+                }
           | Ast.Item_interface i ->
               Hashtbl.replace tables.pinterfaces
                 (qualify_path path i.Ast.interface_name)
@@ -6094,8 +6697,10 @@ let preregister_types ~(packages : string list list)
                              info.cmethods
                        | None -> []
                      in
-                     check_fun_def ctx env ~self:("self", ClassType q)
-                       ~prebound:prebound_methods init
+                     with_type_params ctx c (fun () ->
+                         check_fun_def ctx env
+                           ~self:("self", class_at_own_params c q)
+                           ~prebound:prebound_methods init)
                  | None -> ());
                  env
              | _ -> env)
@@ -6166,6 +6771,8 @@ let check_module_typed ~(modules : string list list)
         | None -> Hashtbl.create 0);
       program_checked = Option.is_some program;
       macro_ok = ref false;
+      type_params = ref [];
+      type_arg_notes = ref [];
       macro_names = Hashtbl.create 4;
       target;
       entry;

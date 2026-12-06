@@ -98,12 +98,16 @@ validation — at a tenth to a fiftieth of the scale.
    Emo has neither `Int128` nor a bignum. Hand-rolling 128-bit
    multiply, divide, and modulo on `Int64` is possible — thousands of
    lines plus the famous tail of edge cases.
-3. **Collections and the performance floor.** No general-purpose Map
-   or Set and no sort in the standard library; no generics; every
-   value carries a runtime type tag; immutable arrays transform by
-   allocation. First-version join/sort hot loops will trail C++ and
-   Go peers by a factor nobody has measured yet — the specialization
-   story ("types feed performance") is stated design, not a number.
+3. **Collections and the performance floor.** No `Set`, and a `Map` keyed
+   by primitives alone — `String`, `Int64`, `Byte`, `Bool`, `Char`,
+   `Float64` — so none keyed by a record or a tuple; `Array.sort` orders
+   the scalar types into a new array, and there is no index sort; no
+   generic functions; every value carries a runtime type tag; an array
+   is fixed-length (the slots mutate, the shape does not), so `append`
+   and `sort` each answer a new one. First-version join/sort hot loops
+   will trail C++ and Go peers by a factor nobody has measured yet — the
+   specialization story ("types feed performance") is stated design, not
+   a number.
 4. **GC tail latency.** The `ocaml` backend shares one heap, so major
    GC work can land on p99; BEAM's per-process heaps avoid that but
    cap throughput. Latency versus throughput is a backend choice to
@@ -120,8 +124,9 @@ validation — at a tenth to a fiftieth of the scale.
 - FFI admits `Bytes` (pointers eventually), native target first.
 - `Int32`/`Int128` — the numeric-width document's future widths become
   prerequisites the day NUMERIC enters scope.
-- A collections package (Map, Set, sort) — though a database always
-  ends up carrying some of its own.
+- A `Set`, and a `Map` keyed by more than primitives (`Map` and
+  `Array.sort` have landed) — though a database always ends up carrying
+  some of its own.
 
 That is several step-sized chunks of the roadmap — months, not days —
 and every one of them is generally useful, not database-only.

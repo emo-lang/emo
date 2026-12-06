@@ -1,0 +1,97 @@
+// Type parameters: a class declares them after its name and uses them in
+// its signatures, and every use of the class is checked against the
+// arguments it gets. A constructor's arguments settle them, a binding may
+// declare them, and a call on an open binding pins it — the ArrayBuilder's
+// rule, for a class.
+
+interface Describer {
+  def describe() String
+}
+
+class Cell[T] {
+  def init(value T) {
+    self.value = value
+  }
+
+  def get() T {
+    return self.value
+  }
+
+  def describe() String {
+    return "holding " + self.value.to_string()
+  }
+}
+
+class Pair[K, V] {
+  def init(key K, value V) {
+    self.key = key
+    self.value = value
+  }
+
+  def first() K {
+    return self.key
+  }
+
+  def second() V {
+    return self.value
+  }
+
+  def swap() Pair[V, K] {
+    return Pair.new(self.value, self.key)
+  }
+}
+
+class Belt[T] {
+  def init() {
+    self.items = ArrayBuilder.new()
+  }
+
+  def add(v T) Belt[T] {
+    self.items.push(v)
+    return self
+  }
+
+  def at(i Int64) T {
+    return self.items.get(i)
+  }
+
+  def all() Array[T] {
+    return self.items.to_array()
+  }
+}
+
+// The constructor's arguments settle the parameters, and every later use
+// is checked against them: one cell answers an Int64, the other a String.
+const answer = Cell.new(41)
+const word Cell[String] = Cell.new("hi")
+println(answer.get() + 1)
+println(word.get() + "!")
+println(answer.describe())
+
+// Two parameters, each taught by its own argument; a signature may build
+// another instance from them.
+const pair = Pair.new(1, "one")
+println(pair.first())
+println(pair.second())
+println(pair.swap().second())
+
+// A parameter takes any type, another instance included.
+println(Cell.new(Cell.new(7)).get().get())
+
+// An open binding — the bare name leaves the argument open — is pinned by
+// the call that writes through it, and reads back as what it was fed.
+const belt = Belt.new()
+belt.add(3)
+belt.add(1)
+belt.add(4)
+println(belt.all())
+println(belt.at(1) + 1)
+
+// Conformance to an interface is read at the instance: describe() names
+// no parameter, so every Cell is a Describer.
+def describe(d Describer) String {
+  return d.describe()
+}
+
+println(describe(answer))
+println(describe(word))

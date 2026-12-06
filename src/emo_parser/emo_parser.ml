@@ -108,6 +108,10 @@ type parser = {
       (* inside a body whose `return` carries a value — a def that declares
          a return type, or an arrow block — where `:when`'s error arm
          returns the error; anywhere else the arm raises it *)
+  pending : Emo_support.Diagnostic.t list ref;
+      (* the diagnostics of a declaration's later members, oldest first,
+         after one of them failed: the declaration fails on the first, and
+         these are recorded right after it (see parse_members) *)
 }
 
 (* A `:chain` step line, before the rewrite into nested cases. *)
@@ -147,6 +151,96 @@ let expect_keyword st k ?hint what =
 let merge_span a b = Emo_support.Span.merge a b
 let node span desc = { Ast.span; desc }
 let stmt span desc = { Ast.stmt_span = span; stmt_desc = desc }
+
+(* How many braces the tokens from [start] up to the cursor left open. *)
+let opened_braces st start =
+  let toks = Array.of_list (Emo_lexer.Stream.to_list st.stream) in
+  let stop = Emo_lexer.Stream.position st.stream in
+  let rec count i opened =
+    if i >= stop then opened
+    else
+      match toks.(i).Tok.kind with
+      | Tok.Op Tok.LBrace -> count (i + 1) (opened + 1)
+      | Tok.Op Tok.RBrace -> count (i + 1) (opened - 1)
+      | _ -> count (i + 1) opened
+  in
+  count start 0
+
+(* Where the next member of a body starts after one failed: past the broken
+   member's remaining tokens, to the first line-start keyword that opens a
+   member at the body's own depth — or to the body's closing brace, which is
+   left for the member loop to end on. [body] is the cursor just past the
+   opening brace, [member_start] where the broken member began: a member
+   that failed on its own first token leaves the cursor there, so the cursor
+   always moves past that token first. *)
+let resync_member st body member_start starts =
+  let must_move = ref (Emo_lexer.Stream.position st.stream = member_start) in
+  let rec loop depth =
+    if at_eof st then ()
+    else if
+      (not !must_move) && depth = 0
+      && (at_op st Tok.RBrace || (newline_before st && starts (kind st)))
+    then ()
+    else (
+      must_move := false;
+      let k = kind st in
+      ignore (advance st);
+      match k with
+      | Tok.Op Tok.LBrace -> loop (depth + 1)
+      | Tok.Op Tok.RBrace -> loop (depth - 1)
+      | _ -> loop depth)
+  in
+  loop (opened_braces st body)
+
+(* The members of a brace-bodied declaration, one per line. A member that
+   fails does not cost the body its other members: the diagnostic is set
+   down, the cursor skips to where the next member starts, and the loop
+   goes on, so the rest of the body is still read for its own errors. The
+   declaration then fails on the first of them — the others ride after it
+   in [st.pending] — and takes none of its members with it, an incomplete
+   declaration being no declaration to check; its closing brace is left for
+   the caller's resync. [body] is the cursor just past the opening brace,
+   [starts] says which keywords open a member, [separated] and [found] word
+   the body-shape diagnostics, and [parse] reads one member. Answers the
+   members that parsed, oldest first. *)
+let parse_members st body starts separated found parse =
+  let members = ref [] in
+  let first_failure = ref None in
+  let later = ref [] in
+  let member_start = ref 0 in
+  let rec loop first =
+    if at_op st Tok.RBrace || at_eof st then ()
+    else (
+      member_start := Emo_lexer.Stream.position st.stream;
+      if (not first) && not (newline_before st) then
+        error "E2001" (span st) separated;
+      (match kind st with
+      | k when starts k -> members := parse st :: !members
+      | t -> error "E2001" (span st) (found t));
+      loop false)
+  in
+  let rec run first =
+    match loop first with
+    | () -> ()
+    | exception Error diagnostic ->
+        (match !first_failure with
+        | None -> first_failure := Some diagnostic
+        | Some _ -> later := diagnostic :: !later);
+        (* the next member stands on its own line, whatever mode the broken
+           one was in when it failed *)
+        st.in_init <- false;
+        st.brace_opens_body <- false;
+        st.in_valued_function <- false;
+        resync_member st body !member_start starts;
+        run false
+  in
+  run true;
+  (match !first_failure with
+  | None -> ()
+  | Some first ->
+      st.pending := List.rev !later @ !(st.pending);
+      raise (Error first));
+  List.rev !members
 
 (* The `Exception` construction a raise carries: `:raise`'s rewrite, and
    the `:when` error arm's where no return can take the error. *)
@@ -1927,6 +2021,7 @@ and parse_def st ~in_class =
         error "E2009" (span st)
           (Printf.sprintf "expected a def name, found %s" (describe_kind t))
   in
+  refuse_type_params st "a def";
   if name = "init" then (
     if not in_class then
       error "E2010" name_span
@@ -1977,38 +2072,76 @@ and parse_def_body st =
     error "E2001" (span st)
       "the def's body must open with `{` on the signature's line"
 
+(* The type parameter list after a class's name — `[T, U]`: type names the
+   class's own signatures may then use as types. Each is a type name
+   (UpperCamel, the rule every type position follows), and each names one
+   type: a repeat is refused. *)
+and parse_type_params st : string list =
+  if not (at_op st Tok.LBracket) then []
+  else (
+    advance st |> ignore;
+    if at_op st Tok.RBracket then
+      error "E2001" (span st) "a type parameter list needs at least one name";
+    let names = ref [] in
+    let rec loop () =
+      let name, name_span = parse_type_name st "type parameter" in
+      List.iter
+        (fun seen ->
+          if String.equal seen name then
+            error "E2041" name_span
+              (Printf.sprintf
+                 "the type parameter `%s` is declared twice in this class" name)
+              ~hint:"each type parameter names one type")
+        !names;
+      names := name :: !names;
+      if at_op st Tok.Comma then (
+        advance st |> ignore;
+        if at_op st Tok.RBracket then
+          error "E2001" (span st)
+            "type parameter lists do not take a trailing comma";
+        loop ())
+    in
+    loop ();
+    expect_op st Tok.RBracket "`]`" |> ignore;
+    List.rev !names)
+
+(* Only a class declares type parameters. Anything else whose name is
+   followed by the bracket list — an interface, an enum, a group, a def — is
+   refused by name, before the body's `{` or the parameter list is reported
+   missing. [what] is the noun phrase the diagnostic names it by. *)
+and refuse_type_params st what =
+  if at_op st Tok.LBracket then
+    error "E2042" (span st)
+      (Printf.sprintf "only a class declares type parameters; %s takes none"
+         what)
+      ~hint:"a type parameter belongs to the class whose signatures use it"
+
 and parse_class st =
   let class_tok = peek st in
   advance st |> ignore;
   let class_name, _ = parse_type_name st "class" in
+  let class_type_params = parse_type_params st in
   if at_op st Tok.LBrace && newline_before st then
     error "E2001" (span st) "the class body must open on the class's line";
   expect_op st Tok.LBrace "`{`" |> ignore;
-  let inits = ref [] in
-  let methods = ref [] in
-  let rec members first =
-    if at_op st Tok.RBrace || at_eof st then ()
-    else (
-      if (not first) && not (newline_before st) then
-        error "E2001" (span st) "class members are separated by newlines";
-      match kind st with
-      | Tok.Keyword Tok.Def ->
-          let d = parse_def st ~in_class:true in
-          if d.Ast.def_name = "init" then inits := d :: !inits
-          else methods := d :: !methods;
-          members false
-      | t ->
-          error "E2001" (span st)
-            (Printf.sprintf "expected a `def` in the class body, found %s"
-               (describe_kind t)))
+  let body = Emo_lexer.Stream.position st.stream in
+  let defs =
+    parse_members st body
+      (function Tok.Keyword Tok.Def -> true | _ -> false)
+      "class members are separated by newlines"
+      (fun t ->
+        Printf.sprintf "expected a `def` in the class body, found %s"
+          (describe_kind t))
+      (fun st -> parse_def st ~in_class:true)
   in
-  members true;
+  let inits, class_methods =
+    List.partition (fun d -> d.Ast.def_name = "init") defs
+  in
   if at_eof st then error "E2001" (span st) "expected `}`, found end of input";
   let close_span = span st in
   expect_op st Tok.RBrace "`}`" |> ignore;
-  let class_methods = List.rev !methods in
   let class_init =
-    match List.rev !inits with
+    match inits with
     | [ init ] -> Some init
     | [] -> None
     | _ :: duplicate :: _ ->
@@ -2020,6 +2153,7 @@ and parse_class st =
   {
     Ast.class_span;
     class_name;
+    class_type_params;
     class_init;
     class_methods;
     class_fields =
@@ -2070,53 +2204,46 @@ and parse_emo_group st =
   let group_tok = peek st in
   advance st |> ignore;
   let group_name, _ = parse_type_name st "group" in
+  refuse_type_params st "an `emo` group";
   if at_op st Tok.LBrace && newline_before st then
     error "E2001" (span st) "the group body must open on the group's line";
   expect_op st Tok.LBrace "`{`" |> ignore;
-  let defs = ref [] in
-  let consts = ref [] in
-  let rec members first =
-    if at_op st Tok.RBrace || at_eof st then ()
-    else (
-      if (not first) && not (newline_before st) then
-        error "E2001" (span st) "group members are separated by newlines";
-      match kind st with
-      | Tok.Keyword Tok.Def ->
-          let d = parse_def st ~in_class:false in
-          defs := d :: !defs;
-          members false
-      | Tok.Keyword Tok.Const ->
-          let const_tok = span st in
-          (match parse_stmt st with
-          | { Ast.stmt_desc = Ast.Binding { mutable_ = true; _ }; _ } ->
-              error "E2001" const_tok
-                "a group cannot declare `var` (groups are stateless)"
-          | {
-           Ast.stmt_desc =
-             Ast.Binding
-               {
-                 mutable_ = false;
-                 pattern = { pattern_desc = Ast.Pattern_binding name; _ };
-                 annotation;
-                 init;
-                 _;
-               };
-           _;
-          } ->
-              consts := (const_tok, name, annotation, init) :: !consts
-          | { Ast.stmt_desc = Ast.Binding _; _ } ->
-              error "E2001" const_tok "a group's `const` binds a plain name"
-          | _ ->
-              error "E2001" const_tok
-                "expected a `const` binding in the group body");
-          members false
-      | t ->
-          error "E2001" (span st)
-            (Printf.sprintf
-               "expected a `def` or `const` in the group body, found %s"
-               (describe_kind t)))
+  let body = Emo_lexer.Stream.position st.stream in
+  let members =
+    parse_members st body
+      (function Tok.Keyword (Tok.Def | Tok.Const) -> true | _ -> false)
+      "group members are separated by newlines"
+      (fun t ->
+        Printf.sprintf "expected a `def` or `const` in the group body, found %s"
+          (describe_kind t))
+      (fun st ->
+        match kind st with
+        | Tok.Keyword Tok.Def -> `Def (parse_def st ~in_class:false)
+        | _ -> (
+            let const_tok = span st in
+            match parse_stmt st with
+            | { Ast.stmt_desc = Ast.Binding { mutable_ = true; _ }; _ } ->
+                error "E2001" const_tok
+                  "a group cannot declare `var` (groups are stateless)"
+            | {
+             Ast.stmt_desc =
+               Ast.Binding
+                 {
+                   mutable_ = false;
+                   pattern = { pattern_desc = Ast.Pattern_binding name; _ };
+                   annotation;
+                   init;
+                   _;
+                 };
+             _;
+            } ->
+                `Const (const_tok, name, annotation, init)
+            | { Ast.stmt_desc = Ast.Binding _; _ } ->
+                error "E2001" const_tok "a group's `const` binds a plain name"
+            | _ ->
+                error "E2001" const_tok
+                  "expected a `const` binding in the group body"))
   in
-  members true;
   if at_eof st then error "E2001" (span st) "expected `}`, found end of input";
   let close_span = span st in
   expect_op st Tok.RBrace "`}`" |> ignore;
@@ -2124,41 +2251,38 @@ and parse_emo_group st =
   {
     Ast.group_span;
     group_name;
-    group_defs = List.rev !defs;
-    group_consts = List.rev !consts;
+    group_defs =
+      List.filter_map (function `Def d -> Some d | `Const _ -> None) members;
+    group_consts =
+      List.filter_map (function `Const c -> Some c | `Def _ -> None) members;
   }
 
 and parse_interface st =
   let kw_tok = peek st in
   advance st |> ignore;
   let interface_name, _ = parse_type_name st "interface" in
+  refuse_type_params st "an interface";
   if at_op st Tok.LBrace && newline_before st then
     error "E2001" (span st)
       "the interface body must open on the interface's line";
   expect_op st Tok.LBrace "`{`" |> ignore;
-  let methods = ref [] in
-  let rec members first =
-    if at_op st Tok.RBrace || at_eof st then ()
-    else (
-      if (not first) && not (newline_before st) then
-        error "E2001" (span st) "interface members are separated by newlines";
-      match kind st with
-      | Tok.Keyword Tok.Def ->
-          methods := parse_method_sig st :: !methods;
-          members false
-      | t ->
-          error "E2001" (span st)
-            (Printf.sprintf "expected a `def` in the interface body, found %s"
-               (describe_kind t)))
+  let body = Emo_lexer.Stream.position st.stream in
+  let methods =
+    parse_members st body
+      (function Tok.Keyword Tok.Def -> true | _ -> false)
+      "interface members are separated by newlines"
+      (fun t ->
+        Printf.sprintf "expected a `def` in the interface body, found %s"
+          (describe_kind t))
+      parse_method_sig
   in
-  members true;
   if at_eof st then error "E2001" (span st) "expected `}`, found end of input";
   let close_span = span st in
   expect_op st Tok.RBrace "`}`" |> ignore;
   {
     Ast.interface_span = merge_span kw_tok.Tok.span close_span;
     interface_name;
-    interface_methods = List.rev !methods;
+    interface_methods = methods;
   }
 
 (* A method signature inside an interface: name, type-declared parameters, and a
@@ -2179,6 +2303,7 @@ and parse_method_sig st =
   if sig_name = "init" then
     error "E2019" name_span "an interface cannot declare `init`"
       ~hint:"interfaces describe shapes, not construction";
+  refuse_type_params st "a method signature";
   let sig_params = parse_params st in
   let sig_return =
     if (not (newline_before st)) && starts_type st then parse_type_decl st
@@ -2202,6 +2327,7 @@ and parse_enum st =
   let kw_tok = peek st in
   advance st |> ignore;
   let enum_name, _ = parse_type_name st "enum" in
+  refuse_type_params st "an enum";
   if at_op st Tok.LParen then
     error "E2020" (span st) "enums do not take payloads"
       ~hint:"carry data beside the member: `(Color.red, value)`";
@@ -2614,6 +2740,7 @@ let parse_expr_source ~file ~source =
       prev_kind = None;
       manifest = false;
       in_valued_function = false;
+      pending = ref [];
     }
   in
   let e = parse_expr st in
@@ -2643,6 +2770,61 @@ let resync st =
   in
   loop true
 
+(* Whether the item at the cursor is a declaration that holds a body in
+   braces — a class, an interface, an enum, or an `emo` group — read past
+   the directive lines attached above it. *)
+let holds_body st =
+  let rec look i =
+    match (Emo_lexer.Stream.peek_ahead st.stream i).Tok.kind with
+    | Tok.Directive _ -> look (i + 1)
+    | Tok.Keyword (Tok.Class | Tok.Interface | Tok.Enum | Tok.Emo) -> true
+    | _ -> false
+  in
+  look 0
+
+(* The resync after an error in a declaration that holds a body: the whole
+   declaration goes, its body and its closing brace with it. A body's
+   members begin with the keywords top-level items begin with — `def`,
+   `const`, `var` — so the ordinary resync would stop at the first of them
+   and read the rest of the body as top-level code, reporting each member
+   again where it does not belong. [start] is the cursor where the
+   declaration began: the braces its tokens opened say whether the body is
+   already under way, and one whose body has not opened yet takes the brace
+   still waiting on its own line. A body whose members were read and one of
+   them failed (parse_members) leaves its closing brace for this: the count
+   is still one, and the skip ends right there. *)
+let resync_body st start =
+  let consume () = ignore (advance st) in
+  let rec past_body depth =
+    if at_eof st then ()
+    else
+      let k = kind st in
+      consume ();
+      match k with
+      | Tok.Op Tok.LBrace -> past_body (depth + 1)
+      | Tok.Op Tok.RBrace when depth > 1 -> past_body (depth - 1)
+      | Tok.Op Tok.RBrace -> ()
+      | _ -> past_body depth
+  in
+  let brace_on_line =
+    let rec look i =
+      let t = Emo_lexer.Stream.peek_ahead st.stream i in
+      if t.Tok.kind = Tok.Eof then None
+      else if i > 0 && t.Tok.newline_before then None
+      else if t.Tok.kind = Tok.Op Tok.LBrace then Some i
+      else look (i + 1)
+    in
+    look 0
+  in
+  match (opened_braces st start, brace_on_line) with
+  | opened, _ when opened > 0 -> past_body opened
+  | _, Some i ->
+      for _ = 0 to i do
+        consume ()
+      done;
+      past_body 1
+  | _, None -> resync st
+
 (* Parses a file, recovering from item-level errors: after a diagnostic it
    resyncs at the next top-level item and keeps going, reporting as many
    errors as possible in one pass. `manifest` picks the profile; the
@@ -2659,6 +2841,7 @@ let parse_program_with_diagnostics_in ~manifest ~file ~source =
       prev_kind = None;
       manifest;
       in_valued_function = false;
+      pending = ref [];
     }
   in
   let items = ref [] in
@@ -2666,13 +2849,24 @@ let parse_program_with_diagnostics_in ~manifest ~file ~source =
   let rec loop () =
     if at_eof st then ()
     else
+      let start = Emo_lexer.Stream.position st.stream in
+      let bodied = holds_body st in
       match parse_item st with
       | item ->
           items := item :: !items;
           loop ()
       | exception Error diagnostic ->
-          diagnostics := diagnostic :: !diagnostics;
-          resync st;
+          (* the diagnostics of the members that failed after the one
+             the item failed on, in their order *)
+          let riding = !(st.pending) in
+          st.pending := [];
+          diagnostics := List.rev_append riding (diagnostic :: !diagnostics);
+          (* the next item stands at the top level, whatever mode the
+             broken one was in when it failed *)
+          st.in_init <- false;
+          st.brace_opens_body <- false;
+          st.in_valued_function <- false;
+          if bodied then resync_body st start else resync st;
           loop ()
   in
   loop ();

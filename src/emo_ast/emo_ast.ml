@@ -201,6 +201,10 @@ and method_sig = {
 and class_def = {
   class_span : Emo_support.Span.t;
   class_name : string;
+  class_type_params : string list;
+  (* the names in `[T, U]` after the class's name — type parameters, usable
+     as types inside this class's signatures alone; empty for a class that
+     declares none *)
   class_init : fun_def option; (* None for stateless classes *)
   class_methods : fun_def list;
   class_fields : field list;

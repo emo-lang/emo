@@ -238,7 +238,7 @@ And there is no packaging story: "No packaging/app-store story" is what
 Facts about Emo rather than requests, listed because they set the price of
 everything above.
 
-- No generics and no default parameters ([`emo-ui.md`](emo-ui.md), Risks):
+- No generic functions and no default parameters ([`emo-ui.md`](emo-ui.md), Risks):
   each of the eight node classes repeats `style()`, `children()` and
   `key()`, and the key the diff matches on cost an edit in all eight.
 - An enum is a closed set of named values and carries no data

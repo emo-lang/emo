@@ -76,7 +76,8 @@ The spike pinned the capability audit down to concrete items.
 
 **Already present, and enough for the drawing layer:** `Float64`
 (IEEE 754) and `Int64` (wrap-around), `String` with interpolation and
-`printf`, immutable `Array` with `append`, `Map`, `List` (a deque with
+`printf`, `Array` (fixed-length, its slots written in place, with
+`append` and `sort`), `Map`, `List` (a deque with
 `push_back`/`pop_back`), `Box`, `Bytes` with byte and little-endian
 accessors, tuples, enums, classes, structural interfaces, function
 groups, attached blocks, `for`/`while`, and packages that declare
@@ -99,16 +100,21 @@ their targets.
    (`to_float64 has no dispatch`, `does not support the type-level
    method fig_w.to_int64`). A package declaring five targets cannot
    ship until this closes.
-3. **There is no growable buffer and no `join`.** `Bytes` is
+3. **There is no growable text or byte buffer and no `join`.** `Bytes` is
    fixed-length (the `json` package computes an exact length, then
-   fills), and `Array` is immutable with only `append`/`length`. SVG
-   output wants a chunked `Buffer` (a `List` of `Bytes` chunks, or a
+   fills), and `Array` is fixed-length too — `append` answers a new one.
+   SVG output wants a chunked `Buffer` (a `List` of `Bytes` chunks, or a
    two-pass exact-length fill) as the package's first utility.
-4. **There is no `sort` / `map` / `filter` / `reverse`, and no
-   generics.** Quantiles, box plots, tick ordering, and histogram
-   binning all need a numeric sort. Inside a package this is a
-   `sort_float64s` and an index sort — unwelcome but bounded, and
-   honest: the language deliberately has no generic definition syntax.
+4. **There is `sort`, but no `map` / `filter` / `reverse` — and no
+   generic functions.** Quantiles, box plots, tick ordering, and histogram
+   binning all need a numeric sort, which `a.sort()` gives — the scalar
+   types, ascending, in a new array. What stays the package's own is an
+   index sort, unwelcome but bounded; the ascending `sort` its
+   statistics carry was written before the library's and does what
+   `a.sort()` does for `Float64` alone. And honest: a class may declare
+   type parameters, but a `def` may not, and a value of a type parameter
+   cannot be ordered inside the class, so no generic sort of its own can
+   be written.
 5. **There are no font metrics.** SVG defers rendering but not
    *measurement*, and automatic layout (label collision, rotated
    ticks, legends) needs widths. Two answers: a small per-character
@@ -416,11 +422,12 @@ plot.mark.line(months, sales).with_style(
 ```
 
 The boilerplate is mechanical and lives in the package once. The cost
-is honest: `N` options means `N` copy methods per style class, and no
-generics factor that away. Because a mark has only `with_style`, that
-cost is paid once per style class and is never multiplied by the
-number of marks. A one-option change is more verbose than a
-pass-through would be; if real chart code shows that verbosity
+is honest: `N` options means `N` copy methods per style class, and type
+parameters do not factor that away: they parametrize a class by a
+type, they do not write its methods. Because a mark has only
+`with_style`, that cost is paid once per style class and is never
+multiplied by the number of marks. A one-option change is more verbose
+than a pass-through would be; if real chart code shows that verbosity
 dominating, a `with_*` pass-through on the marks is a bounded future
 addition — not now.
 
@@ -666,7 +673,7 @@ root and the low-level marks in a submodule:
 
 The package declares **all five hosted targets** (`ocaml`, `c`,
 `typescript`, `wasm`, `beam`; the freestanding `riscv64` target is out
-of scope — it stays the one target that refuses `Map`), exactly as the
+of scope — it admits `Map` now, so scope alone keeps it out), exactly as the
 format packages do. The `Map` substrate the `Table` rests on reached
 `wasm` and `beam` in step 52 (2026-10-19), which makes the five-target
 claim literal for the dataset layer too.
@@ -762,9 +769,11 @@ discovered mid-implementation:
   (projections, date locales, 3D, animation, GUI event loops). The
   tier table is the defense: T0 + T1, declared, with everything else
   explicitly out.
-- **No generics.** Each numeric type gets its own sort and reduction
-  helpers inside the package. Bounded, but it is real duplication the
-  language will not factor away.
+- **No generic functions.** Each numeric type gets its own reduction
+  helpers — a `def` declares no type parameters, and a value of one
+  cannot be added or ordered inside the class. The sorts are the
+  exception: `Array.sort` orders every scalar type at run time, so a
+  package need not write its own. Bounded, but it is real duplication.
 
 ## Prior art, and what to borrow
 

@@ -123,6 +123,7 @@ kids.push(1)    // error[E4004]: `push` expects String, got Int64
 钉住遵循的规则：
 
 - 钉的是被 push 链最底端那个 `const` 绑定——`kids.push("a").push("b")` 一样把 `kids` 钉住——写在 `if` 或循环体里的 push 同样钉住外层绑定。
+- `if` 的两个分支共同为其后的代码确定钉住：任一分支里的 push 都钉住外层绑定，两个分支推入同一种元素类型就是那种类型，两种不同的元素类型则是 `if` 处的一条错误——`error[E4004]: the branches of this \`if\` pin \`b\` to two types: ArrayBuilder[String] in one, ArrayBuilder[Int64] in the other`。以 `return`、`raise`、`break` 或 `continue` 结尾的分支不计入：`if` 之后的代码不会在它的路径上运行。
 - `var` 绑定接受任何元素类型，除非它自己声明了一个：`var b ArrayBuilder[String]` 的检查与上面的 `const` 相同。
 - 写在更大表达式内部的 push 什么也不钉——只有一整条语句才是能确定绑定类型的地方：`println(b.push("a"))` 让 `b` 保持开放。
 - 钉住按绑定各自进行。通过函数自己的参数 push，按该参数的类型检查；裸 `ArrayBuilder` 参数接受任何元素。

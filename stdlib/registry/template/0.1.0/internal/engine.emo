@@ -498,7 +498,7 @@ class TplParser {
     if depth > 512 {
       return (R.error, terr(self.cur(), "nesting deeper than 512"))
     }
-    const acc = ArrayBuilder.new()
+    const acc ArrayBuilder[TplNode] = ArrayBuilder.new()
     var tstart = self.cur()
     var prev_tr = init_tr
     var stop = 0

@@ -264,9 +264,10 @@ let c_type (t : Emo_check.t) : string option =
   (* a macro's Syntax never reaches a backend — expansion erases the defs
      before codegen; the arm keeps the match total *)
   | Emo_check.SyntaxType
-  (* the GC heap's Ref never reaches a backend either — the checker
-     refuses the whole family off the interpreter (E4032) *)
-  | Emo_check.Ref ->
+  (* a class's type parameter never does either — the IR reads it as
+     Unknown — nor the GC heap's Ref, which the checker refuses off the
+     interpreter (E4032) *)
+  | Emo_check.TypeParam _ | Emo_check.Ref ->
       Some "emo_value"
   | Emo_check.Void -> Some "void"
 
@@ -389,7 +390,7 @@ let rec shape_key env (t : Emo_check.t) : string =
   match t with
   | Emo_check.TupleType ts ->
       "(" ^ String.concat "," (List.map (shape_key env) ts) ^ ")"
-  | Emo_check.ClassType display -> (
+  | Emo_check.ClassType (display, _) -> (
       match Hashtbl.find_opt env.classes display with
       | Some c ->
           let fields =
@@ -1646,7 +1647,7 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
           (* an instance method: direct on a class-typed receiver, through
          the vtable's thunk otherwise (interfaces, Unknown) *)
           match self_.Emo_ir.ety with
-          | Emo_check.ClassType display -> (
+          | Emo_check.ClassType (display, _) -> (
               match Hashtbl.find_opt env.classes display with
               | Some c -> (
                   (* The IR carries the plain mangled name; the C
@@ -1721,7 +1722,7 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
    (`self` is Unknown inside method bodies). *)
 and field_class env (obj : Emo_ir.expr) : string =
   match obj.Emo_ir.ety with
-  | Emo_check.ClassType display -> (
+  | Emo_check.ClassType (display, _) -> (
       match Hashtbl.find_opt env.classes display with
       | Some c -> c.Emo_ir.cname
       | None -> refuse (Printf.sprintf "the class `%s`" display))
@@ -2933,7 +2934,7 @@ let rec register_shape env (typedefs : Buffer.t) (t : Emo_check.t) : string =
         match t with
         | Emo_check.TupleType ts ->
             ("tup", List.mapi (fun i ty -> (Printf.sprintf "__f%d" i, ty)) ts)
-        | Emo_check.ClassType display -> (
+        | Emo_check.ClassType (display, _) -> (
             match Hashtbl.find_opt env.classes display with
             | Some c ->
                 let fields =

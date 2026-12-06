@@ -102,7 +102,30 @@ class User {
 
 - **`init` is the only window where fields are assigned.** Fields come into existence through `self.x = ...` inside `init`; assigning to `self.x` anywhere else is a compile error. Classes are therefore immutable value types: instances are copied on assignment (copy-on-write under the hood), and two instances with equal content are `==`.
 - **`self` is passed implicitly and used explicitly** — no `self` in signatures, but always spelled out in bodies (`self.name`), so fields never blur with local variables.
+- **A method runs on an instance.** `p.to_string()` and `Point.new(1, 2).norm()` call a method; `Point.norm(...)` calls one on the class's own name, with no instance under it, and is a compile error (E4036) — the same on an interface's name. A def that needs no state is declared in a [function group](#function-groups). Two calls stay on the type's name: the constructor, `Point.new(...)`, and the type test, `Point.is(p)`.
 - **No inheritance — neither single nor multiple.** Reuse is served by duck-typed functions, composition, and interfaces instead of class hierarchies. There is no mixin or `include` either: splicing another type's methods into a class is inheritance under another spelling, with the same method-resolution and collision problems. Nor is there method promotion: a class's methods are exactly the ones its body defines, so its shape never grows from another type — which is also why a type cannot accidentally come to satisfy an interface.
+- **A class may declare type parameters**, a bracketed list after its name, each an uppercase name of its own:
+
+  ```emo
+  class Pair[K, V] {
+    def init(key K, value V) {
+      self.key = key
+      self.value = value
+    }
+
+    def first() K {
+      return self.key
+    }
+
+    def swap() Pair[V, K] {
+      return Pair.new(self.value, self.key)
+    }
+  }
+  ```
+
+  They are in scope inside that class alone — its signatures, and the local annotations of its bodies — and name the types an instance gets, the way `Array[T]` names an array's element. They are declaration vocabulary, not a generics machinery: there are no constraints, and no `def`, `interface`, `enum`, or `emo` group declares them (E2042). A duplicate name in one list is an error (E2041), and so is a built-in type's name (E4035).
+
+  A use of the class may spell the arguments, one per parameter and no more — `Pair[Int64, String]` in an annotation (E4034 otherwise) — or leave them to the checker: a constructor's arguments settle them, so `Pair.new(1, "a")` is a `Pair[Int64, String]`, and the bare name leaves them open (see [Type System](type-system.md)).
 
 ## Interfaces
 

@@ -25,6 +25,12 @@ let span_of diagnostics =
   | d :: _ -> Span.to_string d.Diagnostic.span
   | [] -> "no diagnostics"
 
+(* The message of the first diagnostic carrying [code]. *)
+let message_of diagnostics code =
+  match List.find_opt (fun d -> d.Diagnostic.code = Some code) diagnostics with
+  | Some d -> d.Diagnostic.message
+  | None -> Alcotest.fail ("no diagnostic " ^ code)
+
 let read_file path =
   let ic = open_in_bin path in
   Fun.protect
@@ -1404,6 +1410,62 @@ kids.push("a").push("b")
 kids.push(1)|}
         in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "a push inside an `if` body pins the outer binding" (fun () ->
+        let diagnostics =
+          check
+            {|const kids = ArrayBuilder.new()
+if 1 < 2 {
+  kids.push("a")
+}
+kids.push(1)|}
+        in
+        Alcotest.(check string)
+          "codes" "E4004"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string) "span" "test.emo:5:1" (span_of diagnostics));
+    tc
+      "two branches of an `if` pushing different types is one error at the `if`"
+      (fun () ->
+        let diagnostics =
+          check
+            {|const kids = ArrayBuilder.new()
+if 1 < 2 {
+  kids.push("a")
+} else {
+  kids.push(1)
+}
+kids.push("b")|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string) "span" "test.emo:2:1" (span_of diagnostics);
+        Alcotest.(check string)
+          "message"
+          "the branches of this `if` pin `kids` to two types: \
+           ArrayBuilder[String] in one, ArrayBuilder[Int64] in the other"
+          (message_of diagnostics "E4004"));
+    tc
+      "a branch ending in `break` or `continue` through a nested `if` is not \
+       joined" (fun () ->
+        let diagnostics =
+          check
+            {|const kids = ArrayBuilder.new()
+var i = 0
+while i < 3 {
+  if i < 2 {
+    kids.push("x")
+    if i < 1 {
+      break
+    } else {
+      continue
+    }
+  } else {
+    kids.push(1)
+  }
+  i = i + 1
+}
+println(kids.length())|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
     tc "get answers the element and to_array answers the array" (fun () ->
         let diagnostics =
           check
@@ -3234,6 +3296,456 @@ u.nope()|}
         Alcotest.(check int) "the one diagnostic" 1 (List.length diagnostics));
   ]
 
+(* A class with one type parameter, for the type-parameter tests. Its
+   signatures name no class of their own: check_source resolves a class
+   once collected, so a self-reference in a signature reads as unknown. *)
+let stack_src =
+  {|class Stack[T] {
+  def init(items List[T]) {
+    self.items = items
+  }
+
+  def push(v T) {
+    self.items.push_back(v)
+  }
+
+  def pop() T {
+    return self.items.pop_back()
+  }
+
+  def same_as(v T) Bool {
+    return self.pop() == v
+  }
+}
+|}
+
+let type_param_tests =
+  [
+    tc
+      "a class with type parameters checks clean, its arguments settled three \
+       ways" (fun () ->
+        let diagnostics =
+          check
+            (stack_src
+           ^ {|const s = Stack.new(List.new([1, 2]))
+println(s.pop())
+s.push(3)
+const words Stack[String] = Stack.new(List.new(["a"]))
+words.push("b")
+println(words.same_as("b"))
+const open = Stack.new(List.new([]))
+open.push(1)
+println(open.pop())|}
+            )
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a call is checked against the arguments the constructor settled"
+      (fun () ->
+        let diagnostics =
+          check
+            (stack_src ^ {|const s = Stack.new(List.new([1, 2]))
+s.push("x")|})
+        in
+        Alcotest.(check string)
+          "codes" "E4004"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string)
+          "message" "argument `v` expects Int64, got String"
+          (message_of diagnostics "E4004");
+        Alcotest.(check string) "span" "test.emo:19:1" (span_of diagnostics));
+    tc "a declared instance is a claim the initializer must keep" (fun () ->
+        let diagnostics =
+          check
+            (stack_src ^ {|const s Stack[String] = Stack.new(List.new([1]))|})
+        in
+        Alcotest.(check string)
+          "codes" "E4004"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string)
+          "message"
+          "`s` is declared Stack[String], but its initializer is Stack[Int64]"
+          (message_of diagnostics "E4004"));
+    tc "a class takes exactly the type arguments it declares" (fun () ->
+        let diagnostics =
+          check
+            (stack_src
+           ^ {|const s Stack[Int64, String] = Stack.new(List.new([1]))|})
+        in
+        Alcotest.(check string)
+          "codes" "E4034"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string)
+          "message" "`Stack` takes 1 type argument, got 2"
+          (message_of diagnostics "E4034"));
+    tc "a class without type parameters takes none" (fun () ->
+        let diagnostics =
+          check
+            {|class Point {
+  def init(x Int64) {
+    self.x = x
+  }
+}
+
+const p = Point.new(1)
+const q Point[Int64] = p|}
+        in
+        Alcotest.(check string)
+          "codes" "E4034"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string)
+          "message" "class `Point` takes no type arguments"
+          (message_of diagnostics "E4034"));
+    tc "a type parameter may not wear a built-in type's name" (fun () ->
+        let diagnostics =
+          check
+            {|class Box[Int64] {
+  def init(value Int64) {
+    self.value = value
+  }
+}|}
+        in
+        Alcotest.(check string)
+          "codes" "E4035"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string) "span" "test.emo:1:1" (span_of diagnostics));
+    tc "a type parameter names a type inside its class alone" (fun () ->
+        let diagnostics = check {|def first(x T) T {
+  return x
+}|} in
+        Alcotest.(check string)
+          "codes" "E4005,E4005"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string)
+          "message" "unknown type `T`"
+          (message_of diagnostics "E4005"));
+    tc "inside the class a value of the parameter is returned, never invented"
+      (fun () ->
+        let diagnostics =
+          check
+            {|class Holder[T] {
+  def init(value T) {
+    self.value = value
+  }
+
+  def zero() T {
+    return 0
+  }
+}|}
+        in
+        Alcotest.(check string)
+          "codes" "E4008"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string)
+          "message" "return type mismatch: expected T, got Int64"
+          (message_of diagnostics "E4008"));
+    tc "arithmetic on the parameter is one error, with no cascade" (fun () ->
+        let diagnostics =
+          check
+            {|class Holder[T] {
+  def init(value T) {
+    self.value = value
+  }
+
+  def bump(v T) T {
+    return v + 1
+  }
+}|}
+        in
+        Alcotest.(check string)
+          "codes" "E4004"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string)
+          "message"
+          "operator expects values whose types this class knows, got T and \
+           Int64"
+          (message_of diagnostics "E4004"));
+    tc "a method the parameter's type would have to supply is refused"
+      (fun () ->
+        let diagnostics =
+          check
+            {|class Holder[T] {
+  def init(value T) {
+    self.value = value
+  }
+
+  def size() Int64 {
+    return self.value.length()
+  }
+}|}
+        in
+        Alcotest.(check string)
+          "codes" "E4001"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string)
+          "message" "NoMethodError: `T` has no method `length`"
+          (message_of diagnostics "E4001"));
+    tc "a statement-level call pins an open const binding" (fun () ->
+        let diagnostics =
+          check
+            (stack_src
+           ^ {|const s = Stack.new(List.new([]))
+s.push(1)
+s.push("a")|})
+        in
+        Alcotest.(check string)
+          "codes" "E4004"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string) "span" "test.emo:20:1" (span_of diagnostics));
+    tc "a pin made inside an `if` branch comes out of it" (fun () ->
+        let diagnostics =
+          check
+            (stack_src
+           ^ {|const s = Stack.new(List.new([]))
+if 1 < 2 {
+  s.push(1)
+}
+s.push("a")
+println(s.pop())|}
+            )
+        in
+        Alcotest.(check string)
+          "codes" "E4004"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string) "span" "test.emo:22:1" (span_of diagnostics));
+    tc
+      "two branches of an `if` pinning different types is one error at the `if`"
+      (fun () ->
+        let diagnostics =
+          check
+            (stack_src
+           ^ {|const s = Stack.new(List.new([]))
+if 1 < 2 {
+  s.push(1)
+} else {
+  s.push("a")
+}
+s.push("b")|}
+            )
+        in
+        Alcotest.(check string)
+          "codes" "E4004"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string) "span" "test.emo:19:1" (span_of diagnostics);
+        Alcotest.(check string)
+          "message"
+          "the branches of this `if` pin `s` to two types: Stack[Int64] in \
+           one, Stack[String] in the other"
+          (message_of diagnostics "E4004"));
+    tc "a branch that raises is not joined with the other" (fun () ->
+        let diagnostics =
+          check
+            (stack_src
+           ^ {|const s = Stack.new(List.new([]))
+if 1 < 2 {
+  s.push(1)
+} else {
+  s.push("a")
+  raise Exception.new("no")
+}
+s.push(2)
+println(s.pop())|}
+            )
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a branch that returns is not joined with the other" (fun () ->
+        let diagnostics =
+          check
+            (stack_src
+           ^ {|def f(flag Bool) Int64 {
+  const s = Stack.new(List.new([]))
+  if flag {
+    s.push(1)
+    return 9
+  } else {
+    s.push("a")
+  }
+  s.push("b")
+  return s.pop().length()
+}
+
+println(f(false))|}
+            )
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a pin made in a loop body stays after the loop" (fun () ->
+        let diagnostics =
+          check
+            (stack_src
+           ^ {|const s = Stack.new(List.new([]))
+var i = 0
+while i < 3 {
+  s.push(i)
+  i = i + 1
+}
+s.push("a")|}
+            )
+        in
+        Alcotest.(check string)
+          "codes" "E4004"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string) "span" "test.emo:24:1" (span_of diagnostics));
+    tc "conformance to an interface is read at the instance" (fun () ->
+        let cell_src =
+          {|interface IntSource {
+  def get() Int64
+}
+
+class Cell[T] {
+  def init(value T) {
+    self.value = value
+  }
+
+  def get() T {
+    return self.value
+  }
+}
+
+def read(s IntSource) Int64 {
+  return s.get()
+}
+
+|}
+        in
+        let ok = check (cell_src ^ {|println(read(Cell.new(1)))|}) in
+        Alcotest.(check int) "the Int64 cell conforms" 0 (List.length ok);
+        let diagnostics =
+          check
+            (cell_src
+           ^ {|println(read(Cell.new(1)))
+println(read(Cell.new("a")))|})
+        in
+        Alcotest.(check string)
+          "codes" "E4004"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string)
+          "message" "argument `s` expects IntSource, got Cell[String]"
+          (message_of diagnostics "E4004"));
+    tc
+      "inside the class the parameter's value is stored, compared, and read as \
+       a String" (fun () ->
+        let diagnostics =
+          check
+            {|class Holder[T] {
+  def init(value T) {
+    self.value = value
+  }
+
+  def get() T {
+    return self.value
+  }
+
+  def same_as(other T) Bool {
+    return self.value == other
+  }
+
+  def show() String {
+    return self.value.to_string()
+  }
+
+  def pair_with(other T) Array[T] {
+    return [self.value, other]
+  }
+}|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+  ]
+
+(* A method is called on an instance. A call whose receiver is the type's
+   own name — `Id.of(1)` — has no instance under it, and only the wasm and
+   beam emitters happened to answer it; the checker refuses it everywhere. *)
+let type_level_call_tests =
+  [
+    tc "a method called on the class's own name is refused" (fun () ->
+        let diagnostics =
+          check
+            {|class Id {
+  def of(v Int64) Int64 {
+    return v
+  }
+}
+
+println(Id.of(1))|}
+        in
+        Alcotest.(check string)
+          "codes" "E4036"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string) "span" "test.emo:7:9" (span_of diagnostics);
+        Alcotest.(check string)
+          "message"
+          "`Id.of()` calls a method on the class `Id` itself, which has no \
+           instance to run it"
+          (message_of diagnostics "E4036"));
+    tc "a method called on the interface's own name is refused" (fun () ->
+        let diagnostics =
+          check {|interface Id {
+  def of(v Int64) Int64
+}
+
+println(Id.of(1))|}
+        in
+        Alcotest.(check string)
+          "codes" "E4036"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string)
+          "message"
+          "`Id.of()` calls a method on the interface `Id` itself, which has no \
+           instance to run it"
+          (message_of diagnostics "E4036"));
+    tc "the constructor and `is` stay callable on the type's name" (fun () ->
+        let diagnostics =
+          check
+            {|class Point {
+  def init() {
+    self.x = 1
+  }
+
+  def get() Int64 {
+    return self.x
+  }
+}
+
+const p = Point.new()
+println(Point.is(p))
+println(p.get())
+println(Point.new().get())|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "`to_string` on the class's own name is refused like any method"
+      (fun () ->
+        let diagnostics =
+          check
+            {|class Point {
+  def init() {
+    self.x = 1
+  }
+}
+
+println(Point.to_string(Point.new()))|}
+        in
+        Alcotest.(check string)
+          "codes" "E4036"
+          (String.concat "," (codes_of diagnostics));
+        Alcotest.(check string)
+          "message"
+          "`Point.to_string()` calls a method on the class `Point` itself, \
+           which has no instance to run it"
+          (message_of diagnostics "E4036"));
+    tc "wrong arguments add no second diagnostic" (fun () ->
+        let diagnostics =
+          check
+            {|class Id {
+  def of(v Int64) Int64 {
+    return v
+  }
+}
+
+println(Id.of("a", 1))|}
+        in
+        Alcotest.(check string)
+          "codes" "E4036"
+          (String.concat "," (codes_of diagnostics)));
+  ]
+
 let () =
   Alcotest.run ~bail:true "emo_check"
     [
@@ -3266,4 +3778,6 @@ let () =
       ("r_enum", r_enum_tests);
       ("binding_pattern", binding_pattern_tests);
       ("result_binding", result_binding_tests);
+      ("type_param", type_param_tests);
+      ("type_level_call", type_level_call_tests);
     ]

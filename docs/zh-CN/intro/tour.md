@@ -324,6 +324,52 @@ Hello!
 你好!
 ```
 
+类可以在名字之后用方括号声明**类型参数**。类型参数指明实例拿到的类型，类的每一次使用都按它们检查——构造器的实参确定它们，方法的返回值取实例的类型。调用处不用写出任何类型：
+
+```emo run id=objects-type-params
+class Cell[T] {
+  def init(value T) {
+    self.value = value
+  }
+
+  def get() T {
+    return self.value
+  }
+}
+
+class Pair[K, V] {
+  def init(key K, value V) {
+    self.key = key
+    self.value = value
+  }
+
+  def swap() Pair[V, K] {
+    return Pair.new(self.value, self.key)
+  }
+
+  def second() V {
+    return self.value
+  }
+}
+
+const answer = Cell.new(41)
+println(answer.get() + 1)
+
+const word Cell[String] = Cell.new("hi")
+println(word.get() + "!")
+
+const pair = Pair.new(1, "one")
+println(pair.swap().second())
+```
+
+```output
+42
+hi!
+1
+```
+
+`Cell.new(41)` 由实参得到 `Cell[Int64]`，所以 `answer.get() + 1` 按 Int64 算术检查；需要时绑定也可以写出类型实参，`word` 就是这样写的。在类的内部，类型为 `T` 的值只能存储、传递和返回，不能参与运算——它的类型由实例决定（见[类型系统](type-system.md)）。
+
 ## 5 · 枚举与 `case`
 
 `enum` 是一组封闭的具名值。`case` 用一个值去匹配模式;分支写作

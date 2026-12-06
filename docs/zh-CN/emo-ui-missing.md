@@ -82,7 +82,7 @@ EmoUI 抵达 macOS、经 GTK 4 与经 Wayland 的 Linux、浏览器、终端和 
 
 这些是关于 Emo 的事实，而不是请求;列在这里，是因为它们定下了上面每一样东西的代价。
 
-- 没有泛型，也没有默认参数([`emo-ui.md`](emo-ui.md)，Risks)：八个节点类各自重复 `style()`、`children()` 和 `key()`，而 diff 用来匹配的 key 在八个类里各花了一次改动。
+- 没有泛型函数，也没有默认参数([`emo-ui.md`](emo-ui.md)，Risks)：八个节点类各自重复 `style()`、`children()` 和 `key()`，而 diff 用来匹配的 key 在八个类里各花了一次改动。
 - enum 是一个封闭的具名值集合，不带数据([`intro/syntax.md`](intro/syntax.md))：带载荷的消息是类实例或 `(R, value)` 元组，这也是为什么文本输入是一个设计问题，而不是一个下午的活。
 - `Block` 是未知层：`view`、`update` 和每一个回调都不受检查([`emo-ui.md`](emo-ui.md)，关于带检查的函数类型那个遗留问题)。
 - 模块级绑定每次读取都重跑初始化式，所以状态住在对象里(`ui.emo`，关于注册表的注释)。
