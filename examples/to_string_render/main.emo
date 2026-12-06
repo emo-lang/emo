@@ -28,7 +28,7 @@ class Pretty {
 
 println(Pretty.new(1))
 println("at ${Pretty.new(2)}")
-println([Pretty.new(3), Local.new(4)])
+println((Pretty.new(3), Local.new(4)))
 println({"key": Pretty.new(5)})
 println("${(Pretty.new(6), 7)}")
 

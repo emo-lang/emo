@@ -1463,7 +1463,7 @@ let expect_tests =
     tc "expect_equal passes silently on structural equality" (fun () ->
         Alcotest.(check string)
           "silent" ""
-          (run_program {|expect_equal([1, [2, "x"]], [1, [2, "x"]])|}));
+          (run_program {|expect_equal([1, [2, 3]], [1, [2, 3]])|}));
     tc "expect_true and expect_false pass silently" (fun () ->
         Alcotest.(check string)
           "silent" ""

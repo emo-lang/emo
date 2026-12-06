@@ -83,8 +83,18 @@ let run_tests =
         let file = fixture "parse.emo" "const x =\n1\n" in
         Alcotest.(check int) "exit" 65 (run_fixture file));
     tc "a runtime type error exits 70" (fun () ->
-        (* The element type is Unknown to the checker; the runtime hits it. *)
-        let file = fixture "runtime.emo" {|println([1, "a"][1] + 1)|} in
+        (* The element type is Unknown to the checker; the runtime hits it.
+           A mixed literal is refused at the check, so the gradual values
+           come through a `Block`-typed def. *)
+        let file =
+          fixture "runtime.emo"
+            {|def any(v Block) Block {
+  return v
+}
+
+const vals = [any(1), any("a")]
+println(vals[1] + 1)|}
+        in
         Alcotest.(check int) "exit" 70 (run_fixture file));
     tc "a certain type error exits 65 before running" (fun () ->
         let file = fixture "checked.emo" {|println(1 + "a")|} in
@@ -2099,13 +2109,18 @@ let c_scalar_tests =
   ]
 
 (* T23.4's dynamic value model: the tagged word crossing native and
-   dynamic code — a heterogeneous array (elements Unknown), tuples,
+   dynamic code — a heterogeneous array (its elements pass through a
+   `Block`-typed def, so each is Unknown to the checker), tuples,
    Box identity and replacement, structural equality, dynamic
    arithmetic and to_string over runtime kinds, and indexing with
    regime conversions at every boundary. The expected output is the
    interpreter's own rendering of the same program. *)
 let c_dynamic_core_source =
   {|
+def any(v Block) Block {
+  return v
+}
+
 def first(xs Array[Int64]) Int64 {
   return xs[0]
 }
@@ -2121,7 +2136,7 @@ def picksecond(xs Array[Int64], use_first Bool) Int64 {
   return xs[1]
 }
 
-const vals = [1, "a", 2.5, true]
+const vals = [any(1), any("a"), any(2.5), any(true)]
 const arr = [10, 20, 30]
 const b = Box.new(41)
 const t = (1, "a")
@@ -2151,7 +2166,7 @@ println(t == (1, "a"))
 println(t == ("x", 3))
 println(arr == [10, 20, 30])
 println(arr == [10, 20, 31])
-println(vals == [1, "a", 2.5, true])
+println(vals == [any(1), any("a"), any(2.5), any(true)])
 println(Box.new(5) == Box.new(5))
 println(b == Box.new(41))
 var total = 0

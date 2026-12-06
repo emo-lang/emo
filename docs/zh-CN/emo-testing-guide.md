@@ -109,7 +109,7 @@ ok test.arithmetic.test_negative
 
 ```emo
 expect_equal(3, main.add(1, 2))
-expect_equal([1, [2, "x"]], [1, [2, "x"]])
+expect_equal([1, [2, 3]], [1, [2, 3]])
 expect_equal(("ok", 3), result)
 ```
 

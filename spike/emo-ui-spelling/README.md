@@ -67,14 +67,16 @@ which change what "the A spelling" costs:
    empty, so option B as written in the composition note does not compile,
    and the conversion has to be hand-written — on top of `append`, i.e.
    still quadratic. `ui.emo:279` writes it; `measure.emo` prices it.
-3. **A mixed child literal is not checked.** A homogeneous one is:
-   `spine.column(["not a node"])` is `E4004: argument 'children' expects
-   Array[spine.Node], got Array[String]`. But
-   `spine.column([spine.text("ok"), "not a node"])` is accepted, because
-   the literal degrades to `Array[Unknown]` and `Unknown` conforms to
-   everything. A's "props checked at construction"
-   (`docs/emo-ui.md:274`) holds only as far as this hole, and it is the same
-   hole the Block idiom hides in.
+3. **A mixed child literal was not checked — closed 2026-12-06.** A
+   homogeneous one always was: `spine.column(["not a node"])` is
+   `E4004: argument 'children' expects Array[spine.Node], got Array[String]`.
+   But `spine.column([spine.text("ok"), "not a node"])` was accepted,
+   because the literal degraded to `Array[Unknown]` and `Unknown` conforms
+   to everything; A's "props checked at construction"
+   (`docs/emo-ui.md:274`) held only as far as this hole, the same hole the
+   Block idiom hides in. An array literal now names one element type, so
+   the same line is `E4004: an array's elements must share one type: the
+   2nd is String, the 1st is spine.Node`.
 
 ## The two screens
 
@@ -270,28 +272,31 @@ visible instead of type-erroring — is unreachable for a non-node, because
 `String` in a child slot:
 
 - `mismatch/homogeneous.emo` — `spine.column(["not a node"])`. **Diagnosed**,
-  E4004, and it is the only diagnostic the package produces.
+  E4004, as the whole argument.
 - `mismatch/mixed.emo` — `spine.column([spine.text("ok"), "not a node"])`.
-  **Not diagnosed**, and it draws no line of its own.
+  **Diagnosed since 2026-12-06**, at the literal: `E4004: an array's
+  elements must share one type: the 2nd is String, the 1st is spine.Node`.
+  It drew nothing when this spike ran.
 
-Note what E4004's message says: it names `children`, the parameter, and
-compares `Array[String]` against `Array[spine.Node]`. That is the check
-working exactly as it should, and it is available *only* because the child
-slot has a declared array type to compare against. The mechanism that
-defeats it in the mixed case is the one from finding 3: the mixed literal
-infers `Array[Unknown]`, `conforms` recurses into the element types, and
-`Unknown` conforms to `Node`. So the A spelling
-closes the props-checked hole for a literal that is wholly wrong and leaves
-it open for a literal that is *partly* wrong — which is the more likely
-mistake and the more expensive one, since the good element makes the tree
-look right.
+Note what E4004's message says on the first file: it names `children`, the
+parameter, and compares `Array[String]` against `Array[spine.Node]`. That is
+the check working exactly as it should, and it is available *only* because
+the child slot has a declared array type to compare against. The mechanism
+that defeated it in the mixed case is the one from finding 3: the mixed
+literal inferred `Array[Unknown]`, `conforms` recursed into the element
+types, and `Unknown` conformed to `Node`. So the A spelling closed the
+props-checked hole for a literal that was wholly wrong and left it open for
+a literal that was *partly* wrong — which was the more likely mistake and
+the more expensive one, since the good element makes the tree look right.
 
-Any tree literal has to preserve the promise at least this well, and
-preferably better: since the literal knows the child slot's declared type, it
-is the one construct that *could* check each element against `Node` instead
-of against a freshly inferred array element type. That is an argument for C
-or D, not against — but it is a fix for a checker hole, and a checker fix is
-a much smaller change than markup-aware grammar.
+Any tree literal has to preserve the promise at least this well: since the
+literal knows the child slot's declared type, it is the one construct that
+*could* check each element against `Node` instead of against a freshly
+inferred array element type. The checker now reads an array literal that
+way — element by element wherever a type is declared for it, and refusing
+outright the elements that share no type — which is an argument for C or D,
+not against. It was a fix for a checker hole, and a checker fix was a much
+smaller change than markup-aware grammar.
 
 ### The target matrix
 
@@ -442,8 +447,9 @@ Recorded here first, then applied:
   [the target matrix](#the-target-matrix), and the mixed-literal checker
   hole. Both are findings for the language, not doc errors, and nothing under
   `src/` changed while this spike ran. The two codegen defects were fixed
-  afterwards and their fixtures now serve as the regression; the `Map`
-  refusal and the checker hole are still open. `check.sh` pins all of them.
+  afterwards and their fixtures now serve as the regression; the mixed
+  literal has been diagnosed since 2026-12-06; the `Map` refusal is still
+  open. `check.sh` pins all of them.
 
 ## Reproducing
 

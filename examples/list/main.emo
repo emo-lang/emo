@@ -1,11 +1,11 @@
 // The List deque: construct from an array, push and pop at both ends,
 // length, equality, and the shared rendering rule.
-const list = List.new([1, 2, "foo", true, 3.1415826])
+const list = List.new([1, 2, 3, 4, 5])
 println(list)
 println(list.length())
 
-list.push_front("head")
-list.push_back("tail")
+list.push_front(0)
+list.push_back(6)
 println(list)
 println(list.length())
 
@@ -24,10 +24,10 @@ println(queue.pop_front())
 println(queue)
 
 // Equality is element-wise; aliases see the same mutation.
-const twin = List.new([1, 2, "foo", true, 3.1415826])
+const twin = List.new([1, 2, 3, 4, 5])
 println(list == twin)
 const alias = list
-list.push_back("shared")
+list.push_back(7)
 println(alias.length() == list.length())
 println(list == twin)
 println(list != twin)

@@ -3,7 +3,8 @@
 // instance that defines `length` answers its own method first — the
 // interpreter's rule — on every target. The dynamic call through an
 // untyped array element is the same rule where the checker cannot name
-// the receiver's class.
+// the receiver's class; a value that passed through a `Block`-typed
+// def is such an element.
 
 class Words {
   def init(text String) {
@@ -15,10 +16,14 @@ class Words {
   }
 }
 
+def untyped(v Block) Block {
+  return v
+}
+
 const w = Words.new(text: "abcd")
 println(w.length())
 println(w.length() + 1)
 
-const mixed = [w, "plain"]
+const mixed = [untyped(w), "plain"]
 println(mixed[1].length())
 println(mixed[0].length())

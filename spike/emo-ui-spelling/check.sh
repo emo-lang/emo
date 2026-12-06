@@ -46,23 +46,25 @@ expect 0 "the core, both spellings and the debug backend type-check" "$rc"
 "$EMO" check naive_crash.emo >/dev/null 2>&1 && rc=0 || rc=$?
 expect 0 "the each_from idiom type-checks (which is the problem)" "$rc"
 
-# --- what the A spelling catches, and what it does not --------------------
+# --- what the A spelling catches ------------------------------------------
 #
 # The package holds two files with the same mistake — a String in a child
-# slot. homogeneous.emo is diagnosed; mixed.emo is not, and draws no line
-# of its own. So the package yields exactly one diagnostic, and it names
-# homogeneous.emo. (A package is checked whole: `emo check <file>` loads
-# every file beside it, not just the ones that file reaches — which is why
-# an unreferenced broken file is caught.)
+# slot. Both are diagnosed, each its own way: the homogeneous literal as a
+# whole argument, the mixed one as an array literal whose elements share no
+# type — an array literal names one element type since 2026-12-06, where
+# it used to degrade to Array[Unknown] and draw nothing. So the package
+# yields two diagnostics, one per file. (A package is checked whole:
+# `emo check <file>` loads every file beside it, not just the ones that
+# file reaches — which is why an unreferenced broken file is caught.)
 
 got=$(cd mismatch && "$EMO" check homogeneous.emo 2>&1 || true)
 n=$(printf '%s' "$got" | grep -c 'mismatch/homogeneous.emo' || true)
 codes=$(printf '%s\n' "$got" | grep -o 'error\[E[0-9]*\]' | sort -u | tr '\n' ' ')
-expect 1 "a homogeneous child literal is diagnosed (and only it)" "$n"
+expect 1 "a homogeneous child literal is diagnosed" "$n"
 expect "error[E4004] " "the code is E4004" "$codes"
 
 n=$(printf '%s' "$got" | grep -c 'mismatch/mixed.emo' || true)
-expect 0 "the same mistake beside a real node draws nothing" "$n"
+expect 1 "the same mistake beside a real node is diagnosed too" "$n"
 
 # --- which targets can compile the core -----------------------------------
 #

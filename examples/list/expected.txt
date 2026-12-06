@@ -1,10 +1,10 @@
-List[1, 2, foo, true, 3.14158]
+List[1, 2, 3, 4, 5]
 5
-List[head, 1, 2, foo, true, 3.14158, tail]
+List[0, 1, 2, 3, 4, 5, 6]
 7
-head
-tail
-List[1, 2, foo, true, 3.14158]
+0
+6
+List[1, 2, 3, 4, 5]
 5
 a
 b

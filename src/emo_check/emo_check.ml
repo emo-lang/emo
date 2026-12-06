@@ -243,6 +243,15 @@ type ctx = {
          pre-bound def; a same-span rebind keeps the def's span in the
          env, so the span test alone cannot tell the shadow from the
          shadowed. *)
+  printf_data : Emo_support.Span.t option ref;
+      (* the span of printf's data argument while its call is being
+         checked, when that argument is an array literal: the one array
+         literal whose elements need not share a type, because the format
+         string types each of its slots *)
+  clashed_arrays : (Emo_support.Span.t, unit) Hashtbl.t;
+      (* the array literals already refused for elements that share no
+         type — their site's read of a declared element type adds nothing
+         and stays silent for them *)
 }
 
 let report ?hint ctx span code message =
@@ -1145,6 +1154,8 @@ let analyze ~file ~(source : string) : ctx * Ast.item list =
       script_def_order = ref [];
       script_stmt_pos = ref (-1);
       script_stmt_rebinds = ref [];
+      printf_data = ref None;
+      clashed_arrays = Hashtbl.create 16;
     }
   in
   seed_r_enum ctx.enums;
@@ -2810,14 +2821,21 @@ let literal_type = function
   | Ast.L_string _ -> String
   | Ast.L_bool _ -> Bool
 
-(* The one rule array literals and map literals share: the first element's
-   type wins when every other element conforms to it; otherwise the literal's
-   element type is Unknown and stays unchecked (the gradual rule). *)
+(* The element type array literals, map literals, and a block's returns
+   share: the first of their types that every one conforms to, read in the
+   order written — an instance conforms to an interface, so one
+   interface-typed element settles a literal of instances whichever place
+   it takes. When no element's type covers the rest, the type is Unknown
+   and stays unchecked (the gradual rule). *)
 let unify ctx (types : t list) : t =
-  match types with
-  | [] -> Unknown
-  | first :: rest ->
-      if List.for_all (conforms ctx first) rest then first else Unknown
+  match
+    List.find_opt
+      (fun candidate ->
+        List.for_all (fun other -> conforms ctx other candidate) types)
+      types
+  with
+  | Some shared -> shared
+  | None -> Unknown
 
 (* The hashable-key rule: a map key must be one of the primitive types whose
    equality and hash every runtime agrees on. Unknown stays silent — the
@@ -2849,6 +2867,171 @@ let provably_excluded ctx rt target =
   | EnumType a, EnumType b -> not (String.equal a b)
   | EnumType _, _ -> true
   | _ -> false
+
+(* The one interface two classes both conform to, when there is one: a type
+   an instance of each shares. *)
+let common_interface ctx ((c, cargs) : string * t list)
+    ((d, dargs) : string * t list) : bool =
+  Hashtbl.fold
+    (fun iname _ shared ->
+      shared
+      || structurally_conforms ctx c cargs iname
+         && structurally_conforms ctx d dargs iname)
+    ctx.interfaces false
+
+(* Whether two known types can share none — no type has both conforming to
+   it, which is what makes an array literal's mismatch provable: two
+   scalars, a scalar and an instance, a class and an interface it does not
+   conform to. What always has a type in common is left alone: Unknown and
+   a type parameter (the gradual rule), a type and what conforms to it, two
+   containers of one kind (their bare spelling), two classes with an
+   interface in common, and two tuples or two function types whose parts
+   share. *)
+let rec types_clash ctx (a : t) (b : t) : bool =
+  match (a, b) with
+  | Unknown, _ | _, Unknown | TypeParam _, _ | _, TypeParam _ -> false
+  | _ when conforms ctx a b || conforms ctx b a -> false
+  | TupleType xs, TupleType ys ->
+      List.length xs <> List.length ys || List.exists2 (types_clash ctx) xs ys
+  | FuncType (pa, ra), FuncType (pb, rb) ->
+      List.length pa <> List.length pb || types_clash ctx ra rb
+  | ClassType (c, cargs), ClassType (d, dargs) ->
+      (* a class the tables do not hold is not the checker's to rule on *)
+      c <> d && Hashtbl.mem ctx.classes c && Hashtbl.mem ctx.classes d
+      && not (common_interface ctx (c, cargs) (d, dargs))
+  | ArrayType _, ArrayType _
+  | BoxType _, BoxType _
+  | AtomicType _, AtomicType _
+  | ListType _, ListType _
+  | BuilderType _, BuilderType _
+  | MapType _, MapType _ ->
+      false
+  | _ -> true
+
+(* 1 → "1st", 2 → "2nd", 3 → "3rd", 11 → "11th". *)
+let ordinal n =
+  let suffix =
+    match (n / 10 mod 10, n mod 10) with
+    | 1, _ -> "th"
+    | _, 1 -> "st"
+    | _, 2 -> "nd"
+    | _, 3 -> "rd"
+    | _ -> "th"
+  in
+  string_of_int n ^ suffix
+
+(* An array literal's elements share one element type. Two that can share
+   none are the certain mistake, reported once at the later element; the
+   literal is then left to that report alone. Everything ahead of the first
+   clash shares a type with everything else ahead of it, so an element
+   whose type is already among them needs no second look — a long table of
+   one scalar stays a linear walk. *)
+let check_array_elements ctx span (es : Ast.expr list) (elem_types : t list) :
+    unit =
+  let rec walk (seen : (int * t) list) (index : int) = function
+    | [] -> ()
+    | (e, ty) :: rest -> (
+        if List.exists (fun (_, earlier) -> earlier = ty) seen then
+          walk seen (index + 1) rest
+        else
+          match
+            List.find_opt (fun (_, earlier) -> types_clash ctx ty earlier) seen
+          with
+          | Some (at, earlier) ->
+              Hashtbl.replace ctx.clashed_arrays span ();
+              report ctx e.Ast.span "E4004"
+                (Printf.sprintf
+                   "an array's elements must share one type: the %s is %s, the \
+                    %s is %s"
+                   (ordinal (index + 1))
+                   (type_text ctx.current ty)
+                   (ordinal (at + 1))
+                   (type_text ctx.current earlier))
+                ~hint:
+                  "convert the elements to one type (`to_string()`, \
+                   `to_float64()`, `to_int64()`), or write a tuple for a fixed \
+                   mix of types"
+          | None -> walk ((index, ty) :: seen) (index + 1) rest)
+  in
+  walk [] 0 (List.combine es elem_types)
+
+(* The type an expression was checked under, read back by its span;
+   Unknown for one never checked. *)
+let recorded_type ctx (e : Ast.expr) : t =
+  match
+    Hashtbl.find_opt ctx.types
+      ( e.Ast.span.Emo_support.Span.file,
+        e.Ast.span.Emo_support.Span.start,
+        e.Ast.span.Emo_support.Span.stop )
+  with
+  | Some t -> t
+  | None -> Unknown
+
+(* Whether a literal's type still holds an open part — an Unknown inside an
+   array, a tuple, or a map — that the type declared at its site settles. *)
+let rec has_open = function
+  | Unknown -> true
+  | ArrayType elem -> has_open elem
+  | MapType (kt, vt) -> has_open kt || has_open vt
+  | TupleType ts -> List.exists has_open ts
+  | _ -> false
+
+(* A literal written where a type is declared. The site compares it whole,
+   and an open element type conforms to anything — so under an open part
+   each element is read against the type declared for it. A literal that
+   named its element type is the site's own comparison and stays whole. *)
+let rec check_open_literal ctx (expected : t) (e : Ast.expr) : unit =
+  if Hashtbl.mem ctx.clashed_arrays e.Ast.span then ()
+  else
+    match (e.Ast.desc, expected) with
+    | Ast.Array_literal es, ArrayType elem when elem <> Unknown -> (
+        match recorded_type ctx e with
+        | ArrayType Unknown ->
+            List.iter (fun x -> check_open_element ctx elem x) es
+        | _ -> ())
+    | Ast.Tuple es, TupleType ts when List.length es = List.length ts -> (
+        match recorded_type ctx e with
+        | TupleType own ->
+            List.iter2
+              (fun x (have, want) ->
+                if has_open have then check_open_element ctx want x)
+              es (List.combine own ts)
+        | _ -> ())
+    | Ast.Map_literal entries, MapType (want_k, want_v) -> (
+        match recorded_type ctx e with
+        | MapType (have_k, have_v) ->
+            let keys = has_open have_k and values = has_open have_v in
+            List.iter
+              (fun (k, v) ->
+                if keys then check_open_element ctx want_k k;
+                if values then check_open_element ctx want_v v)
+              entries
+        | _ -> ())
+    | Ast.If_expr { then_expr; else_expr; _ }, _ ->
+        check_open_literal ctx expected then_expr;
+        check_open_literal ctx expected else_expr
+    | _ -> ()
+
+and check_open_element ctx (expected : t) (x : Ast.expr) : unit =
+  let have = recorded_type ctx x in
+  if have <> Unknown && not (conforms ctx have expected) then
+    report ctx x.Ast.span "E4004"
+      (Printf.sprintf "%s is expected here, but this element is %s"
+         (type_text ctx.current expected)
+         (type_text ctx.current have))
+  else
+    match x.Ast.desc with
+    | (Ast.Array_literal _ | Ast.Tuple _ | Ast.Map_literal _ | Ast.If_expr _)
+      when has_open have ->
+        check_open_literal ctx expected x
+    | _ -> ()
+
+(* The argument at [index] of a call, read where its slot declares
+   [expected]. *)
+let check_arg ctx (args : Ast.arg list) (index : int) (expected : t) : unit =
+  match List.nth_opt args index with
+  | Some arg -> check_open_literal ctx expected arg.Ast.arg_value
+  | None -> ()
 
 (* The conversion families printf admits, as the checker states them.
    [Unknown] stays silent — the gradual rule — and the runtime checks. *)
@@ -2927,22 +3110,12 @@ let check_printf ctx (args : Ast.arg list) =
                   end)
             parts
       in
-      let recorded (e : Ast.expr) =
-        match
-          Hashtbl.find_opt ctx.types
-            ( e.Ast.span.Emo_support.Span.file,
-              e.Ast.span.Emo_support.Span.start,
-              e.Ast.span.Emo_support.Span.stop )
-        with
-        | Some t -> t
-        | None -> Unknown
-      in
       match data_arg.Ast.arg_value.Ast.desc with
-      | Ast.Array_literal es -> check_elems (List.map recorded es)
+      | Ast.Array_literal es -> check_elems (List.map (recorded_type ctx) es)
       | _ -> (
           (* The data argument was already checked by `check_apply`; read
              its recorded type rather than checking twice. *)
-          match recorded data_arg.Ast.arg_value with
+          match recorded_type ctx data_arg.Ast.arg_value with
           | ArrayType elem -> check_elems (List.init slots (fun _ -> elem))
           | _ -> ()))
   | _ -> ()
@@ -3092,6 +3265,13 @@ let later_script_def (ctx : ctx) (name : string) (info : var_info) : bool =
          && s.Emo_support.Span.start = info.span.Emo_support.Span.start
          && s.Emo_support.Span.stop = info.span.Emo_support.Span.stop)
        !(ctx.script_def_order)
+
+(* Whether a name still answers with a builtin door's pre-bound entry: the
+   zero span, which a def or const of the program shadowing it lacks. *)
+let is_door env name =
+  match lookup_env env name with
+  | Some { span = door_span; _ } -> door_span = Emo_support.Span.zero
+  | None -> false
 
 let rec check_expr ctx env (e : Ast.expr) : t =
   let span = e.Ast.span in
@@ -3425,7 +3605,13 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
           Unknown)
   | Ast.Tuple es -> TupleType (List.map (check_expr ctx env) es)
   | Ast.Array_literal es ->
+      (* printf's data array is the one array literal whose elements need
+         not share a type: `check_printf` reads each slot against the
+         format string. *)
+      let printf_data = !(ctx.printf_data) = Some span in
+      ctx.printf_data := None;
       let elem_types = List.map (check_expr ctx env) es in
+      if not printf_data then check_array_elements ctx span es elem_types;
       ArrayType (unify ctx elem_types)
   | Ast.Map_literal entries ->
       let key_types = List.map (fun (k, _) -> check_expr ctx env k) entries in
@@ -3480,12 +3666,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
       ctx.in_deferred := was_deferred;
       ctx.ret_sink <- saved;
       let rets = List.rev !sink in
-      let inferred =
-        match rets with
-        | [] -> Void
-        | first :: rest ->
-            if List.for_all (conforms ctx first) rest then first else Unknown
-      in
+      let inferred = match rets with [] -> Void | _ -> unify ctx rets in
       (* A block that returns a value must return on every path; a block
          with no return is a Void block and may simply end. *)
       if rets <> [] && not (definitely_returns ctx body) then
@@ -3596,7 +3777,25 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
           check_method_call ctx env span recv mname args
       | _ ->
           let ft = check_expr ctx env callee in
+          (* printf's data array is marked for the literal check: the one
+             array literal whose elements need not share a type. *)
+          let printf_data =
+            match callee.Ast.desc with
+            | Ast.Ident "printf" when is_door env "printf" ->
+                List.find_opt
+                  (fun (a : Ast.arg) ->
+                    match a.Ast.arg_value.Ast.desc with
+                    | Ast.Array_literal _ -> true
+                    | _ -> false)
+                  args
+            | _ -> None
+          in
+          let saved = !(ctx.printf_data) in
+          (match printf_data with
+          | Some arg -> ctx.printf_data := Some arg.Ast.arg_value.Ast.span
+          | None -> ());
           let t = check_apply ctx env span "this call" ft args in
+          ctx.printf_data := saved;
           (match callee.Ast.desc with
           | Ast.Ident "printf" when List.length args = 2 ->
               check_printf ctx args
@@ -3683,18 +3882,21 @@ and check_apply ctx env span what ft args : t =
                   (Printf.sprintf "%s has no parameter named `%s`" what name)
           | None -> ())
         arg_values;
-      (* Type conformance, read at the slot each argument fills. *)
+      (* Type conformance, read at the slot each argument fills. A literal
+         with an open element type conforms to any slot of its kind, so its
+         elements are read against the parameter's type as well. *)
       let params = Array.of_list params in
       List.iter
-        (fun (slot, vt) ->
-          if slot >= 0 then
+        (fun (arg, (slot, vt)) ->
+          if slot >= 0 then (
             let _, pt = params.(slot) in
+            check_open_literal ctx pt arg.Ast.arg_value;
             if not (conforms ctx vt pt) then
               report ctx span "E4004"
                 (Printf.sprintf "argument `%s` expects %s, got %s"
                    (fst params.(slot))
-                   (type_text ctx.current pt) (type_text ctx.current vt)))
-        (arg_slots (Array.to_list params) arg_values);
+                   (type_text ctx.current pt) (type_text ctx.current vt))))
+        (List.combine args (arg_slots (Array.to_list params) arg_values));
       ret
   | Unknown -> Unknown
   | ClassType (c, _) ->
@@ -4152,6 +4354,9 @@ and check_method_call ctx env span recv mname args : t =
           (fun a -> (a.Ast.arg_name, check_expr ctx env a.Ast.arg_value))
           args
       in
+      (* the arguments as written, for the literal read a typed slot gets:
+         one branch below binds `args` to their types *)
+      let arg_exprs = args in
       let none_expected result =
         if List.length args = 0 then result
         else (
@@ -4437,6 +4642,7 @@ and check_method_call ctx env span recv mname args : t =
       | ArrayType elem, "append" -> (
           match arg_values with
           | [ (_, vt) ] ->
+              check_arg ctx arg_exprs 0 elem;
               if not (conforms ctx vt elem) then
                 report ctx span "E4004"
                   (Printf.sprintf "`append` expects %s, got %s"
@@ -4483,6 +4689,7 @@ and check_method_call ctx env span recv mname args : t =
           let args = List.map snd arg_values in
           match args with
           | [ v ] ->
+              check_arg ctx arg_exprs 0 elem;
               if not (conforms ctx v elem) then
                 report ctx span "E4004"
                   (Printf.sprintf "`replace` expects %s, got %s"
@@ -4498,6 +4705,7 @@ and check_method_call ctx env span recv mname args : t =
       | AtomicType elem, "store" -> (
           match List.map snd arg_values with
           | [ v ] ->
+              check_arg ctx arg_exprs 0 elem;
               if not (conforms ctx v elem) then
                 report ctx span "E4004"
                   (Printf.sprintf "`store` expects %s, got %s"
@@ -4512,6 +4720,7 @@ and check_method_call ctx env span recv mname args : t =
       | AtomicType elem, "exchange" -> (
           match List.map snd arg_values with
           | [ v ] ->
+              check_arg ctx arg_exprs 0 elem;
               if not (conforms ctx v elem) then
                 report ctx span "E4004"
                   (Printf.sprintf "`exchange` expects %s, got %s"
@@ -4526,6 +4735,8 @@ and check_method_call ctx env span recv mname args : t =
       | AtomicType elem, "compare_exchange" -> (
           match List.map snd arg_values with
           | [ expected; fresh ] ->
+              check_arg ctx arg_exprs 0 elem;
+              check_arg ctx arg_exprs 1 elem;
               if not (conforms ctx expected elem) then
                 report ctx span "E4004"
                   (Printf.sprintf
@@ -4582,6 +4793,7 @@ and check_method_call ctx env span recv mname args : t =
       | ListType elem, (("push_front" | "push_back") as mname) -> (
           match List.map snd arg_values with
           | [ v ] ->
+              check_arg ctx arg_exprs 0 elem;
               if not (conforms ctx v elem) then
                 report ctx span "E4004"
                   (Printf.sprintf "`%s` expects %s, got %s" mname
@@ -4605,6 +4817,7 @@ and check_method_call ctx env span recv mname args : t =
               match elem with
               | Unknown -> BuilderType v
               | _ ->
+                  check_arg ctx arg_exprs 0 elem;
                   if not (conforms ctx v elem) then
                     report ctx span "E4004"
                       (Printf.sprintf "`push` expects %s, got %s"
@@ -4653,6 +4866,7 @@ and check_method_call ctx env span recv mname args : t =
                   (Printf.sprintf "`set` expects %s, got %s"
                      (type_text ctx.current kt)
                      (type_text ctx.current key));
+              check_arg ctx arg_exprs 1 vt;
               if not (conforms ctx value vt) then
                 report ctx span "E4004"
                   (Printf.sprintf "`set` expects %s, got %s"
@@ -5263,13 +5477,16 @@ and type_decl_text (decl : Ast.type_decl) : string =
    initializer's type in place — the more precise one is never dropped —
    and so does a bare container: the initializer's elements are the
    binding's, which is what the binding had before it was annotated. An
-   annotation never checks less than no annotation. *)
+   annotation never checks less than no annotation — a literal initializer
+   with an open element type has its elements read against the annotation
+   too. *)
 and annotated_type ctx (what : string) (annotation : Ast.type_decl option)
-    (init_t : t) : t =
+    (init : Ast.expr) (init_t : t) : t =
   match annotation with
   | None -> init_t
   | Some decl -> (
       let declared = decl_to_type ctx decl in
+      check_open_literal ctx declared init;
       let ok = conforms ctx init_t declared in
       if not ok then
         report ctx decl.Ast.type_span "E4004"
@@ -5346,7 +5563,7 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
                   | Ast.Pattern_binding name -> "`" ^ name ^ "`"
                   | _ -> "the binding"
                 in
-                annotated_type ctx what annotation t)
+                annotated_type ctx what annotation init t)
       in
       (* The shadow refusal: a block binding may not rebind a name the
          same function frame already declares at a shallower depth — the
@@ -5445,6 +5662,7 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
               refuse_script_binding ctx span name;
               env
           | Some info when info.is_var ->
+              check_open_literal ctx info.vtype value;
               if not (conforms ctx vt info.vtype) then
                 report ctx span "E4004"
                   (Printf.sprintf "cannot assign %s to the %s variable `%s`"
@@ -5475,6 +5693,7 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
               match Hashtbl.find_opt ctx.field_types (q, field) with
               | None -> Hashtbl.replace ctx.field_types (q, field) vt
               | Some declared ->
+                  check_open_literal ctx declared value;
                   let stores =
                     match declared with
                     | Int64 | Float64 | Bool | Char | Byte | Pid | TcpConn
@@ -5504,6 +5723,7 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
                 report ctx idx.Ast.span "E4004"
                   (Printf.sprintf "the index must be an Int64, got %s"
                      (type_text ctx.current it));
+              check_open_literal ctx elem value;
               if not (conforms ctx vt elem) then
                 report ctx span "E4004"
                   (Printf.sprintf "cannot assign %s into an %s element"
@@ -5544,6 +5764,7 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
         ctx.ret_sink := t :: !(ctx.ret_sink);
         match env.ret with
         | Some expected when t <> Unknown && expected <> Unknown ->
+            check_open_literal ctx expected e;
             if
               (not (conforms ctx t expected))
               && not (r_error_pair_conforms ctx e t expected)
@@ -6355,7 +6576,7 @@ let check_items ctx (items : Ast.item list) : unit =
                  (fun (acc, env) (_, cname, cannotation, cexpr) ->
                    let t = check_expr ctx env cexpr in
                    let t =
-                     annotated_type ctx ("`" ^ cname ^ "`") cannotation t
+                     annotated_type ctx ("`" ^ cname ^ "`") cannotation cexpr t
                    in
                    let env =
                      bind env cname
@@ -6456,6 +6677,8 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
     script_def_order = ref [];
     script_stmt_pos = ref (-1);
     script_stmt_rebinds = ref [];
+    printf_data = ref None;
+    clashed_arrays = Hashtbl.create 16;
   }
 
 (* Collects every unit's classes, interfaces, and enums into one table
@@ -6663,7 +6886,7 @@ let preregister_types ~(packages : string list list)
                      (fun (env, acc) (_, name, annotation, init) ->
                        let t = check_expr ctx env init in
                        let t =
-                         annotated_type ctx ("`" ^ name ^ "`") annotation t
+                         annotated_type ctx ("`" ^ name ^ "`") annotation init t
                        in
                        let env =
                          bind env name
@@ -6782,6 +7005,8 @@ let check_module_typed ~(modules : string list list)
       script_def_order = ref [];
       script_stmt_pos = ref (-1);
       script_stmt_rebinds = ref [];
+      printf_data = ref None;
+      clashed_arrays = Hashtbl.create 16;
     }
   in
   seed_r_enum ctx.enums;

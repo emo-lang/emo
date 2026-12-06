@@ -14,7 +14,8 @@ Emo 是渐近类型的：**运行时类型动态，编译期静态检查**。
 - **在类的内部，类型参数的值是严格的。** 它可以被存储、传递、返回，用 `to_string()` 读成 String，用 `==` 比较。需要知道其类型的操作——算术、排序、其他方法、作 Map 的键——一律拒绝，因为这个类型由实例决定，而不是由类决定。
 - **对接口的符合按实例判定。** `get()` 返回类型参数的 `Cell[Int64]` 满足 `interface IntSource { def get() Int64 }`；`Cell[String]` 则不满足。
 - 容器类型另有裸拼写——`Array`、`List`、`Box`、`Map`、`ArrayBuilder`、`Atomic`——表示「任意元素」：`Map` 参数同样乐于接受 `Map[String, Int64]` 或 `Map[Int64, User]`，从中读回的值按渐进规则检查。六者之中只有裸 `ArrayBuilder` 的元素类型不是简单的「任意」：它保持未知，直到第一条静态可知类型的 `push` 把它定下来，此后每一条 `push` 都按它检查。
-- **`const` 与 `var` 绑定可以声明类型**——`const b ArrayBuilder[String] = ArrayBuilder.new()`、`for var i Int64 = 0; ...`，以及函数组里的 `const limit Int64 = 42`——写法与参数相同。标注是初值必须遵守的声明：已知类型的初值不相符即编译错误（`const n Int64 = "x"`），渐进类型的初值则采用声明的类型（`const n Int64 = mixed[0]`）。标注的检查强度绝不低于不标注：裸容器只指明种类并保留初值自己的元素类型（`const cell Box = Box.new(0)` 照样拒绝 `cell.replace("x")`），初值类型未知时则保持开放（`const items Array = [1, "two"]`）。
+- **`const` 与 `var` 绑定可以声明类型**——`const b ArrayBuilder[String] = ArrayBuilder.new()`、`for var i Int64 = 0; ...`，以及函数组里的 `const limit Int64 = 42`——写法与参数相同。标注是初值必须遵守的声明：已知类型的初值不相符即编译错误（`const n Int64 = "x"`），渐进类型的初值则采用声明的类型（`const n Int64 = mixed[0]`）。标注的检查强度绝不低于不标注：裸容器只指明种类并保留初值自己的元素类型（`const cell Box = Box.new(0)` 照样拒绝 `cell.replace("x")`），初值类型未知时则保持开放（`const items Array = [mixed[0], mixed[1]]`）。
+- **数组字面量只认一个元素类型。** 它的元素必须能共享同一个类型：`[1, "two"]` 是编译错误，`[1, user]` 和两个没有共同接口的类的实例同样是。检查器不知道类型的值与任何东西都共享类型，两个类 conform 同一个接口的实例也是。凡是给字面量声明了类型的地方——标注、参数、返回类型——每个元素还会对照声明的元素类型读一遍。`printf` 的 data 数组是唯一元素可以不同的数组，因为格式串给它的槽位定型；不同类型的一组固定值是元组。
 - **集合构造器会给出答案的类型。** `List.new(array)` 是元素同数组的 `List`，`Bytes.new(n)` 是 `Bytes`，`Box.new(v)` 与 `Atomic.new(v)` 携带实参的类型。内建方法的参数规则与裸拼写一样接受渐进（`Unknown`)实参——构造器给出类型的 receiver 按字段或动态值索引，照样过检查。
 - 严格度默认高，可显式放宽。
 - 类型信息反哺性能：类型知识足够完整的模块可在 `ocaml` 与 `c` 后端特化（去箱表示、直接调用）。
