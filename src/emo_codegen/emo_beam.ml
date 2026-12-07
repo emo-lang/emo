@@ -2834,9 +2834,8 @@ let rt_source =
 %% exponent form below 1e-4 and at 1e6 and above — except that an integral
 %% float within 1e16 keeps one decimal. NaN and the infinities answer the
 %% interpreter's own spellings before anything touches them: `trunc` of a
-%% NaN raises badarg, and the infinities would walk `emo_g6`'s exponent
-%% machinery into nonsense. `float_to_binary/2` decides the
-%% exponent itself, so the rounded scientific form is what picks the branch.
+%% NaN raises badarg, and the infinities would walk `emo_g6`'s digits
+%% into nonsense.
 'emo_float_to_str'/1 =
     fun (_f) ->
 	case call 'erlang':'=/='(_f, _f) of
@@ -2871,64 +2870,26 @@ let rt_source =
 	      end
 	end
 
+%% The six digits come from the double's own words, the way printf's %g
+%%   takes them: 'emo_float_g' walks the exact expansion through
+%%   'emo_float_sig', a tie at the sixth digit to even. `float_to_binary`
+%%   rounds the shortest decimal instead — 789200.5 as 789201, where the
+%%   interpreter spells 789200.
 'emo_g6'/1 =
     fun (_x) ->
-	let <_s> = call 'erlang':'float_to_binary'(_x, [{'scientific',5}])
-	in let <_parts> = call 'binary':'split'(_s, #{#<101>(8,1,'integer',['unsigned'|['big']])}#)
-	   in let <_m> = call 'erlang':'hd'(_parts)
-	      in let <_e> = call 'erlang':'binary_to_integer'(call 'erlang':'hd'(call 'erlang':'tl'(_parts)))
-		 in case call 'erlang':'<'(_e, -4) of
-		      <'true'> when 'true' -> apply 'emo_g6_sci'/2 (_m, _e)
-		      <'false'> when 'true' ->
-			  case call 'erlang':'<'(_e, 6) of
-			    <'true'> when 'true' -> apply 'emo_g6_dec'/2 (_x, _e)
-			    <'false'> when 'true' -> apply 'emo_g6_sci'/2 (_m, _e)
-			  end
-		    end
-
-%% The %g decimal tail: 'compact' keeps one decimal digit, so a value
-%%   rounding to an integer at six significant digits answers "204.0"
-%%   where %g says "204" — strip that pair.
-'emo_g6_dec'/2 =
-    fun (_x, _e) ->
-	let <_s> = call 'erlang':'float_to_binary'(_x, [{'decimals', call 'erlang':'-'(5, _e)}, 'compact'])
-	in case call 'erlang':'=<'(2, call 'erlang':'byte_size'(_s)) of
-	     <'true'> when 'true' ->
-		 case call 'erlang':'=='(call 'binary':'part'(_s, call 'erlang':'-'(call 'erlang':'byte_size'(_s), 2), 2), #{#<46>(8,1,'integer',['unsigned'|['big']]),#<48>(8,1,'integer',['unsigned'|['big']])}#) of
-		   <'true'> when 'true' -> call 'binary':'part'(_s, 0, call 'erlang':'-'(call 'erlang':'byte_size'(_s), 2))
-		   <'false'> when 'true' -> _s
-		 end
-	     <'false'> when 'true' -> _s
-	   end
-
-'emo_g6_sci'/2 =
-    fun (_m, _e) ->
-	let <_t> = call 'string':'trim'(_m, 'trailing', [48])
-	in let <_mt> =
-	       case call 'binary':'last'(_t) of
-		 <_c> when call 'erlang':'=='(_c, 46) ->
-		     call 'binary':'part'(_t, 0, call 'erlang':'-'(call 'erlang':'byte_size'(_t), 1))
-		 <_c> when 'true' -> _t
-	       end
-	   in let <_sign> =
-		  case call 'erlang':'<'(_e, 0) of
-		    <'true'> when 'true' -> #{#<45>(8,1,'integer',['unsigned'|['big']])}#
-		    <'false'> when 'true' -> #{#<43>(8,1,'integer',['unsigned'|['big']])}#
+	case apply 'emo_float_parts'/1 (_x) of
+	  <{_s, _e11, _m}> when 'true' ->
+	      let <_pe> =
+		  case _e11 of
+		    <0> when 'true' -> 1074
+		    <_be> when 'true' -> call 'erlang':'-'(1075, _be)
 		  end
-	      in #{#<_mt>('all',8,'binary',['unsigned'|['big']]),
-		   #<101>(8,1,'integer',['unsigned'|['big']]),
-		   #<_sign>('all',8,'binary',['unsigned'|['big']]),
-		   #<apply 'emo_g6_exp'/1 (call 'erlang':'abs'(_e))>('all',8,'binary',['unsigned'|['big']])}#
-
-'emo_g6_exp'/1 =
-    fun (_e) ->
-	let <_d> = call 'erlang':'integer_to_binary'(_e)
-	in case call 'erlang':'<'(call 'erlang':'byte_size'(_d), 2) of
-	     <'true'> when 'true' ->
-		 #{#<48>(8,1,'integer',['unsigned'|['big']]),
-		   #<_d>('all',8,'binary',['unsigned'|['big']])}#
-	     <'false'> when 'true' -> _d
-	   end
+	      in let <_body> = apply 'emo_float_g'/5 (_m, _pe, 6, 'false', 'false')
+		 in case _s of
+		      <1> when 'true' -> call 'erlang':'iolist_to_binary'([#{#<45>(8,1,'integer',['unsigned'|['big']])}#, _body])
+		      <0> when 'true' -> _body
+		    end
+	end
 
 'emo_add'/2 =
     fun (_a, _b) ->
@@ -5420,28 +5381,42 @@ let rt_source =
 	  <_n> when 'true' -> _n
 	end
 
+%% The digits take the value as M / 2^pe, a power of two divided out.
+%%   From 2^53 up the exponent turns pe negative — a whole number of
+%%   doublings, which fold into M and bring pe back to zero. `emo_pow2`
+%%   counts down to zero, so a negative power would never end.
+'emo_fold_pe'/2 =
+    fun (_m, _pe) ->
+	case call 'erlang':'<'(_pe, 0) of
+	  <'true'> when 'true' -> {call 'erlang':'*'(_m, apply 'emo_pow2'/1 (call 'erlang':'-'(0, _pe))), 0}
+	  <'false'> when 'true' -> {_m, _pe}
+	end
+
 %% %f: value × 10^prec rounded to an integer, then the point goes back
 %%   in `prec` digits from the right.
 'emo_float_fixed'/4 =
     fun (_m, _pe, _prec, _hash) ->
-	let <_num> = call 'erlang':'*'(_m, apply 'emo_pow10'/1 (_prec))
-	in let <_den> = apply 'emo_pow2'/1 (_pe)
-	in let <_q> = case _pe of
-			<0> when 'true' -> _num
-			<_other> when 'true' ->
-			    apply 'emo_round'/3 (call 'erlang':'div'(_num, _den), call 'erlang':'rem'(_num, _den), _den)
+	case apply 'emo_fold_pe'/2 (_m, _pe) of
+	  <{_m2, _pe2}> when 'true' ->
+	      let <_num> = call 'erlang':'*'(_m2, apply 'emo_pow10'/1 (_prec))
+	      in let <_den> = apply 'emo_pow2'/1 (_pe2)
+	      in let <_q> = case _pe2 of
+			      <0> when 'true' -> _num
+			      <_other> when 'true' ->
+				  apply 'emo_round'/3 (call 'erlang':'div'(_num, _den), call 'erlang':'rem'(_num, _den), _den)
+				end
+	      in let <_s> = apply 'emo_zeropad'/2 (call 'erlang':'integer_to_binary'(_q), call 'erlang':'+'(_prec, 1))
+	      in case call 'erlang':'<'(_prec, 1) of
+		  <'true'> when 'true' ->
+		      case _hash of
+			<'true'> when 'true' -> call 'erlang':'iolist_to_binary'([_s, #{#<46>(8,1,'integer',['unsigned'|['big']])}#])
+			<'false'> when 'true' -> _s
 		      end
-	   in let <_s> = apply 'emo_zeropad'/2 (call 'erlang':'integer_to_binary'(_q), call 'erlang':'+'(_prec, 1))
-	   in case call 'erlang':'<'(_prec, 1) of
-		<'true'> when 'true' ->
-		    case _hash of
-		      <'true'> when 'true' -> call 'erlang':'iolist_to_binary'([_s, #{#<46>(8,1,'integer',['unsigned'|['big']])}#])
-		      <'false'> when 'true' -> _s
-		    end
-		<'false'> when 'true' ->
-		    let <_cut> = call 'erlang':'-'(call 'erlang':'byte_size'(_s), _prec)
-		    in call 'erlang':'iolist_to_binary'([call 'binary':'part'(_s, 0, _cut), #{#<46>(8,1,'integer',['unsigned'|['big']])}#, call 'binary':'part'(_s, _cut, _prec)])
-	      end
+		  <'false'> when 'true' ->
+		      let <_cut> = call 'erlang':'-'(call 'erlang':'byte_size'(_s), _prec)
+		      in call 'erlang':'iolist_to_binary'([call 'binary':'part'(_s, 0, _cut), #{#<46>(8,1,'integer',['unsigned'|['big']])}#, call 'binary':'part'(_s, _cut, _prec)])
+		end
+	  end
 
 %% The (Q, X) significant-digit form: value ≈ Q × 10^(X − D + 1), Q
 %%   carrying D digits, correctly rounded; the exponent adjusts up when
@@ -5451,16 +5426,19 @@ let rt_source =
 	case _m of
 	  <0> when 'true' -> {0, 0}
 	  <_other> when 'true' ->
-	      let <_est> = call 'erlang':'trunc'(call 'erlang':'-'(call 'math':'log10'(call 'erlang':'float'(_m)), call 'erlang':'*'(0.3010299956639812, call 'erlang':'float'(_pe))))
-	      in let <_x1> = apply 'emo_x_down'/3 (_m, _pe, _est)
-	      in let <_x> = apply 'emo_x_up'/3 (_m, _pe, _x1)
-	      in let <_shift> = call 'erlang':'-'(call 'erlang':'-'(_d, 1), _x)
-	      in case call 'erlang':'=<'(0, _shift) of
-		   <'true'> when 'true' ->
-		       apply 'emo_sig_round'/4 (call 'erlang':'*'(_m, apply 'emo_pow10'/1 (_shift)), apply 'emo_pow2'/1 (_pe), _d, _x)
-		   <'false'> when 'true' ->
-		       apply 'emo_sig_round'/4 (_m, call 'erlang':'*' (apply 'emo_pow2'/1 (_pe), apply 'emo_pow10'/1 (call 'erlang':'abs'(_shift))), _d, _x)
-		 end
+	      case apply 'emo_fold_pe'/2 (_m, _pe) of
+		<{_m2, _pe2}> when 'true' ->
+		    let <_est> = call 'erlang':'trunc'(call 'erlang':'-'(call 'math':'log10'(call 'erlang':'float'(_m2)), call 'erlang':'*'(0.3010299956639812, call 'erlang':'float'(_pe2))))
+		    in let <_x1> = apply 'emo_x_down'/3 (_m2, _pe2, _est)
+		    in let <_x> = apply 'emo_x_up'/3 (_m2, _pe2, _x1)
+		    in let <_shift> = call 'erlang':'-'(call 'erlang':'-'(_d, 1), _x)
+		    in case call 'erlang':'=<'(0, _shift) of
+			 <'true'> when 'true' ->
+			     apply 'emo_sig_round'/4 (call 'erlang':'*'(_m2, apply 'emo_pow10'/1 (_shift)), apply 'emo_pow2'/1 (_pe2), _d, _x)
+			 <'false'> when 'true' ->
+			     apply 'emo_sig_round'/4 (_m2, call 'erlang':'*' (apply 'emo_pow2'/1 (_pe2), apply 'emo_pow10'/1 (call 'erlang':'abs'(_shift))), _d, _x)
+		       end
+	      end
 	end
 
 %% The rounding tail of 'emo_float_sig': Q from Num/Den, then the
@@ -5539,7 +5517,9 @@ let rt_source =
 	      end
 	end
 
-%% The f style of %g, built straight from the (Q, X) digits.
+%% The f style of %g, built straight from the (Q, X) digits. The
+%%   trailing zeros go from the fraction alone: a body with no point
+%%   keeps its integer's (123450, where a whole-body trim said 12345).
 'emo_g_fixed'/4 =
     fun (_q, _p, _x, _hash) ->
 	let <_s> = apply 'emo_zeropad'/2 (call 'erlang':'integer_to_binary'(_q), _p)
@@ -5559,12 +5539,16 @@ let rt_source =
 	in case _hash of
 	     <'true'> when 'true' -> _body
 	     <'false'> when 'true' ->
-		 let <_t> = call 'string':'trim'(_body, 'trailing', [48])
-		 in case call 'binary':'last'(_t) of
-		      <46> when 'true' ->
-			  call 'binary':'part'(_t, 0, call 'erlang':'-'(call 'erlang':'byte_size'(_t), 1))
-		      <_c> when 'true' -> _t
-		    end
+		 case call 'binary':'match'(_body, #{#<46>(8,1,'integer',['unsigned'|['big']])}#) of
+		   <'nomatch'> when 'true' -> _body
+		   <_at> when 'true' ->
+		       let <_t> = call 'string':'trim'(_body, 'trailing', [48])
+		       in case call 'binary':'last'(_t) of
+			    <46> when 'true' ->
+				call 'binary':'part'(_t, 0, call 'erlang':'-'(call 'erlang':'byte_size'(_t), 1))
+			    <_c> when 'true' -> _t
+			  end
+		 end
 	   end
 
 %% d.ddd…e±XX from a (Q, X) rendering with Frac fraction digits;

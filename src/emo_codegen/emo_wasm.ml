@@ -10503,176 +10503,194 @@ let rt_box () : W.func_type =
     fbody = [ W.Local_get 0; W.Struct_new t_vbox ];
   }
 
-(* The wasi mode's guest-side float formatter: the shape of the Node
-   host's floatStr/g6, wat level. -0 renders as "-0.0"; an integral value
-   under 1e16 as its digits + ".0" (the digits from the i64, never a
-   floating scale); everything else six significant digits — fixed form
-   between 1e-4 and 1e6, exponent form outside it, the exponent signed
-   and zero-padded to two. The rounding is a scaled half-up on the
-   double's own value, where the host walks the exact decimal expansion
-   and a tie at the sixth digit goes to even; the decimal exponent comes
-   from the binary exponent times log10(2), corrected against powers of
-   ten built by repeated multiplication. The body is built after the
-   pool's globals list has been snapshotted, so its constants ride raw
-   bytes (string_bytes_instrs), never the pool. Locals: 1 bits, 2 n, 3
-   ip, 4 digits, 5 neg, 6 p, 8 exp, 9 d, 10 k, 12 ax, 13 t, 14 p10 — 7
-   and 11 allocated but unused. *)
+(* The wasi mode's guest-side float formatter, wat level: the interpreter's
+   own rule. -0 renders as "-0.0"; an integral value under 1e16 as its
+   digits + ".0" (the digits from the i64, never a floating scale);
+   everything else six significant digits — fixed form while the decimal
+   exponent of the leading digit sits in [-4, 6), exponent form outside
+   it, the exponent signed and zero-padded to two, the trailing zeros
+   gone. The six digits are the first six of the value's exact decimal
+   expansion, taken in the linear memory — the mantissa times 5^pe, or
+   times 2^-pe from 2^53 up, carried in base 10^18 limbs and spelled
+   digit by digit — with a tie at the sixth digit to even: the walk
+   printf's %g takes, where a scaled double rounds its own way. The body
+   is built after the pool's globals list has been snapshotted, so its
+   constants ride raw bytes (string_bytes_instrs), never the pool.
+
+   Scratch, all between the wasi cells and the stream scratch: the limbs
+   at [limbs, digits), little-endian; the expansion's digits at [digits,
+   out), then the kept digits over them; the answer at [out,
+   wasi_scratch). Locals: 1 prod, 2 cy, 3 q, 4 top, 5 fac (i64); 6 neg,
+   7 p, 8 e11, 9 s, 10 x, 11 nl, 12 i, 13 cnt, 14 keep, 15 k, 16 nd,
+   17 dp, 18 c, 19 nz, 20 up, 21 len (i32); 22 ax (f64). *)
 let rt_float_str (env : env) : W.func_type =
-  let bits = 1 and nloc = 2 and iploc = 3 and digits = 4 in
-  let neg = 5 and p = 6 and exp = 8 and d = 9 and k = 10 in
-  let ax = 12 and t = 13 and p10 = 14 in
-  let buf = 0x1700 in
-  (* the decimal-string scratch — the wasi cells end at 0x1618 and the
-     stream scratch starts at 0x2000 *)
-  let log10_2 = 0.3010299956639812 in
+  let prod = 1 and cy = 2 and q = 3 and top = 4 and fac = 5 in
+  let neg = 6
+  and p = 7
+  and e11 = 8
+  and s = 9
+  and x = 10
+  and nl = 11
+  and i = 12 in
+  let cnt = 13 and keep = 14 and k = 15 and nd = 16 and dp = 17 and c = 18 in
+  let nz = 19 and up = 20 and len = 21 and ax = 22 in
+  (* the formatter's scratch: 48 limbs, then the digits, then the answer
+     — the wasi cells end at 0x1618 and the stream scratch starts at
+     0x2000 *)
+  let limbs = 0x1700 and digits = 0x1880 and out = 0x1C00 in
+  let base = 1000000000000000000L in
   let lg i = W.Local_get i and ls i = W.Local_set i in
   let i32 i = W.I32_const i and i64 x = W.I64_const x in
   let f64 x = W.F64_const x in
-  let put1 c = [ lg p; i32 c; W.I32_store8; lg p; i32 1; W.I32_add; ls p ] in
-  (* the decimal digits of the i64 in [src], written backward from [p];
-     on return [p] sits past the digits and [k] holds their count *)
-  let digits_of src =
-    [ lg src; ls digits; i32 0; ls k ]
-    @ [
-        W.Block
-          ( W.Void,
-            [
-              W.Loop
-                ( W.Void,
-                  [
-                    lg digits;
-                    i64 10L;
-                    W.I64_div_u;
-                    ls digits;
-                    lg k;
-                    i32 1;
-                    W.I32_add;
-                    ls k;
-                    lg digits;
-                    W.I64_eqz;
-                    W.Br_if 1;
-                    W.Br 0;
-                  ] );
-            ] );
-      ]
-    @ [ lg src; ls digits ]
-    @ [ lg p; lg k; W.I32_add; ls p; lg k; ls 11 ]
-    @ [
-        W.Block
-          ( W.Void,
-            [
-              W.Loop
-                ( W.Void,
-                  [
-                    lg k;
-                    W.I32_eqz;
-                    W.Br_if 1;
-                    lg p;
-                    i32 1;
-                    W.I32_sub;
-                    ls p;
-                    lg p;
-                    lg digits;
-                    i64 10L;
-                    W.I64_rem_u;
-                    W.I32_wrap_i64;
-                    i32 48;
-                    W.I32_add;
-                    W.I32_store8;
-                    lg digits;
-                    i64 10L;
-                    W.I64_div_u;
-                    ls digits;
-                    lg k;
-                    i32 1;
-                    W.I32_sub;
-                    ls k;
-                    W.Br 0;
-                  ] );
-            ] );
-      ]
-    @ [ lg p; lg 11; W.I32_add; ls p; lg 11; ls k ]
-  in
-  (* the trailing-zero strip: shrink while the last byte is '0', then
-     drop a trailing dot — the fraction always follows a dot, so the
-     integer digits survive *)
-  let strip =
+  (* [p] += [n] *)
+  let adv n = [ lg p; i32 n; W.I32_add; ls p ] in
+  let adv_k = [ lg p; lg k; W.I32_add; ls p ] in
+  (* the byte [c] at [p], which steps past it *)
+  let put1 c = [ lg p; i32 c; W.I32_store8 ] @ adv 1 in
+  (* the byte [src] builds at [p], which steps past it — the address
+     goes under the value: the store pops the value off the top first *)
+  let putv src = [ lg p ] @ src @ [ W.I32_store8 ] @ adv 1 in
+  (* [k] zeros at [p] *)
+  let zeros =
     [
       W.Block
         ( W.Void,
           [
             W.Loop
               ( W.Void,
+                [ lg k; W.I32_eqz; W.Br_if 1 ]
+                @ put1 48
+                @ [ lg k; i32 1; W.I32_sub; ls k; W.Br 0 ] );
+          ] );
+    ]
+  in
+  (* [k] bytes from the address [src] builds at [p] *)
+  let blit src =
+    [
+      i32 0;
+      ls i;
+      W.Block
+        ( W.Void,
+          [
+            W.Loop
+              ( W.Void,
+                [ lg i; lg k; W.I32_ge; W.Br_if 1; lg p; lg i; W.I32_add ]
+                @ src
+                @ [
+                    lg i;
+                    W.I32_add;
+                    W.I32_load8_u;
+                    W.I32_store8;
+                    lg i;
+                    i32 1;
+                    W.I32_add;
+                    ls i;
+                    W.Br 0;
+                  ] );
+          ] );
+    ]
+    @ adv_k
+  in
+  (* the i64 in [v] at the address [addr] builds — two i32 stores, the
+     instruction set carries no i64 store *)
+  let st64 v addr =
+    addr
+    @ [ lg v; W.I32_wrap_i64; W.I32_store ]
+    @ addr
+    @ [
+        i32 4;
+        W.I32_add;
+        lg v;
+        i64 32L;
+        W.I64_shr_u;
+        W.I32_wrap_i64;
+        W.I32_store;
+      ]
+  in
+  (* the address of limb [idx] *)
+  let limb idx = [ i32 limbs; lg idx; i32 3; W.I32_shl; W.I32_add ] in
+  (* [k] digits of [prod], the last one first, written backward from
+     [p + k]; [dp] holds the count across the loop — no caller of the
+     digit writers has a digit pointer live *)
+  let backward =
+    [
+      lg k;
+      ls dp;
+      W.Block
+        ( W.Void,
+          [
+            W.Loop
+              ( W.Void,
                 [
-                  i32 buf;
-                  lg p;
-                  W.I32_ge;
+                  lg k;
+                  W.I32_eqz;
                   W.Br_if 1;
                   lg p;
                   i32 1;
                   W.I32_sub;
-                  W.I32_load8_u;
+                  W.Local_tee p;
+                  lg prod;
+                  i64 10L;
+                  W.I64_rem_u;
+                  W.I32_wrap_i64;
                   i32 48;
-                  W.I32_ne;
-                  W.Br_if 1;
-                  lg p;
+                  W.I32_add;
+                  W.I32_store8;
+                  lg prod;
+                  i64 10L;
+                  W.I64_div_u;
+                  ls prod;
+                  lg k;
                   i32 1;
                   W.I32_sub;
-                  ls p;
+                  ls k;
                   W.Br 0;
                 ] );
           ] );
-      lg p;
-      i32 1;
-      W.I32_sub;
-      W.I32_load8_u;
-      i32 46;
-      W.I32_eq;
-      W.If (W.Void, [ lg p; i32 1; W.I32_sub; ls p ], []);
     ]
+    @ [ lg p; lg dp; W.I32_add; ls p; lg dp; ls k ]
   in
+  (* the decimal digits of the i64 in [src], forward at [p]: [k] counts
+     them and ends as their count, [p] ends past them *)
+  let digits_of src =
+    [ lg src; ls prod; i32 0; ls k ]
+    @ [
+        W.Block
+          ( W.Void,
+            [
+              W.Loop
+                ( W.Void,
+                  [
+                    lg prod;
+                    i64 10L;
+                    W.I64_div_u;
+                    ls prod;
+                    lg k;
+                    i32 1;
+                    W.I32_add;
+                    ls k;
+                    lg prod;
+                    W.I64_eqz;
+                    W.Br_if 1;
+                    W.Br 0;
+                  ] );
+            ] );
+      ]
+    @ (adv_k @ [ lg src; ls prod ])
+    @ backward
+  in
+  (* a limb's eighteen digits, zero-padded, forward at [p] — [prod] holds
+     the limb *)
+  let eighteen = [ i32 18; ls k ] @ adv_k @ backward in
   let answer =
     [
-      i32 buf; lg p; i32 buf; W.I32_sub; W.Call (rt "bytes_from_mem"); W.Return;
+      i32 out; lg p; i32 out; W.I32_sub; W.Call (rt "bytes_from_mem"); W.Return;
     ]
   in
   let minus_if = [ lg neg; W.If (W.Void, put1 45, []) ] in
-  (* the fixed form: decimals = 5 − exp, read off |v| directly *)
-  let fixed_decimals =
-    let rec chain = function
-      | [] -> [ i32 9 ]
-      | (th, dec) :: rest ->
-          [
-            lg ax;
-            f64 th;
-            W.F64_ge;
-            W.If (W.Result W.I32, [ i32 dec ], chain rest);
-          ]
-    in
-    [
-      lg ax;
-      f64 1e5;
-      W.F64_ge;
-      W.If
-        ( W.Result W.I32,
-          [ i32 0 ],
-          chain
-            [
-              (1e4, 1);
-              (1e3, 2);
-              (100.0, 3);
-              (10.0, 4);
-              (1.0, 5);
-              (0.1, 6);
-              (0.01, 7);
-              (0.001, 8);
-            ] );
-      ls d;
-    ]
-  in
   {
     W.ftype_idx = type_idx env (W.FuncT ([ W.F64 ], [ W.RefNull t_bytes ]));
-    flocals = [ (4, W.I64); (7, W.I32); (3, W.F64) ];
+    flocals = [ (5, W.I64); (16, W.I32); (1, W.F64) ];
     fbody =
       (* NaN: v != v — the interpreter's own spelling *)
       [
@@ -10683,31 +10701,38 @@ let rt_float_str (env : env) : W.func_type =
         W.If (W.Void, string_bytes_instrs "nan" @ [ W.Return ], []);
       ]
       @ [
+          (* -0 has the one bit pattern; [prod] then carries |v| — the
+             sign bit comes off first *)
           lg 0;
           W.I64_reinterpret_f64;
-          ls bits;
-          lg bits;
+          ls prod;
+          lg prod;
           i64 0x8000000000000000L;
           W.I64_eq;
           W.If (W.Void, string_bytes_instrs "-0.0" @ [ W.Return ], []);
-          lg 0;
-          W.I64_reinterpret_f64;
-          i64 0x7FFFFFFFFFFFFFFFL;
-          W.I64_and;
-          W.F64_reinterpret_i64;
-          ls ax;
-          lg bits;
+          lg prod;
           i64 63L;
           W.I64_shr_u;
           W.I32_wrap_i64;
           ls neg;
+          lg prod;
+          i64 0x7FFFFFFFFFFFFFFFL;
+          W.I64_and;
+          ls prod;
+          lg prod;
+          W.F64_reinterpret_i64;
+          ls ax;
         ]
       @ [
-          (* infinity: |v| at the max finite double — the exponent walk
-             below would chase the 0x7FF biased exponent forever *)
-          lg ax;
-          f64 1.7976931348623157e308;
-          W.F64_ge;
+          (* infinity: the biased exponent field all ones — a compare
+             against the max finite double would catch that double too *)
+          lg prod;
+          i64 52L;
+          W.I64_shr_u;
+          i64 0x7FFL;
+          W.I64_and;
+          i64 0x7FFL;
+          W.I64_eq;
           W.If
             ( W.Void,
               [
@@ -10730,35 +10755,171 @@ let rt_float_str (env : env) : W.func_type =
           W.I32_and;
           W.If
             ( W.Void,
-              [ lg ax; W.I64_trunc_f64_s; ls nloc; i32 buf; ls p ]
-              @ minus_if @ digits_of nloc @ put1 46 @ put1 48 @ answer,
+              [ lg ax; W.I64_trunc_f64_s; ls top; i32 out; ls p ]
+              @ minus_if @ digits_of top @ put1 46 @ put1 48 @ answer,
               [] );
         ]
       @ [
-          (* the decimal exponent: the binary exponent times log10(2),
-             corrected against powers of ten built by repeated
-             multiplication *)
-          lg bits;
-          i64 0x7FF0000000000000L;
-          W.I64_and;
+          (* the mantissa and its binary scale — value = top / 2^s; a
+             subnormal rides the fraction alone at scale 1074 *)
+          lg prod;
           i64 52L;
           W.I64_shr_u;
+          i64 0x7FFL;
+          W.I64_and;
           W.I32_wrap_i64;
-          i32 1023;
+          ls e11;
+          lg prod;
+          i64 0xFFFFFFFFFFFFFL;
+          W.I64_and;
+          ls prod;
+          lg e11;
+          W.I32_eqz;
+          W.If
+            ( W.Void,
+              [ lg prod; ls top; i32 1074; ls s ],
+              [
+                lg prod;
+                i64 0x10000000000000L;
+                W.I64_or;
+                ls top;
+                i32 1075;
+                lg e11;
+                W.I32_sub;
+                ls s;
+              ] );
+          i32 1;
+          ls nl;
+        ]
+      @ st64 top [ i32 limbs ]
+      @ [
+          (* a positive scale multiplies by fives, and the point sits s
+             digits in; a negative one — from 2^53 up — multiplies by
+             twos and the value is whole *)
+          lg s;
+          i32 0;
+          W.I32_ge;
+          W.If
+            ( W.Void,
+              [ i64 5L; ls fac; lg s; ls cnt ],
+              [ i64 2L; ls fac; i32 0; lg s; W.I32_sub; ls cnt ] );
+          (* top × fac, cnt times: limb by limb, the last carry growing N *)
+          W.Block
+            ( W.Void,
+              [
+                W.Loop
+                  ( W.Void,
+                    [ lg cnt; W.I32_eqz; W.Br_if 1; i64 0L; ls cy; i32 0; ls i ]
+                    @ [
+                        W.Block
+                          ( W.Void,
+                            [
+                              W.Loop
+                                ( W.Void,
+                                  [ lg i; lg nl; W.I32_ge; W.Br_if 1 ]
+                                  @ limb i
+                                  @ [
+                                      W.I64_load;
+                                      lg fac;
+                                      W.I64_mul;
+                                      lg cy;
+                                      W.I64_add;
+                                      ls prod;
+                                      lg prod;
+                                      i64 base;
+                                      W.I64_div_u;
+                                      ls cy;
+                                      lg prod;
+                                      i64 base;
+                                      W.I64_rem_u;
+                                      ls prod;
+                                    ]
+                                  @ st64 prod (limb i)
+                                  @ [ lg i; i32 1; W.I32_add; ls i; W.Br 0 ] );
+                            ] );
+                      ]
+                    @ [
+                        W.Block
+                          ( W.Void,
+                            [
+                              W.Loop
+                                ( W.Void,
+                                  [
+                                    lg cy;
+                                    W.I64_eqz;
+                                    W.Br_if 1;
+                                    lg cy;
+                                    i64 base;
+                                    W.I64_rem_u;
+                                    ls prod;
+                                  ]
+                                  @ st64 prod (limb nl)
+                                  @ [
+                                      lg cy;
+                                      i64 base;
+                                      W.I64_div_u;
+                                      ls cy;
+                                      lg nl;
+                                      i32 1;
+                                      W.I32_add;
+                                      ls nl;
+                                      W.Br 0;
+                                    ] );
+                            ] );
+                      ]
+                    @ [ lg cnt; i32 1; W.I32_sub; ls cnt; W.Br 0 ] );
+              ] );
+        ]
+      @ [
+          (* the digits, most significant first: the top limb bare, every
+             one under it eighteen *)
+          i32 digits;
+          ls p;
+        ]
+      @ (limb nl @ [ i32 (-8); W.I32_add; W.I64_load; ls top ])
+      @ digits_of top
+      @ [
+          lg nl;
+          i32 2;
           W.I32_sub;
-          ls exp;
-          lg exp;
-          W.I64_extend_i32_s;
-          W.F64_convert_i64_s;
-          f64 log10_2;
-          W.F64_mul;
-          W.F64_floor;
-          W.I64_trunc_f64_s;
-          W.I32_wrap_i64;
-          ls exp;
-          f64 1.0;
-          ls p10;
-          lg exp;
+          ls i;
+          W.Block
+            ( W.Void,
+              [
+                W.Loop
+                  ( W.Void,
+                    [ lg i; i32 0; W.I32_lt_s; W.Br_if 1 ]
+                    @ limb i
+                    @ [ W.I64_load; ls prod ]
+                    @ eighteen
+                    @ [ lg i; i32 1; W.I32_sub; ls i; W.Br 0 ] );
+              ] );
+          (* x is the decimal exponent of the leading digit: a negative
+             scale leaves the value whole *)
+          lg s;
+          i32 0;
+          W.I32_ge;
+          W.If (W.Void, [], [ i32 0; ls s ]);
+          lg p;
+          i32 digits;
+          W.I32_sub;
+          ls len;
+          lg len;
+          i32 1;
+          W.I32_sub;
+          lg s;
+          W.I32_sub;
+          ls x;
+          (* the first nd digits as one integer *)
+          lg len;
+          i32 6;
+          W.I32_lt_s;
+          W.If (W.Void, [ lg len; ls nd ], [ i32 6; ls nd ]);
+          i64 0L;
+          ls q;
+          i32 digits;
+          ls dp;
+          lg nd;
           ls k;
           W.Block
             ( W.Void,
@@ -10766,213 +10927,187 @@ let rt_float_str (env : env) : W.func_type =
                 W.Loop
                   ( W.Void,
                     [
-                      i32 0;
                       lg k;
-                      W.I32_ge;
+                      W.I32_eqz;
                       W.Br_if 1;
-                      lg p10;
-                      f64 10.0;
-                      W.F64_mul;
-                      ls p10;
+                      lg q;
+                      i64 10L;
+                      W.I64_mul;
+                      ls q;
+                      lg dp;
+                      W.I32_load8_u;
+                      i32 48;
+                      W.I32_sub;
+                      W.I64_extend_i32_s;
+                      lg q;
+                      W.I64_add;
+                      ls q;
+                      lg dp;
+                      i32 1;
+                      W.I32_add;
+                      ls dp;
                       lg k;
                       i32 1;
                       W.I32_sub;
                       ls k;
-                      W.Br 0;
-                    ] );
-              ] );
-          W.Block
-            ( W.Void,
-              [
-                W.Loop
-                  ( W.Void,
-                    [
-                      lg k;
-                      i32 0;
-                      W.I32_ge;
-                      W.Br_if 1;
-                      lg p10;
-                      f64 10.0;
-                      W.F64_div;
-                      ls p10;
-                      lg k;
-                      i32 1;
-                      W.I32_add;
-                      ls k;
-                      W.Br 0;
-                    ] );
-              ] );
-          W.Block
-            ( W.Void,
-              [
-                W.Loop
-                  ( W.Void,
-                    [
-                      lg ax;
-                      lg p10;
-                      f64 10.0;
-                      W.F64_mul;
-                      W.F64_lt;
-                      W.Br_if 1;
-                      lg p10;
-                      f64 10.0;
-                      W.F64_mul;
-                      ls p10;
-                      lg exp;
-                      i32 1;
-                      W.I32_add;
-                      ls exp;
-                      W.Br 0;
-                    ] );
-              ] );
-          W.Block
-            ( W.Void,
-              [
-                W.Loop
-                  ( W.Void,
-                    [
-                      i32 (-324);
-                      lg exp;
-                      W.I32_ge;
-                      W.Br_if 1;
-                      lg ax;
-                      lg p10;
-                      W.F64_ge;
-                      W.Br_if 1;
-                      lg p10;
-                      f64 10.0;
-                      W.F64_div;
-                      ls p10;
-                      lg exp;
-                      i32 1;
-                      W.I32_sub;
-                      ls exp;
                       W.Br 0;
                     ] );
               ] );
         ]
       @ [
-          lg exp;
+          (* the seventh digit rounds the sixth: above five up, on five
+             up when a digit follows or q is odd; 999999 carries to ten *)
+          lg len;
+          i32 7;
+          W.I32_ge;
+          W.If
+            ( W.Void,
+              [
+                i32 (digits + 6);
+                W.I32_load8_u;
+                ls c;
+                i32 0;
+                ls nz;
+                i32 (digits + 7);
+                ls dp;
+                W.Block
+                  ( W.Void,
+                    [
+                      W.Loop
+                        ( W.Void,
+                          [
+                            lg dp;
+                            lg p;
+                            W.I32_ge;
+                            W.Br_if 1;
+                            lg dp;
+                            W.I32_load8_u;
+                            i32 48;
+                            W.I32_ne;
+                            W.If (W.Void, [ i32 1; ls nz ], []);
+                            lg dp;
+                            i32 1;
+                            W.I32_add;
+                            ls dp;
+                            W.Br 0;
+                          ] );
+                    ] );
+                i32 0;
+                ls up;
+                lg c;
+                i32 53;
+                W.I32_gt;
+                W.If
+                  ( W.Void,
+                    [ i32 1; ls up ],
+                    [
+                      lg c;
+                      i32 53;
+                      W.I32_eq;
+                      W.If
+                        ( W.Void,
+                          [
+                            lg nz;
+                            lg q;
+                            i64 1L;
+                            W.I64_and;
+                            i64 1L;
+                            W.I64_eq;
+                            W.I32_or;
+                            W.If (W.Void, [ i32 1; ls up ], []);
+                          ],
+                          [] );
+                    ] );
+                lg up;
+                W.If
+                  ( W.Void,
+                    [
+                      lg q;
+                      i64 1L;
+                      W.I64_add;
+                      ls q;
+                      lg q;
+                      i64 1000000L;
+                      W.I64_eq;
+                      W.If
+                        ( W.Void,
+                          [ i64 100000L; ls q; lg x; i32 1; W.I32_add; ls x ],
+                          [] );
+                    ],
+                    [] );
+              ],
+              [] );
+        ]
+      @ [
+          (* the kept digits overwrite the expansion's head; the zeros go
+             from their tail, one digit at the least *)
+          i32 digits;
+          ls p;
+        ]
+      @ digits_of q
+      @ [
+          lg nd;
+          ls keep;
+          W.Block
+            ( W.Void,
+              [
+                W.Loop
+                  ( W.Void,
+                    [
+                      i32 1;
+                      lg keep;
+                      W.I32_lt_s;
+                      W.I32_eqz;
+                      W.Br_if 1;
+                      i32 (digits - 1);
+                      lg keep;
+                      W.I32_add;
+                      W.I32_load8_u;
+                      i32 48;
+                      W.I32_ne;
+                      W.Br_if 1;
+                      lg keep;
+                      i32 1;
+                      W.I32_sub;
+                      ls keep;
+                      W.Br 0;
+                    ] );
+              ] );
+        ]
+      @ [ i32 out; ls p ]
+      @ minus_if
+      @ [
+          lg x;
           i32 (-4);
           W.I32_lt_s;
-          lg exp;
+          lg x;
           i32 6;
           W.I32_ge;
           W.I32_or;
           W.If
             ( W.Void,
-              (* the exponent form: the mantissa rounded to five
-                 decimals, the carry to ten riding the double division
-                 the host's own code takes *)
-              [
-                lg 0;
-                lg p10;
-                W.F64_div;
-                W.I64_reinterpret_f64;
-                i64 0x7FFFFFFFFFFFFFFFL;
-                W.I64_and;
-                W.F64_reinterpret_i64;
-                ls t;
-                lg t;
-                f64 1e5;
-                W.F64_mul;
-                f64 0.5;
-                W.F64_add;
-                W.F64_floor;
-                W.I64_trunc_f64_s;
-                ls nloc;
-                lg nloc;
-                i64 1000000L;
-                W.I64_ge_s;
-                W.If
-                  ( W.Void,
-                    [
-                      lg nloc;
-                      W.F64_convert_i64_s;
-                      f64 1e5;
-                      W.F64_div;
-                      f64 10.0;
-                      W.F64_div;
-                      ls t;
-                      lg t;
-                      f64 1e5;
-                      W.F64_mul;
-                      f64 0.5;
-                      W.F64_add;
-                      W.F64_floor;
-                      W.I64_trunc_f64_s;
-                      ls nloc;
-                      lg exp;
-                      i32 1;
-                      W.I32_add;
-                      ls exp;
-                    ],
-                    [] );
-                i32 buf;
-                ls p;
-              ]
-              @ minus_if
+              (* the exponent form: the leading digit, the fraction the
+                 kept digits hold, the exponent signed and zero-padded to
+                 two *)
+              putv [ i32 digits; W.I32_load8_u ]
               @ [
-                  lg p;
-                  lg nloc;
-                  i64 100000L;
-                  W.I64_div_u;
-                  W.I32_wrap_i64;
-                  i32 48;
-                  W.I32_add;
-                  W.I32_store8;
-                  lg p;
                   i32 1;
-                  W.I32_add;
-                  ls p;
-                ]
-              @ put1 46
-              @ [ lg nloc; i64 100000L; W.I64_rem_u; ls digits; i32 5; ls k ]
-              @ [
-                  W.Block
+                  lg keep;
+                  W.I32_lt_s;
+                  W.If
                     ( W.Void,
-                      [
-                        W.Loop
-                          ( W.Void,
-                            [
-                              lg k;
-                              W.I32_eqz;
-                              W.Br_if 1;
-                              lg p;
-                              lg k;
-                              i32 1;
-                              W.I32_sub;
-                              W.I32_add;
-                              lg digits;
-                              i64 10L;
-                              W.I64_rem_u;
-                              W.I32_wrap_i64;
-                              i32 48;
-                              W.I32_add;
-                              W.I32_store8;
-                              lg digits;
-                              i64 10L;
-                              W.I64_div_u;
-                              ls digits;
-                              lg k;
-                              i32 1;
-                              W.I32_sub;
-                              ls k;
-                              W.Br 0;
-                            ] );
-                      ] );
-                  lg p;
-                  i32 5;
-                  W.I32_add;
-                  ls p;
+                      put1 46
+                      @ [ lg keep; i32 1; W.I32_sub; ls k ]
+                      @ blit [ i32 (digits + 1) ],
+                      [] );
                 ]
-              @ strip @ put1 101
+              @ put1 101
               @ [
-                  lg exp;
+                  lg x;
                   i32 0;
                   W.I32_ge;
                   W.If (W.Void, put1 43, put1 45);
-                  lg exp;
+                  lg x;
                   ls k;
                   lg k;
                   i32 0;
@@ -10982,152 +11117,65 @@ let rt_float_str (env : env) : W.func_type =
                   i32 10;
                   W.I32_lt_s;
                   W.If (W.Void, put1 48, []);
-                  (* the digit count after the pad: 1, 2, or 3 *)
+                  (* three digits at most: the hundreds when they are
+                     there — after them the tens print even at zero —
+                     then the last always; [up] remembers the hundreds *)
+                  i32 0;
+                  ls up;
                   lg k;
                   i32 100;
                   W.I32_ge;
                   W.If
-                    ( W.Result W.I32,
-                      [ i32 3 ],
-                      [
-                        lg k;
-                        i32 10;
-                        W.I32_ge;
-                        W.If (W.Result W.I32, [ i32 2 ], [ i32 1 ]);
-                      ] );
-                  ls 11;
-                  lg p;
-                  lg 11;
-                  W.I32_add;
-                  ls p;
-                  W.Block
                     ( W.Void,
-                      [
-                        W.Loop
-                          ( W.Void,
-                            [
-                              lg k;
-                              W.I32_eqz;
-                              W.Br_if 1;
-                              lg p;
-                              i32 1;
-                              W.I32_sub;
-                              ls p;
-                              lg p;
-                              lg k;
-                              i32 10;
-                              W.I32_rem_s;
-                              i32 48;
-                              W.I32_add;
-                              W.I32_store8;
-                              lg k;
-                              i32 10;
-                              W.I32_div_s;
-                              ls k;
-                              W.Br 0;
-                            ] );
-                      ] );
-                  lg p;
-                  lg 11;
-                  W.I32_add;
-                  ls p;
+                      putv [ lg k; i32 100; W.I32_div_s; i32 48; W.I32_add ]
+                      @ [ i32 1; ls up; lg k; i32 100; W.I32_rem_s; ls k ],
+                      [] );
+                  lg up;
+                  lg k;
+                  i32 10;
+                  W.I32_ge;
+                  W.I32_or;
+                  W.If
+                    ( W.Void,
+                      putv [ lg k; i32 10; W.I32_div_s; i32 48; W.I32_add ]
+                      @ [ lg k; i32 10; W.I32_rem_s; ls k ],
+                      [] );
                 ]
+              @ putv [ lg k; i32 48; W.I32_add ]
               @ answer,
-              (* the fixed arm *)
-              fixed_decimals
-              @ [
-                  i64 1L;
-                  ls iploc;
-                  i32 0;
-                  ls k;
-                  W.Block
-                    ( W.Void,
-                      [
-                        W.Loop
+              (* the fixed form: from one, x + 1 integer digits and the
+                 fraction the kept digits still hold; under one, zeros to
+                 the leading digit *)
+              [
+                lg x;
+                i32 0;
+                W.I32_ge;
+                W.If
+                  ( W.Void,
+                    [ lg x; i32 1; W.I32_add; ls k ]
+                    @ blit [ i32 digits ]
+                    @ [
+                        i32 1;
+                        lg keep;
+                        lg x;
+                        W.I32_sub;
+                        W.I32_lt_s;
+                        W.If
                           ( W.Void,
-                            [
-                              lg k;
-                              lg d;
-                              W.I32_ge;
-                              W.Br_if 1;
-                              lg iploc;
-                              i64 10L;
-                              W.I64_mul;
-                              ls iploc;
-                              lg k;
-                              i32 1;
-                              W.I32_add;
-                              ls k;
-                              W.Br 0;
-                            ] );
-                      ] );
-                  lg ax;
-                  lg iploc;
-                  W.F64_convert_i64_s;
-                  W.F64_mul;
-                  f64 0.5;
-                  W.F64_add;
-                  W.F64_floor;
-                  W.I64_trunc_f64_s;
-                  ls nloc;
-                  lg nloc;
-                  ls digits;
-                  lg digits;
-                  lg iploc;
-                  W.I64_rem_u;
-                  ls nloc;
-                  lg digits;
-                  lg iploc;
-                  W.I64_div_u;
-                  ls iploc;
-                  i32 buf;
-                  ls p;
-                ]
-              @ minus_if @ digits_of iploc @ put1 46
-              @ [
-                  i32 0;
-                  ls k;
-                  W.Block
-                    ( W.Void,
-                      [
-                        W.Loop
-                          ( W.Void,
-                            [
-                              lg k;
-                              lg d;
-                              W.I32_ge;
-                              W.Br_if 1;
-                              lg p;
-                              lg d;
-                              lg k;
-                              W.I32_sub;
-                              i32 1;
-                              W.I32_sub;
-                              W.I32_add;
-                              lg nloc;
-                              i64 10L;
-                              W.I64_rem_u;
-                              W.I32_wrap_i64;
-                              i32 48;
-                              W.I32_add;
-                              W.I32_store8;
-                              lg nloc;
-                              i64 10L;
-                              W.I64_div_u;
-                              ls nloc;
-                              lg k;
-                              i32 1;
-                              W.I32_add;
-                              ls k;
-                              W.Br 0;
-                            ] );
-                      ] );
-                  lg p;
-                  lg d;
-                  W.I32_add;
-                  ls p;
-                ]
-              @ strip @ answer );
+                            put1 46
+                            @ [
+                                lg keep; lg x; W.I32_sub; i32 1; W.I32_sub; ls k;
+                              ]
+                            @ blit [ i32 (digits + 1); lg x; W.I32_add ],
+                            [] );
+                      ],
+                    put1 48 @ put1 46
+                    @ [ i32 0; lg x; W.I32_sub; i32 1; W.I32_sub; ls k ]
+                    @ zeros
+                    @ [ lg keep; ls k ]
+                    @ blit [ i32 digits ] );
+              ]
+              @ answer );
         ]
       (* every path above returns, but the function-level end still owes
          the result type — the unreachable door satisfies it *)
