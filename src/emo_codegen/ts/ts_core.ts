@@ -443,31 +443,86 @@ function isI64(x: any): boolean {
   return typeof x === "bigint";
 }
 
-// OCaml's %g: six significant digits, exponent form below 1e-4 or at
-// 1e6 and above, exponent spelled with a sign and two digits.
+// The exact decimal value of a finite non-zero double, num / 10^scale:
+// a subnormal is frac × 5^1074 over 10^1074, a normal one sig × 2^e.
+const f64view = new Float64Array(1);
+const u64view = new BigUint64Array(f64view.buffer);
+
+function fiveTo(n: number): bigint {
+  let r = 1n;
+  let b = 5n;
+  while (n > 1) {
+    if (n & 1) r *= b;
+    n >>= 1;
+    b *= b;
+  }
+  return r * b;
+}
+
+function decimalOf(x: number): [bigint, number] {
+  f64view[0] = x;
+  const bits = u64view[0];
+  const biased = Number((bits >> 52n) & 0x7ffn);
+  const frac = bits & ((1n << 52n) - 1n);
+  if (biased === 0) return [frac * fiveTo(1074), 1074];
+  const sig = frac | (1n << 52n);
+  const e = biased - 1075;
+  if (e >= 0) return [sig << BigInt(e), 0];
+  return [sig * fiveTo(-e), -e];
+}
+
+// OCaml's %g — the rule the interpreter's `emo_to_string` follows, and
+// the same one the wasm host's `g6` implements: six significant
+// digits, exponent form when the rounded value's exponent is below -4
+// or at 6 and above, exponent spelled with a sign and two digits. It
+// walks the exact decimal expansion: `toFixed` rounds a tie at the
+// sixth digit away from zero (789200.5 as 789201, where the
+// interpreter spells 789200) and judging the form before rounding
+// spells 999999.5 as 1000000, where the interpreter spells 1e+06.
 function g6(x: number): string {
   if (Number.isNaN(x)) return "nan";
   if (x === Infinity) return "inf";
   if (x === -Infinity) return "-inf";
-  if (x === 0) return Object.is(x, -0) ? "-0" : "0";
-  const exp = Math.floor(Math.log10(Math.abs(x)));
-  if (exp < -4 || exp >= 6) {
-    let r = Number((x / Math.pow(10, exp)).toFixed(5));
-    let e = exp;
-    if (Math.abs(r) >= 10) {
-      r = Number((r / 10).toFixed(5));
-      e += 1;
-    }
-    let ms = r.toFixed(5);
-    if (ms.includes(".")) ms = ms.replace(/0+$/, "").replace(/\.$/, "");
-    return (
-      ms + "e" + (e < 0 ? "-" : "+") + String(Math.abs(e)).padStart(2, "0")
-    );
+  const negative = Object.is(x, -0) || x < 0;
+  const a = Math.abs(x);
+  if (a === 0) return negative ? "-0" : "0";
+  const [n, scale] = decimalOf(a);
+  const dropped = n.toString().length - 6;
+  let q: bigint;
+  if (dropped <= 0) {
+    q = n * 10n ** BigInt(-dropped);
+  } else {
+    const d = 10n ** BigInt(dropped);
+    const r = n % d;
+    q = n / d;
+    const half = d / 2n;
+    if (r > half || (r === half && (q & 1n) === 1n)) q += 1n;
   }
-  const decimals = Math.max(0, 5 - exp);
-  let s = x.toFixed(decimals);
-  if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, "");
-  return s;
+  // q × 10^unit is the rounded value; e is its leading digit's power.
+  const kept = q.toString();
+  const unit = dropped - scale;
+  const e = kept.length - 1 + unit;
+  let out: string;
+  if (e >= -4 && e < 6) {
+    if (e >= 0) {
+      out =
+        kept.length <= e + 1
+          ? kept + "0".repeat(e + 1 - kept.length)
+          : kept.slice(0, e + 1) + "." + kept.slice(e + 1);
+    } else {
+      out = "0." + "0".repeat(-e - 1) + kept;
+    }
+    if (out.includes(".")) out = out.replace(/0+$/, "").replace(/\.$/, "");
+  } else {
+    const rest = kept.slice(1).replace(/0+$/, "");
+    out =
+      kept[0] +
+      (rest ? "." + rest : "") +
+      "e" +
+      (e < 0 ? "-" : "+") +
+      String(Math.abs(e)).padStart(2, "0");
+  }
+  return (negative ? "-" : "") + out;
 }
 
 function floatStr(f: number): string {
