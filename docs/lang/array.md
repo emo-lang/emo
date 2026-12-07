@@ -123,7 +123,15 @@ const xs = [1, 2]
 xs[0] = "one"    // error[E4004]: cannot assign String into an Int64 element
 ```
 
-A mixed literal, `[1, "two"]`, leaves the element type open and its slots unchecked. The type may be declared on the binding — `const xs Array[Int64] = []` — or on a parameter, `def total(xs Array[Int64]) Int64`.
+A literal's elements share one type: the first of their types that every element conforms to, so `[3, 1, 4]` is an `Array[Int64]`, and an interface-typed element settles a literal of its instances whichever place it takes. Elements that can share no type are refused at the check — two scalars of different types, a scalar beside an instance, two classes with no interface in common:
+
+```emo no-run id=array-mixed
+const mixed = [1, "two"]    // error[E4004]: an array's elements must share one type: the 2nd is String, the 1st is Int64
+```
+
+A value whose type the checker does not know shares a type with anything, and so do two instances whose classes conform to one interface. `printf`'s data array is the one array whose elements may differ: the format string types its slots. A fixed group of values of different kinds is a tuple.
+
+A literal whose element type stays open — `[]`, or one holding values the checker cannot type — leaves its slots unchecked, and where a type is declared for it, every element is read against the declared element type as well. The type may be declared on the binding — `const xs Array[Int64] = []` — on a parameter, `def total(xs Array[Int64]) Int64`, or on a return type.
 
 ## Equality
 

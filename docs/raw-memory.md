@@ -115,6 +115,10 @@ nothing runs concurrently; a peek no-op would have to invent a value —
 a silent fallback. Refusing is the honest row, and the rare hosted case
 that truly needs raw C has `foreign def` already.
 
+The names are the language's on every target, admitted or not: no def of
+a program takes one — not a method, a `const`, or a `var` either. The
+checker answers E4023 at the declaration (docs/reserved_words.md).
+
 The dual-run harness (EmoOS T3.8) is unaffected by construction:
 devices sit behind structural interfaces, the fake devices implement
 those interfaces under the hosted interpreter, and interpreter-run code

@@ -123,7 +123,15 @@ const xs = [1, 2]
 xs[0] = "one"    // error[E4004]: cannot assign String into an Int64 element
 ```
 
-混合字面量 `[1, "two"]` 让元素类型保持开放，其槽位不受检查。类型可以声明在绑定上——`const xs Array[Int64] = []`——或参数上，`def total(xs Array[Int64]) Int64`。
+字面量的元素共享一个类型：取元素类型中第一个所有元素都 conform 的那个，所以 `[3, 1, 4]` 是 `Array[Int64]`；接口类型的元素无论写在哪个位置，都能定下它那些实例的字面量。没有共同类型的元素在检查时被拒绝——两个类型不同的标量、标量与实例并列、没有共同接口的两个类：
+
+```emo no-run id=array-mixed
+const mixed = [1, "two"]    // error[E4004]: an array's elements must share one type: the 2nd is String, the 1st is Int64
+```
+
+检查器不知道类型的值与任何东西都共享类型，两个类 conform 同一个接口的实例也是。`printf` 的 data 数组是唯一元素可以不同的数组：格式串给它的槽位定型。不同类型的一组固定值是元组。
+
+元素类型保持开放的字面量——`[]`，或装着检查器无法定型的值的字面量——其槽位不受检查；凡有为它声明类型的地方，每个元素还会对照声明的元素类型读一遍。类型可以声明在绑定上——`const xs Array[Int64] = []`——参数上，`def total(xs Array[Int64]) Int64`，或返回类型上。
 
 ## 相等
 

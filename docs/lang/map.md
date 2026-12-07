@@ -137,6 +137,20 @@ const ages = { "alice": 30 }
 ages.set("bob", "twenty")    // error[E4004]: `set` expects Int64, got String
 ```
 
+A map is not held to one value type. A literal whose values differ is a map of any values, and nothing read from it or set into it is checked:
+
+```emo run id=map-unlike-values
+const entry = { "name": "alice", "age": 30, "admin": true }
+entry.set("note", "pending")
+println(entry.get("name"))
+println(entry.get("age") + 1)
+```
+
+```output
+alice
+31
+```
+
 A map built empty takes its types from a declaration — the binding's, `const ages Map[String, Int64] = Map.new()`, or a parameter's:
 
 ```emo run id=map-param

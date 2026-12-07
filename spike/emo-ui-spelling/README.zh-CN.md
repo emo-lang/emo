@@ -52,13 +52,15 @@ UI 屏幕用 A 写法写出来，让行数去决定。
 2. **不存在 `List` → `Array` 的转换。** `grep to_array src/` 是空的，所以组合注记
    里写的选项 B 根本编译不过，那个转换得手写 —— 而手写就落在 `append` 之上，
    也就是仍然是二次的。`ui.emo:279` 写了它;`measure.emo` 给它算了价。
-3. **混合类型的子节点字面量不被检查。** 同质的会被检查：
-   `spine.column(["not a node"])` 是 `E4004: argument 'children' expects
+3. **混合类型的子节点字面量曾不被检查 —— 2026-12-06 关闭。** 同质的一直会被
+   检查：`spine.column(["not a node"])` 是 `E4004: argument 'children' expects
    Array[spine.Node], got Array[String]`。但
-   `spine.column([spine.text("ok"), "not a node"])` 被接受，因为该字面量
-   退化成 `Array[Unknown]`，而 `Unknown` 对一切都 conform。A 的「构造时检查
+   `spine.column([spine.text("ok"), "not a node"])` 曾被接受，因为该字面量
+   退化成 `Array[Unknown]`，而 `Unknown` 对一切都 conform;A 的「构造时检查
    props」(`docs/emo-ui.md:274`)只在这个洞之前成立，而这个洞正是 Block 惯用法
-   藏身其中的同一个洞。
+   藏身其中的同一个洞。数组字面量现在只认一个元素类型，所以同一行是
+   `E4004: an array's elements must share one type: the 2nd is String, the
+   1st is spine.Node`。
 
 ## 两个屏幕
 
@@ -229,22 +231,25 @@ B      field column, length   = 3
 `String`:
 
 - `mismatch/homogeneous.emo` —— `spine.column(["not a node"])`。**被诊断**，
-  E4004，而且它是这个包里唯一一条诊断。
+  E4004，按整个实参报。
 - `mismatch/mixed.emo` —— `spine.column([spine.text("ok"), "not a node"])`。
-  **不被诊断**，自己一行都不画。
+  **自 2026-12-06 起被诊断**，报在字面量上：`E4004: an array's elements must
+  share one type: the 2nd is String, the 1st is spine.Node`。本 spike 运行时
+  它一行都不画。
 
-注意 E4004 的消息说了什么：它点出参数名 `children`，把 `Array[String]` 拿去和
-`Array[spine.Node]` 比。这是检查恰好按设计工作，而它之所以可用，*只*因为那个
-子节点槽位有一个声明好的数组类型可比。混合情形里击败它的机制就是发现 3 里
+注意第一个文件上 E4004 的消息说了什么：它点出参数名 `children`，把 `Array[String]`
+拿去和 `Array[spine.Node]` 比。这是检查恰好按设计工作，而它之所以可用，*只*因为
+那个子节点槽位有一个声明好的数组类型可比。混合情形里击败它的机制就是发现 3 里
 那个：混合字面量推断为 `Array[Unknown]`，`conforms` 递归进元素类型，而 `Unknown`
 对 `Node` conform。所以 A 写法对一个*全错*的字面量关上了 props 检查的洞，
-对一个*部分错*的字面量仍然开着 —— 而后者是更可能犯的错，也是更贵的错，
+对一个*部分错*的字面量留着口子 —— 而后者是更可能犯的错，也是更贵的错，
 因为那个对的元素让树看起来是对的。
 
-任何树字面量至少要同样好地保住这个承诺，最好更好：既然字面量知道那个子节点槽位
-的声明类型，它正是那个*能*把每个元素拿去对 `Node` 检查、而不是对刚推断出来的
-数组元素类型检查的构造。这对 C 或 D 是支持而非反对的论据 —— 但它是对检查器
-漏洞的修复，而修检查器比让文法可感知标记小得多。
+任何树字面量至少要同样好地保住这个承诺：既然字面量知道那个子节点槽位的
+声明类型，它正是那个*能*把每个元素拿去对 `Node` 检查、而不是对刚推断出来的
+数组元素类型检查的构造。检查器现在就是这样读数组字面量的 —— 凡有声明类型的地方
+逐元素对照，没有共同类型的元素直接拒绝 —— 这对 C 或 D 是支持而非反对的论据。
+它当时是对检查器漏洞的修复，而修检查器比让文法可感知标记小得多。
 
 ### 目标矩阵
 
@@ -256,14 +261,15 @@ B      field column, length   = 3
 | `typescript` | 能构建 |
 | `ocaml` | 能构建 |
 | `c` | 能构建 |
-| `wasm` | 整包失败(仅因 Map);去掉 `measure.emo` 后能构建 |
-| `beam` | 整包失败(仅因 Map);去掉 `measure.emo` 后能构建 |
+| `wasm` | 能构建 |
+| `beam` | 能构建 |
 
 其中两个是内核自己的锅，一个是 spike 专属文件的锅，本 spike 运行期间三者都
 **没有修** —— 本 spike 不改 `src/` 下任何东西。两个 codegen 缺陷在之后被修掉
 (2026-10-15，并入 T48.1)：每次修复都把它的夹具留在原地，作为钉住修复的回归，
 `check.sh` 现在既断言能构建、也断言在那个曾经拒绝的目标上能*跑出正确结果*。
-`Map` 的拒绝仍然存在。下面的编号保持原样：
+`Map` 的拒绝随后也被修掉(2026-10-19，M19)，所以这张表现在每一行都能构建。
+下面的编号保持原样：
 
 1. **`c` —— 类的字段名表与一个名叫 `fields` 的方法相撞。** 生成的 C 把字段表
    命名为 `<module>__<Class>__fields`，方法 `fields` 也是同一个名字，于是两者
@@ -291,10 +297,11 @@ B      field column, length   = 3
    `= Emo_check.String` 分支产出 `(^)`;并且 `check.sh` 会在 `ocaml` 上*运行*
    该夹具 —— 一个仍然能编译、但按数值 `+` 求值的实现只会通过"仅构建"的断言。
 3. **`wasm` 和 `beam` —— `Map`。** `the wasm target does not support Map
-   yet`。本 spike 里唯一的 `Map` 是 `measure.emo` 的 `build_map`，所以内核
-   自身在两个目标上都没问题;去掉 `measure.emo` 后整包能为 `wasm` 和 `beam`
-   构建。记录而不绕过，因为它是一个真实的限制：任何用到 `Map` 的 T48.1 内核
-   都不能落在那些目标上。
+   yet`。本 spike 里唯一的 `Map` 原本只是 `measure.emo` 的 `build_map`，所以
+   内核自身在两个目标上都没问题;去掉 `measure.emo` 后整包能为 `wasm` 和 `beam`
+   构建。记录而不绕过，因为它当时是一个真实的限制：任何用到 `Map` 的 T48.1
+   内核都不能落在那些目标上。**已修**：M19(Step 52，2026-10-19)在两个目标上
+   落地了 `Map`;现在带着 `measure.emo` 整包也能为 `wasm` 和 `beam` 构建。
 
 `check.sh` 对这张表的每一行做断言，所以 `src/` 里的改动会在这里变成 FAIL，
 而不是留成一段过时的文字。
@@ -365,8 +372,9 @@ B      field column, length   = 3
   预期输出块已更新。
 - **记录，但不修正：** [目标矩阵](#目标矩阵)里那些 `src/` 缺陷，以及混合字面量
   的检查器漏洞。两者都是给语言的发现，不是文档错误，本 spike 运行期间不改 `src/`
-  下任何东西。两个 codegen 缺陷之后被修掉，夹具现在充当回归;`Map` 的拒绝和检查器
-  漏洞仍然开着。`check.sh` 把这几项都钉住。
+  下任何东西。两个 codegen 缺陷之后被修掉，夹具现在充当回归;混合字面量自
+  2026-12-06 起被诊断;`Map` 的拒绝由 M19(Step 52，2026-10-19)关闭。
+  `check.sh` 断言的是目标矩阵和那两个夹具。
 
 ## 复现
 
@@ -376,7 +384,7 @@ B      field column, length   = 3
 ```sh
 ./count.sh    # 源码代价表
 ./run.sh      # main.emo 与 naive_crash.emo,与 golden 做 diff
-./check.sh    # 24 条断言:什么能检查、什么不能、哪些目标能构建
+./check.sh    # 22 条断言:什么能检查、什么不能、哪些目标能构建
 ```
 
 `run.sh` 把 `emo run main.emo` 和 `emo run naive_crash.emo` 与

@@ -137,6 +137,20 @@ const ages = { "alice": 30 }
 ages.set("bob", "twenty")    // error[E4004]: `set` expects Int64, got String
 ```
 
+map 不要求值是同一个类型。值各不相同的字面量是一个任意值的 map，从它读出的值和写进它的值都不受检查：
+
+```emo run id=map-unlike-values
+const entry = { "name": "alice", "age": 30, "admin": true }
+entry.set("note", "pending")
+println(entry.get("name"))
+println(entry.get("age") + 1)
+```
+
+```output
+alice
+31
+```
+
 空着建出来的 map 从声明取类型——绑定的，`const ages Map[String, Int64] = Map.new()`，或参数的：
 
 ```emo run id=map-param

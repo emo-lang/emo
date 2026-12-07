@@ -83,8 +83,18 @@ let run_tests =
         let file = fixture "parse.emo" "const x =\n1\n" in
         Alcotest.(check int) "exit" 65 (run_fixture file));
     tc "a runtime type error exits 70" (fun () ->
-        (* The element type is Unknown to the checker; the runtime hits it. *)
-        let file = fixture "runtime.emo" {|println([1, "a"][1] + 1)|} in
+        (* The element type is Unknown to the checker; the runtime hits it.
+           A mixed literal is refused at the check, so the gradual values
+           come through a `Block`-typed def. *)
+        let file =
+          fixture "runtime.emo"
+            {|def any(v Block) Block {
+  return v
+}
+
+const vals = [any(1), any("a")]
+println(vals[1] + 1)|}
+        in
         Alcotest.(check int) "exit" 70 (run_fixture file));
     tc "a certain type error exits 65 before running" (fun () ->
         let file = fixture "checked.emo" {|println(1 + "a")|} in
@@ -1005,9 +1015,15 @@ let wasi_examples_tests =
             let root = Filename.concat scratch ("wasi-root-" ^ name) in
             (if not (Sys.file_exists root) then
                try Unix.mkdir root 0o755 with _ -> ());
+            (* The wasm stack is pinned to a mebibyte. wasmtime's default
+               is 512 KiB, and `sql_edge`'s 512-deep expression needs a
+               little more than that (576 KiB finishes it, 512 KiB traps
+               with `call stack exhausted`) — the limit is the host's to
+               set, so the run states it rather than ride a default that
+               moves between releases. *)
             Printf.sprintf
-              "wasmtime run -S cli -W component-model-more-async-builtins=y \
-               --dir %s::/ %s"
+              "wasmtime run -S cli -W component-model-more-async-builtins=y -W \
+               max-wasm-stack=1048576 --dir %s::/ %s"
               (Filename.quote root) (Filename.quote out_wasm)
           in
           let out, err, proc_status = run_cmd cmd in
@@ -2099,13 +2115,18 @@ let c_scalar_tests =
   ]
 
 (* T23.4's dynamic value model: the tagged word crossing native and
-   dynamic code — a heterogeneous array (elements Unknown), tuples,
+   dynamic code — a heterogeneous array (its elements pass through a
+   `Block`-typed def, so each is Unknown to the checker), tuples,
    Box identity and replacement, structural equality, dynamic
    arithmetic and to_string over runtime kinds, and indexing with
    regime conversions at every boundary. The expected output is the
    interpreter's own rendering of the same program. *)
 let c_dynamic_core_source =
   {|
+def any(v Block) Block {
+  return v
+}
+
 def first(xs Array[Int64]) Int64 {
   return xs[0]
 }
@@ -2121,7 +2142,7 @@ def picksecond(xs Array[Int64], use_first Bool) Int64 {
   return xs[1]
 }
 
-const vals = [1, "a", 2.5, true]
+const vals = [any(1), any("a"), any(2.5), any(true)]
 const arr = [10, 20, 30]
 const b = Box.new(41)
 const t = (1, "a")
@@ -2151,7 +2172,7 @@ println(t == (1, "a"))
 println(t == ("x", 3))
 println(arr == [10, 20, 30])
 println(arr == [10, 20, 31])
-println(vals == [1, "a", 2.5, true])
+println(vals == [any(1), any("a"), any(2.5), any(true)])
 println(Box.new(5) == Box.new(5))
 println(b == Box.new(41))
 var total = 0
@@ -6308,6 +6329,38 @@ let manifest_entry_tests =
                  ~profile:"kernel" ~wasi:false)));
   ]
 
+(* A built artifact reaches the caller through one copy out of the build
+   directory. When that copy fails — the output exists and is read-only —
+   the build fails and names the file: it used to print `built` and answer
+   0 with the old file standing, and `@ts_golden` ran a stale emission
+   that way under dune's sandbox (2026-12-06). *)
+let build_delivery_tests =
+  [
+    tc "a copy that cannot reach its output fails the build" (fun () ->
+        let entry = scratch_entry "build-readonly-output" {|println("hi")|} in
+        let out = Filename.concat (Filename.dirname entry) "out.ts" in
+        (try Unix.chmod out 0o644 with Unix.Unix_error _ -> ());
+        write_file out "stale\n";
+        Unix.chmod out 0o444;
+        let exit_code, err =
+          Fun.protect
+            ~finally:(fun () -> Unix.chmod out 0o644)
+            (fun () ->
+              capture_stderr (fun () ->
+                  in_dir (Filename.dirname entry) (fun () ->
+                      Emo_cli.build_file ~entry:"main.emo" ~output:"out.ts"
+                        ~specialize:false ~cclibs:[]
+                        ~native:Emo_project.no_native_inputs
+                        ~target:"typescript" ~profile:"kernel" ~wasi:false)))
+        in
+        Alcotest.(check int) "exit" 70 exit_code;
+        Alcotest.(check bool)
+          "the message names the output" true
+          (contains err "emo build: could not write `out.ts`");
+        Alcotest.(check string)
+          "the old file is left as it was" "stale\n" (read_file out));
+  ]
+
 (* The defects CHECK.md recorded and their fixes: a message sent on
    typescript arrives as a snapshot, an Int64 pattern literal compares as
    a big integer, a String on typescript is counted in UTF-8 bytes, a
@@ -8288,19 +8341,26 @@ do println("hello")
               (List.map snd got));
         tc
           (Printf.sprintf
-             "%s: a def shadowing a door's name spawns as any def does" target)
-          (fun () ->
+             "%s: a def named for a memory door is refused, bound on the \
+              target or not"
+             target) (fun () ->
             let got =
               diagnostics target
                 {|
 def peek64(addr Int64) Int64 {
   return addr + 1
 }
-
-do peek64(8)
 |}
             in
-            Alcotest.(check (list string)) "codes" [] (List.map fst got));
+            Alcotest.(check (list string))
+              "codes" [ "E4023" ] (List.map fst got);
+            Alcotest.(check (list string))
+              "messages"
+              [
+                "the def name `peek64` is reserved for the built-in `peek64` \
+                 function; rename the def";
+              ]
+              (List.map snd got));
       ])
     every_target
 
@@ -8608,6 +8668,7 @@ let () =
     [
       ("smoke", smoke_tests);
       ("run", run_tests);
+      ("build_delivery", build_delivery_tests);
       ("curfew", curfew_tests);
       ("repl", repl_tests);
       ("repl_edit", linenoise_tests);

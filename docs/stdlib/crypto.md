@@ -105,7 +105,7 @@ class Digest {
   def sum() Bytes
   def reset() Void
   def size() Int64
-  def block_size() Int64
+  def block_bytes() Int64
 }
 
 def new() Digest
@@ -118,7 +118,7 @@ class Wide {
   def sum() Bytes
   def reset() Void
   def size() Int64
-  def block_size() Int64
+  def block_bytes() Int64
 }
 
 def new512() Wide
@@ -138,8 +138,9 @@ SHA-512/224, 32 for SHA-512/256. The classes are the streaming shape:
 digest of everything written so far and **leaves the state standing**
 — more writes continue the stream, and a second `sum` without a write
 answers the same digest — and `reset` returns the hasher to its
-initial state. `size` is the digest length and `block_size` the
-compression block (64 bytes for `Digest`, 128 for `Wide`). `Digest`
+initial state. `size` is the digest length and `block_bytes` the
+compression block, in bytes (64 for `Digest`, 128 for `Wide`) — not
+`block_size`, the name of a memory door no def takes. `Digest`
 carries the two 32-bit-word variants and `Wide` the four 64-bit-word
 variants; the factory names the variant. Nothing here raises.
 
@@ -168,7 +169,7 @@ interface Hash {
   def sum() Bytes
   def reset() Void
   def size() Int64
-  def block_size() Int64
+  def block_bytes() Int64
 }
 
 def hmac_sha256(key Bytes, data Bytes) Bytes

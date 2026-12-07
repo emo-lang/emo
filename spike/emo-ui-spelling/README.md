@@ -67,14 +67,16 @@ which change what "the A spelling" costs:
    empty, so option B as written in the composition note does not compile,
    and the conversion has to be hand-written — on top of `append`, i.e.
    still quadratic. `ui.emo:279` writes it; `measure.emo` prices it.
-3. **A mixed child literal is not checked.** A homogeneous one is:
-   `spine.column(["not a node"])` is `E4004: argument 'children' expects
-   Array[spine.Node], got Array[String]`. But
-   `spine.column([spine.text("ok"), "not a node"])` is accepted, because
-   the literal degrades to `Array[Unknown]` and `Unknown` conforms to
-   everything. A's "props checked at construction"
-   (`docs/emo-ui.md:274`) holds only as far as this hole, and it is the same
-   hole the Block idiom hides in.
+3. **A mixed child literal was not checked — closed 2026-12-06.** A
+   homogeneous one always was: `spine.column(["not a node"])` is
+   `E4004: argument 'children' expects Array[spine.Node], got Array[String]`.
+   But `spine.column([spine.text("ok"), "not a node"])` was accepted,
+   because the literal degraded to `Array[Unknown]` and `Unknown` conforms
+   to everything; A's "props checked at construction"
+   (`docs/emo-ui.md:274`) held only as far as this hole, the same hole the
+   Block idiom hides in. An array literal now names one element type, so
+   the same line is `E4004: an array's elements must share one type: the
+   2nd is String, the 1st is spine.Node`.
 
 ## The two screens
 
@@ -270,28 +272,31 @@ visible instead of type-erroring — is unreachable for a non-node, because
 `String` in a child slot:
 
 - `mismatch/homogeneous.emo` — `spine.column(["not a node"])`. **Diagnosed**,
-  E4004, and it is the only diagnostic the package produces.
+  E4004, as the whole argument.
 - `mismatch/mixed.emo` — `spine.column([spine.text("ok"), "not a node"])`.
-  **Not diagnosed**, and it draws no line of its own.
+  **Diagnosed since 2026-12-06**, at the literal: `E4004: an array's
+  elements must share one type: the 2nd is String, the 1st is spine.Node`.
+  It drew nothing when this spike ran.
 
-Note what E4004's message says: it names `children`, the parameter, and
-compares `Array[String]` against `Array[spine.Node]`. That is the check
-working exactly as it should, and it is available *only* because the child
-slot has a declared array type to compare against. The mechanism that
-defeats it in the mixed case is the one from finding 3: the mixed literal
-infers `Array[Unknown]`, `conforms` recurses into the element types, and
-`Unknown` conforms to `Node`. So the A spelling
-closes the props-checked hole for a literal that is wholly wrong and leaves
-it open for a literal that is *partly* wrong — which is the more likely
-mistake and the more expensive one, since the good element makes the tree
-look right.
+Note what E4004's message says on the first file: it names `children`, the
+parameter, and compares `Array[String]` against `Array[spine.Node]`. That is
+the check working exactly as it should, and it is available *only* because
+the child slot has a declared array type to compare against. The mechanism
+that defeated it in the mixed case is the one from finding 3: the mixed
+literal inferred `Array[Unknown]`, `conforms` recursed into the element
+types, and `Unknown` conformed to `Node`. So the A spelling closed the
+props-checked hole for a literal that was wholly wrong and left it open for
+a literal that was *partly* wrong — which was the more likely mistake and
+the more expensive one, since the good element makes the tree look right.
 
-Any tree literal has to preserve the promise at least this well, and
-preferably better: since the literal knows the child slot's declared type, it
-is the one construct that *could* check each element against `Node` instead
-of against a freshly inferred array element type. That is an argument for C
-or D, not against — but it is a fix for a checker hole, and a checker fix is
-a much smaller change than markup-aware grammar.
+Any tree literal has to preserve the promise at least this well: since the
+literal knows the child slot's declared type, it is the one construct that
+*could* check each element against `Node` instead of against a freshly
+inferred array element type. The checker now reads an array literal that
+way — element by element wherever a type is declared for it, and refusing
+outright the elements that share no type — which is an argument for C or D,
+not against. It was a fix for a checker hole, and a checker fix was a much
+smaller change than markup-aware grammar.
 
 ### The target matrix
 
@@ -303,16 +308,16 @@ The core is supposed to be portable. `emo build` on the package, by target:
 | `typescript` | builds |
 | `ocaml` | builds |
 | `c` | builds |
-| `wasm` | fails on the package (Map only); builds without `measure.emo` |
-| `beam` | fails on the package (Map only); builds without `measure.emo` |
+| `wasm` | builds |
+| `beam` | builds |
 
 Two were the core's fault and one is a spike-only file's, and none of the
 three was fixed while this spike ran — it changed nothing under `src/`. The
 two codegen defects were fixed afterwards (2026-10-15, folded into T48.1);
 each fix left its fixture behind as the regression that keeps it fixed, and
 `check.sh` now asserts the build *and* the run on the target that used to
-refuse. The `Map` refusal is still live. The descriptions keep their
-original numbering:
+refuse. The `Map` refusal went next (2026-10-19, M19), so every row of the
+table builds now. The descriptions keep their original numbering:
 
 1. **`c` — a class's field-name table collides with a method named
    `fields`.** The generated C named the field table
@@ -346,11 +351,13 @@ original numbering:
    and `check.sh` runs the fixture on `ocaml`, because a numeric `+` that
    still compiles would pass a build-only assertion.
 3. **`wasm` and `beam` — `Map`.** `the wasm target does not support Map
-   yet`. The only `Map` in this spike is `measure.emo`'s `build_map`, so the
-   core itself is fine on both; with `measure.emo` removed, the package
-   builds for `wasm` and `beam`. Recorded rather than worked around, because
-   it is a real limit on which targets can host a T48.1 core that uses a
-   `Map` anywhere.
+   yet`. The only `Map` in this spike was `measure.emo`'s `build_map`, so
+   the core itself was fine on both; with `measure.emo` removed, the package
+   built for `wasm` and `beam`. Recorded rather than worked around, because
+   it was a real limit on which targets could host a T48.1 core that uses a
+   `Map` anywhere. **Fixed** by M19 (Step 52, 2026-10-19), which landed
+   `Map` on both targets; the package builds for `wasm` and `beam` with
+   `measure.emo` in place.
 
 `check.sh` asserts each row of this table, so a change in `src/` turns into a
 FAIL here rather than a stale paragraph.
@@ -442,8 +449,10 @@ Recorded here first, then applied:
   [the target matrix](#the-target-matrix), and the mixed-literal checker
   hole. Both are findings for the language, not doc errors, and nothing under
   `src/` changed while this spike ran. The two codegen defects were fixed
-  afterwards and their fixtures now serve as the regression; the `Map`
-  refusal and the checker hole are still open. `check.sh` pins all of them.
+  afterwards and their fixtures now serve as the regression; the mixed
+  literal has been diagnosed since 2026-12-06; the `Map` refusal was closed
+  by M19 (Step 52, 2026-10-19). `check.sh` asserts the target matrix and the
+  two fixtures.
 
 ## Reproducing
 
@@ -453,7 +462,7 @@ From this directory, with the repo's compiler
 ```sh
 ./count.sh    # the source-cost table
 ./run.sh      # main.emo and naive_crash.emo, diffed against the goldens
-./check.sh    # 24 assertions: what checks, what does not, which targets build
+./check.sh    # 22 assertions: what checks, what does not, which targets build
 ```
 
 `run.sh` compares `emo run main.emo` and `emo run naive_crash.emo` against

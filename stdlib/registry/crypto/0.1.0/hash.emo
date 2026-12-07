@@ -9,7 +9,7 @@ interface Hash {
   def sum() Bytes
   def reset() Void
   def size() Int64
-  def block_size() Int64
+  def block_bytes() Int64
 }
 
 // The HMAC-SHA-256 tag of data under key.

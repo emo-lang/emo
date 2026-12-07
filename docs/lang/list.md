@@ -103,6 +103,19 @@ q.push_back("x")    // error[E4004]: `push_back` expects Int64, got String
 
 A list born from an empty array has no element type yet, and its pushes go unchecked until one declares it — on the binding, `const q List[Int64] = List.new([])`, or on a parameter, `def drain(q List[Int64])`. A bare `List` parameter takes any element.
 
+A list is not held to one element type: born empty, it takes elements of any kind. The array `List.new` reads is an array literal, which names one element type, so a list of unlike elements starts empty and is pushed into:
+
+```emo run id=list-unlike
+const q = List.new([])
+q.push_back(1)
+q.push_back("two")
+println(q)
+```
+
+```output
+List[1, two]
+```
+
 ## Equality and aliases
 
 `==` compares element by element, and an alias sees every push and pop:

@@ -4994,34 +4994,32 @@ let mask_ports text =
   done;
   Buffer.contents b
 
-(* One program run by the interpreter; its output, the ports masked. *)
+(* One program run by the interpreter; its output, unmasked. *)
 let run_interpreted entry =
-  let output =
-    capture_output (fun () ->
-        match
-          Emo_project.run_entry ~entry_file:entry ~check:true
-            ~sched:Emo_project.Own ()
-        with
-        | _project -> ()
-        | exception Emo_project.Static_errors ds ->
-            Alcotest.fail
-              (String.concat "\n"
-                 (List.map
-                    (fun d ->
-                      Printf.sprintf "%s at %s: %s"
-                        (match d.Emo_support.Diagnostic.code with
-                        | Some c -> c
-                        | None -> "?")
-                        (Emo_support.Span.to_string
-                           d.Emo_support.Diagnostic.span)
-                        d.Emo_support.Diagnostic.message)
-                    ds)))
-  in
-  mask_ports output
+  capture_output (fun () ->
+      match
+        Emo_project.run_entry ~entry_file:entry ~check:true
+          ~sched:Emo_project.Own ()
+      with
+      | _project -> ()
+      | exception Emo_project.Static_errors ds ->
+          Alcotest.fail
+            (String.concat "\n"
+               (List.map
+                  (fun d ->
+                    Printf.sprintf "%s at %s: %s"
+                      (match d.Emo_support.Diagnostic.code with
+                      | Some c -> c
+                      | None -> "?")
+                      (Emo_support.Span.to_string d.Emo_support.Diagnostic.span)
+                      d.Emo_support.Diagnostic.message)
+                  ds)))
 
 (* One program, one expected output, two legs: the interpreter, and one
    compiled leg — the ocaml target's binary, or the typescript target
-   under Node. [artifact] names the compiled output. *)
+   under Node. [artifact] names the compiled output. Both legs reach the
+   comparison unmasked, and [check] masks the ports exactly once: an
+   already-masked `127.0.0.1:PORT` masks again to `PORTPORT`. *)
 let two_legs name ~target ~artifact ~package ~program ~expected =
   let project () =
     use_workspace_registry () |> ignore;
@@ -5561,15 +5559,32 @@ let ts_golden_tests =
           in
           Sys.chdir dir;
           let emo_exe = emo_exe_path () in
-          let out = Filename.concat dir (name ^ "-ts-out") in
+          (* The artifact goes to a scratch directory of this run's own,
+             never beside the example, and the build's exit is the success
+             test. Under dune's sandbox a tracked file is a read-only link
+             the build cannot replace; `emo build` used to warn, print
+             `built`, and exit 0 with the old file standing, so a test that
+             only asked whether the file existed ran whatever the tree
+             carried — `string_methods`'s tracked emission, from 2026-11-21
+             to 2026-12-06. The build fails on that copy now. *)
+          let scratch =
+            Filename.concat
+              (Filename.get_temp_dir_name ())
+              (Printf.sprintf "emo-ts-golden-%d" (Unix.getpid ()))
+          in
+          if not (Sys.file_exists scratch) then Unix.mkdir scratch 0o755;
+          let out = Filename.concat scratch name in
           let build =
             Printf.sprintf "exec 2>&1; %s build %s --target typescript -o %s"
               (Filename.quote emo_exe) (Filename.quote entry)
               (Filename.quote out)
           in
-          let build_out, _, _ = Emo_test_support.run_cmd build in
+          let build_out, _, build_status = Emo_test_support.run_cmd build in
+          (match build_status with
+          | Unix.WEXITED 0 -> ()
+          | _ -> Alcotest.fail ("build failed: " ^ build_out));
           if not (Sys.file_exists (out ^ ".ts")) then
-            Alcotest.fail ("build failed: " ^ build_out);
+            Alcotest.fail ("build produced no artifact: " ^ build_out);
           let compiled, _, _ =
             Emo_test_support.run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
           in

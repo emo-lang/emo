@@ -6,10 +6,10 @@
 #
 # Every line states its expectation first and is compared against it, so a
 # compiler change that breaks one of these shows up as a FAIL here rather
-# than as a silently stale paragraph in the README. The two codegen defects
-# this file once pinned are fixed; the fixtures that isolated them stay
-# behind as the regression that keeps them fixed. The wasm/beam Map
-# refusal is still live and still pinned.
+# than as a silently stale paragraph in the README. The three failures this
+# file once pinned are fixed — the two codegen defects and the wasm/beam
+# Map refusal — and the fixtures that isolated the codegen defects stay
+# behind as the regression that keeps them fixed.
 #
 # Usage: ./check.sh
 
@@ -46,56 +46,39 @@ expect 0 "the core, both spellings and the debug backend type-check" "$rc"
 "$EMO" check naive_crash.emo >/dev/null 2>&1 && rc=0 || rc=$?
 expect 0 "the each_from idiom type-checks (which is the problem)" "$rc"
 
-# --- what the A spelling catches, and what it does not --------------------
+# --- what the A spelling catches ------------------------------------------
 #
 # The package holds two files with the same mistake — a String in a child
-# slot. homogeneous.emo is diagnosed; mixed.emo is not, and draws no line
-# of its own. So the package yields exactly one diagnostic, and it names
-# homogeneous.emo. (A package is checked whole: `emo check <file>` loads
-# every file beside it, not just the ones that file reaches — which is why
-# an unreferenced broken file is caught.)
+# slot. Both are diagnosed, each its own way: the homogeneous literal as a
+# whole argument, the mixed one as an array literal whose elements share no
+# type — an array literal names one element type since 2026-12-06, where
+# it used to degrade to Array[Unknown] and draw nothing. So the package
+# yields two diagnostics, one per file. (A package is checked whole:
+# `emo check <file>` loads every file beside it, not just the ones that
+# file reaches — which is why an unreferenced broken file is caught.)
 
 got=$(cd mismatch && "$EMO" check homogeneous.emo 2>&1 || true)
 n=$(printf '%s' "$got" | grep -c 'mismatch/homogeneous.emo' || true)
 codes=$(printf '%s\n' "$got" | grep -o 'error\[E[0-9]*\]' | sort -u | tr '\n' ' ')
-expect 1 "a homogeneous child literal is diagnosed (and only it)" "$n"
+expect 1 "a homogeneous child literal is diagnosed" "$n"
 expect "error[E4004] " "the code is E4004" "$codes"
 
 n=$(printf '%s' "$got" | grep -c 'mismatch/mixed.emo' || true)
-expect 0 "the same mistake beside a real node draws nothing" "$n"
+expect 1 "the same mistake beside a real node is diagnosed too" "$n"
 
 # --- which targets can compile the core -----------------------------------
 #
 # The core is the whole spike root: both spellings, the debug backend, and
-# measure.emo. Only the Map refusal stands in the way on wasm and beam; the
-# c field-table collision and the ocaml native String `+` that used to fail
-# here were fixed in codegen/, so those two now build.
+# measure.emo — the one file that uses a Map. Every hosted target builds
+# it: the c field-table collision and the ocaml native String `+` that
+# used to fail here were fixed in codegen/, and wasm and beam gained Map
+# in M19 (Step 52, 2026-10-19), which retired the refusal `the wasm/beam
+# target does not support Map yet`.
 
 for t in ocaml c typescript wasm beam; do
   build . "$t" && rc=0 || rc=$?
-  if [ "$rc" -eq 0 ]; then got=builds; else got=fails; fi
-  case $t in
-    wasm | beam) want=fails ;;
-    *)           want=builds ;;
-  esac
-  expect "$want" "core --target $t" "$got"
+  expect 0 "core --target $t" "$rc"
 done
-
-# --- and each remaining failure names its cause ---------------------------
-#
-# wasm and beam refuse Map, which only measure.emo uses. The line is the
-# whole diagnostic the target prints, so a drift in the message fails here.
-
-why() {
-  build "$1" "$2" && rc=0 || rc=$?
-  got=$(grep -o -m1 "$3" "$OUT.log" || true)
-  expect "$4" "$1 --target $2 says why" "$got"
-}
-
-why . wasm "the wasm target does not support Map yet" \
-  "the wasm target does not support Map yet"
-why . beam "the beam target does not support Map yet" \
-  "the beam target does not support Map yet"
 
 # --- the two codegen defects stay fixed -----------------------------------
 #

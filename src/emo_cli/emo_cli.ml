@@ -96,6 +96,11 @@ exception Pkg_config_failed
    surfacing as a write error from whichever step reached it first. *)
 exception Build_dir_failed of string
 
+(* Raised when the built artifact's copy from the build directory to the
+   caller's output fails: nothing was delivered, whatever stands at that
+   path. *)
+exception Delivery_failed of string
+
 (* A `package.emo` is a manifest, not a program: the module walk leaves it
    out at every depth, so naming it as the entry would only read its fields
    as unbound names. `emo check` reads a manifest as what it is; the
@@ -422,6 +427,20 @@ let write_browser_page ~(out : string) : bool =
     true
   end
 
+(* The last step of a cached build: the artifact leaves the build
+   directory for the name the caller asked for. The copy failing is the
+   build failing — it used to warn, print `built`, and answer 0 with the
+   old file standing (found 2026-12-06: dune's sandbox links a tracked
+   output read-only, and a golden ran that stale emission). *)
+let deliver ~(output : string) (cache_file : string) : unit =
+  if
+    Emo_tool.run_status
+      (Printf.sprintf "cp %s %s"
+         (Filename.quote cache_file)
+         (Filename.quote output))
+    <> 0
+  then raise (Delivery_failed output)
+
 let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
     ~(cclibs : string list) ~(native : Emo_project.native_inputs)
     ~(target : string) ~(profile : string) ~(wasi : bool) : int =
@@ -579,11 +598,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   else output ^ ".ts"
                 in
                 if Sys.file_exists cache_file then begin
-                  ignore
-                    (Emo_tool.run_or_warn ~what:"emo build"
-                       (Printf.sprintf "cp %s %s"
-                          (Filename.quote cache_file)
-                          (Filename.quote out)));
+                  deliver ~output:out cache_file;
                   Printf.printf "built %s (cached)\n" out;
                   0
                 end
@@ -591,11 +606,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   let oc = open_out_bin cache_file in
                   output_string oc source;
                   close_out oc;
-                  ignore
-                    (Emo_tool.run_or_warn ~what:"emo build"
-                       (Printf.sprintf "cp %s %s"
-                          (Filename.quote cache_file)
-                          (Filename.quote out)));
+                  deliver ~output:out cache_file;
                   Printf.printf "built %s\n" out;
                   0
                 end
@@ -623,11 +634,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   else output ^ ".js"
                 in
                 if Sys.file_exists cache_file then begin
-                  ignore
-                    (Emo_tool.run_or_warn ~what:"emo build"
-                       (Printf.sprintf "cp %s %s"
-                          (Filename.quote cache_file)
-                          (Filename.quote out)));
+                  deliver ~output:out cache_file;
                   Printf.printf "built %s (cached)\n" out;
                   if write_browser_page ~out then
                     Printf.printf "wrote %s\n"
@@ -667,11 +674,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                     69
                   end
                   else begin
-                    ignore
-                      (Emo_tool.run_or_warn ~what:"emo build"
-                         (Printf.sprintf "cp %s %s"
-                            (Filename.quote cache_file)
-                            (Filename.quote out)));
+                    deliver ~output:out cache_file;
                     Printf.printf "built %s\n" out;
                     if write_browser_page ~out then
                       Printf.printf "wrote %s\n"
@@ -702,11 +705,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   else output ^ ".ts"
                 in
                 if Sys.file_exists cache_file then begin
-                  ignore
-                    (Emo_tool.run_or_warn ~what:"emo build"
-                       (Printf.sprintf "cp %s %s"
-                          (Filename.quote cache_file)
-                          (Filename.quote out)));
+                  deliver ~output:out cache_file;
                   Printf.printf "built %s (cached)\n" out;
                   0
                 end
@@ -714,11 +713,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   let oc = open_out_bin cache_file in
                   output_string oc source;
                   close_out oc;
-                  ignore
-                    (Emo_tool.run_or_warn ~what:"emo build"
-                       (Printf.sprintf "cp %s %s"
-                          (Filename.quote cache_file)
-                          (Filename.quote out)));
+                  deliver ~output:out cache_file;
                   Printf.printf "built %s\n" out;
                   0
                 end
@@ -823,11 +818,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   Filename.concat build_dir ("cache-" ^ digest)
                 in
                 if Sys.file_exists cache_binary then begin
-                  ignore
-                    (Emo_tool.run_or_warn ~what:"emo build"
-                       (Printf.sprintf "cp %s %s"
-                          (Filename.quote cache_binary)
-                          (Filename.quote output)));
+                  deliver ~output cache_binary;
                   Printf.printf "built %s (cached)\n" output;
                   0
                 end
@@ -958,11 +949,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                     Filename.concat build_dir ("cache-" ^ digest)
                   in
                   if Sys.file_exists cache_binary then begin
-                    ignore
-                      (Emo_tool.run_or_warn ~what:"emo build"
-                         (Printf.sprintf "cp %s %s"
-                            (Filename.quote cache_binary)
-                            (Filename.quote output)));
+                    deliver ~output cache_binary;
                     Printf.printf "built %s (cached)\n" output;
                     0
                   end
@@ -1241,6 +1228,13 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
               69
           | Build_dir_failed dir ->
               prerr_endline (Printf.sprintf "emo build: cannot create %s" dir);
+              70
+          | Delivery_failed output ->
+              prerr_endline
+                (Printf.sprintf
+                   "emo build: could not write `%s` — it may exist and be \
+                    read-only, or its directory may not be writable"
+                   output);
               70
           | Emo_lexer.Error diagnostic ->
               render_errors ~color:false ~error_limit:20 [ diagnostic ];

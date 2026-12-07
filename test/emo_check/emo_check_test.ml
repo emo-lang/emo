@@ -155,16 +155,16 @@ println(v.to_string())|}
     tc "logic needs Bools" (fun () ->
         let diagnostics = check {|const bad = 1 && true|} in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
-    tc "mixed arrays widen to Unknown and stay silent" (fun () ->
-        let diagnostics =
-          check
-            {|const mixed = [1, "a"]
-const first = mixed[0]
-println(first + "!")|}
-        in
-        if List.length diagnostics > 0 then
-          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
-        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "an array literal's elements must share one type" (fun () ->
+        let diagnostics = check {|const mixed = [1, "a"]|} in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");
+        Alcotest.(check string) "span" "test.emo:1:20" (span_of diagnostics);
+        Alcotest.(check string)
+          "message"
+          "an array's elements must share one type: the 2nd is String, the 1st \
+           is Int64"
+          (message_of diagnostics "E4004");
+        Alcotest.(check int) "count" 1 (List.length diagnostics));
     tc "const rebinding with a provable drift is an error" (fun () ->
         let diagnostics = check "const x = 1\nconst x = \"a\"" in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
@@ -283,13 +283,17 @@ let narrowing_tests =
       (fun () ->
         let diagnostics =
           check
-            {|class User {
+            {|def any(v Block) Block {
+  return v
+}
+
+class User {
   def init() {
     self.name = "x"
   }
 }
 
-var first = [1, "a"][0]
+var first = any(1)
 if first.is(User) {
   first = 1
 }|}
@@ -300,13 +304,17 @@ if first.is(User) {
     tc "the else branch keeps the pre-test type" (fun () ->
         let diagnostics =
           check
-            {|class User {
+            {|def any(v Block) Block {
+  return v
+}
+
+class User {
   def init() {
     self.name = "x"
   }
 }
 
-var first = [1, "a"][0]
+var first = any(1)
 if first.is(User) {
   println(1)
 } else {
@@ -332,13 +340,17 @@ if s.is(User) {
     tc "narrowing outside the branch does not leak" (fun () ->
         let diagnostics =
           check
-            {|class User {
+            {|def any(v Block) Block {
+  return v
+}
+
+class User {
   def init() {
     self.name = "x"
   }
 }
 
-var first = [1, "a"][0]
+var first = any(1)
 if first.is(User) {
   println(1)
 }
@@ -420,11 +432,15 @@ def probe(e English) String {
     tc "an unknown value narrows to an interface" (fun () ->
         let diagnostics =
           check
-            {|interface Greeter {
+            {|def any(v Block) Block {
+  return v
+}
+
+interface Greeter {
   def greet() String
 }
 
-var anything = [1, "a"][0]
+var anything = any(1)
 if anything.is(Greeter) {
   anything = 1
 }|}
@@ -503,11 +519,15 @@ def probe(s Silent) String {
     tc "an unknown receiver against an interface stays silent" (fun () ->
         let diagnostics =
           check
-            {|interface Greeter {
+            {|def any(v Block) Block {
+  return v
+}
+
+interface Greeter {
   def greet() String
 }
 
-const anything = [1, "a"][0]
+const anything = any(1)
 println(anything.greet())|}
         in
         if List.length diagnostics > 0 then
@@ -527,7 +547,7 @@ let () =
   }
 }
 
-var first = [1, "a"][0]
+var first = any(1)
 if first.is(User) {
   first = 1
 }|})
@@ -775,7 +795,11 @@ def go() String {
           "count" 0
           (List.length
              (check
-                {|const anything = [1, "a"][0]
+                {|def any(v Block) Block {
+  return v
+}
+
+const anything = any(1)
 case anything {
   1 then { println(1) }
 }|})));
@@ -1249,7 +1273,7 @@ let expect_tests =
     tc "expect calls check clean on any values" (fun () ->
         let diagnostics =
           check
-            {|expect_equal([1, "x"], [1, "x"])
+            {|expect_equal([1, 2], [1, 2])
 expect_true(1 == 1)
 expect_false(1 == 2)
 expect_fail("boom")|}
@@ -1295,6 +1319,309 @@ let check_program (modules : (string * string) list) :
       diags)
     units
   @ pre_errors
+
+(* ---- array literals: one element type ----
+   An array literal names one element type. Elements that can share no
+   type are the certain mistake; a literal whose element type stayed open
+   is read element by element wherever a type is declared for it; and
+   printf's data array is the one literal the format string types instead.
+   The gradual values here come through a `Block`-typed def — a value the
+   checker cannot type. *)
+
+let array_literal_tests =
+  [
+    tc "a scalar and an instance share no type" (fun () ->
+        let diagnostics =
+          check
+            {|class User {
+  def init() {
+    self.name = "x"
+  }
+}
+
+const mixed = [1, User.new()]|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string) "span" "test.emo:7:19" (span_of diagnostics);
+        Alcotest.(check string)
+          "message"
+          "an array's elements must share one type: the 2nd is User, the 1st \
+           is Int64"
+          (message_of diagnostics "E4004"));
+    tc "two classes with an interface in common share one" (fun () ->
+        let diagnostics =
+          check
+            {|interface Shape {
+  def area() Float64
+}
+
+class Circle {
+  def init() {}
+
+  def area() Float64 {
+    return 3.0
+  }
+}
+
+class Square {
+  def init() {}
+
+  def area() Float64 {
+    return 4.0
+  }
+}
+
+const both = [Circle.new(), Square.new()]|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
+    tc "two classes with no interface in common share none" (fun () ->
+        let diagnostics =
+          check
+            {|class User {
+  def init() {
+    self.name = "x"
+  }
+}
+
+class Cart {
+  def init() {
+    self.total = 0
+  }
+}
+
+const mixed = [User.new(), Cart.new()]|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string) "span" "test.emo:13:28" (span_of diagnostics);
+        Alcotest.(check string)
+          "message"
+          "an array's elements must share one type: the 2nd is Cart, the 1st \
+           is User"
+          (message_of diagnostics "E4004"));
+    tc "a gradual element shares a type with anything" (fun () ->
+        let diagnostics =
+          check
+            {|def any(v Block) Block {
+  return v
+}
+
+const mixed = [any(1), "a"]|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
+    tc "printf's data array takes elements of different types" (fun () ->
+        let diagnostics = check {|printf("%s has %d items\n", ["cart", 3])|} in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
+    tc "a literal nested in printf's data array is still checked" (fun () ->
+        let diagnostics = check {|printf("%d\n", [[1, "x"][0]])|} in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string) "span" "test.emo:1:22" (span_of diagnostics));
+    tc "a declared element type reads each element of the literal" (fun () ->
+        let diagnostics =
+          check
+            {|def any(v Block) Block {
+  return v
+}
+
+const a Array[Int64] = [any(1), "x"]|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string) "span" "test.emo:5:34" (span_of diagnostics);
+        Alcotest.(check string)
+          "message" "Int64 is expected here, but this element is String"
+          (message_of diagnostics "E4004"));
+    tc "every element is read against the declared type" (fun () ->
+        let diagnostics =
+          check
+            {|interface Shape {
+  def area() Float64
+}
+
+class Circle {
+  def init() {}
+
+  def area() Float64 {
+    return 3.0
+  }
+}
+
+class Square {
+  def init() {}
+
+  def area() Float64 {
+    return 4.0
+  }
+}
+
+const a Array[Int64] = [Circle.new(), Square.new()]|}
+        in
+        Alcotest.(check int) "count" 2 (List.length diagnostics);
+        Alcotest.(check string) "first" "test.emo:21:25" (span_of diagnostics);
+        Alcotest.(check string)
+          "second" "test.emo:21:39"
+          (span_of (List.tl diagnostics)));
+    tc "a parameter's element type reads each element" (fun () ->
+        let diagnostics =
+          check
+            {|def any(v Block) Block {
+  return v
+}
+
+def total(xs Array[Int64]) Int64 {
+  return xs[0]
+}
+
+println(total([any(1), "x"]))|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string) "span" "test.emo:9:25" (span_of diagnostics));
+    tc "a return type's element type reads each element" (fun () ->
+        let diagnostics =
+          check
+            {|def any(v Block) Block {
+  return v
+}
+
+def gives() Array[Int64] {
+  return [any(1), "x"]
+}|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string) "span" "test.emo:6:20" (span_of diagnostics));
+    tc "a var's element type reads each literal assigned to it" (fun () ->
+        let diagnostics =
+          check
+            {|def any(v Block) Block {
+  return v
+}
+
+var a Array[Int64] = [1]
+a = [any(1), "x"]|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string) "span" "test.emo:6:15" (span_of diagnostics));
+    tc "an appended literal is read against the receiver's element type"
+      (fun () ->
+        let diagnostics =
+          check
+            {|def any(v Block) Block {
+  return v
+}
+
+const grid Array[Array[Int64]] = [[1]]
+const grown = grid.append([any(1), "x"])|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string) "span" "test.emo:6:37" (span_of diagnostics));
+    tc "a mixed literal is reported once" (fun () ->
+        let diagnostics = check {|const a Array[Int64] = [1, "2", true]|} in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string) "span" "test.emo:1:29" (span_of diagnostics));
+    tc "an interface-typed element settles the literal on either side"
+      (fun () ->
+        let shapes =
+          {|interface Shape {
+  def area() Float64
+}
+
+class Circle {
+  def init(r Float64) {
+    self.r = r
+  }
+
+  def area() Float64 {
+    return 3.0 * self.r * self.r
+  }
+}
+
+const s Shape = Circle.new(1.0)
+|}
+        in
+        let instance_first =
+          check (shapes ^ {|const t Int64 = [Circle.new(2.0), s]|})
+        in
+        Alcotest.(check bool)
+          "the instance first" true
+          (contains_substring
+             (message_of instance_first "E4004")
+             "Array[Shape]");
+        let interface_first =
+          check (shapes ^ {|const t Int64 = [s, Circle.new(2.0)]|})
+        in
+        Alcotest.(check bool)
+          "the interface first" true
+          (contains_substring
+             (message_of interface_first "E4004")
+             "Array[Shape]"));
+    tc "a literal holding an interface-typed value claims no class" (fun () ->
+        let diagnostics =
+          check
+            {|interface Shape {
+  def area() Float64
+}
+
+class Circle {
+  def init(r Float64) {
+    self.r = r
+  }
+
+  def area() Float64 {
+    return 3.0 * self.r * self.r
+  }
+}
+
+class Square {
+  def init(side Float64) {
+    self.side = side
+  }
+
+  def area() Float64 {
+    return self.side * self.side
+  }
+}
+
+const s Shape = Square.new(2.0)
+
+def first_area(xs Array[Circle]) Float64 {
+  return xs[1].area()
+}
+
+println(first_area([Circle.new(1.0), s]))|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string)
+          "message" "argument `xs` expects Array[Circle], got Array[Shape]"
+          (message_of diagnostics "E4004"));
+    tc "a map literal's values settle the same way" (fun () ->
+        let shapes =
+          {|interface Shape {
+  def area() Float64
+}
+
+class Circle {
+  def init(r Float64) {
+    self.r = r
+  }
+
+  def area() Float64 {
+    return 3.0 * self.r * self.r
+  }
+}
+
+const s Shape = Circle.new(1.0)
+|}
+        in
+        let diagnostics =
+          check (shapes ^ {|const t Int64 = {"a": Circle.new(2.0), "b": s}|})
+        in
+        Alcotest.(check bool)
+          "message" true
+          (contains_substring
+             (message_of diagnostics "E4004")
+             "Map[String, Shape]"));
+  ]
 
 (* Box.new types its cell: the argument's type is the element type, so
    `read`/`replace` check against it and every other member is refused
@@ -2774,6 +3101,269 @@ def pick(t (R, String)) String {
         Alcotest.(check bool) "E4023" true (has_code diagnostics "E4023"));
   ]
 
+(* ---- Built-in function names ----
+   `println`, `printf`, and the rest of the built-in functions answer bare
+   calls in every program, so no def of a program takes one of their names
+   — nor a const or a var, which could hold a function just as well. The
+   memory doors — the raw-memory and GC-heap families, bound on some
+   targets alone — hold their names the same way, on every target. The
+   refusal is E4023, the reserved-name code, at the declaration. *)
+let builtin_function_tests =
+  [
+    tc "a def takes none of the built-in functions' names" (fun () ->
+        List.iter
+          (fun name ->
+            let diagnostics = check (Printf.sprintf "def %s() {}" name) in
+            Alcotest.(check (list string))
+              name [ "E4023" ] (codes_of diagnostics);
+            Alcotest.(check string) name "test.emo:1:1" (span_of diagnostics))
+          [
+            "println";
+            "printf";
+            "self_pid";
+            "halt";
+            "fence";
+            "expect_equal";
+            "expect_true";
+            "expect_false";
+            "expect_fail";
+          ];
+        Alcotest.(check string)
+          "message"
+          "the def name `println` is reserved for the built-in `println` \
+           function; rename the def"
+          (message_of (check "def println() {}") "E4023"));
+    tc "every place a def is written refuses the name" (fun () ->
+        let refused what source span message =
+          let diagnostics = check source in
+          Alcotest.(check (list string))
+            (what ^ " code") [ "E4023" ] (codes_of diagnostics);
+          Alcotest.(check string) (what ^ " span") span (span_of diagnostics);
+          Alcotest.(check string)
+            (what ^ " message") message
+            (message_of diagnostics "E4023")
+        in
+        refused "method"
+          {|class P {
+  def init() {}
+
+  def println(v Block) {
+    println(v)
+  }
+}|}
+          "test.emo:4:3"
+          "the method name `println` is reserved for the built-in `println` \
+           function; rename the method";
+        refused "group member"
+          {|emo G {
+  def println(v Block) {
+    println(v)
+  }
+}|}
+          "test.emo:2:3"
+          "the def name `println` is reserved for the built-in `println` \
+           function; rename the def";
+        refused "interface signature"
+          {|interface P {
+  def println(v Block) Void
+}|} "test.emo:2:3"
+          "the method name `println` is reserved for the built-in `println` \
+           function; rename the method";
+        refused "foreign def" {|foreign def halt() Void = "my_halt"|}
+          "test.emo:1:1"
+          "the foreign def name `halt` is reserved for the built-in `halt` \
+           function; rename the foreign def";
+        refused "macro"
+          {|// #macro
+def println(f Syntax) Syntax {
+  return f
+}|}
+          "test.emo:2:1"
+          "the def name `println` is reserved for the built-in `println` \
+           function; rename the def");
+    tc "a const or a var takes none of the names either" (fun () ->
+        let refused what source message =
+          let diagnostics = check source in
+          Alcotest.(check (list string)) what [ "E4023" ] (codes_of diagnostics);
+          Alcotest.(check string) what message (message_of diagnostics "E4023")
+        in
+        refused "const" {|const printf = 5
+println("after")|}
+          "the const name `printf` is reserved for the built-in `printf` \
+           function; rename the const";
+        refused "var" {|var halt = 1
+println("after")|}
+          "the var name `halt` is reserved for the built-in `halt` function; \
+           rename the var";
+        refused "block-local"
+          {|def f() {
+  const println = 5
+}
+
+println("after")|}
+          "the const name `println` is reserved for the built-in `println` \
+           function; rename the const";
+        refused "const named for a door" {|const peek64 = 5
+println("after")|}
+          "the const name `peek64` is reserved for the built-in `peek64` \
+           function; rename the const";
+        refused "var named for a door" {|var array_get = 1
+println("after")|}
+          "the var name `array_get` is reserved for the built-in `array_get` \
+           function; rename the var");
+    tc "printf's data exemption stays with the built-in alone" (fun () ->
+        Alcotest.(check (list string))
+          "a parameter named printf is not the built-in" [ "E4004" ]
+          (codes_of
+             (check {|def f(printf Block) {
+  printf("%s %d\n", ["a", 1])
+}|}));
+        Alcotest.(check (list string))
+          "a function bound to the name is refused, then not exempt"
+          [ "E4023"; "E4004" ]
+          (codes_of
+             (check
+                {|const g = -> (format String, data Array) {}
+const printf = g
+printf("%s %d\n", ["a", 1])|})));
+    tc "names beside the builtins stay free" (fun () ->
+        let diagnostics =
+          check
+            {|def print_line(v Block) {}
+
+def println_all(v Block) {}
+
+class P {
+  def init() {}
+  def print(v Block) {}
+}
+
+def f(printf Block) Block {
+  return printf
+}
+
+println(f(3))|}
+        in
+        Alcotest.(check (list string)) "codes" [] (codes_of diagnostics));
+    tc "a def takes none of the memory doors' names either" (fun () ->
+        List.iter
+          (fun name ->
+            let diagnostics = check (Printf.sprintf "def %s() {}" name) in
+            Alcotest.(check (list string))
+              name [ "E4023" ] (codes_of diagnostics))
+          (List.map fst Emo_check.raw_mem_bindings
+          @ List.map fst Emo_check.gc_heap_bindings);
+        Alcotest.(check string)
+          "message"
+          "the def name `peek64` is reserved for the built-in `peek64` \
+           function; rename the def"
+          (message_of (check "def peek64() {}") "E4023"));
+    tc "the names the binding tables carry are the names held back" (fun () ->
+        let sorted names = List.sort_uniq String.compare names in
+        Alcotest.(check (list string))
+          "held back"
+          (sorted Emo_check.memory_doors)
+          (sorted
+             (List.map fst Emo_check.raw_mem_bindings
+             @ List.map fst Emo_check.gc_heap_bindings)));
+    tc "a door's name is refused on a target that binds no such door" (fun () ->
+        let check_on target source =
+          let items, parse_diags =
+            Emo_parser.parse_program_with_diagnostics ~file:"test.emo" ~source
+          in
+          (match parse_diags with
+          | [] -> ()
+          | _ -> Alcotest.fail "parse errors");
+          let diags, _refs, _requires, _types =
+            Emo_check.check_module_typed ~modules:[] ~current:[] ~target items
+          in
+          codes_of diags
+        in
+        Alcotest.(check (list string))
+          "peek64 on typescript" [ "E4023" ]
+          (check_on "typescript" "def peek64(addr Int64) Int64 { return addr }");
+        Alcotest.(check (list string))
+          "heap_new on wasm" [ "E4023" ]
+          (check_on "wasm" "def heap_new() {}");
+        Alcotest.(check (list string))
+          "peek64 on riscv64, which binds the door" [ "E4023" ]
+          (check_on "riscv64" "def peek64(addr Int64) Int64 { return addr }"));
+    tc "a method and a foreign def take none of the doors' names either"
+      (fun () ->
+        let refused what source message =
+          let diagnostics = check source in
+          Alcotest.(check (list string))
+            (what ^ " code") [ "E4023" ] (codes_of diagnostics);
+          Alcotest.(check string)
+            (what ^ " message") message
+            (message_of diagnostics "E4023")
+        in
+        refused "method"
+          {|class H {
+  def init() {}
+
+  def block_size() Int64 {
+    return 64
+  }
+}|}
+          "the method name `block_size` is reserved for the built-in \
+           `block_size` function; rename the method";
+        refused "interface signature"
+          {|interface Hash {
+  def block_size() Int64
+}|}
+          "the method name `block_size` is reserved for the built-in \
+           `block_size` function; rename the method";
+        refused "foreign def" {|foreign def ecall() Void = "my_ecall"|}
+          "the foreign def name `ecall` is reserved for the built-in `ecall` \
+           function; rename the foreign def";
+        (* The standard library's hashers answer their block under a name
+           of their own, `block_bytes`, for this rule. *)
+        let diagnostics =
+          check
+            {|class H {
+  def init() {}
+
+  def block_bytes() Int64 {
+    return 64
+  }
+}
+
+const h = H.new()
+println(h.block_bytes())|}
+        in
+        Alcotest.(check (list string)) "codes" [] (codes_of diagnostics));
+    tc "names beside the doors stay free" (fun () ->
+        let diagnostics =
+          check
+            {|def peek640(v Block) Block {
+  return v
+}
+
+def heap_newer(v Block) Block {
+  return v
+}
+
+def f(peek64 Block) Block {
+  return peek64
+}
+
+const sfence_like = 1
+println(f(3))
+println(peek640(1))
+println(heap_newer(2))
+println(sfence_like)|}
+        in
+        Alcotest.(check (list string)) "codes" [] (codes_of diagnostics));
+    tc "the refusal rides the program-wide name set too" (fun () ->
+        let diagnostics = check_program [ ("a", "def println() {}") ] in
+        Alcotest.(check bool) "E4023" true (has_code diagnostics "E4023");
+        let diagnostics = check_program [ ("b", "def heap_load() {}") ] in
+        Alcotest.(check bool)
+          "a door's name too" true
+          (has_code diagnostics "E4023"));
+  ]
+
 (* The error-handling convention's binding rule: a call answering a result
    tuple bound whole to one name warns (W4001) and refuses nothing — the
    compiler's first warning. Every shape that takes the tuple apart, and
@@ -3191,7 +3781,11 @@ b.push(1)|}
     tc "a gradual initializer takes the annotation" (fun () ->
         let diagnostics =
           check
-            {|const mixed = [1, "two"]
+            {|def any(v Block) Block {
+  return v
+}
+
+const mixed = [any(1), any("two")]
 const n Int64 = mixed[0]
 const s String = mixed[1]
 println(n + 1)
@@ -3242,7 +3836,11 @@ println(n + 1)|}
     tc "a bare container stays open on a gradual initializer" (fun () ->
         let diagnostics =
           check
-            {|const items Array = [1, "two"]
+            {|def any(v Block) Block {
+  return v
+}
+
+const items Array = [any(1), any("two")]
 println(items[1])
 println(items.length())|}
         in
@@ -3262,11 +3860,20 @@ println(items.length())|}
   return xs.length()
 }
 
-println(show([1, "two"]))|}
+println(show([1, 2]))|}
         in
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics);
         Alcotest.(check int) "count" 0 (List.length diagnostics);
+        let mixed =
+          check
+            "def show(xs Array) Int64 {\n\
+            \  return xs.length()\n\
+             }\n\n\
+             println(show([1, \"two\"]))"
+        in
+        Alcotest.(check bool)
+          "a mixed literal is still refused" true (has_code mixed "E4004");
         let sorted =
           check "def sorted(xs Array) Array {\n  return xs.sort()\n}"
         in
@@ -3763,6 +4370,7 @@ let () =
       ("corpus", corpus_tests);
       ("printf", printf_tests);
       ("expect", expect_tests);
+      ("array_literal", array_literal_tests);
       ("box", box_tests);
       ("atomic", atomic_tests);
       ("raw_memory", raw_memory_tests);
@@ -3776,6 +4384,7 @@ let () =
       ("bytes_ffi", bytes_ffi_tests);
       ("shape", shape_tests);
       ("r_enum", r_enum_tests);
+      ("builtin_function_name", builtin_function_tests);
       ("binding_pattern", binding_pattern_tests);
       ("result_binding", result_binding_tests);
       ("type_param", type_param_tests);

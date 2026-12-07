@@ -92,7 +92,7 @@ class Digest {
     return 32
   }
 
-  def block_size() Int64 {
+  def block_bytes() Int64 {
     return 64
   }
 }
@@ -210,7 +210,7 @@ class Wide {
     return self.outlen
   }
 
-  def block_size() Int64 {
+  def block_bytes() Int64 {
     return 128
   }
 }

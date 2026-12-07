@@ -85,7 +85,7 @@ class Digest {
   def sum() Bytes
   def reset() Void
   def size() Int64
-  def block_size() Int64
+  def block_bytes() Int64
 }
 
 def new() Digest
@@ -98,7 +98,7 @@ class Wide {
   def sum() Bytes
   def reset() Void
   def size() Int64
-  def block_size() Int64
+  def block_bytes() Int64
 }
 
 def new512() Wide
@@ -116,9 +116,10 @@ def sha512_256(data Bytes) Bytes
 流式形状：`write` 吸收任意多段、任意大小的数据，`sum` 回答到目前为止
 写入的全部内容的摘要并**让状态保持原样**——继续写就继续这条流，没有
 写入就再 `sum` 一次回答同一个摘要——`reset` 把哈希器回到初始状态。
-`size` 是摘要长度，`block_size` 是压缩块(`Digest` 64 字节，`Wide`
-128)。`Digest` 承载两个 32 位字变体，`Wide` 承载四个 64 位字变体;工
-厂名字就是变体。这里没有任何东西 raise。
+`size` 是摘要长度，`block_bytes` 是压缩块的字节数(`Digest` 64，`Wide`
+128)——不叫 `block_size`，那是一扇内存门的名字，没有 def 能用。`Digest`
+承载两个 32 位字变体，`Wide` 承载四个 64 位字变体;工厂名字就是变体。
+这里没有任何东西 raise。
 
 ## `crypto.sha3`——SHA-3 与 SHAKE
 
@@ -143,7 +144,7 @@ interface Hash {
   def sum() Bytes
   def reset() Void
   def size() Int64
-  def block_size() Int64
+  def block_bytes() Int64
 }
 
 def hmac_sha256(key Bytes, data Bytes) Bytes
