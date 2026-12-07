@@ -1,0 +1,10 @@
+const make = -> {
+  var x = 1
+  const f = -> {
+    println(x)
+  }
+  x = 2
+  return f
+}
+const g = make()
+g()

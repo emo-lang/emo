@@ -1,0 +1,11 @@
+// A read after the defining scope's write: the closure answers 2 —
+// the value at the read, not the 1 it was created around. (The
+// snapshot shape copies x at creation and writes 1.)
+var x = 1
+var seen = 0
+const f = -> {
+  seen = x
+}
+x = 2
+f()
+println(seen)

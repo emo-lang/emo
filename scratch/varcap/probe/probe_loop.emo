@@ -1,0 +1,13 @@
+// Each execution of the binding site births its own cell: three
+// iterations, three closures, printing 0, 1, 2 — not the last value
+// three times.
+var fns = [-> { println(0) }, -> { println(0) }, -> { println(0) }]
+for var i = 0; i < 3; i = i + 1 {
+  var x = i
+  fns[i] = -> {
+    println(x)
+  }
+}
+fns[0]()
+fns[1]()
+fns[2]()
