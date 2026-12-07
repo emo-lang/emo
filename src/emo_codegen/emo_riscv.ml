@@ -13988,6 +13988,7 @@ emo_gc_heap_slide:
     bge s5, s2, .Lgsl_adone
     ld a0, 0(s4)            # the new handle
     call emo_box_i64
+    call emo_retain         # the array holds the cell it stores (T18.1)
     sd a0, 0(s3)
     addi s3, s3, 8
     addi s4, s4, 16
@@ -13995,6 +13996,11 @@ emo_gc_heap_slide:
     j .Lgsl_ans
 .Lgsl_adone:
     ori a0, s1, 8           # the Array word (kind 4)
+    ld t1, 0(s1)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(s1)            # the birth's own claim (T18.1)
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)
@@ -14261,11 +14267,12 @@ emo_gc_ref_write:
 # emo_gc_ref_roots: an Array of the root words, registration order —
 # the elements are the Ref words themselves, no boxing.
 emo_gc_ref_roots:
-    addi sp, sp, -32
+    addi sp, sp, -48
     sd ra, 0(sp)
     sd s0, 8(sp)
     sd s1, 16(sp)
     sd s2, 24(sp)
+    sd s3, 32(sp)
     la t0, emo_gc_roots_n
     ld s1, 0(t0)
     addi a0, s1, 1
@@ -14273,20 +14280,20 @@ emo_gc_ref_roots:
     mv s2, a0               # the block base
     addi t1, a0, 8
     sd s1, 0(t1)
-    la s0, emo_gc_roots
-    addi t1, s2, 16         # the element cursor
-    li t2, 0
+    la s0, emo_gc_roots     # the registry's cursor
+    addi s3, s2, 16         # the element cursor
 .Lgrr_loop:
-    bge t2, s1, .Lgrr_done
-    slli t3, t2, 3
-    add t3, s0, t3
-    ld a0, 0(t3)
+    la t4, emo_gc_roots
+    slli t5, s1, 3
+    add t5, t4, t5
+    bgeu s0, t5, .Lgrr_done
+    ld a0, 0(s0)
     call emo_retain           # the array holds every Ref word it lists
                               #   (T18.1) — the registry's residents are
                               #   the bindings', never the listing's
-    sd a0, 0(t1)
-    addi t1, t1, 8
-    addi t2, t2, 1
+    sd a0, 0(s3)
+    addi s3, s3, 8
+    addi s0, s0, 8
     j .Lgrr_loop
 .Lgrr_done:
     ori a0, s2, 8
@@ -14300,7 +14307,8 @@ emo_gc_ref_roots:
     ld s0, 8(sp)
     ld s1, 16(sp)
     ld s2, 24(sp)
-    addi sp, sp, 32
+    ld s3, 32(sp)
+    addi sp, sp, 48
     ret
 
 # ---- the heap's own queries ----
