@@ -3945,6 +3945,13 @@ def desktop() Void {
       (R.ok, now) then {
         if now / 60 != peek64(buf + desk_painted_minute) {
           desk_chrome(f)
+          // The ledger's line (EmoOS T18.3): the allocator's pair the
+          // gate's verb 68 answers at the bar's own minute — the soak's
+          // flat-ledger reader, the line riding the console's stager
+          // like every console line (the raw uart print's tearing kept
+          // out of the steady state).
+          const led = ecall(68, 0, 0, 0, 0, 0, 0)
+          println("frames ${led >> 32} ${led & 4294967295}")
         }
       }
     }
