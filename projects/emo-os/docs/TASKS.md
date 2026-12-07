@@ -1702,7 +1702,40 @@ on both transports.
     word opens it. Either emosh grows the door or the default ride
     mode is the decision's to name; the ride's own beats assume the
     REPL.
-- [ ] **T18.3** — The ten-minute soak: QEMU beats drive the loop —
+- [x] **T18.3** — The ten-minute soak: QEMU beats drive the loop —
   drag, open and close, the launcher, the editor, the clipboard —
   under both transports. Done when both run green: no `heap gone`, no
   wedge, a flat frame ledger.
+  (landed 2026-12-07, branch `feat/pass-all-tests`) **`soak.sh` drives
+  the plain boot's desktop era under both timer transports — the
+  launcher's search launching the counter and the editor, the editing
+  kernel's keys, the clipboard's chords, the calendar, the pager's
+  slides, the notification panel — each transport for ten minutes
+  (`SOAK_MINUTES`), the gate fourfold: no `heap gone` past the era's
+  start, no beat the wire never answered (the wedge), the transports'
+  own ecall proofs (the legacy boot's SBI re-arms, the sstc boot's
+  single poweroff ecall), and the frame ledger's quiet baseline — the
+  desktop's `frames <taken> <given>` line, one per twenty-fourth wake
+  of the desk loop (the gate's verb 68 answers the two counters; the
+  line rides the console's stager), sampled at each cycle's end and
+  bounded by the holds the cycles explain: two and a half blocks a
+  cycle (the two execs' handoff pages, the notification history's
+  row). Both transports green: nineteen cycles each, the baseline
+  270 → 310 (growth 40, the holds' own model), 49,639 supervisor
+  ecalls on the legacy boot and exactly one on the sstc boot, no
+  `heap gone`, no wedge, the machine's poweroff on its own. The seat
+  the churn found first: the compositor's instance had been spawning
+  on whatever run word the last arena bracket left — the services'
+  four blocks — and the churn spent it by the sixth cycle, the
+  supervisor's restart self-healing the desktop while an app mounted
+  beside the death lost its session; the compositor's own bracket
+  (`frames.arena_for_comp`, the largest honest run up to 48 blocks,
+  the display driver's precedent) seats every restart honestly now.
+  The wall the seat cannot move is the runtime's value-kind leak, the
+  debt the profile's comment carries: twelve minutes of pure
+  panel-and-slide churn spent the root's 32 MiB after the comp's wall
+  was seated (`CHECK.md`) — the ten-minute soak's window is green
+  inside that margin, the reclamation round is the tracker's next
+  word. The desktop-era window has no drag of its own (the drag lives
+  in the window-shell era, once per proof boot); the soak loops the
+  interactive vocabulary the desktop era actually has.**

@@ -268,6 +268,20 @@ emo_start:
     la t0, emo_arena_run_len
     li t1, EMO_KOFF + 0x87003158
     sd t0, 0(t1)
+    # the take hooks' cells (EmoOS T18.3): the runtime's hook word's
+    # address, and the two entries the compositor's bracket copies
+    # between — the buddy's take_run and the boot-reserved seat's own.
+    # The cells park here because frames.emo's boot has just cleared
+    # the page; the seat's base cell the boot parked itself.
+    la t0, emo_arena_take_hook
+    li t1, EMO_KOFF + 0x87003160
+    sd t0, 0(t1)
+    la t0, emo_frames__take_run
+    li t1, EMO_KOFF + 0x87003168
+    sd t0, 0(t1)
+    la t0, emo_frames__comp_seat_take
+    li t1, EMO_KOFF + 0x87003170
+    sd t0, 0(t1)
     # the kernel's own table (T6.1): sv39.emo maps the image by its
     # permission boundaries, the rest of the RAM, the devices, and the
     # window the user still runs in, over frames the allocator hands

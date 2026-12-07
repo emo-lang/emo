@@ -1136,7 +1136,15 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
       }
       s = s + 1
     }
-    if !lane {
+    if !lane && main.input_entitled(caller) {
+      // The focus's own rule (emo-desktop A11.2) is the era's too: an
+      // application's window at the focus holds the machine's ear, the
+      // serial's bytes are its, and the ring keeps them until its read
+      // pops — the poll skips the pop while the desktop's ground does
+      // not hold the focus back. Without it the byte's owner was the
+      // scheduler's coin: the app's read parks between its repaints,
+      // and the poll's wake could pop the app's key into the shell's
+      // line first (T18.3's soak drove the race to certain).
       if peek64(era_in_cons) != peek64(era_in_prod) {
         var cons = peek64(era_in_cons)
         var b = peek8(era_in_ring + (cons % 128)).to_int64()
@@ -1933,6 +1941,14 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // blocks taken, mapped at the pages after the cell's end, the rows
     // the death reclaim walks home; the answer is the new end's page.
     return space.grow(peek64(handoff_caller), peek64(caller_space_cell), r0)
+  }
+  if n == 68 {
+    // The allocator's ledger (EmoOS T18.3): the two counters packed,
+    // taken above given — the gate's own, no service between. The desk
+    // pass's minute turn is the reader, its println the printer: the
+    // line rides the console's stager like every console line, the raw
+    // uart print's tearing kept out of the steady state.
+    return frames.ledger()
   }
   if n == 49 {
     // getpid() (T1.4b1): the caller's own number.

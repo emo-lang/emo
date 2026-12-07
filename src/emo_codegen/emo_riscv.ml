@@ -6139,19 +6139,23 @@ emo_release_walk:
 .Lrel_dbl:
     # the walk frame sits 32 bytes up (the sub-frame the push pushed):
     # its ra is the second release's caller — the one value this dump
-    # exists for
-    ld a0, 32(sp)
+    # exists for. The block's address rides t0, and the console's hook
+    # spends the t registers, so it goes under this frame before the
+    # first byte rides out
+    addi sp, sp, -16
+    sd t0, 0(sp)             # the block's address
+    ld a0, 48(sp)            # the walk frame's ra (32 below the old sp)
     call emo_diag_dec
     li a0, 32
     call emo_console_emit
-    mv a0, t0
-    call emo_diag_dec       # the block's address
+    ld a0, 0(sp)
+    call emo_diag_dec        # the block's address
     li a0, 32
     call emo_console_emit
     la t0, emo_cur_slot
     ld t0, 0(t0)
     ld a0, 8(t0)
-    call emo_diag_dec       # the freeing pid
+    call emo_diag_dec        # the freeing pid
     li a0, 10
     call emo_console_emit
     la a0, msg_freecycle
@@ -12714,14 +12718,20 @@ emo_os_user_exit:
 # entry: the kernel's enter shim calls it after its loader built and
 # staged the boot table, so slot 0's word names the space the boot
 # pass already runs on and the first switch back to it installs the
-# same one. Masked, like every writer of scheduler state.
+# same one. Masked, like every writer of scheduler state — and the
+# exit restores the entry's IE bit, never blindly re-enabling: the
+# boot's own handoff runs masked end to end, and a blind unmask here
+# opened a tick's window between the anchor's arm and the sret, whose
+# interrupt took the sret's own address as its sepc and landed the
+# machine in U-mode at a kernel word (found on the metal, 2026-12-07).
     .globl emo_space_set
 emo_space_set:
-    csrci sstatus, 2
-    la t0, emo_cur_slot
-    ld t0, 0(t0)
-    sd a0, 872(t0)
-    csrsi sstatus, 2
+    emo_irq_save t0         # the entry's IE bit (no-op in U-mode
+                            #   user/app, like every save here)
+    la t1, emo_cur_slot
+    ld t1, 0(t1)
+    sd a0, 872(t1)
+    emo_irq_restore t0
     ret
 
 # emo_self_pid: a0 = the current process's Pid word.
@@ -12925,20 +12935,25 @@ emo_copy_deep:
     sd t0, 48(sp)
     j .Lcd_wrap
 .Lcd_zero:
-    ld a0, 8(sp)
-    call emo_diag_dec       # the tagged source word (the kind rides it)
-    li a0, 32
-    call emo_console_emit
-    mv a0, t2
-    call emo_diag_dec       # the source block
-    li a0, 32
-    call emo_console_emit
-    mv a0, t6
-    call emo_diag_dec       # the index
+    # the console's hook spends the t registers: the source block and
+    # the index go under this frame before the first byte rides out
+    addi sp, sp, -16
+    sd t2, 0(sp)             # the source block
+    sd t6, 8(sp)             # the index
+    ld a0, 24(sp)
+    call emo_diag_dec        # the tagged source word (the kind rides it)
     li a0, 32
     call emo_console_emit
     ld a0, 0(sp)
-    call emo_diag_dec       # the caller's ra
+    call emo_diag_dec        # the source block
+    li a0, 32
+    call emo_console_emit
+    ld a0, 8(sp)
+    call emo_diag_dec        # the index
+    li a0, 32
+    call emo_console_emit
+    ld a0, 16(sp)
+    call emo_diag_dec        # the caller's ra
     li a0, 10
     call emo_console_emit
     la a0, msg_freecycle
@@ -13080,20 +13095,26 @@ emo_copy_out:
     sd t6, 40(sp)
     j .Lco_loop
 .Lco_zero:
+    # the console's hook spends the t registers: the source block and
+    # the index go under this frame before the first byte rides out
+    addi sp, sp, -16
+    sd t2, 0(sp)             # the source block
+    sd t6, 8(sp)             # the index
+    ld a0, 24(sp)
+    call emo_diag_dec        # the tagged candidate (the kind rides it)
+    li a0, 32
+    call emo_console_emit
+    ld a0, 0(sp)
+    call emo_diag_dec        # the source block
+    li a0, 32
+    call emo_console_emit
     ld a0, 8(sp)
-    call emo_diag_dec       # the tagged candidate (the kind rides it)
+    call emo_diag_dec        # the index
     li a0, 32
     call emo_console_emit
-    mv a0, t2
-    call emo_diag_dec       # the source block
-    li a0, 32
-    call emo_console_emit
-    mv a0, t6
-    call emo_diag_dec       # the index
-    li a0, 32
-    call emo_console_emit
-    ld a0, 0(t2)
-    call emo_diag_dec       # the source header
+    ld t0, 0(sp)
+    ld a0, 0(t0)
+    call emo_diag_dec        # the source header
     li a0, 10
     call emo_console_emit
     la a0, msg_freecycle
@@ -13230,22 +13251,23 @@ emo_copy_out_at:
     addi sp, sp, 16
     ret
 .Lcoa_zero:
-    sd a0, 8(sp)
+    sd a0, 8(sp)             # the word, the dump's one live value
     mv a0, a1
-    call emo_diag_dec           # the scan index
+    call emo_diag_dec        # the scan index
+    li a0, 32
+    call emo_console_emit
+    la t0, emo_cur_slot      # the slot pointer, re-read after every
+    ld t0, 0(t0)             #   crossing — the console's hook spends t0
+    ld a0, 32(t0)
+    call emo_diag_dec        # the mailbox's length
     li a0, 32
     call emo_console_emit
     la t0, emo_cur_slot
     ld t0, 0(t0)
-    ld a0, 32(t0)
-    call emo_diag_dec           # the mailbox's length
-    li a0, 32
-    call emo_console_emit
     ld a0, 24(t0)
-    call emo_diag_dec           # the ring's head
+    call emo_diag_dec        # the ring's head
     li a0, 10
     call emo_console_emit
-    ld a0, 8(sp)
     la a0, msg_blocked
     la a1, msg_blocked_end
     call emo_fail
@@ -13988,6 +14010,7 @@ emo_gc_heap_slide:
     bge s5, s2, .Lgsl_adone
     ld a0, 0(s4)            # the new handle
     call emo_box_i64
+    call emo_retain         # the array holds the cell it stores (T18.1)
     sd a0, 0(s3)
     addi s3, s3, 8
     addi s4, s4, 16
@@ -13995,6 +14018,11 @@ emo_gc_heap_slide:
     j .Lgsl_ans
 .Lgsl_adone:
     ori a0, s1, 8           # the Array word (kind 4)
+    ld t1, 0(s1)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(s1)            # the birth's own claim (T18.1)
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)
@@ -14261,11 +14289,12 @@ emo_gc_ref_write:
 # emo_gc_ref_roots: an Array of the root words, registration order —
 # the elements are the Ref words themselves, no boxing.
 emo_gc_ref_roots:
-    addi sp, sp, -32
+    addi sp, sp, -48
     sd ra, 0(sp)
     sd s0, 8(sp)
     sd s1, 16(sp)
     sd s2, 24(sp)
+    sd s3, 32(sp)
     la t0, emo_gc_roots_n
     ld s1, 0(t0)
     addi a0, s1, 1
@@ -14273,20 +14302,20 @@ emo_gc_ref_roots:
     mv s2, a0               # the block base
     addi t1, a0, 8
     sd s1, 0(t1)
-    la s0, emo_gc_roots
-    addi t1, s2, 16         # the element cursor
-    li t2, 0
+    la s0, emo_gc_roots     # the registry's cursor
+    addi s3, s2, 16         # the element cursor
 .Lgrr_loop:
-    bge t2, s1, .Lgrr_done
-    slli t3, t2, 3
-    add t3, s0, t3
-    ld a0, 0(t3)
+    la t4, emo_gc_roots
+    slli t5, s1, 3
+    add t5, t4, t5
+    bgeu s0, t5, .Lgrr_done
+    ld a0, 0(s0)
     call emo_retain           # the array holds every Ref word it lists
                               #   (T18.1) — the registry's residents are
                               #   the bindings', never the listing's
-    sd a0, 0(t1)
-    addi t1, t1, 8
-    addi t2, t2, 1
+    sd a0, 0(s3)
+    addi s3, s3, 8
+    addi s0, s0, 8
     j .Lgrr_loop
 .Lgrr_done:
     ori a0, s2, 8
@@ -14300,7 +14329,8 @@ emo_gc_ref_roots:
     ld s0, 8(sp)
     ld s1, 16(sp)
     ld s2, 24(sp)
-    addi sp, sp, 32
+    ld s3, 32(sp)
+    addi sp, sp, 48
     ret
 
 # ---- the heap's own queries ----
