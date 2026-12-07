@@ -599,6 +599,13 @@ def take_run(n Int64) Int64 {
   return peek64(lo) + (start * block)
 }
 
+// The ledger's packed answer (EmoOS T18.3): taken in the high half and
+// given in the low, the one word the gate's verb 68 hands the desk
+// pass — the minute turn its reader, the console's stager its printer.
+def ledger() Int64 {
+  return (peek64(taken) << 32) | peek64(given)
+}
+
 // The account: `frames <taken> <given>` on the console — the machine's
 // last line. The trap shim's exit route and the boot stub's own
 // shutdown both call it, so every end the kernel owns ends with its

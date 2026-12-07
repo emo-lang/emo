@@ -1934,6 +1934,14 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // the death reclaim walks home; the answer is the new end's page.
     return space.grow(peek64(handoff_caller), peek64(caller_space_cell), r0)
   }
+  if n == 68 {
+    // The allocator's ledger (EmoOS T18.3): the two counters packed,
+    // taken above given — the gate's own, no service between. The desk
+    // pass's minute turn is the reader, its println the printer: the
+    // line rides the console's stager like every console line, the raw
+    // uart print's tearing kept out of the steady state.
+    return frames.ledger()
+  }
   if n == 49 {
     // getpid() (T1.4b1): the caller's own number.
     return peek64(handoff_caller)
