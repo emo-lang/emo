@@ -3490,96 +3490,125 @@ and printf_num_pad sign body width minus zero =
 
 and printf_hash_float conv minus plus space letter width prec f =
   let zero = false in
-  match conv with
-  | 'f' | 'F' ->
-      let rendered =
-        Printf.sprintf "%.*f" (match prec with Some p -> p | None -> 6) f
-      in
-      let body =
-        match prec with
-        | Some 0 when not (String.contains rendered '.') -> rendered ^ "."
-        | _ -> rendered
-      in
-      let sign =
-        if body <> "" && body.[0] = '-' then "-"
-        else if plus then "+"
-        else if space then " "
-        else ""
-      in
-      let body =
-        if sign = "-" then String.sub body 1 (String.length body - 1) else body
-      in
-      printf_num_pad sign body width minus zero
-  | 'e' | 'E' ->
-      let rendered =
-        Printf.sprintf "%.*e" (match prec with Some p -> p | None -> 6) f
-      in
-      let body =
-        match prec with
-        | Some 0 when not (String.contains rendered '.') ->
-            let epos = String.index rendered 'e' in
-            String.sub rendered 0 epos ^ "."
-            ^ String.sub rendered epos (String.length rendered - epos)
-        | _ -> rendered
-      in
-      let sign =
-        if body <> "" && body.[0] = '-' then "-"
-        else if plus then "+"
-        else if space then " "
-        else ""
-      in
-      let body =
-        if sign = "-" then String.sub body 1 (String.length body - 1) else body
-      in
-      printf_num_pad sign body width minus zero
-  | _ ->
-      (* C's %g with '#': the trailing zeros stay. *)
-      let p = match prec with Some p -> if p = 0 then 1 else p | None -> 6 in
-      let sci = Printf.sprintf "%.*e" (p - 1) f in
-      let epos = String.index sci 'e' in
-      let mantissa = String.sub sci 0 epos in
-      let x =
-        int_of_string (String.sub sci (epos + 1) (String.length sci - epos - 1))
-      in
-      let digits = String.concat "" (String.split_on_char '.' mantissa) in
-      let negative = digits <> "" && digits.[0] = '-' in
-      let digits =
-        if negative then String.sub digits 1 (String.length digits - 1)
-        else digits
-      in
-      let count = String.length digits in
-      let body =
-        if x >= -4 && x < p then begin
-          let point = x + 1 in
-          if point <= 0 then "0." ^ String.make (-point) '0' ^ digits
-          else if point >= count then digits ^ String.make (point - count) '0'
-          else
-            String.sub digits 0 point ^ "."
-            ^ String.sub digits point (count - point)
-        end
-        else begin
-          let frac =
-            if count > 1 then String.sub digits 1 (count - 1) else ""
-          in
-          let e = if conv = 'G' then "E" else "e" in
-          let a = abs x in
-          let xstr =
-            (if x < 0 then "-" else "+")
-            ^ (if a < 10 then "0" else "")
-            ^ string_of_int a
-          in
-          if count > 1 then String.make 1 digits.[0] ^ "." ^ frac ^ e ^ xstr
-          else String.make 1 digits.[0] ^ e ^ xstr
-        end
-      in
-      let sign =
-        if negative then "-"
-        else if plus then "+"
-        else if space then " "
-        else ""
-      in
-      ignore letter;
-      printf_num_pad sign body width minus zero
+  (* C's '#' says nothing for a non-finite: the body is the plain
+     spelling, the upper letters included — walking the digits of "nan"
+     would die looking for an exponent. *)
+  if Float.is_nan f || Float.is_infinite f then begin
+    let raw =
+      if Float.is_nan f then "nan" else if f < 0.0 then "-inf" else "inf"
+    in
+    let raw =
+      if conv = 'F' || conv = 'E' || conv = 'G' then printf_upper_special raw
+      else raw
+    in
+    let sign =
+      if raw.[0] = '-' then "-"
+      else if plus then "+"
+      else if space then " "
+      else ""
+    in
+    let body =
+      if raw.[0] = '-' then String.sub raw 1 (String.length raw - 1) else raw
+    in
+    ignore letter;
+    printf_num_pad sign body width minus zero
+  end
+  else
+    match conv with
+    | 'f' | 'F' ->
+        let rendered =
+          Printf.sprintf "%.*f" (match prec with Some p -> p | None -> 6) f
+        in
+        let body =
+          match prec with
+          | Some 0 when not (String.contains rendered '.') -> rendered ^ "."
+          | _ -> rendered
+        in
+        let sign =
+          if body <> "" && body.[0] = '-' then "-"
+          else if plus then "+"
+          else if space then " "
+          else ""
+        in
+        let body =
+          if sign = "-" then String.sub body 1 (String.length body - 1)
+          else body
+        in
+        printf_num_pad sign body width minus zero
+    | 'e' | 'E' ->
+        let rendered =
+          Printf.sprintf "%.*e" (match prec with Some p -> p | None -> 6) f
+        in
+        let body =
+          match prec with
+          | Some 0 when not (String.contains rendered '.') ->
+              let epos = String.index rendered 'e' in
+              String.sub rendered 0 epos ^ "."
+              ^ String.sub rendered epos (String.length rendered - epos)
+          | _ -> rendered
+        in
+        let sign =
+          if body <> "" && body.[0] = '-' then "-"
+          else if plus then "+"
+          else if space then " "
+          else ""
+        in
+        let body =
+          if sign = "-" then String.sub body 1 (String.length body - 1)
+          else body
+        in
+        printf_num_pad sign body width minus zero
+    | _ ->
+        (* C's %g with '#': the trailing zeros stay. *)
+        let p =
+          match prec with Some p -> if p = 0 then 1 else p | None -> 6
+        in
+        let sci = Printf.sprintf "%.*e" (p - 1) f in
+        let epos = String.index sci 'e' in
+        let mantissa = String.sub sci 0 epos in
+        let x =
+          int_of_string
+            (String.sub sci (epos + 1) (String.length sci - epos - 1))
+        in
+        let digits = String.concat "" (String.split_on_char '.' mantissa) in
+        let negative = digits <> "" && digits.[0] = '-' in
+        let digits =
+          if negative then String.sub digits 1 (String.length digits - 1)
+          else digits
+        in
+        let count = String.length digits in
+        let body =
+          if x >= -4 && x < p then begin
+            let point = x + 1 in
+            if point <= 0 then "0." ^ String.make (-point) '0' ^ digits
+            else if point >= count then digits ^ String.make (point - count) '0'
+            else
+              String.sub digits 0 point ^ "."
+              ^ String.sub digits point (count - point)
+          end
+          else begin
+            let frac =
+              if count > 1 then String.sub digits 1 (count - 1) else ""
+            in
+            let e = if conv = 'G' then "E" else "e" in
+            let a = abs x in
+            let xstr =
+              (if x < 0 then "-" else "+")
+              ^ (if a < 10 then "0" else "")
+              ^ string_of_int a
+            in
+            if count > 1 then String.make 1 digits.[0] ^ "." ^ frac ^ e ^ xstr
+            else String.make 1 digits.[0] ^ e ^ xstr
+          end
+        in
+        let sign =
+          if negative then "-"
+          else if plus then "+"
+          else if space then " "
+          else ""
+        in
+        ignore letter;
+        printf_num_pad sign body width minus zero
 
 and printf_render span (fmt : string) (items : value array) : string =
   let parts =
