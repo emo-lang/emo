@@ -145,11 +145,14 @@ matches no import of this module`) instead of carrying it silently.
 Re-entrancy is part of the contract: a host closure may call back into
 the package while an outer call is live. Every surface entry that
 drives the machine — `call`, and `instantiate`'s start run — saves the
-interpreter's machine state (the operand stack top, the current
-instance, the store views) before the run and hands it back after, so
-a re-entrant call builds its frame at the caller's operand top and the
-outer call's frame survives untouched; the discipline the
-cross-instance import call already ran on. Same-instance recursion
+operand stack top and the current instance before the run and hands
+them back after, so a re-entrant call builds its frame at the caller's
+operand top and the outer call's frames survive untouched. The store
+rides the instance's record, never a copy: a record is current
+whenever its instance is not the one running — leaving writes it,
+entering loads it — so a call re-entered on the instance below sees
+what the outer run has already dropped or grown, and its own changes
+stay seen. Same-instance recursion
 through a host closure is the deep shape, and it works (`host-reentry-fixture.emo`).
 
 One entry point stays closed: during `instantiate`'s import-resolution
@@ -331,11 +334,14 @@ builds and prints what the Node host prints.
 - **An interpreter, at an interpreter's pace.** A simple instruction
   costs about a microsecond; a compiler-built program boxes its
   values, so a boxed loop iteration costs about a millisecond.
-- **Recursion on the host stack.** Every wasm frame, and every block
-  entered, is a level of the interpreter's own recursion: a plain call
-  stack about three and a half thousand frames deep fills the process
-  stack of the compiled runner — far fewer when the frames nest blocks
-  deeply — and the next level is a segmentation fault, not a trap.
+- **A call stack with a ceiling.** The interpreter keeps wasm's call
+  stack — the frames, the blocks open in them, the operand slots — in
+  arenas of its own, so a wasm program's depth is not the host's: a
+  plain recursion 262,136 frames deep runs to the end under
+  `projects/emo-wasm`, where the Node host refused long before. The
+  arenas are bounded — 262,144 frames, 524,288 open blocks, and
+  16,777,216 operand slots — and the call past any of them is the trap
+  `call stack exhausted`, never a fault.
 - **`["ocaml", "c"]` only, honestly.** The interpreter consumes the
   package wherever it runs; the two compiled targets are the ones
   verified byte-for-byte (the demo's golden is identical on both).

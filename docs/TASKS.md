@@ -5795,12 +5795,13 @@ nothing pending.
       (`internal/emo_host.emo`), pinned by `emo-host-fixture.emo`.
 - [ ] **T107.6** — The proof: the GC fixture's golden, and the
       compiler's own artifacts byte-identical under `projects/emo-wasm`
-      and the Node host. The golden is in; hello world and 72 of the 95
+      and the Node host. The golden is in; hello world and 74 of the 95
       examples that build for `wasm` print the same bytes and exit
-      status as the Node host, none differs; twenty compute-heavy ones
-      did not finish inside 600 s under the interpreter, and two
-      (`dom_relaxed`, `template_edge`) crash the runner with a
-      segmentation fault on their 512-deep nesting test (`CHECK.md`).
+      status as the Node host, none differs — `dom_relaxed` and
+      `template_edge` among them since the runner's call stack became
+      the machine's own (`CHECK.done.md`); twenty compute-heavy ones
+      did not finish inside 600 s under the interpreter before that
+      change, and the four retried under the machine do not either.
 - [ ] **T107.7** — The conformance corpus: the function-references and
       GC families vendored from the testsuite at a second pin. Half
       way: wabt 1.0.42 (installed 2026-12-06, still the newest release)

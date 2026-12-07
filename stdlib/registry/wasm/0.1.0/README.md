@@ -111,9 +111,9 @@ registration, or an invocation with its expected values or trap.
   `assert_trap` traps, and nothing is pending.
 
 The run driver is compiled rather than interpreted: the evaluator is
-correct but cannot carry the loop-heavy memory tests (its own recursion
-limit), while the `ocaml` backend emits boxed `Int64`. The two share the
-same source.
+correct but slow — a recursion 16,384 wasm frames deep takes it 169 s
+where the `c` leg takes 17 — while the `ocaml` backend emits boxed
+`Int64`. The two share the same source.
 
 ## Why a wasm runtime lives in a language repository
 
