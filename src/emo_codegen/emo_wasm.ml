@@ -1,5 +1,5 @@
-(* The Wasm backend: lowers the IR to a WasmGC module (Emo_wat's AST),
-   serialized as binary .wasm and readable .wat.
+(* The Wasm backend: lowers the IR to a WasmGC module (Emo_wasm_module's
+   AST), serialized as the binary .wasm — the build's one artifact.
 
    Value model: every dynamic value is an anyref into a boxed struct —
    $vint (i64), $vfloat (f64), $vbool, $vchar, $vstring (UTF-8 byte
@@ -16,7 +16,7 @@
    belongs to the host's own scratch. *)
 
 module Ast = Emo_ast
-module W = Emo_wat
+module W = Emo_wasm_module
 
 (* ---- Fixed type table ---- *)
 
@@ -582,7 +582,6 @@ type env = {
   mutable local_map : (string * int) list;
   mutable binders : (string * W.instr list) list;
   mutable fname : string;
-  mutable fparams : string list;
   mutable current_class : string option;
   mutable fresh : int;
   mutable types : W.typ list;
@@ -3433,21 +3432,18 @@ and emit_closure env params cbody : int =
   let saved_map = env.local_map in
   let saved_binders = env.binders in
   let saved_fname = env.fname in
-  let saved_fparams = env.fparams in
   let names = List.map fst params in
   env.rev <- [];
   env.local_decls <- List.map (fun _ -> W.Anyref) names;
   env.local_map <- List.mapi (fun i n -> (n, i)) names;
   env.binders <- [];
   env.fname <- "";
-  env.fparams <- [];
   let body = stmts_value env cbody ~tail:true in
   let _, sig_t = closure_type env (List.length names) in
   env.hidden <-
     ( fidx,
       {
         W.ftype_idx = sig_t;
-        fparams = names;
         (* the head of local_decls is the params' own entries; only the
            rest are declared locals *)
         flocals =
@@ -3462,7 +3458,6 @@ and emit_closure env params cbody : int =
   env.local_map <- saved_map;
   env.binders <- saved_binders;
   env.fname <- saved_fname;
-  env.fparams <- saved_fparams;
   fidx
 
 and stmts env (xs : Emo_ir.stmt list) ~(tail : bool) : W.instr list =
@@ -3793,14 +3788,12 @@ and emit_receive_handler env (caps : (string * int * W.valtype) list)
   let saved_map = env.local_map in
   let saved_binders = env.binders in
   let saved_fname = env.fname in
-  let saved_fparams = env.fparams in
   let saved_cc = env.current_class in
   env.rev <- [];
   env.local_decls <- [ W.Anyref; W.Anyref ];
   env.local_map <- [ ("__recv_msg", 0); ("__recv_args", 1) ];
   env.binders <- [];
   env.fname <- Printf.sprintf "__recv_%d" fidx;
-  env.fparams <- [ "__recv_msg"; "__recv_args" ];
   env.current_class <- None;
   let unpacked =
     List.concat_map
@@ -3847,7 +3840,6 @@ and emit_receive_handler env (caps : (string * int * W.valtype) list)
     ( fidx,
       {
         W.ftype_idx = t_numop;
-        fparams = [ "__recv_msg"; "__recv_args" ];
         (* local_decls opens with one entry per parameter; only the rest
            are declared locals — the head entries are the params' own
            slots, the convention every other emit point slices by *)
@@ -3863,7 +3855,6 @@ and emit_receive_handler env (caps : (string * int * W.valtype) list)
   env.local_map <- saved_map;
   env.binders <- saved_binders;
   env.fname <- saved_fname;
-  env.fparams <- saved_fparams;
   env.current_class <- saved_cc;
   fidx
 
@@ -4048,7 +4039,6 @@ let emit_func env (f : Emo_ir.func) : W.func_type =
   env.local_map <- List.mapi (fun i (n, _) -> (n, i)) f.Emo_ir.fparams;
   env.binders <- [];
   env.fname <- f.Emo_ir.fname;
-  env.fparams <- List.map fst f.Emo_ir.fparams;
   (* A class member's mangled name opens with the class's cname; field
      reads inside fall back to it. *)
   let owner =
@@ -4072,7 +4062,6 @@ let emit_func env (f : Emo_ir.func) : W.func_type =
     let init = stmts_value env f.Emo_ir.fbody ~tail:true in
     {
       W.ftype_idx = type_idx env (W.FuncT ([], [ W.Anyref ]));
-      fparams = [];
       flocals = List.map (fun t -> (1, t)) env.local_decls;
       fbody =
         [
@@ -4099,7 +4088,6 @@ let emit_func env (f : Emo_ir.func) : W.func_type =
     let scratches = List.filteri (fun i _ -> i >= nparams) env.local_decls in
     {
       W.ftype_idx = type_idx env (W.FuncT (param_types, [ W.Anyref ]));
-      fparams = List.map fst f.Emo_ir.fparams;
       flocals = List.map (fun t -> (1, t)) scratches;
       fbody = body;
     }
@@ -4162,7 +4150,6 @@ let emit_ctor_factory env (c : Emo_ir.class_) ~(pad : int) : W.func_type =
   env.local_map <- List.mapi (fun i (n, _) -> (n, i)) params;
   env.binders <- [];
   env.fname <- c.Emo_ir.cname ^ "__new";
-  env.fparams <- List.map fst params;
   env.current_class <- Some c.Emo_ir.cname;
   let self_local = fresh_local env "self" W.Anyref in
   let body =
@@ -4178,7 +4165,6 @@ let emit_ctor_factory env (c : Emo_ir.class_) ~(pad : int) : W.func_type =
   {
     W.ftype_idx =
       type_idx env (W.FuncT (List.map (fun _ -> W.Anyref) params, [ W.Anyref ]));
-    fparams = List.map fst params;
     flocals =
       List.map
         (fun t -> (1, t))
@@ -4369,7 +4355,6 @@ let rt_to_str () : W.func_type =
   in
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "v" ];
     flocals = [];
     fbody =
       [
@@ -4391,7 +4376,6 @@ let rt_int_str () : W.func_type =
   let scratch = 60000 in
   {
     W.ftype_idx = t_int_str;
-    fparams = [ "v" ];
     flocals = [ (1, W.RefNull t_bytes); (1, W.I32); (1, W.I32); (1, W.I32) ];
     fbody =
       [
@@ -4490,7 +4474,6 @@ let rt_int_str () : W.func_type =
 let rt_bool_str () : W.func_type =
   {
     W.ftype_idx = t_bool_str;
-    fparams = [ "v" ];
     flocals = [];
     fbody =
       [
@@ -4585,7 +4568,6 @@ let rt_char_str () : W.func_type =
   in
   {
     W.ftype_idx = t_char_str;
-    fparams = [ "v" ];
     flocals = [ (1, W.I32); (1, W.RefNull t_bytes) ];
     fbody =
       n_code
@@ -4613,7 +4595,6 @@ let rt_instance_str () : W.func_type =
   if !wasi_mode then
     {
       W.ftype_idx = t_sig1;
-      fparams = [ "v" ];
       flocals = [ (1, W.I64); (3, W.I32); (1, W.RefNull t_bytes) ];
       fbody =
         [
@@ -4634,7 +4615,6 @@ let rt_instance_str () : W.func_type =
   else
     {
       W.ftype_idx = t_sig1;
-      fparams = [ "v" ];
       flocals = [];
       fbody =
         [
@@ -4736,7 +4716,6 @@ let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
   in
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "v" ];
     (* the fallthrough inlines rt_instance_str's body, whose wasi
        cycle rides locals 1-5 — the declaration has to cover it *)
     flocals =
@@ -4758,7 +4737,6 @@ let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
 let rt_bytes_from_mem () : W.func_type =
   {
     W.ftype_idx = t_bytes_from_mem;
-    fparams = [ "ptr"; "len" ];
     flocals = [ (1, W.RefNull t_bytes); (2, W.I32) ];
     fbody =
       [
@@ -4807,7 +4785,6 @@ let rt_write_bytes () : W.func_type =
   let adv = bump_write () in
   {
     W.ftype_idx = t_write_bytes;
-    fparams = [ "b" ];
     flocals = [ (3, W.I32) ];
     (* 1 = ptr, 2 = len, 3 = i *)
     fbody =
@@ -4898,7 +4875,6 @@ let rt_alloc () : W.func_type =
   let adv = bump_write () in
   {
     W.ftype_idx = t_alloc;
-    fparams = [ "size" ];
     flocals = [ (1, W.I32); (2, W.I32) ];
     fbody =
       [
@@ -4948,7 +4924,6 @@ let rt_println () : W.func_type =
   if !wasi_mode then
     {
       W.ftype_idx = t_println_v;
-      fparams = [ "v" ];
       flocals = [ (3, W.RefNull t_bytes); (2, W.I32); (1, W.I64); (3, W.I32) ];
       fbody =
         [
@@ -4979,7 +4954,6 @@ let rt_println () : W.func_type =
   else
     {
       W.ftype_idx = t_println_v;
-      fparams = [ "v" ];
       flocals = [ (1, W.RefNull t_bytes) ];
       fbody =
         [
@@ -5001,7 +4975,6 @@ let rt_println () : W.func_type =
 let rt_str_eq () : W.func_type =
   {
     W.ftype_idx = t_str_eq;
-    fparams = [ "a"; "b" ];
     flocals = [ (3, W.I32) ];
     fbody =
       [
@@ -5073,7 +5046,6 @@ let rt_init (pool : string list) ~(pool_base : int) ~(g : driver_globals) :
     W.func_type =
   {
     W.ftype_idx = t_main;
-    fparams = [];
     flocals = [ (1, W.RefNull t_proc); (1, W.RefNull t_cons); (1, W.I32) ];
     fbody =
       W.I32_const 65536 :: W.Global_set 0
@@ -5197,7 +5169,6 @@ let rt_arith (op : string) (int_op : W.instr) (float_body : W.instr list) :
     W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "a"; "b" ];
     flocals = [];
     fbody =
       [
@@ -5226,7 +5197,6 @@ let rt_arith (op : string) (int_op : W.instr) (float_body : W.instr list) :
 let rt_add () =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "a"; "b" ];
     flocals = [];
     fbody =
       [
@@ -5282,7 +5252,6 @@ let rt_mod () : W.func_type =
      locals. *)
   {
     W.ftype_idx = t_numop;
-    fparams = [ "a"; "b" ];
     (* flocals are (count × type) groups beyond the parameters: five
        f64s at 2..6 — x, y, the remainder, the scaled divisor and |y| —
        then the subtraction phase's done flag at 7 *)
@@ -5454,7 +5423,6 @@ let rt_mod () : W.func_type =
 let rt_neg () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "a" ];
     flocals = [];
     fbody =
       [
@@ -5477,7 +5445,6 @@ let rt_neg () : W.func_type =
 let rt_bit (op : string) (int_op : W.instr) : W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "a"; "b" ];
     flocals = [];
     fbody =
       [
@@ -5533,7 +5500,6 @@ let guarded_shift (width : Int64.t) (zero_answer : W.instr list)
 let rt_shl () : W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "a"; "b" ];
     flocals = [];
     fbody =
       [
@@ -5579,7 +5545,6 @@ let shr_int_body () : W.instr list =
 let rt_shr () : W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "a"; "b" ];
     flocals = [];
     fbody =
       [
@@ -5603,7 +5568,6 @@ let rt_shr () : W.func_type =
 let rt_bnot () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "a" ];
     flocals = [];
     fbody =
       [
@@ -5657,7 +5621,7 @@ let rt_type_name () : W.func_type =
       ]
       (op_lit "an instance")
   in
-  { W.ftype_idx = t_sig1; fparams = [ "v" ]; flocals = []; fbody = chain }
+  { W.ftype_idx = t_sig1; flocals = []; fbody = chain }
 
 (* op_mismatch(op, expects, a, b) and unary_mismatch(op, expects, a):
    the interpreter's sentence over the parts — `operator `OP` expects
@@ -5676,7 +5640,6 @@ let rt_op_mismatch ~(t_sig : int) () : W.func_type =
   in
   {
     W.ftype_idx = t_sig;
-    fparams = [ "op"; "expects"; "a"; "b" ];
     flocals = [ (1, W.RefNull t_bytes) ];
     fbody =
       op_lit "operator `"
@@ -5702,7 +5665,6 @@ let rt_unary_mismatch ~(t_sig : int) () : W.func_type =
   in
   {
     W.ftype_idx = t_sig;
-    fparams = [ "op"; "expects"; "a" ];
     flocals = [ (1, W.RefNull t_bytes) ];
     fbody =
       op_lit "operator `"
@@ -5727,7 +5689,6 @@ let rt_unary_mismatch ~(t_sig : int) () : W.func_type =
 let rt_no_member ~(t_sig : int) () : W.func_type =
   {
     W.ftype_idx = t_sig;
-    fparams = [ "name"; "v" ];
     flocals = [];
     fbody =
       [ W.Local_get 1; W.Call (rt "type_name"); W.Ref_cast t_bytes ]
@@ -5755,7 +5716,6 @@ let rt_bool_checked (op : string) (expects : string) ~(t_sig : int) :
     W.func_type =
   {
     W.ftype_idx = t_sig;
-    fparams = [ "v" ];
     flocals = [];
     fbody =
       [
@@ -5803,7 +5763,6 @@ let rt_list_new () : W.func_type =
      Locals: 1 array, 2 i, 3 n, 4 head, 5 tail, 6 node. *)
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "arr" ];
     flocals = [ (1, W.RefNull t_anyarray); (2, W.I32); (3, W.RefNull t_lnode) ];
     fbody =
       [
@@ -5866,7 +5825,6 @@ let rt_list_push_front () : W.func_type =
   (* list_push_front(list, v) -> list. Locals: 2 list, 3 head, 4 node. *)
   {
     W.ftype_idx = t_list2;
-    fparams = [ "l"; "v" ];
     flocals = [ (1, W.RefNull t_vlist); (2, W.RefNull t_lnode) ];
     fbody =
       [
@@ -5908,7 +5866,6 @@ let rt_list_push_back () : W.func_type =
   (* list_push_back(list, v) -> list. Locals: 2 list, 3 tail, 4 node. *)
   {
     W.ftype_idx = t_list2;
-    fparams = [ "l"; "v" ];
     flocals = [ (1, W.RefNull t_vlist); (2, W.RefNull t_lnode) ];
     fbody =
       [
@@ -5951,7 +5908,6 @@ let rt_list_pop_front () : W.func_type =
      2 node. *)
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "l" ];
     flocals = [ (1, W.RefNull t_vlist); (1, W.RefNull t_lnode) ];
     fbody =
       [
@@ -6007,7 +5963,6 @@ let rt_list_pop_back () : W.func_type =
      2 node. *)
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "l" ];
     flocals = [ (1, W.RefNull t_vlist); (2, W.RefNull t_lnode) ];
     fbody =
       [
@@ -6061,7 +6016,6 @@ let rt_list_pop_back () : W.func_type =
 let rt_list_len () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "l" ];
     flocals = [];
     fbody =
       [
@@ -6079,7 +6033,6 @@ let rt_list_str () : W.func_type =
      1 result, 2 node, 3 first, 4 scratch. *)
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "l" ];
     flocals =
       [
         (1, W.RefNull t_bytes);
@@ -6145,7 +6098,6 @@ let rt_list_str () : W.func_type =
 let rt_bytes_new () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "len" ];
     flocals = [ (1, W.I32) ];
     fbody =
       [
@@ -6167,7 +6119,6 @@ let rt_bytes_new () : W.func_type =
 let rt_bytes_get () : W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "b"; "i" ];
     flocals = [ (1, W.I32); (1, W.I32) ];
     fbody =
       [
@@ -6203,7 +6154,6 @@ let rt_bytes_get () : W.func_type =
 let rt_bytes_set () : W.func_type =
   {
     W.ftype_idx = t_bytes_set;
-    fparams = [ "b"; "i"; "v" ];
     flocals = [ (1, W.I32); (1, W.I32) ];
     fbody =
       [
@@ -6239,7 +6189,6 @@ let rt_bytes_set () : W.func_type =
 let rt_bytes_le_get (width : int) : W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "b"; "i" ];
     flocals = [ (3, W.I32); (1, W.I64) ];
     fbody =
       [
@@ -6300,7 +6249,6 @@ let rt_bytes_le_get (width : int) : W.func_type =
 let rt_bytes_le_set (width : int) : W.func_type =
   {
     W.ftype_idx = t_bytes_set;
-    fparams = [ "b"; "i"; "v" ];
     flocals = [ (3, W.I32) ];
     fbody =
       [
@@ -6361,7 +6309,6 @@ let rt_bytes_le_set (width : int) : W.func_type =
 let rt_bytes_from_str () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "s" ];
     flocals = [ (1, W.RefNull t_bytes); (1, W.RefNull t_bytes); (1, W.I32) ];
     fbody =
       [
@@ -6417,7 +6364,6 @@ let rt_bytes_from_str () : W.func_type =
 let rt_bytes_to_str () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "b" ];
     flocals = [ (1, W.RefNull t_bytes); (1, W.RefNull t_bytes); (1, W.I32) ];
     fbody =
       bytes_of_vbytes 0
@@ -6469,7 +6415,6 @@ let rt_bytes_to_str () : W.func_type =
 let rt_bytes_label () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "b" ];
     flocals = [];
     fbody =
       (* "Bytes[" *)
@@ -6499,7 +6444,6 @@ let rt_cmp (op : string) (int_body : W.instr list) (float_body : W.instr list)
     (string_body : W.instr list) : W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "a"; "b" ];
     flocals = [];
     fbody =
       [
@@ -6989,7 +6933,6 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
   let body = chain arms in
   ( {
       W.ftype_idx = t_numop;
-      fparams = [ "a"; "b" ];
       flocals =
         [
           (2, W.I32);
@@ -7002,7 +6945,6 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
     },
     {
       W.ftype_idx = t_numop;
-      fparams = [ "a"; "b" ];
       flocals =
         [
           (2, W.I32);
@@ -7015,7 +6957,6 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
     },
     {
       W.ftype_idx = t_sig2;
-      fparams = [ "a"; "b" ];
       flocals =
         [
           (2, W.I32);
@@ -7330,7 +7271,6 @@ let rt_deep_copy_func (env : env) : W.func_type =
   in
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "v" ];
     flocals =
       [
         (1, W.RefNull t_vmap);
@@ -7351,7 +7291,6 @@ let rt_deep_copy_func (env : env) : W.func_type =
 let rt_append () : W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "xs"; "v" ];
     flocals =
       [
         (1, W.RefNull t_anyarray);
@@ -7418,7 +7357,6 @@ let rt_append () : W.func_type =
 let rt_emo_cmp ~t_sig () : W.func_type =
   {
     W.ftype_idx = t_sig;
-    fparams = [ "a"; "b"; "mode" ];
     flocals =
       [
         (1, W.F64);
@@ -7639,7 +7577,6 @@ let rt_emo_cmp ~t_sig () : W.func_type =
 let rt_array_sort ~t_sig () : W.func_type =
   {
     W.ftype_idx = t_sig;
-    fparams = [ "arr"; "mode" ];
     flocals =
       [
         (1, W.RefNull t_anyarray);
@@ -7852,7 +7789,6 @@ let rt_array_sort ~t_sig () : W.func_type =
 let rt_strcat () : W.func_type =
   {
     W.ftype_idx = t_strcat;
-    fparams = [ "a"; "b" ];
     flocals = [ (1, W.RefNull t_bytes); (2, W.I32); (3, W.I32) ];
     fbody =
       [
@@ -7929,7 +7865,6 @@ let rt_strcat () : W.func_type =
 let rt_str_substring () : W.func_type =
   {
     W.ftype_idx = t_bytes_set;
-    fparams = [ "s"; "start"; "len" ];
     flocals =
       [
         (1, W.RefNull t_bytes);
@@ -8252,7 +8187,6 @@ let rt_str_chars () : W.func_type =
   in
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "s" ];
     flocals =
       [
         (1, W.RefNull t_bytes);
@@ -8295,7 +8229,6 @@ let rt_str_chars () : W.func_type =
 let rt_str_slice () : W.func_type =
   {
     W.ftype_idx = t_str_slice;
-    fparams = [ "src"; "start"; "len" ];
     flocals = [ (1, W.RefNull t_bytes); (1, W.I32) ];
     fbody =
       [
@@ -8340,7 +8273,6 @@ let rt_str_slice () : W.func_type =
 let rt_str_starts_with () : W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "s"; "prefix" ];
     flocals = [ (1, W.RefNull t_bytes); (1, W.RefNull t_bytes); (1, W.I32) ];
     fbody =
       bytes_of 0 @ [ W.Local_set 2 ] @ bytes_of 1
@@ -8403,7 +8335,6 @@ let rt_str_starts_with () : W.func_type =
 let rt_str_split () : W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "s"; "sep" ];
     flocals =
       [
         (1, W.RefNull t_bytes);
@@ -8586,7 +8517,6 @@ let rt_str_replace () : W.func_type =
   in
   {
     W.ftype_idx = t_bytes_set;
-    fparams = [ "s"; "needle"; "with" ];
     flocals =
       [ (3, W.RefNull t_bytes); (5, W.I32); (1, W.RefNull t_bytes); (3, W.I32) ];
     fbody =
@@ -8764,7 +8694,6 @@ let rt_builder_new () : W.func_type =
   (* builder_new() -> builder. Empty, with room for the first eight. *)
   {
     W.ftype_idx = t_builder_new;
-    fparams = [];
     flocals = [];
     fbody =
       [
@@ -8781,7 +8710,6 @@ let rt_builder_push () : W.func_type =
      5 new capacity. *)
   {
     W.ftype_idx = t_list2;
-    fparams = [ "b"; "v" ];
     flocals =
       [ (1, W.RefNull t_vbuilder); (1, W.RefNull t_anyarray); (2, W.I32) ];
     fbody =
@@ -8867,7 +8795,6 @@ let rt_builder_get () : W.func_type =
      Locals: 2 builder, 3 index. *)
   {
     W.ftype_idx = t_list2;
-    fparams = [ "b"; "i" ];
     flocals = [ (1, W.RefNull t_vbuilder); (1, W.I32) ];
     fbody =
       [ W.Local_get 0; W.Ref_cast t_vbuilder; W.Local_set 2 ]
@@ -8903,7 +8830,6 @@ let rt_builder_to_array () : W.func_type =
      Locals: 1 builder, 2 fresh, 3 i. *)
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "b" ];
     flocals =
       [ (1, W.RefNull t_vbuilder); (1, W.RefNull t_anyarray); (1, W.I32) ];
     fbody =
@@ -8952,7 +8878,6 @@ let rt_builder_to_array () : W.func_type =
 let rt_array_str () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "a" ];
     flocals =
       [
         (1, W.RefNull t_bytes);
@@ -9022,7 +8947,6 @@ let rt_array_str () : W.func_type =
 let rt_tuple_str () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "t" ];
     flocals =
       [
         (1, W.RefNull t_bytes);
@@ -9094,7 +9018,6 @@ let rt_tuple_str () : W.func_type =
 let rt_str_index_of () : W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "s"; "needle" ];
     flocals = [ (1, W.RefNull t_bytes); (1, W.RefNull t_bytes); (2, W.I32) ];
     fbody =
       bytes_of 0 @ [ W.Local_set 2 ] @ bytes_of 1
@@ -9185,7 +9108,6 @@ let trim_space_at (bytes : int) (idx : W.instr list) : W.instr list =
 let rt_str_trim () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "s" ];
     flocals = [ (1, W.RefNull t_bytes); (2, W.I32) ];
     fbody =
       bytes_of 0
@@ -9252,7 +9174,6 @@ let rt_str_trim () : W.func_type =
 let rt_str_lower () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "s" ];
     flocals = [ (1, W.RefNull t_bytes); (1, W.RefNull t_bytes); (2, W.I32) ];
     fbody =
       bytes_of 0
@@ -9315,7 +9236,6 @@ let rt_str_lower () : W.func_type =
 let rt_str_upper () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "s" ];
     flocals = [ (1, W.RefNull t_bytes); (1, W.RefNull t_bytes); (2, W.I32) ];
     fbody =
       bytes_of 0
@@ -9384,7 +9304,6 @@ let rt_str_upper () : W.func_type =
 let rt_str_to_int64 () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "s" ];
     flocals =
       [
         (1, W.RefNull t_bytes);
@@ -9532,7 +9451,6 @@ let rt_str_to_int64 () : W.func_type =
 let rt_atomic_new () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "v" ];
     flocals = [];
     fbody = [ W.Local_get 0; W.I32_const 0; W.Struct_new t_vatomic ];
   }
@@ -9540,7 +9458,6 @@ let rt_atomic_new () : W.func_type =
 let rt_atomic_load () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "cell" ];
     flocals = [];
     fbody = [ W.Local_get 0; W.Ref_cast t_vatomic; W.Struct_get (t_vatomic, 0) ];
   }
@@ -9548,7 +9465,6 @@ let rt_atomic_load () : W.func_type =
 let rt_atomic_store () : W.func_type =
   {
     W.ftype_idx = t_atomic_store;
-    fparams = [ "cell"; "v" ];
     flocals = [ (1, W.RefNull t_vatomic); (1, W.Anyref) ];
     fbody =
       [ W.Local_get 0; W.Ref_cast t_vatomic; W.Local_set 2 ]
@@ -9559,7 +9475,6 @@ let rt_atomic_store () : W.func_type =
 let rt_atomic_exchange () : W.func_type =
   {
     W.ftype_idx = t_atomic_rm;
-    fparams = [ "cell"; "v" ];
     flocals = [ (1, W.RefNull t_vatomic); (1, W.Anyref); (1, W.Anyref) ];
     fbody =
       [ W.Local_get 0; W.Ref_cast t_vatomic; W.Local_set 2 ]
@@ -9572,7 +9487,6 @@ let rt_atomic_exchange () : W.func_type =
 let rt_atomic_compare_exchange () : W.func_type =
   {
     W.ftype_idx = t_atomic_cas;
-    fparams = [ "cell"; "expected"; "fresh" ];
     flocals = [ (1, W.RefNull t_vatomic); (1, W.Anyref); (1, W.I32) ];
     fbody =
       [ W.Local_get 0; W.Ref_cast t_vatomic; W.Local_set 3 ]
@@ -9635,7 +9549,6 @@ let rt_atomic_fetch (int_op : W.instr) (bool_op : W.instr option) : W.func_type
   in
   {
     W.ftype_idx = t_atomic_rm;
-    fparams = [ "cell"; "v" ];
     flocals = [ (1, W.Anyref); (1, W.Anyref); (1, W.I32) ];
     fbody =
       [
@@ -9663,7 +9576,6 @@ let rt_atomic_fetch_xor = rt_atomic_fetch W.I64_xor (Some W.I32_xor)
 let rt_builder_str () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "b" ];
     flocals =
       [
         (1, W.RefNull t_bytes);
@@ -9749,7 +9661,6 @@ let rt_map_new () : W.func_type =
   (* map_new() -> map. Empty, with room for the first eight. *)
   {
     W.ftype_idx = t_builder_new;
-    fparams = [];
     flocals = [];
     fbody =
       [
@@ -9768,7 +9679,6 @@ let rt_map_get () : W.func_type =
      Locals: 2 map, 3 i, 4 scratch (the message constants), 5 message. *)
   {
     W.ftype_idx = t_numop;
-    fparams = [ "m"; "k" ];
     flocals =
       [
         (1, W.RefNull t_vmap);
@@ -9849,7 +9759,6 @@ let rt_map_set () : W.func_type =
      7 fresh values, 8 copy index. *)
   {
     W.ftype_idx = t_bytes_set;
-    fparams = [ "m"; "k"; "v" ];
     flocals =
       [
         (1, W.RefNull t_vmap);
@@ -10003,7 +9912,6 @@ let rt_map_has () : W.func_type =
      not present, the interpreter's rule. Locals: 2 map, 3 i. *)
   {
     W.ftype_idx = t_numop;
-    fparams = [ "m"; "k" ];
     flocals = [ (1, W.RefNull t_vmap); (1, W.I32) ];
     fbody =
       [
@@ -10052,7 +9960,6 @@ let rt_map_remove () : W.func_type =
      3 i, 4 shift cursor. *)
   {
     W.ftype_idx = t_list2;
-    fparams = [ "m"; "k" ];
     flocals = [ (1, W.RefNull t_vmap); (2, W.I32) ];
     fbody =
       [
@@ -10154,7 +10061,6 @@ let rt_map_remove () : W.func_type =
 let rt_map_len () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "m" ];
     flocals = [];
     fbody =
       [
@@ -10171,7 +10077,6 @@ let rt_map_collect (field : int) : W.func_type =
   (* Locals: 1 map, 2 fresh, 3 i. *)
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "m" ];
     flocals = [ (1, W.RefNull t_vmap); (1, W.RefNull t_anyarray); (1, W.I32) ];
     fbody =
       [
@@ -10269,7 +10174,6 @@ let rt_str_quote () : W.func_type =
   in
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "s" ];
     flocals =
       [
         (1, W.RefNull t_bytes);
@@ -10400,7 +10304,6 @@ let rt_str_quote () : W.func_type =
 let rt_bytes_str () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "b" ];
     flocals =
       [ (1, W.RefNull t_bytes); (1, W.RefNull t_bytes); (2, W.RefNull t_bytes) ];
     fbody =
@@ -10430,7 +10333,6 @@ let rt_bytes_str () : W.func_type =
 let rt_map_dbg () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "v" ];
     flocals = [];
     fbody =
       [
@@ -10448,7 +10350,6 @@ let rt_map_str () : W.func_type =
      4 scratch (the constants), 5 first. *)
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "m" ];
     flocals =
       [
         (1, W.RefNull t_vmap);
@@ -10552,7 +10453,6 @@ let rt_map_key_eq () : W.func_type =
   in
   {
     W.ftype_idx = t_sig2;
-    fparams = [ "a"; "b" ];
     flocals = [];
     fbody =
       [
@@ -10599,24 +10499,24 @@ let rt_map_key_eq () : W.func_type =
 let rt_box () : W.func_type =
   {
     W.ftype_idx = t_sig1;
-    fparams = [ "v" ];
     flocals = [];
     fbody = [ W.Local_get 0; W.Struct_new t_vbox ];
   }
 
-(* The wasi mode's guest-side float formatter: the Node host's
-   floatStr/g6 rule, wat level. -0 renders as "-0.0"; an integral value
+(* The wasi mode's guest-side float formatter: the shape of the Node
+   host's floatStr/g6, wat level. -0 renders as "-0.0"; an integral value
    under 1e16 as its digits + ".0" (the digits from the i64, never a
    floating scale); everything else six significant digits — fixed form
    between 1e-4 and 1e6, exponent form outside it, the exponent signed
-   and zero-padded to two. The rounding is the host's scaled half-up on
-   the double's own value; the decimal exponent comes from the binary
-   exponent times log10(2), corrected against powers of ten built by
-   repeated multiplication. The body is built after the pool's globals
-   list has been snapshotted, so its constants ride raw bytes
-   (string_bytes_instrs), never the pool. Locals: 1 bits, 2 n, 3 ip, 4
-   digits, 5 neg, 6 p, 8 exp, 9 d, 10 k, 12 ax, 13 t, 14 p10 — 7 and 11
-   allocated but unused. *)
+   and zero-padded to two. The rounding is a scaled half-up on the
+   double's own value, where the host walks the exact decimal expansion
+   and a tie at the sixth digit goes to even; the decimal exponent comes
+   from the binary exponent times log10(2), corrected against powers of
+   ten built by repeated multiplication. The body is built after the
+   pool's globals list has been snapshotted, so its constants ride raw
+   bytes (string_bytes_instrs), never the pool. Locals: 1 bits, 2 n, 3
+   ip, 4 digits, 5 neg, 6 p, 8 exp, 9 d, 10 k, 12 ax, 13 t, 14 p10 — 7
+   and 11 allocated but unused. *)
 let rt_float_str (env : env) : W.func_type =
   let bits = 1 and nloc = 2 and iploc = 3 and digits = 4 in
   let neg = 5 and p = 6 and exp = 8 and d = 9 and k = 10 in
@@ -10772,7 +10672,6 @@ let rt_float_str (env : env) : W.func_type =
   in
   {
     W.ftype_idx = type_idx env (W.FuncT ([ W.F64 ], [ W.RefNull t_bytes ]));
-    fparams = [ "v" ];
     flocals = [ (4, W.I64); (7, W.I32); (3, W.F64) ];
     fbody =
       (* NaN: v != v — the interpreter's own spelling *)
@@ -11296,7 +11195,6 @@ let wasi_err_text_cases : (int * string) list =
 let rt_wasi_err_text (env : env) : W.func_type =
   {
     W.ftype_idx = type_idx env (W.FuncT ([ W.I32; W.I32 ], [ W.Anyref ]));
-    fparams = [ "code"; "retptr" ];
     flocals = [];
     fbody =
       [
@@ -11367,7 +11265,6 @@ let rt_wasi_err_text (env : env) : W.func_type =
 let rt_wasi_fs_init (env : env) : W.func_type =
   {
     W.ftype_idx = type_idx env (W.FuncT ([], []));
-    fparams = [];
     flocals = [ (4, W.I32) ];
     fbody =
       [ W.I32_const wasi_fs_flag; W.I32_load; W.If (W.Void, [ W.Return ], []) ]
@@ -11485,7 +11382,6 @@ let rt_wasi_fs_init (env : env) : W.func_type =
 let rt_wasi_mem_eq (env : env) : W.func_type =
   {
     W.ftype_idx = type_idx env (W.FuncT ([ W.I32; W.I32; W.I32 ], [ W.I32 ]));
-    fparams = [ "a"; "b"; "n" ];
     flocals = [ (1, W.I32) ];
     (* 3 = i *)
     fbody =
@@ -11563,7 +11459,6 @@ let rt_wasi_resolve (env : env) : W.func_type =
   {
     W.ftype_idx =
       type_idx env (W.FuncT ([ W.I32; W.I32 ], [ W.I32; W.I32; W.I32 ]));
-    fparams = [ "ptr"; "len" ];
     flocals = List.init 14 (fun _ -> (1, W.I32));
     fbody =
       [ W.Call (rt "wasi_fs_init") ]
@@ -11845,7 +11740,6 @@ let rt_wasi_resolve (env : env) : W.func_type =
 let rt_wasi_read_upto (env : env) : W.func_type =
   {
     W.ftype_idx = type_idx env (W.FuncT ([ W.I32; W.I32 ], [ W.I32; W.I32 ]));
-    fparams = [ "s"; "max" ];
     flocals = [ (7, W.I32) ];
     fbody =
       [
@@ -11941,7 +11835,6 @@ let rt_wasi_write_cycle (env : env) : W.func_type =
   {
     W.ftype_idx =
       type_idx env (W.FuncT ([ W.I32; W.I32; W.I32; W.I64; W.I32 ], [ W.I32 ]));
-    fparams = [ "desc"; "ptr"; "len"; "offset"; "append" ];
     flocals = [ (1, W.I64); (3, W.I32) ];
     fbody =
       [
@@ -11999,7 +11892,6 @@ let rt_wasi_write_cycle (env : env) : W.func_type =
 let rt_wasi_fd_alloc (env : env) : W.func_type =
   {
     W.ftype_idx = type_idx env (W.FuncT ([ W.I32 ], [ W.I32 ]));
-    fparams = [ "desc" ];
     flocals = [ (2, W.I32) ];
     fbody =
       [
@@ -12052,7 +11944,6 @@ let rt_wasi_fd_alloc (env : env) : W.func_type =
 let rt_wasi_fd_lookup (env : env) : W.func_type =
   {
     W.ftype_idx = type_idx env (W.FuncT ([ W.I64 ], [ W.I32 ]));
-    fparams = [ "fd" ];
     flocals = [ (1, W.I32) ];
     (* 1 = f *)
     fbody =
@@ -12086,7 +11977,6 @@ let rt_wasi_fd_lookup (env : env) : W.func_type =
 let rt_wasi_fd_close (env : env) : W.func_type =
   {
     W.ftype_idx = type_idx env (W.FuncT ([ W.I32 ], [ W.I32 ]));
-    fparams = [ "fd" ];
     flocals = [ (2, W.I32) ];
     (* 1 = slot, 2 = f *)
     fbody =
@@ -12188,7 +12078,6 @@ let rt_wasi_sort_builder (env : env) : W.func_type =
   in
   {
     W.ftype_idx = type_idx env (W.FuncT ([ W.Anyref ], []));
-    fparams = [ "b" ];
     flocals =
       [
         (1, W.RefNull t_anyarray);
@@ -12305,7 +12194,6 @@ let rt_wasi_open_at (env : env) : W.func_type =
     W.ftype_idx =
       type_idx env
         (W.FuncT ([ W.I32; W.I32; W.I32; W.I32; W.I32 ], [ W.I32; W.I32 ]));
-    fparams = [ "desc"; "ptr"; "len"; "openflags"; "flags" ];
     flocals = [];
     fbody =
       [
@@ -12333,7 +12221,6 @@ let rt_wasi_env_scan (env : env) : W.func_type =
   {
     W.ftype_idx =
       type_idx env (W.FuncT ([ W.RefNull t_bytes ], [ W.I32; W.I32; W.I32 ]));
-    fparams = [ "name" ];
     flocals = [ (3, W.I32); (1, W.RefNull t_bytes) ];
     fbody =
       [
@@ -12419,7 +12306,6 @@ let rt_wasi_env_scan (env : env) : W.func_type =
 let rt_wasi_argv_array (env : env) : W.func_type =
   {
     W.ftype_idx = type_idx env (W.FuncT ([], [ W.Anyref ]));
-    fparams = [];
     flocals = [ (3, W.I32); (2, W.Anyref) ];
     (* 0 p, 1 n, 2 i, 3 b, 4 s *)
     fbody =
@@ -12488,7 +12374,6 @@ let rt_wasi_argv_array (env : env) : W.func_type =
 let rt_wasi_rand_fill (env : env) : W.func_type =
   {
     W.ftype_idx = type_idx env (W.FuncT ([ W.I32; W.I32 ], []));
-    fparams = [ "buf"; "n" ];
     flocals = [ (3, W.I32) ];
     fbody =
       [
@@ -12545,7 +12430,6 @@ let rt_wasi_rand_fill (env : env) : W.func_type =
 let rt_wasi_listdir_scan (env : env) : W.func_type =
   {
     W.ftype_idx = type_idx env (W.FuncT ([ W.I32 ], [ W.Anyref ]));
-    fparams = [ "s" ];
     flocals =
       [
         (1, W.Anyref);
@@ -12670,7 +12554,6 @@ let rt_throw () : W.func_type =
   if !wasi_mode then
     {
       W.ftype_idx = t_sig1;
-      fparams = [ "v" ];
       flocals = [ (5, W.RefNull t_bytes); (2, W.I32); (1, W.I64); (3, W.I32) ];
       fbody =
         [
@@ -12713,7 +12596,6 @@ let rt_throw () : W.func_type =
   else
     {
       W.ftype_idx = t_sig1;
-      fparams = [ "v" ];
       flocals = [ (1, W.RefNull t_bytes) ];
       fbody =
         [
@@ -12742,7 +12624,6 @@ let rt_throw () : W.func_type =
 let rt_spawn_begin (g : driver_globals) ~(t_pid : int) : W.func_type =
   {
     W.ftype_idx = t_pid;
-    fparams = [];
     flocals = [ (1, W.I32); (1, W.RefNull t_proc); (1, W.RefNull t_cons) ];
     fbody =
       [
@@ -12799,7 +12680,6 @@ let rt_spawn_begin (g : driver_globals) ~(t_pid : int) : W.func_type =
 let rt_spawn_end (g : driver_globals) : W.func_type =
   {
     W.ftype_idx = t_main;
-    fparams = [];
     flocals = [ (1, W.RefNull t_cons) ];
     fbody =
       [
@@ -12831,7 +12711,6 @@ let rt_send (g : driver_globals) : W.func_type =
      process list and joins the target's FIFO. *)
   {
     W.ftype_idx = t_numop;
-    fparams = [ "to"; "msg" ];
     flocals =
       [
         (1, W.I32); (1, W.Anyref); (1, W.RefNull t_proc); (1, W.RefNull t_cons);
@@ -12912,7 +12791,6 @@ let rt_send (g : driver_globals) : W.func_type =
 let rt_recv_poll (g : driver_globals) ~(t_void_anyref : int) : W.func_type =
   {
     W.ftype_idx = t_void_anyref;
-    fparams = [];
     flocals = [];
     fbody =
       [
@@ -12932,7 +12810,6 @@ let rt_recv_poll (g : driver_globals) ~(t_void_anyref : int) : W.func_type =
 let rt_recv_take (g : driver_globals) : W.func_type =
   {
     W.ftype_idx = t_main;
-    fparams = [];
     flocals = [ (1, W.RefNull t_cons) ];
     fbody =
       [
@@ -12967,7 +12844,6 @@ let rt_recv_take (g : driver_globals) : W.func_type =
 let rt_park (g : driver_globals) : W.func_type =
   {
     W.ftype_idx = t_numop;
-    fparams = [ "handler"; "args" ];
     flocals = [];
     fbody =
       [
@@ -12987,7 +12863,6 @@ let rt_park (g : driver_globals) : W.func_type =
 let rt_self_pid (g : driver_globals) ~(t_void_anyref : int) : W.func_type =
   {
     W.ftype_idx = t_void_anyref;
-    fparams = [];
     flocals = [ (1, W.I32) ];
     fbody =
       [
@@ -13003,7 +12878,6 @@ let rt_self_pid (g : driver_globals) ~(t_void_anyref : int) : W.func_type =
 let rt_halt (g : driver_globals) ~(t_void_anyref : int) : W.func_type =
   {
     W.ftype_idx = t_void_anyref;
-    fparams = [];
     flocals = [];
     fbody =
       [
@@ -13017,7 +12891,6 @@ let rt_halt (g : driver_globals) ~(t_void_anyref : int) : W.func_type =
 let rt_proc_end (g : driver_globals) : W.func_type =
   {
     W.ftype_idx = t_main;
-    fparams = [];
     flocals = [];
     fbody =
       [
@@ -13034,7 +12907,6 @@ let rt_proc_end (g : driver_globals) : W.func_type =
 let rt_driver_next (g : driver_globals) ~(t_void_i32 : int) : W.func_type =
   {
     W.ftype_idx = t_void_i32;
-    fparams = [];
     flocals = [ (1, W.Anyref); (1, W.RefNull t_proc) ];
     fbody =
       [
@@ -13084,7 +12956,6 @@ let rt_driver_next (g : driver_globals) ~(t_void_i32 : int) : W.func_type =
 let rt_driver_resume (g : driver_globals) ~(t_i32_void : int) : W.func_type =
   {
     W.ftype_idx = t_i32_void;
-    fparams = [ "id" ];
     flocals =
       [
         (1, W.RefNull t_proc);
@@ -13200,7 +13071,6 @@ let rt_driver_resume (g : driver_globals) ~(t_i32_void : int) : W.func_type =
 let rt_driver_run (g : driver_globals) ~(t_i32_void : int) : W.func_type =
   {
     W.ftype_idx = t_main;
-    fparams = [];
     flocals = [ (1, W.I32) ];
     fbody =
       [
@@ -13244,7 +13114,6 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       local_map = [];
       binders = [];
       fname = "";
-      fparams = [];
       current_class = None;
       fresh = 0;
       types = [];
@@ -13496,7 +13365,6 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
   let main_func : W.func_type =
     {
       W.ftype_idx = t_run;
-      fparams = [];
       flocals = List.map (fun t -> (1, t)) env.local_decls;
       fbody =
         (main_stmts @ entry_end
@@ -13794,6 +13662,5 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
     exports = [ ((if !wasi_mode then "run" else "main"), main_idx) ];
   }
 
-(* Serializers re-exported for the CLI. *)
+(* The serializer the CLI writes. *)
 let to_binary (m : W.module_) : string = W.to_binary m
-let to_text (m : W.module_) : string = W.to_text m

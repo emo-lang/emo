@@ -1,7 +1,6 @@
 (* irdump — print the IR a program lowers to: one indented tree per
    function plus the entry's top-level statements. A backend debugging
-   aid, in the spirit of the .wat sibling the wasm target emits: the
-   input side of lowering, where index and operand bugs live.
+   aid: the input side of lowering, where index and operand bugs live.
 
    Usage: dune exec devtools/irdump/irdump.exe -- <dir containing
    main.emo>; the program is resolved and checked like `emo build`,

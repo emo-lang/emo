@@ -55,7 +55,7 @@ riscv64:    ok (QEMU emulator version 11.1.2)
 | `ocaml` | `emo build --target ocaml main.emo -o demo-ocaml` | 原生可执行文件 | `./demo-ocaml` |
 | `typescript` | `emo build --target typescript main.emo -o demo-ts` | 单文件 `demo-ts.ts` | `node demo-ts.ts` |
 | `browser` | `emo build --target browser main.emo -o app` | `app.js` 加一个加载它的 `index.html` | 在浏览器里打开 `index.html` |
-| `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` + `.wat` | 提供 `emo` imports 的 JS 宿主(`emo run --target wasm` 用随编译器走的宿主在 Node 下运行) |
+| `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` | 提供 `emo` imports 的 JS 宿主(`emo run --target wasm` 用随编译器走的宿主在 Node 下运行) |
 | `beam` | `emo build --target beam main.emo -o demo` | `demo.core` + `demo.beam` | `erl -noshell -pa . -eval 'demo:main(), ...'` 或 `emo run --target beam` |
 | `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv` | freestanding ELF | `qemu-system-riscv64 ... -kernel` 或 `emo run --target riscv64` |
 
@@ -143,10 +143,10 @@ $ open index.html
 $ emo build --target wasm main.emo -o demo-wasm
 built demo-wasm.wasm
 $ ls demo-wasm.*
-demo-wasm.wasm  demo-wasm.wat
+demo-wasm.wasm
 ```
 
-产物是一个 **WasmGC** 模块（值用 GC struct/array 表示），外加一份可读的 `.wat`。它不是 WASI 可执行文件：打印、异常、浮点格式化和文件系统都是宿主 import，模块恰好有这些：
+产物是一个 **WasmGC** 模块（值用 GC struct/array 表示）。它不是 WASI 可执行文件：打印、异常、浮点格式化和文件系统都是宿主 import，模块恰好有这些：
 
 | Import | 签名 | 用途 |
 | --- | --- | --- |
@@ -175,6 +175,14 @@ demo-wasm.wasm  demo-wasm.wat
 
 ```console
 $ emo run --target wasm main.emo
+Hello, world!
+```
+
+用 Emo 写的运行时不用 Node 也能跑同一个工件：`wasm` 包内建 `emo` 宿主，它的独立运行器是 `projects/emo-wasm`。
+
+```console
+$ cd projects/emo-wasm && emo build main.emo -o emo-wasm
+$ ./emo-wasm /path/to/demo-wasm.wasm
 Hello, world!
 ```
 
@@ -218,7 +226,7 @@ Hello, world!
 - `mem` 在实例化之后才存在，而 `start` 段在实例化期间执行。宿主回调要放在闭包变量后面，等 `WebAssembly.instantiate` 完成后再赋值。
 - **文件系统就是宿主自己的**：`file`、`os` 的 fd/目录半边、`bufio` 与 `rand` 经 syscall 运行，错误原因与 `ocaml`、`c` target 逐字节一致。没有 argv、也没有网络——需要 socket（`net`、`http`）或 FFI（`sqlite3`）的包仍被解析门拒绝；`os` 的进程半边（`fork`、`execv`、`waitpid`、`pipe`、`getpid`、`getppid`、`_exit`）在调用点 raise 并点名能力：WasmGC 模块没有进程可 fork。
 - **第二个引擎为形状背书**：每个 wasm golden 都经 wasmtime CLI 编译验证（`devtools/wasmtime-smoke.sh`——cranelift 的验证器走完整模块：GC 类型层级、multi-value 签名、块嵌套）。执行宿主仍是 Node；wasmtime CLI 供不了非 WASI 模块需要的自定义 `emo` import。
-- 仓库里的 `runtime/wasm/` 是另一回事：它是用 Emo 写的 WebAssembly 解码/解释器，覆盖 MVP 和少数扩展。它明确**不能**运行 `emo build --target wasm` 发射的 GC 模块。
+- 仓库里的 `wasm` 包是这个 Node 宿主的 Emo 孪生：跑同一套 WasmGC 方言的解释器，二十扇 `emo` 门内建。`projects/emo-wasm` 是它的独立运行器，输出与本页各次运行一致。
 
 ## `wasm --wasi`（标准运行时之门）
 

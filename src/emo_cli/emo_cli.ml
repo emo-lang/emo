@@ -489,24 +489,18 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   if Filename.check_suffix output ".wasm" then output
                   else output ^ ".wasm"
                 in
-                let out_wat = Filename.remove_extension out ^ ".wat" in
                 let oc = open_out_bin out in
-                let oc_wat = open_out_bin out_wat in
                 if wasi then begin
                   (* The WASI 0.3 command component: the --wasi core
                      module inside the wrapper the probe validated
                      (step 85). *)
                   let core = Emo_codegen.Wasm.to_binary module_ in
-                  let binary, text = Emo_codegen.Component.command 2 core in
-                  output_string oc binary;
-                  output_string oc_wat text
+                  output_string oc (Emo_codegen.Component.command 2 core)
                 end
                 else begin
-                  output_string oc (Emo_codegen.Wasm.to_binary module_);
-                  output_string oc_wat (Emo_codegen.Wasm.to_text module_)
+                  output_string oc (Emo_codegen.Wasm.to_binary module_)
                 end;
                 close_out oc;
-                close_out oc_wat;
                 Printf.printf "built %s\n" out;
                 0
             | "beam" ->
