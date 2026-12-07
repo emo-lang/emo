@@ -370,7 +370,6 @@ run_block() {
   if [ -n "$EMIT" ]; then
     mkdir -p "$EMIT"
     cp "$proj/prog.wasm" "$EMIT/$id.wasm"
-    [ -f "$proj/prog.wat" ] && cp "$proj/prog.wat" "$EMIT/$id.wat"
   fi
 
   printf 'ok   %s\n' "$id"

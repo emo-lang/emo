@@ -3,13 +3,12 @@
    81). One fixed shape — the wasi:cli 0.3.0 imports the probe
    validated, the memory provider that breaks the canon-lower cycle,
    the stream builtins the guest calls, and the sync-lifted async run —
-   expressed as an entry list and written twice: the binary the runtime
-   loads and the component WAT the .wat sibling pins. The encodings
-   follow the component model's Binary.md; the load-bearing facts (the
-   use-split import shape, the packed-i64 stream handles, the
-   ownership-transfer stdout protocol, the more-async-builtins gate)
-   are the probe campaign's, recorded in plan/step-85-wasi03.md and
-   devtools/wasi03-probe. *)
+   expressed as an entry list the binary writer serializes for the
+   runtime to load. The encodings follow the component model's
+   Binary.md; the load-bearing facts (the use-split import shape, the
+   packed-i64 stream handles, the ownership-transfer stdout protocol,
+   the more-async-builtins gate) are the probe campaign's, recorded in
+   plan/step-85-wasi03.md and devtools/wasi03-probe. *)
 
 (* ---- Component-level types ---- *)
 
@@ -510,34 +509,34 @@ let provider_module (pages : int) : string =
   (* type section: one type, (i32 i32 i32 i32) -> i32 — the size
      covers the vector count and the eight functype bytes *)
   Buffer.add_char b '\x01';
-  Emo_wat.leb_u b 9;
+  Emo_wasm_module.leb_u b 9;
   Buffer.add_char b '\x01';
   Buffer.add_string b "\x60\x04\x7f\x7f\x7f\x7f\x01\x7f";
   (* function section *)
   Buffer.add_char b '\x03';
-  Emo_wat.leb_u b 2;
+  Emo_wasm_module.leb_u b 2;
   Buffer.add_char b '\x01';
   Buffer.add_char b '\x00';
   (* memory section *)
   Buffer.add_char b '\x05';
-  Emo_wat.leb_u b 3;
+  Emo_wasm_module.leb_u b 3;
   Buffer.add_char b '\x01';
   Buffer.add_char b '\x00';
-  Emo_wat.leb_u b pages;
+  Emo_wasm_module.leb_u b pages;
   (* export section: the vector count plus both entries *)
   Buffer.add_char b '\x07';
-  Emo_wat.leb_u b 20;
+  Emo_wasm_module.leb_u b 20;
   Buffer.add_char b '\x02';
-  Emo_wat.leb_u b 6;
+  Emo_wasm_module.leb_u b 6;
   Buffer.add_string b "memory";
   Buffer.add_char b '\x02';
   (* memory kind *)
-  Emo_wat.leb_u b 0;
-  Emo_wat.leb_u b 7;
+  Emo_wasm_module.leb_u b 0;
+  Emo_wasm_module.leb_u b 7;
   Buffer.add_string b "realloc";
   Buffer.add_char b '\x00';
   (* func kind *)
-  Emo_wat.leb_u b 0;
+  Emo_wasm_module.leb_u b 0;
   (* code section: one function; locals p and end ride slots 4 and 5 —
      params are old, old_size, align, new_size in 0..3. The body: the
      shrink-in-place early return, the aligned fresh bump off the shared
@@ -545,8 +544,8 @@ let provider_module (pages : int) : string =
      on grow. *)
   let body = Buffer.create 128 in
   (* locals: two i32 *)
-  Emo_wat.leb_u body 1;
-  Emo_wat.leb_u body 2;
+  Emo_wasm_module.leb_u body 1;
+  Emo_wasm_module.leb_u body 2;
   Buffer.add_char body '\x7f';
   (* the shrink-in-place block: old set and new_size <= old_size
      answers old directly *)
@@ -572,9 +571,9 @@ let provider_module (pages : int) : string =
      its size covers the locals vector and the instructions, both
      already in [body] *)
   Buffer.add_char b '\x0a';
-  Emo_wat.leb_u b (Buffer.length body + 2);
-  Emo_wat.leb_u b 1;
-  Emo_wat.leb_u b (Buffer.length body);
+  Emo_wasm_module.leb_u b (Buffer.length body + 2);
+  Emo_wasm_module.leb_u b 1;
+  Emo_wasm_module.leb_u b (Buffer.length body);
   Buffer.add_buffer b body;
   Buffer.contents b
 
@@ -890,7 +889,7 @@ let sort_core_memory = 0x02
    or a resource handle type. *)
 let valtype_bytes (buf : Buffer.t) (v : valtype) =
   match v with
-  | TypeRef i -> Emo_wat.leb_u buf i
+  | TypeRef i -> Emo_wasm_module.leb_u buf i
   | Prim U8 -> Buffer.add_char buf '\x7d'
   | Prim U32 -> Buffer.add_char buf '\x79'
   | Prim S64 -> Buffer.add_char buf '\x78'
@@ -900,24 +899,24 @@ let valtype_bytes (buf : Buffer.t) (v : valtype) =
 (* The name-attributes wrapper: plain name, no annotations. *)
 let plain_name (buf : Buffer.t) (name : string) =
   Buffer.add_char buf '\x00';
-  Emo_wat.encode_name buf name
+  Emo_wasm_module.encode_name buf name
 
 let rec ctype_bytes (buf : Buffer.t) (t : ctype) =
   match t with
   | CEnum cases ->
       Buffer.add_char buf '\x6d';
-      Emo_wat.leb_u buf (List.length cases);
-      List.iter (fun c -> Emo_wat.encode_name buf c) cases
+      Emo_wasm_module.leb_u buf (List.length cases);
+      List.iter (fun c -> Emo_wasm_module.encode_name buf c) cases
   | CFlags labels ->
       Buffer.add_char buf '\x6e';
-      Emo_wat.leb_u buf (List.length labels);
-      List.iter (fun c -> Emo_wat.encode_name buf c) labels
+      Emo_wasm_module.leb_u buf (List.length labels);
+      List.iter (fun c -> Emo_wasm_module.encode_name buf c) labels
   | CVariant cases ->
       Buffer.add_char buf '\x71';
-      Emo_wat.leb_u buf (List.length cases);
+      Emo_wasm_module.leb_u buf (List.length cases);
       List.iter
         (fun (c, payload) ->
-          Emo_wat.encode_name buf c;
+          Emo_wasm_module.encode_name buf c;
           opt_valtype buf payload;
           (* the case's trailing zero byte — the spec reserves it, and
              the reference binary carries it on every case *)
@@ -925,10 +924,10 @@ let rec ctype_bytes (buf : Buffer.t) (t : ctype) =
         cases
   | CRecord fields ->
       Buffer.add_char buf '\x72';
-      Emo_wat.leb_u buf (List.length fields);
+      Emo_wasm_module.leb_u buf (List.length fields);
       List.iter
         (fun (n, v) ->
-          Emo_wat.encode_name buf n;
+          Emo_wasm_module.encode_name buf n;
           valtype_bytes buf v)
         fields
   | CList v ->
@@ -936,17 +935,17 @@ let rec ctype_bytes (buf : Buffer.t) (t : ctype) =
       valtype_bytes buf v
   | CTuple vs ->
       Buffer.add_char buf '\x6f';
-      Emo_wat.leb_u buf (List.length vs);
+      Emo_wasm_module.leb_u buf (List.length vs);
       List.iter (valtype_bytes buf) vs
   | COption v ->
       Buffer.add_char buf '\x6b';
       valtype_bytes buf v
   | COwn i ->
       Buffer.add_char buf '\x69';
-      Emo_wat.leb_u buf i
+      Emo_wasm_module.leb_u buf i
   | CBorrow i ->
       Buffer.add_char buf '\x68';
-      Emo_wat.leb_u buf i
+      Emo_wasm_module.leb_u buf i
   | CResult (ok, err) ->
       Buffer.add_char buf '\x6a';
       opt_valtype buf ok;
@@ -959,10 +958,10 @@ let rec ctype_bytes (buf : Buffer.t) (t : ctype) =
       opt_valtype buf t
   | CFunc { async_; params; result } -> (
       Buffer.add_char buf (if async_ then '\x43' else '\x40');
-      Emo_wat.leb_u buf (List.length params);
+      Emo_wasm_module.leb_u buf (List.length params);
       List.iter
         (fun (label, v) ->
-          Emo_wat.encode_name buf label;
+          Emo_wasm_module.encode_name buf label;
           valtype_bytes buf v)
         params;
       match result with
@@ -974,7 +973,7 @@ let rec ctype_bytes (buf : Buffer.t) (t : ctype) =
           Buffer.add_char buf '\x00')
   | CInstance decls ->
       Buffer.add_char buf '\x42';
-      Emo_wat.leb_u buf (List.length decls);
+      Emo_wasm_module.leb_u buf (List.length decls);
       List.iter (inst_decl_bytes buf) decls
 
 and opt_valtype (buf : Buffer.t) (t : valtype option) =
@@ -995,8 +994,8 @@ and inst_decl_bytes (buf : Buffer.t) (d : inst_decl) =
       (* the type sort *)
       Buffer.add_char buf '\x02';
       (* outer *)
-      Emo_wat.leb_u buf ct;
-      Emo_wat.leb_u buf idx
+      Emo_wasm_module.leb_u buf ct;
+      Emo_wasm_module.leb_u buf idx
   | InnerExportType (name, idx) ->
       Buffer.add_char buf '\x04';
       plain_name buf name;
@@ -1004,7 +1003,7 @@ and inst_decl_bytes (buf : Buffer.t) (d : inst_decl) =
       (* the type sort's externtype *)
       Buffer.add_char buf '\x00';
       (* eq *)
-      Emo_wat.leb_u buf idx
+      Emo_wasm_module.leb_u buf idx
   | InnerExportResource name ->
       Buffer.add_char buf '\x04';
       plain_name buf name;
@@ -1016,9 +1015,7 @@ and inst_decl_bytes (buf : Buffer.t) (d : inst_decl) =
       plain_name buf name;
       Buffer.add_char buf '\x01';
       (* the func sort's externtype *)
-      Emo_wat.leb_u buf idx
-
-(* The core sortidx of a synthetic instance's inline export. *)
+      Emo_wasm_module.leb_u buf idx
 
 (* The core sort alone — the bytes an alias's sort carries. *)
 let core_sort_bytes (buf : Buffer.t) (e : core_extern) =
@@ -1029,13 +1026,6 @@ let core_sort_bytes (buf : Buffer.t) (e : core_extern) =
   | CoreMemoryE _ ->
       Buffer.add_char buf '\x00';
       Buffer.add_char buf (Char.chr sort_core_memory)
-
-(* The core sortidx — sort plus index — an inline export carries. *)
-let core_extern_bytes (buf : Buffer.t) (e : core_extern) =
-  core_sort_bytes buf e;
-  match e with
-  | CoreFuncE i -> Emo_wat.leb_u buf i
-  | CoreMemoryE i -> Emo_wat.leb_u buf i
 
 (* One canon entry's bytes (the vec count rides with the section run). *)
 let canon_bytes (buf : Buffer.t) (c : entry) =
@@ -1048,57 +1038,57 @@ let canon_bytes (buf : Buffer.t) (c : entry) =
       + (if o.mem <> None then 1 else 0)
       + if o.realloc <> None then 1 else 0
     in
-    Emo_wat.leb_u buf count;
+    Emo_wasm_module.leb_u buf count;
     if o.str_utf8 then Buffer.add_char buf '\x00';
     (match o.mem with
     | Some m ->
         Buffer.add_char buf '\x03';
-        Emo_wat.leb_u buf m
+        Emo_wasm_module.leb_u buf m
     | None -> ());
     match o.realloc with
     | Some f ->
         Buffer.add_char buf '\x04';
-        Emo_wat.leb_u buf f
+        Emo_wasm_module.leb_u buf f
     | None -> ()
   in
   match c with
   | ECanonLower (f, o) ->
       Buffer.add_string buf "\x01\x00";
-      Emo_wat.leb_u buf f;
+      Emo_wasm_module.leb_u buf f;
       opts o
   | ECanonStreamNew t ->
       Buffer.add_char buf '\x0e';
-      Emo_wat.leb_u buf t
+      Emo_wasm_module.leb_u buf t
   | ECanonStreamWrite (t, o) ->
       Buffer.add_char buf '\x10';
-      Emo_wat.leb_u buf t;
+      Emo_wasm_module.leb_u buf t;
       opts o
   | ECanonStreamRead (t, o) ->
       Buffer.add_char buf '\x0f';
-      Emo_wat.leb_u buf t;
+      Emo_wasm_module.leb_u buf t;
       opts o
   | ECanonStreamDropWritable t ->
       Buffer.add_char buf '\x14';
-      Emo_wat.leb_u buf t
+      Emo_wasm_module.leb_u buf t
   | ECanonStreamDropReadable t ->
       Buffer.add_char buf '\x13';
-      Emo_wat.leb_u buf t
+      Emo_wasm_module.leb_u buf t
   | ECanonFutureRead (t, o) ->
       Buffer.add_char buf '\x16';
-      Emo_wat.leb_u buf t;
+      Emo_wasm_module.leb_u buf t;
       opts o
   | ECanonFutureDropReadable t ->
       Buffer.add_char buf '\x1a';
-      Emo_wat.leb_u buf t
+      Emo_wasm_module.leb_u buf t
   | ECanonResourceDrop t ->
       Buffer.add_char buf '\x03';
-      Emo_wat.leb_u buf t
+      Emo_wasm_module.leb_u buf t
   | ECanonLift (f, t) ->
       Buffer.add_string buf "\x00\x00";
-      Emo_wat.leb_u buf f;
+      Emo_wasm_module.leb_u buf f;
       Buffer.add_char buf '\x00';
       (* no options *)
-      Emo_wat.leb_u buf t
+      Emo_wasm_module.leb_u buf t
   | _ -> failwith "component: not a canon entry"
 
 let entry_section (e : entry) : int =
@@ -1118,7 +1108,7 @@ let entry_section (e : entry) : int =
 let section_buf (id : int) (content : Buffer.t) : string =
   let out = Buffer.create (Buffer.length content + 8) in
   Buffer.add_char out (Char.chr id);
-  Emo_wat.leb_u out (Buffer.length content);
+  Emo_wasm_module.leb_u out (Buffer.length content);
   Buffer.add_buffer out content;
   Buffer.contents out
 
@@ -1137,29 +1127,29 @@ let entry_bytes (buf : Buffer.t) (inst_count : int) (e : entry) :
       plain_name buf name;
       Buffer.add_char buf '\x05';
       (* instance externtype *)
-      Emo_wat.leb_u buf ty;
+      Emo_wasm_module.leb_u buf ty;
       None
   | EAliasExportType (inst, name) ->
       Buffer.add_char buf '\x03';
       (* the type sort *)
       Buffer.add_char buf '\x00';
       (* export *)
-      Emo_wat.leb_u buf inst;
-      Emo_wat.encode_name buf name;
+      Emo_wasm_module.leb_u buf inst;
+      Emo_wasm_module.encode_name buf name;
       None
   | EAliasExportFunc (inst, name) ->
       Buffer.add_char buf '\x01';
       (* the func sort *)
       Buffer.add_char buf '\x00';
-      Emo_wat.leb_u buf inst;
-      Emo_wat.encode_name buf name;
+      Emo_wasm_module.leb_u buf inst;
+      Emo_wasm_module.encode_name buf name;
       None
   | EAliasCoreExport (ext, inst, name) ->
       core_sort_bytes buf ext;
       Buffer.add_char buf '\x01';
       (* core export *)
-      Emo_wat.leb_u buf inst;
-      Emo_wat.encode_name buf name;
+      Emo_wasm_module.leb_u buf inst;
+      Emo_wasm_module.encode_name buf name;
       None
   | ECoreModule bin ->
       (* the section payload is the module binary itself — the framing
@@ -1168,31 +1158,31 @@ let entry_bytes (buf : Buffer.t) (inst_count : int) (e : entry) :
       None
   | ECoreInstantiate (m, args) ->
       Buffer.add_char buf '\x00';
-      Emo_wat.leb_u buf m;
-      Emo_wat.leb_u buf (List.length args);
+      Emo_wasm_module.leb_u buf m;
+      Emo_wasm_module.leb_u buf (List.length args);
       List.iter
         (fun (name, inst) ->
-          Emo_wat.encode_name buf name;
+          Emo_wasm_module.encode_name buf name;
           Buffer.add_char buf '\x12';
           (* the core instance sort *)
-          Emo_wat.leb_u buf inst)
+          Emo_wasm_module.leb_u buf inst)
         args;
       None
   | ECoreInlineExports xs ->
       Buffer.add_char buf '\x01';
-      Emo_wat.leb_u buf (List.length xs);
+      Emo_wasm_module.leb_u buf (List.length xs);
       List.iter
         (fun (name, ext) ->
           (* a core inline export is a core Export: plain name, then the
              core ExternalKind byte (no core-sort prefix), then the index *)
-          Emo_wat.encode_name buf name;
+          Emo_wasm_module.encode_name buf name;
           match ext with
           | CoreFuncE i ->
               Buffer.add_char buf '\x00';
-              Emo_wat.leb_u buf i
+              Emo_wasm_module.leb_u buf i
           | CoreMemoryE i ->
               Buffer.add_char buf '\x02';
-              Emo_wat.leb_u buf i)
+              Emo_wasm_module.leb_u buf i)
         xs;
       None
   | ECanonLower _ | ECanonStreamNew _ | ECanonStreamWrite _ | ECanonStreamRead _
@@ -1205,19 +1195,19 @@ let entry_bytes (buf : Buffer.t) (inst_count : int) (e : entry) :
          plain-name wrapper and a component-level sortidx; section 11:
          the export *)
       Buffer.add_char buf '\x01';
-      Emo_wat.leb_u buf (List.length funcs);
+      Emo_wasm_module.leb_u buf (List.length funcs);
       List.iter
         (fun (inner, f) ->
           plain_name buf inner;
           Buffer.add_char buf '\x01';
           (* the component func sort *)
-          Emo_wat.leb_u buf f)
+          Emo_wasm_module.leb_u buf f)
         funcs;
       let exp = Buffer.create 64 in
       plain_name exp name;
       Buffer.add_char exp '\x05';
       (* the instance sort *)
-      Emo_wat.leb_u exp inst_count;
+      Emo_wasm_module.leb_u exp inst_count;
       (* the inline instance this entry introduces *)
       Buffer.add_char exp '\x00';
       (* no ascribed type *)
@@ -1240,7 +1230,7 @@ let to_binary (es : entry list) : string =
   let flush id buf count =
     if count > 0 then begin
       let counted = Buffer.create (Buffer.length buf + 8) in
-      if id <> 1 then Emo_wat.leb_u counted count;
+      if id <> 1 then Emo_wasm_module.leb_u counted count;
       Buffer.add_buffer counted buf;
       Buffer.add_string out (section_buf id counted)
     end
@@ -1261,11 +1251,11 @@ let to_binary (es : entry list) : string =
             | None -> assert false
           in
           let counted_inst = Buffer.create (Buffer.length inst + 8) in
-          Emo_wat.leb_u counted_inst 1;
+          Emo_wasm_module.leb_u counted_inst 1;
           Buffer.add_buffer counted_inst inst;
           Buffer.add_string out (section_buf 5 counted_inst);
           let counted_exp = Buffer.create (Buffer.length exp + 8) in
-          Emo_wat.leb_u counted_exp 1;
+          Emo_wasm_module.leb_u counted_exp 1;
           Buffer.add_buffer counted_exp exp;
           Buffer.add_string out (section_buf 11 counted_exp);
           inst_count := !inst_count + 1;
@@ -1287,198 +1277,7 @@ let to_binary (es : entry list) : string =
   go (-1) (Buffer.create 128) 0 es;
   Buffer.contents out
 
-(* ---- The component WAT printer ----
-
-   The same shape the probe's hand-written WAT carries, so the .wat
-   sibling reads the way the campaign's evidence does. *)
-
-let valtype_text (v : valtype) : string =
-  match v with
-  | TypeRef i -> Printf.sprintf "%d" i
-  | Prim U8 -> "u8"
-  | Prim U32 -> "u32"
-  | Prim S64 -> "s64"
-  | Prim U64 -> "u64"
-  | Prim Str -> "string"
-
-let rec ctype_text (t : ctype) : string =
-  match t with
-  | CEnum cases ->
-      Printf.sprintf "(enum %s)"
-        (String.concat " " (List.map (fun c -> "\"" ^ c ^ "\"") cases))
-  | CFlags labels ->
-      Printf.sprintf "(flags %s)"
-        (String.concat " " (List.map (fun c -> "\"" ^ c ^ "\"") labels))
-  | CVariant cases ->
-      Printf.sprintf "(variant %s)"
-        (String.concat " "
-           (List.map
-              (fun (c, payload) ->
-                match payload with
-                | None -> Printf.sprintf "(case %S)" c
-                | Some v -> Printf.sprintf "(case %S %s)" c (valtype_text v))
-              cases))
-  | CRecord fields ->
-      Printf.sprintf "(record %s)"
-        (String.concat " "
-           (List.map
-              (fun (n, v) -> Printf.sprintf "(field %S %s)" n (valtype_text v))
-              fields))
-  | CList v -> Printf.sprintf "(list %s)" (valtype_text v)
-  | CTuple vs ->
-      Printf.sprintf "(tuple %s)" (String.concat " " (List.map valtype_text vs))
-  | COption v -> Printf.sprintf "(option %s)" (valtype_text v)
-  | COwn i -> Printf.sprintf "(own %d)" i
-  | CBorrow i -> Printf.sprintf "(borrow %d)" i
-  | CResult (ok, err) ->
-      let ok_text =
-        match ok with None -> "" | Some v -> " " ^ valtype_text v
-      in
-      let err_text =
-        match err with
-        | None -> ""
-        | Some v -> " (error " ^ valtype_text v ^ ")"
-      in
-      if ok_text = "" && err_text = "" then "(result)"
-      else Printf.sprintf "(result%s%s)" ok_text err_text
-  | CStream t -> (
-      match t with
-      | None -> "(stream)"
-      | Some v -> "(stream " ^ valtype_text v ^ ")")
-  | CFuture t -> (
-      match t with
-      | None -> "(future)"
-      | Some v -> "(future " ^ valtype_text v ^ ")")
-  | CFunc { async_; params; result } ->
-      let a = if async_ then "async " else "" in
-      let ps =
-        (* one (param label type) group per parameter — the text
-           format's parser reads each group separately *)
-        String.concat ""
-          (List.map
-             (fun (l, v) -> Printf.sprintf " (param %S %s)" l (valtype_text v))
-             params)
-      in
-      let rs =
-        match result with
-        | None -> ""
-        | Some v -> " (result " ^ valtype_text v ^ ")"
-      in
-      Printf.sprintf "(func %s%s%s)" a ps rs
-  | CInstance decls ->
-      Printf.sprintf "(instance %s)"
-        (String.concat " " (List.map inst_decl_text decls))
-
-and inst_decl_text (d : inst_decl) : string =
-  match d with
-  | InnerType t -> Printf.sprintf "(type %s)" (ctype_text t)
-  | InnerAliasOuter (ct, idx) ->
-      Printf.sprintf "(alias outer %d %d (type))" ct idx
-  | InnerExportType (name, idx) ->
-      Printf.sprintf "(export %S (type (eq %d)))" name idx
-  | InnerExportResource name ->
-      Printf.sprintf "(export %S (type (sub resource)))" name
-  | InnerExportFunc (name, idx) ->
-      Printf.sprintf "(export %S (func (type %d)))" name idx
-
-let core_extern_text (e : core_extern) : string =
-  match e with
-  | CoreFuncE i -> Printf.sprintf "(core func $cf%d)" i
-  | CoreMemoryE i -> Printf.sprintf "(core memory $cm%d)" i
-
-let entry_text (indent : string) (e : entry) : string =
-  let opts_text (o : canon_opts) =
-    String.concat ""
-      [
-        (if o.str_utf8 then " string-encoding=utf8" else "");
-        (match o.mem with
-        | Some m -> Printf.sprintf " (memory %d)" m
-        | None -> "");
-        (match o.realloc with
-        | Some f -> Printf.sprintf " (realloc %d)" f
-        | None -> "");
-      ]
-  in
-  match e with
-  | EType t -> Printf.sprintf "%s(type %s)\n" indent (ctype_text t)
-  | EImportInstance (name, ty) ->
-      Printf.sprintf "%s(import %S (instance (type %d)))\n" indent name ty
-  | EAliasExportType (inst, name) ->
-      Printf.sprintf "%s(alias export %d %S (type))\n" indent inst name
-  | EAliasExportFunc (inst, name) ->
-      Printf.sprintf "%s(alias export %d %S (func))\n" indent inst name
-  | EAliasCoreExport (ext, inst, name) ->
-      Printf.sprintf "%s(alias %s %d %S)\n" indent
-        (match ext with
-        | CoreFuncE _ -> "core export"
-        | CoreMemoryE _ -> "core export")
-        inst name
-  | ECoreModule _ -> Printf.sprintf "%s(core module $m)\n" indent
-  | ECoreInstantiate (m, args) ->
-      let withs =
-        String.concat " "
-          (List.map
-             (fun (n, i) -> Printf.sprintf "(with %S (core instance %d))" n i)
-             args)
-      in
-      Printf.sprintf "%s(core instance (instantiate %d %s))\n" indent m withs
-  | ECoreInlineExports xs ->
-      Printf.sprintf "%s(core instance %s)\n" indent
-        (String.concat " "
-           (List.map
-              (fun (n, ext) ->
-                Printf.sprintf "(export %S %s)" n
-                  (match ext with
-                  | CoreFuncE i -> Printf.sprintf "(func %d)" i
-                  | CoreMemoryE i -> Printf.sprintf "(memory %d)" i))
-              xs))
-  | ECanonLower (f, o) ->
-      Printf.sprintf "%s(core func (canon lower (func %d)%s))\n" indent f
-        (opts_text o)
-  | ECanonStreamNew t ->
-      Printf.sprintf "%s(core func (canon stream.new (type %d)))\n" indent t
-  | ECanonStreamWrite (t, o) ->
-      Printf.sprintf "%s(core func (canon stream.write (type %d)%s))\n" indent t
-        (opts_text o)
-  | ECanonStreamRead (t, o) ->
-      Printf.sprintf "%s(core func (canon stream.read (type %d)%s))\n" indent t
-        (opts_text o)
-  | ECanonStreamDropWritable t ->
-      Printf.sprintf "%s(core func (canon stream.drop-writable (type %d)))\n"
-        indent t
-  | ECanonStreamDropReadable t ->
-      Printf.sprintf "%s(core func (canon stream.drop-readable (type %d)))\n"
-        indent t
-  | ECanonFutureRead (t, o) ->
-      Printf.sprintf "%s(core func (canon future.read (type %d)%s))\n" indent t
-        (opts_text o)
-  | ECanonFutureDropReadable t ->
-      Printf.sprintf "%s(core func (canon future.drop-readable (type %d)))\n"
-        indent t
-  | ECanonResourceDrop t ->
-      Printf.sprintf "%s(core func (canon resource.drop (type %d)))\n" indent t
-  | ECanonLift (f, t) ->
-      Printf.sprintf "%s(func (canon lift (core func %d) (type %d)))\n" indent f
-        t
-  | EExportInstance (name, funcs) ->
-      let inners =
-        String.concat " "
-          (List.map
-             (fun (n, f) -> Printf.sprintf "(export %S (func %d))" n f)
-             funcs)
-      in
-      Printf.sprintf "%s(instance (export %s))\n%s(export %S (instance))\n"
-        indent inners indent name
-
-let to_text (es : entry list) : string =
-  let buf = Buffer.create 2048 in
-  Buffer.add_string buf "(component\n";
-  List.iter (fun e -> Buffer.add_string buf (entry_text "  " e)) es;
-  Buffer.add_string buf ")\n";
-  Buffer.contents buf
-
 (* The command component around [core_module_binary]; [pages] is the
    provider's (and the guest's) minimum page count. *)
-let command (pages : int) (core_module_binary : string) : string * string =
-  let es = entries pages core_module_binary in
-  (to_binary es, to_text es)
+let command (pages : int) (core_module_binary : string) : string =
+  to_binary (entries pages core_module_binary)

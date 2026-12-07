@@ -203,3 +203,11 @@ sign — "when it lands, the runtime runs the output of `emo build
   `projects/emo-wasm` spell a float alike (`CHECK.done.md`). The
   `beam`, wasi-mode, and `riscv64` spellers are recorded in
   `CHECK.md`.
+- **The build writes the binary alone.** Settled 2026-12-07 on the
+  corpus finding above — no tool here reads the text, wabt least of
+  all: `emo build --target wasm` no longer writes the `.wat` beside
+  the `.wasm`, plain and under `--wasi`, and the bytes are the ones
+  the build wrote before (`CHECK.done.md`). The text printers went
+  with it on the same word, no caller being left for them
+  (`emo_wasm_module.ml` — `emo_wat.ml` until the same day's rename —
+  and `emo_component.ml`).

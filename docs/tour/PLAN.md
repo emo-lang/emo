@@ -171,7 +171,7 @@ Environment: `EMO_REGISTRY` unset (the bundled stdlib is the registry),
 
 Optional artifact mode for the website: `--emit-dir DIR` builds each
 block with `emo build --target wasm -o DIR/<id>` and keeps the
-`.wasm` + `.wat` pair beside the run.
+`.wasm` beside the run.
 
 ## Tooling
 
