@@ -606,6 +606,10 @@ type env = {
       (* the Emo names the closure literals of the body being emitted
          take free: a `var` binding whose name lands here becomes a
          cell, and every closure carries its captures *)
+  mutable def_closures : (int * int) list;
+      (* a def handed over as a value runs through a hidden wrapper that
+         takes the closure calling convention; the wrapper is one per
+         def (the def's function index → the wrapper's) *)
   mutable strings : (string * int) list;
   mutable string_pool : string list;
   mutable iface_classes : (string * string list) list;
@@ -1326,8 +1330,20 @@ let rec expr env (x : Emo_ir.expr) : unit =
             | Some n -> n
             | None -> 1
           in
-          let struct_t, _ = closure_type env arity in
-          e env (W.Ref_func fidx);
+          let struct_t, sig_t = closure_type env arity in
+          (* the def crossed as a value takes the closure calling
+             convention: a hidden wrapper eats the trailing captures
+             array a `call_ref` hands every closure and tail-calls the
+             def, whose own signature never grew *)
+          let wrapper =
+            match List.assoc_opt fidx env.def_closures with
+            | Some w -> w
+            | None ->
+                let w = emit_def_closure env arity sig_t fidx in
+                env.def_closures <- (fidx, w) :: env.def_closures;
+                w
+          in
+          e env (W.Ref_func wrapper);
           (* a def closes over nothing: its reads resolve at its own
              body's emission *)
           e env (W.Array_new_fixed (t_anyarray, 0));
@@ -3694,6 +3710,54 @@ and builtin_method_call env self_ name args =
               es env (chain arms)))
 
 (* ---- Statement lowering ---- *)
+
+(* A def handed over as a value: the hidden wrapper takes the closure
+   calling convention — the arguments plus the trailing captures array
+   every `call_ref` hands a closure — drops the array, and tail-calls
+   the def, whose own signature never grew. *)
+and emit_def_closure env (arity : int) (sig_t : int) (fidx : int) : int =
+  let widx = env.nfuncs in
+  env.nfuncs <- env.nfuncs + 1;
+  let saved_rev = env.rev in
+  let saved_locals = env.local_decls in
+  let saved_map = env.local_map in
+  let saved_binders = env.binders in
+  let saved_fname = env.fname in
+  let saved_fparams = env.fparams in
+  env.rev <- [];
+  env.cells <- [];
+  env.captured <- [];
+  env.local_decls <- List.init (arity + 1) (fun _ -> W.Anyref);
+  env.local_map <-
+    List.mapi
+      (fun i n -> (n, i))
+      (List.init arity (fun i -> "__arg" ^ string_of_int i) @ [ "__caps" ]);
+  env.binders <- [];
+  env.fname <- "";
+  env.fparams <- [];
+  let body =
+    List.init arity (fun i -> W.Local_get i) @ [ W.Return_call fidx ]
+  in
+  env.hidden <-
+    ( widx,
+      {
+        W.ftype_idx = sig_t;
+        fparams =
+          List.init arity (fun i -> "__arg" ^ string_of_int i) @ [ "__caps" ];
+        flocals =
+          List.map
+            (fun t -> (1, t))
+            (List.filteri (fun i _ -> i >= arity + 1) env.local_decls);
+        fbody = body;
+      } )
+    :: env.hidden;
+  env.rev <- saved_rev;
+  env.local_decls <- saved_locals;
+  env.local_map <- saved_map;
+  env.binders <- saved_binders;
+  env.fname <- saved_fname;
+  env.fparams <- saved_fparams;
+  widx
 
 (* The closure's captures: its body's free names that resolve in the
    defining scope's local map, in reference order, each with whether
@@ -13611,6 +13675,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       fforeigns = [];
       cells = [];
       captured = [];
+      def_closures = [];
       strings = [];
       string_pool = [];
       depth = 0;
