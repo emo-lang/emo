@@ -2831,7 +2831,11 @@ static emo_pool *emo_pool_of(void) {
 
 emo_value emo_autorelease(emo_value v) {
   if (v == 0 || (v & 7) != 0) return v;
-  emo_pool_push(emo_pool_of(), v);
+  emo_frame *pf = emo_cur_frame();
+  if (getenv("EMO_TRACE"))
+    fprintf(stderr, "[trace] autorelease v=%p frame=%p pid=%lld\n", (void *)v,
+            (void *)pf, (long long)(emo_current ? emo_current->pid : -1));
+  emo_pool_push(&pf->pool, v);
   return v;
 }
 
@@ -2869,13 +2873,37 @@ static int64_t emo_root_pid = -1; /* the entry process: its finish ends
                                      the program */
 static ucontext_t emo_sched_ctx;
 
+#define EMO_PROC_STACK_SIZE (8 * 1024 * 1024)
+
 static void *emo_proc_stack_alloc(size_t n) {
-  void *p = malloc(n);
-  if (p == NULL) {
+  /* mmap'd page-aligned with a guard page below the stack base: a
+     ucontext fiber's stack grows down from ss_sp + ss_size toward
+     ss_sp, and a stack carved from a plain malloc chunk shares the
+     bytes below ss_sp with libmalloc's own bookkeeping — the deepest
+     leaf's red-zone write (and any real overflow) lands in the heap's
+     metadata, and the program dies later, somewhere unrelated and
+     arbitrarily sensitive to the allocation history (the
+     c-child-raise shape's SIGBUS that flipped with the executable's
+     file-name length, 2026-12-07). The guard page turns the same
+     overflow into a fault at the faulting frame. */
+  long page_l = sysconf(_SC_PAGESIZE);
+  size_t page = page_l > 0 ? (size_t)page_l : 4096;
+  size_t bytes = ((n + page - 1) / page) * page + page;
+  void *mem = mmap(NULL, bytes, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (mem == MAP_FAILED) {
     fputs("emo: out of memory for a process stack\n", stderr);
     abort();
   }
-  return p;
+  if (mprotect(mem, page, PROT_NONE) != 0) abort();
+  return (char *)mem + page;
+}
+
+static void emo_proc_stack_free(void *stack, size_t n) {
+  long page_l = sysconf(_SC_PAGESIZE);
+  size_t page = page_l > 0 ? (size_t)page_l : 4096;
+  size_t bytes = ((n + page - 1) / page) * page + page;
+  munmap((char *)stack - page, bytes);
 }
 
 static void emo_runq_push(emo_process *p) {
@@ -2938,11 +2966,10 @@ int64_t emo_spawn_process(void (*entry)(void), int64_t nargs,
      is what bounds recursion. Match the OS default for a main thread: a
      smaller stack overflows into the neighbouring heap silently instead of
      faulting, which corrupts live cells rather than reporting anything. */
-  const size_t stack_size = 8 * 1024 * 1024;
-  p->stack = emo_proc_stack_alloc(stack_size);
+  p->stack = emo_proc_stack_alloc(EMO_PROC_STACK_SIZE);
   getcontext(&p->ctx);
   p->ctx.uc_stack.ss_sp = p->stack;
-  p->ctx.uc_stack.ss_size = stack_size;
+  p->ctx.uc_stack.ss_size = EMO_PROC_STACK_SIZE;
   p->ctx.uc_link = &emo_sched_ctx;
   makecontext(&p->ctx, emo_process_trampoline, 0);
   if (emo_current == NULL && emo_root_pid == -1) emo_root_pid = p->pid;
@@ -3298,7 +3325,7 @@ void emo_scheduler_run(void) {
     if (p->finished && p->stack != NULL) {
       if (getenv("EMO_TRACE"))
         fprintf(stderr, "[trace] reap %lld\n", (long long)p->pid);
-      free(p->stack);
+      emo_proc_stack_free(p->stack, EMO_PROC_STACK_SIZE);
       p->stack = NULL;
     }
   }
@@ -5366,6 +5393,8 @@ emo_value emo_make_exception_data(emo_value message, emo_value data) {
      exactly what renders here. One plain birth: the caller's wrapper
      pools the claim exactly once. */
   if (emo_map_length(data) == 0) return message;
+  /* the fresh render is a plain birth: pool it, the pass-through path's
+     claim is the message's own already-pooled one */
   emo_str m = emo_str_of(message);
   emo_str d = emo_to_string_dyn(data);
   int64_t len = m.len + 8 + d.len + 1; /* " (data: " then the close */
@@ -5377,7 +5406,7 @@ emo_value emo_make_exception_data(emo_value message, emo_value data) {
   memcpy((char *)(p + 1) + m.len + 8, d.bytes, (size_t)d.len);
   ((char *)(p + 1))[len - 1] = ')';
   free((void *)d.bytes);
-  return v;
+  return emo_autorelease(v);
 }
 
 /* ---- The integer core ---- */

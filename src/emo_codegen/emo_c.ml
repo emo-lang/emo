@@ -1137,12 +1137,16 @@ and emit_expr env (e : Emo_ir.expr) : string =
       else unbox_code (wrap_owned Emo_check.Unknown cell) e.Emo_ir.ety
   | Spawn_value { f; args } -> emit_spawn_closure_site env f args e.Emo_ir.ety
   | Make_exception { message; data = None } ->
-      wrap_owned e.Emo_ir.ety
-        (Printf.sprintf "emo_make_exception(%s)" (to_str env message))
+      (* make_exception passes the message's claim through unchanged, and
+         the message's own emission already pools it — no second pooling
+         here, or the raise's pool releases the same cell twice (the
+         spawned-child raise died in the freed cell's refcount read) *)
+      Printf.sprintf "emo_make_exception(%s)" (to_str env message)
   | Make_exception { message; data = Some d } ->
-      wrap_owned e.Emo_ir.ety
-        (Printf.sprintf "emo_make_exception_data(%s, %s)" (to_str env message)
-           (as_dyn env d))
+      (* the data variant births a fresh rendered string only when data is
+         non-empty; emo_make_exception_data pools that birth itself *)
+      Printf.sprintf "emo_make_exception_data(%s, %s)" (to_str env message)
+        (as_dyn env d)
   | other ->
       refuse
         (Printf.sprintf "this expression form (%s)"
