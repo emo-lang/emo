@@ -1,10 +1,12 @@
-const make = -> {
-  var x = 1
-  const f = -> {
+var x = 1
+const get = -> { x }
+def ping(pid Pid) Void {
+  pid <- 1
+}
+do ping(self_pid())
+receive {
+  1 then {
+    x = x + 100
     println(x)
   }
-  x = 2
-  return f
 }
-const g = make()
-g()

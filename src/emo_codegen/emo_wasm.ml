@@ -595,6 +595,17 @@ type env = {
   mutable nfuncs : int;
   mutable fforeigns : string list;
       (* `foreign def` names: the binding is skipped, a call refuses *)
+  mutable cells : int list;
+      (* the local slots that hold a cell: a `var` a closure captures
+         binds into a $vbox, the slot holds the box, and every read and
+         write of the binding — in the defining scope and in the closure
+         body alike — goes through it. Keyed by the slot, not the Emo
+         name: a shadowing binding allocates a fresh slot and stops
+         hitting the cell with no bookkeeping of its own *)
+  mutable captured : string list;
+      (* the Emo names the closure literals of the body being emitted
+         take free: a `var` binding whose name lands here becomes a
+         cell, and every closure carries its captures *)
   mutable strings : (string * int) list;
   mutable string_pool : string list;
   mutable iface_classes : (string * string list) list;
@@ -703,24 +714,30 @@ let type_idx env (t : W.typ) : int =
       env.ntypes <- i + 1;
       i
 
-(* A first-class function's value type. Arity one keeps the fixed
-   `$vfun`/`sig1` pair; every other arity gets a struct around a
-   function type with that many anyref parameters. Both ends of a
-   dynamic call know the arity statically — the closure's parameter
-   list and the call's argument list — so the struct type is what each
-   end casts to. *)
+(* A first-class function's value type: a struct around a function type
+   with one anyref parameter per call argument plus the trailing
+   captures array, the struct carrying the code pointer and the same
+   captures array. Both ends of a dynamic call know the arity
+   statically — the closure's parameter list and the call's argument
+   list — so the struct type is what each end casts to, and the
+   captures ride the call like an extra argument: the callee's
+   prologue unpacks the array into its own slots. *)
 let closure_type env n =
-  if n = 1 then (t_vfun, t_sig1)
-  else
-    match List.assoc_opt n env.closure_types with
-    | Some pair -> pair
-    | None ->
-        let sig_t =
-          type_idx env (W.FuncT (List.init n (fun _ -> W.Anyref), [ W.Anyref ]))
-        in
-        let struct_t = type_idx env (W.StructT [ (W.RefNull sig_t, false) ]) in
-        env.closure_types <- (n, (struct_t, sig_t)) :: env.closure_types;
-        (struct_t, sig_t)
+  match List.assoc_opt n env.closure_types with
+  | Some pair -> pair
+  | None ->
+      let sig_t =
+        type_idx env
+          (W.FuncT
+             ( List.init n (fun _ -> W.Anyref) @ [ W.RefNull t_anyarray ],
+               [ W.Anyref ] ))
+      in
+      let struct_t =
+        type_idx env
+          (W.StructT [ (W.RefNull sig_t, false); (W.RefNull t_anyarray, false) ])
+      in
+      env.closure_types <- (n, (struct_t, sig_t)) :: env.closure_types;
+      (struct_t, sig_t)
 
 let fresh_local env name (t : W.valtype) : int =
   let idx = List.length env.local_decls in
@@ -1016,6 +1033,231 @@ let both_byte (a : int) (b : int) : W.instr list =
 let byte_answer : W.instr list =
   [ W.I64_const 255L; W.I64_and; W.Struct_new t_vbyte ]
 
+(* The names a pattern binds, in order — the capture walk's `bound` set
+   takes them at the branch. *)
+let rec pattern_bound_names (p : Emo_ast.pattern) : string list =
+  match p.Emo_ast.pattern_desc with
+  | Emo_ast.Wildcard | Emo_ast.Pattern_literal _ | Emo_ast.Enum_member _ -> []
+  | Emo_ast.Pattern_binding name -> [ name ]
+  | Emo_ast.Tuple_pattern ps -> List.concat_map pattern_bound_names ps
+
+(* ---- Captures ----
+
+   The free names of a closure body, and the union of them over every
+   closure literal in a body: the walk that decides what a closure
+   carries and which `var` bindings become cells (the closure struct
+   carries one captures array beside the code pointer; a `var` a
+   closure reads or writes must live in a $vbox cell for the binding
+   and the closure to see one value). *)
+
+(* The free names of one closure body: everything it references but
+   does not bind itself, in reference order. An assignment's target is
+   a reference like a read: the closure's write lands in the defining
+   scope's binding (a cell), it binds nothing. A nested closure's own
+   references descend into the same walk — its parameters are its own,
+   but its outer reads are this closure's captures too. *)
+let rec closure_free_names (cparams : (string * Emo_check.t) list)
+    (body : Emo_ir.stmt list) : string list =
+  let referenced = ref [] in
+  let add n =
+    if not (List.mem n !referenced) then referenced := n :: !referenced
+  in
+  let bound = ref (List.map fst cparams) in
+  let rec ex (e : Emo_ir.expr) =
+    match e.Emo_ir.desc with
+    | Var n -> add n
+    | Unary (_, x) -> ex x
+    | List_new x -> ex x
+    | Builder_new -> ()
+    | Binary (_, l, r) ->
+        ex l;
+        ex r
+    | Cond { c; t; e } ->
+        ex c;
+        ex t;
+        ex e
+    | Interpolate es -> List.iter ex es
+    | Tuple es | Array_lit es -> List.iter ex es
+    | Map_lit pairs -> List.iter ex pairs
+    | Index (b, i) ->
+        ex b;
+        ex i
+    | Field_read { obj; _ } -> ex obj
+    | Call { args; _ } -> List.iter ex args
+    | Call_value { f; args } ->
+        ex f;
+        List.iter ex args
+    | Method { self_; args; _ } ->
+        ex self_;
+        List.iter ex args
+    | Builtin { args; _ } | Runtime_impl { args; _ } -> List.iter ex args
+    | Box_new x | Atomic_new x | Bytes_new x -> ex x
+    | Make_exception { message; data } ->
+        ex message;
+        Option.iter ex data
+    | Do_spawn { args; _ } -> List.iter ex args
+    | Spawn_value { f; args } ->
+        ex f;
+        List.iter ex args
+    | Closure { cbody; _ } -> List.iter st cbody
+    | Make_enum _ -> ()
+    | Const _ | Type_ref _ | Global _ | Global_var _ -> ()
+  and st (s : Emo_ir.stmt) =
+    match s with
+    | Effect e -> ex e
+    | Let { name; init; _ } ->
+        ex init;
+        bound := name :: !bound
+    | Assign_var { name; value } ->
+        add name;
+        ex value
+    | Set_global_var { value; _ } -> ex value
+    | Set_field { self_; value; _ } ->
+        ex self_;
+        ex value
+    | Assign_index { target; index; value } ->
+        ex target;
+        ex index;
+        ex value
+    | If { cond; then_; else_ } ->
+        ex cond;
+        List.iter st then_;
+        List.iter st else_
+    | Case { scrutinee; branches } ->
+        ex scrutinee;
+        List.iter
+          (fun (b : Emo_ir.branch) ->
+            Option.iter ex b.Emo_ir.guard;
+            List.iter
+              (fun n -> bound := n :: !bound)
+              (pattern_bound_names b.Emo_ir.pattern);
+            List.iter st b.Emo_ir.body)
+          branches
+    | Receive { branches } ->
+        List.iter
+          (fun (b : Emo_ir.branch) ->
+            Option.iter ex b.Emo_ir.guard;
+            List.iter
+              (fun n -> bound := n :: !bound)
+              (pattern_bound_names b.Emo_ir.pattern);
+            List.iter st b.Emo_ir.body)
+          branches
+    | Send { target; message } ->
+        ex target;
+        ex message
+    | Raise v -> ex v
+    | Return_stmt e -> ex e
+    | While { cond; body; _ } ->
+        ex cond;
+        List.iter st body
+    | For { init; post; body; _ } ->
+        List.iter st [ init; post ];
+        List.iter st body
+    | Break | Continue -> ()
+  in
+  List.iter st body;
+  let names = ref [] in
+  List.iter
+    (fun n ->
+      if (not (List.mem n !bound)) && not (List.mem n !names) then
+        names := n :: !names)
+    !referenced;
+  !names
+
+(* The names every closure literal in [body] — at any depth — takes
+   free: the pre-pass that decides which `var` bindings become cells.
+   A name no binding of this body owns simply never matches a binding
+   site here; the deeper body's own emission runs the same pass over
+   its own statements and catches its own. *)
+and captured_names (body : Emo_ir.stmt list) : string list =
+  let acc = ref [] in
+  let add n = if not (List.mem n !acc) then acc := n :: !acc in
+  let rec ex (e : Emo_ir.expr) =
+    match e.Emo_ir.desc with
+    | Closure { cparams; cbody } ->
+        List.iter add (closure_free_names cparams cbody);
+        List.iter st cbody
+    | Unary (_, x) -> ex x
+    | List_new x -> ex x
+    | Builder_new -> ()
+    | Binary (_, l, r) ->
+        ex l;
+        ex r
+    | Cond { c; t; e } ->
+        ex c;
+        ex t;
+        ex e
+    | Interpolate es -> List.iter ex es
+    | Tuple es | Array_lit es -> List.iter ex es
+    | Map_lit pairs -> List.iter ex pairs
+    | Index (b, i) ->
+        ex b;
+        ex i
+    | Field_read { obj; _ } -> ex obj
+    | Call { args; _ } -> List.iter ex args
+    | Call_value { f; args } ->
+        ex f;
+        List.iter ex args
+    | Method { self_; args; _ } ->
+        ex self_;
+        List.iter ex args
+    | Builtin { args; _ } | Runtime_impl { args; _ } -> List.iter ex args
+    | Box_new x | Atomic_new x | Bytes_new x -> ex x
+    | Make_exception { message; data } ->
+        ex message;
+        Option.iter ex data
+    | Do_spawn { args; _ } -> List.iter ex args
+    | Spawn_value { f; args } ->
+        ex f;
+        List.iter ex args
+    | Make_enum _ -> ()
+    | Const _ | Type_ref _ | Global _ | Global_var _ | Var _ -> ()
+  and st (s : Emo_ir.stmt) =
+    match s with
+    | Effect e -> ex e
+    | Let { init; _ } -> ex init
+    | Assign_var { value; _ } -> ex value
+    | Set_global_var { value; _ } -> ex value
+    | Set_field { self_; value; _ } ->
+        ex self_;
+        ex value
+    | Assign_index { target; index; value } ->
+        ex target;
+        ex index;
+        ex value
+    | If { cond; then_; else_ } ->
+        ex cond;
+        List.iter st then_;
+        List.iter st else_
+    | Case { scrutinee; branches } ->
+        ex scrutinee;
+        List.iter
+          (fun (b : Emo_ir.branch) ->
+            Option.iter ex b.Emo_ir.guard;
+            List.iter st b.Emo_ir.body)
+          branches
+    | Receive { branches } ->
+        List.iter
+          (fun (b : Emo_ir.branch) ->
+            Option.iter ex b.Emo_ir.guard;
+            List.iter st b.Emo_ir.body)
+          branches
+    | Send { target; message } ->
+        ex target;
+        ex message
+    | Raise v -> ex v
+    | Return_stmt e -> ex e
+    | While { cond; body; _ } ->
+        ex cond;
+        List.iter st body
+    | For { init; post; body; _ } ->
+        List.iter st [ init; post ];
+        List.iter st body
+    | Break | Continue -> ()
+  in
+  List.iter st body;
+  !acc
+
 let rec expr env (x : Emo_ir.expr) : unit =
   match x.Emo_ir.desc with
   | Const (L_int n) ->
@@ -1041,6 +1283,12 @@ let rec expr env (x : Emo_ir.expr) : unit =
       | Some instrs -> es env instrs
       | None -> (
           match List.assoc_opt name env.local_map with
+          | Some i when List.mem i env.cells ->
+              (* a captured var reads through its cell: the slot holds
+                 the $vbox, the field holds the current value *)
+              e env (W.Local_get i);
+              e env (W.Ref_cast t_vbox);
+              e env (W.Struct_get (t_vbox, 0))
           | Some i -> e env (W.Local_get i)
           | None -> (
               (* A receive handler is a hidden function with a fresh local
@@ -1080,6 +1328,9 @@ let rec expr env (x : Emo_ir.expr) : unit =
           in
           let struct_t, _ = closure_type env arity in
           e env (W.Ref_func fidx);
+          (* a def closes over nothing: its reads resolve at its own
+             body's emission *)
+          e env (W.Array_new_fixed (t_anyarray, 0));
           e env (W.Struct_new struct_t)
       | None -> failwith ("wasm: unbound global " ^ name))
   | Tuple es ->
@@ -1290,6 +1541,13 @@ let rec expr env (x : Emo_ir.expr) : unit =
       List.iter (expr env) args;
       expr env f;
       e env (W.Ref_cast struct_t);
+      (* the captures array rides the call like an extra trailing
+         argument: field 1 first (below the code pointer), then field 0
+         — call_ref takes the funcref on top *)
+      let cl = fresh_local env "__cl" (W.RefNull struct_t) in
+      e env (W.Local_tee cl);
+      e env (W.Struct_get (struct_t, 1));
+      e env (W.Local_get cl);
       e env (W.Struct_get (struct_t, 0));
       e env (W.Ref_cast sig_t);
       e env (W.Call_ref sig_t)
@@ -2524,6 +2782,18 @@ let rec expr env (x : Emo_ir.expr) : unit =
       let fidx = emit_closure env cparams cbody in
       let struct_t, _ = closure_type env (List.length cparams) in
       e env (W.Ref_func fidx);
+      (* the captures: one array element per free name, the cell itself
+         for a captured `var` (the slot holds the $vbox) and the value
+         for a `const` — every element is a plain local read, nothing
+         evaluates at the call *)
+      let caps = closure_free env cparams cbody in
+      List.iter
+        (fun (n, _) ->
+          match List.assoc_opt n env.local_map with
+          | Some i -> e env (W.Local_get i)
+          | None -> failwith ("wasm: unbound capture " ^ n))
+        caps;
+      e env (W.Array_new_fixed (t_anyarray, List.length caps));
       e env (W.Struct_new struct_t)
 
 and method_call env self_ name args =
@@ -3425,6 +3695,20 @@ and builtin_method_call env self_ name args =
 
 (* ---- Statement lowering ---- *)
 
+(* The closure's captures: its body's free names that resolve in the
+   defining scope's local map, in reference order, each with whether
+   the defining scope holds it as a cell — the cell itself rides the
+   captures array for a `var`, the value for a `const`. *)
+and closure_free env (cparams : (string * Emo_check.t) list)
+    (cbody : Emo_ir.stmt list) : (string * bool) list =
+  let free = closure_free_names cparams cbody in
+  List.filter_map
+    (fun n ->
+      match List.assoc_opt n env.local_map with
+      | Some i -> Some (n, List.mem i env.cells)
+      | None -> None)
+    free
+
 and emit_closure env params cbody : int =
   let fidx = env.nfuncs in
   env.nfuncs <- env.nfuncs + 1;
@@ -3434,26 +3718,48 @@ and emit_closure env params cbody : int =
   let saved_binders = env.binders in
   let saved_fname = env.fname in
   let saved_fparams = env.fparams in
+  let saved_cells = env.cells in
+  let saved_captured = env.captured in
+  let caps = closure_free env params cbody in
   let names = List.map fst params in
   env.rev <- [];
-  env.local_decls <- List.map (fun _ -> W.Anyref) names;
-  env.local_map <- List.mapi (fun i n -> (n, i)) names;
+  env.cells <- [];
+  env.captured <- captured_names cbody;
+  (* the head of local_decls is the params' own entries — the call
+     arguments plus the trailing captures array; only the rest are
+     declared locals *)
+  env.local_decls <- List.map (fun _ -> W.Anyref) (names @ [ "__caps" ]);
+  env.local_map <- List.mapi (fun i n -> (n, i)) (names @ [ "__caps" ]);
   env.binders <- [];
   env.fname <- "";
   env.fparams <- [];
-  let body = stmts_value env cbody ~tail:true in
+  let caps_idx = List.length names in
+  let unpacked =
+    List.concat_map
+      (fun (k, (n, is_cell)) ->
+        let slot = fresh_local env n W.Anyref in
+        if is_cell then env.cells <- slot :: env.cells;
+        [
+          W.Local_get caps_idx;
+          W.I32_const k;
+          W.Array_get t_anyarray;
+          W.Local_set slot;
+        ])
+      (List.mapi (fun k x -> (k, x)) caps)
+  in
+  let body = unpacked @ stmts_value env cbody ~tail:true in
   let _, sig_t = closure_type env (List.length names) in
   env.hidden <-
     ( fidx,
       {
         W.ftype_idx = sig_t;
-        fparams = names;
-        (* the head of local_decls is the params' own entries; only the
-           rest are declared locals *)
+        fparams = names @ [ "__caps" ];
         flocals =
           List.map
             (fun t -> (1, t))
-            (List.filteri (fun i _ -> i >= List.length names) env.local_decls);
+            (List.filteri
+               (fun i _ -> i >= List.length names + 1)
+               env.local_decls);
         fbody = body;
       } )
     :: env.hidden;
@@ -3463,6 +3769,8 @@ and emit_closure env params cbody : int =
   env.binders <- saved_binders;
   env.fname <- saved_fname;
   env.fparams <- saved_fparams;
+  env.cells <- saved_cells;
+  env.captured <- saved_captured;
   fidx
 
 and stmts env (xs : Emo_ir.stmt list) ~(tail : bool) : W.instr list =
@@ -3524,6 +3832,16 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : W.instr list =
       | Emo_ir.Builtin { name = "fence"; _ } -> code
       | Emo_ir.Method { name = "store"; args = [ _ ]; _ } -> code
       | _ -> code @ [ W.Drop ])
+  | Emo_ir.Let { mutable_; name; init }
+    when mutable_ && List.mem name env.captured ->
+      (* A captured `var` lives in a cell: every execution of this site
+         births the $vbox, the closures created here take the box, and
+         reads and writes dereference it — the interpreter's fresh
+         binding record per frame, shared with the closures born in it.
+         The binding's slot holds the box, not the value. *)
+      let idx = fresh_local env name W.Anyref in
+      env.cells <- idx :: env.cells;
+      expr_block env init @ [ W.Struct_new t_vbox; W.Local_set idx ]
   | Emo_ir.Let { mutable_ = _; name; init } ->
       (* Every value, a closure struct included, fits anyref; a dynamic
          call casts it to the struct type the arity calls for. *)
@@ -3531,6 +3849,17 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : W.instr list =
       expr_block env init @ [ W.Local_set idx ]
   | Emo_ir.Assign_var { name; value } -> (
       match List.assoc_opt name env.local_map with
+      | Some idx when List.mem idx env.cells ->
+          (* the write lands in the shared cell; the slot keeps the box *)
+          let v = fresh_local env "__cellv" W.Anyref in
+          expr_block env value
+          @ [
+              W.Local_set v;
+              W.Local_get idx;
+              W.Ref_cast t_vbox;
+              W.Local_get v;
+              W.Struct_set (t_vbox, 0);
+            ]
       | Some idx -> expr_block env value @ [ W.Local_set idx ]
       | None -> failwith ("wasm: assignment to unbound " ^ name))
   | Emo_ir.Set_global_var { name; value } ->
@@ -3795,17 +4124,26 @@ and emit_receive_handler env (caps : (string * int * W.valtype) list)
   let saved_fname = env.fname in
   let saved_fparams = env.fparams in
   let saved_cc = env.current_class in
+  let saved_cells = env.cells in
+  let saved_captured = env.captured in
   env.rev <- [];
   env.local_decls <- [ W.Anyref; W.Anyref ];
   env.local_map <- [ ("__recv_msg", 0); ("__recv_args", 1) ];
+  env.cells <- [];
+  env.captured <-
+    captured_names
+      (List.concat_map (fun (b : Emo_ir.branch) -> b.Emo_ir.body) branches);
   env.binders <- [];
   env.fname <- Printf.sprintf "__recv_%d" fidx;
   env.fparams <- [ "__recv_msg"; "__recv_args" ];
   env.current_class <- None;
   let unpacked =
     List.concat_map
-      (fun (k, (n, _, t)) ->
+      (fun (k, (n, orig_i, t)) ->
         let slot = fresh_local env (n ^ "__box") W.Anyref in
+        (* a cell slot's box rides the tuple as itself: the resumed
+           branch's reads and writes dereference the same cell *)
+        if List.mem orig_i saved_cells then env.cells <- slot :: env.cells;
         let head =
           [
             W.Local_get 1;
@@ -3817,7 +4155,9 @@ and emit_receive_handler env (caps : (string * int * W.valtype) list)
           ]
         in
         (* the binding's name resolves to its own slot: the boxed word
-           for a dynamic binding, the unboxed value for a native one *)
+           for a dynamic binding, the unboxed value for a native one —
+           and anyref for every reference shape, the array hands back
+           whatever type the parking side packed *)
         let bind t =
           match t with
           | W.I64 ->
@@ -3836,7 +4176,9 @@ and emit_receive_handler env (caps : (string * int * W.valtype) list)
                   W.Struct_get (t_vfloat, 0);
                   W.Local_set (fresh_local env n W.F64);
                 ]
-          | _ -> head @ [ W.Local_get slot; W.Local_set (fresh_local env n t) ]
+          | _ ->
+              head
+              @ [ W.Local_get slot; W.Local_set (fresh_local env n W.Anyref) ]
         in
         bind t)
       (List.mapi (fun k x -> (k, x)) caps)
@@ -3865,6 +4207,8 @@ and emit_receive_handler env (caps : (string * int * W.valtype) list)
   env.fname <- saved_fname;
   env.fparams <- saved_fparams;
   env.current_class <- saved_cc;
+  env.cells <- saved_cells;
+  env.captured <- saved_captured;
   fidx
 
 and pattern_test env (s : W.instr list) (p : Emo_ast.pattern) : W.instr list =
@@ -4046,6 +4390,8 @@ let emit_func env (f : Emo_ir.func) : W.func_type =
   env.rev <- [];
   env.local_decls <- List.map (fun _ -> W.Anyref) f.Emo_ir.fparams;
   env.local_map <- List.mapi (fun i (n, _) -> (n, i)) f.Emo_ir.fparams;
+  env.cells <- [];
+  env.captured <- captured_names f.Emo_ir.fbody;
   env.binders <- [];
   env.fname <- f.Emo_ir.fname;
   env.fparams <- List.map fst f.Emo_ir.fparams;
@@ -4160,6 +4506,11 @@ let emit_ctor_factory env (c : Emo_ir.class_) ~(pad : int) : W.func_type =
   env.rev <- [];
   env.local_decls <- List.map (fun _ -> W.Anyref) params;
   env.local_map <- List.mapi (fun i (n, _) -> (n, i)) params;
+  env.cells <- [];
+  env.captured <-
+    (match c.Emo_ir.cinit with
+    | Some init -> captured_names init.Emo_ir.fbody
+    | None -> []);
   env.binders <- [];
   env.fname <- c.Emo_ir.cname ^ "__new";
   env.fparams <- List.map fst params;
@@ -5626,7 +5977,7 @@ let rt_bnot () : W.func_type =
    name: the to_str chain's shapes. A $vbool and a $vchar are distinct
    structs here, so both are named; a Pid is an Int64 on this target;
    anything unlisted is an instance, to_str's own last resort. *)
-let rt_type_name () : W.func_type =
+let rt_type_name (closure_types : (int * (int * int)) list) : W.func_type =
   let chain =
     List.fold_right
       (fun (t, name) cont ->
@@ -5637,24 +5988,26 @@ let rt_type_name () : W.func_type =
               op_lit name,
               cont );
         ])
-      [
-        (t_vbool, "Bool");
-        (t_vchar, "Char");
-        (t_vint, "Int64");
-        (t_vfloat, "Float64");
-        (t_vbyte, "Byte");
-        (t_vstring, "String");
-        (t_vbytes, "Bytes");
-        (t_vlist, "List");
-        (t_vbuilder, "ArrayBuilder");
-        (t_vmap, "Map");
-        (t_anyarray, "Array");
-        (t_vtuple, "Tuple");
-        (t_vbox, "Box");
-        (t_vatomic, "Atomic");
-        (t_venum, "an enum member");
-        (t_vfun, "an arrow block");
-      ]
+      ([
+         (t_vbool, "Bool");
+         (t_vchar, "Char");
+         (t_vint, "Int64");
+         (t_vfloat, "Float64");
+         (t_vbyte, "Byte");
+         (t_vstring, "String");
+         (t_vbytes, "Bytes");
+         (t_vlist, "List");
+         (t_vbuilder, "ArrayBuilder");
+         (t_vmap, "Map");
+         (t_anyarray, "Array");
+         (t_vtuple, "Tuple");
+         (t_vbox, "Box");
+         (t_vatomic, "Atomic");
+         (t_venum, "an enum member");
+       ]
+      @ List.map
+          (fun (_, (struct_t, _)) -> (struct_t, "an arrow block"))
+          closure_types)
       (op_lit "an instance")
   in
   { W.ftype_idx = t_sig1; fparams = [ "v" ]; flocals = []; fbody = chain }
@@ -13256,6 +13609,8 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       closure_types = [];
       nfuncs = runtime_count ();
       fforeigns = [];
+      cells = [];
+      captured = [];
       strings = [];
       string_pool = [];
       depth = 0;
@@ -13419,6 +13774,8 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
   env.local_map <- [];
   env.local_decls <- [];
   env.binders <- [];
+  env.cells <- [];
+  env.captured <- captured_names program.Emo_ir.pinit;
   (* A trailing receive must lower in tail position (it parks the entry
      process); after it the driver loop takes over. *)
   (* The module-level `var`s initialize in declaration order before the
@@ -13639,7 +13996,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         rt_str_chars ();
         (* the gradual operators' refusal, after the mode's own tail
            like the sort pair: the kind names, the sentences *)
-        rt_type_name ();
+        rt_type_name env.closure_types;
         rt_op_mismatch ~t_sig:t_op_mismatch ();
         rt_unary_mismatch ~t_sig:t_unary_mismatch ();
         rt_no_member ~t_sig:t_no_member ();
