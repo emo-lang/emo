@@ -1761,9 +1761,13 @@ and closure_call env (f : Emo_ir.expr) (args : Emo_ir.expr list) : string =
 (* The variables a closure body captures: names it references, minus
    the ones it binds itself, taken from the creation scope in scope
    order (stable capture indices). Nested closures are walked into —
-   their free references are this closure's captures too. *)
+   their free references are this closure's captures too. The second
+   answer is the closure's own parameters the body reads: the others
+   take no local, since one nobody reads is a -Wall warning (a
+   parameter is a const, so it is only ever read). *)
 and closure_free env (cparams : (string * Emo_check.t) list)
-    (body : Emo_ir.stmt list) : (string * string * Emo_check.t) list =
+    (body : Emo_ir.stmt list) :
+    (string * string * Emo_check.t) list * string list =
   let referenced = ref [] in
   let add n =
     if not (List.mem n !referenced) then referenced := n :: !referenced
@@ -1857,9 +1861,12 @@ and closure_free env (cparams : (string * Emo_check.t) list)
     | Break | Continue -> ()
   in
   List.iter st body;
-  List.filter
-    (fun (n, _, _) -> List.mem n !referenced && not (List.mem n !bound))
-    env.scope
+  ( List.filter
+      (fun (n, _, _) -> List.mem n !referenced && not (List.mem n !bound))
+      env.scope,
+    List.filter_map
+      (fun (n, _) -> if List.mem n !referenced then Some n else None)
+      cparams )
 
 and pattern_bound_names (p : Ast.pattern) (bound : string list ref) : unit =
   match p.Ast.pattern_desc with
@@ -1876,7 +1883,7 @@ and emit_closure env (cparams : (string * Emo_check.t) list)
     (body : Emo_ir.stmt list) : string =
   incr closure_counter;
   let name = Printf.sprintf "emo__closure%d" !closure_counter in
-  let caps = closure_free env cparams body in
+  let caps, used = closure_free env cparams body in
   let param_scope =
     List.mapi (fun i (n, _) -> (n, c_ident n, Emo_check.Unknown)) cparams
   in
@@ -1907,7 +1914,8 @@ and emit_closure env (cparams : (string * Emo_check.t) list)
     name;
   put env "  (void)__cl;\n  (void)__args;\n  emo_pool_enter();\n";
   List.iteri
-    (fun i (n, c, _) -> put env "  emo_value %s = __args[%d];\n" c i)
+    (fun i (n, c, _) ->
+      if List.mem n used then put env "  emo_value %s = __args[%d];\n" c i)
     param_scope;
   List.iteri
     (fun i (_, c, ty) ->
