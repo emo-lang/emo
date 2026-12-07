@@ -675,6 +675,20 @@ def caller_of(w Int64) Int64 {
   return w & 4294967295
 }
 
+// The boot handoff's announce (T4.4's six receives): a bare Pid names
+// no receiver, so the root's six sequential receives trusted the
+// services' announce order to equal their spawn order — an order the
+// devices' init speed permutes under load, and a permuted announce
+// bound the wrong service into the root's cells (the gpu's mode ask
+// landing in the input service, the process service waking to a
+// stranger). The announce is a pair instead: the seat's own number
+// first (1..6, the boot word's spawn order), the Pid second — the
+// selective receive binds each seat by its tag and leaves every other
+// word queued, and the position leaves the wire.
+def announce(seat Int64) (Int64, Pid) {
+  return (seat, self_pid())
+}
+
 def console_put_byte(b Int64) Void {
   while (peek8(uart + 5).to_int64() & 32) == 0 {
   }
@@ -1069,7 +1083,7 @@ def console_service(boss Pid) Void {
   poke64(con_slots + con_slot_size, -1)
   poke64(con_slots + 2 * con_slot_size, -1)
   poke64(con_slots + 3 * con_slot_size, -1)
-  boss <- self_pid()
+  boss <- announce(1)
   while true {
     receive {
       w then {
@@ -1623,7 +1637,7 @@ def process_serve_gate(w Int64) Void {
 }
 
 def process_service(boss Pid) Void {
-  boss <- self_pid()
+  boss <- announce(2)
   // The exec page's request state is boot-zeroed, but a restart (or a
   // first run after a stale image) must not inherit a held busy cell —
   // every exec would be refused forever. The stash count and the
@@ -1813,7 +1827,7 @@ def blk_service(boss Pid) Void {
     smax = 2048
   }
   var blk_chunk = smax / 512
-  boss <- self_pid()
+  boss <- announce(3)
   var from = boss
   while true {
     var w = 0
@@ -2145,7 +2159,7 @@ def gpu_service(boss Pid) Void {
   // empty — the service's own init, before any client can ask.
   blk_zero(grant_table, 112)
   poke64(grant_next_cell, 0)
-  boss <- self_pid()
+  boss <- announce(4)
   // The supervisor lineage's stop (T18.2): the instance's own return
   // is the death the comp supervisor restarts — the root's boot proof
   // drives it with the mailbox's op 9, the fs stop's shape.
@@ -3057,7 +3071,7 @@ def input_service(boss Pid) Void {
   }
   input_dev_init(dev, q)
   println("input ready")
-  boss <- self_pid()
+  boss <- announce(5)
   while true {
     // The held reads first (emo-desktop A11.2): a death or a focus
     // that moved names one of them now. The park itself is the
@@ -3258,7 +3272,7 @@ def pointer_service(boss Pid) Void {
   poke64(pointer_lasty_cell, 0)
   input_dev_init(dev, q)
   println("pointer ready")
-  boss <- self_pid()
+  boss <- announce(6)
   while true {
     device_wait()
     if eventq_pending(q) {
@@ -6229,7 +6243,7 @@ def comp_run(boss Pid, gpu Pid) Void {
 // parked flush — instead of a supervisor process of its own, and the
 // boot's spawn order (the wire's ready lines, the pids the golden
 // pins) stays exactly what it was. The two children's announces
-// cannot cross: each restart's wait_pid runs to its own announce
+// cannot cross: each restart's receive runs to its own announce
 // before the loop's next receive, and a child announces only after
 // its own restart began.
 def comp_supervisor(boss Pid, gpu Pid) Void {
@@ -6258,15 +6272,21 @@ def comp_supervisor(boss Pid, gpu Pid) Void {
               frames.arena_for_display()
               do gpu_service(me3)
               frames.arena_for_service()
-              gpu_cur = wait_pid()
-              poke64(gpu_svc_cell, pid_num(gpu_cur))
-              poke64(comp_gpu_num, pid_num(gpu_cur))
-              boss <- gpu_cur
-              var csvc = peek64(comp_svc_cell)
-              if csvc != 0 {
-                var cpid = pid_at(csvc)
-                cpid <- (7 << 32, 0, 0)
-              }
+              // The reborn driver's announce rides the boot's tagged
+              // pair now (seat 4); the selective receive is the
+              // restart's wait — a notice in the box stays queued,
+              // exactly as the bare wait skipped it.
+              receive { (4, born) then {
+                gpu_cur = born
+                poke64(gpu_svc_cell, pid_num(born))
+                poke64(comp_gpu_num, pid_num(born))
+                boss <- born
+                var csvc = peek64(comp_svc_cell)
+                if csvc != 0 {
+                  var cpid = pid_at(csvc)
+                  cpid <- (7 << 32, 0, 0)
+                }
+              } }
             }
           }
         }
@@ -6497,22 +6517,22 @@ uart_init()
 println("Hello, EmoOS!")
 sv39_report()
 tick_proof()
-receive { c1 then {
+receive { (1, c1) then {
   poke64(console_svc_cell, pid_num(c1))
   console_svc = c1
 } }
-receive { c2 then { poke64(process_svc_cell, pid_num(c2)) } }
-receive { c3 then { blk_svc = c3 } }
-receive { g1 then {
+receive { (2, c2) then { poke64(process_svc_cell, pid_num(c2)) } }
+receive { (3, c3) then { blk_svc = c3 } }
+receive { (4, g1) then {
   poke64(gpu_svc_cell, pid_num(g1))
   poke64(comp_gpu_num, pid_num(g1))
   gpu_svc = g1
 } }
-receive { i1 then {
+receive { (5, i1) then {
   poke64(input_svc_cell, pid_num(i1))
   input_svc = i1
 } }
-receive { p1 then {} }
+receive { (6, p1) then {} }
 
 // The display's flush smoke (T8.1): the root asks the driver for the
 // mode (the answer that verb 11 will one day route), paints the
