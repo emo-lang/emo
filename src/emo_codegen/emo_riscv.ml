@@ -6139,19 +6139,23 @@ emo_release_walk:
 .Lrel_dbl:
     # the walk frame sits 32 bytes up (the sub-frame the push pushed):
     # its ra is the second release's caller — the one value this dump
-    # exists for
-    ld a0, 32(sp)
+    # exists for. The block's address rides t0, and the console's hook
+    # spends the t registers, so it goes under this frame before the
+    # first byte rides out
+    addi sp, sp, -16
+    sd t0, 0(sp)             # the block's address
+    ld a0, 48(sp)            # the walk frame's ra (32 below the old sp)
     call emo_diag_dec
     li a0, 32
     call emo_console_emit
-    mv a0, t0
-    call emo_diag_dec       # the block's address
+    ld a0, 0(sp)
+    call emo_diag_dec        # the block's address
     li a0, 32
     call emo_console_emit
     la t0, emo_cur_slot
     ld t0, 0(t0)
     ld a0, 8(t0)
-    call emo_diag_dec       # the freeing pid
+    call emo_diag_dec        # the freeing pid
     li a0, 10
     call emo_console_emit
     la a0, msg_freecycle
@@ -12931,20 +12935,25 @@ emo_copy_deep:
     sd t0, 48(sp)
     j .Lcd_wrap
 .Lcd_zero:
-    ld a0, 8(sp)
-    call emo_diag_dec       # the tagged source word (the kind rides it)
-    li a0, 32
-    call emo_console_emit
-    mv a0, t2
-    call emo_diag_dec       # the source block
-    li a0, 32
-    call emo_console_emit
-    mv a0, t6
-    call emo_diag_dec       # the index
+    # the console's hook spends the t registers: the source block and
+    # the index go under this frame before the first byte rides out
+    addi sp, sp, -16
+    sd t2, 0(sp)             # the source block
+    sd t6, 8(sp)             # the index
+    ld a0, 24(sp)
+    call emo_diag_dec        # the tagged source word (the kind rides it)
     li a0, 32
     call emo_console_emit
     ld a0, 0(sp)
-    call emo_diag_dec       # the caller's ra
+    call emo_diag_dec        # the source block
+    li a0, 32
+    call emo_console_emit
+    ld a0, 8(sp)
+    call emo_diag_dec        # the index
+    li a0, 32
+    call emo_console_emit
+    ld a0, 16(sp)
+    call emo_diag_dec        # the caller's ra
     li a0, 10
     call emo_console_emit
     la a0, msg_freecycle
@@ -13086,20 +13095,26 @@ emo_copy_out:
     sd t6, 40(sp)
     j .Lco_loop
 .Lco_zero:
+    # the console's hook spends the t registers: the source block and
+    # the index go under this frame before the first byte rides out
+    addi sp, sp, -16
+    sd t2, 0(sp)             # the source block
+    sd t6, 8(sp)             # the index
+    ld a0, 24(sp)
+    call emo_diag_dec        # the tagged candidate (the kind rides it)
+    li a0, 32
+    call emo_console_emit
+    ld a0, 0(sp)
+    call emo_diag_dec        # the source block
+    li a0, 32
+    call emo_console_emit
     ld a0, 8(sp)
-    call emo_diag_dec       # the tagged candidate (the kind rides it)
+    call emo_diag_dec        # the index
     li a0, 32
     call emo_console_emit
-    mv a0, t2
-    call emo_diag_dec       # the source block
-    li a0, 32
-    call emo_console_emit
-    mv a0, t6
-    call emo_diag_dec       # the index
-    li a0, 32
-    call emo_console_emit
-    ld a0, 0(t2)
-    call emo_diag_dec       # the source header
+    ld t0, 0(sp)
+    ld a0, 0(t0)
+    call emo_diag_dec        # the source header
     li a0, 10
     call emo_console_emit
     la a0, msg_freecycle
@@ -13236,22 +13251,23 @@ emo_copy_out_at:
     addi sp, sp, 16
     ret
 .Lcoa_zero:
-    sd a0, 8(sp)
+    sd a0, 8(sp)             # the word, the dump's one live value
     mv a0, a1
-    call emo_diag_dec           # the scan index
+    call emo_diag_dec        # the scan index
+    li a0, 32
+    call emo_console_emit
+    la t0, emo_cur_slot      # the slot pointer, re-read after every
+    ld t0, 0(t0)             #   crossing — the console's hook spends t0
+    ld a0, 32(t0)
+    call emo_diag_dec        # the mailbox's length
     li a0, 32
     call emo_console_emit
     la t0, emo_cur_slot
     ld t0, 0(t0)
-    ld a0, 32(t0)
-    call emo_diag_dec           # the mailbox's length
-    li a0, 32
-    call emo_console_emit
     ld a0, 24(t0)
-    call emo_diag_dec           # the ring's head
+    call emo_diag_dec        # the ring's head
     li a0, 10
     call emo_console_emit
-    ld a0, 8(sp)
     la a0, msg_blocked
     la a1, msg_blocked_end
     call emo_fail
