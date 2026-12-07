@@ -261,14 +261,15 @@ B      field column, length   = 3
 | `typescript` | 能构建 |
 | `ocaml` | 能构建 |
 | `c` | 能构建 |
-| `wasm` | 整包失败(仅因 Map);去掉 `measure.emo` 后能构建 |
-| `beam` | 整包失败(仅因 Map);去掉 `measure.emo` 后能构建 |
+| `wasm` | 能构建 |
+| `beam` | 能构建 |
 
 其中两个是内核自己的锅，一个是 spike 专属文件的锅，本 spike 运行期间三者都
 **没有修** —— 本 spike 不改 `src/` 下任何东西。两个 codegen 缺陷在之后被修掉
 (2026-10-15，并入 T48.1)：每次修复都把它的夹具留在原地，作为钉住修复的回归，
 `check.sh` 现在既断言能构建、也断言在那个曾经拒绝的目标上能*跑出正确结果*。
-`Map` 的拒绝仍然存在。下面的编号保持原样：
+`Map` 的拒绝随后也被修掉(2026-10-19，M19)，所以这张表现在每一行都能构建。
+下面的编号保持原样：
 
 1. **`c` —— 类的字段名表与一个名叫 `fields` 的方法相撞。** 生成的 C 把字段表
    命名为 `<module>__<Class>__fields`，方法 `fields` 也是同一个名字，于是两者
@@ -296,10 +297,11 @@ B      field column, length   = 3
    `= Emo_check.String` 分支产出 `(^)`;并且 `check.sh` 会在 `ocaml` 上*运行*
    该夹具 —— 一个仍然能编译、但按数值 `+` 求值的实现只会通过"仅构建"的断言。
 3. **`wasm` 和 `beam` —— `Map`。** `the wasm target does not support Map
-   yet`。本 spike 里唯一的 `Map` 是 `measure.emo` 的 `build_map`，所以内核
-   自身在两个目标上都没问题;去掉 `measure.emo` 后整包能为 `wasm` 和 `beam`
-   构建。记录而不绕过，因为它是一个真实的限制：任何用到 `Map` 的 T48.1 内核
-   都不能落在那些目标上。
+   yet`。本 spike 里唯一的 `Map` 原本只是 `measure.emo` 的 `build_map`，所以
+   内核自身在两个目标上都没问题;去掉 `measure.emo` 后整包能为 `wasm` 和 `beam`
+   构建。记录而不绕过，因为它当时是一个真实的限制：任何用到 `Map` 的 T48.1
+   内核都不能落在那些目标上。**已修**：M19(Step 52，2026-10-19)在两个目标上
+   落地了 `Map`;现在带着 `measure.emo` 整包也能为 `wasm` 和 `beam` 构建。
 
 `check.sh` 对这张表的每一行做断言，所以 `src/` 里的改动会在这里变成 FAIL，
 而不是留成一段过时的文字。
@@ -371,7 +373,8 @@ B      field column, length   = 3
 - **记录，但不修正：** [目标矩阵](#目标矩阵)里那些 `src/` 缺陷，以及混合字面量
   的检查器漏洞。两者都是给语言的发现，不是文档错误，本 spike 运行期间不改 `src/`
   下任何东西。两个 codegen 缺陷之后被修掉，夹具现在充当回归;混合字面量自
-  2026-12-06 起被诊断;`Map` 的拒绝仍然开着。`check.sh` 把这几项都钉住。
+  2026-12-06 起被诊断;`Map` 的拒绝由 M19(Step 52，2026-10-19)关闭。
+  `check.sh` 断言的是目标矩阵和那两个夹具。
 
 ## 复现
 
@@ -381,7 +384,7 @@ B      field column, length   = 3
 ```sh
 ./count.sh    # 源码代价表
 ./run.sh      # main.emo 与 naive_crash.emo,与 golden 做 diff
-./check.sh    # 24 条断言:什么能检查、什么不能、哪些目标能构建
+./check.sh    # 22 条断言:什么能检查、什么不能、哪些目标能构建
 ```
 
 `run.sh` 把 `emo run main.emo` 和 `emo run naive_crash.emo` 与

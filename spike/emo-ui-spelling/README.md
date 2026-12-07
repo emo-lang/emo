@@ -308,16 +308,16 @@ The core is supposed to be portable. `emo build` on the package, by target:
 | `typescript` | builds |
 | `ocaml` | builds |
 | `c` | builds |
-| `wasm` | fails on the package (Map only); builds without `measure.emo` |
-| `beam` | fails on the package (Map only); builds without `measure.emo` |
+| `wasm` | builds |
+| `beam` | builds |
 
 Two were the core's fault and one is a spike-only file's, and none of the
 three was fixed while this spike ran — it changed nothing under `src/`. The
 two codegen defects were fixed afterwards (2026-10-15, folded into T48.1);
 each fix left its fixture behind as the regression that keeps it fixed, and
 `check.sh` now asserts the build *and* the run on the target that used to
-refuse. The `Map` refusal is still live. The descriptions keep their
-original numbering:
+refuse. The `Map` refusal went next (2026-10-19, M19), so every row of the
+table builds now. The descriptions keep their original numbering:
 
 1. **`c` — a class's field-name table collides with a method named
    `fields`.** The generated C named the field table
@@ -351,11 +351,13 @@ original numbering:
    and `check.sh` runs the fixture on `ocaml`, because a numeric `+` that
    still compiles would pass a build-only assertion.
 3. **`wasm` and `beam` — `Map`.** `the wasm target does not support Map
-   yet`. The only `Map` in this spike is `measure.emo`'s `build_map`, so the
-   core itself is fine on both; with `measure.emo` removed, the package
-   builds for `wasm` and `beam`. Recorded rather than worked around, because
-   it is a real limit on which targets can host a T48.1 core that uses a
-   `Map` anywhere.
+   yet`. The only `Map` in this spike was `measure.emo`'s `build_map`, so
+   the core itself was fine on both; with `measure.emo` removed, the package
+   built for `wasm` and `beam`. Recorded rather than worked around, because
+   it was a real limit on which targets could host a T48.1 core that uses a
+   `Map` anywhere. **Fixed** by M19 (Step 52, 2026-10-19), which landed
+   `Map` on both targets; the package builds for `wasm` and `beam` with
+   `measure.emo` in place.
 
 `check.sh` asserts each row of this table, so a change in `src/` turns into a
 FAIL here rather than a stale paragraph.
@@ -448,8 +450,9 @@ Recorded here first, then applied:
   hole. Both are findings for the language, not doc errors, and nothing under
   `src/` changed while this spike ran. The two codegen defects were fixed
   afterwards and their fixtures now serve as the regression; the mixed
-  literal has been diagnosed since 2026-12-06; the `Map` refusal is still
-  open. `check.sh` pins all of them.
+  literal has been diagnosed since 2026-12-06; the `Map` refusal was closed
+  by M19 (Step 52, 2026-10-19). `check.sh` asserts the target matrix and the
+  two fixtures.
 
 ## Reproducing
 
@@ -459,7 +462,7 @@ From this directory, with the repo's compiler
 ```sh
 ./count.sh    # the source-cost table
 ./run.sh      # main.emo and naive_crash.emo, diffed against the goldens
-./check.sh    # 24 assertions: what checks, what does not, which targets build
+./check.sh    # 22 assertions: what checks, what does not, which targets build
 ```
 
 `run.sh` compares `emo run main.emo` and `emo run naive_crash.emo` against
