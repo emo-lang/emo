@@ -3,11 +3,13 @@
 This package is a WebAssembly runtime — decoder, validator, and
 interpreter — written in Emo, the way wazero is written in Go.
 Step 21 of the language plan grew the decoder and validator; step 22
-the interpreter, the linking layer, and the `spectest` host.
+the interpreter, the linking layer, and the `spectest` host; step 107
+the garbage-collection and typed function-reference proposals and the
+`emo` host, so the runtime runs what `emo build --target wasm` builds.
 
 ## What it offers
 
-Two entry points on the package surface:
+Three entry points on the package surface:
 
 - `wasm.load(bytes)` — validate and materialize a module: the step-21
   verdict, plus a handle to the loaded module on success. The module
@@ -28,8 +30,11 @@ Two entry points on the package surface:
 The module model itself stays behind the package boundary, under
 `internal/` — `decode.emo` walks the sections, `reader.emo` holds the
 byte cursor, LEB128, and the type-stack validator, `model.emo` carries
-the module model and the semantic passes, `instance.emo` the instance
-model, the interpreter, linking, and the `spectest` host, and the
+the module model and the semantic passes, `types.emo` the type codes,
+the canonical type registry, recursion groups, and subtyping,
+`instance.emo` the instance model, the interpreter, and linking,
+`heap.emo` the GC arena, `wasi.emo` and `emo_host.emo` the built-in
+hosts beside `instance.emo`'s `spectest`, and the
 `value`/`ints`/`floats`/`store` modules the runtime values and their
 operations. What the runtimes of other packages can see is only what
 the root module re-exports.
@@ -37,27 +42,39 @@ the root module re-exports.
 ## The execution surface
 
 `internal.instance` carries the live-module layer the run corpus
-drives: `instantiate(handle)` resolves imports through the register
-namespace and `spectest`, evaluates global initializers, lays out the
-element and data segments with the spec's trap-on-overflow, and runs
-the start function; `register_instance` binds an instance to an import
-name; `call(inst, export, args)` invokes an export and returns its
-values or the first trap; `get_global` reads a global export. Traps are
-values — a trap never raises. Funcrefs pack their owning instance and
-function index, so a table shared by import carries a call back to its
-defining instance.
+drives: `instantiate(handle)` resolves imports through the explicit
+host table, the built-in hosts (`wasi_snapshot_preview1`, `spectest`,
+`emo`), and the register namespace, evaluates global initializers,
+lays out the element and data segments with the spec's trap-on-
+overflow, and runs the start function; `register_instance` binds an
+instance to an import name; `call(inst, export, args)` invokes an
+export and returns its values or the first trap; `get_global` reads a
+global export. Traps are values — a trap never raises. Funcrefs pack
+their owning instance and function index, so a table shared by import
+carries a call back to its defining instance.
 
-## What it refuses
+## What it takes, and what it refuses
 
-The corpus is the MVP plus the sign-extension, saturating-conversion,
+The dialect is the MVP plus the sign-extension, saturating-conversion,
 bulk-memory, reference-type, and multi-value extensions the official
-suite pins — nothing newer (no function references, no SIMD). v128
-values and the multi-memory memarg flag reject as out of scope. Names
-must be valid UTF-8 by the spec's definition. A constant expression
-may be `t.const`, `ref.null`, `ref.func`, or `global.get` of an
-imported immutable global — anything else does not type, and a
-non-constant but well-formed instruction reports `invalid`, not
-`malformed`.
+suite pins, and the garbage-collection and typed function-reference
+proposals as merged into Wasm 3.0: recursion groups and subtyping,
+structs, arrays, `i31`, `call_ref`, and tail calls. A type is its
+closed recursion group — two same-shaped types are one type — and a
+defined type is below another by that identity or by a declared
+supertype chain. A constant expression is `t.const`, `ref.null`,
+`ref.func`, `global.get` of an imported immutable global, or a GC
+constructor (`struct.new`, `array.new`, `ref.i31`, the extern
+conversions). Out and refusing at decode: v128
+values and the multi-memory memarg flag, exception handling, threads,
+memory64, and multiple memories. Names must be valid UTF-8 by the
+spec's definition. A non-constant but well-formed instruction reports
+`invalid`, not `malformed`, and every `unknown` diagnostic of an
+indexed thing carries the index (`unknown function 7`, `unknown local
+2`).
+
+The GC heap is one byte arena that only grows: nothing is collected
+for the life of the program.
 
 ## The corpus and how it runs
 
@@ -94,9 +111,9 @@ registration, or an invocation with its expected values or trap.
   `assert_trap` traps, and nothing is pending.
 
 The run driver is compiled rather than interpreted: the evaluator is
-correct but cannot carry the loop-heavy memory tests (its own recursion
-limit), while the `ocaml` backend emits boxed `Int64`. The two share the
-same source.
+correct but slow — a recursion 16,384 wasm frames deep takes it 169 s
+where the `c` leg takes 17 — while the `ocaml` backend emits boxed
+`Int64`. The two share the same source.
 
 ## Why a wasm runtime lives in a language repository
 

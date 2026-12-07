@@ -118,12 +118,12 @@ def walk(data Bytes, pos Int64, last_rank Int64, dc Int64, n_funcs Int64, saw_co
   if id == 1 {
     // The type section decodes its content (T21.7) and must consume it
     // exactly: leftover bytes are a "section size mismatch".
-    const t = internal.model.type_section(r2.data, r2.pos, r2.pos + size)
+    const t = internal.types.shape(r2.data, r2.pos, r2.pos + size)
     if !t[0] {
-      return internal.error.malformed(t[2], "malformed type section")
+      return internal.error.malformed(t[1], "malformed type section")
     }
-    if t[2] != r2.pos + size {
-      return internal.error.malformed(t[2], "section size mismatch")
+    if t[1] != r2.pos + size {
+      return internal.error.malformed(t[1], "section size mismatch")
     }
   }
   if id == 3 {

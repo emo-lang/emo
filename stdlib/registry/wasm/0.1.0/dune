@@ -321,6 +321,32 @@
  (action
   (diff fac-fixture.expected.txt fac-fixture.actual)))
 
+; The call-stack fixture: the call stack is the machine's own, so a
+; deep recursion runs where the interpreter's own recursion faulted.
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  depth-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   depth-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run depth-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps depth-fixture.actual depth-fixture.expected.txt)
+ (action
+  (diff depth-fixture.expected.txt depth-fixture.actual)))
+
 ; The linking fixture (T22.8).
 
 (rule
@@ -445,3 +471,51 @@
  (deps wasi-fixture.actual wasi-fixture.expected.txt)
  (action
   (diff wasi-fixture.expected.txt wasi-fixture.actual)))
+
+; The emo host fixture (T107.5).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  emo-host-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   emo-host-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run emo-host-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps emo-host-fixture.actual emo-host-fixture.expected.txt)
+ (action
+  (diff emo-host-fixture.expected.txt emo-host-fixture.actual)))
+
+; The GC type fixture (T107.1).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  gc-fixture.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   gc-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run gc-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps gc-fixture.actual gc-fixture.expected.txt)
+ (action
+  (diff gc-fixture.expected.txt gc-fixture.actual)))

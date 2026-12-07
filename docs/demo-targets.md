@@ -56,7 +56,7 @@ riscv64:    ok (QEMU emulator version 11.1.2)
 | `ocaml` | `emo build --target ocaml main.emo -o demo-ocaml` | native executable | `./demo-ocaml` |
 | `typescript` | `emo build --target typescript main.emo -o demo-ts` | one `demo-ts.ts` | `node demo-ts.ts` |
 | `browser` | `emo build --target browser main.emo -o app` | `app.js` plus an `index.html` that loads it | open `index.html` in a browser |
-| `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` + `.wat` | a JS host providing the `emo` imports (`emo run --target wasm` runs one under Node with the bundled host) |
+| `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` | a JS host providing the `emo` imports (`emo run --target wasm` runs one under Node with the bundled host) |
 | `beam` | `emo build --target beam main.emo -o demo` | `demo.core` + `demo.beam` | `erl -noshell -pa . -eval 'demo:main(), ...'` or `emo run --target beam` |
 | `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv` | freestanding ELF | `qemu-system-riscv64 ... -kernel` or `emo run --target riscv64` |
 
@@ -144,10 +144,10 @@ The page it writes is the minimal one, and the shape to copy when writing your o
 $ emo build --target wasm main.emo -o demo-wasm
 built demo-wasm.wasm
 $ ls demo-wasm.*
-demo-wasm.wasm  demo-wasm.wat
+demo-wasm.wasm
 ```
 
-The artifact is a **WasmGC** module (values are GC structs and arrays) plus a readable `.wat` sibling. It is not a WASI executable: printing, exceptions, float formatting, and the file system are host imports. The module has exactly these:
+The artifact is a **WasmGC** module (values are GC structs and arrays). It is not a WASI executable: printing, exceptions, float formatting, and the file system are host imports. The module has exactly these:
 
 | Import | Signature | Purpose |
 | --- | --- | --- |
@@ -178,6 +178,16 @@ It exports `main` (the entry, called after instantiation) and `mem` (the linear 
 
 ```console
 $ emo run --target wasm main.emo
+Hello, world!
+```
+
+The Emo-written runtime runs the same artifact without Node: the
+`wasm` package carries the `emo` host, and its standalone runner is
+`projects/emo-wasm`.
+
+```console
+$ cd projects/emo-wasm && emo build main.emo -o emo-wasm
+$ ./emo-wasm /path/to/demo-wasm.wasm
 Hello, world!
 ```
 
@@ -221,7 +231,7 @@ Points to keep in mind:
 - `mem` exists only after instantiation, while the `start` section runs during instantiation. Keep host callbacks behind a closure variable assigned after `WebAssembly.instantiate` resolves.
 - The **file system is the host's own**: `file`, `os`'s fd/directory half, `bufio`, and `rand` run through the syscalls, with reasons byte-identical with the `ocaml` and `c` targets. There is no argv and no network — anything needing a socket (`net`, `http`) or FFI (`sqlite3`) is still refused by the resolution gate, and `os`'s process half (`fork`, `execv`, `waitpid`, `pipe`, `getpid`, `getppid`, `_exit`) raises at the call, naming the capability: a WasmGC module has no process to fork.
 - **A second engine vouches for the shape**: every wasm golden is compile-validated by the wasmtime CLI (`devtools/wasmtime-smoke.sh` — cranelift's validator over the whole module: the GC type hierarchy, the multi-value signatures, the block nesting). Node stays the execution host; wasmtime's CLI cannot supply the custom `emo` imports a non-WASI module needs.
-- The in-repo `runtime/wasm/` is a different thing: an Emo-written WebAssembly decoder/interpreter covering the MVP and a few extensions. It explicitly cannot run the GC modules `emo build --target wasm` emits.
+- The in-repo `wasm` package is the Emo-written twin of this Node host: an interpreter over the same WasmGC dialect with the twenty `emo` doors built in. `projects/emo-wasm` is its standalone runner, and it prints what this page's runs print.
 
 ## `wasm --wasi` (the standard-runtime door)
 

@@ -7,14 +7,25 @@
 //   kind 126 (i64)      the full 64-bit pattern in Int64
 //   kind 125 (f32)      the unsigned 32-bit pattern in Int64
 //   kind 124 (f64)      the full 64-bit pattern in Int64
-//   kind 112 (funcref)  the function index, or -1 for null
+//   kind 112 (funcref)  the owning instance and the function index
+//                       packed as instance * 2^32 + index, or -1 for null
 //   kind 111 (externref) the host value, or -1 for null
+//   kind 107 (structref) the object's address on the GC heap
+//   kind 106 (arrayref)  the object's address on the GC heap
+//   kind 108 (i31ref)   the 31 bits of the integer
+//   kinds 106..115      a null: the abstract heap type's own byte for
+//                       the kind — the bottom of the value's hierarchy
+//                       for a defined type — and -1 for the bits
+//
+// A reference wrapped by extern.convert_any carries its own kind
+// shifted by `v_wrap`, so any.convert_extern can tell it from a host's
+// reference, which crosses as itself.
 //
 // Bit patterns, not numbers: this is the only way NaN payloads survive
 // loads, stores, and `reinterpret` exactly. A float converts to
 // `Float64` only at an operation (T22.5) and re-encodes after. Null is
 // its own encoding — a negative payload in a reference kind, which no
-// real index or host value is.
+// real index, address, or host value is.
 //
 // The module is pure and primitive-typed, so both the runner and the
 // interpreter can use it across module edges.
@@ -25,6 +36,10 @@ const v_f32 = 125
 const v_f64 = 124
 const v_funcref = 112
 const v_externref = 111
+
+// The kind shift of a reference wrapped by extern.convert_any: an
+// anyref of kind `k` travels as `v_wrap + k`.
+const v_wrap = 64
 
 // ---- constructors ----
 
@@ -78,8 +93,10 @@ def bits_of(v (Int64, Int64)) Int64 {
   return v[1]
 }
 
+// The reference kinds: the abstract heap types' own bytes, and the
+// same wrapped by extern.convert_any.
 def is_ref(v (Int64, Int64)) Bool {
-  return v[0] == v_funcref || v[0] == v_externref
+  return (v[0] >= 106 && v[0] <= 115) || (v[0] >= v_wrap + 106 && v[0] <= v_wrap + 115)
 }
 
 def is_null(v (Int64, Int64)) Bool {
@@ -191,7 +208,8 @@ def matches(v (Int64, Int64), word String) Bool {
     return v[0] == v_externref && v[1] == parse_dec(rest(word, 11))
   }
   if word.starts_with("ref.func:") {
-    return v[0] == v_funcref && v[1] == parse_dec(rest(word, 9))
+    // the function index: the owning instance is whoever was invoked
+    return v[0] == v_funcref && v[1] % 4294967296 == parse_dec(rest(word, 9))
   }
   return false
 }

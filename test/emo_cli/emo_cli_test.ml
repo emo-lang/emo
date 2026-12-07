@@ -1928,6 +1928,19 @@ main()
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote out_wasm)))
           "42\n");
+    (* The build's one artifact is the binary: the `.wat` sibling it
+       wrote until 2026-12-07 is gone, since nothing on the run path
+       reads it. *)
+    tc "the wasm build writes the binary alone" (fun () ->
+        let entry = scratch_entry "wasm-lone-artifact" "println(\"alone\")\n" in
+        let dir = Filename.dirname entry in
+        let out_wat = Filename.concat dir "main.wat" in
+        (* a sibling an older build left would outlive this one *)
+        (try Sys.remove out_wat with Sys_error _ -> ());
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"wasm" entry (Filename.concat dir "main.wasm"));
+        Alcotest.(check bool) "no text sibling" false (Sys.file_exists out_wat));
   ]
 
 (* T23.2's integer core: fib's plain recursion, the 1M-deep tail
@@ -8639,6 +8652,33 @@ receive {
         let out = Filename.concat (Filename.dirname entry) "app" in
         Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry out);
         check_run "c run" (run_cmd (Filename.quote out)) "11\n");
+    (* A block parameter its body never reads takes no local in the
+       generated C — one nobody reads is a -Wall warning, and the
+       `projects/emo-wasm` runner's build carried two. *)
+    tc "c: a block's unread parameter takes no local" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-block-unread"
+            {|
+const ignored = ->(boss Pid) { return 7 }
+const second = ->(a Int64, boss Pid) { return a + 1 }
+println(ignored(self_pid()))
+println(second(4, self_pid()))
+|}
+        in
+        let dir = Filename.dirname entry in
+        let out = Filename.concat dir "app" in
+        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry out);
+        let main_c = read_file (Filename.concat dir ".emo-build/main.c") in
+        Alcotest.(check bool)
+          "no local for an unread parameter"
+          (not (contains main_c "emo_value boss = __args["))
+          true;
+        Alcotest.(check bool)
+          "a read parameter keeps its local"
+          (contains main_c "emo_value a = __args[0];")
+          true;
+        check_run "c run" (run_cmd (Filename.quote out)) "7\n5\n");
   ]
 
 (* The same family on the beam, where a Pid is the emo number beside the

@@ -108,8 +108,8 @@ projects/emo-os/.blk.img.gdb
 *.wasm-art.wasm
 *.wasm-art.wat
 
-# The wasm/wat artifacts a --target wasm build writes beside the entry
-# (the examples were probed under --wasi; the .wat is the readable twin)
+# The wasm artifact a --target wasm build writes beside the entry (the
+# examples were probed under --wasi), and the .wat it used to write
 examples/*/*.wasm
 examples/*/*.wat
 examples/*/.emo-build.wasm

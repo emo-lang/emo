@@ -1,15 +1,17 @@
 // The WebAssembly runtime, written in Emo the way wazero is written
 // in Go. Step 21 grew the binary decoder and validator here, step 22
 // the interpreter and the host imports, step 75 the execution surface
-// and the host interface on this root.
+// and the host interface on this root, step 107 the WasmGC dialect —
+// recursion groups, structs, arrays, `call_ref`, tail calls — and the
+// `emo` host the compiler's own artifacts import.
 //
 // Two handles cross the boundary: a module handle names a loaded
 // module, an instance handle a live instantiation — both opaque
 // Int64 indexes into the package's own tables. A wasm value rides the
 // runtime's `(kind, bits)` pair of Int64s; the constructors below
-// build one, the `as_*` accessors read one, and docs/wasm.md pins the
-// encoding. Every failure answers `(R.error, reason)` — nothing raises
-// for bad bytes, bad handles, or traps.
+// build one, the `as_*` accessors read one, and docs/stdlib/wasm.md
+// pins the encoding. Every failure answers `(R.error, reason)` —
+// nothing raises for bad bytes, bad handles, or traps.
 
 def smoke() String {
   return "emo wasm runtime"
@@ -36,15 +38,16 @@ def load(data Bytes) (R, Int64) {
 
 // Instantiate a loaded module. `imports` is the host table —
 // `(module, name, fn)` triples whose closures serve the module's
-// function imports before the register namespace and the `spectest`
-// host are consulted; a closure takes the argument array
-// (`Array[(Int64, Int64)]`) and answers one value, and an import whose
-// signature has no result sees its return dropped. Every entry must
-// name an import of this module — an unused entry is a typo, and the
-// link refuses rather than carrying it. A host closure may re-enter
-// this package freely once the module runs — `call` and the start run
-// save the machine state and hand it back — only the import-resolution
-// walk itself runs no code, so nothing can re-enter through it.
+// function imports before the built-in hosts (`wasi_snapshot_preview1`,
+// `spectest`, `emo`) and the register namespace are consulted; a
+// closure takes the argument array (`Array[(Int64, Int64)]`) and
+// answers one value, and an import whose signature has no result sees
+// its return dropped. Every entry must name an import of this module —
+// an unused entry is a typo, and the link refuses rather than carrying
+// it. A host closure may re-enter this package freely once the module
+// runs — `call` and the start run save the machine state and hand it
+// back — only the import-resolution walk itself runs no code, so
+// nothing can re-enter through it.
 def instantiate(module Int64, imports Array[(String, String, Block)]) (R, Int64) {
   const r = internal.instance.instantiate_with(module, imports)
   if !r[0] {
@@ -188,7 +191,9 @@ def as_f64(v (Int64, Int64)) (R, Float64) {
   return (R.ok, Float64.from_bits(v[1]))
 }
 
-// The kind byte's name, for the accessors' reasons and the docs.
+// The kind byte's name, for the accessors' reasons and the docs. The
+// garbage collection's kinds are the spec's own names for the abstract
+// heap types; a wrapped reference is the externref it travels as.
 def kind_name(kind Int64) String {
   if kind == 127 {
     return "i32"
@@ -205,8 +210,32 @@ def kind_name(kind Int64) String {
   if kind == 112 {
     return "funcref"
   }
-  if kind == 111 {
+  if kind == 111 || (kind >= internal.value.v_wrap + 106 && kind <= internal.value.v_wrap + 115) {
     return "externref"
+  }
+  if kind == 110 {
+    return "anyref"
+  }
+  if kind == 109 {
+    return "eqref"
+  }
+  if kind == 108 {
+    return "i31ref"
+  }
+  if kind == 107 {
+    return "structref"
+  }
+  if kind == 106 {
+    return "arrayref"
+  }
+  if kind == 113 {
+    return "nullref"
+  }
+  if kind == 114 {
+    return "nullexternref"
+  }
+  if kind == 115 {
+    return "nullfuncref"
   }
   return "unknown"
 }

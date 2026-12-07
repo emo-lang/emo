@@ -1,0 +1,1162 @@
+// The type model (T107.1).
+//
+// A value type is one Int64 code:
+//
+//   0            Unknown — the validator's polymorphic placeholder
+//   127..124     i32, i64, f32, f64 (the spec's own bytes)
+//   120, 119     the packed storage types i8, i16 (fields only)
+//   115..106     the abstract heap types, nullable, by their own bytes:
+//                nofunc, noextern, none, func, extern, any, eq, i31,
+//                struct, array
+//   4096 + 2h    (ref null h)
+//   4097 + 2h    (ref h)
+//
+// `h` is an abstract heap type's byte or 128 + a type id. The decoders
+// hand out OPEN codes, where the id is the module's own type index; the
+// validator CLOSES them against the module's context before any
+// subtyping, and a closed code names a canonical type.
+//
+// A type is its closed recursion group. Every group a module declares
+// is interned in one process-wide registry keyed by its closed form:
+// intra-group references appear in the key as their position, every
+// other reference as the canonical id it resolves to. Two modules
+// declaring the same struct therefore share one type, which is what
+// makes `dt1 <: dt2` decidable at an import boundary or a call_ref —
+// by identity, or by a declared supertype chain. The spec has no
+// "unmarked" relaxation; neither does this registry.
+//
+// The registry's tables are byte arenas (heap.emo):
+//
+//   reg_kind     one word per type: 0 func, 1 struct, 2 array, +16 when final
+//   reg_off      one word per type: where its closed form starts
+//   reg_words    the closed forms — a func's [n, params, n, results],
+//                a struct's [n, (storage, mut)...], an array's
+//                [1, storage, mut] — and the supertype lists
+//   reg_sup_off  one word per type: where its supertype list starts
+//
+// LEB128 is read here off (data, pos, limit) primitives rather than
+// through reader.emo's cursor: the validator lives in that module and
+// needs this one's subtyping, so the dependency points this way only.
+
+const t_i32 = 127
+const p_i16 = 119
+const p_i8 = 120
+
+const h_array = 106
+const h_struct = 107
+const h_i31 = 108
+const h_eq = 109
+const h_any = 110
+const h_extern = 111
+const h_func = 112
+const h_none = 113
+const h_noextern = 114
+const h_nofunc = 115
+
+const ref_base = 4096
+const concrete = 128
+
+const k_func = 0
+const k_struct = 1
+const k_array = 2
+
+// A module's type indices: which composite kind each names, and the
+// canonical type it resolved to.
+class TypeCtx {
+  def init(kinds Array[Int64], canon Array[Int64]) {
+    self.kinds = kinds
+    self.canon = canon
+  }
+}
+
+// One member of a recursion group, as decoded:
+//
+//   fin      no further subtype may extend it
+//   supers   the declared supertypes' type indices (at most one)
+//   kind     0 func, 1 struct, 2 array
+//   tys      a func's params then results, a struct's field storages,
+//            an array's one storage
+//   n1       the param count, or the field count
+//   muts     the struct's or array's mutability flags
+//   at       the member's byte offset, for error reports
+
+class Sub {
+  def init(fin Bool, supers Array[Int64], kind Int64, tys Array[Int64], n1 Int64, muts Array[Int64], at Int64) {
+    self.fin = fin
+    self.supers = supers
+    self.kind = kind
+    self.tys = tys
+    self.n1 = n1
+    self.muts = muts
+    self.at = at
+  }
+}
+
+def empty_ctx() TypeCtx {
+  return TypeCtx.new([], [])
+}
+
+def empty_sub() Sub {
+  return Sub.new(true, [], 0, [], 0, [], 0)
+}
+
+// ---- the code algebra ----
+
+def is_num(t Int64) Bool {
+  return t >= 124 && t <= 127
+}
+
+def is_packed(t Int64) Bool {
+  return t == 120 || t == 119
+}
+
+def is_abstract(t Int64) Bool {
+  return t >= 106 && t <= 115
+}
+
+def is_ref(t Int64) Bool {
+  return is_abstract(t) || t >= ref_base
+}
+
+// Whether a reference type admits null.
+def nullable(t Int64) Bool {
+  if t >= ref_base {
+    return (t - ref_base) % 2 == 0
+  }
+  return true
+}
+
+def heap_of(t Int64) Int64 {
+  if t >= ref_base {
+    return (t - ref_base) / 2
+  }
+  return t
+}
+
+def mk_ref(h Int64, null Bool) Int64 {
+  if null {
+    return ref_base + h * 2
+  }
+  return ref_base + h * 2 + 1
+}
+
+def is_concrete(h Int64) Bool {
+  return h >= concrete
+}
+
+// The type index (open) or canonical id (closed) a heap type names, or -1.
+def type_of(h Int64) Int64 {
+  if is_concrete(h) {
+    return h - concrete
+  }
+  return -1
+}
+
+// The value type a packed field reads and writes as.
+def unpacked(st Int64) Int64 {
+  if is_packed(st) {
+    return t_i32
+  }
+  return st
+}
+
+// The bytes a field of this storage type takes in the GC heap.
+def width(st Int64) Int64 {
+  if st == p_i8 {
+    return 1
+  }
+  if st == p_i16 {
+    return 2
+  }
+  return 16
+}
+
+// Whether a local of this type starts out with a value.
+def is_defaultable(t Int64) Bool {
+  return !is_ref(t) || nullable(t)
+}
+
+// The heap type at the top of `h`'s hierarchy: any, func, or extern.
+def top_of(h Int64) Int64 {
+  if h == h_func || h == h_nofunc || (is_concrete(h) && kind_of(h - concrete) == k_func) {
+    return h_func
+  }
+  if h == h_extern || h == h_noextern {
+    return h_extern
+  }
+  return h_any
+}
+
+// ---- subtyping ----
+//
+// Both codes closed, or Unknown. A defined type is below another by
+// identity or by its declared supertype chain; below an abstract heap
+// type by the family the registry says it belongs to.
+
+def vsub(a Int64, b Int64) Bool {
+  if a == 0 || a == b {
+    return true
+  }
+  if !is_ref(a) || !is_ref(b) {
+    return false
+  }
+  if nullable(a) && !nullable(b) {
+    return false
+  }
+  return hsub(heap_of(a), heap_of(b))
+}
+
+// A field's storage type: packed types are only their own subtype.
+def zsub(a Int64, b Int64) Bool {
+  if is_packed(a) || is_packed(b) {
+    return a == b
+  }
+  return vsub(a, b)
+}
+
+def hsub(x Int64, y Int64) Bool {
+  if x == y {
+    return true
+  }
+  if is_concrete(x) {
+    if is_concrete(y) {
+      return in_supers(x - concrete, y - concrete)
+    }
+    const k = kind_of(x - concrete)
+    if y == h_func {
+      return k == k_func
+    }
+    if k == k_func {
+      return false
+    }
+    if y == h_any || y == h_eq {
+      return true
+    }
+    if y == h_struct {
+      return k == k_struct
+    }
+    if y == h_array {
+      return k == k_array
+    }
+    return false
+  }
+  // The bottom of a hierarchy is below its abstract types and its
+  // concrete ones alike, and below nothing of another hierarchy.
+  if x == h_none {
+    if y == h_func || y == h_nofunc || y == h_extern || y == h_noextern {
+      return false
+    }
+    return !is_concrete(y) || kind_of(y - concrete) != k_func
+  }
+  if x == h_nofunc {
+    return y == h_func || (is_concrete(y) && kind_of(y - concrete) == k_func)
+  }
+  if x == h_noextern {
+    return y == h_extern
+  }
+  if is_concrete(y) {
+    return false
+  }
+  if x == h_i31 || x == h_struct || x == h_array {
+    return y == h_eq || y == h_any
+  }
+  if x == h_eq {
+    return y == h_any
+  }
+  return false
+}
+
+// Pointwise, same length.
+def seq_sub(a Array[Int64], b Array[Int64]) Bool {
+  return seq_sub_rest(a, b, 0)
+}
+
+def seq_sub_rest(a Array[Int64], b Array[Int64], i Int64) Bool {
+  if i == a.length() {
+    return i == b.length()
+  }
+  if i >= b.length() {
+    return false
+  }
+  if !vsub(a[i], b[i]) {
+    return false
+  }
+  return seq_sub_rest(a, b, i + 1)
+}
+
+// ---- LEB128 off (data, pos, limit) ----
+
+// An unsigned integer with the spec's caps: five bytes at most, the
+// final byte's high nibble clear. (ok, value, pos after)
+def u32_at(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64) {
+  return u32_rest(data, pos, limit, 0, 0)
+}
+
+def u32_rest(data Bytes, pos Int64, limit Int64, count Int64, acc Int64) (Bool, Int64, Int64) {
+  if pos >= limit {
+    return (false, 0, pos)
+  }
+  const b = data.get(pos)
+  const bits = b & 127
+  const acc2 = acc | (bits << (7 * count))
+  if b < 128 {
+    if count == 4 && bits > 15 {
+      return (false, 0, pos)
+    }
+    return (true, acc2, pos + 1)
+  }
+  if count == 4 {
+    return (false, 0, pos)
+  }
+  return u32_rest(data, pos + 1, limit, count + 1, acc2)
+}
+
+// ---- the syntactic decoders ----
+//
+// Open codes: a concrete reference carries the module's type index.
+
+// A heap type: an abstract byte, or a type index (a non-negative s33,
+// so the u32 caps apply). (ok, heap, pos after)
+def heap_at(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64) {
+  if pos >= limit {
+    return (false, 0, pos)
+  }
+  const b = data.get(pos)
+  if is_abstract(b) {
+    return (true, b, pos + 1)
+  }
+  const u = u32_at(data, pos, limit)
+  if !u[0] {
+    return (false, 0, pos)
+  }
+  return (true, concrete + u[1], u[2])
+}
+
+// A value type: a numeric byte, an abstract heap type's nullable
+// shorthand, or 0x63 / 0x64 and a heap type. (ok, code, pos after);
+// on failure the code is the offending byte.
+def valtype_at(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64) {
+  if pos >= limit {
+    return (false, 0, pos)
+  }
+  const b = data.get(pos)
+  if is_num(b) || is_abstract(b) {
+    return (true, b, pos + 1)
+  }
+  if b != 99 && b != 100 {
+    return (false, b, pos)
+  }
+  const h = heap_at(data, pos + 1, limit)
+  if !h[0] {
+    return (false, b, pos)
+  }
+  return (true, mk_ref(h[1], b == 99), h[2])
+}
+
+// A storage type: a value type or a packed field type.
+def storage_at(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64) {
+  if pos < limit {
+    const b = data.get(pos)
+    if is_packed(b) {
+      return (true, b, pos + 1)
+    }
+  }
+  return valtype_at(data, pos, limit)
+}
+
+// One field: a storage type, then the mutability byte. (ok, storage, mut, pos after)
+def field_at(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Int64) {
+  const s = storage_at(data, pos, limit)
+  if !s[0] {
+    return (false, 0, 0, pos)
+  }
+  if s[2] >= limit {
+    return (false, 0, 0, s[2])
+  }
+  const m = data.get(s[2])
+  if m > 1 {
+    return (false, 0, 0, s[2])
+  }
+  return (true, s[1], m, s[2] + 1)
+}
+
+// A vector of type indices. (ok, indices, pos after)
+def idx_vec(data Bytes, pos Int64, limit Int64, n Int64) (Bool, Array[Int64], Int64) {
+  return idx_vec_rest(data, pos, limit, n, [])
+}
+
+def idx_vec_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int64]) (Bool, Array[Int64], Int64) {
+  if n == 0 {
+    return (true, acc, pos)
+  }
+  const u = u32_at(data, pos, limit)
+  if !u[0] {
+    return (false, acc, pos)
+  }
+  return idx_vec_rest(data, u[2], limit, n - 1, acc.append(u[1]))
+}
+
+// A vector of value types. (ok, codes, pos after)
+def val_vec(data Bytes, pos Int64, limit Int64, n Int64) (Bool, Array[Int64], Int64) {
+  return val_vec_into(data, pos, limit, n, [])
+}
+
+def val_vec_into(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int64]) (Bool, Array[Int64], Int64) {
+  if n == 0 {
+    return (true, acc, pos)
+  }
+  const v = valtype_at(data, pos, limit)
+  if !v[0] {
+    return (false, acc, pos)
+  }
+  return val_vec_into(data, v[2], limit, n - 1, acc.append(v[1]))
+}
+
+// A vector of fields. (ok, storages, muts, pos after)
+def field_vec(data Bytes, pos Int64, limit Int64, n Int64) (Bool, Array[Int64], Array[Int64], Int64) {
+  return field_vec_rest(data, pos, limit, n, [], [])
+}
+
+def field_vec_rest(data Bytes, pos Int64, limit Int64, n Int64, tys Array[Int64], muts Array[Int64]) (Bool, Array[Int64], Array[Int64], Int64) {
+  if n == 0 {
+    return (true, tys, muts, pos)
+  }
+  const f = field_at(data, pos, limit)
+  if !f[0] {
+    return (false, tys, muts, pos)
+  }
+  return field_vec_rest(data, f[3], limit, n - 1, tys.append(f[1]), muts.append(f[2]))
+}
+
+// ---- recursion groups ----
+
+// The subtype's head: 0x4f (final) or 0x50 (open) and its supertype
+// vector, or neither. (ok, final, supers, pos after)
+def sub_head(data Bytes, pos Int64, limit Int64) (Bool, Bool, Array[Int64], Int64) {
+  if pos >= limit {
+    return (false, true, [], pos)
+  }
+  const b = data.get(pos)
+  if b != 79 && b != 80 {
+    return (true, true, [], pos)
+  }
+  const n = u32_at(data, pos + 1, limit)
+  if !n[0] {
+    return (false, true, [], pos)
+  }
+  const v = idx_vec(data, n[2], limit, n[1])
+  if !v[0] {
+    return (false, true, [], pos)
+  }
+  return (true, b == 79, v[1], v[2])
+}
+
+// The composite type: (ok, kind, tys, n1, muts, pos after)
+def read_comp(data Bytes, pos Int64, limit Int64) (Bool, Int64, Array[Int64], Int64, Array[Int64], Int64) {
+  if pos >= limit {
+    return (false, 0, [], 0, [], pos)
+  }
+  const tag = data.get(pos)
+  if tag == 94 {
+    const f = field_at(data, pos + 1, limit)
+    if !f[0] {
+      return (false, k_array, [], 0, [], pos)
+    }
+    return (true, k_array, [f[1]], 1, [f[2]], f[3])
+  }
+  if tag == 95 {
+    const n = u32_at(data, pos + 1, limit)
+    if !n[0] {
+      return (false, k_struct, [], 0, [], pos)
+    }
+    const f = field_vec(data, n[2], limit, n[1])
+    if !f[0] {
+      return (false, k_struct, [], 0, [], pos)
+    }
+    return (true, k_struct, f[1], n[1], f[2], f[3])
+  }
+  if tag == 96 {
+    const pn = u32_at(data, pos + 1, limit)
+    if !pn[0] {
+      return (false, k_func, [], 0, [], pos)
+    }
+    const p = val_vec(data, pn[2], limit, pn[1])
+    if !p[0] {
+      return (false, k_func, [], 0, [], pos)
+    }
+    const rn = u32_at(data, p[2], limit)
+    if !rn[0] {
+      return (false, k_func, [], 0, [], pos)
+    }
+    const rv = val_vec_into(data, rn[2], limit, rn[1], p[1])
+    if !rv[0] {
+      return (false, k_func, [], 0, [], pos)
+    }
+    return (true, k_func, rv[1], pn[1], [], rv[2])
+  }
+  return (false, 0, [], 0, [], pos)
+}
+
+// One subtype: (ok, sub, pos after)
+def read_sub(data Bytes, pos Int64, limit Int64) (Bool, Sub, Int64) {
+  const h = sub_head(data, pos, limit)
+  if !h[0] {
+    return (false, empty_sub(), pos)
+  }
+  const c = read_comp(data, h[3], limit)
+  if !c[0] {
+    return (false, empty_sub(), pos)
+  }
+  return (true, Sub.new(h[1], h[2], c[1], c[2], c[3], c[4], pos), c[5])
+}
+
+// The group at `pos`: 0x4e and a vector of subtypes, or one subtype
+// alone. (ok, members, pos after)
+def read_group(data Bytes, pos Int64, limit Int64) (Bool, Array[Sub], Int64) {
+  if pos < limit && data.get(pos) == 78 {
+    const n = u32_at(data, pos + 1, limit)
+    if !n[0] || n[1] == 0 {
+      return (false, [], pos)
+    }
+    return read_members(data, n[2], limit, n[1], [])
+  }
+  const s = read_sub(data, pos, limit)
+  if !s[0] {
+    return (false, [], pos)
+  }
+  return (true, [s[1]], s[2])
+}
+
+def read_members(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Sub]) (Bool, Array[Sub], Int64) {
+  if n == 0 {
+    return (true, acc, pos)
+  }
+  const s = read_sub(data, pos, limit)
+  if !s[0] {
+    return (false, acc, pos)
+  }
+  return read_members(data, s[2], limit, n - 1, acc.append(s[1]))
+}
+
+// ---- the type section's shape ----
+//
+// The decode pass: a vector of recursion groups, each consumed whole.
+
+def shape(data Bytes, pos Int64, limit Int64) (Bool, Int64) {
+  const cn = u32_at(data, pos, limit)
+  if !cn[0] {
+    return (false, pos)
+  }
+  return shape_rest(data, cn[2], limit, cn[1])
+}
+
+def shape_rest(data Bytes, pos Int64, limit Int64, n Int64) (Bool, Int64) {
+  if n == 0 {
+    return (true, pos)
+  }
+  const g = read_group(data, pos, limit)
+  if !g[0] {
+    return (false, pos)
+  }
+  return shape_rest(data, g[2], limit, n - 1)
+}
+
+// ---- the canonical registry ----
+
+var reg_count = 0
+var reg_kind = internal.heap.new(1024)
+var reg_off = internal.heap.new(1024)
+var reg_words = internal.heap.new(8192)
+var reg_sup_off = internal.heap.new(1024)
+var reg_keys = Map.new()
+
+// The word at index `i` of the closed forms.
+def reg_word(i Int64) Int64 {
+  return internal.heap.wload(reg_words, i * 8)
+}
+
+def reg_slice(lo Int64, hi Int64) Array[Int64] {
+  return reg_slice_rest(lo, hi, [])
+}
+
+def reg_slice_rest(lo Int64, hi Int64, acc Array[Int64]) Array[Int64] {
+  if lo >= hi {
+    return acc
+  }
+  return reg_slice_rest(lo + 1, hi, acc.append(reg_word(lo)))
+}
+
+def kind_of(c Int64) Int64 {
+  return internal.heap.wload(reg_kind, c * 8) % 16
+}
+
+def is_final(c Int64) Bool {
+  return internal.heap.wload(reg_kind, c * 8) >= 16
+}
+
+def words_off(c Int64) Int64 {
+  return internal.heap.wload(reg_off, c * 8)
+}
+
+// How many words the closed form at `off` takes.
+def words_len(off Int64, kind Int64) Int64 {
+  if kind == k_func {
+    return 2 + reg_word(off) + reg_word(off + 1 + reg_word(off))
+  }
+  if kind == k_struct {
+    return 1 + 2 * reg_word(off)
+  }
+  return 3
+}
+
+// The closed form of canonical type `c`, copied out.
+def reg_words_of(c Int64) Array[Int64] {
+  const off = words_off(c)
+  return reg_slice(off, off + words_len(off, kind_of(c)))
+}
+
+def sup_count(c Int64) Int64 {
+  return reg_word(internal.heap.wload(reg_sup_off, c * 8))
+}
+
+// Whether `y` is among the transitive supertypes of canonical type `x`.
+def in_supers(x Int64, y Int64) Bool {
+  const off = internal.heap.wload(reg_sup_off, x * 8)
+  return in_supers_rest(off, reg_word(off), concrete + y, 1)
+}
+
+def in_supers_rest(off Int64, count Int64, want Int64, i Int64) Bool {
+  if i > count {
+    return false
+  }
+  if reg_word(off + i) == want {
+    return true
+  }
+  return in_supers_rest(off, count, want, i + 1)
+}
+
+// ---- the closed form of a group ----
+//
+// The group's key: finality, supertypes, kind, split, types, mutability
+// per member. An intra-group reference appears as its position `r<i>`,
+// any other as the canonical id it resolves to, `c<n>`.
+
+def group_key(members Array[Sub], x0 Int64, canon Array[Int64]) String {
+  return members_key(members, x0, canon, 0, "")
+}
+
+def members_key(members Array[Sub], x0 Int64, canon Array[Int64], i Int64, acc String) String {
+  if i == members.length() {
+    return acc
+  }
+  return members_key(members, x0, canon, i + 1, acc + "/" + sub_key(members[i], x0, canon))
+}
+
+def sub_key(s Sub, x0 Int64, canon Array[Int64]) String {
+  return fin_key(s.fin) + ids_key(s.supers, x0, canon, 0, "")
+    + ":" + s.kind.to_string() + ":" + s.n1.to_string() + ":"
+    + codes_key(s.tys, x0, canon, 0, "") + ":" + ints_key(s.muts, 0, "")
+}
+
+def fin_key(fin Bool) String {
+  if fin {
+    return "f"
+  }
+  return "o"
+}
+
+// Supertypes are always earlier types: an intra-group one by its
+// position, any other by canonical id.
+def ids_key(ids Array[Int64], x0 Int64, canon Array[Int64], i Int64, acc String) String {
+  if i == ids.length() {
+    return acc
+  }
+  return ids_key(ids, x0, canon, i + 1, acc + "," + ref_key(ids[i], x0, canon))
+}
+
+def codes_key(codes Array[Int64], x0 Int64, canon Array[Int64], i Int64, acc String) String {
+  if i == codes.length() {
+    return acc
+  }
+  return codes_key(codes, x0, canon, i + 1, acc + "," + code_key(codes[i], x0, canon))
+}
+
+def ints_key(xs Array[Int64], i Int64, acc String) String {
+  if i == xs.length() {
+    return acc
+  }
+  return ints_key(xs, i + 1, acc + "," + xs[i].to_string())
+}
+
+def code_key(t Int64, x0 Int64, canon Array[Int64]) String {
+  if is_ref(t) && is_concrete(heap_of(t)) {
+    if nullable(t) {
+      return "n" + ref_key(type_of(heap_of(t)), x0, canon)
+    }
+    return "p" + ref_key(type_of(heap_of(t)), x0, canon)
+  }
+  return t.to_string()
+}
+
+def ref_key(x Int64, x0 Int64, canon Array[Int64]) String {
+  if x >= x0 {
+    return "r" + (x - x0).to_string()
+  }
+  return "c" + canon[x].to_string()
+}
+
+// An intra-group type by its position from the group's base id, any
+// other by the module's canonical id.
+def resolve_id(x Int64, x0 Int64, base Int64, canon Array[Int64]) Int64 {
+  if x >= x0 {
+    return base + (x - x0)
+  }
+  return canon[x]
+}
+
+def close_in(t Int64, x0 Int64, base Int64, canon Array[Int64]) Int64 {
+  if is_ref(t) && is_concrete(heap_of(t)) {
+    return mk_ref(concrete + resolve_id(type_of(heap_of(t)), x0, base, canon), nullable(t))
+  }
+  return t
+}
+
+// The closed form: a func's [n, params, n, results], a struct's
+// [n, (storage, mut)...], an array's [1, storage, mut].
+def closed_words(s Sub, x0 Int64, base Int64, canon Array[Int64]) Array[Int64] {
+  if s.kind == k_func {
+    const nr = s.tys.length() - s.n1
+    const head = closed_run(s.tys, 0, s.n1, x0, base, canon, [s.n1]).append(nr)
+    return closed_run(s.tys, s.n1, s.tys.length(), x0, base, canon, head)
+  }
+  if s.kind == k_struct {
+    return closed_fields(s.tys, s.muts, 0, x0, base, canon, [s.tys.length()])
+  }
+  return closed_fields(s.tys, s.muts, 0, x0, base, canon, [1])
+}
+
+def closed_run(tys Array[Int64], i Int64, hi Int64, x0 Int64, base Int64, canon Array[Int64], acc Array[Int64]) Array[Int64] {
+  if i == hi {
+    return acc
+  }
+  return closed_run(tys, i + 1, hi, x0, base, canon, acc.append(close_in(tys[i], x0, base, canon)))
+}
+
+def closed_fields(tys Array[Int64], muts Array[Int64], i Int64, x0 Int64, base Int64, canon Array[Int64], acc Array[Int64]) Array[Int64] {
+  if i == tys.length() {
+    return acc
+  }
+  return closed_fields(tys, muts, i + 1, x0, base, canon, acc.append(close_in(tys[i], x0, base, canon)).append(muts[i]))
+}
+
+// comptype1 <: comptype2 on closed forms: structs widen and deepen,
+// funcs are contravariant in their params.
+def words_sub(a Array[Int64], b Array[Int64], kind Int64) Bool {
+  if kind == k_func {
+    if a[0] != b[0] || a.length() != b.length() {
+      return false
+    }
+    return func_sub(a, b, 1, a[0])
+  }
+  if a[0] < b[0] {
+    return false
+  }
+  return fields_sub(a, b, 0, b[0])
+}
+
+def func_sub(a Array[Int64], b Array[Int64], i Int64, np Int64) Bool {
+  if i <= np {
+    if !vsub(b[i], a[i]) {
+      return false
+    }
+    return func_sub(a, b, i + 1, np)
+  }
+  if i == np + 1 {
+    return func_sub(a, b, i + 1, np)
+  }
+  if i >= a.length() {
+    return true
+  }
+  if !vsub(a[i], b[i]) {
+    return false
+  }
+  return func_sub(a, b, i + 1, np)
+}
+
+def fields_sub(a Array[Int64], b Array[Int64], i Int64, nb Int64) Bool {
+  if i == nb {
+    return true
+  }
+  if a[2 + 2 * i] != b[2 + 2 * i] {
+    return false
+  }
+  if !zsub(a[1 + 2 * i], b[1 + 2 * i]) {
+    return false
+  }
+  if a[2 + 2 * i] == 1 && !zsub(b[1 + 2 * i], a[1 + 2 * i]) {
+    return false
+  }
+  return fields_sub(a, b, i + 1, nb)
+}
+
+// ---- interning ----
+
+// The base id for a closed group's key, registering it when new:
+// (base, new).
+def intern_key(key String) (Int64, Bool) {
+  if reg_keys.has(key) {
+    return (reg_keys.get(key), false)
+  }
+  const base = reg_count
+  reg_keys = reg_keys.set(key, base)
+  return (base, true)
+}
+
+// The registry's extent, so a group that fails its subtype checks
+// leaves nothing behind: the next group would otherwise take the same
+// ids over half-registered tables.
+def reg_mark() (Int64, Int64, Int64, Int64) {
+  return (reg_kind[2], reg_off[2], reg_words[2], reg_sup_off[2])
+}
+
+def reg_unmark(mark (Int64, Int64, Int64, Int64), key String) Int64 {
+  reg_kind = (reg_kind[0], reg_kind[1], mark[0])
+  reg_off = (reg_off[0], reg_off[1], mark[1])
+  reg_words = (reg_words[0], reg_words[1], mark[2])
+  reg_sup_off = (reg_sup_off[0], reg_sup_off[1], mark[3])
+  reg_keys = reg_keys.remove(key)
+  return 0
+}
+
+// The recursion group at `pos`; `x0` is its first member's type index,
+// `total` the module's type count, `canon` the types before it.
+// (ok, msg, offset, pos after, kinds, canonical ids)
+def intern_group(data Bytes, pos Int64, limit Int64, x0 Int64, total Int64, canon Array[Int64]) (Bool, String, Int64, Int64, Array[Int64], Array[Int64]) {
+  const g = read_group(data, pos, limit)
+  if !g[0] {
+    return (false, "malformed type section", pos, pos, [], [])
+  }
+  const members = g[1]
+  const bad = member_bad(members, x0, total, 0)
+  if bad[0] >= 0 {
+    return (false, bad[1], members[bad[0]].at, pos, [], [])
+  }
+  const closed = group_key(members, x0, canon)
+  const key = intern_key(closed)
+  if key[1] {
+    const mark = reg_mark()
+    const reg = register_members(members, x0, key[0], canon, 0)
+    if !reg[0] {
+      reg_unmark(mark, closed)
+      return (false, reg[1], reg[2], pos, [], [])
+    }
+  }
+  return (true, "", -1, g[2], member_kinds(members, 0, []), member_ids(key[0], members.length(), 0, []))
+}
+
+// The first member that breaks a subtype declaration and why, or
+// (-1, ""): at most one supertype, each earlier than the member
+// itself, and no type reference beyond the module's types.
+def member_bad(members Array[Sub], x0 Int64, total Int64, i Int64) (Int64, String) {
+  if i == members.length() {
+    return (-1, "")
+  }
+  const s = members[i]
+  if s.supers.length() > 1 {
+    return (i, "multiple supertypes")
+  }
+  // a member's forms may name earlier groups and its own, nothing later
+  if !indices_ok(s.supers, total, 0) || !types_ok(s.tys, x0 + members.length(), 0) {
+    return (i, "unknown type")
+  }
+  if !supers_ok(s.supers, x0 + i, 0) {
+    return (i, "forward use of type")
+  }
+  return member_bad(members, x0, total, i + 1)
+}
+
+def indices_ok(xs Array[Int64], total Int64, i Int64) Bool {
+  if i == xs.length() {
+    return true
+  }
+  if xs[i] >= total {
+    return false
+  }
+  return indices_ok(xs, total, i + 1)
+}
+
+def supers_ok(supers Array[Int64], own Int64, i Int64) Bool {
+  if i == supers.length() {
+    return true
+  }
+  if supers[i] >= own {
+    return false
+  }
+  return supers_ok(supers, own, i + 1)
+}
+
+def types_ok(tys Array[Int64], total Int64, i Int64) Bool {
+  if i == tys.length() {
+    return true
+  }
+  const t = tys[i]
+  if is_ref(t) && is_concrete(heap_of(t)) && type_of(heap_of(t)) >= total {
+    return false
+  }
+  return types_ok(tys, total, i + 1)
+}
+
+def member_kinds(members Array[Sub], i Int64, acc Array[Int64]) Array[Int64] {
+  if i == members.length() {
+    return acc
+  }
+  return member_kinds(members, i + 1, acc.append(members[i].kind))
+}
+
+def member_ids(base Int64, n Int64, i Int64, acc Array[Int64]) Array[Int64] {
+  if i == n {
+    return acc
+  }
+  return member_ids(base, n, i + 1, acc.append(base + i))
+}
+
+// The group's members into the registry, in order: each one's declared
+// supertype must be open, of the same kind, and matched by its form.
+def register_members(members Array[Sub], x0 Int64, base Int64, canon Array[Int64], i Int64) (Bool, String, Int64) {
+  if i == members.length() {
+    reg_count = reg_count + members.length()
+    return (true, "", -1)
+  }
+  const s = members[i]
+  const words = closed_words(s, x0, base, canon)
+  if s.supers.length() == 1 {
+    const cs = resolve_id(s.supers[0], x0, base, canon)
+    if is_final(cs) || kind_of(cs) != s.kind || !words_sub(words, reg_words_of(cs), s.kind) {
+      return (false, "sub type", s.at)
+    }
+  }
+  push_kind(s.kind, s.fin)
+  const r = internal.heap.wpush(reg_off, reg_words[2] / 8)
+  reg_off = r[0]
+  push_words(words, 0)
+  const q = internal.heap.wpush(reg_sup_off, push_supers(s.supers, x0, base, canon))
+  reg_sup_off = q[0]
+  return register_members(members, x0, base, canon, i + 1)
+}
+
+def push_kind(kind Int64, fin Bool) Int64 {
+  const r = internal.heap.wpush(reg_kind, kind + fin_bit(fin))
+  reg_kind = r[0]
+  return r[1]
+}
+
+def fin_bit(fin Bool) Int64 {
+  if fin {
+    return 16
+  }
+  return 0
+}
+
+def push_words(words Array[Int64], i Int64) Int64 {
+  if i == words.length() {
+    return 0
+  }
+  const r = internal.heap.wpush(reg_words, words[i])
+  reg_words = r[0]
+  return push_words(words, i + 1)
+}
+
+// The supertype list [count, direct, supers(direct)...] at the forms'
+// top; returns its word offset.
+def push_supers(supers Array[Int64], x0 Int64, base Int64, canon Array[Int64]) Int64 {
+  const direct = direct_sup(supers, x0, base, canon)
+  const cnt = sup_len(direct)
+  const r = internal.heap.walloc(reg_words, cnt + 1)
+  reg_words = r[0]
+  const at = r[1] / 8
+  reg_words = internal.heap.wstore(reg_words, r[1], cnt)
+  put_chain(direct, at + 1)
+  return at
+}
+
+def direct_sup(supers Array[Int64], x0 Int64, base Int64, canon Array[Int64]) Int64 {
+  if supers.length() == 0 {
+    return -1
+  }
+  return resolve_id(supers[0], x0, base, canon)
+}
+
+def sup_len(direct Int64) Int64 {
+  if direct < 0 {
+    return 0
+  }
+  return 1 + sup_count(direct)
+}
+
+// The chain `c, supers(c)...` from word index `at`.
+def put_chain(c Int64, at Int64) Int64 {
+  if c < 0 {
+    return 0
+  }
+  reg_words = internal.heap.wstore(reg_words, at * 8, concrete + c)
+  const off = internal.heap.wload(reg_sup_off, c * 8)
+  return put_list(off, 1, reg_word(off), at + 1)
+}
+
+def put_list(off Int64, i Int64, count Int64, at Int64) Int64 {
+  if i > count {
+    return 0
+  }
+  reg_words = internal.heap.wstore(reg_words, at * 8, reg_word(off + i))
+  return put_list(off, i + 1, count, at + 1)
+}
+
+// ---- the type section's semantics ----
+//
+// Every recursion group interned, the module's type indices mapped
+// onto the registry: (ok, msg, offset, context)
+
+def build(data Bytes) (Bool, String, Int64, TypeCtx) {
+  const s = section(data, 1)
+  if s[0] < 0 {
+    return (true, "", -1, empty_ctx())
+  }
+  const limit = s[1]
+  const cn = u32_at(data, s[0], limit)
+  if !cn[0] {
+    return (false, "malformed type section", s[0], empty_ctx())
+  }
+  // Types may refer forward to a later group, so the count comes first.
+  const total = count_members(data, cn[2], limit, cn[1], 0)
+  return build_rest(data, cn[2], limit, cn[1], total, [], [])
+}
+
+def count_members(data Bytes, pos Int64, limit Int64, n Int64, acc Int64) Int64 {
+  if n == 0 {
+    return acc
+  }
+  const g = read_group(data, pos, limit)
+  if !g[0] {
+    return acc
+  }
+  return count_members(data, g[2], limit, n - 1, acc + g[1].length())
+}
+
+def build_rest(data Bytes, pos Int64, limit Int64, n Int64, total Int64, kinds Array[Int64], canon Array[Int64]) (Bool, String, Int64, TypeCtx) {
+  if n == 0 {
+    return (true, "", -1, TypeCtx.new(kinds, canon))
+  }
+  const g = intern_group(data, pos, limit, canon.length(), total, canon)
+  if !g[0] {
+    return (false, g[1], g[2], empty_ctx())
+  }
+  return build_rest(data, g[3], limit, n - 1, total, append_run(kinds, g[4], 0), append_run(canon, g[5], 0))
+}
+
+def append_run(acc Array[Int64], codes Array[Int64], i Int64) Array[Int64] {
+  if i == codes.length() {
+    return acc
+  }
+  return append_run(acc.append(codes[i]), codes, i + 1)
+}
+
+// The content bounds of the section with id `id`, or (-1, -1).
+def section(data Bytes, id Int64) (Int64, Int64) {
+  return section_rest(data, 8, id)
+}
+
+def section_rest(data Bytes, pos Int64, id Int64) (Int64, Int64) {
+  if pos >= data.length() {
+    return (-1, -1)
+  }
+  const sz = u32_at(data, pos + 1, data.length())
+  if !sz[0] {
+    return (-1, -1)
+  }
+  const end = sz[2] + sz[1]
+  if end > data.length() {
+    return (-1, -1)
+  }
+  if data.get(pos) == id {
+    return (sz[2], end)
+  }
+  return section_rest(data, end, id)
+}
+
+// ---- the module's type context ----
+
+def n_types(tc TypeCtx) Int64 {
+  return tc.kinds.length()
+}
+
+def has_type(tc TypeCtx, x Int64) Bool {
+  return x >= 0 && x < tc.kinds.length()
+}
+
+def kind_at(tc TypeCtx, x Int64) Int64 {
+  return tc.kinds[x]
+}
+
+// Whether type index `x` names a function type.
+def func_at(tc TypeCtx, x Int64) Bool {
+  return has_type(tc, x) && tc.kinds[x] == k_func
+}
+
+// The closed code for an open one: (ok, closed). A type index beyond
+// the module's types fails.
+def close(tc TypeCtx, code Int64) (Bool, Int64) {
+  if is_ref(code) && is_concrete(heap_of(code)) {
+    const x = type_of(heap_of(code))
+    if !has_type(tc, x) {
+      return (false, code)
+    }
+    return (true, mk_ref(concrete + tc.canon[x], nullable(code)))
+  }
+  return (true, code)
+}
+
+def close_all(tc TypeCtx, codes Array[Int64]) (Bool, Array[Int64]) {
+  return close_all_rest(tc, codes, 0, [])
+}
+
+def close_all_rest(tc TypeCtx, codes Array[Int64], i Int64, acc Array[Int64]) (Bool, Array[Int64]) {
+  if i == codes.length() {
+    return (true, acc)
+  }
+  const c = close(tc, codes[i])
+  if !c[0] {
+    return (false, acc)
+  }
+  return close_all_rest(tc, codes, i + 1, acc.append(c[1]))
+}
+
+// The signature of function type `x`: (ok, offset into the closed forms).
+def sig_at(tc TypeCtx, x Int64) (Bool, Int64) {
+  if !func_at(tc, x) {
+    return (false, 0)
+  }
+  return (true, words_off(tc.canon[x]))
+}
+
+// The params of the signature at `off`.
+def sig_params(off Int64) Array[Int64] {
+  const np = reg_word(off)
+  return reg_slice(off + 1, off + 1 + np)
+}
+
+// The results of the signature at `off`.
+def sig_results(off Int64) Array[Int64] {
+  const start = off + 2 + reg_word(off)
+  return reg_slice(start, start + reg_word(start - 1))
+}
+
+// Field `i` of the struct or array type at canonical id `c`:
+// (storage, mut).
+def field_of(c Int64, i Int64) (Int64, Int64) {
+  const off = words_off(c)
+  return (reg_word(off + 1 + 2 * i), reg_word(off + 2 + 2 * i))
+}
+
+def field_count(c Int64) Int64 {
+  return reg_word(words_off(c))
+}

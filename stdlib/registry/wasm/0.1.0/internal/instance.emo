@@ -7,12 +7,16 @@
 // and data segments, exports, and the start function.
 //
 // The walk is section-scoped: `find_section` locates a section's
-// content once, and each parser owns its bytes. Type names are
-// module-qualified paths (CHECK.md), so the model module's `FuncType` is
-// referenced as `internal.model.FuncType` — its type declarations and its
-// constructions alike; a field is still assignable only inside `init`,
-// and nothing here crosses a module edge except the verdict tuple and
-// plain handles.
+// content once, and each parser owns its bytes. The type section is
+// the one a parser never walks piece by piece: a type's identity is
+// its recursion group, so `internal.types.build` interns the whole
+// section and the module carries the context it answers (`tc`); every
+// reference type the records keep is a closed code, naming a canonical
+// type. Type names are module-qualified paths (CHECK.md), so the model
+// module's `FuncType` is referenced as `internal.model.FuncType` — its
+// type declarations and its constructions alike; a field is still
+// assignable only inside `init`, and nothing here crosses a module
+// edge except the verdict tuple and plain handles.
 //
 // `load` validates first (`internal.decode.module_from`), so a caller
 // never sees an unvalidated module; the loaded modules live in a
@@ -101,7 +105,8 @@ class DataDef {
 }
 
 class Module {
-  def init(types Array[internal.model.FuncType], imports Array[Import], funcs Array[FuncDef], tables Array[TableDef], mems Array[MemDef], globals Array[GlobalDef], exports Array[ExportDef], start Int64, elems Array[ElemDef], datas Array[DataDef], func_typeidxs Array[Int64], n_imp_funcs Int64, n_imp_globals Int64, data Bytes, dc Int64) {
+  def init(tc internal.types.TypeCtx, types Array[internal.model.FuncType], imports Array[Import], funcs Array[FuncDef], tables Array[TableDef], mems Array[MemDef], globals Array[GlobalDef], exports Array[ExportDef], start Int64, elems Array[ElemDef], datas Array[DataDef], func_typeidxs Array[Int64], n_imp_funcs Int64, n_imp_globals Int64, data Bytes, dc Int64) {
+    self.tc = tc
     self.types = types
     self.imports = imports
     self.funcs = funcs
@@ -177,38 +182,33 @@ def scan_sections(data Bytes, pos Int64, wanted Int64) (Bool, Int64, Int64) {
   return scan_sections(data, stop, wanted)
 }
 
-// A valtype vector of known length, in order.
-def valtype_vec(data Bytes, pos Int64, limit Int64, n Int64) (Array[Int64], Int64) {
-  return valtype_acc(data, pos, limit, n, [])
+// ---- types ----
+
+// The type section as the machine reads it: the context every closed
+// reference type names, and one entry per type index — a function's
+// is its closed signature, a struct's or an array's an empty
+// placeholder that keeps the indices of the functions in place.
+def type_table(data Bytes) (internal.types.TypeCtx, Array[internal.model.FuncType]) {
+  const b = internal.types.build(data)
+  return (b[3], sig_table(b[3], 0, []))
 }
 
-def valtype_acc(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int64]) (Array[Int64], Int64) {
-  if n == 0 {
-    return (acc, pos)
+def sig_table(tc internal.types.TypeCtx, i Int64, acc Array[internal.model.FuncType]) Array[internal.model.FuncType] {
+  if i == internal.types.n_types(tc) {
+    return acc
   }
-  const v = internal.reader.valtype_at(data, pos, limit)
-  if !v[0] {
-    return (acc, pos)
+  if !internal.types.func_at(tc, i) {
+    return sig_table(tc, i + 1, acc.append(internal.model.FuncType.new([], [])))
   }
-  return valtype_acc(data, v[2], limit, n - 1, acc.append(v[1]))
+  const off = internal.types.sig_at(tc, i)[1]
+  const ft = internal.model.FuncType.new(internal.types.sig_params(off), internal.types.sig_results(off))
+  return sig_table(tc, i + 1, acc.append(ft))
 }
 
-// A functype: tag 0x60, param vector, result vector.
-def functype_at(data Bytes, pos Int64, limit Int64) (Bool, internal.model.FuncType, Int64) {
-  if pos >= limit || data.get(pos) != 96 {
-    return (false, internal.model.FuncType.new([], []), pos)
-  }
-  const pn = internal.reader.u32(internal.reader.new(data, pos + 1, limit))
-  if pn[0].failed {
-    return (false, internal.model.FuncType.new([], []), pos)
-  }
-  const pv = valtype_vec(data, pn[0].pos, limit, pn[1])
-  const rn = internal.reader.u32(internal.reader.new(data, pv[1], limit))
-  if rn[0].failed {
-    return (false, internal.model.FuncType.new([], []), pos)
-  }
-  const rv = valtype_vec(data, rn[0].pos, limit, rn[1])
-  return (true, internal.model.FuncType.new(pv[0], rv[0]), rv[1])
+// An open reference code, closed against the module's types. The
+// module is validated, so the index is in range.
+def closed(tc internal.types.TypeCtx, code Int64) Int64 {
+  return internal.types.close(tc, code)[1]
 }
 
 // A u32 vector of known length, in order.
@@ -239,29 +239,6 @@ def const_range(data Bytes, pos Int64, limit Int64) (Int64, Int64) {
 
 // ---- section parsers ----
 
-def parse_types(data Bytes) Array[internal.model.FuncType] {
-  const s = find_section(data, 1)
-  if !s[0] {
-    return []
-  }
-  const cn = internal.reader.u32(internal.reader.new(data, s[1], s[2]))
-  if cn[0].failed {
-    return []
-  }
-  return types_rest(data, cn[0].pos, s[2], cn[1], [])
-}
-
-def types_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[internal.model.FuncType]) Array[internal.model.FuncType] {
-  if n == 0 {
-    return acc
-  }
-  const ft = functype_at(data, pos, limit)
-  if !ft[0] {
-    return acc
-  }
-  return types_rest(data, ft[2], limit, n - 1, acc.append(ft[1]))
-}
-
 def parse_func_typeidxs(data Bytes) Array[Int64] {
   const s = find_section(data, 3)
   if !s[0] {
@@ -274,7 +251,7 @@ def parse_func_typeidxs(data Bytes) Array[Int64] {
   return u32_vec(data, cn[0].pos, s[2], cn[1])[0]
 }
 
-def parse_tables(data Bytes) Array[TableDef] {
+def parse_tables(data Bytes, tc internal.types.TypeCtx) Array[TableDef] {
   const s = find_section(data, 4)
   if !s[0] {
     return []
@@ -283,10 +260,10 @@ def parse_tables(data Bytes) Array[TableDef] {
   if cn[0].failed {
     return []
   }
-  return tables_rest(data, cn[0].pos, s[2], cn[1], [])
+  return tables_rest(data, cn[0].pos, s[2], cn[1], tc, [])
 }
 
-def tables_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[TableDef]) Array[TableDef] {
+def tables_rest(data Bytes, pos Int64, limit Int64, n Int64, tc internal.types.TypeCtx, acc Array[TableDef]) Array[TableDef] {
   if n == 0 {
     return acc
   }
@@ -298,7 +275,7 @@ def tables_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[TableDef]
   if !l[0] {
     return acc
   }
-  return tables_rest(data, l[4], limit, n - 1, acc.append(TableDef.new(rt[1], l[1], l[2], l[3])))
+  return tables_rest(data, l[4], limit, n - 1, tc, acc.append(TableDef.new(closed(tc, rt[1]), l[1], l[2], l[3])))
 }
 
 def parse_mems(data Bytes) Array[MemDef] {
@@ -324,7 +301,7 @@ def mems_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[MemDef]) Ar
   return mems_rest(data, l[4], limit, n - 1, acc.append(MemDef.new(l[1], l[2], l[3])))
 }
 
-def parse_globals(data Bytes) Array[GlobalDef] {
+def parse_globals(data Bytes, tc internal.types.TypeCtx) Array[GlobalDef] {
   const s = find_section(data, 6)
   if !s[0] {
     return []
@@ -333,10 +310,10 @@ def parse_globals(data Bytes) Array[GlobalDef] {
   if cn[0].failed {
     return []
   }
-  return globals_rest(data, cn[0].pos, s[2], cn[1], [])
+  return globals_rest(data, cn[0].pos, s[2], cn[1], tc, [])
 }
 
-def globals_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[GlobalDef]) Array[GlobalDef] {
+def globals_rest(data Bytes, pos Int64, limit Int64, n Int64, tc internal.types.TypeCtx, acc Array[GlobalDef]) Array[GlobalDef] {
   if n == 0 {
     return acc
   }
@@ -345,7 +322,7 @@ def globals_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[GlobalDe
     return acc
   }
   const r = const_range(data, gt[3], limit)
-  return globals_rest(data, r[1], limit, n - 1, acc.append(GlobalDef.new(gt[1], gt[2], r[0], r[1])))
+  return globals_rest(data, r[1], limit, n - 1, tc, acc.append(GlobalDef.new(closed(tc, gt[1]), gt[2], r[0], r[1])))
 }
 
 def parse_exports(data Bytes) Array[ExportDef] {
@@ -393,7 +370,7 @@ def parse_start(data Bytes) Int64 {
 
 // Imports: (module, field, kind, type). The import desc is a function
 // type index, a tabletype, a memtype, or a globaltype.
-def parse_imports(data Bytes) Array[Import] {
+def parse_imports(data Bytes, tc internal.types.TypeCtx) Array[Import] {
   const s = find_section(data, 2)
   if !s[0] {
     return []
@@ -402,10 +379,10 @@ def parse_imports(data Bytes) Array[Import] {
   if cn[0].failed {
     return []
   }
-  return imports_rest(data, cn[0].pos, s[2], cn[1], [])
+  return imports_rest(data, cn[0].pos, s[2], cn[1], tc, [])
 }
 
-def imports_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Import]) Array[Import] {
+def imports_rest(data Bytes, pos Int64, limit Int64, n Int64, tc internal.types.TypeCtx, acc Array[Import]) Array[Import] {
   if n == 0 {
     return acc
   }
@@ -417,16 +394,16 @@ def imports_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Import])
   if !f[0] {
     return acc
   }
-  const d = import_at(data, f[2], limit)
+  const d = import_at(data, f[2], limit, tc)
   if !d[0] {
     return acc
   }
   const imp = Import.new(m[1], f[1], d[1], d[2], d[3], d[4], d[5], d[6], d[7])
-  return imports_rest(data, d[8], limit, n - 1, acc.append(imp))
+  return imports_rest(data, d[8], limit, n - 1, tc, acc.append(imp))
 }
 
 // (ok, kind, type_idx, reftype, min, max, has_max, mut, end)
-def import_at(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Int64, Int64, Int64, Bool, Bool, Int64) {
+def import_at(data Bytes, pos Int64, limit Int64, tc internal.types.TypeCtx) (Bool, Int64, Int64, Int64, Int64, Int64, Bool, Bool, Int64) {
   if pos >= limit {
     return (false, 0, 0, 0, 0, 0, false, false, pos)
   }
@@ -444,7 +421,7 @@ def import_at(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Int64, In
       return (false, 0, 0, 0, 0, 0, false, false, pos)
     }
     const l = internal.model.limits(data, rt[2], limit)
-    return (true, 1, 0, rt[1], l[1], l[2], l[3], false, l[4])
+    return (true, 1, 0, closed(tc, rt[1]), l[1], l[2], l[3], false, l[4])
   }
   if kind == 2 {
     const l = internal.model.limits(data, pos + 1, limit)
@@ -452,13 +429,17 @@ def import_at(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Int64, In
   }
   if kind == 3 {
     const gt = internal.model.globaltype(data, pos + 1, limit)
-    return (true, 3, 0, gt[1], 0, 0, false, gt[2], gt[3])
+    return (true, 3, 0, closed(tc, gt[1]), 0, 0, false, gt[2], gt[3])
   }
   return (false, 0, 0, 0, 0, 0, false, false, pos)
 }
 
 // Element segments: flag, table index, offset range, reftype, items.
-def parse_elems(data Bytes) Array[ElemDef] {
+// The item vector is a list of function indices (flags 0-3) or, for
+// the expression forms (4-7), a flat list of expression ranges — each
+// item's start and its end, up to but not including the `end` — all
+// of the segment's own reference type.
+def parse_elems(data Bytes, tc internal.types.TypeCtx) Array[ElemDef] {
   const s = find_section(data, 9)
   if !s[0] {
     return []
@@ -467,10 +448,10 @@ def parse_elems(data Bytes) Array[ElemDef] {
   if cn[0].failed {
     return []
   }
-  return elems_rest(data, cn[0].pos, s[2], cn[1], [])
+  return elems_rest(data, cn[0].pos, s[2], cn[1], tc, [])
 }
 
-def elems_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[ElemDef]) Array[ElemDef] {
+def elems_rest(data Bytes, pos Int64, limit Int64, n Int64, tc internal.types.TypeCtx, acc Array[ElemDef]) Array[ElemDef] {
   if n == 0 {
     return acc
   }
@@ -484,12 +465,12 @@ def elems_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[ElemDef]) 
   var offset_start = -1
   var offset_end = -1
   var reftype = 112
+  if flag == 2 || flag == 6 {
+    const t = internal.reader.u32(internal.reader.new(data, r, limit))
+    table_idx = t[1]
+    r = t[0].pos
+  }
   if flag == 0 || flag == 4 || flag == 2 || flag == 6 {
-    if flag == 2 || flag == 6 {
-      const t = internal.reader.u32(internal.reader.new(data, r, limit))
-      table_idx = t[1]
-      r = t[0].pos
-    }
     const o = internal.reader.const_expr(internal.reader.new(data, r, limit))
     offset_start = r
     offset_end = o[0].pos
@@ -497,20 +478,19 @@ def elems_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[ElemDef]) 
   }
   if flag == 5 || flag == 6 || flag == 7 {
     const rt = internal.model.elem_reftype(data, r, limit)
-    reftype = rt[1]
+    reftype = closed(tc, rt[1])
     r = rt[2]
   }
   if flag == 1 || flag == 2 || flag == 3 {
     const k = internal.model.elemkind(data, r, limit)
     r = k[1]
   }
-  const is_expr = flag >= 4
-  const items = elem_items(data, r, limit, is_expr)
-  return elems_rest(data, items[1], limit, n - 1, acc.append(ElemDef.new(flag, table_idx, offset_start, offset_end, reftype, items[0])))
+  const items = elem_items(data, r, limit, flag >= 4)
+  return elems_rest(data, items[1], limit, n - 1, tc, acc.append(ElemDef.new(flag, table_idx, offset_start, offset_end, reftype, items[0])))
 }
 
-// The item vector: funcidx (flags 0-3) or expression (4-7). An
-// expression is `ref.func x` or `ref.null t`, each followed by `end`.
+// The item vector: funcidx (flags 0-3) or expression (4-7), each an
+// expression range the interpreter evaluates at instantiation.
 def elem_items(data Bytes, pos Int64, limit Int64, is_expr Bool) (Array[Int64], Int64) {
   const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
   if cn[0].failed {
@@ -527,15 +507,8 @@ def elem_items_rest(data Bytes, pos Int64, limit Int64, n Int64, is_expr Bool, a
     return (acc, pos)
   }
   if is_expr {
-    const b = data.get(pos)
-    if b == 210 {
-      const x = internal.reader.u32(internal.reader.new(data, pos + 1, limit))
-      const end = internal.reader.u8(x[0])
-      return elem_items_rest(data, end[0].pos, limit, n - 1, is_expr, acc.append(x[1]))
-    }
-    const t = internal.reader.u8(internal.reader.new(data, pos + 1, limit))
-    const end = internal.reader.u8(t[0])
-    return elem_items_rest(data, end[0].pos, limit, n - 1, is_expr, acc.append(-1))
+    const e = internal.reader.const_expr(internal.reader.new(data, pos, limit))
+    return elem_items_rest(data, e[0].pos, limit, n - 1, is_expr, acc.append(pos).append(e[0].pos - 1))
   }
   const x = internal.reader.u32(internal.reader.new(data, pos, limit))
   if x[0].failed {
@@ -643,21 +616,22 @@ def funcs_rest(data Bytes, pos Int64, limit Int64, n Int64, typeidxs Array[Int64
 // Materialize a validated module. The caller has run `module_from`
 // first; a module that fails to parse yields empty records.
 def parse(data Bytes) Module {
-  const types = parse_types(data)
-  const imports = parse_imports(data)
+  const tt = type_table(data)
+  const tc = tt[0]
+  const imports = parse_imports(data, tc)
   const fn_typeidxs = parse_func_typeidxs(data)
   const funcs = parse_funcs(data, fn_typeidxs)
-  const tables = parse_tables(data)
+  const tables = parse_tables(data, tc)
   const mems = parse_mems(data)
-  const globals = parse_globals(data)
+  const globals = parse_globals(data, tc)
   const exports = parse_exports(data)
   const start = parse_start(data)
-  const elems = parse_elems(data)
+  const elems = parse_elems(data, tc)
   const datas = parse_datas(data)
   const imp_funcs = count_imports(imports, 0)
   const imp_globals = count_imports(imports, 3)
   const dc = parse_datacount(data)
-  return Module.new(types, imports, funcs, tables, mems, globals, exports, start, elems, datas, fn_typeidxs, imp_funcs, imp_globals, data, dc)
+  return Module.new(tc, tt[1], imports, funcs, tables, mems, globals, exports, start, elems, datas, fn_typeidxs, imp_funcs, imp_globals, data, dc)
 }
 
 def count_imports(imports Array[Import], kind Int64) Int64 {
@@ -721,10 +695,15 @@ def describe(handle Int64) String {
 // The operand stack and locals live in one shared byte arena of 16-byte
 // slots (bits at +0, kind at +8, little-endian). `sp` is the operand
 // top; each call claims a frame [base, ...) where the parameters and
-// declared locals sit below the operand stack. Execution threads the
-// instruction position and reports a signal — normal end, branch
-// (with the label depth), return, trap, or an `if`'s arm boundary —
-// which the enclosing structured handler either consumes or re-raises.
+// declared locals sit below the operand stack.
+//
+// The call stack is the machine's own, never the host's: a wasm frame
+// and an open construct are records in two more arenas (---- frames
+// ----), so neither a call stack nor a nesting of blocks costs a level
+// of the recursion the walker itself runs on. Execution threads the
+// instruction position and reports a signal — normal end, branch (with
+// the label depth), return, trap, a construct opened, a frame to
+// enter, a tail call — and the machine's one loop serves it.
 //
 // The store (memory/tables/globals) is module state, like the arena, so
 // the walker stays spelled with primitives.
@@ -764,12 +743,18 @@ var spectest_memory = internal.store.mem_new(1, 2, true)
 // still have to create; the rest is saved and handed back per call
 // (re-entrancy: a host closure may re-enter through the surface while
 // an outer call's frame is live, so nothing resets to zero — the
-// inner call builds at the caller's sp, call_other's discipline).
+// inner call builds at the caller's sp, run_call's discipline).
 def ensure_arena() Int64 {
   if arena.length() == 0 {
     arena = Bytes.new(4194304)
   }
   return 0
+}
+
+// Twice a buffer, zero-filled past what it held — grown the way memory
+// grows (store.emo), by concatenation rather than a per-byte copy.
+def grow_bytes(b Bytes) Bytes {
+  return (b.to_string() + Bytes.new(b.length()).to_string()).to_bytes()
 }
 
 def slot_bits_at(i Int64) Int64 {
@@ -790,7 +775,16 @@ def set_slot(i Int64, v (Int64, Int64)) Int64 {
   return 0
 }
 
+// A push past the arena's end doubles the arena first; `enter_frame`
+// keeps a frame's locals under the slot ceiling, so the doubling ends.
 def push(v (Int64, Int64)) Int64 {
+  if (sp + 1) * 16 > arena.length() {
+    if arena.length() == 0 {
+      arena = Bytes.new(4194304)
+    } else {
+      arena = grow_bytes(arena)
+    }
+  }
   set_slot(sp, v)
   sp = sp + 1
   return 0
@@ -828,8 +822,8 @@ def write_tmp(base Int64, tmp Array[(Int64, Int64)], i Int64, k Int64) Int64 {
   return write_tmp(base, tmp, i + 1, k)
 }
 
-// Push each declared local as a zero of its own kind (the locals vector
-// is a run-length list of valtype bytes).
+// The declared locals, one type code each (the locals vector is a
+// run-length list of valtypes; the codes are open, as decoded).
 def local_types(data Bytes, pos Int64, limit Int64) (Array[Int64], Int64) {
   const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
   if cn[0].failed {
@@ -855,12 +849,64 @@ def expand_zeros(acc Array[Int64], kind Int64, n Int64) Array[Int64] {
   return expand_zeros(acc.append(kind), kind, n - 1)
 }
 
-def init_locals(types Array[Int64], i Int64, n Int64) Int64 {
+// Push each declared local's initial value: a zero of its own kind, a
+// null for a nullable reference, and for a non-defaultable reference
+// nothing — the slot holds Unknown, which no value carries. The
+// validator has refused every read before a set, so the slot is
+// written before it is ever read.
+def init_locals(tc internal.types.TypeCtx, types Array[Int64], i Int64, n Int64) Int64 {
   if i >= n {
     return 0
   }
-  push(mkv(types[i], 0))
-  return init_locals(types, i + 1, n)
+  push(local_default(tc, types[i]))
+  return init_locals(tc, types, i + 1, n)
+}
+
+def local_default(tc internal.types.TypeCtx, code Int64) (Int64, Int64) {
+  if !internal.types.is_ref(code) {
+    return mkv(code, 0)
+  }
+  if internal.types.nullable(code) {
+    return null_ref(tc, code)
+  }
+  return mkv(0, 0)
+}
+
+// The null of an open reference type.
+def null_ref(tc internal.types.TypeCtx, code Int64) (Int64, Int64) {
+  return null_value(internal.types.close(tc, code)[1])
+}
+
+// The null of a closed reference type: negative bits in the kind of
+// the bottom of its hierarchy for a defined type, in the type's own
+// byte for an abstract one. Which kind a null carries says only where
+// the value may travel, never what it is — every null a struct type
+// admits looks alike.
+def null_value(code Int64) (Int64, Int64) {
+  return null_of_heap(internal.types.heap_of(code))
+}
+
+def null_of_heap(h Int64) (Int64, Int64) {
+  return mkv(null_kind(h), -1)
+}
+
+def null_kind(h Int64) Int64 {
+  if !internal.types.is_concrete(h) {
+    return h
+  }
+  if internal.types.kind_of(h - 128) == 0 {
+    return 115
+  }
+  return 113
+}
+
+// A heap type immediate, closed: the abstract byte, or 128 plus the
+// canonical id the module's type index resolves to.
+def heap_closed(m Module, h Int64) Int64 {
+  if !internal.types.is_concrete(h) {
+    return h
+  }
+  return 128 + m.tc.canon[internal.types.type_of(h)]
 }
 
 // ---- block types ----
@@ -874,8 +920,8 @@ def block_arity(m Module, pos Int64, limit Int64) (Int64, Int64, Int64) {
   if b == 64 {
     return (0, 0, pos + 1)
   }
-  if b == 127 || b == 126 || b == 125 || b == 124 || b == 112 || b == 111 {
-    return (0, 1, pos + 1)
+  if internal.reader.is_valtype_head(b) {
+    return (0, 1, internal.types.valtype_at(m.data, pos, limit)[2])
   }
   const x = internal.reader.s33(internal.reader.new(m.data, pos, limit))
   if x[0].failed {
@@ -895,47 +941,472 @@ def end_of(m Module, pos Int64, limit Int64) Int64 {
 }
 
 // ---- frames ----
+//
+// The call stack is the machine's own. A wasm frame and an open
+// construct are records in two byte arenas beside the operand arena —
+// never a level of the recursion the walker runs on — so a call stack
+// nests as deep as the ceilings below allow, and a call past them is a
+// trap like any other, where the host's stack used to fault.
+//
+//   frame (7 words)  instance, function, base, return position, return
+//                    limit, label base, tail
+//   label (5 words)  kind, start, base, nparams, nresults
+//
+// A frame's return position and limit say where the frame below
+// resumes once it has returned (-1: the frame is an activation's
+// bottom). Its label base is the label count at entry, so a return
+// drops every construct the frame opened. `tail` is set on the frame a
+// tail call into another instance pushes: the frame below it returns
+// as soon as it is back. A label's kind is loop (1) or block (0); where
+// a block ends is read from its bytes when a branch needs it, never at
+// entry — an arm that runs to its own end needs no scan.
 
-def call_func(m Module, fidx Int64) (Bool, String) {
-  if fidx < m.n_imp_funcs {
-    const t = instances[cur_inst].targets[fidx]
-    if t[0] == 1 {
-      return call_host(m, fidx, t[1])
-    }
-    if t[0] == 2 {
-      return call_host_user(m, fidx, t[1])
-    }
-    if t[0] == 3 {
-      return call_wasi(m, fidx, t[1])
-    }
-    return call_other(t[1], t[2])
+const frame_words = 7
+const label_words = 5
+
+// The most frames and labels one run may have open, and the operand
+// slots its frames may fill: a call past any of them is `call stack
+// exhausted`.
+const frame_limit = 262144
+const label_limit = 524288
+const slot_limit = 16777216
+
+var frames = Bytes.new(0)
+var nframes = 0
+var labels = Bytes.new(0)
+var nlabels = 0
+
+// What a walker signal carries beyond its tuple, read the moment the
+// signal is back: the shape of the construct signal 6 opens, whether
+// the call signal 7 starts is a tail call into another frame, and the
+// body range of a frame just entered.
+var lab_loop = 0
+var lab_nparams = 0
+var lab_nresults = 0
+var call_tail = 0
+var body_pos = 0
+var body_end = 0
+
+def frame_at(i Int64, w Int64) Int64 {
+  return internal.store.le_load(frames, (i * frame_words + w) * 8, 8)
+}
+
+def frame_put(i Int64, w Int64, v Int64) Int64 {
+  internal.store.le_store(frames, (i * frame_words + w) * 8, 8, v)
+  return 0
+}
+
+// A field of the top label.
+def label_at(w Int64) Int64 {
+  return internal.store.le_load(labels, ((nlabels - 1) * label_words + w) * 8, 8)
+}
+
+// Each arena starts at a thousand records and quadruples, to its ceiling.
+def grow_frames() Int64 {
+  const have = frames.length() / (frame_words * 8)
+  frames = (frames.to_string() + Bytes.new((frame_room(have) - have) * frame_words * 8).to_string()).to_bytes()
+  return 0
+}
+
+def grow_labels() Int64 {
+  const have = labels.length() / (label_words * 8)
+  labels = (labels.to_string() + Bytes.new((label_room(have) - have) * label_words * 8).to_string()).to_bytes()
+  return 0
+}
+
+def frame_room(have Int64) Int64 {
+  var want = have * 4
+  if want < 1024 {
+    want = 1024
   }
-  const li = fidx - m.n_imp_funcs
-  if li < 0 || li >= m.funcs.length() {
+  if want > frame_limit {
+    want = frame_limit
+  }
+  return want
+}
+
+def label_room(have Int64) Int64 {
+  var want = have * 4
+  if want < 1024 {
+    want = 1024
+  }
+  if want > label_limit {
+    want = label_limit
+  }
+  return want
+}
+
+// A construct opens: its label goes on the stack over the operands it
+// took. (ok, message)
+def push_label(kind Int64, start Int64, nparams Int64, nresults Int64) (Bool, String) {
+  if nlabels >= label_limit {
+    return (false, "call stack exhausted")
+  }
+  if (nlabels + 1) * label_words * 8 > labels.length() {
+    grow_labels()
+  }
+  const at = nlabels * label_words * 8
+  internal.store.le_store(labels, at, 8, kind)
+  internal.store.le_store(labels, at + 8, 8, start)
+  internal.store.le_store(labels, at + 16, 8, sp - nparams)
+  internal.store.le_store(labels, at + 24, 8, nparams)
+  internal.store.le_store(labels, at + 32, 8, nresults)
+  nlabels = nlabels + 1
+  return (true, "")
+}
+
+// The store views are live only while an instance runs: leaving it
+// hands them back to its record, entering another loads that one's.
+// The instance already current keeps what it has, and no copy of the
+// views outlives a switch — a record is current whenever its instance
+// is not the one running, so a drop or a growth is never undone by a
+// copy from before it.
+def write_back(h Int64) Int64 {
+  if h < 0 || h >= instances.length() {
+    return 0
+  }
+  const st = instances[h]
+  instances = inst_replace(instances, h, Instance.new(st.module, mems, tables, globals_store, st.targets, st.start, datalist, elemlist))
+  return 0
+}
+
+def switch_inst(h Int64) Int64 {
+  if h == cur_inst {
+    return 0
+  }
+  write_back(cur_inst)
+  const st = instances[h]
+  mems = st.mems
+  tables = st.tables
+  globals_store = st.globals
+  datalist = st.datalist
+  elemlist = st.elemlist
+  cur_inst = h
+  return 0
+}
+
+// Who stands behind function `fidx` of instance `h`: an import's
+// target is followed until it is a host's own id (kinds 1 to 4) or a
+// function a module defines (kind 0). (kind, instance, function, id)
+def resolve_callee(h Int64, fidx Int64) (Int64, Int64, Int64, Int64) {
+  var hh = h
+  var ff = fidx
+  var kind = 0
+  var id = 0
+  var more = true
+  while more {
+    more = false
+    const mm = instances[hh].module
+    if ff < mm.n_imp_funcs {
+      const t = instances[hh].targets[ff]
+      if t[0] == 0 {
+        hh = as_int(t[1])
+        ff = as_int(t[2])
+        more = true
+      } else {
+        kind = as_int(t[0])
+        id = as_int(t[1])
+      }
+    }
+  }
+  return (kind, hh, ff, id)
+}
+
+// A host import — of instance `h`, function index `fidx` of its module,
+// the host's own id — runs here and now, under `h`'s store.
+def host_call(kind Int64, h Int64, fidx Int64, id Int64) (Bool, String) {
+  if h == cur_inst {
+    return host_call_here(instances[h].module, fidx, kind, id)
+  }
+  const save_inst = cur_inst
+  switch_inst(h)
+  const r = host_call_here(instances[h].module, fidx, kind, id)
+  switch_inst(save_inst)
+  return r
+}
+
+def host_call_here(m Module, fidx Int64, kind Int64, id Int64) (Bool, String) {
+  if kind == 1 {
+    return call_host(m, fidx, id)
+  }
+  if kind == 2 {
+    return call_host_user(m, fidx, id)
+  }
+  if kind == 3 {
+    return call_wasi(m, fidx, id)
+  }
+  return call_emo(m, fidx, id)
+}
+
+// Start a call from module `m`'s code — `after` is where it resumes —
+// to function `fidx` of instance `h`. A host function runs at once and
+// the walk goes on. A wasm function comes back as a signal for the
+// machine: a tail call to a function of the instance running takes the
+// frame's place (5); anything else opens a frame (7), and a tail call
+// into another instance marks that frame so the one below returns
+// after it.
+def call_callee(m Module, tail Bool, h Int64, fidx Int64, after Int64, limit Int64) (Int64, Int64, Int64, String) {
+  const c = resolve_callee(h, fidx)
+  if c[0] > 0 {
+    const r = host_call(as_int(c[0]), as_int(c[1]), as_int(c[2]), as_int(c[3]))
+    if !r[0] {
+      return (3, 0, after, r[1])
+    }
+    if tail {
+      return (2, 0, after, "")
+    }
+    return exec_seq(m, after, limit)
+  }
+  const hh = as_int(c[1])
+  const ff = as_int(c[2])
+  if tail {
+    if hh == cur_inst {
+      return (5, ff, after, "")
+    }
+    call_tail = 1
+  }
+  return (7, pack_func(hh, ff), after, "")
+}
+
+// Call function `fidx` of instance `h` from outside the machine and
+// wait for it: the surface's `call` and the start function come
+// through here.
+def call_func(h Int64, fidx Int64) (Bool, String) {
+  const c = resolve_callee(h, fidx)
+  if c[0] > 0 {
+    return host_call(as_int(c[0]), as_int(c[1]), as_int(c[2]), as_int(c[3]))
+  }
+  return run_call(as_int(c[1]), as_int(c[2]))
+}
+
+// Function `fidx` of instance `h` — its parameters on the operand
+// stack top — becomes the current frame; (ret pos, ret limit) is where
+// the frame below resumes once it has returned. (ok, message)
+def enter_frame(h Int64, fidx Int64, ret_pos Int64, ret_limit Int64, tail Int64) (Bool, String) {
+  const mm = instances[h].module
+  if fidx - mm.n_imp_funcs >= mm.funcs.length() {
     return (false, "unknown function")
   }
-  const local = m.funcs[li]
-  const ft = m.types[local.type_idx]
-  const nparams = ft.params.length()
-  const nresults = ft.results.length()
-  const base = sp - nparams
-  const lt = local_types(m.data, local.locals_start, local.locals_end)
-  init_locals(lt[0], 0, lt[0].length())
-  const saved_base = frame_base
-  frame_base = base
-  const r = exec_seq(m, local.body_start, local.body_end)
-  frame_base = saved_base
-  if r[0] == 3 {
-    return (false, r[3])
+  if nframes >= frame_limit {
+    return (false, "call stack exhausted")
   }
-  adjust(base, nresults)
+  if (nframes + 1) * frame_words * 8 > frames.length() {
+    grow_frames()
+  }
+  const base = sp - mm.types[mm.funcs[fidx - mm.n_imp_funcs].type_idx].params.length()
+  switch_inst(h)
+  const at = nframes * frame_words * 8
+  internal.store.le_store(frames, at, 8, h)
+  internal.store.le_store(frames, at + 8, 8, fidx)
+  internal.store.le_store(frames, at + 16, 8, base)
+  internal.store.le_store(frames, at + 24, 8, ret_pos)
+  internal.store.le_store(frames, at + 32, 8, ret_limit)
+  internal.store.le_store(frames, at + 40, 8, nlabels)
+  internal.store.le_store(frames, at + 48, 8, tail)
+  nframes = nframes + 1
+  frame_base = base
+  return open_body(mm, fidx)
+}
+
+// A just-entered function's declared locals go on the stack over its
+// parameters, and its body's range is where the walker starts.
+def open_body(mm Module, fidx Int64) (Bool, String) {
+  const local = mm.funcs[fidx - mm.n_imp_funcs]
+  const lt = local_types(mm.data, local.locals_start, local.locals_end)
+  if sp + lt[0].length() > slot_limit {
+    return (false, "call stack exhausted")
+  }
+  init_locals(mm.tc, lt[0], 0, lt[0].length())
+  body_pos = local.body_start
+  body_end = local.body_end
+  return (true, "")
+}
+
+// A tail call to function `fidx` of the instance running: the callee's
+// parameters move down to the frame's base, its locals and body take
+// over the frame, and every construct the caller had opened goes — so
+// a loop written as a tail call runs in one frame, which is the point
+// of the instruction. The frame keeps what it owes below.
+def tail_frame(fidx Int64) (Bool, String) {
+  const mm = instances[cur_inst].module
+  adjust(frame_base, mm.types[mm.funcs[fidx - mm.n_imp_funcs].type_idx].params.length())
+  nlabels = frame_at(nframes - 1, 5)
+  frame_put(nframes - 1, 1, fidx)
+  return open_body(mm, fidx)
+}
+
+// The current frame ends, its results on the stack top: they move down
+// to the frame's base, the frame goes with every construct it opened,
+// and the frame below is current again. (ret pos, ret limit) is where
+// that frame resumes; a ret pos of -1 says an activation's bottom
+// frame has returned. A frame that a tail call into another instance
+// had entered takes the frame below with it.
+def leave_frame() (Int64, Int64) {
+  var ret_pos = -1
+  var ret_limit = 0
+  var again = true
+  while again {
+    again = false
+    const mm = instances[cur_inst].module
+    const fidx = frame_at(nframes - 1, 1)
+    adjust(frame_base, mm.types[mm.funcs[fidx - mm.n_imp_funcs].type_idx].results.length())
+    nlabels = frame_at(nframes - 1, 5)
+    ret_pos = frame_at(nframes - 1, 3)
+    ret_limit = frame_at(nframes - 1, 4)
+    nframes = nframes - 1
+    if ret_pos >= 0 {
+      frame_base = frame_at(nframes - 1, 2)
+      switch_inst(frame_at(nframes - 1, 0))
+      if frame_at(nframes - 1, 6) == 1 {
+        frame_put(nframes - 1, 6, 0)
+        again = true
+      }
+    }
+  }
+  return (ret_pos, ret_limit)
+}
+
+// The current frame ends and the frame below resumes — the answer
+// `serve` gives for a return, a branch to the frame's own label, and a
+// body that ran to its end.
+def step_out() (Int64, String, Int64, Int64) {
+  const back = leave_frame()
+  if back[0] < 0 {
+    return (2, "", 0, 0)
+  }
+  return (0, "", back[0], back[1])
+}
+
+// Serve one walker signal. (0, "", pos, limit): the walker goes on
+// from (pos, limit), in whichever instance is current now; (1,
+// message, 0, 0): a trap; (2, "", 0, 0): the activation's bottom frame
+// has returned.
+def serve(r (Int64, Int64, Int64, String), m Module, limit Int64) (Int64, String, Int64, Int64) {
+  const sig = r[0]
+  if sig == 3 {
+    return (1, r[3], 0, 0)
+  }
+  if sig == 6 {
+    const opened = push_label(lab_loop, r[2], lab_nparams, lab_nresults)
+    if !opened[0] {
+      return (1, opened[1], 0, 0)
+    }
+    return (0, "", r[2], limit)
+  }
+  if sig == 7 {
+    const callee = r[1]
+    const entered = enter_frame(pack_handle(callee), pack_index(callee), r[2], limit, call_tail)
+    call_tail = 0
+    if !entered[0] {
+      return (1, entered[1], 0, 0)
+    }
+    return (0, "", body_pos, body_end)
+  }
+  if sig == 5 {
+    const swapped = tail_frame(r[1])
+    if !swapped[0] {
+      return (1, swapped[1], 0, 0)
+    }
+    return (0, "", body_pos, body_end)
+  }
+  if sig == 1 {
+    // br l: the labels above the target go; the frame's own label is
+    // a return
+    const target = nlabels - 1 - r[1]
+    if target < frame_at(nframes - 1, 5) {
+      return step_out()
+    }
+    nlabels = target + 1
+    const start = label_at(1)
+    if label_at(0) == 1 {
+      // a loop: its parameters come back and the body runs again
+      adjust(label_at(2), label_at(3))
+      return (0, "", start, limit)
+    }
+    adjust(label_at(2), label_at(4))
+    nlabels = nlabels - 1
+    return (0, "", end_of(m, start, limit), limit)
+  }
+  if sig == 2 {
+    return step_out()
+  }
+  if sig == 0 || sig == 4 {
+    // an `end`, or the `else` an `if`'s then-arm ran into: the
+    // innermost construct closes and its results settle on its base
+    if nlabels > frame_at(nframes - 1, 5) {
+      adjust(label_at(2), label_at(4))
+      nlabels = nlabels - 1
+      if sig == 4 {
+        return (0, "", end_of(m, r[2], limit), limit)
+      }
+      return (0, "", r[2], limit)
+    }
+    return step_out()
+  }
+  return (1, "illegal signal", 0, 0)
+}
+
+// The machine's one loop: the walker runs the current frame's code
+// until a signal needs the stacks, the loop serves it, and the walker
+// goes on from where that left the position. (0, "") once the
+// activation's bottom frame has returned, (1, message) on a trap.
+def run_loop() (Int64, String) {
+  return run_from(instances[cur_inst].module, body_pos, body_end)
+}
+
+def run_from(m Module, pos Int64, limit Int64) (Int64, String) {
+  const s = serve(exec_seq(m, pos, limit), m, limit)
+  if s[0] == 1 {
+    return (1, s[1])
+  }
+  if s[0] == 2 {
+    return (0, "")
+  }
+  return run_from(instances[cur_inst].module, s[2], s[3])
+}
+
+// Run function `fidx` of instance `h` — its parameters on the operand
+// stack top — until its results are back in their place: the bottom
+// frame of an activation. The machine rides out the call: a host
+// closure may re-enter through the surface while a frame is live, so
+// the inner call builds at the caller's sp, over the caller's frames,
+// and every register comes back after.
+def run_call(h Int64, fidx Int64) (Bool, String) {
+  ensure_arena()
+  const depth0 = nframes
+  const labels0 = nlabels
+  const save_base = frame_base
+  const save_inst = cur_inst
+  switch_inst(h)
+  const entered = enter_frame(h, fidx, -1, 0, 0)
+  var r = (0, "")
+  if !entered[0] {
+    r = (1, entered[1])
+  } else {
+    r = run_loop()
+  }
+  nframes = depth0
+  nlabels = labels0
+  frame_base = save_base
+  // A run can end in another instance than it began — a tail call
+  // across, then a trap: the store it ended in is written to that
+  // instance's record, and the caller's comes back from its own. No
+  // copy of the views is kept: a `data.drop` the run did belongs to
+  // the record, and a copy from before it would undo it.
+  switch_inst(save_inst)
+  if r[0] != 0 {
+    return (false, r[1])
+  }
   return (true, "")
 }
 
 // ---- the walker ----
 //
 // signal: 0 = reached the matching end, 1 = branch (arg = label depth),
-// 2 = return, 3 = trap, 4 = an `if`'s else boundary.
+// 2 = return, 3 = trap, 4 = an `if`'s else reached (pos = its own), 5 = a
+// tail call to a function of the instance running (arg = its index), 6 =
+// a construct to open (pos = its body), 7 = a frame to enter (arg = the
+// callee's instance and function packed; pos = where to resume).
 
 def exec_seq(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
   if pos >= limit {
@@ -946,7 +1417,8 @@ def exec_seq(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
     return (0, 0, pos + 1, "")
   }
   if op == 5 {
-    return (4, 0, pos + 1, "")
+    // else: an `if`'s then-arm ran to its end
+    return (4, 0, pos, "")
   }
   if op == 1 {
     return exec_seq(m, pos + 1, limit)
@@ -958,43 +1430,34 @@ def exec_seq(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
   if op == 0 {
     return (3, 0, pos + 1, "unreachable")
   }
-  if op == 2 {
-    const r = run_block(m, pos + 1, limit, false)
-    if r[0] == 0 {
-      return exec_seq(m, r[2], limit)
-    }
-    return r
-  }
-  if op == 3 {
-    const r = run_loop(m, pos + 1, limit)
-    if r[0] == 0 {
-      return exec_seq(m, r[2], limit)
-    }
-    return r
+  if op == 2 || op == 3 {
+    // block / loop: the construct opens a label and its body runs on
+    // from here — a depth of the machine's own, never the walker's
+    const ar = block_arity(m, pos + 1, limit)
+    lab_loop = if_eq(op, 3, 1, 0)
+    lab_nparams = as_int(ar[0])
+    lab_nresults = as_int(ar[1])
+    return (6, 0, ar[2], "")
   }
   if op == 4 {
-    const r = run_if(m, pos + 1, limit)
-    if r[0] == 0 {
-      return exec_seq(m, r[2], limit)
-    }
-    return r
+    return run_if(m, pos + 1, limit)
   }
   if op == 12 || op == 13 || op == 14 || op == 15 {
     return run_control(m, op, pos, limit)
   }
-  if op == 16 {
+  if op == 16 || op == 18 {
+    // call x / return_call x
     const x = internal.reader.u32(internal.reader.new(m.data, pos + 1, limit))
     if x[0].failed {
       return (3, 0, pos + 1, "malformed call")
     }
-    const r = call_func(m, x[1])
-    if !r[0] {
-      return (3, 0, x[0].pos, r[1])
-    }
-    return exec_seq(m, x[0].pos, limit)
+    return call_callee(m, op == 18, cur_inst, as_int(x[1]), as_int(x[0].pos), limit)
   }
-  if op == 17 {
-    return run_call_indirect(m, pos + 1, limit)
+  if op == 17 || op == 19 {
+    return run_call_indirect(m, op == 19, pos + 1, limit)
+  }
+  if op == 20 || op == 21 {
+    return run_call_ref(m, op == 21, pos + 1, limit)
   }
   if op == 27 {
     return run_select(m, pos + 1, limit)
@@ -1043,9 +1506,10 @@ def exec_seq(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
     return exec_seq(m, pos + 1, limit)
   }
   if op == 208 {
-    const t = m.data.get(pos + 1)
-    push(mkv(t, -1))
-    return exec_seq(m, pos + 2, limit)
+    // ref.null ht: the null of the heap type
+    const h = internal.types.heap_at(m.data, pos + 1, limit)
+    push(null_of_heap(heap_closed(m, h[1])))
+    return exec_seq(m, h[2], limit)
   }
   if op == 209 {
     const v = pop()
@@ -1057,8 +1521,48 @@ def exec_seq(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
     push(mkv(112, pack_func(cur_inst, x[1])))
     return exec_seq(m, x[0].pos, limit)
   }
+  if op == 211 {
+    // ref.eq: two references are equal when they are the same object,
+    // the same function, the same i31, or both null
+    const b = pop()
+    const a = pop()
+    push(mkv(127, bool_bit(a[1] == b[1])))
+    return exec_seq(m, pos + 1, limit)
+  }
+  if op == 212 {
+    // ref.as_non_null
+    const v = pop()
+    if v[1] < 0 {
+      return (3, 0, pos + 1, "null reference")
+    }
+    push(v)
+    return exec_seq(m, pos + 1, limit)
+  }
+  if op == 213 || op == 214 {
+    // br_on_null l: the null branches, and the label's operands are
+    // what sat below it; the reference itself stays for what follows.
+    // br_on_non_null l: the reference branches on top of the label's
+    // operands, and the null is dropped.
+    const v = pop()
+    const x = internal.reader.u32(internal.reader.new(m.data, pos + 1, limit))
+    if op == 213 {
+      if v[1] < 0 {
+        return (1, x[1], x[0].pos, "")
+      }
+      push(v)
+      return exec_seq(m, x[0].pos, limit)
+    }
+    if v[1] >= 0 {
+      push(v)
+      return (1, x[1], x[0].pos, "")
+    }
+    return exec_seq(m, x[0].pos, limit)
+  }
   if op == 252 {
     return run_bulk(m, pos + 1, limit)
+  }
+  if op == 251 {
+    return run_gc(m, pos + 1, limit)
   }
   return (3, 0, pos + 1, "illegal opcode")
 }
@@ -1072,77 +1576,23 @@ def bool_bit(b Bool) Int64 {
 
 // ---- structured control ----
 
-def finish_block(r (Int64, Int64, Int64, String), base Int64, nresults Int64, end_after Int64) (Int64, Int64, Int64, String) {
-  if r[0] == 2 || r[0] == 3 {
-    return r
-  }
-  if r[0] == 0 || r[0] == 4 {
-    adjust(base, nresults)
-    return (0, 0, end_after, "")
-  }
-  if r[1] == 0 {
-    adjust(base, nresults)
-    return (0, 0, end_after, "")
-  }
-  return (1, r[1] - 1, r[2], "")
-}
-
-def run_block(m Module, pos Int64, limit Int64, is_loop Bool) (Int64, Int64, Int64, String) {
-  const ar = block_arity(m, pos, limit)
-  const base = sp - ar[0]
-  const end_after = end_of(m, ar[2], limit)
-  const r = exec_seq(m, ar[2], limit)
-  return finish_block(r, base, ar[1], end_after)
-}
-
-def run_loop(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
-  const ar = block_arity(m, pos, limit)
-  const base = sp - ar[0]
-  const end_after = end_of(m, ar[2], limit)
-  return loop_iter(m, ar[2], limit, base, ar[0], ar[1], end_after)
-}
-
-def loop_iter(m Module, body Int64, limit Int64, base Int64, nparams Int64, nresults Int64, end_after Int64) (Int64, Int64, Int64, String) {
-  const r = exec_seq(m, body, limit)
-  if r[0] == 2 || r[0] == 3 {
-    return r
-  }
-  if r[0] == 0 {
-    adjust(base, nresults)
-    return (0, 0, end_after, "")
-  }
-  if r[1] == 0 {
-    adjust(base, nparams)
-    return loop_iter(m, body, limit, base, nparams, nresults, end_after)
-  }
-  return (1, r[1] - 1, r[2], "")
-}
-
+// if: the condition pops, and the arm taken opens a label the way a
+// block does. The arm boundary is scanned only when the condition says
+// else, and where the construct ends only when a branch out needs it.
 def run_if(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
   const cond = pop()
   const ar = block_arity(m, pos, limit)
-  const base = sp - ar[0]
-  const body = ar[2]
-  const arm = internal.reader.instrs2(internal.reader.new(m.data, body, limit), m.dc, true)
-  const has_else = m.data.get(arm.pos - 1) == 5
-  const else_start = arm.pos
-  const end_after = if_expr(has_else, m, else_start, arm.pos, limit)
+  lab_loop = 0
+  lab_nparams = as_int(ar[0])
+  lab_nresults = as_int(ar[1])
   if cond[1] != 0 {
-    const r = exec_seq(m, body, limit)
-    return finish_block(r, base, ar[1], end_after)
+    return (6, 0, ar[2], "")
   }
-  if has_else {
-    const r = exec_seq(m, else_start, limit)
-    return finish_block(r, base, ar[1], end_after)
+  const arm = internal.reader.instrs2(internal.reader.new(m.data, ar[2], limit), m.dc, true)
+  if m.data.get(arm.pos - 1) == 5 {
+    return (6, 0, arm.pos, "")
   }
-  return (0, 0, end_after, "")
-}
-
-def if_expr(has_else Bool, m Module, else_start Int64, arm_pos Int64, limit Int64) Int64 {
-  if has_else {
-    return end_of(m, else_start, limit)
-  }
-  return arm_pos
+  return exec_seq(m, arm.pos, limit)
 }
 
 def run_control(m Module, op Int64, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
@@ -1568,17 +2018,7 @@ def conv_step2(op Int64) (Bool, String) {
   return (false, "illegal numeric opcode")
 }
 
-// ---- call_indirect, table access, memory ----
-
-def types_eq(a Array[Int64], b Array[Int64], i Int64) Bool {
-  if i == a.length() || i == b.length() {
-    return a.length() == b.length()
-  }
-  if a[i] != b[i] {
-    return false
-  }
-  return types_eq(a, b, i + 1)
-}
+// ---- calls through a reference ----
 
 def func_type_idx(m Module, fidx Int64) Int64 {
   if fidx < m.n_imp_funcs {
@@ -1600,17 +2040,23 @@ def nth_func_import_typeidx(imports Array[Import], i Int64, want Int64, seen Int
   return nth_func_import_typeidx(imports, i + 1, want, seen)
 }
 
-def types_match(m Module, fidx Int64, ti Int64) Bool {
-  const a = func_type_idx(m, fidx)
-  if a < 0 {
-    return false
-  }
-  const fa = m.types[a]
-  const fb = m.types[ti]
-  return types_eq(fa.params, fb.params, 0) && types_eq(fa.results, fb.results, 0)
+// The canonical type of function `fidx` of instance `h`.
+def func_canon(h Int64, fidx Int64) Int64 {
+  const m = instances[h].module
+  return m.tc.canon[func_type_idx(m, fidx)]
 }
 
-def run_call_indirect(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
+// Whether function `fidx` of instance `h` has a type below type index
+// `ti` of module `m`. Both sides are canonical by now, so the question
+// is whether one defined type is the other or sits below it in a
+// declared supertype chain — never whether the two merely look alike.
+def type_below(h Int64, fidx Int64, m Module, ti Int64) Bool {
+  return internal.types.hsub(128 + func_canon(h, fidx), 128 + m.tc.canon[ti])
+}
+
+// call_indirect / return_call_indirect x y: the type index, then the
+// table's. The entry's function must have a type below `y`'s.
+def run_call_indirect(m Module, tail Bool, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
   const t = internal.reader.u32(internal.reader.new(m.data, pos, limit))
   const tb = internal.reader.u32(t[0])
   const after = tb[0].pos
@@ -1618,27 +2064,34 @@ def run_call_indirect(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, St
   if tb[1] >= tables.length() {
     return (3, 0, after, "undefined element")
   }
+  // an index past the table's end names no element at all; a null one
+  // names an element nobody initialized
   const e = internal.store.tbl_get(tables[tb[1]], elem)
   if !e[0] {
-    return (3, 0, after, e[2])
-  }
-  if e[1][1] < 0 {
-    return (3, 0, after, "uninitialized element")
+    return (3, 0, after, "undefined element")
   }
   const bits = e[1][1]
   const h2 = pack_handle(bits)
   const fidx = pack_index(bits)
-  if h2 < 0 || h2 >= instances.length() {
+  if bits < 0 || h2 < 0 || h2 >= instances.length() {
     return (3, 0, after, "uninitialized element")
   }
-  if !types_match(instances[h2].module, fidx, t[1]) {
+  if !type_below(h2, fidx, m, t[1]) {
     return (3, 0, after, "indirect call type mismatch")
   }
-  const r = call_other(h2, fidx)
-  if !r[0] {
-    return (3, 0, after, r[1])
+  return call_callee(m, tail, h2, fidx, after, limit)
+}
+
+// call_ref / return_call_ref x: the reference is the callee — a
+// function of this instance, of another, or a host's — and a function
+// reference carries its exact type, so there is nothing to check.
+def run_call_ref(m Module, tail Bool, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
+  const x = internal.reader.u32(internal.reader.new(m.data, pos, limit))
+  const v = pop()
+  if v[1] < 0 {
+    return (3, 0, x[0].pos, "null function reference")
   }
-  return exec_seq(m, after, limit)
+  return call_callee(m, tail, pack_handle(v[1]), pack_index(v[1]), x[0].pos, limit)
 }
 
 def table_replace(ts Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)], i Int64, t (Box[Array[(Int64, Int64)]], Int64, Bool, Int64)) Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)] {
@@ -2003,6 +2456,523 @@ def fill_n(data Bytes, at Int64, val Int64, i Int64, n Int64) Int64 {
   return fill_n(data, at, val, i + 1, n)
 }
 
+// ---- the 0xfb prefix: the garbage collection and reference instructions ----
+//
+// By sub-opcode: 0x00-0x05 struct, 0x06-0x13 array, 0x14-0x17 the
+// tests and casts, 0x18-0x19 their branches, 0x1a-0x1b the extern
+// conversions, 0x1c-0x1e i31.
+//
+// A struct or an array lives on the GC heap (heap.emo): its value is
+// the abstract kind and the object's address, and the object's header
+// carries the canonical type a test or a cast asks about. An i31 is
+// its 31 bits under the i31 kind; a null is negative bits under the
+// kind of its hierarchy's bottom. The offsets below count from the
+// object's start, the 16-byte header included.
+
+def run_gc(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
+  const s = internal.reader.u32(internal.reader.new(m.data, pos, limit))
+  const sub = s[1]
+  if sub <= 5 {
+    return run_struct(m, sub, s[0], limit)
+  }
+  if sub <= 19 {
+    return run_array(m, sub, s[0], limit)
+  }
+  if sub <= 23 {
+    return run_ref_test(m, sub, s[0], limit)
+  }
+  if sub <= 25 {
+    return run_br_on_cast(m, sub == 24, s[0], limit)
+  }
+  if sub == 26 {
+    // any.convert_extern: a null comes back a null of the any
+    // hierarchy, a wrapped anyref sheds its wrap, and a host's own
+    // reference crosses as the opaque reference it is
+    const v = pop()
+    if v[1] < 0 {
+      push(mkv(113, -1))
+    } else {
+      if v[0] >= internal.value.v_wrap {
+        push(mkv(v[0] - internal.value.v_wrap, v[1]))
+      } else {
+        push(v)
+      }
+    }
+    return exec_seq(m, s[0].pos, limit)
+  }
+  if sub == 27 {
+    // extern.convert_any: the wrap goes on around anything but a
+    // reference that is already the host's
+    const v = pop()
+    if v[1] < 0 {
+      push(mkv(111, -1))
+    } else {
+      if v[0] == 111 {
+        push(v)
+      } else {
+        push(mkv(v[0] + internal.value.v_wrap, v[1]))
+      }
+    }
+    return exec_seq(m, s[0].pos, limit)
+  }
+  if sub == 28 {
+    // ref.i31: the low 31 bits of the i32
+    const v = pop()
+    push(mkv(108, v[1] & 2147483647))
+    return exec_seq(m, s[0].pos, limit)
+  }
+  // i31.get_s / i31.get_u
+  const i31v = pop()
+  if i31v[1] < 0 {
+    return (3, 0, s[0].pos, "null i31 reference")
+  }
+  if sub == 30 {
+    push(mkv(127, i31v[1]))
+  } else {
+    var signed = i31v[1]
+    if i31v[1] >= 1073741824 {
+      signed = i31v[1] - 2147483648
+    }
+    push(mkv(127, internal.value.mask32(signed)))
+  }
+  return exec_seq(m, s[0].pos, limit)
+}
+
+// ---- struct ----
+
+// The bytes the first `i` fields of struct type `c` take.
+def fields_bytes(c Int64, i Int64, acc Int64) Int64 {
+  if i == 0 {
+    return acc
+  }
+  return fields_bytes(c, i - 1, acc + internal.types.width(internal.types.field_of(c, i - 1)[0]))
+}
+
+// The offset of field `i` of struct type `c`, header included.
+def field_offset(c Int64, i Int64) Int64 {
+  return 16 + fields_bytes(c, i, 0)
+}
+
+// A field's value: an unpacked one is a slot; a packed one is `w`
+// bytes, read as an i32 extended as `signed`.
+def load_field(st Int64, w Int64, addr Int64, off Int64, signed Bool) (Int64, Int64) {
+  if internal.types.is_packed(st) {
+    const raw = internal.heap.pack_load(addr, off, w)
+    return mkv(127, internal.value.mask32(internal.store.extend_word(raw, w, signed)))
+  }
+  return internal.heap.field_slot(addr, off)
+}
+
+def store_field(st Int64, w Int64, addr Int64, off Int64, v (Int64, Int64)) Int64 {
+  if internal.types.is_packed(st) {
+    return internal.heap.pack_store(addr, off, w, v[1])
+  }
+  return internal.heap.set_field_slot(addr, off, v[0], v[1])
+}
+
+// struct.new x and struct.new_default x, then the accesses:
+// struct.get x i with its _s and _u forms for a packed field, and
+// struct.set x i.
+def run_struct(m Module, sub Int64, r internal.reader.Reader, limit Int64) (Int64, Int64, Int64, String) {
+  const x = internal.reader.u32(r)
+  const c = m.tc.canon[x[1]]
+  if sub <= 1 {
+    return struct_new(m, sub == 1, c, x[0], limit)
+  }
+  const fi = internal.reader.u32(x[0])
+  const after = fi[0].pos
+  const f = internal.types.field_of(c, fi[1])
+  const w = internal.types.width(f[0])
+  const off = field_offset(c, fi[1])
+  if sub == 5 {
+    const v = pop()
+    const ref = pop()
+    if ref[1] < 0 {
+      return (3, 0, after, "null structure reference")
+    }
+    store_field(f[0], w, ref[1], off, v)
+    return exec_seq(m, after, limit)
+  }
+  const ref = pop()
+  if ref[1] < 0 {
+    return (3, 0, after, "null structure reference")
+  }
+  push(load_field(f[0], w, ref[1], off, sub == 3))
+  return exec_seq(m, after, limit)
+}
+
+// The struct on the GC heap, its reference on the stack: the fields'
+// values come off the stack last field first, or every field takes
+// its type's default.
+def struct_new(m Module, default Bool, c Int64, r internal.reader.Reader, limit Int64) (Int64, Int64, Int64, String) {
+  const n = internal.types.field_count(c)
+  const a = internal.heap.alloc(c, n, fields_bytes(c, n, 0))
+  if !a[0] {
+    return (3, 0, r.pos, "out of memory")
+  }
+  if default {
+    default_fields(c, a[1], 0)
+  } else {
+    struct_store_top(c, a[1], n - 1)
+  }
+  push(mkv(107, a[1]))
+  return exec_seq(m, r.pos, limit)
+}
+
+// The fields `0` .. `i` of the struct at `addr` from the stack top.
+def struct_store_top(c Int64, addr Int64, i Int64) Int64 {
+  if i < 0 {
+    return 0
+  }
+  const f = internal.types.field_of(c, i)
+  store_field(f[0], internal.types.width(f[0]), addr, field_offset(c, i), pop())
+  return struct_store_top(c, addr, i - 1)
+}
+
+// Every field of a default struct takes its type's default: a slot
+// carries the numeric kind with zero bits, a reference field the null
+// of its type, a packed field zero bytes.
+def default_fields(c Int64, addr Int64, i Int64) Int64 {
+  if i == internal.types.field_count(c) {
+    return 0
+  }
+  const f = internal.types.field_of(c, i)
+  store_field(f[0], internal.types.width(f[0]), addr, field_offset(c, i), default_value(f[0]))
+  return default_fields(c, addr, i + 1)
+}
+
+// ---- array ----
+
+// An array type's three facts: (canonical id, element storage, width).
+def array_at(m Module, x Int64) (Int64, Int64, Int64) {
+  const c = m.tc.canon[x]
+  const st = internal.types.field_of(c, 0)[0]
+  return (c, st, internal.types.width(st))
+}
+
+// The offset of element `i` of an array whose elements are `w` bytes.
+def elem_offset(w Int64, i Int64) Int64 {
+  return 16 + i * w
+}
+
+def load_elem(st Int64, w Int64, addr Int64, i Int64, signed Bool) (Int64, Int64) {
+  return load_field(st, w, addr, elem_offset(w, i), signed)
+}
+
+def store_elem(st Int64, w Int64, addr Int64, i Int64, v (Int64, Int64)) Int64 {
+  return store_field(st, w, addr, elem_offset(w, i), v)
+}
+
+// What a fresh element of storage type `st` starts with: the null of
+// its reference type, or a zero of its value type.
+def default_value(st Int64) (Int64, Int64) {
+  if internal.types.is_ref(st) {
+    return null_value(st)
+  }
+  return mkv(internal.types.unpacked(st), 0)
+}
+
+// An array of canonical type `c` with `n` elements of `w` bytes:
+// (ok, address).
+def array_alloc(c Int64, w Int64, n Int64) (Bool, Int64) {
+  return internal.heap.alloc(c, n, n * w)
+}
+
+def run_array(m Module, sub Int64, r internal.reader.Reader, limit Int64) (Int64, Int64, Int64, String) {
+  if sub == 15 {
+    // array.len names no type
+    const ref = pop()
+    if ref[1] < 0 {
+      return (3, 0, r.pos, "null array reference")
+    }
+    push(mkv(127, internal.heap.count_at(ref[1])))
+    return exec_seq(m, r.pos, limit)
+  }
+  const x = internal.reader.u32(r)
+  const a = array_at(m, x[1])
+  const st = a[1]
+  const w = a[2]
+  const after = x[0].pos
+  if sub == 6 || sub == 7 {
+    // array.new x: the length, then the initializer; array.new_default
+    // x: the length alone
+    const n = internal.value.mask32(pop()[1])
+    var v = mkv(0, 0)
+    if sub == 6 {
+      v = pop()
+    } else {
+      v = default_value(st)
+    }
+    return array_filled(m, a[0], st, w, n, v, x[0], limit)
+  }
+  if sub == 8 {
+    // array.new_fixed x n: n values, the last element on top
+    const k = internal.reader.u32(x[0])
+    const al = array_alloc(a[0], w, k[1])
+    if !al[0] {
+      return (3, 0, k[0].pos, "out of memory")
+    }
+    var i = k[1] - 1
+    while i >= 0 {
+      store_elem(st, w, al[1], i, pop())
+      i = i - 1
+    }
+    push(mkv(106, al[1]))
+    return exec_seq(m, k[0].pos, limit)
+  }
+  if sub == 9 || sub == 10 {
+    return array_from_segment(m, sub == 9, a[0], st, w, x[0], limit)
+  }
+  if sub <= 13 {
+    // array.get x, and its _s and _u forms for a packed element
+    const i = internal.value.mask32(pop()[1])
+    const ref = pop()
+    if ref[1] < 0 {
+      return (3, 0, after, "null array reference")
+    }
+    if i >= internal.heap.count_at(ref[1]) {
+      return (3, 0, after, "out of bounds array access")
+    }
+    push(load_elem(st, w, ref[1], i, sub == 12))
+    return exec_seq(m, after, limit)
+  }
+  if sub == 14 {
+    // array.set x
+    const v = pop()
+    const i = internal.value.mask32(pop()[1])
+    const ref = pop()
+    if ref[1] < 0 {
+      return (3, 0, after, "null array reference")
+    }
+    if i >= internal.heap.count_at(ref[1]) {
+      return (3, 0, after, "out of bounds array access")
+    }
+    store_elem(st, w, ref[1], i, v)
+    return exec_seq(m, after, limit)
+  }
+  if sub == 16 {
+    // array.fill x: the array, the index, the value, the count
+    const n = internal.value.mask32(pop()[1])
+    const v = pop()
+    const i = internal.value.mask32(pop()[1])
+    const ref = pop()
+    if ref[1] < 0 {
+      return (3, 0, after, "null array reference")
+    }
+    if i + n > internal.heap.count_at(ref[1]) {
+      return (3, 0, after, "out of bounds array access")
+    }
+    array_fill(st, w, ref[1], i, n, v)
+    return exec_seq(m, after, limit)
+  }
+  if sub == 17 {
+    // array.copy x1 x2: the destination, its index, the source, its
+    // index, the count
+    const x2 = internal.reader.u32(x[0])
+    const src_a = array_at(m, x2[1])
+    const end_after = x2[0].pos
+    const n = internal.value.mask32(pop()[1])
+    const s = internal.value.mask32(pop()[1])
+    const src = pop()
+    const d = internal.value.mask32(pop()[1])
+    const dst = pop()
+    if dst[1] < 0 || src[1] < 0 {
+      return (3, 0, end_after, "null array reference")
+    }
+    if d + n > internal.heap.count_at(dst[1]) || s + n > internal.heap.count_at(src[1]) {
+      return (3, 0, end_after, "out of bounds array access")
+    }
+    array_copy(src_a[1], w, dst[1], d, src[1], s, n)
+    return exec_seq(m, end_after, limit)
+  }
+  return array_init_segment(m, sub == 18, st, w, x[0], limit)
+}
+
+// An array of `n` elements, every one `v`, its reference pushed.
+def array_filled(m Module, c Int64, st Int64, w Int64, n Int64, v (Int64, Int64), r internal.reader.Reader, limit Int64) (Int64, Int64, Int64, String) {
+  const a = array_alloc(c, w, n)
+  if !a[0] {
+    return (3, 0, r.pos, "out of memory")
+  }
+  // A slot carries its kind even at zero bits, so only a packed
+  // element may lean on the zeroed payload.
+  if !internal.types.is_packed(st) || v[1] != 0 {
+    array_fill(st, w, a[1], 0, n, v)
+  }
+  push(mkv(106, a[1]))
+  return exec_seq(m, r.pos, limit)
+}
+
+// The elements `i` .. i+n of the array at `addr`, each set to `v`.
+def array_fill(st Int64, w Int64, addr Int64, i Int64, n Int64, v (Int64, Int64)) Int64 {
+  var k = 0
+  while k < n {
+    store_elem(st, w, addr, i + k, v)
+    k = k + 1
+  }
+  return 0
+}
+
+// n elements from `src + s` to `dst + d`, the source's storage `st`.
+// The two may be one array: a copy towards its top walks from the
+// end, so the source stays intact as it goes.
+def array_copy(st Int64, w Int64, dst Int64, d Int64, src Int64, s Int64, n Int64) Int64 {
+  if dst == src && d > s {
+    var k = n - 1
+    while k >= 0 {
+      store_elem(st, w, dst, d + k, load_elem(st, w, src, s + k, false))
+      k = k - 1
+    }
+    return 0
+  }
+  var k = 0
+  while k < n {
+    store_elem(st, w, dst, d + k, load_elem(st, w, src, s + k, false))
+    k = k + 1
+  }
+  return 0
+}
+
+// array.new_data x y / array.new_elem x y: `n` elements from the
+// segment's offset `s`, the array's reference pushed.
+def array_from_segment(m Module, from_data Bool, c Int64, st Int64, w Int64, r internal.reader.Reader, limit Int64) (Int64, Int64, Int64, String) {
+  const y = internal.reader.u32(r)
+  const after = y[0].pos
+  const n = internal.value.mask32(pop()[1])
+  const s = internal.value.mask32(pop()[1])
+  if from_data {
+    const data = datalist[y[1]]
+    if s * w + n * w > data.length() {
+      return (3, 0, after, "out of bounds memory access")
+    }
+    const a = array_alloc(c, w, n)
+    if !a[0] {
+      return (3, 0, after, "out of memory")
+    }
+    internal.heap.copy_in(a[1], 16, data, s * w, n * w)
+    push(mkv(106, a[1]))
+    return exec_seq(m, after, limit)
+  }
+  const elems = elemlist[y[1]]
+  if s + n > elems.length() {
+    return (3, 0, after, "out of bounds table access")
+  }
+  const a = array_alloc(c, w, n)
+  if !a[0] {
+    return (3, 0, after, "out of memory")
+  }
+  var k = 0
+  while k < n {
+    store_elem(st, w, a[1], k, elems[s + k])
+    k = k + 1
+  }
+  push(mkv(106, a[1]))
+  return exec_seq(m, after, limit)
+}
+
+// array.init_data x y / array.init_elem x y: `n` elements from the
+// segment's offset `s`, written from index `d` of the array.
+def array_init_segment(m Module, from_data Bool, st Int64, w Int64, r internal.reader.Reader, limit Int64) (Int64, Int64, Int64, String) {
+  const y = internal.reader.u32(r)
+  const after = y[0].pos
+  const n = internal.value.mask32(pop()[1])
+  const s = internal.value.mask32(pop()[1])
+  const d = internal.value.mask32(pop()[1])
+  const ref = pop()
+  if ref[1] < 0 {
+    return (3, 0, after, "null array reference")
+  }
+  if d + n > internal.heap.count_at(ref[1]) {
+    return (3, 0, after, "out of bounds array access")
+  }
+  if from_data {
+    const data = datalist[y[1]]
+    if s * w + n * w > data.length() {
+      return (3, 0, after, "out of bounds memory access")
+    }
+    internal.heap.copy_in(ref[1], 16 + d * w, data, s * w, n * w)
+    return exec_seq(m, after, limit)
+  }
+  const elems = elemlist[y[1]]
+  if s + n > elems.length() {
+    return (3, 0, after, "out of bounds table access")
+  }
+  var k = 0
+  while k < n {
+    store_elem(st, w, ref[1], d + k, elems[s + k])
+    k = k + 1
+  }
+  return exec_seq(m, after, limit)
+}
+
+// ---- tests, casts ----
+
+// ref.test and ref.cast, each in a non-null form (0x14, 0x16) and a
+// nullable one (0x15, 0x17); the heap type immediate names the target.
+def run_ref_test(m Module, sub Int64, r internal.reader.Reader, limit Int64) (Int64, Int64, Int64, String) {
+  const h = internal.types.heap_at(m.data, r.pos, limit)
+  const v = pop()
+  const hit = value_matches(v, heap_closed(m, h[1]), sub == 21 || sub == 23)
+  if sub <= 21 {
+    push(mkv(127, bool_bit(hit)))
+    return exec_seq(m, h[2], limit)
+  }
+  if !hit {
+    return (3, 0, h[2], "cast failure")
+  }
+  push(v)
+  return exec_seq(m, h[2], limit)
+}
+
+// Whether a reference is of heap type `th`: a null is of every
+// nullable type of its hierarchy; an object or a function is of its
+// own canonical type and of what sits above it; a host's reference,
+// of nothing more specific than any.
+def value_matches(v (Int64, Int64), th Int64, nullable Bool) Bool {
+  if v[1] < 0 {
+    return nullable
+  }
+  const dh = dyn_heap(v)
+  if dh < 0 {
+    return th == 110
+  }
+  return internal.types.hsub(dh, th)
+}
+
+// The closed heap type a reference carries: an object's or a
+// function's own, the abstract byte for the rest, and -1 for a host's
+// reference, which says nothing about a type.
+def dyn_heap(v (Int64, Int64)) Int64 {
+  if v[0] == 107 || v[0] == 106 {
+    return 128 + internal.heap.type_at(v[1])
+  }
+  if v[0] == 112 {
+    return 128 + func_canon(pack_handle(v[1]), pack_index(v[1]))
+  }
+  if v[0] == 111 {
+    return -1
+  }
+  return v[0]
+}
+
+// br_on_cast / br_on_cast_fail: a flags byte (bit 0 makes rt1
+// nullable, bit 1 rt2), the label, then the two heap types. A value
+// of rt2 branches under the cast and falls through under its fail;
+// either way it stays on the stack, as the label's operand or the
+// stack's top.
+def run_br_on_cast(m Module, on_cast Bool, r internal.reader.Reader, limit Int64) (Int64, Int64, Int64, String) {
+  const z = internal.reader.u8(r)
+  const l = internal.reader.u32(z[0])
+  const h1 = internal.types.heap_at(m.data, l[0].pos, limit)
+  const h2 = internal.types.heap_at(m.data, h1[2], limit)
+  const v = pop()
+  push(v)
+  if value_matches(v, heap_closed(m, h2[1]), z[1] / 2 == 1) == on_cast {
+    return (1, l[1], h2[2], "")
+  }
+  return exec_seq(m, h2[2], limit)
+}
+
 // ---- the package entry: call an export ----
 
 def find_export(m Module, name String, i Int64) Int64 {
@@ -2056,39 +3026,41 @@ def call(handle Int64, name String, args Array[(Int64, Int64)]) (Bool, Array[(In
   // through this surface while an outer call's frame is live, so the
   // inner call builds its frame at the caller's sp (nothing resets to
   // zero) and every global the walker reads comes back after —
-  // call_other's discipline, the operand stack included.
+  // run_call's discipline, the operand stack included. The store goes
+  // the record's way: an instance re-entered keeps the store it is
+  // running on — a copy from before the call would undo what the call
+  // dropped or grew — and one entered fresh loads its record.
   ensure_arena()
   const save_sp = sp
   const save_inst = cur_inst
-  const save_mems = mems
-  const save_tables = tables
-  const save_globals = globals_store
-  const save_data = datalist
-  const save_elem = elemlist
-  cur_inst = handle
-  mems = inst.mems
-  tables = inst.tables
-  globals_store = inst.globals
-  datalist = inst.datalist
-  elemlist = inst.elemlist
-  push_args(args, 0, args.length())
-  const r = call_func(m, fidx)
-  instances = inst_replace(instances, handle, Instance.new(inst.module, mems, tables, globals_store, inst.targets, inst.start, datalist, elemlist))
+  switch_inst(handle)
+  push_args(handle, args, 0, args.length())
+  const r = call_func(handle, fidx)
   if !r[0] {
-    hand_back(save_sp, save_inst, save_mems, save_tables, save_globals, save_data, save_elem)
+    hand_back(save_sp, save_inst)
     return (false, [], r[1])
   }
   const out = collect_results(sp - ft.results.length(), ft.results.length(), [])
-  hand_back(save_sp, save_inst, save_mems, save_tables, save_globals, save_data, save_elem)
+  hand_back(save_sp, save_inst)
   return (true, out, "")
 }
 
-def push_args(args Array[(Int64, Int64)], i Int64, n Int64) Int64 {
+def push_args(handle Int64, args Array[(Int64, Int64)], i Int64, n Int64) Int64 {
   if i == n {
     return 0
   }
-  push(args[i])
-  return push_args(args, i + 1, n)
+  push(arg_value(handle, args[i]))
+  return push_args(handle, args, i + 1, n)
+}
+
+// A funcref argument names a function of the instance about to run —
+// the index alone, the way a run list spells it — and is packed here
+// for the machine, whose funcrefs carry the owning instance.
+def arg_value(handle Int64, v (Int64, Int64)) (Int64, Int64) {
+  if v[0] == 112 && v[1] >= 0 && v[1] < 4294967296 {
+    return mkv(112, pack_func(handle, v[1]))
+  }
+  return v
 }
 
 // ============================================================================
@@ -2097,8 +3069,9 @@ def push_args(args Array[(Int64, Int64)], i Int64, n Int64) Int64 {
 
 // A live module: its code plus the store (memories, tables, globals)
 // and the resolved targets of its imported functions. `targets[i]` is
-// (kind, handle, index): kind 0 = a function of instance `handle`,
-// kind 1 = a host function (T22.9).
+// (kind, handle, index): kind 0 = a function of instance `handle`;
+// kinds 1 to 4 are the built-in hosts' own ids or slots — spectest
+// (T22.9), the explicit host table (T75), wasi (T77), emo (T107.5).
 class Instance {
   def init(module Module, mems Array[(Box[Bytes], Int64, Bool)], tables Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)], globals Array[(Box[(Int64, Int64)], Bool)], targets Array[(Int64, Int64, Int64)], start Int64, datalist Array[Bytes], elemlist Array[Array[(Int64, Int64)]]) {
     self.module = module
@@ -2113,7 +3086,9 @@ class Instance {
 }
 
 
-// Forget every loaded module, instance, and registration (a fresh run).
+// Forget every loaded module, instance, and registration (a fresh
+// run). The GC heap goes with the instances: nothing they allocated
+// is reachable once they are gone.
 def reset_all() Int64 {
   loaded = []
   instances = []
@@ -2123,6 +3098,8 @@ def reset_all() Int64 {
   pending_hosts = []
   wasi_args = []
   internal.wasi.clear_wasi_files()
+  internal.emo_host.reset()
+  internal.heap.reset()
   spectest_table = internal.store.tbl_new(10, 20, true, 112, (112, -1))
   spectest_memory = internal.store.mem_new(1, 2, true)
   return 0
@@ -2177,44 +3154,23 @@ def pack_index(bits Int64) Int64 {
 
 // ---- constant expressions ----
 
-// (ok, value, position after the `end`, message).
-def eval_const(m Module, h Int64, pos Int64, limit Int64, globals Array[(Box[(Int64, Int64)], Bool)]) (Bool, (Int64, Int64), Int64, String) {
-  if pos >= limit {
-    return (false, (127, 0), pos, "constant expression required")
+// A constant expression of the module, from `start` up to (not
+// including) its `end`, run on the machine like any other code: a
+// numeric constant, `ref.null`, `ref.func`, an imported `global.get`,
+// the extended-const arithmetic, and — with the garbage collection —
+// `struct.new`, the array constructors, and `ref.i31` all go through
+// the same instructions the bodies use. The instance's state is
+// switched in by the caller; the expression's one value is the
+// answer. (ok, value, message)
+def eval_expr(m Module, start Int64, end Int64) (Bool, (Int64, Int64), String) {
+  const save_sp = sp
+  const r = exec_seq(m, start, end)
+  const v = pop()
+  sp = save_sp
+  if r[0] == 3 {
+    return (false, v, r[3])
   }
-  const op = m.data.get(pos)
-  if op == 65 {
-    const x = internal.reader.s32(internal.reader.new(m.data, pos + 1, limit))
-    return (true, (127, internal.value.mask32(x[1])), x[0].pos, "")
-  }
-  if op == 66 {
-    const x = internal.reader.s64(internal.reader.new(m.data, pos + 1, limit))
-    return (true, (126, x[1]), x[0].pos, "")
-  }
-  if op == 67 {
-    const x = internal.reader.take(internal.reader.new(m.data, pos + 1, limit), 4)
-    return (true, (125, internal.store.le_load(x[1], 0, 4)), x[0].pos, "")
-  }
-  if op == 68 {
-    const x = internal.reader.take(internal.reader.new(m.data, pos + 1, limit), 8)
-    return (true, (124, internal.store.le_load(x[1], 0, 8)), x[0].pos, "")
-  }
-  if op == 208 {
-    const t = m.data.get(pos + 1)
-    return (true, (t, -1), pos + 2, "")
-  }
-  if op == 210 {
-    const x = internal.reader.u32(internal.reader.new(m.data, pos + 1, limit))
-    return (true, (112, pack_func(h, x[1])), x[0].pos, "")
-  }
-  if op == 35 {
-    const x = internal.reader.u32(internal.reader.new(m.data, pos + 1, limit))
-    if x[1] >= globals.length() {
-      return (false, (127, 0), pos, "unknown global")
-    }
-    return (true, internal.store.global_get(globals[x[1]]), x[0].pos, "")
-  }
-  return (false, (127, 0), pos, "constant expression required")
+  return (true, v, "")
 }
 
 // ---- imports ----
@@ -2268,6 +3224,9 @@ def resolve_imports(m Module, i Int64, imems Array[(Box[Bytes], Int64, Bool)], i
   if imp.module == "spectest" {
     return resolve_host(m, i, imems, itables, iglobals, targets)
   }
+  if imp.module == "emo" {
+    return resolve_emo(m, i, imems, itables, iglobals, targets)
+  }
   const h = find_reg(imp.module, 0)
   if h < 0 {
     return (false, "unknown import `" + imp.module + "`", imems, itables, iglobals, targets)
@@ -2288,6 +3247,8 @@ def resolve_imports(m Module, i Int64, imems Array[(Box[Bytes], Int64, Bool)], i
     return resolve_imports(m, i + 1, imems, itables, iglobals, targets.append(tgt(0, h, ex.idx)))
   }
   if imp.kind == 1 {
+    // a table's element type matches only itself: either side may
+    // read and write it
     const tt = src.tables[ex.idx]
     if tt[3] != imp.reftype || !limits_ok(imp.min, imp.max, imp.has_max, internal.store.tbl_size(tt), tt[1], tt[2]) {
       return (false, "incompatible import type", imems, itables, iglobals, targets)
@@ -2302,8 +3263,7 @@ def resolve_imports(m Module, i Int64, imems Array[(Box[Bytes], Int64, Bool)], i
     return resolve_imports(m, i + 1, imems.append(mm), itables, iglobals, targets)
   }
   const gg = src.globals[ex.idx]
-  const gk = internal.store.global_get(gg)
-  if gg[1] != imp.mut || gk[0] != imp.reftype {
+  if gg[1] != imp.mut || !global_type_ok(src.module, ex.idx, imp.reftype) {
     return (false, "incompatible import type", imems, itables, iglobals, targets)
   }
   return resolve_imports(m, i + 1, imems, itables, iglobals.append(gg), targets)
@@ -2356,27 +3316,41 @@ def limits_ok(imp_min Int64, imp_max Int64, imp_has_max Bool, act_min Int64, act
   return act_has_max && act_max <= imp_max
 }
 
+// A function import takes the exported function's type below its own,
+// by canonical type: the same type, or one declared below it.
 def func_types_match(ma Module, fa_idx Int64, mb Module, ti Int64) Bool {
   const a = func_type_idx(ma, fa_idx)
   if a < 0 {
     return false
   }
-  const fa = ma.types[a]
-  const fb = mb.types[ti]
-  return types_eq(fa.params, fb.params, 0) && types_eq(fa.results, fb.results, 0)
+  return internal.types.hsub(128 + ma.tc.canon[a], 128 + mb.tc.canon[ti])
 }
 
-def init_globals(m Module, h Int64, i Int64, acc Array[(Box[(Int64, Int64)], Bool)]) (Bool, String, Array[(Box[(Int64, Int64)], Bool)]) {
+// A global import takes the actual global's type below its own — the
+// very same type when both are mutable, since either side may write.
+// The actual's type is the exporter's declaration; the value it holds
+// at the moment says less.
+def global_type_ok(src Module, idx Int64, expected Int64) Bool {
+  const actual = src.globals[idx].code
+  if src.globals[idx].mut {
+    return actual == expected
+  }
+  return internal.types.vsub(actual, expected)
+}
+
+def init_globals(m Module, i Int64, acc Array[(Box[(Int64, Int64)], Bool)]) (Bool, String, Array[(Box[(Int64, Int64)], Bool)]) {
   if i >= m.globals.length() {
     return (true, "", acc)
   }
   const gd = m.globals[i]
-  const v = eval_const(m, h, gd.init_start, gd.init_end, acc)
+  // An initializer reads the globals that precede it.
+  globals_store = acc
+  const v = eval_expr(m, gd.init_start, gd.init_end)
   if !v[0] {
-    return (false, v[3], acc)
+    return (false, v[2], acc)
   }
   const g = (Box.new(v[1]), gd.mut)
-  return init_globals(m, h, i + 1, acc.append(g))
+  return init_globals(m, i + 1, acc.append(g))
 }
 
 def init_mems(m Module, i Int64, acc Array[(Box[Bytes], Int64, Bool)]) Array[(Box[Bytes], Int64, Bool)] {
@@ -2387,68 +3361,92 @@ def init_mems(m Module, i Int64, acc Array[(Box[Bytes], Int64, Bool)]) Array[(Bo
   return init_mems(m, i + 1, acc.append(internal.store.mem_new(md.min, md.max, md.has_max)))
 }
 
+// The module's tables, each filled with the null of its type.
 def init_tables(m Module, i Int64, acc Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)]) Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)] {
   if i >= m.tables.length() {
     return acc
   }
   const td = m.tables[i]
-  return init_tables(m, i + 1, acc.append(internal.store.tbl_new(td.min, td.max, td.has_max, td.reftype, (112, -1))))
+  return init_tables(m, i + 1, acc.append(internal.store.tbl_new(td.min, td.max, td.has_max, td.reftype, null_value(td.reftype))))
 }
 
 // ---- segments ----
 
-def elem_values(h Int64, items Array[Int64], i Int64, acc Array[(Int64, Int64)]) Array[(Int64, Int64)] {
-  if i >= items.length() {
-    return acc
+// The values of an element segment: a function index is a reference to
+// this instance's function; an expression is run for its one value.
+// (ok, values, message)
+def elem_values(m Module, ed ElemDef, i Int64, acc Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
+  if i >= ed.items.length() {
+    return (true, acc, "")
   }
-  if items[i] < 0 {
-    return elem_values(h, items, i + 1, acc.append(mkv(112, -1)))
+  if ed.flag >= 4 {
+    const v = eval_expr(m, ed.items[i], ed.items[i + 1])
+    if !v[0] {
+      return (false, acc, v[2])
+    }
+    return elem_values(m, ed, i + 2, acc.append(v[1]))
   }
-  return elem_values(h, items, i + 1, acc.append(mkv(112, pack_func(h, items[i]))))
+  return elem_values(m, ed, i + 1, acc.append(mkv(112, pack_func(cur_inst, ed.items[i]))))
 }
 
-def layout_elems(m Module, h Int64, i Int64, tables Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)], globals Array[(Box[(Int64, Int64)], Bool)], elemlist Array[Array[(Int64, Int64)]]) (Bool, String, Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)], Array[Array[(Int64, Int64)]]) {
+// The element segments, in order, on the machine's store views: an
+// active one initializes its table, a passive one is kept for the
+// table and array instructions, and a declarative one is dropped — its
+// expressions exist for the validator alone.
+def layout_elems(m Module, i Int64) (Bool, String) {
   if i >= m.elems.length() {
-    return (true, "", tables, elemlist)
+    return (true, "")
   }
   const ed = m.elems[i]
-  const vals = elem_values(h, ed.items, 0, [])
   if ed.flag == 3 || ed.flag == 7 {
-    return layout_elems(m, h, i + 1, tables, globals, elemlist.append([]))
+    elemlist = elemlist.append([])
+    return layout_elems(m, i + 1)
+  }
+  const vals = elem_values(m, ed, 0, [])
+  if !vals[0] {
+    return (false, vals[2])
   }
   if ed.flag == 1 || ed.flag == 5 {
-    return layout_elems(m, h, i + 1, tables, globals, elemlist.append(vals))
+    elemlist = elemlist.append(vals[1])
+    return layout_elems(m, i + 1)
   }
-  const off = eval_const(m, h, ed.offset_start, ed.offset_end, globals)
+  const off = eval_expr(m, ed.offset_start, ed.offset_end)
   if !off[0] {
-    return (false, off[3], tables, elemlist)
+    return (false, off[2])
   }
   const at = internal.value.mask32(off[1][1])
-  const r = internal.store.tbl_init(tables[ed.table_idx], at, vals, 0, vals.length())
+  const r = internal.store.tbl_init(tables[ed.table_idx], at, vals[1], 0, vals[1].length())
   if !r[0] {
-    return (false, r[2], tables, elemlist)
+    return (false, r[2])
   }
-  return layout_elems(m, h, i + 1, table_replace(tables, ed.table_idx, r[1]), globals, elemlist.append([]))
+  tables = table_replace(tables, ed.table_idx, r[1])
+  elemlist = elemlist.append([])
+  return layout_elems(m, i + 1)
 }
 
-def layout_datas(m Module, h Int64, i Int64, mems Array[(Box[Bytes], Int64, Bool)], globals Array[(Box[(Int64, Int64)], Bool)], datalist Array[Bytes]) (Bool, String, Array[(Box[Bytes], Int64, Bool)], Array[Bytes]) {
+// The data segments: an active one is copied into its memory at its
+// offset and dropped, a passive one is kept for memory.init and the
+// array instructions.
+def layout_datas(m Module, i Int64) (Bool, String) {
   if i >= m.datas.length() {
-    return (true, "", mems, datalist)
+    return (true, "")
   }
   const dd = m.datas[i]
   if dd.flag == 1 {
-    return layout_datas(m, h, i + 1, mems, globals, datalist.append(dd.bytes))
+    datalist = datalist.append(dd.bytes)
+    return layout_datas(m, i + 1)
   }
-  const off = eval_const(m, h, dd.offset_start, dd.offset_end, globals)
+  const off = eval_expr(m, dd.offset_start, dd.offset_end)
   if !off[0] {
-    return (false, off[3], mems, datalist)
+    return (false, off[2])
   }
   const at = internal.value.mask32(off[1][1])
   const ok = mem_write(mems[dd.mem_idx], at, dd.bytes)
   if !ok {
-    return (false, "out of bounds memory access", mems, datalist)
+    return (false, "out of bounds memory access")
   }
-  return layout_datas(m, h, i + 1, mems, globals, datalist.append(Bytes.new(0)))
+  datalist = datalist.append(Bytes.new(0))
+  return layout_datas(m, i + 1)
 }
 
 def mem_write(mem (Box[Bytes], Int64, Bool), at Int64, bytes Bytes) Bool {
@@ -2461,46 +3459,21 @@ def mem_write(mem (Box[Bytes], Int64, Bool), at Int64, bytes Bytes) Bool {
 
 // ---- instantiate ----
 
-// The instance's store, switched in around a cross-instance call.
-// Hand the machine back to whoever was interrupted: the operand top
-// and the six store views the walker reads, saved before the call and
-// returned after it — the shape `call_other` spells by hand, lifted
-// here because the surface's `call` and the start run save the same
-// eight words (the re-entrancy rung).
-def hand_back(sp_at Int64, inst_at Int64, mems_at Array[(Box[Bytes], Int64, Bool)], tables_at Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)], globals_at Array[(Box[(Int64, Int64)], Bool)], data_at Array[Bytes], elems_at Array[Array[(Int64, Int64)]]) Int64 {
+// Hand the machine back to whoever entered the surface — the caller
+// of a `call` or of an instantiation: its operand top, and its instance
+// current again. The instance just left is written to its record on
+// the way and the caller's is loaded from its own; no copy of the
+// views is kept from before, which would undo what the run dropped or
+// grew. No instance current at the entry, none after it.
+def hand_back(sp_at Int64, inst_at Int64) Int64 {
   sp = sp_at
-  cur_inst = inst_at
-  mems = mems_at
-  tables = tables_at
-  globals_store = globals_at
-  datalist = data_at
-  elemlist = elems_at
+  if inst_at >= 0 {
+    switch_inst(inst_at)
+    return 0
+  }
+  write_back(cur_inst)
+  cur_inst = -1
   return 0
-}
-
-def call_other(h Int64, fidx Int64) (Bool, String) {
-  const save_mems = mems
-  const save_tables = tables
-  const save_globals = globals_store
-  const save_inst = cur_inst
-  const save_data = datalist
-  const save_elem = elemlist
-  const st = instances[h]
-  mems = st.mems
-  tables = st.tables
-  globals_store = st.globals
-  datalist = st.datalist
-  elemlist = st.elemlist
-  cur_inst = h
-  const r = call_func(st.module, fidx)
-  instances = inst_replace(instances, h, Instance.new(st.module, mems, tables, globals_store, st.targets, st.start, datalist, elemlist))
-  mems = save_mems
-  tables = save_tables
-  globals_store = save_globals
-  datalist = save_data
-  elemlist = save_elem
-  cur_inst = save_inst
-  return r
 }
 
 def instantiate(handle Int64) (Bool, String, Int64) {
@@ -2522,57 +3495,66 @@ def instantiate_with(handle Int64, hosts Array[(String, String, Block)]) (Bool, 
     return (false, unused, -1)
   }
   pending_hosts = hosts
-  const h = instances.length()
   const r = resolve_imports(m, 0, [], [], [], [])
   pending_hosts = []
   if !r[0] {
     return (false, r[1], -1)
   }
-  const g = init_globals(m, h, 0, r[4])
-  if !g[0] {
-    return (false, g[1], -1)
-  }
-  const mems0 = init_mems(m, 0, r[2])
-  const tables0 = init_tables(m, 0, r[3])
-  const inst = Instance.new(m, mems0, tables0, g[2], r[5], m.start, [], [])
-  instances = instances.append(inst)
-  const e = layout_elems(m, h, 0, tables0, g[2], [])
-  if !e[0] {
-    return (false, e[1], -1)
-  }
-  const d = layout_datas(m, h, 0, mems0, g[2], [])
-  if !d[0] {
-    return (false, d[1], -1)
-  }
-  instances = inst_replace(instances, h, Instance.new(m, mems0, e[2], g[2], r[5], m.start, d[3], e[3]))
-  // The start run takes the machine the same way a `call` does: the
-  // state the walker reads rides out, and a host closure the start
-  // function calls may re-enter through the surface. (The old reset
-  // cleared `datalist`/`elemlist` here, so a start function's bulk
-  // memory ops walked empty lists — the store views now stay set.)
+  // The initialization runs on the machine — the constant expressions
+  // are code — and so does the start function; both take it the way a
+  // `call` does (the re-entrancy rung: a host closure the start
+  // function calls may re-enter through the surface). The caller's
+  // state rides out and is handed back at every exit. (The store
+  // views stay set for the start run as well: the old reset cleared
+  // `datalist`/`elemlist` there, so a start function's bulk memory ops
+  // walked empty lists.)
+  ensure_arena()
   const save_sp = sp
   const save_inst = cur_inst
-  const save_mems = mems
-  const save_tables = tables
-  const save_globals = globals_store
-  const save_data = datalist
-  const save_elem = elemlist
-  datalist = d[3]
-  elemlist = e[3]
+  const h = instances.length()
+  // The caller's store goes to its record before the new instance's
+  // takes the views
+  write_back(cur_inst)
+  cur_inst = h
+  mems = r[2]
+  tables = r[3]
+  globals_store = r[4]
+  datalist = []
+  elemlist = []
+  // The instance's record exists from here and stays through every
+  // failure: an active segment may already have written this
+  // instance's functions into an imported table, and a start function
+  // may have handed out its references — either stays callable.
+  instances = instances.append(Instance.new(m, mems, tables, globals_store, r[5], m.start, datalist, elemlist))
+  const g = init_globals(m, 0, globals_store)
+  if !g[0] {
+    hand_back(save_sp, save_inst)
+    return (false, g[1], -1)
+  }
+  globals_store = g[2]
+  mems = init_mems(m, 0, mems)
+  tables = init_tables(m, 0, tables)
+  const e = layout_elems(m, 0)
+  if !e[0] {
+    hand_back(save_sp, save_inst)
+    return (false, e[1], -1)
+  }
+  const d = layout_datas(m, 0)
+  if !d[0] {
+    hand_back(save_sp, save_inst)
+    return (false, d[1], -1)
+  }
+  // The record carries the initialized store from here: the start
+  // function may hand control to a host closure that reads it.
+  write_back(h)
   if m.start >= 0 {
-    ensure_arena()
-    cur_inst = h
-    mems = mems0
-    tables = e[2]
-    globals_store = g[2]
-    const sr = call_func(m, m.start)
-    instances = inst_replace(instances, h, Instance.new(m, mems, tables, globals_store, r[5], m.start, d[3], e[3]))
+    const sr = call_func(h, m.start)
     if !sr[0] {
-      hand_back(save_sp, save_inst, save_mems, save_tables, save_globals, save_data, save_elem)
+      hand_back(save_sp, save_inst)
       return (false, sr[1], -1)
     }
   }
-  hand_back(save_sp, save_inst, save_mems, save_tables, save_globals, save_data, save_elem)
+  hand_back(save_sp, save_inst)
   return (true, "", h)
 }
 
@@ -2632,7 +3614,7 @@ def resolve_host(m Module, i Int64, imems Array[(Box[Bytes], Int64, Bool)], itab
     if imp.field != "table" {
       return (false, "unknown import `" + imp.field + "`", imems, itables, iglobals, targets)
     }
-    if spectest_table[3] != imp.reftype || !limits_ok(imp.min, imp.max, imp.has_max, internal.store.tbl_size(spectest_table), spectest_table[1], spectest_table[2]) {
+    if !internal.types.vsub(112, imp.reftype) || !limits_ok(imp.min, imp.max, imp.has_max, internal.store.tbl_size(spectest_table), spectest_table[1], spectest_table[2]) {
       return (false, "incompatible import type", imems, itables, iglobals, targets)
     }
     return resolve_imports(m, i + 1, imems, itables.append(spectest_table), iglobals, targets)
@@ -2655,6 +3637,25 @@ def resolve_host(m Module, i Int64, imems Array[(Box[Bytes], Int64, Bool)], itab
   }
   const gv = (Box.new(hg[1]), false)
   return resolve_imports(m, i + 1, imems, itables, iglobals.append(gv), targets)
+}
+
+// An `emo` import (T107.5): the compiler's own doors, a built-in host
+// of the package. The import is a function of exactly the signature
+// the compiler declares for the door, or it does not match.
+def resolve_emo(m Module, i Int64, imems Array[(Box[Bytes], Int64, Bool)], itables Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)], iglobals Array[(Box[(Int64, Int64)], Bool)], targets Array[(Int64, Int64, Int64)]) (Bool, String, Array[(Box[Bytes], Int64, Bool)], Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)], Array[(Box[(Int64, Int64)], Bool)], Array[(Int64, Int64, Int64)]) {
+  const imp = m.imports[i]
+  if imp.kind != 0 {
+    return (false, "incompatible import type", imems, itables, iglobals, targets)
+  }
+  const id = internal.emo_host.func_id(imp.field)
+  if id < 0 {
+    return (false, "unknown import `" + imp.field + "`", imems, itables, iglobals, targets)
+  }
+  const ft = m.types[imp.type_idx]
+  if !internal.emo_host.type_ok(id, ft.params, ft.results) {
+    return (false, "incompatible import type", imems, itables, iglobals, targets)
+  }
+  return resolve_imports(m, i + 1, imems, itables, iglobals, targets.append(tgt(4, id, 0)))
 }
 
 // Pop the arguments, print them the way the reference host does
@@ -2688,6 +3689,33 @@ def call_wasi(m Module, fidx Int64, id Int64) (Bool, String) {
     push(internal.value.i32(r[0]))
   }
   return (true, "")
+}
+
+// The emo dispatch (T107.5): the arguments pop, memory 0 rides to the
+// host, and every result of the door's signature comes back — the two
+// a syscall answers included. A refusal rides the trap channel.
+def call_emo(m Module, fidx Int64, id Int64) (Bool, String) {
+  const ft = m.types[func_type_idx(m, fidx)]
+  const nparams = ft.params.length()
+  const args = collect_results(sp - nparams, nparams, [])
+  sp = sp - nparams
+  var mem = internal.store.mem_new(1, 0, true)
+  if mems.length() > 0 {
+    mem = mems[0]
+  }
+  const r = internal.emo_host.dispatch(id, args, mem)
+  if !r[0] {
+    return (false, r[2])
+  }
+  return push_results(r[1], 0)
+}
+
+def push_results(vs Array[(Int64, Int64)], i Int64) (Bool, String) {
+  if i == vs.length() {
+    return (true, "")
+  }
+  push(vs[i])
+  return push_results(vs, i + 1)
 }
 
 // The instance state's wasi side: the argv `args_sizes_get` and

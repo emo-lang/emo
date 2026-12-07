@@ -1,0 +1,52 @@
+tidy
+hello from the guest
+say
+0.0
+-0.0
+1.5
+1e+16
+123456789.0
+0.1
+2.5
+1000000.0
+1e-05
+floats
+file: cannot read /nonexistent/emo-host/x: No such file or directory
+missing 1
+fetch_nothing fetch without a pending answer
+rounded by the host
+files 19
+note.txt
+listing 8
+round
+cut fetch without a pending answer
+shorte
+r text
+shorter text!
+stdio
+os: read: Bad file descriptor
+os: close: Bad file descriptor
+os: write: Bad file descriptor
+fds 3
+os: mkdir .emo-deps-cache/emo-host/sub: File exists
+moved.txt
+sub
+os: rmdir .emo-deps-cache/emo-host/sub: No such file or directory
+dirs 0
+cwd 1
+rand 1600
+clocks 1
+tail call to the host
+tail
+two 0 1
+tidy
+oob out of bounds memory access
+boom emo-wasm: proc_exit(1)
+unknown unknown import `nope`
+mistyped incompatible import type
+global incompatible import type
+single incompatible import type
+override 0 0
+say
+go 1
+failed 0
