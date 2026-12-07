@@ -321,6 +321,32 @@
  (action
   (diff fac-fixture.expected.txt fac-fixture.actual)))
 
+; The call-stack fixture: the call stack is the machine's own, so a
+; deep recursion runs where the interpreter's own recursion faulted.
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  depth-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   depth-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run depth-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps depth-fixture.actual depth-fixture.expected.txt)
+ (action
+  (diff depth-fixture.expected.txt depth-fixture.actual)))
+
 ; The linking fixture (T22.8).
 
 (rule

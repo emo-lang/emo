@@ -695,10 +695,15 @@ def describe(handle Int64) String {
 // The operand stack and locals live in one shared byte arena of 16-byte
 // slots (bits at +0, kind at +8, little-endian). `sp` is the operand
 // top; each call claims a frame [base, ...) where the parameters and
-// declared locals sit below the operand stack. Execution threads the
-// instruction position and reports a signal — normal end, branch
-// (with the label depth), return, trap, or an `if`'s arm boundary —
-// which the enclosing structured handler either consumes or re-raises.
+// declared locals sit below the operand stack.
+//
+// The call stack is the machine's own, never the host's: a wasm frame
+// and an open construct are records in two more arenas (---- frames
+// ----), so neither a call stack nor a nesting of blocks costs a level
+// of the recursion the walker itself runs on. Execution threads the
+// instruction position and reports a signal — normal end, branch (with
+// the label depth), return, trap, a construct opened, a frame to
+// enter, a tail call — and the machine's one loop serves it.
 //
 // The store (memory/tables/globals) is module state, like the arena, so
 // the walker stays spelled with primitives.
@@ -738,12 +743,18 @@ var spectest_memory = internal.store.mem_new(1, 2, true)
 // still have to create; the rest is saved and handed back per call
 // (re-entrancy: a host closure may re-enter through the surface while
 // an outer call's frame is live, so nothing resets to zero — the
-// inner call builds at the caller's sp, call_other's discipline).
+// inner call builds at the caller's sp, run_call's discipline).
 def ensure_arena() Int64 {
   if arena.length() == 0 {
     arena = Bytes.new(4194304)
   }
   return 0
+}
+
+// Twice a buffer, zero-filled past what it held — grown the way memory
+// grows (store.emo), by concatenation rather than a per-byte copy.
+def grow_bytes(b Bytes) Bytes {
+  return (b.to_string() + Bytes.new(b.length()).to_string()).to_bytes()
 }
 
 def slot_bits_at(i Int64) Int64 {
@@ -764,7 +775,16 @@ def set_slot(i Int64, v (Int64, Int64)) Int64 {
   return 0
 }
 
+// A push past the arena's end doubles the arena first; `enter_frame`
+// keeps a frame's locals under the slot ceiling, so the doubling ends.
 def push(v (Int64, Int64)) Int64 {
+  if (sp + 1) * 16 > arena.length() {
+    if arena.length() == 0 {
+      arena = Bytes.new(4194304)
+    } else {
+      arena = grow_bytes(arena)
+    }
+  }
   set_slot(sp, v)
   sp = sp + 1
   return 0
@@ -921,84 +941,472 @@ def end_of(m Module, pos Int64, limit Int64) Int64 {
 }
 
 // ---- frames ----
+//
+// The call stack is the machine's own. A wasm frame and an open
+// construct are records in two byte arenas beside the operand arena —
+// never a level of the recursion the walker runs on — so a call stack
+// nests as deep as the ceilings below allow, and a call past them is a
+// trap like any other, where the host's stack used to fault.
+//
+//   frame (7 words)  instance, function, base, return position, return
+//                    limit, label base, tail
+//   label (5 words)  kind, start, base, nparams, nresults
+//
+// A frame's return position and limit say where the frame below
+// resumes once it has returned (-1: the frame is an activation's
+// bottom). Its label base is the label count at entry, so a return
+// drops every construct the frame opened. `tail` is set on the frame a
+// tail call into another instance pushes: the frame below it returns
+// as soon as it is back. A label's kind is loop (1) or block (0); where
+// a block ends is read from its bytes when a branch needs it, never at
+// entry — an arm that runs to its own end needs no scan.
 
-def call_func(m Module, fidx Int64) (Bool, String) {
-  if fidx < m.n_imp_funcs {
-    const t = instances[cur_inst].targets[fidx]
-    if t[0] == 1 {
-      return call_host(m, fidx, t[1])
-    }
-    if t[0] == 2 {
-      return call_host_user(m, fidx, t[1])
-    }
-    if t[0] == 3 {
-      return call_wasi(m, fidx, t[1])
-    }
-    if t[0] == 4 {
-      return call_emo(m, fidx, t[1])
-    }
-    return call_other(t[1], t[2])
-  }
-  const li = fidx - m.n_imp_funcs
-  if li < 0 || li >= m.funcs.length() {
-    return (false, "unknown function")
-  }
-  return run_frame(m, fidx)
+const frame_words = 7
+const label_words = 5
+
+// The most frames and labels one run may have open, and the operand
+// slots its frames may fill: a call past any of them is `call stack
+// exhausted`.
+const frame_limit = 262144
+const label_limit = 524288
+const slot_limit = 16777216
+
+var frames = Bytes.new(0)
+var nframes = 0
+var labels = Bytes.new(0)
+var nlabels = 0
+
+// What a walker signal carries beyond its tuple, read the moment the
+// signal is back: the shape of the construct signal 6 opens, whether
+// the call signal 7 starts is a tail call into another frame, and the
+// body range of a frame just entered.
+var lab_loop = 0
+var lab_nparams = 0
+var lab_nresults = 0
+var call_tail = 0
+var body_pos = 0
+var body_end = 0
+
+def frame_at(i Int64, w Int64) Int64 {
+  return internal.store.le_load(frames, (i * frame_words + w) * 8, 8)
 }
 
-// Run function `fidx` of this instance as one frame: its parameters
-// are on the stack top, its results come back in their place. The
-// body's tail calls do not nest a frame — the callee's parameters move
-// down to this frame's base and its body runs on here — so a loop
-// written as a tail call runs in constant stack, which is the point
-// of the instruction.
-def run_frame(m Module, fidx0 Int64) (Bool, String) {
-  const saved_base = frame_base
-  const first = m.funcs[fidx0 - m.n_imp_funcs]
-  const base = sp - m.types[first.type_idx].params.length()
-  frame_base = base
-  var fidx = fidx0
-  var r = (5, "", 0)
-  while r[0] == 5 {
-    r = frame_body(m, fidx)
-    fidx = r[2]
+def frame_put(i Int64, w Int64, v Int64) Int64 {
+  internal.store.le_store(frames, (i * frame_words + w) * 8, 8, v)
+  return 0
+}
+
+// A field of the top label.
+def label_at(w Int64) Int64 {
+  return internal.store.le_load(labels, ((nlabels - 1) * label_words + w) * 8, 8)
+}
+
+// Each arena starts at a thousand records and quadruples, to its ceiling.
+def grow_frames() Int64 {
+  const have = frames.length() / (frame_words * 8)
+  frames = (frames.to_string() + Bytes.new((frame_room(have) - have) * frame_words * 8).to_string()).to_bytes()
+  return 0
+}
+
+def grow_labels() Int64 {
+  const have = labels.length() / (label_words * 8)
+  labels = (labels.to_string() + Bytes.new((label_room(have) - have) * label_words * 8).to_string()).to_bytes()
+  return 0
+}
+
+def frame_room(have Int64) Int64 {
+  var want = have * 4
+  if want < 1024 {
+    want = 1024
   }
-  frame_base = saved_base
-  if r[0] == 3 {
+  if want > frame_limit {
+    want = frame_limit
+  }
+  return want
+}
+
+def label_room(have Int64) Int64 {
+  var want = have * 4
+  if want < 1024 {
+    want = 1024
+  }
+  if want > label_limit {
+    want = label_limit
+  }
+  return want
+}
+
+// A construct opens: its label goes on the stack over the operands it
+// took. (ok, message)
+def push_label(kind Int64, start Int64, nparams Int64, nresults Int64) (Bool, String) {
+  if nlabels >= label_limit {
+    return (false, "call stack exhausted")
+  }
+  if (nlabels + 1) * label_words * 8 > labels.length() {
+    grow_labels()
+  }
+  const at = nlabels * label_words * 8
+  internal.store.le_store(labels, at, 8, kind)
+  internal.store.le_store(labels, at + 8, 8, start)
+  internal.store.le_store(labels, at + 16, 8, sp - nparams)
+  internal.store.le_store(labels, at + 24, 8, nparams)
+  internal.store.le_store(labels, at + 32, 8, nresults)
+  nlabels = nlabels + 1
+  return (true, "")
+}
+
+// The store views are live only while an instance runs: leaving it
+// hands them back to its record, entering another loads that one's.
+// The instance already current keeps what it has, and no copy of the
+// views outlives a switch — a record is current whenever its instance
+// is not the one running, so a drop or a growth is never undone by a
+// copy from before it.
+def write_back(h Int64) Int64 {
+  if h < 0 || h >= instances.length() {
+    return 0
+  }
+  const st = instances[h]
+  instances = inst_replace(instances, h, Instance.new(st.module, mems, tables, globals_store, st.targets, st.start, datalist, elemlist))
+  return 0
+}
+
+def switch_inst(h Int64) Int64 {
+  if h == cur_inst {
+    return 0
+  }
+  write_back(cur_inst)
+  const st = instances[h]
+  mems = st.mems
+  tables = st.tables
+  globals_store = st.globals
+  datalist = st.datalist
+  elemlist = st.elemlist
+  cur_inst = h
+  return 0
+}
+
+// Who stands behind function `fidx` of instance `h`: an import's
+// target is followed until it is a host's own id (kinds 1 to 4) or a
+// function a module defines (kind 0). (kind, instance, function, id)
+def resolve_callee(h Int64, fidx Int64) (Int64, Int64, Int64, Int64) {
+  var hh = h
+  var ff = fidx
+  var kind = 0
+  var id = 0
+  var more = true
+  while more {
+    more = false
+    const mm = instances[hh].module
+    if ff < mm.n_imp_funcs {
+      const t = instances[hh].targets[ff]
+      if t[0] == 0 {
+        hh = as_int(t[1])
+        ff = as_int(t[2])
+        more = true
+      } else {
+        kind = as_int(t[0])
+        id = as_int(t[1])
+      }
+    }
+  }
+  return (kind, hh, ff, id)
+}
+
+// A host import — of instance `h`, function index `fidx` of its module,
+// the host's own id — runs here and now, under `h`'s store.
+def host_call(kind Int64, h Int64, fidx Int64, id Int64) (Bool, String) {
+  if h == cur_inst {
+    return host_call_here(instances[h].module, fidx, kind, id)
+  }
+  const save_inst = cur_inst
+  switch_inst(h)
+  const r = host_call_here(instances[h].module, fidx, kind, id)
+  switch_inst(save_inst)
+  return r
+}
+
+def host_call_here(m Module, fidx Int64, kind Int64, id Int64) (Bool, String) {
+  if kind == 1 {
+    return call_host(m, fidx, id)
+  }
+  if kind == 2 {
+    return call_host_user(m, fidx, id)
+  }
+  if kind == 3 {
+    return call_wasi(m, fidx, id)
+  }
+  return call_emo(m, fidx, id)
+}
+
+// Start a call from module `m`'s code — `after` is where it resumes —
+// to function `fidx` of instance `h`. A host function runs at once and
+// the walk goes on. A wasm function comes back as a signal for the
+// machine: a tail call to a function of the instance running takes the
+// frame's place (5); anything else opens a frame (7), and a tail call
+// into another instance marks that frame so the one below returns
+// after it.
+def call_callee(m Module, tail Bool, h Int64, fidx Int64, after Int64, limit Int64) (Int64, Int64, Int64, String) {
+  const c = resolve_callee(h, fidx)
+  if c[0] > 0 {
+    const r = host_call(as_int(c[0]), as_int(c[1]), as_int(c[2]), as_int(c[3]))
+    if !r[0] {
+      return (3, 0, after, r[1])
+    }
+    if tail {
+      return (2, 0, after, "")
+    }
+    return exec_seq(m, after, limit)
+  }
+  const hh = as_int(c[1])
+  const ff = as_int(c[2])
+  if tail {
+    if hh == cur_inst {
+      return (5, ff, after, "")
+    }
+    call_tail = 1
+  }
+  return (7, pack_func(hh, ff), after, "")
+}
+
+// Call function `fidx` of instance `h` from outside the machine and
+// wait for it: the surface's `call` and the start function come
+// through here.
+def call_func(h Int64, fidx Int64) (Bool, String) {
+  const c = resolve_callee(h, fidx)
+  if c[0] > 0 {
+    return host_call(as_int(c[0]), as_int(c[1]), as_int(c[2]), as_int(c[3]))
+  }
+  return run_call(as_int(c[1]), as_int(c[2]))
+}
+
+// Function `fidx` of instance `h` — its parameters on the operand
+// stack top — becomes the current frame; (ret pos, ret limit) is where
+// the frame below resumes once it has returned. (ok, message)
+def enter_frame(h Int64, fidx Int64, ret_pos Int64, ret_limit Int64, tail Int64) (Bool, String) {
+  const mm = instances[h].module
+  if fidx - mm.n_imp_funcs >= mm.funcs.length() {
+    return (false, "unknown function")
+  }
+  if nframes >= frame_limit {
+    return (false, "call stack exhausted")
+  }
+  if (nframes + 1) * frame_words * 8 > frames.length() {
+    grow_frames()
+  }
+  const base = sp - mm.types[mm.funcs[fidx - mm.n_imp_funcs].type_idx].params.length()
+  switch_inst(h)
+  const at = nframes * frame_words * 8
+  internal.store.le_store(frames, at, 8, h)
+  internal.store.le_store(frames, at + 8, 8, fidx)
+  internal.store.le_store(frames, at + 16, 8, base)
+  internal.store.le_store(frames, at + 24, 8, ret_pos)
+  internal.store.le_store(frames, at + 32, 8, ret_limit)
+  internal.store.le_store(frames, at + 40, 8, nlabels)
+  internal.store.le_store(frames, at + 48, 8, tail)
+  nframes = nframes + 1
+  frame_base = base
+  return open_body(mm, fidx)
+}
+
+// A just-entered function's declared locals go on the stack over its
+// parameters, and its body's range is where the walker starts.
+def open_body(mm Module, fidx Int64) (Bool, String) {
+  const local = mm.funcs[fidx - mm.n_imp_funcs]
+  const lt = local_types(mm.data, local.locals_start, local.locals_end)
+  if sp + lt[0].length() > slot_limit {
+    return (false, "call stack exhausted")
+  }
+  init_locals(mm.tc, lt[0], 0, lt[0].length())
+  body_pos = local.body_start
+  body_end = local.body_end
+  return (true, "")
+}
+
+// A tail call to function `fidx` of the instance running: the callee's
+// parameters move down to the frame's base, its locals and body take
+// over the frame, and every construct the caller had opened goes — so
+// a loop written as a tail call runs in one frame, which is the point
+// of the instruction. The frame keeps what it owes below.
+def tail_frame(fidx Int64) (Bool, String) {
+  const mm = instances[cur_inst].module
+  adjust(frame_base, mm.types[mm.funcs[fidx - mm.n_imp_funcs].type_idx].params.length())
+  nlabels = frame_at(nframes - 1, 5)
+  frame_put(nframes - 1, 1, fidx)
+  return open_body(mm, fidx)
+}
+
+// The current frame ends, its results on the stack top: they move down
+// to the frame's base, the frame goes with every construct it opened,
+// and the frame below is current again. (ret pos, ret limit) is where
+// that frame resumes; a ret pos of -1 says an activation's bottom
+// frame has returned. A frame that a tail call into another instance
+// had entered takes the frame below with it.
+def leave_frame() (Int64, Int64) {
+  var ret_pos = -1
+  var ret_limit = 0
+  var again = true
+  while again {
+    again = false
+    const mm = instances[cur_inst].module
+    const fidx = frame_at(nframes - 1, 1)
+    adjust(frame_base, mm.types[mm.funcs[fidx - mm.n_imp_funcs].type_idx].results.length())
+    nlabels = frame_at(nframes - 1, 5)
+    ret_pos = frame_at(nframes - 1, 3)
+    ret_limit = frame_at(nframes - 1, 4)
+    nframes = nframes - 1
+    if ret_pos >= 0 {
+      frame_base = frame_at(nframes - 1, 2)
+      switch_inst(frame_at(nframes - 1, 0))
+      if frame_at(nframes - 1, 6) == 1 {
+        frame_put(nframes - 1, 6, 0)
+        again = true
+      }
+    }
+  }
+  return (ret_pos, ret_limit)
+}
+
+// The current frame ends and the frame below resumes — the answer
+// `serve` gives for a return, a branch to the frame's own label, and a
+// body that ran to its end.
+def step_out() (Int64, String, Int64, Int64) {
+  const back = leave_frame()
+  if back[0] < 0 {
+    return (2, "", 0, 0)
+  }
+  return (0, "", back[0], back[1])
+}
+
+// Serve one walker signal. (0, "", pos, limit): the walker goes on
+// from (pos, limit), in whichever instance is current now; (1,
+// message, 0, 0): a trap; (2, "", 0, 0): the activation's bottom frame
+// has returned.
+def serve(r (Int64, Int64, Int64, String), m Module, limit Int64) (Int64, String, Int64, Int64) {
+  const sig = r[0]
+  if sig == 3 {
+    return (1, r[3], 0, 0)
+  }
+  if sig == 6 {
+    const opened = push_label(lab_loop, r[2], lab_nparams, lab_nresults)
+    if !opened[0] {
+      return (1, opened[1], 0, 0)
+    }
+    return (0, "", r[2], limit)
+  }
+  if sig == 7 {
+    const callee = r[1]
+    const entered = enter_frame(pack_handle(callee), pack_index(callee), r[2], limit, call_tail)
+    call_tail = 0
+    if !entered[0] {
+      return (1, entered[1], 0, 0)
+    }
+    return (0, "", body_pos, body_end)
+  }
+  if sig == 5 {
+    const swapped = tail_frame(r[1])
+    if !swapped[0] {
+      return (1, swapped[1], 0, 0)
+    }
+    return (0, "", body_pos, body_end)
+  }
+  if sig == 1 {
+    // br l: the labels above the target go; the frame's own label is
+    // a return
+    const target = nlabels - 1 - r[1]
+    if target < frame_at(nframes - 1, 5) {
+      return step_out()
+    }
+    nlabels = target + 1
+    const start = label_at(1)
+    if label_at(0) == 1 {
+      // a loop: its parameters come back and the body runs again
+      adjust(label_at(2), label_at(3))
+      return (0, "", start, limit)
+    }
+    adjust(label_at(2), label_at(4))
+    nlabels = nlabels - 1
+    return (0, "", end_of(m, start, limit), limit)
+  }
+  if sig == 2 {
+    return step_out()
+  }
+  if sig == 0 || sig == 4 {
+    // an `end`, or the `else` an `if`'s then-arm ran into: the
+    // innermost construct closes and its results settle on its base
+    if nlabels > frame_at(nframes - 1, 5) {
+      adjust(label_at(2), label_at(4))
+      nlabels = nlabels - 1
+      if sig == 4 {
+        return (0, "", end_of(m, r[2], limit), limit)
+      }
+      return (0, "", r[2], limit)
+    }
+    return step_out()
+  }
+  return (1, "illegal signal", 0, 0)
+}
+
+// The machine's one loop: the walker runs the current frame's code
+// until a signal needs the stacks, the loop serves it, and the walker
+// goes on from where that left the position. (0, "") once the
+// activation's bottom frame has returned, (1, message) on a trap.
+def run_loop() (Int64, String) {
+  return run_from(instances[cur_inst].module, body_pos, body_end)
+}
+
+def run_from(m Module, pos Int64, limit Int64) (Int64, String) {
+  const s = serve(exec_seq(m, pos, limit), m, limit)
+  if s[0] == 1 {
+    return (1, s[1])
+  }
+  if s[0] == 2 {
+    return (0, "")
+  }
+  return run_from(instances[cur_inst].module, s[2], s[3])
+}
+
+// Run function `fidx` of instance `h` — its parameters on the operand
+// stack top — until its results are back in their place: the bottom
+// frame of an activation. The machine rides out the call: a host
+// closure may re-enter through the surface while a frame is live, so
+// the inner call builds at the caller's sp, over the caller's frames,
+// and every register comes back after.
+def run_call(h Int64, fidx Int64) (Bool, String) {
+  ensure_arena()
+  const depth0 = nframes
+  const labels0 = nlabels
+  const save_base = frame_base
+  const save_inst = cur_inst
+  switch_inst(h)
+  const entered = enter_frame(h, fidx, -1, 0, 0)
+  var r = (0, "")
+  if !entered[0] {
+    r = (1, entered[1])
+  } else {
+    r = run_loop()
+  }
+  nframes = depth0
+  nlabels = labels0
+  frame_base = save_base
+  // A run can end in another instance than it began — a tail call
+  // across, then a trap: the store it ended in is written to that
+  // instance's record, and the caller's comes back from its own. No
+  // copy of the views is kept: a `data.drop` the run did belongs to
+  // the record, and a copy from before it would undo it.
+  switch_inst(save_inst)
+  if r[0] != 0 {
     return (false, r[1])
   }
   return (true, "")
 }
 
-// One turn of a frame: enter `fidx` — its parameters at the stack top,
-// the frame's base set — and run its body. (signal, message, callee):
-// 0 = returned, 3 = trap, 5 = a tail call to `callee` of this
-// instance, whose parameters are on the stack top.
-def frame_body(m Module, fidx Int64) (Int64, String, Int64) {
-  const local = m.funcs[fidx - m.n_imp_funcs]
-  const ft = m.types[local.type_idx]
-  const nparams = ft.params.length()
-  const base = sp - nparams
-  const lt = local_types(m.data, local.locals_start, local.locals_end)
-  init_locals(m.tc, lt[0], 0, lt[0].length())
-  const r = exec_seq(m, local.body_start, local.body_end)
-  if r[0] == 3 {
-    return (3, r[3], 0)
-  }
-  if r[0] == 5 {
-    const callee = m.funcs[r[1] - m.n_imp_funcs]
-    adjust(frame_base, m.types[callee.type_idx].params.length())
-    return (5, "", r[1])
-  }
-  adjust(base, ft.results.length())
-  return (0, "", 0)
-}
-
 // ---- the walker ----
 //
 // signal: 0 = reached the matching end, 1 = branch (arg = label depth),
-// 2 = return, 3 = trap, 4 = an `if`'s else boundary, 5 = a tail call
-// (arg = the function index of this instance).
+// 2 = return, 3 = trap, 4 = an `if`'s else reached (pos = its own), 5 = a
+// tail call to a function of the instance running (arg = its index), 6 =
+// a construct to open (pos = its body), 7 = a frame to enter (arg = the
+// callee's instance and function packed; pos = where to resume).
 
 def exec_seq(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
   if pos >= limit {
@@ -1009,7 +1417,8 @@ def exec_seq(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
     return (0, 0, pos + 1, "")
   }
   if op == 5 {
-    return (4, 0, pos + 1, "")
+    // else: an `if`'s then-arm ran to its end
+    return (4, 0, pos, "")
   }
   if op == 1 {
     return exec_seq(m, pos + 1, limit)
@@ -1021,49 +1430,28 @@ def exec_seq(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
   if op == 0 {
     return (3, 0, pos + 1, "unreachable")
   }
-  if op == 2 {
-    const r = run_block(m, pos + 1, limit, false)
-    if r[0] == 0 {
-      return exec_seq(m, r[2], limit)
-    }
-    return r
-  }
-  if op == 3 {
-    const r = run_loop(m, pos + 1, limit)
-    if r[0] == 0 {
-      return exec_seq(m, r[2], limit)
-    }
-    return r
+  if op == 2 || op == 3 {
+    // block / loop: the construct opens a label and its body runs on
+    // from here — a depth of the machine's own, never the walker's
+    const ar = block_arity(m, pos + 1, limit)
+    lab_loop = if_eq(op, 3, 1, 0)
+    lab_nparams = as_int(ar[0])
+    lab_nresults = as_int(ar[1])
+    return (6, 0, ar[2], "")
   }
   if op == 4 {
-    const r = run_if(m, pos + 1, limit)
-    if r[0] == 0 {
-      return exec_seq(m, r[2], limit)
-    }
-    return r
+    return run_if(m, pos + 1, limit)
   }
   if op == 12 || op == 13 || op == 14 || op == 15 {
     return run_control(m, op, pos, limit)
   }
   if op == 16 || op == 18 {
-    // call x / return_call x. A tail call to a function of another
-    // instance or to a host cannot take this frame's place, so it is a
-    // plain call followed by the return.
+    // call x / return_call x
     const x = internal.reader.u32(internal.reader.new(m.data, pos + 1, limit))
     if x[0].failed {
       return (3, 0, pos + 1, "malformed call")
     }
-    if op == 18 && x[1] >= m.n_imp_funcs {
-      return (5, x[1], x[0].pos, "")
-    }
-    const r = call_func(m, x[1])
-    if !r[0] {
-      return (3, 0, x[0].pos, r[1])
-    }
-    if op == 18 {
-      return (2, 0, x[0].pos, "")
-    }
-    return exec_seq(m, x[0].pos, limit)
+    return call_callee(m, op == 18, cur_inst, as_int(x[1]), as_int(x[0].pos), limit)
   }
   if op == 17 || op == 19 {
     return run_call_indirect(m, op == 19, pos + 1, limit)
@@ -1188,79 +1576,23 @@ def bool_bit(b Bool) Int64 {
 
 // ---- structured control ----
 
-// A return, a trap, and a tail call all leave the structured
-// constructs around them to the frame.
-def finish_block(r (Int64, Int64, Int64, String), base Int64, nresults Int64, end_after Int64) (Int64, Int64, Int64, String) {
-  if r[0] == 2 || r[0] == 3 || r[0] == 5 {
-    return r
-  }
-  if r[0] == 0 || r[0] == 4 {
-    adjust(base, nresults)
-    return (0, 0, end_after, "")
-  }
-  if r[1] == 0 {
-    adjust(base, nresults)
-    return (0, 0, end_after, "")
-  }
-  return (1, r[1] - 1, r[2], "")
-}
-
-def run_block(m Module, pos Int64, limit Int64, is_loop Bool) (Int64, Int64, Int64, String) {
-  const ar = block_arity(m, pos, limit)
-  const base = sp - ar[0]
-  const end_after = end_of(m, ar[2], limit)
-  const r = exec_seq(m, ar[2], limit)
-  return finish_block(r, base, ar[1], end_after)
-}
-
-def run_loop(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
-  const ar = block_arity(m, pos, limit)
-  const base = sp - ar[0]
-  const end_after = end_of(m, ar[2], limit)
-  return loop_iter(m, ar[2], limit, base, ar[0], ar[1], end_after)
-}
-
-def loop_iter(m Module, body Int64, limit Int64, base Int64, nparams Int64, nresults Int64, end_after Int64) (Int64, Int64, Int64, String) {
-  const r = exec_seq(m, body, limit)
-  if r[0] == 2 || r[0] == 3 || r[0] == 5 {
-    return r
-  }
-  if r[0] == 0 {
-    adjust(base, nresults)
-    return (0, 0, end_after, "")
-  }
-  if r[1] == 0 {
-    adjust(base, nparams)
-    return loop_iter(m, body, limit, base, nparams, nresults, end_after)
-  }
-  return (1, r[1] - 1, r[2], "")
-}
-
+// if: the condition pops, and the arm taken opens a label the way a
+// block does. The arm boundary is scanned only when the condition says
+// else, and where the construct ends only when a branch out needs it.
 def run_if(m Module, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
   const cond = pop()
   const ar = block_arity(m, pos, limit)
-  const base = sp - ar[0]
-  const body = ar[2]
-  const arm = internal.reader.instrs2(internal.reader.new(m.data, body, limit), m.dc, true)
-  const has_else = m.data.get(arm.pos - 1) == 5
-  const else_start = arm.pos
-  const end_after = if_expr(has_else, m, else_start, arm.pos, limit)
+  lab_loop = 0
+  lab_nparams = as_int(ar[0])
+  lab_nresults = as_int(ar[1])
   if cond[1] != 0 {
-    const r = exec_seq(m, body, limit)
-    return finish_block(r, base, ar[1], end_after)
+    return (6, 0, ar[2], "")
   }
-  if has_else {
-    const r = exec_seq(m, else_start, limit)
-    return finish_block(r, base, ar[1], end_after)
+  const arm = internal.reader.instrs2(internal.reader.new(m.data, ar[2], limit), m.dc, true)
+  if m.data.get(arm.pos - 1) == 5 {
+    return (6, 0, arm.pos, "")
   }
-  return (0, 0, end_after, "")
-}
-
-def if_expr(has_else Bool, m Module, else_start Int64, arm_pos Int64, limit Int64) Int64 {
-  if has_else {
-    return end_of(m, else_start, limit)
-  }
-  return arm_pos
+  return exec_seq(m, arm.pos, limit)
 }
 
 def run_control(m Module, op Int64, pos Int64, limit Int64) (Int64, Int64, Int64, String) {
@@ -1747,7 +2079,7 @@ def run_call_indirect(m Module, tail Bool, pos Int64, limit Int64) (Int64, Int64
   if !type_below(h2, fidx, m, t[1]) {
     return (3, 0, after, "indirect call type mismatch")
   }
-  return call_target(m, tail, h2, fidx, after, limit)
+  return call_callee(m, tail, h2, fidx, after, limit)
 }
 
 // call_ref / return_call_ref x: the reference is the callee — a
@@ -1759,24 +2091,7 @@ def run_call_ref(m Module, tail Bool, pos Int64, limit Int64) (Int64, Int64, Int
   if v[1] < 0 {
     return (3, 0, x[0].pos, "null function reference")
   }
-  return call_target(m, tail, pack_handle(v[1]), pack_index(v[1]), x[0].pos, limit)
-}
-
-// The call itself. Under a tail call, a function of this instance
-// takes the frame's place; anything else is called, and the return
-// follows.
-def call_target(m Module, tail Bool, h2 Int64, fidx Int64, after Int64, limit Int64) (Int64, Int64, Int64, String) {
-  if tail && h2 == cur_inst && fidx >= m.n_imp_funcs {
-    return (5, fidx, after, "")
-  }
-  const r = call_other(h2, fidx)
-  if !r[0] {
-    return (3, 0, after, r[1])
-  }
-  if tail {
-    return (2, 0, after, "")
-  }
-  return exec_seq(m, after, limit)
+  return call_callee(m, tail, pack_handle(v[1]), pack_index(v[1]), x[0].pos, limit)
 }
 
 def table_replace(ts Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)], i Int64, t (Box[Array[(Int64, Int64)]], Int64, Bool, Int64)) Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)] {
@@ -2711,30 +3026,22 @@ def call(handle Int64, name String, args Array[(Int64, Int64)]) (Bool, Array[(In
   // through this surface while an outer call's frame is live, so the
   // inner call builds its frame at the caller's sp (nothing resets to
   // zero) and every global the walker reads comes back after —
-  // call_other's discipline, the operand stack included.
+  // run_call's discipline, the operand stack included. The store goes
+  // the record's way: an instance re-entered keeps the store it is
+  // running on — a copy from before the call would undo what the call
+  // dropped or grew — and one entered fresh loads its record.
   ensure_arena()
   const save_sp = sp
   const save_inst = cur_inst
-  const save_mems = mems
-  const save_tables = tables
-  const save_globals = globals_store
-  const save_data = datalist
-  const save_elem = elemlist
-  cur_inst = handle
-  mems = inst.mems
-  tables = inst.tables
-  globals_store = inst.globals
-  datalist = inst.datalist
-  elemlist = inst.elemlist
+  switch_inst(handle)
   push_args(handle, args, 0, args.length())
-  const r = call_func(m, fidx)
-  instances = inst_replace(instances, handle, Instance.new(inst.module, mems, tables, globals_store, inst.targets, inst.start, datalist, elemlist))
+  const r = call_func(handle, fidx)
   if !r[0] {
-    hand_back(save_sp, save_inst, save_mems, save_tables, save_globals, save_data, save_elem)
+    hand_back(save_sp, save_inst)
     return (false, [], r[1])
   }
   const out = collect_results(sp - ft.results.length(), ft.results.length(), [])
-  hand_back(save_sp, save_inst, save_mems, save_tables, save_globals, save_data, save_elem)
+  hand_back(save_sp, save_inst)
   return (true, out, "")
 }
 
@@ -3152,46 +3459,21 @@ def mem_write(mem (Box[Bytes], Int64, Bool), at Int64, bytes Bytes) Bool {
 
 // ---- instantiate ----
 
-// The instance's store, switched in around a cross-instance call.
-// Hand the machine back to whoever was interrupted: the operand top
-// and the six store views the walker reads, saved before the call and
-// returned after it — the shape `call_other` spells by hand, lifted
-// here because the surface's `call` and the start run save the same
-// eight words (the re-entrancy rung).
-def hand_back(sp_at Int64, inst_at Int64, mems_at Array[(Box[Bytes], Int64, Bool)], tables_at Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)], globals_at Array[(Box[(Int64, Int64)], Bool)], data_at Array[Bytes], elems_at Array[Array[(Int64, Int64)]]) Int64 {
+// Hand the machine back to whoever entered the surface — the caller
+// of a `call` or of an instantiation: its operand top, and its instance
+// current again. The instance just left is written to its record on
+// the way and the caller's is loaded from its own; no copy of the
+// views is kept from before, which would undo what the run dropped or
+// grew. No instance current at the entry, none after it.
+def hand_back(sp_at Int64, inst_at Int64) Int64 {
   sp = sp_at
-  cur_inst = inst_at
-  mems = mems_at
-  tables = tables_at
-  globals_store = globals_at
-  datalist = data_at
-  elemlist = elems_at
+  if inst_at >= 0 {
+    switch_inst(inst_at)
+    return 0
+  }
+  write_back(cur_inst)
+  cur_inst = -1
   return 0
-}
-
-def call_other(h Int64, fidx Int64) (Bool, String) {
-  const save_mems = mems
-  const save_tables = tables
-  const save_globals = globals_store
-  const save_inst = cur_inst
-  const save_data = datalist
-  const save_elem = elemlist
-  const st = instances[h]
-  mems = st.mems
-  tables = st.tables
-  globals_store = st.globals
-  datalist = st.datalist
-  elemlist = st.elemlist
-  cur_inst = h
-  const r = call_func(st.module, fidx)
-  instances = inst_replace(instances, h, Instance.new(st.module, mems, tables, globals_store, st.targets, st.start, datalist, elemlist))
-  mems = save_mems
-  tables = save_tables
-  globals_store = save_globals
-  datalist = save_data
-  elemlist = save_elem
-  cur_inst = save_inst
-  return r
 }
 
 def instantiate(handle Int64) (Bool, String, Int64) {
@@ -3229,12 +3511,10 @@ def instantiate_with(handle Int64, hosts Array[(String, String, Block)]) (Bool, 
   ensure_arena()
   const save_sp = sp
   const save_inst = cur_inst
-  const save_mems = mems
-  const save_tables = tables
-  const save_globals = globals_store
-  const save_data = datalist
-  const save_elem = elemlist
   const h = instances.length()
+  // The caller's store goes to its record before the new instance's
+  // takes the views
+  write_back(cur_inst)
   cur_inst = h
   mems = r[2]
   tables = r[3]
@@ -3248,7 +3528,7 @@ def instantiate_with(handle Int64, hosts Array[(String, String, Block)]) (Bool, 
   instances = instances.append(Instance.new(m, mems, tables, globals_store, r[5], m.start, datalist, elemlist))
   const g = init_globals(m, 0, globals_store)
   if !g[0] {
-    hand_back(save_sp, save_inst, save_mems, save_tables, save_globals, save_data, save_elem)
+    hand_back(save_sp, save_inst)
     return (false, g[1], -1)
   }
   globals_store = g[2]
@@ -3256,24 +3536,25 @@ def instantiate_with(handle Int64, hosts Array[(String, String, Block)]) (Bool, 
   tables = init_tables(m, 0, tables)
   const e = layout_elems(m, 0)
   if !e[0] {
-    hand_back(save_sp, save_inst, save_mems, save_tables, save_globals, save_data, save_elem)
+    hand_back(save_sp, save_inst)
     return (false, e[1], -1)
   }
   const d = layout_datas(m, 0)
   if !d[0] {
-    hand_back(save_sp, save_inst, save_mems, save_tables, save_globals, save_data, save_elem)
+    hand_back(save_sp, save_inst)
     return (false, d[1], -1)
   }
-  instances = inst_replace(instances, h, Instance.new(m, mems, tables, globals_store, r[5], m.start, datalist, elemlist))
+  // The record carries the initialized store from here: the start
+  // function may hand control to a host closure that reads it.
+  write_back(h)
   if m.start >= 0 {
-    const sr = call_func(m, m.start)
-    instances = inst_replace(instances, h, Instance.new(m, mems, tables, globals_store, r[5], m.start, datalist, elemlist))
+    const sr = call_func(h, m.start)
     if !sr[0] {
-      hand_back(save_sp, save_inst, save_mems, save_tables, save_globals, save_data, save_elem)
+      hand_back(save_sp, save_inst)
       return (false, sr[1], -1)
     }
   }
-  hand_back(save_sp, save_inst, save_mems, save_tables, save_globals, save_data, save_elem)
+  hand_back(save_sp, save_inst)
   return (true, "", h)
 }
 

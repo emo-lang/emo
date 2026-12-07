@@ -3,8 +3,9 @@
 **Milestone:** M47 · **Prereq:** steps 21–22 (decoder, validator,
 interpreter), step 75 (the package), step 88 (the WASI host) ·
 **Status:** in progress (2026-12-07) — T107.1–T107.5 and T107.8
-landed; T107.6 short of its proof — twenty examples too slow, two
-crash the runner — and T107.7's GC half open.
+landed; T107.6 short of its proof — the compute-heavy examples too
+slow under the runner, none crashing since its call stack became the
+machine's own — and T107.7's GC half open.
 
 `emo build --target wasm` emits a WasmGC core module that imports its
 runtime doors from an `emo` host module; the Emo-written `wasm`
@@ -56,6 +57,11 @@ sign — "when it lands, the runtime runs the output of `emo build
   sequences; the interpreter walks them like any body, so
   `struct.new` and friends in a global initializer cost no second
   evaluator. The hand-coded `eval_const` retires with it.
+- **The machine owns the call stack.** Frames and open blocks live in
+  byte arenas the package grows, not on the host's stack: a wasm
+  program's depth is bounded by the package — 262,144 frames, 524,288
+  open blocks, 16,777,216 operand slots — and a call past a bound is
+  the trap `call stack exhausted`, on every target alike.
 - **Reference locals default to null.** The interpreter initialized
   every local to `(type code, 0)`, which reads a funcref local as
   instance 0's function 0 — latent in MVP, where no corpus case reads a
@@ -162,24 +168,39 @@ sign — "when it lands, the runtime runs the output of `emo build
   `printf`); of those, 72 print the same stdout, stderr, and exit
   status under `projects/emo-wasm` and the Node host and none differs
   — 70 inside 90 s, then `sql_demo` (406 s) and `typed_calls` (119 s)
-  inside 600 s; twenty compute-heavy examples did not finish in 600 s
-  under the Emo interpreter; two die on the runner, the next entry; and
-  one (`os_demo`) aborts on the process half identically on both
-  hosts.
-- **The runner's recursion is the host stack's.** The 600 s pass found
+  inside 600 s, all measured before the runner's call stack became
+  the machine's own (the next entry); twenty compute-heavy examples
+  did not finish in 600 s under the Emo interpreter — `json_demo`,
+  `json_edge`, `toml_edge`, and `typed_methods`, retried under the
+  machine, do not either — two died on the runner and do not any
+  more, and one (`os_demo`) aborts on the process half identically on
+  both hosts.
+- **The runner's call stack is its own.** The 600 s pass had found
   `dom_relaxed` and `template_edge` dying rather than slow: both exit
   139 on their 512-deep nesting test, where the Node host prints the
-  golden. A plain non-tail recursion runs 3328 wasm frames deep under
-  the runner and dies at 3584; with twelve nested blocks in every
-  frame, 272 and 288. The interpreter recurses once per wasm frame and
-  once per structured block, each level a 2624-byte trampoline frame on
-  `c`, and the c runtime gives a process 8 MB — about three and a half
-  thousand levels, then a fault where a trap belongs. `CHECK.md` carries
-  the chain and the fix's shape.
+  golden. A plain non-tail recursion ran 3328 wasm frames deep under
+  the runner and died at 3584, with twelve nested blocks in every
+  frame 272 and 288: the interpreter recursed once per wasm frame and
+  once per structured block on the host stack, each level a
+  2624-byte trampoline frame on `c`, and the c runtime gives a process
+  8 MB. Settled 2026-12-07 on the user's word (`CHECK.done.md`):
+  frames and open blocks live in arenas the machine owns, the walker
+  is one loop that serves the calls, returns, branches, and block
+  ends, and the depth past the arenas is the trap `call stack
+  exhausted` — 262,144 frames, a plain recursion running 262,136 deep
+  under the rebuilt runner where the Node host refuses at 16,384, and
+  `depth-fixture.emo` pinning 4000 in the default test. Both examples
+  print their goldens now: `template_edge` in 170 s and
+  `dom_relaxed` in 1,277 s — the latter slow for its own reason, the
+  `dom` parser's open-stack copy (`CHECK.md`).
 - **The runner's pace is an interpreter's.** A compiler-built call
   costs 0.6–1.2 ms under `projects/emo-wasm` built on `c`, so the
   twenty above are a matter of time, not evidence either way —
-  `CHECK.md` carries the finding and the fix's shape.
+  `CHECK.md` carries the finding and the fix's shape. The frame
+  machine took a third of the first pass's time off — the seventy
+  examples run in 186 s where they took 323 s, `sql_demo` in 128 s
+  where it took 406, `typed_calls` in 106 s where it took 119 — and
+  changed the finding's shape not at all.
 - **The corpus, half way.** wabt 1.0.42 — installed through Homebrew
   on 2026-12-06, still the newest release — reads the typed function
   references and the tail calls with `--enable-function-references`:
