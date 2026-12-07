@@ -1,0 +1,35 @@
+#!/bin/bash
+# Runs a var-capture probe on the interpreter (the reference) and on the
+# named target, then diffs the answers byte for byte.
+#   usage: run.sh TARGET FILE     (target: beam | c | typescript | wasm)
+#
+# The ocaml leg is run by hand: its lowering of an assignment-bodied
+# closure type-checks the body as unit where the runtime wants a value
+# (found 2026-12-07, pre-existing, recorded in CHECK.md).
+set -u
+cd "$(dirname "$0")" || exit 1
+EMO=../../../_build/default/src/emo_cli/emo.exe
+target=$1
+file=$2
+stem=${file%.emo}
+ref=$("$EMO" run "$file" 2>/dev/null | grep -v '^built ')
+case $target in
+  beam) out=$("$EMO" run --target beam "$file" 2>/dev/null | grep -v '^built ') ;;
+  wasm) out=$("$EMO" run --target wasm "$file" 2>/dev/null | grep -v '^built ') ;;
+  c)
+    "$EMO" build --target c "$file" >/dev/null 2>&1 || { echo "build failed"; exit 1; }
+    out=$(./"$stem" 2>/dev/null)
+    ;;
+  typescript)
+    "$EMO" build --target typescript "$file" >/dev/null 2>&1 || { echo "build failed"; exit 1; }
+    out=$(node "$stem.ts" 2>/dev/null)
+    ;;
+  *) echo "unknown target $target"; exit 1 ;;
+esac
+if [ "$ref" = "$out" ]; then
+  printf 'ok    %-10s %-22s %s\n' "$target" "$(basename "$file")" "$(echo "$ref" | tr '\n' ' ')"
+else
+  printf 'FAIL  %-10s %-22s\n  interp:    %s\n  %-10s %s\n' "$target" "$(basename "$file")" \
+    "$(echo "$ref" | tr '\n' ' ')" "$target" "$(echo "$out" | tr '\n' ' ')"
+  exit 1
+fi
