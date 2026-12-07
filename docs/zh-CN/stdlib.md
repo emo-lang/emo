@@ -1020,7 +1020,7 @@ syscall.input_read()                    // Int64——一个打包的输入事�
 
 ## wasm 包
 
-用 Emo 写的 WebAssembly 运行时——解码器、验证器、解释器，正如 wazero 是用 Go 写的运行时。验收线是官方 spec 套件，而且已经到达：每条二进制 `assert_malformed` 与 `assert_invalid` 都在正确的阶段被拒绝，供应商化运行语料的每条 `assert_return` 都逐位精确。
+用 Emo 写的 WebAssembly 运行时——解码器、验证器、解释器，正如 wazero 是用 Go 写的运行时。验收线是官方 spec 套件，而且已经到达：每条二进制 `assert_malformed` 与 `assert_invalid` 都在正确的阶段被拒绝，供应商化运行语料的每条 `assert_return` 都逐位精确。它也说 `emo build --target wasm` 发射的 WasmGC 方言，并内建 `emo` 宿主，所以 `projects/emo-wasm` 跑得了编译器自己的工件。
 
 ```emo
 wasm.load(data Bytes)                     // (R, Int64)——模块句柄

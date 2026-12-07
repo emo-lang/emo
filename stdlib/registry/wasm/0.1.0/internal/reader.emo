@@ -240,16 +240,8 @@ def const_expr(r Reader) (Reader, Int64) {
     return const_expr_t(take(r1, 8)[0], 124)
   }
   if op == 208 {
-    // ref.null: one reftype byte (0x70 funcref, 0x6f externref)
-    const t = u8(r1)
-    const b = t[1]
-    if t[0].failed {
-      return (t[0], 0)
-    }
-    if b == 112 || b == 111 {
-      return const_expr_t(t[0], b)
-    }
-    return (bail(t[0], t[0].pos, "malformed reference type"), 0)
+    // ref.null: a heap type
+    return const_expr_t(heaptype_then(r1), 0)
   }
   if op == 210 {
     // ref.func: funcref by construction
@@ -272,91 +264,6 @@ def const_expr(r Reader) (Reader, Int64) {
 // terminating 0x0b, reported as producing no value.
 def const_expr_rest(r Reader) (Reader, Int64) {
   return (r, 0)
-}
-
-// The validator's re-typing of a constant expression: `globals_codes`
-// resolves global.get against the IMPORTED prefix only (`n_gi`),
-// ref.func requires the function to exist (total_funcs), and any
-// non-constant instruction yields 0. The terminating 0x0b is consumed
-// like the decode-level const_expr does — each value-producing branch
-// recurses through vconst_expr_t. (reader, code)
-def vconst_expr(r Reader, globals_codes Array[Int64], global_mut Array[Int64], n_gi Int64, total_funcs Int64) (Reader, Int64) {
-  if r.failed {
-    return (r, 0)
-  }
-  const p = u8(r)
-  const r1 = p[0]
-  const op = p[1]
-  if r1.failed {
-    return (r1, 0)
-  }
-  if op == 11 {
-    return (r1, -1)
-  }
-  if op == 65 {
-    return vconst_expr_t(s32(r1)[0], 127, globals_codes, global_mut, n_gi, total_funcs)
-  }
-  if op == 66 {
-    return vconst_expr_t(s64(r1)[0], 126, globals_codes, global_mut, n_gi, total_funcs)
-  }
-  if op == 67 {
-    return vconst_expr_t(take(r1, 4)[0], 125, globals_codes, global_mut, n_gi, total_funcs)
-  }
-  if op == 68 {
-    return vconst_expr_t(take(r1, 8)[0], 124, globals_codes, global_mut, n_gi, total_funcs)
-  }
-  if op == 208 {
-    const t = u8(r1)
-    if t[0].failed {
-      return (t[0], 0)
-    }
-    if t[1] == 112 || t[1] == 111 {
-      return vconst_expr_t(t[0], t[1], globals_codes, global_mut, n_gi, total_funcs)
-    }
-    return (bail(t[0], t[0].pos, "malformed reference type"), 0)
-  }
-  if op == 210 {
-    const x = u32(r1)
-    if x[0].failed {
-      return (x[0], 0)
-    }
-    if x[1] >= total_funcs {
-      return (bail(x[0], x[0].pos, "unknown function"), 0)
-    }
-    return vconst_expr_t(x[0], 112, globals_codes, global_mut, n_gi, total_funcs)
-  }
-  if op == 35 {
-    const x = u32(r1)
-    if x[0].failed {
-      return (x[0], 0)
-    }
-    if x[1] >= globals_codes.length() {
-      return (bail(x[0], x[0].pos, "unknown global"), 0)
-    }
-    if x[1] >= n_gi {
-      return (bail(x[0], x[0].pos, "unknown global"), 0)
-    }
-    if global_mut[x[1]] == 1 {
-      return (bail(x[0], x[0].pos, "constant expression required"), 0)
-    }
-    return vconst_expr_t(x[0], globals_codes[x[1]], globals_codes, global_mut, n_gi, total_funcs)
-  }
-  return (instrs(r, -1), 0)
-}
-
-// Consume the rest of the expression after a value-producing
-// instruction; the reported code stays that instruction's, unless the
-// tail produced a further value — the expression is then multi-value
-// (-2), which every constant-expression context rejects.
-def vconst_expr_t(r Reader, code Int64, globals_codes Array[Int64], global_mut Array[Int64], n_gi Int64, total_funcs Int64) (Reader, Int64) {
-  const e = vconst_expr(r, globals_codes, global_mut, n_gi, total_funcs)
-  if e[0].failed {
-    return (e[0], code)
-  }
-  if e[1] != -1 {
-    return (e[0], -2)
-  }
-  return (e[0], code)
 }
 
 def const_expr_t(r Reader, code Int64) (Reader, Int64) {
@@ -438,6 +345,18 @@ def instrs2(r Reader, dc Int64, stop_else Bool) Reader {
     }
     return instrs2(u32(t[0])[0], dc, stop_else)
   }
+  if op == 19 {
+    // return_call_indirect: the type index, then the table's
+    const t = u32(r1)
+    if t[0].failed {
+      return t[0]
+    }
+    return instrs2(u32(t[0])[0], dc, stop_else)
+  }
+  if op == 18 || op == 21 {
+    // return_call x: a funcidx; return_call_ref x: a type index
+    return instrs2(u32(r1)[0], dc, stop_else)
+  }
   if op == 26 || op == 27 {
     return instrs2(r1, dc, stop_else)
   }
@@ -463,24 +382,28 @@ def instrs2(r Reader, dc Int64, stop_else Bool) Reader {
     }
     return instrs2(z[0], dc, stop_else)
   }
-  if op == 208 {
-    const t = u8(r1)
-    if t[0].failed {
-      return t[0]
-    }
-    if t[1] != 112 && t[1] != 111 {
-      return bail(t[0], t[0].pos, "malformed reference type")
-    }
-    return instrs2(t[0], dc, stop_else)
+  if op == 20 {
+    // call_ref x: a type index
+    return instrs2(u32(r1)[0], dc, stop_else)
   }
-  if op == 209 {
+  if op == 208 {
+    return instrs2(heaptype_then(r1), dc, stop_else)
+  }
+  if op == 209 || op == 211 || op == 212 {
     return instrs2(r1, dc, stop_else)
   }
   if op == 210 {
     return instrs2(u32(r1)[0], dc, stop_else)
   }
+  if op == 213 || op == 214 {
+    // br_on_null l / br_on_non_null l
+    return instrs2(u32(r1)[0], dc, stop_else)
+  }
   if op == 252 {
     return instrs2(prefix_fc(r1, dc), dc, stop_else)
+  }
+  if op == 251 {
+    return instrs2(prefix_fb(r1), dc, stop_else)
   }
   if op == 65 {
     return instrs2(s32(r1)[0], dc, stop_else)
@@ -528,7 +451,7 @@ def u32_vec_end(r Reader, n Int64) Reader {
 }
 
 // A valtype vector immediate (select t): count, then that many
-// valtype bytes.
+// valtypes.
 def valtype_bytes(r Reader) Reader {
   const cn = u32(r)
   if cn[0].failed {
@@ -541,15 +464,11 @@ def valtype_bytes_rest(r Reader, n Int64) Reader {
   if n == 0 {
     return r
   }
-  const t = u8(r)
-  const b = t[1]
-  if t[0].failed {
-    return t[0]
+  const v = internal.types.valtype_at(r.data, r.pos, r.limit)
+  if !v[0] {
+    return bail(r, r.pos, "malformed value type")
   }
-  if b != 127 && b != 126 && b != 125 && b != 124 && b != 112 && b != 111 {
-    return bail(t[0], t[0].pos, "malformed value type")
-  }
-  return valtype_bytes_rest(t[0], n - 1)
+  return valtype_bytes_rest(stepped(r, v[2]), n - 1)
 }
 
 // A memarg immediate: align then offset as u32s; the multi-memory
@@ -664,14 +583,86 @@ def prefix_fc(r Reader, dc Int64) Reader {
   return bail(s[0], s[0].pos, "illegal opcode")
 }
 
-// A block type: 0x40 (empty), a valtype byte, or an s33 type index.
+// The 0xfb-prefixed operations (the garbage collection and reference
+// instructions): a u32 sub-opcode, then its immediates — one or two
+// type or segment indices for the struct and array instructions, a
+// heap type for the tests and casts, and for br_on_cast a flags byte,
+// a label, and two heap types.
+def prefix_fb(r Reader) Reader {
+  const s = u32(r)
+  if s[0].failed {
+    return s[0]
+  }
+  const sub = s[1]
+  if sub == 15 || (sub >= 26 && sub <= 30) {
+    return s[0]
+  }
+  // One type index: struct.new, the array instructions, array.fill.
+  if sub == 0 || sub == 1 || sub == 6 || sub == 7 || sub == 16 || (sub >= 11 && sub <= 14) {
+    return u32(s[0])[0]
+  }
+  // Two: a type index and a field index, a count, or a segment index.
+  if sub >= 2 && sub <= 5 || sub == 8 || sub == 9 || sub == 10 || sub == 17 || sub == 18 || sub == 19 {
+    const x = u32(s[0])
+    if x[0].failed {
+      return x[0]
+    }
+    return u32(x[0])[0]
+  }
+  if sub >= 20 && sub <= 23 {
+    return heaptype_then(s[0])
+  }
+  if sub == 24 || sub == 25 {
+    const z = u8(s[0])
+    if z[0].failed {
+      return z[0]
+    }
+    if z[1] > 3 {
+      return bail(z[0], z[0].pos, "malformed br_on_cast flags")
+    }
+    const l = u32(z[0])
+    if l[0].failed {
+      return l[0]
+    }
+    const h1 = heaptype_then(l[0])
+    if h1.failed {
+      return h1
+    }
+    return heaptype_then(h1)
+  }
+  return bail(s[0], s[0].pos, "illegal opcode")
+}
+
+// A heap type immediate: an abstract byte or a type index.
+def heaptype_then(r Reader) Reader {
+  const h = internal.types.heap_at(r.data, r.pos, r.limit)
+  if !h[0] {
+    return bail(r, r.pos, "malformed reference type")
+  }
+  return stepped(r, h[2])
+}
+
+// A block type: 0x40 (empty), a valtype, or an s33 type index. A
+// valtype opens with 0x63, 0x64, an abstract heap type's byte, or a
+// numeric byte — all at or above 0x63, where no index begins.
 def blocktype_then(r Reader) Reader {
   const b = peek(r)
-  if b == 64 || b == 127 || b == 126 || b == 125 || b == 124 || b == 112 || b == 111 {
+  if b == 64 {
     return skip(r, 1)
+  }
+  if is_valtype_head(b) {
+    const v = internal.types.valtype_at(r.data, r.pos, r.limit)
+    if !v[0] {
+      return bail(r, r.pos, "malformed value type")
+    }
+    return stepped(r, v[2])
   }
   const s = s33(r)
   return s[0]
+}
+
+def is_valtype_head(b Int64) Bool {
+  return internal.types.is_num(b) || internal.types.is_abstract(b) || b == 99 || b == 100
 }
 
 // Signed 33-bit LEB128 (block type indices): five bytes, the final
@@ -921,16 +912,9 @@ def s64_acc(r Reader, count Int64, acc Int64) (Reader, Int64) {
 // type-stack validator can live here: model already depends on this
 // module, and the reverse edge would cycle) ----
 
-// Decode one valtype byte: (ok, code, new_pos).
+// Decode one valtype: (ok, code, new_pos). The codes are types.emo's.
 def valtype_at(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64) {
-  if pos >= limit {
-    return (false, 0, pos)
-  }
-  const b = data.get(pos)
-  if b == 127 || b == 126 || b == 125 || b == 124 || b == 112 || b == 111 {
-    return (true, b, pos + 1)
-  }
-  return (false, b, pos)
+  return internal.types.valtype_at(data, pos, limit)
 }
 
 // The locals vector of a code entry: a count-terminated vector of
@@ -964,7 +948,8 @@ def locals_pairs(r Reader, limit Int64, n Int64, total Int64) (Bool, Int64, Int6
   return locals_pairs(stepped(c[0], v[2]), limit, n - 1, total2)
 }
 
-// ---- the type-stack validator (T21.15-T21.17) ----
+
+// ---- the type-stack validator (T21.15-T21.17, T107.3) ----
 //
 // The spec's validation algorithm, in its functionally-threaded shape:
 // the value stack is an Array[Int64] of codes with Unknown = 0 as the
@@ -976,28 +961,57 @@ def locals_pairs(r Reader, limit Int64, n Int64, total Int64) (Bool, Int64, Int6
 // through its final 0x0b, which must empty the stack back to that
 // frame's height exactly.
 //
-// The module context travels as one tuple (structural tuples cross
-// module edges; qualified class names do not parse):
+// The module context is one Ctx record (this module owns the class, so
+// model.emo can build it without a module cycle):
 //
-//   ctx = (globals_codes, globals_mut, table_codes, counts,
-//          sigs, sig_off, tsigs, tsig_off)
+//   tc              the module's types, interned (types.emo)
+//   globals         a closed valtype code per global
+//   global_mut      1 per mutable global
+//   tables          a closed reftype per table
+//   n_mems, n_datas the memory and data segment counts
+//   elems           a closed reftype per element segment
+//   func_types      each function's type index, imports first
+//   declared        the functions ref.func may name
+//   n_imp_globals   how many globals are imports — the only ones a
+//                   constant expression may read
 //
-//   globals_codes: valtype code per global
-//   globals_mut:   1 per mutable global
-//   table_codes:   reftype per table (funcref 112 / externref 111)
-//   counts:        [n_mems, n_datas, n_elems]
-//   sigs/sig_off:  flat signatures per FUNCTION index (params, -1
-//                  split, results; imports included)
-//   tsigs/tsig_off: the same per TYPE index (call_indirect, block
-//                  type indices)
+// The locals travel as one triple beside the body: their closed codes,
+// each one's initialization flag, and the stack of the locals set since
+// the function began — the spec's own three stacks for locals that
+// have no default value. A frame records where that stack stood when
+// it opened; closing the frame undoes every set made inside it.
+//
+// A constant expression validates through the same walk: its outer
+// frame has kind 5, takes the expected type as its end types, and
+// refuses every instruction outside the constant subset.
 
+class Ctx {
+  def init(tc internal.types.TypeCtx, globals Array[Int64], global_mut Array[Int64], tables Array[Int64], n_mems Int64, n_datas Int64, elems Array[Int64], func_types Array[Int64], declared Array[Int64], n_imp_globals Int64) {
+    self.tc = tc
+    self.globals = globals
+    self.global_mut = global_mut
+    self.tables = tables
+    self.n_mems = n_mems
+    self.n_datas = n_datas
+    self.elems = elems
+    self.func_types = func_types
+    self.declared = declared
+    self.n_imp_globals = n_imp_globals
+  }
+}
+
+// A control frame: its kind (2 block, 3 loop, 4 if, 1 the else arm, 5
+// a constant expression), the label and result types, the value
+// stack's height, and the locals' initialization stack's height when
+// it opened.
 class Frame {
-  def init(kind Int64, start_types Array[Int64], end_types Array[Int64], height Int64, unreachable Bool) {
+  def init(kind Int64, start_types Array[Int64], end_types Array[Int64], height Int64, unreachable Bool, init_h Int64) {
     self.kind = kind
     self.start_types = start_types
     self.end_types = end_types
     self.height = height
     self.unreachable = unreachable
+    self.init_h = init_h
   }
 }
 
@@ -1030,13 +1044,28 @@ def trunc_to_rest(items Array[Int64], n Int64, i Int64, acc Array[Int64]) Array[
   return trunc_to_rest(items, n, i + 1, acc.append(items[i]))
 }
 
-// Pop a value and require it to match `want` (Unknown matches all).
+
+// Pop a value and require it to go into `want` — by subtyping, with
+// Unknown matching all.
 def vpop_expect(stack Array[Int64], height Int64, f Frame, want Int64) (Bool, Int64, Array[Int64], Int64) {
   const p = vpop(stack, height, f)
   if !p[0] {
     return p
   }
-  if p[1] != want && p[1] != 0 && want != 0 {
+  if want != 0 && !internal.types.vsub(p[1], want) {
+    return (false, p[1], stack, height)
+  }
+  return p
+}
+
+// Pop a reference of any reference type; the code is Unknown when the
+// frame is unreachable and the stack is at its floor.
+def vpop_ref(stack Array[Int64], height Int64, f Frame) (Bool, Int64, Array[Int64], Int64) {
+  const p = vpop(stack, height, f)
+  if !p[0] {
+    return p
+  }
+  if p[1] != 0 && !internal.types.is_ref(p[1]) {
     return (false, p[1], stack, height)
   }
   return p
@@ -1047,22 +1076,84 @@ def vpush(stack Array[Int64], height Int64, code Int64) (Array[Int64], Int64) {
   return (stack.append(code), height + 1)
 }
 
-// Validate one function body: (ok, msg). The body bytes span
-// [pos, limit) and begin with the locals vector; param_codes and
-// result_codes are the function type's vectors; ctx is the module
-// context (see the validator block comment).
-def vbody(data Bytes, pos Int64, limit Int64, param_codes Array[Int64], result_codes Array[Int64], ctx (Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64])) (Bool, String, Int64) {
-  const lr = locals_types(data, pos, limit, param_codes)
+
+// Validate one function body: (ok, msg, offset). The body bytes span
+// [pos, limit) and begin with the locals vector; the function's params
+// and results arrive closed, ctx is the module context.
+def vbody(data Bytes, pos Int64, limit Int64, param_codes Array[Int64], result_codes Array[Int64], c Ctx) (Bool, String, Int64) {
+  // The parameters arrive closed; only the declared locals close here
+  const lr = locals_types(data, pos, limit, [])
   if lr[0].failed {
     return (false, "malformed locals", lr[0].fail_offset)
   }
-  const f0 = Frame.new(2, [], result_codes, 0, false)
+  const cl = internal.types.close_all(c.tc, lr[1])
+  if !cl[0] {
+    return (false, "unknown type", lr[0].pos)
+  }
+  const lcs = with_tail(param_codes, cl[1])
+  const f0 = Frame.new(2, [], result_codes, 0, false, 0)
   const r = vinstrs(
-    new(data, lr[0].pos, limit), [], 0, [f0], 0, result_codes, lr[1], ctx)
+    new(data, lr[0].pos, limit), [], 0, [f0], 0, result_codes,
+    (lcs, init_flags(lcs, param_codes.length(), 0, []), []), c)
   if r.failed {
-    return (false, "type mismatch", r.fail_offset)
+    return (false, r.fail_msg, r.fail_offset)
   }
   return (true, "", -1)
+}
+
+// Which locals start out initialized: the parameters, and every
+// declaration that has a default value.
+def init_flags(lcs Array[Int64], n_params Int64, i Int64, acc Array[Int64]) Array[Int64] {
+  if i == lcs.length() {
+    return acc
+  }
+  return init_flags(lcs, n_params, i + 1, acc.append(flag_bit(i < n_params || internal.types.is_defaultable(lcs[i]))))
+}
+
+def flag_bit(b Bool) Int64 {
+  if b {
+    return 1
+  }
+  return 0
+}
+
+// A local set: its flag turns on and, if this is the first set since
+// the function began — or since the last reset — it goes on the
+// initialization stack.
+def set_local(lcs Array[Int64], lin Array[Int64], inits Array[Int64], x Int64) (Array[Int64], Array[Int64], Array[Int64]) {
+  if lin[x] == 1 {
+    return (lcs, lin, inits)
+  }
+  return (lcs, set_at(lin, x, 1), inits.append(x))
+}
+
+// Undo the local sets recorded on the initialization stack from
+// height `h` up.
+def reset_flags(lin Array[Int64], inits Array[Int64], h Int64) Array[Int64] {
+  return reset_flags_rest(lin, inits, h)
+}
+
+def reset_flags_rest(lin Array[Int64], inits Array[Int64], i Int64) Array[Int64] {
+  if i >= inits.length() {
+    return lin
+  }
+  return reset_flags_rest(set_at(lin, inits[i], 0), inits, i + 1)
+}
+
+// A copy of `xs` with position `i` holding `v`.
+def set_at(xs Array[Int64], i Int64, v Int64) Array[Int64] {
+  return set_at_rest(xs, i, v, 0, [])
+}
+
+def set_at_rest(xs Array[Int64], i Int64, v Int64, j Int64, acc Array[Int64]) Array[Int64] {
+  if j == xs.length() {
+    return acc
+  }
+  var got = xs[j]
+  if j == i {
+    got = v
+  }
+  return set_at_rest(xs, i, v, j + 1, acc.append(got))
 }
 
 // The locals runs, expanded to one type code per local (the vector's
@@ -1105,8 +1196,9 @@ def expand(acc Array[Int64], code Int64, n Int64) Array[Int64] {
 
 // The instruction walk: decode the next opcode (through the same
 // dispatch the decoder uses), type it against the stack, recurse.
-// The frames array's last element is the current frame.
-def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], ftop Int64, result_codes Array[Int64], lcs Array[Int64], ctx (Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64])) Reader {
+// The frames array's last element is the current frame; `loc` is the
+// locals triple (see the validator block comment).
+def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], ftop Int64, result_codes Array[Int64], loc (Array[Int64], Array[Int64], Array[Int64]), c Ctx) Reader {
   if r.failed {
     return r
   }
@@ -1116,31 +1208,36 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
   if r1.failed {
     return r1
   }
-  // end: pop the frame's end types, require the frame's floor.
+  // A constant expression draws on the constant subset only; the
+  // 0xfb family checks its own sub-opcode.
+  if frames[0].kind == 5 && op != 251 && !const_op(op) {
+    return bail(r1, r1.pos, "constant expression required")
+  }
   const f = frames[ftop]
+  const lcs = loc[0]
+  const lin = loc[1]
+  const inits = loc[2]
+  // end: pop the frame's end types, require the frame's floor, and
+  // undo the local sets made inside the frame.
   if op == 11 {
-    if f.kind == 4 {
-      // An else-less if carries an implicit empty arm: it can only
-      // type when the block's parameters equal its results.
-      if f.start_types.length() != f.end_types.length() || !codes_eq(f.start_types, f.end_types, 0) {
-        return bail(r1, r1.pos, "type mismatch")
-      }
+    // An else-less if carries an implicit empty arm: it can only
+    // type when the block's parameters go into its results.
+    if f.kind == 4 && !internal.types.seq_sub(f.start_types, f.end_types) {
+      return bail(r1, r1.pos, "type mismatch")
     }
     const e = pops_of(r1, stack, height, f, f.end_types, f.end_types.length())
-    if !e[0] {
+    if !e[0] || e[3] != f.height {
       return bail(r1, r1.pos, "type mismatch")
     }
-    if e[3] != f.height {
-      return bail(r1, r1.pos, "type mismatch")
-    }
+    const closed = (lcs, reset_flags(lin, inits, f.init_h), trunc_to(inits, f.init_h))
     if ftop == 0 {
-      // The body's final end: the stack must be exactly empty — it is,
+      // The body's final end: the stack is exactly empty — it is,
       // the frame check passed.
       return r1
     }
     const nf = frames[ftop - 1]
     const pu = push_all(e[2], e[3], nf.unreachable, f.end_types)
-    return vinstrs(r1, pu[0], pu[1], frames, ftop - 1, result_codes, lcs, ctx)
+    return vinstrs(r1, pu[0], pu[1], frames, ftop - 1, result_codes, closed, c)
   }
   if op == 5 {
     // else: only inside an if-frame; the label types restart.
@@ -1148,27 +1245,26 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
       return bail(r1, r1.pos, "type mismatch")
     }
     const e = pops_of(r1, stack, height, f, f.end_types, f.end_types.length())
-    if !e[0] {
+    if !e[0] || e[3] != f.height {
       return bail(r1, r1.pos, "type mismatch")
     }
-    if e[3] != f.height {
-      return bail(r1, r1.pos, "type mismatch")
-    }
-    const f2 = Frame.new(1, f.start_types, f.end_types, f.height, false)
+    const lin2 = reset_flags(lin, inits, f.init_h)
+    const inits2 = trunc_to(inits, f.init_h)
+    const f2 = Frame.new(1, f.start_types, f.end_types, f.height, false, inits2.length())
     const pu = push_all(e[2], e[3], false, f.start_types)
-    return vinstrs(r1, pu[0], pu[1], trunc_frames(frames, ftop).append(f2), ftop, result_codes, lcs, ctx)
+    return vinstrs(r1, pu[0], pu[1], trunc_frames(frames, ftop).append(f2), ftop, result_codes, (lcs, lin2, inits2), c)
   }
   if op == 2 || op == 3 || op == 4 {
-    return vblock(r1, op, stack, height, frames, ftop, result_codes, lcs, ctx)
+    return vblock(r1, op, stack, height, frames, ftop, result_codes, loc, c)
   }
   // unreachable
   if op == 0 {
-    const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true)
-    return vinstrs(r1, trunc_to(stack, f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, lcs, ctx)
+    const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true, f.init_h)
+    return vinstrs(r1, trunc_to(stack, f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, loc, c)
   }
   // nop
   if op == 1 {
-    return vinstrs(r1, stack, height, frames, ftop, result_codes, lcs, ctx)
+    return vinstrs(r1, stack, height, frames, ftop, result_codes, loc, c)
   }
   // br l
   if op == 12 {
@@ -1176,14 +1272,13 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if l[0].failed {
       return l[0]
     }
-    const target = frames[ftop - l[1]]
-    const want = label_types(target)
-    const e = pops_of(r1, stack, height, f, want, want.length())
+    const want = label_types(frames[ftop - l[1]])
+    const e = pops_wants(r1, stack, height, f, want)
     if !e[0] {
       return bail(r1, r1.pos, "type mismatch")
     }
-    const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true)
-    return vinstrs(l[0], trunc_to(e[2], f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, lcs, ctx)
+    const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true, f.init_h)
+    return vinstrs(l[0], trunc_to(e[2], f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, loc, c)
   }
   // br_if l
   if op == 13 {
@@ -1195,17 +1290,16 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if l[0].failed {
       return l[0]
     }
-    const target = frames[ftop - l[1]]
-    const want = label_types(target)
-    const e = pops_of(r1, p1[2], p1[3], f, want, want.length())
+    const want = label_types(frames[ftop - l[1]])
+    const e = pops_wants(l[0], p1[2], p1[3], f, want)
     if !e[0] {
-      return bail(r1, r1.pos, "type mismatch")
+      return bail(l[0], l[0].pos, "type mismatch")
     }
     const pu = push_all(e[2], e[3], f.unreachable, want)
-    return vinstrs(l[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return vinstrs(l[0], pu[0], pu[1], frames, ftop, result_codes, loc, c)
   }
   // br_table: the vec's labels first, then the default; every label's
-  // types must equal the default's, and the default's values pop once.
+  // values must pop against the stack, and the default's pop once.
   if op == 14 {
     const p1 = vpop_expect(stack, height, f, 127)
     if !p1[0] {
@@ -1228,28 +1322,29 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     }
     const want = label_types(frames[ftop - d[1]])
     // Each label's values pop against the stack then push back — the
-    // spec checks arity equality across labels, not type equality.
+    // popped values go back, so Unknown stays polymorphic and
+    // differently-typed labels can coexist.
     const t = br_table_labels(cn[0], cn[1], frames, ftop, want, p1[2], p1[3], f)
     if t[0].failed {
       return t[0]
     }
     // Continue past the whole immediate (labels + default): d[0] is
     // the reader after the default index; t sits before it.
-    const e = pops_of(d[0], t[1], t[2], f, want, want.length())
+    const e = pops_wants(d[0], t[1], t[2], f, want)
     if !e[0] {
       return bail(d[0], d[0].pos, "type mismatch")
     }
-    const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true)
-    return vinstrs(d[0], trunc_to(e[2], f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, lcs, ctx)
+    const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true, f.init_h)
+    return vinstrs(d[0], trunc_to(e[2], f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, loc, c)
   }
   // return
   if op == 15 {
-    const e = pops_of(r1, stack, height, f, result_codes, result_codes.length())
+    const e = pops_wants(r1, stack, height, f, result_codes)
     if !e[0] {
       return bail(r1, r1.pos, "type mismatch")
     }
-    const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true)
-    return vinstrs(r1, trunc_to(e[2], f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, lcs, ctx)
+    const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true, f.init_h)
+    return vinstrs(r1, trunc_to(e[2], f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, loc, c)
   }
   // call x
   if op == 16 {
@@ -1257,20 +1352,16 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if cx[0].failed {
       return cx[0]
     }
-    const so = ctx[5]
-    if cx[1] + 1 >= so.length() {
-      return bail(cx[0], cx[0].pos, "unknown function")
+    const so = func_sig(c, cx[1])
+    if !so[0] {
+      return bail(cx[0], cx[0].pos, "unknown function " + cx[1].to_string())
     }
-    const sg = ctx[4]
-    const lo = so[cx[1]]
-    const hi = so[cx[1] + 1]
-    const pmid = lo + split_scan(sg, lo, hi, lo) + 1
-    const e = pops_flat(cx[0], stack, height, f, sg, lo, pmid - 1)
+    const e = pops_wants(cx[0], stack, height, f, internal.types.sig_params(so[1]))
     if !e[0] {
       return bail(cx[0], cx[0].pos, "type mismatch")
     }
-    const pu = push_flat(e[2], e[3], f.unreachable, sg, pmid, hi)
-    return vinstrs(cx[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    const pu = push_all(e[2], e[3], f.unreachable, internal.types.sig_results(so[1]))
+    return vinstrs(cx[0], pu[0], pu[1], frames, ftop, result_codes, loc, c)
   }
   // call_indirect (type index, then table index)
   if op == 17 {
@@ -1282,32 +1373,82 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if tb[0].failed {
       return tb[0]
     }
-    const tcs = ctx[2]
-    if tb[1] >= tcs.length() {
-      return bail(tb[0], tb[0].pos, "unknown table")
+    if tb[1] >= c.tables.length() {
+      return bail(tb[0], tb[0].pos, "unknown table " + tb[1].to_string())
     }
-    if tcs[tb[1]] != 112 {
+    // the table must hold functions
+    if !internal.types.vsub(internal.types.mk_ref(112, true), c.tables[tb[1]]) {
       return bail(tb[0], tb[0].pos, "type mismatch")
     }
-    const tso = ctx[7]
-    if ti[1] + 1 >= tso.length() {
+    const so = internal.types.sig_at(c.tc, ti[1])
+    if !so[0] {
       return bail(ti[0], ti[0].pos, "unknown type")
     }
-    const tsg = ctx[6]
-    const lo = tso[ti[1]]
-    const hi = tso[ti[1] + 1]
-    const pmid = lo + split_scan(tsg, lo, hi, lo) + 1
     // the table index operand, then the call's parameters
     const p1 = vpop_expect(stack, height, f, 127)
     if !p1[0] {
       return bail(tb[0], tb[0].pos, "type mismatch")
     }
-    const e = pops_flat(tb[0], p1[2], p1[3], f, tsg, lo, pmid - 1)
+    const e = pops_wants(tb[0], p1[2], p1[3], f, internal.types.sig_params(so[1]))
     if !e[0] {
       return bail(tb[0], tb[0].pos, "type mismatch")
     }
-    const pu = push_flat(e[2], e[3], f.unreachable, tsg, pmid, hi)
-    return vinstrs(tb[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    const pu = push_all(e[2], e[3], f.unreachable, internal.types.sig_results(so[1]))
+    return vinstrs(tb[0], pu[0], pu[1], frames, ftop, result_codes, loc, c)
+  }
+  // return_call x
+  if op == 18 {
+    const cx = u32(r1)
+    if cx[0].failed {
+      return cx[0]
+    }
+    const so = func_sig(c, cx[1])
+    if !so[0] {
+      return bail(cx[0], cx[0].pos, "unknown function " + cx[1].to_string())
+    }
+    return vtail_call(cx[0], so[1], stack, height, frames, ftop, result_codes, loc, c)
+  }
+  // return_call_indirect (type index, then table index)
+  if op == 19 {
+    const ti = u32(r1)
+    if ti[0].failed {
+      return ti[0]
+    }
+    const tb = u32(ti[0])
+    if tb[0].failed {
+      return tb[0]
+    }
+    if tb[1] >= c.tables.length() {
+      return bail(tb[0], tb[0].pos, "unknown table " + tb[1].to_string())
+    }
+    if !internal.types.vsub(internal.types.mk_ref(112, true), c.tables[tb[1]]) {
+      return bail(tb[0], tb[0].pos, "type mismatch")
+    }
+    const so = internal.types.sig_at(c.tc, ti[1])
+    if !so[0] {
+      return bail(ti[0], ti[0].pos, "unknown type")
+    }
+    const p1 = vpop_expect(stack, height, f, 127)
+    if !p1[0] {
+      return bail(tb[0], tb[0].pos, "type mismatch")
+    }
+    return vtail_call(tb[0], so[1], p1[2], p1[3], frames, ftop, result_codes, loc, c)
+  }
+  // return_call_ref x: the callee's reference first, then its parameters
+  if op == 21 {
+    const cx = u32(r1)
+    if cx[0].failed {
+      return cx[0]
+    }
+    if !internal.types.func_at(c.tc, cx[1]) {
+      return bail(cx[0], cx[0].pos, "unknown type")
+    }
+    const p0 = vpop_expect(stack, height, f, type_ref(c, cx[1], true))
+    if !p0[0] {
+      return bail(cx[0], cx[0].pos, "type mismatch")
+    }
+    const off = internal.types.words_off(c.tc.canon[cx[1]])
+    return vtail_call(cx[0], off, p0[2], p0[3], frames, ftop, result_codes, loc, c)
   }
   // select t (a type-indexed select): one valtype, [t, t, i32] -> [t]
   if op == 28 {
@@ -1318,28 +1459,15 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if cn[1] != 1 {
       return bail(cn[0], cn[0].pos, "invalid result arity")
     }
-    const tv = u8(cn[0])
-    if tv[0].failed {
-      return tv[0]
+    const v = internal.types.valtype_at(cn[0].data, cn[0].pos, cn[0].limit)
+    if !v[0] {
+      return bail(cn[0], cn[0].pos, "malformed value type")
     }
-    const t = tv[1]
-    if t != 127 && t != 126 && t != 125 && t != 124 && t != 112 && t != 111 {
-      return bail(tv[0], tv[0].pos, "malformed value type")
+    const t = internal.types.close(c.tc, v[1])
+    if !t[0] {
+      return bail(cn[0], cn[0].pos, "unknown type")
     }
-    const p1 = vpop_expect(stack, height, f, 127)
-    if !p1[0] {
-      return bail(tv[0], tv[0].pos, "type mismatch")
-    }
-    const p2 = vpop_expect(p1[2], p1[3], f, t)
-    if !p2[0] {
-      return bail(tv[0], tv[0].pos, "type mismatch")
-    }
-    const p3 = vpop_expect(p2[2], p2[3], f, t)
-    if !p3[0] {
-      return bail(tv[0], tv[0].pos, "type mismatch")
-    }
-    const pu = push_all(p3[2], p3[3], f.unreachable, [t])
-    return vinstrs(tv[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return shape(stepped(cn[0], v[2]), stack, height, f, frames, ftop, result_codes, loc, c, [t[1], t[1], 127], [t[1]])
   }
   // drop
   if op == 26 {
@@ -1347,9 +1475,9 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if !e[0] {
       return bail(r1, r1.pos, "type mismatch")
     }
-    return vinstrs(r1, e[2], e[3], frames, ftop, result_codes, lcs, ctx)
+    return vinstrs(r1, e[2], e[3], frames, ftop, result_codes, loc, c)
   }
-  // select (untyped)
+  // select (untyped): two numbers of one type
   if op == 27 {
     const p1 = vpop_expect(stack, height, f, 127)
     if !p1[0] {
@@ -1363,6 +1491,10 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if !p3[0] {
       return bail(r1, r1.pos, "type mismatch")
     }
+    // both numeric, and one type unless Unknown
+    if (p2[1] != 0 && !internal.types.is_num(p2[1])) || (p3[1] != 0 && !internal.types.is_num(p3[1])) {
+      return bail(r1, r1.pos, "type mismatch")
+    }
     if p2[1] != p3[1] && p2[1] != 0 && p3[1] != 0 {
       return bail(r1, r1.pos, "type mismatch")
     }
@@ -1370,13 +1502,11 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if p2[1] != 0 {
       picked = p2[1]
     }
-    if picked == 111 || picked == 112 {
-      return bail(r1, r1.pos, "type mismatch")
-    }
     const pu = push_all(p3[2], p3[3], f.unreachable, [picked])
-    return vinstrs(r1, pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return vinstrs(r1, pu[0], pu[1], frames, ftop, result_codes, loc, c)
   }
   // ---- variable instructions ----
+  // local.get x: the local must be known to hold a value
   if op == 32 {
     const x = u32(r1)
     if x[0].failed {
@@ -1384,72 +1514,68 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     }
     const tc = local_code(lcs, x[1])
     if tc < 0 {
-      return bail(x[0], x[0].pos, "unknown local")
+      return bail(x[0], x[0].pos, "unknown local " + x[1].to_string())
+    }
+    if lin[x[1]] != 1 {
+      return bail(x[0], x[0].pos, "uninitialized local")
     }
     const pu = push_all(stack, height, f.unreachable, [tc])
-    return vinstrs(x[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return vinstrs(x[0], pu[0], pu[1], frames, ftop, result_codes, loc, c)
   }
-  if op == 33 {
+  // local.set x / local.tee x
+  if op == 33 || op == 34 {
     const x = u32(r1)
     if x[0].failed {
       return x[0]
     }
     const tc = local_code(lcs, x[1])
     if tc < 0 {
-      return bail(x[0], x[0].pos, "unknown local")
+      return bail(x[0], x[0].pos, "unknown local " + x[1].to_string())
     }
     const e = vpop_expect(stack, height, f, tc)
     if !e[0] {
       return bail(x[0], x[0].pos, "type mismatch")
     }
-    return vinstrs(x[0], e[2], e[3], frames, ftop, result_codes, lcs, ctx)
-  }
-  if op == 34 {
-    const x = u32(r1)
-    if x[0].failed {
-      return x[0]
-    }
-    const tc = local_code(lcs, x[1])
-    if tc < 0 {
-      return bail(x[0], x[0].pos, "unknown local")
-    }
-    const e = vpop_expect(stack, height, f, tc)
-    if !e[0] {
-      return bail(x[0], x[0].pos, "type mismatch")
+    const loc2 = set_local(lcs, lin, inits, x[1])
+    if op == 33 {
+      return vinstrs(x[0], e[2], e[3], frames, ftop, result_codes, loc2, c)
     }
     const pu = push_all(e[2], e[3], f.unreachable, [tc])
-    return vinstrs(x[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return vinstrs(x[0], pu[0], pu[1], frames, ftop, result_codes, loc2, c)
   }
+  // global.get x: a constant expression reads imports only
   if op == 35 {
     const x = u32(r1)
     if x[0].failed {
       return x[0]
     }
-    const gcs = ctx[0]
-    if x[1] >= gcs.length() {
-      return bail(x[0], x[0].pos, "unknown global")
+    if x[1] >= c.globals.length() || (frames[0].kind == 5 && x[1] >= c.n_imp_globals) {
+      return bail(x[0], x[0].pos, "unknown global " + x[1].to_string())
     }
-    const pu = push_all(stack, height, f.unreachable, [gcs[x[1]]])
-    return vinstrs(x[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    // ...and only an immutable one
+    if frames[0].kind == 5 && c.global_mut[x[1]] == 1 {
+      return bail(x[0], x[0].pos, "constant expression required")
+    }
+    const pu = push_all(stack, height, f.unreachable, [c.globals[x[1]]])
+    return vinstrs(x[0], pu[0], pu[1], frames, ftop, result_codes, loc, c)
   }
+  // global.set x
   if op == 36 {
     const x = u32(r1)
     if x[0].failed {
       return x[0]
     }
-    const gcs = ctx[0]
-    if x[1] >= gcs.length() {
-      return bail(x[0], x[0].pos, "unknown global")
+    if x[1] >= c.globals.length() {
+      return bail(x[0], x[0].pos, "unknown global " + x[1].to_string())
     }
-    const gm = ctx[1]
-    if gm[x[1]] != 1 {
-      return bail(x[0], x[0].pos, "global is immutable")
+    if c.global_mut[x[1]] != 1 {
+      return bail(x[0], x[0].pos, "immutable global")
     }
-    const e = vpop_expect(stack, height, f, gcs[x[1]])
+    const e = vpop_expect(stack, height, f, c.globals[x[1]])
     if !e[0] {
       return bail(x[0], x[0].pos, "type mismatch")
     }
-    return vinstrs(x[0], e[2], e[3], frames, ftop, result_codes, lcs, ctx)
+    return vinstrs(x[0], e[2], e[3], frames, ftop, result_codes, loc, c)
   }
   // ---- table.get / table.set ----
   if op == 37 || op == 38 {
@@ -1457,27 +1583,13 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if x[0].failed {
       return x[0]
     }
-    const tcs = ctx[2]
-    if x[1] >= tcs.length() {
-      return bail(x[0], x[0].pos, "unknown table")
+    if x[1] >= c.tables.length() {
+      return bail(x[0], x[0].pos, "unknown table " + x[1].to_string())
     }
     if op == 37 {
-      const pa = vpop_expect(stack, height, f, 127)
-      if !pa[0] {
-        return bail(x[0], x[0].pos, "type mismatch")
-      }
-      const pu = push_all(pa[2], pa[3], f.unreachable, [tcs[x[1]]])
-      return vinstrs(x[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+      return shape(x[0], stack, height, f, frames, ftop, result_codes, loc, c, [127], [c.tables[x[1]]])
     }
-    const pv = vpop_expect(stack, height, f, tcs[x[1]])
-    if !pv[0] {
-      return bail(x[0], x[0].pos, "type mismatch")
-    }
-    const pi = vpop_expect(pv[2], pv[3], f, 127)
-    if !pi[0] {
-      return bail(x[0], x[0].pos, "type mismatch")
-    }
-    return vinstrs(x[0], pi[2], pi[3], frames, ftop, result_codes, lcs, ctx)
+    return shape(x[0], stack, height, f, frames, ftop, result_codes, loc, c, [127, c.tables[x[1]]], [])
   }
   // ---- memory instructions (0x28..0x3e): memarg immediate ----
   if op >= 40 && op <= 62 {
@@ -1485,99 +1597,139 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if ma[0].failed {
       return ma[0]
     }
-    const cts = ctx[3]
-    if cts[0] < 1 {
-      return bail(ma[0], ma[0].pos, "unknown memory")
+    if c.n_mems < 1 {
+      return bail(ma[0], ma[0].pos, "unknown memory 0")
     }
     if ma[1] > mem_max_align(op) {
       return bail(ma[0], ma[0].pos, "alignment must not be larger than natural")
     }
-    const e = mem_pops(ma[0], stack, height, f, op)
-    if !e[0] {
-      return bail(ma[0], ma[0].pos, "type mismatch")
-    }
-    const res = mem_result(op)
-    const pu = push_all(e[2], e[3], f.unreachable, res)
-    return vinstrs(ma[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return shape(ma[0], stack, height, f, frames, ftop, result_codes, loc, c, mem_wants(op), mem_result(op))
   }
+  // memory.size
   if op == 63 {
-    const z = u8(r1)
-    if z[0].failed {
-      return z[0]
+    const z = zero_then(r1)
+    if z.failed {
+      return z
     }
-    if z[1] != 0 {
-      return bail(z[0], z[0].pos, "zero byte expected")
+    if c.n_mems < 1 {
+      return bail(z, z.pos, "unknown memory 0")
     }
-    const cts = ctx[3]
-    if cts[0] < 1 {
-      return bail(z[0], z[0].pos, "unknown memory")
-    }
-    const pu = push_all(stack, height, f.unreachable, [127])
-    return vinstrs(z[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return shape(z, stack, height, f, frames, ftop, result_codes, loc, c, [], [127])
   }
+  // memory.grow
   if op == 64 {
-    const z = u8(r1)
-    if z[0].failed {
-      return z[0]
+    const z = zero_then(r1)
+    if z.failed {
+      return z
     }
-    if z[1] != 0 {
-      return bail(z[0], z[0].pos, "zero byte expected")
+    if c.n_mems < 1 {
+      return bail(z, z.pos, "unknown memory 0")
     }
-    const cts = ctx[3]
-    if cts[0] < 1 {
-      return bail(z[0], z[0].pos, "unknown memory")
-    }
-    const p1 = vpop_expect(stack, height, f, 127)
-    if !p1[0] {
-      return bail(z[0], z[0].pos, "type mismatch")
-    }
-    const pu = push_all(p1[2], p1[3], f.unreachable, [127])
-    return vinstrs(z[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return shape(z, stack, height, f, frames, ftop, result_codes, loc, c, [127], [127])
   }
   // ---- reference instructions ----
+  // ref.null ht: the nullable reference to the heap type
   if op == 208 {
-    const t = u8(r1)
-    if t[0].failed {
-      return t[0]
+    const h = heaptype_imm(r1, c)
+    if h[0].failed {
+      return h[0]
     }
-    if t[1] != 112 && t[1] != 111 {
-      return bail(t[0], t[0].pos, "malformed reference type")
-    }
-    const pu = push_all(stack, height, f.unreachable, [t[1]])
-    return vinstrs(t[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return shape(h[0], stack, height, f, frames, ftop, result_codes, loc, c, [], [h[2]])
   }
+  // ref.is_null: any reference in, i32 out
   if op == 209 {
-    // ref.is_null: any reference in, i32 out
-    const p1 = vpop(stack, height, f)
+    const p1 = vpop_ref(stack, height, f)
     if !p1[0] {
       return bail(r1, r1.pos, "type mismatch")
     }
-    if p1[1] != 111 && p1[1] != 112 && p1[1] != 0 {
-      return bail(r1, r1.pos, "type mismatch")
-    }
     const pu = push_all(p1[2], p1[3], f.unreachable, [127])
-    return vinstrs(r1, pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return vinstrs(r1, pu[0], pu[1], frames, ftop, result_codes, loc, c)
   }
+  // ref.func x: a reference to the function's own type, non-null
   if op == 210 {
     const x = u32(r1)
     if x[0].failed {
       return x[0]
     }
-    const so = ctx[5]
-    if x[1] + 1 >= so.length() {
-      return bail(x[0], x[0].pos, "unknown function")
+    if x[1] >= c.func_types.length() {
+      return bail(x[0], x[0].pos, "unknown function " + x[1].to_string())
     }
-    // ref.func requires the function to be declared: exported,
-    // referenced by an element segment, or the start function.
-    if !mem_int(ctx[8], x[1], 0) {
+    if !mem_int(c.declared, x[1], 0) {
       return bail(x[0], x[0].pos, "undeclared function reference")
     }
-    const pu = push_all(stack, height, f.unreachable, [112])
-    return vinstrs(x[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return shape(x[0], stack, height, f, frames, ftop, result_codes, loc, c, [], [type_ref(c, c.func_types[x[1]], false)])
+  }
+  // ref.eq: two eqref in, i32 out
+  if op == 211 {
+    return shape(r1, stack, height, f, frames, ftop, result_codes, loc, c, [109, 109], [127])
+  }
+  // ref.as_non_null: a reference in, its non-null form out
+  if op == 212 {
+    const p1 = vpop_ref(stack, height, f)
+    if !p1[0] {
+      return bail(r1, r1.pos, "type mismatch")
+    }
+    const pu = push_all(p1[2], p1[3], f.unreachable, [non_null(p1[1])])
+    return vinstrs(r1, pu[0], pu[1], frames, ftop, result_codes, loc, c)
+  }
+  // br_on_null l / br_on_non_null l
+  if op == 213 || op == 214 {
+    const l = label_depth(r1, ftop)
+    if l[0].failed {
+      return l[0]
+    }
+    const want = label_types(frames[ftop - l[1]])
+    const p1 = vpop_ref(stack, height, f)
+    if !p1[0] {
+      return bail(l[0], l[0].pos, "type mismatch")
+    }
+    const nn = non_null(p1[1])
+    if op == 213 {
+      // the label takes the values below the reference; the
+      // fallthrough keeps them and the non-null reference
+      const e = pops_wants(l[0], p1[2], p1[3], f, want)
+      if !e[0] {
+        return bail(l[0], l[0].pos, "type mismatch")
+      }
+      const pu = push_all(e[2], e[3], f.unreachable, want)
+      const pu2 = push_all(pu[0], pu[1], f.unreachable, [nn])
+      return vinstrs(l[0], pu2[0], pu2[1], frames, ftop, result_codes, loc, c)
+    }
+    // the label takes the values and the non-null reference; the
+    // fallthrough keeps the values
+    if want.length() == 0 {
+      return bail(l[0], l[0].pos, "type mismatch")
+    }
+    const marked = push_all(p1[2], p1[3], f.unreachable, [nn])
+    const e = pops_wants(l[0], marked[0], marked[1], f, want)
+    if !e[0] {
+      return bail(l[0], l[0].pos, "type mismatch")
+    }
+    const pu = push_all(e[2], e[3], f.unreachable, want)
+    const d = vpop(pu[0], pu[1], f)
+    return vinstrs(l[0], d[2], d[3], frames, ftop, result_codes, loc, c)
+  }
+  // call_ref x: a nullable reference to the function type, then its params
+  if op == 20 {
+    const x = u32(r1)
+    if x[0].failed {
+      return x[0]
+    }
+    if !internal.types.func_at(c.tc, x[1]) {
+      return bail(x[0], x[0].pos, "unknown type")
+    }
+    const off = internal.types.words_off(c.tc.canon[x[1]])
+    return shape(x[0], stack, height, f, frames, ftop, result_codes, loc, c,
+      with_tail(internal.types.sig_params(off), [type_ref(c, x[1], true)]),
+      internal.types.sig_results(off))
   }
   // ---- the 0xfc family: bulk memory and table operations ----
   if op == 252 {
-    return vprefix_fc(r1, stack, height, frames, ftop, f, result_codes, lcs, ctx)
+    return vprefix_fc(r1, stack, height, frames, ftop, f, result_codes, loc, c)
+  }
+  // ---- the 0xfb family: the garbage collection and reference instructions ----
+  if op == 251 {
+    return vprefix_fb(r1, stack, height, frames, ftop, f, result_codes, loc, c)
   }
   // ---- t.const: decode the immediate, then push the type ----
   if op == 65 || op == 66 || op == 67 || op == 68 {
@@ -1608,226 +1760,727 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
       code = 124
     }
     const pu = push_all(stack, height, f.unreachable, [code])
-    return vinstrs(r2, pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return vinstrs(r2, pu[0], pu[1], frames, ftop, result_codes, loc, c)
   }
   // ---- numeric: the plain family 0x45..0xc4, typed by table ----
   if op >= 69 && op <= 196 {
     const s = num_opcode(op)
-    const e = pops_of(r1, stack, height, f, s[0], s[0].length())
-    if !e[0] {
-      return bail(r1, r1.pos, "type mismatch")
-    }
-    const pu = push_all(e[2], e[3], f.unreachable, s[1])
-    return vinstrs(r1, pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return shape(r1, stack, height, f, frames, ftop, result_codes, loc, c, s[0], s[1])
   }
   // The remaining opcodes are not decodable instructions — decode
   // never let them through.
   return bail(r1, r1.pos, "illegal opcode")
 }
 
+// A tail call: the callee's parameters pop, and its results must be
+// below the frame's own — they are what the caller receives. The code
+// after the call is unreachable.
+def vtail_call(r Reader, off Int64, stack Array[Int64], height Int64, frames Array[Frame], ftop Int64, result_codes Array[Int64], loc (Array[Int64], Array[Int64], Array[Int64]), c Ctx) Reader {
+  const f = frames[ftop]
+  const e = pops_wants(r, stack, height, f, internal.types.sig_params(off))
+  if !e[0] || !internal.types.seq_sub(internal.types.sig_results(off), result_codes) {
+    return bail(r, r.pos, "type mismatch")
+  }
+  const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true, f.init_h)
+  return vinstrs(r, trunc_to(e[2], f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, loc, c)
+}
+
+// The signature of function x: (ok, offset into the closed forms).
+def func_sig(c Ctx, x Int64) (Bool, Int64) {
+  if x >= c.func_types.length() {
+    return (false, 0)
+  }
+  return internal.types.sig_at(c.tc, c.func_types[x])
+}
+
+// A reference to the type at index x.
+def type_ref(c Ctx, x Int64, null Bool) Int64 {
+  return internal.types.mk_ref(128 + c.tc.canon[x], null)
+}
+
+// The non-null form of a popped reference; Unknown stays Unknown.
+def non_null(t Int64) Int64 {
+  if t == 0 {
+    return 0
+  }
+  return internal.types.mk_ref(internal.types.heap_of(t), false)
+}
+
+// `first` then `rest`.
+def with_tail(first Array[Int64], rest Array[Int64]) Array[Int64] {
+  return with_tail_rest(first, rest, 0, [])
+}
+
+def with_tail_rest(first Array[Int64], rest Array[Int64], i Int64, acc Array[Int64]) Array[Int64] {
+  if i == first.length() {
+    return appended(acc, rest, 0)
+  }
+  return with_tail_rest(first, rest, i + 1, acc.append(first[i]))
+}
+
+def appended(acc Array[Int64], rest Array[Int64], i Int64) Array[Int64] {
+  if i == rest.length() {
+    return acc
+  }
+  return appended(acc.append(rest[i]), rest, i + 1)
+}
+
+// The wants of a memory instruction: loads take an address, stores
+// the value then the address.
+def mem_wants(op Int64) Array[Int64] {
+  if op >= 54 {
+    return [127, mem_value(op)]
+  }
+  return [127]
+}
+
+// Pop `wants` in reverse order, then push `gives`: (ok, last, stack, height)
+def pops_wants(r Reader, stack Array[Int64], height Int64, f Frame, wants Array[Int64]) (Bool, Int64, Array[Int64], Int64) {
+  return pops_of(r, stack, height, f, wants, wants.length())
+}
+
+// Pop `wants` in reverse order and push `gives`, continuing the walk:
+// the shape of most instructions.
+def shape(r Reader, stack Array[Int64], height Int64, f Frame, frames Array[Frame], ftop Int64, result_codes Array[Int64], loc (Array[Int64], Array[Int64], Array[Int64]), c Ctx, wants Array[Int64], gives Array[Int64]) Reader {
+  const e = pops_of(r, stack, height, f, wants, wants.length())
+  if !e[0] {
+    return bail(r, r.pos, "type mismatch")
+  }
+  const pu = push_all(e[2], e[3], f.unreachable, gives)
+  return vinstrs(r, pu[0], pu[1], frames, ftop, result_codes, loc, c)
+}
+
 // The 0xfc family's validation: index spaces and stack shapes, on
 // the final opcode map (0x00-0x07 trunc_sat, 0x08-0x0b bulk memory,
 // 0x0c-0x11 table operations).
-def vprefix_fc(r Reader, stack Array[Int64], height Int64, frames Array[Frame], ftop Int64, f Frame, result_codes Array[Int64], lcs Array[Int64], ctx (Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64])) Reader {
+def vprefix_fc(r Reader, stack Array[Int64], height Int64, frames Array[Frame], ftop Int64, f Frame, result_codes Array[Int64], loc (Array[Int64], Array[Int64], Array[Int64]), c Ctx) Reader {
   const s = u32(r)
   if s[0].failed {
     return s[0]
   }
   const sub = s[1]
-  const cts = ctx[3]
   if sub <= 7 {
     // trunc_sat: one float in, one integer out
     const t = num_opcode_trunc_sat(sub)
-    const e = pops_of(s[0], stack, height, f, t[0], t[0].length())
-    if !e[0] {
-      return bail(s[0], s[0].pos, "type mismatch")
-    }
-    const pu = push_all(e[2], e[3], f.unreachable, t[1])
-    return vinstrs(s[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
+    return shape(s[0], stack, height, f, frames, ftop, result_codes, loc, c, t[0], t[1])
   }
-  if sub == 8 {
-    // memory.init x: data segment x, a memory, (i32 i32 i32) -> ()
+  if sub == 8 || sub == 9 {
+    // memory.init x / data.drop x: data segment x; memory.init then
+    // takes a reserved zero byte
     const d = u32(s[0])
     if d[0].failed {
       return d[0]
     }
-    const z = u8(d[0])
-    if z[0].failed {
-      return z[0]
+    var r2 = d[0]
+    if sub == 8 {
+      r2 = zero_then(d[0])
+      if r2.failed {
+        return r2
+      }
     }
-    if z[1] != 0 {
-      return bail(z[0], z[0].pos, "zero byte expected")
+    if d[1] >= c.n_datas {
+      return bail(r2, r2.pos, "unknown data segment " + d[1].to_string())
     }
-    if d[1] >= cts[1] {
-      return bail(d[0], d[0].pos, "unknown data segment")
+    if sub == 9 {
+      return vinstrs(r2, stack, height, frames, ftop, result_codes, loc, c)
     }
-    if cts[0] < 1 {
-      return bail(z[0], z[0].pos, "unknown memory")
-    }
-    return vpop3_push0(z[0], stack, height, f, frames, ftop, result_codes, lcs, ctx)
+    return memory_bulk(r2, stack, height, f, frames, ftop, result_codes, loc, c)
   }
-  if sub == 9 {
-    // data.drop x
-    const d = u32(s[0])
-    if d[0].failed {
-      return d[0]
+  if sub == 10 || sub == 11 {
+    // memory.copy: two reserved zero bytes; memory.fill: one
+    var r2 = zero_then(s[0])
+    if r2.failed {
+      return r2
     }
-    if d[1] >= cts[1] {
-      return bail(d[0], d[0].pos, "unknown data segment")
+    if sub == 10 {
+      r2 = zero_then(r2)
+      if r2.failed {
+        return r2
+      }
     }
-    return vinstrs(d[0], stack, height, frames, ftop, result_codes, lcs, ctx)
+    return memory_bulk(r2, stack, height, f, frames, ftop, result_codes, loc, c)
   }
-  if sub == 10 {
-    // memory.copy: two reserved zero bytes, (i32 i32 i32) -> ()
-    const z1 = u8(s[0])
-    if z1[0].failed {
-      return z1[0]
-    }
-    if z1[1] != 0 {
-      return bail(z1[0], z1[0].pos, "zero byte expected")
-    }
-    const z2 = u8(z1[0])
-    if z2[0].failed {
-      return z2[0]
-    }
-    if z2[1] != 0 {
-      return bail(z2[0], z2[0].pos, "zero byte expected")
-    }
-    if cts[0] < 1 {
-      return bail(z2[0], z2[0].pos, "unknown memory")
-    }
-    return vpop3_push0(z2[0], stack, height, f, frames, ftop, result_codes, lcs, ctx)
-  }
-  if sub == 11 {
-    // memory.fill: one reserved zero byte, (i32 i32 i32) -> ()
-    const z = u8(s[0])
-    if z[0].failed {
-      return z[0]
-    }
-    if z[1] != 0 {
-      return bail(z[0], z[0].pos, "zero byte expected")
-    }
-    if cts[0] < 1 {
-      return bail(z[0], z[0].pos, "unknown memory")
-    }
-    return vpop3_push0(z[0], stack, height, f, frames, ftop, result_codes, lcs, ctx)
-  }
-  if sub == 12 {
-    // table.init y x: element segment y, table x
+  if sub == 12 || sub == 13 {
+    // table.init y x / elem.drop y: element segment y
     const ey = u32(s[0])
     if ey[0].failed {
       return ey[0]
     }
-    const tx = u32(ey[0])
+    if ey[1] >= c.elems.length() {
+      return bail(ey[0], ey[0].pos, "unknown elem segment " + ey[1].to_string())
+    }
+    if sub == 13 {
+      return vinstrs(ey[0], stack, height, frames, ftop, result_codes, loc, c)
+    }
+    const tx = table_imm(ey[0], c)
     if tx[0].failed {
       return tx[0]
     }
-    if ey[1] >= cts[2] {
-      return bail(ey[0], ey[0].pos, "unknown elem segment")
-    }
-    const tcs = ctx[2]
-    if tx[1] >= tcs.length() {
-      return bail(tx[0], tx[0].pos, "unknown table")
-    }
-    // elem segment y's type must match table x's; the segment types
-    // ride behind the three counts in the counts array.
-    if cts[3 + ey[1]] != tcs[tx[1]] {
+    // the segment's type must go into the table's
+    if !internal.types.vsub(c.elems[ey[1]], c.tables[tx[1]]) {
       return bail(tx[0], tx[0].pos, "type mismatch")
     }
-    return vpop3_push0(tx[0], stack, height, f, frames, ftop, result_codes, lcs, ctx)
-  }
-  if sub == 13 {
-    // elem.drop y
-    const ey = u32(s[0])
-    if ey[0].failed {
-      return ey[0]
-    }
-    if ey[1] >= cts[2] {
-      return bail(ey[0], ey[0].pos, "unknown elem segment")
-    }
-    return vinstrs(ey[0], stack, height, frames, ftop, result_codes, lcs, ctx)
+    return vpop3_push0(tx[0], stack, height, f, frames, ftop, result_codes, loc, c)
   }
   if sub == 14 {
     // table.copy x y: destination table, source table
-    const tx = u32(s[0])
+    const tx = table_imm(s[0], c)
     if tx[0].failed {
       return tx[0]
     }
-    const ty = u32(tx[0])
+    const ty = table_imm(tx[0], c)
     if ty[0].failed {
       return ty[0]
     }
-    const tcs = ctx[2]
-    if tx[1] >= tcs.length() {
-      return bail(tx[0], tx[0].pos, "unknown table")
-    }
-    if ty[1] >= tcs.length() {
-      return bail(ty[0], ty[0].pos, "unknown table")
-    }
-    if tcs[tx[1]] != tcs[ty[1]] {
+    if !internal.types.vsub(c.tables[ty[1]], c.tables[tx[1]]) {
       return bail(ty[0], ty[0].pos, "type mismatch")
     }
-    return vpop3_push0(ty[0], stack, height, f, frames, ftop, result_codes, lcs, ctx)
+    return vpop3_push0(ty[0], stack, height, f, frames, ftop, result_codes, loc, c)
   }
-  if sub == 15 {
-    // table.grow x: [t, i32] -> [i32]
-    const tx = u32(s[0])
-    if tx[0].failed {
-      return tx[0]
-    }
-    const tcs = ctx[2]
-    if tx[1] >= tcs.length() {
-      return bail(tx[0], tx[0].pos, "unknown table")
-    }
-    const pn = vpop_expect(stack, height, f, 127)
-    if !pn[0] {
-      return bail(tx[0], tx[0].pos, "type mismatch")
-    }
-    const pv = vpop_expect(pn[2], pn[3], f, tcs[tx[1]])
-    if !pv[0] {
-      return bail(tx[0], tx[0].pos, "type mismatch")
-    }
-    const pu = push_all(pv[2], pv[3], f.unreachable, [127])
-    return vinstrs(tx[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
-  }
-  if sub == 16 {
-    // table.size x: [] -> [i32]
-    const tx = u32(s[0])
-    if tx[0].failed {
-      return tx[0]
-    }
-    const tcs = ctx[2]
-    if tx[1] >= tcs.length() {
-      return bail(tx[0], tx[0].pos, "unknown table")
-    }
-    const pu = push_all(stack, height, f.unreachable, [127])
-    return vinstrs(tx[0], pu[0], pu[1], frames, ftop, result_codes, lcs, ctx)
-  }
-  if sub == 17 {
+  if sub == 15 || sub == 16 || sub == 17 {
+    // table.grow x: [t, i32] -> [i32]; table.size x: [] -> [i32];
     // table.fill x: [i32, t, i32] -> []
-    const tx = u32(s[0])
+    const tx = table_imm(s[0], c)
     if tx[0].failed {
       return tx[0]
     }
-    const tcs = ctx[2]
-    if tx[1] >= tcs.length() {
-      return bail(tx[0], tx[0].pos, "unknown table")
+    const t = c.tables[tx[1]]
+    if sub == 15 {
+      return shape(tx[0], stack, height, f, frames, ftop, result_codes, loc, c, [t, 127], [127])
     }
-    const pn = vpop_expect(stack, height, f, 127)
-    if !pn[0] {
-      return bail(tx[0], tx[0].pos, "type mismatch")
+    if sub == 16 {
+      return shape(tx[0], stack, height, f, frames, ftop, result_codes, loc, c, [], [127])
     }
-    const pv = vpop_expect(pn[2], pn[3], f, tcs[tx[1]])
-    if !pv[0] {
-      return bail(tx[0], tx[0].pos, "type mismatch")
-    }
-    const pi = vpop_expect(pv[2], pv[3], f, 127)
-    if !pi[0] {
-      return bail(tx[0], tx[0].pos, "type mismatch")
-    }
-    return vinstrs(tx[0], pi[2], pi[3], frames, ftop, result_codes, lcs, ctx)
+    return shape(tx[0], stack, height, f, frames, ftop, result_codes, loc, c, [127, t, 127], [])
   }
   return bail(s[0], s[0].pos, "illegal opcode")
+}
+
+// One reserved zero byte.
+def zero_then(r Reader) Reader {
+  const z = u8(r)
+  if z[0].failed {
+    return z[0]
+  }
+  if z[1] != 0 {
+    return bail(z[0], z[0].pos, "zero byte expected")
+  }
+  return z[0]
+}
+
+// memory.copy / memory.fill after their reserved bytes, and
+// memory.init after its segment: a memory, (i32 i32 i32) -> ()
+def memory_bulk(r Reader, stack Array[Int64], height Int64, f Frame, frames Array[Frame], ftop Int64, result_codes Array[Int64], loc (Array[Int64], Array[Int64], Array[Int64]), c Ctx) Reader {
+  if c.n_mems < 1 {
+    return bail(r, r.pos, "unknown memory 0")
+  }
+  return vpop3_push0(r, stack, height, f, frames, ftop, result_codes, loc, c)
+}
+
+// A table index immediate that must resolve: (reader, index).
+def table_imm(r Reader, c Ctx) (Reader, Int64) {
+  const t = u32(r)
+  if t[0].failed {
+    return (t[0], -1)
+  }
+  if t[1] >= c.tables.length() {
+    return (bail(t[0], t[0].pos, "unknown table " + t[1].to_string()), -1)
+  }
+  return (t[0], t[1])
+}
+
+// ---- the 0xfb family ----
+//
+// The garbage collection and reference instructions, by sub-opcode:
+// 0x00-0x05 struct, 0x06-0x13 array, 0x14-0x17 test and cast,
+// 0x18-0x1a conversions, 0x1b-0x1e i31. A type index must name a type
+// of the instruction's kind; a field or element reads and writes as
+// i32 when it is packed, and only then take a _s or _u form.
+
+def vprefix_fb(r Reader, stack Array[Int64], height Int64, frames Array[Frame], ftop Int64, f Frame, result_codes Array[Int64], loc (Array[Int64], Array[Int64], Array[Int64]), c Ctx) Reader {
+  const s = u32(r)
+  if s[0].failed {
+    return s[0]
+  }
+  const sub = s[1]
+  if frames[0].kind == 5 && !const_fb(sub) {
+    return bail(s[0], s[0].pos, "constant expression required")
+  }
+  if sub == 0 || sub == 1 {
+    // struct.new x / struct.new_default x: the fields, in order
+    const st = struct_imm(s[0], c)
+    if st[0].failed {
+      return st[0]
+    }
+    if sub == 1 && !struct_defaultable(st[3], 0) {
+      return bail(st[0], st[0].pos, "field is not defaultable")
+    }
+    if sub == 1 {
+      return shape(st[0], stack, height, f, frames, ftop, result_codes, loc, c, [], [type_ref(c, st[1], false)])
+    }
+    return shape(st[0], stack, height, f, frames, ftop, result_codes, loc, c, st[2], [type_ref(c, st[1], false)])
+  }
+  if sub == 2 || sub == 3 || sub == 4 {
+    // struct.get / struct.get_s / struct.get_u x i
+    var form = 2
+    if sub == 2 {
+      form = 1
+    }
+    const fi = field_imm(s[0], c, form)
+    if fi[0].failed {
+      return fi[0]
+    }
+    return shape(fi[0], stack, height, f, frames, ftop, result_codes, loc, c, [type_ref(c, fi[1], true)], [fi[2]])
+  }
+  if sub == 5 {
+    // struct.set x i
+    const fi = field_imm(s[0], c, 0)
+    if fi[0].failed {
+      return fi[0]
+    }
+    if fi[3] != 1 {
+      return bail(fi[0], fi[0].pos, "immutable field")
+    }
+    return shape(fi[0], stack, height, f, frames, ftop, result_codes, loc, c, [type_ref(c, fi[1], true), fi[2]], [])
+  }
+  if sub == 6 || sub == 7 {
+    // array.new x: [t, i32] -> [(ref x)]; array.new_default x: [i32]
+    const ai = array_imm(s[0], c)
+    if ai[0].failed {
+      return ai[0]
+    }
+    if sub == 7 {
+      if !internal.types.is_defaultable(ai[2]) {
+        return bail(ai[0], ai[0].pos, "type mismatch")
+      }
+      return shape(ai[0], stack, height, f, frames, ftop, result_codes, loc, c, [127], [type_ref(c, ai[1], false)])
+    }
+    return shape(ai[0], stack, height, f, frames, ftop, result_codes, loc, c, [ai[2], 127], [type_ref(c, ai[1], false)])
+  }
+  if sub == 8 {
+    // array.new_fixed x n: n elements
+    const ai = array_imm(s[0], c)
+    if ai[0].failed {
+      return ai[0]
+    }
+    const n = u32(ai[0])
+    if n[0].failed {
+      return n[0]
+    }
+    // a count no body could fill is refused before it is expanded
+    if n[1] > 1000000 {
+      return bail(n[0], n[0].pos, "type mismatch")
+    }
+    return shape(n[0], stack, height, f, frames, ftop, result_codes, loc, c, repeat(ai[2], n[1], []), [type_ref(c, ai[1], false)])
+  }
+  if sub == 9 || sub == 10 {
+    // array.new_data x y / array.new_elem x y: the offset and the length
+    // in the segment, [i32, i32] -> [(ref x)]
+    const ai = array_imm(s[0], c)
+    if ai[0].failed {
+      return ai[0]
+    }
+    const y = u32(ai[0])
+    if y[0].failed {
+      return y[0]
+    }
+    const src = array_source(c, sub, ai[3], y[1])
+    if src[0] {
+      return bail(y[0], y[0].pos, src[1])
+    }
+    return shape(y[0], stack, height, f, frames, ftop, result_codes, loc, c, [127, 127], [type_ref(c, ai[1], false)])
+  }
+  if sub == 11 || sub == 12 || sub == 13 {
+    // array.get / array.get_s / array.get_u x: [(ref null x), i32] -> [t]
+    const ai = array_imm(s[0], c)
+    if ai[0].failed {
+      return ai[0]
+    }
+    if (sub == 11) == internal.types.is_packed(ai[3]) {
+      return bail(ai[0], ai[0].pos, "type mismatch")
+    }
+    return shape(ai[0], stack, height, f, frames, ftop, result_codes, loc, c, [type_ref(c, ai[1], true), 127], [ai[2]])
+  }
+  if sub == 14 || sub == 16 {
+    // array.set x: [(ref null x), i32, t] -> []
+    // array.fill x: [(ref null x), i32, t, i32] -> []
+    const ai = array_imm(s[0], c)
+    if ai[0].failed {
+      return ai[0]
+    }
+    if ai[4] != 1 {
+      return bail(ai[0], ai[0].pos, "immutable array")
+    }
+    if sub == 14 {
+      return shape(ai[0], stack, height, f, frames, ftop, result_codes, loc, c, [type_ref(c, ai[1], true), 127, ai[2]], [])
+    }
+    return shape(ai[0], stack, height, f, frames, ftop, result_codes, loc, c, [type_ref(c, ai[1], true), 127, ai[2], 127], [])
+  }
+  if sub == 15 {
+    // array.len: [(ref null array)] -> [i32]
+    return shape(s[0], stack, height, f, frames, ftop, result_codes, loc, c, [106], [127])
+  }
+  if sub == 17 {
+    // array.copy x1 x2: [(ref null x1), i32, (ref null x2), i32, i32] -> []
+    const a1 = array_imm(s[0], c)
+    if a1[0].failed {
+      return a1[0]
+    }
+    const a2 = array_imm(a1[0], c)
+    if a2[0].failed {
+      return a2[0]
+    }
+    if a1[4] != 1 || a2[4] != 1 {
+      return bail(a2[0], a2[0].pos, "immutable array")
+    }
+    if !internal.types.zsub(a2[3], a1[3]) {
+      return bail(a2[0], a2[0].pos, "array types do not match")
+    }
+    return shape(a2[0], stack, height, f, frames, ftop, result_codes, loc, c,
+      [type_ref(c, a1[1], true), 127, type_ref(c, a2[1], true), 127, 127], [])
+  }
+  if sub == 18 || sub == 19 {
+    // array.init_data x y / array.init_elem x y: [(ref null x), i32, i32, i32] -> []
+    const ai = array_imm(s[0], c)
+    if ai[0].failed {
+      return ai[0]
+    }
+    const y = u32(ai[0])
+    if y[0].failed {
+      return y[0]
+    }
+    if ai[4] != 1 {
+      return bail(y[0], y[0].pos, "immutable array")
+    }
+    const src = array_source(c, sub - 9, ai[3], y[1])
+    if src[0] {
+      return bail(y[0], y[0].pos, src[1])
+    }
+    return shape(y[0], stack, height, f, frames, ftop, result_codes, loc, c, [type_ref(c, ai[1], true), 127, 127, 127], [])
+  }
+  if sub == 20 || sub == 21 || sub == 22 || sub == 23 {
+    // ref.test / ref.cast (null) ht: the operand is any reference of
+    // the heap type's hierarchy; the cast yields rt
+    const h = heaptype_imm(s[0], c)
+    if h[0].failed {
+      return h[0]
+    }
+    const top = internal.types.mk_ref(internal.types.top_of(h[1]), true)
+    if sub <= 21 {
+      return shape(h[0], stack, height, f, frames, ftop, result_codes, loc, c, [top], [127])
+    }
+    // the cast yields rt: non-null for ref.cast, nullable for its null form
+    return shape(h[0], stack, height, f, frames, ftop, result_codes, loc, c, [top], [internal.types.mk_ref(h[1], sub == 23)])
+  }
+  if sub == 24 || sub == 25 {
+    return vbr_on_cast(s[0], sub == 24, stack, height, frames, ftop, f, result_codes, loc, c)
+  }
+  if sub == 26 || sub == 27 {
+    // any.convert_extern / extern.convert_any: [t] -> [t'] with t and
+    // t' in the two hierarchies and the same nullability — a non-null
+    // reference stays non-null, a polymorphic operand reads as one
+    var want = 111
+    var heap = 110
+    if sub == 27 {
+      want = 110
+      heap = 111
+    }
+    // the operand's own type decides, so it is popped one by one
+    const p0 = vpop_expect(stack, height, f, want)
+    if !p0[0] {
+      return bail(s[0], s[0].pos, "type mismatch")
+    }
+    const pu = push_all(p0[2], p0[3], f.unreachable, [internal.types.mk_ref(heap, p0[1] != 0 && internal.types.nullable(p0[1]))])
+    return vinstrs(s[0], pu[0], pu[1], frames, ftop, result_codes, loc, c)
+  }
+  if sub == 28 {
+    // ref.i31: [i32] -> [(ref i31)]
+    return shape(s[0], stack, height, f, frames, ftop, result_codes, loc, c, [127], [internal.types.mk_ref(108, false)])
+  }
+  if sub == 29 || sub == 30 {
+    // i31.get_s / i31.get_u: [(ref null i31)] -> [i32]
+    return shape(s[0], stack, height, f, frames, ftop, result_codes, loc, c, [108], [127])
+  }
+  return bail(s[0], s[0].pos, "illegal opcode")
+}
+
+// br_on_cast / br_on_cast_fail flags l ht1 ht2. The cast goes from
+// rt1 to rt2 (rt2 below rt1). On success the label takes rt2 and the
+// fallthrough keeps rt1 minus rt2 — without the null when rt2 takes
+// it; on failure the two swap.
+def vbr_on_cast(r Reader, on_cast Bool, stack Array[Int64], height Int64, frames Array[Frame], ftop Int64, f Frame, result_codes Array[Int64], loc (Array[Int64], Array[Int64], Array[Int64]), c Ctx) Reader {
+  const z = u8(r)
+  if z[0].failed {
+    return z[0]
+  }
+  const l = label_depth(z[0], ftop)
+  if l[0].failed {
+    return l[0]
+  }
+  const h1 = heaptype_imm(l[0], c)
+  if h1[0].failed {
+    return h1[0]
+  }
+  const h2 = heaptype_imm(h1[0], c)
+  if h2[0].failed {
+    return h2[0]
+  }
+  // the flags byte: bit 0 makes rt1 nullable, bit 1 rt2
+  const t1 = internal.types.mk_ref(h1[1], z[1] % 2 == 1)
+  const t2 = internal.types.mk_ref(h2[1], z[1] / 2 == 1)
+  const diff = diff_ref(t2, t1)
+  var taken = diff
+  var kept = t2
+  if on_cast {
+    taken = t2
+    kept = diff
+  }
+  if !internal.types.vsub(t2, t1) {
+    return bail(h2[0], h2[0].pos, "type mismatch")
+  }
+  const want = label_types(frames[ftop - l[1]])
+  if want.length() == 0 || !internal.types.vsub(taken, want[want.length() - 1]) {
+    return bail(h2[0], h2[0].pos, "type mismatch")
+  }
+  // pop_val(rt1); push_val(taken); the label's values pop and return;
+  // one pop undoes the label's own operand
+  const p1 = vpop_expect(stack, height, f, t1)
+  if !p1[0] {
+    return bail(h2[0], h2[0].pos, "type mismatch")
+  }
+  const marked = push_all(p1[2], p1[3], f.unreachable, [taken])
+  const e = pops_wants(h2[0], marked[0], marked[1], f, want)
+  if !e[0] {
+    return bail(h2[0], h2[0].pos, "type mismatch")
+  }
+  const pu = push_all(e[2], e[3], f.unreachable, want)
+  const d = vpop(pu[0], pu[1], f)
+  const pu2 = push_all(d[2], d[3], f.unreachable, [kept])
+  return vinstrs(h2[0], pu2[0], pu2[1], frames, ftop, result_codes, loc, c)
+}
+
+// The type rt1 minus rt2: without the null when rt2 is nullable — a
+// null is then of rt2 and leaves on the cast — and rt1 itself when
+// rt2 is not, since the null stays behind.
+def diff_ref(t2 Int64, t1 Int64) Int64 {
+  if internal.types.nullable(t2) {
+    return internal.types.mk_ref(internal.types.heap_of(t1), false)
+  }
+  return t1
+}
+
+// A heap type immediate: (reader, the closed heap code, the nullable
+// reference to it).
+def heaptype_imm(r Reader, c Ctx) (Reader, Int64, Int64) {
+  const h = internal.types.heap_at(r.data, r.pos, r.limit)
+  if !h[0] {
+    return (bail(r, r.pos, "malformed reference type"), 0, 0)
+  }
+  const t = internal.types.close(c.tc, internal.types.mk_ref(h[1], true))
+  if !t[0] {
+    return (bail(r, r.pos, "unknown type"), 0, 0)
+  }
+  return (stepped(r, h[2]), internal.types.heap_of(t[1]), t[1])
+}
+
+// A struct type index immediate: (reader, x, the fields' value
+// types, the canonical id).
+def struct_imm(r Reader, c Ctx) (Reader, Int64, Array[Int64], Int64) {
+  const x = u32(r)
+  if x[0].failed {
+    return (x[0], -1, [], -1)
+  }
+  if !internal.types.has_type(c.tc, x[1]) || internal.types.kind_at(c.tc, x[1]) != 1 {
+    return (bail(x[0], x[0].pos, "unknown type"), -1, [], -1)
+  }
+  const id = c.tc.canon[x[1]]
+  return (x[0], x[1], field_values(id, 0, []), id)
+}
+
+def field_values(id Int64, i Int64, acc Array[Int64]) Array[Int64] {
+  if i == internal.types.field_count(id) {
+    return acc
+  }
+  return field_values(id, i + 1, acc.append(internal.types.unpacked(internal.types.field_of(id, i)[0])))
+}
+
+// Whether every field of the struct has a default value.
+def struct_defaultable(id Int64, i Int64) Bool {
+  if i == internal.types.field_count(id) {
+    return true
+  }
+  return internal.types.is_defaultable(internal.types.unpacked(internal.types.field_of(id, i)[0]))
+    && struct_defaultable(id, i + 1)
+}
+
+// A struct field immediate x i: (reader, x, the value type, mutable).
+// `form` says which fields the instruction takes — 0 any (a set), 1 an
+// unpacked one (a plain get), 2 a packed one (a _s or _u get).
+def field_imm(r Reader, c Ctx, form Int64) (Reader, Int64, Int64, Int64) {
+  const st = struct_imm(r, c)
+  if st[0].failed {
+    return (st[0], -1, 0, 0)
+  }
+  const fi = u32(st[0])
+  if fi[0].failed {
+    return (fi[0], -1, 0, 0)
+  }
+  if fi[1] >= internal.types.field_count(st[3]) {
+    return (bail(fi[0], fi[0].pos, "unknown field"), -1, 0, 0)
+  }
+  const f = internal.types.field_of(st[3], fi[1])
+  const packed = internal.types.is_packed(f[0])
+  if (form == 1 && packed) || (form == 2 && !packed) {
+    return (bail(fi[0], fi[0].pos, "type mismatch"), -1, 0, 0)
+  }
+  return (fi[0], st[1], internal.types.unpacked(f[0]), f[1])
+}
+
+// An array type index immediate: (reader, x, the element's value
+// type, its storage type, mutable, the canonical id).
+def array_imm(r Reader, c Ctx) (Reader, Int64, Int64, Int64, Int64, Int64) {
+  const x = u32(r)
+  if x[0].failed {
+    return (x[0], -1, 0, 0, 0, -1)
+  }
+  if !internal.types.has_type(c.tc, x[1]) || internal.types.kind_at(c.tc, x[1]) != 2 {
+    return (bail(x[0], x[0].pos, "unknown type"), -1, 0, 0, 0, -1)
+  }
+  const id = c.tc.canon[x[1]]
+  const f = internal.types.field_of(id, 0)
+  return (x[0], x[1], internal.types.unpacked(f[0]), f[0], f[1], id)
+}
+
+// What an array takes from a data or element segment: (failed, msg).
+// Data needs a packed or numeric field, elements a type below the
+// element type's.
+def array_source(c Ctx, sub Int64, st Int64, y Int64) (Bool, String) {
+  if sub == 9 {
+    if internal.types.is_ref(st) {
+      return (true, "array type is not numeric or vector")
+    }
+    if y >= c.n_datas {
+      return (true, "unknown data segment " + y.to_string())
+    }
+    return (false, "")
+  }
+  if y >= c.elems.length() {
+    return (true, "unknown elem segment " + y.to_string())
+  }
+  if !internal.types.vsub(c.elems[y], internal.types.unpacked(st)) {
+    return (true, "type mismatch")
+  }
+  return (false, "")
+}
+
+def repeat(v Int64, n Int64, acc Array[Int64]) Array[Int64] {
+  if n == 0 {
+    return acc
+  }
+  return repeat(v, n - 1, acc.append(v))
+}
+
+// ---- constant expressions ----
+
+// The instructions a constant expression may hold: its end, the
+// numeric constants, ref.null and ref.func, global.get, and the
+// integer add/sub/mul of the extended-const proposal.
+def const_op(op Int64) Bool {
+  return op == 11 || (op >= 65 && op <= 68) || op == 208 || op == 210 || op == 35
+    || op == 106 || op == 107 || op == 108 || op == 124 || op == 125 || op == 126
+}
+
+// The 0xfb sub-opcodes a constant expression may hold: the struct
+// constructors (0, 1), the array constructors up to array.new_fixed
+// (6, 7, 8), the extern conversions, and ref.i31 — the accesses and
+// array.new_data / array.new_elem stay out.
+def const_fb(sub Int64) Bool {
+  return sub <= 1 || (sub >= 6 && sub <= 8) || (sub >= 26 && sub <= 28)
+}
+
+// A constant expression of type `expect`, from `pos` through its
+// terminating end: (ok, msg, pos) — pos is where the expression ended,
+// or where it failed.
+def vconst(data Bytes, pos Int64, limit Int64, expect Int64, c Ctx) (Bool, String, Int64) {
+  const f0 = Frame.new(5, [], [expect], 0, false, 0)
+  const r = vinstrs(new(data, pos, limit), [], 0, [f0], 0, [expect], ([], [], []), c)
+  if r.failed {
+    return (false, r.fail_msg, r.fail_offset)
+  }
+  return (true, "", r.pos)
+}
+
+// The ref.func immediates of a constant expression, and the reader
+// after its end: the validator's declared-function set reads every
+// initializer through this. A constant expression is a flat sequence,
+// so the walk is its own small dispatch over the constant
+// instructions; one outside them ends it (the validator refuses that
+// expression anyway). (reader, indices)
+def const_refs(r Reader) (Reader, Array[Int64]) {
+  return const_refs_rest(r, [])
+}
+
+def const_refs_rest(r Reader, acc Array[Int64]) (Reader, Array[Int64]) {
+  if r.failed {
+    return (r, acc)
+  }
+  const p = u8(r)
+  const r1 = p[0]
+  const op = p[1]
+  if r1.failed {
+    return (r1, acc)
+  }
+  if op == 11 {
+    return (r1, acc)
+  }
+  if op == 65 || op == 106 || op == 107 || op == 108 {
+    return const_refs_rest(s32(r1)[0], acc)
+  }
+  if op == 66 || op == 124 || op == 125 || op == 126 {
+    return const_refs_rest(s64(r1)[0], acc)
+  }
+  if op == 67 {
+    return const_refs_rest(take(r1, 4)[0], acc)
+  }
+  if op == 68 {
+    return const_refs_rest(take(r1, 8)[0], acc)
+  }
+  if op == 208 {
+    return const_refs_rest(heaptype_then(r1), acc)
+  }
+  if op == 210 {
+    const x = u32(r1)
+    if x[0].failed {
+      return (x[0], acc)
+    }
+    return const_refs_rest(x[0], acc.append(x[1]))
+  }
+  if op == 35 {
+    return const_refs_rest(u32(r1)[0], acc)
+  }
+  if op == 251 {
+    return const_refs_fb(u32(r1), acc)
+  }
+  return (r1, acc)
+}
+
+// The rest of a 0xfb constant instruction: the constructors take one
+// type index — array.new_fixed a count after it — the conversions and
+// ref.i31 none.
+def const_refs_fb(s (Reader, Int64), acc Array[Int64]) (Reader, Array[Int64]) {
+  const r = s[0]
+  const sub = s[1]
+  if sub <= 1 || (sub >= 6 && sub <= 7) {
+    return const_refs_rest(u32(r)[0], acc)
+  }
+  if sub == 8 {
+    const x = u32(r)
+    if x[0].failed {
+      return (x[0], acc)
+    }
+    return const_refs_rest(u32(x[0])[0], acc)
+  }
+  return (r, acc)
 }
 
 // The trunc_sat family's typing: sub 0-3 produce i32, 4-7 i64.
@@ -1844,21 +2497,10 @@ def num_opcode_trunc_sat(sub Int64) (Array[Int64], Array[Int64]) {
   return ([124], [126])
 }
 
+
 // (i32 i32 i32) -> (): the bulk operation stack shape.
-def vpop3_push0(r Reader, stack Array[Int64], height Int64, f Frame, frames Array[Frame], ftop Int64, result_codes Array[Int64], lcs Array[Int64], ctx (Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64])) Reader {
-  const p1 = vpop_expect(stack, height, f, 127)
-  if !p1[0] {
-    return bail(r, r.pos, "type mismatch")
-  }
-  const p2 = vpop_expect(p1[2], p1[3], f, 127)
-  if !p2[0] {
-    return bail(r, r.pos, "type mismatch")
-  }
-  const p3 = vpop_expect(p2[2], p2[3], f, 127)
-  if !p3[0] {
-    return bail(r, r.pos, "type mismatch")
-  }
-  return vinstrs(r, p3[2], p3[3], frames, ftop, result_codes, lcs, ctx)
+def vpop3_push0(r Reader, stack Array[Int64], height Int64, f Frame, frames Array[Frame], ftop Int64, result_codes Array[Int64], loc (Array[Int64], Array[Int64], Array[Int64]), c Ctx) Reader {
+  return shape(r, stack, height, f, frames, ftop, result_codes, loc, c, [127, 127, 127], [])
 }
 
 // The natural-alignment cap per memory opcode: the log2 of the access
@@ -1892,51 +2534,6 @@ def mem_max_align(op Int64) Int64 {
     return 2
   }
   return 0
-}
-
-// Pop sigs[lo..hi) in reverse: (ok, code, stack, height)
-def pops_flat(r Reader, stack Array[Int64], height Int64, f Frame, sigs Array[Int64], lo Int64, hi Int64) (Bool, Int64, Array[Int64], Int64) {
-  return pops_flat_rev(stack, height, f, sigs, lo, hi, hi)
-}
-
-def pops_flat_rev(stack Array[Int64], height Int64, f Frame, sigs Array[Int64], lo Int64, hi Int64, k Int64) (Bool, Int64, Array[Int64], Int64) {
-  if k <= lo {
-    return (true, 0, stack, height)
-  }
-  const p = vpop_expect(stack, height, f, sigs[k - 1])
-  if !p[0] {
-    return p
-  }
-  return pops_flat_rev(p[2], p[3], f, sigs, lo, hi, k - 1)
-}
-
-// Push sigs[lo..hi) — unconditional, like push_all.
-def push_flat(stack Array[Int64], height Int64, unreachable Bool, sigs Array[Int64], lo Int64, hi Int64) (Array[Int64], Int64) {
-  return push_flat_rest(stack, height, sigs, lo, hi)
-}
-
-def push_flat_rest(stack Array[Int64], height Int64, sigs Array[Int64], i Int64, hi Int64) (Array[Int64], Int64) {
-  if i >= hi {
-    return (stack, height)
-  }
-  return push_flat_rest(stack.append(sigs[i]), height + 1, sigs, i + 1, hi)
-}
-
-// The param count of the signature at sigs[lo..hi): the model writes
-// a -1 split marker between params and results (type codes are all
-// positive, so -1 is unambiguous).
-def sig_param_len(sigs Array[Int64], lo Int64, hi Int64) Int64 {
-  return split_scan(sigs, lo, hi, lo)
-}
-
-def split_scan(sigs Array[Int64], lo Int64, hi Int64, i Int64) Int64 {
-  if i >= hi {
-    return hi - lo
-  }
-  if sigs[i] == -1 {
-    return i - lo
-  }
-  return split_scan(sigs, lo, hi, i + 1)
 }
 
 // The type of local index `x`, or -1 when out of range.
@@ -2084,9 +2681,10 @@ def push_rest(stack Array[Int64], height Int64, codes Array[Int64], i Int64) (Ar
   return push_rest(stack.append(codes[i]), height + 1, codes, i + 1)
 }
 
+
 // block / loop / if: block type, then a nested frame.
-def vblock(r Reader, kind Int64, stack Array[Int64], height Int64, frames Array[Frame], ftop Int64, result_codes Array[Int64], lcs Array[Int64], ctx (Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64])) Reader {
-  const bt = block_type(r, ctx)
+def vblock(r Reader, kind Int64, stack Array[Int64], height Int64, frames Array[Frame], ftop Int64, result_codes Array[Int64], loc (Array[Int64], Array[Int64], Array[Int64]), c Ctx) Reader {
+  const bt = block_type(r, c)
   if bt[0].failed {
     return bt[0]
   }
@@ -2106,41 +2704,46 @@ def vblock(r Reader, kind Int64, stack Array[Int64], height Int64, frames Array[
   if !e[0] {
     return bail(bt[0], bt[0].pos, "type mismatch")
   }
-  // push_ctrl semantics: the popped parameters live INSIDE the frame.
+  // push_ctrl semantics: the popped parameters live INSIDE the frame,
+  // and the frame remembers where the initialization stack stood.
   const pu = push_all(e[2], e[3], false, bt[1])
-  const nf = Frame.new(kind, bt[1], bt[2], e[3], false)
+  const nf = Frame.new(kind, bt[1], bt[2], e[3], false, loc[2].length())
   // Truncate to the live prefix first: a bare append lands after
   // stale popped frames, and frames[ftop + 1] would read the stale
   // one (found via block.wast's singular body).
-  return vinstrs(bt[0], pu[0], pu[1], trunc_frames(frames, ftop + 1).append(nf), ftop + 1, result_codes, lcs, ctx)
+  return vinstrs(bt[0], pu[0], pu[1], trunc_frames(frames, ftop + 1).append(nf), ftop + 1, result_codes, loc, c)
 }
 
-// A block type: (reader, param codes, result codes). 0x40 and the
-// valtype bytes are their own shapes; an s33 index resolves through
-// the module's types (tsigs/tsig_off in the context). Errors travel
-// on the reader's failed flag, like every decode step.
-def block_type(r Reader, ctx (Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64], Array[Int64])) (Reader, Array[Int64], Array[Int64]) {
+
+// A block type: (reader, param codes, result codes). 0x40 is the
+// empty shape, a valtype its own single result, an s33 index resolves
+// through the module's types. Errors travel on the reader's failed
+// flag, like every decode step.
+def block_type(r Reader, c Ctx) (Reader, Array[Int64], Array[Int64]) {
   const b = peek(r)
   if b == 64 {
     return (skip(r, 1), [], [])
   }
-  if b == 127 || b == 126 || b == 125 || b == 124 || b == 112 || b == 111 {
-    return (skip(r, 1), [], [b])
+  if is_valtype_head(b) {
+    const v = internal.types.valtype_at(r.data, r.pos, r.limit)
+    if !v[0] {
+      return (bail(r, r.pos, "malformed value type"), [], [])
+    }
+    const t = internal.types.close(c.tc, v[1])
+    if !t[0] {
+      return (bail(r, r.pos, "unknown type"), [], [])
+    }
+    return (stepped(r, v[2]), [], [t[1]])
   }
   const s = s33(r)
   if s[0].failed {
     return (s[0], [], [])
   }
-  const tso = ctx[7]
-  const t = s[1]
-  if t < 0 || t + 1 >= tso.length() {
+  const so = internal.types.sig_at(c.tc, s[1])
+  if !so[0] {
     return (bail(s[0], s[0].pos, "unknown type"), [], [])
   }
-  const tsg = ctx[6]
-  const lo = tso[t]
-  const hi = tso[t + 1]
-  const pmid = lo + split_scan(tsg, lo, hi, lo)
-  return (s[0], slice_codes(tsg, lo, pmid), slice_codes(tsg, pmid + 1, hi))
+  return (s[0], internal.types.sig_params(so[1]), internal.types.sig_results(so[1]))
 }
 
 def slice_codes(sigs Array[Int64], lo Int64, hi Int64) Array[Int64] {

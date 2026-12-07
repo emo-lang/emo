@@ -231,6 +231,22 @@ incrementally shippable steps — one file per step, executed in order.
   plans are `plan/step-104-window-and-viewport.md` through
   `plan/step-106-theme-and-placement.md`.
 
+- **M47 — The wasm runtime speaks WasmGC (step 107):** `emo build
+  --target wasm` emits a WasmGC core module importing twenty `emo.*`
+  doors, and the Emo-written `wasm` package decoded neither, so
+  `projects/emo-wasm` failed on the compiler's own artifact. Step 107
+  grows the package by the garbage-collection and typed
+  function-reference proposals as merged into Wasm 3.0 — recursion
+  groups interned in a canonical registry (a type is its closed
+  recursion group), subtyping by identity or a declared supertype
+  chain, structs, arrays and `i31` in one byte arena that only grows,
+  `call_ref` and the three `return_call` forms — and carries the `emo`
+  host built in, with `wasm_host.mjs` as its reference. The documented
+  exit sign is the acceptance: the runtime runs the output of `emo
+  build --target wasm` and prints what the Node host prints. Out:
+  collection, exception handling, SIMD, threads, memory64, multiple
+  memories. The plan is `plan/step-107-wasm-gc.md`.
+
 ## Ground rules
 
 - Every step ends with the repo building, `dune test` green, and the step's
@@ -350,5 +366,6 @@ incrementally shippable steps — one file per step, executed in order.
 | 104 | Window facts and viewport scrolling | landed 2026-11-29 — the window becomes a readable `ui.Window` (width, height, scale) a backend supplies through `Screen`; resize is an `Effects` subscription (`Clock` renamed, `on_resize` added) delivered into the same sink; a `Scroll`'s offset is the model's, with an event tag and a wheel delivered on it while the Web backends stop scrolling themselves; a stepped `ManualScreen` reflows and scrolls a corpus byte-identically on the interpreter and all five compiled targets (`plan/step-104-window-and-viewport.md`) |
 | 105 | Text layout: wrapping, ellipsis and multi-line display | landed 2026-11-29 — `Wrap` (`no_wrap`/`words`/`ellipsis`) is a `Style` value each backend performs with its own layout; `ui.paragraph` is sugar over the one text node; `ui.text_width` stays the documented estimate because a pure `view` has no backend to ask; multi-line editing, selection, the clipboard and input methods are explicitly out of scope; a text corpus is byte-identical on the interpreter and all five compiled targets, and `no_wrap` leaves every existing golden unchanged (`plan/step-105-text-layout.md`) |
 | 106 | Theme and placed style | landed 2026-11-29 — a `Theme` value is resolved once in `view` with no cascade, selector or backend change; `radius`/`opacity`/`visible`/`float` are `Style` properties each backend paints or places, and explicit placement is a style rather than a node; a hidden node keeps its identity across a patch; the theme and placement corpora are pinned on the interpreter and all five compiled targets (`plan/step-106-theme-and-placement.md`) |
+| 107 | The wasm runtime speaks WasmGC | in progress 2026-12-07 — T107.1–T107.5 and T107.8 landed: the type model, the instruction shapes, the validator, the interpreter, and the `emo` host, pinned by `gc-fixture.emo` and `emo-host-fixture.emo` on the interpreter, `c`, and `ocaml`; `projects/emo-wasm` runs `emo build --target wasm` output — hello world and 72 of the 95 examples that build for `wasm` byte-identical to the Node host, none differing. T107.6's twenty compute-heavy examples and the two that crash the runner on a 512-deep call stack, and T107.7 (the GC conformance corpus: its function-references half passes on `c`; the GC half waits on a generator that reads the GC text — the newest wabt does not) are open (`plan/step-107-wasm-gc.md`) |
 
 The deep-C-FFI assessment (`plan/hosted-native-ffi.md`) precedes step 23; it is a design record, not a numbered step.
