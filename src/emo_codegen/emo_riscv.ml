@@ -12714,14 +12714,20 @@ emo_os_user_exit:
 # entry: the kernel's enter shim calls it after its loader built and
 # staged the boot table, so slot 0's word names the space the boot
 # pass already runs on and the first switch back to it installs the
-# same one. Masked, like every writer of scheduler state.
+# same one. Masked, like every writer of scheduler state — and the
+# exit restores the entry's IE bit, never blindly re-enabling: the
+# boot's own handoff runs masked end to end, and a blind unmask here
+# opened a tick's window between the anchor's arm and the sret, whose
+# interrupt took the sret's own address as its sepc and landed the
+# machine in U-mode at a kernel word (found on the metal, 2026-12-07).
     .globl emo_space_set
 emo_space_set:
-    csrci sstatus, 2
-    la t0, emo_cur_slot
-    ld t0, 0(t0)
-    sd a0, 872(t0)
-    csrsi sstatus, 2
+    emo_irq_save t0         # the entry's IE bit (no-op in U-mode
+                            #   user/app, like every save here)
+    la t1, emo_cur_slot
+    ld t1, 0(t1)
+    sd a0, 872(t1)
+    emo_irq_restore t0
     ret
 
 # emo_self_pid: a0 = the current process's Pid word.
