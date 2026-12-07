@@ -197,6 +197,16 @@ receive {
 与上面清单里的词不同，它们不是 lexer 关键字;checker 拒绝用其中任一
 名字声明的类、接口、枚举或函数组。
 
+内建函数的名字同样被保留：`println`、`printf`、`self_pid`、`halt`、`fence`、`expect_equal`、`expect_true`、`expect_false`、`expect_fail` 绑定于每个程序，程序里的函数不得用其中任何一个作名字——顶层 def、方法、组员、`foreign def`、接口的方法签名都不行，`const` 和 `var` 也不行，因为它们同样可以装着一个函数：
+
+```text
+error[E4023]: the def name `println` is reserved for the built-in `println` function; rename the def
+```
+
+内存门的名字同样被保留：raw memory 的每一扇门(`peek64`、`poke8`、`ecall`……见 docs/raw-memory.md)和 GC 堆的每一扇门(`heap_new`、`heap_load`、`block_size`……见 docs/gc-heap.md)。它们只在部分 target 上绑定，但名字在每个 target 上都被保留，无论那里绑不绑定：一个包会声明多个 target，同一个 def 不能在一个 target 上合法、在另一个上被拒。
+
+参数仍然可以取这些名字。它只在自己的作用域内遮蔽内建函数，而且在它后面，`printf` 的 data 数组不再豁免。
+
 ## 模式通配符
 
 在模式里——`case` 或 `receive` 的分支，或绑定的模式——**`_`** 匹配

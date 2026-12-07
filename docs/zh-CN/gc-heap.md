@@ -84,6 +84,8 @@ GC 自举(plan/step-89)开启了 runtime-independence 原则等待已久的轨�
 
 解释器运行以 target `interpreter` 检查(`emo run` 的检查传入它);`c` target 在自己的检查里准入，`riscv64` 与之同行。其余托管席位与 LSP 保持宿主默认，gc 门的程序在编辑器里显示拒绝，与 `peek8` 程序在 `riscv64` 之外的样子相同。在 `c` 宿主上，变异者纪律多了一条自己的规则：分配或生根的脚本级绑定是 `var`，绝不是 `const`——`c` target 会记忆化脚本 const，含副作用的初始化器会在首次读取时重跑，顶着第一个名字的第二次分配。金属上区域随每个 profile 的镜像走，kernel-profile 的程序可以裸调门但不能 `import` 包(E5014，kernel profile 自己的规则)。`Ref` 跨进程边界传递同一个格——注册表是这个运行自己的，一个根怎么算都是一个。`heap_words` 数物理词;解释器自己的块、装箱值、builder 存储仍是宿主的内存，没有门为它们命名。
 
+门的名字在每个 target 上都归语言所有，无论准不准入：程序里的 def 不得取 `heap_new`、`block_size` 或任何别的门名——方法、`const`、`var` 也不行;检查器在声明处回答 E4023(docs/reserved_words.md)。标准库的哈希器因此以 `block_bytes()` 回答压缩块。
+
 ## 金属(riscv64)
 
 第三个宿主，也是这条轨道立项时的那位主顾：同样的二十四扇门，骑在镜像自己的内存上，没有宿主运行时可借。镜像在自己的 `.bss` 里给收集器授予一个区域——`emo_gc_region`：一 MiB 的 arena、绑定表(8192 项，每项 32 字节：offset、代数、kind、size)、根表(4096 格)、slide 的暂存。区域答不了的请求就是响亮的结局——门按名拒绝，解释器的文案上串口。
@@ -106,6 +108,7 @@ GC 自举(plan/step-89)开启了 runtime-independence 原则等待已久的轨�
 | E3056 | `heap_carve` 与绑定块重叠 |
 | E3057 | `heap_new` 造第二个 arena |
 | E4032 | 检查期拒绝，每门一条，落在所有未准入堆的 target 上 |
+| E4023 | def、方法、`const` 或 `var` 取了门名——保留名拒绝，落在每个 target 上 |
 
 E3053(重复释放)随 `heap_free` 在 step 90 退休——已释放的块即未绑定，第二次释放与一切陈旧句柄同为 E3050。
 

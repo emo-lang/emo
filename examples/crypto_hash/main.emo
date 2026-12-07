@@ -108,12 +108,12 @@ println("after more: " + crypto.hex_encode(d.sum()))
 d.reset()
 d.write("abc".to_bytes())
 println("after reset: " + crypto.hex_encode(d.sum()))
-println("size: " + d.size().to_string() + " block: " + d.block_size().to_string())
+println("size: " + d.size().to_string() + " block: " + d.block_bytes().to_string())
 const d224 = crypto.sha2.new224()
 d224.write("ab".to_bytes())
 d224.write("c".to_bytes())
 println("sha224 stream: " + crypto.hex_encode(d224.sum()))
-println("size224: " + d224.size().to_string() + " block: " + d224.block_size().to_string())
+println("size224: " + d224.size().to_string() + " block: " + d224.block_bytes().to_string())
 
 // ---- the hex codec: the empty string both ways, both cases of a
 // digit accepted, and every rejection naming its offset.
@@ -171,7 +171,7 @@ println("wide after more: " + crypto.hex_encode(w.sum()))
 w.reset()
 w.write("abc".to_bytes())
 println("wide after reset: " + crypto.hex_encode(w.sum()))
-println("size512: " + w.size().to_string() + " block: " + w.block_size().to_string())
+println("size512: " + w.size().to_string() + " block: " + w.block_bytes().to_string())
 
 // the 64-bit padding boundaries.
 const wide_edges = [111, 112, 113, 127, 128, 129]

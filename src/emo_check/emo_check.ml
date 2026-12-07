@@ -806,28 +806,112 @@ let interface_sigs_of ctx (i : Ast.interface_def) :
 let seed_r_enum (enums : (string, string list) Hashtbl.t) =
   Hashtbl.replace enums "R" [ "ok"; "error" ]
 
+(* The functions every program sees built in, the same on every target:
+   name, parameters, result. The base environment binds them, and no def
+   of a program may take one of their names. *)
+let builtin_functions : (string * (string * t) list * t) list =
+  [
+    ("println", [ ("value", Unknown) ], Unknown);
+    ("printf", [ ("format", String); ("data", ArrayType Unknown) ], Void);
+    ("self_pid", [], Pid);
+    ("halt", [], Unknown);
+    ("fence", [], Void);
+    ("expect_equal", [ ("expected", Unknown); ("actual", Unknown) ], Void);
+    ("expect_true", [ ("value", Unknown) ], Void);
+    ("expect_false", [ ("value", Unknown) ], Void);
+    ("expect_fail", [ ("message", String) ], Void);
+  ]
+
+(* The E4023 refusal: a declaration named for something the program sees
+   built in would shadow the very thing its name promises. *)
+let report_reserved ctx span kind name what =
+  report ctx span "E4023"
+    (Printf.sprintf "the %s name `%s` is reserved for %s; rename the %s" kind
+       name what kind)
+
 (* The two names every program sees built in: the result enum `R` and the
    exception class `Exception`. A declaration taking either would shadow
    the very thing its name promises — refused at the declaration. *)
 let reserved_name ctx span kind name =
-  let reserved =
-    match name with
-    | "R" -> Some "the built-in `R` enum"
-    | "Exception" -> Some "the built-in `Exception` class"
-    | _ -> None
-  in
-  match reserved with
-  | Some reserved ->
-      report ctx span "E4023"
-        (Printf.sprintf "the %s name `%s` is reserved for %s; rename the %s"
-           kind name reserved kind)
-  | None -> ()
+  match name with
+  | "R" -> report_reserved ctx span kind name "the built-in `R` enum"
+  | "Exception" ->
+      report_reserved ctx span kind name "the built-in `Exception` class"
+  | _ -> ()
+
+(* The memory doors (docs/raw-memory.md, docs/gc-heap.md): built-in
+   functions that only some targets bind — raw memory with riscv64 alone,
+   the GC heap with the interpreter run, c, and riscv64. Their binding
+   tables sit below the environment they ride in (`raw_mem_bindings`,
+   `gc_heap_bindings`); this list carries their names up to the rule, and
+   holds each back on every target, bound there or not — a package names
+   several targets, and a def is not legal on one and refused on
+   another. The test suite keeps the list and the two tables one set. *)
+let memory_doors : string list =
+  [
+    "peek8";
+    "poke8";
+    "peek64";
+    "poke64";
+    "peek32";
+    "poke32";
+    "device_wait";
+    "device_wake";
+    "ecall";
+    "user_spawn";
+    "user_replace";
+    "gate_reply";
+    "gate_reply_waiting";
+    "gate_post";
+    "pid_num";
+    "pid_at";
+    "sfence";
+    "heap_new";
+    "heap_load";
+    "heap_store";
+    "heap_carve";
+    "heap_release";
+    "heap_float_bits";
+    "heap_bits_float";
+    "float_array_get";
+    "float_array_set";
+    "heap_rebind";
+    "heap_slide";
+    "struct_get";
+    "struct_set";
+    "array_len";
+    "array_get";
+    "array_set";
+    "block_kind";
+    "block_size";
+    "ref_new";
+    "ref_read";
+    "ref_write";
+    "ref_roots";
+    "heap_blocks";
+    "heap_words";
+  ]
+
+(* A def — at the top level, as a method, a group member, a `foreign def`,
+   or an interface's method signature — takes none of the built-in
+   functions' names, the memory doors' included, and neither does a const
+   or a var: a function bound under one would answer the bare calls the
+   built-in is there for. *)
+let builtin_function (name : string) : bool =
+  List.exists (fun (n, _, _) -> String.equal n name) builtin_functions
+  || List.mem name memory_doors
+
+let reserved_function_name ctx span kind name =
+  if builtin_function name then
+    report_reserved ctx span kind name
+      (Printf.sprintf "the built-in `%s` function" name)
 
 let collect ctx (items : Ast.item list) : unit =
   List.iter
     (fun item ->
       match item.Ast.item_desc with
       | Ast.Item_def d ->
+          reserved_function_name ctx d.Ast.def_span "def" d.Ast.def_name;
           let is_macro =
             List.exists
               (fun d -> d.Ast.directive_desc = Ast.Role_macro)
@@ -881,12 +965,20 @@ let collect ctx (items : Ast.item list) : unit =
           Hashtbl.replace ctx.funcs d.Ast.def_name d
       | Ast.Item_class c ->
           reserved_name ctx c.Ast.class_span "class" c.Ast.class_name;
+          List.iter
+            (fun m ->
+              reserved_function_name ctx m.Ast.def_span "method" m.Ast.def_name)
+            c.Ast.class_methods;
           Hashtbl.replace ctx.classes
             (qualify_path ctx.current c.Ast.class_name)
             (class_info_of ctx c)
       | Ast.Item_interface i ->
           reserved_name ctx i.Ast.interface_span "interface"
             i.Ast.interface_name;
+          List.iter
+            (fun s ->
+              reserved_function_name ctx s.Ast.sig_span "method" s.Ast.sig_name)
+            i.Ast.interface_methods;
           Hashtbl.replace ctx.interfaces
             (qualify_path ctx.current i.Ast.interface_name)
             (interface_sigs_of ctx i)
@@ -897,6 +989,10 @@ let collect ctx (items : Ast.item list) : unit =
             (List.map (fun m -> m.Ast.member_name) e.Ast.enum_members)
       | Ast.Item_emo_group g ->
           reserved_name ctx g.Ast.group_span "group" g.Ast.group_name;
+          List.iter
+            (fun d ->
+              reserved_function_name ctx d.Ast.def_span "def" d.Ast.def_name)
+            g.Ast.group_defs;
           (* the group name must not collide with a module path; the
              members register in check_items once expressions can be
              checked *)
@@ -931,6 +1027,8 @@ let collect ctx (items : Ast.item list) : unit =
              there until a call reaches it, refused at the call (E3009) —
              checked as any other target, a package holding one native
              module could not run a module that never reaches it. *)
+          reserved_function_name ctx f.Ast.foreign_span "foreign def"
+            f.Ast.foreign_name;
           let native = ctx.target = "c" || ctx.target = "interpreter" in
           let ffi_ok = function
             | Ast.Named_type "Float64"
@@ -1212,155 +1310,99 @@ type env = {
 let empty_env =
   {
     bindings =
-      [
-        ( "println",
-          {
-            vtype = FuncType ([ ("value", Unknown) ], Unknown);
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "printf",
-          {
-            vtype =
-              FuncType
-                ([ ("format", String); ("data", ArrayType Unknown) ], Void);
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "self_pid",
-          {
-            vtype = FuncType ([], Pid);
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "halt",
-          {
-            vtype = FuncType ([], Unknown);
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "fence",
-          {
-            vtype = FuncType ([], Void);
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "expect_equal",
-          {
-            vtype =
-              FuncType ([ ("expected", Unknown); ("actual", Unknown) ], Void);
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "expect_true",
-          {
-            vtype = FuncType ([ ("value", Unknown) ], Void);
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "expect_false",
-          {
-            vtype = FuncType ([ ("value", Unknown) ], Void);
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "expect_fail",
-          {
-            vtype = FuncType ([ ("message", String) ], Void);
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        (* The capability types: the language's own, import-free names. *)
-        ( "Box",
-          {
-            vtype = Unknown;
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "Atomic",
-          {
-            vtype = Unknown;
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "Bytes",
-          {
-            vtype = Unknown;
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "List",
-          {
-            vtype = Unknown;
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "ArrayBuilder",
-          {
-            vtype = Unknown;
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "Int64",
-          {
-            vtype = Unknown;
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "Byte",
-          {
-            vtype = Unknown;
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "Float64",
-          {
-            vtype = Unknown;
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        (* The macro namespace (docs/macros.md): the member calls check
+      List.map
+        (fun (name, params, ret) ->
+          ( name,
+            {
+              vtype = FuncType (params, ret);
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } ))
+        builtin_functions
+      @ [
+          (* The capability types: the language's own, import-free names. *)
+          ( "Box",
+            {
+              vtype = Unknown;
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } );
+          ( "Atomic",
+            {
+              vtype = Unknown;
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } );
+          ( "Bytes",
+            {
+              vtype = Unknown;
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } );
+          ( "List",
+            {
+              vtype = Unknown;
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } );
+          ( "ArrayBuilder",
+            {
+              vtype = Unknown;
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } );
+          ( "Int64",
+            {
+              vtype = Unknown;
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } );
+          ( "Byte",
+            {
+              vtype = Unknown;
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } );
+          ( "Float64",
+            {
+              vtype = Unknown;
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } );
+          (* The macro namespace (docs/macros.md): the member calls check
            as Unknown like every builtin's do; the E4301 hook on `Ident`
            confines references to the compile-time window. *)
-        ( "Syntax",
-          {
-            vtype = Unknown;
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "Exception",
-          {
-            vtype = ClassType ("Exception", []);
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-        ( "R",
-          {
-            vtype = EnumType "R";
-            is_var = false;
-            depth = 0;
-            span = Emo_support.Span.zero;
-          } );
-      ];
+          ( "Syntax",
+            {
+              vtype = Unknown;
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } );
+          ( "Exception",
+            {
+              vtype = ClassType ("Exception", []);
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } );
+          ( "R",
+            {
+              vtype = EnumType "R";
+              is_var = false;
+              depth = 0;
+              span = Emo_support.Span.zero;
+            } );
+        ];
     depth = 0;
     ret = None;
     block_depth = -1;
@@ -2233,7 +2275,9 @@ let runtime_impl_type (name : string) : t option =
    program owns the address space. Registered on the riscv64 target
    alone — on every hosted target a reference to the names is refused
    by name at the identifier (E4028): the atomics no-op precedent
-   cannot carry a peek, which would have to invent a value. *)
+   cannot carry a peek, which would have to invent a value. A name bound
+   here is held back from every def, on every target: it belongs in
+   `memory_doors`, by the reserved-name rule. *)
 let raw_mem_bindings =
   [
     ( "peek8",
@@ -2445,7 +2489,9 @@ let raw_mem_bindings =
    through the raw `heap_load`/`heap_store` lane. A handle word
    carries the header's offset and the block's generation; the header
    word packs magic, kind, generation, the collector's mark bit, and
-   the logical size, with the data in slots 1..n. *)
+   the logical size, with the data in slots 1..n. A name bound here is
+   held back from every def, on every target: it belongs in
+   `memory_doors`, by the reserved-name rule. *)
 let gc_heap_bindings =
   [
     ( "heap_new",
@@ -3266,8 +3312,10 @@ let later_script_def (ctx : ctx) (name : string) (info : var_info) : bool =
          && s.Emo_support.Span.stop = info.span.Emo_support.Span.stop)
        !(ctx.script_def_order)
 
-(* Whether a name still answers with a builtin door's pre-bound entry: the
-   zero span, which a def or const of the program shadowing it lacks. *)
+(* Whether a name still answers with a builtin's pre-bound entry: the zero
+   span, which a parameter or a pattern-bound name of the program
+   shadowing it lacks (a def, const, or var cannot shadow it: none takes a
+   built-in function's name). *)
 let is_door env name =
   match lookup_env env name with
   | Some { span = door_span; _ } -> door_span = Emo_support.Span.zero
@@ -3739,15 +3787,16 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
          spawn whose "closure" word was the door's own return value —
          the spawn thunk jumped through it (the T3.7 note's wild jump);
          the refusal is that record's loud seat. The program's own
-         names answer first, so a def shadowing a door's name spawns
-         as any def does. *)
+         names answer first: a name of the program that shadows a door
+         is no door, and spawns as any name does. *)
       (match operand.Ast.desc with
       | Ast.Call ({ Ast.desc = Ast.Ident name; _ }, _) -> (
           (* The pre-bound surface (empty_env's doors) carries the zero
-             span; a program def or a const holding a callable shadows
-             it with a real span, and spawns as any def does. The name
-             still answering its pre-bind is the name that will lower
-             as a door. *)
+             span; a parameter or a pattern-bound name of the program
+             shadows it with a real span, and spawns as any name does —
+             a def, a const, or a var cannot take the name (the
+             reserved-name rule). The name still answering its pre-bind
+             is the name that will lower as a door. *)
           match lookup_env env name with
           | Some { span = s; _ } when s = Emo_support.Span.zero ->
               report ctx operand.Ast.span "E4031"
@@ -5619,6 +5668,14 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
                  call call)
       | _ -> ());
       match pattern.Ast.pattern_desc with
+      | Ast.Pattern_binding name when builtin_function name ->
+          (* One report for one cause: the name is refused here, so the
+             rebind diagnostics below never see it. *)
+          reserved_function_name ctx span
+            (if mutable_ then "var" else "const")
+            name;
+          bind env name
+            { vtype = t; is_var = mutable_; depth = env.depth; span }
       | Ast.Pattern_binding name -> (
           match lookup_env env name with
           | Some existing

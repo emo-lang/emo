@@ -204,6 +204,28 @@ Two uppercase names are built into every program and cannot be declared:
 Unlike the words in the list above, these are not lexer keywords; the checker
 refuses a class, interface, enum, or function group declared with either name.
 
+The built-in functions hold their names the same way: `println`, `printf`,
+`self_pid`, `halt`, `fence`, `expect_equal`, `expect_true`, `expect_false`,
+and `expect_fail` are bound in every program, and no function of the program
+takes one of their names — not a def at the top level, a method, a group
+member, a `foreign def`, or an interface's method signature, and not a
+`const` or a `var` either, which could hold a function just as well:
+
+```text
+error[E4023]: the def name `println` is reserved for the built-in `println` function; rename the def
+```
+
+The memory doors hold their names the same way: every door of raw memory
+(`peek64`, `poke8`, `ecall`, … — docs/raw-memory.md) and of the GC heap
+(`heap_new`, `heap_load`, `block_size`, … — docs/gc-heap.md). Only some
+targets bind them, but the names are held back on every target, bound
+there or not: a package names several targets, and a def is not legal on
+one and refused on another.
+
+A parameter may still take one of these names. It shadows the built-in
+inside its own scope alone, and `printf`'s data array loses its exemption
+behind it.
+
 ## Pattern wildcard
 
 In a pattern — a `case` or `receive` branch, or a binding's pattern — **`_`**

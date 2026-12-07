@@ -8303,19 +8303,26 @@ do println("hello")
               (List.map snd got));
         tc
           (Printf.sprintf
-             "%s: a def shadowing a door's name spawns as any def does" target)
-          (fun () ->
+             "%s: a def named for a memory door is refused, bound on the \
+              target or not"
+             target) (fun () ->
             let got =
               diagnostics target
                 {|
 def peek64(addr Int64) Int64 {
   return addr + 1
 }
-
-do peek64(8)
 |}
             in
-            Alcotest.(check (list string)) "codes" [] (List.map fst got));
+            Alcotest.(check (list string))
+              "codes" [ "E4023" ] (List.map fst got);
+            Alcotest.(check (list string))
+              "messages"
+              [
+                "the def name `peek64` is reserved for the built-in `peek64` \
+                 function; rename the def";
+              ]
+              (List.map snd got));
       ])
     every_target
 

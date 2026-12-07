@@ -3101,6 +3101,269 @@ def pick(t (R, String)) String {
         Alcotest.(check bool) "E4023" true (has_code diagnostics "E4023"));
   ]
 
+(* ---- Built-in function names ----
+   `println`, `printf`, and the rest of the built-in functions answer bare
+   calls in every program, so no def of a program takes one of their names
+   — nor a const or a var, which could hold a function just as well. The
+   memory doors — the raw-memory and GC-heap families, bound on some
+   targets alone — hold their names the same way, on every target. The
+   refusal is E4023, the reserved-name code, at the declaration. *)
+let builtin_function_tests =
+  [
+    tc "a def takes none of the built-in functions' names" (fun () ->
+        List.iter
+          (fun name ->
+            let diagnostics = check (Printf.sprintf "def %s() {}" name) in
+            Alcotest.(check (list string))
+              name [ "E4023" ] (codes_of diagnostics);
+            Alcotest.(check string) name "test.emo:1:1" (span_of diagnostics))
+          [
+            "println";
+            "printf";
+            "self_pid";
+            "halt";
+            "fence";
+            "expect_equal";
+            "expect_true";
+            "expect_false";
+            "expect_fail";
+          ];
+        Alcotest.(check string)
+          "message"
+          "the def name `println` is reserved for the built-in `println` \
+           function; rename the def"
+          (message_of (check "def println() {}") "E4023"));
+    tc "every place a def is written refuses the name" (fun () ->
+        let refused what source span message =
+          let diagnostics = check source in
+          Alcotest.(check (list string))
+            (what ^ " code") [ "E4023" ] (codes_of diagnostics);
+          Alcotest.(check string) (what ^ " span") span (span_of diagnostics);
+          Alcotest.(check string)
+            (what ^ " message") message
+            (message_of diagnostics "E4023")
+        in
+        refused "method"
+          {|class P {
+  def init() {}
+
+  def println(v Block) {
+    println(v)
+  }
+}|}
+          "test.emo:4:3"
+          "the method name `println` is reserved for the built-in `println` \
+           function; rename the method";
+        refused "group member"
+          {|emo G {
+  def println(v Block) {
+    println(v)
+  }
+}|}
+          "test.emo:2:3"
+          "the def name `println` is reserved for the built-in `println` \
+           function; rename the def";
+        refused "interface signature"
+          {|interface P {
+  def println(v Block) Void
+}|} "test.emo:2:3"
+          "the method name `println` is reserved for the built-in `println` \
+           function; rename the method";
+        refused "foreign def" {|foreign def halt() Void = "my_halt"|}
+          "test.emo:1:1"
+          "the foreign def name `halt` is reserved for the built-in `halt` \
+           function; rename the foreign def";
+        refused "macro"
+          {|// #macro
+def println(f Syntax) Syntax {
+  return f
+}|}
+          "test.emo:2:1"
+          "the def name `println` is reserved for the built-in `println` \
+           function; rename the def");
+    tc "a const or a var takes none of the names either" (fun () ->
+        let refused what source message =
+          let diagnostics = check source in
+          Alcotest.(check (list string)) what [ "E4023" ] (codes_of diagnostics);
+          Alcotest.(check string) what message (message_of diagnostics "E4023")
+        in
+        refused "const" {|const printf = 5
+println("after")|}
+          "the const name `printf` is reserved for the built-in `printf` \
+           function; rename the const";
+        refused "var" {|var halt = 1
+println("after")|}
+          "the var name `halt` is reserved for the built-in `halt` function; \
+           rename the var";
+        refused "block-local"
+          {|def f() {
+  const println = 5
+}
+
+println("after")|}
+          "the const name `println` is reserved for the built-in `println` \
+           function; rename the const";
+        refused "const named for a door" {|const peek64 = 5
+println("after")|}
+          "the const name `peek64` is reserved for the built-in `peek64` \
+           function; rename the const";
+        refused "var named for a door" {|var array_get = 1
+println("after")|}
+          "the var name `array_get` is reserved for the built-in `array_get` \
+           function; rename the var");
+    tc "printf's data exemption stays with the built-in alone" (fun () ->
+        Alcotest.(check (list string))
+          "a parameter named printf is not the built-in" [ "E4004" ]
+          (codes_of
+             (check {|def f(printf Block) {
+  printf("%s %d\n", ["a", 1])
+}|}));
+        Alcotest.(check (list string))
+          "a function bound to the name is refused, then not exempt"
+          [ "E4023"; "E4004" ]
+          (codes_of
+             (check
+                {|const g = -> (format String, data Array) {}
+const printf = g
+printf("%s %d\n", ["a", 1])|})));
+    tc "names beside the builtins stay free" (fun () ->
+        let diagnostics =
+          check
+            {|def print_line(v Block) {}
+
+def println_all(v Block) {}
+
+class P {
+  def init() {}
+  def print(v Block) {}
+}
+
+def f(printf Block) Block {
+  return printf
+}
+
+println(f(3))|}
+        in
+        Alcotest.(check (list string)) "codes" [] (codes_of diagnostics));
+    tc "a def takes none of the memory doors' names either" (fun () ->
+        List.iter
+          (fun name ->
+            let diagnostics = check (Printf.sprintf "def %s() {}" name) in
+            Alcotest.(check (list string))
+              name [ "E4023" ] (codes_of diagnostics))
+          (List.map fst Emo_check.raw_mem_bindings
+          @ List.map fst Emo_check.gc_heap_bindings);
+        Alcotest.(check string)
+          "message"
+          "the def name `peek64` is reserved for the built-in `peek64` \
+           function; rename the def"
+          (message_of (check "def peek64() {}") "E4023"));
+    tc "the names the binding tables carry are the names held back" (fun () ->
+        let sorted names = List.sort_uniq String.compare names in
+        Alcotest.(check (list string))
+          "held back"
+          (sorted Emo_check.memory_doors)
+          (sorted
+             (List.map fst Emo_check.raw_mem_bindings
+             @ List.map fst Emo_check.gc_heap_bindings)));
+    tc "a door's name is refused on a target that binds no such door" (fun () ->
+        let check_on target source =
+          let items, parse_diags =
+            Emo_parser.parse_program_with_diagnostics ~file:"test.emo" ~source
+          in
+          (match parse_diags with
+          | [] -> ()
+          | _ -> Alcotest.fail "parse errors");
+          let diags, _refs, _requires, _types =
+            Emo_check.check_module_typed ~modules:[] ~current:[] ~target items
+          in
+          codes_of diags
+        in
+        Alcotest.(check (list string))
+          "peek64 on typescript" [ "E4023" ]
+          (check_on "typescript" "def peek64(addr Int64) Int64 { return addr }");
+        Alcotest.(check (list string))
+          "heap_new on wasm" [ "E4023" ]
+          (check_on "wasm" "def heap_new() {}");
+        Alcotest.(check (list string))
+          "peek64 on riscv64, which binds the door" [ "E4023" ]
+          (check_on "riscv64" "def peek64(addr Int64) Int64 { return addr }"));
+    tc "a method and a foreign def take none of the doors' names either"
+      (fun () ->
+        let refused what source message =
+          let diagnostics = check source in
+          Alcotest.(check (list string))
+            (what ^ " code") [ "E4023" ] (codes_of diagnostics);
+          Alcotest.(check string)
+            (what ^ " message") message
+            (message_of diagnostics "E4023")
+        in
+        refused "method"
+          {|class H {
+  def init() {}
+
+  def block_size() Int64 {
+    return 64
+  }
+}|}
+          "the method name `block_size` is reserved for the built-in \
+           `block_size` function; rename the method";
+        refused "interface signature"
+          {|interface Hash {
+  def block_size() Int64
+}|}
+          "the method name `block_size` is reserved for the built-in \
+           `block_size` function; rename the method";
+        refused "foreign def" {|foreign def ecall() Void = "my_ecall"|}
+          "the foreign def name `ecall` is reserved for the built-in `ecall` \
+           function; rename the foreign def";
+        (* The standard library's hashers answer their block under a name
+           of their own, `block_bytes`, for this rule. *)
+        let diagnostics =
+          check
+            {|class H {
+  def init() {}
+
+  def block_bytes() Int64 {
+    return 64
+  }
+}
+
+const h = H.new()
+println(h.block_bytes())|}
+        in
+        Alcotest.(check (list string)) "codes" [] (codes_of diagnostics));
+    tc "names beside the doors stay free" (fun () ->
+        let diagnostics =
+          check
+            {|def peek640(v Block) Block {
+  return v
+}
+
+def heap_newer(v Block) Block {
+  return v
+}
+
+def f(peek64 Block) Block {
+  return peek64
+}
+
+const sfence_like = 1
+println(f(3))
+println(peek640(1))
+println(heap_newer(2))
+println(sfence_like)|}
+        in
+        Alcotest.(check (list string)) "codes" [] (codes_of diagnostics));
+    tc "the refusal rides the program-wide name set too" (fun () ->
+        let diagnostics = check_program [ ("a", "def println() {}") ] in
+        Alcotest.(check bool) "E4023" true (has_code diagnostics "E4023");
+        let diagnostics = check_program [ ("b", "def heap_load() {}") ] in
+        Alcotest.(check bool)
+          "a door's name too" true
+          (has_code diagnostics "E4023"));
+  ]
+
 (* The error-handling convention's binding rule: a call answering a result
    tuple bound whole to one name warns (W4001) and refuses nothing — the
    compiler's first warning. Every shape that takes the tuple apart, and
@@ -4121,6 +4384,7 @@ let () =
       ("bytes_ffi", bytes_ffi_tests);
       ("shape", shape_tests);
       ("r_enum", r_enum_tests);
+      ("builtin_function_name", builtin_function_tests);
       ("binding_pattern", binding_pattern_tests);
       ("result_binding", result_binding_tests);
       ("type_param", type_param_tests);

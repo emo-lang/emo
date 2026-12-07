@@ -192,6 +192,13 @@ root either way. `heap_words` counts physical words; the interpreter's
 own blocks, boxed values, and builder storage stay the host's memory
 and are nobody's door to name.
 
+The doors' names are the language's on every target, admitted or not: no
+def of a program takes `heap_new`, `block_size`, or any other door's
+name — not a method, a `const`, or a `var` either; the checker answers
+E4023 at the declaration (docs/reserved_words.md). The standard
+library's hashers answer their compression block as `block_bytes()` for
+it.
+
 ## The metal (riscv64)
 
 The third host, and the one the track was opened for: the same
@@ -241,6 +248,7 @@ that leg).
 | E3056 | `heap_carve` overlapping a bound block |
 | E3057 | `heap_new` making a second arena |
 | E4032 | the check-time refusal, one per door, on every target that does not admit the heap |
+| E4023 | a def, a method, a `const`, or a `var` named for a door — the reserved-name refusal, on every target |
 
 E3053 (the double free) retired with `heap_free` at step 90 — a
 released block is unbound, and the second release is E3050 like any
