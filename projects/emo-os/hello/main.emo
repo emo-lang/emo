@@ -1686,6 +1686,7 @@ const lock_name = 17024    // the file's name, nine bytes
 const apps_cat = 17056     // the catalog: sixteen rows, 32 bytes each —
 const apps_count = 17568   // the name's bytes then its length
 const lock_dgst = 17600    // the digest's 32 bytes at the passwd's write
+const desk_wakes = 17640   // the loop's wake counter, the ledger's quantum
 
 // The notification center's cells (emo-desktop M25, A25.2), in the
 // same scratch page: the take's reply (the packed head and the two
@@ -3945,15 +3946,21 @@ def desktop() Void {
       (R.ok, now) then {
         if now / 60 != peek64(buf + desk_painted_minute) {
           desk_chrome(f)
-          // The ledger's line (EmoOS T18.3): the allocator's pair the
-          // gate's verb 68 answers at the bar's own minute — the soak's
-          // flat-ledger reader, the line riding the console's stager
-          // like every console line (the raw uart print's tearing kept
-          // out of the steady state).
-          const led = ecall(68, 0, 0, 0, 0, 0, 0)
-          println("frames ${led >> 32} ${led & 4294967295}")
         }
       }
+    }
+    // The ledger's line (EmoOS T18.3): one per twenty-fourth wake of
+    // the loop — the soak's activity quantum, paced by the machine's
+    // own beats and not by the wall, whose minutes the guest's clock
+    // crawls past under TCG. The allocator's pair the gate's verb 68
+    // answers, the line the console's stager prints like every
+    // console line (the raw uart print's tearing kept out of the
+    // steady state).
+    poke64(buf + desk_wakes, peek64(buf + desk_wakes) + 1)
+    if peek64(buf + desk_wakes) >= 24 {
+      poke64(buf + desk_wakes, 0)
+      const led = ecall(68, 0, 0, 0, 0, 0, 0)
+      println("frames ${led >> 32} ${led & 4294967295}")
     }
     // The era's events, drained source by source — the exits' ring,
     // the chord's cell, the pointer's ring, the serial's byte when no
