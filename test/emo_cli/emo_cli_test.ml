@@ -1015,9 +1015,15 @@ let wasi_examples_tests =
             let root = Filename.concat scratch ("wasi-root-" ^ name) in
             (if not (Sys.file_exists root) then
                try Unix.mkdir root 0o755 with _ -> ());
+            (* The wasm stack is pinned to a mebibyte. wasmtime's default
+               is 512 KiB, and `sql_edge`'s 512-deep expression needs a
+               little more than that (576 KiB finishes it, 512 KiB traps
+               with `call stack exhausted`) — the limit is the host's to
+               set, so the run states it rather than ride a default that
+               moves between releases. *)
             Printf.sprintf
-              "wasmtime run -S cli -W component-model-more-async-builtins=y \
-               --dir %s::/ %s"
+              "wasmtime run -S cli -W component-model-more-async-builtins=y -W \
+               max-wasm-stack=1048576 --dir %s::/ %s"
               (Filename.quote root) (Filename.quote out_wasm)
           in
           let out, err, proc_status = run_cmd cmd in
@@ -6323,6 +6329,38 @@ let manifest_entry_tests =
                  ~profile:"kernel" ~wasi:false)));
   ]
 
+(* A built artifact reaches the caller through one copy out of the build
+   directory. When that copy fails — the output exists and is read-only —
+   the build fails and names the file: it used to print `built` and answer
+   0 with the old file standing, and `@ts_golden` ran a stale emission
+   that way under dune's sandbox (2026-12-06). *)
+let build_delivery_tests =
+  [
+    tc "a copy that cannot reach its output fails the build" (fun () ->
+        let entry = scratch_entry "build-readonly-output" {|println("hi")|} in
+        let out = Filename.concat (Filename.dirname entry) "out.ts" in
+        (try Unix.chmod out 0o644 with Unix.Unix_error _ -> ());
+        write_file out "stale\n";
+        Unix.chmod out 0o444;
+        let exit_code, err =
+          Fun.protect
+            ~finally:(fun () -> Unix.chmod out 0o644)
+            (fun () ->
+              capture_stderr (fun () ->
+                  in_dir (Filename.dirname entry) (fun () ->
+                      Emo_cli.build_file ~entry:"main.emo" ~output:"out.ts"
+                        ~specialize:false ~cclibs:[]
+                        ~native:Emo_project.no_native_inputs
+                        ~target:"typescript" ~profile:"kernel" ~wasi:false)))
+        in
+        Alcotest.(check int) "exit" 70 exit_code;
+        Alcotest.(check bool)
+          "the message names the output" true
+          (contains err "emo build: could not write `out.ts`");
+        Alcotest.(check string)
+          "the old file is left as it was" "stale\n" (read_file out));
+  ]
+
 (* The defects CHECK.md recorded and their fixes: a message sent on
    typescript arrives as a snapshot, an Int64 pattern literal compares as
    a big integer, a String on typescript is counted in UTF-8 bytes, a
@@ -8630,6 +8668,7 @@ let () =
     [
       ("smoke", smoke_tests);
       ("run", run_tests);
+      ("build_delivery", build_delivery_tests);
       ("curfew", curfew_tests);
       ("repl", repl_tests);
       ("repl_edit", linenoise_tests);
