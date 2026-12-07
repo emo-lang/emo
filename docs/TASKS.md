@@ -73,6 +73,7 @@ holds its full goal, scope, and acceptance details. This file is the tracker.
 | M44 — The shell's daily surface | 92–95 | `emosh` grows into a daily driver on the `os`+`bufio` face it already rides: the script-file and `-c` invocation with the positional parameters, the braced `${…}` forms, the stderr redirections, and the bare glob; `&` background jobs over `os.waitpid_nohang` — one process group per job, the job table, `jobs`/`fg`/`bg`/`wait`/`kill`, `$!` and `$$`; Emo's own control flow — brace compounds, `const`/`var`, `def` with its function table, and the break/continue/return signal; and an in-Emo line editor over the `os` terminal tier — raw mode, the 1000-line history, and Tab completion. Every fixture runs byte-identically on the ocaml and c targets (`CHECK.md`, `docs/emosh-guide.md`, `plan/step-92-emosh-everyday.md`, `plan/step-93-emosh-jobs.md`, `plan/step-94-emosh-control-flow.md`, `plan/step-95-emosh-line-editor.md`). |
 | M45 — EmoUI v2: the interactive surface | 96–103 | EmoUI grows from a form framework into one that can carry a complex, long-running GUI: a data drawing surface every backend paints (`scene` + `ui.canvas`, the shared vector-canvas contract); a pointer with local coordinates, hover, drag and wheel, then a core focus model; effects and subscriptions so timers, animation frames and a live data channel reach the pure loop; colour, typography, borders and text measurement in `Style`; overlay layout, scroll viewports and split panes; and the widget vocabulary a real application is made of (tabs, dropdowns, virtualized tables, dialogs, menus, tooltips). The milestone's proof is one application — a candlestick chart with pan, zoom, crosshair and a live feed — rendered by every backend, with the text legs byte-identical and each raster backend's own digest pinned (`plan/step-96-scene-canvas.md`, `plan/step-97-pointer.md`). |
 | M46 — EmoUI v3: the production surface | 104–106 | EmoUI's proved surface becomes usable for real work, in three steps with no language change: the window is a readable `ui.Window` (width, height, scale) a backend supplies through `Screen`, and resize is an `Effects` subscription delivered into the same sink (`Clock` renamed), while a `Scroll`'s offset has one owner — the model — and the Web backends stop scrolling themselves; text wraps and ellipsizes as a `Style` value each backend performs, with `ui.text_width` kept as the documented estimate; and a `Theme` value is merged once in `view` with `radius`/`opacity`/`visible`/`float` as `Style` properties, so a palette is said once and explicit placement is a style rather than a node. The text legs are byte-identical on the interpreter and all five compiled targets and each raster backend pins its own. Deliberately out: multi-line editing, selection, the clipboard and input methods; context menus, accessibility, packaging, Windows and mobile; and the language-level items (checked `Block`, event-level error isolation, the two-event-loop question, targeted refresh, virtualized lists) (`plan/step-104-window-and-viewport.md` through `plan/step-106-theme-and-placement.md`). |
+| M47 — The wasm runtime speaks WasmGC | 107 | The Emo-written `wasm` package grows by the garbage-collection and typed function-reference proposals as merged into Wasm 3.0 — recursion groups interned in a canonical registry (a type is its closed recursion group), subtyping by identity or a declared supertype chain, structs, arrays, and `i31` in one byte arena that only grows, `call_ref` and the three `return_call` forms, constant expressions through the machine — and carries the `emo` host built in, so `projects/emo-wasm` runs the artifacts `emo build --target wasm` emits and prints what the compiler's Node host prints. Out: collection, exception handling, SIMD, threads, memory64, and multiple memories (`plan/step-107-wasm-gc.md`). |
 
 ## Design gates
 
@@ -5754,3 +5755,66 @@ and all five compiled targets.
 - [x] **T106.4** — `with_float(x, y)` and each backend's placement.
 - [x] **T106.5** — The theme and placement corpora, wired into the gate.
 - [x] **T106.6** — Docs, trackers, the milestone close and `CHECK.md`.
+
+## M47 — The wasm runtime speaks WasmGC
+
+**In progress (2026-12-06) — step 107.**
+
+`emo build --target wasm` emits a WasmGC core module that imports its
+runtime doors from an `emo` host module; the Emo-written `wasm` runtime
+decoded neither, so `projects/emo-wasm` failed on the compiler's own
+artifact at the first typed reference type — a `malformed type
+section` verdict about a well-formed module. Step 107 grows the runtime
+by the garbage-collection and typed function-reference proposals as
+merged into Wasm 3.0 and carries the `emo` host in the package. No
+language change: the work is the package's internals, its fixtures, and
+the docs. Out of the milestone, deliberately: collection (the arena
+grows for the life of the program), exception handling, SIMD, threads,
+memory64, and multiple memories.
+
+### Step 107 — The wasm runtime speaks WasmGC · `plan/step-107-wasm-gc.md`
+
+**Prereq:** steps 21–22 (decoder, validator, interpreter), step 75 (the
+package), step 88 (the WASI host).
+**Done when:** `projects/emo-wasm` runs the output of `emo build
+--target wasm` — hello world, then the wasm golden examples —
+byte-identical under the compiler's Node host; the MVP corpora stay
+green; and the function-references and GC families are vendored with
+nothing pending.
+
+- [x] **T107.1** — The type model: the type codes, the canonical
+      registry, recursion groups, subtyping, composite-type matching,
+      the per-module type context (`internal/types.emo`).
+- [x] **T107.2** — The decoder's instruction shapes: `ref.null`,
+      `ref.func`, `ref.is_null`, `ref.as_non_null`, `ref.eq`,
+      `br_on_null`/`br_on_non_null`, `call_ref`, the `0xFB` family, the
+      three `return_call` forms.
+- [x] **T107.3** — The validator: the subtyping-aware operand stack,
+      the new instructions, local initialization, constant expressions,
+      the module-level rules.
+- [x] **T107.4** — The interpreter: the arena (`internal/heap.emo`),
+      the instructions and their traps, `call_ref`, constant
+      expressions through the machine, linking by subtyping, reference
+      locals default to null.
+- [x] **T107.5** — The `emo` host: the twenty doors on the importing
+      instance's memory, the multi-result ones included
+      (`internal/emo_host.emo`), pinned by `emo-host-fixture.emo`.
+- [ ] **T107.6** — The proof: the GC fixture's golden, and the
+      compiler's own artifacts byte-identical under `projects/emo-wasm`
+      and the Node host. The golden is in; hello world and 72 of the 95
+      examples that build for `wasm` print the same bytes and exit
+      status as the Node host, none differs; twenty compute-heavy ones
+      did not finish inside 600 s under the interpreter, and two
+      (`dom_relaxed`, `template_edge`) crash the runner with a
+      segmentation fault on their 512-deep nesting test (`CHECK.md`).
+- [ ] **T107.7** — The conformance corpus: the function-references and
+      GC families vendored from the testsuite at a second pin. Half
+      way: wabt 1.0.42 (installed 2026-12-06, still the newest release)
+      parses the function-references and tail-call text — its eight
+      files vendor to 74 cases and 143 commands, and the `c` leg
+      passes them all — but carries no token of the GC text at all,
+      so the sixteen GC files wait on a generator that reads them
+      (`CHECK.md`).
+- [x] **T107.8** — The docs: the plan, `plan/README.md`'s row,
+      `docs/stdlib/wasm.md` + zh, TASKS + zh, `CHECK`'s record,
+      `projects/emo-wasm/README.md` + zh.

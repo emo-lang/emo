@@ -1,6 +1,6 @@
 # `wasm` 包
 
-用 Emo 写的 WebAssembly 运行时——正如 wazero 是用 Go 写的运行时。它解码并验证二进制模块，然后执行它：一个骑在核心 spec 的 MVP 加符号扩展、饱和转换、批量内存、引用类型、多值返回五个扩展之上的解释器。验收线是官方 spec 套件，而且已经到达：每条 `assert_malformed` 与 `assert_invalid` 的二进制用例都在正确的阶段被拒绝，供应商化的运行语料里每条 `assert_return` 与 `assert_trap` 都逐位精确应答(25135 条命令，零 pending，零 failed)。
+用 Emo 写的 WebAssembly 运行时——正如 wazero 是用 Go 写的运行时。它解码并验证二进制模块，然后执行它：一个骑在核心 spec 的 MVP 加符号扩展、饱和转换、批量内存、引用类型、多值返回五个扩展之上的解释器，同时覆盖并入 Wasm 3.0 的垃圾回收与类型化函数引用两个 proposal——递归组与子类型、struct、array、`i31`、`call_ref`，以及尾调用。这正是 `emo build --target wasm` 发射的方言，所以运行时跑得了编译器自己的工件，宿主门也在内（见下面的 `emo` 宿主）。MVP 方言的验收线是官方 spec 套件，而且已经到达：每条 `assert_malformed` 与 `assert_invalid` 的二进制用例都在正确的阶段被拒绝，供应商化的运行语料里每条 `assert_return` 与 `assert_trap` 都逐位精确应答(25135 条命令，零 pending，零 failed)。
 
 包即边界：内脏住在 `internal/` 之下，别的包能看到的只有这个根。跨过边界的是句柄——模块句柄指认一个已加载的模块，实例句柄指认一次活的实例化——一切失败都以 `(R.error, reason)` 应答，从不 raise。
 
@@ -71,6 +71,12 @@ wasm.write_memory(inst Int64, ptr Int64, data Bytes) // (R, Int64)——写入�
 | 124 | `f64` | 全 64 位模式 |
 | 112 | `funcref` | 函数索引，null 为 `-1` |
 | 111 | `externref` | 宿主值，null 为 `-1` |
+| 107 | `structref` | struct 在 GC arena 里的地址 |
+| 106 | `arrayref` | array 在 GC arena 里的地址 |
+| 108 | `i31ref` | 31 位值 |
+| 113 | `nullref` | `-1` |
+
+引用值以它的具体 kind 出现——any 层级的 null 无论静态类型是哪种可空类型，都是 `nullref` 那一行;`extern.convert_any` 的包装以偏移量的形式骑在 kind 上(`kind_name` 把它叫作 `externref`)，于是经 `any.convert_extern` 的往返就是恒等。arena 在程序的整个生命期里只增不减：没有回收，这是模块与实例句柄自己的先例。
 
 是位模式，不是数：这是 NaN 载荷在 load、store、`reinterpret` 之间逐位存活的唯一方式。构造器造一个，读取器读回来：
 
@@ -91,7 +97,7 @@ wasm.as_f64(v) (R, Float64)
 
 `instantiate` 的第二个实参是宿主表——`(module, name, fn)` 三元组，其闭包伺候模块的函数 import。签名统一：闭包收实参数组(`Array[(Int64, Int64)]`)，应答一个值;签名无结果的 import 看到返回值被丢弃，想要多于一个结果的 import 无法由这张表伺候(链接拒绝)。
 
-解析序：显式表最先，然后 register 命名空间(`register_instance`)，然后 spec 套件点名的内建 `spectest` 宿主——所以一条 `("spectest", "print_i32")` 条目会为那个 import 覆盖内建宿主。
+解析序：显式表最先，然后是内建宿主(`wasi_snapshot_preview1`、`spectest`、`emo`，依次)，再是 register 命名空间(`register_instance`)——所以一条 `("spectest", "print_i32")` 条目会为那个 import 覆盖内建宿主。
 
 这张表对自身严格：每条条目必须指认被实例化模块的一个 import——什么都没指认的条目是调用者的笔误，链接会拒绝它(`host function `env.log` matches no import of this module`)，而不是默默带着它。
 
@@ -119,7 +125,7 @@ emo build main.emo -o emo-wasm
 ./emo-wasm demo.wasm
 ```
 
-运行器加载、验证并实例化模块——它的 start 函数在此运行，spec 就是这么说的——然后走入口阶梯：先 `_start` 导出，再 `main`，两者都不指认的模块应答一行 `describe` 摘要(初始化就是在运行它)。结果按运行时的 `value : kind` 格式逐行打印。一切失败——坏工件、链接失败(原因里带着 import 的名字)、trap——都以原因落到 stderr 并以退出码 1 收场。
+运行器加载、验证并实例化模块——它的 start 函数在此运行，spec 就是这么说的——然后走入口阶梯：先 `_start` 导出，再 `main`，两者都不指认的模块应答一行 `describe` 摘要(初始化就是在运行它)。结果按运行时的 `value : kind` 格式逐行打印。一切失败——坏工件、链接失败(原因里带着 import 的名字)、trap——都以原因落到 stderr 并以退出码 1 收场。它跑的就是 `emo build --target wasm` 构建出的东西:`examples/hello_world` 的 `main.wasm` 在它底下打印 `Hello, world!`，与编译器的 Node 宿主打印的字节一致。
 
 ## WASI：其他工具链的模块赖以运行的一环
 
@@ -148,9 +154,17 @@ emo build main.emo -o emo-wasm
 
 文件系统就是 preopen 授予，而授予是显式的：`emo-wasm --dir HOST[::GUEST] app.wasm`(可重复，guest 名默认 `/`)，或嵌入方的 `wasm.set_wasi_preopens`——默认为空，不授予就没有文件系统。解析在授予内做词法走查：".." 爬不出 fd 所来自的 preopen 根(越界答 ENOTCAPABLE)，不点名任何 preopen 的绝对路径同样拒绝。每个调用骑一扇 os 门——open、read、write、seek、close、list、stat、mkdir、rmdir、unlink、rename——所以基座是 os 包自己的 POSIX 语义，不是第二套文件故事;编译到 wasm 的方向经 `wasi:filesystem`(`emo build --target wasm --wasi`)说同一套语义。
 
-解析序：显式宿主表最先(调用者可覆盖任何 `wasi_snapshot_preview1` import)，然后 wasi 宿主，再 register 命名空间，再 `spectest`。import 签名对着表逐项检查——签错的 import 什么都绑不上。errno 值是 preview1 的编号，按 `wasi/wasip1.h` 的拼法(EBADF 8、EINVAL 28、EEXIST 20、EISDIR 31、ENAMETOOLONG 37、ENOENT 44、ENOSYS 52、ENOTDIR 54、ENOTEMPTY 55、EPERM 63、ESPIPE 70、XDEV 75、ENOTCAPABLE 76)，由包的 fixture 钉死——落地文件半边的这一环同时纠正了 ENOSYS 与 ESPIPE，它们此前对真表偏了一位。
+解析序：显式宿主表最先(调用者可覆盖任何 `wasi_snapshot_preview1` import)，然后 wasi 宿主，再 `spectest`，再 `emo`，再 register 命名空间。import 签名对着表逐项检查——签错的 import 什么都绑不上。errno 值是 preview1 的编号，按 `wasi/wasip1.h` 的拼法(EBADF 8、EINVAL 28、EEXIST 20、EISDIR 31、ENAMETOOLONG 37、ENOENT 44、ENOSYS 52、ENOTDIR 54、ENOTEMPTY 55、EPERM 63、ESPIPE 70、XDEV 75、ENOTCAPABLE 76)，由包的 fixture 钉死——落地文件半边的这一环同时纠正了 ENOSYS 与 ESPIPE，它们此前对真表偏了一位。
 
-梯子曾点名的 `emo` 宿主模块继续缓议：没有生产者点名它——外来模块不可能，它不认识 Emo——而一个构造要落地需要具体的消费者。想要 Emo 宿主表面的模块走显式宿主表，Emo 程序点名什么模块名它就伺候什么。
+## `emo` 宿主：编译器自己的门
+
+`emo build --target wasm` 构建的模块从名为 `emo` 的模块 import 它的运行时——也就是 [`demo-targets.md`](demo-targets.md) 的 `wasm` 一节表出的二十扇门。包把这个宿主内建了进来，沿 `spectest` 与 wasi 的先例:`src/emo_codegen/wasm/wasm_host.mjs` 是参考实现，`internal/emo_host.emo` 是它的 Emo 孪生，骑在 os、file、`rand`、`time` 几扇门上。显式宿主表仍然最先解析，所以嵌入方可以在那里覆盖任何一扇门——多结果的那些除外，表里的一值闭包伺候不了它们(链接拒绝该覆盖)。
+
+模块必须按编译器的样子逐一声明每扇门。未知的名字以 ``unknown import `name` `` 让链接失败;参数个数不同、kind 不同、该答一对的门只声明单个结果，或者把一扇门 import 成 global，一律应答 `incompatible import type`。
+
+交换协议照旧是编译器的那一套：字符串实参以 `(ptr, len)` 进入导入方实例的内存，syscall 应答 `(tag, size)`——tag 0 成功、tag 1 出错——它的 payload(内容，或整条原因文本)等着 guest 的 `fetch(buf, cap)`，后者按缓冲装得下的量拷贝。没有东西在等时调用 `fetch` 是 trap `fetch without a pending answer`;落在内存之外的字符串区间是 `out of bounds memory access`。描述符是宿主自己的，经一张表来看:0、1、2 是进程的 stdio，文件从 3 起计数且号码从不复用，未知的那类应答 `os: read: Bad file descriptor` 诸如此类——os 与 file 门自己的原因，正是参考宿主拼出的那些文本。`float_str` 把答案写在固定暂存区 60000(guest 的 bump 分配器从 65536 起)，拼法与解释器、`c`、`ocaml` 两个 target 及参考宿主一致。`abort` 向 stderr 打印 `ABORT: <message>`，并以 `emo-wasm` 转成退出码 1 的退出信号作答。
+
+`emo-host-fixture.emo` 钉住这个宿主:手工编码的 guest 走遍每扇门、各种拒绝，以及一次覆盖。
 
 live check：`rustc --target wasm32-wasip1` 的 hello world——真 wasi-libc——经运行时打印，argv 计数与 `process::exit` 的退出码一路骑通;播种 HashMap 的模块经 `random_get` 应答。WASI 的 stdout 就是进程输出通道：先打印再退出(或 trap)的模块，字节照样送达。
 
@@ -165,9 +179,13 @@ dune build @wasm_spec   # 全部 3456 条二进制模块用例(解码器/验证�
 dune build @wasm_runs   # 全部 25135 条运行命令(解释器,约 1 分钟)
 ```
 
-`devtools/vendor-wasm-spec` 从钉住版本的 spec checkout 重出用例清单;钉住的修订与许可证住在包的 `testdata/README.md` 里。
+`devtools/vendor-wasm-spec` 从钉住版本的 spec checkout 重出用例清单;钉住的修订与许可证住在包的 `testdata/README.md` 里。这个版本早于垃圾回收与函数引用两个 proposal，所以这两样由包自己的 fixture 钉住——`gc-fixture.emo` 钉类型模型，`emo-host-fixture.emo` 钉宿主——再加上真正要紧的那个证明:`projects/emo-wasm` 跑 `emo build --target wasm` 构建出的东西，打印的就是 Node 宿主打印的东西。
 
 ## 它不是什么
 
-- **没有 GC 类型。** 解释器瞄准核心 spec 的 MVP 加上述五个扩展——函数引用、SIMD、GC、线程、memory64 都在门外。GC proposal 是出口信号：它落地之日，运行时就能跑 `emo build --target wasm` 的输出。
+- **不回收。** struct 与 array 住在一片只增不减的 arena 里，与程序同寿——这是模块与实例句柄自己的规则。无界分配的长跑程序随之增长。
+- **没有异常处理、SIMD、线程、memory64、多内存。** 每一样都在解码处继续拒绝，`exn` 堆类型也在其列。
+- **宿主侧看不到 GC 对象的内部。** struct 或 array 结果以它的 `(kind, bits)` 对跨过边界;没有供宿主读字段的访问器。
+- **解释器，解释器的速度。** 一条简单指令约一微秒;编译器构建的程序把值装盒，所以一个装盒循环迭代约一毫秒。
+- **递归骑在宿主栈上。** 每个 wasm 帧与每个进入的 block 都是解释器自身递归的一层：普通的调用栈大约三千五百帧就填满编译后运行器的进程栈——帧内嵌套 block 越深装得越少——再进一层就是段错误，而不是 trap。
 - **只有 `["ocaml", "c"]`，诚实声明。** 解释器在它跑的任何地方消费这个包;两个编译 target 是逐字节验证过的(demo 的金测在两边逐字节一致)。

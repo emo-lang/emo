@@ -65,6 +65,7 @@
 | M44 — shell 的日用表面 | 92–95 | `emosh` 在已有的 `os`+`bufio` 面上长成日常驱动的 shell：脚本文件与 `-c` 调用及位置参数、花括号 `${…}` 形态、stderr 重定向与裸写 glob;基于 `os.waitpid_nohang` 的 `&` 后台作业——每个作业一个进程组、作业表、`jobs`/`fg`/`bg`/`wait`/`kill` 与 `$!`/`$$`;Emo 自己的控制流——大括号复合命令、`const`/`var`、带函数表的 `def`、break/continue/return 信号;以及写在 `os` 终端层之上的 Emo 行编辑器——raw 模式、1000 行历史、Tab 补全。全部 fixture 在 ocaml 与 c 两个 target 上逐字节一致(`CHECK.md`、`docs/emosh-guide.md`、`plan/step-92-emosh-everyday.md`、`plan/step-93-emosh-jobs.md`、`plan/step-94-emosh-control-flow.md`、`plan/step-95-emosh-line-editor.md`)。 |
 | M45 — EmoUI v2：可交互的绘制表面 | 96–103 | EmoUI 从一个表单框架长成能承载复杂、长时间运行的 GUI 的框架：每个后端都会绘制的数据式画布(`scene` + `ui.canvas`，即共享的矢量画布契约);带局部坐标的指针(悬停、拖拽、滚轮)，随后是核心 focus 模型;让定时器、动画帧与实时数据通道能进入纯循环的 effects/subscriptions;`Style` 里的颜色、排版、边框与文本测量;叠加布局、滚动视口与可拖分割;以及真实应用所需的控件词汇(标签页、下拉、虚拟化表格、对话框、菜单、tooltip)。里程碑的验收是一个应用——带平移、缩放、十字线与实时行情的 K 线图——由每个后端渲染，文本腿逐字节一致，每个光栅后端各自的金标摘要固定(`plan/step-96-scene-canvas.md`、`plan/step-97-pointer.md`)。 |
 | M46 — EmoUI v3：可生产表面 | 104–106 | 让 EmoUI 已被证明的表面真正能干实事，分三步，不改语言：窗口是可读的 `ui.Window`(宽、高、scale)，由后端经 `Screen` 提供，resize 作为 `Effects` 订阅进入同一个 sink(`Clock` 改名);`Scroll` 的偏移只有一个归属——模型，Web 后端不再自己滚动;文本按每个后端自己执行的 `Style` 值换行与省略，`ui.text_width` 仍只作为文档化的估算;`Theme` 值在 `view` 中合并一次，`radius`/`opacity`/`visible`/`float` 是 `Style` 属性，于是调色板说一次，显式定位是样式而非节点。文本腿在解释器与全部五个编译 target 上逐字节一致，每个光栅后端固定自己的金标。明确不做：多行编辑、选择、剪贴板与输入法;右键菜单、无障碍、打包、Windows 与移动端;以及语言级事项(checked `Block`、事件级错误隔离、两个事件循环、targeted refresh、虚拟化列表)(`plan/step-104-window-and-viewport.md` 至 `plan/step-106-theme-and-placement.md`)。 |
+| M47 — wasm 运行时说 WasmGC | 107 | 用 Emo 写的 `wasm` 包按并入 Wasm 3.0 的垃圾回收与类型化函数引用两个 proposal 生长——递归组收进规范类型注册表(类型即其闭合递归组)，子类型按同一性或声明的父类型链，struct、array 与 `i31` 住在一片只增不减的字节 arena 里，`call_ref` 与三种 `return_call` 形式，常量表达式经机器求值——并把 `emo` 宿主内建进包，于是 `projects/emo-wasm` 跑得了 `emo build --target wasm` 发射的工件，打印的就是编译器 Node 宿主打印的东西。不做：回收、异常处理、SIMD、线程、memory64、多内存(`plan/step-107-wasm-gc.md`)。 |
 
 ## 设计闸门
 
@@ -2778,3 +2779,23 @@ M45 证明了一个应用能在每个后端渲染。M46 让这个表面真正能
 - [x] **T106.4** — `with_float(x, y)` 与每个后端的摆放。
 - [x] **T106.5** — 主题与定位语料，接进闸门。
 - [x] **T106.6** — 文档、追踪、里程碑收尾与 `CHECK.md`。
+
+## M47 — wasm 运行时说 WasmGC
+
+**进行中(2026-12-06)——step 107。**
+
+`emo build --target wasm` 发射一个 WasmGC 核心模块，它的运行时门从 `emo` 宿主模块 import;用 Emo 写的 `wasm` 运行时两者都不认，所以 `projects/emo-wasm` 在编译器自己的工件上、第一个类型化引用类型处就失败了——一个 `malformed type section` 判决，判的却是一个合法模块。Step 107 按并入 Wasm 3.0 的垃圾回收与类型化函数引用两个 proposal 让运行时生长，并把 `emo` 宿主带进包里。不改语言：活都在包的内脏、它的 fixture 与文档里。里程碑明确不做的：回收(arena 在程序生命期里只增不减)、异常处理、SIMD、线程、memory64、多内存。
+
+### Step 107 — wasm 运行时说 WasmGC · `plan/step-107-wasm-gc.md`
+
+**前置：** steps 21–22(解码器、验证器、解释器)、step 75(包)、step 88(WASI 宿主)。
+**完成标准：** `projects/emo-wasm` 跑 `emo build --target wasm` 的输出——hello world，然后是 wasm 金标示例——与编译器的 Node 宿主逐字节一致;MVP 语料保持全绿;函数引用与 GC 家族供应商化，零 pending。
+
+- [x] **T107.1** — 类型模型：类型码、规范注册表、递归组、子类型、复合类型匹配、每模块类型上下文(`internal/types.emo`)。
+- [x] **T107.2** — 解码器的指令形状:`ref.null`、`ref.func`、`ref.is_null`、`ref.as_non_null`、`ref.eq`、`br_on_null`/`br_on_non_null`、`call_ref`、`0xFB` 家族、三种 `return_call` 形式。
+- [x] **T107.3** — 验证器：带子类型的操作数栈、新指令、局部变量初始化、常量表达式、模块级规则。
+- [x] **T107.4** — 解释器：arena(`internal/heap.emo`)、指令及其 trap、`call_ref`、常量表达式经机器求值、按子类型链接、引用局部变量默认为 null。
+- [x] **T107.5** — `emo` 宿主：导入方实例内存上的二十扇门，含多结果的那些(`internal/emo_host.emo`)，由 `emo-host-fixture.emo` 钉住。
+- [ ] **T107.6** — 证明：GC fixture 的金标，以及编译器自己的工件在 `projects/emo-wasm` 与 Node 宿主下逐字节一致。金标已入;hello world 与 95 个能为 `wasm` 构建的示例中的 72 个输出与退出码都和 Node 宿主一致，无一不同;二十个计算密集的示例在解释器下 600 秒内跑不完，另有两个(`dom_relaxed`、`template_edge`)在各自 512 层深嵌套的用例上让运行器段错误(`CHECK.md`)。
+- [ ] **T107.7** — 一致性语料：函数引用与 GC 家族从测试套件按第二个钉住的版本供应商化。走到一半：wabt 1.0.42(2026-12-06 装上，仍是最新发布)解析得了函数引用与尾调用的文本——八个文件供应商化出 74 个用例、143 条命令，`c` 腿全部通过——却完全没有 GC 文本的 token，所以十六个 GC 文件要等一个读得了它们的生成器(`CHECK.md`)。
+- [x] **T107.8** — 文档：计划、`plan/README.md` 的行、`docs/stdlib/wasm.md` + 中文镜像、TASKS + 中文镜像、`CHECK` 的记录、`projects/emo-wasm/README.md` + 中文镜像。

@@ -1,0 +1,182 @@
+// The emo host fixture (T107.5): hand-encoded guests importing the
+// twenty `emo` doors the compiler emits for `emo build --target wasm`.
+// The main guest walks every door — println and the float spelling, the
+// file pair on the pending-answer protocol, the os half (virtual fds
+// from 3, the Bad file descriptor refusals, directories, the working
+// directory), entropy, the clocks, a tail call into a door, a
+// two-result door's pair passing through, abort's exit signal, and a
+// string out of the guest's memory. Then the link's refusals and the
+// explicit host table winning over the built-in. The guest keeps its
+// scratch directory under .emo-deps-cache/emo-host and clears it first
+// and last.
+//
+// The main guest, as WAT shapes. Its strings sit at 1024; `show`
+// fetches the waiting answer into 8192 and prints it, `show_lines`
+// the same with every NUL a newline, `show_some(n)` the first n bytes;
+// a failed syscall shows its reason and returns a negative code.
+//
+//   (func (export "tidy"))                       drop note.txt, moved.txt, away.txt, sub/
+//   (func (export "say"))                        println "hello from the guest"
+//   (func (export "floats"))                     float_str then println, nine doubles
+//   (func (export "missing") (result i32))       file_read of a path that is not there; the tag
+//   (func (export "fetch_nothing") (result i32)) fetch with nothing waiting
+//   (func (export "files") (result i32))         mkdir, file_write, file_read; the bytes written
+//   (func (export "listing") (result i32))       os_list_dir; the count
+//   (func (export "cut") (result i32))           fetch five bytes of the answer, then fetch again
+//   (func (export "fds") (result i32))           open, write, read, close, append, stdio, fd 99
+//   (func (export "dirs") (result i32))          mkdir twice, rename, list, rmdir twice
+//   (func (export "cwd") (result i32))           chdir in, os_getcwd, chdir back
+//   (func (export "rand") (result i32))          rand_bytes 16 and -5
+//   (func (export "clocks") (result i32))        both clocks past zero
+//   (func (export "tail"))                       return_call println
+//   (func (export "two") (result i32 i32))       os_getcwd's pair
+//   (func (export "boom"))                       abort
+//   (func (export "oob"))                        println past the memory
+//
+// The refusals import `emo.nope`, a mistyped `emo.println`, that
+// println as a global, and `emo.file_read` with a single result; the
+// override module's `say` calls println, which the table then serves;
+// the last module has no memory at all and asks a clock.
+
+const host_hex = "0061736d01000000019f01216000006000017f60017f006000027f7f60027f7f0060017c027f7f60027f7f027f7f60047f7f7f7f027f7e60027f7f017f60037f7f7f027f7e60027e7e027f7f60037e7f7f027f7e60017e027f7e60027f7f027f7e60017e027f7f6000017e6000006000006000006000017f6000017f6000017f6000017f6000017f6000017f6000017f6000017f6000017f6000017f6000006000027f7f60000060000002b7021403656d6f077072696e746c6e000403656d6f0561626f7274000403656d6f09666c6f61745f737472000503656d6f0966696c655f72656164000603656d6f0a66696c655f7772697465000703656d6f056665746368000803656d6f076f735f6f70656e000903656d6f076f735f72656164000a03656d6f086f735f7772697465000b03656d6f086f735f636c6f7365000c03656d6f0b6f735f6c6973745f646972000603656d6f086f735f6d6b646972000d03656d6f086f735f726d646972000d03656d6f096f735f756e6c696e6b000d03656d6f096f735f72656e616d65000703656d6f096f735f676574637764000303656d6f086f735f6368646972000d03656d6f0a72616e645f6279746573000e03656d6f0b74696d655f6e6f775f6d73000f03656d6f0c74696d655f6d6f6e6f5f6e73000f031514000002101112131415161718191a1b1c1d1e1f200503010001078c0112036d656d02000373617900170474696479001806666c6f6174730019076d697373696e67001a0d66657463685f6e6f7468696e67001b0566696c6573001c076c697374696e67001d03637574001e03666473001f046469727300200363776400210472616e64002206636c6f636b730023047461696c00240374776f002504626f6f6d0026036f6f6200270c01010ac409141701017f4180c000418020100521004180c000200010000b4c01027f4180c0004180201005210002400340200120004e0d014180c00020016a2d00004504404180c00020016a410a3a00000b200141016a21010c000b0b200004404180c000200010000b0b1800200004404180c000200010051a4180c000200010000b0b0900418008411410000b2f0041d2084121100d1a1a41a2094122100d1a1a41c4094121100d1a1a418609411c100c1a1a41ba084118100c1a1a0b7700440000000000000000100210004400000000000000801002100044000000000000f83f10021000440080e03779c34143100210004400000054346f9d4110021000449a9999999999b93f1002100044000000000000044010021000440000000080842e411002100044f168e388b5f8e43e100210000b1201017f419408411710031a2100101420000b0a004180c000410a10050b5702017f027e41ab08410f100b1a1a41ba084118100b21012100200004401014417f0f0b41d208412141f3084113100421022100200004401014417e0f0b41d208412110031a2100200004401014417d0f0b10142002a70b1d01027f41ba084118100a21012100200004401014417f0f0b101520010b3501027f41d208412110031a2100200004401014417f0f0b4180c0004105100521014180c000200110004180c000410510051a41000b9c0305017f027e017f017e017f41d20841214101100621042100200004401014417f0f0b200441830a410510081a2100200004401014417e0f0b200441880a410710081a2100200004401014417e0f0b200410091a2100200004401014417d0f0b41d20841214100100621012100200004401014417c0f0b20014206100721032100200004401014417b0f0b1014200142e400100721032100200004401014417a0f0b20031016200142e40010072105210020000440101441790f0b200110091a210020000440101441780f0b41d2084121410210062101210020000440101441770f0b2001418f0a410110081a210020000440101441760f0b200110091a210020000440101441750f0b41d2084121410010062101210020000440101441740f0b200142e40010072103210020000440101441730f0b20031016200110091a210020000440101441720f0b420141900a410610081a21002000044010140b42e300420110071a21002000044010140b42e30010091a21002000044010140b42e30041f308411310081a21002000044010140b200541e4006c2004a76a0b7601027f41c409412141e509410410041a1a41c4094121100d1a1a418609411c100b1a1a418609411c100b1a21012001044010140b41d208412141a2094122100e1a1a41ba084118100a21012100200004401014417e0f0b1015418609411c100c1a1a418609411c100c1a21002000044010140b41000b3b01037f41ba08411810101a2100100f21011a4180c000200110051a41e909410510101a210220000440417f0f0b20020440417e0f0b200141004a0b3e01037f4210101121012100200004401014417f0f0b4180c000200110051a20012102427b101121012100200004401014417e0f0b200241e4006c20016a0b0d0010124200551013420055710b090041ee09411512000b0b01017f100f220041004a0b090041e509410410010b0a0041f0a204410410000b0b9e0201004180080b960268656c6c6f2066726f6d207468652067756573742f6e6f6e6578697374656e742f656d6f2d686f73742f782e656d6f2d646570732d63616368652e656d6f2d646570732d63616368652f656d6f2d686f73742e656d6f2d646570732d63616368652f656d6f2d686f73742f6e6f74652e747874726f756e6465642062792074686520686f73742e656d6f2d646570732d63616368652f656d6f2d686f73742f7375622e656d6f2d646570732d63616368652f656d6f2d686f73742f6d6f7665642e7478742e656d6f2d646570732d63616368652f656d6f2d686f73742f617761792e747874626f6f6d2e2e2f2e2e7461696c2063616c6c20746f2074686520686f737473686f72746572207465787421737464696f0a"
+const unknown_hex = "0061736d0100000001090260027f7f00600000020c0103656d6f046e6f7065000003020101070501016600010a040102000b"
+const mistyped_hex = "0061736d0100000001090260017f017f600000020f0103656d6f077072696e746c6e000003020101070501016600010a040102000b"
+const global_hex = "0061736d0100000002100103656d6f077072696e746c6e037f00"
+const single_hex = "0061736d01000000010a0260027f7f017f60000002110103656d6f0966696c655f72656164000003020101070501016600010a040102000b"
+const override_hex = "0061736d0100000001090260027f7f00600000020f0103656d6f077072696e746c6e0000030201010707010373617900010a0a0108004100410010000b"
+const nomem_hex = "0061736d010000000109026000017e6000017f02130103656d6f0b74696d655f6e6f775f6d7300000302010107060102676f00010a0901070010004200550b"
+
+def load_hex(hex String) Int64 {
+  case wasm.load(internal.corpus.decode_hex(hex)) {
+    (R.error, why) then {
+      println("load " + why)
+      return -1
+    }
+    (R.ok, module) then {
+      return module
+    }
+  }
+}
+
+def spelled(v (Int64, Int64)) String {
+  if v[0] == 127 {
+    return wasm.as_i32(v)[1].to_string()
+  }
+  return wasm.as_i64(v)[1].to_string()
+}
+
+def spelled_all(results Array[(Int64, Int64)], i Int64, acc String) String {
+  if i == results.length() {
+    return acc
+  }
+  return spelled_all(results, i + 1, acc + " " + spelled(results[i]))
+}
+
+// One guest call: its results spelled after the name, or the trap.
+def shown(inst Int64, name String) Int64 {
+  case wasm.call(inst, name, []) {
+    (R.error, why) then {
+      println(name + " " + why)
+      return 0
+    }
+    (R.ok, results) then {
+      println(name + spelled_all(results, 0, ""))
+      return 0
+    }
+  }
+}
+
+def refused(label String, hex String) Int64 {
+  const module = load_hex(hex)
+  if module < 0 {
+    return 1
+  }
+  case wasm.instantiate(module, []) {
+    (R.error, why) then {
+      println(label + " " + why)
+      return 0
+    }
+    (R.ok, _) then {
+      println(label + " instantiated")
+      return 1
+    }
+  }
+}
+
+def run() Int64 {
+  var failed = 0
+  const module = load_hex(host_hex)
+  if module < 0 {
+    return 1
+  }
+  case wasm.instantiate(module, []) {
+    (R.error, why) then {
+      println("inst " + why)
+      failed = failed + 1
+    }
+    (R.ok, inst) then {
+      shown(inst, "tidy")
+      shown(inst, "say")
+      shown(inst, "floats")
+      shown(inst, "missing")
+      shown(inst, "fetch_nothing")
+      shown(inst, "files")
+      shown(inst, "listing")
+      shown(inst, "cut")
+      shown(inst, "fds")
+      shown(inst, "dirs")
+      shown(inst, "cwd")
+      shown(inst, "rand")
+      shown(inst, "clocks")
+      shown(inst, "tail")
+      shown(inst, "two")
+      shown(inst, "tidy")
+      shown(inst, "oob")
+      shown(inst, "boom")
+    }
+  }
+  failed = failed + refused("unknown", unknown_hex)
+  failed = failed + refused("mistyped", mistyped_hex)
+  failed = failed + refused("global", global_hex)
+  failed = failed + refused("single", single_hex)
+  // The explicit host table wins over the built-in host.
+  const over = load_hex(override_hex)
+  if over < 0 {
+    failed = failed + 1
+  }
+  if over >= 0 {
+    const shout = -> (args Array[(Int64, Int64)]) {
+      println("override " + args[0][1].to_string() + " " + args[1][1].to_string())
+      return wasm.i64(0)
+    }
+    case wasm.instantiate(over, [("emo", "println", shout)]) {
+      (R.error, why) then {
+        println("override " + why)
+        failed = failed + 1
+      }
+      (R.ok, over_inst) then {
+        shown(over_inst, "say")
+      }
+    }
+  }
+  // A module without a memory still reaches a door that needs none.
+  const bare = load_hex(nomem_hex)
+  if bare < 0 {
+    failed = failed + 1
+  }
+  if bare >= 0 {
+    case wasm.instantiate(bare, []) {
+      (R.error, why) then {
+        println("nomem " + why)
+        failed = failed + 1
+      }
+      (R.ok, bare_inst) then {
+        shown(bare_inst, "go")
+      }
+    }
+  }
+  println("failed " + failed.to_string())
+  return failed
+}
+
+run()

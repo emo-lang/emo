@@ -1497,7 +1497,10 @@ A WebAssembly runtime written in Emo — decoder, validator, and
 interpreter, the way wazero is a runtime written in Go. The bar is the
 official spec suite and the bar is met: every binary `assert_malformed`
 and `assert_invalid` case rejected in the right phase, every
-`assert_return` bit-exact across the vendored run corpus.
+`assert_return` bit-exact across the vendored run corpus. It also
+speaks the WasmGC dialect `emo build --target wasm` emits and carries
+the `emo` host built in, so `projects/emo-wasm` runs the compiler's
+own artifacts.
 
 ```emo
 wasm.load(data Bytes)                     // (R, Int64) — the module handle

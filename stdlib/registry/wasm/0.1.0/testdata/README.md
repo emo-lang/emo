@@ -11,9 +11,10 @@ suite; `cases.smoke.txt` is the representative subset the default
 - **Upstream:** github.com/WebAssembly/spec, pinned at
   `3cbf75868f7ce301da14a1d2f643d1e8f34cdf00` (2023-06-01) — the newest
   revision the vendoring toolchain (wabt 1.0.42) parses cleanly across
-  all of `test/core`; newer revisions use function-references syntax
-  that wabt does not know yet. The target is the core spec's MVP
-  instruction set, so the older pin is the honest bar.
+  all of `test/core`; newer revisions carry the GC text, which wabt
+  1.0.42 — still the newest release — does not parse at all. The
+  target is the core spec's MVP instruction set, so the older pin is
+  the honest bar.
 - **Licence:** the upstream test suite is Apache License 2.0; these
   derived case lists carry the same licence.
 - **Regeneration:** fetch the pinned revision, then, from the

@@ -1,0 +1,616 @@
+// The `emo` host (T107.5): the twenty doors a module built by `emo
+// build --target wasm` imports from the module named "emo". The Node
+// program `wasm_host.mjs` is the reference implementation; this is its
+// Emo twin, a built-in host of the package the way `spectest` and
+// `wasi_snapshot_preview1` are. The explicit host table still resolves
+// first, so an embedder may override any door.
+//
+// The exchange protocol: a string argument crosses as (ptr, len) into
+// the importing instance's linear memory; a syscall answers (tag, size)
+// — tag 0 ok, tag 1 error — and its payload (the contents, or the
+// whole reason text) waits here for the guest's `fetch`, which copies
+// it into a buffer the guest bump-allocated. float_str writes its
+// answer at the fixed scratch 60000: the guest's allocator starts at
+// 65536, so page 0 below it stays the host's.
+//
+// Descriptors live here: 0, 1, and 2 are the process's stdio, a file
+// counts from 3. The reasons are the os and file doors' own — the
+// runtime spells them the way the c runtime does (`os: open <path>:
+// <strerror>`), which is the text the reference host formats.
+
+const k_i32 = 127
+const k_i64 = 126
+const k_f64 = 124
+
+const d_println = 0
+const d_abort = 1
+const d_float_str = 2
+const d_file_read = 3
+const d_file_write = 4
+const d_fetch = 5
+const d_os_open = 6
+const d_os_read = 7
+const d_os_write = 8
+const d_os_close = 9
+const d_os_list_dir = 10
+const d_os_mkdir = 11
+const d_os_rmdir = 12
+const d_os_unlink = 13
+const d_os_rename = 14
+const d_os_getcwd = 15
+const d_os_chdir = 16
+const d_rand_bytes = 17
+const d_time_now_ms = 18
+const d_time_mono_ns = 19
+
+const scratch = 60000
+const first_fd = 3
+const oob = "out of bounds memory access"
+
+// The payload waiting for `fetch`.
+var pending = Bytes.new(0)
+var has_pending = false
+// The guest's descriptors: guest fd `first_fd + i` reaches host fd
+// `fds[i]`, -1 once closed.
+var fds = []
+
+// ---- the surface the instance reads ----
+
+// The door a field names, or -1.
+def func_id(name String) Int64 {
+  if name == "println" {
+    return d_println
+  }
+  if name == "abort" {
+    return d_abort
+  }
+  if name == "float_str" {
+    return d_float_str
+  }
+  if name == "file_read" {
+    return d_file_read
+  }
+  if name == "file_write" {
+    return d_file_write
+  }
+  if name == "fetch" {
+    return d_fetch
+  }
+  if name == "os_open" {
+    return d_os_open
+  }
+  if name == "os_read" {
+    return d_os_read
+  }
+  if name == "os_write" {
+    return d_os_write
+  }
+  if name == "os_close" {
+    return d_os_close
+  }
+  if name == "os_list_dir" {
+    return d_os_list_dir
+  }
+  if name == "os_mkdir" {
+    return d_os_mkdir
+  }
+  if name == "os_rmdir" {
+    return d_os_rmdir
+  }
+  if name == "os_unlink" {
+    return d_os_unlink
+  }
+  if name == "os_rename" {
+    return d_os_rename
+  }
+  if name == "os_getcwd" {
+    return d_os_getcwd
+  }
+  if name == "os_chdir" {
+    return d_os_chdir
+  }
+  if name == "rand_bytes" {
+    return d_rand_bytes
+  }
+  if name == "time_now_ms" {
+    return d_time_now_ms
+  }
+  if name == "time_mono_ns" {
+    return d_time_mono_ns
+  }
+  return -1
+}
+
+// The door's parameter kinds, as the compiler declares the import.
+def params(id Int64) Array[Int64] {
+  if id == d_float_str {
+    return [k_f64]
+  }
+  if id == d_file_write || id == d_os_rename {
+    return [k_i32, k_i32, k_i32, k_i32]
+  }
+  if id == d_os_open {
+    return [k_i32, k_i32, k_i32]
+  }
+  if id == d_os_read {
+    return [k_i64, k_i64]
+  }
+  if id == d_os_write {
+    return [k_i64, k_i32, k_i32]
+  }
+  if id == d_os_close || id == d_rand_bytes {
+    return [k_i64]
+  }
+  if id == d_os_getcwd || id == d_time_now_ms || id == d_time_mono_ns {
+    return []
+  }
+  return [k_i32, k_i32]
+}
+
+// The door's result kinds.
+def results(id Int64) Array[Int64] {
+  if id == d_println || id == d_abort {
+    return []
+  }
+  if id == d_time_now_ms || id == d_time_mono_ns {
+    return [k_i64]
+  }
+  if id == d_fetch {
+    return [k_i32]
+  }
+  if id == d_file_write || id == d_os_open || id == d_os_write || id == d_os_close || id == d_os_mkdir
+    || id == d_os_rmdir || id == d_os_unlink || id == d_os_rename || id == d_os_chdir {
+    return [k_i32, k_i64]
+  }
+  return [k_i32, k_i32]
+}
+
+// A module declares the door exactly as the compiler does, or the
+// import does not match.
+def type_ok(id Int64, ps Array[Int64], rs Array[Int64]) Bool {
+  return same(params(id), ps, 0) && same(results(id), rs, 0)
+}
+
+def same(want Array[Int64], got Array[Int64], i Int64) Bool {
+  if i == want.length() {
+    return i == got.length()
+  }
+  if i >= got.length() || want[i] != got[i] {
+    return false
+  }
+  return same(want, got, i + 1)
+}
+
+// A fresh run: nothing waits for a fetch, and no descriptor of the
+// last one stays open.
+def reset() Int64 {
+  close_rest(0)
+  pending = Bytes.new(0)
+  has_pending = false
+  fds = []
+  return 0
+}
+
+def close_rest(i Int64) Int64 {
+  if i == fds.length() {
+    return 0
+  }
+  if fds[i] >= 0 {
+    emo.os_close(fds[i])
+  }
+  return close_rest(i + 1)
+}
+
+// ---- the dispatch ----
+
+// One door call: the arguments in order and the importing instance's
+// memory. (ok, results, reason) — ok leaves the door's results, a
+// refusal is a trap carrying the reason.
+def dispatch(id Int64, args Array[(Int64, Int64)], mem (Box[Bytes], Int64, Bool)) (Bool, Array[(Int64, Int64)], String) {
+  if id == d_println {
+    const t = guest_text(mem, args[0][1], args[1][1])
+    if !t[0] {
+      return trap(oob)
+    }
+    println(t[1])
+    return (true, nothing(), "")
+  }
+  if id == d_abort {
+    // the reference prints the reason and ends the process with 1:
+    // the exit signal is how the runtime says so
+    const t = guest_text(mem, args[0][1], args[1][1])
+    if !t[0] {
+      return trap(oob)
+    }
+    emo.os_write(2, "ABORT: " + t[1] + "\n")
+    return (false, nothing(), "emo-wasm: proc_exit(1)")
+  }
+  if id == d_float_str {
+    const s = internal.value.f64_value(args[0][1]).to_string().to_bytes()
+    if !put(mem, scratch, s) {
+      return trap(oob)
+    }
+    return (true, i32_pair(scratch, s.length()), "")
+  }
+  if id == d_file_read {
+    return file_read(mem, args)
+  }
+  if id == d_file_write {
+    return file_write(mem, args)
+  }
+  if id == d_fetch {
+    return fetch(mem, args)
+  }
+  if id == d_os_open {
+    return os_open(mem, args)
+  }
+  if id == d_os_read {
+    return os_read(mem, args)
+  }
+  if id == d_os_write {
+    return os_write(mem, args)
+  }
+  if id == d_os_close {
+    return os_close(args)
+  }
+  if id == d_os_list_dir {
+    return list_dir(mem, args)
+  }
+  if id == d_os_mkdir || id == d_os_rmdir || id == d_os_unlink || id == d_os_chdir {
+    return path_door(mem, args, id)
+  }
+  if id == d_os_rename {
+    return rename(mem, args)
+  }
+  if id == d_os_getcwd {
+    return (true, i32_pair(0, stash(emo.os_getcwd().to_bytes())), "")
+  }
+  if id == d_rand_bytes {
+    return rand_bytes(args)
+  }
+  if id == d_time_now_ms {
+    return (true, one_i64(time.now().unix_ms()), "")
+  }
+  return (true, one_i64(time.mono()), "")
+}
+
+def trap(why String) (Bool, Array[(Int64, Int64)], String) {
+  return (false, nothing(), why)
+}
+
+def nothing() Array[(Int64, Int64)] {
+  return []
+}
+
+def one_i64(bits Int64) Array[(Int64, Int64)] {
+  return [internal.value.i64(bits)]
+}
+
+def i32_pair(a Int64, b Int64) Array[(Int64, Int64)] {
+  return [internal.value.i32(a), internal.value.i32(b)]
+}
+
+def i32_i64(a Int64, b Int64) Array[(Int64, Int64)] {
+  return [internal.value.i32(a), internal.value.i64(b)]
+}
+
+// The payload takes its seat and its length answers.
+def stash(data Bytes) Int64 {
+  pending = data
+  has_pending = true
+  return data.length()
+}
+
+// A failure's reason takes the seat the payload would have.
+def refuse(why String) Int64 {
+  return stash(why.to_bytes())
+}
+
+// ---- the doors ----
+
+def file_read(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
+  const p = guest_text(mem, args[0][1], args[1][1])
+  if !p[0] {
+    return trap(oob)
+  }
+  case emo.file_read(p[1]) {
+    (R.error, why) then {
+      return (true, i32_pair(1, refuse(why)), "")
+    }
+    (R.ok, text) then {
+      return (true, i32_pair(0, stash(text.to_bytes())), "")
+    }
+  }
+}
+
+def file_write(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
+  const p = guest_text(mem, args[0][1], args[1][1])
+  const d = guest_bytes(mem, args[2][1], args[3][1])
+  if !p[0] || !d[0] {
+    return trap(oob)
+  }
+  const count = internal.value.mask32(args[3][1])
+  case emo.file_write(p[1], d[1].to_string()) {
+    (R.error, why) then {
+      return (true, i32_i64(1, refuse(why)), "")
+    }
+    (R.ok, _) then {
+      return (true, i32_i64(0, count), "")
+    }
+  }
+}
+
+// fetch: the waiting payload, as much as the guest's buffer takes.
+def fetch(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
+  if !has_pending {
+    return trap("fetch without a pending answer")
+  }
+  var n = pending.length()
+  const cap = internal.value.sign32(args[1][1])
+  if cap < n {
+    n = cap
+  }
+  // a buffer that ends before it starts leaves the memory
+  if n < 0 {
+    return trap(oob)
+  }
+  if n > 0 && !put(mem, args[0][1], cut(pending, 0, n)) {
+    return trap(oob)
+  }
+  pending = Bytes.new(0)
+  has_pending = false
+  return (true, [internal.value.i32(n)], "")
+}
+
+// A guest fd's host fd, -1 when the guest never opened it (or closed it).
+def host_fd(fd Int64) Int64 {
+  const i = fd - first_fd
+  if i < 0 || i >= fds.length() {
+    return -1
+  }
+  return fds[i]
+}
+
+def admit(real Int64) Int64 {
+  const fd = first_fd + fds.length()
+  fds = fds.append(real)
+  return fd
+}
+
+// A door's (R, Int64) settled as (tag, i64): the reason on the seat,
+// or zero.
+def settled(r (R, Int64)) (Bool, Array[(Int64, Int64)], String) {
+  case r {
+    (R.error, why) then {
+      return (true, i32_i64(1, refuse(why)), "")
+    }
+    (R.ok, _) then {
+      return (true, i32_i64(0, 0), "")
+    }
+  }
+}
+
+def os_open(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
+  const p = guest_text(mem, args[0][1], args[1][1])
+  if !p[0] {
+    return trap(oob)
+  }
+  case opened(internal.value.sign32(args[2][1]), p[1]) {
+    (R.error, why) then {
+      return (true, i32_i64(1, refuse(why)), "")
+    }
+    (R.ok, real) then {
+      return (true, i32_i64(0, admit(real)), "")
+    }
+  }
+}
+
+// The os door mode asks for: 0 read, 1 write, anything else append.
+def opened(mode Int64, path String) (R, Int64) {
+  if mode == 0 {
+    return emo.os_open_read(path)
+  }
+  if mode == 1 {
+    return emo.os_open_write(path)
+  }
+  return emo.os_open_append(path)
+}
+
+// fd 0 reads the process's own stdin; a count at or below zero reads nothing.
+def os_read(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
+  var real = 0
+  if args[0][1] != 0 {
+    real = host_fd(args[0][1])
+    if real < 0 {
+      return (true, i32_pair(1, refuse("os: read: Bad file descriptor")), "")
+    }
+  }
+  if args[1][1] <= 0 {
+    return (true, i32_pair(0, 0), "")
+  }
+  case emo.os_read(real, args[1][1]) {
+    (R.error, why) then {
+      return (true, i32_pair(1, refuse(why)), "")
+    }
+    (R.ok, text) then {
+      return (true, i32_pair(0, stash(text.to_bytes())), "")
+    }
+  }
+}
+
+// fds 1 and 2 are the process's own stdout and stderr.
+def os_write(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
+  const fd = args[0][1]
+  var real = host_fd(fd)
+  if fd == 1 || fd == 2 {
+    real = fd
+  }
+  if real < 0 {
+    return (true, i32_i64(1, refuse("os: write: Bad file descriptor")), "")
+  }
+  const d = guest_bytes(mem, args[1][1], args[2][1])
+  if !d[0] {
+    return trap(oob)
+  }
+  case emo.os_write(real, d[1].to_string()) {
+    (R.error, why) then {
+      return (true, i32_i64(1, refuse(why)), "")
+    }
+    (R.ok, _) then {
+      return (true, i32_i64(0, internal.value.mask32(args[2][1])), "")
+    }
+  }
+}
+
+def os_close(args Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
+  const real = host_fd(args[0][1])
+  if real < 0 {
+    return (true, i32_i64(1, refuse("os: close: Bad file descriptor")), "")
+  }
+  case emo.os_close(real) {
+    (R.error, why) then {
+      return (true, i32_i64(1, refuse(why)), "")
+    }
+    (R.ok, _) then {
+      fds = fds_set(args[0][1] - first_fd, -1)
+      return (true, i32_i64(0, 0), "")
+    }
+  }
+}
+
+def fds_set(i Int64, v Int64) Array[Int64] {
+  return fds_set_rest(fds, i, v, 0, [])
+}
+
+def fds_set_rest(xs Array[Int64], i Int64, v Int64, j Int64, acc Array[Int64]) Array[Int64] {
+  if j == xs.length() {
+    return acc
+  }
+  if j == i {
+    return fds_set_rest(xs, i, v, j + 1, acc.append(v))
+  }
+  return fds_set_rest(xs, i, v, j + 1, acc.append(xs[j]))
+}
+
+// The entry names, NUL-separated — the os door already sorted them by
+// bytes and left "." and ".." out.
+def list_dir(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
+  const p = guest_text(mem, args[0][1], args[1][1])
+  if !p[0] {
+    return trap(oob)
+  }
+  case emo.os_list_dir(p[1]) {
+    (R.error, why) then {
+      return (true, i32_pair(1, refuse(why)), "")
+    }
+    (R.ok, names) then {
+      return (true, i32_pair(0, stash(joined(names, 0, "").to_bytes())), "")
+    }
+  }
+}
+
+def joined(names Array[String], i Int64, acc String) String {
+  if i == names.length() {
+    return acc
+  }
+  if i > 0 {
+    return joined(names, i + 1, acc + nul() + names[i])
+  }
+  return joined(names, i + 1, acc + names[i])
+}
+
+// The one-byte NUL string, the separator above.
+def nul() String {
+  const b = Bytes.new(1)
+  b.set(0, 0)
+  return b.to_string()
+}
+
+// The one-path doors on the (tag, i64) answer: mkdir, rmdir, unlink, chdir.
+def path_door(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)], id Int64) (Bool, Array[(Int64, Int64)], String) {
+  const p = guest_text(mem, args[0][1], args[1][1])
+  if !p[0] {
+    return trap(oob)
+  }
+  return settled(path_call(id, p[1]))
+}
+
+def path_call(id Int64, path String) (R, Int64) {
+  if id == d_os_rmdir {
+    return emo.os_rmdir(path)
+  }
+  if id == d_os_unlink {
+    return emo.os_unlink(path)
+  }
+  if id == d_os_chdir {
+    return emo.os_chdir(path)
+  }
+  return emo.os_mkdir(path)
+}
+
+def rename(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
+  const o = guest_text(mem, args[0][1], args[1][1])
+  const n = guest_text(mem, args[2][1], args[3][1])
+  if !o[0] || !n[0] {
+    return trap(oob)
+  }
+  return settled(emo.os_rename(o[1], n[1]))
+}
+
+// A negative count reads as no bytes, the reference's own reading.
+def rand_bytes(args Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
+  var n = args[0][1]
+  if n < 0 {
+    n = 0
+  }
+  case rand.bytes(n) {
+    (R.error, why) then {
+      return (true, i32_pair(1, refuse(why)), "")
+    }
+    (R.ok, data) then {
+      return (true, i32_pair(0, stash(data)), "")
+    }
+  }
+}
+
+// ---- the memory ----
+
+// The guest's string at (ptr, len): (ok, text).
+def guest_text(mem (Box[Bytes], Int64, Bool), ptr Int64, len Int64) (Bool, String) {
+  const b = guest_bytes(mem, ptr, len)
+  return (b[0], b[1].to_string())
+}
+
+// The guest's bytes at (ptr, len), the empty bytes when the range
+// leaves the memory.
+def guest_bytes(mem (Box[Bytes], Int64, Bool), ptr Int64, len Int64) (Bool, Bytes) {
+  const b = internal.store.mem_bytes(mem)
+  const a = internal.value.mask32(ptr)
+  const n = internal.value.mask32(len)
+  if a > b.length() || n > b.length() - a {
+    return (false, Bytes.new(0))
+  }
+  return (true, cut(b, a, n))
+}
+
+def cut(b Bytes, at Int64, n Int64) Bytes {
+  const out = Bytes.new(n)
+  var i = 0
+  while i < n {
+    out.set(i, b.get(at + i))
+    i = i + 1
+  }
+  return out
+}
+
+// Bytes into the guest's memory; false when they do not fit.
+def put(mem (Box[Bytes], Int64, Bool), addr Int64, data Bytes) Bool {
+  const b = internal.store.mem_bytes(mem)
+  const a = internal.value.mask32(addr)
+  const n = data.length()
+  if a > b.length() || n > b.length() - a {
+    return false
+  }
+  internal.store.copy_bytes(b, data, a, n)
+  return true
+}

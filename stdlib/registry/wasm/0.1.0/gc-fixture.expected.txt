@@ -1,0 +1,74 @@
+plain_ok = true
+plain: n = 1 kinds = 0 canon = 0 
+cell: n = 1 kinds = 1 canon = 1 
+pair: n = 2 kinds = 1 1 canon = 2 3 
+shared = true
+sub_ok = true
+sub: n = 2 kinds = 1 1 canon = 4 5 
+t_null <: s_null = true
+t_ref <: s_null = true
+t_ref <: s_ref = true
+s_null <: t_null = false
+s_ref <: s_null = true
+s_null <: s_ref = false
+s_null <: struct = true
+s_null <: eq = true
+s_null <: any = true
+s_null <: i31 = false
+s_null <: array = false
+t_null <: struct = true
+none_ref <: t_ref = true
+none_ref <: f_ref = false
+i31 <: eq = true
+struct <: eq = true
+eq <: any = true
+i31 <: struct = false
+func <: eq = false
+nofunc <: func = true
+none_ref <: func = false
+none <: extern = false
+none <: none_ref = false
+noextern <: extern = true
+extern <: any = false
+i32 <: i32 = true
+i32 <: i64 = false
+i32 <: s_null = false
+unknown <: t_ref = true
+final s = false
+final t = false
+final plain = true
+t field 1 = 127 mut 0 count = 2
+withf: n = 2 kinds = 1 0 canon = 6 7 
+f_ref <: func = true
+nofunc_ref <: f_ref = true
+s_null <: f_ref = false
+sig_at = true off = 28
+params = 4364 results = 
+sig_at struct = false
+sig_at oob = false
+has_type -1 = false
+bare shared = true
+close = true
+close oob = false
+close abstract = true
+fsub_ok = true
+b <: a = true
+a <: b = false
+b <: func = true
+kind mismatch = false sub type
+final supertype = false sub type
+late supertype = false forward use of type
+two supertypes = false multiple supertypes
+covariant param = false sub type
+mutable field = false sub type
+immutable field = true 
+reference oob = false unknown type
+after: n = 1 kinds = 2 canon = 13 
+after id = true
+after form = true
+shape ok = true
+shape end = true
+shape tag = false
+shape empty rec = false
+shape packed = true
+shape exn = false
