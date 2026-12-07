@@ -82,6 +82,7 @@ const frame = 4096
 // blocks carries a session's traffic; the budget is a bound, not a
 // guarantee — the value kind's message is the runtime's to reclaim.
 const display_arena_run = 32
+const comp_arena_run = 48
 //
 // A user pass's run is the process service's to set: it pokes the
 // runtime's word through arena_len_cell before the spawn and puts the
@@ -105,6 +106,14 @@ const user_arena_run = 16
 // The runtime's emo_arena_run_len, by address: the stub parks it here
 // after boot() clears the page, and arena_run_set writes through it.
 const arena_len_cell = page + 344
+// The take hooks' cells (EmoOS T18.3): the pointer to the runtime's
+// take-hook word, and the two entries the stub stashes beside it —
+// the buddy's take_run and the compositor seat's own — the bracket's
+// copy moves one or the other into the runtime's word.
+const arena_hook_cell = page + 352
+const buddy_take_stash = page + 360
+const comp_take_stash = page + 368
+const comp_seat_base_cell = page + 376
 // The screen carve (T8.2, T9.1): the region's end moved down to the
 // carve's base — the carve, 8 MiB, is the memory between the two, the
 // kernel's to hand out whole and once (the hand below) — the 1080p
@@ -140,14 +149,30 @@ def boot(bss_end Int64) Void {
   poke64(hi, region_end)
   var b = region_end - block
   var n = 0
+  var seated = 0
   while b >= base {
-    poke64(b, peek64(head))
-    poke64(head, b)
+    if seated < comp_arena_run {
+      // the compositor's seat (EmoOS T18.3): the region's top blocks
+      // claimed whole at the boot, outside the freelist — the churn's
+      // fragmentation never reaches the machine's busiest process,
+      // and the apps' image runs never lose their run to it
+      var idx = (b - peek64(lo)) / block
+      var w = claimed + ((idx / 64) * 8)
+      poke64(w, peek64(w) | (1 << (idx % 64)))
+      if seated == comp_arena_run - 1 {
+        poke64(comp_seat_base_cell, b)
+      }
+      seated = seated + 1
+    } else {
+      poke64(b, peek64(head))
+      poke64(head, b)
+      n = n + 1
+    }
     b = b - block
-    n = n + 1
   }
   poke64(free, n)
-  poke64(total, n)
+  poke64(total, n + seated)
+  poke64(taken, seated)
   dump()
 }
 
@@ -229,26 +254,36 @@ def give(base Int64) Void {
   if b >= 0 {
     b = b + koff
   }
-  if b % block != 0 {
-    die()
+  // the compositor's seat (EmoOS T18.3): the seat's blocks stay out of
+  // the freelist — the death's walk home answers the seat's range and
+  // leaves it claimed for the next instance. The walk's addresses and
+  // the parked base are both the kernel's alias (negatives here), so
+  // the range compares in that space alone — a koff on top would push
+  // the window out of every address's reach.
+  var sb = peek64(comp_seat_base_cell)
+  var in_seat = sb != 0 && b >= sb && b < sb + comp_arena_run * block
+  if !in_seat {
+    if b % block != 0 {
+      die()
+    }
+    if b < peek64(lo) {
+      die()
+    }
+    if b >= peek64(hi) {
+      die()
+    }
+    var i = (b - peek64(lo)) / block
+    var w = claimed + ((i / 64) * 8)
+    var bit = 1 << (i % 64)
+    if (peek64(w) & bit) == 0 {
+      die()
+    }
+    poke64(w, peek64(w) ^ bit)
+    poke64(b, peek64(head))
+    poke64(head, b)
+    poke64(free, peek64(free) + 1)
+    poke64(given, peek64(given) + 1)
   }
-  if b < peek64(lo) {
-    die()
-  }
-  if b >= peek64(hi) {
-    die()
-  }
-  var i = (b - peek64(lo)) / block
-  var w = claimed + ((i / 64) * 8)
-  var bit = 1 << (i % 64)
-  if (peek64(w) & bit) == 0 {
-    die()
-  }
-  poke64(w, peek64(w) ^ bit)
-  poke64(b, peek64(head))
-  poke64(head, b)
-  poke64(free, peek64(free) + 1)
-  poke64(given, peek64(given) + 1)
 }
 
 // Is this address a claimed block of the region? The fork's judgment
@@ -311,11 +346,38 @@ def arena_for_user_run(n Int64) Void {
 }
 
 def arena_for_service() Void {
+  poke64(peek64(arena_hook_cell), peek64(buddy_take_stash))
   poke64(peek64(arena_len_cell), arena_run)
 }
 
 def arena_for_display() Void {
   poke64(peek64(arena_len_cell), display_arena_run)
+}
+
+// The compositor's own bracket (EmoOS T18.3): the machine's busiest
+// process spawned on whatever run word the last bracket left — the
+// services' four blocks or a neighbor's leftover — and the churn's
+// retained transients spent it in a handful of cycles, every restart's
+// fresh instance inheriting the same shrunken word. The bracket swaps
+// the take hook to the boot-reserved seat's own: the seat answers the
+// comp's length from the range the boot claimed whole, the buddy's
+// freelist never sees the spawn, and the apps' image runs never lose
+// their run to it. The value-kind leak the churn spends the seat with
+// is the runtime's own, documented at the profile's constant above —
+// the bracket is the seat, not the cure.
+def arena_for_comp() Void {
+  poke64(peek64(arena_hook_cell), peek64(comp_take_stash))
+  poke64(peek64(arena_len_cell), comp_arena_run)
+}
+
+// The seat's own take (EmoOS T18.3): the spawn hook the bracket parks.
+// The comp's length answers the reserved range's base; a longer ask is
+// nobody's — the caller's bracket is the comp's alone.
+def comp_seat_take(len Int64) Int64 {
+  if len <= comp_arena_run {
+    return peek64(comp_seat_base_cell)
+  }
+  return 0
 }
 
 // A single 4 KiB frame — a page table's unit (T6.1) — or 0 when the

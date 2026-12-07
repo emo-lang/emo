@@ -6250,7 +6250,12 @@ def comp_supervisor(boss Pid, gpu Pid) Void {
   var me3 = self_pid()
   var gpu_cur = gpu
   poke64(comp_sup_cell, pid_num(me3))
+  // The instances' own bracket (EmoOS T18.3): the compositor spawned on
+  // whatever run word the last bracket left and the churn spent it —
+  // its own bracket seats every restart honestly (frames.emo).
+  frames.arena_for_comp()
   do comp_run(me3, gpu)
+  frames.arena_for_service()
   var inst = wait_pid()
   poke64(comp_svc_cell, pid_num(inst))
   boss <- inst
@@ -6263,7 +6268,9 @@ def comp_supervisor(boss Pid, gpu Pid) Void {
             // (T18.2): the supervisor's own param went stale the moment
             // the gpu died and the next instance announced — the cell
             // is the truth the restarts keep fresh.
+            frames.arena_for_comp()
             do comp_run(me3, pid_at(peek64(comp_gpu_num)))
+            frames.arena_for_service()
             inst = wait_pid()
             poke64(comp_svc_cell, pid_num(inst))
             boss <- inst
