@@ -1,0 +1,17 @@
+// Nested closures share the same cells: 13 (3 + 10), then 10 (3 + 7)
+// — the write between the two reads landed where the inner closure
+// reads, and both closures ride one cell each.
+var a = 3
+var b = 10
+var r = 0
+const inner = -> {
+  r = a + b
+}
+const outer = -> {
+  inner()
+}
+outer()
+println(r)
+b = 7
+outer()
+println(r)

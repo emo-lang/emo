@@ -29,6 +29,18 @@ type env = {
   mutable current_class : string option;
   mutable fforeigns : string list;
       (* `foreign def` names: the binding is skipped, a call refuses *)
+  mutable cells : string list;
+      (* the Core variables that hold a cell key: a `var` a closure
+         captures binds into one shared row of the cells table, the
+         variable names the key, and every read and write of the
+         binding — in the defining scope and in the closure body alike
+         — dereferences it. Keyed by the variable, not the Emo name: a
+         shadowing binding mints a plain variable and stops hitting the
+         row with no bookkeeping of its own *)
+  mutable captured : string list;
+      (* the Emo names the closure literals of the body being emitted
+         take free: a `var` binding whose name lands here becomes a
+         cell *)
 }
 
 (* The class-member name behind a mangled method fname: the mangled
@@ -274,6 +286,231 @@ let inst_str_source (program : Emo_ir.program) : string =
     \  end\n"
     arms
 
+(* The names a pattern binds, in order — the receive's unpack lets run
+   over them at the branch body's door, and the capture walk's `bound`
+   set takes them at the branch. *)
+let rec pattern_bound_names (p : Emo_ast.pattern) : string list =
+  match p.Emo_ast.pattern_desc with
+  | Emo_ast.Wildcard | Emo_ast.Pattern_literal _ | Emo_ast.Enum_member _ -> []
+  | Emo_ast.Pattern_binding name -> [ name ]
+  | Emo_ast.Tuple_pattern ps -> List.concat_map pattern_bound_names ps
+
+(* ---- Captures ----
+
+   The free names of a closure body, and the union of them over every
+   closure literal in a body: the walk that decides which `var`
+   bindings become cells (a BEAM fun captures its enclosing variables
+   by value, so a `var` a closure reads or writes must live in the
+   shared rows for the binding and the closure to see one value). *)
+
+(* The free names of one closure body: everything it references but
+   does not bind itself, in reference order. An assignment's target is
+   a reference like a read: the closure's write lands in the defining
+   scope's binding (a cell), it binds nothing. A nested closure's own
+   references descend into the same walk — its parameters are its
+   own, but its outer reads are this closure's captures too. *)
+let rec closure_free_names (cparams : (string * Emo_check.t) list)
+    (body : Emo_ir.stmt list) : string list =
+  let referenced = ref [] in
+  let add n =
+    if not (List.mem n !referenced) then referenced := n :: !referenced
+  in
+  let bound = ref (List.map fst cparams) in
+  let rec ex (e : Emo_ir.expr) =
+    match e.Emo_ir.desc with
+    | Var n -> add n
+    | Unary (_, x) -> ex x
+    | List_new x -> ex x
+    | Builder_new -> ()
+    | Binary (_, l, r) ->
+        ex l;
+        ex r
+    | Cond { c; t; e } ->
+        ex c;
+        ex t;
+        ex e
+    | Interpolate es -> List.iter ex es
+    | Tuple es | Array_lit es -> List.iter ex es
+    | Map_lit pairs -> List.iter ex pairs
+    | Index (b, i) ->
+        ex b;
+        ex i
+    | Field_read { obj; _ } -> ex obj
+    | Call { args; _ } -> List.iter ex args
+    | Call_value { f; args } ->
+        ex f;
+        List.iter ex args
+    | Method { self_; args; _ } ->
+        ex self_;
+        List.iter ex args
+    | Builtin { args; _ } | Runtime_impl { args; _ } -> List.iter ex args
+    | Box_new x | Atomic_new x | Bytes_new x -> ex x
+    | Make_exception { message; data } ->
+        ex message;
+        Option.iter ex data
+    | Do_spawn { args; _ } -> List.iter ex args
+    | Spawn_value { f; args } ->
+        ex f;
+        List.iter ex args
+    | Closure { cbody; _ } -> List.iter st cbody
+    | Make_enum _ -> ()
+    | Const _ | Type_ref _ | Global _ | Global_var _ -> ()
+  and st (s : Emo_ir.stmt) =
+    match s with
+    | Effect e -> ex e
+    | Let { name; init; _ } ->
+        ex init;
+        bound := name :: !bound
+    | Assign_var { name; value } ->
+        add name;
+        ex value
+    | Set_global_var { value; _ } -> ex value
+    | Set_field { self_; value; _ } ->
+        ex self_;
+        ex value
+    | Assign_index { target; index; value } ->
+        ex target;
+        ex index;
+        ex value
+    | If { cond; then_; else_ } ->
+        ex cond;
+        List.iter st then_;
+        List.iter st else_
+    | Case { scrutinee; branches } ->
+        ex scrutinee;
+        List.iter
+          (fun (b : Emo_ir.branch) ->
+            Option.iter ex b.Emo_ir.guard;
+            List.iter
+              (fun n -> bound := n :: !bound)
+              (pattern_bound_names b.Emo_ir.pattern);
+            List.iter st b.Emo_ir.body)
+          branches
+    | Receive { branches } ->
+        List.iter
+          (fun (b : Emo_ir.branch) ->
+            Option.iter ex b.Emo_ir.guard;
+            List.iter
+              (fun n -> bound := n :: !bound)
+              (pattern_bound_names b.Emo_ir.pattern);
+            List.iter st b.Emo_ir.body)
+          branches
+    | Send { target; message } ->
+        ex target;
+        ex message
+    | Raise v -> ex v
+    | Return_stmt e -> ex e
+    | While { cond; body; _ } ->
+        ex cond;
+        List.iter st body
+    | For { init; post; body; _ } ->
+        List.iter st [ init; post ];
+        List.iter st body
+    | Break | Continue -> ()
+  in
+  List.iter st body;
+  let names = ref [] in
+  List.iter
+    (fun n ->
+      if (not (List.mem n !bound)) && not (List.mem n !names) then
+        names := n :: !names)
+    !referenced;
+  !names
+
+(* The names every closure literal in [body] — at any depth — takes
+   free: the pre-pass that decides which `var` bindings become cells.
+   A name no binding of this body owns simply never matches a binding
+   site here; the deeper body's own emission runs the same pass over
+   its own statements and catches its own. *)
+and captured_names (body : Emo_ir.stmt list) : string list =
+  let acc = ref [] in
+  let add n = if not (List.mem n !acc) then acc := n :: !acc in
+  let rec ex (e : Emo_ir.expr) =
+    match e.Emo_ir.desc with
+    | Closure { cparams; cbody } ->
+        List.iter add (closure_free_names cparams cbody);
+        List.iter st cbody
+    | Unary (_, x) -> ex x
+    | List_new x -> ex x
+    | Builder_new -> ()
+    | Binary (_, l, r) ->
+        ex l;
+        ex r
+    | Cond { c; t; e } ->
+        ex c;
+        ex t;
+        ex e
+    | Interpolate es -> List.iter ex es
+    | Tuple es | Array_lit es -> List.iter ex es
+    | Map_lit pairs -> List.iter ex pairs
+    | Index (b, i) ->
+        ex b;
+        ex i
+    | Field_read { obj; _ } -> ex obj
+    | Call { args; _ } -> List.iter ex args
+    | Call_value { f; args } ->
+        ex f;
+        List.iter ex args
+    | Method { self_; args; _ } ->
+        ex self_;
+        List.iter ex args
+    | Builtin { args; _ } | Runtime_impl { args; _ } -> List.iter ex args
+    | Box_new x | Atomic_new x | Bytes_new x -> ex x
+    | Make_exception { message; data } ->
+        ex message;
+        Option.iter ex data
+    | Do_spawn { args; _ } -> List.iter ex args
+    | Spawn_value { f; args } ->
+        ex f;
+        List.iter ex args
+    | Make_enum _ -> ()
+    | Const _ | Type_ref _ | Global _ | Global_var _ | Var _ -> ()
+  and st (s : Emo_ir.stmt) =
+    match s with
+    | Effect e -> ex e
+    | Let { init; _ } -> ex init
+    | Assign_var { value; _ } -> ex value
+    | Set_global_var { value; _ } -> ex value
+    | Set_field { self_; value; _ } ->
+        ex self_;
+        ex value
+    | Assign_index { target; index; value } ->
+        ex target;
+        ex index;
+        ex value
+    | If { cond; then_; else_ } ->
+        ex cond;
+        List.iter st then_;
+        List.iter st else_
+    | Case { scrutinee; branches } ->
+        ex scrutinee;
+        List.iter
+          (fun (b : Emo_ir.branch) ->
+            Option.iter ex b.Emo_ir.guard;
+            List.iter st b.Emo_ir.body)
+          branches
+    | Receive { branches } ->
+        List.iter
+          (fun (b : Emo_ir.branch) ->
+            Option.iter ex b.Emo_ir.guard;
+            List.iter st b.Emo_ir.body)
+          branches
+    | Send { target; message } ->
+        ex target;
+        ex message
+    | Raise v -> ex v
+    | Return_stmt e -> ex e
+    | While { cond; body; _ } ->
+        ex cond;
+        List.iter st body
+    | For { init; post; body; _ } ->
+        List.iter st [ init; post ];
+        List.iter st body
+    | Break | Continue -> ()
+  in
+  List.iter st body;
+  !acc
+
 (* ---- Expressions ---- *)
 
 let rec expr env (x : Emo_ir.expr) : unit =
@@ -294,6 +531,12 @@ let rec expr env (x : Emo_ir.expr) : unit =
         ("call 'persistent_term':'get'(" ^ global_key env g ^ ", 'undefined')")
   | Var name -> (
       match List.assoc_opt name env.local_map with
+      | Some v when List.mem v env.cells ->
+          (* a captured var reads through its cell: the key names one
+             shared row, the read answers its current value *)
+          put env "apply 'emo_cell_get'/1 (";
+          put env v;
+          put env ")"
       | Some v -> put env v
       | None -> failwith ("beam: unbound local " ^ name ^ " in " ^ env.fname))
   | Global name -> (
@@ -345,18 +588,27 @@ let rec expr env (x : Emo_ir.expr) : unit =
       args_list env args
   | Closure { cparams; cbody } ->
       (* a BEAM fun takes the parameters natively, one or many; each
-         binds through the local map for the body's reads *)
+         binds through the local map for the body's reads. The fun's
+         environment captures the enclosing scope's variables by value
+         — a cell key captured here still names one shared row, which
+         is the whole mechanism: the closure pins the key, not the
+         value *)
       let vs = List.map (fun (pname, _) -> fresh_var env pname) cparams in
       put env ("fun (" ^ String.concat ", " vs ^ ") ->\n");
       let saved = env.local_map in
+      let saved_cells = env.cells in
+      let saved_captured = env.captured in
       env.local_map <-
         List.map2 (fun (pname, _) v -> (pname, v)) cparams vs @ env.local_map;
+      env.captured <- captured_names cbody;
       let before = Buffer.length env.buf in
       stmts env cbody;
       let body = Buffer.sub env.buf before (Buffer.length env.buf - before) in
       Buffer.truncate env.buf before;
       put env (body_wrapper body);
-      env.local_map <- saved
+      env.local_map <- saved;
+      env.cells <- saved_cells;
+      env.captured <- saved_captured
   | Interpolate items ->
       (* every part renders through to_str, then the binaries concat *)
       let rec chain = function
@@ -1275,6 +1527,70 @@ and expr_block env (x : Emo_ir.expr) : string =
   Buffer.truncate env.buf before;
   code
 
+(* A binding site's head: `let <v> = <init>` through the binding's own
+   semantics. A captured `var` — a name the body's closures take free —
+   binds into a cell: every execution of the site births a fresh key,
+   the value parks in one shared row of the cells table, and the
+   binding's variable holds the key, so every read and write of the
+   name — here and inside the closures — dereferences it (the
+   interpreter's fresh binding record per frame, shared with the
+   closures born in it). Answers the minted variable. *)
+and emit_let_head env (name : string) (mutable_ : bool) (init : Emo_ir.expr) :
+    string =
+  let v = fresh_var env name in
+  put env ("let <" ^ v ^ "> =\n");
+  if mutable_ && List.mem name env.captured then (
+    env.cells <- v :: env.cells;
+    (* the key mints first, the value parks under it, and the binding's
+       variable holds the key — `emo_cell_put` answers the key. The
+       inner chain runs `call` then `apply` and stops there: the one
+       order Core Erlang's parser takes before the binding's own `in` *)
+    put env "let <_boxref> = call 'erlang':'make_ref'() in ";
+    put env "apply 'emo_cell_put'/2 (_boxref, ";
+    expr env init;
+    put env ")")
+  else expr env init;
+  v
+
+(* An `Assign_var` statement through the binding's own semantics. The
+   plain path shadows the old binding with the fresh value. The cell
+   path reads the row first (the value's own reads still see the old
+   value — a self-referencing `n = n + 1`), then the write lands in the
+   row and answers the new value, where the shadow left the closures
+   their captured copy and lost the write. *)
+and emit_var_assign env (name : string) (value : Emo_ir.expr) : unit =
+  match List.assoc_opt name env.local_map with
+  | Some v when List.mem v env.cells ->
+      let value_code = expr_block env value in
+      (* the value reads the row's old value first, then the write lands
+         in it; the chain's link ends in a bare variable's let, the only
+         middle form Core Erlang's parser takes before another `in` *)
+      put env "let <_cellv> =\n";
+      put env value_code;
+      put env "\nin let <_cellput> = apply 'emo_cell_put'/2 (";
+      put env v;
+      put env ", _cellv) in _cellv"
+  | _ ->
+      let value_code = expr_block env value in
+      let v = fresh_var env name in
+      put env ("let <" ^ v ^ "> =\n");
+      put env value_code;
+      put env "\nin ";
+      put env v
+
+(* The variable a threaded binding rebinds through — a loop function's
+   parameter, a continuation's, a join tuple's element: the value
+   crossing is whatever the local map holds, a cell key included, so
+   the rebinding keeps the key's identity and the reads after the
+   crossing keep dereferencing the shared row. *)
+and thread_var env (name : string) : string =
+  match List.assoc_opt name env.local_map with
+  | Some v when List.mem v env.cells ->
+      let p = fresh_var env name in
+      env.cells <- p :: env.cells;
+      p
+  | _ -> fresh_var env name
+
 (* A `do` spawns [call_text] and the child records itself in the root's
    table, so 'main'/0 can kill whatever is still alive when it ends. The
    child removes itself on the way out, so the table holds exactly the
@@ -1373,24 +1689,33 @@ and stmts env (xs : Emo_ir.stmt list) : unit =
          chain, so it consumes the rest like a let *)
       emit_loop env ~tail:false loop rest ~leaf:(fun () -> put env "'ok'")
   | [ s ] -> emit_scoped_stmt env s (fun () -> stmt env s)
-  | Emo_ir.Let { name; init; _ } :: rest ->
+  | Emo_ir.Let { name; init; mutable_; _ } :: rest ->
       (* a let scopes over everything after it *)
-      let v = fresh_var env name in
-      put env ("let <" ^ v ^ "> =\n");
-      expr env init;
+      let _v = emit_let_head env name mutable_ init in
       put env "\nin ";
       stmts env rest
-  | Emo_ir.Assign_var { name; value } :: rest ->
-      (* a var rebinding: a fresh Core variable shadows the old one
-         over the rest of the block; the value is captured before the
-         shadow exists *)
-      let value_code = expr_block env value in
-      let v = fresh_var env name in
-      put env ("let <" ^ v ^ "> =\n");
-      put env value_code;
-      put env "\nin ";
-      env.local_map <- (name, v) :: env.local_map;
-      stmts env rest
+  | Emo_ir.Assign_var { name; value } :: rest -> (
+      (* a var rebinding over the rest of the block: a plain binding
+         shadows, a cell writes the shared row. The cell's chain closes
+         inside a `do`'s first expression and the rest rides the second —
+         the one continuation Core Erlang's parser takes after a
+         put-answering chain *)
+      match List.assoc_opt name env.local_map with
+      | Some v when List.mem v env.cells ->
+          let value_code = expr_block env value in
+          put env "do\nlet <_cellv> =\n";
+          put env value_code;
+          put env "\nin do apply 'emo_cell_put'/2 (";
+          put env v;
+          put env ", _cellv) _cellv\n";
+          stmts env rest
+      | _ ->
+          let value_code = expr_block env value in
+          let v = fresh_var env name in
+          put env ("let <" ^ v ^ "> =\n");
+          put env value_code;
+          put env "\nin ";
+          stmts env rest)
   | Emo_ir.Set_field { self_; name; value } :: rest ->
       (* the instance tuple is rebuilt with setelement; self rebinds
          over the rest of the block *)
@@ -1420,7 +1745,7 @@ and stmts env (xs : Emo_ir.stmt list) : unit =
       put env "\nin ";
       List.iteri
         (fun i name ->
-          let v = fresh_var env name in
+          let v = thread_var env name in
           put env
             (Printf.sprintf "let <%s> =\n  call 'erlang':'element'(%d, %s)\nin "
                v (i + 1) slot);
@@ -1560,23 +1885,16 @@ and set_field_call env (self_ : Emo_ir.expr) name (value : Emo_ir.expr) : string
 and stmt env (s : Emo_ir.stmt) : unit =
   match s with
   | Emo_ir.Effect x -> expr env x
-  | Emo_ir.Let { name; init; _ } ->
+  | Emo_ir.Let { name; init; mutable_; _ } ->
       (* a single-statement body: bind and produce the value *)
-      let v = fresh_var env name in
-      put env ("let <" ^ v ^ "> =\n");
-      expr env init;
+      let v = emit_let_head env name mutable_ init in
       put env "\nin ";
       put env v
   | Emo_ir.Assign_var { name; value } ->
-      (* the value reads the old binding — the shadow registers after,
-         or a self-referencing assignment (`n = n + 1`) would read the
-         variable it is defining *)
-      let value_code = expr_block env value in
-      let v = fresh_var env name in
-      put env ("let <" ^ v ^ "> =\n");
-      put env value_code;
-      put env "\nin ";
-      put env v
+      (* the value reads the old binding before the write, or a
+         self-referencing assignment (`n = n + 1`) would read the
+         value it is defining *)
+      emit_var_assign env name value
   | Emo_ir.Set_global_var { name; value } ->
       (* The put's argument evaluates before the put runs, so a
          self-referencing write (`n = n + 1`) reads the slot's old
@@ -1704,7 +2022,7 @@ and stmt env (s : Emo_ir.stmt) : unit =
          name onto the map, and the restore below must answer the
          enclosing function's own bindings, not the gate's *)
       let saved = env.local_map in
-      let param_of = List.map (fun name -> (name, fresh_var env name)) live in
+      let param_of = List.map (fun name -> (name, thread_var env name)) live in
       let n3 = env.fresh + 1 in
       env.fresh <- n3;
       let recv_gate = Printf.sprintf "'__recv_gate_%d'" n3 in
@@ -2027,7 +2345,7 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
       let saved_map = env.local_map in
       let saved_loops = env.loops in
       let before = Buffer.length env.buf in
-      let param_of = List.map (fun name -> (name, fresh_var env name)) live in
+      let param_of = List.map (fun name -> (name, thread_var env name)) live in
       put env
         (Printf.sprintf "%s/%d =\n    fun (%s) ->\n" cname
            (List.length param_of)
@@ -2101,7 +2419,7 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
         put env "\nin ";
         List.iteri
           (fun i name ->
-            let v = fresh_var env name in
+            let v = thread_var env name in
             put env
               (Printf.sprintf
                  "let <%s> =\n  call 'erlang':'element'(%d, %s)\nin " v (i + 1)
@@ -2114,22 +2432,32 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
         stmt env s;
         put env "\n";
         emit_loop_body env ~tail rest ~leaf)
-  | Emo_ir.Let { name; init; _ } :: rest ->
+  | Emo_ir.Let { name; init; mutable_; _ } :: rest ->
       (* the binding scopes over the rest of the body *)
-      let v = fresh_var env name in
-      put env ("let <" ^ v ^ "> =\n");
-      expr env init;
+      let _v = emit_let_head env name mutable_ init in
       put env "\nin ";
       emit_loop_body env ~tail rest ~leaf
-  | Emo_ir.Assign_var { name; value } :: rest ->
+  | Emo_ir.Assign_var { name; value } :: rest -> (
       (* the rebinding scopes over the rest: an accumulation
-         (`line = line + ...`) must reach the later reads *)
-      let value_code = expr_block env value in
-      let v = fresh_var env name in
-      put env ("let <" ^ v ^ "> =\n");
-      put env value_code;
-      put env "\nin ";
-      emit_loop_body env ~tail rest ~leaf
+         (`line = line + ...`) must reach the later reads. The cell's
+         write closes inside a `do`'s first expression, the rest rides
+         the second — the same continuation the statement chain takes *)
+      match List.assoc_opt name env.local_map with
+      | Some v when List.mem v env.cells ->
+          let value_code = expr_block env value in
+          put env "do\nlet <_cellv> =\n";
+          put env value_code;
+          put env "\nin do apply 'emo_cell_put'/2 (";
+          put env v;
+          put env ", _cellv) _cellv\n";
+          emit_loop_body env ~tail rest ~leaf
+      | _ ->
+          let value_code = expr_block env value in
+          let v = fresh_var env name in
+          put env ("let <" ^ v ^ "> =\n");
+          put env value_code;
+          put env "\nin ";
+          emit_loop_body env ~tail rest ~leaf)
   | Emo_ir.Set_field { self_; name; value } :: rest ->
       (* A field set rebinds `self` over the rest, exactly like a
          `var` rebinding: the rest rides the let's body. A `do` would
@@ -2206,7 +2534,7 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
   let saved_map = env.local_map in
   let saved_loops = env.loops in
   let before = Buffer.length env.buf in
-  let param_of = List.map (fun name -> (name, fresh_var env name)) var_names in
+  let param_of = List.map (fun name -> (name, thread_var env name)) var_names in
   let done_param =
     env.fresh <- env.fresh + 1;
     Printf.sprintf "_done%d" env.fresh
@@ -2244,13 +2572,7 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
               | None -> failwith ("beam: unbound loop var " ^ name))
             var_names));
     put env "} of\n\t          <{";
-    let rebound =
-      List.map
-        (fun _ ->
-          env.fresh <- env.fresh + 1;
-          Printf.sprintf "_t%d" env.fresh)
-        var_names
-    in
+    let rebound = List.map (fun name -> thread_var env name) var_names in
     put env (String.concat "," rebound);
     put env "}> when 'true' ->\n\t\t    ";
     (* the post reads the rebound header, not the parameter *)
@@ -2312,7 +2634,7 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
     emit_initial_call ();
     put env " of\n\t  <{";
     let saved_site = env.local_map in
-    let rebound = List.map (fun name -> fresh_var env name) var_names in
+    let rebound = List.map (fun name -> thread_var env name) var_names in
     put env (String.concat "," rebound);
     put env "}> when 'true' ->\n";
     if rest = [] then leaf () else emit_loop_body env ~tail rest ~leaf;
@@ -2363,14 +2685,6 @@ and emit_pattern env (p : Emo_ast.pattern) : unit =
         ps;
       put env "}"
 
-(* The names a pattern binds, in order — the receive's unpack lets run
-   over them at the branch body's door. *)
-and pattern_bound_names (p : Emo_ast.pattern) : string list =
-  match p.Emo_ast.pattern_desc with
-  | Emo_ast.Wildcard | Emo_ast.Pattern_literal _ | Emo_ast.Enum_member _ -> []
-  | Emo_ast.Pattern_binding name -> [ name ]
-  | Emo_ast.Tuple_pattern ps -> List.concat_map pattern_bound_names ps
-
 (* ---- The runtime ----
 
    Fixed Core Erlang defs prepended to every module: arithmetic with
@@ -2383,6 +2697,10 @@ and guard_expr env (x : Emo_ir.expr) : unit =
   match x.Emo_ir.desc with
   | Var name -> (
       match List.assoc_opt name env.local_map with
+      | Some v when List.mem v env.cells ->
+          put env "apply 'emo_cell_get'/1 (";
+          put env v;
+          put env ")"
       | Some v -> put env v
       | None -> failwith ("beam: unbound guard local " ^ name))
   | Const (L_int n) -> put env (Int64.to_string n)
@@ -6240,6 +6558,8 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
           (fun (f : Emo_ir.func) ->
             if f.Emo_ir.fforeign <> None then Some f.Emo_ir.fname else None)
           program.Emo_ir.pfuncs;
+      cells = [];
+      captured = [];
     }
   in
   let class_fields_assoc =
@@ -6302,6 +6622,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
     put env (String.concat ", " (List.map snd params));
     put env ") ->\n";
     env.local_map <- params;
+    env.captured <- captured_names body;
     env.fname <- fname;
     env.current_class <- cc;
     let before = Buffer.length buf in
@@ -6367,6 +6688,10 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       put env (String.concat ", " (List.map snd factory_params));
       put env ") ->\n";
       env.local_map <- factory_params;
+      env.captured <-
+        (match c.Emo_ir.cinit with
+        | Some init -> captured_names init.Emo_ir.fbody
+        | None -> []);
       env.fname <- c.Emo_ir.cname ^ "__new";
       env.current_class <- Some c.Emo_ir.cname;
       let self_v = fresh_var env "self" in
@@ -6419,6 +6744,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
     program.Emo_ir.pfuncs;
   env.fname <- "main";
   env.local_map <- [];
+  env.captured <- captured_names program.Emo_ir.pinit;
   let before = Buffer.length buf in
   (* The module-level `var`s initialize in declaration order before the
      entry's own top level, mirroring the interpreter: each initializer

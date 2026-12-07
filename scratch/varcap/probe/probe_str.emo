@@ -1,0 +1,8 @@
+// A String through the cell: the closure's append lands in the
+// defining scope's binding — ab, not the a the snapshot keeps.
+var s = "a"
+const f = -> {
+  s = s + "b"
+}
+f()
+println(s)

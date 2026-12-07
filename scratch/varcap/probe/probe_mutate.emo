@@ -1,0 +1,12 @@
+// A closure's writes land where the definer reads: 2, 3, 3 — the
+// snapshot shape answers 2, 2, 1 (each call rebinds its own copy from
+// the captured old value).
+var n = 1
+const inc = -> {
+  n = n + 1
+}
+inc()
+println(n)
+inc()
+println(n)
+println(n)
