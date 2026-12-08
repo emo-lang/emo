@@ -67,6 +67,7 @@ const sh_c_desktop = sh_text + 248
 const sh_c_passwd = sh_text + 544
 const sh_c_lock = sh_text + 552
 const sh_logo = sh_text + 256
+const sh_m_up = sh_text + 568
 
 // The line's length, the feed's own state — a word of this image's
 // scratch above the texts, the raw memory the module-level var the
@@ -266,6 +267,11 @@ def c_lock() Array[Byte] {
   return [108B, 111B, 99B, 107B]
 }
 
+def m_up() Array[Byte] {
+  // "already up" — the era's own answer to its word (emo-desktop M38)
+  return [97B, 108B, 114B, 101B, 97B, 100B, 121B, 32B, 117B, 112B]
+}
+
 def c_desktop() Array[Byte] {
   // "desktop" — the shell's door to the era, the desktop lines' own
   // prefix, the refusals' word
@@ -301,6 +307,7 @@ def sh_init() Void {
   put_bytes(sh_c_desktop, c_desktop())
   put_bytes(sh_c_passwd, c_passwd())
   put_bytes(sh_c_lock, c_lock())
+  put_bytes(sh_m_up, m_up())
   poke64(sh_line_n, 0)
   put_bytes(sh_logo, logo_r1())
   put_bytes(sh_logo + 53, logo_r2())
@@ -487,6 +494,14 @@ def exec_err(why String) Void {
       }
     }
   }
+}
+
+// The era's answer to its own word (emo-desktop A12.1, M38): the shell's
+// door is already open — `desktop: already up`, the strict answer a
+// second press gets, spoken through the route the line writes (the
+// window's ring, the boot pass's console) — the requiring module's call.
+def desk_up() Void {
+  err_line(sh_c_desktop, 7, sh_m_up, 10)
 }
 
 // The desktop lines' refusal: the same messages the file verbs answer,

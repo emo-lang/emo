@@ -379,6 +379,16 @@ class Carve {
       ui_fb_winbuf.pack(self.width, self.height), x, y, f, glyph, color)
   }
 
+  // A label's glyphs along one line (emo-desktop M38): the whole run
+  // in one interface call, the window buffer package's typed
+  // `carve_text` inking each byte's glyph at its own advance — the
+  // per-glyph calls the grid's repaint carried were a session's arena.
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes,
+               color Int64) {
+    ui_fb_winbuf.carve_text(self.base,
+      ui_fb_winbuf.pack(self.width, self.height), x, y, f, bs, color)
+  }
+
   // The shapes (emo-desktop A14.1): the window buffer package's typed
   // walks, one copy for every metal surface — the carve's shape is
   // theirs, the words packed two to one for the call.
@@ -602,6 +612,15 @@ class Win {
           color Int64) {
     ui_fb_winbuf.carve_ink(self.base,
       ui_fb_winbuf.pack(self.width, self.height), x, y, f, glyph, color)
+  }
+
+  // A label's glyphs along one line (emo-desktop M38): the whole run
+  // in one interface call, the window buffer package's typed
+  // `carve_text` inking each byte's glyph at its own advance.
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes,
+               color Int64) {
+    ui_fb_winbuf.carve_text(self.base,
+      ui_fb_winbuf.pack(self.width, self.height), x, y, f, bs, color)
   }
 
   def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
@@ -1588,32 +1607,9 @@ def desk_exit_line(name Int64, nlen Int64, code Int64) Void {
   gate_line(p)
 }
 
-// The line's `desktop` word once the era is up: the shell's door is
-// already open — `desktop: already up`, the strict answer a second
-// press gets.
-def desk_note() Void {
-  var p = byte_at(0, 100) // d
-  p = byte_at(p, 101) // e
-  p = byte_at(p, 115) // s
-  p = byte_at(p, 107) // k
-  p = byte_at(p, 116) // t
-  p = byte_at(p, 111) // o
-  p = byte_at(p, 112) // p
-  p = byte_at(p, 58) // :
-  p = byte_at(p, 32)
-  p = byte_at(p, 97) // a
-  p = byte_at(p, 108) // l
-  p = byte_at(p, 114) // r
-  p = byte_at(p, 101) // e
-  p = byte_at(p, 97) // a
-  p = byte_at(p, 100) // d
-  p = byte_at(p, 121) // y
-  p = byte_at(p, 32)
-  p = byte_at(p, 117) // u
-  p = byte_at(p, 112) // p
-  p = byte_at(p, 10)
-  gate_line(p)
-}
+// The line's `desktop` word once the era is up: the corpus's own
+// `desktop: already up` (shell.emo's desk_up, M38) — the era's answer
+// rides the route the line writes, the console here.
 
 def desk_running_mask() Int64 {
   var m = 0
@@ -2136,13 +2132,17 @@ def desk_palette_accent() Int64 {
 
 // A label's glyphs along one line from `(x, y)`, the line box's
 // top-left — the package's `text` walk through the carve's typed ink,
-// one call a glyph, no interface between.
+// one call a glyph, no interface between. The bytes read once into the
+// counted block the statement's drain gives back (M38): a glyph costs
+// no String a byte, the Strings the bump arena never gave back were
+// the era's churn.
 def desk_text(f ui_fb.raster.Strike, base Int64, mw Int64, mh Int64, label String, x Int64, y Int64, ink_color Int64) Void {
   const dims = ui_fb_winbuf.pack(mw, mh)
+  const bs = label.to_bytes()
   var pen = x
   var i = 0
-  while i < label.length() {
-    const g = f.glyph_of(label.substring(i, 1))
+  while i < bs.length() {
+    const g = f.glyph_of_byte(bs.get(i))
     ui_fb_winbuf.carve_ink(base, dims, pen, y, f, g, ink_color)
     pen = pen + f.advance(g)
     i = i + 1
@@ -3675,7 +3675,7 @@ def desk_byte(f ui_fb.raster.Strike, b Int64, mw Int64, mh Int64,
               desk_lock_cmd(f, mw, mh)
             } else {
               if shell.desktop_p(s, e - s) {
-                desk_note()
+                shell.desk_up()
               } else {
                 shell.execute(n)
                 // the volume may have changed under the command (the

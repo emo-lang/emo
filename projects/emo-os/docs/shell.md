@@ -126,7 +126,8 @@ echo and a command's answer land in the corpus's ring, and the
 update's key beat drains the ring into the grid — `type` said, the
 window answered. A completed line dispatches as the desktop loop's
 does: the `exec` word its own (the child spawned and left running),
-the corpus's set otherwise, the prompt after.
+the `desktop` word the era's own (`desktop: already up`, the corpus's
+`desk_up`), the corpus's set otherwise, the prompt after.
 
 Two words mean what the boot pass's line cannot say:
 

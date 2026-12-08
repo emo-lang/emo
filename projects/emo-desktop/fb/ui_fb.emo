@@ -157,11 +157,15 @@ def line_height(f raster.Strike) Int64 {
 }
 
 // A label's width: its glyphs' advances, a byte the font has no drawing
-// of measuring as the missing glyph it paints as.
+// of measuring as the missing glyph it paints as. The bytes read once
+// into the counted block the statement's drain gives back — the walk's
+// own rule (M38): a glyph costs no String a byte, the Strings the metal
+// never gave back were the session's arena.
 def text_width(f raster.Strike, label String) Int64 {
+  const bs = label.to_bytes()
   var w = 0
-  for var i = 0; i < label.length(); i = i + 1 {
-    w = w + f.advance(f.glyph_of(label.substring(i, 1)))
+  for var i = 0; i < bs.length(); i = i + 1 {
+    w = w + f.advance(f.glyph_of_byte(bs.get(i)))
   }
   return w
 }
@@ -586,7 +590,12 @@ def measure_row(n ui.Node, s ui.Style, fw Int64, fh Int64, f raster.Strike) Exte
 // its glyphs pixel by pixel — thousands of calls — would spend the
 // arena before its first line ended; one call per glyph is the shape a
 // frame survives (A8.1's reason, the strike and the glyph index the
-// words it carries since A14.2).
+// words it carries since A14.2). `ink_text` (emo-desktop M38) is the
+// same reason one level up: the terminal's session repaints its grid
+// every key, and a call per glyph — hundreds a frame — spent a
+// session's 2 MiB arena in a screenful of keys; one call a label, the
+// label's bytes the `Bytes` the statement's drain gives back, is the
+// shape a session survives.
 //
 // The shapes are verbs of their own for the same reason (emo-desktop
 // A14.1): `rounded` composites a rounded rectangle graded from `top`
@@ -609,6 +618,7 @@ interface Surface {
   def fill(x Int64, y Int64, w Int64, h Int64, color Int64) Void
   def blend(x Int64, y Int64, w Int64, h Int64, color Int64) Void
   def ink(x Int64, y Int64, f raster.Strike, glyph Int64, color Int64) Void
+  def ink_text(x Int64, y Int64, f raster.Strike, bs Bytes, color Int64) Void
   def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
               bottom Int64) Void
   def stroke(x Int64, y Int64, w Int64, h Int64, radius Int64, width Int64,
@@ -987,19 +997,17 @@ def place_plain(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
 }
 
 // A label's glyphs along one line from `(x, y)`, the line box's
-// top-left, each through the surface's `ink` and the pen moving on by
-// the glyph's own advance — the terminal backend's rule kept, where
-// only the frame's edge cuts a label: the surface's bounds are what
-// clip a glyph, never the node's rectangle, so a label wider than its
-// box runs on as the terminal's does. A byte the font has no drawing
-// of shows the missing glyph (`font.glyph_of`).
+// top-left, the surface's `ink_text` carrying the whole run — one call
+// a label, the walk's own rule where only the frame's edge cuts a
+// label: the surface's bounds are what clip a glyph, never the node's
+// rectangle, so a label wider than its box runs on as the terminal's
+// does. A byte the font has no drawing of shows the missing glyph
+// (`font.glyph_of`). The bytes read once into the counted block the
+// statement's drain gives back (M38): a glyph costs no String a byte,
+// and no interface call a glyph — the session's arena died of both.
 def text(f raster.Strike, label String, x Int64, y Int64, ink Int64, s Surface) {
-  var pen = x
-  for var i = 0; i < label.length(); i = i + 1 {
-    const g = f.glyph_of(label.substring(i, 1))
-    s.ink(pen, y, f, g, ink)
-    pen = pen + f.advance(g)
-  }
+  const bs = label.to_bytes()
+  s.ink_text(x, y, f, bs, ink)
 }
 
 // A column's children stack downward inside its padding, one gap apart.

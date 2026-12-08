@@ -112,6 +112,22 @@ class Canvas {
     }
   }
 
+  // A label's glyphs along one line from `(x, y)` (emo-desktop M38):
+  // the walk's whole run in one call, each byte's glyph inked at its
+  // own advance through `ink` — the hosted twin of the carve's typed
+  // `carve_text`.
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes,
+               color Int64) {
+    var pen = x
+    var i = 0
+    while i < bs.length() {
+      const g = f.glyph_of_byte(bs.get(i))
+      self.ink(pen, y, f, g, color)
+      pen = pen + f.advance(g)
+      i = i + 1
+    }
+  }
+
   // A rounded rectangle graded from `top` to `bottom` (A14.1): each row
   // walked in from both ends while its pixels are partly covered, the
   // whole pixels between them one span in the row's color.
