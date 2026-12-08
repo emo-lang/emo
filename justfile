@@ -197,20 +197,26 @@ alias tv := test-verbose
 #
 # test-bootstrap: run the example bootstrap builds
 test-bootstrap:
-    dune build @bootstrap
+    dune build --stop-on-first-error @bootstrap
 
 # Every example compiled and run on the typescript target (opt-in;
 # outside `dune test`).
 #
 # test-ts-golden: run the typescript example goldens
-test-ts-golden:
-    dune build @ts_golden
+test-ts:
+    dune build --stop-on-first-error @ts_golden
 
 # The beam-compiling cases, which run erlc (opt-in; outside `dune test`).
 #
 # test-beam: run the beam-compiling cases
 test-beam:
-    dune build @beam
+    dune build --stop-on-first-error @beam
+
+test-wasm:
+    dune build --stop-on-first-error @wasm_spec @wasm_runs
+
+test-os:
+    dune build --stop-on-first-error @emo_os
 
 # Everything: the @runtest suites, the opt-in example groups, the full
 # wasm corpora, and the metal suite.

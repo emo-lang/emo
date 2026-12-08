@@ -1739,3 +1739,49 @@ on both transports.
   word. The desktop-era window has no drag of its own (the drag lives
   in the window-shell era, once per proof boot); the soak loops the
   interactive vocabulary the desktop era actually has.**
+
+## Step 19 — the terminal (the desktop's M38, with [`projects/emo-desktop`](../../emo-desktop))
+
+Opened 2026-12-08, on `feat/modern-emo-os`: the desktop's planned
+M38 — the session's window — as the modernization route's first
+capstone. The kernel's half landed ahead of its consumer: the pipe's
+watch (the wake the fork-shaped rung will ride) and the spawn's
+binding copy (the spawn as the boot pass's own fork).
+
+- [x] **T19.1 — The terminal window: the line as the image's own
+  session.** The line left the boot image as its own corpus
+  (`emo/shell`, staged from `projects/emo-os/shell`, hello's `shell.`
+  references unchanged through the import) and grew the output's
+  third route: the write the terminal's probe names the paper for —
+  `route_grid` — lands in the corpus's ring (`out_take` the drain),
+  the console and the pipe-at-fd-1 the other two. The terminal
+  (`terminal.elf`, a disk ELF installed the apps' way, exec'd by the
+  REPL's own command) is the corpus's grid over the machine's own
+  line: the mono face at 16 pixels, the bounds off the strike's
+  metrics, the seat's raw keys feeding the line one byte at a time,
+  the update's key beat draining the ring into the grid — `type`
+  said, the window answered; the `exec` word spawns its children the
+  desktop's way (their console bytes the serial line's, the record's
+  gap), `poweroff` ends the window's session, `Ctrl+Q` the loop. The
+  hosted twin scripts the corpus's Quiet through the golden's own
+  shorthand (the bare type word), thirty-six frames the gate folds to.
+  The kernel's surface under it: verb 69 `pipe_watch(fd)` — the
+  caller becomes the pipe's one watch, every write that lands bytes
+  posting a ready event (`0x5052`, the fd above the pipe's id) the
+  input service answers for the held reads beside the exit ring's own,
+  whatever window holds the focus, the events on the pipes' seventh
+  page — and the spawn's binding copy (the ends the caller holds are
+  the child's), the fork's own precedent. Both answer to their
+  consumer, the fork-shaped rung: a session over the pipes wants the
+  fork's caller-side shim (the language names no def address yet —
+  a compiler round), and the spawn-as-boot-image rule (T6.2's global
+  table) stands for exec'd callers.
+  - **The kernel heap's lever (2026-12-08):** the two embedded images
+    spent the third resident's margin — the editor's image run
+    refusing at `take_run 129 no: 339 118`, the pool's base this
+    image's bss end and the terminal's 911 KiB plus the session's
+    first cut riding the kernel's rodata. A14.3's arithmetic taken
+    further: the kernel heap's live users are the root's bump (a few
+    KiB) and the const region at its top, so 32 MiB → 4 MiB and the
+    region grows by the 437 blocks the desktop's next surfaces are
+    the consumers of.

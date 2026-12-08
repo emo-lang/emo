@@ -112,6 +112,7 @@ undocumented ever acts.
 | 63 | `sig_mask(how, set)` | the blocked word: 0 blocks the set, 1 unblocks it, 2 replaces the mask whole; answers the old mask. The bits are the signal numbers themselves (bit 2 is SIGINT); SIGKILL's bit and the vocabulary's outsiders are dropped (EmoOS plan B, T1.6) |
 | 64 | `sig_return()` | the trampoline's verb: the process slot's saved frame goes back into the caller's own — the one the handler interrupted — and the mask with it; the answer is the shim's special -105, so the frame resumes as it stands, no answer into a0 and no sepc bump. Outside a handler there is nothing to return to: reason 4 (EmoOS plan B, T1.6) |
 | 65 | `sig_pending()` | the caller's pending word, the signals a mask or a running handler still holds back (EmoOS plan B, T1.6) |
+| 69 | `pipe_watch(fd)` | the caller becomes the pipe's one watch (emo-desktop M38): every write that lands bytes in the ring the fd reads posts a ready event the input service answers for the caller's held reads — the parked terminal's wake, the event word `0x5052` ("PR") with the watched fd in the code and the pipe's id in the value. The fd must be a read end (reason 4 otherwise); the latest arming names the pipe; a ring that holds bytes already posts at once; the watch clears when the watched end drops — the close, the exec's high-fd walk and the death's walk through the one binding drop, the death's own purging the unclaimed events |
 
 The fd and path verbs share the filesystem's four request slots; the
 slot's `+88` marker selects the open-file table and the path calls,
@@ -135,13 +136,26 @@ buffer, the length, the caller's space word) and routes op 40..44; the
 service — the one green thread that mutates the pipe tables — serves
 it, or holds the caller in gate-wait until a peer's read, write or
 close makes it servable. The verbs 55 and 57 answer inside the gate
-(the bind and the probe need no wake); 56, 58, 59 and 60 ride the
-route because every one of them can wake a parked peer, and the reply
+(the bind and the probe need no wake); 56, 58, 59 and 60 ride the route
+because every one of them can wake a parked peer, and the reply
 that wakes it is the service's to give. The binding map is one byte a
 descriptor: 0 no pipe, `0x10 | id` a read end, `0x20 | id` a write
 end; eight pipe blocks carry the two ends' counts, the ring's cursors
 and 768 bytes, and the four parked readers and four parked writers a
 block keeps.
+
+The watch is the family's second routing number (verb 69, emo-desktop
+M38): the same staging, op 45 — the shim's pipe band grew the one
+number — and the service's serve answers it without a park. The ready
+events live on the pipes' seventh page (`.emo_pipe`'s tail,
+`0x87016000`): a head, a tail and eight seats, a seat the watcher's
+pid above the fd and the pipe's id; a write to a watched pipe pushes a
+seat and kicks the input service the way `input_kick` kicks it — the
+posted word and the device world's wake — and the held reads' judgment
+answers the event beside the exit ring's own, whatever window holds
+the focus. One watch a pipe (the latest arming names it); a full ring
+drops the newcomer, the drain-on-any-event reader missing nothing that
+matters; the death's walk purges the events its watcher never claimed.
 
 The signals are the gate's own (T1.6): no service sits between, the
 state is the fixed pages' and the trap that carries the verb does the
@@ -642,11 +656,12 @@ active marks, and the saved frames (576 bytes a process slot). The
 trampoline page is not a section of its own: the boot stub writes its
 three words at `0x87ffd000`, and every table maps it RX with U.
 
-The pipes' pages (T1.5, `.emo_pipe`, six pages from `0x87010000`):
+The pipes' pages (T1.5, `.emo_pipe`, seven pages from `0x87010000`):
 the binding map (one byte per pid and fd, 256 pids of sixteen), the
-per-pid request records the gate stages (48 bytes each), and the eight
+per-pid request records the gate stages (48 bytes each), the eight
 pipe blocks of 1024 bytes (the counts, the cursors, the parked ends'
-pids, the 768-byte ring).
+pids, the watch's two words, the 768-byte ring), and the ready ring
+the watch posts (M38: a head, a tail and eight seats).
 
 The clipboard's page (T15.1, `.emo_clip`) sits a page above the
 notification service's at `0x87007000`, its bytes up to the page's

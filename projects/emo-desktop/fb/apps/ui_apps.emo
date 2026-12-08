@@ -1,7 +1,8 @@
 // The desktop's first apps (emo-desktop A10.3): the package's front
-// door. Three applications live here as submodules — `counter`, the
-// Elm architecture's own example; `files`, the file browser; and
-// `editor`, the two-row text buffer — each a corpus package in the
+// door. Four applications live here as submodules — `counter`, the
+// Elm architecture's own example; `files`, the file browser;
+// `editor`, the two-row text buffer; and `terminal`, the session's
+// grid (M38) — each a corpus package in the
 // discipline `emo/ui_corpus` carries: portable defs, nothing
 // platform-naming, a pure `update` that says each transition, a pure
 // `view` that registers the tags in its own order. A consumer writes

@@ -2998,3 +2998,37 @@ their consumers their own, the delivery shared.
   freezes when a session outgrows the services' four blocks. The chord
   layer carries the desk switches and the vocabulary's rows for
   Alt-Tab and the overview, whose actions are B8's and B7's.
+
+## M38 — the terminal (opened 2026-12-08)
+
+The session's window, the modernization route's first capstone: the
+machine's own line rendered on the desktop, a window of its own. The
+first rung rides on `feat/modern-emo-os` (with EmoOS Step 19): the
+line left the boot image as its own corpus (`emo/shell`) whose write
+routes three ways — the console, the pipe at fd 1 (the fork-shaped
+rung's paper), and the grid ring the window names (`route_grid`) — and
+the terminal (`terminal.elf`, a disk ELF the boot installs and the
+REPL's `exec` opens) is the corpus's grid over the machine's line: the
+mono face at 16 pixels, the seat's raw keys feeding the line, the
+update's key beat draining the ring into the grid — `type` said, the
+window answered. The hosted twin scripts the corpus's Quiet through
+the golden's own shorthand; the metal's frames fold to the same
+corpus. The kernel's half under it landed ahead of its consumer: the
+pipe's watch (verb 69, the ready event the input service answers for
+the held reads) and the spawn's binding copy — the fork-shaped rung
+(the session as a child process over the pipes, `dash.elf` inheriting
+the ends whole) wants the fork's caller-side shim, a compiler round of
+its own.
+
+- [x] **A38.1** — The corpus, the window, the session in place: the
+  grid's fold the screen's discipline (LF the next row, CR the head,
+  Backspace/DEL the step back, a printable the cell under the caret,
+  the glass ending the text), the line's grammar the boot pass's byte
+  for byte, `exec` spawning children the desktop's way (their console
+  bytes the serial line's — the record's gap), `Ctrl+Q` the loop.
+- [ ] **A38.2** — The session as a child over the pipes: the fork's
+  shim (the language names no def address yet), the ends dup'd onto
+  the lows, the exec keeping them, `dash.elf` the session, the watch
+  the wake — the kernel's half is standing.
+- [ ] **A38.3** — The screen's rungs: the caret kernel under the line
+  (A33.1's own), scrollback, the ANSI subset, tabs.

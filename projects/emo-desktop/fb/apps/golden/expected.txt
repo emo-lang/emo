@@ -55,6 +55,22 @@ put x
 frame 3398664441
 paste
 frame 3086689792
+desktop editor exit 0
+frame 3685419025
+type h
+drain 6
+frame 1302292983
+type i
+drain 0
+frame 1302292983
+drain 0
+frame 1302292983
+type newline
+drain 0
+frame 1302292983
+drain 0
+frame 1302292983
 desktop counter exit 0
 desktop files exit 0
 desktop editor exit 0
+desktop terminal exit 0

@@ -1,0 +1,164 @@
+import "syscall"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_apps"
+import "emo/shell"
+import "emo/ui_fb_win"
+import "emo/ui_fb_winbuf"
+
+// The terminal (emo-desktop M38): the session's window — the corpus's
+// grid over the machine's own line, the line as this image's session.
+// The image is a disk ELF the desktop's parent execs by name; its
+// window is the mono face's own, the corpus's bounds computed off the
+// strike's metrics, and the session the corpus's def set run in
+// place: the seat's keys feed the line, the line's paper is the
+// corpus's ring (route_grid), and the update's key beat folds the
+// echo back — `type` said, the grid answered. The `exec` word spawns
+// its children the desktop's own way (their console bytes the serial
+// line's — the M38 record carries the gap); `Ctrl+Q` ends the loop,
+// the sink and the close behind it, the line's state with them.
+
+// This image's scratch (the corpus's words leave it free): the
+// session's burst buffer — the ring's drain and the exec's name ride
+// here, because the gate's verbs take raw addresses and an app holds
+// no other writable page.
+const burst = 0x87200000 + 12288 + 2176
+const name_buf = 0x87200000 + 16128
+
+// The session's metal side, the corpus's seam: the key one byte into
+// the line's feed — a completed line dispatches, the `exec` word its
+// own (the child spawned and left running, the desktop's discipline),
+// the corpus's set otherwise, the prompt after — and the pump the
+// ring's drain, the echo and the answer the line wrote.
+class MetalSession {
+  def init() {}
+
+  def key(b Int64) Void {
+    var line = shell.feed(b)
+    if line >= 0 {
+      var s = shell.skip_spaces(0, line)
+      var e = shell.word_end(s, line)
+      if shell.exec_p(s, e - s) {
+        session_exec(e, line)
+      } else {
+        shell.execute(line)
+      }
+      shell.prompt()
+    }
+  }
+
+  def pump() Array[Int64] {
+    const out = ArrayBuilder.new()
+    var n = shell.out_take(burst, 2048)
+    var i = 0
+    while i < n {
+      out.push(peek8(burst + i).to_int64())
+      i = i + 1
+    }
+    return out.to_array()
+  }
+}
+
+// The exec word's staging: the line's name, then its arguments — the
+// rest of the line, verbatim, the child's argv[1..] — the desktop's
+// own shape without the desktop's slots.
+def session_exec(e Int64, n Int64) Void {
+  var ns = shell.skip_spaces(e, n)
+  var ne = shell.word_end(ns, n)
+  if ns == n {
+    shell.exec_badarg()
+  } else {
+    var name = shell.line_ptr() + ns
+    var nlen = ne - ns
+    var as = shell.skip_spaces(ne, n)
+    var alen = n - as
+    var args = shell.line_ptr() + as
+    case syscall.exec_args(name, nlen, args, alen) {
+      (R.error, why) then { shell.exec_err(why) }
+      (R.ok, child) then {}
+    }
+  }
+}
+
+def metal_session() MetalSession {
+  return MetalSession.new()
+}
+
+def main() {
+  // the strike: the mono face at 16 pixels — the grid's metrics and
+  // the chrome's ink are its own
+  const holder = ArrayBuilder.new()
+  case ui_fb.raster.strike(ui_fb.raster.mono(), 16) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, s) then { holder.push(s) }
+  }
+  const fs = holder.get(0)
+  var ge = 0
+  var base_e = 0
+  case syscall.win_new(880, 560) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, ans) then {
+      ge = ans & 4294967295
+      base_e = (ans >> 32) << 12
+    }
+  }
+  case syscall.win_role(ge, 0) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, _) then {}
+  }
+  var mw = 0
+  var mh = 0
+  case syscall.output_info(0) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, m) then {
+    mw = m >> 32
+    mh = m & 4294967295
+  }
+  }
+  // the window's place: the right half's upper quarter — the close's
+  // restoration band (the damage's own reach past the pad) clears the
+  // launcher's panel rect below, the two geometries never overlapping
+  var fx = (mw - 880) / 4 - 10
+  var fy = (mh - 560) / 4
+  case syscall.win_move(ge, fx, fy + 560 / 4) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, _) then {}
+  }
+  case syscall.win_focus(ge) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, _) then {}
+  }
+  // the session before the window's loop: the line's words in place,
+  // its paper the ring this image drains
+  shell.sh_init()
+  shell.banner()
+  shell.route_grid()
+  shell.prompt()
+  const we = ui_fb_winbuf.win(ge, base_e, 880, 560)
+  const ch = ui_fb_win.chrome(we, fs, "terminal")
+  // the landing frame the app's own hand paints — the mount's tree,
+  // the same walk, on the wire low (A15.2) — then the rise easing it
+  // home
+  const reg0 = ui.Registry.new()
+  ui_fb.paint(ui_apps.terminal.view(reg0,
+    ui_apps.terminal.initial_with(metal_session(), 80, 22)), ch, fs)
+  we.present()
+  we.rise(fx, fy)
+  // the grid's bounds: 80 by 22 — the mono face's advance at 16
+  // pixels lands the shell's longest line (the help's 78 bytes) whole
+  // in the window's inner width, the rows the fold's scroll keeps
+  ui.run_raw(ui_apps.terminal.view, ui_apps.terminal.update,
+    ui_apps.terminal.initial_with(metal_session(), 80, 22),
+    ui_fb.backend(ch, ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh), fs))
+  we.sink(fx, fy)
+  case syscall.win_close(ge) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, _) then {}
+  }
+  // the exit's own word on the wire: the desktop's exit lines name the
+  // dock's slots, and this image holds none — the trace is the app's
+  println("terminal down")
+  syscall.exit(0)
+}
+
+main()

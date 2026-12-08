@@ -73,6 +73,25 @@ const sh_logo = sh_text + 256
 // target refuses would have been.
 const sh_line_n = sh_logo + 266 + 8
 
+// The output's route, probed once at `sh_init` (emo-desktop M38): 1
+// the console's write, 2 the pipe at fd 1 — the session image's child
+// shape — 3 the grid ring, the terminal window's own paper. The boot
+// pass probes to the console and stays there. The word sits below the
+// ring's own block, clear of the texts — the scratch's crowded page
+// forgives nothing.
+const sh_fd1 = buf + 12280
+
+// The grid's ring (M38, route 3): the bytes the terminal window's own
+// line writes, the window's pump the drain. One process writes it and
+// one process drains it — the same process, the terminal's — so a
+// count word and the bytes are the whole discipline. The cap is the
+// ring's own: a line's echo lands byte by byte, a command's answer in
+// a few writes, 2048 the bound the fs's read keeps; a write past it
+// drops, the same strictness the line's bound keeps.
+const sh_ring_n = buf + 12288
+const sh_ring = buf + 12296
+const sh_ring_cap = 2048
+
 // main.emo's token cell: the counter pass claims it on re-entering
 // the top level (the proof chain's spawn discipline — the channel a
 // spawn with no arguments speaks through).
@@ -292,16 +311,77 @@ def sh_init() Void {
   poke8(sh_colon, 58B)
   poke8(sh_colon + 1, 32B)
   poke8(sh_nl, 10B)
+  // the route (M38): the descriptor's own kind asked once — 2 the pipe
+  // at fd 1 (a session's write end), anything else the console — and
+  // the ring's count starts empty
+  poke64(sh_ring_n, 0)
+  poke64(sh_fd1, 1)
+  case syscall.pipe_probe(1) {
+    (R.error, _) then {}
+    (R.ok, k) then {
+      if k == 2 {
+        poke64(sh_fd1, 2)
+      }
+    }
+  }
 }
 
 // n bytes at a through the write verb. The buffer is this image's own
 // writable segment, so the write cannot refuse; the answer is
-// discarded in both arms.
+// discarded in both arms. The route is sh_init's probe (M38): the
+// pipe at fd 1 takes the bytes when a session holds the write end,
+// the ring when the window named itself the paper (route_grid), the
+// console otherwise.
 def out(a Int64, n Int64) Void {
-  case syscall.write(a, n) {
-    (R.error, _) then {}
-    (R.ok, _) then {}
+  var route = peek64(sh_fd1)
+  if route == 2 {
+    case syscall.pipe_write(1, a, n) {
+      (R.error, _) then {}
+      (R.ok, _) then {}
+    }
+  } else {
+    if route == 3 {
+      var used = peek64(sh_ring_n)
+      var take = n
+      if used + take > sh_ring_cap {
+        take = sh_ring_cap - used
+      }
+      var i = 0
+      while i < take {
+        poke8(sh_ring + used + i, peek8(a + i))
+        i = i + 1
+      }
+      poke64(sh_ring_n, used + take)
+    } else {
+      case syscall.write(a, n) {
+        (R.error, _) then {}
+        (R.ok, _) then {}
+      }
+    }
   }
+}
+
+// The window's paper (M38): the calling image names itself the ring's
+// route — the terminal's own line, its bytes the window's grid folds.
+def route_grid() Void {
+  poke64(sh_fd1, 3)
+}
+
+// The ring's drain (M38): the bytes the line wrote since the last
+// ask, copied to dst and the count reset — the window's pump, the
+// answer the byte count. A cap past the ring's own is the ring's.
+def out_take(dst Int64, cap Int64) Int64 {
+  var used = peek64(sh_ring_n)
+  if cap < used {
+    used = cap
+  }
+  var i = 0
+  while i < used {
+    poke8(dst + i, peek8(sh_ring + i))
+    i = i + 1
+  }
+  poke64(sh_ring_n, 0)
+  return used
 }
 
 def out_nl() Void {
@@ -388,6 +468,25 @@ def banner() Void {
 
 def exec_badarg() Void {
   err_line(sh_c_exec, 4, sh_m_badarg, 12)
+}
+
+// The session exec's refusal (M38): the same messages the file verbs
+// answer, `exec:` the prefix — the desktop loop's desk_err speaks the
+// desktop word's, the session image this one's.
+def exec_err(why String) Void {
+  if why == "no such file" {
+    err_line(sh_c_exec, 4, sh_m_nosuch, 12)
+  } else {
+    if why == "bad argument" {
+      err_line(sh_c_exec, 4, sh_m_badarg, 12)
+    } else {
+      if why == "the kernel is out of a resource" {
+        err_line(sh_c_exec, 4, sh_m_res, 31)
+      } else {
+        err_line(sh_c_exec, 4, sh_m_ref, 7)
+      }
+    }
+  }
 }
 
 // The desktop lines' refusal: the same messages the file verbs answer,

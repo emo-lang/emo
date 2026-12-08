@@ -97,6 +97,15 @@ def ev_value(e Int64) Int64 {
   return e & 4294967295
 }
 
+// The stream's out-of-band words, the seat's to surface (emo-desktop
+// M38): a child's exit (0x4558, the desktop's own marker) and a
+// watched pipe's ready (0x5052, "PR") are no key's and no byte's —
+// the seat hands the event word down as the tag whole, a word no key
+// byte can collide with. The desktop loop reads the same words in its
+// own walk; an app with neither children nor pipes never sees one.
+const ev_exit_word = 0x4558
+const ev_pipe_word = 0x5052
+
 // The keyboard's half in bytes (emo-desktop A11.2; the editing
 // vocabulary with A33.1): the golden's hand is the monitor's sendkey,
 // whose events ride the merged stream as the keyboard's device
@@ -701,6 +710,13 @@ class Keys {
                     poke64(seat_drag, 0)
                   }
                 }
+              }
+            } else {
+              // the out-of-band words ride past as their whole selves
+              // (emo-desktop M38): a child's exit and a watched pipe's
+              // ready are the tag, the app's update its reader
+              if ev_type(ev) == ev_exit_word || ev_type(ev) == ev_pipe_word {
+                tag = ev
               }
             }
           }

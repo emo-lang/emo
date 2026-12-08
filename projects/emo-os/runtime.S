@@ -154,6 +154,14 @@ emo_start:
     sd t0, 0(t1)
     la t0, emo_os_user_blob_ct_end
     sd t0, 8(t1)
+    # the terminal's image (emo-desktop M38); the pair at 0x…2230 stays
+    # nobody's — the emosh image's once, the session's fork-shaped rung
+    # the next one's
+    la t0, emo_os_user_blob_tn
+    li t1, 0xFFFFFFC0870022c0
+    sd t0, 0(t1)
+    la t0, emo_os_user_blob_tn_end
+    sd t0, 8(t1)
     # the service handoff (T4.4): the service pids and the caller cell
     # start zeroed, filled by the kernel's own boot flow. The spawned
     # process's entry is the user image's own business — its stub parks

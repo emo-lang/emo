@@ -351,7 +351,7 @@ def main() {
   // The machine's catalog (EmoOS plan B, T0): the four hosted apps and
   // the C door's first program, the order the volume's install writes.
   const apps = ["counter.elf", "files.elf", "editor.elf", "spin.elf",
-    "chello.elf"]
+    "chello.elf", "terminal.elf"]
   // The face's bytes composited over the wallpaper's own (emo-desktop
   // M30, A30.1): the buffer the paint's straight-alpha truth, the
   // wallpaper the ground the metal's carve holds, the compose the
@@ -386,10 +386,10 @@ def main() {
     l4.store(wi % lw, wi / lw, words[wi])
     wi = wi + 1
   }
-  emo_desktop.paint_launcher(l1, f, "", apps, 5, -1)
+  emo_desktop.paint_launcher(l1, f, "", apps, 6, -1)
   emo_desktop.paint_launcher(l2, f, "ed", ["editor.elf"], 1, 0)
   emo_desktop.paint_launcher(l3, f, "zz", apps, 0, -1)
-  emo_desktop.paint_launcher(l4, f, "e", apps, 3, 2)
+  emo_desktop.paint_launcher(l4, f, "e", apps, 6, 2)
   const lout = ui_fb_canvas.canvas(lw, lh)
   var lstate = 0
   while lstate < 4 {

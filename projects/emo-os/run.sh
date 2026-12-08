@@ -110,17 +110,22 @@ win_line() {
 }
 
 # The first apps' corpus file (emo-desktop A10.3, the launcher's
-# replay A12.1): the apps golden (projects/emo-desktop/fb/apps/golden)
-# runs the counter, the file browser and the editor through the
+# replay A12.1, the terminal's M38): the apps golden
+# (projects/emo-desktop/fb/apps/golden)
+# runs the counter, the file browser, the editor and the terminal
+# through the
 # sessions the metal's passes run — the launcher's exec order now: the
 # counter's tile (its session whole), the browser's tile, the editor's
-# the REPL's own exec command — on the hosted canvas, one `frame
-# <digest>` line per present: thirty lines, the counter's mount and
-# keys, the browser's mount and keys, the editor's mount and its
+# the REPL's own exec command, the terminal's the same — on the hosted
+# canvas, one `frame
+# <digest>` line per present: thirty-seven lines, the counter's mount
+# and keys, the browser's mount and keys, the editor's mount and its
 # twenty-three keys (a, Enter, b, Left, Backspace, End, c, Home,
 # Delete, Copy, End, Paste, Home, Cut, d, Paste, Home, Shift+End,
 # Copy, Left, Shift+Home, x, Paste — the copy repeating the frame
-# before it, no pixel of its own); the exits close the block as
+# before it, no pixel of its own), the terminal's mount and its six
+# events (h, i, the drain, Enter, the drain, the end); the exits close
+# the block as
 # the desktop hears them (`desktop <name> exit 0`). The
 # assertions below read that file the way they read the windows': the
 # frames in the file's order and the folds over each app's rectangle
@@ -143,15 +148,21 @@ for d in $apps_digests; do
       ;;
   esac
 done
-if [ "$(echo "$apps_digests" | wc -w | tr -d ' ')" -ne 30 ]; then
-  echo "run.sh: $apps_expected must carry thirty 'frame <digest>' lines — the" >&2
+if [ "$(echo "$apps_digests" | wc -w | tr -d ' ')" -ne 36 ]; then
+  echo "run.sh: $apps_expected must carry thirty-six 'frame <digest>' lines — the" >&2
   echo "  launcher's session is the counter's mount and its keys (add, sub)," >&2
-  echo "  the browser's mount and keys (down, open), and the editor's mount" >&2
+  echo "  the browser's mount and keys (down, open), the editor's mount" >&2
   echo "  and its twenty-three keys (a, Enter, b, Left, Backspace, End, c," >&2
   echo "  Home, Delete, Copy, End, Paste, Home, Cut, d, Paste, Home, Shift+End," >&2
-  echo "  Copy, Left, Shift+Home, x, Paste)" >&2
+  echo "  Copy, Left, Shift+Home, x, Paste), and the terminal's mount and its" >&2
+  echo "  five events (h, i, the drain, Enter, the drain), M38" >&2
   exit 1
 fi
+# The terminal window's own fold (emo-desktop M38): the session's end
+# state — the grid the machine's own line filled, the hosted script's
+# grouping a different one, so the digest is this run's own pin, not
+# the corpus golden's.
+term_digest=${TERM_DIGEST:-1906720596}
 app_line() {
   echo "$apps_digests" | sed -n "${1}p"
 }
@@ -1076,7 +1087,7 @@ PYEOF
   # is the loud end.
   apps_is() {
     local ppm="$1" ax="$2" ay="$3" wa="$4" bx="$5" by="$6" wb="$7" cx="$8" cy="$9" wc="${10}" sx="${11}" sy="${12}" wd="${13}" what="${14}" icons="${15}" running="${16}" cal="${17}"
-    if ! PPM="$ppm" AX="$ax" AY="$ay" WA="$wa" BX="$bx" BY="$by" WB="$wb" CX="$cx" CY="$cy" WC="$wc" SX="$sx" SY="$sy" WD="$wd" WHAT="$what" ICONS="$icons" RUNNING="$running" CAL="$cal" POINTER_SPRITE="$pointer_sprite" GLYPHS_DIR="$glyphs_dir" python3 - <<'PYEOF'
+    if ! PPM="$ppm" AX="$ax" AY="$ay" WA="$wa" BX="$bx" BY="$by" WB="$wb" CX="$cx" CY="$cy" WC="$wc" SX="$sx" SY="$sy" WD="$wd" WHAT="$what" ICONS="$icons" RUNNING="$running" CAL="$cal" POINTER_SPRITE="$pointer_sprite" GLYPHS_DIR="$glyphs_dir" WW="${WW:-384}" WH="${WH:-128}" python3 - <<'PYEOF'
 import os
 import re
 import sys
@@ -1086,7 +1097,11 @@ data = open(e['PPM'], 'rb').read()
 if data[:17] != b'P6\n1920 1080\n255\n' or len(data) != 17 + 1920 * 1080 * 3:
     sys.exit(f"run.sh: the {e['WHAT']}'s screendump is not the mode's P6 1920x1080")
 px = data[17:]
-W, H = 384, 128
+# the first window's own size (WW/WH, the 384x128 default the three
+# apps' windows carry): the terminal's grid is its own, the model's
+# geometry the caller's to name
+W = int(e.get('WW', '384'))
+H = int(e.get('WH', '128'))
 # The dock (emo-desktop A10.2): the launcher's strip at the bottom
 # edge, the walk's topmost — no window over it, the sprite parked out
 # of it. Folded below, skipped in the walk.
@@ -1233,10 +1248,16 @@ def shadow_cover(sd, soft):
     return (255 * t * t * (12288 - 2 * t) + 34359738368) // 68719476736
 
 def shadowed(base, c):
+    # the metal's own pair (comp_cover's scale, comp_mix's blend)
     if c <= 0:
         return base
-    a = (0x80 * c + 127) // 255
-    return tuple((d * (255 - a) + 127) // 255 for d in base)
+    t = 0x80 * c + 128
+    a = (t + (t >> 8)) >> 8
+    out = []
+    for d in base:
+        m = d * (255 - a) + 128
+        out.append((m + (m >> 8)) >> 8)
+    return tuple(out)
 
 def radius_clamp(rad, w0, h0):
     r = max(rad, 0)
@@ -1409,9 +1430,18 @@ def with_sprite(x, y, base):
     return tuple((sr * a + base[i] * (255 - a) + 127) // 255 for i in range(3))
 
 rects = []
+freed = []
 for name in ('A', 'B', 'C'):
-    if e['W' + name]:
-        rects.append((int(e[name + 'X']), int(e[name + 'Y'])))
+    if e[name + 'X'] and int(e[name + 'X']) != 0:
+        # a live window's rect (the digest its fold) casts the shadow
+        # the walk paints; a closed window's freed rect (the digest
+        # empty) owns its interior and its pad as the restoration's own
+        # honesty — the wallpaper whole, no shadow — and the walk skips
+        # the rectangle both ways
+        if e['W' + name]:
+            rects.append((int(e[name + 'X']), int(e[name + 'Y'])))
+        else:
+            freed.append((int(e[name + 'X']), int(e[name + 'Y'])))
 
 # The toplevels' corners and shadow (T9.2): a pixel a window covers
 # whole is the window's own (the folds' business); a pixel the shadow
@@ -1460,6 +1490,19 @@ for y in range(1080):
         # the hosted desktop golden pins the cells, the metal's press
         # the switch; the model's third skip.
         if PY0 - 3 <= y < PY0 + 14 + 3 and PX0 - 3 <= x < PX1 + 3:
+            continue
+        # The freed rects' skip (emo-desktop M38): the windows the beat
+        # closed — the interior and its pad the wallpaper's own, the
+        # restoration's honesty the walk's fourth skip
+        gone = False
+        for fx0, fy0 in freed:
+            # the margin twice the shadow's soft reach — the restoration's
+            # own tail runs past the pad to the damage's boundary row, the
+            # model cannot express it, the walk leaves the band whole
+            if fx0 - 2 * SOFT <= x < fx0 + W + 2 * SOFT and fy0 - 2 * SOFT <= y < fy0 + H + 2 * SOFT:
+                gone = True
+                break
+        if gone:
             continue
         got = (row[x * 3], row[x * 3 + 1], row[x * 3 + 2])
         want = window_want(x, y)
@@ -2225,6 +2268,28 @@ PYLOCK
   sleep 1
   printf '\021' >&3
   await_count 'desktop counter exit 0' 3
+  # The launcher's keyboard half on the metal's own keys (emo-desktop
+  # M38, the keyboard's half): the panel reopened and the physical
+  # keys the era's poll takes — the comps per key the wire's proof —
+  # 'ter' narrowing the catalog to the terminal's row, Enter launching
+  # it, the window's mount the wire's proof, the quit the trace's.
+  abs 614 32101
+  btn true
+  btn false
+  await_count 'comp 680 772' 10
+  hmp 'sendkey t'
+  await_count 'comp 680 772' 11
+  hmp 'sendkey e'
+  await_count 'comp 680 772' 12
+  hmp 'sendkey r'
+  await_count 'comp 680 772' 13
+  hmp 'sendkey ret'
+  await 'comp 250 400'
+  await "frame $(app_line 31)"
+  printf '\021' >&3
+  await 'terminal down'
+  abs 274 21239
+  sleep 1
   # the lock's session: the face the whole display, the wrong secret
   # the line's clear, the right one the lift
   feed 'lock'
@@ -2249,6 +2314,43 @@ PYLOCK
   # older pins expect, and the second boot's passwd writes it again
   feed 'rm lock.hash'
   await 'comp 0 0'
+  sleep 1
+
+  # The terminal (emo-desktop M38): the session's window — the REPL's
+  # own `exec terminal.elf` the mount, the spawn the token names, the
+  # shell as the child over the two pipes. The watch's wake is the
+  # point: the child's echo arrives as the ready event's drain whatever
+  # the focus holds, and each typed byte the seat hands the corpus's
+  # key. The frames this section pins are the metal's own fold, not the
+  # hosted script's — the session's bytes are the pipes' timing (the
+  # child echoes per byte where the golden's script bursts), the
+  # corpus's logic the golden pins, the wiring these lines do. The
+  # window's seat is the right half's upper quarter: (250, 130),
+  # 880x560, the grid 80 by 22 — the shell's longest line its whole
+  # self, the close's restoration band clear of the launcher's panel.
+  # the exec is the silent kind (the dock's slots answer `up`, the
+  # windowless name answers nothing): the mount frame the first word
+  feed 'exec terminal.elf'
+  await 'comp 250 270'
+  await 'comp 250 130'
+  await "frame $(app_line 31)"
+  sleep 0.3
+  # the line: `echo x` — the line echoes each key into the ring (six
+  # one-byte drains), the newline ends the line and the command's
+  # answer rides the same beat: `x`, the newline, the prompt — one
+  # eleven-byte drain
+  printf 'echo x\n' >&3
+  await_count 'type ' 7
+  await_count 'drain 1' 6
+  await 'drain 11'
+  sleep 0.5
+  hmp 'screendump .term.ppm'
+  WW=880 WH=560 apps_is .term.ppm 250 130 "$term_digest" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal session' 'doc:boot.txt,doc:hello.txt' 0 ''
+  # the session's own end: Ctrl+Q ends the loop, the sink and the
+  # close behind it, the exit the desktop's line
+  printf '\021' >&3
+  await 'terminal down'
+  abs 274 21239
   sleep 1
   # The REPL beats: the dock's gap focuses the panel, the serial's
   # bytes the shell's line — the commands the file work needs, the
