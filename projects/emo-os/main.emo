@@ -2437,17 +2437,34 @@ def pointer_ring_push(e Int64) Void {
   }
 }
 
-def pointer_ring_take() Int64 {
-  // The desktop era's liveness: its poll owns the ring while it sits —
-  // the merged stream's take yields with the peek's own verdict.
-  if peek64(era_live_cell) != 0 {
-    return 0
-  }
+// The ring's head, judged by the era's split (T18.4's poll on A16.5's
+// seat): while the era polls, the ring's chrome share — the moves and
+// the buttons the shell's chrome judges — is the poll's, and the seat's
+// share — the press-at and the move-at the focused window's reader
+// walks its window by (the drag's whole life) — is this stream's. The
+// era asleep, the proofs' own world, every word is this stream's. 0
+// when the head is not this stream's.
+def pointer_ring_stream_head() Int64 {
   var cons = peek64(pointer_ring_cons)
   if cons == peek64(pointer_ring_prod) {
     return 0
   }
   var e = peek64(pointer_ring + ((cons % 32) * 8))
+  if peek64(era_live_cell) != 0 {
+    var ty = (e >> 48) & 65535
+    if ty != 4 && ty != 5 {
+      return 0
+    }
+  }
+  return e
+}
+
+def pointer_ring_take() Int64 {
+  var e = pointer_ring_stream_head()
+  if e == 0 {
+    return 0
+  }
+  var cons = peek64(pointer_ring_cons)
   poke64(pointer_ring_cons, cons + 1)
   return e
 }
@@ -2591,6 +2608,33 @@ def input_entitled(pid Int64) Bool {
   return peek64(row + 8) == pid
 }
 
+// The ground's focus (emo-desktop M27's fall): the focus's surface is
+// the era's own — the strip's panel, the calendar's and the faces'
+// toplevels, the wallpaper's ground — every surface whose reader is
+// the era's poll, which reads no keys and no seat words of the merged
+// stream. One owner names them all (the shell's, the wallpaper's own),
+// so the owner equality is the test. The keyboard's ground rule and
+// the era poll's pointer split both judge by this.
+def input_ground_focus() Bool {
+  var fid = peek64(comp_focus_cell)
+  if fid == 0 {
+    return false
+  }
+  var frow = grant_row_of(fid)
+  if frow == 0 {
+    return false
+  }
+  var wg = peek64(comp_wallpaper_cell)
+  if wg == 0 {
+    return false
+  }
+  var wrow = grant_row_of(wg)
+  if wrow == 0 {
+    return false
+  }
+  return peek64(frow + 8) == peek64(wrow + 8)
+}
+
 // The pending shortcut, for the panel's owner alone (emo-desktop M36,
 // EmoOS T16.1): the shell hears every chord, whatever window holds the
 // focus — the layer's whole point. Answered from the held read the
@@ -2630,6 +2674,20 @@ def input_entitled_for(pid Int64, ty Int64) Bool {
   if ty == 17741 {
     if input_byte_lane_waiting() {
       return false
+    }
+  }
+  // The keyboard's ground (emo-desktop M36 on M27's fall): a switch to
+  // a desk with no window leaves the focus the wallpaper's grant — the
+  // shell's own surface, whose poll reads no keys of the merged
+  // stream — and the keyboard's head would sit forever behind an owner
+  // that never reads it, the chord layer's judgment starved with it
+  // (the second chord's announce never came: the ride red at `shortcut
+  // desk 0`, T18.3). The dead-focus rule is the ground's own: whoever
+  // asks first is served, the SYN's separator riding the same consume.
+  // The serial's and the pointer's arms keep the A11.2 verdicts theirs.
+  if ty == 0 || ty == 1 {
+    if input_ground_focus() {
+      return true
     }
   }
   if ty == 3 {
@@ -2734,11 +2792,9 @@ def input_peek_type(dev Int64, q Int64) Int64 {
     var buf = q + 0x3000 + (id * 8)
     return peek16r(buf)
   }
-  if peek64(era_live_cell) == 0 {
-    if peek64(pointer_ring_cons) != peek64(pointer_ring_prod) {
-      var e = peek64(pointer_ring + ((peek64(pointer_ring_cons) % 32) * 8))
-      return (e >> 48) & 65535
-    }
+  var pe = pointer_ring_stream_head()
+  if pe != 0 {
+    return (pe >> 48) & 65535
   }
   return -1
 }
