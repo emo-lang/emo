@@ -3015,10 +3015,9 @@ window answered. The hosted twin scripts the corpus's Quiet through
 the golden's own shorthand; the metal's frames fold to the same
 corpus. The kernel's half under it landed ahead of its consumer: the
 pipe's watch (verb 69, the ready event the input service answers for
-the held reads) and the spawn's binding copy — the fork-shaped rung
-(the session as a child process over the pipes, `dash.elf` inheriting
-the ends whole) wants the fork's caller-side shim, a compiler round of
-its own.
+the held reads) and the spawn's binding copy — the fork-shaped rung's
+caller side is the compiler's `fork_self` now (A38.2), `dash.elf`
+inheriting the ends whole.
 
 - [x] **A38.1** — The corpus, the window, the session in place: the
   grid's fold the screen's discipline (LF the next row, CR the head,

@@ -109,34 +109,41 @@ The line is a corpus of its own (`emo/shell`, the boot image's module
 once, the terminal window's corpus now), and the terminal window
 (emo-desktop M38) is its second consumer: the window is the line's
 second paper. The corpus's write routes by the probe its `sh_init`
-makes once — fd 1 a pipe's write end (the session shape, the
-fork-shaped rung's), the ring when the window names itself the paper
-(`route_grid`), the console otherwise (the boot pass). The terminal's
-session is the corpus's def set run in place: the seat's keys feed the
-line one byte at a time, the line's echo and a command's answer land
-in the corpus's ring, and the update's key beat drains the ring into
-the grid — `type` said, the window answered. A completed line
-dispatches as the desktop loop's does: the `exec` word its own (the
-child spawned and left running), the corpus's set otherwise, the
-prompt after.
+makes once — fd 1 a pipe's write end (the session shape), the ring
+when the window names itself the paper (`route_grid`), the console
+otherwise (the boot pass).
+
+The terminal's session has two shapes (M38's A38.1 and A38.2). With
+`dash.elf` on the volume (the `EMO_DASH` build), the window forks a
+child: the child dups the pipes onto 0..2 and execs dash, and the
+parent keeps the other ends and watches the output's read end — the
+watch's ready event wakes the held read, the update drains the burst,
+the keyboard's line is buffered and echoed by the terminal and written
+to the child's stdin whole, and the exit event reads the last bytes
+and says the session ended. Without dash, the corpus's def set runs in
+place: the seat's keys feed the line one byte at a time, the line's
+echo and a command's answer land in the corpus's ring, and the
+update's key beat drains the ring into the grid — `type` said, the
+window answered. A completed line dispatches as the desktop loop's
+does: the `exec` word its own (the child spawned and left running),
+the corpus's set otherwise, the prompt after.
 
 Two words mean what the boot pass's line cannot say:
 
-- **`poweroff`** in the window ends the *window's session*, not the
-  machine — the exit verb is the boot pass's, and a window's image is
-  no boot pass. The machine's off switch is the serial console's
-  `poweroff` (or the window's own `Ctrl+Q`, which ends the loop and
-  the line's state with it).
-- **`exec`**'s children are the window's grandchildren: their
-  descriptor table is fresh (the spawn's), so their console bytes ride
-  the serial console, not the window — the gap the M38 record carries
-  for the next rung (whose kernel half, the pipes' watch verb 69 and
-  the spawn's binding copy, has landed; the missing piece is the
-  fork's caller-side shim, a compiler round of its own).
+- **`poweroff`** in the in-place window ends the *window's session*,
+  not the machine — the exit verb is the boot pass's, and a window's
+  image is no boot pass. (In the child session it is no command dash
+  knows.) The machine's off switch is the serial console's
+  `poweroff`, or the window's own `Ctrl+Q`, which ends the loop.
+- **`exec`** in the child session is dash's own: its children inherit
+  the session's 0..2 (the pipes), so their output lands in the window
+  — the gap A38.1 carried closed. In the in-place line `exec` is the
+  corpus's spawn still: a fresh descriptor table, the child's console
+  bytes on the serial, the gap that shape keeps.
 
-The line's grammar is the boot pass's, byte for byte: the same feed,
-the same bounds, the same refusals — the window shows what the serial
-line says, and the corpus is the reason.
+The in-place line's grammar is the boot pass's, byte for byte: the
+same feed, the same bounds, the same refusals. The child session's is
+dash's own, the POSIX shell the C door brought to the machine.
 
 ## The commands
 
