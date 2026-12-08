@@ -30,13 +30,14 @@
 // the service, the gate's probe and staging inside the trap.
 //
 // The watch (emo-desktop M38, the terminal's): a reader arms one pipe
-// with its pid (verb 69), and every write that lands bytes posts a
-// ready event to the input service's held readers — the parked
-// terminal's wake, the exit ring's own shape. One watch a pipe (the
-// latest arming names it), the event's ring a dropper (the drain-on-
-// any-event reader misses nothing that matters), and the watch clears
-// when the watched end does — the close, the exec's high-fd walk and
-// the death's walk all through the one binding drop.
+// with its pid (verb 69), and a write that lands bytes posts a ready
+// event to the input service's held readers — the parked terminal's
+// wake, the exit ring's own shape. One watch a pipe (the latest arming
+// names it), one pending event a watched fd (A38.2: the reader drains
+// the whole ring on one event, so no second seat is owed for bytes the
+// same drain takes), and the watch clears when the watched end does —
+// the close, the exec's high-fd walk and the death's walk all through
+// the one binding drop.
 
 const koff = -274877906944 // 0xFFFFFFC000000000: the high half's base
 
@@ -177,20 +178,35 @@ def pipe_new() Int64 {
 
 // The ready event posted (M38): the watcher's seat in the ring, the
 // kick the held reads' only judgment — a post and the device world's
-// wake, the service loop's top the pass that re-judges.
+// wake, the service loop's top the pass that re-judges. One pending
+// seat a watched fd (A38.2's reader): its drain takes the whole ring
+// on one event, so a seat already standing for this watcher and fd
+// stands for the new bytes too — a second seat would wake a read the
+// drain has already emptied.
 def pipe_ev_push(pid Int64, fd Int64, id Int64) Void {
   var head = peek64(pipe_ev_head)
   var tail = peek64(pipe_ev_tail)
-  if tail - head < pipe_ev_count {
-    poke64(pipe_ev_seats + ((tail % pipe_ev_count) * 8),
-      (pid << 16) | (fd << 8) | id)
-    poke64(pipe_ev_tail, tail + 1)
+  var pending = false
+  var i = head
+  while i != tail {
+    var w = peek64(pipe_ev_seats + ((i % pipe_ev_count) * 8))
+    if (w >> 16) == pid && ((w >> 8) & 255) == fd {
+      pending = true
+    }
+    i = i + 1
   }
-  var isvc = peek64(pipe_input_svc_cell)
-  if isvc != 0 {
-    gate_post(isvc, 13 << 32)
+  if !pending {
+    if tail - head < pipe_ev_count {
+      poke64(pipe_ev_seats + ((tail % pipe_ev_count) * 8),
+        (pid << 16) | (fd << 8) | id)
+      poke64(pipe_ev_tail, tail + 1)
+    }
+    var isvc = peek64(pipe_input_svc_cell)
+    if isvc != 0 {
+      gate_post(isvc, 13 << 32)
+    }
+    device_wake()
   }
-  device_wake()
 }
 
 // The ring's oldest event whose watcher names this reader, removed and

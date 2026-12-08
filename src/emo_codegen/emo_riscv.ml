@@ -1599,6 +1599,18 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
            "the `ecall` builtin with %d arguments — it takes the verb and \
             exactly six words"
            (List.length args))
+  | Builtin { name = "fork_self"; args = [] } ->
+      (* emo-desktop M38's A38.2: the machine's fork with the compiler's
+         own context — emo_fork_call spills the callee-saved set, hands
+         the saved sp and the resume label to verb 52, and both worlds
+         return through the one epilogue (the child with 0). A dynamic
+         body boxes the raw answer. *)
+      call_runtime env "emo_fork_call";
+      if not env.native then box_result env "emo_box_i64"
+  | Builtin { name = "fork_self"; args } ->
+      refuse
+        (Printf.sprintf "the `fork_self` builtin takes no arguments, got %d"
+           (List.length args))
   | Builtin { name = "user_spawn"; args = [ entry; stack ] } ->
       (* T4.4: the process service's word — a new user process enters
          the image's program on the fresh stack, and the raw pid number
@@ -6812,6 +6824,75 @@ emo_sys_ecall:
     call emo_box_i64
     ld ra, 0(sp)
     addi sp, sp, 16
+    ret
+
+# emo_fork_call (emo-desktop M38's A38.2): the machine's fork with the
+# Emo call's own context. The caller's callee-saved set (ra, s0..s11,
+# tp) spills at the stack top; verb 52 takes (sp, resume) and the
+# parent answers the child's pid. The child starts at the resume label
+# in the copied world with a0 = 0: it reloads sp from the handoff
+# page's fork recipe (0x87fff090, space.emo's fork_sp_off), restores
+# the same set and returns through the one epilogue.
+    .globl emo_fork_call
+emo_fork_call:
+    addi sp, sp, -112
+    sd ra, 0(sp)
+    sd s0, 8(sp)
+    sd s1, 16(sp)
+    sd s2, 24(sp)
+    sd s3, 32(sp)
+    sd s4, 40(sp)
+    sd s5, 48(sp)
+    sd s6, 56(sp)
+    sd s7, 64(sp)
+    sd s8, 72(sp)
+    sd s9, 80(sp)
+    sd s10, 88(sp)
+    sd s11, 96(sp)
+    sd tp, 104(sp)
+    mv a0, sp
+    la a1, .Lemo_fork_resume
+    li a7, 52
+    li a2, 0
+    li a3, 0
+    li a4, 0
+    li a5, 0
+    ecall
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    ld s3, 32(sp)
+    ld s4, 40(sp)
+    ld s5, 48(sp)
+    ld s6, 56(sp)
+    ld s7, 64(sp)
+    ld s8, 72(sp)
+    ld s9, 80(sp)
+    ld s10, 88(sp)
+    ld s11, 96(sp)
+    ld tp, 104(sp)
+    addi sp, sp, 112
+    ret
+.Lemo_fork_resume:
+    li t0, 0x87fff090
+    ld sp, 0(t0)
+    li a0, 0
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    ld s3, 32(sp)
+    ld s4, 40(sp)
+    ld s5, 48(sp)
+    ld s6, 56(sp)
+    ld s7, 64(sp)
+    ld s8, 72(sp)
+    ld s9, 80(sp)
+    ld s10, 88(sp)
+    ld s11, 96(sp)
+    ld tp, 104(sp)
+    addi sp, sp, 112
     ret
 
 # ---- Strings ----

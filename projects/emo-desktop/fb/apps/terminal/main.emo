@@ -7,47 +7,166 @@ import "emo/ui_fb_win"
 import "emo/ui_fb_winbuf"
 
 // The terminal (emo-desktop M38): the session's window — the corpus's
-// grid over the machine's own line, the line as this image's session.
-// The image is a disk ELF the desktop's parent execs by name; its
-// window is the mono face's own, the corpus's bounds computed off the
-// strike's metrics, and the session the corpus's def set run in
-// place: the seat's keys feed the line, the line's paper is the
-// corpus's ring (route_grid), and the update's key beat folds the
-// echo back — `type` said, the grid answered. The `exec` word spawns
-// its children the desktop's own way (their console bytes the serial
-// line's — the M38 record carries the gap); `Ctrl+Q` ends the loop,
-// the sink and the close behind it, the line's state with them.
+// grid over the machine's own line. The image is a disk ELF the
+// desktop's parent execs by name; its window is the mono face's own,
+// the corpus's bounds computed off the strike's metrics, and the
+// session two shapes of one seam (M38's A38.2): the forked `dash.elf`
+// over the pipes when the volume carries it (the EMO_DASH build), the
+// corpus's def set in place otherwise — the line's echo and answers
+// fold the same way, and the seat's keys feed whichever session runs.
+// The child's session: the caller forks, the child dups the pipes onto
+// the lows and execs dash, the parent keeps the other ends and watches
+// the output's read end — the watch's ready event wakes the held read
+// whatever the focus holds, the update drains the burst, and the exit
+// event reads the last bytes and ends the session. `Ctrl+Q` ends the
+// loop, the sink and the close behind it.
 
 // This image's scratch (the corpus's words leave it free): the
-// session's burst buffer — the ring's drain and the exec's name ride
-// here, because the gate's verbs take raw addresses and an app holds
-// no other writable page.
+// in-place session's burst buffer — the ring's drain — the child's
+// line buffer, the child's output burst, and the names and the base
+// environment the exec stages, because the gate's verbs take raw
+// addresses and an app holds no other writable page.
 const burst = 0x87200000 + 12288 + 2176
 const name_buf = 0x87200000 + 16128
+const line_buf = 0x87200000 + 20480
+const line_len = 0x87200000 + 40960
+const read_buf = 0x87200000 + 45056
 
-// The session's metal side, the corpus's seam: the key one byte into
-// the line's feed — a completed line dispatches, the `exec` word its
-// own (the child spawned and left running, the desktop's discipline),
-// the corpus's set otherwise, the prompt after — and the pump the
-// ring's drain, the echo and the answer the line wrote.
+// The descriptor slots the child's pipes land on (M38's A38.2): the
+// child's stdin's ends are 3 and 4, its stdout's 5 and 6; each side
+// closes the other's, the child dups its own onto 0..2, and the exec
+// keeps the lows (its high-fd walk drops 3..15).
+const child_in_read = 3
+const child_in_write = 4
+const child_out_read = 5
+const child_out_write = 6
+
+// The session's own end, folded by the grid when the child's exit's
+// last drain answers EOF — the byte sequence, because the metal holds
+// no string staging here.
+const end_marker = [10, 91, 115, 101, 115, 115, 105, 111, 110, 32, 101,
+  110, 100, 101, 100, 93, 10]
+
+// The session's metal side, the corpus's seam: with a child, the key
+// is the line's own — the buffer's edit, the echo the pump carries,
+// the completed line written whole to the child's stdin — and the pump
+// the watched pipe's burst on the event's wake; without one, the
+// corpus's line in place, its paper the ring this image drains.
 class MetalSession {
-  def init() {}
+  def init(in_fd Int64, out_fd Int64, child Bool) {
+    self.in_fd = in_fd
+    self.out_fd = out_fd
+    self.child = child
+    self.alive = Box.new(1)
+    self.echo = Box.new(ArrayBuilder.new())
+  }
 
   def key(b Int64) Void {
-    var line = shell.feed(b)
-    if line >= 0 {
-      var s = shell.skip_spaces(0, line)
-      var e = shell.word_end(s, line)
-      if shell.exec_p(s, e - s) {
-        session_exec(e, line)
-      } else {
-        shell.execute(line)
+    if self.child {
+      if self.alive.read() == 1 {
+        if b == 10 || b == 13 {
+          self.echo.read().push(10)
+          self.send_line()
+        } else {
+          if b == 8 || b == 127 {
+            const n = peek64(line_len)
+            if n > 0 {
+              poke64(line_len, n - 1)
+              self.echo.read().push(8)
+              self.echo.read().push(32)
+              self.echo.read().push(8)
+            }
+          } else {
+            if b >= 32 && b <= 126 {
+              const n = peek64(line_len)
+              // the pipe's ring is 768 bytes; the line and its newline
+              // stay inside one write's room
+              if n < 700 {
+                poke8(line_buf + n, b.to_byte())
+                poke64(line_len, n + 1)
+                self.echo.read().push(b)
+              }
+            }
+          }
+        }
       }
-      shell.prompt()
+    } else {
+      var line = shell.feed(b)
+      if line >= 0 {
+        var s = shell.skip_spaces(0, line)
+        var e = shell.word_end(s, line)
+        if shell.exec_p(s, e - s) {
+          session_exec(e, line)
+        } else {
+          shell.execute(line)
+        }
+        shell.prompt()
+      }
     }
   }
 
-  def pump() Array[Int64] {
+  // The completed line toward the child: the buffer's bytes and the
+  // newline, written until the pipe has taken them all — a partial
+  // answer is the room's count, and the rest rides the next write (the
+  // service parks the writer when the ring is full)
+  def send_line() Void {
+    const total = peek64(line_len) + 1
+    poke8(line_buf + total - 1, 10B)
+    var off = 0
+    while off < total {
+      case syscall.pipe_write(self.in_fd, line_buf + off, total - off) {
+        (R.error, _) then {
+          self.alive.replace(0)
+          off = total
+        }
+        (R.ok, n) then {
+          if n <= 0 {
+            self.alive.replace(0)
+            off = total
+          } else {
+            off = off + n
+          }
+        }
+      }
+    }
+    poke64(line_len, 0)
+  }
+
+  def pump(wake Bool) Array[Int64] {
+    if self.child {
+      const out = ArrayBuilder.new()
+      const e = self.echo.read()
+      var i = 0
+      while i < e.length() {
+        out.push(e.get(i))
+        i = i + 1
+      }
+      self.echo.replace(ArrayBuilder.new())
+      if wake && self.alive.read() == 1 {
+        case syscall.pipe_read(self.out_fd, read_buf, 768) {
+          (R.ok, n) then {
+            if n == 0 {
+              // the child's ends are gone: the last drain, then the
+              // session's own line — the glass says the end
+              self.alive.replace(0)
+              var m = 0
+              while m < end_marker.length() {
+                out.push(end_marker[m])
+                m = m + 1
+              }
+            } else {
+              var j = 0
+              while j < n {
+                out.push(peek8(read_buf + j).to_int64())
+                j = j + 1
+              }
+            }
+          }
+          (R.error, _) then { self.alive.replace(0) }
+        }
+      }
+      return out.to_array()
+    }
     const out = ArrayBuilder.new()
     var n = shell.out_take(burst, 2048)
     var i = 0
@@ -59,9 +178,9 @@ class MetalSession {
   }
 }
 
-// The exec word's staging: the line's name, then its arguments — the
-// rest of the line, verbatim, the child's argv[1..] — the desktop's
-// own shape without the desktop's slots.
+// The exec word's staging (the in-place line): the line's name, then
+// its arguments — the rest of the line, verbatim, the child's
+// argv[1..] — the desktop's own shape without the desktop's slots.
 def session_exec(e Int64, n Int64) Void {
   var ns = shell.skip_spaces(e, n)
   var ne = shell.word_end(ns, n)
@@ -80,11 +199,146 @@ def session_exec(e Int64, n Int64) Void {
   }
 }
 
-def metal_session() MetalSession {
-  return MetalSession.new()
+def metal_session(in_fd Int64, out_fd Int64, child Bool) MetalSession {
+  return MetalSession.new(in_fd: in_fd, out_fd: out_fd, child: child)
+}
+
+// The volume's probe, the root's own shell stage's test: the
+// zero-capacity read answers the file's size, and a size past zero is
+// the child's dash waiting in the volume
+def dash_present() Bool {
+  const n = put_dash_name(name_buf)
+  case syscall.file_read(name_buf, n, read_buf, 0) {
+    (R.ok, size) then {
+      if size > 0 {
+        return true
+      }
+    }
+    (R.error, _) then {}
+  }
+  return false
+}
+
+def put_dash_name(a Int64) Int64 {
+  poke8(a, 100B)      // d
+  poke8(a + 1, 97B)   // a
+  poke8(a + 2, 115B)  // s
+  poke8(a + 3, 104B)  // h
+  poke8(a + 4, 46B)   // .
+  poke8(a + 5, 101B)  // e
+  poke8(a + 6, 108B)  // l
+  poke8(a + 7, 102B)  // f
+  return 8
+}
+
+// The child's base environment (the desktop's own): PWD=/ — the
+// session's first prompt stands at the volume's root
+def put_base_env(a Int64) Int64 {
+  poke8(a, 80B)     // P
+  poke8(a + 1, 87B) // W
+  poke8(a + 2, 68B) // D
+  poke8(a + 3, 61B) // =
+  poke8(a + 4, 47B) // /
+  return 5
+}
+
+// One end onto its low slot: the child's dup2, the answer a Bool
+def dup_to(old Int64, new Int64) Bool {
+  case syscall.pipe_dup(old, new) {
+    (R.error, _) then { return false }
+    (R.ok, _) then { return true }
+  }
+}
+
+// The child's whole way: the parent's other ends closed, the child's
+// dupped onto 0..2 (the exec keeps the lows), the originals closed,
+// and dash exec'd — a failure the console's line, the exit behind it
+def dash_child() Void {
+  syscall.pipe_close(child_in_write)
+  syscall.pipe_close(child_out_read)
+  if !dup_to(child_in_read, 0) || !dup_to(child_out_write, 1) ||
+      !dup_to(child_out_write, 2) {
+    println("session: the pipes would not dup")
+    syscall.exit(1)
+  }
+  syscall.pipe_close(child_in_read)
+  syscall.pipe_close(child_out_write)
+  const n = put_dash_name(name_buf)
+  const e = put_base_env(name_buf + 64)
+  case syscall.execve(name_buf, n, 0, 0, name_buf + 64, e) {
+    (R.error, why) then { println("session: ${why}") }
+    (R.ok, _) then {}
+  }
+  syscall.exit(1)
+}
+
+// The session's birth (M38's A38.2): two pipes, the fork, and the two
+// sides of the split — the child execs dash, the parent closes the
+// child's ends, watches the output's read end, and answers the packed
+// pair (the stdin's write end above, the stdout's read end below).
+// Only an exec'd image forks (the gate's rule), and this image is one
+// the desktop exec'd.
+def start_dash() (R, Int64) {
+  case syscall.pipe_bind(child_in_read, child_in_write) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, _) then {}
+  }
+  case syscall.pipe_bind(child_out_read, child_out_write) {
+    (R.error, why) then {
+      syscall.pipe_close(child_in_read)
+      syscall.pipe_close(child_in_write)
+      return (R.error, why)
+    }
+    (R.ok, _) then {}
+  }
+  case syscall.fork() {
+    (R.error, why) then {
+      syscall.pipe_close(child_in_read)
+      syscall.pipe_close(child_in_write)
+      syscall.pipe_close(child_out_read)
+      syscall.pipe_close(child_out_write)
+      return (R.error, why)
+    }
+    (R.ok, pid) then {
+      if pid == 0 {
+        dash_child()
+        return (R.error, 0 - 1)
+      } else {
+        syscall.pipe_close(child_in_read)
+        syscall.pipe_close(child_out_write)
+        case syscall.pipe_watch(child_out_read) {
+          (R.error, why) then {
+            syscall.pipe_close(child_in_write)
+            syscall.pipe_close(child_out_read)
+            return (R.error, why)
+          }
+          (R.ok, _) then {}
+        }
+        return (R.ok, (child_in_write << 32) | child_out_read)
+      }
+    }
+  }
+  return (R.error, 0 - 4)
 }
 
 def main() {
+  // The session's child first (M38's A38.2): the fork copies the image
+  // before the strike and the surfaces grow, and the child execs dash
+  // at once — the default ride carries no dash and keeps the in-place
+  // line (the EMO_DASH build is the child's)
+  var in_fd = 0
+  var out_fd = 0
+  var child = false
+  if dash_present() {
+    case start_dash() {
+      (R.error, why) then { println("session: ${why}") }
+      (R.ok, packed) then {
+        in_fd = (packed >> 32) & 4294967295
+        out_fd = packed & 4294967295
+        child = true
+      }
+    }
+  }
   // the strike: the mono face at 16 pixels — the grid's metrics and
   // the chrome's ink are its own
   const holder = ArrayBuilder.new()
@@ -128,12 +382,16 @@ def main() {
     (R.error, _) then { ui_fb_winbuf.mark() }
     (R.ok, _) then {}
   }
-  // the session before the window's loop: the line's words in place,
-  // its paper the ring this image drains
-  shell.sh_init()
-  shell.banner()
-  shell.route_grid()
-  shell.prompt()
+  // the session: the child's pipes when the fork stood, the line's
+  // words in place otherwise — the corpus's paper the ring this image
+  // drains
+  const sess = metal_session(in_fd, out_fd, child)
+  if !child {
+    shell.sh_init()
+    shell.banner()
+    shell.route_grid()
+    shell.prompt()
+  }
   const we = ui_fb_winbuf.win(ge, base_e, 880, 560)
   const ch = ui_fb_win.chrome(we, fs, "terminal")
   // the landing frame the app's own hand paints — the mount's tree,
@@ -141,14 +399,14 @@ def main() {
   // home
   const reg0 = ui.Registry.new()
   ui_fb.paint(ui_apps.terminal.view(reg0,
-    ui_apps.terminal.initial_with(metal_session(), 80, 22)), ch, fs)
+    ui_apps.terminal.initial_with(sess, 80, 22)), ch, fs)
   we.present()
   we.rise(fx, fy)
   // the grid's bounds: 80 by 22 — the mono face's advance at 16
   // pixels lands the shell's longest line (the help's 78 bytes) whole
   // in the window's inner width, the rows the fold's scroll keeps
   ui.run_raw(ui_apps.terminal.view, ui_apps.terminal.update,
-    ui_apps.terminal.initial_with(metal_session(), 80, 22),
+    ui_apps.terminal.initial_with(sess, 80, 22),
     ui_fb.backend(ch, ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh), fs))
   we.sink(fx, fy)
   case syscall.win_close(ge) {

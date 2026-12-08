@@ -15,9 +15,10 @@ import "emo/ui"
 // corpus's to paint — the line writes its echo and the same beat's
 // drain folds it), and a session's bytes arrive as the stream's own
 // word — the watched pipe's ready (`0x5052`, "PR") pumping a burst
-// through `Session.pump`. The tags the raw
-// seat hands down are the keys' bytes and that word; no key byte
-// can collide with either. The fold is the screen's discipline: LF the
+// through `Session.pump`, the child's exit (`0x4558`, "EX") the last
+// drain. The tags the raw seat hands down are the keys' bytes and
+// those words; no key byte can collide with either. The fold is the
+// screen's discipline: LF the
 // next row's head (the scroll when the last row holds), CR the head
 // of the row, Backspace and DEL the caret's step back
 // (the erasure the line's own `\b \b` echo paints), a printable
@@ -25,17 +26,25 @@ import "emo/ui"
 //
 // The session is a provider the consumer hands in, the corpus's seam
 // discipline: `key` toward the session, `pump` the bytes the session
-// made. The hosted golden's Quiet drains a script; the metal's
-// speaks the corpus's own ring (the line writes its paper there).
+// made — `wake` says a pipe event stands behind the ask. The hosted
+// golden's Quiet drains a script; the metal's speaks the machine's own
+// session — the line in place (the corpus's ring) when no child is on
+// the volume, the forked `dash.elf` over its pipes when one is
+// (M38's A38.2), the child's bytes and the local echo one drain.
 
-// The stream's out-of-band word, the tag the seat hands down whole.
+// The stream's out-of-band words, the tags the seat hands down whole:
+// the watched pipe's ready (0x5052, "PR") pumping a burst, and the
+// child's exit (0x4558, "EX") letting the session end.
 const ev_pipe = 0x5052
+const ev_exit = 0x4558
 
-// The session's two acts: the byte toward the child, the burst the
-// child made — the drain-on-any-event reader's one ask.
+// The session's two acts: the byte toward the child, the burst it
+// made — the drain-on-any-event reader's one ask. `wake` is the
+// watcher's news: true only when a pipe event said bytes stand in the
+// ring, so the session may read without parking on an empty one.
 interface Session {
   def key(b Int64) Void
-  def pump() Array[Int64]
+  def pump(wake Bool) Array[Int64]
 }
 
 def no_bytes() Array[Int64] {
@@ -60,7 +69,7 @@ class Quiet {
     self.typed.read().push(b)
   }
 
-  def pump() Array[Int64] {
+  def pump(wake Bool) Array[Int64] {
     const src = self.q.read()
     if src.length() == 0 {
       return no_bytes()
@@ -262,7 +271,7 @@ def update(tag Int64, m Model) Model {
       }
     }
     m.session().key(tag)
-    const bs = m.session().pump()
+    const bs = m.session().pump(false)
     println("drain ${bs.length()}")
     var out = m
     var i = 0
@@ -273,7 +282,21 @@ def update(tag Int64, m Model) Model {
     return out
   }
   if tag == ev_pipe || tag_type(tag) == ev_pipe {
-    const bs = m.session().pump()
+    const bs = m.session().pump(true)
+    println("drain ${bs.length()}")
+    var out = m
+    var i = 0
+    while i < bs.length() {
+      out = folded(out, bs[i])
+      i = i + 1
+    }
+    return out
+  }
+  if tag_type(tag) == ev_exit {
+    // the session's end: the child's death is the last drain's wake —
+    // the pipe's writers gone, the read answers what stood and then
+    // EOF, the marker the session's own (M38's A38.2)
+    const bs = m.session().pump(true)
     println("drain ${bs.length()}")
     var out = m
     var i = 0

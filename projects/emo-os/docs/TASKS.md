@@ -41,6 +41,15 @@ with its own ground rules, but every task is tracked here.
 | M10 — The desktop | 8 | The fb backend whole, the dock, the first apps. | complete |
 | M11 — Honest multi-app | 8 | The corpus apps as disk ELFs: loaded by the filesystem, per-image segment tables, per-process gate checks. | complete |
 | M14 — The HD desktop | 9 | The mode, the compositor's corners and shadows, the constant fill, `win_close`'s unmap — the kernel side of the desktop's HD face, with [`projects/emo-desktop`](../../emo-desktop) M14. | complete |
+| M15 — Motion | 10 | The compositor's damage rectangle, the press-at and the move-at, the scale's values, the minimize's stash — the kernel side of the desktop's first animation, with [`projects/emo-desktop`](../../emo-desktop) M15. | complete |
+| M25 — Notifications | 11 | The `notify` service in the `fs.emo` lineage — its pages, the pending ring, the mailbox loop, the supervisor's restart — and the gate's verbs 27 and 28, with [`projects/emo-desktop`](../../emo-desktop) M25. | complete |
+| M26 — The clock | 12 | The goldfish RTC's page and the time verb (29) — the bar's clock and the calendar read wall time, with [`projects/emo-desktop`](../../emo-desktop) M26. | complete |
+| M27 — Workspaces | 13 | The comp page's workspace word per stack slot and the walk's filter — the four desks are the compositor's own, with [`projects/emo-desktop`](../../emo-desktop) M27. | complete |
+| M30 — The skin's ground | 14 | The format word and the alpha blits, `win_format` and `win_shape` — the desktop's ARGB surfaces, corners and shadows, with [`projects/emo-desktop`](../../emo-desktop) M30. | complete |
+| M34 — The clipboard | 15 | `clip_set`/`clip_get` as the gate's own pair — the bytes on `.emo_clip` outlive the apps and the compositor's restarts, with [`projects/emo-desktop`](../../emo-desktop) M34. | complete |
+| M36 — The global shortcut layer | 16 | The input service parses the Alt chords below every app and answers the stream's `0x5343` event to the panel owner, whatever window holds the focus, with [`projects/emo-desktop`](../../emo-desktop) M36. | complete |
+| P0 — The desktop's ground | 17–18 | The display driver's own run and its supervisor, the flush timeout, the value-kind message leak's counting road, the ten-minute soak — the machine survives a session before the planned M37–M42, the unkernel roadmap's P0. | complete |
+| M38 — The terminal | 19 | The pipe's watch (verb 69), the spawn's binding copy, the compiler's `fork_self` and the watch's one-seat coalescing — the session's kernel half ahead of its consumer; the desktop's A38.2 landed in code (its metal pins pending) and A38.3 remains, with [`projects/emo-desktop`](../../emo-desktop) M38. | complete |
 
 ## Step 0 — Bare-metal bring-up (M1)
 
@@ -1766,12 +1775,13 @@ binding copy (the spawn as the boot pass's own fork).
   hosted twin scripts the corpus's Quiet through the golden's own
   shorthand (the bare type word), thirty-six frames the gate folds to.
   The kernel's surface under it: verb 69 `pipe_watch(fd)` — the
-  caller becomes the pipe's one watch, every write that lands bytes
+  caller becomes the pipe's one watch, a write that lands bytes
   posting a ready event (`0x5052`, the fd above the pipe's id) the
   input service answers for the held reads beside the exit ring's own,
   whatever window holds the focus, the events on the pipes' seventh
-  page — and the spawn's binding copy (the ends the caller holds are
-  the child's), the fork's own precedent. Both answer to their
+  page, one pending seat a watched fd (A38.2) — and the spawn's binding
+  copy (the ends the caller holds are the child's), the fork's own
+  precedent. Both answer to their
   consumer, the fork-shaped rung: a session over the pipes wants the
   fork's caller-side shim (the language names no def address yet —
   a compiler round), and the spawn-as-boot-image rule (T6.2's global
@@ -1785,3 +1795,15 @@ binding copy (the spawn as the boot pass's own fork).
     KiB) and the const region at its top, so 32 MiB → 4 MiB and the
     region grows by the 437 blocks the desktop's next surfaces are
     the consumers of.
+  - **The fork's caller side, and the watch's one seat (2026-12-08,
+    the desktop's A38.2):** the language's `fork_self` builtin lands —
+    `emo_riscv`'s `emo_fork_call` spills the callee-saved set, hands
+    the saved sp and the resume label to verb 52, and the child
+    returns through the same epilogue with 0 (the handoff page's
+    `0x87fff090` recipe the way home) — with `syscall.fork` the typed
+    wrapper. The watch coalesces to one pending seat a watched fd:
+    the reader drains the whole ring on one event, so a second seat
+    would wake a read the drain has already emptied; the ring's
+    overflow still drops a *different* fd's newcomer. The desktop's
+    dash session is the consumer; its metal ride's pins are the
+    desktop tracker's next record.
