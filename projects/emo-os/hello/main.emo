@@ -3957,7 +3957,7 @@ def desktop() Void {
     // console line (the raw uart print's tearing kept out of the
     // steady state).
     poke64(buf + desk_wakes, peek64(buf + desk_wakes) + 1)
-    if peek64(buf + desk_wakes) >= 24 {
+    if peek64(buf + desk_wakes) >= 24 && shell.line_open() == false {
       poke64(buf + desk_wakes, 0)
       const led = ecall(68, 0, 0, 0, 0, 0, 0)
       println("frames ${led >> 32} ${led & 4294967295}")

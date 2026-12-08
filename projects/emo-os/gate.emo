@@ -1120,8 +1120,23 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     }
     if peek64(era_pointer_ring_cons) != peek64(era_pointer_ring_prod) {
       var ev = peek64(era_pointer_ring + ((peek64(era_pointer_ring_cons) % 32) * 8))
-      poke64(era_pointer_ring_cons, peek64(era_pointer_ring_cons) + 1)
-      return ev
+      var evty = (ev >> 48) & 65535
+      // The seat's share stays the stream's (emo-desktop A16.5 on
+      // T18.4's poll): the press-at and the move-at are the focused
+      // window's reader's words — the drag's whole life — and the
+      // merged stream serves them while that reader exists. The head
+      // the poll takes and drops is the era's own: the ground's focus
+      // (the strip's, the faces', the wallpaper's — one owner, the
+      // caller's) names no stream reader, and the words are the ones
+      // the shell's own verb-12 read used to swallow.
+      if evty == 4 || evty == 5 {
+        if main.input_ground_focus() {
+          poke64(era_pointer_ring_cons, peek64(era_pointer_ring_cons) + 1)
+        }
+      } else {
+        poke64(era_pointer_ring_cons, peek64(era_pointer_ring_cons) + 1)
+        return ev
+      }
     }
     // The serial's byte when no read holds the lane: a parked verb-2
     // seat is the read.

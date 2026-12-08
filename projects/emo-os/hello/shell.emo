@@ -343,6 +343,14 @@ def feed(b Int64) Int64 {
   return -1
 }
 
+// Whether a line is mid-build (the ledger's courtesy, T18.3): bytes sit
+// in sh_line unanswered by the newline, the echo streaming byte by
+// byte — the desk loop's ledger line defers while this holds, the
+// console's lines kept whole on the wire.
+def line_open() Bool {
+  return peek64(sh_line_n) != 0
+}
+
 // The line's address and the exec word's — the desktop loop's handles
 // on this module's scratch (the value-position rule keeps the
 // constants the requiring module's; the defs carry them).
