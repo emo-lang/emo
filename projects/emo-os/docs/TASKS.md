@@ -1781,10 +1781,9 @@ binding copy (the spawn as the boot pass's own fork).
   whatever window holds the focus, the events on the pipes' seventh
   page, one pending seat a watched fd (A38.2) — and the spawn's binding
   copy (the ends the caller holds are the child's), the fork's own
-  precedent. Both answer to their
-  consumer, the fork-shaped rung: a session over the pipes wants the
-  fork's caller-side shim (the language names no def address yet —
-  a compiler round), and the spawn-as-boot-image rule (T6.2's global
+  precedent. Both answered their consumer, the fork-shaped rung: the
+  fork's caller side is the compiler's `fork_self` now (the A38.2
+  record below), and the spawn-as-boot-image rule (T6.2's global
   table) stands for exec'd callers.
   - **The kernel heap's lever (2026-12-08):** the two embedded images
     spent the third resident's margin — the editor's image run
