@@ -30,6 +30,7 @@ STAGE=$(cd "$(dirname "$0")/../../.." && pwd)/scripts/stage-registry.sh
 UI=$(cd ../../emo-ui && pwd)
 SYSCALL_SRC="$PWD/../../../stdlib/registry/syscall/0.1.0"
 HASH_SRC="$PWD/../../../stdlib/registry/hash/0.1.0"
+ROOT_SHELL="$PWD/../../../projects/emo-os/shell"
 # The wasm artifacts run under the canonical host the compiler carries
 # as generated data (step 56's seventeen imports — the hand-rolled
 # emo-ui runner predates them and supplies three, so every module
@@ -85,10 +86,13 @@ sum=$(cat "$UI/package.emo" "$UI/ui.emo" "$UI/scene.emo" "$UI/debug.emo" package
   desktop/emo_motion.emo \
   notify/package.emo notify/emo_notify.emo \
   apps/package.emo apps/ui_apps.emo apps/counter.emo apps/files.emo apps/editor.emo \
+  apps/terminal.emo \
   winbuf/package.emo winbuf/ui_fb_winbuf.emo \
   apps/counter/package.emo apps/counter/main.emo \
   apps/files/package.emo apps/files/main.emo \
   apps/editor/package.emo apps/editor/main.emo \
+  apps/terminal/package.emo apps/terminal/main.emo \
+  "$ROOT_SHELL/package.emo" "$ROOT_SHELL/shell.emo" \
   "$SYSCALL_SRC/package.emo" "$SYSCALL_SRC/syscall.emo" \
   "$HASH_SRC/package.emo" "$HASH_SRC/hash.emo" "$HASH_SRC/sha2.emo" \
   "$HASH_SRC"/internal/*.emo \
@@ -215,12 +219,16 @@ if command -v riscv64-elf-ld >/dev/null 2>&1 || \
   expect 0 "the file browser app lowers for a riscv64 user program" "$rc"
   build apps editor.emo riscv64 --profile user && rc=0 || rc=$?
   expect 0 "the editor app lowers for a riscv64 user program" "$rc"
+  build apps terminal.emo riscv64 --profile user && rc=0 || rc=$?
+  expect 0 "the terminal app lowers for a riscv64 user program" "$rc"
   build apps/counter main.emo riscv64 --profile app && rc=0 || rc=$?
   expect 0 "the counter's program lowers for a riscv64 app image" "$rc"
   build apps/files main.emo riscv64 --profile app && rc=0 || rc=$?
   expect 0 "the file browser's program lowers for a riscv64 app image" "$rc"
   build apps/editor main.emo riscv64 --profile app && rc=0 || rc=$?
   expect 0 "the editor's program lowers for a riscv64 app image" "$rc"
+  build apps/terminal main.emo riscv64 --profile app && rc=0 || rc=$?
+  expect 0 "the terminal's program lowers for a riscv64 app image" "$rc"
   build winbuf ui_fb_winbuf.emo riscv64 --profile user && rc=0 || rc=$?
   expect 0 "the window buffer's metal side lowers for a riscv64 user image" "$rc"
 else

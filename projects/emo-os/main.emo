@@ -135,6 +135,12 @@ const app_blob_ca_end = koff + 0x870022a8
 const app_blob_ct = koff + 0x870022b0
 const app_blob_ct_end = koff + 0x870022b8
 
+// The terminal (emo-desktop M38): the session's window, the line as
+// the image's own session — installed on the volume the apps' way.
+// (The pair at 0x…2230 stays nobody's: the emosh image's once.)
+const app_blob_tn = koff + 0x870022c0
+const app_blob_tn_end = koff + 0x870022c8
+
 // The process service's screen-pass state (T8.2), on the exec page's
 // tail: the granted child's pid and the carve's base, across requests —
 // the exit that answers them is the proof's moment. (The tail moved
@@ -461,6 +467,10 @@ const ev_shortcut = 0x5343
 // ring's cursors.
 const input_kbd_dev_cell = koff + 0x870019c8
 const input_kbd_q_cell = koff + 0x870019d0
+// The pipe's ready event (emo-desktop M38): the type word the watched
+// pipe's write answers a held read with — "PR", the fd the watch
+// armed above the pipe's id.
+const ev_pipe = 0x5052
 const pointer_x_cell = koff + 0x87002ec0
 const pointer_y_cell = koff + 0x87002ec8
 const pointer_max_x_cell = koff + 0x87002ed0
@@ -1233,6 +1243,11 @@ def process_serve_gate(w Int64) Void {
               if child < input_dead_bound {
                 poke64(input_dead_row + (child * 8), 0)
               }
+              // the bindings copy with the world (M38): the spawn is
+              // the boot pass's own fork — the image's entry, a fresh
+              // stack, and the pipe ends the same copy — the terminal's
+              // session its first consumer
+              pipe.pipe_clone_pid(caller_of(w), child)
               gate_reply(caller_of(w), child)
             }
             }
@@ -2987,6 +3002,16 @@ def input_hold_serve(dev Int64, q Int64) Void {
               poke64(seat, 0)
               gate_reply_waiting(caller_of(w), e, 12)
             } else {
+            // the watch's news beside the exit's (M38): a watched
+            // pipe's write answered the held read the way a death
+            // answers it — the event's take the same remove-and-
+            // answer, the drain the reader's next act
+            var pe = pipe.pipe_ev_take(pid, ev_pipe)
+            if pe >= 0 {
+              var w2 = peek64(seat + 8)
+              poke64(seat, 0)
+              gate_reply_waiting(caller_of(w2), pe, 12)
+            } else {
             // the shortcut before the focus's judgment (T16.1): the
             // panel's owner hears the chord whatever the focus names —
             // the held read answered with the pending event, the focus
@@ -3005,6 +3030,7 @@ def input_hold_serve(dev Int64, q Int64) Void {
                   again = true
                 }
               }
+            }
             }
             }
           }
@@ -3048,13 +3074,22 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
         gate_reply_waiting(caller_of(w), ex, 12)
         served = true
       } else {
+      // the watch's news beside the exit's (M38): the parked reader's
+      // own watched pipe answered here, whatever the stream holds —
+      // the drain is the reader's next act
+      var pe = pipe.pipe_ev_take(caller_of(w), ev_pipe)
+      if pe >= 0 {
+        gate_reply_waiting(caller_of(w), pe, 12)
+        served = true
+      } else {
       var ty = input_peek_type(dev, q)
       if ty >= 0 {
       }
       if ty < 0 {
         device_wait()
         if input_peek_type(dev, q) < 0 {
-          if exit_event_for_held() {
+          if exit_event_for_held() || pipe.pipe_ev_for_held(input_hold,
+              input_hold_seats) {
             if !input_hold_put(caller_of(w), w) {
               println("input: the hold overflowed")
               halt()
@@ -3099,6 +3134,7 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
             served = true
           }
         }
+      }
       }
     }
   }
@@ -6907,6 +6943,22 @@ def put_script_name(a Int64) Int64 {
   return 12
 }
 
+def put_terminal_name(a Int64) Int64 {
+  poke8(a, 116B)      // t
+  poke8(a + 1, 101B)  // e
+  poke8(a + 2, 114B)  // r
+  poke8(a + 3, 109B)  // m
+  poke8(a + 4, 105B)  // i
+  poke8(a + 5, 110B)  // n
+  poke8(a + 6, 97B)   // a
+  poke8(a + 7, 108B)  // l
+  poke8(a + 8, 46B)   // .
+  poke8(a + 9, 101B)  // e
+  poke8(a + 10, 108B) // l
+  poke8(a + 11, 102B) // f
+  return 12
+}
+
 def put_wall_name(a Int64) Int64 {
   poke8(a, 119B)      // w
   poke8(a + 1, 97B)   // a
@@ -6966,6 +7018,9 @@ install_img(fs_svc, install_scratch, sn, peek64(app_blob_s),
 var xn = put_c_name(install_scratch)
 install_img(fs_svc, install_scratch, xn, peek64(app_blob_x),
   peek64(app_blob_x_end), "chello.elf")
+var tnn = put_terminal_name(install_scratch)
+install_img(fs_svc, install_scratch, tnn, peek64(app_blob_tn),
+  peek64(app_blob_tn_end), "terminal.elf")
 if peek64(app_blob_d_end) > peek64(app_blob_d) {
   var dn = put_dash_name(install_scratch)
   install_img(fs_svc, install_scratch, dn, peek64(app_blob_d),

@@ -128,3 +128,7 @@ erl_crash.dump
 # the wallpaper's art (emo-desktop M31): generated, the build embeds it
 projects/emo-os/wallpaper.rle
 projects/emo-os/.cnt.ppm
+# emo-desktop M38: the terminal's screendump, taken at the session's
+# quiet, and the debug run's copy beside it
+projects/emo-os/.term.ppm
+projects/emo-os/.termout.ppm

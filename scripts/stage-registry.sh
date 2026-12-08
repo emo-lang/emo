@@ -77,12 +77,17 @@ mkfamily emo/ui_fb_winbuf
 put "$FB/winbuf" emo/ui_fb_winbuf package.emo ui_fb_winbuf.emo
 mkfamily emo/ui_apps
 put "$FB/apps" emo/ui_apps package.emo ui_apps.emo counter.emo files.emo \
-  editor.emo
+  editor.emo terminal.emo
 mkfamily emo_desktop
 put "$FB/desktop" emo_desktop package.emo emo_desktop.emo emo_icons.emo \
   emo_motion.emo
 mkfamily emo_notify
 put "$FB/notify" emo_notify package.emo emo_notify.emo
+
+# the OS's line corpus (emo-desktop M38): the shell's defs as their own
+# package — the boot image's module once, the session image's corpus now
+mkfamily emo/shell
+put "$ROOT/projects/emo-os/shell" emo/shell package.emo shell.emo
 
 mkfamily emo/rocksdb
 mkdir -p "$DEST/emo/rocksdb/0.1.0/internal"

@@ -15640,13 +15640,17 @@ SECTIONS
 let stack_asm ~(profile : string) : string =
   let stack_bytes, scratch_bytes, heap_bytes =
     match profile with
-    (* The kernel heap at 32 MiB (emo-desktop A14.3's T9.1 lever): the
-       heap's live users are the root's bump (a few KiB) and the const
-       region at its top — the hooks serve every spawned pass from the
-       region — so the disk ELFs' round's 64 MiB gives 32 back, and the
-       allocator region grows by the same 512 blocks the HD desktop's
-       surfaces and its three residents spend. *)
-    | "kernel" -> (1048576, 0, 33554432)
+    (* The kernel heap at 4 MiB (emo-desktop M38's lever, A14.3's own
+       arithmetic taken further): the heap's live users are the root's
+       bump (a few KiB) and the const region at its top, and the pool's
+       base is this image's bss end — every mebibyte the heap gives
+       back is sixteen pool blocks in one contiguous run. The disk
+       ELFs' round took 64 to 32; the terminal's two embedded images
+       (the session's and the window's) spent the margin the third
+       resident's image run had left (118 against its 129), so the
+       heap gives 28 back and the region's runs seat whatever the
+       desktop's next surfaces ask. *)
+    | "kernel" -> (1048576, 0, 4194304)
     (* The user image's 8 MiB, split so the bump can never walk the raw
        scratch: the first mebibyte under the heap's start is the
        scratch's reservation — the address the packages' `buf` literals

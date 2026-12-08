@@ -715,15 +715,16 @@ emo_os_trap_trampoline:
                              # T7.2), and the whole value goes into the word
     li t3, 40
     blt t6, t3, .Lroute_skip_pipe
-    li t3, 44
+    li t3, 45
     bgt t6, t3, .Lroute_skip_pipe
-    j .Lroute_pipe           # ops 40..44, the pipes' (EmoOS plan B,
-                             # T1.5): the process service's second arm,
-                             # every one of them able to wake a peer
-                             # parked on the pipe. The bound is the
-                             # family's own: the compositor's seat ops
+    j .Lroute_pipe           # ops 40..45, the pipes' (EmoOS plan B,
+                             # T1.5; 45 the watch, M38): the process
+                             # service's second arm, every one of
+                             # them able to wake a peer parked on
+                             # the pipe. The bound is the family's
+                             # own: the compositor's seat ops
                              # (16 + 32*slot) and the notification
-                             # family's (27 + 32*slot) pass 44 and are
+                             # family's (27 + 32*slot) pass 45 and are
                              # no pipe's — an open-ended `>= 40` here
                              # swallowed them into the process
                              # service, which drops an op it does not

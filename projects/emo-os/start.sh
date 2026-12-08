@@ -52,24 +52,28 @@ fb_src="$fb_dir/package.emo $fb_dir/ui_fb.emo $fb_dir/raster.emo $fb_dir/face_in
 frame_src="$fb_dir/frame/package.emo $fb_dir/frame/ui_fb_frame.emo $fb_dir/frame/counter.emo"
 win_src="$fb_dir/win/package.emo $fb_dir/win/ui_fb_win.emo"
 desktop_src="$fb_dir/desktop/package.emo $fb_dir/desktop/emo_desktop.emo $fb_dir/desktop/emo_icons.emo $fb_dir/desktop/emo_motion.emo"
-apps_src="$fb_dir/apps/package.emo $fb_dir/apps/ui_apps.emo $fb_dir/apps/counter.emo $fb_dir/apps/files.emo $fb_dir/apps/editor.emo"
+apps_src="$fb_dir/apps/package.emo $fb_dir/apps/ui_apps.emo $fb_dir/apps/counter.emo $fb_dir/apps/files.emo $fb_dir/apps/editor.emo $fb_dir/apps/terminal.emo"
 winbuf_src="$fb_dir/winbuf/package.emo $fb_dir/winbuf/ui_fb_winbuf.emo"
 notify_src="$fb_dir/notify/package.emo $fb_dir/notify/emo_notify.emo"
 hash_dir='../../stdlib/registry/hash/0.1.0'
+# The line's corpus (emo-desktop M38): the shell's defs as their own
+# package — the boot image's module once, the session image's now.
+shell_corpus_src='shell/package.emo shell/shell.emo'
 counter_src="$fb_dir/apps/counter/package.emo $fb_dir/apps/counter/main.emo"
 files_src="$fb_dir/apps/files/package.emo $fb_dir/apps/files/main.emo"
 editor_src="$fb_dir/apps/editor/package.emo $fb_dir/apps/editor/main.emo"
+terminal_src="$fb_dir/apps/terminal/package.emo $fb_dir/apps/terminal/main.emo"
 spin_src="$fb_dir/apps/spin/package.emo $fb_dir/apps/spin/main.emo"
 
 registry() {
   local sum
   # shellcheck disable=SC2086
-  sum=$(cat $syscall_src $ui_src $fb_src $frame_src $win_src $desktop_src $apps_src $winbuf_src $notify_src "$hash_dir"/package.emo "$hash_dir"/*.emo "$hash_dir"/internal/*.emo | cksum | awk '{print $1}')
+  sum=$(cat $syscall_src $ui_src $fb_src $frame_src $win_src $desktop_src $apps_src $winbuf_src $notify_src $shell_corpus_src "$hash_dir"/package.emo "$hash_dir"/*.emo "$hash_dir"/internal/*.emo | cksum | awk '{print $1}')
   local reg="$PWD/.emo-build/registry-$sum"
   mkdir -p "$reg/syscall/0.1.0" "$reg/emo/ui/0.1.0" "$reg/emo/ui_fb/0.1.0" \
     "$reg/emo/ui_fb_frame/0.1.0" "$reg/emo/ui_fb_win/0.1.0" "$reg/emo/ui_apps/0.1.0" \
     "$reg/emo_notify/0.1.0" \
-    "$reg/emo/ui_fb_winbuf/0.1.0"
+    "$reg/emo/ui_fb_winbuf/0.1.0" "$reg/emo/shell/0.1.0"
   # shellcheck disable=SC2086
   cp $syscall_src "$reg/syscall/0.1.0/"
   # shellcheck disable=SC2086
@@ -88,6 +92,8 @@ registry() {
   cp $winbuf_src "$reg/emo/ui_fb_winbuf/0.1.0/"
   # shellcheck disable=SC2086
   cp $notify_src "$reg/emo_notify/0.1.0/"
+  # shellcheck disable=SC2086
+  cp $shell_corpus_src "$reg/emo/shell/0.1.0/"
   # The hash package whole (emo-desktop M28, A28.2): the lock's
   # digest is the stdlib's own, and the staged copy's file set must be
   # the manifest's exactly — a partial copy digests differently and
@@ -180,16 +186,17 @@ fi
 
 # shellcheck disable=SC2086
 if [ "$mode_stale" = yes ] ||
-   stale "$user_elf" hello/*.emo hello/package.emo hello/package.lock $syscall_src $ui_src $fb_src $frame_src $win_src $desktop_src $apps_src $winbuf_src $notify_src "$hash_dir"/package.emo "$hash_dir"/*.emo "$hash_dir"/internal/*.emo ||
+   stale "$user_elf" hello/*.emo hello/package.emo hello/package.lock $syscall_src $ui_src $fb_src $frame_src $win_src $desktop_src $apps_src $winbuf_src $notify_src $shell_corpus_src "$hash_dir"/package.emo "$hash_dir"/*.emo "$hash_dir"/internal/*.emo ||
    stale counter.elf $counter_src $syscall_src $ui_src $fb_src $apps_src $winbuf_src ||
    stale files.elf $files_src $syscall_src $ui_src $fb_src $apps_src $winbuf_src ||
    stale editor.elf $editor_src $syscall_src $ui_src $fb_src $apps_src $winbuf_src ||
    stale spin.elf $spin_src ||
+   stale terminal.elf $terminal_src $syscall_src $ui_src $fb_src $apps_src $winbuf_src $shell_corpus_src ||
    stale chello.elf c/hello.c c/emo_syscall.h c/emo_posix.c c/emo_posix.h c/crt0.s c/fork.s c/chello.ld c/build.sh ||
    stale dash.elf ../c/dash-port/build.sh dash-test.sh ||
    stale uutils.elf ../c/utils/build.sh ||
    stale tcc.elf ../c/tcc-port/build.sh ../c/tcc-port/crt0.s ../c/tcc-port/tcc-test.c ||
-   stale "$elf" *.emo *.S link.ld "$user_elf" counter.elf files.elf editor.elf spin.elf chello.elf dash.elf dash-test.sh uutils.elf tcc.elf tcc-libtcc1.a tcc-crt0.o tcc-libc.a tcc-test.c wallpaper.rle; then
+   stale "$elf" *.emo *.S link.ld "$user_elf" counter.elf files.elf editor.elf spin.elf terminal.elf chello.elf dash.elf dash-test.sh uutils.elf tcc.elf tcc-libtcc1.a tcc-crt0.o tcc-libc.a tcc-test.c wallpaper.rle; then
   if command -v emo >/dev/null 2>&1; then
     emo=emo
   else
@@ -219,6 +226,7 @@ if [ "$mode_stale" = yes ] ||
   (cd ../emo-desktop/fb/apps/files && EMO_REGISTRY="$reg" "$emo" build main.emo --target riscv64 --profile app -o "$here/files.elf")
   (cd ../emo-desktop/fb/apps/editor && EMO_REGISTRY="$reg" "$emo" build main.emo --target riscv64 --profile app -o "$here/editor.elf")
   (cd ../emo-desktop/fb/apps/spin && EMO_REGISTRY="$reg" "$emo" build main.emo --target riscv64 --profile app -o "$here/spin.elf")
+  (cd ../emo-desktop/fb/apps/terminal && EMO_REGISTRY="$reg" "$emo" build main.emo --target riscv64 --profile app -o "$here/terminal.elf")
   # The C door (EmoOS plan B, M0): the cross compiler builds the one
   # program the kernel's own loader will start — the contract's first
   # proof, built before the kernel embeds it.

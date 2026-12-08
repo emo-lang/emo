@@ -123,3 +123,11 @@ emo_os_user_blob_ct:
     .globl emo_os_user_blob_ct_end
 emo_os_user_blob_ct_end:
 
+    # the terminal's image (emo-desktop M38): the session's window, the
+    # line as the image's own session
+    .globl emo_os_user_blob_tn
+emo_os_user_blob_tn:
+    .incbin "terminal.elf"
+    .globl emo_os_user_blob_tn_end
+emo_os_user_blob_tn_end:
+

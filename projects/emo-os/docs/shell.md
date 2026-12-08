@@ -103,6 +103,41 @@ line parts the banner from the first prompt.
 
 The prompt is `emo-os> `, printed before each line is read.
 
+## The session
+
+The line is a corpus of its own (`emo/shell`, the boot image's module
+once, the terminal window's corpus now), and the terminal window
+(emo-desktop M38) is its second consumer: the window is the line's
+second paper. The corpus's write routes by the probe its `sh_init`
+makes once — fd 1 a pipe's write end (the session shape, the
+fork-shaped rung's), the ring when the window names itself the paper
+(`route_grid`), the console otherwise (the boot pass). The terminal's
+session is the corpus's def set run in place: the seat's keys feed the
+line one byte at a time, the line's echo and a command's answer land
+in the corpus's ring, and the update's key beat drains the ring into
+the grid — `type` said, the window answered. A completed line
+dispatches as the desktop loop's does: the `exec` word its own (the
+child spawned and left running), the corpus's set otherwise, the
+prompt after.
+
+Two words mean what the boot pass's line cannot say:
+
+- **`poweroff`** in the window ends the *window's session*, not the
+  machine — the exit verb is the boot pass's, and a window's image is
+  no boot pass. The machine's off switch is the serial console's
+  `poweroff` (or the window's own `Ctrl+Q`, which ends the loop and
+  the line's state with it).
+- **`exec`**'s children are the window's grandchildren: their
+  descriptor table is fresh (the spawn's), so their console bytes ride
+  the serial console, not the window — the gap the M38 record carries
+  for the next rung (whose kernel half, the pipes' watch verb 69 and
+  the spawn's binding copy, has landed; the missing piece is the
+  fork's caller-side shim, a compiler round of its own).
+
+The line's grammar is the boot pass's, byte for byte: the same feed,
+the same bounds, the same refusals — the window shows what the serial
+line says, and the corpus is the reason.
+
 ## The commands
 
 The line parses by one rule: leading spaces are skipped, the command

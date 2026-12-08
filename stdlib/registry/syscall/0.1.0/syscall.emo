@@ -395,7 +395,9 @@ def desktop_version() (R, Int64) {
 // the image's consts are its consts (they are the image's memory), so
 // the first process's const is how the child knows it is the child.
 // Coordinate through raw cells or the console; the answer is
-// (R.ok, the child's pid number) — the number wait takes.
+// (R.ok, the child's pid number) — the number wait takes. The pipe
+// ends the caller holds are the child's too (M38): the spawn is the
+// boot pass's own fork, the bindings the same copy.
 def spawn() (R, Int64) {
   var answer = ecall(3, 0, 0, 0, 0, 0, 0)
   if answer >= 0 {
@@ -452,6 +454,78 @@ def exec_args_env(name Int64, name_len Int64, args Int64, args_len Int64,
 def execve(name Int64, name_len Int64, args Int64, args_len Int64,
            env Int64, env_len Int64) (R, Int64) {
   var answer = ecall(54, name, name_len, args, args_len, env, env_len)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The pipes (EmoOS plan B, T1.5): two fresh ends of a new pipe bound
+// to the caller's descriptors — rfd the read end, wfd the write end —
+// answering the pipe's id; the ring's bytes out through pipe_read
+// (blocking on an empty ring a writer may still fill, 0 the last
+// writer's close), in through pipe_write (what the ring's room takes,
+// the broken pipe when no reader is left); pipe_probe names a
+// descriptor's kind (0 no pipe, 1 the read end, 2 the write end);
+// pipe_dup moves an end onto another descriptor; pipe_close drops
+// one. The bindings survive a fork and the lows 0..2 an exec.
+def pipe_bind(rfd Int64, wfd Int64) (R, Int64) {
+  var answer = ecall(55, rfd, wfd, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def pipe_read(fd Int64, buf Int64, cap Int64) (R, Int64) {
+  var answer = ecall(56, fd, buf, cap, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def pipe_probe(fd Int64) (R, Int64) {
+  var answer = ecall(57, fd, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def pipe_write(fd Int64, buf Int64, len Int64) (R, Int64) {
+  var answer = ecall(58, fd, buf, len, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def pipe_dup(oldfd Int64, newfd Int64) (R, Int64) {
+  var answer = ecall(59, oldfd, newfd, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def pipe_close(fd Int64) (R, Int64) {
+  var answer = ecall(60, fd, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The watch (emo-desktop M38): the caller becomes the pipe's one
+// watch — every write that lands bytes in the ring the fd reads
+// answers one of the caller's input reads with the ready event
+// (`0x5052`, the watched fd in the code, the pipe's id in the value),
+// whatever window holds the focus. The fd must be a read end; the
+// latest arming names the pipe; the watch clears when the watched end
+// drops.
+def pipe_watch(fd Int64) (R, Int64) {
+  var answer = ecall(69, fd, 0, 0, 0, 0, 0)
   if answer >= 0 {
     return (R.ok, answer)
   }

@@ -55,6 +55,7 @@ import "emo/ui_fb_frame"
 import "emo/ui_fb_win"
 import "emo/ui_fb_winbuf"
 import "emo_desktop"
+import "emo/shell"
 
 // A scratch page inside this image's read-write segment — the buffer
 // every line is built in and sent from, with the two token cells the
