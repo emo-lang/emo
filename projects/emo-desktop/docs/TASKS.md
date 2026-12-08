@@ -3039,5 +3039,24 @@ inheriting the ends whole.
     the terminal. The metal ride's pins remain: the default build
     carries no dash, and the child session's frame and drain lines
     want the EMO_DASH desktop's first capture.
+  - **The session's own paint, same day (the user's freeze report):**
+    the in-place session died of its own repaint — a beat's tree of 22
+    text nodes (the nodes, the styles, the measures, the per-glyph
+    interface calls) spent the terminal's 2 MiB arena in a screenful of
+    keys, the process died mid-paint with its window unclosed, and the
+    glass held its last frame. The walk grew the byte door
+    (`raster`'s `glyph_of_byte`, the table built once from the
+    alphabet's own bytes) and the `ink_text` door (one interface call a
+    label, the glyph verb's reason one level up); the terminal paints
+    its grid by the winbuf's typed `carve_fill`/`carve_text` in its own
+    loop — the places the walk's layout computes, the corpus's
+    `update` and the wire's prints untouched, the corpus's `view` the
+    hosted twin's. The window's fold `1906720596` byte-identical
+    through every leg, the user's sequence and 91 beats of stress
+    answering whole where the same ride died at ~46 beats; the era's
+    word answers `desktop: already up` in the window (the corpus's
+    `desk_up`, the boot's byte-built `desk_note` retired). The
+    residual — the fold's per-byte rows rebuild and the runtime's leak
+    classes — is the standing debt CHECK.done.md's entry names.
 - [ ] **A38.3** — The screen's rungs: the caret kernel under the line
   (A33.1's own), scrollback, the ANSI subset, tabs.

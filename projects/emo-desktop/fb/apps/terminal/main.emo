@@ -98,7 +98,13 @@ class MetalSession {
         if shell.exec_p(s, e - s) {
           session_exec(e, line)
         } else {
-          shell.execute(line)
+          if shell.desktop_p(s, e - s) {
+            // the era's word: the window IS the desktop era's line — the
+            // boot pass's answer, `desktop: already up`
+            shell.desk_up()
+          } else {
+            shell.execute(line)
+          }
         }
         shell.prompt()
       }
@@ -321,6 +327,39 @@ def start_dash() (R, Int64) {
   return (R.error, 0 - 4)
 }
 
+// The grid's paint, the app's own hand (emo-desktop M38): the rows the
+// model holds inked by the window buffer package's typed defs — one
+// fill, one call a row, the places the walk's layout computes (the
+// column's pad and gap, the strike's line box) and the chrome's bar the
+// y's shift. The walk's tree painted the same pixels with a node's
+// machinery a beat — the nodes, the styles and the measures the arena
+// never gave back were the session's death; the typed defs allocate
+// nothing a beat. The colors are the walk's own column fill and the
+// text's ink (`color_of`/`ink_of`, ui_fb.emo); the clip is the
+// window's own, the bounds the chrome's ink forwarded to. The window's
+// words and the row's place ride packed — the eight arguments the
+// target's call carries.
+def grid_paint(rows Array[String], caret Int64, caret_s String,
+               base Int64, f ui_fb.raster.Strike, ink Int64, dims Int64,
+               place Int64) Void {
+  const w = ui_fb_winbuf.high(dims)
+  const h = ui_fb_winbuf.low(dims)
+  const bar = ui_fb_winbuf.high(place)
+  const lh = ui_fb_winbuf.low(place)
+  ui_fb_winbuf.carve_fill(base, w, 0, bar, w, h - bar, 0xD8D0C0)
+  var i = 0
+  while i < rows.length() {
+    var label = rows[i]
+    if i == caret {
+      label = caret_s
+    }
+    const bs = label.to_bytes()
+    ui_fb_winbuf.carve_text(base, dims, 12, bar + 12 + i * (lh + 2), f,
+      bs, ink)
+    i = i + 1
+  }
+}
+
 def main() {
   // The session's child first (M38's A38.2): the fork copies the image
   // before the strike and the surfaces grow, and the child execs dash
@@ -394,20 +433,53 @@ def main() {
   }
   const we = ui_fb_winbuf.win(ge, base_e, 880, 560)
   const ch = ui_fb_win.chrome(we, fs, "terminal")
-  // the landing frame the app's own hand paints — the mount's tree,
-  // the same walk, on the wire low (A15.2) — then the rise easing it
-  // home
-  const reg0 = ui.Registry.new()
-  ui_fb.paint(ui_apps.terminal.view(reg0,
-    ui_apps.terminal.initial_with(sess, 80, 22)), ch, fs)
+  // the landing frame the app's own hand paints — the mount's grid,
+  // the same pixels the walk laid — then the rise easing it home
+  const bar = ui_fb_win.bar_height()
+  const lh = ui_fb_winbuf.strike_line_height(fs)
+  const landing = ui_apps.terminal.initial_with(sess, 80, 22)
+  grid_paint(landing.rows(), landing.row(), ui_apps.terminal.shown_row(
+    landing, landing.row()), base_e, fs, 0x282830, ui_fb_winbuf.pack(880,
+    560), ui_fb_winbuf.pack(bar, lh))
   we.present()
   we.rise(fx, fy)
-  // the grid's bounds: 80 by 22 — the mono face's advance at 16
-  // pixels lands the shell's longest line (the help's 78 bytes) whole
-  // in the window's inner width, the rows the fold's scroll keeps
-  ui.run_raw(ui_apps.terminal.view, ui_apps.terminal.update,
-    ui_apps.terminal.initial_with(sess, 80, 22),
-    ui_fb.backend(ch, ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh), fs))
+  // the in-place line's startup paper (the banner and the first
+  // prompt) is drained into the loop's first model now — the glass
+  // shows it at the rise's end, not on the first key's beat; the
+  // child session's prompt is the pipe's event, its own drain
+  var first = landing
+  if !child {
+    const bs = sess.pump(false)
+    var i = 0
+    while i < bs.length() {
+      first = ui_apps.terminal.folded(first, bs[i])
+      i = i + 1
+    }
+    grid_paint(first.rows(), first.row(), ui_apps.terminal.shown_row(
+      first, first.row()), base_e, fs, 0x282830, ui_fb_winbuf.pack(880,
+      560), ui_fb_winbuf.pack(bar, lh))
+    we.present()
+  }
+  // The session's loop, the raw loop's own shape with the grid's paint
+  // in it (emo-desktop M38): the seat's tags toward the corpus's
+  // update, the beat's model the paint's, the present the wire's own.
+  // The seat's keys end it on the quit byte, the sink and the close
+  // behind it.
+  const keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
+  var m = first
+  var more = true
+  while more {
+    case keys.next() {
+      (R.ok, tag) then {
+        m = ui_apps.terminal.update(tag, m)
+        grid_paint(m.rows(), m.row(), ui_apps.terminal.shown_row(
+          m, m.row()), base_e, fs, 0x282830, ui_fb_winbuf.pack(880, 560),
+          ui_fb_winbuf.pack(bar, lh))
+        we.present()
+      }
+      (R.error, _) then { more = false }
+    }
+  }
   we.sink(fx, fy)
   case syscall.win_close(ge) {
     (R.error, _) then { ui_fb_winbuf.mark() }

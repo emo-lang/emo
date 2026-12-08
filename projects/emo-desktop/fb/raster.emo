@@ -39,6 +39,22 @@ class Face {
     self.gap = gap
     self.words = words
     self.bases = bases
+    // The code→glyph table, built once from the alphabet's own bytes:
+    // byte b maps to its position plus one, the rest of the low 128
+    // the .notdef. The walk's door — a glyph costs no String a byte.
+    const t = Bytes.new(128)
+    var b = 0
+    while b < 128 {
+      t.set(b, 0)
+      b = b + 1
+    }
+    const bs = alphabet.to_bytes()
+    var i = 0
+    while i < bs.length() {
+      t.set(bs.get(i), i + 1)
+      i = i + 1
+    }
+    self.by_byte = t
   }
 
   def units() Int64 {
@@ -91,6 +107,17 @@ class Face {
       return 0
     }
     return i + 1
+  }
+
+  // The walk's door (emo-desktop M38): the same index by the byte —
+  // the table the birth built from the alphabet's own bytes, the
+  // .notdef outside it. A label's glyphs cost no String a byte, the
+  // session's churn the bump arena never gave back.
+  def glyph_of_byte(b Int64) Int64 {
+    if b < 0 || b > 127 {
+      return 0
+    }
+    return self.by_byte.get(b)
   }
 }
 
@@ -309,6 +336,13 @@ class Strike {
   def glyph_of(c String) Int64 {
     const f = self.face
     return f.glyph_of(c)
+  }
+
+  // The byte door the label walks take (emo-desktop M38): the face's
+  // own, the index without the String a glyph.
+  def glyph_of_byte(b Int64) Int64 {
+    const f = self.face
+    return f.glyph_of_byte(b)
   }
 }
 

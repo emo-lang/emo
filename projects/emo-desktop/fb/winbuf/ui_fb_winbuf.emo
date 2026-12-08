@@ -785,6 +785,31 @@ def carve_blend(base Int64, width Int64, x Int64, y Int64, w Int64,
   }
 }
 
+// A label's glyphs along one line from `(x, y)`, one typed call a
+// label (emo-desktop M38): the bytes' glyphs inked at their own
+// advances through `carve_ink`, the walk's `ink_text` door. The
+// per-glyph interface calls it replaces were the session's arena — the
+// dynamic dispatch's boxes a glyph's call was born in, hundreds a
+// frame — and this def is the typed kind that allocates nothing.
+def carve_text(base Int64, dims Int64, x Int64, y Int64,
+               f ui_fb.raster.Strike, bs Bytes, color Int64) Void {
+  var pen = x
+  var i = 0
+  while i < bs.length() {
+    const g = f.glyph_of_byte(bs.get(i))
+    carve_ink(base, dims, pen, y, f, g, color)
+    pen = pen + f.advance(g)
+    i = i + 1
+  }
+}
+
+// The strike's line box (emo-desktop M38): the walk's row height, by
+// the package's door — an app image's own side cannot call a Strike
+// method (CHECK's dispatch gap), the package's defs can.
+def strike_line_height(f ui_fb.raster.Strike) Int64 {
+  return f.line_height()
+}
+
 // One glyph of a strike at the pen `(x, y)` (emo-desktop A14.2): the
 // coverage walked out of the strike's slot words — eight bytes a word,
 // the ink's row-major pixels — each covered pixel inside the buffer
@@ -1108,6 +1133,12 @@ class Win {
 
   def ink(x Int64, y Int64, f ui_fb.raster.Strike, glyph Int64, color Int64) {
     carve_ink(self.base, pack(self.width, self.height), x, y, f, glyph,
+      color)
+  }
+
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes,
+               color Int64) {
+    carve_text(self.base, pack(self.width, self.height), x, y, f, bs,
       color)
   }
 

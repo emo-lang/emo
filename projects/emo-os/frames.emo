@@ -93,16 +93,18 @@ const comp_arena_run = 48
 // spent 793–862 KiB by its first present — the face's parse and the
 // rasterizer's work box every Int64 they push or index by, and a boxed
 // cell is a value kind, uncounted, never handed back to a bump arena.
-// Sixteen blocks (1 MiB) leaves a windowed app ~200 KiB after its
-// strike, and a desktop session of a minute's dragging spends it (the
-// desktop's report: an app's heap gone at ~100 events). The larger
-// runs the sessions want — 32 and 64 were both measured — did not
-// seat: at 32 the third resident's image take refused (`take_run 127
-// no: 391 66`, the buddy's largest run spent), at 64 the second's.
-// The lever is the region's run fragmentation and the 127-block image
-// run, not this constant; the value kind's leak is the runtime's own.
+// Sixteen blocks (1 MiB) left a windowed app ~200 KiB after its
+// strike, and the terminal's first commands spent it (the user's
+// report, 2026-12-08: `user heap 18 gone: free 0K of 1024K` after an
+// `ls`'s 148-byte drain). Thirty-two blocks (2 MiB) is the run now:
+// the first attempt at 32 failed on the third resident's image take
+// (`take_run 127 no: 391 66`) before the kernel heap's lever, and
+// A14.3/A38.1's 437-block give-back is the room it lacked. Sixty-four
+// stays unmeasured. The lever is the region's run fragmentation and
+// the 127-block image run, not this constant; the value kind's leak
+// is the runtime's own.
 const arena_run = 4
-const user_arena_run = 16
+const user_arena_run = 32
 // The runtime's emo_arena_run_len, by address: the stub parks it here
 // after boot() clears the page, and arena_run_set writes through it.
 const arena_len_cell = page + 344
