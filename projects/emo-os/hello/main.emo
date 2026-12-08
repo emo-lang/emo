@@ -1477,8 +1477,10 @@ def client_up_line(id Int64) Void {
 // press on the strip names a tile and the tile launches its app (the
 // exec verb, the disk ELF); a byte names the shell's line and the line
 // names its command (the shell's own assembly, `feed` — the serial's
-// bytes ride the stream as 0x454D events, and the focus is the gate
-// they pass: the desktop hears them when the dock holds the focus, an
+// bytes ride the stream as 0x454D events, the keyboard's keys as their
+// device reports the app seat's US layout translates (T18.4-followup's
+// keyboard half), and the focus is the gate they pass: the desktop
+// hears them when the dock or the launcher holds the focus, an
 // application when its window does, the missing echo the tell). The
 // dock knows residency, not focus — no wire tells the shell a focus
 // moved, so no tile wears the focused steel; the running dot is the
@@ -3420,6 +3422,15 @@ def launch_open(f ui_fb.raster.Strike, mw Int64, mh Int64) Void {
     notify_present(peek64(buf + launch_grant), peek64(buf + launch_base),
       emo_desktop.launch_w(mw), emo_desktop.launch_h())
     println("motion spring 8")
+    // the face takes the focus (emo-desktop M28's keyboard half): the
+    // keyboard's ground rule serves the panel's owner, and the click
+    // that opened the face is the compositor's own raise — the explicit
+    // focus keeps the line the keys' reader whatever the press's race
+    // left the stack's focus at
+    case syscall.win_focus(peek64(buf + launch_grant)) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
   }
 }
 
@@ -3568,6 +3579,13 @@ def desk_lock_cmd(f ui_fb.raster.Strike, mw Int64, mh Int64) Void {
           const ground = Carve.new(base: lb, width: mw, height: mh)
           emo_desktop.paint_lock(ground, f)
           notify_present(lg, lb, mw, mh)
+          // the face takes the focus (M28's keyboard half): the locked
+          // session's keys are the panel's own even when an
+          // application's window held the ear before `lock`
+          case syscall.win_focus(lg) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
           lock_plain_line("lock on", 7)
         } else {
           if lg != 0 {
@@ -3613,6 +3631,54 @@ def lock_byte(f ui_fb.raster.Strike, b Int64) Void {
       if b >= 32 && b <= 126 && peek64(buf + lock_len) < 64 {
         poke8(buf + lock_line + peek64(buf + lock_len), b.to_byte())
         poke64(buf + lock_len, peek64(buf + lock_len) + 1)
+      }
+    }
+  }
+}
+
+// A byte the era's face takes (EmoOS T18.4-followup's keyboard half):
+// the serial's bytes and the keyboard's translated ones ride the one
+// door — the open panel's line first (the launcher's or the lock's),
+// the shell's line only when neither holds the machine's ear. `exec`
+// is the launcher's own dispatch, the rest the shell's.
+def desk_byte(f ui_fb.raster.Strike, b Int64, mw Int64, mh Int64,
+              labels Array[String]) Void {
+  if peek64(buf + launch_grant) != 0 {
+    launch_byte(f, b, mw, mh, labels)
+  } else {
+    if peek64(buf + lock_grant) != 0 {
+      lock_byte(f, b)
+    } else {
+      const n = shell.feed(b)
+      if n >= 0 {
+        const s = shell.skip_spaces(0, n)
+        const e = shell.word_end(s, n)
+        if shell.exec_p(s, e - s) {
+          desk_exec_cmd(f, e, n, labels)
+        } else {
+          if shell.passwd_p(s, e - s) {
+            desk_passwd_cmd(e, n)
+            // the volume changed under the command: the account
+            // file is the listing's new doc, the view's own news
+            desk_icons_refresh(f)
+          } else {
+            if shell.lock_p(s, e - s) {
+              desk_lock_cmd(f, mw, mh)
+            } else {
+              if shell.desktop_p(s, e - s) {
+                desk_note()
+              } else {
+                shell.execute(n)
+                // the volume may have changed under the command (the
+                // write, the rm): the fold's comparison is the
+                // refresh's whole cost when it did not (emo-desktop
+                // A13)
+                desk_icons_refresh(f)
+              }
+            }
+          }
+        }
+        shell.prompt()
       }
     }
   }
@@ -3916,6 +3982,11 @@ def desktop() Void {
   const max_y = out_h(range)
   var px = 0
   var py = 0
+  // The keyboard's modifiers (EmoOS T18.4-followup's keyboard half):
+  // the seat's state, kept while the era's ground holds the ear and
+  // cleared by their releases. The app windows' seat tracks its own.
+  var shift = false
+  var ctrl = false
   while true {
     // The notification poll (emo-desktop M25, A25.2): the residence
     // ages, one take per wake — the desk loop's turn is the shell's
@@ -3963,12 +4034,15 @@ def desktop() Void {
       println("frames ${led >> 32} ${led & 4294967295}")
     }
     // The era's events, drained source by source — the exits' ring,
-    // the chord's cell, the pointer's ring, the serial's byte when no
-    // read holds the lane: the cells the root's own identity alias
-    // maps, the same words the merged stream served. The merged ask
+    // the chord's cell, the keyboard's head while the focus names the
+    // era's ground, the pointer's ring, the serial's byte when no read
+    // holds the lane: the cells the root's own identity alias maps,
+    // the same words the merged stream served. The merged ask
     // (input_read) would park behind a C program's byte lane — T18.4's
     // guard holds the service's judgment for that read's life — and
-    // this era asks nothing of the service.
+    // this era speaks no mailbox of the service: the poll judges the
+    // keyboard's own queue in place and the service keeps the ear the
+    // moment an application's window holds the focus.
     const ev = ecall(67, 0, 0, 0, 0, 0, 0)
     if ev > 0 {
     const t = ev_type(ev)
@@ -4010,50 +4084,35 @@ def desktop() Void {
         desk_chrome(f)
       }
     }
-    // The serial's byte: the line's feed, the command when the line
-    // ends — `exec` the launcher's own dispatch, the rest the shell's.
+    // The serial's byte and the keyboard's (EmoOS T18.4-followup's
+    // keyboard half): the open panel's line first, the locked
+    // session's next, the shell's line when neither holds the ear —
+    // the one door both sources ride. The keyboard's events are the
+    // device's own (type 1, release and repeat included); the
+    // translation is the app seat's US layout, the modifiers the
+    // state this loop keeps.
     if t == 17741 {
-      // The open panel's byte first (emo-desktop M28): the search face
-      // consumes the stream while it stands, the popover's rule grown
-      // its keyboard half; the locked session's byte next, the line
-      // growing blind; the shell's line only when neither holds the
-      // machine's ear.
-      if peek64(buf + launch_grant) != 0 {
-        launch_byte(f, ev_value(ev), mw, mh, labels)
+      desk_byte(f, ev_value(ev), mw, mh, labels)
+    }
+    if t == 1 && ev_code(ev) < 256 {
+      // the pointer's button (272) is the other type-1 event; every
+      // keyboard code is below 256
+      const code = ev_code(ev)
+      const down = ev_value(ev) == 1
+      if ui_fb_winbuf.is_shift_key(code) {
+        shift = down
       } else {
-        if peek64(buf + lock_grant) != 0 {
-          lock_byte(f, ev_value(ev))
+        if ui_fb_winbuf.is_ctrl_key(code) {
+          ctrl = down
         } else {
-          const n = shell.feed(ev_value(ev))
-          if n >= 0 {
-            const s = shell.skip_spaces(0, n)
-            const e = shell.word_end(s, n)
-            if shell.exec_p(s, e - s) {
-              desk_exec_cmd(f, e, n, labels)
-            } else {
-              if shell.passwd_p(s, e - s) {
-                desk_passwd_cmd(e, n)
-                // the volume changed under the command: the account
-                // file is the listing's new doc, the view's own news
-                desk_icons_refresh(f)
-              } else {
-                if shell.lock_p(s, e - s) {
-                  desk_lock_cmd(f, mw, mh)
-                } else {
-                  if shell.desktop_p(s, e - s) {
-                    desk_note()
-                  } else {
-                    shell.execute(n)
-                    // the volume may have changed under the command (the
-                    // write, the rm): the fold's comparison is the
-                    // refresh's whole cost when it did not (emo-desktop
-                    // A13)
-                    desk_icons_refresh(f)
-                  }
-                }
-              }
+          if down {
+            var b = ui_fb_winbuf.key_byte(code, shift, ctrl)
+            if code == 1 {
+              b = ui.key_escape()
             }
-            shell.prompt()
+            if b >= 0 {
+              desk_byte(f, b, mw, mh, labels)
+            }
           }
         }
       }

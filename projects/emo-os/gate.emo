@@ -1066,14 +1066,17 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // caller's own, drained source by source — the exits' ring (the
     // oldest death whose parent names the caller), then the chord's
     // cell (the era is the shell; a live panel naming another owner
-    // keeps its chord), then the pointer's ring, then the serial's
-    // byte when the shell's lane holds none of it. Empty across the
-    // four is the park: the route leaves the ecall standing and the
-    // caller on the device world — the input lines' broadcast, the
-    // deaths' own wake and the tick's re-issue all re-run the verb at
-    // its own pc. The liveness cell rides first: while the era polls,
-    // the merged stream's pointer source yields — the moves are the
-    // era's alone, the apps' reads judge nothing of them.
+    // keeps its chord), then the keyboard's head (the T18.4-followup
+    // keyboard half: the era's while the focus names its ground, a
+    // chord answered as the shortcut event whatever reader asked),
+    // then the pointer's ring, then the serial's byte when the shell's
+    // lane holds none of it. Empty across the five is the park: the
+    // route leaves the ecall standing and the caller on the device
+    // world — the input lines' broadcast, the deaths' own wake and the
+    // tick's re-issue all re-run the verb at its own pc. The liveness
+    // cell rides first: while the era polls, the merged stream's
+    // pointer source yields — the moves are the era's alone, the apps'
+    // reads judge nothing of them.
     poke64(era_live_cell, 1)
     var caller = peek64(handoff_caller)
     var head = peek64(era_exit_ring_head)
@@ -1117,6 +1120,17 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
         poke64(era_shortcut_cell, 0)
         return sc
       }
+    }
+    // The keyboard's head (EmoOS T18.4-followup's keyboard half): the
+    // era reads the machine's keys beside the serial's bytes while the
+    // focus names its ground — the dock's, the launcher's and the
+    // wallpaper's one owner — and the merged stream keeps them while an
+    // application's window holds the ear. A chord rides the same head:
+    // Alt+1..4 answers the shortcut event here as the input service's
+    // serve answers it there.
+    var key = main.input_era_key(caller)
+    if key >= 0 {
+      return key
     }
     if peek64(era_pointer_ring_cons) != peek64(era_pointer_ring_prod) {
       var ev = peek64(era_pointer_ring + ((peek64(era_pointer_ring_cons) % 32) * 8))

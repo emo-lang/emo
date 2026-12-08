@@ -62,14 +62,14 @@ lifetime bound every user pass lives under.
 The console is raw bytes — no line discipline below the shell — so
 the line builds in the shell itself, one byte at a time. The desktop
 era (emo-desktop A12.1) moved the byte's source: the foreground loop
-— the shell's own before the desktop opens, the desktop's after
-(`desktop`) — reads the merged stream (serial bytes, keys, pointer
-reports, exit events, one `input_read` at a time) and feeds each
-serial byte to the line's assembly (`feed`); the echo, the erase,
-and the line's end are the shapes the blocking read rode, unchanged.
-While a launched application's window holds the focus the bytes are
-its, and the shell's line waits — a press on the dock hands the
-panel the focus and the bytes are the shell's again, the missing
+reads the serial console's bytes and, since T18.4-followup's keyboard
+half, the machine keyboard's device events through the desktop era's
+poll (verb 67) — the keys translated by the app seat's US layout —
+and feeds each byte to the line's assembly (`feed`); the echo, the
+erase, and the line's end are the shapes the blocking read rode,
+unchanged. While a launched application's window holds the focus the
+bytes are its, and the shell's line waits — a press on the dock hands
+the panel the focus and the bytes are the shell's again, the missing
 echo the tell.
 
 - **Printable ASCII (32–126)** joins the line and is echoed back —

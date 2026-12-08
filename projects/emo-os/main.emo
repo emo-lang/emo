@@ -452,6 +452,15 @@ const era_live_cell = koff + 0x870019c0
 const input_alt_cell = koff + 0x87001920
 const input_shortcut_cell = koff + 0x87001928
 const ev_shortcut = 0x5343
+// The era's keyboard (EmoOS T18.4-followup's keyboard half): the
+// input service's transport and its eventq, parked at the bring-up
+// for the gate's verb-67 poll — the era reads the machine's keys
+// beside the serial's bytes while the focus names its ground, and the
+// merged stream keeps them while an application's window holds the
+// ear. The pair sits on the input page's free tail past the stash
+// ring's cursors.
+const input_kbd_dev_cell = koff + 0x870019c8
+const input_kbd_q_cell = koff + 0x870019d0
 const pointer_x_cell = koff + 0x87002ec0
 const pointer_y_cell = koff + 0x87002ec8
 const pointer_max_x_cell = koff + 0x87002ed0
@@ -2362,9 +2371,13 @@ def gpu_service(boss Pid) Void {
 // priority and enable set — so the device's events wake the machine the
 // serial's bytes do; the ISR's whole duty on that line is the wake (the
 // eventq holds the events), and the drain recycles each buffer through
-// the avail ring. The pointer half is the driver's below: its own
-// eventq, its events into the pointer ring this merge reads. The
-// statusq (queue 1) of either device is untouched.
+// the avail ring. The era's poll (gate verb 67, T18.4-followup's
+// keyboard half) reads the same queue in place while the focus names
+// its ground; the pair of cells below is how it finds the transport,
+// and the entitlement judgment keeps the two readers from crossing.
+// The pointer half is the driver's below: its own eventq, its events
+// into the pointer ring this merge reads. The statusq (queue 1) of
+// either device is untouched.
 def input_byte() Int64 {
   var got = 0
   var done = false
@@ -2700,6 +2713,43 @@ def input_entitled_for(pid Int64, ty Int64) Bool {
     }
   }
   return input_entitled(pid)
+}
+
+// The era's keyboard head (EmoOS T18.4-followup's keyboard half): the
+// gate's verb-67 poll takes one keyboard event when the focus names
+// the era's ground — the panel's owner and the wallpaper's the same
+// reader — and leaves it for the merged stream when an application's
+// window holds the ear. A chord is consumed whatever reader the head
+// was meant for, the input service's serve's own rule, and answered as
+// the shortcut event; a SYN separator is consumed and answered as 0,
+// the value the stream's readers skip. -1 is the empty queue.
+def input_era_key(caller Int64) Int64 {
+  const dev = peek64(input_kbd_dev_cell)
+  const q = peek64(input_kbd_q_cell)
+  if dev == 0 || q == 0 {
+    return -1
+  }
+  if !eventq_pending(q) {
+    return -1
+  }
+  const e = input_peek_key(dev, q)
+  const ty = (e >> 48) & 65535
+  if ty == 0 {
+    input_take_head(dev, q, ty)
+    return 0
+  }
+  var ch = -1
+  if ty == 1 {
+    ch = input_chord(e)
+  }
+  if ch >= 0 {
+    input_take_head(dev, q, ty)
+    return (ev_shortcut << 48) | ch
+  }
+  if !input_entitled_for(caller, ty) {
+    return -1
+  }
+  return input_take_head(dev, q, ty)
 }
 
 // The exit ring's push (emo-desktop A12.1, EmoOS T8.19): the reaper's
@@ -3126,6 +3176,8 @@ def input_service(boss Pid) Void {
     halt()
   }
   input_dev_init(dev, q)
+  poke64(input_kbd_dev_cell, dev)
+  poke64(input_kbd_q_cell, q)
   println("input ready")
   boss <- announce(5)
   while true {
