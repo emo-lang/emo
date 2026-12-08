@@ -93,6 +93,16 @@ chain — is [`docs/how-to-start-emoos.md`](docs/how-to-start-emoos.md).
 | M8 — Glyphs & pointer | the input merge, the pointer plane (the kernel side; the glyphs and the Elm loop are the desktop's) | complete |
 | M9 — Windows | the stack, the roles and the walk, the death-side reclaim, the growth contract's five increments | complete |
 | M11 — Honest multi-app | the disk ELFs: `exec` loading images off the filesystem, per-image segment tables, per-process gate checks, two images' private handoff pages and the focus routing (the apps themselves are the desktop's) | complete |
+| M14 — The HD desktop | the mode, the compositor's corners and shadows, the constant fill, `win_close`'s unmap | complete |
+| M15 — Motion | the compositor's damage rectangle, the press-at and move-at, the scaled walk, the minimize's stash | complete |
+| M25 — Notifications | the `notify` service in the `fs.emo` lineage and the gate's verbs 27–28 | complete |
+| M26 — The clock | the board's goldfish RTC as the time verb (29) | complete |
+| M27 — Workspaces | the workspace word per stack slot and the walk's filter — the compositor's four desks | complete |
+| M30 — The skin's ground | the format word and the alpha blits, `win_format` and `win_shape` — the walk's ARGB and the shape service | complete |
+| M34 — The clipboard | `clip_set`/`clip_get` as the gate's own pair, the bytes on `.emo_clip` | complete |
+| M36 — The global shortcut layer | the input service's Alt chords below every app, the stream's `0x5343` event to the panel owner | complete |
+| P0 — The desktop's ground | the display driver's own run and supervisor, the flush timeout, the value-kind leak's counting road, the ten-minute soak (the unkernel roadmap's P0) | complete |
+| M38 — The terminal | the pipe's watch (verb 69) and the spawn's binding copy, plus the compiler's `fork_self` and the watch's one-seat coalescing — the kernel half of the session, ahead of its consumer (the desktop's A38.2 landed in code, its metal pins pending; A38.3 open) | complete |
 
 Per-task checklists live in [`docs/TASKS.md`](docs/TASKS.md).
 

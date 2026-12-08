@@ -89,6 +89,14 @@ const client2_cell = buf + 2128
 // no proof between the kernel's lines and the shell's line.
 const boot_word_cell = 0x87fffff8
 const boot_word_proof = 0x50524F4F46454D4F
+// The dash ride's word (emo-desktop M38's A38.2): the boot word's
+// neighbour below it, because the kernel reads the last word alone and
+// refuses any other value there. Set, the root's shell stage runs the
+// first REAL POSIX program's acceptance; clear, `dash.elf` stays on the
+// volume for the terminal's own session (the EMO_DASH build carries
+// it either way).
+const boot_dash_cell = 0x87fffff0
+const boot_word_dash = 0x44415348454D4F21
 // The screen grant's channel and the carve itself (T8.2): the token on
 // the user cells page — the one crossing every table maps, so the
 // kernel's spawn-side read sees the poke — and the carve's base by its
@@ -3816,6 +3824,13 @@ def boot_proof_asked() Bool {
   return peek64(boot_word_cell) == boot_word_proof
 }
 
+// Whether the boot asks the dash ride (A38.2): the loader's word on
+// the cells page's second-to-last word — the terminal's own session vs
+// `dash-test.sh`'s acceptance
+def boot_dash_asked() Bool {
+  return peek64(boot_dash_cell) == boot_word_dash
+}
+
 // The desktop's own body (emo-desktop A12.1): the wallpaper, the
 // header and the dock up, the slots' names poked — then the loop that
 // never returns. The shell's line is already the foreground — the
@@ -5622,10 +5637,12 @@ if uutils_present() {
   }
 }
 // Since T4.1 the first real POSIX program rides the same stage: when
-// `dash.elf` is on the volume (the EMO_DASH build installs it), the
-// root execs it with the acceptance script as argv[1] — the shell's
-// own features over the T1 gate's fd surface.
-if dash_present() {
+// `dash.elf` is on the volume (the EMO_DASH build installs it) and the
+// loader's dash word asks it, the root execs it with the acceptance
+// script as argv[1] — the shell's own features over the T1 gate's fd
+// surface. Without the word the volume keeps dash for the terminal's
+// session (emo-desktop M38's A38.2), and the desktop is the boot.
+if dash_present() && boot_dash_asked() {
   const dn = put_dash_name(buf + 18000)
   const an = put_script_name(buf + 18064)
   case syscall.execve(buf + 18000, dn, buf + 18064, an, 0, 0) {

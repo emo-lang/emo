@@ -103,10 +103,11 @@ registry() {
   printf '%s' "$reg"
 }
 
-if [ $# -gt 3 ]; then
-  echo "usage: $0 [--fresh] [--hand] [--proof]" >&2
+if [ $# -gt 4 ]; then
+  echo "usage: $0 [--fresh] [--hand] [--proof] [--dash]" >&2
   echo '  --fresh  re-create the disk before booting (a fresh volume loses its files)' >&2
   echo '  --proof  run the proof chain before the desktop (the boot word asks it)' >&2
+  echo '  --dash   run dash'"'"'s acceptance script before the desktop (the second boot word asks it; builds dash)' >&2
   echo '  --hand   skip the auto-ride: with --proof the chain'"'"'s windows are typed by hand' >&2
   exit 2
 fi
@@ -114,9 +115,12 @@ fi
 fresh=no
 hand=no
 proof=no
+dash=no
 # The ride's extras (T4.1, T4.2, T4.5): the DASH, UTILS and TCC builds
 # each put their program on the volume for its own ride. The boot's
-# destination is the desktop (T18.4) whatever they carry.
+# destination is the desktop (T18.4) whatever they carry; a volume's
+# dash is the terminal's session unless --dash asks the acceptance
+# (A38.2).
 : "${EMO_DASH:=0}"
 : "${EMO_UTILS:=0}"
 : "${EMO_TCC:=0}"
@@ -126,9 +130,14 @@ for arg in "$@"; do
     --fresh) fresh=yes ;;
     --hand) hand=yes ;;
     --proof) proof=yes ;;
-    *) echo "usage: $0 [--fresh] [--hand] [--proof]" >&2; exit 2 ;;
+    --dash) dash=yes ;;
+    *) echo "usage: $0 [--fresh] [--hand] [--proof] [--dash]" >&2; exit 2 ;;
   esac
 done
+if [ "$dash" = yes ]; then
+  EMO_DASH=1
+  export EMO_DASH
+fi
 
 # The proof chain is `--proof`'s (T18.4's re-cut): the boot word is the
 # switch — QEMU's generic loader writes the proof tag on the user cells
@@ -140,6 +149,15 @@ done
 proof_loader=''
 if [ "$proof" = yes ]; then
   proof_loader='-device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,data-len=8'
+fi
+
+# The dash ride's word (A38.2): the proof word's neighbour below it on
+# the same page — the kernel reads the last word alone, the user image
+# this one. `--dash` asks the acceptance; a volume that carries dash
+# without the word keeps it for the terminal's session.
+dash_loader=''
+if [ "$dash" = yes ]; then
+  dash_loader='-device loader,addr=0x87fffff0,data=0x44415348454d4f21,data-len=8'
 fi
 
 stale() {
@@ -279,6 +297,7 @@ if [ "$hand" = yes ]; then
     -device virtio-keyboard-device \
     -device virtio-tablet-device \
     $proof_loader \
+    $dash_loader \
     -kernel "$elf"
 fi
 
@@ -315,6 +334,7 @@ qemu-system-riscv64 -machine virt -display cocoa -serial mon:stdio \
   -device virtio-tablet-device \
   -qmp unix:"$qmp_sock",server,nowait \
   $proof_loader \
+  $dash_loader \
   -kernel "$elf" <"$fifo" >"$log" 2>&1 &
 qemu_pid=$!
 # The options come before the file: BSD's tail (macOS's) reads operands
@@ -410,7 +430,7 @@ ride() {
   if [ "$EMO_UTILS" = 1 ]; then
     ride_wait 'utils ok'
   else
-    if [ "$EMO_DASH" = 1 ]; then
+    if [ "$dash" = yes ]; then
       ride_wait 'dash ok'
     else
       ride_wait 'desktop icons' || return 1
@@ -423,7 +443,7 @@ if ride; then
     echo 'EmoOS: the core utilities are up — the selftest is running;' >&2
     echo '  the machine powers off when it ends, Ctrl-A X kills QEMU.' >&2
   else
-    if [ "$EMO_DASH" = 1 ]; then
+    if [ "$dash" = yes ]; then
       echo 'EmoOS: dash is up — the acceptance script is running;' >&2
       echo '  the machine powers off when it ends, Ctrl-A X kills QEMU.' >&2
     else

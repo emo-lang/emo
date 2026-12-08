@@ -55,7 +55,7 @@ tree's and EmoOS's, listed there.
 | M35 — the selection | A35.1 | Shift with the movements extends a selection from the anchored caret, the framebuffer's marked span blends the highlight behind the bytes (`ui.marked_text`, the one property a backend may ignore), and the editor's copy, cut, typing, Backspace/Delete and paste honor or replace it. |
 | M36 — the global shortcut layer | A36.1 | Alt+1..4 parsed by the input service below every app and delivered as the stream's 0x5343 event to the panel owner, whatever window holds the focus; the shell's dispatch switches the desk and repaints the chrome — the layer Alt-Tab and the overview will ride (the kernel half in EmoOS's tracker, T16.1). |
 | M37 — the dark face (planned) | — | The skin's tokens (a Geist-like neutral ramp, the wallpaper's accent tokenized, 8 px spacing, radii 6/10/16, the shadow/opacity/motion recipes over `emo_motion`), Inter Semibold, kerning for the chrome's pairs, the unified window chrome (title bar, controls, the tab strip's base), the dock's and launcher's geometry, the top bar's status area and the cursor family — iterated on the hosted canvas first; zero new verbs. The working list: [`docs/unkernel-plan-list.md`](../../../docs/unkernel-plan-list.md). |
-| M38 — the terminal (planned) | — | A session over the pipes (verbs 55–60) and fork/exec's 0..2 inheritance, the shell as the child; the terminal window's mono cell grid (the emo-terminal evaluation's approach B), tabs, scrollback, selection, copy/paste, cursor blink, the ANSI subset; multiple sessions (the kernel half only if the pipe read-back proves short — the evaluation's Tier C gap). |
+| M38 — the terminal | A38.1–A38.3 | A session over the pipes (verbs 55–60) and fork/exec's 0..2 inheritance, the shell as the child; the terminal window's mono cell grid (the emo-terminal evaluation's approach B), tabs, scrollback, selection, copy/paste, cursor blink, the ANSI subset; multiple sessions (the kernel half only if the pipe read-back proves short — the evaluation's Tier C gap). |
 | M39 — the chrome's behavior (planned) | — | `win_resize` and the resize event, edge snap with the preview and double-click maximize, dock stacks and popovers with context menus, the Control Center's v1 (volume and brightness absent under D15), `sys_stats` and the top bar's meters, the in-window menu primitive (the kernel half in EmoOS's tracker, opened with the phase). |
 | M40 — the system apps (planned) | — | Settings, System Info and About as disk ELFs — providers behind the D14 seam with fixtures — and the Files/Editor reskin with the wallpaper picker over the volume's RLEs. |
 | M41 — the motion budget (planned) | — | The composition re-profiled after alpha and the RLE wallpaper, the optimizations the numbers name (the opaque fast path, the mask/shadow and glyph caches, damage-only repaint, coalescing, direct scanout; an `.S` blitter on the numbers' word), M32's parked pair landed, the minimize genie, the dock's hover and bounce, the toast's slide, the Control Center's spring, Overview (B7) and Alt-Tab (B8). |
@@ -3030,5 +3030,15 @@ its own.
   shim (the language names no def address yet), the ends dup'd onto
   the lows, the exec keeping them, `dash.elf` the session, the watch
   the wake — the kernel's half is standing.
+  - **The code landed 2026-12-08:** the compiler's `fork_self` (the
+    callee-saved context, verb 52, the handoff page's way home) with
+    `syscall.fork` the typed wrapper; the terminal's child session
+    (two pipes, the child's dup onto 0..2, `execve dash.elf`, the
+    parent's watch, the local line and its echo, the exit's last
+    drain); the boot's dash word — `--dash` runs `dash-test.sh`'s
+    acceptance, a dash-carrying volume without the word keeps it for
+    the terminal. The metal ride's pins remain: the default build
+    carries no dash, and the child session's frame and drain lines
+    want the EMO_DASH desktop's first capture.
 - [ ] **A38.3** — The screen's rungs: the caret kernel under the line
   (A33.1's own), scrollback, the ANSI subset, tabs.

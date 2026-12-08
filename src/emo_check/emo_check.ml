@@ -866,6 +866,7 @@ let memory_doors : string list =
     "pid_num";
     "pid_at";
     "sfence";
+    "fork_self";
     "heap_new";
     "heap_load";
     "heap_store";
@@ -2479,6 +2480,20 @@ let raw_mem_bindings =
         depth = 0;
         span = Emo_support.Span.zero;
       } );
+    (* fork_self (emo-desktop M38's A38.2): the machine's fork as the
+       running image's own call — the compiler's helper saves the
+       caller's callee-saved context, hands the saved sp and the resume
+       entry to verb 52, and the child returns through the same helper
+       with a0 = 0. The parent answers the child's pid, a refusal its
+       negative reason. Only an exec'd image may fork (the gate's own
+       check); same admission rule as the rest of raw memory. *)
+    ( "fork_self",
+      {
+        vtype = FuncType ([], Int64);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
   ]
 
 (* The GC heap's object model (docs/gc-heap.md, plan/step-90): one
@@ -2679,7 +2694,7 @@ let raw_mem_builtin = function
   | "peek8" | "poke8" | "peek64" | "poke64" | "peek32" | "poke32"
   | "device_wait" | "device_wake" | "ecall" | "user_spawn" | "user_replace"
   | "gate_reply" | "gate_reply_waiting" | "gate_post" | "pid_num" | "pid_at"
-  | "sfence" ->
+  | "sfence" | "fork_self" ->
       true
   | _ -> false
 
@@ -2687,6 +2702,7 @@ let raw_mem_builtin = function
    memory, `ecall` reaches the machine's gate. *)
 let raw_mem_what = function
   | "ecall" -> "the machine's gate"
+  | "fork_self" -> "the machine's fork"
   | _ -> "raw memory"
 
 (* The admission matrix, one row per machine-owned memory family: a

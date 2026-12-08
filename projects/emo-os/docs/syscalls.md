@@ -112,7 +112,7 @@ undocumented ever acts.
 | 63 | `sig_mask(how, set)` | the blocked word: 0 blocks the set, 1 unblocks it, 2 replaces the mask whole; answers the old mask. The bits are the signal numbers themselves (bit 2 is SIGINT); SIGKILL's bit and the vocabulary's outsiders are dropped (EmoOS plan B, T1.6) |
 | 64 | `sig_return()` | the trampoline's verb: the process slot's saved frame goes back into the caller's own — the one the handler interrupted — and the mask with it; the answer is the shim's special -105, so the frame resumes as it stands, no answer into a0 and no sepc bump. Outside a handler there is nothing to return to: reason 4 (EmoOS plan B, T1.6) |
 | 65 | `sig_pending()` | the caller's pending word, the signals a mask or a running handler still holds back (EmoOS plan B, T1.6) |
-| 69 | `pipe_watch(fd)` | the caller becomes the pipe's one watch (emo-desktop M38): every write that lands bytes in the ring the fd reads posts a ready event the input service answers for the caller's held reads — the parked terminal's wake, the event word `0x5052` ("PR") with the watched fd in the code and the pipe's id in the value. The fd must be a read end (reason 4 otherwise); the latest arming names the pipe; a ring that holds bytes already posts at once; the watch clears when the watched end drops — the close, the exec's high-fd walk and the death's walk through the one binding drop, the death's own purging the unclaimed events |
+| 69 | `pipe_watch(fd)` | the caller becomes the pipe's one watch (emo-desktop M38): a write that lands bytes in the ring the fd reads posts a ready event the input service answers for the caller's held reads — the parked terminal's wake, the event word `0x5052` ("PR") with the watched fd in the code and the pipe's id in the value. One pending event a watched fd (A38.2): the reader drains the whole ring on one event, so a seat already standing stands for the new bytes too. The fd must be a read end (reason 4 otherwise); the latest arming names the pipe; a ring that holds bytes already posts at once; the watch clears when the watched end drops — the close, the exec's high-fd walk and the death's walk through the one binding drop, the death's own purging the unclaimed events |
 
 The fd and path verbs share the filesystem's four request slots; the
 slot's `+88` marker selects the open-file table and the path calls,
@@ -153,9 +153,11 @@ pid above the fd and the pipe's id; a write to a watched pipe pushes a
 seat and kicks the input service the way `input_kick` kicks it — the
 posted word and the device world's wake — and the held reads' judgment
 answers the event beside the exit ring's own, whatever window holds
-the focus. One watch a pipe (the latest arming names it); a full ring
-drops the newcomer, the drain-on-any-event reader missing nothing that
-matters; the death's walk purges the events its watcher never claimed.
+the focus. One watch a pipe (the latest arming names it); one pending
+seat a watched fd (A38.2) — a seat already standing stands for the new
+bytes too, because the reader drains the whole ring on one event — and
+a full ring drops the newcomer; the death's walk purges the events
+its watcher never claimed.
 
 The signals are the gate's own (T1.6): no service sits between, the
 state is the fixed pages' and the trap that carries the verb does the
@@ -634,14 +636,18 @@ so the user image's own allocator charges whichever pass is running:
 | `0x87fff000` | the user image's `emo_program` entry (the process service starts spawned passes here) |
 | `0x87fff008` | the address of the user image's arena cursor (its root slot's word) |
 | `0x87fff010` | the address of its arena end |
+| `0x87fffff0` | the dash word (emo-desktop M38's A38.2) — the loader's second word, the user image's to read: `0x44415348454D4F21` ("DASHEMO!") runs `dash-test.sh`'s acceptance at the root's shell stage, zero leaves the volume's dash to the terminal's own session |
 | `0x87fffff8` | the boot word (T18.4's re-cut) — the machine's loader writes it before the boot, no stub and no shim touches it, and the kernel and the user image each read it at their entry: zero is the plain boot, `0x50524F4F46454D4F` asks the proof chain (the kernel's five readers' proof, then the user image's chain), any other word is the kernel's loud end (`boot word 0x…`, then the poweroff) |
 
 The boot word is the page's last word on purpose: the stub's and the
-shim's cells grow up from the page's base, and the two never meet. The
-loader is QEMU's generic device — `-device loader,addr=0x87fffff8,
+shim's cells grow up from the page's base, and the two never meet; the
+dash word sits right below it, out of the kernel's own read (the
+kernel judges the last word alone, so a dash tag beside it is no
+refusal). The loader is QEMU's generic device — `-device loader,addr=0x87fffff8,
 data=0x50524f4f46454d4f,data-len=8`, `run.sh`'s own line and
-`start.sh --proof`'s; a plain boot carries no device and the word is
-RAM's zero.
+`start.sh --proof`'s; the dash ride adds the second device at
+`0x87fffff0` (`start.sh --dash`); a plain boot carries no device and
+the words are RAM's zero.
 
 The filesystem's pages (T7.2, `.emo_fs`, three pages from
 `0x87005000`) hold the service's pid cell the gate routes by, the
