@@ -1675,6 +1675,36 @@ const wall_file_len = 196608 // the bytes the answer wrote
 const wall_file_ok = 196616 // the header's verdict, 0 or 1
 const wall_name = 196624 // "wallpaper.rle", 13 bytes
 
+// The photo wallpapers' cells (the picker's era), in the same scratch
+// page below the v2 source's area at 262144: the format's word (0 no
+// art, 1 the v1 runs, 2 the v2 photo art — the decode's, the chrome's
+// and the accent's one branch), the v2 verdict cells, the accent the
+// load cached, the choice file's name and read-back, the menu's and
+// the picker's windows, the picker's selection, and the candidates the
+// listing grew (four rows of the catalog's shape).
+const wall_fmt = 196672 // the format's word: 0 none, 1 the v1 art, 2 the v2 art
+const wall2_ok = 196680 // the v2 header's verdict, 0 or 1
+const wall2_len = 196688 // the bytes the v2 answer wrote
+const wall2_colors = 196696 // the v2 palette's count
+const wall2_scale = 196704 // the v2 decode's scale (2)
+const wall2_acc = 196712 // the accent the v2 load cached, -1 none
+const choice_name = 196720 // "wallpaper.choice", 16 bytes
+const choice_buf = 196744 // the choice file's read-back, 24 the name bound
+const wmenu_grant = 196776 // the wallpaper menu's window, 0 shut
+const wmenu_base = 196784
+const wmenu_seat = 196792 // the menu's place, packed x above y
+const wpick_grant = 196800 // the picker's window, 0 shut
+const wpick_base = 196808
+const wpick_sel = 196816 // the chosen cell, -1 none
+const wall_cands = 196824 // the candidates: four rows, 32 bytes each —
+const wall_cands_count = 196952 // the name's bytes then its length
+// The v2 source's area: the candidate's file the picker reads whole,
+// the active art's own bytes the boot and the apply leave — the
+// scratch's free tail from 262144 to the heap's start, 786432 a file's
+// bound.
+const wall2_file = 262144
+const wall2_cap = 786432
+
 // The launcher's and the lock's cells (emo-desktop M28), in the same
 // scratch page: the search face's grant and base, the line's bytes and
 // length, the lock face's two, the blind line's, the account file's
@@ -1840,6 +1870,39 @@ def desk_is_wall(namep Int64, nlen Int64) Bool {
   return peek8(namep) == 119B && peek8(namep + 1) == 97B && peek8(namep + 2) == 108B && peek8(namep + 3) == 108B && peek8(namep + 4) == 112B && peek8(namep + 5) == 97B && peek8(namep + 6) == 112B && peek8(namep + 7) == 101B && peek8(namep + 8) == 114B && peek8(namep + 9) == 46B && peek8(namep + 10) == 114B && peek8(namep + 11) == 108B && peek8(namep + 12) == 101B
 }
 
+// Whether a name ends in `.rle` (the picker's era): the wallpaper
+// files — the machine's own and the photo candidates — are the
+// desktop's hidden ones, the picker's business, not the icons'.
+def desk_is_rle(namep Int64, nlen Int64) Bool {
+  if nlen < 5 {
+    return false
+  }
+  return peek8(namep + nlen - 4) == 46B && peek8(namep + nlen - 3) == 114B && peek8(namep + nlen - 2) == 108B && peek8(namep + nlen - 1) == 101B
+}
+
+// Whether a name is the picker's choice file: the boot's first read,
+// the volume's own verdict — not a document either.
+def desk_is_choice(namep Int64, nlen Int64) Bool {
+  if nlen != 16 {
+    return false
+  }
+  return peek8(namep) == 119B && peek8(namep + 1) == 97B && peek8(namep + 2) == 108B && peek8(namep + 3) == 108B && peek8(namep + 4) == 112B && peek8(namep + 5) == 97B && peek8(namep + 6) == 112B && peek8(namep + 7) == 101B && peek8(namep + 8) == 114B && peek8(namep + 9) == 46B && peek8(namep + 10) == 99B && peek8(namep + 11) == 104B && peek8(namep + 12) == 111B && peek8(namep + 13) == 105B && peek8(namep + 14) == 99B && peek8(namep + 15) == 101B
+}
+
+// Whether the view hides a name whole: the apps' images, the
+// wallpaper's files and the choice file are the machine's own — the
+// icons the volume's papers and folders, the way macOS keeps them
+// apart.
+def desk_is_hidden(namep Int64, nlen Int64) Bool {
+  if desk_is_elf(namep, nlen) {
+    return true
+  }
+  if desk_is_rle(namep, nlen) {
+    return true
+  }
+  return desk_is_choice(namep, nlen)
+}
+
 // One view entry written from a name's bytes; the next index back.
 def desk_view_put(idx Int64, namep Int64, nlen Int64, kind Int64) Int64 {
   const e = buf + desk_view + (idx * 40)
@@ -1909,7 +1972,7 @@ def desk_view_build() Void {
     const nlen = peek8(buf + desk_tmp + pos + 1).to_int64()
     const namep = buf + desk_tmp + pos + 2
     if nlen > 0 {
-      if !desk_is_elf(namep, nlen) && !desk_is_wall(namep, nlen) {
+      if !desk_is_hidden(namep, nlen) {
         count = desk_view_put(count, namep, nlen, kind)
       }
     }
@@ -1963,6 +2026,104 @@ def desk_list_load() Void {
 // hosted canvas paints the same formula), so the golden's digest and
 // the screendump's bytes are one design.
 
+// The photo art's accent cached (the picker's era): the v2 file's
+// palette and body walked once at the load, the most chromatic color
+// the art uses at the ink energy the scaling answers — the package's
+// `wall2_accent` mirrored, the walk the chrome's paints read from the
+// cell instead of repeating. The cache the load's own write, the
+// apply's and the restore's.
+def desk_wall2_accent_cache(colors Int64, count Int64) Void {
+  var best = -1
+  var best_hi = 0
+  var best_sat = 47
+  const pal = buf + wall2_file + 24
+  const body = pal + colors * 4
+  var i = 0
+  while i < count {
+    const color = peek32(pal + peek8(body + i).to_int64() * 4)
+    const r = (color >> 16) & 255
+    const g = (color >> 8) & 255
+    const b = color & 255
+    var hi = r
+    var lo = r
+    if g > hi {
+      hi = g
+    }
+    if g < lo {
+      lo = g
+    }
+    if b > hi {
+      hi = b
+    }
+    if b < lo {
+      lo = b
+    }
+    if hi - lo > best_sat {
+      best_sat = hi - lo
+      best_hi = hi
+      best = color
+    }
+    i = i + 1
+  }
+  var acc = -1
+  if best >= 0 {
+    const r = (best >> 16) & 255
+    const g = (best >> 8) & 255
+    const b = best & 255
+    acc = (((r * 232) / best_hi) << 16) | (((g * 232) / best_hi) << 8) |
+      ((b * 232) / best_hi)
+  }
+  poke64(buf + wall2_acc, acc)
+}
+
+// The photo art's decode (the picker's era): the v2 file's palette and
+// body walked source pixel by source pixel onto the buffer — the
+// palette's color each index names, one fill a scale-by-scale block,
+// the walk the package's `wall2_decode` keeps on the hosted canvas,
+// mirrored here because the call that paints must be the call that
+// stays typed (518,400 blocks a photo's frame, the boot's and the
+// apply's one-off). The ok cell's verdict the flat ground's same rule
+// the v1 art keeps.
+def desk_wall2_decode(base Int64, mw Int64, mh Int64) Void {
+  const colors = peek64(buf + wall2_colors)
+  const scale = peek64(buf + wall2_scale)
+  const pal = buf + wall2_file + 24
+  const body = pal + colors * 4
+  const sw = mw / scale
+  var sy = 0
+  while sy < mh / scale {
+    var sx = 0
+    while sx < sw {
+      const color = peek32(pal + peek8(body + sy * sw + sx).to_int64() * 4)
+      carve_fill(base, mw, sx * scale, sy * scale, scale, scale,
+        color & 16777215)
+      sx = sx + 1
+    }
+    sy = sy + 1
+  }
+}
+
+// The photo art's chrome row (the picker's era): the display row the
+// source row the scale halves to, the row's blocks walked and filled,
+// the scrim over the row — the package's `wall2_material_row`
+// mirrored, the call that paints the call that stays typed.
+def desk_wall2_chrome_row(base Int64, mw Int64, ly Int64, gy Int64,
+                          scrim Int64) Void {
+  const colors = peek64(buf + wall2_colors)
+  const scale = peek64(buf + wall2_scale)
+  const pal = buf + wall2_file + 24
+  const body = pal + colors * 4
+  const sw = mw / scale
+  const srow = gy / scale
+  var sx = 0
+  while sx < sw {
+    const color = peek32(pal + peek8(body + srow * sw + sx).to_int64() * 4)
+    carve_fill(base, mw, sx * scale, ly, scale, 1, color & 16777215)
+    sx = sx + 1
+  }
+  carve_blend(base, mw, 0, ly, mw, 1, scrim)
+}
+
 // The wallpaper's art, whole (emo-desktop M31, A31.1): the volume's
 // RLE file decoded run by run onto the buffer — one fill a run,
 // row-aligned, the walk the package's `wallpaper_decode` keeps on the
@@ -1972,8 +2133,17 @@ def desk_list_load() Void {
 // the golden fixture's now. A boot whose volume carried no file (or
 // one whose header names another mode) leaves the ok cell zero and
 // the walk paints the flat ground — the gradient's deep end, the wall
-// the desktop still stands on while the volume heals.
+// the desktop still stands on while the volume heals. The photo art
+// (the picker's era) the format's word names: the v2 walk the branch
+// takes, the v1 runs the rest.
 def desk_wallpaper_decode(base Int64, mw Int64, mh Int64) Void {
+  if peek64(buf + wall_fmt) == 2 {
+    if peek64(buf + wall2_ok) == 0 {
+      carve_fill(base, mw, 0, 0, mw, mh, emo_desktop.wall_top())
+    } else {
+      desk_wall2_decode(base, mw, mh)
+    }
+  } else {
   if peek64(buf + wall_file_ok) == 0 {
     carve_fill(base, mw, 0, 0, mw, mh, emo_desktop.wall_top())
   } else {
@@ -1993,6 +2163,7 @@ def desk_wallpaper_decode(base Int64, mw Int64, mh Int64) Void {
       }
       at = at + 8
     }
+  }
   }
 }
 
@@ -2054,8 +2225,17 @@ def wall_file_load(mode Int64) Void {
 // whole, the scrim over the row — the package's `material_row`
 // mirrored (D8's sample now the art's own, A31.2), the call that
 // paints the call that stays typed. A boot whose volume carried no
-// art paints the flat ground's row under the scrim.
+// art paints the flat ground's row under the scrim. The photo art
+// (the picker's era) the format's word names: the v2 walk the branch
+// takes, the v1 runs the rest.
 def desk_chrome_row(base Int64, mw Int64, ly Int64, gy Int64, scrim Int64) Void {
+  if peek64(buf + wall_fmt) == 2 {
+    if peek64(buf + wall2_ok) == 0 {
+      carve_fill(base, mw, 0, ly, mw, 1, emo_desktop.wall_top())
+    } else {
+      desk_wall2_chrome_row(base, mw, ly, gy, scrim)
+    }
+  } else {
   if peek64(buf + wall_file_ok) == 0 {
     carve_fill(base, mw, 0, ly, mw, 1, emo_desktop.wall_top())
   } else {
@@ -2079,6 +2259,7 @@ def desk_chrome_row(base Int64, mw Int64, ly Int64, gy Int64, scrim Int64) Void 
     }
   }
   carve_blend(base, mw, 0, ly, mw, 1, scrim)
+  }
 }
 
 // The palette's accent, the shell's own read (emo-desktop M31, A31.2):
@@ -2086,7 +2267,12 @@ def desk_chrome_row(base Int64, mw Int64, ly Int64, gy Int64, scrim Int64) Void 
 // energy the scaling answers, the package's `palette_accent` mirrored,
 // the same floor and the same 232 the channels climb to. No file, no
 // chroma past the floor: -1, the constants the wear falls back to.
+// The photo art (the picker's era) the load cached — the cell the
+// walk's answer, the chrome's paints the read.
 def desk_palette_accent() Int64 {
+  if peek64(buf + wall_fmt) == 2 {
+    return peek64(buf + wall2_acc)
+  }
   var best = -1
   var best_hi = 0
   var best_sat = 47
@@ -3648,59 +3834,647 @@ def lock_byte(f ui_fb.raster.Strike, b Int64) Void {
   }
 }
 
-// A byte the era's face takes (EmoOS T18.4-followup's keyboard half):
-// the serial's bytes and the keyboard's translated ones ride the one
-// door — the open panel's line first (the launcher's or the lock's),
-// the shell's line only when neither holds the machine's ear. `exec`
-// is the launcher's own dispatch, the rest the shell's.
-def desk_byte(f ui_fb.raster.Strike, b Int64, mw Int64, mh Int64,
-              labels Array[String]) Void {
-  if peek64(buf + launch_grant) != 0 {
-    launch_byte(f, b, mw, mh, labels)
-  } else {
-    if peek64(buf + lock_grant) != 0 {
-      lock_byte(f, b)
-    } else {
-      const n = shell.feed(b)
-      if n >= 0 {
-        const s = shell.skip_spaces(0, n)
-        const e = shell.word_end(s, n)
-        if shell.exec_p(s, e - s) {
-          desk_exec_cmd(f, e, n, labels)
-        } else {
-          if shell.passwd_p(s, e - s) {
-            desk_passwd_cmd(e, n)
-            // the volume changed under the command: the account
-            // file is the listing's new doc, the view's own news
-            desk_icons_refresh(f)
-          } else {
-            if shell.lock_p(s, e - s) {
-              desk_lock_cmd(f, mw, mh)
-            } else {
-              if shell.desktop_p(s, e - s) {
-                shell.desk_up()
-              } else {
-                if shell.counter_p(s, e - s) {
-                  // the machine's one program is the pre-era REPL's road
-                  // — the era's line's spawn parks this loop at the wait
-                  // while the console pass owns the machine's ear, the
-                  // desktop's pointer and chrome dead until a serial 'q'
-                  // (the metal ride's freeze, 2026-12-08) — the strict
-                  // refusal keeps the desktop's loop alive
-                  shell.counter_refused()
-                } else {
-                  shell.execute(n)
-                  // the volume may have changed under the command (the
-                  // write, the rm): the fold's comparison is the
-                  // refresh's whole cost when it did not (emo-desktop
-                  // A13)
-                  desk_icons_refresh(f)
-                }
+// ---- the wallpaper's choice (the picker's era) ----
+//
+// The photo wallpapers the volume carries and the two faces the
+// desktop raises over them: the boot's load reads the choice file
+// first — the picker's verdict, the name the OK wrote — and the
+// candidate it names, the machine's own RLE art the fall-through; the
+// right press raises the menu at the press's own place, the item the
+// picker's door; the picker reads each candidate's file whole into
+// the v2 area, paints the thumbnails off it, restores the active
+// art's bytes, and the OK applies the choice — the decode, the chrome
+// and the accent the one wall2_load's work, the choice file the
+// boot's own memory.
+
+// The choice file's name, sixteen bytes, poked at the read.
+def put_choice_name(a Int64) Int64 {
+  poke8(a, 119B)      // w
+  poke8(a + 1, 97B)   // a
+  poke8(a + 2, 108B)  // l
+  poke8(a + 3, 108B)  // l
+  poke8(a + 4, 112B)  // p
+  poke8(a + 5, 97B)   // a
+  poke8(a + 6, 112B)  // p
+  poke8(a + 7, 101B)  // e
+  poke8(a + 8, 114B)  // r
+  poke8(a + 9, 46B)   // .
+  poke8(a + 10, 99B)  // c
+  poke8(a + 11, 104B) // h
+  poke8(a + 12, 111B) // o
+  poke8(a + 13, 105B) // i
+  poke8(a + 14, 99B)  // c
+  poke8(a + 15, 101B) // e
+  return 16
+}
+
+// The photo art's read (the v1 art's boot read mirrored): the
+// candidate's whole EMOWALL2 into the shell's scratch at 262144, the
+// header checked before the ok cell turns — the magic's word, the
+// caller's own mode packed above the size's floor, the scale's two,
+// the palette's count inside 256, the size the format's own. The
+// verdict's cells the load writes, the accent the walk caches, the
+// format's word the caller's (the boot's two, the apply's, the
+// restore's). A read refused, a size past the scratch, a foreign
+// magic, a foreign mode, a scale other than two: all one refusal,
+// the caller's own art kept.
+def wall2_load(namep Int64, nlen Int64, mode Int64) Bool {
+  poke64(buf + wall2_ok, 0)
+  poke64(buf + wall2_len, -1)
+  case syscall.file_read(namep, nlen, buf + wall2_file, wall2_cap) {
+    (R.error, _) then { return false }
+    (R.ok, size) then {
+      if size >= 32 && size <= wall2_cap {
+        if peek64(buf + wall2_file) == emo_desktop.wall2_magic() {
+          const mw = mode >> 32
+          const mh = mode & 4294967295
+          const wh = peek64(buf + wall2_file + 8)
+          if (wh & 4294967295) == mw && (wh >> 32) == mh {
+            const meta = peek64(buf + wall2_file + 16)
+            const scale = emo_desktop.wall2_scale(meta)
+            const colors = emo_desktop.wall2_colors(meta)
+            if scale == 2 && colors >= 1 && colors <= 256 {
+              if size == emo_desktop.wall2_size(mw, mh, scale, colors) {
+                poke64(buf + wall2_len, size)
+                poke64(buf + wall2_colors, colors)
+                poke64(buf + wall2_scale, scale)
+                poke64(buf + wall2_ok, 1)
+                desk_wall2_accent_cache(colors, (mw / scale) * (mh / scale))
+                return true
               }
             }
           }
         }
-        shell.prompt()
+      }
+    }
+  }
+  return false
+}
+
+// The choice file's read: the bytes the OK wrote, the name's length
+// back, 0 none. A file no volume holds, a size past the name bound —
+// no choice.
+def wall_choice_len() Int64 {
+  const n = put_choice_name(buf + choice_name)
+  case syscall.file_read(buf + choice_name, n, buf + choice_buf, 24) {
+    (R.error, _) then { return 0 }
+    (R.ok, size) then {
+      if size >= 1 && size <= 24 {
+        return size
+      }
+    }
+  }
+  return 0
+}
+
+// The art's boot load (the picker's era): the choice file first — the
+// name's bytes the candidate's own, the v2 load's verdict the
+// format's word — and the machine's own RLE the fall-through, the v1
+// cells the way the first boot's load kept. The caller's mode the
+// header's check.
+def wall_art_load(mode Int64) Void {
+  const clen = wall_choice_len()
+  var loaded = false
+  if clen > 0 {
+    if wall2_load(buf + choice_buf, clen, mode) {
+      poke64(buf + wall_fmt, 2)
+      loaded = true
+    }
+  }
+  if !loaded {
+    wall_file_load(mode)
+    if peek64(buf + wall_file_ok) != 0 {
+      poke64(buf + wall_fmt, 1)
+    } else {
+      poke64(buf + wall_fmt, 0)
+    }
+  }
+}
+
+// The active photo art's bytes back (the picker's era): the choice
+// file's name the boot's own read, the v2 load's cells and accent —
+// the open sequence's reads borrowed the source area and the reads
+// gave it back. A v1 art needs nothing: its runs live at 131072, the
+// reads never touched them. A read that fails now leaves the ok cell
+// zero — the flat ground the volume's own loss keeps.
+def wall_art_restore(mode Int64) Void {
+  if peek64(buf + wall_fmt) == 2 {
+    const clen = wall_choice_len()
+    if clen > 0 {
+      if wall2_load(buf + choice_buf, clen, mode) {
+        poke64(buf + wall_fmt, 2)
+      } else {
+        poke64(buf + wall2_ok, 0)
+      }
+    } else {
+      poke64(buf + wall2_ok, 0)
+    }
+  }
+}
+
+// The candidates built off the listing's bytes: every name the .rle
+// suffix answers and the machine's own file is not, the row the
+// name's bytes then its length (the catalog's shape), four the
+// panel's bound.
+def desk_wall_cands_build() Void {
+  var count = 0
+  const flen = peek64(buf + desk_list_len)
+  var pos = 0
+  while pos < flen && count < emo_desktop.wpick_count_max() {
+    var n = pos
+    while n < flen && peek8(buf + desk_list + n) != 10B {
+      n = n + 1
+    }
+    const nlen = n - pos
+    const namep = buf + desk_list + pos
+    if nlen > 0 && desk_is_rle(namep, nlen) && !desk_is_wall(namep, nlen) {
+      const e = buf + wall_cands + (count * 32)
+      var i = 0
+      while i < nlen {
+        poke8(e + i, peek8(namep + i))
+        i = i + 1
+      }
+      poke64(e + 24, nlen)
+      count = count + 1
+    }
+    pos = n + 1
+  }
+  poke64(buf + wall_cands_count, count)
+}
+
+// The picker's wire lines (the launcher's `desk_up_line` shape): the
+// state changes said on the wire, the names the candidates' own.
+def wall_line_name(pos Int64, namep Int64, nlen Int64) Int64 {
+  var i = 0
+  while i < nlen {
+    poke8(buf + pos + i, peek8(namep + i))
+    i = i + 1
+  }
+  return pos + nlen
+}
+
+def wmenu_line(px Int64, py Int64) Void {
+  var p = byte_at(0, 119) // w
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 32)
+  p = byte_at(p, 109) // m
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 110) // n
+  p = byte_at(p, 117) // u
+  p = byte_at(p, 32)
+  p = num_at(px, p)
+  p = byte_at(p, 32)
+  p = num_at(py, p)
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def wpick_line(count Int64) Void {
+  var p = byte_at(0, 119) // w
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 32)
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 105) // i
+  p = byte_at(p, 99) // c
+  p = byte_at(p, 107) // k
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 32)
+  p = num_at(count, p)
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def wpick_line_select(i Int64) Void {
+  var p = byte_at(0, 119) // w
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 32)
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 99) // c
+  p = byte_at(p, 116) // t
+  p = byte_at(p, 32)
+  p = num_at(i, p)
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def wpick_line_set(namep Int64, nlen Int64) Void {
+  var p = byte_at(0, 119) // w
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 32)
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 116) // t
+  p = byte_at(p, 32)
+  p = wall_line_name(p, namep, nlen)
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def wpick_line_refused(namep Int64, nlen Int64) Void {
+  var p = byte_at(0, 119) // w
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 32)
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 102) // f
+  p = byte_at(p, 117) // u
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 100) // d
+  p = byte_at(p, 32)
+  p = wall_line_name(p, namep, nlen)
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def wmenu_line_shut() Void {
+  var p = byte_at(0, 119) // w
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 32)
+  p = byte_at(p, 109) // m
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 110) // n
+  p = byte_at(p, 117) // u
+  p = byte_at(p, 32)
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 104) // h
+  p = byte_at(p, 117) // u
+  p = byte_at(p, 116) // t
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def wpick_line_shut() Void {
+  var p = byte_at(0, 119) // w
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 32)
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 105) // i
+  p = byte_at(p, 99) // c
+  p = byte_at(p, 107) // k
+  p = byte_at(p, 101) // r
+  p = byte_at(p, 32)
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 104) // h
+  p = byte_at(p, 117) // u
+  p = byte_at(p, 116) // t
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+// The menu's open (the right press's door): the window at the press's
+// own place, clamped inside the desktop's own area, the paint the
+// package's and the present the calendar's shape. A picker already
+// open the open refuses (the popover's rule: one of the two faces at
+// a time), the menu re-raised at the new place the reopen's way —
+// closed, then opened.
+def wmenu_open(f ui_fb.raster.Strike, px Int64, py Int64, mw Int64,
+               mh Int64) Void {
+  if peek64(buf + wpick_grant) == 0 {
+    if peek64(buf + wmenu_grant) != 0 {
+      notify_close(buf + wmenu_grant, buf + wmenu_base)
+    }
+    const w = emo_desktop.wmenu_w(f)
+    const h = emo_desktop.wmenu_h()
+    var x = px + 4
+    if x + w > mw {
+      x = mw - w
+    }
+    if x < 0 {
+      x = 0
+    }
+    var y = py + 4
+    if y + h > mh - emo_desktop.strip_height() {
+      y = mh - emo_desktop.strip_height() - h
+    }
+    if y < emo_desktop.header_height() {
+      y = emo_desktop.header_height()
+    }
+    if notify_open(buf + wmenu_grant, buf + wmenu_base, w, h, x, y) {
+      poke64(buf + wmenu_seat, (x << 32) | y)
+      emo_desktop.paint_wmenu(Carve.new(base: peek64(buf + wmenu_base),
+        width: w, height: h), f, 0, 0)
+      notify_present(peek64(buf + wmenu_grant), peek64(buf + wmenu_base),
+        w, h)
+      wmenu_line(px, py)
+    }
+  }
+}
+
+def wmenu_close() Void {
+  if peek64(buf + wmenu_grant) != 0 {
+    notify_close(buf + wmenu_grant, buf + wmenu_base)
+    wmenu_line_shut()
+  }
+}
+
+// One thumbnail's read: the candidate's file whole into the v2 area,
+// the header's words the cells' verdict — the size the read's answer,
+// the magic's word, the scale's two, the palette's count inside 256,
+// the size the format's own. The mode's word the display's own: the
+// picker's thumbnails serve no other. A refusal or a bad header
+// leaves the len cell negative, the paper the cell keeps.
+def wpick_read(namep Int64, nlen Int64, mode Int64) Void {
+  poke64(buf + wall2_ok, 0)
+  poke64(buf + wall2_len, -1)
+  case syscall.file_read(namep, nlen, buf + wall2_file, wall2_cap) {
+    (R.error, _) then {}
+    (R.ok, size) then {
+      if size >= 32 && size <= wall2_cap {
+        if peek64(buf + wall2_file) == emo_desktop.wall2_magic() {
+          const mw = mode >> 32
+          const mh = mode & 4294967295
+          const wh = peek64(buf + wall2_file + 8)
+          if (wh & 4294967295) == mw && (wh >> 32) == mh {
+            const meta = peek64(buf + wall2_file + 16)
+            const scale = emo_desktop.wall2_scale(meta)
+            const colors = emo_desktop.wall2_colors(meta)
+            if scale == 2 && colors >= 1 && colors <= 256 {
+              if size == emo_desktop.wall2_size(mw, mh, scale, colors) {
+                poke64(buf + wall2_len, size)
+                poke64(buf + wall2_colors, colors)
+                poke64(buf + wall2_scale, scale)
+                poke64(buf + wall2_ok, 1)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// One thumbnail's pixels (the picker's era): the candidate's source
+// sampled every third pixel across and down into the panel's cell —
+// the package's `wall2_thumb` mirrored, the call that paints the call
+// that stays typed (57,600 blocks a cell, the open's and the
+// selection's one-off). A bad header the read left: the paper the
+// cell keeps, the panel's own slate.
+def wpick_thumb_paint(base Int64, i Int64, count Int64, mode Int64) Void {
+  const scale = peek64(buf + wall2_scale)
+  const colors = peek64(buf + wall2_colors)
+  if peek64(buf + wall2_ok) != 0 && scale == 2 && colors >= 1 &&
+     colors <= 256 {
+    const mw = mode >> 32
+    const mh = mode & 4294967295
+    const rect = emo_desktop.wpick_thumb_rect(i, count)
+    const x = rect >> 32
+    const y = rect & 4294967295
+    const tw = emo_desktop.wpick_thumb_w()
+    const th = emo_desktop.wpick_thumb_h()
+    const pw = emo_desktop.wpick_w(count)
+    const pal = buf + wall2_file + 24
+    const body = pal + colors * 4
+    const sw = mw / scale
+    const sh = mh / scale
+    const stepx = sw / tw
+    const stepy = sh / th
+    var ty = 0
+    while ty < th {
+      var tx = 0
+      while tx < tw {
+        const color = peek32(pal + peek8(body + (ty * stepy) * sw +
+          tx * stepx).to_int64() * 4)
+        carve_fill(base, pw, x + tx, y + ty, 1, 1, color & 16777215)
+        tx = tx + 1
+      }
+      ty = ty + 1
+    }
+  }
+}
+
+// The picker's paint whole: the slab (the package's, the Carve the
+// panel's own surface), then the chosen cell's ring, then the
+// candidates' pixels — each cell's file read whole and sampled in
+// turn, the one source area the reads share (a cell's bytes the next
+// read's), the active art's bytes the sequence's last read gives
+// back. The repaint the open's and the selection's changes' alike:
+// the slab's papers wipe the cells, so the pixels ride every paint.
+def desk_wpick_paint(f ui_fb.raster.Strike, mode Int64) Void {
+  const count = peek64(buf + wall_cands_count)
+  const w = emo_desktop.wpick_w(count)
+  const h = emo_desktop.wpick_h()
+  const base = peek64(buf + wpick_base)
+  const sel = peek64(buf + wpick_sel)
+  emo_desktop.wpick_paint_slab(Carve.new(base: base, width: w, height: h),
+    f, count, sel)
+  if sel >= 0 {
+    emo_desktop.wpick_paint_ring(Carve.new(base: base, width: w, height: h),
+      sel, count)
+  }
+  var i = 0
+  while i < count {
+    const e = buf + wall_cands + (i * 32)
+    wpick_read(e, peek64(e + 24), mode)
+    wpick_thumb_paint(base, i, count, mode)
+    i = i + 1
+  }
+  wall_art_restore(mode)
+}
+
+// The picker's open (the menu item's door): the candidates the
+// listing grew, the paint's own reads sampling each, the panel
+// presented. The selection starts none; the OK dim until a cell is
+// chosen.
+def wpick_open(f ui_fb.raster.Strike, mw Int64, mh Int64) Void {
+  wmenu_close()
+  if peek64(buf + wpick_grant) == 0 {
+    desk_wall_cands_build()
+    const count = peek64(buf + wall_cands_count)
+    if count > 0 {
+      poke64(buf + wpick_sel, -1)
+      const w = emo_desktop.wpick_w(count)
+      const h = emo_desktop.wpick_h()
+      const mode = (mw << 32) | mh
+      if notify_open(buf + wpick_grant, buf + wpick_base, w, h,
+        emo_desktop.wpick_x(mw, count), emo_desktop.wpick_y(mh)) {
+        desk_wpick_paint(f, mode)
+        notify_present(peek64(buf + wpick_grant), peek64(buf + wpick_base),
+          w, h)
+        wpick_line(count)
+      }
+    } else {
+      wpick_line(0)
+    }
+  }
+}
+
+def wpick_close() Void {
+  if peek64(buf + wpick_grant) != 0 {
+    notify_close(buf + wpick_grant, buf + wpick_base)
+    poke64(buf + wpick_sel, -1)
+    wpick_line_shut()
+  }
+}
+
+// The picker's apply (the OK's press): the chosen candidate the
+// machine's art — the load's verdict the format's word, the wallpaper
+// and the chrome repainted under it, the listing's view refreshed
+// (the choice file the volume's new hidden one), the choice the
+// volume's own file the boot's first read. The write before the
+// paints: a refusal the session's art keeps, the mark the loudness
+// the write's. A load refused the active art restored (the failed
+// read's clobber the choice's own bytes back) and the refusal's line.
+def wpick_apply(f ui_fb.raster.Strike, mw Int64, mh Int64) Void {
+  const sel = peek64(buf + wpick_sel)
+  if sel >= 0 {
+    const e = buf + wall_cands + (sel * 32)
+    const nlen = peek64(e + 24)
+    const mode = (mw << 32) | mh
+    if wall2_load(e, nlen, mode) {
+      poke64(buf + wall_fmt, 2)
+      case syscall.file_write(buf + choice_name, 16, e, nlen) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      desk_wall_repaint(f)
+      desk_chrome(f)
+      desk_icons_refresh(f)
+      wpick_line_set(e, nlen)
+    } else {
+      const prev = peek64(buf + wall_fmt)
+      if prev == 2 {
+        wall_art_restore(mode)
+        if peek64(buf + wall2_ok) != 0 {
+          desk_wall_repaint(f)
+          desk_chrome(f)
+        }
+      }
+      wpick_line_refused(e, nlen)
+    }
+    wpick_close()
+  }
+}
+
+// A byte the picker takes (the era's keyboard half): Esc the close,
+// Enter the apply — a selection's existence the apply's own guard.
+def wpick_byte(f ui_fb.raster.Strike, b Int64, mw Int64, mh Int64) Void {
+  if b == 27 {
+    wpick_close()
+  } else {
+    if b == 10 {
+      wpick_apply(f, mw, mh)
+    }
+  }
+}
+
+// A byte the era's face takes (EmoOS T18.4-followup's keyboard half):
+// the serial's bytes and the keyboard's translated ones ride the one
+// door — the open panel's line first (the picker's or the launcher's
+// or the lock's), the shell's line only when none holds the machine's
+// ear. `exec` is the launcher's own dispatch, the rest the shell's.
+def desk_byte(f ui_fb.raster.Strike, b Int64, mw Int64, mh Int64,
+              labels Array[String]) Void {
+  if peek64(buf + wpick_grant) != 0 {
+    wpick_byte(f, b, mw, mh)
+  } else {
+    if peek64(buf + wmenu_grant) != 0 {
+      if b == 27 {
+        wmenu_close()
+      }
+    } else {
+      if peek64(buf + launch_grant) != 0 {
+        launch_byte(f, b, mw, mh, labels)
+      } else {
+        if peek64(buf + lock_grant) != 0 {
+          lock_byte(f, b)
+        } else {
+          const n = shell.feed(b)
+          if n >= 0 {
+            const s = shell.skip_spaces(0, n)
+            const e = shell.word_end(s, n)
+            if shell.exec_p(s, e - s) {
+              desk_exec_cmd(f, e, n, labels)
+            } else {
+              if shell.passwd_p(s, e - s) {
+                desk_passwd_cmd(e, n)
+                // the volume changed under the command: the account
+                // file is the listing's new doc, the view's own news
+                desk_icons_refresh(f)
+              } else {
+                if shell.lock_p(s, e - s) {
+                  desk_lock_cmd(f, mw, mh)
+                } else {
+                  if shell.desktop_p(s, e - s) {
+                    shell.desk_up()
+                  } else {
+                    if shell.counter_p(s, e - s) {
+                      // the machine's one program is the pre-era REPL's
+                      // road — the era's line's spawn parks this loop at
+                      // the wait while the console pass owns the
+                      // machine's ear, the desktop's pointer and chrome
+                      // dead until a serial 'q' (the metal ride's
+                      // freeze, 2026-12-08) — the strict refusal keeps
+                      // the desktop's loop alive
+                      shell.counter_refused()
+                    } else {
+                      shell.execute(n)
+                      // the volume may have changed under the command
+                      // (the write, the rm): the fold's comparison is
+                      // the refresh's whole cost when it did not
+                      // (emo-desktop A13)
+                      desk_icons_refresh(f)
+                    }
+                  }
+                }
+              }
+            }
+            shell.prompt()
+          }
+        }
       }
     }
   }
@@ -3941,8 +4715,10 @@ def desktop() Void {
   // The art's boot read (emo-desktop M31, A31.1): the mode's own
   // verdict before the first paint — the wallpaper the volume's file
   // decodes, or the flat ground when the volume carries none. (The
-  // desk pass wanted the file first; the guard kept the one read.)
-  wall_file_load(mode)
+  // desk pass wanted the file first; the guard kept the one read.) The
+  // picker's era the choice file first: the candidate the OK wrote the
+  // v2 load's art, the machine's own RLE the fall-through.
+  wall_art_load(mode)
   desk_wall_repaint(f)
   desk_icons_line()
   // The launcher's catalog (emo-desktop M28): the volume's apps walked
@@ -4181,11 +4957,53 @@ def desktop() Void {
     // wallpaper the selection's clear (emo-desktop A13).
     if t == 1 && ev_code(ev) == 272 {
       if ev_value(ev) == 1 {
-        // The launcher's panel and the lock's face first (emo-desktop
+        // The picker's dialog and the wallpaper's menu first (the
+        // picker's era): the open faces own every press — the picker a
+        // thumbnail's selection, the OK's apply or the close, the menu
+        // the item's door or the close (the popover's rule) — the
+        // windows' world and the launcher's chain the rest's.
+        const tile = emo_desktop.press(px, py, mw, mh, 4)
+        if peek64(buf + wpick_grant) != 0 {
+          const count = peek64(buf + wall_cands_count)
+          const pw = emo_desktop.wpick_w(count)
+          const ph = emo_desktop.wpick_h()
+          const wx = emo_desktop.wpick_x(mw, count)
+          const wy = emo_desktop.wpick_y(mh)
+          if px >= wx && px < wx + pw && py >= wy && py < wy + ph {
+            const lx = px - wx
+            const ly = py - wy
+            const th = emo_desktop.wpick_thumb_hit(count, lx, ly)
+            if th >= 0 {
+              if peek64(buf + wpick_sel) != th {
+                poke64(buf + wpick_sel, th)
+                wpick_line_select(th)
+                desk_wpick_paint(f, (mw << 32) | mh)
+                notify_present(peek64(buf + wpick_grant),
+                  peek64(buf + wpick_base), pw, ph)
+              }
+            } else {
+              if emo_desktop.wpick_ok_hit(f, count, lx, ly) {
+                wpick_apply(f, mw, mh)
+              }
+            }
+          } else {
+            wpick_close()
+          }
+        } else {
+          if peek64(buf + wmenu_grant) != 0 {
+            const mx = peek64(buf + wmenu_seat) >> 32
+            const my = peek64(buf + wmenu_seat) & 4294967295
+            if emo_desktop.wmenu_hit(f, mx, my, px, py) >= 0 {
+              notify_close(buf + wmenu_grant, buf + wmenu_base)
+              wpick_open(f, mw, mh)
+            } else {
+              wmenu_close()
+            }
+          } else {
+        // The launcher's panel and the lock's face next (emo-desktop
         // M28): a toplevel over the windows owns every press — the
         // open panel a row's launch or the close (the popover's rule),
         // the locked session the raise's own, the face keeping itself.
-        const tile = emo_desktop.press(px, py, mw, mh, 4)
         if peek64(buf + launch_grant) != 0 {
           const row = emo_desktop.launch_hit(mw, mh, px, py,
             launch_survivors())
@@ -4283,6 +5101,27 @@ def desktop() Void {
           }
         }
       }
+        }
+          }
+        }
+      }
+    }
+    // The tablet's right button (BTN_RIGHT, 273): the desktop's own
+    // ground the wallpaper menu's press — the bare desktop's predicate
+    // the left press keeps, the menu at the press's place. A press
+    // with the menu open folds it (the popover's rule); the lock's
+    // session keeps its silence.
+    if t == 1 && ev_code(ev) == 273 {
+      if ev_value(ev) == 1 {
+        if peek64(buf + lock_grant) == 0 {
+          if peek64(buf + wmenu_grant) != 0 {
+            wmenu_close()
+          } else {
+            const tile = emo_desktop.press(px, py, mw, mh, 4)
+            if tile == -1 && py >= emo_desktop.header_height() {
+              wmenu_open(f, px, py, mw, mh)
+            }
+          }
         }
       }
     }
@@ -4903,8 +5742,9 @@ if peek64(desk_cell) != 0 {
   const mh = out_h(mode)
   // The chrome's material wants the art (emo-desktop M31, A31.2): the
   // file's one read before the strip's first paint — the load's guard
-  // no-ops when the desktop's boot already ran it.
-  wall_file_load(mode)
+  // no-ops when the desktop's boot already ran it. The picker's era
+  // the choice file first (the v2 art the load's verdict).
+  wall_art_load(mode)
   const max_x = out_w(range)
   const max_y = out_h(range)
   desk_range_line(max_x, max_y)

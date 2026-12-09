@@ -449,6 +449,52 @@ def main() {
   const lock = ui_fb_canvas.canvas(480, 270)
   emo_desktop.paint_lock(lock, f)
   println("lock ${ui_fb_frame.digest(lock)}")
+  // The photo wallpapers' format (the picker's era): the v2 art's
+  // fixture decoded onto a canvas twice the source's span — the
+  // palette's colors each index names, one fill a 2x2 block — the
+  // chrome's material row replayed beside it at a narrower canvas, the
+  // accent's walk and the thumbnail's sampling pinned with them. The
+  // wframe lines are the picker's own: the dock's ten frames the
+  // machine's smoke reads, the picker's the file's.
+  const wpal = wall_rle.wall2_palette()
+  const wsrc = wall_rle.wall2_src()
+  const dwp = ui_fb_canvas.canvas(16, 12)
+  emo_desktop.wall2_decode(dwp, 16, 12, 2, wpal, wsrc)
+  println("wframe ${ui_fb_frame.digest(dwp)}")
+  const rwp = ui_fb_canvas.canvas(10, 1)
+  emo_desktop.wall2_material_row(rwp, 0, 4, (16 << 32) | 10, 2, 0, wpal,
+    wsrc)
+  println("wrow ${ui_fb_frame.digest(rwp)}")
+  println("wacc ${emo_desktop.wall2_accent(wpal, wsrc)}")
+  const twp = ui_fb_canvas.canvas(4, 3)
+  emo_desktop.wall2_thumb(twp, 0, 0, 4, 3, wpal, wsrc, (8 << 32) | 6)
+  println("wthumb ${ui_fb_frame.digest(twp)}")
+  // The wallpaper's faces (the picker's era): the right press's menu
+  // at its own size, the picker's slab with no selection and with the
+  // first cell chosen (the ring's border the pixels' inside leaves),
+  // the geometry's pins and the hit tests' verdicts beside.
+  const mww = emo_desktop.wmenu_w(f)
+  const mhh = emo_desktop.wmenu_h()
+  const mwp = ui_fb_canvas.canvas(mww, mhh)
+  emo_desktop.paint_wmenu(mwp, f, 0, 0)
+  println("wmenu ${ui_fb_frame.digest(mwp)}")
+  println("wmenu ${mww} ${mhh}")
+  println("whit ${emo_desktop.wmenu_hit(f, 100, 100, 102, 104)}")
+  println("whit ${emo_desktop.wmenu_hit(f, 100, 100, 300, 300)}")
+  const pww = emo_desktop.wpick_w(2)
+  const phh = emo_desktop.wpick_h()
+  println("wgeom ${pww} ${phh} ${emo_desktop.wpick_x(1920, 2)} ${emo_desktop.wpick_y(1080)}")
+  const p1w = ui_fb_canvas.canvas(pww, phh)
+  emo_desktop.wpick_paint_slab(p1w, f, 2, -1)
+  println("wpick ${ui_fb_frame.digest(p1w)}")
+  const p2w = ui_fb_canvas.canvas(pww, phh)
+  emo_desktop.wpick_paint_slab(p2w, f, 2, 0)
+  emo_desktop.wpick_paint_ring(p2w, 0, 2)
+  println("wpick ${ui_fb_frame.digest(p2w)}")
+  println("whit ${emo_desktop.wpick_thumb_hit(2, 20, 60)}")
+  println("whit ${emo_desktop.wpick_thumb_hit(2, 350, 60)}")
+  println("whit ${emo_desktop.wpick_thumb_hit(2, 20, 250)}")
+  println("whit ${emo_desktop.wpick_ok_hit(f, 2, 630, 245)}")
 }
 
 main()

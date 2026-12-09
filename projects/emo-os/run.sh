@@ -225,7 +225,7 @@ fi
 # the first left and mounts it. A dirty image from an earlier run
 # changes nothing.
 img='.blk.img'
-dd if=/dev/zero of="$img" bs=4194304 count=1 status=none
+dd if=/dev/zero of="$img" bs=8388608 count=1 status=none
 
 # One boot: the named CPU config, the serial input on a named pipe
 # written only after the kernel is ready — the tick proof's checksum is
@@ -2755,8 +2755,9 @@ PYLOCK
     prev=$pos
   done
   # The disk ELFs' install lines (emo-desktop A11.1): the four images,
-  # the C door's first program (EmoOS plan B, M0) and the wallpaper's
-  # art (emo-desktop M31, A31.1) named on the wire
+  # the C door's first program (EmoOS plan B, M0), the wallpaper's
+  # art (emo-desktop M31, A31.1) and the photo wallpapers' EMOWALL2
+  # files (the picker's candidates) named on the wire
   # between the console deliveries and the restart's mount —
   # `installed <name> <size>` on the boot that formats (the machine
   # writes its own apps onto the blank volume), `kept <name>
@@ -2766,7 +2767,7 @@ PYLOCK
   local rstart rpos m2pos appname
   rstart=$(grep -aboF -- '4:101' "$log" | head -1 | cut -d: -f1)
   m2pos=$(grep -aboF -- "$mount2" "$log" | head -1 | cut -d: -f1)
-  for appname in counter.elf files.elf editor.elf spin.elf chello.elf wallpaper.rle; do
+  for appname in counter.elf files.elf editor.elf spin.elf chello.elf wallpaper.rle beijing.rle dark-road.rle; do
     rpos=$(grep -aboE -- "^$inst $appname [0-9]+$" "$log" | cut -d: -f1 | awk -v p="$rstart" '$1 > p { print; exit }' || true)
     if [ -z "$rpos" ]; then
       echo "run.sh: the install never said '$inst $appname <size>' after byte $rstart" >&2
@@ -2979,8 +2980,8 @@ PYLOCK
   # (emo-desktop M31, A31.1, the install train's own order) — the ls's
   # own order, whole lines
   for f in files.elf editor.elf spin.elf chello.elf wallpaper.rle \
-    boot.txt hello.txt; do
-    if ! grep -A7 '^counter.elf$' "$log" | grep -q "^$f\$"; then
+    beijing.rle dark-road.rle boot.txt hello.txt; do
+    if ! grep -A12 '^counter.elf$' "$log" | grep -q "^$f\$"; then
       echo "run.sh: the shell's list never named $f beside counter.elf" >&2
       exit 1
     fi
@@ -3037,13 +3038,14 @@ PYLOCK
 # The SBI fallback drives the tick when the CPU has no Sstc to delegate.
 # The first boot meets the blank disk: the filesystem formats it, the
 # machine installs its apps, and its restarted instance counts the
-# seven files (the five images, the wallpaper's art and the boot file).
-boot 'rv64,sstc=false' legacy '.qemu.log' 'fs gen 1 files 0' 'fs gen 2 files 7' 1 installed
+# nine files (the six images, the wallpaper's art, the two photo
+# wallpapers).
+boot 'rv64,sstc=false' legacy '.qemu.log' 'fs gen 1 files 0' 'fs gen 2 files 9' 1 installed
 echo "run.sh: legacy SBI set_timer ticks: greeting, sv39, proof, fs format, install, console, gpu, input, pointer, fs restart, user, fs roundtrip, kill, screen, frame, keys, pointer plane, win, comp restart, desk, desktop, exits, spinner, frames, self-exit"
 # The stimecmp transport when it does. The second boot meets the volume
-# the first left — the eight files the first boot wrote (the five
-# images, the wallpaper's art, the boot file, and hello's own) — keeps
-# the images (`kept` naming each), and formats nothing: the mount table
-# came off the disk.
-boot 'rv64,sstc=true' sstc '.qemu-sstc.log' 'fs gen 3 files 8' 'fs gen 4 files 8' 0 kept
+# the first left — the ten files the first boot wrote (the six images,
+# the wallpaper's art, the two photo wallpapers, the boot file, and
+# hello's own) — keeps the images (`kept` naming each), and formats
+# nothing: the mount table came off the disk.
+boot 'rv64,sstc=true' sstc '.qemu-sstc.log' 'fs gen 3 files 10' 'fs gen 4 files 10' 0 kept
 echo "run.sh: sstc stimecmp ticks: greeting, sv39, proof, fs mount, install kept, console, gpu, input, pointer, fs restart, user, fs roundtrip, kill, screen, frame, keys, pointer plane, win, comp restart, desk, desktop, exits, spinner, frames, self-exit, 1 ecall"

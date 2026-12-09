@@ -131,3 +131,19 @@ emo_os_user_blob_tn:
     .globl emo_os_user_blob_tn_end
 emo_os_user_blob_tn_end:
 
+    # the photo wallpapers (the picker's candidates): the volume's
+    # EMOWALL2 files, converted from the JPGs in wallpapers/ by
+    # gen-photo-wallpapers.py, installed on the volume the wallpaper's
+    # art way — the machine's other pictures beside its own.
+    .globl emo_os_user_blob_p1
+emo_os_user_blob_p1:
+    .incbin "wallpapers/beijing.rle"
+    .globl emo_os_user_blob_p1_end
+emo_os_user_blob_p1_end:
+
+    .globl emo_os_user_blob_p2
+emo_os_user_blob_p2:
+    .incbin "wallpapers/dark-road.rle"
+    .globl emo_os_user_blob_p2_end
+emo_os_user_blob_p2_end:
+

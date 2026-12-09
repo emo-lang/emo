@@ -112,12 +112,12 @@ leaves it to the terminal's own session — `exec terminal.elf` at the
 prompt forks dash over the pipes, and the window is the session's
 glass (emo-desktop M38's A38.2).
 
-The disk is a raw 4 MiB image. The filesystem formats a blank one at
+The disk is a raw 8 MiB image. The filesystem formats a blank one at
 its first mount and keeps its files across boots, so create it once
 and re-create it whenever a fresh volume is wanted:
 
 ```console
-$ dd if=/dev/zero of=.blk.img bs=4194304 count=1
+$ dd if=/dev/zero of=.blk.img bs=8388608 count=1
 $ qemu-system-riscv64 -machine virt -display cocoa -serial mon:stdio \
     -global virtio-mmio.force-legacy=false \
     -drive file=.blk.img,format=raw,if=none,id=emoos-blk \

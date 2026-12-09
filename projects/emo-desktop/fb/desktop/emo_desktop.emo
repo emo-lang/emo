@@ -484,6 +484,133 @@ def spring(r Int64, i Int64, steps Int64) Int64 {
   return emo_motion.spring(r, i, steps)
 }
 
+// The wallpaper era's doors (the picker's): the fourth module's words
+// the consumers reach — the photo art's format and decode, the
+// chrome's material row and accent, the thumbnails, and the two faces
+// the desktop's shell raises (the right press's menu, the picker's
+// dialog).
+def wall2_magic() Int64 {
+  return emo_wall.wall2_magic()
+}
+
+def wall2_scale(word Int64) Int64 {
+  return emo_wall.wall2_scale(word)
+}
+
+def wall2_colors(word Int64) Int64 {
+  return emo_wall.wall2_colors(word)
+}
+
+def wall2_size(w Int64, h Int64, scale Int64, colors Int64) Int64 {
+  return emo_wall.wall2_size(w, h, scale, colors)
+}
+
+def wall2_decode(s ui_fb.Surface, w Int64, h Int64, scale Int64,
+                 palette Array[Int64], src Array[Int64]) Void {
+  emo_wall.wall2_decode(s, w, h, scale, palette, src)
+}
+
+def wall2_material_row(s ui_fb.Surface, ly Int64, gy Int64, dims Int64,
+                       scale Int64, scrim Int64, palette Array[Int64],
+                       src Array[Int64]) Void {
+  emo_wall.wall2_material_row(s, ly, gy, dims, scale, scrim, palette,
+    src)
+}
+
+def wall2_accent(palette Array[Int64], src Array[Int64]) Int64 {
+  return emo_wall.wall2_accent(palette, src)
+}
+
+def wall2_thumb(s ui_fb.Surface, x Int64, y Int64, tw Int64, th Int64,
+                palette Array[Int64], src Array[Int64],
+                sdims Int64) Void {
+  emo_wall.wall2_thumb(s, x, y, tw, th, palette, src, sdims)
+}
+
+def wmenu_label() String {
+  return emo_wall.wmenu_label()
+}
+
+def wmenu_w(f ui_fb.raster.Strike) Int64 {
+  return emo_wall.wmenu_w(f)
+}
+
+def wmenu_h() Int64 {
+  return emo_wall.wmenu_h()
+}
+
+def wmenu_hit(f ui_fb.raster.Strike, mx Int64, my Int64, px Int64,
+              py Int64) Int64 {
+  return emo_wall.wmenu_hit(f, mx, my, px, py)
+}
+
+def paint_wmenu(s ui_fb.Surface, f ui_fb.raster.Strike, x Int64,
+                y Int64) Void {
+  emo_wall.paint_wmenu(s, f, x, y)
+}
+
+def wpick_thumb_w() Int64 {
+  return emo_wall.wpick_thumb_w()
+}
+
+def wpick_thumb_h() Int64 {
+  return emo_wall.wpick_thumb_h()
+}
+
+def wpick_count_max() Int64 {
+  return emo_wall.wpick_count_max()
+}
+
+def wpick_w(count Int64) Int64 {
+  return emo_wall.wpick_w(count)
+}
+
+def wpick_h() Int64 {
+  return emo_wall.wpick_h()
+}
+
+def wpick_x(w Int64, count Int64) Int64 {
+  return emo_wall.wpick_x(w, count)
+}
+
+// The panel's seat: centered over the desktop's own area, the dock's
+// strip below it the floor the launcher's seat keeps — the y here, the
+// strip's height the package's own (the module cycle its reference
+// would close inside the wall's file).
+def wpick_y(h Int64) Int64 {
+  return (h - strip_height() - emo_wall.wpick_h()) / 2
+}
+
+def wpick_thumb_rect(i Int64, count Int64) Int64 {
+  return emo_wall.wpick_thumb_rect(i, count)
+}
+
+def wpick_thumb_hit(count Int64, px Int64, py Int64) Int64 {
+  return emo_wall.wpick_thumb_hit(count, px, py)
+}
+
+def wpick_ok_w(f ui_fb.raster.Strike) Int64 {
+  return emo_wall.wpick_ok_w(f)
+}
+
+def wpick_ok_rect(f ui_fb.raster.Strike, count Int64) Int64 {
+  return emo_wall.wpick_ok_rect(f, count)
+}
+
+def wpick_ok_hit(f ui_fb.raster.Strike, count Int64, px Int64,
+                 py Int64) Bool {
+  return emo_wall.wpick_ok_hit(f, count, px, py)
+}
+
+def wpick_paint_slab(s ui_fb.Surface, f ui_fb.raster.Strike,
+                     count Int64, sel Int64) Void {
+  emo_wall.wpick_paint_slab(s, f, count, sel)
+}
+
+def wpick_paint_ring(s ui_fb.Surface, sel Int64, count Int64) Void {
+  emo_wall.wpick_paint_ring(s, sel, count)
+}
+
 // The wallpaper's colors: a deep navy at the top running into a dusky
 // violet at the bottom, the gradient the composition sits under
 // everything.
