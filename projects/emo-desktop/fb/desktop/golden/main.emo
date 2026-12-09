@@ -46,13 +46,13 @@ def main() {
   // rounded-corner fold meets (the window shell's second focus
   // leaves).
   emo_desktop.paint_tile(strip, 0, emo_desktop.icon_of("a"), false, 0,
-    true, false, 1920)
+    true, false, emo_desktop.strip_dims(1920, 2))
   println("tile ${ui_fb_frame.digest(strip)}")
   emo_desktop.paint_tile(strip, 0, emo_desktop.icon_of("a"), false, 0,
-    false, false, 1920)
+    false, false, emo_desktop.strip_dims(1920, 2))
   println("tile ${ui_fb_frame.digest(strip)}")
   emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("b"), false, 0,
-    true, false, 1920)
+    true, false, emo_desktop.strip_dims(1920, 2))
   println("tile ${ui_fb_frame.digest(strip)}")
   println("tiler ${ui_fb_frame.round_digest(strip, 10)}")
   // the desktop era's residency, the launcher's four tiles: the
@@ -94,14 +94,14 @@ def main() {
   emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e"], -1, 0,
     wall_rle.runs())
   emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
-    false, 0, false, false, 1920)
+    false, 0, false, false, emo_desktop.strip_dims(1920, 4))
   println("tile ${ui_fb_frame.digest(strip)}")
   emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
-    false, emo_desktop.tile_lift(), false, true, 1920)
+    false, emo_desktop.tile_lift(), false, true, emo_desktop.strip_dims(1920, 4))
   println("tile ${ui_fb_frame.digest(strip)}")
   println("tiler ${ui_fb_frame.round_digest(strip, 10)}")
   emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
-    false, 0, true, false, 1920)
+    false, 0, true, false, emo_desktop.strip_dims(1920, 4))
   println("tile ${ui_fb_frame.digest(strip)}")
   var sg = 0
   while sg < 8 {
@@ -133,20 +133,20 @@ def main() {
   }
   println(bp)
   var fp = "GFULL "
-  var fx = emo_desktop.tile_x(1) + 7
-  while fx < emo_desktop.tile_x(1) + 17 {
+  var fx = emo_desktop.tile_x(1, 1920, 4) + 7
+  while fx < emo_desktop.tile_x(1, 1920, 4) + 17 {
     fp = fp + "${strip.at(fx, 30)} "
     fx = fx + 1
   }
   println(fp)
   var gp = "G30 "
-  var gx = emo_desktop.tile_x(1) + 12
-  while gx < emo_desktop.tile_x(1) + 25 {
+  var gx = emo_desktop.tile_x(1, 1920, 4) + 12
+  while gx < emo_desktop.tile_x(1, 1920, 4) + 25 {
     gp = gp + "${strip.at(gx, 30) & 16777215} "
     gx = gx + 1
   }
   println(gp)
-  println("PROBE ${strip.at(emo_desktop.tile_x(1) + 14, 30)} ${strip.at(emo_desktop.tile_x(1) + 15, 31)} ${strip.at(emo_desktop.tile_x(1) + 7, 11)} ${strip.at(emo_desktop.tile_x(1) + 14, 24)} ${strip.at(emo_desktop.tile_x(1) + 20, 12)}")
+  println("PROBE ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 14, 30)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 15, 31)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 7, 11)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 14, 24)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 20, 12)}")
   var ry3 = 0
   while ry3 < 40 {
     var rf = 0

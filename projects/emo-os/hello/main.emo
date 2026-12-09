@@ -2399,22 +2399,24 @@ def desk_dock_paint(f ui_fb.raster.Strike, base Int64, mw Int64, top Int64, labe
   const dims = ui_fb_winbuf.pack(mw, sh)
   var ly = 0
   while ly < sh {
-    desk_chrome_row(base, mw, ly, top + ly, emo_desktop.dock_scrim())
+    // the wallpaper's own rows plain — the pill floats on them, no
+    // strip-wide scrim (the 2026-12-08 restyle)
+    desk_chrome_row(base, mw, ly, top + ly, 0)
     ly = ly + 1
   }
-  const sx = emo_desktop.shelf_pad()
+  const px = emo_desktop.pill_x(mw, labels.length())
+  const pw = emo_desktop.pill_w(labels.length())
   const sy = emo_desktop.shelf_top_pad()
-  const sw = mw - emo_desktop.shelf_pad() * 2
   const shh = emo_desktop.shelf_height()
-  ui_fb_winbuf.carve_shadow(base, dims, ui_fb_winbuf.pack(sx, sy),
-    ui_fb_winbuf.pack(sw, shh), emo_desktop.shelf_radius(),
+  ui_fb_winbuf.carve_shadow(base, dims, ui_fb_winbuf.pack(px, sy),
+    ui_fb_winbuf.pack(pw, shh), emo_desktop.pill_radius(),
     emo_desktop.shelf_soft(), 0x80000000)
-  ui_fb_winbuf.carve_rounded(base, dims, ui_fb_winbuf.pack(sx, sy),
-    ui_fb_winbuf.pack(sw, shh), emo_desktop.shelf_radius(),
+  ui_fb_winbuf.carve_rounded(base, dims, ui_fb_winbuf.pack(px, sy),
+    ui_fb_winbuf.pack(pw, shh), emo_desktop.pill_radius(),
     emo_desktop.shelf_top(), emo_desktop.shelf_bottom())
   var i = 0
   while i < labels.length() {
-    const tx = emo_desktop.tile_x(i)
+    const tx = emo_desktop.tile_x(i, mw, labels.length())
     const ty = emo_desktop.tile_y()
     ui_fb_winbuf.carve_rounded(base, dims, ui_fb_winbuf.pack(tx, ty),
       ui_fb_winbuf.pack(emo_desktop.tile_size(), emo_desktop.tile_size()), 8,
@@ -2435,8 +2437,8 @@ def desk_dock_paint(f ui_fb.raster.Strike, base Int64, mw Int64, top Int64, labe
   pp = byte_at(pp, 79) // O
   pp = byte_at(pp, 84) // T
   pp = byte_at(pp, 32)
-  var dx = emo_desktop.tile_x(1) + 13
-  while dx < emo_desktop.tile_x(1) + 20 {
+  var dx = emo_desktop.tile_x(1, mw, labels.length()) + 13
+  while dx < emo_desktop.tile_x(1, mw, labels.length()) + 20 {
     pp = num_at(peek8(base + (30 * mw + dx) * 4 + 2).to_int64(), pp)
     pp = byte_at(pp, 44) // ,
     pp = num_at(peek8(base + (30 * mw + dx) * 4 + 1).to_int64(), pp)
@@ -2451,8 +2453,8 @@ def desk_dock_paint(f ui_fb.raster.Strike, base Int64, mw Int64, top Int64, labe
   qp = byte_at(qp, 51) // 3
   qp = byte_at(qp, 48) // 0
   qp = byte_at(qp, 32)
-  var qx = emo_desktop.tile_x(1) + 7
-  while qx < emo_desktop.tile_x(1) + 17 {
+  var qx = emo_desktop.tile_x(1, mw, labels.length()) + 7
+  while qx < emo_desktop.tile_x(1, mw, labels.length()) + 17 {
     qp = num_at(peek8(base + (30 * mw + qx) * 4 + 2).to_int64(), qp)
     qp = byte_at(qp, 44)
     qp = num_at(peek8(base + (30 * mw + qx) * 4 + 1).to_int64(), qp)
@@ -2493,7 +2495,8 @@ def desk_tile_walk(i Int64, labels Array[String], running Bool, lift Int64,
   const base = peek64(buf + desk_dock_base)
   emo_desktop.paint_tile(Carve.new(base: base, width: mw,
     height: emo_desktop.strip_height()), i,
-    emo_desktop.icon_of(labels[i]), running, lift, focused, hovered, mw)
+    emo_desktop.icon_of(labels[i]), running, lift, focused, hovered,
+    emo_desktop.strip_dims(mw, labels.length()))
   frame_line(carve_digest(base, mw, emo_desktop.strip_height()))
   case syscall.present(peek64(buf + desk_dock_grant), 0, 0, mw,
     emo_desktop.strip_height()) {

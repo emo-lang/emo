@@ -57,6 +57,18 @@ class Eye {
     self.canvas.ink(x, y, f, glyph, color)
   }
 
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes,
+               color Int64) {
+    var pen = x
+    var i = 0
+    while i < bs.length() {
+      const g = f.glyph_of_byte(bs.get(i))
+      self.canvas.ink(pen, y, f, g, color)
+      pen = pen + f.advance(g)
+      i = i + 1
+    }
+  }
+
   def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
               bottom Int64) {
     self.canvas.rounded(x, y, w, h, radius, top, bottom)

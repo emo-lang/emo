@@ -36,6 +36,33 @@ def tile_margin() Int64 {
   return 20
 }
 
+// The pill's geometry (2026-12-08's restyle): the dock is a floating
+// pill that hugs the tiles, centered on the strip — the wallpaper's
+// own rows visible around it, the ends the height's full round, the
+// tiles a pad inside the pill's span. `count` is the shell's app
+// count, `w` the display's mode the centering divides by.
+def pill_pad() Int64 {
+  return 12
+}
+
+def pill_radius() Int64 {
+  return 17
+}
+
+def pill_w(count Int64) Int64 {
+  return count * tile_size() + (count - 1) * tile_gap() + pill_pad() * 2
+}
+
+def pill_x(w Int64, count Int64) Int64 {
+  return (w - pill_w(count)) / 2
+}
+
+// The strip's own words packed — the width above the app count, the
+// one word the eight-argument calls carry them in.
+def strip_dims(w Int64, count Int64) Int64 {
+  return (w << 32) | count
+}
+
 def ink() Int64 {
   return 0xF8F8F0
 }
@@ -88,7 +115,7 @@ def press(x Int64, y Int64, w Int64, h Int64, count Int64) Int64 {
   }
   var i = 0
   while i < count {
-    const tx = tile_margin() + (i * (tile_size() + tile_gap()))
+    const tx = tile_x(i, w, count)
     if x >= tx && x < tx + tile_size() {
       return i
     }
@@ -99,9 +126,10 @@ def press(x Int64, y Int64, w Int64, h Int64, count Int64) Int64 {
 
 // A tile's left edge in the display's own coordinates — the shell's
 // to map a tile back to its window, and the model's to name the rect
-// a screendump folds.
-def tile_x(i Int64) Int64 {
-  return tile_margin() + (i * (tile_size() + tile_gap()))
+// a screendump folds. The tiles sit a pad inside the pill's span, the
+// pill centered on the strip.
+def tile_x(i Int64, w Int64, count Int64) Int64 {
+  return pill_x(w, count) + pill_pad() + i * (tile_size() + tile_gap())
 }
 
 // ---- the shelf (emo-desktop A14.4) ----
@@ -237,9 +265,10 @@ def palette_accent(art Array[Int64]) Int64 {
     ((b * 232) / best_hi)
 }
 
-// The strip onto its own surface, whole from scratch: the material
-// row by row, the shelf's shadow and the shelf over it, then one
-// drawn icon per app — a rounded square graded top to bottom, the
+// The strip onto its own surface, whole from scratch: the wallpaper's
+// own rows plain — the pill floats on them, no strip-wide scrim (the
+// 2026-12-08 restyle) — the pill's shadow and the pill over them, then
+// one drawn icon per app — a rounded square graded top to bottom, the
 // initial centered in it. `labels` are the apps' initials in tile
 // order, `focused` the lit tile's index or -1 when no app holds the
 // focus, and `running` the residency's bitmask — bit i set when the
@@ -255,18 +284,19 @@ def paint(s ui_fb.Surface, f ui_fb.raster.Strike, w Int64,
           running Int64, art Array[Int64]) Void {
   var ly = 0
   while ly < strip_height() {
-    material_row(s, ly, top + ly, w, w, dock_scrim(), art)
+    material_row(s, ly, top + ly, w, w, 0, art)
     ly = ly + 1
   }
-  const sx = shelf_pad()
-  const sy = shelf_top_pad()
-  const sw = w - shelf_pad() * 2
-  const sh = shelf_height()
-  s.shadow(sx, sy, sw, sh, shelf_radius(), shelf_soft(), 0x80000000)
-  s.rounded(sx, sy, sw, sh, shelf_radius(), shelf_top(), shelf_bottom())
+  const count = labels.length()
+  const px = pill_x(w, count)
+  const pw = pill_w(count)
+  const py = shelf_top_pad()
+  const ph = shelf_height()
+  s.shadow(px, py, pw, ph, pill_radius(), shelf_soft(), 0x80000000)
+  s.rounded(px, py, pw, ph, pill_radius(), shelf_top(), shelf_bottom())
   var i = 0
-  while i < labels.length() {
-    const tx = tile_x(i)
+  while i < count {
+    const tx = tile_x(i, w, count)
     const ty = tile_y()
     s.rounded(tx, ty, tile_size(), tile_size(), 8, tile_top(i == focused),
       tile_bottom(i == focused))
@@ -293,16 +323,24 @@ def paint(s ui_fb.Surface, f ui_fb.raster.Strike, w Int64,
 // twice-blended pixels, the arc's outside untouched) — then the tile
 // at its lifted seat, the grades the hover's and the focus's own, the
 // mark at three quarters, the running dot at its foot when the bit
-// carries it. `w` is the strip's own width, the shelf's span the erase
-// derives it from. The dock's hover and the focus's walk repaint
-// through this one tile at a time; the strip's whole paint stays for
-// the states that move the shelf's own.
+// carries it. `dims` packs the strip's width above the shell's app
+// count — the pill's span the erase derives them from (the eight
+// arguments the target's call carries). The dock's hover and the
+// focus's walk repaint through this one tile at a time; the strip's
+// whole paint stays for the states that move the pill's own.
 def paint_tile(s ui_fb.Surface, i Int64, icon_idx Int64, running Bool,
-               lift Int64, focused Bool, hovered Bool, w Int64) Void {
-  const tx = tile_x(i)
+               lift Int64, focused Bool, hovered Bool, dims Int64) Void {
+  const w = dims >> 32
+  const count = dims & 4294967295
+  const tx = tile_x(i, w, count)
   const ty = tile_y()
-  s.rounded(shelf_pad(), shelf_top_pad(), w - shelf_pad() * 2,
-    shelf_height(), shelf_radius(), shelf_top(), shelf_bottom())
+  // the erase lays the pill's own two steps — the shadow's ink and the
+  // pill's grade over it — the pixels the strip's whole paint leaves,
+  // not the grade alone over the plain rows
+  s.shadow(pill_x(w, count), shelf_top_pad(), pill_w(count),
+    shelf_height(), pill_radius(), shelf_soft(), 0x80000000)
+  s.rounded(pill_x(w, count), shelf_top_pad(), pill_w(count),
+    shelf_height(), pill_radius(), shelf_top(), shelf_bottom())
   const sy = ty - lift
   var top = tile_top(focused)
   var bottom = tile_bottom(focused)
