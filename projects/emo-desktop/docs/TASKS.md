@@ -3060,3 +3060,15 @@ inheriting the ends whole.
     classes — is the standing debt CHECK.done.md's entry names.
 - [ ] **A38.3** — The screen's rungs: the caret kernel under the line
   (A33.1's own), scrollback, the ANSI subset, tabs.
+- [x] **A40.1** — The wallpaper picker's desktop half (2026-12-09): the
+  `emo_wall` module in the `emo_desktop` package — the photo art's
+  `EMOWALL2` format (the header's three words, the palette, one index
+  per half-resolution source pixel), the decode's, the chrome row's
+  and the accent's package words, the thumbnail's sampling, the right
+  press's menu and the picker's dialog (the slab, the selection's
+  ring, the OK button, the hit tests) — the package main's re-exports
+  the consumers' doors, the golden's fixture (four colors, an 8×6
+  source) and the picker's digests grown beside the dock's ten frames
+  untouched. The metal's half (the choice file, the install, the
+  typed twins, the era's wiring) is the EmoOS tracker's same-day
+  record; M40's Files/Editor reskin stays open.

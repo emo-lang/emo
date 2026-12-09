@@ -51,7 +51,7 @@ ui_src="$ui_dir/package.emo $ui_dir/ui.emo $ui_dir/scene.emo $ui_dir/debug.emo $
 fb_src="$fb_dir/package.emo $fb_dir/ui_fb.emo $fb_dir/raster.emo $fb_dir/face_inter.emo $fb_dir/face_mono.emo $fb_dir/pointer.emo"
 frame_src="$fb_dir/frame/package.emo $fb_dir/frame/ui_fb_frame.emo $fb_dir/frame/counter.emo"
 win_src="$fb_dir/win/package.emo $fb_dir/win/ui_fb_win.emo"
-desktop_src="$fb_dir/desktop/package.emo $fb_dir/desktop/emo_desktop.emo $fb_dir/desktop/emo_icons.emo $fb_dir/desktop/emo_motion.emo"
+desktop_src="$fb_dir/desktop/package.emo $fb_dir/desktop/emo_desktop.emo $fb_dir/desktop/emo_icons.emo $fb_dir/desktop/emo_motion.emo $fb_dir/desktop/emo_wall.emo"
 apps_src="$fb_dir/apps/package.emo $fb_dir/apps/ui_apps.emo $fb_dir/apps/counter.emo $fb_dir/apps/files.emo $fb_dir/apps/editor.emo $fb_dir/apps/terminal.emo"
 winbuf_src="$fb_dir/winbuf/package.emo $fb_dir/winbuf/ui_fb_winbuf.emo"
 notify_src="$fb_dir/notify/package.emo $fb_dir/notify/emo_notify.emo"
@@ -185,6 +185,22 @@ if [ ! -f wallpaper.rle ] || [ "$wall_src" -nt wallpaper.rle ]; then
   python3 "$wall_src" --out wallpaper.rle
 fi
 
+# The photo wallpapers (the picker's candidates): the volume's
+# EMOWALL2 files, converted from the JPGs beside the tool — the kernel
+# embeds them (user.S) and the first boot installs them on the volume,
+# the picker's thumbnails and the wallpaper's own decode reading them.
+# A file missing or older than its source regenerates here (one run
+# covers the directory), before the kernel's build can want them.
+wall_gen='wallpapers/gen-photo-wallpapers.py'
+for jpg in wallpapers/*.jpg; do
+  [ -e "$jpg" ] || continue
+  rle="${jpg%.jpg}.rle"
+  if [ ! -f "$rle" ] || [ "$wall_gen" -nt "$rle" ] || [ "$jpg" -nt "$rle" ]; then
+    python3 "$wall_gen"
+    break
+  fi
+done
+
 # The ride's mode is a build input (T3.4): switching the extras with
 # every file older than the kernel would otherwise keep the previous
 # image — user.S embeds the slots the mode fills or blanks.
@@ -214,7 +230,7 @@ if [ "$mode_stale" = yes ] ||
    stale dash.elf ../c/dash-port/build.sh dash-test.sh ||
    stale uutils.elf ../c/utils/build.sh ||
    stale tcc.elf ../c/tcc-port/build.sh ../c/tcc-port/crt0.s ../c/tcc-port/tcc-test.c ||
-   stale "$elf" *.emo *.S link.ld "$user_elf" counter.elf files.elf editor.elf spin.elf terminal.elf chello.elf dash.elf dash-test.sh uutils.elf tcc.elf tcc-libtcc1.a tcc-crt0.o tcc-libc.a tcc-test.c wallpaper.rle; then
+   stale "$elf" *.emo *.S link.ld "$user_elf" counter.elf files.elf editor.elf spin.elf terminal.elf chello.elf dash.elf dash-test.sh uutils.elf tcc.elf tcc-libtcc1.a tcc-crt0.o tcc-libc.a tcc-test.c wallpaper.rle wallpapers/beijing.rle wallpapers/dark-road.rle; then
   if command -v emo >/dev/null 2>&1; then
     emo=emo
   else
@@ -252,14 +268,22 @@ if [ "$mode_stale" = yes ] ||
   "$emo" build main.emo --target riscv64 -o "$elf"
 fi
 
-# The disk is a raw 4 MiB image; the filesystem formats a blank one at
-# its first mount, installs the apps' images on it (emo-desktop A11.1),
-# and keeps its files across boots. The volume is kept between sessions
-# — the files survive the poweroff — and --fresh trades it for a blank
-# one (the next boot installs the images again).
+# The disk is a raw 8 MiB image; the filesystem formats a blank one at
+# its first mount, installs the apps' images and the wallpaper files on
+# it (emo-desktop A11.1, the photos the picker's own), and keeps its
+# files across boots. The volume is kept between sessions — the files
+# survive the poweroff — and --fresh trades it for a blank one (the
+# next boot installs the images again). A smaller volume from an older
+# tree is the loud end below: the photos' installs need the room.
 img='.blk.img'
 if [ ! -f "$img" ] || [ "$fresh" = yes ]; then
-  dd if=/dev/zero of="$img" bs=4194304 count=1 status=none
+  dd if=/dev/zero of="$img" bs=8388608 count=1 status=none
+fi
+if [ -f "$img" ] && [ "$(stat -f %z "$img" 2>/dev/null || echo 0)" -lt 8388608 ]; then
+  echo "start.sh: $img is smaller than the volume's 8 MiB — the photo" >&2
+  echo '  wallpapers need the room; run with --fresh to trade it for a blank' >&2
+  echo '  one (a fresh volume loses its files, the next boot installs them).' >&2
+  exit 1
 fi
 
 if ! command -v qemu-system-riscv64 >/dev/null 2>&1; then

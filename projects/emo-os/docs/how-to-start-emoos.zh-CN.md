@@ -58,10 +58,10 @@ $ ./run.sh
 
 ride 的附加项一次一个：在 `./start.sh` 前带上 `EMO_DASH=1`、`EMO_UTILS=1` 或 `EMO_TCC=1` 就点名了这次启动的附加项，构建会把它们长出来——所选的 port 在内核嵌入之前真实构建，它编译所依赖的 musl sysroot 缺失时也会自己构建，新 checkout 无需手动跑任何 port 脚本。不带变量的 ride 启动时附加槽位为空。
 
-盘是 4 MiB 裸镜像。文件系统在首次挂载时格式化空盘、跨启动保留文件，所以建一次，想要全新卷时再重建：
+盘是 8 MiB 裸镜像。文件系统在首次挂载时格式化空盘、跨启动保留文件，所以建一次，想要全新卷时再重建：
 
 ```console
-$ dd if=/dev/zero of=.blk.img bs=4194304 count=1
+$ dd if=/dev/zero of=.blk.img bs=8388608 count=1
 $ qemu-system-riscv64 -machine virt -display cocoa -serial mon:stdio \
     -global virtio-mmio.force-legacy=false \
     -drive file=.blk.img,format=raw,if=none,id=emoos-blk \

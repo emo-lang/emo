@@ -333,3 +333,26 @@ landed 2026-11-08 (M16 complete; EmoOS T10.2–T10.4 beside it):**
   the .ets page already lives under.
 - [ ] **H5** — scroll physics, keyed diff to ArkUI's own diffing, and
   accessibility on the page.
+- [ ] **The picker's arrow keys** — the wallpaper picker's selection
+  moves by mouse and Enter/Esc only; ←/→ were left unwired (the
+  launcher's byte vocabulary has no arrow bytes mapped yet), the
+  desktop's right-press ladder and `wpick_byte` the places. Why not
+  now: the arrow bytes' seat-mapping is a winbuf-round of its own, and
+  the mouse path carries the feature whole.
+- [ ] **The right press's occlusion** — the wallpaper menu opens
+  wherever the bare-desktop left press would clear the selection
+  (`tile == -1 && py >= header`), windows' rects unknown to the
+  shell's ladder; a right-click over a window's spot opens the menu
+  the same way the left-click selects through one. Same-shape-as-left
+  is the decision; a per-window occlusion test wants the stack's walk
+  exported to the shell (a kernel-side verb or query).
+- [ ] **The v2 art's repaint cost** — every desktop repaint re-decodes
+  the wallpaper whole (the architecture's shape since A13); with a
+  photo art that is ~518K typed 2×2 fills per icon click under TCG
+  (tens of ms). A decode-once/repaint-blit split is the standing
+  optimization, parked until the ride says it hurts.
+- [ ] **Thumbnail quality** — the picker's cells sample the 960×540
+  source 3×3 into 320×180, then the dialog shows them 1:1 — the
+  sampling's own softness is the source's, not a second scaling; a
+  finer thumbnail wants a second encode pass (a smaller EMOWALL2 per
+  candidate) and the volume's room for it.

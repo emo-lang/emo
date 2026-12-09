@@ -119,12 +119,12 @@ it, and the musl sysroot it compiles through builds itself when
 missing, so a fresh checkout never runs a port script by hand. The
 modeless ride boots with the extra slots empty.
 
-The disk is a raw 4 MiB image. The filesystem formats a blank one at
+The disk is a raw 8 MiB image. The filesystem formats a blank one at
 its first mount and keeps its files across boots, so create it once
 and re-create it whenever a fresh volume is wanted:
 
 ```console
-$ dd if=/dev/zero of=.blk.img bs=4194304 count=1
+$ dd if=/dev/zero of=.blk.img bs=8388608 count=1
 $ qemu-system-riscv64 -machine virt -display cocoa -serial mon:stdio \
     -global virtio-mmio.force-legacy=false \
     -drive file=.blk.img,format=raw,if=none,id=emoos-blk \

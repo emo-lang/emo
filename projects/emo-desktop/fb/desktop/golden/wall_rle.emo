@@ -789,3 +789,31 @@ def ribbon_f(s ui_fb.Surface, h Int64, span Int64, m Int64, d Int64,
     y = y + 1
   }
 }
+
+// The photo wallpapers' fixture (the picker's era): the v2 art's own —
+// four colors the palette (the retired formula's anchors and the two
+// ribbons' inks), an 8x6 source of their indices the decode's truth —
+// the golden walks them onto canvases beside the chrome's row, the
+// accent's walk and the thumbnail's sampling.
+def wall2_palette() Array[Int64] {
+  const holder = ArrayBuilder.new()
+  holder.push(0x101C3C)
+  holder.push(0x40306A)
+  holder.push(0xE86890)
+  holder.push(0x30B8C8)
+  return holder.to_array()
+}
+
+def wall2_src() Array[Int64] {
+  const holder = ArrayBuilder.new()
+  var y = 0
+  while y < 6 {
+    var x = 0
+    while x < 8 {
+      holder.push((y * 2 + x) % 4)
+      x = x + 1
+    }
+    y = y + 1
+  }
+  return holder.to_array()
+}

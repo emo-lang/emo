@@ -83,7 +83,7 @@ sum=$(cat "$UI/package.emo" "$UI/ui.emo" "$UI/scene.emo" "$UI/debug.emo" package
   canvas/package.emo canvas/ui_fb_canvas.emo frame/package.emo frame/ui_fb_frame.emo \
   frame/counter.emo win/package.emo win/ui_fb_win.emo \
   desktop/package.emo desktop/emo_desktop.emo desktop/emo_icons.emo \
-  desktop/emo_motion.emo \
+  desktop/emo_motion.emo desktop/emo_wall.emo \
   notify/package.emo notify/emo_notify.emo \
   apps/package.emo apps/ui_apps.emo apps/counter.emo apps/files.emo apps/editor.emo \
   apps/terminal.emo \
