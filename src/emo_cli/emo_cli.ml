@@ -3483,7 +3483,7 @@ let rec dump_expr (e : Emo_ast.expr) : string =
       else string_of_float f
   | Emo_ast.Char c -> Printf.sprintf "'%s'" (Emo_support.Utf8.encode c)
   | Emo_ast.Bool b -> if b then "true" else "false"
-  | Emo_ast.String s -> Printf.sprintf "%S" s
+  | Emo_ast.String s -> Emo_support.Utf8.str_quote s
   | Emo_ast.Interpolated parts ->
       "\""
       ^ String.concat ""

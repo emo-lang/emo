@@ -923,10 +923,11 @@ let rec to_string v =
   | EmoGroup _ -> "<group>"
   | SyntaxTree _ -> "<syntax tree>"
 
-(* Inside an instance's default rendering, strings show quoted. *)
+(* Inside an instance's default rendering, strings show quoted, the
+   debug form Utf8.str_quote spells. *)
 and debug_value v =
   match v with
-  | String s -> Printf.sprintf "%S" s
+  | String s -> Emo_support.Utf8.str_quote s
   | Tuple vs -> "(" ^ String.concat ", " (List.map debug_value vs) ^ ")"
   | Array vs ->
       "[" ^ String.concat ", " (List.map debug_value (Array.to_list vs)) ^ "]"
@@ -958,8 +959,15 @@ let rec brief_value (v : value) : string =
         (fun s -> "ArrayBuilder[" ^ s ^ "]")
         (Array.to_list (Array.sub b.bitems 0 b.bsize))
   | String s ->
-      if String.length s <= 40 then Printf.sprintf "%S" s
-      else Printf.sprintf "%S..." (String.sub s 0 40)
+      if String.length s <= 40 then Emo_support.Utf8.str_quote s
+      else
+        (* The cut backs off to a scalar boundary: a byte cut of
+           multi-byte UTF-8 would print half a character raw. *)
+        let cut = ref 40 in
+        while !cut > 0 && Char.code s.[!cut - 1] land 0xC0 = 0x80 do
+          cut := !cut - 1
+        done;
+        Emo_support.Utf8.str_quote (String.sub s 0 !cut) ^ "..."
   | EnumMember (t, m) -> t ^ "." ^ m
   | Int64 _ | Byte _ | Float _ | Bool _ | Void | Char _ -> debug_value v
   | other -> type_name other
