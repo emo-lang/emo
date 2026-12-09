@@ -2361,6 +2361,19 @@ def gpu_service(boss Pid) Void {
                   // the empty stream sleeps at the device world, a
                   // state the mailbox word alone never reaches
                   input_kick()
+                    // the close's vanish (the picker's ghost,
+                  // 2026-12-09): the release alone leaves the window's
+                  // pixels on the display — the walk's prune paints
+                  // them over only at a composition nothing schedules.
+                  // The composed disappearance (op 22's discipline,
+                  // T10.1's rule): the compositor prunes the dead
+                  // entry, its painted rect the damage, the walk the
+                  // repair — the pointer notice's own post (T8.11's
+                  // shape), the compose the close's own.
+                  var cvanish = peek64(comp_svc_cell)
+                  if cvanish != 0 {
+                    gate_post(cvanish, 24 << 32)
+                  }
                   gate_reply(caller_of(w), 0)
                 }
               } else {
@@ -6254,8 +6267,22 @@ def comp_word(w Int64, gpu Pid, me Pid) Void {
                         if op == pointer_op {
                           comp_cursor_place(gpu, me)
                         } else {
-                          println("comp: the verb is nobody's (${op})")
-                          halt()
+                          if op == 24 {
+                            // The close's vanish (the picker's
+                            // ghost, 2026-12-09): the display
+                            // service's win_close freed the row and
+                            // posted this — the dead entry pruned,
+                            // its painted rect the damage, the
+                            // composition the disappearance's own.
+                            // The close's reply already went home
+                            // (op 14's), so this answers nobody:
+                            // the walk's news the vanish's own.
+                            comp_stack_prune()
+                            comp_compose(gpu, me)
+                          } else {
+                            println("comp: the verb is nobody's (${op})")
+                            halt()
+                          }
                         }
                       }
                     }
