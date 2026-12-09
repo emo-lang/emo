@@ -91,7 +91,7 @@ in the compiler binary.
 | [`README.md`](../README.md) | the project overview, install, and the complete documentation index |
 | `docs/main.md` | this map and the reading paths |
 | [`docs/intro/`](intro/) | the language: syntax, types, modules, packages, concurrency, networking, configuration, testing, native builds, macros, and the tour; `emo man` serves these pages |
-| [`docs/lang/`](lang/) | the language's core structures, one page each — `Array`, `ArrayBuilder`, `Atomic`, `Box`, `Bytes`, `List`, `Map`, `Tuple`: the surface, what refuses, and the behavior across processes; `emo man` serves these pages |
+| [`docs/lang/`](lang/) | the language's core structures, one page each — `Array`, `ArrayBuilder`, `Atomic`, `Box`, `Bytes`, `List`, `Map`, `String`, `Tuple`: the surface, what refuses, and the behavior across processes; `emo man` serves these pages |
 | [`docs/stdlib.md`](stdlib.md), [`docs/stdlib/`](stdlib/) | the standard library: the tour of every package, then one API reference per package; `emo man` serves these pages |
 | `docs/*-guide.md` | task-oriented guides: [`httpd-guide`](httpd-guide.md), [`emosh-guide`](emosh-guide.md), [`plot-guide`](plot-guide.md), [`playwright-guide`](playwright-guide.md), [`macro-guide`](macro-guide.md), [`emo-testing-guide`](emo-testing-guide.md) |
 | [`docs/emo-ui/intro.md`](emo-ui/intro.md) | the EmoUI getting-started guide |

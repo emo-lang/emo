@@ -111,7 +111,7 @@ Documentation lives under `docs/`, and this section is its complete map — desi
 - [`docs/intro/testing.md`](docs/intro/testing.md) — `emo test`, the `test/` convention, and the `expect_*` assertions.
 - [`docs/intro/native-builds.md`](docs/intro/native-builds.md) — `emo build`, the runtime inside the binary, and the `foreign def` C interop.
 - [`docs/intro/macros.md`](docs/intro/macros.md) — compile-time macros: the directives, the `Syntax` API, and the quote surface.
-- [`docs/lang/`](docs/lang/) — the language's core structures, one page each: `Array`, `ArrayBuilder`, `Atomic`, `Box`, `Bytes`, `List`, `Map`, `Tuple` — the surface, what refuses, and the behavior across processes; every runnable Emo block compiled to Wasm and run when the docs are checked. `emo man <Structure>` reads one in the terminal.
+- [`docs/lang/`](docs/lang/) — the language's core structures, one page each: `Array`, `ArrayBuilder`, `Atomic`, `Box`, `Bytes`, `List`, `Map`, `String`, `Tuple` — the surface, what refuses, and the behavior across processes; every runnable Emo block compiled to Wasm and run when the docs are checked. `emo man <Structure>` reads one in the terminal.
 
 ### Guides
 
