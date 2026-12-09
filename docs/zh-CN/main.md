@@ -77,7 +77,7 @@ Markdown;其中三套同时嵌入编译器二进制。
 | [`README.md`](../../README.md) | 项目概览、安装，以及完整的文档索引 |
 | `docs/main.md` | 本页地图与阅读路径 |
 | [`docs/intro/`](intro/) | 语言：语法、类型、模块、包、并发、网络、配置、测试、原生构建、宏，以及语言导览;`emo man` 输出这些页面 |
-| [`docs/lang/`](lang/) | 语言的核心结构，一种一页——`Array`、`ArrayBuilder`、`Atomic`、`Box`、`Bytes`、`List`、`Map`、`Tuple`：接口、什么会被拒绝，以及跨进程时的行为;`emo man` 输出这些页面 |
+| [`docs/lang/`](lang/) | 语言的核心结构，一种一页——`Array`、`ArrayBuilder`、`Atomic`、`Box`、`Bytes`、`List`、`Map`、`String`、`Tuple`：接口、什么会被拒绝，以及跨进程时的行为;`emo man` 输出这些页面 |
 | [`docs/stdlib.md`](stdlib.md)、[`docs/stdlib/`](stdlib/) | 标准库：每个包的导览，然后一包一页 API 参考;`emo man` 输出这些页面 |
 | `docs/*-guide.md` | 面向任务的指南：[`httpd-guide`](httpd-guide.md)、[`emosh-guide`](emosh-guide.md)、[`plot-guide`](plot-guide.md)、[`playwright-guide`](playwright-guide.md)、[`macro-guide`](macro-guide.md)、[`emo-testing-guide`](emo-testing-guide.md) |
 | [`docs/emo-ui/intro.md`](emo-ui/intro.md) | EmoUI 入门指南 |

@@ -125,7 +125,7 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
 - [`intro/macros.md`](intro/macros.md)——编译期宏：指令、`Syntax` API 与
   quote 面。
 - [`lang/`](lang/)——语言的核心结构，一种一页：`Array`、`ArrayBuilder`、
-  `Atomic`、`Box`、`Bytes`、`List`、`Map`、`Tuple`——接口、什么会被拒绝，
+  `Atomic`、`Box`、`Bytes`、`List`、`Map`、`String`、`Tuple`——接口、什么会被拒绝，
   以及跨进程时的行为;每个可运行的 Emo 块在检查文档时编译成 Wasm 并运行。
   `emo man <结构>` 在终端读一页。
 
