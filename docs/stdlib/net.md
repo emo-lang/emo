@@ -64,8 +64,7 @@ net.udp_bind(host, port)                            // (R, UdpSocket)
   themselves.
 - `net.env(name)` answers the process environment's value for a name;
   a name the environment does not carry is the error tuple
-  (`net: env NAME: is not set`). The `http` package reads its proxy
-  settings through this door.
+  (`net: env NAME: is not set`).
 - `net.connect(host, port, timeout)` resolves the host and connects,
   answering the `TcpConn`. `timeout` is in seconds and bounds the whole
   connect; `0.0` waits indefinitely. Candidates are raced — the first

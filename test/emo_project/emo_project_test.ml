@@ -2859,15 +2859,16 @@ case client.delete(origin) {
            request failed: timed out reading a line from 127.0.0.1:PORT\n\
            request failed: timed out reading a line from 127.0.0.1:PORT\n"
           output);
-    tc "a client from http.with_timeout takes the proxy from the environment"
-      (fun () ->
+    tc
+      "a client from http.with_timeout goes direct even with a proxy in the \
+       environment" (fun () ->
         use_workspace_registry () |> ignore;
         let entry =
           with_project
             [
               ( "package.emo",
                 {|package {
-  name = "env_timeout"
+  name = "env_direct"
   version = "0.1.0"
   targets = ["ocaml"]
 
@@ -2883,38 +2884,40 @@ case client.delete(origin) {
                   {|const (R.ok, stall_listener) = net.listen("127.0.0.1", 0)
 do stall_loop(stall_listener)
 
-// The origin takes the request and never answers, and the proxy the
-// environment names is a port nobody listens on: only the proxy's
-// refusal tells which of the two the request went to.
+// The origin takes the request and never answers, and the environment
+// names a proxy at a port nobody listens on: the timeout names the
+// origin's port, so the request went direct — the environment's proxy
+// was ignored.
 const origin = "http://127.0.0.1:" + stall_listener.port().to_string() + "/hello"
+const port_text = stall_listener.port().to_string()
 const client = http.with_timeout(5.0)
 
 case client.get(origin) {
-  (R.error, why) then { println("get: " + why) }
+  (R.error, why) then { println("get: " + masked(why, port_text)) }
   (R.ok, resp)   then { println("get: unexpected ok") }
 }
 
 case client.request("POST", origin, [], "hello", 5.0) {
-  (R.error, why) then { println("request: " + why) }
+  (R.error, why) then { println("request: " + masked(why, port_text)) }
   (R.ok, resp)   then { println("request: unexpected ok") }
 }
 
 case client.request_with("PUT", origin, [], "", 5.0, net.tls_client_options()) {
-  (R.error, why) then { println("request_with: " + why) }
+  (R.error, why) then { println("request_with: " + masked(why, port_text)) }
   (R.ok, resp)   then { println("request_with: unexpected ok") }
 }
 
 case client.with_timeout(5.0).get(origin) {
-  (R.error, why) then { println("again: " + why) }
+  (R.error, why) then { println("again: " + masked(why, port_text)) }
   (R.ok, resp)   then { println("again: unexpected ok") }
 }|}
               );
             ]
             "main.emo"
         in
-        (* The lookup reads the process's environment, which the later
-           cases share: the variables it reads are swapped for this run
-           and put back after it. *)
+        (* The environment still names a proxy for this run — the
+           variables are swapped in and put back after it — and all four
+           calls must go direct through it anyway. *)
         let settings = [ "http_proxy"; "no_proxy"; "NO_PROXY" ] in
         let saved =
           List.map (fun name -> (name, Sys.getenv_opt name)) settings
@@ -2952,10 +2955,10 @@ case client.with_timeout(5.0).get(origin) {
             in
             Alcotest.(check string)
               "output"
-              "get: connection refused to 127.0.0.1:1\n\
-               request: connection refused to 127.0.0.1:1\n\
-               request_with: connection refused to 127.0.0.1:1\n\
-               again: connection refused to 127.0.0.1:1\n"
+              "get: timed out reading a line from 127.0.0.1:PORT\n\
+               request: timed out reading a line from 127.0.0.1:PORT\n\
+               request_with: timed out reading a line from 127.0.0.1:PORT\n\
+               again: timed out reading a line from 127.0.0.1:PORT\n"
               output));
     tc
       "with_timeout on a client from http.with_timeout keeps its route, and a \

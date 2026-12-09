@@ -10,8 +10,7 @@ def resolve(host String) (R, Array[String]) {
 }
 
 // The process environment's value for a name; a name the environment
-// does not carry is the error tuple. The http package reads its proxy
-// settings through this door.
+// does not carry is the error tuple.
 def env(name String) (R, String) {
   return emo.net_env(name)
 }

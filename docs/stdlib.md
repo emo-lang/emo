@@ -340,23 +340,20 @@ def put(url String, body String) (R, HttpResponse)
 def delete(url String) (R, HttpResponse)
 def request(method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse)
 def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
-def request_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse)
-def request_with_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
 def with_proxy(proxy String) Client
 def with_timeout(seconds Float64) Client
 ```
 
-`timeout` is one budget for the whole request. The proxy comes from
-`https_proxy` / `http_proxy` / `all_proxy` with `no_proxy` honored;
-`request_via` states one explicitly (`""` forces a direct connection).
+`timeout` is one budget for the whole request. Requests go direct; the
+one proxy door is `http.with_proxy(proxy)`, the `Client` bound to it.
 Chunked responses are decoded, and a close-delimited body reads to the
 close.
 
 `http.with_proxy(proxy)` states the proxy once and answers a `Client`
 bound to it, whose `get`, `post`, `put`, `delete`, `request`, and
-`request_with` are the package's calls minus the proxy argument, each on
-`request_via`'s route — `http.with_proxy("http://localhost:7892").get(url)`
-chains straight through. The empty proxy is the error tuple there, never
+`request_with` are the package's calls, each through its proxy —
+`http.with_proxy("http://localhost:7892").get(url)` chains straight
+through. The empty proxy is the error tuple there, never
 a direct connection. `http.with_timeout(seconds)` answers a `Client`
 that is the verb helpers on one budget: its `get`, `post`, `put`, and
 `delete` give up after that many seconds, each on `request`'s route —

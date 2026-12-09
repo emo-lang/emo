@@ -35,8 +35,6 @@ http.put(url, body)                          // PUT with a body
 http.delete(url)                             // DELETE, no body
 http.request(method, url, headers, body, timeout)
 http.request_with(method, url, headers, body, timeout, tls_options)
-http.request_via(proxy, method, url, headers, body, timeout)
-http.request_with_via(proxy, method, url, headers, body, timeout, tls_options)
 http.with_proxy(proxy)                       // a Client bound to one proxy
 http.with_timeout(seconds)                   // a Client whose short calls run on one budget
 ```
@@ -52,13 +50,12 @@ def request(method String, url String, headers Array[(String, String)], body Str
 - `timeout` is one budget for the whole request — the connect, the
   proxy tunnel, the request write, and the response read all draw from
   it. `0.0` (what the verb helpers use) waits indefinitely.
-- `request` takes the proxy from the environment: `https_proxy` for
-  `https://` URLs and `http_proxy` for `http://`, falling back to
-  `all_proxy` (each variable in lower- and upper-case), with `no_proxy`
-  honoring `*`, domain suffixes, and `host:port` entries. The proxy url
+- `request` connects direct, always: a proxy the environment carries
+  (`http_proxy` and friends) is never read, and a request goes where
+  the url points unless the caller states a proxy. The proxy url
   is `http://host:port` (bare `host:port` works); an `https://` URL
-  opens a `CONNECT` tunnel through it. `request_via` states the proxy
-  explicitly and skips the lookup; `""` forces a direct connection.
+  opens a `CONNECT` tunnel through it. A proxy exists only through
+  `http.with_proxy`, the `Client` bound to one.
 - The URL must carry an explicit `http://` or `https://` scheme;
   anything else is the error tuple, as is every transport failure the
   `net` package reports — match the pair, don't assume the response.
@@ -80,8 +77,7 @@ policy: `tls_options` is a `net.TlsClientOptions` from
 `net.tls_client_options()` (`with_ca_file`, `with_client_certificate`,
 `with_server_name`, `without_verification`), and an `https://` URL
 connects through `net.tls_connect_with`. A plain `http://` URL has no
-TLS leg, so the policy applies only to `https`. `http.request_with_via`
-is the same pair with an explicit proxy.
+TLS leg, so the policy applies only to `https`.
 
 ```emo
 import "http"
@@ -106,8 +102,9 @@ about.
 
 ## One proxy for many requests: `http.with_proxy`
 
-`request_via` states the proxy on every call. `http.with_proxy` states it
-once and answers a `Client` that sends every request through it:
+The verb helpers and the general form are direct; the one proxy door is
+`http.with_proxy`. It states the proxy once and answers a `Client` that
+sends every request through it:
 
 ```emo
 import "http"
@@ -128,8 +125,7 @@ case client.post("https://example.com/submit", "hello") {
 The call chains straight through, so a one-off request never names a
 client: `http.with_proxy("http://localhost:7892").get(url)`. A client from
 `with_proxy` is bound to its proxy: its calls are the package's six
-request calls minus the leading proxy argument, and each takes
-`request_via`'s route — no environment lookup:
+request calls, and each goes through it — no environment lookup:
 
 ```emo
 class Client {
@@ -145,12 +141,11 @@ class Client {
 ```
 
 The proxy url follows the rules above — `http://host:port`, an `https://`
-URL through a `CONNECT` tunnel — and a proxy url `request_via` would
-refuse is the error tuple on each request, the same reason. `""` is the
-one difference: `request_via("")` is a direct connection, but a client
-from `with_proxy` stated a proxy, so the empty string is the error tuple
-(`http: a client from with_proxy needs a proxy url`) instead of a request
-sent where the caller never pointed it.
+URL through a `CONNECT` tunnel — and a refused one is the error tuple on
+each request, the same reason. The empty string is the error tuple too
+(`http: a client from with_proxy needs a proxy url`): a client from
+`with_proxy` stated a proxy, and a quiet fallback to direct would send
+the request where the caller never pointed it.
 
 ## One timeout for many requests: `http.with_timeout`
 
@@ -159,8 +154,8 @@ argument of their own; `with_timeout` states one for them, in seconds as
 `Float64` — the unit `net`'s timeouts and `time`'s timing family take.
 `http.with_timeout` answers a client that is the verb helpers on that
 budget: its `get`, `post`, `put`, and `delete` give up once the budget is
-spent, and every request it makes takes `request`'s route — the proxy
-from the environment:
+spent, and every request it makes takes `request`'s route — direct,
+never a proxy the environment names:
 
 ```emo
 import "http"
