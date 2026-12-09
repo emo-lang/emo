@@ -760,6 +760,29 @@ module Emo_eval = struct
     then String.sub name 5 (String.length name - 5)
     else name
 
+  (* The debug form's quoted string, the interpreter's rule: backslash
+     and quote escaped, the three common control characters spelled,
+     other control characters as three-digit octal, every other byte —
+     multi-byte UTF-8 included — raw. OCaml's %S would decimal-escape
+     every non-ASCII byte and show Chinese as \231\189\145. *)
+  let str_quote (s : string) : string =
+    let buf = Buffer.create (String.length s + 2) in
+    Buffer.add_char buf '"';
+    String.iter
+      (fun c ->
+        match c with
+        | '"' -> Buffer.add_string buf "\\\""
+        | '\\' -> Buffer.add_string buf "\\\\"
+        | '\n' -> Buffer.add_string buf "\\n"
+        | '\t' -> Buffer.add_string buf "\\t"
+        | '\r' -> Buffer.add_string buf "\\r"
+        | c when Char.code c < 0x20 ->
+            Buffer.add_string buf (Printf.sprintf "\\%03o" (Char.code c))
+        | c -> Buffer.add_char buf c)
+      s;
+    Buffer.add_char buf '"';
+    Buffer.contents buf
+
   (* The one stringification rule: interpolation and `.to_string()` share
      it. *)
   let rec to_string v =
@@ -825,10 +848,11 @@ module Emo_eval = struct
     | TypeValue t -> t
     | EmoGroup _ -> "<group>"
 
-  (* Inside an instance's default rendering, strings show quoted. *)
+  (* Inside an instance's default rendering, strings show quoted, the
+     debug form str_quote spells. *)
   and debug_value v =
     match v with
-    | String s -> Printf.sprintf "%S" s
+    | String s -> str_quote s
     | Tuple vs -> "(" ^ String.concat ", " (List.map debug_value vs) ^ ")"
     | Array vs ->
         "[" ^ String.concat ", " (List.map debug_value (Array.to_list vs)) ^ "]"

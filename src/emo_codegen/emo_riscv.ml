@@ -10018,8 +10018,8 @@ emo_i64_to_string:
 
 # emo_kv_string: a0 = a dynamic word; a0 = its display for the Map's
 # entries — the kinds through emo_to_string, a String quoted and
-# escaped (the backslash and the double quote) the way the
-# interpreter's %S shows it.
+# escaped (the backslash and the double quote), the bytes otherwise
+# raw.
     .globl emo_kv_string
 emo_kv_string:
     addi sp, sp, -32
