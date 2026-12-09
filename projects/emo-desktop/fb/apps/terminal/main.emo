@@ -103,7 +103,14 @@ class MetalSession {
             // boot pass's answer, `desktop: already up`
             shell.desk_up()
           } else {
-            shell.execute(line)
+            if shell.counter_p(s, e - s) {
+              // the machine's one program is the boot pass's road — the
+              // spawn an exec'd image's child the recorded gap (CHECK's
+              // no-road entry), the strict refusal instead of the crash
+              shell.counter_refused()
+            } else {
+              shell.execute(line)
+            }
           }
         }
         shell.prompt()

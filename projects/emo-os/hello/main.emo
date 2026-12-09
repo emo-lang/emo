@@ -3677,12 +3677,22 @@ def desk_byte(f ui_fb.raster.Strike, b Int64, mw Int64, mh Int64,
               if shell.desktop_p(s, e - s) {
                 shell.desk_up()
               } else {
-                shell.execute(n)
-                // the volume may have changed under the command (the
-                // write, the rm): the fold's comparison is the
-                // refresh's whole cost when it did not (emo-desktop
-                // A13)
-                desk_icons_refresh(f)
+                if shell.counter_p(s, e - s) {
+                  // the machine's one program is the pre-era REPL's road
+                  // — the era's line's spawn parks this loop at the wait
+                  // while the console pass owns the machine's ear, the
+                  // desktop's pointer and chrome dead until a serial 'q'
+                  // (the metal ride's freeze, 2026-12-08) — the strict
+                  // refusal keeps the desktop's loop alive
+                  shell.counter_refused()
+                } else {
+                  shell.execute(n)
+                  // the volume may have changed under the command (the
+                  // write, the rm): the fold's comparison is the
+                  // refresh's whole cost when it did not (emo-desktop
+                  // A13)
+                  desk_icons_refresh(f)
+                }
               }
             }
           }

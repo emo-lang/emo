@@ -10,7 +10,7 @@
 // erase the last character, CR and LF both end it (echoed as one LF,
 // the kernel's own console discipline), every other byte is dropped,
 // and the line's bound is 120 bytes — bytes past it are dropped and
-// not echoed, the missing echo the tell. Nine commands, lowercase
+// not echoed, the missing echo the tell. Eleven commands, lowercase
 // and exact; a command that takes no argument refuses one, one that
 // takes a name refuses a second and refuses none, an unknown word
 // names itself, and refusals the services answer come back as
@@ -68,6 +68,7 @@ const sh_c_passwd = sh_text + 544
 const sh_c_lock = sh_text + 552
 const sh_logo = sh_text + 256
 const sh_m_up = sh_text + 568
+const sh_m_bootcmd = sh_text + 578
 
 // The line's length, the feed's own state — a word of this image's
 // scratch above the texts, the raw memory the module-level var the
@@ -135,14 +136,16 @@ def m_unk() Array[Byte] {
 }
 
 def help_bytes() Array[Byte] {
-  // "commands: help echo ls cat write rm desktop counter exec passwd lock poweroff"
+  // "commands: help echo ls cat write rm counter exec passwd lock poweroff"
+  // — the era's word off the list (2026-12-08): `desktop` never runs
+  // anything, it answers `already up`, and the help line names commands
   return [
     99B, 111B, 109B, 109B, 97B, 110B, 100B, 115B, 58B, 32B, 104B, 101B, 108B,
     112B, 32B, 101B, 99B, 104B, 111B, 32B, 108B, 115B, 32B, 99B, 97B, 116B,
-    32B, 119B, 114B, 105B, 116B, 101B, 32B, 114B, 109B, 32B, 100B, 101B, 115B,
-    107B, 116B, 111B, 112B, 32B, 99B, 111B, 117B, 110B, 116B, 101B, 114B, 32B,
-    101B, 120B, 101B, 99B, 32B, 112B, 97B, 115B, 115B, 119B, 100B, 32B, 108B,
-    111B, 99B, 107B, 32B, 112B, 111B, 119B, 101B, 114B, 111B, 102B, 102B
+    32B, 119B, 114B, 105B, 116B, 101B, 32B, 114B, 109B, 32B, 99B, 111B, 117B,
+    110B, 116B, 101B, 114B, 32B, 101B, 120B, 101B, 99B, 32B, 112B, 97B, 115B,
+    115B, 119B, 100B, 32B, 108B, 111B, 99B, 107B, 32B, 112B, 111B, 119B, 101B,
+    114B, 111B, 102B, 102B
   ]
 }
 
@@ -272,6 +275,16 @@ def m_up() Array[Byte] {
   return [97B, 108B, 114B, 101B, 97B, 100B, 121B, 32B, 117B, 112B]
 }
 
+def m_bootcmd() Array[Byte] {
+  // "the boot pass's command" — the counter's answer in a window's
+  // session (emo-desktop M38): the machine's one program is the boot
+  // pass's road, the spawn an exec'd image's child the recorded gap
+  return [
+    116B, 104B, 101B, 32B, 98B, 111B, 111B, 116B, 32B, 112B, 97B, 115B,
+    115B, 39B, 115B, 32B, 99B, 111B, 109B, 109B, 97B, 110B, 100B
+  ]
+}
+
 def c_desktop() Array[Byte] {
   // "desktop" — the shell's door to the era, the desktop lines' own
   // prefix, the refusals' word
@@ -308,6 +321,7 @@ def sh_init() Void {
   put_bytes(sh_c_passwd, c_passwd())
   put_bytes(sh_c_lock, c_lock())
   put_bytes(sh_m_up, m_up())
+  put_bytes(sh_m_bootcmd, m_bootcmd())
   poke64(sh_line_n, 0)
   put_bytes(sh_logo, logo_r1())
   put_bytes(sh_logo + 53, logo_r2())
@@ -464,6 +478,23 @@ def lock_p(s Int64, wlen Int64) Bool {
   return word_is(s, wlen, sh_c_lock, 4)
 }
 
+// The counter's word: the boot pass's road names it — the desk loop's
+// dispatch answers the machine's program, the window's session the
+// refusal (`counter: the boot pass's command`), the requiring module's
+// call.
+def counter_p(s Int64, wlen Int64) Bool {
+  return word_is(s, wlen, sh_c_counter, 7)
+}
+
+// The counter's answer in a window's session (emo-desktop M38): the
+// machine's one program is the boot pass's road — the spawn an exec'd
+// image's child runs the caller's entry on the boot image's memory
+// (CHECK's recorded gap), the window's session carries no console pass
+// to run — and the strict refusal says so instead of spawning.
+def counter_refused() Void {
+  err_line(sh_c_counter, 7, sh_m_bootcmd, 23)
+}
+
 // The prompt and the exec command's refusal, the desktop loop's calls.
 def prompt() Void {
   out(sh_prompt, 8)
@@ -599,7 +630,7 @@ def cmd_help(e Int64, n Int64) Void {
   if extra_args(e, n) {
     err_line(sh_c_help, 4, sh_m_badarg, 12)
   } else {
-    out(sh_help, 77)
+    out(sh_help, 69)
     out_nl()
   }
 }
