@@ -208,6 +208,52 @@ def layout101_checks() {
     "a viewport shifts its content by the offset and clips the rest")
 }
 
+// ---- the rich style's measure (step 108) ------------------------------
+//
+// The insets are the padding edge by edge; the bounds floor and cap
+// whatever a box measures; the aspect derives the axis the style
+// leaves unfixed; a grower's share stops at its maximum.
+
+def insetted() ui.Node {
+  return ui.column([
+    ui.text("ab", ui.style())
+  ], ui.style().with_insets(ui.insets(12.0, 16.0, 12.0, 16.0)))
+}
+
+def layout108_checks() {
+  const ins = at(box.layout(insetted(), 200.0, 100.0), "ab")
+  check(ins.x() == 16.0 && ins.y() == 12.0,
+    "the insets move a child by its left and its top")
+  const floored = at(box.layout(ui.column([
+    ui.text("ab", ui.style().with_min_width(100.0))
+  ], ui.style()), 200.0, 100.0), "ab")
+  check(floored.w() == 100.0, "a minimum floors the measured width")
+  const capped = at(box.layout(ui.column([
+    ui.text("ab", ui.style().with_max_width(10.0))
+  ], ui.style()), 200.0, 100.0), "ab")
+  check(capped.w() == 10.0, "and a maximum caps it")
+  const wide = at(box.layout(ui.column([
+    ui.text("ab", ui.style().with_width(100.0).with_aspect(2.0))
+  ], ui.style()), 200.0, 100.0), "ab")
+  check(wide.h() == 50.0, "a fixed width and an aspect derive the height")
+  const tall = at(box.layout(ui.column([
+    ui.text("ab", ui.style().with_height(60.0).with_aspect(3.0))
+  ], ui.style()), 200.0, 100.0), "ab")
+  check(tall.w() == 180.0, "and a fixed height derives the width")
+  const grower = box.layout(ui.column([
+    ui.text("a", ui.style()),
+    ui.column([
+      ui.text("b", ui.style())
+    ], ui.style().with_grow(true).with_max_height(30.0)),
+    ui.text("c", ui.style())
+  ], ui.style()), 200.0, 100.0)
+  check(at(grower, "b").h() == 20.0,
+    "a leaf inside a capped grower keeps its own height")
+  check(at(grower, "c").y() == 50.0,
+    "a grower's share stops at its maximum, and the next child follows")
+}
+
 layout_checks()
 slot_checks()
 layout101_checks()
+layout108_checks()

@@ -27,17 +27,179 @@ enum Weight { regular, bold }
 // `with_theme` into the theme's concrete look; `none` is an ordinary look.
 enum Role { none, ink, fill, muted, accent, danger }
 
+// ---- The rich style's values (step 108) ----
+//
+// The furniture a visual identity is drawn with, as the same kind of
+// value the rest of the style is: a factory, `with_*` copies, and
+// "unset is explicit" on every slot. A run of text sits in its own box
+// one of three ways; a gradient's ramp runs along one axis; and the
+// insets, the shadow and the gradient are small values a style carries
+// whole.
+
+// How a run of text sits inside its own box. Its own enum, not a reuse
+// of `Align`, because a run cannot stretch — the container's `align`
+// places the child box, this says what happens inside it.
+enum TextAlign { start, center, end }
+
+// The direction a gradient's ramp runs: the colours vary left to right
+// or top to bottom. One axis, the two every backend can map — no
+// angle, whose reading is each platform's own.
+enum GradientAxis { horizontal, vertical }
+
+// Four edge widths, the per-edge padding the uniform field cannot say.
+// Where a style carries insets they are the padding on all four edges
+// and the uniform field is not read; the two never mix.
+class Insets {
+  def init(top Float64, right Float64, bottom Float64, left Float64) {
+    self.top = top
+    self.right = right
+    self.bottom = bottom
+    self.left = left
+  }
+
+  def top() Float64 {
+    return self.top
+  }
+
+  def right() Float64 {
+    return self.right
+  }
+
+  def bottom() Float64 {
+    return self.bottom
+  }
+
+  def left() Float64 {
+    return self.left
+  }
+}
+
+// The factory refuses a negative edge: a negative padding has no
+// meaning a box can carry. The check is the style's own too, so a
+// value built by hand meets the same sentence.
+def insets_sane(top Float64, right Float64, bottom Float64,
+                left Float64) Void {
+  if top < 0.0 {
+    raise Exception.new(
+      message: "ui.insets: the top inset cannot be negative")
+  }
+  if right < 0.0 {
+    raise Exception.new(
+      message: "ui.insets: the right inset cannot be negative")
+  }
+  if bottom < 0.0 {
+    raise Exception.new(
+      message: "ui.insets: the bottom inset cannot be negative")
+  }
+  if left < 0.0 {
+    raise Exception.new(
+      message: "ui.insets: the left inset cannot be negative")
+  }
+}
+
+// The factory refuses a negative edge: a negative padding has no
+// meaning a box can carry.
+def insets(top Float64, right Float64, bottom Float64, left Float64) Insets {
+  insets_sane(top, right, bottom, left)
+  return Insets.new(top: top, right: right, bottom: bottom, left: left)
+}
+
+// The unset slots' stand-in, the same idiom as the float point: never
+// read, only carried.
+def no_insets() Insets {
+  return Insets.new(top: 0.0, right: 0.0, bottom: 0.0, left: 0.0)
+}
+
+// A shadow behind the frame: its colour, its blur radius and its
+// offset from the frame. The offset may point either way; the radius
+// may not be negative.
+class Shadow {
+  def init(color Int64, radius Float64, dx Float64, dy Float64) {
+    self.color = color
+    self.radius = radius
+    self.dx = dx
+    self.dy = dy
+  }
+
+  def color() Int64 {
+    return self.color
+  }
+
+  def radius() Float64 {
+    return self.radius
+  }
+
+  def dx() Float64 {
+    return self.dx
+  }
+
+  def dy() Float64 {
+    return self.dy
+  }
+}
+
+def shadow(color Int64, radius Float64, dx Float64, dy Float64) Shadow {
+  shadow_sane(Shadow.new(color: color, radius: radius, dx: dx, dy: dy))
+  return Shadow.new(color: color, radius: radius, dx: dx, dy: dy)
+}
+
+// The shadow's radius check, shared by the factory and the style's own
+// copy: the offset may point either way, the blur may not be negative.
+def shadow_sane(s Shadow) Void {
+  if s.radius() < 0.0 {
+    raise Exception.new(
+      message: "ui.shadow: the shadow's radius cannot be negative")
+  }
+}
+
+def no_shadow() Shadow {
+  return Shadow.new(color: 0, radius: 0.0, dx: 0.0, dy: 0.0)
+}
+
+// A two-stop linear ramp, the gradient ground a look carries instead of
+// its flat fill. Both colours are packed RGBA words, the same
+// `scene.Color.to_int` answers.
+class Gradient {
+  def init(from Int64, to Int64, axis GradientAxis) {
+    self.from = from
+    self.to = to
+    self.axis = axis
+  }
+
+  def from() Int64 {
+    return self.from
+  }
+
+  def to() Int64 {
+    return self.to
+  }
+
+  def axis() GradientAxis {
+    return self.axis
+  }
+}
+
+def linear(from Int64, to Int64, axis GradientAxis) Gradient {
+  return Gradient.new(from: from, to: to, axis: axis)
+}
+
+def no_gradient() Gradient {
+  return Gradient.new(from: 0, to: 0, axis: GradientAxis.horizontal)
+}
+
 class Look {
-  def init(color (R, Int64), fill (R, Int64), font String,
-           size (R, Float64), weight Weight, border (R, Float64),
-           border_color (R, Int64), role Role, radius Float64,
-           opacity Float64, visible Bool,
-           float (R, (Float64, Float64))) {
+  def init(color (R, Int64), fill (R, Int64), gradient (R, Gradient),
+           font String, size (R, Float64), weight Weight, italic Bool,
+           border (R, Float64), border_color (R, Int64), role Role,
+           radius Float64, opacity Float64, visible Bool,
+           float (R, (Float64, Float64)), shadow (R, Shadow)) {
     self.color = color
     self.fill = fill
+    self.gradient = gradient
     self.font = font
     self.size = size
     self.weight = weight
+    self.italic = italic
     self.border = border
     self.border_color = border_color
     self.role = role
@@ -45,6 +207,7 @@ class Look {
     self.opacity = opacity
     self.visible = visible
     self.float = float
+    self.shadow = shadow
   }
 
   def color() (R, Int64) {
@@ -53,6 +216,10 @@ class Look {
 
   def fill() (R, Int64) {
     return self.fill
+  }
+
+  def gradient() (R, Gradient) {
+    return self.gradient
   }
 
   def font() String {
@@ -65,6 +232,10 @@ class Look {
 
   def weight() Weight {
     return self.weight
+  }
+
+  def italic() Bool {
+    return self.italic
   }
 
   def border() (R, Float64) {
@@ -96,15 +267,166 @@ class Look {
   def float() (R, (Float64, Float64)) {
     return self.float
   }
+
+  def shadow() (R, Shadow) {
+    return self.shadow
+  }
+
+  // The look's own copies (step 108): each sets one field and keeps
+  // the rest. They lived inline in `Style`'s rebuilds before this step;
+  // they live here now, and a style's look copy is one delegation.
+  def with_color(packed Int64) Look {
+    return Look.new(color: (R.ok, packed), fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_fill(packed Int64) Look {
+    return Look.new(color: self.color, fill: (R.ok, packed),
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  // A gradient ground replaces the flat fill where it is set; the fill
+  // slot stays as it was, and an honoring painter reads one or the
+  // other, never both.
+  def with_gradient(g Gradient) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: (R.ok, g), font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_font(family String) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: family, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_size(px Float64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: (R.ok, px),
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_weight(w Weight) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: w, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  // The italic face, beside the weight: the four facts a toolkit
+  // resolves into a font. A toolkit with one face for the family lets
+  // it alone.
+  def with_italic(on Bool) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: on, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_border(px Float64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: (R.ok, px),
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_border_color(packed Int64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: (R.ok, packed), role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_role(r Role) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: r, radius: self.radius,
+      opacity: self.opacity, visible: self.visible, float: self.float,
+      shadow: self.shadow)
+  }
+
+  def with_radius(r Float64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role, radius: r,
+      opacity: self.opacity, visible: self.visible, float: self.float,
+      shadow: self.shadow)
+  }
+
+  def with_opacity(a Float64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: a, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_visible(on Bool) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: on,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_float(x Float64, y Float64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: (R.ok, (x, y)), shadow: self.shadow)
+  }
+
+  def with_shadow(s Shadow) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: (R.ok, s))
+  }
 }
 
-// Every field unset: the platform's own ink, no fill, its default face and
-// size, regular weight, no border. One value, made once per `style()`.
+// Every field unset: the platform's own ink, no fill, no gradient, its
+// default face and size, regular upright weight, no border. One value,
+// made once per `style()`.
 def plain_look() Look {
-  return Look.new(color: (R.error, 0), fill: (R.error, 0), font: "",
-    size: (R.error, 0.0), weight: Weight.regular, border: (R.error, 0.0),
+  return Look.new(color: (R.error, 0), fill: (R.error, 0),
+    gradient: (R.error, no_gradient()), font: "", size: (R.error, 0.0),
+    weight: Weight.regular, italic: false, border: (R.error, 0.0),
     border_color: (R.error, 0), role: Role.none, radius: 0.0,
-    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)))
+    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)),
+    shadow: (R.error, no_shadow()))
 }
 
 // ---- Theme (step 106) ----
@@ -172,17 +494,21 @@ class Theme {
 
 // A role's look: an ink sets the colour, a fill sets the ground.
 def theme_ink(packed Int64) Look {
-  return Look.new(color: (R.ok, packed), fill: (R.error, 0), font: "",
-    size: (R.error, 0.0), weight: Weight.regular, border: (R.error, 0.0),
+  return Look.new(color: (R.ok, packed), fill: (R.error, 0),
+    gradient: (R.error, no_gradient()), font: "", size: (R.error, 0.0),
+    weight: Weight.regular, italic: false, border: (R.error, 0.0),
     border_color: (R.error, 0), role: Role.none, radius: 0.0,
-    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)))
+    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)),
+    shadow: (R.error, no_shadow()))
 }
 
 def theme_fill(packed Int64) Look {
-  return Look.new(color: (R.error, 0), fill: (R.ok, packed), font: "",
-    size: (R.error, 0.0), weight: Weight.regular, border: (R.error, 0.0),
+  return Look.new(color: (R.error, 0), fill: (R.ok, packed),
+    gradient: (R.error, no_gradient()), font: "", size: (R.error, 0.0),
+    weight: Weight.regular, italic: false, border: (R.error, 0.0),
     border_color: (R.error, 0), role: Role.none, radius: 0.0,
-    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)))
+    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)),
+    shadow: (R.error, no_shadow()))
 }
 
 def theme_light() Theme {
@@ -209,9 +535,9 @@ def theme_look_of(t Theme, r Role) Look {
   }
 }
 
-// A role-bearing look resolved: the theme's colour and ground replace the
-// style's, the node's own type and border stay. The role clears, so a
-// second walk is idempotent.
+// A role-bearing look resolved: the theme's colour and ground replace
+// the style's, the node's own type, border and the rest of its paint
+// facts stay. The role clears, so a second walk is idempotent.
 def resolve_role(t Theme, s Style) Style {
   const r = s.look().role()
   if r == Role.none {
@@ -220,9 +546,11 @@ def resolve_role(t Theme, s Style) Style {
   const by = theme_look_of(t, r)
   const l = s.look()
   return s.with_look(Look.new(color: by.color(), fill: by.fill(),
-    font: l.font(), size: l.size(), weight: l.weight(), border: l.border(),
+    gradient: l.gradient(), font: l.font(), size: l.size(),
+    weight: l.weight(), italic: l.italic(), border: l.border(),
     border_color: l.border_color(), role: Role.none, radius: l.radius(),
-    opacity: l.opacity(), visible: l.visible(), float: l.float()))
+    opacity: l.opacity(), visible: l.visible(), float: l.float(),
+    shadow: l.shadow()))
 }
 
 def theme_kids(t Theme, kids Array[Node]) Array[Node] {
@@ -298,7 +626,10 @@ enum Wrap { no_wrap, words, ellipsis }
 class Style {
   def init(padding Float64, gap Float64, align Align, grow Bool,
            width (R, Float64), height (R, Float64), look Look,
-           wrap Wrap) {
+           wrap Wrap, insets (R, Insets), min_width (R, Float64),
+           max_width (R, Float64), min_height (R, Float64),
+           max_height (R, Float64), aspect (R, Float64), clip Bool,
+           text_align TextAlign) {
     self.padding = padding
     self.gap = gap
     self.align = align
@@ -307,6 +638,14 @@ class Style {
     self.height = height
     self.look = look
     self.wrap = wrap
+    self.insets = insets
+    self.min_width = min_width
+    self.max_width = max_width
+    self.min_height = min_height
+    self.max_height = max_height
+    self.aspect = aspect
+    self.clip = clip
+    self.text_align = text_align
   }
 
   def padding() Float64 {
@@ -341,12 +680,53 @@ class Style {
     return self.wrap
   }
 
+  // The rich style's layout facts (step 108). The insets are the
+  // padding on all four edges where set, and the uniform field is not
+  // read; the bounds cap and floor whatever the box measures; the
+  // aspect derives the unfixed axis; the clip is the container's
+  // overflow rule; the text alignment is how a run sits in its own box.
+  def insets() (R, Insets) {
+    return self.insets
+  }
+
+  def min_width() (R, Float64) {
+    return self.min_width
+  }
+
+  def max_width() (R, Float64) {
+    return self.max_width
+  }
+
+  def min_height() (R, Float64) {
+    return self.min_height
+  }
+
+  def max_height() (R, Float64) {
+    return self.max_height
+  }
+
+  def aspect() (R, Float64) {
+    return self.aspect
+  }
+
+  def clip() Bool {
+    return self.clip
+  }
+
+  def text_align() TextAlign {
+    return self.text_align
+  }
+
   def color() (R, Int64) {
     return self.look.color()
   }
 
   def fill() (R, Int64) {
     return self.look.fill()
+  }
+
+  def gradient() (R, Gradient) {
+    return self.look.gradient()
   }
 
   def font() String {
@@ -361,6 +741,10 @@ class Style {
     return self.look.weight()
   }
 
+  def italic() Bool {
+    return self.look.italic()
+  }
+
   def border() (R, Float64) {
     return self.look.border()
   }
@@ -372,126 +756,110 @@ class Style {
   def with_padding(p Float64) Style {
     return Style.new(padding: p, gap: self.gap, align: self.align,
       grow: self.grow, width: self.width, height: self.height,
-      look: self.look, wrap: self.wrap)
+      look: self.look, wrap: self.wrap, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
   }
 
   def with_gap(g Float64) Style {
     return Style.new(padding: self.padding, gap: g, align: self.align,
       grow: self.grow, width: self.width, height: self.height,
-      look: self.look, wrap: self.wrap)
+      look: self.look, wrap: self.wrap, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
   }
 
   def with_align(a Align) Style {
     return Style.new(padding: self.padding, gap: self.gap, align: a,
       grow: self.grow, width: self.width, height: self.height,
-      look: self.look, wrap: self.wrap)
+      look: self.look, wrap: self.wrap, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
   }
 
   def with_grow(g Bool) Style {
     return Style.new(padding: self.padding, gap: self.gap,
       align: self.align, grow: g, width: self.width, height: self.height,
-      look: self.look, wrap: self.wrap)
+      look: self.look, wrap: self.wrap, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
   }
 
   def with_width(w Float64) Style {
     return Style.new(padding: self.padding, gap: self.gap,
       align: self.align, grow: self.grow, width: (R.ok, w),
-      height: self.height, look: self.look, wrap: self.wrap)
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
   }
 
   def with_height(h Float64) Style {
     return Style.new(padding: self.padding, gap: self.gap,
       align: self.align, grow: self.grow, width: self.width,
-      height: (R.ok, h), look: self.look, wrap: self.wrap)
+      height: (R.ok, h), look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
   }
 
-  // The look's own copies: each sets one field and keeps the rest. The
-  // constructor is rebuilt whole because `Look` is a value, so a copy is
-  // how a field changes.
+  // The look's copies are one delegation now: each field's copy lives
+  // on `Look` (step 108), and the style hands its look over whole.
   def with_color(packed Int64) Style {
-    const l = self.look
-    return Style.new(padding: self.padding, gap: self.gap,
-      align: self.align, grow: self.grow, width: self.width,
-      height: self.height, look: Look.new(color: (R.ok, packed),
-        fill: l.fill(), font: l.font(), size: l.size(), weight: l.weight(),
-        border: l.border(), border_color: l.border_color(), role: self.look.role(),
-        radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
+    return self.with_look(self.look.with_color(packed))
   }
 
   def with_fill(packed Int64) Style {
-    const l = self.look
-    return Style.new(padding: self.padding, gap: self.gap,
-      align: self.align, grow: self.grow, width: self.width,
-      height: self.height, look: Look.new(color: l.color(),
-        fill: (R.ok, packed), font: l.font(), size: l.size(),
-        weight: l.weight(), border: l.border(),
-        border_color: l.border_color(), role: self.look.role(),
-        radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
+    return self.with_look(self.look.with_fill(packed))
   }
 
   def with_font(family String) Style {
-    const l = self.look
-    return Style.new(padding: self.padding, gap: self.gap,
-      align: self.align, grow: self.grow, width: self.width,
-      height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
-        font: family, size: l.size(), weight: l.weight(),
-        border: l.border(), border_color: l.border_color(), role: self.look.role(),
-        radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
+    return self.with_look(self.look.with_font(family))
   }
 
   def with_size(px Float64) Style {
-    const l = self.look
-    return Style.new(padding: self.padding, gap: self.gap,
-      align: self.align, grow: self.grow, width: self.width,
-      height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
-        font: l.font(), size: (R.ok, px), weight: l.weight(),
-        border: l.border(), border_color: l.border_color(), role: self.look.role(),
-        radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
+    return self.with_look(self.look.with_size(px))
   }
 
   def with_weight(w Weight) Style {
-    const l = self.look
-    return Style.new(padding: self.padding, gap: self.gap,
-      align: self.align, grow: self.grow, width: self.width,
-      height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
-        font: l.font(), size: l.size(), weight: w, border: l.border(),
-        border_color: l.border_color(), role: self.look.role(),
-        radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
+    return self.with_look(self.look.with_weight(w))
+  }
+
+  def with_italic(on Bool) Style {
+    return self.with_look(self.look.with_italic(on))
   }
 
   def with_border(px Float64) Style {
-    const l = self.look
-    return Style.new(padding: self.padding, gap: self.gap,
-      align: self.align, grow: self.grow, width: self.width,
-      height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
-        font: l.font(), size: l.size(), weight: l.weight(),
-        border: (R.ok, px), border_color: l.border_color(), role: self.look.role(),
-        radius: self.look.radius(), opacity: self.look.opacity(),
-        visible: self.look.visible(), float: self.look.float()), wrap: self.wrap)
+    return self.with_look(self.look.with_border(px))
   }
 
   def with_border_color(packed Int64) Style {
-    const l = self.look
-    return Style.new(padding: self.padding, gap: self.gap,
-      align: self.align, grow: self.grow, width: self.width,
-      height: self.height, look: Look.new(color: l.color(), fill: l.fill(),
-        font: l.font(), size: l.size(), weight: l.weight(),
-        border: l.border(), border_color: (R.ok, packed),
-        role: self.look.role(), radius: self.look.radius(),
-        opacity: self.look.opacity(), visible: self.look.visible(), float: self.look.float()),
-      wrap: self.wrap)
+    return self.with_look(self.look.with_border_color(packed))
+  }
+
+  def with_gradient(g Gradient) Style {
+    return self.with_look(self.look.with_gradient(g))
+  }
+
+  def with_shadow(s Shadow) Style {
+    shadow_sane(s)
+    return self.with_look(self.look.with_shadow(s))
   }
 
   // The wrap mode's own copy.
   def with_wrap(w Wrap) Style {
     return Style.new(padding: self.padding, gap: self.gap,
       align: self.align, grow: self.grow, width: self.width,
-      height: self.height, look: self.look, wrap: w)
+      height: self.height, look: self.look, wrap: w, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
   }
 
   // The look's own copy (step 106): `with_theme` replaces a role-bearing
@@ -499,15 +867,162 @@ class Style {
   def with_look(l Look) Style {
     return Style.new(padding: self.padding, gap: self.gap,
       align: self.align, grow: self.grow, width: self.width,
-      height: self.height, look: l, wrap: self.wrap)
+      height: self.height, look: l, wrap: self.wrap, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
   }
 
   def with_role(r Role) Style {
-    const l = self.look
-    return self.with_look(Look.new(color: l.color(), fill: l.fill(),
-      font: l.font(), size: l.size(), weight: l.weight(),
-      border: l.border(), border_color: l.border_color(), role: r,
-      radius: l.radius(), opacity: l.opacity(), visible: l.visible(), float: l.float()))
+    return self.with_look(self.look.with_role(r))
+  }
+
+  // The rich style's own copies (step 108). The insets say all four
+  // edges and retire the uniform padding where they are set; the bounds
+  // refuse a negative edge and a crossing pair, naming both numbers, so
+  // a contradiction surfaces where it is written; the aspect refuses a
+  // ratio no box can measure.
+  def with_insets(i Insets) Style {
+    insets_sane(i.top(), i.right(), i.bottom(), i.left())
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: (R.ok, i), min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  def with_min_width(w Float64) Style {
+    if w < 0.0 {
+      raise Exception.new(
+        message: "ui.style: min_width cannot be negative")
+    }
+    case self.max_width {
+      (R.ok, m) then {
+        if w > m {
+          raise Exception.new(message:
+            "ui.style: min_width ${w} sits above the style's max_width ${m}")
+        }
+      }
+      (R.error, _) then { }
+    }
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: (R.ok, w),
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  def with_max_width(w Float64) Style {
+    if w < 0.0 {
+      raise Exception.new(
+        message: "ui.style: max_width cannot be negative")
+    }
+    case self.min_width {
+      (R.ok, m) then {
+        if w < m {
+          raise Exception.new(message:
+            "ui.style: max_width ${w} sits below the style's min_width ${m}")
+        }
+      }
+      (R.error, _) then { }
+    }
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: (R.ok, w), min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  def with_min_height(h Float64) Style {
+    if h < 0.0 {
+      raise Exception.new(
+        message: "ui.style: min_height cannot be negative")
+    }
+    case self.max_height {
+      (R.ok, m) then {
+        if h > m {
+          raise Exception.new(message:
+            "ui.style: min_height ${h} sits above the style's max_height ${m}")
+        }
+      }
+      (R.error, _) then { }
+    }
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: (R.ok, h),
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  def with_max_height(h Float64) Style {
+    if h < 0.0 {
+      raise Exception.new(
+        message: "ui.style: max_height cannot be negative")
+    }
+    case self.min_height {
+      (R.ok, m) then {
+        if h < m {
+          raise Exception.new(message:
+            "ui.style: max_height ${h} sits below the style's min_height ${m}")
+        }
+      }
+      (R.error, _) then { }
+    }
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: (R.ok, h), aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  def with_aspect(r Float64) Style {
+    if r <= 0.0 {
+      raise Exception.new(message:
+        "ui.style: the aspect ratio must be above zero, not ${r}")
+    }
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: (R.ok, r), clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  // The container's overflow rule: children paint only inside the frame
+  // where the painter can cut them. A leaf is painted whole, so a
+  // backend that paints leaves at absolute frames lets it alone rather
+  // than drop a half-visible child.
+  def with_clip(on Bool) Style {
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: on,
+      text_align: self.text_align)
+  }
+
+  // How a run of text sits inside its own box; the container's `align`
+  // still places the box itself.
+  def with_text_align(a TextAlign) Style {
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: a)
   }
 
   def role() Role {
@@ -527,48 +1042,37 @@ class Style {
   }
 
   def with_radius(r Float64) Style {
-    const l = self.look
-    return self.with_look(Look.new(color: l.color(), fill: l.fill(),
-      font: l.font(), size: l.size(), weight: l.weight(),
-      border: l.border(), border_color: l.border_color(), role: l.role(),
-      radius: r, opacity: l.opacity(), visible: l.visible(), float: l.float()))
+    return self.with_look(self.look.with_radius(r))
   }
 
   def with_opacity(a Float64) Style {
-    const l = self.look
-    return self.with_look(Look.new(color: l.color(), fill: l.fill(),
-      font: l.font(), size: l.size(), weight: l.weight(),
-      border: l.border(), border_color: l.border_color(), role: l.role(),
-      radius: l.radius(), opacity: a, visible: l.visible(), float: l.float()))
+    return self.with_look(self.look.with_opacity(a))
   }
 
   def with_visible(on Bool) Style {
-    const l = self.look
-    return self.with_look(Look.new(color: l.color(), fill: l.fill(),
-      font: l.font(), size: l.size(), weight: l.weight(),
-      border: l.border(), border_color: l.border_color(), role: l.role(),
-      radius: l.radius(), opacity: l.opacity(), visible: on,
-      float: l.float()))
+    return self.with_look(self.look.with_visible(on))
   }
 
   def float() (R, (Float64, Float64)) {
     return self.look.float()
   }
 
+  def shadow() (R, Shadow) {
+    return self.look.shadow()
+  }
+
   def with_float(x Float64, y Float64) Style {
-    const l = self.look
-    return self.with_look(Look.new(color: l.color(), fill: l.fill(),
-      font: l.font(), size: l.size(), weight: l.weight(),
-      border: l.border(), border_color: l.border_color(), role: l.role(),
-      radius: l.radius(), opacity: l.opacity(), visible: l.visible(),
-      float: (R.ok, (x, y))))
+    return self.with_look(self.look.with_float(x, y))
   }
 }
 
 def style() Style {
   return Style.new(padding: 0.0, gap: 0.0, align: Align.start, grow: false,
     width: (R.error, 0.0), height: (R.error, 0.0), look: plain_look(),
-    wrap: Wrap.no_wrap)
+    wrap: Wrap.no_wrap, insets: (R.error, no_insets()),
+    min_width: (R.error, 0.0), max_width: (R.error, 0.0),
+    min_height: (R.error, 0.0), max_height: (R.error, 0.0),
+    aspect: (R.error, 0.0), clip: false, text_align: TextAlign.start)
 }
 
 // A run of text's width at a size, as the portable estimate: 0.6 of the

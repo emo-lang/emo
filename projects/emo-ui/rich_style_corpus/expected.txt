@@ -1,0 +1,10 @@
+Column pad=0.0 gap=2.0 align=start grow=false w=auto h=auto
+  Text "plain" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto insets=12.0,16.0,12.0,16.0 min_w=240.0 max_w=480.0 clip radius=10.0 gradient=4281558732->4291585587/vertical shadow=1711276032,8.0,0.0,4.0
+    Text "Rich Card" pad=0.0 gap=0.0 align=start grow=false w=300.0 h=auto text_align=center size=18.0 weight=bold wrap=words italic
+    Text "a gradient ground, a shadow, a clip" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Text "poster" pad=0.0 gap=0.0 align=start grow=false w=320.0 h=auto aspect=1.777
+  Spacer pad=0.0 gap=0.0 align=start grow=true w=auto h=auto min_h=40.0 max_h=80.0
+  Text "a long line cut to the right edge" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto text_align=end wrap=ellipsis
+  Text "inset" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto insets=4.0,4.0,4.0,4.0
+

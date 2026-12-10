@@ -572,8 +572,25 @@ wrote before this step. `ui.text_width` measures a run at `0.6 × size`
 per byte, an estimate stated as one, so a `size`d label widens its box;
 the platform's exact metrics are a `Meter` the backend would supply, the
 named follow-up. What the look deliberately does not add: a cascade (a
-`Theme` is a value the application threads), corner radius, opacity, or
-font files (the family is one the toolkit resolves).
+`Theme` is a value the application threads) or font files (the family is
+one the toolkit resolves); the paint facts that did land — `radius`,
+`opacity`, `visible`, `float` — are step 106, and the theme is step 106's
+merged value.
+
+**The rich style landed in step 108.** `Style` grows the per-edge
+`Insets` (which replace the uniform padding where set — the two never
+mix), the four size bounds (`min`/`max` width and height, the pair
+refusing to cross at the copy), the aspect ratio (which derives the axis
+the style leaves unfixed and refuses `r <= 0`), the container's overflow
+clip, and the run's seat (`TextAlign`, its own enum because a run cannot
+stretch). `Look` grows the gradient ground (a two-stop linear ramp along
+one axis, which replaces the flat fill where set), the italic face, and
+the shadow (colour, blur, offset, the negative radius refused). The
+mechanism is step 100's: a factory, `with_*` copies, "unset is explicit",
+and every backend paints what it honors — the Web backend maps all of
+the new fields, the native box models measure the layout facts, and no
+node is new. No z-order: a child paints where it stands in the array,
+and one that must cross a later subtree is an `overlay` and a `float`.
 
 ### Layer 5 — state and the app loop
 

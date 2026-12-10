@@ -834,6 +834,128 @@ def style_checks() {
     "the debug form names the point")
 }
 
+// The rich style (step 108): the insets, the bounds, the aspect, the
+// clip, the run's seat and the new paint facts — each copy, its
+// default, its fragment in the debug form, and what a theme resolution
+// keeps.
+def rich_style_checks() {
+  const base = ui.style()
+  case base.insets() {
+    (R.error, _) then { check(true, "a style starts without per-edge insets") }
+    (R.ok, _) then { check(false, "a style starts without per-edge insets") }
+  }
+  check(base.min_width() == (R.error, 0.0) && base.max_width() == (R.error, 0.0),
+    "and without width bounds")
+  check(base.min_height() == (R.error, 0.0)
+    && base.max_height() == (R.error, 0.0), "and without height bounds")
+  check(base.aspect() == (R.error, 0.0), "and without an aspect")
+  check(!base.clip(), "and it does not clip")
+  check(base.text_align() == ui.TextAlign.start, "and its runs start")
+  check(!base.italic(), "and it is upright")
+  case base.gradient() {
+    (R.error, _) then { check(true, "and its ground is the platform's own") }
+    (R.ok, _) then { check(false, "and its ground is the platform's own") }
+  }
+  case base.shadow() {
+    (R.error, _) then { check(true, "and it casts no shadow") }
+    (R.ok, _) then { check(false, "and it casts no shadow") }
+  }
+
+  const card = base.with_insets(ui.insets(12.0, 16.0, 12.0, 16.0))
+  var top = 0.0
+  var right = 0.0
+  var bottom = 0.0
+  var left = 0.0
+  case card.insets() {
+    (R.ok, i) then {
+      top = i.top()
+      right = i.right()
+      bottom = i.bottom()
+      left = i.left()
+    }
+    (R.error, _) then { }
+  }
+  check(top == 12.0 && right == 16.0 && bottom == 12.0 && left == 16.0,
+    "with_insets sets the four edges")
+  check(card.with_padding(2.0).insets() == card.insets(),
+    "and a padding copy keeps them")
+
+  const bounded = card.with_min_width(240.0).with_max_width(480.0).with_min_height(
+    40.0).with_max_height(80.0)
+  check(bounded.min_width() == (R.ok, 240.0)
+    && bounded.max_width() == (R.ok, 480.0), "with_min_width and with_max_width set the bounds")
+  check(bounded.with_gap(2.0).min_height() == (R.ok, 40.0),
+    "and a layout copy keeps them")
+
+  const shaped = bounded.with_aspect(1.5).with_clip(true).with_text_align(
+    ui.TextAlign.center)
+  check(shaped.aspect() == (R.ok, 1.5), "with_aspect sets the ratio")
+  check(shaped.clip(), "with_clip turns the overflow rule on")
+  check(shaped.text_align() == ui.TextAlign.center,
+    "with_text_align sets the run's seat")
+  check(shaped.with_width(300.0).clip(),
+    "and the layout copies keep the rich layout")
+
+  const ground = shaped.with_gradient(ui.linear(0xFF3366CC, 0xFFCC6633,
+    ui.GradientAxis.vertical)).with_italic(true).with_shadow(
+    ui.shadow(0x66000000, 8.0, 0.0, 4.0))
+  var from = 0
+  var axis = ui.GradientAxis.horizontal
+  case ground.gradient() {
+    (R.ok, g) then {
+      from = g.from()
+      axis = g.axis()
+    }
+    (R.error, _) then { }
+  }
+  check(from == 0xFF3366CC && axis == ui.GradientAxis.vertical,
+    "with_gradient sets the ramp and its axis")
+  check(ground.italic(), "with_italic sets the face")
+  var radius = 0.0 - 1.0
+  case ground.shadow() {
+    (R.ok, d) then { radius = d.radius() }
+    (R.error, _) then { }
+  }
+  check(radius == 8.0, "with_shadow sets the blur")
+  check(ground.with_height(200.0).shadow() == ground.shadow(),
+    "and a layout copy keeps the rich look")
+
+  // A theme resolution replaces the role's colour and ground and keeps
+  // the rest of the paint facts, the rich ones included.
+  const themed = ui.with_theme(ui.theme_light(),
+    ui.text("x", ground.with_role(ui.Role.accent)))
+  check(themed.style().gradient() == ground.gradient(),
+    "a resolved role keeps the gradient")
+  check(themed.style().italic(), "and the face")
+  check(themed.style().shadow() == ground.shadow(), "and the shadow")
+
+  // The debug form names each rich field where it is set, and a plain
+  // style carries none of the fragments.
+  const shown = debug.brief(ground)
+  check(contains(shown, "insets=12.0,16.0,12.0,16.0"),
+    "the debug form names the insets")
+  check(contains(shown, "min_w=240.0") && contains(shown, "max_w=480.0"),
+    "and the width bounds")
+  check(contains(shown, "min_h=40.0") && contains(shown, "max_h=80.0"),
+    "and the height bounds")
+  check(contains(shown, "aspect=1.5"), "and the aspect")
+  check(contains(shown, " clip"), "and the clip")
+  check(contains(shown, "text_align=center"), "and the run's seat")
+  check(contains(shown, "gradient=4281558732->4291585587/vertical"),
+    "and the gradient ground")
+  check(contains(shown, "italic"), "and the face")
+  check(contains(shown, "shadow=1711276032,8.0,0.0,4.0"), "and the shadow")
+  check(!contains(debug.brief(base), "insets=")
+    && !contains(debug.brief(base), "min_w=")
+    && !contains(debug.brief(base), "aspect=")
+    && !contains(debug.brief(base), "clip")
+    && !contains(debug.brief(base), "text_align=")
+    && !contains(debug.brief(base), "gradient=")
+    && !contains(debug.brief(base), "italic")
+    && !contains(debug.brief(base), "shadow="),
+    "a plain style carries no rich fragment")
+}
+
 def theme_checks() {
   const t = ui.theme_light()
   check(t.ink().color() == (R.ok, 0xFF1A1A1A), "the light theme's ink")
@@ -1183,6 +1305,7 @@ effect_checks()
 window_checks()
 theme_checks()
 style_checks()
+rich_style_checks()
 layout_checks()
 widget_checks()
 effects_loop_checks()

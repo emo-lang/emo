@@ -1,0 +1,12 @@
+// The shadow's refusal (step 108): the offset may point either way,
+// the blur may not be negative — the factory and the style's copy say
+// the same sentence.
+//
+//   emo run negative_radius.emo   -> exits 1
+
+def main() {
+  println(ui.debug.brief(ui.style().with_shadow(ui.shadow(0x66000000,
+    0.0 - 8.0, 0.0, 4.0))))
+}
+
+main()

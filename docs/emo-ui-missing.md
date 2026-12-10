@@ -159,19 +159,26 @@ byte-identical on the interpreter and all five compiled targets.
 
 What it does not close: *a theme and the paint facts landed 2026-11-29
 (step 106):* `Theme` is a value `with_theme` merges once, and `radius`,
-`opacity`, `visible` and `float` ride `Style`. *Wrapping landed 2026-11-29
-(step 105):*
+`opacity`, `visible` and `float` ride `Style`. *Wrapping landed
+2026-11-29 (step 105):*
 `Wrap` (`no_wrap`/`words`/`ellipsis`) rides `Style`, `ui.paragraph` is the
-words form, and every backend performs it with its own layout. *Still
-open:* selection, no clipboard, no input method in the core or any hosted
-backend;
+words form, and every backend performs it with its own layout. *The rich
+style landed 2026-12-10 (step 108):* per-edge `Insets`, the four size
+bounds, the aspect ratio, the overflow clip, the text alignment, and the
+gradient, italic and shadow facts — the Web backend maps all of them,
+the native box models measure the layout facts, and the rest of the
+native paint is recorded in `CHECK.md`. *Still open:* selection, no
+clipboard, no input method in the core or any hosted backend;
 the clipboard the metal desktop grew is its own (`projects/emo-desktop/docs/TASKS.md`,
 M34). Fonts are the family name a toolkit resolves, not a font file the
-core loads — the framebuffer's `raster.Strike` is still its own. Layout has
-no stacking, no absolute placement, no overflow rule and no minimum or
-maximum size, and text measurement is the `0.6 × size` estimate, not a real
-metric: the native box models and `ui.text_width` agree on the estimate, and
-the platform's exact metrics are a `Meter` the backend would supply. One
+core loads — the framebuffer's `raster.Strike` is still its own. Layout
+has its stacking in the overlay's draw order and its absolute placement
+in `float` (step 106); a z-order is decided against for now — a child
+paints where it stands in the array, and one that must cross a later
+subtree is an `overlay` and a `float` — and text measurement is still
+the `0.6 × size` estimate, not a real metric: the native box models and
+`ui.text_width` agree on the estimate, and the platform's exact metrics
+are a `Meter` the backend would supply. One
 style number is still not one length: `box.emo` measures it in points,
 `ui_tui` in cells and `projects/emo-ui/browser/css.emo` in CSS pixels. The
 assessment promises nothing here: "no layout parity guarantee" is on its

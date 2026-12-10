@@ -1,7 +1,7 @@
-// The native backends' box model, in points.
+// The GTK backend's box model, in points.
 //
-// The toolkits have layout engines, but a tree that is rebuilt on every
-// event is not what they are for: the backend places every leaf at an
+// GTK has a layout engine, but a tree that is rebuilt on every event
+// is not what its layout is for: the backend places every leaf at an
 // absolute frame. The measurement is the core's arithmetic in points —
 // `padding`, `gap`, `align`, `grow`, `width` and `height` mean what the
 // core says they mean — and this module stays pure, so a test reads it
@@ -13,7 +13,7 @@
 //
 // It is a module of its own because the interpreter refuses a foreign
 // def at load time (E3009): the package's test can require the layout
-// without pulling in the AppKit verbs.
+// without pulling in the GTK verbs.
 
 import "emo/ui"
 
@@ -103,9 +103,9 @@ class Frame {
 }
 
 // The point sizes a leaf asks for: the system font's line height, a
-// control's height, and enough width for its text. A toolkit would
-// measure a real string more precisely, but a rebuilt frame wants a
-// stable number, and the corpus compares structure, not typography.
+// control's height, and enough width for its text. GTK would measure a
+// real string more precisely, but a rebuilt frame wants a stable
+// number, and the corpus compares structure, not typography.
 def line_of(n ui.Node) String {
   if n.is(ui.Text) {
     return n.body()
@@ -164,6 +164,81 @@ def fixed(slot (R, Float64)) Float64 {
   }
 }
 
+// The effective insets (step 108): the per-edge value where set, the
+// uniform padding on all four edges where not. The two never mix.
+def pads_of(s ui.Style) ui.Insets {
+  case s.insets() {
+    (R.ok, i) then { return i }
+    (R.error, _) then {
+      return ui.insets(s.padding(), s.padding(), s.padding(), s.padding())
+    }
+  }
+}
+
+// One bound's half (step 108): a maximum caps, a minimum floors, the
+// maximum first so the minimum wins a crossing pair — which the style
+// refuses to carry.
+def capped(slot (R, Float64), v Float64) Float64 {
+  var out = v
+  case slot {
+    (R.ok, m) then {
+      if out > m {
+        out = m
+      }
+    }
+    (R.error, _) then { }
+  }
+  return out
+}
+
+def floored(slot (R, Float64), v Float64) Float64 {
+  var out = v
+  case slot {
+    (R.ok, m) then {
+      if out < m {
+        out = m
+      }
+    }
+    (R.error, _) then { }
+  }
+  return out
+}
+
+// The bounds and the aspect (step 108), applied to whatever the box
+// measured: each axis meets its own bounds, then a set aspect derives
+// the axis the style leaves unfixed — a fixed width derives the
+// height, a fixed height the width, neither fixed derives the height
+// from the clamped width — and the derived axis meets its bounds too.
+def fitted(s ui.Style, e Extent) Extent {
+  const cw = floored(s.min_width(), capped(s.max_width(), e.w()))
+  const ch = floored(s.min_height(), capped(s.max_height(), e.h()))
+  case s.aspect() {
+    (R.ok, r) then {
+      case s.width() {
+        (R.ok, _) then {
+          return Extent.new(w: cw,
+            h: floored(s.min_height(), capped(s.max_height(), cw / r)))
+        }
+        (R.error, _) then {
+          case s.height() {
+            (R.ok, _) then {
+              return Extent.new(
+                w: floored(s.min_width(), capped(s.max_width(), ch * r)),
+                h: ch)
+            }
+            (R.error, _) then {
+              return Extent.new(w: cw,
+                h: floored(s.min_height(), capped(s.max_height(), cw / r)))
+            }
+          }
+        }
+      }
+    }
+    (R.error, _) then { }
+  }
+  return Extent.new(w: cw, h: ch)
+}
+
 def intrinsic(n ui.Node) Extent {
   if n.is(ui.Spacer) {
     return Extent.new(w: 0.0, h: 0.0)
@@ -189,36 +264,36 @@ def measure(n ui.Node, avail_w Float64) Extent {
   const fw = fixed(s.width())
   const fh = fixed(s.height())
   if n.is(ui.Column) {
-    return measure_column(n, s, fw, fh, avail_w)
+    return fitted(s, measure_column(n, s, fw, fh, avail_w))
   }
   // A `Scroll` is a vertical box at a fixed viewport height: without a
   // scroll offset it measures and places exactly like a column.
   if n.is(ui.Scroll) {
-    return measure_column(n, s, fw, fh, avail_w)
+    return fitted(s, measure_column(n, s, fw, fh, avail_w))
   }
   if n.is(ui.Row) {
-    return measure_row(n, s, fw, fh)
+    return fitted(s, measure_row(n, s, fw, fh))
   }
   if n.is(ui.Overlay) {
-    return measure_overlay(n, s, fw, fh, avail_w)
+    return fitted(s, measure_overlay(n, s, fw, fh, avail_w))
   }
   if n.is(ui.Split) {
-    return measure_split(n, s, fw, fh)
+    return fitted(s, measure_split(n, s, fw, fh))
   }
   const e = intrinsic(n)
   const w = if fw >= 0.0 { fw } else { e.w() }
   const h = if fh >= 0.0 { fh } else { e.h() }
-  return Extent.new(w: w, h: h)
+  return fitted(s, Extent.new(w: w, h: h))
 }
 
 def measure_overlay(n ui.Node, s ui.Style, fw Float64, fh Float64,
                     avail_w Float64) Extent {
-  const pad = s.padding()
+  const pads = pads_of(s)
   const kids = n.children()
   var maxw = 0.0
   var maxh = 0.0
   for var i = 0; i < kids.length(); i = i + 1 {
-    const e = measure(kids[i], avail_w - pad * 2.0)
+    const e = measure(kids[i], avail_w - pads.left() - pads.right())
     if e.w() > maxw {
       maxw = e.w()
     }
@@ -226,13 +301,13 @@ def measure_overlay(n ui.Node, s ui.Style, fw Float64, fh Float64,
       maxh = e.h()
     }
   }
-  const w = if fw >= 0.0 { fw } else { maxw + pad * 2.0 }
-  const h = if fh >= 0.0 { fh } else { maxh + pad * 2.0 }
+  const w = if fw >= 0.0 { fw } else { maxw + pads.left() + pads.right() }
+  const h = if fh >= 0.0 { fh } else { maxh + pads.top() + pads.bottom() }
   return Extent.new(w: w, h: h)
 }
 
 def measure_split(n ui.Node, s ui.Style, fw Float64, fh Float64) Extent {
-  const pad = s.padding()
+  const pads = pads_of(s)
   const kids = n.children()
   var aw = 0.0
   var ah = 0.0
@@ -245,17 +320,20 @@ def measure_split(n ui.Node, s ui.Style, fw Float64, fh Float64) Extent {
       ah = e.h()
     }
   }
-  const w = if fw >= 0.0 { fw } else { aw + pad * 2.0 }
-  const h = if fh >= 0.0 { fh } else { ah + pad * 2.0 }
+  const w = if fw >= 0.0 { fw } else { aw + pads.left() + pads.right() }
+  const h = if fh >= 0.0 { fh } else { ah + pads.top() + pads.bottom() }
   return Extent.new(w: w, h: h)
 }
 
 def measure_column(n ui.Node, s ui.Style, fw Float64, fh Float64,
                    avail_w Float64) Extent {
-  const pad = s.padding()
+  const pads = pads_of(s)
   const gap = s.gap()
   const kids = n.children()
-  const inner = if avail_w >= 0.0 { avail_w - pad * 2.0 } else { 0.0 - 1.0 }
+  var inner = 0.0 - 1.0
+  if avail_w >= 0.0 {
+    inner = avail_w - pads.left() - pads.right()
+  }
   var maxw = 0.0
   var total = 0.0
   for var i = 0; i < kids.length(); i = i + 1 {
@@ -268,13 +346,13 @@ def measure_column(n ui.Node, s ui.Style, fw Float64, fh Float64,
   if kids.length() > 0 {
     total = total + gap * (kids.length() - 1).to_float64()
   }
-  const w = if fw >= 0.0 { fw } else { maxw + pad * 2.0 }
-  const h = if fh >= 0.0 { fh } else { total + pad * 2.0 }
+  const w = if fw >= 0.0 { fw } else { maxw + pads.left() + pads.right() }
+  const h = if fh >= 0.0 { fh } else { total + pads.top() + pads.bottom() }
   return Extent.new(w: w, h: h)
 }
 
 def measure_row(n ui.Node, s ui.Style, fw Float64, fh Float64) Extent {
-  const pad = s.padding()
+  const pads = pads_of(s)
   const gap = s.gap()
   const kids = n.children()
   var total = 0.0
@@ -289,8 +367,8 @@ def measure_row(n ui.Node, s ui.Style, fw Float64, fh Float64) Extent {
   if kids.length() > 0 {
     total = total + gap * (kids.length() - 1).to_float64()
   }
-  const w = if fw >= 0.0 { fw } else { total + pad * 2.0 }
-  const h = if fh >= 0.0 { fh } else { maxh + pad * 2.0 }
+  const w = if fw >= 0.0 { fw } else { total + pads.left() + pads.right() }
+  const h = if fh >= 0.0 { fh } else { maxh + pads.top() + pads.bottom() }
   return Extent.new(w: w, h: h)
 }
 
@@ -352,10 +430,11 @@ def place_plain(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
 def place_overlay(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
                   out ArrayBuilder) ArrayBuilder {
   const s = p.node().style()
-  const pad = s.padding()
+  const pads = pads_of(s)
   const kids = p.kids()
   for var i = 0; i < kids.length(); i = i + 1 {
-    place(kids[i], x + pad, y + pad, w - pad * 2.0, h - pad * 2.0, out)
+    place(kids[i], x + pads.left(), y + pads.top(),
+      w - pads.left() - pads.right(), h - pads.top() - pads.bottom(), out)
   }
   return out
 }
@@ -365,13 +444,13 @@ def place_split(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
   const n = p.node()
   if n.is(ui.Split) {
     const s = n.style()
-    const pad = s.padding()
+    const pads = pads_of(s)
     const kids = p.kids()
     if kids.length() >= 2 {
-      const ix = x + pad
-      const iy = y + pad
-      const iw = w - pad * 2.0
-      const ih = h - pad * 2.0
+      const ix = x + pads.left()
+      const iy = y + pads.top()
+      const iw = w - pads.left() - pads.right()
+      const ih = h - pads.top() - pads.bottom()
       if n.axis() == ui.SplitAxis.horizontal {
         const first_w = iw * n.ratio()
         place(kids[0], ix, iy, first_w, ih, out)
@@ -424,11 +503,11 @@ def place_column(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
                  out ArrayBuilder) ArrayBuilder {
   const n = p.node()
   const s = n.style()
-  const pad = s.padding()
+  const pads = pads_of(s)
   const gap = s.gap()
   const kids = p.kids()
-  const inner_w = w - pad * 2.0
-  const inner_h = h - pad * 2.0
+  const inner_w = w - pads.left() - pads.right()
+  const inner_h = h - pads.top() - pads.bottom()
   var total = 0.0
   for var i = 0; i < kids.length(); i = i + 1 {
     total = total + measure(kids[i].node(), inner_w).h()
@@ -447,7 +526,7 @@ def place_column(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
   const leftover = inner_h - total
   const share = if growers > 0 { leftover / growers.to_float64() } else { 0.0 }
   const align = s.align()
-  var cursor = y + pad
+  var cursor = y + pads.top()
   for var i = 0; i < kids.length(); i = i + 1 {
     const e = measure(kids[i].node(), inner_w)
     var ch = e.h()
@@ -458,15 +537,21 @@ def place_column(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
       }
     }
     var cw = e.w()
-    var cx = x + pad
-    if align == ui.Align.center {
-      cx = x + pad + (inner_w - cw) / 2.0
-    }
-    if align == ui.Align.end {
-      cx = x + pad + (inner_w - cw)
-    }
     if align == ui.Align.stretch {
       cw = inner_w
+    }
+    // The child's own bounds cap the placed frame (step 108): a
+    // grower's share and a stretch both stop at its maximum and floor
+    // at its minimum.
+    const cs = kids[i].node().style()
+    cw = floored(cs.min_width(), capped(cs.max_width(), cw))
+    ch = floored(cs.min_height(), capped(cs.max_height(), ch))
+    var cx = x + pads.left()
+    if align == ui.Align.center {
+      cx = x + pads.left() + (inner_w - cw) / 2.0
+    }
+    if align == ui.Align.end {
+      cx = x + pads.left() + (inner_w - cw)
     }
     place(kids[i], cx, cursor, cw, ch, out)
     cursor = cursor + ch + gap
@@ -481,11 +566,11 @@ def place_row(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
               out ArrayBuilder) ArrayBuilder {
   const n = p.node()
   const s = n.style()
-  const pad = s.padding()
+  const pads = pads_of(s)
   const gap = s.gap()
   const kids = p.kids()
-  const inner_w = w - pad * 2.0
-  const inner_h = h - pad * 2.0
+  const inner_w = w - pads.left() - pads.right()
+  const inner_h = h - pads.top() - pads.bottom()
   var total = 0.0
   for var i = 0; i < kids.length(); i = i + 1 {
     total = total + measure(kids[i].node(), 0.0 - 1.0).w()
@@ -504,7 +589,7 @@ def place_row(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
   const leftover = inner_w - total
   const share = if growers > 0 { leftover / growers.to_float64() } else { 0.0 }
   const align = s.align()
-  var cursor = x + pad
+  var cursor = x + pads.left()
   for var i = 0; i < kids.length(); i = i + 1 {
     const e = measure(kids[i].node(), 0.0 - 1.0)
     var cw = e.w()
@@ -515,15 +600,20 @@ def place_row(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
       }
     }
     var ch = e.h()
-    var cy = y + pad
-    if align == ui.Align.center {
-      cy = y + pad + (inner_h - ch) / 2.0
-    }
-    if align == ui.Align.end {
-      cy = y + pad + (inner_h - ch)
-    }
     if align == ui.Align.stretch {
       ch = inner_h
+    }
+    // The child's own bounds cap the placed frame (step 108), the
+    // column's rule on the row's axis.
+    const cs = kids[i].node().style()
+    cw = floored(cs.min_width(), capped(cs.max_width(), cw))
+    ch = floored(cs.min_height(), capped(cs.max_height(), ch))
+    var cy = y + pads.top()
+    if align == ui.Align.center {
+      cy = y + pads.top() + (inner_h - ch) / 2.0
+    }
+    if align == ui.Align.end {
+      cy = y + pads.top() + (inner_h - ch)
     }
     place(kids[i], cursor, cy, cw, ch, out)
     cursor = cursor + cw + gap

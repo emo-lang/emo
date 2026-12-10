@@ -150,6 +150,55 @@ def mapping_checks() {
   check(at(floated, "position") == "absolute"
     && at(floated, "left") == "10.0px" && at(floated, "top") == "20.0px",
     "a float is out of the flow at its point")
+
+  // The rich style (step 108), one mapping each.
+  const inset = css.declarations("column",
+    plain.with_insets(ui.insets(12.0, 16.0, 12.0, 16.0)))
+  check(at(inset, "padding-top") == "12.0px" && at(inset, "padding-right")
+    == "16.0px" && at(inset, "padding-bottom") == "12.0px"
+    && at(inset, "padding-left") == "16.0px",
+    "the insets are the padding, edge by edge")
+  check(!has(inset, "padding"), "and the uniform field is not emitted")
+  const bounded = css.declarations("column",
+    plain.with_min_width(240.0).with_max_width(480.0).with_min_height(
+      40.0).with_max_height(80.0))
+  check(at(bounded, "min-width") == "240.0px"
+    && at(bounded, "max-width") == "480.0px", "a width bound is a length")
+  check(at(bounded, "min-height") == "40.0px"
+    && at(bounded, "max-height") == "80.0px", "and so is a height bound")
+  check(at(css.declarations("column", plain.with_aspect(1.777)),
+    "aspect-ratio") == "1.777", "the aspect is the ratio as CSS reads it")
+  check(at(css.declarations("column", plain.with_clip(true)), "overflow")
+    == "hidden", "a clipped container hides its overflow")
+  check(!has(css.declarations("column", plain), "overflow"),
+    "an open container emits no clip")
+  check(at(css.declarations("text",
+    plain.with_text_align(ui.TextAlign.center)), "text-align") == "center",
+    "the run's seat is the text alignment")
+  check(at(css.declarations("text",
+    plain.with_text_align(ui.TextAlign.end)), "text-align") == "end",
+    "and end is end")
+  check(!has(css.declarations("text", plain), "text-align"),
+    "a starting run emits nothing")
+  const ground = css.declarations("column",
+    plain.with_gradient(ui.linear(0xFF3366CC, 0xFFCC6633,
+      ui.GradientAxis.vertical)))
+  check(at(ground, "background-image")
+    == "linear-gradient(180deg, rgba(51, 102, 204, 255), rgba(204, 102, 51, 255))",
+    "a vertical ramp runs top to bottom")
+  check(!has(ground, "background-color"),
+    "and the gradient is the whole ground")
+  check(at(css.declarations("column",
+    plain.with_gradient(ui.linear(0xFF3366CC, 0xFFCC6633,
+      ui.GradientAxis.horizontal))), "background-image")
+    == "linear-gradient(90deg, rgba(51, 102, 204, 255), rgba(204, 102, 51, 255))",
+    "a horizontal ramp runs left to right")
+  check(at(css.declarations("text", plain.with_italic(true)), "font-style")
+    == "italic", "the italic face is the font style")
+  check(at(css.declarations("column",
+    plain.with_shadow(ui.shadow(0x66000000, 8.0, 0.0, 4.0))), "box-shadow")
+    == "0.0px 4.0px 8.0px rgba(0, 0, 0, 102)",
+    "a shadow is the offset, the blur and the colour")
 }
 
 mapping_checks()

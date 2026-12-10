@@ -51,7 +51,7 @@ expect 0 "the core and its test type-check" "$rc"
 "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the loop's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 199 "all one hundred ninety-nine assertions pass" "$n"
+expect 233 "all two hundred thirty-three assertions pass" "$n"
 
 # --- which targets can compile the package -------------------------------
 #
@@ -527,12 +527,13 @@ for t in ocaml c typescript wasm beam; do
     "the text's bytes on $t are the interpreter's"
 done
 
-# --- the theme and placement corpora (step 106) -------------------------
+# --- the theme, placement and rich-style corpora (steps 106, 108) -------
 #
-# One card under the light and dark themes, and one floated tip over a
-# base, each through the debug form.
+# One card under the light and dark themes, one floated tip over a
+# base, and one tree that sets every rich-style field — each through
+# the debug form.
 
-for pair in "theme_corpus" "placement_corpus"; do
+for pair in "theme_corpus" "placement_corpus" "rich_style_corpus"; do
   CD=$PWD/$pair
   CG=$PWD/.emo-build/check/$pair
   mkdir -p "$CG"
@@ -670,6 +671,18 @@ expect_refusal key_and_text \
 expect_refusal pointer_on_click \
   "ui: the event at tag 0 is a canvas's pointer tag, and a delivery is not a pointer"
 expect_refusal click_on_pointer "ui: the pointer at tag 0 names no canvas"
+
+# The rich style's refusals (step 108): a contradiction or a nonsense
+# domain surfaces where it is written, the same rule the diff's
+# refusals follow.
+expect_refusal crossed_bounds \
+  "ui.style: min_width 200.0 sits above the style's max_width 100.0"
+expect_refusal zero_aspect \
+  "ui.style: the aspect ratio must be above zero, not 0.0"
+expect_refusal negative_insets \
+  "ui.insets: the left inset cannot be negative"
+expect_refusal negative_radius \
+  "ui.shadow: the shadow's radius cannot be negative"
 
 # --- the backends' package gates ----------------------------------------
 #
