@@ -1808,3 +1808,57 @@ binding copy (the spawn as the boot pass's own fork).
     desktop tracker's next record.
 
 **The photo wallpapers and the desktop's picker (2026-12-09, uncommitted).** The machine's wallpaper became a choice: the two photos in `projects/emo-os/wallpapers/` (beijing, dark-road) converted at build time to the volume's `EMOWALL2` files — a header of three words (the magic, the display mode the v1 check keeps, the decode's scale above the palette's count), a 256-color palette, one index per 960×540 source pixel, the decode expanding each to a 2×2 block (`gen-photo-wallpapers.py`, the sips/BMP road Pillow's absence keeps, Bayer-dithered, deterministic) — embedded in the kernel beside the wallpaper's art (`user.S` blobs p1/p2 at the handoff page's 0x…22d0/d8) and installed at the first boot the art's way (`install_photo`, the install train's tolerant tail: a volume with no room for the photos is the skip's line, not the machine's end). The volume grew 4 → 8 MiB (`run.sh`'s dd, `start.sh`, `soak.sh`, the how-to's two languages; the fs's free map the disk's own answer, 256 words under the cache's 3584-byte gap), `start.sh` refuses a smaller old volume by name, and the smoke's counts follow (`files 9` / `files 10`, the install lines and the ls's window widened for the two new names). The shell's side (`hello/main.emo`): the choice file `wallpaper.choice` the boot's first read (the picker's verdict the volume's own — a candidate's 519,448 bytes read whole into the scratch's free tail at 262144, the header's magic/mode/scale/palette checked, the accent cached once per load), the decode's, the chrome row's and the accent's branches on the format word (`wall_fmt`), the candidates enumerated off the existing listing (`.rle` suffix, the machine's own file and the choice file hidden from the icons' view), and the two faces — the right press's menu (BTN_RIGHT 273, the bare-desktop predicate the left press keeps, no kernel change: the era poll already hands the buttons to the shell) and the picker's dialog (the candidates' thumbnails sampled 3×3 into the panel's cells, the selection's ring, the OK applying the choice — load, choice-write, wallpaper+chrome repaint, view refresh — and booting back into it). The shared painters live in `emo_desktop`'s new `emo_wall.emo` module (the package main's re-exports the consumers' doors, the nine-parameter wall the packing keeps: the row's dims and the source's span one word each); the golden grew the v2 fixture (a four-color palette, an 8×6 source), the decode's, the row's, the accent's, the thumb's and the two faces' digests (`wframe`/`wrow`/`wacc`/`wthumb`/`wmenu`/`wpick`/`whit`/`wgeom` — the dock's ten `frame` lines untouched), the accent's answer hand-checked (0x30B8C8 → 0x37D5E8 at the ink energy). Both images build; the metal's ride is the user's to drive. The ride's two finds, both fixed and re-ridden: the thumbnails' walk carved at the cell's width for the panel's stride (the sampled pixels sheared into a band over the title, the cells' papers the only paint left — the carve's width the panel's own `wpick_w` now), and the closed dialog a ghost — the display service's win_close freed the row and composed nothing, the walk's prune repainting only at a composition nothing scheduled (the calendar's close never showed it, its `desk_chrome` present the covering compose; the picker's apply closes last). The kernel answers with the close's vanish: the display service's win_close posts the compositor's op 24 after the row's release (the pointer notice's `gate_post` shape), and the compositor's op 24 prunes the dead entry, marks its painted rect the damage and composes — the disappearance on the display, every popover's close the compose's own (the menu's, the launcher's, the lock's, the toasts'). The vanish is silent on the wire; the ride's screendumps are the before/after.
+
+## Step 20 — the chrome's kernel half (M39, with [`projects/emo-desktop`](../../emo-desktop))
+
+Opened 2026-12-09, on `feat/modern-emo-os`: the desktop's planned M39
+— the chrome's behavior — as the plan list's P3
+([`docs/unkernel-plan-list.md`](../../../docs/unkernel-plan-list.md)).
+The kernel's half is three pieces the desktop's tasks ride: the
+resize verb and its event (T20.1, landing ahead of its consumer the
+Step 19 way), the stack's export to the shell (T20.2 — the
+per-window occlusion want CHECK.md named), and the `sys_stats`
+family (T20.3, the top bar's meters' ground). The kernel heap's 437
+reserved blocks (T19.1's, "the desktop's next surfaces are the
+consumers of") are the resize runs' first takers.
+
+- [x] **T20.1 — `win_resize` and the resize event (emo-desktop M39,
+  A39.1, landed 2026-12-10).** Verb 70 — toplevels only, the grant's
+  owner's authority (the caller's space word the remap's table; the
+  panel's cross-grant shape the named follow-up, the per-pid space
+  cells' own) — the compositor's op 25 (the seats' mod-32 decode the
+  op's bound, 24 the close-vanish post's): the new run the allocator's
+  win_new path (`take_run`, the fresh run blank), the stack entry's
+  run/size words swapped, the client's table remapped (the leaves out
+  before the blocks go home, T9.3's half, the new run mapped at the
+  identity), the old∪new damage marked (the painted record's pad the
+  old's, the row's sizes at the walk's scale the new's), the compose,
+  the win_new-shaped answer — the new base's frame number above the
+  grant, the grant the surface keeps, the format and the scale and
+  the shape the declaration's keeps. The resize event 0x5253 ("RS")
+  on the merged stream to the resized surface's owner's held read —
+  the events on the comp page's ring past the clipboard's length
+  cell, the exits' and the pipes' side-channel words' own shape
+  (push, the held-seat scan, the serve's loop top, the parked
+  receive, the yield's for-held), the grant in the code field, the
+  new size packed `w << 16 | h` in the value. The refusals by role,
+  by grant, by size. **The ride's find, fixed the same day:** the
+  trap shim's op-112 route was dead code — the notification shape
+  test ate the ring carrier's number and the compositor's unclaimed
+  move slot answered every verb-12 ask a lane seat's `-4` (the
+  probe's read's refusal the M39 ride's diagnostic named) — the
+  check rides before the shape test now. The wire probe asserts the
+  self-resize's answer and comp lines, the event read back, the
+  refusals by name, and the restore's re-map (the pattern's sum back
+  at `comp 16 32 2015241062`); the terminal's re-flow's fold pinned
+  (`4012110795`). `syscalls.md`'s row 70 and the event's paragraph,
+  `desktop-abi.md`'s "The resize" (both languages). The docs and the
+  metal's grade: the desktop tracker's A39.1.
+- [ ] **T20.2** — The stack's export to the shell: the query that
+  names the stack's windows (grants, pids, sizes, positions) — the
+  per-window occlusion test CHECK.md's want, the dock's stacks'
+  ground (A39.3's).
+- [ ] **T20.3** — `sys_stats`: the packed ledgers (the allocator's
+  blocks taken and free, the uptime, the processes' count) — the top
+  bar's meters' verb (A39.5's); a meter the kernel cannot measure
+  truthfully is absent, never estimated (D15).

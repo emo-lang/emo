@@ -161,8 +161,10 @@ fi
 # The terminal window's own fold (emo-desktop M38): the session's end
 # state — the grid the machine's own line filled, the hosted script's
 # grouping a different one, so the digest is this run's own pin, not
-# the corpus golden's.
+# the corpus golden's. The resized window's fold (emo-desktop M39):
+# the same discipline, the grid the new size's own derivation laid.
 term_digest=${TERM_DIGEST:-1906720596}
+term_resized_digest=${TERM_RESIZED_DIGEST:-4012110795}
 app_line() {
   echo "$apps_digests" | sed -n "${1}p"
 }
@@ -566,6 +568,12 @@ PYEOF
   # anywhere is the loud end — and a dead check kills the machine
   # first, the survivor poisons the next run.
   await 'comp 16 32'
+  # The hold (emo-desktop M39's ride, the vanish's own): the closes'
+  # vanish composes each disappearance, and a screendump racing them
+  # reads the state after — the probe parks on its read before the
+  # closes, the byte below the go, so the screendump takes the state
+  # while every surface stands.
+  await 'hold open'
   hmp 'screendump .screen.ppm'
   if ! POINTER_SPRITE="$pointer_sprite" python3 - <<'PYEOF'
 import sys
@@ -723,6 +731,12 @@ PYEOF
     kill "$qemu_pid" 2>/dev/null || true
     exit 1
   fi
+  # The hold's go (emo-desktop M39's ride): the key event the probe's
+  # read waits on — a device event rides the merged stream to the
+  # focused window's owner (the parent's era-gate read parks the byte
+  # lane through this era, so a serial byte would never reach the
+  # probe) — the closes proceed, the vanishes the machine's own.
+  hmp 'sendkey f5'
   await 'win 0'
   # The window era's display beat is done; the desk pass parks before its
   # first frame (the counter's shape), so every era below waits for this
@@ -750,6 +764,12 @@ PYEOF
   await 'comp reclaim 29'
   await 'client up 6'
   await 'comp 512 320 129906084'
+  # The reborn client's hold (emo-desktop M39's ride, the vanish's
+  # own): the close's vanish composes the disappearance, and the
+  # display beat's screendump races it — the client parks before its
+  # clean close, the key below the go. The probe's hold said the
+  # first; this is the second.
+  await_count 'hold open' 2
   abs 274 486
   sleep 1
   hmp 'screendump .client.ppm'
@@ -872,6 +892,10 @@ PYEOF2
     kill "$qemu_pid" 2>/dev/null || true
     exit 1
   fi
+  # The client's hold's go (emo-desktop M39's ride): the key event the
+  # client's read waits on — the close proceeds, the vanish the
+  # machine's own.
+  hmp 'sendkey f5'
   printf 'c' >&3
   await 'client back'
   printf 'z' >&3
@@ -1708,7 +1732,7 @@ PYLOCK
   # The beta focus rides the dock's tile (emo-desktop A10.2): a press
   # on the strip names the tile, the tile names its app, the dock
   # repaints with the tile lit.
-  abs 1297 32162
+  abs 16725 32160
   btn true
   btn false
   await 'desk focus 8'
@@ -1828,7 +1852,7 @@ PYLOCK
     kill "$qemu_pid" 2>/dev/null || true
     exit 1
   fi
-  abs 1297 32101
+  abs 16145 32160
   btn true
   btn false
   await 'desktop counter up'
@@ -2067,7 +2091,7 @@ PYLOCK
   await 'comp 768 476'
   # the dock's tile on a live pid is the desktop's open: the window
   # unhidden, raised, and focused — the way back the minimize spoke of
-  abs 1297 32101
+  abs 16145 32160
   btn true
   btn false
   await 'comp 768 476'
@@ -2128,7 +2152,7 @@ PYLOCK
   sleep 1
   hmp 'screendump .deskp1.ppm'
   apps_is .deskp1.ppm 0 0 '' 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'desk one quiet' 'doc:boot.txt,doc:hello.txt' 0 ''
-  abs 1297 32101
+  abs 16145 32160
   btn true
   btn false
   await_count 'desktop counter up' 2
@@ -2146,7 +2170,7 @@ PYLOCK
   sleep 1
   hmp 'screendump .deskp3.ppm'
   apps_is .deskp3.ppm 0 0 '' 0 0 '' 0 0 '' 16 700 "$(dock_line 5)" 'desk two, counter on one' 'doc:boot.txt,doc:hello.txt' 1 ''
-  abs 1297 32101
+  abs 16145 32160
   btn true
   btn false
   sleep 1
@@ -2215,7 +2239,7 @@ PYLOCK
   # the refresh's own frame line, the wallpaper's third doc its news
   await 'frame '
   sleep 1
-  abs 614 32101
+  abs 15462 32160
   btn true
   btn false
   # the face's spring (emo-desktop M32, A32.2): the eight frames the
@@ -2273,7 +2297,7 @@ PYLOCK
   # keys the era's poll takes — the comps per key the wire's proof —
   # 'ter' narrowing the catalog to the terminal's row, Enter launching
   # it, the window's mount the wire's proof, the quit the trace's.
-  abs 614 32101
+  abs 15462 32160
   btn true
   btn false
   await_count 'comp 680 772' 10
@@ -2283,8 +2307,10 @@ PYLOCK
   await_count 'comp 680 772' 12
   hmp 'sendkey r'
   await_count 'comp 680 772' 13
+  hmp 'sendkey m'
+  await_count 'comp 680 772' 14
   hmp 'sendkey ret'
-  await 'comp 250 400'
+  await 'comp 250 270'
   await "frame $(app_line 31)"
   printf '\021' >&3
   await 'terminal down'
@@ -2346,6 +2372,23 @@ PYLOCK
   sleep 0.5
   hmp 'screendump .term.ppm'
   WW=880 WH=560 apps_is .term.ppm 250 130 "$term_digest" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal session' 'doc:boot.txt,doc:hello.txt' 0 ''
+  # The window's resize (emo-desktop M39): the shifted arrows grow the
+  # session's window — the ask the verb's (the compositor's run swap,
+  # the comp lines the blank frame's and the repaint's own), the event
+  # the authoritative size the re-lay reads back, the glass the same
+  # corpus at the new size's own fold. Wider one beat, taller the
+  # next: the cols' and the rows' derivations both ride.
+  # The device keys' route to a session's seat is the newer path;
+  # the serial's byte the seat's own — the ride's road.
+  printf '\002' >&3
+  await 'resize ask 960 560'
+  await 'resize 960 560'
+  printf '\005' >&3
+  await 'resize ask 960 608'
+  await 'resize 960 608'
+  sleep 0.5
+  hmp 'screendump .termr.ppm'
+  WW=960 WH=608 apps_is .termr.ppm 250 130 "$term_resized_digest" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal resized' 'doc:boot.txt,doc:hello.txt' 0 ''
   # the session's own end: Ctrl+Q ends the loop, the sink and the
   # close behind it, the exit the desktop's line
   printf '\021' >&3
@@ -2559,12 +2602,10 @@ PYLOCK
   # desktop's read takes the rest — the FIFO order is the whole
   # handoff, and the death rides the ring to a parent that never
   # waits for it twice.
-  feed 'counter'
-  await 'EmoUI on EmoOS'
-  printf 'a' >&3
-  await 'count 001'
-  printf 'b' >&3
-  printf 'q' >&3
+  # The counter's session was the boot pass's own command (emo-desktop
+  # M10); the desktop era refuses it — the loop's freeze the M38-era
+  # guard names — and the session's road is the launcher's now, the
+  # beats above. The machine's end is the REPL's poweroff's.
   feed 'poweroff'
 
   local exited=0
@@ -2746,7 +2787,7 @@ PYLOCK
   # beta window and the duo's counter both mounted where the old mode's
   # center put them ('comp 576 384' twice) — is two beats, each in its
   # era's place; A14.3's centered places split the pair.
-  for line in 'sv39 8 0x8' 'blk 8192 ready' 'gpu 1920x1080 ready' 'input ready' 'pointer ready' 'gpu flush ok' 'gpu 1920x1080 ready' 'gpu restart ok' "$mount1" '0:97' '1:98' '2:99' '3:100' '4:101' "$mount2" 'fs restart ok' 'user: staged' 'U-MODE 500500' 'gate 500500 w0 r2' 'echo 88' 'fs rw ok' 'fs ls 8' 'doomed' 'user fault 21 cause 13' 'addr 0x80000000' 'greedy' 'user heap 22 gone' 'smash' 'user fault 23 cause 15' 'addr 0x40000000' 'reach' 'user fault 24 cause 15' 'addr 0xffffffc080200000' 'born' 'wait 7' 'output 1920x1080' 'present ok' 'byte 97' 'byte 98' 'byte 113' 'screen 0x86800000 ok' 'screen r5' 'keys?' 'key 1 16 1' 'byte 75' 'move 0 16384' 'move 1 16384' 'present r3' 'close r4' 'win 1' 'present r4' 'role toplevel r4' 'win ok' 'win sum 2803875840' 'format 0 ok' 'format 1 r4' 'scale 1 ok' 'scale 2 ok' 'scale 0 r4' 'shape 10 16 ok' 'shape r4' 'protocol 1' 'comp 0 0 765722774' 'win shown' 'comp 48 32 879805928' 'popup up' 'comp 400 32 4030835270' 'sub up' 'parent panel r4' 'comp 0 1048 3014083584' 'panel up' 'parent gone r4' 'win moved' 'comp 16 32 2015241062' 'win focused' 'popup closed' 'sub closed' 'panel closed' 'win closed' 'win 0' 'comp 96 320 168531364' 'client up 5' 'user fault 29 cause 15' 'addr 0x20000000' 'comp reclaim 29' 'comp 512 320 129906084' 'client up 6' 'client back' 'desk range 32767 32767' 'desk a 7' 'desk b 8' 'comp 64 128' 'comp 576 384' 'desk focus 7' 'desk key 7 1' 'desk focus 8' 'desk drag 8 96 160' 'desk drag 8 576 384' 'desk key 8 1' 'desk b 10' 'comp 64 128' 'desk assign a 1' 'desk word 768' 'comp 0 0' 'desk word 769' 'comp 64 128' 'desk assign a 0' 'desk word 257' 'comp 0 0' 'desk word 256' 'desk 0' ' _____                   ' $'\033[36m   ____     ____  ' 'emo-os>' 'clock ' 'comp 0 0 884125748' 'desktop icons 2' 'comp 0 0' 'comp 0 1040' 'desktop counter up' 'comp 0 1040' 'comp 0 0' 'comp 768 476' 'add 1' 'sub 0' 'desktop files up' 'comp 0 1040' 'comp 0 0' 'comp 374 238' 'sel files.emo' 'open files.emo' 'desktop editor up' 'comp 0 1040' 'comp 0 0' 'comp 374 476' 'put a' 'newline' 'put b' 'shortcut desk 1' 'shortcut desk 0' 'comp 868 590' 'comp 768 476' 'comp 772 500' 'comp 0 212' 'comp 4 236' 'comp 768 476' 'comp 772 500' 'comp 768 476' 'comp 768 476' 'comp 772 500' 'desktop counter exit 0' 'comp 0 1040' 'comp 0 0' 'desktop files exit 0' 'comp 0 1040' 'comp 0 0' 'desktop editor exit 0' 'comp 0 1040' 'comp 0 0' 'desk 1' 'comp 0 0' 'desktop counter up' 'comp 0 1040' 'desk 513' 'comp 0 0' "frame $(app_line 1)" 'desk 514' 'comp 0 0' 'comp 768 476' 'desktop counter exit 0' 'comp 0 1040' 'desk 1' 'comp 0 0' 'desk 0' 'comp 0 0' 'comp 1636 32' 'comp 0 0' 'comp 0 0' 'commands: help echo ls cat write rm counter exec passwd lock poweroff' 'echo repl answers' 'hello.txt' 'comp 0 0' 'EmoOS boots from disk' 'comp 0 0' 'cat: no such file' 'bogus: unknown command' 'exec: bad argument' 'desktop: no such file' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel" "frame $notify_panel_dnd" 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel2" 'spin still' 'spin done' 'EmoUI on EmoOS' 'count 000' '[a plus]' 'count 001' 'dma 0xffffffc08' 'frames 2025 1737'; do
+  for line in 'sv39 8 0x8' 'blk 16384 ready' 'gpu 1920x1080 ready' 'input ready' 'pointer ready' 'gpu flush ok' 'gpu 1920x1080 ready' 'gpu restart ok' "$mount1" '0:97' '1:98' '2:99' '3:100' '4:101' "$mount2" 'fs restart ok' 'user: staged' 'U-MODE 500500' 'gate 500500 w0 r2' 'echo 88' 'fs rw ok' 'fs ls 11' 'doomed' 'user fault 21 cause 13' 'addr 0x80000000' 'greedy' 'user heap 22 gone' 'smash' 'user fault 23 cause 15' 'addr 0x40000000' 'reach' 'user fault 24 cause 15' 'addr 0xffffffc080200000' 'born' 'wait 7' 'output 1920x1080' 'present ok' 'byte 97' 'byte 98' 'byte 113' 'screen 0x86800000 ok' 'screen r5' 'keys?' 'key 1 16 1' 'byte 75' 'move 0 16384' 'move 1 16384' 'present r3' 'close r4' 'win 1' 'present r4' 'role toplevel r4' 'win ok' 'win sum 2803875840' 'format 0 ok' 'format 1 r4' 'scale 1 ok' 'scale 2 ok' 'scale 0 r4' 'shape 10 16 ok' 'shape r4' 'protocol 1' 'comp 0 0 765722774' 'win shown' 'comp 48 32 879805928' 'popup up' 'comp 400 32 4030835270' 'sub up' 'parent panel r4' 'comp 0 1048 3014083584' 'panel up' 'parent gone r4' 'resize role r4' 'win moved' 'comp 16 32 2015241062' 'win focused' 'comp 16 32 ' 'resize 576 160 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'resize event 576 160' 'resize r4' 'comp 16 32 ' 'resize 512 128 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'popup closed' 'sub closed' 'panel closed' 'win closed' 'win 0' 'comp 96 320 168531364' 'client up 5' 'user fault 29 cause 15' 'addr 0x20000000' 'comp reclaim 29' 'comp 512 320 129906084' 'client up 6' 'client back' 'desk range 32767 32767' 'desk a 7' 'desk b 8' 'comp 64 128' 'comp 576 384' 'desk focus 7' 'desk key 7 1' 'desk focus 8' 'desk drag 8 96 160' 'desk drag 8 576 384' 'desk key 8 1' 'desk b 10' 'comp 64 128' 'desk assign a 1' 'desk word 768' 'comp 0 0' 'desk word 769' 'comp 64 128' 'desk assign a 0' 'desk word 257' 'comp 0 0' 'desk word 256' 'desk 0' ' _____                   ' $'\033[36m   ____     ____  ' 'emo-os>' 'clock ' 'comp 0 0 884125748' 'desktop icons 2' 'comp 0 0' 'comp 0 1040' 'desktop counter up' 'comp 0 1040' 'comp 0 0' 'comp 768 476' 'add 1' 'sub 0' 'desktop files up' 'comp 0 1040' 'comp 0 0' 'comp 374 238' 'sel files.emo' 'open files.emo' 'desktop editor up' 'comp 0 1040' 'comp 0 0' 'comp 374 476' 'put a' 'newline' 'put b' 'shortcut desk 1' 'shortcut desk 0' 'comp 868 590' 'comp 768 476' 'comp 772 500' 'comp 0 212' 'comp 4 236' 'comp 768 476' 'comp 772 500' 'comp 768 476' 'comp 768 476' 'comp 772 500' 'desktop counter exit 0' 'comp 0 1040' 'comp 0 0' 'desktop files exit 0' 'comp 0 1040' 'comp 0 0' 'desktop editor exit 0' 'comp 0 1040' 'comp 0 0' 'desk 1' 'comp 0 0' 'desktop counter up' 'comp 0 1040' 'desk 513' 'comp 0 0' "frame $(app_line 1)" 'desk 514' 'comp 0 0' 'comp 768 476' 'desktop counter exit 0' 'comp 0 1040' 'desk 1' 'comp 0 0' 'desk 0' 'comp 0 0' 'comp 1636 32' 'comp 0 0' 'comp 0 0' 'commands: help echo ls cat write rm counter exec passwd lock poweroff' 'echo repl answers' 'hello.txt' 'comp 0 0' 'EmoOS boots from disk' 'comp 0 0' 'cat: no such file' 'bogus: unknown command' 'exec: bad argument' 'desktop: no such file' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel" "frame $notify_panel_dnd" 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel2" 'spin still' 'spin done' 'poweroff' 'dma 0xffffffc08' 'frames 2828 2537'; do
     pos=$(grep -aboF -- "$line" "$log" | cut -d: -f1 | awk -v p="$prev" '$1 > p { print; exit }' || true)
     if [ -z "$pos" ]; then
       echo "run.sh: the console never delivered '$line' after byte $prev; a reader's byte is lost" >&2
@@ -3040,7 +3081,7 @@ PYLOCK
 # machine installs its apps, and its restarted instance counts the
 # nine files (the six images, the wallpaper's art, the two photo
 # wallpapers).
-boot 'rv64,sstc=false' legacy '.qemu.log' 'fs gen 1 files 0' 'fs gen 2 files 9' 1 installed
+boot 'rv64,sstc=false' legacy '.qemu.log' 'fs gen 1 files 0' 'fs gen 2 files 10' 1 installed
 echo "run.sh: legacy SBI set_timer ticks: greeting, sv39, proof, fs format, install, console, gpu, input, pointer, fs restart, user, fs roundtrip, kill, screen, frame, keys, pointer plane, win, comp restart, desk, desktop, exits, spinner, frames, self-exit"
 # The stimecmp transport when it does. The second boot meets the volume
 # the first left — the ten files the first boot wrote (the six images,

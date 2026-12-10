@@ -309,6 +309,11 @@ const route_win_parent = -1020
 const route_win_frame = -1021
 const route_win_minimize = -1022
 const route_win_desk_open = -1023
+// The resize (emo-desktop M39, EmoOS T20.1): verb 70's request rides
+// op 25 — the seats' mod-32 decode the op's bound (the workspaces'
+// own note: 32 itself would decode as seat 1's op 0), and 24 is the
+// close's vanish post's.
+const route_win_resize = -1025
 // The workspaces (emo-desktop M27, EmoOS T13.2): the family additions-
 // only, the ops past the notification's shape test the trap's own
 // routing already hands the compositor. The query's op is 29, not 32 —
@@ -1431,6 +1436,47 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     poke64(grant_table + (shidx * grant_row) + 48,
       ((r1 + 1) << 16) | (r2 + 1))
     return 0
+  }
+  if n == 70 {
+    // win_resize(grant, w, h) (emo-desktop M39, EmoOS T20.1): the
+    // toplevel's new run — the compositor's op 25 takes it, swaps the
+    // stack entry's run and size words, remaps the owner's table,
+    // marks the old rect and the new the damage, composes, and
+    // answers the win_new-shaped pair (the new base's frame number
+    // above the grant — the grant keeps its id; the surface's
+    // identity is its own). The size's bound is win_new's, and the
+    // event's packing pins the halves at sixteen bits each. The
+    // owner's own grant is the authority — the caller's space word
+    // the shim stages is the remap's table (the panel's cross-grant
+    // shape is the named follow-up, the per-pid space cells' own);
+    // which roles take a resize is the compositor's answer (the
+    // toplevels' own, the rest refused by their role — the caller
+    // names what it asked for).
+    if r0 == 0 || r1 < 1 || r2 < 1 || r1 > 65535 || r2 > 65535 ||
+       (r1 * r2) > 4194304 {
+      return -reason_argument
+    }
+    var rgidx = grant_row_of(r0)
+    if rgidx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (rgidx * grant_row) + 8) !=
+       peek64(handoff_caller) {
+      return -reason_permission
+    }
+    var rslot = comp_slot_take()
+    if rslot < 0 {
+      return -reason_resource
+    }
+    var rseat = comp_slots + (rslot * comp_slot_bytes)
+    poke64(rseat, r0)
+    poke64(rseat + 8, r1)
+    poke64(rseat + 16, r2)
+    // The owner's table root (the shim stages the caller's space word
+    // at every ecall — the owner's own for this verb, the mapping the
+    // swap remaps).
+    poke64(rseat + 24, peek64(caller_space_cell))
+    return route_win_resize - (32 * rslot)
   }
   if n == 22 {
     // win_frame() (T8.15, emo-desktop A9.3): the frame callback (the

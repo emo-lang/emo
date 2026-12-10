@@ -259,6 +259,35 @@ with the machine; a selection's format is not carried (text is the
 first cut's whole), and the corpus's seam (`Clipper` in
 `emo/ui_apps`) keeps the apps portable.
 
+## The resize (emo-desktop M39, EmoOS T20.1)
+
+Tier C's second addition, the window the user can change the size of.
+**The verb** (70, `win_resize(grant, w, h)`) takes a toplevel's new
+run: the compositor walks `win_new`'s own allocator path, swaps the
+stack entry's run and size words, remaps the owner's table (the
+mapping is the identity of the physical addresses, the leaves out
+before the blocks go home — the close's T9.3 half), marks the old rect
+and the new the damage — the painted record's the old, the row's new
+sizes at the walk's scale the new — composes, and answers the
+`win_new`-shaped pair: the new base's frame number above **the grant
+the surface keeps**. A surface's identity survives its size; its
+contents do not — the fresh run goes out blank (`win_new`'s own rule),
+the client re-lays and repaints, its first present the new size's own.
+The format, the scale and the shape the declaration's keeps: a resize
+changes the run, never the negotiation. **The event** (0x5253 "RS")
+rides the merged stream beside the exits' and the pipes'
+side-channel words, answered for the resized surface's owner's held
+read whatever window holds the focus — the grant in the code field,
+the new size packed `w << 16 | h` in the value — the authoritative
+size's news and the re-lay's trigger. The authority is the owner's own
+grant (the caller's space word the remap's table); the panel's
+cross-grant shape — the shell resizing an application's window — is
+the named follow-up, the per-pid space cells' own. The refusals: a
+size whose halves pass sixteen bits or whose product passes
+`win_new`'s bound, a grant this process does not own, a surface whose
+role takes no resize (the toplevels' own — a popup's, a subsurface's,
+a panel's own refused by its role), an id no grant holds.
+
 ## The global shortcut layer (emo-desktop M36, EmoOS T16.1)
 
 Tier A's event stream grows one type: **0x5343 ("SC")**, the code 0 and

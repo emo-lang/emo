@@ -367,6 +367,54 @@ def grid_paint(rows Array[String], caret Int64, caret_s String,
   }
 }
 
+// The window's resize ask (emo-desktop M39, A39.1): the shifted
+// arrows' step — the width's own cells (eight the step) and the
+// height's rows (two the step), the mode's edge the ceiling, the
+// floor the grid's own minimum. The verb's answer the new surface's
+// own (the fields the class's init's alone — the resize's answer a
+// new window over the same grant); the event the re-lay's trigger,
+// the seat the caller re-mounts over it.
+def resize_ask(we ui_fb_winbuf.Win, mw Int64, fx Int64, cell Int64,
+               pitch Int64, dw Int64, dh Int64) (R, ui_fb_winbuf.Win) {
+  const wstep = 8 * cell
+  const hstep = 2 * pitch
+  var nw = we.width() + dw * wstep
+  var nh = we.height() + dh * hstep
+  if nw < 480 {
+    nw = 480
+  }
+  if nh < 320 {
+    nh = 320
+  }
+  if nw > mw - fx {
+    nw = mw - fx
+  }
+  case ui_fb_winbuf.win_resized(we, nw, nh) {
+    (R.error, why) then {
+      println("resize refused ${why}")
+      return (R.error, we)
+    }
+    (R.ok, nwe) then {
+      println("resize ask ${nw} ${nh}")
+      return (R.ok, nwe)
+    }
+  }
+}
+
+// The grid's bounds off the window's own (emo-desktop M39, A39.1):
+// the launch's derivation read back — the window's size was the
+// grid's (the cols at the cell's advance past the side pads, the rows
+// at the pitch past the bar's strip and the top's), and the resize
+// inverts it. The pads are the launch's own: eighty the width's, the
+// bar's height and eight the height's.
+def grid_cols(w Int64, cell Int64) Int64 {
+  return (w - 80) / cell
+}
+
+def grid_rows(h Int64, bar Int64, pitch Int64) Int64 {
+  return (h - bar - 8) / pitch
+}
+
 def main() {
   // The session's child first (M38's A38.2): the fork copies the image
   // before the strike and the surfaces grow, and the child execs dash
@@ -438,16 +486,22 @@ def main() {
     shell.route_grid()
     shell.prompt()
   }
-  const we = ui_fb_winbuf.win(ge, base_e, 880, 560)
+  var we = ui_fb_winbuf.win(ge, base_e, 880, 560)
   const ch = ui_fb_win.chrome(we, fs, "terminal")
   // the landing frame the app's own hand paints — the mount's grid,
-  // the same pixels the walk laid — then the rise easing it home
+  // the same pixels the walk laid — then the rise easing it home. The
+  // grid's bounds (M39): the launch's own read back, the cols and the
+  // rows the window's size and the strike's metrics derive — the
+  // resize reads the same formula off the new size.
   const bar = ui_fb_win.bar_height()
   const lh = ui_fb_winbuf.strike_line_height(fs)
-  const landing = ui_apps.terminal.initial_with(sess, 80, 22)
+  const cell = ui_fb_winbuf.strike_advance(fs, 77)
+  const pitch = lh + 2
+  const landing = ui_apps.terminal.initial_with(sess, grid_cols(880, cell),
+    grid_rows(560, bar, pitch))
   grid_paint(landing.rows(), landing.row(), ui_apps.terminal.shown_row(
-    landing, landing.row()), base_e, fs, 0x282830, ui_fb_winbuf.pack(880,
-    560), ui_fb_winbuf.pack(bar, lh))
+    landing, landing.row()), we.base(), fs, 0x282830,
+    ui_fb_winbuf.pack(we.width(), we.height()), ui_fb_winbuf.pack(bar, lh))
   we.present()
   we.rise(fx, fy)
   // the in-place line's startup paper (the banner and the first
@@ -463,24 +517,102 @@ def main() {
       i = i + 1
     }
     grid_paint(first.rows(), first.row(), ui_apps.terminal.shown_row(
-      first, first.row()), base_e, fs, 0x282830, ui_fb_winbuf.pack(880,
-      560), ui_fb_winbuf.pack(bar, lh))
+      first, first.row()), we.base(), fs, 0x282830,
+      ui_fb_winbuf.pack(we.width(), we.height()),
+      ui_fb_winbuf.pack(bar, lh))
     we.present()
   }
   // The session's loop, the raw loop's own shape with the grid's paint
   // in it (emo-desktop M38): the seat's tags toward the corpus's
   // update, the beat's model the paint's, the present the wire's own.
   // The seat's keys end it on the quit byte, the sink and the close
-  // behind it.
-  const keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
+  // behind it. The window's own keys (M39, A39.1): the shifted arrows
+  // grow and shrink the session's window — the ask the verb's, the
+  // event the authoritative size the re-lay reads back — and the
+  // resize event the corpus's `resized`, the glass's tail kept.
+  const keys0 = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
+  var keys = keys0
   var m = first
   var more = true
   while more {
     case keys.next() {
       (R.ok, tag) then {
-        m = ui_apps.terminal.update(tag, m)
+        if tag == ui.key_shift_right() {
+          case resize_ask(we, mw, fx, cell, pitch, 1, 0) {
+            (R.ok, nwe) then {
+              we = nwe
+              keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
+            }
+            (R.error, _) then {}
+          }
+        } else {
+          if tag == ui.key_shift_left() {
+            case resize_ask(we, mw, fx, cell, pitch, 0 - 1, 0) {
+              (R.ok, nwe) then {
+                we = nwe
+                keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
+              }
+              (R.error, _) then {}
+            }
+          } else {
+            if tag == ui.key_shift_down() {
+              case resize_ask(we, mw, fx, cell, pitch, 0, 1) {
+                (R.ok, nwe) then {
+                  we = nwe
+                  keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
+                }
+                (R.error, _) then {}
+              }
+            } else {
+              if tag == ui.key_shift_up() {
+                case resize_ask(we, mw, fx, cell, pitch, 0, 0 - 1) {
+                  (R.ok, nwe) then {
+                    we = nwe
+                    keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
+                  }
+                  (R.error, _) then {}
+                }
+              } else {
+                if tag == 2 {
+                  // The ride's own road (emo-desktop M39): the serial's
+                  // byte the beat sends — the widen one step, the
+                  // session's line none of it.
+                  case resize_ask(we, mw, fx, cell, pitch, 1, 0) {
+                    (R.ok, nwe) then {
+                      we = nwe
+                      keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
+                    }
+                    (R.error, _) then {}
+                  }
+                } else {
+                  if tag == 5 {
+                    // The taller one step, the same road.
+                    case resize_ask(we, mw, fx, cell, pitch, 0, 1) {
+                      (R.ok, nwe) then {
+                        we = nwe
+                        keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
+                      }
+                      (R.error, _) then {}
+                    }
+                  } else {
+                    if ui_fb_winbuf.ev_type(tag) == ui_fb_winbuf.ev_resize_word {
+                      const nw = (tag >> 16) & 65535
+                      const nh = tag & 65535
+                      println("resize ${nw} ${nh}")
+                      m = ui_apps.terminal.resized(m, grid_cols(nw, cell),
+                        grid_rows(nh, bar, pitch))
+                    } else {
+                      m = ui_apps.terminal.update(tag, m)
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
         grid_paint(m.rows(), m.row(), ui_apps.terminal.shown_row(
-          m, m.row()), base_e, fs, 0x282830, ui_fb_winbuf.pack(880, 560),
+          m, m.row()), we.base(), fs, 0x282830,
+          ui_fb_winbuf.pack(we.width(), we.height()),
           ui_fb_winbuf.pack(bar, lh))
         we.present()
       }

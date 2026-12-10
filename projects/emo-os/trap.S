@@ -765,6 +765,24 @@ emo_os_trap_trampoline:
                               # 18 by coincidence alone; the compositor's
                               # 18 is the pointer's notice, which never
                               # rides a route)
+    li t3, 112
+    beq t6, t3, .Lroute_parked # op 112, input_read's ring carrier
+                               #   (T18.4-followup): a lane seat parked,
+                               #   the guard loop holds the judgment and
+                               #   its per-wake serve drains the stash
+                               #   ring — the caller parks gate-wait
+                               #   WITHOUT a post, the mailbox word was
+                               #   a second delivery nobody drained, and
+                               #   a full mailbox is the loud end it
+                               #   earned. The check rides before the
+                               #   notification's shape test below: the
+                               #   op's own number is past twenty-six,
+                               #   and the shape's arithmetic would take
+                               #   it for the compositor's — the probe's
+                               #   read answered -4 out of the composi-
+                               #   tor's unclaimed move slot before the
+                               #   move (emo-desktop M39's ride found
+                               #   it, 2026-12-10).
     li t3, 26
     bgt t6, t3, .Lroute_notify_maybe
                               # ops 27..: the notification service's
@@ -786,18 +804,7 @@ emo_os_trap_trampoline:
                               #   the wakes re-enter, never the loop
                               #   top), so the post is both the wake and
                               #   the carrier, dispatched the moment the
-                              #   receive takes it. The guard posture's
-                              #   asks ride the stash ring and op 112:
-    li t3, 112
-    beq t6, t3, .Lroute_parked # op 112, input_read's ring carrier
-                               #   (T18.4-followup): a lane seat parked,
-                               #   the guard loop holds the judgment and
-                               #   its per-wake serve drains the stash
-                               #   ring — the caller parks gate-wait
-                               #   WITHOUT a post, the mailbox word was
-                               #   a second delivery nobody drained, and
-                               #   a full mailbox is the loud end it
-                               #   earned.
+                              #   receive takes it.
     li a0, EMO_KOFF + 0x870029f8  # verbs 10, 11, 13, 14: the display
                                   # service's pid cell (T8.4)
     j .Lroute_post
