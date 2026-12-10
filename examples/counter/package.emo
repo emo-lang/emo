@@ -1,0 +1,10 @@
+package {
+  name = "emo/counter"
+  version = "0.1.0"
+  targets = ["ocaml", "typescript"]
+
+  deps {
+    "emo/ui" = "0.1.0"
+    "emo/ui_tui" = "0.1.0"
+  }
+}

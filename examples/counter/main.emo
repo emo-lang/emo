@@ -1,0 +1,98 @@
+import "emo/ui"
+import "emo/ui_tui"
+
+// A terminal counter: the click loop's smallest complete use of the
+// TUI backend.
+//
+// The view is portable. `counter` names no terminal — a model, a pure
+// `update`, a pure `view`, and `ui.run` are the whole program — so the
+// same function renders through the debug, SSR, macOS, GTK and browser
+// backends unchanged. What is terminal-specific is one argument to
+// `ui.run: ui_tui.backend(...)`.
+//
+// The input is a script, not the mouse. A real terminal's click arrives
+// as an SGR mouse report the standard library's `term` package decodes,
+// and `emo/ui_tui_term` turns those reports into the backend's steps —
+// `projects/emo-ui/tui/term/probe` pins that path — while the example
+// pins the two buttons' tags in order, the way a click delivers them.
+// The public seam is the `Input` interface, so swapping the script for
+// the real reader later changes one argument, not the application.
+//
+//   emo run main.emo     (with EmoUI's registry on EMO_REGISTRY)
+//
+// `projects/emo-ui/tui/check.sh` stages that registry and runs this
+// example on every target it declares.
+
+enum Msg { plus, minus }
+
+class Model {
+  def init(count Int64) {
+    self.count = count
+  }
+
+  def count() Int64 {
+    return self.count
+  }
+
+  def with_count(c Int64) Model {
+    return Model.new(count: c)
+  }
+}
+
+// Pure, and typed to `Msg`: the loop turns an event tag back into the
+// message before it gets here, so only the backend ever sees an integer.
+def update(msg Msg, m Model) Model {
+  case msg {
+    Msg.plus then { return m.with_count(m.count() + 1) }
+    Msg.minus then { return m.with_count(m.count() - 1) }
+  }
+}
+
+// The count, then the two buttons in one row. The events are registered
+// in statements before the tree is built: `on` is a side effect, and
+// operands are evaluated in the target's order (`CHECK.md`, operand
+// evaluation order).
+def counter(reg ui.Registry, m Model) ui.Node {
+  const plus = reg.on(Msg.plus)
+  const minus = reg.on(Msg.minus)
+  return ui.column([
+    ui.text("count ${m.count()}", ui.style()),
+    ui.row([
+      ui.button("Plus", plus, ui.style()),
+      ui.button("Minus", minus, ui.style())
+    ], ui.style().with_gap(1.0))
+  ], ui.style().with_padding(1.0).with_gap(1.0))
+}
+
+// The script names the controls, and `tag_of` reads each button's tag
+// off the tree, so no tag number is written down here.
+def tag_of(n ui.Node, label String) Int64 {
+  if n.is(ui.Button) {
+    if n.label() == label {
+      return n.event()
+    }
+    return -1
+  }
+  return tag_in(n.children(), label, 0)
+}
+
+def tag_in(kids Array[ui.Node], label String, i Int64) Int64 {
+  if i >= kids.length() {
+    return -1
+  }
+  const found = tag_of(kids[i], label)
+  if found >= 0 {
+    return found
+  }
+  return tag_in(kids, label, i + 1)
+}
+
+def main() {
+  const tree = counter(ui.Registry.new(), Model.new(0))
+  const script = [tag_of(tree, "Plus"), tag_of(tree, "Plus"),
+    tag_of(tree, "Minus"), tag_of(tree, "Plus")]
+  ui.run(counter, update, Model.new(0),
+    ui_tui.backend(width: 20, height: 6, input: ui_tui.script(script)))
+}
+
+main()

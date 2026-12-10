@@ -195,5 +195,9 @@ MOUSE=$PWD/golden/mouse
 check_corpus "$MOUSE" "$MOUSE/expected.txt" "$PWD/.emo-build/check/mouse" "mouse golden"
 EX=$PWD/../../../examples/tui_menu
 check_corpus "$EX" "$EX/expected.txt" "$PWD/.emo-build/check/example" "example"
+# `examples/counter/` is the click demo: two buttons and the count they
+# move, the script's steps delivering the tags a click would.
+EXC=$PWD/../../../examples/counter
+check_corpus "$EXC" "$EXC/expected.txt" "$PWD/.emo-build/check/counter" "counter example"
 
 exit $fail
