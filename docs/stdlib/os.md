@@ -92,6 +92,17 @@ for a name the `PATH` does not carry, `Permission denied` for one it
 cannot run — the same text on both targets, the fork child's cue to
 `_exit`.
 
+The underscore is the name POSIX gave it: plain `exit` was taken in
+C long ago by the exit that flushes buffers and runs cleanup
+handlers, so the raw one — the system call and nothing else — has
+been `_exit(2)` from the start. The package keeps the OS's names as
+they are, and the man page a reader reaches for spells the word the
+call does. The mark is earned, too: the everyday exit is the plain
+return from `main`, cleanup and all; `_exit` runs none of that on
+the way out — no flush, no handler — and an unmarked `exit` would
+invite ordinary code to end a process with its cleanup skipped. So
+the escape hatch wears the mark, and plain code keeps to the return.
+
 `kill(pid, sig)` sends `sig` to `pid` — a process id, or its negative
 for the whole process group with that id, the discipline a supervisor
 lives by: one call ends a group. The `sig_*` constants are the
