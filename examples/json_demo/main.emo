@@ -12,9 +12,9 @@ if doc.is(json.JsonObject) {
   // containers read through `is()` into the concrete class; the scalar
   // accessors then answer without further ceremony
   println(doc.get("name").as_string())
-  println(doc.get("age").as_int() + 1)
+  println(doc.get("age").as_int64() + 1)
   println(doc.get("active").as_bool())
-  println(doc.get("score").as_float())
+  println(doc.get("score").as_float64())
   println(doc.get("tags").encode())
   println(doc.get("city").encode())
   println(doc.get("note").encode())

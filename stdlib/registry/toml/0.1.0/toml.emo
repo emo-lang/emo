@@ -40,8 +40,8 @@ enum TomlDateTimeKind { toffset, tlocal_datetime, tlocal_date, tlocal_time }
 interface Toml {
   def kind() TomlKind
   def as_bool() Bool
-  def as_int() Int64
-  def as_float() Float64
+  def as_int64() Int64
+  def as_float64() Float64
   def as_string() String
   def as_datetime() TomlDateTime
   def encode() String
@@ -117,11 +117,11 @@ class TomlDateTime {
     raise Exception.new(message: "toml: expected true or false, got a date-time")
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     raise Exception.new(message: "toml: expected an integer, got a date-time")
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     raise Exception.new(message: "toml: expected a number, got a date-time")
   }
 
@@ -187,11 +187,11 @@ class TomlBool {
     return self.value
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     raise Exception.new(message: "toml: expected an integer, got true or false")
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     raise Exception.new(message: "toml: expected a number, got true or false")
   }
 
@@ -233,11 +233,11 @@ class TomlInt {
     raise Exception.new(message: "toml: expected true or false, got an integer")
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     return self.value
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     raise Exception.new(message: "toml: expected a number, got an integer")
   }
 
@@ -279,11 +279,11 @@ class TomlFloat {
     raise Exception.new(message: "toml: expected true or false, got a number")
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     raise Exception.new(message: "toml: expected an integer, got a number")
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     return self.value
   }
 
@@ -329,11 +329,11 @@ class TomlString {
     raise Exception.new(message: "toml: expected true or false, got a string")
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     raise Exception.new(message: "toml: expected an integer, got a string")
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     raise Exception.new(message: "toml: expected a number, got a string")
   }
 
@@ -378,11 +378,11 @@ class TomlArray {
     raise Exception.new(message: "toml: expected true or false, got an array")
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     raise Exception.new(message: "toml: expected an integer, got an array")
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     raise Exception.new(message: "toml: expected a number, got an array")
   }
 
@@ -427,11 +427,11 @@ class TomlTable {
     raise Exception.new(message: "toml: expected true or false, got a table")
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     raise Exception.new(message: "toml: expected an integer, got a table")
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     raise Exception.new(message: "toml: expected a number, got a table")
   }
 

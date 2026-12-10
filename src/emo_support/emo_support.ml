@@ -88,6 +88,31 @@ module Utf8 = struct
       Buffer.add_char b (Char.chr (0x80 lor (cp land 0x3F)))
     end;
     Buffer.contents b
+
+  (* The debug form's quoted string: double quotes around, the backslash
+     and the quote escaped, the three common control characters spelled,
+     every other control character as three-digit octal, and every other
+     byte — multi-byte UTF-8 included — raw. The one rule the
+     interpreter's structure dump and the REPL echo render a string by;
+     OCaml's %S would decimal-escape every non-ASCII byte and show
+     Chinese as \231\189\145. *)
+  let str_quote (s : string) : string =
+    let buf = Buffer.create (String.length s + 2) in
+    Buffer.add_char buf '"';
+    String.iter
+      (fun c ->
+        match c with
+        | '"' -> Buffer.add_string buf "\\\""
+        | '\\' -> Buffer.add_string buf "\\\\"
+        | '\n' -> Buffer.add_string buf "\\n"
+        | '\t' -> Buffer.add_string buf "\\t"
+        | '\r' -> Buffer.add_string buf "\\r"
+        | c when Char.code c < 0x20 ->
+            Buffer.add_string buf (Printf.sprintf "\\%03o" (Char.code c))
+        | c -> Buffer.add_char buf c)
+      s;
+    Buffer.add_char buf '"';
+    Buffer.contents buf
 end
 
 module Diagnostic = struct

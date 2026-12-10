@@ -27,14 +27,14 @@ if i1.is(toml.TomlTable) {
   const a = i1.get("a")
   if a.is(toml.TomlArray) {
     const iv = a.items()
-    println(iv[0].as_int())
-    println(iv[1].as_int())
-    println(iv[2].as_int())
-    println(iv[3].as_int())
-    println(iv[4].as_int())
-    println(iv[5].as_int())
-    println(iv[6].as_int())
-    println(iv[7].as_int())
+    println(iv[0].as_int64())
+    println(iv[1].as_int64())
+    println(iv[2].as_int64())
+    println(iv[3].as_int64())
+    println(iv[4].as_int64())
+    println(iv[5].as_int64())
+    println(iv[6].as_int64())
+    println(iv[7].as_int64())
   }
 }
 
@@ -75,7 +75,7 @@ println(odt.year().to_string() + " " + odt.month().to_string() + " " + odt.day()
 const (R.ok, t1) = toml.decode("[servers.alpha]\nip = \"10.0.0.1\"\n[servers.beta]\nip = \"10.0.0.2\"\npoints.x.y = 3\n[after]\nname = \"deep\"\n")
 println(t1.get("servers").get("alpha").get("ip").as_string())
 println(t1.get("servers").get("beta").get("ip").as_string())
-println(t1.get("servers").get("beta").get("points").get("x").get("y").as_int())
+println(t1.get("servers").get("beta").get("points").get("x").get("y").as_int64())
 println(t1.get("after").get("name").as_string())
 
 // array of tables
@@ -111,18 +111,18 @@ if fruits.is(toml.TomlArray) {
 // supertable declared after its sub-table
 const (R.ok, t4) = toml.decode("[x.y.z.w]\nk = 1\n[x]\nname = \"root\"\n")
 println(t4.get("x").get("name").as_string())
-println(t4.get("x").get("y").get("z").get("w").get("k").as_int())
+println(t4.get("x").get("y").get("z").get("w").get("k").as_int64())
 
 // ---- inline tables and arrays ----
 const (R.ok, t5) = toml.decode("name = { first = \"John\", last = \"Doe\", }\npoint = { x = 1, y = 2 }\nnested = { a = { b = { c = 3 } } }\nmatrix = [ [1, 2], [3, 4] ]\nmixed = [1, \"two\", true, 1979-05-27, { k = \"v\" }]\nempty = []\nwithnl = [\n  1, # one\n  2, # two\n]\n")
 println(t5.get("name").get("last").as_string())
-println(t5.get("point").get("y").as_int())
-println(t5.get("nested").get("a").get("b").get("c").as_int())
+println(t5.get("point").get("y").as_int64())
+println(t5.get("nested").get("a").get("b").get("c").as_int64())
 const matrix = t5.get("matrix")
 if matrix.is(toml.TomlArray) {
   const row = matrix.items()[1]
   if row.is(toml.TomlArray) {
-    println(row.items()[0].as_int())
+    println(row.items()[0].as_int64())
   }
 }
 const mixed = t5.get("mixed")
@@ -136,7 +136,7 @@ if empty.is(toml.TomlArray) {
 }
 const withnl = t5.get("withnl")
 if withnl.is(toml.TomlArray) {
-  println(withnl.items()[1].as_int())
+  println(withnl.items()[1].as_int64())
 }
 
 // ---- encode round-trips ----

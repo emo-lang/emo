@@ -1327,38 +1327,29 @@ let register_package (p : project) (short : string) (dir : string) : unit =
   p.packages <- [ short ] :: p.packages;
   match diagnostics p with [] -> () | ds -> raise (Static_errors ds)
 
-(* The repl's import: the session has no manifest and pins nothing — it is
-   scratch, not a published unit — so an import resolves against the
-   standard library the compiler bundles. The package fetches from the
-   embedded copy, materializes into the shared cache (a cache hit after
-   the first time), and registers under its short name; the session's
-   `name.member` references resolve through the module hooks from then
-   on. A scoped name names a registry package, which needs a manifest pin
-   and a fetched version — not a session's business — so it refuses with
-   the project path; so does a name the standard library does not carry. *)
-let repl_import (p : project) (name : string) : (unit, string) result =
-  let embedded = Emo_pkg.Registry.embedded_names () in
-  if List.mem [ name ] p.packages then Ok ()
-  else if String.contains name '/' then
+(* One bundled package under the repl's rule: the short names only — the
+   top-level names the standard library owns — fetched from the embedded
+   copy, materialized into the shared cache (a cache hit after the first
+   time), and registered under the short name. The answer is the
+   materialized dir, the deps' own walk's reader. *)
+let repl_register_package (p : project) (name : string)
+    (version : Emo_pkg.Version.t) : (string, string) result =
+  if String.contains name '/' then
     Error
       (Printf.sprintf
          "the repl resolves the standard library's packages, and `%s` names a \
           registry package — registry packages need a manifest pin: add it to \
           a project's deps and import it from there"
          name)
-  else if not (List.mem name embedded) then
+  else if not (List.mem name (Emo_pkg.Registry.embedded_names ())) then
     Error
       (Printf.sprintf
          "the repl imports `%s`, but the bundled standard library carries no \
           such package — its names: %s"
          name
-         (String.concat ", " embedded))
+         (String.concat ", " (Emo_pkg.Registry.embedded_names ())))
   else
-    let versions = Emo_pkg.Registry.versions Emo_pkg.Registry.Embedded ~name in
-    let latest = List.nth versions (List.length versions - 1) in
-    match
-      Emo_pkg.Registry.fetch Emo_pkg.Registry.Embedded ~name ~version:latest
-    with
+    match Emo_pkg.Registry.fetch Emo_pkg.Registry.Embedded ~name ~version with
     | Error m -> Error m
     | Ok f -> (
         match
@@ -1370,11 +1361,57 @@ let repl_import (p : project) (name : string) : (unit, string) result =
         | Ok dir -> (
             try
               register_package p name dir;
-              Ok ()
+              Ok dir
             with Static_errors ds -> (
               match ds with
               | d :: _ -> Error d.Emo_support.Diagnostic.message
               | [] -> Error "the package registers to no modules")))
+
+(* The repl's import: the session has no manifest and pins nothing — it is
+   scratch, not a published unit — so an import resolves against the
+   standard library the compiler bundles, and the package's deps ride the
+   same road. The body's `import "float"` resolves against the module
+   table the registers fill, and the table holds only what a register put
+   there — so each dep the manifest names is registered too, then its own
+   deps, depth first; the seen set keeps a diamond or a cycle from
+   registering twice, and the versions are the manifests' own pins. The
+   session's `name.member` references resolve through the module hooks
+   from then on. *)
+let rec repl_register (p : project) (name : string)
+    (version : Emo_pkg.Version.t) (seen : string list) : (unit, string) result =
+  if List.mem [ name ] p.packages || List.mem name seen then Ok ()
+  else
+    match repl_register_package p name version with
+    | Error m -> Error m
+    | Ok dir ->
+        let file = Filename.concat dir "package.emo" in
+        let manifest = Emo_pkg.parse_manifest ~file ~source:(read_file file) in
+        List.fold_left
+          (fun acc (dep, dep_version) ->
+            match acc with
+            | Error _ -> acc
+            | Ok () -> repl_register p dep dep_version (name :: seen))
+          (Ok ()) manifest.Emo_pkg.deps
+
+let repl_import (p : project) (name : string) : (unit, string) result =
+  if String.contains name '/' then
+    Error
+      (Printf.sprintf
+         "the repl resolves the standard library's packages, and `%s` names a \
+          registry package — registry packages need a manifest pin: add it to \
+          a project's deps and import it from there"
+         name)
+  else
+    match
+      List.rev (Emo_pkg.Registry.versions Emo_pkg.Registry.Embedded ~name)
+    with
+    | latest :: _ -> repl_register p name latest []
+    | [] ->
+        Error
+          (Printf.sprintf
+             "the repl imports `%s`, but the bundled standard library carries \
+              no such package"
+             name)
 
 (* A package's native inputs: the C and Objective-C sources it carries
    (absolute paths into the materialized cache dir), the system libraries

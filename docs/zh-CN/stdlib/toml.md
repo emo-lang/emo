@@ -23,8 +23,8 @@ TOML 没有 null，所以树里只有七个类别：`TomlBool`、`TomlInt`、
 
 ```emo
 def as_bool() Bool
-def as_int() Int64
-def as_float() Float64
+def as_int64() Int64
+def as_float64() Float64
 def as_string() String
 def as_datetime() TomlDateTime
 ```

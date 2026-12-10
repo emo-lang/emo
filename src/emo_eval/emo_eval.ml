@@ -291,6 +291,70 @@ let type_name = function
   | EmoGroup _ -> "a function group"
   | SyntaxTree _ -> "a syntax tree"
 
+(* A declared type's own spelling, the way the source wrote it — the
+   expected half of a runtime argument's sentence. *)
+let rec type_spelling (t : Ast.type_decl) : string =
+  match t.Ast.type_desc with
+  | Ast.Named_type n -> n
+  | Ast.Applied_type (n, ts) ->
+      n ^ "[" ^ String.concat ", " (List.map type_spelling ts) ^ "]"
+  | Ast.Tuple_type ts ->
+      "(" ^ String.concat ", " (List.map type_spelling ts) ^ ")"
+
+(* The runtime half of a signature's promise: the checker refuses every
+   argument it can prove wrong; a value that reached the call through
+   unknown-typed code answers here, at the call, with the same words.
+   Shallow by design: the tags one `param_type` can pin — a scalar by
+   its name, a container by its shape, no element walk — and no declared
+   name it cannot pin, so a class, an interface, an enum, or a type
+   parameter checks nothing, the way the gradual rule demands. *)
+let param_refuses (p : Ast.param) (v : value) : string option =
+  let mismatch expected =
+    Printf.sprintf "argument `%s` expects %s, got %s" p.Ast.param_name expected
+      (type_name v)
+  in
+  let refuses (name : string) (v : value) : bool =
+    match (name, v) with
+    | "Int64", Int64 _
+    | "Float64", Float _
+    | "Bool", Bool _
+    | "String", String _
+    | "Char", Char _
+    | "Byte", Byte _
+    | "Pid", Pid _
+    | "Bytes", Bytes _
+    | "Array", Array _
+    | "List", List _
+    | "Map", Map _
+    | "Box", Box _
+    | "Atomic", Atomic _
+    | "ArrayBuilder", Builder _
+    | "TcpConn", TcpConn _
+    | "TcpListener", TcpListener _
+    | "UdpSocket", UdpSocket _ ->
+        false
+    | ( ( "Int64" | "Float64" | "Bool" | "String" | "Char" | "Byte" | "Pid"
+        | "Bytes" | "Array" | "List" | "Map" | "Box" | "Atomic" | "ArrayBuilder"
+        | "TcpConn" | "TcpListener" | "UdpSocket" ),
+        _ ) ->
+        true
+    | _ -> false
+  in
+  let declared = p.Ast.param_type.Ast.type_desc in
+  match (declared, v) with
+  | Ast.Named_type n, _ when refuses n v -> Some (mismatch n)
+  | Ast.Applied_type (n, _), _ when refuses n v ->
+      Some (mismatch (type_spelling p.Ast.param_type))
+  | Ast.Tuple_type ts, Tuple vs when List.length ts = List.length vs -> None
+  | Ast.Tuple_type ts, Tuple vs ->
+      Some
+        (Printf.sprintf "argument `%s` expects %s, got a tuple of %d elements"
+           p.Ast.param_name
+           (type_spelling p.Ast.param_type)
+           (List.length vs))
+  | Ast.Tuple_type _, _ -> Some (mismatch (type_spelling p.Ast.param_type))
+  | _ -> None
+
 let rec equal_value a b =
   match (a, b) with
   | Int64 x, Int64 y -> Int64.equal x y
@@ -923,10 +987,11 @@ let rec to_string v =
   | EmoGroup _ -> "<group>"
   | SyntaxTree _ -> "<syntax tree>"
 
-(* Inside an instance's default rendering, strings show quoted. *)
+(* Inside an instance's default rendering, strings show quoted, the
+   debug form Utf8.str_quote spells. *)
 and debug_value v =
   match v with
-  | String s -> Printf.sprintf "%S" s
+  | String s -> Emo_support.Utf8.str_quote s
   | Tuple vs -> "(" ^ String.concat ", " (List.map debug_value vs) ^ ")"
   | Array vs ->
       "[" ^ String.concat ", " (List.map debug_value (Array.to_list vs)) ^ "]"
@@ -958,8 +1023,15 @@ let rec brief_value (v : value) : string =
         (fun s -> "ArrayBuilder[" ^ s ^ "]")
         (Array.to_list (Array.sub b.bitems 0 b.bsize))
   | String s ->
-      if String.length s <= 40 then Printf.sprintf "%S" s
-      else Printf.sprintf "%S..." (String.sub s 0 40)
+      if String.length s <= 40 then Emo_support.Utf8.str_quote s
+      else
+        (* The cut backs off to a scalar boundary: a byte cut of
+           multi-byte UTF-8 would print half a character raw. *)
+        let cut = ref 40 in
+        while !cut > 0 && Char.code s.[!cut - 1] land 0xC0 = 0x80 do
+          cut := !cut - 1
+        done;
+        Emo_support.Utf8.str_quote (String.sub s 0 !cut) ^ "..."
   | EnumMember (t, m) -> t ^ "." ^ m
   | Int64 _ | Byte _ | Float _ | Bool _ | Void | Char _ -> debug_value v
   | other -> type_name other
@@ -3265,6 +3337,9 @@ and bind_params closure span args =
       match (params, args) with
       | [], [] -> frame
       | p :: ps, (_, v) :: rest ->
+          (match param_refuses p v with
+          | Some message -> error span "E3007" message
+          | None -> ());
           define frame p.Ast.param_name ~mutable_:false v;
           bind ps rest
       | _ -> assert false
@@ -3295,7 +3370,8 @@ and bind_params closure span args =
            (positional_count + named_count));
     let frame = child closure.env in
     Array.iter
-      (fun { Ast.param_name; _ } ->
+      (fun p ->
+        let { Ast.param_name; _ } = p in
         let value =
           match Hashtbl.find_opt named param_name with
           | Some v ->
@@ -3308,6 +3384,9 @@ and bind_params closure span args =
                      closure.def_name param_name)
               else Queue.pop positional
         in
+        (match param_refuses p value with
+        | Some message -> error span "E3007" message
+        | None -> ());
         define frame param_name ~mutable_:false value)
       params;
     let leftover =

@@ -32,7 +32,7 @@ interface Reply {
   def kind() ReplyKind
   def is_null?() Bool
   def as_string() String
-  def as_int() Int64
+  def as_int64() Int64
   def as_array() Array[Reply]
 }
 
@@ -49,7 +49,7 @@ class ReplyNull {
     :raise "valkey: expected a string reply, got the null reply"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "valkey: expected an integer reply, got the null reply"
   }
 
@@ -75,7 +75,7 @@ class ReplyString {
     return self.value
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "valkey: expected an integer reply, got a string reply"
   }
 
@@ -101,7 +101,7 @@ class ReplyInt {
     :raise "valkey: expected a string reply, got an integer reply"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     return self.value
   }
 
@@ -127,7 +127,7 @@ class ReplyArray {
     :raise "valkey: expected a string reply, got an array reply"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "valkey: expected an integer reply, got an array reply"
   }
 
@@ -670,7 +670,7 @@ def int_reply(op String, result (R, Reply)) (R, Int64) {
   :when result {
     reply then {
       if reply.kind() == ReplyKind.rint {
-        return (R.ok, reply.as_int())
+        return (R.ok, reply.as_int64())
       }
       return (R.error, "valkey: `" + op + "` answered " + reply_shape(reply.kind()))
     }
@@ -684,7 +684,7 @@ def bool_reply(op String, result (R, Reply)) (R, Bool) {
   :when result {
     reply then {
       if reply.kind() == ReplyKind.rint {
-        const n = reply.as_int()
+        const n = reply.as_int64()
         if n == 1 {
           return (R.ok, true)
         }
