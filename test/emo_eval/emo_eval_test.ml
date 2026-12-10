@@ -802,6 +802,31 @@ return f()|}
         Alcotest.(check string)
           "span" "test.emo:5:1"
           (Span.to_string diagnostic.Diagnostic.span));
+    tc "a bare top-level `return` ends the script" (fun () ->
+        Alcotest.(check string)
+          "output"
+          "i > 5\n"
+          (run_program {|const i = 10
+
+if i > 5 {
+  println("i > 5")
+  return
+}
+
+println("i is ${i}")|}));
+    tc "a bare `return` in a Void def ends it early" (fun () ->
+        Alcotest.(check string)
+          "output"
+          "yes\n"
+          (run_program {|def g(n Int64) {
+  if n < 0 {
+    return
+  }
+  println("yes")
+}
+
+g(1)
+g(-1)|}));
     tc "a `break` outrunning the top level is E4022" (fun () ->
         let diagnostic = program_err "break" in
         Alcotest.(check string) "code" "E4022" (code_of diagnostic));

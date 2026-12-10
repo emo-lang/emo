@@ -37,7 +37,7 @@ page(title: "Home") -> {
 - **附着的块就是调用的最后一个实参。** `page(title: "Home") -> { ... }` 传一个零参块，`list(users) -> (user User) { ... }` 传一个带参块([syntax.md](intro/syntax.md))。语言里没有另一个"块槽位"—— callee 是按声明的形参接它的。
 - **接收块的形参声明为 `Block`**([type-system.md](intro/type-system.md))，而 `Block` 是 `Unknown`。块实参的块体不会被拿去检查。
 - **被丢弃的表达式语句合法且安静。** checker 对它的全部规则就是 `ignore (check_expr ctx env e)`(`src/emo_check/emo_check.ml:2541`)。这正是 README 那棵树能通过类型检查、却什么也交付不了的原因。
-- **`Void` 块体完全不写 `return`** —— "it takes no `return` at all, its body simply ends" —— 而有声明返回类型的块体每条路径都必须 `return`;没有"最后一条表达式即返回值"这回事([syntax.md](intro/syntax.md))。
+- **`Void` 块体的 `return` 不带值**——裸 `return` 让它提前结束——而有声明返回类型的块体每条路径都必须 `return`;没有"最后一条表达式即返回值"这回事([syntax.md](intro/syntax.md))。
 - **控制流是语句形态的。** `if` 和 `case` 是语句，只有一处例外：一行的 `if` 表达式能取一个值，但它必须整体留在一行内、每个分支恰好一条表达式([syntax.md](intro/syntax.md))。`for` 与 `while` 是语句([syntax.md](intro/syntax.md))，而且已经在所有目标上落地(T26、T27)。
 
 最后一条影响的是**写法**而不是机制：它意味着有条件或有迭代的 children 必须先绑定进一个变量、才能出现在 children 数组里，或者用那个一行 `if` 表达。

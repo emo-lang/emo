@@ -5742,7 +5742,10 @@ and compile_stmt d scope ~tail s : scode =
   | Ast.Return None ->
       fun env ->
         count_step ();
-        not_yet span "a valueless `return`"
+        (* A bare `return` ends the body it sits in: the frame catches the
+           signal — a Void body answers Void — and one outrunning every
+           function ends the script at the item loop. *)
+        raise (Return_signal Void)
   | Ast.Return (Some e) -> (
       match e.Ast.desc with
       | Ast.Call ({ Ast.desc = Ast.Member (recv, mname); _ }, arg_exprs) -> (
@@ -6189,7 +6192,11 @@ and eval_stmt ?(tail = false) env s =
                 (Printf.sprintf "`a[i] = v` assigns into an Array, got %s"
                    (type_name other)))
       | _ -> error span "E3003" "invalid assignment target")
-  | Ast.Return None -> not_yet span "a valueless `return`"
+  | Ast.Return None ->
+      (* A bare `return` ends the body it sits in: the frame catches the
+         signal — a Void body answers Void — and one outrunning every
+         function ends the script at the item loop. *)
+      raise (Return_signal Void)
   | Ast.Return (Some e) -> (
       match e.Ast.desc with
       | Ast.Call ({ Ast.desc = Ast.Member (recv, mname); _ }, arg_exprs) -> (
@@ -6565,8 +6572,9 @@ and eval_expr env e =
             "`do` starts a process from a call, like `do work()`")
 
 (* A def whose signature declares no return type — or declares Void —
-   ends without `return`; the checker rejects any `return` in such a
-   body, so falling off the end is the normal exit. *)
+   ends without `return`; the checker rejects a valued `return` in such a
+   body, so falling off the end — or a bare `return` ending it early — is
+   the normal exit. *)
 let may_end_without_return (d : Ast.fun_def) =
   match d.Ast.def_return with
   | None -> true
@@ -6598,13 +6606,18 @@ let qualify_ename (module_path : string list) (name : string) : string =
 (* A control-flow signal outrunning a top-level statement is a `return`,
    `break`, or `continue` written outside the construct that consumes it —
    the checker's E4033 and E4022, refused again here for the entries that
-   run unchecked (the repl). The statement's own span names the statement
-   the signal escaped. *)
+   run unchecked (the repl). A bare `return` is the one that belongs: it
+   ends the run of top-level statements, so it rides out to the item
+   loop, whose caller decides — the script stops, the repl's input ends.
+   The statement's own span names the statement the valued signal
+   escaped. *)
 let run_top_statement (s : Ast.stmt) (run : unit -> unit) : unit =
   try run () with
+  | Return_signal Void -> raise (Return_signal Void)
   | Return_signal _ | Tail_call _ ->
       error s.Ast.stmt_span "E4033"
-        "`return` ends the enclosing function; there is no function to end here"
+        "a `return` at a module's top level cannot carry a value; a bare \
+         `return` ends the run of statements here"
   | Break_signal ->
       error s.Ast.stmt_span "E4022"
         "`break` leaves the nearest loop; there is no loop to leave here"
@@ -7092,6 +7105,38 @@ type manifest_shape =
 
 exception Manifest_shape_error of manifest_shape * Emo_support.Span.t
 
+(* The item walk a script's run and a module's load share: items run in
+   file order, and a bare top-level `return` — the early exit the checker
+   admits — ends the run of the remaining statements. The defs and
+   imports after it still register, the way every compiled target lowers
+   the module's functions whole while its pinit ends early. *)
+let run_items_until_return ?(module_path = []) (env : env)
+    (items : Ast.item list) : unit =
+  let rec go = function
+    | [] -> ()
+    | item :: rest -> (
+        let stopped =
+          match item.Ast.item_desc with
+          | Ast.Item_stmt _ -> (
+              try
+                eval_item ~module_path env item;
+                false
+              with Return_signal Void -> true)
+          | _ ->
+              eval_item ~module_path env item;
+              false
+        in
+        if stopped then
+          List.iter
+            (fun item ->
+              match item.Ast.item_desc with
+              | Ast.Item_stmt _ -> ()
+              | _ -> eval_item ~module_path env item)
+            rest
+        else go rest)
+  in
+  go items
+
 (* Evaluates pre-parsed items hermetically: an empty environment (no I/O
    builtins in scope), a step budget, and `package`/`deps` blocks whose
    bindings are collected into a dependency table instead of the scope.
@@ -7239,7 +7284,7 @@ let run_items items =
   call_trace := [];
   let env = global_env () in
   (* Unscheduled runs refuse the process operations with E3009. *)
-  try run_without_scheduler (fun () -> List.iter (run_item env) items)
+  try run_without_scheduler (fun () -> run_items_until_return env items)
   with Emo_raise (v, span, trace) ->
     raise (Error (uncaught_diagnostic (v, span, trace)))
 

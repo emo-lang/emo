@@ -1591,5 +1591,9 @@ let emit ~(specialize : bool) (program : Emo_ir.program) : string =
                Printf.sprintf "%s := %s;\n" g (emit_expr env init))
              program.Emo_ir.pglobals)
        ^ "\n"
-       ^ emit_stmts env program.Emo_ir.pinit ~tail:false));
+       (* A bare top-level `return` ends the run of statements; the
+          raise the return compiles to unwinds to this catch, the
+          wrapper every function body already carries. *)
+       ^ Printf.sprintf "(try\n%s\nwith Emo_runtime.Return_signal _ -> ())"
+           (emit_stmts env program.Emo_ir.pinit ~tail:false)));
   Buffer.contents env.buf

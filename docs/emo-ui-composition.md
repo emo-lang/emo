@@ -69,8 +69,8 @@ Five facts from the language, all of them current:
   whole rule for it is `ignore (check_expr ctx env e)`
   (`src/emo_check/emo_check.ml:2541`). This is why the README's tree
   type-checks and still delivers nothing.
-- **A `Void` body takes no `return` at all** — "it takes no `return` at
-  all, its body simply ends" — while a typed body must `return` on every
+- **A `Void` body takes no value in `return`** — a bare `return` ends it
+  early — while a typed body must `return` on every
   path; there is no implicit "last expression is the value"
   ([syntax.md](intro/syntax.md)).
 - **Control flow is statement-shaped.** `if` and `case` are statements,

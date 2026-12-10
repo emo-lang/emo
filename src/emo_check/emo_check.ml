@@ -130,6 +130,10 @@ type ctx = {
   diagnostics : Emo_support.Diagnostic.t list ref;
   mutable ret_sink : t list ref;
       (* while checking an arrow block, its return types land here *)
+  mutable bare_returns : Emo_support.Span.t list ref;
+      (* while checking an arrow block or an init, the bare `return`s land
+         here: a block owes a value only when its valued `return`s say so,
+         and an `init` never ends early, so both decide after the body *)
   modules : string list list; (* every known module path in the project *)
   packages : string list list;
       (* the short-name prefix of every fetched package: a reference inside
@@ -1237,6 +1241,7 @@ let analyze ~file ~(source : string) : ctx * Ast.item list =
       funcs = Hashtbl.create 8;
       diagnostics = ref [];
       ret_sink = ref [];
+      bare_returns = ref [];
       modules = [];
       packages = [];
       package_deps = [];
@@ -1305,12 +1310,13 @@ type env = {
          same frame is the silent rebind the checker refuses, while a
          frame's locals shadowing the module's names is ordinary scoping *)
   in_void : bool;
-      (* true while checking a function whose return type is Void; any
-         `return` inside is E4016 *)
+      (* true while checking a function whose return type is Void; a
+         valued `return` inside is E4016, and a bare one ends it early *)
   in_function : bool;
       (* true while checking a body a `return` ends — a def, a method,
-         an `init`, an arrow block; a `return` outside every one, at the
-         module's top level, is E4033 *)
+         an `init`, an arrow block; outside every one, at the module's
+         top level, a bare `return` ends the run of statements and a
+         valued one is E4033 *)
   loop_depth : int;
       (* nesting depth of enclosing `for`/`while` bodies; `break` and
          `continue` are legal only when it is above zero — an arrow block
@@ -3760,6 +3766,9 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
       let sink = ref [] in
       let saved = ctx.ret_sink in
       ctx.ret_sink <- sink;
+      let bare = ref [] in
+      let saved_bare = ctx.bare_returns in
+      ctx.bare_returns <- bare;
       let was_deferred = !(ctx.in_deferred) in
       ctx.in_deferred := true;
       let (_ : env) =
@@ -3767,6 +3776,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
       in
       ctx.in_deferred := was_deferred;
       ctx.ret_sink <- saved;
+      ctx.bare_returns <- saved_bare;
       let rets = List.rev !sink in
       let inferred = match rets with [] -> Void | _ -> unify ctx rets in
       (* A block that returns a value must return on every path; a block
@@ -3774,6 +3784,15 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
       if rets <> [] && not (definitely_returns ctx body) then
         report ctx span "E4017"
           "this block returns a value, so every path must end in `return`";
+      (* A bare `return` ends a Void block early; a block that returns a
+         value owes one, so its bare returns refuse once the value is
+         known. *)
+      if rets <> [] then
+        List.iter
+          (fun sp ->
+            report ctx sp "E4018"
+              "this block returns a value; `return` must carry one")
+          (List.rev !bare);
       FuncType (param_types, inferred)
   | Ast.Unary (op, x) -> (
       let xt = check_expr ctx env x in
@@ -5865,29 +5884,34 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
           env
       | _ -> env)
   | Ast.Return None ->
-      if not env.in_function then
-        report ctx span "E4033"
-          "`return` ends the enclosing function; there is no function to end \
-           here"
-      else if env.in_void then
-        report ctx span "E4016"
-          "a function returning Void takes no `return`; let the body end \
-           instead"
-      else
-        report ctx span "E4018"
-          "`return` must carry a value; a function with nothing to return \
-           omits the return type and ends without `return`";
-      env
+      (* A bare `return` ends the enclosing body early: at a module's top
+         level the run of statements stops there, and a Void def — declared
+         or with the return type omitted — ends without a value. Where a
+         value is owed, a def with a declared return type refuses here, and
+         an arrow block's or an `init`'s bare returns land on the sink,
+         decided once the body's own value is known. *)
+      if not env.in_function then env
+      else if env.in_void then env
+      else (
+        match env.ret with
+        | Some _ ->
+            report ctx span "E4018"
+              "`return` must carry a value; a function with nothing to return \
+               omits the return type and ends without `return`";
+            env
+        | None ->
+            ctx.bare_returns := span :: !(ctx.bare_returns);
+            env)
   | Ast.Return (Some e) ->
       let t = check_expr ctx env e in
       if not env.in_function then
         report ctx span "E4033"
-          "`return` ends the enclosing function; there is no function to end \
-           here"
+          "a `return` at a module's top level cannot carry a value; a bare \
+           `return` ends the run of statements here"
       else if env.in_void then
         report ctx span "E4016"
-          "a function returning Void takes no `return`; let the body end \
-           instead"
+          "a function returning Void takes no value in `return`; a bare \
+           `return` ends it early, or let the body end instead"
       else (
         ctx.ret_sink := t :: !(ctx.ret_sink);
         match env.ret with
@@ -6292,7 +6316,8 @@ and check_member_payloads ctx (branches : Ast.branch list) : unit =
    with; a `receive` that matches nothing parks and keeps waiting), so
    what the checker asks of that tail is branches that all return. A
    function with a declared return type must satisfy this; a Void
-   function is the opposite and must contain no `return` at all. *)
+   function needs none, and a bare `return` on some path ends it early
+   without carrying a value, so it never counts as a return point. *)
 and definitely_returns ctx (stmts : Ast.stmt list) : bool =
   match List.rev stmts with last :: _ -> always_returns ctx last | [] -> false
 
@@ -6404,8 +6429,20 @@ let check_fun_def ctx env ?self ?(prebound = []) (d : Ast.fun_def) : unit =
           })
       frame d.Ast.def_params
   in
+  let bare = ref [] in
+  let saved_bare = ctx.bare_returns in
+  ctx.bare_returns <- bare;
   ignore
     (List.fold_left (fun env s -> check_stmt ctx env s) frame d.Ast.def_body);
+  ctx.bare_returns <- saved_bare;
+  (* An `init` constructs the instance it belongs to; a bare `return`
+     cannot end it early, so the ones the body recorded refuse once the
+     body is walked. *)
+  List.iter
+    (fun sp ->
+      report ctx sp "E4018"
+        "`init` constructs the instance; a bare `return` cannot end it early")
+    (List.rev !bare);
   (* A def with a declared return type must return on every path; a Void
      def simply ends. *)
   if
@@ -6796,6 +6833,7 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
     funcs = Hashtbl.create 0;
     diagnostics;
     ret_sink = ref [];
+    bare_returns = ref [];
     modules;
     packages;
     package_deps;
@@ -7114,6 +7152,7 @@ let check_module_typed ~(modules : string list list)
       funcs = Hashtbl.create 8;
       diagnostics = ref [];
       ret_sink = ref [];
+      bare_returns = ref [];
       modules;
       packages;
       package_deps;

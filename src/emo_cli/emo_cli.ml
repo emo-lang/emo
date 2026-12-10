@@ -1654,32 +1654,55 @@ let repl_loop ~(prompt : bool) ~(input : string -> answer)
     | items, [] -> (
         try
           Emo_eval.run_without_scheduler (fun () ->
-              List.iter
-                (fun item ->
-                  match item.Emo_ast.item_desc with
-                  | Emo_ast.Item_stmt
-                      { Emo_ast.stmt_desc = Emo_ast.Expr_stmt e; _ } ->
-                      output
-                        ("= "
-                        ^ Emo_eval.to_string (Emo_eval.eval_expr env e)
-                        ^ "\n")
-                  | Emo_ast.Item_import name -> (
-                      match Emo_project.repl_import session name with
-                      | Ok () -> ()
-                      | Error message ->
-                          render
-                            {
-                              Emo_support.Diagnostic.severity =
-                                Emo_support.Severity.Error;
-                              code = Some "E5015";
-                              message;
-                              span =
-                                Emo_support.Span.make ~file:"<repl>" ~line:1
-                                  ~col:1 ~start:0 ~stop:0;
-                              hint = None;
-                            })
-                  | _ -> Emo_eval.eval_item env item)
-                items)
+              (* A bare `return` ends the input's statements; the defs
+                 after it still register, as on a script run. *)
+              let rec go = function
+                | [] -> ()
+                | item :: rest -> (
+                    let stopped =
+                      match item.Emo_ast.item_desc with
+                      | Emo_ast.Item_stmt
+                          { Emo_ast.stmt_desc = Emo_ast.Expr_stmt e; _ } ->
+                          output
+                            ("= "
+                            ^ Emo_eval.to_string (Emo_eval.eval_expr env e)
+                            ^ "\n");
+                          false
+                      | Emo_ast.Item_import name -> (
+                          match Emo_project.repl_import session name with
+                          | Ok () -> false
+                          | Error message ->
+                              render
+                                {
+                                  Emo_support.Diagnostic.severity =
+                                    Emo_support.Severity.Error;
+                                  code = Some "E5015";
+                                  message;
+                                  span =
+                                    Emo_support.Span.make ~file:"<repl>"
+                                      ~line:1 ~col:1 ~start:0 ~stop:0;
+                                  hint = None;
+                                };
+                              false)
+                      | Emo_ast.Item_stmt _ -> (
+                          try
+                            Emo_eval.eval_item env item;
+                            false
+                          with Emo_eval.Return_signal Void -> true)
+                      | _ ->
+                          Emo_eval.eval_item env item;
+                          false
+                    in
+                    if stopped then
+                      List.iter
+                        (fun item ->
+                          match item.Emo_ast.item_desc with
+                          | Emo_ast.Item_stmt _ -> ()
+                          | _ -> Emo_eval.eval_item env item)
+                        rest
+                    else go rest)
+              in
+              go items)
         with
         | Emo_eval.Error diagnostic -> render diagnostic
         | Emo_eval.Emo_raise (v, span, trace) ->

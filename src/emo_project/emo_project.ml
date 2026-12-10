@@ -369,7 +369,7 @@ let load_module p (handle_of : string list -> Emo_eval.module_handle option)
                   Emo_eval.define env name ~mutable_:false (Emo_eval.Module h)
               | None -> ())
             (children p pkg));
-      List.iter (Emo_eval.eval_item ~module_path:path env) items;
+      Emo_eval.run_items_until_return ~module_path:path env items;
       env
 
 (* Installs the evaluator's module hooks for this project: discovery
@@ -1950,7 +1950,7 @@ let run_entry ~entry_file ?(check = false) ?(sched = Sequential)
   List.iter
     (fun (name, value) -> Emo_eval.define env name ~mutable_:false value)
     globals;
-  let evaluate () = List.iter (Emo_eval.eval_item env) items in
+  let evaluate () = Emo_eval.run_items_until_return env items in
   (try
      match sched with
      | Sequential -> Emo_eval.run_without_scheduler evaluate

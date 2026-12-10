@@ -151,7 +151,9 @@ case color {
 
 - **`return`** returns from a function. A function with a declared return type
   must end in `return` on every path; there is no implicit "last expression is
-  the return value" rule. A Void function takes no `return` at all.
+  the return value" rule, so a bare `return` carries no value where one is
+  owed. A Void function takes no value in `return` — a bare one ends it early —
+  and a bare `return` ends a module's top-level run the same way.
 - **`raise`** raises an exception. Its operand must be an `Exception` instance,
   and a raise cannot be caught. The `:raise` sugar borrows the word as its name
   and rewrites to the constructor calls written out below.

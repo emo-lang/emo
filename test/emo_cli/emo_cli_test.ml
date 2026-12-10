@@ -290,6 +290,14 @@ let repl_tests =
         let text = Buffer.contents out in
         Alcotest.(check bool) "refusal reported" true (contains text "E4033");
         Alcotest.(check bool) "env survives" true (contains text "= 42"));
+    tc "a bare `return` ends the input silently and the repl survives"
+      (fun () ->
+        let out = Buffer.create 128 in
+        Emo_cli.repl_loop ~prompt:false
+          ~input:(queue_input [ "return"; "40 + 2"; "exit" ])
+          ~output:(Buffer.add_string out);
+        Alcotest.(check string) "no refusal, env survives" "= 42\n"
+          (Buffer.contents out));
     tc "a `break` outside a loop is refused and the repl survives" (fun () ->
         let out = Buffer.create 128 in
         Emo_cli.repl_loop ~prompt:false
