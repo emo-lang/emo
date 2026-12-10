@@ -49,12 +49,6 @@ put() {
 
 mkfamily emo/ui
 put "$UI" emo/ui package.emo ui.emo scene.emo debug.emo widgets.emo
-mkfamily emo/ui_tui
-put "$UI/tui" emo/ui_tui package.emo ui_tui.emo
-mkfamily emo/ui_tui_term
-put "$UI/tui/term" emo/ui_tui_term package.emo ui_tui_term.emo
-mkfamily emo/ui_ssr
-put "$UI/ssr" emo/ui_ssr package.emo ui_ssr.emo
 mkfamily emo/ui_corpus
 put "$UI/corpus" emo/ui_corpus package.emo main.emo
 mkfamily emo/ui_calculator

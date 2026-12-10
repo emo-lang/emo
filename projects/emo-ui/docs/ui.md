@@ -152,19 +152,16 @@ polygon, a transform and a dash each wait for a named trigger; `plot`'s
 adoption is the trigger for the first two.
 
 Coordinates are **canvas-local**, in the backend's own unit — points on
-AppKit and GTK, CSS pixels in the DOM, cells in the terminal, pixels on
-the framebuffer — with the origin at the node's top-left. The painter
-clips to the node's frame. A text's pen is its **baseline**, which is
-what SVG, Core Graphics and cairo all mean by a text origin. The
-data-to-pixel mapping stays in the application.
+AppKit and GTK, CSS pixels in the DOM, pixels on the framebuffer — with
+the origin at the node's top-left. The painter clips to the node's frame.
+A text's pen is its **baseline**, which is what Core Graphics and cairo
+mean by a text origin. The data-to-pixel mapping stays in the application.
 
 `scene.paint` walks the list once and calls the backend's `Painter`:
 
 | Backend | The painter |
 |---|---|
 | `debug` | `scene.TextPainter`, the reference form a golden pins |
-| `ui_ssr` | inline `<svg>`, `<rect>` / `<line>` / `<text>` |
-| `ui_tui` | cells — `#` fills and letters, colour dropped |
 | `ui_fb` | `Surface.fill` / `blend`, a Bresenham line, `Surface.ink` |
 | `ui_macos` | Core Graphics into a bitmap, the view's image |
 | `ui_gtk` | cairo into an image surface, the drawing area's draw func |
@@ -173,14 +170,12 @@ data-to-pixel mapping stays in the application.
 The **scene is cross-backend comparable; the pixels are not.** Antialias-
 ing, hinting and gamma differ between Core Graphics, cairo, Canvas 2D and
 the framebuffer's rasterizer, so the convergence claim is at the scene
-level: the debug form and the SVG are byte-identical on every hosted
-target, and each raster backend pins its own digest.
+level: the debug form is byte-identical on every hosted target, and each
+raster backend pins its own digest.
 
-Two limits are named rather than hidden. The browser backend sizes the
+One limit is named rather than hidden: the browser backend sizes the
 backing store from the style's explicit `width`/`height` and draws
-nothing without them — a measurement door is step 99's. The terminal
-paints the scene 1 unit = 1 cell and drops colour; a terminal chart
-authors its scene in cells.
+nothing without them — a measurement door is step 99's.
 
 ## The pointer
 
@@ -219,8 +214,7 @@ wheel carries (zero otherwise). A backend that owns a device translates
 its toolkit's event once and never invents a number: AppKit, GTK and the
 DOM have the canvas under the pointer and give local coordinates
 directly; the framebuffer scans the canvas frames its walk produced; the
-debug and terminal backends step one by hand or from a script; the
-server-rendered backend satisfies the seam and delivers none.
+debug backend steps one by hand.
 
 The application registers a factory, as a field does:
 
@@ -273,8 +267,7 @@ once, by the application's rule.
 | `ui_macos` | `makeFirstResponder`, `setSelectedRange`; the field delegate's `doCommandBySelector:` for Tab/Shift-Tab |
 | `ui_gtk` | `gtk_widget_grab_focus`, `gtk_editable_select_region`; the key controller's Tab/ISO_Left_Tab |
 | `ui_browser` | `focus()`, `setSelectionRange()` (deferred a turn, so the element is attached); `keydown` with `preventDefault` |
-| `ui_ssr` | `autofocus` on the focused field; a page can honor that and nothing else |
-| `ui_tui`, `ui_fb` | no first responder: the model is accepted, the Tab key comes from the script or the raw loop |
+| `ui_fb` | no first responder: the model is accepted |
 
 A backend applies focus and a caret **only when they changed** from the
 tree it last painted, so a kept field's typing is never reset and a
@@ -355,7 +348,7 @@ is its toolkit's loop and its window:
 | `ui_browser` | `setInterval`/`setTimeout` for timers and one-shots, `requestAnimationFrame` for a frame |
 | `ui_macos` | `NSTimer` on the main run loop in the common modes |
 | `ui_gtk` | `g_timeout_add` sources on the GLib main loop |
-| `ui_tui`, `ui_fb`, `ui_ssr`, `ui.debug` | none: the manual clock is the test source; a target with no clock passes one |
+| `ui_fb`, `ui.debug` | none: the manual clock is the test source; a target with no clock passes one |
 
 Every effect delivers through the loop's `Events` sink, so a tick arrives
 as a click does. The channel kind is in the model and the seam can
@@ -438,8 +431,8 @@ unstyled call is spelled with the factory: `ui.text("a", ui.style())`.
 height, and `(R.error, 0.0)` — the initial state — means the platform
 decides. The slot is never read on the error branch. The properties are
 the portable layout vocabulary, the intersection every backend can map
-onto its own native layout; the TUI and the two native backends keep a
-box model that measures this style in cells or points.
+onto its own native layout; the two native backends keep a box model
+that measures this style in points.
 
 ### The look
 
@@ -480,8 +473,7 @@ Every backend paints what its platform honors and ignores the rest:
 
 | Backend | The look |
 |---|---|
-| `ui_browser`, `ui_ssr` | CSS: `color`, `background-color`, `font-family`, `font-size`, `font-weight`, `border` — the two Web paths emit the same declarations |
-| `ui_tui` | SGR: the ink and fill as truecolor, the weight as bold; an unstyled frame writes no escape |
+| `ui_browser` | CSS: `color`, `background-color`, `font-family`, `font-size`, `font-weight`, `border` |
 | `ui_macos` | `textColor`, the layer's `backgroundColor` and `border`, the control's `font` |
 | `ui_gtk` | a per-widget CSS provider: `color`, `background-color`, the font and the border |
 | `ui.debug` | the fields appended to the style summary, only where set |
@@ -504,10 +496,10 @@ def with_wrap(w Wrap) Style
 default, so every pre-step-105 tree is byte-identical), `words` wraps
 between spaces, and `ellipsis` clips one line and marks it. `paragraph`
 is the one text node with `Wrap.words`; there is no second node. Each
-backend performs the mode with its own layout: the Web backends emit
-`white-space`/`overflow-wrap`/`text-overflow`, the terminal and the
-framebuffer split the body into lines by their own measure, and AppKit and
-GTK set the label's line-break and ellipsize mode. `ui.text_width` stays
+backend performs the mode with its own layout: the Web backend emits
+`white-space`/`overflow-wrap`/`text-overflow`, the framebuffer splits the
+body into lines by its own measure, and AppKit and GTK set the label's
+line-break and ellipsize mode. `ui.text_width` stays
 the portable estimate (`0.6 × size` per byte); a backend measures its own
 layout. Multi-line editing, selection, the clipboard and input methods are
 not part of this mode.
@@ -543,11 +535,10 @@ theme — the tree the reader sees is the tree a backend paints.
 
 `with_radius`, `with_opacity` and `with_visible` are paint facts, and
 `with_float(x, y)` takes a child out of its container's flow to that
-point. Each backend maps them to what it honors: the Web backends emit
-`border-radius`/`opacity`/`visibility`/absolute `left`/`top`, the cell,
+point. Each backend maps them to what it honors: the Web backend emits
+`border-radius`/`opacity`/`visibility`/absolute `left`/`top`, and the
 pixel and native layouts shift a floated subtree (their hit tables with
-it), and the terminal skips a hidden subtree while keeping its measured
-space, so the frame does not reflow.
+it).
 
 ## Keys and the diff
 
@@ -835,9 +826,7 @@ click, a field's text and a key, `Pointer` for a canvas's point; the
 same `App` object implements both; `patch` receives the tree
 the backend last saw and the next one, so a backend may diff or ignore
 the old tree: AppKit, GTK and the DOM call `diff` in `patch` and keep
-what it keeps, and a backend that repaints whole — the terminal, the
-framebuffer, the debug log, a one-shot HTML render — ignores it. `run`
-is the backend's own loop: the TUI pulls a scripted or terminal input
-and delivers each tag, the native backends enter the toolkit loop, and
-the debug, SSR and DOM backends return immediately because the caller or
-the page owns the loop.
+what it keeps, and a backend that repaints whole — the framebuffer and
+the debug log — ignores it. `run` is the backend's own loop: the native
+backends enter the toolkit loop, and the debug and DOM backends return
+immediately because the caller or the page owns the loop.

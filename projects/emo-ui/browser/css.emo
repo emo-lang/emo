@@ -1,11 +1,11 @@
 // The DOM backend's stylesheet half (T48.11): one portable kind and one
 // `ui.Style` as the declarations `dom_set_style` applies.
 //
-// The vocabulary is the SSR backend's (`ui_ssr`'s `base_css`/`css_rule`),
-// so the two Web backends agree on what a `row`, a `grow` or a `padding`
-// means. Unlike the native backends there is no point box model here:
-// the browser's own layout engine is the one the core's vocabulary maps
-// to, so this module is pure data and the interpreter tests it.
+// The vocabulary is the core's: what a `row`, a `grow` or a `padding`
+// means maps straight onto the declarations. Unlike the native backends
+// there is no point box model here: the browser's own layout engine is
+// the one the core's vocabulary maps to, so this module is pure data and
+// the interpreter tests it.
 
 import "emo/ui"
 
@@ -31,8 +31,7 @@ def px(v Float64) String {
 
 // A packed colour as a CSS `rgba(...)` value: the scene's own word
 // (`Color.to_int`), alpha in the top byte, destructured to the four
-// channels CSS reads. The SSR backend writes the identical value, so one
-// styled tree paints the same on both Web paths.
+// channels CSS reads.
 def rgba_value(w Int64) String {
   const a = (w >> 24) & 255
   const r = (w >> 16) & 255

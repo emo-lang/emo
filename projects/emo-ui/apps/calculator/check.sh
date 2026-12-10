@@ -177,8 +177,6 @@ container_cc() {
 FB=$ROOT/projects/emo-desktop/fb
 sum=$(cat "$ROOT/scripts/stage-registry.sh" \
   "$UI/package.emo" "$UI/ui.emo" "$UI/scene.emo" "$UI/debug.emo" \
-  "$UI/tui/package.emo" "$UI/tui/ui_tui.emo" \
-  "$UI/ssr/package.emo" "$UI/ssr/ui_ssr.emo" \
   "$UI/browser/package.emo" "$UI/browser/ui_browser.emo" "$UI/browser/css.emo" \
   "$UI/macos/package.emo" "$UI/macos/ui_macos.emo" "$UI/macos/box.emo" \
   "$UI/macos/shim.m" \
@@ -215,31 +213,10 @@ expect 0 "the application lowers for riscv64" "$rc"
 # --- the hosted backends, the session stepped by the entry ----------------
 
 hosted debug main expected.txt "headless calculator" ocaml c typescript wasm beam
-hosted ssr main ssr/expected.txt "server-rendered calculator" \
-  ocaml c typescript wasm beam
-# The terminal backend declares three targets now: `wasm` has no
-# `printf`, and `beam` waits out the OTP 29.1 compiler bug (`CHECK.md`),
-# so resolution refuses before any emitter runs.
-hosted tui main tui/expected.txt "terminal calculator" \
-  ocaml c typescript
 # The framebuffer entry declares all five, but `beam` runs its own leg
 # below.
 hosted fb main fb/expected.txt "framebuffer calculator" \
   ocaml c typescript wasm
-
-mkdir -p "$PWD/.emo-build/check/tui/wasm"
-build tui main.emo wasm "$PWD/.emo-build/check/tui/wasm/out" && rc=0 || rc=$?
-got=$(grep -o -m1 "does not declare the \`wasm\` target" "$OUT.log" \
-  | head -1 || true)
-expect "does not declare the \`wasm\` target" \
-  "the terminal entry --target wasm says why" "$got"
-
-mkdir -p "$PWD/.emo-build/check/tui/beam"
-build tui main.emo beam "$PWD/.emo-build/check/tui/beam/out" && rc=0 || rc=$?
-got=$(grep -o -m1 "does not declare the \`beam\` target" "$OUT.log" \
-  | head -1 || true)
-expect "does not declare the \`beam\` target" \
-  "the terminal entry --target beam says why" "$got"
 
 # --- the framebuffer's beam leg: the page session ------------------------
 #
@@ -275,22 +252,14 @@ expect_same_file "$W/page-frames.txt" "$FP/beam.txt" \
 
 # --- the shorter sessions are the hosted session's first lines ------------
 #
-# The goldens the three printing backends are pinned to carry the trace
-# beside their own frames; what they carry of it must be the head of
-# `expected.txt`, or an entry is replaying another session.
+# The golden the framebuffer is pinned to carries the trace beside its own
+# frames; what it carries of it must be the head of `expected.txt`, or an
+# entry is replaying another session.
 
 head -n "$WINDOW_LINES" expected.txt >"$W/window.txt"
-head -n "$PAGE_LINES" expected.txt >"$W/page.txt"
-perl -pe 's/\x1b\[[0-9;]*[a-zA-Z]//g' tui/expected.txt \
-  | grep -o "display [^[:cntrl:]]*" | head -n "$WINDOW_LINES" >"$W/tui.trace"
-expect_same_file "$W/window.txt" "$W/tui.trace" \
-  "the terminal golden's trace is the window session's lines"
 grep '^display ' fb/expected.txt | head -n "$WINDOW_LINES" >"$W/fb.trace"
 expect_same_file "$W/window.txt" "$W/fb.trace" \
-  "and the framebuffer golden's is"
-grep '^display ' ssr/expected.txt | head -n "$PAGE_LINES" >"$W/ssr.trace"
-expect_same_file "$W/page.txt" "$W/ssr.trace" \
-  "and the server-rendered golden's is the page session's lines"
+  "the framebuffer golden's trace is the window session's lines"
 
 # The window session as the harnesses take it: one line of tags, read
 # from the application rather than written down here.

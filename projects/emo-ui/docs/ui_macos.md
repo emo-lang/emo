@@ -47,8 +47,7 @@ frame where it stands; a leaf that is new or replaced gets a fresh
 widget, and the widgets no leaf keeps leave. A kept button is given the
 new tag when its event changed.
 
-`script` is the self-driving input, the counterpart of the terminal's
-`Script`: a comma-separated list of steps — a bare tag is a click on the
+`script` is the self-driving input: a comma-separated list of steps — a bare tag is a click on the
 control carrying it, `tag=text` types into the field carrying the tag,
 `tag^key` presses a key on it. It is
 honored only when `EMO_GUI_AUTOTEST` is set, so a real application

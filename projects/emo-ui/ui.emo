@@ -2147,8 +2147,7 @@ class App {
   // tag builds one through its factory — the message becomes the next
   // model, the model becomes the next tree, and the backend gets both
   // trees. `patch` is handed the tree the backend last saw — what a
-  // retained backend diffs against, and what a full-rebuild one (a
-  // terminal repaint, a one-shot HTML render) ignores.
+  // retained backend diffs against, and what a full-rebuild one ignores.
   //
   // The view and the update sit in `Box`es rather than in plain fields
   // because `self.view(...)` reads as a method call wherever a class has
@@ -2294,7 +2293,7 @@ def run_subs_raw(view Block, update Block, subs Block, model Block,
 // `ui_*` contract the native spikes proved is an implementation detail
 // behind it (docs/emo-ui.md, Layer 6). `mount` hands the backend the
 // first tree and the sink it delivers events into; `patch` is the growth
-// edge — a full rebuild is right for the terminal and SSR backends, a
+// edge — a full rebuild is right for a backend that keeps nothing, a
 // retained patch for the native and DOM ones.
 interface Backend {
   def mount(root Node, events Events, pointer Pointer) Void

@@ -1,10 +1,9 @@
 import "emo/ui"
-import "emo/ui_ssr"
 
 // The placement corpus (step 106): a floated, rounded, translucent tip
-// over a base in one overlay, printed through the debug form and the SVG
-// page, so the paint facts and the point are byte-identical on the
-// interpreter and all five compiled targets.
+// over a base in one overlay, printed through the debug form, so the
+// paint facts and the point are byte-identical on the interpreter and all
+// five compiled targets.
 //
 //   emo run main.emo   -> the lines below
 
@@ -17,7 +16,6 @@ def scene() ui.Node {
 
 def main() {
   println(ui.debug.render(scene()))
-  println(ui_ssr.page("placement", scene()))
 }
 
 main()

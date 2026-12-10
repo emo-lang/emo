@@ -1,9 +1,9 @@
 // The scene (step 96): a drawing as data. A `Canvas` node carries an
 // `Array[ui.scene.Op]`, and every backend paints that list through its
-// own primitives — SVG and the terminal in pure Emo, AppKit over Core
-// Graphics, GTK over cairo, the DOM over Canvas 2D, the framebuffer over
-// its existing surface. The vocabulary is exactly the one a candlestick
-// chart needs: a filled `Rect`, a stroked `Line`, and a `Text` at a pen.
+// own primitives — AppKit over Core Graphics, GTK over cairo, the DOM
+// over Canvas 2D, the framebuffer over its existing surface. The
+// vocabulary is exactly the one a candlestick chart needs: a filled
+// `Rect`, a stroked `Line`, and a `Text` at a pen.
 //
 // It is data rather than a paint callback because a closure cannot cross
 // the FFI (E4200), because a value can be cached and compared, and
@@ -200,9 +200,10 @@ def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
 }
 
 // The painting seam: one method per op kind. This is plot's `Renderer`
-// shape — rect, line, text answered by SVG, terminal and PNG — with the
-// data form the FFI needs. Every backend supplies one; `paint` is the one
-// walk, so the dispatch lives here rather than in six painters.
+// shape — rect, line and text answered by the painter's own medium —
+// with the data form the FFI needs. Every backend supplies one; `paint`
+// is the one walk, so the dispatch lives here rather than in every
+// painter.
 interface Painter {
   def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Void
   def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,

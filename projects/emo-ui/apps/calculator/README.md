@@ -1,15 +1,15 @@
 # Calculator
 
 The first application under `apps/`: a four-function calculator, written
-once in Emo and run on every EmoUI backend — a terminal, a server-rendered
-page, an AppKit window, a GTK 4 window, the browser DOM and the
-framebuffer. EmoUI's design moves forward one application at a time, and
-each is a project of its own under `projects/emo-ui/apps/`; this is the
-first, and the smallest application that is still one a person uses.
+once in Emo and run on every EmoUI backend — an AppKit window, a GTK 4
+window, the browser DOM, a HarmonyOS page and the framebuffer. EmoUI's
+design moves forward one application at a time, and each is a project of
+its own under `projects/emo-ui/apps/`; this is the first, and the
+smallest application that is still one a person uses.
 
 It is a calculator because it needs the one event every backend already
 delivers — a click on a button — so nothing in the way of input stands
-between the application and seven platforms. What did stand in the way
+between the application and six platforms. What did stand in the way
 is recorded below, in
 [what the calculator could not say](#what-the-calculator-could-not-say).
 
@@ -29,8 +29,8 @@ apps/calculator/
   package.emo  main.emo  number.emo  test.emo    the application, emo/ui_calculator
   expected.txt                                    the trace: the display after every frame
   check.sh                                        the gate
-  debug/  ssr/  tui/  fb/                         entries the session is replayed into
-  macos/  gtk/  browser/                          entries a person drives, and a session twin
+  debug/  fb/                                     entries the session is replayed into
+  macos/  gtk/  browser/  harmony/                entries a person drives, and a session twin
 ```
 
 The application is `emo/ui_calculator`, pinned against `emo/ui` alone.
@@ -63,9 +63,8 @@ fifteen digits — as many as a double carries exactly.
 gone: `0.333333333333` for a third, `3.3` for `1.1 + 2.2`, `10000000000.5`
 for that number and a half. A number is written in a power of ten when its
 plain form would not fit — `1e+15`, `9.99e+15`, `3.33333333333e-6` — and
-never with a superscript: the terminal and the framebuffer draw ASCII
-certain. A failure puts `Error` on the display, and no key but `C`
-reaches it.
+never with a superscript: the framebuffer draws ASCII certain. A failure
+puts `Error` on the display, and no key but `C` reaches it.
 
 **The range.** A result outside `1e100` is that failure, which is where a
 ten-digit pocket calculator overflows too — and the bound is what keeps
@@ -87,13 +86,14 @@ the nineteen messages in the keypad's order before it builds anything, and
 on the keys — `["7", "+", "8", "*", "2", "="]` — and never by a number,
 in an entry or in the gate's scripts.
 
-**The unit.** `view(reg, m)` lays the calculator out for a terminal. A
-`Style` number is a cell there, a point in an AppKit window and a pixel on
-the web, so `view_at(reg, m, unit)` takes the gap between keys and the
-margin around them from the one module that knows the platform — the
-entry. The keys themselves carry no size at all: each asks for an equal
-share of its row (`grow`), and its height is its label's, because no
-number in a `Style` is the same length on a terminal and in a window.
+**The unit.** `view(reg, m)` lays the calculator out at one unit of its
+own. A `Style` number is a point in an AppKit window, a pixel in the
+framebuffer and a pixel on the web, so `view_at(reg, m, unit)` takes the
+gap between keys and the margin around them from the one module that
+knows the platform — the entry. The keys themselves carry no size at
+all: each asks for an equal share of its row (`grow`), and its height is
+its label's, because no number in a `Style` is the same length in a
+window and on the web.
 
 `test.emo` is the application's own test, eighty assertions the
 interpreter runs: the display's digits, the typed decimal, the guarded
@@ -140,8 +140,7 @@ cd projects/emo-ui/apps/calculator
 | macOS | `macos/main.emo` | Click the keys in an AppKit window |
 | GTK 4 | `gtk/main.emo` | Click the keys in a GTK window |
 | Browser | `browser/main.emo` | Click the keys in `index.html`'s page |
-| Terminal | `tui/main.emo` | Watch the window session replay — no key source yet |
-| Server-rendered | `ssr/main.emo` | Read the page and its fragments — no request loop yet |
+| HarmonyOS | `harmony/main.emo` | Tap the keys on a device's page — `harmony/stage.sh` stages the bundle |
 | Framebuffer | `fb/main.emo` | Watch the window session paint a hosted canvas |
 
 Each block below starts from the application's directory, and an entry is
@@ -164,7 +163,7 @@ EMO_REGISTRY=<registry-dir> emo build main.emo --target browser -o out.js
 
 The page is `browser/index.html` with `out.js` beside it; the tree mounts
 into its `#emo-root`. The application prints nothing — `./check.sh` leaves
-the three built under `.emo-build/check/`, ready to run.
+the builds under `.emo-build/check/`, ready to run.
 
 **Without a display** — or to see it work rather than look at it — the
 window's session entry clicks itself. Built like the application and run
@@ -189,12 +188,12 @@ others replay its first keys:
 | Session | Keys | Replayed by |
 |---|---|---|
 | the hosted session | 159 | the headless entry and the page |
-| the window session | the first 54 | the terminal, the framebuffer and the two windows |
-| the page session | the first 6 | the server-rendered entry, and the framebuffer on `beam` |
+| the window session | the first 54 | the framebuffer and the two windows |
+| the page session | the first 6 | the framebuffer on `beam` |
 
 The window session is as long as a native shim takes — at most sixty-four
-tags, a click apart — and the page session is as long as a document a
-frame is worth printing. Every entry prints the display once a frame, as
+tags, a click apart — and the page session is as long as `beam`'s pixel
+store is worth copying. Every entry prints the display once a frame, as
 `display <what it shows>`, so the shorter sessions' bytes are the hosted
 session's first lines and `expected.txt` — the headless entry's output on
 the interpreter — is the one file every entry is pinned to.
@@ -207,15 +206,11 @@ The gate stages its own registry, then:
 
 - the application type-checks, its eighty assertions pass, and it lowers
   for `riscv64`, the metal's target;
-- the headless and server-rendered entries are byte-identical on all five
-  hosted targets, the terminal entry on the three it declares (`wasm` and
-  `beam` refusals pinned by name — `beam` waits out the OTP 29.1
-  compiler bug) and the framebuffer entry on four — on `beam` for the
-  page session, because a frame of pixels costs seconds there
-  ([below](#on-the-targets));
-- the terminal, framebuffer and server-rendered goldens carry the trace
-  beside their own frames, and what they carry of it is the head of
-  `expected.txt`;
+- the headless entry is byte-identical on all five hosted targets and the
+  framebuffer entry on four — on `beam` for the page session, because a
+  frame of pixels costs seconds there ([below](#on-the-targets));
+- the framebuffer golden carries the trace beside its own frames, and
+  what it carries of it is the head of `expected.txt`;
 - the page is clicked through the hosted session by the browser backend's
   stub page, and prints `expected.txt`;
 - each window replays the window session under `EMO_GUI_AUTOTEST`, prints
@@ -232,35 +227,30 @@ This is what the application was for. Each item is something a calculator
 needs, EmoUI has no word for today, and the application worked around;
 each is a design question for the core, not a change made here.
 
-1. **A `Style` number has no unit.** The same gap is one cell on a
-   terminal, eight points in a window and six pixels on the web.
-   `view_at`'s `unit` is the workaround — the entry chooses — and it says
-   what the core lacks: a length each backend resolves, the way a
-   platform's own toolkits have one.
+1. **A `Style` number has no unit.** The same gap is eight points in a
+   window and six pixels on the web. `view_at`'s `unit` is the workaround
+   — the entry chooses — and it says what the core lacks: a length each
+   backend resolves, the way a platform's own toolkits have one.
 2. **A node cannot ask for an equal share.** `grow` divides what is left
    after each child's own width, so keys come out one width only where a
-   label is measured in characters — the terminal, the framebuffer and
-   both native box models. In a real browser a label has its font's
-   width: `/` came out 40 px against a digit's 46 px. A fixed width is no
-   answer, since on a terminal it would be forty cells.
+   label is measured in characters — the framebuffer and both native box
+   models. In a real browser a label has its font's width: `/` came out
+   40 px against a digit's 46 px.
 3. **A leaf has no height of its own.** A key is one line tall on the
-   terminal and the framebuffer, and a default button elsewhere; `height`
-   in a `Style` would be the same number of cells and pixels.
+   framebuffer, and a default button elsewhere; `height` in a `Style`
+   would be the same number of pixels.
 4. **`Style` says layout and nothing else.** There is no color, no size of
    type, no alignment of text and no panel, so the display is the size of
    a key's label and flush left, the operators look like the digits, and
    there is no theme. On the web, `index.html`'s own stylesheet carries
    the card around the tree — the page is the backend's contract, and the
    only place left to say it.
-5. **A label is bytes.** The terminal backend measures a button's label
-   with `length()` and the framebuffer walks it a byte at a time, so `×`,
-   `÷`, `±` and `⌫` would misplace a key on one and paint missing glyphs
-   on the other. The keys are ASCII — `*`, `/`, `+/-`, `<` — and the
-   display's powers of ten are `e+15`.
-6. **There is no keyboard.** A window takes clicks and nothing else; the
-   terminal entry replays a script because the backend has no key source,
-   and the server-rendered entry prints because there is no request loop.
-   The `term` package reads keys on `c`, but which key means `C` is the
+5. **A label is bytes.** The framebuffer walks a button's label a byte at
+   a time, so `×`, `÷`, `±` and `⌫` would paint missing glyphs there. The
+   keys are ASCII — `*`, `/`, `+/-`, `<` — and the display's powers of ten
+   are `e+15`.
+6. **There is no keyboard.** A window takes clicks and nothing else; no
+   backend carries a key source yet. Which key means `C` is the
    application's to say, and the core's event carries a tag and nothing
    else — the first question in
    [`docs/emo-ui-missing.md`](../../../../docs/emo-ui-missing.md).
@@ -292,8 +282,7 @@ them with the probes.
   EmoOS pass runs it in a window of its own, and the Wayland client has
   no tile for it. The desktop's app window is 128 pixels tall; the
   calculator measures 148 at the type's size, its five rows of keys 116.
-- **A keyboard, and a server.** The terminal entry with `term` behind it,
-  a window that takes a typed digit, and the server-rendered entry behind
-  a request loop — each is its own piece of work in the core or a backend.
+- **A keyboard.** A window that takes a typed digit is its own piece of
+  work in the core or a backend.
 - **The keys a larger calculator has** — percent, memory, a history — and
   a second application under `apps/`.

@@ -120,7 +120,7 @@ def tag_of_from(kids Array[ui.Node], which String, i Int64) Int64 {
 // takes `patch`'s `old` and keeps the chain, which is what a toolkit that
 // must not lose focus, selection, or scroll position diffs against.
 // `Rebuild` throws `old` away and repaints from `new`, which is all a
-// terminal or a one-shot HTML render ever needs. The test asserts both
+// backend that keeps nothing ever needs. The test asserts both
 // show the same thing, because one loop has to serve both.
 //
 // The script says "click the button labelled so", and each tag is read

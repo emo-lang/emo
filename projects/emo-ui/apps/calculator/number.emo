@@ -192,8 +192,8 @@ def sci(digits String, e Int64) String {
 // and with the trailing zeros gone. A number is written plain while its
 // plain form is short — up to twelve places in front of the point, up to
 // thirteen after — and in powers of ten beyond that, in ASCII (`1e+15`,
-// not `10¹⁵`) because the terminal and the framebuffer draw ASCII
-// certain and a superscript nowhere. Zero has no sign and no point.
+// not `10¹⁵`) because the framebuffer draws ASCII certain and a
+// superscript nowhere. Zero has no sign and no point.
 //
 // The digits are an integer: the value is scaled into `[1, 10)`, that is
 // multiplied into a twelve-digit `Int64`, and rounded by adding a half —

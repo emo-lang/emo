@@ -52,13 +52,11 @@ be pinned on every entry.
 
 ## Entries and the gate
 
-Six entries consume the package:
+Four entries consume the package:
 
 | Entry | Backend | Gate |
 |---|---|---|
 | `corpus/debug` | `ui.debug` | `projects/emo-ui/check.sh` |
-| `corpus/ssr` | `ui_ssr` | `projects/emo-ui/check.sh` |
-| `corpus/tui` | `ui_tui` | `projects/emo-ui/check.sh` |
 | `macos/corpus` | `ui_macos` | `macos/check.sh` |
 | `gtk/corpus` | `ui_gtk` | `gtk/check.sh` |
 | `browser/corpus` | `ui_browser` | `browser/check.sh` |
@@ -67,14 +65,11 @@ Each entry is an `import` of the shared package plus a single `ui.run`
 over that backend. The debug entry steps `inc, inc, dec, the draft
 field typed, Enter on it, submit` by hand — `deliver` for a click,
 `deliver_text` for the field's text, `deliver_key` for the key — and
-prints the trees it logged; the SSR entry steps the same six through
-the printing backend. The TUI, macOS, GTK 4 and browser entries run the
+prints the trees it logged. The macOS, GTK 4 and browser entries run the
 same steps as a script — `0,0,1,3=hi,3^10,2`, where `3=hi` is the
 typing and `3^10` is Enter — through their own input source.
 
-`corpus/check.sh` stages the core, the corpus, `ui_ssr` and `ui_tui`
-into a content-named registry and pins one `expected.txt` per entry:
-the debug and SSR entries are byte-identical on all five hosted targets
-(`ocaml`, `c`, `typescript`, `wasm` and `beam`), and the terminal entry
-on `ocaml`, `c`, `typescript` and `beam`, with its `wasm` refusal pinned
-by name.
+`corpus/check.sh` stages the core and the corpus into a content-named
+registry and pins one `expected.txt` per entry: the debug entry is
+byte-identical on all five hosted targets (`ocaml`, `c`, `typescript`,
+`wasm` and `beam`).

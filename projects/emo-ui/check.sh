@@ -9,8 +9,7 @@
 # paragraph in README.md. The loop's own shape — the application's
 # `update` and `view` arriving as `Block` values — lowers on every
 # target: `wasm` closed it in T48.6 and `c` in T48.8 (`probe/def_shape`
-# is the shape in miniature). The one refusal left in the table is
-# `wasm` for `ui_tui`, whose `printf` its runtime does not carry.
+# is the shape in miniature).
 #
 # Usage: ./check.sh
 
@@ -176,11 +175,10 @@ sum=$(cat package.emo ui.emo scene.emo debug.emo widgets.emo | cksum | awk '{pri
 REG=$PWD/.emo-build/registry-$sum
 mkdir -p "$REG/emo/ui/0.1.0"
 cp package.emo ui.emo scene.emo debug.emo widgets.emo "$REG/emo/ui/0.1.0/"
-# The chart proof (step 103) is a package of its own beside the SSR backend,
-# so the umbrella gate stages both beside the core for its corpus.
-mkdir -p "$REG/emo/ui_chart/0.1.0" "$REG/emo/ui_ssr/0.1.0"
+# The chart proof (step 103) is a package of its own, so the umbrella
+# gate stages it beside the core for its corpus.
+mkdir -p "$REG/emo/ui_chart/0.1.0"
 cp apps/chart/package.emo apps/chart/main.emo "$REG/emo/ui_chart/0.1.0/"
-cp ssr/package.emo ssr/ui_ssr.emo "$REG/emo/ui_ssr/0.1.0/"
 
 G=$PWD/.emo-build/check/golden
 mkdir -p "$G"
@@ -239,14 +237,14 @@ done
 
 # --- the chart corpus: one scene, every target (step 96) -----------------
 #
-# A candlestick chart through the two pure painters: the debug form and
-# server-rendered SVG. It is the milestone's own shape — the data-to-pixel
-# mapping in the application, the scene as data, the canvas node carrying
-# it — and its bytes are pinned on every hosted target, so a painter or a
-# float that drifts fails here rather than in a screenshot.
+# A candlestick chart through the debug form. It is the milestone's own
+# shape — the data-to-pixel mapping in the application, the scene as
+# data, the canvas node carrying it — and its bytes are pinned on every
+# hosted target, so a painter or a float that drifts fails here rather
+# than in a screenshot.
 #
-# The registry is the family one (`stage-registry.sh`), because the corpus
-# depends on `ui_ssr` beside the core.
+# The registry is the family one (`stage-registry.sh`), which stages the
+# core beside its family packages.
 
 STAGE=$(cd ../.. && pwd)/scripts/stage-registry.sh
 CHREG=$PWD/.emo-build/check/chart-registry
@@ -494,11 +492,11 @@ for t in ocaml c typescript wasm beam; do
     "the window's bytes on $t are the interpreter's"
 done
 
-# --- the text corpus: the wrap mode's two legs (step 105) ---------------
+# --- the text corpus: the wrap mode (step 105) ---------------------------
 #
 # A fixed-width card holds a wrapped paragraph and an ellipsized caption;
-# the debug form names each mode and the SVG emits its declaration, so the
-# text legs are byte-identical on every target.
+# the debug form names each mode, so the text's bytes are identical on
+# every target.
 
 TX=$PWD/text_corpus
 TXG=$PWD/.emo-build/check/text_corpus
@@ -532,7 +530,7 @@ done
 # --- the theme and placement corpora (step 106) -------------------------
 #
 # One card under the light and dark themes, and one floated tip over a
-# base, each through the debug form and (for the tip) the SVG page.
+# base, each through the debug form.
 
 for pair in "theme_corpus" "placement_corpus"; do
   CD=$PWD/$pair
@@ -601,9 +599,8 @@ done
 # --- the chart proof: the whole surface in one app (step 103) ------------
 #
 # The milestone's application — pan, zoom, crosshair and a live tick —
-# stepped through `update` and printed as the debug form and the SVG. The
-# two pure painters are where a chart's structure compares byte for byte;
-# the raster backends paint the same scene through their own primitives.
+# stepped through `update` and printed as the debug form. The raster
+# backends paint the same scene through their own primitives.
 
 CC=$PWD/chart_app_corpus
 CCG=$PWD/.emo-build/check/chart_app
@@ -676,21 +673,19 @@ expect_refusal click_on_pointer "ui: the pointer at tag 0 names no canvas"
 
 # --- the backends' package gates ----------------------------------------
 #
-# `tui/`, `ssr/`, `macos/`, `gtk/` and `browser/` are packages of their
-# own — they carry a renderer or a shim the core does not — and each has
-# its own gate (T48.4, T48.6, T48.8, T48.9, T48.11). Run them here too,
-# so the project keeps one entry point. The macOS gate needs a Darwin
-# host and a logged-in session; it says so and passes on any other host.
-# The GTK gate needs GTK 4 or Docker; it says so and passes with
-# neither. The browser gate needs Node >= 22.13 for the bundling step.
-# `corpus/` is the convergence corpus's gate (T48.12): the shared
-# application on the debug, SSR and terminal backends on every host they
-# declare; the macOS, GTK 4 and browser entries are run by their packages'
-# gates above. `apps/calculator/` is the first application's gate: the
-# same displays from every backend, each through its own entry.
-EMO="$EMO" ./tui/check.sh || fail=1
-EMO="$EMO" ./tui/term/check.sh || fail=1
-EMO="$EMO" ./ssr/check.sh || fail=1
+# `macos/`, `gtk/` and `browser/` are packages of their own — they carry
+# a renderer or a shim the core does not — and each has its own gate
+# (T48.8, T48.9, T48.11). Run them here too, so the project keeps one
+# entry point. The macOS gate needs a Darwin host and a logged-in
+# session; it says so and passes on any other host. The GTK gate needs
+# GTK 4 or Docker; it says so and passes with neither. The browser gate
+# needs Node >= 22.13 for the bundling step. `harmony/` has no gate of
+# its own — the device run is DevEco's — and the calculator's gate builds
+# its bundle. `corpus/` is the convergence corpus's gate (T48.12): the
+# shared application on the debug backend on every hosted target; the
+# macOS, GTK 4 and browser entries are run by their packages' gates
+# above. `apps/calculator/` is the first application's gate: the same
+# displays from every backend, each through its own entry.
 EMO="$EMO" ./macos/check.sh || fail=1
 EMO="$EMO" ./gtk/check.sh || fail=1
 EMO="$EMO" ./browser/check.sh || fail=1

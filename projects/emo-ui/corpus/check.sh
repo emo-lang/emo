@@ -1,20 +1,18 @@
 #!/bin/sh
 # The convergence corpus's gate (T48.12): one portable application, run
 # unchanged on every backend. This package is the application module —
-# `emo/ui_corpus` — and the entries under it are the debug, SSR and
-# terminal backends' thin entry modules; the macOS, GTK 4 and browser
-# entries live in those packages and are driven by their own gates.
+# `emo/ui_corpus` — and the entry under it is the debug backend's thin
+# entry module; the macOS, GTK 4 and browser entries live in those
+# packages and are driven by their own gates.
 #
 #   ./check.sh
 #
-# The core's own gate is `../check.sh`; this one stages the core, the
-# corpus application and the three backends into a registry so each entry
-# resolves the way an application does.
+# The core's own gate is `../check.sh`; this one stages the core and the
+# corpus application into a registry so the entry resolves the way an
+# application does.
 #
-# The debug and SSR entries must be byte-identical on all five hosted
-# targets, `c` and `ocaml` included; the terminal entry has three
-# targets (`wasm` has no `printf`, and `beam` waits out the OTP 29.1
-# compiler bug — `CHECK.md`) and their refusals are pinned instead.
+# The debug entry must be byte-identical on all five hosted targets,
+# `c` and `ocaml` included.
 #
 # Usage: ./check.sh
 
@@ -59,9 +57,7 @@ expect_same_file() {
 
 sum=$(cat "$UP/package.emo" "$UP/ui.emo" "$UP/scene.emo" "$UP/debug.emo" | cksum | awk '{print $1}')
 csum=$(cat package.emo main.emo | cksum | awk '{print $1}')
-ssum=$(cat "$UP/ssr/package.emo" "$UP/ssr/ui_ssr.emo" | cksum | awk '{print $1}')
-tsum=$(cat "$UP/tui/package.emo" "$UP/tui/ui_tui.emo" | cksum | awk '{print $1}')
-REG=$PWD/.emo-build/registry-$sum-$csum-$ssum-$tsum
+REG=$PWD/.emo-build/registry-$sum-$csum
 "$STAGE" "$REG"
 
 # --- the corpus application type-checks ---------------------------------
@@ -120,24 +116,5 @@ check_entry() {
 
 check_entry debug debug/expected.txt "$PWD/.emo-build/check/debug" \
   "debug entry" ocaml c typescript wasm beam
-check_entry ssr ssr/expected.txt "$PWD/.emo-build/check/ssr" \
-  "SSR entry" ocaml c typescript wasm beam
-check_entry tui tui/expected.txt "$PWD/.emo-build/check/tui" \
-  "terminal entry" ocaml c typescript
-
-# The terminal backend declares three targets now: `wasm` has no
-# `printf`, and `beam` is out until the OTP 29.1 compiler stops looping
-# on the consumer module this backend compiles into (`CHECK.md`), so
-# resolution refuses before any emitter runs.
-entry_build tui wasm "$PWD/.emo-build/check/tui/wasm" && rc=0 || rc=$?
-got=$(grep -o -m1 "does not declare the \`wasm\` target" "$OUT.log" \
-  | head -1 || true)
-expect "does not declare the \`wasm\` target" \
-  "the terminal entry --target wasm says why" "$got"
-entry_build tui beam "$PWD/.emo-build/check/tui/beam" && rc=0 || rc=$?
-got=$(grep -o -m1 "does not declare the \`beam\` target" "$OUT.log" \
-  | head -1 || true)
-expect "does not declare the \`beam\` target" \
-  "the terminal entry --target beam says why" "$got"
 
 exit $fail
