@@ -3629,6 +3629,163 @@ println(1 + "a")|}
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
   ]
 
+(* A local binding under the short name one of the module's imports binds
+   warns (W4002): every use the local is visible to — `file.write` after
+   `const file = "greet.txt"` — reads the local, and the package stands
+   unreachable under its own spelling. A warning refuses nothing. *)
+let import_shadow_tests =
+  [
+    tc "a const under an import's short name warns, naming the import"
+      (fun () ->
+        let diagnostics =
+          check {|import "file"
+
+const file = "greet.txt"
+println(file)|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        let d = List.hd diagnostics in
+        Alcotest.(check string)
+          "code" "W4002"
+          (match d.Diagnostic.code with Some c -> c | None -> "?");
+        Alcotest.(check string)
+          "severity" "warning"
+          (Severity.to_string d.Diagnostic.severity);
+        Alcotest.(check string)
+          "message"
+          "`file` shadows the package `import \"file\"` binds at test.emo:1:1 \
+           — a use like `file.member` now reads this binding, not the package"
+          d.Diagnostic.message;
+        Alcotest.(check bool)
+          "the hint shows the alias in the package's own name"
+          (contains_substring
+             (Option.get d.Diagnostic.hint)
+             "`const file_pkg = file`")
+          true;
+        Alcotest.(check string) "span" "test.emo:3:7" (span_of diagnostics);
+        Alcotest.(check int)
+          "span length" (String.length "file")
+          (d.Diagnostic.span.stop - d.Diagnostic.span.start));
+    tc
+      "the shadowed use reads the binding — the warning pairs with the member \
+       error" (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+
+const file = "greet.txt"
+file.write("greet.txt", "hi")|}
+        in
+        Alcotest.(check int) "count" 2 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002");
+        Alcotest.(check bool) "E4001" true (has_code diagnostics "E4001"));
+    tc "a `var` binding warns the same way" (fun () ->
+        let diagnostics =
+          check {|import "file"
+
+var file = "greet.txt"
+file = "next.txt"|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "a destructured name under an import's short name warns" (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+
+const (file, note) = ("greet.txt", "hi")
+println(file)
+println(note)|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "a def under an import's short name warns" (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+
+def file() Int64 {
+  return 1
+}
+
+println(file())|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "a def-local under an import's short name warns inside the body"
+      (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+
+def go() String {
+  const file = "greet.txt"
+  return file
+}
+
+println(go())|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "the warning answers wherever the import sits" (fun () ->
+        let diagnostics =
+          check {|const file = "greet.txt"
+println(file)
+
+import "file"|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "a binding under another name stays clean" (fun () ->
+        Alcotest.(check int)
+          "count" 0
+          (List.length
+             (check {|import "file"
+
+const f = "greet.txt"
+println(f)|})));
+    tc "the alias the hint prescribes keeps the shadow quiet" (fun () ->
+        Alcotest.(check int)
+          "count" 0
+          (List.length
+             (check
+                {|import "os"
+
+const os_pkg = os
+
+const os = "hello"
+println(os)|})));
+    tc "an alias after the shadow reads the local and rescues nothing"
+      (fun () ->
+        let diagnostics =
+          check
+            {|import "os"
+
+const os = "hello"
+const os_pkg = os
+
+println(os)|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "a def under the short name warns even aliased — the alias reads the def"
+      (fun () ->
+        let diagnostics =
+          check
+            {|import "os"
+
+const os_pkg = os
+
+def os() Int64 {
+  return 1
+}
+
+println(os())|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+  ]
+
 (* Bindings take a full pattern; the checker runs it through the same
    `check_pattern` a `case` arm uses — the pattern must fit the
    initializer's type, and the pattern's names enter scope. *)
@@ -4387,6 +4544,7 @@ let () =
       ("builtin_function_name", builtin_function_tests);
       ("binding_pattern", binding_pattern_tests);
       ("result_binding", result_binding_tests);
+      ("import_shadow", import_shadow_tests);
       ("type_param", type_param_tests);
       ("type_level_call", type_level_call_tests);
     ]

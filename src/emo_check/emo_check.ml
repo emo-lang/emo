@@ -149,6 +149,16 @@ type ctx = {
   refs : string list list ref; (* module paths referenced by this module *)
   imports : (string * Emo_support.Span.t) list ref;
       (* packages imported by this module, with the import's span *)
+  import_shorts : (string * Emo_support.Span.t) list ref;
+      (* the short names those imports bind, with the import's span —
+         `import "json"` binds `json` — set when the item walk opens; a
+         local binding under one of them wins every use the local frame
+         sees, so the binding warns (W4002) *)
+  package_aliases : string list ref;
+      (* the short names a module-level binding has aliased so far in the
+         walk (`const os_pkg = os`, the shadow warning's own remedy): a
+         package kept alive under another name reads as deliberate, so a
+         later binding under its short name stays silent *)
   types : (string * int * int, t) Hashtbl.t;
       (* every checked expression's type, keyed by its span's file and
          start/stop offset pair — a bare start collides whenever
@@ -1234,6 +1244,8 @@ let analyze ~file ~(source : string) : ctx * Ast.item list =
       current = [];
       refs = ref [];
       imports = ref [];
+      import_shorts = ref [];
+      package_aliases = ref [];
       types = Hashtbl.create 64;
       pdefs = Hashtbl.create 0;
       pvalues = Hashtbl.create 0;
@@ -3320,6 +3332,48 @@ let is_door env name =
   match lookup_env env name with
   | Some { span = door_span; _ } -> door_span = Emo_support.Span.zero
   | None -> false
+
+(* The short name an import binds: `import "json"` binds `json`, and
+   `import "emo/pkg/sub"` binds `sub`. *)
+let import_short (name : string) : string =
+  match String.index_opt name '/' with
+  | Some i -> String.sub name (i + 1) (String.length name - i - 1)
+  | None -> name
+
+(* W4002: a local binding under the short name one of the module's
+   imports binds. The local wins every use it is visible to — the module
+   path test consults the locals first, and the runtime looks the head up
+   in the frame first — so after `const file = "greet.txt"`, every
+   `file.write` reads the string and the package stands unreachable under
+   its own spelling. The warning refuses nothing: it names the import,
+   pairing the two spans. The hint spells both fixes in the binding's
+   own name — the rename, and the package alias that keeps the package
+   callable — with the alias derived mechanically as `<short>_pkg`, so
+   the example always wears the import's own name and never a word the
+   checker guessed. The alias is the exemption too: once a module-level
+   binding has handed the package another name, a later binding under
+   the short name reads as deliberate and stays silent. The `emo` name
+   is left to E4025: an import under it is refused, so no package stands
+   to be shadowed. *)
+let warn_import_shadow ctx (name, span) =
+  match List.assoc_opt name !(ctx.import_shorts) with
+  | Some ispan
+    when (not (String.equal name "emo"))
+         && not (List.mem name !(ctx.package_aliases)) ->
+      warn ctx span "W4002"
+        (Printf.sprintf
+           "`%s` shadows the package `import \"%s\"` binds at %s — a use like \
+            `%s.member` now reads this binding, not the package"
+           name name
+           (Emo_support.Span.to_string ispan)
+           name)
+        ~hint:
+          (Printf.sprintf
+             "rename this binding, or first give the package another name — \
+              `const %s_pkg = %s` on a line above this one — and call the \
+              package through that new name"
+             name name)
+  | _ -> ()
 
 let rec check_expr ctx env (e : Ast.expr) : t =
   let span = e.Ast.span in
@@ -5677,6 +5731,22 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
           bind env name
             { vtype = t; is_var = mutable_; depth = env.depth; span }
       | Ast.Pattern_binding name -> (
+          warn_import_shadow ctx (name, pattern.Ast.pattern_span);
+          (* The shadow warning's own remedy, recorded where the walk
+             reaches it: a module-level binding whose initializer is the
+             package's bare name hands the package another name, and the
+             bindings under the short name after it are deliberate. The
+             head must still answer as the package — an already-shadowed
+             name reads the local, and an alias of the local is no
+             rescue — and a def or arrow body's alias is frame-local, so
+             it keeps no package alive for the module. *)
+          (match (init.Ast.desc, !(ctx.in_def), !(ctx.in_deferred)) with
+          | Ast.Ident s, false, false
+            when (not (String.equal s name))
+                 && (not (bound_local env s))
+                 && List.mem_assoc s !(ctx.import_shorts) ->
+              ctx.package_aliases := s :: !(ctx.package_aliases)
+          | _ -> ());
           match lookup_env env name with
           | Some existing
             when existing.depth < env.depth && existing.depth >= env.frame_base
@@ -5703,6 +5773,7 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
              same silent rebind a simple block binding is — every name it
              introduces is checked like one. *)
           let names = pattern_bound_names pattern in
+          List.iter (warn_import_shadow ctx) (pattern_bound pattern);
           let env = List.fold_left (fun env n -> shadowed n) env names in
           (* A destructured binding checks through the same pattern
              machinery a `case` arm uses: the pattern must fit the
@@ -6405,6 +6476,19 @@ let check_directive_args ctx (item : Ast.item) : unit =
           | _ -> ()))
     item.Ast.directives
 
+(* The module's import short names with the import's span, in file order
+   — membership answers wherever the binding sits relative to its
+   import, because every engine registers the packages before the item
+   walk runs (the eval's package layer, the lowering's module table). *)
+let import_short_names (items : Ast.item list) :
+    (string * Emo_support.Span.t) list =
+  List.filter_map
+    (fun item ->
+      match item.Ast.item_desc with
+      | Ast.Item_import name -> Some (import_short name, item.Ast.item_span)
+      | _ -> None)
+    items
+
 let check_items ctx (items : Ast.item list) : unit =
   (* The entry script's plain bindings: names a def cannot reach (E5016).
      The lowering keeps each one a statement-scope local of the entry body
@@ -6415,6 +6499,9 @@ let check_items ctx (items : Ast.item list) : unit =
      membership answers regardless of the order the file declares them
      in — a const reading a later spawn-initialized const refuses at the
      def's read just like one reading an earlier binding. *)
+  (* The import short names precede the walk: the shadow warning consults
+     them wherever the binding sits relative to its import. *)
+  ctx.import_shorts := import_short_names items;
   let script_module =
     match ctx.entry with Some e -> e = ctx.current | None -> false
   in
@@ -6536,11 +6623,7 @@ let check_items ctx (items : Ast.item list) : unit =
          | Ast.Item_import name ->
              (* the short name `emo` is the language keyword's — an
                 import cannot bind a package under it *)
-             let short =
-               match String.index_opt name '/' with
-               | Some i -> String.sub name (i + 1) (String.length name - i - 1)
-               | None -> name
-             in
+             let short = import_short name in
              if String.equal short "emo" then
                report ctx item.Ast.item_span "E4025"
                  (Printf.sprintf
@@ -6578,6 +6661,7 @@ let check_items ctx (items : Ast.item list) : unit =
              | _ -> ());
              env
          | Ast.Item_def d ->
+             warn_import_shadow ctx (d.Ast.def_name, d.Ast.def_span);
              (* the compile-time window opens for a macro's own body *)
              let was = !(ctx.macro_ok) in
              ctx.macro_ok :=
@@ -6588,6 +6672,9 @@ let check_items ctx (items : Ast.item list) : unit =
              check_fun_def ctx env d;
              ctx.in_def := false;
              ctx.macro_ok := was;
+             env
+         | Ast.Item_foreign f ->
+             warn_import_shadow ctx (f.Ast.foreign_name, f.Ast.foreign_span);
              env
          | Ast.Item_class c ->
              ctx.in_def := true;
@@ -6716,6 +6803,8 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
     current;
     refs = ref [];
     imports = ref [];
+    import_shorts = ref [];
+    package_aliases = ref [];
     types = Hashtbl.create 0;
     pdefs = tables.pdefs;
     pvalues = tables.pvalues;
@@ -7032,6 +7121,8 @@ let check_module_typed ~(modules : string list list)
       current;
       refs = ref [];
       imports = ref [];
+      import_shorts = ref [];
+      package_aliases = ref [];
       types = Hashtbl.create 64;
       pdefs =
         (match program with
