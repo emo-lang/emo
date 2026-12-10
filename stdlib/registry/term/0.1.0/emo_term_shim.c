@@ -756,8 +756,16 @@ int64_t emo_term_columns(void) {
   int64_t rows = 0;
   int ok = emo_term_size(&columns, &rows);
   if (ok && emo_term_debug_on()) {
-    fprintf(stderr, "term: size %lldx%lld\n", (long long)columns,
-            (long long)rows);
+    /* The size is polled on every idle tick, thirty a second — the
+       hand-test's line is for a size that changed, not a flood. */
+    static int64_t logged_columns = -1;
+    static int64_t logged_rows = -1;
+    if (columns != logged_columns || rows != logged_rows) {
+      logged_columns = columns;
+      logged_rows = rows;
+      fprintf(stderr, "term: size %lldx%lld\n", (long long)columns,
+              (long long)rows);
+    }
   }
   return ok ? columns : 0;
 }
