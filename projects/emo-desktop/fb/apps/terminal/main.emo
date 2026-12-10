@@ -539,37 +539,25 @@ def main() {
       (R.ok, tag) then {
         if tag == ui.key_shift_right() {
           case resize_ask(we, mw, fx, cell, pitch, 1, 0) {
-            (R.ok, nwe) then {
-              we = nwe
-              keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
-            }
+            (R.ok, nwe) then { we = nwe }
             (R.error, _) then {}
           }
         } else {
           if tag == ui.key_shift_left() {
             case resize_ask(we, mw, fx, cell, pitch, 0 - 1, 0) {
-              (R.ok, nwe) then {
-                we = nwe
-                keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
-              }
+              (R.ok, nwe) then { we = nwe }
               (R.error, _) then {}
             }
           } else {
             if tag == ui.key_shift_down() {
               case resize_ask(we, mw, fx, cell, pitch, 0, 1) {
-                (R.ok, nwe) then {
-                  we = nwe
-                  keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
-                }
+                (R.ok, nwe) then { we = nwe }
                 (R.error, _) then {}
               }
             } else {
               if tag == ui.key_shift_up() {
                 case resize_ask(we, mw, fx, cell, pitch, 0, 0 - 1) {
-                  (R.ok, nwe) then {
-                    we = nwe
-                    keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
-                  }
+                  (R.ok, nwe) then { we = nwe }
                   (R.error, _) then {}
                 }
               } else {
@@ -578,20 +566,14 @@ def main() {
                   // byte the beat sends — the widen one step, the
                   // session's line none of it.
                   case resize_ask(we, mw, fx, cell, pitch, 1, 0) {
-                    (R.ok, nwe) then {
-                      we = nwe
-                      keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
-                    }
+                    (R.ok, nwe) then { we = nwe }
                     (R.error, _) then {}
                   }
                 } else {
                   if tag == 5 {
                     // The taller one step, the same road.
                     case resize_ask(we, mw, fx, cell, pitch, 0, 1) {
-                      (R.ok, nwe) then {
-                        we = nwe
-                        keys = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
-                      }
+                      (R.ok, nwe) then { we = nwe }
                       (R.error, _) then {}
                     }
                   } else {
@@ -599,6 +581,12 @@ def main() {
                       const nw = (tag >> 16) & 65535
                       const nh = tag & 65535
                       println("resize ${nw} ${nh}")
+                      // the surface re-taken from the cells (M39,
+                      // A39.2): the seat's steps and the snap keep the
+                      // live base there — the class's fields the
+                      // init's alone
+                      we = ui_fb_winbuf.win(peek64(ui_fb_winbuf.seat_grant),
+                        peek64(ui_fb_winbuf.seat_wbase), nw, nh)
                       m = ui_apps.terminal.resized(m, grid_cols(nw, cell),
                         grid_rows(nh, bar, pitch))
                     } else {

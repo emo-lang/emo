@@ -1862,3 +1862,17 @@ consumers of") are the resize runs' first takers.
   blocks taken and free, the uptime, the processes' count) — the top
   bar's meters' verb (A39.5's); a meter the kernel cannot measure
   truthfully is absent, never estimated (D15).
+- [ ] **T20.4** — The desktop-era press-at delivery to an
+  application's seat after compositor state changes (emo-desktop
+  M39, A39.2's ride, found 2026-12-10): the presses' press-ats
+  reached the terminal's read before the seat's first maximize
+  toggle (`stream press 38` twice, the probe data the ride's
+  diagnostics took), and stopped after it — the pointer ring's
+  pushes continue (the button's down, the moves, the press-ats),
+  the input service's stream takes do not, the second toggle's wire
+  word times out. The serve path's next probes: the era poll's drain
+  of the chrome-share moves against the app's press-at at the ring's
+  head, and the toggle's compose/present's effect on the held reads'
+  judgment. The delivery's own A9.1-era shape (the desk pass's
+  windows) stands; this is the desktop era's app-window presses'
+  first test.

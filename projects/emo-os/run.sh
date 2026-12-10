@@ -2389,6 +2389,63 @@ PYLOCK
   sleep 0.5
   hmp 'screendump .termr.ppm'
   WW=960 WH=608 apps_is .termr.ppm 250 130 "$term_resized_digest" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal resized' 'doc:boot.txt,doc:hello.txt' 0 ''
+  # The bar's double press (emo-desktop M39, A39.2): the two presses
+  # inside the double-click's window — no move-at between — the menu's
+  # Maximize toggle's second trigger; the window the work area's whole
+  # seat (the scale the height's arithmetic keeps at one), the double
+  # press again the seat back.
+  abs 5973 4308
+  btn true
+  btn false
+  abs 5973 4308
+  btn true
+  btn false
+  await 'seat max 1'
+  await 'comp 480 228 '
+  await 'comp 480 228 '
+  abs 5973 4308
+  btn true
+  btn false
+  abs 5973 4308
+  btn true
+  btn false
+  await 'seat reset'
+  await 'comp 250 130 '
+  await 'comp 250 130 '
+  # The window's edge resize (emo-desktop M39, A39.2): the press on
+  # the window's right edge arms the seat's resize — the move-at's
+  # step the verb's (the run swap's comp the blank's, the re-lay's the
+  # repaint's own), the release the disarm — the glass wider one step.
+  abs 20589 13176
+  btn true
+  abs 21845 13176
+  await 'resize 1030 608'
+  await 'comp 250 130 '
+  await 'comp 250 130 '
+  btn false
+  # The window's edge snap (emo-desktop M39, A39.2): the bar's drag to
+  # the display's left edge — the preview's card the threshold's
+  # crossing shows (the panel's comp the walk's), the release the
+  # snap: the window the left half's rect, the pre-snap geometry the
+  # cells keep for the restore.
+  abs 5973 4308
+  btn true
+  abs 187 4308
+  abs 85 4308
+  await 'comp 0 24 '
+  btn false
+  await 'resize 960 1016'
+  await 'comp 0 24 '
+  await 'comp 0 24 '
+  # The snap's way back (M39, A39.2): the bar's press on the snapped
+  # window restores the pre-snap size and seat, the tag the app's loop
+  # re-lays from — the window where the resize beats left it.
+  abs 1706 1092
+  btn true
+  await_count 'resize 960 608' 2
+  await 'comp 250 130 '
+  await 'comp 250 130 '
+  btn false
   # the session's own end: Ctrl+Q ends the loop, the sink and the
   # close behind it, the exit the desktop's line
   printf '\021' >&3
