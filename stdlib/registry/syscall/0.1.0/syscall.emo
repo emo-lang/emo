@@ -215,6 +215,31 @@ def win_shape(grant Int64, radius Int64, softness Int64) (R, Int64) {
   return (R.error, why_of(answer))
 }
 
+// The window's resize (emo-desktop M39, EmoOS T20.1, verb 70): the
+// toplevel's new run — the compositor takes it, swaps the stack
+// entry's run, remaps this process's table, marks the old rect and
+// the new the damage, composes, and answers the win_new-shaped pair:
+// the new base's frame number in bits 32..63 (the byte address this
+// program paints is it shifted left by 12) above this window's grant
+// id — the grant the surface keeps, the buffer's contents not. The
+// fresh run goes out blank (win_new's own rule): the client repaints,
+// its first present the new size's own, and the resize event (0x5253
+// "RS") rides the merged stream to this process's next read — the
+// grant in the code field, the new size packed w above h in the
+// value. The size's halves pin at sixteen bits each — the event's
+// packing's own — and win_new's product bound stands. (R.error, "not
+// writable") for a grant this process does not own; "bad argument"
+// for the sizes, for a surface whose role takes no resize (the
+// toplevels' own — a popup's, a subsurface's, a panel's own refused
+// by its role), and for an id no grant holds.
+def win_resize(grant Int64, w Int64, h Int64) (R, Int64) {
+  var answer = ecall(70, grant, w, h, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
 // The minimize (emo-desktop A16.3, verb 25, EmoOS T10.3): the toplevel
 // off the compositor's walk — the pixels the hide unmakes are the
 // damage the answer's own composition repaints, the entry kept (the

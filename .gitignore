@@ -73,6 +73,8 @@ projects/emo-playground/runs/
 projects/emo-os/.screen.ppm
 projects/emo-os/.frame.ppm
 projects/emo-os/.counter.ppm
+projects/emo-os/.term.ppm
+projects/emo-os/.termr.ppm
 projects/emo-os/.desk1.ppm
 projects/emo-os/.desk2.ppm
 projects/emo-os/.desk3.ppm

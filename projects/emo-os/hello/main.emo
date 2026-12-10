@@ -1142,6 +1142,163 @@ def win_focused_line() Void {
   gate_line(p)
 }
 
+// The resize's own words (emo-desktop M39, T20.1): the verb's answer,
+// the map's proof, the shown frame, the event's halves, the refusals
+// by name — the wire's beats the run's chain awaits.
+def resize_ok_line() Void {
+  var p = byte_at(0, 114) // r
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 105) // i
+  p = byte_at(p, 122) // z
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 53) // 5
+  p = byte_at(p, 55) // 7
+  p = byte_at(p, 54) // 6
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 49) // 1
+  p = byte_at(p, 54) // 6
+  p = byte_at(p, 48) // 0
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 111) // o
+  p = byte_at(p, 107) // k
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def resize_map_line() Void {
+  var p = byte_at(0, 114) // r
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 105) // i
+  p = byte_at(p, 122) // z
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 109) // m
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 111) // o
+  p = byte_at(p, 107) // k
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def resize_shown_line() Void {
+  var p = byte_at(0, 114) // r
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 105) // i
+  p = byte_at(p, 122) // z
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 104) // h
+  p = byte_at(p, 111) // o
+  p = byte_at(p, 119) // w
+  p = byte_at(p, 110) // n
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def resize_event_line() Void {
+  var p = byte_at(0, 114) // r
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 105) // i
+  p = byte_at(p, 122) // z
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 118) // v
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 110) // n
+  p = byte_at(p, 116) // t
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 53) // 5
+  p = byte_at(p, 55) // 7
+  p = byte_at(p, 54) // 6
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 49) // 1
+  p = byte_at(p, 54) // 6
+  p = byte_at(p, 48) // 0
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def resize_no_line() Void {
+  var p = byte_at(0, 114) // r
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 105) // i
+  p = byte_at(p, 122) // z
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 52) // 4
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def resize_role_line() Void {
+  var p = byte_at(0, 114) // r
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 105) // i
+  p = byte_at(p, 122) // z
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 111) // o
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 52) // 4
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+def resize_back_line() Void {
+  var p = byte_at(0, 114) // r
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 115) // s
+  p = byte_at(p, 105) // i
+  p = byte_at(p, 122) // z
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 53) // 5
+  p = byte_at(p, 49) // 1
+  p = byte_at(p, 50) // 2
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 49) // 1
+  p = byte_at(p, 50) // 2
+  p = byte_at(p, 56) // 8
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 111) // o
+  p = byte_at(p, 107) // k
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
+// The hold's word (the ride's beat, the vanish's own): the probe says
+// it before it parks, the screendump's state the run's hand takes
+// while every surface stands.
+def hold_open_line() Void {
+  var p = byte_at(0, 104) // h
+  p = byte_at(p, 111) // o
+  p = byte_at(p, 108) // l
+  p = byte_at(p, 100) // d
+  p = byte_at(p, 32) // space
+  p = byte_at(p, 111) // o
+  p = byte_at(p, 112) // p
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 110) // n
+  p = byte_at(p, 10)
+  gate_line(p)
+}
+
 def win_closed_line() Void {
   var p = byte_at(0, 119) // w
   p = byte_at(p, 105) // i
@@ -5572,6 +5729,14 @@ if peek64(win_cell) != 0 {
         (R.error, _) then { parent_gone_line() }
         (R.ok, _) then { mark() }
       }
+      // The role's refusal by name (emo-desktop M39, T20.1): a
+      // popup's own resize is the compositor's argument refusal — the
+      // toplevels' own the verb's, the caller names what it asked
+      // for.
+      case syscall.win_resize(ppop, 64, 64) {
+        (R.error, _) then { resize_role_line() }
+        (R.ok, _) then { mark() }
+      }
       case syscall.win_move(id, 16, 32) {
         (R.error, _) then { mark() }
         (R.ok, _) then { win_moved_line() }
@@ -5583,6 +5748,85 @@ if peek64(win_cell) != 0 {
       case syscall.win_focus(id) {
         (R.error, _) then { mark() }
         (R.ok, _) then { win_focused_line() }
+      }
+      // The resize (emo-desktop M39, EmoOS T20.1): the toplevel's new
+      // run — the verb's answer the win_new pair's own (the grant
+      // kept), the fresh run blank, the compositor's run swap the
+      // damage's two ends. The pattern repainted at the new base
+      // before the present that carries it — the map's proof the
+      // read-back's — and the event the owner's next poll's news: the
+      // merged stream's 0x5253 word, the grant in the code field, the
+      // new size packed w above h in the value.
+      case syscall.win_resize(id, 576, 160) {
+        (R.error, _) then { mark() }
+        (R.ok, rans) then {
+          resize_ok_line()
+          paint_win(win_base(rans), 160, 288, 0x57494E00)
+          if win_verify(win_base(rans), 160, 288) {
+            resize_map_line()
+          } else {
+            mark()
+          }
+          case syscall.present(id, 0, 0, 576, 160) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then { resize_shown_line() }
+          }
+          var rev = syscall.input_read()
+          if (rev >> 48) & 65535 != 0x5253 {
+            mark()
+          } else {
+            if (rev >> 32) & 65535 != id {
+              mark()
+            } else {
+              if (rev >> 16) & 65535 != 576 || (rev & 65535) != 160 {
+                mark()
+              } else {
+                resize_event_line()
+              }
+            }
+          }
+        }
+      }
+      // The refusals by name (M39): the zero the argument's, the
+      // restore the verb's own — the run back to the sizes it was
+      // declared at, the pattern's sum the bytes of yesterday's.
+      case syscall.win_resize(id, 0, 160) {
+        (R.error, _) then { resize_no_line() }
+        (R.ok, _) then { mark() }
+      }
+      case syscall.win_resize(id, 512, 128) {
+        (R.error, _) then { mark() }
+        (R.ok, bans) then {
+          resize_back_line()
+          paint_win(win_base(bans), 128, 256, 0x57494E00)
+          if win_verify(win_base(bans), 128, 256) {
+            resize_map_line()
+          } else {
+            mark()
+          }
+          case syscall.present(id, 0, 0, 512, 128) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then { resize_shown_line() }
+          }
+        }
+      }
+      // The hold before the closes (the ride's beat, the vanish's
+      // own): the closes' vanish composes each disappearance, and a
+      // screendump racing them reads the state after — the surfaces'
+      // state is the run's hand's to take while they stand. The key
+      // the hand sends is the go: a device event rides the merged
+      // stream to the focused window's owner (a serial byte would go
+      // to the parent's era gate, whose verb-2 read parks the byte
+      // lane through this era), and the restore's own resize event
+      // drains through the loop first. The window holds the focus,
+      // the key its read's.
+      hold_open_line()
+      var held = false
+      while !held {
+        var hb = syscall.input_read()
+        if (hb >> 48) & 65535 == 1 && (hb & 4294967295) == 1 {
+          held = true
+        }
       }
       case syscall.win_close(ppop) {
         (R.error, _) then { mark() }
@@ -5676,6 +5920,20 @@ if peek64(client2_cell) != 0 {
         (R.ok, _) then {}
       }
       client_up_line(cid)
+      // The hold before the clean close (the ride's beat, the
+      // vanish's own): the close's vanish composes the disappearance,
+      // and the display beat's screendump races it — the run's key
+      // the go, the F5's own up-event and the pointer's moves the
+      // loop's to drain. The focus fell with the window era's closes,
+      // so the key's ground is everybody's.
+      hold_open_line()
+      var heldc = false
+      while !heldc {
+        var hbc = syscall.input_read()
+        if (hbc >> 48) & 65535 == 1 && (hbc & 4294967295) == 1 {
+          heldc = true
+        }
+      }
       case syscall.win_close(cid) {
         (R.error, _) then { mark() }
         (R.ok, _) then {}

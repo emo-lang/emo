@@ -56,7 +56,7 @@ tree's and EmoOS's, listed there.
 | M36 — the global shortcut layer | A36.1 | Alt+1..4 parsed by the input service below every app and delivered as the stream's 0x5343 event to the panel owner, whatever window holds the focus; the shell's dispatch switches the desk and repaints the chrome — the layer Alt-Tab and the overview will ride (the kernel half in EmoOS's tracker, T16.1). |
 | M37 — the dark face (planned) | — | The skin's tokens (a Geist-like neutral ramp, the wallpaper's accent tokenized, 8 px spacing, radii 6/10/16, the shadow/opacity/motion recipes over `emo_motion`), Inter Semibold, kerning for the chrome's pairs, the unified window chrome (title bar, controls, the tab strip's base), the dock's and launcher's geometry, the top bar's status area and the cursor family — iterated on the hosted canvas first; zero new verbs. The working list: [`docs/unkernel-plan-list.md`](../../../docs/unkernel-plan-list.md). |
 | M38 — the terminal | A38.1–A38.3 | A session over the pipes (verbs 55–60) and fork/exec's 0..2 inheritance, the shell as the child; the terminal window's mono cell grid (the emo-terminal evaluation's approach B), tabs, scrollback, selection, copy/paste, cursor blink, the ANSI subset; multiple sessions (the kernel half only if the pipe read-back proves short — the evaluation's Tier C gap). |
-| M39 — the chrome's behavior (planned) | — | `win_resize` and the resize event, edge snap with the preview and double-click maximize, dock stacks and popovers with context menus, the Control Center's v1 (volume and brightness absent under D15), `sys_stats` and the top bar's meters, the in-window menu primitive (the kernel half in EmoOS's tracker, opened with the phase). |
+| M39 — the chrome's behavior | A39.1–A39.6 | `win_resize` and the resize event, edge snap with the preview and double-click maximize, dock stacks and popovers with context menus, the Control Center's v1 (volume and brightness absent under D15), `sys_stats` and the top bar's meters, the in-window menu primitive — drag, resize, snap, minimize and restore all pass; a stack opens; the meters live; goldens (the kernel half in EmoOS's tracker, Step 20). |
 | M40 — the system apps (planned) | — | Settings, System Info and About as disk ELFs — providers behind the D14 seam with fixtures — and the Files/Editor reskin with the wallpaper picker over the volume's RLEs. |
 | M41 — the motion budget (planned) | — | The composition re-profiled after alpha and the RLE wallpaper, the optimizations the numbers name (the opaque fast path, the mask/shadow and glyph caches, damage-only repaint, coalescing, direct scanout; an `.S` blitter on the numbers' word), M32's parked pair landed, the minimize genie, the dock's hover and bounce, the toast's slide, the Control Center's spring, Overview (B7) and Alt-Tab (B8). |
 | M42 — the materials (planned, the decision gate) | — | The cached blur (the wallpaper computed once at boot, the panels reusing the cache, a window moving underneath invalidating; downsample-blur-upsample) and the glass's tint, noise and edge light — within the budget M41 measures, or the absence recorded under D15 and alpha plus scrim ship. |
@@ -3071,4 +3071,152 @@ inheriting the ends whole.
   source) and the picker's digests grown beside the dock's ten frames
   untouched. The metal's half (the choice file, the install, the
   typed twins, the era's wiring) is the EmoOS tracker's same-day
-  record; M40's Files/Editor reskin stays open.
+   record; M40's Files/Editor reskin stays open.
+
+## M39 — the chrome's behavior (opened 2026-12-09)
+
+The chrome grows its behavior: the window the user can resize —
+`win_resize` and the resize event, the edge snap with its preview and
+the double-click maximize; the dock a launcher of stacks — popovers
+and context menus riding the tiles; the Control Center's v1 (volume
+and brightness absent under D15, their tracks parked); the top bar's
+meters over `sys_stats`; and the in-window menu primitive. The
+kernel's half is [EmoOS Step 20](../../emo-os/docs/TASKS.md) — the
+resize verb and event (T20.1), the stack's export (T20.2), the
+`sys_stats` family (T20.3) — opened with the phase, T20.1 landing
+ahead of its consumer the Step 19 way. The plan list's rows are
+P3.1–P3.6
+([`docs/unkernel-plan-list.md`](../../../docs/unkernel-plan-list.md));
+the done-when is theirs: drag, resize, snap, minimize and restore all
+pass; a stack opens; the meters live; goldens.
+
+The phase rides three standing debts CHECK.md names: the runtime's
+leak classes (the resize runs are the root wall's new consumers, the
+compositor's reserved 48-block seat theirs too), the close's
+one-shade restoration band at the damage boundary (the snap's and the
+restore's own path — the next session's first candidate), and the
+kernel heap's 437 reserved blocks — T19.1's headroom "the desktop's
+next surfaces are the consumers of", the resize runs their first
+takers. Out of the phase: the terminal's dock tile (M40's reskin) and
+the launch bounce's motions (P5's).
+
+- [x] **A39.1** — `win_resize` and the resize event. The verb (the
+  next number, 70) takes a toplevel's new run: the compositor walks
+  win_new's own allocator path, swaps the stack entry's run and size
+  words, remaps the client's table rows (the new base the answer's —
+  the wire words the gate's win_new handler names, T20.1's record),
+  marks the old rect and the new the damage, composes, and answers
+  the win_new-shaped pair. The authority is the grant's owner's — the
+  caller's space word the staged root — the panel's cross-grant shape
+  the named follow-up (the per-pid space cells' own); a popup's, a
+  subsurface's, a panel's own resize refused by role, a foreign grant
+  by name, the zero and the negative by the arithmetic. The resize
+  event rides the merged stream as 0x5253 ("RS") — the code the
+  grant, the value the new size packed `w << 16 | h` — delivered to
+  the resized surface's owner's held read the exits' routing judges;
+  the verb's answer the self-resize's, the event the stream's own
+  news (the poll's, the app's re-lay's trigger). The app's half:
+  winbuf's `Win` grows the `base()` getter and the `win_resized` def —
+  the fields the class's init's alone, so the resize's answer a new
+  window over the same grant — and the terminal, the first
+  size-sensitive consumer, re-derives its grid from the new size (the
+  launch's own formula read back: the cols at the cell's advance past
+  the side pads, the rows at the pitch past the bar's strip and the
+  top's), the corpus's `resized` the glass's tail kept and the caret's
+  content's row ridden. The session's own keys: the shifted arrows
+  grow and shrink the window, the serial's bytes 0x02/0x05 the ride's
+  road (the device keys' route to a session's seat the newer path the
+  ride's delivery could not reach). **The metal's grade: the wire
+  probe asserts the self-resize's answer and comp lines (the blank's
+  `comp 16 32 2744181538` before the `resize ok`, the repaint's
+  `comp 16 32 1620246602`), the event read back
+  (`resize event 576 160`), every refusal by name (`resize r4` the
+  zero's, `resize role r4` the popup's), the restore's re-map
+  (`resize 512 128 ok`, the pattern's sum back at
+  `comp 16 32 2015241062`), and the terminal's re-flow's fold pinned
+  (`4012110795`, the resized window's screendump) — the run's
+  choreography reaching the chain's assertion whole. **The ride's
+  finds, all fixed the same day:** the trap shim's op-112 route was
+  dead code — the notification shape test ate the ring carrier's
+  number, the compositor's unclaimed move slot answered every
+  verb-12 ask a lane seat's `-4` (the probe's read's refusal the
+  diagnostic named), and the check rides before the shape test now;
+  the close-vanish's composes made the `.screen` and `.client`
+  display beats' screendumps race the disappearances — the probe's
+  and the reborn client's holds (the wire word, the key event the
+  go) take the state while every surface stands; and the pill
+  restyle's and the launcher's and the terminal's geometry changes
+  had left the ride's dock-press coordinates, the launcher's
+  catalog filter (`ter` matches `counter.elf` too — `term` the
+  four), the terminal's mount comp and the boot's volume counts
+  (`blk 16384`, `fs ls 11`, `files 10`, the ledger `frames 2828
+  2537`) stale — the beats' sweep caught up to them. **The run's
+  remaining reds are the Dec 8–9 changes' own staleness
+  (the apps' frames' corpus-vs-metal digest mismatch at the
+  terminal's session and whatever the sweep past it names), the
+  ride-restoration task the phase's preamble rides — not this
+  verb's.** The docs: `desktop-abi.md`'s "The resize" (both
+  languages), `syscalls.md`'s row 70 and the event's paragraph (both
+  languages), `docs/stdlib/syscall.md`'s `win_resize` row (both
+  languages); the locks re-resolved (the syscall, the winbuf, the
+  apps' corpus and the eight consumers' own). The fb gate 178 ok on
+  this tree (the beam legs' hang the family's own), `dune runtest`
+  115 green, `@fmt` green.
+- [ ] **A39.2** — Edge snap, the snap preview, double-click maximize.
+  The seat's edges grow hit bands: a press on one arms a resize drag
+  — the move-at's steps `win_resize` with the opposite corner pinned,
+  the minimum bound the bar's and the content's own arithmetic, the
+  release the disarm — and a bar-drag that crosses an edge's
+  threshold paints the preview: the half's translucent card, a
+  surface of its own dismissed when the drag leaves the threshold or
+  the button lifts, the release snapping (`win_resize` to the half's
+  rect, `win_move` beside it, the even x the blit's word pairs keep);
+  a drag away unsnaps. The double press on the bar inside the
+  double-click's window re-triggers the menu's Maximize toggle —
+  M16's own path, the scale seam's shape unchanged beside the
+  resize's. (P3.2; rides A39.1's verb.) **Accept:** the beats — the
+  edge drag's steps, the preview's comp lines, the snap, the unsnap,
+  the double-click maximize, the restore — ×3 double transport; the
+  win golden's preview states; the docs and the locks ride.
+- [ ] **A39.3** — Dock stacks, popovers, context menus. The shell
+  reads the stack's export (T20.2: the windows' grants, pids, sizes,
+  positions — the occlusion want CHECK.md named) and the dock's tiles
+  learn their apps' windows: a running app's tile wears its window
+  count, a right press opens the tile's context menu (the wallpaper
+  menu's shape — New Window, Quit), a left press raises the stack's
+  top, and the popover lists the windows one row apiece, each row
+  raising its own through `win_desk_open`'s pid path. (P3.3; the
+  launch bounce's motions are P5's.) **Accept:** the beats — the
+  context menu's open/act/fold, the badge's states, the popover's
+  rows and raises — ×3 double transport; the dock's and launcher's
+  goldens re-pinned with the new states; the docs and the locks ride.
+- [ ] **A39.4** — The Control Center's v1. A header cell beside the
+  bell toggles the panel (the calendar's twin): the DND row (the
+  notify flag's own), the wallpaper row (the picker's dialog), the
+  lock row (the lock session's own path), the display row (the mode's
+  word read-only — the mode's change is the compositor's own verb,
+  another phase's). Volume and brightness render nothing (D15): no
+  rows, no stubs, no pretend. (P3.4.) **Accept:** the panel's states
+  — closed, open, each row's verdict — byte-identical on the five
+  hosted targets; the metal beats ×3 double transport; the docs and
+  the locks ride.
+- [ ] **A39.5** — `sys_stats` and the top bar's meters. The verb (the
+  number after the resize's) answers the packed ledgers: the
+  allocator's blocks taken and free (verb 68's counters' lineage),
+  the uptime (the RTC's), the processes' count; a meter the kernel
+  cannot measure truthfully is absent under D15, never estimated. The
+  bar's meters are small indicators painted per chrome repaint from
+  the stats read (`stats <word>` on the wire, the clock line's own
+  provenance). (P3.5; the kernel half is T20.3.) **Accept:** the
+  verb's fixture pins; the bar's meter states byte-identical on the
+  five hosted targets; the metal beats ×3 double transport; the docs
+  and the locks ride.
+- [ ] **A39.6** — The in-window menu primitive. The M16 menu's
+  machinery — items, labels, hit tests, paint, the popup's
+  lifecycle — generalizes in the package so an application's window
+  may mount its own menu strip below the bar (in-window; no top-bar
+  app menus in v1), one consumer carrying the shape's proof (the
+  terminal's or the editor's own strip). (P3.6.) **Accept:** the
+  primitive's golden states byte-identical on the five hosted
+  targets; the consumer's beats ×3 double transport; the docs and the
+  locks ride.

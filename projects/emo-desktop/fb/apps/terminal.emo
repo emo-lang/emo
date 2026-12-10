@@ -236,6 +236,47 @@ def folded(m Model, b Int64) Model {
   return m
 }
 
+// The glass's new size (emo-desktop M39, A39.1): the rows the new
+// count holds — the old glass's tail, the bottom the screen's own —
+// grown from the top with empty rows when the count grew, cut from
+// the top when it shrank; the caret rides its content's row (the
+// shift the tail's own arithmetic), clamped into the new bounds, and
+// the cols the new wrap's. The re-wrap of what already folded is the
+// scrollback's own half (A38.3's rung): the new cols govern the bytes
+// that land next.
+def resized(m Model, cols Int64, nrows Int64) Model {
+  const old = m.rows()
+  const n = old.length()
+  const shift = nrows - n
+  const out = ArrayBuilder.new()
+  var i = 0
+  while i < nrows {
+    const at = n - nrows + i
+    if at < 0 {
+      out.push("")
+    } else {
+      out.push(old[at])
+    }
+    i = i + 1
+  }
+  var row = m.row() + shift
+  if row < 0 {
+    row = 0
+  }
+  if row >= nrows {
+    row = nrows - 1
+  }
+  var col = m.col()
+  if col >= cols {
+    col = cols - 1
+  }
+  if col < 0 {
+    col = 0
+  }
+  return Model.new(rows: out.to_array(), row: row, col: col, cols: cols,
+    nrows: nrows, session: m.session())
+}
+
 // The row's own text with the caret inked where it stands — the
 // editor's shown_row, the terminal's own glass.
 def shown_row(m Model, i Int64) String {

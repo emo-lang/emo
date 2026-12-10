@@ -103,8 +103,13 @@ def ev_value(e Int64) Int64 {
 // the seat hands the event word down as the tag whole, a word no key
 // byte can collide with. The desktop loop reads the same words in its
 // own walk; an app with neither children nor pipes never sees one.
+// The resize (emo-desktop M39, T20.1) joins them: the surface's own
+// new size (0x5253, "RS") — the grant in the code field, the new size
+// packed w above h in the value — the owner's read hears it whatever
+// window holds the focus.
 const ev_exit_word = 0x4558
 const ev_pipe_word = 0x5052
+const ev_resize_word = 0x5253
 
 // The keyboard's half in bytes (emo-desktop A11.2; the editing
 // vocabulary with A33.1): the golden's hand is the monitor's sendkey,
@@ -714,8 +719,11 @@ class Keys {
             } else {
               // the out-of-band words ride past as their whole selves
               // (emo-desktop M38): a child's exit and a watched pipe's
-              // ready are the tag, the app's update its reader
-              if ev_type(ev) == ev_exit_word || ev_type(ev) == ev_pipe_word {
+              // ready are the tag, the app's update its reader — and
+              // the surface's own resize (M39) the third: the new
+              // size's word, the re-lay's trigger
+              if ev_type(ev) == ev_exit_word || ev_type(ev) == ev_pipe_word ||
+                 ev_type(ev) == ev_resize_word {
                 tag = ev
               }
             }
@@ -808,6 +816,14 @@ def carve_text(base Int64, dims Int64, x Int64, y Int64,
 // method (CHECK's dispatch gap), the package's defs can.
 def strike_line_height(f ui_fb.raster.Strike) Int64 {
   return f.line_height()
+}
+
+// The strike's advance (emo-desktop M39, A39.1): the mono face's cell
+// width by the byte's own glyph — the grid's cols the window's width
+// and the advance's, the same dispatch gap's (the line box's door's
+// twin).
+def strike_advance(f ui_fb.raster.Strike, b Int64) Int64 {
+  return f.advance(f.glyph_of_byte(b))
 }
 
 // One glyph of a strike at the pen `(x, y)` (emo-desktop A14.2): the
@@ -1113,6 +1129,10 @@ class Win {
     return self.height
   }
 
+  def base() Int64 {
+    return self.base
+  }
+
   def at(x Int64, y Int64) Int64 {
     if x < 0 || x >= self.width || y < 0 || y >= self.height {
       return 0
@@ -1217,6 +1237,27 @@ class Win {
       }
       self.present()
       i = i + 1
+    }
+  }
+}
+
+// The window's resize (emo-desktop M39, A39.1): the verb's answer the
+// new surface's own — the class's fields are its init's alone, so the
+// resize's answer is a new window over the same grant (the surface's
+// identity the grant's, the buffer's base and sizes the answer's, the
+// declared shape the row's keeps). The fresh run goes out blank: the
+// caller re-lays and repaints, its first present the new size's own.
+// The resize event (0x5253) rides the stream to this surface's
+// owner's next read — the event the authoritative new size's news,
+// the re-lay's trigger — and a seat the resize's owner re-mounts, the
+// bar's hit and the menu's geometry the new size's own.
+def win_resized(old Win, w Int64, h Int64) (R, Win) {
+  case syscall.win_resize(old.grant, w, h) {
+    (R.error, why) then {
+      return (R.error, why)
+    }
+    (R.ok, ans) then {
+      return (R.ok, win(old.grant, (ans >> 32) << 12, w, h))
     }
   }
 }

@@ -113,6 +113,7 @@ undocumented ever acts.
 | 64 | `sig_return()` | the trampoline's verb: the process slot's saved frame goes back into the caller's own — the one the handler interrupted — and the mask with it; the answer is the shim's special -105, so the frame resumes as it stands, no answer into a0 and no sepc bump. Outside a handler there is nothing to return to: reason 4 (EmoOS plan B, T1.6) |
 | 65 | `sig_pending()` | the caller's pending word, the signals a mask or a running handler still holds back (EmoOS plan B, T1.6) |
 | 69 | `pipe_watch(fd)` | the caller becomes the pipe's one watch (emo-desktop M38): a write that lands bytes in the ring the fd reads posts a ready event the input service answers for the caller's held reads — the parked terminal's wake, the event word `0x5052` ("PR") with the watched fd in the code and the pipe's id in the value. One pending event a watched fd (A38.2): the reader drains the whole ring on one event, so a seat already standing stands for the new bytes too. The fd must be a read end (reason 4 otherwise); the latest arming names the pipe; a ring that holds bytes already posts at once; the watch clears when the watched end drops — the close, the exec's high-fd walk and the death's walk through the one binding drop, the death's own purging the unclaimed events |
+| 70 | `win_resize(grant, w, h)` | the toplevel's new run (emo-desktop M39, EmoOS T20.1): the compositor takes it the `win_new` allocator path, swaps the stack entry's run and size words, remaps the owner's table (the caller's space word the staged root — the owner's own grant is the authority; the panel's cross-grant shape is the named follow-up), marks the old rect and the new the damage, composes, and answers the `win_new`-shaped pair — the new base's frame number above the grant, the grant the surface keeps. The fresh run goes out blank: the client re-lays and repaints, its first present the new size's own, and the resize event (0x5253 "RS", above) rides the stream to the owner's next read. The size's halves pin at sixteen bits each and `win_new`'s product bound stands (reason 4); a grant this process does not own is reason 3; a surface whose role takes no resize — the toplevels' own, a popup's, a subsurface's, a panel's own — is reason 4, the caller naming what it asked for; an id no grant holds reason 4 |
 
 The fd and path verbs share the filesystem's four request slots; the
 slot's `+88` marker selects the open-file table and the path calls,
@@ -439,6 +440,16 @@ replaces it; a second chord before the shell reads is the one the
 layer drops. The vocabulary's growth is the table's: a new chord is a
 code range and a value, and the delivery — this event, the panel
 owner's read — is the same.
+
+The stream's fourth machine type is the resize (emo-desktop M39,
+EmoOS T20.1): 0x5253 ("RS"), the code the grant, the value the new
+size packed `w << 16 | h`. A `win_resize` pushes it beside the exits'
+and the pipes' own side-channel words — the events on the compositor
+page's ring, one seat an owner's word — and the input service answers
+it for the **resized surface's owner's** held read, whatever window
+holds the focus: the surface's own new size is its owner's news, the
+re-lay's trigger. A full ring drops the event (the verb's answer named
+the new base; the event is the poll's news, the bound the seats').
 
 The disk ELFs' verb (T8.16, emo-desktop A11.1, verb 24) is
 `exec(name, name_len)`: the program the filesystem names becomes a
