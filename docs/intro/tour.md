@@ -578,7 +578,7 @@ import "json"
 const (R.ok, doc) = json.decode("{\"name\": \"tea\", \"price\": 12}")
 if doc.is(json.JsonObject) {
   println(doc.get("name").as_string())
-  println(doc.get("price").as_int())
+  println(doc.get("price").as_int64())
 }
 ```
 
@@ -689,8 +689,8 @@ def parse_line(item json.Json) (R, Line) {
   if item.is(json.JsonObject) {
     const name = item.get("name").as_string()
     const category = item.get("category").as_string()
-    const price = item.get("price").as_int()
-    const qty = item.get("qty").as_int()
+    const price = item.get("price").as_int64()
+    const qty = item.get("qty").as_int64()
     if qty <= 0 {
       return (R.error, "order: ${name} has no quantity")
     }
@@ -726,7 +726,7 @@ if doc.is(json.JsonObject) {
     for var i = 0; i < categories.length(); i = i + 1 {
       net = net + totals.get(categories[i])
     }
-    const tax = net * doc.get("tax").as_int() / 100
+    const tax = net * doc.get("tax").as_int64() / 100
     println(totals)
     println("net ${net}, tax ${tax}, total ${net + tax}")
   }

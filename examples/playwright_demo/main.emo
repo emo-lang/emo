@@ -374,7 +374,7 @@ def expect_call(conn TcpConn, method String) (R, Int64) {
           if id.is_null?() {
             return (R.error, "the client's call carries no id")
           }
-          return (R.ok, id.as_int())
+          return (R.ok, id.as_int64())
         }
       }
     }

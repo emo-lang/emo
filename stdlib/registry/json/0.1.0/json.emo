@@ -12,7 +12,7 @@ import "float"
 // the reason stating exactly what failed and at what byte offset; the
 // `as_*` accessors and `get` are the caller's assertions about the
 // document, and a failed assertion is a broken contract — they raise
-// (`doc.get("age").as_int()` is only correct code when "age" holds an
+// (`doc.get("age").as_int64()` is only correct code when "age" holds an
 // integer). No error codes, no nil.
 
 enum JsonKind { jnull, jbool, jint, jfloat, jstring, jarray, jobject }
@@ -29,8 +29,8 @@ interface Json {
   def encode() String
   def pretty(depth Int64) String
   def as_bool() Bool
-  def as_int() Int64
-  def as_float() Float64
+  def as_int64() Int64
+  def as_float64() Float64
   def as_string() String
   def get(key String) Json
 }
@@ -56,11 +56,11 @@ class JsonNull {
     :raise "json: expected true or false, got null"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "json: expected an integer, got null"
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "json: expected a number, got null"
   }
 
@@ -114,10 +114,10 @@ class JsonBool {
   def as_bool() Bool {
     return self.value
   }
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "json: expected an integer, got true or false"
   }
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "json: expected a number, got true or false"
   }
   def as_string() String {
@@ -160,10 +160,10 @@ class JsonInt {
   def as_bool() Bool {
     :raise "json: expected true or false, got an integer"
   }
-  def as_int() Int64 {
+  def as_int64() Int64 {
     return self.value
   }
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "json: expected a number, got an integer"
   }
   def as_string() String {
@@ -206,10 +206,10 @@ class JsonFloat {
   def as_bool() Bool {
     :raise "json: expected true or false, got a number"
   }
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "json: expected an integer, got a number"
   }
-  def as_float() Float64 {
+  def as_float64() Float64 {
     return self.value
   }
   def as_string() String {
@@ -256,10 +256,10 @@ class JsonString {
   def as_bool() Bool {
     :raise "json: expected true or false, got a string"
   }
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "json: expected an integer, got a string"
   }
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "json: expected a number, got a string"
   }
   def as_string() String {
@@ -307,11 +307,11 @@ class JsonArray {
     :raise "json: expected true or false, got an array"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "json: expected an integer, got an array"
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "json: expected a number, got an array"
   }
 
@@ -363,11 +363,11 @@ class JsonObject {
     :raise "json: expected true or false, got an object"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "json: expected an integer, got an object"
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "json: expected a number, got an object"
   }
 

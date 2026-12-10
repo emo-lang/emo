@@ -108,7 +108,7 @@ interface Reply {
   def kind() ReplyKind
   def is_null?() Bool
   def as_string() String          // 仅 rstring;错型 raise
-  def as_int() Int64              // 仅 rint
+  def as_int64() Int64              // 仅 rint
   def as_array() Array[Reply]     // 仅 rarray
 }
 ```

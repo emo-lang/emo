@@ -537,8 +537,8 @@ arrays and objects are read through `is()` into the concrete class:
 
 ```emo
 def as_bool() Bool
-def as_int() Int64
-def as_float() Float64
+def as_int64() Int64
+def as_float64() Float64
 def as_string() String
 def kind() JsonKind
 def is_null?() Bool

@@ -1571,8 +1571,8 @@ def truthy(v json.Json) Bool {
   case v.kind() {
     json.JsonKind.jnull   then { return false }
     json.JsonKind.jbool   then { return v.as_bool() }
-    json.JsonKind.jint    then { return v.as_int() != 0 }
-    json.JsonKind.jfloat  then { return v.as_float() != 0.0 }
+    json.JsonKind.jint    then { return v.as_int64() != 0 }
+    json.JsonKind.jfloat  then { return v.as_float64() != 0.0 }
     json.JsonKind.jstring then { return v.as_string() != "" }
     json.JsonKind.jarray  then {
       if v.is(json.JsonArray) {
@@ -1601,8 +1601,8 @@ def render_value(v json.Json, path_s String, at Int64, who String) (R, String) {
       }
       return (R.ok, "false")
     }
-    json.JsonKind.jint    then { return (R.ok, v.as_int().to_string()) }
-    json.JsonKind.jfloat  then { return (R.ok, float.to_text(v.as_float())) }
+    json.JsonKind.jint    then { return (R.ok, v.as_int64().to_string()) }
+    json.JsonKind.jfloat  then { return (R.ok, float.to_text(v.as_float64())) }
     json.JsonKind.jstring then { return (R.ok, v.as_string()) }
     json.JsonKind.jarray  then { return (R.error, rerr(who, at, "`" + path_s + "` is an array and cannot render")) }
     json.JsonKind.jobject then { return (R.error, rerr(who, at, "`" + path_s + "` is an object and cannot render")) }
@@ -1620,8 +1620,8 @@ def scalar_text(v json.Json) (R, String) {
       }
       return (R.ok, "false")
     }
-    json.JsonKind.jint    then { return (R.ok, v.as_int().to_string()) }
-    json.JsonKind.jfloat  then { return (R.ok, float.to_text(v.as_float())) }
+    json.JsonKind.jint    then { return (R.ok, v.as_int64().to_string()) }
+    json.JsonKind.jfloat  then { return (R.ok, float.to_text(v.as_float64())) }
     json.JsonKind.jstring then { return (R.ok, v.as_string()) }
     json.JsonKind.jarray  then { return (R.error, "an array") }
     json.JsonKind.jobject then { return (R.error, "an object") }

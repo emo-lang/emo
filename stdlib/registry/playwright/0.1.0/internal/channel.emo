@@ -119,8 +119,8 @@ class Conn {
     if doc_id.kind() != json.JsonKind.jint {
       return (R.error, "playwright: the server sent an answer whose id is not a number")
     }
-    if doc_id.as_int() != id {
-      return (R.error, "playwright: the server answered call " + doc_id.as_int().to_string() + " while call " + id.to_string() + " was in flight")
+    if doc_id.as_int64() != id {
+      return (R.error, "playwright: the server answered call " + doc_id.as_int64().to_string() + " while call " + id.to_string() + " was in flight")
     }
     return self.settle(doc)
   }
@@ -252,7 +252,7 @@ def int_field(obj json.Json, key String, what String) (R, Int64) {
   if value.kind() != json.JsonKind.jint {
     return (R.error, "playwright: " + what + " (not an integer)")
   }
-  return (R.ok, value.as_int())
+  return (R.ok, value.as_int64())
 }
 
 def guid_ref(ref json.Json, what String) (R, String) {
