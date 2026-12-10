@@ -15,21 +15,21 @@ import "net"
 ## 函数
 
 ```emo
-net.resolve(host)                                   // (R, Array[String])
-net.env(name)                                       // (R, String)
-net.connect(host, port, timeout)                    // (R, TcpConn)
-net.listen(host, port)                              // (R, TcpListener)
-net.connect_unix(path, timeout)                     // (R, TcpConn)
-net.listen_unix(path)                               // (R, TcpListener)
-net.tls_connect(host, port, timeout)                // (R, TcpConn)
-net.tls_connect_insecure(host, port, timeout)       // (R, TcpConn)
-net.tls_client_options()                            // TlsClientOptions
-net.tls_connect_with(host, port, timeout, options)  // (R, TcpConn)
-net.tls_wrap(conn, server_name, options)            // (R, TcpConn)
-net.listen_tls(host, port, cert_path, key_path)     // (R, TcpListener)
-net.tls_server_options()                            // TlsServerOptions
-net.listen_tls_with(host, port, cert_path, key_path, options)
-net.udp_bind(host, port)                            // (R, UdpSocket)
+def resolve(host String) (R, Array[String])
+def env(name String) (R, String)
+def connect(host String, port Int64, timeout Float64) (R, TcpConn)
+def listen(host String, port Int64) (R, TcpListener)
+def connect_unix(path String, timeout Float64) (R, TcpConn)
+def listen_unix(path String) (R, TcpListener)
+def tls_connect(host String, port Int64, timeout Float64) (R, TcpConn)
+def tls_connect_insecure(host String, port Int64, timeout Float64) (R, TcpConn)
+def tls_client_options() TlsClientOptions
+def tls_connect_with(host String, port Int64, timeout Float64, options TlsClientOptions) (R, TcpConn)
+def tls_wrap(conn TcpConn, server_name String, options TlsClientOptions) (R, TcpConn)
+def listen_tls(host String, port Int64, cert_path String, key_path String) (R, TcpListener)
+def tls_server_options() TlsServerOptions
+def listen_tls_with(host String, port Int64, cert_path String, key_path String, options TlsServerOptions) (R, TcpListener)
+def udp_bind(host String, port Int64) (R, UdpSocket)
 ```
 
 - `net.resolve(host)` 把名字正向解析为 IP 地址字符串数组;DNS 一无所获时以错误元组回答(``cannot resolve host `...` ``)。数字地址解析为其自身。
@@ -47,12 +47,14 @@ net.udp_bind(host, port)                            // (R, UdpSocket)
 ## 连接：`TcpConn`
 
 ```emo
-conn.read_line()          // (R, String) —— 一行,不含行尾
-conn.read_exactly(n)      // (R, String) —— 恰好 n 字节
-conn.read_all()           // (R, String) —— 直到对端关闭为止的全部
-conn.write(data)          // (R, TcpConn) —— 经解构的 (R.ok, conn) 链式
-conn.close()              // (R, TcpConn)
-conn.set_timeout(seconds) // TcpConn —— 约束其后的操作
+class TcpConn {
+  def read_line() (R, String)             // 一行，不含行尾
+  def read_exactly(n Int64) (R, String)   // 恰好 n 字节
+  def read_all() (R, String)              // 直到对端关闭为止的全部
+  def write(data String) (R, TcpConn)     // 经解构的 (R.ok, conn) 链式
+  def close() (R, TcpConn)
+  def set_timeout(seconds Float64) TcpConn  // 约束其后的操作
+}
 ```
 
 - **EOF 永远不会是静默的部分结果。** `read_line` 剥掉 `\n`(以及前面的 `\r`);行边界上的干净关闭返回 `(R.ok, "")`，但**行中途关闭是错误元组**(`the connection to ... closed mid-line`)。`read_exactly(n)` 在对端提前关闭时以 reason 失败(`closed after M of N bytes`)，这样失败的读取，字节随错误一起离去——半行或短缺部分已到的字节，不会留给下一次读取。`read_all` 是唯一把 EOF 视为正常的读：它交付已到达的全部，包括空。未发送 `close_notify` 就关闭的 TLS 对端按同样的边界算作关闭——是流的结束，不是传输失败。
@@ -62,10 +64,12 @@ conn.set_timeout(seconds) // TcpConn —— 约束其后的操作
 ## 监听器：`TcpListener`
 
 ```emo
-listener.accept()           // (R, TcpConn) —— 下一个连接
-listener.port()             // Int64 —— 绑定的端口
-listener.close()            // (R, TcpListener)
-listener.set_timeout(seconds)
+class TcpListener {
+  def accept() (R, TcpConn)     // 下一个连接
+  def port() Int64              // 绑定的端口
+  def close() (R, TcpListener)
+  def set_timeout(seconds Float64) TcpListener
+}
 ```
 
 `accept()` 挂起直到有连接到达。**Unix 域 listener 调 `port()` 是错误**(`a unix-domain listener (...) has no port`)——它没有端口可报。`set_timeout` 以同样方式约束 `accept()`。
@@ -73,11 +77,13 @@ listener.set_timeout(seconds)
 ## 数据报：`UdpSocket`
 
 ```emo
-socket.send_to(host, port, data)  // (R, UdpSocket)
-socket.recv_from()                // (R, (String, String, Int64)) —— 数据、主机、端口
-socket.port()                     // Int64
-socket.close()                    // (R, UdpSocket)
-socket.set_timeout(seconds)
+class UdpSocket {
+  def send_to(host String, port Int64, data String) (R, UdpSocket)
+  def recv_from() (R, (String, String, Int64))  // 数据、主机、端口
+  def port() Int64
+  def close() (R, UdpSocket)
+  def set_timeout(seconds Float64) UdpSocket
+}
 ```
 
 `recv_from()` 等待一个数据报，以 `(R.ok, (data, host, port))` 回答——外层 `case` 接失败，内层元组解载荷。`send_to` 每次调用都按名字解析对端。

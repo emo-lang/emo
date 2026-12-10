@@ -41,21 +41,21 @@ the manifest's `deps` block. The package declares the `ocaml`, `c`, and
 ## Functions
 
 ```emo
-net.resolve(host)                                   // (R, Array[String])
-net.env(name)                                       // (R, String)
-net.connect(host, port, timeout)                    // (R, TcpConn)
-net.listen(host, port)                              // (R, TcpListener)
-net.connect_unix(path, timeout)                     // (R, TcpConn)
-net.listen_unix(path)                               // (R, TcpListener)
-net.tls_connect(host, port, timeout)                // (R, TcpConn)
-net.tls_connect_insecure(host, port, timeout)       // (R, TcpConn)
-net.tls_client_options()                            // TlsClientOptions
-net.tls_connect_with(host, port, timeout, options)  // (R, TcpConn)
-net.tls_wrap(conn, server_name, options)            // (R, TcpConn)
-net.listen_tls(host, port, cert_path, key_path)     // (R, TcpListener)
-net.tls_server_options()                            // TlsServerOptions
-net.listen_tls_with(host, port, cert_path, key_path, options)
-net.udp_bind(host, port)                            // (R, UdpSocket)
+def resolve(host String) (R, Array[String])
+def env(name String) (R, String)
+def connect(host String, port Int64, timeout Float64) (R, TcpConn)
+def listen(host String, port Int64) (R, TcpListener)
+def connect_unix(path String, timeout Float64) (R, TcpConn)
+def listen_unix(path String) (R, TcpListener)
+def tls_connect(host String, port Int64, timeout Float64) (R, TcpConn)
+def tls_connect_insecure(host String, port Int64, timeout Float64) (R, TcpConn)
+def tls_client_options() TlsClientOptions
+def tls_connect_with(host String, port Int64, timeout Float64, options TlsClientOptions) (R, TcpConn)
+def tls_wrap(conn TcpConn, server_name String, options TlsClientOptions) (R, TcpConn)
+def listen_tls(host String, port Int64, cert_path String, key_path String) (R, TcpListener)
+def tls_server_options() TlsServerOptions
+def listen_tls_with(host String, port Int64, cert_path String, key_path String, options TlsServerOptions) (R, TcpListener)
+def udp_bind(host String, port Int64) (R, UdpSocket)
 ```
 
 - `net.resolve(host)` resolves a name to its IP addresses as strings;
@@ -118,12 +118,14 @@ net.udp_bind(host, port)                            // (R, UdpSocket)
 ## Connections: `TcpConn`
 
 ```emo
-conn.read_line()          // (R, String) — one line, without the terminator
-conn.read_exactly(n)      // (R, String) — exactly n bytes
-conn.read_all()           // (R, String) — everything until the peer closes
-conn.write(data)          // (R, TcpConn) — chain through the (R.ok, conn)
-conn.close()              // (R, TcpConn)
-conn.set_timeout(seconds) // TcpConn — bounds the operations that follow
+class TcpConn {
+  def read_line() (R, String)             // one line, without the terminator
+  def read_exactly(n Int64) (R, String)   // exactly n bytes
+  def read_all() (R, String)              // everything until the peer closes
+  def write(data String) (R, TcpConn)     // chain through the (R.ok, conn)
+  def close() (R, TcpConn)
+  def set_timeout(seconds Float64) TcpConn  // bounds the operations that follow
+}
 ```
 
 - **EOF is never a silent partial result.** `read_line` strips the `\n`
@@ -150,10 +152,12 @@ conn.set_timeout(seconds) // TcpConn — bounds the operations that follow
 ## Listeners: `TcpListener`
 
 ```emo
-listener.accept()           // (R, TcpConn) — the next connection
-listener.port()             // Int64 — the bound port
-listener.close()            // (R, TcpListener)
-listener.set_timeout(seconds)
+class TcpListener {
+  def accept() (R, TcpConn)     // the next connection
+  def port() Int64              // the bound port
+  def close() (R, TcpListener)
+  def set_timeout(seconds Float64) TcpListener
+}
 ```
 
 `accept()` parks until a connection arrives. `port()` on a **Unix-domain
@@ -164,11 +168,13 @@ connection timeouts bound reads.
 ## Datagrams: `UdpSocket`
 
 ```emo
-socket.send_to(host, port, data)  // (R, UdpSocket)
-socket.recv_from()                // (R, (String, String, Int64)) — data, host, port
-socket.port()                     // Int64
-socket.close()                    // (R, UdpSocket)
-socket.set_timeout(seconds)
+class UdpSocket {
+  def send_to(host String, port Int64, data String) (R, UdpSocket)
+  def recv_from() (R, (String, String, Int64))  // data, host, port
+  def port() Int64
+  def close() (R, UdpSocket)
+  def set_timeout(seconds Float64) UdpSocket
+}
 ```
 
 `recv_from()` waits for one datagram and answers it as
