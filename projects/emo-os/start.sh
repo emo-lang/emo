@@ -231,18 +231,23 @@ if [ "$mode_stale" = yes ] ||
    stale uutils.elf ../c/utils/build.sh ||
    stale tcc.elf ../c/tcc-port/build.sh ../c/tcc-port/crt0.s ../c/tcc-port/tcc-test.c ||
    stale "$elf" *.emo *.S link.ld "$user_elf" counter.elf files.elf editor.elf spin.elf terminal.elf chello.elf dash.elf dash-test.sh uutils.elf tcc.elf tcc-libtcc1.a tcc-crt0.o tcc-libc.a tcc-test.c wallpaper.rle wallpapers/beijing.rle wallpapers/dark-road.rle; then
-  if command -v emo >/dev/null 2>&1; then
+  # The compiler comes from this tree first: a build inside the
+  # compiler's own repository rides its own build, and a PATH `emo` may
+  # name another tree's — one older than the packages this build stages
+  # (a builtin the stub calls, refused as `not defined` at the use). The
+  # PATH name answers only when no build lies above, the projects
+  # checkout without the compiler tree beside it.
+  emo=''
+  dir="$(pwd)"
+  while [ "$dir" != / ]; do
+    if [ -x "$dir/_build/default/src/emo_cli/emo.exe" ]; then
+      emo="$dir/_build/default/src/emo_cli/emo.exe"
+      break
+    fi
+    dir="$(dirname "$dir")"
+  done
+  if [ -z "$emo" ] && command -v emo >/dev/null 2>&1; then
     emo=emo
-  else
-    emo=''
-    dir="$(pwd)"
-    while [ "$dir" != / ]; do
-      if [ -x "$dir/_build/default/src/emo_cli/emo.exe" ]; then
-        emo="$dir/_build/default/src/emo_cli/emo.exe"
-        break
-      fi
-      dir="$(dirname "$dir")"
-    done
   fi
   if [ -z "$emo" ]; then
     echo 'start.sh: the images are missing or stale and the compiler is nowhere to find.' >&2
