@@ -204,7 +204,7 @@ expect 0 "the application and its test type-check" "$rc"
 EMO_REGISTRY="$REG" "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the application's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 80 "all eighty assertions pass" "$n"
+expect 86 "all eighty-six assertions pass" "$n"
 
 mkdir -p "$PWD/.emo-build/check/riscv64"
 build . main.emo riscv64 "$PWD/.emo-build/check/riscv64/calc" && rc=0 || rc=$?
@@ -339,7 +339,7 @@ else
   expect_same_file "$W/window.txt" "$MOUT/run.txt" \
     "and the window prints the window session's displays"
   got=$(cat "$MOUT/count.txt" 2>/dev/null || true)
-  expect "ui: made 20 widgets" \
+  expect "ui: made 21 widgets" \
     "and the window keeps its widgets across the window session" "$got"
 fi
 
@@ -416,7 +416,7 @@ if [ "$GTK_MODE" != none ]; then
   expect_same_file "$W/window.txt" "$GOUT/run.txt" \
     "and the GTK window prints the window session's displays"
   got=$(cat "$GOUT/count.txt" 2>/dev/null || true)
-  expect "ui: made 20 widgets" \
+  expect "ui: made 21 widgets" \
     "and the GTK window keeps its widgets across the window session" "$got"
 
   # The entry a person clicks builds and links too.

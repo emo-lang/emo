@@ -128,49 +128,65 @@ def key_checks() {
   check(main.display(main.initial()) == "0",
     "the display starts at zero")
   check(shown(["7", "+", "8", "*", "2", "="]) == "30", "a chain evaluates left to right")
-  check(shown(["C", "1", "2", ".", "5", "-", "0", ".", "5", "/", "4", "="]) == "3",
+  check(shown(["AC", "1", "2", ".", "5", "-", "0", ".", "5", "/", "4", "="]) == "3",
     "and a decimal enters a chain")
-  check(shown(["C", "5", "/", "0", "="]) == "Error", "a division by zero shows the error word")
-  check(shown(["C", "5", "/", "0", "=", "7", "+", "3"]) == "Error",
+  check(shown(["AC", "5", "/", "0", "="]) == "Error", "a division by zero shows the error word")
+  check(shown(["AC", "5", "/", "0", "=", "7", "+", "3"]) == "Error",
     "which no key changes")
-  check(shown(["C", "5", "/", "0", "=", "7", "C"]) == "0", "but clear")
-  check(shown(["C", "0", ".", "1", "+", "0", ".", "2", "="]) == "0.3",
+  check(shown(["AC", "5", "/", "0", "=", "7", "AC"]) == "0", "but clear")
+  check(shown(["AC", "0", ".", "1", "+", "0", ".", "2", "="]) == "0.3",
     "two typed tenths are three tenths")
-  check(shown(["C", "6", "+/-", "+", "2", "="]) == "-4", "the sign key negates the entry")
-  check(shown(["C", "5", "+", "+/-", "3", "="]) == "2",
+  check(shown(["AC", "6", "+/-", "+", "2", "="]) == "-4", "the sign key negates the entry")
+  check(shown(["AC", "5", "+", "+/-", "3", "="]) == "2",
     "and after an operator it starts a negative right-hand side")
-  check(shown(["C", "8", "+/-"]) == "-8", "on a result it flips the result")
-  check(shown(["C", "5", "=", "+/-", "*", "2", "="]) == "-10",
+  check(shown(["AC", "8", "+/-"]) == "-8", "on a result it flips the result")
+  check(shown(["AC", "5", "=", "+/-", "*", "2", "="]) == "-10",
     "and the flipped result enters a chain")
-  check(shown(["C", "1", "2", "3", "<", "<", "4"]) == "14", "backspace shortens the entry")
-  check(shown(["C", "1", "2", "<", "<", "<", "7"]) == "7",
+  check(shown(["AC", "1", "2", "3", "<", "<", "4"]) == "14", "backspace shortens the entry")
+  check(shown(["AC", "1", "2", "<", "<", "<", "7"]) == "7",
     "an entry deleted to nothing starts over")
-  check(shown(["C", "5", "+", "3", "=", "<", "<"]) == "8",
+  check(shown(["AC", "5", "+", "3", "=", "<", "<"]) == "8",
     "and leaves a result alone")
-  check(shown(["C", "5", "+", "-", "3", "="]) == "2",
+  check(shown(["AC", "5", "+", "-", "3", "="]) == "2",
     "an operator pressed twice means the second")
-  check(shown(["C", "2", "+", "2", "=", "=", "="]) == "8", "= repeats the last operation")
-  check(shown(["C", "5", "+", "="]) == "10",
+  check(shown(["AC", "2", "+", "2", "=", "=", "="]) == "8", "= repeats the last operation")
+  check(shown(["AC", "5", "+", "="]) == "10",
     "= with an operator waiting takes the display as both sides")
-  check(shown(["C", "0", ".", ".", "5"]) == "0.5", "a second dot is refused")
-  check(shown(["C", "0", "0", "7"]) == "7", "a leading zero gives way")
-  check(shown(["C", "7", "0", "0"]) == "700", "but the zeros behind a digit stay")
-  check(shown(["C", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "+", "0", ".",
+  check(shown(["AC", "0", ".", ".", "5"]) == "0.5", "a second dot is refused")
+  check(shown(["AC", "0", "0", "7"]) == "7", "a leading zero gives way")
+  check(shown(["AC", "7", "0", "0"]) == "700", "but the zeros behind a digit stay")
+  check(shown(["AC", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "+", "0", ".",
     "5", "="]) == "10000000000.5", "a long integer keeps its half")
-  check(shown(["C", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "1", "2", "3", "4",
+  check(shown(["AC", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "1", "2", "3", "4",
     "5", "6"]) == "123456789012345", "an entry takes fifteen digits and no more")
-  check(shown(["C", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "="])
+  check(shown(["AC", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "="])
     == "1e+13", "an entry shown as a result is shown to twelve digits")
-  check(shown(["C", "1", "/", "3", "=", "=", "="]) == "0.037037037037",
+  check(shown(["AC", "1", "/", "3", "=", "=", "="]) == "0.037037037037",
     "a repeated division stays inside the range")
-  check(shown(["C", "+", "5", "="]) == "5", "an operator before any digit works from zero")
-  check(shown(["C", "-", "5", "*", "3", "="]) == "-15", "a leading minus makes a negative chain")
-  check(shown(["C", "5", "+", "3", "=", "2"]) == "2",
+  check(shown(["AC", "+", "5", "="]) == "5", "an operator before any digit works from zero")
+  check(shown(["AC", "-", "5", "*", "3", "="]) == "-15", "a leading minus makes a negative chain")
+  check(shown(["AC", "5", "+", "3", "=", "2"]) == "2",
     "a digit after a result starts a new number")
-  check(shown(["C", "5", "+", "3", "=", "2", "*"]) == "2",
+  check(shown(["AC", "5", "+", "3", "=", "2", "*"]) == "2",
     "and an operator after that number takes it as the left side")
-  check(shown(["C", "5", "+", "3", "=", "-", "2", "="]) == "6",
+  check(shown(["AC", "5", "+", "3", "=", "-", "2", "="]) == "6",
     "while an operator right after a result works from the result")
+}
+
+// ---- the percent key -----------------------------------------------------
+
+def percent_checks() {
+  check(shown(["AC", "5", "0", "%"]) == "0.5",
+    "fifty percent is its own hundredth")
+  check(shown(["AC", "2", "5", "%"]) == "0.25", "and twenty-five percent too")
+  check(shown(["AC", "2", "0", "0", "+", "1", "0", "%"]) == "20",
+    "after an operator it is the typed hundredth of the value waiting")
+  check(shown(["AC", "2", "0", "0", "+", "1", "0", "%", "="]) == "220",
+    "and the chain closes on it: two hundred twenty")
+  check(shown(["AC", "5", "0", "%", "="]) == "0.5",
+    "equals on a percentage repeats nothing")
+  check(shown(["AC", "5", "/", "0", "=", "%"]) == "Error",
+    "a percent on an error changes nothing")
 }
 
 // ---- the keypad and its tags -------------------------------------------
@@ -192,7 +208,7 @@ def keypad_checks() {
   const keys = main.keypad()
   var count = 0
   var all_ascii = true
-  var one_byte = true
+  var one_word = true
   for var r = 0; r < keys.length(); r = r + 1 {
     for var c = 0; c < keys[r].length(); c = c + 1 {
       const label = main.label_of(keys[r][c])
@@ -200,28 +216,33 @@ def keypad_checks() {
       if !ascii(label) {
         all_ascii = false
       }
-      if label.length() > 1 && keys[r][c] != main.Msg.sign {
-        one_byte = false
+      if label.length() > 1 && keys[r][c] != main.Msg.sign
+        && keys[r][c] != main.Msg.clear {
+        one_word = false
       }
       if main.msg_of(label) != keys[r][c] {
-        one_byte = false
+        one_word = false
       }
     }
   }
-  check(count == 19 && keys.length() == 5, "the keypad is nineteen keys on five rows")
-  check(keys[0].length() == 4 && keys[1].length() == 4 && keys[4].length() == 3,
-    "the divide joins the utilities above three rows of four and a last of three")
+  check(count == 20 && keys.length() == 5, "the keypad is twenty keys on five rows")
+  check(keys[0].length() == 4 && keys[1].length() == 4 && keys[4].length() == 4,
+    "four columns throughout, the operators down the right")
   check(all_ascii, "every label is ASCII, which the terminal and the framebuffer measure")
-  check(one_byte, "and one byte but the sign's, so the keys come out one width")
+  check(one_word, "and one word but the sign's and the clear's")
 
-  check(main.tag_of("C") == 0 && main.tag_of("<") == 1
-    && main.tag_of("+/-") == 2, "the utilities take the first three tags")
-  check(main.tag_of("7") == 4 && main.tag_of("/") == 3
-    && main.tag_of("=") == 18, "and a digit's tag is its place on the keypad")
-  check(main.script_of(["7", "+", "8", "*", "2", "="]) == "4,15,5,7,13,18",
+  check(main.tag_of("<") == 0 && main.tag_of("AC") == 1
+    && main.tag_of("%") == 2 && main.tag_of("/") == 3,
+    "the utilities take the first four tags")
+  check(main.tag_of("7") == 4 && main.tag_of("+/-") == 16
+    && main.tag_of("=") == 19, "and a key's tag is its place on the keypad")
+  check(main.script_of(["7", "+", "8", "*", "2", "="]) == "4,15,5,7,13,19",
     "a session reaches a native window as its tags")
 
-  // The tree says the same: the tag each button carries is its label's.
+  // The tree says the same: the tag each button carries is its label's,
+  // and every key is the circle the style says — a square frame whose
+  // radius is half its side (the view's unit is 1.0 here, so the side
+  // is 7.0).
   const tree = main.view(ui.Registry.new(), main.initial())
   const top = tree.children()
   var agree = top.length() == 6
@@ -235,7 +256,9 @@ def keypad_checks() {
       if key.is(ui.Button) {
         agree = main.label_of(keys[ri][ci]) == key.label()
           && main.tag_of(key.label()) == key.event()
-          && key.style().grow()
+          && key.style().width() == (R.ok, 7.0)
+          && key.style().height() == (R.ok, 7.0)
+          && key.style().radius() == 3.5
       } else {
         agree = false
       }
@@ -243,7 +266,8 @@ def keypad_checks() {
     }
     ri = ri + 1
   }
-  check(agree, "every key on screen carries its label's tag and asks to grow")
+  check(agree,
+    "every key on screen carries its label's tag and its circle's frame")
   var zero = false
   const first = top[0]
   if first.is(ui.Row) && first.children().length() == 2 {
@@ -266,4 +290,5 @@ format_checks()
 parse_checks()
 operation_checks()
 key_checks()
+percent_checks()
 keypad_checks()

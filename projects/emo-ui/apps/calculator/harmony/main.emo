@@ -6,7 +6,7 @@ import "emo/ui_calculator"
 // The calculator's harmony entry (2026-11-29): the framebuffer app on
 // the ArkUI page, the hosted twin of the desktop's window and the
 // browser's page. The surface, the input and the backend come from
-// `ui_harmony.backend` — a 256x148 canvas, the frame's Bytes crossing
+// `ui_harmony.backend` — a 256x208 canvas, the frame's Bytes crossing
 // to the page on every present, the page's touches crossing back as
 // packed words the backend's hit table turns into tags. Everything
 // else is the fb entry's to the letter: the view, the update, the
@@ -30,7 +30,7 @@ def view(reg ui.Registry, m ui_calculator.Model) ui.Node {
 
 def main() {
   ui.run(view, ui_calculator.update, ui_calculator.initial(),
-    ui_harmony.backend(256, 148, strike()))
+    ui_harmony.backend(256, 208, strike()))
 }
 
 main()

@@ -14,12 +14,13 @@ is recorded below, in
 [what the calculator could not say](#what-the-calculator-could-not-say).
 
 ```
- 0
- [ C ]   [ < ]   [ +/- ]
- [ 7 ]  [ 8 ]  [ 9 ]  [ / ]
- [ 4 ]  [ 5 ]  [ 6 ]  [ * ]
- [ 1 ]  [ 2 ]  [ 3 ]  [ - ]
- [ 0 ]  [ . ]  [ + ]  [ = ]
+        0
+
+ [ < ]  [ AC ]  [ % ]  [ / ]
+ [ 7 ]  [ 8 ]  [ 9 ]  [ * ]
+ [ 4 ]  [ 5 ]  [ 6 ]  [ - ]
+ [ 1 ]  [ 2 ]  [ 3 ]  [ + ]
+ [ +/- ] [ 0 ]  [ . ]  [ = ]
 ```
 
 ## The directory
@@ -48,15 +49,17 @@ What the two share — the window and the unit — is `mount.emo`.
 
 ## The application
 
-**The keys.** Nineteen messages, in the order the keypad shows them:
-`clear`, `back`, `sign`, the ten digits, `dot`, `add`, `sub`, `mul`,
-`div`, `equals`. A chain evaluates from left to right (`7 + 8 * 2 =` is
+**The keys.** Twenty messages, in the order the keypad shows them:
+`back`, `clear`, `percent`, `div`, the ten digits, `mul`, `sub`, `add`,
+`sign`, `dot`, `equals`. A chain evaluates from left to right (`7 + 8 * 2 =` is
 30); an operator pressed while another is waiting means the later one
 (`5 + - 3 =` is 2); `=` repeats the operation that made the result
 (`2 + 2 = = =` is 8), and with an operator waiting takes the display as
 both sides (`5 + =` is 10). The sign key negates the number being typed,
 starts a negative right-hand side after an operator, and flips a result.
-Backspace shortens an entry and leaves a result alone. An entry takes
+Backspace shortens an entry and leaves a result alone. The percent key
+makes a number its own hundredth — after an operator, the typed hundredth
+of the value waiting, so `200 + 10% =` is 220. An entry takes
 fifteen digits — as many as a double carries exactly.
 
 **The display.** Twelve significant digits, rounded, trailing zeros
@@ -64,7 +67,7 @@ gone: `0.333333333333` for a third, `3.3` for `1.1 + 2.2`, `10000000000.5`
 for that number and a half. A number is written in a power of ten when its
 plain form would not fit — `1e+15`, `9.99e+15`, `3.33333333333e-6` — and
 never with a superscript: the framebuffer draws ASCII certain. A failure
-puts `Error` on the display, and no key but `C` reaches it.
+puts `Error` on the display, and no key but `AC` reaches it.
 
 **The range.** A result outside `1e100` is that failure, which is where a
 ten-digit pocket calculator overflows too — and the bound is what keeps
@@ -81,24 +84,25 @@ display are `Int64` arithmetic rather than `printf`, which `wasm` and
 significant digits.
 
 **The tags.** A key's tag is its place on the keypad: `view` registers
-the nineteen messages in the keypad's order before it builds anything, and
+the twenty messages in the keypad's order before it builds anything, and
 `tag_of("7")` is what that order makes it. A session is named by what is
 on the keys — `["7", "+", "8", "*", "2", "="]` — and never by a number,
 in an entry or in the gate's scripts.
 
-**The unit.** `view(reg, m)` lays the calculator out at one unit of its
-own. A `Style` number is a point in an AppKit window, a pixel in the
-framebuffer and a pixel on the web, so `view_at(reg, m, unit)` takes the
-gap between keys and the margin around them from the one module that
-knows the platform — the entry. The keys themselves carry no size at
-all: each asks for an equal share of its row (`grow`), and its height is
-its label's, because no number in a `Style` is the same length in a
-window and on the web.
+**The look.** The style is the rich one (step 108), and every number in
+it derives from the unit the entry chose: a key is a circle — a fixed
+square and a radius half its side — the operators' glyphs sit larger than
+the digits', the card is one dark ground with a quiet ramp down it, a
+soft shadow under it and per-edge insets that give the display more room
+above the pad. What a backend paints is what its painter honors: the Web
+backend draws the circles, the ramp and the shadow; the framebuffer and
+the native shims paint the squares flat in the same colours and ignore
+the rest, the same tree read at whatever fidelity a platform gives.
 
-`test.emo` is the application's own test, eighty assertions the
+`test.emo` is the application's own test, eighty-six assertions the
 interpreter runs: the display's digits, the typed decimal, the guarded
-operations, what each key does, and the keypad's tags as the tree carries
-them.
+operations, what each key does (the percent key included), and the
+keypad's tags as the tree carries them.
 
 ## Running it
 
@@ -181,13 +185,13 @@ It prints `display <what it shows>` once a frame — the first lines of
 
 ## The sessions and the gate
 
-One session, 159 keys long, exercises every key and every state the
+One session, 164 keys long, exercises every key and every state the
 display has. The backends that print a line a frame replay it whole; the
 others replay its first keys:
 
 | Session | Keys | Replayed by |
 |---|---|---|
-| the hosted session | 159 | the headless entry and the page |
+| the hosted session | 164 | the headless entry and the page |
 | the window session | the first 54 | the framebuffer and the two windows |
 | the page session | the first 6 | the framebuffer on `beam` |
 
@@ -204,7 +208,7 @@ the interpreter — is the one file every entry is pinned to.
 
 The gate stages its own registry, then:
 
-- the application type-checks, its eighty assertions pass, and it lowers
+- the application type-checks, its eighty-six assertions pass, and it lowers
   for `riscv64`, the metal's target;
 - the headless entry is byte-identical on all five hosted targets and the
   framebuffer entry on four — on `beam` for the page session, because a
@@ -214,49 +218,53 @@ The gate stages its own registry, then:
 - the page is clicked through the hosted session by the browser backend's
   stub page, and prints `expected.txt`;
 - each window replays the window session under `EMO_GUI_AUTOTEST`, prints
-  its lines, and reports having made twenty widgets — the display and the
-  nineteen keys — and not one more in fifty-four keys, which is the
+  its lines, and reports having made twenty-one widgets — the display and
+  the twenty keys — and not one more in fifty-four keys, which is the
   retained diff seen from a real toolkit.
 
 `projects/emo-ui/check.sh` runs it with the backends' gates, so the
 project keeps one entry point.
 
-## What the calculator could not say
+## What the calculator could not say, and what the core grew to say
 
-This is what the application was for. Each item is something a calculator
-needs, EmoUI has no word for today, and the application worked around;
-each is a design question for the core, not a change made here.
+This is what the application was for. Each item below is something the
+first calculator needed, EmoUI had no word for then, and the application
+worked around; each became a step of the core, and the restyle here — the
+look of the reference screenshot, said in the rich style — is what the
+words look like used.
 
-1. **A `Style` number has no unit.** The same gap is eight points in a
-   window and six pixels on the web. `view_at`'s `unit` is the workaround
-   — the entry chooses — and it says what the core lacks: a length each
-   backend resolves, the way a platform's own toolkits have one.
-2. **A node cannot ask for an equal share.** `grow` divides what is left
-   after each child's own width, so keys come out one width only where a
-   label is measured in characters — the framebuffer and both native box
-   models. In a real browser a label has its font's width: `/` came out
-   40 px against a digit's 46 px.
-3. **A leaf has no height of its own.** A key is one line tall on the
-   framebuffer, and a default button elsewhere; `height` in a `Style`
-   would be the same number of pixels.
-4. **`Style` says layout and nothing else.** There is no color, no size of
-   type, no alignment of text and no panel, so the display is the size of
-   a key's label and flush left, the operators look like the digits, and
-   there is no theme. On the web, `index.html`'s own stylesheet carries
-   the card around the tree — the page is the backend's contract, and the
-   only place left to say it.
-5. **A label is bytes.** The framebuffer walks a button's label a byte at
-   a time, so `×`, `÷`, `±` and `⌫` would paint missing glyphs there. The
-   keys are ASCII — `*`, `/`, `+/-`, `<` — and the display's powers of ten
-   are `e+15`.
+1. **A `Style` number has no unit.** Still true, and still the
+   application's own number: `view_at`'s `unit` scales the keys, the
+   gaps and the insets, and the entry chooses it.
+2. **A node cannot ask for an equal share.** `grow` still divides what
+   is left after each child's own width, but the keys no longer ask:
+   step 108's fixed frames give every key the same square, and the
+   circle comes from the radius.
+3. **A leaf has no height of its own.** `with_height` landed, and the
+   display's frame is its own.
+4. **`Style` says layout and nothing else.** Colour, type, radius,
+   opacity, placement, a theme — step 100 and step 106 — and step
+   108's gradients, shadows, insets, bounds and text alignment are what
+   this look is drawn with. The card around the tree is the
+   application's own style now, not `index.html`'s stylesheet.
+5. **A label is bytes.** Still true: the framebuffer walks a button's
+   label a byte at a time, so `×`, `÷`, `±` and `⌫` would paint missing
+   glyphs there. The keys are ASCII — `*`, `/`, `+/-`, `<`, `%` — and
+   the display's powers of ten are `e+15`.
 6. **There is no keyboard.** A window takes clicks and nothing else; no
-   backend carries a key source yet. Which key means `C` is the
+   backend carries a key source yet. Which key means `AC` is the
    application's to say, and the core's event carries a tag and nothing
    else — the first question in
    [`docs/emo-ui-missing.md`](../../../../docs/emo-ui-missing.md).
 7. **A kept widget keeps its focus.** AppKit draws the first key's focus
    ring when the window opens, which is the retained diff doing its job on
    a button nobody has tabbed to.
+8. **A display that shrinks its type to fit.** The one gap the restyle
+   met and could not close: a real calculator drops its readout's point
+   size as the digits fill the row, and the portable vocabulary has no
+   measurement door a `view` could read to choose the size. The display
+   is one size — the largest the estimate promises for fifteen digits in
+   the pad's width — and a longer number would wait for the door.
 
 ## On the targets
 
@@ -273,7 +281,7 @@ them with the probes.
   46,080 stores take 2.0 s into a 368 KB canvas and 18.7 s into one ten
   times its size. A frame of the calculator cost 8.2 s on a 384x240
   canvas there, against 0.03 s for its layout, so the framebuffer entry
-  paints one of 256x148 — the size the calculator measures to — and its
+  paints one of 256x208 — the size the calculator measures to — and its
   `beam` leg is the page session's seven frames.
 
 ## What is not done
@@ -281,8 +289,8 @@ them with the probes.
 - **The metal and Wayland.** The application lowers for `riscv64`, but no
   EmoOS pass runs it in a window of its own, and the Wayland client has
   no tile for it. The desktop's app window is 128 pixels tall; the
-  calculator measures 148 at the type's size, its five rows of keys 116.
+  calculator measures 208 at the type's size, its five rows of keys 168.
 - **A keyboard.** A window that takes a typed digit is its own piece of
   work in the core or a backend.
-- **The keys a larger calculator has** — percent, memory, a history — and
-  a second application under `apps/`.
+- **The keys a larger calculator has** — memory, a history, a display
+  that shrinks its type — and a second application under `apps/`.
