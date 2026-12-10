@@ -134,7 +134,8 @@ type ctx = {
       (* while checking an arrow block or an init, the bare `return`s land
          here: a block owes a value only when its valued `return`s say so,
          and an `init` never ends early, so both decide after the body *)
-  modules : string list list; (* every known module path in the project *)
+  mutable modules : string list list;
+      (* every known module path in the project *)
   packages : string list list;
       (* the short-name prefix of every fetched package: a reference inside
          such a package is written against its root and resolves under the
@@ -7329,6 +7330,17 @@ let check_parsed (items : Ast.item list) : Emo_support.Diagnostic.t list =
 
 let check_source ~file ~(source : string) : Emo_support.Diagnostic.t list =
   let ctx, items = analyze ~file ~source in
+  (* A lone-file check has no module graph: each import's short name
+     stands for the module it names, so a use of the name reads as a
+     module reference — its members stay Unknown, the gradual rule —
+     instead of "not defined". *)
+  ctx.modules <-
+    List.filter_map
+      (fun item ->
+        match item.Ast.item_desc with
+        | Ast.Item_import name -> Some [ import_short name ]
+        | _ -> None)
+      items;
   if List.length !(ctx.diagnostics) = 0 then check_items ctx items;
   let diagnostics = List.rev !(ctx.diagnostics) in
   List.sort
