@@ -3178,6 +3178,30 @@ the launch bounce's motions (P5's).
   edge drag's steps, the preview's comp lines, the snap, the unsnap,
   the double-click maximize, the restore — ×3 double transport; the
   win golden's preview states; the docs and the locks ride.
+  **The machinery landed 2026-12-10** (`fb/winbuf/ui_fb_winbuf.emo`):
+  the seat's live geometry rides cells now (`seat_ww/hh/wbase`, the
+  fields the class's init's alone), the edge bands arm
+  `seat_resize_step` (the verb per move-at, the pinned edge saved,
+  the min bound 240×bar+80), the bar-drag's threshold eye shows and
+  closes the preview (the app's own ARGB panel at role 3, the card
+  the shapes' arithmetic lays), the release applies
+  (`seat_snap_apply`: the resize+move to the half's rect, the
+  pre-snap geometry saved), a snapped window's bar press restores
+  (`seat_snap_restore`), and the double press arm (cleared by every
+  move-at, set by the bar's press, the press that finds it set the
+  toggle's second trigger) speaks `seat max <s>` / `seat reset` on
+  the wire. The first maximize toggle is on the wire
+  (`seat max 1`, `comp 480 228 3615198424` — the scale the work
+  area's height keeps at one) and the resize beats' event re-lays are
+  correct after the cells-sync fix (CHECK.done.md, the user fault 38
+  at 0x85da6800). **The run's remaining red: the presses' press-ats
+  stop being delivered after the first toggle** — the ring's pushes
+  continue, the input service's stream takes stop, the second
+  toggle's `seat reset` times out, and the edge/snap/unsnap beats
+  past it are unverified. The delivery's probe data and the next
+  session's first probe: CHECK.md (2026-12-10); the diagnostic
+  probes are out of the tree, the images rebuilt and booting clean,
+  the locks refreshed.
 - [ ] **A39.3** — Dock stacks, popovers, context menus. The shell
   reads the stack's export (T20.2: the windows' grants, pids, sizes,
   positions — the occlusion want CHECK.md named) and the dock's tiles
