@@ -366,6 +366,33 @@ let io_tests =
           diagnostic.Diagnostic.message;
         let diagnostic = eval_err "Box.new()" in
         Alcotest.(check string) "code" "E3007" (code_of diagnostic));
+    tc "the bind refuses an argument the checker could not prove" (fun () ->
+        let diagnostic =
+          program_err
+            "def shout(text String) Int64 {\n\
+            \  return text.length()\n\
+             }\n\
+             const n = 1\n\
+             println(shout(n))\n"
+        in
+        Alcotest.(check string) "code" "E3007" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "argument `text` expects String, got Int64"
+          diagnostic.Diagnostic.message);
+    tc "the bind's tuple check reads the declared arity" (fun () ->
+        let diagnostic =
+          program_err
+            "def take(pair (Int64, String)) String {\n\
+            \  return pair[1]\n\
+             }\n\
+             const p = (1, \"x\", true)\n\
+             println(take(p))\n"
+        in
+        Alcotest.(check string) "code" "E3007" (code_of diagnostic);
+        Alcotest.(check string)
+          "message"
+          "argument `pair` expects (Int64, String), got a tuple of 3 elements"
+          diagnostic.Diagnostic.message);
   ]
 
 let closure_tests =
