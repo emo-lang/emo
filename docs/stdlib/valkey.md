@@ -143,7 +143,7 @@ interface Reply {
   def kind() ReplyKind
   def is_null?() Bool
   def as_string() String          // rstring only; the wrong kind raises
-  def as_int() Int64              // rint only
+  def as_int64() Int64              // rint only
   def as_array() Array[Reply]     // rarray only
 }
 ```

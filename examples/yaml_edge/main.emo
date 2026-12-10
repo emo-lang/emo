@@ -13,17 +13,17 @@ println(quoted.get("q3").as_string().to_bytes().length().to_string())
 
 // ---- numbers at their boundaries ----
 const (R.ok, d1) = yaml.decode("n0: 0")
-println(d1.get("n0").as_int().to_string())
+println(d1.get("n0").as_int64().to_string())
 const (R.ok, d2) = yaml.decode("n1: -15")
-println(d2.get("n1").as_int().to_string())
+println(d2.get("n1").as_int64().to_string())
 const (R.ok, d3) = yaml.decode("n2: 9223372036854775807")
-println(d3.get("n2").as_int().to_string())
+println(d3.get("n2").as_int64().to_string())
 const (R.ok, d4) = yaml.decode("n3: -9223372036854775808")
-println(d4.get("n3").as_int().to_string())
+println(d4.get("n3").as_int64().to_string())
 const (R.ok, d5) = yaml.decode("n4: 0x1f")
-println(d5.get("n4").as_int().to_string())
+println(d5.get("n4").as_int64().to_string())
 const (R.ok, d6) = yaml.decode("n5: 0o17")
-println(d6.get("n5").as_int().to_string())
+println(d6.get("n5").as_int64().to_string())
 const (R.ok, d7) = yaml.decode("f1: 0.5")
 println(d7.get("f1").encode())
 const (R.ok, d8) = yaml.decode("f2: -2.5e2")
@@ -42,7 +42,7 @@ println(d13.get("d").as_string())
 // ---- duplicate keys: entries keep both, `get` takes the last ----
 const (R.ok, dup) = yaml.decode("k: 1\nk: 2\nk: 3\n")
 if dup.is(yaml.YamlObject) {
-  println(dup.get("k").as_int().to_string())
+  println(dup.get("k").as_int64().to_string())
   println(dup.entries().length().to_string())
 }
 
@@ -55,7 +55,7 @@ if back.is(yaml.YamlObject) {
   const srv = back.get("srv")
   if srv.is(yaml.YamlObject) {
     println(srv.get("hosts").encode())
-    println(srv.get("port").as_int().to_string())
+    println(srv.get("port").as_int64().to_string())
   }
 }
 

@@ -40,15 +40,15 @@ if n1.is(toml.TomlTable) {
   const va = n1.get("v")
   if va.is(toml.TomlArray) {
     const vn = va.items()
-    println(vn[0].as_int())
-    println(vn[1].as_int())
-    println(vn[2].as_int())
-    println(vn[3].as_int())
-    println(vn[4].as_int())
-    println(vn[5].as_int())
-    println(vn[6].as_int())
-    println(vn[7].as_int())
-    println(vn[8].as_int())
+    println(vn[0].as_int64())
+    println(vn[1].as_int64())
+    println(vn[2].as_int64())
+    println(vn[3].as_int64())
+    println(vn[4].as_int64())
+    println(vn[5].as_int64())
+    println(vn[6].as_int64())
+    println(vn[7].as_int64())
+    println(vn[8].as_int64())
   }
 }
 
@@ -85,23 +85,23 @@ const ka = dt2.get("a")
 if ka.is(toml.TomlArray) {
   const va = ka.items()
   println(va[0].as_datetime().to_text())
-  println(va[1].as_int())
+  println(va[1].as_int64())
 }
 const kb = dt2.get("b")
 if kb.is(toml.TomlArray) {
   const vb = kb.items()
   println(vb[0].as_datetime().to_text())
-  println(vb[1].as_int())
+  println(vb[1].as_int64())
 }
 
 // ---- keys ----
 const (R.ok, k1) = toml.decode("1979 = \"year\"\n\"key one\" = 1\n'key two' = 2\n\"\" = 3\na.\"b.c\" = 4\n\tindented = 5\n")
 println(k1.get("1979").as_string())
-println(k1.get("key one").as_int())
-println(k1.get("key two").as_int())
-println(k1.get("").as_int())
-println(k1.get("a").get("b.c").as_int())
-println(k1.get("indented").as_int())
+println(k1.get("key one").as_int64())
+println(k1.get("key two").as_int64())
+println(k1.get("").as_int64())
+println(k1.get("a").get("b.c").as_int64())
+println(k1.get("indented").as_int64())
 
 // bare and quoted spellings are one key — the second defines twice
 case toml.decode("k = 1\n\"k\" = 2") {
@@ -111,24 +111,24 @@ case toml.decode("k = 1\n\"k\" = 2") {
 
 // ---- 1.1 inline tables and arrays ----
 const (R.ok, v11) = toml.decode("t = {\n  a = 1, # one\n  b = { c = 2, }, # inner\n}\narr = [\n  { x = 1 },\n  { x = 2 }, # done\n]\n")
-println(v11.get("t").get("a").as_int())
-println(v11.get("t").get("b").get("c").as_int())
+println(v11.get("t").get("a").as_int64())
+println(v11.get("t").get("b").get("c").as_int64())
 const arr = v11.get("arr")
 if arr.is(toml.TomlArray) {
-  println(arr.items()[1].get("x").as_int())
+  println(arr.items()[1].get("x").as_int64())
 }
 
 // a dotted key inside an inline table
 const (R.ok, v12) = toml.decode("t = { a.b.c = 1, a.d = 2 }\n")
-println(v12.get("t").get("a").get("b").get("c").as_int())
-println(v12.get("t").get("a").get("d").as_int())
+println(v12.get("t").get("a").get("b").get("c").as_int64())
+println(v12.get("t").get("a").get("d").as_int64())
 
 // ---- redefinition rules ----
 // an implicit supertable declares afterwards
 const (R.ok, r1) = toml.decode("[a.b.c]\nv = 1\n[a]\nw = 2\n[a.d]\nx = 3\n")
-println(r1.get("a").get("w").as_int())
-println(r1.get("a").get("b").get("c").get("v").as_int())
-println(r1.get("a").get("d").get("x").as_int())
+println(r1.get("a").get("w").as_int64())
+println(r1.get("a").get("b").get("c").get("v").as_int64())
+println(r1.get("a").get("d").get("x").as_int64())
 
 // arrays of tables: sub-arrays attach to the latest element, and a
 // deeper header descends into it
@@ -140,7 +140,7 @@ if us.is(toml.TomlArray) {
   if s0.is(toml.TomlArray) {
     println(s0.items()[0].get("k").as_string())
   }
-  println(items[1].get("n").as_int())
+  println(items[1].get("n").as_int64())
   println(items[1].get("sub").get("k").as_string())
 }
 

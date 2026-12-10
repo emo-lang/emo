@@ -33,8 +33,8 @@ interface Yaml {
   def is_null?() Bool
   def encode() String
   def as_bool() Bool
-  def as_int() Int64
-  def as_float() Float64
+  def as_int64() Int64
+  def as_float64() Float64
   def as_string() String
   def get(key String) Yaml
 }
@@ -56,11 +56,11 @@ class YamlNull {
     :raise "yaml: expected true or false, got null"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "yaml: expected an integer, got null"
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "yaml: expected a number, got null"
   }
 
@@ -105,11 +105,11 @@ class YamlBool {
     return self.value
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "yaml: expected an integer, got true or false"
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "yaml: expected a number, got true or false"
   }
 
@@ -151,11 +151,11 @@ class YamlInt {
     :raise "yaml: expected true or false, got an integer"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     return self.value
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "yaml: expected a number, got an integer"
   }
 
@@ -197,11 +197,11 @@ class YamlFloat {
     :raise "yaml: expected true or false, got a number"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "yaml: expected an integer, got a number"
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     return self.value
   }
 
@@ -243,11 +243,11 @@ class YamlString {
     :raise "yaml: expected true or false, got a string"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "yaml: expected an integer, got a string"
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "yaml: expected a number, got a string"
   }
 
@@ -292,11 +292,11 @@ class YamlArray {
     :raise "yaml: expected true or false, got an array"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "yaml: expected an integer, got an array"
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "yaml: expected a number, got an array"
   }
 
@@ -341,11 +341,11 @@ class YamlObject {
     :raise "yaml: expected true or false, got an object"
   }
 
-  def as_int() Int64 {
+  def as_int64() Int64 {
     :raise "yaml: expected an integer, got an object"
   }
 
-  def as_float() Float64 {
+  def as_float64() Float64 {
     :raise "yaml: expected a number, got an object"
   }
 
@@ -1988,10 +1988,10 @@ def emit(v Yaml, indent Int64) String {
     return v.as_bool().to_string()
   }
   if v.is(YamlInt) {
-    return v.as_int().to_string()
+    return v.as_int64().to_string()
   }
   if v.is(YamlFloat) {
-    return float.to_text(v.as_float())
+    return float.to_text(v.as_float64())
   }
   if v.is(YamlString) {
     return emit_text(v.as_string())
@@ -2065,10 +2065,10 @@ def emit_key(k Yaml) String {
     return emit_text(k.as_string())
   }
   if k.is(YamlInt) {
-    return k.as_int().to_string()
+    return k.as_int64().to_string()
   }
   if k.is(YamlFloat) {
-    return float.to_text(k.as_float())
+    return float.to_text(k.as_float64())
   }
   if k.is(YamlBool) {
     return k.as_bool().to_string()
