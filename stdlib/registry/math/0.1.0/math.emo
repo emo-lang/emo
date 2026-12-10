@@ -23,8 +23,9 @@
 //
 // The functions have domains, and an out-of-domain argument is a
 // contract violation, not a value: `log` of a non-positive number, the
-// poles of `tgamma` and `lgamma` — the non-positive integers — and the
-// overflow of `exp`, `exp2`, `sinh`, `cosh`, `hypot`, and `tgamma`
+// poles of `tgamma` and `lgamma` — the non-positive integers — a
+// negative base's fractional exponent in `pow`, and the overflow of
+// `exp`, `exp2`, `sinh`, `cosh`, `hypot`, and `tgamma`
 // raise `Exception`. The beam target's Erlang floats
 // cannot represent NaN or infinity at all, so returning one is not an
 // option; the caller filters its data.
@@ -196,9 +197,11 @@ def log2(x Float64) Float64 {
 
 // ---- pow ----
 
-// b^e through exp/log for a positive base. A zero base answers its
-// limit; a negative base is out of this package's domain (Emo has no
-// complex result).
+// b^e through exp/log. A zero base answers its limit — 0, 1, and the
+// negative exponent's raise. A negative base answers where the real
+// line does: an integer-valued exponent is the magnitude's power, with
+// the sign an odd exponent carries; a fractional exponent has no real
+// answer and raises, the domain rule.
 def pow(base Float64, exponent Float64) Float64 {
   if base == 0.0 {
     if exponent > 0.0 {
@@ -210,7 +213,19 @@ def pow(base Float64, exponent Float64) Float64 {
     raise Exception.new(message: "math: pow of zero to a negative exponent")
   }
   if base < 0.0 {
-    raise Exception.new(message: "math: pow of a negative base")
+    if exponent != exponent.trunc() {
+      raise Exception.new(message: "math: pow of a negative base to a fractional exponent")
+    }
+    const magnitude = exp(exponent * log(0.0 - base))
+    // The exponent is integral, so its parity is exact in floats: half
+    // of an even integer is an integer, and the half-step of an odd one
+    // is representable beside it — the grid at e/2 is twice as fine as
+    // the grid at e, so no tie rounds the answer away. Every float 2^53
+    // and beyond is itself even; no Int64 cast stands between.
+    if exponent / 2.0 == (exponent / 2.0).trunc() {
+      return magnitude
+    }
+    return 0.0 - magnitude
   }
   return exp(exponent * log(base))
 }
