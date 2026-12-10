@@ -52,10 +52,10 @@ through.
 
 `view` registers the nineteen messages in the keypad's order and builds
 the display above five rows of keys. Every key asks for an equal share of
-its row and carries no size. `view` lays the calculator out for a
-terminal, in cells; `view_at` takes the gap between keys and the margin
-around them in the platform's own unit, which is why an entry — and only
-an entry — calls it.
+its row and carries no size. `view` lays the calculator out at one unit
+of its own; `view_at` takes the gap between keys and the margin around
+them in the platform's own unit, which is why an entry — and only an
+entry — calls it.
 
 ## The keypad
 
@@ -138,19 +138,16 @@ error and `beam` raises on a float that overflows.
 | Entry | Backend |
 |---|---|
 | `apps/calculator/debug` | `ui.debug` |
-| `apps/calculator/ssr` | `ui_ssr` |
-| `apps/calculator/tui` | `ui_tui` |
 | `apps/calculator/fb` | `ui_fb` |
 | `apps/calculator/macos` | `ui_macos` |
 | `apps/calculator/gtk` | `ui_gtk` |
 | `apps/calculator/browser` | `ui_browser` |
 
-All seven are gated by `apps/calculator/check.sh`, which
+All are gated by `apps/calculator/check.sh`, which
 `projects/emo-ui/check.sh` runs with the backends' own gates. It stages
 every package the entries reach into a content-named registry and pins
 one `expected.txt` — the headless entry's trace, the display after every
 frame of the hosted session — on every entry: whole where a frame is a
-line, its first lines where a frame is a screen or a document. The
-headless and server-rendered entries are byte-identical on all five
-hosted targets, the terminal entry on the four that can write stdout and
-the framebuffer entry on four, with its `beam` leg on the page session.
+line, its first lines where a frame is a screen. The headless entry is
+byte-identical on all five hosted targets, and the framebuffer entry on
+four, with its `beam` leg on the page session.

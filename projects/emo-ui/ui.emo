@@ -1523,6 +1523,70 @@ def key_shift_tab() Int64 {
   return 1017
 }
 
+// The rest of the extended keyboard: the page keys a scrolled list
+// reads, Insert, and the function keys. Numbers above 255 like the
+// rest, in one run after Shift-Tab, so a backend that decodes them
+// hands over numbers no byte and no printable key can be.
+def key_page_up() Int64 {
+  return 1018
+}
+
+def key_page_down() Int64 {
+  return 1019
+}
+
+def key_insert() Int64 {
+  return 1020
+}
+
+def key_f1() Int64 {
+  return 1021
+}
+
+def key_f2() Int64 {
+  return 1022
+}
+
+def key_f3() Int64 {
+  return 1023
+}
+
+def key_f4() Int64 {
+  return 1024
+}
+
+def key_f5() Int64 {
+  return 1025
+}
+
+def key_f6() Int64 {
+  return 1026
+}
+
+def key_f7() Int64 {
+  return 1027
+}
+
+def key_f8() Int64 {
+  return 1028
+}
+
+def key_f9() Int64 {
+  return 1029
+}
+
+def key_f10() Int64 {
+  return 1030
+}
+
+def key_f11() Int64 {
+  return 1031
+}
+
+def key_f12() Int64 {
+  return 1032
+}
+
 // ---- The focus order (step 98) ----
 //
 // Focus is application state, so the order is the application's list.
@@ -2083,8 +2147,7 @@ class App {
   // tag builds one through its factory — the message becomes the next
   // model, the model becomes the next tree, and the backend gets both
   // trees. `patch` is handed the tree the backend last saw — what a
-  // retained backend diffs against, and what a full-rebuild one (a
-  // terminal repaint, a one-shot HTML render) ignores.
+  // retained backend diffs against, and what a full-rebuild one ignores.
   //
   // The view and the update sit in `Box`es rather than in plain fields
   // because `self.view(...)` reads as a method call wherever a class has
@@ -2230,7 +2293,7 @@ def run_subs_raw(view Block, update Block, subs Block, model Block,
 // `ui_*` contract the native spikes proved is an implementation detail
 // behind it (docs/emo-ui.md, Layer 6). `mount` hands the backend the
 // first tree and the sink it delivers events into; `patch` is the growth
-// edge — a full rebuild is right for the terminal and SSR backends, a
+// edge — a full rebuild is right for a backend that keeps nothing, a
 // retained patch for the native and DOM ones.
 interface Backend {
   def mount(root Node, events Events, pointer Pointer) Void

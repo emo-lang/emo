@@ -21,6 +21,154 @@
 // Raw mode restores the terminal automatically at process exit; call
 // restore() earlier when the program knows it is done.
 
+// The events read_event and poll_event answer. A key event carries the
+// same (Key, code) pair read_key does; the mouse events carry a button,
+// a cell the event landed on, and the modifier bits — shift 1, ctrl 2,
+// alt 4, meta 8, the vocabulary `emo/ui`'s pointer events share. The
+// mouse decodes the SGR encoding (`ESC [ < b ; x ; y M/m`), what a
+// terminal answers when the program turns mouse tracking on; the
+// coordinates arrive 1-based and are answered 0-based. `tick` is what
+// poll_event answers when its wait ran out with nothing to read.
+enum EventKind {
+  key,
+  mouse_down,
+  mouse_up,
+  mouse_move,
+  wheel_up,
+  wheel_down,
+  tick
+}
+
+// One decoded input event. A key event's `key` and `code` are
+// read_key's pair and the mouse fields are 0; a mouse event's `button`
+// is 0 left, 1 middle, 2 right (0 for a wheel or a bare motion), `x`
+// and `y` the 0-based cell, `mods` the modifier bits. A tick carries
+// nothing.
+class Event {
+  def init(kind EventKind, key Key, code Int64, button Int64, x Int64,
+           y Int64, mods Int64) {
+    self.kind = kind
+    self.key = key
+    self.code = code
+    self.button = button
+    self.x = x
+    self.y = y
+    self.mods = mods
+  }
+
+  def kind() EventKind {
+    return self.kind
+  }
+
+  def key() Key {
+    return self.key
+  }
+
+  def code() Int64 {
+    return self.code
+  }
+
+  def button() Int64 {
+    return self.button
+  }
+
+  def x() Int64 {
+    return self.x
+  }
+
+  def y() Int64 {
+    return self.y
+  }
+
+  def mods() Int64 {
+    return self.mods
+  }
+}
+
+// Blocks for the next input event — a key or a mouse report — and
+// answers it decoded, (R.error, reason) when the read fails or the
+// input ends: an end of input is a caller's stop, the same way
+// read_line's "" is. Mouse reports arrive only while the program has
+// turned tracking on.
+def read_event() (R, Event) {
+  const rc = internal.ffi.read_event()
+  if rc == 2 {
+    return (R.error, "term: read_event: end of input")
+  }
+  if rc < 0 {
+    return (R.error, internal.ffi.error())
+  }
+  return (R.ok, event_of())
+}
+
+// Waits at most `ms` for the next input event and answers it decoded;
+// a wait that runs out with nothing to read answers an event whose
+// kind is tick, and an input that has ended answers
+// (R.error, reason) — a poll that keeps spinning on a dead input is
+// the caller's mistake, and the error says so.
+def poll_event(ms Int64) (R, Event) {
+  const rc = internal.ffi.poll_event(ms)
+  if rc == 2 {
+    return (R.error, "term: poll_event: end of input")
+  }
+  if rc < 0 {
+    return (R.error, internal.ffi.error())
+  }
+  return (R.ok, event_of())
+}
+
+// The decoded event the shim is holding: the kind's number is the
+// EventKind's own order, and a key event carries the same (Key, code)
+// pair read_key packs.
+def event_of() Event {
+  const kind = internal.ffi.event_kind()
+  if kind == 0 {
+    return Event.new(kind: EventKind.key, key: key_of(internal.ffi.event_key()),
+      code: internal.ffi.event_code(), button: 0, x: 0, y: 0, mods: 0)
+  }
+  if kind == 1 {
+    return Event.new(kind: EventKind.mouse_down, key: Key.eof, code: 0,
+      button: internal.ffi.event_button(), x: internal.ffi.event_x(),
+      y: internal.ffi.event_y(), mods: internal.ffi.event_mods())
+  }
+  if kind == 2 {
+    return Event.new(kind: EventKind.mouse_up, key: Key.eof, code: 0,
+      button: internal.ffi.event_button(), x: internal.ffi.event_x(),
+      y: internal.ffi.event_y(), mods: internal.ffi.event_mods())
+  }
+  if kind == 3 {
+    return Event.new(kind: EventKind.mouse_move, key: Key.eof, code: 0,
+      button: internal.ffi.event_button(), x: internal.ffi.event_x(),
+      y: internal.ffi.event_y(), mods: internal.ffi.event_mods())
+  }
+  if kind == 4 {
+    return Event.new(kind: EventKind.wheel_up, key: Key.eof, code: 0,
+      button: 0, x: internal.ffi.event_x(), y: internal.ffi.event_y(),
+      mods: internal.ffi.event_mods())
+  }
+  if kind == 5 {
+    return Event.new(kind: EventKind.wheel_down, key: Key.eof, code: 0,
+      button: 0, x: internal.ffi.event_x(), y: internal.ffi.event_y(),
+      mods: internal.ffi.event_mods())
+  }
+  return Event.new(kind: EventKind.tick, key: Key.eof, code: 0, button: 0,
+    x: 0, y: 0, mods: 0)
+}
+
+// The monotonic clock in milliseconds — the clock a program's own
+// deadlines are measured against, and the one an input loop's poll
+// waits are computed from. Never goes back.
+def now_ms() Int64 {
+  return internal.ffi.now_ms()
+}
+
+// A Unicode scalar value as its own one-character String — the UTF-8
+// a terminal's typing arrives in, answered as the String a field's
+// delivery carries. Codes beyond the scalar range answer "".
+def code_str(code Int64) String {
+  return internal.ffi.code_str(code)
+}
+
 // A decoded key. The tuple read_key returns carries one of these and
 // a code whose meaning depends on the member:
 //

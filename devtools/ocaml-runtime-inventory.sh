@@ -23,9 +23,9 @@ mkdir -p "$scratch"
 for d in "$repo"/examples/*/; do
   [ -f "${d}expected.txt" ] || continue
   # An example whose package depends on a project package (a scoped
-  # dependency like `emo/ui`, carried by `examples/tui_menu/`) needs that
-  # project's own registry; this tool measures the standard library
-  # corpus, where an unscoped dep is what resolves.
+  # dependency like `emo/ui`) needs that project's own registry; this
+  # tool measures the standard library corpus, where an unscoped dep is
+  # what resolves.
   if grep -q '^[[:space:]]*"[a-z_][a-z_]*/' "${d}package.emo" 2>/dev/null; then
     continue
   fi

@@ -33,7 +33,7 @@ net.udp_bind(host, port)                            // (R, UdpSocket)
 ```
 
 - `net.resolve(host)` 把名字正向解析为 IP 地址字符串数组;DNS 一无所获时以错误元组回答(``cannot resolve host `...` ``)。数字地址解析为其自身。
-- `net.env(name)` 回答进程环境中该名字的值;环境没有携带这个名字时是错误元组(`net: env NAME: is not set`)。`http` 包通过这扇门读取代理设置。
+- `net.env(name)` 回答进程环境中该名字的值;环境没有携带这个名字时是错误元组(`net: env NAME: is not set`)。
 - `net.connect(host, port, timeout)` 解析并连接，以 `(R.ok, conn)` 回答 `TcpConn`。`timeout` 以秒计并约束整个连接过程;`0.0` 表示无限等待。候选地址是竞速的——第一个立即开始，此后每 250ms 再启动一个，并在地址族之间交替(RFC 8305 的 happy eyeballs)——所以一条死掉的 IPv6 路径只花四分之一秒，而不是内核的 SYN 超时。连接被拒是错误元组(`connection refused to host:port`)。
 - `net.listen(host, port)` 绑定并监听，回答 `TcpListener`。端口 `0` 让内核分配空闲端口，用 `listener.port()` 读回。
 - `net.connect_unix(path, timeout)` 与 `net.listen_unix(path)` 是 Unix 域的一对;Unix listener 没有端口。

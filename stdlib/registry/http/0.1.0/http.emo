@@ -46,17 +46,12 @@ def request_value(method String, path String, headers Array[(String, String)], b
 // The general form: every verb and every knob, all explicit. The
 // timeout is one budget for the whole exchange — the connect, the
 // request write, and the response read all draw from it. `request`
-// takes the proxy from the environment (`https_proxy` / `http_proxy` /
-// `all_proxy`, with `no_proxy` honored); `request_via` states one
-// explicitly, and "" means a direct connection. The network's
-// data-driven failures ride back as (R.error, reason); an unsupported
-// url scheme is the caller's data failing the same way.
+// connects direct; a proxy exists only through `with_proxy`, the
+// Client bound to one. The network's data-driven failures ride back
+// as (R.error, reason); an unsupported url scheme is the caller's
+// data failing the same way.
 def request(method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse) {
-  return request_core(auto_proxy_for(url), method, url, headers, body, timeout, net.tls_client_options())
-}
-
-def request_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse) {
-  return request_core(proxy, method, url, headers, body, timeout, net.tls_client_options())
+  return request_core("", method, url, headers, body, timeout, net.tls_client_options())
 }
 
 def get(url String) (R, HttpResponse) {
@@ -68,11 +63,7 @@ def get(url String) (R, HttpResponse) {
 // server-name override `net.tls_connect_with` takes. A plain `http`
 // url has no TLS leg, so the policy applies only to `https`.
 def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse) {
-  return request_core(auto_proxy_for(url), method, url, headers, body, timeout, tls_options)
-}
-
-def request_with_via(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse) {
-  return request_core(proxy, method, url, headers, body, timeout, tls_options)
+  return request_core("", method, url, headers, body, timeout, tls_options)
 }
 
 def post(url String, body String) (R, HttpResponse) {
@@ -89,9 +80,8 @@ def delete(url String) (R, HttpResponse) {
 
 // A client carrying what its maker stated once, `with_proxy` or
 // `with_timeout`. A bound client sends every request through the proxy
-// `with_proxy` stated, on `request_via`'s route; an unbound one takes
-// `request`'s route, the proxy from the environment. The calls are the
-// package's own six, minus the leading proxy argument.
+// `with_proxy` stated; an unbound one takes `request`'s route, direct.
+// The calls are the package's own six.
 class Client {
   def init(proxy String, timeout Float64, bound Bool) {
     self.proxy = proxy
@@ -148,10 +138,9 @@ def with_timeout(seconds Float64) Client {
 
 // The client's request: `request_core` on the route its maker stated.
 // A bound client goes through its proxy, behind the one refusal the
-// bound form adds — "" is a direct connection to `request_via`, but
-// `with_proxy` stated a proxy, and a client that quietly went direct
-// would send the request where the caller never pointed it. An unbound
-// client takes the proxy from the environment, as `request` does.
+// bound form adds — `with_proxy` stated a proxy, and an empty one
+// would send the request where the caller never pointed it. An
+// unbound client is direct, as `request` is.
 def client_request(client Client, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse) {
   if client.bound {
     if client.proxy.trim() == "" {
@@ -159,7 +148,7 @@ def client_request(client Client, method String, url String, headers Array[(Stri
     }
     return request_core(client.proxy, method, url, headers, body, timeout, tls_options)
   }
-  return request_core(auto_proxy_for(url), method, url, headers, body, timeout, tls_options)
+  return request_core("", method, url, headers, body, timeout, tls_options)
 }
 
 def request_core(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse) {
@@ -277,114 +266,6 @@ def proxy_tunnel(conn TcpConn, host String, port Int64, budget Int64) (R, Int64)
       }
     }
   }
-}
-
-// The proxy settings curl honors: the scheme's variable first, then
-// all_proxy, with no_proxy bypassing both. An explicit proxy passed to
-// `request_via` skips this lookup.
-def auto_proxy_for(url String) String {
-  case parse_url(url) {
-    (R.error, _) then { return "" }
-    (R.ok, parts) then {
-      case parts {
-        ("http", host, port, _) then { return auto_proxy("http", host, port) }
-        ("https", host, port, _) then { return auto_proxy("https", host, port) }
-        _ then { return "" }
-      }
-    }
-  }
-}
-
-def auto_proxy(scheme String, host String, port Int64) String {
-  if no_proxy_matches(host, port) {
-    return ""
-  }
-  if scheme == "https" {
-    return env_proxy("https_proxy", "HTTPS_PROXY")
-  }
-  return env_proxy("http_proxy", "HTTP_PROXY")
-}
-
-def env_proxy(name String, uppercase String) String {
-  const value = env_value(name)
-  if value != "" {
-    return value
-  }
-  const upper = env_value(uppercase)
-  if upper != "" {
-    return upper
-  }
-  const all = env_value("all_proxy")
-  if all != "" {
-    return all
-  }
-  return env_value("ALL_PROXY")
-}
-
-def env_value(name String) String {
-  case net.env(name) {
-    (R.ok, value) then { return value.trim() }
-    (R.error, _) then { return "" }
-  }
-}
-
-def no_proxy_matches(host String, port Int64) Bool {
-  const list = env_value("no_proxy")
-  if list != "" {
-    return no_proxy_entry(list.split(","), host.lower(), port, 0)
-  }
-  return no_proxy_entry(env_value("NO_PROXY").split(","), host.lower(), port, 0)
-}
-
-def no_proxy_entry(entries Array[String], host String, port Int64, i Int64) Bool {
-  if i >= entries.length() {
-    return false
-  }
-  const entry = entries[i].trim().lower()
-  if entry == "*" {
-    return true
-  }
-  if entry == "" {
-    return no_proxy_entry(entries, host, port, i + 1)
-  }
-  const colon = entry.index_of(":")
-  if colon >= 0 {
-    const ehost = entry.substring(0, colon)
-    const eport = entry.substring(colon + 1, entry.length() - colon - 1)
-    if no_proxy_host_matches(host, ehost) && eport == port.to_string() {
-      return true
-    }
-    return no_proxy_entry(entries, host, port, i + 1)
-  }
-  if no_proxy_host_matches(host, entry) {
-    return true
-  }
-  return no_proxy_entry(entries, host, port, i + 1)
-}
-
-def no_proxy_host_matches(host String, entry String) Bool {
-  if entry == "" {
-    return false
-  }
-  const bare = strip_leading_dot(entry)
-  if host == bare {
-    return true
-  }
-  return has_suffix(host, "." + bare)
-}
-
-def strip_leading_dot(entry String) String {
-  if entry.starts_with(".") {
-    return entry.substring(1, entry.length() - 1)
-  }
-  return entry
-}
-
-def has_suffix(text String, suffix String) Bool {
-  if suffix.length() > text.length() {
-    return false
-  }
-  return text.substring(text.length() - suffix.length(), suffix.length()) == suffix
 }
 
 // Proxy urls are http://host:port (the bare host:port form works too);

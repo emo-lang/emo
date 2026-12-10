@@ -7,9 +7,9 @@
 //
 // The bundle is a plain script — no imports, no `process` — so importing
 // it is running the program. A button carries its tag as the `name`/
-// `value` pair the backend sets (the same markup contract `ui_ssr`
-// emits), which is how the script finds the element an event belongs to.
-// Everything the program prints comes from the loop's `update`; this
+// `value` pair the backend sets, which is how the script finds the
+// element an event belongs to. Everything the program prints comes from
+// the loop's `update`; this
 // harness prints nothing on success. A bundle with no script steps its
 // own frames (`../retained/`) and is run for what it prints.
 //
@@ -168,8 +168,7 @@ function findTagged(node, tag) {
   return null;
 }
 
-// An editable field carries its tag as the `name` `emo-<tag>`, the same
-// markup contract `ui_ssr` emits.
+// An editable field carries its tag as the `name` `emo-<tag>`.
 function findInput(node, name) {
   if (node.tagName === "input" && node.name === name) {
     return node;

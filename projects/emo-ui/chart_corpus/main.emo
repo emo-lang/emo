@@ -1,15 +1,13 @@
 import "emo/ui"
-import "emo/ui_ssr"
 
 // The chart corpus (step 96): one candlestick scene, the shape the
-// milestone is measured against, rendered through the two pure painters
-// — the debug form and server-rendered SVG — and pinned byte for byte on
-// every hosted target.
+// milestone is measured against, rendered through the debug form and
+// pinned byte for byte on every hosted target.
 //
 // The data-to-pixel mapping stays in the application, as the canvas
 // contract says: `scene_of` computes every coordinate, and the canvas
 // receives pixels. The same scene value is what the native, framebuffer
-// and browser backends paint; this entry picks the two whose output is
+// and browser backends paint; this entry pins the one whose output is
 // text a golden can compare.
 
 class Candle {
@@ -121,8 +119,6 @@ def main() {
   const root = chart()
   println("--- debug")
   println(ui.debug.render(root))
-  println("--- svg")
-  println(ui_ssr.fragment(root))
 }
 
 main()

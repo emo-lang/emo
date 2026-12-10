@@ -5,6 +5,5 @@ package {
 
   deps {
     "emo/ui" = "0.1.0"
-    "emo/ui_ssr" = "0.1.0"
   }
 }

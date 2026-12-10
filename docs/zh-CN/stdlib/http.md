@@ -21,8 +21,6 @@ http.put(url, body)                          // PUT,带 body
 http.delete(url)                             // DELETE,无 body
 http.request(method, url, headers, body, timeout)
 http.request_with(method, url, headers, body, timeout, tls_options)
-http.request_via(proxy, method, url, headers, body, timeout)
-http.request_with_via(proxy, method, url, headers, body, timeout, tls_options)
 http.with_proxy(proxy)                       // 绑定了一个代理的 Client
 http.with_timeout(seconds)                   // 短调用按一份预算运行的 Client
 ```
@@ -35,7 +33,7 @@ def request(method String, url String, headers Array[(String, String)], body Str
 
 - `headers` 是 `(name, value)` 元组的数组，追加在内置的 `Host`、`Content-Length`、`Connection: close` 几行之后。
 - `timeout` 是整个请求的一份预算——连接、代理隧道、请求写入与响应读取都从中扣除。`0.0`(动词助手用的值)表示无限等待。
-- `request` 从环境取代理：`https://` URL 用 `https_proxy`，`http://` 用 `http_proxy`，都没有时退回 `all_proxy`(每个变量都认大小写两种)，`no_proxy` 支持 `*`、域名后缀与 `host:port` 条目。代理 url 形如 `http://host:port`(裸 `host:port` 也可);`https://` URL 经它开 `CONNECT` 隧道。`request_via` 显式指定代理并跳过环境查找;`""` 表示强制直连。
+- `request` 永远直连：环境里的代理变量(`http_proxy` 一族)不被读取，除非调用者显式指定代理，请求就去 url 指向的地方。代理 url 形如 `http://host:port`(裸 `host:port` 也可);`https://` URL 经它开 `CONNECT` 隧道。代理只有一种用法:`http.with_proxy` 建立的 `Client`。
 - URL 必须带显式的 `http://` 或 `https://` scheme，其他一律以错误元组返回——`net` 包上报的每种传输失败同理：匹配这个元组，别假设响应已到手。`https://` 走 `net.tls_connect`——TLS 且按 `net` 包的默认开启证书校验。默认端口 80 与 443;`host:port` 可覆盖。
 
 成功时以 `(R.ok, resp)` 回答一个 `HttpResponse`：
@@ -47,7 +45,7 @@ class HttpResponse {
 }
 ```
 
-`http.request_with` 就是 `http.request` 加上逐连接 TLS 策略：`tls_options` 是 `net.tls_client_options()` 给出的 `net.TlsClientOptions`(`with_ca_file`、`with_client_certificate`、`with_server_name`、`without_verification`)，`https://` URL 经 `net.tls_connect_with` 连接。普通 `http://` URL 没有 TLS 环节，所以策略只作用于 `https`。`http.request_with_via` 是同一对 API 加上显式代理。
+`http.request_with` 就是 `http.request` 加上逐连接 TLS 策略：`tls_options` 是 `net.tls_client_options()` 给出的 `net.TlsClientOptions`(`with_ca_file`、`with_client_certificate`、`with_server_name`、`without_verification`)，`https://` URL 经 `net.tls_connect_with` 连接。普通 `http://` URL 没有 TLS 环节，所以策略只作用于 `https`。
 
 ```emo
 import "http"
@@ -68,7 +66,7 @@ case http.get("http://127.0.0.1:8901/hello.txt") {
 
 ## 一个代理发多个请求:`http.with_proxy`
 
-`request_via` 每次调用都要写一遍代理。`http.with_proxy` 只写一次，回答一个 `Client`，它的每个请求都走这个代理：
+直连之外唯一的代理门是 `http.with_proxy`：它只写一次代理，回答一个 `Client`，它的每个请求都走这个代理：
 
 ```emo
 import "http"
@@ -86,7 +84,7 @@ case client.post("https://example.com/submit", "hello") {
 }
 ```
 
-调用可以直接串下去，一次性的请求不必先命名客户端:`http.with_proxy("http://localhost:7892").get(url)`。`with_proxy` 建立的客户端绑定在它的代理上:它的调用就是包里那六个请求函数去掉开头的 proxy 参数，每个都走 `request_via` 的路线——不查环境变量：
+调用可以直接串下去，一次性的请求不必先命名客户端:`http.with_proxy("http://localhost:7892").get(url)`。`with_proxy` 建立的客户端绑定在它的代理上:它的调用就是包里那六个请求函数，每个都走它的代理——不查环境变量：
 
 ```emo
 class Client {
@@ -101,11 +99,11 @@ class Client {
 }
 ```
 
-代理 url 遵循上面的规则——`http://host:port`，`https://` URL 经 `CONNECT` 隧道——`request_via` 会拒绝的代理 url，这里每次请求都以错误元组返回同一条原因。`""` 是唯一的区别:`request_via("")` 是直连，而 `with_proxy` 建立的客户端已经声明了代理，所以空字符串是错误元组(`http: a client from with_proxy needs a proxy url`)，而不是把请求发到调用者从未指向的地方。
+代理 url 遵循上面的规则——`http://host:port`，`https://` URL 经 `CONNECT` 隧道——被拒绝的代理 url 在这里每次请求都以错误元组返回同一条原因。空字符串同样是错误元组(`http: a client from with_proxy needs a proxy url`):`with_proxy` 建立的客户端已经声明了代理，悄悄退回直连会把请求发到调用者从未指向的地方。
 
 ## 一个超时发多个请求:`http.with_timeout`
 
-动词助手和客户端的四个短调用自己都不带超时参数;`with_timeout` 替它们把超时写一次，单位是秒、类型是 `Float64`——与 `net` 的超时和 `time` 的定时家族一致。`http.with_timeout` 回答一个客户端，它就是按这份预算运行的动词助手:它的 `get`、`post`、`put`、`delete` 在预算用尽时放弃，它的每个请求都走 `request` 的路线——代理取自环境变量：
+动词助手和客户端的四个短调用自己都不带超时参数;`with_timeout` 替它们把超时写一次，单位是秒、类型是 `Float64`——与 `net` 的超时和 `time` 的定时家族一致。`http.with_timeout` 回答一个客户端，它就是按这份预算运行的动词助手:它的 `get`、`post`、`put`、`delete` 在预算用尽时放弃，它的每个请求都走 `request` 的路线——直连，从不取环境变量里的代理：
 
 ```emo
 import "http"

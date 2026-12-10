@@ -1,10 +1,9 @@
 import "emo/ui"
-import "emo/ui_ssr"
 
 // The text corpus (step 105): a fixed-width card holding a wrapped
-// paragraph and an ellipsized caption, printed through the debug form and
-// the SVG page, so the wrap mode's two byte-stable legs are pinned on the
-// interpreter and all five compiled targets.
+// paragraph and an ellipsized caption, printed through the debug form, so
+// the wrap mode's bytes are pinned on the interpreter and all five
+// compiled targets.
 //
 //   emo run main.emo   -> the lines below
 
@@ -17,7 +16,6 @@ def card() ui.Node {
 
 def main() {
   println(ui.debug.render(card()))
-  println(ui_ssr.page("text", card()))
 }
 
 main()

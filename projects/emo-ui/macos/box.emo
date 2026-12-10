@@ -2,11 +2,10 @@
 //
 // AppKit has a layout engine, but a tree that is rebuilt on every event
 // is not what Auto Layout is for: the backend places every leaf at an
-// absolute frame, exactly as the terminal backend repaints its grid. So
-// the measurement is the same arithmetic as `ui_tui`'s, in points instead
-// of cells — `padding`, `gap`, `align`, `grow`, `width` and `height` mean
-// what the core says they mean — and this module stays pure, so a test
-// reads it without a window server (docs/emo-ui.md, Layer 3).
+// absolute frame. The measurement is the core's arithmetic in points —
+// `padding`, `gap`, `align`, `grow`, `width` and `height` mean what the
+// core says they mean — and this module stays pure, so a test reads it
+// without a window server (docs/emo-ui.md, Layer 3).
 //
 // The walk follows a diff, never a bare tree, so every frame it emits
 // stands beside the slot its leaf fills: the backend keeps the widget a
@@ -297,7 +296,7 @@ def measure_row(n ui.Node, s ui.Style, fw Float64, fh Float64) Extent {
 
 // Lay one slot into `(x, y, w, h)` from the window's top-left and append
 // its leaf's frame to `out`. The builder is threaded back as the return
-// value, the same shape the terminal backend uses.
+// value.
 def float_shift_f(s ui.Style, x Float64, y Float64) (Float64, Float64) {
   case s.float() {
     (R.ok, p) then {

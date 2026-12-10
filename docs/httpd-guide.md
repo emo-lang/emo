@@ -1052,10 +1052,7 @@ the form needs a name
 
 `Ada +<script>` arrives, decodes, gets escaped, and rides back inert —
 the escape happens at the one place user text meets markup, which is
-the only place it can be trusted to happen every time. (For whole
-server-rendered pages there is the `emo/ui_ssr` pairing —
-`examples/ssr_page` — where the tree is built from components and the
-escaping is the renderer's.)
+the only place it can be trusted to happen every time.
 
 ## Serving files
 

@@ -120,7 +120,7 @@ def tag_of_from(kids Array[ui.Node], which String, i Int64) Int64 {
 // takes `patch`'s `old` and keeps the chain, which is what a toolkit that
 // must not lose focus, selection, or scroll position diffs against.
 // `Rebuild` throws `old` away and repaints from `new`, which is all a
-// terminal or a one-shot HTML render ever needs. The test asserts both
+// backend that keeps nothing ever needs. The test asserts both
 // show the same thing, because one loop has to serve both.
 //
 // The script says "click the button labelled so", and each tag is read
@@ -624,6 +624,19 @@ def order_checks() {
     ui.prev_focus(names, "zzz"))
   assert_same("a", "an empty order keeps the current name",
     ui.next_focus([], "a"))
+}
+
+// The extended keyboard's keys are numbers above 255, in one run after
+// Shift-Tab, so no byte and no printable key can be one of them.
+def key_checks() {
+  check(ui.key_page_up() == 1018, "key_page_up is 1018")
+  check(ui.key_page_down() == 1019, "key_page_down is 1019")
+  check(ui.key_insert() == 1020, "key_insert is 1020")
+  check(ui.key_f1() == 1021 && ui.key_f2() == 1022 && ui.key_f3() == 1023
+    && ui.key_f4() == 1024 && ui.key_f5() == 1025 && ui.key_f6() == 1026
+    && ui.key_f7() == 1027 && ui.key_f8() == 1028 && ui.key_f9() == 1029
+    && ui.key_f10() == 1030 && ui.key_f11() == 1031 && ui.key_f12() == 1032,
+    "the function keys run 1021 through 1032")
 }
 
 // ---- Effects (step 99) ----------------------------------------------
@@ -1165,6 +1178,7 @@ def window_checks() {
 scene_checks()
 focus_checks()
 order_checks()
+key_checks()
 effect_checks()
 window_checks()
 theme_checks()

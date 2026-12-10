@@ -1,11 +1,11 @@
 import "emo/ui"
 
-// The framebuffer backend's hosted core (emo-desktop A7.1): the terminal
-// backend's pixel twin. The box model is `ui_tui`'s to the letter — a
-// column stacks, a row lines up, and `padding`, `gap`, `align`, `grow`,
-// `width` and `height` place every child — only the unit is a pixel
-// where the terminal's was a cell, and a leaf's own size is its label
-// measured in its glyphs' advances and the type's line box. Painting is
+// The framebuffer backend's hosted core (emo-desktop A7.1): the core's
+// own vocabulary on a pixel surface. The box model is the core's to the
+// letter — a column stacks, a row lines up, and `padding`, `gap`,
+// `align`, `grow`, `width` and `height` place every child — the unit is
+// a pixel, and a leaf's own size is its label measured in its glyphs'
+// advances and the type's line box. Painting is
 // rectangles and glyphs: every box fills the rectangle it was placed in,
 // in its role's color, parents under children, and a leaf's label lands
 // over its box in the type (`font.emo`, A14.2; A8.1's bitmap cell

@@ -222,10 +222,10 @@ def has(xs Array[Int64], x Int64, i Int64) Bool {
 
 // The backend itself. A window is a size in points, which this backend
 // takes as an argument today; reading it from the screen and reflowing
-// on resize is the same interaction work `ui_tui` leaves to T48.5.
+// on resize waits for its own piece of work.
 //
-// `script` is the self-driving input, the counterpart of the terminal's
-// `Script`: a comma-separated list of event tags clicked in order. It is
+// `script` is the self-driving input: a comma-separated list of event
+// tags clicked in order. It is
 // honored only when `EMO_GUI_AUTOTEST` is set, so a real application
 // passes `""` and a person drives the window.
 //
@@ -256,8 +256,8 @@ class Gtk {
     self.paint(ui.fresh(root))
   }
 
-  // A frame keeps what the diff keeps: a full rebuild is what a terminal
-  // and a one-shot render can afford, and a window that holds the focus
+  // A frame keeps what the diff keeps: a full rebuild is what a backend
+  // with nothing to keep can afford, and a window that holds the focus
   // cannot (docs/emo-ui.md, Layer 6).
   def patch(old ui.Node, next ui.Node) {
     self.paint(ui.diff(old, next))

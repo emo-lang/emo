@@ -307,10 +307,9 @@ def update(msg Msg, m Model) Model {
 // The keys as they stand on screen, row by row: the display's two
 // utilities and the sign above a pad of four columns, the operators down
 // the right and `=` in the corner. A key's label is one byte everywhere
-// but the sign's, and every one is ASCII: the terminal backend measures a
-// label in bytes and the framebuffer walks it a byte at a time, so `×`,
-// `÷` and `±` would misplace a key on the one and paint missing glyphs
-// on the other.
+// but the sign's, and every one is ASCII: the framebuffer walks a label
+// a byte at a time, so `×`, `÷` and `±` would paint missing glyphs
+// there.
 def keypad() Array[Array[Msg]] {
   return [
     [Msg.clear, Msg.back, Msg.sign, Msg.div],
@@ -469,8 +468,8 @@ def view_at(reg ui.Registry, m Model, unit Float64) ui.Node {
     ui.style().with_padding(unit).with_gap(unit).with_align(ui.Align.stretch).with_fill(0xFF1C1C1E).with_radius(18.0))
 }
 
-// The display in cells, which is the terminal's unit and the one a tree
-// has when no entry names another.
+// The display at unit 1.0, the one a tree has when no entry names
+// another.
 def view(reg ui.Registry, m Model) ui.Node {
   return view_at(reg, m, 1.0)
 }
@@ -482,8 +481,8 @@ def view(reg ui.Registry, m Model) ui.Node {
 // The first fifty-four keys are the window session, for the backends
 // that paint a whole frame at a time: the AppKit and GTK backends replay
 // it under `EMO_GUI_AUTOTEST`, whose shims take at most sixty-four tags a
-// click apart, and the terminal and the framebuffer print it frame by
-// frame. It reaches every key: a chain, a decimal, a division by zero
+// click apart, and the framebuffer prints it frame by frame. It reaches
+// every key: a chain, a decimal, a division by zero
 // and its clear, a float's own sum shown plain, the sign key, backspace
 // and a product. The rest — an operator correcting the one before it,
 // `=` repeating itself, an entry that fills up, and the numbers the

@@ -32,25 +32,3 @@ Column pad=8.0 gap=6.0 align=start grow=false w=auto h=auto
     Button "feed on" #1 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
     Text "ticks 1" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
 
---- svg
-<div class="e0"><span class="e1">pan 4.0 zoom 6.0 cursor none ticks 1</span><svg class="e2" width="320.0" height="180.0"><line x1="0.0" y1="0.0" x2="320.0" y2="0.0" stroke="#e6e9eeff" stroke-width="1.0"/>
-<text x="2.0" y="-2.0" font-size="10.0" text-anchor="start" font-weight="normal" fill="#6e7680ff">107.0</text>
-<line x1="0.0" y1="45.0" x2="320.0" y2="45.0" stroke="#e6e9eeff" stroke-width="1.0"/>
-<text x="2.0" y="43.0" font-size="10.0" text-anchor="start" font-weight="normal" fill="#6e7680ff">103.5</text>
-<line x1="0.0" y1="90.0" x2="320.0" y2="90.0" stroke="#e6e9eeff" stroke-width="1.0"/>
-<text x="2.0" y="88.0" font-size="10.0" text-anchor="start" font-weight="normal" fill="#6e7680ff">100.0</text>
-<line x1="0.0" y1="135.0" x2="320.0" y2="135.0" stroke="#e6e9eeff" stroke-width="1.0"/>
-<text x="2.0" y="133.0" font-size="10.0" text-anchor="start" font-weight="normal" fill="#6e7680ff">96.5</text>
-<line x1="0.0" y1="180.0" x2="320.0" y2="180.0" stroke="#e6e9eeff" stroke-width="1.0"/>
-<text x="2.0" y="178.0" font-size="10.0" text-anchor="start" font-weight="normal" fill="#6e7680ff">93.0</text>
-<line x1="32.0" y1="12.8571" x2="32.0" y2="77.1429" stroke="#26a65bff" stroke-width="1.0"/>
-<rect x="16.0" y="25.7143" width="32.0" height="38.5714" fill="#26a65bff"/>
-<line x1="96.0" y1="0.0" x2="96.0" y2="90.0" stroke="#d64545ff" stroke-width="1.0"/>
-<rect x="80.0" y="25.7143" width="32.0" height="51.4286" fill="#d64545ff"/>
-<line x1="160.0" y1="38.5714" x2="160.0" y2="128.571" stroke="#d64545ff" stroke-width="1.0"/>
-<rect x="144.0" y="77.1429" width="32.0" height="38.5714" fill="#d64545ff"/>
-<line x1="224.0" y1="90.0" x2="224.0" y2="180.0" stroke="#d64545ff" stroke-width="1.0"/>
-<rect x="208.0" y="115.714" width="32.0" height="38.5714" fill="#d64545ff"/>
-<line x1="288.0" y1="135.0" x2="288.0" y2="173.571" stroke="#26a65bff" stroke-width="1.0"/>
-<rect x="272.0" y="147.857" width="32.0" height="6.42857" fill="#26a65bff"/>
-</svg><div class="e3"><button class="e4" type="submit" name="event" value="1">feed on</button><span class="e1">ticks 1</span></div></div>

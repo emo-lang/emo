@@ -19,11 +19,10 @@ import "emo/ui"
 // or replaced node gets the element its node builds. Only a root that is
 // not continued is rebuilt whole, as every frame once was.
 
-// The tag rides the button's `name`/`value` pair — the same markup
-// contract `ui_ssr` emits — so the page, and a test driving it, can see
-// which event an element carries without reaching into the runtime. An
-// editable field's tag rides the `name` `emo-<tag>` under the same
-// contract, and its `input` events deliver the element's own value.
+// The tag rides the button's `name`/`value` pair, so the page, and a
+// test driving it, can see which event an element carries without
+// reaching into the runtime. An editable field's tag rides the `name`
+// `emo-<tag>`, and its `input` events deliver the element's own value.
 
 def apply_styles(handle Int64, kind String, s ui.Style) {
   const ds = css.declarations(kind, s)
@@ -377,9 +376,9 @@ class Dom {
     }
     if n.is(ui.TextInput) {
       // The core's text input shows the model's value, and a field with
-      // an event is editable: its tag rides the `name` `emo-<tag>` (the
-      // same markup contract `ui_ssr` emits) and its `input` events
-      // deliver what was typed. A kept field's text is written back
+      // an event is editable: its tag rides the `name` `emo-<tag>` and
+      // its `input` events deliver what was typed. A kept field's text
+      // is written back
       // only where it differs from the model's — the keystrokes typed
       // since the last frame stay, and a model that answers the
       // delivery with a different value still wins.
