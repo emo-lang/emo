@@ -152,3 +152,50 @@ def main() {
 
 The runnable demo is `examples/term_demo`, which reads lines until the
 end of the input.
+
+## Input events
+
+```emo
+enum EventKind { key, mouse_down, mouse_up, mouse_move, wheel_up,
+                 wheel_down, tick }
+
+class Event {
+  def init(kind EventKind, key Key, code Int64, button Int64, x Int64,
+           y Int64, mods Int64)
+  def kind() EventKind
+  def key() Key
+  def code() Int64
+  def button() Int64
+  def x() Int64
+  def y() Int64
+  def mods() Int64
+}
+
+def read_event() (R, Event)
+def poll_event(ms Int64) (R, Event)
+def now_ms() Int64
+```
+
+`read_event` blocks for the next input event and answers it decoded:
+a key event carries the same `(Key, code)` pair `read_key` packs, and
+a mouse event carries the button — 0 left, 1 middle, 2 right — the
+0-based cell it landed on, and the modifier bits, shift 1, ctrl 2,
+alt 4, meta 8, the vocabulary `emo/ui`'s pointer events share. The
+mouse decodes the SGR encoding (`ESC [ < b ; x ; y M/m`), what a
+terminal answers when the program has turned mouse tracking on; the
+coordinates arrive 1-based and are answered 0-based. An input that has
+ended answers `(R.error, …)` — a stop for the caller, the way
+`read_line`'s `""` is.
+
+`poll_event` waits at most `ms` for the next event and answers it
+decoded; a wait that runs out with nothing to read answers an event
+whose kind is `tick`, and an input that has ended answers
+`(R.error, …)` — a poll that keeps spinning on a dead input is the
+caller's mistake, and the error says so.
+
+`now_ms` is the monotonic clock in milliseconds — never goes back,
+which is the one fact about it that does not depend on the wall.
+
+The decoded sample is `examples/term_events`: the pipe-fed SGR reports
+and key bytes and what `read_event` answers for each. The interactive
+surface's use of the events is `emo/ui_tui_term`.

@@ -757,7 +757,11 @@ and `key_end`, and the selection's extension keys `key_shift_left`,
 `key_shift_right`, `key_shift_up`, `key_shift_down`, `key_shift_home`
 and `key_shift_end` — a seat that tracks Shift answers these in place
 of the movement's own number, so an application tells an extending move
-from a collapsing one without seeing the modifier.
+from a collapsing one without seeing the modifier. The extended
+keyboard's keys are the core's too: `key_shift_tab`, then
+`key_page_up`, `key_page_down`, `key_insert` and `key_f1` through
+`key_f12` — numbers above 255, in one run, so a backend that decodes
+them hands over numbers no byte and no printable key can be.
 
 `run` builds the `App`, hands the first tree and the loop's `Events`
 sink to `backend.mount`, and then calls `backend.run()`.

@@ -208,10 +208,11 @@ The gate stages its own registry, then:
 - the application type-checks, its eighty assertions pass, and it lowers
   for `riscv64`, the metal's target;
 - the headless and server-rendered entries are byte-identical on all five
-  hosted targets, the terminal entry on the four that can write stdout
-  (its `wasm` refusal is pinned by name) and the framebuffer entry on
-  four — on `beam` for the page session, because a frame of pixels costs
-  seconds there ([below](#on-the-targets));
+  hosted targets, the terminal entry on the three it declares (`wasm` and
+  `beam` refusals pinned by name — `beam` waits out the OTP 29.1
+  compiler bug) and the framebuffer entry on four — on `beam` for the
+  page session, because a frame of pixels costs seconds there
+  ([below](#on-the-targets));
 - the terminal, framebuffer and server-rendered goldens carry the trace
   beside their own frames, and what they carry of it is the head of
   `expected.txt`;

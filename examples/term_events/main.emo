@@ -1,0 +1,59 @@
+import "term"
+
+// The input events' decode, read from a pipe: the gate feeds SGR mouse
+// reports and key bytes into stdin and pins what read_event answers —
+// a pipe decodes the same bytes a terminal sends, no raw mode needed.
+// The mouse's coordinates arrive 1-based and print 0-based; the
+// modifier bits are shift 1, ctrl 2, alt 4.
+//
+//   printf '\033[<0;10;5M\033[A...' | ./term_events
+//
+// The clock's two reads pin monotonicity, the one fact about it that
+// does not depend on the wall.
+
+
+def main() {
+  var more = true
+  while more {
+    case term.read_event() {
+      (R.ok, e) then {
+        if e.kind() == term.EventKind.key {
+          println("key ${e.code()}")
+        } else {
+          if e.kind() == term.EventKind.mouse_down {
+            println("down ${e.button()} ${e.x()} ${e.y()} ${e.mods()}")
+          } else {
+            if e.kind() == term.EventKind.mouse_up {
+              println("up ${e.button()} ${e.x()} ${e.y()} ${e.mods()}")
+            } else {
+              if e.kind() == term.EventKind.mouse_move {
+                println("move ${e.button()} ${e.x()} ${e.y()} ${e.mods()}")
+              } else {
+                if e.kind() == term.EventKind.wheel_up {
+                  println("wheel-up ${e.x()} ${e.y()} ${e.mods()}")
+                } else {
+                  if e.kind() == term.EventKind.wheel_down {
+                    println("wheel-down ${e.x()} ${e.y()} ${e.mods()}")
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      (R.error, _) then {
+        more = false
+        println("end of input")
+      }
+    }
+  }
+  const t0 = term.now_ms()
+  const t1 = term.now_ms()
+  if t1 >= t0 {
+    println("monotonic")
+  } else {
+    println("backwards")
+  }
+}
+
+main()

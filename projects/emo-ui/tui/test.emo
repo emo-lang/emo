@@ -81,7 +81,7 @@ def long_text() ui.Node {
 
 def script_checks() {
   const s = ui_tui.script([4, 5])
-  case s.next() {
+  case s.poll(0 - 1) {
     (R.ok, got) then {
       check(got.tag() == 4 && got.text() == "",
         "the script hands back the first tag, with no text")
@@ -90,7 +90,7 @@ def script_checks() {
       check(false, "the script hands back the first tag, with no text")
     }
   }
-  case s.next() {
+  case s.poll(0 - 1) {
     (R.ok, got) then {
       check(got.tag() == 5 && got.text() == "", "and the second")
     }
@@ -98,11 +98,11 @@ def script_checks() {
       check(false, "and the second")
     }
   }
-  case s.next() {
+  case s.poll(0 - 1) {
     (R.error, _) then { check(true, "then says there is no more") }
     (R.ok, _) then { check(false, "then says there is no more") }
   }
-  case s.next() {
+  case s.poll(0 - 1) {
     (R.error, _) then { check(true, "and keeps saying it") }
     (R.ok, _) then { check(false, "and keeps saying it") }
   }
@@ -112,7 +112,7 @@ def script_checks() {
       kind: 0, x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, mods: 0),
     ui_tui.Step.new(tag: 7, text: "", key: ui.key_enter(), kind: 0,
       x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, mods: 0)])
-  case t.next() {
+  case t.poll(0 - 1) {
     (R.ok, got) then {
       check(got.tag() == 7 && got.text() == "hi" && got.key() == 0,
         "a typed step keeps its text")
@@ -121,7 +121,7 @@ def script_checks() {
       check(false, "a typed step keeps its text")
     }
   }
-  case t.next() {
+  case t.poll(0 - 1) {
     (R.ok, got) then {
       check(got.tag() == 7 && got.text() == "" && got.key() == ui.key_enter(),
         "a key step keeps its key")
@@ -134,7 +134,7 @@ def script_checks() {
   // says it is one so `run` routes it to the pointer sink.
   const p = ui_tui.steps([ui_tui.point_step(9, ui.pointer_wheel(), 1.5,
     2.5, 0.0, 0.0 - 3.0, ui.mod_ctrl())])
-  case p.next() {
+  case p.poll(0 - 1) {
     (R.ok, got) then {
       check(got.is_pointer() && got.tag() == 9
         && got.kind() == ui.pointer_wheel() && got.x() == 1.5
@@ -366,6 +366,273 @@ def text_checks() {
     "a run that fits keeps its one line")
 }
 
+// ---- the cell frame and its diff ------------------------------------
+//
+// The frame is the pure half of painting: a looked cell carries its
+// run's parameters, a plain cell carries none, and the diff answers the
+// runs of what changed — the runs the emitters turn into bytes.
+
+def frame_checks() {
+  const ink = ui.style().with_color(0xFF0000FF)
+  const f = ui_tui.frame_of(ui.text("ab", ink), 4, 1)
+  check(f.rows()[0] == "ab  ", "the frame's rows are the screen's")
+  check(f.looks()[0][0] == "38;2;0;0;255" && f.looks()[0][2] == "",
+    "a looked cell carries its run's parameters, a plain cell none")
+  const next = ui_tui.frame_of(ui.text("ac", ink), 4, 1)
+  const rs = ui_tui.diff_runs(f, next, 0, 0, "", "",
+    ArrayBuilder.new()).to_array()
+  check(rs.length() == 1 && rs[0].x() == 1 && rs[0].text() == "c"
+    && rs[0].body() == "38;2;0;0;255",
+    "the diff runs are the changed cells, with their look")
+  // The focused field's caret is a reverse cell over the field's look.
+  const caret = ui_tui.frame_of(ui.focused_input("ab", 0 - 1, 1,
+    ui.style()), 4, 1)
+  check(caret.rows()[0] == "ab  ", "the caret splits the value in place")
+  check(caret.looks()[0][1] == "7",
+    "the cell under the caret is reverse")
+  check(caret.looks()[0][0] == "" && caret.looks()[0][2] == "",
+    "the cells around it stay plain")
+  // A changed look rewrites the cells that carry it.
+  const moved = ui_tui.frame_of(ui.focused_input("ab", 0 - 1, 2,
+    ui.style()), 4, 1)
+  const dr = ui_tui.diff_runs(caret, moved, 0, 0, "", "",
+    ArrayBuilder.new()).to_array()
+  check(dr.length() == 2 && dr[0].text() == "b" && dr[1].text() == " ",
+    "a caret that moves rewrites the two cells it crossed")
+}
+
+// ---- the hit table and its routing ----------------------------------
+//
+// An unresolved step is the real terminal's kind: the backend names no
+// tag, the frame's hit table does. A click, a key, a wheel and a drag
+// are pinned here through a script of unresolved steps, the same route a
+// real mouse takes.
+
+class Rec {
+  def init() {
+    self.sent = Box.new("")
+  }
+
+  def deliver(tag Int64, text String, key Int64) Void {
+    self.sent.replace(self.sent.read() + "d" + tag.to_string() + "/"
+      + text + "/" + key.to_string() + " ")
+  }
+
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+    self.sent.replace(self.sent.read() + "p" + tag.to_string() + "/"
+      + ui.pointer_kind(code).to_string() + "/" + x.to_string() + ":"
+      + y.to_string() + "/" + dx.to_string() + ":" + dy.to_string() + " ")
+  }
+
+  def log() String {
+    return self.sent.read()
+  }
+}
+
+// The tree the routing runs against: a button, a focused field and a
+// scrollable viewport, on a registry the script's tags come from.
+def routed_tree() ui.Node {
+  return ui.column([
+    ui.button("Hit", 1, ui.style()),
+    ui.focused_input("draft", 4, 0 - 1, ui.style()),
+    ui.scrolled_event([ui.text("old lines", ui.style())], 0.0, 0.0, 7,
+      ui.style().with_height(2.0))
+  ], ui.style())
+}
+
+def routing_checks() {
+  // A press and a release inside the button's cells deliver its tag.
+  const rec = Rec.new()
+  const be = ui_tui.backend(width: 12, height: 5,
+    input: ui_tui.steps([
+      ui_tui.point_step(0 - 1, ui.pointer_down(), 1.0, 0.0, 0.0, 0.0, 0),
+      ui_tui.point_step(0 - 1, ui.pointer_up(), 1.0, 0.0, 0.0, 0.0, 0)
+    ]))
+  be.mount(routed_tree(), rec, rec)
+  be.run()
+  check(rec.log() == "d1//0 ", "a hit-tested click delivers the button's tag")
+
+  // A release outside the button does not deliver.
+  const out = Rec.new()
+  const outside = ui_tui.backend(width: 12, height: 5,
+    input: ui_tui.steps([
+      ui_tui.point_step(0 - 1, ui.pointer_down(), 1.0, 0.0, 0.0, 0.0, 0),
+      ui_tui.point_step(0 - 1, ui.pointer_up(), 8.0, 0.0, 0.0, 0.0, 0)
+    ]))
+  outside.mount(routed_tree(), out, out)
+  outside.run()
+  check(out.log() == "", "a release that lands elsewhere delivers nothing")
+
+  // An unresolved key rides the focused field's tag: a key as ("", key),
+  // typed text as (text, 0).
+  const keys = Rec.new()
+  const keybe = ui_tui.backend(width: 12, height: 5,
+    input: ui_tui.steps([
+      ui_tui.key_step(ui.key_enter()),
+      ui_tui.text_step("z")
+    ]))
+  keybe.mount(routed_tree(), keys, keys)
+  keybe.run()
+  check(keys.log() == "d4//10 d4/z/0 ",
+    "an unresolved key and text ride the focused field's tag")
+
+  // A wheel over the viewport turns its scroll tag, the point local to
+  // it, the deltas the step carries.
+  const wheel = Rec.new()
+  const wheelbe = ui_tui.backend(width: 12, height: 5,
+    input: ui_tui.steps([
+      ui_tui.point_step(0 - 1, ui.pointer_wheel(), 2.0, 3.0, 0.0, 0.0 - 1.0,
+        0)
+    ]))
+  wheelbe.mount(routed_tree(), wheel, wheel)
+  wheelbe.run()
+  check(wheel.log() == "p7/4/2.0:1.0/0.0:-1.0 ",
+    "a wheel over a viewport turns its scroll tag")
+
+  // A canvas drags through its pointer tag: down, a move with the
+  // deltas, and an up.
+  const drag = Rec.new()
+  const dragbe = ui_tui.backend(width: 12, height: 6,
+    input: ui_tui.steps([
+      ui_tui.point_step(0 - 1, ui.pointer_down(), 1.0, 1.0, 0.0, 0.0, 0),
+      ui_tui.point_step(0 - 1, ui.pointer_move(), 3.0, 2.0, 0.0, 0.0, 0),
+      ui_tui.point_step(0 - 1, ui.pointer_up(), 3.0, 2.0, 0.0, 0.0, 0)
+    ]))
+  dragbe.mount(ui.canvas([], 9, ui.style().with_width(4.0).with_height(4.0)),
+    drag, drag)
+  dragbe.run()
+  check(drag.log() == "p9/2/1.0:1.0/0.0:0.0 p9/1/3.0:2.0/2.0:1.0 "
+    + "p9/3/3.0:2.0/0.0:0.0 ",
+    "a drag delivers the canvas's pointer events, local and with deltas")
+}
+
+// ---- the terminal's clock -------------------------------------------
+//
+// The clock's timers, frames and resize tag, driven without wall time:
+// a recorder takes the deliveries `schedule` is handed, so the deadlines
+// and the spending are pinned as values.
+
+class Got {
+  def init() {
+    self.tags = Box.new("")
+  }
+
+  def deliver(tag Int64, text String, key Int64) Void {
+    self.tags.replace(self.tags.read() + tag.to_string() + " ")
+  }
+
+  def log() String {
+    return self.tags.read()
+  }
+}
+
+// The model whose subscriptions are checked.
+class KModel {
+  def init(n Int64) {
+    self.n = n
+  }
+
+  def n() Int64 {
+    return self.n
+  }
+
+  def with_n(v Int64) KModel {
+    return KModel.new(n: v)
+  }
+}
+
+def k_update(msg Block, m KModel) KModel {
+  return m
+}
+
+def k_view(reg ui.Registry, m KModel) ui.Node {
+  return ui.text("k", ui.style())
+}
+
+def clock_checks() {
+  const ev = Got.new()
+  const clock = ui_tui.TuiClock.new()
+  check(clock.next_wait(0) == 0 - 1, "a clock with nothing waits no wait")
+  clock.schedule([ui.every(3, 100)], ev)
+  check(clock.next_wait(0) == 100,
+    "a timer's first sight is its period out")
+  check(clock.next_wait(50) == 50, "and the wait is what is left")
+  clock.fire_due(100)
+  check(ev.log() == "3 ", "a due timer delivers")
+  check(clock.next_wait(100) == 100, "and a recurring timer re-arms")
+  // A one-shot delivers once and then stays spent.
+  const once = Got.new()
+  const one = ui_tui.TuiClock.new()
+  one.schedule([ui.after(5, 40)], once)
+  one.fire_due(40)
+  one.fire_due(80)
+  check(once.log() == "5 ", "a one-shot delivers once")
+  check(one.next_wait(80) == 0 - 1, "and a spent one-shot waits no more")
+  // A frame subscription caps the wait and delivers per wake.
+  const frames = Got.new()
+  const fc = ui_tui.TuiClock.new()
+  fc.schedule([ui.on_frame(8)], frames)
+  check(fc.next_wait(0) == 16, "a frame subscription caps the wait at 16")
+  fc.fire_frames()
+  fc.fire_frames()
+  check(frames.log() == "8 8 ", "a frame delivers once a wake")
+  // The set replaced whole: a subscription the model stops naming stops,
+  // and a resize subscription names the tag a resize step delivers on.
+  fc.schedule([ui.on_resize(9)], frames)
+  check(fc.next_wait(0) == 0 - 1,
+    "a set without its timer waits no more")
+  check(fc.resize() == 9, "a resize subscription names its tag")
+}
+
+// The resize step through the program: the frame refits, and the
+// subscription's tag delivers through the loop.
+class RTick {
+}
+
+class RModel {
+  def init(w Int64) {
+    self.w = w
+  }
+
+  def w() Int64 {
+    return self.w
+  }
+
+  def with_w(v Int64) RModel {
+    return RModel.new(w: v)
+  }
+}
+
+def r_update(msg Block, m RModel) RModel {
+  if msg.is(RTick) {
+    return m.with_w(30)
+  }
+  return m
+}
+
+def r_view(reg ui.Registry, m RModel) ui.Node {
+  return ui.text("r", ui.style())
+}
+
+def r_subs(reg ui.Registry, m RModel) Array[ui.Sub] {
+  const tag = reg.on(RTick.new())
+  return [ui.on_resize(tag)]
+}
+
+def resize_checks() {
+  const t = ui_tui.terminal_opts(20, 5,
+    ui_tui.steps([ui_tui.Step.new(tag: 0 - 1, text: "", key: 0,
+      kind: ui_tui.step_resize(), x: 30.0, y: 8.0, dx: 0.0, dy: 0.0,
+      mods: 0)]), ui_tui.plain_options())
+  check(t.window().width() == 20.0,
+    "the program answers its window before any run")
+  ui.run_subs(r_view, r_update, r_subs, RModel.new(w: 20), t.backend(),
+    t.clock())
+  check(t.window().width() == 30.0 && t.window().height() == 8.0,
+    "a resize step refits the frame the program answers")
+}
+
 layout_checks()
 layout101_checks()
 script_checks()
@@ -373,3 +640,7 @@ tab_run_check()
 clock_run_check()
 look_checks()
 text_checks()
+frame_checks()
+routing_checks()
+clock_checks()
+resize_checks()

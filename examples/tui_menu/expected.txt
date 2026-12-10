@@ -8,43 +8,4 @@
                     
  [ Up ] [ Down ]    
                     
-[2J[H                    
- File               
-                    
-   New file         
- > Open             
-   Save             
-   Quit             
-                    
- [ Up ] [ Down ]    
-                    
-[2J[H                    
- File               
-                    
-   New file         
-   Open             
- > Save             
-   Quit             
-                    
- [ Up ] [ Down ]    
-                    
-[2J[H                    
- File               
-                    
-   New file         
- > Open             
-   Save             
-   Quit             
-                    
- [ Up ] [ Down ]    
-                    
-[2J[H                    
- File               
-                    
-   New file         
-   Open             
- > Save             
-   Quit             
-                    
- [ Up ] [ Down ]    
-                    
+[4;2H [5;2H>[5;2H [6;2H>[5;2H>[6;2H [5;2H [6;2H>

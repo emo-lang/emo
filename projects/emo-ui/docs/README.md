@@ -10,7 +10,7 @@ gates are described in the top-level README.
 |---|---|
 | [`ui`](ui.md) | The portable core: nodes, styles, the Elm loop, the backend interface |
 | [`debug`](debug.md) | The headless backend and the stable text form (a module of `ui`) |
-| [`ui_tui`](ui_tui.md) | The terminal backend and its cell box model |
+| [`ui_tui`](ui_tui.md) | The terminal backend: the interactive runtime and its cell box model |
 | [`ui_ssr`](ui_ssr.md) | The server-rendered HTML/CSS backend |
 | [`ui_macos`](ui_macos.md) | The macOS/AppKit backend |
 | [`ui_gtk`](ui_gtk.md) | The GTK 4 backend |

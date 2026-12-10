@@ -102,3 +102,34 @@ def main() {
 ```
 
 可运行的示例是 `examples/term_demo`，它一直按行读到输入结束。
+
+## 输入事件
+
+```emo
+enum EventKind { key, mouse_down, mouse_up, mouse_move, wheel_up,
+                 wheel_down, tick }
+
+class Event {
+  def init(kind EventKind, key Key, code Int64, button Int64, x Int64,
+           y Int64, mods Int64)
+  def kind() EventKind
+  def key() Key
+  def code() Int64
+  def button() Int64
+  def x() Int64
+  def y() Int64
+  def mods() Int64
+}
+
+def read_event() (R, Event)
+def poll_event(ms Int64) (R, Event)
+def now_ms() Int64
+```
+
+`read_event` 阻塞等下一个输入事件并返回解码结果：按键事件携带与 `read_key` 相同的 `(Key, code)` 对;鼠标事件携带按键——0 左键、1 中键、2 右键——事件落点的 0-based 格子，以及修饰位：shift 1、ctrl 2、alt 4、meta 8，与 `emo/ui` 指针事件共用同一套词汇。鼠标解码 SGR 编码(`ESC [ < b ; x ; y M/m`)，即程序打开鼠标跟踪后终端回报的格式;坐标以 1-based 到达，以 0-based 返回。输入已经结束时返回 `(R.error, …)`——这是给调用方的停止信号，与 `read_line` 的 `""` 同一个约定。
+
+`poll_event` 最多等 `ms` 毫秒;等空了返回一个 kind 为 `tick` 的事件，输入已经结束则返回 `(R.error, …)`——在死掉的输入上不停空转是调用方的错，错误信息会说明这一点。
+
+`now_ms` 是毫秒单调钟——永不回退，这是它唯一不依赖墙上时钟的事实。
+
+解码样本是 `examples/term_events`：管道喂入的 SGR 报告与按键字节，以及 `read_event` 对它们的回答。交互表面对这些事件的使用在 `emo/ui_tui_term`。

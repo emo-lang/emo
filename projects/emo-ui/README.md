@@ -281,21 +281,48 @@ terminal has no native layout engine, so the box model lives here: the core's
 `Style` measured in character cells, a column stacking, a row lining up, and
 `padding`/`gap`/`align`/`grow`/`width`/`height` placing each child.
 `screen(root, w, h)` returns the grid as `Array[String]`, so the arithmetic is
-testable without bytes; `paint(root, w, h)` writes a frame as ANSI — clear, home,
-one row per line — with the escape byte reaching stdout through
-`printf("%c", [27])`, because a string literal's escapes are the minimal set and
-0x1b is not one of them. `Tui` implements `ui.Backend` over that, and
-`Input`/`Script` are the scripted event source: `run()` pulls tags from the input
-and hands them to the loop's sink until the input says there are no more. The
-`term` package (T48.5) supplies raw-mode terminal reads for a real source;
-adopting it replaces that source, not the seam — both are `Input`. The package declares the four hosted targets that can write stdout;
-`wasm` has no `printf`, so it is not one. `tui/golden/` is a consumer of both
-packages, holding one screen driven by a script that clicks Add, Add, Sub, and
-its `expected.txt` is the interpreter's output, identical on `ocaml`,
-`typescript` and `beam` — `c` refused the golden's loop shape (`Global`) until
-T48.8 gave the target def-as-value. `tui/check.sh` is the package's gate; the `beam` lowering defects the golden forced are fixed and
-recorded in `CHECK.md`. The usage demo lives at `examples/tui_menu/` — a
-terminal menu driven by a scripted input — and the same gate checks it.
+testable without bytes; the frame carries a per-cell SGR grid beside the
+characters, and a first paint clears and writes the whole grid while a
+repaint **diffs** the frame before it — cursor-addressed runs of the changed
+cells only, so a timer-driven screen moves without the flicker a
+clear-and-rewrite flickers with. The escape byte reaches stdout through
+`printf("%c", [27])`, because a string literal's escapes are the minimal set
+and 0x1b is not one of them.
+
+The backend is the interactive runtime now: `Options` (the alternate screen,
+the cursor, SGR mouse tracking) is what `backend_opts` takes, and the
+routing turns a real terminal's input into the loop's deliveries — an
+unresolved step (the tag below zero, what a real input carries) is
+hit-tested against the table `place` recorded while it laid out, a button
+activating when its release comes back inside it, a field's click
+delivering on its tag, a canvas and a split band dragging through their
+pointer tags, a wheel turning the scroll under the cell; an unresolved key
+rides the focused field's tag, and the focused field's caret is the one
+cell a terminal can paint, reverse over the field's look. The clock
+(`TuiClock`, what `Terminal` carries beside the backend) drives the
+subscriptions from the poll loop: timers due when their deadlines pass, a
+frame once a wake, a resize step — size between events, the poll's
+quarter-second quantum — delivering the tag the model's `on_resize`
+named.
+
+`Input`/`Script` are the scripted event source, unchanged in shape and
+now with a `poll`/`now_ms` interface the clock's waits ride: `run()`
+polls with the clock's next turn, routes each step, and leaves the
+terminal the way `mount` entered it. The `term` package (T48.5, grown
+`read_event`/`poll_event`/`now_ms` and SGR mouse decoding this round)
+supplies the real source through `emo/ui_tui_term` — a c-target package
+beside this one, its `TermInput` decoding the events into the backend's
+steps; adopting it replaces the source, not the seam. The package
+declares `ocaml`, `c` and `typescript`; `wasm` has no `printf`, and
+`beam` waits out the OTP 29.1 compiler bug that loops on the consumer
+module (`CHECK.md`). `tui/golden/` is a consumer of both packages,
+holding one screen driven by a script that clicks Add, Add, Sub, its
+`expected.txt` the interpreter's output, identical on `ocaml`, `c` and
+`typescript`; `golden/mouse/` is the interactive round's — the click, the
+typing, the wheel, the resize and the tick arriving as unresolved steps,
+the bytes a real terminal produces. `tui/check.sh` is the package's
+gate. The usage demo lives at `examples/tui_menu/` — a terminal menu
+driven by a scripted input — and the same gate checks it.
 
 `translator/` is the `.emoui` experiment (2026-10-18): a stdin-to-stdout
 filter that lowers a tree literal — containers with blocks,
@@ -413,7 +440,8 @@ the platform — `corpus/debug`, `corpus/ssr` and `corpus/tui` under this
 package's `check.sh`, and `macos/corpus`, `gtk/corpus` and `browser/corpus`
 under their backends' gates. The debug and SSR entries are byte-identical on
 all five hosted targets (`ocaml`, `c`, `typescript`, `wasm` and `beam`); the
-terminal entry on the four that can run it, with its `wasm` refusal pinned by
+terminal entry on the three it declares (`beam` waits out the OTP 29.1
+compiler bug, `CHECK.md`), with its `wasm` and `beam` refusals pinned by
 name. The shared entry also found a `wasm` codegen defect: a def named as a
 value is a `ref.func`, and only the hidden closures were in the declarative
 element segment, so the validator rejected the corpus until every defined
@@ -441,7 +469,14 @@ the whole EmoUI surface in one screen. Its model, `update`, `view` and
 and all five compiled targets; its own gate builds the server-rendered,
 terminal and browser entries and pins their bytes to the interpreter's.
 
-Still to come: wiring `term` into `ui_tui`'s input source. The package
+The terminal backend is the interactive runtime now (2026-12-09): the
+real keyboard and mouse drive it through `emo/ui_tui_term` — a click
+goes through a hit table to the button under the cell, keys ride the
+focused field's tag, the wheel turns a scroll, a repaint diffs the
+frame before it instead of clearing, and the terminal's resize and the
+model's subscriptions (timers, frames) have a real transport in
+`emo/ui_tui`. The interactive golden is `tui/golden/mouse/`, and the
+beam legs wait out an OTP 29.1 compiler bug (`CHECK.md`). The package
 references are in [`docs/`](docs/README.md), one page per package. The
 design and its evidence:
 

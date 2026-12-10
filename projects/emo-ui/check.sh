@@ -52,7 +52,7 @@ expect 0 "the core and its test type-check" "$rc"
 "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the loop's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 155 "all one hundred fifty-five assertions pass" "$n"
+expect 199 "all one hundred ninety-nine assertions pass" "$n"
 
 # --- which targets can compile the package -------------------------------
 #
@@ -689,6 +689,7 @@ expect_refusal click_on_pointer "ui: the pointer at tag 0 names no canvas"
 # gates above. `apps/calculator/` is the first application's gate: the
 # same displays from every backend, each through its own entry.
 EMO="$EMO" ./tui/check.sh || fail=1
+EMO="$EMO" ./tui/term/check.sh || fail=1
 EMO="$EMO" ./ssr/check.sh || fail=1
 EMO="$EMO" ./macos/check.sh || fail=1
 EMO="$EMO" ./gtk/check.sh || fail=1

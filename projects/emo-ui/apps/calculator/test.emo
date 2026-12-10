@@ -209,16 +209,16 @@ def keypad_checks() {
     }
   }
   check(count == 19 && keys.length() == 5, "the keypad is nineteen keys on five rows")
-  check(keys[0].length() == 3 && keys[1].length() == 4 && keys[4].length() == 4,
-    "three utilities above four rows of four")
+  check(keys[0].length() == 4 && keys[1].length() == 4 && keys[4].length() == 3,
+    "the divide joins the utilities above three rows of four and a last of three")
   check(all_ascii, "every label is ASCII, which the terminal and the framebuffer measure")
   check(one_byte, "and one byte but the sign's, so the keys come out one width")
 
   check(main.tag_of("C") == 0 && main.tag_of("<") == 1
     && main.tag_of("+/-") == 2, "the utilities take the first three tags")
-  check(main.tag_of("7") == 3 && main.tag_of("/") == 6
+  check(main.tag_of("7") == 4 && main.tag_of("/") == 3
     && main.tag_of("=") == 18, "and a digit's tag is its place on the keypad")
-  check(main.script_of(["7", "+", "8", "*", "2", "="]) == "3,17,4,10,12,18",
+  check(main.script_of(["7", "+", "8", "*", "2", "="]) == "4,15,5,7,13,18",
     "a session reaches a native window as its tags")
 
   // The tree says the same: the tag each button carries is its label's.
@@ -246,10 +246,13 @@ def keypad_checks() {
   check(agree, "every key on screen carries its label's tag and asks to grow")
   var zero = false
   const first = top[0]
-  if first.is(ui.Text) {
-    zero = first.body() == "0"
+  if first.is(ui.Row) && first.children().length() == 2 {
+    const readout = first.children()[1]
+    if readout.is(ui.Text) {
+      zero = readout.body() == "0"
+    }
   }
-  check(zero, "and the first child of the root is the display, at zero")
+  check(zero, "and the first child of the root is the display row, at zero")
 
   check(main.window_length() == main.window_session().length()
     && main.window_length() < main.session().length()

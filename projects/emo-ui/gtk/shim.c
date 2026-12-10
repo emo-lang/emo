@@ -34,6 +34,12 @@
 
 static GtkWidget *g_window = NULL;
 static GtkWidget *g_canvas = NULL;
+// The size the window was made with. GTK answers 0 from
+// gtk_widget_get_width until the window manager allocates the window —
+// which on a headless run is not before the first paint — so the
+// window's facts fall back to the requested size until there is one.
+static int g_requested_w = 0;
+static int g_requested_h = 0;
 static GMainLoop *g_loop = NULL;
 
 // The widgets this process made. A frame keeps the widgets the diff
@@ -120,6 +126,8 @@ int64_t ui_window_make(const char *title, double w, double h) {
   g_window = gtk_window_new();
   gtk_window_set_title(GTK_WINDOW(g_window), title);
   gtk_window_set_default_size(GTK_WINDOW(g_window), (int)w, (int)h);
+  g_requested_w = (int)w;
+  g_requested_h = (int)h;
   g_canvas = gtk_fixed_new();
   gtk_window_set_child(GTK_WINDOW(g_window), g_canvas);
   g_signal_connect(G_OBJECT(g_window), "close-request",
@@ -500,9 +508,12 @@ int64_t ui_root(void) { return (int64_t)(intptr_t)g_canvas; }
 // run because the classes are handed out in frame order.
 
 static GtkCssProvider *g_look_css = NULL;
-// class -> that widget's declarations ("color: …; font-size: …;"), so a
-// frame's restyle of one widget replaces its own row and the sheet is
-// rebuilt from every row.
+// class -> (property -> value), the widget's current declarations. A
+// frame restyles its widgets every frame, so a row that accumulated
+// would grow without end — and one truncated past the snprintf's buffer
+// would leave a half rgba() behind, which the parser refuses on every
+// later reload. A property's new value replaces its old one, so the row
+// is the widget's current declarations and no longer.
 static GHashTable *g_look_rules = NULL;
 
 // Each widget needs a class unique to itself for the sheet to reach one node.
@@ -519,22 +530,36 @@ static void emo_name_widget(GtkWidget *widget) {
   }
 }
 
+// The rules table's per-class value: a (prop -> value) table, freed with
+// its strings.
+static GHashTable *emo_props_new(void) {
+  return g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+}
+
 static void emo_sheet_rebuild(void) {
   GString *sheet = g_string_new("");
   GList *keys = g_hash_table_get_keys(g_look_rules);
   for (GList *k = keys; k != NULL; k = k->next) {
     const char *cls = (const char *)k->data;
-    const char *decls = (const char *)g_hash_table_lookup(g_look_rules, cls);
-    g_string_append_printf(sheet, ".%s { %s }\n", cls, decls);
+    GHashTable *props =
+        (GHashTable *)g_hash_table_lookup(g_look_rules, cls);
+    g_string_append_printf(sheet, ".%s {", cls);
+    GList *ps = g_hash_table_get_keys(props);
+    for (GList *p = ps; p != NULL; p = p->next) {
+      const char *prop = (const char *)p->data;
+      const char *value = (const char *)g_hash_table_lookup(props, prop);
+      g_string_append_printf(sheet, " %s: %s;", prop, value);
+    }
+    g_list_free(ps);
+    g_string_append(sheet, " }\n");
   }
   g_list_free(keys);
   gtk_css_provider_load_from_string(g_look_css, sheet->str);
   g_string_free(sheet, TRUE);
 }
 
-// A widget's declarations, kept under its class. The colour and the font
-// arrive as separate calls, so the row accumulates rather than replacing:
-// one property per call, one rule per widget.
+// A widget's declarations, kept under its class as one property per
+// call: a call replaces its property's value and the sheet is rebuilt.
 static void emo_style_set(GtkWidget *widget, const char *prop,
                           const char *value) {
   if (g_look_css == NULL) {
@@ -545,19 +570,17 @@ static void emo_style_set(GtkWidget *widget, const char *prop,
   }
   if (g_look_rules == NULL) {
     g_look_rules = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
-                                        g_free);
+        (GDestroyNotify)g_hash_table_destroy);
   }
   emo_name_widget(widget);
   const char *cls = (const char *)g_object_get_data(G_OBJECT(widget),
                                                     "emo-class");
-  const char *old = (const char *)g_hash_table_lookup(g_look_rules, cls);
-  char buf[512];
-  if (old == NULL) {
-    snprintf(buf, sizeof(buf), "%s: %s;", prop, value);
-  } else {
-    snprintf(buf, sizeof(buf), "%s %s: %s;", old, prop, value);
+  GHashTable *props = (GHashTable *)g_hash_table_lookup(g_look_rules, cls);
+  if (props == NULL) {
+    props = emo_props_new();
+    g_hash_table_replace(g_look_rules, g_strdup(cls), props);
   }
-  g_hash_table_replace(g_look_rules, g_strdup(cls), g_strdup(buf));
+  g_hash_table_replace(props, g_strdup(prop), g_strdup(value));
   emo_sheet_rebuild();
 }
 
@@ -719,11 +742,19 @@ void ui_clock_frame(int64_t tag) { emo_clock_add(tag, 16, TRUE); }
 // ---- The window's facts and gestures (step 104) -------------------------
 
 double ui_window_width(void) {
-  return g_window != NULL ? (double)gtk_widget_get_width(g_window) : 0.0;
+  int w = g_window != NULL ? gtk_widget_get_width(g_window) : 0;
+  if (w <= 0) {
+    w = g_requested_w;
+  }
+  return (double)w;
 }
 
 double ui_window_height(void) {
-  return g_window != NULL ? (double)gtk_widget_get_height(g_window) : 0.0;
+  int h = g_window != NULL ? gtk_widget_get_height(g_window) : 0;
+  if (h <= 0) {
+    h = g_requested_h;
+  }
+  return (double)h;
 }
 
 // The resize tag the model's `on_resize` named, or -1. GTK 4's window has

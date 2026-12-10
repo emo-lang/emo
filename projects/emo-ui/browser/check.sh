@@ -94,7 +94,7 @@ expect 0 "the style mapping and its test type-check" "$rc"
 EMO_REGISTRY="$REG" "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the style mapping's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 38 "all thirty-eight assertions pass" "$n"
+expect 46 "all forty-six assertions pass" "$n"
 
 # --- the backend --------------------------------------------------------
 #

@@ -1523,6 +1523,70 @@ def key_shift_tab() Int64 {
   return 1017
 }
 
+// The rest of the extended keyboard: the page keys a scrolled list
+// reads, Insert, and the function keys. Numbers above 255 like the
+// rest, in one run after Shift-Tab, so a backend that decodes them
+// hands over numbers no byte and no printable key can be.
+def key_page_up() Int64 {
+  return 1018
+}
+
+def key_page_down() Int64 {
+  return 1019
+}
+
+def key_insert() Int64 {
+  return 1020
+}
+
+def key_f1() Int64 {
+  return 1021
+}
+
+def key_f2() Int64 {
+  return 1022
+}
+
+def key_f3() Int64 {
+  return 1023
+}
+
+def key_f4() Int64 {
+  return 1024
+}
+
+def key_f5() Int64 {
+  return 1025
+}
+
+def key_f6() Int64 {
+  return 1026
+}
+
+def key_f7() Int64 {
+  return 1027
+}
+
+def key_f8() Int64 {
+  return 1028
+}
+
+def key_f9() Int64 {
+  return 1029
+}
+
+def key_f10() Int64 {
+  return 1030
+}
+
+def key_f11() Int64 {
+  return 1031
+}
+
+def key_f12() Int64 {
+  return 1032
+}
+
 // ---- The focus order (step 98) ----
 //
 // Focus is application state, so the order is the application's list.

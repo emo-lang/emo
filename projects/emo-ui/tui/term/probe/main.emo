@@ -1,0 +1,72 @@
+import "emo/ui"
+import "emo/ui_tui"
+import "emo/ui_tui_term"
+
+// The real input path's probe: the terminal backend driven by the
+// standard library's decoded events over a pipe. The gate feeds SGR
+// mouse reports and key bytes into stdin; the bytes a terminal would
+// send decode the same without raw mode, and the frames the backend
+// paints are the run's stdout.
+//
+// The screen: a button, a focused field and a scrolled list, the tree
+// the routing tests use. The pipe's bytes press the button, type into
+// the field, wheel the list, tick twice and resize the frame.
+
+enum Msg { hit, typed, scrolled, resized, ticked }
+
+class Model {
+  def init(count Int64, draft String) {
+    self.count = count
+    self.draft = draft
+  }
+
+  def count() Int64 {
+    return self.count
+  }
+
+  def draft() String {
+    return self.draft
+  }
+
+  def with(count Int64, draft String) Model {
+    return Model.new(count: count, draft: draft)
+  }
+}
+
+def update(msg Msg, m Model) Model {
+  case msg {
+    Msg.hit then { return m.with(m.count() + 1, m.draft()) }
+    Msg.typed then { return m.with(m.count(), m.draft() + "z") }
+    Msg.scrolled then { return m.with(m.count() + 10, m.draft()) }
+    Msg.resized then { return m.with(m.count() + 100, m.draft()) }
+    Msg.ticked then { return m.with(m.count() + 1000, m.draft()) }
+  }
+}
+
+def view(reg ui.Registry, m Model) ui.Node {
+  const hit = reg.on(Msg.hit)
+  const typed = reg.on_input("draft", -> (t String, k Int64) {
+    if k == ui.key_enter() {
+      return Msg.ticked
+    }
+    return Msg.typed
+  })
+  const wheel = reg.on_pointer("scroll", -> (e ui.PointerEvent) {
+    return Msg.scrolled
+  })
+  return ui.column([
+    ui.text("hits ${m.count()}", ui.style()),
+    ui.button("Hit", hit, ui.style()),
+    ui.focused_input(m.draft(), typed, 0 - 1, ui.style()),
+    ui.scrolled_event([ui.text("lines", ui.style())], 0.0, 0.0, wheel,
+      ui.style().with_height(2.0))
+  ], ui.style())
+}
+
+def main() {
+  const be = ui_tui.backend_opts(width: 14, height: 6,
+    input: ui_tui_term.real_input(30), opts: ui_tui.Options.new(alt: false, mouse: true))
+  ui.run(view, update, Model.new(count: 0, draft: ""), be)
+}
+
+main()

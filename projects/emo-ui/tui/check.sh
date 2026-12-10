@@ -63,7 +63,7 @@ expect 0 "the backend and its test type-check" "$rc"
 EMO_REGISTRY="$REG" "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the box model's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 28 "all twenty-eight assertions pass" "$n"
+expect 57 "all fifty-seven assertions pass" "$n"
 
 # --- which targets can compile the package ------------------------------
 #
@@ -115,7 +115,10 @@ expect_same_file() {
 # every target that lowers the loop, run each artifact its own way, and
 # compare the bytes to the interpreter's file. `wasm` cannot run it —
 # the package has no `ui_tui` there (`CHECK.md`) — so its refusal is
-# what is pinned instead.
+# what is pinned instead. `beam` is pinned the same way for now: the
+# OTP 29.1 compiler loops on the consumer module this backend's code
+# shapes compile into (`CHECK.md`, the beam legs), so `emo/ui_tui`
+# leaves `beam` out of its manifest until the compiler is fixed.
 corpus_build() {
   mkdir -p "$3"
   ( cd "$1" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$2" -o \
@@ -145,7 +148,7 @@ check_corpus() {
   expect 0 "the $what runs on the interpreter" "$rc"
   expect_same_file "$want" "$root/interp.txt" \
     "and prints the file it is pinned to"
-  for t in ocaml c typescript beam; do
+  for t in ocaml c typescript; do
     corpus_build "$dir" "$t" "$root/$t" && rc=0 || rc=$?
     expect 0 "the $what builds for $t" "$rc"
     run_target "$t" "$root"
@@ -153,6 +156,13 @@ check_corpus() {
     expect_same_file "$want" "$root/$t.txt" \
       "the $what's bytes on $t are the interpreter's"
   done
+  corpus_build "$dir" beam "$root/beam" && rc=0 || rc=$?
+  # The consumer reaches its dependency's manifest first: `emo/ui_tui`
+  # leaves `beam` out, so resolution refuses before any emitter runs.
+  got=$(grep -o -m1 "does not declare the \`beam\` target" "$OUT.log" \
+    | head -1 || true)
+  expect "does not declare the \`beam\` target" \
+    "the $what --target beam says why" "$got"
   corpus_build "$dir" wasm "$root/wasm" && rc=0 || rc=$?
   # The consumer reaches its dependency's manifest first: `emo/ui_tui`
   # leaves `wasm` out, so resolution refuses before any emitter runs.
@@ -177,6 +187,12 @@ check_corpus layout layout/expected.txt "$PWD/.emo-build/check/layout" "layout"
 # `text/` is a wrapped paragraph and an ellipsized caption on one screen
 # (step 105), so the terminal's wrap is pinned on every target.
 check_corpus text text/expected.txt "$PWD/.emo-build/check/text" "text"
+# `golden/mouse/` is the interactive round's golden: the click, the
+# typing, the wheel, the resize and the tick arriving as unresolved
+# steps — the hit table, the focused field, the diff repaint and the
+# refit pinned as the bytes a real terminal produces.
+MOUSE=$PWD/golden/mouse
+check_corpus "$MOUSE" "$MOUSE/expected.txt" "$PWD/.emo-build/check/mouse" "mouse golden"
 EX=$PWD/../../../examples/tui_menu
 check_corpus "$EX" "$EX/expected.txt" "$PWD/.emo-build/check/example" "example"
 

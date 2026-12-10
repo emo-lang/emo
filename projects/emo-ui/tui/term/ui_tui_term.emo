@@ -1,0 +1,240 @@
+import "emo/ui_tui"
+import "term"
+
+// The real terminal's input source: the standard library's `term`
+// package decoded into the backend's `Step`s, one `Input` the backend's
+// loop polls. `poll` waits at most the loop's wait for the next event
+// and answers it routed — a key becomes an unresolved key or text step
+// the backend delivers on the focused field's tag, a mouse report
+// becomes an unresolved pointer step the backend hit-tests, a resize
+// becomes a resize step, and the clock's ticks come back as tick steps
+// the loop's timers ride. `now_ms` is the package's monotonic clock,
+// the one the deadlines are measured against.
+//
+// The first poll enables raw mode, which is the real terminal's shape;
+// on a pipe — the gate's probe — enable_raw refuses and the input
+// still decodes, the same bytes a terminal sends.
+//
+// The size is polled between events: a tick that finds the terminal a
+// different size becomes a resize step, its new size riding the step's
+// x and y. An input that has ended — the pipe closed, the terminal
+// gone — answers (R.error, reason), which is what ends the backend's
+// run the way an exhausted script does.
+
+class TermInput {
+  def init(poll_ms Int64) {
+    self.poll_ms = poll_ms
+    self.raw = Box.new(false)
+    self.last_w = Box.new(0 - 1)
+    self.last_h = Box.new(0 - 1)
+  }
+
+  def raw_on() Bool {
+    if !self.raw.read() {
+      case term.enable_raw() {
+        (R.ok, _) then { self.raw.replace(true) }
+        (R.error, _) then { }
+      }
+    }
+    return true
+  }
+
+  def poll(wait_ms Int64) (R, ui_tui.Step) {
+    self.raw_on()
+    var left = wait_ms
+    if left < 0 {
+      left = self.poll_ms
+    }
+    if left > self.poll_ms {
+      left = self.poll_ms
+    }
+    case term.poll_event(left) {
+      (R.ok, e) then {
+        return self.step_of(e)
+      }
+      (R.error, why) then {
+        return (R.error, why)
+      }
+    }
+  }
+
+  // One decoded event as the backend's step, or (R.error, reason) when
+  // the event is the source's end — `Key.eof` and the bytes this
+  // package does not decode both stop the run, the way an exhausted
+  // script does.
+  def step_of(e term.Event) (R, ui_tui.Step) {
+    if e.kind() == term.EventKind.key {
+      return self.key_to_step(e.key(), e.code())
+    }
+    if e.kind() == term.EventKind.mouse_down {
+      return (R.ok, self.point_step(e, ui.pointer_down(), 0.0, 0.0))
+    }
+    if e.kind() == term.EventKind.mouse_up {
+      return (R.ok, self.point_step(e, ui.pointer_up(), 0.0, 0.0))
+    }
+    if e.kind() == term.EventKind.mouse_move {
+      return (R.ok, self.point_step(e, ui.pointer_move(), 0.0, 0.0))
+    }
+    if e.kind() == term.EventKind.wheel_up {
+      return (R.ok, self.point_step(e, ui.pointer_wheel(), 0.0, 0.0 - 1.0))
+    }
+    if e.kind() == term.EventKind.wheel_down {
+      return (R.ok, self.point_step(e, ui.pointer_wheel(), 0.0, 1.0))
+    }
+    // A tick: the size's turn. A terminal that answers the same size as
+    // before is an ordinary tick; one that changed becomes a resize
+    // step.
+    case term.size() {
+      (R.ok, size) then {
+        const (w, h) = size
+        if w != self.last_w.read() || h != self.last_h.read() {
+          self.last_w.replace(w)
+          self.last_h.replace(h)
+          if self.first_size() {
+            return (R.ok, tick_step())
+          }
+          return (R.ok, ui_tui.Step.new(tag: 0 - 1, text: "", key: 0,
+            kind: ui_tui.step_resize(), x: w.to_float64(),
+            y: h.to_float64(), dx: 0.0, dy: 0.0, mods: 0))
+        }
+        return (R.ok, tick_step())
+      }
+      (R.error, _) then {
+        return (R.ok, tick_step())
+      }
+    }
+  }
+
+  def first_size() Bool {
+    return self.last_w.read() < 0
+  }
+
+  // The keys a terminal sends, mapped onto the core's codes.
+  def key_to_step(k term.Key, code Int64) (R, ui_tui.Step) {
+    if k == term.Key.enter {
+      return (R.ok, ui_tui.key_step(ui.key_enter()))
+    }
+    if k == term.Key.tab {
+      return (R.ok, ui_tui.key_step(ui.key_tab()))
+    }
+    if k == term.Key.back_tab {
+      return (R.ok, ui_tui.key_step(ui.key_shift_tab()))
+    }
+    if k == term.Key.backspace {
+      return (R.ok, ui_tui.key_step(ui.key_backspace()))
+    }
+    if k == term.Key.escape {
+      return (R.ok, ui_tui.key_step(ui.key_escape()))
+    }
+    if k == term.Key.delete {
+      return (R.ok, ui_tui.key_step(ui.key_delete()))
+    }
+    if k == term.Key.up {
+      return (R.ok, ui_tui.key_step(ui.key_up()))
+    }
+    if k == term.Key.down {
+      return (R.ok, ui_tui.key_step(ui.key_down()))
+    }
+    if k == term.Key.left {
+      return (R.ok, ui_tui.key_step(ui.key_left()))
+    }
+    if k == term.Key.right {
+      return (R.ok, ui_tui.key_step(ui.key_right()))
+    }
+    if k == term.Key.home {
+      return (R.ok, ui_tui.key_step(ui.key_home()))
+    }
+    if k == term.Key.end {
+      return (R.ok, ui_tui.key_step(ui.key_end()))
+    }
+    if k == term.Key.page_up {
+      return (R.ok, ui_tui.key_step(ui.key_page_up()))
+    }
+    if k == term.Key.page_down {
+      return (R.ok, ui_tui.key_step(ui.key_page_down()))
+    }
+    if k == term.Key.insert {
+      return (R.ok, ui_tui.key_step(ui.key_insert()))
+    }
+    if k == term.Key.char {
+      if code < 128 {
+        // The printable ASCII as a one-character text step, the way a
+        // field's typing arrives.
+        return (R.ok, ui_tui.text_step(term.code_str(code)))
+      }
+      return (R.ok, ui_tui.Step.new(tag: 0 - 1, text: "", key: code, kind: 0,
+        x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, mods: 0))
+    }
+    if k == term.Key.ctrl {
+      // The control chords are their own bytes — Ctrl-Q is 17, the
+      // core's key_quit.
+      return (R.ok, ui_tui.Step.new(tag: 0 - 1, text: "", key: code, kind: 0,
+        x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, mods: 0))
+    }
+    if k == term.Key.alt {
+      return (R.ok, ui_tui.Step.new(tag: 0 - 1, text: "", key: code, kind: 0,
+        x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, mods: 4))
+    }
+    if k == term.Key.f1 {
+      return (R.ok, ui_tui.key_step(ui.key_f1()))
+    }
+    if k == term.Key.f2 {
+      return (R.ok, ui_tui.key_step(ui.key_f2()))
+    }
+    if k == term.Key.f3 {
+      return (R.ok, ui_tui.key_step(ui.key_f3()))
+    }
+    if k == term.Key.f4 {
+      return (R.ok, ui_tui.key_step(ui.key_f4()))
+    }
+    if k == term.Key.f5 {
+      return (R.ok, ui_tui.key_step(ui.key_f5()))
+    }
+    if k == term.Key.f6 {
+      return (R.ok, ui_tui.key_step(ui.key_f6()))
+    }
+    if k == term.Key.f7 {
+      return (R.ok, ui_tui.key_step(ui.key_f7()))
+    }
+    if k == term.Key.f8 {
+      return (R.ok, ui_tui.key_step(ui.key_f8()))
+    }
+    if k == term.Key.f9 {
+      return (R.ok, ui_tui.key_step(ui.key_f9()))
+    }
+    if k == term.Key.f10 {
+      return (R.ok, ui_tui.key_step(ui.key_f10()))
+    }
+    if k == term.Key.f11 {
+      return (R.ok, ui_tui.key_step(ui.key_f11()))
+    }
+    if k == term.Key.f12 {
+      return (R.ok, ui_tui.key_step(ui.key_f12()))
+    }
+    // `Key.eof` and `Key.unknown`: the source's end.
+    return (R.error, "term: the input ended")
+  }
+
+  // A mouse report as an unresolved pointer step, the point global and
+  // the modifiers riding. A wheel's delta rides the step's dy.
+  def point_step(e term.Event, kind Int64, dx Float64, dy Float64) ui_tui.Step {
+    return ui_tui.Step.new(tag: 0 - 1, text: "", key: 0, kind: kind,
+      x: e.x().to_float64(), y: e.y().to_float64(), dx: dx, dy: dy,
+      mods: e.mods())
+  }
+
+  def now_ms() Int64 {
+    return term.now_ms()
+  }
+}
+
+// A tick step: no tag, nothing to route — the loop's turn to fire the
+// clock's due timers.
+def tick_step() ui_tui.Step {
+  return ui_tui.Step.new(tag: 0 - 1, text: "", key: 0, kind: ui_tui.step_tick(),
+    x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, mods: 0)
+}
+
+def real_input(poll_ms Int64) ui_tui.Input {
+  return TermInput.new(poll_ms: poll_ms)
+}

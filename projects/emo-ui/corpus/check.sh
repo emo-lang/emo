@@ -12,8 +12,9 @@
 # resolves the way an application does.
 #
 # The debug and SSR entries must be byte-identical on all five hosted
-# targets, `c` and `ocaml` included; the terminal entry has four targets
-# (`wasm` has no `printf`) and its refusal is pinned instead.
+# targets, `c` and `ocaml` included; the terminal entry has three
+# targets (`wasm` has no `printf`, and `beam` waits out the OTP 29.1
+# compiler bug — `CHECK.md`) and their refusals are pinned instead.
 #
 # Usage: ./check.sh
 
@@ -122,14 +123,21 @@ check_entry debug debug/expected.txt "$PWD/.emo-build/check/debug" \
 check_entry ssr ssr/expected.txt "$PWD/.emo-build/check/ssr" \
   "SSR entry" ocaml c typescript wasm beam
 check_entry tui tui/expected.txt "$PWD/.emo-build/check/tui" \
-  "terminal entry" ocaml c typescript beam
+  "terminal entry" ocaml c typescript
 
-# The terminal backend declares four targets: `wasm` has no `printf`, so
+# The terminal backend declares three targets now: `wasm` has no
+# `printf`, and `beam` is out until the OTP 29.1 compiler stops looping
+# on the consumer module this backend compiles into (`CHECK.md`), so
 # resolution refuses before any emitter runs.
 entry_build tui wasm "$PWD/.emo-build/check/tui/wasm" && rc=0 || rc=$?
 got=$(grep -o -m1 "does not declare the \`wasm\` target" "$OUT.log" \
   | head -1 || true)
 expect "does not declare the \`wasm\` target" \
   "the terminal entry --target wasm says why" "$got"
+entry_build tui beam "$PWD/.emo-build/check/tui/beam" && rc=0 || rc=$?
+got=$(grep -o -m1 "does not declare the \`beam\` target" "$OUT.log" \
+  | head -1 || true)
+expect "does not declare the \`beam\` target" \
+  "the terminal entry --target beam says why" "$got"
 
 exit $fail

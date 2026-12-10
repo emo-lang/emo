@@ -217,10 +217,11 @@ expect 0 "the application lowers for riscv64" "$rc"
 hosted debug main expected.txt "headless calculator" ocaml c typescript wasm beam
 hosted ssr main ssr/expected.txt "server-rendered calculator" \
   ocaml c typescript wasm beam
-# The terminal backend declares four targets: `wasm` has no `printf`, so
-# resolution refuses before any emitter runs.
+# The terminal backend declares three targets now: `wasm` has no
+# `printf`, and `beam` waits out the OTP 29.1 compiler bug (`CHECK.md`),
+# so resolution refuses before any emitter runs.
 hosted tui main tui/expected.txt "terminal calculator" \
-  ocaml c typescript beam
+  ocaml c typescript
 # The framebuffer entry declares all five, but `beam` runs its own leg
 # below.
 hosted fb main fb/expected.txt "framebuffer calculator" \
@@ -232,6 +233,13 @@ got=$(grep -o -m1 "does not declare the \`wasm\` target" "$OUT.log" \
   | head -1 || true)
 expect "does not declare the \`wasm\` target" \
   "the terminal entry --target wasm says why" "$got"
+
+mkdir -p "$PWD/.emo-build/check/tui/beam"
+build tui main.emo beam "$PWD/.emo-build/check/tui/beam/out" && rc=0 || rc=$?
+got=$(grep -o -m1 "does not declare the \`beam\` target" "$OUT.log" \
+  | head -1 || true)
+expect "does not declare the \`beam\` target" \
+  "the terminal entry --target beam says why" "$got"
 
 # --- the framebuffer's beam leg: the page session ------------------------
 #
@@ -273,7 +281,8 @@ expect_same_file "$W/page-frames.txt" "$FP/beam.txt" \
 
 head -n "$WINDOW_LINES" expected.txt >"$W/window.txt"
 head -n "$PAGE_LINES" expected.txt >"$W/page.txt"
-grep '^display ' tui/expected.txt | head -n "$WINDOW_LINES" >"$W/tui.trace"
+perl -pe 's/\x1b\[[0-9;]*[a-zA-Z]//g' tui/expected.txt \
+  | grep -o "display [^[:cntrl:]]*" | head -n "$WINDOW_LINES" >"$W/tui.trace"
 expect_same_file "$W/window.txt" "$W/tui.trace" \
   "the terminal golden's trace is the window session's lines"
 grep '^display ' fb/expected.txt | head -n "$WINDOW_LINES" >"$W/fb.trace"

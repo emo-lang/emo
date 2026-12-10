@@ -1,7 +1,7 @@
 package {
   name = "emo/tui_menu"
   version = "0.1.0"
-  targets = ["ocaml", "typescript", "beam"]
+  targets = ["ocaml", "typescript"]
 
   deps {
     "emo/ui" = "0.1.0"
