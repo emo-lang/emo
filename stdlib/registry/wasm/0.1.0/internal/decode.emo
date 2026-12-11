@@ -16,7 +16,12 @@ def debug_print_outcome(label String, o (Bool, String, Int64, String)) Int64 {
   return 0
 }
 
-def module_from(data Bytes) (Bool, String, Int64, String) {  const r = internal.reader.over(data)
+def module_from(data Bytes) (Bool, String, Int64, String) {
+  // The type-immediate memo lives one validation long: canonical ids
+  // name a module's own types, so a second module would read the
+  // first one's fields.
+  internal.reader.struct_infos_reset()
+  const r = internal.reader.over(data)
   const head = internal.reader.take(r, 8)
   const rr = head[0]
   if rr.failed {

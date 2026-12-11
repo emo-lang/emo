@@ -1594,11 +1594,32 @@ bool emo_is_class(emo_value instance, const emo_vtable *vt) {
   return (const emo_vtable *)*emo_payload(instance) == vt;
 }
 
+/* The name-to-slot map is immutable per vtable, and interpreted code
+   reads the same few fields of the same few classes over and over — a
+   direct-mapped memo answers the repeats without the strcmp scan; any
+   miss falls back to it. */
+typedef struct {
+  const emo_vtable *vt;
+  const char *name;
+  int64_t index;
+} emo_field_slot;
+
 emo_value emo_field_by_name(emo_value instance, const char *name) {
   const emo_vtable *vt = emo_vtable_of(instance);
+  static emo_field_slot memo[1024];
+  uint64_t h = (uint64_t)(uintptr_t)vt;
+  for (const unsigned char *p = (const unsigned char *)name; *p; p++)
+    h = (h * 131) + *p;
+  emo_field_slot *e = &memo[h & 1023];
+  if (e->vt == vt && e->name == name)
+    return (emo_value)emo_payload(instance)[e->index + 1];
   for (int64_t i = 0; i < vt->field_count; i++)
-    if (strcmp(vt->field_names[i], name) == 0)
+    if (strcmp(vt->field_names[i], name) == 0) {
+      e->vt = vt;
+      e->name = name;
+      e->index = i;
       return (emo_value)emo_payload(instance)[i + 1];
+    }
   fprintf(stderr, "runtime error: no field `%s` on #%s\n", name,
           vt->class_name);
   exit(70);
@@ -2834,15 +2855,14 @@ void emo_pool_exit(void) {
   emo_frame_free = f;
 }
 
-static emo_pool *emo_pool_of(void) {
-  emo_frame *f = emo_cur_frame();
-  return &f->pool;
-}
-
 emo_value emo_autorelease(emo_value v) {
   if (v == 0 || (v & 7) != 0) return v;
   emo_frame *pf = emo_cur_frame();
-  if (getenv("EMO_TRACE"))
+  /* EMO_TRACE is read once: this runs per heap value, and a getenv
+     scans the whole environment under a lock every call. */
+  static int trace_on = -1;
+  if (trace_on < 0) trace_on = getenv("EMO_TRACE") != NULL;
+  if (trace_on)
     fprintf(stderr, "[trace] autorelease v=%p frame=%p pid=%lld\n", (void *)v,
             (void *)pf, (long long)(emo_current ? emo_current->pid : -1));
   emo_pool_push(&pf->pool, v);

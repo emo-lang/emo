@@ -1016,8 +1016,10 @@ class Frame {
 }
 
 // Pop one value: the real code, or Unknown when the current frame is
-// unreachable and the stack is at its floor. The array comes back
-// truncated to the new height.
+// unreachable and the stack is at its floor. The array is left alone —
+// its length is a high-water mark the pops never lower — so a pop is a
+// read, and the rebuild it used to pay made deep bodies quadratic in
+// the interpreter.
 // (ok, code, stack, height)
 def vpop(stack Array[Int64], height Int64, f Frame) (Bool, Int64, Array[Int64], Int64) {
   if height == f.height {
@@ -1026,13 +1028,15 @@ def vpop(stack Array[Int64], height Int64, f Frame) (Bool, Int64, Array[Int64], 
     }
     return (false, 0, stack, height)
   }
-  return (true, stack[height - 1], trunc_to(stack, height - 1), height - 1)
+  return (true, stack[height - 1], stack, height - 1)
 }
 
 // Tail-accumulator form: a method call on a recursive result
 // (`f(n-1).append(x)`) sends the interpreter into a spin past ~25
 // nesting levels (step 21 pressure, reproduced in isolation) — the
-// append rides in argument position instead.
+// append rides in argument position instead. The value stack no longer
+// lands here (pops leave the array to the height); this stays for the
+// locals' initialization stack, whose height is its own length.
 def trunc_to(items Array[Int64], n Int64) Array[Int64] {
   return trunc_to_rest(items, n, 0, [])
 }
@@ -1071,9 +1075,21 @@ def vpop_ref(stack Array[Int64], height Int64, f Frame) (Bool, Int64, Array[Int6
   return p
 }
 
-// Push a value.
+// Push a value. The array's length is a high-water mark: a slot below
+// it holds a popped value and the push overwrites it in place; only
+// at the mark does the array grow.
 def vpush(stack Array[Int64], height Int64, code Int64) (Array[Int64], Int64) {
-  return (stack.append(code), height + 1)
+  return (stack_put(stack, height, code), height + 1)
+}
+
+// The one stack write: in place below the high-water length, append
+// at it.
+def stack_put(stack Array[Int64], height Int64, code Int64) Array[Int64] {
+  if height < stack.length() {
+    stack[height] = code
+    return stack
+  }
+  return stack.append(code)
 }
 
 
@@ -1252,7 +1268,7 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     const inits2 = trunc_to(inits, f.init_h)
     const f2 = Frame.new(1, f.start_types, f.end_types, f.height, false, inits2.length())
     const pu = push_all(e[2], e[3], false, f.start_types)
-    return vinstrs(r1, pu[0], pu[1], trunc_frames(frames, ftop).append(f2), ftop, result_codes, (lcs, lin2, inits2), c)
+    return vinstrs(r1, pu[0], pu[1], frames_put(frames, ftop, f2), ftop, result_codes, (lcs, lin2, inits2), c)
   }
   if op == 2 || op == 3 || op == 4 {
     return vblock(r1, op, stack, height, frames, ftop, result_codes, loc, c)
@@ -1260,7 +1276,7 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
   // unreachable
   if op == 0 {
     const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true, f.init_h)
-    return vinstrs(r1, trunc_to(stack, f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, loc, c)
+    return vinstrs(r1, stack, f.height, frames_put(frames, ftop, f2), ftop, result_codes, loc, c)
   }
   // nop
   if op == 1 {
@@ -1278,7 +1294,7 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
       return bail(r1, r1.pos, "type mismatch")
     }
     const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true, f.init_h)
-    return vinstrs(l[0], trunc_to(e[2], f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, loc, c)
+    return vinstrs(l[0], e[2], f.height, frames_put(frames, ftop, f2), ftop, result_codes, loc, c)
   }
   // br_if l
   if op == 13 {
@@ -1335,7 +1351,7 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
       return bail(d[0], d[0].pos, "type mismatch")
     }
     const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true, f.init_h)
-    return vinstrs(d[0], trunc_to(e[2], f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, loc, c)
+    return vinstrs(d[0], e[2], f.height, frames_put(frames, ftop, f2), ftop, result_codes, loc, c)
   }
   // return
   if op == 15 {
@@ -1344,7 +1360,7 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
       return bail(r1, r1.pos, "type mismatch")
     }
     const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true, f.init_h)
-    return vinstrs(r1, trunc_to(e[2], f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, loc, c)
+    return vinstrs(r1, e[2], f.height, frames_put(frames, ftop, f2), ftop, result_codes, loc, c)
   }
   // call x
   if op == 16 {
@@ -1782,7 +1798,7 @@ def vtail_call(r Reader, off Int64, stack Array[Int64], height Int64, frames Arr
     return bail(r, r.pos, "type mismatch")
   }
   const f2 = Frame.new(f.kind, f.start_types, f.end_types, f.height, true, f.init_h)
-  return vinstrs(r, trunc_to(e[2], f.height), f.height, trunc_frames(frames, ftop).append(f2), ftop, result_codes, loc, c)
+  return vinstrs(r, e[2], f.height, frames_put(frames, ftop, f2), ftop, result_codes, loc, c)
 }
 
 // The signature of function x: (ok, offset into the closed forms).
@@ -2294,7 +2310,34 @@ def struct_imm(r Reader, c Ctx) (Reader, Int64, Array[Int64], Int64) {
     return (bail(x[0], x[0].pos, "unknown type"), -1, [], -1)
   }
   const id = c.tc.canon[x[1]]
-  return (x[0], x[1], field_values(id, 0, []), id)
+  const info = struct_info(id)
+  return (x[0], x[1], info[0], id)
+}
+
+// The canonical type's unpacked field codes and whether every field
+// is defaultable, memoized for the validation in progress. The fields
+// answer every struct.new's pops; a rebuild per instruction occurrence
+// churned the heap on every one of a struct-heavy module's bodies.
+var struct_infos = []
+
+def struct_infos_reset() Int64 {
+  struct_infos = []
+  return 0
+}
+
+def struct_info(id Int64) (Array[Int64], Bool) {
+  var i = 0
+  while i < struct_infos.length() {
+    const e = struct_infos[i]
+    if e[0] == id {
+      return (e[1], e[2])
+    }
+    i = i + 1
+  }
+  const fields = field_values(id, 0, [])
+  const deft = struct_defaultable(id, 0)
+  struct_infos = struct_infos.append((id, fields, deft))
+  return (fields, deft)
 }
 
 def field_values(id Int64, i Int64, acc Array[Int64]) Array[Int64] {
@@ -2678,7 +2721,7 @@ def push_rest(stack Array[Int64], height Int64, codes Array[Int64], i Int64) (Ar
   if i == codes.length() {
     return (stack, height)
   }
-  return push_rest(stack.append(codes[i]), height + 1, codes, i + 1)
+  return push_rest(stack_put(stack, height, codes[i]), height + 1, codes, i + 1)
 }
 
 
@@ -2708,10 +2751,10 @@ def vblock(r Reader, kind Int64, stack Array[Int64], height Int64, frames Array[
   // and the frame remembers where the initialization stack stood.
   const pu = push_all(e[2], e[3], false, bt[1])
   const nf = Frame.new(kind, bt[1], bt[2], e[3], false, loc[2].length())
-  // Truncate to the live prefix first: a bare append lands after
-  // stale popped frames, and frames[ftop + 1] would read the stale
-  // one (found via block.wast's singular body).
-  return vinstrs(bt[0], pu[0], pu[1], trunc_frames(frames, ftop + 1).append(nf), ftop + 1, result_codes, loc, c)
+  // The new frame writes over whatever a pop left at its slot: a bare
+  // append lands after stale popped frames, and frames[ftop + 1] would
+  // read the stale one (found via block.wast's singular body).
+  return vinstrs(bt[0], pu[0], pu[1], frames_put(frames, ftop + 1, nf), ftop + 1, result_codes, loc, c)
 }
 
 
@@ -2844,17 +2887,14 @@ def bt_rest(r Reader, n Int64, frames Array[Frame], ftop Int64, want Array[Int64
   return bt_rest(d[0], n - 1, frames, ftop, want, pu[0], pu[1], f, seen + 1)
 }
 
-// The frame stack is an Array with a logical top index: pushes append
-// (the copy is the price of persistent arrays), pops just move the
-// top — a rebuild-per-pop made deep nesting quadratic-to-worse in the
-// interpreter (found via block.wast's kitchen-sink module).
-def trunc_frames(items Array[Frame], n Int64) Array[Frame] {
-  return trunc_frames_rest(items, n, 0, [])
-}
-
-def trunc_frames_rest(items Array[Frame], n Int64, i Int64, acc Array[Frame]) Array[Frame] {
-  if i >= n {
-    return acc
+// The frame stack is an Array with a logical top index: pops just move
+// the top, and a push writes the new frame over whatever a pop left at
+// that slot — a rebuild-per-push made deep nesting quadratic-to-worse
+// in the interpreter (found via block.wast's kitchen-sink module).
+def frames_put(frames Array[Frame], at Int64, nf Frame) Array[Frame] {
+  if at < frames.length() {
+    frames[at] = nf
+    return frames
   }
-  return trunc_frames_rest(items, n, i + 1, acc.append(items[i]))
+  return frames.append(nf)
 }
