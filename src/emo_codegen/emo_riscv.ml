@@ -5409,6 +5409,12 @@ emo_start:
     la t0, emo_user_console_hook
     la t1, emo_console_hook
     sd t0, 0(t1)
+    # the line hook beside it: `println`'s whole line one crossing. The
+    # byte hook's crossings left a line open between its bytes, and
+    # another pass's line landed there.
+    la t0, emo_user_print_line
+    la t1, emo_print_line_hook
+    sd t0, 0(t1)
     call emo_runtime_init
     call emo_program
     li a7, 0
@@ -5446,17 +5452,22 @@ emo_user_alim_cell:
 
 (* The console hook's entry and its one-byte buffer (emo-desktop A10.3,
    T3.5's shape, the user profile's park): the boot stub writes the
-   entry into `emo_console_hook`, and every byte the runtime prints —
-   `println`, `emo_fail`'s announce — rides the gate's write verb from
-   this buffer, one byte per crossing. Before the park a user pass's
-   print fell into the legacy ecall, whose a0 the gate reads as a
+   entry into `emo_console_hook`, and a single byte the runtime emits —
+   `emo_fail`'s newline, a diagnostic's digit — rides the gate's write
+   verb from this buffer, one byte per crossing. Before the park a user
+   pass's print fell into the legacy ecall, whose a0 the gate reads as a
    buffer address and refuses: the bytes said nothing, the silence
    A7.2's first frame found and left. The buffer sits in the image's
    own .bss — the writable segment the gate's `check_write` admits
    (the cells page is not a segment, and a byte there dies at the
    range check; the first park put it there and the wire stayed
    silent) — and the gate's copy runs interrupt-masked, so no other
-   pass's byte can land between the store and the read. *)
+   pass's byte can land between the store and the read.
+   `println` no longer walks it (the line hook below): a body said one
+   byte per crossing was a line left open between its bytes, and the
+   wire's reader matches lines — the desktop's minute-turn repaint
+   tore the editor's `left` into `lef`, `desk 256`, `t` (2026-12-11).
+   The walk stays the road when the line hook answers otherwise. *)
 let user_console_hook_asm =
   {asm|
 
@@ -5473,10 +5484,91 @@ emo_user_console_hook:
     ecall                   #   is the kernel's — the direct boot reads
     ret                     #   the demo through the kernel's own serial
 
+# ---- The line hook's park ----
+#
+# emo_user_print_line: a0 = a body's start, a1 = its one-past end — the
+# whole line, the newline after it, through the gate's write verb in one
+# crossing; a0 = 1 back when it was said. The body cannot cross off its
+# own bytes: a pass's heap is an allocator's run outside the image's
+# segments, where the gate's range check refuses it — so every piece
+# lands first in the cell, the image's own .bss, a segment the check
+# admits. The gate stages one page (2048 bytes): a longer body crosses
+# a page at a time, the last piece the newline after it. The cell is
+# the image's, its passes' — the busy word claims it (one atomic swap,
+# no waiting): a pass finding it taken answers 0 and the byte walk
+# says the line, the road before the hook; a pass dying mid-line leaves
+# the word set and the image walks from then on, never silently.
+
+    .globl emo_user_print_line
+emo_user_print_line:
+    addi sp, sp, -32
+    sd ra, 0(sp)
+    sd s0, 8(sp)
+    sd s1, 16(sp)
+    sd s2, 24(sp)
+    la t2, emo_user_console_busy
+    li t4, 1
+    amoswap.d.aqrl t4, t4, (t2)
+    bnez t4, .Lupl_busy     # another pass of this image holds the cell
+    mv s0, a0               # the cursor
+    mv s1, a1               # the end
+.Lupl_page:
+    sub t1, s1, s0          # the bytes left
+    li s2, 2048             # the piece: the gate's staging page...
+    bleu t1, s2, .Lupl_piece
+    j .Lupl_copy
+.Lupl_piece:
+    mv s2, t1               #   ...or what is left under it
+.Lupl_copy:
+    la t2, emo_user_console_line
+    add t3, t2, s2          # the piece's one-past end in the cell
+.Lupl_byte:
+    bgeu t2, t3, .Lupl_said
+    lbu t4, 0(s0)
+    sb t4, 0(t2)
+    addi s0, s0, 1
+    addi t2, t2, 1
+    j .Lupl_byte
+.Lupl_said:
+    la a0, emo_user_console_line
+    mv a1, s2
+    li a7, 1
+    beq s2, t1, .Lupl_last  # the piece is what was left: the line's end
+    ecall
+    add s0, s0, s2
+    j .Lupl_page
+.Lupl_last:
+    li t4, 10
+    sb t4, 0(t2)            # the newline after the body
+    addi a1, a1, 1
+    ecall
+    la t2, emo_user_console_busy
+    amoswap.d.rl zero, zero, (t2)
+    li a0, 1                # said
+    j .Lupl_out
+.Lupl_busy:
+    li a0, 0                # not said: the caller's byte walk
+.Lupl_out:
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    addi sp, sp, 32
+    ret
+
     .section .bss
+    .balign 8
     .globl emo_user_console_byte
 emo_user_console_byte:
     .zero 1
+    .balign 8
+    .globl emo_user_console_busy
+emo_user_console_busy:
+    .zero 8
+    .globl emo_user_console_line
+emo_user_console_line:
+    .zero 2049
+    .balign 8
 |asm}
 
 (* The runtime body: everything the generated code calls — the heap
@@ -10951,7 +11043,11 @@ emo_f64_to_string:
     addi sp, sp, 128
     ret
 
-# emo_println: a0 = any dynamic value; the string form, a newline.
+# emo_println: a0 = any dynamic value; the string form, a newline. The
+# line hook goes first where one is parked (the user profile's): a0 =
+# the body's start, a1 = its one-past end, and a0 = 1 back when the
+# hook said the whole line itself — one gate crossing, the unit the
+# wire's reader matches; any other answer is the byte walk below.
     .globl emo_println
 emo_println:
     addi sp, sp, -16
@@ -10961,9 +11057,16 @@ emo_println:
     ld a1, 8(a0)
     addi a0, a0, 16
     add a1, a0, a1
+    la t0, emo_print_line_hook
+    ld t0, 0(t0)
+    beqz t0, .Lprintln_walk
+    jalr t0
+    bnez a0, .Lprintln_out
+.Lprintln_walk:
     call emo_print_bytes
     li a0, 10
     call emo_console_emit
+.Lprintln_out:
     ld ra, 0(sp)
     addi sp, sp, 16
     ret
@@ -14719,7 +14822,7 @@ emo_fail_write:
    carves live blocks from that end downward, and its const region is
    built once at startup from the top — a program whose root bumped into
    the region before the consts built could collide, and none does (the
-   builds are startup, the root's bump a few KiB of a 96 MiB heap; the
+   builds are startup, the root's bump a few KiB of a 4 MiB heap; the
    bound is CHECK.md's). *)
 let init_tail_asm ~(profile : string) : string =
   (* the region's floor rides as a token (the arena track's answer):
@@ -15697,19 +15800,21 @@ SECTIONS
 (* The stack and the value heap live in .bss — NOBITS, so neither weighs
    on the image; the entry stub clears the region before first use. The
    sizes are the one thing the image profiles (EmoOS T4.1) change in the
-   emitted runtime. The kernel profile keeps the 1 MiB stack and the
-   96 MiB heap: T2.1's boundary adapters forced the growth from 64 (a
-   typed call in a dynamic body allocated on both sides), and T2.2's
-   native bodies closed that window — `examples/fib`'s
-   `count_down(1000000)` now runs its recursion allocation-free — but
-   the headroom stays: dynamic bodies still box per operation. Since
-   T5.1 the heap is the root process's arena: every spawned process
-   gets its own 64 KiB carve from the root's remainder at spawn, and
-   the allocator charges whoever is running. The user profile is the
-   kernel's guest: one 64 KiB stack — the per-process stack size — over
-   an 8 MiB heap (its root's arena), the budget that fits the pre-SV39
-   user window under the board's 128 MiB with the process world beside
-   it; a gate-spawned pass's arena comes from the kernel's frame
+   emitted runtime. The kernel profile keeps the 1 MiB stack over a
+   4 MiB heap: T2.1's boundary adapters grew the heap to 96 (a typed
+   call in a dynamic body allocated on both sides), T2.2's native
+   bodies closed that window — `examples/fib`'s `count_down(1000000)`
+   runs its recursion allocation-free — and the desktop's rounds have
+   since given the headroom back to the frame allocator, whose hooks
+   serve every spawned pass (each arm's comment carries its
+   arithmetic). Since T5.1 the heap is the root process's arena: every
+   spawned process gets its own 64 KiB carve from the root's remainder
+   at spawn, and the allocator charges whoever is running. The user
+   profile is the kernel's guest: one 64 KiB stack — the per-process
+   stack size — over 8 MiB in all, the raw scratch's mebibyte under the
+   root's 7 MiB arena, the budget that fits the pre-SV39 user window
+   under the board's 128 MiB with the process world beside it; a
+   gate-spawned pass's arena comes from the kernel's frame
    allocator through the block hooks (T5.3) — or, hookless, from the
    kernel's own heap — and the trap shim hands the cursor across the
    boundary. QEMU virt's 128 MiB holds both. The heap's top 64 KiB is
@@ -15994,6 +16099,21 @@ emo_image_give_hook:
 
     .globl emo_console_hook
 emo_console_hook:
+    .zero 8
+
+# ---- The line hook ----
+#
+# Zero — the same clear, the same default — is the byte walk: `println`
+# says its body through the console hook one byte at a time. The user
+# profile's stub parks the entry that says a whole line in one gate
+# crossing here (a0 = the body's start, a1 = its one-past end, the
+# newline the hook's; a0 = 1 back when the line was said, anything
+# else the walk). A byte hook's crossings leave a line open between
+# its bytes — another pass's line lands there — and a kernel image's
+# own hook needs none of this: its bytes go straight to the device.
+
+    .globl emo_print_line_hook
+emo_print_line_hook:
     .zero 8
 
 # ---- The tick's scheduler side (EmoOS T3.6) ----

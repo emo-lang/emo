@@ -2507,8 +2507,13 @@ def pointer_ring_push(e Int64) Void {
 // the buttons the shell's chrome judges — is the poll's, and the seat's
 // share — the press-at and the move-at the focused window's reader
 // walks its window by (the drag's whole life) — is this stream's. The
-// era asleep, the proofs' own world, every word is this stream's. 0
-// when the head is not this stream's.
+// button's fall rides the seat's share too (emo-desktop M39, A39.2):
+// the release is the seat's disarm and the snap's apply, and an
+// application's window at the focus is who hears it — the poll leaves
+// it, the ground's focus its own again (the poll takes it, the
+// desktop's handler ignoring the lift). The era asleep, the proofs'
+// own world, every word is this stream's. 0 when the head is not this
+// stream's.
 def pointer_ring_stream_head() Int64 {
   var cons = peek64(pointer_ring_cons)
   if cons == peek64(pointer_ring_prod) {
@@ -2518,7 +2523,9 @@ def pointer_ring_stream_head() Int64 {
   if peek64(era_live_cell) != 0 {
     var ty = (e >> 48) & 65535
     if ty != 4 && ty != 5 {
-      return 0
+      if !(ty == 1 && (e & 4294967295) == 0 && !input_ground_focus()) {
+        return 0
+      }
     }
   }
   return e
@@ -6430,6 +6437,7 @@ def comp_word(w Int64, gpu Pid, me Pid) Void {
                               // own.
                               var rseat = comp_slots +
                                 (comp_slot_of(w) * comp_slot_bytes)
+                              println("c25 op ${op} word ${w}")
                               var rgrant = peek64(rseat)
                               var rww = peek64(rseat + 8)
                               var rhh = peek64(rseat + 16)
@@ -6463,8 +6471,10 @@ def comp_word(w Int64, gpu Pid, me Pid) Void {
                                       rpwh & 4294967295,
                                       peek64(comp_paint_pad_at(rentry)))
                                     blk_zero(rbase, rn * (block / 8))
+                                    println("rz pre new ${sv39.pa_of(rbase)} ${rn} old ${sv39.pa_of(robase)} ${ron} root ${rspace} acell ${peek64(arena_for + (caller_of(w) * 8))}")
                                     space.unmap_run(rspace,
                                       sv39.pa_of(robase), ron * block)
+                                    println("rz unmapped")
                                     var ri = 0
                                     while ri < ron {
                                       frames.give(robase + (ri * block))
@@ -6472,6 +6482,7 @@ def comp_word(w Int64, gpu Pid, me Pid) Void {
                                     }
                                     space.map_run(rspace,
                                       sv39.pa_of(rbase), rn * block)
+                                    println("rz mapped")
                                     poke64(rrow + 16, rbase)
                                     poke64(rrow + 24, rn)
                                     poke64(rrow + 32, rww)

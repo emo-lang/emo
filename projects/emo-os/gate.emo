@@ -1148,14 +1148,28 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
       // the poll takes and drops is the era's own: the ground's focus
       // (the strip's, the faces', the wallpaper's — one owner, the
       // caller's) names no stream reader, and the words are the ones
-      // the shell's own verb-12 read used to swallow.
+      // the shell's own verb-12 read used to swallow. The button's
+      // fall rides the seat's share too (M39, A39.2): the release is
+      // the seat's disarm and the snap's apply — the words the app's
+      // press-at armed — and an application's window at the focus is
+      // who hears it, the press-at's own verdict the stream's serve
+      // runs. The ground's focus names no stream reader: the poll
+      // takes it as the chrome's own, the desktop's handler ignoring
+      // the lift as it always has (A9.1's shape, the desk pass's
+      // windows).
       if evty == 4 || evty == 5 {
         if main.input_ground_focus() {
           poke64(era_pointer_ring_cons, peek64(era_pointer_ring_cons) + 1)
         }
       } else {
-        poke64(era_pointer_ring_cons, peek64(era_pointer_ring_cons) + 1)
-        return ev
+        if evty == 1 && (ev & 4294967295) == 0 &&
+           !main.input_ground_focus() {
+          // the release's share: left for the stream's head, the
+          // focused reader's disarm and apply
+        } else {
+          poke64(era_pointer_ring_cons, peek64(era_pointer_ring_cons) + 1)
+          return ev
+        }
       }
     }
     // The serial's byte when no read holds the lane: a parked verb-2
@@ -1476,6 +1490,7 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // at every ecall — the owner's own for this verb, the mapping the
     // swap remaps).
     poke64(rseat + 24, peek64(caller_space_cell))
+    println("g70 r0 ${r0} ${r1} ${r2} caller ${peek64(handoff_caller)} root ${peek64(caller_space_cell)}")
     return route_win_resize - (32 * rslot)
   }
   if n == 22 {

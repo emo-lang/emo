@@ -439,6 +439,13 @@ const seat_pv_side = buf + 2288
 // and the bar's press that finds it set is the menu's Maximize
 // toggle's second trigger.
 const seat_dc = buf + 2296
+// the maximize's own state (M39, A39.2): the toggle's branch read the
+// scale, and the maximize the work area's height cannot double — a
+// window 960 wide at the mode's 1920 — keeps the scale at one, the
+// second toggle maximizing again and the restore never spoken. The
+// flag the state's truth: the maximize sets it beside the scale, the
+// restore clears it, the branch and the menu's label read it.
+const seat_maxed = buf + 2304
 
 // The menu's surface up and painted: the popup declared by its role,
 // bound to the window, moved to the button's side (the
@@ -478,7 +485,7 @@ def seat_menu_open(f ui_fb.raster.Strike, surf Win) Void {
     ms.fill(menu_width(f) - 1, 0, 1, menu_height(f), menu_line())
     var i = 0
     while i < menu_items() {
-      ui_fb.text(f, menu_label(i, peek64(seat_scale) > 1), 12,
+      ui_fb.text(f, menu_label(i, peek64(seat_maxed) == 1), 12,
         4 + (i * menu_item_h(f)) + 4, menu_ink(), ms)
       i = i + 1
     }
@@ -520,7 +527,7 @@ def seat_toggle_max(surf Win) Void {
   const h = peek64(seat_hh)
   const workh = peek64(seat_mh) - emo_desktop.header_height() -
     emo_desktop.strip_height()
-  if peek64(seat_scale) == 1 {
+  if peek64(seat_maxed) == 0 {
     var s = peek64(seat_mw) / w
     const sh = workh / h
     if sh < s {
@@ -545,6 +552,7 @@ def seat_toggle_max(surf Win) Void {
     poke64(seat_scale, s)
     poke64(seat_wx, nx)
     poke64(seat_wy, ny)
+    poke64(seat_maxed, 1)
     // the toggle's own word (emo-desktop M39, A39.2): the wire's proof
     // the beats await — the maximize's scale named
     println("seat max ${s}")
@@ -560,6 +568,7 @@ def seat_toggle_max(surf Win) Void {
       (R.ok, _) then {}
     }
     poke64(seat_scale, 1)
+    poke64(seat_maxed, 0)
     poke64(seat_wx, peek64(seat_savedx))
     poke64(seat_wy, peek64(seat_savedy))
   }
@@ -990,6 +999,7 @@ class Keys {
     poke64(seat_mw, mw)
     poke64(seat_mh, mh)
     poke64(seat_scale, 1)
+    poke64(seat_maxed, 0)
     poke64(seat_menug, 0)
     poke64(seat_menub, 0)
     poke64(seat_drag, 0)

@@ -57,7 +57,7 @@ SECTIONS
   } :data
 
   /* The tick ring (T3.6) at its fixed address, in the free RAM above
-     the image's 96 MiB heap and under the top of the board's 128 MiB:
+     the image's 4 MiB heap and under the top of the board's 128 MiB:
      the kernel's own Emo code reads it with peek/poke like a device,
      and the trap shim reaches it by symbol. NOBITS — the image
      carries none of it; the init writes the cursors. */

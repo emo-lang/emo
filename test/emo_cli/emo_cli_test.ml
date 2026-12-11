@@ -4438,16 +4438,19 @@ let riscv64_profile_tests =
         Alcotest.(check bool)
           "the user heap is the budget above the scratch" true
           (contains user_asm "emo_heap_start:\n    .zero 7340032");
+        (* Pinned on the heap's own label: every profile's process
+           stacks are a `.zero 4194304` too, so the bare number alone
+           would match the user image as readily as the kernel's heap. *)
         Alcotest.(check bool)
           "the user image carries no kernel heap" true
-          (not (contains user_asm ".zero 100663296"));
+          (not (contains user_asm "emo_heap_start:\n    .zero 4194304"));
         let kernel_asm = Emo_codegen.Riscv.emit ~profile:"kernel" program in
         Alcotest.(check bool)
           "the kernel stub is the entry" true
           (contains kernel_asm "Boot profile A");
         Alcotest.(check bool)
-          "the kernel heap is the 32 MiB the HD desktop's round spent" true
-          (contains kernel_asm ".zero 33554432");
+          "the kernel heap is the 4 MiB the terminal's round left it" true
+          (contains kernel_asm "emo_heap_start:\n    .zero 4194304");
         Alcotest.(check bool)
           "the kernel keeps its single heap, no scratch carved" true
           (not (contains kernel_asm "emo_scratch_base")));
@@ -7411,7 +7414,7 @@ let metal_memory_tests =
           metal_received_array_out);
     tc "a sibling scope's same-named binding is a fresh one on the metal"
       (fun () -> boot "metal-sibling-scope" metal_sibling_scope_source "40\n");
-    (* 2000 × 64 KiB is 128 MiB against the image's 96 MiB heap: only a
+    (* 2000 × 64 KiB is 128 MiB against the image's 4 MiB heap: only a
        model that gives a dead Bytes back finishes this. *)
     tc "the metal's arena gives a dead Bytes back" (fun () ->
         boot "metal-arena-reuse" metal_arena_reuse_source "14000\ndone\n");

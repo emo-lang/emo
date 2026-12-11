@@ -141,19 +141,42 @@ def slot_of(root Int64, va Int64, level Int64) Int64 {
 }
 
 // One leaf: a 4 KiB page at level 0, a 2 MiB megapage at 1, a 1 GiB
-// gigapage at 2. The entry must be free — mapping an address twice is
-// a kernel bug — and both addresses aligned to the page the level
-// means.
+// gigapage at 2. The entry must map nothing — mapping an address twice
+// is a kernel bug — and both addresses aligned to the page the level
+// means. Nothing means no leaf and no live page below: the run a
+// resize freed is the run the next window takes at another length, and
+// the megapage the longer one wants may be the one the shorter one's
+// pages crossed.
 def map(root Int64, va Int64, pa Int64, flags Int64, level Int64) Void {
   var size = page << (9 * level)
   if va % size != 0 || pa % size != 0 {
     die("sv39: a leaf off its page boundary")
   }
   var at = slot_of(root, va, level)
-  if (peek64(at) & pte_v) != 0 {
-    die("sv39: an address mapped twice")
+  var e = peek64(at)
+  if (e & pte_v) != 0 {
+    // A pointer to a table an unmap emptied is no mapping (the tables
+    // on the way stay, below): a coarser leaf takes its place, the
+    // table's frame staying spent as every table's does. A leaf, or a
+    // pointer to a table that still maps a page, is the bug it looks
+    // like.
+    if (e & leaf_bits) != 0 || level == 0 || !vacant(va_of(pte_pa(e))) {
+      die("sv39: an address mapped twice")
+    }
   }
   poke64(at, pte_of(pa, flags | pte_v | pte_a | pte_d))
+}
+
+// Does this table map nothing — every entry zero?
+def vacant(table Int64) Bool {
+  var i = 0
+  while i < 512 {
+    if peek64(table + (i * 8)) != 0 {
+      return false
+    }
+    i = i + 1
+  }
+  return true
 }
 
 // A range, page-aligned at both ends and in length: megapages wherever
