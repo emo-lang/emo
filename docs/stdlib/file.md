@@ -52,7 +52,13 @@ with `bufio` in front when buffering helps.
 ## Targets
 
 `["ocaml", "c", "wasm"]` — the targets whose host reaches a file
-system: the Unix-shaped ones and the wasm host's syscalls. The demo
+system: the Unix-shaped ones and the wasm host's syscalls. On wasm the
+syscalls ride the host's mounts: the module's path is a guest path,
+mapped onto a granted directory by the longest guest-name prefix (a
+same-place mount unless the runner's `::GUEST` redirects), and a path
+no mount covers refuses `(R.error, "file: cannot … <path>: not
+granted")` — with no grant at all every call refuses: the `--dir`
+grants are the file system. The demo
 (`examples/file_read`) writes a file, reads it back, overwrites it,
 and checks the round-trip; its golden output is checked byte-for-byte
 on every declared target.

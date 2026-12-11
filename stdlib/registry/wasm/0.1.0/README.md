@@ -53,6 +53,21 @@ global export. Traps are values — a trap never raises. Funcrefs pack
 their owning instance and function index, so a table shared by import
 carries a call back to its defining instance.
 
+## The grants
+
+One preopen table (`internal.wasi`'s, fed through the surface's
+`set_wasi_preopens`) is the whole file system, and both door families
+ride it as one convention: a module path is a guest path, mapped onto
+a host root by the longest guest-name prefix — the preview1 doors
+resolve it fd-relative, the `emo` host's own file and os doors map
+the whole path (a relative one joined against the process cwd, the
+mapped image of the module's cwd that `os.chdir` moves) the same way.
+`os.getcwd` answers the inverse map, so the module always hears its
+own spelling, refusals included. The table empty is no file system at
+all: every path door refuses `not granted` before the host is
+touched. The mapping is lexical — a symlink inside a mount is the
+operator's own mount.
+
 ## What it takes, and what it refuses
 
 The dialect is the MVP plus the sign-extension, saturating-conversion,

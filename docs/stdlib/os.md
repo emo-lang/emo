@@ -264,5 +264,11 @@ module's syscalls and lowers the process half to a run-time raise —
 `dup2`, `getpid`, `getppid`, `_exit`, `isatty`, `argv`, the
 environment, and the signal dispositions each name the capability
 when called (`os_fs_demo` walks the fd and directory half; `os_demo`,
-which forks, stays a c golden). The typescript and beam targets
-refuse the package.
+which forks, stays a c golden). On wasm the path-taking calls ride the
+host's mounts: the module's path is a guest path, mapped onto a
+granted directory by the longest guest-name prefix — a same-place
+mount unless the runner's `::GUEST` redirects — and a path no mount
+covers refuses `(R.error, "os: … <path>: not granted")`. `chdir` is
+confined to the mounts, `getcwd` answers the module's own (guest)
+spelling, and with no grant at all the module sees no file system.
+The typescript and beam targets refuse the package.

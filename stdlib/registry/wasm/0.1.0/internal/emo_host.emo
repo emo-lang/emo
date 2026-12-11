@@ -263,7 +263,11 @@ def dispatch(id Int64, args Array[(Int64, Int64)], mem (Box[Bytes], Int64, Bool)
     return rename(mem, args)
   }
   if id == d_os_getcwd {
-    return (true, i32_pair(0, stash(emo.os_getcwd().to_bytes())), "")
+    const g = internal.wasi.guest_of_host(emo.os_getcwd())
+    if !g[0] {
+      return (true, i32_pair(1, refuse("os: getcwd: " + grants_note())), "")
+    }
+    return (true, i32_pair(0, stash(g[1].to_bytes())), "")
   }
   if id == d_rand_bytes {
     return rand_bytes(args)
@@ -306,6 +310,55 @@ def refuse(why String) Int64 {
   return stash(why.to_bytes())
 }
 
+// ---- the grant gate ----
+
+// The grant a file or os door's path rides: the module's own path
+// space, mapped through the mounts the same table the preview1 doors
+// use. A relative path joins the process cwd — which chdir moves, the
+// mapped host image of the module's cwd — the whole normalizes
+// lexically, and the longest guest-name prefix lands it on its host
+// root. Nothing covers it: the refusal, before the host is touched.
+def gate(path String) (Bool, String) {
+  return internal.wasi.guest_resolve(path)
+}
+
+// The refusal's tail, spelling what the grants do cover — the preopen
+// names reach the guest through wasi's own prestat door, so naming
+// them here is the same posture. The hosts show as they were given, a
+// relative one riding the cwd of the granting call ("not granted (the
+// grants cover ./out)"; with none, "not granted (no grant was
+// given)").
+def grants_note() String {
+  const given = internal.wasi.grant_given()
+  if given.length() == 0 {
+    return "not granted (no grant was given)"
+  }
+  return "not granted (the grants cover " + joined_roots(given, 0, "") + ")"
+}
+
+// The reason a door surfaces keeps the guest's own spelling: the os
+// door names the mapped host path it touched, and that text swaps
+// back to the path the guest asked for.
+def guest_say(why String, mapped String, asked String) String {
+  const parts = why.split(mapped)
+  if parts.length() == 2 {
+    return parts[0] + asked + parts[1]
+  }
+  return why
+}
+
+def joined_roots(roots Array[String], i Int64, acc String) String {
+  if i == roots.length() {
+    return acc
+  }
+  if i == 0 {
+    return joined_roots(roots, i + 1, roots[i])
+  }
+  return joined_roots(roots, i + 1, acc + ", " + roots[i])
+}
+
+// ---- the doors ----
+
 // ---- the doors ----
 
 def file_read(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, Array[(Int64, Int64)], String) {
@@ -313,9 +366,13 @@ def file_read(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, 
   if !p[0] {
     return trap(oob)
   }
-  case emo.file_read(p[1]) {
+  const g = gate(p[1])
+  if !g[0] {
+    return (true, i32_pair(1, refuse("file: cannot read " + p[1] + ": " + grants_note())), "")
+  }
+  case emo.file_read(g[1]) {
     (R.error, why) then {
-      return (true, i32_pair(1, refuse(why)), "")
+      return (true, i32_pair(1, refuse(guest_say(why, g[1], p[1]))), "")
     }
     (R.ok, text) then {
       return (true, i32_pair(0, stash(text.to_bytes())), "")
@@ -329,10 +386,14 @@ def file_write(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool,
   if !p[0] || !d[0] {
     return trap(oob)
   }
+  const g = gate(p[1])
+  if !g[0] {
+    return (true, i32_i64(1, refuse("file: cannot write " + p[1] + ": " + grants_note())), "")
+  }
   const count = internal.value.mask32(args[3][1])
-  case emo.file_write(p[1], d[1].to_string()) {
+  case emo.file_write(g[1], d[1].to_string()) {
     (R.error, why) then {
-      return (true, i32_i64(1, refuse(why)), "")
+      return (true, i32_i64(1, refuse(guest_say(why, g[1], p[1]))), "")
     }
     (R.ok, _) then {
       return (true, i32_i64(0, count), "")
@@ -395,9 +456,13 @@ def os_open(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, Ar
   if !p[0] {
     return trap(oob)
   }
-  case opened(internal.value.sign32(args[2][1]), p[1]) {
+  const g = gate(p[1])
+  if !g[0] {
+    return (true, i32_i64(1, refuse("os: open " + p[1] + ": " + grants_note())), "")
+  }
+  case opened(internal.value.sign32(args[2][1]), g[1]) {
     (R.error, why) then {
-      return (true, i32_i64(1, refuse(why)), "")
+      return (true, i32_i64(1, refuse(guest_say(why, g[1], p[1]))), "")
     }
     (R.ok, real) then {
       return (true, i32_i64(0, admit(real)), "")
@@ -499,9 +564,13 @@ def list_dir(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, A
   if !p[0] {
     return trap(oob)
   }
-  case emo.os_list_dir(p[1]) {
+  const g = gate(p[1])
+  if !g[0] {
+    return (true, i32_pair(1, refuse("os: opendir " + p[1] + ": " + grants_note())), "")
+  }
+  case emo.os_list_dir(g[1]) {
     (R.error, why) then {
-      return (true, i32_pair(1, refuse(why)), "")
+      return (true, i32_pair(1, refuse(guest_say(why, g[1], p[1]))), "")
     }
     (R.ok, names) then {
       return (true, i32_pair(0, stash(joined(names, 0, "").to_bytes())), "")
@@ -532,7 +601,32 @@ def path_door(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)], id Int6
   if !p[0] {
     return trap(oob)
   }
-  return settled(path_call(id, p[1]))
+  const g = gate(p[1])
+  if !g[0] {
+    return (true, i32_i64(1, refuse("os: " + path_verb(id) + " " + p[1] + ": " + grants_note())), "")
+  }
+  case path_call(id, g[1]) {
+    (R.error, why) then {
+      return (true, i32_i64(1, refuse(guest_say(why, g[1], p[1]))), "")
+    }
+    (R.ok, _) then {
+      return (true, i32_i64(0, 0), "")
+    }
+  }
+}
+
+// The os door's own verb, the one its refusal spells.
+def path_verb(id Int64) String {
+  if id == d_os_rmdir {
+    return "rmdir"
+  }
+  if id == d_os_unlink {
+    return "unlink"
+  }
+  if id == d_os_chdir {
+    return "chdir"
+  }
+  return "mkdir"
 }
 
 def path_call(id Int64, path String) (R, Int64) {
@@ -554,7 +648,22 @@ def rename(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) (Bool, Arr
   if !o[0] || !n[0] {
     return trap(oob)
   }
-  return settled(emo.os_rename(o[1], n[1]))
+  const go = gate(o[1])
+  if !go[0] {
+    return (true, i32_i64(1, refuse("os: rename " + o[1] + ": " + grants_note())), "")
+  }
+  const gn = gate(n[1])
+  if !gn[0] {
+    return (true, i32_i64(1, refuse("os: rename " + n[1] + ": " + grants_note())), "")
+  }
+  case emo.os_rename(go[1], gn[1]) {
+    (R.error, why) then {
+      return (true, i32_i64(1, refuse(guest_say(guest_say(why, gn[1], n[1]), go[1], o[1]))), "")
+    }
+    (R.ok, _) then {
+      return (true, i32_i64(0, 0), "")
+    }
+  }
 }
 
 // A negative count reads as no bytes, the reference's own reading.

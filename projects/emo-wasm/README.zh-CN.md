@@ -43,11 +43,38 @@ trap `call stack exhausted`，而 Node 宿主早在那之前就拒绝了。
 emo-wasm [--dir HOST[::GUEST]]... <artifact.wasm> [ARG...]
 ```
 
-- `--dir HOST[::GUEST]`（可重复）通过 WASI preview1 preopen 向模块授予
-  宿主目录（guest 路径默认为 `/`）。默认不授予任何目录，不授予则无文件
-  系统。
+- `--dir HOST[::GUEST]`（可重复）向模块授予一个宿主目录（guest 路径
+  默认为 `/`）。该授权是整个文件系统，并且对两族门同样生效：WASI
+  preview1 的 preopen 门，以及 `emo` 宿主自己的 `file`/`os` 门——落在
+  授权之外的路径一律以 `not granted` 拒绝；完全不授权时模块看不到任何
+  文件系统（`os.getcwd` 也一并拒绝）。授权按模块自己的绝对路径覆盖：
+  plot 的 `file.write("/Users/you/Desktop/a.svg", …)` 需要
+  `--dir /Users/you/Desktop`。
 - `<artifact.wasm>` 之后的参数通过 WASI 的 `args_sizes_get` /
   `args_get` 传给模块（`argv[0]` 为工件文件名）。
+
+`--dir` 的值是 `HOST[::GUEST]`：`HOST` 是你机器上的一个目录（绝对路径，
+或相对运行器的路径），`GUEST` 是模块看到它的位置。两族门走同一套映射——
+WASI preview1 的路径和 `emo` 宿主自己的 `file`/`os` 路径一样。
+不带 `::GUEST` 时是**同位挂载**（目录出现在它自己的绝对路径上），模块写的
+绝对路径与 `c` 目标同义：plot demo 的
+`file.write("/Users/you/Desktop/a.svg", …)` 需要 `--dir /Users/you/Desktop`。
+`::GUEST` 则是显式重定向——`--dir ./out::/` 下模块的 `/a.svg` 落在
+`./out/a.svg`。
+
+```bash
+emo-wasm --dir /Users/you/Desktop plot.wasm    # 同位挂载：Desktop 写入放行
+emo-wasm --dir ./out::/ plot.wasm              # 模块的 /a.svg 落到 ./out/a.svg
+emo-wasm --dir ./out::/data plot.wasm          # 模块在 /data 看到宿主的 ./out
+emo-wasm --dir=/Users/you/Desktop plot.wasm    # 同一授权的 = 写法
+emo-wasm --dir ./out --dir ./tmp plot.wasm     # 授权可叠加，一个 --dir 一个
+```
+
+未被任何挂载覆盖的路径以各门家族的句式拒绝，并把已授权的目录拼回去——
+`not granted (the grants cover ./out)`，无授权时 `no grant was given`；拒绝
+发生在碰宿主之前，不泄露路径是否存在。`os.chdir` 限定在挂载内，
+`os.getcwd` 回答模块自己的（guest）拼写，os 失败的原因文本也会被换回模块
+请求的路径。
 
 运行器会加载、验证并实例化模块（若定义了 `start` 函数会在此运行），随后
 按入口阶梯执行：

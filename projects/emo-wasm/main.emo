@@ -8,6 +8,9 @@ def empty_strings() Array[String] {
 
 def usage() String {
   return "Usage: emo-wasm [--dir HOST[::GUEST]]... <artifact.wasm> [ARG...]\n"
+    + "  --dir /Users/you/Desktop          a host directory the module may touch: its own\n"
+    + "                                    absolute paths under it are the grant\n"
+    + "  --dir ./out::/data                the same grant, mounted at /data for a wasi guest\n"
 }
 
 def basename(path String) String {
@@ -104,7 +107,10 @@ def set_grants(entries Array[String], i Int64, acc Array[(String, String)]) Int6
   }
   const e = entries[i]
   const cut = e.index_of("::")
-  var guest = "/"
+  // No "::" is a same-place mount — the module's own absolute paths
+  // under the host directory mean the same thing they do on c. A
+  // "::GUEST" is the deliberate redirect.
+  var guest = e
   var host = e
   if cut >= 0 {
     guest = e.substring(cut + 2, e.length() - cut - 2)

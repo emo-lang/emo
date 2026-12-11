@@ -105,6 +105,11 @@ def refused(label String, hex String) Int64 {
 
 def run() Int64 {
   var failed = 0
+  // The grant the doors ride: a same-place mount of the run's own
+  // directory, so the guest's relative scratch paths and its chdir in
+  // and back out stay inside it, and nothing outside — the "missing"
+  // probe's absolute path — reaches the host.
+  wasm.set_wasi_preopens([(".", ".")])
   const module = load_hex(host_hex)
   if module < 0 {
     return 1

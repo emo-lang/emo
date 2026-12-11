@@ -48,10 +48,42 @@ emo-wasm [--dir HOST[::GUEST]]... <artifact.wasm> [ARG...]
 ```
 
 - `--dir HOST[::GUEST]` (repeatable) grants a host directory to the
-  module through WASI preview1 preopens (the guest path defaults to
-  `/`). Without a grant the module sees no file system.
+  module (the guest path defaults to `/`). The grant is the whole file
+  system, and it rides both door families the same way: the WASI
+  preview1 preopens and the `emo` host's own `file` and `os` doors —
+  a path outside every grant refuses with `not granted`, and without
+  a grant the module sees no file system at all (`os.getcwd` refuses
+  with it). A grant covers the module's own absolute paths: the
+  plot's `file.write("/Users/you/Desktop/a.svg", …)` wants
+  `--dir /Users/you/Desktop`.
 - Extra arguments after `<artifact.wasm>` are exposed through WASI's
   `args_sizes_get` / `args_get` (`argv[0]` is the artifact's basename).
+
+The `--dir` value is `HOST[::GUEST]`: `HOST` is a directory on your
+machine — absolute, or relative to where you run the runner — and
+`GUEST` is the path the module sees it at. Both door families ride the
+mapping — the WASI preview1 paths and the `emo` host's own `file` and
+`os` paths alike. Without `::GUEST` the mount is same-place (the
+directory appears at its own absolute path), so the module's absolute
+paths mean exactly what they mean on `c`: the plot demo's
+`file.write("/Users/you/Desktop/a.svg", …)` runs with
+`--dir /Users/you/Desktop`. A `::GUEST` is the deliberate redirect —
+the module's `/a.svg` lands in `./out` with `--dir ./out::/`.
+
+```bash
+emo-wasm --dir /Users/you/Desktop plot.wasm    # same-place: the Desktop write lands
+emo-wasm --dir ./out::/ plot.wasm              # the module's /a.svg lands at ./out/a.svg
+emo-wasm --dir ./out::/data plot.wasm          # the module sees ./out at /data
+emo-wasm --dir=/Users/you/Desktop plot.wasm    # the same grant, the = spelling
+emo-wasm --dir ./out --dir ./tmp plot.wasm     # grants accumulate, one per --dir
+```
+
+A path no mount covers refuses with the door family's own sentence and
+the grants spelled back — `not granted (the grants cover ./out)`, or
+`no grant was given` with none; the refusal never touches the host, so
+it does not leak whether a path exists. `os.chdir` is confined to the
+mounts, `os.getcwd` answers the module's own (guest) spelling, and an
+os failure's reason is rewritten to the path the module asked for.
 
 The runner loads, validates, and instantiates the module (running its
 `start` function if present), then walks the entry ladder:

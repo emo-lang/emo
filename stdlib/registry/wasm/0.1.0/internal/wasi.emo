@@ -83,27 +83,241 @@ var preopens = []
 // from); kind -1 the hole a close left.
 var fds = []
 
+// The grants as they were given — the host strings the operator
+// spelled, the note the refusals show.
+var preopens_given = []
+
 // The grants: replaces the table and drops every fd the previous
 // grants produced — a new grant is a new file system. Each grant
 // materializes as the preopen directory's own fd, the discovery
-// walk's subject.
+// walk's subject. Both sides pin absolute the moment they are
+// granted — a relative root or a relative guest name ("." most of
+// all) rides the cwd of the granting call, and a later chdir must not
+// move what was granted.
 def set_preopens(entries Array[(String, String)]) Int64 {
-  preopens = entries
-  fds = grant_entries(entries, 0, [])
+  preopens_given = given_roots(entries, 0, [])
+  preopens = pin_pairs(entries, 0, [])
+  fds = grant_entries(preopens, 0, [])
   return 0
+}
+
+def pin_pairs(entries Array[(String, String)], i Int64, acc Array[(String, String)]) Array[(String, String)] {
+  if i >= entries.length() {
+    return acc
+  }
+  const g = absolutize(entries[i][0])
+  const h = absolutize(entries[i][1])
+  if ok_bit(g) && ok_bit(h) {
+    return pin_pairs(entries, i + 1, acc.append((ok_str(g), ok_str(h))))
+  }
+  return pin_pairs(entries, i + 1, acc)
+}
+
+def given_roots(entries Array[(String, String)], i Int64, acc Array[String]) Array[String] {
+  if i >= entries.length() {
+    return acc
+  }
+  return given_roots(entries, i + 1, acc.append(entries[i][1]))
 }
 
 def grant_entries(entries Array[(String, String)], i Int64, acc Array[(Int64, Int64, String, String, String, Int64)]) Array[(Int64, Int64, String, String, String, Int64)] {
   if i >= entries.length() {
     return acc
   }
-  return grant_entries(entries, i + 1, acc.append((1, 0 - 1, entries[i][0], entries[i][1], entries[i][1], 0)))
+  return grant_entries(entries, i + 1, acc.append((1, 0 - 1, pair_guest(entries[i]), pair_host(entries[i]), pair_host(entries[i]), 0)))
+}
+
+// The grants as they were given, the note the refusals spell.
+def grant_given() Array[String] {
+  return preopens_given
+}
+
+// The absolute lexical form of a path: a relative path joins the
+// process cwd, an empty part or "." drops, ".." climbs — past the
+// floor is the refusal. (ok, absolute path)
+def absolutize(path String) (Bool, String) {
+  var full = path
+  if !full.starts_with("/") {
+    full = emo.os_getcwd() + "/" + full
+  }
+  const w = abs_walk(full.split("/"), 0, empty_parts(), 0)
+  if !w[0] {
+    return (false, "")
+  }
+  return (true, "/" + abs_join(w[2], w[1], 0, ""))
+}
+
+def empty_parts() Array[String] {
+  return []
+}
+
+def abs_walk(parts Array[String], i Int64, stack Array[String], depth Int64) (Bool, Int64, Array[String]) {
+  if i == parts.length() {
+    return (true, depth, stack)
+  }
+  const p = parts[i]
+  if p == "" || p == "." {
+    return abs_walk(parts, i + 1, stack, depth)
+  }
+  if p == ".." {
+    if depth == 0 {
+      return (false, 0, stack)
+    }
+    return abs_walk(parts, i + 1, stack, depth - 1)
+  }
+  return abs_walk(parts, i + 1, abs_put(stack, depth, p), depth + 1)
+}
+
+def abs_put(stack Array[String], at Int64, v String) Array[String] {
+  if at < stack.length() {
+    stack[at] = v
+    return stack
+  }
+  return stack.append(v)
+}
+
+def abs_join(stack Array[String], depth Int64, i Int64, acc String) String {
+  if i == depth {
+    return acc
+  }
+  if i == 0 {
+    return abs_join(stack, depth, 1, stack[0])
+  }
+  return abs_join(stack, depth, i + 1, acc + "/" + stack[i])
+}
+
+// ---- the guest path space ----
+
+// A pair's two halves, routed through typed parameters — a tuple
+// element read does not type eagerly, and the arithmetic under it
+// silently defaults wrong (the step-22 pressure instance.emo records).
+def ok_bit(r (Bool, String)) Bool {
+  return r[0]
+}
+
+def ok_str(r (Bool, String)) String {
+  return r[1]
+}
+
+def pair_guest(e (String, String)) String {
+  return e[0]
+}
+
+def pair_host(e (String, String)) String {
+  return e[1]
+}
+
+
+// The module's path through the mounts — the same table the preview1
+// doors ride, now under the `emo` host's own doors too. A relative
+// path joins the process cwd (which chdir moves, the mapped host
+// image of the module's own cwd), the whole thing normalizes
+// lexically, and the longest guest-name prefix carries it onto its
+// host root. No mount covers it: the refusal. (ok, host path)
+def guest_resolve(path String) (Bool, String) {
+  if preopens.length() == 0 {
+    return (false, "")
+  }
+  const a = absolutize(path)
+  if !ok_bit(a) {
+    return (false, "")
+  }
+  return guest_map(ok_str(a), 0, "", -1)
+}
+
+def guest_map(norm String, i Int64, best String, best_len Int64) (Bool, String) {
+  if i == preopens.length() {
+    if best_len < 0 {
+      return (false, "")
+    }
+    return (true, best)
+  }
+  const g = pair_guest(preopens[i])
+  const h = pair_host(preopens[i])
+  var cand = ""
+  var hit = false
+  var len = 0
+  if norm == g {
+    cand = h
+    hit = true
+    len = g.length()
+  } else {
+    if g == "/" {
+      if h == "/" {
+        cand = norm
+      } else {
+        cand = h + norm
+      }
+      hit = true
+      len = 1
+    } else {
+      if norm.starts_with(g + "/") {
+        cand = h + norm.substring(g.length(), norm.length() - g.length())
+        hit = true
+        len = g.length()
+      }
+    }
+  }
+  if hit && len > best_len {
+    return guest_map(norm, i + 1, cand, len)
+  }
+  return guest_map(norm, i + 1, best, best_len)
+}
+
+// The inverse: a host path — the process cwd after a chdir, most of
+// all — back into the guest's own spelling, the longest host root
+// winning. (ok, guest path)
+def guest_of_host(host String) (Bool, String) {
+  if preopens.length() == 0 {
+    return (false, "")
+  }
+  return host_map(host, 0, "", -1)
+}
+
+def host_map(host String, i Int64, best String, best_len Int64) (Bool, String) {
+  if i == preopens.length() {
+    if best_len < 0 {
+      return (false, "")
+    }
+    return (true, best)
+  }
+  const g = pair_guest(preopens[i])
+  const h = pair_host(preopens[i])
+  var cand = ""
+  var hit = false
+  var len = 0
+  if host == h {
+    cand = g
+    hit = true
+    len = h.length()
+  } else {
+    if h == "/" {
+      if g == "/" {
+        cand = host
+      } else {
+        cand = g + host
+      }
+      hit = true
+      len = 1
+    } else {
+      if host.starts_with(h + "/") {
+        cand = g + host.substring(h.length(), host.length() - h.length())
+        hit = true
+        len = h.length()
+      }
+    }
+  }
+  if hit && len > best_len {
+    return host_map(host, i + 1, cand, len)
+  }
+  return host_map(host, i + 1, best, best_len)
 }
 
 // The fresh-run reset: `internal.instance.reset_all` calls this beside
 // its own state clears.
 def clear_wasi_files() Int64 {
   preopens = []
+  preopens_given = []
   fds = []
   return 0
 }
@@ -1087,7 +1301,13 @@ def resolve_under(e (Bool, (Int64, Int64, String, String, String, Int64)), path 
   if w[1].length() == 0 {
     return (0, base)
   }
+  // An absolute base keeps its leading slash through the join: the
+  // pinned preopen roots are absolute, and the walk's components lost
+  // the empty first part to comps_of long ago.
   var host = ""
+  if base.starts_with("/") {
+    host = "/"
+  }
   var j = 0
   while j < w[1].length() {
     if j > 0 {
