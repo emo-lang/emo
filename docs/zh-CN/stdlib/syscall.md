@@ -156,6 +156,7 @@ def win_parent(grant Int64, parent Int64) (R, Int64)          // verb 19
 def win_format(grant Int64, format Int64) (R, Int64)          // verb 20
 def win_scale(grant Int64, scale Int64) (R, Int64)            // verb 21
 def win_shape(grant Int64, radius Int64, softness Int64) (R, Int64)   // verb 33
+def win_resize(grant Int64, w Int64, h Int64) (R, Int64)       // verb 70
 def win_minimize(grant Int64) (R, Int64)            // verb 25
 def win_desk_open(pid Int64) (R, Int64)             // verb 26
 ```
@@ -192,6 +193,15 @@ def win_desk_open(pid Int64) (R, Int64)             // verb 26
   其他角色的形态(词自身的含义：剥掉 toplevel、给 panel 整形);
   softness 为零是只有掩模没有影环。过 255 的值为 `bad argument`。
   形状在声明时绑定;第二次调用即参数拒绝。
+- **`win_resize`** 取 toplevel 的新 run(emo-desktop M39)：合成器换掉
+  栈条目的 run 与尺寸词，重映射本进程的表，把旧矩形与新矩形都记入
+  damage，合成，并按 `win_new` 的答形作答——新 base 的帧号在 32–63
+  位、本窗口的 grant id 在 0–31 位。grant 是表面保有的；缓冲的内容
+  不是——新 run 以空白发出，客户端重排并重绘，第一次 present 就是
+  新尺寸自己的，resize 事件(0x5253 "RS")骑合并流到达本进程的下一
+  次读。尺寸两半各钉在十六位，`win_new` 的乘积上界照旧；非本进程
+  拥有的 grant 是 `not writable`；角色不容 resize 的表面(只有
+  toplevel 可以——popup、subsurface、panel 各自)是 `bad argument`。
 - **`win_minimize`** 把 toplevel 移出合成器的走栈，保留其条目(位置与
   grant)供恢复使用。不是 toplevel、或已隐藏的 grant 是
   `bad argument`。

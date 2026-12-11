@@ -1,0 +1,416 @@
+// The photo wallpapers' format and the desktop's wallpaper picker
+// (emo-desktop M40's desktop half): the volume's EMOWALL2 files — the
+// photographs the machine's own RLE art cannot carry — and the two
+// faces the desktop's shell raises over them. The format: a header of
+// three words (the magic, the display mode the v1 boot check keeps,
+// the decode's scale above the palette's count), the palette's words,
+// then one palette index per source pixel — the source at half the
+// mode, the decode expanding each source pixel to a scale-by-scale
+// block, the chrome's material row replaying the row's half. The
+// faces: the context menu the desktop's right press raises (one item,
+// the picker's door) and the picker itself — the candidates' thumbnails
+// in a row, the selection's ring, the OK button. Every number here is
+// integer and fixed, so the golden's digest and the metal's typed
+// twins' bytes are one design.
+
+// The header's words. The magic's little-endian value ("EMOWALL2",
+// the v1 art's '1' the '2'); the mode's word the v1 shape keeps
+// ((h << 32) | w, the display's own); the third packs the decode's
+// scale above the palette's count.
+def wall2_magic() Int64 {
+  return 0x324C4C41574F4D45
+}
+
+def wall2_scale(word Int64) Int64 {
+  return word >> 32
+}
+
+def wall2_colors(word Int64) Int64 {
+  return word & 4294967295
+}
+
+// The file's own size, the header's verdict: three words, the
+// palette's words, then one byte per source pixel — the source at
+// half the mode's span. The shell's loader bounds its read by it.
+def wall2_size(w Int64, h Int64, scale Int64, colors Int64) Int64 {
+  return 24 + 4 * colors + (w / scale) * (h / scale)
+}
+
+// The wallpaper whole (the v1 art's `wallpaper_decode` mirrored): the
+// mode's blocks walked source pixel by source pixel, the palette's
+// color each index names, one fill a block, row-aligned, until the
+// blocks tile the frame exactly. `palette` are the header's colors,
+// `src` the body's indices (the hosted fixture's arrays; the metal's
+// typed twin walks its scratch bytes).
+def wall2_decode(s ui_fb.Surface, w Int64, h Int64, scale Int64,
+                 palette Array[Int64], src Array[Int64]) Void {
+  const sw = w / scale
+  var sy = 0
+  while sy < h / scale {
+    var sx = 0
+    while sx < sw {
+      s.fill(sx * scale, sy * scale, scale, scale,
+        palette[src[sy * sw + sx]])
+      sx = sx + 1
+    }
+    sy = sy + 1
+  }
+}
+
+// One row of the chrome's material at the display row `gy`, painted
+// at the surface's local `ly` (the v1 art's `material_row` mirrored):
+// the source row the display row halves to, the row's blocks walked
+// and filled, the scrim over the row. `dims` packs the widths the row
+// walks by — the mode's above the surface's own, the header's golden
+// canvas narrower than the mode and replaying the same rows — and
+// `scale` the decode's.
+def wall2_material_row(s ui_fb.Surface, ly Int64, gy Int64, dims Int64,
+                       scale Int64, scrim Int64, palette Array[Int64],
+                       src Array[Int64]) Void {
+  const mw = dims >> 32
+  const w = dims & 4294967295
+  const sw = mw / scale
+  const srow = gy / scale
+  var sx = 0
+  while sx < sw {
+    s.fill(sx * scale, ly, scale, 1, palette[src[srow * sw + sx]])
+    sx = sx + 1
+  }
+  s.blend(0, ly, w, 1, scrim)
+}
+
+// The palette's accent (the v1 art's `palette_accent` mirrored): the
+// art's most chromatic color, answered at the chrome's ink energy —
+// the walk takes the color whose channel spread is the widest (the
+// first maximum keeping the walk's order), then scales the hue's
+// channels so the brightest of them reaches 232. An art with no
+// chroma past the floor refuses: -1, the callers' constants the wear
+// the failure keeps.
+def wall2_accent(palette Array[Int64], src Array[Int64]) Int64 {
+  var best = -1
+  var best_hi = 0
+  var best_sat = 47
+  var i = 0
+  while i < src.length() {
+    const color = palette[src[i]]
+    const r = (color >> 16) & 255
+    const g = (color >> 8) & 255
+    const b = color & 255
+    var hi = r
+    var lo = r
+    if g > hi {
+      hi = g
+    }
+    if g < lo {
+      lo = g
+    }
+    if b > hi {
+      hi = b
+    }
+    if b < lo {
+      lo = b
+    }
+    if hi - lo > best_sat {
+      best_sat = hi - lo
+      best_hi = hi
+      best = color
+    }
+    i = i + 1
+  }
+  if best < 0 {
+    return -1
+  }
+  const r = (best >> 16) & 255
+  const g = (best >> 8) & 255
+  const b = best & 255
+  return (((r * 232) / best_hi) << 16) | (((g * 232) / best_hi) << 8) |
+    ((b * 232) / best_hi)
+}
+
+// One thumbnail's pixels at `(x, y)`: the source sampled every
+// `sw / tw`-th pixel across and every `sh / th`-th down — the
+// picker's 320x180 cells sampling the 960x540 source three by three.
+// `sdims` packs the source's span, the width above the height. The
+// metal's typed twin walks its scratch bytes; this walk is the
+// golden's and the hosted canvas's.
+def wall2_thumb(s ui_fb.Surface, x Int64, y Int64, tw Int64, th Int64,
+                palette Array[Int64], src Array[Int64],
+                sdims Int64) Void {
+  const sw = sdims >> 32
+  const sh = sdims & 4294967295
+  const stepx = sw / tw
+  const stepy = sh / th
+  var ty = 0
+  while ty < th {
+    var tx = 0
+    while tx < tw {
+      s.fill(x + tx, y + ty, 1, 1,
+        palette[src[(ty * stepy) * sw + tx * stepx]])
+      tx = tx + 1
+    }
+    ty = ty + 1
+  }
+}
+
+// ---- the wallpaper's context menu ----
+//
+// The desktop's right press raises it at the press's own place: one
+// item, the picker's door. The calendar panel's shape — a shadowed
+// rounded slab, the item's text one pad in — and the launcher's
+// dismissal rule: a press on the item opens the picker, a press
+// anywhere else closes, Esc the same.
+
+def wmenu_label() String {
+  return "Change Wallpaper"
+}
+
+def wmenu_pad() Int64 {
+  return 12
+}
+
+def wmenu_band() Int64 {
+  return 28
+}
+
+def wmenu_w(f ui_fb.raster.Strike) Int64 {
+  return ui_fb.text_width(f, wmenu_label()) + wmenu_pad() * 2
+}
+
+def wmenu_h() Int64 {
+  return wmenu_band() + 16
+}
+
+// The menu's grades: the calendar panel's own, the menu one more of
+// the chrome's floating paper.
+def wmenu_ground_top() Int64 {
+  return 0xE64A5468
+}
+
+def wmenu_ground_bottom() Int64 {
+  return 0xE6363E4C
+}
+
+// The item a press landed on, or -1: the menu's rect the only ground,
+// one item in it.
+def wmenu_hit(f ui_fb.raster.Strike, mx Int64, my Int64, px Int64,
+              py Int64) Int64 {
+  if px >= mx && px < mx + wmenu_w(f) && py >= my && py < my + wmenu_h() {
+    return 0
+  }
+  return -1
+}
+
+// The menu whole: the slab, the item's label one pad in, the band's
+// middle.
+def paint_wmenu(s ui_fb.Surface, f ui_fb.raster.Strike, x Int64,
+                y Int64) Void {
+  const w = wmenu_w(f)
+  const h = wmenu_h()
+  s.shadow(x, y, w, h, 10, 8, 0x80000000)
+  s.rounded(x, y, w, h, 10, wmenu_ground_top(), wmenu_ground_bottom())
+  ui_fb.text(f, wmenu_label(), x + wmenu_pad(), y + 8 +
+    (wmenu_band() - f.line_height()) / 2, 0xF8F8F0, s)
+}
+
+// ---- the wallpaper's picker ----
+//
+// The dialog the menu's item opens: the candidates' thumbnails in a
+// row (one per .rle the volume's listing named, the count the
+// caller's), the selection's ring around the chosen cell, the OK
+// button at the foot. The slab the caller paints first (the calendar's
+// own way), the thumbnails' pixels between the slab and the
+// selection's ring — the ring's border the only paint over them.
+
+def wpick_thumb_w() Int64 {
+  return 320
+}
+
+def wpick_thumb_h() Int64 {
+  return 180
+}
+
+def wpick_pad() Int64 {
+  return 12
+}
+
+def wpick_gap() Int64 {
+  return 12
+}
+
+def wpick_title_h() Int64 {
+  return 28
+}
+
+def wpick_btn_h() Int64 {
+  return 28
+}
+
+def wpick_count_max() Int64 {
+  return 4
+}
+
+// The panel's span: one row of `count` thumbnails between the pads,
+// the gap the row's air.
+def wpick_w(count Int64) Int64 {
+  return count * wpick_thumb_w() + (count + 1) * wpick_gap()
+}
+
+def wpick_h() Int64 {
+  return wpick_pad() + wpick_title_h() + 8 + wpick_thumb_h() + 10 +
+    wpick_btn_h() + wpick_pad()
+}
+
+def wpick_x(w Int64, count Int64) Int64 {
+  return (w - wpick_w(count)) / 2
+}
+
+// The panel's seat: centered over the desktop's own area, the dock's
+// strip below it the floor the launcher's seat keeps. The seat's y
+// the package main's own (`emo_desktop.wpick_y`) — the strip's height
+// the dock's geometry is, and the module cycle its reference would
+// close.
+
+
+// Thumbnail `i`'s top-left corner, packed x above y — the layout's one
+// address, the painters and the hit test reading it together. The
+// panel's own coordinates: the seat's x the caller's (the display
+// place the window's move names), the row's own the layout's.
+def wpick_thumb_rect(i Int64, count Int64) Int64 {
+  const x = wpick_gap() + i * (wpick_thumb_w() + wpick_gap())
+  const y = wpick_pad() + wpick_title_h() + 8
+  return (x << 32) | y
+}
+
+// The thumbnail a press landed in, or -1: the panel's own coordinates
+// the press's — the seat's subtract the caller's own. Outside the
+// panel, the title's band, the button's row — none of them a
+// thumbnail's.
+def wpick_thumb_hit(count Int64, px Int64, py Int64) Int64 {
+  const ty = wpick_pad() + wpick_title_h() + 8
+  if py < ty || py >= ty + wpick_thumb_h() {
+    return -1
+  }
+  var i = 0
+  while i < count {
+    const rect = wpick_thumb_rect(i, count)
+    const x = rect >> 32
+    if px >= x && px < x + wpick_thumb_w() {
+      return i
+    }
+    i = i + 1
+  }
+  return -1
+}
+
+// The OK button's top-left corner, packed x above y: the panel's
+// right edge, one pad in. The width the label's own plus the button's
+// two pads — the callers' arithmetic beside the painter's.
+def wpick_ok_w(f ui_fb.raster.Strike) Int64 {
+  return ui_fb.text_width(f, "OK") + 24
+}
+
+def wpick_ok_rect(f ui_fb.raster.Strike, count Int64) Int64 {
+  const x = wpick_w(count) - wpick_pad() - wpick_ok_w(f)
+  const y = wpick_pad() + wpick_title_h() + 8 + wpick_thumb_h() + 10
+  return (x << 32) | y
+}
+
+// Whether the press lands on the OK button — the panel's own
+// coordinates the press's.
+def wpick_ok_hit(f ui_fb.raster.Strike, count Int64, px Int64,
+                 py Int64) Bool {
+  const rect = wpick_ok_rect(f, count)
+  const x = rect >> 32
+  const y = rect & 4294967295
+  return px >= x && px < x + wpick_ok_w(f) && py >= y &&
+    py < y + wpick_btn_h()
+}
+
+// The panel's ground: the calendar's own grades and radius — the
+// panel floats over the desktop's icons, the alpha for what it covers.
+def wpick_ground_top() Int64 {
+  return 0xE64A5468
+}
+
+def wpick_ground_bottom() Int64 {
+  return 0xE6363E4C
+}
+
+// The OK's two states: the accent rose a selection lights, the dim
+// slate a panel without one keeps — the pager's own pairs.
+def wpick_ok_ground() Int64 {
+  return 0xFFE86890
+}
+
+def wpick_ok_ink() Int64 {
+  return 0x20242C
+}
+
+def wpick_ok_dim() Int64 {
+  return 0xFF3A4150
+}
+
+def wpick_ok_dim_ink() Int64 {
+  return 0xC8C8D0
+}
+
+// The thumbnails' paper: the cell a candidate's pixels land on, the
+// dark slate a failed read leaves whole.
+def wpick_cell() Int64 {
+  return 0xFF20242C
+}
+
+// The selection's ring: the accent's border around the chosen cell,
+// the thumb's pixels the inside the ring leaves visible.
+def wpick_ring() Int64 {
+  return 0xFFE86890
+}
+
+// The slab whole: the shadowed rounded ground, the title centered in
+// its band, the cells' papers, the OK button at the foot — everything
+// the thumbnails' pixels land between. `count` is the candidates'
+// count, `sel` the chosen cell's index or -1 — the button the
+// selection's state wears. The paint order the panel keeps: this
+// slab, then the chosen cell's ring, then the pixels.
+def wpick_paint_slab(s ui_fb.Surface, f ui_fb.raster.Strike,
+                     count Int64, sel Int64) Void {
+  const w = wpick_w(count)
+  const h = wpick_h()
+  s.shadow(0, 0, w, h, 12, 8, 0x80000000)
+  s.rounded(0, 0, w, h, 12, wpick_ground_top(), wpick_ground_bottom())
+  ui_fb.text(f, "Wallpaper", (w - ui_fb.text_width(f, "Wallpaper")) / 2,
+    wpick_pad() + (wpick_title_h() - f.line_height()) / 2, 0xF8F8F0, s)
+  var i = 0
+  while i < count {
+    const rect = wpick_thumb_rect(i, count)
+    s.rounded(rect >> 32, rect & 4294967295, wpick_thumb_w(),
+      wpick_thumb_h(), 6, wpick_cell(), wpick_cell())
+    i = i + 1
+  }
+  const ok = wpick_ok_rect(f, count)
+  var ground = wpick_ok_dim()
+  var ink_color = wpick_ok_dim_ink()
+  if sel >= 0 {
+    ground = wpick_ok_ground()
+    ink_color = wpick_ok_ink()
+  }
+  s.rounded(ok >> 32, ok & 4294967295, wpick_ok_w(f), wpick_btn_h(), 8,
+    ground, ground)
+  ui_fb.text(f, "OK", (ok >> 32) + 12, (ok & 4294967295) +
+    (wpick_btn_h() - f.line_height()) / 2, ink_color, s)
+}
+
+// The selection's ring: the chosen cell's backdrop, laid after the
+// slab and before the pixels — the pixels are the inside the ring
+// leaves visible, the border the only paint of theirs that shows.
+// `sel` the chosen cell's index, -1 none — the count's cells stay
+// bare papers.
+def wpick_paint_ring(s ui_fb.Surface, sel Int64, count Int64) Void {
+  if sel >= 0 && sel < count {
+    const rect = wpick_thumb_rect(sel, count)
+    const x = rect >> 32
+    const y = rect & 4294967295
+    s.rounded(x - 2, y - 2, wpick_thumb_w() + 4, wpick_thumb_h() + 4, 8,
+      wpick_ring(), wpick_ring())
+  }
+}

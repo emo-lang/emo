@@ -41,6 +41,15 @@ with its own ground rules, but every task is tracked here.
 | M10 — The desktop | 8 | The fb backend whole, the dock, the first apps. | complete |
 | M11 — Honest multi-app | 8 | The corpus apps as disk ELFs: loaded by the filesystem, per-image segment tables, per-process gate checks. | complete |
 | M14 — The HD desktop | 9 | The mode, the compositor's corners and shadows, the constant fill, `win_close`'s unmap — the kernel side of the desktop's HD face, with [`projects/emo-desktop`](../../emo-desktop) M14. | complete |
+| M15 — Motion | 10 | The compositor's damage rectangle, the press-at and the move-at, the scale's values, the minimize's stash — the kernel side of the desktop's first animation, with [`projects/emo-desktop`](../../emo-desktop) M15. | complete |
+| M25 — Notifications | 11 | The `notify` service in the `fs.emo` lineage — its pages, the pending ring, the mailbox loop, the supervisor's restart — and the gate's verbs 27 and 28, with [`projects/emo-desktop`](../../emo-desktop) M25. | complete |
+| M26 — The clock | 12 | The goldfish RTC's page and the time verb (29) — the bar's clock and the calendar read wall time, with [`projects/emo-desktop`](../../emo-desktop) M26. | complete |
+| M27 — Workspaces | 13 | The comp page's workspace word per stack slot and the walk's filter — the four desks are the compositor's own, with [`projects/emo-desktop`](../../emo-desktop) M27. | complete |
+| M30 — The skin's ground | 14 | The format word and the alpha blits, `win_format` and `win_shape` — the desktop's ARGB surfaces, corners and shadows, with [`projects/emo-desktop`](../../emo-desktop) M30. | complete |
+| M34 — The clipboard | 15 | `clip_set`/`clip_get` as the gate's own pair — the bytes on `.emo_clip` outlive the apps and the compositor's restarts, with [`projects/emo-desktop`](../../emo-desktop) M34. | complete |
+| M36 — The global shortcut layer | 16 | The input service parses the Alt chords below every app and answers the stream's `0x5343` event to the panel owner, whatever window holds the focus, with [`projects/emo-desktop`](../../emo-desktop) M36. | complete |
+| P0 — The desktop's ground | 17–18 | The display driver's own run and its supervisor, the flush timeout, the value-kind message leak's counting road, the ten-minute soak — the machine survives a session before the planned M37–M42, the unkernel roadmap's P0. | complete |
+| M38 — The terminal | 19 | The pipe's watch (verb 69), the spawn's binding copy, the compiler's `fork_self` and the watch's one-seat coalescing — the session's kernel half ahead of its consumer; the desktop's A38.2 landed in code (its metal pins pending) and A38.3 remains, with [`projects/emo-desktop`](../../emo-desktop) M38. | complete |
 
 ## Step 0 — Bare-metal bring-up (M1)
 
@@ -1739,3 +1748,131 @@ on both transports.
   word. The desktop-era window has no drag of its own (the drag lives
   in the window-shell era, once per proof boot); the soak loops the
   interactive vocabulary the desktop era actually has.**
+
+## Step 19 — the terminal (the desktop's M38, with [`projects/emo-desktop`](../../emo-desktop))
+
+Opened 2026-12-08, on `feat/modern-emo-os`: the desktop's planned
+M38 — the session's window — as the modernization route's first
+capstone. The kernel's half landed ahead of its consumer: the pipe's
+watch (the wake the fork-shaped rung will ride) and the spawn's
+binding copy (the spawn as the boot pass's own fork).
+
+- [x] **T19.1 — The terminal window: the line as the image's own
+  session.** The line left the boot image as its own corpus
+  (`emo/shell`, staged from `projects/emo-os/shell`, hello's `shell.`
+  references unchanged through the import) and grew the output's
+  third route: the write the terminal's probe names the paper for —
+  `route_grid` — lands in the corpus's ring (`out_take` the drain),
+  the console and the pipe-at-fd-1 the other two. The terminal
+  (`terminal.elf`, a disk ELF installed the apps' way, exec'd by the
+  REPL's own command) is the corpus's grid over the machine's own
+  line: the mono face at 16 pixels, the bounds off the strike's
+  metrics, the seat's raw keys feeding the line one byte at a time,
+  the update's key beat draining the ring into the grid — `type`
+  said, the window answered; the `exec` word spawns its children the
+  desktop's way (their console bytes the serial line's, the record's
+  gap), `poweroff` ends the window's session, `Ctrl+Q` the loop. The
+  hosted twin scripts the corpus's Quiet through the golden's own
+  shorthand (the bare type word), thirty-six frames the gate folds to.
+  The kernel's surface under it: verb 69 `pipe_watch(fd)` — the
+  caller becomes the pipe's one watch, a write that lands bytes
+  posting a ready event (`0x5052`, the fd above the pipe's id) the
+  input service answers for the held reads beside the exit ring's own,
+  whatever window holds the focus, the events on the pipes' seventh
+  page, one pending seat a watched fd (A38.2) — and the spawn's binding
+  copy (the ends the caller holds are the child's), the fork's own
+  precedent. Both answered their consumer, the fork-shaped rung: the
+  fork's caller side is the compiler's `fork_self` now (the A38.2
+  record below), and the spawn-as-boot-image rule (T6.2's global
+  table) stands for exec'd callers.
+  - **The kernel heap's lever (2026-12-08):** the two embedded images
+    spent the third resident's margin — the editor's image run
+    refusing at `take_run 129 no: 339 118`, the pool's base this
+    image's bss end and the terminal's 911 KiB plus the session's
+    first cut riding the kernel's rodata. A14.3's arithmetic taken
+    further: the kernel heap's live users are the root's bump (a few
+    KiB) and the const region at its top, so 32 MiB → 4 MiB and the
+    region grows by the 437 blocks the desktop's next surfaces are
+    the consumers of.
+  - **The fork's caller side, and the watch's one seat (2026-12-08,
+    the desktop's A38.2):** the language's `fork_self` builtin lands —
+    `emo_riscv`'s `emo_fork_call` spills the callee-saved set, hands
+    the saved sp and the resume label to verb 52, and the child
+    returns through the same epilogue with 0 (the handoff page's
+    `0x87fff090` recipe the way home) — with `syscall.fork` the typed
+    wrapper. The watch coalesces to one pending seat a watched fd:
+    the reader drains the whole ring on one event, so a second seat
+    would wake a read the drain has already emptied; the ring's
+    overflow still drops a *different* fd's newcomer. The desktop's
+    dash session is the consumer; its metal ride's pins are the
+    desktop tracker's next record.
+
+**The photo wallpapers and the desktop's picker (2026-12-09, uncommitted).** The machine's wallpaper became a choice: the two photos in `projects/emo-os/wallpapers/` (beijing, dark-road) converted at build time to the volume's `EMOWALL2` files — a header of three words (the magic, the display mode the v1 check keeps, the decode's scale above the palette's count), a 256-color palette, one index per 960×540 source pixel, the decode expanding each to a 2×2 block (`gen-photo-wallpapers.py`, the sips/BMP road Pillow's absence keeps, Bayer-dithered, deterministic) — embedded in the kernel beside the wallpaper's art (`user.S` blobs p1/p2 at the handoff page's 0x…22d0/d8) and installed at the first boot the art's way (`install_photo`, the install train's tolerant tail: a volume with no room for the photos is the skip's line, not the machine's end). The volume grew 4 → 8 MiB (`run.sh`'s dd, `start.sh`, `soak.sh`, the how-to's two languages; the fs's free map the disk's own answer, 256 words under the cache's 3584-byte gap), `start.sh` refuses a smaller old volume by name, and the smoke's counts follow (`files 9` / `files 10`, the install lines and the ls's window widened for the two new names). The shell's side (`hello/main.emo`): the choice file `wallpaper.choice` the boot's first read (the picker's verdict the volume's own — a candidate's 519,448 bytes read whole into the scratch's free tail at 262144, the header's magic/mode/scale/palette checked, the accent cached once per load), the decode's, the chrome row's and the accent's branches on the format word (`wall_fmt`), the candidates enumerated off the existing listing (`.rle` suffix, the machine's own file and the choice file hidden from the icons' view), and the two faces — the right press's menu (BTN_RIGHT 273, the bare-desktop predicate the left press keeps, no kernel change: the era poll already hands the buttons to the shell) and the picker's dialog (the candidates' thumbnails sampled 3×3 into the panel's cells, the selection's ring, the OK applying the choice — load, choice-write, wallpaper+chrome repaint, view refresh — and booting back into it). The shared painters live in `emo_desktop`'s new `emo_wall.emo` module (the package main's re-exports the consumers' doors, the nine-parameter wall the packing keeps: the row's dims and the source's span one word each); the golden grew the v2 fixture (a four-color palette, an 8×6 source), the decode's, the row's, the accent's, the thumb's and the two faces' digests (`wframe`/`wrow`/`wacc`/`wthumb`/`wmenu`/`wpick`/`whit`/`wgeom` — the dock's ten `frame` lines untouched), the accent's answer hand-checked (0x30B8C8 → 0x37D5E8 at the ink energy). Both images build; the metal's ride is the user's to drive. The ride's two finds, both fixed and re-ridden: the thumbnails' walk carved at the cell's width for the panel's stride (the sampled pixels sheared into a band over the title, the cells' papers the only paint left — the carve's width the panel's own `wpick_w` now), and the closed dialog a ghost — the display service's win_close freed the row and composed nothing, the walk's prune repainting only at a composition nothing scheduled (the calendar's close never showed it, its `desk_chrome` present the covering compose; the picker's apply closes last). The kernel answers with the close's vanish: the display service's win_close posts the compositor's op 24 after the row's release (the pointer notice's `gate_post` shape), and the compositor's op 24 prunes the dead entry, marks its painted rect the damage and composes — the disappearance on the display, every popover's close the compose's own (the menu's, the launcher's, the lock's, the toasts'). The vanish is silent on the wire; the ride's screendumps are the before/after.
+
+## Step 20 — the chrome's kernel half (M39, with [`projects/emo-desktop`](../../emo-desktop))
+
+Opened 2026-12-09, on `feat/modern-emo-os`: the desktop's planned M39
+— the chrome's behavior — as the plan list's P3
+([`docs/unkernel-plan-list.md`](../../../docs/unkernel-plan-list.md)).
+The kernel's half is three pieces the desktop's tasks ride: the
+resize verb and its event (T20.1, landing ahead of its consumer the
+Step 19 way), the stack's export to the shell (T20.2 — the
+per-window occlusion want CHECK.md named), and the `sys_stats`
+family (T20.3, the top bar's meters' ground). The kernel heap's 437
+reserved blocks (T19.1's, "the desktop's next surfaces are the
+consumers of") are the resize runs' first takers.
+
+- [x] **T20.1 — `win_resize` and the resize event (emo-desktop M39,
+  A39.1, landed 2026-12-10).** Verb 70 — toplevels only, the grant's
+  owner's authority (the caller's space word the remap's table; the
+  panel's cross-grant shape the named follow-up, the per-pid space
+  cells' own) — the compositor's op 25 (the seats' mod-32 decode the
+  op's bound, 24 the close-vanish post's): the new run the allocator's
+  win_new path (`take_run`, the fresh run blank), the stack entry's
+  run/size words swapped, the client's table remapped (the leaves out
+  before the blocks go home, T9.3's half, the new run mapped at the
+  identity), the old∪new damage marked (the painted record's pad the
+  old's, the row's sizes at the walk's scale the new's), the compose,
+  the win_new-shaped answer — the new base's frame number above the
+  grant, the grant the surface keeps, the format and the scale and
+  the shape the declaration's keeps. The resize event 0x5253 ("RS")
+  on the merged stream to the resized surface's owner's held read —
+  the events on the comp page's ring past the clipboard's length
+  cell, the exits' and the pipes' side-channel words' own shape
+  (push, the held-seat scan, the serve's loop top, the parked
+  receive, the yield's for-held), the grant in the code field, the
+  new size packed `w << 16 | h` in the value. The refusals by role,
+  by grant, by size. **The ride's find, fixed the same day:** the
+  trap shim's op-112 route was dead code — the notification shape
+  test ate the ring carrier's number and the compositor's unclaimed
+  move slot answered every verb-12 ask a lane seat's `-4` (the
+  probe's read's refusal the M39 ride's diagnostic named) — the
+  check rides before the shape test now. The wire probe asserts the
+  self-resize's answer and comp lines, the event read back, the
+  refusals by name, and the restore's re-map (the pattern's sum back
+  at `comp 16 32 2015241062`); the terminal's re-flow's fold pinned
+  (`4012110795`). `syscalls.md`'s row 70 and the event's paragraph,
+  `desktop-abi.md`'s "The resize" (both languages). The docs and the
+  metal's grade: the desktop tracker's A39.1.
+- [ ] **T20.2** — The stack's export to the shell: the query that
+  names the stack's windows (grants, pids, sizes, positions) — the
+  per-window occlusion test CHECK.md's want, the dock's stacks'
+  ground (A39.3's).
+- [ ] **T20.3** — `sys_stats`: the packed ledgers (the allocator's
+  blocks taken and free, the uptime, the processes' count) — the top
+  bar's meters' verb (A39.5's); a meter the kernel cannot measure
+  truthfully is absent, never estimated (D15).
+- [ ] **T20.4** — The desktop-era press-at delivery to an
+  application's seat after compositor state changes (emo-desktop
+  M39, A39.2's ride, found 2026-12-10): the presses' press-ats
+  reached the terminal's read before the seat's first maximize
+  toggle (`stream press 38` twice, the probe data the ride's
+  diagnostics took), and stopped after it — the pointer ring's
+  pushes continue (the button's down, the moves, the press-ats),
+  the input service's stream takes do not, the second toggle's wire
+  word times out. The serve path's next probes: the era poll's drain
+  of the chrome-share moves against the app's press-at at the ring's
+  head, and the toggle's compose/present's effect on the held reads'
+  judgment. The delivery's own A9.1-era shape (the desk pass's
+  windows) stands; this is the desktop era's app-window presses'
+  first test.

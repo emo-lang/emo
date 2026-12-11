@@ -499,6 +499,8 @@ let global_env () =
     { bound = BuiltinFn "gate_post"; mutable_ = false };
   Frame_tbl.replace env.frame "ecall"
     { bound = BuiltinFn "ecall"; mutable_ = false };
+  Frame_tbl.replace env.frame "fork_self"
+    { bound = BuiltinFn "fork_self"; mutable_ = false };
   Frame_tbl.replace env.frame "user_spawn"
     { bound = BuiltinFn "user_spawn"; mutable_ = false };
   Frame_tbl.replace env.frame "user_replace"
@@ -4512,6 +4514,10 @@ and apply_builtin span name args =
     | "ecall", _ ->
         error span "E4028"
           "`ecall` reaches the machine's gate: only the `riscv64` target \
+           admits it, not the interpreter"
+    | "fork_self", _ ->
+        error span "E4028"
+          "`fork_self` reaches the machine's fork: only the `riscv64` target \
            admits it, not the interpreter"
     | ( (( "user_spawn" | "user_replace" | "gate_reply" | "gate_reply_waiting"
          | "gate_post" | "pid_num" | "pid_at" ) as name),

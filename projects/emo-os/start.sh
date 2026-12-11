@@ -51,25 +51,29 @@ ui_src="$ui_dir/package.emo $ui_dir/ui.emo $ui_dir/scene.emo $ui_dir/debug.emo $
 fb_src="$fb_dir/package.emo $fb_dir/ui_fb.emo $fb_dir/raster.emo $fb_dir/face_inter.emo $fb_dir/face_mono.emo $fb_dir/pointer.emo"
 frame_src="$fb_dir/frame/package.emo $fb_dir/frame/ui_fb_frame.emo $fb_dir/frame/counter.emo"
 win_src="$fb_dir/win/package.emo $fb_dir/win/ui_fb_win.emo"
-desktop_src="$fb_dir/desktop/package.emo $fb_dir/desktop/emo_desktop.emo $fb_dir/desktop/emo_icons.emo $fb_dir/desktop/emo_motion.emo"
-apps_src="$fb_dir/apps/package.emo $fb_dir/apps/ui_apps.emo $fb_dir/apps/counter.emo $fb_dir/apps/files.emo $fb_dir/apps/editor.emo"
+desktop_src="$fb_dir/desktop/package.emo $fb_dir/desktop/emo_desktop.emo $fb_dir/desktop/emo_icons.emo $fb_dir/desktop/emo_motion.emo $fb_dir/desktop/emo_wall.emo"
+apps_src="$fb_dir/apps/package.emo $fb_dir/apps/ui_apps.emo $fb_dir/apps/counter.emo $fb_dir/apps/files.emo $fb_dir/apps/editor.emo $fb_dir/apps/terminal.emo"
 winbuf_src="$fb_dir/winbuf/package.emo $fb_dir/winbuf/ui_fb_winbuf.emo"
 notify_src="$fb_dir/notify/package.emo $fb_dir/notify/emo_notify.emo"
 hash_dir='../../stdlib/registry/hash/0.1.0'
+# The line's corpus (emo-desktop M38): the shell's defs as their own
+# package — the boot image's module once, the session image's now.
+shell_corpus_src='shell/package.emo shell/shell.emo'
 counter_src="$fb_dir/apps/counter/package.emo $fb_dir/apps/counter/main.emo"
 files_src="$fb_dir/apps/files/package.emo $fb_dir/apps/files/main.emo"
 editor_src="$fb_dir/apps/editor/package.emo $fb_dir/apps/editor/main.emo"
+terminal_src="$fb_dir/apps/terminal/package.emo $fb_dir/apps/terminal/main.emo"
 spin_src="$fb_dir/apps/spin/package.emo $fb_dir/apps/spin/main.emo"
 
 registry() {
   local sum
   # shellcheck disable=SC2086
-  sum=$(cat $syscall_src $ui_src $fb_src $frame_src $win_src $desktop_src $apps_src $winbuf_src $notify_src "$hash_dir"/package.emo "$hash_dir"/*.emo "$hash_dir"/internal/*.emo | cksum | awk '{print $1}')
+  sum=$(cat $syscall_src $ui_src $fb_src $frame_src $win_src $desktop_src $apps_src $winbuf_src $notify_src $shell_corpus_src "$hash_dir"/package.emo "$hash_dir"/*.emo "$hash_dir"/internal/*.emo | cksum | awk '{print $1}')
   local reg="$PWD/.emo-build/registry-$sum"
   mkdir -p "$reg/syscall/0.1.0" "$reg/emo/ui/0.1.0" "$reg/emo/ui_fb/0.1.0" \
     "$reg/emo/ui_fb_frame/0.1.0" "$reg/emo/ui_fb_win/0.1.0" "$reg/emo/ui_apps/0.1.0" \
     "$reg/emo_notify/0.1.0" \
-    "$reg/emo/ui_fb_winbuf/0.1.0"
+    "$reg/emo/ui_fb_winbuf/0.1.0" "$reg/emo/shell/0.1.0"
   # shellcheck disable=SC2086
   cp $syscall_src "$reg/syscall/0.1.0/"
   # shellcheck disable=SC2086
@@ -88,6 +92,8 @@ registry() {
   cp $winbuf_src "$reg/emo/ui_fb_winbuf/0.1.0/"
   # shellcheck disable=SC2086
   cp $notify_src "$reg/emo_notify/0.1.0/"
+  # shellcheck disable=SC2086
+  cp $shell_corpus_src "$reg/emo/shell/0.1.0/"
   # The hash package whole (emo-desktop M28, A28.2): the lock's
   # digest is the stdlib's own, and the staged copy's file set must be
   # the manifest's exactly — a partial copy digests differently and
@@ -97,10 +103,11 @@ registry() {
   printf '%s' "$reg"
 }
 
-if [ $# -gt 3 ]; then
-  echo "usage: $0 [--fresh] [--hand] [--proof]" >&2
+if [ $# -gt 4 ]; then
+  echo "usage: $0 [--fresh] [--hand] [--proof] [--dash]" >&2
   echo '  --fresh  re-create the disk before booting (a fresh volume loses its files)' >&2
   echo '  --proof  run the proof chain before the desktop (the boot word asks it)' >&2
+  echo '  --dash   run dash'"'"'s acceptance script before the desktop (the second boot word asks it; builds dash)' >&2
   echo '  --hand   skip the auto-ride: with --proof the chain'"'"'s windows are typed by hand' >&2
   exit 2
 fi
@@ -108,9 +115,12 @@ fi
 fresh=no
 hand=no
 proof=no
+dash=no
 # The ride's extras (T4.1, T4.2, T4.5): the DASH, UTILS and TCC builds
 # each put their program on the volume for its own ride. The boot's
-# destination is the desktop (T18.4) whatever they carry.
+# destination is the desktop (T18.4) whatever they carry; a volume's
+# dash is the terminal's session unless --dash asks the acceptance
+# (A38.2).
 : "${EMO_DASH:=0}"
 : "${EMO_UTILS:=0}"
 : "${EMO_TCC:=0}"
@@ -120,9 +130,14 @@ for arg in "$@"; do
     --fresh) fresh=yes ;;
     --hand) hand=yes ;;
     --proof) proof=yes ;;
-    *) echo "usage: $0 [--fresh] [--hand] [--proof]" >&2; exit 2 ;;
+    --dash) dash=yes ;;
+    *) echo "usage: $0 [--fresh] [--hand] [--proof] [--dash]" >&2; exit 2 ;;
   esac
 done
+if [ "$dash" = yes ]; then
+  EMO_DASH=1
+  export EMO_DASH
+fi
 
 # The proof chain is `--proof`'s (T18.4's re-cut): the boot word is the
 # switch — QEMU's generic loader writes the proof tag on the user cells
@@ -134,6 +149,15 @@ done
 proof_loader=''
 if [ "$proof" = yes ]; then
   proof_loader='-device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,data-len=8'
+fi
+
+# The dash ride's word (A38.2): the proof word's neighbour below it on
+# the same page — the kernel reads the last word alone, the user image
+# this one. `--dash` asks the acceptance; a volume that carries dash
+# without the word keeps it for the terminal's session.
+dash_loader=''
+if [ "$dash" = yes ]; then
+  dash_loader='-device loader,addr=0x87fffff0,data=0x44415348454d4f21,data-len=8'
 fi
 
 stale() {
@@ -161,6 +185,22 @@ if [ ! -f wallpaper.rle ] || [ "$wall_src" -nt wallpaper.rle ]; then
   python3 "$wall_src" --out wallpaper.rle
 fi
 
+# The photo wallpapers (the picker's candidates): the volume's
+# EMOWALL2 files, converted from the JPGs beside the tool — the kernel
+# embeds them (user.S) and the first boot installs them on the volume,
+# the picker's thumbnails and the wallpaper's own decode reading them.
+# A file missing or older than its source regenerates here (one run
+# covers the directory), before the kernel's build can want them.
+wall_gen='wallpapers/gen-photo-wallpapers.py'
+for jpg in wallpapers/*.jpg; do
+  [ -e "$jpg" ] || continue
+  rle="${jpg%.jpg}.rle"
+  if [ ! -f "$rle" ] || [ "$wall_gen" -nt "$rle" ] || [ "$jpg" -nt "$rle" ]; then
+    python3 "$wall_gen"
+    break
+  fi
+done
+
 # The ride's mode is a build input (T3.4): switching the extras with
 # every file older than the kernel would otherwise keep the previous
 # image — user.S embeds the slots the mode fills or blanks.
@@ -180,28 +220,34 @@ fi
 
 # shellcheck disable=SC2086
 if [ "$mode_stale" = yes ] ||
-   stale "$user_elf" hello/*.emo hello/package.emo hello/package.lock $syscall_src $ui_src $fb_src $frame_src $win_src $desktop_src $apps_src $winbuf_src $notify_src "$hash_dir"/package.emo "$hash_dir"/*.emo "$hash_dir"/internal/*.emo ||
+   stale "$user_elf" hello/*.emo hello/package.emo hello/package.lock $syscall_src $ui_src $fb_src $frame_src $win_src $desktop_src $apps_src $winbuf_src $notify_src $shell_corpus_src "$hash_dir"/package.emo "$hash_dir"/*.emo "$hash_dir"/internal/*.emo ||
    stale counter.elf $counter_src $syscall_src $ui_src $fb_src $apps_src $winbuf_src ||
    stale files.elf $files_src $syscall_src $ui_src $fb_src $apps_src $winbuf_src ||
    stale editor.elf $editor_src $syscall_src $ui_src $fb_src $apps_src $winbuf_src ||
    stale spin.elf $spin_src ||
+   stale terminal.elf $terminal_src $syscall_src $ui_src $fb_src $apps_src $winbuf_src $shell_corpus_src ||
    stale chello.elf c/hello.c c/emo_syscall.h c/emo_posix.c c/emo_posix.h c/crt0.s c/fork.s c/chello.ld c/build.sh ||
    stale dash.elf ../c/dash-port/build.sh dash-test.sh ||
    stale uutils.elf ../c/utils/build.sh ||
    stale tcc.elf ../c/tcc-port/build.sh ../c/tcc-port/crt0.s ../c/tcc-port/tcc-test.c ||
-   stale "$elf" *.emo *.S link.ld "$user_elf" counter.elf files.elf editor.elf spin.elf chello.elf dash.elf dash-test.sh uutils.elf tcc.elf tcc-libtcc1.a tcc-crt0.o tcc-libc.a tcc-test.c wallpaper.rle; then
-  if command -v emo >/dev/null 2>&1; then
+   stale "$elf" *.emo *.S link.ld "$user_elf" counter.elf files.elf editor.elf spin.elf terminal.elf chello.elf dash.elf dash-test.sh uutils.elf tcc.elf tcc-libtcc1.a tcc-crt0.o tcc-libc.a tcc-test.c wallpaper.rle wallpapers/beijing.rle wallpapers/dark-road.rle; then
+  # The compiler comes from this tree first: a build inside the
+  # compiler's own repository rides its own build, and a PATH `emo` may
+  # name another tree's — one older than the packages this build stages
+  # (a builtin the stub calls, refused as `not defined` at the use). The
+  # PATH name answers only when no build lies above, the projects
+  # checkout without the compiler tree beside it.
+  emo=''
+  dir="$(pwd)"
+  while [ "$dir" != / ]; do
+    if [ -x "$dir/_build/default/src/emo_cli/emo.exe" ]; then
+      emo="$dir/_build/default/src/emo_cli/emo.exe"
+      break
+    fi
+    dir="$(dirname "$dir")"
+  done
+  if [ -z "$emo" ] && command -v emo >/dev/null 2>&1; then
     emo=emo
-  else
-    emo=''
-    dir="$(pwd)"
-    while [ "$dir" != / ]; do
-      if [ -x "$dir/_build/default/src/emo_cli/emo.exe" ]; then
-        emo="$dir/_build/default/src/emo_cli/emo.exe"
-        break
-      fi
-      dir="$(dirname "$dir")"
-    done
   fi
   if [ -z "$emo" ]; then
     echo 'start.sh: the images are missing or stale and the compiler is nowhere to find.' >&2
@@ -219,6 +265,7 @@ if [ "$mode_stale" = yes ] ||
   (cd ../emo-desktop/fb/apps/files && EMO_REGISTRY="$reg" "$emo" build main.emo --target riscv64 --profile app -o "$here/files.elf")
   (cd ../emo-desktop/fb/apps/editor && EMO_REGISTRY="$reg" "$emo" build main.emo --target riscv64 --profile app -o "$here/editor.elf")
   (cd ../emo-desktop/fb/apps/spin && EMO_REGISTRY="$reg" "$emo" build main.emo --target riscv64 --profile app -o "$here/spin.elf")
+  (cd ../emo-desktop/fb/apps/terminal && EMO_REGISTRY="$reg" "$emo" build main.emo --target riscv64 --profile app -o "$here/terminal.elf")
   # The C door (EmoOS plan B, M0): the cross compiler builds the one
   # program the kernel's own loader will start — the contract's first
   # proof, built before the kernel embeds it.
@@ -226,14 +273,22 @@ if [ "$mode_stale" = yes ] ||
   "$emo" build main.emo --target riscv64 -o "$elf"
 fi
 
-# The disk is a raw 4 MiB image; the filesystem formats a blank one at
-# its first mount, installs the apps' images on it (emo-desktop A11.1),
-# and keeps its files across boots. The volume is kept between sessions
-# — the files survive the poweroff — and --fresh trades it for a blank
-# one (the next boot installs the images again).
+# The disk is a raw 8 MiB image; the filesystem formats a blank one at
+# its first mount, installs the apps' images and the wallpaper files on
+# it (emo-desktop A11.1, the photos the picker's own), and keeps its
+# files across boots. The volume is kept between sessions — the files
+# survive the poweroff — and --fresh trades it for a blank one (the
+# next boot installs the images again). A smaller volume from an older
+# tree is the loud end below: the photos' installs need the room.
 img='.blk.img'
 if [ ! -f "$img" ] || [ "$fresh" = yes ]; then
-  dd if=/dev/zero of="$img" bs=4194304 count=1 status=none
+  dd if=/dev/zero of="$img" bs=8388608 count=1 status=none
+fi
+if [ -f "$img" ] && [ "$(stat -f %z "$img" 2>/dev/null || echo 0)" -lt 8388608 ]; then
+  echo "start.sh: $img is smaller than the volume's 8 MiB — the photo" >&2
+  echo '  wallpapers need the room; run with --fresh to trade it for a blank' >&2
+  echo '  one (a fresh volume loses its files, the next boot installs them).' >&2
+  exit 1
 fi
 
 if ! command -v qemu-system-riscv64 >/dev/null 2>&1; then
@@ -271,6 +326,7 @@ if [ "$hand" = yes ]; then
     -device virtio-keyboard-device \
     -device virtio-tablet-device \
     $proof_loader \
+    $dash_loader \
     -kernel "$elf"
 fi
 
@@ -307,6 +363,7 @@ qemu-system-riscv64 -machine virt -display cocoa -serial mon:stdio \
   -device virtio-tablet-device \
   -qmp unix:"$qmp_sock",server,nowait \
   $proof_loader \
+  $dash_loader \
   -kernel "$elf" <"$fifo" >"$log" 2>&1 &
 qemu_pid=$!
 # The options come before the file: BSD's tail (macOS's) reads operands
@@ -402,7 +459,7 @@ ride() {
   if [ "$EMO_UTILS" = 1 ]; then
     ride_wait 'utils ok'
   else
-    if [ "$EMO_DASH" = 1 ]; then
+    if [ "$dash" = yes ]; then
       ride_wait 'dash ok'
     else
       ride_wait 'desktop icons' || return 1
@@ -415,7 +472,7 @@ if ride; then
     echo 'EmoOS: the core utilities are up — the selftest is running;' >&2
     echo '  the machine powers off when it ends, Ctrl-A X kills QEMU.' >&2
   else
-    if [ "$EMO_DASH" = 1 ]; then
+    if [ "$dash" = yes ]; then
       echo 'EmoOS: dash is up — the acceptance script is running;' >&2
       echo '  the machine powers off when it ends, Ctrl-A X kills QEMU.' >&2
     else

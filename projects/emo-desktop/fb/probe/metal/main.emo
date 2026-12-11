@@ -61,6 +61,10 @@ class Tally {
     self.glyphs.replace(self.glyphs.read() + 1)
   }
 
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes,
+               color Int64) {
+  }
+
   def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
               bottom Int64) {
   }

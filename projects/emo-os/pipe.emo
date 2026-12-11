@@ -28,6 +28,16 @@
 // The untyped-memory discipline as everywhere: Int64 addresses,
 // peek/poke, bit masks, every def fully typed — the mutators run in
 // the service, the gate's probe and staging inside the trap.
+//
+// The watch (emo-desktop M38, the terminal's): a reader arms one pipe
+// with its pid (verb 69), and a write that lands bytes posts a ready
+// event to the input service's held readers — the parked terminal's
+// wake, the exit ring's own shape. One watch a pipe (the latest arming
+// names it), one pending event a watched fd (A38.2: the reader drains
+// the whole ring on one event, so no second seat is owed for bytes the
+// same drain takes), and the watch clears when the watched end does —
+// the close, the exec's high-fd walk and the death's walk all through
+// the one binding drop.
 
 const koff = -274877906944 // 0xFFFFFFC000000000: the high half's base
 
@@ -70,12 +80,32 @@ const pipe_p_rd_n = 48
 const pipe_p_rd_pids = 56
 const pipe_p_wr_n = 88
 const pipe_p_wr_pids = 96
+const pipe_p_watch = 136
+const pipe_p_watch_fd = 144
 const pipe_wait_max = 4
 
 const pipe_bind_read = 0x10
 const pipe_bind_write = 0x20
 const pipe_bind_mask = 0x30
 const pipe_bind_id = 0x07
+
+// The ready ring (M38): one page of the pipes' own, the events a
+// watch's write posts — the exit ring's shape at rest, a seat a word.
+// The seat packs the watcher's pid above the fd and the pipe id, the
+// reader's two unpacks. A full ring drops the newcomer: the reader
+// drains the watched ring whole on any one event, so the bytes the
+// dropped news stood for are read anyway.
+const pipe_ev = koff + 0x87016000
+const pipe_ev_head = pipe_ev
+const pipe_ev_tail = pipe_ev + 8
+const pipe_ev_seats = pipe_ev + 16
+const pipe_ev_count = 8
+
+// The input service's pid cell — the cell main.emo's boot writes its
+// raw pid to (`input_svc_cell` there, T8.3): the watch's kick is the
+// same kick `input_kick` gives the held reads, the posted word's bare
+// op 13 the loop-top's re-judgment.
+const pipe_input_svc_cell = koff + 0x870029e8
 
 // The service's ops, the gate's records: the request word the shim
 // posts carries one of these above the caller's pid.
@@ -84,6 +114,7 @@ const pipe_op_read = 41
 const pipe_op_write = 42
 const pipe_op_dup = 43
 const pipe_op_close = 44
+const pipe_op_watch = 45
 
 // The answers the verbs carry home: the fd reason the gate's own verbs
 // share, and the broken pipe a write to a readerless pipe answers
@@ -143,6 +174,86 @@ def pipe_new() Int64 {
     i = i + 1
   }
   return -1
+}
+
+// The ready event posted (M38): the watcher's seat in the ring, the
+// kick the held reads' only judgment — a post and the device world's
+// wake, the service loop's top the pass that re-judges. One pending
+// seat a watched fd (A38.2's reader): its drain takes the whole ring
+// on one event, so a seat already standing for this watcher and fd
+// stands for the new bytes too — a second seat would wake a read the
+// drain has already emptied.
+def pipe_ev_push(pid Int64, fd Int64, id Int64) Void {
+  var head = peek64(pipe_ev_head)
+  var tail = peek64(pipe_ev_tail)
+  var pending = false
+  var i = head
+  while i != tail {
+    var w = peek64(pipe_ev_seats + ((i % pipe_ev_count) * 8))
+    if (w >> 16) == pid && ((w >> 8) & 255) == fd {
+      pending = true
+    }
+    i = i + 1
+  }
+  if !pending {
+    if tail - head < pipe_ev_count {
+      poke64(pipe_ev_seats + ((tail % pipe_ev_count) * 8),
+        (pid << 16) | (fd << 8) | id)
+      poke64(pipe_ev_tail, tail + 1)
+    }
+    var isvc = peek64(pipe_input_svc_cell)
+    if isvc != 0 {
+      gate_post(isvc, 13 << 32)
+    }
+    device_wake()
+  }
+}
+
+// The ring's oldest event whose watcher names this reader, removed and
+// answered packed as the stream's words pack — the type above the fd
+// and the pipe id. The type word is the caller's (main.emo's ev_pipe
+// constant); the ring itself keeps no type.
+def pipe_ev_take(pid Int64, ty Int64) Int64 {
+  var head = peek64(pipe_ev_head)
+  var tail = peek64(pipe_ev_tail)
+  var i = head
+  while i != tail {
+    var seat = pipe_ev_seats + ((i % pipe_ev_count) * 8)
+    var w = peek64(seat)
+    if (w >> 16) == pid {
+      var j = i
+      while j > head {
+        var dst = pipe_ev_seats + ((j % pipe_ev_count) * 8)
+        var src = pipe_ev_seats + (((j - 1) % pipe_ev_count) * 8)
+        poke64(dst, peek64(src))
+        j = j - 1
+      }
+      poke64(pipe_ev_head, head + 1)
+      return (ty << 48) | (((w >> 8) & 255) << 32) | (w & 255)
+    }
+    i = i + 1
+  }
+  return 0 - 1
+}
+
+// Whether the ring holds an event whose watcher waits in the hold —
+// the exit ring's own question, the parked-yield's judgment.
+def pipe_ev_for_held(holds Int64, count Int64) Bool {
+  var head = peek64(pipe_ev_head)
+  var tail = peek64(pipe_ev_tail)
+  var i = head
+  while i != tail {
+    var watcher = (peek64(pipe_ev_seats + ((i % pipe_ev_count) * 8)) >> 16)
+    var j = 0
+    while j < count {
+      if peek64(holds + (j * 8)) == watcher {
+        return true
+      }
+      j = j + 1
+    }
+    i = i + 1
+  }
+  return false
 }
 
 def pipe_ref_add(b Int64, kind Int64) Void {
@@ -303,6 +414,11 @@ def pipe_do_write(p Int64, id Int64) Bool {
     n = room
   }
   pipe_ring_put(b, peek64(r + pipe_rq_buf), n, peek64(r + pipe_rq_space))
+  // the watch's news (M38): bytes stand in the ring, the watcher's
+  // event rides — the parked reader's drain is any one event's
+  if peek64(b + pipe_p_watch) != 0 {
+    pipe_ev_push(peek64(b + pipe_p_watch), peek64(b + pipe_p_watch_fd), id)
+  }
   gate_reply(p, n)
   return true
 }
@@ -343,7 +459,10 @@ def pipe_pump(id Int64) Void {
 
 // One end closed: the count down, the binding gone, the pipe freed
 // when both ends' holders are — or the pump, whose readers and writers
-// the close just made servable (the last writer's close is EOF).
+// the close just made servable (the last writer's close is EOF). The
+// watch's end is here too (M38): the watched end's drop clears it —
+// the close's own, the exec's high-fd walk and the death's walk all
+// through this one drop.
 def pipe_drop_binding(p Int64, fd Int64) Void {
   var v = pipe_binding(p, fd)
   if (v & pipe_bind_mask) != 0 {
@@ -351,6 +470,10 @@ def pipe_drop_binding(p Int64, fd Int64) Void {
     var id = v & pipe_bind_id
     var b = pipe_block(id)
     pipe_ref_drop(b, v & pipe_bind_mask)
+    if peek64(b + pipe_p_watch) == p && peek64(b + pipe_p_watch_fd) == fd {
+      poke64(b + pipe_p_watch, 0)
+      poke64(b + pipe_p_watch_fd, 0)
+    }
     var ended = false
     if peek64(b + pipe_p_readers) == 0 {
       if peek64(b + pipe_p_writers) == 0 {
@@ -450,6 +573,29 @@ def pipe_serve_close(p Int64) Void {
   }
 }
 
+// The watch armed (M38): the caller becomes the pipe's one watch — the
+// fd must be a read end (the bytes arrive on the read end's ring), the
+// latest arming the pipe's watch. A ring that holds bytes already
+// posts at once: the arming's answer and the first news arrive in the
+// order the calls made them, no event lost behind the arm.
+def pipe_serve_watch(p Int64) Void {
+  var r = pipe_reqs + p * pipe_req_stride
+  var fd = peek64(r + pipe_rq_fd)
+  var v = pipe_binding(p, fd)
+  if (v & pipe_bind_mask) != pipe_bind_read {
+    gate_reply(p, pipe_reason_badf)
+  } else {
+    var id = v & pipe_bind_id
+    var b = pipe_block(id)
+    poke64(b + pipe_p_watch, p)
+    poke64(b + pipe_p_watch_fd, fd)
+    if peek64(b + pipe_p_fill) > 0 {
+      pipe_ev_push(p, fd, id)
+    }
+    gate_reply(p, 0)
+  }
+}
+
 // One request, whichever of the family: the process service's arm.
 def pipe_serve(p Int64, op Int64) Void {
   if op == pipe_op_bind {
@@ -466,6 +612,9 @@ def pipe_serve(p Int64, op Int64) Void {
   }
   if op == pipe_op_close {
     pipe_serve_close(p)
+  }
+  if op == pipe_op_watch {
+    pipe_serve_watch(p)
   }
 }
 
@@ -484,14 +633,41 @@ def pipe_clone_pid(parent Int64, child Int64) Void {
   }
 }
 
+// The ring's seats naming this watcher, removed — the death's own
+// hygiene (M38): the ends' walk above cleared the watch, and an event
+// the watcher never claimed would sit in the ring forever, the seats
+// the live watchers' news needs.
+def pipe_ev_purge(pid Int64) Void {
+  var head = peek64(pipe_ev_head)
+  var tail = peek64(pipe_ev_tail)
+  var i = head
+  while i != tail {
+    var seat = pipe_ev_seats + ((i % pipe_ev_count) * 8)
+    if (peek64(seat) >> 16) == pid {
+      var j = i
+      while j > head {
+        var dst = pipe_ev_seats + ((j % pipe_ev_count) * 8)
+        var src = pipe_ev_seats + (((j - 1) % pipe_ev_count) * 8)
+        poke64(dst, peek64(src))
+        j = j - 1
+      }
+      poke64(pipe_ev_head, head + 1)
+    } else {
+      i = i + 1
+    }
+  }
+}
+
 // The death's walk: every end the pid holds, closed — the lasts of
-// them are the peers' EOF and broken pipe.
+// them are the peers' EOF and broken pipe — and the ready events the
+// pid's watch posted, purged.
 def pipe_drop_pid(p Int64) Void {
   var fd = 0
   while fd < pipe_fd_count {
     pipe_drop_binding(p, fd)
     fd = fd + 1
   }
+  pipe_ev_purge(p)
 }
 
 // The exec's walk: the fds 3..15 dropped, the standard ends 0..2

@@ -85,6 +85,16 @@ $ ./start.sh --proof
 | M8 — 字形与指针 | 输入合并、指针平面(内核侧;字形与 Elm 循环是桌面侧的) | complete |
 | M9 — 窗口 | 栈、角色与走栈、死亡侧回收、生长契约的五增量 | complete |
 | M11 — 诚实的多应用 | 磁盘 ELF：`exec` 从文件系统加载镜像、每镜像段表、按进程的门检查、两个镜像的私有交接页与焦点路由（应用本体在桌面侧） | complete |
+| M14 — 高清桌面 | 模式、合成器的圆角与阴影、常量填充、`win_close` 的 unmap | complete |
+| M15 — 动效 | 合成器的 damage 矩形、press-at 与 move-at、缩放走栈、最小化的暂存 | complete |
+| M25 — 通知 | `fs.emo` 世系的 `notify` 服务与门的动词 27–28 | complete |
+| M26 — 时钟 | 板载 goldfish RTC 作为 time 动词（29） | complete |
+| M27 — 工作区 | 每个栈槽的 workspace 字与走栈过滤——合成器自己的四张桌面 | complete |
+| M30 — 皮肤的地基 | format 字与 alpha blit、`win_format` 与 `win_shape`——走栈的 ARGB 与形状服务 | complete |
+| M34 — 剪贴板 | `clip_set`/`clip_get` 作为门自己的一对，字节在 `.emo_clip` | complete |
+| M36 — 全局快捷键层 | 输入服务在每个应用之下的 Alt 组合键、流中投向面板属主的 `0x5343` 事件 | complete |
+| P0 — 桌面的地基 | 显示驱动自己的 run 与 supervisor、flush 超时、value-kind 泄漏的计数之路、十分钟 soak（unkernel 路线图的 P0） | complete |
+| M38 — 终端 | pipe 的 watch（动词 69）与 spawn 的绑定拷贝，加上编译器的 `fork_self` 与 watch 的单一座位合并——会话的内核半，先于它的消费者（桌面的 A38.2 代码已落地，金属侧的 pin 待采；A38.3 未完成） | complete |
 
 逐任务清单见 [`docs/TASKS.md`](docs/TASKS.md)。
 

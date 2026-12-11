@@ -135,6 +135,22 @@ const app_blob_ca_end = koff + 0x870022a8
 const app_blob_ct = koff + 0x870022b0
 const app_blob_ct_end = koff + 0x870022b8
 
+// The terminal (emo-desktop M38): the session's window, the line as
+// the image's own session — installed on the volume the apps' way.
+// (The pair at 0x…2230 stays nobody's: the emosh image's once.)
+const app_blob_tn = koff + 0x870022c0
+const app_blob_tn_end = koff + 0x870022c8
+// The photo wallpapers (the picker's candidates): the volume's
+// EMOWALL2 files, installed the wallpaper's art way — the machine's
+// other pictures beside its own. The volume's room is the photos' to
+// skip: a boot whose volume lacks it (an older tree's small disk)
+// keeps the desktop the machine's own picture, the picker counting
+// the candidates that made it.
+const app_blob_p1 = koff + 0x870022d0
+const app_blob_p1_end = koff + 0x870022d8
+const app_blob_p2 = koff + 0x870022d8
+const app_blob_p2_end = koff + 0x870022e0
+
 // The process service's screen-pass state (T8.2), on the exec page's
 // tail: the granted child's pid and the carve's base, across requests —
 // the exit that answers them is the proof's moment. (The tail moved
@@ -321,6 +337,20 @@ const comp_desks = 4
 // sizes' own reason, the painted records'). The undeclared's the
 // toplevels' nine, the flat pad every mark has used since T10.1.
 const comp_paint_pad = comp_page + 3464
+// The resize events' ring (emo-desktop M39, EmoOS T20.1): the resized
+// surface's owner's word between the verb's answer and the owner's
+// next read — the exits' ring's own shape, on this page's free tail
+// past the clipboard's length cell. Eight seats of two words, the
+// owner's pid then the packed event (type 0x5253 "RS" — the machine
+// types' own family, 0x454D "EM" and 0x4558 "EX" beside it — the
+// grant in the code field, the new size packed w above h in the
+// value). A full ring drops the event: the verb's answer named the
+// new base, the event the owner's next poll's news.
+const resize_ring_head = comp_page + 3536
+const resize_ring_tail = comp_page + 3544
+const resize_ring = comp_page + 3552
+const resize_ring_seats = 8
+const resize_ring_seat = 16
 // The clipboard's length (emo-desktop M34, EmoOS T15.1): the word the
 // gate keeps at the map's free tail past the shape pads (+3528; the
 // gate's `comp_clip_len`). The bytes live on their own page above —
@@ -461,6 +491,10 @@ const ev_shortcut = 0x5343
 // ring's cursors.
 const input_kbd_dev_cell = koff + 0x870019c8
 const input_kbd_q_cell = koff + 0x870019d0
+// The pipe's ready event (emo-desktop M38): the type word the watched
+// pipe's write answers a held read with — "PR", the fd the watch
+// armed above the pipe's id.
+const ev_pipe = 0x5052
 const pointer_x_cell = koff + 0x87002ec0
 const pointer_y_cell = koff + 0x87002ec8
 const pointer_max_x_cell = koff + 0x87002ed0
@@ -1233,6 +1267,11 @@ def process_serve_gate(w Int64) Void {
               if child < input_dead_bound {
                 poke64(input_dead_row + (child * 8), 0)
               }
+              // the bindings copy with the world (M38): the spawn is
+              // the boot pass's own fork — the image's entry, a fresh
+              // stack, and the pipe ends the same copy — the terminal's
+              // session its first consumer
+              pipe.pipe_clone_pid(caller_of(w), child)
               gate_reply(caller_of(w), child)
             }
             }
@@ -2336,6 +2375,19 @@ def gpu_service(boss Pid) Void {
                   // the empty stream sleeps at the device world, a
                   // state the mailbox word alone never reaches
                   input_kick()
+                    // the close's vanish (the picker's ghost,
+                  // 2026-12-09): the release alone leaves the window's
+                  // pixels on the display — the walk's prune paints
+                  // them over only at a composition nothing schedules.
+                  // The composed disappearance (op 22's discipline,
+                  // T10.1's rule): the compositor prunes the dead
+                  // entry, its painted rect the damage, the walk the
+                  // repair — the pointer notice's own post (T8.11's
+                  // shape), the compose the close's own.
+                  var cvanish = peek64(comp_svc_cell)
+                  if cvanish != 0 {
+                    gate_post(cvanish, 24 << 32)
+                  }
                   gate_reply(caller_of(w), 0)
                 }
               } else {
@@ -2455,8 +2507,13 @@ def pointer_ring_push(e Int64) Void {
 // the buttons the shell's chrome judges — is the poll's, and the seat's
 // share — the press-at and the move-at the focused window's reader
 // walks its window by (the drag's whole life) — is this stream's. The
-// era asleep, the proofs' own world, every word is this stream's. 0
-// when the head is not this stream's.
+// button's fall rides the seat's share too (emo-desktop M39, A39.2):
+// the release is the seat's disarm and the snap's apply, and an
+// application's window at the focus is who hears it — the poll leaves
+// it, the ground's focus its own again (the poll takes it, the
+// desktop's handler ignoring the lift). The era asleep, the proofs'
+// own world, every word is this stream's. 0 when the head is not this
+// stream's.
 def pointer_ring_stream_head() Int64 {
   var cons = peek64(pointer_ring_cons)
   if cons == peek64(pointer_ring_prod) {
@@ -2466,7 +2523,9 @@ def pointer_ring_stream_head() Int64 {
   if peek64(era_live_cell) != 0 {
     var ty = (e >> 48) & 65535
     if ty != 4 && ty != 5 {
-      return 0
+      if !(ty == 1 && (e & 4294967295) == 0 && !input_ground_focus()) {
+        return 0
+      }
     }
   }
   return e
@@ -2825,6 +2884,79 @@ def exit_event_take(pid Int64) Int64 {
   return -1
 }
 
+// The resize ring's push (emo-desktop M39, T20.1): the compositor's
+// word — the owner's pid, then the packed event — into the tail's
+// seat, the exits' own shape. A full ring drops the event: the verb's
+// answer named the new base, and the event is the owner's next poll's
+// news, the bound the seats' own.
+def resize_event_push(owner Int64, w Int64) Void {
+  var head = peek64(resize_ring_head)
+  var tail = peek64(resize_ring_tail)
+  if tail - head < resize_ring_seats {
+    var seat = resize_ring + ((tail % resize_ring_seats) * resize_ring_seat)
+    poke64(seat, owner)
+    poke64(seat + 8, w)
+    poke64(resize_ring_tail, tail + 1)
+  }
+}
+
+// Whether the ring holds a resize event whose owner waits in the hold
+// (the exits' own): a serve parked on the device world asks this when
+// a wake brings its own reader nothing — the event's kick is a
+// mailbox word, and a serve that parks again swallows it, the held
+// owner's read waiting for a pass only the service loop's top runs.
+def resize_event_for_held() Bool {
+  var head = peek64(resize_ring_head)
+  var tail = peek64(resize_ring_tail)
+  var i = head
+  while i != tail {
+    var seat = resize_ring + ((i % resize_ring_seats) * resize_ring_seat)
+    var owner = peek64(seat)
+    var j = 0
+    while j < input_hold_seats {
+      var hseat = input_hold + (j * input_hold_seat)
+      if peek64(hseat) == owner {
+        return true
+      }
+      j = j + 1
+    }
+    i = i + 1
+  }
+  return false
+}
+
+// The resize ring's take (emo-desktop M39, T20.1): the oldest event
+// whose owner names this reader, removed and answered packed as it was
+// pushed; no event of this reader's, and the answer is −1. The seat's
+// removal closes its gap — the exits' own shift, the order the
+// resizes happened in kept.
+def resize_event_take(pid Int64) Int64 {
+  var head = peek64(resize_ring_head)
+  var tail = peek64(resize_ring_tail)
+  if head == tail {
+    return -1
+  }
+  var i = head
+  while i != tail {
+    var seat = resize_ring + ((i % resize_ring_seats) * resize_ring_seat)
+    if peek64(seat) == pid {
+      var w = peek64(seat + 8)
+      var j = i
+      while j > head {
+        var dst = resize_ring + ((j % resize_ring_seats) * resize_ring_seat)
+        var src = resize_ring + (((j - 1) % resize_ring_seats) * resize_ring_seat)
+        poke64(dst, peek64(src))
+        poke64(dst + 8, peek64(src + 8))
+        j = j - 1
+      }
+      poke64(resize_ring_head, head + 1)
+      return w
+    }
+    i = i + 1
+  }
+  return -1
+}
+
 // The next event's type, seen and not taken (emo-desktop A11.2): the
 // serial's bytes first, then the keyboard's, then the pointer's — the
 // merge's own order, read at each source's cursor. The answer is the
@@ -2987,6 +3119,26 @@ def input_hold_serve(dev Int64, q Int64) Void {
               poke64(seat, 0)
               gate_reply_waiting(caller_of(w), e, 12)
             } else {
+            // the watch's news beside the exit's (M38): a watched
+            // pipe's write answered the held read the way a death
+            // answers it — the event's take the same remove-and-
+            // answer, the drain the reader's next act
+            var pe = pipe.pipe_ev_take(pid, ev_pipe)
+            if pe >= 0 {
+              var w2 = peek64(seat + 8)
+              poke64(seat, 0)
+              gate_reply_waiting(caller_of(w2), pe, 12)
+            } else {
+            // the resize's news beside the watch's (M39): a resize
+            // event whose owner names this reader answered the same
+            // remove-and-answer way — whatever window holds the
+            // focus, the surface's own owner hears its new size
+            var rz = resize_event_take(pid)
+            if rz >= 0 {
+              var w3 = peek64(seat + 8)
+              poke64(seat, 0)
+              gate_reply_waiting(caller_of(w3), rz, 12)
+            } else {
             // the shortcut before the focus's judgment (T16.1): the
             // panel's owner hears the chord whatever the focus names —
             // the held read answered with the pending event, the focus
@@ -3005,6 +3157,8 @@ def input_hold_serve(dev Int64, q Int64) Void {
                   again = true
                 }
               }
+            }
+            }
             }
             }
           }
@@ -3048,13 +3202,30 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
         gate_reply_waiting(caller_of(w), ex, 12)
         served = true
       } else {
+      // the watch's news beside the exit's (M38): the parked reader's
+      // own watched pipe answered here, whatever the stream holds —
+      // the drain is the reader's next act
+      var pe = pipe.pipe_ev_take(caller_of(w), ev_pipe)
+      if pe >= 0 {
+        gate_reply_waiting(caller_of(w), pe, 12)
+        served = true
+      } else {
+      // the resize's news beside the watch's (M39): the parked
+      // reader's own surface's new size answered here, whatever the
+      // stream holds — the drain is the reader's next act
+      var rz = resize_event_take(caller_of(w))
+      if rz >= 0 {
+        gate_reply_waiting(caller_of(w), rz, 12)
+        served = true
+      } else {
       var ty = input_peek_type(dev, q)
       if ty >= 0 {
       }
       if ty < 0 {
         device_wait()
         if input_peek_type(dev, q) < 0 {
-          if exit_event_for_held() {
+          if exit_event_for_held() || resize_event_for_held() ||
+             pipe.pipe_ev_for_held(input_hold, input_hold_seats) {
             if !input_hold_put(caller_of(w), w) {
               println("input: the hold overflowed")
               halt()
@@ -3100,6 +3271,8 @@ def input_serve_read(w Int64, dev Int64, q Int64) Int64 {
           }
         }
       }
+      }
+      }
     }
   }
   return 0
@@ -3128,7 +3301,12 @@ def input_parked(w Int64, dev Int64, q Int64) Void {
     if ex >= 0 {
       gate_reply_waiting(caller_of(w), ex, 12)
     } else {
-      input_serve_read(w, dev, q)
+      var rz = resize_event_take(pid)
+      if rz >= 0 {
+        gate_reply_waiting(caller_of(w), rz, 12)
+      } else {
+        input_serve_read(w, dev, q)
+      }
     }
   } else {
     if op == 2 {
@@ -6208,8 +6386,132 @@ def comp_word(w Int64, gpu Pid, me Pid) Void {
                         if op == pointer_op {
                           comp_cursor_place(gpu, me)
                         } else {
-                          println("comp: the verb is nobody's (${op})")
-                          halt()
+                          if op == 24 {
+                            // The close's vanish (the picker's
+                            // ghost, 2026-12-09): the display
+                            // service's win_close freed the row and
+                            // posted this — the dead entry pruned,
+                            // its painted rect the damage, the
+                            // composition the disappearance's own.
+                            // The close's reply already went home
+                            // (op 14's), so this answers nobody:
+                            // the walk's news the vanish's own.
+                            comp_stack_prune()
+                            comp_compose(gpu, me)
+                          } else {
+                            if op == 25 {
+                              // The resize (emo-desktop M39, EmoOS
+                              // T20.1, verb 70's request at op 25 —
+                              // the seats' mod-32 decode the op's
+                              // bound): the toplevel's new run. The
+                              // run swap is win_new's own path (the
+                              // fresh run blank, the old run's leaves
+                              // out of the owner's table, T9.3's
+                              // half, the blocks home, the new run
+                              // mapped at the identity), the row's
+                              // run and size words the swap's record,
+                              // the format and the scale and the
+                              // shape the declaration's keeps. The
+                              // pixels both ends mark: the old rect
+                              // and its ring the painted record's,
+                              // the new rect the row's sizes at the
+                              // walk's scale. The event the owner's
+                              // next poll's news (the exit ring's
+                              // own shape), the kick the held reads'
+                              // wake. The composed reply — the walk's
+                              // news on the display before the
+                              // answer, the frame-lands-whole
+                              // discipline — and the answer the
+                              // win_new pair's own: the new base's
+                              // frame number above the grant, the
+                              // grant the surface keeps. The role's
+                              // refusal is the toplevels' own: a
+                              // popup's, a subsurface's, a panel's
+                              // own resize is the argument refusal —
+                              // the caller names what it asked for.
+                              // The authority is the owner's (the
+                              // gate's check — the caller's space
+                              // word the remap's table); the panel's
+                              // cross-grant shape is the named
+                              // follow-up, the per-pid space cells'
+                              // own.
+                              var rseat = comp_slots +
+                                (comp_slot_of(w) * comp_slot_bytes)
+                              println("c25 op ${op} word ${w}")
+                              var rgrant = peek64(rseat)
+                              var rww = peek64(rseat + 8)
+                              var rhh = peek64(rseat + 16)
+                              var rspace = peek64(rseat + 24)
+                              poke64(rseat, 0)
+                              comp_stack_prune()
+                              var rentry = comp_stack_find(rgrant)
+                              if rentry == 0 ||
+                                 peek64(rentry + 24) != role_toplevel {
+                                gate_reply(caller_of(w), -4)
+                              } else {
+                                var rrow = grant_row_of(rgrant)
+                                if rrow == 0 {
+                                  gate_reply(caller_of(w), -4)
+                                } else {
+                                  var rn = ((rww * rhh * 4) + block - 1) /
+                                    block
+                                  var rbase = frames.take_run(rn)
+                                  if rbase == 0 {
+                                    gate_reply(caller_of(w), -5)
+                                  } else {
+                                    var robase = peek64(rrow + 16)
+                                    var ron = peek64(rrow + 24)
+                                    var rboth = comp_abs_pos(rentry,
+                                      peek64(rentry + 8),
+                                      peek64(rentry + 16))
+                                    var rpb = peek64(comp_paint_xy_at(rentry))
+                                    var rpwh = peek64(comp_paint_wh_at(rentry))
+                                    comp_dmg_mark(rpb >> 32,
+                                      rpb & 4294967295, rpwh >> 32,
+                                      rpwh & 4294967295,
+                                      peek64(comp_paint_pad_at(rentry)))
+                                    blk_zero(rbase, rn * (block / 8))
+                                    println("rz pre new ${sv39.pa_of(rbase)} ${rn} old ${sv39.pa_of(robase)} ${ron} root ${rspace} acell ${peek64(arena_for + (caller_of(w) * 8))}")
+                                    space.unmap_run(rspace,
+                                      sv39.pa_of(robase), ron * block)
+                                    println("rz unmapped")
+                                    var ri = 0
+                                    while ri < ron {
+                                      frames.give(robase + (ri * block))
+                                      ri = ri + 1
+                                    }
+                                    space.map_run(rspace,
+                                      sv39.pa_of(rbase), rn * block)
+                                    println("rz mapped")
+                                    poke64(rrow + 16, rbase)
+                                    poke64(rrow + 24, rn)
+                                    poke64(rrow + 32, rww)
+                                    poke64(rrow + 40, rhh)
+                                    var rwh = comp_surface_wh(rrow)
+                                    comp_dmg_mark(rboth >> 32,
+                                      rboth & 4294967295, rwh >> 32,
+                                      rwh & 4294967295,
+                                      comp_pad_of(rrow,
+                                        peek64(rentry + 24)))
+                                    resize_event_push(peek64(rrow + 8),
+                                      (0x5253 << 48) | (rgrant << 32) |
+                                      ((rww & 65535) << 16) |
+                                      (rhh & 65535))
+                                    input_kick()
+                                    var rsum = comp_compose(gpu, me)
+                                    println("comp ${rboth >> 32} ${rboth & 4294967295} ${rsum & 4294967295}")
+                                    gate_reply(caller_of(w),
+                                      ((sv39.pa_of(rbase) >> 12) << 32) |
+                                      rgrant)
+                                    comp_cb_reply()
+                                  }
+                                }
+                              }
+                            } else {
+                              println("comp: the verb is nobody's (${op})")
+                              halt()
+                            }
+                          }
                         }
                       }
                     }
@@ -6907,6 +7209,22 @@ def put_script_name(a Int64) Int64 {
   return 12
 }
 
+def put_terminal_name(a Int64) Int64 {
+  poke8(a, 116B)      // t
+  poke8(a + 1, 101B)  // e
+  poke8(a + 2, 114B)  // r
+  poke8(a + 3, 109B)  // m
+  poke8(a + 4, 105B)  // i
+  poke8(a + 5, 110B)  // n
+  poke8(a + 6, 97B)   // a
+  poke8(a + 7, 108B)  // l
+  poke8(a + 8, 46B)   // .
+  poke8(a + 9, 101B)  // e
+  poke8(a + 10, 108B) // l
+  poke8(a + 11, 102B) // f
+  return 12
+}
+
 def put_wall_name(a Int64) Int64 {
   poke8(a, 119B)      // w
   poke8(a + 1, 97B)   // a
@@ -6917,6 +7235,38 @@ def put_wall_name(a Int64) Int64 {
   poke8(a + 6, 112B)  // p
   poke8(a + 7, 101B)  // e
   poke8(a + 8, 114B)  // r
+  poke8(a + 9, 46B)   // .
+  poke8(a + 10, 114B) // r
+  poke8(a + 11, 108B) // l
+  poke8(a + 12, 101B) // e
+  return 13
+}
+
+def put_beijing_name(a Int64) Int64 {
+  poke8(a, 98B)       // b
+  poke8(a + 1, 101B)  // e
+  poke8(a + 2, 105B)  // i
+  poke8(a + 3, 106B)  // j
+  poke8(a + 4, 105B)  // i
+  poke8(a + 5, 110B)  // n
+  poke8(a + 6, 103B)  // g
+  poke8(a + 7, 46B)   // .
+  poke8(a + 8, 114B)  // r
+  poke8(a + 9, 108B)  // l
+  poke8(a + 10, 101B) // e
+  return 11
+}
+
+def put_darkroad_name(a Int64) Int64 {
+  poke8(a, 100B)      // d
+  poke8(a + 1, 97B)   // a
+  poke8(a + 2, 114B)  // r
+  poke8(a + 3, 107B)  // k
+  poke8(a + 4, 45B)   // -
+  poke8(a + 5, 114B)  // r
+  poke8(a + 6, 111B)  // o
+  poke8(a + 7, 97B)   // a
+  poke8(a + 8, 100B)  // d
   poke8(a + 9, 46B)   // .
   poke8(a + 10, 114B) // r
   poke8(a + 11, 108B) // l
@@ -6946,6 +7296,33 @@ def install_img(fs Pid, namea Int64, nlen Int64, bloba Int64, blobend Int64,
   } }
 }
 
+// The photo wallpapers' install (the picker's candidates): the
+// wallpaper art's way, save the halt — a volume with no room for the
+// photos (an older tree's small disk) is its own story, the boot
+// keeping the machine's picture and the picker counting the
+// candidates that made it. A refusal or a short write is the skip's
+// line, not the machine's end.
+def install_photo(fs Pid, namea Int64, nlen Int64, bloba Int64,
+    blobend Int64, label String) Void {
+  var me2 = self_pid()
+  fs <- (7, me2, namea, nlen, namea, 0)
+  receive { ans then {
+    if ans < 0 {
+      var size = blobend - bloba
+      fs <- (6, me2, namea, nlen, bloba, size)
+      receive { wrote then {
+        if wrote == size {
+          println("installed ${label} ${size}")
+        } else {
+          println("skipped ${label}")
+        }
+      } }
+    } else {
+      println("kept ${label} ${ans}")
+    }
+  } }
+}
+
 var install_scratch = frames.take()
 if install_scratch == 0 {
   println("fs: no block for the install")
@@ -6966,6 +7343,9 @@ install_img(fs_svc, install_scratch, sn, peek64(app_blob_s),
 var xn = put_c_name(install_scratch)
 install_img(fs_svc, install_scratch, xn, peek64(app_blob_x),
   peek64(app_blob_x_end), "chello.elf")
+var tnn = put_terminal_name(install_scratch)
+install_img(fs_svc, install_scratch, tnn, peek64(app_blob_tn),
+  peek64(app_blob_tn_end), "terminal.elf")
 if peek64(app_blob_d_end) > peek64(app_blob_d) {
   var dn = put_dash_name(install_scratch)
   install_img(fs_svc, install_scratch, dn, peek64(app_blob_d),
@@ -7001,6 +7381,12 @@ if peek64(app_blob_cc_end) > peek64(app_blob_cc) {
 var wn = put_wall_name(install_scratch)
 install_img(fs_svc, install_scratch, wn, peek64(app_blob_w),
   peek64(app_blob_w_end), "wallpaper.rle")
+var bn = put_beijing_name(install_scratch)
+install_photo(fs_svc, install_scratch, bn, peek64(app_blob_p1),
+  peek64(app_blob_p1_end), "beijing.rle")
+var dn = put_darkroad_name(install_scratch)
+install_photo(fs_svc, install_scratch, dn, peek64(app_blob_p2),
+  peek64(app_blob_p2_end), "dark-road.rle")
 frames.give(install_scratch)
 
 // The restart proof (T7.2, docs/fs.md): a file written through the

@@ -112,6 +112,8 @@ undocumented ever acts.
 | 63 | `sig_mask(how, set)` | the blocked word: 0 blocks the set, 1 unblocks it, 2 replaces the mask whole; answers the old mask. The bits are the signal numbers themselves (bit 2 is SIGINT); SIGKILL's bit and the vocabulary's outsiders are dropped (EmoOS plan B, T1.6) |
 | 64 | `sig_return()` | the trampoline's verb: the process slot's saved frame goes back into the caller's own — the one the handler interrupted — and the mask with it; the answer is the shim's special -105, so the frame resumes as it stands, no answer into a0 and no sepc bump. Outside a handler there is nothing to return to: reason 4 (EmoOS plan B, T1.6) |
 | 65 | `sig_pending()` | the caller's pending word, the signals a mask or a running handler still holds back (EmoOS plan B, T1.6) |
+| 69 | `pipe_watch(fd)` | the caller becomes the pipe's one watch (emo-desktop M38): a write that lands bytes in the ring the fd reads posts a ready event the input service answers for the caller's held reads — the parked terminal's wake, the event word `0x5052` ("PR") with the watched fd in the code and the pipe's id in the value. One pending event a watched fd (A38.2): the reader drains the whole ring on one event, so a seat already standing stands for the new bytes too. The fd must be a read end (reason 4 otherwise); the latest arming names the pipe; a ring that holds bytes already posts at once; the watch clears when the watched end drops — the close, the exec's high-fd walk and the death's walk through the one binding drop, the death's own purging the unclaimed events |
+| 70 | `win_resize(grant, w, h)` | the toplevel's new run (emo-desktop M39, EmoOS T20.1): the compositor takes it the `win_new` allocator path, swaps the stack entry's run and size words, remaps the owner's table (the caller's space word the staged root — the owner's own grant is the authority; the panel's cross-grant shape is the named follow-up), marks the old rect and the new the damage, composes, and answers the `win_new`-shaped pair — the new base's frame number above the grant, the grant the surface keeps. The fresh run goes out blank: the client re-lays and repaints, its first present the new size's own, and the resize event (0x5253 "RS", above) rides the stream to the owner's next read. The size's halves pin at sixteen bits each and `win_new`'s product bound stands (reason 4); a grant this process does not own is reason 3; a surface whose role takes no resize — the toplevels' own, a popup's, a subsurface's, a panel's own — is reason 4, the caller naming what it asked for; an id no grant holds reason 4 |
 
 The fd and path verbs share the filesystem's four request slots; the
 slot's `+88` marker selects the open-file table and the path calls,
@@ -135,13 +137,28 @@ buffer, the length, the caller's space word) and routes op 40..44; the
 service — the one green thread that mutates the pipe tables — serves
 it, or holds the caller in gate-wait until a peer's read, write or
 close makes it servable. The verbs 55 and 57 answer inside the gate
-(the bind and the probe need no wake); 56, 58, 59 and 60 ride the
-route because every one of them can wake a parked peer, and the reply
+(the bind and the probe need no wake); 56, 58, 59 and 60 ride the route
+because every one of them can wake a parked peer, and the reply
 that wakes it is the service's to give. The binding map is one byte a
 descriptor: 0 no pipe, `0x10 | id` a read end, `0x20 | id` a write
 end; eight pipe blocks carry the two ends' counts, the ring's cursors
 and 768 bytes, and the four parked readers and four parked writers a
 block keeps.
+
+The watch is the family's second routing number (verb 69, emo-desktop
+M38): the same staging, op 45 — the shim's pipe band grew the one
+number — and the service's serve answers it without a park. The ready
+events live on the pipes' seventh page (`.emo_pipe`'s tail,
+`0x87016000`): a head, a tail and eight seats, a seat the watcher's
+pid above the fd and the pipe's id; a write to a watched pipe pushes a
+seat and kicks the input service the way `input_kick` kicks it — the
+posted word and the device world's wake — and the held reads' judgment
+answers the event beside the exit ring's own, whatever window holds
+the focus. One watch a pipe (the latest arming names it); one pending
+seat a watched fd (A38.2) — a seat already standing stands for the new
+bytes too, because the reader drains the whole ring on one event — and
+a full ring drops the newcomer; the death's walk purges the events
+its watcher never claimed.
 
 The signals are the gate's own (T1.6): no service sits between, the
 state is the fixed pages' and the trap that carries the verb does the
@@ -424,6 +441,16 @@ layer drops. The vocabulary's growth is the table's: a new chord is a
 code range and a value, and the delivery — this event, the panel
 owner's read — is the same.
 
+The stream's fourth machine type is the resize (emo-desktop M39,
+EmoOS T20.1): 0x5253 ("RS"), the code the grant, the value the new
+size packed `w << 16 | h`. A `win_resize` pushes it beside the exits'
+and the pipes' own side-channel words — the events on the compositor
+page's ring, one seat an owner's word — and the input service answers
+it for the **resized surface's owner's** held read, whatever window
+holds the focus: the surface's own new size is its owner's news, the
+re-lay's trigger. A full ring drops the event (the verb's answer named
+the new base; the event is the poll's news, the bound the seats').
+
 The disk ELFs' verb (T8.16, emo-desktop A11.1, verb 24) is
 `exec(name, name_len)`: the program the filesystem names becomes a
 process of its own. The name is judged like the filesystem's — inside
@@ -620,14 +647,18 @@ so the user image's own allocator charges whichever pass is running:
 | `0x87fff000` | the user image's `emo_program` entry (the process service starts spawned passes here) |
 | `0x87fff008` | the address of the user image's arena cursor (its root slot's word) |
 | `0x87fff010` | the address of its arena end |
+| `0x87fffff0` | the dash word (emo-desktop M38's A38.2) — the loader's second word, the user image's to read: `0x44415348454D4F21` ("DASHEMO!") runs `dash-test.sh`'s acceptance at the root's shell stage, zero leaves the volume's dash to the terminal's own session |
 | `0x87fffff8` | the boot word (T18.4's re-cut) — the machine's loader writes it before the boot, no stub and no shim touches it, and the kernel and the user image each read it at their entry: zero is the plain boot, `0x50524F4F46454D4F` asks the proof chain (the kernel's five readers' proof, then the user image's chain), any other word is the kernel's loud end (`boot word 0x…`, then the poweroff) |
 
 The boot word is the page's last word on purpose: the stub's and the
-shim's cells grow up from the page's base, and the two never meet. The
-loader is QEMU's generic device — `-device loader,addr=0x87fffff8,
+shim's cells grow up from the page's base, and the two never meet; the
+dash word sits right below it, out of the kernel's own read (the
+kernel judges the last word alone, so a dash tag beside it is no
+refusal). The loader is QEMU's generic device — `-device loader,addr=0x87fffff8,
 data=0x50524f4f46454d4f,data-len=8`, `run.sh`'s own line and
-`start.sh --proof`'s; a plain boot carries no device and the word is
-RAM's zero.
+`start.sh --proof`'s; the dash ride adds the second device at
+`0x87fffff0` (`start.sh --dash`); a plain boot carries no device and
+the words are RAM's zero.
 
 The filesystem's pages (T7.2, `.emo_fs`, three pages from
 `0x87005000`) hold the service's pid cell the gate routes by, the
@@ -642,11 +673,12 @@ active marks, and the saved frames (576 bytes a process slot). The
 trampoline page is not a section of its own: the boot stub writes its
 three words at `0x87ffd000`, and every table maps it RX with U.
 
-The pipes' pages (T1.5, `.emo_pipe`, six pages from `0x87010000`):
+The pipes' pages (T1.5, `.emo_pipe`, seven pages from `0x87010000`):
 the binding map (one byte per pid and fd, 256 pids of sixteen), the
-per-pid request records the gate stages (48 bytes each), and the eight
+per-pid request records the gate stages (48 bytes each), the eight
 pipe blocks of 1024 bytes (the counts, the cursors, the parked ends'
-pids, the 768-byte ring).
+pids, the watch's two words, the 768-byte ring), and the ready ring
+the watch posts (M38: a head, a tail and eight seats).
 
 The clipboard's page (T15.1, `.emo_clip`) sits a page above the
 notification service's at `0x87007000`, its bytes up to the page's

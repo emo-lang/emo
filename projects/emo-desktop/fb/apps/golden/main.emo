@@ -57,6 +57,18 @@ class Eye {
     self.canvas.ink(x, y, f, glyph, color)
   }
 
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes,
+               color Int64) {
+    var pen = x
+    var i = 0
+    while i < bs.length() {
+      const g = f.glyph_of_byte(bs.get(i))
+      self.canvas.ink(pen, y, f, g, color)
+      pen = pen + f.advance(g)
+      i = i + 1
+    }
+  }
+
   def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
               bottom Int64) {
     self.canvas.rounded(x, y, w, h, radius, top, bottom)
@@ -113,6 +125,22 @@ def gold_clip() GoldClip {
   return GoldClip.new()
 }
 
+// The terminal's quiet session (emo-desktop M38): the corpus's Quiet,
+// scripted before the run — the golden's hand the same class's own.
+def gold_session() ui_apps.terminal.Quiet {
+  return ui_apps.terminal.quiet()
+}
+
+// The mono strike, the terminal window's ink: the golden's `f` is the
+// interface face's, the terminal's grid the mono's — both built once,
+// the windows each their own.
+  const mono_holder = ArrayBuilder.new()
+  case ui_fb.raster.strike(ui_fb.raster.mono(), 16) {
+    (R.error, why) then { println("the mono strike refused: ${why}") }
+    (R.ok, s) then { mono_holder.push(s) }
+  }
+  const fm = mono_holder.get(0)
+
 def main() {
   // The launcher's replay (emo-desktop A12.1): the counter's tile
   // first — its mount frame, its two keys — then the browser's tile,
@@ -151,9 +179,30 @@ def main() {
       ui_fb.script([97, 10, 98, 1001, 8, 1006, 99, 1005, 127, 3, 1006,
         22, 1005, 24, 100, 22, 1005, 1016, 3, 1001, 1015, 120, 22]),
       f))
+  println("desktop editor exit 0")
+  // The terminal's session (emo-desktop M38): the corpus's grid, the
+  // script the raw seat's own numbers — the keys' bytes and the
+  // pump's shorthand (the bare type word, the seat's translated tags'
+  // own convention). The quiet session holds the child's answer
+  // before the run: the first key's beat drains it whole (the echo
+  // and the line together), the keys after drain an empty ring.
+  const te = Eye.new(canvas: ui_fb_canvas.canvas(880, 560))
+  const cht = ui_fb_win.chrome(te, fm, "terminal")
+  const gs = gold_session()
+  gs.script(104)
+  gs.script(105)
+  gs.script(10)
+  gs.script(104)
+  gs.script(105)
+  gs.script(10)
+  ui.run_raw(ui_apps.terminal.view, ui_apps.terminal.update,
+    ui_apps.terminal.initial_with(gs, 80, 22),
+    ui_fb.backend(cht,
+      ui_fb.script([104, 105, 20562, 10, 20562]), fm))
   println("desktop counter exit 0")
   println("desktop files exit 0")
   println("desktop editor exit 0")
+  println("desktop terminal exit 0")
 }
 
 main()

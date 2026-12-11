@@ -103,23 +103,73 @@ line parts the banner from the first prompt.
 
 The prompt is `emo-os> `, printed before each line is read.
 
+## The session
+
+The line is a corpus of its own (`emo/shell`, the boot image's module
+once, the terminal window's corpus now), and the terminal window
+(emo-desktop M38) is its second consumer: the window is the line's
+second paper. The corpus's write routes by the probe its `sh_init`
+makes once — fd 1 a pipe's write end (the session shape), the ring
+when the window names itself the paper (`route_grid`), the console
+otherwise (the boot pass).
+
+The terminal's session has two shapes (M38's A38.1 and A38.2). With
+`dash.elf` on the volume (the `EMO_DASH` build), the window forks a
+child: the child dups the pipes onto 0..2 and execs dash, and the
+parent keeps the other ends and watches the output's read end — the
+watch's ready event wakes the held read, the update drains the burst,
+the keyboard's line is buffered and echoed by the terminal and written
+to the child's stdin whole, and the exit event reads the last bytes
+and says the session ended. Without dash, the corpus's def set runs in
+place: the seat's keys feed the line one byte at a time, the line's
+echo and a command's answer land in the corpus's ring, and the
+update's key beat drains the ring into the grid — `type` said, the
+window answered. A completed line dispatches as the desktop loop's
+does: the `exec` word its own (the child spawned and left running),
+the `desktop` word the era's own (`desktop: already up`, the corpus's
+`desk_up`), the corpus's set otherwise, the prompt after.
+
+Three words mean what the boot pass's line cannot say:
+
+- **`poweroff`** in the in-place window ends the *window's session*,
+  not the machine — the exit verb is the boot pass's, and a window's
+  image is no boot pass. (In the child session it is no command dash
+  knows.) The machine's off switch is the serial console's
+  `poweroff`, or the window's own `Ctrl+Q`, which ends the loop.
+- **`exec`** in the child session is dash's own: its children inherit
+  the session's 0..2 (the pipes), so their output lands in the window
+  — the gap A38.1 carried closed. In the in-place line `exec` is the
+  corpus's spawn still: a fresh descriptor table, the child's console
+  bytes on the serial, the gap that shape keeps.
+- **`counter`** in the in-place window answers
+  `counter: the boot pass's command` — the machine's one program is
+  the boot pass's road, the spawn an exec'd image's child runs the
+  caller's entry on the boot image's memory (the no-road gap
+  CHECK.done.md's entry records; its first live face froze the
+  machine's desktop behind a faulting child), and the window's session
+  carries no console pass to run. The boot pass's line keeps the
+  command whole.
+
+The in-place line's grammar is the boot pass's, byte for byte: the
+same feed, the same bounds, the same refusals. The child session's is
+dash's own, the POSIX shell the C door brought to the machine.
+
 ## The commands
 
 The line parses by one rule: leading spaces are skipped, the command
 word ends at the first space (or the line's end), and what follows
 after that one separating space is the argument — verbatim, spaces
-included. Commands are lowercase and exact. Twelve:
+included. Commands are lowercase and exact. Eleven:
 
 | Command | Argument | Effect | Output |
 | --- | --- | --- | --- |
-| `help` | none | — | one line naming the twelve commands |
+| `help` | none | — | one line naming the eleven commands |
 | `echo` | the text, verbatim | — | the text, then a newline; an empty argument is an empty line |
 | `ls` | none | `file_list` | the names, one per line, as the service lists them; an empty volume lists nothing |
 | `cat` | one name | `file_read` | the file's bytes, then a newline; the read's capacity is 2048, the write bound, so a whole file always fits |
 | `write` | one name, then the text | `file_write` | the file named becomes the text's bytes (an absent text is an empty file); quiet on success |
 | `rm` | one name | `file_remove` | the file is gone; quiet on success |
-| `desktop` | none | the desktop era (emo-desktop A12.1) | up from the boot (T18.4): the word answers `desktop: already up` |
-| `counter` | none | the machine's program: `spawn` + `wait` | the console renderer pass (T7.4) runs to its quit key, the frames its whole output; silence on success, the prompt's return saying it is done |
+| `counter` | none | the machine's program: `spawn` + `wait` | the console renderer pass (T7.4) runs to its quit key, the frames its whole output; silence on success, the prompt's return saying it is done; the desktop era's lines (the era's own and the window's session) answer `counter: the boot pass's command` — the spawn there parks the era's poll or dies behind a faulting child, and the pass's road is the pre-era REPL's |
 | `exec` | one file name, then its arguments | `exec_args`, the disk ELF's door (T8.16, T1.4a) | the named image starts on the desktop with the line's rest as its `argv[1..]` (the envp empty); a success the launcher's slots answer with `desktop <name> up`, a foreign image's with silence, a refusal with `desktop: <the reason>` |
 | `passwd` | a secret, 1 to 64 bytes | the digest written to `lock.hash` | the account file's digest; quiet on success, `passwd: a secret of 1 to 64 bytes` outside the bound |
 | `lock` | none | the session locked behind the full-screen face | `lock on`, the next line the secret's check; a missing account answers `lock: no account` |

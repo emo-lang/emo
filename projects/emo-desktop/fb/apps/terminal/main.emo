@@ -1,0 +1,621 @@
+import "syscall"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_apps"
+import "emo/shell"
+import "emo/ui_fb_win"
+import "emo/ui_fb_winbuf"
+
+// The terminal (emo-desktop M38): the session's window — the corpus's
+// grid over the machine's own line. The image is a disk ELF the
+// desktop's parent execs by name; its window is the mono face's own,
+// the corpus's bounds computed off the strike's metrics, and the
+// session two shapes of one seam (M38's A38.2): the forked `dash.elf`
+// over the pipes when the volume carries it (the EMO_DASH build), the
+// corpus's def set in place otherwise — the line's echo and answers
+// fold the same way, and the seat's keys feed whichever session runs.
+// The child's session: the caller forks, the child dups the pipes onto
+// the lows and execs dash, the parent keeps the other ends and watches
+// the output's read end — the watch's ready event wakes the held read
+// whatever the focus holds, the update drains the burst, and the exit
+// event reads the last bytes and ends the session. `Ctrl+Q` ends the
+// loop, the sink and the close behind it.
+
+// This image's scratch (the corpus's words leave it free): the
+// in-place session's burst buffer — the ring's drain — the child's
+// line buffer, the child's output burst, and the names and the base
+// environment the exec stages, because the gate's verbs take raw
+// addresses and an app holds no other writable page.
+const burst = 0x87200000 + 12288 + 2176
+const name_buf = 0x87200000 + 16128
+const line_buf = 0x87200000 + 20480
+const line_len = 0x87200000 + 40960
+const read_buf = 0x87200000 + 45056
+
+// The descriptor slots the child's pipes land on (M38's A38.2): the
+// child's stdin's ends are 3 and 4, its stdout's 5 and 6; each side
+// closes the other's, the child dups its own onto 0..2, and the exec
+// keeps the lows (its high-fd walk drops 3..15).
+const child_in_read = 3
+const child_in_write = 4
+const child_out_read = 5
+const child_out_write = 6
+
+// The session's own end, folded by the grid when the child's exit's
+// last drain answers EOF — the byte sequence, because the metal holds
+// no string staging here.
+const end_marker = [10, 91, 115, 101, 115, 115, 105, 111, 110, 32, 101,
+  110, 100, 101, 100, 93, 10]
+
+// The session's metal side, the corpus's seam: with a child, the key
+// is the line's own — the buffer's edit, the echo the pump carries,
+// the completed line written whole to the child's stdin — and the pump
+// the watched pipe's burst on the event's wake; without one, the
+// corpus's line in place, its paper the ring this image drains.
+class MetalSession {
+  def init(in_fd Int64, out_fd Int64, child Bool) {
+    self.in_fd = in_fd
+    self.out_fd = out_fd
+    self.child = child
+    self.alive = Box.new(1)
+    self.echo = Box.new(ArrayBuilder.new())
+  }
+
+  def key(b Int64) Void {
+    if self.child {
+      if self.alive.read() == 1 {
+        if b == 10 || b == 13 {
+          self.echo.read().push(10)
+          self.send_line()
+        } else {
+          if b == 8 || b == 127 {
+            const n = peek64(line_len)
+            if n > 0 {
+              poke64(line_len, n - 1)
+              self.echo.read().push(8)
+              self.echo.read().push(32)
+              self.echo.read().push(8)
+            }
+          } else {
+            if b >= 32 && b <= 126 {
+              const n = peek64(line_len)
+              // the pipe's ring is 768 bytes; the line and its newline
+              // stay inside one write's room
+              if n < 700 {
+                poke8(line_buf + n, b.to_byte())
+                poke64(line_len, n + 1)
+                self.echo.read().push(b)
+              }
+            }
+          }
+        }
+      }
+    } else {
+      var line = shell.feed(b)
+      if line >= 0 {
+        var s = shell.skip_spaces(0, line)
+        var e = shell.word_end(s, line)
+        if shell.exec_p(s, e - s) {
+          session_exec(e, line)
+        } else {
+          if shell.desktop_p(s, e - s) {
+            // the era's word: the window IS the desktop era's line — the
+            // boot pass's answer, `desktop: already up`
+            shell.desk_up()
+          } else {
+            if shell.counter_p(s, e - s) {
+              // the machine's one program is the boot pass's road — the
+              // spawn an exec'd image's child the recorded gap (CHECK's
+              // no-road entry), the strict refusal instead of the crash
+              shell.counter_refused()
+            } else {
+              shell.execute(line)
+            }
+          }
+        }
+        shell.prompt()
+      }
+    }
+  }
+
+  // The completed line toward the child: the buffer's bytes and the
+  // newline, written until the pipe has taken them all — a partial
+  // answer is the room's count, and the rest rides the next write (the
+  // service parks the writer when the ring is full)
+  def send_line() Void {
+    const total = peek64(line_len) + 1
+    poke8(line_buf + total - 1, 10B)
+    var off = 0
+    while off < total {
+      case syscall.pipe_write(self.in_fd, line_buf + off, total - off) {
+        (R.error, _) then {
+          self.alive.replace(0)
+          off = total
+        }
+        (R.ok, n) then {
+          if n <= 0 {
+            self.alive.replace(0)
+            off = total
+          } else {
+            off = off + n
+          }
+        }
+      }
+    }
+    poke64(line_len, 0)
+  }
+
+  def pump(wake Bool) Array[Int64] {
+    if self.child {
+      const out = ArrayBuilder.new()
+      const e = self.echo.read()
+      var i = 0
+      while i < e.length() {
+        out.push(e.get(i))
+        i = i + 1
+      }
+      self.echo.replace(ArrayBuilder.new())
+      if wake && self.alive.read() == 1 {
+        case syscall.pipe_read(self.out_fd, read_buf, 768) {
+          (R.ok, n) then {
+            if n == 0 {
+              // the child's ends are gone: the last drain, then the
+              // session's own line — the glass says the end
+              self.alive.replace(0)
+              var m = 0
+              while m < end_marker.length() {
+                out.push(end_marker[m])
+                m = m + 1
+              }
+            } else {
+              var j = 0
+              while j < n {
+                out.push(peek8(read_buf + j).to_int64())
+                j = j + 1
+              }
+            }
+          }
+          (R.error, _) then { self.alive.replace(0) }
+        }
+      }
+      return out.to_array()
+    }
+    const out = ArrayBuilder.new()
+    var n = shell.out_take(burst, 2048)
+    var i = 0
+    while i < n {
+      out.push(peek8(burst + i).to_int64())
+      i = i + 1
+    }
+    return out.to_array()
+  }
+}
+
+// The exec word's staging (the in-place line): the line's name, then
+// its arguments — the rest of the line, verbatim, the child's
+// argv[1..] — the desktop's own shape without the desktop's slots.
+def session_exec(e Int64, n Int64) Void {
+  var ns = shell.skip_spaces(e, n)
+  var ne = shell.word_end(ns, n)
+  if ns == n {
+    shell.exec_badarg()
+  } else {
+    var name = shell.line_ptr() + ns
+    var nlen = ne - ns
+    var as = shell.skip_spaces(ne, n)
+    var alen = n - as
+    var args = shell.line_ptr() + as
+    case syscall.exec_args(name, nlen, args, alen) {
+      (R.error, why) then { shell.exec_err(why) }
+      (R.ok, child) then {}
+    }
+  }
+}
+
+def metal_session(in_fd Int64, out_fd Int64, child Bool) MetalSession {
+  return MetalSession.new(in_fd: in_fd, out_fd: out_fd, child: child)
+}
+
+// The volume's probe, the root's own shell stage's test: the
+// zero-capacity read answers the file's size, and a size past zero is
+// the child's dash waiting in the volume
+def dash_present() Bool {
+  const n = put_dash_name(name_buf)
+  case syscall.file_read(name_buf, n, read_buf, 0) {
+    (R.ok, size) then {
+      if size > 0 {
+        return true
+      }
+    }
+    (R.error, _) then {}
+  }
+  return false
+}
+
+def put_dash_name(a Int64) Int64 {
+  poke8(a, 100B)      // d
+  poke8(a + 1, 97B)   // a
+  poke8(a + 2, 115B)  // s
+  poke8(a + 3, 104B)  // h
+  poke8(a + 4, 46B)   // .
+  poke8(a + 5, 101B)  // e
+  poke8(a + 6, 108B)  // l
+  poke8(a + 7, 102B)  // f
+  return 8
+}
+
+// The child's base environment (the desktop's own): PWD=/ — the
+// session's first prompt stands at the volume's root
+def put_base_env(a Int64) Int64 {
+  poke8(a, 80B)     // P
+  poke8(a + 1, 87B) // W
+  poke8(a + 2, 68B) // D
+  poke8(a + 3, 61B) // =
+  poke8(a + 4, 47B) // /
+  return 5
+}
+
+// One end onto its low slot: the child's dup2, the answer a Bool
+def dup_to(old Int64, new Int64) Bool {
+  case syscall.pipe_dup(old, new) {
+    (R.error, _) then { return false }
+    (R.ok, _) then { return true }
+  }
+}
+
+// The child's whole way: the parent's other ends closed, the child's
+// dupped onto 0..2 (the exec keeps the lows), the originals closed,
+// and dash exec'd — a failure the console's line, the exit behind it
+def dash_child() Void {
+  syscall.pipe_close(child_in_write)
+  syscall.pipe_close(child_out_read)
+  if !dup_to(child_in_read, 0) || !dup_to(child_out_write, 1) ||
+      !dup_to(child_out_write, 2) {
+    println("session: the pipes would not dup")
+    syscall.exit(1)
+  }
+  syscall.pipe_close(child_in_read)
+  syscall.pipe_close(child_out_write)
+  const n = put_dash_name(name_buf)
+  const e = put_base_env(name_buf + 64)
+  case syscall.execve(name_buf, n, 0, 0, name_buf + 64, e) {
+    (R.error, why) then { println("session: ${why}") }
+    (R.ok, _) then {}
+  }
+  syscall.exit(1)
+}
+
+// The session's birth (M38's A38.2): two pipes, the fork, and the two
+// sides of the split — the child execs dash, the parent closes the
+// child's ends, watches the output's read end, and answers the packed
+// pair (the stdin's write end above, the stdout's read end below).
+// Only an exec'd image forks (the gate's rule), and this image is one
+// the desktop exec'd.
+def start_dash() (R, Int64) {
+  case syscall.pipe_bind(child_in_read, child_in_write) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, _) then {}
+  }
+  case syscall.pipe_bind(child_out_read, child_out_write) {
+    (R.error, why) then {
+      syscall.pipe_close(child_in_read)
+      syscall.pipe_close(child_in_write)
+      return (R.error, why)
+    }
+    (R.ok, _) then {}
+  }
+  case syscall.fork() {
+    (R.error, why) then {
+      syscall.pipe_close(child_in_read)
+      syscall.pipe_close(child_in_write)
+      syscall.pipe_close(child_out_read)
+      syscall.pipe_close(child_out_write)
+      return (R.error, why)
+    }
+    (R.ok, pid) then {
+      if pid == 0 {
+        dash_child()
+        return (R.error, 0 - 1)
+      } else {
+        syscall.pipe_close(child_in_read)
+        syscall.pipe_close(child_out_write)
+        case syscall.pipe_watch(child_out_read) {
+          (R.error, why) then {
+            syscall.pipe_close(child_in_write)
+            syscall.pipe_close(child_out_read)
+            return (R.error, why)
+          }
+          (R.ok, _) then {}
+        }
+        return (R.ok, (child_in_write << 32) | child_out_read)
+      }
+    }
+  }
+  return (R.error, 0 - 4)
+}
+
+// The grid's paint, the app's own hand (emo-desktop M38): the rows the
+// model holds inked by the window buffer package's typed defs — one
+// fill, one call a row, the places the walk's layout computes (the
+// column's pad and gap, the strike's line box) and the chrome's bar the
+// y's shift. The walk's tree painted the same pixels with a node's
+// machinery a beat — the nodes, the styles and the measures the arena
+// never gave back were the session's death; the typed defs allocate
+// nothing a beat. The colors are the walk's own column fill and the
+// text's ink (`color_of`/`ink_of`, ui_fb.emo); the clip is the
+// window's own, the bounds the chrome's ink forwarded to. The window's
+// words and the row's place ride packed — the eight arguments the
+// target's call carries.
+def grid_paint(rows Array[String], caret Int64, caret_s String,
+               base Int64, f ui_fb.raster.Strike, ink Int64, dims Int64,
+               place Int64) Void {
+  const w = ui_fb_winbuf.high(dims)
+  const h = ui_fb_winbuf.low(dims)
+  const bar = ui_fb_winbuf.high(place)
+  const lh = ui_fb_winbuf.low(place)
+  ui_fb_winbuf.carve_fill(base, w, 0, bar, w, h - bar, 0xD8D0C0)
+  var i = 0
+  while i < rows.length() {
+    var label = rows[i]
+    if i == caret {
+      label = caret_s
+    }
+    const bs = label.to_bytes()
+    ui_fb_winbuf.carve_text(base, dims, 12, bar + 12 + i * (lh + 2), f,
+      bs, ink)
+    i = i + 1
+  }
+}
+
+// The window's resize ask (emo-desktop M39, A39.1): the shifted
+// arrows' step — the width's own cells (eight the step) and the
+// height's rows (two the step), the mode's edge the ceiling, the
+// floor the grid's own minimum. The verb's answer the new surface's
+// own (the fields the class's init's alone — the resize's answer a
+// new window over the same grant); the event the re-lay's trigger,
+// the seat the caller re-mounts over it.
+def resize_ask(we ui_fb_winbuf.Win, mw Int64, fx Int64, cell Int64,
+               pitch Int64, dw Int64, dh Int64) (R, ui_fb_winbuf.Win) {
+  const wstep = 8 * cell
+  const hstep = 2 * pitch
+  var nw = we.width() + dw * wstep
+  var nh = we.height() + dh * hstep
+  if nw < 480 {
+    nw = 480
+  }
+  if nh < 320 {
+    nh = 320
+  }
+  if nw > mw - fx {
+    nw = mw - fx
+  }
+  case ui_fb_winbuf.win_resized(we, nw, nh) {
+    (R.error, why) then {
+      println("resize refused ${why}")
+      return (R.error, we)
+    }
+    (R.ok, nwe) then {
+      println("resize ask ${nw} ${nh}")
+      return (R.ok, nwe)
+    }
+  }
+}
+
+// The grid's bounds off the window's own (emo-desktop M39, A39.1):
+// the launch's derivation read back — the window's size was the
+// grid's (the cols at the cell's advance past the side pads, the rows
+// at the pitch past the bar's strip and the top's), and the resize
+// inverts it. The pads are the launch's own: eighty the width's, the
+// bar's height and eight the height's.
+def grid_cols(w Int64, cell Int64) Int64 {
+  return (w - 80) / cell
+}
+
+def grid_rows(h Int64, bar Int64, pitch Int64) Int64 {
+  return (h - bar - 8) / pitch
+}
+
+def main() {
+  // The session's child first (M38's A38.2): the fork copies the image
+  // before the strike and the surfaces grow, and the child execs dash
+  // at once — the default ride carries no dash and keeps the in-place
+  // line (the EMO_DASH build is the child's)
+  var in_fd = 0
+  var out_fd = 0
+  var child = false
+  if dash_present() {
+    case start_dash() {
+      (R.error, why) then { println("session: ${why}") }
+      (R.ok, packed) then {
+        in_fd = (packed >> 32) & 4294967295
+        out_fd = packed & 4294967295
+        child = true
+      }
+    }
+  }
+  // the strike: the mono face at 16 pixels — the grid's metrics and
+  // the chrome's ink are its own
+  const holder = ArrayBuilder.new()
+  case ui_fb.raster.strike(ui_fb.raster.mono(), 16) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, s) then { holder.push(s) }
+  }
+  const fs = holder.get(0)
+  var ge = 0
+  var base_e = 0
+  case syscall.win_new(880, 560) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, ans) then {
+      ge = ans & 4294967295
+      base_e = (ans >> 32) << 12
+    }
+  }
+  case syscall.win_role(ge, 0) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, _) then {}
+  }
+  var mw = 0
+  var mh = 0
+  case syscall.output_info(0) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, m) then {
+    mw = m >> 32
+    mh = m & 4294967295
+  }
+  }
+  // the window's place: the right half's upper quarter — the close's
+  // restoration band (the damage's own reach past the pad) clears the
+  // launcher's panel rect below, the two geometries never overlapping
+  var fx = (mw - 880) / 4 - 10
+  var fy = (mh - 560) / 4
+  case syscall.win_move(ge, fx, fy + 560 / 4) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, _) then {}
+  }
+  case syscall.win_focus(ge) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, _) then {}
+  }
+  // the session: the child's pipes when the fork stood, the line's
+  // words in place otherwise — the corpus's paper the ring this image
+  // drains
+  const sess = metal_session(in_fd, out_fd, child)
+  if !child {
+    shell.sh_init()
+    shell.banner()
+    shell.route_grid()
+    shell.prompt()
+  }
+  var we = ui_fb_winbuf.win(ge, base_e, 880, 560)
+  const ch = ui_fb_win.chrome(we, fs, "terminal")
+  // the landing frame the app's own hand paints — the mount's grid,
+  // the same pixels the walk laid — then the rise easing it home. The
+  // grid's bounds (M39): the launch's own read back, the cols and the
+  // rows the window's size and the strike's metrics derive — the
+  // resize reads the same formula off the new size.
+  const bar = ui_fb_win.bar_height()
+  const lh = ui_fb_winbuf.strike_line_height(fs)
+  const cell = ui_fb_winbuf.strike_advance(fs, 77)
+  const pitch = lh + 2
+  const landing = ui_apps.terminal.initial_with(sess, grid_cols(880, cell),
+    grid_rows(560, bar, pitch))
+  grid_paint(landing.rows(), landing.row(), ui_apps.terminal.shown_row(
+    landing, landing.row()), we.base(), fs, 0x282830,
+    ui_fb_winbuf.pack(we.width(), we.height()), ui_fb_winbuf.pack(bar, lh))
+  we.present()
+  we.rise(fx, fy)
+  // the in-place line's startup paper (the banner and the first
+  // prompt) is drained into the loop's first model now — the glass
+  // shows it at the rise's end, not on the first key's beat; the
+  // child session's prompt is the pipe's event, its own drain
+  var first = landing
+  if !child {
+    const bs = sess.pump(false)
+    var i = 0
+    while i < bs.length() {
+      first = ui_apps.terminal.folded(first, bs[i])
+      i = i + 1
+    }
+    grid_paint(first.rows(), first.row(), ui_apps.terminal.shown_row(
+      first, first.row()), we.base(), fs, 0x282830,
+      ui_fb_winbuf.pack(we.width(), we.height()),
+      ui_fb_winbuf.pack(bar, lh))
+    we.present()
+  }
+  // The session's loop, the raw loop's own shape with the grid's paint
+  // in it (emo-desktop M38): the seat's tags toward the corpus's
+  // update, the beat's model the paint's, the present the wire's own.
+  // The seat's keys end it on the quit byte, the sink and the close
+  // behind it. The window's own keys (M39, A39.1): the shifted arrows
+  // grow and shrink the session's window — the ask the verb's, the
+  // event the authoritative size the re-lay reads back — and the
+  // resize event the corpus's `resized`, the glass's tail kept.
+  const keys0 = ui_fb_winbuf.keys_raw(we, fs, fx, fy, mw, mh)
+  var keys = keys0
+  var m = first
+  var more = true
+  while more {
+    case keys.next() {
+      (R.ok, tag) then {
+        if tag == ui.key_shift_right() {
+          case resize_ask(we, mw, fx, cell, pitch, 1, 0) {
+            (R.ok, nwe) then { we = nwe }
+            (R.error, _) then {}
+          }
+        } else {
+          if tag == ui.key_shift_left() {
+            case resize_ask(we, mw, fx, cell, pitch, 0 - 1, 0) {
+              (R.ok, nwe) then { we = nwe }
+              (R.error, _) then {}
+            }
+          } else {
+            if tag == ui.key_shift_down() {
+              case resize_ask(we, mw, fx, cell, pitch, 0, 1) {
+                (R.ok, nwe) then { we = nwe }
+                (R.error, _) then {}
+              }
+            } else {
+              if tag == ui.key_shift_up() {
+                case resize_ask(we, mw, fx, cell, pitch, 0, 0 - 1) {
+                  (R.ok, nwe) then { we = nwe }
+                  (R.error, _) then {}
+                }
+              } else {
+                if tag == 2 {
+                  // The ride's own road (emo-desktop M39): the serial's
+                  // byte the beat sends — the widen one step, the
+                  // session's line none of it.
+                  case resize_ask(we, mw, fx, cell, pitch, 1, 0) {
+                    (R.ok, nwe) then { we = nwe }
+                    (R.error, _) then {}
+                  }
+                } else {
+                  if tag == 5 {
+                    // The taller one step, the same road.
+                    case resize_ask(we, mw, fx, cell, pitch, 0, 1) {
+                      (R.ok, nwe) then { we = nwe }
+                      (R.error, _) then {}
+                    }
+                  } else {
+                    if ui_fb_winbuf.ev_type(tag) == ui_fb_winbuf.ev_resize_word {
+                      const nw = (tag >> 16) & 65535
+                      const nh = tag & 65535
+                      println("resize ${nw} ${nh}")
+                      // the surface re-taken from the cells (M39,
+                      // A39.2): the seat's steps and the snap keep the
+                      // live base there — the class's fields the
+                      // init's alone
+                      we = ui_fb_winbuf.win(peek64(ui_fb_winbuf.seat_grant),
+                        peek64(ui_fb_winbuf.seat_wbase), nw, nh)
+                      m = ui_apps.terminal.resized(m, grid_cols(nw, cell),
+                        grid_rows(nh, bar, pitch))
+                    } else {
+                      m = ui_apps.terminal.update(tag, m)
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        grid_paint(m.rows(), m.row(), ui_apps.terminal.shown_row(
+          m, m.row()), we.base(), fs, 0x282830,
+          ui_fb_winbuf.pack(we.width(), we.height()),
+          ui_fb_winbuf.pack(bar, lh))
+        we.present()
+      }
+      (R.error, _) then { more = false }
+    }
+  }
+  we.sink(fx, fy)
+  case syscall.win_close(ge) {
+    (R.error, _) then { ui_fb_winbuf.mark() }
+    (R.ok, _) then {}
+  }
+  // the exit's own word on the wire: the desktop's exit lines name the
+  // dock's slots, and this image holds none — the trace is the app's
+  println("terminal down")
+  syscall.exit(0)
+}
+
+main()

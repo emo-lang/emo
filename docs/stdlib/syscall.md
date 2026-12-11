@@ -180,6 +180,7 @@ def win_parent(grant Int64, parent Int64) (R, Int64)          // verb 19
 def win_format(grant Int64, format Int64) (R, Int64)          // verb 20
 def win_scale(grant Int64, scale Int64) (R, Int64)            // verb 21
 def win_shape(grant Int64, radius Int64, softness Int64) (R, Int64)   // verb 33
+def win_resize(grant Int64, w Int64, h Int64) (R, Int64)       // verb 70
 def win_minimize(grant Int64) (R, Int64)            // verb 25
 def win_desk_open(pid Int64) (R, Int64)             // verb 26
 ```
@@ -227,6 +228,19 @@ def win_desk_open(pid Int64) (R, Int64)             // verb 26
   meaning: a toplevel stripped, a panel shaped), and zero softness is
   the mask without the ring. A value past 255 is `bad argument`. It
   binds at its declaration; a second call is the argument refusal.
+- **`win_resize`** takes the toplevel's new run (emo-desktop M39): the
+  compositor swaps the stack entry's run and size words, remaps this
+  process's table, marks the old rect and the new the damage,
+  composes, and answers the `win_new`-shaped pair — the new base's
+  frame number in bits 32–63 above this window's grant id. The grant
+  the surface keeps; the buffer's contents do not — the fresh run goes
+  out blank, the client re-lays and repaints, its first present the
+  new size's own, and the resize event (0x5253 "RS") rides the merged
+  stream to this process's next read. The size's halves pin at
+  sixteen bits each and `win_new`'s product bound stands; a grant this
+  process does not own is `not writable`; a surface whose role takes
+  no resize (the toplevels' own — a popup's, a subsurface's, a panel's
+  own) is `bad argument`.
 - **`win_minimize`** takes the toplevel off the compositor's walk,
   keeping its entry (position and grant) for the restore. A grant that
   is no toplevel, or one already hidden, is `bad argument`.

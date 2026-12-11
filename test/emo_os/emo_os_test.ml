@@ -233,7 +233,6 @@ let smoke_tests =
             "hello/package.emo";
             "hello/package.lock";
             "hello/main.emo";
-            "hello/shell.emo";
             "hello/console_ui.emo";
             "c/crt0.s";
             "c/fork.s";
@@ -267,7 +266,7 @@ let smoke_tests =
                 output_string oc source;
                 close_out oc)
               [ "package.emo"; "main.emo" ])
-          [ "counter"; "files"; "editor"; "spin" ];
+          [ "counter"; "files"; "editor"; "spin"; "terminal" ];
         (* The user image requires the desktop's packages beside the
            syscall stub (emo-desktop A7.2): EmoUI's core, the fb
            backend's core with its rasterizer and the two faces' outlines
@@ -344,6 +343,7 @@ let smoke_tests =
                 "emo_desktop.emo";
                 "emo_icons.emo";
                 "emo_motion.emo";
+                "emo_wall.emo";
               ] );
             ( "../../projects/emo-desktop/fb/apps",
               "emo/ui_apps/0.1.0",
@@ -353,6 +353,7 @@ let smoke_tests =
                 "counter.emo";
                 "files.emo";
                 "editor.emo";
+                "terminal.emo";
               ] );
             ( "../../projects/emo-desktop/fb/winbuf",
               "emo/ui_fb_winbuf/0.1.0",
@@ -360,6 +361,9 @@ let smoke_tests =
             ( "../../projects/emo-desktop/fb/notify",
               "emo_notify/0.1.0",
               [ "package.emo"; "emo_notify.emo" ] );
+            ( "../../projects/emo-os/shell",
+              "emo/shell/0.1.0",
+              [ "package.emo"; "shell.emo" ] );
           ];
         Unix.putenv "EMO_REGISTRY" registry;
         (* The user image first: the kernel's tree embeds it, so the
@@ -393,6 +397,7 @@ let smoke_tests =
         app_build "files";
         app_build "editor";
         app_build "spin";
+        app_build "terminal";
         (* The C door (EmoOS plan B, M0): the cross compiler builds
            chello.elf in the scratch tree before the kernel embeds it —
            the same script start.sh runs, so the two builds cannot
@@ -421,6 +426,27 @@ let smoke_tests =
                    (Filename.concat
                       (Filename.get_temp_dir_name ())
                       "emo-os-smoke-wall_rle.emo"))));
+        (* The picker's photo wallpapers (M38's choice): user.S embeds the
+           volume's two EMOWALL2 files beside the formula's own — committed
+           artifacts, staged beside the sources the way start.sh stages
+           them. *)
+        ignore
+          (Sys.command
+             (Printf.sprintf "mkdir -p %s"
+                (Filename.quote (Filename.concat scratch "wallpapers"))));
+        List.iter
+          (fun name ->
+            let source =
+              read_file
+                (Filename.concat (Filename.concat kernel_dir "wallpapers") name)
+            in
+            let path =
+              Filename.concat (Filename.concat scratch "wallpapers") name
+            in
+            let oc = open_out_bin path in
+            output_string oc source;
+            close_out oc)
+          [ "beijing.rle"; "dark-road.rle" ];
         let exit_code =
           in_dir scratch (fun () ->
               Emo_cli.build_file ~entry:"main.emo" ~output:"main.elf"
@@ -701,6 +727,23 @@ let gc_metal_tests =
                 (Filename.quote (Filename.concat root "wall_rle.emo"))));
         ignore
           (Sys.command
+             (Printf.sprintf "mkdir -p %s"
+                (Filename.quote (Filename.concat kernel "wallpapers"))));
+        List.iter
+          (fun name ->
+            let source =
+              read_file
+                (Filename.concat (Filename.concat kernel_dir "wallpapers") name)
+            in
+            let path =
+              Filename.concat (Filename.concat kernel "wallpapers") name
+            in
+            let oc = open_out_bin path in
+            output_string oc source;
+            close_out oc)
+          [ "beijing.rle"; "dark-road.rle" ];
+        ignore
+          (Sys.command
              (Printf.sprintf "cp %s %s" (Filename.quote demo_elf)
                 (Filename.quote (Filename.concat kernel "hello.elf"))));
         (* The apps' programs: each its own build root in the scratch
@@ -723,7 +766,7 @@ let gc_metal_tests =
                 output_string oc source;
                 close_out oc)
               [ "package.emo"; "main.emo" ])
-          [ "counter"; "files"; "editor"; "spin" ];
+          [ "counter"; "files"; "editor"; "spin"; "terminal" ];
         (* The desktop's packages beside the syscall stub, staged the
            way every gate stages one — the apps' builds resolve from
            this registry through EMO_REGISTRY. *)
@@ -771,6 +814,7 @@ let gc_metal_tests =
                 "emo_desktop.emo";
                 "emo_icons.emo";
                 "emo_motion.emo";
+                "emo_wall.emo";
               ] );
             ( "../../projects/emo-desktop/fb/apps",
               "emo/ui_apps/0.1.0",
@@ -780,6 +824,7 @@ let gc_metal_tests =
                 "counter.emo";
                 "files.emo";
                 "editor.emo";
+                "terminal.emo";
               ] );
             ( "../../projects/emo-desktop/fb/winbuf",
               "emo/ui_fb_winbuf/0.1.0",
@@ -787,6 +832,9 @@ let gc_metal_tests =
             ( "../../projects/emo-desktop/fb/notify",
               "emo_notify/0.1.0",
               [ "package.emo"; "emo_notify.emo" ] );
+            ( "../../projects/emo-os/shell",
+              "emo/shell/0.1.0",
+              [ "package.emo"; "shell.emo" ] );
           ];
         Unix.putenv "EMO_REGISTRY" registry;
         let app_build name =
@@ -804,6 +852,7 @@ let gc_metal_tests =
         app_build "files";
         app_build "editor";
         app_build "spin";
+        app_build "terminal";
         (* The C door's image (EmoOS plan B, M0): user.S embeds it in
            this leg too; the cross compiler builds it in the scratch
            tree, the same script the smoke leg runs. *)

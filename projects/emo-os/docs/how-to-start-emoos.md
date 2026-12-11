@@ -104,7 +104,13 @@ mode's:** `./start.sh --proof` runs it before the desktop and feeds its
 windows automatically — the same beats the golden asserts. `--hand`
 keeps the raw ride (QEMU on the terminal, no feeder and no relay),
 with or without `--proof`; the raw steps follow for anyone driving by
-hand.
+hand. **The dash ride is the second word's:** `./start.sh --dash`
+builds the first POSIX program onto the volume and runs its acceptance
+script before the desktop (the dash word at `0x87fffff0` asks it);
+`EMO_DASH=1 ./start.sh` without `--dash` builds the same image and
+leaves it to the terminal's own session — `exec terminal.elf` at the
+prompt forks dash over the pipes, and the window is the session's
+glass (emo-desktop M38's A38.2).
 
 The ride's extras go one at a time: `EMO_DASH=1`, `EMO_UTILS=1` or
 `EMO_TCC=1` before `./start.sh` names the boot's extra, and the build
@@ -113,12 +119,12 @@ it, and the musl sysroot it compiles through builds itself when
 missing, so a fresh checkout never runs a port script by hand. The
 modeless ride boots with the extra slots empty.
 
-The disk is a raw 4 MiB image. The filesystem formats a blank one at
+The disk is a raw 8 MiB image. The filesystem formats a blank one at
 its first mount and keeps its files across boots, so create it once
 and re-create it whenever a fresh volume is wanted:
 
 ```console
-$ dd if=/dev/zero of=.blk.img bs=4194304 count=1
+$ dd if=/dev/zero of=.blk.img bs=8388608 count=1
 $ qemu-system-riscv64 -machine virt -display cocoa -serial mon:stdio \
     -global virtio-mmio.force-legacy=false \
     -drive file=.blk.img,format=raw,if=none,id=emoos-blk \

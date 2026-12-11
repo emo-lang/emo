@@ -39,7 +39,8 @@ fi
 for f in main.emo gate.emo frames.emo sv39.emo space.emo fs.emo exec.emo \
          pipe.emo sig.emo notify.emo user.emo runtime.S trap.S sv39.S user.S \
          link.ld hello/main.emo hello/shell.emo hello/console_ui.emo \
-         hello/package.emo wallpaper.rle \
+         hello/package.emo wallpaper.rle wallpapers/beijing.rle \
+         wallpapers/dark-road.rle \
          ../emo-desktop/fb/apps/counter/main.emo \
          ../emo-desktop/fb/apps/files/main.emo \
          ../emo-desktop/fb/apps/editor/main.emo \
@@ -62,7 +63,7 @@ fi
 # before the first boot — the first soak formats and installs, the
 # second mounts the volume the first left, the ride's own story.
 img='.blk.img'
-dd if=/dev/zero of="$img" bs=4194304 count=1 status=none
+dd if=/dev/zero of="$img" bs=8388608 count=1 status=none
 
 soak() {
   local cpu="$1" mode="$2" log="$3"

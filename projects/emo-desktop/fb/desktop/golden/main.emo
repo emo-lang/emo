@@ -46,13 +46,13 @@ def main() {
   // rounded-corner fold meets (the window shell's second focus
   // leaves).
   emo_desktop.paint_tile(strip, 0, emo_desktop.icon_of("a"), false, 0,
-    true, false, 1920)
+    true, false, emo_desktop.strip_dims(1920, 2))
   println("tile ${ui_fb_frame.digest(strip)}")
   emo_desktop.paint_tile(strip, 0, emo_desktop.icon_of("a"), false, 0,
-    false, false, 1920)
+    false, false, emo_desktop.strip_dims(1920, 2))
   println("tile ${ui_fb_frame.digest(strip)}")
   emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("b"), false, 0,
-    true, false, 1920)
+    true, false, emo_desktop.strip_dims(1920, 2))
   println("tile ${ui_fb_frame.digest(strip)}")
   println("tiler ${ui_fb_frame.round_digest(strip, 10)}")
   // the desktop era's residency, the launcher's four tiles: the
@@ -94,14 +94,14 @@ def main() {
   emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e"], -1, 0,
     wall_rle.runs())
   emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
-    false, 0, false, false, 1920)
+    false, 0, false, false, emo_desktop.strip_dims(1920, 4))
   println("tile ${ui_fb_frame.digest(strip)}")
   emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
-    false, emo_desktop.tile_lift(), false, true, 1920)
+    false, emo_desktop.tile_lift(), false, true, emo_desktop.strip_dims(1920, 4))
   println("tile ${ui_fb_frame.digest(strip)}")
   println("tiler ${ui_fb_frame.round_digest(strip, 10)}")
   emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
-    false, 0, true, false, 1920)
+    false, 0, true, false, emo_desktop.strip_dims(1920, 4))
   println("tile ${ui_fb_frame.digest(strip)}")
   var sg = 0
   while sg < 8 {
@@ -133,20 +133,20 @@ def main() {
   }
   println(bp)
   var fp = "GFULL "
-  var fx = emo_desktop.tile_x(1) + 7
-  while fx < emo_desktop.tile_x(1) + 17 {
+  var fx = emo_desktop.tile_x(1, 1920, 4) + 7
+  while fx < emo_desktop.tile_x(1, 1920, 4) + 17 {
     fp = fp + "${strip.at(fx, 30)} "
     fx = fx + 1
   }
   println(fp)
   var gp = "G30 "
-  var gx = emo_desktop.tile_x(1) + 12
-  while gx < emo_desktop.tile_x(1) + 25 {
+  var gx = emo_desktop.tile_x(1, 1920, 4) + 12
+  while gx < emo_desktop.tile_x(1, 1920, 4) + 25 {
     gp = gp + "${strip.at(gx, 30) & 16777215} "
     gx = gx + 1
   }
   println(gp)
-  println("PROBE ${strip.at(emo_desktop.tile_x(1) + 14, 30)} ${strip.at(emo_desktop.tile_x(1) + 15, 31)} ${strip.at(emo_desktop.tile_x(1) + 7, 11)} ${strip.at(emo_desktop.tile_x(1) + 14, 24)} ${strip.at(emo_desktop.tile_x(1) + 20, 12)}")
+  println("PROBE ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 14, 30)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 15, 31)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 7, 11)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 14, 24)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 20, 12)}")
   var ry3 = 0
   while ry3 < 40 {
     var rf = 0
@@ -351,7 +351,7 @@ def main() {
   // The machine's catalog (EmoOS plan B, T0): the four hosted apps and
   // the C door's first program, the order the volume's install writes.
   const apps = ["counter.elf", "files.elf", "editor.elf", "spin.elf",
-    "chello.elf"]
+    "chello.elf", "terminal.elf"]
   // The face's bytes composited over the wallpaper's own (emo-desktop
   // M30, A30.1): the buffer the paint's straight-alpha truth, the
   // wallpaper the ground the metal's carve holds, the compose the
@@ -386,10 +386,10 @@ def main() {
     l4.store(wi % lw, wi / lw, words[wi])
     wi = wi + 1
   }
-  emo_desktop.paint_launcher(l1, f, "", apps, 5, -1)
+  emo_desktop.paint_launcher(l1, f, "", apps, 6, -1)
   emo_desktop.paint_launcher(l2, f, "ed", ["editor.elf"], 1, 0)
   emo_desktop.paint_launcher(l3, f, "zz", apps, 0, -1)
-  emo_desktop.paint_launcher(l4, f, "e", apps, 3, 2)
+  emo_desktop.paint_launcher(l4, f, "e", apps, 6, 2)
   const lout = ui_fb_canvas.canvas(lw, lh)
   var lstate = 0
   while lstate < 4 {
@@ -449,6 +449,52 @@ def main() {
   const lock = ui_fb_canvas.canvas(480, 270)
   emo_desktop.paint_lock(lock, f)
   println("lock ${ui_fb_frame.digest(lock)}")
+  // The photo wallpapers' format (the picker's era): the v2 art's
+  // fixture decoded onto a canvas twice the source's span — the
+  // palette's colors each index names, one fill a 2x2 block — the
+  // chrome's material row replayed beside it at a narrower canvas, the
+  // accent's walk and the thumbnail's sampling pinned with them. The
+  // wframe lines are the picker's own: the dock's ten frames the
+  // machine's smoke reads, the picker's the file's.
+  const wpal = wall_rle.wall2_palette()
+  const wsrc = wall_rle.wall2_src()
+  const dwp = ui_fb_canvas.canvas(16, 12)
+  emo_desktop.wall2_decode(dwp, 16, 12, 2, wpal, wsrc)
+  println("wframe ${ui_fb_frame.digest(dwp)}")
+  const rwp = ui_fb_canvas.canvas(10, 1)
+  emo_desktop.wall2_material_row(rwp, 0, 4, (16 << 32) | 10, 2, 0, wpal,
+    wsrc)
+  println("wrow ${ui_fb_frame.digest(rwp)}")
+  println("wacc ${emo_desktop.wall2_accent(wpal, wsrc)}")
+  const twp = ui_fb_canvas.canvas(4, 3)
+  emo_desktop.wall2_thumb(twp, 0, 0, 4, 3, wpal, wsrc, (8 << 32) | 6)
+  println("wthumb ${ui_fb_frame.digest(twp)}")
+  // The wallpaper's faces (the picker's era): the right press's menu
+  // at its own size, the picker's slab with no selection and with the
+  // first cell chosen (the ring's border the pixels' inside leaves),
+  // the geometry's pins and the hit tests' verdicts beside.
+  const mww = emo_desktop.wmenu_w(f)
+  const mhh = emo_desktop.wmenu_h()
+  const mwp = ui_fb_canvas.canvas(mww, mhh)
+  emo_desktop.paint_wmenu(mwp, f, 0, 0)
+  println("wmenu ${ui_fb_frame.digest(mwp)}")
+  println("wmenu ${mww} ${mhh}")
+  println("whit ${emo_desktop.wmenu_hit(f, 100, 100, 102, 104)}")
+  println("whit ${emo_desktop.wmenu_hit(f, 100, 100, 300, 300)}")
+  const pww = emo_desktop.wpick_w(2)
+  const phh = emo_desktop.wpick_h()
+  println("wgeom ${pww} ${phh} ${emo_desktop.wpick_x(1920, 2)} ${emo_desktop.wpick_y(1080)}")
+  const p1w = ui_fb_canvas.canvas(pww, phh)
+  emo_desktop.wpick_paint_slab(p1w, f, 2, -1)
+  println("wpick ${ui_fb_frame.digest(p1w)}")
+  const p2w = ui_fb_canvas.canvas(pww, phh)
+  emo_desktop.wpick_paint_slab(p2w, f, 2, 0)
+  emo_desktop.wpick_paint_ring(p2w, 0, 2)
+  println("wpick ${ui_fb_frame.digest(p2w)}")
+  println("whit ${emo_desktop.wpick_thumb_hit(2, 20, 60)}")
+  println("whit ${emo_desktop.wpick_thumb_hit(2, 350, 60)}")
+  println("whit ${emo_desktop.wpick_thumb_hit(2, 20, 250)}")
+  println("whit ${emo_desktop.wpick_ok_hit(f, 2, 630, 245)}")
 }
 
 main()

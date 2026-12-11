@@ -148,7 +148,7 @@ shape) lowers each access to its one inline volatile instruction: an
 MMIO read allocates nothing, and a polling loop burns registers, not
 heap. Dynamic bodies keep the helpers and their per-read cell. The
 goldens: `examples/peek_poke`'s `burn` def reads one byte four million
-times — 128 MiB of cells if a read still boxed, past the 96 MiB heap —
+times — 128 MiB of cells if a read still boxed, past the 4 MiB heap —
 and prints the checksum.
 
 ## What this closes
