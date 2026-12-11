@@ -4,8 +4,8 @@ import "emo/ui"
 // nothing that names a platform. It is the first application under
 // `apps/`, and it is shaped the way the convergence corpus is — the same
 // module required by every backend's entry — because it needs the one
-// event every backend delivers: a click on a button. Nineteen keys are
-// nineteen messages, and the keypad is the whole of its interface.
+// event every backend delivers: a click on a button. Twenty keys are
+// twenty messages, and the keypad is the whole of its interface.
 //
 // The arithmetic is `number.emo`'s; what is here is the calculator a
 // person operates — what each key does to what the display shows.
@@ -16,6 +16,7 @@ enum Msg {
   clear,
   back,
   sign,
+  percent,
   d0,
   d1,
   d2,
@@ -240,6 +241,21 @@ def operate(op Op, m Model) Model {
   return m.with_op(op)
 }
 
+// The percent key: a number being typed becomes its own hundredth, and
+// after an operator the typed hundredth of the value waiting — the
+// calculator's own reading of `200 + 10%` — while a result takes its
+// own hundredth. What lands is an entry being typed, so the next digit
+// appends and the next operator closes it.
+def percent(m Model) Model {
+  var v = if m.typing() { number.parse(m.entry()) } else { m.acc() }
+  if m.op() != Op.none && m.typing() {
+    v = m.acc() * v / 100.0
+  } else {
+    v = v / 100.0
+  }
+  return m.typed(number.format(v))
+}
+
 // `=` closes the chain with the entry as its last right-hand side. With
 // an operator waiting and nothing typed, the value on the display is
 // both sides (`5 + =` is ten); with nothing waiting, it repeats the last
@@ -293,6 +309,7 @@ def update(msg Msg, m Model) Model {
     Msg.dot then { return type_dot(m) }
     Msg.back then { return back(m) }
     Msg.sign then { return sign(m) }
+    Msg.percent then { return percent(m) }
     Msg.equals then { return equals(m) }
     Msg.add then { return operate(Op.add, m) }
     Msg.sub then { return operate(Op.sub, m) }
@@ -304,27 +321,28 @@ def update(msg Msg, m Model) Model {
 
 // ---- the keypad ----
 
-// The keys as they stand on screen, row by row: the display's two
-// utilities and the sign above a pad of four columns, the operators down
-// the right and `=` in the corner. A key's label is one byte everywhere
-// but the sign's, and every one is ASCII: the framebuffer walks a label
-// a byte at a time, so `×`, `÷` and `±` would paint missing glyphs
-// there.
+// The keys as they stand on screen, row by row: delete, all-clear and
+// percent above a pad of four columns, the operators down the right and
+// `=` in the corner. A key's label is one byte everywhere but the
+// sign's and the clear's, and every one is ASCII: the framebuffer walks
+// a label a byte at a time, so `×`, `÷` and `±` would paint missing
+// glyphs there.
 def keypad() Array[Array[Msg]] {
   return [
-    [Msg.clear, Msg.back, Msg.sign, Msg.div],
+    [Msg.back, Msg.clear, Msg.percent, Msg.div],
     [Msg.d7, Msg.d8, Msg.d9, Msg.mul],
     [Msg.d4, Msg.d5, Msg.d6, Msg.sub],
     [Msg.d1, Msg.d2, Msg.d3, Msg.add],
-    [Msg.d0, Msg.dot, Msg.equals]
+    [Msg.sign, Msg.d0, Msg.dot, Msg.equals]
   ]
 }
 
 def label_of(msg Msg) String {
   case msg {
-    Msg.clear then { return "C" }
+    Msg.clear then { return "AC" }
     Msg.back then { return "<" }
     Msg.sign then { return "+/-" }
+    Msg.percent then { return "%" }
     Msg.d0 then { return "0" }
     Msg.d1 then { return "1" }
     Msg.d2 then { return "2" }
@@ -416,32 +434,41 @@ def script_of(labels Array[String]) String {
 // ---- the view ----
 
 // The dark calculator look, said once per key kind: the utilities are
-// light with dark ink, the operators orange with white ink, the digits
-// dark with white ink, and every key has rounded corners. Colours are
-// packed RGBA words; the radius is the Web's own and is ignored by the
-// cell grid, as every paint fact is what a platform honors.
-def key_style(msg Msg) ui.Style {
-  const base = ui.style().with_grow(true).with_size(18.0).with_radius(12.0)
-  if msg == Msg.clear || msg == Msg.back || msg == Msg.sign {
-    return base.with_fill(0xFFA5A5A5).with_color(0xFF1C1C1E)
+// light gray under white glyphs, the operators orange under white, the
+// digits dark gray under white, and every key is a circle — a fixed
+// square and a radius half its side, the side derived from the unit the
+// entry chose. Colours are packed RGBA words; what a backend paints of
+// the circle is what its painter honors, the Web backend drawing the
+// round frame and the framebuffer and native shims the square flat.
+def key_style(msg Msg, side Float64) ui.Style {
+  const base = ui.style().with_width(side).with_height(side).with_radius(
+    side / 2.0).with_size(side * 0.43)
+  if msg == Msg.back || msg == Msg.clear || msg == Msg.percent {
+    return base.with_fill(0xFFA5A5A5).with_color(0xFFFFFFFF)
   }
   if msg == Msg.add || msg == Msg.sub || msg == Msg.mul || msg == Msg.div || msg == Msg.equals {
-    return base.with_fill(0xFFFF9F0A).with_color(0xFFFFFFFF)
+    return base.with_size(side * 0.54).with_fill(0xFFFF9F0A).with_color(
+      0xFFFFFFFF)
   }
-  return base.with_fill(0xFF333333).with_color(0xFFFFFFFF)
+  return base.with_fill(0xFF4C4C4E).with_color(0xFFFFFFFF)
 }
 
-// The display: a large bold readout, right-aligned by a growing spacer
-// in its row, so the number sits where a calculator's does.
-def display_style() ui.Style {
-  return ui.style().with_color(0xFFFFFFFF).with_size(30.0).with_weight(ui.Weight.bold)
+// The display: a large readout in its own frame, right-aligned by a
+// growing spacer in a row as wide as the pad, so the number sits where
+// a calculator's does and the frame holds the type the style asks for.
+def display_style(unit Float64) ui.Style {
+  return ui.style().with_color(0xFFFFFFFF).with_size(unit * 3.75).with_height(
+    unit * 6.0)
 }
 
-// Every key asks for an equal share of its row and nothing more, so the
-// four columns come out one width on every backend that measures a label.
-// `unit` is the one number an entry chooses for its platform: the gap
-// between keys and the margin around them.
+// The card: one dark ground with a quiet ramp down it, a soft shadow
+// under it, corners rounded and edges inset per side — the display
+// nearer the top, the pad comfortable on the other three. The gradient
+// and the shadow cross only where a painter honors them; the flat fill
+// is the ground everywhere else.
 def view_at(reg ui.Registry, m Model, unit Float64) ui.Node {
+  const side = unit * 7.0
+  const gap = unit * 1.5
   const keys = keypad()
   const tags = register(reg, keys)
   const pad = ArrayBuilder.new()
@@ -450,22 +477,29 @@ def view_at(reg ui.Registry, m Model, unit Float64) ui.Node {
     const row = ArrayBuilder.new()
     for var c = 0; c < keys[r].length(); c = c + 1 {
       row.push(ui.button(label_of(keys[r][c]), tags[i],
-        key_style(keys[r][c])))
+        key_style(keys[r][c], side)))
       i = i + 1
     }
-    pad.push(ui.row(row.to_array(), ui.style().with_gap(unit)))
+    pad.push(ui.row(row.to_array(), ui.style().with_gap(gap)))
   }
+  // The display row is as wide as the pad is: four keys and the gaps
+  // between them, so the readout's right edge lines up with the last
+  // column on every backend that measures a frame.
+  const content = side * 4.0 + gap * 3.0
   const body = ArrayBuilder.new()
   body.push(ui.row([
     ui.spacer(ui.style().with_grow(true)),
-    ui.text(display(m), display_style())
-  ], ui.style()))
+    ui.text(display(m), display_style(unit))
+  ], ui.style().with_width(content)))
   const rows = pad.to_array()
   for var r = 0; r < rows.length(); r = r + 1 {
     body.push(rows[r])
   }
-  return ui.column(body.to_array(),
-    ui.style().with_padding(unit).with_gap(unit).with_align(ui.Align.stretch).with_fill(0xFF1C1C1E).with_radius(18.0))
+  return ui.column(body.to_array(), ui.style().with_padding(
+    unit * 1.5).with_gap(gap).with_insets(ui.insets(unit * 5.0,
+    unit * 1.5, unit * 1.5, unit * 1.5)).with_fill(0xFF1C1C1E).with_gradient(
+    ui.linear(0xFF2C2C2E, 0xFF17171A, ui.GradientAxis.vertical)).with_radius(
+    unit * 3.0).with_shadow(ui.shadow(0x66000000, unit * 3.0, 0.0, unit)))
 }
 
 // The display at unit 1.0, the one a tree has when no entry names
@@ -502,33 +536,35 @@ def session() Array[String] {
     // 7 + 8, then * 2
     "7", "+", "8", "*", "2", "=",
     // 12.5 - 0.5, then / 4
-    "C", "1", "2", ".", "5", "-", "0", ".", "5", "/", "4", "=",
+    "AC", "1", "2", ".", "5", "-", "0", ".", "5", "/", "4", "=",
     // 5 / 0 is an error, no key but C reaches it
-    "C", "5", "/", "0", "=", "7", "C",
+    "AC", "5", "/", "0", "=", "7", "AC",
     // 0.1 + 0.2 is 0.3
-    "C", "0", ".", "1", "+", "0", ".", "2", "=",
+    "AC", "0", ".", "1", "+", "0", ".", "2", "=",
     // the sign key: -6 + 2
-    "C", "6", "+/-", "+", "2", "=",
+    "AC", "6", "+/-", "+", "2", "=",
     // backspace
-    "C", "1", "2", "3", "<", "<", "4",
+    "AC", "1", "2", "3", "<", "<", "4",
     // 999 * 99
-    "C", "9", "9", "9", "*", "9", "9", "=",
+    "AC", "9", "9", "9", "*", "9", "9", "=",
     // + then - means subtraction
-    "C", "5", "+", "-", "3", "=",
+    "AC", "5", "+", "-", "3", "=",
     // = repeats the last operation: 2 + 2, then 4, then 6
     "+", "2", "=", "=", "=",
     // 5 + = is ten
-    "C", "5", "+", "=",
+    "AC", "5", "+", "=",
     // an entry takes fifteen digits and no more
-    "C", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "1", "2", "3",
+    "AC", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "1", "2", "3",
     "4", "5", "6",
     // powers of ten, one way and the other
-    "C", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9",
-    "*", "9", "9", "9", "=", "C", "1", "/", "3", "=", "=", "=",
-    "C", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9",
+    "AC", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9",
+    "*", "9", "9", "9", "=", "AC", "1", "/", "3", "=", "=", "=",
+    "AC", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9",
     "/", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "=",
-    "C", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "+", "0",
-    ".", "5", "=", "C"
+    "AC", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "+", "0",
+    ".", "5", "=", "AC",
+    // the percent key: fifty percent, then equals
+    "AC", "5", "0", "%", "="
   ]
 }
 

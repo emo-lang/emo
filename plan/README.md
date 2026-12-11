@@ -251,6 +251,22 @@ incrementally shippable steps — one file per step, executed in order.
   collection, exception handling, SIMD, threads, memory64, multiple
   memories. The plan is `plan/step-107-wasm-gc.md`.
 
+- **M48 — EmoUI: the rich style (step 108):** `ui.style()` says the
+  furniture a visual identity is drawn with: per-edge `Insets` that
+  replace the uniform padding where set, the four size bounds (a
+  crossing pair refuses at the copy, naming both numbers), the aspect
+  ratio that derives the axis the style leaves unfixed, the
+  container's overflow clip, the run's seat (`TextAlign`), and on the
+  look the two-stop linear gradient that replaces the flat fill where
+  set, the italic face and the shadow. The mechanism is step 100's —
+  a factory, `with_*` copies, "unset is explicit" — informed by
+  SwiftUI's value-typed modifiers; the mechanism is Emo's, the spell
+  is Emo's, and no node is new. The Web backend maps every field, the
+  native box models measure the layout facts, the framebuffer,
+  Harmony and terminal paint none yet (`CHECK.md`), and no z-order —
+  a child paints where it stands in the array. The plan is
+  `plan/step-108-rich-style.md`.
+
 ## Ground rules
 
 - Every step ends with the repo building, `dune test` green, and the step's
@@ -371,5 +387,6 @@ incrementally shippable steps — one file per step, executed in order.
 | 105 | Text layout: wrapping, ellipsis and multi-line display | landed 2026-11-29 — `Wrap` (`no_wrap`/`words`/`ellipsis`) is a `Style` value each backend performs with its own layout; `ui.paragraph` is sugar over the one text node; `ui.text_width` stays the documented estimate because a pure `view` has no backend to ask; multi-line editing, selection, the clipboard and input methods are explicitly out of scope; a text corpus is byte-identical on the interpreter and all five compiled targets, and `no_wrap` leaves every existing golden unchanged (`plan/step-105-text-layout.md`) |
 | 106 | Theme and placed style | landed 2026-11-29 — a `Theme` value is resolved once in `view` with no cascade, selector or backend change; `radius`/`opacity`/`visible`/`float` are `Style` properties each backend paints or places, and explicit placement is a style rather than a node; a hidden node keeps its identity across a patch; the theme and placement corpora are pinned on the interpreter and all five compiled targets (`plan/step-106-theme-and-placement.md`) |
 | 107 | The wasm runtime speaks WasmGC | in progress 2026-12-07 — T107.1–T107.5 and T107.8 landed: the type model, the instruction shapes, the validator, the interpreter, and the `emo` host, pinned by `gc-fixture.emo` and `emo-host-fixture.emo` on the interpreter, `c`, and `ocaml`; `projects/emo-wasm` runs `emo build --target wasm` output — hello world and 74 of the 95 examples that build for `wasm` byte-identical to the Node host, none differing, the runner's call stack its own since the frame machine (262,144 frames, then the trap `call stack exhausted`). T107.6's compute-heavy examples — twenty did not finish in 600 s before the machine, and the four retried under it do not either — and T107.7 (the GC conformance corpus: its function-references half passes on `c`; the GC half waits on a generator that reads the GC text — the newest wabt does not) are open (`plan/step-107-wasm-gc.md`) |
+| 108 | The rich style | landed 2026-12-10 — `Style` grows the per-edge `Insets`, the four size bounds (the pair refusing to cross at the copy), the aspect ratio (deriving the unfixed axis, refusing `r <= 0`), the overflow clip and the run's seat; `Look` grows the gradient ground (a two-stop ramp along one axis, replacing the flat fill where set), the italic face and the shadow; the Web backend maps every new field, the native box models measure the layout facts, and the rich-style corpus and four refusal goldens are pinned on the interpreter and all five compiled targets (`plan/step-108-rich-style.md`) |
 
 The deep-C-FFI assessment (`plan/hosted-native-ffi.md`) precedes step 23; it is a design record, not a numbered step.

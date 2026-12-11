@@ -12,7 +12,7 @@ def width() Float64 {
 }
 
 def height() Float64 {
-  return 340.0
+  return 440.0
 }
 
 def unit() Float64 {

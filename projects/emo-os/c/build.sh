@@ -34,6 +34,16 @@ if ! command -v "$emos_cc" >/dev/null 2>&1; then
   exit 1
 fi
 
+# The sysroot every port compiles through (plan B, T2.3): a fresh
+# checkout has none and no other line of the bootstrap builds it,
+# while the ports' own scripts stop when it is missing — build it
+# once here, before the mode's port asks.
+if [ "${EMO_TCC:-0}" = 1 ] || [ "${EMO_UTILS:-0}" = 1 ] || [ "${EMO_DASH:-0}" = 1 ]; then
+  if [ ! -x "$PWD/musl-port/sysroot/bin/riscv64-emoos-gcc" ]; then
+    EMO_CC="$emos_cc" bash "$PWD/musl-port/build.sh"
+  fi
+fi
+
 # The boot's extra images (T4.1): dash, the first real POSIX program,
 # the boot's foreground while its acceptance runs. The mode names the
 # image the build carries; user.S embeds every slot, and an empty one

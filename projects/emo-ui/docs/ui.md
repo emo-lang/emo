@@ -406,13 +406,25 @@ def style() Style
 ```emo
 class Style {
   def init(padding Float64, gap Float64, align Align, grow Bool,
-           width (R, Float64), height (R, Float64))
+           width (R, Float64), height (R, Float64),
+           insets (R, Insets), min_width (R, Float64),
+           max_width (R, Float64), min_height (R, Float64),
+           max_height (R, Float64), aspect (R, Float64), clip Bool,
+           text_align TextAlign)
   def padding() Float64
   def gap() Float64
   def align() Align
   def grow() Bool
   def width() (R, Float64)
   def height() (R, Float64)
+  def insets() (R, Insets)
+  def min_width() (R, Float64)
+  def max_width() (R, Float64)
+  def min_height() (R, Float64)
+  def max_height() (R, Float64)
+  def aspect() (R, Float64)
+  def clip() Bool
+  def text_align() TextAlign
 
   def with_padding(p Float64) Style
   def with_gap(g Float64) Style
@@ -420,6 +432,14 @@ class Style {
   def with_grow(g Bool) Style
   def with_width(w Float64) Style
   def with_height(h Float64) Style
+  def with_insets(i Insets) Style
+  def with_min_width(w Float64) Style
+  def with_max_width(w Float64) Style
+  def with_min_height(h Float64) Style
+  def with_max_height(h Float64) Style
+  def with_aspect(r Float64) Style
+  def with_clip(on Bool) Style
+  def with_text_align(a TextAlign) Style
 }
 ```
 
@@ -434,6 +454,62 @@ the portable layout vocabulary, the intersection every backend can map
 onto its own native layout; the two native backends keep a box model
 that measures this style in points.
 
+### The rich layout (step 108)
+
+```emo
+enum TextAlign { start, center, end }
+
+class Insets {
+  def top() Float64
+  def right() Float64
+  def bottom() Float64
+  def left() Float64
+}
+
+def insets(top Float64, right Float64, bottom Float64, left Float64) Insets
+
+def with_insets(i Insets) Style
+def with_min_width(w Float64) Style
+def with_max_width(w Float64) Style
+def with_min_height(h Float64) Style
+def with_max_height(h Float64) Style
+def with_aspect(r Float64) Style
+def with_clip(on Bool) Style
+def with_text_align(a TextAlign) Style
+```
+
+- **The insets are the padding where set.** `with_padding` keeps the
+  uniform fact; `with_insets` says all four edges, and where they are
+  set the uniform field is not read. The two never mix — one ground,
+  one source of truth.
+- **The bounds floor and cap whatever the box measures.** A maximum
+  applies before a minimum, so the minimum wins a crossing pair —
+  which the style refuses to carry: `with_min_width` above the
+  style's own `max_width` (and the height pair, symmetrically) raises
+  and names both numbers, the rule `ui.diff` applies to a duplicated
+  key. A fixed width outside its bounds is not a contradiction;
+  measure clamps it. A grower's share stops at its maximum too, and
+  the next child follows the capped frame.
+- **The aspect derives the unfixed axis.** A set ratio says
+  width:height; a fixed width derives the height, a fixed height the
+  width, and neither fixed derives the height from the clamped width.
+  The derived axis meets its own bounds. `with_aspect(r)` for
+  `r <= 0` has no answer a box can measure, so it raises.
+- **The clip is the container's overflow rule.** `with_clip(true)`
+  paints a container's children only inside its frame where the
+  painter can cut; a leaf is painted whole, so the backends that
+  paint leaves at absolute frames let it alone rather than drop a
+  half-visible child. A `Scroll` clips its viewport regardless.
+- **The text alignment is how a run sits in its own box.** Its own
+  enum, because a run cannot stretch: the container's `align` places
+  the child box, `text_align` says what happens inside it — the one
+  fact a wrapped paragraph cannot be talked into by ordinary code.
+
+The new copies refuse their nonsense domains and no others: the
+crossed bounds, the non-positive aspect and the negative insets. The
+fields step 100 through 106 added keep the behavior they have always
+had — the split is deliberate.
+
 ### The look
 
 A style is also *painted*, not only laid out (step 100). The look is a
@@ -445,22 +521,28 @@ enum Weight { regular, bold }
 
 def with_color(packed Int64) Style       // the text's ink
 def with_fill(packed Int64) Style        // the box's background
+def with_gradient(g Gradient) Style      // the ground, as a ramp
 def with_font(family String) Style       // "" is the platform's own
 def with_size(px Float64) Style
 def with_weight(w Weight) Style
+def with_italic(on Bool) Style
 def with_border(px Float64) Style
 def with_border_color(packed Int64) Style
+def with_shadow(s Shadow) Style
 
 def text_width(body String, size Float64) Float64
 
 // the accessors
 def color() (R, Int64)
 def fill() (R, Int64)
+def gradient() (R, Gradient)
 def font() String
 def size() (R, Float64)
 def weight() Weight
+def italic() Bool
 def border() (R, Float64)
 def border_color() (R, Int64)
+def shadow() (R, Shadow)
 ```
 
 A colour is the packed RGBA word `scene.Color.to_int` answers — alpha in
@@ -469,14 +551,60 @@ is the platform's own, the same "unset is explicit" idiom the widths
 use. Each `with_*` returns a copy with one field set; an unset field
 leaves the widget to the toolkit.
 
-Every backend paints what its platform honors and ignores the rest:
+### The rich look (step 108)
 
-| Backend | The look |
-|---|---|
-| `ui_browser` | CSS: `color`, `background-color`, `font-family`, `font-size`, `font-weight`, `border` |
-| `ui_macos` | `textColor`, the layer's `backgroundColor` and `border`, the control's `font` |
-| `ui_gtk` | a per-widget CSS provider: `color`, `background-color`, the font and the border |
-| `ui.debug` | the fields appended to the style summary, only where set |
+```emo
+enum GradientAxis { horizontal, vertical }
+
+class Gradient {
+  def from() Int64
+  def to() Int64
+  def axis() GradientAxis
+}
+
+def linear(from Int64, to Int64, axis GradientAxis) Gradient
+
+class Shadow {
+  def color() Int64
+  def radius() Float64
+  def dx() Float64
+  def dy() Float64
+}
+
+def shadow(color Int64, radius Float64, dx Float64, dy Float64) Shadow
+```
+
+- **The gradient is the ground when it is set.** `with_gradient` says a
+  two-stop linear ramp along one axis — the colours vary top to bottom
+  or left to right, the two directions every painter can map; there is
+  no angle, whose reading is each platform's own. Where the ramp is
+  set the flat `fill` is not painted: one ground, one source of truth.
+- **The italic face joins the weight.** A family, a size, a weight and
+  now the italic flag — the four facts a toolkit resolves into a font.
+  A toolkit with one face for the family lets it alone.
+- **The shadow is colour, blur and offset.** One `Shadow` value behind
+  the frame; the offset may point either way, the radius may not be
+  negative, and both the factory and the style's copy refuse the
+  negative one with the same sentence.
+
+Every backend paints what its platform honors and ignores the rest —
+now per field, the split stated:
+
+| Field | `ui_browser` | `ui_macos` / `ui_gtk` (box) | `ui.debug` |
+|---|---|---|---|
+| `color`, `fill`, `font`, `size`, `weight`, `border` | CSS | the toolkit's own | the fragment |
+| `gradient` | `linear-gradient` | not yet (no shim verb, `CHECK.md`) | the fragment |
+| `italic` | `font-style` | not yet | the fragment |
+| `shadow` | `box-shadow` | not yet | the fragment |
+| `radius`, `opacity`, `visible`, `float` | CSS | AppKit/GTK and the walk | the fragment |
+| `insets` | per-edge `padding` | the box model measures them | the fragment |
+| `min_*`, `max_*`, `aspect` | `min-*`/`max-*`, `aspect-ratio` | the box model caps, floors and derives | the fragment |
+| `clip` | `overflow: hidden` | ignored — a leaf is painted whole | the fragment |
+| `text_align` | `text-align` | ignored until a shim verb | the fragment |
+
+The framebuffer, Harmony and terminal backends paint none of the
+step-108 fields yet; `CHECK.md` records the deferral, and the corpus
+pins the tree, not the pixels.
 
 `text_width` is a portable *estimate* — `0.6 × size` per byte — so a
 `size`d label measurably widens the box it sits in. The platform's real

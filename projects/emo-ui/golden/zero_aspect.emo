@@ -1,0 +1,11 @@
+// The aspect's refusal (step 108): a ratio no box can measure — zero,
+// or below — has no answer, so the copy refuses it rather than divide a
+// frame by it downstream.
+//
+//   emo run zero_aspect.emo   -> exits 1
+
+def main() {
+  println(ui.debug.brief(ui.style().with_aspect(0.0)))
+}
+
+main()

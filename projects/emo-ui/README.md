@@ -127,6 +127,22 @@ font, and `ui.text_width` measures a run at a size so a sized label widens
 its box. An unstyled leaf writes the bytes it wrote before this step, so
 every earlier golden is unchanged.
 
+The **rich style** (step 108) says what a visual identity is drawn with,
+the same mechanism informed by SwiftUI's value-typed modifiers: `Insets`
+set the padding edge by edge (and replace the uniform padding where
+set — the two never mix), the four size bounds floor and cap whatever
+the box measures (a crossing pair refuses at the copy, naming both
+numbers, and a grower's share stops at its maximum), the aspect ratio
+derives the axis the style leaves unfixed (`r <= 0` refuses), the
+container's overflow clip cuts its children where the painter can cut,
+and `TextAlign` seats a run inside its own box. The look grows the
+two-stop linear gradient that replaces the flat fill where it is set,
+the italic face beside the weight, and the shadow. The Web backend maps
+every field, the native box models measure the layout facts, the
+rich-style corpus and the four refusal goldens are pinned on the
+interpreter and all five compiled targets, and there is deliberately no
+z-order: a child paints where it stands in the array.
+
 **Layout containers** (step 101) extend the two axes: `ui.overlay`
 stacks its children in one frame in draw order, `ui.split` divides one
 axis at a ratio with a divider a pointer drag resizes, and `ui.scrolled`
@@ -331,7 +347,7 @@ checks it; with neither it says so and passes.
 reached through the runtime path T48.10 added. The browser has a layout engine,
 so the package carries no box model: `css.emo` maps a `Style` to the
 declarations the page's own layout consumes, and it is pure Emo, so the
-interpreter runs `test.emo`'s twenty-seven assertions. `ui_browser.emo` is the
+interpreter runs `test.emo`'s sixty-one assertions. `ui_browser.emo` is the
 `Dom` class over sixteen `dom_*` calls: `mount` sets the title, the
 page-root declarations and the sink; `build` makes one element per node — a
 `text` is a span, a `button` carries its tag as the `name`/`value` pair

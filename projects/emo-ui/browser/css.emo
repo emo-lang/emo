@@ -43,15 +43,33 @@ def rgba_value(w Int64) String {
 
 // The look's declarations, after the layout's: ink, fill, type, border.
 // An unset field pushes nothing, so an unstyled node's rule is the one
-// from before step 100.
+// from before step 100. A gradient ground is the fill when it is set —
+// one ground, one declaration — and the flat colour only where the
+// ground is the platform's own.
 def push_look(out ArrayBuilder, s ui.Style) Void {
   case s.color() {
     (R.ok, w) then { out.push(("color", rgba_value(w))) }
     (R.error, _) then { }
   }
-  case s.fill() {
-    (R.ok, w) then { out.push(("background-color", rgba_value(w))) }
-    (R.error, _) then { }
+  case s.gradient() {
+    (R.ok, g) then {
+      // The ramp runs along the one axis the style names: top to
+      // bottom, or left to right, in the degrees CSS reads.
+      var deg = "180"
+      case g.axis() {
+        ui.GradientAxis.vertical then { }
+        ui.GradientAxis.horizontal then { deg = "90" }
+      }
+      out.push(("background-image",
+        "linear-gradient(" + deg + "deg, " + rgba_value(g.from()) + ", "
+          + rgba_value(g.to()) + ")"))
+    }
+    (R.error, _) then {
+      case s.fill() {
+        (R.ok, w) then { out.push(("background-color", rgba_value(w))) }
+        (R.error, _) then { }
+      }
+    }
   }
   if s.font() != "" {
     out.push(("font-family", s.font()))
@@ -64,6 +82,9 @@ def push_look(out ArrayBuilder, s ui.Style) Void {
     ui.Weight.bold then { out.push(("font-weight", "bold")) }
     ui.Weight.regular then { }
   }
+  if s.italic() {
+    out.push(("font-style", "italic"))
+  }
   case s.border() {
     (R.ok, w) then {
       var colour = "currentColor"
@@ -72,6 +93,14 @@ def push_look(out ArrayBuilder, s ui.Style) Void {
         (R.error, _) then { }
       }
       out.push(("border", px(w) + " solid " + colour))
+    }
+    (R.error, _) then { }
+  }
+  case s.shadow() {
+    (R.ok, d) then {
+      out.push(("box-shadow",
+        px(d.dx()) + " " + px(d.dy()) + " " + px(d.radius()) + " "
+          + rgba_value(d.color())))
     }
     (R.error, _) then { }
   }
@@ -143,7 +172,17 @@ def declarations(kind String, s ui.Style) Array[(String, String)] {
   if kind == "canvas" {
     out.push(("display", "block"))
   }
-  out.push(("padding", px(s.padding())))
+  // The insets are the padding where set (step 108); the uniform field
+  // is the padding where not. The two never mix.
+  case s.insets() {
+    (R.ok, i) then {
+      out.push(("padding-top", px(i.top())))
+      out.push(("padding-right", px(i.right())))
+      out.push(("padding-bottom", px(i.bottom())))
+      out.push(("padding-left", px(i.left())))
+    }
+    (R.error, _) then { out.push(("padding", px(s.padding()))) }
+  }
   out.push(("gap", px(s.gap())))
   out.push(("align-items", align_css(s.align())))
   out.push(("flex-grow", grow_css(s.grow())))
@@ -154,6 +193,38 @@ def declarations(kind String, s ui.Style) Array[(String, String)] {
   case s.height() {
     (R.ok, v) then { out.push(("height", px(v))) }
     (R.error, _) then { }
+  }
+  // The size bounds and the aspect (step 108), each only where set.
+  case s.min_width() {
+    (R.ok, v) then { out.push(("min-width", px(v))) }
+    (R.error, _) then { }
+  }
+  case s.max_width() {
+    (R.ok, v) then { out.push(("max-width", px(v))) }
+    (R.error, _) then { }
+  }
+  case s.min_height() {
+    (R.ok, v) then { out.push(("min-height", px(v))) }
+    (R.error, _) then { }
+  }
+  case s.max_height() {
+    (R.ok, v) then { out.push(("max-height", px(v))) }
+    (R.error, _) then { }
+  }
+  case s.aspect() {
+    (R.ok, v) then { out.push(("aspect-ratio", v.to_string())) }
+    (R.error, _) then { }
+  }
+  // The container's overflow rule (step 108): children cut to the
+  // frame where the painter can cut them.
+  if s.clip() {
+    out.push(("overflow", "hidden"))
+  }
+  // How a run sits in its own box (step 108); `start` emits nothing.
+  case s.text_align() {
+    ui.TextAlign.start then { }
+    ui.TextAlign.center then { out.push(("text-align", "center")) }
+    ui.TextAlign.end then { out.push(("text-align", "end")) }
   }
   push_look(out, s)
   // The wrap mode (step 105): a `no_wrap` run emits nothing, so every

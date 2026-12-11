@@ -158,3 +158,8 @@ display 0.
 display 0.5
 display 10000000000.5
 display 0
+display 0
+display 5
+display 50
+display 0.5
+display 0.5

@@ -43,6 +43,23 @@ def align_name(a ui.Align) String {
   }
 }
 
+// The rich style's enum slots (step 108), destructured like `align`
+// above: an enum never reaches a golden as itself.
+def text_align_name(a ui.TextAlign) String {
+  case a {
+    ui.TextAlign.start then { return "start" }
+    ui.TextAlign.center then { return "center" }
+    ui.TextAlign.end then { return "end" }
+  }
+}
+
+def axis_name(a ui.GradientAxis) String {
+  case a {
+    ui.GradientAxis.horizontal then { return "horizontal" }
+    ui.GradientAxis.vertical then { return "vertical" }
+  }
+}
+
 // The `(R, Float64)` slot: `(R.ok, 12.0)` is a width or height, a
 // `R.error` one is the platform's own. Only the ok branch has a value to
 // print, which is why the slot is destructured rather than interpolated.
@@ -56,7 +73,52 @@ def extent(slot (R, Float64)) String {
 def brief(s ui.Style) String {
   return "pad=" + s.padding().to_string() + " gap=" + s.gap().to_string()
     + " align=" + align_name(s.align()) + " grow=" + s.grow().to_string()
-    + " w=" + extent(s.width()) + " h=" + extent(s.height()) + look_brief(s)
+    + " w=" + extent(s.width()) + " h=" + extent(s.height())
+    + layout_brief(s) + look_brief(s)
+}
+
+// The rich style's layout fragment (step 108), appended only where a
+// field is set, in a fixed order after the shape the earlier steps
+// print — so every earlier golden reads as it did.
+def layout_brief(s ui.Style) String {
+  var out = ""
+  case s.insets() {
+    (R.ok, i) then {
+      out = out + " insets=" + i.top().to_string() + ","
+        + i.right().to_string() + "," + i.bottom().to_string() + ","
+        + i.left().to_string()
+    }
+    (R.error, _) then { }
+  }
+  const mw = extent(s.min_width())
+  if mw != "auto" {
+    out = out + " min_w=" + mw
+  }
+  const xw = extent(s.max_width())
+  if xw != "auto" {
+    out = out + " max_w=" + xw
+  }
+  const mh = extent(s.min_height())
+  if mh != "auto" {
+    out = out + " min_h=" + mh
+  }
+  const xh = extent(s.max_height())
+  if xh != "auto" {
+    out = out + " max_h=" + xh
+  }
+  const ar = extent(s.aspect())
+  if ar != "auto" {
+    out = out + " aspect=" + ar
+  }
+  if s.clip() {
+    out = out + " clip"
+  }
+  case s.text_align() {
+    ui.TextAlign.start then { }
+    ui.TextAlign.center then { out = out + " text_align=center" }
+    ui.TextAlign.end then { out = out + " text_align=end" }
+  }
+  return out
 }
 
 // The look's fragment, appended only where a field is set: an unset field
@@ -126,6 +188,27 @@ def look_brief(s ui.Style) String {
     (R.ok, p) then {
       const (fx, fy) = p
       out = out + " float=" + fx.to_string() + "," + fy.to_string()
+    }
+    (R.error, _) then { }
+  }
+  // The rich look's fragment (step 108): the gradient ground names both
+  // of its colours and its axis, the shadow its colour, radius and
+  // offset — each only where set.
+  case s.gradient() {
+    (R.ok, g) then {
+      out = out + " gradient=" + g.from().to_string() + "->"
+        + g.to().to_string() + "/" + axis_name(g.axis())
+    }
+    (R.error, _) then { }
+  }
+  if s.italic() {
+    out = out + " italic"
+  }
+  case s.shadow() {
+    (R.ok, d) then {
+      out = out + " shadow=" + d.color().to_string() + ","
+        + d.radius().to_string() + "," + d.dx().to_string() + ","
+        + d.dy().to_string()
     }
     (R.error, _) then { }
   }

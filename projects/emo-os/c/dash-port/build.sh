@@ -25,8 +25,11 @@ fi
 mkdir -p "$build"
 cd "$build"
 if [ ! -f Makefile ]; then
+  # --host names the toolchain prefix; dash 0.5.12's configure
+  # canonicalizes nothing — the vendor carries no config.guess nor
+  # config.sub, and no line of the configure reads either.
   CC="$sysroot/bin/riscv64-emoos-gcc" CC_FOR_BUILD=cc \
-    "$src/configure" --host=riscv64-emoos --build="$("$src/config.guess")"
+    "$src/configure" --host=riscv64-emoos
 fi
 if [ -f src/main.o ]; then
   # The sysroot's libc.a is not a make prerequisite: touch one object

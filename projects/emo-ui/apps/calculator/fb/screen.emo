@@ -6,7 +6,7 @@ import "emo/ui_calculator"
 // What the two entries of this package share: the surface, the type and
 // the view. The canvas is the size the calculator measures to at its
 // unit — wide enough for four keys and the gaps between them, and as
-// tall as the display above five rows, 148 pixels at the type's line
+// tall as the display above five rows, 208 pixels at the type's line
 // box — and it is small on purpose: on `beam` a pixel store copies the
 // canvas's whole `Bytes`, so a frame's cost grows with the canvas, and
 // eight frames of this one fit where a screen's would not.
@@ -70,7 +70,7 @@ class Eye {
 }
 
 def screen() ui_fb.Surface {
-  return Eye.new(canvas: ui_fb_canvas.canvas(256, 148))
+  return Eye.new(canvas: ui_fb_canvas.canvas(256, 208))
 }
 
 // The type the labels are inked in: the desktop's interface face, at

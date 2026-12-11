@@ -1,0 +1,50 @@
+import "emo/ui"
+
+// The rich style corpus (step 108): one tree that sets every field the
+// rich style added — the per-edge insets, the four size bounds, the
+// aspect, the overflow clip, the run's seat, and the gradient, italic
+// and shadow facts — beside styles that leave each unset, so the debug
+// form's fragment is pinned for a set field and its absence for an
+// unset one. The bytes are the interpreter's on every target.
+//
+//   emo run main.emo   -> the lines below
+
+def view(reg ui.Registry, m Int64) ui.Node {
+  const card = ui.style().with_insets(ui.insets(12.0, 16.0, 12.0,
+    16.0)).with_min_width(240.0).with_max_width(480.0).with_clip(
+    true).with_radius(10.0).with_gradient(ui.linear(0xFF3366CC,
+    0xFFCC6633, ui.GradientAxis.vertical)).with_shadow(
+    ui.shadow(0x66000000, 8.0, 0.0, 4.0))
+  const headline = ui.style().with_width(300.0).with_size(18.0).with_weight(
+    ui.Weight.bold).with_italic(true).with_text_align(
+    ui.TextAlign.center).with_wrap(ui.Wrap.words)
+  const poster = ui.style().with_width(320.0).with_aspect(1.777)
+  const band = ui.style().with_min_height(40.0).with_max_height(80.0).with_grow(
+    true)
+  const footnote = ui.style().with_text_align(ui.TextAlign.end).with_wrap(
+    ui.Wrap.ellipsis)
+  const inset_one = ui.style().with_insets(ui.insets(4.0, 4.0, 4.0, 4.0))
+  return ui.column([
+    ui.text("plain", ui.style()),
+    ui.column([
+      ui.text("Rich Card", headline),
+      ui.text("a gradient ground, a shadow, a clip", ui.style())
+    ], card),
+    ui.text("poster", poster),
+    ui.spacer(band),
+    ui.text("a long line cut to the right edge", footnote),
+    ui.text("inset", inset_one)
+  ], ui.style().with_gap(2.0))
+}
+
+def update(msg Block, m Int64) Int64 {
+  return m
+}
+
+def main() {
+  const be = ui.debug.Debug.new()
+  ui.run(view, update, 0, be)
+  println(be.log()[0])
+}
+
+main()
