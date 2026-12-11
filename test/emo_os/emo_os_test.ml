@@ -219,16 +219,6 @@ let smoke_tests =
             "user.emo";
             "user.S";
             "dash-test.sh";
-            (* what user.S incbins beside the images the test builds:
-               the C door's toolchain slots. The kernel's build fails
-               at the assembler without them (`<file>: No such file or
-               directory`), so the copy list carries every one. *)
-            "dash.elf";
-            "uutils.elf";
-            "tcc.elf";
-            "tcc-libtcc1.a";
-            "tcc-crt0.o";
-            "tcc-libc.a";
             "tcc-test.c";
             "gate.emo";
             "notify.emo";
@@ -679,17 +669,24 @@ let gc_metal_tests =
             "user.S";
             "dash-test.sh";
             "link.ld";
-            (* what user.S incbins beside the images this leg builds:
-               the C door's toolchain (the empty placeholders skip their
-               installs) — the smoke leg's own rule, the kernel's build
-               fails at the assembler without them *)
+            "tcc-test.c";
+          ];
+        (* The C door's ride slots — what user.S incbins beside the
+           images this leg builds — are minted empty in the kernel's
+           tree: the assembler wants the files, and the leg's gold is
+           the modeless boot's, the installs the emptiness skips (the
+           leg's own `c/build.sh` run blanks them anyway). *)
+        List.iter
+          (fun name ->
+            let oc = open_out_bin (Filename.concat kernel name) in
+            close_out oc)
+          [
             "dash.elf";
             "uutils.elf";
             "tcc.elf";
             "tcc-libtcc1.a";
             "tcc-crt0.o";
             "tcc-libc.a";
-            "tcc-test.c";
           ];
         (* The wallpaper's bytes (emo-desktop M31, A31.1): user.S embeds
            the volume's art the assembler reads beside the sources — the

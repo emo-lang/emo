@@ -106,6 +106,13 @@ keeps the raw ride (QEMU on the terminal, no feeder and no relay),
 with or without `--proof`; the raw steps follow for anyone driving by
 hand.
 
+The ride's extras go one at a time: `EMO_DASH=1`, `EMO_UTILS=1` or
+`EMO_TCC=1` before `./start.sh` names the boot's extra, and the build
+grows it — the mode's port builds for real before the kernel embeds
+it, and the musl sysroot it compiles through builds itself when
+missing, so a fresh checkout never runs a port script by hand. The
+modeless ride boots with the extra slots empty.
+
 The disk is a raw 4 MiB image. The filesystem formats a blank one at
 its first mount and keeps its files across boots, so create it once
 and re-create it whenever a fresh volume is wanted:

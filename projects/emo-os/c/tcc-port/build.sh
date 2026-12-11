@@ -46,10 +46,13 @@ cd "$build"
 # The host builds the target compiler: the riscv64 backend with the
 # sysroot's headers and the wrapper's flags. Bounds checking and
 # backtraces stay off — the image's statically linked body does not
-# carry their probes, and the acceptance's link is the plain one.
+# carry their probes, and the acceptance's link is the plain one. dl
+# and pthread ride inside musl's libc.a: the separate archive flags
+# would ask the sysroot for archives it does not carry.
 ./configure --cpu=riscv64 --targetos=Linux \
   --cc="$sysroot/bin/riscv64-emoos-gcc" --prefix=/usr \
-  --extra-cflags="-Os" --config-bcheck=no --config-backtrace=no
+  --extra-cflags="-Os" --config-bcheck=no --config-backtrace=no \
+  --config-ldl=no --config-pthread=no
 
 # c2str is the build's own generator, not the target's: the host cc
 # builds it, the target make reads its output.
