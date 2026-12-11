@@ -4,10 +4,12 @@
 低级别过滤。纯 Emo 写在共享运行时之上，所以包所声明的每个目标都
 回答相同的字节。
 
-日志器是一个不透明句柄——`slog.new` 产出它，`slog.child` 派生一个
-改名的副本——句柄本身就携带名字、最低级别和格式。日志器是普通的
-值：幕后没有可配置的东西，没有需要清理的东西，包里没有任何全局状
-态。
+日志器是一个 `Logger` 值——`new` 构造一个，`child` 在更长的名字下
+派生一个——携带名字、最低级别和格式。日志器是普通的值：幕后没有
+可配置的东西，没有需要清理的东西，包里没有任何全局状态。级别和
+格式都是 enum，所以日志器由一个 `Level` 成员和一个 `Format` 成员
+构造，其余交给检查器——没有可以误传的句柄，也没有可以越界的级别
+数字。
 
 ## 使用包
 
@@ -22,22 +24,31 @@ import "slog"
 ## 接口
 
 ```emo
-def level_debug() Int64
-def level_info() Int64
-def level_warn() Int64
-def level_error() Int64
+enum Level { debug, info, warn, error }
+enum Format { logfmt, json }
 
-def format_logfmt() Int64
-def format_json() Int64
+def new(name String, min Level, format Format) Logger
 
-def new(name String, min Int64, format Int64) String
-def child(handle String, name String) String
-def enabled(handle String, level Int64) Bool
+class Logger {
+  def child(name String) Logger
+  def enabled(level Level) Bool
+  def debug(msg String, attrs Map[String, String])
+  def info(msg String, attrs Map[String, String])
+  def warn(msg String, attrs Map[String, String])
+  def error(msg String, attrs Map[String, String])
+}
+```
 
-def debug(handle String, msg String, attrs Map[String, String])
-def info(handle String, msg String, attrs Map[String, String])
-def warn(handle String, msg String, attrs Map[String, String])
-def error(handle String, msg String, attrs Map[String, String])
+`new` 取名字、最低级别和格式，每个方法都在它所关心的那个日志器上
+调用：
+
+```emo
+const log = slog.new("web", slog.Level.info, slog.Format.logfmt)
+log.info("listening", { "addr": "127.0.0.1:8080" })
+log.debug("starting up", Map.new())   // 低于最低级别：什么都不打印
+
+const db = log.child("db")
+db.warn("slow query", { "ms": "412" })
 ```
 
 级别有序，`debug < info < warn < error`：低于日志器最低级别的记录
@@ -75,20 +86,17 @@ attrs 是 `Map[String, String]`：数字和布尔先用插值渲染再传入
 
 ## 严格性
 
-每次调用都先验证句柄和键，再过滤——坏键就是错误，哪怕这条记录本
-来也不会打印。属性键只允许 ASCII 字母、数字、`_`、`.`、`-`，一个
-键在两种格式里读起来才一致。每个拒绝都抛出普通的 Emo 异常，说清
-失败的到底是什么;过滤是唯一的沉默。
+每次调用都先验证键，再过滤——坏键就是错误，哪怕这条记录本来也不
+会打印。属性键只允许 ASCII 字母、数字、`_`、`.`、`-`，一个键在两
+种格式里读起来才一致。每个拒绝都抛出普通的 Emo 异常，说清失败的
+到底是什么;过滤是唯一的沉默。日志器本身不需要这样的检查：日志器
+是一个 `Logger` 值，级别是一个 `Level` 成员，所以误传的句柄或越界
+的级别根本写不出来。
 
 ## 错误
 
 - `slog: logger name must not be empty` —— `new` 或 `child` 传入
   空名字;
-- `slog: unknown level 7` / `slog: unknown format 5` —— `new` 或
-  `enabled` 处越界;
-- `slog: not a logger handle: web` —— 该传句柄的地方传了普通名
-  字;
-- `slog: malformed logger handle: slog:x:9` —— 句柄损坏;
 - `slog: invalid attribute key "has space"` —— 键只允许 ASCII 字
   母、数字、`_`、`.`、`-`。
 

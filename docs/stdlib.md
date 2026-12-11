@@ -1119,28 +1119,26 @@ Reference: [`docs/stdlib/plot.md`](stdlib/plot.md) · Guide:
 ## The `slog` package
 
 The structured logger: one line per record, logfmt or JSON, filtered
-by a minimum level. A logger is an opaque handle — an ordinary
-value — carrying its name, level, and format; nothing to configure
-behind the scenes, nothing to tear down, no global state.
+by a minimum level. A logger is a `Logger` value carrying its name,
+level, and format — nothing to configure behind the scenes, nothing
+to tear down, no global state — and the levels and the formats are
+enums, so there is no handle to mistype and no level number to put
+out of range.
 
 ```emo
-def level_debug() Int64
-def level_info() Int64
-def level_warn() Int64
-def level_error() Int64
+enum Level { debug, info, warn, error }
+enum Format { logfmt, json }
 
-def format_logfmt() Int64
-def format_json() Int64
+def new(name String, min Level, format Format) Logger
 
-def new(name String, min Int64, format Int64) String
-def child(handle String, name String) String
-def enabled(handle String, level Int64) Bool
-
-def debug(handle String, msg String, attrs Map[String, String])
-def info(handle String, msg String, attrs Map[String, String])
-def warn(handle String, msg String, attrs Map[String, String])
-def error(handle String, msg String, attrs Map[String, String])
-def emit(handle String, level Int64, msg String, attrs Map[String, String])
+class Logger {
+  def child(name String) Logger
+  def enabled(level Level) Bool
+  def debug(msg String, attrs Map[String, String])
+  def info(msg String, attrs Map[String, String])
+  def warn(msg String, attrs Map[String, String])
+  def error(msg String, attrs Map[String, String])
+}
 ```
 
 Levels are ordered, `debug < info < warn < error`; a record below the
@@ -1153,19 +1151,19 @@ passes it as an ordinary attribute.
 ```emo
 import "slog"
 
-const log = slog.new("web", slog.level_info(), slog.format_logfmt())
-slog.info(log, "listening", {"addr": "127.0.0.1:8080"})
+const log = slog.new("web", slog.Level.info, slog.Format.logfmt)
+log.info("listening", {"addr": "127.0.0.1:8080"})
 // level=info logger=web msg=listening addr=127.0.0.1:8080
 
-const cache = slog.child(log, "cache")
-slog.warn(cache, "slow query", {"ms": "412"})
+const cache = log.child("cache")
+cache.warn("slow query", {"ms": "412"})
 // level=warn logger=web.cache msg="slow query" ms=412
 ```
 
 Attrs are a `Map[String, String]`; keys are ASCII letters, digits,
-`_`, `.`, `-` only, and every call validates its handle and keys
-before filtering — a bad key is a mistake even when the record would
-not have printed.
+`_`, `.`, `-` only, and every call validates its keys before
+filtering — a bad key is a mistake even when the record would not
+have printed.
 
 Targets: all five. Reference:
 [`docs/stdlib/slog.md`](stdlib/slog.md) · Demo: `examples/slog_demo`.

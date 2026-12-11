@@ -696,26 +696,22 @@ def with_marks(m Array[Mark]) Axes
 
 ## slog 包
 
-结构化日志器：每条记录一行，logfmt 或 JSON，按最低级别过滤。日志器是一个不透明句柄——一个普通的值——自带名字、级别和格式;背后没有可配置的全局状态，没有需要拆除的东西。
+结构化日志器：每条记录一行，logfmt 或 JSON，按最低级别过滤。日志器是一个 `Logger` 值，自带名字、级别和格式;背后没有可配置的全局状态，没有需要拆除的东西。级别和格式都是 enum，所以没有可以误传的句柄，也没有可以越界的级别数字。
 
 ```emo
-def level_debug() Int64
-def level_info() Int64
-def level_warn() Int64
-def level_error() Int64
+enum Level { debug, info, warn, error }
+enum Format { logfmt, json }
 
-def format_logfmt() Int64
-def format_json() Int64
+def new(name String, min Level, format Format) Logger
 
-def new(name String, min Int64, format Int64) String
-def child(handle String, name String) String
-def enabled(handle String, level Int64) Bool
-
-def debug(handle String, msg String, attrs Map[String, String])
-def info(handle String, msg String, attrs Map[String, String])
-def warn(handle String, msg String, attrs Map[String, String])
-def error(handle String, msg String, attrs Map[String, String])
-def emit(handle String, level Int64, msg String, attrs Map[String, String])
+class Logger {
+  def child(name String) Logger
+  def enabled(level Level) Bool
+  def debug(msg String, attrs Map[String, String])
+  def info(msg String, attrs Map[String, String])
+  def warn(msg String, attrs Map[String, String])
+  def error(msg String, attrs Map[String, String])
+}
 ```
 
 级别有序，`debug < info < warn < error`;低于最低级别的记录不打印，`enabled` 让调用方在构造记录之前问同一个问题。`child` 把自己的名字嵌在父名之下(`web` 加 `db` 得 `web.db`)，继承级别和格式。记录写到 stdout，不带时间戳——手头有时间的调用方把它当普通属性传入。
@@ -723,16 +719,16 @@ def emit(handle String, level Int64, msg String, attrs Map[String, String])
 ```emo
 import "slog"
 
-const log = slog.new("web", slog.level_info(), slog.format_logfmt())
-slog.info(log, "listening", {"addr": "127.0.0.1:8080"})
+const log = slog.new("web", slog.Level.info, slog.Format.logfmt)
+log.info("listening", {"addr": "127.0.0.1:8080"})
 // level=info logger=web msg=listening addr=127.0.0.1:8080
 
-const cache = slog.child(log, "cache")
-slog.warn(cache, "slow query", {"ms": "412"})
+const cache = log.child("cache")
+cache.warn("slow query", {"ms": "412"})
 // level=warn logger=web.cache msg="slow query" ms=412
 ```
 
-attrs 是 `Map[String, String]`;键只能是 ASCII 字母、数字、`_`、`.`、`-`，每次调用先校验句柄和键再过滤——即使记录本来不会打印，坏键也是错误。
+attrs 是 `Map[String, String]`;键只能是 ASCII 字母、数字、`_`、`.`、`-`，每次调用先校验键再过滤——即使记录本来不会打印，坏键也是错误。
 
 目标：全部五个。参考：[`docs/zh-CN/stdlib/slog.md`](stdlib/slog.md) · 示例：`examples/slog_demo`。
 

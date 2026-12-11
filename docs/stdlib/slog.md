@@ -5,11 +5,14 @@ logfmt or JSON, filtered by a minimum level. Pure Emo over the shared
 runtimes, so every target the package declares answers with the same
 bytes.
 
-A logger is an opaque handle — `slog.new` answers one, `slog.child`
-derives a renamed copy — and the handle itself carries the name, the
-minimum level, and the format. A logger is an ordinary value: nothing
-to configure behind the scenes, nothing to tear down, and no global
-state anywhere in the package.
+A logger is a `Logger` value — `new` builds one, `child`
+derives one under a longer name — carrying the name, the minimum
+level, and the format. A logger is an ordinary value: nothing to
+configure behind the scenes, nothing to tear down, and no global state
+anywhere in the package. The levels and the formats are enums, so a
+logger is built from a `Level` member and a `Format` member and the
+checker reads the rest — there is no handle to mistype and no level
+number to put out of range.
 
 ## Using the package
 
@@ -30,22 +33,31 @@ it; the demo's golden rides the wasm and beam lists byte-for-byte.
 ## The surface
 
 ```emo
-def level_debug() Int64
-def level_info() Int64
-def level_warn() Int64
-def level_error() Int64
+enum Level { debug, info, warn, error }
+enum Format { logfmt, json }
 
-def format_logfmt() Int64
-def format_json() Int64
+def new(name String, min Level, format Format) Logger
 
-def new(name String, min Int64, format Int64) String
-def child(handle String, name String) String
-def enabled(handle String, level Int64) Bool
+class Logger {
+  def child(name String) Logger
+  def enabled(level Level) Bool
+  def debug(msg String, attrs Map[String, String])
+  def info(msg String, attrs Map[String, String])
+  def warn(msg String, attrs Map[String, String])
+  def error(msg String, attrs Map[String, String])
+}
+```
 
-def debug(handle String, msg String, attrs Map[String, String])
-def info(handle String, msg String, attrs Map[String, String])
-def warn(handle String, msg String, attrs Map[String, String])
-def error(handle String, msg String, attrs Map[String, String])
+`new` takes the name, the minimum level, and the format, and
+every method is called on the logger it concerns:
+
+```emo
+const log = slog.new("web", slog.Level.info, slog.Format.logfmt)
+log.info("listening", { "addr": "127.0.0.1:8080" })
+log.debug("starting up", Map.new())   // below the minimum: prints nothing
+
+const db = log.child("db")
+db.warn("slow query", { "ms": "412" })
 ```
 
 Levels are ordered, `debug < info < warn < error`: a record below the
@@ -86,21 +98,19 @@ interpolation before the call ("${port}").
 
 ## Strictness
 
-Every call validates its handle and its keys, then filters — a bad
-key is a mistake even when the record would not have printed.
-Attribute keys are ASCII letters, digits, `_`, `.`, `-` only, so a key
-reads the same in both formats. Every rejection raises an ordinary Emo
-exception saying exactly what failed; filtering is the only silence.
+Every call validates its keys, then filters — a bad key is a mistake
+even when the record would not have printed. Attribute keys are ASCII
+letters, digits, `_`, `.`, `-` only, so a key reads the same in both
+formats. Every rejection raises an ordinary Emo exception saying
+exactly what failed; filtering is the only silence. The logger itself
+needs no such check: a logger is a `Logger` value and a level a
+`Level` member, so a mistyped handle or an out-of-range level cannot be
+written at all.
 
 ## Errors
 
 - `slog: logger name must not be empty` — an empty name at `new` or
   `child`;
-- `slog: unknown level 7` / `slog: unknown format 5` — out of range at
-  `new`, or at `enabled`;
-- `slog: not a logger handle: web` — a plain name passed where a
-  handle belongs;
-- `slog: malformed logger handle: slog:x:9` — a corrupted handle;
 - `slog: invalid attribute key "has space"` — keys are ASCII letters,
   digits, `_`, `.`, `-`.
 

@@ -2,14 +2,14 @@
 // filtered by a minimum level. Pure Emo over the shared runtimes, so
 // every target the package declares answers with the same bytes.
 //
-// A logger is an opaque handle: `new` answers one, `child` derives a
-// renamed copy, and the handle itself carries the name, the minimum
-// level, and the format — a logger is an ordinary value, with nothing
-// to configure or tear down behind the scenes. Records go to stdout
-// through one `println` each, and carry no timestamp: Emo has no
-// clock, and deterministic output is worth more than stamps the
-// caller would have to fake. A caller with a time in hand passes it
-// as an ordinary attribute.
+// A logger is a `Logger` value: `new` builds one, `child` derives
+// one under a longer name, and the value itself carries the name, the
+// minimum level, and the format — a logger is an ordinary value, with
+// nothing to configure or tear down behind the scenes.
+// Records go to stdout through one `println` each, and carry no
+// timestamp: Emo has no clock, and deterministic output is worth more
+// than stamps the caller would have to fake. A caller with a time in
+// hand passes it as an ordinary attribute.
 //
 // Levels are ordered, debug < info < warn < error. A record below the
 // logger's minimum prints nothing; `enabled` answers the same
@@ -25,113 +25,84 @@
 
 // ---- levels and formats ----
 
-def level_debug() Int64 {
-  return 0
-}
+enum Level { debug, info, warn, error }
 
-def level_info() Int64 {
-  return 1
-}
+enum Format { logfmt, json }
 
-def level_warn() Int64 {
-  return 2
-}
+// ---- the logger ----
 
-def level_error() Int64 {
-  return 3
-}
-
-def format_logfmt() Int64 {
-  return 0
-}
-
-def format_json() Int64 {
-  return 1
-}
-
-// ---- loggers ----
-
-// A handle packs its config in plain sight — percent-encoded name,
-// level, format, joined with `:` — so loggers stay values and the
-// package keeps no state at all.
-def new(name String, min Int64, format Int64) String {
-  if name == "" {
-    raise Exception.new(message: "slog: logger name must not be empty")
+class Logger {
+  def init(name String, min Level, format Format) {
+    check_name(name)
+    self.name = name
+    self.min = min
+    self.format = format
   }
-  check_level(min)
-  check_format(format)
-  return "slog:" + pct_encode(name) + ":" + min.to_string() + ":" + format.to_string()
-}
 
-// A child nests its name under the parent's (`web` + `db` is
-// `web.db`) and inherits the level and the format.
-def child(handle String, name String) String {
-  const cfg = parse(handle)
-  if name == "" {
-    raise Exception.new(message: "slog: logger name must not be empty")
+  // A child nests its name under the parent's (`web` + `db` is
+  // `web.db`) and inherits the level and the format.
+  def child(name String) Logger {
+    check_name(name)
+    return Logger.new(name: self.name + "." + name, min: self.min, format: self.format)
   }
-  const full = cfg[0] + "." + name
-  return "slog:" + pct_encode(full) + ":" + cfg[1].to_string() + ":" + cfg[2].to_string()
-}
 
-// True when a record at this level would print — the cheap question
-// to ask before rendering one.
-def enabled(handle String, level Int64) Bool {
-  const cfg = parse(handle)
-  check_level(level)
-  if level >= cfg[1] {
-    return true
+  // True when a record at this level would print — the cheap question
+  // to ask before rendering one.
+  def enabled(level Level) Bool {
+    case self.min {
+      Level.debug then { return true }
+      Level.info then { return level != Level.debug }
+      Level.warn then { return level == Level.warn || level == Level.error }
+      Level.error then { return level == Level.error }
+    }
   }
-  return false
-}
 
-def debug(handle String, msg String, attrs Map[String, String]) {
-  emit(handle, 0, msg, attrs)
-}
+  def debug(msg String, attrs Map[String, String]) {
+    self.emit(Level.debug, msg, attrs)
+  }
 
-def info(handle String, msg String, attrs Map[String, String]) {
-  emit(handle, 1, msg, attrs)
-}
+  def info(msg String, attrs Map[String, String]) {
+    self.emit(Level.info, msg, attrs)
+  }
 
-def warn(handle String, msg String, attrs Map[String, String]) {
-  emit(handle, 2, msg, attrs)
-}
+  def warn(msg String, attrs Map[String, String]) {
+    self.emit(Level.warn, msg, attrs)
+  }
 
-def error(handle String, msg String, attrs Map[String, String]) {
-  emit(handle, 3, msg, attrs)
-}
+  def error(msg String, attrs Map[String, String]) {
+    self.emit(Level.error, msg, attrs)
+  }
 
-// Every call validates the handle and the keys, then filters — a bad
-// key is a mistake even when the record would not have printed.
-def emit(handle String, level Int64, msg String, attrs Map[String, String]) {
-  const cfg = parse(handle)
-  const keys = attrs.keys()
-  check_keys(keys, 0)
-  if level >= cfg[1] {
-    if cfg[2] == 0 {
-      println(logfmt_line(cfg[0], level, msg, keys, attrs))
-    } else {
-      println(json_line(cfg[0], level, msg, keys, attrs))
+  // Every call validates the keys, then filters — a bad key is a
+  // mistake even when the record would not have printed.
+  def emit(level Level, msg String, attrs Map[String, String]) {
+    const keys = attrs.keys()
+    check_keys(keys, 0)
+    if self.enabled(level) {
+      case self.format {
+        Format.logfmt then { println(logfmt_line(self.name, level, msg, keys, attrs)) }
+        Format.json then { println(json_line(self.name, level, msg, keys, attrs)) }
+      }
     }
   }
 }
 
-def check_level(v Int64) {
-  if v < 0 || v > 3 {
-    raise Exception.new(message: "slog: unknown level " + v.to_string())
-  }
+// The constructor: the name, the minimum level, and the format.
+def new(name String, min Level, format Format) Logger {
+  return Logger.new(name: name, min: min, format: format)
 }
 
-def check_format(v Int64) {
-  if v < 0 || v > 1 {
-    raise Exception.new(message: "slog: unknown format " + v.to_string())
+// A logger's name is never empty — at `new` and at `child`.
+def check_name(name String) {
+  if name == "" {
+    raise Exception.new(message: "slog: logger name must not be empty")
   }
 }
 
 // ---- the logfmt line ----
 
 // level=info logger=web msg=... key=value, attrs in map order.
-def logfmt_line(name String, level Int64, msg String, keys Array[String], attrs Map[String, String]) String {
+def logfmt_line(name String, level Level, msg String, keys Array[String], attrs Map[String, String]) String {
   const head = "level=" + level_name(level) + " logger=" + logfmt_value(name) + " msg=" + logfmt_value(msg)
   return logfmt_attrs(keys, attrs, 0, head)
 }
@@ -227,7 +198,7 @@ def quoted_fill(src Bytes, i Int64, out Bytes, di Int64) Int64 {
 
 // One object per record; string values only, escaped by RFC 8259,
 // UTF-8 unescaped.
-def json_line(name String, level Int64, msg String, keys Array[String], attrs Map[String, String]) String {
+def json_line(name String, level Level, msg String, keys Array[String], attrs Map[String, String]) String {
   const head = "{" + json_field("level", level_name(level)) + "," + json_field("logger", name) + "," + json_field("msg", msg)
   return json_attrs(keys, attrs, 0, head) + "}"
 }
@@ -317,11 +288,10 @@ def json_fill(src Bytes, i Int64, out Bytes, di Int64) Int64 {
   return di
 }
 
-// ---- handles ----
+// ---- keys ----
 
-// The one strict alphabet: attribute keys are made of these bytes,
-// and handle encoding percent-escapes everything else — so a key
-// reads the same in both formats and no encoded name smuggles a `:`.
+// The one strict alphabet: attribute keys are made of these bytes, so
+// a key reads the same in both formats.
 def plain_byte(c Int64) Bool {
   if c >= 97 && c <= 122 {
     return true
@@ -336,77 +306,6 @@ def plain_byte(c Int64) Bool {
     return true
   }
   return false
-}
-
-def pct_encode(text String) String {
-  return pct_run(text.to_bytes(), 0, "")
-}
-
-def pct_run(src Bytes, i Int64, acc String) String {
-  if i < src.length() {
-    const c = src.get(i)
-    if plain_byte(c) {
-      return pct_run(src, i + 1, acc + chr(c))
-    }
-    return pct_run(src, i + 1, acc + "%" + hex_str(c / 16) + hex_str(c % 16))
-  }
-  return acc
-}
-
-// Decoding is strict: a `%` must open a two-hex-digit escape, and the
-// name must not come out empty.
-def pct_decode(text String) (String, Bool) {
-  return pct_dec_run(text.to_bytes(), 0, "")
-}
-
-def pct_dec_run(src Bytes, i Int64, acc String) (String, Bool) {
-  if i < src.length() {
-    const c = src.get(i)
-    if c == 37 {
-      if i + 2 < src.length() {
-        const hi = hex_value(src.get(i + 1))
-        if hi >= 0 {
-          const lo = hex_value(src.get(i + 2))
-          if lo >= 0 {
-            return pct_dec_run(src, i + 3, acc + chr(hi * 16 + lo))
-          }
-        }
-      }
-      return ("", false)
-    }
-    return pct_dec_run(src, i + 1, acc + chr(c))
-  }
-  return (acc, true)
-}
-
-// The single raising function: the helpers stay pure and the field
-// parsers answer -1, and parse speaks for the whole handle.
-def parse(handle String) (String, Int64, Int64) {
-  if handle.starts_with("slog:") {
-    const parts = handle.substring(5, handle.length() - 5).split(":")
-    if parts.length() == 3 {
-      const decoded = pct_decode(parts[0])
-      const name = decoded[0]
-      const min = small_of(parts[1], 3)
-      const format = small_of(parts[2], 1)
-      if decoded[1] && name.length() > 0 && min >= 0 && format >= 0 {
-        return (name, min, format)
-      }
-    }
-    raise Exception.new(message: "slog: malformed logger handle: " + handle)
-  }
-  raise Exception.new(message: "slog: not a logger handle: " + handle)
-}
-
-// One ASCII digit in 0..max, or -1.
-def small_of(text String, max Int64) Int64 {
-  if text.length() == 1 {
-    const c = text.to_bytes().get(0)
-    if c >= 48 && c <= 48 + max {
-      return c - 48
-    }
-  }
-  return -1
 }
 
 def check_keys(keys Array[String], i Int64) {
@@ -438,24 +337,13 @@ def all_plain(src Bytes, i Int64) Bool {
 
 // ---- shared bits ----
 
-def level_name(level Int64) String {
-  if level == 0 {
-    return "debug"
+def level_name(level Level) String {
+  case level {
+    Level.debug then { return "debug" }
+    Level.info then { return "info" }
+    Level.warn then { return "warn" }
+    Level.error then { return "error" }
   }
-  if level == 1 {
-    return "info"
-  }
-  if level == 2 {
-    return "warn"
-  }
-  return "error"
-}
-
-// One byte back as a one-byte string.
-def chr(c Int64) String {
-  const b = Bytes.new(1)
-  b.set(0, c)
-  return b.to_string()
 }
 
 def hex_code(v Int64) Int64 {
@@ -463,23 +351,4 @@ def hex_code(v Int64) Int64 {
     return 48 + v
   }
   return 87 + v
-}
-
-def hex_str(v Int64) String {
-  return chr(hex_code(v))
-}
-
-// -1 for anything that is not a hex digit; case-insensitive, since
-// the encoder's lowercase is the only case it ever needs to meet.
-def hex_value(c Int64) Int64 {
-  if c >= 48 && c <= 57 {
-    return c - 48
-  }
-  if c >= 97 && c <= 102 {
-    return c - 87
-  }
-  if c >= 65 && c <= 70 {
-    return c - 55
-  }
-  return -1
 }
