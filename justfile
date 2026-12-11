@@ -27,13 +27,14 @@ build:
 #
 # install: install the release binaries as symlinks (PREFIX, default ~/.local/bin)
 
-path := "$HOME/.local/emo-registry"
-install PREFIX="$HOME/.local/bin":
-    dune build --profile release src/emo_cli/emo.exe bin/emo_lsp_bin.exe
+install PREFIX="$HOME/.local/bin": build && stage
     mkdir -p {{PREFIX}}
     ln -sfn "{{justfile_directory()}}/_build/default/src/emo_cli/emo.exe" "{{PREFIX}}/emo"
     ln -sfn "{{justfile_directory()}}/_build/default/bin/emo_lsp_bin.exe" "{{PREFIX}}/emo-lsp"
     @echo "linked {{PREFIX}}/emo -> _build/default/src/emo_cli/emo.exe and {{PREFIX}}/emo-lsp -> _build/default/bin/emo_lsp_bin.exe — verify with: emo doctor"
+
+path := "$HOME/.local/emo-registry"
+stage:
     # Sync emo registry
     bash scripts/stage-registry.sh {{path}}
     @echo "emo registry synced at: {{path}}"

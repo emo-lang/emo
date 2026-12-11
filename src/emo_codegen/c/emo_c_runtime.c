@@ -2178,6 +2178,16 @@ static const char *emo_type_name(emo_value v) {
   }
 }
 
+/* `x.is(Name)` over the builtin kind names: the value's own kind
+   decides, the same rule the interpreter's runtime_is rides. The
+   compound words (an instance, an enum member, a closure, a tuple)
+   never compare equal, so those receivers answer no. A socket handle
+   is an fd and Void a result type here — no dynamic word wears their
+   kind — so the emitter folds their test to the static answer. */
+bool emo_is_builtin(emo_value v, const char *name) {
+  return strcmp(emo_type_name(v), name) == 0;
+}
+
 static EMO_NORETURN void emo_type_mismatch(const char *op, const char *expects,
                                            emo_value a, emo_value b) {
   char message[160];

@@ -906,10 +906,47 @@ module Emo_eval = struct
               sigs
         | None -> String.equal i.iclass.cname tname)
     | EnumMember _, TypeValue _ -> false
-    | _ ->
-        error "E3007"
-          (Printf.sprintf "`is` checks instances and enum members, not %s"
-             (type_name v))
+    | v, TypeValue tname ->
+        (* The built-in kind names answer by the value's own kind — the
+           same rule the interpreter's runtime_is rides. The name list
+           mirrors Emo_support's builtin_value_kind_names. *)
+        let builtin_kind name =
+          List.mem name
+            [
+              "Int64"; "Byte"; "Float64"; "Bool"; "Char"; "String"; "Bytes";
+              "Pid"; "TcpConn"; "TcpListener"; "UdpSocket"; "Void"; "Array";
+              "Map"; "Box"; "Atomic"; "List"; "ArrayBuilder";
+            ]
+        in
+        if builtin_kind tname then
+          let kind_name v =
+            match v with
+            | Int64 _ -> "Int64"
+            | Byte _ -> "Byte"
+            | Float _ -> "Float64"
+            | Bool _ -> "Bool"
+            | Char _ -> "Char"
+            | String _ -> "String"
+            | Bytes _ -> "Bytes"
+            | Pid _ -> "Pid"
+            | TcpConn _ -> "TcpConn"
+            | TcpListener _ -> "TcpListener"
+            | UdpSocket _ -> "UdpSocket"
+            | Void -> "Void"
+            | Array _ -> "Array"
+            | Map _ -> "Map"
+            | Box _ -> "Box"
+            | Atomic _ -> "Atomic"
+            | List _ -> "List"
+            | Builder _ -> "ArrayBuilder"
+            | _ -> ""
+          in
+          String.equal (kind_name v) tname
+        else
+          (* A built-in value is never an instance, an enum member, or a
+             declared shape: a gradual receiver answers no. *)
+          false
+    | _ -> false
 
   let new_obj (name : string)
       (methods : (string, int * (value list -> value)) Hashtbl.t) : obj_handle =
@@ -2954,10 +2991,7 @@ module Emo_runtime = struct
     | _, "is" ->
         one_expected ();
         let target = List.hd args in
-        Emo_eval.Bool
-          (try Emo_eval.runtime_is self target
-           with Emo_eval.Error _ ->
-             failwith "`is` checks instances and enum members, not this value")
+        Emo_eval.Bool (Emo_eval.runtime_is self target)
     | Emo_eval.Array xs, "length" ->
         none_expected ();
         Emo_eval.Int64 (Int64.of_int (Array.length xs))

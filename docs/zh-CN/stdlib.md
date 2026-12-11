@@ -44,7 +44,7 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | [`toml`](#toml-包) | TOML 1.1.0 解码与编码 | 全部五个 |
 | [`xml`](#xml-包) | XML 解码与编码 | 全部五个 |
 | [`dom`](#dom-包) | HTML 解析(严格或宽容)与 CSS 选择器查询 | 全部五个 |
-| [`template`](#template-包) | 文本加洞，从 json 上下文渲染，步步从严 | 全部五个 |
+| [`template`](#template-包) | 文本加洞，从 Map 上下文渲染，步步从严 | 全部五个 |
 | [`base64`](#base64-包) | RFC 4648 base64 编解码 | 全部五个 |
 | [`crypto`](#crypto-包) | SHA-2/SHA-3、HMAC、HKDF/PBKDF2、ChaCha20-Poly1305、AES-GCM、Ed25519、X25519 | 全部五个与 `riscv64` |
 | [`hash`](#hash-包) | 锁的摘要：SHA-256/224、常数时间比较、hex 渲染 | 全部五个与 `riscv64` |
@@ -458,13 +458,15 @@ sel.each(f Block)             // 尾随块走完整个 selection
 
 ## template 包
 
-纯 Emo 写的文本模板引擎：文本加洞，从 `json` 上下文渲染——Go `text/template` 的机制、Emo 自己的表面。步步从严：解析以字节位置拒绝格式错误的动作(`dom.parse` 的方向);渲染拒绝没有文本的东西——缺键、类型不对、下标越界、null 洞、容器洞——从不悄悄输出空文本。上下文是 json 树，`json.decode` 直接可渲染，数字走 `float` 包的精确十进制文本，构造上就逐字节一致。
+纯 Emo 写的文本模板引擎：文本加洞，从 `Map` 上下文渲染——Go `text/template` 的机制、Emo 自己的表面。步步从严：解析以字节位置拒绝格式错误的动作(`dom.parse` 的方向);渲染拒绝没有文本的东西——缺键、类型不对、下标越界、null 洞、容器洞——从不悄悄输出空文本。上下文是装普通值的映射——`{ "user": { "name": "ada" } }` 数据长什么样就怎么写——`json.Json` 值放进去原样保留，`json.decode` 的结果可以随行(`render_json` 把解码树本身当整个上下文)。数字走 `float` 包的精确十进制文本，构造上就逐字节一致。
 
 ```emo
-template.render(text, ctx)          // (R, String) —— 一次成型
+template.render(text, ctx)          // (R, String) —— 一次成型;ctx 是 Map
+template.render_json(text, ctx)     // (R, String) —— 解码的 json 树
 template.new()                      // 空集合
 set.with(name, text)                // (R, Set) —— 解析一个具名模板
 set.render(name, ctx)               // (R, String) —— 渲染一个成员
+set.render_json(name, ctx)          // (R, String) —— 从 json 树渲染
 ```
 
 动作：`{{ user.name }}` 数据洞，路径是裸点分(`users[0].name`、`m["a b"]`);过滤器管道(`{{ name | upper }}`——upper/lower/trim/length/join/default/escape_html，固定且 ASCII 安全);`{{ if }}`/`{{ else if }}`/`{{ else }}`/`{{ end }}`，"不是零值"的真值;`{{ for x in e }}` 遍历数组与对象，带 `{{ else }}`;`{{ template "name" e? }}` 引用(绑定不过引用边;深度上限点名链条);`{{- ` / ` -}}` 修剪标记与 `{{! ... }}` 注释。没有算术、没有比较——模板渲染，程序计算。

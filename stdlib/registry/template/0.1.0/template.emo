@@ -1,6 +1,6 @@
 import "json"
 
-// The template package: text with holes, rendered from a `json`
+// The template package: text with holes, rendered from a `Map`
 // context — the shape of Go's text/template with Emo's own surface,
 // written in pure Emo over the shared runtimes, so every hosted target
 // answers alike.
@@ -25,15 +25,36 @@ import "json"
 // the fact. There is no arithmetic and no comparison in a template:
 // the template renders, the program computes.
 //
-// The context is the json tree, so `json.decode(text)` renders
-// directly and numbers render through the float package's
-// exact-decimal text — byte-identical by construction. The value
+// The context is a Map of plain values — `{ "title": "Quarterly",
+// "user": { "name": "Ada" } }` renders as written — and a json.Json
+// value sits in a context unchanged, so a `json.decode` tree rides
+// inside. `render_json` takes the decoded tree itself as the whole
+// context. Numbers render through the float package's exact-decimal
+// text — byte-identical with a json decode by construction. The value
 // split: strings verbatim, integers decimal, floats exact-decimal,
 // booleans true/false; null refuses (guard it with `{{ if }}` or
-// supply `| default(...)`); arrays and objects refuse (iterate them
-// with `for`, or use `| length` / `| join`).
+// supply `| default(...)`); arrays and maps refuse (iterate them with
+// `for`, or use `| length` / `| join`).
 
-def render(text String, ctx json.Json) (R, String) {
+def render(text String, ctx Map) (R, String) {
+  case internal.engine.parse_template(text) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, body)   then {
+      case internal.engine.ctx_json(ctx) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, root)   then {
+          case internal.engine.render_nodes(body, [], root, [], "", 1, []) {
+            (R.error, why) then { return (R.error, why) }
+            (R.ok, out)    then { return (R.ok, out) }
+          }
+        }
+      }
+    }
+  }
+}
+
+// A json tree as the whole context — the `json.decode(text)` shape.
+def render_json(text String, ctx json.Json) (R, String) {
   case internal.engine.parse_template(text) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, body)   then {
@@ -78,7 +99,28 @@ class Set {
 
   // Render the named template. An undefined name refuses; a render
   // error inside an included template names it in the reason.
-  def render(name String, ctx json.Json) (R, String) {
+  def render(name String, ctx Map) (R, String) {
+    var k = 0
+    while k < self.parts.length() {
+      if self.parts[k][0] == name {
+        case internal.engine.ctx_json(ctx) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, root)   then {
+            case internal.engine.render_nodes(self.parts[k][1], [], root, self.parts, name, 1, [name]) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, out)    then { return (R.ok, out) }
+            }
+          }
+        }
+      }
+      k = k + 1
+    }
+    return (R.error, "template: no template named `" + name + "` in the set")
+  }
+
+  // Render the named template from a json tree — the `json.decode`
+  // shape, the set's own `render_json`.
+  def render_json(name String, ctx json.Json) (R, String) {
     var k = 0
     while k < self.parts.length() {
       if self.parts[k][0] == name {

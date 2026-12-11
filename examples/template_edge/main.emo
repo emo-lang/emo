@@ -6,18 +6,15 @@ import "template"
 // never a repaired tree, never silent empty text. Every target must
 // print this file's expected.txt byte for byte.
 
-// The context the render refusals run against: a nested object with a
+// The context the render refusals run against: a nested map with a
 // null, an array, a float, and a string.
-const ctx = json.object(entries: [
-  ("user", json.object(entries: [
-    ("name", json.string("ada")),
-    ("nick", json.null())
-  ])),
-  ("tags", json.array(items: [json.string("go"), json.string("emo")])),
-  ("mixed", json.array(items: [json.string("a"), json.null()])),
-  ("price", json.float64(19.5)),
-  ("title", json.string("Q"))
-])
+const ctx = {
+  "user": { "name": "ada", "nick": json.null() },
+  "tags": ["go", "emo"],
+  "mixed": [json.string("a"), json.null()],
+  "price": 19.5,
+  "title": "Q"
+}
 
 // One attempt, one line: the render, or the reason it refused.
 def try_text(label String, text String) {
@@ -107,10 +104,41 @@ case c2.render("a", ctx) {
   (R.ok, out)    then { println("cycle ok: " + out) }
 }
 
-// A scalar context: no key lookup is possible on it.
-case template.render("{{ x }}", json.string("bare")) {
+// A scalar context: no key lookup is possible on it. The json tree
+// rides `render_json` — the Map door refuses a bare scalar at the
+// check, so the shape refusal runs through the json door.
+case template.render_json("{{ x }}", json.string("bare")) {
   (R.error, why) then { println("scalar-context refused: " + why) }
   (R.ok, out)    then { println("scalar-context ok: " + out) }
+}
+
+// ---- context refusals ----
+
+// The conversion refuses what has no json shape, naming the key path:
+// a List, Bytes, and an inner value; and a key that is not a String;
+// and a map that nests past the cap chasing a cycle.
+case template.render("{{ xs }}", { "xs": List.new([1, 2]) }) {
+  (R.error, why) then { println("list-value refused: " + why) }
+  (R.ok, out)    then { println("list-value ok: " + out) }
+}
+case template.render("{{ raw }}", { "raw": "hi".to_bytes() }) {
+  (R.error, why) then { println("bytes-value refused: " + why) }
+  (R.ok, out)    then { println("bytes-value ok: " + out) }
+}
+case template.render("{{ u.n }}", { "u": { "n": List.new([1]) } }) {
+  (R.error, why) then { println("nested-list refused: " + why) }
+  (R.ok, out)    then { println("nested-list ok: " + out) }
+}
+case template.render("{{ x }}", Map.new((7, "lucky"))) {
+  (R.error, why) then { println("int-key refused: " + why) }
+  (R.ok, out)    then { println("int-key ok: " + out) }
+}
+const loopy = Map.new()
+loopy.set("x", 1)
+loopy.set("self", loopy)
+case template.render("{{ x }}", loopy) {
+  (R.error, why) then { println("cycle refused: " + why) }
+  (R.ok, out)    then { println("cycle ok: " + out) }
 }
 
 // ---- the boundary holds ----
@@ -118,10 +146,10 @@ case template.render("{{ x }}", json.string("bare")) {
 // A quoted key holding `}}` stays inside the string, and an empty
 // comment renders nothing — the refusals above are the grammar's
 // edges, not the text's.
-const ctx2 = json.object(entries: [
-  ("user", json.object(entries: [("name", json.string("ada"))])),
-  ("m", json.object(entries: [("a}}b", json.string("kept"))]))
-])
+const ctx2 = {
+  "user": { "name": "ada" },
+  "m": { "a}}b": "kept" }
+}
 case template.render("{{ user[\"name\"] }} and {{ m[\"a}}b\"] }} and {{! }}!", ctx2) {
   (R.error, why) then { println("boundary refused: " + why) }
   (R.ok, out)    then { println("boundary ok: " + out) }

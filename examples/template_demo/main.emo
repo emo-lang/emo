@@ -6,31 +6,29 @@ import "template"
 // bracket paths. Every target must print this file's expected.txt byte
 // for byte — the package is pure Emo over the shared runtimes.
 
-// The context: a json document with every kind — nested objects, an
-// array of objects, a null, booleans, a float, and an empty array.
-const ctx = json.object(entries: [
-  ("title", json.string("Quarterly")),
-  ("user", json.object(entries: [
-    ("name", json.string("ada")),
-    ("city", json.string("上海")),
-    ("nick", json.null()),
-    ("bio", json.string("<b> & \"quotes\""))
-  ])),
-  ("tags", json.array(items: [json.string("go"), json.string("emo")])),
-  ("scores", json.array(items: [json.int64(9), json.int64(8), json.int64(10)])),
-  ("price", json.float64(19.5)),
-  ("flags", json.object(entries: [
-    ("bold", json.bool(true)),
-    ("italic", json.bool(false))
-  ])),
-  ("rows", json.array(items: [
-    json.object(entries: [("item", json.string("tea")), ("qty", json.int64(2))]),
-    json.object(entries: [("item", json.string("cup")), ("qty", json.int64(1))])
-  ])),
-  ("empty", json.array(items: [])),
-  ("premium", json.bool(true)),
-  ("trial", json.bool(false))
-])
+// The context: a map with every kind — nested maps, an array of maps,
+// a null, booleans, a float, and an empty array. A json.Json value
+// (`nick`) sits in a map unchanged.
+const ctx = {
+  "title": "Quarterly",
+  "user": {
+    "name": "ada",
+    "city": "上海",
+    "nick": json.null(),
+    "bio": "<b> & \"quotes\""
+  },
+  "tags": ["go", "emo"],
+  "scores": [9, 8, 10],
+  "price": 19.5,
+  "flags": { "bold": true, "italic": false },
+  "rows": [
+    { "item": "tea", "qty": 2 },
+    { "item": "cup", "qty": 1 }
+  ],
+  "empty": [],
+  "premium": true,
+  "trial": false
+}
 
 // ---- one-shot ----
 
@@ -100,9 +98,10 @@ case template.render("{{ flags[\"bold\"] }} {{ scores[1] }} {{ rows[0].item }} {
 
 // ---- decoded json ----
 
-// A decoded document renders directly — the context is the json tree.
+// A decoded document renders directly — `render_json` takes the json
+// tree itself as the whole context.
 const (R.ok, doc) = json.decode("{\"who\":\"zoe\",\"n\":3,\"ok\":true}")
-case template.render("{{ who }} did {{ n }} ({{ ok }})", doc) {
+case template.render_json("{{ who }} did {{ n }} ({{ ok }})", doc) {
   (R.error, why) then { println("error: " + why) }
   (R.ok, out)    then { println(out) }
 }

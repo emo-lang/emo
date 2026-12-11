@@ -1002,6 +1002,9 @@ async function netUdpBind(host: any, port: any): Promise<EUdp> {
 // The host method table: the receivers the networking section owns.
 function nodeMethod(recv: any, name: string, args: any[]): any {
   if (recv instanceof EConn) {
+    // `is` answers by the kind the host owns — a host value is never a
+    // declared shape, the core's builtin-kind rule (isType).
+    if (name === "is") return args[0] === "TcpConn";
     if (name === "read_line") return netResult(() => connReadLine(recv));
     if (name === "read_exactly")
       return netResult(() => connReadExactly(recv, args[0]));
@@ -1011,12 +1014,14 @@ function nodeMethod(recv: any, name: string, args: any[]): any {
     if (name === "set_timeout") return netSetTimeout(recv, args[0]);
   }
   if (recv instanceof EListener) {
+    if (name === "is") return args[0] === "TcpListener";
     if (name === "accept") return netResult(() => listenerAccept(recv));
     if (name === "port") return listenerPort(recv);
     if (name === "close") return netResult(() => listenerClose(recv));
     if (name === "set_timeout") return netSetTimeout(recv, args[0]);
   }
   if (recv instanceof EUdp) {
+    if (name === "is") return args[0] === "UdpSocket";
     if (name === "send_to")
       return netResult(() => udpSendTo(recv, args[0], args[1], args[2]));
     if (name === "recv_from") return netResult(() => udpRecvFrom(recv));

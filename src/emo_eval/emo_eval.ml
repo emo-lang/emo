@@ -1433,6 +1433,29 @@ let reset_program_registries () =
    declaring enum for members, and a structural method-shape check for
    interfaces. *)
 let runtime_is span v t =
+  let kind_name v =
+    match v with
+    | Int64 _ -> "Int64"
+    | Byte _ -> "Byte"
+    | Float _ -> "Float64"
+    | Bool _ -> "Bool"
+    | Char _ -> "Char"
+    | String _ -> "String"
+    | Bytes _ -> "Bytes"
+    | Pid _ -> "Pid"
+    | Ref _ -> "Ref"
+    | TcpConn _ -> "TcpConn"
+    | TcpListener _ -> "TcpListener"
+    | UdpSocket _ -> "UdpSocket"
+    | Void -> "Void"
+    | Array _ -> "Array"
+    | Map _ -> "Map"
+    | Box _ -> "Box"
+    | Atomic _ -> "Atomic"
+    | List _ -> "List"
+    | Builder _ -> "ArrayBuilder"
+    | _ -> ""
+  in
   match (v, t) with
   | Obj o, ClassDef c -> String.equal o.ocname c.cname
   | Obj o, TypeValue tname -> (
@@ -1461,10 +1484,20 @@ let runtime_is span v t =
             sigs
       | None -> String.equal i.iclass.cname tname)
   | EnumMember _, TypeValue _ -> false
-  | _ ->
-      error span "E3007"
-        (Printf.sprintf "`is` checks instances and enum members, not %s"
-           (type_name v))
+  | v, TypeValue tname when Emo_support.builtin_value_kind tname ->
+      (* The built-in kind names answer by the value's own kind: a gradual
+         container's contents become classifiable — `v.is(String)` and
+         friends. *)
+      String.equal (kind_name v) tname
+  | ( Int64 _ | Byte _ | Float _ | Bool _ | Void | Char _ | String _
+    | Bytes _ | Tuple _ | Array _ | List _ | Builder _ | Map _ | Box _
+    | Atomic _ | Pid _ | TcpConn _ | TcpListener _ | UdpSocket _ ),
+    _ ->
+      (* A built-in value is never an instance, an enum member, or a
+         declared shape: a gradual receiver answers no, and the checker's
+         E4011 carries the provable nonsense at compile time. *)
+      false
+  | _ -> false
 
 let child parent = { frame = Frame_tbl.create 8; parent = Some parent }
 
@@ -3276,6 +3309,16 @@ and call_method_value env span base mname args =
       let args = eval_args () in
       match args with
       | [ t ] -> Bool (runtime_is span (Obj o) t)
+      | _ ->
+          error span "E3007"
+            (Printf.sprintf "`is` expects 1 argument, got %d" argc))
+  | v, "is" -> (
+      (* Every value answers `is` — the built-in kind names test the
+         value's own kind (`v.is(String)`), the declared names test
+         instances and enum members as before. *)
+      let args = eval_args () in
+      match args with
+      | [ t ] -> Bool (runtime_is span v t)
       | _ ->
           error span "E3007"
             (Printf.sprintf "`is` expects 1 argument, got %d" argc))

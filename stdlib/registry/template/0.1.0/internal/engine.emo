@@ -1746,3 +1746,101 @@ def escape_html_text(s String) String {
   }
   return out
 }
+
+// ---- the context ----
+
+// The context a template renders from is a Map of plain values: strings,
+// integers, floats, booleans, nested maps and arrays, and any json.Json
+// value (a `json.decode` tree sits in place). The renderer rides the json
+// tree, so the context converts once at the door, in insertion order.
+// Strictness holds here too: keys must be Strings, and a value without a
+// json shape — a List, Bytes, a Char — refuses with the key path it sat
+// under, never a silent skip. A context that nests past the cap refuses
+// rather than chase a cycle.
+const ctx_depth_cap = 64
+
+def ctx_json(m Map) (R, json.Json) {
+  return ctx_entries(m, "", 1)
+}
+
+def ctx_entries(m Map, base String, depth Int64) (R, json.Json) {
+  if depth > ctx_depth_cap {
+    return (R.error, "template: the context nests past " + ctx_depth_cap.to_string() + " levels")
+  }
+  return ctx_walk(m, base, depth, m.keys(), 0, [])
+}
+
+def ctx_walk(m Map, base String, depth Int64, ks Array, i Int64, acc Array) (R, json.Json) {
+  if i >= ks.length() {
+    return (R.ok, json.object(entries: acc))
+  }
+  const k = ks[i]
+  if !k.is(String) {
+    if base == "" {
+      return (R.error, "template: the context key `" + k.to_string() + "` is not a String")
+    }
+    return (R.error, "template: the context key `" + k.to_string() + "` under `" + base + "` is not a String")
+  }
+  case any_json([m.get(k)], join_path(base, k), depth) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, v)     then { return ctx_walk(m, base, depth, ks, i + 1, acc.append((k, v))) }
+  }
+}
+
+def array_json(items Array, base String, depth Int64) (R, json.Json) {
+  if depth > ctx_depth_cap {
+    return (R.error, "template: the context nests past " + ctx_depth_cap.to_string() + " levels")
+  }
+  return array_walk(items, base, depth, 0, [])
+}
+
+def array_walk(items Array, base String, depth Int64, i Int64, acc Array) (R, json.Json) {
+  if i >= items.length() {
+    return (R.ok, json.array(items: acc))
+  }
+  case any_json([items[i]], base + "[" + i.to_string() + "]", depth) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, v)     then { return array_walk(items, base, depth, i + 1, acc.append(v)) }
+  }
+}
+
+// One value, handed over through a one-element array — the door a bare
+// value rides through a typed signature — and classified by kind.
+def any_json(box Array, path String, depth Int64) (R, json.Json) {
+  const v = box[0]
+  if v.is(String) {
+    return (R.ok, json.string(v))
+  }
+  if v.is(Int64) {
+    return (R.ok, json.int64(v))
+  }
+  if v.is(Float64) {
+    return (R.ok, json.float64(v))
+  }
+  if v.is(Bool) {
+    return (R.ok, json.bool(v))
+  }
+  if v.is(json.Json) {
+    return (R.ok, v)
+  }
+  if v.is(Map) {
+    return ctx_entries(v, path, depth + 1)
+  }
+  if v.is(Array) {
+    return array_json(v, path, depth + 1)
+  }
+  if v.is(List) {
+    return (R.error, "template: `" + path + "` is a List and cannot sit in a context — copy it into an array")
+  }
+  if v.is(Bytes) {
+    return (R.error, "template: `" + path + "` is Bytes and cannot sit in a context — decode it into a string")
+  }
+  return (R.error, "template: `" + path + "` cannot sit in a context — a context value is a string, an integer, a float, a boolean, a map, an array, or a json value")
+}
+
+def join_path(base String, k String) String {
+  if base == "" {
+    return k
+  }
+  return base + "." + k
+}

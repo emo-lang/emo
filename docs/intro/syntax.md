@@ -150,6 +150,7 @@ def welcome(g Greeter) String {
 - Interfaces belong to the consumer: an implementation does not need to know the interface exists.
 - Interfaces are compile-time contracts: the checker verifies shapes at type-declared positions, while runtime dispatch stays duck-typed with zero overhead.
 - Narrowing goes to a class target: `if g.is(English)` gives `g` the class `English` inside the branch. An interface target (`g.is(Greeter)`) is a runtime shape test — it narrows an `Unknown` value to the interface, and leaves a value that already has a type unchanged, since Emo has no intersection types.
+- A built-in kind name is an `is` target too: `v.is(String)`, `v.is(Int64)`, `v.is(Map)`, `v.is(Array)`, and the rest of the built-in types answer whether the value is that kind. This is how a value read out of a heterogeneous map or array — gradual, checked for nothing — gets asked what it is; the branch narrows it the same way (`if v.is(String)` gives `v` the type `String` inside). A check the checker can prove impossible refuses (E4011); at run time every value answers, and a value that is not the kind answers no.
 
 ## Function Groups
 

@@ -1,12 +1,12 @@
 # The `template` Package
 
 A text template engine in pure Emo: text with holes, rendered from a
-`json` context — the shape of Go's `text/template` with Emo's own
+`Map` context — the shape of Go's `text/template` with Emo's own
 surface, so every hosted target answers identically, byte for byte.
 Server-rendered pages (`httpd`), emails, reports, and generated config
 all render through it. There is no runtime `eval` anywhere in the
 engine, and the checker never sees a template's expressions — a
-template's expressions are data paths over the json tree, never Emo
+template's expressions are data paths over the context, never Emo
 code.
 
 ## Using the package
@@ -27,12 +27,14 @@ deps {
 ## The surface
 
 ```emo
-def render(text String, ctx json.Json) (R, String)   // one-shot: parse + render
-def new() Set                                        // an empty set
+def render(text String, ctx Map) (R, String)          // one-shot: parse + render
+def render_json(text String, ctx json.Json) (R, String)  // a decoded tree as the context
+def new() Set                                         // an empty set
 
 // Set:
-def with(name String, text String) (R, Set)          // parse `text` as `name`
-def render(name String, ctx json.Json) (R, String)   // render one member
+def with(name String, text String) (R, Set)           // parse `text` as `name`
+def render(name String, ctx Map) (R, String)          // render one member
+def render_json(name String, ctx json.Json) (R, String)  // render from a json tree
 ```
 
 `template.render(text, ctx)` is the render-once door: it parses and
@@ -46,31 +48,37 @@ caller should see.
 A template is text with **actions**. `{{ user.name }}` renders a value
 from the context; `{{ name | upper }}` runs a pipeline of filters over
 it; `{{ if }}` / `{{ else if }}` / `{{ else }}` / `{{ end }}` choose;
-`{{ for x in e }}` ranges an array or an object; `{{ template "name"
+`{{ for x in e }}` ranges an array or a map; `{{ template "name"
 e? }}` includes a named template from the set; `{{- ` and ` -}}` trim
 the neighboring whitespace; `{{! ... }}` comments.
 
 ```emo
 const text = "Hello, {{ user.name | upper }} of {{ user.city }}!"
-const ctx = json.object(entries: [
-  ("user", json.object(entries: [
-    ("name", json.string("ada")),
-    ("city", json.string("上海"))
-  ]))
-])
+const ctx = {
+  "user": { "name": "ada", "city": "上海" }
+}
 case template.render(text, ctx) {
   (R.error, why) then { println("refused: " + why) }
   (R.ok, out)    then { println(out) }        // Hello, ADA of 上海!
 }
 ```
 
-## The context is the json tree
+## The context is a Map
 
-`ctx` is a `json.Json` — the value tree the `json` package decodes and
-encodes — so `json.decode(text)` renders directly, and a program's own
-records render through the same constructors (`json.string`,
-`json.int64`, `json.object`, `json.array`, ...). The context root must
-be an object: its keys are the paths a template names.
+`ctx` is a `Map` of plain values — string, integer, float, and boolean
+leaves, nested maps and arrays, written exactly as the data looks
+(`{ "user": { "name": "ada" } }`). Any `json.Json` value sits in a map
+unchanged, so part of the context can ride `json.decode`; and
+`render_json` takes a decoded tree itself as the whole context. The
+context root is the map itself: its keys are the paths a template
+names, in insertion order.
+
+The conversion is strict, like everything else in the package. A key
+that is not a `String` refuses (`the context key `7` is not a
+String`), a value without a json shape refuses naming the key path
+(`` `xs` is a List and cannot sit in a context `` — a `Bytes` too, and
+anything else without a text), and a map that nests past 64 levels
+refuses rather than chase a cycle.
 
 The value split — what a hole renders, and what it refuses:
 
@@ -83,7 +91,7 @@ The value split — what a hole renders, and what it refuses:
   cannot render`. A null hole is almost always a data-shape surprise;
   guard it (`{{ if user.nick }}...{{ end }}`) or supply a fallback
   (`{{ user.nick | default("anon") }}`).
-- An **array or object** refuses (`... is an array and cannot render`)
+- An **array or map** refuses (`... is an array and cannot render`)
   — iterate it with `{{ for }}`, or use `| length` / `| join`.
 
 ## Paths

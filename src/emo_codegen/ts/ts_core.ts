@@ -2132,14 +2132,50 @@ const E: any = {
   endRoot,
 };
 
-// `is` narrowing: an interface check when one is registered under the
-// name, a class-name compare otherwise.
+// The built-in names that name a runtime kind: `v.is(T)` answers them by
+// the receiver's own kind, never by a declared shape. The list mirrors
+// the compiler's builtin_value_kind_names less Ref — this runtime
+// carries no Ref value.
+const BUILTIN_KIND_NAMES = new Set([
+  "Int64", "Byte", "Float64", "Bool", "Char", "String", "Bytes", "Pid",
+  "TcpConn", "TcpListener", "UdpSocket", "Void", "Array", "Map", "Box",
+  "Atomic", "List", "ArrayBuilder",
+]);
+
+// The kind the receiver is of — "" for a value of no builtin kind (a
+// class instance, an enum member, a tuple).
+function kindName(recv: any): string {
+  if (typeof recv === "bigint") return "Int64";
+  if (typeof recv === "number") return "Byte";
+  if (typeof recv === "boolean") return "Bool";
+  if (typeof recv === "string") return "String";
+  if (recv === null || recv === undefined) return "Void";
+  if (recv instanceof EFloat) return "Float64";
+  if (recv instanceof EChar) return "Char";
+  if (recv instanceof EBytes) return "Bytes";
+  if (recv instanceof EPid) return "Pid";
+  if (recv instanceof EArray) return "Array";
+  if (recv instanceof EMap) return "Map";
+  if (recv instanceof EBox) return "Box";
+  if (recv instanceof EAtomic) return "Atomic";
+  if (recv instanceof EList) return "List";
+  if (recv instanceof EBuilder) return "ArrayBuilder";
+  return "";
+}
+
+// `is` narrowing: a builtin kind name by the receiver's own kind, an
+// interface check when one is registered under the name, a class-name
+// compare otherwise.
 function isType(recv: any, typeName: string): boolean {
+  if (BUILTIN_KIND_NAMES.has(typeName)) return kindName(recv) === typeName;
   if (recv === null || recv === undefined) return false;
   const sigs = E.interfaces[typeName];
   if (sigs) {
+    // The registry carries the written names, the class the sanitized
+    // ones (`is_null?` lands as `is_null_q`) — the same both-forms
+    // lookup E.method's own dispatch rides.
     return sigs.every(([m, arity]) => {
-      const f = recv[m];
+      const f = recv[m] ?? recv[sanitize(m)];
       return typeof f === "function" && f.length === arity;
     });
   }

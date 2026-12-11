@@ -1355,21 +1355,66 @@ and builtin_method_call env self_ name args =
                 | Some c -> [ c.Emo_ir.cname ]
                 | None -> [])
           in
-          match impls with
-          | [] ->
-              raise
-                (Emo_ir.Lower_error ("beam: unknown type in `is`: " ^ tname))
-          | _ ->
-              put env "case ";
-              expr env self_;
-              put env " of\n";
-              List.iter
-                (fun cname ->
-                  put env
-                    (Printf.sprintf "  <%s> when 'true' ->\n    'true'\n"
-                       (instance_pattern env.classes cname)))
-                impls;
-              put env "  <_> when 'true' ->\n    'false'\nend")
+          (* a builtin kind name answers by the receiver's own shape — the
+             interp's kind compare over the encodings the emitter itself
+             builds (bare integer/float/binary/ref, the atoms 'true',
+             'false', 'ok', and the {'emo_*', _} tags). The instances arms
+             stay ahead of the guards, the order the interp checks in. *)
+          let builtin = Emo_support.builtin_value_kind tname in
+          let tag_arm name arity =
+            let fields =
+              String.concat ", "
+                (List.init arity (fun _ -> fresh_var env "__iskind"))
+            in
+            Printf.sprintf "  <{'%s', %s}> when 'true' ->\n    'true'\n" name
+              fields
+          in
+          let guard_arm test =
+            let v = fresh_var env "__iskind" in
+            Printf.sprintf "  <%s> when call 'erlang':'%s'(%s) ->\n    'true'\n"
+              v test v
+          in
+          let kind_arms =
+            match tname with
+            | "Int64" -> [ guard_arm "is_integer" ]
+            | "Byte" -> [ tag_arm "emo_byte" 1 ]
+            | "Float64" -> [ guard_arm "is_float" ]
+            | "Bool" ->
+                [
+                  "  <'true'> when 'true' ->\n    'true'\n";
+                  "  <'false'> when 'true' ->\n    'true'\n";
+                ]
+            | "Char" -> [ tag_arm "emo_char" 1 ]
+            | "String" -> [ guard_arm "is_binary" ]
+            | "Bytes" -> [ tag_arm "emo_bytes" 1 ]
+            | "Pid" -> [ tag_arm "emo_pid" 2 ]
+            (* TcpConn, TcpListener, UdpSocket: the BEAM backend builds no
+               socket value, so no arm can match — the fallthrough answers
+               'false', the kind compare's own answer *)
+            | "Void" -> [ "  <'ok'> when 'true' ->\n    'true'\n" ]
+            | "Array" -> [ tag_arm "emo_array" 1 ]
+            | "Map" -> [ tag_arm "emo_map" 1 ]
+            | "Box" -> [ guard_arm "is_reference" ]
+            | "Atomic" -> [ tag_arm "emo_atomic" 1 ]
+            | "List" -> [ tag_arm "emo_list" 1 ]
+            | "ArrayBuilder" -> [ tag_arm "emo_builder" 1 ]
+            | _ -> []
+          in
+          if impls <> [] || builtin then (
+            put env "case ";
+            expr env self_;
+            put env " of\n";
+            List.iter
+              (fun cname ->
+                put env
+                  (Printf.sprintf "  <%s> when 'true' ->\n    'true'\n"
+                     (instance_pattern env.classes cname)))
+              impls;
+            List.iter (put env) kind_arms;
+            put env "  <_> when 'true' ->\n    'false'\nend")
+          else
+            raise
+              (Emo_ir.Lower_error ("beam: unknown type in `is`: " ^ tname)))
       | _ -> (
           (* dispatch: statically on a class-typed receiver, otherwise one
          arm per class defining the method (the runtime value is one of

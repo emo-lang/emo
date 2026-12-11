@@ -1174,9 +1174,13 @@ println(English.new().is(English))
 println(Color.red.is(Color))
 println(Silent.new().is(Greeter))
 println(Color.red.is(Greeter))|}));
-    tc "is() on primitives is a type error" (fun () ->
-        let diagnostic = program_err "println(1.is(Int64))" in
-        Alcotest.(check string) "code" "E3007" (code_of diagnostic));
+    tc "is() on primitives answers the value's own kind" (fun () ->
+        Alcotest.(check string) "the kind's own name" "true\n"
+          (run_program {|println(1.is(Int64))|});
+        Alcotest.(check string) "a gradual receiver, other kind" "false\n"
+          (run_program {|println(1.is(String))|});
+        Alcotest.(check string) "a string against Int64" "false\n"
+          (run_program {|println("x".is(Int64))|}));
     tc "the built-in R constructs and matches without a declaration" (fun () ->
         check_value "ok member" (Emo_eval.EnumMember ("R", "ok")) "R.ok";
         check_value "error member"

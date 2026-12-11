@@ -2875,6 +2875,32 @@ let out_of_scope ctx (head : string) : bool =
 let resolve_type_name ctx span ref_ =
   match resolve_type_ref ctx span ref_ with Some t -> t | None -> Unknown
 
+(* The type a built-in kind name denotes — the type a `v.is(String)`-style
+   target narrows a gradual receiver to. The name list itself lives in
+   Emo_support, shared with the runtime's kind test. *)
+let builtin_kind_type (name : string) : t option =
+  match name with
+  | "Int64" -> Some Int64
+  | "Byte" -> Some Byte
+  | "Float64" -> Some Float64
+  | "Bool" -> Some Bool
+  | "Char" -> Some Char
+  | "String" -> Some String
+  | "Bytes" -> Some Bytes
+  | "Pid" -> Some Pid
+  | "Ref" -> Some Ref
+  | "TcpConn" -> Some TcpConn
+  | "TcpListener" -> Some TcpListener
+  | "UdpSocket" -> Some UdpSocket
+  | "Void" -> Some Void
+  | "Array" -> Some (ArrayType Unknown)
+  | "Map" -> Some (MapType (Unknown, Unknown))
+  | "Box" -> Some (BoxType Unknown)
+  | "Atomic" -> Some (AtomicType Unknown)
+  | "List" -> Some (ListType Unknown)
+  | "ArrayBuilder" -> Some (BuilderType Unknown)
+  | _ -> None
+
 (* What a pattern covers of an enum scrutinee. *)
 type coverage = All | Members of string list
 
@@ -2917,6 +2943,15 @@ let is_type_param = function TypeParam _ -> true | _ -> false
 let provably_excluded ctx rt target =
   match (rt, target) with
   | Unknown, _ | _, Unknown -> false
+  (* A kind name matches its own kind: the same-builtin check is the true
+     one, never an exclusion. *)
+  | ( Int64, Int64 | Byte, Byte | Float64, Float64 | Bool, Bool | Char, Char
+    | String, String | Bytes, Bytes | Pid, Pid | Ref, Ref | TcpConn, TcpConn
+    | TcpListener, TcpListener | UdpSocket, UdpSocket | Void, Void
+    | ArrayType _, ArrayType _ | MapType _, MapType _ | ListType _, ListType _
+    | BuilderType _, BuilderType _ | BoxType _, BoxType _ | AtomicType _,
+      AtomicType _ ) ->
+      false
   | Int64, _ | Float64, _ | Bool, _ | Char, _ | String, _ -> true
   | ClassType (a, _), ClassType (b, _) -> not (String.equal a b)
   (* Whether an instance conforms to an interface is decided by its
@@ -4470,6 +4505,19 @@ and check_method_call ctx env span recv mname args : t =
                 got %s"
                (type_text ctx.current other)));
       MapType (kt, vt))
+    else if
+      (* `v.is(String)` — the built-in kind names are `is` targets in
+         their own right: the target names a runtime value kind, so it
+         checks as a type, never as a value expression. *)
+      match (mname, args) with
+      | "is",
+        [ { Ast.arg_name = None;
+            arg_value = { Ast.desc = Ast.Type_ident name; _ }; _ } ] ->
+          Emo_support.builtin_value_kind name
+      | _ -> false
+    then (
+      ignore (check_expr ctx env recv);
+      Bool)
     else
       let base = check_expr ctx env recv in
       let arg_values =
@@ -5314,11 +5362,18 @@ and narrowed_then_env ctx env cond =
            && type_ref_of_expr target <> None ->
         (* the target's own check ran with the condition's expression *)
         let tname = Option.get (type_ref_of_expr target) in
-        let target_type = resolve_type_name ctx target.Ast.span tname in
+        let target_type =
+          match resolve_type_name ctx target.Ast.span tname with
+          | Unknown -> (
+              match builtin_kind_type tname with Some t -> t | None -> Unknown)
+          | t -> t
+        in
         let rt = check_expr ctx env recv in
         (match rt with
-        | ClassType _ | InterfaceType _ | EnumType _ | Int64 | Float64 | Bool
-        | Char | String
+        | ClassType _ | InterfaceType _ | EnumType _ | Int64 | Byte | Float64
+        | Bool | Char | String | Bytes | Pid | Ref | TcpConn | TcpListener
+        | UdpSocket | Void | ArrayType _ | MapType _ | ListType _
+        | BuilderType _ | BoxType _ | AtomicType _
           when provably_excluded ctx rt target_type ->
             report ctx recv.Ast.span "E4011"
               (Printf.sprintf "`%s` can never narrow to %s"
@@ -5329,6 +5384,11 @@ and narrowed_then_env ctx env cond =
           match (rt, target_type) with
           | Unknown, (ClassType _ | InterfaceType _) -> Some target_type
           | InterfaceType _, ClassType _ -> Some target_type
+          | Unknown, ( Int64 | Byte | Float64 | Bool | Char | String | Bytes
+                     | Pid | Ref | TcpConn | TcpListener | UdpSocket | Void
+                     | ArrayType _ | MapType _ | ListType _ | BuilderType _
+                     | BoxType _ | AtomicType _ ) ->
+              Some target_type
           (* A value already of the target's class stays its own binding.
              The test says nothing new about the type arguments, so there is
              nothing to rebind — and a fresh entry one depth down would be

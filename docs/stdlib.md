@@ -80,7 +80,7 @@ The packages:
 | [`toml`](#the-toml-package) | TOML 1.1.0 decode and encode | all five |
 | [`xml`](#the-xml-package) | XML decode and encode | all five |
 | [`dom`](#the-dom-package) | HTML parse (strict or relaxed) and CSS-selector query | all five |
-| [`template`](#the-template-package) | text with holes rendered from a json context, strict at every step | all five |
+| [`template`](#the-template-package) | text with holes rendered from a Map context, strict at every step | all five |
 | [`base64`](#the-base64-package) | RFC 4648 base64 codec | all five |
 | [`crypto`](#the-crypto-package) | SHA-2/SHA-3, HMAC, HKDF/PBKDF2, ChaCha20-Poly1305, AES-GCM, Ed25519, X25519 | all five and `riscv64` |
 | [`hash`](#the-hash-package) | the lock's digest: SHA-256/224, the constant-time compare, the hex rendering | all five and `riscv64` |
@@ -718,20 +718,24 @@ Targets: all five. Reference: [`docs/stdlib/dom.md`](stdlib/dom.md)
 ## The `template` package
 
 A text template engine in pure Emo: text with holes rendered from a
-`json` context — Go `text/template`'s mechanism, Emo's own surface.
+`Map` context — Go `text/template`'s mechanism, Emo's own surface.
 Strict at every step: parsing refuses malformed actions with the byte
 position (the `dom.parse` direction), rendering refuses what has no
 text — a missing key, a wrong kind, an out-of-bounds index, a null
-hole, a container hole — never silent empty output. The context is the
-json tree, so `json.decode` renders directly and numbers render
-through the `float` package's exact-decimal text, byte-identical by
-construction.
+hole, a container hole — never silent empty output. The context is a
+map of plain values — `{ "user": { "name": "ada" } }` renders as
+written — and a `json.Json` value sits in it unchanged, so
+`json.decode` output rides along (`render_json` takes the decoded tree
+as the whole context). Numbers render through the `float` package's
+exact-decimal text, byte-identical by construction.
 
 ```emo
-template.render(text, ctx)          // (R, String) — one-shot
+template.render(text, ctx)          // (R, String) — one-shot; ctx is a Map
+template.render_json(text, ctx)     // (R, String) — a decoded json tree
 template.new()                      // an empty Set
 set.with(name, text)                // (R, Set) — parse a named template
 set.render(name, ctx)               // (R, String) — render one member
+set.render_json(name, ctx)          // (R, String) — render from a json tree
 ```
 
 Actions: `{{ user.name }}` holes with bare dotted paths

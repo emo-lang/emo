@@ -547,10 +547,7 @@ let method_call self name args =
   | _, "is" ->
       one_expected ();
       let target = List.hd args in
-      Emo_eval.Bool
-        (try Emo_eval.runtime_is Emo_support.Span.zero self target
-         with Emo_eval.Error _ ->
-           failwith "`is` checks instances and enum members, not this value")
+      Emo_eval.Bool (Emo_eval.runtime_is Emo_support.Span.zero self target)
   | Emo_eval.Array xs, "length" ->
       none_expected ();
       Emo_eval.Int64 (Int64.of_int (Array.length xs))

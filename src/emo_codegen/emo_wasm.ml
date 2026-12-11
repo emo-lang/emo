@@ -79,6 +79,29 @@ let t_bytes_from_mem = 20
 let t_write_bytes = 21
 let t_println_v = 22
 
+(* The struct type a built-in kind name answers on: `v.is(String)` and
+   friends test the receiver's own value struct, so a value read out of
+   a gradual map or array can be asked what it is. A name with no
+   representation here keeps the unknown-type refusal. *)
+let builtin_is_type (name : string) : int option =
+  match name with
+  | "Int64" -> Some t_vint
+  | "Float64" -> Some t_vfloat
+  | "Bool" -> Some t_vbool
+  | "Char" -> Some t_vchar
+  | "String" -> Some t_vstring
+  | "Byte" -> Some t_vbyte
+  | "Bytes" -> Some t_vbytes
+  | "Tuple" -> Some t_vtuple
+  | "Array" -> Some t_anyarray
+  | "Box" -> Some t_vbox
+  | "List" -> Some t_vlist
+  | "ArrayBuilder" -> Some t_vbuilder
+  | "Map" -> Some t_vmap
+  | "Atomic" -> Some t_vatomic
+  | "Pid" -> Some t_vpid
+  | _ -> None
+
 let runtime_types : W.typ list =
   [
     W.FuncT ([ W.I32; W.I32 ], []);
@@ -3573,43 +3596,55 @@ and builtin_method_call env self_ name args =
         | Emo_ir.Type_ref n -> n
         | _ -> failwith "wasm: `is` expects a type name"
       in
-      let classes =
-        match List.assoc_opt tname env.iface_classes with
-        | Some cs -> cs
-        | None -> (
-            (* a class `is` test: the name is the display name, the
-               struct type is keyed by the mangled cname *)
-            match
-              List.find_opt
-                (fun c -> String.equal c.Emo_ir.cdisplay tname)
-                env.classes
-            with
-            | Some c -> [ c.Emo_ir.cname ]
-            | None -> [])
-      in
-      let tests =
-        List.filter_map
-          (fun cname ->
-            List.assoc_opt cname env.class_type
-            |> Option.map (fun tidx -> W.Ref_test tidx))
-          classes
-      in
-      match tests with
-      | [] ->
-          raise (Emo_ir.Lower_error ("wasm: unknown type in `is`: " ^ tname))
-      | first :: rest ->
+      match builtin_is_type tname with
+      | Some tidx ->
+          (* A built-in kind name answers by the receiver's own struct:
+             the WasmGC ref test is the kind check, and every value —
+             gradual or typed — answers rather than traps. *)
           let scratch = fresh_local env "__is_recv" W.Anyref in
           expr env self_;
           e env (W.Local_set scratch);
           e env (W.Local_get scratch);
-          e env first;
-          List.iter
-            (fun t ->
+          e env (W.Ref_test tidx);
+          e env (W.Struct_new t_vbool)
+      | None -> (
+          let classes =
+            match List.assoc_opt tname env.iface_classes with
+            | Some cs -> cs
+            | None -> (
+                (* a class `is` test: the name is the display name, the
+                   struct type is keyed by the mangled cname *)
+                match
+                  List.find_opt
+                    (fun c -> String.equal c.Emo_ir.cdisplay tname)
+                    env.classes
+                with
+                | Some c -> [ c.Emo_ir.cname ]
+                | None -> [])
+          in
+          let tests =
+            List.filter_map
+              (fun cname ->
+                List.assoc_opt cname env.class_type
+                |> Option.map (fun tidx -> W.Ref_test tidx))
+              classes
+          in
+          match tests with
+          | [] ->
+              raise (Emo_ir.Lower_error ("wasm: unknown type in `is`: " ^ tname))
+          | first :: rest ->
+              let scratch = fresh_local env "__is_recv" W.Anyref in
+              expr env self_;
+              e env (W.Local_set scratch);
               e env (W.Local_get scratch);
-              e env t;
-              e env W.I32_or)
-            rest;
-          e env (W.Struct_new t_vbool))
+              e env first;
+              List.iter
+                (fun t ->
+                  e env (W.Local_get scratch);
+                  e env t;
+                  e env W.I32_or)
+                rest;
+              e env (W.Struct_new t_vbool)))
   | _ -> (
       let recv_class =
         (* The checker's ClassType carries the display name; the

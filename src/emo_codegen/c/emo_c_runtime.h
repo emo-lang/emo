@@ -283,6 +283,9 @@ bool emo_is_class(emo_value instance, const emo_vtable *vt);
 emo_value emo_field_by_name(emo_value instance, const char *name);
 bool emo_is_iface(emo_value instance, const emo_iface *ifc);
 int emo_is_instance(emo_value v);
+/* `x.is(Name)` over the builtin kind names: the value's own kind
+   answers, the same rule the interpreter's runtime_is rides. */
+bool emo_is_builtin(emo_value v, const char *name);
 
 /* Reclamation (CHECK.md, the T23.5 gate; step 49): reference counting
    over every dynamic cell — the T23.5 identity discipline (instances,

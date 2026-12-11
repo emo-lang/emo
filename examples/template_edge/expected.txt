@@ -40,4 +40,9 @@ unknown-name refused: template: no template named `ghost` in the set
 redefine refused: template: `page` is already defined
 cycle refused: template: include depth past 64: a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a -> b -> a at byte 0
 scalar-context refused: template: `x`: the context is not an object at byte 0
+list-value refused: template: `xs` is a List and cannot sit in a context — copy it into an array
+bytes-value refused: template: `raw` is Bytes and cannot sit in a context — decode it into a string
+nested-list refused: template: `u.n` is a List and cannot sit in a context — copy it into an array
+int-key refused: template: the context key `7` is not a String
+cycle refused: template: the context nests past 64 levels
 boundary ok: ada and kept and !

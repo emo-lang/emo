@@ -1550,22 +1550,44 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
             (Printf.sprintf "((int64_t)(%s))"
                (as_native env self_ Emo_check.Char))
       | "is", [ { Emo_ir.desc = Type_ref target; _ } ] -> (
-          (* a class target compares vtable identity; an interface target
-         matches the shape *)
-          match Hashtbl.find_opt env.classes target with
-          | Some c ->
-              Printf.sprintf "emo_is_class(%s, &vt_%s)" (as_dyn env self_)
-                c.Emo_ir.cname
-          | None -> (
-              match Hashtbl.find_opt env.ifaces target with
-              | Some _ ->
-                  Printf.sprintf "emo_is_iface(%s, &iface_%s)"
-                    (as_dyn env self_) (c_ident target)
-              | None ->
-                  refuse (Printf.sprintf "`is(%s)`" target)
-                  (* Native handles: TCP endpoints and listeners are fds; the methods
+          (* A builtin kind target answers by the receiver's own kind —
+             the same rule the interpreter's runtime_is rides. A socket
+             handle is an fd and Void a result type on this backend: no
+             dynamic word wears their kind, so their test folds to the
+             static answer — the receiver still evaluated exactly once. *)
+          let fold =
+            match self_.Emo_ir.ety with
+            | Emo_check.TcpConn -> Some "TcpConn"
+            | Emo_check.TcpListener -> Some "TcpListener"
+            | Emo_check.UdpSocket -> Some "UdpSocket"
+            | Emo_check.Void -> Some "Void"
+            | _ -> None
+          in
+          if Emo_support.builtin_value_kind target then
+            match fold with
+            | Some kind ->
+                Printf.sprintf "((void)(%s), %d)" (emit_expr env self_)
+                  (if String.equal kind target then 1 else 0)
+            | None ->
+                Printf.sprintf "emo_is_builtin(%s, %s)" (as_dyn env self_)
+                  (c_string target)
+          else
+            (* a class target compares vtable identity; an interface target
+               matches the shape *)
+            match Hashtbl.find_opt env.classes target with
+            | Some c ->
+                Printf.sprintf "emo_is_class(%s, &vt_%s)" (as_dyn env self_)
+                  c.Emo_ir.cname
+            | None -> (
+                match Hashtbl.find_opt env.ifaces target with
+                | Some _ ->
+                    Printf.sprintf "emo_is_iface(%s, &iface_%s)"
+                      (as_dyn env self_) (c_ident target)
+                | None ->
+                    refuse (Printf.sprintf "`is(%s)`" target)
+                    (* Native handles: TCP endpoints and listeners are fds; the methods
      translate 1:1 onto the runtime's calls. *)
-              ))
+                ))
       | _, _
         when match self_.Emo_ir.ety with
              | Emo_check.TcpConn | Emo_check.TcpListener | Emo_check.UdpSocket

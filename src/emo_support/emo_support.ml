@@ -448,3 +448,17 @@ module Printf_format = struct
         in
         own + consumed_slots rest
 end
+
+(* The built-in type names that name a runtime value kind: what `v.is(T)`
+   accepts beyond the declared classes, interfaces, and enums. The checker
+   reads them as `is` targets and the runtime answers them by kind — both
+   sides share this one list. *)
+let builtin_value_kind_names =
+  [
+    "Int64"; "Byte"; "Float64"; "Bool"; "Char"; "String"; "Bytes"; "Pid";
+    "Ref"; "TcpConn"; "TcpListener"; "UdpSocket"; "Void"; "Array"; "Map";
+    "Box"; "Atomic"; "List"; "ArrayBuilder";
+  ]
+
+let builtin_value_kind (name : string) : bool =
+  List.mem name builtin_value_kind_names

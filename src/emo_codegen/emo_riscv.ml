@@ -3116,6 +3116,59 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
     (name : string) (args : Emo_ir.expr list) : unit =
   (* `is` takes a type reference, not a value. *)
   match (name, args) with
+  | "is", [ { Emo_ir.desc = Type_ref target; _ } ]
+    when List.mem target
+           [
+             "Bool"; "Char"; "Byte"; "Int64"; "Float64"; "String"; "Array";
+             "Box"; "Atomic"; "Pid"; "Bytes"; "ArrayBuilder";
+           ] ->
+      (* A built-in kind name answers against the tagged word itself: bit
+         0 says immediate (bits 3:1 the kind — 0 Bool, 1 Char, 3 Byte),
+         a clear bit 0 says heap pointer (bits 4:1 the kind — 0 Int64, 1
+         Float64, 2 String, 4 Array, 5 Box, 8 Atomic, 9 Pid, 10 Bytes,
+         11 ArrayBuilder). The kinds this image has no representation
+         for keep the compile-time refusal below. *)
+      emit_expr env d self_;
+      let l_imm = fresh_label env "isimm" in
+      let l_yes = fresh_label env "isyes" in
+      let l_done = fresh_label env "isdone" in
+      let imm_kind = function
+        | "Bool" -> 0
+        | "Char" -> 1
+        | _ -> 3 (* Byte *)
+      in
+      let heap_kind = function
+        | "Int64" -> 0
+        | "Float64" -> 1
+        | "String" -> 2
+        | "Array" -> 4
+        | "Box" -> 5
+        | "Atomic" -> 8
+        | "Pid" -> 9
+        | "Bytes" -> 10
+        | _ -> 11 (* ArrayBuilder *)
+      in
+      put env "    andi t2, a0, 1\n";
+      put env "    bnez t2, %s\n" l_imm;
+      put env "    srli t3, a0, 1\n";
+      put env "    andi t3, t3, 15\n";
+      put env "    li t4, %d\n" (heap_kind target);
+      put env "    beq t3, t4, %s\n" l_yes;
+      put env "    li t3, 0\n";
+      put env "    j %s\n" l_done;
+      put env "%s:\n" l_imm;
+      put env "    srli t3, a0, 1\n";
+      put env "    andi t3, t3, 7\n";
+      put env "    li t4, %d\n" (imm_kind target);
+      put env "    beq t3, t4, %s\n" l_yes;
+      put env "    li t3, 0\n";
+      put env "    j %s\n" l_done;
+      put env "%s:\n" l_yes;
+      put env "    li t3, 1\n";
+      put env "%s:\n" l_done;
+      put env "    slli t0, t3, 4\n";
+      put env "    addi t0, t0, 1\n";
+      put env "    mv a0, t0\n"
   | "is", [ { Emo_ir.desc = Type_ref target; _ } ] -> (
       emit_expr env d self_;
       put env "    andi a0, a0, -32\n";

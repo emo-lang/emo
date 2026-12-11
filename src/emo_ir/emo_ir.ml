@@ -503,6 +503,10 @@ and lower_expr env (e : Ast.expr) : expr =
           | Some (S_class _) ->
               (* A class in value position — an `is()` target. *)
               expr (Type_ref (qualify_name path member))
+          | Some S_interface ->
+              (* An interface in value position — the shape test's
+                 target, the same word the bare name lowers to. *)
+              expr (Type_ref (qualify_name path member))
           | _ -> (
               match resolve_type_ref env (String.concat "." path) with
               | Some (_, q, S_enum) ->

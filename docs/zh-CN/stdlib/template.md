@@ -1,10 +1,10 @@
 # `template` 包
 
-纯 Emo 写的文本模板引擎：文本加洞，从 `json` 上下文渲染——形状是 Go
+纯 Emo 写的文本模板引擎：文本加洞，从 `Map` 上下文渲染——形状是 Go
 `text/template` 的机制、Emo 自己的表面，五个托管目标逐字节给出相同答
 案。服务端页面(`httpd`)、邮件、报表、生成的配置都从这里渲染。引擎里
 没有任何运行时 `eval`，checker 也看不见模板里的表达式——模板的表达
-式是 json 树上的数据路径，从来不是 Emo 代码。
+式是上下文上的数据路径，从来不是 Emo 代码。
 
 ## 使用包
 
@@ -24,12 +24,14 @@ deps {
 ## 接口
 
 ```emo
-def render(text String, ctx json.Json) (R, String)   // 一次成型:解析 + 渲染
-def new() Set                                        // 空集合
+def render(text String, ctx Map) (R, String)             // 一次成型:解析 + 渲染
+def render_json(text String, ctx json.Json) (R, String)  // 解码树作为上下文
+def new() Set                                            // 空集合
 
 // Set:
-def with(name String, text String) (R, Set)          // 把 text 解析成 name
-def render(name String, ctx json.Json) (R, String)   // 按名字渲染一个成员
+def with(name String, text String) (R, Set)              // 把 text 解析成 name
+def render(name String, ctx Map) (R, String)             // 按名字渲染一个成员
+def render_json(name String, ctx json.Json) (R, String)  // 从 json 树渲染
 ```
 
 `template.render(text, ctx)` 是渲一次的门：一次调用里解析并渲染。`Set`
@@ -40,30 +42,34 @@ def render(name String, ctx json.Json) (R, String)   // 按名字渲染一个成
 
 模板是带**动作**的文本。`{{ user.name }}` 从上下文渲染一个值;
 `{{ name | upper }}` 在它上面跑过滤器管道;`{{ if }}` / `{{ else if }}` /
-`{{ else }}` / `{{ end }}` 选择;`{{ for x in e }}` 遍历数组或对象;
+`{{ else }}` / `{{ end }}` 选择;`{{ for x in e }}` 遍历数组或映射;
 `{{ template "name" e? }}` 引用集合里的具名模板;`{{- ` 和 ` -}}` 修剪
 相邻空白;`{{! ... }}` 注释。
 
 ```emo
 const text = "Hello, {{ user.name | upper }} of {{ user.city }}!"
-const ctx = json.object(entries: [
-  ("user", json.object(entries: [
-    ("name", json.string("ada")),
-    ("city", json.string("上海"))
-  ]))
-])
+const ctx = {
+  "user": { "name": "ada", "city": "上海" }
+}
 case template.render(text, ctx) {
   (R.error, why) then { println("refused: " + why) }
   (R.ok, out)    then { println(out) }        // Hello, ADA of 上海!
 }
 ```
 
-## 上下文是 json 树
+## 上下文是 Map
 
-`ctx` 是 `json.Json`——`json` 包解码和编码的值树——所以
-`json.decode(text)` 可以直接渲染，程序自己的记录也用同一批构造器
-(`json.string`、`json.int64`、`json.object`、`json.array`……)进上下文。
-上下文根必须是对象：它的键就是模板点名的路径。
+`ctx` 是装着普通值的 `Map`——字符串、整数、浮点、布尔叶子，嵌套的映射
+和数组，数据长什么样就怎么写(`{ "user": { "name": "ada" } }`)。任何
+`json.Json` 值放进映射都原样保留，所以上下文的一部分可以来自
+`json.decode`;`render_json` 则直接把解码树本身当作整个上下文。上下文
+根就是映射自己：它的键就是模板点名的路径，按插入顺序。
+
+转换和其他一切一样严格。不是 `String` 的键会被拒绝(`the context key
+`7` is not a String`),没有 json 形状的值会带着键路径被拒绝
+(`` `xs` is a List and cannot sit in a context ``——`Bytes` 与其他没有
+文本的类型同理)，嵌套超过 64 层的映射会被拒绝，而不是追着一个环跑下
+去。
 
 值的分工——洞渲染什么、拒绝什么：
 
