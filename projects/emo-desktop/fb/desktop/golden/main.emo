@@ -441,7 +441,7 @@ def main() {
   // wallpaper's whole place under the heavy scrim, the wordmark
   // centered, the blind caret under it — no echo's bytes anywhere.
   const secret = hash.sha2.sha256("noctalia".to_bytes())
-  println("sha ${hash.hex_encode(secret)}")
+  println("sha ${hex.encode(secret)}")
   println("sha ${secret.length()}")
   println("cmp ${hash.constant_time_compare(secret, secret)}")
   println("cmp ${hash.constant_time_compare(secret,

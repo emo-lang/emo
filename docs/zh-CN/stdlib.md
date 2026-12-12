@@ -50,7 +50,7 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | [`base64`](#base64-包) | RFC 4648 base64 编解码 | 全部五个 |
 | [`hex`](#hex-包) | hex 编解码：字节到小写 hex 文本，再回来 | 全部五个与 `riscv64` |
 | [`crypto`](#crypto-包) | SHA-2/SHA-3、HMAC、HKDF/PBKDF2、ChaCha20-Poly1305、AES-GCM、Ed25519、X25519 | 全部五个与 `riscv64` |
-| [`hash`](#hash-包) | 锁的摘要：SHA-256/224、常数时间比较、hex 渲染 | 全部五个与 `riscv64` |
+| [`hash`](#hash-包) | 锁的摘要：SHA-256/224、常数时间比较 | 全部五个与 `riscv64` |
 | [`rand`](#rand-包) | 操作系统熵与确定性的 HMAC-DRBG 流 | `ocaml`、`c`、`typescript`、`beam`、`wasm` |
 | [`uuid`](#uuid-包) | RFC 9562 UUID:v4/v7/v3/v5，严格的文本与字节形式 | 全部五个 |
 | [`csv`](#csv-包) | RFC 4180 CSV 记录，UTF-8 | 全部五个 |
@@ -552,15 +552,16 @@ Bytes 进、Bytes 出;摘要唯一携带的文本形式——小写 hex 渲染�
 
 ## hash 包
 
-机器的摘要孪生：SHA-256 与 SHA-224——一次性或流式——常数时间比较，以及小写 hex 渲染，逐字携带自 [`crypto`](#crypto-包) 包的引擎(完整叙述见 [`docs/zh-CN/stdlib/hash.md`](stdlib/hash.md))：crypto 的错误面把 `riscv64` 目标整个拒掉，而机器的锁只需要摘要。同一组向量钉住两边;等编译器的 raise 缺口合拢，孪生折回。
+机器的摘要孪生：SHA-256 与 SHA-224——一次性或流式——以及常数时间比较，逐字携带自 [`crypto`](#crypto-包) 包的引擎(完整叙述见 [`docs/zh-CN/stdlib/hash.md`](stdlib/hash.md))：crypto 的错误面把 `riscv64` 目标整个拒掉，而机器的锁只需要摘要。同一组向量钉住两边;等编译器的 raise 缺口合拢，孪生折回。
 
 ```emo
 def constant_time_compare(a Bytes, b Bytes) Bool
-def hex_encode(data Bytes) String
 
 // hash.sha2:   sha256、sha224、sha512、sha384、sha512_224、sha512_256,
 //              以及流式的 Digest 与 Wide 类
 ```
+
+摘要阅读时所经的 hex 渲染在 [`hex`](#hex-包) 包里。
 
 目标：全部五个与 `riscv64`。参考：[`docs/zh-CN/stdlib/hash.md`](stdlib/hash.md)。
 

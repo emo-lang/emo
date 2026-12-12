@@ -1,6 +1,6 @@
 // The SHA-2 family (FIPS 180-4): SHA-256 and SHA-224 — one-shot or
-// streaming. Bytes in, Bytes out; the hex rendering is
-// hash.hex_encode. The machinery is internal.sha256's engine, one
+// streaming. Bytes in, Bytes out; the hex rendering is the hex
+// package's hex.encode. The machinery is internal.sha256's engine, one
 // compression function behind both widths.
 //
 // This package is the machine's twin of the crypto package's SHA-2:
