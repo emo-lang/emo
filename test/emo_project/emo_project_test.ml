@@ -5345,6 +5345,11 @@ let bootstrap_tests =
         bootstrap_example
           (Filename.concat (examples_dir ()) "base64_demo")
           "base64_demo" "main.emo");
+    tc "hex_demo compiles to a binary with the interpreter's output" (fun () ->
+        use_workspace_registry () |> ignore;
+        bootstrap_example
+          (Filename.concat (examples_dir ()) "hex_demo")
+          "hex_demo" "main.emo");
     tc "crypto_hash compiles to a binary with the interpreter's output"
       (fun () ->
         use_workspace_registry () |> ignore;
@@ -5619,6 +5624,7 @@ let ts_golden_tests =
       ("template_edge", "main.emo");
       ("sql_demo", "main.emo");
       ("base64_demo", "main.emo");
+      ("hex_demo", "main.emo");
       ("math_special", "main.emo");
       ("math_elefunt", "main.emo");
       ("slog_demo", "main.emo");

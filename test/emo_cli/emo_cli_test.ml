@@ -642,6 +642,7 @@ let wasm_goldens =
     "array_builder";
     "map";
     "base64_demo";
+    "hex_demo";
     "csv_demo";
     "json_demo";
     "yaml_demo";
@@ -741,6 +742,7 @@ let beam_goldens =
     "array_builder";
     "map";
     "base64_demo";
+    "hex_demo";
     "csv_demo";
     "json_demo";
     "yaml_demo";
@@ -932,6 +934,7 @@ let wasi_goldens =
     "bit_ops";
     "array_builder";
     "base64_demo";
+    "hex_demo";
     "csv_demo";
     "yaml_demo";
     "xml_demo";
@@ -1106,6 +1109,7 @@ let c_goldens =
     "os_demo";
     "os_fs_demo";
     "base64_demo";
+    "hex_demo";
     "fastmath_demo";
     (* fastmath_elefunt: the natives' battery — foreign calls cannot run
        under the interpreter, so this golden is c-only *)

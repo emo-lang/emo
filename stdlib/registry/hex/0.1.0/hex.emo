@@ -1,0 +1,75 @@
+// The hex codec: bytes in, two lowercase characters per byte out, and
+// back. Pure Emo over the shared runtimes, so every target answers
+// with the same bytes.
+//
+// The engine is crypto.hex_encode / hex_decode's, carried here whole —
+// the same decision the hash package made about crypto's SHA-2: the
+// form belongs to a program that speaks hex and pulls in neither the
+// ciphers nor a method call on a buffer it does not own. Encoding
+// always emits lowercase, two characters per byte, no prefix and no
+// separator — the same bytes `Bytes.to_hex()` renders. The decoder is
+// the strict inverse: an even number of characters, both cases of
+// every digit accepted, and anything else is a decode failure — the
+// value `(R.error, reason)`, with the offending byte offset in the
+// reason.
+
+// ---- encode ----
+
+// The lowercase hex rendering of bytes — two characters each. The
+// answer is text, so it answers String: ASCII rides every target
+// exactly.
+def encode(data Bytes) String {
+  const digits = "0123456789abcdef".to_bytes()
+  const out = Bytes.new(data.length() * 2)
+  var i = 0
+  while i < data.length() {
+    const b = data.get(i)
+    out.set(i * 2, digits.get((b >> 4) & 15))
+    out.set(i * 2 + 1, digits.get(b & 15))
+    i = i + 1
+  }
+  return out.to_string()
+}
+
+// ---- decode ----
+
+// The single fallible function: the digit's table below stays pure,
+// and decode — which knows the whole input — speaks for the first
+// character the text stops being hex at.
+def decode(text String) (R, Bytes) {
+  const src = text.to_bytes()
+  const n = src.length()
+  if n % 2 == 1 {
+    return (R.error, "hex: odd length " + n.to_string())
+  }
+  const out = Bytes.new(n / 2)
+  var i = 0
+  while i < n {
+    const hi = nibble(src.get(i))
+    if hi < 0 {
+      return (R.error, "hex: expects a hex digit at byte " + i.to_string())
+    }
+    const lo = nibble(src.get(i + 1))
+    if lo < 0 {
+      return (R.error, "hex: expects a hex digit at byte " + (i + 1).to_string())
+    }
+    out.set(i / 2, hi * 16 + lo)
+    i = i + 2
+  }
+  return (R.ok, out)
+}
+
+// The digit's value 0-15, both cases accepted; -1 for anything that
+// is not a hex digit at all.
+def nibble(b Int64) Int64 {
+  if b >= 48 && b <= 57 {
+    return b - 48
+  }
+  if b >= 97 && b <= 102 {
+    return b - 87
+  }
+  if b >= 65 && b <= 70 {
+    return b - 55
+  }
+  return 0 - 1
+}

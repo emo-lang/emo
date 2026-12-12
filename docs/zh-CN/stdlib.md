@@ -48,6 +48,7 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | [`dom`](#dom-包) | HTML 解析(严格或宽容)与 CSS 选择器查询 | 全部五个 |
 | [`template`](#template-包) | 文本加洞，从 Map 上下文渲染，步步从严 | 全部五个 |
 | [`base64`](#base64-包) | RFC 4648 base64 编解码 | 全部五个 |
+| [`hex`](#hex-包) | hex 编解码：字节到小写 hex 文本，再回来 | 全部五个 |
 | [`crypto`](#crypto-包) | SHA-2/SHA-3、HMAC、HKDF/PBKDF2、ChaCha20-Poly1305、AES-GCM、Ed25519、X25519 | 全部五个与 `riscv64` |
 | [`hash`](#hash-包) | 锁的摘要：SHA-256/224、常数时间比较、hex 渲染 | 全部五个与 `riscv64` |
 | [`rand`](#rand-包) | 操作系统熵与确定性的 HMAC-DRBG 流 | `ocaml`、`c`、`typescript`、`beam`、`wasm` |
@@ -509,6 +510,19 @@ def decode(text String) (R, String)
 `encode` 永远输出标准字母表加 `=` 填充。`decode` 只接受编码器产出的东西：仅标准字母表，填充只在最后一个量子，RFC 要求为零的填充位必须真的是零——`QR==` 是错误，不是 `QQ==` 的同义词。不容忍空白，不接受换行拆分;每次拒绝都以 `(R.error, reason)` 返回，带出错字节偏移。
 
 目标：全部五个。参考：[`docs/zh-CN/stdlib/base64.md`](stdlib/base64.md) · 示例：`examples/base64_demo`。
+
+## hex 包
+
+hex 编解码器：字节进，每字节两个小写字符出，再回来——纯 Emo 写在共享运行时之上，每个目标都给出相同的字节。
+
+```emo
+def encode(data Bytes) String
+def decode(text String) (R, Bytes)
+```
+
+`encode` 回答 `Bytes.to_hex()` 渲染的、`crypto.hex_encode` 回答的小写形式——这个包给这一形式一个自己的名字，也是这一对唯一齐备的地方:`to_hex` 只管渲染，`hex.decode` 负责读回。`decode` 是严格的逆：偶数个字符、数字的两种大小写都收，其余以 `(R.error, reason)` 返回，带首个出错字节偏移——不容忍空白，不接受 `0x` 前缀，不接受分隔符。
+
+目标：全部五个。参考：[`docs/zh-CN/stdlib/hex.md`](stdlib/hex.md) · 示例：`examples/hex_demo`。
 
 ## crypto 包
 

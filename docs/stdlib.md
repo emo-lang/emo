@@ -84,6 +84,7 @@ The packages:
 | [`dom`](#the-dom-package) | HTML parse (strict or relaxed) and CSS-selector query | all five |
 | [`template`](#the-template-package) | text with holes rendered from a Map context, strict at every step | all five |
 | [`base64`](#the-base64-package) | RFC 4648 base64 codec | all five |
+| [`hex`](#the-hex-package) | the hex codec: bytes to lowercase hex text and back | all five |
 | [`crypto`](#the-crypto-package) | SHA-2/SHA-3, HMAC, HKDF/PBKDF2, ChaCha20-Poly1305, AES-GCM, Ed25519, X25519 | all five and `riscv64` |
 | [`hash`](#the-hash-package) | the lock's digest: SHA-256/224, the constant-time compare, the hex rendering | all five and `riscv64` |
 | [`rand`](#the-rand-package) | OS entropy and a deterministic HMAC-DRBG stream | `ocaml`, `c`, `typescript`, `beam`, `wasm` |
@@ -819,6 +820,29 @@ line-wrap acceptance; every rejection comes back as
 Targets: all five. Reference:
 [`docs/stdlib/base64.md`](stdlib/base64.md) · Demo:
 `examples/base64_demo`.
+
+## The `hex` package
+
+The hex codec: bytes in, two lowercase characters per byte out, and
+back — pure Emo over the shared runtimes, so every target answers
+with the same bytes.
+
+```emo
+def encode(data Bytes) String
+def decode(text String) (R, Bytes)
+```
+
+`encode` answers the lowercase form `Bytes.to_hex()` renders and
+`crypto.hex_encode` answers — this package is that form's own name,
+and the only place the pair is complete: `to_hex` renders, `hex.decode`
+reads back. `decode` is the strict inverse: an even number of
+characters, both cases of every digit accepted, and anything else is
+`(R.error, reason)` with the first offending byte offset — no
+whitespace, no `0x` prefix, no separators.
+
+Targets: all five. Reference:
+[`docs/stdlib/hex.md`](stdlib/hex.md) · Demo:
+`examples/hex_demo`.
 
 ## The `crypto` package
 
