@@ -166,7 +166,7 @@ println("世".to_string())
 世
 ```
 
-`to_bytes` 把 UTF-8 字节交给一个 `Bytes` 缓冲区，可以就地编辑——`hex_encode` 吃的就是它，也是逐字节读一个字符串的方式。
+`to_bytes` 把 UTF-8 字节交给一个 `Bytes` 缓冲区，可以就地编辑——`hex.encode` 吃的就是它，也是逐字节读一个字符串的方式。
 
 ## 一个字符
 

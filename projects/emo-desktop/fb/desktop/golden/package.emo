@@ -4,10 +4,11 @@ package {
   targets = ["ocaml", "c", "typescript", "wasm", "beam"]
 
   deps {
+    "crypto" = "0.1.0"
     "emo/ui_fb" = "0.1.0"
     "emo/ui_fb_canvas" = "0.1.0"
     "emo/ui_fb_frame" = "0.1.0"
     "emo_desktop" = "0.1.0"
-    "hash" = "0.1.0"
+    "hex" = "0.1.0"
   }
 }

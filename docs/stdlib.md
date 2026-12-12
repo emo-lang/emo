@@ -84,8 +84,8 @@ The packages:
 | [`dom`](#the-dom-package) | HTML parse (strict or relaxed) and CSS-selector query | all five |
 | [`template`](#the-template-package) | text with holes rendered from a Map context, strict at every step | all five |
 | [`base64`](#the-base64-package) | RFC 4648 base64 codec | all five |
+| [`hex`](#the-hex-package) | the hex codec: bytes to lowercase hex text and back | all five and `riscv64` |
 | [`crypto`](#the-crypto-package) | SHA-2/SHA-3, HMAC, HKDF/PBKDF2, ChaCha20-Poly1305, AES-GCM, Ed25519, X25519 | all five and `riscv64` |
-| [`hash`](#the-hash-package) | the lock's digest: SHA-256/224, the constant-time compare, the hex rendering | all five and `riscv64` |
 | [`rand`](#the-rand-package) | OS entropy and a deterministic HMAC-DRBG stream | `ocaml`, `c`, `typescript`, `beam`, `wasm` |
 | [`uuid`](#the-uuid-package) | RFC 9562 UUIDs: v4/v7/v3/v5, the strict text and byte forms | all five |
 | [`csv`](#the-csv-package) | RFC 4180 CSV records, UTF-8 | all five |
@@ -820,6 +820,28 @@ Targets: all five. Reference:
 [`docs/stdlib/base64.md`](stdlib/base64.md) · Demo:
 `examples/base64_demo`.
 
+## The `hex` package
+
+The hex codec: bytes in, two lowercase characters per byte out, and
+back — the encoding rides the language's own `Bytes.to_hex()`, the
+decoding is pure Emo, and every target answers with the same bytes.
+
+```emo
+def encode(data Bytes) String
+def decode(text String) (R, Bytes)
+```
+
+`encode` is the language's own rendering under the package's name —
+one call to the `Bytes.to_hex()` builtin — and `decode` is the half
+the language does not carry. It is the strict inverse: an even number
+of characters, both cases of every digit accepted, and anything else
+is `(R.error, reason)` with the first offending byte offset — no
+whitespace, no `0x` prefix, no separators.
+
+Targets: all five and `riscv64`. Reference:
+[`docs/stdlib/hex.md`](stdlib/hex.md) · Demo:
+`examples/hex_demo`.
+
 ## The `crypto` package
 
 The primitives layer: hashes, MACs, key derivation, AEAD ciphers, a
@@ -831,8 +853,6 @@ A root module and eight submodules, called by their qualified names:
 
 ```emo
 def constant_time_compare(a Bytes, b Bytes) Bool
-def hex_encode(data Bytes) String
-def hex_decode(text String) (R, Bytes)
 
 // crypto.sha2:   sha256, sha224, sha512, sha384, sha512_224, sha512_256,
 //                and the streaming Digest and Wide classes
@@ -849,7 +869,9 @@ def hex_decode(text String) (R, Bytes)
 // crypto.legacy: sha1, md5
 ```
 
-Bytes in, Bytes out; text stays text at the hex codec only. The error
+Bytes in, Bytes out; the one text form a digest takes — the lowercase
+hex rendering — is the [`hex`](#the-hex-package) package's
+`hex.encode` and `hex.decode`. The error
 split is the library's: a wrong length or count raises, and a data
 reason is a value — a tag that does not verify is
 `(R.error, "crypto: authentication failed")` whatever the forgery, a
@@ -867,24 +889,6 @@ Targets: all five. Reference:
 `examples/crypto_sign`, `examples/crypto_ecdh`, and the c-only
 `examples/crypto_hash_million`, `examples/crypto_kdf`,
 `examples/crypto_sign_sweep`, `examples/crypto_ecdh_iterated`.
-
-## The `hash` package
-
-The machine's digest twin: SHA-256 and SHA-224 — one-shot or streaming —
-the constant-time comparison, and the lowercase hex rendering, carried
-word for word from the [`crypto`](#the-crypto-package) package's engine
-(the full account in [`docs/stdlib/hash.md`](stdlib/hash.md)): crypto's
-error surface refuses the `riscv64` target whole, and the machine's
-lock needs the digest alone. The same vectors pin both, and when the
-compiler's raise gap closes the twin folds back.
-
-```emo
-def constant_time_compare(a Bytes, b Bytes) Bool
-def hex_encode(data Bytes) String
-
-// hash.sha2:   sha256, sha224, sha512, sha384, sha512_224, sha512_256,
-//              and the streaming Digest and Wide classes
-```
 
 ## The `rand` package
 

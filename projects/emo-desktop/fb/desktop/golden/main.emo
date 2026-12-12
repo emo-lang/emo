@@ -1,8 +1,9 @@
+import "crypto"
 import "emo/ui_fb"
 import "emo/ui_fb_canvas"
 import "emo/ui_fb_frame"
 import "emo_desktop"
-import "hash"
+import "hex"
 
 // The dock's hosted twin (emo-desktop A10.2, A12.1): the strip painted
 // onto a canvas the dock buffer's own size (1920x40 — the metal's dock
@@ -440,12 +441,12 @@ def main() {
   // match, the differing bytes do not. The face on its own canvas: the
   // wallpaper's whole place under the heavy scrim, the wordmark
   // centered, the blind caret under it — no echo's bytes anywhere.
-  const secret = hash.sha2.sha256("noctalia".to_bytes())
-  println("sha ${hash.hex_encode(secret)}")
+  const secret = crypto.sha2.sha256("noctalia".to_bytes())
+  println("sha ${hex.encode(secret)}")
   println("sha ${secret.length()}")
-  println("cmp ${hash.constant_time_compare(secret, secret)}")
-  println("cmp ${hash.constant_time_compare(secret,
-    hash.sha2.sha256("noctaliA".to_bytes()))}")
+  println("cmp ${crypto.constant_time_compare(secret, secret)}")
+  println("cmp ${crypto.constant_time_compare(secret,
+    crypto.sha2.sha256("noctaliA".to_bytes()))}")
   const lock = ui_fb_canvas.canvas(480, 270)
   emo_desktop.paint_lock(lock, f)
   println("lock ${ui_fb_frame.digest(lock)}")

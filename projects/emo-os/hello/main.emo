@@ -3854,7 +3854,7 @@ def lock_fill_name() Void {
 }
 
 // `passwd <secret>`: the line's rest the secret's bytes, 1 to 64 of
-// them, the digest — 32 raw bytes, the hash package's own — the file's
+// them, the digest — 32 raw bytes, crypto's own — the file's
 // whole content. The secret itself goes nowhere: not the volume, not
 // the wire's file. An empty or oversized secret refused, the
 // strictness.
@@ -3864,7 +3864,7 @@ def desk_passwd_cmd(e Int64, n Int64) Void {
   if slen <= 0 || slen > 64 {
     lock_plain_line("passwd: a secret of 1 to 64 bytes", 33)
   } else {
-    const dg = hash.sha2.sha256(notify_str(shell.line_ptr() + s, slen).to_bytes())
+    const dg = crypto.sha2.sha256(notify_str(shell.line_ptr() + s, slen).to_bytes())
     lock_fill_name()
     var i = 0
     while i < 32 {
@@ -3959,12 +3959,14 @@ def desk_lock_cmd(f ui_fb.raster.Strike, mw Int64, mh Int64) Void {
 // The locked session's byte: the line grows blind (no echo, no dots —
 // not even the count is the screen's business), Enter the file's
 // check — a match lifts the face, a miss clears the line and stays.
-// There is no cancel: locked is locked.
+// There is no cancel: locked is locked. The compare rides the crypto
+// package's constant_time_compare — the same package the digest comes
+// from, and one this target declares.
 def lock_byte(f ui_fb.raster.Strike, b Int64) Void {
   if b == 10 {
-    const dg = hash.sha2.sha256(notify_str(buf + lock_line,
+    const dg = crypto.sha2.sha256(notify_str(buf + lock_line,
       peek64(buf + lock_len)).to_bytes())
-    if hash.constant_time_compare(dg,
+    if crypto.constant_time_compare(dg,
         notify_str(buf + lock_file, 32).to_bytes()) {
       notify_close(buf + lock_grant, buf + lock_base)
       // the display's repair (emo-desktop M28): the close releases the

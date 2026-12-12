@@ -45,7 +45,7 @@ English version: [`README.md`](README.md).
 | M25 — 通知 | `notify` 动词族与通知服务，壳天生就是中心——toast、历史、勿扰 | complete |
 | M26 — 时钟 | 开发板 RTC 成为 time 动词，头条时钟与日历面板按 UTC 读真实墙钟 | complete |
 | M27 — 工作空间 | 合成器自有的四张桌面：窗口的指派动词、壳的切换、头条 pager 每次绘制读打包状态 | complete |
-| M28 — launcher 与锁 | dock 第一格即搜索面之门——卷上的 `.elf` 包枚举、过滤、启动;锁在不透明面背后接管会话，帐户文件即 hash 包自己的摘要 | complete |
+| M28 — launcher 与锁 | dock 第一格即搜索面之门——卷上的 `.elf` 包枚举、过滤、启动;锁在不透明面背后接管会话，帐户文件即 crypto 自己的摘要 | complete |
 | M30 — 皮肤地基 | `win_format` 的 ARGB8888 与 walk 的逐像素 source-over(launcher 面板即第一块 ARGB 面)，以及形状词——`win_shape` 的逐面 radius 与 softness,toplevel 带缺省的 10 和 16，每个角色都穿圆角与影环 | complete |
 | M31 — 壁纸的艺术与图标 | 壁纸成为卷宗自己的 RLE 文件(`gen-wallpaper.py` 的渲染，boot 时解码)，取色为 chrome 供给强调色与材质，图标家族的笔画从 shapes 文件为 dock 瓦片、启动器行与通知行换装 | complete |
 | M32 — 动效层 | 缓动词表(`emo_motion.emo`——方衰、镜像、spring)落进桌面包，焦点的到来走扫入(窗条上四帧)，启动器面板弹跳落座，workspace 的 pager 强调块跨条滑向下一格(D13：硬切保留，chrome 动画);dock 悬停与 toast 滑入在金属上停靠，画师与钉行站立(found-not-fixed：走查的 digest 差一、越界座位的 toplevel 挂死 walk) | complete |

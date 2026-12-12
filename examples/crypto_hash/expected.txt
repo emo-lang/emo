@@ -48,10 +48,10 @@ size224: 28 block: 64
 hex empty: []
 hex empty decode: []
 hex mixed case: ba7816bf
-crypto: hex_decode odd length 3
-crypto: hex_decode expects a hex digit at byte 0
-crypto: hex_decode expects a hex digit at byte 3
-crypto: hex_decode expects a hex digit at byte 2
+hex: odd length 3
+hex: expects a hex digit at byte 0
+hex: expects a hex digit at byte 3
+hex: expects a hex digit at byte 2
 sha512 abcd: d8022f2060ad6efd297ab73dcc5355c9b214054b0d1776a136a669d26a7d3b14f73aa0d0ebff19ee333368f0164b6419a96da49e3e481753e7e96b716bdccb6f
 sha384 abcd: 1165b3406ff0b52a3d24721f785462ca2276c9f454a116c2b2ba20171a7905ea5a026682eb659c4d5f115c363aa3c79b
 sha512_224 abcd: 0c9f157ab030fb06e957c14e3938dc5908962e5dd7b66f04a36fc534

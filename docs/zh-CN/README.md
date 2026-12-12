@@ -169,7 +169,7 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
   - **格式与文本**——[`json`](stdlib/json.md)、[`yaml`](stdlib/yaml.md)、
     [`toml`](stdlib/toml.md)、[`xml`](stdlib/xml.md)、[`csv`](stdlib/csv.md)、
     [`template`](stdlib/template.md)、[`dom`](stdlib/dom.md)、
-    [`base64`](stdlib/base64.md)。
+    [`base64`](stdlib/base64.md)、[`hex`](stdlib/hex.md)。
   - **数值与图表**——[`float`](stdlib/float.md)、[`math`](stdlib/math.md)、
     [`fastmath`](stdlib/fastmath.md)、[`quad`](stdlib/quad.md)、
     [`plot`](stdlib/plot.md)。
@@ -181,7 +181,7 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
     [`wayland`](stdlib/wayland.md)、[`sync`](stdlib/sync.md)、
     [`time`](stdlib/time.md)、[`slog`](stdlib/slog.md)、
     [`syscall`](stdlib/syscall.md)(EmoOS 门的用户侧)。
-  - **运行时与数据**——[`crypto`](stdlib/crypto.md)、[`hash`](stdlib/hash.md)、
+  - **运行时与数据**——[`crypto`](stdlib/crypto.md)、
     [`rand`](stdlib/rand.md)、[`uuid`](stdlib/uuid.md)、
     [`sql`](stdlib/sql.md)、[`sqlite3`](stdlib/sqlite3.md)、
     [`postgres`](stdlib/postgres.md)、[`gc`](stdlib/gc.md)、

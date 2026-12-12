@@ -1,0 +1,68 @@
+// The hex codec: bytes in, two lowercase characters per byte out, and
+// back.
+//
+// The rendering is the language's own: `Bytes.to_hex()` is the builtin
+// every target carries, and `encode` is that form's package-qualified
+// name — one call through, so there is one implementation and one
+// answer, and a program that speaks hex pulls in neither the digest
+// engines nor a bare method call on a buffer it does not own.
+// `decode` is the half the language does not carry, and the reason
+// the package exists: the strict inverse, an even number of
+// characters, both cases of every digit accepted, and anything else —
+// odd length, a character outside the digits, a `0x` prefix, a
+// separator — is a decode failure, the value `(R.error, reason)`,
+// with the offending byte offset in the reason. The decoding is pure
+// Emo over the shared runtimes, so every target answers with the
+// same bytes.
+
+// ---- encode ----
+
+// The lowercase hex rendering of bytes — two characters each, no
+// prefix and no separator: the builtin's answer, under the package's
+// name.
+def encode(data Bytes) String {
+  return data.to_hex()
+}
+
+// ---- decode ----
+
+// The single fallible function: the digit's table below stays pure,
+// and decode — which knows the whole input — speaks for the first
+// character the text stops being hex at.
+def decode(text String) (R, Bytes) {
+  const src = text.to_bytes()
+  const n = src.length()
+  if n % 2 == 1 {
+    return (R.error, "hex: odd length " + n.to_string())
+  }
+  const out = Bytes.new(n / 2)
+  var i = 0
+  while i < n {
+    const hi = nibble(src.get(i))
+    if hi < 0 {
+      return (R.error, "hex: expects a hex digit at byte " + i.to_string())
+    }
+    const lo = nibble(src.get(i + 1))
+    if lo < 0 {
+      return (R.error, "hex: expects a hex digit at byte " + (i + 1).to_string())
+    }
+    out.set(i / 2, hi * 16 + lo)
+    i = i + 2
+  }
+  return (R.ok, out)
+}
+
+// The digit's value 0-15, both cases accepted; -1 for anything that
+// is not a hex digit at all.
+def nibble(b Int64) Int64 {
+  if b >= 48 && b <= 57 {
+    return b - 48
+  }
+  if b >= 97 && b <= 102 {
+    return b - 87
+  }
+  if b >= 65 && b <= 70 {
+    return b - 55
+  }
+  return 0 - 1
+}

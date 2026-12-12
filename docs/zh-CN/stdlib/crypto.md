@@ -12,7 +12,7 @@
 
 | 模块 | 内容 |
 |---|---|
-| `crypto` | 常量时间比较与 hex 编解码 |
+| `crypto` | 常量时间比较 |
 | `crypto.sha2` | SHA-256、SHA-224、SHA-512、SHA-384、SHA-512/224、SHA-512/256——流式与一次式 |
 | `crypto.sha3` | SHA3-224/256/384/512 与 SHAKE128/256 |
 | `crypto.hash` | `Hash` 接口与 SHA-2 家族上的 HMAC |
@@ -32,17 +32,21 @@ import "crypto"
 
 ```emo
 const digest = crypto.sha2.sha256("abc".to_bytes())
-println(crypto.hex_encode(digest))
+println(hex.encode(digest))
 ```
+
+渲染这一步由 [`hex`](hex.md) 包承担：`import "hex"` 与
+`"hex" = "0.1.0"` 钉在 crypto 旁边。
 
 ## Bytes 是载体
 
 密钥、nonce、摘要、tag、签名，以及算法读取的每一个输入，都以 `Bytes`
 进、以 `Bytes` 出。String 不能在每个 target 上承载裸字节——在
 `typescript` 上 String 是 UTF-8 文本，摘要里 0x80 及以上的字节会解码成
-U+FFFD——所以包不假装可以。文本只在一处保持为文本：`hex_encode` 以
-String 回答 ASCII 渲染，`hex_decode` 把它读回来。要哈希文本的调用方
-交出 `text.to_bytes()`，在每个 target 上都精确。
+U+FFFD——所以包不假装可以。文本只在一处保持为文本，而这一处就是
+[`hex`](hex.md) 包:`hex.encode` 以 String 回答 ASCII 渲染，
+`hex.decode` 把它读回来。要哈希文本的调用方交出 `text.to_bytes()`，
+在每个 target 上都精确。
 
 ## 错误二分
 
@@ -60,22 +64,18 @@ String 回答 ASCII 渲染，`hex_decode` 把它读回来。要哈希文本的�
 错的密钥——`open` 对它们一律回答 `(R.error, "crypto: authentication failed")`，
 `ed25519_verify` 对每一个坏签名回答 `false`，答案本身不透露是哪一步没过。
 
-## 根模块：比较与 hex
+## 根模块：比较
 
 ```emo
 def constant_time_compare(a Bytes, b Bytes) Bool
-def hex_encode(data Bytes) String
-def hex_decode(text String) (R, Bytes)
 ```
 
 `constant_time_compare` 回答两段字节是否相等，把每一对的 XOR 累进同
 一个字，于是比较的形状不取决于第一处差异在哪;长度也进同一个累加
 器，长度不等回答 false。比较 tag 和摘要走它，绝不用 `==`。
 
-`hex_encode` 每字节答两个小写字符;`hex_decode` 是它的严格逆——偶数个
-字符、每个数字大小写都收——其余都是值 `(R.error, "crypto: hex_decode odd length 3")`
-或 `(R.error, "crypto: hex_decode expects a hex digit at byte 4")`，偏移指向第一个
-出错的字节。
+曾经读摘要用的 hex 编解码移到了自己的包:[`hex.encode`](hex.md)
+负责渲染，[`hex.decode`](hex.md) 负责读回。
 
 ## `crypto.sha2`——SHA-2 家族
 
@@ -334,7 +334,8 @@ DES、RC4 与 DSA 不在包里，也不会进来。
 - `examples/crypto_hash`——SHA-2 家族(RFC 6234 全套、55 到 129 字节的
   填充边界、0x00–0xFF 横扫、流式与 reset 面板)、SHA-3 家族与跨 rate 两
   个长度的 SHAKE、HMAC(RFC 4231 含 131 字节密钥)、HKDF(RFC 5869)与
-  PBKDF2(RFC 7914 的一次与两次迭代)、legacy 一对、hex 编解码的边界——
+  PBKDF2(RFC 7914 的一次与两次迭代)、legacy 一对、hex 编解码的边界
+  (经 `hex` 包自己的解码器)——
   175 行与 Go 一致，在每个 target 上。
 - `examples/crypto_aead`——ChaCha20 的块与流、Poly1305、ChaCha20-Poly1305
   的盒子连同三种伪造与跨块、跨 pad 边界的九个尺寸，对照 RFC 自身向量与

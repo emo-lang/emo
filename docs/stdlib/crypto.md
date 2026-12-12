@@ -16,7 +16,7 @@ qualified names:
 
 | Module | What it holds |
 |---|---|
-| `crypto` | the constant-time comparison and the hex codec |
+| `crypto` | the constant-time comparison |
 | `crypto.sha2` | SHA-256, SHA-224, SHA-512, SHA-384, SHA-512/224, SHA-512/256 — streaming and one-shot |
 | `crypto.sha3` | SHA3-224/256/384/512 and SHAKE128/256 |
 | `crypto.hash` | the `Hash` interface and HMAC over the SHA-2 family |
@@ -38,8 +38,11 @@ in the manifest's `deps` block.
 
 ```emo
 const digest = crypto.sha2.sha256("abc".to_bytes())
-println(crypto.hex_encode(digest))
+println(hex.encode(digest))
 ```
+
+The rendering rides the [`hex`](hex.md) package: `import "hex"` and
+`"hex" = "0.1.0"` beside the crypto pin.
 
 ## Bytes are the carrier
 
@@ -48,9 +51,10 @@ algorithms read come in as `Bytes` and go out as `Bytes`. A String
 cannot carry raw bytes on every target — on `typescript` a String is
 UTF-8 text, and a digest byte at or past 0x80 would decode to U+FFFD —
 so the package does not pretend otherwise. Text stays text at exactly
-one place: `hex_encode` answers the ASCII rendering as a String and
-`hex_decode` reads one back. A caller hashing text hands over
-`text.to_bytes()`, which is exact on every target.
+one place, and that place is the [`hex`](hex.md) package:
+`hex.encode` answers the ASCII rendering as a String and `hex.decode`
+reads one back. A caller hashing text hands over `text.to_bytes()`,
+which is exact on every target.
 
 ## The error split
 
@@ -76,12 +80,10 @@ byte, a wrong AAD, a truncated box, a wrong key — `open` answers
 `ed25519_verify` answers `false` for every bad signature, so the
 answer itself does not say which check failed.
 
-## The root: comparison and hex
+## The root: comparison
 
 ```emo
 def constant_time_compare(a Bytes, b Bytes) Bool
-def hex_encode(data Bytes) String
-def hex_decode(text String) (R, Bytes)
 ```
 
 `constant_time_compare` answers whether the two byte strings are
@@ -90,12 +92,9 @@ comparison's shape does not depend on where the first difference sits;
 the lengths enter the same accumulator, and unequal lengths answer
 false. Compare tags and digests through it, never with `==`.
 
-`hex_encode` answers two lowercase characters per byte; `hex_decode`
-is its strict inverse — an even number of characters, both cases of
-every digit accepted — and anything else is the value
-`(R.error, "crypto: hex_decode odd length 3")` or
-`(R.error, "crypto: hex_decode expects a hex digit at byte 4")`, the
-offset naming the first offending byte.
+The hex codec the digests were read through moved to its own package:
+[`hex.encode`](hex.md) answers the rendering, `hex.decode` reads it
+back.
 
 ## `crypto.sha2` — the SHA-2 family
 
@@ -402,7 +401,8 @@ agreed:
   streaming and reset panels), the SHA-3 family and SHAKE at two
   lengths across the rate, HMAC (RFC 4231 with the 131-byte keys), HKDF
   (RFC 5869) and PBKDF2 (RFC 7914 at one and two iterations), the
-  legacy pair, and the hex codec's edges — 175 Go-agreed lines, on
+  legacy pair, and the hex codec's edges (through the `hex` package's
+  own decoder) — 175 Go-agreed lines, on
   every target.
 - `examples/crypto_aead` — ChaCha20's block and stream, Poly1305,
   ChaCha20-Poly1305's box with the three forgeries and nine sizes

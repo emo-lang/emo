@@ -1,0 +1,50 @@
+import "hex"
+
+// Bytes in, two lowercase characters per byte out — the RFC 4648
+// section 10 strings hexed, every length riding through.
+println(hex.encode("".to_bytes()))
+println(hex.encode("f".to_bytes()))
+println(hex.encode("fo".to_bytes()))
+println(hex.encode("foo".to_bytes()))
+println(hex.encode("foob".to_bytes()))
+println(hex.encode("fooba".to_bytes()))
+println(hex.encode("foobar".to_bytes()))
+
+// The payload need not be text: a little-endian word's four bytes.
+const word = Bytes.new(4)
+word.set_u32_le(0, 305419896)
+println(hex.encode(word))
+
+// decode reads the bytes back, both cases of every digit accepted.
+case hex.decode("666f6f") {
+  (R.error, why) then { println("decode failed: ${why}") }
+  (R.ok, bytes)  then { println(bytes.to_string()) }
+}
+case hex.decode("DEADBEEF") {
+  (R.error, why) then { println("decode failed: ${why}") }
+  (R.ok, bytes)  then { println(bytes.to_hex()) }
+}
+
+// The round trip: encode, decode back, the same bytes — multi-byte
+// UTF-8 untouched.
+const payload = "emo — plain text,中文 mixed".to_bytes()
+println(hex.encode(payload))
+case hex.decode(hex.encode(payload)) {
+  (R.error, why) then { println("decode failed: ${why}") }
+  (R.ok, bytes)  then { println(bytes == payload) }
+}
+
+// The decoder's rejections are values too: an odd length, a character
+// outside the digits — the first offending byte named.
+case hex.decode("abc") {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("unexpected ok") }
+}
+case hex.decode("zz") {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("unexpected ok") }
+}
+case hex.decode("660g") {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("unexpected ok") }
+}

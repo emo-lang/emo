@@ -29,7 +29,7 @@ STAGE=$(cd "$(dirname "$0")/../../.." && pwd)/scripts/stage-registry.sh
 
 UI=$(cd ../../emo-ui && pwd)
 SYSCALL_SRC="$PWD/../../../stdlib/registry/syscall/0.1.0"
-HASH_SRC="$PWD/../../../stdlib/registry/hash/0.1.0"
+CRYPTO_SRC="$PWD/../../../stdlib/registry/crypto/0.1.0"
 ROOT_SHELL="$PWD/../../../projects/emo-os/shell"
 # The wasm artifacts run under the canonical host the compiler carries
 # as generated data (step 56's seventeen imports — the hand-rolled
@@ -94,8 +94,7 @@ sum=$(cat "$UI/package.emo" "$UI/ui.emo" "$UI/scene.emo" "$UI/debug.emo" package
   apps/terminal/package.emo apps/terminal/main.emo \
   "$ROOT_SHELL/package.emo" "$ROOT_SHELL/shell.emo" \
   "$SYSCALL_SRC/package.emo" "$SYSCALL_SRC/syscall.emo" \
-  "$HASH_SRC/package.emo" "$HASH_SRC/hash.emo" "$HASH_SRC/sha2.emo" \
-  "$HASH_SRC"/internal/*.emo \
+  "$CRYPTO_SRC"/package.emo "$CRYPTO_SRC"/*.emo "$CRYPTO_SRC"/internal/*.emo \
   "$UI/corpus/package.emo" "$UI/corpus/main.emo" | cksum | awk '{print $1}')
 REG=$PWD/.emo-build/registry-$sum
 "$STAGE" "$REG"

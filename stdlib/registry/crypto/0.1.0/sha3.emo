@@ -4,7 +4,7 @@
 // the Hash interface in a later task if a consumer needs it
 // (provisional). The sponge and permutation are internal.keccak's,
 // derived from the compact reference rather than tables. Bytes in,
-// Bytes out; render with crypto.hex_encode.
+// Bytes out; render with the hex package's hex.encode.
 
 // The SHA3-224 digest of data, twenty-eight bytes.
 def sha3_224(data Bytes) Bytes {

@@ -48,8 +48,8 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | [`dom`](#dom-包) | HTML 解析(严格或宽容)与 CSS 选择器查询 | 全部五个 |
 | [`template`](#template-包) | 文本加洞，从 Map 上下文渲染，步步从严 | 全部五个 |
 | [`base64`](#base64-包) | RFC 4648 base64 编解码 | 全部五个 |
+| [`hex`](#hex-包) | hex 编解码：字节到小写 hex 文本，再回来 | 全部五个与 `riscv64` |
 | [`crypto`](#crypto-包) | SHA-2/SHA-3、HMAC、HKDF/PBKDF2、ChaCha20-Poly1305、AES-GCM、Ed25519、X25519 | 全部五个与 `riscv64` |
-| [`hash`](#hash-包) | 锁的摘要：SHA-256/224、常数时间比较、hex 渲染 | 全部五个与 `riscv64` |
 | [`rand`](#rand-包) | 操作系统熵与确定性的 HMAC-DRBG 流 | `ocaml`、`c`、`typescript`、`beam`、`wasm` |
 | [`uuid`](#uuid-包) | RFC 9562 UUID:v4/v7/v3/v5，严格的文本与字节形式 | 全部五个 |
 | [`csv`](#csv-包) | RFC 4180 CSV 记录，UTF-8 | 全部五个 |
@@ -510,14 +510,25 @@ def decode(text String) (R, String)
 
 目标：全部五个。参考：[`docs/zh-CN/stdlib/base64.md`](stdlib/base64.md) · 示例：`examples/base64_demo`。
 
+## hex 包
+
+hex 编解码器：字节进，每字节两个小写字符出，再回来——编码骑语言自己的 `Bytes.to_hex()`，解码是纯 Emo，每个目标都给出相同的字节。
+
+```emo
+def encode(data Bytes) String
+def decode(text String) (R, Bytes)
+```
+
+`encode` 是语言自己的渲染、冠以包的名字——对 `Bytes.to_hex()` 内建的一次调用;`decode` 是语言没有携带的另一半。它是严格的逆：偶数个字符、数字的两种大小写都收，其余以 `(R.error, reason)` 返回，带首个出错字节偏移——不容忍空白，不接受 `0x` 前缀，不接受分隔符。
+
+目标：全部五个与 `riscv64`。参考：[`docs/zh-CN/stdlib/hex.md`](stdlib/hex.md) · 示例:`examples/hex_demo`。
+
 ## crypto 包
 
 原语层：哈希、MAC、密钥派生、AEAD 密码、一个签名方案、一个密钥协商——纯 Emo 写在 `Int64` 与 `Bytes` 之上，每个目标都给出相同的字节，每个 golden 都是对 RFC 与 NIST 向量、以及(凡 Go 标准库带有该原语之处)对 Go 自家答案的一次 diff。一个根模块加八个子模块，按限定名调用：
 
 ```emo
 def constant_time_compare(a Bytes, b Bytes) Bool
-def hex_encode(data Bytes) String
-def hex_decode(text String) (R, Bytes)
 
 // crypto.sha2:   sha256、sha224、sha512、sha384、sha512_224、sha512_256,
 //                以及流式的 Digest 与 Wide 类
@@ -534,23 +545,9 @@ def hex_decode(text String) (R, Bytes)
 // crypto.legacy: sha1、md5
 ```
 
-Bytes 进、Bytes 出;文本只在 hex 编解码处保持为文本。错误二分是标准库的那条：长度或计数不对 raise，数据原因是值——验不过的 tag 无论何种伪造都是 `(R.error, "crypto: authentication failed")`，坏签名是 `false`，全零的共享密钥是 `(R.error, "crypto: x25519 low-order point")`。常量时间是源码级纪律——没有取决于秘密的分支或下标，AES 的 S-box 查表是写明的例外——参考文档逐 target 说明这条纪律变成了什么，而在任何一个 target 上它都不是保证。SHA-1 与 MD5 收在 `crypto.legacy` 之后，对一切安全用途都是坏的，只为既有数据而存在。
+Bytes 进、Bytes 出;摘要唯一携带的文本形式——小写 hex 渲染——是 [`hex`](#hex-包) 包的 `hex.encode` 与 `hex.decode`。错误二分是标准库的那条：长度或计数不对 raise，数据原因是值——验不过的 tag 无论何种伪造都是 `(R.error, "crypto: authentication failed")`，坏签名是 `false`，全零的共享密钥是 `(R.error, "crypto: x25519 low-order point")`。常量时间是源码级纪律——没有取决于秘密的分支或下标，AES 的 S-box 查表是写明的例外——参考文档逐 target 说明这条纪律变成了什么，而在任何一个 target 上它都不是保证。SHA-1 与 MD5 收在 `crypto.legacy` 之后，对一切安全用途都是坏的，只为既有数据而存在。
 
 目标：全部五个。参考：[`docs/zh-CN/stdlib/crypto.md`](stdlib/crypto.md) · 示例：`examples/crypto_hash`、`examples/crypto_aead`、`examples/crypto_sign`、`examples/crypto_ecdh`，以及仅 c 的 `examples/crypto_hash_million`、`examples/crypto_kdf`、`examples/crypto_sign_sweep`、`examples/crypto_ecdh_iterated`。
-
-## hash 包
-
-机器的摘要孪生：SHA-256 与 SHA-224——一次性或流式——常数时间比较，以及小写 hex 渲染，逐字携带自 [`crypto`](#crypto-包) 包的引擎(完整叙述见 [`docs/zh-CN/stdlib/hash.md`](stdlib/hash.md))：crypto 的错误面把 `riscv64` 目标整个拒掉，而机器的锁只需要摘要。同一组向量钉住两边;等编译器的 raise 缺口合拢，孪生折回。
-
-```emo
-def constant_time_compare(a Bytes, b Bytes) Bool
-def hex_encode(data Bytes) String
-
-// hash.sha2:   sha256、sha224、sha512、sha384、sha512_224、sha512_256,
-//              以及流式的 Digest 与 Wide 类
-```
-
-目标：全部五个与 `riscv64`。参考：[`docs/zh-CN/stdlib/hash.md`](stdlib/hash.md)。
 
 ## rand 包
 

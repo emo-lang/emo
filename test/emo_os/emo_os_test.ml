@@ -305,15 +305,35 @@ let smoke_tests =
             ( "../../stdlib/registry/syscall/0.1.0",
               "syscall/0.1.0",
               [ "package.emo"; "syscall.emo" ] );
-            ( "../../stdlib/registry/hash/0.1.0",
-              "hash/0.1.0",
+            ( "../../stdlib/registry/crypto/0.1.0",
+              "crypto/0.1.0",
               [
                 "package.emo";
+                "crypto.emo";
                 "hash.emo";
                 "sha2.emo";
+                "sha3.emo";
+                "cipher.emo";
+                "ecdh.emo";
+                "kdf.emo";
+                "legacy.emo";
+                "sign.emo";
+                "internal/aead.emo";
+                "internal/aes.emo";
+                "internal/chacha.emo";
+                "internal/ed25519.emo";
+                "internal/fe25519.emo";
+                "internal/hmac.emo";
+                "internal/kdf.emo";
+                "internal/keccak.emo";
+                "internal/md5.emo";
+                "internal/modes.emo";
+                "internal/poly1305.emo";
+                "internal/sha1.emo";
                 "internal/sha256.emo";
-                "internal/word.emo";
                 "internal/sha512.emo";
+                "internal/word.emo";
+                "internal/x25519.emo";
               ] );
             ( "../../projects/emo-ui",
               "emo/ui/0.1.0",

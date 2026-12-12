@@ -1,0 +1,9 @@
+package {
+  name = "emo/hex_demo"
+  version = "0.1.0"
+  targets = ["ocaml", "c", "typescript", "wasm", "beam"]
+
+  deps {
+    "hex" = "0.1.0"
+  }
+}
