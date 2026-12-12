@@ -1,6 +1,0 @@
-// The hash package's root module holds no surface: the package is the
-// SHA-2 module — hash.sha2 — and nothing else. The constant-time
-// compare that rode here moved to the time package
-// (time.constant_compare), and the lowercase hex rendering a digest is
-// read through lives in the hex package: hex.encode renders it,
-// hex.decode reads it back.

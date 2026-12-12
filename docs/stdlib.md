@@ -86,7 +86,6 @@ The packages:
 | [`base64`](#the-base64-package) | RFC 4648 base64 codec | all five |
 | [`hex`](#the-hex-package) | the hex codec: bytes to lowercase hex text and back | all five and `riscv64` |
 | [`crypto`](#the-crypto-package) | SHA-2/SHA-3, HMAC, HKDF/PBKDF2, ChaCha20-Poly1305, AES-GCM, Ed25519, X25519 | all five and `riscv64` |
-| [`hash`](#the-hash-package) | the lock's digest: SHA-256/224 | all five and `riscv64` |
 | [`rand`](#the-rand-package) | OS entropy and a deterministic HMAC-DRBG stream | `ocaml`, `c`, `typescript`, `beam`, `wasm` |
 | [`uuid`](#the-uuid-package) | RFC 9562 UUIDs: v4/v7/v3/v5, the strict text and byte forms | all five |
 | [`csv`](#the-csv-package) | RFC 4180 CSV records, UTF-8 | all five |
@@ -97,7 +96,7 @@ The packages:
 | [`plot`](#the-plot-package) | declarative 2D charts rendered to SVG | all five |
 | [`slog`](#the-slog-package) | structured logging, logfmt or JSON | all five |
 | [`sync`](#the-sync-package) | a wait group: let a process wait for N units of work | all five |
-| [`time`](#the-time-package) | the wall clock, the monotonic clock, the calendar, the timing family, and the constant-time compare | `ocaml`, `c`, `typescript`, `wasm` (clock half), `beam` |
+| [`time`](#the-time-package) | the wall clock, the monotonic clock, the calendar, and the timing family | `ocaml`, `c`, `typescript`, `wasm` (clock half), `beam` |
 | [`sql`](#the-sql-package) | SQL text to an abstract syntax tree | all five |
 | [`sqlite3`](#the-sqlite3-package) | SQLite: prepared statements, stepped rows | `c` |
 | [`postgres`](#the-postgres-package) | PostgreSQL client over libpq: `$1` params, value errors | `c` |
@@ -891,26 +890,6 @@ Targets: all five. Reference:
 `examples/crypto_hash_million`, `examples/crypto_kdf`,
 `examples/crypto_sign_sweep`, `examples/crypto_ecdh_iterated`.
 
-## The `hash` package
-
-The machine's digest twin: SHA-256 and SHA-224 — one-shot or streaming —
-carried word for word from the [`crypto`](#the-crypto-package) package's
-engine
-(the full account in [`docs/stdlib/hash.md`](stdlib/hash.md)): crypto's
-error surface refuses the `riscv64` target whole, and the machine's
-lock needs the digest alone. The same vectors pin both, and when the
-compiler's raise gap closes the twin folds back.
-
-```emo
-// hash.sha2:   sha256, sha224, sha512, sha384, sha512_224, sha512_256,
-//              and the streaming Digest and Wide classes
-```
-
-The hex rendering a digest is read through is the
-[`hex`](#the-hex-package) package's, and the constant-time compare a
-tag's verdict rides is [`time`](#the-time-package)'s
-`time.constant_compare`.
-
 ## The `rand` package
 
 Entropy, a uniform integer under a bound, and a reproducible stream:
@@ -1297,10 +1276,7 @@ wherever a golden can pin them. The timing family speaks seconds, like
 `net`'s timeouts: `time.sleep(0.25)` parks the process;
 `time.after(0.5) -> { ... }` runs the block once, its own process; and
 `time.tick(3) -> { ... }` is the calling process's heartbeat — every
-three seconds, forever, the block's own `halt()` the stop. Beside the
-clocks rides `time.constant_compare` — the byte equality whose shape
-does not depend on where the first difference sits, the tag verdict's
-instrument.
+three seconds, forever, the block's own `halt()` the stop.
 
 ```emo
 import "time"

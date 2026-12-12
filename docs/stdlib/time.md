@@ -6,9 +6,6 @@ Emo over those readings. A moment is a `Time` — an immutable value
 whose calendar fields are computed in pure Emo — differences are
 plain `Int64` milliseconds, and the timing family (`sleep`, `after`,
 `tick`) parks processes the way the schedulers park everything else.
-Beside the clocks rides the constant-time compare —
-`time.constant_compare`, the byte equality whose shape does not
-depend on where the first difference sits.
 The parts a golden can pin are byte-identical on every target the
 package declares.
 
@@ -244,21 +241,6 @@ receive {
 
 A block inside a `tick` runs in the ticking process — `halt()` there
 ends the ticking process, and the program goes on without it.
-
-## The constant-time compare
-
-```emo
-def constant_compare(a Bytes, b Bytes) Bool
-```
-
-Whether two byte strings are equal, accumulated the way a secret's
-comparison runs: the XOR of every byte pair rides one accumulator, so
-the comparison's shape does not depend on where the first difference
-sits, and the lengths enter the same accumulator — unequal lengths
-answer false. Compare tags and digests through it, never `==`. The
-compare was the [`hash`](hash.md) package's `constant_time_compare`;
-it answers the same bytes here, under the name the shape always
-stated.
 
 **The floors a caller should know.** The interval truncates to whole
 milliseconds: `time.sleep(0.0009)` is a one-millisecond sleep. Each

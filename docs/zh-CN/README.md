@@ -181,7 +181,7 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
     [`wayland`](stdlib/wayland.md)、[`sync`](stdlib/sync.md)、
     [`time`](stdlib/time.md)、[`slog`](stdlib/slog.md)、
     [`syscall`](stdlib/syscall.md)(EmoOS 门的用户侧)。
-  - **运行时与数据**——[`crypto`](stdlib/crypto.md)、[`hash`](stdlib/hash.md)、
+  - **运行时与数据**——[`crypto`](stdlib/crypto.md)、
     [`rand`](stdlib/rand.md)、[`uuid`](stdlib/uuid.md)、
     [`sql`](stdlib/sql.md)、[`sqlite3`](stdlib/sqlite3.md)、
     [`postgres`](stdlib/postgres.md)、[`gc`](stdlib/gc.md)、

@@ -50,7 +50,6 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | [`base64`](#base64-包) | RFC 4648 base64 编解码 | 全部五个 |
 | [`hex`](#hex-包) | hex 编解码：字节到小写 hex 文本，再回来 | 全部五个与 `riscv64` |
 | [`crypto`](#crypto-包) | SHA-2/SHA-3、HMAC、HKDF/PBKDF2、ChaCha20-Poly1305、AES-GCM、Ed25519、X25519 | 全部五个与 `riscv64` |
-| [`hash`](#hash-包) | 锁的摘要：SHA-256/224 | 全部五个与 `riscv64` |
 | [`rand`](#rand-包) | 操作系统熵与确定性的 HMAC-DRBG 流 | `ocaml`、`c`、`typescript`、`beam`、`wasm` |
 | [`uuid`](#uuid-包) | RFC 9562 UUID:v4/v7/v3/v5，严格的文本与字节形式 | 全部五个 |
 | [`csv`](#csv-包) | RFC 4180 CSV 记录，UTF-8 | 全部五个 |
@@ -61,7 +60,7 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | [`plot`](#plot-包) | 声明式二维图表，渲染为 SVG | 全部五个 |
 | [`slog`](#slog-包) | 结构化日志，logfmt 或 JSON | 全部五个 |
 | [`sync`](#sync-包) | 等待组：让一个进程等待 N 份工作完成 | 全部五个 |
-| [`time`](#time-包) | 墙钟、单调时钟、日历、定时家族与常数时间比较 | `ocaml`、`c`、`typescript`、`wasm`（时钟半）、`beam` |
+| [`time`](#time-包) | 墙钟、单调时钟、日历与定时家族 | `ocaml`、`c`、`typescript`、`wasm`（时钟半）、`beam` |
 | [`sql`](#sql-包) | SQL 文本解析为抽象语法树 | 全部五个 |
 | [`sqlite3`](#sqlite3-包) | SQLite：预备语句、逐行步进 | `c` |
 | [`postgres`](#postgres-包) | 基于 libpq 的 PostgreSQL 客户端：`$1` 参数、错误是值 | `c` |
@@ -550,19 +549,6 @@ Bytes 进、Bytes 出;摘要唯一携带的文本形式——小写 hex 渲染�
 
 目标：全部五个。参考：[`docs/zh-CN/stdlib/crypto.md`](stdlib/crypto.md) · 示例：`examples/crypto_hash`、`examples/crypto_aead`、`examples/crypto_sign`、`examples/crypto_ecdh`，以及仅 c 的 `examples/crypto_hash_million`、`examples/crypto_kdf`、`examples/crypto_sign_sweep`、`examples/crypto_ecdh_iterated`。
 
-## hash 包
-
-机器的摘要孪生：SHA-256 与 SHA-224——一次性或流式——逐字携带自 [`crypto`](#crypto-包) 包的引擎(完整叙述见 [`docs/zh-CN/stdlib/hash.md`](stdlib/hash.md))：crypto 的错误面把 `riscv64` 目标整个拒掉，而机器的锁只需要摘要。同一组向量钉住两边;等编译器的 raise 缺口合拢，孪生折回。
-
-```emo
-// hash.sha2:   sha256、sha224、sha512、sha384、sha512_224、sha512_256,
-//              以及流式的 Digest 与 Wide 类
-```
-
-摘要阅读时所经的 hex 渲染在 [`hex`](#hex-包) 包里，tag 判词所骑的常数时间比较是 [`time`](#time-包) 的 `time.constant_compare`。
-
-目标：全部五个与 `riscv64`。参考：[`docs/zh-CN/stdlib/hash.md`](stdlib/hash.md)。
-
 ## rand 包
 
 熵、一个带上界的均匀整数，以及一条可复现的流：给密钥与 seed 用的操作系统随机字节，同一来源上 Go 形状的 `rand.Intn` 语义，和一次式形状的 SP 800-90A HMAC-DRBG(SHA-256)，给一切必须每次回答相同字节的东西。
@@ -818,8 +804,7 @@ wg.stop()
 定时家族说秒，和 `net` 的超时一样：`time.sleep(0.25)` 泊车进程;
 `time.after(0.5) -> { ... }` 把块跑一次、自己的进程;`time.tick(3)
 -> { ... }` 是调用进程的心跳——每三秒、永远，块自己的 `halt()` 是停
-止。时钟旁边骑着 `time.constant_compare`——形状不取决于第一处差异
-在哪的字节相等，tag 判词的仪器。
+止。
 
 ```emo
 import "time"

@@ -1,7 +1,0 @@
-package {
-  name = "hash"
-  version = "0.1.0"
-  targets = ["ocaml", "c", "typescript", "wasm", "beam", "riscv64"]
-
-  deps {}
-}
