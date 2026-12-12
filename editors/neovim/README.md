@@ -132,7 +132,7 @@ motions, `*`, and completion.
 | --- | --- |
 | `:EmoRestart` | Restart the language server |
 | `:EmoCheck [file]` | Run `emo check` on the file, defaulting to the buffer's |
-| `:EmoBuild [file]` | Run `emo build` |
+| `:EmoBuild [file]` | Run `emo build -t c` |
 | `:EmoRun [file]` | Run `emo run` |
 | `:EmoDepsResolve` | Run `emo deps resolve` |
 | `:EmoDepsList` | Run `emo deps list` |

@@ -169,7 +169,7 @@ done
 
 # --- build and run the KV golden -----------------------------------------
 
-( cd kv_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo -o "$OUT/kv_demo" ) \
+( cd kv_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c -o "$OUT/kv_demo" ) \
   >"$OUT/build.log" 2>&1 && rc=0 || rc=$?
 expect 0 "the KV demo builds on c" "$rc"
 if [ "$rc" -ne 0 ]; then exit 1; fi
@@ -185,7 +185,7 @@ done
 
 # --- build and run the record golden -------------------------------------
 
-( cd record_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo \
+( cd record_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c \
     -o "$OUT/record_demo" ) >"$OUT/record-build.log" 2>&1 && rc=0 || rc=$?
 expect 0 "the record demo builds on c" "$rc"
 if [ "$rc" -ne 0 ]; then exit 1; fi
@@ -202,7 +202,7 @@ done
 
 # --- build and run the engine golden --------------------------------------
 
-( cd engine_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo \
+( cd engine_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c \
     -o "$OUT/engine_demo" ) >"$OUT/engine-build.log" 2>&1 && rc=0 || rc=$?
 expect 0 "the engine demo builds on c" "$rc"
 if [ "$rc" -ne 0 ]; then exit 1; fi
@@ -219,7 +219,7 @@ done
 
 # --- build and run the transaction golden ---------------------------------
 
-( cd txn_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo \
+( cd txn_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c \
     -o "$OUT/txn_demo" ) >"$OUT/txn-build.log" 2>&1 && rc=0 || rc=$?
 expect 0 "the transaction demo builds on c" "$rc"
 if [ "$rc" -ne 0 ]; then exit 1; fi
@@ -240,7 +240,7 @@ done
 # expectations pinned as text. The runner prints one line per file and
 # the total; three runs must agree byte for byte.
 
-( cd corpus_runner && EMO_REGISTRY="$REG" "$EMO" build main.emo \
+( cd corpus_runner && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c \
     -o "$OUT/corpus_runner" ) >"$OUT/corpus-build.log" 2>&1 && rc=0 || rc=$?
 expect 0 "the corpus runner builds on c" "$rc"
 if [ "$rc" -ne 0 ]; then exit 1; fi
@@ -260,7 +260,7 @@ done
 
 # --- build and run the column-format golden -------------------------------
 
-( cd column_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo \
+( cd column_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c \
     -o "$OUT/column_demo" ) >"$OUT/column-build.log" 2>&1 && rc=0 || rc=$?
 expect 0 "the column demo builds on c" "$rc"
 if [ "$rc" -ne 0 ]; then exit 1; fi
@@ -283,13 +283,13 @@ done
 # script updates the row table and inserts into the column table inside
 # one BEGIN/COMMIT.
 
-( cd htap_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo \
+( cd htap_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c \
     -o "$OUT/htap_demo" ) >"$OUT/htap-build.log" 2>&1 && rc=0 || rc=$?
 expect 0 "the two-engine server builds on c" "$rc"
 if [ "$rc" -ne 0 ]; then exit 1; fi
 
 if [ "$LIBPQ" -eq 1 ]; then
-  ( cd htap_client && EMO_REGISTRY="$REG" "$EMO" build main.emo \
+  ( cd htap_client && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c \
       -o "$OUT/htap_client" ) >"$OUT/htap-client-build.log" 2>&1 \
     && rc=0 || rc=$?
   expect 0 "the two-engine client builds on c" "$rc"
@@ -363,7 +363,7 @@ fi
 # The bench's numbers are measured by bench/run.sh, never by the gate;
 # the gate checks that every mode still runs and answers its count.
 
-( cd bench && EMO_REGISTRY="$REG" "$EMO" build main.emo \
+( cd bench && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c \
     -o "$OUT/bench" ) >"$OUT/bench-build.log" 2>&1 && rc=0 || rc=$?
 expect 0 "the bench builds on c" "$rc"
 if [ "$rc" -ne 0 ]; then exit 1; fi
@@ -394,13 +394,13 @@ expect_same_file bench/smoke_expected.txt "$OUT/bench-smoke.txt" \
 # Both phases stop by the server's own max-connections count, so the
 # gate never kills a process.
 
-( cd wire_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo \
+( cd wire_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c \
     -o "$OUT/wire_demo" ) >"$OUT/wire-demo-build.log" 2>&1 && rc=0 || rc=$?
 expect 0 "the wire server builds on c" "$rc"
 if [ "$rc" -ne 0 ]; then exit 1; fi
 
 if [ "$LIBPQ" -eq 1 ]; then
-  ( cd wire_client && EMO_REGISTRY="$REG" "$EMO" build main.emo \
+  ( cd wire_client && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c \
       -o "$OUT/wire_client" ) >"$OUT/wire-client-build.log" 2>&1 \
     && rc=0 || rc=$?
   expect 0 "the wire client builds on c" "$rc"

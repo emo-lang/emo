@@ -922,8 +922,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   prerr_endline
                     "emo build: the ocaml target needs the OCaml toolchain on \
                      PATH — ocamlfind with the unix and ssl packages (opam \
-                     brings both; the c target, the default, needs only the \
-                     system cc)";
+                     brings both; the c target needs only the system cc)";
                   69
                 end
                 else
@@ -1260,11 +1259,12 @@ let build =
   in
   let target =
     Arg.(
-      value & opt string "c"
-      & info [ "target" ] ~docv:"TARGET"
+      required
+      & opt (some string) None
+      & info [ "t"; "target" ] ~docv:"TARGET"
           ~doc:
-            "The compilation target: c, ocaml, typescript, browser, harmony, \
-             wasm, beam, or riscv64.")
+            "The compilation target (required): c, ocaml, typescript, browser, \
+             harmony, wasm, beam, or riscv64.")
   in
   let profile =
     Arg.(
@@ -1997,6 +1997,50 @@ let write_lock ~(dir : string) (entries : Emo_pkg.Lockfile.entry list) : unit =
         e.Emo_pkg.Lockfile.checksum)
     entries
 
+(* A lock's checksum hashes package content, not a target — so the one
+   lock must hold for every target the package declares. Solve once per
+   declared target and refuse when any of them cannot build a dep (its
+   error names the pair) or when two targets disagree on the answer.
+   [Some t] narrows the solve to that one target. *)
+let resolve_manifest_targets ~(manifest : Emo_pkg.manifest) ~(dir : string)
+    ~(target : string option) : (Emo_pkg.Lockfile.entry list, string) result =
+  let resolve_one t =
+    Emo_project.resolve_deps ~manifest ~manifest_dir:dir ~target:t
+  in
+  match target with
+  | Some t -> Ok (resolve_one t)
+  | None -> (
+      match manifest.Emo_pkg.targets with
+      | [] ->
+          Error
+            "the package block declares no targets — nothing to resolve against"
+      | first :: rest -> (
+          let base = resolve_one first in
+          let differs other =
+            match List.find_opt (fun e -> not (List.mem e other)) base with
+            | Some e -> e.Emo_pkg.Lockfile.dep
+            | None -> (
+                match List.find_opt (fun e -> not (List.mem e base)) other with
+                | Some e -> e.Emo_pkg.Lockfile.dep
+                | None -> "the resolution")
+          in
+          match
+            List.find_map
+              (fun t ->
+                let again = resolve_one t in
+                if again = base then None
+                else
+                  Some
+                    (Printf.sprintf
+                       "%s resolves differently under `%s` than under `%s` — \
+                        the one lock must hold for every target the package \
+                        declares"
+                       (differs again) first t))
+              rest
+          with
+          | Some message -> Error message
+          | None -> Ok base))
+
 let deps_resolve ~(name : string option) ~(target : string option) : int =
   let dir = Sys.getcwd () in
   let color = Unix.isatty Unix.stderr in
@@ -2008,55 +2052,13 @@ let deps_resolve ~(name : string option) ~(target : string option) : int =
           prerr_endline (Printf.sprintf "`%s` is not in the manifest's deps" n);
           exit 65)
     | None -> ());
-    let resolve_one t =
-      Emo_project.resolve_deps ~manifest ~manifest_dir:dir ~target:t
-    in
-    let entries =
-      match target with
-      | Some t -> resolve_one t
-      | None -> (
-          (* A lock's checksum hashes package content, not a target — so
-             the one lock must hold for every target the package
-             declares. Solve once per declared target and refuse when
-             any of them cannot build a dep (its error names the pair)
-             or when two targets disagree on the answer. *)
-          match manifest.Emo_pkg.targets with
-          | [] ->
-              prerr_endline
-                "the package block declares no targets — nothing to resolve \
-                 against";
-              exit 65
-          | first :: rest ->
-              let base = resolve_one first in
-              List.iter
-                (fun t ->
-                  let again = resolve_one t in
-                  if again <> base then begin
-                    let differs other =
-                      match
-                        List.find_opt (fun e -> not (List.mem e other)) base
-                      with
-                      | Some e -> e.Emo_pkg.Lockfile.dep
-                      | None -> (
-                          match
-                            List.find_opt (fun e -> not (List.mem e base)) other
-                          with
-                          | Some e -> e.Emo_pkg.Lockfile.dep
-                          | None -> "the resolution")
-                    in
-                    prerr_endline
-                      (Printf.sprintf
-                         "%s resolves differently under `%s` than under `%s` — \
-                          the one lock must hold for every target the package \
-                          declares"
-                         (differs again) first t);
-                    exit 65
-                  end)
-                rest;
-              base)
-    in
-    write_lock ~dir entries;
-    Cmd.Exit.ok
+    match resolve_manifest_targets ~manifest ~dir ~target with
+    | Error message ->
+        prerr_endline message;
+        65
+    | Ok entries ->
+        write_lock ~dir entries;
+        Cmd.Exit.ok
   with Emo_project.Static_errors diagnostics ->
     render_errors ~color ~error_limit:20 diagnostics;
     65
@@ -2175,8 +2177,9 @@ let insert_dep (source : string) (name : string) (version : string) :
 (* `emo deps add <package> <version>`: pin a package in the manifest and
    lock the resolution. The pin is proven against the registry before
    the manifest moves — the resolve runs on the candidate dependency set
-   — and the edited manifest is re-parsed and compared before it is
-   written, so nothing but the intended line ever reaches disk. *)
+   under every target the manifest declares — and the edited manifest is
+   re-parsed and compared before it is written, so nothing but the
+   intended line ever reaches disk. *)
 let deps_add ~(name : string) ~(version : string) : int =
   let dir = Sys.getcwd () in
   let color = Unix.isatty Unix.stderr in
@@ -2214,7 +2217,9 @@ let deps_add ~(name : string) ~(version : string) : int =
       }
     in
     let entries =
-      Emo_project.resolve_deps ~manifest:candidate ~manifest_dir:dir ~target:"c"
+      match resolve_manifest_targets ~manifest:candidate ~dir ~target:None with
+      | Ok entries -> entries
+      | Error message -> refuse 65 message
     in
     let unexpected_shape () =
       refuse 65
@@ -2733,10 +2738,10 @@ let publish_cmd =
 (* ---- `emo doctor`: the target-aware environment check (T24.5) ----
 
    Two lines per target: the status word wears its traffic-light color
-   (green ok, yellow unavailable, red BROKEN — the default target's
-   health decides the exit code), and the explanation indents below it,
-   so a long fix never turns the status into an unreadable sentence.
-   Color rides only on a terminal; a piped run stays plain. *)
+   (green ok, yellow unavailable, red BROKEN — the c target's health
+   decides the exit code), and the explanation indents below it, so a
+   long fix never turns the status into an unreadable sentence. Color
+   rides only on a terminal; a piped run stays plain. *)
 
 let tool_version (name : string) : string =
   match probe_first_line (name ^ " --version 2>/dev/null") with
@@ -2815,7 +2820,7 @@ let doctor ~(emit : string -> unit) : int =
   | Error why ->
       broken := true;
       line "c:" (broken_text ^ " — " ^ why);
-      detail "the default target needs a C compiler");
+      detail "the c target needs a C compiler");
   if ocaml_ok then (
     line "ocaml:" ok_text;
     detail "ocamlfind with the unix and ssl packages found")

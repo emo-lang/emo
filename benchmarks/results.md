@@ -1,6 +1,6 @@
 # Benchmark results
 
-Recorded 2026-11-09T00:32:28Z by benchmarks/run.sh (native builds via `emo build`).
+Recorded 2026-11-09T00:32:28Z by benchmarks/run.sh (native builds via `emo build -t c`).
 Baselines do the same work with `cc -O3` and plain `ocamlopt`.
 The wasm rows run under Node's WasmGC — module execution only, node's own startup and the compile excluded (benchmarks/wasm_driver.mjs).
 

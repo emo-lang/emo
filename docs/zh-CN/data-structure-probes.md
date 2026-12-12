@@ -3,7 +3,7 @@
 写于 2026-12-05。本文评估语言现状能为数据结构标准库表达什么。这不是
 已定的设计。凡标注*已探测*的结论，都用从 develop `8cedb768` 的源码树
 构建的 `emo` 二进制(`emo --version` 答出 v0.26.1127)在 `c`
-目标——默认的构建目标——上跑过;唯一一个带到别的目标上的探测，会在
+目标——原生构建——上跑过;唯一一个带到别的目标上的探测，会在
 数字旁注明。凡标注*据文档*的结论，以旁边点名的页面或源码为据，没有
 重跑。
 
@@ -25,7 +25,7 @@ Emo 只有一种用户自定义类型的记法——`class`——旁边是 `inte
 
 每个探测是一个单模块的包——一个声明 `targets = ["c"]` 的
 `package.emo` 和一个 `main.emo`——用 `emo check main.emo` 检查，用
-`emo build -o bin/main main.emo` 构建，再运行 `bin/main`。一个探测
+`emo build -t c -o bin/main main.emo` 构建，再运行 `bin/main`。一个探测
 一个包，因为 `check` 与 `build` 会加载持有 manifest 的目录里的每一个
 `.emo` 文件。
 

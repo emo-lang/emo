@@ -1,8 +1,8 @@
 # C 后端
 
-`emo build` 的默认目标：发射 C 源码，用系统 `cc` 编译，链接出携带 Emo
+`emo build -t c` 发射 C 源码，用系统 `cc` 编译，链接出携带 Emo
 自身 C 运行时的独立二进制——不需要 OCaml 工具链，也不需要 OCaml 运行时。
-它是步骤 23 交付的自持 hosted 后端。另一个 hosted 后端 `--target ocaml`
+它是步骤 23 交付的自持 hosted 后端。另一个 hosted 后端 `-t ocaml`
 发射 OCaml，见 [`docs/zh-CN/ocaml-backend.md`](ocaml-backend.md)。
 
 ## 流水线
@@ -14,7 +14,7 @@ parse → check → lower(Emo_ir)→ specialize → 发射 C → cc → 二进�
 - **`Emo_ir`**(`src/emo_ir`)是所有后端共同 lower 的中层 IR：一个由具名函数组成的程序，值带类型——每个表达式携带步骤 09 检查器的类型，限定引用解析为模块限定名，类的方法表显式呈现。新增后端意味着从 IR lower，永远不再从 AST lower(步骤 15 的各目标)。
 - **特化**(`Emo_ir.specialize`)是对 IR 的不动点 pass：当函数内每个值都是原生类型(参数、局部量、中间量)，且它调用到的全是其他已特化函数时，该函数可特化。特化函数保留动态包装器，未标注调用点和一等引用照常工作。
 - **发射**(`Emo_codegen.C.emit`，`src/emo_codegen/emo_c.ml`)打印一个 C 翻译单元外加 `emo_defs.h`。原生类型以 C 标量跨越;动态代码 lower 到运行时的打标签字值模型。
-- **CLI**(`emo build --target c`)把 `main.c`、`emo_c_runtime.c`、`emo_c_runtime.h` 与 `emo_defs.h` 写入 `.emo-build/`，再用一次 `cc -O2 -std=c11` 调用把它们编出来。产物是单个可执行文件;构建包就是 `emo build`——没有单独的安装步骤。
+- **CLI**(`emo build --target c`)把 `main.c`、`emo_c_runtime.c`、`emo_c_runtime.h` 与 `emo_defs.h` 写入 `.emo-build/`，再用一次 `cc -O2 -std=c11` 调用把它们编出来。产物是单个可执行文件;构建包就是 `emo build -t c`——没有单独的安装步骤。
 
 ## 运行时
 
@@ -37,7 +37,7 @@ C 后端直接经 C ABI 调用该符号——没有包装器生成器。能力�
 
 程序导出的每一份外部可达声明——def、foreign 符号、尾调用簇、类构造器与方法，以及 struct typedef——还会写入 `.emo-build/emo_defs.h`，FFI shim 以此对着编译器自己的声明编译：任何一侧漂移的签名都会在 cc 时报错，而不是在运行时静默出错。
 
-其余类型在检查期拒绝(E4200)。用 `--cclib` 链接额外的 C 库(`emo build main.emo --cclib m`)：裸名字变成 `-l` 旗标，以 `-`/`/` 开头的值原样透传，指向真实文件的 cclib(如 shim 目标文件)按内容进入构建缓存键——编辑它即可让缓存的二进制失效。`foreign def` 只能在编译产物里运行——解释器以 E3009 拒绝。`ocaml` 后端只兑现 `Float64`/`String`/`Bool`，经生成的 C 包装器实现(见 [`docs/zh-CN/ocaml-backend.md`](ocaml-backend.md))。
+其余类型在检查期拒绝(E4200)。用 `--cclib` 链接额外的 C 库(`emo build -t c main.emo --cclib m`)：裸名字变成 `-l` 旗标，以 `-`/`/` 开头的值原样透传，指向真实文件的 cclib(如 shim 目标文件)按内容进入构建缓存键——编辑它即可让缓存的二进制失效。`foreign def` 只能在编译产物里运行——解释器以 E3009 拒绝。`ocaml` 后端只兑现 `Float64`/`String`/`Bool`，经生成的 C 包装器实现(见 [`docs/zh-CN/ocaml-backend.md`](ocaml-backend.md))。
 
 ## 包自带原生代码
 

@@ -17,7 +17,7 @@ if [ -z "$REG" ] || [ ! -d "$REG" ]; then
 fi
 mkdir -p .emo-build/bench
 BENCH=$PWD/.emo-build/bench/bench
-( cd bench && EMO_REGISTRY="$REG" "$EMO" build main.emo -o "$BENCH" ) \
+( cd bench && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c -o "$BENCH" ) \
   >/dev/null 2>&1
 DB=$PWD/.emo-build/bench-db
 

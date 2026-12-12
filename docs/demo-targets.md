@@ -1,6 +1,6 @@
 # Running Every Target
 
-This guide walks one scaffolded project, `demo`, through every compilation target and shows how each artifact is run. The interpreter is not a target: `emo run` evaluates the module tree directly, while `emo build` produces an artifact for a named target — `c` (the default), `ocaml`, `typescript`, `browser`, `wasm`, `beam`, or `riscv64`.
+This guide walks one scaffolded project, `demo`, through every compilation target and shows how each artifact is run. The interpreter is not a target: `emo run` evaluates the module tree directly, while `emo build` produces an artifact for a named target — `c`, `ocaml`, `typescript`, `browser`, `wasm`, `beam`, or `riscv64`. Every build names its target: `-t`/`--target` is required.
 
 Every command below was run end to end on the reference host (Node 26, OTP 29, QEMU 11.1, clang 21).
 
@@ -52,7 +52,7 @@ riscv64:    ok (QEMU emulator version 11.1.2)
 | Target | Build | Artifact | Run |
 | --- | --- | --- | --- |
 | interpreter (not a target) | none | — | `emo run main.emo` |
-| `c` (default) | `emo build main.emo` | native executable `main` | `./main` |
+| `c` | `emo build --target c main.emo` | native executable `main` | `./main` |
 | `ocaml` | `emo build --target ocaml main.emo -o demo-ocaml` | native executable | `./demo-ocaml` |
 | `typescript` | `emo build --target typescript main.emo -o demo-ts` | one `demo-ts.ts` | `node demo-ts.ts` |
 | `browser` | `emo build --target browser main.emo -o app` | `app.js` plus an `index.html` that loads it | open `index.html` in a browser |
@@ -74,15 +74,15 @@ ok test.greet.test_greet
 
 One flag belongs to the interpreter's own run: `emo run --curfew SECONDS` hands the evaluation a wall-clock deadline. A program reads the clock through the standard library's `time` package, but a runaway program need not cooperate — so the deadline that ends it lives here, in the toolchain: the evaluator checks the deadline every 65,536 steps, and past it the run ends with exit 124 (the number `timeout(1)` answers) and the verdict on stderr. A `--target` artifact does not consult the curfew, and `--curfew` together with `--target` is refused. The flag exists for the playground ([`projects/emo-playground`](../projects/emo-playground)), whose server gives every submission one; nothing else is asked to use it.
 
-## `c` (the default target)
+## `c`
 
 ```console
-$ emo build main.emo            # the output stem defaults to the entry's stem: main
+$ emo build --target c main.emo  # the output stem defaults to the entry's stem: main
 built main
 $ ./main
 Hello, world!
 
-$ emo build main.emo -o demo-c
+$ emo build --target c main.emo -o demo-c
 $ ./demo-c
 ```
 
@@ -186,7 +186,7 @@ The Emo-written runtime runs the same artifact without Node: the
 `projects/emo-wasm`.
 
 ```console
-$ cd projects/emo-wasm && emo build main.emo -o emo-wasm
+$ cd projects/emo-wasm && emo build --target wasm main.emo -o emo-wasm
 $ ./emo-wasm /path/to/demo-wasm.wasm
 Hello, world!
 ```

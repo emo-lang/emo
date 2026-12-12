@@ -1,7 +1,7 @@
 // Plain for-loop — the iteration statement (step 26), beside the
 // tail-recursive loop in loops_tail.
 //
-//   emo build main.emo -o main.emo-bin
+//   emo build -t c main.emo -o main.emo-bin
 //   emo build main.emo --target c -o main.c-bin
 //
 // The ocaml target keeps any function containing a loop out of Stage B

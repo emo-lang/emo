@@ -70,7 +70,7 @@ go-to-definition, diagnostics — with nothing else configured.
 | `Emo: List Dependencies` | Run `emo deps list` |
 | `Emo: Initialize Package Manifest` | Create a `package.emo` |
 | `Emo: Check File` | Run `emo check` |
-| `Emo: Build` | Run `emo build` |
+| `Emo: Build` | Run `emo build -t c` |
 | `Emo: Run` | Run `emo run` |
 
 ## Settings

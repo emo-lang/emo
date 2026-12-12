@@ -18,7 +18,7 @@ and `emo/ui` in `deps`. It builds on Darwin only.
 
 The interpreter refuses foreign code (E3009) and the other targets
 refuse the package at resolution, so `emo run` cannot execute a program
-that touches it; build with `emo build` (the default target is `c`).
+that touches it; build with `emo build -t c`.
 
 ## The backend
 

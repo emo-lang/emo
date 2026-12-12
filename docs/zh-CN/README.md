@@ -22,7 +22,7 @@ macOS 或 Linux（含 WSL2）上一行搞定——脚本会识别平台、下载
 curl -fsSL https://www.emo-lang.cn/cdn/install.sh | sh
 ```
 
-预编译归档同样可以。覆盖 Apple Silicon Mac 与 x86_64/aarch64 的 Linux——Intel Mac 不是发布目标。二进制内嵌标准库——无需安装其他东西（用 `emo build` 构建时才需要 C 编译器，那是默认 target）。从[下载站点](https://www.emo-lang.cn/cdn/dist/releases.json)获取你平台的归档，然后：
+预编译归档同样可以。覆盖 Apple Silicon Mac 与 x86_64/aarch64 的 Linux——Intel Mac 不是发布目标。二进制内嵌标准库——无需安装其他东西（用 `emo build -t c` 构建时才需要 C 编译器）。从[下载站点](https://www.emo-lang.cn/cdn/dist/releases.json)获取你平台的归档，然后：
 
 ```console
 $ unzip emo-<version>-macos-arm64.zip
@@ -146,7 +146,7 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
 
 ### 编译目标与工具链
 
-- [`c-backend.md`](c-backend.md)——默认目标：发射 C、C 运行时与 C FFI。
+- [`c-backend.md`](c-backend.md)——C 后端：发射 C、C 运行时与 C FFI。
 - [`ocaml-backend.md`](ocaml-backend.md)——发射 OCaml 的后端与 OCaml 工具链
   要求。
 - [`demo-targets.md`](demo-targets.md)——用一个脚手架项目走遍全部目标，

@@ -143,7 +143,7 @@ crash.
 - **Run on the `c` target.** CHECK.md records that the interpreter's det
   scheduler hits a parked-read EBADF while a driver call is held open across a
   chatty wait, while the identical ladder runs byte-green on the `c` runtime.
-  Use `emo build main.emo` (the default target is `c`) and run the native
+  Use `emo build -t c main.emo` and run the native
   executable; the live verification before delivery ran on that path too.
 - **Every door carries a 30-second deadline.** A selector the page never meets
   returns the driver's timeout error once the budget is spent instead of

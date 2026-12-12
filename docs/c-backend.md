@@ -1,9 +1,9 @@
 # The C backend
 
-`emo build`'s default target emits C source, compiles it with the system
+`emo build -t c` emits C source, compiles it with the system
 `cc`, and links a standalone binary that carries Emo's own C runtime — no
 OCaml toolchain, no OCaml runtime. It is the self-contained hosted
-backend of step 23. The other hosted backend, `--target ocaml`, emits
+backend of step 23. The other hosted backend, `-t ocaml`, emits
 OCaml and is described in [`docs/ocaml-backend.md`](ocaml-backend.md).
 
 ## The pipeline
@@ -31,8 +31,8 @@ parse → check → lower (Emo_ir) → specialize → emit C → cc → binary
 - **The CLI** (`emo build --target c`) writes `main.c`,
   `emo_c_runtime.c`, `emo_c_runtime.h`, and `emo_defs.h` into
   `.emo-build/` and runs one `cc -O2 -std=c11` invocation over them. The
-  result is a single executable; building a package is just `emo build` —
-  there is no separate install step.
+  result is a single executable; building a package is just
+  `emo build -t c` — there is no separate install step.
 
 ## The runtime
 
@@ -85,7 +85,7 @@ drifts breaks at cc time in both directions instead of silently at run
 time.
 
 Anything else refuses at check time (E4200). Link additional C libraries
-with `--cclib` (`emo build main.emo --cclib m`): bare names become `-l`
+with `--cclib` (`emo build -t c main.emo --cclib m`): bare names become `-l`
 flags, `-`/`/`-prefixed values pass verbatim, and a cclib naming an
 existing file (a shim object) enters the build's cache key by content, so
 editing it invalidates the cached binary. `foreign def` runs only in

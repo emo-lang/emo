@@ -29,7 +29,7 @@ $ export EMO_REGISTRY="$PWD/.emo-registry"
 ```
 
 原生窗口是一个构建出来的程序，不是解释器运行：`emo run` 拒绝 foreign
-代码(E3009)，所以用 `emo build` 构建，再启动二进制。
+代码(E3009)，所以用 `emo build -t c` 构建，再启动二进制。
 
 ## 1 · Hello, World
 

@@ -1,6 +1,6 @@
 // Foreign call overhead: 10M calls to a C leaf function.
 //
-//   emo build main.emo -o main.emo-bin --cclib m
+//   emo build -t c main.emo -o main.emo-bin --cclib m
 //
 // A function that calls a `foreign def` is excluded from specialization,
 // so the caller stays in the dynamic (boxed) world: each call allocates

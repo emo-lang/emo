@@ -7,10 +7,10 @@ set -e
 cd "$(dirname "$0")"
 EMO=${EMO:-../../_build/default/src/emo_cli/emo.exe}
 
-"$EMO" build main.emo -o gui-spike || true
+"$EMO" build -t c main.emo -o gui-spike || true
 if [ ! -f .emo-build/emo_c_runtime.h ]; then
   echo "build.sh: pass 1 failed before writing the runtime header" >&2
   exit 1
 fi
 cc -O2 -fobjc-arc -Wno-deprecated-declarations -I .emo-build -c shim.m -o shim.o
-"$EMO" build main.emo -o gui-spike --cclib="$PWD/shim.o" --cclib="-framework AppKit"
+"$EMO" build -t c main.emo -o gui-spike --cclib="$PWD/shim.o" --cclib="-framework AppKit"

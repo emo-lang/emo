@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 EMO=${EMO:-../../_build/default/src/emo_cli/emo.exe}
 
-"$EMO" build app.emo -o ui-app || true
+"$EMO" build -t c app.emo -o ui-app || true
 if [ ! -f .emo-build/emo_defs.h ]; then
   echo "build-gtk.sh: pass 1 failed before writing the runtime header" >&2
   exit 1
