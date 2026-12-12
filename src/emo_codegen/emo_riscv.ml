@@ -7695,7 +7695,7 @@ emo_bytes_to_string:
     ret
 
 # emo_bytes_to_hex: a0 = a Bytes; a0 = a fresh String of its lowercase
-# hex, two characters per byte (crypto.hex_encode's form).
+# hex, two characters per byte (hex.encode's form).
     .globl emo_bytes_to_hex
 emo_bytes_to_hex:
     addi sp, sp, -32

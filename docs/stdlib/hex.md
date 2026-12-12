@@ -22,9 +22,8 @@ def decode(text String) (R, Bytes)
 ```
 
 `encode` answers two lowercase characters per byte, no prefix and no
-separator — the same form `Bytes.to_hex()` renders and
-`crypto.hex_encode` answers. `decode` answers the exact bytes the
-text names, or the failure as a value.
+separator — the same form `Bytes.to_hex()` renders. `decode` answers
+the exact bytes the text names, or the failure as a value.
 
 ## Strictness
 
@@ -45,12 +44,11 @@ crash; no error codes, no nil.
 
 ## Beside the others
 
-`Bytes.to_hex()` renders the same text in the language itself, and
-`crypto.hex_encode` answers the same bytes — this package is that
-form's own name, for the program that speaks hex and pulls in neither
-the crypto world nor a method call on a buffer it does not own. The
-pair is what only this package carries: `to_hex` renders, and
-`hex.decode` reads back.
+`Bytes.to_hex()` renders the same text in the language itself — this
+package is that form's own name, for the program that speaks hex and
+pulls in neither the digest engines nor a method call on a buffer it
+does not own. The pair is what only this package carries: `to_hex`
+renders, and `hex.decode` reads back.
 
 ## The vectors
 

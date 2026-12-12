@@ -83,7 +83,7 @@ Emo
 
 ## 十六进制
 
-`to_hex` 把缓冲渲染成小写十六进制，每字节两个字符，不带 `0x` 前缀——与 `crypto.hex_encode` 返回的形式相同：
+`to_hex` 把缓冲渲染成小写十六进制，每字节两个字符，不带 `0x` 前缀——与 `hex.encode` 返回的形式相同：
 
 ```emo run id=bytes-hex
 const buf = "Hi".to_bytes()

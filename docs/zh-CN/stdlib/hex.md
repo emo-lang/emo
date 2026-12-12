@@ -19,7 +19,7 @@ def decode(text String) (R, Bytes)
 ```
 
 `encode` 每字节回答两个小写字符，无前缀、无分隔符——与
-`Bytes.to_hex()` 渲染的、`crypto.hex_encode` 回答的是同一形式。
+`Bytes.to_hex()` 渲染的是同一形式。
 `decode` 回答文本所指的精确字节，失败时以值的形式返回。
 
 ## 严格性
@@ -38,10 +38,10 @@ def decode(text String) (R, Bytes)
 
 ## 与其他出口的关系
 
-`Bytes.to_hex()` 在语言本身里渲染同样的文本，`crypto.hex_encode`
-回答同样的字节——这个包给这一形式一个自己的名字，给讲 hex、又不想
-拉进密码学世界、也不想对不属于自己的缓冲区调方法的程序。这一对只有
-本包齐备：`to_hex` 只管渲染，`hex.decode` 负责读回。
+`Bytes.to_hex()` 在语言本身里渲染同样的文本——这个包给这一形式一个
+自己的名字，给讲 hex、又不想拉进摘要引擎的世界、也不想对不属于自己的
+缓冲区调方法的程序。这一对只有本包齐备:`to_hex` 只管渲染，
+`hex.decode` 负责读回。
 
 ## 测试向量
 

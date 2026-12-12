@@ -166,7 +166,7 @@ println("世".to_string())
 世
 ```
 
-`to_bytes` hands the UTF-8 bytes to a `Bytes` buffer, editable in place — the buffer `hex_encode` feeds on, and the way to read a string one byte at a time.
+`to_bytes` hands the UTF-8 bytes to a `Bytes` buffer, editable in place — the buffer `hex.encode` feeds on, and the way to read a string one byte at a time.
 
 ## One character
 

@@ -83,7 +83,7 @@ Emo
 
 ## Hex
 
-`to_hex` renders the buffer as lowercase hexadecimal, two characters per byte and no `0x` prefix — the same form `crypto.hex_encode` answers:
+`to_hex` renders the buffer as lowercase hexadecimal, two characters per byte and no `0x` prefix — the same form `hex.encode` answers:
 
 ```emo run id=bytes-hex
 const buf = "Hi".to_bytes()

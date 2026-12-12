@@ -4187,7 +4187,7 @@ let rt_source =
 	end
 
 %% to_hex: two lowercase hex characters per byte, no prefix — the
-%%   rendering crypto.hex_encode answers.
+%%   rendering hex.encode answers.
 'emo_bytes_to_hex'/1 =
     fun (_a) ->
 	case _a of

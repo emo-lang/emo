@@ -5543,7 +5543,7 @@ emo_str emo_str_of_bytes(emo_value b) {
 }
 
 /* The lowercase hex rendering: two characters per byte, no prefix — the
-   same form crypto.hex_encode answers. A fresh String cell owns the
+   same form hex.encode answers. A fresh String cell owns the
    text. */
 emo_value emo_bytes_to_hex(emo_value b) {
   b = emo_expect_kind(b, EMO_BYTES);

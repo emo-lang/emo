@@ -2,16 +2,20 @@
 // back. Pure Emo over the shared runtimes, so every target answers
 // with the same bytes.
 //
-// The engine is crypto.hex_encode / hex_decode's, carried here whole —
-// the same decision the hash package made about crypto's SHA-2: the
-// form belongs to a program that speaks hex and pulls in neither the
-// ciphers nor a method call on a buffer it does not own. Encoding
-// always emits lowercase, two characters per byte, no prefix and no
-// separator — the same bytes `Bytes.to_hex()` renders. The decoder is
-// the strict inverse: an even number of characters, both cases of
-// every digit accepted, and anything else is a decode failure — the
-// value `(R.error, reason)`, with the offending byte offset in the
-// reason.
+// The engine the crypto package's hex codec carried — the same loop
+// and the same digit table — under the codec's own name, and the
+// pair completed: crypto's codec had no decode-side caller and is
+// gone; this package is where hex lives now. Pure Emo over the
+// shared runtimes, so every target answers with the same bytes.
+//
+// The form belongs to a program that speaks hex and pulls in neither
+// the digest engines nor a method call on a buffer it does not own.
+// Encoding always emits lowercase, two characters per byte, no
+// prefix and no separator — the same bytes `Bytes.to_hex()` renders.
+// The decoder is the strict inverse: an even number of characters,
+// both cases of every digit accepted, and anything else is a decode
+// failure — the value `(R.error, reason)`, with the offending byte
+// offset in the reason.
 
 // ---- encode ----
 

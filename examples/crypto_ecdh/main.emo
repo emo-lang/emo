@@ -1,4 +1,5 @@
 import "crypto"
+import "hex"
 
 // X25519 (RFC 7748): the §5.2 vectors, the §6.1 Diffie-Hellman
 // exchange both ways, the first iteration of the §5.2 ladder, the
@@ -18,7 +19,7 @@ def seq(n Int64, start Int64) Bytes {
 }
 
 def from_hex(text String) Bytes {
-  case crypto.hex_decode(text) {
+  case hex.decode(text) {
     (R.ok, v) then { return v }
     (R.error, why) then { println(why) }
   }
@@ -31,7 +32,7 @@ def set_byte(b Bytes, i Int64, v Int64) Void {
 
 def shared(label String, scalar Bytes, point Bytes) Void {
   case crypto.ecdh.x25519(scalar, point) {
-    (R.ok, v) then { println(label + ": " + crypto.hex_encode(v)) }
+    (R.ok, v) then { println(label + ": " + hex.encode(v)) }
     (R.error, why) then {
       println(label + ": refused")
       println(label + " reason: " + why)
@@ -48,8 +49,8 @@ const a = from_hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db9
 const b = from_hex("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
 const public_a = crypto.ecdh.x25519_public(a)
 const public_b = crypto.ecdh.x25519_public(b)
-println("public a: " + crypto.hex_encode(public_a))
-println("public b: " + crypto.hex_encode(public_b))
+println("public a: " + hex.encode(public_a))
+println("public b: " + hex.encode(public_b))
 shared("shared ab", a, public_b)
 shared("shared ba", b, public_a)
 
@@ -71,7 +72,7 @@ var k = 1
 while k <= 4 {
   const scalar = seq(32, k * 0x11)
   case crypto.ecdh.x25519(scalar, public_b) {
-    (R.ok, v) then { println("sweep " + k.to_string() + ": " + crypto.hex_encode(crypto.ecdh.x25519_public(scalar)) + " " + crypto.hex_encode(v)) }
+    (R.ok, v) then { println("sweep " + k.to_string() + ": " + hex.encode(crypto.ecdh.x25519_public(scalar)) + " " + hex.encode(v)) }
     (R.error, why) then { println(why) }
   }
   k = k + 1

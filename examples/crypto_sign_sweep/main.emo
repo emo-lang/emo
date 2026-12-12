@@ -1,4 +1,5 @@
 import "crypto"
+import "hex"
 
 // Ed25519 (RFC 8032): the Go-companion sweep — a seed and a message
 // from the byte sweep at each of thirteen lengths around the SHA-512
@@ -26,6 +27,6 @@ while s < 13 {
   const message = seq(n, 0x40)
   const public = crypto.sign.ed25519_public(seed)
   const signature = crypto.sign.ed25519_sign(seed, message)
-  println("sweep " + n.to_string() + ": " + crypto.hex_encode(public) + " " + crypto.hex_encode(signature) + " " + crypto.sign.ed25519_verify(public, message, signature).to_string())
+  println("sweep " + n.to_string() + ": " + hex.encode(public) + " " + hex.encode(signature) + " " + crypto.sign.ed25519_verify(public, message, signature).to_string())
   s = s + 1
 }

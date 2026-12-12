@@ -1,4 +1,5 @@
 import "crypto"
+import "hex"
 
 // ChaCha20-Poly1305 (RFC 8439): the keystream, the stream cipher, the
 // Poly1305 MAC, and the AEAD pair — each line pinned against the
@@ -21,7 +22,7 @@ def zeros(n Int64) Bytes {
 }
 
 def from_hex(text String) Bytes {
-  case crypto.hex_decode(text) {
+  case hex.decode(text) {
     (R.ok, v) then { return v }
     (R.error, why) then { println(why) }
   }
@@ -53,18 +54,18 @@ const msg = "Ladies and Gentlemen of the class of '99: If I could offer you only
 
 // ---- the keystream block (§2.3.2's counter-1 block, via the XOR of
 // zeros) and the stream cipher over the §2.4.2 plaintext.
-println("block: " + crypto.hex_encode(crypto.cipher.chacha20(key, nonce09, 1, zeros(64))))
-println("stream 2.4.2: " + crypto.hex_encode(crypto.cipher.chacha20(key, nonce4a, 1, msg)))
+println("block: " + hex.encode(crypto.cipher.chacha20(key, nonce09, 1, zeros(64))))
+println("stream 2.4.2: " + hex.encode(crypto.cipher.chacha20(key, nonce4a, 1, msg)))
 
 // ---- the one-shot MAC (§2.5.2)
-println("poly 2.5.2: " + crypto.hex_encode(crypto.cipher.poly1305(from_hex("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b"), "Cryptographic Forum Research Group".to_bytes())))
+println("poly 2.5.2: " + hex.encode(crypto.cipher.poly1305(from_hex("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b"), "Cryptographic Forum Research Group".to_bytes())))
 
 // ---- the AEAD pair (§2.8.2): the seal, the open, and the forgeries.
 const k3 = seq(32, 0x80)
 const n3 = from_hex("070000004041424344454647")
 const aad3 = from_hex("50515253c0c1c2c3c4c5c6c7")
 const sealed = crypto.cipher.chacha20_poly1305_seal(k3, n3, msg, aad3)
-println("seal 2.8.2: " + crypto.hex_encode(sealed))
+println("seal 2.8.2: " + hex.encode(sealed))
 case crypto.cipher.chacha20_poly1305_open(k3, n3, sealed, aad3) {
   (R.ok, pt) then { println("open 2.8.2: " + pt.to_string()) }
   (R.error, why) then { println(why) }
@@ -98,7 +99,7 @@ for var s = 0; s < 9; s = s + 1 {
   const pt = seq(sizes[s], 0x40)
   const aad = seq(aad_sizes[aad_at], 0xa0)
   const box = crypto.cipher.chacha20_poly1305_seal(k3, n3, pt, aad)
-  println("seal " + sizes[s].to_string() + "/" + aad_sizes[aad_at].to_string() + ": " + crypto.hex_encode(box))
+  println("seal " + sizes[s].to_string() + "/" + aad_sizes[aad_at].to_string() + ": " + hex.encode(box))
   case crypto.cipher.chacha20_poly1305_open(k3, n3, box, aad) {
     (R.ok, back) then {
       if crypto.constant_time_compare(back, pt) {
@@ -112,20 +113,20 @@ for var s = 0; s < 9; s = s + 1 {
 }
 
 // ---- the empty box's tag, an input of its own
-println("empty: " + crypto.hex_encode(crypto.cipher.chacha20_poly1305_seal(k3, n3, Bytes.new(0), Bytes.new(0))))
+println("empty: " + hex.encode(crypto.cipher.chacha20_poly1305_seal(k3, n3, Bytes.new(0), Bytes.new(0))))
 
 // ---- AES (FIPS 197) and its modes (SP 800-38A/38D): the three
 // block known answers, GCM's NIST cases, and the CTR/CBC boundary
 // sizes — every line pinned against Go's crypto/aes and crypto/cipher.
 const pt16 = from_hex("00112233445566778899aabbccddeeff")
-println("aes128 block: " + crypto.hex_encode(crypto.cipher.aes_encrypt_block(seq(16, 0), pt16)))
-println("aes128 unblock: " + crypto.hex_encode(crypto.cipher.aes_decrypt_block(seq(16, 0), crypto.cipher.aes_encrypt_block(seq(16, 0), pt16))))
-println("aes192 block: " + crypto.hex_encode(crypto.cipher.aes_encrypt_block(seq(24, 0), pt16)))
-println("aes192 unblock: " + crypto.hex_encode(crypto.cipher.aes_decrypt_block(seq(24, 0), crypto.cipher.aes_encrypt_block(seq(24, 0), pt16))))
-println("aes256 block: " + crypto.hex_encode(crypto.cipher.aes_encrypt_block(seq(32, 0), pt16)))
-println("aes256 unblock: " + crypto.hex_encode(crypto.cipher.aes_decrypt_block(seq(32, 0), crypto.cipher.aes_encrypt_block(seq(32, 0), pt16))))
-println("gcm case1: " + crypto.hex_encode(crypto.cipher.aes_gcm_seal(Bytes.new(16), Bytes.new(12), Bytes.new(0), Bytes.new(0))))
-println("gcm case2: " + crypto.hex_encode(crypto.cipher.aes_gcm_seal(Bytes.new(16), Bytes.new(12), Bytes.new(16), Bytes.new(0))))
+println("aes128 block: " + hex.encode(crypto.cipher.aes_encrypt_block(seq(16, 0), pt16)))
+println("aes128 unblock: " + hex.encode(crypto.cipher.aes_decrypt_block(seq(16, 0), crypto.cipher.aes_encrypt_block(seq(16, 0), pt16))))
+println("aes192 block: " + hex.encode(crypto.cipher.aes_encrypt_block(seq(24, 0), pt16)))
+println("aes192 unblock: " + hex.encode(crypto.cipher.aes_decrypt_block(seq(24, 0), crypto.cipher.aes_encrypt_block(seq(24, 0), pt16))))
+println("aes256 block: " + hex.encode(crypto.cipher.aes_encrypt_block(seq(32, 0), pt16)))
+println("aes256 unblock: " + hex.encode(crypto.cipher.aes_decrypt_block(seq(32, 0), crypto.cipher.aes_encrypt_block(seq(32, 0), pt16))))
+println("gcm case1: " + hex.encode(crypto.cipher.aes_gcm_seal(Bytes.new(16), Bytes.new(12), Bytes.new(0), Bytes.new(0))))
+println("gcm case2: " + hex.encode(crypto.cipher.aes_gcm_seal(Bytes.new(16), Bytes.new(12), Bytes.new(16), Bytes.new(0))))
 
 const ak = seq(32, 0x80)
 const an = from_hex("070000004041424344454647")
@@ -136,7 +137,7 @@ for var gs = 0; gs < 9; gs = gs + 1 {
   const gpt = seq(gsizes[gs], 0x40)
   const gaad = seq(gaads[ga], 0xa0)
   const box = crypto.cipher.aes_gcm_seal(ak, an, gpt, gaad)
-  println("gcm seal " + gsizes[gs].to_string() + "/" + gaads[ga].to_string() + ": " + crypto.hex_encode(box))
+  println("gcm seal " + gsizes[gs].to_string() + "/" + gaads[ga].to_string() + ": " + hex.encode(box))
   case crypto.cipher.aes_gcm_open(ak, an, box, gaad) {
     (R.ok, back) then {
       if crypto.constant_time_compare(back, gpt) {
@@ -148,7 +149,7 @@ for var gs = 0; gs < 9; gs = gs + 1 {
     (R.error, why) then { println(why) }
   }
 }
-println("gcm128 seal: " + crypto.hex_encode(crypto.cipher.aes_gcm_seal(seq(16, 0), an, seq(40, 0x40), seq(12, 0xa0))))
+println("gcm128 seal: " + hex.encode(crypto.cipher.aes_gcm_seal(seq(16, 0), an, seq(40, 0x40), seq(12, 0xa0))))
 
 const aiv = seq(16, 0x10)
 for var ck = 0; ck < 2; ck = ck + 1 {
@@ -158,11 +159,11 @@ for var ck = 0; ck < 2; ck = ck + 1 {
   }
   const cns = [0, 1, 15, 16, 17, 33]
   for var cn = 0; cn < 6; cn = cn + 1 {
-    println("cbc" + (akey.length() * 8).to_string() + " " + cns[cn].to_string() + ": " + crypto.hex_encode(crypto.cipher.aes_cbc_encrypt(akey, aiv, seq(cns[cn], 0x40))))
+    println("cbc" + (akey.length() * 8).to_string() + " " + cns[cn].to_string() + ": " + hex.encode(crypto.cipher.aes_cbc_encrypt(akey, aiv, seq(cns[cn], 0x40))))
   }
   const tns = [0, 1, 16, 17, 40]
   for var tn = 0; tn < 5; tn = tn + 1 {
-    println("ctr" + (akey.length() * 8).to_string() + " " + tns[tn].to_string() + ": " + crypto.hex_encode(crypto.cipher.aes_ctr(akey, aiv, seq(tns[tn], 0x40))))
+    println("ctr" + (akey.length() * 8).to_string() + " " + tns[tn].to_string() + ": " + hex.encode(crypto.cipher.aes_ctr(akey, aiv, seq(tns[tn], 0x40))))
   }
 }
-println("ctr carry: " + crypto.hex_encode(crypto.cipher.aes_ctr(seq(16, 0), from_hex("000000000000000000000000000000ff"), Bytes.new(32))))
+println("ctr carry: " + hex.encode(crypto.cipher.aes_ctr(seq(16, 0), from_hex("000000000000000000000000000000ff"), Bytes.new(32))))

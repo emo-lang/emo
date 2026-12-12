@@ -7,10 +7,10 @@
 // lands; next_event's framing belongs to that golden.
 
 import "wayland"
-import "crypto"
+import "hex"
 
 def hexed(data Bytes) String {
-  return crypto.hex_encode(data)
+  return hex.encode(data)
 }
 
 def show(label String, m wayland.Message) {

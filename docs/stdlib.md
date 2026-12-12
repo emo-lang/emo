@@ -84,7 +84,7 @@ The packages:
 | [`dom`](#the-dom-package) | HTML parse (strict or relaxed) and CSS-selector query | all five |
 | [`template`](#the-template-package) | text with holes rendered from a Map context, strict at every step | all five |
 | [`base64`](#the-base64-package) | RFC 4648 base64 codec | all five |
-| [`hex`](#the-hex-package) | the hex codec: bytes to lowercase hex text and back | all five |
+| [`hex`](#the-hex-package) | the hex codec: bytes to lowercase hex text and back | all five and `riscv64` |
 | [`crypto`](#the-crypto-package) | SHA-2/SHA-3, HMAC, HKDF/PBKDF2, ChaCha20-Poly1305, AES-GCM, Ed25519, X25519 | all five and `riscv64` |
 | [`hash`](#the-hash-package) | the lock's digest: SHA-256/224, the constant-time compare, the hex rendering | all five and `riscv64` |
 | [`rand`](#the-rand-package) | OS entropy and a deterministic HMAC-DRBG stream | `ocaml`, `c`, `typescript`, `beam`, `wasm` |
@@ -832,15 +832,15 @@ def encode(data Bytes) String
 def decode(text String) (R, Bytes)
 ```
 
-`encode` answers the lowercase form `Bytes.to_hex()` renders and
-`crypto.hex_encode` answers — this package is that form's own name,
-and the only place the pair is complete: `to_hex` renders, `hex.decode`
+`encode` answers the lowercase form `Bytes.to_hex()` renders — this
+package is that form's own name, and the only place the pair is
+complete: `to_hex` renders, `hex.decode`
 reads back. `decode` is the strict inverse: an even number of
 characters, both cases of every digit accepted, and anything else is
 `(R.error, reason)` with the first offending byte offset — no
 whitespace, no `0x` prefix, no separators.
 
-Targets: all five. Reference:
+Targets: all five and `riscv64`. Reference:
 [`docs/stdlib/hex.md`](stdlib/hex.md) · Demo:
 `examples/hex_demo`.
 
@@ -855,8 +855,6 @@ A root module and eight submodules, called by their qualified names:
 
 ```emo
 def constant_time_compare(a Bytes, b Bytes) Bool
-def hex_encode(data Bytes) String
-def hex_decode(text String) (R, Bytes)
 
 // crypto.sha2:   sha256, sha224, sha512, sha384, sha512_224, sha512_256,
 //                and the streaming Digest and Wide classes
@@ -873,7 +871,9 @@ def hex_decode(text String) (R, Bytes)
 // crypto.legacy: sha1, md5
 ```
 
-Bytes in, Bytes out; text stays text at the hex codec only. The error
+Bytes in, Bytes out; the one text form a digest takes — the lowercase
+hex rendering — is the [`hex`](#the-hex-package) package's
+`hex.encode` and `hex.decode`. The error
 split is the library's: a wrong length or count raises, and a data
 reason is a value — a tag that does not verify is
 `(R.error, "crypto: authentication failed")` whatever the forgery, a

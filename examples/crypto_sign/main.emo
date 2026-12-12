@@ -1,4 +1,5 @@
 import "crypto"
+import "hex"
 
 // Ed25519 (RFC 8032): the five §7.1 vectors — the public key derived
 // from the seed, the signature, and its verification — each line
@@ -12,7 +13,7 @@ import "crypto"
 // interpreter, a tenth of a second compiled.
 
 def from_hex(text String) Bytes {
-  case crypto.hex_decode(text) {
+  case hex.decode(text) {
     (R.ok, v) then { return v }
     (R.error, why) then { println(why) }
   }
@@ -87,8 +88,8 @@ while i < 5 {
   const message = from_hex(messages[i])
   const public = crypto.sign.ed25519_public(seed)
   const signature = crypto.sign.ed25519_sign(seed, message)
-  println("pub " + names[i] + ": " + crypto.hex_encode(public))
-  println("sig " + names[i] + ": " + crypto.hex_encode(signature))
+  println("pub " + names[i] + ": " + hex.encode(public))
+  println("sig " + names[i] + ": " + hex.encode(signature))
   println("verify " + names[i] + ": " + crypto.sign.ed25519_verify(public, message, signature).to_string())
   i = i + 1
 }
