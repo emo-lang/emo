@@ -246,5 +246,5 @@ take()
 
 ## See also
 
-- `emo man array` — what `keys()` and `values()` answer
-- `emo man list`, `emo man array_builder` — the other mutable containers
+- `emo man Array` — what `keys()` and `values()` answer
+- `emo man List`, `emo man ArrayBuilder` — the other mutable containers

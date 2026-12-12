@@ -152,5 +152,5 @@ false
 
 ## 参见
 
-- `emo man array`——槽位可变的定长序列
+- `emo man Array`——槽位可变的定长序列
 - `docs/intro/syntax.md`——绑定与模式

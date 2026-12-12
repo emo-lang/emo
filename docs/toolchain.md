@@ -143,8 +143,8 @@ compiler answers with nothing beside it. They sit on three shelves:
   concurrency, networking, configuration, testing, native builds,
   macros, and the tour.
 - **The core structures** — the pages under [`docs/lang/`](lang/), one
-  per structure, answering to the structure's name and to the page's
-  own (`ArrayBuilder`, `array_builder`).
+  per structure, answering to the type's name alone (`ArrayBuilder`,
+  `String`, `Bytes`) — never to the page's file name.
 
 ```console
 $ emo man               # list the pages the binary carries

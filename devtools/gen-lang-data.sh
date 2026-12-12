@@ -1,12 +1,13 @@
 #!/bin/sh
 # Generates the embedded language-page data module from the core
-# structure pages: one (name, file name, markdown) triple per page, each
+# structure pages: one (name, markdown) pair per page, each
 # docs/lang/*.md. A page's name is its first `# ` heading — the
-# structure's name, `ArrayBuilder` — and its file's base name is the
-# second spelling it answers to, `array_builder`. The pages ride the
-# compiler binary the way the stdlib sources do (T24.2), so `emo man`
-# answers on an installed binary with nothing beside it. Edit the docs,
-# then rebuild.
+# structure's name, `ArrayBuilder` — and the only name it answers to:
+# the file's base name is no second spelling, so `Bytes` stays the
+# structure while `bytes` names the package, whatever the file is
+# called (`lang/bytes_type.md`). The pages ride the compiler binary the
+# way the stdlib sources do (T24.2), so `emo man` answers on an
+# installed binary with nothing beside it. Edit the docs, then rebuild.
 #
 # Usage: gen-lang-data.sh <docs-dir>  (module on stdout)
 set -e
@@ -19,15 +20,14 @@ escape() {
 }
 
 emit() {
-  printf '  ("%s", "%s",\n    "' "$1" "$2"
-  escape <"$3"
+  printf '  ("%s",\n    "' "$1"
+  escape <"$2"
   printf '");\n'
 }
 
 echo '(* Generated from docs by devtools/gen-lang-data.sh —'
 echo '   edit the docs, not this file. *)'
-echo '(* (name, file name, markdown): a page answers to either name. *)'
-echo 'let pages : (string * string * string) list = ['
+echo 'let pages : (string * string) list = ['
 
 seen=" "
 # A here-document, not a pipe: a piped `while` runs in a subshell, and a
@@ -48,7 +48,7 @@ while IFS= read -r f; do
     ;;
   esac
   seen="$seen$name "
-  emit "$(printf '%s' "$name" | escape)" "$(basename "$f" .md)" "$f"
+  emit "$(printf '%s' "$name" | escape)" "$f"
 done <<EOF
 $(find "$root/lang" \( -type f -o -type l \) -name '*.md' | LC_ALL=C sort)
 EOF

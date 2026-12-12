@@ -152,5 +152,5 @@ A tuple's length is known to the compiler, so an index past the end is caught at
 
 ## See also
 
-- `emo man array` — the fixed-length sequence whose slots do mutate
+- `emo man Array` — the fixed-length sequence whose slots do mutate
 - `docs/intro/syntax.md` — bindings and patterns

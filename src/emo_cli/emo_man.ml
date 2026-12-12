@@ -18,13 +18,7 @@ type kind =
   | Introduction (* the language's introduction pages *)
   | Structure (* the language's core structures *)
 
-type page = {
-  kind : kind;
-  name : string;
-  (* The other names a page answers to: a structure's file name. *)
-  spellings : string list;
-  markdown : string;
-}
+type page = { kind : kind; name : string; markdown : string }
 
 let overview = "stdlib"
 let package_names : string list = List.map fst Man_data.pages
@@ -34,21 +28,21 @@ let find_package (name : string) : string option =
 
 let packages =
   List.map
-    (fun (name, markdown) -> { kind = Package; name; spellings = []; markdown })
+    (fun (name, markdown) -> { kind = Package; name; markdown })
     Man_data.pages
 
 let introductions =
   List.map
-    (fun (name, markdown) ->
-      { kind = Introduction; name; spellings = []; markdown })
+    (fun (name, markdown) -> { kind = Introduction; name; markdown })
     Docs_data.pages
 
-(* A structure answers to two spellings, its name and its file's base
-   name — `ArrayBuilder` and `array_builder`. *)
+(* A structure answers to its name alone — the type as a program spells
+   it, `ArrayBuilder`, `Bytes`. Its file's base name is no second
+   spelling: the package's name is its page's file name, so `bytes` is
+   the package and `Bytes` the buffer. *)
 let structures =
   List.map
-    (fun (name, file, markdown) ->
-      { kind = Structure; name; spellings = [ file ]; markdown })
+    (fun (name, markdown) -> { kind = Structure; name; markdown })
     Lang_data.pages
 
 (* The pages by the shelf they sit on. Two pages under one name would
@@ -59,21 +53,17 @@ let pages : page list =
   let seen = Hashtbl.create 64 in
   List.iter
     (fun page ->
-      List.iter
-        (fun name ->
-          if Hashtbl.mem seen name then
-            invalid_arg
-              (Printf.sprintf "Emo_man: two pages are named `%s`" name);
-          Hashtbl.add seen name ())
-        (page.name :: page.spellings))
+      if Hashtbl.mem seen page.name then
+        invalid_arg
+          (Printf.sprintf "Emo_man: two pages are named `%s`" page.name);
+      Hashtbl.add seen page.name ())
     all;
   all
 
-(* The page a name asks for: its own, or one of its other spellings. *)
+(* The page a name asks for, by that name exactly — case included:
+   `Bytes` is the structure, `bytes` the package. *)
 let find (name : string) : page option =
-  List.find_opt
-    (fun page -> page.name = name || List.mem name page.spellings)
-    pages
+  List.find_opt (fun page -> page.name = name) pages
 
 (* ---- the text ---- *)
 
@@ -751,6 +741,15 @@ let list_page () =
           Without a page named, the pages it carries are listed; with one, \
           that page is laid out for a terminal, and a piped run prints it as \
           the markdown it is written in.";
+       ]);
+  emit b "";
+  List.iter (emit b)
+    (reflow ~first:indent ~rest:indent
+       [
+         "A page is asked for by the name the listing shows, exactly: a \
+          package in lowercase (emo man bytes), a core structure as its type \
+          is spelled (emo man Bytes). A structure's page is not read by its \
+          file's name — emo man string has no entry, emo man String does.";
        ]);
   List.iter
     (fun (title, shelf) ->

@@ -120,8 +120,8 @@ release 二进制——只要 OCaml 工具链在 PATH 上：`ocamlfind`，带 ru
   [`docs/stdlib/`](../stdlib/) 下每个包一页参考页，以包名命名。
 - **介绍**——[`docs/intro/`](../intro/) 下的页面，以文件名命名：语法、类型
   系统、模块、包、并发、网络、配置、测试、原生构建、宏，以及语言导览。
-- **核心结构**——[`docs/lang/`](../lang/) 下的页面，每种结构一页，按结构名
-  或按页面自己的名字都能读到(`ArrayBuilder`、`array_builder`)。
+- **核心结构**——[`docs/lang/`](../lang/) 下的页面，每种结构一页，只按类型
+  名读取(`ArrayBuilder`、`String`、`Bytes`)，页面的文件名不是它的名字。
 
 ```console
 $ emo man               # 列出二进制携带的页面

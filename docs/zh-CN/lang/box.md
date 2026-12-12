@@ -223,6 +223,6 @@ take()
 
 ## 参见
 
-- `emo man atomic`——带同步的那一个
-- `emo man list`、`emo man map`——另外的可变容器
+- `emo man Atomic`——带同步的那一个
+- `emo man List`、`emo man Map`——另外的可变容器
 - `docs/intro/syntax.md` 的「可变性」一节

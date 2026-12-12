@@ -141,5 +141,5 @@ The range checks are runtime errors: a value read from elsewhere is only known a
 
 ## See also
 
-- `emo man atomic` — `Atomic[Bytes]`, the cell that holds a buffer
+- `emo man Atomic` — `Atomic[Bytes]`, the cell that holds a buffer
 - `docs/intro/syntax.md`, the Mutability section

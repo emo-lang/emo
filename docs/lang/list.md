@@ -207,5 +207,5 @@ List[1, 2, 3]
 
 ## See also
 
-- `emo man array_builder` — the growing array
-- `emo man array` — the fixed-length array `List.new` reads
+- `emo man ArrayBuilder` — the growing array
+- `emo man Array` — the fixed-length array `List.new` reads

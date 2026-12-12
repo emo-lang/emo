@@ -5802,17 +5802,32 @@ let man_tests =
         in
         renders "syntax" "SYNTAX(7)";
         renders "Box" "BOX(7)");
-    tc "a page answers to its name and to its file's name" (fun () ->
-        match
-          (Emo_cli.Man.find "ArrayBuilder", Emo_cli.Man.find "array_builder")
-        with
-        | Some by_name, Some by_file ->
-            Alcotest.(check string)
-              "one page, two spellings" by_name.markdown by_file.markdown
-        | None, _ -> Alcotest.fail "the ArrayBuilder page is not in the binary"
-        | Some _, None ->
-            Alcotest.fail
-              "the ArrayBuilder page does not answer to its file name");
+    tc "a structure is read by its type's spelling alone" (fun () ->
+        List.iter
+          (fun name ->
+            Alcotest.(check bool)
+              (name ^ " names no page") true
+              (Emo_cli.Man.find name = None))
+          [
+            "array";
+            "array_builder";
+            "atomic";
+            "box";
+            "list";
+            "map";
+            "string";
+            "tuple";
+          ];
+        match (Emo_cli.Man.find "Bytes", Emo_cli.Man.find "bytes") with
+        | Some structure, Some package ->
+            Alcotest.(check bool)
+              "Bytes is the structure" true
+              (contains structure.markdown "# Bytes");
+            Alcotest.(check bool)
+              "bytes is the package" true
+              (contains package.markdown "# The `bytes` Package")
+        | Some _, None -> Alcotest.fail "the bytes package is not in the binary"
+        | None, _ -> Alcotest.fail "the Bytes structure is not in the binary");
     tc "serves a page's markdown as written" (fun () ->
         let opens name opening =
           match Emo_cli.Man.find name with

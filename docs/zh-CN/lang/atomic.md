@@ -189,5 +189,5 @@ false
 
 ## 参见
 
-- `emo man box`——不带同步的单元格，以及什么时候该用它
+- `emo man Box`——不带同步的单元格，以及什么时候该用它
 - `emo man Bytes`——`Atomic[Bytes]` 容纳的缓冲

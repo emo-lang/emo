@@ -70,8 +70,9 @@
    (run %{gen} ../../docs))))
 
 ; The core structure pages ride the binary as generated data — one
-; (name, file name, markdown) triple per page, built from docs/lang/*.md,
-; so `emo man` answers with nothing beside the binary.
+; (name, markdown) pair per page, the name the page's first heading,
+; built from docs/lang/*.md, so `emo man` answers with nothing beside
+; the binary.
 
 (rule
  (target lang_data.ml)

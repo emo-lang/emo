@@ -6,12 +6,13 @@
 # and lang_data.ml, built by devtools/gen-*-data.sh). This checker holds
 # that chain to the one promise its readers rely on: piped, `emo man
 # <name>` prints the page's file unchanged, and the listing names exactly
-# the pages the directories hold. Each page is compared with cmp, so
+# the pages the directories hold — a structure by its heading's name
+# alone, never by its file's. Each page is compared with cmp, so
 # drift means a generator, the emo_man reader, or a stale build has
 # fallen out of step with the docs.
 #
 #   devtools/check-man-data.sh           # check every page
-#   devtools/check-man-data.sh NAME...   # check only these pages, by either name
+#   devtools/check-man-data.sh NAME...   # check only these pages, by name
 #
 # Exit codes: 0 every page matches; 1 drift; 64 the binary is missing.
 
@@ -36,20 +37,19 @@ name_of() {
   awk '/^# / { sub(/^# /, ""); sub(/[ \t\r]+$/, ""); print; exit }' "$1"
 }
 
-# Every page as a "file<TAB>name<TAB>other spelling" row, the listing's
-# order: the packages with the overview, the introduction pages, then
-# the structures — the only pages with a second spelling, their file's
-# name.
+# Every page as a "file<TAB>name" row, the listing's order: the
+# packages with the overview, the introduction pages, then the
+# structures — the pages named by their heading, not by their file.
 pages() {
   files "$ROOT/docs/stdlib" | while IFS= read -r f; do
-    printf '%s\t%s\t\n' "$f" "$(basename "$f" .md)"
+    printf '%s\t%s\n' "$f" "$(basename "$f" .md)"
   done
-  printf '%s\tstdlib\t\n' "$ROOT/docs/stdlib.md"
+  printf '%s\tstdlib\n' "$ROOT/docs/stdlib.md"
   files "$ROOT/docs/intro" | while IFS= read -r f; do
-    printf '%s\t%s\t\n' "$f" "$(basename "$f" .md)"
+    printf '%s\t%s\n' "$f" "$(basename "$f" .md)"
   done
   files "$ROOT/docs/lang" | while IFS= read -r f; do
-    printf '%s\t%s\t%s\n' "$f" "$(name_of "$f")" "$(basename "$f" .md)"
+    printf '%s\t%s\n' "$f" "$(name_of "$f")"
   done
 }
 
@@ -76,24 +76,15 @@ report() {
   fail=$((fail + 1))
 }
 
-# check_page <file> <name> <other spelling>: the page once by each of its
-# names, against its file.
+# check_page <file> <name>: the page by its name, against its file.
 check_page() {
   file=$1
   name=$2
-  other=$3
   if "$EMO" man "$name" </dev/null 2>/dev/null | cmp -s "$file" -; then
     printf 'ok   %s\n' "$name"
     pass=$((pass + 1))
   else
     report "$name" "the binary's page differs from ${file#"$ROOT"/}"
-  fi
-  [ -n "$other" ] || return 0
-  if "$EMO" man "$other" </dev/null 2>/dev/null | cmp -s "$file" -; then
-    printf 'ok   %s (by its file name)\n' "$name"
-    pass=$((pass + 1))
-  else
-    report "$other" "\`emo man $other\` does not print ${file#"$ROOT"/}"
   fi
 }
 
@@ -102,17 +93,17 @@ if [ $# -gt 0 ]; then
   # the counts would be lost with it.
   while IFS= read -r asked; do
     [ -n "$asked" ] || continue
-    row=$(pages | awk -F'\t' -v n="$asked" '$2 == n || $3 == n { print; exit }')
+    row=$(pages | awk -F'\t' -v n="$asked" '$2 == n { print; exit }')
     if [ -z "$row" ]; then
-      report "$asked" "no page under docs/stdlib, docs/intro, or docs/lang answers to it"
+      report "$asked" "no page under docs/stdlib, docs/intro, or docs/lang has that name"
       continue
     fi
     # A here-document, not a pipe: a piped `read` runs in a subshell,
-    # and the names would be lost with it.
-    IFS=$(printf '\t') read -r file name other <<EOF
+    # and the name would be lost with it.
+    IFS=$(printf '\t') read -r file name <<EOF
 $row
 EOF
-    check_page "$file" "$name" "$other"
+    check_page "$file" "$name"
   done <<EOF
 $(printf '%s\n' "$@" | LC_ALL=C sort)
 EOF
@@ -130,10 +121,24 @@ else
     pass=$((pass + 1))
   fi
 
-  while IFS=$(printf '\t') read -r file name other; do
-    check_page "$file" "$name" "$other"
+  while IFS=$(printf '\t') read -r file name; do
+    check_page "$file" "$name"
   done <<EOF
 $(pages)
+EOF
+
+  # A structure is read by its name alone: its file's name serves another
+  # page or none, never this file.
+  while IFS= read -r f; do
+    base=$(basename "$f" .md)
+    if "$EMO" man "$base" </dev/null 2>/dev/null | cmp -s "$f" -; then
+      report "$base" "serves ${f#"$ROOT"/}, a structure page read by its file's name"
+    else
+      printf 'ok   %s (not read by its file name)\n' "$(name_of "$f")"
+      pass=$((pass + 1))
+    fi
+  done <<EOF
+$(files "$ROOT/docs/lang")
 EOF
 fi
 

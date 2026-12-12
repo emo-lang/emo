@@ -3077,11 +3077,11 @@ let man_cmd =
       & pos 0 (some string) None
       & info [] ~docv:"PAGE"
           ~doc:
-            "The page to read, by a name `emo man` lists: a standard library \
-             package (`json`, `stdlib`), an introduction page (`syntax`, \
-             `tour`), or a core structure (`ArrayBuilder`, also read by its \
-             page's name, `array_builder`). Without one, the pages the binary \
-             carries are listed.")
+            "The page to read, by a name `emo man` lists, exactly: a standard \
+             library package (`json`, `stdlib`), an introduction page \
+             (`syntax`, `tour`), or a core structure, spelled as the type is \
+             (`ArrayBuilder`, `Bytes` — `bytes` is the package). Without one, \
+             the pages the binary carries are listed.")
   in
   Cmd.v
     (Cmd.info "man" ~doc:"Read the manual pages the binary carries.")

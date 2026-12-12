@@ -196,5 +196,5 @@ take()
 
 ## 参见
 
-- `emo man array_builder`——会增长的那个
-- `emo man tuple`——不变动的固定一组
+- `emo man ArrayBuilder`——会增长的那个
+- `emo man Tuple`——不变动的固定一组
