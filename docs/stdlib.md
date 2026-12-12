@@ -67,7 +67,9 @@ The packages:
 | Package | What it gives you | Targets |
 |---|---|---|
 | [`file`](#the-file-package) | whole-file read and write | `ocaml`, `c`, `wasm` |
-| [`os`](#the-os-package) | processes, pipes, descriptor plumbing, environment, signals, raw fd IO, directories | `ocaml`, `c`, `wasm` (fd/directory half) |
+| [`os`](#the-os-package) | processes, pipes, descriptor plumbing, environment, signals, file handles and raw fd IO, directories | `ocaml`, `c`, `wasm` (fd/directory half) |
+| [`io`](#the-io-package) | the stream shapes: `Reader` and `Writer` | all five |
+| [`bytes`](#the-bytes-package) | in-memory streams over strings | all five |
 | [`bufio`](#the-bufio-package) | buffered readers and writers over any stream | `ocaml`, `c`, `wasm` |
 | [`net`](#the-net-package) | TCP, UDP, Unix-domain sockets, DNS, TLS | `ocaml`, `c`, `typescript` |
 | [`http`](#the-http-package) | HTTP client | `ocaml`, `c`, `typescript` |
@@ -163,11 +165,15 @@ def waitpid(pid Int64) (Int64, Int64)
 def execv(path String, argv Array[String]) Void
 def _exit(status Int64) Void
 
-def pipe() (R, (Int64, Int64))
+def pipe() (R, (File, File))
 
-def open_read(path String) (R, Int64)
-def open_write(path String) (R, Int64)
-def open_append(path String) (R, Int64)
+def open_read(path String) (R, File)
+def open_write(path String) (R, File)
+def open_append(path String) (R, File)
+def file(fd Int64) File
+def stdin() File
+def stdout() File
+def stderr() File
 def read(fd Int64, n Int64) (R, String)
 def write(fd Int64, data String) (R, Int64)
 def close(fd Int64) (R, Int64)
@@ -191,41 +197,80 @@ decoded by the `wait_exited` / `wait_exit_code` / `wait_signaled` /
 `list_dir` answers byte-order sorted entry names without `.` and
 `..`, the same order on both targets.
 
+The `open_*` doors and both ends of `pipe` answer a `File` — the
+stream layer, `io.Reader` and `io.Writer` by shape, with `read`,
+`write`, and `close` raising the errno reason. `stdin()`, `stdout()`,
+and `stderr()` are the process's own three; `file(fd)` wraps a
+descriptor the program already holds, and `File.fd()` goes back to the
+number for `dup2`. The raw `read` / `write` / `close` calls keep the
+`(R.ok, value)` split for code that decides what a failure means.
+
 Targets: `["ocaml", "c", "wasm"]`. Reference:
 [`docs/stdlib/os.md`](stdlib/os.md) · Demo: `examples/os_demo`.
+
+## The `io` package
+
+The stream vocabulary: two one-method interfaces, no implementation
+and no dependency. `read(n)` answers up to `n` bytes — the empty
+string at end of stream; `write(data)` takes every byte or raises.
+Satisfaction is structural, so `os.File`, `bytes.Reader`,
+`bytes.Sink`, and `bufio.Reader` all answer here without naming the
+interfaces.
+
+```emo
+interface Reader {
+  def read(n Int64) String
+}
+
+interface Writer {
+  def write(data String) Int64
+}
+```
+
+Targets: all five. Reference: [`docs/stdlib/io.md`](stdlib/io.md) ·
+Demo: `examples/bufio_demo`.
+
+## The `bytes` package
+
+In-memory streams: a `Reader` over a string's bytes and a `Sink` that
+accumulates what is written to it. The pair makes buffered logic
+usable with nothing behind it, and turns a `bufio.Writer` into a
+string builder.
+
+```emo
+def reader(data String) Reader
+def sink() Sink
+```
+
+`Sink.to_string` hands the accumulation back without draining it —
+repeatable, and a later write extends the same accumulation.
+
+Targets: all five. Reference: [`docs/stdlib/bytes.md`](stdlib/bytes.md)
+· Demo: `examples/bufio_demo`.
 
 ## The `bufio` package
 
 Buffered IO: a fixed-size memory buffer in front of any byte stream,
 so readers issue few large reads, writers coalesce small writes, and
 both sides gain whole-line and up-to-a-delimiter reads. The shape
-follows Go's `bufio`: a `Reader` and a `Writer` over two one-method
-structural interfaces, adapters for the concrete streams, buffers the
-caller sizes explicitly.
+follows Go's `bufio`: a `Reader` and a `Writer` over the `io` shapes,
+buffers the caller sizes explicitly.
 
 ```emo
-interface ByteReader {
-  def read(n Int64) String
-}
-
-interface ByteWriter {
-  def write(data String) Int64
-}
-
-def fd_reader(fd Int64) FdReader
-def fd_writer(fd Int64) FdWriter
-def bytes_reader(data String) BytesReader
-def bytes_writer() BytesSink
-
 def default_size() Int64          // 4096
-def reader(src ByteReader) Reader
-def reader_size(src ByteReader, size Int64) Reader
-def writer(sink ByteWriter) Writer
-def writer_size(sink ByteWriter, size Int64) Writer
+def reader(src io.Reader) Reader
+def reader_size(src io.Reader, size Int64) Reader
+def writer(sink io.Writer) Writer
+def writer_size(sink io.Writer, size Int64) Writer
 ```
 
-Any class with a matching `read` or `write` satisfies the interface
-by shape, so readers stack. The `Reader`:
+None of these open anything: `bufio` wraps streams, it never makes
+one. A descriptor stream is `os.File` (`os.open_read`, `os.stdin`,
+either end of `os.pipe`), an in-memory stream is `bytes.Reader` or
+`bytes.Sink`, and a caller's own class needs only a matching `read`
+or `write`. `bufio` neither opens nor closes what it wraps, and the
+buffered `Reader` is itself an `io.Reader`, so readers stack. The
+`Reader`:
 
 ```emo
 r.read(n)            // up to n bytes; "" at end of stream
@@ -256,8 +301,7 @@ distinguishable from the end of the stream. A `Writer` must be
 `flush`-ed before the stream ends: the tail in the buffer belongs to
 the caller.
 
-Targets: `["ocaml", "c"]` (it builds on `os`, which its own manifest
-pins). Reference:
+Targets: `["ocaml", "c", "wasm"]`. Reference:
 [`docs/stdlib/bufio.md`](stdlib/bufio.md) · Demo:
 `examples/bufio_demo`.
 

@@ -3,15 +3,15 @@
 The standard library's process-level surface: process ids, `fork`,
 `execv`, `execvp`, `waitpid`, pipes, descriptor plumbing, the
 environment, the signals, the working directory, directory listing,
-and raw (unbuffered, fd-based) file IO — the machinery a systems
-program needs before it can build anything else (a shell, for one).
-Unlike the format packages, `os` is not pure Emo: its calls dispatch
-to the runtime's implementations, backed by POSIX, and it declares
-only the targets whose host carries the surface — `ocaml`, `c`, and
-`wasm` (the fd, directory, and working-directory half; the process
-half raises at the call there, naming the capability). Declaring it
-for the browser or bytecode targets is a package error before any
-code runs.
+open files, and raw (unbuffered, fd-based) IO — the machinery a
+systems program needs before it can build anything else (a shell, for
+one). Unlike the format packages, `os` is not pure Emo: its calls
+dispatch to the runtime's implementations, backed by POSIX, and it
+declares only the targets whose host carries the surface — `ocaml`,
+`c`, and `wasm` (the fd, directory, and working-directory half; the
+process half raises at the call there, naming the capability).
+Declaring it for the browser or bytecode targets is a package error
+before any code runs.
 
 ## Using the package
 
@@ -36,6 +36,15 @@ and so is `waitpid`'s raw status word; `execv` returns on failure
 instead of raising, the fork child's cue to `_exit`, and `execvp`
 answers its failure as the value `(R.error, reason)` — the same
 errno reason the other calls carry.
+
+The descriptor surface has two layers, and the split is deliberate.
+`File` is the stream layer: `read`, `write`, and `close` raise on
+failure, because the `io` shapes they satisfy have no second answer.
+The raw calls — `read`, `write`, `close`, and the `open_*` doors —
+keep the `(R.ok, value)` split, for code that decides what a failure
+means. A program that wants recoverable file errors stays on the raw
+layer; a program that treats a file like any other stream takes the
+`File`, where a failure arrives as a raise.
 
 ## Processes
 
@@ -191,44 +200,86 @@ external commands keep their own default death.
 ## Pipes
 
 ```emo
-def pipe() (R, (Int64, Int64))
+def pipe() (R, (File, File))
 ```
 
 `(R.ok, (read_end, write_end))` — unidirectional, byte-oriented,
-in-process. The classic shape, one write per read:
+in-process, each end a `File`. The classic shape, one write per read:
 
 ```emo
 const (R.ok, p) = os.pipe()
 const (R.ok, pid) = os.fork()
 if pid == 0 {
-  os.close(p[0])
-  os.write(p[1], "from the child")
-  os.close(p[1])
+  p[0].close()
+  p[1].write("from the child")
+  p[1].close()
   os._exit(0)
 }
-os.close(p[1])
-const (R.ok, text) = os.read(p[0], 64)
-println(text)
-os.close(p[0])
+p[1].close()
+println(p[0].read(64))
+p[0].close()
 ```
 
-## Raw file IO
+`p[0].fd()` and `p[1].fd()` answer the numbers for `dup2` and the
+other descriptor plumbing; `pipe` itself hands the stream layer.
+
+## File handles and raw file IO
 
 Unbuffered: every `read` and `write` crosses to the kernel.
 
 ```emo
-def open_read(path String) (R, Int64)
-def open_write(path String) (R, Int64)
-def open_append(path String) (R, Int64)
+class File {
+  def fd() Int64
+  def read(n Int64) String
+  def write(data String) Int64
+  def close() Void
+}
+
+def file(fd Int64) File
+def stdin() File
+def stdout() File
+def stderr() File
+
+def open_read(path String) (R, File)
+def open_write(path String) (R, File)
+def open_append(path String) (R, File)
+
 def read(fd Int64, n Int64) (R, String)
 def write(fd Int64, data String) (R, Int64)
 def close(fd Int64) (R, Int64)
 ```
 
+`open_read`, `open_write`, and `open_append` answer a `File` — the
+stream layer, and the shape `io.Reader` and `io.Writer` describe, so
+`bufio.reader(file)` and `bufio.writer(file)` take it unchanged.
 `open_write` creates or truncates; `open_append` creates or appends;
-both open for writing only. `read` returns up to `n` bytes — fewer
-when fewer are available, and the empty string at end of file.
-`write` returns how many bytes were written.
+both open for writing only. `stdin()`, `stdout()`, and `stderr()` are
+the process's own three descriptors; `file(fd)` wraps a number the
+program already holds (an inherited descriptor, or one a raw call
+answered).
+
+`File.read(n)` answers up to `n` bytes — fewer when fewer are
+available, and the empty string at end of file. `File.write(data)`
+takes every byte or raises, looping over a short kernel write, and
+answers `data.length()`. `File.close()` closes the descriptor. All
+three raise the errno reason on failure; `File.fd()` answers the
+number for `dup2`, `isatty`, `tty_raw`, and the raw calls below.
+
+The raw calls are the recoverable layer — same syscalls, failures as
+values: `read` returns up to `n` bytes, `write` returns how many bytes
+the kernel took, and `close` answers `(R.ok, 0)`. A program that needs
+to decide what a failure means stays here; a program that treats the
+descriptor as a stream takes the `File`.
+
+```emo
+import "os"
+
+const (R.ok, file) = os.open_write("notes.txt")
+file.write("hello\n")
+file.close()
+
+const (R.ok, text) = os.read(0, 64)  // the raw layer, failure as a value
+```
 
 ## Directories and the working directory
 

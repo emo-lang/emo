@@ -638,11 +638,13 @@ def load_history() Array[String] {
     (R.ok, path) then {
       case os.open_read(path) {
         (R.error, _) then { return [] }
-        (R.ok, fd) then {
+        (R.ok, file) then {
           var text = ""
           var going = true
           while going {
-            case os.read(fd, 8192) {
+            // The raw read: a history file that fails mid-way ends the
+            // load, it does not end the shell.
+            case os.read(file.fd(), 8192) {
               (R.ok, chunk) then {
                 if chunk == "" {
                   going = false
@@ -653,7 +655,7 @@ def load_history() Array[String] {
               (R.error, _) then { going = false }
             }
           }
-          os.close(fd)
+          file.close()
           const parts = text.split("\n")
           const all = ArrayBuilder.new()
           for var k = 0; k < parts.length(); k = k + 1 {
@@ -690,13 +692,21 @@ def save_history(lines Array[String]) Void {
       }
       case os.open_write(path) {
         (R.error, _) then {}
-        (R.ok, fd) then {
+        (R.ok, file) then {
           var text = ""
           for var k = 0; k < lines.length(); k = k + 1 {
             text = text + lines[k] + "\n"
           }
-          os.write(fd, text)
-          os.close(fd)
+          // Best effort, like the save itself: a disk that refuses the
+          // write must not turn the session's exit into a raise.
+          case os.write(file.fd(), text) {
+            (R.error, _) then {}
+            (R.ok, _) then {}
+          }
+          case os.close(file.fd()) {
+            (R.error, _) then {}
+            (R.ok, _) then {}
+          }
         }
       }
     }

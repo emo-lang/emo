@@ -1,33 +1,30 @@
 import "os"
 
-// The os package end to end: raw unbuffered file IO through fds, a
-// directory listing with create/list/rename/remove, and a fork child
+// The os package end to end: unbuffered file IO through File handles,
+// a directory listing with create/list/rename/remove, and a fork child
 // passing bytes through a pipe before exiting with a status the parent
 // decodes. Paths carry the process id so repeated and concurrent runs
 // never collide; every path the demo creates is removed before exit.
 
-// ---- raw file IO ----
+// ---- file handles ----
 const path = "os-demo-" + os.getpid().to_string() + ".tmp"
-const (R.ok, fd) = os.open_write(path)
-os.write(fd, "hello fd")
-os.close(fd)
-const (R.ok, rfd) = os.open_read(path)
-const (R.ok, head) = os.read(rfd, 4)
-println(head)
-const (R.ok, rest) = os.read(rfd, 64)
-println(rest)
-const (R.ok, tail) = os.read(rfd, 64)
-println(tail.length().to_string())
-os.close(rfd)
+const (R.ok, out) = os.open_write(path)
+out.write("hello fd")
+out.close()
+const (R.ok, rf) = os.open_read(path)
+println(rf.read(4))
+println(rf.read(64))
+println(rf.read(64).length().to_string())
+rf.close()
 os.unlink(path)
 
 // ---- directory create, list, rename, remove ----
 const dir = "os-demo-" + os.getpid().to_string() + ".d"
 os.mkdir(dir)
 const (R.ok, b) = os.open_write(dir + "/b.txt")
-os.close(b)
+b.close()
 const (R.ok, a) = os.open_write(dir + "/a.txt")
-os.close(a)
+a.close()
 const (R.ok, names) = os.list_dir(dir)
 println(names.length().to_string())
 println(names[0])
@@ -43,15 +40,14 @@ os.rmdir(dir)
 const (R.ok, p) = os.pipe()
 const (R.ok, pid) = os.fork()
 if pid == 0 {
-  os.close(p[0])
-  os.write(p[1], "greetings from the fork child")
-  os.close(p[1])
+  p[0].close()
+  p[1].write("greetings from the fork child")
+  p[1].close()
   os._exit(7)
 }
-os.close(p[1])
-const (R.ok, message) = os.read(p[0], 64)
-println(message)
-os.close(p[0])
+p[1].close()
+println(p[0].read(64))
+p[0].close()
 const w = os.waitpid(pid)
 println(os.wait_exited(w[1]))
 println(os.wait_exit_code(w[1]).to_string())
@@ -61,23 +57,22 @@ const (R.ok, (pg_read, pg_write)) = os.pipe()
 const (R.ok, (park_read, park_write)) = os.pipe()
 const (R.ok, group_pid) = os.fork()
 if group_pid == 0 {
-  os.close(pg_read)
-  os.close(park_write)
+  pg_read.close()
+  park_write.close()
   const (grouped, _) = os.setpgid(0, 0)
-  os.write(pg_write, "grouped=" + (grouped == R.ok).to_string())
-  os.close(pg_write)
+  pg_write.write("grouped=" + (grouped == R.ok).to_string())
+  pg_write.close()
   // Park on a read nobody answers: the kill is what ends this child.
-  os.read(park_read, 1)
+  park_read.read(1)
   os._exit(0)
 }
-os.close(pg_write)
-os.close(park_read)
-const (R.ok, note) = os.read(pg_read, 64)
-println(note)
-os.close(pg_read)
+pg_write.close()
+park_read.close()
+println(pg_read.read(64))
+pg_read.close()
 os.kill(-group_pid, os.sig_kill)
 const killed = os.waitpid(group_pid)[1]
-os.close(park_write)
+park_write.close()
 println(os.wait_signaled(killed))
 println(os.wait_signal(killed).to_string())
 case os.kill(os.getpid(), 99) {
@@ -100,18 +95,18 @@ case os.setpgid(gone, gone) {
 const (R.ok, (poll_read, poll_write)) = os.pipe()
 const (R.ok, sleeper) = os.fork()
 if sleeper == 0 {
-  os.close(poll_write)
+  poll_write.close()
   // Park on a read the parent answers only when the poll should end.
-  os.read(poll_read, 1)
+  poll_read.read(1)
   os._exit(7)
 }
-os.close(poll_read)
+poll_read.close()
 case os.waitpid_nohang(sleeper) {
   (R.ok, hit) then { println(hit[0] == 0) }
   (R.error, why) then { println(why) }
 }
-os.write(poll_write, "x")
-os.close(poll_write)
+poll_write.write("x")
+poll_write.close()
 var raw = 0
 var reaped = false
 while !reaped {
@@ -137,16 +132,16 @@ case os.waitpid_nohang(sleeper) {
 
 // ---- the terminal tier: a pipe refuses, the same bytes everywhere ----
 const (R.ok, (tty_read, tty_write)) = os.pipe()
-case os.tty_raw(tty_read) {
+case os.tty_raw(tty_read.fd()) {
   (R.error, why) then { println(why) }
   (R.ok, _)        then { println("unexpected ok") }
 }
-case os.tty_restore(tty_read, [0, 0, 0]) {
+case os.tty_restore(tty_read.fd(), [0, 0, 0]) {
   (R.error, why) then { println(why) }
   (R.ok, _)      then { println("unexpected ok") }
 }
-os.close(tty_read)
-os.close(tty_write)
+tty_read.close()
+tty_write.close()
 
 // ---- process identity ----
 println(os.getpid() != os.getppid())
@@ -155,8 +150,8 @@ println(os.getcwd().length() > 0)
 // ---- the misses answer as values ----
 case os.open_read("os-demo-missing.tmp") {
   (R.error, why) then { println(why) }
-  (R.ok, fd)     then {
-    os.close(fd)
+  (R.ok, f)      then {
+    f.close()
     println("unexpected ok")
   }
 }

@@ -140,7 +140,7 @@ def empty_args_stack() Array[Array[String]] {
 }
 
 class Shell {
-  def init(interactive Bool, name String, read_fd Int64, args Array[String], one_shot Bool, command String) {
+  def init(interactive Bool, name String, input os.File, args Array[String], one_shot Bool, command String) {
     self.interactive = interactive
     self.name = name
     self.args = args
@@ -155,7 +155,7 @@ class Shell {
     self.signal = Box.new(0)
     self.last_status = Box.new(0)
     self.running = Box.new(true)
-    self.reader = Box.new(bufio.reader(bufio.fd_reader(read_fd)))
+    self.reader = Box.new(bufio.reader(input))
     self.history = Box.new(ArrayBuilder.new().to_array())
     self.assume_tty = false
     case os.getenv("EMOSH_ASSUME_TTY") {

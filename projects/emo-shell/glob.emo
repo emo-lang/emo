@@ -106,8 +106,8 @@ def walk_level(dirs Array[String], seg String, globbed_before Bool, is_last Bool
         if is_last {
           case os.open_read(list_target(join(dir, seg))) {
             (R.error, _) then { }
-            (R.ok, fd) then {
-              os.close(fd)
+            (R.ok, file) then {
+              file.close()
               next.push(join(dir, seg))
             }
           }

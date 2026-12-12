@@ -275,7 +275,7 @@ def run_code(emo_bin String, curfew_seconds Float64, runs_dir String, code Strin
     (R.error, _) then {
       return RunResult.new(status: "internal", exit_code: 0, stdout: "", stderr: "playground: the tick program is missing — was the server started through main.emo?")
     }
-    (R.ok, fd) then { os.close(fd) }
+    (R.ok, file) then { file.close() }
   }
   case os.mkdir(dir) {
     (R.error, why) then {
@@ -306,17 +306,17 @@ def run_code(emo_bin String, curfew_seconds Float64, runs_dir String, code Strin
   const err_path = dir + "/stderr.txt"
   case os.open_write(err_path) {
     (R.error, why) then {
-      os.close(out_read)
-      os.close(out_write)
+      os.close(out_read.fd())
+      os.close(out_write.fd())
       sweep_dir(dir)
       return RunResult.new(status: "internal", exit_code: 0, stdout: "", stderr: "playground: the run's stderr file could not be created: ${why}")
     }
-    (R.ok, err_fd) then {
+    (R.ok, err_file) then {
       case os.fork() {
         (R.error, why) then {
-          os.close(out_read)
-          os.close(out_write)
-          os.close(err_fd)
+          os.close(out_read.fd())
+          os.close(out_write.fd())
+          err_file.close()
           sweep_dir(dir)
           return RunResult.new(status: "internal", exit_code: 0, stdout: "", stderr: "playground: the child process could not start: ${why}")
         }
@@ -363,17 +363,17 @@ def run_code(emo_bin String, curfew_seconds Float64, runs_dir String, code Strin
           }
           (R.ok, _) then {}
         }
-        os.close(out_read)
+        out_read.close()
         case os.open_read("/dev/null") {
           (R.ok, devnull) then {
-            os.dup2(devnull, 0)
+            os.dup2(devnull.fd(), 0)
           }
           (R.error, _) then {}
         }
-        os.dup2(out_write, 1)
-        os.dup2(err_fd, 2)
-        os.close(out_write)
-        os.close(err_fd)
+        os.dup2(out_write.fd(), 1)
+        os.dup2(err_file.fd(), 2)
+        out_write.close()
+        err_file.close()
         case os.fork() {
           (R.error, why) then {
             os.write(2, "playground: the run's watchdog could not start: ${why}\n")
@@ -394,8 +394,8 @@ def run_code(emo_bin String, curfew_seconds Float64, runs_dir String, code Strin
                 os._exit(127)
               }
               (R.ok, discard) then {
-                os.dup2(discard, 2)
-                os.close(discard)
+                os.dup2(discard.fd(), 2)
+                discard.close()
               }
             }
             os.dup2(0, 1)
@@ -427,10 +427,10 @@ def run_code(emo_bin String, curfew_seconds Float64, runs_dir String, code Strin
       // The stderr file is read after the child is reaped — at the
       // collector's EOF every holder of the stdout write end is dead,
       // so the file says its last word.
-      os.close(out_write)
-      os.close(err_fd)
+      out_write.close()
+      err_file.close()
       const me = self_pid()
-      do collect(me, "stdout", out_read)
+      do collect(me, "stdout", out_read.fd())
       var out_text = ""
       while true {
         receive {

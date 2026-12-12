@@ -5,12 +5,15 @@ front of any byte stream, so readers issue few large reads instead of
 many small ones, writers coalesce small writes into few large ones,
 and both sides gain whole-line and up-to-a-delimiter reads on top of
 raw chunks. The shape follows Go's `bufio`: a `Reader` and a `Writer`
-over tiny structural interfaces, adapters for the concrete streams,
-and buffers the caller sizes explicitly.
+over the `io` shapes, and buffers the caller sizes explicitly.
 
-The package is pure Emo over `os`, so it runs on the targets `os`
-runs on: the ocaml and c targets, the ones with a Unix-shaped host,
-and wasm, where the fd calls ride the module's syscalls.
+`bufio` wraps streams; it never makes one. A descriptor stream is
+`os.File`, an in-memory stream is `bytes.Reader` or `bytes.Sink`, and
+a caller's own class needs only a matching `read` or `write`. Nothing
+here opens, closes, or owns what it wraps.
+
+The package is pure Emo, so it runs on the targets `os` runs on
+(`ocaml`, `c`, and `wasm`).
 
 ## Using the package
 
@@ -20,51 +23,69 @@ import "bufio"
 
 The standard library ships with the compiler, but its packages are
 versioned like any other: `import "bufio"` needs `"bufio" = "0.1.0"`
-in the manifest's `deps` block; the `os` package it builds on comes
+in the manifest's `deps` block; the `io` package it builds on comes
 through `bufio`'s own manifest.
 
 ## The stream shapes
 
-Two interfaces, one method each, carry the whole abstraction:
+The two interfaces live in `io`, the library's stream vocabulary:
 
 ```emo
-interface ByteReader {
+interface Reader {
   def read(n Int64) String
 }
 
-interface ByteWriter {
+interface Writer {
   def write(data String) Int64
 }
 ```
 
 `read(n)` returns up to `n` bytes — fewer only at end of stream — and
 the empty string once the stream is exhausted, exactly like
-`os.read`. `write(data)` takes every byte or raises; the return is
-the number of bytes taken. Any class with a matching `read` or
-`write` satisfies the interface by shape — the buffered `Reader`
-itself is a `ByteReader`, so readers stack.
+`os.read`. `write(data)` takes every byte or raises. Any class with a
+matching method satisfies the interface by shape — the buffered
+`Reader` itself is an `io.Reader`, so readers stack.
 
-The adapters hand the concrete streams:
+The stdlib's streams, all satisfied by structure:
+
+- `os.File` — a descriptor stream, from `os.open_read`,
+  `os.open_write`, `os.stdin`, or either end of `os.pipe`
+- `bytes.Reader` — an in-memory source, from `bytes.reader`
+- `bytes.Sink` — an in-memory sink, from `bytes.sink`
+- `bufio.Reader` — a buffered source
+
+## Opening a stream
+
+`bufio` opens nothing. A stream arrives already open, and the package
+never closes it: a `Reader` and a `Writer` wrap, they do not own.
+`os` is where a descriptor stream comes from — `open_read`,
+`open_write`, and `open_append` for files, `pipe` for an in-process
+pair, and `stdin` / `stdout` / `stderr` for the process's own three,
+open before the program starts on the Unix-shaped hosts (the wasm
+guest writes `stdout` and `stderr`, and refuses a read of `stdin`):
 
 ```emo
-def fd_reader(fd Int64) FdReader
-def fd_writer(fd Int64) FdWriter
+import "os"
+import "bufio"
 
-def bytes_reader(data String) BytesReader
-def bytes_writer() BytesSink
+const (R.ok, file) = os.open_read("notes.txt")
+const r = bufio.reader(file)
+const line = r.read_line()
+file.close()
 ```
 
-The fd adapters read and write through `os.read` and `os.write`, so
-files, pipes, and every other descriptor stream ride the same
-interface. The in-memory pair makes the buffered logic usable with
-nothing behind it: `BytesReader` serves a string's bytes, and
-`BytesSink` accumulates what it is handed — its `to_string` hands the
-accumulation back without draining it.
+A failed open is a value — `(R.error, reason)` with the errno text —
+so what a missing file means is the caller's decision. The example
+imports `os` beside `bufio`, and its manifest pins `"os" = "0.1.0"`
+too: `bufio`'s own manifest covers `bufio`'s source, not its callers'.
 
-`BytesSink` accumulates in chunks: a write costs the bytes written, and
-`to_string` joins them once, so building a large document through it is
-linear. `to_string` does not drain — it can be called repeatedly, and a
-later write extends the same accumulation.
+Closing is the caller's as well: the stream outlives the buffered
+one, so a `Writer` is `flush`-ed before the stream closes, and a
+`Reader` is simply done when it stops being used.
+
+The in-memory pair is the wider rule made concrete: a stream is
+anything that answers `read(n) String` or `write(data) Int64`, so a
+caller's own class joins without a descriptor and without an adapter.
 
 ## End of stream is a value
 
@@ -94,8 +115,8 @@ if line != "" {
 
 ```emo
 def default_size() Int64
-def reader(src ByteReader) Reader
-def reader_size(src ByteReader, size Int64) Reader
+def reader(src io.Reader) Reader
+def reader_size(src io.Reader, size Int64) Reader
 ```
 
 `default_size` is 4096. The size must be positive — a zero or
@@ -110,7 +131,7 @@ def peek(n Int64) String
 def discard(n Int64) Int64
 def unread_byte() Void
 def buffered() Int64
-def reset(src ByteReader) Void
+def reset(src io.Reader) Void
 def fill_once() Bool
 def fill_until(need Int64) Void
 def consume_through(delim String, acc String) String
@@ -148,8 +169,8 @@ source state their contracts.
 ## The Writer
 
 ```emo
-def writer(sink ByteWriter) Writer
-def writer_size(sink ByteWriter, size Int64) Writer
+def writer(sink io.Writer) Writer
+def writer_size(sink io.Writer, size Int64) Writer
 ```
 
 ```emo
@@ -158,7 +179,7 @@ def write_byte(b String) Void
 def flush() Void
 def buffered() Int64
 def available() Int64
-def reset(sink ByteWriter) Void
+def reset(sink io.Writer) Void
 def push(data String) Int64
 def write_rest(data String) Void
 ```
@@ -183,7 +204,8 @@ destructors, so the tail in the buffer belongs to the caller.
 ## The demo
 
 `examples/bufio_demo` exercises the whole surface end to end —
-in-memory streams, a file written through an 8-byte buffer that
-really flushes, read back through two stacked readers — and its
-golden output is checked byte-for-byte on every target the package
-declares — the interpreter, `c`, and `wasm`.
+in-memory streams through `bytes`, a file written through an 8-byte
+buffer that really flushes, read back through two stacked readers,
+then drained through an `io.Reader` — and its golden output is
+checked byte-for-byte on every target the package declares — the
+interpreter, `c`, and `wasm`.

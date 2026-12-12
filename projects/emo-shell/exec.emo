@@ -48,7 +48,7 @@ def start() shell.Shell {
   // on a terminal. The prompt rides stderr, so a redirected stdout
   // stays clean no matter what the session is.
   var interactive = os.isatty(0) && os.isatty(2)
-  var read_fd = 0
+  var input = os.stdin()
   var args = ArrayBuilder.new().to_array()
   var one_shot = false
   var command = ""
@@ -96,8 +96,8 @@ def start() shell.Shell {
             os.write(2, "emosh: " + why + "\n")
             os._exit(127)
           }
-          (R.ok, fd) then {
-            read_fd = fd
+          (R.ok, file) then {
+            input = file
           }
         }
         name = first
@@ -113,7 +113,7 @@ def start() shell.Shell {
     os.signal_ignore(os.sig_int)
     os.signal_ignore(os.sig_quit)
   }
-  return shell.Shell.new(interactive: interactive, name: name, read_fd: read_fd, args: args, one_shot: one_shot, command: command)
+  return shell.Shell.new(interactive: interactive, name: name, input: input, args: args, one_shot: one_shot, command: command)
 }
 
 def main_entry() Int64 {
@@ -1225,12 +1225,12 @@ def item_text(stages Array[parse.Cmd]) String {
 // The fork child of stage i: wire the pipe ends, reset the signals,
 // open its redirections, run the stage, and leave through _exit —
 // every path, no return.
-def in_child(sh shell.Shell, cmd parse.Cmd, i Int64, n Int64, read_fds Array[Int64], write_fds Array[Int64]) Void {
+def in_child(sh shell.Shell, cmd parse.Cmd, i Int64, n Int64, read_fds Array[os.File], write_fds Array[os.File]) Void {
   if i > 0 {
-    os.dup2(read_fds[i - 1], 0)
+    os.dup2(read_fds[i - 1].fd(), 0)
   }
   if i < n - 1 {
-    os.dup2(write_fds[i], 1)
+    os.dup2(write_fds[i].fd(), 1)
   }
   close_all(read_fds, write_fds)
   child_reset_signals()
@@ -1447,9 +1447,9 @@ def apply_redirs(sh shell.Shell, redirs Array[parse.Redir]) Int64 {
             sh.err("emosh: " + why)
             status = 1
           }
-          (R.ok, fd) then {
-            os.dup2(fd, redir.fd)
-            os.close(fd)
+          (R.ok, file) then {
+            os.dup2(file.fd(), redir.fd)
+            file.close()
           }
         }
       } else {
@@ -1459,9 +1459,9 @@ def apply_redirs(sh shell.Shell, redirs Array[parse.Redir]) Int64 {
               sh.err("emosh: " + why)
               status = 1
             }
-            (R.ok, fd) then {
-              os.dup2(fd, redir.fd)
-              os.close(fd)
+            (R.ok, file) then {
+              os.dup2(file.fd(), redir.fd)
+              file.close()
             }
           }
         } else {
@@ -1470,9 +1470,9 @@ def apply_redirs(sh shell.Shell, redirs Array[parse.Redir]) Int64 {
               sh.err("emosh: " + why)
               status = 1
             }
-            (R.ok, fd) then {
-              os.dup2(fd, redir.fd)
-              os.close(fd)
+            (R.ok, file) then {
+              os.dup2(file.fd(), redir.fd)
+              file.close()
             }
           }
         }
@@ -1492,12 +1492,12 @@ def child_reset_signals() Void {
 }
 
 // Closes every descriptor a pipeline made, both halves.
-def close_all(reads Array[Int64], writes Array[Int64]) Void {
+def close_all(reads Array[os.File], writes Array[os.File]) Void {
   for var r = 0; r < reads.length(); r = r + 1 {
-    os.close(reads[r])
+    reads[r].close()
   }
   for var w = 0; w < writes.length(); w = w + 1 {
-    os.close(writes[w])
+    writes[w].close()
   }
 }
 

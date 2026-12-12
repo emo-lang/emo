@@ -1,0 +1,105 @@
+// In-memory byte streams: a Reader over a string's bytes and a Sink
+// that accumulates what is written to it. Both satisfy the io shapes
+// by structure, so a buffer can sit in front of either with nothing
+// behind it — the pair that makes buffered logic testable, and that
+// turns a Writer into a string builder.
+//
+// A Reader is exhausted at the empty string, the rule every stream in
+// the library keeps. A Sink never loses what it is handed: to_string
+// answers the accumulation without draining it.
+
+// Reads from a string held in memory.
+class Reader {
+  def init(data String) {
+    self.data = data
+    self.pos = Box.new(0)
+  }
+
+  def read(n Int64) String {
+    if n < 0 {
+      raise Exception.new(message: "bytes: negative read of ${n} bytes")
+    }
+    const out = window(self.data, self.pos.read(), n)
+    self.pos.replace(self.pos.read() + out.length())
+    return out
+  }
+}
+
+// The in-memory sink sink() hands out: write appends, to_string hands
+// back everything accumulated so far, without draining it.
+//
+// Chunks, not one growing string: concatenating the whole accumulation
+// on every write is quadratic in the bytes written, while appending a
+// chunk to the deque is O(1). `to_string` copies each chunk once into
+// an exact-length buffer — linear — and leaves the deque intact by
+// rotating it (pop the front, push it back), so the call is not
+// draining.
+class Sink {
+  def init() {
+    self.chunks = List.new([])
+    self.size = Box.new(0)
+  }
+
+  def write(data String) Int64 {
+    if data != "" {
+      self.chunks.push_back(data)
+      self.size.replace(self.size.read() + data.length())
+    }
+    return data.length()
+  }
+
+  def to_string() String {
+    const out = Bytes.new(self.size.read())
+    const n = self.chunks.length()
+    var at = 0
+    for var i = 0; i < n; i = i + 1 {
+      const chunk = self.chunks.pop_front()
+      const data = chunk_bytes(chunk)
+      for var j = 0; j < data.length(); j = j + 1 {
+        out.set(at, data.get(j))
+        at = at + 1
+      }
+      self.chunks.push_back(chunk)
+    }
+    return out.to_string()
+  }
+}
+
+// A chunk's bytes through a typed signature: the deque's element type
+// stays gradual (an empty seed pins nothing), so the chunk crosses as
+// Unknown and the checker cannot hold the flow's types itself — this
+// def's Bytes result is the contract instead. (T8.24's Bytes.new
+// typing surfaced the gap: the receiver once Unknown left `out.set`
+// unchecked; typed, its Int64 argument check lit up and the gradual
+// flow refused.)
+def chunk_bytes(chunk String) Bytes {
+  return chunk.to_bytes()
+}
+
+// The clamped substring: a read near the end asks for more bytes than
+// remain, and substring raises on any out-of-bounds window, so every
+// window goes through here.
+def window(s String, start Int64, len Int64) String {
+  if start >= s.length() {
+    return ""
+  }
+  var take = len
+  if take < 0 {
+    take = 0
+  }
+  if start + take > s.length() {
+    take = s.length() - start
+  }
+  return s.substring(start, take)
+}
+
+// The reader over a string's bytes. The concrete type is returned so
+// the stream keeps its full surface; it satisfies io.Reader by shape.
+def reader(data String) Reader {
+  return Reader.new(data: data)
+}
+
+// A fresh sink, the accumulating end of an in-memory write.
+def sink() Sink {
+  return Sink.new()
+}

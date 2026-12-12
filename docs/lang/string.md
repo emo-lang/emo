@@ -241,6 +241,6 @@ true
 
 ## See also
 
-- `emo man bytes` — the buffer `to_bytes()` hands over
+- `emo man Bytes` — the buffer `to_bytes()` hands over
 - `emo man array` — what `chars()` and `split()` answer
 - `emo man map` — a map whose keys are strings or characters

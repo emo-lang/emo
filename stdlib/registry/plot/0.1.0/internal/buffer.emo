@@ -1,14 +1,14 @@
 // The output buffer the renderers write through. Chunked (a deque of
 // pieces), so writing is linear and `to_string` joins once — the same
-// shape `bufio.BytesSink` uses, kept private here because `plot` rides
-// all five targets and `bufio` is native-only.
+// shape `bytes.Sink` uses, kept private so the renderers depend on no
+// stream package.
 
 // A chunk's bytes through a typed signature: the deque's element type
 // stays gradual (an empty seed pins nothing), so a chunk crossed as
 // Unknown once left `out.set` unchecked — typed (T8.24's Bytes.new),
 // its Int64 argument check lit up and the gradual flow refused. This
 // def's Bytes result is the contract the checker holds instead — the
-// same bridge bufio.BytesSink crosses.
+// same bridge `bytes.Sink` crosses.
 def chunk_bytes(chunk String) Bytes {
   return chunk.to_bytes()
 }

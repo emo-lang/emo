@@ -1,0 +1,20 @@
+// The stream shapes: what a byte source and a byte sink look like.
+// Two interfaces, one method each, with no implementation and no
+// dependency — the vocabulary every package that moves bytes shares.
+//
+// Satisfaction is structural: a class with a matching read or write
+// satisfies the interface without naming it, so os.File, bytes.Reader,
+// bytes.Sink, and every buffered bufio.Reader answer here by shape.
+//
+// The contracts are the ones os.read set: read(n) returns up to n
+// bytes — fewer only at end of stream — and the empty string once the
+// stream is exhausted; write(data) takes every byte or raises, and
+// answers how many it took.
+
+interface Reader {
+  def read(n Int64) String
+}
+
+interface Writer {
+  def write(data String) Int64
+}

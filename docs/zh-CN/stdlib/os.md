@@ -1,8 +1,8 @@
 # `os` 包
 
 标准库的进程级接口：进程 id、`fork`、`execv`、`execvp`、`waitpid`、
-管道、描述符接线、环境变量、信号、工作目录、目录列举，以及裸
-(非缓冲、基于 fd)文件 IO——系统程序在搭建一切之前需要的底层能力
+管道、描述符接线、环境变量、信号、工作目录、目录列举、打开的文件，
+以及裸(非缓冲、基于 fd)IO——系统程序在搭建一切之前需要的底层能力
 (shell 便是其一)。与格式包不同，`os` 不是纯 Emo：它的调用分发
 到以 POSIX 为底座的运行时实现，因此只声明宿主能承载这套接口的
 目标——`ocaml`、`c`，以及 `wasm`(fd、目录与工作目录半边;进程半边
@@ -27,6 +27,13 @@ import "os"
 原始状态字同理;`execv` 失败时返回而不是抛出——那是 fork 子进程接
 `_exit` 的暗号;`execvp` 把失败作为值回答 `(R.error, reason)`
 ——与其他调用同一类 errno reason。
+
+描述符表面分两层，这个划分是有意的。`File` 是流层：`read`、`write`
+和 `close` 失败时 raise，因为它们满足的 `io` 形状没有第二个答案。
+裸调用——`read`、`write`、`close` 以及 `open_*` 各门——保留
+`(R.ok, value)` 的划分，供要自己决定失败含义的代码使用。想要可恢复
+文件错误的程序留在裸层;把文件当作普通流的程序拿走 `File`，在它那里失
+败以 raise 到达。
 
 ## 进程
 
@@ -163,42 +170,82 @@ signal_ignore 99: invalid signal")`——两个目标上文字相同，由构造
 ## 管道
 
 ```emo
-def pipe() (R, (Int64, Int64))
+def pipe() (R, (File, File))
 ```
 
-`(R.ok, (读端, 写端))`——单向、字节流、进程内。经典形状，一写一读：
+`(R.ok, (读端, 写端))`——单向、字节流、进程内，两端各是一个 `File`。
+经典形状，一写一读：
 
 ```emo
 const (R.ok, p) = os.pipe()
 const (R.ok, pid) = os.fork()
 if pid == 0 {
-  os.close(p[0])
-  os.write(p[1], "from the child")
-  os.close(p[1])
+  p[0].close()
+  p[1].write("from the child")
+  p[1].close()
   os._exit(0)
 }
-os.close(p[1])
-const (R.ok, text) = os.read(p[0], 64)
-println(text)
-os.close(p[0])
+p[1].close()
+println(p[0].read(64))
+p[0].close()
 ```
 
-## 裸文件 IO
+`p[0].fd()` 和 `p[1].fd()` 为 `dup2` 及其他描述符接线回答号码;`pipe`
+本身交出的是流层。
+
+## 文件句柄与裸文件 IO
 
 非缓冲：每次 `read` 和 `write` 都直接进内核。
 
 ```emo
-def open_read(path String) (R, Int64)
-def open_write(path String) (R, Int64)
-def open_append(path String) (R, Int64)
+class File {
+  def fd() Int64
+  def read(n Int64) String
+  def write(data String) Int64
+  def close() Void
+}
+
+def file(fd Int64) File
+def stdin() File
+def stdout() File
+def stderr() File
+
+def open_read(path String) (R, File)
+def open_write(path String) (R, File)
+def open_append(path String) (R, File)
+
 def read(fd Int64, n Int64) (R, String)
 def write(fd Int64, data String) (R, Int64)
 def close(fd Int64) (R, Int64)
 ```
 
-`open_write` 创建或截断;`open_append` 创建或追加;两者都只以写
-方式打开。`read` 最多返回 `n` 字节——有多少给多少，文件末尾返回
-空串。`write` 返回实际写入的字节数。
+`open_read`、`open_write` 和 `open_append` 回答一个 `File`——流层，
+也就是 `io.Reader` 和 `io.Writer` 描述的形状，所以
+`bufio.reader(file)` 和 `bufio.writer(file)` 原样接收它。
+`open_write` 创建或截断;`open_append` 创建或追加;两者都只以写方式
+打开。`stdin()`、`stdout()` 和 `stderr()` 是进程自己的三个描述符;
+`file(fd)` 包装程序已经持有的号码(继承来的描述符，或裸调用回答的
+一个)。
+
+`File.read(n)` 回答至多 `n` 字节——可用字节更少时就更少，文件末尾
+返回空串。`File.write(data)` 要么收下全部字节要么 raise，短写循环
+补齐，返回 `data.length()`。`File.close()` 关闭描述符。三者失败时都
+raise errno reason;`File.fd()` 为 `dup2`、`isatty`、`tty_raw` 和下面
+的裸调用回答号码。
+
+裸调用是可恢复层——同样的 syscall，失败作为值：`read` 返回至多
+`n` 字节，`write` 返回内核收下的字节数，`close` 回答 `(R.ok, 0)`。
+需要决定失败含义的程序留在这里;把描述符当流用的程序拿走 `File`。
+
+```emo
+import "os"
+
+const (R.ok, file) = os.open_write("notes.txt")
+file.write("hello\n")
+file.close()
+
+const (R.ok, text) = os.read(0, 64)  // 裸层，失败作为值
+```
 
 ## 目录与工作目录
 

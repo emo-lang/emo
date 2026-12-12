@@ -241,6 +241,6 @@ true
 
 ## 参见
 
-- `emo man bytes`——`to_bytes()` 交给你的缓冲区
+- `emo man Bytes`——`to_bytes()` 交给你的缓冲区
 - `emo man array`——`chars()` 与 `split()` 返回什么
 - `emo man map`——键为字符串或字符的 map

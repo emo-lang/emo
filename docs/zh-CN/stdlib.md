@@ -31,7 +31,9 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | 包 | 提供的能力 | 目标 |
 |---|---|---|
 | [`file`](#file-包) | 整文件读写 | `ocaml`、`c`、`wasm` |
-| [`os`](#os-包) | 进程、管道、描述符接线、环境、信号、裸 fd IO、目录 | `ocaml`、`c`、`wasm`（fd/目录半边） |
+| [`os`](#os-包) | 进程、管道、描述符接线、环境、信号、文件句柄与裸 fd IO、目录 | `ocaml`、`c`、`wasm`（fd/目录半边） |
+| [`io`](#io-包) | 流的形状：`Reader` 与 `Writer` | 全部五个 |
+| [`bytes`](#bytes-包) | 字符串之上的内存流 | 全部五个 |
 | [`bufio`](#bufio-包) | 任意流上的缓冲读写 | `ocaml`、`c`、`wasm` |
 | [`net`](#net-包) | TCP、UDP、Unix 域套接字、DNS、TLS | `ocaml`、`c`、`typescript` |
 | [`http`](#http-包) | HTTP 客户端 | `ocaml`、`c`、`typescript` |
@@ -95,7 +97,7 @@ println(text)
 
 ## os 包
 
-进程级的外部接口：进程 id、`fork`、`execv`、`execvp`、`waitpid`、管道、描述符接线、环境变量、信号、工作目录、目录列举，以及裸(无缓冲、基于 fd 的)文件 IO——系统程序在构建任何东西之前需要的机器。
+进程级的外部接口：进程 id、`fork`、`execv`、`execvp`、`waitpid`、管道、描述符接线、环境变量、信号、工作目录、目录列举、打开的文件，以及裸(无缓冲、基于 fd 的)IO——系统程序在构建任何东西之前需要的机器。
 
 ```emo
 def getpid() Int64
@@ -105,11 +107,15 @@ def waitpid(pid Int64) (Int64, Int64)
 def execv(path String, argv Array[String]) Void
 def _exit(status Int64) Void
 
-def pipe() (R, (Int64, Int64))
+def pipe() (R, (File, File))
 
-def open_read(path String) (R, Int64)
-def open_write(path String) (R, Int64)
-def open_append(path String) (R, Int64)
+def open_read(path String) (R, File)
+def open_write(path String) (R, File)
+def open_append(path String) (R, File)
+def file(fd Int64) File
+def stdin() File
+def stdout() File
+def stderr() File
 def read(fd Int64, n Int64) (R, String)
 def write(fd Int64, data String) (R, Int64)
 def close(fd Int64) (R, Int64)
@@ -125,34 +131,52 @@ def chdir(path String) (R, Int64)
 
 `fork()` 以 `(R.ok, pid)` 回答——子进程得 `0`，父进程得子进程的 pid——子进程通过 `_exit` 离开。`waitpid(pid)` 返回 `(pid, status)`，`status` 是内核原始的 16 位状态字，由 `wait_exited` / `wait_exit_code` / `wait_signaled` / `wait_signal` / `wait_stopped` / `wait_stop_signal` 这些助手解码。`open_write` 创建或截断，`open_append` 创建或追加;`read` 最多返回 `n` 字节，文件结束返回空字符串。`list_dir` 返回按字节序排序的目录项名，不含 `.` 和 `..`，两个目标上顺序一致。
 
-目标：`["ocaml", "c"]`。参考：[`docs/zh-CN/stdlib/os.md`](stdlib/os.md) · 示例：`examples/os_demo`。
+`open_*` 各门和 `pipe` 的两端都回答一个 `File`——流层，按形状满足 `io.Reader` 和 `io.Writer`，`read`、`write`、`close` 失败时 raise errno reason。`stdin()`、`stdout()` 和 `stderr()` 是进程自己的三个;`file(fd)` 包装程序已经持有的描述符，`File.fd()` 回到号码供 `dup2` 使用。裸 `read` / `write` / `close` 保留 `(R.ok, value)` 的划分，供要自己决定失败含义的代码使用。
 
-## bufio 包
+目标：`["ocaml", "c", "wasm"]`。参考：[`docs/zh-CN/stdlib/os.md`](stdlib/os.md) · 示例：`examples/os_demo`。
 
-缓冲 IO：在任意字节流前面放一块固定大小的内存缓冲，读方少量大块地读，写方把小写合并成大写，双方都获得整行和读到分隔符为止的读取。形状沿 Go 的 `bufio`：一个 `Reader` 和一个 `Writer`，架在两个单方法结构接口之上，具体流各有适配器，缓冲大小由调用方显式给定。
+## io 包
+
+流的词汇：两个单方法接口，没有实现，也没有依赖。`read(n)` 回答至多 `n` 字节——流结束时是空字符串;`write(data)` 要么收下全部字节要么 raise。满足关系是结构化的，所以 `os.File`、`bytes.Reader`、`bytes.Sink` 和 `bufio.Reader` 都不需要写出接口名就回答在这里。
 
 ```emo
-interface ByteReader {
+interface Reader {
   def read(n Int64) String
 }
 
-interface ByteWriter {
+interface Writer {
   def write(data String) Int64
 }
-
-def fd_reader(fd Int64) FdReader
-def fd_writer(fd Int64) FdWriter
-def bytes_reader(data String) BytesReader
-def bytes_writer() BytesSink
-
-def default_size() Int64          // 4096
-def reader(src ByteReader) Reader
-def reader_size(src ByteReader, size Int64) Reader
-def writer(sink ByteWriter) Writer
-def writer_size(sink ByteWriter, size Int64) Writer
 ```
 
-任何具备匹配 `read` 或 `write` 的类都按形状满足接口，所以读缓冲可以层层堆叠。`Reader`：
+目标：全部五个。参考：[`docs/zh-CN/stdlib/io.md`](stdlib/io.md) · 示例：`examples/bufio_demo`。
+
+## bytes 包
+
+内存流：字符串字节之上的 `Reader`，以及累积写入内容的 `Sink`。这一对让缓冲逻辑在身后空无一物时也能使用，也把 `bufio.Writer` 变成字符串构造器。
+
+```emo
+def reader(data String) Reader
+def sink() Sink
+```
+
+`Sink.to_string` 交回累积内容而不排空——可重复调用，之后的写入会延长同一份累积。
+
+目标：全部五个。参考：[`docs/zh-CN/stdlib/bytes.md`](stdlib/bytes.md) · 示例：`examples/bufio_demo`。
+
+## bufio 包
+
+缓冲 IO：在任意字节流前面放一块固定大小的内存缓冲，读方少量大块地读，写方把小写合并成大写，双方都获得整行和读到分隔符为止的读取。形状沿 Go 的 `bufio`：一个 `Reader` 和一个 `Writer`，架在 `io` 的形状之上，缓冲大小由调用方显式给定。
+
+```emo
+def default_size() Int64          // 4096
+def reader(src io.Reader) Reader
+def reader_size(src io.Reader, size Int64) Reader
+def writer(sink io.Writer) Writer
+def writer_size(sink io.Writer, size Int64) Writer
+```
+
+这些都不打开任何东西：`bufio` 包装流，从不制造流。描述符流是 `os.File`(`os.open_read`、`os.stdin`、`os.pipe` 的任一端)，内存流是 `bytes.Reader` 或 `bytes.Sink`，调用方自己的类只要有一个匹配的 `read` 或 `write` 即可。`bufio` 对它包装的东西既不开也不关，而带缓冲的 `Reader` 本身就是 `io.Reader`，所以读缓冲可以层层堆叠。`Reader`：
 
 ```emo
 r.read(n)            // 最多 n 字节;流结束返回 ""
@@ -179,7 +203,7 @@ w.reset(sink)   // 先刷出,再改挂到 sink
 
 流结束是一个值——空字符串——绝不是异常;`read_line` 保留终止符，空行因此始终可以和流结束区分。`Writer` 在流结束前必须 `flush`：缓冲里的尾巴属于调用方。
 
-目标：`["ocaml", "c"]`(构建在 `os` 之上，由它自己的 manifest 固定)。参考：[`docs/zh-CN/stdlib/bufio.md`](stdlib/bufio.md) · 示例：`examples/bufio_demo`。
+目标：`["ocaml", "c", "wasm"]`。参考：[`docs/zh-CN/stdlib/bufio.md`](stdlib/bufio.md) · 示例：`examples/bufio_demo`。
 
 ## net 包
 

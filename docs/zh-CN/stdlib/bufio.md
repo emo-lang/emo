@@ -3,12 +3,15 @@
 标准库的带缓冲 IO：在任意字节流前面放一块固定大小的内存缓冲，读方
 用少量大读取替代大量小读取，写方把零碎写入合并成少量大写入，双方
 在原始字节块之上获得整行读取和读到分隔符为止的读取。形态参照 Go
-的 `bufio`：结构化小接口之上的 `Reader` 和 `Writer`，具体流的适配
-器，以及由调用方显式定大小的缓冲区。
+的 `bufio`：`io` 形状之上的 `Reader` 和 `Writer`，以及由调用方显式
+定大小的缓冲区。
 
-包是 `os` 之上的纯 Emo，所以它运行在 `os` 运行的目标上：ocaml 和
-c 这两个有 Unix 形态宿主的目标，以及 fd 调用走模块 syscall 的
-wasm。
+`bufio` 只包装流，从不制造流。描述符流是 `os.File`，内存流是
+`bytes.Reader` 或 `bytes.Sink`，调用方自己的类只要有一个匹配的
+`read` 或 `write` 即可。包对它包装的东西既不开也不关，也不拥有。
+
+包是纯 Emo，所以它运行在 `os` 运行的目标上(`ocaml`、`c` 和
+`wasm`)。
 
 ## 使用包
 
@@ -16,46 +19,65 @@ wasm。
 import "bufio"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "bufio"` 需要在 manifest 的 `deps` 块里钉上 `"bufio" = "0.1.0"`;它依赖的 `os` 由 `bufio` 自己的 manifest 带入。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "bufio"` 需要在 manifest 的 `deps` 块里钉上 `"bufio" = "0.1.0"`;它依赖的 `io` 由 `bufio` 自己的 manifest 带入。
 
-## 流的两个形状
+## 流的形状
 
-两个接口，各一个方法，承载全部抽象：
+两个接口住在 `io`，也就是标准库的流词汇：
 
 ```emo
-interface ByteReader {
+interface Reader {
   def read(n Int64) String
 }
 
-interface ByteWriter {
+interface Writer {
   def write(data String) Int64
 }
 ```
 
 `read(n)` 返回至多 `n` 字节——只在流结束时更少——流耗尽后返回空
 字符串，与 `os.read` 的约定完全一致。`write(data)` 要么收下全部字
-节要么抛出;返回值是收下的字节数。任何具有匹配 `read` 或 `write`
-方法的类都按形状满足接口——带缓冲的 `Reader` 本身就是
-`ByteReader`，所以读取器可以层层叠加。
+节要么抛出。任何具有匹配方法的类都按形状满足接口——带缓冲的
+`Reader` 本身就是 `io.Reader`，所以读取器可以层层叠加。
 
-适配器交出具体的流：
+标准库的流全部按结构满足它们：
+
+- `os.File` — 描述符流，来自 `os.open_read`、`os.open_write`、
+  `os.stdin`，或 `os.pipe` 的任一端
+- `bytes.Reader` — 内存源，来自 `bytes.reader`
+- `bytes.Sink` — 内存汇，来自 `bytes.sink`
+- `bufio.Reader` — 带缓冲的源
+
+## 如何打开一个流
+
+`bufio` 自己不打开任何东西。流总是以已打开的状态传进来，包也从不关
+闭它：`Reader` 和 `Writer` 只是包装，不拥有。描述符流来自 `os`——
+文件用 `open_read`、`open_write`、`open_append`，进程内的一对用
+`pipe`，进程自己的三个用 `stdin` / `stdout` / `stderr`，在 Unix
+形态的宿主上程序启动前就已打开(wasm 客户机可以写 `stdout` 和
+`stderr`，读 `stdin` 会被拒绝)：
 
 ```emo
-def fd_reader(fd Int64) FdReader
-def fd_writer(fd Int64) FdWriter
+import "os"
+import "bufio"
 
-def bytes_reader(data String) BytesReader
-def bytes_writer() BytesSink
+const (R.ok, file) = os.open_read("notes.txt")
+const r = bufio.reader(file)
+const line = r.read_line()
+file.close()
 ```
 
-fd 适配器通过 `os.read` 和 `os.write` 读写，文件、管道和其他一切
-描述符流走同一个接口。内存中的一对让缓冲逻辑在没有幕后事物的情
-况下可用：`BytesReader` 供给一个字符串的字节，`BytesSink` 收集交
-给它的东西——它的 `to_string` 把积累的内容取回来，且不取空。
+打开失败是一个值——`(R.error, reason)`，reason 带 errno 文本——所以
+缺文件意味着什么由调用方决定。示例在 `bufio` 之外还导入了 `os`，它
+的 manifest 也要钉上 `"os" = "0.1.0"`：`bufio` 自己的 manifest 覆盖
+的是 `bufio` 的源码，不是调用方。
 
-`BytesSink` 按分块累积：一次写入只花写入的字节，`to_string` 只拼一次，
-所以用它构建大文档是线性的。`to_string` 不取空——可以反复调用，之后的
-写入会继续累加到同一份内容上。
+关闭同样归调用方：流比缓冲流活得久，所以 `Writer` 要在流关闭之前
+`flush`，`Reader` 则用完即弃，不需要告别。
+
+内存中的那一对是更宽规则的具体化：只要答得出 `read(n) String` 或
+`write(data) Int64` 就是流，调用方自己的类不用描述符、也不用适配器
+就能加入。
 
 ## 流结束是一个值
 
@@ -82,8 +104,8 @@ if line != "" {
 
 ```emo
 def default_size() Int64
-def reader(src ByteReader) Reader
-def reader_size(src ByteReader, size Int64) Reader
+def reader(src io.Reader) Reader
+def reader_size(src io.Reader, size Int64) Reader
 ```
 
 `default_size` 是 4096。大小必须为正——零或负的缓冲在构造时抛出。
@@ -97,7 +119,7 @@ def peek(n Int64) String
 def discard(n Int64) Int64
 def unread_byte() Void
 def buffered() Int64
-def reset(src ByteReader) Void
+def reset(src io.Reader) Void
 def fill_once() Bool
 def fill_until(need Int64) Void
 def consume_through(delim String, acc String) String
@@ -127,8 +149,8 @@ def consume_through(delim String, acc String) String
 ## Writer
 
 ```emo
-def writer(sink ByteWriter) Writer
-def writer_size(sink ByteWriter, size Int64) Writer
+def writer(sink io.Writer) Writer
+def writer_size(sink io.Writer, size Int64) Writer
 ```
 
 ```emo
@@ -137,7 +159,7 @@ def write_byte(b String) Void
 def flush() Void
 def buffered() Int64
 def available() Int64
-def reset(sink ByteWriter) Void
+def reset(sink io.Writer) Void
 def push(data String) Int64
 def write_rest(data String) Void
 ```
@@ -158,6 +180,7 @@ def write_rest(data String) Void
 
 ## 示例
 
-`examples/bufio_demo` 端到端演练全部表面——内存流、经 8 字节缓冲
-真实落盘的文件写入、再经两层叠加的读取器读回——其金子输出在解释
-器、`c` 和 `wasm` 目标上逐字节校验。
+`examples/bufio_demo` 端到端演练全部表面——经 `bytes` 的内存流、经
+8 字节缓冲真实落盘的文件写入、再经两层叠加的读取器读回、最后经
+`io.Reader` 排空——其基准输出在解释器、`c` 和 `wasm` 目标上逐字节
+校验。

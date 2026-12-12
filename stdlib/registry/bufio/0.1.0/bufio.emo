@@ -1,12 +1,16 @@
-import "os"
+import "io"
 
 // The buffered IO library: a fixed-size memory buffer in front of any
 // byte stream, so readers issue few large reads instead of many small
 // ones, writers coalesce small writes into few large ones, and both
 // sides gain whole-line and up-to-a-delimiter reads on top of raw
 // chunks. The shape follows Go's bufio: a Reader and a Writer over
-// tiny structural interfaces, adapters for the concrete streams, and
-// buffers the caller sizes explicitly.
+// the io shapes, and buffers the caller sizes explicitly.
+//
+// The package wraps streams; it never makes one. A descriptor stream
+// is os.File, an in-memory stream is bytes.Reader or bytes.Sink, and
+// a caller's own class needs only a matching read or write. Nothing
+// here opens, closes, or owns what it wraps.
 //
 // Emo has no error channel, so end of stream is a value, not an
 // exception: read, read_byte, read_line, and read_string all return
@@ -17,145 +21,8 @@ import "os"
 // through. read_line keeps the terminator, because an empty line and
 // the end of the stream must never be the same answer.
 //
-// The module is POSIX through os: it runs on the ocaml and c targets,
-// the targets with a Unix-shaped host. Declaring it for the browser
-// or bytecode targets is a package error before any code runs.
-
-// ---- the two stream shapes ----
-
-// A byte source: read(n) returns up to n bytes, fewer only at end of
-// stream, and the empty string once the stream is exhausted. (The
-// empty string is also the answer to a read of zero bytes — the
-// caller asked for nothing.)
-interface ByteReader {
-  def read(n Int64) String
-}
-
-// A byte sink: write(data) takes every byte or raises; the return is
-// the number of bytes taken, always data's full length.
-interface ByteWriter {
-  def write(data String) Int64
-}
-
-// ---- the two in-memory streams ----
-
-// Reads from a string held in memory.
-class BytesReader {
-  def init(data String) {
-    self.data = data
-    self.pos = Box.new(0)
-  }
-
-  def read(n Int64) String {
-    if n < 0 {
-      raise Exception.new(message: "bufio: negative read of ${n} bytes")
-    }
-    const out = window(self.data, self.pos.read(), n)
-    self.pos.replace(self.pos.read() + out.length())
-    return out
-  }
-}
-
-// The in-memory sink bytes_writer hands out: write appends, to_string
-// hands back everything accumulated so far, without draining it.
-//
-// Chunks, not one growing string: concatenating the whole accumulation
-// on every write is quadratic in the bytes written, while appending a
-// chunk to the deque is O(1). `to_string` copies each chunk once into
-// an exact-length buffer — linear — and leaves the deque intact by
-// rotating it (pop the front, push it back), so the call is not
-// draining.
-// A chunk's bytes through a typed signature: the deque's element type
-// stays gradual (an empty seed pins nothing), so the chunk crosses as
-// Unknown and the checker cannot hold the flow's types itself — this
-// def's Bytes result is the contract instead. (T8.24's Bytes.new
-// typing surfaced the gap: the receiver once Unknown left `out.set`
-// unchecked; typed, its Int64 argument check lit up and the gradual
-// flow refused.)
-def chunk_bytes(chunk String) Bytes {
-  return chunk.to_bytes()
-}
-
-class BytesSink {
-  def init() {
-    self.chunks = List.new([])
-    self.size = Box.new(0)
-  }
-
-  def write(data String) Int64 {
-    if data != "" {
-      self.chunks.push_back(data)
-      self.size.replace(self.size.read() + data.length())
-    }
-    return data.length()
-  }
-
-  def to_string() String {
-    const out = Bytes.new(self.size.read())
-    const n = self.chunks.length()
-    var at = 0
-    for var i = 0; i < n; i = i + 1 {
-      const chunk = self.chunks.pop_front()
-      const data = chunk_bytes(chunk)
-      for var j = 0; j < data.length(); j = j + 1 {
-        out.set(at, data.get(j))
-        at = at + 1
-      }
-      self.chunks.push_back(chunk)
-    }
-    return out.to_string()
-  }
-}
-
-// ---- adapters ----
-
-// Reads from an open os file descriptor.
-class FdReader {
-  def init(fd Int64) {
-    self.fd = fd
-  }
-
-  def read(n Int64) String {
-    case os.read(self.fd, n) {
-      (R.error, why) then { raise Exception.new(message: why) }
-      (R.ok, text)   then { return text }
-    }
-  }
-}
-
-// Writes to an open os file descriptor.
-class FdWriter {
-  def init(fd Int64) {
-    self.fd = fd
-  }
-
-  def write(data String) Int64 {
-    case os.write(self.fd, data) {
-      (R.error, why) then { raise Exception.new(message: why) }
-      (R.ok, put)    then { return put }
-    }
-  }
-}
-
-// The four adapters, returning their concrete types: a stream keeps
-// its full surface (a BytesSink answers to_string, for one), and it
-// still satisfies the interface above it by shape, so it hands to
-// reader and writer unchanged.
-def bytes_reader(data String) BytesReader {
-  return BytesReader.new(data: data)
-}
-
-def bytes_writer() BytesSink {
-  return BytesSink.new()
-}
-
-def fd_reader(fd Int64) FdReader {
-  return FdReader.new(fd: fd)
-}
-
-def fd_writer(fd Int64) FdWriter {
-  return FdWriter.new(fd: fd)
-}
+// The module is pure Emo and declares ocaml, c, and wasm — the
+// targets its callers' streams ride today.
 
 // The buffer size reader and writer get when the caller does not name
 // one — Go's defaultBufferSize.
@@ -193,7 +60,7 @@ def window(s String, start Int64, len Int64) String {
 // ---- Reader ----
 
 class Reader {
-  def init(src ByteReader, size Int64) {
+  def init(src io.Reader, size Int64) {
     if size < 1 {
       raise Exception.new(message: "bufio: the buffer size must be positive, got ${size}")
     }
@@ -212,7 +79,7 @@ class Reader {
   // Starts over: the buffer is emptied and reading continues from src.
   // Unflushed bytes do not exist on this side — a Reader never holds
   // bytes back — so the reset is silent by nature.
-  def reset(src ByteReader) Void {
+  def reset(src io.Reader) Void {
     self.src.replace(src)
     self.data.replace("")
     self.r.replace(0)
@@ -387,7 +254,7 @@ class Reader {
 // ---- Writer ----
 
 class Writer {
-  def init(sink ByteWriter, size Int64) {
+  def init(sink io.Writer, size Int64) {
     if size < 1 {
       raise Exception.new(message: "bufio: the buffer size must be positive, got ${size}")
     }
@@ -457,7 +324,7 @@ class Writer {
   }
 
   // Flushes what is pending, then starts over on sink.
-  def reset(sink ByteWriter) Void {
+  def reset(sink io.Writer) Void {
     self.flush()
     self.sink.replace(sink)
   }
@@ -473,18 +340,18 @@ class Writer {
 
 // ---- construction ----
 
-def reader(src ByteReader) Reader {
+def reader(src io.Reader) Reader {
   return Reader.new(src: src, size: default_size())
 }
 
-def reader_size(src ByteReader, size Int64) Reader {
+def reader_size(src io.Reader, size Int64) Reader {
   return Reader.new(src: src, size: size)
 }
 
-def writer(sink ByteWriter) Writer {
+def writer(sink io.Writer) Writer {
   return Writer.new(sink: sink, size: default_size())
 }
 
-def writer_size(sink ByteWriter, size Int64) Writer {
+def writer_size(sink io.Writer, size Int64) Writer {
   return Writer.new(sink: sink, size: size)
 }

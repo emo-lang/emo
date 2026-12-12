@@ -6,6 +6,13 @@
 // the reason a string stating exactly which system call failed and why
 // (`os: open /x: no such file...`) — no error codes, no nil.
 //
+// The descriptor surface comes in two layers. File wraps an open
+// descriptor as a stream — read, write, close — for code that treats
+// a file like any other stream; it raises on failure, because the
+// stream shapes it satisfies have no second answer. The raw calls
+// below take and answer numbers with the `(R.ok, value)` split
+// intact, for code that decides what a failure means.
+//
 // The module is POSIX: it runs on the ocaml and c targets, the targets
 // with a Unix-shaped host. On the wasm target the fd, directory, and
 // working-directory half runs — every call crosses to the host's own
@@ -137,8 +144,11 @@ def tty_restore(fd Int64, saved Array[Int64]) (R, Int64) {
   return emo.os_tty_restore(fd, saved)
 }
 
-def pipe() (R, (Int64, Int64)) {
-  return emo.os_pipe()
+def pipe() (R, (File, File)) {
+  case emo.os_pipe() {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, ends)  then { return (R.ok, (file(ends[0]), file(ends[1]))) }
+  }
 }
 
 // Replaces the calling process. argv[0] is conventionally the program
@@ -217,16 +227,97 @@ def _exit(status Int64) Void {
   emo.os__exit(status)
 }
 
-def open_read(path String) (R, Int64) {
-  return emo.os_open_read(path)
+// An open descriptor as a stream: open_read, open_write, open_append,
+// and both ends of pipe answer one, and stdin, stdout, and stderr are
+// the process's own three. A File is unbuffered — every read and
+// write crosses to the kernel — and satisfies io.Reader and io.Writer
+// by shape, so bufio.reader and bufio.writer take it unchanged.
+class File {
+  def init(fd Int64) {
+    self.fd = fd
+  }
+
+  // The underlying descriptor, for the raw calls and the descriptor
+  // plumbing (dup2, isatty, tty_raw) that take a number.
+  def fd() Int64 {
+    return self.fd
+  }
+
+  // Up to n bytes; the empty string at end of stream. The body calls
+  // the runtime door directly: a bare `read` here would name this
+  // method, not the module's own read.
+  def read(n Int64) String {
+    case emo.os_read(self.fd, n) {
+      (R.error, why) then { raise Exception.new(message: why) }
+      (R.ok, text)   then { return text }
+    }
+  }
+
+  // Every byte or a raise: a short kernel write is the rest written
+  // in turn, so the count is always data's full length.
+  def write(data String) Int64 {
+    var at = 0
+    while at < data.length() {
+      case emo.os_write(self.fd, data.substring(at, data.length() - at)) {
+        (R.error, why) then { raise Exception.new(message: why) }
+        (R.ok, put) then {
+          if put < 1 {
+            raise Exception.new(message: "os: write ${self.fd}: no bytes taken")
+          }
+          at = at + put
+        }
+      }
+    }
+    return data.length()
+  }
+
+  // Closes the descriptor; closing one already closed raises the
+  // errno reason, like every other File failure.
+  def close() Void {
+    case emo.os_close(self.fd) {
+      (R.error, why) then { raise Exception.new(message: why) }
+      (R.ok, _)      then {}
+    }
+  }
 }
 
-def open_write(path String) (R, Int64) {
-  return emo.os_open_write(path)
+// Wraps a descriptor the program already holds — an inherited number,
+// or one a raw call answered.
+def file(fd Int64) File {
+  return File.new(fd: fd)
 }
 
-def open_append(path String) (R, Int64) {
-  return emo.os_open_append(path)
+def stdin() File {
+  return file(0)
+}
+
+def stdout() File {
+  return file(1)
+}
+
+def stderr() File {
+  return file(2)
+}
+
+def open_read(path String) (R, File) {
+  case emo.os_open_read(path) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, fd)    then { return (R.ok, file(fd)) }
+  }
+}
+
+def open_write(path String) (R, File) {
+  case emo.os_open_write(path) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, fd)    then { return (R.ok, file(fd)) }
+  }
+}
+
+def open_append(path String) (R, File) {
+  case emo.os_open_append(path) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, fd)    then { return (R.ok, file(fd)) }
+  }
 }
 
 // Reads up to n bytes; the empty string means end of file.
