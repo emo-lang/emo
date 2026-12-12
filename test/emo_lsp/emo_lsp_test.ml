@@ -670,6 +670,32 @@ let test_buffer_declaration_completion () =
     "a parameter completes too" true
     (completion_item_named "url" items <> None)
 
+let test_buffer_word_completion () =
+  (* a name the buffer spells without declaring completes from its bare
+     prefix the way Vim's own keyword completion does — `greet` under a
+     `src.lib.greet(...)` line answers `gr` — while a label the other
+     sources already offer is not repeated and the token still being
+     spelled stays out *)
+  let text = "println(src.lib.greet(\"world\"))\ngr" in
+  let offset = String.length text in
+  let items, _ = parse_like_server ~file:"test.emo" text in
+  let items =
+    Lsp_completion.items_for ~ix:(Lsp_index.standalone ()) ~file:"test.emo"
+      ~items ~offset ~text ~registry:None
+  in
+  (match completion_item_named "greet" items with
+  | Some i ->
+      Alcotest.(check int)
+        "a word from the buffer" 1 (* Text *)
+        i.Lsp_completion.kind
+  | None -> Alcotest.fail "no greet after gr");
+  Alcotest.(check int)
+    "the builtin is offered once" 1
+    (List.length (items_named "println" items));
+  Alcotest.(check bool)
+    "the half-spelled token stays out" true
+    (completion_item_named "gr" items = None)
+
 (* Every import needs a manifest pin: a scoped name and a standard-library
    short name alike are E5006, the latter's hint naming the version to add;
    a name the registry does not publish is E5009. *)
@@ -1125,6 +1151,7 @@ let () =
           tc "import name completion" test_import_name_completion;
           tc "own module name completion" test_own_module_completion;
           tc "buffer declaration completion" test_buffer_declaration_completion;
+          tc "buffer word completion" test_buffer_word_completion;
         ] );
       ("root", [ tc "find_root" test_find_root ]);
     ]

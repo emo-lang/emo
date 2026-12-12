@@ -626,6 +626,39 @@ let declarations_in_scope ~(ix : Ix.t) ~(file : string)
 
 (* ---- Public entry points -------------------------------------------- *)
 
+(* The words the open buffer already spells — what Vim's own keyword
+   completion (i_CTRL-N) answers with — offered beside the declarations
+   for a bare word. A name can sit in the buffer without any declaration
+   in scope carrying it: `gr` under a `src.lib.greet(...)` line should
+   reach `greet`. Words the other sources already offer are skipped, so
+   each label sits in the menu once, and so is the token the cursor is
+   still spelling; an all-digit run is a number literal, not a name. *)
+let buffer_word_items (text : string) (offset : int) (taken : string list) :
+    item list =
+  let n = String.length text in
+  let offset = min (max offset 0) n in
+  let words = Hashtbl.create 32 in
+  let add start stop =
+    if stop > start && not (start <= offset && offset <= stop) then
+      let word = String.sub text start (stop - start) in
+      if String.exists (fun c -> not (c >= '0' && c <= '9')) word then
+        Hashtbl.replace words word ()
+  in
+  let start = ref 0 in
+  for i = 0 to n do
+    if i = n || not (Resolve.is_ident_char text.[i]) then begin
+      add !start i;
+      start := i + 1
+    end
+  done;
+  Hashtbl.to_seq_keys words |> List.of_seq
+  |> List.filter (fun word -> not (List.mem word taken))
+  |> List.sort String.compare
+  |> List.map (fun word ->
+      make ~label:word ~kind:1 (* Text *)
+        ~detail:"a word already spelled in the open buffer"
+        ~sort_text:("3" ^ word) ())
+
 let global_items ~(ix : Ix.t) ~(file : string) (items : Emo_ast.item list) :
     item list =
   keyword_items @ builtin_type_items @ builtin_function_items
@@ -689,7 +722,11 @@ let items_for ~(ix : Ix.t) ~(file : string) ~(items : Emo_ast.item list)
            chain, yet its type's methods complete. *)
         match Resolve.literal_receiver_type text offset with
         | Some t -> builtin_type_member_items t
-        | None -> global_items ~ix ~file items)
+        | None ->
+            let globals = global_items ~ix ~file items in
+            globals
+            @ buffer_word_items text offset
+                (List.map (fun (i : item) -> i.label) globals))
 
 (* The source to parse for a completion request. A member access whose
    name is still empty — the cursor sits right after the dot of `p.` — is

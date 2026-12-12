@@ -13,8 +13,10 @@ local defaults = {
   -- Drive insert completion through Neovim's built-in
   -- `vim.lsp.completion`. Nothing opens while typing: `<C-n>`, `<C-p>`,
   -- and Tab ask for the menu, except that Tab with only whitespace before
-  -- the cursor indents. Set false when a completion plugin (nvim-cmp and
-  -- friends) drives the server instead.
+  -- the cursor indents. The buffer's 'completeopt' gains `menuone`, so a
+  -- lone candidate shows in the menu instead of only rewriting the word.
+  -- Set false when a completion plugin (nvim-cmp and friends) drives the
+  -- server instead.
   completion = true,
   -- Start the language server for `.emo` buffers.
   lsp = true,

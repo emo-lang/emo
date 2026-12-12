@@ -103,8 +103,12 @@ request: nothing pops up while typing. `<C-n>`, `<C-p>`, and Tab off
 indentation ask for the candidate list — `<C-n>` and Tab are the
 next-candidate key, `<C-p>` the previous — and typing on narrows it (`os.getp`
 leaves `getpid` and `getppid`), with `<C-x><C-o>` completing by hand as before.
-Where only whitespace precedes the cursor, Tab indents instead of completing.
-The `completion` option hands the server to a completion plugin instead.
+A bare word also completes the words the open buffer already spells: `gr`
+under a `src.lib.greet(...)` line reaches `greet`. A lone candidate opens the
+menu too: the emo buffer's `completeopt` gains `menuone`, where Neovim's
+default would only rewrite the word with no menu on screen. Where only
+whitespace precedes the cursor, Tab indents instead of completing. The
+`completion` option hands the server to a completion plugin instead.
 
 The commands mirror the extension's — `:EmoRestart`, `:EmoCheck`, `:EmoBuild`,
 `:EmoRun`, `:EmoDepsResolve`, `:EmoDepsList`, `:EmoDepsUpdate`, and
@@ -120,19 +124,20 @@ the options table.
   semantic tokens so user-defined classes, enums, interfaces, functions, and
   parameters are coloured consistently.
 - **Completion.** Keywords, built-in types and functions, declarations from
-  the open buffer — saved or not — and the project, the module names a bare
-  word starts a path with (the short name each `import` binds, so `ti`
-  completes `time` after `import "time"`, and the root of a sibling
-  module's path in the same package, which needs no import), members after
-  `.` (class fields and methods, function-group members, module members),
-  and package names inside `import "..."`. Members answer for the language's
-  own types too — `String.`, `Bytes.`, `Array.` and friends complete the
-  method surface the checker answers with, as does a literal receiver
-  (`"abc".`) or a value whose declared type is one of them. A member name
-  still empty — the dot just typed — answers from the receiver's
-  declaration, including a class that lives only in the open buffer, and a
-  value initialized through a module path (`ui.Registry.new()`) names its
-  class too.
+  the open buffer — saved or not — and the project, the words the open buffer
+  already spells (so `gr` under a `src.lib.greet(...)` line reaches `greet`),
+  the module names a bare word starts a path with (the short name each
+  `import` binds, so `ti` completes `time` after `import "time"`, and the
+  root of a sibling module's path in the same package, which needs no
+  import), members after `.` (class fields and methods, function-group
+  members, module members), and package names inside `import "..."`. Members
+  answer for the language's own types too — `String.`, `Bytes.`, `Array.`
+  and friends complete the method surface the checker answers with, as does
+  a literal receiver (`"abc".`) or a value whose declared type is one of
+  them. A member name still empty — the dot just typed — answers from the
+  receiver's declaration, including a class that lives only in the open
+  buffer, and a value initialized through a module path
+  (`ui.Registry.new()`) names its class too.
 - **Diagnostics.** Lex, parse, and type-check errors, plus a check that every
   `import` — standard library or scoped — is paired with a `deps` entry in
   `package.emo` (E5006) and that an unscoped `import` names a published

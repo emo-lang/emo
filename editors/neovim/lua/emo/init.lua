@@ -60,6 +60,14 @@ function M.setup(opts)
     callback = function(args)
       local client = vim.lsp.get_client_by_id(args.data.client_id)
       if client ~= nil and client.name == 'emo' and config.get().completion then
+        -- A lone candidate — the usual answer for a member after a dot —
+        -- draws no menu under the default 'completeopt', where only the
+        -- word is rewritten and the keypress looks like it did nothing.
+        -- `menuone` keeps the single candidate visible; the setting stays
+        -- local to this buffer.
+        vim.api.nvim_buf_call(args.buf, function()
+          vim.opt_local.completeopt:append('menuone')
+        end)
         vim.lsp.completion.enable(true, client.id, args.buf, { autotrigger = false })
         vim.keymap.set('i', '<Tab>', explicit_tab, {
           buffer = args.buf,

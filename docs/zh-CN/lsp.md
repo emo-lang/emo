@@ -92,8 +92,11 @@ require('emo').setup({
 插入补全走 Neovim 自带的 `vim.lsp.completion`，但只在明确请求时打开：输入过程中
 不会自动弹出。按 `<C-n>`、`<C-p>`，或在不处于行首缩进处的 Tab，才显示候选列表——
 `<C-n>` 与 Tab 是下一个候选，`<C-p>` 是上一个——继续输入即收窄（`os.getp` 只剩
-`getpid` 与 `getppid`），`<C-x><C-o>` 仍可手动补全。光标左侧只有空白时，Tab 按
-原生行为缩进而不是补全。`completion` 选项用于把服务器交给补全插件接管。
+`getpid` 与 `getppid`），`<C-x><C-o>` 仍可手动补全。裸词也会补全缓冲区里已经出现
+过的词：`src.lib.greet(...)` 下方输入 `gr` 能得到 `greet`。只有一个候选时同样会
+打开菜单：emo 缓冲区的 `completeopt` 会补上 `menuone`，否则 Neovim 的默认行为只是
+悄悄改写单词、屏幕上什么都不显示。光标左侧只有空白时，Tab 按原生行为缩进而不是
+补全。`completion` 选项用于把服务器交给补全插件接管。
 
 命令与扩展一一对应——`:EmoRestart`、`:EmoCheck`、`:EmoBuild`、`:EmoRun`、
 `:EmoDepsResolve`、`:EmoDepsList`、`:EmoDepsUpdate`、`:EmoPackageInit`。
@@ -106,7 +109,8 @@ require('emo').setup({
   关键字、声明、字符串插值、以 `?` 结尾的谓词名以及语言的命名约定。服务器
   另外发送语义词法单元，使用户自定义的类、枚举、接口、函数与参数着色一致。
 - **代码补全。** 关键字、内建类型与函数、来自打开缓冲区（无论是否已保存）与
-  项目中的声明、裸单词可以开启模块路径的名字（每条 `import` 绑定的短名，因此
+  项目中的声明、缓冲区里已经出现过的词（`src.lib.greet(...)` 下方输入 `gr`
+  能得到 `greet`）、裸单词可以开启模块路径的名字（每条 `import` 绑定的短名，因此
   `import "time"` 之后 `ti` 补全为 `time`；以及同包内相邻模块路径的根，它无需
   import）、`.` 之后的成员（类的字段与方法、函数组成员、模块成员），以及
   `import "..."` 中的包名。
