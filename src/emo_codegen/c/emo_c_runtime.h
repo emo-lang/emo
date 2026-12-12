@@ -432,6 +432,7 @@ int64_t emo_bytes_get(emo_value b, int64_t i);
 int64_t emo_bytes_set(emo_value b, int64_t i, int64_t v); /* returns v */
 emo_value emo_bytes_of_str(emo_value s); /* copies into a cell */
 emo_str emo_str_of_bytes(emo_value b); /* borrows the cell's bytes */
+emo_value emo_bytes_to_hex(emo_value b); /* a fresh lowercase-hex String */
 emo_bytes_view emo_bytes_view_build(emo_value b); /* borrows the cell's bytes */
 
 int64_t emo_bytes_get_u16_le(emo_value b, int64_t i);

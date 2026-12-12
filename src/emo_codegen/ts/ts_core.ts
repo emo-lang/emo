@@ -1824,6 +1824,13 @@ const E: any = {
         if (name === "to_string") {
           return utf8Decode(d);
         }
+        if (name === "to_hex") {
+          const digits = "0123456789abcdef";
+          let out = "";
+          for (let i = 0; i < d.length; i++)
+            out += digits[d[i] >> 4] + digits[d[i] & 15];
+          return out;
+        }
       }
       if (isChar(recv)) {
         if (name === "to_int64") return BigInt(recv.c);

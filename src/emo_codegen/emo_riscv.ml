@@ -3625,6 +3625,10 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
                  String *)
               emit_expr env d self_;
               call_runtime env "emo_bytes_to_string"
+          | "to_hex", [] ->
+              (* two lowercase hex characters per byte *)
+              emit_expr env d self_;
+              call_runtime env "emo_bytes_to_hex"
           | _ -> refuse (Printf.sprintf "the Bytes method `%s`" name))
       | Emo_check.ClassType (display, _) -> (
           let c = class_of env display in
@@ -7690,6 +7694,51 @@ emo_bytes_to_string:
     addi sp, sp, 32
     ret
 
+# emo_bytes_to_hex: a0 = a Bytes; a0 = a fresh String of its lowercase
+# hex, two characters per byte (crypto.hex_encode's form).
+    .globl emo_bytes_to_hex
+emo_bytes_to_hex:
+    addi sp, sp, -32
+    sd ra, 0(sp)
+    sd s0, 8(sp)
+    sd s1, 16(sp)
+    sd s2, 24(sp)
+    andi s0, a0, -32
+    ld s2, 8(s0)            # the byte count
+    slli a0, s2, 1
+    call emo_alloc_string
+    andi s1, a0, -32
+    addi t0, s0, 16         # the source cursor
+    addi t1, s1, 16         # the destination cursor
+    beqz s2, .Lbth_done
+.Lbth_loop:
+    lbu t2, 0(t0)
+    srli t3, t2, 4
+    andi t4, t2, 15
+    li t5, 10
+    blt t3, t5, 1f
+    addi t3, t3, 87         # 'a' - 10
+    j 2f
+1:  addi t3, t3, 48         # '0'
+2:  sb t3, 0(t1)
+    li t5, 10
+    blt t4, t5, 3f
+    addi t4, t4, 87
+    j 4f
+3:  addi t4, t4, 48
+4:  sb t4, 1(t1)
+    addi t0, t0, 1
+    addi t1, t1, 2
+    addi s2, s2, -1
+    bnez s2, .Lbth_loop
+.Lbth_done:
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    addi sp, sp, 32
+    ret
+
 # ---- ArrayBuilder (T8.25): the growing array ----
 # A builder block is kind 11 — [header=2][size, raw][the backing Array
 # word] — growth a fresh double-sized Array whose live elements copy
@@ -8904,6 +8953,8 @@ emo_dyn_method:
     beq t2, t3, .Ldm_scalar
     li t3, 16
     beq t2, t3, .Ldm_atomic
+    li t3, 20
+    beq t2, t3, .Ldm_bytes
     li t3, 14
     bne t2, t3, .Ldm_fail
     # an instance: the class's method table first
@@ -9058,6 +9109,32 @@ emo_dyn_method:
     la t3, name_length
     la t6, .Ldm_length
     j .Ldm_namecmp
+.Ldm_bytes:
+    # a Bytes cell: to_string, length, and to_hex by name
+    li t4, 9
+    beq t1, t4, .Ldm_b_ts
+    li t4, 6
+    bne t1, t4, .Ldm_fail
+    lbu t4, 0(s0)
+    li t5, 116              # 't' — "to_hex", not "length"
+    beq t4, t5, .Ldm_b_hex
+    la t3, name_length
+    la t6, .Ldm_length
+    j .Ldm_namecmp
+.Ldm_b_ts:
+    la t3, name_to_string
+    la t6, .Ldm_b_tail_ts
+    j .Ldm_namecmp
+.Ldm_b_hex:
+    la t3, name_to_hex
+    la t6, .Ldm_b_tail_hex
+    j .Ldm_namecmp
+.Ldm_b_tail_ts:
+    la t2, emo_bytes_to_string
+    j .Ldm_go
+.Ldm_b_tail_hex:
+    la t2, emo_bytes_to_hex
+    j .Ldm_go
 .Ldm_builtin:
     # no such method on the instance: the scalar builtins still answer
     li t2, 9
@@ -11309,6 +11386,8 @@ msg_poke32_range:
 msg_poke32_range_end:
 name_to_string:
     .ascii "to_string"
+name_to_hex:
+    .ascii "to_hex"
 name_length:
     .ascii "length"
 name_append:

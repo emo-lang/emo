@@ -13,6 +13,7 @@
 | `buf.get_u16_le(i)`, `buf.get_u32_le(i)`, `buf.get_u64_le(i)` | `Int64` | the unsigned little-endian integer starting at byte `i` |
 | `buf.set_u16_le(i, v)`, `buf.set_u32_le(i, v)`, `buf.set_u64_le(i, v)` | `Int64` | writes `v` little-endian and answers the value written |
 | `buf.to_string()` | `String` | the bytes as a `String`, unchanged |
+| `buf.to_hex()` | `String` | the bytes as lowercase hex, two characters per byte |
 | `"text".to_bytes()` | `Bytes` | the string's UTF-8 bytes, as a buffer to edit |
 
 The length never changes: `set` replaces bytes, it never grows the buffer. `==` compares by content, and an alias shares the buffer.
@@ -79,6 +80,28 @@ Emo
 3
 3
 ```
+
+## Hex
+
+`to_hex` renders the buffer as lowercase hexadecimal, two characters per byte and no `0x` prefix — the same form `crypto.hex_encode` answers:
+
+```emo run id=bytes-hex
+const buf = "Hi".to_bytes()
+println(buf.to_hex())
+
+const raw = Bytes.new(3)
+raw.set(0, 0)
+raw.set(1, 10)
+raw.set(2, 255)
+println(raw.to_hex())
+```
+
+```output
+4869
+000aff
+```
+
+An empty buffer answers an empty String.
 
 ## Equality and aliases
 

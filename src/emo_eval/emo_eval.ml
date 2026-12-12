@@ -2914,6 +2914,16 @@ and call_method_value env span base mname args =
   | Bytes b, "length" ->
       none_expected "length";
       Int64 (Int64.of_int (Bytes.length b))
+  | Bytes b, "to_hex" ->
+      none_expected "to_hex";
+      let digits = "0123456789abcdef" in
+      let out = Bytes.create (2 * Bytes.length b) in
+      for i = 0 to Bytes.length b - 1 do
+        let v = Char.code (Bytes.get b i) in
+        Bytes.set out (2 * i) digits.[v lsr 4];
+        Bytes.set out ((2 * i) + 1) digits.[v land 15]
+      done;
+      String (Bytes.to_string out)
   | Bytes b, "get" -> (
       match eval_args () with
       | [ Int64 i ] when i >= 0L && i < Int64.of_int (Bytes.length b) ->

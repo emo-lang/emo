@@ -184,6 +184,7 @@ let unguarded_builtin_arms =
     ("set_u16_le", 2);
     ("set_u32_le", 2);
     ("set_u64_le", 2);
+    ("to_hex", 0);
     ("sqrt", 0);
     ("floor", 0);
     ("ceil", 0);
@@ -1110,6 +1111,7 @@ and builtin_method_call env self_ name args =
   | "set_u32_le", [ _; _ ] -> bytes_only 3 "emo_bytes_u32_set"
   | "set_u64_le", [ _; _ ] -> bytes_only 3 "emo_bytes_u64_set"
   | "to_bytes", [] -> bytes_only 1 "emo_str_to_bytes"
+  | "to_hex", [] -> bytes_only 1 "emo_bytes_to_hex"
   | "push_front", [ _ ] -> bytes_only 2 "emo_list_push_front"
   | "push_back", [ _ ] -> bytes_only 2 "emo_list_push_back"
   | "pop_front", [] -> bytes_only 1 "emo_list_pop_front"
@@ -4182,6 +4184,42 @@ let rt_source =
 	      apply 'emo_cell_get'/1 (_k)
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<116>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<115>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']]),#<114>(8,1,'integer',['unsigned'|['big']]),#<105>(8,1,'integer',['unsigned'|['big']]),#<110>(8,1,'integer',['unsigned'|['big']]),#<103>(8,1,'integer',['unsigned'|['big']])}#)
+	end
+
+%% to_hex: two lowercase hex characters per byte, no prefix — the
+%%   rendering crypto.hex_encode answers.
+'emo_bytes_to_hex'/1 =
+    fun (_a) ->
+	case _a of
+	  <{'emo_bytes', _k}> when 'true' ->
+	      apply 'emo_hex_encode_loop'/3
+		(apply 'emo_cell_get'/1 (_k), 0, [])
+	  <_other> when 'true' ->
+	      apply 'emo_no_method'/2 (_other, #{#<116>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<104>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<120>(8,1,'integer',['unsigned'|['big']])}#)
+	end
+
+'emo_hex_encode_loop'/3 =
+    fun (_b, _i, _acc) ->
+	case call 'erlang':'>='(_i, call 'erlang':'byte_size'(_b)) of
+	  <'true'> when 'true' ->
+	      call 'erlang':'iolist_to_binary'(call 'lists':'reverse'(_acc))
+	  <'false'> when 'true' ->
+	      let <_v> = call 'binary':'at'(_b, _i)
+	      in apply 'emo_hex_encode_loop'/3
+		   (_b, call 'erlang':'+'(_i, 1),
+		    [apply 'emo_hex_pair'/1 (_v) | _acc])
+	end
+
+'emo_hex_pair'/1 =
+    fun (_v) ->
+	[apply 'emo_hex_digit'/1 (call 'erlang':'bsr'(_v, 4)),
+	 apply 'emo_hex_digit'/1 (call 'erlang':'band'(_v, 15))]
+
+'emo_hex_digit'/1 =
+    fun (_d) ->
+	case call 'erlang':'<'(_d, 10) of
+	  <'true'> when 'true' -> call 'erlang':'+'(_d, 48)
+	  <'false'> when 'true' -> call 'erlang':'+'(_d, 87)
 	end
 
 %% String.substring(start, length): in-bounds only, the same range

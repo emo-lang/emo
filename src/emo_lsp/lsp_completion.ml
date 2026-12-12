@@ -324,6 +324,7 @@ let builtin_type_members : (string * (string * string) list) list =
         m "set_u16_le" "def set_u16_le(i Int64, v Int64) Int64";
         m "set_u32_le" "def set_u32_le(i Int64, v Int64) Int64";
         m "set_u64_le" "def set_u64_le(i Int64, v Int64) Int64";
+        m "to_hex" "def to_hex() String";
       ] );
     ("Pid", []);
     ( "TcpConn",

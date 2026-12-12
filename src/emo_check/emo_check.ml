@@ -5107,6 +5107,7 @@ and check_method_call ctx env span recv mname args : t =
       | Float64, "to_int64" -> builtin0 Int64
       | Int64, "to_float64" -> builtin0 Float64
       | Bytes, "length" -> builtin0 Int64
+      | Bytes, "to_hex" -> builtin0 String
       (* The Bytes rules read a gradual index (and value) the same way the
        containers do: an Unknown argument checks — the constructor rule
        typed every `Bytes.new` receiver, so a receiver indexed by a field

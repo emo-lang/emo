@@ -575,6 +575,7 @@ let rt name =
   | "or_checked" -> if !wasi_mode then b + 131 else b + 115
   (* the String replace rides after the refusal, last in both modes *)
   | "str_replace" -> if !wasi_mode then b + 132 else b + 116
+  | "bytes_to_hex" -> if !wasi_mode then b + 133 else b + 117
   | _ -> failwith ("wasm: bad runtime function: " ^ name)
 
 (* imports, then the runtime funcs above (the numeric core, the
@@ -595,7 +596,7 @@ let rt name =
    the gradual operators' refusal after the pair: the kind names, the
    two sentences, the missing-member one — and the String replace after
    the refusal. *)
-let runtime_count () = !import_base + if !wasi_mode then 133 else 117
+let runtime_count () = !import_base + if !wasi_mode then 134 else 118
 
 (* ---- Lowering state ---- *)
 
@@ -711,6 +712,7 @@ let unguarded_builtin_arms =
     ("set_u16_le", 2);
     ("set_u32_le", 2);
     ("set_u64_le", 2);
+    ("to_hex", 0);
     ("sqrt", 0);
     ("floor", 0);
     ("ceil", 0);
@@ -3478,6 +3480,10 @@ and builtin_method_call env self_ name args =
       (* the receiver is a String; the copy keeps the two independent *)
       expr env self_;
       e env (W.Call (rt "bytes_from_str"))
+  | "to_hex", [] ->
+      (* the lowercase hex rendering, two characters per byte *)
+      expr env self_;
+      e env (W.Call (rt "bytes_to_hex"))
   (* The fixed-width conversions. Int64 and Byte are both a $vint around
      an i64, so only the narrowing back to Byte masks anything. *)
   | (("sqrt" | "floor" | "ceil" | "trunc") as mname), [] ->
@@ -6851,6 +6857,105 @@ let rt_bytes_to_str () : W.func_type =
                       W.I32_lt_s;
                       W.Br_if 0;
                     ] );
+              ],
+              [] );
+        ]
+      @ [ W.Local_get 1; W.Struct_new t_vstring ];
+  }
+
+(* $vbytes -> $vstring of its lowercase hex, two characters per byte:
+   [0-9a-f] by d + 48 + 39*((d+6)>>4). *)
+let rt_bytes_to_hex () : W.func_type =
+  let digit () =
+    [
+      W.Local_get 5;
+      W.I32_const 48;
+      W.I32_add;
+      W.Local_get 5;
+      W.I32_const 6;
+      W.I32_add;
+      W.I32_const 4;
+      W.I32_shr_u;
+      W.I32_const 39;
+      W.I32_mul;
+      W.I32_add;
+    ]
+  in
+  {
+    W.ftype_idx = t_sig1;
+    flocals =
+      [
+        (1, W.RefNull t_bytes);
+        (1, W.RefNull t_bytes);
+        (1, W.I32);
+        (1, W.I32);
+        (1, W.I32);
+      ];
+    fbody =
+      (* the output: two zeroed bytes per input byte *)
+      (bytes_of_vbytes 0
+      @ [
+          W.Array_len t_bytes;
+          W.I32_const 2;
+          W.I32_mul;
+          W.Array_new_default t_bytes;
+          W.Local_set 1;
+        ])
+      (* the input array, then the index at zero *)
+      @ bytes_of_vbytes 0
+      @ [ W.Local_set 2; W.I32_const 0; W.Local_set 3 ]
+      @ [
+          W.Local_get 3;
+          W.Local_get 2;
+          W.Array_len t_bytes;
+          W.I32_lt_s;
+          W.If
+            ( W.Void,
+              [
+                W.Loop
+                  ( W.Void,
+                    [
+                      W.Local_get 2;
+                      W.Local_get 3;
+                      W.Array_get_u t_bytes;
+                      W.Local_set 4;
+                      (* out[2i]: the high nibble *)
+                      W.Local_get 1;
+                      W.Local_get 3;
+                      W.I32_const 2;
+                      W.I32_mul;
+                      W.Local_get 4;
+                      W.I32_const 4;
+                      W.I32_shr_u;
+                      W.Local_set 5;
+                    ]
+                    @ digit ()
+                    @ [
+                        W.Array_set t_bytes;
+                        (* out[2i+1]: the low nibble *)
+                        W.Local_get 1;
+                        W.Local_get 3;
+                        W.I32_const 2;
+                        W.I32_mul;
+                        W.I32_const 1;
+                        W.I32_add;
+                        W.Local_get 4;
+                        W.I32_const 15;
+                        W.I32_and;
+                        W.Local_set 5;
+                      ]
+                    @ digit ()
+                    @ [
+                        W.Array_set t_bytes;
+                        W.Local_get 3;
+                        W.I32_const 1;
+                        W.I32_add;
+                        W.Local_tee 3;
+                        W.Local_get 2;
+                        W.Array_len t_bytes;
+                        W.I32_lt_s;
+                        W.Br_if 0;
+                      ] );
               ],
               [] );
         ]
@@ -14016,6 +14121,8 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         rt_or_checked ~t_sig:t_bool_checked;
         (* the String replace, after the refusal in both modes *)
         rt_str_replace ();
+        (* the Bytes hex rendering, last in both modes *)
+        rt_bytes_to_hex ();
       ]
     @ List.map snd lowered @ List.map snd class_funcs @ List.map snd hidden
   in

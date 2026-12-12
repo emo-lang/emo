@@ -21,6 +21,7 @@ const raw = "emo".to_bytes()
 println(raw.length())
 raw.set(0, 69)
 println(raw.to_string())
+println(raw.to_hex())
 
 // equality is content equality
 const a = "ab".to_bytes()

@@ -13,6 +13,7 @@
 | `buf.get_u16_le(i)`、`buf.get_u32_le(i)`、`buf.get_u64_le(i)` | `Int64` | 从第 `i` 个字节起的无符号小端整数 |
 | `buf.set_u16_le(i, v)`、`buf.set_u32_le(i, v)`、`buf.set_u64_le(i, v)` | `Int64` | 按小端写入 `v`，返回写入的值 |
 | `buf.to_string()` | `String` | 这些字节原样组成的 `String` |
+| `buf.to_hex()` | `String` | 这些字节的小写十六进制，每字节两个字符 |
 | `"text".to_bytes()` | `Bytes` | 字符串的 UTF-8 字节，作为可编辑的缓冲 |
 
 长度从不改变：`set` 替换字节，从不增长缓冲。`==` 按内容比较，别名共享这个缓冲。
@@ -79,6 +80,28 @@ Emo
 3
 3
 ```
+
+## 十六进制
+
+`to_hex` 把缓冲渲染成小写十六进制，每字节两个字符，不带 `0x` 前缀——与 `crypto.hex_encode` 返回的形式相同：
+
+```emo run id=bytes-hex
+const buf = "Hi".to_bytes()
+println(buf.to_hex())
+
+const raw = Bytes.new(3)
+raw.set(0, 0)
+raw.set(1, 10)
+raw.set(2, 255)
+println(raw.to_hex())
+```
+
+```output
+4869
+000aff
+```
+
+空缓冲返回空 `String`。
 
 ## 相等与别名
 

@@ -5542,6 +5542,26 @@ emo_str emo_str_of_bytes(emo_value b) {
   return s;
 }
 
+/* The lowercase hex rendering: two characters per byte, no prefix — the
+   same form crypto.hex_encode answers. A fresh String cell owns the
+   text. */
+emo_value emo_bytes_to_hex(emo_value b) {
+  b = emo_expect_kind(b, EMO_BYTES);
+  uintptr_t *p = emo_payload(b);
+  int64_t n = (int64_t)p[0];
+  emo_value v = emo_cell_new(EMO_STRING, 1 + (2 * n + 7) / 8);
+  uintptr_t *q = emo_payload(v);
+  q[0] = (uintptr_t)(2 * n);
+  char *out = (char *)(q + 1);
+  const unsigned char *src = (const unsigned char *)(p + 1);
+  static const char digits[] = "0123456789abcdef";
+  for (int64_t i = 0; i < n; i++) {
+    out[2 * i] = digits[src[i] >> 4];
+    out[2 * i + 1] = digits[src[i] & 15];
+  }
+  return v;
+}
+
 int64_t emo_bytes_get_u16_le(emo_value b, int64_t i) {
   unsigned char *p = emo_bytes_ptr(b, i, 2, "get_u16_le");
   return (int64_t)(p[0] | (p[1] << 8));
@@ -6412,6 +6432,11 @@ static emo_value emo_bm_to_bytes(emo_value recv, const emo_value *args) {
   return emo_bytes_of_str(recv);
 }
 
+static emo_value emo_bm_to_hex(emo_value recv, const emo_value *args) {
+  (void)args;
+  return emo_bytes_to_hex(recv);
+}
+
 static emo_value emo_bm_to_bits(emo_value recv, const emo_value *args) {
   (void)args;
   return emo_box_i64(emo_f64_bits(emo_unbox_f64(recv)));
@@ -6500,6 +6525,7 @@ static const emo_builtin_method emo_builtin_methods[] = {
     {"append", 1, emo_bm_append},
     {"sort", 0, emo_bm_sort},
     {"to_bytes", 0, emo_bm_to_bytes},
+    {"to_hex", 0, emo_bm_to_hex},
     {"to_bits", 0, emo_bm_to_bits},
     {"to_byte", 0, emo_bm_to_byte},
     {"to_float64", 0, emo_bm_to_float64},

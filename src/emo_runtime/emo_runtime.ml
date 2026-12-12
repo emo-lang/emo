@@ -380,6 +380,16 @@ let method_call self name args =
   | Emo_eval.Bytes b, "length" ->
       none_expected ();
       Emo_eval.Int64 (Int64.of_int (Bytes.length b))
+  | Emo_eval.Bytes b, "to_hex" ->
+      none_expected ();
+      let digits = "0123456789abcdef" in
+      let out = Bytes.create (2 * Bytes.length b) in
+      for i = 0 to Bytes.length b - 1 do
+        let v = Char.code (Bytes.get b i) in
+        Bytes.set out (2 * i) digits.[v lsr 4];
+        Bytes.set out ((2 * i) + 1) digits.[v land 15]
+      done;
+      Emo_eval.String (Bytes.to_string out)
   | Emo_eval.Bytes b, "get" -> (
       one_expected ();
       match args with

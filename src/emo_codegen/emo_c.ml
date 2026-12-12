@@ -1515,6 +1515,9 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
                (as_dyn env self_)
                (as_native env i Emo_check.Int64)
                (as_native env v Emo_check.Int64))
+      | "to_hex", [] when self_.Emo_ir.ety = Emo_check.Bytes ->
+          finish_claim
+            (Printf.sprintf "emo_bytes_to_hex(%s)" (as_dyn env self_))
       | "to_bytes", [] when self_.Emo_ir.ety = Emo_check.String ->
           wrap_owned result_ty
             (Printf.sprintf "emo_bytes_of_str(%s)" (emit_expr env self_))
