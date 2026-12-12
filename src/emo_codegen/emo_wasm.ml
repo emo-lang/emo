@@ -2229,6 +2229,11 @@ let rec expr env (x : Emo_ir.expr) : unit =
                 (int64_of (expr_block env fd)
                 @ [ W.Local_set f64 ]
                 @ [
+                    (* wasi_fd_close takes the Emo fd, not the descriptor:
+                       the fd crosses into the i32 local it reads. *)
+                    W.Local_get f64;
+                    W.I32_wrap_i64;
+                    W.Local_set f;
                     W.Local_get f;
                     W.Call (rt "wasi_fd_close");
                     W.Local_set desc;
