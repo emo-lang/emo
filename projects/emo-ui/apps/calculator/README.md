@@ -126,7 +126,7 @@ The last line is the compiler, at `_build/default/src/emo_cli/emo.exe`;
 `just build` builds the release profile of the same file, and `just
 install` links it onto the PATH as `emo`. `libgtk-4-dev` is the GTK 4
 half — the headers, the pkg-config file and the library — and is all the
-GTK entry needs: `emo build` finds GTK 4 through the backend's manifest.
+GTK entry needs: `emo build -t c` finds GTK 4 through the backend's manifest.
 A released `emo`, from the one-line installer, is no substitute: it may
 not speak the tree's language yet.
 

@@ -1,6 +1,6 @@
 # 各 target 的运行方式
 
-本文用一个脚手架项目 `demo` 走遍所有编译 target，说明每个产物如何运行。解释器不是 target：`emo run` 直接把模块树交给求值器，而 `emo build` 为指定 target 产出文件——`c`（默认）、`ocaml`、`typescript`、`browser`、`wasm`、`beam`、`riscv64`。
+本文用一个脚手架项目 `demo` 走遍所有编译 target，说明每个产物如何运行。解释器不是 target：`emo run` 直接把模块树交给求值器，而 `emo build` 为指定 target 产出文件——`c`、`ocaml`、`typescript`、`browser`、`wasm`、`beam`、`riscv64`。每次构建都必须点名 target：`-t`/`--target` 是必填项。
 
 以下命令均在参考主机上端到端跑通（Node 26、OTP 29、QEMU 11.1、clang 21）。
 
@@ -51,7 +51,7 @@ riscv64:    ok (QEMU emulator version 11.1.2)
 | Target | 构建 | 产物 | 运行 |
 | --- | --- | --- | --- |
 | 解释器（非 target） | 无 | — | `emo run main.emo` |
-| `c`（默认） | `emo build main.emo` | 原生可执行文件 `main` | `./main` |
+| `c` | `emo build --target c main.emo` | 原生可执行文件 `main` | `./main` |
 | `ocaml` | `emo build --target ocaml main.emo -o demo-ocaml` | 原生可执行文件 | `./demo-ocaml` |
 | `typescript` | `emo build --target typescript main.emo -o demo-ts` | 单文件 `demo-ts.ts` | `node demo-ts.ts` |
 | `browser` | `emo build --target browser main.emo -o app` | `app.js` 加一个加载它的 `index.html` | 在浏览器里打开 `index.html` |
@@ -73,15 +73,15 @@ ok test.greet.test_greet
 
 有一个标志属于解释器自己的运行：`emo run --curfew SECONDS` 给这次求值一个墙钟截止。程序经标准库的 `time` 包读时钟，但失控的程序不必配合——所以结束它的截止住在这里、住在工具链里：求值器每 65,536 步检查一次截止，过了截止，运行以退出码 124(与 `timeout(1)` 同一个数)结束，stderr 带着裁定。`--target` 的产物不使用 curfew，而 `--curfew` 与 `--target` 同时给出会被拒绝。这个标志为 playground([`projects/emo-playground`](../../projects/emo-playground))而存在——它的服务器给每次提交一个;其余场景不被要求使用它。
 
-## `c`（默认 target）
+## `c`
 
 ```console
-$ emo build main.emo            # 输出名默认取入口的文件名 stem：main
+$ emo build --target c main.emo  # 输出名默认取入口的文件名 stem：main
 built main
 $ ./main
 Hello, world!
 
-$ emo build main.emo -o demo-c
+$ emo build --target c main.emo -o demo-c
 $ ./demo-c
 ```
 
@@ -181,7 +181,7 @@ Hello, world!
 用 Emo 写的运行时不用 Node 也能跑同一个工件：`wasm` 包内建 `emo` 宿主，它的独立运行器是 `projects/emo-wasm`。
 
 ```console
-$ cd projects/emo-wasm && emo build main.emo -o emo-wasm
+$ cd projects/emo-wasm && emo build --target wasm main.emo -o emo-wasm
 $ ./emo-wasm /path/to/demo-wasm.wasm
 Hello, world!
 ```

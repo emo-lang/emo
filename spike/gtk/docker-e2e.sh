@@ -9,7 +9,7 @@ EMO=${EMO:-../../_build/default/src/emo_cli/emo.exe}
 
 # Pass 1 on the host: write .emo-build/ (main.c, runtime, emo_defs.h);
 # linking fails here because the host has no GTK — that is expected.
-"$EMO" build main.emo -o gtk-spike || true
+"$EMO" build -t c main.emo -o gtk-spike || true
 if [ ! -f .emo-build/emo_defs.h ]; then
   echo "docker-e2e.sh: pass 1 failed before writing the runtime header" >&2
   exit 1

@@ -109,7 +109,7 @@ done
 
 echo "# Benchmark results" > "$RESULTS"
 echo "" >> "$RESULTS"
-echo "Recorded $DATE by benchmarks/run.sh (native builds via \`emo build\`)." >> "$RESULTS"
+echo "Recorded $DATE by benchmarks/run.sh (native builds via \`emo build -t c\`)." >> "$RESULTS"
 echo "Baselines do the same work with \`cc -O3\` and plain \`ocamlopt\`." >> "$RESULTS"
 echo "The wasm rows run under Node's WasmGC — module execution only, node's own startup and the compile excluded (benchmarks/wasm_driver.mjs)." >> "$RESULTS"
 echo "" >> "$RESULTS"

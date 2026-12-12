@@ -186,7 +186,7 @@ an `emo` toolchain subcommand:
 
 ```bash
 cd projects/emo-wasm
-emo build main.emo -o emo-wasm
+emo build -t c main.emo -o emo-wasm
 ./emo-wasm demo.wasm
 ```
 

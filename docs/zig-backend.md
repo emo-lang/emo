@@ -45,7 +45,7 @@ Repository facts, as of the date above:
   wired up with one dispatch arm, a doctor line, and a cache key.
 - **Build driver.** `emo build --target c` invokes the system `cc`
   (`-O2 -std=c11`, emo_cli.ml:323-329), and doctor compiles and runs
-  a smoke program before declaring the default target healthy
+  a smoke program before declaring the `c` target healthy
   (emo_cli.ml:1596-1642). A Zig target adds a `zig` presence check to
   the same machinery.
 - **FFI is the smooth part.** Every `foreign def` is already emitted

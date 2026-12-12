@@ -4,11 +4,11 @@ Foreign C bindings and a fully type-declared numeric kernel, compiled to a
 standalone binary.
 
 ```console
-emo build main.emo -o numerics
+emo build -t c main.emo -o numerics
 ./numerics
 ```
 
-(On Linux, link the math library explicitly: `emo build main.emo
+(On Linux, link the math library explicitly: `emo build -t c main.emo
 --cclib m`.)
 
 What to notice:

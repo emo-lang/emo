@@ -20,7 +20,7 @@ parse → check → lower → specialize → emit OCaml → ocamlfind ocamlopt �
 | Goal | Requirement today | Removed by |
 | --- | --- | --- |
 | Run the tool (`emo run`/`repl`, `wasm`/`beam`/`typescript` builds) | a self-contained `emo` executable | already met — `ocamlopt` links the OCaml runtime into a native executable |
-| Build a native program with `emo build` | the target's own toolchain on PATH — `cc` for the default `c` target; `ocamlfind` (with `unix`, `ssl`) for the `ocaml` target (corrected 2026-10-07, see the step-25 update below) | only a direct machine-code backend would remove `cc` |
+| Build a native program with `emo build` | the target's own toolchain on PATH — `cc` for the `c` target; `ocamlfind` (with `unix`, `ssl`) for the `ocaml` target (corrected 2026-10-07, see the step-25 update below) | only a direct machine-code backend would remove `cc` |
 | A self-contained output binary | the runtime already rides inside the output on every target | static linking of the remaining C dependencies (libc, OpenSSL), per platform |
 
 The distribution decision in `CHECK.md` targets the **second** row: dropping

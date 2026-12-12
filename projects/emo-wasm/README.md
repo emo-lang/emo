@@ -8,11 +8,11 @@ the package's dialect covers.
 
 ## Build and run
 
-Compile to a native binary (the default `c` target):
+Compile to a native binary (the `c` target):
 
 ```bash
 cd projects/emo-wasm
-emo build main.emo -o emo-wasm
+emo build -t c main.emo -o emo-wasm
 ./emo-wasm path/to/module.wasm
 ```
 

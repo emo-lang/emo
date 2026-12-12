@@ -1315,8 +1315,14 @@ let handle_execute_command (state : state) (params : Yojson.Safe.t) :
       match args with
       | file :: _ ->
           let sub = String.sub command 4 (String.length command - 4) in
+          (* `emo build` no longer defaults its target; the editor's build
+             verb keeps the native one it always used. *)
+          let argv =
+            if String.equal sub "build" then [ sub; file; "-t"; "c" ]
+            else [ sub; file ]
+          in
           let code, output =
-            run_emo state ~cwd:root ~bounded:(sub <> "run") [ sub; file ]
+            run_emo state ~cwd:root ~bounded:(sub <> "run") argv
           in
           result code output
       | [] -> result 1 (command ^ " needs a file path"))

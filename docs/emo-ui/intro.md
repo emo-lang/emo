@@ -35,7 +35,7 @@ $ export EMO_REGISTRY="$PWD/.emo-registry"
 ```
 
 A native window is a built program, not an interpreter run: `emo run`
-refuses foreign code (E3009), so build with `emo build` and start the
+refuses foreign code (E3009), so build with `emo build -t c` and start the
 binary.
 
 ## 1 · Hello, World

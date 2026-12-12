@@ -4,7 +4,7 @@
 with the OCaml toolchain into a standalone binary. It is the backend that
 builds Emo itself, and the one target whose build needs a toolchain
 beyond the system `cc`: `ocamlfind` with the `unix` and `ssl` packages.
-The default target is `c` — see [`docs/c-backend.md`](c-backend.md).
+The other hosted target is `c` — see [`docs/c-backend.md`](c-backend.md).
 
 ## The pipeline
 
@@ -69,8 +69,8 @@ foreign def sqrt(x Float64) Float64 = "sqrt"
 The OCaml backend compiles through generated wrappers: a raw OCaml
 external receives boxed `value` arguments (wrong for a C `double`), and
 symbol names like `sqrt` collide with primitives the OCaml compiler
-inlines (with a broken encoder on ARM64 macOS). `emo build` therefore
-generates a C wrapper per binding — `.emo-build/ffi_stubs.c` — that
+inlines (with a broken encoder on ARM64 macOS). `emo build -t ocaml`
+therefore generates a C wrapper per binding — `.emo-build/ffi_stubs.c` — that
 unboxes at the boundary (`Double_val` / `String_val` / `Bool_val` in,
 `caml_copy_double` / `caml_copy_string` / `Val_bool` out), and takes
 `Float64`, `String`, and `Bool` only.
@@ -78,7 +78,7 @@ unboxes at the boundary (`Double_val` / `String_val` / `Bool_val` in,
 The other FFI tiers stay with the `c` backend: `Int64` parameters, `Void`
 returns, struct shapes, and callbacks all refuse on `ocaml` at check time
 (E4200), as does anything outside the marshaling tier. Link additional C
-libraries with `--cclib` (`emo build main.emo --cclib m`), which adds
+libraries with `--cclib` (`emo build -t ocaml main.emo --cclib m`), which adds
 `-l<lib>` to the link; a cclib naming an existing file enters the build's
 cache key by content. `foreign def` runs only in compiled programs — the
 interpreter refuses it with E3009.

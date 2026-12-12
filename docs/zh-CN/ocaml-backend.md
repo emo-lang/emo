@@ -1,6 +1,6 @@
 # OCaml 后端
 
-`emo build --target ocaml` 发射单个 OCaml 源文件，用 OCaml 工具链编译成独立二进制。它是用来构建 Emo 自身的后端，也是唯一一个构建时需要系统 `cc` 之外工具链的目标：`ocamlfind` 外加 `unix` 与 `ssl` 两个包。默认目标是 `c`——见 [`docs/zh-CN/c-backend.md`](c-backend.md)。
+`emo build --target ocaml` 发射单个 OCaml 源文件，用 OCaml 工具链编译成独立二进制。它是用来构建 Emo 自身的后端，也是唯一一个构建时需要系统 `cc` 之外工具链的目标：`ocamlfind` 外加 `unix` 与 `ssl` 两个包。另一个 hosted 目标是 `c`——见 [`docs/zh-CN/c-backend.md`](c-backend.md)。
 
 ## 流水线
 
@@ -32,6 +32,6 @@ parse → check → lower(Emo_ir)→ specialize → 发射 OCaml → ocamlopt �
 foreign def sqrt(x Float64) Float64 = "sqrt"
 ```
 
-OCaml 后端经生成的包装器编译：裸 OCaml external 收到的是装箱的 `value` 实参(对 C 的 `double` 是错的)，而且 `sqrt` 这类符号名会与 OCaml 编译器内联的原语冲突(在 macOS ARM64 上生成坏编码)。因此 `emo build` 为每个绑定生成一个 C 包装器——`.emo-build/ffi_stubs.c`——在边界处拆箱(`Double_val` / `String_val` / `Bool_val` 进，`caml_copy_double` / `caml_copy_string` / `Val_bool` 出)，且只接受 `Float64`、`String`、`Bool`。
+OCaml 后端经生成的包装器编译：裸 OCaml external 收到的是装箱的 `value` 实参(对 C 的 `double` 是错的)，而且 `sqrt` 这类符号名会与 OCaml 编译器内联的原语冲突(在 macOS ARM64 上生成坏编码)。因此 `emo build -t ocaml` 为每个绑定生成一个 C 包装器——`.emo-build/ffi_stubs.c`——在边界处拆箱(`Double_val` / `String_val` / `Bool_val` 进，`caml_copy_double` / `caml_copy_string` / `Val_bool` 出)，且只接受 `Float64`、`String`、`Bool`。
 
-其余 FFI 档位留在 `c` 后端：`Int64` 参数、`Void` 返回、struct shape 与回调在 `ocaml` 上都于检查期拒绝(E4200)，编组档位之外的任何类型同样拒绝。用 `--cclib` 链接额外的 C 库(`emo build main.emo --cclib m`)，它会给链接加上 `-l<lib>`;指向真实文件的 cclib 按内容进入构建缓存键。`foreign def` 只能在编译产物里运行——解释器以 E3009 拒绝。
+其余 FFI 档位留在 `c` 后端：`Int64` 参数、`Void` 返回、struct shape 与回调在 `ocaml` 上都于检查期拒绝(E4200)，编组档位之外的任何类型同样拒绝。用 `--cclib` 链接额外的 C 库(`emo build -t ocaml main.emo --cclib m`)，它会给链接加上 `-l<lib>`;指向真实文件的 cclib 按内容进入构建缓存键。`foreign def` 只能在编译产物里运行——解释器以 E3009 拒绝。

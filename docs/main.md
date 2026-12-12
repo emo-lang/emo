@@ -24,7 +24,7 @@ mechanics that make a language small and predictable are here:
   use is checked against the types it gets, and an application rarely
   spells a type.
 - **A small toolchain.** One `emo` binary carries the standard library
-  and the compilers. `emo build` needs only the system C compiler;
+  and the compilers. `emo build -t c` needs only the system C compiler;
   `emo new`, `emo run`, `emo check`, `emo test`, `emo doctor`, and `emo
   man` complete the command set. There is no install step for libraries.
 
@@ -34,12 +34,12 @@ language; a recognizable single-source fingerprint is not.
 
 ## C's speed
 
-The default build target emits C and compiles it with the system `cc`,
+The C target emits C and compiles it with the system `cc`,
 so a program is a standalone native binary with no OCaml runtime and no
 interpreter beside it:
 
-- **Native code by default.** `emo build` targets `c`; `ocaml`,
-  `typescript`, `wasm`, `beam`, `browser`, and a freestanding
+- **Native code when you ask for it.** `emo build -t c` targets `c`;
+  `ocaml`, `typescript`, `wasm`, `beam`, `browser`, and a freestanding
   `riscv64` image are the other targets.
 - **Guaranteed tail calls.** Loops and tail recursion keep the native
   stack flat; the trampoline is part of the target, not a hint.

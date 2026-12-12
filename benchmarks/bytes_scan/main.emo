@@ -1,6 +1,6 @@
 // Bytes read throughput: 20M bounds-checked reads.
 //
-//   emo build main.emo -o main.emo-bin
+//   emo build -t c main.emo -o main.emo-bin
 //
 // `Bytes` is the language's only mutable buffer, and reads go through the
 // dynamic builtin dispatcher — no specialization. `Array` is an immutable

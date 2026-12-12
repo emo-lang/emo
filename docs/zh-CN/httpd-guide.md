@@ -51,7 +51,7 @@ server.wait()
 从项目根目录跑起来，敲一下它：
 
 ```console
-$ emo run main.emo        # 或:emo build main.emo && ./main
+$ emo run main.emo        # 或:emo build -t c main.emo && ./main
 listening on http://127.0.0.1:8080
 ```
 

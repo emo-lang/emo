@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")"
 EMO=${EMO:-../../_build/default/src/emo_cli/emo.exe}
 
-[ -f .emo-build/emo_defs.h ] || { "$EMO" build main.emo -o gtk-spike || true; }
+[ -f .emo-build/emo_defs.h ] || { "$EMO" build -t c main.emo -o gtk-spike || true; }
 
 docker run --rm -v "$PWD:/work" -w /work emo-gtk-build sh -c '
   set -e

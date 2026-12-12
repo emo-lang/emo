@@ -1456,7 +1456,7 @@ there; blobs wait on `Bytes` crossing the FFI.
 
 Targets: `["c"]` — the calls are foreign defs, which the interpreter
 refuses (E3009), so `emo run` cannot execute a program that touches the
-package; build it with `emo build`. Reference:
+package; build it with `emo build -t c`. Reference:
 [`docs/stdlib/sqlite3.md`](stdlib/sqlite3.md) · Demo:
 `examples/sqlite3_demo`.
 
@@ -1488,7 +1488,7 @@ a signal.
 
 Targets: `["c"]` — the calls are foreign defs, which the interpreter
 refuses (E3009), so `emo run` cannot execute a program that touches the
-package; build it with `emo build`. Reference:
+package; build it with `emo build -t c`. Reference:
 [`docs/stdlib/term.md`](stdlib/term.md) · Demo: `examples/term_demo`.
 
 ## The `wayland` package

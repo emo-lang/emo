@@ -930,8 +930,8 @@ emo_start:
   dir
 
 let app_manifest =
-  (* The run path resolves dependencies for the default target (`c`,
-     the T24.1 flip), so the mechanism fixture deps a package that
+  (* The run path resolves dependencies for the `c` target (the T24.1
+     flip), so the mechanism fixture deps a package that
      declares it; the gate-refusal tests below use the ocaml-only
      json_tools. *)
   {|package {

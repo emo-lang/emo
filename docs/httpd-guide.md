@@ -78,7 +78,7 @@ server.wait()
 Run it from the project root and knock on it:
 
 ```console
-$ emo run main.emo        # or: emo build main.emo && ./main
+$ emo run main.emo        # or: emo build -t c main.emo && ./main
 listening on http://127.0.0.1:8080
 ```
 

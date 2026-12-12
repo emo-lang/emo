@@ -18,7 +18,7 @@ phrase means its opposite — the division of labor is:
    single self-contained binary: every backend, the standard library
    embedded as generated data, and the C runtime inside.
 2. **Everything after that needs no OCaml.** The installed binary's
-   default build path is the `c` target: `emo build` invokes the
+   native build path is the `c` target: `emo build -t c` invokes the
    system `cc` and nothing else, so a machine with the installed
    binary builds Emo programs with no OCaml toolchain — verified by
    step 24's acceptance (a lone binary in an empty directory runs,

@@ -1,18 +1,18 @@
 // Numbers that compile to metal.
 //
-//   emo build main.emo -o numerics
+//   emo build -t c main.emo -o numerics
 //   ./numerics
 //
 // `foreign def` binds a C symbol into the compiled binary — here the
 // C math library's `sqrt` and `pow` (on Linux, link it with
-// `emo build main.emo --cclib m`). The interpreter has no C linkage
+// `emo build -t c main.emo --cclib m`). The interpreter has no C linkage
 // and refuses foreign definitions, so this program runs only
 // compiled: one command, one standalone executable.
 //
 // The kernels below are fully type-declared, so the compiler specializes
 // them: unboxed float arithmetic and direct calls, with the tagged
 // dynamic semantics kept only where types are unknown. The same
-// program with `emo build --no-specialize` keeps tagged values — the
+// program with `emo build -t c --no-specialize` keeps tagged values — the
 // benchmarks/ tree records what that difference is worth.
 
 foreign def sqrt(x Float64) Float64 = "sqrt"

@@ -1,7 +1,7 @@
 // Tail-recursive integer loop — the language's only iteration idiom.
 //
-//   emo build main.emo -o main.emo-bin
-//   emo build main.emo --no-specialize -o main.emo-bin-nospec
+//   emo build -t c main.emo -o main.emo-bin
+//   emo build -t c main.emo --no-specialize -o main.emo-bin-nospec
 //
 // Fully annotated, so the default build specializes it. Caution: the
 // specialized emitter wraps each body in `try ... with Native_return`,

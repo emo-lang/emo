@@ -38,7 +38,7 @@ for p in $probes; do
   # The link is meant to fail here; `|| true` is not papering over a bug.
   # `emo build` runs from this directory — the package root — and writes
   # .emo-build/ here, so the binary goes to build/<probe>/ by path.
-  "$EMO" build "$p.emo" -o "$d/$p" >"$d/stock-pass.log" 2>&1 || true
+  "$EMO" build -t c "$p.emo" -o "$d/$p" >"$d/stock-pass.log" 2>&1 || true
 
   main=".emo-build/main.c"
   if [ ! -f "$main" ] || [ "$main" -ot "$p.emo" ]; then

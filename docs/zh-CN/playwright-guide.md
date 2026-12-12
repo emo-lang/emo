@@ -120,8 +120,8 @@ case playwright.connect("127.0.0.1", 9933, 30.0) {
 ## 六、注意事项
 
 - **跑在 `c` target 上。** CHECK.md 记录：解释器的 det 调度器在"驱动调用挂起 + 通道有数据"时
-  会踩到 parked read 的 EBADF，同一阶梯在 `c` runtime 上逐字节全绿。`emo build main.emo`
-  (默认 c)产出原生可执行文件后运行;交付前的真机验证也是在这条路径上做的。
+  会踩到 parked read 的 EBADF，同一阶梯在 `c` runtime 上逐字节全绿。`emo build -t c main.emo`
+  产出原生可执行文件后运行;交付前的真机验证也是在这条路径上做的。
 - **每门调用都带 30 秒死线。** 页面永远遇不到的选择器等满预算后以 driver 的超时错误返回，
   不会把进程永久吊住;`connect` 的 timeout 约束每一次交换，`0.0` 表示无限等待。
 - **v1 的面就这些**：`goto`、`click`、`fill`、`press`、`title`、`content`、`text_content`、

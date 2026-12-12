@@ -36,7 +36,7 @@ MSVC，一行 Zig 都不用生成。建议：把后端方案挂起，写明重�
   Zig 目标一比一镜像：一个 `emo_zig.ml`，加上运行时的 Zig 移植，接上
   一个分发分支、一行 doctor、一个缓存键。
 - **构建驱动。**`emo build --target c` 调系统 `cc`(`-O2 -std=c11`，
-  emo_cli.ml:323-329);doctor 会先编译并运行一个冒烟程序，才承认默认
+  emo_cli.ml:323-329);doctor 会先编译并运行一个冒烟程序，才承认 `c`
   目标健康(emo_cli.ml:1596-1642)。Zig 目标在同一套机制里加一个
   `zig` 存在性检查。
 - **FFI 是最顺的部分。**每个 `foreign def` 本来就以裸 `extern` 声明

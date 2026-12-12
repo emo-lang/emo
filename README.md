@@ -20,7 +20,7 @@ One line, on macOS or Linux (WSL2 included) — the script detects the platform,
 curl -fsSL https://www.emo-lang.cn/cdn/install.sh | sh
 ```
 
-Prebuilt archives work too. They cover Apple Silicon Macs and Linux on x86_64 and aarch64 — Intel Macs are not a shipping target. The binary carries the standard library inside it — nothing else to install (a C compiler joins the picture when you build with `emo build`, the default target). Grab the archive for your platform from the [download site](https://www.emo-lang.cn/cdn/dist/releases.json), then:
+Prebuilt archives work too. They cover Apple Silicon Macs and Linux on x86_64 and aarch64 — Intel Macs are not a shipping target. The binary carries the standard library inside it — nothing else to install (a C compiler joins the picture when you build with `emo build -t c`). Grab the archive for your platform from the [download site](https://www.emo-lang.cn/cdn/dist/releases.json), then:
 
 ```console
 $ unzip emo-<version>-macos-arm64.zip
@@ -127,7 +127,7 @@ Documentation lives under `docs/`, and this section is its complete map — desi
 
 ### Compilation targets and the toolchain
 
-- [`docs/c-backend.md`](docs/c-backend.md) — the default target: emitted C, the C runtime, and the C FFI.
+- [`docs/c-backend.md`](docs/c-backend.md) — the C backend: emitted C, the C runtime, and the C FFI.
 - [`docs/ocaml-backend.md`](docs/ocaml-backend.md) — the emit-OCaml backend, and the OCaml toolchain requirement.
 - [`docs/demo-targets.md`](docs/demo-targets.md) — running one scaffolded project on every target, including how `beam` and `wasm` artifacts are executed.
 - [`docs/runtime-and-freestanding.md`](docs/runtime-and-freestanding.md) — what "runtime" and "freestanding" mean, and how they map to Emo's targets.

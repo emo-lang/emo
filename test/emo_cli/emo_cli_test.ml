@@ -5216,7 +5216,7 @@ let deps_add_tests =
         | None -> Unix.putenv var "")
       f
   in
-  let app ?(deps_block = "  deps {}\n") () =
+  let app ?(targets = [ "c" ]) ?(deps_block = "  deps {}\n") () =
     let dir = Filename.concat scratch (unique "add-app") in
     ignore (Sys.command ("mkdir -p " ^ Filename.quote dir));
     write dir "package.emo"
@@ -5224,10 +5224,11 @@ let deps_add_tests =
          {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["c"]
+  targets = [%s]
 
 %s}
 |}
+         (String.concat ", " (List.map (fun t -> "\"" ^ t ^ "\"") targets))
          deps_block);
     write dir "main.emo" "println(1)\n";
     dir
@@ -5269,6 +5270,31 @@ let deps_add_tests =
               "the lockfile carries the closure" true
               (contains_sub lock "json 0.1.0 "
               && contains_sub lock "float 0.1.0 ")));
+    tc "a riscv64-only project adds its riscv64-only dep" (fun () ->
+        let dir = app ~targets:[ "riscv64" ] () in
+        in_dir dir (fun () ->
+            Alcotest.(check int)
+              "exits 0" 0
+              (Emo_cli.deps_add ~name:"syscall" ~version:"0.1.0");
+            Alcotest.(check bool)
+              "the manifest carries the pin" true
+              (contains_sub (read_file "package.emo") "\"syscall\" = \"0.1.0\"");
+            Alcotest.(check bool)
+              "the lockfile carries it" true
+              (contains_sub (read_file "package.lock") "syscall 0.1.0 ")));
+    tc "a dep any declared target cannot build is refused, manifest untouched"
+      (fun () ->
+        let dir = app ~targets:[ "c"; "riscv64" ] () in
+        in_dir dir (fun () ->
+            let before = read_file "package.emo" in
+            Alcotest.(check int)
+              "exits 65" 65
+              (Emo_cli.deps_add ~name:"syscall" ~version:"0.1.0");
+            Alcotest.(check string)
+              "the manifest is unchanged" before (read_file "package.emo");
+            Alcotest.(check bool)
+              "no lockfile is written" false
+              (Sys.file_exists "package.lock")));
     tc "add pins a scoped package from the registry" (fun () ->
         fixture_registry (fun () ->
             let dir = app () in

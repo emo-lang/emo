@@ -15,7 +15,7 @@ simply what it was built against.
 The package declares `targets = ["c"]` — its calls are foreign code,
 which the interpreter refuses with E3009 and the other targets refuse
 at resolution or build time. `emo run` cannot execute a program that
-touches it; build with `emo build` (the default target is `c`).
+touches it; build with `emo build -t c`.
 
 ## Using the package
 

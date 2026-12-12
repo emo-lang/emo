@@ -61,7 +61,7 @@ registry 包以及针对本地 `stdlib/registry` 目录树的开发；标准库�
 | `Emo: List Dependencies` | 运行 `emo deps list` |
 | `Emo: Initialize Package Manifest` | 创建 `package.emo` |
 | `Emo: Check File` | 运行 `emo check` |
-| `Emo: Build` | 运行 `emo build` |
+| `Emo: Build` | 运行 `emo build -t c` |
 | `Emo: Run` | 运行 `emo run` |
 
 ## 设置

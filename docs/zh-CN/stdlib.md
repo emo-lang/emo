@@ -973,7 +973,7 @@ SQLite 自己的错误文本;而行读到尽头是值(`step()` 回答
 之后再说。
 
 目标：`["c"]`——这些调用是 foreign def，解释器拒绝执行(E3009)，
-所以 `emo run` 跑不了用到这个包的程序;请用 `emo build` 构建。参
+所以 `emo run` 跑不了用到这个包的程序;请用 `emo build -t c` 构建。参
 考：[`docs/zh-CN/stdlib/sqlite3.md`](stdlib/sqlite3.md) · 示例：
 `examples/sqlite3_demo`。
 
@@ -1001,7 +1001,7 @@ Shift-Tab 与 Alt+按键背后的序列。raw mode 下 Ctrl-C 是按键事件，
 信号。
 
 目标：`["c"]`——这些调用是 foreign def，解释器拒绝执行(E3009)，
-所以 `emo run` 跑不了用到这个包的程序;请用 `emo build` 构建。参
+所以 `emo run` 跑不了用到这个包的程序;请用 `emo build -t c` 构建。参
 考：[`docs/zh-CN/stdlib/term.md`](stdlib/term.md) · 示例：
 `examples/term_demo`。
 

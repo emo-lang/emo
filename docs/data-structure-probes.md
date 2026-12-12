@@ -4,7 +4,7 @@ Written 2026-12-05. An assessment of what the language as it stands can
 express for a data-structure standard library. It is not decided design.
 Every claim marked *probed* was run with the `emo` binary built from the
 develop tree of `8cedb768` (`emo --version` answers v0.26.1127) on the
-`c` target, the default build; the one probe carried to another target
+`c` target, the native build; the one probe carried to another target
 says so beside its numbers. A claim marked *documented* rests on the page
 or the source named beside it and was not re-run.
 
@@ -30,7 +30,7 @@ examines.
 
 Each probe is a one-module package — a `package.emo` declaring
 `targets = ["c"]` and a `main.emo` — checked with `emo check main.emo`,
-built with `emo build -o bin/main main.emo`, and run as `bin/main`. One
+built with `emo build -t c -o bin/main main.emo`, and run as `bin/main`. One
 probe is one package because `check` and `build` load every `.emo` file
 in the directory that holds the manifest.
 

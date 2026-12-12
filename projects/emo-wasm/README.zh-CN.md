@@ -7,11 +7,11 @@ WebAssembly 运行器。它运行 `emo build --target wasm` 发射的 WasmGC 模
 
 ## 构建与运行
 
-编译为原生二进制（默认 `c` 目标）：
+编译为原生二进制（`c` 目标）：
 
 ```bash
 cd projects/emo-wasm
-emo build main.emo -o emo-wasm
+emo build -t c main.emo -o emo-wasm
 ./emo-wasm path/to/module.wasm
 ```
 

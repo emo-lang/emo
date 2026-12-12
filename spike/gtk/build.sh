@@ -9,10 +9,10 @@ EMO=${EMO:-../../_build/default/src/emo_cli/emo.exe}
 GTK_CFLAGS="$(pkg-config --cflags gtk4)"
 GTK_LIBS="$(pkg-config --libs gtk4)"
 
-"$EMO" build main.emo -o gtk-spike || true
+"$EMO" build -t c main.emo -o gtk-spike || true
 if [ ! -f .emo-build/emo_defs.h ]; then
   echo "build.sh: pass 1 failed before writing the runtime header" >&2
   exit 1
 fi
 cc -O2 $GTK_CFLAGS -I .emo-build -c shim.c -o shim.o
-"$EMO" build main.emo -o gtk-spike --cclib="$PWD/shim.o" --cclib="$GTK_LIBS"
+"$EMO" build -t c main.emo -o gtk-spike --cclib="$PWD/shim.o" --cclib="$GTK_LIBS"
