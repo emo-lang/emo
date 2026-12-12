@@ -1,8 +1,9 @@
 # The `hex` Package
 
 The standard library's hex codec: bytes in, two lowercase characters
-per byte out, and back. Pure Emo over the shared runtimes, so every
-target answers with the same bytes.
+per byte out, and back. The encoding rides the language's own
+`Bytes.to_hex()` builtin; the decoding is pure Emo over the shared
+runtimes — every target answers with the same bytes.
 
 ## Using the package
 
@@ -22,8 +23,10 @@ def decode(text String) (R, Bytes)
 ```
 
 `encode` answers two lowercase characters per byte, no prefix and no
-separator — the same form `Bytes.to_hex()` renders. `decode` answers
-the exact bytes the text names, or the failure as a value.
+separator — one call to the language's own `Bytes.to_hex()` builtin,
+under the package's name. `decode` answers the exact bytes the text
+names, or the failure as a value; it is the half the language does
+not carry, and the reason the package exists.
 
 ## Strictness
 
@@ -44,11 +47,11 @@ crash; no error codes, no nil.
 
 ## Beside the others
 
-`Bytes.to_hex()` renders the same text in the language itself — this
-package is that form's own name, for the program that speaks hex and
-pulls in neither the digest engines nor a method call on a buffer it
-does not own. The pair is what only this package carries: `to_hex`
-renders, and `hex.decode` reads back.
+The rendering is the language's own: `Bytes.to_hex()` is the builtin
+every target carries, and `encode` is its package-qualified name —
+one call through, so there is one implementation and one answer.
+`decode` is the other half: `to_hex` renders, and `hex.decode` reads
+back.
 
 ## The vectors
 

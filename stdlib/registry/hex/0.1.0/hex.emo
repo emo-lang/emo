@@ -1,38 +1,27 @@
 // The hex codec: bytes in, two lowercase characters per byte out, and
-// back. Pure Emo over the shared runtimes, so every target answers
-// with the same bytes.
+// back.
 //
-// The engine the crypto package's hex codec carried — the same loop
-// and the same digit table — under the codec's own name, and the
-// pair completed: crypto's codec had no decode-side caller and is
-// gone; this package is where hex lives now. Pure Emo over the
-// shared runtimes, so every target answers with the same bytes.
-//
-// The form belongs to a program that speaks hex and pulls in neither
-// the digest engines nor a method call on a buffer it does not own.
-// Encoding always emits lowercase, two characters per byte, no
-// prefix and no separator — the same bytes `Bytes.to_hex()` renders.
-// The decoder is the strict inverse: an even number of characters,
-// both cases of every digit accepted, and anything else is a decode
-// failure — the value `(R.error, reason)`, with the offending byte
-// offset in the reason.
+// The rendering is the language's own: `Bytes.to_hex()` is the builtin
+// every target carries, and `encode` is that form's package-qualified
+// name — one call through, so there is one implementation and one
+// answer, and a program that speaks hex pulls in neither the digest
+// engines nor a bare method call on a buffer it does not own.
+// `decode` is the half the language does not carry, and the reason
+// the package exists: the strict inverse, an even number of
+// characters, both cases of every digit accepted, and anything else —
+// odd length, a character outside the digits, a `0x` prefix, a
+// separator — is a decode failure, the value `(R.error, reason)`,
+// with the offending byte offset in the reason. The decoding is pure
+// Emo over the shared runtimes, so every target answers with the
+// same bytes.
 
 // ---- encode ----
 
-// The lowercase hex rendering of bytes — two characters each. The
-// answer is text, so it answers String: ASCII rides every target
-// exactly.
+// The lowercase hex rendering of bytes — two characters each, no
+// prefix and no separator: the builtin's answer, under the package's
+// name.
 def encode(data Bytes) String {
-  const digits = "0123456789abcdef".to_bytes()
-  const out = Bytes.new(data.length() * 2)
-  var i = 0
-  while i < data.length() {
-    const b = data.get(i)
-    out.set(i * 2, digits.get((b >> 4) & 15))
-    out.set(i * 2 + 1, digits.get(b & 15))
-    i = i + 1
-  }
-  return out.to_string()
+  return data.to_hex()
 }
 
 // ---- decode ----

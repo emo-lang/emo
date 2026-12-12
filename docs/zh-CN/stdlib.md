@@ -513,14 +513,14 @@ def decode(text String) (R, String)
 
 ## hex 包
 
-hex 编解码器：字节进，每字节两个小写字符出，再回来——纯 Emo 写在共享运行时之上，每个目标都给出相同的字节。
+hex 编解码器：字节进，每字节两个小写字符出，再回来——编码骑语言自己的 `Bytes.to_hex()`，解码是纯 Emo，每个目标都给出相同的字节。
 
 ```emo
 def encode(data Bytes) String
 def decode(text String) (R, Bytes)
 ```
 
-`encode` 回答 `Bytes.to_hex()` 渲染的小写形式——这个包给这一形式一个自己的名字，也是这一对唯一齐备的地方:`to_hex` 只管渲染，`hex.decode` 负责读回。`decode` 是严格的逆：偶数个字符、数字的两种大小写都收，其余以 `(R.error, reason)` 返回，带首个出错字节偏移——不容忍空白，不接受 `0x` 前缀，不接受分隔符。
+`encode` 是语言自己的渲染、冠以包的名字——对 `Bytes.to_hex()` 内建的一次调用;`decode` 是语言没有携带的另一半。它是严格的逆：偶数个字符、数字的两种大小写都收，其余以 `(R.error, reason)` 返回，带首个出错字节偏移——不容忍空白，不接受 `0x` 前缀，不接受分隔符。
 
 目标：全部五个与 `riscv64`。参考：[`docs/zh-CN/stdlib/hex.md`](stdlib/hex.md) · 示例:`examples/hex_demo`。
 

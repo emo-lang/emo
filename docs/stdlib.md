@@ -824,20 +824,19 @@ Targets: all five. Reference:
 ## The `hex` package
 
 The hex codec: bytes in, two lowercase characters per byte out, and
-back — pure Emo over the shared runtimes, so every target answers
-with the same bytes.
+back — the encoding rides the language's own `Bytes.to_hex()`, the
+decoding is pure Emo, and every target answers with the same bytes.
 
 ```emo
 def encode(data Bytes) String
 def decode(text String) (R, Bytes)
 ```
 
-`encode` answers the lowercase form `Bytes.to_hex()` renders — this
-package is that form's own name, and the only place the pair is
-complete: `to_hex` renders, `hex.decode`
-reads back. `decode` is the strict inverse: an even number of
-characters, both cases of every digit accepted, and anything else is
-`(R.error, reason)` with the first offending byte offset — no
+`encode` is the language's own rendering under the package's name —
+one call to the `Bytes.to_hex()` builtin — and `decode` is the half
+the language does not carry. It is the strict inverse: an even number
+of characters, both cases of every digit accepted, and anything else
+is `(R.error, reason)` with the first offending byte offset — no
 whitespace, no `0x` prefix, no separators.
 
 Targets: all five and `riscv64`. Reference:
