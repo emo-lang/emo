@@ -3486,7 +3486,7 @@ case http.with_timeout(60.0).request("GET", stall, [], "", 0.1) {
         let build () =
           let out, _, _ =
             Emo_test_support.run_cmd
-              (Printf.sprintf "exec 2>&1; %s build %s -o %s"
+              (Printf.sprintf "exec 2>&1; %s build %s --target c -o %s"
                  (Filename.quote emo_exe) (Filename.quote entry)
                  (Filename.quote bin))
           in
