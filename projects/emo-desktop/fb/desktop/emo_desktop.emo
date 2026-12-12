@@ -1402,8 +1402,8 @@ def paint_launcher(s ui_fb.Surface, f ui_fb.raster.Strike, line String,
 // under it. The typed bytes are nobody's pixels: no echo, no dots, not
 // even the count — the line lives in the shell's scratch, and the
 // account file's verdict is the whole answer. The file itself is the
-// stdlib's own digest: 32 raw bytes of `crypto.sha2.sha256` over the
-// secret, compared through `constant_time_compare` — the shell's
+// stdlib's own digest: 32 raw bytes of `hash.sha2.sha256` over the
+// secret, compared through `constant_compare` — the shell's
 // calls, the face's only business the pixels.
 
 def lock_scrim() Int64 {

@@ -486,3 +486,21 @@ class Time {
     return self.format_iso()
   }
 }
+
+// ---- the constant-time compare ----
+
+// Whether two byte strings are equal, accumulated the way a secret's
+// comparison runs: the XOR of every byte pair rides one accumulator,
+// so the comparison's shape does not depend on where the first
+// difference sits, and the lengths enter the same accumulator —
+// unequal lengths answer false. Compare tags and digests through it,
+// never `==`.
+def constant_compare(a Bytes, b Bytes) Bool {
+  var diff = a.length() ^ b.length()
+  var i = 0
+  while i < a.length() && i < b.length() {
+    diff = diff | (a.get(i) ^ b.get(i))
+    i = i + 1
+  }
+  return diff == 0
+}
