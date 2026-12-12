@@ -105,18 +105,20 @@ lazy.nvim, `:Lazy` also lists the plugin as a local plugin.
   buffer already spells (so `gr` under a `src.lib.greet(...)` line reaches
   `greet`), the module names a bare word starts a path with (the name each
   `import` binds, so `ti` completes `time`, and the root of a sibling
-  module's path in the same package), members after `.` (class methods and
-  fields, group members, module members), and package names inside
-  `import "..."`. Nothing pops up while typing: `<C-n>`, `<C-p>`, and Tab
-  off indentation ask for the candidates (`<C-n>` and Tab move to the next
-  one, `<C-p>` to the previous), and typing on narrows the list — `os.getp`
-  leaves `getpid` and `getppid`, signatures in the menu. A lone candidate
-  shows in the menu too — the buffer's `completeopt` gains `menuone`, where
-  Neovim's default would only rewrite the word with nothing on screen.
-  Where only whitespace precedes the cursor, Tab indents instead of
-  completing, so blank lines and leading margins keep their native meaning.
-  `<C-x><C-o>` completes by hand too. Set `completion = false` if a
-  completion plugin (nvim-cmp and friends) drives the server instead.
+  module's path in the same package), the next segment of a module path
+  under a dot (`src.` reaches `lib` where `src/lib.emo` lives), members
+  after `.` (class methods and fields, group members, module members), and
+  package names inside `import "..."`. Nothing pops up while typing:
+  `<C-n>`, `<C-p>`, and Tab off indentation ask for the candidates (`<C-n>`
+  and Tab move to the next one, `<C-p>` to the previous), and typing on
+  narrows the list — `os.getp` leaves `getpid` and `getppid`, signatures in
+  the menu. A lone candidate shows in the menu too — the buffer's
+  `completeopt` gains `menuone`, where Neovim's default would only rewrite
+  the word with nothing on screen. Where only whitespace precedes the
+  cursor, Tab indents instead of completing, so blank lines and leading
+  margins keep their native meaning. `<C-x><C-o>` completes by hand too.
+  Set `completion = false` if a completion plugin (nvim-cmp and friends)
+  drives the server instead.
 - **Diagnostics.** Lex, parse, and type errors from the compiler, plus
   manifest/`import` pairing errors, published as you type.
 - **Hover and go-to-definition.** Signatures and jump-to-declaration across

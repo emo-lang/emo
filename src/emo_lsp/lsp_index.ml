@@ -433,6 +433,47 @@ let resolve_module_prefix (ix : t) (segments : string list) :
   in
   go [] segments None
 
+(* The segments one dot below [prefix]: every indexed module path that
+   continues past it, reduced to its next segment. A prefix that is no
+   module itself answers its directory's children — `src.` with
+   `src/lib.emo` beside the project answers `lib`. *)
+let module_children (ix : t) (prefix : string list) : string list =
+  let len = List.length prefix in
+  List.filter_map
+    (fun (path, _) ->
+      if
+        List.length path > len
+        && List.for_all2 String.equal prefix (List.take len path)
+      then Some (List.nth path len)
+      else None)
+    ix.modules
+  |> List.sort_uniq String.compare
+
+(* The module path the index holds [file] under: the seat the `internal`
+   rule compares a reference against. A file the index has not seen — an
+   unsaved buffer — falls back to its root-relative path; a file outside
+   the root carries none. *)
+let module_path_of_file (ix : t) (file : string) : string list =
+  let file = Lsp_util.normalize_path file in
+  match
+    List.find_opt
+      (fun (_, backing) -> Lsp_util.normalize_path backing = file)
+      ix.modules
+  with
+  | Some (path, _) -> path
+  | None ->
+      let root = Lsp_util.normalize_path ix.root in
+      if
+        ix.root = "" || (not (Lsp_util.is_within ~dir:root file)) || file = root
+      then []
+      else
+        let rel =
+          String.sub file
+            (String.length root + 1)
+            (String.length file - String.length root - 1)
+        in
+        String.split_on_char '/' (Filename.remove_extension rel)
+
 (* The modules of the project itself: the indexed files standing under the
    index root, under no package's prefix — the tree the compiler reads as
    the project's own, apart from the dependencies' modules and the standard

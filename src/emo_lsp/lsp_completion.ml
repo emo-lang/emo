@@ -665,6 +665,39 @@ let global_items ~(ix : Ix.t) ~(file : string) (items : Emo_ast.item list) :
   @ module_items ~ix ~file items
   @ List.map symbol_item (declarations_in_scope ~ix ~file items)
 
+(* The `internal` rule as the checker spells it (E5001): a module under an
+   `internal` subtree is reachable only from a module inside the subtree
+   that owns it. *)
+let internal_hidden ~(current : string list) (path : string list) : bool =
+  let rec owner before = function
+    | "internal" :: _ -> Some (List.rev before)
+    | seg :: rest -> owner (seg :: before) rest
+    | [] -> None
+  in
+  match owner [] path with
+  | None -> false
+  | Some root ->
+      not
+        (List.length current >= List.length root
+        && List.for_all2 String.equal root
+             (List.take (List.length root) current))
+
+(* One dot below a module-path prefix that names no module itself: the
+   next segments of the module paths that continue past it — `src.` with
+   `src/lib.emo` beside the buffer answers `lib` — each as a module. A
+   segment opening an `internal` subtree the buffer's own module cannot
+   reach stays out (E5001). *)
+let module_segment_items ~(ix : Ix.t) ~(file : string) (segments : string list)
+    : item list =
+  let current = Ix.module_path_of_file ix file in
+  Ix.module_children ix segments
+  |> List.filter (fun child ->
+      not (internal_hidden ~current (segments @ [ child ])))
+  |> List.map (fun child ->
+      make ~label:child ~kind:9 (* Module *)
+        ~detail:("module " ^ String.concat "." (segments @ [ child ]))
+        ~sort_text:("1" ^ child) ())
+
 let member_items (ix : Ix.t) (items : Emo_ast.item list) (text : string)
     (file : string) (offset : int) (segments : string list) : item list =
   (* The reserved surfaces answer from their tables: `Syntax.` from the
@@ -696,11 +729,12 @@ let member_items (ix : Ix.t) (items : Emo_ast.item list) (text : string)
     in
     if indexed <> [] then indexed
     else
-      (* No declaration answers the receiver: complete from the
-         language's method surface when its type names a builtin. *)
+      (* No declaration answers the receiver: complete from the language's
+         method surface when its type names a builtin, else from the
+         module paths that continue past it. *)
       match Resolve.builtin_receiver_type items text offset segments with
       | Some t -> builtin_type_member_items t
-      | None -> []
+      | None -> module_segment_items ~ix ~file segments
 
 (* Items for a completion request selected by the cursor context. An
    import string offers package names the way a build routes them: a

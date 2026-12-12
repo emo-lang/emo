@@ -696,6 +696,51 @@ let test_buffer_word_completion () =
     "the half-spelled token stays out" true
     (completion_item_named "gr" items = None)
 
+let test_module_segment_completion () =
+  (* one dot below a module-path prefix that names no module itself
+     answers the next segment: `src.li` reaches `lib` where
+     `src/lib.emo` lives beside the buffer, and a segment opening an
+     `internal` subtree only answers from inside the subtree that owns it
+     (E5001) *)
+  with_temp_dir (fun root ->
+      write
+        (Filename.concat root "package.emo")
+        "package {\n\
+        \  name = \"local/demo\"\n\
+        \  version = \"0.1.0\"\n\
+        \  targets = [\"ocaml\"]\n\
+        \  deps {}\n\
+         }\n";
+      write (Filename.concat root "main.emo") "def start() Void {\n}\n";
+      let src = Filename.concat root "src" in
+      Unix.mkdir src 0o755;
+      write
+        (Filename.concat src "lib.emo")
+        "def greet(whom String) String {\n  return whom\n}\n";
+      let internal = Filename.concat src "internal" in
+      Unix.mkdir internal 0o755;
+      write (Filename.concat internal "hidden.emo") "def secret() Void {\n}\n";
+      let ix = Lsp_index.get root in
+      let complete ~file source =
+        let items, _ = parse_like_server ~file source in
+        Lsp_completion.items_for ~ix ~file ~items ~offset:(String.length source)
+          ~text:source ~registry:None
+      in
+      let main = Filename.concat root "main.emo" in
+      let items = complete ~file:main "src.li" in
+      (match completion_item_named "lib" items with
+      | Some i ->
+          Alcotest.(check int) "a module segment" 9 i.Lsp_completion.kind
+      | None -> Alcotest.fail "no lib under src");
+      Alcotest.(check bool)
+        "an internal subtree stays out" true
+        (completion_item_named "internal" items = None);
+      let lib = Filename.concat src "lib.emo" in
+      let items = complete ~file:lib "src.li" in
+      Alcotest.(check bool)
+        "the owning subtree reaches it" true
+        (completion_item_named "internal" items <> None))
+
 (* Every import needs a manifest pin: a scoped name and a standard-library
    short name alike are E5006, the latter's hint naming the version to add;
    a name the registry does not publish is E5009. *)
@@ -1152,6 +1197,7 @@ let () =
           tc "own module name completion" test_own_module_completion;
           tc "buffer declaration completion" test_buffer_declaration_completion;
           tc "buffer word completion" test_buffer_word_completion;
+          tc "module segment completion" test_module_segment_completion;
         ] );
       ("root", [ tc "find_root" test_find_root ]);
     ]
