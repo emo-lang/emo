@@ -2,10 +2,12 @@ import "rand"
 
 // The rand package: the deterministic stream pinned byte for byte
 // (SP 800-90A HMAC-DRBG, SHA-256, the one-shot shape — the same seed
-// answers the same bytes on every target), and the operating system's
-// source smoke-tested for the one thing a golden can hold it to: the
-// length, and that two draws differ. The hex is the example's own,
-// over Bytes — a String cannot carry these bytes on typescript.
+// answers the same bytes on every target), the operating system's
+// source smoke-tested for the one thing a golden can hold it to —
+// the length, and that two draws differ — and intn's range
+// discipline: every draw in [0, n), n = 1 the constant zero, the
+// largest n non-negative. The hex is the example's own, over Bytes —
+// a String cannot carry these bytes on typescript.
 
 def hex_fill(out Bytes, b Bytes, digits Bytes) Void {
   var i = 0
@@ -53,5 +55,44 @@ case rand.bytes(32) {
 }
 case rand.bytes(0) {
   (R.ok, e) then { println("os zero: " + e.length().to_string()) }
+  (R.error, why) then { println(why) }
+}
+
+// ---- a uniform integer in [0, n): every draw of intn(6) inside the
+// range, n = 1 the constant zero, and the largest n answered without
+// overflow (63 bits, so the value is never negative).
+var intn_ok = true
+var draw = 0
+while draw < 64 {
+  case rand.intn(6) {
+    (R.ok, v) then {
+      if v < 0 || v >= 6 {
+        intn_ok = false
+      }
+    }
+    (R.error, why) then {
+      intn_ok = false
+      println(why)
+    }
+  }
+  draw = draw + 1
+}
+if intn_ok {
+  println("intn range: true")
+} else {
+  println("intn range: false")
+}
+case rand.intn(1) {
+  (R.ok, v) then { println("intn n=1: " + v.to_string()) }
+  (R.error, why) then { println(why) }
+}
+case rand.intn(9223372036854775807) {
+  (R.ok, v) then {
+    if v >= 0 {
+      println("intn max: in range")
+    } else {
+      println("intn max: out of range")
+    }
+  }
   (R.error, why) then { println(why) }
 }

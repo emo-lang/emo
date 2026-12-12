@@ -844,27 +844,31 @@ def hex_encode(data Bytes) String
 
 ## The `rand` package
 
-Entropy, and a reproducible stream: the operating system's random
-bytes for keys and seeds, and SP 800-90A's HMAC-DRBG (SHA-256) in its
-one-shot shape for everything that must answer the same bytes every
-time.
+Entropy, a uniform integer under a bound, and a reproducible stream:
+the operating system's random bytes for keys and seeds, Go-shaped
+`rand.Intn` semantics over the same source, and SP 800-90A's
+HMAC-DRBG (SHA-256) in its one-shot shape for everything that must
+answer the same bytes every time.
 
 ```emo
 def bytes(n Int64) (R, Bytes)
+def intn(n Int64) (R, Int64)
 def drbg_sha256(seed Bytes, length Int64) Bytes
 ```
 
 `bytes` answers `(R.ok, bytes)` from `/dev/urandom`, `getentropy`,
 Node's `crypto.randomBytes`, or `crypto:strong_rand_bytes` by target,
 and `(R.error, "rand: …")` when the source refuses; a negative count
-raises. `drbg_sha256` answers `length` bytes that depend on the seed
-alone, the same on every target forever — the generator for fixtures
-and test keys, not a source of secrets.
+raises. `intn` answers a uniformly distributed integer in `[0, n)`
+from the same source — every value equally likely by rejection
+sampling, `n <= 0` raising, `n = 1` answering zero. `drbg_sha256`
+answers `length` bytes that depend on the seed alone, the same on
+every target forever — the generator for fixtures and test keys, not a
+source of secrets.
 
-Targets: `ocaml`, `c`, `typescript`, `beam` — the wasm host supplies
-no entropy, so the manifest refuses it rather than failing at run
-time. Reference: [`docs/stdlib/rand.md`](stdlib/rand.md) · Demo:
-`examples/rand_demo`.
+Targets: `ocaml`, `c`, `typescript`, `beam`, `wasm` — on `wasm` the
+canonical host serves the source through Node's CSPRNG. Reference:
+[`docs/stdlib/rand.md`](stdlib/rand.md) · Demo: `examples/rand_demo`.
 
 ## The `uuid` package
 

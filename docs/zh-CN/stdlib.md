@@ -530,16 +530,17 @@ def hex_encode(data Bytes) String
 
 ## rand 包
 
-熵，以及一条可复现的流：给密钥与 seed 用的操作系统随机字节，和一次式形状的 SP 800-90A HMAC-DRBG(SHA-256)，给一切必须每次回答相同字节的东西。
+熵、一个带上界的均匀整数，以及一条可复现的流：给密钥与 seed 用的操作系统随机字节，同一来源上 Go 形状的 `rand.Intn` 语义，和一次式形状的 SP 800-90A HMAC-DRBG(SHA-256)，给一切必须每次回答相同字节的东西。
 
 ```emo
 def bytes(n Int64) (R, Bytes)
+def intn(n Int64) (R, Int64)
 def drbg_sha256(seed Bytes, length Int64) Bytes
 ```
 
-`bytes` 按目标从 `/dev/urandom`、`getentropy`、Node 的 `crypto.randomBytes` 或 `crypto:strong_rand_bytes` 回答 `(R.ok, bytes)`，来源拒绝时回答 `(R.error, "rand: …")`;负计数 raise。`drbg_sha256` 回答只取决于 seed 的 `length` 个字节，在每个目标上永远相同——fixture 与测试密钥的生成器，不是秘密的来源。
+`bytes` 按目标从 `/dev/urandom`、`getentropy`、Node 的 `crypto.randomBytes` 或 `crypto:strong_rand_bytes` 回答 `(R.ok, bytes)`，来源拒绝时回答 `(R.error, "rand: …")`;负计数 raise。`intn` 从同一来源回答 `[0, n)` 内均匀分布的整数——靠拒绝采样让每个值等概率，`n <= 0` raise，`n = 1` 回答零。`drbg_sha256` 回答只取决于 seed 的 `length` 个字节，在每个目标上永远相同——fixture 与测试密钥的生成器，不是秘密的来源。
 
-目标：`ocaml`、`c`、`typescript`、`beam`——wasm 宿主不提供熵，所以 manifest 直接拒绝，而不是运行时才失败。参考：[`docs/zh-CN/stdlib/rand.md`](stdlib/rand.md) · 示例：`examples/rand_demo`。
+目标：`ocaml`、`c`、`typescript`、`beam`、`wasm`——`wasm` 上规范宿主经 Node 的 CSPRNG 提供来源。参考：[`docs/zh-CN/stdlib/rand.md`](stdlib/rand.md) · 示例：`examples/rand_demo`。
 
 ## uuid 包
 

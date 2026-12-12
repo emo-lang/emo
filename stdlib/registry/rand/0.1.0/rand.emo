@@ -1,9 +1,10 @@
 import "crypto"
 
-// The entropy package: the target's own source of random bytes, and a
-// deterministic stream for everything that must be reproducible. The
-// answers are Bytes — bytes are what entropy is, and a String cannot
-// carry them on every target (typescript's strings are UTF-8 text).
+// The entropy package: the target's own source of random bytes, the
+// uniform integer under a bound drawn from it, and a deterministic
+// stream for everything that must be reproducible. The byte answers
+// are Bytes — bytes are what entropy is, and a String cannot carry
+// them on every target (typescript's strings are UTF-8 text).
 // `rand` declares the targets that can honestly serve the source:
 // getentropy on the byte targets (`ocaml`, `c`), Node's CSPRNG on
 // `typescript` and on `wasm` (the canonical host carries it), and
@@ -18,6 +19,62 @@ def bytes(n Int64) (R, Bytes) {
     raise Exception.new(message: "rand: a negative count asks for no bytes")
   }
   return emo.rand_bytes(n)
+}
+
+// 63 random bits from the operating system's source, the top bit
+// cleared — the widest draw an Int64 holds while every value stays
+// non-negative. A refused source is the value (R.error, reason), the
+// reason `bytes` answers.
+def draw63() (R, Int64) {
+  case bytes(8) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, raw) then {
+      var v = 0
+      var i = 0
+      while i < 8 {
+        v = (v << 8) | raw.get(i)
+        i = i + 1
+      }
+      return (R.ok, v & 9223372036854775807)
+    }
+  }
+}
+
+// A uniform integer in [0, n) — Go's rand.Intn semantics: every value
+// in the range is equally likely, and n <= 0 is the caller's mistake
+// and raises. Uniformity is by rejection: the 2^63 possible draws are
+// cut at the last whole multiple of n, and a draw above the cut is
+// discarded and drawn again; what remains divides evenly by n. n = 1
+// answers 0 without a draw. A refused source is the value
+// (R.error, reason), the reason `bytes` answers.
+def intn(n Int64) (R, Int64) {
+  if n <= 0 {
+    raise Exception.new(message: "rand: intn requires n > 0")
+  }
+  if n == 1 {
+    return (R.ok, 0)
+  }
+  // The cut: 2^63 - 1 - (2^63 mod n). The remainder is carried over
+  // from 2^63 - 1, the largest Int64.
+  var over = 9223372036854775807 % n + 1
+  if over == n {
+    over = 0
+  }
+  var limit = 9223372036854775807 - over
+  var done = false
+  var value = 0
+  while !done {
+    case draw63() {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, v) then {
+        if v <= limit {
+          value = v
+          done = true
+        }
+      }
+    }
+  }
+  return (R.ok, value % n)
 }
 
 // ---- The deterministic stream: SP 800-90A's HMAC-DRBG with SHA-256

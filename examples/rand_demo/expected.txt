@@ -8,3 +8,6 @@ drbg zero: []
 os length: 32
 os draws differ: true
 os zero: 0
+intn range: true
+intn n=1: 0
+intn max: in range

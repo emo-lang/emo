@@ -781,8 +781,8 @@ let beam_goldens =
     "sql_demo";
     "sql_edge";
     "atomic_cell";
-    (* rand_demo: the deterministic stream pinned, the OS source
-       smoke-tested — crypto:strong_rand_bytes is the beam's leg *)
+    (* rand_demo: the deterministic stream pinned, the OS source and
+       intn smoke-tested — crypto:strong_rand_bytes is the beam's leg *)
     "rand_demo";
     (* uuid_demo: the RFC 9562 vectors pinned, the random doors
        structure-only — crypto:strong_rand_bytes is the beam's leg *)
@@ -1203,8 +1203,8 @@ let c_goldens =
     "crypto_hash";
     "crypto_hash_million";
     "crypto_kdf";
-    (* rand_demo: the deterministic stream pinned, the OS source
-       smoke-tested — getentropy is the c leg *)
+    (* rand_demo: the deterministic stream pinned, the OS source and
+       intn smoke-tested — getentropy is the c leg *)
     "rand_demo";
     (* uuid_demo: the RFC 9562 vectors pinned, the random doors
        structure-only — getentropy is the c leg *)

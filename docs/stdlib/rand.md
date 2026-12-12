@@ -1,11 +1,13 @@
 # The `rand` Package
 
-Entropy, and a reproducible stream: the target's own source of random
-bytes for keys, nonces, and seeds, and a deterministic generator for
-everything that must answer the same bytes every time — fixtures,
-goldens, test keys. The answers are `Bytes`, because bytes are what
-entropy is and a String cannot carry them on every target. The package
-depends on `crypto`, whose HMAC the deterministic stream rides.
+Entropy, a uniform integer under a bound, and a reproducible stream:
+the target's own source of random bytes for keys, nonces, and seeds;
+an integer uniformly drawn in `[0, n)` from the same source; and a
+deterministic generator for everything that must answer the same bytes
+every time — fixtures, goldens, test keys. The byte answers are
+`Bytes`, because bytes are what entropy is and a String cannot carry
+them on every target. The package depends on `crypto`, whose HMAC the
+deterministic stream rides.
 
 ## Using the package
 
@@ -22,6 +24,7 @@ manifest).
 
 ```emo
 def bytes(n Int64) (R, Bytes)
+def intn(n Int64) (R, Int64)
 def drbg_sha256(seed Bytes, length Int64) Bytes
 ```
 
@@ -58,6 +61,31 @@ case rand.bytes(32) {
 }
 ```
 
+## The uniform integer: `intn`
+
+`intn(n)` answers an integer uniformly distributed in `[0, n)` from the
+same operating system source `bytes` reads, with Go's `rand.Intn`
+semantics: every value in the range is equally likely, and `n <= 0` is
+the caller's mistake and raises. `n = 1` answers `0` without a draw.
+
+Uniformity is by rejection, not by narrowing a wider value: a draw is
+63 random bits (`bytes(8)` with the sign bit cleared), and of the 2⁶³
+possible draws, the top `2⁶³ mod n` would give the first residues one
+extra count — so a draw above the last whole multiple of `n` is
+discarded and drawn again. The rest divides evenly by `n`, and the
+ordinary case rejects nothing.
+
+```emo
+case rand.intn(6) {
+  (R.ok, roll) then { println("a die: " + roll.to_string()) }
+  (R.error, why) then { println(why) }
+}
+```
+
+A refused source is the value `(R.error, reason)` under the `rand:`
+prefix — the same reason `bytes` answers. There is no seed and no
+state: each call is a fresh draw.
+
 ## The stream: `drbg_sha256`
 
 `drbg_sha256(seed, length)` answers `length` bytes that depend on
@@ -86,6 +114,7 @@ const key = rand.drbg_sha256("fixture: tcp echo".to_bytes(), 32)
 | Call | Raises | Answers a value |
 |---|---|---|
 | `bytes(n)` | `n < 0` | `(R.error, "rand: …")` when the source refuses |
+| `intn(n)` | `n <= 0` | `(R.error, "rand: …")` when the source refuses |
 | `drbg_sha256(seed, length)` | `length < 0` | — |
 
 ## The vectors
@@ -95,12 +124,15 @@ const key = rand.drbg_sha256("fixture: tcp echo".to_bytes(), 32)
 length — each line verified against the formula written out
 independently in Python before freezing, and smoke-tests the source:
 32 bytes answered, two draws differing, a zero count answering zero
-bytes. Byte-identical on the interpreter, `ocaml`, `c`, `typescript`,
-and `beam`.
+bytes, every draw of `intn(6)` inside the range, `intn(1)` the
+constant zero, and the largest `n` answered non-negative.
+Byte-identical on the interpreter, `ocaml`, `c`, `typescript`,
+`beam`, and `wasm`.
 
 ## Targets
 
-`ocaml`, `c`, `typescript`, `beam`, and the interpreter. `wasm` is
-refused by the manifest for the reason above; the deterministic stream
-is pure Emo and would run there, but a package's target list is one
-list, and a declared refusal is the honest shape.
+`ocaml`, `c`, `typescript`, `beam`, `wasm`, and the interpreter. On
+`wasm` the source is the canonical host's `rand_bytes` import (Node's
+CSPRNG behind it); a hand-rolled host that does not implement the
+import cannot run a program that draws, the way one that skips
+`file_read` cannot read a file.
