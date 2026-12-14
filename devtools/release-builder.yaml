@@ -1,0 +1,34 @@
+# The Linux release builder: Ubuntu 22.04 — the oldest glibc the Linux
+# archives support — as a real Lima VM, with an OCaml 5.5 switch and the
+# toolchain's opam dependencies preinstalled, so a release build only
+# compiles the compiler itself. Created once per architecture, locally:
+#
+#   just release-image arm64
+#   just release-image amd64
+#
+# arm64 runs natively under Virtualization.framework; amd64 under QEMU
+# emulation (and needs Homebrew's lima-additional-guestagents for its
+# x86_64 guest agent), and takes its time — that is a one-time cost,
+# and the VM is reused by every later release. `just release-image`
+# starts an existing VM and reruns its provisioning script; delete it
+# first when this file itself changes.
+minimumLimaVersion: 2.0.0
+base: template:ubuntu-22.04
+
+# The release suite compiles the compiler and runs every suite in
+# parallel; Lima's 4 GiB default is thin under dune's job fan-out.
+memory: 8GiB
+
+# The builder runs no containers. Lima otherwise enables rootless
+# containerd for Linux guests and fetches nerdctl on first start — an
+# extra network dependency the release build has no use for.
+containerd:
+  system: false
+  user: false
+
+# Provisioning is deliberately not a Lima `provision` script: Lima's
+# cloud-init monitor gives up after 10 minutes, and building the OCaml
+# switch under QEMU outlasts it — `limactl start` would report DEGRADED
+# while the build is still running. `just release-image` instead runs
+# devtools/provision-linux-builder.sh over SSH once the VM boots.
+

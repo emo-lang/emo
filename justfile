@@ -71,15 +71,61 @@ package:
     devtools/package-release.sh _build/default/src/emo_cli/emo.exe \
       "$(cat VERSION)" "$os" "$(uname -m)" dist
 
-# Build a local Linux builder image — the one-time setup behind
-# `just release`'s Docker builds. arm64 runs natively; amd64 under
-# Rosetta. Rerun after devtools/release-builder.Dockerfile changes.
+# Create (or bring up) the local Linux builder VM — the one-time setup
+# behind `just release`'s Linux builds. arm64 runs natively under
+# Virtualization.framework; amd64 under QEMU emulation and needs Lima's
+# additional guest agents (brew install lima-additional-guestagents).
+# The VM is reused by every release: rerunning starts it and reruns
+# devtools/provision-linux-builder.sh; `limactl delete` is only needed
+# after devtools/release-builder.yaml itself changes.
 #
-# release-image: build a Linux builder image (ARCH, arm64 or amd64)
+# release-image: create or provision a Linux builder VM (ARCH, arm64 or amd64)
 release-image ARCH:
-    docker build --platform linux/{{ARCH}} \
-      -t emo-release:ubuntu22.04-{{ARCH}} \
-      -f devtools/release-builder.Dockerfile .
+    #!/bin/sh
+    set -e
+    command -v limactl >/dev/null 2>&1 || {
+      echo "release-image: Lima is not installed — brew install lima" >&2
+      exit 64
+    }
+    case "{{ARCH}}" in
+    arm64)
+      limaarch=aarch64
+      vmtype=vz
+      ;;
+    amd64)
+      limaarch=x86_64
+      vmtype=qemu
+      ;;
+    *)
+      echo "release-image: ARCH must be arm64 or amd64" >&2
+      exit 64
+      ;;
+    esac
+    name=emo-release-ubuntu2204-{{ARCH}}
+    if [ "$vmtype" = qemu ]; then
+      share=$(CDPATH= cd -- "$(dirname -- "$(command -v limactl)")/../share/lima" 2>/dev/null && pwd || true)
+      if [ -n "$share" ] &&
+        [ ! -e "$share/lima-guestagent.Linux-x86_64.gz" ] &&
+        [ ! -e "$share/lima-guestagent.Linux-x86_64" ]; then
+        echo "release-image: Lima is missing the x86_64 guest agent — brew install lima-additional-guestagents" >&2
+        exit 64
+      fi
+    fi
+    if limactl list -q | grep -qx "$name"; then
+      echo "release-image: starting $name"
+      limactl start --tty=false "$name"
+    else
+      limactl start --tty=false --name="$name" --arch="$limaarch" \
+        --vm-type="$vmtype" devtools/release-builder.yaml
+    fi
+    # A VM created by an older lima.yaml may still be running its
+    # cloud-init scripts; do not provision on top of them.
+    echo "release-image: waiting for cloud-init"
+    limactl shell --workdir=/ "$name" -- cloud-init status --wait >/dev/null
+    # The long switch build runs over SSH, outside Lima's 10-minute
+    # cloud-init wait (see devtools/release-builder.yaml).
+    limactl shell --workdir=/ "$name" -- sh \
+      "{{justfile_directory()}}/devtools/provision-linux-builder.sh"
 
 # Notarize the release's macOS archive from this machine — the local
 # half of the signing story; the archive is a dist file built by
@@ -116,12 +162,13 @@ publish TAG DIST="dist":
 # tag at HEAD (must match a committed VERSION file), push the branch
 # and the tag to AtomGit — the source host; nothing else observes the
 # release — then build and test all three archives on this machine
-# (macOS arm64 natively, both Linux architectures in Docker),
-# notarize the macOS zip, and publish everything to the download
-# site. No forge hosts any part of the pipeline. Run on the machine whose keychain
-# holds the Developer ID identity, the emo-notary profile, and the
-# SSH key the site accepts — with Docker Desktop up and both builder
-# images built (just release-image arm64 / amd64).
+# (macOS arm64 natively, both Linux architectures in Ubuntu 22.04
+# Lima VMs), notarize the macOS zip, and publish everything to the
+# download site. No forge hosts any part of the pipeline. Run on the
+# machine whose keychain holds the Developer ID identity, the
+# emo-notary profile, and the SSH key the site accepts — with Lima
+# installed and both builder VMs created (just release-image arm64 /
+# amd64).
 #
 # release: tag, build, notarize, and publish (TAG, e.g. v0.26.1018-alpha)
 release TAG:
