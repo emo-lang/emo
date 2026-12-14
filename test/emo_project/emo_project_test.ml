@@ -1963,35 +1963,57 @@ let use_workspace_registry () =
   Unix.putenv "EMO_REGISTRY" registry;
   registry
 
-(* The emo executable under test, re-anchored to the real workspace root
-   when dune relativized the setenv value against the sandbox. *)
+(* The emo executable under test. Dune relativizes the rule's EMO_EXE
+   value against the action's working directory, and the shape depends
+   on whether the action ran sandboxed: a sandboxed action carries the
+   `../../`-prefixed value (the workspace root's copy, after stripping
+   the prefix), while an action that skipped the sandbox carries the
+   `./`-prefixed value, computed against _build — the rule dir sits
+   three levels under it. Misreading the shape once pointed emo build
+   at a file that does not exist and failed every build in the suite
+   with a bare shell error, so every reading is tried and the first
+   one that exists wins. *)
 let emo_exe_path () =
-  let workspace_root =
+  let sandbox_root =
     let cwd = original_cwd in
-    match
-      let rec find i =
-        if i < 0 then None
-        else if
-          String.sub cwd 0 (min i (String.length cwd))
-          |> String.ends_with ~suffix:"/_build/.sandbox/"
-        then Some (String.sub cwd 0 (i - String.length "/_build/.sandbox/" + 1))
-        else find (i - 1)
+    let rec find i =
+      if i < 0 then None
+      else if
+        String.sub cwd 0 (min i (String.length cwd))
+        |> String.ends_with ~suffix:"/_build/.sandbox/"
+      then Some (String.sub cwd 0 (i - String.length "/_build/.sandbox/" + 1))
+      else find (i - 1)
+    in
+    find (String.length cwd)
+  in
+  let candidates path =
+    if not (Filename.is_relative path) then [ path ]
+    else begin
+      let from_cwd = [ Filename.concat original_cwd path ] in
+      let from_root =
+        match sandbox_root with
+        | Some root when String.length path > 6 && String.sub path 0 6 = "../../"
+          -> [ Filename.concat root (String.sub path 6 (String.length path - 6)) ]
+        | _ -> []
       in
-      find (String.length cwd)
-    with
-    | Some root -> root
-    | None -> Sys.getcwd ()
+      let from_build =
+        if String.length path > 2 && String.sub path 0 2 = "./" then
+          [ Filename.concat original_cwd ("../../../" ^ path) ]
+        else []
+      in
+      from_cwd @ from_root @ from_build
+    end
   in
   match Sys.getenv_opt "EMO_EXE" with
-  | Some path when Filename.is_relative path ->
-      let tail =
-        if String.length path > 6 && String.sub path 0 6 = "../../" then
-          String.sub path 6 (String.length path - 6)
-        else path
-      in
-      Filename.concat workspace_root tail
-  | Some path -> path
   | None -> Alcotest.fail "EMO_EXE is not set"
+  | Some path -> (
+      match List.find_opt Sys.file_exists (candidates path) with
+      | Some exe -> exe
+      | None ->
+          Alcotest.fail
+            (Printf.sprintf "EMO_EXE (%s) anchors to no existing file (tried %s)"
+               path
+               (String.concat "; " (candidates path))))
 
 (* Builds [source] with `emo build` and returns (build output, exit
    status, binary path). Pinned to the ocaml target — the tests here
