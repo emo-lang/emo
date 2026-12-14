@@ -272,6 +272,7 @@ demo.beam  demo.core
 ```
 
 - 编译器发射 Core Erlang 文本（`demo.core`），再调用系统 `erlc` 汇编成 `demo.beam`。`erlc` 必须在 `PATH` 上。
+- BEAM 金测在 `PATH` 上的 `erl` 低于 OTP 25 时跳过：Ubuntu 22.04 的 Erlang/OTP 24 下编译出的程序会挂起（运行永不返回，由测试套件的 deadline 杀掉）。介于其间的 OTP 25..28 未验证；参考机为 OTP 29。
 - **模块名是输出文件的 stem**（`erlc` 要求 `.core` 的 stem 等于模块 atom），且必须是合法的 BEAM atom：小写字母开头，后接字母、数字、`_` 或 `@`。用 `-o demo`，不要用 `-o demo-beam`；后者会以 65 退出并解释这条规则。
 - 入口是导出的 `main/0`，这样运行：
 
