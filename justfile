@@ -276,6 +276,53 @@ test-full:
     dune build --stop-on-first-error @wasm_spec @wasm_runs
     dune build --stop-on-first-error @emo_os
 
+# The same four legs as test-full, run inside the Linux builder VM —
+# Ubuntu 22.04, the oldest supported glibc — by limactl shell. The VM
+# mounts the host home read-only, so the source is copied into a fresh
+# writable directory per run; the directory persists in the VM after
+# the run. Creates the VM through `release-image` when missing, and
+# brings it up to date through its provisioning script when the test
+# tools (erlc, qemu-system-riscv64, the riscv64 cross gcc, the switch)
+# are not all present yet. arm64 runs natively under
+# Virtualization.framework; amd64 runs under QEMU emulation and takes
+# its time.
+#
+# test-full-vm: run the full test suite inside the Linux builder VM (ARCH, arm64 or amd64)
+test-full-vm ARCH="arm64":
+    #!/bin/sh
+    set -e
+    command -v limactl >/dev/null 2>&1 || {
+      echo "test-full-vm: Lima is not installed — brew install lima" >&2
+      exit 64
+    }
+    case "{{ARCH}}" in
+    arm64 | amd64) ;;
+    *)
+      echo "test-full-vm: ARCH must be arm64 or amd64" >&2
+      exit 64
+      ;;
+    esac
+    name=emo-release-ubuntu2204-{{ARCH}}
+    if limactl list -q | grep -qx "$name"; then
+      limactl start --tty=false "$name"
+      # A VM provisioned before the full-test tools existed: provisioning
+      # is idempotent and fills in whatever the check misses.
+      if ! limactl shell --workdir=/ "$name" -- sh -c \
+        'command -v erlc >/dev/null && command -v qemu-system-riscv64 >/dev/null && command -v riscv64-unknown-elf-gcc >/dev/null && opam switch list --short | grep -qx 5.5.2'; then
+        echo "test-full-vm: provisioning $name (tools missing)"
+        limactl shell --workdir=/ "$name" -- cloud-init status --wait >/dev/null
+        limactl shell --workdir=/ "$name" -- sh \
+          "{{justfile_directory()}}/devtools/provision-linux-builder.sh"
+      fi
+    else
+      just release-image {{ARCH}}
+    fi
+    guest=$(limactl shell --workdir=/ "$name" -- mktemp -d)
+    echo "test-full-vm: running in $name:$guest/src (the directory persists in the VM)"
+    limactl shell --workdir=/ "$name" -- env \
+      EMO_TEST_SRC="{{justfile_directory()}}" EMO_TEST_OUT="$guest" \
+      sh "{{justfile_directory()}}/devtools/test-full-linux.sh"
+
 # Every example's golden test, one program at a time: an example under
 # examples/ that holds both main.emo and expected.txt runs on the
 # interpreter, and its stdout must match the golden file byte for byte.
