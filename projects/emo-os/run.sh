@@ -417,8 +417,13 @@ PYEOF
     screendump*)
       local f="${1#screendump }"
       local n=0
+      # The file's byte size: BSD stat spells it `-f %z` (the macOS
+      # host), GNU stat `-c %s` (the Linux builder VM).
+      file_size() {
+        stat -f %z "$1" 2>/dev/null || stat -c %s "$1" 2>/dev/null || echo 0
+      }
       while [ "$n" -lt 40 ]; do
-        if [ -f "$f" ] && [ "$(stat -f %z "$f" 2>/dev/null || echo 0)" -eq 6220817 ]; then
+        if [ -f "$f" ] && [ "$(file_size "$f")" -eq 6220817 ]; then
           return 0
         fi
         sleep 0.25
