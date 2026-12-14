@@ -277,6 +277,7 @@ demo.beam  demo.core
 ```
 
 - The compiler emits Core Erlang text (`demo.core`) and invokes the system `erlc` to assemble `demo.beam`. `erlc` must be on `PATH`.
+- The BEAM goldens skip when the `erl` on PATH reports older than OTP 25: under Ubuntu 22.04's Erlang/OTP 24 the compiled programs hang (the run never returns, and the test suite's deadline kills it). OTP 25..28 in between is untested; the reference host runs OTP 29.
 - **The module name is the output file's stem** (`erlc` requires the `.core` stem to equal the module atom), and it must be a valid BEAM atom: a lower-case letter followed by letters, digits, `_`, or `@`. Build with `-o demo`, not `-o demo-beam`; the latter exits 65 and explains the rule.
 - The entry is the exported `main/0`. Run it with:
 

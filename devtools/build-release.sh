@@ -1,14 +1,15 @@
 #!/bin/sh
 # Builds and tests the release archives on this machine — the release
 # pipeline's build farm is local. macOS arm64 builds natively; both
-# Linux archives build in Docker against Ubuntu 22.04 (the oldest
-# supported glibc), the amd64 one under Rosetta emulation. Every
-# archive is then smoke-run in a clean container before it ships.
+# Linux archives build in Lima VMs running Ubuntu 22.04 (the oldest
+# supported glibc), the amd64 one under QEMU emulation. Every Linux
+# archive is then smoke-run in a clean Ubuntu 22.04 VM before it ships;
+# the macOS archive is smoke-run on the host.
 # Intel Macs are not a shipping target — there is no macOS x86_64.
 #
 # Usage: build-release.sh <tag> [dist-dir]
 #
-# The Linux builds need the local builder images — built once and
+# The Linux builds need the local builder VMs — created once and
 # reused across releases:
 #
 #   just release-image arm64
@@ -31,8 +32,8 @@ Darwin/arm64) ;;
   exit 64
   ;;
 esac
-if ! docker info >/dev/null 2>&1; then
-  echo "build-release.sh: Docker Desktop must be running — the Linux archives build in containers" >&2
+if ! command -v limactl >/dev/null 2>&1; then
+  echo "build-release.sh: Lima is not installed — brew install lima" >&2
   exit 64
 fi
 
@@ -62,26 +63,62 @@ echo "build: macOS arm64 verified"
 
 build_linux() {
   arch=$1
-  # Archive names follow the Linux convention (aarch64); Docker and
-  # the builder images follow its own (arm64).
+  # Archive names follow the Linux convention (aarch64); Lima and the
+  # builder VMs follow their own (arm64, x86_64).
   case $arch in
-  aarch64) imgarch=arm64 ;;
-  *) imgarch=$arch ;;
+  aarch64)
+    imgarch=arm64
+    limaarch=aarch64
+    vmtype=vz
+    ;;
+  amd64)
+    imgarch=amd64
+    limaarch=x86_64
+    vmtype=qemu
+    ;;
   esac
-  image=emo-release:ubuntu22.04-$imgarch
-  if ! docker image inspect "$image" >/dev/null 2>&1; then
-    echo "build-release.sh: missing builder image $image — run: just release-image $imgarch" >&2
+  vm=emo-release-ubuntu2204-$imgarch
+  if ! limactl list --format '{{.Name}} {{.Arch}}' |
+    grep -qx "$vm $limaarch"; then
+    echo "build-release.sh: missing builder VM $vm — run: just release-image $imgarch" >&2
     exit 65
   fi
-  echo "build: linux $arch (Docker)"
-  docker run --rm --platform "linux/$imgarch" \
-    -v "$root":/src:ro -v "$dist":/out \
-    -e EMO_RELEASE_TAG="$tag" \
-    "$image" sh /src/devtools/build-linux-release.sh "$arch"
-  docker run --rm --platform "linux/$imgarch" \
-    -v "$root":/src:ro -v "$dist":/dist:ro \
-    -e EMO_RELEASE_TAG="$tag" -e EMO_RELEASE_ARCH="$arch" \
-    ubuntu:22.04 sh /src/devtools/clean-verify.sh
+
+  echo "build: linux $arch (Lima VM $vm)"
+  guest=$(limactl shell --start --workdir=/ "$vm" -- mktemp -d)
+  # The VM mounts the host home read-only at its host path; the build
+  # script copies what it needs into the VM's own writable root.
+  limactl shell --workdir=/ "$vm" -- env EMO_RELEASE_TAG="$tag" \
+    EMO_RELEASE_SRC="$root" EMO_RELEASE_OUT="$guest" \
+    sh "$root/devtools/build-linux-release.sh" "$arch"
+  limactl copy --backend=scp \
+    "$vm:$guest/emo-$tag-linux-$arch.tar.gz" "$dist/"
+  limactl stop "$vm" >/dev/null
+
+  # A fresh Ubuntu with no mounts and no toolchain: the proof that the
+  # archive is self-contained. Scripts and the archive go in over SSH.
+  verify=emo-verify-ubuntu2204-$imgarch
+  if ! limactl list -q | grep -qx "$verify"; then
+    echo "build: creating clean Ubuntu 22.04 verifier $verify"
+    limactl start --tty=false --name="$verify" --arch="$limaarch" \
+      --vm-type="$vmtype" --mount-none --containerd=none \
+      template:ubuntu-22.04 >/dev/null
+  else
+    limactl start --tty=false "$verify" >/dev/null
+  fi
+  vguest=$(limactl shell --workdir=/ "$verify" -- mktemp -d)
+  limactl copy --backend=scp "$root/devtools/clean-verify.sh" \
+    "$verify:$vguest/clean-verify.sh"
+  limactl copy --backend=scp "$root/devtools/smoke-verify.sh" \
+    "$verify:$vguest/smoke-verify.sh"
+  limactl copy --backend=scp "$dist/emo-$tag-linux-$arch.tar.gz" \
+    "$verify:$vguest/"
+  limactl shell --workdir=/ "$verify" -- env EMO_RELEASE_TAG="$tag" \
+    EMO_RELEASE_ARCH="$arch" \
+    EMO_RELEASE_ARCHIVE="$vguest/emo-$tag-linux-$arch.tar.gz" \
+    EMO_RELEASE_SMOKE="$vguest/smoke-verify.sh" \
+    sh "$vguest/clean-verify.sh"
+  limactl stop "$verify" >/dev/null
   echo "build: linux $arch verified"
 }
 

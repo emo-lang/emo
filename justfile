@@ -71,15 +71,61 @@ package:
     devtools/package-release.sh _build/default/src/emo_cli/emo.exe \
       "$(cat VERSION)" "$os" "$(uname -m)" dist
 
-# Build a local Linux builder image — the one-time setup behind
-# `just release`'s Docker builds. arm64 runs natively; amd64 under
-# Rosetta. Rerun after devtools/release-builder.Dockerfile changes.
+# Create (or bring up) the local Linux builder VM — the one-time setup
+# behind `just release`'s Linux builds. arm64 runs natively under
+# Virtualization.framework; amd64 under QEMU emulation and needs Lima's
+# additional guest agents (brew install lima-additional-guestagents).
+# The VM is reused by every release: rerunning starts it and reruns
+# devtools/provision-linux-builder.sh; `limactl delete` is only needed
+# after devtools/release-builder.yaml itself changes.
 #
-# release-image: build a Linux builder image (ARCH, arm64 or amd64)
+# release-image: create or provision a Linux builder VM (ARCH, arm64 or amd64)
 release-image ARCH:
-    docker build --platform linux/{{ARCH}} \
-      -t emo-release:ubuntu22.04-{{ARCH}} \
-      -f devtools/release-builder.Dockerfile .
+    #!/bin/sh
+    set -e
+    command -v limactl >/dev/null 2>&1 || {
+      echo "release-image: Lima is not installed — brew install lima" >&2
+      exit 64
+    }
+    case "{{ARCH}}" in
+    arm64)
+      limaarch=aarch64
+      vmtype=vz
+      ;;
+    amd64)
+      limaarch=x86_64
+      vmtype=qemu
+      ;;
+    *)
+      echo "release-image: ARCH must be arm64 or amd64" >&2
+      exit 64
+      ;;
+    esac
+    name=emo-release-ubuntu2204-{{ARCH}}
+    if [ "$vmtype" = qemu ]; then
+      share=$(CDPATH= cd -- "$(dirname -- "$(command -v limactl)")/../share/lima" 2>/dev/null && pwd || true)
+      if [ -n "$share" ] &&
+        [ ! -e "$share/lima-guestagent.Linux-x86_64.gz" ] &&
+        [ ! -e "$share/lima-guestagent.Linux-x86_64" ]; then
+        echo "release-image: Lima is missing the x86_64 guest agent — brew install lima-additional-guestagents" >&2
+        exit 64
+      fi
+    fi
+    if limactl list -q | grep -qx "$name"; then
+      echo "release-image: starting $name"
+      limactl start --tty=false "$name"
+    else
+      limactl start --tty=false --name="$name" --arch="$limaarch" \
+        --vm-type="$vmtype" devtools/release-builder.yaml
+    fi
+    # A VM created by an older lima.yaml may still be running its
+    # cloud-init scripts; do not provision on top of them.
+    echo "release-image: waiting for cloud-init"
+    limactl shell --workdir=/ "$name" -- cloud-init status --wait >/dev/null
+    # The long switch build runs over SSH, outside Lima's 10-minute
+    # cloud-init wait (see devtools/release-builder.yaml).
+    limactl shell --workdir=/ "$name" -- sh \
+      "{{justfile_directory()}}/devtools/provision-linux-builder.sh"
 
 # Notarize the release's macOS archive from this machine — the local
 # half of the signing story; the archive is a dist file built by
@@ -116,12 +162,13 @@ publish TAG DIST="dist":
 # tag at HEAD (must match a committed VERSION file), push the branch
 # and the tag to AtomGit — the source host; nothing else observes the
 # release — then build and test all three archives on this machine
-# (macOS arm64 natively, both Linux architectures in Docker),
-# notarize the macOS zip, and publish everything to the download
-# site. No forge hosts any part of the pipeline. Run on the machine whose keychain
-# holds the Developer ID identity, the emo-notary profile, and the
-# SSH key the site accepts — with Docker Desktop up and both builder
-# images built (just release-image arm64 / amd64).
+# (macOS arm64 natively, both Linux architectures in Ubuntu 22.04
+# Lima VMs), notarize the macOS zip, and publish everything to the
+# download site. No forge hosts any part of the pipeline. Run on the
+# machine whose keychain holds the Developer ID identity, the
+# emo-notary profile, and the SSH key the site accepts — with Lima
+# installed and both builder VMs created (just release-image arm64 /
+# amd64).
 #
 # release: tag, build, notarize, and publish (TAG, e.g. v0.26.1018-alpha)
 release TAG:
@@ -228,6 +275,53 @@ test-full:
     dune build --stop-on-first-error @bootstrap @ts_golden
     dune build --stop-on-first-error @wasm_spec @wasm_runs
     dune build --stop-on-first-error @emo_os
+
+# The same four legs as test-full, run inside the Linux builder VM —
+# Ubuntu 22.04, the oldest supported glibc — by limactl shell. The VM
+# mounts the host home read-only, so the source is copied into a fresh
+# writable directory per run; the directory persists in the VM after
+# the run. Creates the VM through `release-image` when missing, and
+# brings it up to date through its provisioning script when the test
+# tools (erlc, qemu-system-riscv64, the riscv64 cross gcc, the switch)
+# are not all present yet. arm64 runs natively under
+# Virtualization.framework; amd64 runs under QEMU emulation and takes
+# its time.
+#
+# test-full-vm: run the full test suite inside the Linux builder VM (ARCH, arm64 or amd64)
+test-full-vm ARCH="arm64":
+    #!/bin/sh
+    set -e
+    command -v limactl >/dev/null 2>&1 || {
+      echo "test-full-vm: Lima is not installed — brew install lima" >&2
+      exit 64
+    }
+    case "{{ARCH}}" in
+    arm64 | amd64) ;;
+    *)
+      echo "test-full-vm: ARCH must be arm64 or amd64" >&2
+      exit 64
+      ;;
+    esac
+    name=emo-release-ubuntu2204-{{ARCH}}
+    if limactl list -q | grep -qx "$name"; then
+      limactl start --tty=false "$name"
+      # A VM provisioned before the full-test tools existed: provisioning
+      # is idempotent and fills in whatever the check misses.
+      if ! limactl shell --workdir=/ "$name" -- sh -c \
+        'command -v erlc >/dev/null && command -v qemu-system-riscv64 >/dev/null && command -v riscv64-unknown-elf-gcc >/dev/null && opam switch list --short | grep -qx 5.5.2'; then
+        echo "test-full-vm: provisioning $name (tools missing)"
+        limactl shell --workdir=/ "$name" -- cloud-init status --wait >/dev/null
+        limactl shell --workdir=/ "$name" -- sh \
+          "{{justfile_directory()}}/devtools/provision-linux-builder.sh"
+      fi
+    else
+      just release-image {{ARCH}}
+    fi
+    guest=$(limactl shell --workdir=/ "$name" -- mktemp -d)
+    echo "test-full-vm: running in $name:$guest/src (the directory persists in the VM)"
+    limactl shell --workdir=/ "$name" -- env \
+      EMO_TEST_SRC="{{justfile_directory()}}" EMO_TEST_OUT="$guest" \
+      sh "{{justfile_directory()}}/devtools/test-full-linux.sh"
 
 # Every example's golden test, one program at a time: an example under
 # examples/ that holds both main.emo and expected.txt runs on the

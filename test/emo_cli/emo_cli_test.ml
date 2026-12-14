@@ -722,7 +722,8 @@ let node_strip_available =
     = 0)
 
 (* The BEAM goldens: Core Erlang text assembled by the pinned erlc,
-   run under `erl -noshell`. Skips when Erlang is absent. *)
+   run under `erl -noshell`. Skips when Erlang is absent or below the
+   OTP floor (beam_ready). *)
 let beam_goldens =
   [
     "hello_world";
@@ -813,6 +814,39 @@ let erl_available =
    builds for beam has to skip where `erlc` is absent rather than fail. *)
 let erlc_available = lazy (Sys.command "erlc -v >/dev/null 2>&1" = 0)
 
+(* The OTP release the `erl` on PATH reports, major segment only ("24",
+   "29"); None when erl is absent or answers anything unparseable — a
+   runtime that will not name its release is not one the goldens run
+   on. *)
+let otp_release =
+  lazy
+    (let out, _, status =
+       run_cmd
+         "erl -noshell -eval 'io:format(\"~s\", \
+          [erlang:system_info(otp_release)])' -s init stop"
+     in
+     match status with
+     | Unix.WEXITED 0 -> (
+         match String.split_on_char '.' (String.trim out) with
+         | major :: _ -> int_of_string_opt major
+         | _ -> None)
+     | _ -> None)
+
+(* Running Emo's beam output has an OTP floor: under Ubuntu 22.04's
+   Erlang/OTP 24 the compiled programs hang — `fib:main()` never
+   returns and the run_cmd deadline kills it — where the same goldens
+   run green on OTP 29. The cases skip below the floor exactly where
+   they skip without erl at all. 25 is the minimal floor the evidence
+   supports: 24 hangs, 29 runs; the first run on 25..28 settles the
+   band between. *)
+let beam_ready =
+  lazy
+    (Lazy.force erl_available
+    &&
+    match Lazy.force otp_release with
+    | Some release when release >= 25 -> true
+    | _ -> false)
+
 (* An example builds and runs from its own directory: that directory is
    its project root, so the entry is `main.emo` there and the manifest
    the build reads is the example's own. *)
@@ -822,7 +856,7 @@ let beam_examples_tests =
   List.map
     (fun name ->
       tc (Printf.sprintf "%s compiles to beam and runs on erl" name) (fun () ->
-          if not (Lazy.force erl_available) then Alcotest.skip ();
+          if not (Lazy.force beam_ready) then Alcotest.skip ();
           let dir = Filename.concat examples_dir name in
           let expected = read_file (Filename.concat dir "expected.txt") in
           (* The output asks for the module, and the file stem has to be
@@ -1675,7 +1709,7 @@ println("unreachable")
 let beam_naming_tests =
   [
     tc "the beam module is named after -o" (fun () ->
-        if not (Lazy.force erl_available) then Alcotest.skip ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
         let entry = scratch_entry "beam-naming" "println(\"hello\")\n" in
         let dir = Filename.dirname entry in
         Alcotest.(check int)
@@ -1708,7 +1742,7 @@ let beam_naming_tests =
            module owns the name at run time, and which way the artifact
            dies shifts with the OTP version — the build refuses the name
            outright, asking the OTP side itself (so the pin needs erl). *)
-        if not (Lazy.force erl_available) then Alcotest.skip ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
         let entry = scratch_entry "beam-otp-name" "println(\"hello\")\n" in
         let dir = Filename.dirname entry in
         Alcotest.(check int)
@@ -1725,7 +1759,7 @@ let beam_naming_tests =
 let beam_block_tests =
   [
     tc "a bare def crosses as a Block and runs on erl" (fun () ->
-        if not (Lazy.force erl_available) then Alcotest.skip ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
         let source =
           {|
 def apply2(f Block, a Int64, b Int64) Int64 {
@@ -1762,7 +1796,7 @@ main()
 let beam_var_tests =
   [
     tc "a var set in a case inside a loop leaves the loop" (fun () ->
-        if not (Lazy.force erl_available) then Alcotest.skip ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
         let source =
           {|
 def stops_at_three() Int64 {
@@ -1813,7 +1847,7 @@ main()
        `if` arm's twin is examples/branch_var's `arm_loops`). *)
     tc "a name one receive branch binds stays out of the next one's loop"
       (fun () ->
-        if not (Lazy.force erl_available) then Alcotest.skip ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
         let source =
           {|
 def drain() {
@@ -1887,7 +1921,7 @@ let root_end_tests =
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
           "root done\n");
     tc "the beam root ending leaves nothing it spawned alive" (fun () ->
-        if not (Lazy.force erl_available) then Alcotest.skip ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
         skip_unless_beam ();
         let entry = scratch_entry "root-end-beam" root_end_parked in
         let out_core =
@@ -6644,7 +6678,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 5.0) {
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
           "echo: hello\ndone\n");
     tc "a for loop in a class init keeps its value on beam" (fun () ->
-        if not (Lazy.force erl_available) then Alcotest.skip ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
         skip_unless_beam ();
         let entry =
           scratch_entry "beam-init-loop"
@@ -6677,7 +6711,7 @@ main()
                 (Filename.quote dir)))
           "[0, 1, 2]\n");
     tc "a compiled build leaves the test/ tree out" (fun () ->
-        if not (Lazy.force erl_available) then Alcotest.skip ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
         skip_unless_beam ();
         let entry =
           scratch_entry "beam-excludes-tests"
@@ -6761,7 +6795,7 @@ def bump() Int64 {
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote out_wasm)))
           expected;
-        if beam_enabled && Lazy.force erl_available then (
+        if beam_enabled && Lazy.force beam_ready then (
           let out_beam = Filename.concat dir "mainapp" in
           Alcotest.(check int)
             "beam build exit" 0
@@ -6999,7 +7033,7 @@ let check_hosted ?(files = []) name source expected =
              (Filename.quote (Lazy.force wasm_runner_path))
              (Filename.quote (Filename.concat dir "app.wasm"))))
   end;
-  if beam_enabled && Lazy.force erl_available then
+  if beam_enabled && Lazy.force beam_ready then
     target "beam" "app" (fun () ->
         run_cmd
           (Printf.sprintf
@@ -7069,7 +7103,7 @@ let mixed_kind_targets =
       70,
       fun () ->
         skip_unless_beam ();
-        if not (Lazy.force erl_available) then Alcotest.skip () );
+        if not (Lazy.force beam_ready) then Alcotest.skip () );
     ( "riscv64",
       "emo runtime: ",
       0,
@@ -7264,7 +7298,7 @@ let cross_target_gradual_tests =
   let beam_case name source check =
     tc (Printf.sprintf "%s on the beam" name) (fun () ->
         skip_unless_beam ();
-        if not (Lazy.force erl_available) then Alcotest.skip ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
         let entry = scratch_entry ("gradual-beam-" ^ name) source in
         let out = Filename.concat (Filename.dirname entry) "app" in
         check (gradual_run ~target:"beam" ~entry ~out ()))
@@ -7675,7 +7709,7 @@ println(served)
                ("node " ^ Filename.quote (Filename.concat dir "app-ts.ts")))
             expected
         end;
-        if beam_enabled && Lazy.force erl_available then begin
+        if beam_enabled && Lazy.force beam_ready then begin
           Alcotest.(check int)
             "beam build" 0
             (build_entry ~target:"beam" entry (Filename.concat dir "app"));
@@ -8003,7 +8037,7 @@ let atomic_bytes_run_tests =
       tc
         (Printf.sprintf "%s: the Bytes cell's family runs, shared cell included"
            target) (fun () ->
-          if (not (Lazy.force erl_available)) || not (Lazy.force erlc_available)
+          if (not (Lazy.force beam_ready)) || not (Lazy.force erlc_available)
           then Alcotest.skip ();
           let dir = Filename.concat scratch "atomic-bytes-run" in
           if not (Sys.file_exists dir) then Unix.mkdir dir 0o755;
@@ -8749,7 +8783,7 @@ let beam_pid_tests =
   [
     tc "the Pid render family answers the root's pid" (fun () ->
         skip_unless_beam ();
-        if not (Lazy.force erl_available) then Alcotest.skip ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
         let entry = scratch_entry "beam-pid-render" pid_render_source in
         let dir = Filename.dirname entry in
         Alcotest.(check int)

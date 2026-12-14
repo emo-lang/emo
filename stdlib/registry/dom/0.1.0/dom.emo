@@ -1299,17 +1299,21 @@ def element_with_children(data Bytes, i Int64, opener Int64, depth Int64, idc In
   }
 }
 
-// The open stack one level deeper: a fresh array with `name` on top,
-// copied entry by entry so sibling runs never see each other.
+// The open stack one level deeper: the parent's entries in order with
+// `name` on top. The copy goes through the amortized builder — a
+// per-element append loop onto a growing Array is quadratic on the
+// value-semantics backends (every append copies the whole array, so a
+// 512-level parse rebuilt the stack cubically), and this runs once per
+// nesting level.
 def open_pushed(open Array[String], name String) Array[String] {
-  return open_pushed_at(open, name, 0, [])
-}
-
-def open_pushed_at(open Array[String], name String, i Int64, acc Array[String]) Array[String] {
-  if i >= open.length() {
-    return acc.append(name)
+  var b = ArrayBuilder.new()
+  var i = 0
+  while i < open.length() {
+    b.push(open[i])
+    i = i + 1
   }
-  return open_pushed_at(open, name, i + 1, acc.append(open[i]))
+  b.push(name)
+  return b.to_array()
 }
 
 // Whether an ancestor (or this run's own element) is named `name`.
