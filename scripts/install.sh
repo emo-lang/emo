@@ -159,7 +159,12 @@ for lib in "$root/lib"/*; do
   mv "$prefix/lib/$base.incoming" "$prefix/lib/$base"
 done
 
-echo "installed $prefix/bin/emo ($("$prefix/bin/emo" version))"
+# Smoke-test the installed binary before announcing it. Its PATH guard
+# answers a PATH with two or more `emo` binaries on EX_CONFIG, and an
+# install landing in that ambiguity must not greet it with success
+# lines — a failed check stops the script with the binary's exit status.
+version=$("$prefix/bin/emo" version) || exit $?
+echo "installed $prefix/bin/emo ($version)"
 
 # PATH setup: with bash or zsh as the login shell, append the export
 # to its rc file — idempotently; other shells keep the printed hint.
