@@ -688,7 +688,7 @@ def fake_driver(listener TcpListener) {
 
 do fake_driver(listener)
 
-case playwright.connect("127.0.0.1", listener.port(), 5.0) {
+case playwright.connect("127.0.0.1", listener.port(), 60.0) {
   (R.error, why) then { println("connect failed: ${why}") }
   (R.ok, pw)     then { run_client(pw) }
 }

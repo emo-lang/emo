@@ -84,6 +84,12 @@ build_linux() {
     exit 65
   fi
 
+  # Boot every leg from a stopped builder: the qemu builder mounts the
+  # host tree through 9p fscache, which never revalidates against the
+  # host — a VM left running by an aborted run would keep serving the
+  # source it cached at boot and ship stale code in the archive.
+  limactl stop "$vm" >/dev/null 2>&1 || true
+
   echo "build: linux $arch (Lima VM $vm)"
   guest=$(limactl shell --start --workdir=/ "$vm" -- mktemp -d)
   # The VM mounts the host home read-only at its host path; the build
