@@ -8957,8 +8957,13 @@ emo_dyn_method:
     beq t2, t3, .Ldm_bytes
     li t3, 14
     bne t2, t3, .Ldm_fail
-    # an instance: the class's method table first
-    ld t3, 8(a0)
+    # an instance: the class's method table first. The class id sits at
+    # base+8 and a0 rides the 5-bit tag — strip it before the load,
+    # exactly what every Box/scalar arm below does; the raw 8(a0) read
+    # lands 14 bytes past it and the lookup walks the wrong class (or
+    # faults, the load being misaligned).
+    andi t2, a0, -32
+    ld t3, 8(t2)
     la t4, emo_mtbls
     slli t3, t3, 3
     add t4, t4, t3

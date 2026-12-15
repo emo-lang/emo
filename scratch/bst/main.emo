@@ -1,0 +1,135 @@
+// A binary search tree over any ordered key type. The ordering is a
+// comparator block the tree takes at construction — a type parameter
+// cannot order its own values inside the class, the instance's type is
+// the one to say. Every node keeps its key and its two children behind
+// Boxes: a child cell holds [] while the child is absent and [node]
+// once it exists, so an optional child is a length check away.
+
+class BstNode[T] {
+  def init(key T, less Block) {
+    self.key_c = Box.new(key)
+    self.left_c = Box.new([])
+    self.right_c = Box.new([])
+    self.less_fn = less
+  }
+
+  def key() T {
+    return self.key_c.read()
+  }
+
+  def insert(k T) {
+    const less = self.less_fn
+    if less(k, self.key()) {
+      const l = self.left_c.read()
+      if l.length() == 0 {
+        self.left_c.replace([BstNode.new(k, less)])
+      } else {
+        l[0].insert(k)
+      }
+      return
+    }
+    if less(self.key(), k) {
+      const r = self.right_c.read()
+      if r.length() == 0 {
+        self.right_c.replace([BstNode.new(k, less)])
+      } else {
+        r[0].insert(k)
+      }
+    }
+  }
+
+  def contains(k T) Bool {
+    const less = self.less_fn
+    if less(k, self.key()) {
+      const l = self.left_c.read()
+      if l.length() == 0 {
+        return false
+      }
+      return l[0].contains(k)
+    }
+    if less(self.key(), k) {
+      const r = self.right_c.read()
+      if r.length() == 0 {
+        return false
+      }
+      return r[0].contains(k)
+    }
+    return true
+  }
+
+  // in-order walk: left subtree, this key, right subtree
+  def collect(out ArrayBuilder[T]) {
+    const l = self.left_c.read()
+    if l.length() > 0 {
+      l[0].collect(out)
+    }
+    out.push(self.key())
+    const r = self.right_c.read()
+    if r.length() > 0 {
+      r[0].collect(out)
+    }
+  }
+}
+
+class Bst[T] {
+  def init(less Block) {
+    self.root_c = Box.new([])
+    self.less_fn = less
+  }
+
+  def insert(k T) {
+    const less = self.less_fn
+    const r = self.root_c.read()
+    if r.length() == 0 {
+      self.root_c.replace([BstNode.new(k, less)])
+      return
+    }
+    r[0].insert(k)
+  }
+
+  def contains(k T) Bool {
+    const r = self.root_c.read()
+    if r.length() == 0 {
+      return false
+    }
+    return r[0].contains(k)
+  }
+
+  // the in-order walk of a search tree is its keys in sorted order
+  def sorted() Array[T] {
+    const r = self.root_c.read()
+    const out ArrayBuilder[T] = ArrayBuilder.new()
+    if r.length() > 0 {
+      r[0].collect(out)
+    }
+    return out.to_array()
+  }
+}
+
+// ---- try it ----
+// one tree class, two key types: the comparator's arguments settle what T is
+const numbers = Bst.new() -> (a Int64, b Int64) { return a < b }
+const keys = [50, 30, 70, 20, 40, 60, 80]
+for var i = 0; i < keys.length(); i = i + 1 {
+  numbers.insert(keys[i])
+}
+
+println(numbers.sorted())
+println(numbers.contains(40))
+println(numbers.contains(41))
+println(numbers.contains(50))
+
+numbers.insert(35)
+println(numbers.sorted())
+
+numbers.insert(30)
+println(numbers.sorted())
+
+const names = Bst.new() -> (a String, b String) { return a < b }
+names.insert("pear")
+names.insert("apple")
+names.insert("mango")
+names.insert("banana")
+println(names.sorted())
+println(names.contains("mango"))
+println(names.contains("kiwi"))
