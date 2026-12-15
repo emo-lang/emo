@@ -8,7 +8,11 @@
    wait carries a deadline. On expiry the child's whole process group is
    killed and the test fails naming the command it ran. *)
 
-let deadline = 120.0
+(* The number is host-shaped, not workload-shaped: the release's amd64
+   leg runs the whole suite under QEMU emulation at several times
+   native cost, where a legitimate command (the 8 MiB crypto goldens)
+   outlasts a native-calibrated wait. *)
+let deadline = 600.0
 
 (* Runs [cmd] under the shell, capturing stdout and stderr apart, and
    returns them with the exit status. *)

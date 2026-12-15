@@ -36,7 +36,10 @@ cd "$build"
 
 opam exec -- dune build --profile release src/emo_cli/emo.exe
 # A hard ceiling: a hung suite must fail the release, not stall it.
-timeout 2700 opam exec -- dune test --profile release
+# The amd64 leg runs the suite under QEMU emulation, several times
+# slower than native — the ceiling has to clear the emulated suite,
+# not just a hung one.
+timeout 7200 opam exec -- dune test --profile release
 
 sh devtools/package-release.sh _build/default/src/emo_cli/emo.exe \
   "$tag" linux "$arch" "$out"
