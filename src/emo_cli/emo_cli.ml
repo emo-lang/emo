@@ -1358,7 +1358,7 @@ let run =
     Arg.(
       value
       & opt (some string) None
-      & info [ "target" ] ~docv:"TARGET"
+      & info [ "t"; "target" ] ~docv:"TARGET"
           ~doc:
             "Compile first and run the artifact (riscv64: the ELF boots under \
              qemu-system-riscv64; wasm: the module runs under Node with the \
@@ -2087,7 +2087,7 @@ let deps_resolve_cmd =
     Arg.(
       value
       & opt (some string) None
-      & info [ "target" ] ~docv:"TARGET"
+      & info [ "t"; "target" ] ~docv:"TARGET"
           ~doc:
             "resolve for this one target alone, instead of every target the \
              package declares")
