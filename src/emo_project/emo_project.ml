@@ -95,7 +95,11 @@ let entries dir =
   | raw ->
       raw |> Array.to_list |> List.sort compare
       |> List.filter_map (fun entry ->
-          if entry = "." || entry = ".." || entry = "_build" then None
+          (* A hidden entry (.probe, .emo-build, .git, .DS_Store) is the
+             directory's own local state, never the package's surface —
+             one leading dot skips it, files and directories alike. *)
+          if (String.length entry > 0 && entry.[0] = '.') || entry = "_build"
+          then None
           else if entry = "package.emo" then None
           (* A package.emo is a manifest, never a module — at any depth. *)
             else

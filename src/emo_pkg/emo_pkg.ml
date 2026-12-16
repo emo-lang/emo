@@ -677,12 +677,15 @@ module Registry = struct
       in
       List.concat_map
         (fun entry ->
-          if entry = "." || entry = ".." then []
+          (* A hidden entry is the directory's own local state, never the
+             package's surface — one leading dot skips it whole (files
+             and directories alike). *)
+          if String.length entry > 0 && entry.[0] = '.' then []
           else
             let rel_entry = rel @ [ entry ] in
             let path = Filename.concat dir_path entry in
             if Sys.is_directory path then
-              if entry = ".emo-build" || entry = "_build" then []
+              if entry = "_build" then []
               else if Sys.file_exists (Filename.concat path "package.emo") then
                 []
               else walk rel_entry
