@@ -4391,6 +4391,13 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
         (* the claim rides home to the caller, whose site pools it *)
         if f.fconv.cresult = R_word && slot_owns env e.Emo_ir.ety then
           put env "    call emo_retain\n";
+        (* a bare `return` in a Void body leaves the last internal word
+           in a0 — the same nothing-answer the fall-off normalizes, and
+           a typed-conv Void method (R_void) hands it to a gradual
+           caller's pool just the same *)
+        if (f.fconv.cresult = R_word || f.fconv.cresult = R_void)
+           && e.Emo_ir.ety = Emo_check.Void then
+          put env "    li a0, %d\n" bool_false;
         if (not env.native) && not (List.mem f.fname !const_thunks) then
           emit_unbox_result env f.fconv.cresult;
         if env.owned <> [] then begin
@@ -5114,6 +5121,22 @@ let emit_function env ~(label : string) ~(fname : string)
     in
     if trailing_claims then put env "    call emo_retain\n"
   end;
+  (* The nothing-answer: a body whose last statement is no value
+     expression at all (a void `if`, a loop) — or whose trailing
+     statement is a Void call — leaves the last internal word in a0,
+     and a dynamic call site pools that word as the answer and its
+     drain releases a claim nobody handed over: the generic tree's
+     premature free (an erased-T receiver's Void method). This rides
+     every convention — a typed-conv Void body (R_void) reaches here
+     with its merge's leftover in a0 just the same, and its gradual
+     callers pool whatever lands. Answer the false immediate — the
+     defval contract's own word, one a dynamic caller may pool and
+     release without harm. *)
+  (match List.rev body with
+  | Emo_ir.Effect e :: _ when e.Emo_ir.ety <> Emo_check.Void -> ()
+  | _ ->
+      if conv.cresult = R_word || conv.cresult = R_void then
+        put env "    li a0, %d\n" bool_false);
   (* a dynamic body returning a raw Int64/Float64 unboxes before the
      unwind and drain release the local cells it may have read from *)
   if not native then emit_unbox_result env conv.cresult;
