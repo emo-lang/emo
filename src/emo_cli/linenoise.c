@@ -116,6 +116,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include <stdint.h>
+#include <poll.h>
 #include "linenoise.h"
 
 #define LINENOISE_DEFAULT_HISTORY_MAX_LEN 100
@@ -622,6 +623,14 @@ static void disableRawMode(int fd) {
     }
 }
 
+/* A terminal that answers the DSR query does so within a few milliseconds.
+ * One that never answers (a pty without a window size behind a terminal
+ * that skips the report) used to hold the editor hostage on a blocking
+ * read, swallowing every keystroke before the first prompt; the timeout
+ * bounds that wait and the flag keeps later prompts from paying it again. */
+#define DSR_TIMEOUT_MS 250
+static int dsr_unanswered = 0;
+
 /* Use the ESC [6n escape sequence to query the horizontal cursor position
  * and return it. On error -1 is returned, on success the position of the
  * cursor. */
@@ -630,11 +639,21 @@ static int getCursorPosition(int ifd, int ofd) {
     int cols, rows;
     unsigned int i = 0;
 
+    if (dsr_unanswered) return -1;
+
     /* Report cursor location */
     if (write(ofd, "\x1b[6n", 4) != 4) return -1;
 
-    /* Read the response: ESC [ rows ; cols R */
+    /* Read the response: ESC [ rows ; cols R. Each byte waits no longer
+     * than DSR_TIMEOUT_MS: a real terminal reports the whole sequence in
+     * one burst, so the timeout only ever fires on a terminal that will
+     * never answer. */
     while (i < sizeof(buf)-1) {
+        struct pollfd pfd = { .fd = ifd, .events = POLLIN };
+        if (poll(&pfd,1,DSR_TIMEOUT_MS) != 1) {
+            dsr_unanswered = 1;
+            return -1;
+        }
         if (read(ifd,buf+i,1) != 1) break;
         if (buf[i] == 'R') break;
         i++;
