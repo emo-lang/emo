@@ -138,7 +138,15 @@ let parse_manifest ~(file : string) ~(source : string) : manifest =
         | Emo_eval.Dep_entry_expected ->
             raise
               (manifest_error ~hint:dep_key ~span "E5104"
-                 "a `deps` block holds dependency entries only"))
+                 "a `deps` block holds dependency entries only")
+        | Emo_eval.Stmt_not_field what ->
+            raise
+              (manifest_error ~span "E5105"
+                 (Printf.sprintf "%s does not belong in a `package` block" what)
+                 ~hint:
+                   "the block assigns fields (`name`, `version`, `targets`, \
+                    `link`, `pkg_config`, `frameworks`, `registry`) and holds \
+                    a `deps` block; nothing else runs in a manifest"))
     | Emo_eval.Emo_raise (v, span, trace) ->
         let d = Emo_eval.uncaught_diagnostic (v, span, trace) in
         raise

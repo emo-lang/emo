@@ -7155,12 +7155,15 @@ exception Duplicate_field of string
 exception Impure_field of string
 
 (* A manifest block's shape: a deps entry names its package with a string
-   literal, while a package field's name is a bare identifier. *)
+   literal, a package field's name is a bare identifier, and the block
+   holds nothing else — a statement that is not a field assignment is
+   refused by name. *)
 type manifest_shape =
   | Dep_key_empty
   | Dep_key_not_string
   | Field_name_not_ident
   | Dep_entry_expected
+  | Stmt_not_field of string
 
 exception Manifest_shape_error of manifest_shape * Emo_support.Span.t
 
@@ -7275,6 +7278,23 @@ let run_restricted ~(budget : int) ~(file : string) (items : Ast.item list) :
         raise (Manifest_shape_error (Dep_key_not_string, s.Ast.stmt_span))
     | _ -> raise (Manifest_shape_error (Dep_entry_expected, s.Ast.stmt_span))
   in
+  let stmt_name (s : Ast.stmt) =
+    match s.Ast.stmt_desc with
+    | Ast.Expr_stmt { desc = Ast.Call _; _ } -> "a call"
+    | Ast.Expr_stmt _ -> "an expression statement"
+    | Ast.Binding _ -> "a binding whose target is not a plain name"
+    | Ast.Assign _ -> "an assignment whose target is not a plain name"
+    | Ast.Return _ -> "a `return`"
+    | Ast.Raise _ -> "a `raise`"
+    | Ast.If _ -> "an `if`"
+    | Ast.While _ -> "a `while`"
+    | Ast.For _ -> "a `for`"
+    | Ast.Break -> "a `break`"
+    | Ast.Continue -> "a `continue`"
+    | Ast.Case _ -> "a `case`"
+    | Ast.Receive _ -> "a `receive`"
+    | Ast.Send _ -> "a `send`"
+  in
   let handle_stmt (s : Ast.stmt) =
     match s.Ast.stmt_desc with
     | Ast.Assign { target = { Ast.desc = Ast.String _; _ }; _ } ->
@@ -7282,7 +7302,10 @@ let run_restricted ~(budget : int) ~(file : string) (items : Ast.item list) :
     | _ -> (
         match field_target s with
         | Some (name, init) -> define_field env name init
-        | None -> ())
+        | None ->
+            raise
+              (Manifest_shape_error
+                 (Stmt_not_field (stmt_name s), s.Ast.stmt_span)))
   in
   let rec handle_block name body =
     if name = "deps" then

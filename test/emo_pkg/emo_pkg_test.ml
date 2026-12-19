@@ -168,6 +168,57 @@ let manifest_tests =
         with
         | Ok _ -> Alcotest.fail "expected the statement to be refused"
         | Error d -> Alcotest.(check string) "code" "E5104" (codes_of (Error d)));
+    tc "a stray statement in the package block is refused" (fun () ->
+        match
+          check
+            {|package {
+  name = "local/app"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  println("hello")
+}
+|}
+        with
+        | Ok _ -> Alcotest.fail "expected the statement to be refused"
+        | Error d ->
+            Alcotest.(check string) "code" "E5105" (codes_of (Error d));
+            Alcotest.(check string)
+              "the message names the statement"
+              "a call does not belong in a `package` block" d.Diagnostic.message);
+    tc "a `return` in the package block is refused by name" (fun () ->
+        match
+          check
+            {|package {
+  name = "local/app"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  return 1
+}
+|}
+        with
+        | Ok _ -> Alcotest.fail "expected the statement to be refused"
+        | Error d ->
+            Alcotest.(check string) "code" "E5105" (codes_of (Error d));
+            Alcotest.(check string)
+              "the message names the statement"
+              "a `return` does not belong in a `package` block"
+              d.Diagnostic.message);
+    tc "a `break` in the package block is refused" (fun () ->
+        match
+          check
+            {|package {
+  name = "local/app"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  break
+}
+|}
+        with
+        | Ok _ -> Alcotest.fail "expected the statement to be refused"
+        | Error d -> Alcotest.(check string) "code" "E5105" (codes_of (Error d)));
     tc "a package field keyed by a string is refused" (fun () ->
         match
           check
