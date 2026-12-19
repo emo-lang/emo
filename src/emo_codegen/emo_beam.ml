@@ -41,6 +41,30 @@ type env = {
       (* the Emo names the closure literals of the body being emitted
          take free: a `var` binding whose name lands here becomes a
          cell *)
+  mutable owned : string list;
+      (* the Core variables whose keys this frame holds a claim on: a
+         binding that retained its value, a claimed parameter. Released
+         at the frame's exits (the wrapper's arms, a return site, an
+         arm's scope end, a loop's thread leaf), carried across loop
+         threading by transfer. The claim discipline is the c target's
+         T49 model over ETS refcount rows. *)
+  mutable renames : (string * string) list;
+      (* A join's continuation reads the site's bindings through its
+         parameters: (the variable a live name wore at the `if` site,
+         the parameter it wears inside the continuation), outermost
+         first. The owned list speaks the space it is read in — the
+         continuation's — so a rule holding names from further out (a
+         threaded arm's pre-statement claims) reaches a variable
+         through this chain. *)
+  mutable drain_txt : string;
+      (* The statement-boundary drain as text: the call itself, or
+         nothing while a pool-free frame is being emitted (see
+         pool_free_stmts) — every drain site prints this. *)
+  mutable pool_free : bool;
+      (* The frame being emitted touches no counted value: it pools no
+         birth, so it drains nothing and cannot touch a caller's pooled
+         births — its head skips the pool enter and its exits the
+         restore. *)
 }
 
 (* The class-member name behind a mangled method fname: the mangled
@@ -86,6 +110,10 @@ let beam_temps =
     "_spawnn";
     "_spawnpid";
     "_spawnself";
+    "_spawnres";
+    "__ret";
+    "__armv";
+    "__gvar";
     "case";
   ]
 
@@ -113,6 +141,97 @@ let fresh_var env name =
   let v = Printf.sprintf "_%s%d" (Emo_ir.sanitize_ident name) env.fresh in
   env.local_map <- (name, v) :: env.local_map;
   v
+
+(* Whether a static type can carry a cells key: the identity family the
+   runtime refcounts (the c target's may_own, minus the kinds this
+   target holds in plain terms — strings are binaries, instances
+   tuples). Unknown stays counted: the retain and release shape-check
+   at run time and pass scalars through. *)
+let counted_type (ty : Emo_check.t) : bool =
+  match ty with
+  | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.ListType _
+  | Emo_check.BuilderType _ | Emo_check.Bytes | Emo_check.BoxType _
+  | Emo_check.Unknown ->
+      true
+  | _ -> false
+
+(* Whether a frame's body touches no counted value: every expression
+   types uncounted (the checker's types — Unknown counts as counted)
+   and no `receive` sits in it. Such a frame pools no birth and drains
+   nothing, so it cannot disturb a caller's pooled births either: its
+   head skips the pool enter, its exits the restore, its boundaries the
+   drain. Those nine process-dictionary operations per call were the
+   whole cost of the discipline on fib's million-call countdown. The
+   scan errs wide — a frame it clears by mistake only hands a birth's
+   release to the caller's next boundary, the safe direction. *)
+let rec pool_free_stmts (xs : Emo_ir.stmt list) : bool =
+  List.for_all pool_free_stmt xs
+
+and pool_free_stmt (s : Emo_ir.stmt) : bool =
+  match s with
+  | Emo_ir.Effect x | Emo_ir.Raise x | Emo_ir.Return_stmt x -> pool_free_expr x
+  | Emo_ir.Let { init; _ }
+  | Emo_ir.Assign_var { value = init; _ }
+  | Emo_ir.Set_global_var { value = init; _ } ->
+      pool_free_expr init
+  | Emo_ir.Set_field { self_; value; _ } ->
+      pool_free_expr self_ && pool_free_expr value
+  | Emo_ir.Assign_index { target; index; value } ->
+      pool_free_expr target && pool_free_expr index && pool_free_expr value
+  | Emo_ir.If { cond; then_; else_ } ->
+      pool_free_expr cond && pool_free_stmts then_ && pool_free_stmts else_
+  | Emo_ir.While { cond; body; _ } ->
+      pool_free_expr cond && pool_free_stmts body
+  | Emo_ir.For { init; cond; post; body } ->
+      pool_free_stmt init && pool_free_expr cond && pool_free_stmt post
+      && pool_free_stmts body
+  | Emo_ir.Case { scrutinee; branches } ->
+      pool_free_expr scrutinee && List.for_all pool_free_branch branches
+  | Emo_ir.Receive _ -> false
+  | Emo_ir.Send { target; message } ->
+      pool_free_expr target && pool_free_expr message
+  | Emo_ir.Break | Emo_ir.Continue -> true
+
+and pool_free_branch (b : Emo_ir.branch) : bool =
+  (match b.Emo_ir.guard with Some g -> pool_free_expr g | None -> true)
+  && pool_free_stmts b.Emo_ir.body
+
+and pool_free_expr (x : Emo_ir.expr) : bool =
+  (not (counted_type x.Emo_ir.ety))
+  &&
+  match x.Emo_ir.desc with
+  | Emo_ir.Tuple es
+  | Emo_ir.Array_lit es
+  | Emo_ir.Map_lit es
+  | Emo_ir.Interpolate es ->
+      List.for_all pool_free_expr es
+  | Emo_ir.Unary (_, a) -> pool_free_expr a
+  | Emo_ir.Binary (_, a, b) -> pool_free_expr a && pool_free_expr b
+  | Emo_ir.Cond { c; t; e } ->
+      pool_free_expr c && pool_free_expr t && pool_free_expr e
+  | Emo_ir.Index (a, i) -> pool_free_expr a && pool_free_expr i
+  | Emo_ir.Field_read { obj; _ } -> pool_free_expr obj
+  | Emo_ir.Call { args; _ }
+  | Emo_ir.Builtin { args; _ }
+  | Emo_ir.Runtime_impl { args; _ }
+  | Emo_ir.Do_spawn { args; _ } ->
+      List.for_all pool_free_expr args
+  | Emo_ir.Call_value { f; args }
+  | Emo_ir.Method { self_ = f; args; _ }
+  | Emo_ir.Spawn_value { f; args } ->
+      pool_free_expr f && List.for_all pool_free_expr args
+  | Emo_ir.Box_new a
+  | Emo_ir.Atomic_new a
+  | Emo_ir.Bytes_new a
+  | Emo_ir.List_new a ->
+      pool_free_expr a
+  | Emo_ir.Make_exception { message; data } -> (
+      pool_free_expr message
+      && match data with Some d -> pool_free_expr d | None -> true)
+  | Emo_ir.Closure { cbody; _ } -> pool_free_stmts cbody
+  | Emo_ir.Const _ | Emo_ir.Type_ref _ | Emo_ir.Var _ | Emo_ir.Global _
+  | Emo_ir.Make_enum _ | Emo_ir.Global_var _ | Emo_ir.Builder_new ->
+      true
 
 (* A string constant as a per-byte binary literal: UTF-8 bytes in,
    UTF-8 bytes out. *)
@@ -258,6 +377,129 @@ let entry_bare (d : string) =
   else d
 
 let put env s = Buffer.add_string env.buf s
+
+(* A frame's head: the pool scope by the body's scan — the enter call
+   and the drain text when the body touches a counted value, neither
+   when it does not (pool_free_stmts). The caller saves and restores
+   env.pool_free and env.drain_txt around the frame like its other
+   scope fields. *)
+let enter_pool_scope env (body : Emo_ir.stmt list) : unit =
+  env.pool_free <- pool_free_stmts body;
+  env.drain_txt <- (if env.pool_free then "" else "do apply 'emo_drain'/0 () ");
+  if not env.pool_free then put env "do apply 'emo_pool_enter'/0 () "
+
+(* A birth's claim rides the statement pool: the code answers the value,
+   the pool owns the claim, the next statement boundary releases it.
+   Anything the statement keeps beyond that (a binding, a container
+   row) retains its own claim on top. *)
+let pool_wrap_code (ty : Emo_check.t) (code : string) : string =
+  if counted_type ty then Printf.sprintf "apply 'emo_pool_add'/1 (%s)" code
+  else code
+
+(* A keep-site's own claim: the binding or row retains what it stores. *)
+let retain_wrap_code (ty : Emo_check.t) (code : string) : string =
+  if counted_type ty then Printf.sprintf "apply 'emo_tag_retain'/1 (%s)" code
+  else code
+
+(* The builtin methods whose answers carry a claim of their own — a
+   fresh key the runtime minted for the answer, or a row claim
+   transferred out (the pops, the exchange). Methods answering a stored
+   value (read, get, load — borrows) and methods answering the receiver
+   (the pushes, set, remove) stay off the list: pooling those would
+   release a claim nobody took. Under-listing only leaks, over-listing
+   corrupts. *)
+let pooled_method_answers =
+  [
+    "append";
+    "sort";
+    "to_array";
+    "keys";
+    "values";
+    "pop_front";
+    "pop_back";
+    "exchange";
+    "chars";
+    "split";
+    "to_bytes";
+  ]
+
+(* Is [v], or a name it wore further out (see env.renames), in [names]?
+   A list minted outside a continuation speaks that outer space. *)
+let rec reaches env (names : string list) (v : string) : bool =
+  List.mem v names
+  ||
+  match List.find_opt (fun (_, inner) -> inner = v) env.renames with
+  | Some (outer, _) -> reaches env names outer
+  | None -> false
+
+(* Release every claim the frame gained since [mark], then answer
+   [next] — the leaf exits (a loop's thread case, a break's jump): the
+   releases precede the call or tuple the leaf answers with. *)
+let release_gained env (mark : string list) (next : string) : unit =
+  let gained = List.filter (fun v -> not (reaches env mark v)) env.owned in
+  List.iter
+    (fun v -> put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
+    gained;
+  put env next;
+  env.owned <- mark
+
+(* An arm's scope end: the body's value is captured first, the claims
+   the arm gained release around it, and the value answers last — the
+   only order the case arm's single-expression shape takes. *)
+(* An arm's scope end, as an exit: the claims the arm gained release
+   at the chain's deepest tail — the one point where every arm binding
+   is still in scope (a wrap around the captured text would name them
+   outside their lets). Composes with the enclosing exit, so a def's
+   frame_exit sees the arm's releases already settled and the arm's
+   own releases see the frame's bindings still standing. *)
+let release_gained_exit env (mark : string list) :
+    ((unit -> unit) -> unit) -> (unit -> unit) -> unit =
+ fun outer inner ->
+  let before = Buffer.length env.buf in
+  inner ();
+  let text = Buffer.sub env.buf before (Buffer.length env.buf - before) in
+  Buffer.truncate env.buf before;
+  let gained = List.filter (fun v -> not (reaches env mark v)) env.owned in
+  env.owned <- mark;
+  match gained with
+  | [] -> outer (fun () -> put env text)
+  | _ ->
+      let bv = fresh_var env "__armv" in
+      let releases =
+        gained
+        |> List.map (fun v ->
+            Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v)
+        |> String.concat ""
+      in
+      outer (fun () ->
+          put env ("let <" ^ bv ^ "> =\n" ^ text ^ "\nin " ^ releases ^ " " ^ bv))
+
+(* The frame exit protocol, emitted at the body chain's tail — the one
+   point where every frame binding is still in scope (a Core Erlang
+   `try Exp of` arm cannot name variables bound in Exp, so the
+   protocol cannot live in the wrapper): the tail's value binds, the
+   answer's own claim is taken before anything drops (the answer may
+   be a value the frame holds), the pool drains, the frame's claims
+   release, and the value answers — the wrapper's arm passes it
+   through. A raise skips the whole protocol (the claims ride the dead
+   frame — the documented leak direction); a `return` ran the same
+   protocol at its own site before the throw. *)
+let frame_exit env (inner : unit -> unit) : unit =
+  let owned = env.owned in
+  let before = Buffer.length env.buf in
+  inner ();
+  let text = Buffer.sub env.buf before (Buffer.length env.buf - before) in
+  Buffer.truncate env.buf before;
+  let rv = fresh_var env "__framerv" in
+  let releases =
+    owned
+    |> List.map (fun v -> Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v)
+    |> String.concat ""
+  in
+  put env
+    (Printf.sprintf
+       "let <%s> =\n%s\nin do apply 'emo_answer_retain'/1 (%s) %s%s%s" rv text
+       rv env.drain_txt releases rv)
 
 (* 'emo_inst_str'/1 over a whole program: every instance renders as its
    structure dump, the interpreter's rule; a class's own `to_string`
@@ -579,37 +821,83 @@ let rec expr env (x : Emo_ir.expr) : unit =
       match List.assoc_opt func env.funcs with
       | Some a ->
           put env
-            (Printf.sprintf "apply '%s'/%d " (Emo_ir.sanitize_ident func) a);
-          args_list env args
+            (pool_wrap_code x.Emo_ir.ety
+               (capturing env (fun () ->
+                    put env
+                      (Printf.sprintf "apply '%s'/%d "
+                         (Emo_ir.sanitize_ident func)
+                         a);
+                    args_list env args)))
       | None -> failwith ("beam: unbound call " ^ func))
   | Call_value { f; args } ->
-      (* a closure value is a BEAM fun: apply the expression itself *)
-      put env "apply ";
-      expr env f;
-      args_list env args
+      (* a closure value is a BEAM fun: apply the expression itself.
+         The fun's wrapper claimed its answer for the caller; the
+         claim pools here. *)
+      put env
+        (pool_wrap_code x.Emo_ir.ety
+           (capturing env (fun () ->
+                put env "apply ";
+                expr env f;
+                args_list env args)))
   | Closure { cparams; cbody } ->
       (* a BEAM fun takes the parameters natively, one or many; each
          binds through the local map for the body's reads. The fun's
          environment captures the enclosing scope's variables by value
          — a cell key captured here still names one shared row, which
          is the whole mechanism: the closure pins the key, not the
-         value *)
+         value. A captured plain value takes a claim of its own at
+         creation (the VM term never dies audibly, so the claim pins —
+         the documented leak class); the parameters claim at entry the
+         way every frame's do, and the frame's exits release them. *)
+      let frees = closure_free_names cparams cbody in
+      let pin_vars =
+        List.filter_map
+          (fun n ->
+            match List.assoc_opt n env.local_map with
+            | Some v when not (List.mem v env.cells) -> Some v
+            | _ -> None)
+          frees
+      in
+      List.iter
+        (fun v ->
+          put env (Printf.sprintf "do apply 'emo_tag_retain'/1 (%s) " v))
+        pin_vars;
       let vs = List.map (fun (pname, _) -> fresh_var env pname) cparams in
       put env ("fun (" ^ String.concat ", " vs ^ ") ->\n");
       let saved = env.local_map in
       let saved_cells = env.cells in
       let saved_captured = env.captured in
-      env.local_map <-
-        List.map2 (fun (pname, _) v -> (pname, v)) cparams vs @ env.local_map;
+      let saved_owned = env.owned in
+      let saved_pool_free = env.pool_free in
+      let saved_drain_txt = env.drain_txt in
+      enter_pool_scope env cbody;
+      env.owned <- [];
       env.captured <- captured_names cbody;
+      let claimed =
+        List.map2
+          (fun (pname, pty) v ->
+            if counted_type pty then (
+              let r = fresh_var env pname in
+              put env
+                (Printf.sprintf "let <%s> = apply 'emo_tag_retain'/1 (%s) in\n"
+                   r v);
+              env.owned <- r :: env.owned;
+              (pname, r))
+            else (pname, v))
+          cparams vs
+      in
+      env.local_map <- claimed @ env.local_map;
       let before = Buffer.length env.buf in
-      stmts env cbody;
+      stmts env cbody ~exit:(fun inner -> frame_exit env inner);
       let body = Buffer.sub env.buf before (Buffer.length env.buf - before) in
       Buffer.truncate env.buf before;
-      put env (body_wrapper body);
+      put env (body_wrapper ~pool:(not env.pool_free) body);
       env.local_map <- saved;
       env.cells <- saved_cells;
-      env.captured <- saved_captured
+      env.captured <- saved_captured;
+      env.owned <- saved_owned;
+      env.pool_free <- saved_pool_free;
+      env.drain_txt <- saved_drain_txt
   | Interpolate items ->
       (* every part renders through to_str, then the binaries concat *)
       let rec chain = function
@@ -722,11 +1010,17 @@ let rec expr env (x : Emo_ir.expr) : unit =
          else "apply 'emo_op_bnot'/1 ");
       args_list env [ x ]
   | Tuple es ->
+      (* the tuple's tagged elements take their own claims — a VM term
+         has no death hook, so a claim that rides into a tuple pins for
+         as long as the term lives (the documented beam pin class, the
+         one place the c target reclaims and this one does not) *)
       put env "{";
       List.iteri
         (fun i e ->
           if i > 0 then put env ", ";
-          expr env e)
+          put env
+            (retain_wrap_code x.Emo_ir.ety
+               (capturing env (fun () -> expr env e))))
         es;
       put env "}"
   | Array_lit es ->
@@ -736,24 +1030,31 @@ let rec expr env (x : Emo_ir.expr) : unit =
          whole-row copy that would have re-created it), the store
          replaces one row, and the alias rule falls out of the shared
          rows — the interp's spawn-argument alias. The literal hands
-         the runtime a plain list; the walk lays the rows. *)
-      put env "apply 'emo_array_lit'/1 ([";
-      List.iteri
-        (fun i e ->
-          if i > 0 then put env ", ";
-          expr env e)
-        es;
-      put env "])"
+         the runtime a plain list; the walk lays the rows. The birth's
+         claim rides the statement pool. *)
+      put env
+        (pool_wrap_code x.Emo_ir.ety
+           (capturing env (fun () ->
+                put env "apply 'emo_array_lit'/1 ([";
+                List.iteri
+                  (fun i e ->
+                    if i > 0 then put env ", ";
+                    expr env e)
+                  es;
+                put env "])")))
   | Map_lit pairs ->
       (* the pairs lower as Erlang 2-tuples in the literal's order —
          the insertion order emo_map_new records *)
-      put env "apply 'emo_map_new'/1 ([";
-      List.iteri
-        (fun i e ->
-          if i > 0 then put env ", ";
-          expr env e)
-        pairs;
-      put env "])"
+      put env
+        (pool_wrap_code x.Emo_ir.ety
+           (capturing env (fun () ->
+                put env "apply 'emo_map_new'/1 ([";
+                List.iteri
+                  (fun i e ->
+                    if i > 0 then put env ", ";
+                    expr env e)
+                  pairs;
+                put env "])")))
   | Index (b, i) -> (
       (* a tuple is an Erlang tuple and answers element/2; an array is
          the {'emo_array', Inner} tag and answers element/2 on the
@@ -829,22 +1130,31 @@ let rec expr env (x : Emo_ir.expr) : unit =
   | Box_new v ->
       (* the cell key lives in the root's shared cells table: a spawn's
          argument shares the Box (the interpreter's identity), a send
-         packs the value and the receiver parks a fresh key *)
-      put env "let <_boxref> = call 'erlang':'make_ref'() in ";
-      put env "do apply 'emo_cell_put'/2 (_boxref, ";
+         packs the value and the receiver parks a fresh key. The birth
+         claims one count for the key and one claim for the payload,
+         and the claim rides the statement pool like every birth's. *)
+      put env "apply 'emo_pool_add'/1 (apply 'emo_box_new'/1 (";
       expr env v;
-      put env ") _boxref"
+      put env "))"
   | Atomic_new v ->
       put env "apply 'emo_atomic_new'/1 ";
       args_list env [ v ]
   | Bytes_new v ->
-      put env "apply 'emo_bytes_new'/1 ";
-      args_list env [ v ]
+      put env
+        (pool_wrap_code x.Emo_ir.ety
+           (capturing env (fun () ->
+                put env "apply 'emo_bytes_new'/1 ";
+                args_list env [ v ])))
   | List_new v ->
-      put env "apply 'emo_list_new'/1 ";
-      args_list env [ v ]
-  | Builder_new -> put env "apply 'emo_builder_new'/0 ()"
-  | Method { self_; name; args } -> method_call env self_ name args
+      put env
+        (pool_wrap_code x.Emo_ir.ety
+           (capturing env (fun () ->
+                put env "apply 'emo_list_new'/1 ";
+                args_list env [ v ])))
+  | Builder_new ->
+      put env (pool_wrap_code x.Emo_ir.ety "apply 'emo_builder_new'/0 ()")
+  | Method { self_; name; args } ->
+      method_call env ~ety:x.Emo_ir.ety self_ name args
   | Do_spawn { func; args } -> (
       (* the arguments evaluate in the spawner; the fun closes over
          them lexically. The wrapper turns a `halt` into a clean
@@ -867,11 +1177,19 @@ let rec expr env (x : Emo_ir.expr) : unit =
                  same ETS rows, the spawn-arg alias the interpreter's
                  own spawn has. (A send copies instead: emo_msg_pack
                  rides the send, the receiver re-registering the
-                 contents under fresh keys.) *)
-              expr env arg;
+                 contents under fresh keys.) The binding claims its
+                 value; the crossing pins one more claim on it below,
+                 the child's fun env has no death hook to release
+                 through. The binding's own claim releases at the
+                 spawn expression's tail. *)
+              put env (retain_wrap_code arg.Emo_ir.ety (expr_block env arg));
               put env "\nin ")
             args arg_locals;
-          spawn_registered env
+          List.iter
+            (fun l ->
+              put env (Printf.sprintf "do apply 'emo_tag_retain'/1 (%s) " l))
+            arg_locals;
+          spawn_registered env ~drop:arg_locals
             (Printf.sprintf "apply '%s'/%d (%s)"
                (Emo_ir.sanitize_ident func)
                a
@@ -882,11 +1200,15 @@ let rec expr env (x : Emo_ir.expr) : unit =
       List.iter2
         (fun arg l ->
           put env ("let <" ^ l ^ "> =\n");
-          expr env arg;
+          put env (retain_wrap_code arg.Emo_ir.ety (expr_block env arg));
           put env "\nin ")
         args arg_locals;
+      List.iter
+        (fun l ->
+          put env (Printf.sprintf "do apply 'emo_tag_retain'/1 (%s) " l))
+        arg_locals;
       let f_code = expr_block env f in
-      spawn_registered env
+      spawn_registered env ~drop:arg_locals
         (Printf.sprintf "apply %s (%s)" f_code (String.concat ", " arg_locals))
   | Builtin { name; args } -> builtin env name args
   | Runtime_impl { name = "rand_bytes"; args = [ n ] } ->
@@ -896,8 +1218,8 @@ let rec expr env (x : Emo_ir.expr) : unit =
          answer rides the (R.ok, …) pair; a negative count is the
          package's own raise, upstream *)
       put env
-        "let <_rand_k> = call 'erlang':'make_ref'() in do apply \
-         'emo_cell_put'/2 (_rand_k, call 'crypto':'strong_rand_bytes'(";
+        "let <_rand_k> = apply 'emo_rc_new'/0 () in do apply 'emo_cell_put'/2 \
+         (_rand_k, call 'crypto':'strong_rand_bytes'(";
       expr env n;
       put env ")) { {'emo_enum', 'R', 'ok'}, {'emo_bytes', _rand_k} }"
   | Runtime_impl { name = "time_now_ms"; args = [] } ->
@@ -933,13 +1255,16 @@ let rec expr env (x : Emo_ir.expr) : unit =
         data;
       put env "})"
 
-and method_call env self_ name args =
+and method_call env ~ety self_ name args =
   (* Instances answer their own methods first, whatever the name — the
      interpreter's rule. A receiver whose class the static type names
      calls its method directly; a receiver the type left open (Unknown,
      an interface) dispatches at run time over the classes carrying the
      name, with the builtin arm as the fallback; a receiver the type
-     settled as a builtin shape never reaches the chain. *)
+     settled as a builtin shape never reaches the chain. A class
+     method's wrapper claims its answer for the caller, so those arms
+     pool; the builtin fallback pools only for the names whose runtime
+     answers a claim of their own. *)
   let mangled = Emo_ir.sanitize_ident name in
   let arity = List.length args in
   let matches =
@@ -974,10 +1299,13 @@ and method_call env self_ name args =
   with
   | Some c, _, _, _ when List.mem c matches ->
       put env
-        (Printf.sprintf "apply '%s'/%d "
-           (Emo_ir.sanitize_ident (c ^ "__" ^ mangled))
-           (arity + 1));
-      args_list env (self_ :: args)
+        (pool_wrap_code ety
+           (capturing env (fun () ->
+                put env
+                  (Printf.sprintf "apply '%s'/%d "
+                     (Emo_ir.sanitize_ident (c ^ "__" ^ mangled))
+                     (arity + 1));
+                args_list env (self_ :: args))))
   | None, _ :: _, true, true ->
       (* the run-time chain: each class carrying the name tests the
          receiver and calls its method; the builtin arm answers
@@ -995,19 +1323,25 @@ and method_call env self_ name args =
       List.iter
         (fun cname ->
           put env
-            (Printf.sprintf "  <%s> when 'true' ->\n    apply '%s'/%d ("
-               (instance_pattern env.classes cname)
-               (Emo_ir.sanitize_ident (cname ^ "__" ^ mangled))
-               (arity + 1));
-          put env recv;
-          List.iter
-            (fun a ->
-              put env ", ";
-              expr env a)
-            args;
-          put env ")\n")
+            (Printf.sprintf "  <%s> when 'true' ->\n    "
+               (instance_pattern env.classes cname));
+          put env
+            (pool_wrap_code ety
+               (capturing env (fun () ->
+                    put env
+                      (Printf.sprintf "apply '%s'/%d ("
+                         (Emo_ir.sanitize_ident (cname ^ "__" ^ mangled))
+                         (arity + 1));
+                    put env recv;
+                    List.iter
+                      (fun a ->
+                        put env ", ";
+                        expr env a)
+                      args;
+                    put env ")")));
+          put env "\n")
         matches;
-      put env "  <_> when 'true' ->\n";
+      put env "  <_> when 'true' ->\n    ";
       (* The dispatch's own fresh name, not the `"__inst_recv"` literal:
          the literal rides `local_map`, which a nested dispatch's
          `fresh_var` overwrites — a chain two deep then answers the
@@ -1015,9 +1349,20 @@ and method_call env self_ name args =
          refuses the module on an unbound variable. *)
       let via_local = { self_ with Emo_ir.desc = Emo_ir.Var recv } in
       put env
-        (capturing env (fun () -> builtin_method_call env via_local name args));
+        (capturing env (fun () ->
+             if List.mem name pooled_method_answers then
+               put env
+                 (pool_wrap_code ety
+                    (capturing env (fun () ->
+                         builtin_method_call env via_local name args)))
+             else builtin_method_call env via_local name args));
       put env "\nend"
-  | _ -> builtin_method_call env self_ name args
+  | _ ->
+      if List.mem name pooled_method_answers then
+        put env
+          (pool_wrap_code ety
+             (capturing env (fun () -> builtin_method_call env self_ name args)))
+      else builtin_method_call env self_ name args
 
 and builtin_method_call env self_ name args =
   let mangled = Emo_ir.sanitize_ident name in
@@ -1339,7 +1684,7 @@ and builtin_method_call env self_ name args =
           [ v ] ) ->
           put env (Printf.sprintf "apply 'emo_atomic_%s'/2 " mname);
           args_list env [ self_; v ]
-      | "is", [ target ] -> (
+      | "is", [ target ] ->
           let tname =
             match target.Emo_ir.desc with
             | Emo_ir.Type_ref n -> n
@@ -1415,8 +1760,7 @@ and builtin_method_call env self_ name args =
             List.iter (put env) kind_arms;
             put env "  <_> when 'true' ->\n    'false'\nend")
           else
-            raise
-              (Emo_ir.Lower_error ("beam: unknown type in `is`: " ^ tname)))
+            raise (Emo_ir.Lower_error ("beam: unknown type in `is`: " ^ tname))
       | _ -> (
           (* dispatch: statically on a class-typed receiver, otherwise one
          arm per class defining the method (the runtime value is one of
@@ -1588,15 +1932,20 @@ and emit_let_head env (name : string) (mutable_ : bool) (init : Emo_ir.expr) :
   put env ("let <" ^ v ^ "> =\n");
   if mutable_ && List.mem name env.captured then (
     env.cells <- v :: env.cells;
-    (* the key mints first, the value parks under it, and the binding's
-       variable holds the key — `emo_cell_put` answers the key. The
-       inner chain runs `call` then `apply` and stops there: the one
-       order Core Erlang's parser takes before the binding's own `in` *)
-    put env "let <_boxref> = call 'erlang':'make_ref'() in ";
-    put env "apply 'emo_cell_put'/2 (_boxref, ";
+    (* the key mints first (its count row with it — the cell is pinned
+       for as long as any closure names it), the value parks under it
+       with its own claim, and the binding's variable holds the key. *)
+    put env "let <_boxref> = apply 'emo_rc_new'/0 () in ";
+    put env "let <_cellv> =\n";
     expr env init;
-    put env ")")
-  else expr env init;
+    put env "\nin do apply 'emo_tag_retain'/1 (_cellv) ";
+    put env "do apply 'emo_cell_put'/2 (_boxref, _cellv) _boxref")
+  else (
+    (* the binding keeps the value past the statement, so it takes its
+       own claim; the birth's pooled claim (if the init was a birth)
+       drains at the next boundary *)
+    put env (retain_wrap_code init.Emo_ir.ety (expr_block env init));
+    env.owned <- v :: env.owned);
   v
 
 (* An `Assign_var` statement through the binding's own semantics. The
@@ -1609,19 +1958,22 @@ and emit_var_assign env (name : string) (value : Emo_ir.expr) : unit =
   match List.assoc_opt name env.local_map with
   | Some v when List.mem v env.cells ->
       let value_code = expr_block env value in
-      (* the value reads the row's old value first, then the write lands
-         in it; the chain's link ends in a bare variable's let, the only
-         middle form Core Erlang's parser takes before another `in` *)
+      (* the value reads the row's old value first, then the barrier
+         write lands in it — `emo_cell_swap` takes the new claim before
+         the old drops; the chain's link ends in a bare variable's let,
+         the only middle form Core Erlang's parser takes before another
+         `in` *)
       put env "let <_cellv> =\n";
       put env value_code;
-      put env "\nin let <_cellput> = apply 'emo_cell_put'/2 (";
+      put env "\nin let <_cellput> = apply 'emo_cell_swap'/2 (";
       put env v;
       put env ", _cellv) in _cellv"
   | _ ->
       let value_code = expr_block env value in
       let v = fresh_var env name in
       put env ("let <" ^ v ^ "> =\n");
-      put env value_code;
+      put env (retain_wrap_code value.Emo_ir.ety value_code);
+      env.owned <- v :: env.owned;
       put env "\nin ";
       put env v
 
@@ -1645,7 +1997,7 @@ and thread_var env (name : string) : string =
    number the spawner takes here — the step that numbers a spawn on
    every target — beside the BEAM's own, and the child keeps the number
    for its own `self_pid()`. *)
-and spawn_registered env (call_text : string) : unit =
+and spawn_registered env ~(drop : string list) (call_text : string) : unit =
   let n = fresh_var env "_spawnn" in
   let pid = fresh_var env "_spawnpid" in
   let self = fresh_var env "_spawnself" in
@@ -1654,6 +2006,7 @@ and spawn_registered env (call_text : string) : unit =
   put env "apply 'emo_spawn_and_reg'/1 (fun () -> ";
   let saved = env.local_map in
   env.local_map <- [];
+  put env "do apply 'emo_pool_enter'/0 () ";
   put env (Printf.sprintf "let <%s> = call 'erlang':'self'()\nin " self);
   put env (Printf.sprintf "do apply 'emo_spawn_reg'/1 (%s) " self);
   put env (Printf.sprintf "do apply 'emo_pid_reg'/1 (%s) " n);
@@ -1663,7 +2016,17 @@ and spawn_registered env (call_text : string) : unit =
        call_text);
   env.local_map <- saved;
   put env ")";
-  put env (Printf.sprintf "\nin apply 'emo_pid_make'/2 (%s, %s)" n pid)
+  (* the spawner's own claims on the arguments release here — inside
+     the arguments' let scope, which closes with this expression. The
+     crossing pins hold the values for the child's fun env. *)
+  let res = fresh_var env "_spawnres" in
+  put env
+    (Printf.sprintf "\nin let <%s> = apply 'emo_pid_make'/2 (%s, %s)\nin " res n
+       pid);
+  List.iter
+    (fun l -> put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " l))
+    drop;
+  put env (Printf.sprintf " %s" res)
 
 (* Every function/closure body runs under this wrapper: a `return`
    anywhere in the body throws the tagged result and the wrapper
@@ -1674,24 +2037,34 @@ and spawn_registered env (call_text : string) : unit =
    killing every child that is still alive. [on_error] is the entry's
    too: the one arm it keeps for a runtime refusal, which the operator
    doors raise as {'emo_runtime_error', Bin}. *)
+(* The frame exit protocol, inside the try body's scope (a Core Erlang
+   `try Exp of` arm cannot name variables bound in Exp, so the
+   protocol lives at the body's tail): the body's value binds, the
+   answer's own claim is taken before anything drops (the answer may
+   be a value the frame holds), the pool drains, the frame's claims
+   release, and the value answers — the wrapper's arm passes it
+   through. A raise skips the whole protocol (the claims ride the dead
+   frame — the documented leak direction); a `return` ran the same
+   protocol at its own site before the throw. *)
 and body_wrapper ?(halt : bool = false) ?(on_exit : string = "")
-    ?(on_error : string = "") (body : string) : string =
+    ?(on_error : string = "") ?(pool : bool = true) (body : string) : string =
+  let restore = if pool then "do apply 'emo_pool_restore'/0 () " else "" in
   let halt_arm =
-    if halt then "\n\t  <'emo_halt'> when 'true' -> 'ok'" else ""
+    if halt then "\n\t  <'emo_halt'> when 'true' -> " ^ restore ^ "'ok'" else ""
   in
   let exit_run = if on_exit = "" then "" else "do " ^ on_exit ^ " " in
   Printf.sprintf
     {json|try
 %s
 of
-    <_r> -> %s_r
+    <_r> -> %s%s_r
 catch
     <_C, _T, _S> ->
 	%scase _T of
-	  <{'emo_return', _rv}> when 'true' -> _rv%s%s
-	  <_other> when 'true' -> call 'erlang':'throw'(_T)
+	  <{'emo_return', _rv}> when 'true' -> %s_rv%s%s
+	  <_other> when 'true' -> %scall 'erlang':'throw'(_T)
 	end|json}
-    body exit_run exit_run halt_arm on_error
+    body exit_run restore exit_run restore halt_arm on_error restore
 
 (* ---- Statements ----
 
@@ -1728,19 +2101,26 @@ and assigned_names (s : Emo_ir.stmt) : string list =
 and assigned_names_list (xs : Emo_ir.stmt list) : string list =
   List.concat_map assigned_names xs
 
-and stmts env (xs : Emo_ir.stmt list) : unit =
+and stmts env ?(exit : (unit -> unit) -> unit = fun f -> f ())
+    (xs : Emo_ir.stmt list) : unit =
   match xs with
-  | [] -> put env "'ok'"
+  | [] -> exit (fun () -> put env "'ok'")
   | ((Emo_ir.While _ | Emo_ir.For _) as loop) :: rest ->
       (* a loop rebinds its threaded bindings over the rest of the
-         chain, so it consumes the rest like a let *)
-      emit_loop env ~tail:false loop rest ~leaf:(fun () -> put env "'ok'")
-  | [ s ] -> emit_scoped_stmt env s (fun () -> stmt env s)
+         chain, so it consumes the rest like a let; the boundary before
+         it drains the pool like every one *)
+      put env env.drain_txt;
+      emit_loop env ~tail:false loop rest
+        ~leaf:(fun () -> exit (fun () -> put env "'ok'"))
+        ~exit
+  | [ s ] ->
+      exit (fun () ->
+          emit_scoped_stmt env s (fun () -> stmt env s ~exit:(fun f -> f ())))
   | Emo_ir.Let { name; init; mutable_; _ } :: rest ->
       (* a let scopes over everything after it *)
       let _v = emit_let_head env name mutable_ init in
-      put env "\nin ";
-      stmts env rest
+      put env ("\nin " ^ env.drain_txt);
+      stmts env rest ~exit
   | Emo_ir.Assign_var { name; value } :: rest -> (
       (* a var rebinding over the rest of the block: a plain binding
          shadows, a cell writes the shared row. The cell's chain closes
@@ -1752,17 +2132,18 @@ and stmts env (xs : Emo_ir.stmt list) : unit =
           let value_code = expr_block env value in
           put env "do\nlet <_cellv> =\n";
           put env value_code;
-          put env "\nin do apply 'emo_cell_put'/2 (";
+          put env "\nin do apply 'emo_cell_swap'/2 (";
           put env v;
-          put env ", _cellv) _cellv\n";
-          stmts env rest
+          put env (", _cellv) _cellv\n" ^ env.drain_txt);
+          stmts env rest ~exit
       | _ ->
           let value_code = expr_block env value in
           let v = fresh_var env name in
           put env ("let <" ^ v ^ "> =\n");
-          put env value_code;
-          put env "\nin ";
-          stmts env rest)
+          put env (retain_wrap_code value.Emo_ir.ety value_code);
+          env.owned <- v :: env.owned;
+          put env ("\nin " ^ env.drain_txt);
+          stmts env rest ~exit)
   | Emo_ir.Set_field { self_; name; value } :: rest ->
       (* the instance tuple is rebuilt with setelement; self rebinds
          over the rest of the block *)
@@ -1770,8 +2151,8 @@ and stmts env (xs : Emo_ir.stmt list) : unit =
       let v = fresh_var env "self" in
       put env ("let <" ^ v ^ "> =\n");
       put env call;
-      put env "\nin ";
-      stmts env rest
+      put env ("\nin " ^ env.drain_txt);
+      stmts env rest ~exit
   | ((Emo_ir.If _ | Emo_ir.Case _) as s) :: rest
     when List.exists
            (fun n -> List.mem_assoc n env.local_map)
@@ -1779,7 +2160,9 @@ and stmts env (xs : Emo_ir.stmt list) : unit =
       (* A branch that rebinds an outer `var` threads the new bindings
          out of the `case`, exactly like a loop: the branches answer a
          tuple of the bindings' final values, and the names rebind from
-         it over the rest of the block. *)
+         it over the rest of the block. The branch's claims on the
+         threaded values ride the tuple — a transfer, so the rebinding
+         takes them without a new claim. *)
       let assigned =
         unique_names
           (List.filter
@@ -1796,14 +2179,16 @@ and stmts env (xs : Emo_ir.stmt list) : unit =
           put env
             (Printf.sprintf "let <%s> =\n  call 'erlang':'element'(%d, %s)\nin "
                v (i + 1) slot);
-          env.local_map <- (name, v) :: env.local_map)
+          env.local_map <- (name, v) :: env.local_map;
+          env.owned <- v :: env.owned)
         assigned;
-      stmts env rest
+      put env env.drain_txt;
+      stmts env rest ~exit
   | s :: rest ->
       put env "do\n";
       emit_scoped_stmt env s (fun () -> stmt env s);
-      put env "\n";
-      stmts env rest
+      put env ("\n" ^ env.drain_txt);
+      stmts env rest ~exit
 
 (* An `if`/`case` statement's branch bindings die with their arms: the
    arms' Core lets close inside the `case`, so the names must leave the
@@ -1823,32 +2208,73 @@ and emit_scoped_stmt env s k =
 (* A branch body of a threaded `if`/`case`: run it, then answer the
    tuple of the threaded bindings' final values. The branch's own
    bindings are dropped; the caller rebinds the outer names. *)
-and emit_threaded_body env (assigned : string list) (body : Emo_ir.stmt list) :
-    unit =
+and emit_threaded_body env ~(pre : string list) ~(replaced : string list)
+    (assigned : string list) (body : Emo_ir.stmt list) : unit =
   (* The branch body as a tail chain whose fall-through leaf is the
-     tuple of final bindings — the same continuation trick the loop
-     body uses, so the tuple lands inside the last binding's scope. *)
+     tuple of threaded bindings' final values — the same continuation
+     trick the loop body uses, so the tuple lands inside the last
+     binding's scope. The assigned values' claims ride the tuple (a
+     transfer — dropped from the branch's owned); the branch's other
+     gained claims release before the tuple answers, and so does the
+     claim of an assigned name's previous value the branch replaced.
+     The claims the frame held before the statement stay out of the
+     leaf: the frame is still running when the join rebinds the names,
+     and its own exit releases them — a leaf that released them too
+     dropped parse_chain_rest's `data` twice (the update_counter badarg
+     dom_demo died on). Every leaf leaves the same owned list behind —
+     the frame's claims, named as they are where the leaf stands (a
+     join's continuation hands them to its parameters) — so a nested arm
+     scope (release_gained_exit restores its mark) and the join both
+     start from the frame's claims minus the replaced values. *)
   let saved = env.local_map in
   emit_loop_body env ~tail:true body ~leaf:(fun () ->
+      let current = List.map (fun n -> List.assoc n env.local_map) assigned in
+      let dying =
+        List.filter
+          (fun v ->
+            (not (List.mem v current))
+            && ((not (reaches env pre v)) || reaches env replaced v))
+          env.owned
+      in
+      List.iter
+        (fun v ->
+          put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
+        dying;
       put env "{";
-      put env
-        (String.concat ", "
-           (List.map (fun n -> List.assoc n env.local_map) assigned));
-      put env "}");
+      put env (String.concat ", " current);
+      put env "}";
+      env.owned <-
+        List.filter
+          (fun v -> reaches env pre v && not (reaches env replaced v))
+          env.owned);
   env.local_map <- saved
 
 and emit_threaded_control env (assigned : string list) (s : Emo_ir.stmt) : unit
     =
+  (* The frame's claims before the statement, and the assigned names'
+     previous values: every arm starts from the first (a sibling arm's
+     bindings do not exist on this path), and the join finds the second
+     gone — replaced by a release in each arm, or riding the tuple. *)
+  let pre = env.owned in
+  let replaced = List.map (fun n -> List.assoc n env.local_map) assigned in
+  let arm body =
+    env.owned <- pre;
+    emit_threaded_body env ~pre ~replaced assigned body
+  in
+  let settle () =
+    env.owned <- List.filter (fun v -> not (List.mem v replaced)) pre
+  in
   match s with
   | Emo_ir.If { cond; then_; else_ } ->
       put env "case ";
       expr env cond;
       put env " of\n";
       put env "  <'true'> when 'true' ->\n";
-      emit_threaded_body env assigned then_;
+      arm then_;
       put env "\n  <'false'> when 'true' ->\n";
-      emit_threaded_body env assigned else_;
-      put env "\nend"
+      arm else_;
+      put env "\nend";
+      settle ()
   | Emo_ir.Case { scrutinee; branches } ->
       let scratch = fresh_var env "case" in
       put env ("let <" ^ scratch ^ "> =\n");
@@ -1888,13 +2314,14 @@ and emit_threaded_control env (assigned : string list) (s : Emo_ir.stmt) : unit
                 guard_expr env g;
                 put env " ->\n"
             | None -> put env "when 'true' ->\n");
-            emit_threaded_body env assigned b.Emo_ir.body;
+            arm b.Emo_ir.body;
             put env "\n";
             env.local_map <- saved_arm;
             emit_branches rest
       in
       emit_branches branches;
-      put env "end"
+      put env "end";
+      settle ()
   | _ -> assert false
 
 (* The instance tuple a field set rebuilds: `setelement(index, self,
@@ -1925,11 +2352,37 @@ and set_field_call env (self_ : Emo_ir.expr) name (value : Emo_ir.expr) : string
     | None -> failwith ("beam: unknown class " ^ class_name)
   in
   let self_code = expr_block env self_ in
-  let value_code = expr_block env value in
+  (* the field's value takes its own claim — an instance is a plain VM
+     tuple with no death hook, so the claim pins with it (the
+     documented pin class) *)
+  let value_code = retain_wrap_code value.Emo_ir.ety (expr_block env value) in
   Printf.sprintf "call 'erlang':'setelement'(%d, %s, %s)" (fidx + 3) self_code
     value_code
 
-and stmt env (s : Emo_ir.stmt) : unit =
+(* A module-level `var` slot's write: the slot owns its value's claim
+   for the program's life, so the barrier takes the new claim before
+   the old releases. The put's argument evaluates first (a
+   self-referencing `n = n + 1` reads the old value), the same order
+   the c target's write barrier keeps. *)
+and emit_global_put env (g : string) (value_emit : unit -> unit) : unit =
+  let gv = fresh_var env "__gvar" in
+  put env ("let <" ^ gv ^ "> =\n");
+  value_emit ();
+  put env
+    (Printf.sprintf
+       "\n\
+        in do apply 'emo_tag_retain'/1 (%s) case call \
+        'persistent_term':'get'(%s, 'undefined') of\n\
+       \     <'undefined'> when 'true' ->\n\
+       \         do call 'persistent_term':'put'(%s, %s) 'ok'\n\
+       \     <_gvar_old> when 'true' ->\n\
+       \         do call 'persistent_term':'put'(%s, %s)\n\
+       \            apply 'emo_tag_release'/1 (_gvar_old)\n\
+       \   end"
+       gv (global_key env g) (global_key env g) gv (global_key env g) gv)
+
+and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
+    : unit =
   match s with
   | Emo_ir.Effect x -> expr env x
   | Emo_ir.Let { name; init; mutable_; _ } ->
@@ -1946,9 +2399,7 @@ and stmt env (s : Emo_ir.stmt) : unit =
       (* The put's argument evaluates before the put runs, so a
          self-referencing write (`n = n + 1`) reads the slot's old
          value — the c target's write-barrier order, for free. *)
-      put env ("call 'persistent_term':'put'(" ^ global_key env name ^ ", ");
-      expr env value;
-      put env ")"
+      emit_global_put env name (fun () -> expr env value)
   | Emo_ir.Set_field { self_; name; value } ->
       let call = set_field_call env self_ name value in
       let v = fresh_var env "self" in
@@ -1967,24 +2418,42 @@ and stmt env (s : Emo_ir.stmt) : unit =
       expr env value;
       put env ")"
   | Emo_ir.Return_stmt x ->
-      (* the function-body try wrapper turns this into the result *)
-      put env "call 'erlang':'throw'({'emo_return', ";
+      (* the function-body try wrapper turns this into the result. The
+         exit protocol runs here, before the throw: the answer's own
+         claim (it travels to the caller through the wrapper's catch),
+         the pool drain, the frame's claims — a raise path skips all of
+         it, the documented leak direction. *)
+      let rv = fresh_var env "__ret" in
+      put env ("let <" ^ rv ^ "> =\n");
       expr env x;
-      put env "})"
+      put env
+        (Printf.sprintf "\nin do apply 'emo_answer_retain'/1 (%s) %s" rv
+           env.drain_txt);
+      List.iter
+        (fun v ->
+          put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
+        env.owned;
+      (* the owned list stays: the return path and the fall-through
+         path are exclusive at run time, so each binding releases
+         exactly once, and the enclosing arm's own tail still needs
+         the full list to name its releases in scope *)
+      put env (Printf.sprintf "call 'erlang':'throw'({'emo_return', %s})" rv)
   | Emo_ir.If { cond; then_; else_ } ->
       (* Emo conditions are Bool values: the atoms 'true'/'false'. Each
          arm starts from the scope before the `if`: a loop threads every
          name in scope, and a name the first arm bound is bound nowhere
-         in the second. *)
+         in the second. An arm's own bindings release their claims when
+         the arm ends. *)
       put env "case ";
       expr env cond;
       put env " of\n";
       put env "  <'true'> when 'true' ->\n";
       let saved = env.local_map in
-      stmts env then_;
+      let saved_owned = env.owned in
+      stmts env then_ ~exit:(release_gained_exit env saved_owned exit);
       env.local_map <- saved;
       put env "\n  <'false'> when 'true' ->\n";
-      stmts env else_;
+      stmts env else_ ~exit:(release_gained_exit env saved_owned exit);
       env.local_map <- saved;
       put env "\nend"
   | Emo_ir.Case { scrutinee; branches } ->
@@ -2016,6 +2485,7 @@ and stmt env (s : Emo_ir.stmt) : unit =
               put env "})\n")
         | b :: rest ->
             let saved = env.local_map in
+            let saved_owned = env.owned in
             put env "  <";
             emit_pattern env b.Emo_ir.pattern;
             put env "> ";
@@ -2025,7 +2495,8 @@ and stmt env (s : Emo_ir.stmt) : unit =
                 guard_expr env g;
                 put env " ->\n"
             | None -> put env "when 'true' ->\n");
-            stmts env b.Emo_ir.body;
+            stmts env b.Emo_ir.body
+              ~exit:(release_gained_exit env saved_owned exit);
             put env "\n";
             env.local_map <- saved;
             emit_branches rest
@@ -2069,6 +2540,7 @@ and stmt env (s : Emo_ir.stmt) : unit =
          name onto the map, and the restore below must answer the
          enclosing function's own bindings, not the gate's *)
       let saved = env.local_map in
+      let saved_owned = env.owned in
       let param_of = List.map (fun name -> (name, thread_var env name)) live in
       let n3 = env.fresh + 1 in
       env.fresh <- n3;
@@ -2079,11 +2551,17 @@ and stmt env (s : Emo_ir.stmt) : unit =
            (1 + List.length param_of)
            (String.concat "" (List.map (fun (_, v) -> ", " ^ v) param_of)));
       put env "receive\n";
+      (* the gate frame owns only what its branches create: the live
+         parameters are the site's borrows *)
+      env.owned <- [];
       env.local_map <- param_of;
       List.iter
         (fun b ->
           (* each branch from the gate's own parameters, as the `if`'s
-             arms *)
+             arms. The unpack claims its value for the binding and the
+             packed form's own claim releases right after — the pair
+             that keeps a message's minted keys alive until the
+             receiver holds them. *)
           env.local_map <- param_of;
           put env "  <";
           emit_pattern env b.Emo_ir.pattern;
@@ -2095,6 +2573,7 @@ and stmt env (s : Emo_ir.stmt) : unit =
               put env " ->\n"
           | None -> put env "when 'true' ->\n");
           put env "do apply 'emo_blocked_unmark'/1 (call 'erlang':'self'()) ";
+          let bound = ref [] in
           List.iter
             (fun name ->
               match List.assoc_opt name env.local_map with
@@ -2102,13 +2581,56 @@ and stmt env (s : Emo_ir.stmt) : unit =
                   let nv = fresh_var env name in
                   put env
                     (Printf.sprintf
-                       "let <%s> = apply 'emo_msg_unpack'/1 (%s) in\n" nv old)
+                       "let <%s> = apply 'emo_tag_retain'/1 (apply \
+                        'emo_msg_unpack'/1 (%s)) in\n\
+                        do apply 'emo_msg_release_packed'/1 (%s) "
+                       nv old old);
+                  (* the claim rides the gate frame's owned list, so a
+                     `return` fired inside the arm — whose protocol
+                     releases env.owned before the throw — releases it
+                     the same way the normal arm end does *)
+                  bound := nv :: !bound;
+                  env.owned <- nv :: env.owned
               | None -> ())
             (pattern_bound_names b.Emo_ir.pattern);
-          stmts env b.Emo_ir.body;
+          (* the branch's claims release at the chain's deepest tail, through
+             the exit — a post-hoc `chain in releases` would be a second `in`
+             for the chain's innermost let (Core Erlang gives a let exactly
+             one), which erlc refuses. A `return` from inside the arm throws
+             past the tail; its own protocol releases env.owned before the
+             throw, and the unpacked bindings ride that list, so the
+             branch's claims go either way. What a return from here leaves
+             is the site's frame — the gate borrowed its live bindings, and
+             the throw skips the enclosing tail's releases (a raise skips
+             everything the same way): the documented leak direction. *)
+          stmts env b.Emo_ir.body ~exit:(fun inner ->
+              let before_body = Buffer.length env.buf in
+              inner ();
+              let body_text =
+                Buffer.sub env.buf before_body
+                  (Buffer.length env.buf - before_body)
+              in
+              Buffer.truncate env.buf before_body;
+              match !bound with
+              | [] -> put env body_text
+              | _ ->
+                  let bv = fresh_var env "__armv" in
+                  let releases =
+                    !bound
+                    |> List.map (fun v ->
+                        Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v)
+                    |> String.concat ""
+                  in
+                  put env
+                    ("let <" ^ bv ^ "> =\n" ^ body_text ^ "\nin " ^ releases
+                   ^ " " ^ bv));
+          (* the clause's claims died with its tail (or with a return's
+             own protocol); the next clause starts clean *)
+          env.owned <- [];
           put env "\n")
         branches;
       env.local_map <- saved;
+      env.owned <- saved_owned;
       (* the mark persists through the wait: it goes down only at a
          matching delivery (the send's unmark), a consumed branch (the
          door's unmark), or the process's exit (emo_unreg). The poll's
@@ -2185,6 +2707,18 @@ and stmt env (s : Emo_ir.stmt) : unit =
   | Emo_ir.Break -> (
       match env.loops with
       | (lname, var_names, _) :: _ ->
+          (* the jump transfers the threaded values' claims; everything
+             else the frame gained releases here — the jump skips the
+             arm exits that would have run *)
+          let keep =
+            List.filter_map (fun n -> List.assoc_opt n env.local_map) var_names
+          in
+          List.iter
+            (fun v ->
+              if not (List.mem v keep) then
+                put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
+            env.owned;
+          env.owned <- [];
           emit_loop_jump env lname var_names "'true'"
       | [] -> failwith "beam: `break` outside a loop")
   | Emo_ir.Continue -> (
@@ -2200,12 +2734,41 @@ and stmt env (s : Emo_ir.stmt) : unit =
               let value_code = expr_block env value in
               let v = fresh_var env name in
               put env ("let <" ^ v ^ "> =\n");
-              put env value_code;
+              put env (retain_wrap_code value.Emo_ir.ety value_code);
+              env.owned <- v :: env.owned;
+              let keep =
+                v
+                :: List.filter_map
+                     (fun n -> List.assoc_opt n env.local_map)
+                     var_names
+              in
+              (* the releases close inside the let's body: the post's
+                 value evaluates first, the claims release after it *)
               put env "\nin ";
+              List.iter
+                (fun w ->
+                  if not (List.mem w keep) then
+                    put env
+                      (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " w))
+                env.owned;
+              env.owned <- [];
               emit_loop_jump env lname var_names "'false'";
               env.local_map <- saved
           | Some _ -> failwith "beam: this `for` post clause"
-          | None -> emit_loop_jump env lname var_names "'false'")
+          | None ->
+              let keep =
+                List.filter_map
+                  (fun n -> List.assoc_opt n env.local_map)
+                  var_names
+              in
+              List.iter
+                (fun v ->
+                  if not (List.mem v keep) then
+                    put env
+                      (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
+                env.owned;
+              env.owned <- [];
+              emit_loop_jump env lname var_names "'false'")
       | [] -> failwith "beam: `continue` outside a loop")
 
 (* The free variables of a loop body: every outer binding it reads or
@@ -2356,7 +2919,8 @@ and has_direct_jump env (s : Emo_ir.stmt) : bool =
    [leaf] — the threaded jump, a genuine tail call — so a jump never
    sits in a scrutinee or a `do` head where it could return. *)
 and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
-    (xs : Emo_ir.stmt list) : unit =
+    ?(exit : (unit -> unit) -> unit = fun f -> f ()) (xs : Emo_ir.stmt list) :
+    unit =
   match xs with
   | [] -> leaf ()
   | Emo_ir.Break :: _ -> stmt env Emo_ir.Break
@@ -2364,11 +2928,13 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
   | [ ((Emo_ir.While _ | Emo_ir.For _) as loop) ] when not tail ->
       (* The loop is the last statement of a value chain: its value is
          the list's value, so no jump follows it. *)
-      emit_loop env ~tail ~leaf:(fun () -> put env "'ok'") loop []
+      emit_loop env ~tail
+        ~leaf:(fun () -> exit (fun () -> put env "'ok'"))
+        loop []
   | [ s ] when not tail ->
       (* Outside a loop body the last statement's own value is the
          list's value; the tail chain's leaf does not follow it. *)
-      stmt env s
+      exit (fun () -> stmt env s ~exit:(fun f -> f ()))
   | Emo_ir.If { cond; then_; else_ } :: rest when rest <> [] ->
       (* The branches join before the rest: the rest becomes a shared
          continuation that each branch tail-calls with every binding
@@ -2391,32 +2957,74 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
       let cname = Printf.sprintf "'__cont_%d'" n2 in
       let saved_map = env.local_map in
       let saved_loops = env.loops in
+      let saved_owned = env.owned in
+      let saved_renames = env.renames in
       let before = Buffer.length env.buf in
       let param_of = List.map (fun name -> (name, thread_var env name)) live in
       put env
         (Printf.sprintf "%s/%d =\n    fun (%s) ->\n" cname
            (List.length param_of)
            (String.concat ", " (List.map snd param_of)));
+      (* The continuation is the site's own chain read through the
+         parameters. Every claim the site holds on a live binding rides
+         the branch's tail call as a transfer and stays owned under the
+         parameter's name, so the enclosing leaf — a loop's thread
+         leaf, a threaded arm's tuple leaf — releases there exactly what
+         dies at that boundary, as it would have at the site, and the
+         frame's claims stay the frame's. The earlier bridge (retain at
+         the branch, release at the continuation's end) handed back
+         only its own +1: an iteration's bindings before the join
+         outlived every iteration. *)
+      let site_var_of =
+        List.map
+          (fun (name, p) ->
+            match List.assoc_opt name saved_map with
+            | Some v -> (v, p)
+            | None -> failwith ("beam: unbound cont var " ^ name))
+          param_of
+      in
+      env.renames <- site_var_of @ saved_renames;
+      env.owned <-
+        List.filter_map
+          (fun (site, p) -> if List.mem site saved_owned then Some p else None)
+          site_var_of;
       env.local_map <- param_of;
-      emit_loop_body env ~tail rest ~leaf;
+      emit_loop_body env ~tail rest ~leaf ~exit;
+      env.renames <- saved_renames;
       env.local_map <- saved_map;
       env.loops <- saved_loops;
+      env.owned <- saved_owned;
       let slice = Buffer.sub env.buf before (Buffer.length env.buf - before) in
       Buffer.truncate env.buf before;
       Buffer.add_string env.loops_buf slice;
       Buffer.add_string env.loops_buf "\n\n";
       let emit_branch (branch_body : Emo_ir.stmt list) =
         let saved = env.local_map in
+        env.owned <- saved_owned;
         emit_loop_body env ~tail:true branch_body ~leaf:(fun () ->
+            let args =
+              List.map
+                (fun (name, _) ->
+                  match List.assoc_opt name env.local_map with
+                  | Some v -> v
+                  | None -> failwith ("beam: unbound cont var " ^ name))
+                param_of
+            in
+            (* every claim this branch held releases except the live
+               bindings' — those ride the tail call under their
+               parameters' names (a resurrected pre-branch list would
+               name bindings whose arms ended, the unbound the finished
+               arm died on) *)
+            List.iter
+              (fun v ->
+                if not (List.mem v args) then
+                  put env
+                    (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
+              env.owned;
+            env.owned <- [];
             put env
               (Printf.sprintf "apply %s/%d (%s)" cname (List.length param_of)
-                 (String.concat ", "
-                    (List.map
-                       (fun (name, _) ->
-                         match List.assoc_opt name env.local_map with
-                         | Some v -> v
-                         | None -> failwith ("beam: unbound cont var " ^ name))
-                       param_of))));
+                 (String.concat ", " args)));
         env.local_map <- saved
       in
       put env "\t\tcase ";
@@ -2431,14 +3039,17 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
       expr env cond;
       put env " of\n\t\t  <'true'> when 'true' ->\n\t\t";
       let saved = env.local_map in
-      emit_loop_body env ~tail (then_ @ []) ~leaf;
+      let saved_owned = env.owned in
+      emit_loop_body env ~tail (then_ @ []) ~leaf
+        ~exit:(release_gained_exit env saved_owned exit);
       env.local_map <- saved;
       put env "\n\t\t  <'false'> when 'true' ->\n\t\t";
-      emit_loop_body env ~tail (else_ @ []) ~leaf;
+      emit_loop_body env ~tail (else_ @ []) ~leaf
+        ~exit:(release_gained_exit env saved_owned exit);
       env.local_map <- saved;
       put env "\n\t\tend"
   | ((Emo_ir.While _ | Emo_ir.For _) as loop) :: rest ->
-      emit_loop env ~tail loop rest ~leaf
+      emit_loop env ~tail loop rest ~leaf ~exit
   | (Emo_ir.Case { branches; _ } as s) :: rest ->
       if
         List.exists
@@ -2471,19 +3082,22 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
               (Printf.sprintf
                  "let <%s> =\n  call 'erlang':'element'(%d, %s)\nin " v (i + 1)
                  slot);
-            env.local_map <- (name, v) :: env.local_map)
+            env.local_map <- (name, v) :: env.local_map;
+            (* the threaded values' claims ride the tuple: the rebinding
+               holds them now, no new claim taken *)
+            env.owned <- v :: env.owned)
           assigned;
-        emit_loop_body env ~tail rest ~leaf)
+        emit_loop_body env ~tail rest ~leaf ~exit)
       else (
         put env "do\n";
         stmt env s;
         put env "\n";
-        emit_loop_body env ~tail rest ~leaf)
+        emit_loop_body env ~tail rest ~leaf ~exit)
   | Emo_ir.Let { name; init; mutable_; _ } :: rest ->
       (* the binding scopes over the rest of the body *)
       let _v = emit_let_head env name mutable_ init in
       put env "\nin ";
-      emit_loop_body env ~tail rest ~leaf
+      emit_loop_body env ~tail rest ~leaf ~exit
   | Emo_ir.Assign_var { name; value } :: rest -> (
       (* the rebinding scopes over the rest: an accumulation
          (`line = line + ...`) must reach the later reads. The cell's
@@ -2494,17 +3108,18 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
           let value_code = expr_block env value in
           put env "do\nlet <_cellv> =\n";
           put env value_code;
-          put env "\nin do apply 'emo_cell_put'/2 (";
+          put env "\nin do apply 'emo_cell_swap'/2 (";
           put env v;
           put env ", _cellv) _cellv\n";
-          emit_loop_body env ~tail rest ~leaf
+          emit_loop_body env ~tail rest ~leaf ~exit
       | _ ->
           let value_code = expr_block env value in
           let v = fresh_var env name in
           put env ("let <" ^ v ^ "> =\n");
-          put env value_code;
+          put env (retain_wrap_code value.Emo_ir.ety value_code);
+          env.owned <- v :: env.owned;
           put env "\nin ";
-          emit_loop_body env ~tail rest ~leaf)
+          emit_loop_body env ~tail rest ~leaf ~exit)
   | Emo_ir.Set_field { self_; name; value } :: rest ->
       (* A field set rebinds `self` over the rest, exactly like a
          `var` rebinding: the rest rides the let's body. A `do` would
@@ -2515,18 +3130,19 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
       put env ("let <" ^ v ^ "> =\n");
       put env call;
       put env "\nin ";
-      emit_loop_body env ~tail rest ~leaf
+      emit_loop_body env ~tail rest ~leaf ~exit
   | s :: rest ->
       put env "do\n";
       stmt env s;
       put env "\n";
-      emit_loop_body env ~tail rest ~leaf
+      emit_loop_body env ~tail rest ~leaf ~exit
 
 (* One loop statement: a tail-recursive module function. The site calls
    it with the header's init and the current threaded bindings; every
    exit returns them (the header included), and the site rebinds them
    over the rest of the chain. *)
-and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
+and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
+    ?(exit : (unit -> unit) -> unit = fun f -> f ()) (loop : Emo_ir.stmt)
     (rest : Emo_ir.stmt list) : unit =
   let header, init, cond, post, body =
     match loop with
@@ -2580,6 +3196,8 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
   let arity = List.length var_names + 1 in
   let saved_map = env.local_map in
   let saved_loops = env.loops in
+  let saved_owned = env.owned in
+  let saved_renames = env.renames in
   let before = Buffer.length env.buf in
   let param_of = List.map (fun name -> (name, thread_var env name)) var_names in
   let done_param =
@@ -2587,6 +3205,36 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
     Printf.sprintf "_done%d" env.fresh
   in
   env.loops <- (lname, var_names, post) :: env.loops;
+  (* The loop frame owns what the site's threading hands in: a live
+     binding the enclosing frame holds a claim on rides the initial
+     call as a transfer, and the frame names that claim under the
+     parameter — a rebinding in the body releases the incoming value at
+     the thread leaf, a `return` inside the body releases it with the
+     rest, the thread tuple carries it on to the next turn and back out
+     with the exit tuple. A binding the site holds no claim on (a
+     counter, a cell key, the `for` header's fresh name) rides
+     untracked. What the body creates joins the list as always. *)
+  let site_var_by_name =
+    List.filter_map
+      (fun (name, p) ->
+        match List.assoc_opt name saved_map with
+        | Some v -> Some (name, v, p)
+        | None -> None)
+      param_of
+  in
+  let site_var_of = List.map (fun (_, site, p) -> (site, p)) site_var_by_name in
+  let inherited =
+    List.filter_map
+      (fun (site, p) -> if List.mem site saved_owned then Some p else None)
+      site_var_of
+  in
+  let owned_at_site (name : string) : bool =
+    match List.assoc_opt name param_of with
+    | Some p -> List.mem p inherited
+    | None -> false
+  in
+  env.owned <- inherited;
+  env.renames <- site_var_of @ saved_renames;
   let exit_value =
     match var_names with
     | [] -> "'ok'"
@@ -2599,27 +3247,46 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
     (Printf.sprintf "%s/%d =\n    fun (%s) ->\n" lname arity
        (String.concat ", " (List.map snd param_of @ [ done_param ])));
   put env (Printf.sprintf "\tcase %s of\n" done_param);
-  put env (Printf.sprintf "\t  <'true'> when 'true' -> %s\n" exit_value);
-  put env "\t  <'false'> when 'true' ->\n\t    case ";
+  (* the done arm and the finished arm answer the exit tuple — the
+     frame's own claims release first, the pool drains, the params'
+     claims ride the tuple out *)
+  put env
+    (Printf.sprintf "\t  <'true'> when 'true' -> %s%s\n" env.drain_txt
+       exit_value);
+  put env ("\t  <'false'> when 'true' ->\n\t    " ^ env.drain_txt ^ "case ");
   expr env cond;
   put env " of\n";
   put env "\t      <'true'> when 'true' ->\n\t";
   let emit_thread_case () =
     (* the fall-through leaf: this iteration's final bindings ride the
        recursive call; its bindings scope to this case, so the map
-       restores after *)
+       restores after. The body's claims release here — the iteration's
+       boundary — except the ones a rebound threading carries (a
+       shadowed `var` rebinds per iteration and its claim rides the
+       tuple to the next iteration). *)
     let saved_leaf = env.local_map in
-    put env "\t\tcase {";
-    put env
-      (String.concat ","
-         (List.map
-            (fun name ->
-              match List.assoc_opt name env.local_map with
-              | Some v -> v
-              | None -> failwith ("beam: unbound loop var " ^ name))
-            var_names));
-    put env "} of\n\t          <{";
+    let current =
+      List.map
+        (fun name ->
+          match List.assoc_opt name env.local_map with
+          | Some v -> v
+          | None -> failwith ("beam: unbound loop var " ^ name))
+        var_names
+    in
+    let carried = List.filter (fun v -> List.mem v env.owned) current in
     let rebound = List.map (fun name -> thread_var env name) var_names in
+    env.owned <- List.filter (fun v -> not (List.mem v carried)) env.owned;
+    List.iter
+      (fun v -> put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
+      env.owned;
+    (* the carried claims ride the tuple into the next iteration's
+       parameters — untracked from here, the loop frame's own list is
+       empty again (the rebound variables live inside this arm's
+       scope) *)
+    env.owned <- [];
+    put env ("\t\t" ^ env.drain_txt ^ "case {");
+    put env (String.concat "," current);
+    put env "} of\n\t          <{";
     put env (String.concat "," rebound);
     put env "}> when 'true' ->\n\t\t    ";
     (* the post reads the rebound header, not the parameter *)
@@ -2632,8 +3299,17 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
         let value_code = expr_block env value in
         let v = fresh_var env name in
         put env (Printf.sprintf "let <%s> =\n" v);
-        put env value_code;
+        put env (retain_wrap_code value.Emo_ir.ety value_code);
+        (* the post's value claims a ride to the next iteration: its
+           claim transfers with the jump, everything else the frame
+           held releases here — inside the let's body, after the value *)
         put env "\nin ";
+        List.iter
+          (fun w ->
+            if w <> v then
+              put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " w))
+          env.owned;
+        env.owned <- [];
         emit_loop_jump_args env lname (v :: rebound_written) "'false'"
     | Some _ -> failwith "beam: this `for` post clause"
     | None -> emit_loop_jump_args env lname rebound "'false'");
@@ -2642,15 +3318,28 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
   in
   emit_loop_body env ~tail:true body ~leaf:emit_thread_case;
   put env "\n";
-  put env (Printf.sprintf "\t      <'false'> when 'true' -> %s\n" exit_value);
+  (* the finished arm: the body's claims released at the leaf above;
+     whatever the frame still holds releases before the exit tuple *)
+  put env "\t      <'false'> when 'true' -> ";
+  List.iter
+    (fun v -> put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
+    env.owned;
+  put env (Printf.sprintf "%s\n" exit_value);
   put env "\t    end\n";
   put env "\tend";
+  env.owned <- [];
   let slice = Buffer.sub env.buf before (Buffer.length env.buf - before) in
   Buffer.truncate env.buf before;
   Buffer.add_string env.loops_buf slice;
   Buffer.add_string env.loops_buf "\n\n";
   env.local_map <- saved_map;
   env.loops <- saved_loops;
+  env.renames <- saved_renames;
+  (* the enclosing frame's claims view comes back before the site: the
+     initial call's transfers and the exit-tuple rebindings mutate the
+     enclosing frame's own list, not the loop frame's (which ended
+     empty above) *)
+  env.owned <- saved_owned;
   (* the site: the initial call, its exit value rebound over the rest *)
   let emit_initial_call () =
     put env (Printf.sprintf "apply %s/%d (" lname arity);
@@ -2659,13 +3348,20 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
     (match init with
     | Some (_, e) ->
         comma ();
-        expr env e
+        (* the header's value claims at the site — the claim rides the
+           call into the loop and comes back with the exit tuple *)
+        put env (retain_wrap_code e.Emo_ir.ety (expr_block env e))
     | None -> ());
     List.iter
       (fun name ->
         comma ();
         match List.assoc_opt name env.local_map with
-        | Some v -> put env v
+        | Some v ->
+            (* a threaded value the site holds a claim on transfers: the
+               claim rides the call *)
+            put env v;
+            if owned_at_site name then
+              env.owned <- List.filter (fun w -> w <> v) env.owned
         | None -> failwith ("beam: unbound loop var " ^ name))
       (match header with Some _ -> List.tl var_names | None -> var_names);
     comma ();
@@ -2675,7 +3371,7 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
     put env "do\n";
     emit_initial_call ();
     put env "\n";
-    if rest = [] then leaf () else emit_loop_body env ~tail rest ~leaf)
+    if rest = [] then leaf () else emit_loop_body env ~tail rest ~leaf ~exit)
   else (
     put env "case ";
     emit_initial_call ();
@@ -2684,7 +3380,39 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit) (loop : Emo_ir.stmt)
     let rebound = List.map (fun name -> thread_var env name) var_names in
     put env (String.concat "," rebound);
     put env "}> when 'true' ->\n";
-    if rest = [] then leaf () else emit_loop_body env ~tail rest ~leaf;
+    (* the exit tuple hands the transferred claims back: the rebound
+       bindings hold them now — the ones the site owned, which are the
+       ones that rode in; a claim a binding gained inside the loop rode
+       out the same way and stays with the value (the safe leak
+       direction). The additions scope to this arm — the rest chain
+       (and the enclosing leaf) releases them inside it, so the
+       enclosing frame's own view restores after. *)
+    List.iter2
+      (fun name r -> if owned_at_site name then env.owned <- r :: env.owned)
+      var_names rebound;
+    (* inside this arm each threaded name wears its rebound variable:
+       a rule holding the site's names (a threaded arm's pre-statement
+       claims) reaches the claim through this last hop — without it the
+       leaf took `args` coming back from a nested loop for a binding the
+       arm gained and released it (template_demo's parse_pipe_toks read
+       the dropped builder's rows) *)
+    let saved_site_renames = env.renames in
+    List.iter2
+      (fun name r ->
+        match
+          List.find_map
+            (fun (n, site, _) -> if n = name then Some site else None)
+            site_var_by_name
+        with
+        | Some site -> env.renames <- (site, r) :: env.renames
+        | None -> ())
+      var_names rebound;
+    if rest = [] then leaf () else emit_loop_body env ~tail rest ~leaf ~exit;
+    (* the additions' claims were released or carried by the leaf that
+       fired inside the arm; drop them from this frame's view without
+       resurrecting anything the leaf already settled *)
+    env.owned <- List.filter (fun v -> not (List.mem v rebound)) env.owned;
+    env.renames <- saved_site_renames;
     (* the pattern bindings scope to this arm *)
     env.local_map <- saved_site;
     put env "\nend")
@@ -3802,7 +4530,7 @@ let rt_source =
 
 'emo_atomic_bytes_wrap'/1 =
     fun (_bin) ->
-	let <_k> = call 'erlang':'make_ref'()
+	let <_k> = apply 'emo_rc_new'/0 ()
 	in do apply 'emo_cell_put'/2 (_k, _bin)
 	       {'emo_bytes', _k}
 
@@ -4053,13 +4781,14 @@ let rt_source =
 
 'emo_box_replace'/2 =
     fun (_k, _v) ->
-	do
-	    apply 'emo_cell_put'/2 (_k, _v)
-	    _v
+	%% the write barrier: the cell takes the new value's claim
+	%%   before the old drops, and the answer rides the caller's
+	%%   own claim (the arg's pooled birth, say)
+	apply 'emo_cell_swap'/2 (_k, _v)
 
 'emo_bytes_new'/1 =
     fun (_n) ->
-	let <_k> = call 'erlang':'make_ref'()
+	let <_k> = apply 'emo_rc_new'/0 ()
 	in do apply 'emo_cell_put'/2 (_k, call 'binary':'copy'(#{#<0>(8,1,'integer',['unsigned'|['big']])}#, _n))
 	   {'emo_bytes', _k}
 
@@ -4173,7 +4902,7 @@ let rt_source =
 
 'emo_str_to_bytes'/1 =
     fun (_s) ->
-	let <_k> = call 'erlang':'make_ref'()
+	let <_k> = apply 'emo_rc_new'/0 ()
 	in do apply 'emo_cell_put'/2 (_k, _s)
 	   {'emo_bytes', _k}
 
@@ -4494,7 +5223,7 @@ let rt_source =
 %%   alias) while a send re-rows a copy.
 'emo_list_new'/1 =
     fun (_arr) ->
-	let <_k> = call 'erlang':'make_ref'()
+	let <_k> = apply 'emo_rc_new'/0 ()
 	in let <_es> = apply 'emo_array_elems'/1 (_arr)
 	   in let <_n> = call 'erlang':'length'(_es)
 	      in do apply 'emo_list_fill'/3 (_es, _k, 0)
@@ -4510,10 +5239,11 @@ let rt_source =
     fun (_es, _k, _i) ->
 	case _es of
 	  <[_h | _t]> when 'true' ->
-	      do call 'ets':'insert'
-		   (apply 'emo_cells_table'/0 (), {{_k, 'i', _i}, _h})
-		 apply 'emo_list_fill'/3
-		   (_t, _k, call 'erlang':'+'(_i, 1))
+	      do apply 'emo_tag_retain'/1 (_h)
+		 do call 'ets':'insert'
+		      (apply 'emo_cells_table'/0 (), {{_k, 'i', _i}, _h})
+			apply 'emo_list_fill'/3
+			  (_t, _k, call 'erlang':'+'(_i, 1))
 	  <[]> when 'true' -> 'ok'
 	end
 
@@ -4561,11 +5291,12 @@ let rt_source =
 	  <{'emo_list', _k}> when 'true' ->
 	      let <_f> = apply 'emo_list_row'/2 (_k, 'f')
 	      in let <_i> = call 'erlang':'-'(_f, 1)
-		 in do call 'ets':'insert'
+		 in do apply 'emo_tag_retain'/1 (_v)
+		    do call 'ets':'insert'
 			 (apply 'emo_cells_table'/0 (), {{_k, 'i', _i}, _v})
-		    do apply 'emo_list_set_row'/3 (_k, 'f', _i)
-		       do apply 'emo_list_bump'/2 (_k, 1)
-			  _l
+		       do apply 'emo_list_set_row'/3 (_k, 'f', _i)
+			  do apply 'emo_list_bump'/2 (_k, 1)
+			     _l
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<112>(8,1,'integer',['unsigned'|['big']]),#<117>(8,1,'integer',['unsigned'|['big']]),#<115>(8,1,'integer',['unsigned'|['big']]),#<104>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<102>(8,1,'integer',['unsigned'|['big']]),#<114>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<110>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -4575,12 +5306,13 @@ let rt_source =
 	case _l of
 	  <{'emo_list', _k}> when 'true' ->
 	      let <_b> = apply 'emo_list_row'/2 (_k, 'b')
-	      in do call 'ets':'insert'
+	      in do apply 'emo_tag_retain'/1 (_v)
+		 do call 'ets':'insert'
 		      (apply 'emo_cells_table'/0 (), {{_k, 'i', _b}, _v})
-		 do apply 'emo_list_set_row'/3
-		      (_k, 'b', call 'erlang':'+'(_b, 1))
-		    do apply 'emo_list_bump'/2 (_k, 1)
-		       _l
+		   do apply 'emo_list_set_row'/3
+			(_k, 'b', call 'erlang':'+'(_b, 1))
+		      do apply 'emo_list_bump'/2 (_k, 1)
+			 _l
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<112>(8,1,'integer',['unsigned'|['big']]),#<117>(8,1,'integer',['unsigned'|['big']]),#<115>(8,1,'integer',['unsigned'|['big']]),#<104>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<98>(8,1,'integer',['unsigned'|['big']]),#<97>(8,1,'integer',['unsigned'|['big']]),#<99>(8,1,'integer',['unsigned'|['big']]),#<107>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -4657,7 +5389,7 @@ let rt_source =
 %% {{K, 'n'}, N}, so push is O(1) and get reads one row.
 'emo_builder_new'/0 =
     fun () ->
-	let <_k> = call 'erlang':'make_ref'()
+	let <_k> = apply 'emo_rc_new'/0 ()
 	in do call 'ets':'insert'
 	      (apply 'emo_cells_table'/0 (), {{_k, 'n'}, 0})
 	   {'emo_builder', _k}
@@ -4667,11 +5399,12 @@ let rt_source =
 	case _b of
 	  <{'emo_builder', _k}> when 'true' ->
 	      let <_n> = apply 'emo_builder_row'/2 (_k, 'n')
-	      in do call 'ets':'insert'
-		      (apply 'emo_cells_table'/0 (), {{_k, 'i', _n}, _v})
+	      in do apply 'emo_tag_retain'/1 (_v)
 		 do call 'ets':'insert'
-		      (apply 'emo_cells_table'/0 (), {{_k, 'n'}, call 'erlang':'+'(_n, 1)})
-		    _b
+		      (apply 'emo_cells_table'/0 (), {{_k, 'i', _n}, _v})
+		   do call 'ets':'insert'
+			(apply 'emo_cells_table'/0 (), {{_k, 'n'}, call 'erlang':'+'(_n, 1)})
+			  _b
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<112>(8,1,'integer',['unsigned'|['big']]),#<117>(8,1,'integer',['unsigned'|['big']]),#<115>(8,1,'integer',['unsigned'|['big']]),#<104>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -4759,7 +5492,7 @@ let rt_source =
 %%   re-rows a copy.
 'emo_map_new'/1 =
     fun (_pairs) ->
-	let <_k> = call 'erlang':'make_ref'()
+	let <_k> = apply 'emo_rc_new'/0 ()
 	in do call 'ets':'insert'
 	      (apply 'emo_cells_table'/0 (), {{_k, 'n'}, 0})
 	   do apply 'emo_map_new_walk'/2 (_pairs, _k)
@@ -4801,24 +5534,31 @@ let rt_source =
 	      let <_kn> = apply 'emo_map_key'/1 (_key)
 	      in case call 'ets':'lookup'
 			(apply 'emo_cells_table'/0 (), {_k, 'v', _kn}) of
-		   <[_row]> when 'true' ->
-		       do call 'ets':'insert'
-			    (apply 'emo_cells_table'/0 (),
-			     {{_k, 'v', _kn}, _v})
-			  _m
-		   <[]> when 'true' ->
-		       let <_n> = apply 'emo_map_count'/1 (_k)
-		       in do call 'ets':'insert'
-			      (apply 'emo_cells_table'/0 (),
-			       {{_k, 'o', _n}, _key})
+		   <[{{_kk, 'v', _kn2}, _old}]> when 'true' ->
+		       %% the write barrier: the row takes the new
+		       %%   value's claim before the old drops; the key
+		       %%   stays, the order row keeps holding it
+		       do apply 'emo_tag_retain'/1 (_v)
 			  do call 'ets':'insert'
 			       (apply 'emo_cells_table'/0 (),
 				{{_k, 'v', _kn}, _v})
+			     do apply 'emo_tag_release'/1 (_old)
+				_m
+		   <[]> when 'true' ->
+		       let <_n> = apply 'emo_map_count'/1 (_k)
+		       in do apply 'emo_tag_retain'/1 (_key)
+			  do apply 'emo_tag_retain'/1 (_v)
+			  do call 'ets':'insert'
+			       (apply 'emo_cells_table'/0 (),
+				{{_k, 'o', _n}, _key})
 			     do call 'ets':'insert'
 				  (apply 'emo_cells_table'/0 (),
-				   {{_k, 'n'}, call 'erlang':'+'(_n, 1)})
-				_m
-		 end
+				   {{_k, 'v', _kn}, _v})
+				do call 'ets':'insert'
+				     (apply 'emo_cells_table'/0 (),
+				      {{_k, 'n'}, call 'erlang':'+'(_n, 1)})
+				   _m
+			 end
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<115>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -4866,9 +5606,12 @@ let rt_source =
 	      let <_key> = apply 'emo_map_order_at'/2 (_k, _r)
 	      in case call 'erlang':'=:='
 		      (apply 'emo_map_key'/1 (_key), _kn) of
-		   <'true'> when 'true' ->
-		       apply 'emo_map_compact'/5
-			 (_k, call 'erlang':'+'(_r, 1), _w, _n, _kn)
+	   <'true'> when 'true' ->
+	       %% the removed entry's row: the key's claim released
+	       %%   here, the row overwritten by the shift below
+	       do apply 'emo_tag_release'/1 (_key)
+		  apply 'emo_map_compact'/5
+		    (_k, call 'erlang':'+'(_r, 1), _w, _n, _kn)
 		   <'false'> when 'true' ->
 		       do call 'ets':'insert'
 			    (apply 'emo_cells_table'/0 (),
@@ -4896,16 +5639,17 @@ let rt_source =
 	      in case call 'ets':'lookup'
 			(apply 'emo_cells_table'/0 (), {_k, 'v', _kn}) of
 		   <[]> when 'true' -> _m
-		   <[_row]> when 'true' ->
+		   <[{{_kk, 'v', _kn2}, _old}]> when 'true' ->
 		       let <_n> = apply 'emo_map_count'/1 (_k)
 		       in do call 'ets':'delete'
 			      (apply 'emo_cells_table'/0 (), {_k, 'v', _kn})
 			  do apply 'emo_map_compact'/5 (_k, 0, 0, _n, _kn)
-			     do call 'ets':'insert'
-				  (apply 'emo_cells_table'/0 (),
-				   {{_k, 'n'}, call 'erlang':'-'(_n, 1)})
-				_m
-		 end
+			     do apply 'emo_tag_release'/1 (_old)
+				do call 'ets':'insert'
+				     (apply 'emo_cells_table'/0 (),
+				      {{_k, 'n'}, call 'erlang':'-'(_n, 1)})
+				   _m
+			 end
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<114>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<109>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<118>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -6088,6 +6832,457 @@ let rt_source =
     fun (_k, _v) ->
 	do call 'ets':'insert'(apply 'emo_cells_table'/0 (), {_k, _v}) _k
 
+%% ---- The claim discipline (the c target's T49 model, ETS edition) ----
+%%
+%%   Every key the cells table holds carries a reference count in one
+%%   row keyed {_k, 'rc'} — the atom cannot collide with the array's
+%%   integer element indexes or the List's 'f'/'b'/'n' row tags. A key
+%%   is born holding one claim ('emo_rc_new'); every binding or store
+%%   that keeps a tagged value takes its own claim through
+%%   'emo_tag_retain', every drop releases through 'emo_tag_release',
+%%   and the release that reads zero walks the kind's rows deleting
+%%   them, releasing nested values on the way. Expression births pool
+%%   their claims in a process-dictionary list that every statement
+%%   boundary drains — the c target's autorelease pool, one PD list for
+%%   its ETS counters. Unbalanced counts fail loud ('emo_cell_gone' or
+%%   the update_counter badarg), never silent.
+
+'emo_rc_new'/0 =
+    fun () ->
+	let <_k> = call 'erlang':'make_ref'()
+	in do call 'ets':'insert'
+	      (apply 'emo_cells_table'/0 (), {{_k, 'rc'}, 1})
+	   _k
+
+'emo_rc_bump'/2 =
+    fun (_k, _d) ->
+	do call 'ets':'update_counter'
+	      (apply 'emo_cells_table'/0 (), {_k, 'rc'}, _d)
+	   'ok'
+
+'emo_rc_dec'/1 =
+    fun (_k) ->
+	call 'ets':'update_counter'
+	  (apply 'emo_cells_table'/0 (), {_k, 'rc'}, -1)
+
+'emo_tag_retain'/1 =
+    fun (_v) ->
+	case _v of
+	  <{'emo_array', _k}> when 'true' ->
+	      do apply 'emo_rc_bump'/2 (_k, 1) _v
+	  <{'emo_bytes', _k}> when 'true' ->
+	      do apply 'emo_rc_bump'/2 (_k, 1) _v
+	  <{'emo_list', _k}> when 'true' ->
+	      do apply 'emo_rc_bump'/2 (_k, 1) _v
+	  <{'emo_builder', _k}> when 'true' ->
+	      do apply 'emo_rc_bump'/2 (_k, 1) _v
+	  <{'emo_map', _k}> when 'true' ->
+	      do apply 'emo_rc_bump'/2 (_k, 1) _v
+	  <_r> when call 'erlang':'is_reference'(_r) ->
+	      do apply 'emo_rc_bump'/2 (_r, 1) _v
+	  <_> when 'true' -> _v
+	end
+
+'emo_tag_release'/1 =
+    fun (_v) ->
+	case _v of
+	  <{'emo_array', _k}> when 'true' ->
+		 case apply 'emo_rc_dec'/1 (_k) of
+		   <0> when 'true' -> apply 'emo_cell_drop_array'/1 (_k)
+		   <_> when 'true' -> 'ok'
+		 end
+	  <{'emo_bytes', _k}> when 'true' ->
+	      case apply 'emo_rc_dec'/1 (_k) of
+		<0> when 'true' -> apply 'emo_cell_drop_bytes'/1 (_k)
+		<_> when 'true' -> 'ok'
+	      end
+	  <{'emo_list', _k}> when 'true' ->
+	      case apply 'emo_rc_dec'/1 (_k) of
+		<0> when 'true' -> apply 'emo_cell_drop_list'/1 (_k)
+		<_> when 'true' -> 'ok'
+	      end
+	  <{'emo_builder', _k}> when 'true' ->
+	      case apply 'emo_rc_dec'/1 (_k) of
+		<0> when 'true' -> apply 'emo_cell_drop_builder'/1 (_k)
+		<_> when 'true' -> 'ok'
+	      end
+	  <{'emo_map', _k}> when 'true' ->
+	      case apply 'emo_rc_dec'/1 (_k) of
+		<0> when 'true' -> apply 'emo_cell_drop_map'/1 (_k)
+		<_> when 'true' -> 'ok'
+	      end
+	  <_r> when call 'erlang':'is_reference'(_r) ->
+	      case apply 'emo_rc_dec'/1 (_r) of
+		<0> when 'true' -> apply 'emo_cell_drop_box'/1 (_r)
+		<_> when 'true' -> 'ok'
+	      end
+	  <_> when 'true' -> 'ok'
+	end
+
+%% The answer boundary: a def's answer travels as a VM term, and a
+%%   plain tuple or instance is a term no runtime counts — so the
+%%   answer's retain and the pool's release both walk the term
+%%   structurally, claiming (then giving back) every tag riding
+%%   inside. Tags themselves claim as tags; scalars pass through. The
+%%   pair is balanced, so every inner value stays alive between the
+%%   callee's frame and the caller's binding, and the inner claims
+%%   that a construction pinned stay pinned (the documented leak
+%%   class).
+
+'emo_answer_retain'/1 =
+    fun (_v) ->
+	case _v of
+	  <{'emo_array', _k}> when 'true' ->
+	      do apply 'emo_rc_bump'/2 (_k, 1) _v
+	  <{'emo_bytes', _k}> when 'true' ->
+	      do apply 'emo_rc_bump'/2 (_k, 1) _v
+	  <{'emo_list', _k}> when 'true' ->
+	      do apply 'emo_rc_bump'/2 (_k, 1) _v
+	  <{'emo_builder', _k}> when 'true' ->
+	      do apply 'emo_rc_bump'/2 (_k, 1) _v
+	  <{'emo_map', _k}> when 'true' ->
+	      do apply 'emo_rc_bump'/2 (_k, 1) _v
+	  <_r> when call 'erlang':'is_reference'(_r) ->
+	      case call 'ets':'member'(apply 'emo_cells_table'/0 (), {_r, 'rc'}) of
+		<'true'> when 'true' ->
+		    do apply 'emo_rc_bump'/2 (_r, 1)
+		       _v
+		<'false'> when 'true' ->
+		    %% a bare ref with no rc row claims nothing: the
+		    %% atomics' cells ride bare refs no counting owns
+		    _v
+	      end
+	  <_t> when call 'erlang':'is_tuple'(_t) ->
+	      do apply 'emo_answer_retain_walk'/2
+		   (_t, call 'erlang':'tuple_size'(_t))
+		 _v
+	  <_other> when 'true' -> _v
+	end
+
+
+'emo_answer_retain_walk'/2 =
+    fun (_t, _i) ->
+	case _i of
+	  <0> when 'true' -> _t
+	  <_n> when 'true' ->
+	      do apply 'emo_answer_retain'/1 (call 'erlang':'element'(_n, _t))
+		 apply 'emo_answer_retain_walk'/2
+		   (_t, call 'erlang':'-'(_n, 1))
+	end
+
+'emo_struct_release'/1 =
+    fun (_v) ->
+	case _v of
+	  <{'emo_array', _k}> when 'true' ->
+	      case apply 'emo_rc_dec'/1 (_k) of
+		<0> when 'true' -> apply 'emo_cell_drop_array'/1 (_k)
+		<_> when 'true' -> 'ok'
+	      end
+	  <{'emo_bytes', _k}> when 'true' ->
+	      case apply 'emo_rc_dec'/1 (_k) of
+		<0> when 'true' -> apply 'emo_cell_drop_bytes'/1 (_k)
+		<_> when 'true' -> 'ok'
+	      end
+	  <{'emo_list', _k}> when 'true' ->
+	      case apply 'emo_rc_dec'/1 (_k) of
+		<0> when 'true' -> apply 'emo_cell_drop_list'/1 (_k)
+		<_> when 'true' -> 'ok'
+	      end
+	  <{'emo_builder', _k}> when 'true' ->
+	      case apply 'emo_rc_dec'/1 (_k) of
+		<0> when 'true' -> apply 'emo_cell_drop_builder'/1 (_k)
+		<_> when 'true' -> 'ok'
+	      end
+	  <{'emo_map', _k}> when 'true' ->
+	      case apply 'emo_rc_dec'/1 (_k) of
+		<0> when 'true' -> apply 'emo_cell_drop_map'/1 (_k)
+		<_> when 'true' -> 'ok'
+	      end
+	  <_r> when call 'erlang':'is_reference'(_r) ->
+	      case apply 'emo_rc_dec'/1 (_r) of
+		<0> when 'true' -> apply 'emo_cell_drop_box'/1 (_r)
+		<_> when 'true' -> 'ok'
+	      end
+	  <_t> when call 'erlang':'is_tuple'(_t) ->
+	      case call 'erlang':'element'(1, _t) of
+		<_e> when call 'erlang':'is_atom'(_e) -> 'ok'
+		<_o> when 'true' ->
+		    apply 'emo_struct_release_walk'/2
+		      (_t, call 'erlang':'tuple_size'(_t))
+	      end
+	  <_other> when 'true' -> 'ok'
+	end
+
+'emo_struct_release_walk'/2 =
+    fun (_t, _i) ->
+	case _i of
+	  <0> when 'true' -> 'ok'
+	  <_n> when 'true' ->
+	      do apply 'emo_tag_release'/1 (call 'erlang':'element'(_n, _t))
+		 apply 'emo_struct_release_walk'/2
+		   (_t, call 'erlang':'-'(_n, 1))
+	end
+
+%% The kind walks: delete the rc row first (a nested release of this
+%%   same key inside the walk then re-rc's nothing), release every
+%%   value, delete every row. A Box's payload lives under the bare ref;
+%%   the Map's keys ride the order rows and its values the value rows
+%%   (the normalized key inside a value row's key is the same term,
+%%   never a second claim). The array and the builder walk by index from
+%%   their length row — a lookup and a delete per slot, no table scan —
+%%   so dropping a short array costs nothing per row the table holds
+%%   for everyone else (a `match_object` sweep is quadratic on a table
+%%   that stays large); a length row gone missing (a birth interrupted
+%%   mid-walk) falls back to the sweep.
+
+'emo_cell_drop_rows'/1 =
+    fun (_rows) ->
+	case _rows of
+	  <[{_row, _v} | _rest]> when 'true' ->
+	      do apply 'emo_tag_release'/1 (_v)
+		 do call 'ets':'delete'(apply 'emo_cells_table'/0 (), _row)
+		    apply 'emo_cell_drop_rows'/1 (_rest)
+	  <[]> when 'true' -> 'ok'
+	end
+
+%% release and delete the slots [_i .. 0] of a key, each row keyed
+%%   {_k, _i}
+
+'emo_cell_drop_slots'/3 =
+    fun (_t, _k, _i) ->
+	case call 'erlang':'>='(_i, 0) of
+	  <'true'> when 'true' ->
+	      let <_v> = call 'ets':'lookup_element'(_t, {_k, _i}, 2)
+	      in do apply 'emo_tag_release'/1 (_v)
+		 do call 'ets':'delete'(_t, {_k, _i})
+		    apply 'emo_cell_drop_slots'/3
+		      (_t, _k, call 'erlang':'-'(_i, 1))
+	  <'false'> when 'true' -> 'ok'
+	end
+
+%% the same for the rows keyed {_k, 'i', _i}
+
+'emo_cell_drop_items'/3 =
+    fun (_t, _k, _i) ->
+	case call 'erlang':'>='(_i, 0) of
+	  <'true'> when 'true' ->
+	      let <_v> = call 'ets':'lookup_element'(_t, {_k, 'i', _i}, 2)
+	      in do apply 'emo_tag_release'/1 (_v)
+		 do call 'ets':'delete'(_t, {_k, 'i', _i})
+		    apply 'emo_cell_drop_items'/3
+		      (_t, _k, call 'erlang':'-'(_i, 1))
+	  <'false'> when 'true' -> 'ok'
+	end
+
+'emo_cell_drop_array'/1 =
+    fun (_k) ->
+	let <_tab> = apply 'emo_cells_table'/0 ()
+	in do call 'ets':'delete'(_tab, {_k, 'rc'})
+	   case catch call 'ets':'lookup_element'(_tab, {_k, 'n'}, 2) of
+	     <{'EXIT', _e}> when 'true' ->
+		 apply 'emo_cell_drop_rows'/1
+		   (call 'ets':'match_object'(_tab, {{_k, '$1'}, '$2'}))
+	     <_len> when 'true' ->
+		 do apply 'emo_cell_drop_slots'/3
+		    (_tab, _k, call 'erlang':'-'(_len, 1))
+		    call 'ets':'delete'(_tab, {_k, 'n'})
+	   end
+
+'emo_cell_drop_bytes'/1 =
+    fun (_k) ->
+	do call 'ets':'delete'(apply 'emo_cells_table'/0 (), {_k, 'rc'})
+	   call 'ets':'delete'(apply 'emo_cells_table'/0 (), _k)
+
+'emo_cell_drop_list'/1 =
+    fun (_k) ->
+	do call 'ets':'delete'(apply 'emo_cells_table'/0 (), {_k, 'rc'})
+	   do apply 'emo_cell_drop_rows'/1
+		(call 'ets':'match_object'
+		   (apply 'emo_cells_table'/0 (), {{_k, 'i', '$1'}, '$2'}))
+	      do call 'ets':'delete'(apply 'emo_cells_table'/0 (), {_k, 'f'})
+		 do call 'ets':'delete'(apply 'emo_cells_table'/0 (), {_k, 'b'})
+		    call 'ets':'delete'(apply 'emo_cells_table'/0 (), {_k, 'n'})
+
+'emo_cell_drop_builder'/1 =
+    fun (_k) ->
+	let <_tab> = apply 'emo_cells_table'/0 ()
+	in do call 'ets':'delete'(_tab, {_k, 'rc'})
+	   case catch call 'ets':'lookup_element'(_tab, {_k, 'n'}, 2) of
+	     <{'EXIT', _e}> when 'true' ->
+		 apply 'emo_cell_drop_rows'/1
+		   (call 'ets':'match_object'(_tab, {{_k, 'i', '$1'}, '$2'}))
+	     <_len> when 'true' ->
+		 do apply 'emo_cell_drop_items'/3
+		    (_tab, _k, call 'erlang':'-'(_len, 1))
+		    call 'ets':'delete'(_tab, {_k, 'n'})
+	   end
+
+'emo_cell_drop_map'/1 =
+    fun (_k) ->
+	do call 'ets':'delete'(apply 'emo_cells_table'/0 (), {_k, 'rc'})
+	   do apply 'emo_cell_drop_rows'/1
+		(call 'ets':'match_object'
+		   (apply 'emo_cells_table'/0 (), {{_k, 'o', '$1'}, '$2'}))
+	      do apply 'emo_cell_drop_rows'/1
+		   (call 'ets':'match_object'
+		      (apply 'emo_cells_table'/0 (), {{_k, 'v', '$1'}, '$2'}))
+		 call 'ets':'delete'(apply 'emo_cells_table'/0 (), {_k, 'n'})
+
+'emo_cell_drop_box'/1 =
+    fun (_k) ->
+	case call 'ets':'lookup'(apply 'emo_cells_table'/0 (), _k) of
+	  <[{_rk, _v}]> when 'true' ->
+	      do call 'ets':'delete'(apply 'emo_cells_table'/0 (), {_k, 'rc'})
+		 do call 'ets':'delete'(apply 'emo_cells_table'/0 (), _k)
+		    apply 'emo_tag_release'/1 (_v)
+	  <[]> when 'true' -> 'ok'
+	end
+
+%% The statement pool: births record their claim here, every statement
+%%   boundary erases and releases the list. One PD key, one list, per
+%%   process — a spawned child starts empty.
+
+'emo_pool_add'/1 =
+    fun (_v) ->
+	case call 'erlang':'get'('emo_pool') of
+	  <'undefined'> when 'true' ->
+	      do call 'erlang':'put'('emo_pool', [_v]) _v
+	  <_l> when 'true' ->
+	      do call 'erlang':'put'('emo_pool', [_v | _l]) _v
+	end
+
+'emo_drain'/0 =
+    fun () ->
+	case call 'erlang':'erase'('emo_pool') of
+	  <'undefined'> when 'true' -> 'ok'
+	  <_l> when 'true' -> apply 'emo_drain_walk'/1 (_l)
+	end
+
+%% The def frames scope the pool: a def enters by saving the caller's
+%%   pooled births (the atom when the caller holds none — the frame
+%%   list still owes the caller its slot) and starting an empty frame
+%%   list, and exits by handing the caller's list back. A frame exit
+%%   that drained the whole process pool would release the caller's
+%%   in-flight argument births (the xml_demo children array died
+%%   exactly there, inside the inner xml.element's exit), so the frames
+%%   nest instead. The exit protocol drains the frame's own births
+%%   before the restore, so the restore reads nothing from the pool
+%%   key — an earlier restore that branched on it skipped the caller's
+%%   hand-back on every drained exit, and the births a caller pooled
+%%   ahead of a call (`f([1, 2])`) stayed on the frame stack for good.
+%%   A raise restores the caller's list without draining — the def's
+%%   own pooled births ride the dead frame, the documented leak
+%%   direction.
+
+'emo_pool_enter'/0 =
+    fun () ->
+	let <_l> = call 'erlang':'erase'('emo_pool')
+	in case call 'erlang':'get'('emo_pool_frames') of
+	     <'undefined'> when 'true' ->
+		 do call 'erlang':'put'('emo_pool_frames', [_l])
+		    do call 'erlang':'put'('emo_pool', []) 'ok'
+	     <_st> when 'true' ->
+		 do call 'erlang':'put'('emo_pool_frames', [_l | _st])
+		    do call 'erlang':'put'('emo_pool', []) 'ok'
+	   end
+
+'emo_pool_restore'/0 =
+    fun () ->
+	do call 'erlang':'erase'('emo_pool')
+	   case call 'erlang':'erase'('emo_pool_frames') of
+	     <[_l | _rest]> when 'true' ->
+		 do call 'erlang':'put'('emo_pool_frames', _rest)
+		    do call 'erlang':'put'('emo_pool', _l) 'ok'
+	     <[]> when 'true' -> 'ok'
+	     <'undefined'> when 'true' -> 'ok'
+	   end
+
+%%   the pool's entries are birth tags: the plain tag release pairs
+%%   the birth claim exactly. The answer boundary's structural retain
+%%   (the +1s an answer walk hands the caller) releases nowhere — the
+%%   safe leak direction; the pins of the terms that carry those tags
+%%   keep them alive instead.
+
+'emo_drain_walk'/1 =
+    fun (_l) ->
+	case _l of
+	  <[_v | _rest]> when 'true' ->
+	      do apply 'emo_tag_release'/1 (_v)
+		 apply 'emo_drain_walk'/1 (_rest)
+	  <[]> when 'true' -> 'ok'
+	end
+
+%% The write barrier in one call: the cell takes the new value's claim
+%%   before the old one drops, the Box's replace and a captured var's
+%%   rebinding both land here.
+
+'emo_cell_swap'/2 =
+    fun (_k, _v) ->
+	case call 'ets':'lookup'(apply 'emo_cells_table'/0 (), _k) of
+	  <[{_rk, _old}]> when 'true' ->
+	      do apply 'emo_tag_retain'/1 (_v)
+		 do call 'ets':'insert'(apply 'emo_cells_table'/0 (), {_k, _v})
+		    do apply 'emo_tag_release'/1 (_old)
+		       _v
+	  <[]> when 'true' -> call 'erlang':'error'({'emo_cell_gone', _k})
+	end
+
+'emo_box_new'/1 =
+    fun (_v) ->
+	let <_k> = apply 'emo_rc_new'/0 ()
+	in do apply 'emo_tag_retain'/1 (_v)
+	   do apply 'emo_cell_put'/2 (_k, _v)
+	      _k
+
+%% The receiver's half of the message protocol: the pack minted one
+%%   claim per fresh key for the message, the unpacked values already
+%%   took their own, and this walk gives the message's back — the
+%%   array envelope's key released here, everything nested walked the
+%%   way pack walked it. Scalars and raw buffers hold nothing.
+
+'emo_msg_release_packed'/1 =
+    fun (_p) ->
+	case _p of
+	  <{'emo_array_val', {'emo_array', _k}}> when 'true' ->
+		 case apply 'emo_rc_dec'/1 (_k) of
+		   <0> when 'true' -> apply 'emo_cell_drop_array'/1 (_k)
+		   <_> when 'true' -> 'ok'
+		 end
+	  <{'emo_box_val', _inner}> when 'true' ->
+	      apply 'emo_msg_release_packed'/1 (_inner)
+	  <{'emo_list_val', _es}> when 'true' ->
+	      apply 'emo_msg_release_list'/1 (_es)
+	  <{'emo_builder_val', _es}> when 'true' ->
+	      apply 'emo_msg_release_list'/1 (_es)
+	  <{'emo_map_val', _os, _vs}> when 'true' ->
+	      do apply 'emo_msg_release_list'/1 (_os)
+		 apply 'emo_msg_release_list'/1 (_vs)
+	  <_t> when call 'erlang':'is_tuple'(_t) ->
+	      apply 'emo_msg_release_tuple'/2
+		(_t, call 'erlang':'tuple_size'(_t))
+	  <_> when 'true' -> 'ok'
+	end
+
+'emo_msg_release_list'/1 =
+    fun (_xs) ->
+	case _xs of
+	  <[_h | _t]> when 'true' ->
+	      do apply 'emo_msg_release_packed'/1 (_h)
+		 apply 'emo_msg_release_list'/1 (_t)
+	  <[]> when 'true' -> 'ok'
+	end
+
+'emo_msg_release_tuple'/2 =
+    fun (_t, _i) ->
+	case _i of
+	  <0> when 'true' -> 'ok'
+	  <_n> when 'true' ->
+	      do apply 'emo_msg_release_packed'/1
+		   (call 'erlang':'element'(_n, _t))
+		 apply 'emo_msg_release_tuple'/2
+		   (_t, call 'erlang':'-'(_n, 1))
+	end
+
 %% ---- The array ----
 %%
 %%   The array is the {'emo_array', Key} tag over per-element rows in
@@ -6105,23 +7300,24 @@ let rt_source =
 
 'emo_array_lit'/1 =
     fun (_elems) ->
-	let <_k> = call 'erlang':'make_ref'()
+	let <_k> = apply 'emo_rc_new'/0 ()
 	in do apply 'emo_array_lit_walk'/3
-		 (_elems, _k, 0)
-	   let <_len> = call 'erlang':'length'(_elems)
-	   in do call 'ets':'insert'
-		   (apply 'emo_cells_table'/0 (),
-		    {{_k, 'n'}, _len})
-	      {'emo_array', _k}
+			 (_elems, _k, 0)
+		   let <_len> = call 'erlang':'length'(_elems)
+		   in do call 'ets':'insert'
+			   (apply 'emo_cells_table'/0 (),
+			    {{_k, 'n'}, _len})
+		      {'emo_array', _k}
 
 'emo_array_lit_walk'/3 =
     fun (_elems, _k, _i) ->
 	case _elems of
 	  <[_e | _rest]> when 'true' ->
-	      do call 'ets':'insert'
-		   (apply 'emo_cells_table'/0 (), {{_k, _i}, _e})
-		 apply 'emo_array_lit_walk'/3
-		   (_rest, _k, call 'erlang':'+'(_i, 1))
+	      do apply 'emo_tag_retain'/1 (_e)
+		 do call 'ets':'insert'
+		      (apply 'emo_cells_table'/0 (), {{_k, _i}, _e})
+			apply 'emo_array_lit_walk'/3
+			  (_rest, _k, call 'erlang':'+'(_i, 1))
 	  <[]> when 'true' -> 'ok'
 	end
 
@@ -6149,9 +7345,22 @@ let rt_source =
     fun (_a, _i, _v) ->
 	case _a of
 	  <{'emo_array', _k}> when 'true' ->
-	      do call 'ets':'insert'
-		   (apply 'emo_cells_table'/0 (), {{_k, _i}, _v})
-		 _a
+	      %% the write barrier: the row takes the new value's claim
+	      %%   before the old one drops
+	      case call 'ets':'lookup'
+		     (apply 'emo_cells_table'/0 (), {_k, _i}) of
+		<[{_rk, _old}]> when 'true' ->
+		    do apply 'emo_tag_retain'/1 (_v)
+		       do call 'ets':'insert'
+			    (apply 'emo_cells_table'/0 (), {{_k, _i}, _v})
+			  do apply 'emo_tag_release'/1 (_old)
+			     _a
+		<[]> when 'true' ->
+		    do apply 'emo_tag_retain'/1 (_v)
+		       do call 'ets':'insert'
+			    (apply 'emo_cells_table'/0 (), {{_k, _i}, _v})
+			   _a
+	      end
 	  <_other> when 'true' ->
 	      call 'erlang':'error'({'emo_no_array', _other})
 	end
@@ -6167,9 +7376,10 @@ let rt_source =
 	      let <_len> =
 		      call 'ets':'lookup_element'
 			(apply 'emo_cells_table'/0 (), {_k, 'n'}, 2)
-	      in let <_k2> = call 'erlang':'make_ref'()
+	      in let <_k2> = apply 'emo_rc_new'/0 ()
 		 in do apply 'emo_array_copy_walk'/4
 			  (_k, _k2, 0, _len)
+		 do apply 'emo_tag_retain'/1 (_x)
 		 do call 'ets':'insert'
 			  (apply 'emo_cells_table'/0 (), {{_k2, _len}, _x})
 		 do call 'ets':'insert'
@@ -6185,13 +7395,13 @@ let rt_source =
 	case call 'erlang':'>='(_i, _len) of
 	  <'true'> when 'true' -> 'ok'
 	  <'false'> when 'true' ->
-	      do call 'ets':'insert'
-		   (apply 'emo_cells_table'/0 (),
-		    {{_k2, _i},
-		     call 'ets':'lookup_element'
-		       (apply 'emo_cells_table'/0 (), {_k, _i}, 2)})
-		 apply 'emo_array_copy_walk'/4
-		   (_k, _k2, call 'erlang':'+'(_i, 1), _len)
+	      let <_e> = call 'ets':'lookup_element'
+			   (apply 'emo_cells_table'/0 (), {_k, _i}, 2)
+		 in do apply 'emo_tag_retain'/1 (_e)
+		    do call 'ets':'insert'
+			 (apply 'emo_cells_table'/0 (), {{_k2, _i}, _e})
+			   apply 'emo_array_copy_walk'/4
+			     (_k, _k2, call 'erlang':'+'(_i, 1), _len)
 	end
 
 %% the sort's comparator, the ≤ shape the stable merge asks for: the
@@ -6287,7 +7497,7 @@ let rt_source =
 		  call 'ets':'lookup_element'
 		    (apply 'emo_cells_table'/0 (), {_k, 'n'}, 2),
 		  0,
-		  call 'erlang':'make_ref'())}
+		  apply 'emo_rc_new'/0 ())}
 	  <{'emo_list', _k}> when 'true' ->
 	      {'emo_list_val',
 	       apply 'emo_msg_pack_list'/1 (apply 'emo_list_elems'/1 (_m))}
@@ -6388,22 +7598,23 @@ let rt_source =
     fun (_v) ->
 	case _v of
 	  <{'emo_bytes_val', _bin}> when 'true' ->
-	      let <_k> = call 'erlang':'make_ref'()
+	      let <_k> = apply 'emo_rc_new'/0 ()
 	      in do apply 'emo_cell_put'/2 (_k, _bin)
 		 {'emo_bytes', _k}
 	  <{'emo_array_val', _t}> when 'true' ->
 	      %% the pack's array answer is a tag over rows the shared
-	      %%   table already holds — the tag rides as-is
+	      %%   table already holds — the tag rides as-is; the pack's
+	      %%   own claim on the key is the message's, released by
+	      %%   emo_msg_release_packed after this value's holder
+	      %%   claims its own
 	      let <_k> = call 'erlang':'element'(2, _t)
 	      in {'emo_array', _k}
 	  <{'emo_array', _k}> when 'true' ->
 	      _v
 	  <{'emo_box_val', _v}> when 'true' ->
-	      let <_k> = call 'erlang':'make_ref'()
-	      in do apply 'emo_cell_put'/2 (_k, apply 'emo_msg_unpack'/1 (_v))
-		 _k
+	      apply 'emo_box_new'/1 (apply 'emo_msg_unpack'/1 (_v))
 	  <{'emo_list_val', _es}> when 'true' ->
-	      let <_k> = call 'erlang':'make_ref'()
+	      let <_k> = apply 'emo_rc_new'/0 ()
 	      in let <_vs> = apply 'emo_msg_unpack_list'/1 (_es)
 		 in let <_n> = call 'erlang':'length'(_vs)
 		    in do apply 'emo_list_fill'/3 (_vs, _k, 0)
@@ -6415,7 +7626,7 @@ let rt_source =
 				  (apply 'emo_cells_table'/0 (), {{_k, 'n'}, _n})
 				{'emo_list', _k}
 	  <{'emo_builder_val', _es}> when 'true' ->
-	      let <_k> = call 'erlang':'make_ref'()
+	      let <_k> = apply 'emo_rc_new'/0 ()
 	      in let <_vs> = apply 'emo_msg_unpack_list'/1 (_es)
 		 in let <_n> = call 'erlang':'length'(_vs)
 		    in do apply 'emo_list_fill'/3 (_vs, _k, 0)
@@ -6423,7 +7634,7 @@ let rt_source =
 			    (apply 'emo_cells_table'/0 (), {{_k, 'n'}, _n})
 			  {'emo_builder', _k}
 	  <{'emo_map_val', _order, _vals}> when 'true' ->
-	      let <_k> = call 'erlang':'make_ref'()
+	      let <_k> = apply 'emo_rc_new'/0 ()
 	      in do call 'ets':'insert'
 		      (apply 'emo_cells_table'/0 (), {{_k, 'n'}, 0})
 		 do apply 'emo_msg_unpack_map'/3 (_order, _vals, _k)
@@ -6627,6 +7838,10 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
           program.Emo_ir.pfuncs;
       cells = [];
       captured = [];
+      owned = [];
+      renames = [];
+      drain_txt = "do apply 'emo_drain'/0 () ";
+      pool_free = false;
     }
   in
   let class_fields_assoc =
@@ -6680,40 +7895,65 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
   put env rt_source;
   put env (inst_str_source program);
   put env op_refusal_source;
-  (* a def emitter shared by program functions and class methods *)
-  let emit_def ~(cc : string option) ~(params : (string * string) list)
-      ~(fname : string) ~(body : Emo_ir.stmt list) : unit =
+  (* a def emitter shared by program functions and class methods. The
+     parameters claim at entry (the frame's own claims, released at the
+     wrapper's exits — the callers pass borrows), the body's bindings
+     claim through emit_let_head, and everything lands in env.owned for
+     the exit protocol. *)
+  let emit_def ~(cc : string option)
+      ~(params : (string * string * Emo_check.t) list) ~(fname : string)
+      ~(body : Emo_ir.stmt list) : unit =
     let name = Emo_ir.sanitize_ident fname in
     put env (Printf.sprintf "'%s'/%d =\n" name (List.length params));
     put env "    fun (";
-    put env (String.concat ", " (List.map snd params));
+    put env (String.concat ", " (List.map (fun (_, c, _) -> c) params));
     put env ") ->\n";
-    env.local_map <- params;
+    enter_pool_scope env body;
+    put env "\n";
+    env.owned <- [];
+    let claimed =
+      List.map
+        (fun (pname, core, ty) ->
+          if counted_type ty then (
+            let r = fresh_var env pname in
+            put env
+              (Printf.sprintf "let <%s> = apply 'emo_tag_retain'/1 (%s) in\n" r
+                 core);
+            env.owned <- r :: env.owned;
+            (pname, r))
+          else (pname, core))
+        params
+    in
+    env.local_map <- claimed;
     env.captured <- captured_names body;
     env.fname <- fname;
     env.current_class <- cc;
     let before = Buffer.length buf in
-    stmts env body;
+    stmts env body ~exit:(fun inner -> frame_exit env inner);
     let body_text = Buffer.sub buf before (Buffer.length buf - before) in
     Buffer.truncate buf before;
-    let inner = body_wrapper body_text in
+    let inner = body_wrapper ~pool:(not env.pool_free) body_text in
     (* A const thunk memoizes in persistent_term: the initializer runs
        once per node, and every later read returns the same value — the
        identity an allocating initializer hands out survives, as in the
        interpreter. 'undefined' is the sentinel: no Emo value is ever
        the bare undefined atom (bools are 'true'/'false', instances are
        tagged tuples). The key carries the module name, so two programs
-       on one node keep separate slots. *)
+       on one node keep separate slots. The slot owns its claim for the
+       program's life; every reader — the cached arm included — takes
+       one of its own. *)
     let memo name text =
       let key = Printf.sprintf "{%s, %s}" (atom module_name) (atom name) in
       Printf.sprintf
         "case call 'persistent_term':'get'(%s, 'undefined') of\n\
         \  <'undefined'> when 'true' ->\n\
         \      let <_emo_const_v> = %s\n\
-        \      in case call 'persistent_term':'put'(%s, _emo_const_v) of\n\
+        \      in do apply 'emo_answer_retain'/1 (_emo_const_v)\n\
+        \         case call 'persistent_term':'put'(%s, _emo_const_v) of\n\
         \           <_emo_ignored> when 'true' -> _emo_const_v\n\
         \         end\n\
-        \  <_emo_cached> when 'true' -> _emo_cached\n\
+        \  <_emo_cached> when 'true' ->\n\
+        \      apply 'emo_answer_retain'/1 (_emo_cached)\n\
          end"
         key text key
     in
@@ -6725,6 +7965,9 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
     put env inner;
     put env "\n\n";
     env.local_map <- [];
+    env.owned <- [];
+    env.pool_free <- false;
+    env.drain_txt <- "do apply 'emo_drain'/0 () ";
     env.current_class <- None
   in
   List.iter
@@ -6738,7 +7981,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       in
       let factory_params =
         List.mapi
-          (fun i (pname, _) -> (pname, Printf.sprintf "_p%d" i))
+          (fun i (pname, ty) -> (pname, Printf.sprintf "_p%d" i, ty))
           init_params
       in
       let undefineds =
@@ -6752,9 +7995,29 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       let name = Emo_ir.sanitize_ident (c.Emo_ir.cname ^ "__new") in
       put env (Printf.sprintf "'%s'/%d =\n" name (List.length factory_params));
       put env "    fun (";
-      put env (String.concat ", " (List.map snd factory_params));
+      put env
+        (String.concat ", " (List.map (fun (_, c, _) -> c) factory_params));
       put env ") ->\n";
-      env.local_map <- factory_params;
+      enter_pool_scope env
+        (match c.Emo_ir.cinit with
+        | Some init -> init.Emo_ir.fbody
+        | None -> []);
+      put env "\n";
+      env.owned <- [];
+      let claimed =
+        List.map
+          (fun (pname, core, ty) ->
+            if counted_type ty then (
+              let r = fresh_var env pname in
+              put env
+                (Printf.sprintf "let <%s> = apply 'emo_tag_retain'/1 (%s) in\n"
+                   r core);
+              env.owned <- r :: env.owned;
+              (pname, r))
+            else (pname, core))
+          factory_params
+      in
+      env.local_map <- claimed;
       env.captured <-
         (match c.Emo_ir.cinit with
         | Some init -> captured_names init.Emo_ir.fbody
@@ -6774,6 +8037,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
              statement produced: a trailing method call must not become
              the constructor's result. *)
           stmts env
+            ~exit:(fun inner -> frame_exit env inner)
             (init.Emo_ir.fbody
             @ [
                 Emo_ir.Effect
@@ -6785,16 +8049,19 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       | None -> put env self_v);
       let body_text = Buffer.sub buf before (Buffer.length buf - before) in
       Buffer.truncate buf before;
-      put env (body_wrapper body_text);
+      put env (body_wrapper ~pool:(not env.pool_free) body_text);
       put env "\n\n";
       env.local_map <- [];
+      env.owned <- [];
+      env.pool_free <- false;
+      env.drain_txt <- "do apply 'emo_drain'/0 () ";
       env.current_class <- None;
       List.iter
         (fun (m : Emo_ir.func) ->
           emit_def ~cc:(Some c.Emo_ir.cname)
             ~params:
               (List.mapi
-                 (fun i (pname, _) -> (pname, Printf.sprintf "_p%d" i))
+                 (fun i (pname, ty) -> (pname, Printf.sprintf "_p%d" i, ty))
                  m.Emo_ir.fparams)
             ~fname:m.Emo_ir.fname ~body:m.Emo_ir.fbody)
         c.Emo_ir.cmethods)
@@ -6805,26 +8072,26 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
         emit_def ~cc:None
           ~params:
             (List.mapi
-               (fun i (pname, _) -> (pname, Printf.sprintf "_p%d" i))
+               (fun i (pname, ty) -> (pname, Printf.sprintf "_p%d" i, ty))
                f.Emo_ir.fparams)
           ~fname:f.Emo_ir.fname ~body:f.Emo_ir.fbody)
     program.Emo_ir.pfuncs;
   env.fname <- "main";
   env.local_map <- [];
+  env.owned <- [];
   env.captured <- captured_names program.Emo_ir.pinit;
   let before = Buffer.length buf in
   (* The module-level `var`s initialize in declaration order before the
      entry's own top level, mirroring the interpreter: each initializer
-     evaluates once, and the slot keeps the value it lands. *)
+     evaluates once, and the slot keeps the value it lands — its own
+     claim, for the program's life. *)
   List.iter
     (fun (g, init) ->
-      put env
-        ("        do call 'persistent_term':'put'(" ^ global_key env g
-       ^ ",\n           ");
-      expr env init;
-      put env ")\n")
+      put env "do ";
+      emit_global_put env g (fun () -> expr env init);
+      put env "\n")
     program.Emo_ir.pglobals;
-  stmts env program.Emo_ir.pinit;
+  stmts env program.Emo_ir.pinit ~exit:(fun inner -> frame_exit env inner);
   let body = Buffer.sub buf before (Buffer.length buf - before) in
   Buffer.truncate buf before;
   (* the loop functions discovered in any body join the definitions
@@ -6837,6 +8104,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
   put env "        do apply 'emo_blocked_table'/0 ()\n";
   put env "        do apply 'emo_pid_reg'/1 (1)\n";
   put env "        do apply 'emo_spawn_reg'/1 (call 'erlang':'self'())\n";
+  put env "        do apply 'emo_pool_enter'/0 ()\n";
   put env
     (body_wrapper ~on_exit:"apply 'emo_root_exit'/0 ()"
        ~on_error:

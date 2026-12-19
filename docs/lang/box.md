@@ -90,6 +90,12 @@ println(bump(cell))
 println(cell.read())
 ```
 
+## Reclamation
+
+The cell a `Box` owns is reclaimed when nothing reaches it. A `replace` releases the value that just left the cell, so a loop that keeps replacing the payload runs in constant memory: at every instant exactly one payload is alive, and the array that left the cell is gone as soon as no binding holds it. When the last holder of the `Box` itself goes away, the cell and its current payload go with it.
+
+Two shapes outlive this on the beam target: a `Box` captured by a closure pins its cell for the closure's lifetime, and a frame that a `raise` unwinds through, or the frame around a `receive` branch or a loop body that a `return` leaves from the inside, keeps the claims it still holds. The interpreter and the native targets reclaim both; on the beam they stay until the process ends.
+
 ```output
 2
 3

@@ -80,6 +80,12 @@ println(xs[0])
 9
 ```
 
+## Reclamation
+
+The slots behind an array are reclaimed when nothing reaches the array. An array replaced inside a `Box`, a value overwritten by `a[i] = v`, or an array that no binding holds any more — its rows go back the moment the last claim drops, so an accumulate-and-drop loop runs in constant memory. A `Map`, a `List`, an `ArrayBuilder`, and `Bytes` behave the same way: the container's storage lives while some value names it.
+
+Two shapes outlive this on the beam target: an array captured by a closure (or parked in a tuple or an instance field) pins its slots for as long as that term lives, and a frame that a `raise` unwinds through, or the frame around a `receive` branch or a loop body that a `return` leaves from the inside, keeps the claims it still holds. The interpreter and the native targets reclaim both; on the beam they stay until the process ends.
+
 ## Walking an array
 
 ```emo run id=array-loop
