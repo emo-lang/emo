@@ -1001,6 +1001,27 @@ let collect ctx (items : Ast.item list) : unit =
             (fun s ->
               reserved_function_name ctx s.Ast.sig_span "method" s.Ast.sig_name)
             i.Ast.interface_methods;
+          (* The same duplicate refusal a class's methods get: the sig
+             table keys by name, so the second sig replaced the first
+             silently. Reported here, in the module's own collection, so
+             the pre-registration pass's re-read of the same declaration
+             answers once. *)
+          let seen = Hashtbl.create 8 in
+          List.iter
+            (fun s ->
+              match Hashtbl.find_opt seen s.Ast.sig_name with
+              | Some first ->
+                  report ctx s.Ast.sig_span "E4039"
+                    (Printf.sprintf
+                       "the method `%s` is declared twice on interface `%s` — \
+                        the sig at %s came first"
+                       s.Ast.sig_name i.Ast.interface_name
+                       (Emo_support.Span.to_string first))
+                    ~hint:
+                      "an interface holds one sig per name; give the second \
+                       its own name, or delete it"
+              | None -> Hashtbl.replace seen s.Ast.sig_name s.Ast.sig_span)
+            i.Ast.interface_methods;
           Hashtbl.replace ctx.interfaces
             (qualify_path ctx.current i.Ast.interface_name)
             (interface_sigs_of ctx i)
@@ -6607,6 +6628,27 @@ let check_class ctx env (c : Ast.class_def) : unit =
   let prebound =
     List.map (fun (n, mi) -> (n, FuncType (mi.mparams, mi.mret))) info.cmethods
   in
+  (* The duplicate refusal: the name-keyed tables the defs feed replace
+     silently, so the second def overwrote the first on the engines that
+     read by name while the `c` target emitted both as one C function —
+     a redefinition error where the generated C compiles. The def is
+     refused where it stands, beside the one it collides with. *)
+  let seen = Hashtbl.create 8 in
+  List.iter
+    (fun m ->
+      match Hashtbl.find_opt seen m.Ast.def_name with
+      | Some first ->
+          report ctx m.Ast.def_span "E4039"
+            (Printf.sprintf
+               "the method `%s` is defined twice on class `%s` — the def at %s \
+                came first"
+               m.Ast.def_name c.Ast.class_name
+               (Emo_support.Span.to_string first))
+            ~hint:
+              "a class holds one def per name; give the second its own name, \
+               or delete it"
+      | None -> Hashtbl.replace seen m.Ast.def_name m.Ast.def_span)
+    c.Ast.class_methods;
   with_type_params ctx c (fun () ->
       Option.iter
         (fun init -> check_fun_def ctx env ~self ~prebound init)

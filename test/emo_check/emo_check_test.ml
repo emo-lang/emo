@@ -471,6 +471,86 @@ if s.is(User) {
 
 let interface_tests =
   [
+    tc "a duplicate method on one class is E4039, answered once" (fun () ->
+        let diagnostics =
+          check
+            {|class Style {
+  def italic() Bool {
+    return true
+  }
+
+  def italic() Bool {
+    return false
+  }
+}
+|}
+        in
+        let dups =
+          List.filter (fun d -> d.Diagnostic.code = Some "E4039") diagnostics
+        in
+        Alcotest.(check int) "one report" 1 (List.length dups);
+        Alcotest.(check bool) "E4039" true (has_code diagnostics "E4039");
+        let first =
+          match dups with d :: _ -> d | [] -> Alcotest.fail "no E4039"
+        in
+        if
+          not
+            (contains_substring first.Diagnostic.message
+               "the method `italic` is defined twice on class `Style`")
+        then Alcotest.fail ("unexpected message: " ^ first.Diagnostic.message));
+    tc "a duplicate sig on one interface is E4039" (fun () ->
+        let diagnostics =
+          check {|interface Show {
+  def show() String
+  def show() String
+}
+|}
+        in
+        Alcotest.(check bool) "E4039" true (has_code diagnostics "E4039"));
+    tc "a same-name def with a different signature is still E4039" (fun () ->
+        let diagnostics =
+          check
+            {|class Loose {
+  def f() Int64 {
+    return 1
+  }
+
+  def f(x Int64) Int64 {
+    return x
+  }
+}
+|}
+        in
+        Alcotest.(check bool) "E4039" true (has_code diagnostics "E4039"));
+    tc "distinct methods and per-class name scope stay clean" (fun () ->
+        Alcotest.(check int)
+          "count" 0
+          (List.length
+             (check
+                {|class Style {
+  def init() {
+    self.italic = false
+  }
+
+  def italic() Bool {
+    return self.italic
+  }
+
+  def weight() Int64 {
+    return 1
+  }
+}
+
+class Other {
+  def italic() Bool {
+    return true
+  }
+}
+
+const s = Style.new()
+println(s.italic())
+println(s.weight())
+println(Other.new().italic())|})));
     tc "a conforming instance passes where an interface is expected" (fun () ->
         Alcotest.(check int)
           "count" 0
