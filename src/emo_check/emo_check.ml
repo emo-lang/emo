@@ -1321,6 +1321,12 @@ type env = {
   in_void : bool;
       (* true while checking a function whose return type is Void; a
          valued `return` inside is E4016, and a bare one ends it early *)
+  in_init : bool;
+      (* true while checking an `init`'s body: the construction is the
+         answer, so no `return` can end it — the bare form refuses
+         through the `bare_returns` sink after the body, the valued one
+         here (E4038); an arrow block resets it, its returns stay its
+         own value mechanism *)
   in_function : bool;
       (* true while checking a body a `return` ends — a def, a method,
          an `init`, an arrow block; outside every one, at the module's
@@ -1435,6 +1441,7 @@ let empty_env =
     block_depth = -1;
     frame_base = 0;
     in_void = false;
+    in_init = false;
     in_function = false;
     loop_depth = 0;
   }
@@ -3830,6 +3837,7 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
             frame_base = env.depth + 1;
             ret = None;
             in_void = false;
+            in_init = false;
             in_function = true;
             loop_depth = 0;
           }
@@ -6034,6 +6042,10 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
         report ctx span "E4016"
           "a function returning Void takes no value in `return`; a bare \
            `return` ends it early, or let the body end instead"
+      else if env.in_init then
+        report ctx span "E4038"
+          "`init` constructs the instance; a `return` cannot carry a value out \
+           of it"
       else (
         ctx.ret_sink := t :: !(ctx.ret_sink);
         match env.ret with
@@ -6513,6 +6525,7 @@ let check_fun_def ctx env ?self ?(prebound = []) (d : Ast.fun_def) : unit =
       block_depth = -1;
       frame_base = env.depth + 1;
       in_void = (not is_init) && effective = Void;
+      in_init = is_init;
       in_function = true;
       loop_depth = 0;
     }

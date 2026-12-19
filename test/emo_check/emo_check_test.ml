@@ -1063,6 +1063,37 @@ println("after")|})
 }|}
         in
         Alcotest.(check bool) "E4018" true (has_code diagnostics "E4018"));
+    tc "a valued `return` in an `init` is E4038" (fun () ->
+        let diagnostics =
+          check
+            {|class P {
+  def init(n Int64) {
+    if n < 0 {
+      return 5
+    }
+    self.n = n
+  }
+}|}
+        in
+        Alcotest.(check bool) "E4038" true (has_code diagnostics "E4038"));
+    tc "an arrow block's valued `return` inside an `init` stays legal"
+      (fun () ->
+        if
+          List.length
+            (check
+               {|class P {
+  def init(n Int64) {
+    const clamp = -> (v Int64) {
+      if v < 0 {
+        return 0
+      }
+      return v
+    }
+    self.n = clamp(n)
+  }
+}|})
+          > 0
+        then Alcotest.fail "expected a clean check");
     tc "`:when` at the top level checks clean: its error arm raises" (fun () ->
         let diagnostics =
           check
