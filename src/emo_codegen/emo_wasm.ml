@@ -5700,9 +5700,8 @@ let rt_add () =
                             ( W.Result W.Anyref,
                               both_float 0 1,
                               f64_of 0 @ f64_of 1
-                              @ (W.F64_add
-                                :: W.Local_tee 2
-                                   :: f64_finite_fail 2 @ [ W.Struct_new t_vfloat ]),
+                              @ (W.F64_add :: W.Local_tee 2 :: f64_finite_fail 2)
+                              @ [ W.Struct_new t_vfloat ],
                               op_mismatch "+" "two numbers or two strings" 0 1
                             );
                         ] );
@@ -5714,12 +5713,18 @@ let rt_add () =
 (* add/sub/mul: the float arm's answer tees into local 2, where the
    finite test reads it, then boxes. *)
 let rt_sub () =
-  rt_arith ~flocals:[ (1, W.F64) ] "-" W.I64_sub
-    (W.F64_sub :: W.Local_tee 2 :: f64_finite_fail 2 @ [ W.Struct_new t_vfloat ])
+  rt_arith
+    ~flocals:[ (1, W.F64) ]
+    "-" W.I64_sub
+    ((W.F64_sub :: W.Local_tee 2 :: f64_finite_fail 2)
+    @ [ W.Struct_new t_vfloat ])
 
 let rt_mul () =
-  rt_arith ~flocals:[ (1, W.F64) ] "*" W.I64_mul
-    (W.F64_mul :: W.Local_tee 2 :: f64_finite_fail 2 @ [ W.Struct_new t_vfloat ])
+  rt_arith
+    ~flocals:[ (1, W.F64) ]
+    "*" W.I64_mul
+    ((W.F64_mul :: W.Local_tee 2 :: f64_finite_fail 2)
+    @ [ W.Struct_new t_vfloat ])
 
 (* div: the zero divisor refuses first — the evaluator's own sentence,
    -0.0 comparing equal — then the quotient's word is tested; a
@@ -5727,15 +5732,13 @@ let rt_mul () =
    (1e308 / 1e-308). The divisor tees into local 2 and the test reads
    the local, leaving both operands for the division. *)
 let rt_div () =
-  rt_arith ~flocals:[ (1, W.F64) ] "/" W.I64_div_s
-    (W.Local_tee 2
-    :: W.Local_get 2
-       :: W.F64_const 0.
-       :: W.F64_eq
-       :: W.If (W.Void, refuse_lit "division by zero", [])
-       :: W.F64_div
-       :: W.Local_tee 2
-       :: f64_finite_fail 2 @ [ W.Struct_new t_vfloat ])
+  rt_arith
+    ~flocals:[ (1, W.F64) ]
+    "/" W.I64_div_s
+    (W.Local_tee 2 :: W.Local_get 2 :: W.F64_const 0. :: W.F64_eq
+     :: W.If (W.Void, refuse_lit "division by zero", [])
+     :: W.F64_div :: W.Local_tee 2 :: f64_finite_fail 2
+    @ [ W.Struct_new t_vfloat ])
 
 (* The float remainder by the evaluator's rule — C's fmod, the sign
    of the left operand. WebAssembly has no remainder opcode: the old
@@ -5791,62 +5794,68 @@ let rt_mod () : W.func_type =
                             ( W.Result W.Anyref,
                               [ W.Local_get 3; W.F64_const 0.; W.F64_eq ],
                               refuse_lit "division by zero",
-                              W.Local_get 2
-                              :: W.Local_get 2
-                              :: W.F64_sub
-                              :: W.F64_const 0.
-                              :: W.F64_eq
-                              :: W.I32_eqz
-                              :: W.Local_get 3
-                              :: W.Local_get 3
-                              :: W.F64_sub
-                              :: W.F64_const 0.
-                              :: W.F64_eq
-                              :: W.I32_eqz
+                              W.Local_get 2 :: W.Local_get 2 :: W.F64_sub
+                              :: W.F64_const 0. :: W.F64_eq :: W.I32_eqz
+                              :: W.Local_get 3 :: W.Local_get 3 :: W.F64_sub
+                              :: W.F64_const 0. :: W.F64_eq :: W.I32_eqz
                               :: W.I32_or
                               :: W.If (W.Void, refuse_lit "float overflow", [])
                               :: [
                                    W.If_else
                                      ( W.Result W.F64,
-                                       [ W.Local_get 2; W.F64_const 0.; W.F64_lt ],
-                                       [ W.F64_const 0.; W.Local_get 2; W.F64_sub ],
+                                       [
+                                         W.Local_get 2; W.F64_const 0.; W.F64_lt;
+                                       ],
+                                       [
+                                         W.F64_const 0.;
+                                         W.Local_get 2;
+                                         W.F64_sub;
+                                       ],
                                        [ W.Local_get 2 ] );
                                    W.Local_set 4;
                                    W.If_else
                                      ( W.Result W.F64,
-                                       [ W.Local_get 3; W.F64_const 0.; W.F64_lt ],
-                                       [ W.F64_const 0.; W.Local_get 3; W.F64_sub ],
+                                       [
+                                         W.Local_get 3; W.F64_const 0.; W.F64_lt;
+                                       ],
+                                       [
+                                         W.F64_const 0.;
+                                         W.Local_get 3;
+                                         W.F64_sub;
+                                       ],
                                        [ W.Local_get 3 ] );
                                    W.Local_set 5;
-                                W.If_else
-                                  ( W.Result W.Anyref,
-                                    [ W.Local_get 4; W.Local_get 5; W.F64_lt ],
-                                    [ W.Local_get 2; W.Struct_new t_vfloat ],
-                                    [
-                                      W.Local_get 5;
-                                      W.Local_set 6;
-                                      (* scale the divisor up while it is below the
+                                   W.If_else
+                                     ( W.Result W.Anyref,
+                                       [
+                                         W.Local_get 4; W.Local_get 5; W.F64_lt;
+                                       ],
+                                       [ W.Local_get 2; W.Struct_new t_vfloat ],
+                                       [
+                                         W.Local_get 5;
+                                         W.Local_set 6;
+                                         (* scale the divisor up while it is below the
                        dividend's half *)
-                                      W.Loop
-                                        ( W.Void,
-                                          [
-                                            W.Local_get 5;
-                                            W.Local_get 4;
-                                            W.F64_const 2.;
-                                            W.F64_div;
-                                            W.F64_le;
-                                            W.If
-                                              ( W.Void,
-                                                [
-                                                  W.Local_get 5;
-                                                  W.F64_const 2.;
-                                                  W.F64_mul;
-                                                  W.Local_set 5;
-                                                  W.Br 1;
-                                                ],
-                                                [] );
-                                          ] );
-                                      (* The subtraction phase, with a done flag and no
+                                         W.Loop
+                                           ( W.Void,
+                                             [
+                                               W.Local_get 5;
+                                               W.Local_get 4;
+                                               W.F64_const 2.;
+                                               W.F64_div;
+                                               W.F64_le;
+                                               W.If
+                                                 ( W.Void,
+                                                   [
+                                                     W.Local_get 5;
+                                                     W.F64_const 2.;
+                                                     W.F64_mul;
+                                                     W.Local_set 5;
+                                                     W.Br 1;
+                                                   ],
+                                                   [] );
+                                             ] );
+                                         (* The subtraction phase, with a done flag and no
                        branch inside any `if`: a `br` nested in an `if`
                        counts that `if` as a label, and the old shape's
                        "continue" landed on the enclosing `if`'s end —
@@ -5854,61 +5863,61 @@ let rt_mod () : W.func_type =
                        after one subtraction. `br_if 1` at the loop
                        body's own level is unambiguous: 0 is the loop,
                        1 is the block. *)
-                                      W.I32_const 0;
-                                      W.Local_set 7;
-                                      W.Block
-                                        ( W.Void,
-                                          [
-                                            W.Loop
-                                              ( W.Void,
-                                                [
-                                                  W.Local_get 7;
-                                                  W.Br_if 1;
-                                                  W.Local_get 4;
-                                                  W.Local_get 5;
-                                                  W.F64_ge;
-                                                  W.If
-                                                    ( W.Void,
-                                                      [
-                                                        W.Local_get 4;
-                                                        W.Local_get 5;
-                                                        W.F64_sub;
-                                                        W.Local_set 4;
-                                                      ],
-                                                      [] );
-                                                  W.Local_get 5;
-                                                  W.Local_get 6;
-                                                  W.F64_gt;
-                                                  W.If
-                                                    ( W.Void,
-                                                      [
-                                                        W.Local_get 5;
-                                                        W.F64_const 2.;
-                                                        W.F64_div;
-                                                        W.Local_set 5;
-                                                      ],
-                                                      [
-                                                        W.I32_const 1;
-                                                        W.Local_set 7;
-                                                      ] );
-                                                  (* a `loop` repeats only through its own
+                                         W.I32_const 0;
+                                         W.Local_set 7;
+                                         W.Block
+                                           ( W.Void,
+                                             [
+                                               W.Loop
+                                                 ( W.Void,
+                                                   [
+                                                     W.Local_get 7;
+                                                     W.Br_if 1;
+                                                     W.Local_get 4;
+                                                     W.Local_get 5;
+                                                     W.F64_ge;
+                                                     W.If
+                                                       ( W.Void,
+                                                         [
+                                                           W.Local_get 4;
+                                                           W.Local_get 5;
+                                                           W.F64_sub;
+                                                           W.Local_set 4;
+                                                         ],
+                                                         [] );
+                                                     W.Local_get 5;
+                                                     W.Local_get 6;
+                                                     W.F64_gt;
+                                                     W.If
+                                                       ( W.Void,
+                                                         [
+                                                           W.Local_get 5;
+                                                           W.F64_const 2.;
+                                                           W.F64_div;
+                                                           W.Local_set 5;
+                                                         ],
+                                                         [
+                                                           W.I32_const 1;
+                                                           W.Local_set 7;
+                                                         ] );
+                                                     (* a `loop` repeats only through its own
                                    label: reaching the body's end falls
                                    out of it *)
-                                                  W.Br 0;
-                                                ] );
-                                          ] );
-                                      W.If_else
-                                        ( W.Result W.F64,
-                                          [
-                                            W.Local_get 2;
-                                            W.F64_const 0.;
-                                            W.F64_lt;
-                                          ],
-                                          [ W.Local_get 4; W.F64_neg ],
-                                          [ W.Local_get 4 ] );
-                                      W.Struct_new t_vfloat;
-                                    ] );
-                              ] );
+                                                     W.Br 0;
+                                                   ] );
+                                             ] );
+                                         W.If_else
+                                           ( W.Result W.F64,
+                                             [
+                                               W.Local_get 2;
+                                               W.F64_const 0.;
+                                               W.F64_lt;
+                                             ],
+                                             [ W.Local_get 4; W.F64_neg ],
+                                             [ W.Local_get 4 ] );
+                                         W.Struct_new t_vfloat;
+                                       ] );
+                                 ] );
                         ],
                         op_mismatch "%" "two numbers" 0 1 );
                   ] );

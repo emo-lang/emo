@@ -623,8 +623,7 @@ let lex ~file ~source =
                 (* a literal past binary64's range has no value — the
                    BEAM cannot hold one, so no target builds one *)
                 match float_of_string_opt text with
-                | Some f when Float.is_finite f ->
-                    emit (Token.Float f) sl sc so
+                | Some f when Float.is_finite f -> emit (Token.Float f) sl sc so
                 | _ ->
                     error "E1006" (span_from sl sc so)
                       "float literal out of range for Float64")
