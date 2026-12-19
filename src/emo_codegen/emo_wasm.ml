@@ -3642,7 +3642,8 @@ and builtin_method_call env self_ name args =
           in
           match tests with
           | [] ->
-              raise (Emo_ir.Lower_error ("wasm: unknown type in `is`: " ^ tname))
+              raise
+                (Emo_ir.Lower_error ("wasm: unknown type in `is`: " ^ tname))
           | first :: rest ->
               let scratch = fresh_local env "__is_recv" W.Anyref in
               expr env self_;

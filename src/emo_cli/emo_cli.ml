@@ -1658,7 +1658,7 @@ let repl_loop ~(prompt : bool) ~(input : string -> answer)
                  after it still register, as on a script run. *)
               let rec go = function
                 | [] -> ()
-                | item :: rest -> (
+                | item :: rest ->
                     let stopped =
                       match item.Emo_ast.item_desc with
                       | Emo_ast.Item_stmt
@@ -1679,8 +1679,8 @@ let repl_loop ~(prompt : bool) ~(input : string -> answer)
                                   code = Some "E5015";
                                   message;
                                   span =
-                                    Emo_support.Span.make ~file:"<repl>"
-                                      ~line:1 ~col:1 ~start:0 ~stop:0;
+                                    Emo_support.Span.make ~file:"<repl>" ~line:1
+                                      ~col:1 ~start:0 ~stop:0;
                                   hint = None;
                                 };
                               false)
@@ -1700,7 +1700,7 @@ let repl_loop ~(prompt : bool) ~(input : string -> answer)
                           | Emo_ast.Item_stmt _ -> ()
                           | _ -> Emo_eval.eval_item env item)
                         rest
-                    else go rest)
+                    else go rest
               in
               go items)
         with

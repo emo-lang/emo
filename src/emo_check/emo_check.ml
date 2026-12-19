@@ -2961,12 +2961,25 @@ let provably_excluded ctx rt target =
   | Unknown, _ | _, Unknown -> false
   (* A kind name matches its own kind: the same-builtin check is the true
      one, never an exclusion. *)
-  | ( Int64, Int64 | Byte, Byte | Float64, Float64 | Bool, Bool | Char, Char
-    | String, String | Bytes, Bytes | Pid, Pid | Ref, Ref | TcpConn, TcpConn
-    | TcpListener, TcpListener | UdpSocket, UdpSocket | Void, Void
-    | ArrayType _, ArrayType _ | MapType _, MapType _ | ListType _, ListType _
-    | BuilderType _, BuilderType _ | BoxType _, BoxType _ | AtomicType _,
-      AtomicType _ ) ->
+  | Int64, Int64
+  | Byte, Byte
+  | Float64, Float64
+  | Bool, Bool
+  | Char, Char
+  | String, String
+  | Bytes, Bytes
+  | Pid, Pid
+  | Ref, Ref
+  | TcpConn, TcpConn
+  | TcpListener, TcpListener
+  | UdpSocket, UdpSocket
+  | Void, Void
+  | ArrayType _, ArrayType _
+  | MapType _, MapType _
+  | ListType _, ListType _
+  | BuilderType _, BuilderType _
+  | BoxType _, BoxType _
+  | AtomicType _, AtomicType _ ->
       false
   | Int64, _ | Float64, _ | Bool, _ | Char, _ | String, _ -> true
   | ClassType (a, _), ClassType (b, _) -> not (String.equal a b)
@@ -4526,9 +4539,14 @@ and check_method_call ctx env span recv mname args : t =
          their own right: the target names a runtime value kind, so it
          checks as a type, never as a value expression. *)
       match (mname, args) with
-      | "is",
-        [ { Ast.arg_name = None;
-            arg_value = { Ast.desc = Ast.Type_ident name; _ }; _ } ] ->
+      | ( "is",
+          [
+            {
+              Ast.arg_name = None;
+              arg_value = { Ast.desc = Ast.Type_ident name; _ };
+              _;
+            };
+          ] ) ->
           Emo_support.builtin_value_kind name
       | _ -> false
     then (
@@ -5401,10 +5419,11 @@ and narrowed_then_env ctx env cond =
           match (rt, target_type) with
           | Unknown, (ClassType _ | InterfaceType _) -> Some target_type
           | InterfaceType _, ClassType _ -> Some target_type
-          | Unknown, ( Int64 | Byte | Float64 | Bool | Char | String | Bytes
-                     | Pid | Ref | TcpConn | TcpListener | UdpSocket | Void
-                     | ArrayType _ | MapType _ | ListType _ | BuilderType _
-                     | BoxType _ | AtomicType _ ) ->
+          | ( Unknown,
+              ( Int64 | Byte | Float64 | Bool | Char | String | Bytes | Pid
+              | Ref | TcpConn | TcpListener | UdpSocket | Void | ArrayType _
+              | MapType _ | ListType _ | BuilderType _ | BoxType _
+              | AtomicType _ ) ) ->
               Some target_type
           (* A value already of the target's class stays its own binding.
              The test says nothing new about the type arguments, so there is
@@ -5961,16 +5980,18 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
                    (type_text ctx.current bt)));
           env
       | _ -> env)
-  | Ast.Return None ->
-      (* A bare `return` ends the enclosing body early: at a module's top
+  | Ast.Return None -> (
+      if
+        (* A bare `return` ends the enclosing body early: at a module's top
          level the run of statements stops there, and a Void def — declared
          or with the return type omitted — ends without a value. Where a
          value is owed, a def with a declared return type refuses here, and
          an arrow block's or an `init`'s bare returns land on the sink,
          decided once the body's own value is known. *)
-      if not env.in_function then env
+        not env.in_function
+      then env
       else if env.in_void then env
-      else (
+      else
         match env.ret with
         | Some _ ->
             report ctx span "E4018"

@@ -3131,8 +3131,18 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
   | "is", [ { Emo_ir.desc = Type_ref target; _ } ]
     when List.mem target
            [
-             "Bool"; "Char"; "Byte"; "Int64"; "Float64"; "String"; "Array";
-             "Box"; "Atomic"; "Pid"; "Bytes"; "ArrayBuilder";
+             "Bool";
+             "Char";
+             "Byte";
+             "Int64";
+             "Float64";
+             "String";
+             "Array";
+             "Box";
+             "Atomic";
+             "Pid";
+             "Bytes";
+             "ArrayBuilder";
            ] ->
       (* A built-in kind name answers against the tagged word itself: bit
          0 says immediate (bits 3:1 the kind — 0 Bool, 1 Char, 3 Byte),
@@ -3147,7 +3157,8 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
       let imm_kind = function
         | "Bool" -> 0
         | "Char" -> 1
-        | _ -> 3 (* Byte *)
+        | _ -> 3
+        (* Byte *)
       in
       let heap_kind = function
         | "Int64" -> 0
@@ -4395,9 +4406,10 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
            in a0 — the same nothing-answer the fall-off normalizes, and
            a typed-conv Void method (R_void) hands it to a gradual
            caller's pool just the same *)
-        if (f.fconv.cresult = R_word || f.fconv.cresult = R_void)
-           && e.Emo_ir.ety = Emo_check.Void then
-          put env "    li a0, %d\n" bool_false;
+        if
+          (f.fconv.cresult = R_word || f.fconv.cresult = R_void)
+          && e.Emo_ir.ety = Emo_check.Void
+        then put env "    li a0, %d\n" bool_false;
         if (not env.native) && not (List.mem f.fname !const_thunks) then
           emit_unbox_result env f.fconv.cresult;
         if env.owned <> [] then begin

@@ -455,9 +455,25 @@ end
    sides share this one list. *)
 let builtin_value_kind_names =
   [
-    "Int64"; "Byte"; "Float64"; "Bool"; "Char"; "String"; "Bytes"; "Pid";
-    "Ref"; "TcpConn"; "TcpListener"; "UdpSocket"; "Void"; "Array"; "Map";
-    "Box"; "Atomic"; "List"; "ArrayBuilder";
+    "Int64";
+    "Byte";
+    "Float64";
+    "Bool";
+    "Char";
+    "String";
+    "Bytes";
+    "Pid";
+    "Ref";
+    "TcpConn";
+    "TcpListener";
+    "UdpSocket";
+    "Void";
+    "Array";
+    "Map";
+    "Box";
+    "Atomic";
+    "List";
+    "ArrayBuilder";
   ]
 
 let builtin_value_kind (name : string) : bool =

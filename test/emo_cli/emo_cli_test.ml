@@ -296,8 +296,8 @@ let repl_tests =
         Emo_cli.repl_loop ~prompt:false
           ~input:(queue_input [ "return"; "40 + 2"; "exit" ])
           ~output:(Buffer.add_string out);
-        Alcotest.(check string) "no refusal, env survives" "= 42\n"
-          (Buffer.contents out));
+        Alcotest.(check string)
+          "no refusal, env survives" "= 42\n" (Buffer.contents out));
     tc "a `break` outside a loop is refused and the repl survives" (fun () ->
         let out = Buffer.create 128 in
         Emo_cli.repl_loop ~prompt:false

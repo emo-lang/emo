@@ -918,7 +918,8 @@ let void_tests =
         then Alcotest.fail "expected a clean check");
     tc "a bare `return` in a Void def ends it early" (fun () ->
         if
-          List.length (check {|def log(msg String) {
+          List.length
+            (check {|def log(msg String) {
   println(msg)
   return
 }|})
@@ -927,7 +928,8 @@ let void_tests =
     tc "a bare `return` in a def that declares Void ends it early too"
       (fun () ->
         if
-          List.length (check {|def log(msg String) Void {
+          List.length
+            (check {|def log(msg String) Void {
   println(msg)
   return
 }|})
@@ -936,7 +938,8 @@ let void_tests =
     tc "a bare `return` inside a top-level `if` ends the script" (fun () ->
         if
           List.length
-            (check {|const i = 10
+            (check
+               {|const i = 10
 
 if i > 5 {
   println("i > 5")
@@ -944,7 +947,7 @@ if i > 5 {
 }
 
 println("i is ${i}")|})
-            > 0
+          > 0
         then Alcotest.fail "expected a clean check");
     tc "a `return` carrying a value is E4016 too" (fun () ->
         let diagnostics = check {|def f() Void {
@@ -1000,17 +1003,15 @@ def f(c Color) Int64 {
         Alcotest.(check bool) "E4033" true (has_code diagnostics "E4033");
         Alcotest.(check string) "span" "test.emo:3:25" (span_of diagnostics));
     tc "a valueless `return` at the top level ends the script" (fun () ->
-        if
-          List.length (check {|println("before")
+        if List.length (check {|println("before")
 return
-println("after")|})
-          > 0
+println("after")|}) > 0
         then Alcotest.fail "expected a clean check");
-    tc "a valueless `return` inside a top-level loop ends the script"
-      (fun () ->
+    tc "a valueless `return` inside a top-level loop ends the script" (fun () ->
         if
           List.length
-            (check {|for var i = 0; i < 10; i = i + 1 {
+            (check
+               {|for var i = 0; i < 10; i = i + 1 {
   if i > 2 {
     return
   }
@@ -1018,12 +1019,13 @@ println("after")|})
 }
 
 println("after")|})
-            > 0
+          > 0
         then Alcotest.fail "expected a clean check");
     tc "a bare `return` in a Void arrow block ends it early" (fun () ->
         if
           List.length
-            (check {|def show(stop Bool) {
+            (check
+               {|def show(stop Bool) {
   const f = -> {
     if stop {
       return
@@ -1032,11 +1034,12 @@ println("after")|})
   }
   f()
 }|})
-            > 0
+          > 0
         then Alcotest.fail "expected a clean check");
     tc "a bare `return` in a block that returns a value is E4018" (fun () ->
         let diagnostics =
-          check {|def f(stop Bool) Int64 {
+          check
+            {|def f(stop Bool) Int64 {
   const g = -> {
     if stop {
       return
@@ -1049,7 +1052,8 @@ println("after")|})
         Alcotest.(check bool) "E4018" true (has_code diagnostics "E4018"));
     tc "a bare `return` in an `init` is E4018" (fun () ->
         let diagnostics =
-          check {|class P {
+          check
+            {|class P {
   def init(n Int64) {
     if n < 0 {
       return

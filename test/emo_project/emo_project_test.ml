@@ -1992,8 +1992,11 @@ let emo_exe_path () =
       let from_cwd = [ Filename.concat original_cwd path ] in
       let from_root =
         match sandbox_root with
-        | Some root when String.length path > 6 && String.sub path 0 6 = "../../"
-          -> [ Filename.concat root (String.sub path 6 (String.length path - 6)) ]
+        | Some root
+          when String.length path > 6 && String.sub path 0 6 = "../../" ->
+            [
+              Filename.concat root (String.sub path 6 (String.length path - 6));
+            ]
         | _ -> []
       in
       let from_build =
@@ -2011,8 +2014,8 @@ let emo_exe_path () =
       | Some exe -> exe
       | None ->
           Alcotest.fail
-            (Printf.sprintf "EMO_EXE (%s) anchors to no existing file (tried %s)"
-               path
+            (Printf.sprintf
+               "EMO_EXE (%s) anchors to no existing file (tried %s)" path
                (String.concat "; " (candidates path))))
 
 (* Builds [source] with `emo build` and returns (build output, exit

@@ -1491,10 +1491,10 @@ let runtime_is span v t =
          container's contents become classifiable — `v.is(String)` and
          friends. *)
       String.equal (kind_name v) tname
-  | ( Int64 _ | Byte _ | Float _ | Bool _ | Void | Char _ | String _
-    | Bytes _ | Tuple _ | Array _ | List _ | Builder _ | Map _ | Box _
-    | Atomic _ | Pid _ | TcpConn _ | TcpListener _ | UdpSocket _ ),
-    _ ->
+  | ( ( Int64 _ | Byte _ | Float _ | Bool _ | Void | Char _ | String _ | Bytes _
+      | Tuple _ | Array _ | List _ | Builder _ | Map _ | Box _ | Atomic _
+      | Pid _ | TcpConn _ | TcpListener _ | UdpSocket _ ),
+      _ ) ->
       (* A built-in value is never an instance, an enum member, or a
          declared shape: a gradual receiver answers no, and the checker's
          E4011 carries the provable nonsense at compile time. *)
@@ -7173,7 +7173,7 @@ let run_items_until_return ?(module_path = []) (env : env)
     (items : Ast.item list) : unit =
   let rec go = function
     | [] -> ()
-    | item :: rest -> (
+    | item :: rest ->
         let stopped =
           match item.Ast.item_desc with
           | Ast.Item_stmt _ -> (
@@ -7192,7 +7192,7 @@ let run_items_until_return ?(module_path = []) (env : env)
               | Ast.Item_stmt _ -> ()
               | _ -> eval_item ~module_path env item)
             rest
-        else go rest)
+        else go rest
   in
   go items
 
