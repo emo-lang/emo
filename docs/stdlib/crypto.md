@@ -48,9 +48,10 @@ The rendering rides the [`hex`](hex.md) package: `import "hex"` and
 
 Keys, nonces, digests, tags, signatures, and every input the
 algorithms read come in as `Bytes` and go out as `Bytes`. A String
-cannot carry raw bytes on every target — on `typescript` a String is
-UTF-8 text, and a digest byte at or past 0x80 would decode to U+FFFD —
-so the package does not pretend otherwise. Text stays text at exactly
+carries bytes on every target now — the `typescript` String keeps a
+byte it cannot decode as UTF-8 and hands it back unchanged — but
+`Bytes` is still the carrier here, the type that says bytes out loud.
+Text stays text at exactly
 one place, and that place is the [`hex`](hex.md) package:
 `hex.encode` answers the ASCII rendering as a String and `hex.decode`
 reads one back. A caller hashing text hands over `text.to_bytes()`,

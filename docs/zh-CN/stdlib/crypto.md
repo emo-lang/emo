@@ -41,9 +41,10 @@ println(hex.encode(digest))
 ## Bytes 是载体
 
 密钥、nonce、摘要、tag、签名，以及算法读取的每一个输入，都以 `Bytes`
-进、以 `Bytes` 出。String 不能在每个 target 上承载裸字节——在
-`typescript` 上 String 是 UTF-8 文本，摘要里 0x80 及以上的字节会解码成
-U+FFFD——所以包不假装可以。文本只在一处保持为文本，而这一处就是
+进、以 `Bytes` 出。如今 String 在每个 target 上都能承载字节——
+`typescript` 的 String 会原样保留一个它无法按 UTF-8 解码的字节，并原样
+交还——但这里的载体仍然是 `Bytes`：把「这是字节」说出口的类型。文本只在
+一处保持为文本，而这一处就是
 [`hex`](hex.md) 包:`hex.encode` 以 String 回答 ASCII 渲染，
 `hex.decode` 把它读回来。要哈希文本的调用方交出 `text.to_bytes()`，
 在每个 target 上都精确。

@@ -417,7 +417,9 @@ function connWrite(c: EConn, data: any): Promise<EConn> {
   const deadline = netDeadline(c.timeout);
   const message = "timed out writing to " + c.desc;
   const flushed = new Promise<void>((resolve, reject) => {
-    c.sock.write(Buffer.from(data, "utf8"), (e: any) => {
+    // Bytes out, not characters: the string's own bytes (escaped ones
+    // included) ride the codec, the way the byte targets write them.
+    c.sock.write(utf8Encode(data), (e: any) => {
       if (e)
         reject(netError("cannot write on " + c.desc + ": " + netReason(e)));
       else resolve();
@@ -522,7 +524,7 @@ function udpSendTo(u: EUdp, host: any, port: any, data: any): Promise<EUdp> {
       return netRace(
         new Promise<void>((resolve, reject) => {
           u.sock.send(
-            Buffer.from(data, "utf8"),
+            utf8Encode(data),
             p,
             addrs[0],
             (e: any) => {
@@ -1151,7 +1153,9 @@ function nodeShutdown(): void {
 }
 
 function nodeWrite(text: string): void {
-  process.stdout.write(text);
+  // The string's own bytes, escaped ones included — Node's own encoder
+  // would repair an escaped byte to U+FFFD on the way out.
+  process.stdout.write(Buffer.from(utf8Encode(text)));
 }
 
 function nodeRunAs<T>(pid: number, f: () => T): T {

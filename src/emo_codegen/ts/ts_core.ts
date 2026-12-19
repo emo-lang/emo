@@ -367,8 +367,19 @@ function isChar(x: any): x is EChar {
 // speaks, a NaN float sorting after every number; a string answers in
 // UTF-8 byte order — code point order, never UTF-16 unit order (a
 // supplementary character sorts above U+E000..FFFF, as the
-// interpreter's bytes do).
+// interpreter's bytes do). Code point order is byte order for every
+// valid sequence; a string carrying escaped bytes compares through the
+// codec instead, whose bytes are the ones the interpreter orders.
 function emoStrLt(a: string, b: string): boolean {
+  if (carriesEscaped(a) || carriesEscaped(b)) {
+    const ha = utf8Encode(a);
+    const hb = utf8Encode(b);
+    const n = Math.min(ha.length, hb.length);
+    for (let i = 0; i < n; i++) {
+      if (ha[i] !== hb[i]) return ha[i] < hb[i];
+    }
+    return ha.length < hb.length;
+  }
   let ia = 0;
   let ib = 0;
   while (ia < a.length && ib < b.length) {
@@ -379,6 +390,14 @@ function emoStrLt(a: string, b: string): boolean {
     ib += cb > 0xffff ? 2 : 1;
   }
   return a.length - ia < b.length - ib;
+}
+
+function carriesEscaped(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xdc80 && c <= 0xdcff) return true;
+  }
+  return false;
 }
 
 function emoScalarLt(a: any, b: any): boolean {
@@ -531,10 +550,17 @@ function floatStr(f: number): string {
   return g6(f);
 }
 
-// Strings are UTF-8 on every target, so `to_bytes` and `Bytes.to_string`
-// are the UTF-8 codec, written out like `%g` above. Invalid sequences
-// become U+FFFD (a JS string cannot carry raw non-UTF-8 bytes; the byte
-// targets memcpy, so they keep them).
+// Strings are byte strings on every target (`net.md`: write sends bytes,
+// not characters), so `to_bytes` and `Bytes.to_string` are the codec,
+// written out like `%g` above. A JS string cannot hold a raw non-UTF-8
+// byte, so an invalid byte rides the one free lane the representation
+// leaves — the unpaired surrogate U+DC80..U+DCFF, Python's
+// surrogateescape — and the encoder maps each one back to exactly the
+// byte it came from. A byte stream read on this target keeps its bytes
+// through `length`, `substring`, `==`, `to_bytes`, and `write`, the way
+// the byte targets memcpy them; `chars()` refuses the string instead,
+// as the interpreter refuses malformed UTF-8. Lone surrogates outside
+// the escape lane (unreachable from this codec) still repair to U+FFFD.
 
 function utf8Encode(s: string): Uint8Array {
   const out: number[] = [];
@@ -548,6 +574,10 @@ function utf8Encode(s: string): Uint8Array {
       } else {
         cp = 0xfffd;
       }
+    } else if (cp >= 0xdc80 && cp <= 0xdcff) {
+      // An escaped byte rides back out as the byte it came in as.
+      out.push(cp & 0xff);
+      continue;
     } else if (cp >= 0xdc00 && cp <= 0xdfff) {
       cp = 0xfffd;
     }
@@ -601,7 +631,9 @@ function utf8Decode(d: Uint8Array): string {
       (cp >= 0xd800 && cp <= 0xdfff) ||
       cp > 0x10ffff
     ) {
-      s += "\ufffd";
+      // The byte itself rides the escape lane, one byte per refusal —
+      // the byte targets keep the raw bytes, and so does this lane.
+      s += String.fromCharCode(0xdc00 | b);
       i++;
       continue;
     }
@@ -619,9 +651,9 @@ function utf8Decode(d: Uint8Array): string {
 // A String is a UTF-8 byte sequence on every target, so `length`,
 // `substring`, and `index_of` count bytes, never UTF-16 code units. An
 // all-ASCII string is its own encoding and takes the JS fast path; any
-// other goes through the codec, and a substring cut inside a multi-byte
-// sequence decodes to U+FFFD here where the byte targets keep the raw
-// bytes.
+// other goes through the codec, where an escaped byte counts its one
+// byte — a substring cut inside a multi-byte sequence answers the raw
+// bytes here, the way the byte targets keep them.
 const ASCII_ONLY = /^[\x00-\x7f]*$/;
 
 function utf8Length(s: string): number {
@@ -630,6 +662,7 @@ function utf8Length(s: string): number {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     if (c < 0x80) n += 1;
+    else if (c >= 0xdc80 && c <= 0xdcff) n += 1;
     else if (c < 0x800) n += 2;
     else if (
       c >= 0xd800 &&
@@ -914,8 +947,8 @@ function printlnP(v: any): void | Promise<void> {
 // two's-complement masking; floats take a BigInt-exact decimal
 // expansion with round-half-to-even, matching the C targets' snprintf
 // where `toFixed` (half away from zero) would not. `%s` measures width
-// and precision in UTF-8 bytes; a cut landing mid-codepoint decodes to
-// U+FFFD, since a JS string cannot carry a partial byte.
+// and precision in UTF-8 bytes; a cut landing mid-codepoint answers the
+// raw bytes, the way the byte targets keep them.
 
 class PFSpec {
   minus: boolean = false;
@@ -1322,10 +1355,17 @@ function printf(fmt: any, data: any): void {
       out += pfPad(sign, body, minus, s.zero, width);
     } else if (s.conv === "c") {
       let ch: string;
+      // A Byte or Int64 makes one raw byte of it (`n land 255` on the
+      // byte targets), so a value at or past 0x80 rides the escape
+      // lane — not its UTF-8 encoding.
+      const byteOf = (n: number): string =>
+        n < 0x80
+          ? String.fromCharCode(n)
+          : String.fromCharCode(0xdc00 | n);
       if (v instanceof EChar) ch = String.fromCodePoint(v.c);
       else if (typeof v === "number" && Number.isInteger(v))
-        ch = String.fromCharCode(v & 0xff);
-      else if (typeof v === "bigint") ch = String.fromCharCode(Number(v & 0xffn));
+        ch = byteOf(v & 0xff);
+      else if (typeof v === "bigint") ch = byteOf(Number(v & 0xffn));
       else
         throw new Error(
           "printf: `%c` expects a Char, Byte, or Int64, got " + tag(v)
@@ -1968,11 +2008,33 @@ const E: any = {
     }
     if (typeof recv === "string") {
       if (name === "length") return BigInt(utf8Length(recv));
-      if (name === "chars")
-        // `Array.from` iterates code points, surrogate pairs included.
+      if (name === "chars") {
+        // One Char per scalar, in order (`Array.from` walks surrogate
+        // pairs whole). A string carrying escaped bytes is malformed
+        // UTF-8: refused the way the interpreter refuses it, naming the
+        // byte — nothing is repaired into U+FFFD.
+        let at = 0;
+        for (let i = 0; i < recv.length; i++) {
+          const c = recv.charCodeAt(i);
+          if (c >= 0xd800 && c <= 0xdbff) {
+            if (
+              i + 1 < recv.length &&
+              (recv.charCodeAt(i + 1) & 0xfc00) === 0xdc00
+            ) {
+              at += 4;
+              i++;
+              continue;
+            }
+            throw new Error("the String is not valid UTF-8 at byte " + at);
+          }
+          if (c >= 0xdc00 && c <= 0xdfff)
+            throw new Error("the String is not valid UTF-8 at byte " + at);
+          at += c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+        }
         return new EArray(
           Array.from(recv, (ch) => new EChar(ch.codePointAt(0) as number))
         );
+      }
       if (name === "to_string") return recv;
       if (name === "is") return isType(recv, args[0] as string);
       if (name === "substring")
