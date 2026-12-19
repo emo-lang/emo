@@ -350,7 +350,7 @@ def kill(sh shell.Shell, words Array[String]) Int64 {
     sh.err("emosh: kill: usage: kill [-N] target...")
     return 1
   }
-  var sig = os.sig_term()
+  var sig = os.sig_term
   var first = 1
   if words[1].length() > 1 && words[1].substring(0, 1) == "-" {
     const body = words[1].substring(1, words[1].length() - 1)
