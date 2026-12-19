@@ -72,13 +72,29 @@ not taken: its RV32 motivation is moot (the freestanding target is
 `riscv64`, with native 64-bit registers), and the `c` target (the default
 since step 24) is where specialized numeric performance lives.
 
-## Float64: already uniform
+## Float64: IEEE binary64, finite only
 
-Unlike the integer, the float needs no fix: it is IEEE 754 binary64 on
-every target today — OCaml `float`, Wasm `f64`, Erlang floats, and JS
-`number` in the TypeScript backend. Every target already conforms, so
-the decision here is the name alone; display and parsing rules stay
-target-independent by construction.
+The float is IEEE 754 binary64 on every target — OCaml `float`, Wasm
+`f64`, Erlang floats, and JS `number` in the TypeScript backend — with
+one rule the targets answer alike (settled 2026-12-19, closing the
+T-05 divergence): **a float value is finite, everywhere.** An infinity
+and a NaN are not values in Emo; the BEAM cannot hold one (an Erlang
+float is finite by construction, and `from_bits` there already refused
+the non-finite bit patterns), so no target answers one:
+
+- A division or a remainder by zero — `-0.0` included — refuses at
+  runtime with the evaluator's own sentence (`division by zero`,
+  E3005).
+- Arithmetic whose IEEE answer is not finite — `1.0e200 * 1.0e200`,
+  `1.0e308 / 1.0e-308` — refuses with `float overflow` (E3015).
+- A literal past binary64's range (`1.0e400`) refuses at compile time
+  (E1006), like the byte and integer literal refusals.
+
+A program that wants the guard answers for itself, the calculator's
+way: check before the arithmetic. Display and parsing rules stay
+target-independent by construction — the `float` package refuses to
+build or print a non-finite value, and the `math` package raises on a
+non-finite input at its doors.
 
 ## RISC-V 32-bit is a codegen problem, not a semantics one
 

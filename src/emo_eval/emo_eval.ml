@@ -255,6 +255,13 @@ let parse_decimal s =
     None
   else Int64.of_string_opt s
 
+(* A float answer: the value a float operation hands back. A non-finite
+   answer refuses — an infinity or a NaN is not a value in Emo (the BEAM
+   cannot hold one), so no target may answer one; IEEE hardware would
+   hand back an infinity where the arithmetic left the range. *)
+let float_answer span f =
+  if Float.is_finite f then Float f else error span "E3015" "float overflow"
+
 let type_name = function
   | Int64 _ -> "Int64"
   | Byte _ -> "Byte"
@@ -2388,16 +2395,16 @@ and binary_value env span op left right =
   | Ast.Shr when is_pair_byte left right -> byte_shr ()
   | Ast.Add -> (
       match (left, right) with
-      | Float x, Float y -> Float (x +. y)
+      | Float x, Float y -> float_answer span (x +. y)
       | String x, String y -> String (x ^ y)
       | _ -> type_mismatch "two numbers or two strings")
   | Ast.Sub -> (
       match (left, right) with
-      | Float x, Float y -> Float (x -. y)
+      | Float x, Float y -> float_answer span (x -. y)
       | _ -> type_mismatch "two numbers")
   | Ast.Mul -> (
       match (left, right) with
-      | Float x, Float y -> Float (x *. y)
+      | Float x, Float y -> float_answer span (x *. y)
       | _ -> type_mismatch "two numbers")
   | Ast.Div | Ast.Mod -> (
       let zero_check d =
@@ -2408,7 +2415,8 @@ and binary_value env span op left right =
       match (left, right) with
       | Float x, Float y ->
           zero_check right;
-          if op = Ast.Div then Float (x /. y) else Float (Float.rem x y)
+          if op = Ast.Div then float_answer span (x /. y)
+          else Float (Float.rem x y)
       | _ -> type_mismatch "two numbers")
   | Ast.Bit_and | Ast.Bit_or | Ast.Bit_xor | Ast.Shl | Ast.Shr ->
       type_mismatch "two Int64s or two Bytes"

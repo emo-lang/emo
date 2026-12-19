@@ -785,19 +785,24 @@ and emit_native_expr env (e : Emo_ir.expr) : string =
                 | Ast.Add ->
                     if e.Emo_ir.ety = Emo_check.String then
                       Printf.sprintf "(%s ^ %s)" le re
-                    else if float then Printf.sprintf "(%s +. %s)" le re
+                    else if float then
+                      Printf.sprintf "(Emo_runtime.fadd %s %s)" le re
                     else Printf.sprintf "(Int64.add %s %s)" le re
                 | Ast.Sub ->
-                    if float then Printf.sprintf "(%s -. %s)" le re
+                    if float then
+                      Printf.sprintf "(Emo_runtime.fsub %s %s)" le re
                     else Printf.sprintf "(Int64.sub %s %s)" le re
                 | Ast.Mul ->
-                    if float then Printf.sprintf "(%s *. %s)" le re
+                    if float then
+                      Printf.sprintf "(Emo_runtime.fmul %s %s)" le re
                     else Printf.sprintf "(Int64.mul %s %s)" le re
                 | Ast.Div ->
-                    if float then Printf.sprintf "(%s /. %s)" le re
+                    if float then
+                      Printf.sprintf "(Emo_runtime.fdiv %s %s)" le re
                     else Printf.sprintf "(Int64.div %s %s)" le re
                 | Ast.Mod ->
-                    if float then Printf.sprintf "(Float.rem %s %s)" le re
+                    if float then
+                      Printf.sprintf "(Emo_runtime.fmod %s %s)" le re
                     else Printf.sprintf "(Int64.rem %s %s)" le re
                 | Ast.Bit_and -> Printf.sprintf "(Int64.logand %s %s)" le re
                 | Ast.Bit_or -> Printf.sprintf "(Int64.logor %s %s)" le re

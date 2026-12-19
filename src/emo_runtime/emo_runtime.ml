@@ -111,13 +111,41 @@ let map_new (pairs : Emo_eval.value list) : Emo_eval.value =
 
 (* ---- Operators (tag-checked, mirroring the evaluator) ---- *)
 
+(* The float answers: every float operation hands back a finite binary64
+   or the program refuses — an infinity or a NaN is not a value in Emo
+   (the BEAM cannot hold one). A zero divisor refuses with the
+   evaluator's own sentence (E3005); arithmetic that leaves the range
+   refuses with E3015. -0.0 compares equal to 0.0, the evaluator's own
+   test. *)
+let fadd x y =
+  let r = x +. y in
+  if Float.is_finite r then r else failwith "float overflow"
+
+let fsub x y =
+  let r = x -. y in
+  if Float.is_finite r then r else failwith "float overflow"
+
+let fmul x y =
+  let r = x *. y in
+  if Float.is_finite r then r else failwith "float overflow"
+
+let fdiv x y =
+  if y = 0.0 then failwith "division by zero";
+  let r = x /. y in
+  if Float.is_finite r then r else failwith "float overflow"
+
+let fmod x y =
+  if y = 0.0 then failwith "division by zero";
+  Float.rem x y
+(* the remainder never leaves the range *)
+
 (* Fixed-width arithmetic wraps in two's complement; Byte, being
    unsigned, wraps modulo 256 — the evaluator's rule, mirrored here. *)
 let add a b =
   match (a, b) with
   | Emo_eval.Int64 x, Emo_eval.Int64 y -> Emo_eval.Int64 (Int64.add x y)
   | Emo_eval.Byte x, Emo_eval.Byte y -> Emo_eval.Byte ((x + y) land 255)
-  | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Float (x +. y)
+  | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Float (fadd x y)
   | Emo_eval.String x, Emo_eval.String y -> Emo_eval.String (x ^ y)
   | _ -> type_mismatch "+" "two numbers or two strings" a b
 
@@ -125,24 +153,23 @@ let sub a b =
   match (a, b) with
   | Emo_eval.Int64 x, Emo_eval.Int64 y -> Emo_eval.Int64 (Int64.sub x y)
   | Emo_eval.Byte x, Emo_eval.Byte y -> Emo_eval.Byte ((x - y) land 255)
-  | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Float (x -. y)
+  | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Float (fsub x y)
   | _ -> type_mismatch "-" "two numbers" a b
 
 let mul a b =
   match (a, b) with
   | Emo_eval.Int64 x, Emo_eval.Int64 y -> Emo_eval.Int64 (Int64.mul x y)
   | Emo_eval.Byte x, Emo_eval.Byte y -> Emo_eval.Byte (x * y land 255)
-  | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Float (x *. y)
+  | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Float (fmul x y)
   | _ -> type_mismatch "*" "two numbers" a b
 
 let div a b =
   match (a, b) with
   | Emo_eval.Int64 _, Emo_eval.Int64 0L -> failwith "division by zero"
   | Emo_eval.Byte _, Emo_eval.Byte 0 -> failwith "division by zero"
-  | Emo_eval.Float _, Emo_eval.Float 0.0 -> failwith "division by zero"
   | Emo_eval.Int64 x, Emo_eval.Int64 y -> Emo_eval.Int64 (Int64.div x y)
   | Emo_eval.Byte x, Emo_eval.Byte y -> Emo_eval.Byte (x / y)
-  | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Float (x /. y)
+  | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Float (fdiv x y)
   | _ -> type_mismatch "/" "two numbers" a b
 
 let modulo a b =
@@ -151,7 +178,7 @@ let modulo a b =
   | Emo_eval.Byte _, Emo_eval.Byte 0 -> failwith "division by zero"
   | Emo_eval.Int64 x, Emo_eval.Int64 y -> Emo_eval.Int64 (Int64.rem x y)
   | Emo_eval.Byte x, Emo_eval.Byte y -> Emo_eval.Byte (x mod y)
-  | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Float (Float.rem x y)
+  | Emo_eval.Float x, Emo_eval.Float y -> Emo_eval.Float (fmod x y)
   | _ -> type_mismatch "%" "two numbers" a b
 
 (* Bitwise work is integer work: no float coercion, and out-of-range

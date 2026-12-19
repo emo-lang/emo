@@ -619,7 +619,15 @@ let lex ~file ~source =
             let text = String.sub source so (!offset - so) in
             match result with
             | `Byte n -> emit (Token.Byte n) sl sc so
-            | `Float -> emit (Token.Float (float_of_string text)) sl sc so
+            | `Float -> (
+                (* a literal past binary64's range has no value — the
+                   BEAM cannot hold one, so no target builds one *)
+                match float_of_string_opt text with
+                | Some f when Float.is_finite f ->
+                    emit (Token.Float f) sl sc so
+                | _ ->
+                    error "E1006" (span_from sl sc so)
+                      "float literal out of range for Float64")
             | `Int -> (
                 if (not (eof ())) && cur () = 'L' then
                   error "E1006" (span_from sl sc so)

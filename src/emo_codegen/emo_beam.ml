@@ -2053,6 +2053,16 @@ and body_wrapper ?(halt : bool = false) ?(on_exit : string = "")
     if halt then "\n\t  <'emo_halt'> when 'true' -> " ^ restore ^ "'ok'" else ""
   in
   let exit_run = if on_exit = "" then "" else "do " ^ on_exit ^ " " in
+  (* The leftover-throw arm ends the case — unless the caller's on_error
+     already ends it with a catch-all of its own (the root's refusal
+     tags), where a second arm could never match and erlc warns on every
+     program. *)
+  let leftover_arm =
+    if on_error = "" then
+      Printf.sprintf "\n\t  <_other> when 'true' -> %scall 'erlang':'throw'(_T)"
+        restore
+    else ""
+  in
   Printf.sprintf
     {json|try
 %s
@@ -2061,10 +2071,9 @@ of
 catch
     <_C, _T, _S> ->
 	%scase _T of
-	  <{'emo_return', _rv}> when 'true' -> %s_rv%s%s
-	  <_other> when 'true' -> %scall 'erlang':'throw'(_T)
+	  <{'emo_return', _rv}> when 'true' -> %s_rv%s%s%s
 	end|json}
-    body exit_run restore exit_run restore halt_arm on_error restore
+    body exit_run restore exit_run restore halt_arm on_error leftover_arm
 
 (* ---- Statements ----
 
@@ -3984,6 +3993,20 @@ let rt_source =
 		    end
 	end
 
+%% The float refusals: an Erlang float is finite by construction, so the
+%%   arithmetic that IEEE hardware answers with an infinity raises
+%%   badarith — named here with the interpreter's own sentences, the
+%%   other targets' rule (E3005, E3015).
+'emo_float_overflow'/0 =
+    fun () ->
+	call 'erlang':'error'
+	  ({'emo_runtime_error', #{#<102>(8,1,'integer',['unsigned'|['big']]),#<108>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<97>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']]),#<32>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<118>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<114>(8,1,'integer',['unsigned'|['big']]),#<102>(8,1,'integer',['unsigned'|['big']]),#<108>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<119>(8,1,'integer',['unsigned'|['big']])}#})
+
+'emo_div_zero'/0 =
+    fun () ->
+	call 'erlang':'error'
+	  ({'emo_runtime_error', #{#<100>(8,1,'integer',['unsigned'|['big']]),#<105>(8,1,'integer',['unsigned'|['big']]),#<118>(8,1,'integer',['unsigned'|['big']]),#<105>(8,1,'integer',['unsigned'|['big']]),#<115>(8,1,'integer',['unsigned'|['big']]),#<105>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<110>(8,1,'integer',['unsigned'|['big']]),#<32>(8,1,'integer',['unsigned'|['big']]),#<98>(8,1,'integer',['unsigned'|['big']]),#<121>(8,1,'integer',['unsigned'|['big']]),#<32>(8,1,'integer',['unsigned'|['big']]),#<122>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<114>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']])}#})
+
 'emo_add'/2 =
     fun (_a, _b) ->
 	case _a of
@@ -4008,7 +4031,13 @@ let rt_source =
 	  <_x> when call 'erlang':'is_float'(_x) ->
 	      case _b of
 		<_y> when call 'erlang':'is_float'(_y) ->
-		    call 'erlang':'+'(_x, _y)
+		    try call 'erlang':'+'(_x, _y)
+		    of <_r> -> _r
+		    catch <_C, _T, _S> ->
+			case _T of
+			  <'badarith'> when 'true' -> apply 'emo_float_overflow'/0 ()
+			  <_other> when 'true' -> call 'erlang':'error'(_T)
+			end
 		<_other> when 'true' -> apply 'emo_type_error'/2 (_a, _b)
 	      end
 	  <_other> when 'true' -> apply 'emo_type_error'/2 (_a, _b)
@@ -4032,7 +4061,13 @@ let rt_source =
 	  <_x> when call 'erlang':'is_float'(_x) ->
 	      case _b of
 		<_y> when call 'erlang':'is_float'(_y) ->
-		    call 'erlang':'-'(_x, _y)
+		    try call 'erlang':'-'(_x, _y)
+		    of <_r> -> _r
+		    catch <_C, _T, _S> ->
+			case _T of
+			  <'badarith'> when 'true' -> apply 'emo_float_overflow'/0 ()
+			  <_other> when 'true' -> call 'erlang':'error'(_T)
+			end
 		<_other> when 'true' -> apply 'emo_type_error'/2 (_a, _b)
 	      end
 	  <_other> when 'true' -> apply 'emo_type_error'/2 (_a, _b)
@@ -4156,12 +4191,21 @@ let rt_source =
 	  <_x> when call 'erlang':'is_float'(_x) ->
 	      case _b of
 		<_y> when call 'erlang':'is_float'(_y) ->
-		    call 'erlang':'*'(_x, _y)
+		    try call 'erlang':'*'(_x, _y)
+		    of <_r> -> _r
+		    catch <_C, _T, _S> ->
+			case _T of
+			  <'badarith'> when 'true' -> apply 'emo_float_overflow'/0 ()
+			  <_other> when 'true' -> call 'erlang':'error'(_T)
+			end
 		<_other> when 'true' -> apply 'emo_type_error'/2 (_a, _b)
 	      end
 	  <_other> when 'true' -> apply 'emo_type_error'/2 (_a, _b)
 	end
 
+%% The float division: the divisor is tested first (-0.0 compares equal,
+%%   the evaluator's own test), then the quotient under the badarith
+%%   catch — 1e308/1e-308 leaves the range with no zero in sight.
 'emo_div'/2 =
     fun (_a, _b) ->
 	case _a of
@@ -4180,7 +4224,17 @@ let rt_source =
 	  <_x> when call 'erlang':'is_float'(_x) ->
 	      case _b of
 		<_y> when call 'erlang':'is_float'(_y) ->
-		    call 'erlang':'/'(_x, _y)
+		    case call 'erlang':'=='(_y, 0.0) of
+		      <'true'> when 'true' -> apply 'emo_div_zero'/0 ()
+		      <'false'> when 'true' ->
+			  try call 'erlang':'/'(_x, _y)
+			  of <_r> -> _r
+			  catch <_C, _T, _S> ->
+			      case _T of
+				<'badarith'> when 'true' -> apply 'emo_float_overflow'/0 ()
+				<_other> when 'true' -> call 'erlang':'error'(_T)
+			      end
+		    end
 		<_other> when 'true' -> apply 'emo_type_error'/2 (_a, _b)
 	      end
 	  <_other> when 'true' -> apply 'emo_type_error'/2 (_a, _b)
@@ -4204,7 +4258,11 @@ let rt_source =
 	  <_x> when call 'erlang':'is_float'(_x) ->
 	      case _b of
 		<_y> when call 'erlang':'is_float'(_y) ->
-		    call 'math':'fmod'(_x, _y)
+		    case call 'erlang':'=='(_y, 0.0) of
+		      <'true'> when 'true' -> apply 'emo_div_zero'/0 ()
+		      <'false'> when 'true' ->
+			  call 'math':'fmod'(_x, _y)
+		    end
 		<_other> when 'true' -> apply 'emo_type_error'/2 (_a, _b)
 	      end
 	  <_other> when 'true' -> apply 'emo_type_error'/2 (_a, _b)

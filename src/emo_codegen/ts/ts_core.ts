@@ -1497,35 +1497,54 @@ const E: any = {
     return m;
   },
 
+  // The float answers: every float operation hands back a finite
+  // binary64 or the program refuses — an infinity or a NaN is not a
+  // value in Emo (the BEAM cannot hold one), so IEEE hardware never
+  // gets the last word. A zero divisor refuses with the evaluator's
+  // own sentence; arithmetic that leaves the range refuses with the
+  // overflow sentence. -0.0 compares equal to 0.0, the evaluator's own
+  // test. The remainder never leaves the range, so it checks the
+  // divisor alone.
+  floatAnswer(r: number): number {
+    if (!Number.isFinite(r)) throw new EEmoException("float overflow");
+    return r;
+  },
   add(a: any, b: any) {
     if (typeof a === "string" && typeof b === "string") return a + b;
     if (isI64(a) && isI64(b)) return wrap64((a as bigint) + (b as bigint));
     if (bothInt(a, b)) return E.byteAdd(a as number, b as number);
-    if (bothFloat(a, b)) return new EFloat(unfloat(a) + unfloat(b));
+    if (bothFloat(a, b)) return new EFloat(E.floatAnswer(unfloat(a) + unfloat(b)));
     return numMix("+", "two numbers or two strings", a, b);
   },
   sub(a: any, b: any) {
     if (isI64(a) && isI64(b)) return wrap64((a as bigint) - (b as bigint));
     if (bothInt(a, b)) return E.byteSub(a as number, b as number);
-    if (bothFloat(a, b)) return new EFloat(unfloat(a) - unfloat(b));
+    if (bothFloat(a, b)) return new EFloat(E.floatAnswer(unfloat(a) - unfloat(b)));
     return numMix("-", "two numbers", a, b);
   },
   mul(a: any, b: any) {
     if (isI64(a) && isI64(b)) return wrap64((a as bigint) * (b as bigint));
     if (bothInt(a, b)) return E.byteMul(a as number, b as number);
-    if (bothFloat(a, b)) return new EFloat(unfloat(a) * unfloat(b));
+    if (bothFloat(a, b)) return new EFloat(E.floatAnswer(unfloat(a) * unfloat(b)));
     return numMix("*", "two numbers", a, b);
   },
   div(a: any, b: any) {
     if (isI64(a) && isI64(b)) return E.i64Div(a as bigint, b as bigint);
     if (bothInt(a, b)) return E.byteDiv(a as number, b as number);
-    if (bothFloat(a, b)) return new EFloat(unfloat(a) / unfloat(b));
+    if (bothFloat(a, b)) {
+      const y = unfloat(b);
+      if (y === 0) throw new EEmoException("division by zero");
+      return new EFloat(E.floatAnswer(unfloat(a) / y));
+    }
     return numMix("/", "two numbers", a, b);
   },
   mod(a: any, b: any) {
     if (isI64(a) && isI64(b)) return E.i64Mod(a as bigint, b as bigint);
     if (bothInt(a, b)) return E.byteMod(a as number, b as number);
-    if (bothFloat(a, b)) return new EFloat(unfloat(a) % unfloat(b));
+    if (bothFloat(a, b)) {
+      if (unfloat(b) === 0) throw new EEmoException("division by zero");
+      return new EFloat(unfloat(a) % unfloat(b));
+    }
     return numMix("%", "two numbers", a, b);
   },
   // `~` is the one bitwise operator with one operand to name.

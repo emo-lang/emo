@@ -62,12 +62,25 @@ BEAM 后端把 small integer 掩码到有符号 64 位，因为 Erlang 整数是
 原生 64 位寄存器），而特化数值性能的落点是 `c` 目标（step 24 落地的
 那个）。
 
-## Float64：本来就一致
+## Float64：IEEE binary64,只有有限值
 
-与整数不同，浮点不需要修复：今天它在每个目标上都是 IEEE 754
-binary64——OCaml `float`、Wasm `f64`、Erlang float、TypeScript
-后端的 JS `number`。所有目标早已符合，这里的决定只是名字；显示
-与解析规则天然与目标无关。
+浮点在每个目标上都是 IEEE 754 binary64——OCaml `float`、Wasm
+`f64`、Erlang float、TypeScript 后端的 JS `number`——并共享一条
+各目标一致的规则(2026-12-19 定案,关闭 T-05 分歧):**浮点值处处
+有限。** 无穷与 NaN 在 Emo 里不是值;BEAM 装不下它们(Erlang float
+天生有限,`from_bits` 在那里本就拒绝非有限的位型),所以任何目标
+都不会回答一个:
+
+- 除以零或对零取余(`-0.0` 也在内)在运行期拒绝,用求值器自己的
+  句子(`division by zero`,E3005)。
+- IEEE 答案非有限的算术(`1.0e200 * 1.0e200`、
+  `1.0e308 / 1.0e-308`)拒绝,报 `float overflow`(E3015)。
+- 超出 binary64 范围的字面量(`1.0e400`)在编译期拒绝(E1006),
+  与字节、整数字面量的拒绝同一族。
+
+想要护栏的程序自己检查,就像计算器那样:先检查再算。显示与解析
+规则天然与目标无关——`float` 包拒绝构造或打印非有限的值,`math`
+包在自己的门上对非有限输入直接 raise。
 
 ## RISC-V 32 位是代码生成问题，不是语义问题
 

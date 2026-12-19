@@ -2230,7 +2230,8 @@ emo_value emo_add_dyn(emo_value a, emo_value b) {
     return emo_box_i64(r);
   }
   if (ka == EMO_FLOAT64 && kb == EMO_FLOAT64)
-    return emo_box_f64(emo_unbox_f64(a) + emo_unbox_f64(b));
+    return emo_box_f64(
+        emo_add_f64(emo_unbox_f64(a), emo_unbox_f64(b)));
   emo_type_mismatch("+", "two numbers or two strings", a, b);
 }
 
@@ -2259,8 +2260,8 @@ static emo_value emo_arith_dyn(emo_value a, emo_value b, char op) {
   if (ka == EMO_FLOAT64 && kb == EMO_FLOAT64) {
     double x = emo_unbox_f64(a), y = emo_unbox_f64(b);
     switch (op) {
-    case '-': return emo_box_f64(x - y);
-    case '*': return emo_box_f64(x * y);
+    case '-': return emo_box_f64(emo_sub_f64(x, y));
+    case '*': return emo_box_f64(emo_mul_f64(x, y));
     case '/': return emo_box_f64(emo_div_f64(x, y));
     /* the remainder the evaluator answers: fmod, sign of the left */
     default: return emo_box_f64(emo_fmod_f64(x, y));
@@ -5626,13 +5627,33 @@ double emo_f64_from_bits(int64_t bits) {
   return d;
 }
 
-/* The float division and remainder: the evaluator refuses a zero
-   divisor for both (`division by zero`, E3005) where IEEE answers an
-   infinity or a NaN. -0.0 compares equal to 0.0, the evaluator's own
-   test. */
+/* The float answers: every float operation hands back a finite binary64
+   or the program refuses — an infinity or a NaN is not a value in Emo
+   (the BEAM cannot hold one), so IEEE hardware never gets the last word.
+   A zero divisor refuses with the evaluator's own sentence (E3005);
+   arithmetic that leaves the range refuses with E3015. -0.0 compares
+   equal to 0.0, the evaluator's own test. The remainder never leaves the
+   range, so it checks the divisor alone. */
+static double emo_f64_checked(double r) {
+  if (!isfinite(r)) emo_fatal("float overflow");
+  return r;
+}
+
+double emo_add_f64(double x, double y) {
+  return emo_f64_checked(x + y);
+}
+
+double emo_sub_f64(double x, double y) {
+  return emo_f64_checked(x - y);
+}
+
+double emo_mul_f64(double x, double y) {
+  return emo_f64_checked(x * y);
+}
+
 double emo_div_f64(double x, double y) {
   if (y == 0.0) emo_fatal("division by zero");
-  return x / y;
+  return emo_f64_checked(x / y);
 }
 
 double emo_fmod_f64(double x, double y) {

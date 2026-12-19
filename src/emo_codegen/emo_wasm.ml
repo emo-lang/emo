@@ -5609,6 +5609,28 @@ let op_lit (s : string) : W.instr list =
   |> List.of_seq)
   @ [ W.Array_new_fixed (t_bytes, String.length s) ]
 
+(* A refusal thrown from inside an rt body: the message as a literal
+   string through the target's own abort. *)
+let refuse_lit (msg : string) : W.instr list =
+  op_lit msg @ [ W.Struct_new t_vstring; W.Call (rt "throw"); W.Unreachable ]
+
+(* The finite test over the f64 in local [n]: bits 63..52 all ones is an
+   infinity or a NaN — not a value in Emo — so the word leaves the op and
+   the answer is tested before it boxes. The f64 itself stays on the
+   stack for the box. *)
+let f64_finite_fail (n : int) : W.instr list =
+  [
+    W.Local_get n;
+    W.I64_reinterpret_f64;
+    W.I64_const 52L;
+    W.I64_shr_u;
+    W.I64_const 2047L;
+    W.I64_and;
+    W.I64_const 2047L;
+    W.I64_eq;
+    W.If (W.Void, refuse_lit "float overflow", []);
+  ]
+
 (* The refusal at an operator's last arm: the operands in locals [a]
    and [b], the operator and its rule as literals. *)
 let op_mismatch (op : string) (expects : string) (a : int) (b : int) :
@@ -5621,12 +5643,13 @@ let unary_mismatch (op : string) (expects : string) (a : int) : W.instr list =
   @ [ W.Local_get a; W.Call (rt "unary_mismatch"); W.Unreachable ]
 
 (* arithmetic: int path via i64 op, float path via f64 op, a mixed pair
-   refuses naming the operator *)
-let rt_arith (op : string) (int_op : W.instr) (float_body : W.instr list) :
-    W.func_type =
+   refuses naming the operator. [flocals] lets a float body keep its
+   answer (and divisor) in a local while the checks run. *)
+let rt_arith ?(flocals : (int * W.valtype) list = []) (op : string)
+    (int_op : W.instr) (float_body : W.instr list) : W.func_type =
   {
     W.ftype_idx = t_numop;
-    flocals = [];
+    flocals;
     fbody =
       [
         W.If_else
@@ -5654,7 +5677,7 @@ let rt_arith (op : string) (int_op : W.instr) (float_body : W.instr list) :
 let rt_add () =
   {
     W.ftype_idx = t_numop;
-    flocals = [];
+    flocals = [ (1, W.F64) ];
     fbody =
       [
         W.If_else
@@ -5677,7 +5700,9 @@ let rt_add () =
                             ( W.Result W.Anyref,
                               both_float 0 1,
                               f64_of 0 @ f64_of 1
-                              @ [ W.F64_add; W.Struct_new t_vfloat ],
+                              @ (W.F64_add
+                                :: W.Local_tee 2
+                                   :: f64_finite_fail 2 @ [ W.Struct_new t_vfloat ]),
                               op_mismatch "+" "two numbers or two strings" 0 1
                             );
                         ] );
@@ -5686,11 +5711,31 @@ let rt_add () =
       ];
   }
 
-let rt_sub () = rt_arith "-" W.I64_sub [ W.F64_sub; W.Struct_new t_vfloat ]
-let rt_mul () = rt_arith "*" W.I64_mul [ W.F64_mul; W.Struct_new t_vfloat ]
+(* add/sub/mul: the float arm's answer tees into local 2, where the
+   finite test reads it, then boxes. *)
+let rt_sub () =
+  rt_arith ~flocals:[ (1, W.F64) ] "-" W.I64_sub
+    (W.F64_sub :: W.Local_tee 2 :: f64_finite_fail 2 @ [ W.Struct_new t_vfloat ])
 
-(* div/mod: int division truncates *)
-let rt_div () = rt_arith "/" W.I64_div_s [ W.F64_div; W.Struct_new t_vfloat ]
+let rt_mul () =
+  rt_arith ~flocals:[ (1, W.F64) ] "*" W.I64_mul
+    (W.F64_mul :: W.Local_tee 2 :: f64_finite_fail 2 @ [ W.Struct_new t_vfloat ])
+
+(* div: the zero divisor refuses first — the evaluator's own sentence,
+   -0.0 comparing equal — then the quotient's word is tested; a
+   division's answer can leave the range with no zero divisor
+   (1e308 / 1e-308). The divisor tees into local 2 and the test reads
+   the local, leaving both operands for the division. *)
+let rt_div () =
+  rt_arith ~flocals:[ (1, W.F64) ] "/" W.I64_div_s
+    (W.Local_tee 2
+    :: W.Local_get 2
+       :: W.F64_const 0.
+       :: W.F64_eq
+       :: W.If (W.Void, refuse_lit "division by zero", [])
+       :: W.F64_div
+       :: W.Local_tee 2
+       :: f64_finite_fail 2 @ [ W.Struct_new t_vfloat ])
 
 (* The float remainder by the evaluator's rule — C's fmod, the sign
    of the left operand. WebAssembly has no remainder opcode: the old
@@ -5737,48 +5782,42 @@ let rt_mod () : W.func_type =
                           W.Ref_cast t_vfloat;
                           W.Struct_get (t_vfloat, 0);
                           W.Local_set 3;
-                          (* the NaN gate: y zero, or either operand not finite — only
-               a finite value survives `v - v == 0` *)
+                          (* the gate: a zero divisor refuses with the evaluator's
+                             own sentence (the old gate answered 0/0, a NaN); a
+                             non-finite operand would refuse too, but no float
+                             value is non-finite any more — the test stays for
+                             the algorithm's sake *)
                           W.If_else
                             ( W.Result W.Anyref,
-                              [
-                                W.Local_get 3;
-                                W.F64_const 0.;
-                                W.F64_eq;
-                                W.Local_get 2;
-                                W.Local_get 2;
-                                W.F64_sub;
-                                W.F64_const 0.;
-                                W.F64_eq;
-                                W.I32_eqz;
-                                W.I32_or;
-                                W.Local_get 3;
-                                W.Local_get 3;
-                                W.F64_sub;
-                                W.F64_const 0.;
-                                W.F64_eq;
-                                W.I32_eqz;
-                                W.I32_or;
-                              ],
-                              [
-                                W.F64_const 0.;
-                                W.F64_const 0.;
-                                W.F64_div;
-                                W.Struct_new t_vfloat;
-                              ],
-                              [
-                                W.If_else
-                                  ( W.Result W.F64,
-                                    [ W.Local_get 2; W.F64_const 0.; W.F64_lt ],
-                                    [ W.F64_const 0.; W.Local_get 2; W.F64_sub ],
-                                    [ W.Local_get 2 ] );
-                                W.Local_set 4;
-                                W.If_else
-                                  ( W.Result W.F64,
-                                    [ W.Local_get 3; W.F64_const 0.; W.F64_lt ],
-                                    [ W.F64_const 0.; W.Local_get 3; W.F64_sub ],
-                                    [ W.Local_get 3 ] );
-                                W.Local_set 5;
+                              [ W.Local_get 3; W.F64_const 0.; W.F64_eq ],
+                              refuse_lit "division by zero",
+                              W.Local_get 2
+                              :: W.Local_get 2
+                              :: W.F64_sub
+                              :: W.F64_const 0.
+                              :: W.F64_eq
+                              :: W.I32_eqz
+                              :: W.Local_get 3
+                              :: W.Local_get 3
+                              :: W.F64_sub
+                              :: W.F64_const 0.
+                              :: W.F64_eq
+                              :: W.I32_eqz
+                              :: W.I32_or
+                              :: W.If (W.Void, refuse_lit "float overflow", [])
+                              :: [
+                                   W.If_else
+                                     ( W.Result W.F64,
+                                       [ W.Local_get 2; W.F64_const 0.; W.F64_lt ],
+                                       [ W.F64_const 0.; W.Local_get 2; W.F64_sub ],
+                                       [ W.Local_get 2 ] );
+                                   W.Local_set 4;
+                                   W.If_else
+                                     ( W.Result W.F64,
+                                       [ W.Local_get 3; W.F64_const 0.; W.F64_lt ],
+                                       [ W.F64_const 0.; W.Local_get 3; W.F64_sub ],
+                                       [ W.Local_get 3 ] );
+                                   W.Local_set 5;
                                 W.If_else
                                   ( W.Result W.Anyref,
                                     [ W.Local_get 4; W.Local_get 5; W.F64_lt ],

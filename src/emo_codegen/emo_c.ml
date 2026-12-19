@@ -501,14 +501,6 @@ let compare_text (op : Ast.binop) : string =
   | Ast.Ge -> ">="
   | _ -> assert false
 
-let arith_text (op : Ast.binop) : string =
-  match op with
-  | Ast.Add -> "+"
-  | Ast.Sub -> "-"
-  | Ast.Mul -> "*"
-  | Ast.Div -> "/"
-  | _ -> assert false
-
 (* One value as C code of a native scalar type: what a use site needs
    when the static type is native. String is not on this list — since
    step 49 it lives in the dynamic world. *)
@@ -2273,8 +2265,12 @@ and emit_binary env (result_ty : Emo_check.t) (op : Ast.binop) (l : Emo_ir.expr)
     | Emo_check.Byte, Shr ->
         Printf.sprintf "(uint8_t)emo_shr_i64((int64_t)(%s), (int64_t)(%s))" a b
     | Emo_check.Byte, _ -> refuse "this Byte operation"
-    (* Float64: plain IEEE arithmetic and comparison. *)
-    | Emo_check.Float64, (Add | Sub | Mul) -> plain (arith_text op)
+    (* Float64: every arithmetic answer is checked — an infinity or a NaN
+       is not a value in Emo, so IEEE hardware never gets the last word.
+       Comparison stays plain: it manufactures nothing. *)
+    | Emo_check.Float64, Add -> Printf.sprintf "emo_add_f64(%s, %s)" a b
+    | Emo_check.Float64, Sub -> Printf.sprintf "emo_sub_f64(%s, %s)" a b
+    | Emo_check.Float64, Mul -> Printf.sprintf "emo_mul_f64(%s, %s)" a b
     | Emo_check.Float64, Div ->
         (* the evaluator refuses a zero divisor; IEEE would answer an
            infinity *)

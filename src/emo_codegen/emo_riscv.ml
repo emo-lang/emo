@@ -2717,6 +2717,21 @@ and emit_binary env d (ty : Emo_check.t) ~(boxed : bool) (op : Emo_ast.binop)
           | _ -> assert false
         in
         put env "    %s fa0, fa0, fa1\n" mnemonic;
+        (* the answer's word: an all-ones exponent is an infinity or a
+           NaN — not a value in Emo, so the arithmetic that leaves the
+           range refuses with the other targets' sentence (E3015). The
+           branch skips the fail when the exponent is anything else —
+           a finite answer. *)
+        put env "    fmv.x.d t0, fa0\n";
+        put env "    srli t0, t0, 52\n";
+        put env "    andi t0, t0, 2047\n";
+        put env "    li t1, 2047\n";
+        put env "    bne t0, t1, 1f\n";
+        let label = string_label env "float overflow" in
+        put env "    la a0, %s\n" label;
+        put env "    la a1, %s_end\n" label;
+        call_runtime env "emo_fail";
+        put env "1:\n";
         if boxed then box_result env "emo_box_f64"
     | Emo_ast.Add, Emo_check.String ->
         emit_expr env (d + 1) l;
@@ -9314,6 +9329,11 @@ emo_add_dyn:
     fld fa0, 8(s0)
     fld fa1, 8(s1)
     fadd.d fa0, fa0, fa1
+    fmv.x.d t0, fa0
+    srli t0, t0, 52
+    andi t0, t0, 2047
+    li t1, 2047
+    beq t0, t1, .Ldyn_flo
     call emo_box_f64
     j .Ldyn_done
 .Lad_str:
@@ -9372,6 +9392,11 @@ emo_sub_dyn:
     fld fa0, 8(s0)
     fld fa1, 8(s1)
     fsub.d fa0, fa0, fa1
+    fmv.x.d t0, fa0
+    srli t0, t0, 52
+    andi t0, t0, 2047
+    li t1, 2047
+    beq t0, t1, .Ldyn_flo
     call emo_box_f64
     j .Ldyn_done
 
@@ -9417,6 +9442,11 @@ emo_mul_dyn:
     fld fa0, 8(s0)
     fld fa1, 8(s1)
     fmul.d fa0, fa0, fa1
+    fmv.x.d t0, fa0
+    srli t0, t0, 52
+    andi t0, t0, 2047
+    li t1, 2047
+    beq t0, t1, .Ldyn_flo
     call emo_box_f64
     j .Ldyn_done
 
@@ -9453,7 +9483,8 @@ emo_div_dyn:
     j .Ldyn_bad
 .Ldiv_float:
     # the evaluator refuses a zero divisor for floats too (IEEE would
-    # answer an infinity)
+    # answer an infinity), and the quotient's word is tested — a
+    # division can leave the range with no zero in sight
     fld fa0, 8(s0)
     fld fa1, 8(s1)
     li t0, 0
@@ -9461,6 +9492,11 @@ emo_div_dyn:
     feq.d t0, fa1, fa2
     bnez t0, .Ldiv_zero
     fdiv.d fa0, fa0, fa1
+    fmv.x.d t0, fa0
+    srli t0, t0, 52
+    andi t0, t0, 2047
+    li t1, 2047
+    beq t0, t1, .Ldyn_flo
     call emo_box_f64
     j .Ldyn_done
 .Ldiv_int:
@@ -9937,6 +9973,13 @@ emo_ge_dyn:
     ld s1, 16(sp)
     addi sp, sp, 32
     ret
+.Ldyn_flo:
+    # the float family's overflow: the answer's word carried an all-ones
+    # exponent — an infinity or a NaN, not a value in Emo — so the
+    # arithmetic refuses with the other targets' sentence (E3015)
+    la a0, msg_float_overflow
+    la a1, msg_float_overflow_end
+    call emo_fail
 .Ldyn_bad:
     # The interpreter's own sentence (E3001): the operator's words — t3
     # the id the entry set — then the two kinds. `>` and `>=` arrive
@@ -11299,6 +11342,9 @@ msg_op_shr_end:
 msg_div_zero:
     .ascii "division by zero"
 msg_div_zero_end:
+msg_float_overflow:
+    .ascii "float overflow"
+msg_float_overflow_end:
 msg_shift_neg:
     .ascii "shift count must be non-negative"
 msg_shift_neg_end:

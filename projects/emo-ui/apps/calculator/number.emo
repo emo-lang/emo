@@ -101,9 +101,11 @@ def parse(entry String) Float64 {
 
 // Each answers `(R.ok, value)` or `(R.error, why)`. The two failures are
 // the ones a person can make from the keypad — a division by zero and a
-// result past the range — and both are checked before the arithmetic
-// that would raise: the interpreter and `ocaml` make `x / 0.0` a runtime
-// error (E3005) where `c`, `typescript` and `wasm` make it an infinity.
+// result past the range — and both are checked before the arithmetic,
+// which refuses them on every target these days: `x / 0.0` is the
+// E3005 runtime error everywhere, and an answer past the range is the
+// E3015 float overflow. The checks stay: the app answers an error
+// message on the keypad, not a dead program.
 def add(a Float64, b Float64) (R, Float64) {
   const out = a + b
   if !inside(out) {
