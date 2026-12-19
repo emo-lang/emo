@@ -852,36 +852,20 @@ def f() Int64 {
 
 println("loop ok")
 println(f())|}));
-    tc "the builtin Exception constructs with a message" (fun () ->
+    tc "the builtin Exception's message renders uncaught" (fun () ->
+        let diagnostic = program_err {|raise Exception.new("boom")|} in
+        Alcotest.(check string) "code" "E3010" (code_of diagnostic);
         Alcotest.(check string)
-          "field" "boom\n"
-          (run_program
-             {|const e = Exception.new(message: "boom")
-println(e.message)|}));
-    tc "the builtin Exception constructs with data" (fun () ->
-        Alcotest.(check string)
-          "fields" "rich\n2\nnet\n7\n"
-          (run_program
-             {|const e = Exception.with_data("rich", { "kind": "net", "code": 7 })
-println(e.message)
-println(e.data.length())
-println(e.data.get("kind"))
-println(e.data.get("code"))|}));
-    tc "a message-only exception carries an empty data Map" (fun () ->
-        Alcotest.(check string)
-          "field" "0\n"
-          (run_program {|println(Exception.new("boom").data.length())|}));
-    tc "Exception.new is strict about its arguments" (fun () ->
-        let diagnostic = program_err "Exception.new()" in
+          "message" "uncaught exception: boom" diagnostic.Diagnostic.message);
+    tc "the eval is strict about Exception.new's arguments" (fun () ->
+        let diagnostic = eval_err "Exception.new()" in
         Alcotest.(check string) "code" "E3007" (code_of diagnostic);
-        let diagnostic =
-          program_err "Exception.new(message: \"a\", other: 1)"
-        in
+        let diagnostic = eval_err "Exception.new(message: \"a\", other: 1)" in
         Alcotest.(check string) "code" "E3007" (code_of diagnostic));
-    tc "Exception.with_data is strict about its arguments" (fun () ->
-        let diagnostic = program_err {|Exception.with_data("boom")|} in
+    tc "the eval is strict about Exception.with_data's arguments" (fun () ->
+        let diagnostic = eval_err {|Exception.with_data("boom")|} in
         Alcotest.(check string) "code" "E3007" (code_of diagnostic);
-        let diagnostic = program_err {|Exception.with_data("a", "b", "c")|} in
+        let diagnostic = eval_err {|Exception.with_data("a", "b", "c")|} in
         Alcotest.(check string) "code" "E3007" (code_of diagnostic));
     tc "raising the exception instance terminates uncaught" (fun () ->
         let diagnostic = program_err {|raise Exception.new(message: "boom")|} in
@@ -1328,13 +1312,10 @@ println(User.new(name: "Ada", age: 36).to_string())|}));
              {|enum Color { red, green }
 println(Color.red.to_string())
 println("${Color.red}")|}));
-    tc "exceptions render as their message" (fun () ->
+    tc "an uncaught exception's render is its message" (fun () ->
+        let diagnostic = program_err {|raise Exception.new(message: "boom")|} in
         Alcotest.(check string)
-          "exception" "boom\nboom\n"
-          (run_program
-             {|const e = Exception.new(message: "boom")
-println(e.to_string())
-println("${e}")|}));
+          "message" "uncaught exception: boom" diagnostic.Diagnostic.message);
     tc "a class's to_string answers only an explicit call" (fun () ->
         Alcotest.(check string)
           "render" "#Point(x: 1, y: 2)\n(1, 2)\nat #Point(x: 1, y: 2)\n"

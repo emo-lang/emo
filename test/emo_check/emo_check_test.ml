@@ -1198,25 +1198,54 @@ println(size({ 1: "x", 2: "y" }))|}
           Alcotest.fail ("codes: " ^ codes_dump diagnostics);
         Alcotest.(check int) "count" 0 (List.length diagnostics));
     tc "Exception.new is strict about the argument shapes" (fun () ->
-        let diagnostics = check "Exception.new()" in
+        let diagnostics = check "raise Exception.new()" in
         Alcotest.(check bool) "E4009" true (has_code diagnostics "E4009");
-        let diagnostics = check {|Exception.new("a", "b", "c")|} in
+        let diagnostics = check {|raise Exception.new("a", "b", "c")|} in
         Alcotest.(check bool) "E4009" true (has_code diagnostics "E4009");
-        let diagnostics = check {|Exception.new("a", { "k": 1 })|} in
+        let diagnostics = check {|raise Exception.new("a", { "k": 1 })|} in
         Alcotest.(check bool) "E4009" true (has_code diagnostics "E4009");
-        let diagnostics = check {|Exception.with_data("a")|} in
+        let diagnostics = check {|raise Exception.with_data("a")|} in
         Alcotest.(check bool) "E4009" true (has_code diagnostics "E4009"));
     tc "Exception.new and Exception.with_data are strict about the types"
       (fun () ->
-        let diagnostics = check "Exception.new(123)" in
+        let diagnostics = check "raise Exception.new(123)" in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");
-        let diagnostics = check {|Exception.with_data("x", 42)|} in
+        let diagnostics = check {|raise Exception.with_data("x", 42)|} in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
     tc "Exception.with_data keeps message-first named order" (fun () ->
         let diagnostics =
-          check {|Exception.with_data(data: { "k": 1 }, message: "x")|}
+          check {|raise Exception.with_data(data: { "k": 1 }, message: "x")|}
         in
         Alcotest.(check bool) "E4009" true (has_code diagnostics "E4009"));
+    tc "the exception construction is admitted inside the raise operand only"
+      (fun () ->
+        let one code source =
+          let diagnostics = check source in
+          Alcotest.(check int) (code ^ ": count") 1 (List.length diagnostics);
+          Alcotest.(check bool)
+            (code ^ ": the code") true
+            (has_code diagnostics code)
+        in
+        one "E4037" {|const e = Exception.new("boom")|};
+        one "E4037" {|Exception.with_data("m", { "k": 1 })|};
+        one "E4037" {|def f() {
+  Exception.new("in a def")
+}
+f()|};
+        (* the payload refusal beside it reports too; the position rule
+           is what this pin asks after *)
+        let diagnostics = check {|Atomic.new(Exception.new("an argument"))|} in
+        Alcotest.(check bool)
+          "E4037 under a refusing constructor" true
+          (has_code diagnostics "E4037");
+        (* inside the operand the construction stays clean, nested
+           expression shapes included *)
+        let diagnostics =
+          check
+            {|raise (if 1 < 2 { Exception.new("a") } else { Exception.new("b") })|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
     tc "the raise sugar checks like the written raise" (fun () ->
         let diagnostics = check {|:raise "boom"|} in
         if List.length diagnostics > 0 then

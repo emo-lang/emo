@@ -8150,13 +8150,36 @@ let atomic_refusal_tests =
           (List.map fst got))
       every_target
   in
+  (* the constructor's list carries one E4037 beside the payload
+     refusals: the `Exception.new` argument sits outside a `raise`, the
+     construction gate's own refusal (CHECK.md) *)
+  let pin_constructor target =
+    let got = diagnostics target atomic_refusal_new_source in
+    let exception_msg =
+      "`Atomic` covers `Int64`, `Bool`, and `Bytes` only, got `Exception`"
+    in
+    let gate_msg =
+      "`Exception.new` builds what a `raise` carries — construct it inside the \
+       `raise`, as its operand"
+    in
+    let expected =
+      List.fold_right
+        (fun msg acc ->
+          if String.equal msg exception_msg then
+            ("E4027", exception_msg) :: ("E4037", gate_msg) :: acc
+          else ("E4027", msg) :: acc)
+        atomic_refusal_new_expected []
+    in
+    Alcotest.(check (list (pair string string)))
+      (target ^ ": the constructor refusals, position gate included")
+      expected got
+  in
   [
     tc "every non-scalar payload refuses by name in a type position" (fun () ->
         pin_e4027 "type-position" atomic_refusal_type_source
           atomic_refusal_type_expected);
     tc "every non-scalar payload refuses by name at the constructor" (fun () ->
-        pin_e4027 "constructor" atomic_refusal_new_source
-          atomic_refusal_new_expected);
+        List.iter pin_constructor every_target);
     tc "the op-level refusals name the operation and the payload" (fun () ->
         List.iter
           (fun target ->

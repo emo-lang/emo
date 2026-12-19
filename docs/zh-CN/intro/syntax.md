@@ -218,7 +218,7 @@ raise Exception.new(message: "queue drained below zero")
 raise Exception.with_data("connect timed out", { "op": "connect", "peer": host })
 ```
 
-`:raise` 糖免掉构造器的仪式，写出这两个形状（见上面的糖条目）。抛出无法被捕获——Emo 没有 catch 构造——且 `raise` 的操作数必须是 `Exception` 实例。两个内置名字都是保留的：任何声明——无论何种形式——都不能取 `Exception`，也不能取结果枚举 `R`。未捕获的异常只杀死出错的进程，监督是库层面的事（见[并发](concurrency.md)）。没有受检异常。
+`:raise` 糖免掉构造器的仪式，写出这两个形状（见上面的糖条目）。抛出无法被捕获——Emo 没有 catch 构造——且 `raise` 的操作数必须是 `Exception` 实例。构造器在别处一概不答应：写在 `raise` 操作数之外的 `Exception.new` / `Exception.with_data` 是编译错误（E4037）——构造出来的异常没有别的读者，没有任何东西能捕获它，`Exception` 也不是注解可以引用的类型。两个内置名字都是保留的：任何声明——无论何种形式——都不能取 `Exception`，也不能取结果枚举 `R`。未捕获的异常只杀死出错的进程，监督是库层面的事（见[并发](concurrency.md)）。没有受检异常。
 
 ## 可变性（Mutability）
 

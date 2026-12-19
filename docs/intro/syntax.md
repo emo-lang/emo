@@ -217,7 +217,7 @@ raise Exception.new(message: "queue drained below zero")
 raise Exception.with_data("connect timed out", { "op": "connect", "peer": host })
 ```
 
-The `:raise` sugar writes these two shapes without the constructor ceremony (see the sugar bullet above). A raise cannot be caught — Emo has no catch construct — and the `raise` operand must be an `Exception` instance. Both built-in names are reserved: no declaration, whatever its kind, can take `Exception`, and none can take the result enum `R`. Uncaught exceptions kill only the offending process, and supervision is library-level (see [Concurrency](concurrency.md)). There are no checked exceptions.
+The `:raise` sugar writes these two shapes without the constructor ceremony (see the sugar bullet above). A raise cannot be caught — Emo has no catch construct — and the `raise` operand must be an `Exception` instance. The constructors answer nowhere else: an `Exception.new` / `Exception.with_data` written outside a `raise` operand is a compile error (E4037), because a built exception has no other reader — there is nothing to catch it with, and `Exception` names no type an annotation could ask for. Both built-in names are reserved: no declaration, whatever its kind, can take `Exception`, and none can take the result enum `R`. Uncaught exceptions kill only the offending process, and supervision is library-level (see [Concurrency](concurrency.md)). There are no checked exceptions.
 
 ## Mutability
 

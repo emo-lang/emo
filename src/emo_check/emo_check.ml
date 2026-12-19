@@ -201,6 +201,12 @@ type ctx = {
       (* the compile-time window: true while a `// #macro` def's signature
          or body is being collected/checked — the only place the `Syntax`
          type and the `Syntax` namespace may be named *)
+  in_raise : bool ref;
+      (* true while a `raise` operand is being checked — the only place
+         `Exception.new` / `Exception.with_data` are admitted: the
+         construction's value has no reader but the raise (there is no
+         catch), and the compiled targets answer a held construction five
+         ways (CHECK.md) *)
   macro_names : (string, unit) Hashtbl.t;
       (* the module's `// #macro` def names, so signature resolution can
          reopen the window without the item at hand *)
@@ -1260,6 +1266,7 @@ let analyze ~file ~(source : string) : ctx * Ast.item list =
       pgroups = Hashtbl.create 0;
       program_checked = false;
       macro_ok = ref false;
+      in_raise = ref false;
       type_params = ref [];
       type_arg_notes = ref [];
       macro_names = Hashtbl.create 4;
@@ -4458,7 +4465,23 @@ and check_method_call ctx env span recv mname args : t =
        `with_data` takes the message and a data Map — two fixed-arity
        constructors, no optional argument. The data rides the instance
        and reads back through `e.data`. Named arguments keep
-       message-first order: the runtime binds positionally. *)
+       message-first order: the runtime binds positionally. The
+       construction is admitted only inside a `raise` operand: there is
+       no catch, so a held exception has no reader, and the compiled
+       targets answer the held construction five ways (CHECK.md) — the
+       checker refuses the shape before any target answers. *)
+      if not !(ctx.in_raise) then
+        report ctx span "E4037"
+          (Printf.sprintf
+             "`Exception.%s` builds what a `raise` carries — construct it \
+              inside the `raise`, as its operand"
+             mname)
+          ~hint:
+            (Printf.sprintf
+               "write `raise Exception.%s(...)`; a built exception has no \
+                other reader — there is no catch, and on the compiled targets \
+                the construction itself is the raise"
+               mname);
       let arg_values =
         List.map
           (fun a -> (a.Ast.arg_name, check_expr ctx env a.Ast.arg_value))
@@ -6121,7 +6144,13 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
       ignore (check_expr ctx env message);
       env
   | Ast.Raise e ->
+      (* the operand is the one place an exception may be constructed:
+         the window opens over the whole operand subtree and closes at
+         the raise's end *)
+      let was = !(ctx.in_raise) in
+      ctx.in_raise := true;
       let t = check_expr ctx env e in
+      ctx.in_raise := was;
       (match t with
       | ClassType ("Exception", []) | Unknown -> ()
       | other ->
@@ -6949,6 +6978,7 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
     pgroups = tables.pgroups;
     program_checked = false;
     macro_ok = ref false;
+    in_raise = ref false;
     type_params = ref [];
     type_arg_notes = ref [];
     macro_names = Hashtbl.create 4;
@@ -7280,6 +7310,7 @@ let check_module_typed ~(modules : string list list)
         | None -> Hashtbl.create 0);
       program_checked = Option.is_some program;
       macro_ok = ref false;
+      in_raise = ref false;
       type_params = ref [];
       type_arg_notes = ref [];
       macro_names = Hashtbl.create 4;
