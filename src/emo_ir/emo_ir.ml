@@ -149,6 +149,11 @@ type symbol =
   | S_interface (* a declared interface, a type reference *)
   | S_global of { gname : string } (* a module-level `var` *)
   | S_enum
+  | S_const of { mangled : string }
+(* a const binding's zero-arg memoized thunk: reading the name is
+         the thunk's own call, so a surface call of it (`f()`, `f(x)`) is
+         the dynamic one — the read/call distinction a plain S_func
+         cannot carry *)
 
 type env = {
   symbols : (string list * string, symbol) Hashtbl.t; (* module path × name *)
@@ -452,6 +457,10 @@ and lower_expr env (e : Ast.expr) : expr =
                read inside another const's initializer) needs it to know
                the class. *)
             expr (Call { func = mangled; args = [] })
+        | Some (S_const { mangled }) ->
+            (* The thunk shape: the same read lowering as the params = []
+               arm above — the name's value is the thunk's answer. *)
+            expr (Call { func = mangled; args = [] })
         | Some (S_func { mangled; _ }) | Some (S_class { mangled; _ }) ->
             expr (Global mangled)
         | Some (S_global { gname }) -> expr (Global_var gname)
@@ -491,6 +500,10 @@ and lower_expr env (e : Ast.expr) : expr =
           | Some (S_func { mangled; params }) when params = [] ->
               (* A const binding: calling the zero-arg function
                  evaluates it. *)
+              expr (Call { func = mangled; args = [] })
+          | Some (S_const { mangled }) ->
+              (* The thunk shape: the same read lowering as the params = []
+                 arm above. *)
               expr (Call { func = mangled; args = [] })
           | Some (S_func { mangled; _ }) -> expr (Global mangled)
           | Some (S_global { gname }) ->
@@ -595,6 +608,25 @@ and lower_map_arg env (entry : Ast.expr) : expr =
       raise (Lower_error "`Map.new` takes (key, value) pairs of two elements")
 
 and lower_call env span callee args =
+  let lower_args () =
+    List.map (fun { Ast.arg_value; _ } -> lower_expr env arg_value) args
+  in
+  (* A const thunk called (`f()`, `f(x)`, `mod.f()`): reading the name is
+     itself the thunk's zero-arg call, so this surface call is the
+     dynamic one — a direct `Call` here would answer the thunk's value
+     and drop the call whole (`const f = -> …`, then `f()` at the
+     program's top level or inside a def answers nothing). The shape is
+     the one the zero-param-with-arguments arm in [lower_dispatch]
+     states; the thunk cannot read as a plain def because the symbol
+     table says S_const. *)
+  if is_const_thunk env callee then
+    {
+      ety = type_of env span;
+      desc = Call_value { f = lower_expr env callee; args = lower_args () };
+    }
+  else lower_dispatch env span callee args
+
+and lower_dispatch env span callee args =
   let lower_args () =
     List.map (fun { Ast.arg_value; _ } -> lower_expr env arg_value) args
   in
@@ -787,9 +819,31 @@ and lower_call env span callee args =
                     };
               }))
 
+(* True when the callee names a const thunk: the name's read is the
+   thunk's own zero-arg call, so a surface call of it is the dynamic
+   one. Bare names in the current module (unless shadowed by a local)
+   and module-qualified chains resolve the same way resolve_callee
+   does. *)
+and is_const_thunk env (callee : Ast.expr) : bool =
+  match dotted_path callee with
+  | Some (module_path, name) -> (
+      let module_path = relativize env (substitute_alias env module_path) in
+      match Hashtbl.find_opt env.symbols (module_path, name) with
+      | Some (S_const _) -> true
+      | _ -> false)
+  | None -> (
+      match callee.Ast.desc with
+      | Ast.Ident name when not (List.mem name env.locals) -> (
+          match lookup_symbol env env.current name with
+          | Some (S_const _) -> true
+          | _ -> false)
+      | _ -> false)
+
 (* A call's callee resolves when its dotted chain addresses a def or
-   class: plain names in the current module (unless shadowed by a
-   local), and module-qualified chains. *)
+   class: plain names in the current module (unless shadowed by a local),
+   and module-qualified chains. A const thunk resolves to nothing here —
+   lower_call intercepts it first, and a spawn of one falls to the
+   Spawn_value fallback, which spawns the dynamic call. *)
 and resolve_callee env (callee : Ast.expr) : (string * string list) option =
   match dotted_path callee with
   | Some (module_path, name) -> (
@@ -797,7 +851,12 @@ and resolve_callee env (callee : Ast.expr) : (string * string list) option =
       match Hashtbl.find_opt env.symbols (module_path, name) with
       | Some (S_func { mangled; params }) -> Some (mangled, params)
       | Some (S_class { mangled; params }) -> Some (mangled, params)
-      | Some S_enum | Some S_interface | Some (S_global _) | None -> None)
+      | Some S_enum
+      | Some S_interface
+      | Some (S_global _)
+      | Some (S_const _)
+      | None ->
+          None)
   | None -> (
       match callee.Ast.desc with
       | Ast.Ident name when not (List.mem name env.locals) -> (
@@ -1576,9 +1635,8 @@ let lower (input : input) : program =
                   in
                   Hashtbl.replace symbols
                     ([ g.Ast.group_name ], cname)
-                    (S_func { mangled; params = [] });
-                  Hashtbl.replace symbols (m.mpath, cname)
-                    (S_func { mangled; params = [] }))
+                    (S_const { mangled });
+                  Hashtbl.replace symbols (m.mpath, cname) (S_const { mangled }))
                 g.Ast.group_consts
           | Ast.Item_foreign f ->
               Hashtbl.replace symbols
@@ -1623,7 +1681,7 @@ let lower (input : input) : program =
                  destructured local stays a plain binding: the thunk
                  could not see that local. *)
               Hashtbl.replace symbols (m.mpath, name)
-                (S_func { mangled = mangle m.mpath name; params = [] })
+                (S_const { mangled = mangle m.mpath name })
           | _ -> ())
         m.mitems)
     input.modules;
@@ -1874,7 +1932,9 @@ let lower (input : input) : program =
                     match
                       Hashtbl.find_opt symbols ([ g.Ast.group_name ], cname)
                     with
-                    | Some (S_func { mangled; _ }) -> mangled
+                    | Some (S_func { mangled; _ }) | Some (S_const { mangled })
+                      ->
+                        mangled
                     | _ -> mangle m.mpath (g.Ast.group_name ^ "__" ^ cname)
                   in
                   (* A group const memoizes like a module-level one: the
@@ -1984,7 +2044,7 @@ let lower (input : input) : program =
                   _;
                 }
               when match Hashtbl.find_opt symbols (input.entry, name) with
-                   | Some (S_func { params = []; _ }) -> true
+                   | Some (S_func { params = []; _ }) | Some (S_const _) -> true
                    | _ -> false ->
                 (* The const's binding stays: top-level reads resolve to
                    the local, which is what keeps a const holding a
@@ -2006,7 +2066,8 @@ let lower (input : input) : program =
         match s with
         | Let { mutable_ = false; name; _ } -> (
             match Hashtbl.find_opt symbols (input.entry, name) with
-            | Some (S_func { mangled; params = [] }) ->
+            | Some (S_func { mangled; params = [] })
+            | Some (S_const { mangled }) ->
                 (* The read's type is the thunk's own result, so a
                       const holding a native value stays native at the
                       binding site instead of being boxed and unboxed
