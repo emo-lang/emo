@@ -204,6 +204,31 @@ let discover () : project =
   walk p [] p.root;
   p
 
+(* The repl's session: the working directory's module tree when that
+   directory is a package — a `package.emo` manifest at its root — and an
+   empty one otherwise. A bare directory is not a module surface, and
+   walking one blindly (a home directory's many thousands of entries) held
+   the startup in a stat storm before the first prompt ever rendered; the
+   manifest is what makes a directory a package, so without one there is
+   nothing to discover. Imports answer from the bundled standard library
+   either way. *)
+let discover_repl () : project =
+  let root = Sys.getcwd () in
+  if Sys.file_exists (Filename.concat root "package.emo") then discover ()
+  else
+    {
+      root;
+      files = Hashtbl.create 8;
+      dirs = Hashtbl.create 8;
+      packages = [];
+      package_deps = [];
+      aliases = [];
+      diagnostics = ref [];
+      cache = Hashtbl.create 8;
+      parses = 0;
+      macro_table = None;
+    }
+
 (* Resolves a (normalized) module path to its file or directory. *)
 let resolve p (path : string list) : module_kind option =
   match Hashtbl.find_opt p.files path with

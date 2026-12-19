@@ -1634,14 +1634,14 @@ type answer = Line of string | Aborted | Eof
 (* The interactive loop: definitions register, statements run, and expression
    lines echo their value (a REPL convenience, not a language rule). Runtime
    errors print and the environment survives. The session's module tree is
-   the working directory's, and an import fetches the bundled standard
-   library's packages into it on demand — the repl pins nothing, so
-   registry packages stay a project's business. The prompt text passes to
-   the input function — the editor renders it itself — and when [prompt]
-   holds, the loop renders it through [output] for the plain path. *)
+   the working directory's when it is a package, and an import fetches the
+   bundled standard library's packages into it on demand — the repl pins
+   nothing, so registry packages stay a project's business. The prompt text
+   passes to the input function — the editor renders it itself — and when
+   [prompt] holds, the loop renders it through [output] for the plain path. *)
 let repl_loop ~(prompt : bool) ~(input : string -> answer)
     ~(output : string -> unit) : unit =
-  let session = Emo_project.discover () in
+  let session = Emo_project.discover_repl () in
   Emo_project.install_hooks session;
   let env = Emo_eval.global_env () in
   let evaluate source =
