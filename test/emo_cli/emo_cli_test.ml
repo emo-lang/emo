@@ -923,9 +923,15 @@ let wasm_examples_tests =
                   ~profile:"kernel" ~wasi:false)
           in
           Alcotest.(check int) "build exit" 0 exit_code;
+          (* The host gates the file doors behind the grants — no grant,
+             no file system — so the run hands it the same grant `emo
+             run --target wasm` passes, the working directory mounted at
+             the guest root (`--dir .::/`). The file demos (file_read,
+             bufio_demo, os_fs_demo) write relative to the run, exactly
+             where the c leg's binaries write theirs. *)
           let out, err, proc_status =
             run_cmd
-              (Printf.sprintf "node %s %s"
+              (Printf.sprintf "node %s --dir .::/ %s"
                  (Filename.quote (Lazy.force wasm_runner_path))
                  (Filename.quote out_wasm))
           in
@@ -1452,7 +1458,10 @@ let check_run what (out, err, status) expected =
    `emo.file_read`/`emo.file_write` doors the checker types on every
    target — the package manifests follow in the step's own task — writing a file,
    reading it back, and pinning the reason for the missing path. The
-   run stands in the scratch dir so the probe's file lands there. *)
+   run stands in the scratch dir so the probe's file lands there, and
+   hands the host the run's own grant (`--dir .::/`, the working
+   directory mounted at the guest root — the grant `emo run --target
+   wasm` passes). *)
 let wasm_file_probe_test =
   tc "wasm file syscalls answer and refuse" (fun () ->
       if not (Lazy.force node_available) then Alcotest.skip ();
@@ -1481,11 +1490,64 @@ case emo.file_read("emo-wasm-probe-missing.txt") {
       in
       let out, err, status =
         run_cmd
-          (Printf.sprintf "cd %s && node %s %s" (Filename.quote dir)
+          (Printf.sprintf "cd %s && node %s --dir .::/ %s" (Filename.quote dir)
              (Filename.quote (Lazy.force wasm_runner_path))
              (Filename.quote out_wasm))
       in
       check_run "node" (out, err, status) expected)
+
+(* The grant gate: the same probe under two runs — no `--dir` (no
+   grant, no file system, every path door refusing with the twin's own
+   sentence before Node is touched), and `--dir ./out` (a grant the
+   relative paths and the absolute one all sit outside, the note
+   spelling the grant as given). *)
+let wasm_file_grant_refusal_test =
+  tc "wasm file syscalls refuse outside the grants" (fun () ->
+      if not (Lazy.force node_available) then Alcotest.skip ();
+      let source =
+        {|
+case emo.file_write("emo-wasm-probe.txt", "x") {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("unexpected ok") }
+}
+case emo.file_read("emo-wasm-probe.txt") {
+  (R.error, why) then { println(why) }
+  (R.ok, text)   then { println(text) }
+}
+case emo.file_read("/emo-wasm-outside.txt") {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("unexpected ok") }
+}
+|}
+      in
+      let entry = scratch_entry "wasm-file-grants" source in
+      let dir = Filename.dirname entry in
+      let out_wasm = Filename.concat dir "grants.wasm" in
+      Alcotest.(check int)
+        "build exit" 0
+        (build_entry ~target:"wasm" entry out_wasm);
+      let node flags =
+        run_cmd
+          (Printf.sprintf "cd %s && node %s %s %s" (Filename.quote dir)
+             (Filename.quote (Lazy.force wasm_runner_path))
+             flags (Filename.quote out_wasm))
+      in
+      let covered =
+        "file: cannot write emo-wasm-probe.txt: not granted (the grants cover \
+         ./out)\n\
+         file: cannot read emo-wasm-probe.txt: not granted (the grants cover \
+         ./out)\n\
+         file: cannot read /emo-wasm-outside.txt: not granted (the grants \
+         cover ./out)\n"
+      in
+      check_run "node" (node "--dir ./out") covered;
+      let none =
+        "file: cannot write emo-wasm-probe.txt: not granted (no grant was given)\n\
+         file: cannot read emo-wasm-probe.txt: not granted (no grant was given)\n\
+         file: cannot read /emo-wasm-outside.txt: not granted (no grant was \
+         given)\n"
+      in
+      check_run "node" (node "") none)
 
 (* The process half refuses at the call on wasm: the package ships, the
    capability names itself, and the interpreter's run-time refusals are
@@ -8833,7 +8895,11 @@ let () =
       ("errors_examples", errors_examples_tests);
       ( "wasm_examples",
         wasm_examples_tests
-        @ [ wasm_file_probe_test; wasm_process_refusal_test ]
+        @ [
+            wasm_file_probe_test;
+            wasm_file_grant_refusal_test;
+            wasm_process_refusal_test;
+          ]
         @ wasm_process_group_refusal_tests );
       ("wasi_examples", wasi_examples_tests);
       ("beam_examples", beam_examples_tests);

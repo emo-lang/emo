@@ -181,6 +181,8 @@ $ emo run --target wasm main.emo
 Hello, world!
 ```
 
+The file-system doors are **gated behind grants** — the bundled host takes `--dir HOST[::GUEST]` flags (the runner's spelling: `HOST` a same-place mount, `HOST::GUEST` the redirect), and every path door refuses with `not granted (no grant was given)` — or `not granted (the grants cover …)` naming what was given — before Node is touched. `emo run --target wasm` passes the same grant its `--wasi` leg gives wasmtime, the working directory mounted at the guest root (`--dir <cwd>::/`), so the module's relative paths resolve where the run stands and its absolute ones stay inside that tree; the Emo twin in the `wasm` package rides the same table and answers the same sentences.
+
 The Emo-written runtime runs the same artifact without Node: the
 `wasm` package carries the `emo` host, and its standalone runner is
 `projects/emo-wasm`.
@@ -229,7 +231,7 @@ Points to keep in mind:
 
 - The host must support **WasmGC** (Node 22+ enables it in V8 by default). An MVP-only runtime, or a WASI-only one, cannot run the module.
 - `mem` exists only after instantiation, while the `start` section runs during instantiation. Keep host callbacks behind a closure variable assigned after `WebAssembly.instantiate` resolves.
-- The **file system is the host's own**: `file`, `os`'s fd/directory half, `bufio`, and `rand` run through the syscalls, with reasons byte-identical with the `ocaml` and `c` targets. There is no argv and no network — anything needing a socket (`net`, `http`) or FFI (`sqlite3`) is still refused by the resolution gate, and `os`'s process half (`fork`, `execv`, `waitpid`, `pipe`, `getpid`, `getppid`, `_exit`) raises at the call, naming the capability: a WasmGC module has no process to fork.
+- The **file system is the host's own**: `file`, `os`'s fd/directory half, `bufio`, and `rand` run through the syscalls, with reasons byte-identical with the `ocaml` and `c` targets — inside the grants; a path outside every grant refuses with `not granted` before the host is touched. There is no argv and no network — anything needing a socket (`net`, `http`) or FFI (`sqlite3`) is still refused by the resolution gate, and `os`'s process half (`fork`, `execv`, `waitpid`, `pipe`, `getpid`, `getppid`, `_exit`) raises at the call, naming the capability: a WasmGC module has no process to fork.
 - **A second engine vouches for the shape**: every wasm golden is compile-validated by the wasmtime CLI (`devtools/wasmtime-smoke.sh` — cranelift's validator over the whole module: the GC type hierarchy, the multi-value signatures, the block nesting). Node stays the execution host; wasmtime's CLI cannot supply the custom `emo` imports a non-WASI module needs.
 - The in-repo `wasm` package is the Emo-written twin of this Node host: an interpreter over the same WasmGC dialect with the twenty `emo` doors built in. `projects/emo-wasm` is its standalone runner, and it prints what this page's runs print.
 

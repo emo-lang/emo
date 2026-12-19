@@ -83,7 +83,10 @@ the grants spelled back — `not granted (the grants cover ./out)`, or
 `no grant was given` with none; the refusal never touches the host, so
 it does not leak whether a path exists. `os.chdir` is confined to the
 mounts, `os.getcwd` answers the module's own (guest) spelling, and an
-os failure's reason is rewritten to the path the module asked for.
+os failure's reason is rewritten to the path the module asked for. The
+compiler's Node host gates its doors behind the same-shaped grants and
+answers the same sentences — `emo run --target wasm` passes it the
+working directory at the guest root on its own.
 
 The runner loads, validates, and instantiates the module (running its
 `start` function if present), then walks the entry ladder:

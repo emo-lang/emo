@@ -160,6 +160,8 @@ emo build -t c main.emo -o emo-wasm
 
 `emo build --target wasm` 构建的模块从名为 `emo` 的模块 import 它的运行时——也就是 [`demo-targets.md`](demo-targets.md) 的 `wasm` 一节表出的二十扇门。包把这个宿主内建了进来，沿 `spectest` 与 wasi 的先例:`src/emo_codegen/wasm/wasm_host.mjs` 是参考实现，`internal/emo_host.emo` 是它的 Emo 孪生，骑在 os、file、`rand`、`time` 几扇门上。显式宿主表仍然最先解析，所以嵌入方可以在那里覆盖任何一扇门——多结果的那些除外，表里的一值闭包伺候不了它们(链接拒绝该覆盖)。
 
+两个宿主的文件门都骑同一张授予表——`wasm_host.mjs` 吃 `--dir HOST[::GUEST]` 旗(与 runner 同一拼法)，孪生吃 `wasm.set_wasi_preopens`;不授予就没有文件系统，路径门在触碰宿主之前以 `not granted (no grant was given)`——或点出已授什么的 `not granted (the grants cover …)`——作答。`emo run --target wasm` 传给它 `--wasi` 那条腿给 wasmtime 的同一个授予：工作目录挂在 guest 根上(`--dir <cwd>::/`)。
+
 模块必须按编译器的样子逐一声明每扇门。未知的名字以 ``unknown import `name` `` 让链接失败;参数个数不同、kind 不同、该答一对的门只声明单个结果，或者把一扇门 import 成 global，一律应答 `incompatible import type`。
 
 交换协议照旧是编译器的那一套：字符串实参以 `(ptr, len)` 进入导入方实例的内存，syscall 应答 `(tag, size)`——tag 0 成功、tag 1 出错——它的 payload(内容，或整条原因文本)等着 guest 的 `fetch(buf, cap)`，后者按缓冲装得下的量拷贝。没有东西在等时调用 `fetch` 是 trap `fetch without a pending answer`;落在内存之外的字符串区间是 `out of bounds memory access`。描述符是宿主自己的，经一张表来看:0、1、2 是进程的 stdio，文件从 3 起计数且号码从不复用，未知的那类应答 `os: read: Bad file descriptor` 诸如此类——os 与 file 门自己的原因，正是参考宿主拼出的那些文本。`float_str` 把答案写在固定暂存区 60000(guest 的 bump 分配器从 65536 起)，拼法与解释器、`c`、`ocaml` 两个 target 及参考宿主一致。`abort` 向 stderr 打印 `ABORT: <message>`，并以 `emo-wasm` 转成退出码 1 的退出信号作答。

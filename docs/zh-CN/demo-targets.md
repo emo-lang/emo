@@ -178,6 +178,8 @@ $ emo run --target wasm main.emo
 Hello, world!
 ```
 
+文件系统各门**骑在授予门后**——随编译器走的宿主吃 `--dir HOST[::GUEST]` 旗（与 runner 同一拼法：`HOST` 是同位挂载，`HOST::GUEST` 是改道），每个路径门在触碰 Node 之前就以 `not granted (no grant was given)`——或点出已授什么的 `not granted (the grants cover …)`——拒绝。`emo run --target wasm` 传给它 `--wasi` 那条腿给 wasmtime 的同一个授予：工作目录挂在 guest 根上（`--dir <cwd>::/`），模块的相对路径就地在运行处解析，绝对路径也出不了这棵树;`wasm` 包里的 Emo 孪生骑同一张表，答同样的句子。
+
 用 Emo 写的运行时不用 Node 也能跑同一个工件：`wasm` 包内建 `emo` 宿主，它的独立运行器是 `projects/emo-wasm`。
 
 ```console
@@ -224,7 +226,7 @@ Hello, world!
 
 - 宿主必须支持 **WasmGC**（Node 22+ 的 V8 默认支持）。只支持 MVP 或只有 WASI 的运行时跑不了这个模块。
 - `mem` 在实例化之后才存在，而 `start` 段在实例化期间执行。宿主回调要放在闭包变量后面，等 `WebAssembly.instantiate` 完成后再赋值。
-- **文件系统就是宿主自己的**：`file`、`os` 的 fd/目录半边、`bufio` 与 `rand` 经 syscall 运行，错误原因与 `ocaml`、`c` target 逐字节一致。没有 argv、也没有网络——需要 socket（`net`、`http`）或 FFI（`sqlite3`）的包仍被解析门拒绝；`os` 的进程半边（`fork`、`execv`、`waitpid`、`pipe`、`getpid`、`getppid`、`_exit`）在调用点 raise 并点名能力：WasmGC 模块没有进程可 fork。
+- **文件系统就是宿主自己的**：`file`、`os` 的 fd/目录半边、`bufio` 与 `rand` 经 syscall 运行，错误原因与 `ocaml`、`c` target 逐字节一致——在授予之内；落在授予之外的路径在触碰宿主之前以 `not granted` 拒绝。没有 argv、也没有网络——需要 socket（`net`、`http`）或 FFI（`sqlite3`）的包仍被解析门拒绝；`os` 的进程半边（`fork`、`execv`、`waitpid`、`pipe`、`getpid`、`getppid`、`_exit`）在调用点 raise 并点名能力：WasmGC 模块没有进程可 fork。
 - **第二个引擎为形状背书**：每个 wasm golden 都经 wasmtime CLI 编译验证（`devtools/wasmtime-smoke.sh`——cranelift 的验证器走完整模块：GC 类型层级、multi-value 签名、块嵌套）。执行宿主仍是 Node；wasmtime CLI 供不了非 WASI 模块需要的自定义 `emo` import。
 - 仓库里的 `wasm` 包是这个 Node 宿主的 Emo 孪生：跑同一套 WasmGC 方言的解释器，二十扇 `emo` 门内建。`projects/emo-wasm` 是它的独立运行器，输出与本页各次运行一致。
 

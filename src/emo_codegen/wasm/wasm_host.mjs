@@ -6,6 +6,19 @@
 // copy of the artifact; a hand-rolled host implements exactly the
 // imports below (docs/demo-targets.md keeps the table).
 //
+// The grants: the file-system doors are gated the way the Emo twin
+// (the `wasm` package's internal/wasi.emo preopen table) gates them —
+// `--dir HOST[::GUEST]` flags name the directories the module may
+// touch, HOST a same-place mount and HOST::GUEST the redirect. No
+// grant, no file system: every path door refuses with `not granted`
+// before Node is touched, and an open descriptor is the only road
+// back (`emo run --target wasm` passes `--dir <cwd>::/`, the same
+// grant its `--wasi` leg gives wasmtime). Resolution is lexical — the
+// guest's path joins the process cwd, normalizes (a `..` climb past
+// the root refuses), and the longest guest-name prefix carries it
+// onto its host root; a reason the real fs formatted with the mapped
+// path spells the path the module asked for.
+//
 // The exchange protocol: string arguments cross as (ptr, len) into the
 // exported linear memory; each syscall answers (tag, size) — tag 0 ok,
 // tag 1 error — and the answer (the contents, or the reason text the
@@ -20,6 +33,7 @@
 import { readFile } from "node:fs/promises";
 import { readFileSync, writeFileSync, writeSync, readSync, openSync, closeSync, readdirSync, mkdirSync, rmdirSync, unlinkSync, renameSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { resolve as pathResolve } from "node:path";
 import { randomBytes } from "node:crypto";
 
 // stdout through writeSync: the abort path exits mid-stream, and a
@@ -73,6 +87,130 @@ let pending = null;
 const dec = new TextDecoder();
 const enc = new TextEncoder();
 
+// ---- the grant gate ----
+
+// The grants — the host sides as the flags spelled them (the
+// refusal's note, the twin's own rule) and as pinned pairs [guest,
+// host], both absolutized against the startup cwd — a chdir must not
+// move what the flag meant.
+const grantsGiven = [];
+const grants = [];
+
+// The argv walk: `--dir HOST[::GUEST]` (or `--dir=…`) flags collect
+// the grants, the first flag-free word is the module. Flags must
+// precede the module, the runner's own spelling.
+const moduleArg = (() => {
+  const argv = process.argv.slice(2);
+  let module_ = undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--dir" || a.startsWith("--dir=")) {
+      const spec = a === "--dir" ? argv[++i] : a.slice("--dir=".length);
+      if (spec === undefined) {
+        console.error("wasm_host: --dir requires HOST[::GUEST]");
+        process.exit(64);
+      }
+      const cut = spec.indexOf("::");
+      const host = cut < 0 ? spec : spec.slice(0, cut);
+      const guest = cut < 0 ? spec : spec.slice(cut + 2);
+      grantsGiven.push(host);
+      grants.push([pathResolve(guest), pathResolve(host)]);
+    } else if (module_ === undefined) {
+      module_ = a;
+    }
+  }
+  return module_;
+})();
+
+// The absolute lexical form of an absolute path: "." and empty parts
+// drop, ".." climbs — past the root is no path at all. Answers a
+// string, or null.
+const absolutize = (path) => {
+  const parts = [];
+  for (const p of path.split("/")) {
+    if (p === "" || p === ".") continue;
+    if (p === "..") {
+      if (parts.length === 0) return null;
+      parts.pop();
+      continue;
+    }
+    parts.push(p);
+  }
+  return "/" + parts.join("/");
+};
+
+// The guest's path through the mounts — the longest guest-name prefix
+// carries it onto its host root. Nothing covers it: null. A relative
+// path joins the module's own cwd — the guest spelling of the process
+// cwd, the answer os.getcwd gives — so a run under a root mount
+// resolves relative paths where it stands.
+const guestResolve = (path) => {
+  if (grants.length === 0) return null;
+  let full = path;
+  if (!full.startsWith("/")) {
+    const cwd = guestOfHost(process.cwd());
+    if (cwd === null) return null;
+    full = cwd === "/" ? "/" + path : cwd + "/" + path;
+  }
+  const norm = absolutize(full);
+  if (norm === null) return null;
+  let best = null;
+  let bestLen = -1;
+  for (const [g, h] of grants) {
+    let cand = null;
+    let len = 0;
+    if (norm === g) {
+      cand = h;
+      len = g.length;
+    } else if (g === "/") {
+      cand = h === "/" ? norm : h + norm;
+      len = 1;
+    } else if (norm.startsWith(g + "/")) {
+      cand = h + norm.slice(g.length);
+      len = g.length;
+    }
+    if (cand !== null && len > bestLen) {
+      best = cand;
+      bestLen = len;
+    }
+  }
+  return best;
+};
+
+// The inverse: a host path — the process cwd after a chdir, most of
+// all — back into the guest's own spelling, or null.
+const guestOfHost = (host) => {
+  if (grants.length === 0) return null;
+  let best = null;
+  let bestLen = -1;
+  for (const [g, h] of grants) {
+    let cand = null;
+    let len = 0;
+    if (host === h) {
+      cand = g;
+      len = h.length;
+    } else if (h === "/") {
+      cand = g === "/" ? host : g + host;
+      len = 1;
+    } else if (host.startsWith(h + "/")) {
+      cand = g + host.slice(h.length);
+      len = h.length;
+    }
+    if (cand !== null && len > bestLen) {
+      best = cand;
+      bestLen = len;
+    }
+  }
+  return best;
+};
+
+// The refusal's tail, spelling what the grants do cover — the same
+// sentence the twin's refusals carry.
+const grantsNote = () =>
+  grantsGiven.length === 0
+    ? "not granted (no grant was given)"
+    : "not granted (the grants cover " + grantsGiven.join(", ") + ")";
+
 // The import object, exported for drivers that instantiate the module
 // themselves (the benchmark driver times fresh instantiations of one
 // compiled module — node's startup and the compile stay out of its
@@ -94,8 +232,13 @@ export const emoImports = () => ({
   },
   file_read: (ptr, len) => {
     const path = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+    const mapped = guestResolve(path);
+    if (mapped === null) {
+      pending = enc.encode("file: cannot read " + path + ": " + grantsNote());
+      return [1, pending.length];
+    }
     try {
-      pending = readFileSync(path);
+      pending = readFileSync(mapped);
       return [0, pending.length];
     } catch (err) {
       pending = enc.encode("file: cannot read " + path + ": " + strerror(err));
@@ -105,8 +248,13 @@ export const emoImports = () => ({
   file_write: (ptr, len, dptr, dlen) => {
     const path = dec.decode(new Uint8Array(mem.buffer, ptr, len));
     const data = new Uint8Array(mem.buffer, dptr, dlen);
+    const mapped = guestResolve(path);
+    if (mapped === null) {
+      pending = enc.encode("file: cannot write " + path + ": " + grantsNote());
+      return [1, BigInt(pending.length)];
+    }
     try {
-      writeFileSync(path, data);
+      writeFileSync(mapped, data);
       return [0, BigInt(data.length)];
     } catch (err) {
       pending = enc.encode("file: cannot write " + path + ": " + strerror(err));
@@ -122,9 +270,14 @@ export const emoImports = () => ({
   },
   os_open: (ptr, len, mode) => {
     const path = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+    const mapped = guestResolve(path);
+    if (mapped === null) {
+      pending = enc.encode("os: open " + path + ": " + grantsNote());
+      return [1, BigInt(pending.length)];
+    }
     try {
       const flags = mode === 0 ? "r" : mode === 1 ? "w" : "a";
-      const fd = openSync(path, flags, 0o644);
+      const fd = openSync(mapped, flags, 0o644);
       const n = nextFd++;
       fds.set(n, fd);
       return [0, BigInt(n)];
@@ -181,8 +334,13 @@ export const emoImports = () => ({
   },
   os_list_dir: (ptr, len) => {
     const path = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+    const mapped = guestResolve(path);
+    if (mapped === null) {
+      pending = enc.encode("os: opendir " + path + ": " + grantsNote());
+      return [1, pending.length];
+    }
     try {
-      const names = readdirSync(path, { withFileTypes: false })
+      const names = readdirSync(mapped, { withFileTypes: false })
         .filter((name) => name !== "." && name !== "..")
         .sort((a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8")));
       pending = enc.encode(names.join("\0"));
@@ -194,8 +352,13 @@ export const emoImports = () => ({
   },
   os_mkdir: (ptr, len) => {
     const path = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+    const mapped = guestResolve(path);
+    if (mapped === null) {
+      pending = enc.encode("os: mkdir " + path + ": " + grantsNote());
+      return [1, BigInt(pending.length)];
+    }
     try {
-      mkdirSync(path, 0o755);
+      mkdirSync(mapped, 0o755);
       return [0, 0n];
     } catch (err) {
       pending = enc.encode(osFail("mkdir", path, err));
@@ -204,8 +367,13 @@ export const emoImports = () => ({
   },
   os_rmdir: (ptr, len) => {
     const path = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+    const mapped = guestResolve(path);
+    if (mapped === null) {
+      pending = enc.encode("os: rmdir " + path + ": " + grantsNote());
+      return [1, BigInt(pending.length)];
+    }
     try {
-      rmdirSync(path);
+      rmdirSync(mapped);
       return [0, 0n];
     } catch (err) {
       pending = enc.encode(osFail("rmdir", path, err));
@@ -214,8 +382,13 @@ export const emoImports = () => ({
   },
   os_unlink: (ptr, len) => {
     const path = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+    const mapped = guestResolve(path);
+    if (mapped === null) {
+      pending = enc.encode("os: unlink " + path + ": " + grantsNote());
+      return [1, BigInt(pending.length)];
+    }
     try {
-      unlinkSync(path);
+      unlinkSync(mapped);
       return [0, 0n];
     } catch (err) {
       pending = enc.encode(osFail("unlink", path, err));
@@ -225,8 +398,18 @@ export const emoImports = () => ({
   os_rename: (optr, olen, nptr, nlen) => {
     const oldPath = dec.decode(new Uint8Array(mem.buffer, optr, olen));
     const newPath = dec.decode(new Uint8Array(mem.buffer, nptr, nlen));
+    const oldMapped = guestResolve(oldPath);
+    if (oldMapped === null) {
+      pending = enc.encode("os: rename " + oldPath + ": " + grantsNote());
+      return [1, BigInt(pending.length)];
+    }
+    const newMapped = guestResolve(newPath);
+    if (newMapped === null) {
+      pending = enc.encode("os: rename " + newPath + ": " + grantsNote());
+      return [1, BigInt(pending.length)];
+    }
     try {
-      renameSync(oldPath, newPath);
+      renameSync(oldMapped, newMapped);
       return [0, 0n];
     } catch (err) {
       pending = enc.encode(osFail("rename", oldPath, err));
@@ -234,13 +417,23 @@ export const emoImports = () => ({
     }
   },
   os_getcwd: () => {
-    pending = enc.encode(process.cwd());
+    const g = guestOfHost(process.cwd());
+    if (g === null) {
+      pending = enc.encode("os: getcwd: " + grantsNote());
+      return [1, pending.length];
+    }
+    pending = enc.encode(g);
     return [0, pending.length];
   },
   os_chdir: (ptr, len) => {
     const path = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+    const mapped = guestResolve(path);
+    if (mapped === null) {
+      pending = enc.encode("os: chdir " + path + ": " + grantsNote());
+      return [1, BigInt(pending.length)];
+    }
     try {
-      process.chdir(path);
+      process.chdir(mapped);
       return [0, 0n];
     } catch (err) {
       pending = enc.encode(osFail("chdir", path, err));
@@ -353,18 +546,20 @@ const g6 = (x) => {
 };
 const floatStr = (f) => (Object.is(f, -0) ? "-0.0" : Number.isInteger(f) && Math.abs(f) < 1e16 ? f.toFixed(1) : g6(f));
 
-// Executed directly (node wasm_host.mjs <module.wasm>): compile the
-// artifact, supply the imports, run the entry. Imported (the benchmark
-// driver): only the exported factory and setter are used.
-// The argv path may differ from the specifier through a symlink
-// (/tmp on macOS resolves to /private/tmp), so both spellings count.
+// Executed directly (node wasm_host.mjs [--dir HOST[::GUEST]]...
+// <module.wasm>): compile the artifact, supply the imports, run the
+// entry. Imported (the benchmark driver): only the exported factory
+// and setter are used. The argv path may differ from the specifier
+// through a symlink (/tmp on macOS resolves to /private/tmp), so both
+// spellings count.
 const direct =
   process.argv[1] !== undefined &&
+  moduleArg !== undefined &&
   (import.meta.url === pathToFileURL(process.argv[1]).href ||
     import.meta.url ===
       pathToFileURL(realpathSync(process.argv[1])).href);
 if (direct) {
-  const bytes = await readFile(process.argv[2]);
+  const bytes = await readFile(moduleArg);
   const module_ = await WebAssembly.compile(bytes);
   const instance = await WebAssembly.instantiate(module_, { emo: emoImports() });
   setMemory(instance.exports.mem);

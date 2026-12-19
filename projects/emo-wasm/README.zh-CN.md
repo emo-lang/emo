@@ -74,7 +74,8 @@ emo-wasm --dir ./out --dir ./tmp plot.wasm     # 授权可叠加，一个 --dir 
 `not granted (the grants cover ./out)`，无授权时 `no grant was given`；拒绝
 发生在碰宿主之前，不泄露路径是否存在。`os.chdir` 限定在挂载内，
 `os.getcwd` 回答模块自己的（guest）拼写，os 失败的原因文本也会被换回模块
-请求的路径。
+请求的路径。编译器的 Node 宿主（`emo run --target wasm`）的文件门也骑同一
+形状的授予、答同样的句子——`emo run` 自己就把工作目录挂在 guest 根上交给它。
 
 运行器会加载、验证并实例化模块（若定义了 `start` 函数会在此运行），随后
 按入口阶梯执行：

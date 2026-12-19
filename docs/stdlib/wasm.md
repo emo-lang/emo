@@ -267,6 +267,15 @@ embedder may override any door there — save the multi-result ones,
 which the table's one-value closures cannot serve (the link refuses
 the override).
 
+Both hosts gate the file doors behind the same grant table —
+`wasm_host.mjs` takes `--dir HOST[::GUEST]` flags (the runner's own
+spelling), the twin `wasm.set_wasi_preopens`; no grant, no file
+system, the path doors answering `not granted (no grant was given)`
+— or `not granted (the grants cover …)` naming what was given —
+before the host is touched. `emo run --target wasm` hands it the
+same grant the `--wasi` leg gives wasmtime, the working directory
+mounted at the guest root (`--dir <cwd>::/`).
+
 A module declares each door exactly as the compiler does. An unknown
 name fails the link with ``unknown import `name` ``; another arity,
 another kind, a single result where the door answers a pair, or a door

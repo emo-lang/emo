@@ -1502,12 +1502,18 @@ let run =
           close_out oc;
           let module_ = Filename.concat build_dir "emo_run.wasm" in
           (* Run from the caller's working directory: relative paths in
-             the program resolve the way the interpreter resolves them. *)
+             the program resolve the way the interpreter resolves them.
+             The host gates the file doors behind the `--dir` grants —
+             no grant, no file system — so the run hands it the same
+             grant the --wasi leg gives wasmtime, the working directory
+             mounted at the guest root. *)
           exit
             (Sys.command
-               (Printf.sprintf "cd %s && node %s %s"
+               (Printf.sprintf "cd %s && node %s --dir %s::/ %s"
                   (Filename.quote (Sys.getcwd ()))
-                  (Filename.quote host) (Filename.quote module_)))
+                  (Filename.quote host)
+                  (Filename.quote (Sys.getcwd ()))
+                  (Filename.quote module_)))
         end
     | Some "beam" ->
         let build_dir = Filename.concat (Sys.getcwd ()) ".emo-build" in
