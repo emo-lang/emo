@@ -134,3 +134,5 @@ projects/emo-os/.cnt.ppm
 # quiet, and the debug run's copy beside it
 projects/emo-os/.term.ppm
 projects/emo-os/.termout.ppm
+
+scratch/
