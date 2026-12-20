@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs a var-capture probe on the interpreter (the reference) and on the
 # named target, then diffs the answers byte for byte.
-#   usage: run.sh TARGET FILE     (target: beam | c | typescript | wasm)
+#   usage: run.sh TARGET FILE
+#     (target: beam | c | typescript | wasm | riscv64)
 #
 # The ocaml leg is run by hand: its lowering of an assignment-bodied
 # closure type-checks the body as unit where the runtime wants a value
@@ -12,10 +13,15 @@ EMO=../../../_build/default/src/emo_cli/emo.exe
 target=$1
 file=$2
 stem=${file%.emo}
+metal_filter="grep -v -e '^Boot HART' -e '^built ' -e '^\$' -e '^|' -e '^ ' -e '^_' \
+  -e Platform -e Firmware -e Domain -e SBI"
 ref=$("$EMO" run "$file" 2>/dev/null | grep -v '^built ')
 case $target in
   beam) out=$("$EMO" run --target beam "$file" 2>/dev/null | grep -v '^built ') ;;
   wasm) out=$("$EMO" run --target wasm "$file" 2>/dev/null | grep -v '^built ') ;;
+  riscv64)
+    out=$(timeout 120 "$EMO" run --target riscv64 "$file" 2>/dev/null \
+      | tr -d '\r' | eval "$metal_filter") ;;
   c)
     "$EMO" build --target c "$file" >/dev/null 2>&1 || { echo "build failed"; exit 1; }
     out=$(./"$stem" 2>/dev/null)

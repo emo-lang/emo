@@ -213,9 +213,14 @@ type env = {
   mutable cur : frame option;
   mutable fclass : string option; (* the class whose method is emitting *)
   mutable deferred :
-    (string * (string * Emo_check.t) list * string list * Emo_ir.stmt list) list;
+    (string
+    * (string * Emo_check.t) list
+    * string list
+    * string list
+    * Emo_ir.stmt list)
+    list;
   (* closure bodies queued for emission: label, params, capture names,
-     body *)
+     the captures that are shared cells, body *)
   classes : (string * class_info) list; (* display name -> info *)
   ifaces : (string * (string * int) list) list; (* display -> method/arity *)
   mutable enums : ((string * string) * int) list; (* (enum, member) -> id *)
@@ -272,6 +277,17 @@ type env = {
       (* the births pooled since the last drain, the emission's own
          mirror of the pre-pass's sizing walk — the drain fires where
          this is positive *)
+  mutable captured : string list;
+      (* the names every closure in the current body takes free, at any
+         depth (the c target's pre-pass): a `var` binding of one of
+         these births a box the closures share, and every read and
+         write of the name dereferences — the live cell, not a
+         snapshot *)
+  mutable cell_live : string list;
+      (* the names whose innermost live binding is a shared cell,
+         innermost first: a shadowing binding of the name (a const, a
+         pattern) suspends the cell until its block exits — [block env]
+         and the for header save and restore it *)
 }
 
 let gput env fmt = Printf.ksprintf (Buffer.add_string env.buf) fmt
@@ -674,14 +690,31 @@ let emit_unwind_owned env (mark : int) : unit =
    the freelist had handed out again). *)
 let block env (body : unit -> unit) : unit =
   let saved = env.bound in
+  let saved_cells = env.cell_live in
   body ();
-  env.bound <- saved
+  env.bound <- saved;
+  env.cell_live <- saved_cells
 
 (* ---- The pre-pass ---- *)
 
+(* The names a pattern binds, in binding order. *)
+let rec pattern_bindings (p : Emo_ast.pattern) : string list =
+  match p.Emo_ast.pattern_desc with
+  | Emo_ast.Pattern_binding n -> [ n ]
+  | Emo_ast.Tuple_pattern ps -> List.concat_map pattern_bindings ps
+  | _ -> []
+
+(* The slot key of a shared cell: a name no Emo identifier can spell,
+   so a captured `var`'s box and a same-named plain binding hold two
+   slots of one frame and neither overwrites the other. *)
+let cell_key (name : string) : string = name ^ "\000cell"
+
 (* The free names a closure body reads: everything referenced that the
-   body does not bind itself. Capture is by value — mutable state is
-   Box's job. First-reference order. *)
+   body does not bind itself, in first-reference order. An assignment's
+   target is a reference like a read — the closure's write lands in the
+   defining scope's binding (a shared cell), it binds nothing. A case
+   or receive pattern's names bind inside their branch, so they are
+   bound like a `let`'s. *)
 let rec closure_free ~(cparams : (string * Emo_check.t) list)
     (body : Emo_ir.stmt list) : string list =
   let referenced = ref [] in
@@ -734,8 +767,109 @@ let rec closure_free ~(cparams : (string * Emo_check.t) list)
         ex init;
         bound := name :: !bound
     | Assign_var { name; value } ->
-        ex value;
-        bound := name :: !bound
+        add name;
+        ex value
+    | Set_global_var { value; _ } -> ex value
+    | Set_field { self_; value; _ } ->
+        ex self_;
+        ex value
+    | Assign_index { target; index; value } ->
+        ex target;
+        ex index;
+        ex value
+    | If { cond; then_; else_ } ->
+        ex cond;
+        List.iter st then_;
+        List.iter st else_
+    | Case { scrutinee; branches } ->
+        ex scrutinee;
+        List.iter
+          (fun (b : Emo_ir.branch) ->
+            Option.iter ex b.Emo_ir.guard;
+            List.iter
+              (fun n -> bound := n :: !bound)
+              (pattern_bindings b.Emo_ir.pattern);
+            List.iter st b.Emo_ir.body)
+          branches
+    | Receive { branches } ->
+        List.iter
+          (fun (b : Emo_ir.branch) ->
+            Option.iter ex b.Emo_ir.guard;
+            List.iter
+              (fun n -> bound := n :: !bound)
+              (pattern_bindings b.Emo_ir.pattern);
+            List.iter st b.Emo_ir.body)
+          branches
+    | Send { target; message } ->
+        ex target;
+        ex message
+    | Raise v -> ex v
+    | Return_stmt e -> ex e
+    | While { cond; body; _ } ->
+        ex cond;
+        List.iter st body
+    | For { init; post; body; _ } ->
+        List.iter st [ init; post ];
+        List.iter st body
+    | Break | Continue -> ()
+  in
+  List.iter st body;
+  List.filter
+    (fun n -> List.mem n !referenced && not (List.mem n !bound))
+    (List.rev !referenced)
+
+(* The names every closure literal in [body] — at any depth — takes
+   free: the pre-pass that decides which `var` bindings become shared
+   cells. A name no binding of this body owns simply never matches a
+   binding site here; the deeper body's own emission runs the same pass
+   over its own statements and catches its own. *)
+let rec captured_names (body : Emo_ir.stmt list) : string list =
+  let acc = ref [] in
+  let add n = if not (List.mem n !acc) then acc := n :: !acc in
+  let rec ex (e : Emo_ir.expr) =
+    match e.Emo_ir.desc with
+    | Closure { cparams; cbody } ->
+        List.iter add (closure_free ~cparams cbody);
+        List.iter st cbody
+    | Unary (_, x) -> ex x
+    | Binary (_, l, r) ->
+        ex l;
+        ex r
+    | Cond { c; t; e } ->
+        ex c;
+        ex t;
+        ex e
+    | Interpolate es -> List.iter ex es
+    | Tuple es | Array_lit es -> List.iter ex es
+    | Map_lit pairs -> List.iter ex pairs
+    | Index (b, i) ->
+        ex b;
+        ex i
+    | Field_read { obj; _ } -> ex obj
+    | Call { args; _ } -> List.iter ex args
+    | Call_value { f; args } ->
+        ex f;
+        List.iter ex args
+    | Method { self_; args; _ } ->
+        ex self_;
+        List.iter ex args
+    | Builtin { args; _ } | Runtime_impl { args; _ } -> List.iter ex args
+    | Box_new x | Atomic_new x | Bytes_new x | List_new x -> ex x
+    | Builder_new -> ()
+    | Make_exception { message; data } ->
+        ex message;
+        Option.iter ex data
+    | Do_spawn { args; _ } -> List.iter ex args
+    | Spawn_value { f; args } ->
+        ex f;
+        List.iter ex args
+    | Make_enum _ -> ()
+    | Const _ | Type_ref _ | Global _ | Global_var _ | Var _ -> ()
+  and st (s : Emo_ir.stmt) =
+    match s with
+    | Effect e -> ex e
+    | Let { init; _ } -> ex init
+    | Assign_var { value; _ } -> ex value
     | Set_global_var { value; _ } -> ex value
     | Set_field { self_; value; _ } ->
         ex self_;
@@ -764,7 +898,7 @@ let rec closure_free ~(cparams : (string * Emo_check.t) list)
     | Send { target; message } ->
         ex target;
         ex message
-    | Raise _ -> ()
+    | Raise v -> ex v
     | Return_stmt e -> ex e
     | While { cond; body; _ } ->
         ex cond;
@@ -775,9 +909,7 @@ let rec closure_free ~(cparams : (string * Emo_check.t) list)
     | Break | Continue -> ()
   in
   List.iter st body;
-  List.filter
-    (fun n -> List.mem n !referenced && not (List.mem n !bound))
-    (List.rev !referenced)
+  List.rev !acc
 
 (* How many temp slots an expression needs: each node spills into its
    own depth region and evaluates its children one region deeper.
@@ -837,13 +969,6 @@ let rec expr_depth (e : Emo_ir.expr) : int =
       1 + List.length args
       + List.fold_left (fun acc a -> max acc (expr_depth a)) 0 (f :: args)
   | _ -> 0
-
-(* The names a pattern binds, in binding order. *)
-let rec pattern_bindings (p : Emo_ast.pattern) : string list =
-  match p.Emo_ast.pattern_desc with
-  | Emo_ast.Pattern_binding n -> [ n ]
-  | Emo_ast.Tuple_pattern ps -> List.concat_map pattern_bindings ps
-  | _ -> []
 
 let rec stmts_depth (stmts : Emo_ir.stmt list) : int =
   List.fold_left
@@ -983,17 +1108,24 @@ let loop_hot_vars (body : Emo_ir.stmt list) : (string * int) list =
 
 (* Register every binding of the body, in bind order: Let bindings and
    the case patterns' bindings (branches are exclusive but each keeps
-   its own slot). *)
-let rec collect_stmt (f : frame) (s : Emo_ir.stmt) : unit =
+   its own slot). [captured] names the body's captured names — a `var`
+   of one keys its slot as the shared cell. *)
+let rec collect_stmt ~(captured : string list) (f : frame) (s : Emo_ir.stmt) :
+    unit =
   match s with
-  | Let { name; _ } ->
-      if not (List.mem_assoc name f.slots) then begin
-        f.slots <- (name, List.length f.slots) :: f.slots;
+  | Let { mutable_; name; _ } ->
+      (* a captured `var`'s slot keys as the shared cell, so a
+         same-named plain binding keeps its own slot beside it *)
+      let key =
+        if mutable_ && List.mem name captured then cell_key name else name
+      in
+      if not (List.mem_assoc key f.slots) then begin
+        f.slots <- (key, List.length f.slots) :: f.slots;
         f.named <- f.named + 1
       end
   | If { then_; else_; _ } ->
-      collect_stmts f then_;
-      collect_stmts f else_
+      collect_stmts ~captured f then_;
+      collect_stmts ~captured f else_
   | Case { branches; _ } ->
       List.iter
         (fun (b : Emo_ir.branch) ->
@@ -1004,7 +1136,7 @@ let rec collect_stmt (f : frame) (s : Emo_ir.stmt) : unit =
                 f.named <- f.named + 1
               end)
             (pattern_bindings b.Emo_ir.pattern);
-          collect_stmts f b.Emo_ir.body)
+          collect_stmts ~captured f b.Emo_ir.body)
         branches
   | Receive { branches } ->
       List.iter
@@ -1016,18 +1148,20 @@ let rec collect_stmt (f : frame) (s : Emo_ir.stmt) : unit =
                 f.named <- f.named + 1
               end)
             (pattern_bindings b.Emo_ir.pattern);
-          collect_stmts f b.Emo_ir.body)
+          collect_stmts ~captured f b.Emo_ir.body)
         branches
-  | While { body; _ } -> collect_stmts f body
-  | For { init; post; body; _ } -> collect_stmts f (init :: post :: body)
+  | While { body; _ } -> collect_stmts ~captured f body
+  | For { init; post; body; _ } ->
+      collect_stmts ~captured f (init :: post :: body)
   | _ -> ()
 
-and collect_stmts (f : frame) (stmts : Emo_ir.stmt list) : unit =
+and collect_stmts ~(captured : string list) (f : frame)
+    (stmts : Emo_ir.stmt list) : unit =
   match stmts with
   | [] -> ()
   | s :: rest ->
-      collect_stmt f s;
-      collect_stmts f rest
+      collect_stmt ~captured f s;
+      collect_stmts ~captured f rest
 
 (* The pool pre-pass: the emission-order walk that sizes the frame's
    pool (T8.7's pool) — the births that push between two drains, the
@@ -1117,7 +1251,14 @@ let rec pool_expr env (ctr : int ref) (e : Emo_ir.expr) : unit =
       (* the module-level `var`'s read pools a claim of the word the
          cell owns (the emitter's read_claim) — the ceiling counts it *)
       if may_own e.Emo_ir.ety then incr ctr
-  | Var _ | Const _ | Type_ref _ | Builder_new | Make_enum _ -> ()
+  | Var n ->
+      (* a captured cell's read pools the payload's claim (the emitter's
+         read_claim). The test runs over the whole body's captured
+         names on purpose — the scan runs before emission, so the
+         shadowing [cell_live] keeps exact is not its to mirror; the
+         overcount only widens the frame. *)
+      if List.mem n env.captured && may_own e.Emo_ir.ety then incr ctr
+  | Const _ | Type_ref _ | Builder_new | Make_enum _ -> ()
 
 let rec pool_stmt env (ctr : int ref) (f : frame) (s : Emo_ir.stmt) : unit =
   (* the statement boundary: the drain fires where the pool holds births *)
@@ -1125,7 +1266,10 @@ let rec pool_stmt env (ctr : int ref) (f : frame) (s : Emo_ir.stmt) : unit =
   if !ctr > 0 then ctr := 0;
   match s with
   | Effect e -> pool_expr env ctr e
-  | Let { init; _ } -> pool_expr env ctr init
+  | Let { mutable_; name; init; _ } ->
+      pool_expr env ctr init;
+      (* the shared cell's own birth pools beside its initializer's *)
+      if mutable_ && List.mem name env.captured then incr ctr
   | Assign_var { value; _ } -> pool_expr env ctr value
   | If { cond; then_; else_ } ->
       pool_expr env ctr cond;
@@ -1310,6 +1454,31 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
         | _ -> false
       then call_runtime env "emo_string_lit_const"
       else call_runtime env "emo_string_lit"
+  | Var name when List.mem name env.cell_live ->
+      (* a captured `var` reads through its cell: the slot holds the
+         box, the box the live payload — the Box read's own shape, the
+         borrow the site claims (read_claim) *)
+      let slot = slot_offset env (cell_key name) in
+      put env "    ld a0, %d(sp)\n" slot;
+      put env "    andi a0, a0, -32\n";
+      if env.native then
+        (* the payload rides the box tagged; a native body's numeric
+           read takes it raw (a shape no body reaches today — a body
+           with a closure literal is never native) *)
+        match e.Emo_ir.ety with
+        | Emo_check.Float64 ->
+            put env "    ld t0, 8(a0)\n";
+            put env "    andi t0, t0, -32\n";
+            put env "    fld fa0, 8(t0)\n"
+        | Emo_check.Int64 ->
+            put env "    ld a0, 8(a0)\n";
+            put env "    andi a0, a0, -32\n";
+            put env "    ld a0, 8(a0)\n"
+        | _ -> put env "    ld a0, 8(a0)\n"
+      else begin
+        put env "    ld a0, 8(a0)\n";
+        read_claim env e.Emo_ir.ety
+      end
   | Var name -> (
       let slot = slot_offset env name in
       match env.cur with
@@ -3064,10 +3233,15 @@ and emit_closure_creation env d (cparams : (string * Emo_check.t) list)
   env.labels <- env.labels + 1;
   let label = Printf.sprintf "emo_closure_%d" env.labels in
   let caps = closure_free ~cparams cbody in
+  (* the captures that are cells: the defining scope's live `var`s —
+     the box itself rides the record, both ends dereference *)
+  let cell_caps = List.filter (fun n -> List.mem n env.cell_live) caps in
   let k = List.length caps in
   List.iteri
     (fun i name ->
-      put env "    ld a0, %d(sp)\n" (slot_offset env name);
+      put env "    ld a0, %d(sp)\n"
+        (slot_offset env
+           (if List.mem name env.cell_live then cell_key name else name));
       (* the record holds tagged words: a captured raw local boxes at
          the capture — the closure boundary is an escape point *)
       (match env.cur with
@@ -3103,7 +3277,7 @@ and emit_closure_creation env d (cparams : (string * Emo_check.t) list)
       put env "    sd t0, %d(t1)\n" (16 + (8 * i)))
     caps;
   put env "    ld a0, %d(sp)\n" (temp_offset env (d + k));
-  env.deferred <- (label, cparams, caps, cbody) :: env.deferred
+  env.deferred <- (label, cparams, caps, cell_caps, cbody) :: env.deferred
 
 (* A program-wide def as a value (emo-desktop A8.3): the closure record
    with no captures, born like a block literal's — refcount 1, the
@@ -4128,6 +4302,9 @@ and rec_pattern_bind env (src_off : int) (p : Emo_ast.pattern) : unit =
       (match env.cur with
       | Some f when env.native -> f.raw <- List.remove_assoc n f.raw
       | _ -> ());
+      (* the pattern's plain binding shadows any cell of the name for
+         the branch ([block env] restores at its exit) *)
+      env.cell_live <- List.filter (fun m -> m <> n) env.cell_live;
       (* the binding takes its own claim (T8.7's pool): a fresh name
          retains the word, a re-binding of an outer name takes the
          barrier — the claims are the tagged word's, whatever kind it
@@ -4258,6 +4435,34 @@ and emit_stmts env (stmts : Emo_ir.stmt list) : unit =
 and emit_stmt env (st : Emo_ir.stmt) : unit =
   match st with
   | Effect e -> emit_expr env 0 e
+  | Let { mutable_; name; init; _ } when mutable_ && List.mem name env.captured
+    ->
+      (* a captured `var` binds into a shared cell: every execution of
+         this site births the box, the closures created here take the
+         box itself, and every read and write of the name dereferences
+         — the interpreter's fresh binding record per execution, kept
+         live across the escape. A loop's re-entry takes the barrier:
+         the new generation's box claims its slot before the old
+         generation's drops, and the closures of the old generation
+         hold theirs. *)
+      let ty = init.Emo_ir.ety in
+      emit_expr env 0 init;
+      box_if_numeric env ty;
+      let off = slot_offset env (cell_key name) in
+      let fresh = not (List.mem name env.bound) in
+      put env "    call emo_box_new\n";
+      pool_result env (Emo_check.BoxType ty);
+      if fresh then begin
+        put env "    call emo_retain\n";
+        put env "    sd a0, %d(sp)\n" off;
+        env.owned <- (name, off) :: env.owned;
+        env.bound <- name :: env.bound
+      end
+      else begin
+        emit_barrier env off;
+        put env "    sd a0, %d(sp)\n" off
+      end;
+      env.cell_live <- name :: List.filter (fun n -> n <> name) env.cell_live
   | Let { name; init; _ } ->
       let ty = init.Emo_ir.ety in
       emit_expr env 0 init;
@@ -4283,7 +4488,10 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
       | _ -> put env "    sd a0, %d(sp)\n" (slot_offset env name));
       if fresh then env.bound <- name :: env.bound;
       if slot_owns env ty && fresh then
-        env.owned <- (name, slot_offset env name) :: env.owned
+        env.owned <- (name, slot_offset env name) :: env.owned;
+      (* the new binding shadows any cell of the name until its block
+         exits ([block env] restores) *)
+      env.cell_live <- List.filter (fun n -> n <> name) env.cell_live
   | Assign_var { name; value } -> (
       (* the self-bump folds onto the seat (feat/modern-desktop): x = x
          + c is one immediate on the seat — the read, the add and the
@@ -4303,6 +4511,24 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
         | _ -> None
       in
       match bump with
+      | _ when List.mem name env.cell_live ->
+          (* the cell's write: the Box replace's own order — the box's
+             new claim on the payload lands before the old drops, and
+             the slot's word (the box itself) never moves. The value's
+             own claim drains with the statement, the box's is the
+             retain. *)
+          emit_expr env 0 value;
+          box_if_numeric env value.Emo_ir.ety;
+          let off = slot_offset env (cell_key name) in
+          put env "    call emo_retain\n";
+          put env "    mv a5, a0\n";
+          put env "    ld t0, %d(sp)\n" off;
+          put env "    andi t0, t0, -32\n";
+          put env "    ld a0, 8(t0)\n";
+          put env "    call emo_release\n";
+          put env "    ld t0, %d(sp)\n" off;
+          put env "    andi t0, t0, -32\n";
+          put env "    sd a5, 8(t0)\n"
       | Some (mn, imm, i) ->
           put env "    %s %s, %s, %s\n" mn (sreg_name i) (sreg_name i) imm
       | None -> (
@@ -4678,6 +4904,7 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
          every break and continue. *)
       let outer = List.length env.owned in
       let saved_bound = env.bound in
+      let saved_cells = env.cell_live in
       emit_stmt env init;
       let mark = List.length env.owned in
       let head = fresh_label env "loop" in
@@ -4703,7 +4930,8 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
       unwind_owned env outer;
       (* the header's names (the loop variable among them) leave with
          the loop *)
-      env.bound <- saved_bound
+      env.bound <- saved_bound;
+      env.cell_live <- saved_cells
   | Break -> (
       match env.loops with
       | (exit_l, _, mark) :: _ ->
@@ -4778,9 +5006,14 @@ let emit_const_function env (f : Emo_ir.func) : unit =
   env.owned <- [];
   env.bound <- [];
   env.pool_live <- 0;
+  (* the initializer is an expression — no bindings, so no shared
+     cells; the fields still reset, the previous function's lists must
+     not leak into this frame *)
+  env.captured <- [];
+  env.cell_live <- [];
   env.cur <- Some frm;
   env.native <- native;
-  collect_stmts frm f.Emo_ir.fbody;
+  collect_stmts ~captured:[] frm f.Emo_ir.fbody;
   frm.temps <- stmts_depth f.Emo_ir.fbody + 2;
   pool_scan env frm f.Emo_ir.fbody;
   frm.size <-
@@ -4887,8 +5120,9 @@ let emit_const_function env (f : Emo_ir.func) : unit =
    label. *)
 let emit_function env ~(label : string) ~(fname : string)
     ~(params : (string * Emo_check.t) list) ~(captures : string list)
-    ~(conv : conv) ~(native : bool) ~(pglobals : (string * Emo_ir.expr) list)
-    ~(body : Emo_ir.stmt list) : unit =
+    ~(cell_captures : string list) ~(conv : conv) ~(native : bool)
+    ~(pglobals : (string * Emo_ir.expr) list) ~(body : Emo_ir.stmt list) : unit
+    =
   if List.length params > 8 then refuse "a def with more than eight parameters";
   let f =
     {
@@ -4907,10 +5141,20 @@ let emit_function env ~(label : string) ~(fname : string)
     }
   in
   let nparams = List.length params in
+  (* a captured cell keys its slot as the cell — the closure body's
+     reads and writes of the name dereference through it *)
   f.slots <-
     List.mapi (fun i (n, _) -> (n, i)) params
-    @ List.mapi (fun i n -> (n, nparams + i)) captures;
+    @ List.mapi
+        (fun i n ->
+          let key = if List.mem n cell_captures then cell_key n else n in
+          (key, nparams + i))
+        captures;
   f.named <- nparams + List.length captures;
+  (* the body's captured names decide which `var` bindings become
+     shared cells; a closure body's own captured cells arrive live *)
+  env.captured <- captured_names body;
+  env.cell_live <- cell_captures;
   (* a native body's typed numeric params hold raw payloads *)
   if native then
     f.raw <-
@@ -4927,8 +5171,19 @@ let emit_function env ~(label : string) ~(fname : string)
   env.pool_live <- 0;
   env.cur <- Some f;
   env.native <- native;
-  collect_stmts f body;
+  collect_stmts ~captured:env.captured f body;
   f.temps <- stmts_depth body + 2;
+  (* the globals' inits evaluate inside this frame too, ahead of the
+     body — their depth needs join the body's, or an aggregate literal's
+     element regions (the spills at [d..d+n-1], the children at [d+n])
+     run past [temps] and the deepest spill lands on the pool word: the
+     count reads a record pointer and the next birth fails the ceiling
+     (the varcap probes' first metal run found it) *)
+  List.iter
+    (fun (_, e) ->
+      let d = expr_depth e + 2 in
+      if d > f.temps then f.temps <- d)
+    pglobals;
   pool_scan env f body;
   (* The loop's hot reads ride s6..s11 (feat/modern-desktop): the raw
      Int64 locals the body reads inside its loops, the top six by count.
@@ -4994,6 +5249,8 @@ let emit_function env ~(label : string) ~(fname : string)
         | Some t -> t = Emo_check.Int64
         | None -> true)
       && (not (List.mem n captures))
+      (* a shared cell's slot holds the box — no raw seat *)
+      && (not (List.mem n env.captured))
       && (not (List.mem n !pattern_bound))
       && List.for_all (fun (m, t) -> m <> n || t = Emo_check.Int64) !lets
     in
@@ -5243,10 +5500,12 @@ let emit_ctor env (c : Emo_ir.class_) (info : class_info) : unit =
   env.owned <- [];
   env.bound <- List.map fst real_params @ [ "self" ];
   env.pool_live <- 0;
+  env.captured <- captured_names body;
+  env.cell_live <- [];
   env.cur <- Some f;
   env.native <- false;
   env.fclass <- Some c.Emo_ir.cdisplay;
-  collect_stmts f body;
+  collect_stmts ~captured:env.captured f body;
   f.temps <- stmts_depth body + 2;
   pool_scan env f body;
   f.size <-
@@ -16623,6 +16882,8 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
       owned = [];
       bound = [];
       pool_live = 0;
+      captured = [];
+      cell_live = [];
     }
   in
   (* Enum member ids over the whole program, first-seen order. *)
@@ -16670,6 +16931,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
           emit_function env
             ~label:(func_label f.Emo_ir.fname)
             ~fname:f.Emo_ir.fname ~params:f.fparams ~captures:[]
+            ~cell_captures:[]
             ~conv:
               (match conv_of f with
               | Some conv -> conv
@@ -16694,6 +16956,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
           emit_function env
             ~label:(func_label m.Emo_ir.fname)
             ~fname:m.Emo_ir.fname ~params:m.Emo_ir.fparams ~captures:[]
+            ~cell_captures:[]
             ~conv:
               (match mconv with
               | Some conv -> conv
@@ -16714,15 +16977,16 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
   end;
   emit_function env ~label:"emo_program" ~fname:"__program__"
     ~params:([] : (string * Emo_check.t) list)
-    ~captures:[] ~conv:(dynamic_conv 0) ~native:false ~pglobals:program.pglobals
-    ~body:program.pinit;
+    ~captures:[] ~cell_captures:[] ~conv:(dynamic_conv 0) ~native:false
+    ~pglobals:program.pglobals ~body:program.pinit;
   (* Closure bodies queued during emission may queue more. *)
   let rec drain () =
     match env.deferred with
     | [] -> ()
-    | (label, cparams, caps, cbody) :: rest ->
+    | (label, cparams, caps, cell_caps, cbody) :: rest ->
         env.deferred <- rest;
         emit_function env ~label ~fname:"" ~params:cparams ~captures:caps
+          ~cell_captures:cell_caps
           ~conv:(dynamic_conv (List.length cparams))
           ~native:false ~pglobals:[] ~body:cbody;
         drain ()
