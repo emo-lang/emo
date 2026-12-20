@@ -1,16 +1,16 @@
 // The float families (T22.5), part one: the bridge and the moves.
 //
-// f64 arithmetic rides the host `Float64`; f32 arithmetic promotes to
-// `Float64`, operates, and demotes with round-to-nearest-even bit
-// surgery. f64 -> f32 has more than enough headroom that a single f32
-// operation computed in f64 and rounded once is correctly rounded, so
-// the bridge is exact for add/sub/mul/div. Moves (`reinterpret`,
-// `abs`, `neg`, `copysign`) are bit operations and preserve payloads;
-// min/max and comparisons are NaN-aware by bits, never by `=`.
+// f32 arithmetic promotes to `Float64`, operates, and demotes with
+// round-to-nearest-even bit surgery; the f64 arithmetic itself answers
+// from the bit patterns (see "arithmetic" below). f64 -> f32 has more
+// than enough headroom that a single f32 operation computed in f64 and
+// rounded once is correctly rounded, so the bridge is exact for
+// add/sub/mul/div. Moves (`reinterpret`, `abs`, `neg`, `copysign`) are
+// bit operations and preserve payloads; min/max and comparisons are
+// NaN-aware by bits, never by `=`.
 //
-// The language has no float math primitives (sqrt/floor/ceil/trunc/
-// nearest) and no float <-> int conversion; those are recorded as gate
-// pressure and land with their own task, not here.
+// The rounding ops (sqrt/floor/ceil/trunc/nearest) and the int <->
+// float conversions ride the host's methods.
 
 // ---- constants ----
 
@@ -190,34 +190,361 @@ def of_f64(kind Int64, x Float64) Int64 {
   return x.to_bits()
 }
 
-// Float division where the host would raise on a zero divisor.
-def fdiv(x Float64, y Float64) Float64 {
-  if y.to_bits() == 0 || y.to_bits() == (-9223372036854775807 - 1) {
-    if f64_is_nan(x.to_bits()) || x.to_bits() == 0 || x.to_bits() == (-9223372036854775807 - 1) {
-      return Float64.from_bits(canon64())
-    }
-    const s = (x.to_bits() ^ y.to_bits()) & (-9223372036854775807 - 1)
-    return Float64.from_bits(s | inf64())
-  }
-  return x / y
+// ---- arithmetic ----
+//
+// The four ops answer the spec's IEEE semantics from the bit patterns.
+// The language's floats are finite — an infinity is not a value it may
+// hold — so every non-finite answer is built as a bit pattern, and a
+// host operation runs only where its answer cannot leave the range:
+// add's opposite-sign path keeps one host add (the magnitudes
+// subtract, so the answer stays under the larger operand — finite and
+// IEEE-exact), its same-sign path is integer work, and mul/div run one
+// host operation on two [1,2) mantissas (finite, correctly rounded
+// once — the same round-once argument the bridge's f32 spelling
+// makes). mul/div carry that operation's exact residue into the
+// underflow's grid rounding, so a subnormal answer rounds once too.
+
+def is_inf64(bits Int64) Bool {
+  return (bits & 9223372036854775807) == inf64()
 }
 
-// ---- arithmetic ----
+// value = mant × 2^exp. A normal keeps its implicit bit (mant ∈
+// [2^52, 2^53)); a subnormal keeps its field (mant < 2^52) and sits at
+// exp −1074 — so every pair lives on the format's own grid. exp runs
+// −1074…971.
+def f64_decompose(bits Int64) (Int64, Int64) {
+  const expf = (bits >> 52) & 2047
+  const mant = bits & 4503599627370495
+  if expf == 0 {
+    return (mant, -1074)
+  }
+  return (mant | 4503599627370496, expf - 1075)
+}
 
+// The [1,2) mantissa float of a NORMAL decompose — exact: the value
+// is m × 2^−104 (the field's −52, the implicit bit's −52 below it).
+def mantissa_float(m Int64) Float64 {
+  return Float64.from_bits((971 << 52) | (m & 4503599627370495))
+}
+
+// demote at the answer's edge (an f32 result comes off the f64 bits).
+def out_f64(kind Int64, bits Int64) Int64 {
+  if kind == 125 {
+    return demote_f64(bits)
+  }
+  return bits
+}
+
+// bits from (sign, exp, mant) in the decompose units. exp < −1022 with
+// a full mantissa re-classes to the min-normal classes (the grid is
+// contiguous); exp below −1074 is mul/div's underflow, rounded onto
+// the subnormal grid once — [err_ratio] is the exact value's residue
+// in mantissa-ulp units (the two-product's low word, or the division's
+// remainder), consulted only at the exact tie, where a plain 53-bit
+// pre-rounding would decide the wrong way.
+def f64_assemble(sign Int64, e Int64, m Int64, err_ratio Float64) Int64 {
+  const sbit = sign << 63
+  if m == 0 {
+    return sbit
+  }
+  if e >= -1022 {
+    return sbit | ((e + 1075) << 52) | (m & 4503599627370495)
+  }
+  if e >= -1074 {
+    if m >= 4503599627370496 {
+      return sbit | ((e + 1075) << 52) | (m & 4503599627370495)
+    }
+    return sbit | m
+  }
+  const shift = -1074 - e
+  var k = 0
+  if shift <= 63 {
+    k = logical_shr(m, shift)
+  }
+  // the round decision reads the exact value against the grid's half
+  // point: the integer distance decides, the residue only breaks ties
+  var int_d = 0 - 1
+  if shift <= 60 {
+    int_d = m - (k << shift) - (1 << (shift - 1))
+  }
+  if int_d > 0 {
+    k = k + 1
+  } else {
+    if int_d == 0 {
+      if err_ratio > 0.0 {
+        k = k + 1
+      } else {
+        if err_ratio == 0.0 {
+          if (k & 1) == 1 {
+            k = k + 1
+          }
+        }
+      }
+    }
+  }
+  if k == 0 {
+    return sbit
+  }
+  if k >= 4503599627370496 {
+    return sbit | (1 << 52)
+  }
+  return sbit | k
+}
+
+// sub: the negation is a bit flip, and add's tables take it from there.
 def add(kind Int64, a Int64, b Int64) Int64 {
-  return of_f64(kind, as_f64(kind, a) + as_f64(kind, b))
+  const xa = to_f64_bits(kind, a)
+  const xb = to_f64_bits(kind, b)
+  const sa = logical_shr(xa, 63)
+  const sb = logical_shr(xb, 63)
+  if f64_is_nan(xa) || f64_is_nan(xb) {
+    return out_f64(kind, canon64())
+  }
+  if is_inf64(xa) {
+    if is_inf64(xb) && sa != sb {
+      return out_f64(kind, canon64())
+    }
+    return out_f64(kind, xa)
+  }
+  if is_inf64(xb) {
+    return out_f64(kind, xb)
+  }
+  const za = f64_is_zero(xa)
+  const zb = f64_is_zero(xb)
+  if za && zb {
+    if sa == sb {
+      return out_f64(kind, xa)
+    }
+    return out_f64(kind, 0)
+  }
+  if za {
+    return out_f64(kind, xb)
+  }
+  if zb {
+    return out_f64(kind, xa)
+  }
+  const (ma, ea) = f64_decompose(xa)
+  const (mb, eb) = f64_decompose(xb)
+  if sa != sb {
+    // the magnitudes subtract: the answer cannot exceed the larger
+    // operand, so the host add stays finite — and IEEE-exact
+    const r = Float64.from_bits(xa) + Float64.from_bits(xb)
+    return out_f64(kind, r.to_bits())
+  }
+  // same sign: the magnitudes add, and the answer may leave the range.
+  // The sum runs two bits deeper than the target (a guard and a round
+  // bit in sum4's low end), the alignment's dropped bits fold into a
+  // sticky, the carry shifts once with its own bit folded in, and the
+  // round-to-nearest-even decides after — one rounding, at the final
+  // precision, never twice.
+  var big_m = ma
+  var big_e = ea
+  var small_m = mb
+  var small_e = eb
+  if small_e > big_e {
+    big_m = mb
+    big_e = eb
+    small_m = ma
+    small_e = ea
+  }
+  const shift = big_e - small_e
+  var sticky = false
+  var sum4 = big_m << 2
+  if shift <= 2 {
+    sum4 = sum4 + (small_m << (2 - shift))
+  } else {
+    if shift <= 55 {
+      sum4 = sum4 + (small_m >> (shift - 2))
+    }
+    if shift <= 63 {
+      sticky = (small_m & ((1 << (shift - 2)) - 1)) != 0
+    } else {
+      sticky = small_m != 0
+    }
+  }
+  var e = big_e
+  sticky = sticky || (sum4 & 1) == 1
+  if sum4 >= 36028797018963968 {
+    e = e + 1
+    sum4 = logical_shr(sum4, 1)
+  }
+  const rbit = logical_shr(sum4, 1) & 1
+  const lsb = sum4 & 1
+  var up = false
+  if rbit == 1 && (sticky || lsb == 1) {
+    up = true
+  } else {
+    if rbit == 1 && !sticky && lsb == 0 {
+      if (sum4 & 4) == 4 {
+        up = true
+      }
+    }
+  }
+  if up {
+    sum4 = sum4 + 2
+  }
+  var m = logical_shr(sum4, 2)
+  if m >= 9007199254740992 {
+    e = e + 1
+    m = logical_shr(m, 1)
+  }
+  if e > 971 {
+    return out_f64(kind, (sa << 63) | inf64())
+  }
+  return out_f64(kind, f64_assemble(sa, e, m, 0.0))
 }
 
 def sub(kind Int64, a Int64, b Int64) Int64 {
-  return of_f64(kind, as_f64(kind, a) - as_f64(kind, b))
+  return add(kind, a, neg(kind, b))
 }
 
+// mul and div share the shape: the mantissa product/quotient is one
+// host operation on two [1,2) floats (finite, correctly rounded once),
+// and the exponent bookkeeping decides overflow and underflow in
+// integers.
 def mul(kind Int64, a Int64, b Int64) Int64 {
-  return of_f64(kind, as_f64(kind, a) * as_f64(kind, b))
+  const xa = to_f64_bits(kind, a)
+  const xb = to_f64_bits(kind, b)
+  const sa = logical_shr(xa, 63)
+  const sb = logical_shr(xb, 63)
+  const rs = (sa ^ sb) << 63
+  if f64_is_nan(xa) || f64_is_nan(xb) {
+    return out_f64(kind, canon64())
+  }
+  if is_inf64(xa) || is_inf64(xb) {
+    if f64_is_zero(xa) || f64_is_zero(xb) {
+      return out_f64(kind, canon64())
+    }
+    return out_f64(kind, rs | inf64())
+  }
+  if f64_is_zero(xa) || f64_is_zero(xb) {
+    return out_f64(kind, rs)
+  }
+  const (ma0, ea0) = f64_decompose(xa)
+  const (mb0, eb0) = f64_decompose(xb)
+  // mantissa_float needs a full mantissa: normalize a subnormal in
+  // place (the value pair stays exact, the exponent absorbs the shift)
+  var ma = ma0
+  var ea = ea0
+  if ma < 4503599627370496 {
+    const pa = high_bit(ma, 51)
+    ma = ma << (52 - pa)
+    ea = ea - (52 - pa)
+  }
+  var mb = mb0
+  var eb = eb0
+  if mb < 4503599627370496 {
+    const pb2 = high_bit(mb, 51)
+    mb = mb << (52 - pb2)
+    eb = eb - (52 - pb2)
+  }
+  const f1 = mantissa_float(ma)
+  const f2 = mantissa_float(mb)
+  const prod = f1 * f2
+  // the exact residue of the product (Veltkamp/Dekker): every split
+  // and piece stays small and finite, and (prod, err) is the exact
+  // mantissa product to the last bit — the underflow's grid rounding
+  // then sees the whole value, not the 53-bit pre-rounding
+  const split = 134217829.0
+  const a1 = f1 * split
+  const ah = a1 - (a1 - f1)
+  const al = f1 - ah
+  const b1 = f2 * split
+  const bh = b1 - (b1 - f2)
+  const bl = f2 - bh
+  const hprod = ah * bh
+  const t1 = hprod - prod
+  const t2 = t1 + ah * bl
+  const t3 = t2 + al * bh
+  const err = t3 + al * bl
+  const prob = prod.to_bits()
+  const pe = ((prob >> 52) & 2047) - 1023
+  const pm = (prob & 4503599627370495) | 4503599627370496
+  const e = pe + ea + eb + 156
+  if e > 971 {
+    return out_f64(kind, rs | inf64())
+  }
+  const prod_ulp = Float64.from_bits(((pe - 52 + 1023) << 52))
+  const err_ratio = err / prod_ulp
+  return out_f64(kind, f64_assemble(sa ^ sb, e, pm, err_ratio))
 }
 
 def div(kind Int64, a Int64, b Int64) Int64 {
-  return of_f64(kind, fdiv(as_f64(kind, a), as_f64(kind, b)))
+  const xa = to_f64_bits(kind, a)
+  const xb = to_f64_bits(kind, b)
+  const sa = logical_shr(xa, 63)
+  const sb = logical_shr(xb, 63)
+  const rs = (sa ^ sb) << 63
+  if f64_is_nan(xa) || f64_is_nan(xb) {
+    return out_f64(kind, canon64())
+  }
+  const ia = is_inf64(xa)
+  const ib = is_inf64(xb)
+  if ia && ib {
+    return out_f64(kind, canon64())
+  }
+  if ia {
+    return out_f64(kind, rs | inf64())
+  }
+  if ib {
+    return out_f64(kind, rs)
+  }
+  if f64_is_zero(xb) {
+    if f64_is_zero(xa) {
+      return out_f64(kind, canon64())
+    }
+    return out_f64(kind, rs | inf64())
+  }
+  if f64_is_zero(xa) {
+    return out_f64(kind, rs)
+  }
+  const (ma0, ea0) = f64_decompose(xa)
+  const (mb0, eb0) = f64_decompose(xb)
+  var ma = ma0
+  var ea = ea0
+  if ma < 4503599627370496 {
+    const pa = high_bit(ma, 51)
+    ma = ma << (52 - pa)
+    ea = ea - (52 - pa)
+  }
+  var mb = mb0
+  var eb = eb0
+  if mb < 4503599627370496 {
+    const pb2 = high_bit(mb, 51)
+    mb = mb << (52 - pb2)
+    eb = eb - (52 - pb2)
+  }
+  const f1 = mantissa_float(ma)
+  const f2 = mantissa_float(mb)
+  const quot = f1 / f2
+  // the exact remainder: f1 - quot*f2 evaluated without rounding
+  // (the two-product of (quot, f2) plus the Sterbenz-exact gaps); the
+  // remainder breaks the grid's exact ties
+  const split = 134217829.0
+  const q1 = quot * split
+  const qh = q1 - (q1 - quot)
+  const ql = quot - qh
+  const fh = f2 * split
+  const f2h = fh - (fh - f2)
+  const f2l = f2 - f2h
+  const qf2 = quot * f2
+  const ph = qh * f2h
+  const d1 = f1 - qf2
+  const d2 = ph - qf2
+  const t1 = d2 + qh * f2l
+  const t2 = t1 + ql * f2h
+  const rest = t2 + ql * f2l
+  const r = d1 - rest
+  const quotb = quot.to_bits()
+  const qe = ((quotb >> 52) & 2047) - 1023
+  const qm = (quotb & 4503599627370495) | 4503599627370496
+  const e = qe + ea - eb - 52
+  if e > 971 {
+    return out_f64(kind, rs | inf64())
+  }
+  const q_ulp = Float64.from_bits(((1075 - qe) << 52))
+  const err_ratio = (r * q_ulp) / f2
+  return out_f64(kind, f64_assemble(sa ^ sb, e, qm, err_ratio))
 }
 
 // ---- moves ----
@@ -342,6 +669,11 @@ def trunc(kind Int64, a Int64) Int64 {
 def nearest(kind Int64, a Int64) Int64 {
   if is_nan(kind, a) {
     return quiet_nan(kind, a)
+  }
+  if is_inf64(to_f64_bits(kind, a)) {
+    // the subtract below would answer NaN on an infinity — the spec
+    // wants the infinity back
+    return a
   }
   const x = as_f64(kind, a)
   const f = x.floor()
