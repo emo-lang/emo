@@ -266,11 +266,18 @@ test-wasm:
 test-os:
     dune build --stop-on-first-error @emo_os
 
-# Everything: the @runtest suites, the opt-in example groups, the full
-# wasm corpora, and the metal suite. A leg can run for ten minutes and
-# more, so each leg prints the time it starts and the time it ends,
-# elapsed time included: a running leg's start says how long it has
-# been going, and earlier runs' times say when the result is due.
+# Everything: the @runtest suites, the beam-compiling cases, the opt-in
+# example groups, the full wasm corpora, and the metal suite. The beam
+# cases ride `@beam` instead of an EMO_BEAM=1 set on `dune test`: the
+# alias sets the variable inside the rule, so dune's key carries it and
+# a plain `dune test` that ran just before cannot leave them out as a
+# cache hit. `@beam` runs whole the groups holding a beam case, so their
+# plain cases run in both of the first two legs. Like `dune test`, a
+# leg reruns only what changed since its last green run. A leg can run
+# for ten minutes and more, so each leg prints the time it starts and
+# the time it ends, elapsed time included: a running leg's start says
+# how long it has been going, and earlier runs' times say when the
+# result is due.
 #
 # test-full: run every test suite, including the opt-in gates
 test-full:
@@ -291,14 +298,15 @@ test-full:
         [ "$status" -eq 0 ] || exit "$status"
     }
     run_start=$(date +%s)
-    leg "leg 1/4 — dune test (EMO_BEAM=1)" env EMO_BEAM=1 dune test --stop-on-first-error
-    leg "leg 2/4 — @bootstrap @ts_golden" dune build --stop-on-first-error @bootstrap @ts_golden
-    leg "leg 3/4 — @wasm_spec @wasm_runs" dune build --stop-on-first-error @wasm_spec @wasm_runs
-    leg "leg 4/4 — @emo_os" dune build --stop-on-first-error @emo_os
+    leg "leg 1/5 — dune test" dune test --stop-on-first-error
+    leg "leg 2/5 — @beam" dune build --stop-on-first-error @beam
+    leg "leg 3/5 — @bootstrap @ts_golden" dune build --stop-on-first-error @bootstrap @ts_golden
+    leg "leg 4/5 — @wasm_spec @wasm_runs" dune build --stop-on-first-error @wasm_spec @wasm_runs
+    leg "leg 5/5 — @emo_os" dune build --stop-on-first-error @emo_os
     run_end=$(date +%s)
-    echo "test-full: all four legs green at $(date +%H:%M:%S) ($(elapsed "$run_start" "$run_end"))"
+    echo "test-full: all five legs green at $(date +%H:%M:%S) ($(elapsed "$run_start" "$run_end"))"
 
-# The same four legs as test-full, run inside the Linux builder VM —
+# The same five legs as test-full, run inside the Linux builder VM —
 # Ubuntu 22.04, the oldest supported glibc — by limactl shell. The VM
 # mounts the host home read-only, so the source is copied into a fresh
 # writable directory per run; the directory persists in the VM after

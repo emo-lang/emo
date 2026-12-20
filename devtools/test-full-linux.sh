@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs INSIDE the emo-release builder VM (see release-builder.yaml): the
-# full test suite — `just test-full`'s four legs — against the source as
+# full test suite — `just test-full`'s five legs — against the source as
 # mounted from the host. EMO_TEST_SRC is the repository (read-only
 # mount) and EMO_TEST_OUT a writable directory inside the VM; the tree
 # is copied to OUT/src with the build outputs left behind, because the
@@ -37,12 +37,14 @@ cd "$build"
 # the cross compiler under the name only the port builds consult.
 #
 # A hard ceiling per leg: a hung suite must fail the run, not stall it.
-echo "test-full-vm: leg 1/4 — dune test (EMO_BEAM=1)"
-EMO_BEAM=1 timeout 2700 opam exec -- dune test --stop-on-first-error
-echo "test-full-vm: leg 2/4 — @bootstrap @ts_golden"
+echo "test-full-vm: leg 1/5 — dune test"
+timeout 2700 opam exec -- dune test --stop-on-first-error
+echo "test-full-vm: leg 2/5 — @beam"
+timeout 2700 opam exec -- dune build --stop-on-first-error @beam
+echo "test-full-vm: leg 3/5 — @bootstrap @ts_golden"
 timeout 2700 opam exec -- dune build --stop-on-first-error @bootstrap @ts_golden
-echo "test-full-vm: leg 3/4 — @wasm_spec @wasm_runs"
+echo "test-full-vm: leg 4/5 — @wasm_spec @wasm_runs"
 timeout 2700 opam exec -- dune build --stop-on-first-error @wasm_spec @wasm_runs
-echo "test-full-vm: leg 4/4 — @emo_os"
+echo "test-full-vm: leg 5/5 — @emo_os"
 EMO_CROSS_CC=riscv64-unknown-elf-gcc timeout 2700 opam exec -- dune build --stop-on-first-error @emo_os
-echo "test-full-vm: all four legs green"
+echo "test-full-vm: all five legs green"
