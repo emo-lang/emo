@@ -1412,6 +1412,43 @@ c <- "go"
 println("root done")
 |}
 
+(* The root parks before it ends: one process resumes it and it wakes a
+   second on its way out, the second re-parking instead of ending. *)
+let root_end_resumed =
+  {|def relay(boss Pid) {
+  receive {
+    m then { boss <- m }
+  }
+}
+
+def wait_again() {
+  receive {
+    x then { println("again") }
+  }
+}
+
+def sleeper() {
+  receive {
+    m then {
+      println("woken")
+      wait_again()
+    }
+  }
+}
+
+const me = self_pid()
+const s = do sleeper()
+const r = do relay(me)
+r <- 7
+receive {
+  m then {
+    s <- m
+    println("root got")
+    println("root done")
+  }
+}
+|}
+
 let root_end_parked =
   {|def child() {
   receive {
@@ -2135,6 +2172,26 @@ let root_end_tests =
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote out_wasm)))
           "root done\n");
+    (* The root parks before it ends: the driver's root-done flag is
+       set on this path by the resume, and the resume's test read pid 0
+       — the root's number before the pid family round moved it to 1 —
+       so it never fired and the woken process ran past the root (and,
+       re-parking, met the deadlock gate below). The interpreter's own
+       schedule runs the woken process before the root's turn, so the
+       order pinned here is the driver's. *)
+    tc "the wasm root ending after a resume drops a woken process" (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry "root-end-wasm-resumed" root_end_resumed in
+        let out_wasm = Filename.concat (Filename.dirname entry) "main.wasm" in
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"wasm" entry out_wasm);
+        check_run "wasm"
+          (run_cmd
+             (Printf.sprintf "node %s %s"
+                (Filename.quote (Lazy.force wasm_runner_path))
+                (Filename.quote out_wasm)))
+          "root got\nroot done\n");
     tc "the typescript root ending drops a woken process" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "root-end-ts" root_end_woken in
@@ -7612,6 +7669,80 @@ let cross_target_gradual_tests =
       (refuses "runtime error: " "`Point` has no field `z`" 70);
   ]
 
+(* The deadlock gate (the scheduler's E3012) on wasm. Every live process
+   parked in receive with nothing left to send used to end the program
+   in silence — the driver found nobody runnable and returned. It now
+   counts the live processes (all of them blocked receivers at that
+   point: one holding a message would have been picked) and refuses with
+   the sentence the interpreter, c, ocaml, and beam answer, in the
+   target's own envelope. The gate stays silent where the program moves
+   on for another reason: a sender still able to wake it. *)
+let wasm_deadlock_tests =
+  let wasm_case dir name source check =
+    tc (Printf.sprintf "%s on wasm" name) (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry ("deadlock-wasm-" ^ dir) source in
+        let out = Filename.concat (Filename.dirname entry) "app" in
+        check (gradual_run ~target:"wasm" ~entry ~out ()))
+  in
+  let answers expected (out, err, status) =
+    check_run "run" (out, err, status) expected
+  in
+  let refuses expected sentence (out, err, status) =
+    Alcotest.(check string) "output stops at the park" expected out;
+    Alcotest.(check bool)
+      "the scheduler's sentence in the envelope" true
+      (contains err ("ABORT: " ^ sentence));
+    match status with
+    | Unix.WEXITED 1 -> ()
+    | Unix.WEXITED n -> Alcotest.fail (Printf.sprintf "exit %d: %s" n err)
+    | Unix.WSIGNALED n -> Alcotest.fail (Printf.sprintf "died on signal %d" n)
+    | Unix.WSTOPPED n -> Alcotest.fail (Printf.sprintf "stopped on signal %d" n)
+  in
+  [
+    wasm_case "root"
+      "an all-blocked program refuses with the scheduler's sentence"
+      {|
+println("before")
+receive {
+  1 then { println("got") }
+}
+|}
+      (refuses "before\n"
+         "all 1 waiting processes are blocked; no message will ever arrive");
+    wasm_case "three" "the refusal counts every waiting process"
+      {|
+def waiter(name String) {
+  receive {
+    1 then { println(name + " got") }
+  }
+}
+const a = do waiter("a")
+const b = do waiter("b")
+println("spawned")
+receive {
+  1 then { println("root got") }
+}
+|}
+      (refuses "spawned\n"
+         "all 3 waiting processes are blocked; no message will ever arrive");
+    wasm_case "sender" "a sender still able to wake it keeps the gate silent"
+      {|
+def ponger(boss Pid) {
+  receive {
+    m then { boss <- m + 1 }
+  }
+}
+const me = self_pid()
+const p = do ponger(me)
+p <- 41
+receive {
+  n then { println(n) }
+}
+|}
+      (answers "42\n");
+  ]
+
 (* The metal's memory model after the Bytes wall's close (2026-11-25):
    a Bytes is a counted kind, and the three shapes below are the ones
    the counting exposed. The element write's index used to ride a temp
@@ -9120,7 +9251,7 @@ let () =
             wasm_file_grant_refusal_test;
             wasm_process_refusal_test;
           ]
-        @ wasm_process_group_refusal_tests );
+        @ wasm_process_group_refusal_tests @ wasm_deadlock_tests );
       ("wasi_examples", wasi_examples_tests);
       ("beam_examples", beam_examples_tests);
       ("beam_naming", beam_naming_tests);

@@ -5614,6 +5614,24 @@ let op_lit (s : string) : W.instr list =
 let refuse_lit (msg : string) : W.instr list =
   op_lit msg @ [ W.Struct_new t_vstring; W.Call (rt "throw"); W.Unreachable ]
 
+(* The same refusal with the i32 in local [n] rendered between a literal
+   head and tail — a sentence that counts. *)
+let refuse_count (head : string) (n : int) (tail : string) : W.instr list =
+  op_lit head
+  @ [
+      W.Local_get n;
+      W.I64_extend_i32_s;
+      W.Call (rt "int_str");
+      W.Call (rt "strcat");
+    ]
+  @ op_lit tail
+  @ [
+      W.Call (rt "strcat");
+      W.Struct_new t_vstring;
+      W.Call (rt "throw");
+      W.Unreachable;
+    ]
+
 (* The finite test over the f64 in local [n]: bits 63..52 all ones is an
    infinity or a NaN — not a value in Emo — so the word leaves the op and
    the answer is tested before it boxes. The f64 itself stays on the
@@ -13273,7 +13291,14 @@ let rt_throw () : W.func_type =
    runs the child's first turn inline — it either ends or parks at a
    receive; parking records the receive's handler and the enclosing
    bindings, and the driver resumes by popping the mailbox and calling
-   the handler. *)
+   the handler.
+
+   The entry process is the program: once it has ended the driver
+   stops and everything still parked is dropped. While it lives, a
+   wake happens only in a send — so nobody runnable means every live
+   process is a parked receiver with an empty mailbox and nothing left
+   to move, and the driver refuses with the scheduler's own E3012
+   sentence, the interpreter's and the c runtime's. *)
 
 let rt_spawn_begin (g : driver_globals) ~(t_pid : int) : W.func_type =
   {
@@ -13698,9 +13723,15 @@ let rt_driver_resume (g : driver_globals) ~(t_i32_void : int) : W.func_type =
                                 W.Struct_set (t_proc, 1);
                                 (* the entry process ending ends the
                                    program: the driver stops before it
-                                   picks another process *)
+                                   picks another process. Its pid is 1,
+                                   the one rt_init gives it — the test
+                                   read 0 from before the pid family
+                                   round moved it, and a root that ended
+                                   after a resume never stopped the
+                                   driver. *)
                                 W.Local_get 0;
-                                W.I32_eqz;
+                                W.I32_const 1;
+                                W.I32_eq;
                                 W.If
                                   ( W.Void,
                                     [
@@ -13723,9 +13754,11 @@ let rt_driver_resume (g : driver_globals) ~(t_i32_void : int) : W.func_type =
   }
 
 let rt_driver_run (g : driver_globals) ~(t_i32_void : int) : W.func_type =
+  (* Locals: 0 the pid driver_next answered, 1 the count of live
+     processes, 2 the walk's cursor over the process list. *)
   {
     W.ftype_idx = t_main;
-    flocals = [ (1, W.I32) ];
+    flocals = [ (2, W.I32); (1, W.Anyref) ];
     fbody =
       [
         W.Block
@@ -13743,9 +13776,55 @@ let rt_driver_run (g : driver_globals) ~(t_i32_void : int) : W.func_type =
                     W.I32_const 0;
                     W.Local_get 0;
                     W.I32_gt;
-                    W.Br_if 1;
-                    W.Local_get 0;
-                    W.Call (rt "driver_resume");
+                    W.If
+                      ( W.Void,
+                        [
+                          (* nobody runnable while the root still lives:
+                             the live processes are the blocked ones — a
+                             process that is alive here is parked with an
+                             empty mailbox, since one holding a message
+                             would have been picked — and the count is
+                             what the sentence names *)
+                          W.I32_const 0;
+                          W.Local_set 1;
+                          W.Global_get g.g_head;
+                          W.Local_set 2;
+                          W.Block
+                            ( W.Void,
+                              [
+                                W.Loop
+                                  ( W.Void,
+                                    [
+                                      W.Local_get 2;
+                                      W.Ref_is_null;
+                                      W.Br_if 1;
+                                      W.Local_get 2;
+                                      W.Ref_cast t_cons;
+                                      W.Struct_get (t_cons, 0);
+                                      W.Ref_cast t_proc;
+                                      W.Struct_get (t_proc, 1);
+                                      W.Local_get 1;
+                                      W.I32_add;
+                                      W.Local_set 1;
+                                      W.Local_get 2;
+                                      W.Ref_cast t_cons;
+                                      W.Struct_get (t_cons, 1);
+                                      W.Local_set 2;
+                                      W.Br 0;
+                                    ] );
+                              ] );
+                          W.Local_get 1;
+                          W.If
+                            ( W.Void,
+                              refuse_count "all " 1
+                                " waiting processes are blocked; no message \
+                                 will ever arrive",
+                              [] );
+                          (* nobody left and the root not done: the
+                             program is over *)
+                          W.Br 2;
+                        ],
+                        [ W.Local_get 0; W.Call (rt "driver_resume") ] );
                     W.Br 0;
                   ] );
             ] );
