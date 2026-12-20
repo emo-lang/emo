@@ -267,14 +267,36 @@ test-os:
     dune build --stop-on-first-error @emo_os
 
 # Everything: the @runtest suites, the opt-in example groups, the full
-# wasm corpora, and the metal suite.
+# wasm corpora, and the metal suite. A leg can run for ten minutes and
+# more, so each leg prints the time it starts and the time it ends,
+# elapsed time included: a running leg's start says how long it has
+# been going, and earlier runs' times say when the result is due.
 #
 # test-full: run every test suite, including the opt-in gates
 test-full:
-    EMO_BEAM=1 dune test --stop-on-first-error
-    dune build --stop-on-first-error @bootstrap @ts_golden
-    dune build --stop-on-first-error @wasm_spec @wasm_runs
-    dune build --stop-on-first-error @emo_os
+    #!/bin/sh
+    set -e
+    elapsed() { echo "$((($2 - $1) / 60))m $((($2 - $1) % 60))s"; }
+    leg() {
+        name=$1
+        shift
+        start=$(date +%s)
+        echo "test-full: $name — started at $(date +%H:%M:%S)"
+        status=0
+        "$@" || status=$?
+        end=$(date +%s)
+        verdict=finished
+        [ "$status" -eq 0 ] || verdict=failed
+        echo "test-full: $name — $verdict at $(date +%H:%M:%S) ($(elapsed "$start" "$end"))"
+        [ "$status" -eq 0 ] || exit "$status"
+    }
+    run_start=$(date +%s)
+    leg "leg 1/4 — dune test (EMO_BEAM=1)" env EMO_BEAM=1 dune test --stop-on-first-error
+    leg "leg 2/4 — @bootstrap @ts_golden" dune build --stop-on-first-error @bootstrap @ts_golden
+    leg "leg 3/4 — @wasm_spec @wasm_runs" dune build --stop-on-first-error @wasm_spec @wasm_runs
+    leg "leg 4/4 — @emo_os" dune build --stop-on-first-error @emo_os
+    run_end=$(date +%s)
+    echo "test-full: all four legs green at $(date +%H:%M:%S) ($(elapsed "$run_start" "$run_end"))"
 
 # The same four legs as test-full, run inside the Linux builder VM —
 # Ubuntu 22.04, the oldest supported glibc — by limactl shell. The VM
