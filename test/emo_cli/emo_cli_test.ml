@@ -7386,8 +7386,10 @@ let check_hosted ?(files = []) name source expected =
    both kinds. Each target keeps its envelope: c and beam print `runtime
    error: …` and exit 70, typescript `error[E3010]: uncaught exception:
    …` and exit 70 (it printed the sentence and exited 0 before), wasm
-   `ABORT: …` and exit 1, the metal `emo runtime: …`. Three rows: the
-   addition the ledger named; `>`, compared as a swapped `<` on c and
+   `ABORT: …` and exit 1, the metal `emo runtime: …` and exit 70 — the
+   image used to power QEMU off with the refusal and the emulator
+   reported a clean 0; the refusal is the run's outcome now. Three rows:
+   the addition the ledger named; `>`, compared as a swapped `<` on c and
    the metal, which read the operator and the order backwards; and a
    unary `-`, which met a JS TypeError on typescript and answered a bare
    -1 on the metal. *)
@@ -7445,7 +7447,7 @@ let mixed_kind_targets =
         if not (Lazy.force beam_ready) then Alcotest.skip () );
     ( "riscv64",
       "emo runtime: ",
-      0,
+      70,
       fun () -> if not (Lazy.force riscv64_available) then Alcotest.skip () );
   ]
 
@@ -9063,7 +9065,12 @@ let gc_refusal_tests =
    what the program prints (three renders and the eq), and the interp
    and the c target both number the root 1 (the pid space's settled
    rule). The emo-db trail's record ("compares no Pids and renders no
-   Pid in a string") retires with the family's lowering. *)
+   Pid in a string") retires with the family's lowering.
+
+   The metal's row pins the arm its method table dropped: `to_string()`
+   on a Pid passed the check and ended the image with `no such method on
+   this value` there — the runtime's own `emo_to_string` knew the Pid
+   all along; only the by-name dispatch had no tag for it. *)
 let pid_render_source =
   {|
 def show(pid Pid) {
@@ -9088,6 +9095,22 @@ let pid_render_tests =
         Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry out);
         check_run "c run"
           (run_cmd (Filename.quote out))
+          "<pid 1>\n<pid 1>\n<pid 1>\ntrue\n");
+    tc "riscv64: the Pid render family answers the root's pid" (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry = scratch_entry "riscv64-pid-render" pid_render_source in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
           "<pid 1>\n<pid 1>\n<pid 1>\ntrue\n");
   ]
 
@@ -9146,6 +9169,24 @@ let pid_spawn_tests =
           (build_entry ~target:"typescript" entry out);
         check_run "typescript"
           (run_cmd (Printf.sprintf "node %s" (Filename.quote (out ^ ".ts"))))
+          pid_identity_out);
+    tc "riscv64: a Pid equals by its number and renders" (fun () ->
+        (* a Pid read out of a mailbox is a dynamic receiver: the
+           by-name dispatch meets the Pid's own tag *)
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry = scratch_entry "riscv64-pid-identity" pid_identity_source in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
           pid_identity_out);
     tc "wasm: a Pid equals by its number and renders" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();

@@ -6,7 +6,9 @@
    the legacy ecalls (a7 = 1 console putchar, a7 = 8 shutdown) are the
    runtime's whole IO — the console one only until a kernel package's
    boot stub parks a driver entry in `emo_console_hook` (EmoOS T3.5);
-   the shutdown ecall stays for every image.
+   the shutdown ecall stays for every image, and the kernel profile's
+   refusal (`emo_fail`) writes the virt machine's test finisher first,
+   so a failed run ends QEMU with a failing exit status.
 
    The value model (T19.2/T19.3): a dynamic value is one tagged machine
    word. Heap pointers carry their kind in bits 4:1 (bit 0 clear) — 0
@@ -6693,7 +6695,9 @@ emo_print_bytes:
 # tail (`fail_asm` below). The announce rides emo_print_bytes — the
 # console hook where one is parked, the legacy ecall where not — and
 # the bodies live per profile, because the tail's crossing is the
-# profile's: the kernel's is the SBI's, a user pass's is the gate's.
+# profile's: the kernel's is the virt machine's exit door (a failing
+# status for the runner, the SBI's poweroff behind it), a user pass's is
+# the gate's.
     .globl emo_fail_start
 emo_fail_start:
     addi sp, sp, -32
@@ -9264,6 +9268,8 @@ emo_dyn_method:
     beq t2, t3, .Ldm_atomic
     li t3, 20
     beq t2, t3, .Ldm_bytes
+    li t3, 18
+    beq t2, t3, .Ldm_pid
     li t3, 14
     bne t2, t3, .Ldm_fail
     # an instance: the class's method table first. The class id sits at
@@ -9449,6 +9455,11 @@ emo_dyn_method:
 .Ldm_b_tail_hex:
     la t2, emo_bytes_to_hex
     j .Ldm_go
+.Ldm_pid:
+    # a Pid cell (self_pid's own shape, one payload word): only
+    # to_string — `<pid N>` is the identity's whole display, and the
+    # send takes the word itself; any other name falls to the refusal
+    j .Ldm_sc_ts
 .Ldm_builtin:
     # no such method on the instance: the scalar builtins still answer
     li t2, 9
@@ -15176,6 +15187,23 @@ let fail_asm ~(profile : string) : string =
     .globl emo_fail
 emo_fail:
     call emo_fail_start
+    # The refusal is the run's outcome, and the runner reads it off
+    # QEMU's exit status: the virt machine's test finisher — a word
+    # store at 0x100000 — ends the emulator with the exit code riding
+    # the word's high half, and 70 is a runtime failure's own on every
+    # hosted target. A board has no finisher and the store there may
+    # fault, so stvec faces this poweroff for the store's one breath
+    # (interrupts off, so only that fault can take it); the SBI
+    # shutdown behind it is the door every image has, and where the
+    # finisher stood it never runs.
+    csrci sstatus, 2
+    la t0, .Lfail_off
+    csrw stvec, t0
+    li t0, 0x100000
+    li t1, 0x00463333
+    sw t1, 0(t0)
+    .align 2                # stvec's low two bits are the mode, not the address
+.Lfail_off:
     li a7, 8
     ecall                    # the SBI poweroff
 .Lfail_park:

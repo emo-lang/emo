@@ -320,9 +320,10 @@ $ emo run --target riscv64 main.emo
 It writes the ELF to `.emo-build/emo_run.elf` and runs the QEMU command above.
 
 - The artifact is a freestanding ELF: no OS, no libc, no default runtime. `println` goes through the SBI console ecall.
+- A runtime refusal prints `emo runtime: …` and fails the run: the image ends QEMU through the `virt` machine's test finisher, so `emo run --target riscv64` — and a hand-run `qemu-system-riscv64 … -kernel` — exits 70, the interpreter's own code for a failed program. On a board with no finisher the same refusal powers the machine off through SBI.
 - Building needs the GNU cross binutils: `riscv64-unknown-elf-as`/`-ld` or `riscv64-elf-as`/`-ld`. The development loop needs `qemu-system-riscv64`.
 - The same image boots on real RISC-V hardware, where the board supplies OpenSBI; QEMU is the default runner for the loop, not part of the target.
-- `spawn`/`send`/`receive` and `foreign def` are refused on this target with clear diagnostics — and it stays the one target that refuses `Map`.
+- A call to a `foreign def` is refused at the build with a clear diagnostic, and so is a standard-library `import` (E5014): the kernel profile builds on `core` alone. Processes and `Map` do lower — `do`, `<-`, and `receive` run on the image's green threads.
 
 ## Two things that trip people up
 

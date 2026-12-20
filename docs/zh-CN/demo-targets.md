@@ -315,9 +315,10 @@ $ emo run --target riscv64 main.emo
 它把 ELF 写到 `.emo-build/emo_run.elf`，再执行上面的 QEMU 命令。
 
 - 产物是 freestanding ELF：无 OS、无 libc、无默认 runtime。`println` 走 SBI console ecall。
+- 运行时拒绝会打印 `emo runtime: …` 并让这次运行失败：镜像经 `virt` 机器的 test finisher 结束 QEMU，因此 `emo run --target riscv64`（以及手工执行的 `qemu-system-riscv64 … -kernel`）以 70 退出，与解释器上程序失败的退出码相同。在没有 finisher 的板子上，同一次拒绝经 SBI 关机。
 - 构建需要 GNU cross binutils：`riscv64-unknown-elf-as`/`-ld` 或 `riscv64-elf-as`/`-ld`。开发循环需要 `qemu-system-riscv64`。
 - 同一镜像能在真实 RISC-V 硬件上启动，OpenSBI 由板子提供；QEMU 只是开发循环的默认 runner，不属于 target 本身。
-- `spawn`/`send`/`receive` 和 `foreign def` 在这个 target 上会以清晰诊断拒绝——它也是唯一拒绝 `Map` 的 target。
+- 调用 `foreign def` 会在构建期以清晰诊断拒绝，标准库 `import` 同样被拒（E5014）：kernel profile 只在 `core` 之上构建。进程与 `Map` 也都会 lower 到金属端——`do`、`<-`、`receive` 跑在镜像自己的 green thread 上。
 
 ## 两个容易踩的坑
 
