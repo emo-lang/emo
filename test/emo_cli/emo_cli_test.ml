@@ -1854,7 +1854,9 @@ main()
 
 (* A `var` set inside a `case` that sits inside a loop body has to
    thread back out of the loop: without it a `while` never sees the
-   exit its branch sets, and a loop's accumulation is dropped. *)
+   exit its branch sets, and a loop's accumulation is dropped. A
+   `receive` branch is the same threading across its hoisted gate — the
+   names it rebinds, and the break or continue it holds. *)
 let beam_var_tests =
   [
     tc "a var set in a case inside a loop leaves the loop" (fun () ->
@@ -1949,6 +1951,167 @@ main()
                 "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
                 (Filename.quote dir)))
           "100\n110\n0\n1\n");
+    (* A receive's branch runs inside a hoisted gate function whose
+       parameters are in-only, so a binding the branch rebinds never
+       reached the site: a loop counting into a `var` inside its receive
+       never saw the counter move and ran into the E3012 once the sender
+       fell silent. The gate now answers the moved names' final values
+       and the site rebinds from them, so the loop's test, the statements
+       after the receive, and a counted value riding the thread all see
+       the rebind. *)
+    tc "a var a receive branch rebinds reaches its loop and what follows it"
+      (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|def sender(boss Pid) {
+  boss <- 3
+  boss <- 1
+  boss <- 2
+  boss <- 8
+  boss <- 5
+}
+
+def counts(boss Pid) Int64 {
+  var got = 0
+  var total = 0
+  while got < 3 {
+    receive {
+      n then {
+        total = total + n
+        got = got + 1
+      }
+    }
+    println("after " + got.to_string())
+  }
+  return total
+}
+
+def takes(boss Pid) Array[Int64] {
+  var acc Array[Int64] = []
+  receive {
+    n then { acc = acc.append(n) }
+  }
+  return acc
+}
+
+def main() {
+  const me = self_pid()
+  do sender(me)
+  println(counts(me))
+  println(takes(me).sort())
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-receive-rebind" source in
+        let dir = Filename.dirname entry in
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+          "after 1\nafter 2\nafter 3\n6\n[8]\n");
+    (* A jump written in a receive branch used to call the loop's function
+       from inside the gate, and the loop's exit value landed back at the
+       receive's site as if the receive had answered: the branch's break
+       or continue was swallowed and the loop ran on into the E3012. The
+       jump now answers a marker the site turns into the call from the
+       loop's own activation — a break after a rebind under a binding
+       pattern, a `for` loop's continue with its post clause riding the
+       marker, and a break out of a nested receive handed on through the
+       outer gate. *)
+    tc "a break or a continue inside a receive branch leaves its loop"
+      (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|def sender(boss Pid) {
+  boss <- (1, 10)
+  boss <- (2, 20)
+  boss <- 4
+  boss <- 3
+  boss <- 6
+}
+
+def ints(boss Pid) {
+  boss <- 5
+  boss <- 7
+  boss <- 9
+}
+
+def stops(boss Pid) Int64 {
+  var got = 0
+  while true {
+    receive {
+      (a, b) then {
+        got = got + a
+        if a == 2 {
+          break
+        }
+      }
+    }
+  }
+  return got
+}
+
+def skips(boss Pid) Int64 {
+  var last = 0
+  for var i = 0; i < 6; i = i + 2 {
+    receive {
+      n when n % 2 == 0 then {
+        continue
+      }
+      n then {
+        last = n
+      }
+    }
+  }
+  return last
+}
+
+def through(boss Pid) Int64 {
+  var got = 0
+  while true {
+    receive {
+      n then {
+        receive {
+          m then {
+            got = got + n + m
+            break
+          }
+        }
+      }
+    }
+  }
+  return got
+}
+
+def main() {
+  const me = self_pid()
+  do sender(me)
+  println(stops(me))
+  println(skips(me))
+  do ints(me)
+  println(through(me))
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-receive-jump" source in
+        let dir = Filename.dirname entry in
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+          "3\n3\n12\n");
   ]
 
 let root_end_tests =

@@ -56,6 +56,15 @@ type env = {
          continuation's — so a rule holding names from further out (a
          threaded arm's pre-statement claims) reaches a variable
          through this chain. *)
+  mutable recv_gates : int list;
+      (* The receive gates being emitted, innermost first, each as the
+         number of loops enclosing its site. A break or a continue
+         written inside a gate cannot call its loop's function from
+         there — the call would land its answer back at the receive's
+         site, inside the very loop activation the jump has to leave —
+         so it answers a jump marker the gate carries to the site (see
+         jump_in_gate); a loop entered inside the gate is called from
+         the gate itself, and its jumps stay direct. *)
   mutable drain_txt : string;
       (* The statement-boundary drain as text: the call itself, or
          nothing while a pool-free frame is being emitted (see
@@ -2122,6 +2131,19 @@ and stmts env ?(exit : (unit -> unit) -> unit = fun f -> f ())
       emit_loop env ~tail:false loop rest
         ~leaf:(fun () -> exit (fun () -> put env "'ok'"))
         ~exit
+  | (Emo_ir.Receive { branches } as s) :: rest
+    when recv_moved env s <> [] || recv_jumps branches ->
+      (* A branch that rebinds a binding live at the site threads the new
+         bindings out of the receive, exactly like an `if` that does: the
+         gate answers the names' final values, the site rebinds them over
+         the rest of the block, and the rest rides inside the answer arm
+         — the gate's call is not a `do` head now, because the rebinding
+         has to scope over what follows (and a branch's jump needs the
+         arm's tail for its call). The boundary after the receive drains
+         the pool like every one. *)
+      emit_recv_answering env s ~rest:(fun () ->
+          put env env.drain_txt;
+          stmts env rest ~exit)
   | [ s ] ->
       exit (fun () ->
           emit_scoped_stmt env s (fun () -> stmt env s ~exit:(fun f -> f ())))
@@ -2522,177 +2544,15 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
       put env ", apply 'emo_msg_pack'/1 (";
       expr env message;
       put env "))"
-  | Emo_ir.Receive { branches } ->
-      (* BEAM's selective receive IS the semantics: non-matching
-         messages stay in the mailbox. The text grammar requires an
-         after-clause; infinity with a blocking body never fires. Each
-         branch's bindings unpack at the body's door: the send packed
-         every Bytes in the message as the raw buffer, because the
-         tag's process-dictionary entry stayed behind in the sender —
-         the unpack re-registers the buffer under this process's own
-         keys. (A guard runs before the lets, so a guard dereferencing
-         a sent Bytes's methods stays in the cannot-cross class's
-         shadow — guards read patterns, not buffers, in practice.) *)
-      (* the gate is one top-level function so the poll can re-enter
-         it: its parameters carry every binding live at the receive
-         (the loop continuations' threading), because the hoisted body
-         leaves this function's scope *)
-      let rec live_uniq acc = function
-        | [] -> List.rev acc
-        | name :: tl ->
-            if List.mem name acc || temp_key name || List.mem name tl then
-              live_uniq acc tl
-            else live_uniq (name :: acc) tl
-      in
-      let live = live_uniq [] (List.map fst env.local_map) in
-      (* saved before the parameters are minted: fresh_var pushes its
-         name onto the map, and the restore below must answer the
-         enclosing function's own bindings, not the gate's *)
-      let saved = env.local_map in
-      let saved_owned = env.owned in
-      let param_of = List.map (fun name -> (name, thread_var env name)) live in
-      let n3 = env.fresh + 1 in
-      env.fresh <- n3;
-      let recv_gate = Printf.sprintf "'__recv_gate_%d'" n3 in
-      let before_gate = Buffer.length env.buf in
-      put env
-        (Printf.sprintf "%s/%d =\n    fun (_dlref%s) ->\n" recv_gate
-           (1 + List.length param_of)
-           (String.concat "" (List.map (fun (_, v) -> ", " ^ v) param_of)));
-      put env "receive\n";
-      (* the gate frame owns only what its branches create: the live
-         parameters are the site's borrows *)
-      env.owned <- [];
-      env.local_map <- param_of;
-      List.iter
-        (fun b ->
-          (* each branch from the gate's own parameters, as the `if`'s
-             arms. The unpack claims its value for the binding and the
-             packed form's own claim releases right after — the pair
-             that keeps a message's minted keys alive until the
-             receiver holds them. *)
-          env.local_map <- param_of;
-          put env "  <";
-          emit_pattern env b.Emo_ir.pattern;
-          put env "> ";
-          (match b.Emo_ir.guard with
-          | Some g ->
-              put env "when ";
-              guard_expr env g;
-              put env " ->\n"
-          | None -> put env "when 'true' ->\n");
-          put env "do apply 'emo_blocked_unmark'/1 (call 'erlang':'self'()) ";
-          let bound = ref [] in
-          List.iter
-            (fun name ->
-              match List.assoc_opt name env.local_map with
-              | Some old ->
-                  let nv = fresh_var env name in
-                  put env
-                    (Printf.sprintf
-                       "let <%s> = apply 'emo_tag_retain'/1 (apply \
-                        'emo_msg_unpack'/1 (%s)) in\n\
-                        do apply 'emo_msg_release_packed'/1 (%s) "
-                       nv old old);
-                  (* the claim rides the gate frame's owned list, so a
-                     `return` fired inside the arm — whose protocol
-                     releases env.owned before the throw — releases it
-                     the same way the normal arm end does *)
-                  bound := nv :: !bound;
-                  env.owned <- nv :: env.owned
-              | None -> ())
-            (pattern_bound_names b.Emo_ir.pattern);
-          (* the branch's claims release at the chain's deepest tail, through
-             the exit — a post-hoc `chain in releases` would be a second `in`
-             for the chain's innermost let (Core Erlang gives a let exactly
-             one), which erlc refuses. A `return` from inside the arm throws
-             past the tail; its own protocol releases env.owned before the
-             throw, and the unpacked bindings ride that list, so the
-             branch's claims go either way. What a return from here leaves
-             is the site's frame — the gate borrowed its live bindings, and
-             the throw skips the enclosing tail's releases (a raise skips
-             everything the same way): the documented leak direction. *)
-          stmts env b.Emo_ir.body ~exit:(fun inner ->
-              let before_body = Buffer.length env.buf in
-              inner ();
-              let body_text =
-                Buffer.sub env.buf before_body
-                  (Buffer.length env.buf - before_body)
-              in
-              Buffer.truncate env.buf before_body;
-              match !bound with
-              | [] -> put env body_text
-              | _ ->
-                  let bv = fresh_var env "__armv" in
-                  let releases =
-                    !bound
-                    |> List.map (fun v ->
-                        Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v)
-                    |> String.concat ""
-                  in
-                  put env
-                    ("let <" ^ bv ^ "> =\n" ^ body_text ^ "\nin " ^ releases
-                   ^ " " ^ bv));
-          (* the clause's claims died with its tail (or with a return's
-             own protocol); the next clause starts clean *)
-          env.owned <- [];
-          put env "\n")
-        branches;
-      env.local_map <- saved;
-      env.owned <- saved_owned;
-      (* the mark persists through the wait: it goes down only at a
-         matching delivery (the send's unmark), a consumed branch (the
-         door's unmark), or the process's exit (emo_unreg). The poll's
-         false arm therefore re-enters the gate without unmarking —
-         the re-entry rescans the mailbox first, so a message that
-         landed in the wait is consumed, never declared dead. The
-         recursion rides the gate's own parameters. *)
-      put env
-        "after 1 ->\n\
-        \    case apply 'emo_blocked_mark'/0 () of\n\
-         \t  <'true'> when 'true' -> {'emo_deadlock', _dlref, call \
-         'ets':'info'('emo_blocked', 'size')}\n\
-         \t  <'false'> when 'true' -> ";
-      put env
-        (Printf.sprintf "apply %s/%d (_dlref%s)" recv_gate
-           (1 + List.length param_of)
-           (String.concat "" (List.map (fun (_, v) -> ", " ^ v) param_of)));
-      put env "\n\t     end";
-      (* the gate's slice joins the loop functions at the top level; the
-         statement's own position binds the deadlock ref, tail-calls the
-         gate, and raises the E3012 in plain statement context — the
-         operator doors' proven shape, never inside the receive's
-         after-arm *)
-      let gate_slice =
-        Buffer.sub env.buf before_gate (Buffer.length env.buf - before_gate)
-      in
-      Buffer.truncate env.buf before_gate;
-      Buffer.add_string env.loops_buf gate_slice;
-      Buffer.add_string env.loops_buf "\n\n";
-      put env
-        (Printf.sprintf
-           "let <_dlref> = call 'erlang':'make_ref'()\n\
-            in let <_recv_r> = apply %s/%d (_dlref%s)\n\
-            in case _recv_r of\n\
-            \t  <{'emo_deadlock', _r2, _n}> when call 'erlang':'=:='(_r2, \
-            _dlref) ->\n\
-            \t      apply 'emo_runtime_fail'/1\n\
-            \t\t(call 'erlang':'iolist_to_binary'\n\
-            \t\t\t([\"all \",\n\
-            \t\t\t  call 'erlang':'integer_to_binary'(_n),\n\
-            \t\t\t  \" waiting processes are blocked; no message will ever \
-            arrive\"]))\n\
-            \t  <_other> when 'true' -> 'ok'\n\
-            end"
-           recv_gate
-           (1 + List.length param_of)
-           (String.concat ""
-              (List.map
-                 (fun name ->
-                   match List.assoc_opt name env.local_map with
-                   | Some v -> ", " ^ v
-                   | None -> failwith ("beam: unbound recv var " ^ name))
-                 live)))
+  | Emo_ir.Receive { branches }
+    when recv_moved env s = [] && not (recv_jumps branches) ->
+      (* the plain shape — no branch rebinds a binding live at the site
+         and none holds a break or a continue, so the gate's answer
+         carries nothing the site reads. Any other receive is consumed
+         by its chain (stmts, emit_loop_body) and never reaches a `do`
+         head, the way a loop never does. *)
+      emit_recv_plain env branches
+  | Emo_ir.Receive _ -> failwith "beam: a receive outside a statement chain"
   | Emo_ir.Raise x -> (
       (* an ordinary Emo exception: a throw the entry reports. The
          raised value is the exception object; Exception.new's object
@@ -2728,7 +2588,10 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
                 put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
             env.owned;
           env.owned <- [];
-          emit_loop_jump env lname var_names "'true'"
+          (* inside a receive gate the jump answers the marker and the
+             receive's site makes the call (jump_in_gate) *)
+          if jump_in_gate env then emit_loop_marker env "'true'" keep
+          else emit_loop_jump_args env lname keep "'true'"
       | [] -> failwith "beam: `break` outside a loop")
   | Emo_ir.Continue -> (
       match env.loops with
@@ -2761,7 +2624,11 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
                       (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " w))
                 env.owned;
               env.owned <- [];
-              emit_loop_jump env lname var_names "'false'";
+              if jump_in_gate env then
+                (* the header's slot reads the post's value: the marker
+                   carries what the call would have passed *)
+                emit_loop_marker env "'false'" (loop_jump_args env var_names)
+              else emit_loop_jump env lname var_names "'false'";
               env.local_map <- saved
           | Some _ -> failwith "beam: this `for` post clause"
           | None ->
@@ -2777,7 +2644,8 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
                       (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
                 env.owned;
               env.owned <- [];
-              emit_loop_jump env lname var_names "'false'")
+              if jump_in_gate env then emit_loop_marker env "'false'" keep
+              else emit_loop_jump_args env lname keep "'false'")
       | [] -> failwith "beam: `continue` outside a loop")
 
 (* The free variables of a loop body: every outer binding it reads or
@@ -2879,21 +2747,42 @@ and free_stmts env (xs : Emo_ir.stmt list) (acc : string list) : string list =
    do-chain's shadowing means the local map holds the latest — and the
    done flag. *)
 and emit_loop_jump env lname var_names done_atom =
-  let args =
-    List.map
-      (fun name ->
-        match List.assoc_opt name env.local_map with
-        | Some v -> v
-        | None -> failwith ("beam: unbound loop var " ^ name))
-      var_names
-  in
+  let args = loop_jump_args env var_names in
   emit_loop_jump_args env lname args done_atom
+
+(* The loop function's threaded arguments as a jump reads them: each
+   threaded name's current value, the header's first on a `for`. *)
+and loop_jump_args env (var_names : string list) : string list =
+  List.map
+    (fun name ->
+      match List.assoc_opt name env.local_map with
+      | Some v -> v
+      | None -> failwith ("beam: unbound loop var " ^ name))
+    var_names
 
 and emit_loop_jump_args env lname (args : string list) done_atom =
   put env
     (Printf.sprintf "apply %s/%d (%s)" lname
        (List.length args + 1)
        (String.concat ", " (args @ [ done_atom ])))
+
+(* The jump as a value: a break or a continue written inside a receive
+   gate answers this instead of calling its loop's function, and the
+   receive's site makes the call from the loop's own activation — or,
+   itself inside a gate, hands the marker on (emit_recv_answering). The
+   marker is a 3-tuple headed by its own atom, like the deadlock
+   marker; no Emo value is a bare atom but 'true', 'false' and 'ok', so
+   neither can collide with the answer tuple beside it. *)
+and emit_loop_marker env (done_atom : string) (args : string list) : unit =
+  put env ("{'emo_jump', " ^ done_atom ^ ", {" ^ String.concat ", " args ^ "}}")
+
+(* Whether a break or a continue written right here has to answer the
+   jump marker: the innermost enclosing receive gate was entered with no
+   more loops around it than are on the stack now, so the jump's loop
+   lies outside the gate. A loop entered inside the gate puts one more
+   on the stack, and its own jumps stay direct. *)
+and jump_in_gate env : bool =
+  match env.recv_gates with g :: _ -> List.length env.loops <= g | [] -> false
 
 (* Whether a statement holds a break/continue of the enclosing loop:
    nested loops' jumps bind to themselves and stop the walk. A `case`
@@ -2934,6 +2823,19 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
   | [] -> leaf ()
   | Emo_ir.Break :: _ -> stmt env Emo_ir.Break
   | Emo_ir.Continue :: _ -> stmt env Emo_ir.Continue
+  | (Emo_ir.Receive { branches } as s) :: rest
+    when recv_moved env s <> [] || recv_jumps branches ->
+      (* a branch that rebinds a binding live at the site, or holds a
+         jump: the gate answers the names' final values or the jump's
+         marker, the site rebinds the names or makes the jump's call
+         inside its arm, and the rest of the body rides in the answer
+         arm (stmts has the same arm); a last statement hands the arm's
+         tail to the chain's own leaf or exit, as the plain statement
+         would *)
+      emit_recv_answering env s ~rest:(fun () ->
+          match rest with
+          | [] -> if tail then leaf () else exit (fun () -> put env "'ok'")
+          | _ -> emit_loop_body env ~tail rest ~leaf ~exit)
   | [ ((Emo_ir.While _ | Emo_ir.For _) as loop) ] when not tail ->
       (* The loop is the last statement of a value chain: its value is
          the list's value, so no jump follows it. *)
@@ -3425,6 +3327,377 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
     (* the pattern bindings scope to this arm *)
     env.local_map <- saved_site;
     put env "\nend")
+
+(* ---- Receive gates ----
+
+   BEAM's selective receive IS the semantics: non-matching messages stay
+   in the mailbox. Each branch's bindings unpack at the body's door: the
+   send packed every Bytes in the message as the raw buffer, because the
+   tag's process-dictionary entry stayed behind in the sender — the
+   unpack re-registers the buffer under this process's own keys. (A
+   guard runs before the lets, so a guard dereferencing a sent Bytes's
+   methods stays in the cannot-cross class's shadow — guards read
+   patterns, not buffers, in practice.)
+
+   The gate is one top-level function so the poll can re-enter it: its
+   parameters carry every binding live at the receive (the loop
+   continuations' threading), because the hoisted body leaves this
+   function's scope. A parameter is in-only, so what a branch does to a
+   binding stays inside the gate unless the gate answers it. When a
+   branch rebinds a binding the site holds live, every branch's
+   fall-through answers the tuple of those names' final values and the
+   site rebinds the names from it — the threaded `if`'s protocol across
+   the hoisted function. Without it the rebind never reached the site:
+   a loop counting into a `var` inside its receive never saw the counter
+   move and ran into the E3012 once the sender fell silent. A jump is the
+   other thing a branch does that the site must see: a break or a
+   continue answers a marker the gate carries out the same way, and the
+   site makes the loop's call (emit_loop_marker, emit_recv_answering). *)
+
+(* The names a receive's branches rebind and the site holds live — the
+   walk an `if` takes too (assigned_names): a `var` a branch assigns,
+   `self` through a field set. Each one threads out of the gate. *)
+and recv_moved env (s : Emo_ir.stmt) : string list =
+  unique_names
+    (List.filter (fun n -> List.mem_assoc n env.local_map) (assigned_names s))
+
+(* Whether a break or a continue in a branch would come back out through
+   the receive's gate as a jump marker: one written right in the branch,
+   under an `if`, or inside a nested receive (whose own site hands the
+   marker on). A loop's jumps stay its own — a loop entered inside the
+   gate is called from the gate itself. A `case` arm's jump counts too,
+   so the receive takes the woven shape and the body weaver refuses it
+   at the build by its own sentence (a `case` arm cannot weave the tail
+   chain) — where the plain gate built it and ran into the E3012. *)
+and recv_jumps (branches : Emo_ir.branch list) : bool =
+  let rec goes (xs : Emo_ir.stmt list) =
+    List.exists
+      (fun s ->
+        match s with
+        | Emo_ir.Break | Emo_ir.Continue -> true
+        | Emo_ir.If { then_; else_; _ } -> goes then_ || goes else_
+        | Emo_ir.Case { branches; _ } | Emo_ir.Receive { branches } ->
+            List.exists (fun (b : Emo_ir.branch) -> goes b.Emo_ir.body) branches
+        | _ -> false)
+      xs
+  in
+  List.exists (fun (b : Emo_ir.branch) -> goes b.Emo_ir.body) branches
+
+(* One receive's gate fun, emitted into the loop functions' buffer (the
+   poll re-enters it by name, so it lives at module scope). [moved]
+   names the bindings the branches rebind; [weave] picks the branch
+   body's weaver — the plain statement chain, or the tail chain whose
+   leaf answers the moved names' tuple (empty when a branch only jumps).
+   Answers the gate's atom, its arity, the site's argument text after
+   the deadlock ref, and — per moved name — the variable the name wears
+   at the site and whether the site's frame holds that variable's
+   claim. *)
+and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
+    ~(weave : bool) : string * int * string * (string * string * bool) list =
+  let rec live_uniq acc = function
+    | [] -> List.rev acc
+    | name :: tl ->
+        if List.mem name acc || temp_key name || List.mem name tl then
+          live_uniq acc tl
+        else live_uniq (name :: acc) tl
+  in
+  let live = live_uniq [] (List.map fst env.local_map) in
+  (* saved before the parameters are minted: fresh_var pushes its name
+     onto the map, and the restore below must answer the enclosing
+     function's own bindings, not the gate's *)
+  let saved = env.local_map in
+  let saved_owned = env.owned in
+  let moved_here =
+    List.map
+      (fun name ->
+        let v = List.assoc name env.local_map in
+        (name, v, List.mem v saved_owned))
+      moved
+  in
+  let param_of = List.map (fun name -> (name, thread_var env name)) live in
+  let n3 = env.fresh + 1 in
+  env.fresh <- n3;
+  let recv_gate = Printf.sprintf "'__recv_gate_%d'" n3 in
+  let arity = 1 + List.length param_of in
+  (* the claims the site holds on the moved names ride the call: the gate
+     frame owns them under its parameters, so a branch's tail releases
+     the value a rebind replaced and the answer carries the others back
+     — the loop's own hand-off (emit_loop) *)
+  let inherited =
+    List.filter_map
+      (fun (name, _, owns) ->
+        if owns then List.assoc_opt name param_of else None)
+      moved_here
+  in
+  let before_gate = Buffer.length env.buf in
+  put env
+    (Printf.sprintf "%s/%d =\n    fun (_dlref%s) ->\n" recv_gate arity
+       (String.concat "" (List.map (fun (_, v) -> ", " ^ v) param_of)));
+  put env "receive\n";
+  env.local_map <- param_of;
+  (* a jump written in a branch answers the marker while the gate is on
+     the stack (jump_in_gate) *)
+  env.recv_gates <- List.length env.loops :: env.recv_gates;
+  List.iter
+    (fun b ->
+      (* each branch from the gate's own parameters, as the `if`'s arms,
+         and from the gate frame's own claims — what its branches create
+         and the moved names' transferred claims, nothing more: every
+         other live parameter is the site's borrow. The list re-arms per
+         clause, because each clause's tail empties it. The unpack claims
+         its value for the binding and the packed form's own claim
+         releases right after — the pair that keeps a message's minted
+         keys alive until the receiver holds them. *)
+      env.owned <- inherited;
+      env.local_map <- param_of;
+      put env "  <";
+      emit_pattern env b.Emo_ir.pattern;
+      put env "> ";
+      (match b.Emo_ir.guard with
+      | Some g ->
+          put env "when ";
+          guard_expr env g;
+          put env " ->\n"
+      | None -> put env "when 'true' ->\n");
+      put env "do apply 'emo_blocked_unmark'/1 (call 'erlang':'self'()) ";
+      let bound = ref [] in
+      List.iter
+        (fun name ->
+          match List.assoc_opt name env.local_map with
+          | Some old ->
+              let nv = fresh_var env name in
+              put env
+                (Printf.sprintf
+                   "let <%s> = apply 'emo_tag_retain'/1 (apply \
+                    'emo_msg_unpack'/1 (%s)) in\n\
+                    do apply 'emo_msg_release_packed'/1 (%s) "
+                   nv old old);
+              (* the claim rides the gate frame's owned list, so a
+                 `return` fired inside the arm — whose protocol releases
+                 env.owned before the throw — releases it the same way the
+                 normal arm end does *)
+              bound := nv :: !bound;
+              env.owned <- nv :: env.owned
+          | None -> ())
+        (pattern_bound_names b.Emo_ir.pattern);
+      if weave then (
+        (* the woven gate: the body is a tail chain whose fall-through
+           leaf is the answer tuple, so the tuple lands inside the last
+           binding's scope (emit_threaded_body's trick) — the moved
+           names' final variables are the body's own lets, and a branch
+           that only jumps answers the empty tuple. The leaf releases
+           everything the gate frame owns except the riders: the
+           unpacked bindings, what the body gained, and a rebound name's
+           incoming value (the loop's thread-leaf rule); the riders'
+           claims ride the tuple to the site. A `return`, a jump, or a
+           raise leaves by its own path and never reaches a leaf. The
+           tail chain is also what puts a jump in an arm's tail, where
+           the marker it answers is the arm's own value. *)
+        let saved_arm = env.local_map in
+        emit_loop_body env ~tail:true b.Emo_ir.body ~leaf:(fun () ->
+            let riders =
+              List.map (fun name -> List.assoc name env.local_map) moved
+            in
+            List.iter
+              (fun v ->
+                if not (List.mem v riders) then
+                  put env
+                    (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
+              env.owned;
+            put env ("{" ^ String.concat ", " riders ^ "}");
+            env.owned <- []);
+        env.local_map <- saved_arm)
+      else
+        (* the plain gate: the branch's claims release at the chain's
+           deepest tail, through the exit — a post-hoc `chain in releases`
+           would be a second `in` for the chain's innermost let (Core
+           Erlang gives a let exactly one), which erlc refuses. A `return`
+           from inside the arm throws past the tail; its own protocol
+           releases env.owned before the throw, and the unpacked bindings
+           ride that list, so the branch's claims go either way. What a
+           return from here leaves is the site's frame — the gate borrowed
+           its live bindings, and the throw skips the enclosing tail's
+           releases (a raise skips everything the same way): the
+           documented leak direction. *)
+        stmts env b.Emo_ir.body ~exit:(fun inner ->
+            let before_body = Buffer.length env.buf in
+            inner ();
+            let body_text =
+              Buffer.sub env.buf before_body
+                (Buffer.length env.buf - before_body)
+            in
+            Buffer.truncate env.buf before_body;
+            (* the plain gate answers the body's value; the unpacked
+               bindings' claims release before it *)
+            match !bound with
+            | [] -> put env body_text
+            | _ ->
+                let bv = fresh_var env "__armv" in
+                let releases =
+                  !bound
+                  |> List.map (fun v ->
+                      Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v)
+                  |> String.concat ""
+                in
+                put env
+                  ("let <" ^ bv ^ "> =\n" ^ body_text ^ "\nin " ^ releases ^ " "
+                 ^ bv));
+      (* the clause's claims died with its tail (or with a return's own
+         protocol); the next clause starts clean *)
+      env.owned <- [];
+      put env "\n")
+    branches;
+  env.recv_gates <- List.tl env.recv_gates;
+  env.local_map <- saved;
+  env.owned <- saved_owned;
+  (* the mark persists through the wait: it goes down only at a matching
+     delivery (the send's unmark), a consumed branch (the door's
+     unmark), or the process's exit (emo_unreg). The poll's false arm
+     therefore re-enters the gate without unmarking — the re-entry
+     rescans the mailbox first, so a message that landed in the wait is
+     consumed, never declared dead. The recursion rides the gate's own
+     parameters. *)
+  put env
+    "after 1 ->\n\
+    \    case apply 'emo_blocked_mark'/0 () of\n\
+     \t  <'true'> when 'true' -> {'emo_deadlock', _dlref, call \
+     'ets':'info'('emo_blocked', 'size')}\n\
+     \t  <'false'> when 'true' -> ";
+  put env
+    (Printf.sprintf "apply %s/%d (_dlref%s)" recv_gate arity
+       (String.concat "" (List.map (fun (_, v) -> ", " ^ v) param_of)));
+  put env "\n\t     end";
+  (* the gate's slice joins the loop functions at the top level; the
+     statement's own position binds the deadlock ref, tail-calls the
+     gate, and raises the E3012 in plain statement context *)
+  let gate_slice =
+    Buffer.sub env.buf before_gate (Buffer.length env.buf - before_gate)
+  in
+  Buffer.truncate env.buf before_gate;
+  Buffer.add_string env.loops_buf gate_slice;
+  Buffer.add_string env.loops_buf "\n\n";
+  let args =
+    String.concat ""
+      (List.map
+         (fun name ->
+           match List.assoc_opt name env.local_map with
+           | Some v -> ", " ^ v
+           | None -> failwith ("beam: unbound recv var " ^ name))
+         live)
+  in
+  (recv_gate, arity, args, moved_here)
+
+(* The site's head under either shape: the deadlock ref, the gate's
+   call, and the deadlock arm — the E3012 raised in plain statement
+   context, never inside the receive's after-arm (the operator doors'
+   proven shape). The caller writes the arm that follows and the `end`. *)
+and recv_site_head
+    (gate : string * int * string * (string * string * bool) list) : string =
+  let recv_gate, arity, args, _ = gate in
+  Printf.sprintf
+    "let <_dlref> = call 'erlang':'make_ref'()\n\
+     in let <_recv_r> = apply %s/%d (_dlref%s)\n\
+     in case _recv_r of\n\
+     \t  <{'emo_deadlock', _r2, _n}> when call 'erlang':'=:='(_r2, _dlref) ->\n\
+     \t      apply 'emo_runtime_fail'/1\n\
+     \t\t(call 'erlang':'iolist_to_binary'\n\
+     \t\t\t([\"all \",\n\
+     \t\t\t  call 'erlang':'integer_to_binary'(_n),\n\
+     \t\t\t  \" waiting processes are blocked; no message will ever arrive\"]))\n"
+    recv_gate arity args
+
+(* The plain shape: no branch rebinds a binding live at the site and
+   none holds a jump, so the gate's answer carries nothing the site
+   reads — the statement is an effect here and the answer arm answers
+   'ok'. *)
+and emit_recv_plain env (branches : Emo_ir.branch list) : unit =
+  let gate = emit_recv_gate env branches [] ~weave:false in
+  put env (recv_site_head gate);
+  put env "\t  <_other> when 'true' -> 'ok'\nend"
+
+(* The answering shape: a branch rebinds a binding live at the site, or
+   holds a break or a continue, so the gate's answer carries something
+   the site acts on. [rest] — the remainder of the statement chain —
+   is emitted inside the answer arm, so a rebinding scopes over it and
+   a jump's call sits in the arm's tail. The claims the site holds on
+   the moved names transferred into the gate with its call
+   (emit_recv_gate), so the arm takes back what the answer carries and
+   nothing here releases the site's variables. *)
+and emit_recv_answering env (s : Emo_ir.stmt) ~(rest : unit -> unit) : unit =
+  let branches, moved =
+    match s with
+    | Emo_ir.Receive { branches } -> (branches, recv_moved env s)
+    | _ ->
+        failwith
+          "beam: emit_recv_answering on a statement that is not a receive"
+  in
+  let jumps = recv_jumps branches in
+  let ((_, _, _, moved_here) as gate) =
+    emit_recv_gate env branches moved ~weave:true
+  in
+  put env (recv_site_head gate);
+  let saved_map = env.local_map in
+  let saved_renames = env.renames in
+  (if jumps then
+     (* a jump marker a branch answered: the loop's threaded values ride
+       it, and this frame — the loop activation the jump leaves, or the
+       gate a nested receive sits in — gives up every claim that does
+       not ride before the marker goes on *)
+     match env.loops with
+     | (lname, var_names, _) :: _ ->
+         let keep =
+           List.filter_map (fun n -> List.assoc_opt n env.local_map) var_names
+         in
+         env.fresh <- env.fresh + 1;
+         let jargs =
+           List.init (List.length var_names) (fun i ->
+               Printf.sprintf "_j%d_%d" i env.fresh)
+         in
+         put env
+           (Printf.sprintf "\t  <{'emo_jump', _jdone, {%s}}> when 'true' ->\n"
+              (String.concat ", " jargs));
+         List.iter
+           (fun v ->
+             if not (List.mem v keep) then
+               put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
+           env.owned;
+         if jump_in_gate env then
+           (* this site is inside a gate as well: the marker is the
+             branch's answer here, and the site that has the loop makes
+             the call *)
+           put env "\t      _recv_r\n"
+         else (
+           put env "\t      ";
+           emit_loop_jump_args env lname jargs "_jdone";
+           put env "\n")
+     | [] ->
+         failwith
+           "beam: a jump inside a receive with no loop around the receive");
+  (* minted at the site, where each name still wears its site variable:
+     a cell key's rebound variable joins the cells the same way *)
+  let rebound = List.map (fun name -> thread_var env name) moved in
+  put env ("\t  <{" ^ String.concat ", " rebound ^ "}> when 'true' ->\n");
+  List.iter2
+    (fun (_, sv, owns) r ->
+      if owns then (
+        (* the claim left the site's view with the call; the answer
+           hands it back under the rebound variable *)
+        env.owned <- List.filter (fun w -> w <> sv) env.owned;
+        env.owned <- r :: env.owned);
+      (* a rule minted further out that names the site's variable
+         reaches the claim through the rebound one, the loop site's own
+         last hop *)
+      env.renames <- (sv, r) :: env.renames)
+    moved_here rebound;
+  rest ();
+  (* the additions' claims were released or carried by the exit that ran
+     inside the arm; drop them from this frame's view without
+     resurrecting anything that exit already settled *)
+  env.owned <- List.filter (fun v -> not (List.mem v rebound)) env.owned;
+  env.renames <- saved_renames;
+  (* the rebound variables scope to this arm *)
+  env.local_map <- saved_map;
+  put env "\n\tend"
 
 (* ---- Guard expressions ----
 
@@ -7898,6 +8171,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       captured = [];
       owned = [];
       renames = [];
+      recv_gates = [];
       drain_txt = "do apply 'emo_drain'/0 () ";
       pool_free = false;
     }
