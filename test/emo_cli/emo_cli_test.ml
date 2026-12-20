@@ -6534,8 +6534,9 @@ let build_delivery_tests =
    typescript arrives as a snapshot, an Int64 pattern literal compares as
    a big integer, a String on typescript is counted in UTF-8 bytes, a
    `for` loop in a class `init` keeps its value on beam, a module-level
-   `var` counts and reads on the compiled targets, and `ocaml`
-   evaluates operands in source order. *)
+   `var` counts and reads on the compiled targets, `ocaml` evaluates
+   operands in source order, and a body ending in a store or a binding
+   builds on `ocaml` and answers Void. *)
 let cross_target_tests =
   [
     tc "a message on typescript arrives as a snapshot" (fun () ->
@@ -6893,6 +6894,62 @@ main()
           "build exit" 0
           (build_entry ~target:"ocaml" entry bin);
         check_run "ocaml" (run_cmd (Filename.quote bin)) "12 = 3\n");
+    tc "an ocaml body ending in a store or a binding answers Void" (fun () ->
+        (* Every no-value statement last in a body, each answer observed:
+           an assignment in an arrow block, both arms of a tail `if`, an
+           element store ending a def, a trailing binding (its
+           initializer still runs, its value is nobody's). *)
+        let entry =
+          scratch_entry "ocaml-fall-off"
+            {|var n = 1
+
+const inc = -> {
+  n = n + 1
+}
+
+const pick = -> (c Bool) {
+  if c {
+    n = 3
+  } else {
+    n = 4
+  }
+}
+
+def note(v Int64) Int64 {
+  println("binding ran")
+  return v
+}
+
+def store(cell Array[Int64]) {
+  var m = cell[0]
+  m = m + 10
+  cell[0] = m
+}
+
+def bind(cell Array[Int64]) {
+  const m = cell[0] + 10
+  cell[0] = m
+  const seen = note(m)
+}
+
+println(inc())
+println(n)
+println(pick(false))
+println(n)
+const cell = [n]
+println(store(cell))
+println(cell[0])
+println(bind(cell))
+println(cell[0])
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-ocaml-bin" in
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"ocaml" entry bin);
+        check_run "ocaml"
+          (run_cmd (Filename.quote bin))
+          "void\n2\nvoid\n4\nvoid\n14\nbinding ran\nvoid\n24\n");
   ]
 
 (* The term package (T48.5): line input and key decoding need no

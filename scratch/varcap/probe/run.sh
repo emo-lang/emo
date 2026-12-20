@@ -2,11 +2,11 @@
 # Runs a var-capture probe on the interpreter (the reference) and on the
 # named target, then diffs the answers byte for byte.
 #   usage: run.sh TARGET FILE
-#     (target: beam | c | typescript | wasm | riscv64)
+#     (target: beam | c | ocaml | typescript | wasm | riscv64)
 #
-# The ocaml leg is run by hand: its lowering of an assignment-bodied
-# closure type-checks the body as unit where the runtime wants a value
-# (found 2026-12-07, pre-existing, recorded in CHECK.md).
+# The ocaml leg needs the opam switch that carries `ssl` on PATH
+# (OPAM_SWITCH_PREFIX=~/.opam/<switch>); `emo build` names the missing
+# toolchain otherwise.
 set -u
 cd "$(dirname "$0")" || exit 1
 EMO=../../../_build/default/src/emo_cli/emo.exe
@@ -25,6 +25,11 @@ case $target in
   c)
     "$EMO" build --target c "$file" >/dev/null 2>&1 || { echo "build failed"; exit 1; }
     out=$(./"$stem" 2>/dev/null)
+    ;;
+  ocaml)
+    "$EMO" build --target ocaml -o "$stem.ocaml" "$file" >/dev/null 2>&1 \
+      || { echo "build failed"; exit 1; }
+    out=$(./"$stem.ocaml" 2>/dev/null)
     ;;
   typescript)
     "$EMO" build --target typescript "$file" >/dev/null 2>&1 || { echo "build failed"; exit 1; }

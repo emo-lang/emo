@@ -103,12 +103,36 @@ let put env fmt = Printf.ksprintf (Buffer.add_string env.buf) fmt
 (* statement sequencing: [emit_stmts env stmts ~tail] produces one OCaml
    expression of type value (dynamic) or the native type (specialized). *)
 
+(* A statement that carries no value: a binding, a store, a loop, a
+   send. Its code is an effect expression and types as unit, and last in
+   a body it is the body's fall-off — the interpreter answers Void there
+   — where the body's wrapper wants a value. The fall-off answer comes
+   from one door in [emit_stmts]; [emit_stmt] emits these for their
+   effect alone. *)
+let carries_no_value (stmt : Emo_ir.stmt) : bool =
+  match stmt with
+  | Emo_ir.Let _ | Emo_ir.Assign_var _ | Emo_ir.Set_global_var _
+  | Emo_ir.Set_field _ | Emo_ir.Assign_index _ | Emo_ir.Send _ | Emo_ir.While _
+  | Emo_ir.For _ ->
+      true
+  | Emo_ir.Effect _ | Emo_ir.If _ | Emo_ir.Case _ | Emo_ir.Receive _
+  | Emo_ir.Raise _ | Emo_ir.Return_stmt _ | Emo_ir.Break | Emo_ir.Continue ->
+      false
+
 let rec emit_stmts env (stmts : Emo_ir.stmt list) ~(tail : bool) : string =
   match stmts with
   | [] ->
       (* A Void function or arrow block ends without `return` and yields
          Void; the checker rejects a fall-off in any other body. *)
       if tail then "Emo_eval.Void" else "()"
+  | [ stmt ] when tail && carries_no_value stmt ->
+      (* The body's last statement carries no value: it runs for its
+         effect and the body answers its fall-off, the empty body's own.
+         An `if`, `case`, or `receive` arm inherits the tail, so a store
+         or a binding ending one joins its value-carrying siblings as a
+         value too. *)
+      Printf.sprintf "let _ = %s in\nEmo_eval.Void"
+        (emit_stmt env stmt ~tail:false)
   | [ stmt ] -> emit_stmt env stmt ~tail
   | stmt :: rest -> (
       match stmt with
@@ -137,8 +161,6 @@ and emit_stmt env (stmt : Emo_ir.stmt) ~(tail : bool) : string =
       if tail then emit_expr env e
       else Printf.sprintf "ignore (%s)" (emit_expr env e)
   | Emo_ir.Let { mutable_ = false; name; init } ->
-      (* Sequenced lets are handled in [emit_stmts]; a trailing binding
-         is the body's value. *)
       Printf.sprintf "let %s = %s in ()" (local name) (emit_expr env init)
   | Emo_ir.Let { mutable_ = true; name; init } ->
       env.refs <- local name :: env.refs;
@@ -157,26 +179,15 @@ and emit_stmt env (stmt : Emo_ir.stmt) ~(tail : bool) : string =
       emit_operands env [ self_; value ] (fun vs ->
           match vs with
           | [ sv; vv ] ->
-              if tail then
-                Printf.sprintf
-                  "(Emo_runtime.obj_set_field (%s) \"%s\" (%s);\n\
-                   Emo_eval.Int64 0L)"
-                  sv name vv
-              else
-                Printf.sprintf "Emo_runtime.obj_set_field (%s) \"%s\" (%s)" sv
-                  name vv
+              Printf.sprintf "Emo_runtime.obj_set_field (%s) \"%s\" (%s)" sv
+                name vv
           | _ -> assert false)
   | Emo_ir.Assign_index { target; index; value } ->
       (* the array mutates in place; the bounds rule is the read's own *)
       emit_operands env [ target; index; value ] (fun vs ->
           match vs with
           | [ tv; iv; vv ] ->
-              if tail then
-                Printf.sprintf
-                  "(Emo_runtime.array_set (%s) (%s) (%s);\nEmo_eval.Int64 0L)"
-                  tv iv vv
-              else
-                Printf.sprintf "(Emo_runtime.array_set (%s) (%s) (%s))" tv iv vv
+              Printf.sprintf "(Emo_runtime.array_set (%s) (%s) (%s))" tv iv vv
           | _ -> assert false)
   | Emo_ir.If { cond; then_; else_ } ->
       let then_code = emit_stmts env then_ ~tail in
@@ -187,16 +198,9 @@ and emit_stmt env (stmt : Emo_ir.stmt) ~(tail : bool) : string =
       emit_case env scrutinee branches ~tail
   | Emo_ir.Receive { branches } -> emit_receive env branches ~tail
   | Emo_ir.Send { target; message } ->
-      (* `send` is unit in the runtime, so a send that ends a body is
-         sequenced and the body still yields a value — a bare tail
-         expression would type as unit. *)
       emit_operands env [ target; message ] (fun vs ->
           match vs with
-          | [ tv; mv ] ->
-              if tail then
-                Printf.sprintf "(Emo_runtime.send (%s) (%s);\nEmo_eval.Void)" tv
-                  mv
-              else Printf.sprintf "(Emo_runtime.send (%s) (%s))" tv mv
+          | [ tv; mv ] -> Printf.sprintf "(Emo_runtime.send (%s) (%s))" tv mv
           | _ -> assert false)
   | Emo_ir.Raise e -> Printf.sprintf "Emo_runtime.raise_ %s" (emit_expr env e)
   | Emo_ir.Return_stmt e ->
@@ -223,14 +227,8 @@ and emit_stmt env (stmt : Emo_ir.stmt) ~(tail : bool) : string =
           (unbox env cond "Bool") body_code continue_exc
       in
       let loop = Printf.sprintf "(try %s with %s -> ())" loop break_exc in
-      if tail then
-        Printf.sprintf
-          "(let exception %s in let exception %s in let _ = %s in \
-           Emo_eval.Void)"
-          break_exc continue_exc loop
-      else
-        Printf.sprintf "(let exception %s in let exception %s in %s)" break_exc
-          continue_exc loop
+      Printf.sprintf "(let exception %s in let exception %s in %s)" break_exc
+        continue_exc loop
   | Emo_ir.For { init; cond; post; body; _ } -> (
       (* The header `var` is a ref over the loop — the existing
          discipline — and the post rides at each iteration's end, after
@@ -259,16 +257,9 @@ and emit_stmt env (stmt : Emo_ir.stmt) ~(tail : bool) : string =
               cond_code body_code continue_exc post_code
           in
           let loop = Printf.sprintf "(try %s with %s -> ())" loop break_exc in
-          if tail then
-            Printf.sprintf
-              "(let exception %s in let exception %s in let %s = ref (%s) in \
-               let _ = %s in Emo_eval.Void)"
-              break_exc continue_exc (local name) init_code loop
-          else
-            Printf.sprintf
-              "(let exception %s in let exception %s in let %s = ref (%s) in \
-               %s)"
-              break_exc continue_exc (local name) init_code loop
+          Printf.sprintf
+            "(let exception %s in let exception %s in let %s = ref (%s) in %s)"
+            break_exc continue_exc (local name) init_code loop
       | _ -> failwith "ocaml: the `for` header binds a `var`")
   | Emo_ir.Break -> (
       match env.loops with
