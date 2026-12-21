@@ -1745,7 +1745,13 @@ on both transports.
   panel-and-slide churn spent the root's 32 MiB after the comp's wall
   was seated (`CHECK.md`) — the ten-minute soak's window is green
   inside that margin, the reclamation round is the tracker's next
-  word. The desktop-era window has no drag of its own (the drag lives
+  word. **2026-12-20:** that word is written — the runtime counts the
+  kinds now (TOFIX T-14, `CHECK.done.md`): a String literal is a
+  static cell, a built String or a numeric box is born with a claim the
+  frame's pool holds to the statement's boundary, and the same
+  panel-and-slide churn holds the desk's arena flat where the HEAD
+  compiler's image spent about 0.4 MiB a minute of it. The
+  desktop-era window has no drag of its own (the drag lives
   in the window-shell era, once per proof boot); the soak loops the
   interactive vocabulary the desktop era actually has.**
 

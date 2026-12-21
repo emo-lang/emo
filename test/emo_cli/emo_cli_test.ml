@@ -9114,6 +9114,113 @@ let pid_render_tests =
           "<pid 1>\n<pid 1>\n<pid 1>\ntrue\n");
   ]
 
+(* The value kinds' churn on the metal (TOFIX T-14): a spawned process
+   allocates against its own 64 KiB arena, and every turn of the loop
+   used to spend it — an interpolation, a concatenation, a rendering, a
+   numeric temporary, an element box and a rebinding were each a block
+   no count gave back, so a few hundred turns found the carve full, the
+   child died of its own heap (`heap gone in process 2`), and the root
+   parked forever. The runtime counts the kinds now — a literal is a
+   static cell, a built String or box is born with a claim the frame's
+   pool holds to the statement's boundary — and the child answers its
+   last turn's value. *)
+let value_churn_source =
+  {|
+def churn(boss Pid, n Int64) Void {
+  const a = "ab"
+  var msg = ""
+  var acc = 0
+  const arr = [1, 2, 3, 4]
+  for var i = 0; i < n; i = i + 1 {
+    const _ = "v ${i}"
+    const _ = a + "x"
+    const _ = i.to_string()
+    const _ = (i + 1) * 2
+    const _ = arr[i & 3]
+    acc = i + 1
+    msg = "m ${i & 7}"
+  }
+  boss <- acc
+}
+
+const kid = do churn(self_pid(), 4000)
+receive {
+  total then {
+    println("churn ${total}")
+  }
+}
+|}
+
+let value_churn_tests =
+  [
+    tc "riscv64: a child's arena holds four thousand turns of value-kind churn"
+      (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry = scratch_entry "riscv64-value-churn" value_churn_source in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64" (riscv64_payload serial, err, status) "churn 4000\n");
+  ]
+
+(* The freelist walk's cap (TOFIX T-14): the Strings and the raw
+   builders' arrays joined the freelist with the round, so one released
+   array of six thousand boxed cells sits on the chain at once and the
+   next allocation of another size class walks past every one of them.
+   The cap was 4096 — sized when a carve was 64 KiB — and the walk
+   named the honest chain a cycle (`freelist cycle in emo_alloc's
+   serving walk`); it is 0x400000 now, four times the largest arena's
+   own block count. The pin: the flood, the release, then a String the
+   chain must be walked for. *)
+let value_cap_source =
+  {|
+def flood(n Int64) Int64 {
+  const bd = ArrayBuilder.new()
+  for var i = 0; i < n; i = i + 1 {
+    bd.push(i)
+  }
+  const a = bd.to_array()
+  return a.length()
+}
+
+const n = 6000
+const got = flood(n)
+println("after ${got} of ${n}")
+println("a String built past the chain: x ${n} y")
+println("cap done")
+|}
+
+let value_cap_tests =
+  [
+    tc
+      "riscv64: an allocation walks past six thousand freed blocks of another \
+       class" (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry = scratch_entry "riscv64-value-cap" value_cap_source in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "after 6000 of 6000\n\
+           a String built past the chain: x 6000 y\n\
+           cap done\n");
+  ]
+
 (* The rest of the Pid family, off the beam (2026-11-25): a Pid equals by
    its number (typescript's E.self built a fresh EPid per call and the
    equality answered `a === b` — always false across calls), and
@@ -9301,6 +9408,8 @@ let () =
       ("beam_pid", beam_pid_tests);
       ("pid_render", pid_render_tests);
       ("pid_spawn", pid_spawn_tests);
+      ("value_churn", value_churn_tests);
+      ("value_cap", value_cap_tests);
       ("c_examples", c_examples_tests);
       ("c_tls", c_tls_tests);
       ("root_end", root_end_tests);

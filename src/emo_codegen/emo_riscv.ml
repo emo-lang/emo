@@ -204,6 +204,9 @@ type env = {
   buf : Buffer.t;
   mutable fresh : int; (* the string-literal counter *)
   mutable strs : (string * string) list; (* label, bytes — newest first *)
+  mutable str_cells : (string * string) list;
+      (* the String literal cells: bytes, label — newest first; one
+         static read-only String block per distinct literal *)
   mutable cells : (int64 * int * string) list;
       (* the numeric literal cells: bits, tag, label — newest first; one
          static read-only cell per distinct literal *)
@@ -369,6 +372,21 @@ let string_label env (s : string) : string =
   env.strs <- (label, s) :: env.strs;
   label
 
+(* A String literal is an immutable value, so it lives once in .rodata
+   too — the String block's own layout, [header][length][bytes], on a
+   32-byte line with the static marker in the height — and an evaluation
+   is its address. A copy per evaluation was a block no count gave
+   back: the desktop's churn spent its arenas on them (TOFIX T-14). *)
+let string_cell env (s : string) : string =
+  match
+    List.find_opt (fun (bytes, _) -> String.equal bytes s) env.str_cells
+  with
+  | Some (_, label) -> label
+  | None ->
+      let label = Printf.sprintf "emo_strc_%d" (List.length env.str_cells) in
+      env.str_cells <- (s, label) :: env.str_cells;
+      label
+
 (* An Int64 or Float64 literal is an immutable cell, so it lives once in
    .rodata — [header][bits], 32-byte aligned like every block — and an
    evaluation is its address, not an allocation. The heap is spent on
@@ -430,9 +448,9 @@ let const_thunks : string list ref = ref []
 
 (* The image's const region demand, in words (the arena track's
    answer): every emission site that routes a block to the const
-   region — a literal aggregate's [n+1] words, a const String's
-   [(len+7)/8+1] — adds its static size here, and [emit] sizes the
-   region off the sum. The region is the heap's top slice every pass's
+   region — a literal aggregate's [n+1] words — adds its static size
+   here, and [emit] sizes the region off the sum. A String literal asks
+   nothing: it is a static cell. The region is the heap's top slice every pass's
    table maps, the one memory a const's memoized block may live in
    (emo-desktop A9.1's find); it held a fixed 64 KiB until the faces'
    outline tables (3383 and 2973 words) landed in it and the first
@@ -558,12 +576,16 @@ let sp_store env reg (off : int) : unit =
    (EmoOS T18.1) — the tuple and the array. The value kinds count on
    the metal now (the c target's own model): a message's copy must
    come home, and a copy shared by value with no count could never.
-   The numerics, the string, the enum family, and the Pid carry no
-   claims still (immutable data the boundary shares), and the Atomic
-   crosses processes, so its cell carries no count either. The Bytes
-   counts (the crypto engines construct per operation and the bump
-   never gave a byte back): the cargo is raw bytes, so its release is
-   the freelist and no holdings walk. The Ref does count (step 91):
+   The enum family and the Pid carry no claims still (immutable data
+   the boundary shares), and the Atomic crosses processes, so its cell
+   carries no count either. The Bytes counts (the crypto engines
+   construct per operation and the bump never gave a byte back): the
+   cargo is raw bytes, so its release is the freelist and no holdings
+   walk. The String counts too (TOFIX T-14): a desktop's churn is
+   interpolation and concatenation, and a built String nobody released
+   was the twelve-minute wall. A literal is a static cell and every
+   claim on it is a no-op; a built one is born with one claim, at every
+   birth site. The Ref does count (step 91):
    its cell is the root registry's resident, and a dropped root leaves
    the table the moment its last claim releases — the same exactness
    the c runtime's EMO_REF gives the collector. A tuple or array born
@@ -575,7 +597,7 @@ let may_own (t : Emo_check.t) : bool =
   | Emo_check.Unknown | Emo_check.ClassType _ | Emo_check.InterfaceType _
   | Emo_check.BoxType _ | Emo_check.FuncType _ | Emo_check.Ref
   | Emo_check.MapType _ | Emo_check.Bytes | Emo_check.ArrayType _
-  | Emo_check.TupleType _ ->
+  | Emo_check.TupleType _ | Emo_check.String ->
       true
   | _ -> false
 
@@ -626,14 +648,50 @@ let pool_drain env (f : frame) : unit =
    one a region block answers for, and a pool entry here would free
    the memo's block the day the tuple's birth claim drained to it
    (T18.1's accounting made the value kinds pinnable). *)
-let pool_result env (t : Emo_check.t) : unit =
-  if may_own t then
-    match env.cur with
-    | Some f when not (env.region && List.mem f.fname !const_thunks) ->
-        env.pool_live <- env.pool_live + 1;
-        pool_put env f
-    | Some _ -> ()
-    | None -> ()
+let adopt env : unit =
+  match env.cur with
+  | Some f when not (env.region && List.mem f.fname !const_thunks) ->
+      env.pool_live <- env.pool_live + 1;
+      pool_put env f
+  | _ -> ()
+
+let pool_result env (t : Emo_check.t) : unit = if may_own t then adopt env
+
+(* The numeric kinds: Int64 and Float64. *)
+let numeric (t : Emo_check.t) : bool =
+  match t with Emo_check.Int64 | Emo_check.Float64 -> true | _ -> false
+
+(* A numeric answer a site adopts whatever frame it sits in: a counted
+   box born elsewhere (a dynamic callee's return, a runtime helper's
+   answer) arrives with one claim, and this frame's pool holds it to
+   the boundary — a native frame reads the payload and lets the drain
+   give the cell back, a dynamic one keeps the tagged word (TOFIX
+   T-14). *)
+let pool_number env (t : Emo_check.t) : unit = if numeric t then adopt env
+
+(* A dynamic door's answer — the runtime's emo_*_dyn family, which a
+   gradual operand's arithmetic and unary take: a number arrives as a
+   counted box, a String as a fresh block, and no door ever answers a
+   container's word. The site adopts it without asking the type — the
+   checker may know the answer's kind (`Unknown + "y"` is a String) or
+   not, and the door's contract is the same (TOFIX T-14). *)
+let pool_door env : unit = adopt env
+
+(* A typed call's numeric answer on the word convention: a tagged cell
+   already, carrying the callee's claim home whatever the frame — the
+   site adopts it, and a native frame reads the payload off it. The raw
+   banks are not words: their answer boxes at the call (emit_box_result,
+   which adopts the box itself). (TOFIX T-14) *)
+let pool_call_answer env (result : result_kind) (t : Emo_check.t) : unit =
+  if numeric t then
+    match result with R_word -> adopt env | R_int64 | R_float64 | R_void -> ()
+
+(* The pre-pass's mirror of the escape point: a native frame boxes a
+   numeric word where it crosses into the tagged world
+   (box_if_numeric), and the box's birth claim pools — one entry per
+   boxed word. *)
+let pool_box env (ctr : int ref) (t : Emo_check.t) : unit =
+  if env.native && numeric t then incr ctr
 
 (* The read's claim: the reader takes a word of its own and pools it —
    the holder's claim never covered the reading statement (a barrier on
@@ -1180,20 +1238,36 @@ let rec pool_expr env (ctr : int ref) (e : Emo_ir.expr) : unit =
       List.iter (pool_expr env ctr) args;
       match List.assoc_opt func env.fsigs with
       | Some conv ->
-          if conv.cresult = R_word && may_own e.Emo_ir.ety then incr ctr
-      | None -> if may_own e.Emo_ir.ety then incr ctr)
+          (* a numeric answer pools (TOFIX T-14): the typed convention's
+             raw result boxes for a dynamic frame, a word answer carries
+             the callee's claim home whatever the frame *)
+          if numeric e.Emo_ir.ety then incr ctr
+          else if conv.cresult = R_word && may_own e.Emo_ir.ety then incr ctr
+      | None ->
+          (* a dynamic callee's numeric arguments box at the boundary *)
+          List.iter
+            (fun (a : Emo_ir.expr) -> pool_box env ctr a.Emo_ir.ety)
+            args;
+          if may_own e.Emo_ir.ety || numeric e.Emo_ir.ety then incr ctr)
   | Method { self_; args; _ } ->
       pool_expr env ctr self_;
       List.iter (pool_expr env ctr) args;
-      if may_own e.Emo_ir.ety then incr ctr
+      List.iter (fun (a : Emo_ir.expr) -> pool_box env ctr a.Emo_ir.ety) args;
+      (* the numeric answer pools too: the arm's own box, or a helper's
+         claimed one (TOFIX T-14) *)
+      if may_own e.Emo_ir.ety || numeric e.Emo_ir.ety then incr ctr
   | Call_value { f; args; _ } ->
       pool_expr env ctr f;
       List.iter (pool_expr env ctr) args;
-      if may_own e.Emo_ir.ety then incr ctr
+      List.iter (fun (a : Emo_ir.expr) -> pool_box env ctr a.Emo_ir.ety) args;
+      if may_own e.Emo_ir.ety || numeric e.Emo_ir.ety then incr ctr
   | Box_new x ->
       pool_expr env ctr x;
+      pool_box env ctr x.Emo_ir.ety;
       incr ctr
-  | Atomic_new x -> pool_expr env ctr x (* the cell carries no count *)
+  | Atomic_new x ->
+      pool_expr env ctr x;
+      pool_box env ctr x.Emo_ir.ety (* the cell carries no count *)
   | Builtin { name; args }
     when match name with
          | "heap_new" | "heap_load" | "heap_carve" | "heap_rebind"
@@ -1204,6 +1278,7 @@ let rec pool_expr env (ctr : int ref) (e : Emo_ir.expr) : unit =
              true
          | _ -> false ->
       List.iter (pool_expr env ctr) args;
+      List.iter (fun (a : Emo_ir.expr) -> pool_box env ctr a.Emo_ir.ety) args;
       (* the GC heap's doors (step 91): a door's answer pools like any
          call's when its type owns — ref_new's cell the one that does *)
       if may_own e.Emo_ir.ety then incr ctr
@@ -1214,18 +1289,46 @@ let rec pool_expr env (ctr : int ref) (e : Emo_ir.expr) : unit =
   | Index (b, i) ->
       pool_expr env ctr b;
       pool_expr env ctr i;
-      if may_own e.Emo_ir.ety then incr ctr
-  | Unary (_, x) -> pool_expr env ctr x
-  | Binary (_, l, r) ->
+      (* a raw-numbers array's element boxes at the read for a dynamic
+         frame (TOFIX T-14) *)
+      if may_own e.Emo_ir.ety || numeric e.Emo_ir.ety then incr ctr
+  | Unary (_, x) ->
+      pool_expr env ctr x;
+      (* the typed arm's box for a dynamic frame, or the runtime door's
+         claimed answer for a gradual operand (TOFIX T-14) *)
+      if numeric e.Emo_ir.ety || x.Emo_ir.ety = Emo_check.Unknown then incr ctr
+  | Binary (op, l, r) ->
       pool_expr env ctr l;
-      pool_expr env ctr r
+      pool_expr env ctr r;
+      if l.Emo_ir.ety = Emo_check.Unknown || r.Emo_ir.ety = Emo_check.Unknown
+      then begin
+        (* a gradual operand's typed mate boxes at the dynamic door, and
+           an arithmetic door's answer arrives claimed — a comparison's
+           is an immediate *)
+        pool_box env ctr l.Emo_ir.ety;
+        pool_box env ctr r.Emo_ir.ety;
+        match op with
+        | Emo_ast.Eq | Emo_ast.Ne | Emo_ast.Lt | Emo_ast.Le | Emo_ast.Gt
+        | Emo_ast.Ge | Emo_ast.And | Emo_ast.Or ->
+            ()
+        | _ -> incr ctr
+      end
+      else if numeric e.Emo_ir.ety then incr ctr
+      else if e.Emo_ir.ety = Emo_check.String then incr ctr
   | Cond { c; t; e } ->
       pool_expr env ctr c;
       pool_expr env ctr t;
       pool_expr env ctr e
-  | Interpolate es -> List.iter (pool_expr env ctr) es
+  | Interpolate es ->
+      List.iter (pool_expr env ctr) es;
+      List.iter (fun (a : Emo_ir.expr) -> pool_box env ctr a.Emo_ir.ety) es;
+      (* each part's rendering and the joined block: one claim apiece
+         (TOFIX T-14) *)
+      incr ctr;
+      List.iter (fun _ -> incr ctr) es
   | Tuple es | Array_lit es ->
       List.iter (pool_expr env ctr) es;
+      List.iter (fun (a : Emo_ir.expr) -> pool_box env ctr a.Emo_ir.ety) es;
       (* the aggregate itself is the birth the pool holds (T18.1) *)
       if may_own e.Emo_ir.ety then incr ctr
   | Map_lit pairs ->
@@ -1234,10 +1337,16 @@ let rec pool_expr env (ctr : int ref) (e : Emo_ir.expr) : unit =
       if may_own e.Emo_ir.ety then incr ctr
   | Spawn_value { f; args } ->
       pool_expr env ctr f;
-      List.iter (pool_expr env ctr) args
-  | Do_spawn { args; _ } -> List.iter (pool_expr env ctr) args
+      List.iter (pool_expr env ctr) args;
+      List.iter (fun (a : Emo_ir.expr) -> pool_box env ctr a.Emo_ir.ety) args
+  | Do_spawn { args; _ } ->
+      List.iter (pool_expr env ctr) args;
+      List.iter (fun (a : Emo_ir.expr) -> pool_box env ctr a.Emo_ir.ety) args
   | Builtin { args; _ } | Runtime_impl { args; _ } ->
-      List.iter (pool_expr env ctr) args
+      List.iter (pool_expr env ctr) args;
+      List.iter (fun (a : Emo_ir.expr) -> pool_box env ctr a.Emo_ir.ety) args;
+      (* a dynamic frame's builtin answer is a box the arm adopts *)
+      if numeric e.Emo_ir.ety then incr ctr
   | List_new x | Bytes_new x ->
       pool_expr env ctr x;
       (* a Bytes birth is a counted block: its claim pools like any
@@ -1270,15 +1379,23 @@ let rec pool_stmt env (ctr : int ref) (f : frame) (s : Emo_ir.stmt) : unit =
   | Effect e -> pool_expr env ctr e
   | Let { mutable_; name; init; _ } ->
       pool_expr env ctr init;
-      (* the shared cell's own birth pools beside its initializer's *)
-      if mutable_ && List.mem name env.captured then incr ctr
-  | Assign_var { value; _ } -> pool_expr env ctr value
+      (* the shared cell's own birth pools beside its initializer's, and
+         a native frame boxes the initializer at the cell's boundary *)
+      if mutable_ && List.mem name env.captured then incr ctr;
+      if mutable_ && List.mem name env.captured then
+        pool_box env ctr init.Emo_ir.ety
+  | Assign_var { value; _ } ->
+      pool_expr env ctr value;
+      (* a native frame's tagged slot boxes the new word at the store *)
+      pool_box env ctr value.Emo_ir.ety
   | If { cond; then_; else_ } ->
       pool_expr env ctr cond;
       List.iter (pool_stmt env ctr f) then_;
       List.iter (pool_stmt env ctr f) else_
   | Case { scrutinee; branches } ->
       pool_expr env ctr scrutinee;
+      (* the scrutinee boxes at the case boundary (TOFIX T-14) *)
+      pool_box env ctr scrutinee.Emo_ir.ety;
       List.iter
         (fun (b : Emo_ir.branch) ->
           List.iter (pool_stmt env ctr f) b.Emo_ir.body)
@@ -1286,14 +1403,17 @@ let rec pool_stmt env (ctr : int ref) (f : frame) (s : Emo_ir.stmt) : unit =
   | Return_stmt e -> pool_expr env ctr e
   | Set_field { self_; value; _ } ->
       pool_expr env ctr self_;
-      pool_expr env ctr value
+      pool_expr env ctr value;
+      pool_box env ctr value.Emo_ir.ety
   | Assign_index { target; index; value } ->
       pool_expr env ctr target;
       pool_expr env ctr index;
-      pool_expr env ctr value
+      pool_expr env ctr value;
+      pool_box env ctr value.Emo_ir.ety
   | Send { target; message } ->
       pool_expr env ctr target;
-      pool_expr env ctr message
+      pool_expr env ctr message;
+      pool_box env ctr message.Emo_ir.ety
   | Receive { branches } ->
       List.iter
         (fun (b : Emo_ir.branch) ->
@@ -1317,7 +1437,9 @@ let rec pool_stmt env (ctr : int ref) (f : frame) (s : Emo_ir.stmt) : unit =
       pool_stmt env ctr f post;
       pool_expr env ctr cond (* the wrap back to the test *)
   | Break | Continue -> ()
-  | Set_global_var { value; _ } -> pool_expr env ctr value
+  | Set_global_var { value; _ } ->
+      pool_expr env ctr value;
+      pool_box env ctr value.Emo_ir.ety
   | Raise _ -> () (* the raise never returns; its value pools nowhere *)
 
 let pool_scan env (f : frame) (body : Emo_ir.stmt list) : unit =
@@ -1370,7 +1492,13 @@ let box_result env (name : string) : unit =
     (match env.cur with
     | Some f when env.region && List.mem f.fname !const_thunks ->
         name ^ "_const"
-    | _ -> name)
+    | _ -> name);
+  (* a numeric box and a concatenated String are born with one claim
+     (TOFIX T-14): the birth site's frame pool holds it to the
+     statement's boundary, and a slot or a container that keeps the word
+     takes its own claim over it *)
+  if name = "emo_box_i64" || name = "emo_box_f64" || name = "emo_string_concat"
+  then adopt env
 (* a const thunk's boxes join its build in the const region; every
      other emitter context — the def-value thunks included, whose frame
      is not the record's to name — takes the arena's own helper *)
@@ -1441,21 +1569,10 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
         put env "    ori a0, a0, %d\n" tag_float64
       end
   | Const (Emo_ast.L_string s) ->
-      let label = string_label env s in
-      put env "    la a0, %s\n" label;
-      put env "    li a1, %d\n" (String.length s);
-      (* a const initializer's strings join its containers in the const
-         region — same reason as the block sites below; the block's
-         words are the region demand's to count *)
-      if
-        match env.cur with
-        | Some f when env.region && List.mem f.fname !const_thunks ->
-            const_region_words :=
-              !const_region_words + (((String.length s + 7) / 8) + 1);
-            true
-        | _ -> false
-      then call_runtime env "emo_string_lit_const"
-      else call_runtime env "emo_string_lit"
+      (* the literal's static String cell (the numeric literals' rule):
+         immortal, so every frame, thunk, and pass reads the one block *)
+      put env "    la a0, %s\n" (string_cell env s);
+      put env "    ori a0, a0, %d\n" tag_string
   | Var name when List.mem name env.cell_live ->
       (* a captured `var` reads through its cell: the slot holds the
          box, the box the live payload — the Box read's own shape, the
@@ -1535,11 +1652,13 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       match List.assoc_opt func env.fsigs with
       | Some conv ->
           emit_typed_call env d func conv args;
-          pool_result env e.Emo_ir.ety
+          pool_result env e.Emo_ir.ety;
+          pool_call_answer env conv.cresult e.Emo_ir.ety
       | None ->
           emit_dynamic_call env d args ~from:0 ~invoke:(fun _area ->
               put env "    call %s\n" (func_label func));
           pool_result env e.Emo_ir.ety;
+          pool_number env e.Emo_ir.ety;
           (* a dynamic callee answers the tagged word; a raw numeric
              consumer reads the payload *)
           unbox_if_numeric env e.Emo_ir.ety)
@@ -1553,6 +1672,7 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
           put env "    ld t2, 8(t0)\n";
           put env "    jalr t2\n");
       pool_result env e.Emo_ir.ety;
+      pool_number env e.Emo_ir.ety;
       unbox_if_numeric env e.Emo_ir.ety
   | Spawn_value { f; args } ->
       (* `do f(...)` as a value: the closure word and the tagged
@@ -1643,7 +1763,8 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
         emit_index env d b i;
         let l = fresh_label env "rawbox" in
         put env "    bgez t6, %s\n" l;
-        put env "    call emo_box_i64\n";
+        (* the box is born claimed and pooled here (TOFIX T-14) *)
+        box_result env "emo_box_i64";
         put env "%s:\n" l;
         read_claim env e.Emo_ir.ety
       end
@@ -1679,8 +1800,8 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       emit_method env d e.Emo_ir.ety ~boxed:(not env.native) self_ name args;
       (* every method answers a claimed word (T8.7's pool): the Emo
          methods retain at return, the Atomic helpers take their own,
-         the Box accessors answer borrows the site claims — the
-         Array's borrow answers are value kinds the pool never holds *)
+         the Box accessors answer borrows the site claims — the Array's
+         `sort` answers the receiver itself, a borrow *)
       match self_.Emo_ir.ety with
       | Emo_check.BoxType _ ->
           (* a static Box receiver's `read` and `replace` claim at their
@@ -1690,19 +1811,34 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
              more than it retained — the Elm loop's sink and tree, read
              per event, released one claim too many (emo-desktop A8.3) *)
           ()
-      | _ -> (
-          match e.Emo_ir.ety with
-          | Emo_check.ArrayType _ | Emo_check.BuilderType _ -> ()
-          | Emo_check.Unknown -> (
-              (* a dynamic receiver: the borrow answers (the Box accessors
-                 and the Array's) claim at this site; everything else — the
-                 instance's methods and the Atomic's ops — answers a claim
-                 of its own (T8.7's pool) *)
-              match name with
-              | "read" | "replace" -> read_claim env e.Emo_ir.ety
-              | "append" | "sort" | "length" -> ()
-              | _ -> pool_result env e.Emo_ir.ety)
-          | ty -> pool_result env ty))
+      | Emo_check.ArrayType _ ->
+          (* append answers a fresh array, born claimed (TOFIX T-14): the
+             site pools it; sort and length answer the receiver itself, a
+             borrow, or the raw count *)
+          if name = "append" then adopt env
+      | Emo_check.BuilderType _ ->
+          if
+            (* to_array answers a fresh array born claimed; get answers a
+               claimed word in a dynamic frame (the box, or the retained
+               word) and a borrow in a native frame — the raw entry's
+               read hands the value itself over, no claim owed (TOFIX
+               T-14); push answers the builder itself, a borrow *)
+            name = "to_array"
+          then adopt env
+          else if name = "get" then if env.native then () else adopt env
+      | Emo_check.Unknown -> (
+          (* a dynamic receiver: the borrow answers (the Box accessors)
+             claim at this site; everything else — the instance's
+             methods and the Atomic's ops — answers a claim of its own
+             (T8.7's pool). append answers a fresh array and length a
+             fresh box, both born claimed (TOFIX T-14); sort answers
+             the receiver itself *)
+          match name with
+          | "read" | "replace" -> read_claim env e.Emo_ir.ety
+          | "sort" -> ()
+          | "append" | "length" -> adopt env
+          | _ -> pool_result env e.Emo_ir.ety)
+      | _ -> pool_result env e.Emo_ir.ety)
   | Make_enum { enum_name; member } ->
       put env "    li a0, %d\n" (enum_imm env enum_name member)
   | Box_new arg ->
@@ -1760,9 +1896,11 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       end
       else begin
         (* the tagged world boxes its way in: emo_sys_ecall decodes the
-           seven cells, runs the instruction, and boxes the answer *)
+           seven cells, runs the instruction, and boxes the answer —
+           born claimed, adopted here (TOFIX T-14) *)
         emit_args_from env d ~from:0 args;
-        call_runtime env "emo_sys_ecall"
+        call_runtime env "emo_sys_ecall";
+        pool_number env e.Emo_ir.ety
       end
   | Builtin { name = "ecall"; args } ->
       refuse
@@ -1959,6 +2097,8 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
           emit_expr env (d + 1) addr;
           box_if_numeric env addr.Emo_ir.ety;
           call_runtime env "emo_peek64";
+          (* the helper's box is born claimed: the site adopts it *)
+          pool_number env e.Emo_ir.ety;
           unbox_if_numeric env e.Emo_ir.ety)
   | Builtin { name = "poke8"; args = [ addr; value ] } ->
       let addr_slot = temp_offset env d in
@@ -2026,6 +2166,7 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       else begin
         box_if_numeric env addr.Emo_ir.ety;
         call_runtime env "emo_peek32";
+        pool_number env e.Emo_ir.ety;
         unbox_if_numeric env e.Emo_ir.ety
       end
   | Builtin { name = "poke32"; args = [ addr; value ] } ->
@@ -2686,10 +2827,13 @@ and emit_binary env d (ty : Emo_check.t) ~(boxed : bool) (op : Emo_ast.binop)
           | _ -> "emo_mul_dyn"
         in
         call_runtime env helper;
-        (* the helper answers the tagged word; an expression the checker
-           types numeric keeps the representation rule — the raw payload
-           in a0 — so a dynamic operand inside a native body unboxes
-           here, the Call arm's rule *)
+        (* the door's answer arrives claimed — a number as a counted box,
+           a String as a fresh block (TOFIX T-14): the site adopts it, and
+           an expression the checker types numeric keeps the
+           representation rule — the raw payload in a0 — so a dynamic
+           operand inside a native body unboxes here, the Call arm's
+           rule, the drain giving the cell back *)
+        pool_door env;
         if not boxed then unbox_if_numeric env ty
     | Emo_ast.Lt | Emo_ast.Le | Emo_ast.Gt | Emo_ast.Ge ->
         (* the operands ride in the source order, left then right:
@@ -2733,6 +2877,7 @@ and emit_binary env d (ty : Emo_check.t) ~(boxed : bool) (op : Emo_ast.binop)
           | _ -> "emo_shr_dyn"
         in
         call_runtime env helper;
+        pool_door env;
         if not boxed then unbox_if_numeric env ty
     | (Emo_ast.And | Emo_ast.Or) as sop ->
         (* the short-circuit on checked operands: the left decides or
@@ -3149,6 +3294,9 @@ and emit_unary env d (ty : Emo_check.t) ~(boxed : bool) (op : Emo_ast.unop)
     emit_expr env d x;
     call_runtime env
       (if op = Emo_ast.Neg then "emo_neg_dyn" else "emo_bnot_dyn");
+    (* the door's answer arrives claimed: the site adopts it (TOFIX
+       T-14) *)
+    pool_door env;
     if not boxed then unbox_if_numeric env ty
   end
   else
@@ -3197,13 +3345,16 @@ and emit_unary env d (ty : Emo_check.t) ~(boxed : bool) (op : Emo_ast.unop)
 
 and emit_interpolate env d (parts : Emo_ir.expr list) : unit =
   (* Every part becomes a String block through the runtime's to-string
-     dispatch; then one block is allocated and the parts blit in. *)
+     dispatch, then one block is allocated and the parts blit in. Each
+     rendering and the joined block are born with a claim — the frame's
+     pool holds all of them to the statement's boundary (TOFIX T-14). *)
   let k = List.length parts in
   List.iteri
     (fun i part ->
       emit_expr env (d + k) part;
       box_if_numeric env part.Emo_ir.ety;
       call_runtime env "emo_to_string";
+      adopt env;
       put env "    sd a0, %d(sp)\n" (temp_offset env (d + i)))
     parts;
   put env "    li t2, 0\n";
@@ -3216,6 +3367,7 @@ and emit_interpolate env d (parts : Emo_ir.expr list) : unit =
     parts;
   put env "    mv a0, t2\n";
   call_runtime env "emo_alloc_string";
+  adopt env;
   let block_slot = temp_offset env (d + k) in
   let cursor_slot = temp_offset env (d + k + 1) in
   put env "    sd a0, %d(sp)\n" block_slot;
@@ -3649,6 +3801,10 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               emit_args_from env (d + 1) ~from:1 args;
               put env "    ld a0, %d(sp)\n" self_slot;
               call_runtime env helper;
+              (* every helper answers a claimed word (T8.7's pool): a
+                 numeric one is the caller's to hold — pooled here, the
+                 drain gives it back (TOFIX T-14) *)
+              pool_number env ty;
               if not boxed then unbox_if_numeric env ty
           | None -> refuse (Printf.sprintf "the Atomic method `%s`" name))
       | Emo_check.ArrayType _ -> (
@@ -3854,7 +4010,10 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
                       put env "    ld a0, %d(sp)\n" (self_slot + area);
                       put env "    call %s\n" (func_label mangled));
                   (* the callee is a dynamic-convention body: its tagged
-                     result crosses back through the boundary *)
+                     result crosses back through the boundary, a numeric
+                     one carrying the callee's claim home — pooled here
+                     (TOFIX T-14) *)
+                  pool_number env ty;
                   if not boxed then unbox_if_numeric env ty)
           | None ->
               refuse (Printf.sprintf "the method `%s` of `%s`" name display))
@@ -3926,6 +4085,10 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
                       put env "    add t2, t2, t1\n";
                       put env "    ld t2, %d(t2)\n" (idx * 8);
                       put env "    jalr t2\n");
+                  (* the slot answers a tagged word carrying the callee's
+                     claim home: a numeric one pools here, and a native
+                     frame reads the payload off it (TOFIX T-14) *)
+                  pool_number env ty;
                   if not boxed then unbox_if_numeric env ty)
           | Some _ ->
               refuse (Printf.sprintf "the method `%s` of `%s`" name display)
@@ -3968,10 +4131,13 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               else call_runtime env "emo_builder_push"
           | "get", [ _ ] ->
               (* A native frame reads through the raw entry: the index
-                 rides raw and the element answers in its own word — a
-                 raw builder's payload, a tagged builder's Int64 cell
-                 read out. A dynamic frame keeps the tagged entry, the
-                 runtime boxing a raw builder's answer for it. *)
+                 rides raw and the answer is the element's word under no
+                 claim — a raw builder's payload and a tagged builder's
+                 Int64 cell answer raw, every other kind answers as it
+                 is (a borrow; the builder keeps the element's claim). A
+                 dynamic frame keeps the tagged entry, the runtime
+                 boxing a raw builder's answer for it under a claim the
+                 site pools. *)
               let self_slot = temp_offset env d in
               emit_expr env (d + 1) self_;
               put env "    sd a0, %d(sp)\n" self_slot;
@@ -4029,9 +4195,38 @@ and emit_tail env (e : Emo_ir.expr) : bool =
      entry edges' rule — never releases the link's claim, so the block
      leaks with the dying frame. Such a call takes the plain road
      instead: the frame lives until the callee returns, and the drain at
-     the ret label releases what the call borrowed. *)
-  let crossing (args : Emo_ir.expr list) : bool =
-    List.exists (fun (a : Emo_ir.expr) -> may_own a.Emo_ir.ety) args
+     the ret label releases what the call borrowed. A numeric argument
+     the callee takes as a word is such a word too (TOFIX T-14): a
+     native frame boxes it at the boundary, and the box this frame's
+     pool holds would be freed under the callee's borrowed word by the
+     drain before the jump — a dynamic frame's own slot is the last
+     claim on its cell no sooner. Only a literal's static cell is
+     nobody's. The raw banks are not words: a typed parameter never
+     sees a box. [kinds] names the callee's parameters; None is the
+     dynamic convention's all-words. *)
+  let crossing (kinds : param_kind list option) (args : Emo_ir.expr list) : bool
+      =
+    let word i =
+      match kinds with
+      | None -> true
+      | Some ks -> (
+          match List.nth_opt ks i with Some P_word -> true | _ -> false)
+    in
+    let rec goes i = function
+      | [] -> false
+      | a :: rest ->
+          let here =
+            may_own a.Emo_ir.ety
+            || numeric a.Emo_ir.ety && word i
+               && (env.native
+                  ||
+                  match a.Emo_ir.desc with
+                  | Const (Emo_ast.L_int _) | Const (Emo_ast.L_float _) -> false
+                  | _ -> true)
+          in
+          here || goes (i + 1) rest
+    in
+    goes 0 args
   in
   match e.Emo_ir.desc with
   | _ when memo_thunk -> false
@@ -4040,7 +4235,7 @@ and emit_tail env (e : Emo_ir.expr) : bool =
       match List.assoc_opt func env.fsigs with
       | Some conv
         when result_compatible conv.cresult (mine ())
-             && (self || not (crossing args)) ->
+             && (self || not (crossing (Some conv.cparams) args)) ->
           if List.length args > 8 then
             refuse "a call with more than eight arguments";
           let n = List.length args in
@@ -4138,7 +4333,8 @@ and emit_tail env (e : Emo_ir.expr) : bool =
             true
           end
       | Some _ -> false
-      | None when result_compatible R_word (mine ()) && not (crossing args) ->
+      | None when result_compatible R_word (mine ()) && not (crossing None args)
+        ->
           let f = frame () in
           let n = List.length args in
           emit_args env 0 args;
@@ -4166,7 +4362,7 @@ and emit_tail env (e : Emo_ir.expr) : bool =
           true
       | None -> false)
   | Call_value { f; args }
-    when result_compatible R_word (mine ()) && not (crossing args) ->
+    when result_compatible R_word (mine ()) && not (crossing None args) ->
       let ff = frame () in
       let fslot = temp_offset env 0 in
       emit_expr env 1 f;
@@ -4258,10 +4454,9 @@ and emit_pattern_test env (slot_off : int) (p : Emo_ast.pattern)
       put env "    li t1, %d\n" (char_imm c);
       put env "    bne t0, t1, %s\n" l_next
   | Emo_ast.Pattern_literal (Emo_ast.L_string s) ->
-      let label = string_label env s in
-      put env "    la a0, %s\n" label;
-      put env "    li a1, %d\n" (String.length s);
-      call_runtime env "emo_string_lit";
+      (* the literal's static cell: no block is born to make the test *)
+      put env "    la a0, %s\n" (string_cell env s);
+      put env "    ori a0, a0, %d\n" tag_string;
       put env "    sd a0, %d(sp)\n" (temp_offset env 1);
       put env "    ld a0, %d(sp)\n" slot_off;
       emit_cell_guard env "a0" l_next;
@@ -5914,10 +6109,14 @@ let irq_macros_asm ~profile =
 .endm
 .macro emo_rel_floor_check blk, slot, ok_label
     ld t4, 880(\slot)
-    bnez t4, .Lrf_\@
+    bnez t4, .Lrf_a\@
     la t4, emo_heap_start
-.Lrf_\@:
-    bgeu \blk, t4, \ok_label
+.Lrf_a\@:
+    slli t5, \blk, 32
+    srli t5, t5, 32         # both sides in the physical domain: the
+    slli t6, t4, 32         #   arena lives under two spellings and the
+    srli t6, t6, 32         #   bound is the memory's (TOFIX T-14's
+    bgeu t5, t6, \ok_label  #   smoke chase)
 .endm
 |asm}
   | _ ->
@@ -6010,9 +6209,15 @@ emo_alloc:
     li t4, 0                #   copies would exhaust the bump alone, the
     beqz t3, .Lalloc_bump   #   freelist the walk home they answer for
 .Lalloc_scan:
-    li t5, 4096             # the walk's cap (T18.1): a 64 KiB carve holds
-                            #   at most 2048 32-byte blocks — walking past
-                            #   this means the list holds a cycle
+    li t5, 0x400000         # the walk's cap: four million 32-byte blocks,
+                            #   four times what the largest arena (the
+                            #   root's 32 MiB image heap) holds — walking
+                            #   past this means the list holds a cycle. The
+                            #   cap was 4096 while a carve was 64 KiB; the
+                            #   Strings and the raw builders' arrays joined
+                            #   the freelist with TOFIX T-14, and one
+                            #   released array of six thousand cells named
+                            #   its own chain a cycle
 .Lalloc_step:
     ld t6, 0(t3)            # the freed header: refcount 0, the count below
     slli t6, t6, 32
@@ -6107,9 +6312,9 @@ emo_alloc:
 # moment that process dies and the next process reads the memo — the
 # machine's second consumer of the bitmap font met exactly that, the
 # first consumer's pass gone and its arena unmapped in the reader's
-# table. Value kinds carry no count and the memo never releases its
-# claim, so the region never gives a byte back; exhaustion is the loud
-# end like any arena's.
+# table). A block here wears the static marker — no claim moves its
+# count — and the memo never releases anything, so the region never
+# gives a byte back; exhaustion is the loud end like any arena's.
     .globl emo_alloc_const
 emo_alloc_const:
     addi t0, a0, 1
@@ -6136,19 +6341,21 @@ emo_alloc_const:
 
 # ---- Identity reclamation (T8.7's pool) ----
 #
-# The identity kinds — Box, Closure, Instance — carry their refcount in
-# the header word's high half, the payload word count staying in the low
-# half (a value kind's header reads as refcount 0: not counted). The
-# Atomic shares its cell across processes and carries no count — the
-# declared exception's cell waits for its arena, since a release that
-# frees would have to know which arena's freelist to serve. A cell
-# reaching zero walks its holdings (a Box its payload, a Closure its
-# captures, an Instance its fields — never a Tuple or an Array: the value
-# kinds are shared by value with no count, so the identity words they
-# store keep the claims their construction took, the documented leak) and
-# goes to the freelist, whose head lives in the arena itself, at the end
-# word minus 8 — the head travels with the arena, so no boundary
-# crossing ever carries it, and a spawn only has to zero it.
+# The counted kinds carry their refcount in the header word's high
+# half, the payload word count staying in the low half: the identity
+# kinds (Box, Closure, Instance) since T8.7, the numerics, the Tuple,
+# the Array and the Bytes since the mailbox's accounting (T18.1), and
+# the String since TOFIX T-14. The Atomic shares its cell across
+# processes and carries no count — the declared exception's cell waits
+# for its arena, since a release that frees would have to know which
+# arena's freelist to serve; the enum family and the Pid carry no
+# claims at all. A cell reaching zero walks its holdings (a Box its
+# payload, a Closure its captures, an Instance its fields, a Tuple or
+# an Array its elements; the numerics, the Bytes and the String are raw
+# cargo and go straight back) and goes to the freelist, whose head
+# lives in the arena itself, at the end word minus 8 — the head travels
+# with the arena, so no boundary crossing ever carries it, and a spawn
+# only has to zero it.
 #
 # The pool: each generated body keeps [count][items...] at a fixed
 # offset in its own frame. Births push there (the transfer of the
@@ -6234,7 +6441,8 @@ emo_ident_new:
 
 # emo_pool_put: a0 = the word, a1 = the frame pool's count word, a2 =
 # the ceiling; the word waits for the statement boundary. The tag rides
-# the word: a value kind's release is the no-op its tag says.
+# the word: a kind that carries no claim (the enum family, the Pid)
+# answers the release its tag says.
     .globl emo_pool_put
 emo_pool_put:
     ld t0, 0(a1)
@@ -6278,7 +6486,7 @@ emo_drain:
     addi sp, sp, 16
     ret
 
-# emo_retain: a0 = a word; the identity kinds' refcount rises, the word
+# emo_retain: a0 = a word; the counted kinds' refcount rises, the word
 # answers unchanged. Immediates, zero, and every kind without a count
 # pass through.
     .globl emo_retain
@@ -6306,6 +6514,9 @@ emo_retain:
                             #   home only through a count
     li t1, 1                # the Float64 cell: the same
     beq t0, t1, .Lret_bump
+    li t1, 2                # String: the runtime-built blocks count
+    beq t0, t1, .Lret_bump  #   (TOFIX T-14) — a literal's static cell
+                            #   wears the marker and passes through
     li t1, 5                # Box
     beq t0, t1, .Lret_bump
     li t1, 6                # Closure
@@ -6377,6 +6588,8 @@ emo_release_walk:
     beq t0, t2, .Lrel_ident #   accounting — the message's rect fields
     li t2, 1                # the Float64 cell: the same
     beq t0, t2, .Lrel_ident
+    li t2, 2                # String: counted (TOFIX T-14) — raw cargo,
+    beq t0, t2, .Lrel_ident #   the freelist and no holdings walk
     li t2, 5                # Box
     beq t0, t2, .Lrel_ident
     li t2, 6                # Closure
@@ -6398,11 +6611,10 @@ emo_release_walk:
                             #   cannot fall to zero
     li t2, 4                # Array: the same walk
     beq t0, t2, .Lrel_ident
-    j .Lrel_done            # every other kind carries no claim: the
-                            #   numerics, the string, the enum family and
-                            #   the Pid are shared with no count of their
-                            #   own, and the Atomic crosses processes —
-                            #   a release answers their no-op
+    j .Lrel_done            # every other kind carries no claim: the enum
+                            #   family and the Pid are shared with no count
+                            #   of their own, and the Atomic crosses
+                            #   processes — a release answers their no-op
 .Lrel_ident:
     andi t2, a0, -32
     sd t2, 16(sp)           # the block rides the frame to the push
@@ -6424,6 +6636,8 @@ emo_release_walk:
     li t4, 0                # the Int64 cell: raw payload, straight to
     beq t0, t4, .Lrel_free  #   the freelist
     li t4, 1                # the Float64 cell: the same
+    beq t0, t4, .Lrel_free
+    li t4, 2                # the String: raw cargo, the same
     beq t0, t4, .Lrel_free
     li t4, 10               # the Bytes: raw cargo, straight to the freelist
     beq t0, t4, .Lrel_free
@@ -6589,7 +6803,14 @@ emo_release_walk:
     ld t2, 584(t1)          # the serving arena's end
     ld t3, -8(t2)           # the freelist head (read under mask)
     beq t0, t3, .Lrel_dbl   # the block is the head already: pushed twice
-    bgeu t0, t2, .Lrel_poison
+    slli t5, t0, 32
+    srli t5, t5, 32         # the block, in the physical domain
+    slli t6, t2, 32
+    srli t6, t6, 32         # the end, the same domain — the arena lives
+    bgeu t5, t6, .Lrel_poison #  under two spellings (the seat's high
+                            #   bounds, a block handed over physical)
+                            #   and the bound is the memory's, not the
+                            #   spelling's (TOFIX T-14's smoke chase)
     emo_rel_floor_check t0, t1, 3f
 .Lrel_poison:
     mv a0, t0
@@ -6649,6 +6870,21 @@ emo_release_walk:
     ld ra, 0(sp)
     addi sp, sp, 24
 .Lrel_out:
+    ret
+
+# emo_free_raw: a0 = a block emo_alloc answered that never became a
+# tagged value — a renderer's slots. One claim rises and falls on the
+# word a String's tag makes of it: raw cargo, so the fall is the freelist
+# push and no holdings walk (TOFIX T-14).
+    .globl emo_free_raw
+emo_free_raw:
+    addi sp, sp, -16
+    sd ra, 0(sp)
+    ori a0, a0, 4
+    call emo_retain
+    call emo_release
+    ld ra, 0(sp)
+    addi sp, sp, 16
     ret
 
 # ---- Failure ----
@@ -6726,7 +6962,11 @@ emo_fail_nl:
 # ---- Boxing ----
 
 # emo_box_i64: a0 = the integer, a0 = the tagged Int64 cell (tag 0, so
-# the tagged word is the pointer itself).
+# the tagged word is the pointer itself). The cell is born with one
+# claim (TOFIX T-14): the birth site's frame pool holds it to the
+# statement's boundary, and a slot or container that keeps the word
+# takes its own — a cell born unclaimed was a block no count gave back,
+# and the desktop's churn spent its arenas on the temporaries.
     .globl emo_box_i64
 emo_box_i64:
     addi sp, sp, -16
@@ -6736,11 +6976,16 @@ emo_box_i64:
     call emo_alloc
     ld t0, 8(sp)
     sd t0, 8(a0)
+    ld t1, 0(a0)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(a0)            # refcount 1: the birth's claim
     ld ra, 0(sp)
     addi sp, sp, 16
     ret
 
-# emo_box_f64: fa0 = the double, a0 = the tagged cell.
+# emo_box_f64: fa0 = the double; a0 = the tagged cell, born claimed.
     .globl emo_box_f64
 emo_box_f64:
     addi sp, sp, -16
@@ -6750,6 +6995,11 @@ emo_box_f64:
     call emo_alloc
     fld fa0, 8(sp)
     fsd fa0, 8(a0)
+    ld t1, 0(a0)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(a0)            # refcount 1: the birth's claim
     ori a0, a0, 2
     ld ra, 0(sp)
     addi sp, sp, 16
@@ -6846,10 +7096,9 @@ emo_atomic_load:
 # emo_atomic_store: a0 = cell, a1 = v; a0 = the cell, the store's answer
 # and the caller's claim on it (every method answers a claimed word —
 # the site pools it). The claim on the new payload is the Atomic's,
-# taken here; the previous payload's claim is never dropped — the cell
-# crosses processes, a release here could not know which arena's
-# freelist serves it, and the practical payloads are value kinds the
-# retain/release never touch.
+# taken here; the claim on the previous payload stays with the cell —
+# a release here could not know which arena's freelist serves it (the
+# CHECK entry "An `Atomic`'s replaced Int64 payload never comes home").
     .globl emo_atomic_store
 emo_atomic_store:
     addi sp, sp, -16
@@ -7061,13 +7310,13 @@ emo_atomic_rmw:
     addi s3, t0, 1
 .Lrmw_try:
     lr.d.aqrl t1, (s0)
-    bne t1, s2, .Lrmw_read
+    bne t1, s2, .Lrmw_moved
     sc.d.rl t2, s3, (s0)
     bnez t2, .Lrmw_try
-    mv a0, s3
-    call emo_retain         # the new payload's claim: the Atomic's
     mv a0, s2
-    call emo_retain         # the previous rides home with a claim
+    call emo_retain         # the previous rides home with a claim (the
+                            #   new payload's claim was its birth's: the
+                            #   cell holds the box the way a slot does)
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)
@@ -7076,6 +7325,13 @@ emo_atomic_rmw:
     ld s4, 40(sp)
     addi sp, sp, 64
     ret
+.Lrmw_moved:
+    # the cell moved under the read: the word boxed for it never landed,
+    # so its birth claim ends here and the read around boxes afresh (a
+    # Bool word is an immediate — the release answers it the no-op)
+    mv a0, s3
+    call emo_release
+    j .Lrmw_read
 .Lrmw_kind:
     la a0, msg_atomic_kind
     la a1, msg_atomic_kind_end
@@ -7308,71 +7564,14 @@ emo_fork_call:
 #
 # Block layout: [header][length][bytes padded to 8]. Field access runs
 # on the untagged pointer.
-
-# emo_string_lit: a0 = rodata bytes, a1 = length; a0 = a fresh String.
-    .globl emo_string_lit
-emo_string_lit:
-    addi sp, sp, -32
-    sd ra, 0(sp)
-    sd a0, 8(sp)
-    sd a1, 16(sp)
-    addi t0, a1, 7
-    srli t0, t0, 3
-    addi t0, t0, 1
-    mv a0, t0
-    call emo_alloc
-    ld t1, 16(sp)
-    sd t1, 8(a0)
-    ld t3, 8(sp)
-    ld t4, 16(sp)
-    addi t2, a0, 16
-    beqz t4, .Lsl_done
-.Lsl_copy:
-    lbu t5, 0(t3)
-    sb t5, 0(t2)
-    addi t3, t3, 1
-    addi t2, t2, 1
-    addi t4, t4, -1
-    bnez t4, .Lsl_copy
-.Lsl_done:
-    ori a0, a0, 4
-    ld ra, 0(sp)
-    addi sp, sp, 32
-    ret
-
-# emo_string_lit_const: the const region's twin of emo_string_lit — a
-# const initializer's String lives where its memo's readers can reach it
-# for the machine's life, not in the builder's arena (emo-desktop A9.1's
-# find: the font's alphabet was the machine's first cross-pass memo).
-    .globl emo_string_lit_const
-emo_string_lit_const:
-    addi sp, sp, -32
-    sd ra, 0(sp)
-    sd a0, 8(sp)
-    sd a1, 16(sp)
-    addi t0, a1, 7
-    srli t0, t0, 3
-    addi t0, t0, 1
-    mv a0, t0
-    call emo_alloc_const
-    ld t1, 16(sp)
-    sd t1, 8(a0)
-    ld t3, 8(sp)
-    ld t4, 16(sp)
-    addi t2, a0, 16
-    beqz t4, .Lslc_done
-.Lslc_copy:
-    lbu t5, 0(t3)
-    sb t5, 0(t2)
-    addi t3, t3, 1
-    addi t2, t2, 1
-    addi t4, t4, -1
-    bnez t4, .Lslc_copy
-.Lslc_done:
-    ori a0, a0, 4
-    ld ra, 0(sp)
-    addi sp, sp, 32
-    ret
+#
+# The String counts (TOFIX T-14): a block the runtime builds is born
+# with one claim — the height of its header, the Bytes's own shape —
+# and a release at zero gives the block to the freelist with no
+# holdings walk (the cargo is bytes). A String literal is no block at
+# all: the image's own static cell, the height carrying the marker that
+# makes every claim on it a no-op — the runtime's fixed pieces (the
+# brackets, the comma, the booleans) are static cells the same way.
 
 # emo_box_i64_const / emo_box_f64_const / emo_alloc_string_const /
 # emo_string_concat_const: the const region's twins of the boxing and
@@ -7429,7 +7628,7 @@ emo_alloc_string_const:
 # emo_alloc_string, the arena's).
     .globl emo_string_concat_const
 emo_string_concat_const:
-    addi sp, sp, -48
+    addi sp, sp, -32
     sd ra, 0(sp)
     sd s0, 8(sp)
     sd s1, 16(sp)
@@ -7467,10 +7666,15 @@ emo_string_concat_const:
 .Lscc_done:
     ori a0, a0, 4
     ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
     addi sp, sp, 32
     ret
 
-# emo_alloc_string: a0 = length; a0 = an uninitialized String.
+# emo_alloc_string: a0 = length; a0 = an uninitialized String, tagged,
+# born with one claim (the one door every runtime-built String leaves
+# through — TOFIX T-14).
     .globl emo_alloc_string
 emo_alloc_string:
     addi sp, sp, -16
@@ -7483,6 +7687,11 @@ emo_alloc_string:
     call emo_alloc
     ld t1, 8(sp)
     sd t1, 8(a0)
+    ld t1, 0(a0)
+    li t2, 1
+    slli t2, t2, 32
+    or t1, t1, t2
+    sd t1, 0(a0)            # refcount 1: the birth's claim
     ori a0, a0, 4
     ld ra, 0(sp)
     addi sp, sp, 16
@@ -8053,12 +8262,13 @@ emo_bytes_to_hex:
     ret
 
 # ---- ArrayBuilder (T8.25): the growing array ----
-# A builder block is kind 11 — [header=2][size, raw][the backing Array
-# word] — growth a fresh double-sized Array whose live elements copy
-# over and whose word the builder swaps (an Array carries no count, so
-# the abandoned backing stays arena-resident with nothing to release).
-# The elements are the values the pushes left, their claims the
-# construction's (the pool exempts the container kinds).
+# A builder block is kind 11 — [header][size, raw][the backing Array
+# word] — growth a fresh double-sized backing whose live elements copy
+# over and whose word the builder swaps; the grow frees nothing, so the
+# abandoned backing stays arena-resident (the CHECK entry "An
+# `ArrayBuilder` never comes home on the metal"). The elements are the
+# values the pushes left, each held under the builder's own claim
+# (emo_builder_push retains; a raw builder's payloads are bare numbers).
 
 # emo_arr_tagged: a0 = an Array word; a0 = the same array with its
 # elements tagged. A raw-numbers array (its header carries -1, a value
@@ -8097,9 +8307,8 @@ emo_arr_tagged:
     beqz s2, 3f
     addi s3, s0, 16
 2:  ld a0, 0(s1)
-    call emo_box_i64          # each raw payload re-enters tagged
-    call emo_retain           # the copy holds the cell it stores (T18.1)
-    sd a0, 0(s3)
+    call emo_box_i64          # each raw payload re-enters tagged, born
+    sd a0, 0(s3)              #   with the claim the copy holds on it
     addi s1, s1, 8
     addi s3, s3, 8
     addi s2, s2, -1
@@ -8262,7 +8471,9 @@ emo_builder_push_i64:
     j emo_builder_store
 
 # emo_builder_get: a0 = a builder, a1 = the tagged index; a0 = the
-# element's word. A leaf — the bounds check fails loudly.
+# element's word under a claim of the reader's own — a tagged builder's
+# word retained, a raw builder's payload boxed (TOFIX T-14); the site
+# pools it. The bounds check fails loudly.
     .globl emo_builder_get
 emo_builder_get:
     addi sp, sp, -16
@@ -8280,9 +8491,10 @@ emo_builder_get:
     addi t5, t5, 16
     ld a0, 0(t5)              # the element's word
     ld t1, 24(t0)             # the mark
-    beqz t1, 1f               # a tagged builder's word answers as it is
-    call emo_box_i64          # a raw builder's payload boxes for the
-                              #   tagged world
+    bnez t1, 2f               # a raw builder's payload boxes for the
+    call emo_retain           #   tagged world, born claimed; a tagged
+    j 1f                      #   builder's word answers with a claim of
+2:  call emo_box_i64          #   the reader's own
 1:  ld ra, 0(sp)
     addi sp, sp, 16
     ret
@@ -8292,9 +8504,10 @@ emo_builder_get:
     tail emo_fail
 
 # emo_builder_get_i64: a0 = a builder, a1 = the raw index; a0 = the
-# element's raw word. A raw builder answers its payload; a tagged
-# builder's Int64 cell is read out for the native frame, every other
-# kind answering as it is. A leaf — the bounds check fails loudly.
+# element's word. A raw builder answers its payload; a tagged builder's
+# Int64 cell is read out for the native frame, every other kind
+# answering as it is — all borrows, no claim (the builder keeps every
+# element's own; TOFIX T-14). A leaf — the bounds check fails loudly.
     .globl emo_builder_get_i64
 emo_builder_get_i64:
     andi t0, a0, -32
@@ -8322,9 +8535,10 @@ emo_builder_get_i64:
     tail emo_fail
 
 # emo_builder_to_array: a0 = a builder; a0 = a fresh Array of exactly
-# the builder's size (the builder keeps growing untouched). A raw
-# builder's array holds tagged words: each payload boxes here, once —
-# the one place the raw world's numbers re-enter the tagged one.
+# the builder's size (the builder keeps growing untouched), born with
+# one claim. A tagged builder's array holds every element's claim of its
+# own; a raw builder's array is tagged too — each payload boxes here,
+# once, the one place the raw world's numbers re-enter the tagged one.
     .globl emo_builder_to_array
 emo_builder_to_array:
     addi sp, sp, -64
@@ -8349,6 +8563,7 @@ emo_builder_to_array:
     mv s5, t2                 # the base the tag lands on at the end
     sd s2, 8(t2)              # the length = the size
     beqz s2, .Lbta_empty
+    bnez s4, .Lbta_raw
     addi t3, t2, 16           # the destination cursor
 5:  ld t5, 0(s1)
     sd t5, 0(t3)
@@ -8357,10 +8572,22 @@ emo_builder_to_array:
     addi s2, s2, -1
     bnez s2, 5b
 .Lbta_empty:
-    beqz s4, .Lbta_claim
-    li t0, -1
-    sd t0, 0(s5)              # a raw builder's array wears the raw mark
-    j .Lbta_done
+    j .Lbta_claim
+.Lbta_raw:
+    # a raw-numbers builder's array is a tagged one: each payload boxes
+    # here, once — the claim the array holds on it. The exact array used
+    # to wear the raw mark instead, and a marked block carries no count:
+    # every to_array of a raw builder leaked its array (TOFIX T-14). The
+    # cursor rides s3: the boxing calls spend the temps.
+    addi s3, t2, 16
+6:  ld a0, 0(s1)
+    call emo_box_i64
+    sd a0, 0(s3)
+    addi s1, s1, 8
+    addi s3, s3, 8
+    addi s2, s2, -1
+    bnez s2, 6b
+    j .Lbta_birth
 .Lbta_claim:
     # a tagged array holds every element's claim — the builder keeps its
     # own, and a counted Bytes would free under the array otherwise
@@ -8396,12 +8623,15 @@ emo_builder_to_array:
 
 # emo_join_string: a0 = the opening String, a1 = the first element's
 # address, a2 = the element count, a3 = the closing String; a0 = the
-# joined rendering — each element's own to_string, ", " between, the
-# opening and the closing verbatim (the interpreter's own Array and
-# ArrayBuilder displays).
+# joined rendering, born with one claim — each element's own to_string,
+# ", " between, the opening and the closing verbatim (the interpreter's
+# own Array and ArrayBuilder displays). The opening and the closing are
+# borrowed: the walk takes its own claim on the opening, so every
+# accumulator it replaces can release, and each element's rendering
+# releases once its concat has read it (TOFIX T-14).
     .globl emo_join_string
 emo_join_string:
-    addi sp, sp, -48
+    addi sp, sp, -64
     sd ra, 0(sp)
     sd s0, 8(sp)              # the accumulator
     sd s1, 16(sp)             # the cursor
@@ -8413,40 +8643,54 @@ emo_join_string:
     mv s2, a2
     mv s4, a3
     li s3, 1
+    mv a0, s0
+    call emo_retain           # the opening, under this walk's own claim
 .Ljs_loop:
     beqz s2, .Ljs_close
     beqz s3, .Ljs_comma
 .Ljs_after:
+    sd s0, 48(sp)             # the accumulator this element replaces
     ld a0, 0(s1)
-    call emo_to_string
+    call emo_to_string        # the element's rendering, claimed
+    sd a0, 56(sp)
     mv a1, a0
     mv a0, s0
-    call emo_string_concat
+    call emo_string_concat    # the new accumulator, claimed
     mv s0, a0
+    ld a0, 48(sp)
+    call emo_release          # the accumulator it replaced
+    ld a0, 56(sp)
+    call emo_release          # the element's rendering
     li s3, 0
     addi s1, s1, 8
     addi s2, s2, -1
     j .Ljs_loop
 .Ljs_comma:
-    la a0, msg_commasp
-    li a1, 2
-    call emo_string_lit
+    sd s0, 48(sp)
+    la a0, emo_s_commasp
+    ori a0, a0, 4
     mv a1, a0
     mv a0, s0
     call emo_string_concat
     mv s0, a0
+    ld a0, 48(sp)
+    call emo_release
     j .Ljs_after
 .Ljs_close:
     mv a1, s4
     mv a0, s0
-    call emo_string_concat
+    call emo_string_concat    # the answer, claimed
+    mv s4, a0
+    mv a0, s0
+    call emo_release          # the opening's claim ends with the walk
+    mv a0, s4
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)
     ld s2, 24(sp)
     ld s3, 32(sp)
     ld s4, 40(sp)
-    addi sp, sp, 48
+    addi sp, sp, 64
     ret
 
 # emo_string_substring: a0 = a String, a1 = start, a2 = length (raw
@@ -10751,8 +10995,12 @@ emo_kv_string:
     addi sp, sp, 32
     ret
 
-# emo_to_string: a0 = any dynamic value; a0 = a String. The dispatch a
-# String part or a println argument rides.
+# emo_to_string: a0 = any dynamic value; a0 = a String born with one
+# claim, whatever the kind — a String renders as itself under a claim of
+# its own, a boolean or the atomic's name as the image's static cell (a
+# no-op claim), and a container's walk releases every piece it builds on
+# the way (TOFIX T-14). The dispatch a String part or a println argument
+# rides.
     .globl emo_to_string
 emo_to_string:
     addi sp, sp, -16
@@ -10762,7 +11010,7 @@ emo_to_string:
     andi t0, a0, 31
     beqz t0, .Lts_i64
     li t1, 4
-    beq t0, t1, .Lts_done
+    beq t0, t1, .Lts_string
     li t1, 2
     beq t0, t1, .Lts_f64
     li t1, 16
@@ -10790,30 +11038,32 @@ emo_to_string:
     fld fa0, 8(t0)
     call emo_f64_to_string
     j .Lts_done
+.Lts_string:
+    call emo_retain           # the word is the rendering: its claim rides home
+    j .Lts_done
 .Lts_atomic:
-    la a0, msg_atomic
-    li a1, 8
-    call emo_string_lit
+    la a0, emo_s_atomic
+    ori a0, a0, 4
     j .Lts_done
 .Lts_pid:
-    # "<pid N>" — the hosted rendering
-    addi sp, sp, -16
-    sd ra, 0(sp)
+    # "<pid N>" — the hosted rendering. The digits are a claimed block of
+    # their own: the claim ends once the copy has read them.
+    addi sp, sp, -32         # this arm's own frame — .Lts_done pops only
+    sd ra, 0(sp)             #   the entry frame, so restore ours first
     andi t0, a0, -32
     ld a0, 8(t0)
     call emo_i64_to_string
+    sd a0, 8(sp)             # the digits, claimed
     andi t1, a0, -32
-    ld t2, 8(t1)            # the digits' length
-    addi sp, sp, -16
-    sd a0, 0(sp)
+    ld t2, 8(t1)             # the digits' length
     addi a0, t2, 6
     call emo_alloc_string
-    ld t1, 0(sp)
-    addi sp, sp, 16
-    andi t0, a0, -32
+    sd a0, 16(sp)            # the answer, claimed
+    ld t1, 8(sp)
     andi t1, t1, -32
     ld t2, 8(t1)
     addi t3, t1, 16
+    andi t0, a0, -32
     addi t4, t0, 16
     li t5, 60
     sb t5, 0(t4)
@@ -10837,100 +11087,120 @@ emo_to_string:
 .Lts_pid_tail:
     li t5, 62
     sb t5, 0(t4)
-    ld ra, 0(sp)            # this arm's own frame — .Lts_done pops only
-    addi sp, sp, 16         # the entry frame, so restore ours first
+    ld a0, 8(sp)
+    call emo_release         # the digits
+    ld a0, 16(sp)
+    ld ra, 0(sp)
+    addi sp, sp, 32
     j .Lts_done
 .Lts_bytes:
-    # the interpreter's own display: Bytes[<length>]
+    # the interpreter's own display: Bytes[<length>]. The digits and the
+    # first concat's answer are pieces the next step reads — both claims
+    # end here.
+    addi sp, sp, -32         # this arm's own frame — .Lts_done pops only
+    sd ra, 0(sp)             #   the entry frame, so restore ours first
     andi a0, a0, -32
-    addi sp, sp, -16         # this arm's own frame — .Lts_done pops only
-    sd a0, 0(sp)             #   the entry frame, so restore ours first
     ld a0, 8(a0)
     call emo_i64_to_string
-    sd a0, 8(sp)
-    la a0, msg_bytes_open
-    li a1, 6
-    call emo_string_lit
-    mv a1, a0
-    ld a0, 8(sp)
+    sd a0, 8(sp)             # the digits, claimed
+    la a0, emo_s_bytes_open
+    ori a0, a0, 4
+    ld a1, 8(sp)
     call emo_string_concat
-    sd a0, 8(sp)
-    la a0, msg_bytes_close
-    li a1, 1
-    call emo_string_lit
-    mv a1, a0
+    sd a0, 16(sp)            # the opening and the digits, claimed
     ld a0, 8(sp)
-    call emo_string_concat
-    addi sp, sp, 16
+    call emo_release         # the digits
+    la a1, emo_s_bytes_close
+    ori a1, a1, 4
+    ld a0, 16(sp)
+    call emo_string_concat  # the answer, claimed
+    sd a0, 8(sp)
+    ld a0, 16(sp)
+    call emo_release         # the piece the answer replaced
+    ld a0, 8(sp)
+    ld ra, 0(sp)
+    addi sp, sp, 32
     j .Lts_done
 .Lts_array:
     # the interpreter's own display: [e1, e2, …]
-    addi sp, sp, -32         # this arm's own frame — .Lts_done pops only
+    addi sp, sp, -48         # this arm's own frame — .Lts_done pops only
     sd ra, 0(sp)             #   the entry frame, so restore ours first
     sd s0, 8(sp)
+    sd s1, 16(sp)
+    li s1, 0                 # no tagged copy yet
     andi s0, a0, -32
     ld t0, 0(s0)
     bgez t0, 1f              # a raw-numbers array re-enters tagged
     ori a0, a0, 8
     call emo_arr_tagged
+    mv s1, a0                # the copy, born claimed
     andi s0, a0, -32
 1:
-    la a0, msg_rbrack
-    li a1, 1
-    call emo_string_lit
-    sd a0, 16(sp)
-    la a0, msg_lbrack
-    li a1, 1
-    call emo_string_lit
-    ld a3, 16(sp)            # the closing
+    la a0, emo_s_lbrack
+    ori a0, a0, 4
+    la a3, emo_s_rbrack
+    ori a3, a3, 4
     addi a1, s0, 16          # the elements
     ld a2, 8(s0)             # the count
     call emo_join_string
+    sd a0, 24(sp)            # the answer, claimed
+    beqz s1, 2f
+    mv a0, s1
+    call emo_release         # the copy's claim ends with the join
+2:  ld a0, 24(sp)
     ld ra, 0(sp)
     ld s0, 8(sp)
-    addi sp, sp, 32
+    ld s1, 16(sp)
+    addi sp, sp, 48
     j .Lts_done
 .Lts_builder:
-    # ArrayBuilder[e1, e2, …] — the elements live on the backing array
-    addi sp, sp, -48
+    # ArrayBuilder[e1, e2, …] — the elements live on the backing array,
+    # or on the exact array to_array answers a raw-numbers builder (born
+    # tagged and claimed, its claim ending with the join)
+    addi sp, sp, -64
     sd ra, 0(sp)
     sd s0, 8(sp)
-    sd s1, 24(sp)            # the tagged copy of a raw builder's backing
+    sd s1, 16(sp)            # the exact array's word
+    sd s2, 24(sp)            # the elements' block
+    li s1, 0
     andi s0, a0, -32
     ld t0, 24(s0)
-    beqz t0, 1f              # a raw-numbers builder displays through its
-    ori a0, s0, 22           #   exact array, re-entered tagged (the mark
-    call emo_builder_to_array #  is the builder's; the backing wears none)
-    call emo_arr_tagged
+    beqz t0, 1f
+    ori a0, s0, 22           # the mark is the builder's; the cell's word
+    call emo_builder_to_array #  is the display's
     mv s1, a0
-    andi s1, s1, -32
+    andi s2, a0, -32
     j 2f
-1:  ld s1, 16(s0)
-    andi s1, s1, -32
+1:  ld s2, 16(s0)
+    andi s2, s2, -32
 2:
-    la a0, msg_rbrack
-    li a1, 1
-    call emo_string_lit
-    sd a0, 16(sp)
-    la a0, msg_abopen
-    li a1, 13
-    call emo_string_lit
-    ld a3, 16(sp)
-    addi a1, s1, 16          # the elements
+    la a0, emo_s_abopen
+    ori a0, a0, 4
+    la a3, emo_s_rbrack
+    ori a3, a3, 4
     ld a2, 8(s0)             # the size
+    addi a1, s2, 16          # the elements
     call emo_join_string
+    sd a0, 32(sp)            # the answer, claimed
+    beqz s1, 3f
+    mv a0, s1
+    call emo_release         # the exact array's claim ends with the join
+3:  ld a0, 32(sp)
     ld ra, 0(sp)
     ld s0, 8(sp)
-    ld s1, 24(sp)
-    addi sp, sp, 48
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    addi sp, sp, 64
     j .Lts_done
 .Lts_map:
     # {"k": v, …} — the interpreter's own display: the keys through
     # emo_map_keys (insertion order), each entry composed "key: value"
     # with the Strings quoted and escaped, the value at the entry's
     # +8 (the stride is 24), the whole joined with ", " between the
-    # braces
-    addi sp, sp, -64
+    # braces. Every piece is a claimed block — the two renderings and
+    # the half-built entry release as the walk moves on, the entries,
+    # the slots block and the keys array once the join has read them.
+    addi sp, sp, -80
     sd ra, 0(sp)
     sd s0, 8(sp)
     sd s1, 16(sp)
@@ -10940,8 +11210,9 @@ emo_to_string:
     sd s5, 48(sp)
     mv s0, a0               # the map word
     call emo_map_keys
-    andi s1, a0, -32        # the keys array block
-    ld s2, 8(s1)            # the count
+    mv s1, a0               # the keys array, born claimed
+    andi t1, a0, -32
+    ld s2, 8(t1)            # the count
     addi a0, s2, 1
     call emo_alloc          # the composed entries' slots
     mv s3, a0               # the slots' block head
@@ -10950,18 +11221,20 @@ emo_to_string:
 .Lts_map_walk:
     bge s5, s2, .Lts_map_join
     slli t0, s5, 3
-    add t1, s1, 16
+    andi t1, s1, -32
+    add t1, t1, 16
     add t1, t1, t0
     ld a0, 0(t1)            # the key
     call emo_kv_string
-    sd a0, 56(sp)           # the spill rides above the saved s5 — the
-    la a0, msg_colon_sp     #   entry frame's ra slot is not scratch
-    li a1, 2
-    call emo_string_lit
+    sd a0, 56(sp)           # the key's rendering, claimed
+    la a0, emo_s_colon_sp
+    ori a0, a0, 4
     mv a1, a0
     ld a0, 56(sp)
     call emo_string_concat
-    sd a0, 56(sp)
+    sd a0, 64(sp)           # "key: ", claimed
+    ld a0, 56(sp)
+    call emo_release        # the key's rendering
     andi t2, s0, -32
     ld t2, 32(t2)           # the entries' raw pointer — the mask rides
     slli t3, s5, 3          #   the word first, the field is not tagged
@@ -10970,26 +11243,42 @@ emo_to_string:
     add t3, t2, t3
     ld a0, 8(t3)            # the value, at the entry's +8
     call emo_kv_string
+    sd a0, 56(sp)           # the value's rendering, claimed
     mv a1, a0
-    ld a0, 56(sp)
+    ld a0, 64(sp)
     call emo_string_concat
-    sd a0, 0(s4)
+    sd a0, 0(s4)            # the entry, claimed — the join reads it, the
+    ld a0, 64(sp)           #   walk home below frees it
+    call emo_release        # "key: "
+    ld a0, 56(sp)
+    call emo_release        # the value's rendering
     addi s4, s4, 8
     addi s5, s5, 1
     j .Lts_map_walk
 .Lts_map_join:
-    la a0, msg_lbrace
-    li a1, 1
-    call emo_string_lit
-    mv s4, a0               # the opening "{"
-    la a0, msg_rbrace
-    li a1, 1
-    call emo_string_lit
-    mv a3, a0               # the closing "}"
+    la a0, emo_s_lbrace
+    ori a0, a0, 4
+    la a3, emo_s_rbrace
+    ori a3, a3, 4
     addi a1, s3, 16         # the composed entries
     mv a2, s2               # the count
-    mv a0, s4               # the opening
     call emo_join_string
+    sd a0, 56(sp)           # the answer, claimed
+    li s5, 0
+.Lts_map_free:
+    bge s5, s2, .Lts_map_freed
+    slli t0, s5, 3
+    add t0, s3, t0
+    ld a0, 16(t0)
+    call emo_release        # each entry's claim
+    addi s5, s5, 1
+    j .Lts_map_free
+.Lts_map_freed:
+    mv a0, s3
+    call emo_free_raw       # the slots block never became a tagged value
+    mv a0, s1
+    call emo_release        # the keys array
+    ld a0, 56(sp)
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)
@@ -10997,7 +11286,7 @@ emo_to_string:
     ld s3, 32(sp)
     ld s4, 40(sp)
     ld s5, 48(sp)
-    addi sp, sp, 64
+    addi sp, sp, 80
     j .Lts_done
 .Lts_imm:
     srli t1, a0, 1
@@ -11018,14 +11307,12 @@ emo_to_string:
 .Lts_bool:
     andi t0, a0, 16
     beqz t0, .Lts_false
-    la a0, msg_true
-    li a1, 4
-    call emo_string_lit
+    la a0, emo_s_true
+    ori a0, a0, 4
     j .Lts_done
 .Lts_false:
-    la a0, msg_false
-    li a1, 5
-    call emo_string_lit
+    la a0, emo_s_false
+    ori a0, a0, 4
     j .Lts_done
 .Lts_char:
     srli a0, a0, 4
@@ -11078,7 +11365,8 @@ emo_f64_to_string:
     fcvt.d.l fa2, a0, rtz
     feq.d t2, fa2, fa0
     beqz t2, .Lfs_g6
-    # the integer, then ".0" appended to a fresh block
+    # the integer, then ".0" appended to a fresh block; the digits are a
+    # claimed block of their own, released once the copy has read them
     call emo_i64_to_string
     andi t0, a0, -32
     ld t1, 8(t0)
@@ -11104,36 +11392,36 @@ emo_f64_to_string:
     sb t4, 0(t2)
     li t4, 48
     sb t4, 1(t2)
+    sd a0, 72(sp)            # the answer rides its claim past the release
+    ld a0, 56(sp)
+    ori a0, a0, 4
+    call emo_release         # the digits
+    ld a0, 72(sp)
     j .Lfs_done
 .Lfs_special:
     li t2, 0x000fffffffffffff
     and t2, t0, t2
     bnez t2, .Lfs_nan
     bltz t0, .Lfs_neg_inf
-    la a0, msg_inf
-    li a1, 3
-    call emo_string_lit
+    la a0, emo_s_inf
+    ori a0, a0, 4
     j .Lfs_done
 .Lfs_neg_inf:
-    la a0, msg_neg_inf
-    li a1, 4
-    call emo_string_lit
+    la a0, emo_s_neg_inf
+    ori a0, a0, 4
     j .Lfs_done
 .Lfs_nan:
-    la a0, msg_nan
-    li a1, 3
-    call emo_string_lit
+    la a0, emo_s_nan
+    ori a0, a0, 4
     j .Lfs_done
 .Lfs_zero:
     bltz t0, .Lfs_neg_zero
-    la a0, msg_zero
-    li a1, 3
-    call emo_string_lit
+    la a0, emo_s_zero
+    ori a0, a0, 4
     j .Lfs_done
 .Lfs_neg_zero:
-    la a0, msg_neg_zero
-    li a1, 4
-    call emo_string_lit
+    la a0, emo_s_neg_zero
+    ori a0, a0, 4
     j .Lfs_done
 .Lfs_g6:
     fabs.d fa0, fa0
@@ -11477,12 +11765,14 @@ emo_f64_to_string:
 # line hook goes first where one is parked (the user profile's): a0 =
 # the body's start, a1 = its one-past end, and a0 = 1 back when the
 # hook said the whole line itself — one gate crossing, the unit the
-# wire's reader matches; any other answer is the byte walk below.
+# wire's reader matches; any other answer is the byte walk below. The
+# rendering arrives with a claim: it ends with the line (TOFIX T-14).
     .globl emo_println
 emo_println:
-    addi sp, sp, -16
+    addi sp, sp, -32
     sd ra, 0(sp)
     call emo_to_string
+    sd a0, 8(sp)              # the rendering, claimed
     andi a0, a0, -32
     ld a1, 8(a0)
     addi a0, a0, 16
@@ -11497,8 +11787,10 @@ emo_println:
     li a0, 10
     call emo_console_emit
 .Lprintln_out:
+    ld a0, 8(sp)
+    call emo_release
     ld ra, 0(sp)
-    addi sp, sp, 16
+    addi sp, sp, 32
     ret
 
 # ---- The messages ----
@@ -11507,12 +11799,6 @@ emo_println:
 msg_prefix:
     .ascii "emo runtime: "
 msg_prefix_end:
-msg_true:
-    .ascii "true"
-msg_true_end:
-msg_false:
-    .ascii "false"
-msg_false_end:
 msg_heap:
     .ascii "the value heap is exhausted"
 msg_heap_end:
@@ -11548,16 +11834,6 @@ msg_mbox_end:
 msg_reply:
     .ascii "a service replied with no gate caller waiting"
 msg_reply_end:
-msg_nan:
-    .ascii "nan"
-msg_inf:
-    .ascii "inf"
-msg_neg_inf:
-    .ascii "-inf"
-msg_zero:
-    .ascii "0.0"
-msg_neg_zero:
-    .ascii "-0.0"
 msg_kind:
     .ascii "cannot convert this value to a string yet"
 msg_kind_end:
@@ -11696,8 +11972,6 @@ msg_kind_value_end:
 msg_divzero:
     .ascii "division by zero"
 msg_divzero_end:
-msg_atomic:
-    .ascii "<atomic>"
 msg_atomic_kind:
     .ascii "an atomic operation on a value of this kind"
 msg_atomic_kind_end:
@@ -11713,30 +11987,103 @@ msg_needle_empty_end:
 msg_bytes_range:
     .ascii "the byte range is outside the Bytes"
 msg_bytes_range_end:
-msg_bytes_open:
-    .ascii "Bytes["
-msg_bytes_close:
-    .ascii "]"
 msg_builder_range:
     .ascii "the index is outside the ArrayBuilder"
 msg_builder_range_end:
 msg_builder_mix:
     .ascii "a builder fed raw numbers cannot take a tagged value"
 msg_builder_mix_end:
-msg_lbrace:
-    .ascii "{"
-msg_rbrace:
-    .ascii "}"
-msg_colon_sp:
-    .ascii ": "
-msg_lbrack:
-    .ascii "["
-msg_rbrack:
-    .ascii "]"
-msg_commasp:
+
+# The runtime's fixed String pieces: static cells in the image's own
+# literal-cell shape — [header][byte count][bytes] on a 32-byte line, the
+# marker in the height (TOFIX T-14). A render builds no block for a
+# bracket, a comma or a boolean, and every claim taken on one is a no-op.
+    .balign 32
+emo_s_commasp:
+    .quad 0x7ffffff000000002
+    .quad 2
     .ascii ", "
-msg_abopen:
+    .balign 32
+emo_s_lbrack:
+    .quad 0x7ffffff000000002
+    .quad 1
+    .ascii "["
+    .balign 32
+emo_s_rbrack:
+    .quad 0x7ffffff000000002
+    .quad 1
+    .ascii "]"
+    .balign 32
+emo_s_lbrace:
+    .quad 0x7ffffff000000002
+    .quad 1
+    .ascii "{"
+    .balign 32
+emo_s_rbrace:
+    .quad 0x7ffffff000000002
+    .quad 1
+    .ascii "}"
+    .balign 32
+emo_s_colon_sp:
+    .quad 0x7ffffff000000002
+    .quad 2
+    .ascii ": "
+    .balign 32
+emo_s_true:
+    .quad 0x7ffffff000000002
+    .quad 4
+    .ascii "true"
+    .balign 32
+emo_s_false:
+    .quad 0x7ffffff000000002
+    .quad 5
+    .ascii "false"
+    .balign 32
+emo_s_atomic:
+    .quad 0x7ffffff000000002
+    .quad 8
+    .ascii "<atomic>"
+    .balign 32
+emo_s_bytes_open:
+    .quad 0x7ffffff000000002
+    .quad 6
+    .ascii "Bytes["
+    .balign 32
+emo_s_bytes_close:
+    .quad 0x7ffffff000000002
+    .quad 1
+    .ascii "]"
+    .balign 32
+emo_s_abopen:
+    .quad 0x7ffffff000000003
+    .quad 13
     .ascii "ArrayBuilder["
+    .balign 32
+emo_s_inf:
+    .quad 0x7ffffff000000002
+    .quad 3
+    .ascii "inf"
+    .balign 32
+emo_s_neg_inf:
+    .quad 0x7ffffff000000002
+    .quad 4
+    .ascii "-inf"
+    .balign 32
+emo_s_nan:
+    .quad 0x7ffffff000000002
+    .quad 3
+    .ascii "nan"
+    .balign 32
+emo_s_zero:
+    .quad 0x7ffffff000000002
+    .quad 3
+    .ascii "0.0"
+    .balign 32
+emo_s_neg_zero:
+    .quad 0x7ffffff000000002
+    .quad 4
+    .ascii "-0.0"
+    .balign 32
 msg_poke32_range:
     .ascii "`poke32` needs a value in 0-4294967295"
 msg_poke32_range_end:
@@ -14681,8 +15028,7 @@ emo_gc_heap_slide:
 .Lgsl_ans:
     bge s5, s2, .Lgsl_adone
     ld a0, 0(s4)            # the new handle
-    call emo_box_i64
-    call emo_retain         # the array holds the cell it stores (T18.1)
+    call emo_box_i64        # born claimed: the claim is the array's
     sd a0, 0(s3)
     addi s3, s3, 8
     addi s4, s4, 16
@@ -15036,8 +15382,7 @@ emo_gc_heap_blocks:
     slli t0, t0, 1
     or a0, t0, t1
     ori a0, a0, 1
-    call emo_box_i64
-    call emo_retain         # the array holds the cell it stores (T18.1)
+    call emo_box_i64        # born claimed: the claim is the array's
     sd a0, 0(s3)
     addi s3, s3, 8
     addi s0, s0, 32
@@ -16068,13 +16413,15 @@ emo_map_keys:
     beq t0, t2, .Lmk_key_tag
     mv a0, t6
     call emo_box_i64        # the raw Int64's key boxes here: the answer
-    mv t6, a0               #   array is a tagged one and the accessor
-    j .Lmk_put              #   reads its elements through the box
+    j .Lmk_store            #   array is a tagged one and the accessor
+                            #   reads its elements through the box — the
+                            #   box is born claimed, the claim the array's
 .Lmk_key_tag:
-.Lmk_put:
     mv a0, t6
-    call emo_retain           # the array holds the key's claim — the map
-    sd a0, 0(s4)              #   keeps its own
+    call emo_retain           # a tagged key: the array holds its claim —
+                              #   the map keeps its own
+.Lmk_store:
+    sd a0, 0(s4)
     addi s4, s4, 8
     addi s5, s5, 1
     j .Lmk_walk
@@ -16862,6 +17209,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
       buf = Buffer.create 32768;
       fresh = 0;
       strs = [];
+      str_cells = [];
       cells = [];
       arr_blobs = [];
       labels = 0;
@@ -17082,11 +17430,9 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
     gput env "    call %s\n" (func_label fname);
     (match conv.cresult with
     | R_int64 ->
-        gput env "    call emo_box_i64\n";
-        gput env "    call emo_retain\n"
-    | R_float64 ->
-        gput env "    call emo_box_f64\n";
-        gput env "    call emo_retain\n"
+        gput env "    call emo_box_i64\n"
+        (* born claimed: the claim rides home (TOFIX T-14) *)
+    | R_float64 -> gput env "    call emo_box_f64\n"
     | R_void -> gput env "    li a0, %d\n" bool_false
     | R_word -> ());
     gput env "    ld ra, 8(sp)\n    addi sp, sp, 16\n    ret\n"
@@ -17101,7 +17447,27 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
      gradual conformance — carries a per-slot adapter. *)
   let emit_conv_adapter ~label ~(src : conv) ~(dst : conv) ~(target : string) =
     let n = List.length src.cparams in
-    let frame = (16 + (8 * n) + 15) / 16 * 16 in
+    let src_kinds = List.map fst (bank_assign src.cparams) in
+    let dst_kinds = List.map fst (bank_assign dst.cparams) in
+    (* A raw numeric bank word the callee's dynamic convention takes
+       boxes here, and a dynamic callee never releases a word parameter:
+       the adapter keeps the box's birth claim and gives it back once the
+       callee has answered (TOFIX T-14). A callee answering one of those
+       very words keeps its count — the claim rides home to the caller
+       on the answer — and an unboxing conversion reads the block before
+       the walk can give it back. *)
+    let boxed =
+      List.filter
+        (fun i ->
+          match (List.nth src_kinds i, List.nth dst_kinds i) with
+          | (P_int64 | P_float64), P_word -> true
+          | _ -> false)
+        (List.init (List.length dst_kinds) (fun i -> i))
+    in
+    let has_boxed = boxed <> [] in
+    let answer_slot = 8 + (8 * n) in
+    let raw_slot = 16 + (8 * n) in
+    let frame = (16 + (8 * n) + (if has_boxed then 16 else 0) + 15) / 16 * 16 in
     gput env "    .globl %s\n%s:\n" label label;
     gput env "    addi sp, sp, -%d\n" frame;
     gput env "    sd ra, 0(sp)\n";
@@ -17113,7 +17479,6 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
         | P_float64 -> gput env "    fsd fa%d, %d(sp)\n" reg (8 + (8 * i))
         | _ -> gput env "    sd a%d, %d(sp)\n" reg (8 + (8 * i)))
       (bank_assign src.cparams);
-    let src_kinds = List.map fst (bank_assign src.cparams) in
     List.iteri
       (fun i (k, reg) ->
         let slot = 8 + (8 * i) in
@@ -17129,10 +17494,12 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
         | P_float64, P_word ->
             gput env "    fld fa0, %d(sp)\n" slot;
             gput env "    call emo_box_f64\n";
+            gput env "    sd a0, %d(sp)\n" slot;
             gput env "    mv a%d, a0\n" reg
         | P_int64, P_word ->
             gput env "    ld a0, %d(sp)\n" slot;
             gput env "    call emo_box_i64\n";
+            gput env "    sd a0, %d(sp)\n" slot;
             gput env "    mv a%d, a0\n" reg
         | P_word, P_word -> gput env "    ld a%d, %d(sp)\n" reg slot
         | P_word, P_float64 ->
@@ -17145,27 +17512,52 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
                parameter")
       (bank_assign dst.cparams);
     gput env "    call %s\n" target;
+    if has_boxed then gput env "    sd a0, %d(sp)\n" answer_slot;
     (match (dst.cresult, src.cresult) with
+    | R_word, R_int64 when has_boxed ->
+        gput env "    andi a0, a0, -32\n";
+        gput env "    ld a0, 8(a0)\n";
+        gput env "    sd a0, %d(sp)\n" raw_slot
+    | R_word, R_float64 when has_boxed ->
+        gput env "    andi t0, a0, -32\n";
+        gput env "    fld fa0, 8(t0)\n"
+    | _ -> ());
+    if has_boxed then begin
+      let keeps = dst.cresult = R_word && src.cresult = R_word in
+      List.iteri
+        (fun k i ->
+          gput env "    ld a0, %d(sp)\n" (8 + (8 * i));
+          if keeps then begin
+            (* the answer is this very box: its count stays *)
+            gput env "    ld t0, %d(sp)\n" answer_slot;
+            gput env "    beq a0, t0, .Lcva_%s_%d\n" label k
+          end;
+          gput env "    call emo_release\n";
+          if keeps then gput env ".Lcva_%s_%d:\n" label k)
+        boxed
+    end;
+    (match (dst.cresult, src.cresult) with
+    | R_word, R_int64 when has_boxed -> gput env "    ld a0, %d(sp)\n" raw_slot
+    | R_word, R_float64 when has_boxed -> ()
     | R_word, R_int64 ->
         gput env "    andi a0, a0, -32\n";
         gput env "    ld a0, 8(a0)\n"
     | R_word, R_float64 ->
         gput env "    andi t0, a0, -32\n";
         gput env "    fld fa0, 8(t0)\n"
+    | R_word, R_word ->
+        (* a float answer rode fa0 across the walk: it has no float
+            instruction *)
+        if has_boxed then gput env "    ld a0, %d(sp)\n" answer_slot
     | R_int64, R_word ->
-        gput env "    call emo_box_i64\n";
-        gput env "    call emo_retain\n"
-    | R_float64, R_word ->
-        gput env "    call emo_box_f64\n";
-        gput env "    call emo_retain\n"
+        if has_boxed then gput env "    ld a0, %d(sp)\n" answer_slot;
+        (* the box is born claimed: the claim rides home to the caller *)
+        gput env "    call emo_box_i64\n"
+    | R_float64, R_word -> gput env "    call emo_box_f64\n"
     | R_void, R_word -> gput env "    li a0, %d\n" bool_false
-    | R_int64, R_int64
-    | R_float64, R_float64
-    | R_word, R_word
-    | R_void, R_void
-    | _, R_void
-    | R_void, _ ->
-        ()
+    | R_int64, R_int64 ->
+        if has_boxed then gput env "    ld a0, %d(sp)\n" answer_slot
+    | R_float64, R_float64 | R_void, R_void | _, R_void | R_void, _ -> ()
     | R_int64, R_float64 | R_float64, R_int64 ->
         refuse "an interface conformance whose result kinds disagree");
     gput env "    ld ra, 0(sp)\n    addi sp, sp, %d\n    ret\n" frame
@@ -17430,6 +17822,31 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
           "    .balign 32\n%s:\n    .quad 0x7ffffff000000001\n    .quad %Ld\n"
           label bits)
       (List.rev env.cells)
+  end;
+  if env.str_cells <> [] then begin
+    gput env "\n# ---- String literal cells ----\n\n    .section .rodata\n";
+    List.iter
+      (fun (bytes, label) ->
+        let n = String.length bytes in
+        (* the String block's layout on a 32-byte line, the static marker
+           in the height: the claims pass it through, the way a numeric
+           literal cell's do *)
+        let words = ((n + 7) / 8) + 1 in
+        gput env "    .balign 32\n%s:\n    .quad 0x7ffffff0%08x\n    .quad %d\n"
+          label words n;
+        let rec chunk i =
+          if i < n then begin
+            let stop = min (i + 16) n in
+            let hexs =
+              List.init (stop - i) (fun k ->
+                  Printf.sprintf "0x%02x" (Char.code bytes.[i + k]))
+            in
+            gput env "    .byte %s\n" (String.concat ", " hexs);
+            chunk stop
+          end
+        in
+        chunk 0)
+      (List.rev env.str_cells)
   end;
   if env.arr_blobs <> [] then begin
     gput env

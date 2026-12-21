@@ -167,14 +167,15 @@ PYEOF
     btn false
   }
 
-  # The desktop era's start: the launcher's catalog names the five
-  # installed apps only once the filesystem's install is behind it, and
-  # the dock's present means the chrome composed. From the catalog's
-  # byte on, the log is the soak's: the heap-gone watcher and the
-  # ledger's parse both read from here.
+  # The desktop era's start: the launcher's catalog names the installed
+  # apps only once the filesystem's install is behind it, and the dock's
+  # present means the chrome composed. The count is the volume's own (the
+  # images the boot found beside start.sh), so the beat is the line's
+  # shape. From the catalog's byte on, the log is the soak's: the
+  # heap-gone watcher and the ledger's parse both read from here.
   local era_start n=0
   for n in $(seq 1 600); do
-    if grep -qF -- 'desktop apps 5' "$log" 2>/dev/null; then
+    if grep -qE -- 'desktop apps [0-9]+' "$log" 2>/dev/null; then
       break
     fi
     kill -0 "$qemu_pid" 2>/dev/null || {
@@ -183,12 +184,12 @@ PYEOF
     }
     sleep 0.5
   done
-  if ! grep -qF -- 'desktop apps 5' "$log" 2>/dev/null; then
+  if ! grep -qE -- 'desktop apps [0-9]+' "$log" 2>/dev/null; then
     echo "soak.sh: the desktop era never dressed (no catalog in five minutes)" >&2
     kill "$qemu_pid" 2>/dev/null || true
     exit 1
   fi
-  era_start=$(grep -aboF -- 'desktop apps 5' "$log" | head -1 | cut -d: -f1)
+  era_start=$(grep -aboE -- 'desktop apps [0-9]+' "$log" | head -1 | cut -d: -f1)
   await_after 'comp 0 1040'
   sleep 2
 

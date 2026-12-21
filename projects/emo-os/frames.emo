@@ -92,7 +92,11 @@ const comp_arena_run = 48
 // bring-up, CHECK.md 2026-11-10): a pass that builds a strike has
 // spent 793–862 KiB by its first present — the face's parse and the
 // rasterizer's work box every Int64 they push or index by, and a boxed
-// cell is a value kind, uncounted, never handed back to a bump arena.
+// cell was then a value kind no count gave back to a bump arena (the
+// kinds count since 2026-12-20, TOFIX T-14: a box or a built String is
+// born with a claim the frame's pool holds to the statement's
+// boundary; the run's size stands as it was measured, unmeasured
+// against the counting runtime).
 // Sixteen blocks (1 MiB) left a windowed app ~200 KiB after its
 // strike, and the terminal's first commands spent it (the user's
 // report, 2026-12-08: `user heap 18 gone: free 0K of 1024K` after an
@@ -101,8 +105,7 @@ const comp_arena_run = 48
 // (`take_run 127 no: 391 66`) before the kernel heap's lever, and
 // A14.3/A38.1's 437-block give-back is the room it lacked. Sixty-four
 // stays unmeasured. The lever is the region's run fragmentation and
-// the 127-block image run, not this constant; the value kind's leak
-// is the runtime's own.
+// the 127-block image run, not this constant.
 const arena_run = 4
 const user_arena_run = 32
 // The runtime's emo_arena_run_len, by address: the stub parks it here
@@ -364,9 +367,10 @@ def arena_for_display() Void {
 // the take hook to the boot-reserved seat's own: the seat answers the
 // comp's length from the range the boot claimed whole, the buddy's
 // freelist never sees the spawn, and the apps' image runs never lose
-// their run to it. The value-kind leak the churn spends the seat with
-// is the runtime's own, documented at the profile's constant above —
-// the bracket is the seat, not the cure.
+// their run to it. The value-kind leak the churn spent the seat with
+// was the runtime's own, documented at the profile's constant above —
+// paid there since 2026-12-20 (TOFIX T-14); the bracket stays the
+// seat's, the busiest process on a run of its own.
 def arena_for_comp() Void {
   poke64(peek64(arena_hook_cell), peek64(comp_take_stash))
   poke64(peek64(arena_len_cell), comp_arena_run)
