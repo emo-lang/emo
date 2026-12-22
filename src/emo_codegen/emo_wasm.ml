@@ -72,6 +72,7 @@ let t_rand_bytes = 54
 let t_time_i64 = 55
 let t_vbyte = 56
 let t_vpid = 57
+let t_vvoid = 58
 let t_int_str = 17
 let t_bool_str = 18
 let t_char_str = 19
@@ -81,8 +82,9 @@ let t_println_v = 22
 
 (* The struct type a built-in kind name answers on: `v.is(String)` and
    friends test the receiver's own value struct, so a value read out of
-   a gradual map or array can be asked what it is. A name with no
-   representation here keeps the unknown-type refusal. *)
+   a gradual map or array can be asked what it is. A builtin kind with no
+   struct here (Ref and the socket handles — no value of those kinds can
+   exist on wasm) is answered false by `emit_method` instead. *)
 let builtin_is_type (name : string) : int option =
   match name with
   | "Int64" -> Some t_vint
@@ -93,6 +95,7 @@ let builtin_is_type (name : string) : int option =
   | "Byte" -> Some t_vbyte
   | "Bytes" -> Some t_vbytes
   | "Tuple" -> Some t_vtuple
+  | "Void" -> Some t_vvoid
   | "Array" -> Some t_anyarray
   | "Box" -> Some t_vbox
   | "List" -> Some t_vlist
@@ -257,6 +260,11 @@ let runtime_types : W.typ list =
        engine's canonical maps would let `ref.test $vchar` answer a
        Pid (the char arm's char_str then rendered the pid number as a
        code point — the NUL-and-U+0001 prints the probe caught) *)
+    W.StructT [ (W.I32, false); (W.I64, false) ];
+    (* $vvoid — Void's own struct, distinct from $vtuple so `v.is(Void)`
+       and the `()` literal never read as one another. Two immutable
+       scalar fields (i32, i64) match no runtime type and no class or
+       closure shape (their fields are mutable anyref or ref-typed). *)
   ]
 
 let i_print = 0
@@ -3618,6 +3626,14 @@ and builtin_method_call env self_ name args =
           e env (W.Local_get scratch);
           e env (W.Ref_test tidx);
           e env (W.Struct_new t_vbool)
+      | None when Emo_support.builtin_value_kind tname ->
+          (* A builtin kind wasm holds no value of (`Ref` and the socket
+             handles): the kind can never match, so the test answers
+             false after running the receiver once. *)
+          expr env self_;
+          e env W.Drop;
+          e env (W.I32_const 0);
+          e env (W.Struct_new t_vbool)
       | None -> (
           let classes =
             match List.assoc_opt tname env.iface_classes with
@@ -3878,9 +3894,9 @@ and stmts env (xs : Emo_ir.stmt list) ~(tail : bool) : W.instr list =
   match xs with
   | [] ->
       (* A Void function or arrow block ends without `return` and yields
-         the Void value (an empty tuple struct); the checker rejects a
+         the Void value (a `$vvoid` struct); the checker rejects a
          fall-off in any other body. *)
-      if tail then [ W.Array_new_fixed (t_anyarray, 0); W.Struct_new t_vtuple ]
+      if tail then [ W.I32_const 0; W.I64_const 0L; W.Struct_new t_vvoid ]
       else []
   | [ s ] -> stmt env s ~tail
   | s :: rest ->
@@ -3906,7 +3922,7 @@ and stmts_value env (xs : Emo_ir.stmt list) ~(tail : bool) : W.instr list =
   match List.rev xs with
   | [] -> base
   | last :: _ when yields_value last -> base
-  | _ -> base @ [ W.Array_new_fixed (t_anyarray, 0); W.Struct_new t_vtuple ]
+  | _ -> base @ [ W.I32_const 0; W.I64_const 0L; W.Struct_new t_vvoid ]
 
 and expr_block env (x : Emo_ir.expr) : W.instr list =
   let before = env.rev in
@@ -4810,6 +4826,18 @@ let rt_to_str () : W.func_type =
       [ W.Local_get 0; W.Call (rt "tuple_str") ]
       [ array_branch ]
   in
+  let void_branch =
+    branch (test_of t_vvoid)
+      [
+        W.I32_const 118;
+        W.I32_const 111;
+        W.I32_const 105;
+        W.I32_const 100;
+        W.Array_new_fixed (t_bytes, 4);
+        W.Struct_new t_vstring;
+      ]
+      [ tuple_branch ]
+  in
   {
     W.ftype_idx = t_sig1;
     flocals = [];
@@ -4817,7 +4845,7 @@ let rt_to_str () : W.func_type =
       [
         branch (test_of t_venum)
           [ W.Local_get 0; W.Ref_cast t_venum; W.Struct_get (t_venum, 1) ]
-          [ tuple_branch ];
+          [ void_branch ];
       ];
   }
 
@@ -6137,6 +6165,7 @@ let rt_type_name (closure_types : (int * (int * int)) list) : W.func_type =
          (t_vmap, "Map");
          (t_anyarray, "Array");
          (t_vtuple, "Tuple");
+         (t_vvoid, "Void");
          (t_vbox, "Box");
          (t_vatomic, "Atomic");
          (t_venum, "an enum member");
@@ -7492,6 +7521,7 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
   let arms =
     [
       (both t_vint 0 1, i64_of 0 @ i64_of 1 @ [ W.I64_eq ]);
+      (both t_vvoid 0 1, [ W.I32_const 1 ]);
       (both t_vpid 0 1, prim t_vpid @ [ W.I32_eq ]);
       (both t_vbyte 0 1, i64_of_byte 0 @ i64_of_byte 1 @ [ W.I64_eq ]);
       (both t_vfloat 0 1, prim t_vfloat @ [ W.F64_eq ]);

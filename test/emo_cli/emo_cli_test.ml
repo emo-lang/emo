@@ -9570,6 +9570,188 @@ let beam_pid_tests =
           "<pid 1>\n<pid 1>\n<pid 1>\ntrue\n");
   ]
 
+(* TOFIX T-18: `v.is(K)` for a builtin kind K compiles on every target and
+   answers by the receiver's kind. A kind a target cannot hold at all
+   (List on riscv64, Ref on wasm/beam/ocaml/typescript, the socket handles
+   on wasm/beam/riscv64) answers false after running the receiver once,
+   instead of failing that target's build. *)
+let is_kind_matrix_source =
+  {|
+const m = { "k": 1, "s": "x", "b": true }
+const by = Byte.from_int64(5)
+const mp = { "a": 1 }
+const ab = ArrayBuilder.new()
+const m2 = { "by": by, "mp": mp, "ab": ab }
+def nothing() Void { }
+const counter = Box.new(0)
+def bump(b Box) Int64 {
+  b.replace(b.read() + 1)
+  return 5
+}
+println("k: ${m.get("k").is(Int64)} ${m.get("s").is(String)} ${m.get("b").is(Bool)} ${m2.get("by").is(Int64)} ${m2.get("by").is(Byte)} ${m2.get("ab").is(Bool)} ${m2.get("ab").is(ArrayBuilder)} ${m.get("k").is(List)} ${m.get("k").is(Ref)} ${m.get("k").is(TcpConn)} ${m.get("k").is(TcpListener)} ${m.get("k").is(UdpSocket)} ${m.get("k").is(Void)} ${m2.get("mp").is(Map)}")
+println("void call: ${nothing().is(Void)} ${nothing().is(Bool)}")
+const one = 1
+println("void on int: ${one.is(Void)}")
+println("side List: ${bump(counter).is(List)} ${counter.read()}")
+println("side Ref: ${bump(counter).is(Ref)} ${counter.read()}")
+println("side Tcp: ${bump(counter).is(TcpConn)} ${counter.read()}")
+|}
+
+let is_kind_matrix_out =
+  "k: true true true false true false true false false false false false false \
+   true\n\
+   void call: true false\n\
+   void on int: false\n\
+   side List: false 1\n\
+   side Ref: false 2\n\
+   side Tcp: false 3\n"
+
+let is_void_gradual_source =
+  {|
+def nothing() Void { }
+const m = { "v": nothing(), "n": 1, "b": false }
+const g = m.get("v")
+println("g.is(Void): ${g.is(Void)}")
+println("g.is(Bool): ${g.is(Bool)}")
+const u = ()
+println("unit.is(Void): ${u.is(Void)}")
+println("eq: ${g == nothing()}")
+|}
+
+let is_void_gradual_out =
+  "g.is(Void): true\ng.is(Bool): false\nunit.is(Void): false\neq: true\n"
+
+let is_ref_metal_source =
+  {|
+const r = ref_new(7)
+println("r.is(Ref): ${r.is(Ref)}")
+const m = { "r": r }
+const g = m.get("r")
+println("g.is(Ref): ${g.is(Ref)}")
+|}
+
+let is_ref_metal_out = "r.is(Ref): true\ng.is(Ref): true\n"
+
+let cross_target_is_kinds =
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 1024 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let run_built ~target name source check_golden =
+    let entry = scratch_entry name source in
+    let dir = Filename.dirname entry in
+    let out = Filename.concat dir "app" in
+    match target with
+    | "c" ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry out);
+        check_golden (run_cmd (Filename.quote out))
+    | "ocaml" ->
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"ocaml" entry out);
+        check_golden (run_cmd (Filename.quote out))
+    | "typescript" ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"typescript" entry out);
+        check_golden (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
+    | "wasm" ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"wasm" entry out);
+        check_golden
+          (run_cmd
+             (Printf.sprintf "node %s %s"
+                (Filename.quote (Lazy.force wasm_runner_path))
+                (Filename.quote (out ^ ".wasm"))))
+    | "beam" ->
+        skip_unless_beam ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"beam" entry out);
+        check_golden
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+    | "riscv64" ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let elf = out ^ ".elf" in
+        Alcotest.(check int)
+          "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_golden (riscv64_payload serial, err, status)
+    | _ -> invalid_arg target
+  in
+  let check_out what expected (out, err, status) =
+    check_run what (out, err, status) expected
+  in
+  let matrix_target target =
+    tc
+      (Printf.sprintf
+         "`is` on every builtin kind target answers the matrix on %s" target)
+      (fun () ->
+        run_built ~target ("is-matrix-" ^ target) is_kind_matrix_source
+          (check_out target is_kind_matrix_out))
+  in
+  [
+    tc "`is` on every builtin kind target answers the matrix on the interpreter"
+      (fun () ->
+        let entry = scratch_entry "is-matrix-interp" is_kind_matrix_source in
+        Alcotest.(check string)
+          "interpreter output" is_kind_matrix_out (interp_out entry));
+  ]
+  @ List.map matrix_target
+      [ "c"; "ocaml"; "typescript"; "wasm"; "beam"; "riscv64" ]
+  @ [
+      tc "`is(Void)` answers on a Map-held Void and never on `()`" (fun () ->
+          let entry = scratch_entry "is-void-gradual" is_void_gradual_source in
+          Alcotest.(check string)
+            "interpreter output" is_void_gradual_out (interp_out entry));
+    ]
+  @ List.map
+      (fun target ->
+        tc (Printf.sprintf "`is(Void)` on a Map-held Void on %s" target)
+          (fun () ->
+            run_built ~target
+              ("is-void-gradual-" ^ target)
+              is_void_gradual_source
+              (check_out target is_void_gradual_out)))
+      [ "ocaml"; "typescript"; "wasm"; "beam"; "riscv64" ]
+  @ [
+      tc "`is(Ref)` on a Ref answers true on the interpreter" (fun () ->
+          let entry = scratch_entry "is-ref-interp" is_ref_metal_source in
+          Alcotest.(check string)
+            "interpreter output" is_ref_metal_out (interp_out entry));
+    ]
+  @ List.map
+      (fun target ->
+        tc (Printf.sprintf "`is(Ref)` on a Ref answers true on %s" target)
+          (fun () ->
+            run_built ~target ("is-ref-" ^ target) is_ref_metal_source
+              (check_out target is_ref_metal_out)))
+      [ "c"; "riscv64" ]
+
 let () =
   let suite =
     [
@@ -9604,6 +9786,7 @@ let () =
       ("root_end", root_end_tests);
       ("wasm_block", wasm_block_tests);
       ("cross_target", cross_target_tests);
+      ("cross_target_is_kinds", cross_target_is_kinds);
       ("cross_target_refusal", cross_target_refusal_tests);
       ("cross_target_gradual", cross_target_gradual_tests);
       ("metal_memory", metal_memory_tests);

@@ -2094,6 +2094,9 @@ const E: any = {
         return new EFloat(dv.getFloat64(0, true));
       }
     }
+    // A Void value is null/undefined, so it met none of the receiver
+    // blocks above; `is` answers by kind on it like on any value.
+    if (name === "is") return isType(recv, args[0] as string);
     throw new Error(
       "NoMethodError: `" + toStr(recv) + "` has no method `" + name + "`"
     );

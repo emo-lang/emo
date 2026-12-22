@@ -330,6 +330,7 @@ let tag_instance = 14
 let tag_atomic = 16
 let bool_false = 1 (* immediate: kind 0 in bits 3:1, payload bit 4 = 0 *)
 let bool_true = 17 (* kind 0 in bits 3:1, payload bit 4 *)
+let void_imm = 9 (* immediate: kind 4 in bits 3:1 — Void *)
 
 (* The loop's hot seats (feat/modern-desktop): the callee-saved
    s6..s11, proven idle outside the scheduler's and the trap's own
@@ -3472,69 +3473,72 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
   (* `is` takes a type reference, not a value. *)
   match (name, args) with
   | "is", [ { Emo_ir.desc = Type_ref target; _ } ]
-    when List.mem target
-           [
-             "Bool";
-             "Char";
-             "Byte";
-             "Int64";
-             "Float64";
-             "String";
-             "Array";
-             "Box";
-             "Atomic";
-             "Pid";
-             "Bytes";
-             "ArrayBuilder";
-           ] ->
-      (* A built-in kind name answers against the tagged word itself: bit
-         0 says immediate (bits 3:1 the kind — 0 Bool, 1 Char, 3 Byte),
-         a clear bit 0 says heap pointer (bits 4:1 the kind — 0 Int64, 1
-         Float64, 2 String, 4 Array, 5 Box, 8 Atomic, 9 Pid, 10 Bytes,
-         11 ArrayBuilder). The kinds this image has no representation
-         for keep the compile-time refusal below. *)
+    when Emo_support.builtin_value_kind target -> (
       emit_expr env d self_;
-      let l_imm = fresh_label env "isimm" in
-      let l_yes = fresh_label env "isyes" in
-      let l_done = fresh_label env "isdone" in
-      let imm_kind = function
-        | "Bool" -> 0
-        | "Char" -> 1
-        | _ -> 3
-        (* Byte *)
-      in
-      let heap_kind = function
-        | "Int64" -> 0
-        | "Float64" -> 1
-        | "String" -> 2
-        | "Array" -> 4
-        | "Box" -> 5
-        | "Atomic" -> 8
-        | "Pid" -> 9
-        | "Bytes" -> 10
-        | _ -> 11 (* ArrayBuilder *)
-      in
-      put env "    andi t2, a0, 1\n";
-      put env "    bnez t2, %s\n" l_imm;
-      put env "    srli t3, a0, 1\n";
-      put env "    andi t3, t3, 15\n";
-      put env "    li t4, %d\n" (heap_kind target);
-      put env "    beq t3, t4, %s\n" l_yes;
-      put env "    li t3, 0\n";
-      put env "    j %s\n" l_done;
-      put env "%s:\n" l_imm;
-      put env "    srli t3, a0, 1\n";
-      put env "    andi t3, t3, 7\n";
-      put env "    li t4, %d\n" (imm_kind target);
-      put env "    beq t3, t4, %s\n" l_yes;
-      put env "    li t3, 0\n";
-      put env "    j %s\n" l_done;
-      put env "%s:\n" l_yes;
-      put env "    li t3, 1\n";
-      put env "%s:\n" l_done;
-      put env "    slli t0, t3, 4\n";
-      put env "    addi t0, t0, 1\n";
-      put env "    mv a0, t0\n"
+      match
+        match target with
+        | "Bool" -> Some (`Imm 0)
+        | "Char" -> Some (`Imm 1)
+        | "Byte" -> Some (`Imm 3)
+        | "Void" -> Some (`Imm 4)
+        | "Int64" -> Some (`Heap 0)
+        | "Float64" -> Some (`Heap 1)
+        | "String" -> Some (`Heap 2)
+        | "Array" -> Some (`Heap 4)
+        | "Box" -> Some (`Heap 5)
+        | "Atomic" -> Some (`Heap 8)
+        | "Pid" -> Some (`Heap 9)
+        | "Bytes" -> Some (`Heap 10)
+        | "ArrayBuilder" -> Some (`Heap 11)
+        | "Ref" -> Some (`Heap 12)
+        | "Map" -> Some (`Heap 13)
+        | _ -> None
+      with
+      | Some (`Imm kind) ->
+          (* An immediate kind tests only immediate words: bit 0 set, and
+             bits 3:1 the kind (0 Bool, 1 Char, 3 Byte, 4 Void). *)
+          let l_no = fresh_label env "isno" in
+          let l_done = fresh_label env "isdone" in
+          put env "    andi t2, a0, 1\n";
+          put env "    beqz t2, %s\n" l_no;
+          put env "    srli t3, a0, 1\n";
+          put env "    andi t3, t3, 7\n";
+          put env "    li t4, %d\n" kind;
+          put env "    bne t3, t4, %s\n" l_no;
+          put env "    li t3, 1\n";
+          put env "    j %s\n" l_done;
+          put env "%s:\n" l_no;
+          put env "    li t3, 0\n";
+          put env "%s:\n" l_done;
+          put env "    slli t0, t3, 4\n";
+          put env "    addi t0, t0, 1\n";
+          put env "    mv a0, t0\n"
+      | Some (`Heap kind) ->
+          (* A heap kind tests only heap pointers: bit 0 clear, and bits
+             4:1 the kind (0 Int64, 1 Float64, 2 String, 4 Array, 5 Box,
+             8 Atomic, 9 Pid, 10 Bytes, 11 ArrayBuilder, 12 Ref, 13 Map). *)
+          let l_no = fresh_label env "isno" in
+          let l_done = fresh_label env "isdone" in
+          put env "    andi t2, a0, 1\n";
+          put env "    bnez t2, %s\n" l_no;
+          put env "    srli t3, a0, 1\n";
+          put env "    andi t3, t3, 15\n";
+          put env "    li t4, %d\n" kind;
+          put env "    bne t3, t4, %s\n" l_no;
+          put env "    li t3, 1\n";
+          put env "    j %s\n" l_done;
+          put env "%s:\n" l_no;
+          put env "    li t3, 0\n";
+          put env "%s:\n" l_done;
+          put env "    slli t0, t3, 4\n";
+          put env "    addi t0, t0, 1\n";
+          put env "    mv a0, t0\n"
+      | None ->
+          (* List and the socket handles have no cell or immediate in
+             this model and no way to enter the image: no value here can
+             have the kind, so the test answers false once the receiver
+             has run. *)
+          put env "    li a0, %d\n" bool_false)
   | "is", [ { Emo_ir.desc = Type_ref target; _ } ] -> (
       emit_expr env d self_;
       put env "    andi a0, a0, -32\n";
@@ -4847,7 +4851,7 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
         if
           (f.fconv.cresult = R_word || f.fconv.cresult = R_void)
           && e.Emo_ir.ety = Emo_check.Void
-        then put env "    li a0, %d\n" bool_false;
+        then put env "    li a0, %d\n" void_imm;
         if (not env.native) && not (List.mem f.fname !const_thunks) then
           emit_unbox_result env f.fconv.cresult;
         if env.owned <> [] then begin
@@ -5610,14 +5614,15 @@ let emit_function env ~(label : string) ~(fname : string)
      premature free (an erased-T receiver's Void method). This rides
      every convention — a typed-conv Void body (R_void) reaches here
      with its merge's leftover in a0 just the same, and its gradual
-     callers pool whatever lands. Answer the false immediate — the
-     defval contract's own word, one a dynamic caller may pool and
-     release without harm. *)
+     callers pool whatever lands. Answer the Void immediate — its own
+     kind, so a gradual holder tells Void from Bool false — one a
+     dynamic caller may pool and release without harm (an immediate,
+     no-op). *)
   (match List.rev body with
   | Emo_ir.Effect e :: _ when e.Emo_ir.ety <> Emo_check.Void -> ()
   | _ ->
       if conv.cresult = R_word || conv.cresult = R_void then
-        put env "    li a0, %d\n" bool_false);
+        put env "    li a0, %d\n" void_imm);
   (* a dynamic body returning a raw Int64/Float64 unboxes before the
      unwind and drain release the local cells it may have read from *)
   if not native then emit_unbox_result env conv.cresult;
@@ -10681,7 +10686,13 @@ emo_type_name:
     beq t0, t1, .Ltn_enum
     li t1, 3
     beq t0, t1, .Ltn_byte
+    li t1, 4
+    beq t0, t1, .Ltn_void
     j .Ltn_value
+.Ltn_void:
+    la a0, msg_kind_void
+    la a1, msg_kind_void_end
+    ret
 .Ltn_bool:
     la a0, msg_kind_bool
     la a1, msg_kind_bool_end
@@ -11296,9 +11307,15 @@ emo_to_string:
     beq t1, t2, .Lts_char
     li t2, 3
     beq t1, t2, .Lts_byte
+    li t2, 4
+    beq t1, t2, .Lts_void
     la a0, msg_kind
     la a1, msg_kind_end
     call emo_fail
+.Lts_void:
+    la a0, emo_s_void
+    ori a0, a0, 4
+    j .Lts_done
 .Lts_byte:
     srli a0, a0, 4
     andi a0, a0, 255
@@ -11915,6 +11932,9 @@ msg_op_and_end:
 msg_kind_bool:
     .ascii "Bool"
 msg_kind_bool_end:
+msg_kind_void:
+    .ascii "Void"
+msg_kind_void_end:
 msg_kind_char:
     .ascii "Char"
 msg_kind_char_end:
@@ -12038,6 +12058,11 @@ emo_s_false:
     .quad 0x7ffffff000000002
     .quad 5
     .ascii "false"
+    .balign 32
+emo_s_void:
+    .quad 0x7ffffff000000002
+    .quad 4
+    .ascii "void"
     .balign 32
 emo_s_atomic:
     .quad 0x7ffffff000000002
@@ -17433,7 +17458,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
         gput env "    call emo_box_i64\n"
         (* born claimed: the claim rides home (TOFIX T-14) *)
     | R_float64 -> gput env "    call emo_box_f64\n"
-    | R_void -> gput env "    li a0, %d\n" bool_false
+    | R_void -> gput env "    li a0, %d\n" void_imm
     | R_word -> ());
     gput env "    ld ra, 8(sp)\n    addi sp, sp, 16\n    ret\n"
   in
@@ -17554,7 +17579,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
         (* the box is born claimed: the claim rides home to the caller *)
         gput env "    call emo_box_i64\n"
     | R_float64, R_word -> gput env "    call emo_box_f64\n"
-    | R_void, R_word -> gput env "    li a0, %d\n" bool_false
+    | R_void, R_word -> gput env "    li a0, %d\n" void_imm
     | R_int64, R_int64 ->
         if has_boxed then gput env "    ld a0, %d(sp)\n" answer_slot
     | R_float64, R_float64 | R_void, R_void | _, R_void | R_void, _ -> ()
