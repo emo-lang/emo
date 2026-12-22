@@ -157,8 +157,8 @@ type ctx = {
   import_shorts : (string * Emo_support.Span.t) list ref;
       (* the short names those imports bind, with the import's span —
          `import "json"` binds `json` — set when the item walk opens; a
-         local binding under one of them wins every use the local frame
-         sees, so the binding warns (W4002) *)
+         local binding, parameter, or group member under one of them wins
+         every use its scope sees, so the binding warns (W4002) *)
   package_aliases : string list ref;
       (* the short names a module-level binding has aliased so far in the
          walk (`const os_pkg = os`, the shadow warning's own remedy): a
@@ -3446,21 +3446,22 @@ let import_short (name : string) : string =
   | Some i -> String.sub name (i + 1) (String.length name - i - 1)
   | None -> name
 
-(* W4002: a local binding under the short name one of the module's
-   imports binds. The local wins every use it is visible to — the module
-   path test consults the locals first, and the runtime looks the head up
-   in the frame first — so after `const file = "greet.txt"`, every
-   `file.write` reads the string and the package stands unreachable under
-   its own spelling. The warning refuses nothing: it names the import,
-   pairing the two spans. The hint spells both fixes in the binding's
-   own name — the rename, and the package alias that keeps the package
-   callable — with the alias derived mechanically as `<short>_pkg`, so
-   the example always wears the import's own name and never a word the
-   checker guessed. The alias is the exemption too: once a module-level
-   binding has handed the package another name, a later binding under
-   the short name reads as deliberate and stays silent. The `emo` name
-   is left to E4025: an import under it is refused, so no package stands
-   to be shadowed. *)
+(* W4002: a local binding, parameter, module def/foreign, or `emo` group
+   member under the short name one of the module's imports binds. The name
+   wins every use it is visible to — the module path test consults the
+   locals first, and the runtime looks the head up in the frame first — so
+   after `const file = "greet.txt"`, every `file.write` reads the string
+   and the package stands unreachable under its own spelling; a parameter
+   named `file` does the same inside its body. The warning refuses nothing:
+   it names the import, pairing the two spans. The hint spells both fixes
+   in the binding's own name — the rename, and the package alias that keeps
+   the package callable — with the alias derived mechanically as
+   `<short>_pkg`, so the example always wears the import's own name and
+   never a word the checker guessed. The alias is the exemption too: once
+   a module-level binding has handed the package another name, a later
+   binding under the short name reads as deliberate and stays silent. The
+   `emo` name is left to E4025: an import under it is refused, so no
+   package stands to be shadowed. *)
 let warn_import_shadow ctx (name, span) =
   match List.assoc_opt name !(ctx.import_shorts) with
   | Some ispan
@@ -3836,6 +3837,9 @@ and check_expr_desc ctx env span (desc : Ast.expr_desc) : t =
                (type_text ctx.current other)));
       MapType (kt, vt)
   | Ast.Arrow_block (params, body) ->
+      List.iter
+        (fun p -> warn_import_shadow ctx (p.Ast.param_name, p.Ast.param_span))
+        params;
       let param_types =
         List.map
           (fun p ->
@@ -6591,6 +6595,9 @@ let check_fun_def ctx env ?self ?(prebound = []) (d : Ast.fun_def) : unit =
           })
       frame d.Ast.def_params
   in
+  List.iter
+    (fun p -> warn_import_shadow ctx (p.Ast.param_name, p.Ast.param_span))
+    d.Ast.def_params;
   let bare = ref [] in
   let saved_bare = ctx.bare_returns in
   ctx.bare_returns <- bare;
@@ -6904,7 +6911,16 @@ let check_items ctx (items : Ast.item list) : unit =
          | Ast.Item_emo_group g ->
              (* register the members, then check the bodies with the
                 members visible bare inside the group (Java's statics
-                read bare); the members do not leak to the outer scope *)
+                read bare); the returned env and the module's runtime
+                frame carry the members too, so a member name shadows
+                a package bound under the same short name *)
+             List.iter
+               (fun d ->
+                 warn_import_shadow ctx (d.Ast.def_name, d.Ast.def_span))
+               g.Ast.group_defs;
+             List.iter
+               (fun (csp, cname, _, _) -> warn_import_shadow ctx (cname, csp))
+               g.Ast.group_consts;
              let defs =
                List.map
                  (fun d ->

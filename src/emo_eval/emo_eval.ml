@@ -4467,7 +4467,13 @@ and apply_builtin span name args =
         error span "E3001"
           "`Syntax.with_methods` expects (class tree, methods Array)"
     | "syntax_new_param", [ String name; SyntaxTree (Sx_type t) ] ->
-        SyntaxTree (Sx_param { Ast.param_name = name; param_type = t })
+        SyntaxTree
+          (Sx_param
+             {
+               Ast.param_name = name;
+               param_type = t;
+               param_span = gen_span span;
+             })
     | "syntax_new_param", [ _; _ ] ->
         error span "E3001" "`Syntax.new_param` expects (name String, type tree)"
     | "syntax_named_type", [ String s ] ->

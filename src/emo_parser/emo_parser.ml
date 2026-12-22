@@ -2414,19 +2414,19 @@ and parse_params st =
     else
       let params = ref [] in
       let rec loop () =
-        let name =
+        let name, param_span =
           match kind st with
           | Tok.Lower_ident n ->
               let tok = advance st in
               check_snake st tok "parameter" ~allow_question:false;
-              n
+              (n, tok.Tok.span)
           | t ->
               error "E2006" (span st)
                 (Printf.sprintf "expected a parameter name, found %s"
                    (describe_kind t))
         in
         let param_type = parse_type_decl st in
-        params := { Ast.param_name = name; param_type } :: !params;
+        params := { Ast.param_name = name; param_type; param_span } :: !params;
         if at_op st Tok.Comma then (
           advance st |> ignore;
           if at_op st Tok.RParen then

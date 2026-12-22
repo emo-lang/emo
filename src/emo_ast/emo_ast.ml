@@ -40,7 +40,13 @@ and quote = {
 
 and string_part = Literal_text of string | Part_expr of expr
 and arg = { arg_name : string option; arg_value : expr }
-and param = { param_name : string; param_type : type_decl }
+
+and param = {
+  param_name : string;
+  param_type : type_decl;
+  param_span : Emo_support.Span.t;
+}
+
 and type_decl = { type_span : Emo_support.Span.t; type_desc : type_decl_desc }
 
 and type_decl_desc =

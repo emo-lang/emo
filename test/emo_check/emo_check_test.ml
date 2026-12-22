@@ -4005,6 +4005,160 @@ println(os())|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
         Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "a def parameter under an import's short name warns" (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+
+def save(file Bytes) Int64 {
+  return file.length()
+}
+|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        let d = List.hd diagnostics in
+        Alcotest.(check string)
+          "code" "W4002"
+          (match d.Diagnostic.code with Some c -> c | None -> "?");
+        Alcotest.(check string)
+          "severity" "warning"
+          (Severity.to_string d.Diagnostic.severity);
+        Alcotest.(check string) "span" "test.emo:3:10" (span_of diagnostics);
+        Alcotest.(check int)
+          "span length" (String.length "file")
+          (d.Diagnostic.span.stop - d.Diagnostic.span.start));
+    tc "a method parameter under an import's short name warns" (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+
+class Saver {
+  def save(file Bytes) Int64 {
+    return file.length()
+  }
+}
+|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "an init parameter under an import's short name warns" (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+
+class Saver {
+  def init(file Bytes) {
+    println(file.length())
+  }
+}
+|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "an arrow-block parameter under an import's short name warns" (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+
+const f = -> (file Bytes) { return file.length() }
+println(f("hi".to_bytes()))
+|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "an `emo` group member def under an import's short name warns" (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+
+emo Helper {
+  def file() String {
+    return "shadowed"
+  }
+}
+
+println(Helper.file())
+|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "an `emo` group member const under an import's short name warns"
+      (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+
+emo Helper {
+  const file = "shadowed"
+}
+
+println(Helper.file)
+|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "an `emo` group member def's parameter warns" (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+
+emo Helper {
+  def read(file Bytes) Int64 {
+    return file.length()
+  }
+}
+
+println(Helper.read("hi".to_bytes()))
+|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "two parameters under two imports' short names warn twice" (fun () ->
+        let diagnostics =
+          check
+            {|import "file"
+import "os"
+
+def save(file Bytes, os String) Int64 {
+  return file.length() + os.length()
+}
+|}
+        in
+        Alcotest.(check int) "count" 2 (List.length diagnostics);
+        Alcotest.(check bool) "W4002" true (has_code diagnostics "W4002"));
+    tc "a parameter under another name stays clean" (fun () ->
+        Alcotest.(check int)
+          "count" 0
+          (List.length
+             (check
+                {|import "file"
+
+def save(data Bytes) Int64 {
+  return data.length()
+}
+|})));
+    tc "a parameter after the package alias stays quiet" (fun () ->
+        Alcotest.(check int)
+          "count" 0
+          (List.length
+             (check
+                {|import "os"
+
+const os_pkg = os
+
+def f(os String) String {
+  return os
+}
+|})));
+    tc "a foreign def's parameter binds no body and stays quiet" (fun () ->
+        Alcotest.(check int)
+          "count" 0
+          (List.length
+             (check
+                {|import "file"
+
+foreign def open_fd(file String) Int64 = "open_fd"
+|})));
   ]
 
 (* Bindings take a full pattern; the checker runs it through the same
