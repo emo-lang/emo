@@ -79,11 +79,26 @@ const output_cap = 1_048_576
 const tick_margin = 2.0
 
 // The tick program: a bare spinner, in its own dot-directory beside the
-// run directories. The tick interpreter resolves the server project's
-// dependencies (its entry sits inside the project tree), so it gets a
-// package cache of its own — see the EMO_CACHE_DIR split in run_code —
-// and never touches the user's shared cache.
+// run directories. The dot-directory carries its own manifest and the
+// watchdog enters it before the exec: a `.tick` directory is hidden, so
+// no ancestor package's module walk registers tick.emo, and a runs_dir
+// outside the server's package would fail E5011 (or E5010 with no
+// manifest) if the tick ran from the server's working directory. With
+// its own package root the tick resolves with no dependencies, whatever
+// PG_RUNS_DIR names, and never touches the user's shared cache (it
+// still gets EMO_CACHE_DIR for symmetry with the run child's split).
 const tick_source = "while true {}\n"
+const tick_manifest = "package {\n  name = \"playground_tick\"\n  version = \"0.1.0\"\n  targets = [\"ocaml\"]\n}\n"
+
+// The absolute runs directory: a leading slash already names one, and
+// anything else is relative to the server's working directory — both
+// spellings work for the child and for the scrub's prefix.
+def runs_root(runs_dir String) String {
+  if runs_dir.length() > 0 && runs_dir.substring(0, 1) == "/" {
+    return runs_dir
+  }
+  return os.getcwd() + "/" + runs_dir
+}
 
 // The user's temporary directory: macOS and the Linux desktops name it
 // TMPDIR; /tmp is the honest fallback.
@@ -101,9 +116,17 @@ def tick_base() String {
 // on every submission that forks, and a server that cannot say so has
 // no business serving.
 def prepare_tick(runs_dir String) Void {
-  const _ = os.mkdir(os.getcwd() + "/" + runs_dir)
-  const dir = os.getcwd() + "/" + runs_dir + "/.tick"
+  const runs_path = runs_root(runs_dir)
+  const dir = runs_path + "/.tick"
+  const _ = os.mkdir(runs_path)
   const _ = os.mkdir(dir)
+  case file.write(dir + "/package.emo", tick_manifest) {
+    (R.error, why) then {
+      raise Exception.new(
+        message: "playground: the tick manifest could not be written: ${why}")
+    }
+    (R.ok, _) then {}
+  }
   case file.write(dir + "/tick.emo", tick_source) {
     (R.error, why) then {
       raise Exception.new(
@@ -265,8 +288,10 @@ def run_code(emo_bin String, curfew_seconds Float64, runs_dir String, code Strin
   // The absolute spelling: the child's chdir needs no assumption about
   // the server's working directory, and the scrub's prefix must match
   // the diagnostics' own absolute form.
-  const dir = os.getcwd() + "/" + runs_dir + "/" + name
-  const tick_path = os.getcwd() + "/" + runs_dir + "/.tick/tick.emo"
+  const runs_path = runs_root(runs_dir)
+  const dir = runs_path + "/" + name
+  const tick_dir = runs_path + "/.tick"
+  const tick_path = tick_dir + "/tick.emo"
   // The tick program must be there before any child execs it: a
   // missing tick file makes the watchdog die at once, and the kill
   // that fires for it would steal the answer of a run that never
@@ -353,9 +378,9 @@ def run_code(emo_bin String, curfew_seconds Float64, runs_dir String, code Strin
         // compile verdicts for programs that compile. The run child
         // resolves the submission's manifest into the run directory's
         // own cache (swept with the run); the watchdog resolves the
-        // server project's manifest into a temporary cache it shares
-        // with the other watchdogs — same content every time, and out
-        // of the run directory the sweep is about to delete.
+        // tick package's own manifest into a temporary cache it shares
+        // with the other watchdogs — out of the run directory the sweep
+        // is about to delete.
         case os.setenv("EMO_CACHE_DIR", tick_base() + "/emo-playground-tick-cache") {
           (R.error, why) then {
             os.write(2, "playground: the watchdog's cache could not be set: ${why}\n")
@@ -399,7 +424,14 @@ def run_code(emo_bin String, curfew_seconds Float64, runs_dir String, code Strin
               }
             }
             os.dup2(0, 1)
-            const tick_argv = [emo_bin, "run", tick_path, "--curfew", (curfew_seconds + tick_margin).to_string()]
+            case os.chdir(tick_dir) {
+              (R.error, why) then {
+                os.write(2, "playground: the watchdog's directory could not be entered: ${why}\n")
+                os._exit(127)
+              }
+              (R.ok, _) then {}
+            }
+            const tick_argv = [emo_bin, "run", "tick.emo", "--curfew", (curfew_seconds + tick_margin).to_string()]
             os.execvp(emo_bin, tick_argv)
             os._exit(127)
           }

@@ -97,6 +97,24 @@ def test_a_wedged_run_is_stopped_by_the_watchdog() {
   expect_true(contains(result.stderr, "stopped by signal 9"))
 }
 
+// A runs_dir outside the server's package: the tick directory is its
+// own tiny package root, so the watchdog runs its tick wherever
+// PG_RUNS_DIR points, and the forked group still ends at the curfew
+// plus the margin. The last check finds only `.tick` left — the run
+// directory itself was swept.
+def test_a_runs_dir_outside_the_package_keeps_the_watchdog() {
+  const outside = runner.tick_base() + "/emo-pg-runs-" + os.getpid().to_string()
+  runner.prepare_tick(outside)
+  const program = "import \"os\"\nconst (R.ok, (r1, w1)) = os.pipe()\nconst (R.ok, (r2, w2)) = os.pipe()\nconst (R.ok, g1) = os.fork()\nif g1 == 0 {\n  r1.close()\n  r2.read(1)\n  os._exit(0)\n}\nconst (R.ok, g2) = os.fork()\nif g2 == 0 {\n  r2.close()\n  r1.read(1)\n  os._exit(0)\n}\nr1.close()\nr2.close()\nw1.close()\nw2.close()\nprintln(\"parent done\")"
+  const result = runner.run_code(emo_bin, 1.0, outside, program)
+  expect_equal("ok", result.status)
+  expect_equal("parent done\n", result.stdout)
+  expect_equal("", result.stderr)
+  const (R.ok, left) = os.list_dir(outside)
+  expect_equal(1, left.length())
+  runner.sweep_dir(outside)
+}
+
 // A broken emo binary: both children's execs fail, no kill ever fires,
 // and the verdict is the runner's own — internal, exit 127.
 def test_a_broken_emo_bin_answers_internal() {

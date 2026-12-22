@@ -26,13 +26,18 @@ One submission is one fresh directory and one child process:
    server was configured with. The child moves itself into its own
    process group first, and forks a watchdog before the exec: a second
    interpreter running the tick program (a bare spinner the server
-   wrote beside the run directories once at startup) under its own
-   curfew, the run's plus a margin. Each child resolves into its own
-   package cache — the run child's lives in the run directory, the
-   watchdog's in the temporary directory shared with the other
-   watchdogs — so neither ever materializes into the user's shared
-   cache, where two concurrent materializers of the same package can
-   race into compile verdicts for programs that compile.
+   wrote once at startup into `.tick/` beside the run directories)
+   under its own curfew, the run's plus a margin. `.tick/` carries its
+   own minimal `package.emo` and the watchdog enters it before the exec,
+   so the tick is always run as a module of its own package root —
+   never from the server's working directory, where an outside or
+   hidden `.tick` entry would be refused with `E5011` (or `E5010`) and
+   disarm the watchdog. Each child resolves into its own package cache
+   — the run child's lives in the run directory, the watchdog's in the
+   temporary directory shared with the other watchdogs — so neither
+   ever materializes into the user's shared cache, where two
+   concurrent materializers of the same package can race into compile
+   verdicts for programs that compile.
 4. The parent closes its pipe write end, then one collector
    process drains stdout to EOF while the answering connection stays
    parked in `receive`. Streams past the 1 MiB output budget keep
@@ -101,7 +106,7 @@ naming the variable.
 | `PG_EMO` | the `emo` binary the runner execs | `emo` on PATH |
 | `PG_CURFEW` | the run curfew, whole seconds, 1..120 | `5` |
 | `PG_WEB_DIR` | the static assets' directory | `web` |
-| `PG_RUNS_DIR` | where run directories are created | `runs` |
+| `PG_RUNS_DIR` | where run directories are created — absolute, or relative to the server's working directory; need not sit inside the project | `runs` |
 
 ## Running it
 
@@ -126,10 +131,11 @@ $ curl -s -X POST -d '{"code":"println(\"hello\")"}' http://127.0.0.1:8080/api/r
 $ emo test
 ```
 
-24 tests: the engine driven directly — a known program's bytes, a
+25 tests: the engine driven directly — a known program's bytes, a
 compile error that names `main.emo`, the curfew, the output budget's
 truncation, the swept directory, the fork escape's answer arriving at
-the curfew plus the margin, the wedged run stopped by the watchdog —
+the curfew plus the margin (with the default `runs` and with a runs
+directory outside the package), the wedged run stopped by the watchdog —
 and the routes driven the way the web-server guide's own tests drive
 them, with one test over the wire on a port the kernel picks.
 
