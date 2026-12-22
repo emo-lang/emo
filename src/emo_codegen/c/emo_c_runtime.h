@@ -66,7 +66,10 @@ enum emo_kind {
   EMO_PID,
   EMO_MAP,
   EMO_BUILDER,
-  EMO_REF
+  EMO_REF,
+  EMO_TCP_CONN,
+  EMO_TCP_LISTENER,
+  EMO_UDP_SOCKET
 };
 
 /* A class's compile-time vtable: every generated program defines one
@@ -412,6 +415,7 @@ emo_value emo_cell_from_i64(int64_t v);
 emo_value emo_cell_from_f64(double v);
 emo_value emo_cell_from_char(int32_t v);
 emo_value emo_cell_from_pid(int64_t v);
+emo_value emo_cell_from_handle(int64_t fd, uintptr_t kind);
 emo_value emo_cell_from_cstr(const char *cs);
 emo_value emo_cell_substring(emo_value s, int64_t start, int64_t len);
 emo_value emo_cell_lower(emo_value s);
@@ -497,6 +501,16 @@ void emo_mailbox_take_current(void *m);
 emo_value emo_box_pid(int64_t pid);
 int64_t emo_unbox_pid(emo_value v);
 
+/* Socket handles in the dynamic world: each socket kind boxes its fd
+   payload under its own cell kind, so a handle that crossed a gradual
+   position still answers its own `is` kind and never `is(Int64)`. */
+emo_value emo_box_tcp_conn(int64_t fd);
+emo_value emo_box_tcp_listener(int64_t fd);
+emo_value emo_box_udp_socket(int64_t fd);
+int64_t emo_unbox_tcp_conn(emo_value v);
+int64_t emo_unbox_tcp_listener(emo_value v);
+int64_t emo_unbox_udp_socket(emo_value v);
+
 /* ---- Hosted IO (T23.10) ---- */
 
 /* Files: the whole file in one call; failures print the interpreter's
@@ -504,9 +518,10 @@ int64_t emo_unbox_pid(emo_value v);
 emo_value emo_file_read(emo_str path);
 emo_value emo_file_write(emo_str path, emo_str contents);
 
-/* TCP: handles are file descriptors. Blocking reads park the fiber on
+/* TCP: a native position holds the fd; a dynamic position boxes it in
+   the handle's own kind cell. Blocking reads park the fiber on
    readability — the scheduler polls the parked descriptors. The
-   data-driven failures are values: (R.ok, fd) or (R.error, reason),
+   data-driven failures are values: (R.ok, handle) or (R.error, reason),
    the same tuple shape as the os calls. */
 emo_value emo_net_listen(emo_str host, int64_t port);
 int64_t emo_net_port(int64_t listener);
@@ -516,11 +531,11 @@ emo_value emo_net_read_line(int64_t fd);
 emo_value emo_net_read_exactly(int64_t fd, int64_t n);
 emo_value emo_net_read_all(int64_t fd);
 emo_value emo_net_write(int64_t fd, emo_str data);
-emo_value emo_net_close(int64_t fd); /* (R.ok, fd) */
+emo_value emo_net_close(int64_t fd, uintptr_t kind); /* (R.ok, handle) */
 int64_t emo_net_set_timeout(int64_t fd, double seconds); /* returns fd */
 
 /* Unix-domain sockets (the wayland package's road): the same
-   boxed-fd shape, the same cooperative parking, one address family
+   handle-cell shape, the same cooperative parking, one address family
    different. */
 emo_value emo_net_listen_unix(emo_str path);
 emo_value emo_net_connect_unix(emo_str path, double timeout);

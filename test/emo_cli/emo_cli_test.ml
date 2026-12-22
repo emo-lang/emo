@@ -2644,6 +2644,35 @@ println("not reached")
    socket buffers must not fail with EAGAIN while the server fiber
    drains it. The server answers only after it has the whole payload, so
    the printed length proves every byte crossed. *)
+let socket_kind_pin ~name ?(cclibs = []) source expected =
+  if not (Lazy.force cc_available) then Alcotest.skip ();
+  let entry = scratch_entry name source in
+  let dir = Filename.dirname entry in
+  let interp_out =
+    let out = Buffer.create 512 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  Alcotest.(check string) "interpreter golden" expected interp_out;
+  let bin = Filename.concat dir "main-c-bin" in
+  Alcotest.(check int)
+    "build exit" 0
+    (build_entry ~target:"c" ~cclibs entry bin);
+  check_run "c run" (run_cmd (Filename.quote bin)) expected
+
+(* TOFIX T-17: on `c` a socket handle boxed into a dynamic position used
+   to ride an EMO_INT64 cell, so reading it back out of a Map answered
+   `is(Int64)` true and `is(TcpConn)` false. The boxes wear their own
+   socket kinds now, the runtime's net tuples box their ok handle the
+   same way, and the dynamic builtin methods unbox them by socket kind. *)
 let c_net_tests =
   [
     tc "a large write parks on would-block and completes" (fun () ->
@@ -2734,6 +2763,166 @@ case emo.net_connect("127.0.0.1", listener.port(), 5.0) {
         Alcotest.(check bool)
           "timed out writing" true
           (contains out "timed out writing to"));
+    tc "a TCP socket handle keeps its kind across gradual positions" (fun () ->
+        socket_kind_pin ~name:"c-socket-kind-tcp"
+          {|
+const (R.ok, listener) = emo.net_listen("127.0.0.1", 0)
+const lmap = { "l": listener, "n": 1 }
+const lv = lmap.get("l")
+println("listener kinds: ${lv.is(TcpListener)} ${lv.is(Int64)} ${lv.is(TcpConn)}")
+println("static listener kinds: ${listener.is(TcpListener)} ${listener.is(Int64)}")
+if lv.is(TcpListener) {
+  println("narrowed listener port matches: ${lv.port() == listener.port()}")
+}
+println("listener render: ${lv.to_string() == listener.to_string()} ${lv.to_string().starts_with("<listener ")}")
+println("listener eq: ${lv == listener} ${lv != listener} ${lv == lmap.get("n")}")
+case emo.net_connect("127.0.0.1", listener.port(), 5.0) {
+  (R.error, e) then { println("connect failed: ${e}") }
+  (R.ok, client) then {
+    case listener.accept() {
+      (R.error, ae) then { println("accept failed: ${ae}") }
+      (R.ok, accepted) then {
+        const cmap = { "c": client, "n": 1 }
+        const cv = cmap.get("c")
+        println("conn kinds: ${cv.is(TcpConn)} ${cv.is(Int64)} ${cv.is(TcpListener)}")
+        println("conn eq: ${cv == client} ${cv != client}")
+        const stm = { "s": client.set_timeout(1.5), "n": 1 }
+        println("conn set_timeout in map: ${stm.get("s").is(TcpConn)} ${stm.get("s").is(Int64)}")
+        const lsm = { "s": listener.set_timeout(1.5), "n": 1 }
+        println("listener set_timeout in map: ${lsm.get("s").is(TcpListener)} ${lsm.get("s").is(Int64)}")
+        case cv.write("ping\n") {
+          (R.ok, wc) then { println("dyn write ok kinds: ${wc.is(TcpConn)} ${wc.is(Int64)}") }
+          (R.error, we) then { println("write failed: ${we}") }
+        }
+        case accepted.read_line() {
+          (R.ok, line) then { println("server read: ${line}") }
+          (R.error, re) then { println("server read failed: ${re}") }
+        }
+        case cv.close() {
+          (R.ok, cc) then { println("conn close ok kinds: ${cc.is(TcpConn)} ${cc.is(Int64)}") }
+          (R.error, ce) then { println("conn close failed: ${ce}") }
+        }
+        accepted.close()
+      }
+    }
+  }
+}
+case lmap.get("l").close() {
+  (R.ok, lc) then { println("listener close ok kinds: ${lc.is(TcpListener)} ${lc.is(Int64)}") }
+  (R.error, le) then { println("listener close failed: ${le}") }
+}
+|}
+          "listener kinds: true false false\n\
+           static listener kinds: true false\n\
+           narrowed listener port matches: true\n\
+           listener render: true true\n\
+           listener eq: true false false\n\
+           conn kinds: true false false\n\
+           conn eq: true false\n\
+           conn set_timeout in map: true false\n\
+           listener set_timeout in map: true false\n\
+           dyn write ok kinds: true false\n\
+           server read: ping\n\
+           conn close ok kinds: true false\n\
+           listener close ok kinds: true false\n");
+    tc "a unix socket handle keeps its kind across gradual positions" (fun () ->
+        let sock = Printf.sprintf "/tmp/emo-t17-%d.sock" (Unix.getpid ()) in
+        socket_kind_pin ~name:"c-socket-kind-unix"
+          (Printf.sprintf
+             {|
+const path = "%s"
+case emo.net_listen_unix(path) {
+  (R.error, why) then { println("listen failed: ${why}") }
+  (R.ok, listener) then {
+    const lm = { "l": listener, "n": 1 }
+    const lv = lm.get("l")
+    println("unix listener map: ${lv.is(TcpListener)} ${lv.is(Int64)} ${lv.is(TcpConn)}")
+    case emo.net_connect_unix(path, 5.0) {
+      (R.error, e) then { println("connect failed: ${e}") }
+      (R.ok, client) then {
+        const cm = { "c": client, "n": 1 }
+        const cv = cm.get("c")
+        println("unix conn map: ${cv.is(TcpConn)} ${cv.is(Int64)} ${cv.is(TcpListener)}")
+        println("unix conn render shape: ${cv.to_string().starts_with("<conn ")}")
+        println("unix listener render shape: ${lv.to_string().starts_with("<listener unix socket ")}")
+        case cv.close() {
+          (R.ok, cc) then { println("unix conn close kinds: ${cc.is(TcpConn)} ${cc.is(Int64)}") }
+          (R.error, ce) then { println("unix conn close err: ${ce}") }
+        }
+        case lv.close() {
+          (R.ok, lc) then { println("unix listener close kinds: ${lc.is(TcpListener)} ${lc.is(Int64)}") }
+          (R.error, le) then { println("unix listener close err: ${le}") }
+        }
+      }
+    }
+  }
+}
+|}
+             sock)
+          "unix listener map: true false false\n\
+           unix conn map: true false false\n\
+           unix conn render shape: true\n\
+           unix listener render shape: true\n\
+           unix conn close kinds: true false\n\
+           unix listener close kinds: true false\n");
+    tc "a TLS socket handle keeps its kind across gradual positions" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let cclibs =
+          match Lazy.force tls_cclibs with
+          | Some libs -> libs
+          | None -> Alcotest.skip ()
+        in
+        let fixture = "../../test/emo_sched/fixtures/" in
+        let cert =
+          Unix.realpath (Filename.concat fixture "tls-server-cert.pem")
+        in
+        let key =
+          Unix.realpath (Filename.concat fixture "tls-server-key.pem")
+        in
+        socket_kind_pin ~name:"c-socket-kind-tls" ~cclibs
+          (Printf.sprintf
+             {|
+def serve_one(listener TcpListener, boss Pid) Void {
+  case listener.accept() {
+    (R.error, ae) then { boss <- "accept-failed" }
+    (R.ok, sc) then {
+      const sm = { "s": sc, "n": 1 }
+      boss <- "accepted:${sm.get("s").is(TcpConn)}:${sm.get("s").is(Int64)}"
+      sc.close()
+    }
+  }
+}
+
+case emo.net_listen_tls("127.0.0.1", 0, "%s", "%s") {
+  (R.error, why) then { println("listen failed: ${why}") }
+  (R.ok, listener) then {
+    const lm = { "l": listener, "n": 1 }
+    const lv = lm.get("l")
+    println("tls listener map kinds: ${lv.is(TcpListener)} ${lv.is(Int64)} ${lv.is(TcpConn)}")
+    const boss = self_pid()
+    do serve_one(listener, boss)
+    case emo.net_tls_connect_insecure("127.0.0.1", listener.port(), 5.0) {
+      (R.error, e) then { println("tls connect failed: ${e}") }
+      (R.ok, client) then {
+        const cm = { "c": client, "x": 1 }
+        const cv = cm.get("c")
+        println("tls client map kinds: ${cv.is(TcpConn)} ${cv.is(Int64)} ${cv.is(TcpListener)}")
+        println("tls client render: ${cv.to_string().starts_with("<conn ")}")
+        cv.close()
+      }
+    }
+    receive {
+      s then { println(s) }
+    }
+    lv.close()
+  }
+}
+|}
+             cert key)
+          "tls listener map kinds: true false false\n\
+           tls client map kinds: true false false\n\
+           tls client render: true\n\
+           accepted:true:false\n");
   ]
 
 let c_examples_tests =

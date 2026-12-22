@@ -514,8 +514,9 @@ let rec box_code (v : string) (ty : Emo_check.t) : string =
      Int64 are never one value at run time *)
   | Emo_check.Byte -> Printf.sprintf "emo_vbyte(%s)" v
   | Emo_check.Pid -> Printf.sprintf "emo_box_pid(%s)" v
-  | Emo_check.TcpConn | Emo_check.TcpListener | Emo_check.UdpSocket ->
-      Printf.sprintf "emo_box_i64(%s)" v
+  | Emo_check.TcpConn -> Printf.sprintf "emo_box_tcp_conn(%s)" v
+  | Emo_check.TcpListener -> Printf.sprintf "emo_box_tcp_listener(%s)" v
+  | Emo_check.UdpSocket -> Printf.sprintf "emo_box_udp_socket(%s)" v
   | t ->
       refuse
         (Printf.sprintf "`%s` values in the dynamic world"
@@ -532,8 +533,9 @@ and unbox_code (v : string) (ty : Emo_check.t) : string =
   | Emo_check.String -> Printf.sprintf "emo_str_of(%s)" v
   | Emo_check.Byte -> Printf.sprintf "emo_byte_of(%s)" v
   | Emo_check.Pid -> Printf.sprintf "emo_unbox_pid(%s)" v
-  | Emo_check.TcpConn | Emo_check.TcpListener | Emo_check.UdpSocket ->
-      Printf.sprintf "emo_unbox_i64(%s)" v
+  | Emo_check.TcpConn -> Printf.sprintf "emo_unbox_tcp_conn(%s)" v
+  | Emo_check.TcpListener -> Printf.sprintf "emo_unbox_tcp_listener(%s)" v
+  | Emo_check.UdpSocket -> Printf.sprintf "emo_unbox_udp_socket(%s)" v
   | t ->
       refuse
         (Printf.sprintf "`%s` out of the dynamic world" (Emo_check.to_string t))
@@ -1191,6 +1193,12 @@ and to_str env (e : Emo_ir.expr) : string =
         (Printf.sprintf "emo_box_str(emo_str_from_bool(%s))" v)
   | Emo_check.Char -> Printf.sprintf "emo_cell_from_char(%s)" v
   | Emo_check.Pid -> Printf.sprintf "emo_cell_from_pid(%s)" v
+  | Emo_check.TcpConn ->
+      Printf.sprintf "emo_cell_from_handle(%s, EMO_TCP_CONN)" v
+  | Emo_check.TcpListener ->
+      Printf.sprintf "emo_cell_from_handle(%s, EMO_TCP_LISTENER)" v
+  | Emo_check.UdpSocket ->
+      Printf.sprintf "emo_cell_from_handle(%s, EMO_UDP_SOCKET)" v
   | t when is_dyn t -> Printf.sprintf "emo_to_string_cell(%s)" v
   | t ->
       refuse (Printf.sprintf "`%s` values in a string" (Emo_check.to_string t))
@@ -1546,10 +1554,13 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
                (as_native env self_ Emo_check.Char))
       | "is", [ { Emo_ir.desc = Type_ref target; _ } ] -> (
           (* A builtin kind target answers by the receiver's own kind —
-             the same rule the interpreter's runtime_is rides. A socket
-             handle is an fd and Void a result type on this backend: no
-             dynamic word wears their kind, so their test folds to the
-             static answer — the receiver still evaluated exactly once. *)
+             the same rule the interpreter's runtime_is rides. Socket
+             handles box under their own socket kinds, so a gradual
+             receiver answers through emo_is_builtin like any other
+             cell; a statically-typed socket still folds without a
+             probe. Void a result type has no cell kind, so its test
+             folds to the static answer — the receiver still evaluated
+             exactly once. *)
           let fold =
             match self_.Emo_ir.ety with
             | Emo_check.TcpConn -> Some "TcpConn"
@@ -1613,9 +1624,16 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
               tup
                 (Printf.sprintf "emo_net_write(%s, %s)" recv
                    (as_native env data Emo_check.String))
-          | "close", [] -> tup (Printf.sprintf "emo_net_close(%s)" recv)
+          | "close", [] ->
+              let kind =
+                match self_.Emo_ir.ety with
+                | Emo_check.TcpConn -> "EMO_TCP_CONN"
+                | Emo_check.TcpListener -> "EMO_TCP_LISTENER"
+                | _ -> "EMO_UDP_SOCKET"
+              in
+              tup (Printf.sprintf "emo_net_close(%s, %s)" recv kind)
           | "set_timeout", [ t ] ->
-              ret Emo_check.Int64
+              ret self_.Emo_ir.ety
                 (Printf.sprintf "emo_net_set_timeout(%s, %s)" recv
                    (as_native env t Emo_check.Float64))
           | _ -> refuse (Printf.sprintf "this method on a socket handle"))
@@ -2297,6 +2315,9 @@ and emit_binary env (result_ty : Emo_check.t) (op : Ast.binop) (l : Emo_ir.expr)
     (* Pid: the psABI's int64_t, the eq the identity's own number — the
        checker admits the eq alone, never an order. *)
     | Emo_check.Pid, (Eq | Ne) -> plain (compare_text op)
+    | ( (Emo_check.TcpConn | Emo_check.TcpListener | Emo_check.UdpSocket),
+        (Eq | Ne) ) ->
+        plain (compare_text op)
     | _ -> refuse "this expression form"
 
 and fresh_c env base =
@@ -2469,6 +2490,9 @@ and emit_builtin env (name : string) (args : Emo_ir.expr list) : unit =
         | Emo_check.Char -> put env "  emo_println_char(%s);\n" arg
         | Emo_check.Byte -> put env "  emo_println_byte(%s);\n" arg
         | Emo_check.Pid -> put env "  emo_println_pid(%s);\n" arg
+        | Emo_check.TcpConn | Emo_check.TcpListener | Emo_check.UdpSocket ->
+            put env "  emo_println_dyn(%s);\n"
+              (wrap_owned Emo_check.Unknown (box_code arg e.Emo_ir.ety))
         | t ->
             refuse
               (Printf.sprintf "println of `%s` values" (Emo_check.to_string t)))

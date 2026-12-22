@@ -48,6 +48,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const char *emo_net_meta_desc_or(int64_t fd, const char *fallback);
+
 /* ---- Fatal runtime errors ----
    The interpreter surfaces these as E30xx diagnostics and `emo run`
    exits 70; the standalone binary prints the same shape to stderr
@@ -353,6 +355,14 @@ static emo_value emo_box_kind(uintptr_t kind, int64_t payload) {
 
 emo_value emo_box_i64(int64_t v) { return emo_box_kind(EMO_INT64, v); }
 
+emo_value emo_box_tcp_conn(int64_t fd) { return emo_box_kind(EMO_TCP_CONN, fd); }
+emo_value emo_box_tcp_listener(int64_t fd) {
+  return emo_box_kind(EMO_TCP_LISTENER, fd);
+}
+emo_value emo_box_udp_socket(int64_t fd) {
+  return emo_box_kind(EMO_UDP_SOCKET, fd);
+}
+
 emo_value emo_box_f64(double v) {
   int64_t bits;
   memcpy(&bits, &v, sizeof bits);
@@ -420,6 +430,22 @@ emo_value emo_cell_from_pid(int64_t pid) {
   /* The interpreter's own Pid render: the tagged identity, `<pid N>`. */
   char buf[32];
   int n = snprintf(buf, sizeof buf, "<pid %lld>", (long long)pid);
+  return emo_autorelease(emo_box_str((emo_str){n, buf}));
+}
+
+static const char *emo_handle_label(uintptr_t kind) {
+  switch (kind) {
+    case EMO_TCP_CONN: return "conn";
+    case EMO_TCP_LISTENER: return "listener";
+    default: return "udp";
+  }
+}
+
+emo_value emo_cell_from_handle(int64_t fd, uintptr_t kind) {
+  char buf[512];
+  int n = snprintf(buf, sizeof buf, "<%s %s>", emo_handle_label(kind),
+                   emo_net_meta_desc_or(fd, "the socket"));
+  if (n >= (int)sizeof buf) n = (int)sizeof buf - 1;
   return emo_autorelease(emo_box_str((emo_str){n, buf}));
 }
 
@@ -641,6 +667,27 @@ static emo_value emo_expect_kind(emo_value v, uintptr_t kind) {
 
 int64_t emo_unbox_i64(emo_value v) {
   return (int64_t)*emo_payload(emo_expect_kind(v, EMO_INT64));
+}
+
+int64_t emo_unbox_tcp_conn(emo_value v) {
+  return (int64_t)*emo_payload(emo_expect_kind(v, EMO_TCP_CONN));
+}
+
+int64_t emo_unbox_tcp_listener(emo_value v) {
+  return (int64_t)*emo_payload(emo_expect_kind(v, EMO_TCP_LISTENER));
+}
+
+int64_t emo_unbox_udp_socket(emo_value v) {
+  return (int64_t)*emo_payload(emo_expect_kind(v, EMO_UDP_SOCKET));
+}
+
+static int64_t emo_unbox_handle(emo_value v) {
+  switch (emo_cell_kind(v)) {
+    case EMO_TCP_CONN: return emo_unbox_tcp_conn(v);
+    case EMO_TCP_LISTENER: return emo_unbox_tcp_listener(v);
+    case EMO_UDP_SOCKET: return emo_unbox_udp_socket(v);
+    default: emo_fatal(emo_wrong_type);
+  }
 }
 
 double emo_unbox_f64(emo_value v) {
@@ -1547,7 +1594,7 @@ void emo_release(emo_value v) {
     emo_gc_root_unlink((emo_value)v);
     break;
   default:
-    break; /* String, Bytes, Enum, Int64, Float64, Pid */
+    break; /* String, Bytes, Enum, Int64, Float64, Pid, socket handles */
   }
   free((emo_cell *)v);
 }
@@ -1871,6 +1918,9 @@ static const char *emo_printf_kind_name(emo_value v) {
     case EMO_BYTES: return "Bytes";
     case EMO_LIST: return "List";
     case EMO_PID: return "Pid";
+    case EMO_TCP_CONN: return "TcpConn";
+    case EMO_TCP_LISTENER: return "TcpListener";
+    case EMO_UDP_SOCKET: return "UdpSocket";
     case EMO_MAP: return "Map";
     case EMO_BUILDER: return "ArrayBuilder";
     default: return "value";
@@ -2192,6 +2242,9 @@ static const char *emo_type_name(emo_value v) {
     case EMO_ATOMIC: return "Atomic";
     case EMO_REF: return "Ref";
     case EMO_PID: return "Pid";
+    case EMO_TCP_CONN: return "TcpConn";
+    case EMO_TCP_LISTENER: return "TcpListener";
+    case EMO_UDP_SOCKET: return "UdpSocket";
     case EMO_INSTANCE: return "an instance";
     case EMO_ENUM: return "an enum member";
     case EMO_CLOSURE: return "an arrow block";
@@ -2203,8 +2256,9 @@ static const char *emo_type_name(emo_value v) {
    decides, the same rule the interpreter's runtime_is rides. The
    compound words (an instance, an enum member, a closure, a tuple)
    never compare equal, so those receivers answer no. A socket handle
-   is an fd and Void a result type here — no dynamic word wears their
-   kind — so the emitter folds their test to the static answer. */
+   boxes under its own socket kind, so its name matches here like any
+   other cell's; Void a result type is the one kind with no cell, folded
+   to the static answer by the emitter. */
 bool emo_is_builtin(emo_value v, const char *name) {
   return strcmp(emo_type_name(v), name) == 0;
 }
@@ -2473,6 +2527,11 @@ bool emo_eq_dyn(emo_value a, emo_value b) {
     return sa.len == sb.len && memcmp(sa.bytes, sb.bytes, (size_t)sa.len) == 0;
   }
   case EMO_PID: return emo_unbox_pid(a) == emo_unbox_pid(b);
+  case EMO_TCP_CONN: return emo_unbox_tcp_conn(a) == emo_unbox_tcp_conn(b);
+  case EMO_TCP_LISTENER:
+    return emo_unbox_tcp_listener(a) == emo_unbox_tcp_listener(b);
+  case EMO_UDP_SOCKET:
+    return emo_unbox_udp_socket(a) == emo_unbox_udp_socket(b);
   case EMO_MAP: {
     /* Same live keys with equal values — order is presentation. */
     if (emo_payload(a)[0] != emo_payload(b)[0]) return false;
@@ -2673,6 +2732,14 @@ static void emo_render_dyn(emo_value v, FILE *out) {
   case EMO_PID:
     fprintf(out, "<pid %lld>", (long long)emo_unbox_pid(v));
     return;
+  case EMO_TCP_CONN:
+  case EMO_TCP_LISTENER:
+  case EMO_UDP_SOCKET: {
+    int64_t fd = (int64_t)*emo_payload(v);
+    fprintf(out, "<%s %s>", emo_handle_label(emo_cell_kind(v)),
+            emo_net_meta_desc_or(fd, "the socket"));
+    return;
+  }
   default:
     fputs("<value>", out);
     return;
@@ -3158,9 +3225,9 @@ static emo_value emo_deep_copy(emo_value v) {
     return copy;
   }
   default:
-    /* Int64, Float64, String, Enum, Closure, Pid: immutable data, or an
-       identity the boundary deliberately shares (the interpreter's
-       `| v -> v`). Since the value families refcount, sharing takes a
+    /* Int64, Float64, String, Enum, Closure, Pid, socket handles:
+       immutable data, or an identity the boundary deliberately shares
+       (the interpreter's `| v -> v`). Since the value families refcount, sharing takes a
        claim — the copy's parent owns this word's shared reference and
        releases it when the copy dies; a bare pass-through would leave
        the mailbox holding the sender's claim, freed when the send
@@ -3748,10 +3815,8 @@ static int emo_net_listen_fd(emo_str host, int64_t port, char *why,
   return fd;
 }
 
-emo_value emo_net_listen(emo_str host, int64_t port) {
-  char why[512];
-  int fd = emo_net_listen_fd(host, port, why, sizeof why);
-  if (fd < 0) return emo_os_pair("error", emo_box_str(emo_str_from_cstr(why)));
+static void emo_net_register_listener_desc(int64_t fd, emo_str host,
+                                           int64_t port) {
   /* The listener's desc is the interpreter's: the host as written, the
      bound port answering — port 0 resolves through getsockname. */
   struct sockaddr_in addr;
@@ -3763,7 +3828,14 @@ emo_value emo_net_listen(emo_str host, int64_t port) {
   else
     snprintf(desc, sizeof desc, "%s:%d", emo_str_cstr(host), (int)port);
   emo_net_meta_register(fd, 0.0, desc);
-  return emo_os_pair("ok", emo_box_i64(fd));
+}
+
+emo_value emo_net_listen(emo_str host, int64_t port) {
+  char why[512];
+  int fd = emo_net_listen_fd(host, port, why, sizeof why);
+  if (fd < 0) return emo_os_pair("error", emo_box_str(emo_str_from_cstr(why)));
+  emo_net_register_listener_desc(fd, host, port);
+  return emo_os_pair("ok", emo_box_tcp_listener(fd));
 }
 
 int64_t emo_net_port(int64_t listener) {
@@ -3859,7 +3931,7 @@ emo_value emo_net_accept(int64_t listener) {
   char desc[128];
   emo_net_client_desc(&client, client_len, desc, sizeof desc);
   emo_net_meta_register(fd, 0.0, desc);
-  return emo_os_pair("ok", emo_box_i64(fd));
+  return emo_os_pair("ok", emo_box_tcp_conn(fd));
 }
 
 static int64_t emo_net_monotonic_ms(void) {
@@ -4032,7 +4104,7 @@ emo_value emo_net_connect(emo_str host, int64_t port, double timeout) {
   char why[512];
   int fd = emo_net_connect_fd(host, port, timeout, why, sizeof why);
   if (fd < 0) return emo_os_pair("error", emo_box_str(emo_str_from_cstr(why)));
-  return emo_os_pair("ok", emo_box_i64(fd));
+  return emo_os_pair("ok", emo_box_tcp_conn(fd));
 }
 
 /* ---- the Unix-socket tier (the wayland package's road) ----
@@ -4096,7 +4168,7 @@ emo_value emo_net_listen_unix(emo_str path) {
   char desc[128];
   snprintf(desc, sizeof desc, "unix socket %s", emo_str_cstr(path));
   emo_net_meta_register(fd, 0.0, desc);
-  return emo_os_pair("ok", emo_box_i64(fd));
+  return emo_os_pair("ok", emo_box_tcp_listener(fd));
 }
 
 emo_value emo_net_connect_unix(emo_str path, double timeout) {
@@ -4135,7 +4207,7 @@ emo_value emo_net_connect_unix(emo_str path, double timeout) {
   snprintf(desc, sizeof desc, "unix socket %s", p);
   free(p);
   emo_net_meta_register(fd, 0.0, desc);
-  return emo_os_pair("ok", emo_box_i64(fd));
+  return emo_os_pair("ok", emo_box_tcp_conn(fd));
 }
 
 /* ---- the fd passage and the shm tier (the wayland package's road,
@@ -4601,7 +4673,7 @@ static emo_value emo_net_accept_tls(int64_t listener, SSL_CTX *lctx) {
     if (r == 1) {
       emo_tls_attach(fd, ssl, NULL);
       emo_net_meta_register(fd, 0.0, client_desc);
-      return emo_os_pair("ok", emo_box_i64(fd));
+      return emo_os_pair("ok", emo_box_tcp_conn(fd));
     }
     int err = SSL_get_error(ssl, r);
     if (err == SSL_ERROR_WANT_READ) {
@@ -4679,7 +4751,8 @@ emo_value emo_net_listen_tls_with(emo_str host, int64_t port,
     return emo_os_pair("error", emo_box_str(emo_str_from_cstr(why)));
   }
   emo_tls_listener_attach(fd, ctx);
-  return emo_os_pair("ok", emo_box_i64(fd));
+  emo_net_register_listener_desc(fd, host, port);
+  return emo_os_pair("ok", emo_box_tcp_listener(fd));
 }
 
 emo_value emo_net_listen_tls(emo_str host, int64_t port, emo_str cert_path,
@@ -4762,7 +4835,7 @@ static emo_value emo_tls_connect_impl(emo_str host, int64_t port,
     int r = SSL_connect(ssl);
     if (r == 1) {
       emo_tls_attach(fd, ssl, ctx);
-      return emo_os_pair("ok", emo_box_i64(fd));
+      return emo_os_pair("ok", emo_box_tcp_conn(fd));
     }
     int err = SSL_get_error(ssl, r);
     if (err == SSL_ERROR_WANT_READ) {
@@ -4870,7 +4943,7 @@ emo_value emo_net_tls_wrap(int64_t fd, emo_str server_name, emo_str ca_file,
     int r = SSL_connect(ssl);
     if (r == 1) {
       emo_tls_attach((int)fd, ssl, ctx);
-      return emo_os_pair("ok", emo_box_i64(fd));
+      return emo_os_pair("ok", emo_box_tcp_conn(fd));
     }
     int err = SSL_get_error(ssl, r);
     if (err == SSL_ERROR_WANT_READ) {
@@ -5168,10 +5241,10 @@ emo_value emo_net_write(int64_t fd, emo_str data) {
     }
     sent_total += sent;
   }
-  return emo_os_pair("ok", emo_box_i64(fd));
+  return emo_os_pair("ok", emo_box_tcp_conn(fd));
 }
 
-emo_value emo_net_close(int64_t fd) {
+emo_value emo_net_close(int64_t fd, uintptr_t kind) {
 #ifdef EMO_HAS_TLS
   SSL_CTX *ctx = NULL;
   SSL *ssl = emo_tls_detach(fd, &ctx);
@@ -5197,7 +5270,7 @@ emo_value emo_net_close(int64_t fd) {
       emo_runq_push(q);
     }
   }
-  return emo_os_pair("ok", emo_box_i64(fd));
+  return emo_os_pair("ok", emo_box_kind(kind, fd));
 }
 
 #ifndef EMO_HAS_TLS
@@ -6228,40 +6301,43 @@ static emo_value emo_bm_chars(emo_value recv, const emo_value *args) {
 
 static emo_value emo_bm_read_line(emo_value recv, const emo_value *args) {
   (void)args;
-  return emo_net_read_line(emo_unbox_i64(recv));
+  return emo_net_read_line(emo_unbox_tcp_conn(recv));
 }
 
 static emo_value emo_bm_read_exactly(emo_value recv, const emo_value *args) {
-  return emo_net_read_exactly(emo_unbox_i64(recv), emo_unbox_i64(args[0]));
+  return emo_net_read_exactly(emo_unbox_tcp_conn(recv),
+                              emo_unbox_i64(args[0]));
 }
 
 static emo_value emo_bm_read_all(emo_value recv, const emo_value *args) {
   (void)args;
-  return emo_net_read_all(emo_unbox_i64(recv));
+  return emo_net_read_all(emo_unbox_tcp_conn(recv));
 }
 
 static emo_value emo_bm_write(emo_value recv, const emo_value *args) {
-  return emo_net_write(emo_unbox_i64(recv), emo_str_of(args[0]));
+  return emo_net_write(emo_unbox_tcp_conn(recv), emo_str_of(args[0]));
 }
 
 static emo_value emo_bm_close(emo_value recv, const emo_value *args) {
   (void)args;
-  return emo_net_close(emo_unbox_i64(recv));
+  return emo_net_close(emo_unbox_handle(recv), emo_cell_kind(recv));
 }
 
 static emo_value emo_bm_set_timeout(emo_value recv, const emo_value *args) {
-  return emo_box_i64(
-      emo_net_set_timeout(emo_unbox_i64(recv), emo_unbox_f64(args[0])));
+  int64_t fd = emo_unbox_handle(recv);
+  return emo_box_kind(
+      emo_cell_kind(recv),
+      emo_net_set_timeout(fd, emo_unbox_f64(args[0])));
 }
 
 static emo_value emo_bm_accept(emo_value recv, const emo_value *args) {
   (void)args;
-  return emo_net_accept(emo_unbox_i64(recv));
+  return emo_net_accept(emo_unbox_tcp_listener(recv));
 }
 
 static emo_value emo_bm_port(emo_value recv, const emo_value *args) {
   (void)args;
-  return emo_box_i64(emo_net_port(emo_unbox_i64(recv)));
+  return emo_box_i64(emo_net_port(emo_unbox_handle(recv)));
 }
 
 static emo_value emo_bm_push_front(emo_value recv, const emo_value *args) {
