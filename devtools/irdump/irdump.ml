@@ -107,6 +107,9 @@ let rec dump_e indent e =
   | Box_new v ->
       indent @@@ "Box_new";
       dump_e (indent + 2) v
+  | Check_arg { arg; spec } ->
+      indent @@@ Printf.sprintf "Check_arg %s: %s" spec.pc_name spec.pc_expected;
+      dump_e (indent + 2) arg
   | Bytes_new v ->
       indent @@@ "Bytes_new";
       dump_e (indent + 2) v
@@ -127,6 +130,13 @@ let rec dump_e indent e =
       indent
       @@@ Printf.sprintf "Closure [%s]"
             (String.concat "," (List.map fst cparams))
+  | Runtime_impl { name; args } ->
+      indent @@@ "Runtime_impl " ^ name;
+      List.iter (dump_e (indent + 2)) args
+  | Atomic_new v ->
+      indent @@@ "Atomic_new";
+      dump_e (indent + 2) v
+  | Builder_new -> indent @@@ "Builder_new"
 
 and dump_branch indent b =
   dump_pattern indent b.Emo_ir.pattern;
@@ -185,11 +195,23 @@ and dump_s indent s =
       dump_e (indent + 2) cond;
       dump_s (indent + 2) post;
       List.iter (dump_s (indent + 2)) body
+  | Assign_index { target; index; value } ->
+      indent @@@ "Assign_index";
+      dump_e (indent + 2) target;
+      dump_e (indent + 2) index;
+      dump_e (indent + 2) value
+  | Check_params specs ->
+      indent @@@ "Check_params";
+      List.iter
+        (fun (spec : Emo_ir.param_check) ->
+          (indent + 2) @@@ Printf.sprintf "%s: %s" spec.pc_name spec.pc_expected)
+        specs
   | Break -> indent @@@ "Break"
   | Continue -> indent @@@ "Continue"
 
 let inputs, entry, packages, _ =
   Emo_project.compile_inputs ~entry_file:"main.emo" ~target:"ocaml"
+    ~profile:"kernel"
 
 let p = Emo_ir.lower { Emo_ir.modules = inputs; entry; packages }
 
