@@ -15,12 +15,50 @@ let contains hay needle =
   go 0
 
 (* A scratch directory for fixture programs; files persist for the run.
-   The root is created here, not assumed: a wiped temp directory took
-   every scratch-writing test with it (found 2026-11-08, T56.4). *)
+   Each process gets its own root: two concurrent runs of this executable
+   (for example two dune aliases over the same groups) never share an
+   output binary or wasm module path, so one run cannot replace or
+   truncate an artifact another is executing. Stale roots left by dead
+   processes are removed when a new run starts; roots of live processes
+   (checked with signal 0) are left alone. Symlinks are unlinked, never
+   followed. *)
 let scratch =
-  let root =
-    Filename.concat (Filename.get_temp_dir_name ()) "emo-cli-test-fixtures"
+  let prefix = "emo-cli-test-fixtures-" in
+  let tmp = Filename.get_temp_dir_name () in
+  let remove_tree path =
+    let rec go p =
+      match Unix.lstat p with
+      | { Unix.st_kind = Unix.S_DIR; _ } -> (
+          Array.iter (fun n -> go (Filename.concat p n)) (Sys.readdir p);
+          try Unix.rmdir p with Unix.Unix_error _ -> ())
+      | _ -> ( try Sys.remove p with _ -> ())
+      | exception Unix.Unix_error _ -> ()
+    in
+    go path
   in
+  let stale_roots =
+    Array.to_list (Sys.readdir tmp) |> List.sort String.compare
+  in
+  List.iter
+    (fun entry ->
+      if
+        String.length entry > String.length prefix
+        && String.sub entry 0 (String.length prefix) = prefix
+      then
+        let suffix =
+          String.sub entry (String.length prefix)
+            (String.length entry - String.length prefix)
+        in
+        match int_of_string_opt suffix with
+        | Some pid when pid <> Unix.getpid () -> (
+            match Unix.kill pid 0 with
+            | () -> ()
+            | exception Unix.Unix_error (Unix.ESRCH, _, _) ->
+                remove_tree (Filename.concat tmp entry)
+            | exception Unix.Unix_error _ -> ())
+        | _ -> ())
+    stale_roots;
+  let root = Filename.concat tmp (prefix ^ string_of_int (Unix.getpid ())) in
   (if not (Sys.file_exists root) then try Unix.mkdir root 0o755 with _ -> ());
   root
 
@@ -862,32 +900,19 @@ let beam_examples_tests =
           (* The output asks for the module, and the file stem has to be
              the module atom, so each example builds under its own name. *)
           let out = Filename.concat scratch name in
-          let exit_code =
-            in_example name (fun () ->
-                Emo_cli.build_file ~entry:"main.emo" ~output:out
-                  ~specialize:false ~cclibs:[]
-                  ~native:Emo_project.no_native_inputs ~target:"beam"
-                  ~profile:"kernel" ~wasi:false)
-          in
-          Alcotest.(check int) "build exit" 0 exit_code;
+          Emo_test_support.check_build ~label:(name ^ " beam build") (fun () ->
+              in_example name (fun () ->
+                  Emo_cli.build_file ~entry:"main.emo" ~output:out
+                    ~specialize:false ~cclibs:[]
+                    ~native:Emo_project.no_native_inputs ~target:"beam"
+                    ~profile:"kernel" ~wasi:false));
           let cmd =
             Printf.sprintf
               "erl -noshell -pa %s -eval '%s:main(), erlang:halt(0).'"
               (Filename.quote (Filename.dirname out))
               name
           in
-          let out, err, proc_status = run_cmd cmd in
-          Alcotest.(check string) "output" expected out;
-          match proc_status with
-          | Unix.WEXITED 0 -> ()
-          | s ->
-              Alcotest.fail
-                (Printf.sprintf "erl exited %s: %s"
-                   (match s with
-                   | Unix.WEXITED n -> string_of_int n
-                   | Unix.WSIGNALED n -> Printf.sprintf "signal %d" n
-                   | Unix.WSTOPPED n -> Printf.sprintf "stop %d" n)
-                   err)))
+          Emo_test_support.check_run name (run_cmd cmd) expected))
     beam_goldens
 
 (* The host boundary: the canonical host rides the compiler as
@@ -899,9 +924,7 @@ let wasm_runner_source = Emo_codegen.wasm_host_mjs
 
 let wasm_runner_path =
   lazy
-    (let path =
-       Filename.concat (Filename.get_temp_dir_name ()) "emo-wasm-golden.mjs"
-     in
+    (let path = Filename.concat scratch "emo-wasm-golden.mjs" in
      let oc = open_out_bin path in
      output_string oc wasm_runner_source;
      close_out oc;
@@ -915,37 +938,24 @@ let wasm_examples_tests =
           let dir = Filename.concat examples_dir name in
           let expected = read_file (Filename.concat dir "expected.txt") in
           let out_wasm = Filename.concat scratch (name ^ "-wasm-main.wasm") in
-          let exit_code =
-            in_example name (fun () ->
-                Emo_cli.build_file ~entry:"main.emo" ~output:out_wasm
-                  ~specialize:false ~cclibs:[]
-                  ~native:Emo_project.no_native_inputs ~target:"wasm"
-                  ~profile:"kernel" ~wasi:false)
-          in
-          Alcotest.(check int) "build exit" 0 exit_code;
+          Emo_test_support.check_build ~label:(name ^ " wasm build") (fun () ->
+              in_example name (fun () ->
+                  Emo_cli.build_file ~entry:"main.emo" ~output:out_wasm
+                    ~specialize:false ~cclibs:[]
+                    ~native:Emo_project.no_native_inputs ~target:"wasm"
+                    ~profile:"kernel" ~wasi:false));
           (* The host gates the file doors behind the grants — no grant,
              no file system — so the run hands it the same grant `emo
              run --target wasm` passes, the working directory mounted at
              the guest root (`--dir .::/`). The file demos (file_read,
              bufio_demo, os_fs_demo) write relative to the run, exactly
              where the c leg's binaries write theirs. *)
-          let out, err, proc_status =
-            run_cmd
-              (Printf.sprintf "node %s --dir .::/ %s"
-                 (Filename.quote (Lazy.force wasm_runner_path))
-                 (Filename.quote out_wasm))
-          in
-          Alcotest.(check string) "output" expected out;
-          match proc_status with
-          | Unix.WEXITED 0 -> ()
-          | s ->
-              Alcotest.fail
-                (Printf.sprintf "node exited %s: %s"
-                   (match s with
-                   | Unix.WEXITED n -> string_of_int n
-                   | Unix.WSIGNALED n -> Printf.sprintf "signal %d" n
-                   | Unix.WSTOPPED n -> Printf.sprintf "stop %d" n)
-                   err)))
+          Emo_test_support.check_run name
+            (run_cmd
+               (Printf.sprintf "node %s --dir .::/ %s"
+                  (Filename.quote (Lazy.force wasm_runner_path))
+                  (Filename.quote out_wasm)))
+            expected))
     wasm_goldens
 
 let wasmtime_available =
@@ -1046,14 +1056,12 @@ let wasi_examples_tests =
           let dir = Filename.concat examples_dir name in
           let expected = read_file (Filename.concat dir "expected.txt") in
           let out_wasm = Filename.concat scratch (name ^ "-wasi-main.wasm") in
-          let exit_code =
-            in_example name (fun () ->
-                Emo_cli.build_file ~entry:"main.emo" ~output:out_wasm
-                  ~specialize:false ~cclibs:[]
-                  ~native:Emo_project.no_native_inputs ~target:"wasm"
-                  ~profile:"kernel" ~wasi:true)
-          in
-          Alcotest.(check int) "build exit" 0 exit_code;
+          Emo_test_support.check_build ~label:(name ^ " wasi build") (fun () ->
+              in_example name (fun () ->
+                  Emo_cli.build_file ~entry:"main.emo" ~output:out_wasm
+                    ~specialize:false ~cclibs:[]
+                    ~native:Emo_project.no_native_inputs ~target:"wasm"
+                    ~profile:"kernel" ~wasi:true));
           let cmd =
             (* the guest root is a scratch directory of its own, not the
                example's tree directory: dune's sandbox links the tree's
@@ -1077,36 +1085,7 @@ let wasi_examples_tests =
                max-wasm-stack=1048576 --dir %s::/ %s"
               (Filename.quote root) (Filename.quote out_wasm)
           in
-          let out, err, proc_status = run_cmd cmd in
-          (* the bytes first, but a mismatch answers with the runtime's
-             own stderr and exit — an empty stdout is wasmtime refusing
-             to start, and the refusal text is the diagnosis *)
-          if out <> expected then
-            Alcotest.fail
-              (Printf.sprintf
-                 "stdout mismatch\n\
-                  expected %S\n\
-                  received %S\n\
-                  exit: %s\n\
-                  stderr:\n\
-                  %s"
-                 expected out
-                 (match proc_status with
-                 | Unix.WEXITED n -> string_of_int n
-                 | Unix.WSIGNALED n -> Printf.sprintf "signal %d" n
-                 | Unix.WSTOPPED n -> Printf.sprintf "stop %d" n)
-                 err);
-          Alcotest.(check string) "output" expected out;
-          match proc_status with
-          | Unix.WEXITED 0 -> ()
-          | s ->
-              Alcotest.fail
-                (Printf.sprintf "wasmtime exited %s: %s"
-                   (match s with
-                   | Unix.WEXITED n -> string_of_int n
-                   | Unix.WSIGNALED n -> Printf.sprintf "signal %d" n
-                   | Unix.WSTOPPED n -> Printf.sprintf "stop %d" n)
-                   err)))
+          Emo_test_support.check_run name (run_cmd cmd) expected))
     wasi_goldens
 
 (* The C goldens: build with --target c through the system cc and run
@@ -1474,22 +1453,28 @@ let scratch_entry name source =
 
 (* Builds a scratch entry from the project directory that holds it: the
    directory is the package root, so the build has to stand there. *)
-let build_entry ~target ?(specialize = false) ?(cclibs = []) entry output =
-  in_dir (Filename.dirname entry) (fun () ->
-      Emo_cli.build_file ~entry ~output ~specialize ~cclibs
-        ~native:Emo_project.no_native_inputs ~target ~profile:"kernel"
-        ~wasi:false)
+let last_build_log = ref ""
 
-let check_run what (out, err, status) expected =
-  Alcotest.(check string) (what ^ " output") expected out;
-  match status with
-  | Unix.WEXITED 0 -> ()
-  | Unix.WEXITED n ->
-      Alcotest.fail (Printf.sprintf "%s exited %d: %s" what n err)
-  | Unix.WSIGNALED n ->
-      Alcotest.fail (Printf.sprintf "%s died on signal %d: %s" what n err)
-  | Unix.WSTOPPED n ->
-      Alcotest.fail (Printf.sprintf "%s stopped on signal %d" what n)
+let build_entry ~target ?(specialize = false) ?(cclibs = []) entry output =
+  let code, out, err =
+    Emo_test_support.capture_io (fun () ->
+        in_dir (Filename.dirname entry) (fun () ->
+            Emo_cli.build_file ~entry ~output ~specialize ~cclibs
+              ~native:Emo_project.no_native_inputs ~target ~profile:"kernel"
+              ~wasi:false))
+  in
+  last_build_log :=
+    Printf.sprintf "--- build stderr ---\n%s\n--- build stdout ---\n%s" err out;
+  code
+
+let check_build_result label expected code =
+  if code = expected then ()
+  else
+    Alcotest.failf "%s: expected %d, got %d\n%s" label expected code
+      !last_build_log
+
+let check_run what result expected =
+  Emo_test_support.check_run what result expected
 
 (* The file-system syscalls, end to end: a scratch program calls the
    `emo.file_read`/`emo.file_write` doors the checker types on every
@@ -1517,8 +1502,7 @@ case emo.file_read("emo-wasm-probe-missing.txt") {
       let entry = scratch_entry "wasm-file-probe" source in
       let dir = Filename.dirname entry in
       let out_wasm = Filename.concat dir "probe.wasm" in
-      Alcotest.(check int)
-        "build exit" 0
+      check_build_result "build exit" 0
         (build_entry ~target:"wasm" entry out_wasm);
       let expected =
         "24\n\
@@ -1560,8 +1544,7 @@ case emo.file_read("/emo-wasm-outside.txt") {
       let entry = scratch_entry "wasm-file-grants" source in
       let dir = Filename.dirname entry in
       let out_wasm = Filename.concat dir "grants.wasm" in
-      Alcotest.(check int)
-        "build exit" 0
+      check_build_result "build exit" 0
         (build_entry ~target:"wasm" entry out_wasm);
       let node flags =
         run_cmd
@@ -1616,8 +1599,7 @@ println("unreachable")
 }
 |};
       let out_wasm = Filename.concat dir "refusal.wasm" in
-      Alcotest.(check int)
-        "build exit" 0
+      check_build_result "build exit" 0
         (build_entry ~target:"wasm" entry out_wasm);
       let expected_out = "before\n" in
       let out, err, status =
@@ -1673,8 +1655,7 @@ println("unreachable")
 }
 |};
         let out_wasm = Filename.concat dir "kill.wasm" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"wasm" entry out_wasm);
         let out, err, status =
           run_cmd
@@ -1724,8 +1705,7 @@ println("unreachable")
 }
 |};
         let out_wasm = Filename.concat dir "waitpid-nohang.wasm" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"wasm" entry out_wasm);
         let out, err, status =
           run_cmd
@@ -1775,8 +1755,7 @@ println("unreachable")
 }
 |};
         let out_wasm = Filename.concat dir "setpgid.wasm" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"wasm" entry out_wasm);
         let out, err, status =
           run_cmd
@@ -1811,8 +1790,7 @@ let beam_naming_tests =
         if not (Lazy.force beam_ready) then Alcotest.skip ();
         let entry = scratch_entry "beam-naming" "println(\"hello\")\n" in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"beam" entry (Filename.concat dir "app"));
         let exists name = Sys.file_exists (Filename.concat dir name) in
         Alcotest.(check bool) "app.core" true (exists "app.core");
@@ -1830,8 +1808,7 @@ let beam_naming_tests =
         let entry = scratch_entry "beam-bad-name" "println(\"hello\")\n" in
         let dir = Filename.dirname entry in
         (* The stem would be `my-app`, which erlc can never load. *)
-        Alcotest.(check int)
-          "build exit" 65
+        check_build_result "build exit" 65
           (build_entry ~target:"beam" entry (Filename.concat dir "my-app"));
         Alcotest.(check bool)
           "nothing was written" false
@@ -1844,8 +1821,7 @@ let beam_naming_tests =
         if not (Lazy.force beam_ready) then Alcotest.skip ();
         let entry = scratch_entry "beam-otp-name" "println(\"hello\")\n" in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "build exit" 65
+        check_build_result "build exit" 65
           (build_entry ~target:"beam" entry (Filename.concat dir "atomics"));
         Alcotest.(check bool)
           "nothing was written" false
@@ -1878,8 +1854,7 @@ main()
         in
         let entry = scratch_entry "beam-block" source in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"beam" entry (Filename.concat dir "app"));
         check_run "beam"
           (run_cmd
@@ -1933,8 +1908,7 @@ main()
         in
         let entry = scratch_entry "beam-var" source in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"beam" entry (Filename.concat dir "app"));
         check_run "beam"
           (run_cmd
@@ -1979,8 +1953,7 @@ main()
         in
         let entry = scratch_entry "beam-receive-scope" source in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"beam" entry (Filename.concat dir "app"));
         check_run "beam"
           (run_cmd
@@ -2043,8 +2016,7 @@ main()
         in
         let entry = scratch_entry "beam-receive-rebind" source in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"beam" entry (Filename.concat dir "app"));
         check_run "beam"
           (run_cmd
@@ -2140,8 +2112,7 @@ main()
         in
         let entry = scratch_entry "beam-receive-jump" source in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"beam" entry (Filename.concat dir "app"));
         check_run "beam"
           (run_cmd
@@ -2157,14 +2128,13 @@ let root_end_tests =
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry = scratch_entry "root-end-c" root_end_runnable in
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
-        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c" (run_cmd (Filename.quote bin)) "root done\n");
     tc "the wasm root ending drops a woken process" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "root-end-wasm" root_end_woken in
         let out_wasm = Filename.concat (Filename.dirname entry) "main.wasm" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"wasm" entry out_wasm);
         check_run "wasm"
           (run_cmd
@@ -2183,8 +2153,7 @@ let root_end_tests =
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "root-end-wasm-resumed" root_end_resumed in
         let out_wasm = Filename.concat (Filename.dirname entry) "main.wasm" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"wasm" entry out_wasm);
         check_run "wasm"
           (run_cmd
@@ -2196,8 +2165,7 @@ let root_end_tests =
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "root-end-ts" root_end_woken in
         let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"typescript" entry out_ts);
         check_run "typescript"
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
@@ -2209,8 +2177,7 @@ let root_end_tests =
         let out_core =
           Filename.concat (Filename.dirname entry) "emo_main.core"
         in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"beam" entry out_core);
         check_run "beam"
           (run_cmd
@@ -2251,8 +2218,7 @@ main()
           (Filename.concat dir "lib.emo")
           "def add(a Int64, b Int64) Int64 {\n  return a + b\n}\n";
         let out_wasm = Filename.concat dir "main.wasm" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"wasm" entry out_wasm);
         check_run "wasm"
           (run_cmd
@@ -2269,8 +2235,7 @@ main()
         let out_wat = Filename.concat dir "main.wat" in
         (* a sibling an older build left would outlive this one *)
         (try Sys.remove out_wat with Sys_error _ -> ());
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"wasm" entry (Filename.concat dir "main.wasm"));
         Alcotest.(check bool) "no text sibling" false (Sys.file_exists out_wat));
   ]
@@ -2354,7 +2319,7 @@ let c_integer_tests =
         let entry = scratch_entry "c-int-core" c_integer_core_source in
         let out_bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         let exit_code = build_entry ~target:"c" entry out_bin in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        check_build_result "build exit" 0 exit_code;
         let cmd =
           Printf.sprintf "sh -c 'ulimit -s 1024; exec %s'"
             (Filename.quote out_bin)
@@ -2443,7 +2408,7 @@ let c_scalar_tests =
         let entry = scratch_entry "c-scalar" c_scalar_core_source in
         let out_bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         let exit_code = build_entry ~target:"c" entry out_bin in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        check_build_result "build exit" 0 exit_code;
         Unix.putenv "EMO_FFI_PROBE" "hello ffi";
         let out, err, proc_status = run_cmd (Filename.quote out_bin) in
         Alcotest.(check string) "output" expected out;
@@ -2579,7 +2544,7 @@ println("not reached")
         in
         let out_bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         let exit_code = build_entry ~target:"c" entry out_bin in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        check_build_result "build exit" 0 exit_code;
         let _, err, proc_status = run_cmd (Filename.quote out_bin) in
         Alcotest.(check bool)
           "message" true
@@ -2611,7 +2576,7 @@ println("not reached")
         let entry = scratch_entry "c-dynamic" c_dynamic_core_source in
         let out_bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         let exit_code = build_entry ~target:"c" entry out_bin in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        check_build_result "build exit" 0 exit_code;
         let out, err, proc_status = run_cmd (Filename.quote out_bin) in
         Alcotest.(check string) "output" expected out;
         match proc_status with
@@ -2629,13 +2594,13 @@ println("not reached")
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry = scratch_entry "c-child-raise" c_child_raise_source in
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
-        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c" (run_cmd (Filename.quote bin)) "still here\n");
     tc "a sent Box reaches the receiver as a snapshot" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry = scratch_entry "c-send-snapshot" c_send_snapshot_source in
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
-        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c" (run_cmd (Filename.quote bin)) "1\n99\n");
   ]
 
@@ -2663,9 +2628,7 @@ let socket_kind_pin ~name ?(cclibs = []) source expected =
   in
   Alcotest.(check string) "interpreter golden" expected interp_out;
   let bin = Filename.concat dir "main-c-bin" in
-  Alcotest.(check int)
-    "build exit" 0
-    (build_entry ~target:"c" ~cclibs entry bin);
+  check_build_result "build exit" 0 (build_entry ~target:"c" ~cclibs entry bin);
   check_run "c run" (run_cmd (Filename.quote bin)) expected
 
 (* TOFIX T-17: on `c` a socket handle boxed into a dynamic position used
@@ -2720,7 +2683,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 5.0) {
 |}
         in
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
-        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c net backpressure"
           (run_cmd (Filename.quote bin))
           "8388608\nok\nwritten\n");
@@ -2758,7 +2721,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 5.0) {
 |}
         in
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
-        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         let out, _, _ = run_cmd (Filename.quote bin) in
         Alcotest.(check bool)
           "timed out writing" true
@@ -2953,13 +2916,12 @@ let c_examples_tests =
             if tls_needed then Option.value (Lazy.force tls_cclibs) ~default:[]
             else []
           in
-          let exit_code =
-            in_example name (fun () ->
-                Emo_cli.build_file ~entry:"main.emo" ~output:out_bin
-                  ~specialize:false ~cclibs ~native:Emo_project.no_native_inputs
-                  ~target:"c" ~profile:"kernel" ~wasi:false)
-          in
-          Alcotest.(check int) "build exit" 0 exit_code;
+          Emo_test_support.check_build ~label:(name ^ " c build") (fun () ->
+              in_example name (fun () ->
+                  Emo_cli.build_file ~entry:"main.emo" ~output:out_bin
+                    ~specialize:false ~cclibs
+                    ~native:Emo_project.no_native_inputs ~target:"c"
+                    ~profile:"kernel" ~wasi:false));
           (* A TLS golden runs from its own directory: the program
              opens its checked-in fixtures by their relative names and
              the client verifies against the CA through
@@ -2970,31 +2932,22 @@ let c_examples_tests =
                 (Filename.quote dir) (Filename.quote out_bin)
             else Filename.quote out_bin
           in
-          let out, err, proc_status = run_cmd run_it in
-          ignore (err, proc_status);
-          Alcotest.(check string) "output" expected out;
+          let run_result = run_cmd run_it in
+          Emo_test_support.check_run name run_result expected;
           (* The TLS gate pin (step 51): a program that never touches
              TLS links with no SSL_ symbol undefined, so the
              conditional linkage cannot silently rot into
              always-linked. A TLS golden links the libraries by
              design, so the pin is theirs to skip. *)
           if not tls_needed then begin
-            let nm_out, _, _ =
+            let nm_result =
               run_cmd (Printf.sprintf "nm -u %s" (Filename.quote out_bin))
             in
+            Emo_test_support.check_status "nm -u" nm_result;
+            let nm_out, _, _ = nm_result in
             Alcotest.(check bool)
               "no SSL_ symbol undefined" false (contains nm_out "SSL_")
-          end;
-          match proc_status with
-          | Unix.WEXITED 0 -> ()
-          | s ->
-              Alcotest.fail
-                (Printf.sprintf "the binary exited %s: %s"
-                   (match s with
-                   | Unix.WEXITED n -> string_of_int n
-                   | Unix.WSIGNALED n -> Printf.sprintf "signal %d" n
-                   | Unix.WSTOPPED n -> Printf.sprintf "stop %d" n)
-                   err)))
+          end))
     c_goldens
 
 (* T51.4: the c runtime's own TLS server and client in one binary —
@@ -3068,8 +3021,7 @@ case emo.net_tls_connect("localhost", listener.port(), 5.0) {
 |}
              fixture fixture);
         let bin = Filename.concat dir "main-c-bin" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"c" ~cclibs entry bin);
         let ca = fixture ^ "tls-ca.pem" in
         check_run "c loopback"
@@ -3163,8 +3115,7 @@ case use(TlsDialer.new(), listener.port()) {
 |}
              fixture fixture);
         let bin = Filename.concat dir "main-c-bin" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"c" ~cclibs entry bin);
         let ca = fixture ^ "tls-ca.pem" in
         check_run "c method walk"
@@ -3245,8 +3196,7 @@ Dialer.new(listener.port())
 |}
              fixture fixture);
         let bin = Filename.concat dir "main-c-bin" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"c" ~cclibs entry bin);
         let ca = fixture ^ "tls-ca.pem" in
         check_run "c ctor walk"
@@ -3327,8 +3277,7 @@ case emo.net_tls_connect_insecure("127.0.0.1", self_listener.port(), 5.0) {
 |}
              fixture fixture fixture fixture);
         let bin = Filename.concat dir "main-c-bin" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"c" ~cclibs entry bin);
         let ca = fixture ^ "tls-ca.pem" in
         check_run "c tls pins"
@@ -3404,8 +3353,7 @@ case net.tls_connect_with("127.0.0.1", listener.port(), 5.0, client_options) {
 |}
              fixture fixture fixture fixture fixture fixture);
         let bin = Filename.concat dir "main-c-bin" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"c" ~cclibs entry bin);
         check_run "c tls policy"
           (run_cmd (Filename.quote bin))
@@ -3453,7 +3401,7 @@ println(triple(14))
         close_out oc;
         let out_bin = Filename.concat dir "main-c-bin" in
         let exit_code = build_entry ~target:"c" ~cclibs:[ "m" ] entry out_bin in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        check_build_result "build exit" 0 exit_code;
         (* The defs header declares the program's def and the foreign
            symbols — the contract an FFI shim compiles against. *)
         let lines =
@@ -3543,7 +3491,7 @@ println(counter_close(c))
         let exit_code =
           build_entry ~target:"c" ~cclibs:[ lib_a ] entry out_bin
         in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        check_build_result "build exit" 0 exit_code;
         let out, _, proc_status = run_cmd (Filename.quote out_bin) in
         Alcotest.(check string) "output" "42\n42\n" out;
         match proc_status with
@@ -3561,7 +3509,7 @@ println(ident(1))
         in
         let out_bin = Filename.concat (Filename.dirname entry) "native-bin" in
         let exit_code = build_entry ~target:"ocaml" entry out_bin in
-        Alcotest.(check int) "refused" 65 exit_code);
+        check_build_result "refused" 65 exit_code);
   ]
 
 (* The callback contract (CHECK.md, 2026-10-11): a foreign parameter
@@ -3630,7 +3578,7 @@ run_greet(Polite.new(), 1)
         close_out oc;
         let out_bin = Filename.concat dir "main-c-bin" in
         let exit_code = build_entry ~target:"c" ~cclibs:[ obj ] entry out_bin in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        check_build_result "build exit" 0 exit_code;
         let out, err, proc_status = run_cmd (Filename.quote out_bin) in
         Alcotest.(check string)
           "output"
@@ -3698,7 +3646,7 @@ println(keep.length())
         close_out oc;
         let out_bin = Filename.concat dir "main-c-bin" in
         let exit_code = build_entry ~target:"c" entry out_bin in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        check_build_result "build exit" 0 exit_code;
         let out, _, proc_status = run_cmd (Filename.quote out_bin) in
         Alcotest.(check string) "output" "0\n1\n" out;
         match proc_status with
@@ -3890,7 +3838,7 @@ if c1 == c2 {
         close_out oc;
         let out_bin = Filename.concat dir "main-c-bin" in
         let exit_code = build_entry ~target:"c" entry out_bin in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        check_build_result "build exit" 0 exit_code;
         let out, _, proc_status = run_cmd (Filename.quote out_bin) in
         Alcotest.(check string) "output" "0\n0\n0\n0\nmodel stable\n" out;
         match proc_status with
@@ -3964,7 +3912,7 @@ println(stretch(((1.0, 2.0), 3.0)))
         close_out oc;
         let out_bin = Filename.concat dir "main-c-bin" in
         let exit_code = build_entry ~target:"c" ~cclibs:[ obj ] entry out_bin in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        check_build_result "build exit" 0 exit_code;
         let out, err, proc_status = run_cmd (Filename.quote out_bin) in
         Alcotest.(check string) "output" "5.0\n(1.5, 2.5)\n(3.0, 6.0)\n" out;
         match proc_status with
@@ -4750,31 +4698,22 @@ let riscv64_examples_tests =
           let dir = Filename.concat examples_dir name in
           let expected = read_file (Filename.concat dir "expected.txt") in
           let out_elf = Filename.concat scratch (name ^ "-riscv64.elf") in
-          let exit_code =
-            in_example name (fun () ->
-                Emo_cli.build_file ~entry:"main.emo" ~output:out_elf
-                  ~specialize:false ~cclibs:[]
-                  ~native:Emo_project.no_native_inputs ~target:"riscv64"
-                  ~profile:"kernel" ~wasi:false)
-          in
-          Alcotest.(check int) "build exit" 0 exit_code;
+          Emo_test_support.check_build ~label:(name ^ " riscv64 build")
+            (fun () ->
+              in_example name (fun () ->
+                  Emo_cli.build_file ~entry:"main.emo" ~output:out_elf
+                    ~specialize:false ~cclibs:[]
+                    ~native:Emo_project.no_native_inputs ~target:"riscv64"
+                    ~profile:"kernel" ~wasi:false));
           let cmd =
             Printf.sprintf
               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
               (Filename.quote out_elf)
           in
           let serial, err, proc_status = run_cmd cmd in
-          Alcotest.(check string) "output" expected (riscv64_payload serial);
-          match proc_status with
-          | Unix.WEXITED 0 -> ()
-          | s ->
-              Alcotest.fail
-                (Printf.sprintf "the image exited %s: %s"
-                   (match s with
-                   | Unix.WEXITED n -> string_of_int n
-                   | Unix.WSIGNALED n -> Printf.sprintf "signal %d" n
-                   | Unix.WSTOPPED n -> Printf.sprintf "stop %d" n)
-                   err)))
+          Emo_test_support.check_run name
+            (riscv64_payload serial, err, proc_status)
+            expected))
     [
       "hello_world";
       "fib";
@@ -4821,8 +4760,7 @@ let riscv64_refusal_tests =
            riscv64 examples extend, minus the QEMU half they also need. *)
         if Emo_cli.riscv_binutils_prefix () = None then Alcotest.skip ();
         let entry = scratch_entry "riscv-map" {|println({ "a": 1 })|} in
-        Alcotest.(check int)
-          "exit" 0
+        check_build_result "exit" 0
           (build_entry ~target:"riscv64" entry
              (Filename.concat (Filename.dirname entry) "out")));
     tc "the refusals name the construct" (fun () ->
@@ -5230,8 +5168,7 @@ let foreign_tests =
         if not (Lazy.force cc_available) then Alcotest.skip ();
         List.iter
           (fun target ->
-            Alcotest.(check int)
-              (target ^ " build exit") 0
+            check_build_result (target ^ " build exit") 0
               (build foreign_decl_source target "main-decl"))
           [ "c"; "ocaml" ]);
     tc "a call to a foreign definition refuses off the native targets"
@@ -5239,7 +5176,7 @@ let foreign_tests =
         let build_call target = build foreign_call_source target "main-call" in
         List.iter
           (fun (target, emit) ->
-            Alcotest.(check int) (target ^ " build exit") 65 (build_call target);
+            check_build_result (target ^ " build exit") 65 (build_call target);
             match refusal target foreign_call_source emit with
             | None -> Alcotest.fail (target ^ ": expected a refusal")
             | Some message ->
@@ -5261,20 +5198,16 @@ let foreign_tests =
       (fun () ->
         List.iter
           (fun target ->
-            Alcotest.(check int)
-              (target ^ " build exit") 65
+            check_build_result (target ^ " build exit") 65
               (build foreign_value_source target "main-value"))
           [ "wasm"; "beam"; "typescript"; "riscv64" ]);
     tc "the c and ocaml targets really call through" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry = scratch_entry "foreign-call-c" foreign_call_source in
         let bin = Filename.concat (Filename.dirname entry) "main-call" in
-        Alcotest.(check int)
-          "c build exit" 0
-          (build_entry ~target:"c" entry bin);
+        check_build_result "c build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c" (run_cmd (Filename.quote bin)) "2.0\n";
-        Alcotest.(check int)
-          "ocaml build exit" 0
+        check_build_result "ocaml build exit" 0
           (build foreign_call_source "ocaml" "main-call"));
   ]
 
@@ -5292,13 +5225,13 @@ let specialization_tests =
             (Filename.concat examples_dir "specialize_shapes/expected.txt")
         in
         let bin = Filename.concat scratch "specialize-shapes-bin" in
-        let exit_code =
-          in_example "specialize_shapes" (fun () ->
-              Emo_cli.build_file ~entry:"main.emo" ~output:bin ~specialize:true
-                ~cclibs:[] ~native:Emo_project.no_native_inputs ~target:"ocaml"
-                ~profile:"kernel" ~wasi:false)
-        in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        Emo_test_support.check_build ~label:"specialize_shapes ocaml build"
+          (fun () ->
+            in_example "specialize_shapes" (fun () ->
+                Emo_cli.build_file ~entry:"main.emo" ~output:bin
+                  ~specialize:true ~cclibs:[]
+                  ~native:Emo_project.no_native_inputs ~target:"ocaml"
+                  ~profile:"kernel" ~wasi:false));
         check_run "ocaml" (run_cmd (Filename.quote bin)) expected);
     tc "a body with container literals stays dynamic and runs" (fun () ->
         let entry =
@@ -5318,8 +5251,7 @@ println(arr(8))
 |}
         in
         let bin = Filename.concat (Filename.dirname entry) "main-bin" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"ocaml" ~specialize:true entry bin);
         check_run "ocaml" (run_cmd (Filename.quote bin)) "7\n8\n");
     tc "a value of a dynamic def keeps the body dynamic" (fun () ->
@@ -5338,8 +5270,7 @@ println(keep(5))
 |}
         in
         let bin = Filename.concat (Filename.dirname entry) "main-bin" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"ocaml" ~specialize:true entry bin);
         check_run "ocaml" (run_cmd (Filename.quote bin)) "5\n");
   ]
@@ -5907,8 +5838,7 @@ let new_tests =
           (in_dir dir (fun () ->
                Emo_cli.check_file ~target:None ~file:entry ~color:false
                  ~error_limit:20));
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"c" ~specialize:true entry bin);
         let out, _, _ = run_cmd (Filename.quote bin) in
         let first_line = List.hd (String.split_on_char '\n' out) in
@@ -6533,8 +6463,7 @@ println("ready")
 |}
         in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"browser" entry (Filename.concat dir "app"));
         let bundle = Filename.concat dir "app.js" in
         Alcotest.(check bool) "one bundle" true (Sys.file_exists bundle);
@@ -6572,8 +6501,7 @@ emo.dom_sink() -> (tag Int64) { println("event ${tag}") }
 |}
         in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"browser" entry (Filename.concat dir "app"));
         write_file (Filename.concat dir "run.js") browser_event_harness;
         check_run "browser event"
@@ -6938,13 +6866,13 @@ let manifest_entry_tests =
                  ~specialize:false ~cclibs:[]
                  ~native:Emo_project.no_native_inputs ~target:"wasm"
                  ~profile:"kernel" ~wasi:false));
-        Alcotest.(check int)
-          "exit" 0
-          (in_dir dir (fun () ->
-               Emo_cli.build_file ~entry:"main.emo" ~output:"manifest-entry"
-                 ~specialize:false ~cclibs:[]
-                 ~native:Emo_project.no_native_inputs ~target:"wasm"
-                 ~profile:"kernel" ~wasi:false)));
+        Emo_test_support.check_build ~label:"manifest-entry wasm build"
+          (fun () ->
+            in_dir dir (fun () ->
+                Emo_cli.build_file ~entry:"main.emo" ~output:"manifest-entry"
+                  ~specialize:false ~cclibs:[]
+                  ~native:Emo_project.no_native_inputs ~target:"wasm"
+                  ~profile:"kernel" ~wasi:false)));
   ]
 
 (* A built artifact reaches the caller through one copy out of the build
@@ -6977,6 +6905,60 @@ let build_delivery_tests =
           (contains err "emo build: could not write `out.ts`");
         Alcotest.(check string)
           "the old file is left as it was" "stale\n" (read_file out));
+    tc "concurrent delivery over a running executable stays whole" (fun () ->
+        let dir = Filename.concat scratch "atomic-deliver" in
+        if not (Sys.file_exists dir) then Unix.mkdir dir 0o755;
+        let cache_file = Filename.concat dir "cached-artifact" in
+        let out = Filename.concat dir "live-artifact" in
+        let put_script path text =
+          write_file path text;
+          Unix.chmod path 0o755
+        in
+        put_script cache_file "#!/bin/sh\necho v1\n";
+        Emo_cli.deliver ~output:out cache_file;
+        Alcotest.(check int)
+          "executable mode survives" 0o755
+          ((Unix.stat out).Unix.st_perm land 0o777);
+        (* Readers execute the delivered file in a loop while writers
+           swap the cache entry and deliver over it repeatedly: an
+           in-place truncate-and-copy would either ETXTBSY or run a
+           half-written script. *)
+        let stop_at = Unix.gettimeofday () +. 1.5 in
+        let readers =
+          List.init 4 (fun _ ->
+              match Unix.fork () with
+              | 0 ->
+                  let ok = ref true in
+                  while Unix.gettimeofday () < stop_at do
+                    let o, _, st = run_cmd (Filename.quote out) in
+                    if st <> Unix.WEXITED 0 || (o <> "v1\n" && o <> "v2\n") then
+                      ok := false
+                  done;
+                  Unix._exit (if !ok then 0 else 1)
+              | pid -> pid)
+        in
+        let rec write_loop n =
+          if Unix.gettimeofday () < stop_at then begin
+            let tag = if n mod 2 = 0 then "v1" else "v2" in
+            put_script cache_file (Printf.sprintf "#!/bin/sh\necho %s\n" tag);
+            Emo_cli.store_cache ~src:cache_file
+              ~cache_file:(cache_file ^ ".store");
+            Emo_cli.deliver ~output:out (cache_file ^ ".store");
+            write_loop (n + 1)
+          end
+        in
+        write_loop 0;
+        List.iter
+          (fun pid ->
+            let _, st = Unix.waitpid [] pid in
+            Alcotest.(check int)
+              "reader survived every swap" 0
+              (match st with Unix.WEXITED n -> n | _ -> 1))
+          readers;
+        let entries = Array.to_list (Sys.readdir dir) in
+        Alcotest.(check bool)
+          "no temporary siblings left behind" false
+          (List.exists (fun n -> contains n ".tmp-") entries));
   ]
 
 (* The defects CHECK.md recorded and their fixes: a message sent on
@@ -6992,8 +6974,7 @@ let cross_target_tests =
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "cross-ts-send" c_send_snapshot_source in
         let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"typescript" entry out_ts);
         check_run "typescript"
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
@@ -7025,8 +7006,7 @@ receive {
 |}
         in
         let out_wasm = Filename.concat (Filename.dirname entry) "main.wasm" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"wasm" entry out_wasm);
         check_run "wasm"
           (run_cmd
@@ -7076,8 +7056,7 @@ receive {
 |}
         in
         let out_wasm = Filename.concat (Filename.dirname entry) "main.wasm" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"wasm" entry out_wasm);
         check_run "wasm"
           (run_cmd
@@ -7113,8 +7092,7 @@ main()
 |}
         in
         let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"typescript" entry out_ts);
         check_run "typescript"
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
@@ -7141,8 +7119,7 @@ println("abc".substring(1, 2))
 |}
         in
         let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"typescript" entry out_ts);
         check_run "typescript"
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
@@ -7183,8 +7160,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 5.0) {
 |}
         in
         let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"typescript" entry out_ts);
         check_run "typescript"
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
@@ -7213,8 +7189,7 @@ main()
 |}
         in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"beam" entry (Filename.concat dir "app"));
         check_run "beam"
           (run_cmd
@@ -7242,8 +7217,7 @@ main()
   expect_equal(2, 1 + 1)
 }
 |};
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"beam" entry (Filename.concat dir "app"));
         check_run "beam"
           (run_cmd
@@ -7291,15 +7265,13 @@ def bump() Int64 {
         Alcotest.(check string)
           "interpreter output" expected (Buffer.contents out);
         let out_ts = Filename.concat dir "main" in
-        Alcotest.(check int)
-          "typescript build exit" 0
+        check_build_result "typescript build exit" 0
           (build_entry ~target:"typescript" entry out_ts);
         check_run "typescript"
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
           expected;
         let out_wasm = Filename.concat dir "mainwasm.wasm" in
-        Alcotest.(check int)
-          "wasm build exit" 0
+        check_build_result "wasm build exit" 0
           (build_entry ~target:"wasm" entry out_wasm);
         check_run "wasm"
           (run_cmd
@@ -7309,8 +7281,7 @@ def bump() Int64 {
           expected;
         if beam_enabled && Lazy.force beam_ready then (
           let out_beam = Filename.concat dir "mainapp" in
-          Alcotest.(check int)
-            "beam build exit" 0
+          check_build_result "beam build exit" 0
             (build_entry ~target:"beam" entry out_beam);
           check_run "beam"
             (run_cmd
@@ -7339,8 +7310,7 @@ main()
 |}
         in
         let bin = Filename.concat (Filename.dirname entry) "main-ocaml-bin" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"ocaml" entry bin);
         check_run "ocaml" (run_cmd (Filename.quote bin)) "12 = 3\n");
     tc "an ocaml body ending in a store or a binding answers Void" (fun () ->
@@ -7393,8 +7363,7 @@ println(cell[0])
 |}
         in
         let bin = Filename.concat (Filename.dirname entry) "main-ocaml-bin" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"ocaml" entry bin);
         check_run "ocaml"
           (run_cmd (Filename.quote bin))
@@ -7426,7 +7395,7 @@ let term_entry name source =
 let term_tests =
   let build_term name source =
     let entry, bin = term_entry name source in
-    Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry bin);
+    check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
     bin
   in
   let run_with_input bin input =
@@ -7585,7 +7554,7 @@ let check_hosted ?(files = []) name source expected =
   let target which output run =
     match build_entry ~target:which entry (Filename.concat dir output) with
     | 0 -> check_run which (run ()) expected
-    | n -> Alcotest.fail (Printf.sprintf "%s build exited %d" which n)
+    | n -> Alcotest.failf "%s build exited %d\n%s" which n !last_build_log
   in
   target "ocaml" "app-ocaml" (fun () ->
       run_cmd (Filename.quote (Filename.concat dir "app-ocaml")));
@@ -7695,9 +7664,7 @@ let cross_target_refusal_tests =
               in
               let dir = Filename.dirname entry in
               let out = Filename.concat dir "app" in
-              Alcotest.(check int)
-                "build exit" 0
-                (build_entry ~target entry out);
+              check_build_result "build exit" 0 (build_entry ~target entry out);
               let text, status =
                 match target with
                 | "c" ->
@@ -7843,7 +7810,7 @@ receive {
    goldens do; the answer is (stdout, stderr, status). *)
 let gradual_run ~target ~entry ~out () =
   let dir = Filename.dirname entry in
-  Alcotest.(check int) "build exit" 0 (build_entry ~target entry out);
+  check_build_result "build exit" 0 (build_entry ~target entry out);
   match target with
   | "wasm" ->
       run_cmd
@@ -8115,8 +8082,7 @@ let metal_memory_tests =
     if not (Lazy.force riscv64_available) then Alcotest.skip ();
     let entry = scratch_entry name source in
     let elf = Filename.concat (Filename.dirname entry) "app.elf" in
-    Alcotest.(check int)
-      "riscv64 build" 0
+    check_build_result "riscv64 build" 0
       (build_entry ~target:"riscv64" entry elf);
     let serial, err, status =
       run_cmd
@@ -8329,23 +8295,20 @@ println(served)
            below: the receive-handler lowering cannot see a module const
            yet (the pre-existing gap CHECK.md records), so program A's
            cross-process sharing pins on these four. *)
-        Alcotest.(check int)
-          "ocaml build" 0
+        check_build_result "ocaml build" 0
           (build_entry ~target:"ocaml" entry (Filename.concat dir "app-ocaml"));
         check_run "ocaml"
           (run_cmd (Filename.quote (Filename.concat dir "app-ocaml")))
           expected;
         if Lazy.force cc_available then begin
-          Alcotest.(check int)
-            "c build" 0
+          check_build_result "c build" 0
             (build_entry ~target:"c" entry (Filename.concat dir "app-c"));
           check_run "c"
             (run_cmd (Filename.quote (Filename.concat dir "app-c")))
             expected
         end;
         if Lazy.force node_available then begin
-          Alcotest.(check int)
-            "typescript build" 0
+          check_build_result "typescript build" 0
             (build_entry ~target:"typescript" entry
                (Filename.concat dir "app-ts"));
           check_run "typescript"
@@ -8354,8 +8317,7 @@ println(served)
             expected
         end;
         if beam_enabled && Lazy.force beam_ready then begin
-          Alcotest.(check int)
-            "beam build" 0
+          check_build_result "beam build" 0
             (build_entry ~target:"beam" entry (Filename.concat dir "app"));
           check_run "beam"
             (run_cmd
@@ -8438,8 +8400,7 @@ let atomic_wasm_tests =
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "atomic-wasm" atomic_wasm_source in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "wasm build" 0
+        check_build_result "wasm build" 0
           (build_entry ~target:"wasm" entry (Filename.concat dir "app.wasm"));
         check_run "wasm"
           (run_cmd
@@ -8499,8 +8460,7 @@ println(toggle.flip(false))
 
 let atomic_riscv64_tests =
   let boot entry elf expected =
-    Alcotest.(check int)
-      "riscv64 build" 0
+    check_build_result "riscv64 build" 0
       (build_entry ~target:"riscv64" entry elf);
     let serial, err, status =
       run_cmd
@@ -8700,7 +8660,7 @@ let atomic_bytes_run_tests =
           let entry = Filename.concat dir "main.emo" in
           write_file entry atomic_bytes_run_source;
           let out = Filename.concat dir "main" in
-          Alcotest.(check int) "build exit" 0 (build_entry ~target entry out);
+          check_build_result "build exit" 0 (build_entry ~target entry out);
           let cmd =
             match target with
             | "beam" ->
@@ -9322,7 +9282,7 @@ let pid_render_tests =
     tc "c: the Pid render family answers the root's pid" (fun () ->
         let entry = scratch_entry "pid-render" pid_render_source in
         let out = Filename.concat (Filename.dirname entry) "main" in
-        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry out);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
         check_run "c run"
           (run_cmd (Filename.quote out))
           "<pid 1>\n<pid 1>\n<pid 1>\ntrue\n");
@@ -9330,8 +9290,7 @@ let pid_render_tests =
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
         let entry = scratch_entry "riscv64-pid-render" pid_render_source in
         let elf = Filename.concat (Filename.dirname entry) "app.elf" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"riscv64" entry elf);
         let serial, err, status =
           run_cmd
@@ -9388,8 +9347,7 @@ let value_churn_tests =
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
         let entry = scratch_entry "riscv64-value-churn" value_churn_source in
         let elf = Filename.concat (Filename.dirname entry) "app.elf" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"riscv64" entry elf);
         let serial, err, status =
           run_cmd
@@ -9435,8 +9393,7 @@ let value_cap_tests =
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
         let entry = scratch_entry "riscv64-value-cap" value_cap_source in
         let elf = Filename.concat (Filename.dirname entry) "app.elf" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"riscv64" entry elf);
         let serial, err, status =
           run_cmd
@@ -9501,8 +9458,7 @@ let pid_spawn_tests =
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "ts-pid-identity" pid_identity_source in
         let out = Filename.concat (Filename.dirname entry) "app" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"typescript" entry out);
         check_run "typescript"
           (run_cmd (Printf.sprintf "node %s" (Filename.quote (out ^ ".ts"))))
@@ -9513,8 +9469,7 @@ let pid_spawn_tests =
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
         let entry = scratch_entry "riscv64-pid-identity" pid_identity_source in
         let elf = Filename.concat (Filename.dirname entry) "app.elf" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"riscv64" entry elf);
         let serial, err, status =
           run_cmd
@@ -9529,9 +9484,7 @@ let pid_spawn_tests =
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "wasm-pid-identity" pid_identity_source in
         let out = Filename.concat (Filename.dirname entry) "app" in
-        Alcotest.(check int)
-          "build exit" 0
-          (build_entry ~target:"wasm" entry out);
+        check_build_result "build exit" 0 (build_entry ~target:"wasm" entry out);
         check_run "wasm"
           (run_cmd
              (Printf.sprintf "node %s %s"
@@ -9542,7 +9495,7 @@ let pid_spawn_tests =
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry = scratch_entry "c-pid-guard" pid_guard_source in
         let out = Filename.concat (Filename.dirname entry) "app" in
-        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry out);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
         check_run "c run" (run_cmd (Filename.quote out)) pid_guard_out);
     tc "c: a block value spawns" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
@@ -9558,7 +9511,7 @@ receive {
 |}
         in
         let out = Filename.concat (Filename.dirname entry) "app" in
-        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry out);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
         check_run "c run" (run_cmd (Filename.quote out)) "11\n");
     (* A block parameter its body never reads takes no local in the
        generated C — one nobody reads is a -Wall warning, and the
@@ -9576,7 +9529,7 @@ println(second(4, self_pid()))
         in
         let dir = Filename.dirname entry in
         let out = Filename.concat dir "app" in
-        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry out);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
         let main_c = read_file (Filename.concat dir ".emo-build/main.c") in
         Alcotest.(check bool)
           "no local for an unread parameter"
@@ -9600,8 +9553,7 @@ let beam_pid_tests =
         if not (Lazy.force beam_ready) then Alcotest.skip ();
         let entry = scratch_entry "beam-pid-render" pid_render_source in
         let dir = Filename.dirname entry in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"beam" entry (Filename.concat dir "app"));
         check_run "beam"
           (run_cmd
@@ -9695,24 +9647,20 @@ let cross_target_is_kinds =
     match target with
     | "c" ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
-        Alcotest.(check int) "build exit" 0 (build_entry ~target:"c" entry out);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
         check_golden (run_cmd (Filename.quote out))
     | "ocaml" ->
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"ocaml" entry out);
         check_golden (run_cmd (Filename.quote out))
     | "typescript" ->
         if not (Lazy.force node_available) then Alcotest.skip ();
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"typescript" entry out);
         check_golden (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
     | "wasm" ->
         if not (Lazy.force node_available) then Alcotest.skip ();
-        Alcotest.(check int)
-          "build exit" 0
-          (build_entry ~target:"wasm" entry out);
+        check_build_result "build exit" 0 (build_entry ~target:"wasm" entry out);
         check_golden
           (run_cmd
              (Printf.sprintf "node %s %s"
@@ -9721,9 +9669,7 @@ let cross_target_is_kinds =
     | "beam" ->
         skip_unless_beam ();
         if not (Lazy.force beam_ready) then Alcotest.skip ();
-        Alcotest.(check int)
-          "build exit" 0
-          (build_entry ~target:"beam" entry out);
+        check_build_result "build exit" 0 (build_entry ~target:"beam" entry out);
         check_golden
           (run_cmd
              (Printf.sprintf
@@ -9732,8 +9678,7 @@ let cross_target_is_kinds =
     | "riscv64" ->
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
         let elf = out ^ ".elf" in
-        Alcotest.(check int)
-          "build exit" 0
+        check_build_result "build exit" 0
           (build_entry ~target:"riscv64" entry elf);
         let serial, err, status =
           run_cmd
@@ -9921,7 +9866,7 @@ let cross_target_arg_bind =
     let entry = scratch_entry name source in
     let dir = Filename.dirname entry in
     let out = Filename.concat dir "app" in
-    Alcotest.(check int) "build exit" 0 (build_entry ~target entry out);
+    check_build_result "build exit" 0 (build_entry ~target entry out);
     (dir, out)
   in
   let run_positive ~target name =
@@ -10152,7 +10097,7 @@ let cross_target_debug_quote =
     let entry = scratch_entry name source in
     let dir = Filename.dirname entry in
     let out = Filename.concat dir "app" in
-    Alcotest.(check int) "build exit" 0 (build_entry ~target entry out);
+    check_build_result "build exit" 0 (build_entry ~target entry out);
     (dir, out)
   in
   let run_built ~target dir out =

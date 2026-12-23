@@ -42,7 +42,66 @@ let deadline_tests =
         Unix.sleepf 2.5;
         Alcotest.(check bool)
           "the backgrounded child was killed too" false (Sys.file_exists marker));
+    tc "closing stdout and stderr early cannot escape the deadline" (fun () ->
+        let started = Unix.gettimeofday () in
+        let aborted =
+          aborts (fun () ->
+              Emo_test_support.run_cmd ~timeout:1.0 "exec 1>&- 2>&-; sleep 30")
+        in
+        let elapsed = Unix.gettimeofday () -. started in
+        Alcotest.(check bool) "aborted" true aborted;
+        Alcotest.(check bool) "bounded by the deadline" true (elapsed < 15.0));
+  ]
+
+let helper_tests =
+  [
+    tc "check_run accepts exit 0 with matching stdout" (fun () ->
+        Emo_test_support.check_run "echo"
+          (Emo_test_support.run_cmd "printf hello")
+          "hello");
+    tc "check_run fails a non-zero exit even when stdout matches" (fun () ->
+        let aborted =
+          aborts (fun () ->
+              Emo_test_support.check_run "short node"
+                (Emo_test_support.run_cmd "printf hi; echo crash >&2; exit 1")
+                "hi")
+        in
+        Alcotest.(check bool) "refused" true aborted);
+    tc "check_run fails a signal even when stdout matches" (fun () ->
+        let aborted =
+          aborts (fun () ->
+              Emo_test_support.check_run "signalled"
+                (Emo_test_support.run_cmd "kill -KILL $$")
+                "")
+        in
+        Alcotest.(check bool) "refused" true aborted);
+    tc "capture_io returns both streams and restores descriptors" (fun () ->
+        let v, out, err =
+          Emo_test_support.capture_io (fun () ->
+              Printf.printf "out text";
+              prerr_endline "err line";
+              42)
+        in
+        Alcotest.(check int) "value" 42 v;
+        Alcotest.(check string) "stdout" "out text" out;
+        Alcotest.(check string) "stderr" "err line\n" err;
+        let _, out2, err2 =
+          Emo_test_support.capture_io (fun () ->
+              ignore (Sys.command "echo child-out; echo child-err >&2"))
+        in
+        Alcotest.(check string) "child stdout captured" "child-out\n" out2;
+        Alcotest.(check string) "child stderr captured" "child-err\n" err2);
+    tc "check_build fails non-zero exit and passes expected exit" (fun () ->
+        Emo_test_support.check_build (fun () -> 0);
+        let aborted =
+          aborts (fun () ->
+              Emo_test_support.check_build (fun () ->
+                  prerr_endline "cc: synthetic error";
+                  70))
+        in
+        Alcotest.(check bool) "refused" true aborted);
   ]
 
 let () =
-  Alcotest.run ~bail:true "emo_test_support" [ ("deadline", deadline_tests) ]
+  Alcotest.run ~bail:true "emo_test_support"
+    [ ("deadline", deadline_tests); ("helpers", helper_tests) ]

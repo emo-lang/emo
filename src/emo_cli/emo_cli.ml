@@ -432,14 +432,76 @@ let write_browser_page ~(out : string) : bool =
    build failing — it used to warn, print `built`, and answer 0 with the
    old file standing (found 2026-12-06: dune's sandbox links a tracked
    output read-only, and a golden ran that stale emission). *)
+let tmp_counter = ref 0
+
+let tmp_sibling path =
+  incr tmp_counter;
+  Printf.sprintf "%s.tmp-%d-%d" path (Unix.getpid ()) !tmp_counter
+
+let copy_file_bytes src dst =
+  let ic = open_in_bin src in
+  let oc = open_out_bin dst in
+  try
+    let buf = Bytes.create 65536 in
+    let rec go () =
+      let n = input ic buf 0 (Bytes.length buf) in
+      if n > 0 then begin
+        output oc buf 0 n;
+        go ()
+      end
+    in
+    go ();
+    close_in ic;
+    close_out oc
+  with exn ->
+    close_in_noerr ic;
+    close_out_noerr oc;
+    raise exn
+
+(* Copies into a fresh sibling then renames over the destination: a
+   concurrent build either sees no cache entry or the whole one, and
+   delivery never truncates a destination another process is running
+   (or trips ETXTBSY doing so). *)
 let deliver ~(output : string) (cache_file : string) : unit =
-  if
-    Emo_tool.run_status
-      (Printf.sprintf "cp %s %s"
-         (Filename.quote cache_file)
-         (Filename.quote output))
-    <> 0
-  then raise (Delivery_failed output)
+  let tmp = tmp_sibling output in
+  try
+    (* Rename replaces a read-only directory entry where `cp` refused to
+       open it; a caller's protected output must still refuse and keep
+       its old bytes (the build_delivery pin). *)
+    if Sys.file_exists output then Unix.access output [ Unix.W_OK ];
+    copy_file_bytes cache_file tmp;
+    Unix.chmod tmp (Unix.stat cache_file).Unix.st_perm;
+    Unix.rename tmp output
+  with exn ->
+    (try Sys.remove tmp with _ -> ());
+    prerr_endline
+      (Printf.sprintf "emo build: could not deliver %s to %s: %s" cache_file
+         output (Printexc.to_string exn));
+    raise (Delivery_failed output)
+
+(* Publishing into the cache is atomic for the same reason, and stays
+   non-fatal when it fails, like the old `cp` under `run_or_warn`. *)
+let store_cache ~(src : string) ~(cache_file : string) : unit =
+  let tmp = tmp_sibling cache_file in
+  try
+    copy_file_bytes src tmp;
+    Unix.chmod tmp (Unix.stat src).Unix.st_perm;
+    Unix.rename tmp cache_file
+  with _ ->
+    (try Sys.remove tmp with _ -> ());
+    prerr_endline
+      (Printf.sprintf "emo build: warning: could not write cache %s" cache_file)
+
+let write_cache_string ~(cache_file : string) (contents : string) : unit =
+  let tmp = tmp_sibling cache_file in
+  try
+    let oc = open_out_bin tmp in
+    output_string oc contents;
+    close_out oc;
+    Unix.rename tmp cache_file
+  with exn ->
+    (try Sys.remove tmp with _ -> ());
+    raise exn
 
 let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
     ~(cclibs : string list) ~(native : Emo_project.native_inputs)
@@ -597,9 +659,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   0
                 end
                 else begin
-                  let oc = open_out_bin cache_file in
-                  output_string oc source;
-                  close_out oc;
+                  write_cache_string ~cache_file source;
                   deliver ~output:out cache_file;
                   Printf.printf "built %s\n" out;
                   0
@@ -654,13 +714,15 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                      {stripTypeScriptTypes}=require(\"node:module\");const \
                      fs=require(\"node:fs\");fs.writeFileSync(process.argv[2],stripTypeScriptTypes(fs.readFileSync(process.argv[1],\"utf8\")));"
                   in
+                  let strip_out = tmp_sibling cache_file in
                   let rc =
                     Emo_tool.run_status
                       (Printf.sprintf "node --no-warnings -e %s %s %s"
                          (Filename.quote strip) (Filename.quote ts_file)
-                         (Filename.quote cache_file))
+                         (Filename.quote strip_out))
                   in
                   if rc <> 0 then begin
+                    (try Sys.remove strip_out with _ -> ());
                     prerr_endline
                       "emo build: node could not strip the bundle's types — \
                        the browser target needs Node >= 22.13 \
@@ -668,6 +730,10 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                     69
                   end
                   else begin
+                    (try Unix.rename strip_out cache_file
+                     with _ ->
+                       (try Sys.remove strip_out with _ -> ());
+                       raise (Delivery_failed cache_file));
                     deliver ~output:out cache_file;
                     Printf.printf "built %s\n" out;
                     if write_browser_page ~out then
@@ -704,9 +770,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   0
                 end
                 else begin
-                  let oc = open_out_bin cache_file in
-                  output_string oc source;
-                  close_out oc;
+                  write_cache_string ~cache_file source;
                   deliver ~output:out cache_file;
                   Printf.printf "built %s\n" out;
                   0
@@ -903,10 +967,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                       70
                     end
                     else begin
-                      ignore
-                        (Emo_tool.run_or_warn ~what:"emo build"
-                           (Printf.sprintf "cp %s %s" (Filename.quote output)
-                              (Filename.quote cache_binary)));
+                      store_cache ~src:output ~cache_file:cache_binary;
                       Printf.printf "built %s\n" output;
                       0
                     end
@@ -1066,10 +1127,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                       70
                     end
                     else begin
-                      ignore
-                        (Emo_tool.run_or_warn ~what:"emo build"
-                           (Printf.sprintf "cp %s %s" (Filename.quote output)
-                              (Filename.quote cache_binary)));
+                      store_cache ~src:output ~cache_file:cache_binary;
                       Printf.printf "built %s\n" output;
                       0
                     end

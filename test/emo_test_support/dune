@@ -1,7 +1,7 @@
 (library
  (name emo_test_support)
  (modules emo_test_support)
- (libraries alcotest unix))
+ (libraries alcotest unix emo_tool))
 
 (executable
  (name emo_test_support_test)

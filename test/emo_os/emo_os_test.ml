@@ -127,14 +127,13 @@ let parity_metal_tests =
         let out_elf =
           Filename.concat (Filename.get_temp_dir_name ()) "emo-os-parity.elf"
         in
-        let exit_code =
-          in_dir dir (fun () ->
-              Emo_cli.build_file ~entry:"main.emo" ~output:out_elf
-                ~specialize:false ~cclibs:[]
-                ~native:Emo_project.no_native_inputs ~target:"riscv64"
-                ~profile:"kernel" ~wasi:false)
-        in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        Emo_test_support.check_build ~label:"os example riscv64 build"
+          (fun () ->
+            in_dir dir (fun () ->
+                Emo_cli.build_file ~entry:"main.emo" ~output:out_elf
+                  ~specialize:false ~cclibs:[]
+                  ~native:Emo_project.no_native_inputs ~target:"riscv64"
+                  ~profile:"kernel" ~wasi:false));
         (* The serial input rides a named pipe, written only after the
            greeting is on the wire: the service drains what the machine
            received, and OpenSBI's boot takes the UART first, so
@@ -467,14 +466,12 @@ let smoke_tests =
             output_string oc source;
             close_out oc)
           [ "beijing.rle"; "dark-road.rle" ];
-        let exit_code =
-          in_dir scratch (fun () ->
-              Emo_cli.build_file ~entry:"main.emo" ~output:"main.elf"
-                ~specialize:false ~cclibs:[]
-                ~native:Emo_project.no_native_inputs ~target:"riscv64"
-                ~profile:"kernel" ~wasi:false)
-        in
-        Alcotest.(check int) "build exit" 0 exit_code;
+        Emo_test_support.check_build ~label:"os corpus riscv64 build" (fun () ->
+            in_dir scratch (fun () ->
+                Emo_cli.build_file ~entry:"main.emo" ~output:"main.elf"
+                  ~specialize:false ~cclibs:[]
+                  ~native:Emo_project.no_native_inputs ~target:"riscv64"
+                  ~profile:"kernel" ~wasi:false));
         (* The corpus leg (emo-desktop A7.3, A8.3): run.sh asserts the
            loop's four frame digests out of the fb frame golden's
            `expected.txt` — the file the fb gate pins across every

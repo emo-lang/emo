@@ -32,12 +32,12 @@ let () =
              command)
     | _ -> None)
 
-(* The deadline is absolute and on the wall clock — OCaml's Unix binds
-   no monotonic one, and every other timer in this tree (the runtime's
-   timeouts, the test-side wait) reads the same clock. A step that the
-   system clock moves backwards past the deadline would be cut short;
-   at 600s that is not a hazard worth a dependency. *)
-let now () = Unix.gettimeofday ()
+(* The deadline is absolute on CLOCK_MONOTONIC: a wall-clock step (VM
+   time sync, NTP correction, host sleep-wake catch-up) must neither cut
+   a healthy tool's run short nor stretch a wedged one's deadline. *)
+external monotonic : unit -> float = "emo_tool_monotonic"
+
+let now = monotonic
 
 (* The shell's convention, and what `sh -c` itself reports for a job it
    lost to a signal. *)
@@ -124,7 +124,8 @@ let run_common ~(capture : bool) ~(timeout : float) (cmd : string) :
         if !status = None then
           if now () -. deadline >= 0.0 then timed_out := true
           else begin
-            ignore (Unix.select [] [] [] tick);
+            (try ignore (Unix.select [] [] [] tick)
+             with Unix.Unix_error (Unix.EINTR, _, _) -> ());
             wait ()
           end
       in
