@@ -6332,6 +6332,115 @@ println(metal_mem.read_word(16))
                      ds)));
   ]
 
+let syscall_signal_surface_tests =
+  let with_bundled f =
+    let saved = Sys.getenv_opt "EMO_REGISTRY" in
+    Unix.putenv "EMO_REGISTRY" "";
+    Fun.protect
+      ~finally:(fun () ->
+        match saved with
+        | Some v -> Unix.putenv "EMO_REGISTRY" v
+        | None -> Unix.putenv "EMO_REGISTRY" "")
+      f
+  in
+  let messages ds =
+    String.concat " | " (List.map (fun d -> d.Diagnostic.message) ds)
+  in
+  let check_diagnostics entry =
+    try Emo_project.check_entry ~target:(Some "riscv64") ~entry_file:entry
+    with Emo_project.Static_errors ds -> ds
+  in
+  let manifest =
+    {|package {
+  name = "local/sigapp"
+  version = "0.1.0"
+  targets = ["riscv64"]
+
+  deps {
+    "syscall" = "0.1.0"
+  }
+}
+|}
+  in
+  [
+    tc "the signal wrappers type-check for riscv64" (fun () ->
+        with_bundled (fun () ->
+            let entry =
+              with_project
+                [
+                  ("package.emo", manifest);
+                  ( "main.emo",
+                    {|import "syscall"
+
+def main() {
+  var m = 0
+  case syscall.sig_mask(0, 8192) {
+    (R.ok, old) then { m = old }
+    (R.error, why) then { println(why) }
+  }
+  const p = syscall.sig_pending()
+  case syscall.sig_action(13, 1) {
+    (R.ok, prev) then { m = m + prev }
+    (R.error, why) then { println(why) }
+  }
+  case syscall.kill(0, 0) {
+    (R.ok, _) then {}
+    (R.error, why) then { println(why) }
+  }
+  case syscall.pipe_write(8, 0, 0) {
+    (R.ok, _) then {}
+    (R.error, why) then {
+      if why == syscall.why_of(0 - 32) {
+        m = m + 1
+      }
+    }
+  }
+  println(m + p)
+}
+
+main()
+|}
+                  );
+                ]
+                "main.emo"
+            in
+            let ds = check_diagnostics entry in
+            Alcotest.(check string) "clean check" "" (messages ds)));
+    tc "sig_action returns a result pair, not a bare Int64" (fun () ->
+        with_bundled (fun () ->
+            let entry =
+              with_project
+                [
+                  ("package.emo", manifest);
+                  ( "main.emo",
+                    {|import "syscall"
+def need_i64(x Int64) Int64 { return x }
+println(need_i64(syscall.sig_action(13, 1)))
+|}
+                  );
+                ]
+                "main.emo"
+            in
+            let ds = check_diagnostics entry in
+            Alcotest.(check bool) "refused" true (ds <> [])));
+    tc "sig_mask refuses a non-Int64 mask" (fun () ->
+        with_bundled (fun () ->
+            let entry =
+              with_project
+                [
+                  ("package.emo", manifest);
+                  ( "main.emo",
+                    {|import "syscall"
+const m = syscall.sig_mask(0, "bad")
+|}
+                  );
+                ]
+                "main.emo"
+            in
+            let ds = check_diagnostics entry in
+            Alcotest.(check bool) "refused" true (ds <> [])));
+  ]
+
 let () =
   let all_groups =
     [
@@ -6354,6 +6463,7 @@ let () =
       ("riscv_native", riscv_native_tests);
       ("cross_module", cross_module_tests);
       ("command_targets", command_target_tests);
+      ("syscall_signal_surface", syscall_signal_surface_tests);
     ]
   in
   (* The two example-driven groups compile and run a whole example per

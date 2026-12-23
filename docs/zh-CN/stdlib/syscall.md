@@ -33,11 +33,12 @@ import "syscall"
 | `-4` | `bad argument` |
 | `-5` | `the kernel is out of a resource` |
 | `-6` | `no such file` |
+| `-32` | `broken pipe` |
 | 其他 | `unknown verb` |
 
 拒绝是应答，不是故障：调用者的寄存器完好，执行在 `ecall` 之后继续。
-有两个门不是这种可失败形状——`read` 与 `input_read` 返回裸 `Int64`——
-而 `exit` 从不返回。
+有三个门不是这种可失败形状——`read`、`input_read` 与 `sig_pending`
+返回裸 `Int64`——而 `exit` 从不返回。
 
 缓冲是调用程序自己内存里的裸地址，门在读写之前先检查它们：落在程序
 段之外的缓冲是 `outside the caller's memory`，落在没有所需权限的段里
@@ -84,6 +85,42 @@ def execve(name Int64, name_len Int64, args Int64, args_len Int64,
 - **`exec_args_env`** 在同一暂存页上再加环境文本。
 - **`execve`** 原地替换调用者的镜像：调用者保留 pid，成为新镜像。成功
   时从不返回。
+
+## 信号
+
+信号词表是八个编号：SIGINT `2`、SIGQUIT `3`、SIGKILL `9`、SIGUSR1
+`10`、SIGSEGV `11`、SIGPIPE `13`、SIGTERM `15`、SIGCHLD `17`。
+disposition 字为 `0` 默认动作、`1` 忽略(`SIG_IGN`)，或调用者
+可执行段内的一个处理器地址。阻塞掩码里某个信号的位是 `1 <<
+sig`。动词 64(`sig_return`)只属于 trampoline 页，这里没有它的包装。
+
+```emo
+def kill(pid Int64, sig Int64) (R, Int64)        // verb 61
+def sig_action(sig Int64, disp Int64) (R, Int64) // verb 62
+def sig_mask(how Int64, set Int64) (R, Int64)    // verb 63
+def sig_pending() Int64                          // verb 65
+```
+
+- **`kill`** 在目标上竖起 `sig`：正 `pid` 点名单个进程，`0` 是
+  调用者自己的进程组，负 `pid` 是其绝对值命名的进程组;信号 `0`
+  是权限探测，不竖起任何信号。答 `(R.ok, 0)` 或 `(R.error, why)`。
+- **`sig_action`** 设置 `sig` 的 disposition，并答旧的
+  (`(R.ok, old)`)。SIGKILL 不能被忽略或捕获(`bad argument`)。
+  disposition `1` 经 `fork` 由子进程继承。
+- **`sig_mask`** 调整阻塞掩码：`how` `0` 阻塞 `set` 里的信号，
+  `1` 解除阻塞，`2` 整体替换掩码;答 `(R.ok, old_mask)`。
+  SIGKILL 的位会被丢掉。在阻塞期间竖起的信号保持待决，直到被解除阻塞。
+- **`sig_pending`** 直接答调用者的待决信号字——已竖起但因掩码
+  或正在运行的处理器而尚未投递的信号。它从不拒绝。
+
+每次回到 U-mode 都会在调用者执行下一条指令之前做投递。往一个
+已经没有读者的管道调 `pipe_write` 会同时向写者竖起 SIGPIPE 并答
+`-32` 拒绝：默认 disposition 下写者在那里就死掉了，看不到
+`R.error`。向对端可能关闭的管道写入的程序(如 shell 会话的行写入)
+应当在 `fork` 之后的父进程里用 `sig_action(13, 1)` 忽略 SIGPIPE
+(子进程保持默认)。`SIG_IGN` 在投递时直接消费待决位，让这次写入
+正常答 `(R.error, "broken pipe")`;只靠阻塞则会把信号留作待决，
+在解除阻塞时投递。
 
 ## 文件
 

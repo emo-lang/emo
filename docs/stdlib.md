@@ -1526,15 +1526,17 @@ syscall.input_read()                    // Int64 — one packed input event
 
 A fallible door answers `(R.ok, payload)` or `(R.error, reason)`; the
 gate's reasons are `outside the caller's memory`, `not writable`,
-`bad argument`, `the kernel is out of a resource`, and `no such file`.
-Buffers are raw addresses in the calling program's own memory, checked
-by the gate before it reads or writes. `read` and `input_read` answer
-the raw `Int64` instead, and `exit` never returns.
+`bad argument`, `the kernel is out of a resource`, `no such file`, and
+`broken pipe`. Buffers are raw addresses in the calling program's own
+memory, checked by the gate before it reads or writes. `read`,
+`input_read` and `sig_pending` answer the raw `Int64` instead, and
+`exit` never returns.
 
 The doors cover the console and process half (`exit`, `write`, `read`,
 `input_read`, `spawn`, `wait`, `exec`, `execve`), the filesystem
 (`file_write`, `file_read`, `file_list`, `list_dir`, `file_remove`),
-the clock (`time`), and the desktop protocol's compositor surface —
+the signals (`kill`, `sig_action`, `sig_mask`, `sig_pending`), the
+clock (`time`), and the desktop protocol's compositor surface —
 window buffers, roles, workspaces, notifications, the clipboard, and
 the frame pulse.
 

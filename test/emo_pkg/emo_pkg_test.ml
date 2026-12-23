@@ -1250,7 +1250,7 @@ let embedded_stdlib_tests =
               | _ -> Alcotest.fail (Printf.sprintf "fetch failed for %s" name))
             (Emo_pkg.Registry.versions embedded ~name)
         in
-        List.iter compare_registry [ "file"; "http"; "net" ];
+        List.iter compare_registry [ "file"; "http"; "net"; "syscall" ];
         (* the embedded endpoint serves a stdlib-importing project with
            no filesystem registry at all *)
         match
@@ -1267,6 +1267,47 @@ let embedded_stdlib_tests =
                  (fun (p, _) -> Filename.basename p = "package.emo")
                  f.Emo_pkg.Registry.f_files)
         | Error m -> Alcotest.fail m);
+    tc "the EmoOS package locks pin the bundled syscall checksum" (fun () ->
+        let v =
+          match Emo_pkg.Version.parse "0.1.0" with
+          | Ok v -> v
+          | Error _ -> Alcotest.fail "bad version"
+        in
+        match
+          Emo_pkg.Registry.fetch Emo_pkg.Registry.Embedded ~name:"syscall"
+            ~version:v
+        with
+        | Error m -> Alcotest.fail m
+        | Ok f ->
+            let locks =
+              [
+                "projects/emo-os/hello/package.lock";
+                "projects/emo-os/shell/package.lock";
+                "projects/emo-desktop/fb/winbuf/package.lock";
+                "projects/emo-desktop/fb/apps/counter/package.lock";
+                "projects/emo-desktop/fb/apps/editor/package.lock";
+                "projects/emo-desktop/fb/apps/files/package.lock";
+                "projects/emo-desktop/fb/apps/terminal/package.lock";
+              ]
+            in
+            List.iter
+              (fun rel ->
+                let path = from_original_cwd ("../../" ^ rel) in
+                match Emo_pkg.Lockfile.read path with
+                | Error _ -> Alcotest.fail ("lockfile unreadable: " ^ rel)
+                | Ok entries -> (
+                    match
+                      List.find_opt
+                        (fun (e : Emo_pkg.Lockfile.entry) ->
+                          String.equal e.dep "syscall")
+                        entries
+                    with
+                    | None -> Alcotest.fail ("no syscall pin in " ^ rel)
+                    | Some e ->
+                        Alcotest.(check string)
+                          ("syscall pin checksum in " ^ rel)
+                          f.Emo_pkg.Registry.f_checksum e.checksum))
+              locks);
   ]
 
 (* The HTTP pull client (Protocol B): the runner is faked — it maps the

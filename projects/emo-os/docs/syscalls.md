@@ -104,7 +104,7 @@ undocumented ever acts.
 | 55 | `pipe_bind(rfd, wfd)` | two fresh ends of a new pipe, bound to the caller's descriptors — `rfd` the read end, `wfd` the write end; whatever bindings the two fds carried are dropped first. Answers the pipe's id, or a reason (a full table); the library's `pipe` picks the numbers (EmoOS plan B, T1.5) |
 | 56 | `pipe_read(fd, buf, cap)` | the ring's bytes into the caller's buffer, at most `cap` (2048 the gate's bound); blocks on an empty ring a writer may still fill, and answers 0 the moment no writer is left — the last writer's close is EOF. A descriptor that is no read end is reason 4 (EmoOS plan B, T1.5) |
 | 57 | `pipe_probe(fd)` | 0 when the descriptor is no pipe, 1 the read end, 2 the write end — the gate's own peek of the binding map, no service between. The library asks once per fd and caches the answer, so an exec'd image's fresh table finds the low ends its predecessor redirected (EmoOS plan B, T1.5) |
-| 58 | `pipe_write(fd, buf, len)` | the caller's bytes into the ring, what its room takes this pass (the partial answer POSIX gives past a buffer); a full ring parks the writer until a read or a close frees room, and no reader at all answers the broken pipe (EmoOS plan B, T1.5) |
+| 58 | `pipe_write(fd, buf, len)` | the caller's bytes into the ring, what its room takes this pass (the partial answer POSIX gives past a buffer); a full ring parks the writer until a read or a close frees room, and no reader at all raises SIGPIPE on the caller and answers reason 32 (the broken pipe, EPIPE) — default disposition kills on return before the caller sees the answer (EmoOS plan B, T1.5, T1.6) |
 | 59 | `pipe_dup(oldfd, newfd)` | the pipe end the old fd names, the new fd's — the binding at `newfd` dropped first, the pipe's count one higher. The library's `dup2` has already dropped whatever file the new fd held; answers 0 or a reason (EmoOS plan B, T1.5) |
 | 60 | `pipe_close(fd)` | one end's holder gone: the last writer's close is the readers' EOF, the last reader's the writers' broken pipe, and both ends' the pipe's own end. A descriptor that is no pipe end is reason 4 (EmoOS plan B, T1.5) |
 | 61 | `kill(pid, sig)` | the signal's pending bit raised on the target: a positive pid one process, 0 the caller's own group, a negative one the group it names; the authority is the caller's own body, its child, or a group it carries. Signal 0 is the permission probe; a signal outside the vocabulary is reason 4 (EmoOS plan B, T1.6) |
@@ -182,6 +182,18 @@ through the process service as any exit's does — the wait's answer,
 the parent's event, the pipe ends' walk. A signal raised on a parked
 process waits for its park to resolve: `kill` does not interrupt a
 blocked read yet.
+
+The `syscall.emo` package wraps 61, 62, 63 and 65 as `kill`, `sig_action`,
+`sig_mask` (`(R.ok, old)` or `(R.error, why)`) and `sig_pending()`
+(`Int64`); verb 64 `sig_return` belongs to the trampoline alone and has
+no wrapper. `pipe_write` answers the broken pipe as `(R.error, "broken
+pipe")` (reason `-32` in `why_of`). A caller writing to a pipe a peer
+may close — the terminal session's line writes — ignores SIGPIPE with
+`sig_action(13, 1)` (SIG_IGN) in the parent after `fork` (so the child
+keeps the default): SIG_IGN consumes the pending bit at delivery on
+return to U-mode and leaves the write's `R.error` pair for the caller,
+where merely blocking SIGPIPE with `sig_mask` holds the bit pending and
+delivers it once unblocked unless the disposition changed meanwhile.
 
 Verbs 10 to 16 are **reserved for the desktop segment** (the gate's
 numbering rule holds: reserved numbers carry no meaning until their

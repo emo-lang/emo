@@ -532,6 +532,9 @@ def pipe_probe(fd Int64) (R, Int64) {
   return (R.error, why_of(answer))
 }
 
+// pipe_write on a readerless pipe also raises SIGPIPE on the caller
+// (T1.6): a caller with the default disposition ends there, one that
+// ignores or catches SIGPIPE gets the (R.error, "broken pipe") pair.
 def pipe_write(fd Int64, buf Int64, len Int64) (R, Int64) {
   var answer = ecall(58, fd, buf, len, 0, 0, 0)
   if answer >= 0 {
@@ -569,6 +572,54 @@ def pipe_watch(fd Int64) (R, Int64) {
     return (R.ok, answer)
   }
   return (R.error, why_of(answer))
+}
+
+// A signal raised on a target (verb 61, T1.6): a positive pid names one
+// process, 0 the caller's own process group, a negative pid the group
+// its number names. Signal 0 is the permission probe and raises
+// nothing. The vocabulary is SIGINT 2, SIGQUIT 3, SIGKILL 9, SIGUSR1 10,
+// SIGSEGV 11, SIGPIPE 13, SIGTERM 15, SIGCHLD 17; a signal outside it
+// is (R.error, "bad argument").
+def kill(pid Int64, sig Int64) (R, Int64) {
+  var answer = ecall(61, pid, sig, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// A signal's disposition (verb 62, T1.6): disp 0 the default, 1 ignored
+// (SIG_IGN), or a handler's address inside the caller's executable
+// segments. Answers (R.ok, the old disposition) or (R.error, why).
+// SIGKILL takes neither ignore nor a handler. A signal ignored before
+// a fork stays ignored in the child.
+def sig_action(sig Int64, disp Int64) (R, Int64) {
+  var answer = ecall(62, sig, disp, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The blocked-signal word (verb 63, T1.6): how 0 blocks the signals in
+// set, 1 unblocks them, 2 replaces the mask whole; set's bit for a
+// signal is `1 << sig` (bit 13 is SIGPIPE). Answers (R.ok, the old
+// mask). SIGKILL's bit is dropped. A signal raised while blocked
+// stays pending until it is unblocked, where a disposition of SIG_IGN
+// consumes it without acting.
+def sig_mask(how Int64, set Int64) (R, Int64) {
+  var answer = ecall(63, how, set, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The caller's pending signal word (verb 65): the bits of signals
+// raised and not yet delivered, held back by the mask or a running
+// handler. A non-blocking probe.
+def sig_pending() Int64 {
+  return ecall(65, 0, 0, 0, 0, 0, 0)
 }
 
 // The exit of the child with that pid number, blocking until it
@@ -658,6 +709,9 @@ def why_of(answer Int64) String {
   }
   if answer == -5 {
     return "the kernel is out of a resource"
+  }
+  if answer == -32 {
+    return "broken pipe"
   }
   return "unknown verb"
 }

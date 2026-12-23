@@ -37,11 +37,13 @@ library's tuple — `(R.ok, payload)` or `(R.error, reason)` — with
 | `-4` | `bad argument` |
 | `-5` | `the kernel is out of a resource` |
 | `-6` | `no such file` |
+| `-32` | `broken pipe` |
 | anything else | `unknown verb` |
 
 A refusal is an answer, not a fault: the caller's registers are intact
-and execution resumes. Two doors are not fallible this way — `read`
-and `input_read` return the raw `Int64` — and `exit` never returns.
+and execution resumes. Three doors are not fallible this way — `read`,
+`input_read` and `sig_pending` return the raw `Int64` — and `exit`
+never returns.
 
 Buffers are raw addresses in the calling program's own memory, and the
 gate checks them before it reads or writes: a buffer outside the
@@ -99,6 +101,49 @@ def execve(name Int64, name_len Int64, args Int64, args_len Int64,
   page.
 - **`execve`** replaces the caller's image in place: the caller keeps
   its pid and becomes the new image. Never returns on success.
+
+## Signals
+
+The signal vocabulary is eight numbers: SIGINT `2`, SIGQUIT `3`,
+SIGKILL `9`, SIGUSR1 `10`, SIGSEGV `11`, SIGPIPE `13`, SIGTERM `15`,
+SIGCHLD `17`. A disposition word is `0` the default action, `1`
+ignored (`SIG_IGN`), or a handler address inside the caller's
+executable segments. The blocked mask's bit for a signal is `1 <<
+sig`. Verb 64 (`sig_return`) belongs to the trampoline page alone and
+has no wrapper here.
+
+```emo
+def kill(pid Int64, sig Int64) (R, Int64)        // verb 61
+def sig_action(sig Int64, disp Int64) (R, Int64) // verb 62
+def sig_mask(how Int64, set Int64) (R, Int64)    // verb 63
+def sig_pending() Int64                          // verb 65
+```
+
+- **`kill`** raises `sig` on a target: a positive `pid` names one
+  process, `0` the caller's own process group, and a negative `pid`
+  the group its number names; signal `0` is the permission probe and
+  raises nothing. Answers `(R.ok, 0)` or `(R.error, why)`.
+- **`sig_action`** sets `sig`'s disposition and answers the old one
+  (`(R.ok, old)`). SIGKILL cannot be ignored or caught (`bad
+  argument`). A disposition of `1` survives `fork` into the child.
+- **`sig_mask`** adjusts the blocked mask: `how` `0` blocks the
+  signals in `set`, `1` unblocks them, `2` replaces the mask whole;
+  answers `(R.ok, old_mask)`. SIGKILL's bit is dropped. A signal
+  raised while blocked stays pending until it is unblocked.
+- **`sig_pending`** answers the caller's pending signal word
+  directly — signals raised and not yet delivered because the mask
+  or a running handler holds them back. It never refuses.
+
+Delivery runs on every return into U-mode before the caller's next
+instruction. A `pipe_write` to a pipe with no reader left raises
+SIGPIPE on the writer beside its `-32` refusal: with the default
+disposition the writer dies there before seeing `R.error`. A process
+writing to a pipe a peer may close — a shell session's line writes —
+should ignore SIGPIPE with `sig_action(13, 1)` in the parent after
+`fork` (the child keeps the default). Disposition `SIG_IGN` consumes
+the pending bit at delivery and lets the write answer `(R.error,
+"broken pipe")`; blocking alone would leave the signal pending to be
+delivered on unblock.
 
 ## Files
 

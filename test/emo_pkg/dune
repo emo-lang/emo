@@ -6,6 +6,13 @@
  (alias runtest)
  (deps
   (source_tree ../../stdlib)
+  ../../projects/emo-os/hello/package.lock
+  ../../projects/emo-os/shell/package.lock
+  ../../projects/emo-desktop/fb/winbuf/package.lock
+  ../../projects/emo-desktop/fb/apps/counter/package.lock
+  ../../projects/emo-desktop/fb/apps/editor/package.lock
+  ../../projects/emo-desktop/fb/apps/files/package.lock
+  ../../projects/emo-desktop/fb/apps/terminal/package.lock
   emo_pkg_test.exe)
  (action
   (run %{exe:emo_pkg_test.exe})))

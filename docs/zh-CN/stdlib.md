@@ -1030,9 +1030,9 @@ syscall.present(grant, 0, 0, 640, 480)  // (R, Int64)——提交一帧
 syscall.input_read()                    // Int64——一个打包的输入事件
 ```
 
-可失败的门应答 `(R.ok, payload)` 或 `(R.error, reason)`;门的原因是 `outside the caller's memory`、`not writable`、`bad argument`、`the kernel is out of a resource` 与 `no such file`。缓冲是调用程序自己内存里的裸地址，门在读写之前检查。`read` 与 `input_read` 改答裸 `Int64`，`exit` 从不返回。
+可失败的门应答 `(R.ok, payload)` 或 `(R.error, reason)`;门的原因是 `outside the caller's memory`、`not writable`、`bad argument`、`the kernel is out of a resource`、`no such file` 与 `broken pipe`。缓冲是调用程序自己内存里的裸地址，门在读写之前检查。`read`、`input_read` 与 `sig_pending` 改答裸 `Int64`，`exit` 从不返回。
 
-门覆盖控制台与进程半边(`exit`、`write`、`read`、`input_read`、`spawn`、`wait`、`exec`、`execve`)、文件系统(`file_write`、`file_read`、`file_list`、`list_dir`、`file_remove`)、时钟(`time`)，以及桌面协议的合成器表面——窗口缓冲、角色、工作空间、通知、剪贴板与帧脉冲。
+门覆盖控制台与进程半边(`exit`、`write`、`read`、`input_read`、`spawn`、`wait`、`exec`、`execve`)、文件系统(`file_write`、`file_read`、`file_list`、`list_dir`、`file_remove`)、信号(`kill`、`sig_action`、`sig_mask`、`sig_pending`)、时钟(`time`)，以及桌面协议的合成器表面——窗口缓冲、角色、工作空间、通知、剪贴板与帧脉冲。
 
 目标：`["riscv64"]`。参考：[`docs/zh-CN/stdlib/syscall.md`](stdlib/syscall.md) · 示例：`projects/emo-desktop/fb/apps/files/`、`projects/emo-desktop/fb/winbuf/`。
 

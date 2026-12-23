@@ -41,6 +41,15 @@ const child_in_write = 4
 const child_out_read = 5
 const child_out_write = 6
 
+// The session's SIGPIPE guard: a key line's write can land after dash
+// has closed the pipe's last read end, and the kernel raises SIGPIPE on
+// a broken-pipe write beside the EPIPE answer. The session's own
+// process ignores SIGPIPE (installed in the parent after the fork, so
+// dash keeps the default) — the write answers R.error and flips `alive`
+// off instead of ending the window mid-key.
+const sig_pipe = 13
+const sig_ign = 1
+
 // The session's own end, folded by the grid when the child's exit's
 // last drain answers EOF — the byte sequence, because the metal holds
 // no string staging here.
@@ -317,6 +326,7 @@ def start_dash() (R, Int64) {
         dash_child()
         return (R.error, 0 - 1)
       } else {
+        syscall.sig_action(sig_pipe, sig_ign)
         syscall.pipe_close(child_in_read)
         syscall.pipe_close(child_out_write)
         case syscall.pipe_watch(child_out_read) {

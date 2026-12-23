@@ -98,7 +98,7 @@ trap 落进内核的 shim，它把动词与六个字拼装给门的分派器
 | 55 | `pipe_bind(rfd, wfd)` | 一条新管道的两端，绑在调用者的描述符上——`rfd` 读端，`wfd` 写端;两个 fd 原有的绑定先被丢掉。答管道的 id，或理由(表满);fd 编号由库的 `pipe` 挑(EmoOS B 方案，T1.5) |
 | 56 | `pipe_read(fd, buf, cap)` | 环里的字节落进调用者的缓冲区，至多 `cap`(门的界是 2048);环空而写者还在时阻塞，写者一个不剩的那一刻答 0——最后一个写者的关闭就是 EOF。不是读端的描述符是理由 4(EmoOS B 方案，T1.5) |
 | 57 | `pipe_probe(fd)` | 描述符不是管道答 0，读端答 1，写端答 2——门自己看一眼绑定表，没有服务在中间。库每个 fd 只问一次并缓存，所以 exec 过的新镜像能凭它找回前任重定向的低端(EmoOS B 方案，T1.5) |
-| 58 | `pipe_write(fd, buf, len)` | 调用者的字节进环，这一趟能装多少答多少(缓冲区之外 POSIX 给的部分写);环满时写者停泊，等一次读或关闭腾出空间，读者一个不剩时答断管(EmoOS B 方案，T1.5) |
+| 58 | `pipe_write(fd, buf, len)` | 调用者的字节进环，这一趟能装多少答多少(缓冲区之外 POSIX 给的部分写);环满时写者停泊，等一次读或关闭腾出空间，读者一个不剩时向调用者竖起 SIGPIPE 并答理由 32(断管 EPIPE)——默认 disposition 在返回时于调用者看见应答前就结束进程(EmoOS B 方案，T1.5、T1.6) |
 | 59 | `pipe_dup(oldfd, newfd)` | 旧 fd 点名的管道端，新 fd 的——`newfd` 上的绑定先丢，管道的计数加一。库的 `dup2` 已经把新 fd 原来持有的文件丢掉;答 0 或理由(EmoOS B 方案，T1.5) |
 | 60 | `pipe_close(fd)` | 一端的一个持有者走了：最后一个写者的关闭是读者的 EOF，最后一个读者的关闭是写者的断管，两端都走了管道自己终结。不是管道端的描述符是理由 4(EmoOS B 方案，T1.5) |
 | 61 | `kill(pid, sig)` | 在目标上竖起信号的待决位：正 pid 一个进程，0 调用者自己的组，负数它命名的组;权限是调用者自身、它的孩子、或它携带的组。信号 0 是权限探针;词表之外的信号是理由 4(EmoOS B 方案，T1.6) |
@@ -122,6 +122,8 @@ watch 是这一族的第二个路由号(动词 69，emo-desktop M38):同一套�
 信号是门自己的(动词 61..65，T1.6)：没有服务在中间，状态是固定页的，携带动词的那次 trap 干完所有的活。词表是八个信号——SIGINT 2、SIGQUIT 3、SIGKILL 9、SIGUSR1 10、SIGSEGV 11、SIGPIPE 13、SIGTERM 15、SIGCHLD 17——每个 pid 每个信号槽一个字 disposition(0 默认，1 忽略，地址即处理器)，每 pid 一个待决字与一个阻塞字，每个进程槽一个保存帧。
 
 每次回到 U-mode 之前都先问待决字：最低的、未被阻塞的、disposition 是处理器的那个信号重写 resume 将要恢复的帧——`ra` 指向 `0x87ffd000` 的 trampoline 页(每张用户表都以 RX 带 U 映射它)，`a0` 放信号，`sepc` 放处理器——先把被打断的帧与它的 sp 槽复制进该槽的保存记录。处理器运行时所有信号都被阻塞，它的返回是 trampoline 的 `sig_return` ecall，把保存的帧与掩码放回。默认 disposition 以信号的编号作状态结束进程(SIGCHLD 的默认是忽略)，这条死亡与任何退出一样穿过进程服务——wait 的应答、父进程的事件、管道端的走查。在停泊的进程上竖起的信号等它的停泊解开：kill 还不会打断一次阻塞的读。
+
+`syscall.emo` 包把动词 61、62、63、65 包装为 `kill`、`sig_action`、`sig_mask`(答 `(R.ok, old)` 或 `(R.error, why)`)与 `sig_pending()`(`Int64`);动词 64 `sig_return` 只属于 trampoline，不设包装。`pipe_write` 的断管答为 `(R.error, "broken pipe")`(`why_of` 中理由 `-32`)。向对端可能关闭的管道写入的调用者(如终端会话的行写入)在 `fork` 之后的父进程里用 `sig_action(13, 1)`(SIG_IGN)忽略 SIGPIPE(子进程因此保持默认 disposition):回到 U-mode 投递时 SIG_IGN 直接消费待决位，调用者拿到的是写入的 `R.error`;而只用 `sig_mask` 阻塞 SIGPIPE 会把待决位留着，一旦解除阻塞且 disposition 尚未改为忽略就会被投递。
 
 动词 10 到 16 **为桌面段预留**(门的编号规矩不变：预留号在它的动词落地前不携带含义，落地之日起冻结)——`present`、`output_info`、`input_read`、`win_new`、`win_close`、`win_focus`、`win_move`，见 [`docs/desktop-abi.zh-CN.md`](desktop-abi.zh-CN.md)。动词 10 到 16 已全部落地(T8.3、T8.4、T8.5、T8.6)——桌面段前七个动词，冻结。动词 17 和 18(T8.13，emo-desktop A9.1)按同一条规矩生长段——只在新的号下添加，绝不改写——而它们骑的路由号是邮箱的，不是动词的：窗口 present 投递的合成请求占 op 17(动词 10 的派生，T8.6)，指针的通知占 op 18(T8.11)，所以 win_role 的请求骑 −1019，input_info 的 op 18 落进输入服务的邮箱——那里原本只有 2 和 12 两个住客。动词 19 到 23(T8.15，emo-desktop A9.3)再次生长段——19 的绑定骑邮箱 op 20，22 的回调占 op 21，而 20、21、23 由门自己应答(协商的字段与版本是协议前门的事，不经服务之手)。
 
