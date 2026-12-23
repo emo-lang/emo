@@ -6569,6 +6569,11 @@ let rt_source =
 		    [92, 116 | apply 'emo_map_quote_walk'/2 (_s, call 'erlang':'+'(_i, 1))]
 		<13> when 'true' ->
 		    [92, 114 | apply 'emo_map_quote_walk'/2 (_s, call 'erlang':'+'(_i, 1))]
+		<_c> when call 'erlang':'<'(_c, 32) ->
+		    [92, 48,
+		     call 'erlang':'+'(48, call 'erlang':'div'(_c, 8)),
+		     call 'erlang':'+'(48, call 'erlang':'rem'(_c, 8))
+		     | apply 'emo_map_quote_walk'/2 (_s, call 'erlang':'+'(_i, 1))]
 		<_c> when 'true' ->
 		    [_c | apply 'emo_map_quote_walk'/2 (_s, call 'erlang':'+'(_i, 1))]
 	      end

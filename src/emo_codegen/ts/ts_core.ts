@@ -837,8 +837,28 @@ function toStr(v: any): string {
   return String(v);
 }
 
+// The debug form's quoted string — Utf8.str_quote's rule: backslash and
+// quote escaped, \n \t \r spelled, every other control byte (< 0x20) as
+// three-digit octal, every other byte (UTF-8 included) raw. Walking the
+// JS code units leaves multi-byte characters and surrogateescape bytes
+// untouched, so utf8Encode writes the exact original bytes back out.
+function quoteDbg(s: string): string {
+  let out = '"';
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 34) out += '\\"';
+    else if (c === 92) out += "\\\\";
+    else if (c === 10) out += "\\n";
+    else if (c === 9) out += "\\t";
+    else if (c === 13) out += "\\r";
+    else if (c < 32) out += "\\0" + (c >> 3) + (c & 7);
+    else out += s.charAt(i);
+  }
+  return out + '"';
+}
+
 function toStrDbg(v: any): string {
-  return typeof v === "string" ? JSON.stringify(v) : toStr(v);
+  return typeof v === "string" ? quoteDbg(v) : toStr(v);
 }
 
 // The entry module renders bare — the interpreter names the entry
@@ -928,7 +948,7 @@ function toStrP(v: any): string | Promise<string> {
 }
 
 function toStrDbgP(v: any): string | Promise<string> {
-  return typeof v === "string" ? JSON.stringify(v) : toStrP(v);
+  return typeof v === "string" ? quoteDbg(v) : toStrP(v);
 }
 
 function println(v: any): void {

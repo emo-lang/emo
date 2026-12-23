@@ -10081,6 +10081,196 @@ let cross_target_arg_bind =
   in
   interp_tests @ compiled_tests @ (positive_interp :: positive_compiled)
 
+let debug_quote_map_source =
+  {|def ctrl(b Int64) String {
+  const raw = Bytes.new(1)
+  raw.set(0, b)
+  return raw.to_string()
+}
+
+const k = "k" + ctrl(27) + ctrl(0) + ctrl(8) + ctrl(9) + ctrl(10) + ctrl(13) + "\"\\网"
+const v = "v" + ctrl(7) + ctrl(11) + ctrl(12) + ctrl(31) + ctrl(127) + "\n\t\r"
+const m = { k: v }
+println(m)
+|}
+
+let debug_quote_map_out =
+  "{\"k\\033\\000\\010\\t\\n\\r\\\"\\\\网\": \
+   \"v\\007\\013\\014\\037\127\\n\\t\\r\"}\n"
+
+let debug_quote_inst_source =
+  {|class Box2 {
+  def init(s String, m String) {
+    self.s = s
+    self.m = m
+  }
+}
+const raw = Bytes.new(2)
+raw.set(0, 27)
+raw.set(1, 0)
+const s = raw.to_string() + "\n\t\r\"\\网"
+println(Box2.new(s, "second\nline"))
+|}
+
+let debug_quote_inst_out =
+  "#Box2(s: \"\\033\\000\\n\\t\\r\\\"\\\\网\", m: \"second\\nline\")\n"
+
+let debug_quote_miss_source =
+  {|def ctrl(b Int64) String {
+  const raw = Bytes.new(1)
+  raw.set(0, b)
+  return raw.to_string()
+}
+const m = { "a": 1 }
+m.get("miss" + ctrl(27) + ctrl(8) + "\n")
+|}
+
+let debug_quote_miss_sentence = "no key \"miss\\033\\010\\n\" in this Map"
+
+let cross_target_debug_quote =
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 1024 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let interp_run entry =
+    let dir = Filename.dirname entry in
+    in_dir dir (fun () ->
+        capture_stderr (fun () ->
+            Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+  in
+  let build target name source =
+    let entry = scratch_entry name source in
+    let dir = Filename.dirname entry in
+    let out = Filename.concat dir "app" in
+    Alcotest.(check int) "build exit" 0 (build_entry ~target entry out);
+    (dir, out)
+  in
+  let run_built ~target dir out =
+    match target with
+    | "c" | "ocaml" -> run_cmd (Filename.quote out)
+    | "typescript" -> run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
+    | "wasm" ->
+        run_cmd
+          (Printf.sprintf "node %s %s"
+             (Filename.quote (Lazy.force wasm_runner_path))
+             (Filename.quote (out ^ ".wasm")))
+    | "beam" ->
+        run_cmd
+          (Printf.sprintf
+             "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+             (Filename.quote dir))
+    | "riscv64" ->
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote (out ^ ".elf")))
+        in
+        (riscv64_payload serial, err, status)
+    | _ -> invalid_arg target
+  in
+  let availability target =
+    match target with
+    | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
+    | "typescript" | "wasm" ->
+        if not (Lazy.force node_available) then Alcotest.skip ()
+    | "beam" ->
+        skip_unless_beam ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ()
+    | "riscv64" -> if not (Lazy.force riscv64_available) then Alcotest.skip ()
+    | _ -> ()
+  in
+  let golden_case ~row source expected targets =
+    let interp_test =
+      tc (Printf.sprintf "%s renders on the interpreter" row) (fun () ->
+          let entry = scratch_entry (row ^ "-interp") source in
+          Alcotest.(check string)
+            "interpreter output" expected (interp_out entry))
+    in
+    let compiled_tests =
+      List.map
+        (fun target ->
+          tc (Printf.sprintf "%s renders on %s" row target) (fun () ->
+              availability target;
+              let dir, out =
+                build target (Printf.sprintf "%s-%s" row target) source
+              in
+              check_run target (run_built ~target dir out) expected))
+        targets
+    in
+    interp_test :: compiled_tests
+  in
+  let map_tests =
+    golden_case ~row:"debug map strings" debug_quote_map_source
+      debug_quote_map_out
+      [ "c"; "ocaml"; "typescript"; "wasm"; "beam"; "riscv64" ]
+  in
+  let inst_tests =
+    golden_case ~row:"debug instance fields" debug_quote_inst_source
+      debug_quote_inst_out
+      [ "c"; "ocaml"; "typescript"; "wasm"; "beam" ]
+  in
+  let miss_sentence_in_ocaml =
+    "Failure(\"no key \\\"miss\\\\033\\\\010\\\\n\\\" in this Map\")"
+  in
+  let miss_targets =
+    [
+      ("c", "runtime error: " ^ debug_quote_miss_sentence, 70);
+      ("ocaml", miss_sentence_in_ocaml, 2);
+      ( "typescript",
+        "error[E3010]: uncaught exception: " ^ debug_quote_miss_sentence,
+        70 );
+      ("wasm", "ABORT: " ^ debug_quote_miss_sentence, 1);
+      ("beam", "runtime error: " ^ debug_quote_miss_sentence, 70);
+    ]
+  in
+  let miss_interp =
+    tc "a Map miss renders its key in the interpreter's debug form" (fun () ->
+        let entry =
+          scratch_entry "debug-quote-miss-interp" debug_quote_miss_source
+        in
+        let code, err = interp_run entry in
+        Alcotest.(check int) "interpreter exit" 70 code;
+        Alcotest.(check bool)
+          "miss sentence" true
+          (contains err ("error[E3004]: " ^ debug_quote_miss_sentence)))
+  in
+  let miss_compiled =
+    List.map
+      (fun (target, expected_text, expected_exit) ->
+        tc
+          (Printf.sprintf
+             "a Map miss renders its key in the interpreter's debug form on %s"
+             target) (fun () ->
+            availability target;
+            let dir, out =
+              build target
+                ("debug-quote-miss-" ^ target)
+                debug_quote_miss_source
+            in
+            let out_s, err, status = run_built ~target dir out in
+            let text = out_s ^ err in
+            Alcotest.(check bool) "miss text" true (contains text expected_text);
+            match status with
+            | Unix.WEXITED n -> Alcotest.(check int) "exit" expected_exit n
+            | Unix.WSIGNALED n ->
+                Alcotest.fail (Printf.sprintf "died on signal %d" n)
+            | Unix.WSTOPPED n ->
+                Alcotest.fail (Printf.sprintf "stopped on signal %d" n)))
+      miss_targets
+  in
+  map_tests @ inst_tests @ (miss_interp :: miss_compiled)
+
 let () =
   let suite =
     [
@@ -10117,6 +10307,7 @@ let () =
       ("cross_target", cross_target_tests);
       ("cross_target_is_kinds", cross_target_is_kinds);
       ("cross_target_arg_bind", cross_target_arg_bind);
+      ("cross_target_debug_quote", cross_target_debug_quote);
       ("cross_target_refusal", cross_target_refusal_tests);
       ("cross_target_gradual", cross_target_gradual_tests);
       ("metal_memory", metal_memory_tests);

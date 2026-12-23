@@ -10891,9 +10891,9 @@ let rt_map_values = rt_map_collect 1
 
 (* str_quote(s) -> $vstring: the debug form's quoted string — double
    quotes around, backslash and quote escaped, the three common control
-   characters spelled, everything else raw. Two passes: the escaped
-   length first, then the fill. Locals: 1 source, 2 length, 3 output,
-   4 i, 5 o, 6 byte. *)
+   characters spelled, every other control byte (< 0x20) as three-digit
+   octal, everything else raw. Two passes: the escaped length first,
+   then the fill. Locals: 1 source, 2 length, 3 output, 4 i, 5 o, 6 byte. *)
 let rt_str_quote () : W.func_type =
   let is_esc =
     [
@@ -10918,6 +10918,7 @@ let rt_str_quote () : W.func_type =
       W.I32_or;
     ]
   in
+  let is_ctrl = [ W.Local_get 6; W.I32_const 32; W.I32_lt_s ] in
   let second =
     [
       W.If_else
@@ -10939,6 +10940,44 @@ let rt_str_quote () : W.func_type =
           ] );
     ]
   in
+  let octal =
+    [
+      W.Local_get 3;
+      W.Local_get 5;
+      W.I32_const 92;
+      W.Array_set t_bytes;
+      W.Local_get 3;
+      W.Local_get 5;
+      W.I32_const 1;
+      W.I32_add;
+      W.I32_const 48;
+      W.Array_set t_bytes;
+      W.Local_get 3;
+      W.Local_get 5;
+      W.I32_const 2;
+      W.I32_add;
+      W.Local_get 6;
+      W.I32_const 3;
+      W.I32_shr_u;
+      W.I32_const 48;
+      W.I32_add;
+      W.Array_set t_bytes;
+      W.Local_get 3;
+      W.Local_get 5;
+      W.I32_const 3;
+      W.I32_add;
+      W.Local_get 6;
+      W.I32_const 7;
+      W.I32_and;
+      W.I32_const 48;
+      W.I32_add;
+      W.Array_set t_bytes;
+      W.Local_get 5;
+      W.I32_const 4;
+      W.I32_add;
+      W.Local_set 5;
+    ]
+  in
   {
     W.ftype_idx = t_sig1;
     flocals =
@@ -10958,7 +10997,7 @@ let rt_str_quote () : W.func_type =
         W.Local_get 1;
         W.Array_len t_bytes;
         W.Local_set 2;
-        (* the escaped length: two quotes plus one or two per byte *)
+        (* the escaped length: two quotes plus one, two, or four per byte *)
         W.I32_const 2;
         W.Local_set 5;
         W.I32_const 0;
@@ -10984,7 +11023,21 @@ let rt_str_quote () : W.func_type =
                           W.Local_get 5; W.I32_const 2; W.I32_add; W.Local_set 5;
                         ],
                         [
-                          W.Local_get 5; W.I32_const 1; W.I32_add; W.Local_set 5;
+                          W.If_else
+                            ( W.Void,
+                              is_ctrl,
+                              [
+                                W.Local_get 5;
+                                W.I32_const 4;
+                                W.I32_add;
+                                W.Local_set 5;
+                              ],
+                              [
+                                W.Local_get 5;
+                                W.I32_const 1;
+                                W.I32_add;
+                                W.Local_set 5;
+                              ] );
                         ] );
                     W.Local_get 4;
                     W.I32_const 1;
@@ -11040,14 +11093,20 @@ let rt_str_quote () : W.func_type =
                             W.Local_set 5;
                           ],
                         [
-                          W.Local_get 3;
-                          W.Local_get 5;
-                          W.Local_get 6;
-                          W.Array_set t_bytes;
-                          W.Local_get 5;
-                          W.I32_const 1;
-                          W.I32_add;
-                          W.Local_set 5;
+                          W.If_else
+                            ( W.Void,
+                              is_ctrl,
+                              octal,
+                              [
+                                W.Local_get 3;
+                                W.Local_get 5;
+                                W.Local_get 6;
+                                W.Array_set t_bytes;
+                                W.Local_get 5;
+                                W.I32_const 1;
+                                W.I32_add;
+                                W.Local_set 5;
+                              ] );
                         ] );
                     W.Local_get 4;
                     W.I32_const 1;

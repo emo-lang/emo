@@ -2780,6 +2780,9 @@ static void emo_debug_dyn(emo_value v, FILE *out) {
     for (int64_t i = 0; i < s.len; i++) {
       unsigned char c = (unsigned char)s.bytes[i];
       if (c == '"' || c == '\\') fprintf(out, "\\%c", c);
+      else if (c == '\n') fputs("\\n", out);
+      else if (c == '\t') fputs("\\t", out);
+      else if (c == '\r') fputs("\\r", out);
       else if (c < 0x20) fprintf(out, "\\%03o", c);
       else fputc((char)c, out);
     }

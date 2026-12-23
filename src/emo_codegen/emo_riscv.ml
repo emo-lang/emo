@@ -11120,9 +11120,10 @@ emo_i64_to_string:
     ret
 
 # emo_kv_string: a0 = a dynamic word; a0 = its display for the Map's
-# entries — the kinds through emo_to_string, a String quoted and
-# escaped (the backslash and the double quote), the bytes otherwise
-# raw.
+# entries — the kinds through emo_to_string, a String quoted in the
+# interpreter's debug rule (backslash and quote escaped, \n \t \r
+# spelled, every other byte below 0x20 as three-digit octal), every
+# other byte raw.
     .globl emo_kv_string
 emo_kv_string:
     addi sp, sp, -32
@@ -11140,7 +11141,7 @@ emo_kv_string:
     ld s1, 8(s0)            # the length
     addi t1, s0, 16         # the bytes
     li t2, 0                # the index
-    li s2, 0                # the escapes
+    li s2, 0                # the extra bytes the escapes add
 .Lkv_count:
     bge t2, s1, .Lkv_alloc
     add t3, t1, t2
@@ -11149,6 +11150,15 @@ emo_kv_string:
     beq t3, t4, .Lkv_hit
     li t4, 92
     beq t3, t4, .Lkv_hit
+    li t4, 10
+    beq t3, t4, .Lkv_hit
+    li t4, 9
+    beq t3, t4, .Lkv_hit
+    li t4, 13
+    beq t3, t4, .Lkv_hit
+    li t4, 32
+    bgeu t3, t4, .Lkv_step
+    addi s2, s2, 3          # \ plus three octal digits: three extra bytes
     j .Lkv_step
 .Lkv_hit:
     addi s2, s2, 1
@@ -11175,7 +11185,35 @@ emo_kv_string:
     beq t3, a2, .Lkv_esc
     li a2, 92
     beq t3, a2, .Lkv_esc
-    j .Lkv_put
+    li a2, 10
+    beq t3, a2, .Lkv_esc_n
+    li a2, 9
+    beq t3, a2, .Lkv_esc_t
+    li a2, 13
+    beq t3, a2, .Lkv_esc_r
+    li a2, 32
+    bgeu t3, a2, .Lkv_put
+    li a2, 92
+    sb a2, 0(t5)
+    li a2, 48
+    sb a2, 1(t5)
+    srli a2, t3, 3
+    addi a2, a2, 48
+    sb a2, 2(t5)
+    andi a2, t3, 7
+    addi a2, a2, 48
+    sb a2, 3(t5)
+    addi t5, t5, 4
+    addi t2, t2, 1
+    j .Lkv_write
+.Lkv_esc_n:
+    li t3, 110
+    j .Lkv_esc
+.Lkv_esc_t:
+    li t3, 116
+    j .Lkv_esc
+.Lkv_esc_r:
+    li t3, 114
 .Lkv_esc:
     li a2, 92
     sb a2, 0(t5)
