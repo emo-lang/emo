@@ -1309,7 +1309,8 @@ let build =
 (* `emo check`: the static stages only, over the whole module tree. A
    `package.emo` is a manifest rather than a module, so it is read the way
    every other manifest reader reads it. *)
-let check_file ~(file : string) ~(color : bool) ~(error_limit : int) : int =
+let check_file ~(target : string option) ~(file : string) ~(color : bool)
+    ~(error_limit : int) : int =
   match Sys.file_exists file with
   | false ->
       prerr_endline (Printf.sprintf "%s: No such file or directory" file);
@@ -1324,7 +1325,7 @@ let check_file ~(file : string) ~(color : bool) ~(error_limit : int) : int =
           65)
   | true -> (
       try
-        let diagnostics = Emo_project.check_entry ~entry_file:file in
+        let diagnostics = Emo_project.check_entry ~target ~entry_file:file in
         render_errors ~color ~error_limit diagnostics;
         (* A warning is reported and the check still passes. *)
         if Emo_project.errors_of diagnostics = [] then 0 else 65
@@ -1835,18 +1836,28 @@ let repl =
 
 let check =
   let file = Arg.(required & pos 0 (some string) None & info [] ~docv:"FILE") in
+  let target =
+    Arg.(
+      value
+      & opt (some string) None
+      & info [ "t"; "target" ] ~docv:"TARGET"
+          ~doc:
+            "Check for this compilation target and resolve dependencies for it \
+             (default: c when the package declares c, otherwise its first \
+             declared target).")
+  in
   let no_color, error_limit = static_flags () in
-  let check file no_color error_limit locked =
+  let check file target no_color error_limit locked =
     (match locked_guard ~locked with Some code -> exit code | None -> ());
     let color = (not no_color) && Unix.isatty Unix.stderr in
-    match check_file ~file ~color ~error_limit with
+    match check_file ~target ~file ~color ~error_limit with
     | 0 -> Cmd.Exit.ok
     | code -> exit code
   in
   Cmd.v
     (Cmd.info "check"
        ~doc:"Check an Emo file, or a package.emo manifest, without running it.")
-    Term.(const check $ file $ no_color $ error_limit $ locked_flag ())
+    Term.(const check $ file $ target $ no_color $ error_limit $ locked_flag ())
 
 (* `emo test`: the project's test convention — every `def test_*` under
    the test/ directory runs, each in its own scheduler run. A failing

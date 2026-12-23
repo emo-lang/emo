@@ -312,7 +312,7 @@ let privacy_tests =
             ]
             "app/main.emo"
         in
-        match Emo_project.check_entry ~entry_file:entry with
+        match Emo_project.check_entry ~target:None ~entry_file:entry with
         | ds when has_code ds "E5001" ->
             let hits =
               List.filter (fun d -> d.Diagnostic.code = Some "E5001") ds
@@ -352,7 +352,7 @@ let privacy_tests =
             ]
             "app/main.emo"
         in
-        match Emo_project.check_entry ~entry_file:entry with
+        match Emo_project.check_entry ~target:None ~entry_file:entry with
         | ds when has_code ds "E5001" -> ()
         | ds -> Alcotest.fail ("codes: " ^ codes_dump ds));
     tc "a bare type inside its own subtree checks" (fun () ->
@@ -381,7 +381,7 @@ const made = shop.internal.coupons.Coupon.new(id: 7)
             ]
             "shop/pricing.emo"
         in
-        match Emo_project.check_entry ~entry_file:entry with
+        match Emo_project.check_entry ~target:None ~entry_file:entry with
         | [] -> ()
         | ds -> Alcotest.fail ("codes: " ^ codes_dump ds));
   ]
@@ -927,6 +927,47 @@ emo_start:
     j emo_start
 |};
   write_file (Filename.concat metal_dir "link.ld") "ENTRY(emo_start)\n";
+  (* Pure Emo declaring riscv64 alone: builds for the metal, and pure Emo is
+     also what the interpreter evaluates. *)
+  let pure_metal_dir =
+    Filename.concat dir
+      (Filename.concat "acme" (Filename.concat "pure_metal" "1.0.0"))
+  in
+  write_file
+    (Filename.concat pure_metal_dir "package.emo")
+    {|package {
+  name = "acme/pure_metal"
+  version = "1.0.0"
+  targets = ["riscv64"]
+  deps {}
+}
+|};
+  write_file
+    (Filename.concat pure_metal_dir "pure_metal.emo")
+    {|def answer() Int64 {
+  return 42
+}
+|};
+  (* riscv64-only code through a machine door the interpreter refuses. *)
+  let metal_mem_dir =
+    Filename.concat dir
+      (Filename.concat "acme" (Filename.concat "metal_mem" "1.0.0"))
+  in
+  write_file
+    (Filename.concat metal_mem_dir "package.emo")
+    {|package {
+  name = "acme/metal_mem"
+  version = "1.0.0"
+  targets = ["riscv64"]
+  deps {}
+}
+|};
+  write_file
+    (Filename.concat metal_mem_dir "metal_mem.emo")
+    {|def read_word(addr Int64) Int64 {
+  return peek64(addr)
+}
+|};
   dir
 
 let app_manifest =
@@ -5724,7 +5765,7 @@ println(v.kind())|}
             ]
             "app.emo"
         in
-        match Emo_project.check_entry ~entry_file:entry with
+        match Emo_project.check_entry ~target:None ~entry_file:entry with
         | [] -> ()
         | ds -> Alcotest.fail ("codes: " ^ codes_of ds));
     tc "the same type name in two modules is two distinct types" (fun () ->
@@ -5768,7 +5809,7 @@ def make() Widget {
             ]
             "main.emo"
         in
-        match Emo_project.check_entry ~entry_file:entry with
+        match Emo_project.check_entry ~target:None ~entry_file:entry with
         | [] -> ()
         | ds -> Alcotest.fail ("codes: " ^ codes_of ds));
     tc "the split runs end to end" (fun () ->
@@ -6044,6 +6085,253 @@ let registry_routing_tests =
         Alcotest.(check string) "fetched" good f.Emo_pkg.Registry.f_checksum);
   ]
 
+let command_target_tests =
+  let metal_app ?(body = "println(pure_metal.answer())\n") () =
+    with_project
+      [
+        ( "package.emo",
+          {|package {
+  name = "local/metalapp"
+  version = "0.1.0"
+  targets = ["riscv64"]
+
+  deps {
+    "acme/pure_metal" = "1.0.0"
+  }
+}
+|}
+        );
+        ("main.emo", "import \"acme/pure_metal\"\n" ^ body);
+      ]
+      "main.emo"
+  in
+  let messages ds =
+    String.concat " | " (List.map (fun d -> d.Diagnostic.message) ds)
+  in
+  [
+    tc "`emo check` defaults to a riscv64-only package's declared target"
+      (fun () ->
+        let entry =
+          metal_app
+            ~body:
+              "def word(a Int64) Int64 { return peek64(a) }\n\
+               println(pure_metal.answer())\n"
+            ()
+        in
+        with_registry (fun () ->
+            let ds = Emo_project.check_entry ~target:None ~entry_file:entry in
+            Alcotest.(check string) "clean" "" (messages ds)));
+    tc "`emo check` default stays `c` when `c` is declared" (fun () ->
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "local/app"
+  version = "0.1.0"
+  targets = ["ocaml", "c"]
+
+  deps {
+    "acme/json_tools" = "2.3.1"
+  }
+}
+|}
+              );
+              ( "main.emo",
+                {|import "acme/json_tools"
+println(json_tools.parse("hi"))
+|} );
+            ]
+            "main.emo"
+        in
+        with_registry (fun () ->
+            match Emo_project.check_entry ~target:None ~entry_file:entry with
+            | _ -> Alcotest.fail "expected default c to refuse ocaml-only dep"
+            | exception Emo_project.Static_errors ds ->
+                Alcotest.(check bool) "E5007" true (has_code ds "E5007");
+                Alcotest.(check bool)
+                  "names the dep and `c`" true
+                  (contains_substring (messages ds) "acme/json_tools"
+                  && contains_substring (messages ds) "`c`")));
+    tc "`emo check` explicit target resolves and checks for that target"
+      (fun () ->
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "local/app"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "acme/json_tools" = "2.3.1"
+  }
+}
+|}
+              );
+              ( "main.emo",
+                {|import "acme/json_tools"
+println(json_tools.parse("hi"))
+|} );
+            ]
+            "main.emo"
+        in
+        with_registry (fun () ->
+            let ds =
+              Emo_project.check_entry ~target:(Some "ocaml") ~entry_file:entry
+            in
+            Alcotest.(check string) "ocaml check clean" "" (messages ds)));
+    tc "`emo check` explicit `c` still refuses a riscv64-only dependency"
+      (fun () ->
+        let entry = metal_app () in
+        with_registry (fun () ->
+            match
+              Emo_project.check_entry ~target:(Some "c") ~entry_file:entry
+            with
+            | _ -> Alcotest.fail "expected c check to refuse"
+            | exception Emo_project.Static_errors ds ->
+                Alcotest.(check bool) "E5007" true (has_code ds "E5007");
+                Alcotest.(check bool)
+                  "names `c`" true
+                  (contains_substring (messages ds) "`c`")));
+    tc "`emo check` refuses an unknown --target by name" (fun () ->
+        let entry = metal_app () in
+        with_registry (fun () ->
+            match
+              Emo_project.check_entry ~target:(Some "nope") ~entry_file:entry
+            with
+            | _ -> Alcotest.fail "expected unknown target refusal"
+            | exception Emo_project.Static_errors ds ->
+                Alcotest.(check bool)
+                  "names unknown target" true
+                  (contains_substring (messages ds) "unknown target `nope`")));
+    tc "interpreted run loads a riscv64-only pure-Emo dependency" (fun () ->
+        let entry = metal_app () in
+        with_registry (fun () ->
+            let output =
+              capture_output (fun () ->
+                  ignore
+                    (Emo_project.run_entry ~entry_file:entry ~check:true ()))
+            in
+            Alcotest.(check string) "output" "42\n" output));
+    tc "interpreted run loads an ocaml-only pure-Emo dependency" (fun () ->
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "local/app"
+  version = "0.1.0"
+  targets = ["ocaml", "c"]
+
+  deps {
+    "acme/json_tools" = "2.3.1"
+  }
+}
+|}
+              );
+              ( "main.emo",
+                {|import "acme/json_tools"
+println(json_tools.parse("hi"))
+|} );
+            ]
+            "main.emo"
+        in
+        with_registry (fun () ->
+            let output =
+              capture_output (fun () ->
+                  ignore
+                    (Emo_project.run_entry ~entry_file:entry ~check:true ()))
+            in
+            Alcotest.(check string) "output" "hi\n" output));
+    tc "`emo test` loads riscv64-only and ocaml-only pure-Emo dependencies"
+      (fun () ->
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "local/metalapp"
+  version = "0.1.0"
+  targets = ["riscv64"]
+
+  deps {
+    "acme/pure_metal" = "1.0.0"
+    "acme/json_tools" = "2.3.1"
+  }
+}
+|}
+              );
+              ( "main.emo",
+                "import \"acme/pure_metal\"\nprintln(pure_metal.answer())\n" );
+              ( "test/pure.emo",
+                {|import "acme/pure_metal"
+import "acme/json_tools"
+
+def test_both() {
+  expect_equal(42, pure_metal.answer())
+  expect_equal("hi", json_tools.parse("hi"))
+}
+|}
+              );
+            ]
+            "main.emo"
+        in
+        let dir = Filename.dirname entry in
+        with_registry (fun () ->
+            Sys.chdir dir;
+            let results = Emo_project.run_tests ~on_warning:(fun _ -> ()) () in
+            Alcotest.(check int) "one test" 1 (List.length results);
+            match results with
+            | [ r ] -> (
+                match r.Emo_project.t_outcome with
+                | Emo_project.Passed -> ()
+                | _ -> Alcotest.fail "expected the test to pass")
+            | _ -> Alcotest.fail "expected one result"));
+    tc "interpreted run names the interpreter, not `c`, for metal doors"
+      (fun () ->
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "local/metalapp"
+  version = "0.1.0"
+  targets = ["riscv64"]
+
+  deps {
+    "acme/metal_mem" = "1.0.0"
+  }
+}
+|}
+              );
+              ( "main.emo",
+                {|import "acme/metal_mem"
+println(metal_mem.read_word(16))
+|} );
+            ]
+            "main.emo"
+        in
+        with_registry (fun () ->
+            match Emo_project.run_entry ~entry_file:entry ~check:true () with
+            | _ -> Alcotest.fail "expected interpreter check to refuse peek64"
+            | exception Emo_project.Static_errors ds ->
+                Alcotest.(check bool) "E4028" true (has_code ds "E4028");
+                Alcotest.(check bool)
+                  "no `c` dependency complaint" false
+                  (contains_substring (messages ds)
+                     "does not declare the `c` target");
+                Alcotest.(check bool)
+                  "names interpreter" true
+                  (List.exists
+                     (fun d ->
+                       d.Diagnostic.code = Some "E4028"
+                       && contains_substring d.Diagnostic.message
+                            "`interpreter`")
+                     ds)));
+  ]
+
 let () =
   let all_groups =
     [
@@ -6065,6 +6353,7 @@ let () =
       ("native_dep", native_dep_tests);
       ("riscv_native", riscv_native_tests);
       ("cross_module", cross_module_tests);
+      ("command_targets", command_target_tests);
     ]
   in
   (* The two example-driven groups compile and run a whole example per

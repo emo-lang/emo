@@ -1146,16 +1146,17 @@ let index_closure_routed ?(runner = http_transport)
 (* Solves [roots] against the registry and fetches every resolved package
    — the shared body of the explicit resolution (`emo deps resolve`) and
    the build-time resolution. The target filters which published versions
-   qualify. *)
+   qualify; omitted (the interpreter's dependency load), a pinned version
+   qualifies whatever compilation targets its manifest declares. *)
 let solved_entries ?(runner = http_transport) ~(registry : Emo_pkg.Registry.t)
-    ~(manifest_dir : string) ~(target : string)
+    ~(manifest_dir : string) ~(target : string option)
     (roots : (string * Emo_pkg.Version.t) list) : Emo_pkg.Lockfile.entry list =
   if roots = [] then []
   else
     let index =
       index_closure_routed ~runner ~registry ~manifest_dir (List.map fst roots)
     in
-    match Emo_pkg.Resolve.solve ~target ~roots ~index with
+    match Emo_pkg.Resolve.solve_for ~target ~roots ~index with
     | Error errors ->
         raise
           (dep_error ~manifest_dir
@@ -1197,8 +1198,8 @@ let solved_entries ?(runner = http_transport) ~(registry : Emo_pkg.Registry.t)
    explicit regeneration path (`emo deps resolve`). *)
 let resolve_deps ~(manifest : Emo_pkg.manifest) ~(manifest_dir : string)
     ~(target : string) : Emo_pkg.Lockfile.entry list =
-  solved_entries ~registry:(registry ~manifest) ~manifest_dir ~target
-    manifest.Emo_pkg.deps
+  solved_entries ~registry:(registry ~manifest) ~manifest_dir
+    ~target:(Some target) manifest.Emo_pkg.deps
 
 (* The root project's unscoped imports — the standard-library short names
    — each once, with the module and span of its first import; a name the
@@ -1301,7 +1302,7 @@ let unpinned_stdlib_errors (registry : Emo_pkg.Registry.t)
 let embedded_quiet = ref false
 
 let resolution_for_run ~(manifest : Emo_pkg.manifest) ~(manifest_dir : string)
-    ~(target : string) : Emo_pkg.Lockfile.entry list =
+    ~(target : string option) : Emo_pkg.Lockfile.entry list =
   let lock_path = Filename.concat manifest_dir Emo_pkg.Lockfile.filename in
   match Emo_pkg.Lockfile.read lock_path with
   | Ok entries -> (
@@ -1309,7 +1310,10 @@ let resolution_for_run ~(manifest : Emo_pkg.manifest) ~(manifest_dir : string)
       | [] -> entries
       | message :: _ -> raise (dep_error ~manifest_dir message))
   | Error Emo_pkg.Lockfile.Missing ->
-      let entries = resolve_deps ~manifest ~manifest_dir ~target in
+      let entries =
+        solved_entries ~registry:(registry ~manifest) ~manifest_dir ~target
+          manifest.Emo_pkg.deps
+      in
       (* A tree the run cannot write to still runs: the lockfile is a
          record of the resolution, not a prerequisite for it. *)
       let wrote =
@@ -1568,15 +1572,17 @@ type native_dep = { nd_name : string; nd_inputs : native_inputs }
 
 (* The dependency side of a run: resolve or verify, then fetch every
    resolved package into the shared cache and register its modules.
-   The target gates twice: the fresh solve filters published versions,
+   A given target gates twice: the fresh solve filters published versions,
    and each fetched package's own manifest must declare the target —
    a lockfile satisfied for one target must not silently serve
-   another. Returns each package's native inputs; the interpreter and
+   another. With no target (the interpreter's own run and test), packages
+   load without that gate and the interpreter check judges their code.
+   Returns each package's native inputs; the interpreter and
    the hosted commands ignore them (the build's honesty gate refuses
    a native-carrying package off the one target that honors each
    shape). *)
 let load_deps ~(manifest : Emo_pkg.manifest) ~(manifest_dir : string)
-    ~(target : string) (p : project) : native_dep list =
+    ~(target : string option) (p : project) : native_dep list =
   let reg = registry ~manifest in
   let explicit = List.map fst manifest.Emo_pkg.deps in
   (* Every import pairs with a manifest pin, the standard library
@@ -1615,12 +1621,14 @@ let load_deps ~(manifest : Emo_pkg.manifest) ~(manifest_dir : string)
                 Emo_pkg.parse_manifest ~file:pkg_file
                   ~source:(read_file pkg_file)
               in
-              if not (List.mem target pkg.Emo_pkg.targets) then
-                raise
-                  (dep_error ~manifest_dir
-                     (Printf.sprintf
-                        "package %s does not declare the `%s` target"
-                        entry.Emo_pkg.Lockfile.dep target));
+              (match target with
+              | Some t when not (List.mem t pkg.Emo_pkg.targets) ->
+                  raise
+                    (dep_error ~manifest_dir
+                       (Printf.sprintf
+                          "package %s does not declare the `%s` target"
+                          entry.Emo_pkg.Lockfile.dep t))
+              | _ -> ());
               (entry, dir, pkg, f))
         entries
     in
@@ -1825,7 +1833,9 @@ let compile_inputs ~entry_file ~target ~profile :
                   })
                 kernel_offenders))
   end;
-  let native_deps = load_deps ~manifest ~manifest_dir:dir ~target p in
+  let native_deps =
+    load_deps ~manifest ~manifest_dir:dir ~target:(Some target) p
+  in
   (* The root package's own riscv64 shapes: the kernel package is a root,
      and its `.S` sources, boot stub and linker script live beside its
      modules. The hosted commands (check, run, test) load dependencies
@@ -1936,12 +1946,30 @@ let compile_inputs ~entry_file ~target ~profile :
   (inputs, entry, p.packages, native)
 
 (* `emo check`: the static stages over the whole module tree, including the
-   dependency side, without evaluating. *)
-let check_entry ~entry_file : Emo_support.Diagnostic.t list =
+   dependency side, without evaluating. Without an explicit target, `c`
+   serves when the manifest declares it and the manifest's first declared
+   target otherwise — a package declaring `riscv64` alone is checked for
+   `riscv64` out of the box. *)
+let check_entry ~(target : string option) ~entry_file :
+    Emo_support.Diagnostic.t list =
   let p, (manifest, dir) = prepare () in
   let entry = entry_module_in_project p entry_file in
-  ignore (load_deps ~manifest ~manifest_dir:dir ~target:"c" p);
-  let _paths, _graph, _program, errors = check_project ~entry:(Some entry) p in
+  let target =
+    match target with
+    | Some t -> t
+    | None -> (
+        if List.mem "c" manifest.Emo_pkg.targets then "c"
+        else match manifest.Emo_pkg.targets with t :: _ -> t | [] -> "c")
+  in
+  if not (List.mem target Emo_pkg.known_targets) then
+    raise
+      (dep_error ~manifest_dir:dir
+         (Printf.sprintf "unknown target `%s` (known targets: %s)" target
+            (String.concat ", " Emo_pkg.known_targets)));
+  ignore (load_deps ~manifest ~manifest_dir:dir ~target:(Some target) p);
+  let _paths, _graph, _program, errors =
+    check_project ~entry:(Some entry) ~target p
+  in
   diagnostics p @ errors
 
 (* How the entry's evaluation is scheduled. [`Sequential] runs under the
@@ -1955,7 +1983,10 @@ let run_entry ~entry_file ?(check = false) ?(sched = Sequential)
     ?(on_warning = print_warning) () : project =
   let p, (manifest, dir) = prepare () in
   let entry = entry_module_in_project p entry_file in
-  ignore (load_deps ~manifest ~manifest_dir:dir ~target:"c" p);
+  (* The interpreter has no manifest target of its own: it loads dependency
+     code whatever compilation targets the package declares, and the
+     interpreter check below refuses the doors it cannot evaluate. *)
+  ignore (load_deps ~manifest ~manifest_dir:dir ~target:None p);
   install_hooks p;
   (* Parsed through the path the walk registered, not the one the caller
      spelled: the two name the same file, but only the registered spelling
@@ -2017,8 +2048,10 @@ type test_result = {
 let run_tests ?(fail_fast = false) ?(on_warning = print_warning) () :
     test_result list =
   let p, (manifest, dir) = prepare () in
-  ignore (load_deps ~manifest ~manifest_dir:dir ~target:"c" p);
-  let _paths, _graph, _program, errors = check_project p in
+  ignore (load_deps ~manifest ~manifest_dir:dir ~target:None p);
+  let _paths, _graph, _program, errors =
+    check_project ~target:"interpreter" p
+  in
   gate_static ~on_warning errors;
   install_hooks p;
   let test_modules =

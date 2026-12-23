@@ -445,7 +445,7 @@ module Resolve = struct
   }
 
   let pick_version (candidates : package_version list) ~(required : Version.t)
-      ~(target : string) : (package_version, string) result =
+      ~(target : string option) : (package_version, string) result =
     let matching =
       List.filter (fun pv -> pv.pv_version = required) candidates
     in
@@ -453,10 +453,15 @@ module Resolve = struct
     | [] -> Error "no such version"
     | _ -> (
         let compatible =
-          List.filter (fun pv -> List.mem target pv.pv_targets) matching
+          match target with
+          | None -> matching
+          | Some t -> List.filter (fun pv -> List.mem t pv.pv_targets) matching
         in
         match compatible with
-        | [] -> Error (Printf.sprintf "no build for target `%s`" target)
+        | [] -> (
+            match target with
+            | Some t -> Error (Printf.sprintf "no build for target `%s`" t)
+            | None -> Error "no matching version")
         | pv :: _ -> Ok pv)
 
   (* Solves the transitive closure: every exact pin per dependency must be
@@ -465,7 +470,7 @@ module Resolve = struct
      Wait — the plan says highest exact wins; with exact-only requirements,
      two different pins are conflicting requirements, and the highest named
      is what a shared consumer records. *)
-  let solve ~(target : string) ~(roots : (string * Version.t) list)
+  let solve_for ~(target : string option) ~(roots : (string * Version.t) list)
       ~(index : index) : (resolution, error list) result =
     let index_tbl = Hashtbl.create 8 in
     List.iter (fun (n, vs) -> Hashtbl.replace index_tbl n vs) index;
@@ -508,6 +513,10 @@ module Resolve = struct
         Ok
           { resolved = Hashtbl.fold (fun k v acc -> (k, v) :: acc) resolved [] }
     | es -> Error es
+
+  let solve ~(target : string) ~(roots : (string * Version.t) list)
+      ~(index : index) : (resolution, error list) result =
+    solve_for ~target:(Some target) ~roots ~index
 end
 
 (* The lockfile: one line per resolved dependency, `dep version checksum`,

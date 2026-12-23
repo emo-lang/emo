@@ -5905,7 +5905,8 @@ let new_tests =
         Alcotest.(check int)
           "check exit" 0
           (in_dir dir (fun () ->
-               Emo_cli.check_file ~file:entry ~color:false ~error_limit:20));
+               Emo_cli.check_file ~target:None ~file:entry ~color:false
+                 ~error_limit:20));
         Alcotest.(check int)
           "build exit" 0
           (build_entry ~target:"c" ~specialize:true entry bin);
@@ -6728,7 +6729,7 @@ let check_tests =
         Alcotest.(check int)
           "exit" 0
           (in_dir dir (fun () ->
-               Emo_cli.check_file ~file:"package.emo" ~color:false
+               Emo_cli.check_file ~target:None ~file:"package.emo" ~color:false
                  ~error_limit:20)));
     tc "a malformed manifest reports its manifest error" (fun () ->
         let dir =
@@ -6750,8 +6751,47 @@ let check_tests =
         Alcotest.(check int)
           "exit" 65
           (in_dir dir (fun () ->
-               Emo_cli.check_file ~file:"package.emo" ~color:false
+               Emo_cli.check_file ~target:None ~file:"package.emo" ~color:false
                  ~error_limit:20)));
+    tc "a riscv64-only package checks clean by default and under riscv64"
+      (fun () ->
+        let dir =
+          write_fixture_project "check-riscv64-default"
+            [
+              ( "package.emo",
+                {|package {
+  name = "local/metalapp"
+  version = "0.1.0"
+  targets = ["riscv64"]
+
+  deps {
+    "syscall" = "0.1.0"
+  }
+}
+|}
+              );
+              ( "main.emo",
+                "import \"syscall\"\ndef quit() Void {\n  syscall.exit(0)\n}\n"
+              );
+            ]
+        in
+        in_dir dir (fun () ->
+            Alcotest.(check int)
+              "default exit" 0
+              (Emo_cli.check_file ~target:None ~file:"main.emo" ~color:false
+                 ~error_limit:20);
+            Alcotest.(check int)
+              "riscv64 exit" 0
+              (Emo_cli.check_file ~target:(Some "riscv64") ~file:"main.emo"
+                 ~color:false ~error_limit:20);
+            Alcotest.(check int)
+              "c exit" 65
+              (Emo_cli.check_file ~target:(Some "c") ~file:"main.emo"
+                 ~color:false ~error_limit:20);
+            Alcotest.(check int)
+              "unknown target exit" 65
+              (Emo_cli.check_file ~target:(Some "bogus") ~file:"main.emo"
+                 ~color:false ~error_limit:20)));
   ]
 
 (* ---- the checker's warning (W4001, 2026-12-05) ---- *)
@@ -6797,7 +6837,7 @@ let warning_tests =
         let code, err =
           in_dir dir (fun () ->
               capture_stderr (fun () ->
-                  Emo_cli.check_file ~file:"main.emo" ~color:false
+                  Emo_cli.check_file ~target:None ~file:"main.emo" ~color:false
                     ~error_limit:20))
         in
         Alcotest.(check int) "exit" 0 code;
@@ -6815,7 +6855,7 @@ let warning_tests =
         let code, err =
           in_dir dir (fun () ->
               capture_stderr (fun () ->
-                  Emo_cli.check_file ~file:"main.emo" ~color:false
+                  Emo_cli.check_file ~target:None ~file:"main.emo" ~color:false
                     ~error_limit:20))
         in
         Alcotest.(check int) "exit" 65 code;
@@ -8806,7 +8846,8 @@ let atomic_refusal_tests =
             Alcotest.(check int)
               (name ^ " exit") 65
               (in_dir (Filename.dirname entry) (fun () ->
-                   Emo_cli.check_file ~file:entry ~color:false ~error_limit:40)))
+                   Emo_cli.check_file ~target:None ~file:entry ~color:false
+                     ~error_limit:40)))
           [
             ("atomic-refuse-type", atomic_refusal_type_source);
             ("atomic-refuse-new", atomic_refusal_new_source);
