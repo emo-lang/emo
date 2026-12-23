@@ -2378,6 +2378,28 @@ module Emo_runtime = struct
   let type_error v expected =
     Printf.sprintf "expected %s, got %s" expected (Emo_eval.type_name v)
 
+  let check_param (v : Emo_eval.value) pname expected kind arity : Emo_eval.value =
+    let is_tuple = arity >= 0 in
+    let ok =
+      if is_tuple then (
+        match v with
+        | Emo_eval.Tuple items -> List.length items = arity
+        | _ -> false)
+      else Emo_eval.type_name v = kind
+    in
+    if ok then v
+    else
+      let got =
+        if is_tuple then (
+          match v with
+          | Emo_eval.Tuple items ->
+              Printf.sprintf "a tuple of %d elements" (List.length items)
+          | _ -> Emo_eval.type_name v)
+        else Emo_eval.type_name v
+      in
+      Emo_eval.error "E3007"
+        (Printf.sprintf "argument `%s` expects %s, got %s" pname expected got)
+
   (* A gradual operator on two values of different kinds refuses with the
      interpreter's own sentence (E3001): the operator, the rule, and both
      kinds. *)

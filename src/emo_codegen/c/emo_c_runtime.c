@@ -2263,6 +2263,32 @@ bool emo_is_builtin(emo_value v, const char *name) {
   return strcmp(emo_type_name(v), name) == 0;
 }
 
+/* The bind-time half of a signature's promise, checked on the dynamic
+   word before any unboxing or body statement runs: [arity] >= 0 asks for
+   a tuple of that many elements (and ignores [kind]); [arity] == -1
+   asks for the builtin kind named by [kind]. Returns [v] unchanged so
+   the caller's claim on it is untouched. */
+emo_value emo_check_param(emo_value v, const char *pname, const char *expected,
+                          const char *kind, int64_t arity) {
+  if (arity >= 0) {
+    if (emo_is_tuple(v)) {
+      int64_t n = emo_length(v);
+      if (n == arity) return v;
+      char message[512];
+      snprintf(message, sizeof message,
+               "argument `%s` expects %s, got a tuple of %lld elements",
+               pname, expected, (long long)n);
+      emo_fatal(message);
+    }
+  } else if (emo_is_builtin(v, kind)) {
+    return v;
+  }
+  char message[512];
+  snprintf(message, sizeof message, "argument `%s` expects %s, got %s", pname,
+           expected, emo_type_name(v));
+  emo_fatal(message);
+}
+
 static EMO_NORETURN void emo_type_mismatch(const char *op, const char *expects,
                                            emo_value a, emo_value b) {
   char message[160];

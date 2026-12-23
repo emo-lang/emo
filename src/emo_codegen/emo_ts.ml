@@ -444,6 +444,12 @@ let rec expr env (e : Emo_ir.expr) : string =
          direct builtin call usable wherever an expression goes. *)
       Printf.sprintf "(await E.runtimeImpl(%S, [%s]))" name
         (String.concat ", " (List.map (expr env) args))
+  | Check_arg { arg; spec } ->
+      Printf.sprintf "E.checkParam(%s, %s, %s, %s, %d)" (expr env arg)
+        (js_string spec.Emo_ir.pc_name)
+        (js_string spec.Emo_ir.pc_expected)
+        (js_string spec.Emo_ir.pc_kind)
+        spec.Emo_ir.pc_arity
   | Box_new e -> Printf.sprintf "E.box(%s)" (expr env e)
   | Atomic_new e -> Printf.sprintf "E.atomic(%s)" (expr env e)
   | Bytes_new e -> Printf.sprintf "E.bytesNew(%s)" (expr env e)
@@ -534,6 +540,14 @@ and stmts env (xs : Emo_ir.stmt list) ~(tail : bool) : string =
 
 and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
   match s with
+  | Check_params specs ->
+      String.concat "\n"
+        (List.map
+           (fun (sp : Emo_ir.param_check) ->
+             Printf.sprintf "E.checkParam(%s, %s, %s, %s, %d);"
+               (ts_local sp.pc_name) (js_string sp.pc_name)
+               (js_string sp.pc_expected) (js_string sp.pc_kind) sp.pc_arity)
+           specs)
   | Effect e ->
       let code = expr env e in
       if tail then Printf.sprintf "return %s;" code
@@ -780,7 +794,11 @@ let emit_func env (f : Emo_ir.func) : string =
   env.fname <- f.Emo_ir.fname;
   env.fparams <- List.map (fun (p, _) -> ts_local p) f.Emo_ir.fparams;
   let tramp = trampoline env f in
-  let body = stmts env f.Emo_ir.fbody ~tail:true in
+  let body =
+    stmts env
+      (Emo_ir.check_params_stmt f.Emo_ir.fchecks f.Emo_ir.fbody)
+      ~tail:true
+  in
   env.fname <- saved_name;
   env.fparams <- saved_params;
   if f.Emo_ir.fparams = [] && List.mem f.Emo_ir.fname !const_thunks then
@@ -911,7 +929,11 @@ let emit_class env (c : Emo_ir.class_) : string =
         in
         let saved = env.refs in
         let params_code = String.concat ", " real_params in
-        let body = stmts env init.Emo_ir.fbody ~tail:false in
+        let body =
+          stmts env
+            (Emo_ir.check_params_stmt init.Emo_ir.fchecks init.Emo_ir.fbody)
+            ~tail:false
+        in
         env.refs <- saved;
         Printf.sprintf
           "  async __emo_init(%s) {\n    const %s = this;\n%s\n  }\n"
@@ -928,7 +950,11 @@ let emit_class env (c : Emo_ir.class_) : string =
              | [] -> ("self", [])
            in
            let params_code = String.concat ", " real_params in
-           let body = stmts env m.Emo_ir.fbody ~tail:true in
+           let body =
+             stmts env
+               (Emo_ir.check_params_stmt m.Emo_ir.fchecks m.Emo_ir.fbody)
+               ~tail:true
+           in
            Printf.sprintf "  async %s(%s) {\n    const %s = this;\n%s\n  }"
              (Emo_ir.sanitize_ident (member_name c m))
              params_code self_param body)

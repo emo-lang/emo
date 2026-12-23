@@ -300,13 +300,7 @@ let type_name = function
 
 (* A declared type's own spelling, the way the source wrote it — the
    expected half of a runtime argument's sentence. *)
-let rec type_spelling (t : Ast.type_decl) : string =
-  match t.Ast.type_desc with
-  | Ast.Named_type n -> n
-  | Ast.Applied_type (n, ts) ->
-      n ^ "[" ^ String.concat ", " (List.map type_spelling ts) ^ "]"
-  | Ast.Tuple_type ts ->
-      "(" ^ String.concat ", " (List.map type_spelling ts) ^ ")"
+let type_spelling = Ast.type_spelling
 
 (* The runtime half of a signature's promise: the checker refuses every
    argument it can prove wrong; a value that reached the call through

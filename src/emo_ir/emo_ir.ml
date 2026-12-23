@@ -10,9 +10,82 @@ module Ast = Emo_ast
    ([fspecializable]) is Stage B's specialization target; everything else
    keeps dynamic semantics at its Unknown regions. *)
 
+(* The shallow runtime argument check the interpreter runs in
+   `param_refuses`: a builtin kind by name, or a tuple's arity. [pc_kind]
+   is "" for a tuple check with [pc_arity] the expected length; otherwise
+   [pc_arity] is -1. *)
+type param_check = {
+  pc_name : string;
+  pc_expected : string;
+  pc_kind : string;
+  pc_arity : int;
+}
+
+let param_kind_names =
+  [
+    "Int64";
+    "Float64";
+    "Bool";
+    "String";
+    "Char";
+    "Byte";
+    "Pid";
+    "Bytes";
+    "Array";
+    "List";
+    "Map";
+    "Box";
+    "Atomic";
+    "ArrayBuilder";
+    "TcpConn";
+    "TcpListener";
+    "UdpSocket";
+  ]
+
+let param_kind_code kind =
+  let rec go i = function
+    | [] -> -1
+    | k :: _ when String.equal k kind -> i
+    | _ :: rest -> go (i + 1) rest
+  in
+  go 0 param_kind_names
+
+let param_check_of_param (p : Ast.param) : param_check option =
+  let a = p.Ast.param_type in
+  match a.Ast.type_desc with
+  | Ast.Named_type n when List.mem n param_kind_names ->
+      Some
+        {
+          pc_name = p.Ast.param_name;
+          pc_expected = Ast.type_spelling a;
+          pc_kind = n;
+          pc_arity = -1;
+        }
+  | Ast.Applied_type (n, _) when List.mem n param_kind_names ->
+      Some
+        {
+          pc_name = p.Ast.param_name;
+          pc_expected = Ast.type_spelling a;
+          pc_kind = n;
+          pc_arity = -1;
+        }
+  | Ast.Tuple_type ts ->
+      Some
+        {
+          pc_name = p.Ast.param_name;
+          pc_expected = Ast.type_spelling a;
+          pc_kind = "";
+          pc_arity = List.length ts;
+        }
+  | _ -> None
+
+let param_checks_of_params (ps : Ast.param list) : param_check list =
+  List.filter_map param_check_of_param ps
+
 type expr = { ety : Emo_check.t; desc : expr_desc }
 
 and expr_desc =
+  | Check_arg of { arg : expr; spec : param_check }
   | Const of Emo_ast.literal
   | Type_ref of string (* a type name in value position: `is` targets *)
   | Var of string (* a local binding, or `self` *)
@@ -44,6 +117,7 @@ and expr_desc =
   | Closure of { cparams : (string * Emo_check.t) list; cbody : stmt list }
 
 and stmt =
+  | Check_params of param_check list
   | Effect of expr (* an expression run for its effect *)
   | Let of { mutable_ : bool; name : string; init : expr }
   | Assign_var of { name : string; value : expr } (* a `var`, in scope *)
@@ -78,6 +152,10 @@ type func = {
   fname : string; (* mangled, program-unique *)
   fmodule : string list;
   fparams : (string * Emo_check.t) list;
+  fchecks : param_check list;
+      (* shallow bind-time argument checks, in [fparams] order, not
+         counting a leading self — backends run them at entry without
+         the IR's [fbody] statement list carrying a synthetic head *)
   fresult : Emo_check.t;
   fbody : stmt list;
   fspecializable : bool; (* Stage B: every value in the body is native *)
@@ -111,6 +189,16 @@ type program = {
          result instead of re-running the initializer per read. *)
   pentry : string list; (* the entry module's path *)
 }
+
+let check_params_stmt (specs : param_check list) (body : stmt list) : stmt list
+    =
+  match specs with [] -> body | _ -> Check_params specs :: body
+
+let wrap_check_arg (spec : param_check option) (e : expr) : expr =
+  match (spec, e.ety) with
+  | Some spec, Emo_check.Unknown ->
+      { ety = Emo_check.Unknown; desc = Check_arg { arg = e; spec } }
+  | _ -> e
 
 (* Raised when the lowerer meets something the checker admitted but the
    IR does not model. *)
@@ -168,6 +256,11 @@ type env = {
   lifted : func list ref;
       (* shared by every environment of one lowering: the defs that `do`
          on a method call lifts into, collected until the program assembles *)
+  def_checks : (string, param_check option list) Hashtbl.t;
+  method_checks :
+    (string * string, string list * param_check option list) Hashtbl.t;
+  iface_checks :
+    (string * string, string list * param_check option list) Hashtbl.t;
 }
 
 (* The language's own built-ins: bare names, no declaration and no import,
@@ -540,7 +633,10 @@ and lower_expr env (e : Ast.expr) : expr =
             {
               cparams =
                 List.map (fun p -> (p.Ast.param_name, Emo_check.Unknown)) params;
-              cbody = lower_scoped env params body;
+              cbody =
+                check_params_stmt
+                  (param_checks_of_params params)
+                  (lower_scoped env params body);
             };
       }
   | Ast.Unary (op, x) -> expr (Unary (op, lower_expr env x))
@@ -651,9 +747,16 @@ and lower_dispatch env span callee args =
               Call_value { f = lower_expr env callee; args = lower_args () };
           }
       | Some (mangled, params) ->
+          let ordered = order_args env params args in
+          let checked =
+            match Hashtbl.find_opt env.def_checks mangled with
+            | Some specs when List.length specs = List.length ordered ->
+                List.map2 wrap_check_arg specs ordered
+            | _ -> ordered
+          in
           {
             ety = type_of env span;
-            desc = Call { func = mangled; args = order_args env params args };
+            desc = Call { func = mangled; args = checked };
           }
       | None ->
           {
@@ -676,9 +779,16 @@ and lower_dispatch env span callee args =
               Call_value { f = lower_expr env callee; args = lower_args () };
           }
       | Some (mangled, params) ->
+          let ordered = order_args env params args in
+          let checked =
+            match Hashtbl.find_opt env.def_checks mangled with
+            | Some specs when List.length specs = List.length ordered ->
+                List.map2 wrap_check_arg specs ordered
+            | _ -> ordered
+          in
           {
             ety = type_of env span;
-            desc = Call { func = mangled; args = order_args env params args };
+            desc = Call { func = mangled; args = checked };
           }
       | None -> (
           match callee.Ast.desc with
@@ -755,14 +865,17 @@ and lower_dispatch env span callee args =
                   (* A declared class, bare or module-qualified. *)
                   match resolve_class env recv with
                   | Some (mangled, params) ->
+                      let ordered = order_args env params args in
+                      let checked =
+                        match Hashtbl.find_opt env.def_checks mangled with
+                        | Some specs
+                          when List.length specs = List.length ordered ->
+                            List.map2 wrap_check_arg specs ordered
+                        | _ -> ordered
+                      in
                       {
                         ety = type_of env span;
-                        desc =
-                          Call
-                            {
-                              func = mangled;
-                              args = order_args env params args;
-                            };
+                        desc = Call { func = mangled; args = checked };
                       }
                   | None ->
                       (* The built-in exception, or an unsupported
@@ -791,19 +904,67 @@ and lower_dispatch env span callee args =
                             };
                       })
               | _ ->
+                  let self_ = lower_expr env recv in
+                  let lowered_args =
+                    List.map
+                      (fun { Ast.arg_value; _ } -> lower_expr env arg_value)
+                      args
+                  in
+                  let match_slots (pnames, specs) =
+                    let arr = Array.of_list pnames in
+                    let sp_arr = Array.of_list specs in
+                    let n = Array.length arr in
+                    let used = Array.make n false in
+                    let cursor = ref 0 in
+                    List.map2
+                      (fun e (a : Ast.arg) ->
+                        let slot =
+                          match a.Ast.arg_name with
+                          | Some an ->
+                              let rec find i =
+                                if i >= n then -1
+                                else if String.equal arr.(i) an then
+                                  if used.(i) then -1 else i
+                                else find (i + 1)
+                              in
+                              let i = find 0 in
+                              if i >= 0 then used.(i) <- true;
+                              i
+                          | None ->
+                              let rec nxt i =
+                                if i >= n then -1
+                                else if used.(i) then nxt (i + 1)
+                                else i
+                              in
+                              let i = nxt !cursor in
+                              if i >= 0 then begin
+                                used.(i) <- true;
+                                cursor := i + 1
+                              end;
+                              i
+                        in
+                        if slot >= 0 then wrap_check_arg sp_arr.(slot) e else e)
+                      lowered_args args
+                  in
+                  let found =
+                    match self_.ety with
+                    | Emo_check.ClassType (display, _) ->
+                        Hashtbl.find_opt env.method_checks (display, name)
+                    | Emo_check.InterfaceType iname ->
+                        Hashtbl.find_opt env.iface_checks (iname, name)
+                    | _ -> None
+                  in
+                  let checked_args =
+                    match found with
+                    | Some (pnames, specs)
+                      when List.length pnames = List.length specs
+                           && List.length specs = List.length lowered_args ->
+                        match_slots (pnames, specs)
+                    | _ -> lowered_args
+                  in
                   {
                     ety = type_of env span;
-                    desc =
-                      Method
-                        {
-                          self_ = lower_expr env recv;
-                          name;
-                          args =
-                            List.map
-                              (fun { Ast.arg_value; _ } ->
-                                lower_expr env arg_value)
-                              args;
-                        };
+                    desc = Method { self_; name; args = checked_args };
                   })
           | _ ->
               {
@@ -916,6 +1077,7 @@ and lift_method_spawn env (spawn : Ast.expr) (operand : Ast.expr)
         :: List.map2
              (fun p v -> (p, type_of env v.Ast.span))
              arg_params arg_values;
+      fchecks = [];
       fresult = Emo_check.Void;
       fbody =
         [
@@ -1177,6 +1339,7 @@ and lower_func env ~(module_path : string list) ~(mangled : string)
     fname = mangled;
     fmodule = module_path;
     fparams = param_types;
+    fchecks = param_checks_of_params d.Ast.def_params;
     fresult;
     fbody;
     fspecializable = false;
@@ -1302,6 +1465,7 @@ let is_native = function
 
 let rec expr_native (special : string list) (e : expr) : bool =
   match e.desc with
+  | Check_arg _ -> false
   | Const _ | Type_ref _ -> true
   | Var _ -> true
   (* A def's value is its dynamic wrapper; the wrapper of a specialized
@@ -1330,6 +1494,7 @@ and stmts_native special (stmts : stmt list) : bool =
 
 and stmt_native special (s : stmt) : bool =
   match s with
+  | Check_params _ -> true
   | Effect e -> expr_native special e
   | Let { init; _ } -> expr_native special init
   | Assign_var { value; _ } -> expr_native special value
@@ -1754,6 +1919,51 @@ let lower (input : input) : program =
           input.modules;
     }
   in
+  let def_checks = Hashtbl.create 64 in
+  let method_checks = Hashtbl.create 64 in
+  let iface_checks = Hashtbl.create 32 in
+  List.iter
+    (fun (m : module_input) ->
+      List.iter
+        (fun (item : Ast.item) ->
+          match item.Ast.item_desc with
+          | Ast.Item_def d ->
+              Hashtbl.replace def_checks
+                (mangle m.mpath (sanitize_ident d.Ast.def_name))
+                (List.map param_check_of_param d.Ast.def_params)
+          | Ast.Item_emo_group g ->
+              List.iter
+                (fun d ->
+                  Hashtbl.replace def_checks
+                    (mangle m.mpath
+                       (g.Ast.group_name ^ "__" ^ sanitize_ident d.Ast.def_name))
+                    (List.map param_check_of_param d.Ast.def_params))
+                g.Ast.group_defs
+          | Ast.Item_class c -> (
+              let cdisplay = qualify_name m.mpath c.Ast.class_name in
+              List.iter
+                (fun d ->
+                  Hashtbl.replace method_checks (cdisplay, d.Ast.def_name)
+                    ( List.map (fun p -> p.Ast.param_name) d.Ast.def_params,
+                      List.map param_check_of_param d.Ast.def_params ))
+                c.Ast.class_methods;
+              match c.Ast.class_init with
+              | Some d ->
+                  Hashtbl.replace def_checks
+                    (mangle m.mpath (c.Ast.class_name ^ "__new"))
+                    (List.map param_check_of_param d.Ast.def_params)
+              | None -> ())
+          | Ast.Item_interface i ->
+              let iname = qualify_name m.mpath i.Ast.interface_name in
+              List.iter
+                (fun (s : Ast.method_sig) ->
+                  Hashtbl.replace iface_checks (iname, s.Ast.sig_name)
+                    ( List.map (fun p -> p.Ast.param_name) s.Ast.sig_params,
+                      List.map param_check_of_param s.Ast.sig_params ))
+                i.Ast.interface_methods
+          | _ -> ())
+        m.mitems)
+    input.modules;
   (* pass 2: module-level const bindings lower to zero-arg functions,
      the entry module's included — its own defs read them through the
      same call (finding (2) of the module-level-bindings entry). *)
@@ -1769,6 +1979,9 @@ let lower (input : input) : program =
           module_paths = all_module_paths;
           packages = input.packages;
           aliases = pre_aliases;
+          def_checks;
+          method_checks;
+          iface_checks;
         }
       in
       List.iter
@@ -1813,6 +2026,7 @@ let lower (input : input) : program =
                     fname = mangled;
                     fmodule = m.mpath;
                     fparams = [];
+                    fchecks = [];
                     (* The checker's type for the initializer, so a
                        const holding a native value (a pid, an Int64)
                        stays native through the thunk instead of being
@@ -1855,6 +2069,9 @@ let lower (input : input) : program =
           module_paths = all_module_paths;
           packages = input.packages;
           aliases = pre_aliases;
+          def_checks;
+          method_checks;
+          iface_checks;
         }
       in
       List.iter
@@ -1976,6 +2193,7 @@ let lower (input : input) : program =
                     List.map
                       (fun p -> (p.Ast.param_name, foreign_param_type p))
                       f.Ast.foreign_params;
+                  fchecks = [];
                   fresult = foreign_ffi_type f.Ast.foreign_return;
                   fbody = [];
                   fspecializable = false;
@@ -2017,6 +2235,9 @@ let lower (input : input) : program =
       module_paths = all_module_paths;
       packages = input.packages;
       aliases = pre_aliases;
+      def_checks;
+      method_checks;
+      iface_checks;
     }
   in
   let pinit =
@@ -2115,6 +2336,7 @@ let lower (input : input) : program =
       | Call_value { f; args; _ } | Spawn_value { f; args; _ } ->
           List.fold_left g (g acc f) args
       | Box_new e | Atomic_new e | Bytes_new e | List_new e -> g acc e
+      | Check_arg { arg; _ } -> g acc arg
       | Make_exception { message; data; _ } ->
           g (match data with Some d -> g acc d | None -> acc) message
       | Closure { cbody; _ } -> stmt_reads cbody acc
@@ -2125,6 +2347,7 @@ let lower (input : input) : program =
       List.fold_left
         (fun acc s ->
           match s with
+          | Check_params _ -> acc
           | Effect e | Return_stmt e | Raise e -> expr_reads e acc
           | Let { init; _ } -> expr_reads init acc
           | Assign_var { value; _ } | Set_global_var { value; _ } ->

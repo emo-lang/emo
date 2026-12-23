@@ -289,6 +289,8 @@ int emo_is_instance(emo_value v);
 /* `x.is(Name)` over the builtin kind names: the value's own kind
    answers, the same rule the interpreter's runtime_is rides. */
 bool emo_is_builtin(emo_value v, const char *name);
+emo_value emo_check_param(emo_value v, const char *pname, const char *expected,
+                          const char *kind, int64_t arity);
 
 /* Reclamation (CHECK.md, the T23.5 gate; step 49): reference counting
    over every dynamic cell — the T23.5 identity discipline (instances,

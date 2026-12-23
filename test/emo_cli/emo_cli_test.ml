@@ -9793,6 +9793,294 @@ let cross_target_is_kinds =
               (check_out target is_ref_metal_out)))
       [ "c"; "riscv64" ]
 
+let arg_bind_rows =
+  [
+    ( "string_param",
+      {|def shout(text String) Int64 { return text.length() }
+const m = {"k": 1, "s": "x"}
+println(shout(m.get("k")))
+|},
+      "argument `text` expects String, got Int64" );
+    ( "int_param",
+      {|def add(n Int64) Int64 { return n + 1 }
+const m = {"k": "oops", "n": 99}
+println(add(m.get("k")))
+|},
+      "argument `n` expects Int64, got String" );
+    ( "tuple_arity",
+      {|def take(pair (Int64, String)) String { return pair[1] }
+const m = {"k": (1, "x", true), "s": "x"}
+println(take(m.get("k")))
+|},
+      "argument `pair` expects (Int64, String), got a tuple of 3 elements" );
+    ( "tuple_kind",
+      {|def take(pair (Int64, String)) String { return pair[1] }
+const m = {"k": "not a tuple", "s": 1}
+println(take(m.get("k")))
+|},
+      "argument `pair` expects (Int64, String), got String" );
+    ( "array_param",
+      {|def first(xs Array[Int64]) Int64 { return xs[0] }
+const m = {"k": "nope", "n": 5}
+println(first(m.get("k")))
+|},
+      "argument `xs` expects Array[Int64], got String" );
+    ( "method_param",
+      {|class Greeter {
+  def greet(name String) String { return "hi " + name }
+}
+const g = Greeter.new()
+const m = {"k": 42, "s": "s"}
+println(g.greet(m.get("k")))
+|},
+      "argument `name` expects String, got Int64" );
+    ( "iface_param",
+      {|interface Incr {
+  def inc(n Int64) Int64
+}
+class Inc {
+  def inc(n Int64) Int64 { return n + 1 }
+}
+const c Incr = Inc.new()
+const m = {"k": "bad", "s": 1}
+println(c.inc(m.get("k")))
+|},
+      "argument `n` expects Int64, got String" );
+    ( "closure_param",
+      {|const f = -> (text String) {
+  return text
+}
+const m = {"k": 99, "s": "x"}
+println(f(m.get("k")))
+|},
+      "argument `text` expects String, got Int64" );
+    ( "tail_param",
+      {|const m = {"good": "fine text", "bad": 42}
+def spin(n Int64, text String) String {
+  if n == 0 {
+    return text
+  }
+  return spin(n - 1, m.get(if n == 1 { "bad" } else { "good" }))
+}
+println(spin(3, m.get("good")))
+|},
+      "argument `text` expects String, got Int64" );
+  ]
+
+let arg_bind_ok_source =
+  {|class Boxy {
+  def init(n Int64) {
+    self.v = n
+  }
+}
+class Greeter {
+  def greet(name String) String { return "hi " + name }
+}
+def shout(text String) Int64 { return text.length() }
+def add(n Int64) Int64 { return n + 1 }
+def take(pair (Int64, String)) String { return pair[1] }
+def pair_up(first Int64, second String) String { return "${first}:${second}" }
+def use_atomic(a Atomic) Int64 { return a.load().length() }
+const m = {"s": "hello", "n": 7, "t": (9, "ok"), "o": Greeter.new(), "ab": Atomic.new("abcd".to_bytes())}
+println(shout(m.get("s")))
+println(add(m.get("n")))
+println(take(m.get("t")))
+println(pair_up(first: m.get("n"), second: m.get("s")))
+const f = -> (text String) { return text.length() }
+println(f(m.get("s")))
+const g = m.get("o")
+println(g.greet(m.get("s")))
+println(Boxy.new(m.get("n")).v)
+println(use_atomic(m.get("ab")))
+|}
+
+let arg_bind_ok_out = "5\n8\nok\n7:hello\n5\nhi hello\n7\n4\n"
+
+let cross_target_arg_bind =
+  let interp_run entry =
+    let dir = Filename.dirname entry in
+    in_dir dir (fun () ->
+        capture_stderr (fun () ->
+            Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+  in
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 1024 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let build target name source =
+    let entry = scratch_entry name source in
+    let dir = Filename.dirname entry in
+    let out = Filename.concat dir "app" in
+    Alcotest.(check int) "build exit" 0 (build_entry ~target entry out);
+    (dir, out)
+  in
+  let run_positive ~target name =
+    let dir, out = build target name arg_bind_ok_source in
+    match target with
+    | "c" | "ocaml" ->
+        check_run target (run_cmd (Filename.quote out)) arg_bind_ok_out
+    | "typescript" ->
+        check_run target
+          (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
+          arg_bind_ok_out
+    | "wasm" ->
+        check_run target
+          (run_cmd
+             (Printf.sprintf "node %s %s"
+                (Filename.quote (Lazy.force wasm_runner_path))
+                (Filename.quote (out ^ ".wasm"))))
+          arg_bind_ok_out
+    | "beam" ->
+        check_run target
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+          arg_bind_ok_out
+    | "riscv64" ->
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote (out ^ ".elf")))
+        in
+        check_run target (riscv64_payload serial, err, status) arg_bind_ok_out
+    | _ -> invalid_arg target
+  in
+  let targets =
+    [
+      ( "c",
+        "runtime error: ",
+        70,
+        fun () -> if not (Lazy.force cc_available) then Alcotest.skip () );
+      ("ocaml", "error[E3007]: ", 70, fun () -> ());
+      ( "typescript",
+        "error[E3010]: uncaught exception: ",
+        70,
+        fun () -> if not (Lazy.force node_available) then Alcotest.skip () );
+      ( "wasm",
+        "ABORT: ",
+        1,
+        fun () -> if not (Lazy.force node_available) then Alcotest.skip () );
+      ( "beam",
+        "runtime error: ",
+        70,
+        fun () ->
+          skip_unless_beam ();
+          if not (Lazy.force beam_ready) then Alcotest.skip () );
+      ( "riscv64",
+        "emo runtime: ",
+        70,
+        fun () -> if not (Lazy.force riscv64_available) then Alcotest.skip () );
+    ]
+  in
+  let interp_tests =
+    List.map
+      (fun (row, source, sentence) ->
+        tc
+          (Printf.sprintf "interpreter refuses a dynamic argument mismatch (%s)"
+             row) (fun () ->
+            let entry =
+              scratch_entry (Printf.sprintf "arg-bind-%s-interp" row) source
+            in
+            let code, err = interp_run entry in
+            Alcotest.(check int) "interpreter exit" 70 code;
+            Alcotest.(check bool)
+              "sentence" true
+              (contains err ("error[E3007]: " ^ sentence))))
+      arg_bind_rows
+  in
+  let compiled_tests =
+    List.concat_map
+      (fun (target, prefix, code, available) ->
+        List.map
+          (fun (row, source, sentence) ->
+            tc
+              (Printf.sprintf
+                 "a dynamic argument mismatch refuses at the call on %s: %s"
+                 target row) (fun () ->
+                available ();
+                let dir, out =
+                  build target
+                    (Printf.sprintf "arg-bind-%s-%s" row target)
+                    source
+                in
+                let text, status =
+                  match target with
+                  | "c" | "ocaml" ->
+                      let _, err, s = run_cmd (Filename.quote out) in
+                      (err, s)
+                  | "typescript" ->
+                      let _, err, s =
+                        run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
+                      in
+                      (err, s)
+                  | "wasm" ->
+                      let _, err, s =
+                        run_cmd
+                          (Printf.sprintf "node %s %s"
+                             (Filename.quote (Lazy.force wasm_runner_path))
+                             (Filename.quote (out ^ ".wasm")))
+                      in
+                      (err, s)
+                  | "beam" ->
+                      let _, err, s =
+                        run_cmd
+                          (Printf.sprintf
+                             "erl -noshell -pa %s -eval 'app:main(), \
+                              erlang:halt(0).'"
+                             (Filename.quote dir))
+                      in
+                      (err, s)
+                  | "riscv64" ->
+                      let serial, _, s =
+                        run_cmd
+                          (Printf.sprintf
+                             "qemu-system-riscv64 -machine virt -nographic \
+                              -kernel %s"
+                             (Filename.quote (out ^ ".elf")))
+                      in
+                      (serial, s)
+                  | _ -> assert false
+                in
+                Alcotest.(check bool)
+                  "sentence" true
+                  (contains text (prefix ^ sentence));
+                match status with
+                | Unix.WEXITED n -> Alcotest.(check int) "exit" code n
+                | Unix.WSIGNALED n ->
+                    Alcotest.fail (Printf.sprintf "died on signal %d" n)
+                | Unix.WSTOPPED n ->
+                    Alcotest.fail (Printf.sprintf "stopped on signal %d" n)))
+          arg_bind_rows)
+      targets
+  in
+  let positive_interp =
+    tc "good gradual arguments run on the interpreter" (fun () ->
+        let entry = scratch_entry "arg-bind-ok-interp" arg_bind_ok_source in
+        Alcotest.(check string)
+          "interpreter output" arg_bind_ok_out (interp_out entry))
+  in
+  let positive_compiled =
+    List.map
+      (fun (target, _, _, available) ->
+        tc (Printf.sprintf "good gradual arguments run on %s" target) (fun () ->
+            available ();
+            run_positive ~target ("arg-bind-ok-" ^ target)))
+      targets
+  in
+  interp_tests @ compiled_tests @ (positive_interp :: positive_compiled)
+
 let () =
   let suite =
     [
@@ -9828,6 +10116,7 @@ let () =
       ("wasm_block", wasm_block_tests);
       ("cross_target", cross_target_tests);
       ("cross_target_is_kinds", cross_target_is_kinds);
+      ("cross_target_arg_bind", cross_target_arg_bind);
       ("cross_target_refusal", cross_target_refusal_tests);
       ("cross_target_gradual", cross_target_gradual_tests);
       ("metal_memory", metal_memory_tests);

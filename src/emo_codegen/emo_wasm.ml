@@ -584,6 +584,7 @@ let rt name =
   (* the String replace rides after the refusal, last in both modes *)
   | "str_replace" -> if !wasi_mode then b + 132 else b + 116
   | "bytes_to_hex" -> if !wasi_mode then b + 133 else b + 117
+  | "param_check" -> if !wasi_mode then b + 134 else b + 118
   | _ -> failwith ("wasm: bad runtime function: " ^ name)
 
 (* imports, then the runtime funcs above (the numeric core, the
@@ -604,7 +605,7 @@ let rt name =
    the gradual operators' refusal after the pair: the kind names, the
    two sentences, the missing-member one — and the String replace after
    the refusal. *)
-let runtime_count () = !import_base + if !wasi_mode then 134 else 118
+let runtime_count () = !import_base + if !wasi_mode then 135 else 119
 
 (* ---- Lowering state ---- *)
 
@@ -1102,6 +1103,7 @@ let rec closure_free_names (cparams : (string * Emo_check.t) list)
   let rec ex (e : Emo_ir.expr) =
     match e.Emo_ir.desc with
     | Var n -> add n
+    | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
     | Builder_new -> ()
@@ -1189,7 +1191,7 @@ let rec closure_free_names (cparams : (string * Emo_check.t) list)
     | For { init; post; body; _ } ->
         List.iter st [ init; post ];
         List.iter st body
-    | Break | Continue -> ()
+    | Check_params _ | Break | Continue -> ()
   in
   List.iter st body;
   let names = ref [] in
@@ -1213,6 +1215,7 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | Closure { cparams; cbody } ->
         List.iter add (closure_free_names cparams cbody);
         List.iter st cbody
+    | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
     | Builder_new -> ()
@@ -1289,13 +1292,107 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | For { init; post; body; _ } ->
         List.iter st [ init; post ];
         List.iter st body
-    | Break | Continue -> ()
+    | Check_params _ | Break | Continue -> ()
   in
   List.iter st body;
   !acc
 
+let param_bytes_lit (s : string) : W.instr list =
+  (String.to_seq s
+  |> Seq.map (fun c -> W.I32_const (Char.code c))
+  |> List.of_seq)
+  @ [ W.Array_new_fixed (t_bytes, String.length s) ]
+
+let rt_param_check ~t_sig () : W.func_type =
+  let op_lit = param_bytes_lit in
+  let acc = 5 in
+  let app_acc code =
+    [ W.Local_get acc ] @ code
+    @ [ W.Call (rt "strcat"); W.Ref_cast t_bytes; W.Local_set acc ]
+  in
+  let kind_ok =
+    List.fold_right
+      (fun i cont ->
+        let name = List.nth Emo_ir.param_kind_names i in
+        [
+          W.If_else
+            ( W.Result W.I32,
+              [ W.Local_get 3; W.I32_const i; W.I32_eq ],
+              (match builtin_is_type name with
+              | Some tidx -> [ W.Local_get 0; W.Ref_test tidx ]
+              | None -> [ W.I32_const 0 ]),
+              cont );
+        ])
+      (List.init (List.length Emo_ir.param_kind_names) (fun i -> i))
+      [ W.I32_const 0 ]
+  in
+  let tuple_len =
+    [
+      W.Local_get 0;
+      W.Ref_cast t_vtuple;
+      W.Struct_get (t_vtuple, 0);
+      W.Array_len t_anyarray;
+    ]
+  in
+  let fail_body =
+    op_lit "argument `" @ [ W.Local_set acc ] @ app_acc [ W.Local_get 1 ]
+    @ app_acc (op_lit "` expects ")
+    @ app_acc [ W.Local_get 2 ]
+    @ app_acc (op_lit ", got ")
+    @ [
+        W.Local_get 0;
+        W.Ref_test t_vtuple;
+        W.If
+          ( W.Void,
+            app_acc (op_lit "a tuple of ")
+            @ app_acc
+                (tuple_len
+                @ [
+                    W.I64_extend_i32_s;
+                    W.Call (rt "int_str");
+                    W.Ref_cast t_bytes;
+                  ])
+            @ app_acc (op_lit " elements"),
+            app_acc
+              [ W.Local_get 0; W.Call (rt "type_name"); W.Ref_cast t_bytes ] );
+        W.Local_get acc;
+        W.Struct_new t_vstring;
+        W.Call (rt "throw");
+        W.Unreachable;
+      ]
+  in
+  {
+    W.ftype_idx = t_sig;
+    flocals = [ (1, W.RefNull t_bytes) ];
+    fbody =
+      [
+        W.If_else
+          ( W.Result W.I32,
+            [ W.Local_get 4; W.I32_const (-1); W.I32_eq ],
+            kind_ok,
+            [
+              W.If_else
+                ( W.Result W.I32,
+                  [ W.Local_get 0; W.Ref_test t_vtuple ],
+                  tuple_len @ [ W.Local_get 4; W.I32_eq ],
+                  [ W.I32_const 0 ] );
+            ] );
+        W.I32_eqz;
+        W.If (W.Void, fail_body, []);
+        W.Local_get 0;
+      ];
+  }
+
+let param_check_args (s : Emo_ir.param_check) : W.instr list =
+  param_bytes_lit s.pc_name
+  @ param_bytes_lit s.pc_expected
+  @ [ W.I32_const (Emo_ir.param_kind_code s.pc_kind); W.I32_const s.pc_arity ]
+
 let rec expr env (x : Emo_ir.expr) : unit =
   match x.Emo_ir.desc with
+  | Emo_ir.Check_arg { arg; spec } ->
+      expr env arg;
+      es env (param_check_args spec @ [ W.Call (rt "param_check") ])
   | Const (L_int n) ->
       e env (W.I64_const n);
       e env (W.Struct_new t_vint)
@@ -3937,6 +4034,15 @@ and expr_block env (x : Emo_ir.expr) : W.instr list =
 
 and stmt env (s : Emo_ir.stmt) ~(tail : bool) : W.instr list =
   match s with
+  | Emo_ir.Check_params specs ->
+      List.concat_map
+        (fun (sp : Emo_ir.param_check) ->
+          let v_code =
+            expr_block env
+              Emo_ir.{ ety = Emo_check.Unknown; desc = Var sp.pc_name }
+          in
+          v_code @ param_check_args sp @ [ W.Call (rt "param_check"); W.Drop ])
+        specs
   | Emo_ir.Effect x -> (
       let code = expr_block env x in
       match x.Emo_ir.desc with
@@ -4548,7 +4654,11 @@ let emit_func env (f : Emo_ir.func) : W.func_type =
         ];
     }
   else
-    let body = stmts_value env f.Emo_ir.fbody ~tail:true in
+    let body =
+      stmts_value env
+        (Emo_ir.check_params_stmt f.Emo_ir.fchecks f.Emo_ir.fbody)
+        ~tail:true
+    in
     let param_types = List.map (fun _ -> W.Anyref) f.Emo_ir.fparams in
     (* local_decls opens with one entry per parameter; only the rest are
        declared locals *)
@@ -4631,7 +4741,10 @@ let emit_ctor_factory env (c : Emo_ir.class_) ~(pad : int) : W.func_type =
       (List.init (pad + List.length fields) Fun.id)
     @ [ W.Struct_new tidx; W.Local_set self_local ]
     @ (match c.Emo_ir.cinit with
-      | Some init -> stmts env init.Emo_ir.fbody ~tail:false
+      | Some init ->
+          stmts env
+            (Emo_ir.check_params_stmt init.Emo_ir.fchecks init.Emo_ir.fbody)
+            ~tail:false
       | None -> [])
     @ [ W.Local_get self_local ]
   in
@@ -14154,6 +14267,12 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
     type_idx env (W.FuncT ([ W.Anyref; W.Anyref; W.Anyref ], []))
   in
   let t_no_member = type_idx env (W.FuncT ([ W.Anyref; W.Anyref ], [])) in
+  let t_param_check =
+    type_idx env
+      (W.FuncT
+         ( [ W.Anyref; W.RefNull t_bytes; W.RefNull t_bytes; W.I32; W.I32 ],
+           [ W.Anyref ] ))
+  in
   let t_bool_checked = type_idx env (W.FuncT ([ W.Anyref ], [ W.I32 ])) in
   let init_func =
     rt_init string_pool
@@ -14286,6 +14405,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         rt_str_replace ();
         (* the Bytes hex rendering, last in both modes *)
         rt_bytes_to_hex ();
+        rt_param_check ~t_sig:t_param_check ();
       ]
     @ List.map snd lowered @ List.map snd class_funcs @ List.map snd hidden
   in

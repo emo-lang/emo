@@ -1484,6 +1484,7 @@ function wrap64(x: bigint): bigint {
 const E_NO_MATCH = Symbol("emo: no branch matched");
 
 const E: any = {
+  checkParam,
   noMatch: E_NO_MATCH,
   float: (v: number) => new EFloat(v),
   char: (c: number) => new EChar(c),
@@ -2272,4 +2273,47 @@ function isType(recv: any, typeName: string): boolean {
   }
   const cls = recv.constructor && recv.constructor.__emo;
   return cls === typeName;
+}
+
+function paramTypeName(v: any): string {
+  const k = kindName(v);
+  if (k) return k;
+  if (v instanceof ETuple) return "Tuple";
+  if (v !== null && v !== undefined) {
+    if (_host.method(v, "is", ["TcpConn"]) === true) return "TcpConn";
+    if (_host.method(v, "is", ["TcpListener"]) === true) return "TcpListener";
+    if (_host.method(v, "is", ["UdpSocket"]) === true) return "UdpSocket";
+  }
+  return tag(v);
+}
+
+function paramKindIs(v: any, kind: string): boolean {
+  if (kind === "TcpConn" || kind === "TcpListener" || kind === "UdpSocket") {
+    return v !== null && v !== undefined && _host.method(v, "is", [kind]) === true;
+  }
+  return kindName(v) === kind;
+}
+
+// The bind-time half of a parameter's promise on a gradual value:
+// [arity] >= 0 asks for a tuple of that length, [arity] === -1 asks for
+// the builtin kind [kind]. Returns [v] unchanged on a pass.
+function checkParam(
+  v: any,
+  pname: string,
+  expected: string,
+  kind: string,
+  arity: number
+): any {
+  if (arity >= 0) {
+    if (v instanceof ETuple && v.items.length === arity) return v;
+    const got =
+      v instanceof ETuple
+        ? "a tuple of " + v.items.length + " elements"
+        : paramTypeName(v);
+    throw new Error("argument `" + pname + "` expects " + expected + ", got " + got);
+  }
+  if (paramKindIs(v, kind)) return v;
+  throw new Error(
+    "argument `" + pname + "` expects " + expected + ", got " + paramTypeName(v)
+  );
 }

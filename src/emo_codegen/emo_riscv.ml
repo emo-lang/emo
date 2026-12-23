@@ -786,6 +786,7 @@ let rec closure_free ~(cparams : (string * Emo_check.t) list)
   let rec ex (e : Emo_ir.expr) =
     match e.Emo_ir.desc with
     | Var n -> add n
+    | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | Binary (_, l, r) ->
         ex l;
@@ -872,7 +873,7 @@ let rec closure_free ~(cparams : (string * Emo_check.t) list)
     | For { init; post; body; _ } ->
         List.iter st [ init; post ];
         List.iter st body
-    | Break | Continue -> ()
+    | Check_params _ | Break | Continue -> ()
   in
   List.iter st body;
   List.filter
@@ -892,6 +893,7 @@ let rec captured_names (body : Emo_ir.stmt list) : string list =
     | Closure { cparams; cbody } ->
         List.iter add (closure_free ~cparams cbody);
         List.iter st cbody
+    | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | Binary (_, l, r) ->
         ex l;
@@ -967,7 +969,7 @@ let rec captured_names (body : Emo_ir.stmt list) : string list =
     | For { init; post; body; _ } ->
         List.iter st [ init; post ];
         List.iter st body
-    | Break | Continue -> ()
+    | Check_params _ | Break | Continue -> ()
   in
   List.iter st body;
   List.rev !acc
@@ -979,6 +981,7 @@ let rec captured_names (body : Emo_ir.stmt list) : string list =
 let rec expr_depth (e : Emo_ir.expr) : int =
   match e.Emo_ir.desc with
   | Binary (_, l, r) -> 1 + max (expr_depth l) (expr_depth r)
+  | Check_arg { arg; _ } -> expr_depth arg
   | Unary (_, x) -> expr_depth x
   | Cond { c; t; e } -> max (expr_depth c) (max (expr_depth t) (expr_depth e))
   | Call { args; _ } ->
@@ -1080,6 +1083,7 @@ let rec stmts_depth (stmts : Emo_ir.stmt list) : int =
                     | Some g -> max (expr_depth g) (stmts_depth b.Emo_ir.body)
                     | None -> stmts_depth b.Emo_ir.body))
                 0 branches
+        | Check_params _ -> 0
         | Break | Continue -> 0))
     0 stmts
 
@@ -1235,6 +1239,7 @@ and collect_stmts ~(captured : string list) (f : frame)
    function's exit. *)
 let rec pool_expr env (ctr : int ref) (e : Emo_ir.expr) : unit =
   match e.Emo_ir.desc with
+  | Check_arg { arg; _ } -> pool_expr env ctr arg
   | Call { func; args; _ } -> (
       List.iter (pool_expr env ctr) args;
       match List.assoc_opt func env.fsigs with
@@ -1441,6 +1446,7 @@ let rec pool_stmt env (ctr : int ref) (f : frame) (s : Emo_ir.stmt) : unit =
   | Set_global_var { value; _ } ->
       pool_expr env ctr value;
       pool_box env ctr value.Emo_ir.ety
+  | Check_params _ -> ()
   | Raise _ -> () (* the raise never returns; its value pools nowhere *)
 
 let pool_scan env (f : frame) (body : Emo_ir.stmt list) : unit =
@@ -1547,8 +1553,171 @@ let unbox_result_mismatch env (result : result_kind) (t : Emo_check.t) =
     | R_float64, Emo_check.Unknown -> unbox_if_numeric env Emo_check.Float64
     | _ -> ()
 
+let emit_param_check_call env (s : Emo_ir.param_check) : unit =
+  put env "    la a1, %s\n" (string_cell env s.Emo_ir.pc_name);
+  put env "    la a2, %s\n" (string_cell env s.Emo_ir.pc_expected);
+  if String.equal s.pc_kind "" then put env "    li a3, 0\n"
+  else put env "    la a3, %s\n" (string_cell env s.pc_kind);
+  put env "    li a4, %d\n" s.pc_arity;
+  put env "    call emo_check_param\n"
+
+let emit_param_check_runtime (out : string -> unit) : unit =
+  let p fmt = Printf.ksprintf out fmt in
+  let uid = ref 0 in
+  let lbl pfx =
+    incr uid;
+    Printf.sprintf ".Lcpc_%s_%d" pfx !uid
+  in
+  let span_loop () =
+    let lp = lbl "span" and ld = lbl "spend" in
+    p "%s:\n    beq t0, t1, %s\n" lp ld;
+    p
+      "    lbu t2, 0(t0)\n\
+      \    sb t2, 0(s5)\n\
+      \    addi t0, t0, 1\n\
+      \    addi s5, s5, 1\n\
+      \    j %s\n"
+      lp;
+    p "%s:\n" ld
+  in
+  let cell_span reg =
+    p "    addi t0, %s, 16\n    ld t1, 8(%s)\n    add t1, t0, t1\n" reg reg;
+    span_loop ()
+  in
+  let arg_s = ".Lcpc_msg_arg"
+  and exp_s = ".Lcpc_msg_exp"
+  and got_s = ".Lcpc_msg_got"
+  and tup_s = ".Lcpc_msg_tup"
+  and elem_s = ".Lcpc_msg_elem" in
+  let lit (start_l : string) (end_l : string) =
+    p "    la t0, %s\n    la t1, %s\n" start_l end_l;
+    span_loop ()
+  in
+  let prefix () =
+    lit arg_s (arg_s ^ "_end");
+    cell_span "s1";
+    lit exp_s (exp_s ^ "_end");
+    cell_span "s2";
+    lit got_s (got_s ^ "_end")
+  in
+  p "    .section .text\n    .globl emo_check_param\nemo_check_param:\n";
+  p
+    "    addi sp, sp, -512\n\
+    \    sd ra, 0(sp)\n\
+    \    sd s0, 8(sp)\n\
+    \    sd s1, 16(sp)\n\
+    \    sd s2, 24(sp)\n";
+  p
+    "    sd s3, 32(sp)\n\
+    \    sd s4, 40(sp)\n\
+    \    sd s5, 48(sp)\n\
+    \    sd s6, 56(sp)\n\
+    \    sd s7, 64(sp)\n";
+  p
+    "    mv s0, a0\n\
+    \    mv s1, a1\n\
+    \    mv s2, a2\n\
+    \    mv s3, a3\n\
+    \    mv s4, a4\n\
+    \    addi s5, sp, 128\n";
+  p
+    "    beqz s3, .Lcpc_tup\n\
+    \    mv a0, s0\n\
+    \    call emo_type_name\n\
+    \    mv s6, a0\n\
+    \    mv s7, a1\n";
+  p
+    "    ld t0, 8(s3)\n\
+    \    sub t1, s7, s6\n\
+    \    bne t0, t1, .Lcpc_fail_type\n\
+    \    addi t1, s3, 16\n\
+    \    li t3, 0\n";
+  p
+    ".Lcpc_kcmp:\n\
+    \    beq t3, t0, .Lcpc_ok\n\
+    \    add a4, s6, t3\n\
+    \    lbu a4, 0(a4)\n\
+    \    add a5, t1, t3\n\
+    \    lbu a5, 0(a5)\n\
+    \    bne a4, a5, .Lcpc_fail_type\n\
+    \    addi t3, t3, 1\n\
+    \    j .Lcpc_kcmp\n";
+  p
+    ".Lcpc_tup:\n\
+    \    andi t0, s0, 31\n\
+    \    li t1, 6\n\
+    \    bne t0, t1, .Lcpc_fail_tname\n\
+    \    andi t0, s0, -32\n\
+    \    ld t1, 8(t0)\n\
+    \    bne t1, s4, .Lcpc_fail_arity\n\
+    \    j .Lcpc_ok\n";
+  p
+    ".Lcpc_fail_tname:\n\
+    \    mv a0, s0\n\
+    \    call emo_type_name\n\
+    \    mv s6, a0\n\
+    \    mv s7, a1\n";
+  p ".Lcpc_fail_type:\n";
+  prefix ();
+  p "    mv t0, s6\n    mv t1, s7\n";
+  span_loop ();
+  p "    j .Lcpc_fail_do\n";
+  p ".Lcpc_fail_arity:\n    mv s6, t1\n";
+  prefix ();
+  lit tup_s (tup_s ^ "_end");
+  p "    addi t2, sp, 480\n    mv t4, t2\n";
+  let dl = lbl "dec" in
+  p
+    "%s:\n\
+    \    li t5, 10\n\
+    \    remu t6, s6, t5\n\
+    \    divu s6, s6, t5\n\
+    \    addi t6, t6, 48\n\
+    \    addi t2, t2, -1\n\
+    \    sb t6, 0(t2)\n\
+    \    bnez s6, %s\n"
+    dl dl;
+  p "    mv t0, t2\n    mv t1, t4\n";
+  span_loop ();
+  lit elem_s (elem_s ^ "_end");
+  p
+    ".Lcpc_fail_do:\n\
+    \    addi a0, sp, 128\n\
+    \    mv a1, s5\n\
+    \    call emo_fail\n\
+     .Lcpc_hang:\n\
+    \    j .Lcpc_hang\n";
+  p
+    ".Lcpc_ok:\n\
+    \    mv a0, s0\n\
+    \    ld ra, 0(sp)\n\
+    \    ld s0, 8(sp)\n\
+    \    ld s1, 16(sp)\n\
+    \    ld s2, 24(sp)\n";
+  p
+    "    ld s3, 32(sp)\n\
+    \    ld s4, 40(sp)\n\
+    \    ld s5, 48(sp)\n\
+    \    ld s6, 56(sp)\n\
+    \    ld s7, 64(sp)\n\
+    \    addi sp, sp, 512\n\
+    \    ret\n";
+  let raw_ascii label text =
+    p "%s:\n    .ascii \"%s\"\n%s_end:\n" label text label
+  in
+  p "    .section .rodata\n    .balign 1\n";
+  raw_ascii arg_s "argument `";
+  raw_ascii exp_s "` expects ";
+  raw_ascii got_s ", got ";
+  raw_ascii tup_s "a tuple of ";
+  raw_ascii elem_s " elements";
+  p "    .section .text\n"
+
 let rec emit_expr env d (e : Emo_ir.expr) : unit =
   match e.Emo_ir.desc with
+  | Check_arg { arg; spec } ->
+      emit_expr env d arg;
+      emit_param_check_call env spec
   | Const (Emo_ast.L_int i) ->
       (* native: the raw payload; dynamic: the static read-only cell *)
       if env.native then put env "    li a0, %Ld\n" i
@@ -4635,6 +4804,26 @@ and emit_stmts env (stmts : Emo_ir.stmt list) : unit =
 
 and emit_stmt env (st : Emo_ir.stmt) : unit =
   match st with
+  | Check_params specs ->
+      List.iter
+        (fun (s : Emo_ir.param_check) ->
+          let word_param =
+            match env.cur with
+            | Some f -> (
+                match List.assoc_opt s.pc_name f.slots with
+                | Some i -> (
+                    match List.nth_opt f.fconv.cparams i with
+                    | Some P_word -> true
+                    | _ -> false)
+                | None -> false)
+            | None -> false
+          in
+          if word_param then begin
+            emit_expr env 0
+              Emo_ir.{ ety = Emo_check.Unknown; desc = Var s.pc_name };
+            emit_param_check_call env s
+          end)
+        specs
   | Effect e -> emit_expr env 0 e
   | Let { mutable_; name; init; _ } when mutable_ && List.mem name env.captured
     ->
@@ -5677,7 +5866,10 @@ let emit_ctor env (c : Emo_ir.class_) (info : class_info) : unit =
     | None -> []
   in
   let body =
-    match c.Emo_ir.cinit with Some init -> init.Emo_ir.fbody | None -> []
+    match c.Emo_ir.cinit with
+    | Some init ->
+        Emo_ir.check_params_stmt init.Emo_ir.fchecks init.Emo_ir.fbody
+    | None -> []
   in
   let f =
     {
@@ -17058,6 +17250,7 @@ let rec walk_expr_enum env (e : Emo_ir.expr) : unit =
         let id = List.length env.enums in
         env.enums <- ((enum_name, member), id) :: env.enums
       end
+  | Check_arg { arg; _ } -> walk_expr_enum env arg
   | Unary (_, x) -> walk_expr_enum env x
   | Binary (_, l, r) ->
       walk_expr_enum env l;
@@ -17143,6 +17336,7 @@ and walk_stmt_enum env (s : Emo_ir.stmt) : unit =
       walk_expr_enum env cond;
       walk_stmt_enum env post;
       walk_stmts_enum env body
+  | Check_params _ -> ()
   | Break | Continue -> ()
 
 and walk_stmts_enum env (stmts : Emo_ir.stmt list) : unit =
@@ -17317,6 +17511,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
      for the identical machine code (the spinner's 18 s against 170 s,
      the gate's wall the runtime's size's shadow). The pad never
      executes: the stub's entry is emo_start, ahead of it. *)
+  emit_param_check_runtime (fun s -> gput env "%s" s);
   gput env "    .balign 4096\n";
   List.iter
     (fun (f : Emo_ir.func) ->
@@ -17337,7 +17532,8 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
               (match conv_of f with
               | Some conv -> conv
               | None -> dynamic_conv (List.length f.fparams))
-            ~native ~pglobals:[] ~body:f.fbody
+            ~native ~pglobals:[]
+            ~body:(Emo_ir.check_params_stmt f.fchecks f.fbody)
         end)
     program.pfuncs;
   (* Constructors and methods, per class. *)
@@ -17362,7 +17558,8 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
               (match mconv with
               | Some conv -> conv
               | None -> dynamic_conv (List.length m.Emo_ir.fparams))
-            ~native:(mconv <> None) ~pglobals:[] ~body:m.Emo_ir.fbody;
+            ~native:(mconv <> None) ~pglobals:[]
+            ~body:(Emo_ir.check_params_stmt m.Emo_ir.fchecks m.Emo_ir.fbody);
           env.fclass <- None)
         c.Emo_ir.cmethods)
     program.pclasses;
@@ -17400,8 +17597,51 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
      ra so a returning body ends the process. *)
   let emit_spawn_thunk (label, callee) =
     gput env "%s:\n" label;
+    let pnames_of fname =
+      match
+        List.find_opt
+          (fun (f : Emo_ir.func) -> String.equal f.fname fname)
+          program.pfuncs
+      with
+      | Some f -> List.map fst f.fparams
+      | None ->
+          let found = ref None in
+          List.iter
+            (fun (c : Emo_ir.class_) ->
+              List.iter
+                (fun (m : Emo_ir.func) ->
+                  if String.equal m.fname fname then
+                    found := Some (List.map fst m.fparams))
+                c.cmethods)
+            program.pclasses;
+          Option.value !found ~default:[]
+    in
+    let check_a0 pname kind =
+      gput env "    la a1, %s\n" (string_cell env pname);
+      gput env "    la a2, %s\n" (string_cell env kind);
+      gput env "    la a3, %s\n" (string_cell env kind);
+      gput env "    li a4, -1\n    call emo_check_param\n"
+    in
+    let nth_pname pnames i =
+      match List.nth_opt pnames i with Some n -> n | None -> "arg"
+    in
     match callee with
     | Spawn_def (fname, conv) ->
+        let pnames = pnames_of fname in
+        List.iteri
+          (fun i (k, _) ->
+            if k = P_int64 || k = P_float64 then begin
+              let kind = if k = P_int64 then "Int64" else "Float64" in
+              let off = (8 * i) + 32 in
+              gput env
+                "    addi sp, sp, -32\n    sd ra, 24(sp)\n    ld a0, %d(sp)\n"
+                off;
+              check_a0 (nth_pname pnames i) kind;
+              gput env
+                "    sd a0, %d(sp)\n    ld ra, 24(sp)\n    addi sp, sp, 32\n"
+                off
+            end)
+          (bank_assign conv.cparams);
         List.iteri
           (fun i (k, reg) ->
             let off = 8 * i in
@@ -17443,6 +17683,42 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
      without harm. *)
   let emit_defval_thunk (fname, conv) =
     gput env "%s:\n" (defval_label fname);
+    (let native_params =
+       List.mapi (fun i (k, _) -> (i, k)) (bank_assign conv.cparams)
+       |> List.filter (fun (_, k) -> k = P_int64 || k = P_float64)
+     in
+     if native_params <> [] then begin
+       let pnames =
+         match
+           List.find_opt
+             (fun (f : Emo_ir.func) -> String.equal f.fname fname)
+             program.pfuncs
+         with
+         | Some f -> List.map fst f.fparams
+         | None -> []
+       in
+       gput env "    addi sp, sp, -96\n    sd ra, 80(sp)\n";
+       List.iter
+         (fun r -> gput env "    sd a%d, %d(sp)\n" r (8 + (8 * r)))
+         (List.init 8 (fun r -> r));
+       List.iter
+         (fun (i, k) ->
+           let kind = if k = P_int64 then "Int64" else "Float64" in
+           let pname =
+             match List.nth_opt pnames i with Some n -> n | None -> "arg"
+           in
+           gput env "    ld a0, %d(sp)\n" (8 + (8 * i));
+           gput env "    la a1, %s\n" (string_cell env pname);
+           gput env "    la a2, %s\n" (string_cell env kind);
+           gput env "    la a3, %s\n" (string_cell env kind);
+           gput env "    li a4, -1\n    call emo_check_param\n";
+           gput env "    sd a0, %d(sp)\n" (8 + (8 * i)))
+         native_params;
+       List.iter
+         (fun r -> gput env "    ld a%d, %d(sp)\n" r (8 + (8 * r)))
+         (List.init 8 (fun r -> r));
+       gput env "    ld ra, 80(sp)\n    addi sp, sp, 96\n"
+     end);
     gput env "    addi sp, sp, -16\n    sd ra, 8(sp)\n";
     List.iteri
       (fun i (k, reg) ->
@@ -17470,7 +17746,8 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
      interface vtable serves the interface's declared convention, so an
      implementation that is dynamic — or typed with another shape, the
      gradual conformance — carries a per-slot adapter. *)
-  let emit_conv_adapter ~label ~(src : conv) ~(dst : conv) ~(target : string) =
+  let emit_conv_adapter ~label ~(src : conv) ~(dst : conv) ~(target : string)
+      ?(pnames : string list = []) () =
     let n = List.length src.cparams in
     let src_kinds = List.map fst (bank_assign src.cparams) in
     let dst_kinds = List.map fst (bank_assign dst.cparams) in
@@ -17504,6 +17781,24 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
         | P_float64 -> gput env "    fsd fa%d, %d(sp)\n" reg (8 + (8 * i))
         | _ -> gput env "    sd a%d, %d(sp)\n" reg (8 + (8 * i)))
       (bank_assign src.cparams);
+    List.iteri
+      (fun i dst_k ->
+        if
+          List.nth src_kinds i = P_word && (dst_k = P_int64 || dst_k = P_float64)
+        then begin
+          let kind = if dst_k = P_int64 then "Int64" else "Float64" in
+          let pname =
+            match List.nth_opt pnames i with Some n -> n | None -> "arg"
+          in
+          let slot = 8 + (8 * i) in
+          gput env "    ld a0, %d(sp)\n" slot;
+          gput env "    la a1, %s\n" (string_cell env pname);
+          gput env "    la a2, %s\n" (string_cell env kind);
+          gput env "    la a3, %s\n" (string_cell env kind);
+          gput env "    li a4, -1\n    call emo_check_param\n";
+          gput env "    sd a0, %d(sp)\n" slot
+        end)
+      dst_kinds;
     List.iteri
       (fun i (k, reg) ->
         let slot = 8 + (8 * i) in
@@ -17598,6 +17893,8 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
                 ~src:(dynamic_conv (List.length m.Emo_ir.fparams))
                 ~dst:conv
                 ~target:(func_label m.Emo_ir.fname)
+                ~pnames:(List.map fst m.Emo_ir.fparams)
+                ()
           | None -> ())
         c.Emo_ir.cmethods)
     program.pclasses;
@@ -17681,7 +17978,9 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
                               | None, _ -> dynamic_conv (1 + List.length params)
                             in
                             emit_conv_adapter ~label ~src:dconv ~dst:impl_dst
-                              ~target:(func_label mangled);
+                              ~target:(func_label mangled)
+                              ~pnames:("self" :: List.map fst params)
+                              ();
                             label)
                     | None -> "0")
                   dsigs)

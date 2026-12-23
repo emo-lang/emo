@@ -463,6 +463,18 @@ let may_own (t : Emo_check.t) : bool =
 let wrap_owned (ty : Emo_check.t) (code : string) : string =
   if may_own ty then Printf.sprintf "emo_autorelease(%s)" code else code
 
+let check_param_c (v : string) (s : Emo_ir.param_check) : string =
+  Printf.sprintf "emo_check_param(%s, %s, %s, %s, INT64_C(%d))" v
+    (c_string s.Emo_ir.pc_name)
+    (c_string s.Emo_ir.pc_expected)
+    (c_string s.Emo_ir.pc_kind)
+    s.Emo_ir.pc_arity
+
+let native_param_c (v : string) (pname : string) (ty : Emo_check.t) : string =
+  let n = Emo_check.to_string ty in
+  Printf.sprintf "emo_check_param(%s, %s, %s, %s, INT64_C(-1))" v
+    (c_string pname) (c_string n) (c_string n)
+
 (* Rebinds jump past a body's entry work (the parameter slots' initial
    retain), so the head label the rebind targets is the inner one. *)
 let rebind_label (callee : string) : string =
@@ -573,10 +585,12 @@ and emit_spawn_site env (func : string) (args : Emo_ir.expr list)
       put wenv "static void %s(void) {\n" wrapper;
       put wenv "  emo_value *__args = emo_process_spawn_args();\n";
       List.iteri
-        (fun i (_, ty) ->
+        (fun i (pname, ty) ->
           if not (is_dyn ty) then
             put wenv "  %s __a%d = %s;\n" (param_type ty) i
-              (unbox_code (Printf.sprintf "__args[%d]" i) ty))
+              (unbox_code
+                 (native_param_c (Printf.sprintf "__args[%d]" i) pname ty)
+                 ty))
         fparams;
       let call_args =
         List.mapi
@@ -1079,6 +1093,7 @@ and emit_expr env (e : Emo_ir.expr) : string =
       let use_ty = e.Emo_ir.ety in
       let pid_expr = emit_spawn_site env func args use_ty in
       pid_expr
+  | Check_arg { arg; spec } -> check_param_c (emit_expr env arg) spec
   | Box_new arg ->
       wrap_owned e.Emo_ir.ety
         (Printf.sprintf "emo_box_new(%s)" (as_dyn env arg))
@@ -1173,7 +1188,8 @@ and emit_expr env (e : Emo_ir.expr) : string =
            | Emo_ir.Make_exception _ -> "Make_exception"
            | Emo_ir.Do_spawn _ -> "Do_spawn"
            | Emo_ir.Spawn_value _ -> "Spawn_value"
-           | Emo_ir.Closure _ -> "Closure"))
+           | Emo_ir.Closure _ -> "Closure"
+           | Emo_ir.Check_arg _ -> "Check_arg"))
 
 (* One value as a String CELL — what an interpolation part and a
    scalar to_string() lower to. Dynamic values render through the
@@ -1845,6 +1861,7 @@ and closure_free_names (cparams : (string * Emo_check.t) list)
   let rec ex (e : Emo_ir.expr) =
     match e.Emo_ir.desc with
     | Var n -> add n
+    | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
     | Builder_new -> ()
@@ -1927,6 +1944,7 @@ and closure_free_names (cparams : (string * Emo_check.t) list)
     | For { init; post; body; _ } ->
         List.iter st [ init; post ];
         List.iter st body
+    | Check_params _ -> ()
     | Break | Continue -> ()
   in
   List.iter st body;
@@ -1952,6 +1970,7 @@ and captured_names (body : Emo_ir.stmt list) : string list =
         let free, _ = closure_free_names cparams cbody in
         List.iter add free;
         List.iter st cbody
+    | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
     | Builder_new -> ()
@@ -2028,6 +2047,7 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | For { init; post; body; _ } ->
         List.iter st [ init; post ];
         List.iter st body
+    | Check_params _ -> ()
     | Break | Continue -> ()
   in
   List.iter st body;
@@ -2057,7 +2077,13 @@ and emit_closure env (cparams : (string * Emo_check.t) list)
       (List.filter (fun (n, _, _) -> List.mem n env.cells) caps)
   in
   let param_scope =
-    List.mapi (fun i (n, _) -> (n, c_ident n, Emo_check.Unknown)) cparams
+    List.mapi
+      (fun i (n, _) ->
+        let c =
+          if List.mem n used then c_ident n else Printf.sprintf "__args[%d]" i
+        in
+        (n, c, Emo_check.Unknown))
+      cparams
   in
   let cap_scope = List.map (fun (n, c, ty) -> (n, c, ty)) caps in
   (* The closure's text lands in its own buffer and joins the hoisted
@@ -2088,8 +2114,9 @@ and emit_closure env (cparams : (string * Emo_check.t) list)
     name;
   put env "  (void)__cl;\n  (void)__args;\n  emo_pool_enter();\n";
   List.iteri
-    (fun i (n, c, _) ->
-      if List.mem n used then put env "  emo_value %s = __args[%d];\n" c i)
+    (fun i (n, _, _) ->
+      if List.mem n used then
+        put env "  emo_value %s = __args[%d];\n" (c_ident n) i)
     param_scope;
   List.iteri
     (fun i (n, c, ty) ->
@@ -2618,6 +2645,18 @@ and emit_tail_rebind env (callee : string) (args : Emo_ir.expr list) : unit =
 
 and emit_stmt env (s : Emo_ir.stmt) : unit =
   match s with
+  | Check_params specs ->
+      List.iter
+        (fun (sp : Emo_ir.param_check) ->
+          match
+            List.find_opt
+              (fun (n, _, _) -> String.equal n sp.Emo_ir.pc_name)
+              env.scope
+          with
+          | Some (_, c, ty) when is_dyn ty ->
+              put env "  (void)%s;\n" (check_param_c c sp)
+          | _ -> ())
+        specs
   | Effect { desc = Builtin { name = "println"; args }; _ } ->
       emit_builtin env "println" args
   | Effect { desc = Builtin { name = "halt"; args = [] }; _ } ->
@@ -3599,7 +3638,7 @@ and emit_single_body env0 ?(fclass : string option = None) (f : Emo_ir.func) :
       f.Emo_ir.fparams;
   let body = Buffer.create (4 * 1024) in
   env.buf <- body;
-  emit_stmts env f.Emo_ir.fbody;
+  emit_stmts env (Emo_ir.check_params_stmt f.Emo_ir.fchecks f.Emo_ir.fbody);
   let unwind =
     String.concat "" (unwind_lines env.owned []) ^ "  emo_drain();\n"
   in
@@ -3744,7 +3783,7 @@ let emit_cluster env0 (index : int) (members : Emo_ir.func list) : unit =
          same way. *)
       let body = Buffer.create (4 * 1024) in
       env.buf <- body;
-      emit_stmts env m.Emo_ir.fbody;
+      emit_stmts env (Emo_ir.check_params_stmt m.Emo_ir.fchecks m.Emo_ir.fbody);
       put env0 "emo_head_%s: {\n" (c_ident m.Emo_ir.fname);
       List.iter
         (fun (n, ty) ->
@@ -3811,7 +3850,8 @@ let emit_ctor env0 (c : Emo_ir.class_) : unit =
       put env "  emo_value self = emo_instance_new(&vt_%s, %d);\n"
         c.Emo_ir.cname (List.length fields);
       put env "  emo_pool_enter();\n";
-      emit_stmts env init.Emo_ir.fbody;
+      emit_stmts env
+        (Emo_ir.check_params_stmt init.Emo_ir.fchecks init.Emo_ir.fbody);
       (* the init body's bindings release and the frame closes; `self`
          rides out owned by the caller *)
       List.iter (fun l -> put env "%s" l) (unwind_lines env.owned []);
@@ -3828,10 +3868,12 @@ let emit_thunk env0 (c : Emo_ir.class_) (m : Emo_ir.func) : unit =
   put env0 "  (void)self;\n  (void)args;\n";
   let params = List.tl m.Emo_ir.fparams in
   List.iteri
-    (fun i (_, ty) ->
+    (fun i (pname, ty) ->
       if not (is_dyn ty) then
         put env0 "  %s __a%d = %s;\n" (param_type ty) i
-          (unbox_code (Printf.sprintf "args[%d]" i) ty))
+          (unbox_code
+             (native_param_c (Printf.sprintf "args[%d]" i) pname ty)
+             ty))
     params;
   let arg_code =
     "self"
@@ -3869,7 +3911,9 @@ let emit_def_thunk env0 (f : Emo_ir.func) : unit =
         if is_dyn ty then put env0 "  emo_value %s = __args[%d];\n" c i
         else
           put env0 "  %s %s = %s;\n" (param_type ty) c
-            (unbox_code (Printf.sprintf "__args[%d]" i) ty);
+            (unbox_code
+               (native_param_c (Printf.sprintf "__args[%d]" i) n ty)
+               ty);
         (n, c, ty))
       f.Emo_ir.fparams
   in
@@ -3931,6 +3975,7 @@ let globals_as_values (program : Emo_ir.program) : string list =
     | Const _ | Type_ref _ | Var _ | Global_var _ | Builder_new | Make_enum _ ->
         ()
     | Unary (_, x) | Box_new x | Atomic_new x | Bytes_new x | List_new x -> ex x
+    | Check_arg { arg; _ } -> ex arg
     | Binary (_, l, r) ->
         ex l;
         ex r
@@ -4001,6 +4046,7 @@ let globals_as_values (program : Emo_ir.program) : string list =
         ex message
     | Raise e -> ex e
     | Return_stmt e -> ex e
+    | Check_params _ -> ()
     | Break | Continue -> ()
   in
   List.iter st program.Emo_ir.pinit;
@@ -4112,6 +4158,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
       | Global g -> mark g
       | Var _ -> ()
       | Unary (_, x) -> ex x
+      | Check_arg { arg; _ } -> ex arg
       | Binary (_, l, r) ->
           ex l;
           ex r
@@ -4192,6 +4239,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
           ex message
       | Raise e -> ex e
       | Return_stmt e -> ex e
+      | Check_params _ -> ()
       | Break | Continue -> ()
     in
     List.iter st program.Emo_ir.pinit;

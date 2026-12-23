@@ -109,11 +109,15 @@ let put env fmt = Printf.ksprintf (Buffer.add_string env.buf) fmt
    — where the body's wrapper wants a value. The fall-off answer comes
    from one door in [emit_stmts]; [emit_stmt] emits these for their
    effect alone. *)
+let check_param_ocaml (v : string) (s : Emo_ir.param_check) : string =
+  Printf.sprintf "(Emo_runtime.check_param (%s) %S %S %S (%d))" v s.pc_name
+    s.pc_expected s.pc_kind s.pc_arity
+
 let carries_no_value (stmt : Emo_ir.stmt) : bool =
   match stmt with
   | Emo_ir.Let _ | Emo_ir.Assign_var _ | Emo_ir.Set_global_var _
   | Emo_ir.Set_field _ | Emo_ir.Assign_index _ | Emo_ir.Send _ | Emo_ir.While _
-  | Emo_ir.For _ ->
+  | Emo_ir.For _ | Emo_ir.Check_params _ ->
       true
   | Emo_ir.Effect _ | Emo_ir.If _ | Emo_ir.Case _ | Emo_ir.Receive _
   | Emo_ir.Raise _ | Emo_ir.Return_stmt _ | Emo_ir.Break | Emo_ir.Continue ->
@@ -157,6 +161,18 @@ let rec emit_stmts env (stmts : Emo_ir.stmt list) ~(tail : bool) : string =
 
 and emit_stmt env (stmt : Emo_ir.stmt) ~(tail : bool) : string =
   match stmt with
+  | Emo_ir.Check_params specs ->
+      let calls =
+        List.map
+          (fun (s : Emo_ir.param_check) ->
+            let v =
+              emit_expr env
+                { ety = Emo_check.Unknown; desc = Emo_ir.Var s.pc_name }
+            in
+            "ignore " ^ check_param_ocaml v s)
+          specs
+      in
+      "(" ^ String.concat "; " (calls @ [ "()" ]) ^ ")"
   | Emo_ir.Effect e ->
       if tail then emit_expr env e
       else Printf.sprintf "ignore (%s)" (emit_expr env e)
@@ -467,6 +483,7 @@ and emit_receive env branches ~tail =
 
 and emit_expr env (e : Emo_ir.expr) : string =
   match e.Emo_ir.desc with
+  | Emo_ir.Check_arg { arg; spec } -> check_param_ocaml (emit_expr env arg) spec
   | Emo_ir.Const (L_int n) ->
       if env.native && e.Emo_ir.ety = Emo_check.Int64 then i64_lit n
       else "Emo_eval.Int64 " ^ i64_lit n
@@ -872,6 +889,7 @@ and emit_native_expr env (e : Emo_ir.expr) : string =
         | Emo_ir.Spawn_value _ -> "Spawn_value"
         | Emo_ir.Closure _ -> "Closure"
         | Emo_ir.Global_var _ -> "Global_var"
+        | Emo_ir.Check_arg _ -> "Check_arg"
       in
       Printf.eprintf "NONNATIVE %s\n%!" (kind : string);
       raise (Emo_ir.Lower_error "non-native expression in specialized body")
@@ -909,6 +927,11 @@ let rec emit_native_pattern env (p : Emo_ast.pattern) : string =
 
 and emit_native_stmts env (stmts : Emo_ir.stmt list) ~(tail : bool)
     ~(arm_unit : bool) : string =
+  let stmts =
+    List.filter
+      (fun s -> match s with Emo_ir.Check_params _ -> false | _ -> true)
+      stmts
+  in
   (* A specialized body never contains an arrow block, so the function's
      own result type decides the fall-off: Void ends and yields Void;
      anything else is checker-impossible and traps. *)
@@ -1125,7 +1148,8 @@ and emit_native_stmts env (stmts : Emo_ir.stmt list) ~(tail : bool)
                 | Emo_ir.While _ -> "While"
                 | Emo_ir.For _ -> "For"
                 | Emo_ir.Break -> "Break"
-                | Emo_ir.Continue -> "Continue");
+                | Emo_ir.Continue -> "Continue"
+                | Emo_ir.Check_params _ -> "Check_params");
               raise
                 (Emo_ir.Lower_error "non-native statement in specialized body"))
       )
@@ -1154,7 +1178,11 @@ and emit_func env (f : Emo_ir.func) : string =
     String.concat "; " (List.map (fun (p, _) -> local p) f.Emo_ir.fparams)
   in
   let arity = List.length f.Emo_ir.fparams in
-  let body = emit_stmts env f.Emo_ir.fbody ~tail:true in
+  let body =
+    emit_stmts env
+      (Emo_ir.check_params_stmt f.Emo_ir.fchecks f.Emo_ir.fbody)
+      ~tail:true
+  in
   env.refs <- fst saved;
   env.immutables <- snd saved;
   if f.Emo_ir.fparams = [] && List.mem f.Emo_ir.fname !const_thunks then
@@ -1381,6 +1409,18 @@ let emit ~(specialize : bool) (program : Emo_ir.program) : string =
             Printf.sprintf "(Emo_runtime.box_%s (%s))"
               (String.lowercase_ascii (Emo_check.to_string f.Emo_ir.fresult))
               call
+      in
+      let box_out =
+        match f.Emo_ir.fchecks with
+        | [] -> box_out
+        | specs ->
+            let checks =
+              List.map
+                (fun (s : Emo_ir.param_check) ->
+                  "ignore " ^ check_param_ocaml (local s.Emo_ir.pc_name) s)
+                specs
+            in
+            Printf.sprintf "(%s; %s)" (String.concat "; " checks) box_out
       in
       Printf.sprintf
         "%s (args : Emo_eval.value list) : Emo_eval.value =\n\

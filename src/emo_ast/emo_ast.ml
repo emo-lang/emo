@@ -233,3 +233,10 @@ and enum_def = {
 }
 
 and member = { member_name : string; member_span : Emo_support.Span.t }
+
+let rec type_spelling (t : type_decl) : string =
+  match t.type_desc with
+  | Named_type n -> n
+  | Applied_type (n, ts) ->
+      n ^ "[" ^ String.concat ", " (List.map type_spelling ts) ^ "]"
+  | Tuple_type ts -> "(" ^ String.concat ", " (List.map type_spelling ts) ^ ")"

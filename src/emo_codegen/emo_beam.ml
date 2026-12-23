@@ -178,6 +178,7 @@ let rec pool_free_stmts (xs : Emo_ir.stmt list) : bool =
 
 and pool_free_stmt (s : Emo_ir.stmt) : bool =
   match s with
+  | Emo_ir.Check_params _ -> true
   | Emo_ir.Effect x | Emo_ir.Raise x | Emo_ir.Return_stmt x -> pool_free_expr x
   | Emo_ir.Let { init; _ }
   | Emo_ir.Assign_var { value = init; _ }
@@ -229,6 +230,7 @@ and pool_free_expr (x : Emo_ir.expr) : bool =
   | Emo_ir.Method { self_ = f; args; _ }
   | Emo_ir.Spawn_value { f; args } ->
       pool_free_expr f && List.for_all pool_free_expr args
+  | Emo_ir.Check_arg { arg; _ } -> pool_free_expr arg
   | Emo_ir.Box_new a
   | Emo_ir.Atomic_new a
   | Emo_ir.Bytes_new a
@@ -571,6 +573,7 @@ let rec closure_free_names (cparams : (string * Emo_check.t) list)
   let rec ex (e : Emo_ir.expr) =
     match e.Emo_ir.desc with
     | Var n -> add n
+    | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
     | Builder_new -> ()
@@ -658,7 +661,7 @@ let rec closure_free_names (cparams : (string * Emo_check.t) list)
     | For { init; post; body; _ } ->
         List.iter st [ init; post ];
         List.iter st body
-    | Break | Continue -> ()
+    | Check_params _ | Break | Continue -> ()
   in
   List.iter st body;
   let names = ref [] in
@@ -682,6 +685,7 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | Closure { cparams; cbody } ->
         List.iter add (closure_free_names cparams cbody);
         List.iter st cbody
+    | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
     | Builder_new -> ()
@@ -758,7 +762,7 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | For { init; post; body; _ } ->
         List.iter st [ init; post ];
         List.iter st body
-    | Break | Continue -> ()
+    | Check_params _ | Break | Continue -> ()
   in
   List.iter st body;
   !acc
@@ -767,6 +771,7 @@ and captured_names (body : Emo_ir.stmt list) : string list =
 
 let rec expr env (x : Emo_ir.expr) : unit =
   match x.Emo_ir.desc with
+  | Emo_ir.Check_arg { arg; spec } -> emit_check_param_one env arg spec
   | Const (L_int n) -> put env (Int64.to_string n)
   | Const (L_byte n) -> put env (Printf.sprintf "{'emo_byte', %d}" n)
   | Const (L_float f) -> put env (float_lit f)
@@ -1883,6 +1888,37 @@ and args_list env args =
     args;
   put env ")"
 
+and emit_check_param_one env (v_expr : Emo_ir.expr) (s : Emo_ir.param_check) :
+    unit =
+  let c s =
+    Emo_ir.{ ety = Emo_check.String; desc = Const (Emo_ast.L_string s) }
+  in
+  let ic n =
+    Emo_ir.
+      { ety = Emo_check.Int64; desc = Const (Emo_ast.L_int (Int64.of_int n)) }
+  in
+  put env "apply 'emo_check_param'/5";
+  args_list env
+    [
+      v_expr;
+      c s.pc_name;
+      c s.pc_expected;
+      ic (Emo_ir.param_kind_code s.pc_kind);
+      ic s.pc_arity;
+    ]
+
+and emit_check_param_list env (items : (Emo_ir.expr * Emo_ir.param_check) list)
+    : unit =
+  match items with
+  | [] -> put env "'ok'"
+  | [ (v, s) ] -> emit_check_param_one env v s
+  | (v, s) :: rest ->
+      put env "case ";
+      emit_check_param_one env v s;
+      put env " of <_pc_ok> when 'true' -> ";
+      emit_check_param_list env rest;
+      put env " end"
+
 and builtin env name args =
   match (name, args) with
   | "println", [ v ] ->
@@ -2415,6 +2451,13 @@ and emit_global_put env (g : string) (value_emit : unit -> unit) : unit =
 and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
     : unit =
   match s with
+  | Emo_ir.Check_params specs ->
+      emit_check_param_list env
+        (List.map
+           (fun (sp : Emo_ir.param_check) ->
+             ( Emo_ir.{ ety = Emo_check.Unknown; desc = Emo_ir.Var sp.pc_name },
+               sp ))
+           specs)
   | Emo_ir.Effect x -> expr env x
   | Emo_ir.Let { name; init; mutable_; _ } ->
       (* a single-statement body: bind and produce the value *)
@@ -2659,6 +2702,7 @@ and free_expr env (e : Emo_ir.expr) (acc : string list) : string list =
   let xs es acc = List.fold_left (fun acc x -> free_expr env x acc) acc es in
   match e.Emo_ir.desc with
   | Emo_ir.Var name -> add name acc
+  | Emo_ir.Check_arg { arg; _ } -> free_expr env arg acc
   | Emo_ir.Unary (_, x)
   | Emo_ir.Box_new x
   | Emo_ir.Atomic_new x
@@ -2737,6 +2781,7 @@ and free_stmt env (s : Emo_ir.stmt) (acc : string list) : string list =
   | Emo_ir.Send { target; message } ->
       free_expr env target (free_expr env message acc)
   | Emo_ir.Return_stmt e | Emo_ir.Raise e -> free_expr env e acc
+  | Emo_ir.Check_params _ -> acc
   | Emo_ir.Break | Emo_ir.Continue -> acc
 
 and free_stmts env (xs : Emo_ir.stmt list) (acc : string list) : string list =
@@ -3854,6 +3899,111 @@ let gradual_op_doors : (string * int * string * string) list =
     ("byte_bnot", 1, "~", "an Int64");
   ]
 
+let param_check_fail (items : string) : string =
+  Printf.sprintf
+    "call 'erlang':'error'({'emo_runtime_error', call \
+     'erlang':'iolist_to_binary'([%s])})"
+    items
+
+let param_check_source : string =
+  let tag1 t = Printf.sprintf "<{'%s', _ka}> when 'true'" t in
+  let kind_shapes : (string * string list) list =
+    [
+      ("Int64", [ "<_kp> when call 'erlang':'is_integer'(_kp)" ]);
+      ("Byte", [ tag1 "emo_byte" ]);
+      ("Float64", [ "<_kp> when call 'erlang':'is_float'(_kp)" ]);
+      ("Bool", [ "<'true'> when 'true'"; "<'false'> when 'true'" ]);
+      ("Char", [ tag1 "emo_char" ]);
+      ("String", [ "<_kp> when call 'erlang':'is_binary'(_kp)" ]);
+      ("Bytes", [ tag1 "emo_bytes" ]);
+      ( "Pid",
+        [
+          "<{'emo_pid', _ka, _kb}> when 'true'";
+          "<_kp> when call 'erlang':'is_pid'(_kp)";
+        ] );
+      ("Array", [ tag1 "emo_array"; "<_kp> when call 'erlang':'is_list'(_kp)" ]);
+      ("List", [ tag1 "emo_list" ]);
+      ("Map", [ tag1 "emo_map" ]);
+      ("Box", [ "<_kp> when call 'erlang':'is_reference'(_kp)" ]);
+      ("Atomic", [ tag1 "emo_atomic"; tag1 "emo_atomic_bytes" ]);
+      ("ArrayBuilder", [ tag1 "emo_builder" ]);
+      ("TcpConn", []);
+      ("TcpListener", []);
+      ("UdpSocket", []);
+    ]
+  in
+  let prefix =
+    String.concat ", "
+      [
+        binary_lit "argument `";
+        "_pname";
+        binary_lit "` expects ";
+        "_expected";
+        binary_lit ", got ";
+      ]
+  in
+  let fail_generic = param_check_fail (prefix ^ ", _got") in
+  let fail_tup =
+    let tup_prefix =
+      String.concat ", "
+        [
+          binary_lit "argument `";
+          "_pname";
+          binary_lit "` expects ";
+          "_expected";
+          binary_lit ", got a tuple of ";
+        ]
+    in
+    param_check_fail
+      (tup_prefix
+     ^ ", call 'erlang':'integer_to_binary'(call 'erlang':'tuple_size'(_v)), "
+     ^ binary_lit " elements")
+  in
+  let tuple_branch =
+    String.concat "\n"
+      [
+        "  <-1> when 'true' ->";
+        "      case _got of";
+        "        <" ^ binary_lit "Tuple" ^ "> when 'true' ->";
+        "            case call 'erlang':'=:='(call 'erlang':'tuple_size'(_v), \
+         _arity) of";
+        "              <'true'> when 'true' -> _v";
+        "              <'false'> when 'true' -> " ^ fail_tup;
+        "            end";
+        "        <_got_other> when 'true' -> " ^ fail_generic;
+        "      end";
+      ]
+  in
+  let kind_branches =
+    List.mapi
+      (fun code name ->
+        let shapes = List.assoc name kind_shapes in
+        if shapes = [] then
+          Printf.sprintf "  <%d> when 'true' -> %s" code fail_generic
+        else
+          String.concat "\n"
+            (Printf.sprintf "  <%d> when 'true' ->" code
+             :: "      case _v of"
+             :: List.map (fun sh -> "        " ^ sh ^ " -> _v") shapes
+            @ [
+                "        <_kp_other> when 'true' -> " ^ fail_generic;
+                "      end";
+              ]))
+      Emo_ir.param_kind_names
+  in
+  String.concat "\n"
+    ([
+       "'emo_check_param'/5 =";
+       "    fun (_v, _pname, _expected, _code, _arity) ->";
+       "\tlet <_got> =";
+       "\t\tcase _v of";
+       "\t\t  <{'emo_atomic_bytes', _ka}> when 'true' -> " ^ binary_lit "Atomic";
+       "\t\t  <_gv> when 'true' -> apply 'emo_type_name'/1 (_v)";
+       "\t\tend";
+       "\tin case _code of";
+     ]
+    @ [ tuple_branch ] @ kind_branches @ [ "\tend" ])
+
 let op_refusal_source : string =
   let lit s = binary_lit s in
   (* (pattern, the name it answers); a Char wears its UTF-8 bytes here,
@@ -4044,6 +4194,8 @@ let op_refusal_source : string =
            [%s, _msg, %s])"
           (lit "runtime error: ") (lit "\n");
         "\t    call 'erlang':'halt'(70)";
+        "";
+        param_check_source;
         "";
       ]
   in
@@ -8370,7 +8522,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
              the constructor's result. *)
           stmts env
             ~exit:(fun inner -> frame_exit env inner)
-            (init.Emo_ir.fbody
+            (Emo_ir.check_params_stmt init.Emo_ir.fchecks init.Emo_ir.fbody
             @ [
                 Emo_ir.Effect
                   {
@@ -8395,7 +8547,8 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
               (List.mapi
                  (fun i (pname, ty) -> (pname, Printf.sprintf "_p%d" i, ty))
                  m.Emo_ir.fparams)
-            ~fname:m.Emo_ir.fname ~body:m.Emo_ir.fbody)
+            ~fname:m.Emo_ir.fname
+            ~body:(Emo_ir.check_params_stmt m.Emo_ir.fchecks m.Emo_ir.fbody))
         c.Emo_ir.cmethods)
     program.Emo_ir.pclasses;
   List.iter
@@ -8406,7 +8559,8 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
             (List.mapi
                (fun i (pname, ty) -> (pname, Printf.sprintf "_p%d" i, ty))
                f.Emo_ir.fparams)
-          ~fname:f.Emo_ir.fname ~body:f.Emo_ir.fbody)
+          ~fname:f.Emo_ir.fname
+          ~body:(Emo_ir.check_params_stmt f.Emo_ir.fchecks f.Emo_ir.fbody))
     program.Emo_ir.pfuncs;
   env.fname <- "main";
   env.local_map <- [];
