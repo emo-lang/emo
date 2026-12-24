@@ -1,7 +1,7 @@
 # emo-crond — the plan
 
-**Status:** M1–M3 complete; M4 in progress (T4.1 done; T4.2–T4.4 next).
-`emo check` clean, native build clean; tests 54/54 passing (`emo test`).
+**Status:** M1–M3 complete; M4 in progress (T4.1, T4.2 done; T4.3–T4.4
+next). `emo check` clean, native build clean; tests 57/57 passing (`emo test`).
 
 **Source of truth for the design:** this file
 
@@ -179,7 +179,7 @@ the result as a phrase and names the OR rule when it applies.
 | `on_missed` | `skip` / `run_once` | `skip` | what happens to runs missed while the daemon was down |
 | `cwd` | String | user's home | working directory of the child |
 | `env` | map of String → String | none | extra environment for the child |
-| `user` | String | `""` | system-mode user (M4 privilege drop; imported crontabs preserve it) |
+| `user` | String | `""` | system-mode user; child drops privileges, cwd defaults to the user's home, and `HOME`/`USER`/`LOGNAME` fill in when the job's env lacks them |
 
 `overlap: skip` as the default is deliberate: cron lets runs pile up silently,
 which is a common incident; skipping is the safe default and `allow` is one
@@ -242,8 +242,16 @@ when rendering explanations.
   parse failure is logged and the old jobs stay, and a valid change keeps
   unchanged jobs' state and running children while removed jobs' groups get
   SIGTERM.
-- Jobs carrying `user` are refused at daemon startup until privilege drop
-  lands in M4 (never silently run as the wrong user).
+- Jobs carrying `user` are validated at create and on reload: the daemon must
+  run as root and the account must exist in `/etc/passwd`. In the child, after
+  stdio is wired, `initgroups` + `setgid` + `setuid` run through `privs.emo`'s
+  libc `foreign def` calls before the cwd/env/exec; the child's cwd defaults to
+  the account's home, and `HOME`/`USER`/`LOGNAME` are filled in when absent.
+  Non-root daemons refuse a jobs file that names a user.
+- System mode: `emocrond run --system` defaults the jobs file to
+  `/etc/emocrond/jobs.emo` and the state directory to `/run/emocrond`; it
+  requires root. User mode keeps the explicit file plus `--state-dir` /
+  `$XDG_STATE_HOME/emocrond` / `$HOME/.local/state/emocrond`.
 - State directory: `--state-dir`, else `$XDG_STATE_HOME/emocrond`, else
   `$HOME/.local/state/emocrond`.
 - Control plane (M4): Unix-domain socket via `net`; commands `reload`,
@@ -252,17 +260,17 @@ when rendering explanations.
 
 ### Toolchain gaps (C FFI, `foreign def`)
 
-| need | why | M |
+| need | why | status |
 | --- | --- | --- |
-| `localtime_r` / tzdata | `time` is UTC-only; cron schedules in local time and DST | M4 |
-| `flock` | single-instance lock without pidfile races | M4 |
-| `sigaction` | SIGHUP reload, clean SIGTERM shutdown (optional if control socket + default kill is enough) | M4 |
-| `setuid`/`setgid`/`initgroups` | system mode running each job as its user | M4 |
+| `localtime_r` / tzdata | cron schedules in local time and DST | done in pure Emo (`zone.emo` parses TZif directly) |
+| `setuid`/`setgid`/`initgroups` | system mode running each job as its user | done in `privs.emo` via `foreign def` (compiled targets) |
+| `flock` | single-instance lock without pidfile races | open; pidfile + `/proc` probe works on Linux |
+| `sigaction` | SIGHUP reload, clean SIGTERM shutdown | open, optional (periodic reload + default SIGTERM) |
 
-These stay behind `foreign def` in one module (`sys_ffi.emo`) so the rest of
-the program remains portable and `emo test`-able on the interpreter. Missing
-pieces are candidates for upstream `os` additions (`stat`, `flock`, signal
-handlers), but they do not block this project.
+The privilege drop lives behind the `Privs` interface in `privs.emo` so the
+rest of the program remains `emo test`-able on the interpreter; timezone
+needed no FFI. Missing pieces are candidates for upstream `os` additions
+(`stat`, `flock`, signal handlers), but they do not block this project.
 
 ## 6. Module layout
 
@@ -282,8 +290,8 @@ handlers), but they do not block this project.
 | `daemon.emo` | scheduler loop, reload, job state, injectable `Clock` / `Log` |
 | `exec.emo` | fork, process group, cwd/env, `/bin/sh -c`, per-run log file |
 | `store.emo` | directories, pidfile single-instance probe, atomic state table |
-| `ctl.emo` | (M4) Unix-socket control plane |
-| `sys_ffi.emo` | (M4) `foreign def` wrappers for the gaps above |
+| `privs.emo` | account lookup (`/etc/passwd`) and privilege drop (`getuid`/`initgroups`/`setgid`/`setuid` foreign defs) |
+| `ctl.emo` | (M4) control plane — see T4.3 options |
 
 `test/*.emo` holds `emo test` cases for the pure modules.
 
@@ -353,9 +361,13 @@ handlers), but they do not block this project.
   daemon resolves `jobs.timezone` at create/reload and stores next dues in
   UTC; `explain [--zone ZONE]` and `check` show the zone and local times.
   Tests: `test/zone_test.emo` builds a synthetic TZif fixture.
-- [ ] **T4.2** — System mode: `/etc/emocrond/jobs.emo`, per-job `user`,
-  privilege drop (`setuid`/`setgid`/`initgroups` via `sys_ffi.emo` + C shim;
-  the daemon currently refuses jobs carrying `user`).
+- [x] **T4.2** — System mode: `emocrond run --system` defaults to
+  `/etc/emocrond/jobs.emo` and `/run/emocrond`; per-job `user` validated at
+  load and dropped in the child (`privs.emo`: `/etc/passwd` lookup + libc
+  `getuid`/`initgroups`/`setgid`/`setuid` via `foreign def`), home cwd and
+  `HOME`/`USER`/`LOGNAME` defaults; an injected `Privs` keeps `emo test`
+  runnable on the interpreter. Compiled binary verified for the non-root
+  refusals; the root swap needs a Linux root host.
 - [ ] **T4.3** — Control plane and CLI (`status`, `reload`, `run-now`,
   `stop`). Note: `net`'s `c` target refuses Unix-domain sockets, so decide
   between loopback TCP with a token, a state-dir command channel, or an FFI
@@ -371,6 +383,9 @@ handlers), but they do not block this project.
 
 ## 8. Open items
 
+- The root privilege drop (T4.2) is exercised on the interpreter through the
+  injected `Privs` and in the compiled binary only for the non-root refusal
+  paths; it still needs a Linux root host smoke test.
 - TZif POSIX-TZ footer rules (used after the last explicit transition, e.g.
   America/New_York after 2037 in a slim tzdata) are not parsed yet: past the
   last transition `zone.offset_at` keeps the last transition's offset. A

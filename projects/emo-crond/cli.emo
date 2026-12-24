@@ -16,8 +16,9 @@ def usage() Void {
   println("  emocrond check <jobs-file>    validate a jobs file and show each job's next runs")
   println("  emocrond import [--system] <crontab>")
   println("                                convert a crontab into a jobs file on stdout")
-  println("  emocrond run [--state-dir DIR] <jobs-file>")
-  println("                                run the foreground daemon")
+  println("  emocrond run [--system] [--state-dir DIR] [jobs-file]")
+  println("                                run the foreground daemon; --system defaults to")
+  println("                                /etc/emocrond/jobs.emo and /run/emocrond")
   println("  emocrond version              print the version")
   println("  emocrond help                 show this message")
   println("")
@@ -173,7 +174,7 @@ def default_state_dir() (R, String) {
   return (R.error, "emocrond: unreachable")
 }
 
-def run_command(path String, state_dir String) Int64 {
+def run_command(path String, state_dir String, perm privs.Privs) Int64 {
   case file.read(path) {
     (R.error, why) then {
       os.write(2, why + "\n")
@@ -201,7 +202,7 @@ def run_command(path String, state_dir String) Int64 {
                   const logger = slog.new("emocrond", slog.Level.info, slog.Format.logfmt)
                   const log = daemon.SlogLog.new(logger)
                   const clock = daemon.RealClock.new()
-                  case daemon.create(cfg, source, clock, log, tz, state_dir, path, reload_ms) {
+                  case daemon.create(cfg, source, clock, log, tz, perm, state_dir, path, reload_ms) {
                     (R.error, why) then {
                       store.release(state_dir)
                       os.write(2, why + "\n")
@@ -283,6 +284,7 @@ def main_entry() Int64 {
   if cmd == "run" {
     var state_dir = ""
     var path = ""
+    var system = false
     var i = 2
     var bad = false
     while i < argv.length() && !bad {
@@ -295,34 +297,53 @@ def main_entry() Int64 {
         state_dir = argv[i + 1]
         i = i + 2
       } else {
-        if a.starts_with("-") {
-          os.write(2, "emocrond: unknown option \"${a}\"\n")
-          return 2
+        if a == "--system" {
+          system = true
+          i = i + 1
+        } else {
+          if a.starts_with("-") {
+            os.write(2, "emocrond: unknown option \"${a}\"\n")
+            return 2
+          }
+          if path.length() > 0 {
+            os.write(2, "emocrond: run takes one jobs file\n")
+            return 2
+          }
+          path = a
+          i = i + 1
         }
-        if path.length() > 0 {
-          os.write(2, "emocrond: run takes one jobs file\n")
-          return 2
-        }
-        path = a
-        i = i + 1
       }
     }
-    if path.length() == 0 {
-      os.write(2, "emocrond: run needs a jobs file\n")
+    if system {
+      if path.length() == 0 {
+        path = "/etc/emocrond/jobs.emo"
+      }
+      if state_dir.length() == 0 {
+        state_dir = "/run/emocrond"
+      }
+    } else {
+      if path.length() == 0 {
+        os.write(2, "emocrond: run needs a jobs file\n")
+        return 2
+      }
+      if state_dir.length() == 0 {
+        case default_state_dir() {
+          (R.error, why) then {
+            os.write(2, why + "\n")
+            return 2
+          }
+          (R.ok, dir) then {
+            state_dir = dir
+          }
+        }
+      }
+    }
+    const perm = privs.RealPrivs.new()
+    if system && !perm.is_root?() {
+      os.write(2, "emocrond: --system needs root\n")
       return 2
     }
-    if state_dir.length() == 0 {
-      case default_state_dir() {
-        (R.error, why) then {
-          os.write(2, why + "\n")
-          return 2
-        }
-        (R.ok, dir) then {
-          state_dir = dir
-        }
-      }
-    }
-    return run_command(path, state_dir)
+    return run_command(path, state_dir, perm)
   }
   os.write(2, "emocrond: unknown command \"${cmd}\"\n")
   return 2

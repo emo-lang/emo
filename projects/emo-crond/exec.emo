@@ -3,7 +3,7 @@ import "os"
 // One run of a shell command: forked into its own process group, its
 // stdout and stderr pointed at a per-run log file, stdin at /dev/null.
 
-def spawn(command String, cwd String, env Array[(String, String)], log_path String) (R, Int64) {
+def spawn(command String, cwd String, env Array[(String, String)], log_path String, perm privs.Privs, user String, uid Int64, gid Int64) (R, Int64) {
   case os.open_write(log_path) {
     (R.error, why) then {
       return (R.error, why)
@@ -17,7 +17,7 @@ def spawn(command String, cwd String, env Array[(String, String)], log_path Stri
         }
         (R.ok, pid) then {
           if pid == 0 {
-            child_exec(log_fd, command, cwd, env)
+            child_exec(log_fd, command, cwd, env, perm, user, uid, gid)
             os._exit(127)
           }
           log_file.close()
@@ -30,7 +30,7 @@ def spawn(command String, cwd String, env Array[(String, String)], log_path Stri
   return (R.error, "emocrond: unreachable")
 }
 
-def child_exec(log_fd Int64, command String, cwd String, env Array[(String, String)]) Void {
+def child_exec(log_fd Int64, command String, cwd String, env Array[(String, String)], perm privs.Privs, user String, uid Int64, gid Int64) Void {
   const _ = os.setpgid(0, 0)
   const _ = os.dup2(log_fd, 1)
   const _ = os.dup2(log_fd, 2)
@@ -44,6 +44,15 @@ def child_exec(log_fd Int64, command String, cwd String, env Array[(String, Stri
       const _ = os.close(null_fd)
     }
     (R.error, _) then { }
+  }
+  if user.length() > 0 {
+    case perm.drop(user, uid, gid) {
+      (R.error, why) then {
+        const _ = os.write(2, "emocrond: cannot start: ${why}\n")
+        os._exit(126)
+      }
+      (R.ok, _) then { }
+    }
   }
   if cwd.length() > 0 {
     case os.chdir(cwd) {

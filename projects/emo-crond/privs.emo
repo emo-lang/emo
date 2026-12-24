@@ -1,0 +1,69 @@
+import "file"
+
+// Privilege resolution and dropping for system mode. The account lookup
+// reads /etc/passwd in pure Emo; the switch calls libc's getuid,
+// initgroups, setgid, and setuid directly through `foreign def`, so it
+// runs in compiled programs only (an injected Privs implementation keeps
+// the daemon testable on the interpreter).
+
+foreign def uid_current() Int64 = "getuid"
+foreign def groups_init(user String, gid Int64) Int64 = "initgroups"
+foreign def gid_set(gid Int64) Int64 = "setgid"
+foreign def uid_set(uid Int64) Int64 = "setuid"
+
+interface Privs {
+  def is_root?() Bool
+  def lookup(user String) (R, (Int64, Int64, String))
+  def drop(user String, uid Int64, gid Int64) (R, Int64)
+}
+
+class RealPrivs {
+  def init() { }
+
+  def is_root?() Bool {
+    return uid_current() == 0
+  }
+
+  def lookup(user String) (R, (Int64, Int64, String)) {
+    case file.read("/etc/passwd") {
+      (R.error, why) then {
+        return (R.error, "emocrond: cannot read /etc/passwd: ${why}")
+      }
+      (R.ok, text) then {
+        const lines = text.split("\n")
+        for var i = 0; i < lines.length(); i = i + 1 {
+          const line = lines[i].trim()
+          if line.length() > 0 {
+            const fields = line.split(":")
+            if fields.length() >= 7 && fields[0] == user {
+              const uid_text = fields[2]
+              const gid_text = fields[3]
+              if util.is_digits(uid_text) && util.is_digits(gid_text) && uid_text.length() <= 10 && gid_text.length() <= 10 {
+                return (R.ok, (uid_text.to_int64(), gid_text.to_int64(), fields[5]))
+              }
+              return (R.error, "emocrond: malformed /etc/passwd entry for `${user}`")
+            }
+          }
+        }
+        return (R.error, "emocrond: user `${user}` not found in /etc/passwd")
+      }
+    }
+    return (R.error, "emocrond: unreachable")
+  }
+
+  def drop(user String, uid Int64, gid Int64) (R, Int64) {
+    if !self.is_root?() {
+      return (R.error, "emocrond: cannot switch to user `${user}`: not running as root")
+    }
+    if groups_init(user, gid) != 0 {
+      return (R.error, "emocrond: initgroups failed for user `${user}`")
+    }
+    if gid_set(gid) != 0 {
+      return (R.error, "emocrond: setgid failed for user `${user}`")
+    }
+    if uid_set(uid) != 0 {
+      return (R.error, "emocrond: setuid failed for user `${user}`")
+    }
+    return (R.ok, 0)
+  }
+}

@@ -34,6 +34,30 @@ def attrs_text(attrs Map[String, String]) String {
   return out
 }
 
+class FakePrivs {
+  def init(root Bool, home String, drop_ok Bool) {
+    self.root_v = root
+    self.home_v = home
+    self.drop_ok_v = drop_ok
+  }
+
+  def is_root?() Bool { return self.root_v }
+
+  def lookup(user String) (R, (Int64, Int64, String)) {
+    if user == "alice" || user == "root" {
+      return (R.ok, (1000, 1000, self.home_v))
+    }
+    return (R.error, "emocrond: user `${user}` not found in /etc/passwd")
+  }
+
+  def drop(user String, uid Int64, gid Int64) (R, Int64) {
+    if self.drop_ok_v {
+      return (R.ok, 0)
+    }
+    return (R.error, "emocrond: privilege drop denied")
+  }
+}
+
 class MemLog {
   def init() {
     const empty Array[String] = []
@@ -105,7 +129,7 @@ def test_daemon_fires_and_reaps() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
         (R.ok, d) then {
           d.tick()
           expect_equal(0, log.count("started"))
@@ -142,7 +166,7 @@ def test_boot_job_runs_once() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
         (R.ok, d) then {
           d.tick()
           expect_equal(1, log.count("started"))
@@ -170,7 +194,7 @@ def test_timeout_kills_process_group() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
         (R.ok, d) then {
           clock.advance(60000)
           d.tick()
@@ -197,7 +221,7 @@ def test_overlap_skip() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
         (R.ok, d) then {
           clock.advance(60000)
           d.tick()
@@ -227,7 +251,7 @@ def test_overlap_kill_previous() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
         (R.ok, d) then {
           clock.advance(60000)
           d.tick()
@@ -263,7 +287,7 @@ def test_on_missed_policies() {
       }
       const clock = FakeClock.new(now_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src_run, clock, log, zone.utc(), dir, "", 0) {
+      case daemon.create(cfg, src_run, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
         (R.ok, d) then {
           d.tick()
           expect_equal(1, log.count("started"))
@@ -286,7 +310,7 @@ def test_on_missed_policies() {
       }
       const clock = FakeClock.new(now_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src_skip, clock, log, zone.utc(), dir, "", 0) {
+      case daemon.create(cfg, src_skip, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
         (R.ok, d) then {
           d.tick()
           expect_equal(0, log.count("started"))
@@ -315,7 +339,7 @@ def test_reload_jobs_file() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src1, clock, log, zone.utc(), dir, jobs_path, 5000) {
+      case daemon.create(cfg, src1, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, jobs_path, 5000) {
         (R.ok, d) then {
           expect_equal(1, d.job_names().length())
           const src2 = "jobs(entries: [job(name: \"a\", schedule: \"every 5 minutes\", run: \"true\"), job(name: \"b\", schedule: \"every minute\", run: \"true\")])"
@@ -363,17 +387,86 @@ def test_pidfile_single_instance() {
   }
 }
 
-def test_daemon_refuses_user_jobs() {
-  const dir = tmp_dir("userjob")
+def test_user_job_requires_root() {
+  const dir = tmp_dir("user-nonroot")
   const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
   const src = "jobs(entries: [job(name: \"rooted\", schedule: \"every minute\", run: \"true\", user: \"root\")])"
   case schema.load_source(src) {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
-        (R.ok, _) then { expect_fail("expected an error for a job with a user") }
-        (R.error, why) then { expect_true(why.index_of("sets a user") >= 0) }
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(false, dir, true), dir, "", 0) {
+        (R.ok, _) then { expect_fail("expected an error when not running as root") }
+        (R.error, why) then { expect_true(why.index_of("not running as root") >= 0) }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_user_job_runs_in_home() {
+  const home = tmp_dir("user-home")
+  const state = tmp_dir("user-state")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"alice-job\", schedule: \"on boot\", run: \"echo $HOME-$USER > marker.txt\", user: \"alice\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, home, true), state, "", 0) {
+        (R.ok, d) then {
+          d.tick()
+          expect_equal(1, log.count("started"))
+          expect_true(wait_for(d, log, "finished", 1))
+          expect_true(log.has("exit=0"))
+          case file.read(home + "/marker.txt") {
+            (R.ok, text) then { expect_equal(home + "-alice\n", text) }
+            (R.error, why) then { expect_fail("home output missing: ${why}") }
+          }
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_user_drop_failure_exits_126() {
+  const dir = tmp_dir("user-denied")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"alice-job\", schedule: \"on boot\", run: \"echo nope > shouldnot.txt\", cwd: \"" + dir + "\", user: \"alice\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, false), dir, "", 0) {
+        (R.ok, d) then {
+          d.tick()
+          expect_true(wait_for(d, log, "finished", 1))
+          expect_true(log.has("exit=126"))
+          case file.read(dir + "/shouldnot.txt") {
+            (R.ok, _) then { expect_fail("command must not run after a failed drop") }
+            (R.error, _) then { }
+          }
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_user_unknown_fails_at_create() {
+  const dir = tmp_dir("user-unknown")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"ghost-job\", schedule: \"every minute\", run: \"true\", user: \"nobody-here\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, _) then { expect_fail("expected an error for an unknown user") }
+        (R.error, why) then { expect_true(why.index_of("not found") >= 0) }
       }
     }
     (R.error, why) then { expect_fail("unexpected error: ${why}") }

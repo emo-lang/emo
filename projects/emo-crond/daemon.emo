@@ -138,15 +138,42 @@ def find_state_index(states Array[JobState], name String) Int64 {
   return -1
 }
 
-def build_states(cfg job.Jobs, now_ms Int64, state_dir String, tz zone.Zone) (R, Array[JobState]) {
+def env_has(pairs Array[(String, String)], key String) Bool {
+  for var i = 0; i < pairs.length(); i = i + 1 {
+    if pairs[i][0] == key {
+      return true
+    }
+  }
+  return false
+}
+
+def validate_users(entries Array[job.Job], perm privs.Privs) (R, Int64) {
+  for var i = 0; i < entries.length(); i = i + 1 {
+    const j = entries[i]
+    const user = j.user()
+    if user.length() > 0 {
+      if !perm.is_root?() {
+        return (R.error, "emocrond: job `${j.name()}` sets user `${user}`, but emocrond is not running as root")
+      }
+      case perm.lookup(user) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, _) then { }
+      }
+    }
+  }
+  return (R.ok, 0)
+}
+
+def build_states(cfg job.Jobs, now_ms Int64, state_dir String, tz zone.Zone, perm privs.Privs) (R, Array[JobState]) {
   const saved = store.load_state(state_dir)
   const out ArrayBuilder[JobState] = ArrayBuilder.new()
   const entries = cfg.entries()
+  case validate_users(entries, perm) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, _) then { }
+  }
   for var i = 0; i < entries.length(); i = i + 1 {
     const j = entries[i]
-    if j.user().length() > 0 {
-      return (R.error, "emocrond: job `${j.name()}` sets a user; per-job users need system mode (M4)")
-    }
     if j.schedule().is_boot() {
       out.push(JobState.new(j, 0 - 1, true, no_runs))
     } else {
@@ -170,16 +197,16 @@ def build_states(cfg job.Jobs, now_ms Int64, state_dir String, tz zone.Zone) (R,
   return (R.ok, out.to_array())
 }
 
-def create(cfg job.Jobs, source String, clock Clock, log Log, tz zone.Zone, state_dir String, jobs_path String, reload_ms Int64) (R, Daemon) {
+def create(cfg job.Jobs, source String, clock Clock, log Log, tz zone.Zone, perm privs.Privs, state_dir String, jobs_path String, reload_ms Int64) (R, Daemon) {
   if state_dir.length() == 0 {
     return (R.error, "emocrond: the state directory must not be empty")
   }
   store.mkdir_p(state_dir)
   store.mkdir_p(state_dir + "/logs")
-  case build_states(cfg, clock.now_ms(), state_dir, tz) {
+  case build_states(cfg, clock.now_ms(), state_dir, tz, perm) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, states) then {
-      const d = Daemon.new(states, clock, log, tz, state_dir, jobs_path, reload_ms, source)
+      const d = Daemon.new(states, clock, log, tz, perm, state_dir, jobs_path, reload_ms, source)
       return (R.ok, d)
     }
   }
@@ -187,11 +214,12 @@ def create(cfg job.Jobs, source String, clock Clock, log Log, tz zone.Zone, stat
 }
 
 class Daemon {
-  def init(states Array[JobState], clock Clock, log Log, tz zone.Zone, state_dir String, jobs_path String, reload_ms Int64, source String) {
+  def init(states Array[JobState], clock Clock, log Log, tz zone.Zone, perm privs.Privs, state_dir String, jobs_path String, reload_ms Int64, source String) {
     self.states_v = Box.new(states)
     self.clock_v = clock
     self.log_v = log
     self.tz_v = Box.new(tz)
+    self.perm_v = perm
     self.state_dir_v = state_dir
     self.jobs_path_v = jobs_path
     self.reload_ms_v = reload_ms
@@ -331,11 +359,12 @@ class Daemon {
     const out ArrayBuilder[JobState] = ArrayBuilder.new()
     var names Array[String] = []
     const entries = cfg.entries()
+    case validate_users(entries, self.perm_v) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, _) then { }
+    }
     for var i = 0; i < entries.length(); i = i + 1 {
       const j = entries[i]
-      if j.user().length() > 0 {
-        return (R.error, "emocrond: job `${j.name()}` sets a user; per-job users need system mode (M4)")
-      }
       names = names.append(j.name())
       const old_idx = find_state_index(old_states, j.name())
       if old_idx >= 0 {
@@ -479,8 +508,38 @@ class Daemon {
     }
     const seq = self.seq_v.read() + 1
     self.seq_v.replace(seq)
+    const user = j.user()
+    var cwd = j.cwd()
+    var uid = 0
+    var gid = 0
+    var child_env = j.env()
+    if user.length() > 0 {
+      case self.perm_v.lookup(user) {
+        (R.error, why) then {
+          self.log_v.error("spawn failed", { "job": j.name(), "error": why })
+          return
+        }
+        (R.ok, acc) then {
+          uid = acc[0]
+          gid = acc[1]
+          const home = acc[2]
+          if cwd.length() == 0 {
+            cwd = home
+          }
+          if !env_has(child_env, "HOME") {
+            child_env = child_env.append(("HOME", home))
+          }
+          if !env_has(child_env, "USER") {
+            child_env = child_env.append(("USER", user))
+          }
+          if !env_has(child_env, "LOGNAME") {
+            child_env = child_env.append(("LOGNAME", user))
+          }
+        }
+      }
+    }
     const log_path = "${self.state_dir_v}/logs/${j.name()}-${now_ms}-${seq}.log"
-    case exec.spawn(j.run(), j.cwd(), j.env(), log_path) {
+    case exec.spawn(j.run(), cwd, child_env, log_path, self.perm_v, user, uid, gid) {
       (R.error, why) then {
         self.log_v.error("spawn failed", { "job": j.name(), "error": why })
       }
