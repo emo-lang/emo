@@ -105,7 +105,7 @@ def test_daemon_fires_and_reaps() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, dir, "", 0) {
+      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
         (R.ok, d) then {
           d.tick()
           expect_equal(0, log.count("started"))
@@ -142,7 +142,7 @@ def test_boot_job_runs_once() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, dir, "", 0) {
+      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
         (R.ok, d) then {
           d.tick()
           expect_equal(1, log.count("started"))
@@ -170,7 +170,7 @@ def test_timeout_kills_process_group() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, dir, "", 0) {
+      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
         (R.ok, d) then {
           clock.advance(60000)
           d.tick()
@@ -197,7 +197,7 @@ def test_overlap_skip() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, dir, "", 0) {
+      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
         (R.ok, d) then {
           clock.advance(60000)
           d.tick()
@@ -227,7 +227,7 @@ def test_overlap_kill_previous() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, dir, "", 0) {
+      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
         (R.ok, d) then {
           clock.advance(60000)
           d.tick()
@@ -263,7 +263,7 @@ def test_on_missed_policies() {
       }
       const clock = FakeClock.new(now_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src_run, clock, log, dir, "", 0) {
+      case daemon.create(cfg, src_run, clock, log, zone.utc(), dir, "", 0) {
         (R.ok, d) then {
           d.tick()
           expect_equal(1, log.count("started"))
@@ -286,7 +286,7 @@ def test_on_missed_policies() {
       }
       const clock = FakeClock.new(now_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src_skip, clock, log, dir, "", 0) {
+      case daemon.create(cfg, src_skip, clock, log, zone.utc(), dir, "", 0) {
         (R.ok, d) then {
           d.tick()
           expect_equal(0, log.count("started"))
@@ -315,7 +315,7 @@ def test_reload_jobs_file() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src1, clock, log, dir, jobs_path, 5000) {
+      case daemon.create(cfg, src1, clock, log, zone.utc(), dir, jobs_path, 5000) {
         (R.ok, d) then {
           expect_equal(1, d.job_names().length())
           const src2 = "jobs(entries: [job(name: \"a\", schedule: \"every 5 minutes\", run: \"true\"), job(name: \"b\", schedule: \"every minute\", run: \"true\")])"
@@ -371,7 +371,7 @@ def test_daemon_refuses_user_jobs() {
     (R.ok, cfg) then {
       const clock = FakeClock.new(start_ms)
       const log = MemLog.new()
-      case daemon.create(cfg, src, clock, log, dir, "", 0) {
+      case daemon.create(cfg, src, clock, log, zone.utc(), dir, "", 0) {
         (R.ok, _) then { expect_fail("expected an error for a job with a user") }
         (R.error, why) then { expect_true(why.index_of("sets a user") >= 0) }
       }

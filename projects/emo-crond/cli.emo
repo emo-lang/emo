@@ -11,7 +11,8 @@ def usage() Void {
   println("emo-crond ${version}")
   println("")
   println("usage:")
-  println("  emocrond explain <schedule>   explain a schedule and show its next runs")
+  println("  emocrond explain [--zone ZONE] <schedule>")
+  println("                                explain a schedule and show its next runs")
   println("  emocrond check <jobs-file>    validate a jobs file and show each job's next runs")
   println("  emocrond import [--system] <crontab>")
   println("                                convert a crontab into a jobs file on stdout")
@@ -33,25 +34,43 @@ def parse_schedule(text String) (R, schedule.Schedule) {
   return cron_expr.parse(trimmed)
 }
 
-def explain_command(text String) Int64 {
-  case parse_schedule(text) {
+def next_line(utc_ms Int64, tz zone.Zone) String {
+  const iso = time.of_ms(utc_ms).format_iso()
+  if tz.name() == "UTC" {
+    return "next: " + iso
+  }
+  return "next: " + iso + " (" + zone.format_local(tz, utc_ms) + ")"
+}
+
+def explain_command(text String, zone_name String) Int64 {
+  case zone.load(zone_name) {
     (R.error, why) then {
       os.write(2, why + "\n")
       return 2
     }
-    (R.ok, s) then {
-      println(explain.describe(s))
-      case schedule.next_runs(s, time.now(), next_run_count) {
-        (R.ok, runs) then {
-          for var i = 0; i < runs.length(); i = i + 1 {
-            println("next: " + runs[i].format_iso())
-          }
-        }
+    (R.ok, tz) then {
+      case parse_schedule(text) {
         (R.error, why) then {
-          println("no next run: " + why)
+          os.write(2, why + "\n")
+          return 2
+        }
+        (R.ok, s) then {
+          println(explain.describe(s))
+          println("timezone: ${tz.name()}")
+          const now_ms = time.now().unix_ms()
+          case zone.next_runs(s, tz, now_ms, next_run_count) {
+            (R.ok, runs) then {
+              for var i = 0; i < runs.length(); i = i + 1 {
+                println(next_line(runs[i], tz))
+              }
+            }
+            (R.error, why) then {
+              println("no next run: " + why)
+            }
+          }
+          return 0
         }
       }
-      return 0
     }
   }
   return 0
@@ -70,34 +89,42 @@ def check_command(path String) Int64 {
           return 2
         }
         (R.ok, cfg) then {
-          const entries = cfg.entries()
-          println("jobs: ${entries.length()} entries, timezone ${cfg.timezone()}")
-          const now = time.now()
-          for var i = 0; i < entries.length(); i = i + 1 {
-            const j = entries[i]
-            println("${j.name()}: ${explain.describe(j.schedule())}")
-            if j.description().length() > 0 {
-              println("  description: ${j.description()}")
+          case zone.load(cfg.timezone()) {
+            (R.error, why) then {
+              os.write(2, why + "\n")
+              return 2
             }
-            if j.user().length() > 0 {
-              println("  user: ${j.user()}")
-            }
-            if j.schedule().is_boot() {
-              println("  runs on boot")
-            } else {
-              case schedule.next_runs(j.schedule(), now, next_run_count) {
-                (R.ok, runs) then {
-                  for var k = 0; k < runs.length(); k = k + 1 {
-                    println("  next: ${runs[k].format_iso()}")
+            (R.ok, tz) then {
+              const entries = cfg.entries()
+              println("jobs: ${entries.length()} entries, timezone ${tz.name()}")
+              const now_ms = time.now().unix_ms()
+              for var i = 0; i < entries.length(); i = i + 1 {
+                const j = entries[i]
+                println("${j.name()}: ${explain.describe(j.schedule())}")
+                if j.description().length() > 0 {
+                  println("  description: ${j.description()}")
+                }
+                if j.user().length() > 0 {
+                  println("  user: ${j.user()}")
+                }
+                if j.schedule().is_boot() {
+                  println("  runs on boot")
+                } else {
+                  case zone.next_runs(j.schedule(), tz, now_ms, next_run_count) {
+                    (R.ok, runs) then {
+                      for var k = 0; k < runs.length(); k = k + 1 {
+                        println("  " + next_line(runs[k], tz))
+                      }
+                    }
+                    (R.error, why) then {
+                      println("  no next run: ${why}")
+                    }
                   }
                 }
-                (R.error, why) then {
-                  println("  no next run: ${why}")
-                }
               }
+              return 0
             }
           }
-          return 0
         }
       }
     }
@@ -159,24 +186,32 @@ def run_command(path String, state_dir String) Int64 {
           return 2
         }
         (R.ok, cfg) then {
-          case store.acquire(state_dir) {
+          case zone.load(cfg.timezone()) {
             (R.error, why) then {
               os.write(2, why + "\n")
               return 2
             }
-            (R.ok, _) then {
-              const logger = slog.new("emocrond", slog.Level.info, slog.Format.logfmt)
-              const log = daemon.SlogLog.new(logger)
-              const clock = daemon.RealClock.new()
-              case daemon.create(cfg, source, clock, log, state_dir, path, reload_ms) {
+            (R.ok, tz) then {
+              case store.acquire(state_dir) {
                 (R.error, why) then {
-                  store.release(state_dir)
                   os.write(2, why + "\n")
                   return 2
                 }
-                (R.ok, d) then {
-                  d.run_forever()
-                  return 0
+                (R.ok, _) then {
+                  const logger = slog.new("emocrond", slog.Level.info, slog.Format.logfmt)
+                  const log = daemon.SlogLog.new(logger)
+                  const clock = daemon.RealClock.new()
+                  case daemon.create(cfg, source, clock, log, tz, state_dir, path, reload_ms) {
+                    (R.error, why) then {
+                      store.release(state_dir)
+                      os.write(2, why + "\n")
+                      return 2
+                    }
+                    (R.ok, d) then {
+                      d.run_forever()
+                      return 0
+                    }
+                  }
                 }
               }
             }
@@ -204,15 +239,25 @@ def main_entry() Int64 {
     return 0
   }
   if cmd == "explain" {
-    if argv.length() < 3 {
+    var zone_name = "UTC"
+    var start = 2
+    if argv.length() >= 3 && argv[2] == "--zone" {
+      if argv.length() < 5 {
+        os.write(2, "emocrond: explain --zone needs a zone and a schedule\n")
+        return 2
+      }
+      zone_name = argv[3]
+      start = 4
+    }
+    if argv.length() <= start {
       os.write(2, "emocrond: explain needs a schedule\n")
       return 2
     }
     const parts = ArrayBuilder.new()
-    for var i = 2; i < argv.length(); i = i + 1 {
+    for var i = start; i < argv.length(); i = i + 1 {
       parts.push(argv[i])
     }
-    return explain_command(util.join(parts.to_array(), " "))
+    return explain_command(util.join(parts.to_array(), " "), zone_name)
   }
   if cmd == "check" {
     if argv.length() < 3 {

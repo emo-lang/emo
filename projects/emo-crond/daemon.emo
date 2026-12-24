@@ -105,16 +105,16 @@ class JobState {
   def set_runs(rs Array[Run]) Void { self.runs_v.replace(rs) }
 }
 
-def fresh_next(j job.Job, now_ms Int64) (R, Int64) {
+def fresh_next(j job.Job, z zone.Zone, now_ms Int64) (R, Int64) {
   if j.schedule().is_boot() {
     return (R.ok, 0 - 1)
   }
-  case j.schedule().next_after(time.of_ms(now_ms)) {
+  case zone.next_utc(j.schedule(), z, now_ms) {
     (R.error, why) then {
       return (R.error, "emocrond: job `${j.name()}`: ${why}")
     }
     (R.ok, t) then {
-      return (R.ok, t.unix_ms())
+      return (R.ok, t)
     }
   }
   return (R.error, "emocrond: unreachable")
@@ -138,7 +138,7 @@ def find_state_index(states Array[JobState], name String) Int64 {
   return -1
 }
 
-def build_states(cfg job.Jobs, now_ms Int64, state_dir String) (R, Array[JobState]) {
+def build_states(cfg job.Jobs, now_ms Int64, state_dir String, tz zone.Zone) (R, Array[JobState]) {
   const saved = store.load_state(state_dir)
   const out ArrayBuilder[JobState] = ArrayBuilder.new()
   const entries = cfg.entries()
@@ -158,7 +158,7 @@ def build_states(cfg job.Jobs, now_ms Int64, state_dir String) (R, Array[JobStat
         if found[0] && j.on_missed() == job.OnMissed.run_once {
           next_ms = found[1]
         } else {
-          case fresh_next(j, now_ms) {
+          case fresh_next(j, tz, now_ms) {
             (R.error, why) then { return (R.error, why) }
             (R.ok, t) then { next_ms = t }
           }
@@ -170,16 +170,16 @@ def build_states(cfg job.Jobs, now_ms Int64, state_dir String) (R, Array[JobStat
   return (R.ok, out.to_array())
 }
 
-def create(cfg job.Jobs, source String, clock Clock, log Log, state_dir String, jobs_path String, reload_ms Int64) (R, Daemon) {
+def create(cfg job.Jobs, source String, clock Clock, log Log, tz zone.Zone, state_dir String, jobs_path String, reload_ms Int64) (R, Daemon) {
   if state_dir.length() == 0 {
     return (R.error, "emocrond: the state directory must not be empty")
   }
   store.mkdir_p(state_dir)
   store.mkdir_p(state_dir + "/logs")
-  case build_states(cfg, clock.now_ms(), state_dir) {
+  case build_states(cfg, clock.now_ms(), state_dir, tz) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, states) then {
-      const d = Daemon.new(states, clock, log, state_dir, jobs_path, reload_ms, source)
+      const d = Daemon.new(states, clock, log, tz, state_dir, jobs_path, reload_ms, source)
       return (R.ok, d)
     }
   }
@@ -187,10 +187,11 @@ def create(cfg job.Jobs, source String, clock Clock, log Log, state_dir String, 
 }
 
 class Daemon {
-  def init(states Array[JobState], clock Clock, log Log, state_dir String, jobs_path String, reload_ms Int64, source String) {
+  def init(states Array[JobState], clock Clock, log Log, tz zone.Zone, state_dir String, jobs_path String, reload_ms Int64, source String) {
     self.states_v = Box.new(states)
     self.clock_v = clock
     self.log_v = log
+    self.tz_v = Box.new(tz)
     self.state_dir_v = state_dir
     self.jobs_path_v = jobs_path
     self.reload_ms_v = reload_ms
@@ -292,23 +293,40 @@ class Daemon {
             self.log_v.error("reload failed", { "error": why })
           }
           (R.ok, cfg) then {
-            case self.rebuild_states(cfg, now_ms) {
-              (R.error, why) then {
-                self.log_v.error("reload failed", { "error": why })
-              }
-              (R.ok, next_states) then {
-                self.states_v.replace(next_states)
-                self.dirty_v.replace(true)
-                self.log_v.info("reloaded", { "entries": cfg.entries().length().to_string() })
-              }
-            }
+            self.apply_reload(cfg, now_ms)
           }
         }
       }
     }
   }
 
-  def rebuild_states(cfg job.Jobs, now_ms Int64) (R, Array[JobState]) {
+  def apply_reload(cfg job.Jobs, now_ms Int64) Void {
+    var z = self.tz_v.read()
+    if cfg.timezone() != z.name() {
+      case zone.load(cfg.timezone()) {
+        (R.error, why) then {
+          self.log_v.error("reload failed", { "error": why })
+          return
+        }
+        (R.ok, loaded) then {
+          z = loaded
+        }
+      }
+    }
+    case self.rebuild_states(cfg, now_ms, z) {
+      (R.error, why) then {
+        self.log_v.error("reload failed", { "error": why })
+      }
+      (R.ok, next_states) then {
+        self.tz_v.replace(z)
+        self.states_v.replace(next_states)
+        self.dirty_v.replace(true)
+        self.log_v.info("reloaded", { "entries": cfg.entries().length().to_string() })
+      }
+    }
+  }
+
+  def rebuild_states(cfg job.Jobs, now_ms Int64, z zone.Zone) (R, Array[JobState]) {
     const old_states = self.states_v.read()
     const out ArrayBuilder[JobState] = ArrayBuilder.new()
     var names Array[String] = []
@@ -325,7 +343,7 @@ class Daemon {
         if old.job() == j {
           out.push(old)
         } else {
-          case fresh_next(j, now_ms) {
+          case fresh_next(j, z, now_ms) {
             (R.error, why) then { return (R.error, why) }
             (R.ok, next_ms) then {
               out.push(JobState.new(j, next_ms, j.schedule().is_boot(), old.runs()))
@@ -333,7 +351,7 @@ class Daemon {
           }
         }
       } else {
-        case fresh_next(j, now_ms) {
+        case fresh_next(j, z, now_ms) {
           (R.error, why) then { return (R.error, why) }
           (R.ok, next_ms) then {
             out.push(JobState.new(j, next_ms, j.schedule().is_boot(), no_runs))
@@ -430,8 +448,8 @@ class Daemon {
         const due = st.next_ms()
         if due >= 0 && due <= now_ms {
           self.start_job(st, now_ms, mono_ms)
-          case j.schedule().next_after(time.of_ms(now_ms)) {
-            (R.ok, t) then { st.set_next_ms(t.unix_ms()) }
+          case zone.next_utc(j.schedule(), self.tz_v.read(), now_ms) {
+            (R.ok, t) then { st.set_next_ms(t) }
             (R.error, why) then {
               st.set_next_ms(0 - 1)
               self.log_v.error("no next run", { "job": j.name(), "error": why })

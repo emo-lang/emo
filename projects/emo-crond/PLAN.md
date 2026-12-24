@@ -1,7 +1,7 @@
 # emo-crond — the plan
 
-**Status:** M1–M3 complete; next is M4 (Linux integration). `emo check` clean,
-native build clean; tests 49/49 passing (`emo test`).
+**Status:** M1–M3 complete; M4 in progress (T4.1 done; T4.2–T4.4 next).
+`emo check` clean, native build clean; tests 54/54 passing (`emo test`).
 
 **Source of truth for the design:** this file
 
@@ -278,6 +278,7 @@ handlers), but they do not block this project.
 | `crontab.emo` | classic crontab parser and jobs-file renderer (user and `--system` formats) |
 | `job.emo` | typed `Job` / `Jobs` model, host `Value` wrappers, duration parsing |
 | `schema.emo` | the jobs-file schema: `config.Ctor` classes for `jobs`, `job`, `cron`, `schedule`, the `Env`, and `load_source` |
+| `zone.emo` | TZif reader, `offset_at`, wall-clock-to-UTC mapping with gap/fold DST rules |
 | `daemon.emo` | scheduler loop, reload, job state, injectable `Clock` / `Log` |
 | `exec.emo` | fork, process group, cwd/env, `/bin/sh -c`, per-run log file |
 | `store.emo` | directories, pidfile single-instance probe, atomic state table |
@@ -347,12 +348,18 @@ handlers), but they do not block this project.
 
 ### M4 — Linux integration
 
-- [ ] **T4.1** — Timezone and DST via `sys_ffi.emo` (`localtime_r`/tzdata);
-  `explain` displays the zone.
+- [x] **T4.1** — Timezone and DST in pure Emo (`zone.emo`: TZif v1/v2
+  parsing, `offset_at`, `next_utc`, gap skipped / fold runs once). The
+  daemon resolves `jobs.timezone` at create/reload and stores next dues in
+  UTC; `explain [--zone ZONE]` and `check` show the zone and local times.
+  Tests: `test/zone_test.emo` builds a synthetic TZif fixture.
 - [ ] **T4.2** — System mode: `/etc/emocrond/jobs.emo`, per-job `user`,
-  privilege drop (`setuid`/`setgid`/`initgroups`).
-- [ ] **T4.3** — Control socket and CLI (`status`, `reload`, `run-now`,
-  `stop`).
+  privilege drop (`setuid`/`setgid`/`initgroups` via `sys_ffi.emo` + C shim;
+  the daemon currently refuses jobs carrying `user`).
+- [ ] **T4.3** — Control plane and CLI (`status`, `reload`, `run-now`,
+  `stop`). Note: `net`'s `c` target refuses Unix-domain sockets, so decide
+  between loopback TCP with a token, a state-dir command channel, or an FFI
+  socket layer.
 - [ ] **T4.4** — systemd unit, install script, container image.
 
 ### M5 — polish
@@ -364,6 +371,12 @@ handlers), but they do not block this project.
 
 ## 8. Open items
 
+- TZif POSIX-TZ footer rules (used after the last explicit transition, e.g.
+  America/New_York after 2037 in a slim tzdata) are not parsed yet: past the
+  last transition `zone.offset_at` keeps the last transition's offset. A
+  future step should parse the footer or refresh transitions.
+- `net`'s `c` target refuses Unix-domain sockets, so the M4 control plane
+  needs one of the options listed in T4.3.
 - Will upstream `os` gain `stat`/`flock`/signal handlers, or does emo-crond
   keep its own `sys_ffi.emo`? Nothing in M1–M3 depends on the answer.
 - `any_of(...)` for the explicit OR day case is mentioned by the design but
