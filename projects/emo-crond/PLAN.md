@@ -1,7 +1,7 @@
 # emo-crond — the plan
 
-**Status:** M1–M4 complete; next is M5 (polish and documentation).
-`emo check` clean, native build clean; tests 60/60 passing (`emo test`).
+**Status:** M1–M5 complete. `emo check` clean, native build clean; tests
+70/70 passing (`emo test`).
 
 **Source of truth for the design:** this file
 
@@ -389,10 +389,14 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
 
 ### M5 — polish
 
-- [ ] **T5.1** — `README.md` + `README.zh-CN.md` (decided design only),
-  worked examples.
-- [ ] **T5.2** — `emocrond explain` on the real crontab corpus; fuzz/edge
-  cases for parsers.
+- [x] **T5.1** — `README.md` + `README.zh-CN.md` (one-to-one): build and test,
+  commands, jobs file and fields, the three schedule layers and semantics,
+  daemon/state/logs/control, system mode, cron migration, known limits.
+- [x] **T5.2** — Corpus and edge tests: realistic production crontab and
+  Debian system crontab round-trips (including `${VAR}`, pipes, redirects,
+  CRLF), a 675-combination cron matrix, phrase/ordinal matrices, config
+  profile syntax/type/runtime error cases through `schema.load_source`, and
+  `explain` stability cases.
 
 ## 8. Open items
 

@@ -1,0 +1,221 @@
+# emo-crond
+
+emo-crond is a cron replacement for Linux, written in Emo and compiled to a
+single native binary. It keeps cron's model — a foreground daemon, a job list,
+per-job users — and replaces the crontab format with a readable configuration
+that is evaluated in a hermetic, step-budgeted profile.
+
+## Build and test
+
+```console
+cd projects/emo-crond
+emo build -t c main.emo -o emocrond
+emo test
+```
+
+The build needs the Emo toolchain and a C compiler. The binary has no runtime
+dependency beyond libc.
+
+## Quick tour
+
+```console
+# Explain a schedule and list its next runs (UTC by default)
+./emocrond explain "every weekday at 02:30"
+./emocrond explain --zone Asia/Shanghai "every weekday at 02:30"
+
+# Validate a jobs file and show each job's schedule and next runs
+./emocrond check examples/jobs.conf
+
+# Convert an existing crontab (or a system crontab with a user column)
+./emocrond import /var/spool/cron/crontabs/alice > jobs.conf
+./emocrond import --system /etc/crontab > jobs.conf
+
+# Run the daemon in the foreground
+./emocrond run --state-dir /tmp/emocrond-state jobs.conf
+./emocrond run --system                 # /etc/emocrond/jobs.emo, /var/lib/emocrond
+
+# Control a running daemon
+./emocrond status   --state-dir /tmp/emocrond-state
+./emocrond run-now  --state-dir /tmp/emocrond-state database-backup
+./emocrond reload   --state-dir /tmp/emocrond-state
+./emocrond stop     --state-dir /tmp/emocrond-state
+```
+
+`status`, `reload`, `run-now`, and `stop` also accept `--system`, which targets
+the system state directory `/var/lib/emocrond`.
+
+## The jobs file
+
+A jobs file is a config-profile expression evaluated by the standard library's
+`config` package: no hidden I/O, no side effects, and a step budget bounds the
+work. It is one `jobs(...)` expression, optionally preceded by `const`
+bindings. Syntax notes:
+
+- `//` comments; no trailing commas in calls, arrays, or maps.
+- Named arguments are keyed by name and may appear in any order.
+- Strings support escapes (`\n`, `\t`, `\\`, `\"`) and `${expr}`
+  interpolation. To put a literal `${VAR}` in a shell command, either write
+  `$VAR` (the shell expands it) or concatenate `"$" + "{VAR}"`; the crontab
+  importer does the latter for you.
+- The profile is total: literals, arrays, string-keyed maps, `const` bindings,
+  operators, method calls on strings/arrays/maps, and constructor calls; it has
+  no loops, functions, imports, or host doors.
+
+```emo
+// /etc/emocrond/jobs.emo
+jobs(
+  timezone: "Asia/Shanghai",
+  entries: [
+    job(
+      name: "database-backup",
+      description: "nightly dump",
+      schedule: "every weekday at 02:30",
+      run: "pg_dump mydb | gzip > /backup/db.gz",
+      timeout: "30m",
+      overlap: skip,
+      on_missed: run_once
+    ),
+    job(
+      name: "tmp-cleanup",
+      schedule: "every 5 minutes",
+      run: "find /tmp -mtime +7 -delete"
+    )
+  ]
+)
+```
+
+### Job fields
+
+| field | type | default | meaning |
+| --- | --- | --- | --- |
+| `name` | String | required, unique | identity in logs, state, and `run-now`; letters, digits, `.`, `_`, `-` |
+| `description` | String | `""` | free text for people |
+| `schedule` | phrase String, `cron("...")`, or `schedule(...)` | required | when to run |
+| `run` | String | required | command passed to `/bin/sh -c` |
+| `timeout` | String (`30s`, `5m`, `2h`) | none | kills the process group when exceeded (SIGTERM, then SIGKILL after 5s) |
+| `overlap` | `skip` / `allow` / `kill_previous` | `skip` | what a trigger does while a previous run is alive |
+| `on_missed` | `skip` / `run_once` | `skip` | catch-up policy after the daemon was down |
+| `cwd` | String | daemon cwd; user's home when `user` is set | working directory of the child |
+| `env` | map of String to String | none | extra environment for the child |
+| `user` | String | `""` | system-mode user; the child drops privileges to this account |
+
+`run` is always executed through `/bin/sh`, so pipes, redirection, and shell
+syntax work as in a crontab. `timeout` runs the whole process group; `overlap:
+skip` is the default because silently piling up runs is a common cron incident.
+
+## Schedules
+
+Three layers, all producing the same `Schedule` value.
+
+**1. Natural phrases** (case-insensitive, whitespace-normalized):
+
+| phrase | meaning |
+| --- | --- |
+| `every minute` | every minute at second 0 |
+| `every 5 minutes` | every 5 minutes, clock-aligned (:00, :05, …) |
+| `every hour` / `every hour at :15` | hourly, at :00 or at :15 |
+| `every 2 hours` | every 2 hours on the hour |
+| `every day at 02:30` | daily |
+| `every weekday at 09:00` | Monday–Friday |
+| `every weekend at 10:00` | Saturday and Sunday |
+| `every Monday at 08:00` | one weekday |
+| `every Monday and Friday at 08:00` | a weekday list |
+| `every Monday to Friday at 08:00` | a weekday range (no wrap-around) |
+| `on the 1st of every month at 04:00` | day-of-month, ordinal form |
+| `on days 1,15 of every month at 04:00` | day-of-month list |
+| `every year on Jan 1 at 00:00` | month and day |
+| `on boot` | once when the daemon starts |
+
+Times are `HH:MM`, `midnight`, or `noon`; several times may be joined with
+`and` (`every weekday at 09:00 and 18:00`). Weekday and month names accept the
+three-letter and full English spellings.
+
+**2. Named structured fields:**
+
+```emo
+schedule: schedule(
+  weekdays: [monday, friday],
+  hours: [9, 17],
+  minutes: [0, 30]
+)
+```
+
+Within a dimension the list is OR; across dimensions the rules are AND. The
+day dimension is exactly one of `days` or `weekdays`, never both.
+
+**3. `cron("...")` compatibility:** standard five-field crontab expressions
+and the `@reboot`, `@yearly`/`@annually`, `@monthly`, `@weekly`, `@daily`/
+`@midnight`, and `@hourly` aliases. This layer keeps cron's rule that
+day-of-month and day-of-week are OR'd when both are restricted; the phrase and
+structured layers cannot express that ambiguity.
+
+Semantics:
+
+- `every N minutes` and `every N hours` align to the clock, not to daemon
+  start time.
+- `next_after(now)` is strictly after `now`.
+- `explain` translates any schedule into a sentence — `every weekday, every 5
+  minutes during the 03:00 hour` — and marks cron's day OR when it applies.
+- Schedules are evaluated in the `jobs(...)` timezone. A spring-forward gap
+  does not run; a fall-back fold runs once (the earlier UTC instant).
+
+## The daemon
+
+`emocrond run` is a foreground process for systemd, containers, or a terminal.
+Each tick reaps finished children, enforces timeouts, fires due jobs, processes
+control requests, and saves state. Logs are `slog` logfmt lines on stdout
+(journald collects them), plus one log file per run under
+`<state-dir>/logs/`.
+
+The state directory holds:
+
+- `emocrond.pid` — single-instance pidfile;
+- `state.tsv` — next-due times for `on_missed` catch-up across restarts;
+- `ctl/` — request/response files for `status`, `reload`, `run-now`, `stop`;
+- `logs/` — per-run stdout/stderr captures.
+
+The control plane uses the state-directory channel because `net`'s `c` target
+does not implement Unix-domain sockets; state-directory permissions are the
+authority boundary (root-only in system mode). `stop` ends the daemon
+gracefully and releases the pidfile. The jobs file is also re-read every five
+seconds and applied when its content changes; a parse or validation error
+keeps the previous jobs and is logged.
+
+## System mode
+
+```console
+sudo ./emocrond run --system
+```
+
+`--system` defaults to `/etc/emocrond/jobs.emo` and `/var/lib/emocrond` and
+requires root. Jobs carrying `user` are validated against `/etc/passwd` at
+load; the child drops privileges with `initgroups` + `setgid` + `setuid`
+before changing directory and executing. A user job's cwd defaults to that
+account's home, and `HOME`/`USER`/`LOGNAME` are supplied unless the job's `env`
+sets them. Non-root daemons refuse a jobs file that names a user.
+
+`install.sh` installs a built binary, the sample jobs file, and the systemd
+unit (`packaging/systemd/emocrond.service`). `packaging/Dockerfile` builds a
+container image with the timezone database and the sample file.
+
+## Migrating from cron
+
+`emocrond import` translates a crontab to a jobs file, keeping every original
+line as a comment. Environment lines are applied to subsequent jobs as `env`
+maps; `@` aliases become readable phrases; five-field expressions stay as
+`cron("...")`; `overlap: allow` is emitted to preserve cron's behavior; the
+timezone starts as `UTC` and can be edited.
+
+Known limits:
+
+- TZif explicit transitions are used; a POSIX-TZ footer rule past the last
+  explicit transition (for example New York after 2037 in a slim tzdata) is
+  not evaluated yet.
+- `SIGTERM` uses the default disposition; use `emocrond stop` for a graceful
+  shutdown so the pidfile is released.
+- Cron's `%` newline/escape convention is not interpreted by the importer;
+  commands carry `%` literally.
+- Mail delivery (`MAILTO`) and sub-minute schedules are out of scope; per-run
+  logs and `status` replace mail.
+
+See [`PLAN.md`](PLAN.md) for the design record and milestone history.
