@@ -1,0 +1,179 @@
+def test_user_crontab_roundtrip() {
+  const ib = "$" + "{"
+  const src = "# nightly backup\nPATH = /usr/local/bin\n0 2 * * 1-5 /usr/local/bin/backup.sh --incremental\n*/5 * * * * echo tick\n@daily /usr/bin/rotate\n@reboot /usr/bin/start\nMAILTO=\"ops@example.com\"\n30 4 * * * echo " + ib + "HOME}\n"
+  case crontab.parse(src, false) {
+    (R.ok, imported) then {
+      const jobs = imported.jobs()
+      expect_equal(5, jobs.length())
+      expect_equal("line-3", jobs[0].name())
+      expect_equal(3, jobs[0].line())
+      expect_true(jobs[0].use_cron?())
+      expect_equal("0 2 * * 1-5", jobs[0].expr())
+      expect_equal("", jobs[0].user())
+      const env0 = jobs[0].env()
+      expect_equal(1, env0.length())
+      expect_equal("PATH", env0[0][0])
+      expect_equal("/usr/local/bin", env0[0][1])
+      const comments0 = jobs[0].comments()
+      expect_equal(2, comments0.length())
+      expect_equal("// nightly backup", comments0[0])
+      expect_equal("// line 2: PATH = /usr/local/bin", comments0[1])
+      expect_false(jobs[2].use_cron?())
+      expect_equal("every day at 00:00", jobs[2].expr())
+      expect_equal("on boot", jobs[3].expr())
+      const env4 = jobs[4].env()
+      expect_equal(2, env4.length())
+      expect_equal("MAILTO", env4[1][0])
+      expect_equal("ops@example.com", env4[1][1])
+      const rendered = crontab.render(imported)
+      expect_true(rendered.index_of("schedule: cron(\"0 2 * * 1-5\")") >= 0)
+      expect_true(rendered.index_of("schedule: \"every day at 00:00\"") >= 0)
+      expect_true(rendered.index_of("schedule: \"on boot\"") >= 0)
+      expect_true(rendered.index_of("\"$\" + \"{\"") >= 0)
+      case schema.load_source(rendered) {
+        (R.ok, cfg) then {
+          const es = cfg.entries()
+          expect_equal(5, es.length())
+          expect_equal("line-3", es[0].name())
+          expect_equal("every weekday at 02:00", explain.describe(es[0].schedule()))
+          expect_equal("/usr/local/bin/backup.sh --incremental", es[0].run())
+          expect_true(es[0].overlap() == job.Overlap.allow)
+          expect_equal("every 5 minutes", explain.describe(es[1].schedule()))
+          expect_equal("every day at 00:00", explain.describe(es[2].schedule()))
+          expect_equal("on boot (once when the daemon starts)", explain.describe(es[3].schedule()))
+          expect_equal("echo " + ib + "HOME}", es[4].run())
+          const e4 = es[4].env()
+          expect_equal(2, e4.length())
+          expect_equal("ops@example.com", e4[1][1])
+        }
+        (R.error, why) then { expect_fail("roundtrip failed: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_system_crontab() {
+  const src = "SHELL=/bin/bash\n0 3 * * * root /usr/local/bin/cleanup --all\n@reboot daemon /usr/bin/start\n"
+  case crontab.parse(src, true) {
+    (R.ok, imported) then {
+      const jobs = imported.jobs()
+      expect_equal(2, jobs.length())
+      expect_equal("root", jobs[0].user())
+      expect_equal("/usr/local/bin/cleanup --all", jobs[0].run())
+      expect_equal("daemon", jobs[1].user())
+      expect_equal("/usr/bin/start", jobs[1].run())
+      const rendered = crontab.render(imported)
+      expect_true(rendered.index_of("user: \"root\"") >= 0)
+      case schema.load_source(rendered) {
+        (R.ok, cfg) then {
+          const es = cfg.entries()
+          expect_equal(2, es.length())
+          expect_equal("root", es[0].user())
+          expect_equal("daemon", es[1].user())
+          expect_equal("every day at 03:00", explain.describe(es[0].schedule()))
+          expect_equal("on boot (once when the daemon starts)", explain.describe(es[1].schedule()))
+        }
+        (R.error, why) then { expect_fail("roundtrip failed: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_aliases() {
+  const src = "@yearly /bin/true\n@annually /bin/true\n@monthly /bin/true\n@weekly /bin/true\n@midnight /bin/true\n@hourly /bin/true\n"
+  case crontab.parse(src, false) {
+    (R.ok, imported) then {
+      const jobs = imported.jobs()
+      expect_equal(6, jobs.length())
+      expect_equal("every year on Jan 1 at 00:00", jobs[0].expr())
+      expect_equal("every year on Jan 1 at 00:00", jobs[1].expr())
+      expect_equal("on the 1st of every month at 00:00", jobs[2].expr())
+      expect_equal("every Sunday at 00:00", jobs[3].expr())
+      expect_equal("every day at 00:00", jobs[4].expr())
+      expect_equal("every hour", jobs[5].expr())
+      case schema.load_source(crontab.render(imported)) {
+        (R.ok, cfg) then { expect_equal(6, cfg.entries().length()) }
+        (R.error, why) then { expect_fail("roundtrip failed: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_env_quoting_and_override() {
+  const src = "FOO=\"hello world\"\nFOO = 'new value'\n0 0 * * * echo xtrace\n"
+  case crontab.parse(src, false) {
+    (R.ok, imported) then {
+      const jobs = imported.jobs()
+      expect_equal(1, jobs.length())
+      const env = jobs[0].env()
+      expect_equal(1, env.length())
+      expect_equal("FOO", env[0][0])
+      expect_equal("new value", env[0][1])
+      case schema.load_source(crontab.render(imported)) {
+        (R.ok, cfg) then {
+          const env2 = cfg.entries()[0].env()
+          expect_equal(1, env2.length())
+          expect_equal("new value", env2[0][1])
+        }
+        (R.error, why) then { expect_fail("roundtrip failed: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_empty_and_comments() {
+  case crontab.parse("# a\n# b\n\n", false) {
+    (R.ok, imported) then {
+      expect_equal(0, imported.jobs().length())
+      expect_equal(2, imported.trailing().length())
+      case schema.load_source(crontab.render(imported)) {
+        (R.ok, cfg) then { expect_equal(0, cfg.entries().length()) }
+        (R.error, why) then { expect_fail("roundtrip failed: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_errors_name_lines() {
+  case crontab.parse("61 * * * * echo x\n", false) {
+    (R.ok, _) then { expect_fail("expected an error for a bad field") }
+    (R.error, why) then {
+      expect_true(why.index_of("line 1") >= 0)
+      expect_true(why.index_of("cron:") >= 0)
+    }
+  }
+  case crontab.parse("0 2 * * *\n", false) {
+    (R.ok, _) then { expect_fail("expected an error for a missing command") }
+    (R.error, why) then {
+      expect_true(why.index_of("line 1") >= 0)
+      expect_true(why.index_of("missing command") >= 0)
+    }
+  }
+  case crontab.parse("@sometimes /bin/true\n", false) {
+    (R.ok, _) then { expect_fail("expected an error for an unknown alias") }
+    (R.error, why) then {
+      expect_true(why.index_of("line 1") >= 0)
+      expect_true(why.index_of("unknown alias") >= 0)
+    }
+  }
+  case crontab.parse("0 2 * *\n", false) {
+    (R.ok, _) then { expect_fail("expected an error for too few fields") }
+    (R.error, why) then {
+      expect_true(why.index_of("line 1") >= 0)
+      expect_true(why.index_of("expected 5 fields") >= 0)
+    }
+  }
+  case crontab.parse("0 2 * * * root\n", true) {
+    (R.ok, _) then { expect_fail("expected an error for a system line without a command") }
+    (R.error, why) then { expect_true(why.index_of("missing command") >= 0) }
+  }
+  case crontab.parse("# c\n\n61 * * * * echo x\n", false) {
+    (R.ok, _) then { expect_fail("expected an error with a line number") }
+    (R.error, why) then { expect_true(why.index_of("line 3") >= 0) }
+  }
+}

@@ -207,7 +207,7 @@ def resolve_env(args config.Args) (R, Array[(String, String)]) {
 
 class JobCtor {
   def call(args config.Args) (R, config.Value) {
-    case args.only_named(["name", "description", "schedule", "run", "timeout", "overlap", "on_missed", "cwd", "env"]) {
+    case args.only_named(["name", "description", "schedule", "run", "timeout", "overlap", "on_missed", "cwd", "env", "user"]) {
       (R.error, why) then { return (R.error, "job: ${why}") }
       (R.ok, _) then { }
     }
@@ -221,6 +221,7 @@ class JobCtor {
       (R.ok, on_missed) from resolve_on_missed(args)
       (R.ok, cwd) from args.string_or("cwd", "")
       (R.ok, env_pairs) from resolve_env(args)
+      (R.ok, user) from args.string_or("user", "")
     } then {
       if name.length() == 0 {
         return (R.error, "job: `name` must not be empty")
@@ -228,7 +229,7 @@ class JobCtor {
       if run.length() == 0 {
         return (R.error, "job: `run` must not be empty")
       }
-      const j = job.Job.new(name, description, sched, run, timeout_ms, overlap, on_missed, cwd, env_pairs)
+      const j = job.Job.new(name, description, sched, run, timeout_ms, overlap, on_missed, cwd, env_pairs, user)
       return (R.ok, job.VJob.new(j))
     } else {
       (R.error, why) then { return (R.error, "job: ${why}") }

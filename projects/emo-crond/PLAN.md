@@ -1,8 +1,7 @@
 # emo-crond — the plan
 
-**Status:** M1 complete; M2 in progress — job model, schema, and `check`
-landed; crontab import remains. `emo check` clean, native build clean; tests
-34/34 passing (`emo test`).
+**Status:** M1 and M2 complete; next is M3 (daemon core). `emo check` clean,
+native build clean; tests 40/40 passing (`emo test`).
 
 **Source of truth for the design:** this file
 
@@ -180,6 +179,7 @@ the result as a phrase and names the OR rule when it applies.
 | `on_missed` | `skip` / `run_once` | `skip` | what happens to runs missed while the daemon was down |
 | `cwd` | String | user's home | working directory of the child |
 | `env` | map of String → String | none | extra environment for the child |
+| `user` | String | `""` | system-mode user (M4 privilege drop; imported crontabs preserve it) |
 
 `overlap: skip` as the default is deliberate: cron lets runs pile up silently,
 which is a common incident; skipping is the safe default and `allow` is one
@@ -252,6 +252,7 @@ handlers), but they do not block this project.
 | `phrase.emo` | natural-phrase parser |
 | `cron_expr.emo` | five-field cron parser and `@` aliases |
 | `explain.emo` | canonical human-readable rendering of a `Schedule` |
+| `crontab.emo` | classic crontab parser and jobs-file renderer (user and `--system` formats) |
 | `job.emo` | typed `Job` / `Jobs` model, host `Value` wrappers, duration parsing |
 | `schema.emo` | the jobs-file schema: `config.Ctor` classes for `jobs`, `job`, `cron`, `schedule`, the `Env`, and `load_source` |
 | `daemon.emo` | (M3) scheduler loop, reload, job state |
@@ -294,11 +295,16 @@ handlers), but they do not block this project.
   unique job names; line/column errors from the evaluator.
 - [x] **T2.3** — `emocrond check <file>`: read with `file.read`, evaluate
   against the schema, print each job's schedule sentence and next runs.
-- [ ] **T2.4** — `emocrond import <crontab>`: translate a crontab into a jobs
-  file, keeping the original expression as a comment.
-- [x] **T2.5** — Tests for the schema, option validation, and errors
-  (`test/schema_test.emo`): `emo test` 34/34 passing. Importer tests ride
-  with T2.4.
+- [x] **T2.4** — `emocrond import [--system] <crontab>`: translate a user
+  crontab (or a system crontab with the user field) into a jobs file on
+  stdout, keeping each original line as a comment, carrying env assignments
+  into the following jobs, emitting `overlap: allow` to preserve cron's
+  behavior, mapping `@` aliases to phrases, and keeping literal `${` in
+  commands intact by splitting the string expression. Rendered jobs parse
+  back through `schema.load_source`.
+- [x] **T2.5** — Tests for the schema, option validation, errors, and the
+  importer (`test/schema_test.emo`, `test/crontab_test.emo`): `emo test`
+  40/40 passing.
 
 ### M3 — daemon core
 

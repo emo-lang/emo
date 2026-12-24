@@ -1,0 +1,316 @@
+// The crontab importer: reads a classic crontab (user format, or the
+// system format with its user field) and renders a jobs file for the
+// config profile. The original line of every job stays as a comment.
+
+class ImportedJob {
+  def init(line Int64, name String, original String, use_cron Bool, expr String, run String, user String, env Array[(String, String)], comments Array[String]) {
+    self.line_v = line
+    self.name_v = name
+    self.original_v = original
+    self.use_cron_v = use_cron
+    self.expr_v = expr
+    self.run_v = run
+    self.user_v = user
+    self.env_v = env
+    self.comments_v = comments
+  }
+
+  def line() Int64 { return self.line_v }
+  def name() String { return self.name_v }
+  def original() String { return self.original_v }
+  def use_cron?() Bool { return self.use_cron_v }
+  def expr() String { return self.expr_v }
+  def run() String { return self.run_v }
+  def user() String { return self.user_v }
+  def env() Array[(String, String)] { return self.env_v }
+  def comments() Array[String] { return self.comments_v }
+}
+
+class Imported {
+  def init(jobs Array[ImportedJob], trailing Array[String]) {
+    self.jobs_v = jobs
+    self.trailing_v = trailing
+  }
+
+  def jobs() Array[ImportedJob] { return self.jobs_v }
+  def trailing() Array[String] { return self.trailing_v }
+}
+
+def is_ws_byte(b Int64) Bool {
+  return b == 32 || b == 9
+}
+
+def is_env_name(text String) Bool {
+  if text.length() == 0 {
+    return false
+  }
+  const data = text.to_bytes()
+  const first = data.get(0)
+  const first_ok = (first >= 65 && first <= 90) || (first >= 97 && first <= 122) || first == 95
+  if !first_ok {
+    return false
+  }
+  for var i = 1; i < data.length(); i = i + 1 {
+    const b = data.get(i)
+    const ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+    if !ok {
+      return false
+    }
+  }
+  return true
+}
+
+// A crontab environment line: `NAME = value`, with optional quotes
+// around the value. Anything whose left side is not a bare name is a
+// job line (its command may contain '=').
+def env_split(line String) (Bool, String, String) {
+  const eq = line.index_of("=")
+  if eq < 0 {
+    return (false, "", "")
+  }
+  const left = line.substring(0, eq).trim()
+  if !is_env_name(left) {
+    return (false, "", "")
+  }
+  var right = line.substring(eq + 1, line.length() - eq - 1).trim()
+  if right.length() >= 2 {
+    const first = right.substring(0, 1)
+    const last = right.substring(right.length() - 1, 1)
+    if (first == "\"" || first == "'") && first == last {
+      right = right.substring(1, right.length() - 2)
+    }
+  }
+  return (true, left, right)
+}
+
+def take_fields(line String, count Int64) (Array[String], String) {
+  const data = line.to_bytes()
+  const n = data.length()
+  const out ArrayBuilder[String] = ArrayBuilder.new()
+  var i = 0
+  var k = 0
+  var ok = true
+  while k < count && ok {
+    while i < n && is_ws_byte(data.get(i)) {
+      i = i + 1
+    }
+    if i >= n {
+      ok = false
+    } else {
+      const start = i
+      while i < n && !is_ws_byte(data.get(i)) {
+        i = i + 1
+      }
+      out.push(line.substring(start, i - start))
+      k = k + 1
+    }
+  }
+  while i < n && is_ws_byte(data.get(i)) {
+    i = i + 1
+  }
+  if !ok {
+    return (out.to_array(), "")
+  }
+  return (out.to_array(), line.substring(i, n - i))
+}
+
+def comment_text(line String) String {
+  var s = line.trim()
+  while s.starts_with("#") {
+    s = s.substring(1, s.length() - 1).trim()
+  }
+  if s.length() == 0 {
+    return "//"
+  }
+  return "// " + s
+}
+
+def alias_phrase(alias String) String {
+  if alias == "@yearly" || alias == "@annually" {
+    return "every year on Jan 1 at 00:00"
+  }
+  if alias == "@monthly" {
+    return "on the 1st of every month at 00:00"
+  }
+  if alias == "@weekly" {
+    return "every Sunday at 00:00"
+  }
+  if alias == "@daily" || alias == "@midnight" {
+    return "every day at 00:00"
+  }
+  if alias == "@hourly" {
+    return "every hour"
+  }
+  if alias == "@reboot" {
+    return "on boot"
+  }
+  return ""
+}
+
+def set_env(env Array[(String, String)], key String, value String) Array[(String, String)] {
+  const out ArrayBuilder[(String, String)] = ArrayBuilder.new()
+  var replaced = false
+  for var i = 0; i < env.length(); i = i + 1 {
+    if env[i][0] == key {
+      out.push((key, value))
+      replaced = true
+    } else {
+      out.push(env[i])
+    }
+  }
+  if !replaced {
+    out.push((key, value))
+  }
+  return out.to_array()
+}
+
+def parse_job_line(lineno Int64, original String, comments Array[String], env Array[(String, String)], system Bool) (R, ImportedJob) {
+  const name = "line-${lineno}"
+  if original.starts_with("@") {
+    var need = 1
+    if system {
+      need = 2
+    }
+    const (fs, rest) = take_fields(original, need)
+    if fs.length() < need {
+      return (R.error, "crontab: line ${lineno}: expected an alias and a command")
+    }
+    const alias = fs[0].lower()
+    const cmd = rest.trim()
+    if cmd.length() == 0 {
+      return (R.error, "crontab: line ${lineno}: missing command after ${alias}")
+    }
+    const phrase = alias_phrase(alias)
+    if phrase.length() == 0 {
+      return (R.error, "crontab: line ${lineno}: unknown alias `${alias}`")
+    }
+    var user = ""
+    if system {
+      user = fs[1]
+    }
+    return (R.ok, ImportedJob.new(lineno, name, original, false, phrase, cmd, user, env, comments))
+  }
+  var need = 5
+  if system {
+    need = 6
+  }
+  const (fields, rest) = take_fields(original, need)
+  if fields.length() < need {
+    return (R.error, "crontab: line ${lineno}: expected ${need} fields before the command")
+  }
+  const sched_expr = fields[0] + " " + fields[1] + " " + fields[2] + " " + fields[3] + " " + fields[4]
+  case cron_expr.parse(sched_expr) {
+    (R.error, why) then { return (R.error, "crontab: line ${lineno}: ${why}") }
+    (R.ok, _) then { }
+  }
+  const cmd = rest.trim()
+  if cmd.length() == 0 {
+    return (R.error, "crontab: line ${lineno}: missing command")
+  }
+  var user = ""
+  if system {
+    user = fields[5]
+  }
+  return (R.ok, ImportedJob.new(lineno, name, original, true, sched_expr, cmd, user, env, comments))
+}
+
+def parse(text String, system Bool) (R, Imported) {
+  const lines = text.replace("\r", "").split("\n")
+  const jobs ArrayBuilder[ImportedJob] = ArrayBuilder.new()
+  var pending Array[String] = []
+  var env_pairs Array[(String, String)] = []
+  var i = 0
+  while i < lines.length() {
+    const lineno = i + 1
+    const t = lines[i].trim()
+    if t.length() > 0 {
+      if t.starts_with("#") {
+        pending = pending.append(comment_text(t))
+      } else {
+        const es = env_split(t)
+        if es[0] {
+          env_pairs = set_env(env_pairs, es[1], es[2])
+          pending = pending.append("// line ${lineno}: ${t}")
+        } else {
+          case parse_job_line(lineno, t, pending, env_pairs, system) {
+            (R.error, why) then { return (R.error, why) }
+            (R.ok, j) then { jobs.push(j) }
+          }
+          pending = []
+        }
+      }
+    }
+    i = i + 1
+  }
+  return (R.ok, Imported.new(jobs.to_array(), pending))
+}
+
+def quote_plain(s String) String {
+  const e = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+  return "\"" + e + "\""
+}
+
+// A string as a config expression. The profile interpolates `${...}`, so
+// a literal `${` is split across concatenated strings: its `$` and `{`
+// sit in separate literals and the value reads back unchanged.
+def render_string_expr(text String) String {
+  const parts = text.split("$" + "{")
+  if parts.length() == 1 {
+    return quote_plain(text)
+  }
+  var out = quote_plain(parts[0])
+  for var i = 1; i < parts.length(); i = i + 1 {
+    out = out + " + \"$\" + \"{\" + " + quote_plain(parts[i])
+  }
+  return out
+}
+
+def render(imported Imported) String {
+  const jobs = imported.jobs()
+  var out = "// Generated by `emocrond import`.\n"
+  out = out + "// Each job keeps its original crontab line; timezone starts as UTC.\n"
+  out = out + "// `overlap: allow` preserves cron's behavior; change it to `skip` for the safer default.\n\n"
+  out = out + "jobs(\n  timezone: \"UTC\",\n  entries: [\n"
+  for var i = 0; i < jobs.length(); i = i + 1 {
+    const j = jobs[i]
+    const cs = j.comments()
+    for var ci = 0; ci < cs.length(); ci = ci + 1 {
+      out = out + "    " + cs[ci] + "\n"
+    }
+    out = out + "    // line ${j.line()}: ${j.original()}\n"
+    out = out + "    job(\n"
+    out = out + "      name: ${quote_plain(j.name())},\n"
+    if j.use_cron?() {
+      out = out + "      schedule: cron(${quote_plain(j.expr())}),\n"
+    } else {
+      out = out + "      schedule: ${render_string_expr(j.expr())},\n"
+    }
+    out = out + "      run: ${render_string_expr(j.run())},\n"
+    if j.user().length() > 0 {
+      out = out + "      user: ${quote_plain(j.user())},\n"
+    }
+    const env = j.env()
+    if env.length() > 0 {
+      var e = ""
+      for var k = 0; k < env.length(); k = k + 1 {
+        if k > 0 {
+          e = e + ", "
+        }
+        e = e + quote_plain(env[k][0]) + ": " + render_string_expr(env[k][1])
+      }
+      out = out + "      env: { " + e + " },\n"
+    }
+    out = out + "      overlap: allow\n"
+    out = out + "    )"
+    if i < jobs.length() - 1 {
+      out = out + ","
+    }
+    out = out + "\n"
+  }
+  const trailing = imported.trailing()
+  for var t = 0; t < trailing.length(); t = t + 1 {
+    out = out + "    " + trailing[t] + "\n"
+  }
+  out = out + "  ]\n)\n"
+  return out
+}

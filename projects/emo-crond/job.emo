@@ -8,7 +8,7 @@ enum Overlap { skip, allow, kill_previous }
 enum OnMissed { skip, run_once }
 
 class Job {
-  def init(name String, description String, sched schedule.Schedule, run String, timeout_ms Int64, overlap Overlap, on_missed OnMissed, cwd String, env Array[(String, String)]) {
+  def init(name String, description String, sched schedule.Schedule, run String, timeout_ms Int64, overlap Overlap, on_missed OnMissed, cwd String, env Array[(String, String)], user String) {
     self.name_v = name
     self.description_v = description
     self.schedule_v = sched
@@ -18,6 +18,7 @@ class Job {
     self.on_missed_v = on_missed
     self.cwd_v = cwd
     self.env_v = env
+    self.user_v = user
   }
 
   def name() String { return self.name_v }
@@ -30,6 +31,7 @@ class Job {
   def on_missed() OnMissed { return self.on_missed_v }
   def cwd() String { return self.cwd_v }
   def env() Array[(String, String)] { return self.env_v }
+  def user() String { return self.user_v }
 }
 
 class Jobs {
