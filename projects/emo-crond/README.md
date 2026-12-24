@@ -24,14 +24,14 @@ dependency beyond libc.
 ./emocrond explain --zone Asia/Shanghai "every weekday at 02:30"
 
 # Validate a jobs file and show each job's schedule and next runs
-./emocrond check examples/jobs.conf
+./emocrond check examples/jobs.emo
 
 # Convert an existing crontab (or a system crontab with a user column)
-./emocrond import /var/spool/cron/crontabs/alice > jobs.conf
-./emocrond import --system /etc/crontab > jobs.conf
+./emocrond import /var/spool/cron/crontabs/alice > jobs.emo
+./emocrond import --system /etc/crontab > jobs.emo
 
 # Run the daemon in the foreground
-./emocrond run --state-dir /tmp/emocrond-state jobs.conf
+./emocrond run --state-dir /tmp/emocrond-state jobs.emo
 ./emocrond run --system                 # /etc/emocrond/jobs.emo, /var/lib/emocrond
 
 # Control a running daemon

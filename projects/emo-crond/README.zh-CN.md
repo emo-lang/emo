@@ -22,14 +22,14 @@ emo test
 ./emocrond explain --zone Asia/Shanghai "every weekday at 02:30"
 
 # 校验 jobs 文件并打印每个任务的调度与下次运行
-./emocrond check examples/jobs.conf
+./emocrond check examples/jobs.emo
 
 # 转换现有 crontab（或带 user 列的系统 crontab）
-./emocrond import /var/spool/cron/crontabs/alice > jobs.conf
-./emocrond import --system /etc/crontab > jobs.conf
+./emocrond import /var/spool/cron/crontabs/alice > jobs.emo
+./emocrond import --system /etc/crontab > jobs.emo
 
 # 前台运行守护进程
-./emocrond run --state-dir /tmp/emocrond-state jobs.conf
+./emocrond run --state-dir /tmp/emocrond-state jobs.emo
 ./emocrond run --system                 # /etc/emocrond/jobs.emo、/var/lib/emocrond
 
 # 控制运行中的守护进程

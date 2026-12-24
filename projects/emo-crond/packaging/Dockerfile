@@ -29,6 +29,6 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /src/emocrond /usr/local/bin/emocrond
-COPY examples/jobs.conf /etc/emocrond/jobs.emo
+COPY examples/jobs.emo /etc/emocrond/jobs.emo
 
 ENTRYPOINT ["/usr/local/bin/emocrond", "run", "--system"]

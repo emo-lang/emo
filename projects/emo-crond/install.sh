@@ -26,7 +26,7 @@ install -d "$PREFIX/bin" /etc/emocrond
 install -m 0755 "$BIN" "$PREFIX/bin/emocrond"
 
 if [ ! -f /etc/emocrond/jobs.emo ]; then
-  install -m 0644 "$DIR/examples/jobs.conf" /etc/emocrond/jobs.emo
+  install -m 0644 "$DIR/examples/jobs.emo" /etc/emocrond/jobs.emo
   echo "installed sample /etc/emocrond/jobs.emo"
 fi
 

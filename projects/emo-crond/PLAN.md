@@ -297,7 +297,7 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
 | `exec.emo` | fork, process group, cwd/env, `/bin/sh -c`, per-run log file |
 | `store.emo` | directories, pidfile single-instance probe, atomic state table, control files |
 | `privs.emo` | account lookup (`/etc/passwd`) and privilege drop (`getuid`/`initgroups`/`setgid`/`setuid` foreign defs) |
-| `examples/jobs.conf`, `install.sh`, `packaging/` | sample system jobs file, installer, systemd unit, Dockerfile |
+| `examples/jobs.emo`, `install.sh`, `packaging/` | sample system jobs file, installer, systemd unit, Dockerfile |
 
 `test/*.emo` holds `emo test` cases for the pure modules.
 
@@ -383,7 +383,7 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
 - [x] **T4.4** — systemd unit (`packaging/systemd/emocrond.service` with
   `StateDirectory=emocrond`), installer (`install.sh`), container image
   (`packaging/Dockerfile`), and a sample system jobs file
-  (`examples/jobs.conf`, installed as `/etc/emocrond/jobs.emo`);
+  (`examples/jobs.emo`, installed as `/etc/emocrond/jobs.emo`);
   `--system` state directory is the persistent
   `/var/lib/emocrond`.
 
