@@ -366,8 +366,8 @@ bytes of a read that fails this way go with the error — what had arrived
 of the half line, or of the short count, is not left for the next read.
 A Unix-domain listener has no port — `port()` on one is an error.
 
-Targets: `["ocaml", "c", "typescript"]`. On `c` the package is TCP and
-TLS; UDP, Unix-domain sockets, and `net.resolve` are refused at runtime
+Targets: `["ocaml", "c", "typescript"]`. On `c` the package is TCP, TLS,
+and Unix-domain sockets; UDP and `net.resolve` are refused at runtime
 there. Reference:
 [`docs/stdlib/net.md`](stdlib/net.md) · Demo: `examples/tcp_echo`.
 
@@ -423,7 +423,8 @@ class HttpResponse {
 ```
 
 Targets: `["ocaml", "c", "typescript"]` (it builds on `net`, which its own
-manifest pins). On `c` it inherits `net`'s coverage: TCP and TLS.
+manifest pins). On `c` it inherits `net`'s coverage: TCP, TLS, and
+Unix-domain sockets.
 Reference:
 [`docs/stdlib/http.md`](stdlib/http.md) · Demos:
 `examples/http_roundtrip`, `examples/https_roundtrip`.

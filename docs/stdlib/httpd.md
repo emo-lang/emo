@@ -226,8 +226,8 @@ split.
 
 - **Three targets.** The package declares `targets = ["ocaml", "c", "typescript"]`;
   resolution refuses it for wasm, BEAM, and riscv64 builds — the same
-  coverage `net` declares. On `c`, UDP and Unix-domain sockets stay
-  refused (inherited from `net`).
+  coverage `net` declares. On `c`, UDP and `net.resolve` stay refused
+  (inherited from `net`).
 - **Whole-buffered responses.** A handler answers with one `Response`
   value, so the wire always knows the length; streaming responses
   (SSE, large files) are the named follow-up, arriving as a separate

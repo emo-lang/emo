@@ -3635,6 +3635,18 @@ void emo_net_wait_writable_until(int64_t fd, int64_t deadline_ms) {
   swapcontext(&emo_current->ctx, &emo_sched_ctx);
 }
 
+/* Park the current fiber until an absolute monotonic deadline, with no
+   fd readiness involved: the short retry sleep a pending unix connect
+   uses while the listener's queue is full (Linux reports an unconnected
+   AF_UNIX socket writable, so writability is no readiness signal). */
+static void emo_net_park_until(int64_t wait_until_ms) {
+  emo_current->wait_fd = -1;
+  emo_current->wait_write = 0;
+  emo_current->blocked = 1;
+  emo_current->wait_until = wait_until_ms;
+  swapcontext(&emo_current->ctx, &emo_sched_ctx);
+}
+
 /* ---- the connection metadata ----
 
    The timeout each conn or listener rides (seconds, 0.0 waits
@@ -3649,6 +3661,7 @@ void emo_net_wait_writable_until(int64_t fd, int64_t deadline_ms) {
 struct emo_net_meta {
   int64_t fd;
   double timeout;
+  int unix_listener;
   char *desc;
   /* The bytes a timed-out read consumed before the deadline answered:
      the interpreter's connection buffer keeps them for the next read on
@@ -3722,6 +3735,7 @@ static void emo_net_meta_register(int64_t fd, double timeout,
   struct emo_net_meta *m = emo_net_meta_of(fd);
   if (m != NULL) {
     m->timeout = timeout;
+    m->unix_listener = 0;
     if (desc != NULL) {
       free(m->desc);
       m->desc = strdup(desc);
@@ -3739,6 +3753,7 @@ static void emo_net_meta_register(int64_t fd, double timeout,
   if (m == NULL) abort();
   m->fd = fd;
   m->timeout = timeout;
+  m->unix_listener = 0;
   if (desc != NULL) {
     m->desc = strdup(desc);
     if (m->desc == NULL) abort();
@@ -3754,6 +3769,11 @@ static void emo_net_meta_register(int64_t fd, double timeout,
   m->pending_len = 0;
   m->next = emo_net_meta_slots;
   emo_net_meta_slots = m;
+}
+
+static void emo_net_meta_mark_unix_listener(int64_t fd) {
+  struct emo_net_meta *m = emo_net_meta_of(fd);
+  if (m != NULL) m->unix_listener = 1;
 }
 
 /* The handle's desc for the read/write refusals, the interpreter's own
@@ -3868,6 +3888,14 @@ emo_value emo_net_listen(emo_str host, int64_t port) {
 }
 
 int64_t emo_net_port(int64_t listener) {
+  struct emo_net_meta *m = emo_net_meta_of(listener);
+  if (m != NULL && m->unix_listener) {
+    char message[512];
+    snprintf(message, sizeof message,
+             "a unix-domain listener (%s) has no port",
+             m->desc != NULL ? m->desc : "unix socket");
+    emo_fatal(message);
+  }
   struct sockaddr_in addr;
   socklen_t len = sizeof addr;
   if (getsockname((int)listener, (struct sockaddr *)&addr, &len) < 0)
@@ -4136,12 +4164,12 @@ emo_value emo_net_connect(emo_str host, int64_t port, double timeout) {
   return emo_os_pair("ok", emo_box_tcp_conn(fd));
 }
 
-/* ---- the Unix-socket tier (the wayland package's road) ----
+/* ---- the Unix-socket tier ----
 
    The same boxed-fd shape as TCP: the listener and the connection
    are plain fds, the cooperative parking (wait readable/writable)
    and the read/write/close tier work unchanged. Only the address
-   family is new. */
+   family is new; the refusals carry the interpreter's text. */
 
 static int emo_net_listen_unix_fd(emo_str path, char *why, size_t whyn) {
   char *p = emo_cstr_owned(path);
@@ -4149,38 +4177,40 @@ static int emo_net_listen_unix_fd(emo_str path, char *why, size_t whyn) {
   memset(&addr, 0, sizeof addr);
   addr.sun_family = AF_UNIX;
   if (strlen(p) >= sizeof addr.sun_path) {
-    snprintf(why, whyn, "socket path too long: %s", p);
+    snprintf(why, whyn, "cannot listen on unix socket %s: %s", p,
+             strerror(ENAMETOOLONG));
     free(p);
     return -1;
   }
   strncpy(addr.sun_path, p, sizeof addr.sun_path - 1);
   int fd = socket(AF_UNIX, SOCK_STREAM, 0);
   if (fd < 0) {
-    snprintf(why, whyn, "socket failed: %s", strerror(errno));
+    snprintf(why, whyn, "cannot listen on unix socket %s: %s", p,
+             strerror(errno));
     free(p);
     return -1;
   }
-  int one = 1;
-  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-  int berr = 0;
   if (bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
-    berr = errno;
+    int berr = errno;
     /* A name already bound: a stale socket file is this listener's
        to replace — a socket, checked, never a regular file someone
        else owns. Anything else stays a refusal. */
     struct stat st;
     if (berr == EADDRINUSE && stat(p, &st) == 0 && S_ISSOCK(st.st_mode) &&
-        unlink(p) == 0 && bind(fd, (struct sockaddr *)&addr, sizeof addr) == 0) {
+        unlink(p) == 0 &&
+        bind(fd, (struct sockaddr *)&addr, sizeof addr) == 0) {
       /* replaced */
     } else {
-      snprintf(why, whyn, "cannot bind %s: %s", p, strerror(berr));
+      snprintf(why, whyn, "cannot listen on unix socket %s: %s", p,
+               strerror(berr));
       close(fd);
       free(p);
       return -1;
     }
   }
-  if (listen(fd, 16) < 0) {
-    snprintf(why, whyn, "cannot listen on %s: %s", p, strerror(errno));
+  if (listen(fd, 128) < 0) {
+    snprintf(why, whyn, "cannot listen on unix socket %s: %s", p,
+             strerror(errno));
     close(fd);
     free(p);
     return -1;
@@ -4194,10 +4224,20 @@ emo_value emo_net_listen_unix(emo_str path) {
   char why[512];
   int fd = emo_net_listen_unix_fd(path, why, sizeof why);
   if (fd < 0) return emo_os_pair("error", emo_box_str(emo_str_from_cstr(why)));
-  char desc[128];
+  char desc[512];
   snprintf(desc, sizeof desc, "unix socket %s", emo_str_cstr(path));
   emo_net_meta_register(fd, 0.0, desc);
+  emo_net_meta_mark_unix_listener(fd);
   return emo_os_pair("ok", emo_box_tcp_listener(fd));
+}
+
+static void emo_net_connect_unix_reason(int err, const char *p, char *why,
+                                        size_t whyn) {
+  if (err == ECONNREFUSED)
+    snprintf(why, whyn, "connection refused to unix socket %s", p);
+  else
+    snprintf(why, whyn, "cannot connect to unix socket %s: %s", p,
+             strerror(err));
 }
 
 emo_value emo_net_connect_unix(emo_str path, double timeout) {
@@ -4207,32 +4247,64 @@ emo_value emo_net_connect_unix(emo_str path, double timeout) {
   memset(&addr, 0, sizeof addr);
   addr.sun_family = AF_UNIX;
   if (strlen(p) >= sizeof addr.sun_path) {
-    snprintf(why, sizeof why, "socket path too long: %s", p);
+    emo_net_connect_unix_reason(ENAMETOOLONG, p, why, sizeof why);
     free(p);
     return emo_os_pair("error", emo_box_str(emo_str_from_cstr(why)));
   }
   strncpy(addr.sun_path, p, sizeof addr.sun_path - 1);
   int fd = socket(AF_UNIX, SOCK_STREAM, 0);
   if (fd < 0) {
-    snprintf(why, sizeof why, "socket failed: %s", strerror(errno));
-    free(p);
-    return emo_os_pair("error", emo_box_str(emo_str_from_cstr(why)));
-  }
-  if (connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
-    if (errno == ECONNREFUSED || errno == ENOENT)
-      snprintf(why, sizeof why, "no listener at %s", p);
-    else
-      snprintf(why, sizeof why, "cannot connect to %s: %s", p,
-               strerror(errno));
-    close(fd);
+    int err = errno;
+    emo_net_connect_unix_reason(err, p, why, sizeof why);
     free(p);
     return emo_os_pair("error", emo_box_str(emo_str_from_cstr(why)));
   }
   emo_net_nonblock(fd);
+  int64_t deadline_ms =
+      timeout > 0.0
+          ? emo_net_monotonic_ms() + (int64_t)(timeout * 1000.0)
+          : 0;
+  int rc = connect(fd, (struct sockaddr *)&addr, sizeof addr);
+  int err = rc < 0 ? errno : 0;
+  for (;;) {
+    if (rc == 0 || err == EISCONN) break;
+    if (err != EINPROGRESS && err != EALREADY && err != EWOULDBLOCK &&
+        err != EAGAIN) {
+      close(fd);
+      emo_net_connect_unix_reason(err, p, why, sizeof why);
+      free(p);
+      return emo_os_pair("error", emo_box_str(emo_str_from_cstr(why)));
+    }
+    if (deadline_ms > 0 && emo_net_monotonic_ms() >= deadline_ms) {
+      close(fd);
+      snprintf(why, sizeof why,
+               "timed out after %gs connecting to unix socket %s", timeout, p);
+      free(p);
+      return emo_os_pair("error", emo_box_str(emo_str_from_cstr(why)));
+    }
+    int64_t wake = emo_net_monotonic_ms() + 20;
+    if (deadline_ms > 0 && deadline_ms < wake) wake = deadline_ms;
+    emo_net_park_until(wake);
+    int se = 0;
+    socklen_t slen = sizeof se;
+    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &se, &slen) < 0) se = errno;
+    if (se != 0 && se != EINPROGRESS && se != EALREADY && se != EWOULDBLOCK &&
+        se != EAGAIN) {
+      close(fd);
+      emo_net_connect_unix_reason(se, p, why, sizeof why);
+      free(p);
+      return emo_os_pair("error", emo_box_str(emo_str_from_cstr(why)));
+    }
+    struct sockaddr_storage peer;
+    socklen_t plen = sizeof peer;
+    if (getpeername(fd, (struct sockaddr *)&peer, &plen) == 0) break;
+    rc = connect(fd, (struct sockaddr *)&addr, sizeof addr);
+    err = rc < 0 ? errno : 0;
+  }
   /* The conn's desc is the interpreter's ("unix socket <path>"), and
      the connect's own timeout bounds the connect only — reads wait
      indefinitely until `set_timeout` says otherwise. */
-  char desc[160];
+  char desc[512];
   snprintf(desc, sizeof desc, "unix socket %s", p);
   free(p);
   emo_net_meta_register(fd, 0.0, desc);

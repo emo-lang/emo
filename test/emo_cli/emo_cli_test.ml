@@ -2658,6 +2658,37 @@ let socket_kind_pin ~name ?(cclibs = []) source expected =
   check_build_result "build exit" 0 (build_entry ~target:"c" ~cclibs entry bin);
   check_run "c run" (run_cmd (Filename.quote bin)) expected
 
+(* Same shape as [socket_kind_pin], but the expected text is whatever
+   the interpreter itself answers: a refusal whose OS wording varies by
+   platform still pins the c binary against the interpreter without a
+   hand-written golden. *)
+let c_matches_interpreter ~name source =
+  if not (Lazy.force cc_available) then Alcotest.skip ();
+  let entry = scratch_entry name source in
+  let dir = Filename.dirname entry in
+  let interp_out =
+    let out = Buffer.create 512 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let bin = Filename.concat dir "main-c-bin" in
+  check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+  let out, err, status = run_cmd (Filename.quote bin) in
+  (match status with
+  | Unix.WEXITED 0 -> ()
+  | Unix.WEXITED n -> Alcotest.failf "the c binary exited %d: %s" n err
+  | Unix.WSIGNALED n -> Alcotest.failf "the c binary died on signal %d" n
+  | Unix.WSTOPPED n -> Alcotest.failf "the c binary stopped on signal %d" n);
+  Alcotest.(check string) "the c binary matches the interpreter" interp_out out
+
 (* TOFIX T-17: on `c` a socket handle boxed into a dynamic position used
    to ride an EMO_INT64 cell, so reading it back out of a Map answered
    `is(Int64)` true and `is(TcpConn)` false. The boxes wear their own
@@ -2913,6 +2944,200 @@ case emo.net_listen_tls("127.0.0.1", 0, "%s", "%s") {
            tls client map kinds: true false false\n\
            tls client render: true\n\
            accepted:true:false\n");
+    tc "a unix-domain echo round-trip matches the interpreter" (fun () ->
+        let path =
+          Printf.sprintf "/tmp/emo-c-uds-echo-%d.sock" (Unix.getpid ())
+        in
+        socket_kind_pin ~name:"c-unix-echo"
+          (Printf.sprintf
+             {|
+def serve(l TcpListener, boss Pid) Void {
+  case l.accept() {
+    (R.error, why) then { boss <- "accept: ${why}" }
+    (R.ok, conn) then {
+      case conn.read_exactly(5) {
+        (R.error, why) then { boss <- "read: ${why}" }
+        (R.ok, data) then {
+          conn.write(data + "!\n")
+          boss <- "served"
+          conn.close()
+        }
+      }
+    }
+  }
+}
+
+const path = "%s"
+const _ = emo.os_unlink(path)
+
+case emo.net_listen_unix(path) {
+  (R.error, why) then { println("listen failed: ${why}") }
+  (R.ok, listener) then {
+    println("listener kinds: ${listener.is(TcpListener)} ${listener.is(Int64)}")
+    const boss = self_pid()
+    do serve(listener, boss)
+    case emo.net_connect_unix(path, 5.0) {
+      (R.error, why) then { println("connect failed: ${why}") }
+      (R.ok, conn) then {
+        println("conn kinds: ${conn.is(TcpConn)} ${conn.is(Int64)}")
+        case conn.write("hello\n") {
+          (R.ok, _) then { println("written") }
+          (R.error, why) then { println("write failed: ${why}") }
+        }
+        case conn.read_line() {
+          (R.ok, line) then { println("got: ${line}") }
+          (R.error, why) then { println("read failed: ${why}") }
+        }
+        conn.close()
+      }
+    }
+    receive {
+      msg then { println("server: ${msg}") }
+    }
+    listener.close()
+  }
+}
+|}
+             path)
+          "listener kinds: true false\n\
+           conn kinds: true false\n\
+           written\n\
+           got: hello!\n\
+           server: served\n");
+    tc "unix-domain refusals answer the interpreter's reason" (fun () ->
+        let path =
+          Printf.sprintf "/tmp/emo-c-uds-refuse-%d.sock" (Unix.getpid ())
+        in
+        let long = "/tmp/" ^ String.make 160 'a' ^ ".sock" in
+        c_matches_interpreter ~name:"c-unix-refusal"
+          (Printf.sprintf
+             {|
+const path = "%s"
+const _ = emo.os_unlink(path)
+case emo.net_connect_unix(path, 0.5) {
+  (R.error, why) then { println("absent: ${why}") }
+  (R.ok, _) then { println("absent: connected") }
+}
+const long = "%s"
+case emo.net_listen_unix(long) {
+  (R.error, why) then { println("long listen: ${why}") }
+  (R.ok, l) then {
+    println("long listen: ok")
+    l.close()
+  }
+}
+case emo.net_connect_unix(long, 0.5) {
+  (R.error, why) then { println("long connect: ${why}") }
+  (R.ok, c) then {
+    println("long connect: ok")
+    c.close()
+  }
+}
+|}
+             path long));
+    tc "a unix-domain connect against a full queue refuses or times out on c"
+      (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let path =
+          Printf.sprintf "/tmp/emo-c-uds-full-%d.sock" (Unix.getpid ())
+        in
+        (try Unix.unlink path with Unix.Unix_error _ -> ());
+        let listener = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+        let fillers = ref [] in
+        Fun.protect
+          ~finally:(fun () ->
+            List.iter
+              (fun fd -> try Unix.close fd with Unix.Unix_error _ -> ())
+              !fillers;
+            (try Unix.close listener with Unix.Unix_error _ -> ());
+            try Unix.unlink path with Unix.Unix_error _ -> ())
+          (fun () ->
+            Unix.bind listener (Unix.ADDR_UNIX path);
+            Unix.listen listener 1;
+            let pending = ref false in
+            let full = ref false in
+            let attempts = ref 0 in
+            while (not !full) && !attempts < 64 do
+              incr attempts;
+              let c = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+              Unix.set_nonblock c;
+              match Unix.connect c (Unix.ADDR_UNIX path) with
+              | () -> fillers := c :: !fillers
+              | exception
+                  Unix.Unix_error
+                    ((Unix.EINPROGRESS | Unix.EWOULDBLOCK | Unix.EAGAIN), _, _)
+                ->
+                  pending := true;
+                  fillers := c :: !fillers;
+                  full := true
+              | exception Unix.Unix_error _ ->
+                  (try Unix.close c with Unix.Unix_error _ -> ());
+                  full := true
+            done;
+            if not !full then
+              Alcotest.fail "the unix listener's queue never filled";
+            let expected =
+              if !pending then
+                Printf.sprintf
+                  "full: timed out after 0.2s connecting to unix socket %s\n"
+                  path
+              else
+                Printf.sprintf "full: connection refused to unix socket %s\n"
+                  path
+            in
+            let entry =
+              scratch_entry "c-unix-full-queue"
+                (Printf.sprintf
+                   {|case emo.net_connect_unix("%s", 0.2) {
+  (R.error, why) then { println("full: ${why}") }
+  (R.ok, c) then {
+    println("full: connected")
+    c.close()
+  }
+}
+|}
+                   path)
+            in
+            let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+            check_build_result "build exit" 0
+              (build_entry ~target:"c" entry bin);
+            check_run "c run" (run_cmd (Filename.quote bin)) expected));
+    tc "a unix-domain listener has no port on c" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let path =
+          Printf.sprintf "/tmp/emo-c-uds-port-%d.sock" (Unix.getpid ())
+        in
+        let entry =
+          scratch_entry "c-unix-port"
+            (Printf.sprintf
+               {|
+const path = "%s"
+const _ = emo.os_unlink(path)
+case emo.net_listen_unix(path) {
+  (R.error, why) then { println("listen failed: ${why}") }
+  (R.ok, listener) then {
+    println("port: ${listener.port()}")
+    listener.close()
+  }
+}
+|}
+               path)
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        let out, err, status = run_cmd (Filename.quote bin) in
+        Alcotest.(check string) "no stdout before the refusal" "" out;
+        Alcotest.(check bool)
+          "the listener-port sentence in the runtime envelope" true
+          (contains err
+             ("runtime error: a unix-domain listener (unix socket " ^ path
+            ^ ") has no port"));
+        match status with
+        | Unix.WEXITED 70 -> ()
+        | Unix.WEXITED n ->
+            Alcotest.failf "the binary exited %d, expected 70: %s" n err
+        | Unix.WSIGNALED n -> Alcotest.failf "the binary died on signal %d" n
+        | Unix.WSTOPPED n -> Alcotest.failf "the binary stopped on signal %d" n);
   ]
 
 let c_examples_tests =

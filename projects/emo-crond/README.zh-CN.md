@@ -167,10 +167,9 @@ schedule: schedule(
 - `ctl/` —— `status`、`reload`、`run-now`、`stop` 的请求/响应文件；
 - `logs/` —— 每次运行的 stdout/stderr 捕获。
 
-控制面采用状态目录命令通道，因为 `net` 的 `c` 目标不实现 Unix-domain
-socket；状态目录权限就是权限边界（系统模式仅 root 可写）。`stop` 让守护
-进程优雅退出并释放 pidfile。jobs 文件也每 5 秒重读一次，内容变化时应用；
-解析或校验失败则保留旧任务并记录日志。
+控制面采用状态目录命令通道；状态目录权限就是权限边界（系统模式仅 root
+可写）。`stop` 让守护进程优雅退出并释放 pidfile。jobs 文件也每 5 秒重读
+一次，内容变化时应用；解析或校验失败则保留旧任务并记录日志。
 
 ## 系统模式
 

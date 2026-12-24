@@ -195,7 +195,7 @@ decides, whatever the client carries.
 
 - **Three targets.** The package declares `targets = ["ocaml", "c", "typescript"]`;
   resolution refuses it for wasm, BEAM, and riscv64 builds. On `c`, UDP
-  and Unix-domain sockets stay refused (inherited from `net`), and names
+  and `net.resolve` stay refused (inherited from `net`), and names
   resolve to IPv4 addresses only; `https` works.
 - **No connection pooling.** One TCP connection per request, closed after
   the exchange.

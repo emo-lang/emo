@@ -8,9 +8,9 @@ The package declares the `ocaml`, `c`, and `typescript` targets (`targets
 = ["ocaml", "c", "typescript"]`); dependency resolution refuses it on
 every other target.
 Coverage differs by target: `ocaml` and `typescript` implement the whole
-surface, while `c` implements TCP and TLS — UDP, Unix-domain sockets,
-and `net.resolve` are refused at runtime there, and the names `connect`
-and `listen` accept resolve to IPv4 addresses only. The `c` target's TLS
+surface, while `c` implements TCP, TLS, and Unix-domain sockets — UDP and
+`net.resolve` are refused at runtime there, and the names `connect` and
+`listen` accept resolve to IPv4 addresses only. The `c` target's TLS
 rides the machine's own OpenSSL/LibreSSL through hand-declared
 prototypes (no headers, no extra packages): Linux links the distro
 OpenSSL through its development package, macOS takes Homebrew's
@@ -303,8 +303,8 @@ port, cert_path, key_path, options)` with `net.tls_server_options()
 
 - **Three targets** — `targets = ["ocaml", "c", "typescript"]`; wasm, BEAM,
   and riscv64 builds are refused at resolution time. The `c` target
-  implements TCP and TLS; the other operations are refused at runtime
-  there.
+  implements TCP, TLS, and Unix-domain sockets; UDP and `net.resolve`
+  are refused at runtime there.
   On `wasm` the refusal is the host's: Node's preview1 WASI has no
   usable socket API, and the working socket surface — preview2's
   `wasi:sockets` — is component-model-shaped, out of reach for the core

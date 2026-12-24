@@ -174,9 +174,8 @@ The state directory holds:
 - `ctl/` — request/response files for `status`, `reload`, `run-now`, `stop`;
 - `logs/` — per-run stdout/stderr captures.
 
-The control plane uses the state-directory channel because `net`'s `c` target
-does not implement Unix-domain sockets; state-directory permissions are the
-authority boundary (root-only in system mode). `stop` ends the daemon
+The control plane uses the state-directory channel; state-directory permissions
+are the authority boundary (root-only in system mode). `stop` ends the daemon
 gracefully and releases the pidfile. The jobs file is also re-read every five
 seconds and applied when its content changes; a parse or validation error
 keeps the previous jobs and is logged.

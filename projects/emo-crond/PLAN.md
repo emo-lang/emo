@@ -255,10 +255,9 @@ when rendering explanations.
 - State directory: `--state-dir`, else `$XDG_STATE_HOME/emocrond`, else
   `$HOME/.local/state/emocrond`.
 - Control plane: a state-dir command channel (`<state-dir>/ctl/<id>.req` →
-  `<id>.resp`, written atomically) because `net`'s `c` target refuses
-  Unix-domain sockets. The daemon processes requests on each tick and handles
-  `status`, `reload`, `run-now <name>`, and `stop`; startup clears stale
-  requests, and the CLI refuses to send when the pidfile's process is not
+  `<id>.resp`, written atomically). The daemon processes requests on each tick
+  and handles `status`, `reload`, `run-now <name>`, and `stop`; startup clears
+  stale requests, and the CLI refuses to send when the pidfile's process is not
   alive. `stop` ends the loop and releases the pidfile. State-dir permissions
   are the authority boundary (root-only for system mode).
 - SIGTERM currently uses the default disposition; a `sigaction` wrapper would
@@ -375,10 +374,10 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   runnable on the interpreter. Compiled binary verified for the non-root
   refusals; the root swap needs a Linux root host.
 - [x] **T4.3** — Control plane and CLI (`status`, `reload`, `run-now`,
-  `stop`) over a state-dir command channel (`<state-dir>/ctl/*.req`/`.resp`),
-  since `net`'s `c` target refuses Unix-domain sockets. Requests are
-  processed on each tick, responses written atomically, startup clears stale
-  requests, and `stop` ends the daemon loop and releases the pidfile.
+  `stop`) over a state-dir command channel (`<state-dir>/ctl/*.req`/`.resp`).
+  Requests are processed on each tick, responses written atomically, startup
+  clears stale requests, and `stop` ends the daemon loop and releases the
+  pidfile.
   `--system` targets `/var/lib/emocrond`. Tests cover status/run-now/reload/stop.
 - [x] **T4.4** — systemd unit (`packaging/systemd/emocrond.service` with
   `StateDirectory=emocrond`), installer (`install.sh`), container image
@@ -407,9 +406,9 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   America/New_York after 2037 in a slim tzdata) are not parsed yet: past the
   last transition `zone.offset_at` keeps the last transition's offset. A
   future step should parse the footer or refresh transitions.
-- The control plane uses the state-dir command channel because `net`'s `c`
-  target refuses Unix-domain sockets; revisit if that target gains Unix-socket
-  support.
+- The control plane uses the state-dir command channel; `net`'s `c` target
+  now implements Unix-domain sockets, so a Unix-socket control plane is the
+  named revisit if state-dir polling proves too coarse.
 - Will upstream `os` gain `stat`/`flock`/signal handlers, or does emo-crond
   keep its own `sys_ffi.emo`? Nothing in M1–M3 depends on the answer.
 - `any_of(...)` for the explicit OR day case is mentioned by the design but

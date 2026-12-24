@@ -654,9 +654,8 @@ and emit_spawn_closure_site env (f : Emo_ir.expr) (args : Emo_ir.expr list)
    to the runtime's fenced TLS bodies, and the CLI defines EMO_HAS_TLS
    — with the TLS libraries — only when the reachability walk at the
    top of `emit` says the program genuinely reaches one of them. The
-   Unix-socket tier (the wayland package's road, A18.6) rides beside
-   TCP; the net surface beyond that — UDP, DNS — compiles and fails
-   at runtime, honestly. *)
+   Unix-domain sockets ride beside TCP; the net surface beyond that —
+   UDP, DNS — compiles and fails at runtime, honestly. *)
 and emit_runtime_impl env (use_ty : Emo_check.t) (name : string)
     (args : Emo_ir.expr list) : string =
   let arg n (ty : Emo_check.t) =
@@ -677,8 +676,8 @@ and emit_runtime_impl env (use_ty : Emo_check.t) (name : string)
       Printf.sprintf "emo_net_connect(%s, %s, %s)" (arg 0 Emo_check.String)
         (arg 1 Emo_check.Int64) (arg 2 Emo_check.Float64)
   | "net_env" -> Printf.sprintf "emo_net_env(%s)" (arg 0 Emo_check.String)
-  (* ---- the Unix-socket tier: the wayland package's road. The same
-     boxed-fd shape as TCP, the address family the only news. ---- *)
+  (* ---- the Unix-domain socket tier: the same boxed-fd shape as TCP,
+     the address family the only news. ---- *)
   | "net_listen_unix" ->
       Printf.sprintf "emo_net_listen_unix(%s)" (arg 0 Emo_check.String)
   | "net_connect_unix" ->
