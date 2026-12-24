@@ -1,6 +1,6 @@
 # emo-crond — the plan
 
-**Status:** M1–M3 complete; M4 in progress (T4.1–T4.3 done; T4.4 next).
+**Status:** M1–M4 complete; next is M5 (polish and documentation).
 `emo check` clean, native build clean; tests 60/60 passing (`emo test`).
 
 **Source of truth for the design:** this file
@@ -249,7 +249,7 @@ when rendering explanations.
   the account's home, and `HOME`/`USER`/`LOGNAME` are filled in when absent.
   Non-root daemons refuse a jobs file that names a user.
 - System mode: `emocrond run --system` defaults the jobs file to
-  `/etc/emocrond/jobs.emo` and the state directory to `/run/emocrond`; it
+  `/etc/emocrond/jobs.emo` and the state directory to `/var/lib/emocrond`; it
   requires root. User mode keeps the explicit file plus `--state-dir` /
   `$XDG_STATE_HOME/emocrond` / `$HOME/.local/state/emocrond`.
 - State directory: `--state-dir`, else `$XDG_STATE_HOME/emocrond`, else
@@ -297,6 +297,7 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
 | `exec.emo` | fork, process group, cwd/env, `/bin/sh -c`, per-run log file |
 | `store.emo` | directories, pidfile single-instance probe, atomic state table, control files |
 | `privs.emo` | account lookup (`/etc/passwd`) and privilege drop (`getuid`/`initgroups`/`setgid`/`setuid` foreign defs) |
+| `examples/jobs.conf`, `install.sh`, `packaging/` | sample system jobs file, installer, systemd unit, Dockerfile |
 
 `test/*.emo` holds `emo test` cases for the pure modules.
 
@@ -367,7 +368,7 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   UTC; `explain [--zone ZONE]` and `check` show the zone and local times.
   Tests: `test/zone_test.emo` builds a synthetic TZif fixture.
 - [x] **T4.2** — System mode: `emocrond run --system` defaults to
-  `/etc/emocrond/jobs.emo` and `/run/emocrond`; per-job `user` validated at
+  `/etc/emocrond/jobs.emo` and `/var/lib/emocrond`; per-job `user` validated at
   load and dropped in the child (`privs.emo`: `/etc/passwd` lookup + libc
   `getuid`/`initgroups`/`setgid`/`setuid` via `foreign def`), home cwd and
   `HOME`/`USER`/`LOGNAME` defaults; an injected `Privs` keeps `emo test`
@@ -378,8 +379,13 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   since `net`'s `c` target refuses Unix-domain sockets. Requests are
   processed on each tick, responses written atomically, startup clears stale
   requests, and `stop` ends the daemon loop and releases the pidfile.
-  `--system` targets `/run/emocrond`. Tests cover status/run-now/reload/stop.
-- [ ] **T4.4** — systemd unit, install script, container image.
+  `--system` targets `/var/lib/emocrond`. Tests cover status/run-now/reload/stop.
+- [x] **T4.4** — systemd unit (`packaging/systemd/emocrond.service` with
+  `StateDirectory=emocrond`), installer (`install.sh`), container image
+  (`packaging/Dockerfile`), and a sample system jobs file
+  (`examples/jobs.conf`, installed as `/etc/emocrond/jobs.emo`);
+  `--system` state directory is the persistent
+  `/var/lib/emocrond`.
 
 ### M5 — polish
 

@@ -18,7 +18,7 @@ def usage() Void {
   println("                                convert a crontab into a jobs file on stdout")
   println("  emocrond run [--system] [--state-dir DIR] [jobs-file]")
   println("                                run the foreground daemon; --system defaults to")
-  println("                                /etc/emocrond/jobs.emo and /run/emocrond")
+  println("                                /etc/emocrond/jobs.emo and /var/lib/emocrond")
   println("  emocrond status [--system] [--state-dir DIR]")
   println("  emocrond reload [--system] [--state-dir DIR]")
   println("  emocrond run-now [--system] [--state-dir DIR] <name>")
@@ -238,7 +238,7 @@ def ctl_parse(argv Array[String], start Int64) (R, (String, Int64)) {
     return (R.ok, (argv[start + 1], start + 2))
   }
   if argv.length() > start && argv[start] == "--system" {
-    return (R.ok, ("/run/emocrond", start + 1))
+    return (R.ok, ("/var/lib/emocrond", start + 1))
   }
   case default_state_dir() {
     (R.error, why) then {
@@ -415,7 +415,7 @@ def main_entry() Int64 {
         path = "/etc/emocrond/jobs.emo"
       }
       if state_dir.length() == 0 {
-        state_dir = "/run/emocrond"
+        state_dir = "/var/lib/emocrond"
       }
     } else {
       if path.length() == 0 {

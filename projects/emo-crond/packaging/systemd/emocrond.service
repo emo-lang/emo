@@ -1,0 +1,19 @@
+[Unit]
+Description=emo-crond job scheduler
+Documentation=https://github.com/emo-lang/emo/tree/main/projects/emo-crond
+After=network.target
+
+[Service]
+Type=simple
+# --system defaults to /etc/emocrond/jobs.emo and /var/lib/emocrond.
+# The daemon runs as root so it can drop each child to the job's user
+# (initgroups + setgid + setuid); jobs without `user` run as root.
+ExecStart=/usr/local/bin/emocrond run --system
+Restart=on-failure
+RestartSec=2
+StateDirectory=emocrond
+StateDirectoryMode=0755
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target
