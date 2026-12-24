@@ -1,0 +1,7 @@
+import "os"
+
+def main() {
+  os._exit(cli.main_entry())
+}
+
+main()

@@ -1,0 +1,37 @@
+def test_interval_descriptions() {
+  expect_equal("every minute", explain.describe(schedule.every_minute()))
+  expect_equal("every 15 minutes", explain.describe(schedule.every_n_minutes(15)))
+  expect_equal("every hour", explain.describe(schedule.every_hour(0)))
+  expect_equal("every hour at :15", explain.describe(schedule.every_hour(15)))
+  expect_equal("every 6 hours", explain.describe(schedule.every_n_hours(6)))
+}
+
+def test_calendar_descriptions() {
+  expect_equal("every day at 02:30", explain.describe(schedule.daily(2, 30)))
+  expect_equal("every weekday at 09:00", explain.describe(schedule.weekly([1, 2, 3, 4, 5], 9, 0)))
+  expect_equal("every weekend at 10:00", explain.describe(schedule.weekly([0, 6], 10, 0)))
+  expect_equal("every Sunday at 00:00", explain.describe(schedule.weekly([0], 0, 0)))
+  expect_equal("on days 1 and 15 of the month at 04:00", explain.describe(schedule.monthly([1, 15], 4, 0)))
+  expect_equal("every year on Jan 1 at 00:00", explain.describe(schedule.yearly(1, 1, 0, 0)))
+}
+
+def test_boot_description() {
+  expect_equal("on boot (once when the daemon starts)", explain.describe(schedule.boot()))
+}
+
+def test_exact_multiple_times_are_not_crossed() {
+  const times Array[(Int64, Int64)] = [(9, 0), (18, 30)]
+  const s = schedule.times_only(times)
+  expect_equal("every day at 09:00 and 18:30", explain.describe(s))
+}
+
+def test_irregular_minute_list_is_explicit() {
+  case schedule.builder().with_minutes([7, 13]).build() {
+    (R.ok, s) then {
+      expect_equal("every hour at :07 and :13", explain.describe(s))
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error: ${why}")
+    }
+  }
+}

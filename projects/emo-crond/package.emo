@@ -1,0 +1,10 @@
+package {
+  name = "emo/emo-crond"
+  version = "0.1.0"
+  targets = ["ocaml", "c"]
+
+  deps {
+    "os" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}

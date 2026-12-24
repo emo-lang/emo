@@ -1,0 +1,328 @@
+import "time"
+
+// The schedule value and its calendar arithmetic. A Schedule is a set of
+// (hour, minute) pairs for one local day, plus optional day-of-month,
+// month, and weekday filters. It is timezone-agnostic: matching runs on
+// wall-clock fields, and the caller supplies the Time in the zone it
+// means (UTC in v1, the configured zone once the daemon carries one).
+
+const max_search_days = 3660
+
+const empty_ints Array[Int64] = []
+const empty_times Array[(Int64, Int64)] = []
+
+// Cron's day rule: when both day-of-month and day-of-week are
+// restricted, a day matches if either does; otherwise the restricted
+// one must match. Phrase and structured schedules never set both, so
+// the OR is reachable only through cron("...").
+class Schedule {
+  def init(times Array[(Int64, Int64)], days Array[Int64], months Array[Int64], weekdays Array[Int64], boot Bool) {
+    self.time_list = times
+    self.day_list = days
+    self.month_list = months
+    self.weekday_list = weekdays
+    self.boot_only = boot
+  }
+
+  def times() Array[(Int64, Int64)] {
+    return self.time_list
+  }
+
+  def days() Array[Int64] {
+    return self.day_list
+  }
+
+  def months() Array[Int64] {
+    return self.month_list
+  }
+
+  def weekdays() Array[Int64] {
+    return self.weekday_list
+  }
+
+  def is_boot() Bool {
+    return self.boot_only
+  }
+
+  def day_matches(month Int64, day Int64, weekday Int64) Bool {
+    if self.month_list.length() > 0 && !util.contains_int(self.month_list, month) {
+      return false
+    }
+    const dom_ok = self.day_list.length() == 0 || util.contains_int(self.day_list, day)
+    const dow_ok = self.weekday_list.length() == 0 || util.contains_int(self.weekday_list, weekday)
+    if self.day_list.length() > 0 && self.weekday_list.length() > 0 {
+      return dom_ok || dow_ok
+    }
+    return dom_ok && dow_ok
+  }
+
+  // The first matching instant strictly after `now`, searching at most
+  // ten years ahead (covers every satisfiable month/day pair, Feb 29
+  // included, across a skipped century year).
+  def next_after(now time.Time) (R, time.Time) {
+    if self.boot_only {
+      return (R.error, "schedule: 'on boot' has no calendar time")
+    }
+    const now_ms = now.unix_ms()
+    const start_day = now.epoch_days()
+    var offset = 0
+    while offset <= max_search_days {
+      const day_start = (start_day + offset) * 86400000
+      const probe = time.of_ms(day_start)
+      if self.day_matches(probe.month(), probe.day(), probe.weekday()) {
+        var i = 0
+        while i < self.time_list.length() {
+          const (h, m) = self.time_list[i]
+          const candidate = day_start + h * 3600000 + m * 60000
+          if candidate > now_ms {
+            return (R.ok, time.of_ms(candidate))
+          }
+          i = i + 1
+        }
+      }
+      offset = offset + 1
+    }
+    return (R.error, "schedule: no matching time within 10 years")
+  }
+}
+
+def add_time(times Array[(Int64, Int64)], pair (Int64, Int64)) Array[(Int64, Int64)] {
+  const (h, m) = pair
+  const out ArrayBuilder[(Int64, Int64)] = ArrayBuilder.new()
+  var placed = false
+  for var i = 0; i < times.length(); i = i + 1 {
+    const (eh, em) = times[i]
+    if eh == h && em == m {
+      return times
+    }
+    if !placed && (h < eh || (h == eh && m < em)) {
+      out.push(pair)
+      placed = true
+    }
+    out.push(times[i])
+  }
+  if !placed {
+    out.push(pair)
+  }
+  return out.to_array()
+}
+
+def times_for(hours Array[Int64], minutes Array[Int64]) Array[(Int64, Int64)] {
+  const out ArrayBuilder[(Int64, Int64)] = ArrayBuilder.new()
+  for var i = 0; i < hours.length(); i = i + 1 {
+    for var j = 0; j < minutes.length(); j = j + 1 {
+      out.push((hours[i], minutes[j]))
+    }
+  }
+  return out.to_array()
+}
+
+def boot() Schedule {
+  return Schedule.new(times: empty_times, days: empty_ints, months: empty_ints, weekdays: empty_ints, boot: true)
+}
+
+def times_only(times Array[(Int64, Int64)]) Schedule {
+  return Schedule.new(times: times, days: empty_ints, months: empty_ints, weekdays: empty_ints, boot: false)
+}
+
+def times_on_weekdays(times Array[(Int64, Int64)], weekdays_arr Array[Int64]) Schedule {
+  return Schedule.new(times: times, days: empty_ints, months: empty_ints, weekdays: util.sort_unique(weekdays_arr), boot: false)
+}
+
+def times_on_days(times Array[(Int64, Int64)], days_arr Array[Int64]) Schedule {
+  return Schedule.new(times: times, days: util.sort_unique(days_arr), months: empty_ints, weekdays: empty_ints, boot: false)
+}
+
+def times_on_date(times Array[(Int64, Int64)], month Int64, day Int64) Schedule {
+  const months_arr Array[Int64] = [month]
+  const days_arr Array[Int64] = [day]
+  return Schedule.new(times: times, days: days_arr, months: months_arr, weekdays: empty_ints, boot: false)
+}
+
+def every_minute() Schedule {
+  return Schedule.new(
+    times: times_for(util.range(0, 23), util.range(0, 59)),
+    days: empty_ints,
+    months: empty_ints,
+    weekdays: empty_ints,
+    boot: false
+  )
+}
+
+def every_n_minutes(n Int64) Schedule {
+  if n < 1 || n > 59 {
+    raise Exception.new(message: "schedule: every_n_minutes needs 1..59, got ${n}")
+  }
+  const minutes = ArrayBuilder.new()
+  var m = 0
+  while m <= 59 {
+    minutes.push(m)
+    m = m + n
+  }
+  return Schedule.new(
+    times: times_for(util.range(0, 23), minutes.to_array()),
+    days: empty_ints,
+    months: empty_ints,
+    weekdays: empty_ints,
+    boot: false
+  )
+}
+
+def every_hour(minute Int64) Schedule {
+  if minute < 0 || minute > 59 {
+    raise Exception.new(message: "schedule: every_hour minute needs 0..59, got ${minute}")
+  }
+  const minutes Array[Int64] = [minute]
+  return Schedule.new(
+    times: times_for(util.range(0, 23), minutes),
+    days: empty_ints,
+    months: empty_ints,
+    weekdays: empty_ints,
+    boot: false
+  )
+}
+
+def every_n_hours(n Int64) Schedule {
+  if n < 1 || n > 23 {
+    raise Exception.new(message: "schedule: every_n_hours needs 1..23, got ${n}")
+  }
+  const hours = ArrayBuilder.new()
+  var h = 0
+  while h <= 23 {
+    hours.push(h)
+    h = h + n
+  }
+  const minutes Array[Int64] = [0]
+  return Schedule.new(
+    times: times_for(hours.to_array(), minutes),
+    days: empty_ints,
+    months: empty_ints,
+    weekdays: empty_ints,
+    boot: false
+  )
+}
+
+def daily(hour Int64, minute Int64) Schedule {
+  const times Array[(Int64, Int64)] = [(hour, minute)]
+  return Schedule.new(times: times, days: empty_ints, months: empty_ints, weekdays: empty_ints, boot: false)
+}
+
+def weekly(weekdays_arr Array[Int64], hour Int64, minute Int64) Schedule {
+  const times Array[(Int64, Int64)] = [(hour, minute)]
+  return Schedule.new(times: times, days: empty_ints, months: empty_ints, weekdays: util.sort_unique(weekdays_arr), boot: false)
+}
+
+def monthly(days_arr Array[Int64], hour Int64, minute Int64) Schedule {
+  const times Array[(Int64, Int64)] = [(hour, minute)]
+  return Schedule.new(times: times, days: util.sort_unique(days_arr), months: empty_ints, weekdays: empty_ints, boot: false)
+}
+
+def yearly(month Int64, day Int64, hour Int64, minute Int64) Schedule {
+  const times Array[(Int64, Int64)] = [(hour, minute)]
+  const months_arr Array[Int64] = [month]
+  const days_arr Array[Int64] = [day]
+  return Schedule.new(times: times, days: days_arr, months: months_arr, weekdays: empty_ints, boot: false)
+}
+
+def next_runs(s Schedule, now time.Time, count Int64) (R, Array[time.Time]) {
+  if count < 0 {
+    return (R.error, "schedule: next_runs needs a non-negative count, got ${count}")
+  }
+  const out ArrayBuilder[time.Time] = ArrayBuilder.new()
+  var cursor = now
+  var i = 0
+  while i < count {
+    case s.next_after(cursor) {
+      (R.ok, t) then {
+        out.push(t)
+        cursor = t
+      }
+      (R.error, why) then {
+        return (R.error, why)
+      }
+    }
+    i = i + 1
+  }
+  return (R.ok, out.to_array())
+}
+
+// The named structured surface: `schedule().with_weekdays([monday, friday])`
+// and friends, finished by `build()`. Unset dimensions mean "any".
+class ScheduleBuilder {
+  def init(hours Array[Int64], minutes Array[Int64], days Array[Int64], months Array[Int64], weekdays Array[Int64]) {
+    self.hours_v = hours
+    self.minutes_v = minutes
+    self.days_v = days
+    self.months_v = months
+    self.weekdays_v = weekdays
+  }
+
+  def with_hours(hours Array[Int64]) ScheduleBuilder {
+    return ScheduleBuilder.new(hours, self.minutes_v, self.days_v, self.months_v, self.weekdays_v)
+  }
+
+  def with_minutes(minutes Array[Int64]) ScheduleBuilder {
+    return ScheduleBuilder.new(self.hours_v, minutes, self.days_v, self.months_v, self.weekdays_v)
+  }
+
+  def with_days(days Array[Int64]) ScheduleBuilder {
+    return ScheduleBuilder.new(self.hours_v, self.minutes_v, days, self.months_v, self.weekdays_v)
+  }
+
+  def with_months(months Array[Int64]) ScheduleBuilder {
+    return ScheduleBuilder.new(self.hours_v, self.minutes_v, self.days_v, months, self.weekdays_v)
+  }
+
+  def with_weekdays(weekdays Array[Int64]) ScheduleBuilder {
+    return ScheduleBuilder.new(self.hours_v, self.minutes_v, self.days_v, self.months_v, weekdays)
+  }
+
+  def build() (R, Schedule) {
+    if self.days_v.length() > 0 && self.weekdays_v.length() > 0 {
+      return (R.error, "schedule: use either days or weekdays, not both")
+    }
+    if out_of_range(self.hours_v, 0, 23) {
+      return (R.error, "schedule: hours must be between 0 and 23")
+    }
+    if out_of_range(self.minutes_v, 0, 59) {
+      return (R.error, "schedule: minutes must be between 0 and 59")
+    }
+    if out_of_range(self.days_v, 1, 31) {
+      return (R.error, "schedule: days must be between 1 and 31")
+    }
+    if out_of_range(self.months_v, 1, 12) {
+      return (R.error, "schedule: months must be between 1 and 12")
+    }
+    if out_of_range(self.weekdays_v, 0, 6) {
+      return (R.error, "schedule: weekdays must be between 0 (Sunday) and 6 (Saturday)")
+    }
+    var hours = util.range(0, 23)
+    if self.hours_v.length() > 0 {
+      hours = util.sort_unique(self.hours_v)
+    }
+    var minutes = util.range(0, 59)
+    if self.minutes_v.length() > 0 {
+      minutes = util.sort_unique(self.minutes_v)
+    }
+    return (R.ok, Schedule.new(
+      times: times_for(hours, minutes),
+      days: util.sort_unique(self.days_v),
+      months: util.sort_unique(self.months_v),
+      weekdays: util.sort_unique(self.weekdays_v),
+      boot: false
+    ))
+  }
+}
+
+def out_of_range(vals Array[Int64], lo Int64, hi Int64) Bool {
+  for var i = 0; i < vals.length(); i = i + 1 {
+    if vals[i] < lo || vals[i] > hi {
+      return true
+    }
+  }
+  return false
+}
+
+def builder() ScheduleBuilder {
+  return ScheduleBuilder.new(hours: empty_ints, minutes: empty_ints, days: empty_ints, months: empty_ints, weekdays: empty_ints)
+}

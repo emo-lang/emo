@@ -1,0 +1,181 @@
+// The five-field cron expression parser and the @ aliases.
+//
+//   minute hour day-of-month month day-of-week
+//
+// Each field takes *, lists (,), ranges (-), and steps (/), with month
+// and weekday names. Weekday 0 and 7 are both Sunday. Standard cron
+// semantics are kept, including the day-of-month OR day-of-week rule
+// when both fields are restricted.
+
+const month_short = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+const month_full = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+const dow_short = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+const dow_full = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+const no_ints Array[Int64] = []
+
+def parse(expr String) (R, schedule.Schedule) {
+  const text = util.normalize(expr)
+  if text.length() == 0 {
+    return (R.error, "cron: empty expression")
+  }
+  if text.starts_with("@") {
+    return parse_alias(text)
+  }
+  const fields = util.words(text)
+  if fields.length() != 5 {
+    return (R.error, "cron: expected 5 fields (minute hour day-of-month month day-of-week), got ${fields.length()}")
+  }
+  :chain {
+    (R.ok, minutes) from parse_field(fields[0], "minute", 0, 59, [], [], 0, false)
+    (R.ok, hours) from parse_field(fields[1], "hour", 0, 23, [], [], 0, false)
+    (R.ok, days) from parse_field(fields[2], "day-of-month", 1, 31, [], [], 0, false)
+    (R.ok, months) from parse_field(fields[3], "month", 1, 12, month_short, month_full, 1, false)
+    (R.ok, weekdays) from parse_field(fields[4], "day-of-week", 0, 7, dow_short, dow_full, 0, true)
+  } then {
+    var day_filter Array[Int64] = days
+    if fields[2] == "*" {
+      day_filter = no_ints
+    }
+    var month_filter Array[Int64] = months
+    if fields[3] == "*" {
+      month_filter = no_ints
+    }
+    var weekday_filter Array[Int64] = weekdays
+    if fields[4] == "*" {
+      weekday_filter = no_ints
+    }
+    return (R.ok, schedule.Schedule.new(
+      times: schedule.times_for(hours, minutes),
+      days: day_filter,
+      months: month_filter,
+      weekdays: weekday_filter,
+      boot: false
+    ))
+  } else {
+    (R.error, why) then {
+      return (R.error, why)
+    }
+  }
+}
+
+def parse_alias(text String) (R, schedule.Schedule) {
+  case text {
+    "@reboot" then {
+      return (R.ok, schedule.boot())
+    }
+    "@yearly" then {
+      return parse("0 0 1 1 *")
+    }
+    "@annually" then {
+      return parse("0 0 1 1 *")
+    }
+    "@monthly" then {
+      return parse("0 0 1 * *")
+    }
+    "@weekly" then {
+      return parse("0 0 * * 0")
+    }
+    "@daily" then {
+      return parse("0 0 * * *")
+    }
+    "@midnight" then {
+      return parse("0 0 * * *")
+    }
+    "@hourly" then {
+      return parse("0 * * * *")
+    }
+    _ then {
+      return (R.error, "cron: unknown alias \"${text}\"")
+    }
+  }
+}
+
+def parse_field(field String, field_name String, lo Int64, hi Int64, names Array[String], full Array[String], name_base Int64, normalize_dow Bool) (R, Array[Int64]) {
+  const parts = field.split(",")
+  const acc = ArrayBuilder.new()
+  for var i = 0; i < parts.length(); i = i + 1 {
+    const part = parts[i]
+    if part.length() == 0 {
+      return (R.error, "cron: ${field_name} field: empty list item")
+    }
+    const slash = part.index_of("/")
+    var base = part
+    var step = 1
+    if slash >= 0 {
+      const tail = part.substring(slash + 1, part.length() - slash - 1)
+      if tail.length() == 0 || tail.index_of("/") >= 0 || !util.is_digits(tail) {
+        return (R.error, "cron: ${field_name} field: step must be a positive whole number, got \"${part}\"")
+      }
+      step = tail.to_int64()
+      if step < 1 {
+        return (R.error, "cron: ${field_name} field: step must be at least 1, got \"${part}\"")
+      }
+      base = part.substring(0, slash)
+      if base.length() == 0 {
+        return (R.error, "cron: ${field_name} field: missing value before '/' in \"${part}\"")
+      }
+    }
+    var from = lo
+    var to = hi
+    if base == "*" {
+      from = lo
+      to = hi
+    } else {
+      if base.index_of("-") >= 0 {
+        const bounds = base.split("-")
+        if bounds.length() != 2 || bounds[0].length() == 0 || bounds[1].length() == 0 {
+          return (R.error, "cron: ${field_name} field: cannot read range \"${base}\"")
+        }
+        const a = token_value(bounds[0], lo, hi, names, full, name_base)
+        if a < 0 {
+          return (R.error, "cron: ${field_name} field: cannot read \"${bounds[0]}\" (expected ${lo}-${hi})")
+        }
+        const b = token_value(bounds[1], lo, hi, names, full, name_base)
+        if b < 0 {
+          return (R.error, "cron: ${field_name} field: cannot read \"${bounds[1]}\" (expected ${lo}-${hi})")
+        }
+        if a > b {
+          return (R.error, "cron: ${field_name} field: range \"${base}\" runs backwards")
+        }
+        from = a
+        to = b
+      } else {
+        if slash >= 0 {
+          return (R.error, "cron: ${field_name} field: a step needs a range or '*', got \"${part}\"")
+        }
+        const a = token_value(base, lo, hi, names, full, name_base)
+        if a < 0 {
+          return (R.error, "cron: ${field_name} field: cannot read \"${base}\" (expected ${lo}-${hi})")
+        }
+        from = a
+        to = a
+      }
+    }
+    var v = from
+    while v <= to {
+      var nv = v
+      if normalize_dow && nv == 7 {
+        nv = 0
+      }
+      acc.push(nv)
+      v = v + step
+    }
+  }
+  return (R.ok, util.sort_unique(acc.to_array()))
+}
+
+def token_value(token String, lo Int64, hi Int64, names Array[String], full Array[String], name_base Int64) Int64 {
+  if util.is_digits(token) {
+    const v = token.to_int64()
+    if v >= lo && v <= hi {
+      return v
+    }
+    return -1
+  }
+  for var i = 0; i < names.length(); i = i + 1 {
+    if token == names[i] || token == full[i] {
+      return name_base + i
+    }
+  }
+  return -1
+}

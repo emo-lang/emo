@@ -1,0 +1,97 @@
+// Pure text and Int64 helpers shared by the parser and renderer modules.
+
+def is_digits(text String) Bool {
+  if text.length() == 0 {
+    return false
+  }
+  const chars = text.chars()
+  for var i = 0; i < chars.length(); i = i + 1 {
+    const code = chars[i].to_int64()
+    if code < 48 || code > 57 {
+      return false
+    }
+  }
+  return true
+}
+
+def pad2(n Int64) String {
+  if n < 10 {
+    return "0" + n.to_string()
+  }
+  return n.to_string()
+}
+
+def normalize(text String) String {
+  const spaced = text.trim().lower().replace("\t", " ")
+  const parts = spaced.split(" ")
+  const out = ArrayBuilder.new()
+  for var i = 0; i < parts.length(); i = i + 1 {
+    if parts[i].length() > 0 {
+      out.push(parts[i])
+    }
+  }
+  return join(out.to_array(), " ")
+}
+
+def words(text String) Array[String] {
+  const parts = normalize(text).split(" ")
+  const out = ArrayBuilder.new()
+  for var i = 0; i < parts.length(); i = i + 1 {
+    if parts[i].length() > 0 {
+      out.push(parts[i])
+    }
+  }
+  return out.to_array()
+}
+
+def join(items Array[String], sep String) String {
+  var out = ""
+  for var i = 0; i < items.length(); i = i + 1 {
+    if i > 0 {
+      out = out + sep
+    }
+    out = out + items[i]
+  }
+  return out
+}
+
+def contains_int(vals Array[Int64], v Int64) Bool {
+  for var i = 0; i < vals.length(); i = i + 1 {
+    if vals[i] == v {
+      return true
+    }
+  }
+  return false
+}
+
+def sort_unique(vals Array[Int64]) Array[Int64] {
+  const sorted = vals.sort()
+  const out = ArrayBuilder.new()
+  for var i = 0; i < sorted.length(); i = i + 1 {
+    if i == 0 || sorted[i] != sorted[i - 1] {
+      out.push(sorted[i])
+    }
+  }
+  return out.to_array()
+}
+
+def range(lo Int64, hi Int64) Array[Int64] {
+  const out = ArrayBuilder.new()
+  var v = lo
+  while v <= hi {
+    out.push(v)
+    v = v + 1
+  }
+  return out.to_array()
+}
+
+def join_ints(vals Array[Int64], sep String) String {
+  var out = ""
+  for var i = 0; i < vals.length(); i = i + 1 {
+    if i > 0 {
+      out = out + sep
+    }
+    out = out + vals[i].to_string()
+  }
+  return out
+}

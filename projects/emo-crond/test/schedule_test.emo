@@ -1,0 +1,166 @@
+import "time"
+
+def expect_next(s schedule.Schedule, now time.Time, expected String) {
+  case s.next_after(now) {
+    (R.ok, t) then {
+      expect_equal(expected, t.format_iso())
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error: ${why}")
+    }
+  }
+}
+
+def test_daily_next_run_is_strictly_later() {
+  const s = schedule.daily(2, 30)
+  const before = time.of(year: 2026, month: 12, day: 24, hour: 2, minute: 29, second: 0, ms: 0)
+  expect_next(s, before, "2026-12-24T02:30:00.000Z")
+  const exact = time.of(year: 2026, month: 12, day: 24, hour: 2, minute: 30, second: 0, ms: 0)
+  expect_next(s, exact, "2026-12-25T02:30:00.000Z")
+}
+
+def test_weekday_filter() {
+  const s = schedule.weekly([1, 5], 8, 0)
+  const friday = time.of(year: 2026, month: 12, day: 25, hour: 8, minute: 0, second: 0, ms: 0)
+  expect_next(s, friday, "2026-12-28T08:00:00.000Z")
+}
+
+def test_every_five_minutes_aligns_to_clock() {
+  const s = schedule.every_n_minutes(5)
+  const now = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 1, second: 30, ms: 0)
+  expect_next(s, now, "2026-12-24T12:05:00.000Z")
+}
+
+def test_month_filter() {
+  const b = schedule.builder().with_months([3]).with_days([1]).with_hours([0]).with_minutes([0])
+  case b.build() {
+    (R.ok, s) then {
+      const now = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0)
+      expect_next(s, now, "2027-03-01T00:00:00.000Z")
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error: ${why}")
+    }
+  }
+}
+
+def test_leap_day_crosses_skipped_century() {
+  const b = schedule.builder().with_months([2]).with_days([29]).with_hours([0]).with_minutes([0])
+  case b.build() {
+    (R.ok, s) then {
+      const now = time.of(year: 2097, month: 1, day: 1, hour: 0, minute: 0, second: 0, ms: 0)
+      expect_next(s, now, "2104-02-29T00:00:00.000Z")
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error: ${why}")
+    }
+  }
+}
+
+def test_impossible_date_reports_error() {
+  const b = schedule.builder().with_months([2]).with_days([30]).with_hours([0]).with_minutes([0])
+  case b.build() {
+    (R.ok, s) then {
+      const now = time.of(year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0, ms: 0)
+      case s.next_after(now) {
+        (R.ok, t) then {
+          expect_fail("expected an error, got ${t.format_iso()}")
+        }
+        (R.error, why) then {
+          expect_true(why.index_of("no matching time") >= 0)
+        }
+      }
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error: ${why}")
+    }
+  }
+}
+
+def test_boot_schedule_has_no_calendar_time() {
+  const s = schedule.boot()
+  expect_true(s.is_boot())
+  const now = time.of(year: 2026, month: 12, day: 24, hour: 0, minute: 0, second: 0, ms: 0)
+  case s.next_after(now) {
+    (R.ok, _) then {
+      expect_fail("expected an error for a boot schedule")
+    }
+    (R.error, why) then {
+      expect_true(why.index_of("on boot") >= 0)
+    }
+  }
+}
+
+def test_next_runs_sequence() {
+  const s = schedule.daily(2, 30)
+  const now = time.of(year: 2026, month: 12, day: 24, hour: 3, minute: 0, second: 0, ms: 0)
+  case schedule.next_runs(s, now, 3) {
+    (R.ok, runs) then {
+      expect_equal(3, runs.length())
+      expect_equal("2026-12-25T02:30:00.000Z", runs[0].format_iso())
+      expect_equal("2026-12-26T02:30:00.000Z", runs[1].format_iso())
+      expect_equal("2026-12-27T02:30:00.000Z", runs[2].format_iso())
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error: ${why}")
+    }
+  }
+}
+
+def test_builder_structured_surface() {
+  const b = schedule.builder().with_weekdays([1, 3, 5]).with_hours([9]).with_minutes([0])
+  case b.build() {
+    (R.ok, s) then {
+      expect_equal("every Monday, Wednesday and Friday at 09:00", explain.describe(s))
+      const now = time.of(year: 2026, month: 12, day: 24, hour: 8, minute: 0, second: 0, ms: 0)
+      expect_next(s, now, "2026-12-25T09:00:00.000Z")
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error: ${why}")
+    }
+  }
+}
+
+def test_builder_rejects_days_and_weekdays() {
+  case schedule.builder().with_days([1]).with_weekdays([1]).build() {
+    (R.ok, _) then {
+      expect_fail("expected an error when both days and weekdays are set")
+    }
+    (R.error, why) then {
+      expect_true(why.index_of("not both") >= 0)
+    }
+  }
+}
+
+def test_builder_rejects_out_of_range() {
+  case schedule.builder().with_minutes([60]).build() {
+    (R.ok, _) then {
+      expect_fail("expected an error for minute 60")
+    }
+    (R.error, why) then {
+      expect_true(why.index_of("minutes") >= 0)
+    }
+  }
+  case schedule.builder().with_weekdays([7]).build() {
+    (R.ok, _) then {
+      expect_fail("expected an error for weekday 7")
+    }
+    (R.error, why) then {
+      expect_true(why.index_of("weekdays") >= 0)
+    }
+  }
+}
+
+def test_builder_default_is_every_minute() {
+  case schedule.builder().build() {
+    (R.ok, s) then {
+      expect_equal("every minute", explain.describe(s))
+      expect_equal(1440, s.times().length())
+      const now = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 30, ms: 0)
+      expect_next(s, now, "2026-12-24T12:01:00.000Z")
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error: ${why}")
+    }
+  }
+}
