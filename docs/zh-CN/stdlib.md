@@ -47,6 +47,7 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | [`xml`](#xml-包) | XML 解码与编码 | 全部五个 |
 | [`dom`](#dom-包) | HTML 解析(严格或宽容)与 CSS 选择器查询 | 全部五个 |
 | [`template`](#template-包) | 文本加洞，从 Map 上下文渲染，步步从严 | 全部五个 |
+| [`config`](#config-包) | 配置 profile：密闭、有预算的表达式求值，配宿主定义的 schema | 全部五个 |
 | [`base64`](#base64-包) | RFC 4648 base64 编解码 | 全部五个 |
 | [`hex`](#hex-包) | hex 编解码：字节到小写 hex 文本，再回来 | 全部五个与 `riscv64` |
 | [`crypto`](#crypto-包) | SHA-2/SHA-3、HMAC、HKDF/PBKDF2、ChaCha20-Poly1305、AES-GCM、Ed25519、X25519 | 全部五个与 `riscv64` |
@@ -496,6 +497,22 @@ set.render_json(name, ctx)          // (R, String) —— 从 json 树渲染
 动作：`{{ user.name }}` 数据洞，路径是裸点分(`users[0].name`、`m["a b"]`);过滤器管道(`{{ name | upper }}`——upper/lower/trim/length/join/default/escape_html，固定且 ASCII 安全);`{{ if }}`/`{{ else if }}`/`{{ else }}`/`{{ end }}`，"不是零值"的真值;`{{ for x in e }}` 遍历数组与对象，带 `{{ else }}`;`{{ template "name" e? }}` 引用(绑定不过引用边;深度上限点名链条);`{{- ` / ` -}}` 修剪标记与 `{{! ... }}` 注释。没有算术、没有比较——模板渲染，程序计算。
 
 目标：全部五个。参考：[`docs/zh-CN/stdlib/template.md`](stdlib/template.md) · 示例：`examples/template_demo`、`examples/template_edge`。
+
+## config 包
+
+纯 Emo 写的配置 profile：配置源是一个 Emo 形态的表达式——字面量、数组、映射、带命名参数的构造器调用、字符串插值、运算符和方法调用——在密闭、带步数预算的条件下求值成一棵 `Value` 树。宿主用普通 Emo 代码提供 schema：每个可调用名字一个 `Ctor` 类，再加上 `Env` 的常量和符号；`Args` 辅助函数把坏的配置数据变成带行号列号的 `(R.error, reason)`。它跑在共享运行时之上，因此每个托管目标携带同一份求值器、逐字节给出相同答案——这是普通程序在运行期使用的能力，与编译器内部用于 manifest 和宏的受限 runner 并列。
+
+```emo
+config.env()                                  // 空 Env
+env.with_ctor(name, ctor)                     // (R, Value) —— 绑定一个可调用的 schema 名字
+env.with_symbol(name)                         // 绑定一个裸标识符
+config.eval_source(source, env, budget)       // (R, Value) —— 解析并求值
+config.default_budget                         // 100000 步
+```
+
+值有 `Bool`、`Int64`、`Float64`、`String`、`Symbol`、`Array`、`Map` 和宿主值（实现 `config.Value` 的普通类）。profile 里没有循环、函数、import 和副作用；步数预算约束所有工作，每个错误都带源位置。完整语法、`Args` 表面与 schema 示例见 [`docs/zh-CN/stdlib/config.md`](stdlib/config.md)；架构说明见 [`docs/zh-CN/intro/configuration.md`](intro/configuration.md)。
+
+目标：全部五个。参考：[`docs/zh-CN/stdlib/config.md`](stdlib/config.md) · 示例：`examples/config_demo`。
 
 ## base64 包
 

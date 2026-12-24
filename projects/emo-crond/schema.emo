@@ -1,0 +1,293 @@
+import "config"
+
+// The jobs-file schema: ordinary Emo Ctor implementations handed to the
+// config package's hermetic evaluator. The constructor signatures are
+// the schema; the config package adds the line and column to any error.
+
+const no_env Array[(String, String)] = []
+
+const symbols = [
+  "skip", "allow", "kill_previous", "run_once",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "mon", "tue", "wed", "thu", "fri", "sat", "sun"
+]
+
+class CronCtor {
+  def call(args config.Args) (R, config.Value) {
+    case args.only_positional(1) {
+      (R.error, why) then { return (R.error, "cron: ${why}") }
+      (R.ok, _) then { }
+    }
+    case args.at_string(0) {
+      (R.error, why) then { return (R.error, "cron: ${why}") }
+      (R.ok, text) then {
+        case cron_expr.parse(text) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, s) then { return (R.ok, job.VSchedule.new(s)) }
+        }
+      }
+    }
+    return (R.error, "cron: unreachable")
+  }
+}
+
+def int_list(args config.Args, name String) (R, Array[Int64]) {
+  case args.array(name) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, items) then {
+      const out ArrayBuilder[Int64] = ArrayBuilder.new()
+      for var i = 0; i < items.length(); i = i + 1 {
+        const item = items[i]
+        if item.is(config.VInt) {
+          out.push(item.value())
+        } else {
+          return (R.error, "argument `${name}`: elements must be Int64, got ${config.kind_name(item.kind())}")
+        }
+      }
+      return (R.ok, out.to_array())
+    }
+  }
+  return (R.error, "unreachable")
+}
+
+def weekday_list(args config.Args, name String) (R, Array[Int64]) {
+  case args.array(name) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, items) then {
+      const out ArrayBuilder[Int64] = ArrayBuilder.new()
+      for var i = 0; i < items.length(); i = i + 1 {
+        const item = items[i]
+        if item.is(config.VSymbol) {
+          const wd = phrase.weekday_index(item.value())
+          if wd < 0 {
+            return (R.error, "argument `${name}`: unknown weekday `${item.value()}`")
+          }
+          out.push(wd)
+        } else {
+          return (R.error, "argument `${name}`: elements must be weekday symbols (monday..sunday)")
+        }
+      }
+      return (R.ok, out.to_array())
+    }
+  }
+  return (R.error, "unreachable")
+}
+
+class ScheduleCtor {
+  def call(args config.Args) (R, config.Value) {
+    case args.only_named(["hours", "minutes", "days", "months", "weekdays"]) {
+      (R.error, why) then { return (R.error, "schedule: ${why}") }
+      (R.ok, _) then { }
+    }
+    if args.length() == 0 {
+      return (R.error, "schedule: needs at least one of hours, minutes, days, months, weekdays")
+    }
+    var b = schedule.builder()
+    if args.has("hours") {
+      case int_list(args, "hours") {
+        (R.error, why) then { return (R.error, "schedule: ${why}") }
+        (R.ok, xs) then { b = b.with_hours(xs) }
+      }
+    }
+    if args.has("minutes") {
+      case int_list(args, "minutes") {
+        (R.error, why) then { return (R.error, "schedule: ${why}") }
+        (R.ok, xs) then { b = b.with_minutes(xs) }
+      }
+    }
+    if args.has("days") {
+      case int_list(args, "days") {
+        (R.error, why) then { return (R.error, "schedule: ${why}") }
+        (R.ok, xs) then { b = b.with_days(xs) }
+      }
+    }
+    if args.has("months") {
+      case int_list(args, "months") {
+        (R.error, why) then { return (R.error, "schedule: ${why}") }
+        (R.ok, xs) then { b = b.with_months(xs) }
+      }
+    }
+    if args.has("weekdays") {
+      case weekday_list(args, "weekdays") {
+        (R.error, why) then { return (R.error, "schedule: ${why}") }
+        (R.ok, xs) then { b = b.with_weekdays(xs) }
+      }
+    }
+    case b.build() {
+      (R.ok, s) then { return (R.ok, job.VSchedule.new(s)) }
+      (R.error, why) then { return (R.error, why) }
+    }
+    return (R.error, "schedule: unreachable")
+  }
+}
+
+def resolve_schedule(args config.Args) (R, schedule.Schedule) {
+  case args.value("schedule") {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, v) then {
+      if v.is(job.VSchedule) {
+        return (R.ok, v.schedule())
+      }
+      if v.is(config.VString) {
+        return phrase.parse(v.value())
+      }
+      return (R.error, "`schedule` must be a phrase String, cron(\"...\"), or schedule(...)")
+    }
+  }
+  return (R.error, "unreachable")
+}
+
+def resolve_timeout(args config.Args) (R, Int64) {
+  if !args.has("timeout") {
+    return (R.ok, 0 - 1)
+  }
+  case args.string("timeout") {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, text) then { return job.parse_duration_ms(text) }
+  }
+  return (R.error, "unreachable")
+}
+
+def resolve_overlap(args config.Args) (R, job.Overlap) {
+  if !args.has("overlap") {
+    return (R.ok, job.Overlap.skip)
+  }
+  case args.symbol("overlap") {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, sym) then {
+      if sym == "skip" { return (R.ok, job.Overlap.skip) }
+      if sym == "allow" { return (R.ok, job.Overlap.allow) }
+      if sym == "kill_previous" { return (R.ok, job.Overlap.kill_previous) }
+      return (R.error, "`overlap` must be skip, allow, or kill_previous, got `${sym}`")
+    }
+  }
+  return (R.error, "unreachable")
+}
+
+def resolve_on_missed(args config.Args) (R, job.OnMissed) {
+  if !args.has("on_missed") {
+    return (R.ok, job.OnMissed.skip)
+  }
+  case args.symbol("on_missed") {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, sym) then {
+      if sym == "skip" { return (R.ok, job.OnMissed.skip) }
+      if sym == "run_once" { return (R.ok, job.OnMissed.run_once) }
+      return (R.error, "`on_missed` must be skip or run_once, got `${sym}`")
+    }
+  }
+  return (R.error, "unreachable")
+}
+
+def resolve_env(args config.Args) (R, Array[(String, String)]) {
+  if !args.has("env") {
+    return (R.ok, no_env)
+  }
+  case args.value("env") {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, v) then {
+      if v.is(config.VMap) {
+        const entries = v.entries()
+        const out ArrayBuilder[(String, String)] = ArrayBuilder.new()
+        for var i = 0; i < entries.length(); i = i + 1 {
+          const ev = entries[i][1]
+          if ev.is(config.VString) {
+            out.push((entries[i][0], ev.value()))
+          } else {
+            return (R.error, "`env.${entries[i][0]}` must be a String, got ${config.kind_name(ev.kind())}")
+          }
+        }
+        return (R.ok, out.to_array())
+      }
+      return (R.error, "`env` must be a map of String to String")
+    }
+  }
+  return (R.error, "unreachable")
+}
+
+class JobCtor {
+  def call(args config.Args) (R, config.Value) {
+    case args.only_named(["name", "description", "schedule", "run", "timeout", "overlap", "on_missed", "cwd", "env"]) {
+      (R.error, why) then { return (R.error, "job: ${why}") }
+      (R.ok, _) then { }
+    }
+    :chain {
+      (R.ok, name) from args.string("name")
+      (R.ok, description) from args.string_or("description", "")
+      (R.ok, run) from args.string("run")
+      (R.ok, sched) from resolve_schedule(args)
+      (R.ok, timeout_ms) from resolve_timeout(args)
+      (R.ok, overlap) from resolve_overlap(args)
+      (R.ok, on_missed) from resolve_on_missed(args)
+      (R.ok, cwd) from args.string_or("cwd", "")
+      (R.ok, env_pairs) from resolve_env(args)
+    } then {
+      if name.length() == 0 {
+        return (R.error, "job: `name` must not be empty")
+      }
+      if run.length() == 0 {
+        return (R.error, "job: `run` must not be empty")
+      }
+      const j = job.Job.new(name, description, sched, run, timeout_ms, overlap, on_missed, cwd, env_pairs)
+      return (R.ok, job.VJob.new(j))
+    } else {
+      (R.error, why) then { return (R.error, "job: ${why}") }
+    }
+  }
+}
+
+class JobsCtor {
+  def call(args config.Args) (R, config.Value) {
+    case args.only_named(["timezone", "entries"]) {
+      (R.error, why) then { return (R.error, "jobs: ${why}") }
+      (R.ok, _) then { }
+    }
+    :chain {
+      (R.ok, tz) from args.string_or("timezone", "UTC")
+      (R.ok, items) from args.array("entries")
+    } then {
+      if tz.length() == 0 {
+        return (R.error, "jobs: `timezone` must not be empty")
+      }
+      const out ArrayBuilder[job.Job] = ArrayBuilder.new()
+      var names Array[String] = []
+      for var i = 0; i < items.length(); i = i + 1 {
+        const item = items[i]
+        if item.is(job.VJob) {
+          const j = item.job()
+          if util.contains_str(names, j.name()) {
+            return (R.error, "jobs: duplicate job name `${j.name()}`")
+          }
+          names = names.append(j.name())
+          out.push(j)
+        } else {
+          return (R.error, "jobs: `entries` must contain job(...) values, got ${config.kind_name(item.kind())}")
+        }
+      }
+      return (R.ok, job.VJobs.new(job.Jobs.new(tz, out.to_array())))
+    } else {
+      (R.error, why) then { return (R.error, "jobs: ${why}") }
+    }
+  }
+}
+
+def env() config.Env {
+  const e1 = config.env().with_ctor("jobs", JobsCtor.new())
+  const e2 = e1.with_ctor("job", JobCtor.new())
+  const e3 = e2.with_ctor("cron", CronCtor.new())
+  const e4 = e3.with_ctor("schedule", ScheduleCtor.new())
+  return e4.with_symbols(symbols)
+}
+
+def load_source(source String) (R, job.Jobs) {
+  case config.eval_source(source, env(), config.default_budget) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, v) then {
+      if v.is(job.VJobs) {
+        return (R.ok, v.jobs())
+      }
+      return (R.error, "config: the jobs file must evaluate to jobs(...), got ${config.kind_name(v.kind())}")
+    }
+  }
+  return (R.error, "config: unreachable")
+}

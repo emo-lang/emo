@@ -1,0 +1,2444 @@
+import "float"
+
+// The configuration profile: a config file is one Emo-shaped expression,
+// evaluated hermetically and under a step budget. The engine is pure
+// Emo over the shared runtimes, so every target carries the same
+// implementation and answers identically.
+//
+// The profile's surface is a strict subset of Emo:
+//   - literals: Int64, Float64, Bool, String (escapes and ${} interpolation),
+//     arrays, and string-keyed maps
+//   - identifiers resolved from the program's Env (constants and symbols)
+//   - constructor calls `name(positional, key: value)` whose names resolve
+//     to host Ctor implementations
+//   - pure operators and method calls on String, Array, and Map values
+//   - top-level `const name = value` bindings, then one result expression
+//
+// There are no loops, no functions, no imports, and no effects: a config
+// file is data. Evaluation yields a Value tree, or `(R.error, reason)`
+// with the line and column that failed. The step budget bounds all work
+// (every expression, element, call, and operator counts), so a hostile or
+// runaway config terminates with an error instead of hanging the host.
+
+const default_budget = 100000
+const max_nesting = 64
+
+const b_tab = 9
+const b_nl = 10
+const b_cr = 13
+const b_space = 32
+const b_bang = 33
+const b_dquote = 34
+const b_dollar = 36
+const b_percent = 37
+const b_amp = 38
+const b_squote = 39
+const b_lparen = 40
+const b_rparen = 41
+const b_star = 42
+const b_plus = 43
+const b_comma = 44
+const b_minus = 45
+const b_dot = 46
+const b_slash = 47
+const b_zero = 48
+const b_nine = 57
+const b_colon = 58
+const b_lt = 60
+const b_eq = 61
+const b_gt = 62
+const b_upper_e = 69
+const b_lbracket = 91
+const b_backslash = 92
+const b_rbracket = 93
+const b_underscore = 95
+const b_lower_a = 97
+const b_lower_e = 101
+const b_lower_n = 110
+const b_lower_r = 114
+const b_lower_t = 116
+const b_lower_z = 122
+const b_lbrace = 123
+const b_pipe = 124
+const b_rbrace = 125
+
+def is_digit_byte(b Int64) Bool {
+  return b >= b_zero && b <= b_nine
+}
+
+def is_ident_start(b Int64) Bool {
+  return (b >= b_lower_a && b <= b_lower_z) || b == b_underscore
+}
+
+def is_ident_cont(b Int64) Bool {
+  return is_ident_start(b) || is_digit_byte(b)
+}
+
+def contains_str(items Array[String], needle String) Bool {
+  for var i = 0; i < items.length(); i = i + 1 {
+    if items[i] == needle {
+      return true
+    }
+  }
+  return false
+}
+
+// ---- positions ----
+
+class Pos {
+  def init(offset Int64, line Int64, column Int64) {
+    self.offset_v = offset
+    self.line_v = line
+    self.column_v = column
+  }
+
+  def offset() Int64 {
+    return self.offset_v
+  }
+
+  def line() Int64 {
+    return self.line_v
+  }
+
+  def column() Int64 {
+    return self.column_v
+  }
+
+  def show() String {
+    return "line ${self.line_v}, column ${self.column_v}"
+  }
+}
+
+def at_pos(pos Pos, msg String) String {
+  return "config: ${pos.show()}: ${msg}"
+}
+
+// ---- values ----
+
+enum Kind { k_bool, k_int, k_float, k_string, k_symbol, k_array, k_map, k_host }
+
+interface Value {
+  def kind() Kind
+  def show() String
+}
+
+def kind_name(k Kind) String {
+  case k {
+    Kind.k_bool then { return "Bool" }
+    Kind.k_int then { return "Int64" }
+    Kind.k_float then { return "Float64" }
+    Kind.k_string then { return "String" }
+    Kind.k_symbol then { return "Symbol" }
+    Kind.k_array then { return "Array" }
+    Kind.k_map then { return "Map" }
+    Kind.k_host then { return "host value" }
+  }
+  return "value"
+}
+
+def quote_text(s String) String {
+  const escaped = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+  return "\"" + escaped + "\""
+}
+
+class VBool {
+  def init(b Bool) {
+    self.b = b
+  }
+
+  def kind() Kind {
+    return Kind.k_bool
+  }
+
+  def show() String {
+    if self.b {
+      return "true"
+    }
+    return "false"
+  }
+
+  def value() Bool {
+    return self.b
+  }
+}
+
+class VInt {
+  def init(n Int64) {
+    self.n = n
+  }
+
+  def kind() Kind {
+    return Kind.k_int
+  }
+
+  def show() String {
+    return self.n.to_string()
+  }
+
+  def value() Int64 {
+    return self.n
+  }
+}
+
+class VFloat {
+  def init(x Float64) {
+    self.x = x
+  }
+
+  def kind() Kind {
+    return Kind.k_float
+  }
+
+  def show() String {
+    return self.x.to_string()
+  }
+
+  def value() Float64 {
+    return self.x
+  }
+}
+
+class VString {
+  def init(s String) {
+    self.s = s
+  }
+
+  def kind() Kind {
+    return Kind.k_string
+  }
+
+  def show() String {
+    return quote_text(self.s)
+  }
+
+  def value() String {
+    return self.s
+  }
+}
+
+class VSymbol {
+  def init(s String) {
+    self.s = s
+  }
+
+  def kind() Kind {
+    return Kind.k_symbol
+  }
+
+  def show() String {
+    return self.s
+  }
+
+  def value() String {
+    return self.s
+  }
+}
+
+def join_values(items Array[Value], sep String) String {
+  var out = ""
+  for var i = 0; i < items.length(); i = i + 1 {
+    if i > 0 {
+      out = out + sep
+    }
+    out = out + items[i].show()
+  }
+  return out
+}
+
+class VArray {
+  def init(items Array[Value]) {
+    self.items_v = items
+  }
+
+  def kind() Kind {
+    return Kind.k_array
+  }
+
+  def show() String {
+    return "[" + join_values(self.items_v, ", ") + "]"
+  }
+
+  def items() Array[Value] {
+    return self.items_v
+  }
+}
+
+class VMap {
+  def init(entries Array[(String, Value)]) {
+    self.entries_v = entries
+  }
+
+  def kind() Kind {
+    return Kind.k_map
+  }
+
+  def show() String {
+    var out = "{"
+    for var i = 0; i < self.entries_v.length(); i = i + 1 {
+      if i > 0 {
+        out = out + ", "
+      }
+      out = out + quote_text(self.entries_v[i][0]) + ": " + self.entries_v[i][1].show()
+    }
+    return out + "}"
+  }
+
+  def entries() Array[(String, Value)] {
+    return self.entries_v
+  }
+}
+
+def bool(b Bool) Value {
+  return VBool.new(b)
+}
+
+def int(n Int64) Value {
+  return VInt.new(n)
+}
+
+def float64(x Float64) Value {
+  return VFloat.new(x)
+}
+
+def string(s String) Value {
+  return VString.new(s)
+}
+
+def symbol(s String) Value {
+  return VSymbol.new(s)
+}
+
+def array(items Array[Value]) Value {
+  return VArray.new(items)
+}
+
+def map(entries Array[(String, Value)]) Value {
+  return VMap.new(entries)
+}
+
+// ---- the parsed program ----
+
+enum ExprKind { x_int, x_float, x_bool, x_string, x_interp, x_array, x_map, x_ident, x_call, x_method, x_binary, x_unary }
+
+enum BinOp { b_add, b_sub, b_mul, b_div, b_mod, b_lt, b_le, b_gt, b_ge, b_eq, b_ne, b_and, b_or }
+
+enum UnOp { u_neg, u_not }
+
+interface Expr {
+  def kind() ExprKind
+  def at() Pos
+}
+
+class XInt {
+  def init(n Int64, at Pos) {
+    self.n = n
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_int }
+  def at() Pos { return self.p }
+  def value() Int64 { return self.n }
+}
+
+class XFloat {
+  def init(x Float64, at Pos) {
+    self.x = x
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_float }
+  def at() Pos { return self.p }
+  def value() Float64 { return self.x }
+}
+
+class XBool {
+  def init(b Bool, at Pos) {
+    self.b = b
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_bool }
+  def at() Pos { return self.p }
+  def value() Bool { return self.b }
+}
+
+class XString {
+  def init(text String, at Pos) {
+    self.text_v = text
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_string }
+  def at() Pos { return self.p }
+  def text() String { return self.text_v }
+}
+
+class XInterp {
+  def init(texts Array[String], exprs Array[Expr], at Pos) {
+    self.texts_v = texts
+    self.exprs_v = exprs
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_interp }
+  def at() Pos { return self.p }
+  def texts() Array[String] { return self.texts_v }
+  def exprs() Array[Expr] { return self.exprs_v }
+}
+
+class XArray {
+  def init(items Array[Expr], at Pos) {
+    self.items_v = items
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_array }
+  def at() Pos { return self.p }
+  def items() Array[Expr] { return self.items_v }
+}
+
+class XMap {
+  def init(keys Array[String], values Array[Expr], at Pos) {
+    self.keys_v = keys
+    self.values_v = values
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_map }
+  def at() Pos { return self.p }
+  def keys() Array[String] { return self.keys_v }
+  def values() Array[Expr] { return self.values_v }
+}
+
+class XIdent {
+  def init(name String, at Pos) {
+    self.name_v = name
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_ident }
+  def at() Pos { return self.p }
+  def name() String { return self.name_v }
+}
+
+class ArgExpr {
+  def init(name String, value Expr, at Pos) {
+    self.name_v = name
+    self.value_v = value
+    self.p = at
+  }
+
+  def name() String { return self.name_v }
+  def value() Expr { return self.value_v }
+  def at() Pos { return self.p }
+  def is_named?() Bool { return self.name_v.length() > 0 }
+}
+
+class XCall {
+  def init(name String, args Array[ArgExpr], at Pos) {
+    self.name_v = name
+    self.args_v = args
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_call }
+  def at() Pos { return self.p }
+  def name() String { return self.name_v }
+  def args() Array[ArgExpr] { return self.args_v }
+}
+
+class XMethod {
+  def init(recv Expr, name String, args Array[Expr], at Pos) {
+    self.recv_v = recv
+    self.name_v = name
+    self.args_v = args
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_method }
+  def at() Pos { return self.p }
+  def recv() Expr { return self.recv_v }
+  def name() String { return self.name_v }
+  def args() Array[Expr] { return self.args_v }
+}
+
+class XBinary {
+  def init(op BinOp, left Expr, right Expr, at Pos) {
+    self.op_v = op
+    self.left_v = left
+    self.right_v = right
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_binary }
+  def at() Pos { return self.p }
+  def op() BinOp { return self.op_v }
+  def left() Expr { return self.left_v }
+  def right() Expr { return self.right_v }
+}
+
+class XUnary {
+  def init(op UnOp, operand Expr, at Pos) {
+    self.op_v = op
+    self.operand_v = operand
+    self.p = at
+  }
+
+  def kind() ExprKind { return ExprKind.x_unary }
+  def at() Pos { return self.p }
+  def op() UnOp { return self.op_v }
+  def operand() Expr { return self.operand_v }
+}
+
+class Binding {
+  def init(name String, value Expr, at Pos) {
+    self.name_v = name
+    self.value_v = value
+    self.p = at
+  }
+
+  def name() String { return self.name_v }
+  def value() Expr { return self.value_v }
+  def at() Pos { return self.p }
+}
+
+class Program {
+  def init(bindings Array[Binding], result Expr) {
+    self.bindings_v = bindings
+    self.result_v = result
+  }
+
+  def bindings() Array[Binding] { return self.bindings_v }
+  def result() Expr { return self.result_v }
+}
+
+// ---- the parser ----
+
+class Parser {
+  def init(source String) {
+    self.src = source
+    self.raw = source.to_bytes()
+    self.n = source.length()
+    self.pos_v = Box.new(0)
+    self.line_v = Box.new(1)
+    self.col_v = Box.new(1)
+    self.tok_line_v = Box.new(1)
+  }
+
+  def at_end?() Bool {
+    return self.pos_v.read() >= self.n
+  }
+
+  def peek() Int64 {
+    if self.pos_v.read() >= self.n {
+      return -1
+    }
+    return self.raw.get(self.pos_v.read())
+  }
+
+  def peek_at(offset Int64) Int64 {
+    const i = self.pos_v.read() + offset
+    if i < 0 || i >= self.n {
+      return -1
+    }
+    return self.raw.get(i)
+  }
+
+  def here() Pos {
+    return Pos.new(self.pos_v.read(), self.line_v.read(), self.col_v.read())
+  }
+
+  def error(msg String) String {
+    return at_pos(self.here(), msg)
+  }
+
+  def advance() Void {
+    const b = self.peek()
+    if b < 0 {
+      return
+    }
+    const was_line = self.line_v.read()
+    self.pos_v.replace(self.pos_v.read() + 1)
+    if b == b_nl {
+      self.line_v.replace(was_line + 1)
+      self.col_v.replace(1)
+    } else {
+      self.col_v.replace(self.col_v.read() + 1)
+    }
+    if b != b_space && b != b_tab && b != b_cr && b != b_nl {
+      self.tok_line_v.replace(was_line)
+    }
+  }
+
+  def advance_n(count Int64) Void {
+    var i = 0
+    while i < count {
+      self.advance()
+      i = i + 1
+    }
+  }
+
+  def restore(p Int64, l Int64, c Int64) Void {
+    self.pos_v.replace(p)
+    self.line_v.replace(l)
+    self.col_v.replace(c)
+  }
+
+  def skip_ws() Void {
+    var again = true
+    while again {
+      again = false
+      while !self.at_end?() {
+        const b = self.peek()
+        if b == b_space || b == b_tab || b == b_cr || b == b_nl {
+          self.advance()
+        } else {
+          break
+        }
+      }
+      if !self.at_end?() && self.peek() == b_slash && self.peek_at(1) == b_slash {
+        while !self.at_end?() && self.peek() != b_nl {
+          self.advance()
+        }
+        again = true
+      }
+    }
+  }
+
+  def peek_keyword(word String) Bool {
+    const i = self.pos_v.read()
+    const wb = word.to_bytes()
+    const wl = wb.length()
+    if i + wl > self.n {
+      return false
+    }
+    for var k = 0; k < wl; k = k + 1 {
+      if self.raw.get(i + k) != wb.get(k) {
+        return false
+      }
+    }
+    if i + wl < self.n && is_ident_cont(self.raw.get(i + wl)) {
+      return false
+    }
+    return true
+  }
+
+  def parse_ident_text() String {
+    const start = self.pos_v.read()
+    while !self.at_end?() && is_ident_cont(self.peek()) {
+      self.advance()
+    }
+    return self.src.substring(start, self.pos_v.read() - start)
+  }
+
+  def parse_program() (R, Program) {
+    const bindings ArrayBuilder[Binding] = ArrayBuilder.new()
+    var names Array[String] = []
+    var result_expr Expr = XBool.new(false, self.here())
+    var have_result = false
+    var done = false
+    while !done {
+      self.skip_ws()
+      if self.at_end?() {
+        if have_result {
+          done = true
+        } else {
+          return (R.error, self.error("expected a value expression"))
+        }
+      } else {
+        if self.peek_keyword("const") {
+          if have_result {
+            return (R.error, self.error("unexpected input after the value expression"))
+          }
+          const b_at = self.here()
+          self.advance_n(5)
+          self.skip_ws()
+          if self.at_end?() || !is_ident_start(self.peek()) {
+            return (R.error, self.error("expected a name after `const`"))
+          }
+          const b_name = self.parse_ident_text()
+          if contains_str(names, b_name) {
+            return (R.error, at_pos(b_at, "duplicate const `${b_name}`"))
+          }
+          self.skip_ws()
+          if self.at_end?() || self.peek() != b_eq {
+            return (R.error, self.error("expected '=' after the const name"))
+          }
+          self.advance()
+          self.skip_ws()
+          case self.parse_expr(0) {
+            (R.error, why) then {
+              return (R.error, why)
+            }
+            (R.ok, b_value) then {
+              self.skip_ws()
+              if !self.at_end?() && self.line_v.read() == self.tok_line_v.read() {
+                return (R.error, self.error("expected a new line after the const binding"))
+              }
+              bindings.push(Binding.new(b_name, b_value, b_at))
+              names = names.append(b_name)
+            }
+          }
+        } else {
+          if have_result {
+            return (R.error, self.error("unexpected input after the value expression"))
+          }
+          case self.parse_expr(0) {
+            (R.error, why) then {
+              return (R.error, why)
+            }
+            (R.ok, final_value) then {
+              self.skip_ws()
+              if !self.at_end?() {
+                return (R.error, self.error("unexpected input after the value expression"))
+              }
+              result_expr = final_value
+              have_result = true
+              done = true
+            }
+          }
+        }
+      }
+    }
+    return (R.ok, Program.new(bindings.to_array(), result_expr))
+  }
+
+  def parse_expr(depth Int64) (R, Expr) {
+    if depth > max_nesting {
+      return (R.error, self.error("expression nesting is too deep"))
+    }
+    return self.parse_or(depth)
+  }
+
+  def parse_or(depth Int64) (R, Expr) {
+    case self.parse_and(depth) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, first) then {
+        var left = first
+        var done = false
+        while !done {
+          self.skip_ws()
+          if !self.at_end?() && self.peek() == b_pipe && self.peek_at(1) == b_pipe {
+            const at = self.here()
+            self.advance_n(2)
+            case self.parse_and(depth) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, right) then { left = XBinary.new(BinOp.b_or, left, right, at) }
+            }
+          } else {
+            done = true
+          }
+        }
+        return (R.ok, left)
+      }
+    }
+  }
+
+  def parse_and(depth Int64) (R, Expr) {
+    case self.parse_equality(depth) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, first) then {
+        var left = first
+        var done = false
+        while !done {
+          self.skip_ws()
+          if !self.at_end?() && self.peek() == b_amp && self.peek_at(1) == b_amp {
+            const at = self.here()
+            self.advance_n(2)
+            case self.parse_equality(depth) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, right) then { left = XBinary.new(BinOp.b_and, left, right, at) }
+            }
+          } else {
+            done = true
+          }
+        }
+        return (R.ok, left)
+      }
+    }
+  }
+
+  def parse_equality(depth Int64) (R, Expr) {
+    case self.parse_comparison(depth) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, first) then {
+        var left = first
+        var done = false
+        while !done {
+          self.skip_ws()
+          var matched = false
+          var op = BinOp.b_eq
+          var at = self.here()
+          if !self.at_end?() {
+            if self.peek() == b_eq && self.peek_at(1) == b_eq {
+              matched = true
+              op = BinOp.b_eq
+              at = self.here()
+              self.advance_n(2)
+            } else {
+              if self.peek() == b_bang && self.peek_at(1) == b_eq {
+                matched = true
+                op = BinOp.b_ne
+                at = self.here()
+                self.advance_n(2)
+              }
+            }
+          }
+          if matched {
+            case self.parse_comparison(depth) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, right) then { left = XBinary.new(op, left, right, at) }
+            }
+          } else {
+            done = true
+          }
+        }
+        return (R.ok, left)
+      }
+    }
+  }
+
+  def parse_comparison(depth Int64) (R, Expr) {
+    case self.parse_additive(depth) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, first) then {
+        var left = first
+        var done = false
+        while !done {
+          self.skip_ws()
+          var matched = false
+          var op = BinOp.b_lt
+          var at = self.here()
+          if !self.at_end?() {
+            const b = self.peek()
+            if b == b_lt {
+              matched = true
+              if self.peek_at(1) == b_eq {
+                op = BinOp.b_le
+                self.advance_n(2)
+              } else {
+                op = BinOp.b_lt
+                self.advance()
+              }
+            } else {
+              if b == b_gt {
+                matched = true
+                if self.peek_at(1) == b_eq {
+                  op = BinOp.b_ge
+                  self.advance_n(2)
+                } else {
+                  op = BinOp.b_gt
+                  self.advance()
+                }
+              }
+            }
+          }
+          if matched {
+            case self.parse_additive(depth) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, right) then { left = XBinary.new(op, left, right, at) }
+            }
+          } else {
+            done = true
+          }
+        }
+        return (R.ok, left)
+      }
+    }
+  }
+
+  def parse_additive(depth Int64) (R, Expr) {
+    case self.parse_multiplicative(depth) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, first) then {
+        var left = first
+        var done = false
+        while !done {
+          self.skip_ws()
+          var matched = false
+          var op = BinOp.b_add
+          var at = self.here()
+          if !self.at_end?() {
+            const b = self.peek()
+            if b == b_plus {
+              matched = true
+              op = BinOp.b_add
+              at = self.here()
+              self.advance()
+            } else {
+              if b == b_minus {
+                matched = true
+                op = BinOp.b_sub
+                at = self.here()
+                self.advance()
+              }
+            }
+          }
+          if matched {
+            case self.parse_multiplicative(depth) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, right) then { left = XBinary.new(op, left, right, at) }
+            }
+          } else {
+            done = true
+          }
+        }
+        return (R.ok, left)
+      }
+    }
+  }
+
+  def parse_multiplicative(depth Int64) (R, Expr) {
+    case self.parse_unary(depth) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, first) then {
+        var left = first
+        var done = false
+        while !done {
+          self.skip_ws()
+          var matched = false
+          var op = BinOp.b_mul
+          var at = self.here()
+          if !self.at_end?() {
+            const b = self.peek()
+            if b == b_star {
+              matched = true
+              op = BinOp.b_mul
+              at = self.here()
+              self.advance()
+            } else {
+              if b == b_slash {
+                matched = true
+                op = BinOp.b_div
+                at = self.here()
+                self.advance()
+              } else {
+                if b == b_percent {
+                  matched = true
+                  op = BinOp.b_mod
+                  at = self.here()
+                  self.advance()
+                }
+              }
+            }
+          }
+          if matched {
+            case self.parse_unary(depth) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, right) then { left = XBinary.new(op, left, right, at) }
+            }
+          } else {
+            done = true
+          }
+        }
+        return (R.ok, left)
+      }
+    }
+  }
+
+  def parse_unary(depth Int64) (R, Expr) {
+    if depth > max_nesting {
+      return (R.error, self.error("expression nesting is too deep"))
+    }
+    self.skip_ws()
+    if !self.at_end?() && self.peek() == b_minus {
+      const at = self.here()
+      self.advance()
+      case self.parse_unary(depth + 1) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, inner) then { return (R.ok, XUnary.new(UnOp.u_neg, inner, at)) }
+      }
+    }
+    if !self.at_end?() && self.peek() == b_bang && self.peek_at(1) != b_eq {
+      const at = self.here()
+      self.advance()
+      case self.parse_unary(depth + 1) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, inner) then { return (R.ok, XUnary.new(UnOp.u_not, inner, at)) }
+      }
+    }
+    return self.parse_postfix(depth)
+  }
+
+  def parse_postfix(depth Int64) (R, Expr) {
+    case self.parse_primary(depth) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, first) then {
+        var cur = first
+        var done = false
+        while !done {
+          self.skip_ws()
+          if !self.at_end?() && self.peek() == b_dot {
+            const dot_at = self.here()
+            self.advance()
+            self.skip_ws()
+            if self.at_end?() || !is_ident_start(self.peek()) {
+              return (R.error, self.error("expected a method name after '.'"))
+            }
+            const mname = self.parse_ident_text()
+            self.skip_ws()
+            if self.at_end?() || self.peek() != b_lparen {
+              return (R.error, self.error("expected '(' after the method name"))
+            }
+            case self.parse_method_args(depth) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, margs) then {
+                cur = XMethod.new(cur, mname, margs, dot_at)
+              }
+            }
+          } else {
+            done = true
+          }
+        }
+        return (R.ok, cur)
+      }
+    }
+  }
+
+  def parse_primary(depth Int64) (R, Expr) {
+    if depth > max_nesting {
+      return (R.error, self.error("expression nesting is too deep"))
+    }
+    self.skip_ws()
+    if self.at_end?() {
+      return (R.error, self.error("expected an expression"))
+    }
+    const at = self.here()
+    const b = self.peek()
+    if b == b_dquote {
+      return self.parse_string(depth)
+    }
+    if b == b_lbracket {
+      return self.parse_array(depth)
+    }
+    if b == b_lbrace {
+      return self.parse_map(depth)
+    }
+    if b == b_lparen {
+      self.advance()
+      case self.parse_expr(depth + 1) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, inner) then {
+          self.skip_ws()
+          if self.at_end?() || self.peek() != b_rparen {
+            return (R.error, self.error("expected ')'"))
+          }
+          self.advance()
+          return (R.ok, inner)
+        }
+      }
+    }
+    if is_digit_byte(b) {
+      return self.parse_number()
+    }
+    if is_ident_start(b) {
+      if self.peek_keyword("true") {
+        self.advance_n(4)
+        return (R.ok, XBool.new(true, at))
+      }
+      if self.peek_keyword("false") {
+        self.advance_n(5)
+        return (R.ok, XBool.new(false, at))
+      }
+      if self.peek_keyword("const") {
+        return (R.error, self.error("`const` is a top-level binding, not an expression"))
+      }
+      const name = self.parse_ident_text()
+      self.skip_ws()
+      if !self.at_end?() && self.peek() == b_lparen {
+        case self.parse_call_args(depth) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, args) then { return (R.ok, XCall.new(name, args, at)) }
+        }
+      }
+      return (R.ok, XIdent.new(name, at))
+    }
+    if b >= 32 && b <= 126 {
+      return (R.error, self.error("unexpected character '${self.src.substring(at.offset(), 1)}'"))
+    }
+    return (R.error, self.error("unexpected byte ${b}"))
+  }
+
+  def parse_number() (R, Expr) {
+    const at = self.here()
+    const start = self.pos_v.read()
+    while !self.at_end?() && is_digit_byte(self.peek()) {
+      self.advance()
+    }
+    const int_end = self.pos_v.read()
+    if self.raw.get(start) == b_zero && int_end - start > 1 {
+      return (R.error, at_pos(at, "leading zero in number"))
+    }
+    var is_float = false
+    var frac_len = 0
+    if !self.at_end?() && self.peek() == b_dot {
+      if !is_digit_byte(self.peek_at(1)) {
+        return (R.error, self.error("digit expected after the decimal point"))
+      }
+      is_float = true
+      self.advance()
+      const frac_start = self.pos_v.read()
+      while !self.at_end?() && is_digit_byte(self.peek()) {
+        self.advance()
+      }
+      frac_len = self.pos_v.read() - frac_start
+    }
+    var exp_val = 0
+    if !self.at_end?() && (self.peek() == b_lower_e || self.peek() == b_upper_e) {
+      is_float = true
+      self.advance()
+      var sign = 1
+      if !self.at_end?() && (self.peek() == b_plus || self.peek() == b_minus) {
+        if self.peek() == b_minus {
+          sign = 0 - 1
+        }
+        self.advance()
+      }
+      if self.at_end?() || !is_digit_byte(self.peek()) {
+        return (R.error, self.error("digit expected in the exponent"))
+      }
+      var acc = 0
+      while !self.at_end?() && is_digit_byte(self.peek()) {
+        const d = self.peek() - b_zero
+        if acc < 1000000 {
+          acc = acc * 10 + d
+        }
+        self.advance()
+      }
+      if acc > 100000 {
+        acc = 100000
+      }
+      exp_val = sign * acc
+    }
+    if is_float {
+      case float.parse_decimal(self.raw, start, int_end - start, frac_len, exp_val, false) {
+        (R.error, _) then { return (R.error, at_pos(at, "number out of range")) }
+        (R.ok, x) then { return (R.ok, XFloat.new(x, at)) }
+      }
+    }
+    const text = self.src.substring(start, int_end - start)
+    if text.length() > 19 {
+      return (R.error, at_pos(at, "integer literal out of range"))
+    }
+    if text.length() == 19 && text > "9223372036854775807" {
+      return (R.error, at_pos(at, "integer literal out of range"))
+    }
+    return (R.ok, XInt.new(text.to_int64(), at))
+  }
+
+  def parse_string(depth Int64) (R, Expr) {
+    const s_at = self.here()
+    self.advance()
+    const texts ArrayBuilder[String] = ArrayBuilder.new()
+    const exprs ArrayBuilder[Expr] = ArrayBuilder.new()
+    var cur = ""
+    var span = self.pos_v.read()
+    var closed = false
+    while !self.at_end?() && !closed {
+      const b = self.peek()
+      if b == b_dquote {
+        if self.pos_v.read() > span {
+          cur = cur + self.src.substring(span, self.pos_v.read() - span)
+        }
+        self.advance()
+        closed = true
+      } else {
+        if b == b_nl || b == b_cr {
+          return (R.error, at_pos(s_at, "unterminated string literal"))
+        } else {
+          if b == b_backslash {
+            if self.pos_v.read() > span {
+              cur = cur + self.src.substring(span, self.pos_v.read() - span)
+            }
+            self.advance()
+            if self.at_end?() {
+              return (R.error, at_pos(s_at, "unterminated string literal"))
+            }
+            const esc_at = self.here()
+            const e = self.peek()
+            self.advance()
+            if e == b_lower_n {
+              cur = cur + "\n"
+            } else {
+              if e == b_lower_r {
+                cur = cur + "\r"
+              } else {
+                if e == b_lower_t {
+                  cur = cur + "\t"
+                } else {
+                  if e == b_backslash {
+                    cur = cur + "\\"
+                  } else {
+                    if e == b_dquote {
+                      cur = cur + "\""
+                    } else {
+                      if e == b_squote {
+                        cur = cur + "'"
+                      } else {
+                        return (R.error, at_pos(esc_at, "unknown escape \\${self.src.substring(esc_at.offset(), 1)}"))
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            span = self.pos_v.read()
+          } else {
+            if b == b_dollar && self.peek_at(1) == b_lbrace {
+              if self.pos_v.read() > span {
+                cur = cur + self.src.substring(span, self.pos_v.read() - span)
+              }
+              self.advance_n(2)
+              texts.push(cur)
+              cur = ""
+              case self.parse_expr(depth + 1) {
+                (R.error, why) then { return (R.error, why) }
+                (R.ok, inner) then {
+                  self.skip_ws()
+                  if self.at_end?() || self.peek() != b_rbrace {
+                    return (R.error, self.error("expected '}' to close the interpolation"))
+                  }
+                  self.advance()
+                  exprs.push(inner)
+                }
+              }
+              span = self.pos_v.read()
+            } else {
+              self.advance()
+            }
+          }
+        }
+      }
+    }
+    if !closed {
+      return (R.error, at_pos(s_at, "unterminated string literal"))
+    }
+    if exprs.length() == 0 {
+      return (R.ok, XString.new(cur, s_at))
+    }
+    texts.push(cur)
+    return (R.ok, XInterp.new(texts.to_array(), exprs.to_array(), s_at))
+  }
+
+  def parse_array(depth Int64) (R, Expr) {
+    const a_at = self.here()
+    self.advance()
+    const items ArrayBuilder[Expr] = ArrayBuilder.new()
+    self.skip_ws()
+    if !self.at_end?() && self.peek() == b_rbracket {
+      self.advance()
+      return (R.ok, XArray.new(items.to_array(), a_at))
+    }
+    var done = false
+    while !done {
+      self.skip_ws()
+      case self.parse_expr(depth + 1) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, item) then { items.push(item) }
+      }
+      self.skip_ws()
+      if self.at_end?() {
+        return (R.error, at_pos(a_at, "unterminated array literal"))
+      }
+      if self.peek() == b_comma {
+        self.advance()
+        self.skip_ws()
+        if !self.at_end?() && self.peek() == b_rbracket {
+          return (R.error, self.error("trailing comma in array literal"))
+        }
+      } else {
+        if self.peek() == b_rbracket {
+          self.advance()
+          done = true
+        } else {
+          return (R.error, self.error("expected ',' or ']' in array literal"))
+        }
+      }
+    }
+    return (R.ok, XArray.new(items.to_array(), a_at))
+  }
+
+  def parse_map(depth Int64) (R, Expr) {
+    const m_at = self.here()
+    self.advance()
+    const keys ArrayBuilder[String] = ArrayBuilder.new()
+    const vals ArrayBuilder[Expr] = ArrayBuilder.new()
+    var seen_keys Array[String] = []
+    self.skip_ws()
+    if !self.at_end?() && self.peek() == b_rbrace {
+      self.advance()
+      return (R.ok, XMap.new(keys.to_array(), vals.to_array(), m_at))
+    }
+    var done = false
+    while !done {
+      self.skip_ws()
+      if self.at_end?() || self.peek() != b_dquote {
+        return (R.error, self.error("map keys must be string literals"))
+      }
+      const k_at = self.here()
+      case self.parse_string(depth + 1) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, key_expr) then {
+          if key_expr.is(XString) {
+            const k_text = key_expr.text()
+            if contains_str(seen_keys, k_text) {
+              return (R.error, at_pos(k_at, "duplicate map key ${quote_text(k_text)}"))
+            }
+            seen_keys = seen_keys.append(k_text)
+            keys.push(k_text)
+            self.skip_ws()
+            if self.at_end?() || self.peek() != b_colon {
+              return (R.error, self.error("expected ':' after the map key"))
+            }
+            self.advance()
+            self.skip_ws()
+            case self.parse_expr(depth + 1) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, mv) then { vals.push(mv) }
+            }
+          } else {
+            return (R.error, at_pos(k_at, "map keys must be plain string literals"))
+          }
+        }
+      }
+      self.skip_ws()
+      if self.at_end?() {
+        return (R.error, at_pos(m_at, "unterminated map literal"))
+      }
+      if self.peek() == b_comma {
+        self.advance()
+        self.skip_ws()
+        if !self.at_end?() && self.peek() == b_rbrace {
+          return (R.error, self.error("trailing comma in map literal"))
+        }
+      } else {
+        if self.peek() == b_rbrace {
+          self.advance()
+          done = true
+        } else {
+          return (R.error, self.error("expected ',' or '}' in map literal"))
+        }
+      }
+    }
+    return (R.ok, XMap.new(keys.to_array(), vals.to_array(), m_at))
+  }
+
+  def parse_call_args(depth Int64) (R, Array[ArgExpr]) {
+    self.advance()
+    const args ArrayBuilder[ArgExpr] = ArrayBuilder.new()
+    var seen_names Array[String] = []
+    self.skip_ws()
+    if !self.at_end?() && self.peek() == b_rparen {
+      self.advance()
+      return (R.ok, args.to_array())
+    }
+    var named_seen = false
+    var done = false
+    while !done {
+      self.skip_ws()
+      const arg_at = self.here()
+      var is_named = false
+      var arg_name = ""
+      if !self.at_end?() && is_ident_start(self.peek()) {
+        const saved_p = self.pos_v.read()
+        const saved_l = self.line_v.read()
+        const saved_c = self.col_v.read()
+        const maybe_name = self.parse_ident_text()
+        self.skip_ws()
+        if !self.at_end?() && self.peek() == b_colon {
+          is_named = true
+          arg_name = maybe_name
+          self.advance()
+        } else {
+          self.restore(saved_p, saved_l, saved_c)
+        }
+      }
+      if is_named {
+        if contains_str(seen_names, arg_name) {
+          return (R.error, at_pos(arg_at, "duplicate argument `${arg_name}`"))
+        }
+        seen_names = seen_names.append(arg_name)
+        named_seen = true
+        self.skip_ws()
+        case self.parse_expr(depth + 1) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, av) then { args.push(ArgExpr.new(arg_name, av, arg_at)) }
+        }
+      } else {
+        if named_seen {
+          return (R.error, at_pos(arg_at, "positional argument after a named argument"))
+        }
+        case self.parse_expr(depth + 1) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, av) then { args.push(ArgExpr.new("", av, arg_at)) }
+        }
+      }
+      self.skip_ws()
+      if self.at_end?() {
+        return (R.error, self.error("unterminated argument list"))
+      }
+      if self.peek() == b_comma {
+        self.advance()
+        self.skip_ws()
+        if !self.at_end?() && self.peek() == b_rparen {
+          return (R.error, self.error("trailing comma in argument list"))
+        }
+      } else {
+        if self.peek() == b_rparen {
+          self.advance()
+          done = true
+        } else {
+          return (R.error, self.error("expected ',' or ')' in the argument list"))
+        }
+      }
+    }
+    return (R.ok, args.to_array())
+  }
+
+  def parse_method_args(depth Int64) (R, Array[Expr]) {
+    self.advance()
+    const args ArrayBuilder[Expr] = ArrayBuilder.new()
+    self.skip_ws()
+    if !self.at_end?() && self.peek() == b_rparen {
+      self.advance()
+      return (R.ok, args.to_array())
+    }
+    var done = false
+    while !done {
+      self.skip_ws()
+      case self.parse_expr(depth + 1) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, av) then {
+          self.skip_ws()
+          if !self.at_end?() && self.peek() == b_colon {
+            return (R.error, self.error("method calls take positional arguments"))
+          }
+          args.push(av)
+        }
+      }
+      self.skip_ws()
+      if self.at_end?() {
+        return (R.error, self.error("unterminated argument list"))
+      }
+      if self.peek() == b_comma {
+        self.advance()
+        self.skip_ws()
+        if !self.at_end?() && self.peek() == b_rparen {
+          return (R.error, self.error("trailing comma in argument list"))
+        }
+      } else {
+        if self.peek() == b_rparen {
+          self.advance()
+          done = true
+        } else {
+          return (R.error, self.error("expected ',' or ')' in the argument list"))
+        }
+      }
+    }
+    return (R.ok, args.to_array())
+  }
+}
+
+// ---- the host schema: constructors, arguments, environment ----
+
+interface Ctor {
+  def call(args Args) (R, Value)
+}
+
+class Arg {
+  def init(name String, value Value, at Pos) {
+    self.name_v = name
+    self.value_v = value
+    self.p = at
+  }
+
+  def name() String { return self.name_v }
+  def value() Value { return self.value_v }
+  def at() Pos { return self.p }
+  def is_named?() Bool { return self.name_v.length() > 0 }
+}
+
+def type_expected(what String, expected String, v Value) String {
+  return "${what}: expected ${expected}, got ${kind_name(v.kind())}"
+}
+
+def check_string(v Value, what String) (R, String) {
+  if v.is(VString) {
+    return (R.ok, v.value())
+  }
+  return (R.error, type_expected(what, "String", v))
+}
+
+def check_int64(v Value, what String) (R, Int64) {
+  if v.is(VInt) {
+    return (R.ok, v.value())
+  }
+  return (R.error, type_expected(what, "Int64", v))
+}
+
+def check_float64(v Value, what String) (R, Float64) {
+  if v.is(VFloat) {
+    return (R.ok, v.value())
+  }
+  return (R.error, type_expected(what, "Float64", v))
+}
+
+def check_bool(v Value, what String) (R, Bool) {
+  if v.is(VBool) {
+    return (R.ok, v.value())
+  }
+  return (R.error, type_expected(what, "Bool", v))
+}
+
+def check_symbol(v Value, what String) (R, String) {
+  if v.is(VSymbol) {
+    return (R.ok, v.value())
+  }
+  return (R.error, type_expected(what, "Symbol", v))
+}
+
+def check_array(v Value, what String) (R, Array[Value]) {
+  if v.is(VArray) {
+    return (R.ok, v.items())
+  }
+  return (R.error, type_expected(what, "Array", v))
+}
+
+def check_map(v Value, what String) (R, Array[(String, Value)]) {
+  if v.is(VMap) {
+    return (R.ok, v.entries())
+  }
+  return (R.error, type_expected(what, "Map", v))
+}
+
+class Args {
+  def init(items Array[Arg]) {
+    self.items_v = items
+  }
+
+  def items() Array[Arg] {
+    return self.items_v
+  }
+
+  def length() Int64 {
+    return self.items_v.length()
+  }
+
+  def has(name String) Bool {
+    for var i = 0; i < self.items_v.length(); i = i + 1 {
+      if self.items_v[i].name() == name {
+        return true
+      }
+    }
+    return false
+  }
+
+  def find_named(name String) (R, Arg) {
+    for var i = 0; i < self.items_v.length(); i = i + 1 {
+      if self.items_v[i].name() == name {
+        return (R.ok, self.items_v[i])
+      }
+    }
+    return (R.error, "missing argument `${name}`")
+  }
+
+  def positional(index Int64) (R, Arg) {
+    var count = 0
+    for var i = 0; i < self.items_v.length(); i = i + 1 {
+      if self.items_v[i].is_named?() {
+      } else {
+        if count == index {
+          return (R.ok, self.items_v[i])
+        }
+        count = count + 1
+      }
+    }
+    return (R.error, "missing positional argument #${index + 1}")
+  }
+
+  def positional_count() Int64 {
+    var count = 0
+    for var i = 0; i < self.items_v.length(); i = i + 1 {
+      if !self.items_v[i].is_named?() {
+        count = count + 1
+      }
+    }
+    return count
+  }
+
+  def named_count() Int64 {
+    return self.items_v.length() - self.positional_count()
+  }
+
+  def value(name String) (R, Value) {
+    case self.find_named(name) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, arg) then { return (R.ok, arg.value()) }
+    }
+    return (R.error, "missing argument `${name}`")
+  }
+
+  def string(name String) (R, String) {
+    case self.find_named(name) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, arg) then { return check_string(arg.value(), "argument `${name}`") }
+    }
+    return (R.error, "missing argument `${name}`")
+  }
+
+  def string_or(name String, fallback String) (R, String) {
+    if self.has(name) {
+      return self.string(name)
+    }
+    return (R.ok, fallback)
+  }
+
+  def int64(name String) (R, Int64) {
+    case self.find_named(name) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, arg) then { return check_int64(arg.value(), "argument `${name}`") }
+    }
+    return (R.error, "missing argument `${name}`")
+  }
+
+  def int64_or(name String, fallback Int64) (R, Int64) {
+    if self.has(name) {
+      return self.int64(name)
+    }
+    return (R.ok, fallback)
+  }
+
+  def float64(name String) (R, Float64) {
+    case self.find_named(name) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, arg) then { return check_float64(arg.value(), "argument `${name}`") }
+    }
+    return (R.error, "missing argument `${name}`")
+  }
+
+  def bool(name String) (R, Bool) {
+    case self.find_named(name) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, arg) then { return check_bool(arg.value(), "argument `${name}`") }
+    }
+    return (R.error, "missing argument `${name}`")
+  }
+
+  def bool_or(name String, fallback Bool) (R, Bool) {
+    if self.has(name) {
+      return self.bool(name)
+    }
+    return (R.ok, fallback)
+  }
+
+  def symbol(name String) (R, String) {
+    case self.find_named(name) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, arg) then { return check_symbol(arg.value(), "argument `${name}`") }
+    }
+    return (R.error, "missing argument `${name}`")
+  }
+
+  def symbol_or(name String, fallback String) (R, String) {
+    if self.has(name) {
+      return self.symbol(name)
+    }
+    return (R.ok, fallback)
+  }
+
+  def array(name String) (R, Array[Value]) {
+    case self.find_named(name) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, arg) then { return check_array(arg.value(), "argument `${name}`") }
+    }
+    return (R.error, "missing argument `${name}`")
+  }
+
+  def at_value(index Int64) (R, Value) {
+    case self.positional(index) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, arg) then { return (R.ok, arg.value()) }
+    }
+    return (R.error, "missing positional argument #${index + 1}")
+  }
+
+  def at_string(index Int64) (R, String) {
+    case self.positional(index) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, arg) then { return check_string(arg.value(), "positional argument #${index + 1}") }
+    }
+    return (R.error, "missing positional argument #${index + 1}")
+  }
+
+  def at_int64(index Int64) (R, Int64) {
+    case self.positional(index) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, arg) then { return check_int64(arg.value(), "positional argument #${index + 1}") }
+    }
+    return (R.error, "missing positional argument #${index + 1}")
+  }
+
+  def at_symbol(index Int64) (R, String) {
+    case self.positional(index) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, arg) then { return check_symbol(arg.value(), "positional argument #${index + 1}") }
+    }
+    return (R.error, "missing positional argument #${index + 1}")
+  }
+
+  def only_named(allowed Array[String]) (R, Int64) {
+    for var i = 0; i < self.items_v.length(); i = i + 1 {
+      const item = self.items_v[i]
+      if !item.is_named?() {
+        return (R.error, "expected named arguments, got a positional argument")
+      }
+      if !contains_str(allowed, item.name()) {
+        return (R.error, "unknown argument `${item.name()}`")
+      }
+    }
+    return (R.ok, 0)
+  }
+
+  def only_positional(expected Int64) (R, Int64) {
+    for var i = 0; i < self.items_v.length(); i = i + 1 {
+      const item = self.items_v[i]
+      if item.is_named?() {
+        return (R.error, "expected positional arguments, got named `${item.name()}`")
+      }
+    }
+    const got = self.positional_count()
+    if got != expected {
+      return (R.error, "expected ${expected} positional argument(s), got ${got}")
+    }
+    return (R.ok, 0)
+  }
+}
+
+class Env {
+  def init(consts Array[(String, Value)], ctors Array[(String, Ctor)]) {
+    self.const_list = consts
+    self.ctor_list = ctors
+  }
+
+  def consts() Array[(String, Value)] {
+    return self.const_list
+  }
+
+  def ctors() Array[(String, Ctor)] {
+    return self.ctor_list
+  }
+
+  def with_const(name String, v Value) Env {
+    if env_has_const(self, name) || env_has_ctor(self, name) {
+      raise Exception.new(message: "config: duplicate environment name `${name}`")
+    }
+    return Env.new(self.const_list.append((name, v)), self.ctor_list)
+  }
+
+  def with_symbol(name String) Env {
+    return self.with_const(name, VSymbol.new(name))
+  }
+
+  def with_symbols(names Array[String]) Env {
+    var acc = self
+    for var i = 0; i < names.length(); i = i + 1 {
+      acc = acc.with_symbol(names[i])
+    }
+    return acc
+  }
+
+  def with_ctor(name String, c Ctor) Env {
+    if env_has_const(self, name) || env_has_ctor(self, name) {
+      raise Exception.new(message: "config: duplicate environment name `${name}`")
+    }
+    return Env.new(self.const_list, self.ctor_list.append((name, c)))
+  }
+}
+
+def env_has_const(env Env, name String) Bool {
+  const items = env.consts()
+  for var i = 0; i < items.length(); i = i + 1 {
+    if items[i][0] == name {
+      return true
+    }
+  }
+  return false
+}
+
+def env_has_ctor(env Env, name String) Bool {
+  const items = env.ctors()
+  for var i = 0; i < items.length(); i = i + 1 {
+    if items[i][0] == name {
+      return true
+    }
+  }
+  return false
+}
+
+def env() Env {
+  const empty_consts Array[(String, Value)] = []
+  const empty_ctors Array[(String, Ctor)] = []
+  return Env.new(empty_consts, empty_ctors)
+}
+
+// ---- the evaluator ----
+
+def lookup_in_pairs(pairs Array[(String, Value)], name String) (R, Value) {
+  for var i = 0; i < pairs.length(); i = i + 1 {
+    if pairs[i][0] == name {
+      return (R.ok, pairs[i][1])
+    }
+  }
+  return (R.error, "not found")
+}
+
+def interp_value(v Value, at Pos) (R, String) {
+  if v.is(VString) {
+    return (R.ok, v.value())
+  }
+  if v.is(VInt) {
+    return (R.ok, v.value().to_string())
+  }
+  if v.is(VFloat) {
+    return (R.ok, v.value().to_string())
+  }
+  if v.is(VBool) {
+    if v.value() {
+      return (R.ok, "true")
+    }
+    return (R.ok, "false")
+  }
+  if v.is(VSymbol) {
+    return (R.ok, v.value())
+  }
+  return (R.error, at_pos(at, "cannot interpolate a ${kind_name(v.kind())}"))
+}
+
+class Ev {
+  def init(environment Env, budget Int64) {
+    self.environment = environment
+    self.budget_v = budget
+    self.steps_v = Box.new(0)
+  }
+
+  def tick() Bool {
+    const next = self.steps_v.read() + 1
+    if next > self.budget_v {
+      return false
+    }
+    self.steps_v.replace(next)
+    return true
+  }
+
+  def budget_error() String {
+    return "config: step budget exceeded (${self.budget_v})"
+  }
+
+  def run(program Program) (R, Value) {
+    var scope Array[(String, Value)] = []
+    const bindings = program.bindings()
+    var i = 0
+    while i < bindings.length() {
+      const b = bindings[i]
+      if env_has_const(self.environment, b.name()) || env_has_ctor(self.environment, b.name()) {
+        return (R.error, at_pos(b.at(), "const `${b.name()}` collides with an environment name"))
+      }
+      case self.eval_expr(b.value(), scope, 0) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, v) then { scope = scope.append((b.name(), v)) }
+      }
+      i = i + 1
+    }
+    return self.eval_expr(program.result(), scope, 0)
+  }
+
+  def eval_expr(e Expr, scope Array[(String, Value)], depth Int64) (R, Value) {
+    if depth > max_nesting {
+      return (R.error, at_pos(e.at(), "expression nesting is too deep"))
+    }
+    if !self.tick() {
+      return (R.error, self.budget_error())
+    }
+    if e.is(XInt) {
+      return (R.ok, VInt.new(e.value()))
+    }
+    if e.is(XFloat) {
+      return (R.ok, VFloat.new(e.value()))
+    }
+    if e.is(XBool) {
+      return (R.ok, VBool.new(e.value()))
+    }
+    if e.is(XString) {
+      return (R.ok, VString.new(e.text()))
+    }
+    if e.is(XInterp) {
+      return self.eval_interp(e, scope, depth)
+    }
+    if e.is(XArray) {
+      const out ArrayBuilder[Value] = ArrayBuilder.new()
+      const items = e.items()
+      var i = 0
+      while i < items.length() {
+        case self.eval_expr(items[i], scope, depth + 1) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, iv) then { out.push(iv) }
+        }
+        i = i + 1
+      }
+      return (R.ok, VArray.new(out.to_array()))
+    }
+    if e.is(XMap) {
+      const out ArrayBuilder[(String, Value)] = ArrayBuilder.new()
+      const mkeys = e.keys()
+      const mvals = e.values()
+      var i = 0
+      while i < mkeys.length() {
+        case self.eval_expr(mvals[i], scope, depth + 1) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, mv) then { out.push((mkeys[i], mv)) }
+        }
+        i = i + 1
+      }
+      return (R.ok, VMap.new(out.to_array()))
+    }
+    if e.is(XIdent) {
+      const name = e.name()
+      case lookup_in_pairs(scope, name) {
+        (R.ok, sv) then { return (R.ok, sv) }
+        (R.error, _) then {
+          case lookup_in_pairs(self.environment.consts(), name) {
+            (R.ok, ev) then { return (R.ok, ev) }
+            (R.error, _) then { return (R.error, at_pos(e.at(), "unknown name `${name}`")) }
+          }
+        }
+      }
+    }
+    if e.is(XCall) {
+      return self.eval_call(e, scope, depth)
+    }
+    if e.is(XMethod) {
+      return self.eval_method(e, scope, depth)
+    }
+    if e.is(XBinary) {
+      return self.eval_binary(e, scope, depth)
+    }
+    if e.is(XUnary) {
+      return self.eval_unary(e, scope, depth)
+    }
+    return (R.error, at_pos(e.at(), "unsupported expression"))
+  }
+
+  def eval_interp(e Expr, scope Array[(String, Value)], depth Int64) (R, Value) {
+    if e.is(XInterp) {
+      const pieces = e.texts()
+      const parts = e.exprs()
+      var out = pieces[0]
+      var i = 0
+      while i < parts.length() {
+        case self.eval_expr(parts[i], scope, depth + 1) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, pv) then {
+            case interp_value(pv, parts[i].at()) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, text) then { out = out + text + pieces[i + 1] }
+            }
+          }
+        }
+        i = i + 1
+      }
+      return (R.ok, VString.new(out))
+    }
+    return (R.error, at_pos(e.at(), "unsupported interpolation"))
+  }
+
+  def eval_call(e Expr, scope Array[(String, Value)], depth Int64) (R, Value) {
+    if e.is(XCall) {
+      const name = e.name()
+      case lookup_ctor(self.environment, name) {
+        (R.error, _) then {
+          if env_has_const(self.environment, name) {
+            return (R.error, at_pos(e.at(), "`${name}` is a value, not a constructor"))
+          }
+          return (R.error, at_pos(e.at(), "unknown constructor `${name}`"))
+        }
+        (R.ok, ctor) then {
+          const args ArrayBuilder[Arg] = ArrayBuilder.new()
+          const given = e.args()
+          var i = 0
+          while i < given.length() {
+            case self.eval_expr(given[i].value(), scope, depth + 1) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, av) then { args.push(Arg.new(given[i].name(), av, given[i].at())) }
+            }
+            i = i + 1
+          }
+          const built_args = Args.new(args.to_array())
+          case ctor.call(built_args) {
+            (R.ok, result) then { return (R.ok, result) }
+            (R.error, why) then { return (R.error, at_pos(e.at(), why)) }
+          }
+        }
+      }
+    }
+    return (R.error, at_pos(e.at(), "unsupported call"))
+  }
+
+  def eval_method(e Expr, scope Array[(String, Value)], depth Int64) (R, Value) {
+    if e.is(XMethod) {
+      case self.eval_expr(e.recv(), scope, depth + 1) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, rv) then {
+          const args ArrayBuilder[Value] = ArrayBuilder.new()
+          const given = e.args()
+          var i = 0
+          while i < given.length() {
+            case self.eval_expr(given[i], scope, depth + 1) {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, av) then { args.push(av) }
+            }
+            i = i + 1
+          }
+          return self.call_method(rv, e.name(), args.to_array(), e.at())
+        }
+      }
+    }
+    return (R.error, at_pos(e.at(), "unsupported method call"))
+  }
+
+  def eval_binary(e Expr, scope Array[(String, Value)], depth Int64) (R, Value) {
+    if e.is(XBinary) {
+      const op = e.op()
+      if op == BinOp.b_and {
+        case self.eval_expr(e.left(), scope, depth + 1) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, lv) then {
+            case check_bool(lv, "operator &&") {
+              (R.error, why) then { return (R.error, at_pos(e.at(), why)) }
+              (R.ok, lb) then {
+                if !lb {
+                  return (R.ok, VBool.new(false))
+                }
+                case self.eval_expr(e.right(), scope, depth + 1) {
+                  (R.error, why) then { return (R.error, why) }
+                  (R.ok, rv) then {
+                    case check_bool(rv, "operator &&") {
+                      (R.error, why) then { return (R.error, at_pos(e.at(), why)) }
+                      (R.ok, rb) then { return (R.ok, VBool.new(rb)) }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      if op == BinOp.b_or {
+        case self.eval_expr(e.left(), scope, depth + 1) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, lv) then {
+            case check_bool(lv, "operator ||") {
+              (R.error, why) then { return (R.error, at_pos(e.at(), why)) }
+              (R.ok, lb) then {
+                if lb {
+                  return (R.ok, VBool.new(true))
+                }
+                case self.eval_expr(e.right(), scope, depth + 1) {
+                  (R.error, why) then { return (R.error, why) }
+                  (R.ok, rv) then {
+                    case check_bool(rv, "operator ||") {
+                      (R.error, why) then { return (R.error, at_pos(e.at(), why)) }
+                      (R.ok, rb) then { return (R.ok, VBool.new(rb)) }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      case self.eval_expr(e.left(), scope, depth + 1) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, lv) then {
+          case self.eval_expr(e.right(), scope, depth + 1) {
+            (R.error, why) then { return (R.error, why) }
+            (R.ok, rv) then { return self.apply_binary(op, lv, rv, e.at()) }
+          }
+        }
+      }
+    }
+    return (R.error, at_pos(e.at(), "unsupported operator"))
+  }
+
+  def eval_unary(e Expr, scope Array[(String, Value)], depth Int64) (R, Value) {
+    if e.is(XUnary) {
+      case self.eval_expr(e.operand(), scope, depth + 1) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, v) then {
+          if e.op() == UnOp.u_neg {
+            if v.is(VInt) {
+              return (R.ok, VInt.new(0 - v.value()))
+            }
+            if v.is(VFloat) {
+              return (R.ok, VFloat.new(0.0 - v.value()))
+            }
+            return (R.error, at_pos(e.at(), "operator - expects an Int64 or Float64, got ${kind_name(v.kind())}"))
+          }
+          if v.is(VBool) {
+            return (R.ok, VBool.new(!v.value()))
+          }
+          return (R.error, at_pos(e.at(), "operator ! expects a Bool, got ${kind_name(v.kind())}"))
+        }
+      }
+    }
+    return (R.error, at_pos(e.at(), "unsupported unary operator"))
+  }
+
+  def apply_binary(op BinOp, lv Value, rv Value, at Pos) (R, Value) {
+    if op == BinOp.b_eq {
+      return (R.ok, VBool.new(lv == rv))
+    }
+    if op == BinOp.b_ne {
+      return (R.ok, VBool.new(lv != rv))
+    }
+    if op == BinOp.b_add {
+      if lv.is(VInt) {
+        if rv.is(VInt) {
+          return (R.ok, VInt.new(lv.value() + rv.value()))
+        }
+      }
+      if lv.is(VFloat) {
+        if rv.is(VFloat) {
+          return (R.ok, VFloat.new(lv.value() + rv.value()))
+        }
+      }
+      if lv.is(VString) {
+        if rv.is(VString) {
+          return (R.ok, VString.new(lv.value() + rv.value()))
+        }
+      }
+      return (R.error, at_pos(at, "operator + expects two Int64, Float64, or String values of the same type, got ${kind_name(lv.kind())} and ${kind_name(rv.kind())}"))
+    }
+    if op == BinOp.b_sub || op == BinOp.b_mul || op == BinOp.b_div || op == BinOp.b_mod {
+      return self.apply_arith(op, lv, rv, at)
+    }
+    return self.apply_compare(op, lv, rv, at)
+  }
+
+  def apply_arith(op BinOp, lv Value, rv Value, at Pos) (R, Value) {
+    if lv.is(VInt) {
+      if rv.is(VInt) {
+        const a = lv.value()
+        const b = rv.value()
+        if op == BinOp.b_sub {
+          return (R.ok, VInt.new(a - b))
+        }
+        if op == BinOp.b_mul {
+          return (R.ok, VInt.new(a * b))
+        }
+        if b == 0 {
+          return (R.error, at_pos(at, "division by zero"))
+        }
+        if op == BinOp.b_div {
+          return (R.ok, VInt.new(a / b))
+        }
+        return (R.ok, VInt.new(a % b))
+      }
+    }
+    if lv.is(VFloat) {
+      if rv.is(VFloat) {
+        if op == BinOp.b_mod {
+          return (R.error, at_pos(at, "operator % expects two Int64 values, got Float64 and Float64"))
+        }
+        const x = lv.value()
+        const y = rv.value()
+        if op == BinOp.b_sub {
+          return (R.ok, VFloat.new(x - y))
+        }
+        if op == BinOp.b_mul {
+          return (R.ok, VFloat.new(x * y))
+        }
+        if y == 0.0 {
+          return (R.error, at_pos(at, "division by zero"))
+        }
+        return (R.ok, VFloat.new(x / y))
+      }
+    }
+    return (R.error, at_pos(at, "arithmetic expects two Int64 or two Float64 values, got ${kind_name(lv.kind())} and ${kind_name(rv.kind())}"))
+  }
+
+  def apply_compare(op BinOp, lv Value, rv Value, at Pos) (R, Value) {
+    if lv.is(VInt) {
+      if rv.is(VInt) {
+        const a = lv.value()
+        const b = rv.value()
+        return (R.ok, VBool.new(compare_order(op, a < b, a == b, a > b)))
+      }
+    }
+    if lv.is(VFloat) {
+      if rv.is(VFloat) {
+        const a = lv.value()
+        const b = rv.value()
+        return (R.ok, VBool.new(compare_order(op, a < b, a == b, a > b)))
+      }
+    }
+    if lv.is(VString) {
+      if rv.is(VString) {
+        const a = lv.value()
+        const b = rv.value()
+        return (R.ok, VBool.new(compare_order(op, a < b, a == b, a > b)))
+      }
+    }
+    return (R.error, at_pos(at, "comparison expects two Int64, two Float64, or two String values, got ${kind_name(lv.kind())} and ${kind_name(rv.kind())}"))
+  }
+
+  def call_method(recv Value, name String, args Array[Value], at Pos) (R, Value) {
+    if recv.is(VString) {
+      return self.method_string(recv.value(), name, args, at)
+    }
+    if recv.is(VArray) {
+      return self.method_array(recv.items(), name, args, at)
+    }
+    if recv.is(VMap) {
+      return self.method_map(recv.entries(), name, args, at)
+    }
+    return (R.error, at_pos(at, "no method `${name}` on a ${kind_name(recv.kind())}"))
+  }
+
+  def method_string(s String, name String, args Array[Value], at Pos) (R, Value) {
+    if name == "length" {
+      if args.length() != 0 {
+        return (R.error, at_pos(at, "String.length takes no arguments"))
+      }
+      return (R.ok, VInt.new(s.length()))
+    }
+    if name == "upper" {
+      if args.length() != 0 {
+        return (R.error, at_pos(at, "String.upper takes no arguments"))
+      }
+      return (R.ok, VString.new(s.upper()))
+    }
+    if name == "lower" {
+      if args.length() != 0 {
+        return (R.error, at_pos(at, "String.lower takes no arguments"))
+      }
+      return (R.ok, VString.new(s.lower()))
+    }
+    if name == "trim" {
+      if args.length() != 0 {
+        return (R.error, at_pos(at, "String.trim takes no arguments"))
+      }
+      return (R.ok, VString.new(s.trim()))
+    }
+    if name == "starts_with" {
+      if args.length() != 1 {
+        return (R.error, at_pos(at, "String.starts_with takes one String argument"))
+      }
+      case check_string(args[0], "String.starts_with prefix") {
+        (R.error, why) then { return (R.error, at_pos(at, why)) }
+        (R.ok, prefix) then { return (R.ok, VBool.new(s.starts_with(prefix))) }
+      }
+    }
+    if name == "index_of" {
+      if args.length() != 1 {
+        return (R.error, at_pos(at, "String.index_of takes one String argument"))
+      }
+      case check_string(args[0], "String.index_of needle") {
+        (R.error, why) then { return (R.error, at_pos(at, why)) }
+        (R.ok, needle) then { return (R.ok, VInt.new(s.index_of(needle))) }
+      }
+    }
+    if name == "split" {
+      if args.length() != 1 {
+        return (R.error, at_pos(at, "String.split takes one String argument"))
+      }
+      case check_string(args[0], "String.split separator") {
+        (R.error, why) then { return (R.error, at_pos(at, why)) }
+        (R.ok, sep) then {
+          if sep.length() == 0 {
+            return (R.error, at_pos(at, "String.split separator must not be empty"))
+          }
+          const parts = s.split(sep)
+          const out ArrayBuilder[Value] = ArrayBuilder.new()
+          for var i = 0; i < parts.length(); i = i + 1 {
+            out.push(VString.new(parts[i]))
+          }
+          return (R.ok, VArray.new(out.to_array()))
+        }
+      }
+    }
+    if name == "replace" {
+      if args.length() != 2 {
+        return (R.error, at_pos(at, "String.replace takes two String arguments"))
+      }
+      case check_string(args[0], "String.replace needle") {
+        (R.error, why) then { return (R.error, at_pos(at, why)) }
+        (R.ok, needle) then {
+          case check_string(args[1], "String.replace replacement") {
+            (R.error, why) then { return (R.error, at_pos(at, why)) }
+            (R.ok, repl) then {
+              if needle.length() == 0 {
+                return (R.error, at_pos(at, "String.replace needle must not be empty"))
+              }
+              return (R.ok, VString.new(s.replace(needle, repl)))
+            }
+          }
+        }
+      }
+    }
+    return (R.error, at_pos(at, "no method `${name}` on a String"))
+  }
+
+  def method_array(items Array[Value], name String, args Array[Value], at Pos) (R, Value) {
+    if name == "length" {
+      if args.length() != 0 {
+        return (R.error, at_pos(at, "Array.length takes no arguments"))
+      }
+      return (R.ok, VInt.new(items.length()))
+    }
+    if name == "append" {
+      if args.length() != 1 {
+        return (R.error, at_pos(at, "Array.append takes one argument"))
+      }
+      return (R.ok, VArray.new(items.append(args[0])))
+    }
+    if name == "join" {
+      if args.length() != 1 {
+        return (R.error, at_pos(at, "Array.join takes one String argument"))
+      }
+      case check_string(args[0], "Array.join separator") {
+        (R.error, why) then { return (R.error, at_pos(at, why)) }
+        (R.ok, sep) then {
+          var out = ""
+          for var i = 0; i < items.length(); i = i + 1 {
+            if i > 0 {
+              out = out + sep
+            }
+            case check_string(items[i], "Array.join element") {
+              (R.error, why) then { return (R.error, at_pos(at, why)) }
+              (R.ok, part) then { out = out + part }
+            }
+          }
+          return (R.ok, VString.new(out))
+        }
+      }
+    }
+    return (R.error, at_pos(at, "no method `${name}` on an Array"))
+  }
+
+  def method_map(entries Array[(String, Value)], name String, args Array[Value], at Pos) (R, Value) {
+    if name == "length" {
+      if args.length() != 0 {
+        return (R.error, at_pos(at, "Map.length takes no arguments"))
+      }
+      return (R.ok, VInt.new(entries.length()))
+    }
+    if name == "keys" {
+      if args.length() != 0 {
+        return (R.error, at_pos(at, "Map.keys takes no arguments"))
+      }
+      const out ArrayBuilder[Value] = ArrayBuilder.new()
+      for var i = 0; i < entries.length(); i = i + 1 {
+        out.push(VString.new(entries[i][0]))
+      }
+      return (R.ok, VArray.new(out.to_array()))
+    }
+    if name == "values" {
+      if args.length() != 0 {
+        return (R.error, at_pos(at, "Map.values takes no arguments"))
+      }
+      const out ArrayBuilder[Value] = ArrayBuilder.new()
+      for var i = 0; i < entries.length(); i = i + 1 {
+        out.push(entries[i][1])
+      }
+      return (R.ok, VArray.new(out.to_array()))
+    }
+    if name == "has" {
+      if args.length() != 1 {
+        return (R.error, at_pos(at, "Map.has takes one String argument"))
+      }
+      case check_string(args[0], "Map.has key") {
+        (R.error, why) then { return (R.error, at_pos(at, why)) }
+        (R.ok, key) then { return (R.ok, VBool.new(map_has(entries, key))) }
+      }
+    }
+    if name == "get" {
+      if args.length() != 1 {
+        return (R.error, at_pos(at, "Map.get takes one String argument"))
+      }
+      case check_string(args[0], "Map.get key") {
+        (R.error, why) then { return (R.error, at_pos(at, why)) }
+        (R.ok, key) then {
+          case map_get(entries, key) {
+            (R.ok, found) then { return (R.ok, found) }
+            (R.error, _) then { return (R.error, at_pos(at, "map has no key ${quote_text(key)}")) }
+          }
+        }
+      }
+    }
+    return (R.error, at_pos(at, "no method `${name}` on a Map"))
+  }
+}
+
+def lookup_ctor(environment Env, name String) (R, Ctor) {
+  const items = environment.ctors()
+  for var i = 0; i < items.length(); i = i + 1 {
+    if items[i][0] == name {
+      return (R.ok, items[i][1])
+    }
+  }
+  return (R.error, "not found")
+}
+
+def map_has(entries Array[(String, Value)], key String) Bool {
+  for var i = 0; i < entries.length(); i = i + 1 {
+    if entries[i][0] == key {
+      return true
+    }
+  }
+  return false
+}
+
+def map_get(entries Array[(String, Value)], key String) (R, Value) {
+  for var i = 0; i < entries.length(); i = i + 1 {
+    if entries[i][0] == key {
+      return (R.ok, entries[i][1])
+    }
+  }
+  return (R.error, "not found")
+}
+
+def compare_order(op BinOp, less Bool, equal Bool, greater Bool) Bool {
+  if op == BinOp.b_lt {
+    return less
+  }
+  if op == BinOp.b_le {
+    return less || equal
+  }
+  if op == BinOp.b_gt {
+    return greater
+  }
+  return greater || equal
+}
+
+// ---- the public entry points ----
+
+def parse(source String) (R, Program) {
+  const p = Parser.new(source)
+  return p.parse_program()
+}
+
+def eval(program Program, environment Env, budget Int64) (R, Value) {
+  if budget < 0 {
+    raise Exception.new(message: "config: the step budget must not be negative, got ${budget}")
+  }
+  const ev = Ev.new(environment, budget)
+  return ev.run(program)
+}
+
+def eval_source(source String, environment Env, budget Int64) (R, Value) {
+  case parse(source) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, program) then { return eval(program, environment, budget) }
+  }
+  return (R.error, "config: unreachable")
+}

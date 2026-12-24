@@ -24,7 +24,7 @@ command -v wasmtime >/dev/null || { echo "wasmtime-smoke: the wasmtime CLI is no
 GOLDENS="hello_world if_expr fib objects field_types length_method
 language_tour shop pipeline function_group showcase bit_ops fixed_width
 list array_builder map base64_demo csv_demo json_demo yaml_demo
-xml_demo toml_demo
+xml_demo toml_demo config_demo
 slog_demo sync_demo loops error_matching float_methods string_methods
 math_demo math_trig math_inverse_trig branch_var builtin_names
 to_string_render typed_calls typed_sigs typed_methods plot_demo png_demo
@@ -64,7 +64,7 @@ echo "wasmtime-smoke: $pass validated, $fail failed"
 WASI_GOLDENS="hello_world if_expr fib objects length_method
 language_tour shop pipeline function_group showcase bit_ops
 array_builder base64_demo csv_demo yaml_demo xml_demo dom_demo
-dom_edge template_demo template_edge slog_demo sync_demo loops
+dom_edge template_demo template_edge config_demo slog_demo sync_demo loops
 error_matching string_methods branch_var builtin_names
 to_string_render typed_sigs png_demo sql_demo sql_edge atomic_cell
 crypto_hash crypto_aead crypto_sign crypto_ecdh rand_demo uuid_demo

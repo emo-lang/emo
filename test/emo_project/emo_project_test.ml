@@ -5390,6 +5390,12 @@ let bootstrap_tests =
         bootstrap_example
           (Filename.concat (examples_dir ()) "template_edge")
           "template_edge" "main.emo");
+    tc "config_demo compiles to a binary with the interpreter's output"
+      (fun () ->
+        use_workspace_registry () |> ignore;
+        bootstrap_example
+          (Filename.concat (examples_dir ()) "config_demo")
+          "config_demo" "main.emo");
     tc "sql_demo compiles to a binary with the interpreter's output" (fun () ->
         use_workspace_registry () |> ignore;
         bootstrap_example
@@ -5687,6 +5693,7 @@ let ts_golden_tests =
       ("csv_demo", "main.emo");
       ("toml_demo", "main.emo");
       ("template_demo", "main.emo");
+      ("config_demo", "main.emo");
       ("template_edge", "main.emo");
       ("sql_demo", "main.emo");
       ("base64_demo", "main.emo");

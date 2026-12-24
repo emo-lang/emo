@@ -1,0 +1,112 @@
+def expect_duration(text String, expected Int64) {
+  case job.parse_duration_ms(text) {
+    (R.ok, ms) then { expect_equal(expected, ms) }
+    (R.error, why) then { expect_fail("unexpected error for \"${text}\": ${why}") }
+  }
+}
+
+def test_duration_parsing() {
+  expect_duration("30s", 30000)
+  expect_duration("5m", 300000)
+  expect_duration("2h", 7200000)
+  expect_duration(" 45s ", 45000)
+  case job.parse_duration_ms("5x") {
+    (R.ok, _) then { expect_fail("expected an error for an unknown unit") }
+    (R.error, why) then { expect_true(why.index_of("unknown unit") >= 0) }
+  }
+  case job.parse_duration_ms("0s") {
+    (R.ok, _) then { expect_fail("expected an error for zero duration") }
+    (R.error, why) then { expect_true(why.index_of("positive") >= 0) }
+  }
+  case job.parse_duration_ms("5") {
+    (R.ok, _) then { expect_fail("expected an error for a missing unit") }
+    (R.error, why) then { expect_true(why.index_of("duration") >= 0) }
+  }
+}
+
+def test_minimal_jobs_file() {
+  const src = "jobs(\n  timezone: \"Asia/Shanghai\",\n  entries: [\n    job(\n      name: \"backup\",\n      schedule: \"every weekday at 02:30\",\n      run: \"echo hi\"\n    )\n  ]\n)"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      expect_equal("Asia/Shanghai", cfg.timezone())
+      expect_equal(1, cfg.entries().length())
+      const entries = cfg.entries()
+      const j = entries[0]
+      expect_equal("backup", j.name())
+      expect_equal("echo hi", j.run())
+      expect_equal("", j.description())
+      expect_equal("every weekday at 02:30", explain.describe(j.schedule()))
+      expect_false(j.has_timeout?())
+      expect_true(j.overlap() == job.Overlap.skip)
+      expect_true(j.on_missed() == job.OnMissed.skip)
+      expect_equal("", j.cwd())
+      expect_equal(0, j.env().length())
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error: ${why}")
+    }
+  }
+}
+
+def test_options_and_schedule_forms() {
+  const src = "jobs(\n  entries: [\n    job(name: \"a\", description: \"desc\", schedule: cron(\"*/5 3 * * 1-5\"), run: \"run-a\", timeout: \"30m\", overlap: allow, on_missed: run_once, cwd: \"/tmp\", env: { \"FOO\": \"bar\" }),\n    job(name: \"b\", schedule: schedule(weekdays: [monday, friday], hours: [9, 17], minutes: [0, 30]), run: \"run-b\", overlap: kill_previous)\n  ]\n)"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      expect_equal("UTC", cfg.timezone())
+      const entries = cfg.entries()
+      expect_equal(2, entries.length())
+      const a = entries[0]
+      expect_equal("desc", a.description())
+      expect_equal("every weekday, every 5 minutes during the 03:00 hour", explain.describe(a.schedule()))
+      expect_true(a.has_timeout?())
+      expect_equal(1800000, a.timeout_ms())
+      expect_true(a.overlap() == job.Overlap.allow)
+      expect_true(a.on_missed() == job.OnMissed.run_once)
+      expect_equal("/tmp", a.cwd())
+      const env = a.env()
+      expect_equal(1, env.length())
+      expect_equal("FOO", env[0][0])
+      expect_equal("bar", env[0][1])
+      const b = entries[1]
+      expect_equal("every Monday and Friday, every 30 minutes during the 09:00 and 17:00 hours", explain.describe(b.schedule()))
+      expect_true(b.overlap() == job.Overlap.kill_previous)
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error: ${why}")
+    }
+  }
+}
+
+def test_schema_errors() {
+  case schema.load_source("jobs(entries: [job(name: \"x\", run: \"a\", schedule: \"every 5 minutes\", bogus: 1)])") {
+    (R.ok, _) then { expect_fail("expected an error for an unknown argument") }
+    (R.error, why) then { expect_true(why.index_of("unknown argument `bogus`") >= 0) }
+  }
+  case schema.load_source("jobs(entries: [job(name: \"x\", run: \"a\", schedule: \"every 5 minutes\"), job(name: \"x\", run: \"b\", schedule: \"every 5 minutes\")])") {
+    (R.ok, _) then { expect_fail("expected an error for a duplicate name") }
+    (R.error, why) then { expect_true(why.index_of("duplicate job name") >= 0) }
+  }
+  case schema.load_source("jobs(entries: [job(name: \"x\", run: \"a\", schedule: \"whenever\")])") {
+    (R.ok, _) then { expect_fail("expected an error for a bad phrase") }
+    (R.error, why) then { expect_true(why.index_of("phrase") >= 0) }
+  }
+  case schema.load_source("jobs(entries: [job(name: \"x\", run: \"a\", schedule: 42)])") {
+    (R.ok, _) then { expect_fail("expected an error for a bad schedule type") }
+    (R.error, why) then { expect_true(why.index_of("`schedule` must be") >= 0) }
+  }
+  case schema.load_source("jobs(entries: [job(name: \"x\", run: \"a\", schedule: \"every 5 minutes\", timeout: \"5x\")])") {
+    (R.ok, _) then { expect_fail("expected an error for a bad duration") }
+    (R.error, why) then { expect_true(why.index_of("duration") >= 0) }
+  }
+  case schema.load_source("jobs(\n  entries: [\n    job(name: \"x\", run: \"a\", schedule: \"every 5 minutes\", bogus: 1)\n  ]\n)") {
+    (R.ok, _) then { expect_fail("expected an error with a position") }
+    (R.error, why) then {
+      expect_true(why.index_of("config: line ") >= 0)
+      expect_true(why.index_of("line 3") >= 0)
+    }
+  }
+  case schema.load_source("job(name: \"x\", run: \"a\", schedule: \"every 5 minutes\")") {
+    (R.ok, _) then { expect_fail("expected an error for a non-jobs result") }
+    (R.error, why) then { expect_true(why.index_of("must evaluate to jobs") >= 0) }
+  }
+}

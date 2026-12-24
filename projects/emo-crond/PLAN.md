@@ -1,7 +1,8 @@
 # emo-crond — the plan
 
-**Status:** M1 complete — schedule core, phrase/cron parsers, explain CLI;
-`emo check` clean, native build clean, `emo test` 30/30 passing.
+**Status:** M1 complete; M2 in progress — job model, schema, and `check`
+landed; crontab import remains. `emo check` clean, native build clean; tests
+34/34 passing (`emo test`).
 
 **Source of truth for the design:** this file
 
@@ -87,16 +88,16 @@ jobs(
 )
 ```
 
-The surface is modeled on Emo call syntax, but it is read as data by a small
-declarative-subset reader in `config.emo`: `jobs(...)`, `job(...)`, named
-fields, string/int/bool literals, arrays, `cron("...")`, bare symbols
-(`skip`, `run_once`, `monday`, …), and `//` comments. The toolchain's
-restricted-profile evaluator is not exposed to ordinary programs yet
-(`src/emo_pkg` keeps it for manifests), so emo-crond parses the subset
-itself in pure Emo. The reader is strict, hermetic, and terminating by
-construction — there is no code execution in a jobs file. If a public
-restricted-profile door arrives, the loader can be swapped behind the same
-file format.
+The jobs file is evaluated by the standard library's `config` package — the
+portable restricted profile (pure Emo, every hosted target): hermetic,
+step-budgeted, side-effect free, with line/column diagnostics. The schema is
+ordinary Emo code in `schema.emo`: one `config.Ctor` class each for `jobs`,
+`job`, `cron`, and `schedule`, bound into a `config.Env` with the symbols the
+profile allows (`skip`, `run_once`, weekdays). `cli.emo` reads the file with
+`file.read` and hands the text to `config.eval_source`; the profile itself
+opens no file and reads no environment. The compiler's internal restricted
+runner (`src/emo_pkg`) stays the toolchain's own for manifests and macros —
+the `config` package brings the same profile contract to running programs.
 
 ### 3.2 Schedule: three layers
 
@@ -251,8 +252,8 @@ handlers), but they do not block this project.
 | `phrase.emo` | natural-phrase parser |
 | `cron_expr.emo` | five-field cron parser and `@` aliases |
 | `explain.emo` | canonical human-readable rendering of a `Schedule` |
-| `config.emo` | (M2) jobs file reader for the declarative subset |
-| `job.emo` | (M2) `Job`, options validation, duplicate-name checks |
+| `job.emo` | typed `Job` / `Jobs` model, host `Value` wrappers, duration parsing |
+| `schema.emo` | the jobs-file schema: `config.Ctor` classes for `jobs`, `job`, `cron`, `schedule`, the `Env`, and `load_source` |
 | `daemon.emo` | (M3) scheduler loop, reload, job state |
 | `exec.emo` | (M3) fork/exec, process groups, timeout, capture |
 | `store.emo` | (M3) pidfile, state persistence |
@@ -284,16 +285,20 @@ handlers), but they do not block this project.
 
 ### M2 — jobs file and `check`
 
-- [ ] **T2.1** — `job.emo`: `Job` value and option validation (unique names,
-  duration parsing, enum options).
-- [ ] **T2.2** — `config.emo`: reader for the declarative jobs-file subset
-  (`jobs(...)`, `job(...)`, literals, arrays, `cron("...")`, comments), with
-  line/column errors.
-- [ ] **T2.3** — `emocrond check <file>` and `emocrond explain <file>`: load,
-  validate, print each job's schedule sentence and next runs.
+- [x] **T2.1** — `job.emo`: `Job` / `Jobs` model, options (`timeout`
+  duration parsing, `overlap` / `on_missed` enums, `cwd`, `env`), host
+  `Value` wrappers for the config profile.
+- [x] **T2.2** — `schema.emo`: `config.Ctor` classes for `jobs`, `job`,
+  `cron`, and `schedule` over the stdlib `config` package's profile; the
+  `Env` symbols (`skip`, `allow`, `kill_previous`, `run_once`, weekdays);
+  unique job names; line/column errors from the evaluator.
+- [x] **T2.3** — `emocrond check <file>`: read with `file.read`, evaluate
+  against the schema, print each job's schedule sentence and next runs.
 - [ ] **T2.4** — `emocrond import <crontab>`: translate a crontab into a jobs
   file, keeping the original expression as a comment.
-- [ ] **T2.5** — Tests for the reader, validation, and importer.
+- [x] **T2.5** — Tests for the schema, option validation, and errors
+  (`test/schema_test.emo`): `emo test` 34/34 passing. Importer tests ride
+  with T2.4.
 
 ### M3 — daemon core
 

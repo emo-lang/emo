@@ -1,0 +1,7 @@
+service web-api on port 8080 with 4 replicas
+  label tier = edge
+  label version = v14
+error: config: line 1, column 1: argument `port`: expected Int64, got String
+error: config: line 1, column 1: unknown argument `bogus`
+error: config: line 1, column 1: unknown name `missing_thing`
+error: config: step budget exceeded (3)

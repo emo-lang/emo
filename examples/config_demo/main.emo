@@ -1,0 +1,107 @@
+import "config"
+
+// The config package end to end: a service schema written as ordinary
+// Emo constructors, one config source using a const binding, string
+// interpolation, operators, arrays, maps, and method calls, and then
+// the refusals — a wrong argument type, an unknown argument, an
+// unknown name, and the step budget.
+
+class Service {
+  def init(name String, port Int64, replicas Int64, labels Array[(String, String)]) {
+    self.name_v = name
+    self.port_v = port
+    self.replicas_v = replicas
+    self.labels_v = labels
+  }
+
+  def name() String { return self.name_v }
+  def port() Int64 { return self.port_v }
+  def replicas() Int64 { return self.replicas_v }
+  def labels() Array[(String, String)] { return self.labels_v }
+}
+
+class VService {
+  def init(s Service) { self.s = s }
+  def kind() config.Kind { return config.Kind.k_host }
+  def show() String { return "service(${self.s.name()})" }
+  def service() Service { return self.s }
+}
+
+class ServiceCtor {
+  def call(args config.Args) (R, config.Value) {
+    case args.only_named(["name", "port", "replicas", "labels"]) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, _) then { }
+    }
+    :chain {
+      (R.ok, name) from args.string("name")
+      (R.ok, port) from args.int64("port")
+      (R.ok, replicas) from args.int64_or("replicas", 1)
+      (R.ok, labels) from resolve_labels(args)
+    } then {
+      return (R.ok, VService.new(Service.new(name, port, replicas, labels)))
+    } else {
+      (R.error, why) then { return (R.error, why) }
+    }
+  }
+}
+
+def resolve_labels(args config.Args) (R, Array[(String, String)]) {
+  if !args.has("labels") {
+    const none Array[(String, String)] = []
+    return (R.ok, none)
+  }
+  case args.value("labels") {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, v) then {
+      if v.is(config.VMap) {
+        const entries = v.entries()
+        const out ArrayBuilder[(String, String)] = ArrayBuilder.new()
+        for var i = 0; i < entries.length(); i = i + 1 {
+          const lv = entries[i][1]
+          if lv.is(config.VString) {
+            out.push((entries[i][0], lv.value()))
+          } else {
+            return (R.error, "label `${entries[i][0]}`: expected String, got ${config.kind_name(lv.kind())}")
+          }
+        }
+        return (R.ok, out.to_array())
+      }
+      return (R.error, "`labels` must be a map of String to String")
+    }
+  }
+  return (R.error, "unreachable")
+}
+
+def show_result(r (R, config.Value)) String {
+  case r {
+    (R.ok, v) then { return "ok: " + v.show() }
+    (R.error, why) then { return "error: " + why }
+  }
+  return ""
+}
+
+const env = config.env().with_ctor("service", ServiceCtor.new())
+const ib = "$" + "{"
+const source = "const base = \"web\"\nservice(\n  name: \"" + ib + "base}-api\",\n  port: 8000 + 80,\n  replicas: [2, 4].length() * 2,\n  labels: { \"tier\": \"edge\", \"version\": \"v" + ib + "2 * 7}\" }\n)"
+
+case config.eval_source(source, env, config.default_budget) {
+  (R.ok, v) then {
+    if v.is(VService) {
+      const s = v.service()
+      println("service ${s.name()} on port ${s.port()} with ${s.replicas()} replicas")
+      const labels = s.labels()
+      for var i = 0; i < labels.length(); i = i + 1 {
+        println("  label ${labels[i][0]} = ${labels[i][1]}")
+      }
+    } else {
+      println("unexpected value: ${v.show()}")
+    }
+  }
+  (R.error, why) then { println("error: ${why}") }
+}
+
+println(show_result(config.eval_source("service(name: \"api\", port: \"80\")", env, config.default_budget)))
+println(show_result(config.eval_source("service(name: \"api\", port: 80, bogus: true)", env, config.default_budget)))
+println(show_result(config.eval_source("missing_thing", env, config.default_budget)))
+println(show_result(config.eval_source("[1, 2, 3, 4]", env, 3)))

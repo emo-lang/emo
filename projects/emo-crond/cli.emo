@@ -1,3 +1,4 @@
+import "file"
 import "os"
 import "time"
 
@@ -9,6 +10,7 @@ def usage() Void {
   println("")
   println("usage:")
   println("  emocrond explain <schedule>   explain a schedule and show its next runs")
+  println("  emocrond check <jobs-file>    validate a jobs file and show each job's next runs")
   println("  emocrond version              print the version")
   println("  emocrond help                 show this message")
   println("")
@@ -49,6 +51,47 @@ def explain_command(text String) Int64 {
   return 0
 }
 
+def check_command(path String) Int64 {
+  case file.read(path) {
+    (R.error, why) then {
+      os.write(2, why + "\n")
+      return 2
+    }
+    (R.ok, source) then {
+      case schema.load_source(source) {
+        (R.error, why) then {
+          os.write(2, why + "\n")
+          return 2
+        }
+        (R.ok, cfg) then {
+          const entries = cfg.entries()
+          println("jobs: ${entries.length()} entries, timezone ${cfg.timezone()}")
+          const now = time.now()
+          for var i = 0; i < entries.length(); i = i + 1 {
+            const j = entries[i]
+            println("${j.name()}: ${explain.describe(j.schedule())}")
+            if j.description().length() > 0 {
+              println("  description: ${j.description()}")
+            }
+            case schedule.next_runs(j.schedule(), now, next_run_count) {
+              (R.ok, runs) then {
+                for var k = 0; k < runs.length(); k = k + 1 {
+                  println("  next: ${runs[k].format_iso()}")
+                }
+              }
+              (R.error, why) then {
+                println("  no next run: ${why}")
+              }
+            }
+          }
+          return 0
+        }
+      }
+    }
+  }
+  return 0
+}
+
 def main_entry() Int64 {
   const argv = os.argv()
   if argv.length() < 2 {
@@ -74,6 +117,13 @@ def main_entry() Int64 {
       parts.push(argv[i])
     }
     return explain_command(util.join(parts.to_array(), " "))
+  }
+  if cmd == "check" {
+    if argv.length() < 3 {
+      os.write(2, "emocrond: check needs a jobs file\n")
+      return 2
+    }
+    return check_command(argv[2])
   }
   os.write(2, "emocrond: unknown command \"${cmd}\"\n")
   return 2

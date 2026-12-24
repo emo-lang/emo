@@ -1,0 +1,111 @@
+import "config"
+
+// The typed job model: what a jobs file means after the config profile
+// has evaluated it against the schema in schema.emo.
+
+enum Overlap { skip, allow, kill_previous }
+
+enum OnMissed { skip, run_once }
+
+class Job {
+  def init(name String, description String, sched schedule.Schedule, run String, timeout_ms Int64, overlap Overlap, on_missed OnMissed, cwd String, env Array[(String, String)]) {
+    self.name_v = name
+    self.description_v = description
+    self.schedule_v = sched
+    self.run_v = run
+    self.timeout_ms_v = timeout_ms
+    self.overlap_v = overlap
+    self.on_missed_v = on_missed
+    self.cwd_v = cwd
+    self.env_v = env
+  }
+
+  def name() String { return self.name_v }
+  def description() String { return self.description_v }
+  def schedule() schedule.Schedule { return self.schedule_v }
+  def run() String { return self.run_v }
+  def timeout_ms() Int64 { return self.timeout_ms_v }
+  def has_timeout?() Bool { return self.timeout_ms_v >= 0 }
+  def overlap() Overlap { return self.overlap_v }
+  def on_missed() OnMissed { return self.on_missed_v }
+  def cwd() String { return self.cwd_v }
+  def env() Array[(String, String)] { return self.env_v }
+}
+
+class Jobs {
+  def init(timezone String, entries Array[Job]) {
+    self.timezone_v = timezone
+    self.entries_v = entries
+  }
+
+  def timezone() String { return self.timezone_v }
+  def entries() Array[Job] { return self.entries_v }
+}
+
+class VSchedule {
+  def init(s schedule.Schedule) {
+    self.s = s
+  }
+
+  def kind() config.Kind { return config.Kind.k_host }
+
+  def show() String { return explain.describe(self.s) }
+
+  def schedule() schedule.Schedule { return self.s }
+}
+
+class VJob {
+  def init(j Job) {
+    self.j = j
+  }
+
+  def kind() config.Kind { return config.Kind.k_host }
+
+  def show() String { return "job(${self.j.name()})" }
+
+  def job() Job { return self.j }
+}
+
+class VJobs {
+  def init(j Jobs) {
+    self.j = j
+  }
+
+  def kind() config.Kind { return config.Kind.k_host }
+
+  def show() String { return "jobs(${self.j.entries().length()} entries, timezone ${self.j.timezone()})" }
+
+  def jobs() Jobs { return self.j }
+}
+
+def parse_duration_ms(text String) (R, Int64) {
+  const t = text.trim()
+  if t.length() < 2 {
+    return (R.error, "duration: expected a positive number and a unit (s, m, h), got \"${t}\"")
+  }
+  const unit = t.substring(t.length() - 1, 1)
+  const number = t.substring(0, t.length() - 1)
+  if !util.is_digits(number) {
+    return (R.error, "duration: expected a positive number and a unit (s, m, h), got \"${t}\"")
+  }
+  if number.length() > 13 {
+    return (R.error, "duration: too large: \"${t}\"")
+  }
+  const n = number.to_int64()
+  if n <= 0 {
+    return (R.error, "duration: must be positive, got \"${t}\"")
+  }
+  if n > 1000000000000 {
+    return (R.error, "duration: too large: \"${t}\"")
+  }
+  if unit == "s" {
+    return (R.ok, n * 1000)
+  }
+  if unit == "m" {
+    return (R.ok, n * 60000)
+  }
+  if unit == "h" {
+    return (R.ok, n * 3600000)
+  }
+  return (R.error, "duration: unknown unit \"${unit}\" (use s, m, or h)")
+}

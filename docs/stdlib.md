@@ -83,6 +83,7 @@ The packages:
 | [`xml`](#the-xml-package) | XML decode and encode | all five |
 | [`dom`](#the-dom-package) | HTML parse (strict or relaxed) and CSS-selector query | all five |
 | [`template`](#the-template-package) | text with holes rendered from a Map context, strict at every step | all five |
+| [`config`](#the-config-package) | the configuration profile: hermetic, budgeted expression evaluation with host-defined schemas | all five |
 | [`base64`](#the-base64-package) | RFC 4648 base64 codec | all five |
 | [`hex`](#the-hex-package) | the hex codec: bytes to lowercase hex text and back | all five and `riscv64` |
 | [`crypto`](#the-crypto-package) | SHA-2/SHA-3, HMAC, HKDF/PBKDF2, ChaCha20-Poly1305, AES-GCM, Ed25519, X25519 | all five and `riscv64` |
@@ -796,6 +797,40 @@ computes.
 Targets: all five. Reference:
 [`docs/stdlib/template.md`](stdlib/template.md) · Demos:
 `examples/template_demo`, `examples/template_edge`.
+
+## The `config` package
+
+The configuration profile in pure Emo: a config source is one
+Emo-shaped expression — literals, arrays, maps, constructor calls with
+named arguments, string interpolation, operators, and method calls —
+evaluated hermetically under a step budget into a `Value` tree. The
+host supplies the schema as ordinary Emo code: a `Ctor` class per
+callable name and the constants and symbols of an `Env`; the `Args`
+helpers turn bad config data into `(R.error, reason)` with the line and
+column. Pure Emo over the shared runtimes, so every hosted target
+carries the same evaluator and answers byte-for-byte identically — the
+capability ordinary programs use at run time, beside the compiler's
+toolchain-internal restricted runner for manifests and macros.
+
+```emo
+config.env()                                  // an empty Env
+env.with_ctor(name, ctor)                     // (R, Value) — bind a callable schema name
+env.with_symbol(name)                         // bind a bare identifier
+config.eval_source(source, env, budget)       // (R, Value) — parse + evaluate
+config.default_budget                         // 100000 steps
+```
+
+Values are `Bool`, `Int64`, `Float64`, `String`, `Symbol`, `Array`,
+`Map`, and host values (ordinary classes implementing `config.Value`).
+There are no loops, functions, imports, or effects in the profile; the
+step budget bounds all work and every error names the source position.
+The full grammar, `Args` surface, and schema example are in
+[`docs/stdlib/config.md`](stdlib/config.md); the architecture is in
+[`docs/intro/configuration.md`](intro/configuration.md).
+
+Targets: all five. Reference:
+[`docs/stdlib/config.md`](stdlib/config.md) · Demo:
+`examples/config_demo`.
 
 ## The `base64` package
 

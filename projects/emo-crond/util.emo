@@ -64,6 +64,15 @@ def contains_int(vals Array[Int64], v Int64) Bool {
   return false
 }
 
+def contains_str(vals Array[String], v String) Bool {
+  for var i = 0; i < vals.length(); i = i + 1 {
+    if vals[i] == v {
+      return true
+    }
+  }
+  return false
+}
+
 def sort_unique(vals Array[Int64]) Array[Int64] {
   const sorted = vals.sort()
   const out = ArrayBuilder.new()
