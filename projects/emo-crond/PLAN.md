@@ -1,7 +1,7 @@
 # emo-crond — the plan
 
-**Status:** M1 and M2 complete; next is M3 (daemon core). `emo check` clean,
-native build clean; tests 40/40 passing (`emo test`).
+**Status:** M1–M3 complete; next is M4 (Linux integration). `emo check` clean,
+native build clean; tests 49/49 passing (`emo test`).
 
 **Source of truth for the design:** this file
 
@@ -206,26 +206,49 @@ when rendering explanations.
 
 ## 5. Daemon architecture (M3+)
 
-- One foreground process (systemd `Type=simple`), no self-daemonizing.
-- The scheduler is an Emo process loop: compute the nearest deadline over all
-  jobs with `next_after`, sleep until it (`time.sleep`), fire due jobs, repeat.
-  `time.mono()` backs elapsed time so wall-clock jumps do not stall firing.
-- Each run forks a real child: `setpgid(0, 0)` → reset signals → set cwd and
-  env → `dup2` stdout/stderr to a pipe → `execvp("/bin/sh", ["-c", run])`.
+- One foreground process (systemd `Type=simple`), no self-daemonizing. The
+  clock and logger are interfaces (`Clock`, `Log`) so tests step time without
+  waiting and capture records without touching stdout; `RealClock` wraps
+  `time.now`/`time.mono`/`time.sleep` and `SlogLog` wraps a `slog.Logger`.
+- The loop is a tick: reload, reap, check timeouts, fire due jobs, persist
+  state, then sleep at most 1 s (`next_wait_ms` shrinks for a nearer due
+  time). Wall clock decides "due"; the monotonic clock measures run duration
+  and timeout grace so wall-clock jumps do not stall firing or timeouts.
+- Each run forks a real child: `setpgid(0, 0)` → `dup2` stdout/stderr onto a
+  per-run log file (`<state-dir>/logs/<job>-<now-ms>-<seq>.log`), stdin onto
+  `/dev/null` → set cwd and env → `execv("/bin/sh", ["/bin/sh", "-c", run])`.
+  The parent also calls `setpgid(pid, pid)` so the group exists immediately.
   This is the discipline `projects/emo-shell` and `examples/os_demo` already
   use.
-- Reaping: `time.tick(1)` + `os.waitpid_nohang` polling (the stdlib has no
-  SIGCHLD handler yet). Timeout kills `-pid` (the whole process group) with
-  SIGTERM, then SIGKILL after a grace period.
-- Logs: `slog` (JSON or logfmt) to stdout (journald picks it up) and/or a log
-  file. Each run records job, start, end, exit status, duration, output tail.
-- State: pidfile and per-job last-run state under `/run/emocrond/` and
-  `~/.local/state/emocrond/`, written atomically (`file.write` + `os.rename`).
-- Single instance: pidfile plus `os.kill(pid, 0)` liveness probe.
+- Reaping: `os.waitpid_nohang` on each tick (the stdlib has no SIGCHLD
+  handler yet). A timeout sends SIGTERM to `-pid` (the whole process group)
+  and SIGKILL after a 5 s grace; exit status, signal, duration, and log path
+  are logged.
+- Overlap: `skip` (the default) logs `skipped`; `allow` starts another
+  concurrent run; `kill_previous` sends SIGTERM to the old group and starts
+  the new run.
+- `on_missed`: the next-due table (`<state-dir>/state.tsv`, `name<TAB>ms`)
+  is written atomically (`file.write` + `os.rename`) when a job fires. On
+  startup a persisted past due fires once for `run_once`, while `skip`
+  recomputes the next time after now. `on boot` jobs fire once per start.
+- Logs: `slog` (logfmt in the CLI) to stdout — journald picks it up — with
+  records for daemon start, started, finished/killed, skipped, killing
+  previous, timeout, timeout kill, reload, reload failure, and job removal.
+- Single instance: pidfile `<state-dir>/emocrond.pid`; liveness is the
+  `/proc/<pid>` entry on Linux (the os package has no signal-0 probe) and is
+  conservatively treated as alive elsewhere, so a lock is never stolen. A
+  stale pidfile is removed at startup on Linux.
+- Reload: the jobs file is re-read every 5 s; unchanged text is ignored, a
+  parse failure is logged and the old jobs stay, and a valid change keeps
+  unchanged jobs' state and running children while removed jobs' groups get
+  SIGTERM.
+- Jobs carrying `user` are refused at daemon startup until privilege drop
+  lands in M4 (never silently run as the wrong user).
+- State directory: `--state-dir`, else `$XDG_STATE_HOME/emocrond`, else
+  `$HOME/.local/state/emocrond`.
 - Control plane (M4): Unix-domain socket via `net`; commands `reload`,
-  `status`, `run-now <name>`, `stop`. Reload can also be a periodic re-read
-  of the jobs file.
-- The daemon itself does not read the deprecated `emocrond` dirs until M4.
+  `status`, `run-now <name>`, `stop`. SIGTERM currently uses the default
+  disposition; a `sigaction` wrapper would add clean shutdown later.
 
 ### Toolchain gaps (C FFI, `foreign def`)
 
@@ -255,9 +278,9 @@ handlers), but they do not block this project.
 | `crontab.emo` | classic crontab parser and jobs-file renderer (user and `--system` formats) |
 | `job.emo` | typed `Job` / `Jobs` model, host `Value` wrappers, duration parsing |
 | `schema.emo` | the jobs-file schema: `config.Ctor` classes for `jobs`, `job`, `cron`, `schedule`, the `Env`, and `load_source` |
-| `daemon.emo` | (M3) scheduler loop, reload, job state |
-| `exec.emo` | (M3) fork/exec, process groups, timeout, capture |
-| `store.emo` | (M3) pidfile, state persistence |
+| `daemon.emo` | scheduler loop, reload, job state, injectable `Clock` / `Log` |
+| `exec.emo` | fork, process group, cwd/env, `/bin/sh -c`, per-run log file |
+| `store.emo` | directories, pidfile single-instance probe, atomic state table |
 | `ctl.emo` | (M4) Unix-socket control plane |
 | `sys_ffi.emo` | (M4) `foreign def` wrappers for the gaps above |
 
@@ -308,15 +331,19 @@ handlers), but they do not block this project.
 
 ### M3 — daemon core
 
-- [ ] **T3.1** — Scheduler loop and due computation; injectable clock for
-  tests.
-- [ ] **T3.2** — `exec.emo`: fork, process group, cwd/env, shell exec, pipe
-  capture; reaper; timeout kill.
-- [ ] **T3.3** — Overlap policies and `on_missed` state.
-- [ ] **T3.4** — `slog` logging, pidfile, single-instance probe, atomic state.
-- [ ] **T3.5** — `emocrond run <file>` foreground daemon; reload on change.
-- [ ] **T3.6** — Tests: a real job run through the daemon in a temp dir,
-  timeout, overlap skip, logging.
+- [x] **T3.1** — Scheduler tick loop and due computation; injectable `Clock`
+  and `Log`; wall clock for due, monotonic clock for durations/timeouts.
+- [x] **T3.2** — `exec.emo`: fork, process group, cwd/env, `/bin/sh -c`,
+  per-run log file capture, stdin `/dev/null`; reaper; timeout SIGTERM/SIGKILL.
+- [x] **T3.3** — Overlap policies (`skip` / `allow` / `kill_previous`) and
+  `on_missed` state (`run_once` catch-up vs `skip`) over `state.tsv`.
+- [x] **T3.4** — `slog` logging, pidfile, single-instance probe (Linux
+  `/proc`), atomic state persistence.
+- [x] **T3.5** — `emocrond run [--state-dir DIR] <jobs-file>` foreground
+  daemon; jobs-file reload every 5 s; jobs with `user` refused until M4.
+- [x] **T3.6** — Tests (`test/daemon_test.emo`): real runs through a fake
+  clock, boot jobs, timeout process groups, overlap skip / kill_previous,
+  on_missed policies, reload, pidfile, user refusal. `emo test` 49/49.
 
 ### M4 — Linux integration
 

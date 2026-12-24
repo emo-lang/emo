@@ -1,0 +1,138 @@
+import "file"
+import "os"
+
+// Disk state for the daemon: directories, the single-instance pidfile,
+// and the per-job next-due table.
+
+def mkdir_p(path String) Void {
+  if path.length() == 0 {
+    return
+  }
+  const abs = path.starts_with("/")
+  const parts = path.split("/")
+  var cur = ""
+  for var i = 0; i < parts.length(); i = i + 1 {
+    const p = parts[i]
+    if p.length() > 0 {
+      if cur.length() == 0 {
+        if abs {
+          cur = "/" + p
+        } else {
+          cur = p
+        }
+      } else {
+        cur = cur + "/" + p
+      }
+      const _ = os.mkdir(cur)
+    }
+  }
+}
+
+def pid_path(state_dir String) String {
+  return state_dir + "/emocrond.pid"
+}
+
+// On Linux the /proc entry is the liveness oracle (os.kill has no
+// signal-0 probe); elsewhere the answer is conservative, so a lock is
+// never stolen while it might be live.
+def is_alive(pid Int64) Bool {
+  if pid <= 0 {
+    return false
+  }
+  case os.list_dir("/proc") {
+    (R.error, _) then {
+      return true
+    }
+    (R.ok, names) then {
+      const s = pid.to_string()
+      for var i = 0; i < names.length(); i = i + 1 {
+        if names[i] == s {
+          return true
+        }
+      }
+      return false
+    }
+  }
+  return false
+}
+
+def acquire(state_dir String) (R, Int64) {
+  mkdir_p(state_dir)
+  const path = pid_path(state_dir)
+  case file.read(path) {
+    (R.ok, text) then {
+      const t = text.trim()
+      if util.is_digits(t) {
+        const old = t.to_int64()
+        if is_alive(old) {
+          return (R.error, "emocrond: another instance is running (pid ${old})")
+        }
+      }
+      const _ = os.unlink(path)
+    }
+    (R.error, _) then { }
+  }
+  const pid = os.getpid()
+  const tmp = path + ".tmp"
+  case file.write(tmp, pid.to_string() + "\n") {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, _) then {
+      case os.rename(tmp, path) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, _) then { return (R.ok, pid) }
+      }
+    }
+  }
+  return (R.error, "emocrond: unreachable")
+}
+
+def release(state_dir String) Void {
+  if state_dir.length() > 0 {
+    const _ = os.unlink(pid_path(state_dir))
+  }
+}
+
+def state_path(state_dir String) String {
+  return state_dir + "/state.tsv"
+}
+
+def load_state(state_dir String) Array[(String, Int64)] {
+  const out ArrayBuilder[(String, Int64)] = ArrayBuilder.new()
+  case file.read(state_path(state_dir)) {
+    (R.error, _) then {
+      return out.to_array()
+    }
+    (R.ok, text) then {
+      const lines = text.split("\n")
+      for var i = 0; i < lines.length(); i = i + 1 {
+        const t = lines[i].trim()
+        if t.length() > 0 {
+          const tab = t.index_of("\t")
+          if tab > 0 && tab < t.length() - 1 {
+            const name = t.substring(0, tab)
+            const ms_text = t.substring(tab + 1, t.length() - tab - 1)
+            if util.is_digits(ms_text) {
+              out.push((name, ms_text.to_int64()))
+            }
+          }
+        }
+      }
+      return out.to_array()
+    }
+  }
+  return out.to_array()
+}
+
+def save_state(state_dir String, pairs Array[(String, Int64)]) (R, Int64) {
+  var out = ""
+  for var i = 0; i < pairs.length(); i = i + 1 {
+    out = out + pairs[i][0] + "\t" + pairs[i][1].to_string() + "\n"
+  }
+  const path = state_path(state_dir)
+  const tmp = path + ".tmp"
+  case file.write(tmp, out) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, _) then { return os.rename(tmp, path) }
+  }
+  return (R.error, "emocrond: unreachable")
+}

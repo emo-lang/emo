@@ -1,9 +1,11 @@
 import "file"
 import "os"
+import "slog"
 import "time"
 
 const version = "0.1.0"
 const next_run_count = 5
+const reload_ms = 5000
 
 def usage() Void {
   println("emo-crond ${version}")
@@ -13,6 +15,8 @@ def usage() Void {
   println("  emocrond check <jobs-file>    validate a jobs file and show each job's next runs")
   println("  emocrond import [--system] <crontab>")
   println("                                convert a crontab into a jobs file on stdout")
+  println("  emocrond run [--state-dir DIR] <jobs-file>")
+  println("                                run the foreground daemon")
   println("  emocrond version              print the version")
   println("  emocrond help                 show this message")
   println("")
@@ -124,6 +128,66 @@ def import_command(path String, system Bool) Int64 {
   return 0
 }
 
+def default_state_dir() (R, String) {
+  case os.getenv("XDG_STATE_HOME") {
+    (R.ok, base) then {
+      return (R.ok, base + "/emocrond")
+    }
+    (R.error, _) then { }
+  }
+  case os.getenv("HOME") {
+    (R.ok, home) then {
+      return (R.ok, home + "/.local/state/emocrond")
+    }
+    (R.error, why) then {
+      return (R.error, "emocrond: cannot find a state directory: ${why}")
+    }
+  }
+  return (R.error, "emocrond: unreachable")
+}
+
+def run_command(path String, state_dir String) Int64 {
+  case file.read(path) {
+    (R.error, why) then {
+      os.write(2, why + "\n")
+      return 2
+    }
+    (R.ok, source) then {
+      case schema.load_source(source) {
+        (R.error, why) then {
+          os.write(2, why + "\n")
+          return 2
+        }
+        (R.ok, cfg) then {
+          case store.acquire(state_dir) {
+            (R.error, why) then {
+              os.write(2, why + "\n")
+              return 2
+            }
+            (R.ok, _) then {
+              const logger = slog.new("emocrond", slog.Level.info, slog.Format.logfmt)
+              const log = daemon.SlogLog.new(logger)
+              const clock = daemon.RealClock.new()
+              case daemon.create(cfg, source, clock, log, state_dir, path, reload_ms) {
+                (R.error, why) then {
+                  store.release(state_dir)
+                  os.write(2, why + "\n")
+                  return 2
+                }
+                (R.ok, d) then {
+                  d.run_forever()
+                  return 0
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return 0
+}
+
 def main_entry() Int64 {
   const argv = os.argv()
   if argv.length() < 2 {
@@ -170,6 +234,50 @@ def main_entry() Int64 {
       return import_command(argv[3], true)
     }
     return import_command(argv[2], false)
+  }
+  if cmd == "run" {
+    var state_dir = ""
+    var path = ""
+    var i = 2
+    var bad = false
+    while i < argv.length() && !bad {
+      const a = argv[i]
+      if a == "--state-dir" {
+        if i + 1 >= argv.length() {
+          os.write(2, "emocrond: --state-dir needs a directory\n")
+          return 2
+        }
+        state_dir = argv[i + 1]
+        i = i + 2
+      } else {
+        if a.starts_with("-") {
+          os.write(2, "emocrond: unknown option \"${a}\"\n")
+          return 2
+        }
+        if path.length() > 0 {
+          os.write(2, "emocrond: run takes one jobs file\n")
+          return 2
+        }
+        path = a
+        i = i + 1
+      }
+    }
+    if path.length() == 0 {
+      os.write(2, "emocrond: run needs a jobs file\n")
+      return 2
+    }
+    if state_dir.length() == 0 {
+      case default_state_dir() {
+        (R.error, why) then {
+          os.write(2, why + "\n")
+          return 2
+        }
+        (R.ok, dir) then {
+          state_dir = dir
+        }
+      }
+    }
+    return run_command(path, state_dir)
   }
   os.write(2, "emocrond: unknown command \"${cmd}\"\n")
   return 2

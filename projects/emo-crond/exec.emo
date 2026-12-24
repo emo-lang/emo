@@ -1,0 +1,63 @@
+import "os"
+
+// One run of a shell command: forked into its own process group, its
+// stdout and stderr pointed at a per-run log file, stdin at /dev/null.
+
+def spawn(command String, cwd String, env Array[(String, String)], log_path String) (R, Int64) {
+  case os.open_write(log_path) {
+    (R.error, why) then {
+      return (R.error, why)
+    }
+    (R.ok, log_file) then {
+      const log_fd = log_file.fd()
+      case os.fork() {
+        (R.error, why) then {
+          log_file.close()
+          return (R.error, why)
+        }
+        (R.ok, pid) then {
+          if pid == 0 {
+            child_exec(log_fd, command, cwd, env)
+            os._exit(127)
+          }
+          log_file.close()
+          const _ = os.setpgid(pid, pid)
+          return (R.ok, pid)
+        }
+      }
+    }
+  }
+  return (R.error, "emocrond: unreachable")
+}
+
+def child_exec(log_fd Int64, command String, cwd String, env Array[(String, String)]) Void {
+  const _ = os.setpgid(0, 0)
+  const _ = os.dup2(log_fd, 1)
+  const _ = os.dup2(log_fd, 2)
+  if log_fd > 2 {
+    const _ = os.close(log_fd)
+  }
+  case os.open_read("/dev/null") {
+    (R.ok, devnull) then {
+      const null_fd = devnull.fd()
+      const _ = os.dup2(null_fd, 0)
+      const _ = os.close(null_fd)
+    }
+    (R.error, _) then { }
+  }
+  if cwd.length() > 0 {
+    case os.chdir(cwd) {
+      (R.error, why) then {
+        const _ = os.write(2, "emocrond: cannot start: ${why}\n")
+        os._exit(126)
+      }
+      (R.ok, _) then { }
+    }
+  }
+  for var i = 0; i < env.length(); i = i + 1 {
+    const _ = os.setenv(env[i][0], env[i][1])
+  }
+  os.execv("/bin/sh", ["/bin/sh", "-c", command])
+  const _ = os.write(2, "emocrond: exec /bin/sh failed\n")
+  os._exit(127)
+}

@@ -6,6 +6,21 @@ import "config"
 
 const no_env Array[(String, String)] = []
 
+def valid_name(s String) Bool {
+  if s.length() == 0 {
+    return false
+  }
+  const data = s.to_bytes()
+  for var i = 0; i < data.length(); i = i + 1 {
+    const b = data.get(i)
+    const ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 45 || b == 46
+    if !ok {
+      return false
+    }
+  }
+  return true
+}
+
 const symbols = [
   "skip", "allow", "kill_previous", "run_once",
   "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
@@ -225,6 +240,9 @@ class JobCtor {
     } then {
       if name.length() == 0 {
         return (R.error, "job: `name` must not be empty")
+      }
+      if !valid_name(name) {
+        return (R.error, "job: `name` may contain only letters, digits, '.', '_', and '-'")
       }
       if run.length() == 0 {
         return (R.error, "job: `run` must not be empty")

@@ -110,4 +110,8 @@ def test_schema_errors() {
     (R.ok, _) then { expect_fail("expected an error for a non-jobs result") }
     (R.error, why) then { expect_true(why.index_of("must evaluate to jobs") >= 0) }
   }
+  case schema.load_source("jobs(entries: [job(name: \"bad name\", run: \"a\", schedule: \"every 5 minutes\")])") {
+    (R.ok, _) then { expect_fail("expected an error for a name with a space") }
+    (R.error, why) then { expect_true(why.index_of("may contain only") >= 0) }
+  }
 }
