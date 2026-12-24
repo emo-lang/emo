@@ -1717,7 +1717,15 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
   match e.Emo_ir.desc with
   | Check_arg { arg; spec } ->
       emit_expr env d arg;
-      emit_param_check_call env spec
+      (* Native P_int64/P_float64 calls pass a slot word raw (no unbox in
+         emit_typed_regs_native), and an Unknown receive binding holds raw
+         words too (gate_post's untagged `(op << 32) | caller`), so a tagged
+         type-name test reads raw bits as tags. Tagged P_word and dynamic
+         bodies keep the tagged check. *)
+      if
+        (not env.native)
+        || (spec.Emo_ir.pc_kind <> "Int64" && spec.Emo_ir.pc_kind <> "Float64")
+      then emit_param_check_call env spec
   | Const (Emo_ast.L_int i) ->
       (* native: the raw payload; dynamic: the static read-only cell *)
       if env.native then put env "    li a0, %Ld\n" i
@@ -13868,6 +13876,10 @@ emo_user_spawn:
     jalr t4                     # the kernel's run take: a0 = the run's base
     ld t3, 32(sp)
     beqz a0, .Lus_noarena
+    slli a0, a0, 32             # user arena words carry physical addresses:
+    srli a0, a0, 32             # U-mode maps the arena at identity and freelist
+                                # links live in memory in the same domain, so
+                                # kernel S-mode trap code shares them (TOFIX T-57)
     la t5, emo_arena_run_len
     ld t6, 0(t5)
     slli t6, t6, 16             # the length in blocks, times the 64 KiB block

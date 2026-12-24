@@ -87,7 +87,7 @@ const page = 4096
 const block = 65536
 
 // The slot words the build reads: the arena's base at 880 (the run's
-// first block, a kernel address) and the arena's end at 584 (the run's
+// first block, a physical address) and the arena's end at 584 (the run's
 // one-past end — between them the whole run the spawn claimed, the
 // length never this module's guess), the stack block at 864 (its
 // physical base — the pass runs on the identity alias of its block),
@@ -349,6 +349,15 @@ def grow_room() Int64 {
 // The root's physical address goes into the slot's space word — what
 // the switch resolves on every pick. Frame exhaustion is the loud end,
 // as the arena carve's is: the process table's ceiling in memory.
+// One spelling for an arena word read from a slot: negative is the
+// kernel's high alias, positive the physical address the pass runs on.
+def to_phys(a Int64) Int64 {
+  if a < 0 {
+    return sv39.pa_of(a)
+  }
+  return a
+}
+
 def build(slot Int64) Void {
   var root = frames.frame_take()
   if root == 0 {
@@ -378,15 +387,15 @@ def build(slot Int64) Void {
     // delta word its tell). The record's page word is the kernel's
     // alias, as the allocator answered it.
     hp = peek64(rec + record_page)
-    poke64(hp + 0x70, sv39.pa_of(peek64(slot + slot_arena_base)))
-    poke64(hp + 0x78, sv39.pa_of(peek64(slot + slot_arena_end)))
+    poke64(hp + 0x70, to_phys(peek64(slot + slot_arena_base)))
+    poke64(hp + 0x78, to_phys(peek64(slot + slot_arena_end)))
     image_base(root, rec)
   } else {
     base(root)
   }
   var stack = peek64(slot + slot_stack)
-  var arena_base = peek64(slot + slot_arena_base)
-  var arena_end = peek64(slot + slot_arena_end)
+  var arena_base = to_phys(peek64(slot + slot_arena_base))
+  var arena_end = to_phys(peek64(slot + slot_arena_end))
   var bpid = peek64(slot + 8)
   var fork = 0
   if hp != 0 {
@@ -416,8 +425,8 @@ def build(slot Int64) Void {
     // The arena's original run: the parent's block bytes, the child's
     // new run, mapped at the parent's base.
     var parena = peek64(hp + fork_arena_off)
-    var carena = sv39.pa_of(arena_base)
-    var run = sv39.pa_of(arena_end) - carena
+    var carena = arena_base
+    var run = arena_end - carena
     copy_words(parena + koff, arena_base, run)
     va = parena
     top = parena + run
@@ -462,8 +471,8 @@ def build(slot Int64) Void {
     // grown blocks included; the run the reap walks stays the slot's
     // 576..584, the grown blocks the rows' own.
     if bpid < arena_bound {
-      var ab = sv39.pa_of(arena_base)
-      var ae = sv39.pa_of(arena_end)
+      var ab = arena_base
+      var ae = arena_end
       poke64(arena_for + (bpid * 8),
         ((ab >> 12) << 20) | ((ae >> 12) & 1048575))
     }
@@ -474,8 +483,8 @@ def build(slot Int64) Void {
       map_page(root, va2, va2, rwu)
       va2 = va2 + page
     }
-    var arena = sv39.pa_of(arena_base)
-    var end = sv39.pa_of(arena_end)
+    var arena = arena_base
+    var end = arena_end
     // The child's arena (T1.3): the page numbers, not the addresses —
     // the RAM's bases carry bit 31, and a packed word's sign would read
     // as a route at the ecall's return. The build knows the child's

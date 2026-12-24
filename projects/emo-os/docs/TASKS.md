@@ -1868,7 +1868,7 @@ consumers of") are the resize runs' first takers.
   blocks taken and free, the uptime, the processes' count) — the top
   bar's meters' verb (A39.5's); a meter the kernel cannot measure
   truthfully is absent, never estimated (D15).
-- [ ] **T20.4** — The desktop-era press-at delivery to an
+- [x] **T20.4** — The desktop-era press-at delivery to an
   application's seat after compositor state changes (emo-desktop
   M39, A39.2's ride, found 2026-12-10): the presses' press-ats
   reached the terminal's read before the seat's first maximize
@@ -1881,4 +1881,22 @@ consumers of") are the resize runs' first takers.
   head, and the toggle's compose/present's effect on the held reads'
   judgment. The delivery's own A9.1-era shape (the desk pass's
   windows) stands; this is the desktop era's app-window presses'
-  first test.
+  first test. **Complete — fixed in `5211a402` (2026-12-12), verified
+  and closed 2026-12-24 (TOFIX T-15):** `seat_maxed` replaced the
+  `seat_scale == 1` branch test (a 960-wide maximize keeps scale 1),
+  left-button releases joined the stream's share while an app window
+  holds focus so the seat's drag disarm hears the lift, and the ride's
+  restore presses moved to the maximized bar (`abs 9901 7282`) instead
+  of the bare wallpaper at the old bar's place (a background press
+  steals focus to the wallpaper). Verified on `4ca7e3ea` (reproduced:
+  `seat max 1` twice on a second bar double-click) vs `5211a402` and
+  HEAD's sources (`seat reset` 3/3 each), and a full unmodified
+  `run.sh` on `5211a402` exiting 0 on both timer transports with all
+  A39.2 beats and goldens green; full record in `CHECK.done.md`
+  (TOFIX T-15). **HEAD compiler confirmed 2026-12-24 (T-57 round):**
+  after the riscv64 native `Check_arg`, `write_max`, T-57 physical
+  arena-domain, press-position packing and relative-count `run.sh`
+  anchors landed, unmodified repo `run.sh` from a blank 8 MiB disk
+  exits 0 on HEAD's own compiler on both timer transports (1222 s,
+  `_build/t15-verify/smoke-head-20261224-144138/run-sh.log`), every
+  A39.2 beat and golden included.

@@ -74,10 +74,12 @@ const name_max = 24
 // client's write streams from its buffer through the cache's one
 // sector staging — the disk ELFs' install (emo-desktop A11.1) is the
 // first write bigger than a slot, and the bound is theirs to name.
-const write_max = 1048576
+// Two MiB of headroom: the app images the compiler builds today pass
+// one MiB (the terminal's is ~1.08 MB).
+const write_max = 2097152
 
 // The cache block: the superblock copy, the name table copy (eight
-// sectors), the free map (2048 bits in 32 words), and the sector
+// sectors), the free map (one bit a sector in 448 words), and the sector
 // staging the bytes cross to and from the driver through — one
 // contiguous block, the DMA discipline.
 const c_super = 0

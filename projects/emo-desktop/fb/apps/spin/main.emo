@@ -12,9 +12,13 @@
 // dispatches the shell — the cooperative hart would leave the echo
 // nothing until the count was out. The program falls off its top level
 // behind the announce — the exit verb, the exit event's code 0.
+// The slice is five 10 ms ticks (50 ms, runtime.S). 6e8 iterations run
+// ~6 s page-aligned under TCG (1e8 ran ~1 s and raced the shell's
+// ~2 s command round trip under GUI load) and ~35 s page-straddled,
+// well inside run.sh's 180 s budget and far below 4e9's ~230 s.
 def main() {
   var i = 0
-  while i < 4000000000 {
+  while i < 600000000 {
     i = i + 1
   }
   println("spin done")

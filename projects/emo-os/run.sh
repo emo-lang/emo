@@ -275,11 +275,13 @@ dd if=/dev/zero of="$img" bs=8388608 count=1 status=none
 # machine's program from the prompt (T7.4/T7.5: the console renderer's
 # frames, the keys through the Elm loop, the quit key bringing the
 # prompt back), the frame allocator's account as the last
-# line, and the machine's own exit, the SBI poweroff. The filesystem's
-# lines differ per boot (T7.2): the first boot's first mount formats
-# the blank disk and counts no file, its restarted instance counts the
-# root's one; the second boot's instances count the two files the
-# first boot left.
+# line, and the machine's own exit, the SBI poweroff. Those proof-chain
+# and desktop assertions run on the sstc proof leg; the legacy leg
+# branches out below to its plain-boot timer, shell and preemption
+# assertions. The filesystem's lines differ per boot (T7.2): the first
+# boot's first mount formats the blank disk (`files 0`), its restarted
+# instance counts the ten files after install and the boot file; the
+# second boot's instances count the eleven files the first left.
 boot() {
   local cpu="$1" mode="$2" log="$3" mount1="$4" mount2="$5" formats="$6" inst="$7"
   local fifo
@@ -310,7 +312,13 @@ boot() {
   # loader writes its tag on the user cells page's last word before the
   # machine starts — the kernel's five readers' proof and the user
   # image's chain both read it; a plain boot, the ride's, carries no
-  # device and runs neither.
+  # device and runs neither. The legacy leg below omits the device so
+  # it runs that plain boot; the sstc leg writes the proof tag and runs
+  # the full proof chain and desktop goldens.
+  local loader_dev=''
+  if [ "$mode" != legacy ]; then
+    loader_dev='-device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,data-len=8'
+  fi
   qemu-system-riscv64 -machine virt -nographic -display none -d int -cpu "$cpu" \
     -global virtio-mmio.force-legacy=false \
     -drive file="$img",format=raw,if=none,id=emoos-blk \
@@ -318,7 +326,7 @@ boot() {
     -device virtio-gpu-device,xres=1920,yres=1080 \
     -device virtio-keyboard-device \
     -device virtio-tablet-device \
-    -device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,data-len=8 \
+    $loader_dev \
     -monitor unix:"$mon",server,nowait \
     -qmp unix:"$qmp",server,nowait \
     -kernel "$elf" <"$fifo" >"$log" 2>"$log.trace" &
@@ -326,30 +334,32 @@ boot() {
   exec 3>"$fifo"
 
   local found=0
-  for _ in $(seq 1 200); do
-    if grep -qF -- '4999999950000000' "$log" 2>/dev/null; then
-      found=1
-      break
-    fi
-    kill -0 "$qemu_pid" 2>/dev/null || break
-    sleep 0.1
-  done
+  if [ "$mode" != legacy ]; then
+    for _ in $(seq 1 200); do
+      if grep -qF -- '4999999950000000' "$log" 2>/dev/null; then
+        found=1
+        break
+      fi
+      kill -0 "$qemu_pid" 2>/dev/null || break
+      sleep 0.1
+    done
 
-  if [ "$found" -eq 1 ]; then
-    printf 'abcde' >&3
+    if [ "$found" -eq 1 ]; then
+      printf 'abcde' >&3
+    fi
+
+    # The user program's read blocks on the console until a byte exists:
+    # feed one once its gate line is on the wire, then wait for the rest
+    # of the proof chain.
+    for _ in $(seq 1 100); do
+      if grep -qF 'gate 500500 w0 r2' "$log" 2>/dev/null; then
+        break
+      fi
+      kill -0 "$qemu_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    printf 'X' >&3
   fi
-
-  # The user program's read blocks on the console until a byte exists:
-  # feed one once its gate line is on the wire, then wait for the rest
-  # of the proof chain.
-  for _ in $(seq 1 100); do
-    if grep -qF 'gate 500500 w0 r2' "$log" 2>/dev/null; then
-      break
-    fi
-    kill -0 "$qemu_pid" 2>/dev/null || break
-    sleep 0.1
-  done
-  printf 'X' >&3
 
   # The shell (T7.3, docs/shell.md): its line is the machine's
   # foreground once the proof chain is done, the desktop era dressing
@@ -385,6 +395,21 @@ boot() {
     kill "$qemu_pid" 2>/dev/null || true
     exit 1
   }
+  # A line that must land below line $1 — whole-file await() matches a
+  # copy the ride already printed when beats run back to back (T-30).
+  await_after() {
+    local n="$1" pat="$2"
+    for _ in $(seq 1 300); do
+      if awk -v n="$n" 'NR > n' "$log" 2>/dev/null | grep -qF -- "$pat"; then
+        return 0
+      fi
+      kill -0 "$qemu_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    echo "run.sh: the shell never delivered '$pat' after line $n" >&2
+    kill "$qemu_pid" 2>/dev/null || true
+    exit 1
+  }
   # The run's hand (T8.3): one HMP command over the monitor socket —
   # connect, take the banner, send the line, close. The sendkey is how
   # the merged input stream's device half gets its event; the serial
@@ -393,20 +418,25 @@ boot() {
     python3 - "$mon" "$1" <<'PYEOF'
 import socket, sys, time
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(15.0)
 s.connect(sys.argv[1])
-time.sleep(0.3)
-try:
-    s.recv(4096)
-except OSError:
-    pass
+
+def read_prompt():
+    buf = b''
+    while not buf.endswith(b'(qemu) '):
+        chunk = s.recv(4096)
+        if not chunk:
+            sys.exit('run.sh: HMP monitor closed before the prompt')
+        buf += chunk
+    return buf
+
+read_prompt()
 s.sendall((sys.argv[2] + "\n").encode())
-time.sleep(0.5)
-try:
-    r = s.recv(4096)
-    if r.strip():
-        print("hmp said:", r.decode(errors='replace').strip())
-except OSError:
-    pass
+r = read_prompt()
+if sys.argv[2].startswith('screendump'):
+    s.close()
+    sys.exit(0)
+time.sleep(0.15)
 s.close()
 PYEOF
   # The screendump's file lands a beat behind the monitor's answer on a
@@ -459,6 +489,162 @@ PYEOF
   abs() {
     qmp '{"execute":"input-send-event","arguments":{"events":[{"type":"abs","data":{"axis":"x","value":'"$1"'}},{"type":"abs","data":{"axis":"y","value":'"$2"'}}]}}'
   }
+  # The preemption proof (EmoOS T8.21): the spinner is a busy U-mode app
+  # with no window, no message and no yield. Its slice is five 10 ms
+  # ticks (50 ms); its 6e8-iteration loop runs ~6 s (page-aligned) to
+  # ~40 s (page-straddled) under TCG, outlasting the shell's turn by
+  # several slices on every placement.
+  # The shell's `spin still` output must land on the wire while `spin
+  # done` is not there, and `spin done` only after it — a cooperative
+  # hart would hold the echo until the loop was out. Byte offsets pin
+  # the order; `spin still` searches past the echoed `echo spin still`
+  # command line (which contains the same words), while `spin done`
+  # occurs in no command's echo. Prompt text (`emo-os> `) shares the
+  # line with both words, so the match is a substring, not ^...$.
+  spin_preempt() {
+    feed 'exec spin.elf'
+    feed 'echo spin still'
+    local still_pos=''
+    local echo_end
+    echo_end=0
+    local sp ep
+    for _ in $(seq 1 300); do
+      ep=$(LC_ALL=C grep -aboF -- 'echo spin still' "$log" 2>/dev/null | head -1 | cut -d: -f1 || true)
+      if [ -n "$ep" ]; then
+        echo_end=$((ep + 14))
+      fi
+      sp=$(LC_ALL=C grep -aboF -- 'spin still' "$log" 2>/dev/null | cut -d: -f1 | awk -v e="$echo_end" '$1 >= e { print; exit }' || true)
+      if [ -n "$sp" ]; then
+        still_pos=$sp
+        break
+      fi
+      kill -0 "$qemu_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if [ -z "$still_pos" ]; then
+      echo "run.sh: the shell never delivered 'spin still' after the command echo" >&2
+      kill "$qemu_pid" 2>/dev/null || true
+      exit 1
+    fi
+    if LC_ALL=C grep -qF -- 'spin done' "$log" 2>/dev/null; then
+      echo "run.sh: the spinner's done preceded the REPL's echo — the hart was never preempted" >&2
+      kill "$qemu_pid" 2>/dev/null || true
+      exit 1
+    fi
+    local spin_done=0
+    for _ in $(seq 1 1800); do
+      if LC_ALL=C grep -qF -- 'spin done' "$log" 2>/dev/null; then
+        spin_done=1
+        break
+      fi
+      kill -0 "$qemu_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if [ "$spin_done" -ne 1 ]; then
+      echo "run.sh: the spinner never finished its loop" >&2
+      kill "$qemu_pid" 2>/dev/null || true
+      exit 1
+    fi
+    local dp
+    dp=$(LC_ALL=C grep -aboF -- 'spin done' "$log" | head -1 | cut -d: -f1)
+    if [ -z "$dp" ] || [ "$dp" -le "$still_pos" ]; then
+      echo "run.sh: spin done ($dp) did not land after spin still ($still_pos)" >&2
+      kill "$qemu_pid" 2>/dev/null || true
+      exit 1
+    fi
+  }
+
+  # The legacy leg (SBI set_timer transport): the plain boot runs the
+  # kernel's tick proof (checksum and tick verdict), the fs format and
+  # install train, its restart proof and the desktop shell without the
+  # proof-chain GUI choreography. It proves SBI timer ticks, preemption
+  # and the shell roundtrip, writes hello.txt so the volume carries the
+  # 11 files the sstc proof boot expects to mount, and powers off
+  # through the shell's exit verb.
+  if [ "$mode" = legacy ]; then
+    local tick_ok=0
+    for _ in $(seq 1 600); do
+      if grep -A1 '^4999999950000000' "$log" 2>/dev/null | grep -q '^true'; then
+        tick_ok=1
+        break
+      fi
+      kill -0 "$qemu_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if [ "$tick_ok" -ne 1 ]; then
+      echo "run.sh: legacy boot's tick proof never delivered its checksum and verdict" >&2
+      kill "$qemu_pid" 2>/dev/null || true
+      exit 1
+    fi
+    await "$mount1"
+    await 'fs restart ok'
+    await "$mount2"
+    await 'user: staged'
+    await 'emo-os>'
+    feed 'help'
+    await 'commands: help echo ls cat write rm counter exec passwd lock poweroff'
+    local p0
+    p0=$(grep -oF 'emo-os>' "$log" | wc -l | tr -d ' ')
+    feed 'write hello.txt legacy sbi leg'
+    local wrote_ok=0
+    for _ in $(seq 1 300); do
+      if [ "$(grep -oF 'emo-os>' "$log" | wc -l | tr -d ' ')" -gt "$p0" ]; then
+        wrote_ok=1
+        break
+      fi
+      sleep 0.1
+    done
+    if [ "$wrote_ok" -ne 1 ]; then
+      echo "run.sh: the legacy shell never answered its write" >&2
+      kill "$qemu_pid" 2>/dev/null || true
+      exit 1
+    fi
+    local lls
+    lls=$(wc -l < "$log" | tr -d ' ')
+    feed 'ls'
+    await_after "$lls" 'hello.txt'
+    await_after "$lls" 'boot.txt'
+    spin_preempt
+    feed 'poweroff'
+
+    local exited=0
+    for _ in $(seq 1 300); do
+      if ! kill -0 "$qemu_pid" 2>/dev/null; then
+        exited=1
+        break
+      fi
+      sleep 0.1
+    done
+    if kill -0 "$qemu_pid" 2>/dev/null; then
+      kill "$qemu_pid" 2>/dev/null || true
+    fi
+    wait "$qemu_pid" 2>/dev/null || true
+    exec 3>&-
+    cat "$log"
+
+    if [ "$exited" -ne 1 ]; then
+      echo "run.sh: QEMU did not exit on its own on the legacy leg" >&2
+      exit 1
+    fi
+    if ! grep -qE '^dma 0x[0-9a-f]+0000 ok$' "$log"; then
+      echo "run.sh: legacy leg's DMA block was not block-aligned" >&2
+      exit 1
+    fi
+    local formatted
+    formatted=$(grep -c 'fs formatted' "$log" || true)
+    if [ "$formatted" -ne "$formats" ]; then
+      echo "run.sh: expected 'fs formatted' $formats time(s) on legacy, saw $formatted" >&2
+      exit 1
+    fi
+    local ecalls
+    ecalls=$(grep -c 'supervisor_ecall' "$log.trace" || true)
+    if [ "$ecalls" -le 1 ]; then
+      echo "run.sh: expected the SBI set_timer rearms on legacy, saw $ecalls ecalls" >&2
+      exit 1
+    fi
+    return 0
+  fi
+
   # The first frame (emo-desktop A7.2, A8.3): the screen pass's loop
   # mounted the counter — the fb core laid its tree into the carve and
   # the carve presented it, its own digest of its words on the wire
@@ -582,6 +768,7 @@ PYEOF
   hmp 'screendump .screen.ppm'
   if ! POINTER_SPRITE="$pointer_sprite" python3 - <<'PYEOF'
 import sys
+import math
 
 data = open('.screen.ppm', 'rb').read()
 if data[:17] != b'P6\n1920 1080\n255\n' or len(data) != 17 + 1920 * 1080 * 3:
@@ -636,17 +823,7 @@ RAD, SOFT = 10, 16
 PAD = SOFT // 2 + 1
 
 def isqrt(n):
-    rem, root, bit = n, 0, 1 << 62
-    while bit > rem:
-        bit >>= 2
-    while bit:
-        if rem >= root + bit:
-            rem -= root + bit
-            root = (root >> 1) + bit
-        else:
-            root >>= 1
-        bit >>= 2
-    return root
+    return math.isqrt(n)
 
 def shape_sd(px, py, x, y, w, h, rad):
     cx, cy, rr = px * 256 + 128, py * 256 + 128, rad * 256
@@ -711,15 +888,16 @@ def base_want(x, y):
     # shape's words the popup declares — the ring's ramp beneath its
     # rect's arcs and past its edges, the word at the mask's coverage
     # over that
-    rc = shadow_cover(shape_sd(x, y, 64, 64, 128, 64, 6), 6)
-    if rc > 0:
-        base = shadowed(base, rc)
-    if 64 <= x < 192 and 64 <= y < 128:
-        c = fill_cover(shape_sd(x, y, 64, 64, 128, 64, 6))
-        if c >= 255:
-            base = (79, 80, y - 64)
-        elif c > 0:
-            base = tuple(((79, 80, y - 64)[i] * c + base[i] * (255 - c) + 127) // 255 for i in range(3))
+    if 48 <= x < 208 and 48 <= y < 144:
+        rc = shadow_cover(shape_sd(x, y, 64, 64, 128, 64, 6), 6)
+        if rc > 0:
+            base = shadowed(base, rc)
+        if 64 <= x < 192 and 64 <= y < 128:
+            c = fill_cover(shape_sd(x, y, 64, 64, 128, 64, 6))
+            if c >= 255:
+                base = (79, 80, y - 64)
+            elif c > 0:
+                base = tuple(((79, 80, y - 64)[i] * c + base[i] * (255 - c) + 127) // 255 for i in range(3))
     return base
 
 def want(x, y):
@@ -780,6 +958,7 @@ PYEOF
   hmp 'screendump .client.ppm'
   if ! POINTER_SPRITE="$pointer_sprite" python3 - <<'PYEOF2'
 import os
+import math
 import re
 import sys
 
@@ -822,17 +1001,7 @@ RAD, SOFT = 10, 16
 PAD = SOFT // 2 + 1
 
 def isqrt(n):
-    rem, root, bit = n, 0, 1 << 62
-    while bit > rem:
-        bit >>= 2
-    while bit:
-        if rem >= root + bit:
-            rem -= root + bit
-            root = (root >> 1) + bit
-        else:
-            root >>= 1
-        bit >>= 2
-    return root
+    return math.isqrt(n)
 
 def shape_sd(px, py, x, y, w, h, rad):
     cx, cy, rr = px * 256 + 128, py * 256 + 128, rad * 256
@@ -935,6 +1104,7 @@ PYEOF2
     local ppm="$1" ax="$2" ay="$3" bx="$4" by="$5" want_a="$6" not_a="$7" want_b="$8" cx="$9" cy="${10}" want_d="${11}" what="${12}" here_a="${13:-1}" here_b="${14:-1}"
     if ! PPM="$ppm" AX="$ax" AY="$ay" BX="$bx" BY="$by" WANT_A="$want_a" NOT_A="$not_a" WANT_B="$want_b" CX="$cx" CY="$cy" WANT_D="$want_d" WHAT="$what" HERE_A="$here_a" HERE_B="$here_b" POINTER_SPRITE="$pointer_sprite" python3 - <<'PYEOF'
 import os
+import math
 import re
 import sys
 
@@ -997,17 +1167,7 @@ RAD, SOFT = 10, 16
 PAD = SOFT // 2 + 1
 
 def isqrt(n):
-    rem, root, bit = n, 0, 1 << 62
-    while bit > rem:
-        bit >>= 2
-    while bit:
-        if rem >= root + bit:
-            rem -= root + bit
-            root = (root >> 1) + bit
-        else:
-            root >>= 1
-        bit >>= 2
-    return root
+    return math.isqrt(n)
 
 def shape_sd(px, py, x, y, w, h, rad):
     cx, cy, rr = px * 256 + 128, py * 256 + 128, rad * 256
@@ -1118,6 +1278,7 @@ PYEOF
     local ppm="$1" ax="$2" ay="$3" wa="$4" bx="$5" by="$6" wb="$7" cx="$8" cy="$9" wc="${10}" sx="${11}" sy="${12}" wd="${13}" what="${14}" icons="${15}" running="${16}" cal="${17}"
     if ! PPM="$ppm" AX="$ax" AY="$ay" WA="$wa" BX="$bx" BY="$by" WB="$wb" CX="$cx" CY="$cy" WC="$wc" SX="$sx" SY="$sy" WD="$wd" WHAT="$what" ICONS="$icons" RUNNING="$running" CAL="$cal" POINTER_SPRITE="$pointer_sprite" GLYPHS_DIR="$glyphs_dir" WW="${WW:-384}" WH="${WH:-128}" python3 - <<'PYEOF'
 import os
+import math
 import re
 import sys
 
@@ -1237,17 +1398,7 @@ RAD, SOFT = 10, 16
 PAD = SOFT // 2 + 1
 
 def isqrt(n):
-    rem, root, bit = n, 0, 1 << 62
-    while bit > rem:
-        bit >>= 2
-    while bit:
-        if rem >= root + bit:
-            rem -= root + bit
-            root = (root >> 1) + bit
-        else:
-            root >>= 1
-        bit >>= 2
-    return root
+    return math.isqrt(n)
 
 def shape_sd(px, py, x, y, w, h, rad):
     cx, cy, rr = px * 256 + 128, py * 256 + 128, rad * 256
@@ -1478,14 +1629,47 @@ for name in ('A', 'B', 'C'):
 # is the wallpaper or the overlay under each shadow in the stack's
 # order; a pixel a window covers partly is its word over the shadow,
 # the round fold's aside.
+def wall_row(y):
+    r = (TR * (DEN - y) + BR * y) // DEN
+    g = (TG * (DEN - y) + BG * y) // DEN
+    b = (TB * (DEN - y) + BB * y) // DEN
+    grad = (r << 16) | (g << 8) | b
+    row = [grad] * 1920
+    for y0, y1, m, d, c, w, ink in RIBBONS:
+        if y0 <= y < y1:
+            x0 = c + tdiv(m * y, d)
+            w0 = w
+            if x0 < 0:
+                w0 += x0
+                x0 = 0
+            if x0 + w0 > 1920:
+                w0 = 1920 - x0
+            row[x0:x0 + w0] = [over(ink, q) for q in row[x0:x0 + w0]]
+    cache = {}
+    out = []
+    for p in row:
+        rgb = cache.get(p)
+        if rgb is None:
+            rgb = cache[p] = ((p >> 16) & 255, (p >> 8) & 255, p & 255)
+        out.append(rgb)
+    return out
+
+overlays_by_y = {}
+for (ox, oy), oc in overlay.items():
+    overlays_by_y.setdefault(oy, []).append((ox, (oc >> 16) & 255, (oc >> 8) & 255, oc & 255))
+
+BASE_ROWS = []
+for _y in range(1080):
+    _r = wall_row(_y)
+    for _ox, _rr, _gg, _bb in overlays_by_y.get(_y, ()):
+        _r[_ox] = (_rr, _gg, _bb)
+    BASE_ROWS.append(_r)
+
 def base_at(x, y):
-    if (x, y) in overlay:
-        c = overlay[(x, y)]
-        return (c >> 16) & 255, (c >> 8) & 255, c & 255
-    return wall(x, y)
+    return BASE_ROWS[y][x]
 
 def window_want(x, y):
-    base = base_at(x, y)
+    base = None
     own = False
     for wx, wy in rects:
         if not (wx - PAD <= x < wx + W + PAD and wy - PAD <= y < wy + H + PAD):
@@ -1494,12 +1678,14 @@ def window_want(x, y):
         fc = fill_cover(sd)
         if fc >= 255:
             return None
+        if base is None:
+            base = base_at(x, y)
         base = shadowed(base, shadow_cover(sd, SOFT))
         if fc > 0:
             own = True
     if own:
         return None
-    return base
+    return base if base is not None else base_at(x, y)
 
 for y in range(1080):
     row = px[y * 5760:(y + 1) * 5760]
@@ -1794,23 +1980,23 @@ PYLOCK
   printf 'w' >&3
   await 'desk assign a 1'
   await 'desk word 768'
-  sleep 1
+  sleep 0.1
   hmp 'screendump .deskw1.ppm'
   desk_is .deskw1.ppm 64 128 576 384 '' '' "$(win_line 2)" 16 700 "$(dock_line 1)" 'alpha on desk one' 0 1
   printf 'w' >&3
   await 'desk word 769'
-  sleep 1
+  sleep 0.1
   hmp 'screendump .deskw2.ppm'
   desk_is .deskw2.ppm 64 128 576 384 "$(win_line 8)" '' '' 16 700 "$(dock_line 1)" 'desk one shown' 1 0
   printf 'w' >&3
   await 'desk assign a 0'
   await 'desk word 257'
-  sleep 1
+  sleep 0.1
   hmp 'screendump .deskw3.ppm'
   desk_is .deskw3.ppm 64 128 576 384 '' '' '' 16 700 "$(dock_line 1)" 'desk one empty' 0 0
   printf 'w' >&3
   await 'desk word 256'
-  sleep 1
+  sleep 0.1
   hmp 'screendump .deskw4.ppm'
   desk_is .deskw4.ppm 64 128 576 384 "$(win_line 8)" '' "$(win_line 2)" 16 700 "$(dock_line 1)" 'both home' 1 1
   printf 'q' >&3
@@ -2255,36 +2441,42 @@ PYLOCK
   sleep 1
   hmp 'screendump .launch1.ppm'
   notice_fold .launch1.ppm 680 772 560 256 "$(awk '$1 == "launchr" { print $2; exit }' "$dock_expected")" 'the launcher whole'
+  # Count launcher comps from the post-spring baseline, not from zero:
+  # the spring's dip and settle both land on y=772, so the curve itself
+  # contributes two `comp 680 772` lines — absolute counts treated those
+  # as key frames and let later states race the screendump (T-30's family).
+  lc0=$(grep -caF -- 'comp 680 772' "$log")
   printf 'e' >&3
-  await_count 'comp 680 772' 2
+  await_count 'comp 680 772' $((lc0 + 1))
   printf 'd' >&3
-  await_count 'comp 680 772' 3
+  await_count 'comp 680 772' $((lc0 + 2))
   abs 274 21239
   sleep 1
   hmp 'screendump .launch2.ppm'
   notice_fold .launch2.ppm 680 772 560 256 "$(awk '$1 == "launchr" { print $2 }' "$dock_expected" | sed -n 2p)" 'the launcher narrowed'
   # the line cleared first: the blank state the golden's own — the two
-  # backspaces the 'ed' came from, the caret the only witness
+  # backspaces the 'ed' came from, the caret the only witness; each
+  # backspace's frame is awaited so blank precedes the first z
   printf '\010\010' >&3
-  await_count 'comp 680 772' 4
+  await_count 'comp 680 772' $((lc0 + 4))
   printf 'z' >&3
-  await_count 'comp 680 772' 5
+  await_count 'comp 680 772' $((lc0 + 5))
   printf 'z' >&3
-  await_count 'comp 680 772' 6
+  await_count 'comp 680 772' $((lc0 + 6))
   abs 274 21239
   sleep 1
   hmp 'screendump .launch3.ppm'
   notice_fold .launch3.ppm 680 772 560 256 "$(awk '$1 == "launchr" { print $2 }' "$dock_expected" | sed -n 3p)" 'the launcher blank'
   printf '\010\010' >&3
-  await_count 'comp 680 772' 7
+  await_count 'comp 680 772' $((lc0 + 8))
   abs 274 21239
   sleep 1
   hmp 'screendump .launch4.ppm'
   notice_fold .launch4.ppm 680 772 560 256 "$(awk '$1 == "launchr" { print $2; exit }' "$dock_expected")" 'the launcher whole again'
   printf 'c' >&3
-  await_count 'comp 680 772' 8
+  await_count 'comp 680 772' $((lc0 + 9))
   printf 'o' >&3
-  await_count 'comp 680 772' 9
+  await_count 'comp 680 772' $((lc0 + 10))
   printf '\n' >&3
   await_count 'desktop counter up' 3
   sleep 0.3
@@ -2305,15 +2497,19 @@ PYLOCK
   abs 15462 32160
   btn true
   btn false
-  await_count 'comp 680 772' 10
+  # The second launcher spring is the second `motion spring 8` line in
+  # this boot; its settle comp precedes the line, so the baseline below
+  # holds every spring frame and none of the reopen's key frames yet.
+  await_count 'motion spring 8' 2
+  lc1=$(grep -caF -- 'comp 680 772' "$log")
   hmp 'sendkey t'
-  await_count 'comp 680 772' 11
+  await_count 'comp 680 772' $((lc1 + 1))
   hmp 'sendkey e'
-  await_count 'comp 680 772' 12
+  await_count 'comp 680 772' $((lc1 + 2))
   hmp 'sendkey r'
-  await_count 'comp 680 772' 13
+  await_count 'comp 680 772' $((lc1 + 3))
   hmp 'sendkey m'
-  await_count 'comp 680 772' 14
+  await_count 'comp 680 772' $((lc1 + 4))
   hmp 'sendkey ret'
   await 'comp 250 270'
   await "frame $(app_line 31)"
@@ -2457,16 +2653,22 @@ PYLOCK
   # re-lays from — the window where the resize beats left it: the edge
   # resize's 1030 the pre-snap the cells saved (the toggle's restore
   # moved the seat, never the size).
+  # Whole-file greps name pre-snap lines if the counts are absolute:
+  # the edge resize already printed 'resize 1030 608' twice (the
+  # restore's own tag and its resize event do the same), and the
+  # session's earlier 'terminal down' already stands in the log. Wait
+  # on the increments from here so the lift and Ctrl+Q cannot outrun
+  # the restore and hand the next focus to the dock gap (T-30 family).
+  rs0=$(grep -caF -- 'resize 1030 608' "$log")
   abs 1706 1092
   btn true
-  await_count 'resize 1030 608' 2
-  await 'comp 250 130 '
-  await 'comp 250 130 '
+  await_count 'resize 1030 608' $((rs0 + 2))
   btn false
   # the session's own end: Ctrl+Q ends the loop, the sink and the
   # close behind it, the exit the desktop's line
+  td0=$(grep -caF -- 'terminal down' "$log")
   printf '\021' >&3
-  await 'terminal down'
+  await_count 'terminal down' $((td0 + 1))
   abs 274 21239
   sleep 1
   # The REPL beats: the dock's gap focuses the panel, the serial's
@@ -2522,17 +2724,28 @@ PYLOCK
   abs 31574 6493
   btn true
   btn false
-  await 'comp 0 0'
+  # The press's own wallpaper repaint and present come well after the
+  # press under TCG (list_dir, view rebuild, the pixel digest): the
+  # old whole-file 'comp 0 0' await matched a pre-press line at once.
+  # Anchor on the entered view's frame line and the present's comp
+  # below it — comp_compose (the display flush) precedes the print.
+  await 'frame 3561773338'
+  fln=$(awk '$0 == "frame 3561773338" { n = NR } END { print n + 0 }' "$log")
+  await_after "$fln" 'comp 0 0 '
   abs 274 21239
   sleep 1
   hmp 'screendump .folder.ppm'
   apps_is .folder.ppm 0 0 '' 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'inside the folder' 'folder:..,doc:one.txt' 0 ''
+  lup=$(wc -l < "$log" | tr -d ' ')
   abs 31574 2124
   btn true
   btn false
-  await 'comp 0 0'
+  await_after "$lup" 'frame 1586168726'
+  ufr=$(awk -v s="$lup" 'NR > s && $0 == "frame 1586168726" { print NR; exit }' "$log")
+  await_after "$ufr" 'comp 0 0 '
+  lrm=$(wc -l < "$log" | tr -d ' ')
   feed 'rm a/one.txt'
-  await 'comp 0 0'
+  await_after "$lrm" 'comp 0 0 '
   # ---- the notification center (emo-desktop M25, A25.3) ----
   #
   # The editor's `Ctrl+S` byte is its save: the buffer's rows onto the
@@ -2555,14 +2768,13 @@ PYLOCK
   printf '\023' >&3
   await_count 'save' 1
   printf '\021' >&3
-  sleep 1
   await_count 'desktop editor exit 0' 2
   await "frame $notify_card"
   await 'comp 1584 32'
   # the sprite parked off the card's rect — the model's eye folds the
   # window alone, the cursor plane's pixels beside it
   abs 274 21239
-  sleep 0.5
+  sleep 1
   hmp 'screendump .card.ppm'
   notice_fold .card.ppm 1584 32 320 72 "$notify_card" 'card'
   abs 1433 364
@@ -2571,7 +2783,7 @@ PYLOCK
   await "frame $notify_panel"
   await 'comp 1588 24'
   abs 274 21239
-  sleep 0.5
+  sleep 1
   hmp 'screendump .panel.ppm'
   notice_fold .panel.ppm 1588 24 320 1016 "$notify_panel" 'panel'
   abs 29013 2427
@@ -2580,7 +2792,7 @@ PYLOCK
   await "frame $notify_panel_dnd"
   await 'comp 1588 24'
   abs 274 21239
-  sleep 0.5
+  sleep 1
   hmp 'screendump .dnd.ppm'
   notice_fold .dnd.ppm 1588 24 320 1016 "$notify_panel_dnd" 'panel, dnd on'
   feed 'exec editor.elf'
@@ -2590,12 +2802,11 @@ PYLOCK
   printf '\023' >&3
   await_count 'save' 2
   printf '\021' >&3
-  sleep 1
   await_count 'desktop editor exit 0' 3
   await "frame $notify_panel2"
   await 'comp 1588 24'
   abs 274 21239
-  sleep 0.5
+  sleep 1
   hmp 'screendump .supp.ppm'
   notice_fold .supp.ppm 1588 24 320 1016 "$notify_panel2" 'panel, two rows'
   if [ "$(grep -caF -- "frame $notify_card" "$log")" -ne 1 ]; then
@@ -2613,55 +2824,7 @@ PYLOCK
   # own trace would move the next boot's icons
   feed 'rm editor.txt'
   sleep 1
-  # The preemption proof (EmoOS T8.21): the spinner — the busy app, a
-  # disk ELF with no window, no message, no yield, and no announce
-  # until its loop is out (the runtime's println is a write ecall per
-  # byte, so a word printed mid-loop would interleave with whatever the
-  # shell prints that instant) — exec'd from the REPL's own command.
-  # The echo fed while the loop runs is the proof the tick's quota step
-  # spends the spinner's slice and the scheduler dispatches the shell:
-  # the cooperative hart would leave the echo nothing until the count
-  # was out — the spinner is spawned before the exec's reply, so the
-  # first pick after the answer is the spinner's, and its silence ends
-  # only at the loop's end. The order is the assertion — the answer on
-  # the wire while `spin done` is not, the done only after the loop.
-  # The echo rides behind the exec's own feed: the desktop loop's read
-  # drains the stream FIFO, the line-2 bytes wait for the exec's
-  # answer, and the back-to-back feeds are the golden's own
-  # established shape.
-  feed 'exec spin.elf'
-  feed 'echo spin still'
-  await 'spin still'
-  if grep -qF -- 'spin done' "$log" 2>/dev/null; then
-    echo "run.sh: the spinner's done preceded the REPL's echo — the hart was never preempted" >&2
-    kill "$qemu_pid" 2>/dev/null || true
-    exit 1
-  fi
-  # the done's own budget, past the echo's deadline: the loop's end is
-  # the machine's own pace, and the count is sized so it lands after the
-  # shell's echo has drained whole (the runtime's println is a write
-  # ecall per byte — a line landing mid-echo weaves with the echo's
-  # bytes and never forms its literal). 3600 rounds, 360 s: the pace is
-  # the loop's own page placement under TCG — the translation blocks
-  # chain within a page, so a loop whose bytes straddle a 4 KiB
-  # boundary pays the block lookup every iteration: the same 4e9
-  # instructions measured 18 s sitting inside one page and 170 s
-  # straddling one (2026-11-11, the machine code identical both ways;
-  # this build's loop straddles). The budget holds twice the straddle.
-  local spin_done=0
-  for _ in $(seq 1 3600); do
-    if grep -qF -- 'spin done' "$log" 2>/dev/null; then
-      spin_done=1
-      break
-    fi
-    kill -0 "$qemu_pid" 2>/dev/null || break
-    sleep 0.1
-  done
-  if [ "$spin_done" -ne 1 ]; then
-    echo "run.sh: the spinner never finished its loop" >&2
-    kill "$qemu_pid" 2>/dev/null || true
-    exit 1
-  fi
+  spin_preempt
   # The counter command (T7.5, docs/ui.md): the machine's program —
   # the console renderer pass (T7.4) — begun from the prompt, the
   # full-boot golden's beat between the shell and the filesystem
@@ -2861,7 +3024,11 @@ PYLOCK
   # beta window and the duo's counter both mounted where the old mode's
   # center put them ('comp 576 384' twice) — is two beats, each in its
   # era's place; A14.3's centered places split the pair.
-  for line in 'sv39 8 0x8' 'blk 16384 ready' 'gpu 1920x1080 ready' 'input ready' 'pointer ready' 'gpu flush ok' 'gpu 1920x1080 ready' 'gpu restart ok' "$mount1" '0:97' '1:98' '2:99' '3:100' '4:101' "$mount2" 'fs restart ok' 'user: staged' 'U-MODE 500500' 'gate 500500 w0 r2' 'echo 88' 'fs rw ok' 'fs ls 11' 'doomed' 'user fault 21 cause 13' 'addr 0x80000000' 'greedy' 'user heap 22 gone' 'smash' 'user fault 23 cause 15' 'addr 0x40000000' 'reach' 'user fault 24 cause 15' 'addr 0xffffffc080200000' 'born' 'wait 7' 'output 1920x1080' 'present ok' 'byte 97' 'byte 98' 'byte 113' 'screen 0x86800000 ok' 'screen r5' 'keys?' 'key 1 16 1' 'byte 75' 'move 0 16384' 'move 1 16384' 'present r3' 'close r4' 'win 1' 'present r4' 'role toplevel r4' 'win ok' 'win sum 2803875840' 'format 0 ok' 'format 1 r4' 'scale 1 ok' 'scale 2 ok' 'scale 0 r4' 'shape 10 16 ok' 'shape r4' 'protocol 1' 'comp 0 0 765722774' 'win shown' 'comp 48 32 879805928' 'popup up' 'comp 400 32 4030835270' 'sub up' 'parent panel r4' 'comp 0 1048 3014083584' 'panel up' 'parent gone r4' 'resize role r4' 'win moved' 'comp 16 32 2015241062' 'win focused' 'comp 16 32 ' 'resize 576 160 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'resize event 576 160' 'resize r4' 'comp 16 32 ' 'resize 512 128 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'popup closed' 'sub closed' 'panel closed' 'win closed' 'win 0' 'comp 96 320 168531364' 'client up 5' 'user fault 29 cause 15' 'addr 0x20000000' 'comp reclaim 29' 'comp 512 320 129906084' 'client up 6' 'client back' 'desk range 32767 32767' 'desk a 7' 'desk b 8' 'comp 64 128' 'comp 576 384' 'desk focus 7' 'desk key 7 1' 'desk focus 8' 'desk drag 8 96 160' 'desk drag 8 576 384' 'desk key 8 1' 'desk b 10' 'comp 64 128' 'desk assign a 1' 'desk word 768' 'comp 0 0' 'desk word 769' 'comp 64 128' 'desk assign a 0' 'desk word 257' 'comp 0 0' 'desk word 256' 'desk 0' ' _____                   ' $'\033[36m   ____     ____  ' 'emo-os>' 'clock ' 'comp 0 0 884125748' 'desktop icons 2' 'comp 0 0' 'comp 0 1040' 'desktop counter up' 'comp 0 1040' 'comp 0 0' 'comp 768 476' 'add 1' 'sub 0' 'desktop files up' 'comp 0 1040' 'comp 0 0' 'comp 374 238' 'sel files.emo' 'open files.emo' 'desktop editor up' 'comp 0 1040' 'comp 0 0' 'comp 374 476' 'put a' 'newline' 'put b' 'shortcut desk 1' 'shortcut desk 0' 'comp 868 590' 'comp 768 476' 'comp 772 500' 'comp 0 212' 'comp 4 236' 'comp 768 476' 'comp 772 500' 'comp 768 476' 'comp 768 476' 'comp 772 500' 'desktop counter exit 0' 'comp 0 1040' 'comp 0 0' 'desktop files exit 0' 'comp 0 1040' 'comp 0 0' 'desktop editor exit 0' 'comp 0 1040' 'comp 0 0' 'desk 1' 'comp 0 0' 'desktop counter up' 'comp 0 1040' 'desk 513' 'comp 0 0' "frame $(app_line 1)" 'desk 514' 'comp 0 0' 'comp 768 476' 'desktop counter exit 0' 'comp 0 1040' 'desk 1' 'comp 0 0' 'desk 0' 'comp 0 0' 'comp 1636 32' 'comp 0 0' 'comp 0 0' 'commands: help echo ls cat write rm counter exec passwd lock poweroff' 'echo repl answers' 'hello.txt' 'comp 0 0' 'EmoOS boots from disk' 'comp 0 0' 'cat: no such file' 'bogus: unknown command' 'exec: bad argument' 'desktop: no such file' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel" "frame $notify_panel_dnd" 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel2" 'spin still' 'spin done' 'poweroff' 'dma 0xffffffc08' 'frames 3038 2747'; do
+  # The ledger's gross pair re-pinned for HEAD's block sizes (T-14's
+  # numeric/string claims changed the arena carve cadence; '3038 2747'
+  # was the Dec 12 compiler's pair): both boots measure '3054 2763',
+  # and the live-block net taken - given is 291 in both pairs.
+  for line in 'sv39 8 0x8' 'blk 16384 ready' 'gpu 1920x1080 ready' 'input ready' 'pointer ready' 'gpu flush ok' 'gpu 1920x1080 ready' 'gpu restart ok' "$mount1" '0:97' '1:98' '2:99' '3:100' '4:101' "$mount2" 'fs restart ok' 'user: staged' 'U-MODE 500500' 'gate 500500 w0 r2' 'echo 88' 'fs rw ok' 'fs ls 11' 'doomed' 'user fault 21 cause 13' 'addr 0x80000000' 'greedy' 'user heap 22 gone' 'smash' 'user fault 23 cause 15' 'addr 0x40000000' 'reach' 'user fault 24 cause 15' 'addr 0xffffffc080200000' 'born' 'wait 7' 'output 1920x1080' 'present ok' 'byte 97' 'byte 98' 'byte 113' 'screen 0x86800000 ok' 'screen r5' 'keys?' 'key 1 16 1' 'byte 75' 'move 0 16384' 'move 1 16384' 'present r3' 'close r4' 'win 1' 'present r4' 'role toplevel r4' 'win ok' 'win sum 2803875840' 'format 0 ok' 'format 1 r4' 'scale 1 ok' 'scale 2 ok' 'scale 0 r4' 'shape 10 16 ok' 'shape r4' 'protocol 1' 'comp 0 0 765722774' 'win shown' 'comp 48 32 879805928' 'popup up' 'comp 400 32 4030835270' 'sub up' 'parent panel r4' 'comp 0 1048 3014083584' 'panel up' 'parent gone r4' 'resize role r4' 'win moved' 'comp 16 32 2015241062' 'win focused' 'comp 16 32 ' 'resize 576 160 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'resize event 576 160' 'resize r4' 'comp 16 32 ' 'resize 512 128 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'popup closed' 'sub closed' 'panel closed' 'win closed' 'win 0' 'comp 96 320 168531364' 'client up 5' 'user fault 29 cause 15' 'addr 0x20000000' 'comp reclaim 29' 'comp 512 320 129906084' 'client up 6' 'client back' 'desk range 32767 32767' 'desk a 7' 'desk b 8' 'comp 64 128' 'comp 576 384' 'desk focus 7' 'desk key 7 1' 'desk focus 8' 'desk drag 8 96 160' 'desk drag 8 576 384' 'desk key 8 1' 'desk b 10' 'comp 64 128' 'desk assign a 1' 'desk word 768' 'comp 0 0' 'desk word 769' 'comp 64 128' 'desk assign a 0' 'desk word 257' 'comp 0 0' 'desk word 256' 'desk 0' ' _____                   ' $'\033[36m   ____     ____  ' 'emo-os>' 'clock ' 'comp 0 0 884125748' 'desktop icons 2' 'comp 0 0' 'comp 0 1040' 'desktop counter up' 'comp 0 1040' 'comp 0 0' 'comp 768 476' 'add 1' 'sub 0' 'desktop files up' 'comp 0 1040' 'comp 0 0' 'comp 374 238' 'sel files.emo' 'open files.emo' 'desktop editor up' 'comp 0 1040' 'comp 0 0' 'comp 374 476' 'put a' 'newline' 'put b' 'shortcut desk 1' 'shortcut desk 0' 'comp 868 590' 'comp 768 476' 'comp 772 500' 'comp 0 212' 'comp 4 236' 'comp 768 476' 'comp 772 500' 'comp 768 476' 'comp 768 476' 'comp 772 500' 'desktop counter exit 0' 'comp 0 1040' 'comp 0 0' 'desktop files exit 0' 'comp 0 1040' 'comp 0 0' 'desktop editor exit 0' 'comp 0 1040' 'comp 0 0' 'desk 1' 'comp 0 0' 'desktop counter up' 'comp 0 1040' 'desk 513' 'comp 0 0' "frame $(app_line 1)" 'desk 514' 'comp 0 0' 'comp 768 476' 'desktop counter exit 0' 'comp 0 1040' 'desk 1' 'comp 0 0' 'desk 0' 'comp 0 0' 'comp 1636 32' 'comp 0 0' 'comp 0 0' 'commands: help echo ls cat write rm counter exec passwd lock poweroff' 'echo repl answers' 'hello.txt' 'comp 0 0' 'EmoOS boots from disk' 'comp 0 0' 'cat: no such file' 'bogus: unknown command' 'exec: bad argument' 'desktop: no such file' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel" "frame $notify_panel_dnd" 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel2" 'spin still' 'spin done' 'poweroff' 'dma 0xffffffc08' 'frames 3054 2763'; do
     pos=$(grep -aboF -- "$line" "$log" | cut -d: -f1 | awk -v p="$prev" '$1 > p { print; exit }' || true)
     if [ -z "$pos" ]; then
       echo "run.sh: the console never delivered '$line' after byte $prev; a reader's byte is lost" >&2
@@ -3155,17 +3322,16 @@ PYLOCK
 }
 
 # The SBI fallback drives the tick when the CPU has no Sstc to delegate.
-# The first boot meets the blank disk: the filesystem formats it, the
-# machine installs its apps, and its restarted instance counts the
-# ten files (the six images, the wallpaper's art, the two photo
-# wallpapers, and the boot file).
+# The first boot is the plain boot on a blank disk: the filesystem formats
+# it, the kernel installs its apps and the boot file (ten files after the
+# restart's mount), and the host adds hello.txt as the eleventh. The leg
+# proves tick ticks and preemption under SBI set_timer; the full proof
+# choreography runs once on the sstc leg.
 boot 'rv64,sstc=false' legacy '.qemu.log' 'fs gen 1 files 0' 'fs gen 2 files 10' 1 installed
-echo "run.sh: legacy SBI set_timer ticks: greeting, sv39, proof, fs format, install, console, gpu, input, pointer, fs restart, user, fs roundtrip, kill, screen, frame, keys, pointer plane, win, comp restart, desk, desktop, exits, spinner, frames, self-exit"
-# The stimecmp transport when it does. The second boot meets the volume
-# the first left — the eleven files (the six images, the wallpaper's
-# art, the two photo wallpapers, the boot file, and hello's own; the
-# session's other writes are gone before the end) — keeps the images
-# (`kept` naming each), and formats nothing: the mount table came off
-# the disk.
+echo "run.sh: legacy SBI set_timer ticks: tick proof, fs format, install, fs restart, shell roundtrip, spinner preemption, dma, SBI set_timer ecalls"
+# The stimecmp transport when it does. The second boot is the proof
+# boot: it meets the eleven-file volume the first left, keeps the
+# images (`kept` naming each), formats nothing (the mount table came off
+# the disk), and runs the full GUI, desktop, corpus and ledger goldens.
 boot 'rv64,sstc=true' sstc '.qemu-sstc.log' 'fs gen 3 files 11' 'fs gen 4 files 11' 0 kept
 echo "run.sh: sstc stimecmp ticks: greeting, sv39, proof, fs mount, install kept, console, gpu, input, pointer, fs restart, user, fs roundtrip, kill, screen, frame, keys, pointer plane, win, comp restart, desk, desktop, exits, spinner, frames, self-exit, 1 ecall"

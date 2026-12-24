@@ -387,10 +387,16 @@ emo_user_replace:
     call emo_space__grow_reap
     # The new arena (T1.3/T8.9): the service's run, claimed, the
     # freelist's head cleared at its end; the old mailbox is empty.
+    # The slot's arena words are physical addresses — the domain the
+    # U-mode pass and its freelist links use (TOFIX T-57).
     sd zero, 24(s0)
     sd zero, 32(s0)
     ld t0, 32(sp)
     ld t1, 40(sp)
+    slli t0, t0, 32
+    srli t0, t0, 32
+    slli t1, t1, 32
+    srli t1, t1, 32
     sd t0, 576(s0)
     sd t1, 584(s0)
     sd t0, 880(s0)

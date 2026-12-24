@@ -397,10 +397,11 @@ emo_os_trap_trampoline:
     # spawn carve reads them — so the boot pass's progress lands in
     # the boot pair below. A trap from the kernel's own code saves
     # nothing: the kernel's processes allocate against their own
-    # slot's arena directly. The slot's words are kernel addresses
-    # (T6.1), the cells the user's — the pass runs on the identity
-    # alias — so the cursor crosses with the offset added; the boot
-    # pass's pair round-trips the user's values as they are.
+    # slot's arena directly. The user slot's words hold physical
+    # addresses — the domain the pass's page table maps its arena at
+    # and the domain its freelist links carry — so the save copies the
+    # values whole (the cells themselves read via their kernel alias);
+    # the boot pass's pair round-trips the user's values as they are.
     la t0, emo_os_trap_frame
     ld t0, 0(t0)             # the frame's base (T6.3)
     ld t0, 144(t0)
@@ -450,9 +451,10 @@ emo_os_trap_trampoline:
                              # the low window of no single table names
                              # whole (emo-desktop A11.1); the half is
                              # mapped in every table, the alias reaches
-                             # any image's words
-    li t4, EMO_KOFF
-    add t1, t1, t4           # the running pass's cursor, the kernel's
+                             # any image's words. The value itself stays
+                             # in the physical identity domain: kernel
+                             # trap code and U-mode share these slots
+                             # and the arena's freelist links (TOFIX T-57).
     sd t1, 576(t2)
     # the end goes with it (emo-desktop A11.1): a boot-image pass's end
     # is its run's, dressed at the spawn and constant — but an exec'd
@@ -460,14 +462,12 @@ emo_os_trap_trampoline:
     # the run's at entry — the resume writes both words back, and an
     # end the kernel slot kept from the spawn would be the run's, the
     # arena's cursor the heap's: gone at its first allocation. The end
-    # rides beside the cursor, both worlds' words whole.
+    # rides beside the cursor, both worlds' words whole, physical too.
     ld t0, 8(t5)             # the pair's end cell, beside the cursor's
     beqz t0, .Larena_saved
     li t4, EMO_KOFF
-    add t4, t0, t4           # the same kernel alias
+    add t4, t0, t4           # the same kernel alias for the cell address
     ld t1, 0(t4)
-    li t4, EMO_KOFF
-    add t1, t1, t4           # the running pass's end, the kernel's
     sd t1, 584(t2)
     j .Larena_saved
 .Larena_boot:
@@ -1279,19 +1279,18 @@ emo_os_trap_resume:
 .Larena_pair_in:
     ld t0, 0(t3)             # the arena cursor word's address
     beqz t0, .Larena_ready   # nothing staged: nothing to hand over
-    li t4, EMO_KOFF
+    li t4, EMO_KOFF          # only the cell's address takes the kernel
+                             # alias (the resume runs on the incoming
+                             # pass's own table, which need not map a
+                             # disk ELF's cells at identity — A11.1);
+                             # the values are already physical, one
+                             # domain shared by slot, cell and links
     ld t2, 576(t1)
-    sub t2, t2, t4           # the passer's cursor, as the user addresses
-    add t0, t0, t4           # it — through the pointer's kernel alias,
-    sd t2, 0(t0)             # the resume runs on the incoming pass's own
-                             # table, and the cells' image may be a disk
-                             # ELF whose words no other table maps at
-                             # identity (emo-desktop A11.1) — becomes the
-                             # arena's
+    add t0, t0, t4
+    sd t2, 0(t0)
     ld t0, 8(t3)             # and the end word beside it
     beqz t0, .Larena_ready
     ld t2, 584(t1)
-    sub t2, t2, t4
     add t0, t0, t4
     sd t2, 0(t0)
     j .Larena_ready

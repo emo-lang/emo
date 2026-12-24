@@ -181,11 +181,12 @@ cat %s
 
 (* The kernel's own QEMU smoke, wired into the suite: the project tree
    builds into a scratch copy — the user image first (the kernel embeds
-   it), then the kernel — and run.sh boots it, its assertions (the Sv39
-   line — the kernel paged on the table it built — the tick proof on
-   both timer transports, the five console deliveries, the echo, the
-   staged user program's greeting, the frame allocator's account, the
-   self-exit) deciding the test. *)
+   it), then the kernel — and run.sh boots it twice: a slim plain boot
+   on the legacy SBI set_timer transport (tick proof, fs install, shell
+   roundtrip, spinner preemption, poweroff ecall count) and the full
+   proof boot on sstc stimecmp (the Sv39 line, the five console
+   deliveries, the user proof chain, the desktop and corpus goldens,
+   the frame allocator's account, 1 ecall for the whole boot). *)
 let smoke_tests =
   [
     tc "the kernel's run.sh smoke passes" (fun () ->
@@ -552,13 +553,12 @@ let smoke_tests =
         Alcotest.(check bool)
           "the notification center's corpus file is in the tree" true
           (Sys.file_exists notify_expected);
-        (* The budget (2026-11-11, re-read 2026-11-20): one run is two
-           boots, each a whole session — the spinner's loop alone
-           measured 170 s a boot when its bytes straddle a page boundary
-           under TCG, 18 s when they do not — and the choreography has
-           grown since (M24–M32's beats), the whole run now measured
-           past twenty-five minutes; the budget holds the measured
-           reality with room, the deadline still the hung runner's kill. *)
+        (* The budget: the legacy leg is a plain boot (tick proof, fs
+           install, shell, spinner preemption, poweroff); the full GUI
+           and corpus choreography runs once on the sstc leg, and the
+           spinner's loop is 6e8 iterations (~6–40 s under TCG rather
+           than the old 4e9 count's minutes). The budget holds ample
+           headroom on TCG, the deadline still the hung runner's kill. *)
         let out, err, status =
           run_cmd ~timeout:2400.0
             (Printf.sprintf
@@ -919,6 +919,9 @@ let gc_metal_tests =
            kernel runs its five readers' proof as it always did. The
            feed waits for the checksum line (the kernel reads the five
            bytes there), the gold waits for the demo's last line. *)
+        (* An 8 MiB volume like run.sh's and start.sh's: the app images the
+           current compiler builds total over 4.2 MB before the volume's
+           metadata sectors, so the old 4 MiB image ran out on terminal. *)
         let boot i =
           let log = Filename.concat root (Printf.sprintf "boot%d.log" i) in
           let blk = Filename.concat root (Printf.sprintf "blk%d.img" i) in
@@ -928,7 +931,7 @@ let gc_metal_tests =
               {|
 set -e
 mkfifo %s
-dd if=/dev/zero of=%s bs=4194304 count=1 status=none
+dd if=/dev/zero of=%s bs=8388608 count=1 status=none
 qemu-system-riscv64 -machine virt -nographic -display none -global virtio-mmio.force-legacy=false -drive file=%s,format=raw,if=none,id=emoos-blk -device virtio-blk-device,drive=emoos-blk -device virtio-gpu-device,xres=1920,yres=1080 -device virtio-keyboard-device -device virtio-tablet-device -device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,data-len=8 -kernel %s <%s >%s 2>&1 &
 qemu_pid=$!
 exec 3>%s

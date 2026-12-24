@@ -46,7 +46,7 @@ rebuilt from the name table at every mount.
 ## The disk
 
 The disk is the block device the driver found (T7.1): 512-byte
-sectors — 8192 of them on the 4 MiB image `run.sh` creates (the disk
+sectors — 16384 of them on the 8 MiB image `run.sh` creates (the disk
 ELFs' install, emo-desktop A11.1, names three whole images the
 volume's business). The layout
 is fixed by sector number:
@@ -253,8 +253,9 @@ the gate (the write verb's discipline, T6.2):
 
 A name is 1 to 24 bytes and carries no NUL and no newline (reason 4
 otherwise); a gate write is at most 2048 bytes (reason 4 — the
-request slot's staging), a kernel client's write at most 1 MiB (the
-format's own bound, the disk ELFs' install the caller it names); a
+request slot's staging), a kernel client's write at most 2 MiB
+(`write_max`, the service's bound — the disk ELFs' install is its named
+caller and the images now exceed 1 MiB); a
 name no entry
 holds is **reason 6, no such file** — a reason the table did not have
 and the `syscall` package names (`"no such file"`); a full name table
@@ -309,7 +310,7 @@ wait.
 ## Bounds
 
 - One disk, one volume, a flat namespace, whole-file operations; 64
-  files of up to 24-byte names; 2048 bytes per gate write (1 MiB per
+  files of up to 24-byte names; 2048 bytes per gate write (2 MiB per
   kernel client's); a file is one
   contiguous extent.
 - Durability is the device's completion: there is no flush verb and

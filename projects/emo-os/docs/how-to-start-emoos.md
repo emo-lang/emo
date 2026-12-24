@@ -81,12 +81,19 @@ $ ./run.sh
 and boots the machine twice — the first boot meets a blank disk and
 formats it, the second mounts the volume the first left, so the two
 boots are one story — the first with the SBI `set_timer` fallback
-driving the tick, the second with the `stimecmp` transport. Each boot
-runs the whole serial chain (bring-up, the proofs, the shell exchange
-starting the machine's program, the filesystem roundtrip, the C
-door's first cross-built program, the exit route) and asserts every
-line's presence and order; a missing or misordered line fails the
-run. Once the compositor's moved copy has
+driving the tick, the second with the `stimecmp` transport. The two
+legs divide the work. The `legacy` boot is a plain boot (no loader
+tag): it asserts the tick proof's checksum and verdict, the
+filesystem format/install and restart mounts, the shell roundtrip,
+the spinner's preemption order and the exit route's DMA line, and
+verifies `set_timer`'s many SBI ecalls; it writes `hello.txt` so the
+volume holds the eleven files the second boot expects. The `sstc`
+boot carries the proof loader tag and runs the whole serial chain
+(bring-up, the proofs, the shell exchange starting the machine's
+program, the filesystem roundtrip, the desktop sessions, the spinner
+and the exit route) and asserts every line's presence and order; a
+missing or misordered line fails the run, and its trace shows exactly
+one SBI ecall (`supervisor_ecall`) for the poweroff. Once the compositor's moved copy has
 landed, the monitor's screendump takes the display's PPM and every
 pixel is read back against the composition history's union — the
 golden has eyes as well as ears (T8.8). Three consecutive runs
@@ -174,8 +181,9 @@ puts the proof tag on the user cells page's last word,
 and the kernel reads it at its entry — its five readers' proof (T3.7)
 is the chain's first beat — as the user image does at its own first
 statement (its chain). Without the device the word is RAM's zero: the
-plain boot, no proof run. `run.sh` carries the device (the golden is
-the chain's own) and `start.sh` adds it for `--proof` alone; by hand,
+plain boot, no proof run. `run.sh`'s `sstc` leg carries the device (the
+full chain's golden) while its `legacy` leg omits it for a plain boot,
+and `start.sh` adds it for `--proof` alone; by hand,
 add it to the command above. A word that is neither zero nor the tag
 is nobody's: the kernel names it (`boot word 0x…`) and the machine
 powers off — a flag typed wrong is not a plain boot in disguise.

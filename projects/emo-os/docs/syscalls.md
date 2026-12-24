@@ -662,6 +662,13 @@ so the user image's own allocator charges whichever pass is running:
 | `0x87fffff0` | the dash word (emo-desktop M38's A38.2) — the loader's second word, the user image's to read: `0x44415348454D4F21` ("DASHEMO!") runs `dash-test.sh`'s acceptance at the root's shell stage, zero leaves the volume's dash to the terminal's own session |
 | `0x87fffff8` | the boot word (T18.4's re-cut) — the machine's loader writes it before the boot, no stub and no shim touches it, and the kernel and the user image each read it at their entry: zero is the plain boot, `0x50524F4F46454D4F` asks the proof chain (the kernel's five readers' proof, then the user image's chain), any other word is the kernel's loud end (`boot word 0x…`, then the poweroff) |
 
+For a user pass the arena cursor and end crossing this boundary (between
+the user root slot's words and kernel slot words `576`/`584`) are physical
+addresses, never `koff`-shifted high-alias ones: U-mode `emo_alloc` links
+and reads freelist nodes in the physical domain its page tables map, and
+the trap shim saves and restores the pair without shifting it. Kernel S-mode
+green threads keep their high-alias slot words.
+
 The boot word is the page's last word on purpose: the stub's and the
 shim's cells grow up from the page's base, and the two never meet; the
 dash word sits right below it, out of the kernel's own read (the

@@ -326,6 +326,8 @@ loader 与门共享的内核侧布局(内核的 `link.ld` 给 `.emo_user` 段
 | `0x87fffff0` | dash word(emo-desktop M38 的 A38.2)——loader 的第二个字，留给用户镜像读：`0x44415348454D4F21`（"DASHEMO!"）让 root 的 shell 阶段跑 `dash-test.sh` 的验收，0 则把卷上的 dash 留给终端自己的会话 |
 | `0x87fffff8` | boot word(T18.4 的重切)——机器的 loader 在启动之前写入它，没有任何 stub 或 shim 碰它，内核与用户镜像各在入口处读它：0 是默认启动，`0x50524F4F46454D4F` 要证明链(先是内核的五个读者证明，再是用户镜像的链)，其余的字是内核的响亮终点(`boot word 0x…`，然后断电) |
 
+用户 pass 交接的 arena 光标与终点值（用户 root 槽的字与内核槽字 `576`/`584` 之间来往的值）一律是物理地址，不带 `koff` 高半别名：U 模式的 `emo_alloc` 只在物理域里链接和读取 freelist 节点，trap shim 保存与恢复这对值时不再加减 `koff`。内核自己的 S-mode 绿色线程仍使用高半拼写的槽字。
+
 boot word 特意放在这一页的最后一个字：stub 与 shim 的 cell 从页的基址向上长，两者永不相遇；dash word 就紧挨在它下面，内核不读它（内核对最后一个字单独裁决，旁边的 dash tag 不会触发拒绝）。loader 是 QEMU 的通用设备——`-device loader,addr=0x87fffff8,data=0x50524f4f46454d4f,data-len=8`，`run.sh` 自己的命令行与 `start.sh --proof` 带着它；dash 的 ride 再加一台 `0x87fffff0` 上的设备（`start.sh --dash`）；默认启动不带设备，这些字就是 RAM 的 0。
 
 文件系统的页(T7.2，`.emo_fs`，自 `0x87005000` 起三页)放着门用来路由的服务 pid cell、运行时死亡通知投递去的 supervisor pid cell、暂存环与门填写的四个请求槽;布局见 [`docs/fs.md`](fs.zh-CN.md)。

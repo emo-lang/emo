@@ -3201,7 +3201,25 @@ the launch bounce's motions (P5's).
   past it are unverified. The delivery's probe data and the next
   session's first probe: CHECK.md (2026-12-10); the diagnostic
   probes are out of the tree, the images rebuilt and booting clean,
-  the locks refreshed.
+  the locks refreshed. **Updated 2026-12-24 (TOFIX T-15 round):**
+  the delivery red above was already fixed in `5211a402` (2026-12-12:
+  `seat_maxed` flag, release riding the stream's share, restore
+  presses on the moved bar instead of the bare wallpaper, mount
+  `await_count` sync) — never ticked in the trackers then. Verified
+  this round: `seat reset` 3/3 in the minimal double-click A/B on
+  `5211a402` and HEAD's sources (vs `seat max 1` again 3/3 on
+  `4ca7e3ea`), and unmodified `run.sh` on `5211a402` exiting 0 on
+  both timer transports with all A39.2 beats (toggle, restore, edge
+  resize, snap, unsnap) and goldens green — those beats past the
+  toggle are now verified. A39.2's box stays unticked for its own
+  remaining accept items (`×3` double transport and the win golden's
+  preview states), outside T-15's scope; full record in CHECK.done.md
+  and EmoOS T20.4. Also verified later the same day on HEAD's own
+  compiler (TOFIX T-57 round, after the `Check_arg`, `write_max`,
+  T-57 arena-domain, press-position and relative-count `run.sh`
+  fixes): unmodified repo `run.sh` from a blank disk exits 0 on
+  both timer transports (1222 s) with every A39.2 beat and golden
+  green; A39.2's box stays unticked for the remaining items above.
 - [ ] **A39.3** — Dock stacks, popovers, context menus. The shell
   reads the stack's export (T20.2: the windows' grants, pids, sizes,
   positions — the occlusion want CHECK.md named) and the dock's tiles

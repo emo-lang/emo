@@ -3479,20 +3479,25 @@ def pointer_drain(dev Int64, q Int64) Void {
       if ev_type_of(e) == 1 {
         // the button's rising edge (emo-desktop A11.2): one word for
         // the compositor — the press is the click-to-focus's ear, the
-        // raise judged at the notice's position. The releases ride
-        // the ring and nothing else. The press dirties the report:
-        // a click that moves no axis would otherwise post no notice
-        // at all, and the raise rides the notice like the moves do.
+        // raise judged at the press's own place packed into the cell
+        // (a later move coalesced into the same notice must not move
+        // the click's point). The releases ride the ring and nothing
+        // else. The press dirties the report: a click that moves no
+        // axis would otherwise post no notice at all, and the raise
+        // rides the notice like the moves do.
         if ev_code_of(e) == 272 && ev_value_of(e) == 1 {
-          poke64(pointer_press_cell, 1)
+          var px = peek64(pointer_x_cell)
+          var py = peek64(pointer_y_cell)
+          poke64(pointer_press_cell, 1 | ((px & 65535) << 16) |
+            ((py & 65535) << 32))
           poke64(pointer_dirty_cell, 1)
           // the drag's hand takes the button (emo-desktop A16.5,
           // EmoOS T10.5): the state the move-at's steps ask, and the
           // dedup's anchor — a press names the place a stationary
           // hand must beat before the first step pushes
           poke64(pointer_btn_cell, 1)
-          poke64(pointer_lastx_cell, peek64(pointer_x_cell))
-          poke64(pointer_lasty_cell, peek64(pointer_y_cell))
+          poke64(pointer_lastx_cell, px)
+          poke64(pointer_lasty_cell, py)
           // the press-at (emo-desktop A16.2, EmoOS T10.2): the press's
           // own place, packed raw — the position the axes last named,
           // x in the value's high half and y in its low, riding the
@@ -3502,8 +3507,6 @@ def pointer_drain(dev Int64, q Int64) Void {
           // app's to judge, in the window's own coordinates it scales
           // by the axes' maxima. The shell and the golden's hands leave
           // the type unread.
-          var px = peek64(pointer_x_cell)
-          var py = peek64(pointer_y_cell)
           pointer_ring_push((4 << 48) | (272 << 32) |
             ((px & 65535) << 16) | (py & 65535))
         }
@@ -5714,13 +5717,15 @@ def comp_await_flush() Int64 {
 // (`pointer <x> <y>`, the hotspot's place: the ride would drown in a
 // line per move).
 // The press's raise (emo-desktop A11.2): the click-to-focus's other
-// half — the press cell's word judged at the notice's position, the
-// stack walked topmost first, the window or panel the point lands in
-// raised to the stack's top and named the focused one. A press on the
+// half — the press cell's word judged at the press's own position
+// (bits 16..31 x, bits 32..47 y, bit 0 the pending flag), the stack
+// walked topmost first, the window or panel the point lands in raised
+// to the stack's top and named the focused one. A press on the
 // background names nothing; the focus is then whose it was.
 def comp_press_raise() Void {
-  var hx = (peek64(pointer_x_cell) * peek64(comp_mode_w)) / (peek64(pointer_max_x_cell) + 1)
-  var hy = (peek64(pointer_y_cell) * peek64(comp_mode_h)) / (peek64(pointer_max_y_cell) + 1)
+  var cell = peek64(pointer_press_cell)
+  var hx = (((cell >> 16) & 65535) * peek64(comp_mode_w)) / (peek64(pointer_max_x_cell) + 1)
+  var hy = (((cell >> 32) & 65535) * peek64(comp_mode_h)) / (peek64(pointer_max_y_cell) + 1)
   var was = peek64(comp_focus_cell)
   var hit = 0
   var i = peek64(comp_top_cell)
