@@ -691,6 +691,7 @@ let wasm_goldens =
     "dom_relaxed";
     "template_demo";
     "template_edge";
+    "config_demo";
     "slog_demo";
     "sync_demo";
     "loops";
@@ -792,6 +793,7 @@ let beam_goldens =
     "dom_relaxed";
     "template_demo";
     "template_edge";
+    "config_demo";
     "slog_demo";
     "sync_demo";
     "time_demo";
@@ -993,6 +995,7 @@ let wasi_goldens =
     "dom_relaxed";
     "template_demo";
     "template_edge";
+    "config_demo";
     "slog_demo";
     "sync_demo";
     "loops";
@@ -1167,6 +1170,7 @@ let c_goldens =
     "dom_relaxed";
     "template_demo";
     "template_edge";
+    "config_demo";
     "sync_demo";
     (* time_demo: the wall clock's deterministic half, the calendar
        fields, the timing family's bounded runs — the heartbeat's halt
@@ -5082,6 +5086,31 @@ let riscv64_profile_tests =
               true
               (contains asm "ld ra, 0(sp)\n    addi sp, sp, 24"))
           [ "kernel"; "user" ]);
+    tc
+      "a typed call's Unknown Int64 argument unboxes in the user and app \
+       profiles" (fun () ->
+        (* TOFIX T-16: a native body's dynamic answer is a tagged cell —
+           the strike's line box read from the app's own side — and the
+           raw Int64 slot takes its payload in the user and app profiles;
+           the kernel profile's raw-word ABI passes it through instead. *)
+        let program =
+          lower
+            {|
+def add(n Int64) Int64 { return n + 1 }
+def show(m Map) Int64 { return add(m.get("n")) }
+println(show({ "n": 41 }))
+|}
+        in
+        let unbox =
+          "    call emo_check_param\n    andi a0, a0, -32\n    ld a0, 8(a0)\n"
+        in
+        List.iter
+          (fun profile ->
+            let asm = Emo_codegen.Riscv.emit ~profile program in
+            Alcotest.(check bool)
+              (profile ^ ": the check and unbox ride the call")
+              (profile <> "kernel") (contains asm unbox))
+          [ "user"; "app"; "kernel" ]);
   ]
 
 (* A `foreign def` binds a host symbol on `c` and `ocaml`. On the other

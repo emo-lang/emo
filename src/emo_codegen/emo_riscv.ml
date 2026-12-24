@@ -1717,13 +1717,14 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
   match e.Emo_ir.desc with
   | Check_arg { arg; spec } ->
       emit_expr env d arg;
-      (* Native P_int64/P_float64 calls pass a slot word raw (no unbox in
-         emit_typed_regs_native), and an Unknown receive binding holds raw
-         words too (gate_post's untagged `(op << 32) | caller`), so a tagged
-         type-name test reads raw bits as tags. Tagged P_word and dynamic
-         bodies keep the tagged check. *)
+      (* The kernel profile's native P_int64/P_float64 slots take raw
+         words as they stand (the kernel's ABI: its mailbox bindings hold
+         gate posts and boxed pointers it bit-masks, so a tagged type-name
+         test reads raw bits as tags). In the user and app profiles an
+         Unknown word is tagged like any other dynamic body's, so the
+         check runs before the native argument unboxes it. *)
       if
-        (not env.native)
+        (not env.native) || env.region
         || (spec.Emo_ir.pc_kind <> "Int64" && spec.Emo_ir.pc_kind <> "Float64")
       then emit_param_check_call env spec
   | Const (Emo_ast.L_int i) ->
@@ -1994,16 +1995,19 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
              site pools it; sort and length answer the receiver itself, a
              borrow, or the raw count *)
           if name = "append" then adopt env
-      | Emo_check.BuilderType _ ->
+      | Emo_check.BuilderType elem ->
           if
             (* to_array answers a fresh array born claimed; get answers a
-               claimed word in a dynamic frame (the box, or the retained
-               word) and a borrow in a native frame — the raw entry's
-               read hands the value itself over, no claim owed (TOFIX
-               T-14); push answers the builder itself, a borrow *)
+               claimed word through the tagged entry (a dynamic frame's
+               read, or a native frame's bare builder — its element type
+               stays Unknown, so the value keeps the tagged word the
+               representation rule promises); the raw entry's read in a
+               native frame hands the value itself over, no claim owed
+               (TOFIX T-14); push answers the builder itself, a borrow *)
             name = "to_array"
           then adopt env
-          else if name = "get" then if env.native then () else adopt env
+          else if name = "get" then
+            if env.native && elem <> Emo_check.Unknown then () else adopt env
       | Emo_check.Unknown -> (
           (* a dynamic receiver: the borrow answers (the Box accessors)
              claim at this site; everything else — the instance's
@@ -2767,6 +2771,24 @@ and emit_unbox_result env (r : result_kind) : unit =
       put env "    fld fa0, 8(t0)\n"
   | R_word | R_void -> ()
 
+(* An Unknown-typed argument reaching a native Int64/Float64 parameter in
+   the user and app profiles (TOFIX T-16): the word is a tagged cell — a
+   dynamic call's answer, a Map read — and the native slot wants the raw
+   payload. The kernel profile's native slots take raw words as they
+   stand (the kernel's ABI), so there is nothing to convert there. *)
+and emit_typed_arg_native env (spill : int) (arg : Emo_ir.expr)
+    (k : param_kind option) : unit =
+  match arg.Emo_ir.ety with
+  | Emo_check.Float64 -> put env "    fsd fa0, %d(sp)\n" spill
+  | Emo_check.Unknown ->
+      (match k with
+      | Some (P_int64 | P_float64) when env.region ->
+          put env "    andi a0, a0, -32\n";
+          put env "    ld a0, 8(a0)\n"
+      | _ -> ());
+      put env "    sd a0, %d(sp)\n" spill
+  | _ -> put env "    sd a0, %d(sp)\n" spill
+
 and emit_typed_args env d (conv : conv) (args : Emo_ir.expr list) : unit =
   (* the spills and the bank loads of a typed call, without the call
      itself — the shared shape of a direct call and the interface
@@ -2777,9 +2799,7 @@ and emit_typed_args env d (conv : conv) (args : Emo_ir.expr list) : unit =
       (fun i arg ->
         let spill = temp_offset env (d + i) in
         emit_expr env (d + n) arg;
-        match arg.Emo_ir.ety with
-        | Emo_check.Float64 -> put env "    fsd fa0, %d(sp)\n" spill
-        | _ -> put env "    sd a0, %d(sp)\n" spill)
+        emit_typed_arg_native env spill arg (List.nth_opt conv.cparams i))
       args;
     emit_typed_regs_native env d conv.cparams
   end
@@ -4274,7 +4294,7 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
           | Some _ ->
               refuse (Printf.sprintf "the method `%s` of `%s`" name display)
           | None -> refuse (Printf.sprintf "the interface `%s`" display))
-      | Emo_check.BuilderType _ -> (
+      | Emo_check.BuilderType elem -> (
           (* the growing array (T8.25): push answers the builder itself
              so the pushes chain, get is bounds-checked against the
              size, and to_array hands out an exact copy — the dynamic
@@ -4311,23 +4331,32 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               if raw then call_runtime env "emo_builder_push_i64"
               else call_runtime env "emo_builder_push"
           | "get", [ _ ] ->
-              (* A native frame reads through the raw entry: the index
-                 rides raw and the answer is the element's word under no
-                 claim — a raw builder's payload and a tagged builder's
-                 Int64 cell answer raw, every other kind answers as it
-                 is (a borrow; the builder keeps the element's claim). A
-                 dynamic frame keeps the tagged entry, the runtime
-                 boxing a raw builder's answer for it under a claim the
-                 site pools. *)
+              (* A native frame reads through the raw entry when the
+                 element type is known: the index rides raw and the
+                 answer is the element's word under no claim — a raw
+                 builder's payload and a tagged builder's Int64 cell
+                 answer raw, every other kind answers as it is (a borrow;
+                 the builder keeps the element's claim). A bare builder
+                 (element type Unknown) keeps the tagged entry in a
+                 native frame too, the index boxing first: the value
+                 keeps the tagged word the representation rule promises,
+                 so a dynamic call's argument check and unbox can take
+                 the answer as any other gradual word (TOFIX T-16). A
+                 dynamic frame always keeps the tagged entry, the
+                 runtime boxing a raw builder's answer for it under a
+                 claim the site pools. *)
               let self_slot = temp_offset env d in
               emit_expr env (d + 1) self_;
               put env "    sd a0, %d(sp)\n" self_slot;
               let idx_slot = temp_offset env (d + 1) in
+              let raw = env.native && elem <> Emo_check.Unknown in
               emit_expr env (d + 2) (List.hd args);
+              if env.native && not raw then
+                box_if_numeric env (List.hd args).Emo_ir.ety;
               put env "    sd a0, %d(sp)\n" idx_slot;
               put env "    ld a1, %d(sp)\n" idx_slot;
               put env "    ld a0, %d(sp)\n" self_slot;
-              if env.native then call_runtime env "emo_builder_get_i64"
+              if raw then call_runtime env "emo_builder_get_i64"
               else call_runtime env "emo_builder_get"
           | "to_array", [] ->
               emit_expr env d self_;
@@ -4426,9 +4455,8 @@ and emit_tail env (e : Emo_ir.expr) : bool =
               let spill = temp_offset env i in
               emit_expr env n arg;
               if env.native then
-                match arg.Emo_ir.ety with
-                | Emo_check.Float64 -> put env "    fsd fa0, %d(sp)\n" spill
-                | _ -> put env "    sd a0, %d(sp)\n" spill
+                emit_typed_arg_native env spill arg
+                  (List.nth_opt conv.cparams i)
               else put env "    sd a0, %d(sp)\n" spill)
             args;
           if self then begin

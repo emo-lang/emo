@@ -1189,21 +1189,6 @@ def carve_text(base Int64, dims Int64, x Int64, y Int64,
   }
 }
 
-// The strike's line box (emo-desktop M38): the walk's row height, by
-// the package's door — an app image's own side cannot call a Strike
-// method (CHECK's dispatch gap), the package's defs can.
-def strike_line_height(f ui_fb.raster.Strike) Int64 {
-  return f.line_height()
-}
-
-// The strike's advance (emo-desktop M39, A39.1): the mono face's cell
-// width by the byte's own glyph — the grid's cols the window's width
-// and the advance's, the same dispatch gap's (the line box's door's
-// twin).
-def strike_advance(f ui_fb.raster.Strike, b Int64) Int64 {
-  return f.advance(f.glyph_of_byte(b))
-}
-
 // One glyph of a strike at the pen `(x, y)` (emo-desktop A14.2): the
 // coverage walked out of the strike's slot words — eight bytes a word,
 // the ink's row-major pixels — each covered pixel inside the buffer

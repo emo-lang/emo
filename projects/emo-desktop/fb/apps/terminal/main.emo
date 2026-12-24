@@ -504,8 +504,8 @@ def main() {
   // rows the window's size and the strike's metrics derive — the
   // resize reads the same formula off the new size.
   const bar = ui_fb_win.bar_height()
-  const lh = ui_fb_winbuf.strike_line_height(fs)
-  const cell = ui_fb_winbuf.strike_advance(fs, 77)
+  const lh = fs.line_height()
+  const cell = fs.advance(fs.glyph_of("M"))
   const pitch = lh + 2
   const landing = ui_apps.terminal.initial_with(sess, grid_cols(880, cell),
     grid_rows(560, bar, pitch))
