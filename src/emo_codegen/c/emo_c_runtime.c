@@ -4191,22 +4191,11 @@ static int emo_net_listen_unix_fd(emo_str path, char *why, size_t whyn) {
     return -1;
   }
   if (bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
-    int berr = errno;
-    /* A name already bound: a stale socket file is this listener's
-       to replace — a socket, checked, never a regular file someone
-       else owns. Anything else stays a refusal. */
-    struct stat st;
-    if (berr == EADDRINUSE && stat(p, &st) == 0 && S_ISSOCK(st.st_mode) &&
-        unlink(p) == 0 &&
-        bind(fd, (struct sockaddr *)&addr, sizeof addr) == 0) {
-      /* replaced */
-    } else {
-      snprintf(why, whyn, "cannot listen on unix socket %s: %s", p,
-               strerror(berr));
-      close(fd);
-      free(p);
-      return -1;
-    }
+    snprintf(why, whyn, "cannot listen on unix socket %s: %s", p,
+             strerror(errno));
+    close(fd);
+    free(p);
+    return -1;
   }
   if (listen(fd, 128) < 0) {
     snprintf(why, whyn, "cannot listen on unix socket %s: %s", p,

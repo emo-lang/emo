@@ -36,7 +36,7 @@ def udp_bind(host String, port Int64) (R, UdpSocket)
 - `net.env(name)` 回答进程环境中该名字的值;环境没有携带这个名字时是错误元组(`net: env NAME: is not set`)。
 - `net.connect(host, port, timeout)` 解析并连接，以 `(R.ok, conn)` 回答 `TcpConn`。`timeout` 以秒计并约束整个连接过程;`0.0` 表示无限等待。候选地址是竞速的——第一个立即开始，此后每 250ms 再启动一个，并在地址族之间交替(RFC 8305 的 happy eyeballs)——所以一条死掉的 IPv6 路径只花四分之一秒，而不是内核的 SYN 超时。连接被拒是错误元组(`connection refused to host:port`)。
 - `net.listen(host, port)` 绑定并监听，回答 `TcpListener`。端口 `0` 让内核分配空闲端口，用 `listener.port()` 读回。
-- `net.connect_unix(path, timeout)` 与 `net.listen_unix(path)` 是 Unix 域的一对;Unix listener 没有端口。
+- `net.connect_unix(path, timeout)` 与 `net.listen_unix(path)` 是 Unix 域的一对;`timeout` 约束连接(`0.0` 表示无限等待)，Unix listener 没有端口。
 - `net.tls_connect` 以 TLS 连接并**按系统信任库校验对端证书**——自签证书会让握手失败，失败即错误元组。`timeout` 同时约束 TCP 连接与握手。`SSL_CERT_FILE`/`SSL_CERT_DIR` 在所有实现了 TLS 的目标上都可以改指信任库。`net.tls_connect_insecure` 跳过校验;它是显式的、看起来就危险的逃生门，只用于测试与自签开发环境。
 - `net.tls_connect_with` 是同样的连接，外加逐连接策略——`net.tls_client_options()` 从默认值出发，由 `with_ca_file`、`with_client_certificate`、`with_server_name`、`without_verification` 派生出配置好的值。`ca_file` 替换系统信任库，证书/私钥对(两者都给或都不给)把连接变成双向 TLS，`server_name` 是对端名字与 socket 实际连接的地址不同时，SNI 与校验使用的名字。校验需要一个 DNS 证书名：在开启校验时连接 IP 字面量会被拒绝，除非 `server_name` 给出该名字。CA 或证书文件加载失败是错误元组，不是 panic。
 - `net.tls_wrap(conn, server_name, options)` 把已经连好的明文 `TcpConn` 就地升级为 TLS——这是代理 `CONNECT` 隧道所需的另一半。同样的 `TlsClientOptions` 策略生效，`server_name` 是校验/SNI 名字(除非 options 自带);返回的句柄就是传入的那个，此后说 TLS。已经是 TLS 的连接是错误元组。

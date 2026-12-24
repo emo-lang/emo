@@ -2852,6 +2852,7 @@ case lmap.get("l").close() {
           (Printf.sprintf
              {|
 const path = "%s"
+const _ = emo.os_unlink(path)
 case emo.net_listen_unix(path) {
   (R.error, why) then { println("listen failed: ${why}") }
   (R.ok, listener) then {
@@ -3017,6 +3018,19 @@ const _ = emo.os_unlink(path)
 case emo.net_connect_unix(path, 0.5) {
   (R.error, why) then { println("absent: ${why}") }
   (R.ok, _) then { println("absent: connected") }
+}
+case emo.net_listen_unix(path) {
+  (R.error, why) then { println("listen: ${why}") }
+  (R.ok, first) then {
+    first.close()
+    case emo.net_listen_unix(path) {
+      (R.error, why) then { println("relisten: ${why}") }
+      (R.ok, again) then {
+        println("relisten: ok")
+        again.close()
+      }
+    }
+  }
 }
 const long = "%s"
 case emo.net_listen_unix(long) {

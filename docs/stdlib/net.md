@@ -77,7 +77,8 @@ def udp_bind(host String, port Int64) (R, UdpSocket)
   `TcpListener`. Port `0` asks the kernel for a free port; read it
   back with `listener.port()`.
 - `net.connect_unix(path, timeout)` and `net.listen_unix(path)` are the
-  Unix-domain pair; a Unix listener has no port.
+  Unix-domain pair; `timeout` bounds the connect (`0.0` waits
+  indefinitely), and a Unix listener has no port.
 - `net.tls_connect` connects with TLS and **verifies the peer certificate
   against the system trust store** — a self-signed certificate fails the
   handshake, as the error tuple. `timeout` bounds the TCP connect and the
