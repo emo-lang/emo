@@ -19,6 +19,11 @@ def usage() Void {
   println("  emocrond run [--system] [--state-dir DIR] [jobs-file]")
   println("                                run the foreground daemon; --system defaults to")
   println("                                /etc/emocrond/jobs.emo and /run/emocrond")
+  println("  emocrond status [--system] [--state-dir DIR]")
+  println("  emocrond reload [--system] [--state-dir DIR]")
+  println("  emocrond run-now [--system] [--state-dir DIR] <name>")
+  println("  emocrond stop [--system] [--state-dir DIR]")
+  println("                                control a running daemon through its state dir")
   println("  emocrond version              print the version")
   println("  emocrond help                 show this message")
   println("")
@@ -210,6 +215,7 @@ def run_command(path String, state_dir String, perm privs.Privs) Int64 {
                     }
                     (R.ok, d) then {
                       d.run_forever()
+                      store.release(state_dir)
                       return 0
                     }
                   }
@@ -222,6 +228,96 @@ def run_command(path String, state_dir String, perm privs.Privs) Int64 {
     }
   }
   return 0
+}
+
+def ctl_parse(argv Array[String], start Int64) (R, (String, Int64)) {
+  if argv.length() > start && argv[start] == "--state-dir" {
+    if argv.length() <= start + 1 {
+      return (R.error, "emocrond: --state-dir needs a directory")
+    }
+    return (R.ok, (argv[start + 1], start + 2))
+  }
+  if argv.length() > start && argv[start] == "--system" {
+    return (R.ok, ("/run/emocrond", start + 1))
+  }
+  case default_state_dir() {
+    (R.error, why) then {
+      return (R.error, why)
+    }
+    (R.ok, dir) then {
+      return (R.ok, (dir, start))
+    }
+  }
+  return (R.error, "emocrond: unreachable")
+}
+
+def ctl_request(state_dir String, command String) Int64 {
+  var alive = false
+  case file.read(store.pid_path(state_dir)) {
+    (R.ok, text) then {
+      const t = text.trim()
+      if util.is_digits(t) {
+        if store.is_alive(t.to_int64()) {
+          alive = true
+        }
+      }
+    }
+    (R.error, _) then { }
+  }
+  if !alive {
+    os.write(2, "emocrond: daemon is not running (state dir ${state_dir})\n")
+    return 1
+  }
+  const dir = store.ctl_dir(state_dir)
+  const id = "r" + os.getpid().to_string() + "-" + time.mono().to_string()
+  const req_path = dir + "/" + id + ".req"
+  const resp_path = dir + "/" + id + ".resp"
+  case file.write(req_path, command + "\n") {
+    (R.error, why) then {
+      os.write(2, "emocrond: cannot write control request: ${why}\n")
+      return 1
+    }
+    (R.ok, _) then { }
+  }
+  var resp_text = ""
+  var got = false
+  var tries = 0
+  while tries < 100 && !got {
+    time.sleep(0.05)
+    case file.read(resp_path) {
+      (R.ok, text) then {
+        resp_text = text
+        got = true
+      }
+      (R.error, _) then {
+        tries = tries + 1
+      }
+    }
+  }
+  if !got {
+    const _ = os.unlink(req_path)
+    os.write(2, "emocrond: no response from daemon\n")
+    return 1
+  }
+  const _ = os.unlink(req_path)
+  const _ = os.unlink(resp_path)
+  const nl = resp_text.index_of("\n")
+  var head = resp_text.trim()
+  var body = ""
+  if nl >= 0 {
+    head = resp_text.substring(0, nl)
+    body = resp_text.substring(nl + 1, resp_text.length() - nl - 1)
+  }
+  if head == "ok" {
+    if body.length() > 0 {
+      const _ = os.write(1, body)
+    }
+    return 0
+  }
+  if body.length() > 0 {
+    const _ = os.write(2, body)
+  }
+  return 1
 }
 
 def main_entry() Int64 {
@@ -344,6 +440,38 @@ def main_entry() Int64 {
       return 2
     }
     return run_command(path, state_dir, perm)
+  }
+  if cmd == "status" || cmd == "reload" || cmd == "stop" {
+    case ctl_parse(argv, 2) {
+      (R.error, why) then {
+        os.write(2, why + "\n")
+        return 2
+      }
+      (R.ok, parsed) then {
+        if argv.length() != parsed[1] {
+          os.write(2, "emocrond: ${cmd} takes no arguments\n")
+          return 2
+        }
+        return ctl_request(parsed[0], cmd)
+      }
+    }
+    return 2
+  }
+  if cmd == "run-now" {
+    case ctl_parse(argv, 2) {
+      (R.error, why) then {
+        os.write(2, why + "\n")
+        return 2
+      }
+      (R.ok, parsed) then {
+        if argv.length() != parsed[1] + 1 {
+          os.write(2, "emocrond: run-now needs a job name\n")
+          return 2
+        }
+        return ctl_request(parsed[0], "run-now " + argv[parsed[1]])
+      }
+    }
+    return 2
   }
   os.write(2, "emocrond: unknown command \"${cmd}\"\n")
   return 2

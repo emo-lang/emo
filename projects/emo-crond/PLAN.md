@@ -1,7 +1,7 @@
 # emo-crond — the plan
 
-**Status:** M1–M3 complete; M4 in progress (T4.1, T4.2 done; T4.3–T4.4
-next). `emo check` clean, native build clean; tests 57/57 passing (`emo test`).
+**Status:** M1–M3 complete; M4 in progress (T4.1–T4.3 done; T4.4 next).
+`emo check` clean, native build clean; tests 60/60 passing (`emo test`).
 
 **Source of truth for the design:** this file
 
@@ -254,9 +254,15 @@ when rendering explanations.
   `$XDG_STATE_HOME/emocrond` / `$HOME/.local/state/emocrond`.
 - State directory: `--state-dir`, else `$XDG_STATE_HOME/emocrond`, else
   `$HOME/.local/state/emocrond`.
-- Control plane (M4): Unix-domain socket via `net`; commands `reload`,
-  `status`, `run-now <name>`, `stop`. SIGTERM currently uses the default
-  disposition; a `sigaction` wrapper would add clean shutdown later.
+- Control plane: a state-dir command channel (`<state-dir>/ctl/<id>.req` →
+  `<id>.resp`, written atomically) because `net`'s `c` target refuses
+  Unix-domain sockets. The daemon processes requests on each tick and handles
+  `status`, `reload`, `run-now <name>`, and `stop`; startup clears stale
+  requests, and the CLI refuses to send when the pidfile's process is not
+  alive. `stop` ends the loop and releases the pidfile. State-dir permissions
+  are the authority boundary (root-only for system mode).
+- SIGTERM currently uses the default disposition; a `sigaction` wrapper would
+  add clean shutdown later.
 
 ### Toolchain gaps (C FFI, `foreign def`)
 
@@ -287,11 +293,10 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
 | `job.emo` | typed `Job` / `Jobs` model, host `Value` wrappers, duration parsing |
 | `schema.emo` | the jobs-file schema: `config.Ctor` classes for `jobs`, `job`, `cron`, `schedule`, the `Env`, and `load_source` |
 | `zone.emo` | TZif reader, `offset_at`, wall-clock-to-UTC mapping with gap/fold DST rules |
-| `daemon.emo` | scheduler loop, reload, job state, injectable `Clock` / `Log` |
+| `daemon.emo` | scheduler loop, reload, job state, control commands, injectable `Clock` / `Log` |
 | `exec.emo` | fork, process group, cwd/env, `/bin/sh -c`, per-run log file |
-| `store.emo` | directories, pidfile single-instance probe, atomic state table |
+| `store.emo` | directories, pidfile single-instance probe, atomic state table, control files |
 | `privs.emo` | account lookup (`/etc/passwd`) and privilege drop (`getuid`/`initgroups`/`setgid`/`setuid` foreign defs) |
-| `ctl.emo` | (M4) control plane — see T4.3 options |
 
 `test/*.emo` holds `emo test` cases for the pure modules.
 
@@ -368,10 +373,12 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   `HOME`/`USER`/`LOGNAME` defaults; an injected `Privs` keeps `emo test`
   runnable on the interpreter. Compiled binary verified for the non-root
   refusals; the root swap needs a Linux root host.
-- [ ] **T4.3** — Control plane and CLI (`status`, `reload`, `run-now`,
-  `stop`). Note: `net`'s `c` target refuses Unix-domain sockets, so decide
-  between loopback TCP with a token, a state-dir command channel, or an FFI
-  socket layer.
+- [x] **T4.3** — Control plane and CLI (`status`, `reload`, `run-now`,
+  `stop`) over a state-dir command channel (`<state-dir>/ctl/*.req`/`.resp`),
+  since `net`'s `c` target refuses Unix-domain sockets. Requests are
+  processed on each tick, responses written atomically, startup clears stale
+  requests, and `stop` ends the daemon loop and releases the pidfile.
+  `--system` targets `/run/emocrond`. Tests cover status/run-now/reload/stop.
 - [ ] **T4.4** — systemd unit, install script, container image.
 
 ### M5 — polish
@@ -390,8 +397,9 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   America/New_York after 2037 in a slim tzdata) are not parsed yet: past the
   last transition `zone.offset_at` keeps the last transition's offset. A
   future step should parse the footer or refresh transitions.
-- `net`'s `c` target refuses Unix-domain sockets, so the M4 control plane
-  needs one of the options listed in T4.3.
+- The control plane uses the state-dir command channel because `net`'s `c`
+  target refuses Unix-domain sockets; revisit if that target gains Unix-socket
+  support.
 - Will upstream `os` gain `stat`/`flock`/signal handlers, or does emo-crond
   keep its own `sys_ffi.emo`? Nothing in M1–M3 depends on the answer.
 - `any_of(...)` for the explicit OR day case is mentioned by the design but

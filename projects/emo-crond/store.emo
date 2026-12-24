@@ -96,6 +96,25 @@ def state_path(state_dir String) String {
   return state_dir + "/state.tsv"
 }
 
+def ctl_dir(state_dir String) String {
+  return state_dir + "/ctl"
+}
+
+// Clear stale control files at daemon startup so a request left by a
+// crashed session is never executed by the next daemon.
+def clear_ctl(state_dir String) Void {
+  const dir = ctl_dir(state_dir)
+  mkdir_p(dir)
+  case os.list_dir(dir) {
+    (R.error, _) then { }
+    (R.ok, names) then {
+      for var i = 0; i < names.length(); i = i + 1 {
+        const _ = os.unlink(dir + "/" + names[i])
+      }
+    }
+  }
+}
+
 def load_state(state_dir String) Array[(String, Int64)] {
   const out ArrayBuilder[(String, Int64)] = ArrayBuilder.new()
   case file.read(state_path(state_dir)) {

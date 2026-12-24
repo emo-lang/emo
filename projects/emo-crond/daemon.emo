@@ -203,6 +203,7 @@ def create(cfg job.Jobs, source String, clock Clock, log Log, tz zone.Zone, perm
   }
   store.mkdir_p(state_dir)
   store.mkdir_p(state_dir + "/logs")
+  store.clear_ctl(state_dir)
   case build_states(cfg, clock.now_ms(), state_dir, tz, perm) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, states) then {
@@ -227,6 +228,11 @@ class Daemon {
     self.last_reload_v = Box.new(clock.mono_ms())
     self.dirty_v = Box.new(false)
     self.seq_v = Box.new(0)
+    self.stop_requested_v = Box.new(false)
+  }
+
+  def stop_requested?() Bool {
+    return self.stop_requested_v.read()
   }
 
   def states() Array[JobState] {
@@ -261,17 +267,20 @@ class Daemon {
     self.reap(mono)
     self.check_timeouts(mono)
     self.fire_due(now, mono)
+    self.process_control()
     self.persist_if_dirty()
   }
 
   def run_forever() Void {
     self.log_v.info("daemon started", { "jobs": self.states_v.read().length().to_string() })
-    var going = true
-    while going {
+    while !self.stop_requested?() {
       self.tick()
-      const ms = self.next_wait_ms()
-      self.clock_v.sleep(ms.to_float64() / 1000.0)
+      if !self.stop_requested?() {
+        const ms = self.next_wait_ms()
+        self.clock_v.sleep(ms.to_float64() / 1000.0)
+      }
     }
+    self.log_v.info("daemon stopped", { "jobs": self.states_v.read().length().to_string() })
   }
 
   def next_wait_ms() Int64 {
@@ -321,20 +330,24 @@ class Daemon {
             self.log_v.error("reload failed", { "error": why })
           }
           (R.ok, cfg) then {
-            self.apply_reload(cfg, now_ms)
+            case self.apply_reload(cfg, now_ms) {
+              (R.error, why) then {
+                self.log_v.error("reload failed", { "error": why })
+              }
+              (R.ok, _) then { }
+            }
           }
         }
       }
     }
   }
 
-  def apply_reload(cfg job.Jobs, now_ms Int64) Void {
+  def apply_reload(cfg job.Jobs, now_ms Int64) (R, String) {
     var z = self.tz_v.read()
     if cfg.timezone() != z.name() {
       case zone.load(cfg.timezone()) {
         (R.error, why) then {
-          self.log_v.error("reload failed", { "error": why })
-          return
+          return (R.error, why)
         }
         (R.ok, loaded) then {
           z = loaded
@@ -343,15 +356,17 @@ class Daemon {
     }
     case self.rebuild_states(cfg, now_ms, z) {
       (R.error, why) then {
-        self.log_v.error("reload failed", { "error": why })
+        return (R.error, why)
       }
       (R.ok, next_states) then {
         self.tz_v.replace(z)
         self.states_v.replace(next_states)
         self.dirty_v.replace(true)
         self.log_v.info("reloaded", { "entries": cfg.entries().length().to_string() })
+        return (R.ok, "reloaded ${cfg.entries().length()} entries")
       }
     }
+    return (R.error, "emocrond: unreachable")
   }
 
   def rebuild_states(cfg job.Jobs, now_ms Int64, z zone.Zone) (R, Array[JobState]) {
@@ -471,12 +486,12 @@ class Daemon {
       const j = st.job()
       if st.boot_pending?() {
         st.set_boot_pending(false)
-        self.start_job(st, now_ms, mono_ms)
+        const _ = self.start_job(st, now_ms, mono_ms)
         self.dirty_v.replace(true)
       } else {
         const due = st.next_ms()
         if due >= 0 && due <= now_ms {
-          self.start_job(st, now_ms, mono_ms)
+          const _ = self.start_job(st, now_ms, mono_ms)
           case zone.next_utc(j.schedule(), self.tz_v.read(), now_ms) {
             (R.ok, t) then { st.set_next_ms(t) }
             (R.error, why) then {
@@ -490,13 +505,13 @@ class Daemon {
     }
   }
 
-  def start_job(st JobState, now_ms Int64, mono_ms Int64) Void {
+  def start_job(st JobState, now_ms Int64, mono_ms Int64) (R, String) {
     const j = st.job()
     const active = st.runs()
     if active.length() > 0 {
       if j.overlap() == job.Overlap.skip {
         self.log_v.info("skipped", { "job": j.name(), "reason": "overlap" })
-        return
+        return (R.ok, "skipped (overlap)")
       }
       if j.overlap() == job.Overlap.kill_previous {
         for var i = 0; i < active.length(); i = i + 1 {
@@ -517,7 +532,7 @@ class Daemon {
       case self.perm_v.lookup(user) {
         (R.error, why) then {
           self.log_v.error("spawn failed", { "job": j.name(), "error": why })
-          return
+          return (R.error, why)
         }
         (R.ok, acc) then {
           uid = acc[0]
@@ -542,6 +557,7 @@ class Daemon {
     case exec.spawn(j.run(), cwd, child_env, log_path, self.perm_v, user, uid, gid) {
       (R.error, why) then {
         self.log_v.error("spawn failed", { "job": j.name(), "error": why })
+        return (R.error, why)
       }
       (R.ok, pid) then {
         var tmo = 0
@@ -551,6 +567,120 @@ class Daemon {
         const run = Run.new(pid, j.name(), mono_ms, tmo, log_path)
         st.set_runs(active.append(run))
         self.log_v.info("started", { "job": j.name(), "pid": pid.to_string(), "log": log_path })
+        return (R.ok, "started pid ${pid}")
+      }
+    }
+    return (R.error, "emocrond: unreachable")
+  }
+
+  def run_now(name String) (R, String) {
+    const states = self.states_v.read()
+    const idx = find_state_index(states, name)
+    if idx < 0 {
+      return (R.error, "emocrond: job `${name}` not found")
+    }
+    return self.start_job(states[idx], self.clock_v.now_ms(), self.clock_v.mono_ms())
+  }
+
+  def control_reload() (R, String) {
+    if self.jobs_path_v.length() == 0 {
+      return (R.error, "emocrond: no jobs file to reload")
+    }
+    case file.read(self.jobs_path_v) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, source) then {
+        self.last_source_v.replace(source)
+        case schema.load_source(source) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, cfg) then {
+            return self.apply_reload(cfg, self.clock_v.now_ms())
+          }
+        }
+      }
+    }
+    return (R.error, "emocrond: unreachable")
+  }
+
+  def build_status() String {
+    const tz = self.tz_v.read()
+    var out = "pid: ${os.getpid()}\n"
+    out = out + "timezone: ${tz.name()}\n"
+    const states = self.states_v.read()
+    out = out + "jobs: ${states.length()}\n"
+    for var i = 0; i < states.length(); i = i + 1 {
+      const st = states[i]
+      const j = st.job()
+      var next_text = "on boot"
+      if !j.schedule().is_boot() {
+        const nm = st.next_ms()
+        if nm < 0 {
+          next_text = "none"
+        } else {
+          next_text = time.of_ms(nm).format_iso()
+        }
+      }
+      const runs = st.runs()
+      var pids = ""
+      for var r = 0; r < runs.length(); r = r + 1 {
+        pids = pids + " " + runs[r].pid().to_string()
+      }
+      out = out + "job ${j.name()} next=${next_text} running=${runs.length()}${pids}\n"
+    }
+    return out
+  }
+
+  def handle_command(cmd String) (Bool, String) {
+    if cmd == "status" {
+      return (true, self.build_status())
+    }
+    if cmd == "stop" {
+      self.stop_requested_v.replace(true)
+      return (true, "stopping\n")
+    }
+    if cmd == "reload" {
+      case self.control_reload() {
+        (R.error, why) then { return (false, why + "\n") }
+        (R.ok, msg) then { return (true, msg + "\n") }
+      }
+    }
+    if cmd.starts_with("run-now ") {
+      const name = cmd.substring(8, cmd.length() - 8).trim()
+      if name.length() == 0 {
+        return (false, "run-now needs a job name\n")
+      }
+      case self.run_now(name) {
+        (R.error, why) then { return (false, why + "\n") }
+        (R.ok, msg) then { return (true, msg + "\n") }
+      }
+    }
+    return (false, "unknown command `${cmd}`\n")
+  }
+
+  def process_control() Void {
+    const dir = store.ctl_dir(self.state_dir_v)
+    case os.list_dir(dir) {
+      (R.error, _) then { }
+      (R.ok, names) then {
+        for var i = 0; i < names.length(); i = i + 1 {
+          const name = names[i]
+          if name.length() > 4 && name.substring(name.length() - 4, 4) == ".req" {
+            const id = name.substring(0, name.length() - 4)
+            const req_path = dir + "/" + name
+            case file.read(req_path) {
+              (R.error, _) then { }
+              (R.ok, text) then {
+                const cmd = text.trim()
+                const res = self.handle_command(cmd)
+                const status_line = if res[0] { "ok\n" } else { "error\n" }
+                const resp_path = dir + "/" + id + ".resp"
+                const tmp = resp_path + ".tmp"
+                const _ = file.write(tmp, status_line + res[1])
+                const _ = os.rename(tmp, resp_path)
+              }
+            }
+            const _ = os.unlink(req_path)
+          }
+        }
       }
     }
   }
