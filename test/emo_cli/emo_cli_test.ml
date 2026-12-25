@@ -2210,6 +2210,65 @@ main()
             "a 20,000-append self-assignment loop took %.1fs — it copied \
              every step"
             elapsed);
+    (* A Bytes store on beam writes one 256-byte chunk, never the whole
+       canvas; a 3.6 MB fill is linear in its area, and a word written
+       across a chunk edge reads back exact. *)
+    tc "a canvas fill writes chunks instead of the whole buffer"
+      (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def fill(n Int64) Int64 {
+  const buf = Bytes.new(n)
+  var i = 0
+  while i < n {
+    buf.set_u32_le(i, i & 0xFFFFFFFF)
+    i = i + 8
+  }
+  var sum = 0
+  i = 0
+  while i < n {
+    sum = sum + buf.get_u16_le(i)
+    i = i + 8
+  }
+  return sum
+}
+
+def edges() {
+  const b = Bytes.new(300)
+  println(b.set_u32_le(255, 0x11223344))
+  println(b.get_u32_le(255))
+  println(b.set_u64_le(253, 0x0102030405060708))
+  println(b.get_u64_le(253))
+  println(b.set_u16_le(255, 0xBEEF))
+  println(b.get_u16_le(255))
+}
+
+def main() {
+  println(fill(3686400))
+  edges()
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-bytes-chunks" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        let started = Unix.gettimeofday () in
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+          "15047319552\n287454020\n287454020\n72623859790382856\n72623859790382856\n48879\n48879\n";
+        let elapsed = Unix.gettimeofday () -. started in
+        if elapsed > 10.0 then
+          Alcotest.failf
+            "a 3.6 MB canvas fill took %.1fs — the store copied the whole \
+             buffer"
+            elapsed);
   ]
 
 let root_end_tests =

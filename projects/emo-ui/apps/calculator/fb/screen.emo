@@ -7,9 +7,7 @@ import "emo/ui_calculator"
 // the view. The canvas is the size the calculator measures to at its
 // unit — wide enough for four keys and the gaps between them, and as
 // tall as the display above five rows, 208 pixels at the type's line
-// box — and it is small on purpose: on `beam` a pixel store copies the
-// canvas's whole `Bytes`, so a frame's cost grows with the canvas, and
-// eight frames of this one fit where a screen's would not.
+// box — and the canvas every frame of the goldens paints.
 
 // The canvas with the golden's eye on it: the frame golden's, verb for
 // verb — `present` is where the digest is read and said.

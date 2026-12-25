@@ -1239,7 +1239,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
          answer rides the (R.ok, …) pair; a negative count is the
          package's own raise, upstream *)
       put env
-        "let <_rand_k> = apply 'emo_rc_new'/0 () in do apply 'emo_cell_put'/2 \
+        "let <_rand_k> = apply 'emo_rc_new'/0 () in do apply 'emo_bytes_install'/2 \
          (_rand_k, call 'crypto':'strong_rand_bytes'(";
       expr env n;
       put env ")) { {'emo_enum', 'R', 'ok'}, {'emo_bytes', _rand_k} }"
@@ -5013,7 +5013,7 @@ let rt_source =
 	  <'true'> when 'true' -> apply 'emo_atomic_make'/2 (1, 2)
 	  <'false'> when 'true' -> apply 'emo_atomic_make'/2 (0, 2)
 	  <{'emo_bytes', _k}> when 'true' ->
-	      let <_bin> = apply 'emo_cell_get'/1 (_k)
+	      let <_bin> = apply 'emo_bytes_to_bin_k'/1 (_k)
 	      in let <_pid> =
 		      call 'erlang':'spawn'(fun () ->
 			  apply 'emo_atomic_holder'/1 (_bin))
@@ -5067,7 +5067,7 @@ let rt_source =
 'emo_atomic_bytes_bin'/1 =
     fun (_v) ->
 	case _v of
-	  <{'emo_bytes', _k}> when 'true' -> apply 'emo_cell_get'/1 (_k)
+	  <{'emo_bytes', _k}> when 'true' -> apply 'emo_bytes_to_bin_k'/1 (_k)
 	  <_other> when 'true' ->
 	      call 'erlang':'error'({'emo_no_atomic', _other})
 	end
@@ -5077,7 +5077,7 @@ let rt_source =
 'emo_atomic_bytes_wrap'/1 =
     fun (_bin) ->
 	let <_k> = apply 'emo_rc_new'/0 ()
-	in do apply 'emo_cell_put'/2 (_k, _bin)
+	in do apply 'emo_bytes_install'/2 (_k, _bin)
 	       {'emo_bytes', _k}
 
 'emo_atomic_bytes_call'/4 =
@@ -5332,17 +5332,242 @@ let rt_source =
 	%%   own claim (the arg's pooled birth, say)
 	apply 'emo_cell_swap'/2 (_k, _v)
 
+%% ---- The Bytes buffer ----
+%%
+%%   A Bytes is {'emo_bytes', Key} over the cells table's chunked rows:
+%%   {{K, 'n'}, Len} is the length, and each 256-byte chunk lives in
+%%   {{K, {'c', I}}, Bin}. Chunks are born lazily as zeros and allocated
+%%   on first write, so a store copies at most one 256-byte chunk —
+%%   never the whole buffer. Reading a missing chunk answers zeros, and
+%%   the row set is the whole buffer's content, so equality, to_string,
+%%   to_hex and the process-boundary pack rebuild the flat binary.
+'emo_bytes_len_k'/1 =
+    fun (_k) ->
+        call 'ets':'lookup_element'(apply 'emo_cells_table'/0 (), {_k, 'n'}, 2)
+
+'emo_bytes_clen'/2 =
+    fun (_len, _idx) ->
+        let <_base> = call 'erlang':'*'(_idx, 256)
+        in let <_rem> = call 'erlang':'-'(_len, _base)
+           in case call 'erlang':'<'(_rem, 256) of
+                <'true'> when 'true' -> _rem
+                <'false'> when 'true' -> 256
+              end
+
+'emo_bytes_chunk_find'/2 =
+    fun (_k, _idx) ->
+        case call 'ets':'lookup'(apply 'emo_cells_table'/0 (), {_k, {'c', _idx}}) of
+          <[{_, _b}]> when 'true' -> {'some', _b}
+          <[]> when 'true' -> 'none'
+        end
+
+'emo_bytes_chunk_get'/3 =
+    fun (_k, _idx, _clen) ->
+        case apply 'emo_bytes_chunk_find'/2 (_k, _idx) of
+          <{'some', _b}> when 'true' -> _b
+          <'none'> when 'true' ->
+              call 'binary':'copy'(#{#<0>(8,1,'integer',['unsigned'|['big']])}#, _clen)
+        end
+
+'emo_bytes_init'/2 =
+    fun (_k, _n) ->
+        case call 'erlang':'<'(_n, 0) of
+          <'true'> when 'true' -> call 'erlang':'error'('badarg')
+          <'false'> when 'true' ->
+              call 'ets':'insert'(apply 'emo_cells_table'/0 (), {{_k, 'n'}, _n})
+        end
+
+'emo_bytes_install_chunks'/4 =
+    fun (_k, _bin, _pos, _len) ->
+        case call 'erlang':'<'(_pos, _len) of
+          <'true'> when 'true' ->
+              let <_rem> = call 'erlang':'-'(_len, _pos)
+              in let <_sz> = case call 'erlang':'<'(_rem, 256) of
+                               <'true'> when 'true' -> _rem
+                               <'false'> when 'true' -> 256
+                             end
+                 in let <_idx> = call 'erlang':'div'(_pos, 256)
+                    in do call 'ets':'insert'
+                            (apply 'emo_cells_table'/0 (),
+                             {{_k, {'c', _idx}},
+                              call 'binary':'part'(_bin, _pos, _sz)})
+                          apply 'emo_bytes_install_chunks'/4
+                            (_k, _bin, call 'erlang':'+'(_pos, _sz), _len)
+          <'false'> when 'true' -> 'ok'
+        end
+
+'emo_bytes_install'/2 =
+    fun (_k, _bin) ->
+        let <_len> = call 'erlang':'byte_size'(_bin)
+        in do call 'ets':'insert'(apply 'emo_cells_table'/0 (), {{_k, 'n'}, _len})
+              apply 'emo_bytes_install_chunks'/4 (_k, _bin, 0, _len)
+
+'emo_bytes_get_byte_k'/2 =
+    fun (_k, _i) ->
+        let <_len> = apply 'emo_bytes_len_k'/1 (_k)
+        in case call 'erlang':'<'(_i, 0) of
+             <'true'> when 'true' -> call 'erlang':'error'('badarg')
+             <'false'> when 'true' ->
+                 case call 'erlang':'<'(_len, call 'erlang':'+'(_i, 1)) of
+                   <'true'> when 'true' -> call 'erlang':'error'('badarg')
+                   <'false'> when 'true' ->
+                       let <_ci> = call 'erlang':'div'(_i, 256)
+                       in let <_off> = call 'erlang':'rem'(_i, 256)
+                          in case apply 'emo_bytes_chunk_find'/2 (_k, _ci) of
+                               <{'some', _b}> when 'true' -> call 'binary':'at'(_b, _off)
+                               <'none'> when 'true' -> 0
+                             end
+                 end
+           end
+
+'emo_bytes_set_byte_k'/3 =
+    fun (_k, _i, _v) ->
+        let <_len> = apply 'emo_bytes_len_k'/1 (_k)
+        in case call 'erlang':'<'(_i, 0) of
+             <'true'> when 'true' -> call 'erlang':'error'('badarg')
+             <'false'> when 'true' ->
+                 case call 'erlang':'<'(_len, call 'erlang':'+'(_i, 1)) of
+                   <'true'> when 'true' -> call 'erlang':'error'('badarg')
+                   <'false'> when 'true' ->
+                       let <_ci> = call 'erlang':'div'(_i, 256)
+                       in let <_off> = call 'erlang':'rem'(_i, 256)
+                       in let <_clen> = apply 'emo_bytes_clen'/2 (_len, _ci)
+                       in let <_b> = apply 'emo_bytes_chunk_get'/3 (_k, _ci, _clen)
+                          in do call 'ets':'insert'
+                                  (apply 'emo_cells_table'/0 (),
+                                   {{_k, {'c', _ci}},
+                                    #{#<call 'binary':'part'(_b, 0, _off)>('all',8,'binary',['unsigned'|['big']]),
+                                      #<call 'erlang':'band'(_v, 255)>(8,1,'integer',['unsigned'|['big']]),
+                                      #<call 'binary':'part'(_b, call 'erlang':'+'(_off, 1), call 'erlang':'-'(_clen, call 'erlang':'+'(_off, 1)))>('all',8,'binary',['unsigned'|['big']])}#})
+                                _v
+                 end
+           end
+
+'emo_bytes_le8'/1 =
+    fun (_v) ->
+        #{#<call 'erlang':'band'(_v, 255)>(8,1,'integer',['unsigned'|['big']]),
+          #<call 'erlang':'band'(call 'erlang':'bsr'(_v, 8), 255)>(8,1,'integer',['unsigned'|['big']]),
+          #<call 'erlang':'band'(call 'erlang':'bsr'(_v, 16), 255)>(8,1,'integer',['unsigned'|['big']]),
+          #<call 'erlang':'band'(call 'erlang':'bsr'(_v, 24), 255)>(8,1,'integer',['unsigned'|['big']]),
+          #<call 'erlang':'band'(call 'erlang':'bsr'(_v, 32), 255)>(8,1,'integer',['unsigned'|['big']]),
+          #<call 'erlang':'band'(call 'erlang':'bsr'(_v, 40), 255)>(8,1,'integer',['unsigned'|['big']]),
+          #<call 'erlang':'band'(call 'erlang':'bsr'(_v, 48), 255)>(8,1,'integer',['unsigned'|['big']]),
+          #<call 'erlang':'band'(call 'erlang':'bsr'(_v, 56), 255)>(8,1,'integer',['unsigned'|['big']])}#
+
+'emo_bytes_write_le_bytes'/5 =
+    fun (_k, _i, _v, _n, _w) ->
+        case call 'erlang':'=<'(_w, _n) of
+          <'true'> when 'true' -> 'ok'
+          <'false'> when 'true' ->
+              do apply 'emo_bytes_set_byte_k'/3
+                   (_k, call 'erlang':'+'(_i, _n),
+                    call 'erlang':'band'
+                      (call 'erlang':'bsr'(_v, call 'erlang':'*'(_n, 8)), 255))
+                 apply 'emo_bytes_write_le_bytes'/5
+                   (_k, _i, _v, call 'erlang':'+'(_n, 1), _w)
+        end
+
+'emo_bytes_write_le_k'/4 =
+    fun (_k, _i, _w, _v) ->
+        let <_len> = apply 'emo_bytes_len_k'/1 (_k)
+        in case call 'erlang':'<'(_i, 0) of
+             <'true'> when 'true' -> call 'erlang':'error'('badarg')
+             <'false'> when 'true' ->
+                 case call 'erlang':'<'(_len, call 'erlang':'+'(_i, _w)) of
+                   <'true'> when 'true' -> call 'erlang':'error'('badarg')
+                   <'false'> when 'true' ->
+                       let <_ci> = call 'erlang':'div'(_i, 256)
+                       in let <_off> = call 'erlang':'rem'(_i, 256)
+                       in let <_clen> = apply 'emo_bytes_clen'/2 (_len, _ci)
+                          in case call 'erlang':'<'(_clen, call 'erlang':'+'(_off, _w)) of
+                               <'true'> when 'true' ->
+                                   do apply 'emo_bytes_write_le_bytes'/5
+                                        (_k, _i, _v, 0, _w)
+                                      _v
+                               <'false'> when 'true' ->
+                                   let <_b> = apply 'emo_bytes_chunk_get'/3 (_k, _ci, _clen)
+                                   in let <_le> = apply 'emo_bytes_le8'/1 (_v)
+                                      in do call 'ets':'insert'
+                                              (apply 'emo_cells_table'/0 (),
+                                               {{_k, {'c', _ci}},
+                                                #{#<call 'binary':'part'(_b, 0, _off)>('all',8,'binary',['unsigned'|['big']]),
+                                                  #<call 'binary':'part'(_le, 0, _w)>('all',8,'binary',['unsigned'|['big']]),
+                                                  #<call 'binary':'part'(_b, call 'erlang':'+'(_off, _w), call 'erlang':'-'(_clen, call 'erlang':'+'(_off, _w)))>('all',8,'binary',['unsigned'|['big']])}#})
+                                            _v
+                             end
+                 end
+           end
+
+'emo_bytes_read_le_bytes'/3 =
+    fun (_k, _i, _n) ->
+        case call 'erlang':'<'(_n, 0) of
+          <'true'> when 'true' -> 0
+          <'false'> when 'true' ->
+              let <_b> = apply 'emo_bytes_get_byte_k'/2
+                           (_k, call 'erlang':'+'(_i, _n))
+              in call 'erlang':'bor'
+                   (call 'erlang':'bsl'(_b, call 'erlang':'*'(_n, 8)),
+                    apply 'emo_bytes_read_le_bytes'/3
+                      (_k, _i, call 'erlang':'-'(_n, 1)))
+        end
+
+'emo_bytes_read_le_k'/3 =
+    fun (_k, _i, _w) ->
+        let <_len> = apply 'emo_bytes_len_k'/1 (_k)
+        in case call 'erlang':'<'(_i, 0) of
+             <'true'> when 'true' -> call 'erlang':'error'('badarg')
+             <'false'> when 'true' ->
+                 case call 'erlang':'<'(_len, call 'erlang':'+'(_i, _w)) of
+                   <'true'> when 'true' -> call 'erlang':'error'('badarg')
+                   <'false'> when 'true' ->
+                       let <_ci> = call 'erlang':'div'(_i, 256)
+                       in let <_off> = call 'erlang':'rem'(_i, 256)
+                       in let <_clen> = apply 'emo_bytes_clen'/2 (_len, _ci)
+                          in case call 'erlang':'<'(_clen, call 'erlang':'+'(_off, _w)) of
+                               <'true'> when 'true' ->
+                                   apply 'emo_bytes_read_le_bytes'/3
+                                     (_k, _i, call 'erlang':'-'(_w, 1))
+                               <'false'> when 'true' ->
+                                   case apply 'emo_bytes_chunk_find'/2 (_k, _ci) of
+                                     <{'some', _b}> when 'true' ->
+                                         call 'binary':'decode_unsigned'
+                                           (call 'binary':'part'(_b, _off, _w), 'little')
+                                     <'none'> when 'true' -> 0
+                                   end
+                             end
+                 end
+           end
+
+'emo_bytes_chunks'/4 =
+    fun (_k, _idx, _count, _len) ->
+        case call 'erlang':'=<'(_count, _idx) of
+          <'true'> when 'true' -> []
+          <'false'> when 'true' ->
+              let <_clen> = apply 'emo_bytes_clen'/2 (_len, _idx)
+              in let <_b> = apply 'emo_bytes_chunk_get'/3 (_k, _idx, _clen)
+                 in [ _b | apply 'emo_bytes_chunks'/4
+                              (_k, call 'erlang':'+'(_idx, 1), _count, _len) ]
+        end
+
+'emo_bytes_to_bin_k'/1 =
+    fun (_k) ->
+        let <_len> = apply 'emo_bytes_len_k'/1 (_k)
+        in let <_count> = call 'erlang':'div'
+                            (call 'erlang':'+'(_len, 255), 256)
+           in call 'erlang':'iolist_to_binary'
+                (apply 'emo_bytes_chunks'/4 (_k, 0, _count, _len))
+
 'emo_bytes_new'/1 =
     fun (_n) ->
 	let <_k> = apply 'emo_rc_new'/0 ()
-	in do apply 'emo_cell_put'/2 (_k, call 'binary':'copy'(#{#<0>(8,1,'integer',['unsigned'|['big']])}#, _n))
+	in do apply 'emo_bytes_init'/2 (_k, _n)
 	   {'emo_bytes', _k}
 
 'emo_bytes_len'/1 =
     fun (_a) ->
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      call 'erlang':'byte_size'(apply 'emo_cell_get'/1 (_k))
+	      apply 'emo_bytes_len_k'/1 (_k)
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<108>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<110>(8,1,'integer',['unsigned'|['big']]),#<103>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']]),#<104>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -5351,7 +5576,7 @@ let rt_source =
     fun (_a, _i) ->
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      call 'binary':'at'(apply 'emo_cell_get'/1 (_k), _i)
+	      apply 'emo_bytes_get_byte_k'/2 (_k, _i)
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<103>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -5360,10 +5585,7 @@ let rt_source =
     fun (_a, _i, _v) ->
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      let <_b> = apply 'emo_cell_get'/1 (_k)
-	      in do apply 'emo_cell_put'/2 (_k, #{#<call 'binary':'part'(_b, 0, _i)>('all',8,'binary',['unsigned'|['big']]),
-		#<apply 'emo_mask'/1 (_v)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'binary':'part'(_b, call 'erlang':'+'(_i, 1), call 'erlang':'-'(call 'erlang':'byte_size'(_b), call 'erlang':'+'(_i, 1)))>('all',8,'binary',['unsigned'|['big']])}#)
+	      do apply 'emo_bytes_set_byte_k'/3 (_k, _i, _v)
 		 _v
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<115>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']])}#)
@@ -5373,7 +5595,7 @@ let rt_source =
     fun (_a, _i) ->
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      call 'binary':'decode_unsigned'(call 'binary':'part'(apply 'emo_cell_get'/1 (_k), _i, 2), 'little')
+	      apply 'emo_bytes_read_le_k'/3 (_k, _i, 2)
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<117>(8,1,'integer',['unsigned'|['big']]),#<49>(8,1,'integer',['unsigned'|['big']]),#<54>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<103>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -5382,7 +5604,7 @@ let rt_source =
     fun (_a, _i) ->
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      call 'binary':'decode_unsigned'(call 'binary':'part'(apply 'emo_cell_get'/1 (_k), _i, 4), 'little')
+	      apply 'emo_bytes_read_le_k'/3 (_k, _i, 4)
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<117>(8,1,'integer',['unsigned'|['big']]),#<51>(8,1,'integer',['unsigned'|['big']]),#<50>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<103>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -5391,7 +5613,7 @@ let rt_source =
     fun (_a, _i) ->
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      apply 'emo_mask'/1 (call 'binary':'decode_unsigned'(call 'binary':'part'(apply 'emo_cell_get'/1 (_k), _i, 8), 'little'))
+	      apply 'emo_mask'/1 (apply 'emo_bytes_read_le_k'/3 (_k, _i, 8))
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<117>(8,1,'integer',['unsigned'|['big']]),#<54>(8,1,'integer',['unsigned'|['big']]),#<52>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<103>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -5400,11 +5622,7 @@ let rt_source =
     fun (_a, _i, _v) ->
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      let <_b> = apply 'emo_cell_get'/1 (_k)
-	      in do apply 'emo_cell_put'/2 (_k, #{#<call 'binary':'part'(_b, 0, _i)>('all',8,'binary',['unsigned'|['big']]),
-		#<call 'erlang':'band'(_v, 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'erlang':'band'(call 'erlang':'bsr'(_v, 8), 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'binary':'part'(_b, call 'erlang':'+'(_i, 2), call 'erlang':'-'(call 'erlang':'byte_size'(_b), call 'erlang':'+'(_i, 2)))>('all',8,'binary',['unsigned'|['big']])}#)
+	      do apply 'emo_bytes_write_le_k'/4 (_k, _i, 2, _v)
 		 apply 'emo_mask'/1 (_v)
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<117>(8,1,'integer',['unsigned'|['big']]),#<49>(8,1,'integer',['unsigned'|['big']]),#<54>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<115>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']])}#)
@@ -5414,13 +5632,7 @@ let rt_source =
     fun (_a, _i, _v) ->
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      let <_b> = apply 'emo_cell_get'/1 (_k)
-	      in do apply 'emo_cell_put'/2 (_k, #{#<call 'binary':'part'(_b, 0, _i)>('all',8,'binary',['unsigned'|['big']]),
-		#<call 'erlang':'band'(_v, 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'erlang':'band'(call 'erlang':'bsr'(_v, 8), 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'erlang':'band'(call 'erlang':'bsr'(_v, 16), 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'erlang':'band'(call 'erlang':'bsr'(_v, 24), 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'binary':'part'(_b, call 'erlang':'+'(_i, 4), call 'erlang':'-'(call 'erlang':'byte_size'(_b), call 'erlang':'+'(_i, 4)))>('all',8,'binary',['unsigned'|['big']])}#)
+	      do apply 'emo_bytes_write_le_k'/4 (_k, _i, 4, _v)
 		 apply 'emo_mask'/1 (_v)
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<117>(8,1,'integer',['unsigned'|['big']]),#<51>(8,1,'integer',['unsigned'|['big']]),#<50>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<115>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']])}#)
@@ -5430,17 +5642,7 @@ let rt_source =
     fun (_a, _i, _v) ->
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      let <_b> = apply 'emo_cell_get'/1 (_k)
-	      in do apply 'emo_cell_put'/2 (_k, #{#<call 'binary':'part'(_b, 0, _i)>('all',8,'binary',['unsigned'|['big']]),
-		#<call 'erlang':'band'(_v, 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'erlang':'band'(call 'erlang':'bsr'(_v, 8), 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'erlang':'band'(call 'erlang':'bsr'(_v, 16), 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'erlang':'band'(call 'erlang':'bsr'(_v, 24), 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'erlang':'band'(call 'erlang':'bsr'(_v, 32), 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'erlang':'band'(call 'erlang':'bsr'(_v, 40), 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'erlang':'band'(call 'erlang':'bsr'(_v, 48), 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'erlang':'band'(call 'erlang':'bsr'(_v, 56), 255)>(8,1,'integer',['unsigned'|['big']]),
-		#<call 'binary':'part'(_b, call 'erlang':'+'(_i, 8), call 'erlang':'-'(call 'erlang':'byte_size'(_b), call 'erlang':'+'(_i, 8)))>('all',8,'binary',['unsigned'|['big']])}#)
+	      do apply 'emo_bytes_write_le_k'/4 (_k, _i, 8, _v)
 		 apply 'emo_mask'/1 (_v)
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<117>(8,1,'integer',['unsigned'|['big']]),#<54>(8,1,'integer',['unsigned'|['big']]),#<52>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<115>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']])}#)
@@ -5449,14 +5651,14 @@ let rt_source =
 'emo_str_to_bytes'/1 =
     fun (_s) ->
 	let <_k> = apply 'emo_rc_new'/0 ()
-	in do apply 'emo_cell_put'/2 (_k, _s)
+	in do apply 'emo_bytes_install'/2 (_k, _s)
 	   {'emo_bytes', _k}
 
 'emo_bytes_to_str'/1 =
     fun (_a) ->
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      apply 'emo_cell_get'/1 (_k)
+	      apply 'emo_bytes_to_bin_k'/1 (_k)
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<116>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<115>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']]),#<114>(8,1,'integer',['unsigned'|['big']]),#<105>(8,1,'integer',['unsigned'|['big']]),#<110>(8,1,'integer',['unsigned'|['big']]),#<103>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -5468,7 +5670,7 @@ let rt_source =
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
 	      apply 'emo_hex_encode_loop'/3
-		(apply 'emo_cell_get'/1 (_k), 0, [])
+		(apply 'emo_bytes_to_bin_k'/1 (_k), 0, [])
 	  <_other> when 'true' ->
 	      apply 'emo_no_method'/2 (_other, #{#<116>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<95>(8,1,'integer',['unsigned'|['big']]),#<104>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<120>(8,1,'integer',['unsigned'|['big']])}#)
 	end
@@ -5756,7 +5958,7 @@ let rt_source =
     fun (_a) ->
 	case _a of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      call 'erlang':'iolist_to_binary'([66, 121, 116, 101, 115, 91, call 'erlang':'integer_to_list'(call 'erlang':'byte_size'(apply 'emo_cell_get'/1 (_k))), 93])
+	      call 'erlang':'iolist_to_binary'([66, 121, 116, 101, 115, 91, call 'erlang':'integer_to_list'(apply 'emo_bytes_len_k'/1 (_k)), 93])
 	  <_other> when 'true' ->
 	      call 'erlang':'error'({'emo_no_bytes', _other})
 	end
@@ -6465,7 +6667,7 @@ let rt_source =
 	  <{'emo_bytes', _ka}> when 'true' ->
 	      case _b of
 		<{'emo_bytes', _kb}> when 'true' ->
-		    call 'erlang':'=:='(apply 'emo_cell_get'/1 (_ka), apply 'emo_cell_get'/1 (_kb))
+		    call 'erlang':'=:='(apply 'emo_bytes_to_bin_k'/1 (_ka), apply 'emo_bytes_to_bin_k'/1 (_kb))
 		<_other> when 'true' -> 'false'
 	      end
 	  <{'emo_list', _ka}> when 'true' ->
@@ -7645,7 +7847,7 @@ let rt_source =
 'emo_cell_drop_bytes'/1 =
     fun (_k) ->
 	do call 'ets':'delete'(apply 'emo_cells_table'/0 (), {_k, 'rc'})
-	   call 'ets':'delete'(apply 'emo_cells_table'/0 (), _k)
+	   call 'ets':'match_delete'(apply 'emo_cells_table'/0 (), {{_k, '_'}, '_'})
 
 'emo_cell_drop_list'/1 =
     fun (_k) ->
@@ -8076,7 +8278,7 @@ let rt_source =
     fun (_m) ->
 	case _m of
 	  <{'emo_bytes', _k}> when 'true' ->
-	      {'emo_bytes_val', apply 'emo_cell_get'/1 (_k)}
+	      {'emo_bytes_val', apply 'emo_bytes_to_bin_k'/1 (_k)}
 	  <{'emo_array', _k}> when 'true' ->
 	      {'emo_array_val',
 	       apply 'emo_msg_pack_array'/4
@@ -8186,7 +8388,7 @@ let rt_source =
 	case _v of
 	  <{'emo_bytes_val', _bin}> when 'true' ->
 	      let <_k> = apply 'emo_rc_new'/0 ()
-	      in do apply 'emo_cell_put'/2 (_k, _bin)
+	      in do apply 'emo_bytes_install'/2 (_k, _bin)
 		 {'emo_bytes', _k}
 	  <{'emo_array_val', _t}> when 'true' ->
 	      %% the pack's array answer is a tag over rows the shared
