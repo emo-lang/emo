@@ -447,6 +447,80 @@ let test_unsaved_class_member_completion () =
     "length among the instance's members" true
     (completion_item_named "length" items <> None)
 
+let test_chain_receiver_completion () =
+  let complete prefix =
+    let source =
+      "import \"http\"\n\ndef request_with_proxy() String {\n  " ^ prefix
+      ^ "\n}\n"
+    in
+    let text = source in
+    let offset =
+      String.length
+        ("import \"http\"\n\ndef request_with_proxy() String {\n  " ^ prefix)
+    in
+    let items, _ =
+      parse_like_server ~file:"scratch.emo"
+        (Lsp_completion.completion_source text offset)
+    in
+    Lsp_completion.items_for ~ix:(Lsp_index.standalone ()) ~file:"scratch.emo"
+      ~items ~offset ~text ~registry:None
+  in
+  let has label items = completion_item_named label items <> None in
+  let bare_dot = complete "http.with_proxy(\"127.0.0.1:7892\")." in
+  Alcotest.(check bool)
+    "with_timeout after call chain dot" true
+    (has "with_timeout" bare_dot);
+  Alcotest.(check bool) "get after call chain dot" true (has "get" bare_dot);
+  let partial = complete "http.with_proxy(\"127.0.0.1:7892\").with" in
+  Alcotest.(check bool)
+    "with_timeout for half-spelled member after call" true
+    (has "with_timeout" partial);
+  Alcotest.(check bool)
+    "no buffer words leak into member completion" false
+    (has "request_with_proxy" partial);
+  let chained_timeout = complete "http.with_timeout(1.0).with_timeout" in
+  Alcotest.(check bool)
+    "module-level with_timeout chains too" true
+    (has "with_timeout" chained_timeout);
+  let via_binding =
+    complete "const client = http.with_proxy(\"127.0.0.1:7892\")\n  client."
+  in
+  Alcotest.(check bool)
+    "binding initialized by module call completes its class" true
+    (has "with_timeout" via_binding);
+  let local_chain =
+    let text =
+      "class Point {\n\
+      \  def init(x Int64) {\n\
+      \    self.x = x\n\
+      \  }\n\
+      \  def moved(dx Int64) Point {\n\
+      \    return Point.new(self.x + dx)\n\
+      \  }\n\
+       }\n\n\
+       def main() Void {\n\
+      \  Point.new(1).\n\
+       }"
+    in
+    let marker = "Point.new(1)." in
+    let pos =
+      let rec loop i =
+        if i + String.length marker > String.length text then -1
+        else if String.sub text i (String.length marker) = marker then
+          i + String.length marker
+        else loop (i + 1)
+      in
+      loop 0
+    in
+    let source = Lsp_completion.completion_source text pos in
+    let items, _ = parse_like_server ~file:"test.emo" source in
+    Lsp_completion.items_for ~ix:(Lsp_index.standalone ()) ~file:"test.emo"
+      ~items ~offset:pos ~text ~registry:None
+  in
+  Alcotest.(check bool)
+    "buffer class method result after call" true
+    (completion_item_named "moved" local_chain <> None)
+
 let test_qualified_receiver_container () =
   (* `points.Point.new(...)` names the class through its module path, and
      the module segments must not be mistaken for the class's own name *)
@@ -1189,6 +1263,7 @@ let () =
           tc "bare dot completion source" test_bare_dot_completion_source;
           tc "unsaved class member completion"
             test_unsaved_class_member_completion;
+          tc "chain receiver completion" test_chain_receiver_completion;
           tc "qualified receiver container" test_qualified_receiver_container;
           tc "builtin hover" test_builtin_hover;
           tc "standalone stdlib completion" test_standalone_stdlib_completion;

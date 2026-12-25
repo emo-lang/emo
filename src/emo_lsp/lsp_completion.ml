@@ -736,6 +736,38 @@ let member_items (ix : Ix.t) (items : Emo_ast.item list) (text : string)
       | Some t -> builtin_type_member_items t
       | None -> module_segment_items ~ix ~file segments
 
+let resolution_items (ix : Ix.t) (file : string)
+    (r : Resolve.receiver_resolution) : item list =
+  let new_item =
+    match r with
+    | Resolve.Container_members (_, Some s) when s.Ix.kind = Ix.Kind.class_ ->
+        [
+          make ~label:"new" ~kind:Ix.Kind.constructor
+            ~detail:("new " ^ s.Ix.name) ~insert_text:"new()" ~sort_text:"0new"
+            ();
+        ]
+    | _ -> []
+  in
+  let decls =
+    match r with
+    | Resolve.Container_members (ms, _) | Resolve.Module_members (ms, _) -> ms
+    | Resolve.Named_type_members _ -> []
+  in
+  let indexed =
+    new_item
+    @ List.map symbol_item
+        (List.filter
+           (fun (s : Ix.symbol) -> s.Ix.kind <> Ix.Kind.constructor)
+           decls)
+  in
+  match r with
+  | Resolve.Container_members _ -> if indexed <> [] then indexed else []
+  | Resolve.Module_members (_, mp) ->
+      if indexed <> [] then indexed else module_segment_items ~ix ~file mp
+  | Resolve.Named_type_members t ->
+      let b = builtin_type_member_items t in
+      if b <> [] then b else module_segment_items ~ix ~file [ t ]
+
 (* Items for a completion request selected by the cursor context. An
    import string offers package names the way a build routes them: a
    filesystem registry serves every name it publishes; with none — or an
@@ -749,18 +781,25 @@ let items_for ~(ix : Ix.t) ~(file : string) ~(items : Emo_ast.item list)
         package_items endpoint
     | _ -> stdlib_package_items ()
   else
-    match Resolve.receiver_segments text offset with
-    | Some segments -> member_items ix items text file offset segments
-    | None -> (
-        (* A literal directly before the dot — `"abc".` — names no
+    let chain =
+      match Resolve.expr_member_resolution ix items file text offset with
+      | Some r -> resolution_items ix file r
+      | None -> []
+    in
+    if chain <> [] then chain
+    else
+      match Resolve.receiver_segments text offset with
+      | Some segments -> member_items ix items text file offset segments
+      | None -> (
+          (* A literal directly before the dot — `"abc".` — names no
            chain, yet its type's methods complete. *)
-        match Resolve.literal_receiver_type text offset with
-        | Some t -> builtin_type_member_items t
-        | None ->
-            let globals = global_items ~ix ~file items in
-            globals
-            @ buffer_word_items text offset
-                (List.map (fun (i : item) -> i.label) globals))
+          match Resolve.literal_receiver_type text offset with
+          | Some t -> builtin_type_member_items t
+          | None ->
+              let globals = global_items ~ix ~file items in
+              globals
+              @ buffer_word_items text offset
+                  (List.map (fun (i : item) -> i.label) globals))
 
 (* The source to parse for a completion request. A member access whose
    name is still empty — the cursor sits right after the dot of `p.` — is

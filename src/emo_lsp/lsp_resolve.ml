@@ -407,6 +407,553 @@ let resolve_receiver (ix : Ix.t) (items : Ast.item list) (file : string)
           | None -> [])
       | _ -> [])
 
+(* ---- Expression receivers -------------------------------------------- *)
+
+(* For receivers a dotted name chain cannot spell — a call's result
+   (`http.with_proxy(p).with_timeout`), a `new()` call — find the receiver
+   expression itself in the parsed AST and infer the type name it stands
+   for, best-effort. *)
+
+type receiver_resolution =
+  | Container_members of Ix.symbol list * Ix.symbol option
+  | Module_members of Ix.symbol list * string list
+  | Named_type_members of string
+
+type value_type = Module_value of string list | Named_value of string
+
+type type_ctx = {
+  ctx_items : Ast.item list;
+  ctx_module : string list;
+  ctx_file : string;
+}
+
+let rec collect_exprs (items : Ast.item list) : Ast.expr list =
+  let out = ref [] in
+  let add e = out := e :: !out in
+  let rec expr (e : Ast.expr) =
+    add e;
+    match e.Ast.desc with
+    | Ast.Int64 _ | Ast.Byte _ | Ast.Float _ | Ast.Char _ | Ast.Bool _
+    | Ast.String _ | Ast.Ident _ | Ast.Type_ident _ | Ast.Self ->
+        ()
+    | Ast.Interpolated parts ->
+        List.iter
+          (function Ast.Literal_text _ -> () | Ast.Part_expr pe -> expr pe)
+          parts
+    | Ast.Member (r, _) | Ast.Unary (_, r) | Ast.Do r -> expr r
+    | Ast.Index (a, b) | Ast.Binary (_, a, b) ->
+        expr a;
+        expr b
+    | Ast.Call (f, args) ->
+        expr f;
+        List.iter (fun (a : Ast.arg) -> expr a.Ast.arg_value) args
+    | Ast.Arrow_block (_, body) -> stmts body
+    | Ast.Tuple es | Ast.Array_literal es -> List.iter expr es
+    | Ast.Map_literal kvs ->
+        List.iter
+          (fun (k, v) ->
+            expr k;
+            expr v)
+          kvs
+    | Ast.If_expr { cond; then_expr; else_expr } ->
+        expr cond;
+        expr then_expr;
+        expr else_expr
+    | Ast.Quote q ->
+        List.iter item q.Ast.template;
+        List.iter (fun (_, he) -> expr he) q.Ast.holes
+  and stmt (s : Ast.stmt) =
+    match s.Ast.stmt_desc with
+    | Ast.Expr_stmt e -> expr e
+    | Ast.Binding { init; _ } -> expr init
+    | Ast.Assign { target; value } ->
+        expr target;
+        expr value
+    | Ast.Return (Some e) | Ast.Raise e -> expr e
+    | Ast.Return None | Ast.Break | Ast.Continue -> ()
+    | Ast.If { cond; then_body; else_body } ->
+        expr cond;
+        stmts then_body;
+        Option.iter stmts else_body
+    | Ast.While { cond; body } ->
+        expr cond;
+        stmts body
+    | Ast.For { init; cond; post; body } ->
+        stmt init;
+        expr cond;
+        stmt post;
+        stmts body
+    | Ast.Case { scrutinee; branches } ->
+        expr scrutinee;
+        List.iter branch branches
+    | Ast.Receive branches -> List.iter branch branches
+    | Ast.Send { target; message } ->
+        expr target;
+        expr message
+  and branch (b : Ast.branch) =
+    Option.iter expr b.Ast.guard;
+    stmts b.Ast.body
+  and stmts ss = List.iter stmt ss
+  and def (d : Ast.fun_def) = stmts d.Ast.def_body
+  and item (it : Ast.item) =
+    match it.Ast.item_desc with
+    | Ast.Item_stmt s -> stmt s
+    | Ast.Item_def d -> def d
+    | Ast.Item_class c ->
+        Option.iter def c.Ast.class_init;
+        List.iter def c.Ast.class_methods
+    | Ast.Item_emo_group g ->
+        List.iter def g.Ast.group_defs;
+        List.iter (fun (_, _, _, init) -> expr init) g.Ast.group_consts
+    | Ast.Item_import _ | Ast.Item_foreign _ | Ast.Item_interface _
+    | Ast.Item_enum _ ->
+        ()
+  in
+  List.iter item items;
+  List.rev !out
+
+let all_fun_defs (items : Ast.item list) : Ast.fun_def list =
+  List.concat_map
+    (fun (it : Ast.item) ->
+      match it.Ast.item_desc with
+      | Ast.Item_def d -> [ d ]
+      | Ast.Item_class c ->
+          Option.to_list c.Ast.class_init @ c.Ast.class_methods
+      | Ast.Item_emo_group g -> g.Ast.group_defs
+      | _ -> [])
+    items
+
+let all_method_sigs (items : Ast.item list) : Ast.method_sig list =
+  List.concat_map
+    (fun (it : Ast.item) ->
+      match it.Ast.item_desc with
+      | Ast.Item_interface i -> i.Ast.interface_methods
+      | _ -> [])
+    items
+
+let find_binding_info (items : Ast.item list) (name : string) :
+    (Ast.type_decl option * Ast.expr) option =
+  let found = ref None in
+  let rec stmts (ss : Ast.stmt list) =
+    List.iter
+      (fun (s : Ast.stmt) ->
+        if !found = None then
+          match s.Ast.stmt_desc with
+          | Ast.Binding
+              {
+                pattern = { Ast.pattern_desc = Ast.Pattern_binding n; _ };
+                annotation;
+                init;
+                _;
+              }
+            when n = name ->
+              found := Some (annotation, init)
+          | Ast.If { then_body; else_body; _ } ->
+              stmts then_body;
+              Option.iter stmts else_body
+          | Ast.Case { branches; _ } ->
+              List.iter (fun b -> stmts b.Ast.body) branches
+          | Ast.Receive branches ->
+              List.iter (fun b -> stmts b.Ast.body) branches
+          | _ -> ())
+      ss
+  in
+  List.iter
+    (fun (it : Ast.item) ->
+      if !found = None then
+        match it.Ast.item_desc with
+        | Ast.Item_def d -> stmts d.Ast.def_body
+        | Ast.Item_class c ->
+            Option.iter (fun i -> stmts i.Ast.def_body) c.Ast.class_init;
+            List.iter (fun m -> stmts m.Ast.def_body) c.Ast.class_methods
+        | Ast.Item_emo_group g ->
+            List.iter (fun d -> stmts d.Ast.def_body) g.Ast.group_defs
+        | _ -> ())
+    items;
+  !found
+
+let qualified_container_name (s : Ix.symbol) : string =
+  if s.Ix.module_path = [] then s.Ix.name
+  else String.concat "." (s.Ix.module_path @ [ s.Ix.name ])
+
+let dot_before_cursor (text : string) (offset : int) : int option =
+  let n = String.length text in
+  let i = ref (min (max offset 0) n) in
+  while !i > 0 && is_ident_char text.[!i - 1] do
+    decr i
+  done;
+  let j = ref (!i - 1) in
+  while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\t') do
+    decr j
+  done;
+  if !j >= 0 && text.[!j] = '.' then Some !j else None
+
+(* The receiver expression whose dot sits at [dot]: for `a.b().x`, only
+   the `Member` node for `.x` has both `recv.span.stop <= dot` and
+   `dot < span.stop` — any enclosing chain's member ends after [dot],
+   and any inner chain's member ends before it. *)
+let receiver_expr_at_dot (items : Ast.item list) (dot : int) : Ast.expr option =
+  let candidates =
+    List.filter
+      (fun (e : Ast.expr) ->
+        match e.Ast.desc with
+        | Ast.Member (recv, _) ->
+            recv.Ast.span.Emo_support.Span.stop <= dot
+            && dot < e.Ast.span.Emo_support.Span.stop
+        | _ -> false)
+      (collect_exprs items)
+  in
+  let span_len (e : Ast.expr) =
+    e.Ast.span.Emo_support.Span.stop - e.Ast.span.Emo_support.Span.start
+  in
+  match List.sort (fun a b -> span_len a - span_len b) candidates with
+  | { Ast.desc = Ast.Member (recv, _); _ } :: _ -> Some recv
+  | _ -> None
+
+let symbol_context (ix : Ix.t) (ctx : type_ctx) (s : Ix.symbol) : type_ctx =
+  let sfile = Lsp_util.normalize_path s.Ix.file in
+  if s.Ix.file = "" || sfile = Lsp_util.normalize_path ctx.ctx_file then ctx
+  else
+    match List.find_opt (fun (p, _) -> p = s.Ix.module_path) ix.Ix.units with
+    | Some (_, its) ->
+        { ctx_items = its; ctx_module = s.Ix.module_path; ctx_file = s.Ix.file }
+    | None -> ctx
+
+let items_for_module (ix : Ix.t) (module_path : string list) (mfile : string) :
+    Ast.item list =
+  match List.find_opt (fun (p, _) -> p = module_path) ix.Ix.units with
+  | Some (_, its) -> its
+  | None -> Lsp_index.parse_tolerant mfile
+
+let rec expr_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int) (e : Ast.expr) :
+    value_type option =
+  if depth > 8 then None
+  else
+    match e.Ast.desc with
+    | Ast.Byte _ -> Some (Named_value "Byte")
+    | Ast.String _ | Ast.Interpolated _ | Ast.Int64 _ | Ast.Float _ | Ast.Bool _
+    | Ast.Char _ | Ast.Array_literal _ | Ast.Map_literal _ ->
+        Option.map (fun t -> Named_value t) (literal_type_of_expr e)
+    | Ast.Type_ident n -> Some (Named_value n)
+    | Ast.Self ->
+        Option.map
+          (fun c -> Named_value c)
+          (enclosing_class ctx.ctx_items e.Ast.span.Emo_support.Span.start)
+    | Ast.Ident n -> (
+        match find_param_type ctx.ctx_items n with
+        | Some t ->
+            Option.map (fun s -> Named_value s) (resolve_decl_type ix ctx t)
+        | None -> (
+            match find_binding_info ctx.ctx_items n with
+            | Some (Some t, _) -> (
+                match resolve_decl_type ix ctx t with
+                | Some s -> Some (Named_value s)
+                | None -> None)
+            | Some (None, init) -> expr_type ix ctx ~depth:(depth + 1) init
+            | None -> (
+                if Ix.module_file ix [ n ] <> None then
+                  Some (Module_value [ n ])
+                else
+                  match
+                    container_symbol ix ~file:ctx.ctx_file ~items:ctx.ctx_items
+                      n
+                  with
+                  | Some _ -> Some (Named_value n)
+                  | None -> None)))
+    | Ast.Member (recv, field) -> (
+        match expr_type ix ctx ~depth:(depth + 1) recv with
+        | Some (Module_value mp) -> module_member_type ix ctx ~depth mp field
+        | Some (Named_value tn) -> (
+            match
+              container_symbol ix ~file:ctx.ctx_file ~items:ctx.ctx_items tn
+            with
+            | Some s -> (
+                let members =
+                  members_in_scope ix ctx.ctx_items ~file:ctx.ctx_file s
+                in
+                match
+                  List.find_opt
+                    (fun (m : Ix.symbol) ->
+                      (m.Ix.name = field || m.Ix.name = s.Ix.name ^ "." ^ field)
+                      && (m.Ix.kind = Ix.Kind.field
+                         || m.Ix.kind = Ix.Kind.enum_member
+                         || m.Ix.kind = Ix.Kind.constant))
+                    members
+                with
+                | Some m when m.Ix.kind = Ix.Kind.enum_member ->
+                    Some (Named_value tn)
+                | Some m when m.Ix.kind = Ix.Kind.field ->
+                    field_type ix ctx ~depth m
+                | _ -> None)
+            | None -> None)
+        | None -> None)
+    | Ast.Call (callee, _) -> (
+        match callee.Ast.desc with
+        | Ast.Member (ty_expr, "new") -> (
+            match type_reference_path ty_expr with
+            | Some path
+              when path <> []
+                   && is_type_name (List.nth path (List.length path - 1)) ->
+                Some (Named_value (String.concat "." path))
+            | _ -> (
+                match expr_type ix ctx ~depth:(depth + 1) ty_expr with
+                | Some (Named_value t) -> Some (Named_value t)
+                | _ -> None))
+        | Ast.Member (recv, mname) -> (
+            match expr_type ix ctx ~depth:(depth + 1) recv with
+            | Some (Module_value mp) -> module_fn_return_type ix ctx mp mname
+            | Some (Named_value tn) -> method_return_type ix ctx tn mname
+            | None -> None)
+        | Ast.Ident fname -> (
+            let local =
+              List.find_map
+                (fun (d : Ast.fun_def) ->
+                  if d.Ast.def_name = fname then Some d.Ast.def_return else None)
+                (all_fun_defs ctx.ctx_items)
+            in
+            match Option.join local with
+            | Some t ->
+                Option.map (fun s -> Named_value s) (resolve_decl_type ix ctx t)
+            | None -> (
+                match
+                  List.find_opt
+                    (fun (s : Ix.symbol) ->
+                      s.Ix.kind = Ix.Kind.function_ && s.Ix.container = None)
+                    (Ix.symbols_named ix fname)
+                with
+                | Some s ->
+                    Option.map
+                      (fun t -> Named_value t)
+                      (member_return_type ix ctx s)
+                | None -> None))
+        | _ -> None)
+    | _ -> None
+
+and resolve_decl_type (ix : Ix.t) (ctx : type_ctx) (t : Ast.type_decl) :
+    string option =
+  match base_type_name t with
+  | None -> None
+  | Some n when String.contains n '.' -> Some n
+  | Some n ->
+      let in_module =
+        ctx.ctx_module <> []
+        && List.exists
+             (fun (s : Ix.symbol) ->
+               is_container_kind s.Ix.kind
+               && s.Ix.name = n
+               && s.Ix.module_path = ctx.ctx_module)
+             (Ix.symbols_named ix n)
+      in
+      Some (if in_module then String.concat "." (ctx.ctx_module @ [ n ]) else n)
+
+and module_member_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int)
+    (mp : string list) (field : string) : value_type option =
+  if Ix.module_file ix (mp @ [ field ]) <> None then
+    Some (Module_value (mp @ [ field ]))
+  else
+    match Ix.resolve_module_prefix ix mp with
+    | Some (mp', []) -> (
+        match Ix.module_file ix mp' with
+        | None -> None
+        | Some mfile -> (
+            let top =
+              List.filter
+                (fun (s : Ix.symbol) ->
+                  s.Ix.name = field && s.Ix.container = None && not s.Ix.local)
+                (Ix.symbols_in_file ix mfile)
+            in
+            match
+              List.find_opt
+                (fun (s : Ix.symbol) -> is_container_kind s.Ix.kind)
+                top
+            with
+            | Some s -> Some (Named_value (qualified_container_name s))
+            | None -> (
+                let mits = items_for_module ix mp' mfile in
+                let mctx =
+                  {
+                    ctx_items = mits;
+                    ctx_module = Ix.module_path_of_file ix mfile;
+                    ctx_file = mfile;
+                  }
+                in
+                match
+                  List.find_opt
+                    (fun (s : Ix.symbol) ->
+                      s.Ix.kind = Ix.Kind.constant
+                      || s.Ix.kind = Ix.Kind.variable)
+                    top
+                with
+                | Some s -> (
+                    match find_top_binding mits s with
+                    | Some (Some t, _) ->
+                        Option.map
+                          (fun n -> Named_value n)
+                          (resolve_decl_type ix mctx t)
+                    | Some (None, init) ->
+                        expr_type ix mctx ~depth:(depth + 1) init
+                    | None -> None)
+                | None -> None)))
+    | _ -> None
+
+and find_top_binding (items : Ast.item list) (s : Ix.symbol) :
+    (Ast.type_decl option * Ast.expr) option =
+  List.find_map
+    (fun (it : Ast.item) ->
+      match it.Ast.item_desc with
+      | Ast.Item_stmt
+          {
+            Ast.stmt_desc =
+              Ast.Binding
+                {
+                  pattern = { Ast.pattern_desc = Ast.Pattern_binding name; _ };
+                  annotation;
+                  init;
+                  _;
+                };
+            Ast.stmt_span;
+          }
+        when name = s.Ix.name
+             && stmt_span.Emo_support.Span.start
+                = s.Ix.span.Emo_support.Span.start ->
+          Some (annotation, init)
+      | _ -> None)
+    items
+
+and member_return_type (ix : Ix.t) (ctx : type_ctx) (m : Ix.symbol) :
+    string option =
+  let mctx = symbol_context ix ctx m in
+  let start = m.Ix.span.Emo_support.Span.start in
+  let ret =
+    List.find_map
+      (fun (d : Ast.fun_def) ->
+        if
+          d.Ast.def_name = m.Ix.name
+          && d.Ast.def_span.Emo_support.Span.start = start
+        then d.Ast.def_return
+        else None)
+      (all_fun_defs mctx.ctx_items)
+  in
+  let ret =
+    match ret with
+    | Some _ -> ret
+    | None ->
+        List.find_map
+          (fun (s : Ast.method_sig) ->
+            if s.Ast.sig_span.Emo_support.Span.start = start then
+              Some s.Ast.sig_return
+            else None)
+          (all_method_sigs mctx.ctx_items)
+  in
+  Option.bind ret (fun t -> resolve_decl_type ix mctx t)
+
+and module_fn_return_type (ix : Ix.t) (ctx : type_ctx) (mp : string list)
+    (mname : string) : value_type option =
+  match Ix.resolve_module_prefix ix mp with
+  | Some (mp', []) -> (
+      match Ix.module_file ix mp' with
+      | None -> None
+      | Some mfile ->
+          let fn =
+            List.find_opt
+              (fun (s : Ix.symbol) ->
+                s.Ix.name = mname && s.Ix.container = None
+                && s.Ix.kind = Ix.Kind.function_)
+              (top_level_in_file ix mfile)
+          in
+          Option.bind fn (fun s ->
+              Option.map (fun t -> Named_value t) (member_return_type ix ctx s))
+      )
+  | _ -> None
+
+and method_return_type (ix : Ix.t) (ctx : type_ctx) (tn : string)
+    (mname : string) : value_type option =
+  match container_symbol ix ~file:ctx.ctx_file ~items:ctx.ctx_items tn with
+  | None -> None
+  | Some s -> (
+      let members = members_in_scope ix ctx.ctx_items ~file:ctx.ctx_file s in
+      match
+        List.find_opt
+          (fun (m : Ix.symbol) ->
+            m.Ix.name = mname && m.Ix.kind = Ix.Kind.method_)
+          members
+      with
+      | Some m ->
+          Option.map (fun t -> Named_value t) (member_return_type ix ctx m)
+      | None -> None)
+
+and field_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int) (m : Ix.symbol) :
+    value_type option =
+  let mctx = symbol_context ix ctx m in
+  match m.Ix.container with
+  | None -> None
+  | Some cname -> (
+      match
+        List.find_map
+          (fun (it : Ast.item) ->
+            match it.Ast.item_desc with
+            | Ast.Item_class c when c.Ast.class_name = cname -> c.Ast.class_init
+            | _ -> None)
+          mctx.ctx_items
+      with
+      | None -> None
+      | Some init ->
+          let rec in_stmts (ss : Ast.stmt list) =
+            List.find_map
+              (fun (s : Ast.stmt) ->
+                match s.Ast.stmt_desc with
+                | Ast.Assign
+                    {
+                      target =
+                        {
+                          Ast.desc =
+                            Ast.Member ({ Ast.desc = Ast.Self; _ }, fname);
+                          _;
+                        };
+                      value;
+                    }
+                  when fname = m.Ix.name ->
+                    Some value
+                | Ast.If { then_body; else_body; _ } -> (
+                    match in_stmts then_body with
+                    | Some _ as r -> r
+                    | None -> Option.bind else_body in_stmts)
+                | _ -> None)
+              ss
+          in
+          Option.bind (in_stmts init.Ast.def_body) (fun v ->
+              expr_type ix mctx ~depth:(depth + 1) v))
+
+(* Resolve the receiver of the `.` immediately before the cursor's word. *)
+let expr_member_resolution (ix : Ix.t) (items : Ast.item list) (file : string)
+    (text : string) (offset : int) : receiver_resolution option =
+  Option.bind (dot_before_cursor text offset) (fun dot ->
+      Option.bind (receiver_expr_at_dot items dot) (fun recv ->
+          let ctx =
+            {
+              ctx_items = items;
+              ctx_module = Ix.module_path_of_file ix file;
+              ctx_file = file;
+            }
+          in
+          match expr_type ix ctx ~depth:0 recv with
+          | Some (Module_value mp) -> (
+              match Ix.resolve_module_prefix ix mp with
+              | Some (mp', []) -> (
+                  match Ix.module_file ix mp' with
+                  | Some mfile ->
+                      Some (Module_members (top_level_in_file ix mfile, mp'))
+                  | None -> Some (Module_members ([], mp)))
+              | _ -> Some (Module_members ([], mp)))
+          | Some (Named_value tn) -> (
+              match container_symbol ix ~file ~items tn with
+              | Some s ->
+                  Some
+                    (Container_members
+                       (members_in_scope ix items ~file s, Some s))
+              | None -> Some (Named_type_members tn))
+          | None -> None))
+
 (* ---- Modules --------------------------------------------------------- *)
 
 (* The module a bare or dotted name names — the package an import binds
