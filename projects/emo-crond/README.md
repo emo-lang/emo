@@ -162,23 +162,27 @@ Semantics:
 ## The daemon
 
 `emocrond run` is a foreground process for systemd, containers, or a terminal.
-Each tick reaps finished children, enforces timeouts, fires due jobs, processes
-control requests, and saves state. Logs are `slog` logfmt lines on stdout
-(journald collects them), plus one log file per run under
-`<state-dir>/logs/`.
+Each tick reaps finished children, enforces timeouts, fires due jobs, and saves
+state. Between ticks the daemon waits on its control socket with the next
+scheduling deadline as the timeout, so a control request is answered
+immediately. Logs are `slog` logfmt lines on stdout (journald collects them),
+plus one log file per run under `<state-dir>/logs/`.
 
 The state directory holds:
 
 - `emocrond.pid` — single-instance pidfile;
 - `state.tsv` — next-due times for `on_missed` catch-up across restarts;
-- `ctl/` — request/response files for `status`, `reload`, `run-now`, `stop`;
+- `emocrond.sock` — Unix-domain control socket for `status`, `reload`,
+  `run-now`, and `stop`;
 - `logs/` — per-run stdout/stderr captures.
 
-The control plane uses the state-directory channel; state-directory permissions
-are the authority boundary (root-only in system mode). `stop` ends the daemon
-gracefully and releases the pidfile. The jobs file is also re-read every five
-seconds and applied when its content changes; a parse or validation error
-keeps the previous jobs and is logged.
+The control plane is a Unix-domain socket at `<state-dir>/emocrond.sock`,
+created owner-only (`0600`); the state directory's permissions are the
+authority boundary (root-only in system mode). A control command opens one
+connection, sends a single command line, reads the `ok`/`error` reply, and
+disconnects. `stop` ends the daemon gracefully and releases the pidfile. The
+jobs file is also re-read every five seconds and applied when its content
+changes; a parse or validation error keeps the previous jobs and is logged.
 
 ## System mode
 
@@ -212,6 +216,9 @@ Known limits:
   not evaluated yet.
 - `SIGTERM` uses the default disposition; use `emocrond stop` for a graceful
   shutdown so the pidfile is released.
+- The control socket lives at `<state-dir>/emocrond.sock`; Unix-domain socket
+  paths are short (about 104 bytes), so a very deep `--state-dir` is refused at
+  startup.
 - Cron's `%` newline/escape convention is not interpreted by the importer;
   commands carry `%` literally.
 - Mail delivery (`MAILTO`) and sub-minute schedules are out of scope; per-run

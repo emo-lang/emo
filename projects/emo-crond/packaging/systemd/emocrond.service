@@ -12,7 +12,7 @@ ExecStart=/usr/local/bin/emocrond run --system
 Restart=on-failure
 RestartSec=2
 StateDirectory=emocrond
-StateDirectoryMode=0755
+StateDirectoryMode=0700
 TimeoutStopSec=10
 
 [Install]

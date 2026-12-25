@@ -156,7 +156,8 @@ schedule: schedule(
 ## 守护进程
 
 `emocrond run` 是前台进程，可交给 systemd、容器或终端。每个 tick 回收已结束
-的子进程、执行超时、触发到期任务、处理控制请求并保存状态。日志是 stdout
+的子进程、执行超时、触发到期任务并保存状态。tick 之间守护进程在控制 socket
+上等待，超时取下一个调度期限，因此控制请求会立即得到应答。日志是 stdout
 上的 `slog` logfmt 行（journald 收集），另有每次运行一个日志文件在
 `<state-dir>/logs/`。
 
@@ -164,12 +165,14 @@ schedule: schedule(
 
 - `emocrond.pid` —— 单实例 pidfile；
 - `state.tsv` —— 下次到期时间，用于跨重启的 `on_missed` 补偿；
-- `ctl/` —— `status`、`reload`、`run-now`、`stop` 的请求/响应文件；
+- `emocrond.sock` —— `status`、`reload`、`run-now`、`stop` 的 Unix 域控制 socket；
 - `logs/` —— 每次运行的 stdout/stderr 捕获。
 
-控制面采用状态目录命令通道；状态目录权限就是权限边界（系统模式仅 root
-可写）。`stop` 让守护进程优雅退出并释放 pidfile。jobs 文件也每 5 秒重读
-一次，内容变化时应用；解析或校验失败则保留旧任务并记录日志。
+控制面是 `<state-dir>/emocrond.sock` 上的 Unix 域 socket，创建为仅属主可访问
+（`0600`）；状态目录权限是权限边界（系统模式仅 root）。每条控制命令打开一条
+连接、发送一行命令、读取 `ok`/`error` 应答后断开。`stop` 让守护进程优雅退出
+并释放 pidfile。jobs 文件也每 5 秒重读一次，内容变化时应用；解析或校验失败
+则保留旧任务并记录日志。
 
 ## 系统模式
 
@@ -200,6 +203,8 @@ exec 之前通过 `initgroups` + `setgid` + `setuid` 降权。用户任务的 cw
   footer 规则（例如 slim tzdata 中纽约 2037 年之后）尚未求值。
 - `SIGTERM` 使用默认处置；需要优雅退出并释放 pidfile 时请用
   `emocrond stop`。
+- 控制 socket 位于 `<state-dir>/emocrond.sock`；Unix 域 socket 路径较短（约
+  104 字节），因此过深的 `--state-dir` 会在启动时被拒绝。
 - 导入器不解释 cron 的 `%` 换行/转义约定，命令中的 `%` 按字面保留。
 - 邮件投递（`MAILTO`）和秒级调度不在范围内；每次运行的日志与 `status`
   取代邮件。

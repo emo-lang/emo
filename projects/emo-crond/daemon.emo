@@ -11,7 +11,6 @@ import "time"
 interface Clock {
   def now_ms() Int64
   def mono_ms() Int64
-  def sleep(seconds Float64) Void
 }
 
 class RealClock {
@@ -21,10 +20,6 @@ class RealClock {
 
   def mono_ms() Int64 {
     return time.mono() / 1000000
-  }
-
-  def sleep(seconds Float64) Void {
-    time.sleep(seconds)
   }
 }
 
@@ -203,19 +198,30 @@ def create(cfg job.Jobs, source String, clock Clock, log Log, tz zone.Zone, perm
   }
   store.mkdir_p(state_dir)
   store.mkdir_p(state_dir + "/logs")
-  store.clear_ctl(state_dir)
   case build_states(cfg, clock.now_ms(), state_dir, tz, perm) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, states) then {
-      const d = Daemon.new(states, clock, log, tz, perm, state_dir, jobs_path, reload_ms, source)
-      return (R.ok, d)
+      case control.listen(state_dir) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, server) then {
+          case perm.restrict_socket(server.path()) {
+            (R.error, why) then {
+              server.close()
+              return (R.error, why)
+            }
+            (R.ok, _) then { }
+          }
+          const d = Daemon.new(states, clock, log, tz, perm, state_dir, jobs_path, reload_ms, source, server)
+          return (R.ok, d)
+        }
+      }
     }
   }
   return (R.error, "emocrond: unreachable")
 }
 
 class Daemon {
-  def init(states Array[JobState], clock Clock, log Log, tz zone.Zone, perm privs.Privs, state_dir String, jobs_path String, reload_ms Int64, source String) {
+  def init(states Array[JobState], clock Clock, log Log, tz zone.Zone, perm privs.Privs, state_dir String, jobs_path String, reload_ms Int64, source String, server control.Server) {
     self.states_v = Box.new(states)
     self.clock_v = clock
     self.log_v = log
@@ -229,6 +235,7 @@ class Daemon {
     self.dirty_v = Box.new(false)
     self.seq_v = Box.new(0)
     self.stop_requested_v = Box.new(false)
+    self.server_v = server
   }
 
   def stop_requested?() Bool {
@@ -267,20 +274,58 @@ class Daemon {
     self.reap(mono)
     self.check_timeouts(mono)
     self.fire_due(now, mono)
-    self.process_control()
     self.persist_if_dirty()
   }
 
   def run_forever() Void {
-    self.log_v.info("daemon started", { "jobs": self.states_v.read().length().to_string() })
+    self.log_v.info("daemon started", { "jobs": self.states_v.read().length().to_string(), "control": self.server_v.path() })
     while !self.stop_requested?() {
       self.tick()
       if !self.stop_requested?() {
-        const ms = self.next_wait_ms()
-        self.clock_v.sleep(ms.to_float64() / 1000.0)
+        self.wait_control()
       }
     }
+    self.server_v.close()
     self.log_v.info("daemon stopped", { "jobs": self.states_v.read().length().to_string() })
+  }
+
+  // Waits for a control connection with the next scheduling deadline as
+  // the timeout, so an idle daemon still ticks at least once a second and
+  // a request wakes it immediately.
+  def wait_control() Void {
+    const timeout_s = self.next_wait_ms().to_float64() / 1000.0
+    self.poll_control(timeout_s)
+  }
+
+  def poll_control(timeout_s Float64) Void {
+    case self.server_v.accept(timeout_s) {
+      (R.error, why) then {
+        if !control.is_timeout(why) {
+          self.log_v.warn("control accept failed", { "error": why })
+        }
+      }
+      (R.ok, conn) then {
+        case control.read_command(conn) {
+          (R.error, why) then {
+            self.log_v.warn("control read failed", { "error": why })
+          }
+          (R.ok, cmd) then {
+            if cmd.length() > 0 {
+              const res = self.handle_command(cmd)
+              const ok = res[0]
+              const text = res[1]
+              case control.respond(conn, ok, text) {
+                (R.error, why) then {
+                  self.log_v.warn("control write failed", { "error": why })
+                }
+                (R.ok, _) then { }
+              }
+            }
+          }
+        }
+        const _ = conn.close()
+      }
+    }
   }
 
   def next_wait_ms() Int64 {
@@ -654,35 +699,6 @@ class Daemon {
       }
     }
     return (false, "unknown command `${cmd}`\n")
-  }
-
-  def process_control() Void {
-    const dir = store.ctl_dir(self.state_dir_v)
-    case os.list_dir(dir) {
-      (R.error, _) then { }
-      (R.ok, names) then {
-        for var i = 0; i < names.length(); i = i + 1 {
-          const name = names[i]
-          if name.length() > 4 && name.substring(name.length() - 4, 4) == ".req" {
-            const id = name.substring(0, name.length() - 4)
-            const req_path = dir + "/" + name
-            case file.read(req_path) {
-              (R.error, _) then { }
-              (R.ok, text) then {
-                const cmd = text.trim()
-                const res = self.handle_command(cmd)
-                const status_line = if res[0] { "ok\n" } else { "error\n" }
-                const resp_path = dir + "/" + id + ".resp"
-                const tmp = resp_path + ".tmp"
-                const _ = file.write(tmp, status_line + res[1])
-                const _ = os.rename(tmp, resp_path)
-              }
-            }
-            const _ = os.unlink(req_path)
-          }
-        }
-      }
-    }
   }
 
   def persist_if_dirty() Void {

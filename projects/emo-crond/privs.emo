@@ -4,17 +4,23 @@ import "file"
 // reads /etc/passwd in pure Emo; the switch calls libc's getuid,
 // initgroups, setgid, and setuid directly through `foreign def`, so it
 // runs in compiled programs only (an injected Privs implementation keeps
-// the daemon testable on the interpreter).
+// the daemon testable on the interpreter). The control socket's mode is
+// narrowed to its owner through the same door.
 
 foreign def uid_current() Int64 = "getuid"
 foreign def groups_init(user String, gid Int64) Int64 = "initgroups"
 foreign def gid_set(gid Int64) Int64 = "setgid"
 foreign def uid_set(uid Int64) Int64 = "setuid"
+foreign def mode_set(path String, mode Int64) Int64 = "chmod"
+
+// 0600: only the daemon's own user may connect to the control socket.
+const owner_only = 384
 
 interface Privs {
   def is_root?() Bool
   def lookup(user String) (R, (Int64, Int64, String))
   def drop(user String, uid Int64, gid Int64) (R, Int64)
+  def restrict_socket(path String) (R, Int64)
 }
 
 class RealPrivs {
@@ -63,6 +69,13 @@ class RealPrivs {
     }
     if uid_set(uid) != 0 {
       return (R.error, "emocrond: setuid failed for user `${user}`")
+    }
+    return (R.ok, 0)
+  }
+
+  def restrict_socket(path String) (R, Int64) {
+    if mode_set(path, owner_only) != 0 {
+      return (R.error, "emocrond: cannot restrict the control socket `${path}`")
     }
     return (R.ok, 0)
   }

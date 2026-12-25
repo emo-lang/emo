@@ -30,6 +30,26 @@ def spawn(command String, cwd String, env Array[(String, String)], log_path Stri
   return (R.error, "emocrond: unreachable")
 }
 
+// The daemon holds its control listener and an accepted connection open
+// while a job starts; inherited descriptors must not survive into the
+// child, or the job keeps the socket connected until it exits.
+def close_inherited_fds() Void {
+  case os.list_dir("/dev/fd") {
+    (R.error, _) then { }
+    (R.ok, names) then {
+      for var i = 0; i < names.length(); i = i + 1 {
+        const name = names[i]
+        if util.is_digits(name) {
+          const fd = name.to_int64()
+          if fd > 2 {
+            const _ = os.close(fd)
+          }
+        }
+      }
+    }
+  }
+}
+
 def child_exec(log_fd Int64, command String, cwd String, env Array[(String, String)], perm privs.Privs, user String, uid Int64, gid Int64) Void {
   const _ = os.setpgid(0, 0)
   const _ = os.dup2(log_fd, 1)
@@ -45,6 +65,7 @@ def child_exec(log_fd Int64, command String, cwd String, env Array[(String, Stri
     }
     (R.error, _) then { }
   }
+  close_inherited_fds()
   if user.length() > 0 {
     case perm.drop(user, uid, gid) {
       (R.error, why) then {

@@ -11,11 +11,6 @@ class FakeClock {
   def now_ms() Int64 { return self.wall_v.read() }
   def mono_ms() Int64 { return self.mono_v.read() }
 
-  def sleep(seconds Float64) Void {
-    const ms = (seconds * 1000.0).to_int64()
-    self.advance(ms)
-  }
-
   def advance(ms Int64) Void {
     self.wall_v.replace(self.wall_v.read() + ms)
     self.mono_v.replace(self.mono_v.read() + ms)
@@ -55,6 +50,10 @@ class FakePrivs {
       return (R.ok, 0)
     }
     return (R.error, "emocrond: privilege drop denied")
+  }
+
+  def restrict_socket(path String) (R, Int64) {
+    return (R.ok, 0)
   }
 }
 
@@ -473,15 +472,28 @@ def test_user_unknown_fails_at_create() {
   }
 }
 
-def ctl_send(d daemon.Daemon, dir String, id String, cmd String) String {
-  case file.write(dir + "/ctl/" + id + ".req", cmd + "\n") {
-    (R.error, why) then { return "WRITE_ERROR ${why}" }
-    (R.ok, _) then { }
-  }
-  d.tick()
-  case file.read(dir + "/ctl/" + id + ".resp") {
-    (R.ok, text) then { return text }
-    (R.error, why) then { return "NO_RESPONSE ${why}" }
+def ctl_send(d daemon.Daemon, dir String, cmd String) String {
+  const path = control.socket_path(dir)
+  case control.connect(path, 5.0) {
+    (R.error, why) then { return "CONNECT_ERROR ${why}" }
+    (R.ok, conn) then {
+      const _ = conn.set_timeout(5.0)
+      case control.send_command(conn, cmd) {
+        (R.error, why) then { return "WRITE_ERROR ${why}" }
+        (R.ok, _) then { }
+      }
+      d.poll_control(0.5)
+      case control.read_reply(conn) {
+        (R.ok, text) then {
+          const _ = conn.close()
+          return text
+        }
+        (R.error, why) then {
+          const _ = conn.close()
+          return "NO_RESPONSE ${why}"
+        }
+      }
+    }
   }
   return "UNREACHABLE"
 }
@@ -496,19 +508,19 @@ def test_control_status_and_run_now() {
       const log = MemLog.new()
       case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
         (R.ok, d) then {
-          const st = ctl_send(d, dir, "a", "status")
+          const st = ctl_send(d, dir, "status")
           expect_true(st.index_of("ok\n") == 0)
           expect_true(st.index_of("jobs: 1") >= 0)
           expect_true(st.index_of("job hello next=2026-12-24T12:01:00.000Z running=0") >= 0)
-          const rn = ctl_send(d, dir, "b", "run-now hello")
+          const rn = ctl_send(d, dir, "run-now hello")
           expect_true(rn.index_of("ok\n") == 0)
           expect_true(rn.index_of("started pid") >= 0)
           expect_equal(1, log.count("started"))
           expect_true(wait_for(d, log, "finished", 1))
-          const nf = ctl_send(d, dir, "c", "run-now nope")
+          const nf = ctl_send(d, dir, "run-now nope")
           expect_true(nf.index_of("error\n") == 0)
           expect_true(nf.index_of("not found") >= 0)
-          const bad = ctl_send(d, dir, "d", "bogus")
+          const bad = ctl_send(d, dir, "bogus")
           expect_true(bad.index_of("error\n") == 0)
           expect_true(bad.index_of("unknown command") >= 0)
         }
@@ -539,7 +551,7 @@ def test_control_reload() {
             (R.ok, _) then { }
             (R.error, why) then { expect_fail("cannot write jobs file: ${why}") }
           }
-          const r = ctl_send(d, dir, "r1", "reload")
+          const r = ctl_send(d, dir, "reload")
           expect_true(r.index_of("ok\n") == 0)
           expect_true(r.index_of("reloaded 2 entries") >= 0)
           expect_equal(2, d.job_names().length())
@@ -547,7 +559,7 @@ def test_control_reload() {
             (R.ok, _) then { }
             (R.error, why) then { expect_fail("cannot write jobs file: ${why}") }
           }
-          const r2 = ctl_send(d, dir, "r2", "reload")
+          const r2 = ctl_send(d, dir, "reload")
           expect_true(r2.index_of("error\n") == 0)
           expect_equal(2, d.job_names().length())
         }
@@ -569,10 +581,63 @@ def test_control_stop() {
       case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
         (R.ok, d) then {
           expect_false(d.stop_requested?())
-          const r = ctl_send(d, dir, "s1", "stop")
+          const r = ctl_send(d, dir, "stop")
           expect_true(r.index_of("ok\n") == 0)
           expect_true(r.index_of("stopping") >= 0)
           expect_true(d.stop_requested?())
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_control_idle_wait() {
+  const dir = tmp_dir("ctl-idle")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"hello\", schedule: \"every minute\", run: \"true\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          d.poll_control(0.05)
+          expect_false(log.has("control accept failed"))
+          expect_false(d.stop_requested?())
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_control_request_unreachable() {
+  const path = "/tmp/emo-crond-missing-" + os.getpid().to_string() + ".sock"
+  const _ = os.unlink(path)
+  case control.request(path, "status", 0.5) {
+    (R.error, why) then { expect_true(why.index_of("unix socket") >= 0) }
+    (R.ok, _) then { expect_fail("expected a connect failure") }
+  }
+}
+
+def test_run_now_does_not_hold_control_connection() {
+  const dir = tmp_dir("ctl-fd")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"slow\", schedule: \"every minute\", run: \"sleep 2\", cwd: \"" + dir + "\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          const started = time.mono()
+          const r = ctl_send(d, dir, "run-now slow")
+          const elapsed_ms = (time.mono() - started) / 1000000
+          expect_true(r.index_of("ok\n") == 0)
+          expect_true(elapsed_ms < 1000)
         }
         (R.error, why) then { expect_fail("unexpected error: ${why}") }
       }

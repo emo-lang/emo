@@ -6,6 +6,7 @@ import "time"
 const version = "0.1.0"
 const next_run_count = 5
 const reload_ms = 5000
+const ctl_timeout = 5.0
 
 def usage() Void {
   println("emo-crond ${version}")
@@ -252,70 +253,35 @@ def ctl_parse(argv Array[String], start Int64) (R, (String, Int64)) {
 }
 
 def ctl_request(state_dir String, command String) Int64 {
-  var alive = false
-  case file.read(store.pid_path(state_dir)) {
-    (R.ok, text) then {
-      const t = text.trim()
-      if util.is_digits(t) {
-        if store.is_alive(t.to_int64()) {
-          alive = true
-        }
-      }
-    }
-    (R.error, _) then { }
-  }
-  if !alive {
-    os.write(2, "emocrond: daemon is not running (state dir ${state_dir})\n")
-    return 1
-  }
-  const dir = store.ctl_dir(state_dir)
-  const id = "r" + os.getpid().to_string() + "-" + time.mono().to_string()
-  const req_path = dir + "/" + id + ".req"
-  const resp_path = dir + "/" + id + ".resp"
-  case file.write(req_path, command + "\n") {
+  const path = control.socket_path(state_dir)
+  case control.request(path, command, ctl_timeout) {
     (R.error, why) then {
-      os.write(2, "emocrond: cannot write control request: ${why}\n")
+      os.write(2, "emocrond: ${why}\n")
       return 1
     }
-    (R.ok, _) then { }
-  }
-  var resp_text = ""
-  var got = false
-  var tries = 0
-  while tries < 100 && !got {
-    time.sleep(0.05)
-    case file.read(resp_path) {
-      (R.ok, text) then {
-        resp_text = text
-        got = true
+    (R.ok, resp_text) then {
+      const nl = resp_text.index_of("\n")
+      var head = resp_text.trim()
+      var body = ""
+      if nl >= 0 {
+        head = resp_text.substring(0, nl)
+        body = resp_text.substring(nl + 1, resp_text.length() - nl - 1)
       }
-      (R.error, _) then {
-        tries = tries + 1
+      if head == "ok" {
+        if body.length() > 0 {
+          const _ = os.write(1, body)
+        }
+        return 0
       }
+      if head == "error" {
+        if body.length() > 0 {
+          const _ = os.write(2, body)
+        }
+        return 1
+      }
+      os.write(2, "emocrond: unexpected control response\n")
+      return 1
     }
-  }
-  if !got {
-    const _ = os.unlink(req_path)
-    os.write(2, "emocrond: no response from daemon\n")
-    return 1
-  }
-  const _ = os.unlink(req_path)
-  const _ = os.unlink(resp_path)
-  const nl = resp_text.index_of("\n")
-  var head = resp_text.trim()
-  var body = ""
-  if nl >= 0 {
-    head = resp_text.substring(0, nl)
-    body = resp_text.substring(nl + 1, resp_text.length() - nl - 1)
-  }
-  if head == "ok" {
-    if body.length() > 0 {
-      const _ = os.write(1, body)
-    }
-    return 0
-  }
-  if body.length() > 0 {
-    const _ = os.write(2, body)
   }
   return 1
 }

@@ -209,11 +209,12 @@ when rendering explanations.
 - One foreground process (systemd `Type=simple`), no self-daemonizing. The
   clock and logger are interfaces (`Clock`, `Log`) so tests step time without
   waiting and capture records without touching stdout; `RealClock` wraps
-  `time.now`/`time.mono`/`time.sleep` and `SlogLog` wraps a `slog.Logger`.
+  `time.now`/`time.mono` and `SlogLog` wraps a `slog.Logger`.
 - The loop is a tick: reload, reap, check timeouts, fire due jobs, persist
-  state, then sleep at most 1 s (`next_wait_ms` shrinks for a nearer due
-  time). Wall clock decides "due"; the monotonic clock measures run duration
-  and timeout grace so wall-clock jumps do not stall firing or timeouts.
+  state, then wait at most 1 s on the control socket (`next_wait_ms` shrinks
+  for a nearer due time); an arriving connection wakes the wait immediately.
+  Wall clock decides "due"; the monotonic clock measures run duration and
+  timeout grace so wall-clock jumps do not stall firing or timeouts.
 - Each run forks a real child: `setpgid(0, 0)` → `dup2` stdout/stderr onto a
   per-run log file (`<state-dir>/logs/<job>-<now-ms>-<seq>.log`), stdin onto
   `/dev/null` → set cwd and env → `execv("/bin/sh", ["/bin/sh", "-c", run])`.
@@ -254,12 +255,15 @@ when rendering explanations.
   `$XDG_STATE_HOME/emocrond` / `$HOME/.local/state/emocrond`.
 - State directory: `--state-dir`, else `$XDG_STATE_HOME/emocrond`, else
   `$HOME/.local/state/emocrond`.
-- Control plane: a state-dir command channel (`<state-dir>/ctl/<id>.req` →
-  `<id>.resp`, written atomically). The daemon processes requests on each tick
-  and handles `status`, `reload`, `run-now <name>`, and `stop`; startup clears
-  stale requests, and the CLI refuses to send when the pidfile's process is not
-  alive. `stop` ends the loop and releases the pidfile. State-dir permissions
-  are the authority boundary (root-only for system mode).
+- Control plane: a Unix-domain socket at `<state-dir>/emocrond.sock`, narrowed
+  to its owner (`0600`) right after listen. One connection carries one command
+  line and the answer (`ok`/`error` plus body); the daemon handles `status`,
+  `reload`, `run-now <name>`, and `stop` between ticks, using the next
+  scheduling deadline as the accept timeout so a request is answered at once.
+  Startup unlinks a stale socket file; the pidfile stays the single-instance
+  guard, and the CLI connects directly with no pidfile liveness probe. `stop`
+  ends the loop and releases the pidfile. State-dir permissions are the
+  authority boundary (root-only for system mode).
 - SIGTERM currently uses the default disposition; a `sigaction` wrapper would
   add clean shutdown later.
 
@@ -268,7 +272,7 @@ when rendering explanations.
 | need | why | status |
 | --- | --- | --- |
 | `localtime_r` / tzdata | cron schedules in local time and DST | done in pure Emo (`zone.emo` parses TZif directly) |
-| `setuid`/`setgid`/`initgroups` | system mode running each job as its user | done in `privs.emo` via `foreign def` (compiled targets) |
+| `setuid`/`setgid`/`initgroups`/`chmod` | system mode running each job as its user; the owner-only control socket | done in `privs.emo` via `foreign def` (compiled targets) |
 | `flock` | single-instance lock without pidfile races | open; pidfile + `/proc` probe works on Linux |
 | `sigaction` | SIGHUP reload, clean SIGTERM shutdown | open, optional (periodic reload + default SIGTERM) |
 
@@ -292,11 +296,12 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
 | `job.emo` | typed `Job` / `Jobs` model, host `Value` wrappers, duration parsing |
 | `schema.emo` | the jobs-file schema: `config.Ctor` classes for `jobs`, `job`, `cron`, `schedule`, the `Env`, and `load_source` |
 | `zone.emo` | TZif reader, `offset_at`, wall-clock-to-UTC mapping with gap/fold DST rules |
-| `daemon.emo` | scheduler loop, reload, job state, control commands, injectable `Clock` / `Log` |
+| `daemon.emo` | scheduler loop, reload, job state, control commands and socket wait, injectable `Clock` / `Log` |
+| `control.emo` | Unix-domain control socket: server, one-command protocol, CLI client |
 | `exec.emo` | fork, process group, cwd/env, `/bin/sh -c`, per-run log file |
-| `store.emo` | directories, pidfile single-instance probe, atomic state table, control files |
-| `privs.emo` | account lookup (`/etc/passwd`) and privilege drop (`getuid`/`initgroups`/`setgid`/`setuid` foreign defs) |
-| `examples/jobs.emo`, `install.sh`, `packaging/` | sample system jobs file, installer, systemd unit, Dockerfile |
+| `store.emo` | directories, pidfile single-instance probe, atomic state table |
+| `privs.emo` | account lookup (`/etc/passwd`), privilege drop, and socket mode (`getuid`/`initgroups`/`setgid`/`setuid`/`chmod` foreign defs) |
+| `examples/jobs.emo`, `examples/package.emo`, `install.sh`, `packaging/` | sample system jobs file (its nested manifest keeps the non-module jobs data out of the module walk), installer, systemd unit, Dockerfile |
 
 `test/*.emo` holds `emo test` cases for the pure modules.
 
@@ -379,6 +384,7 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   clears stale requests, and `stop` ends the daemon loop and releases the
   pidfile.
   `--system` targets `/var/lib/emocrond`. Tests cover status/run-now/reload/stop.
+  Superseded by the Unix-domain socket control plane (T6.1).
 - [x] **T4.4** — systemd unit (`packaging/systemd/emocrond.service` with
   `StateDirectory=emocrond`), installer (`install.sh`), container image
   (`packaging/Dockerfile`), and a sample system jobs file
@@ -397,6 +403,16 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   profile syntax/type/runtime error cases through `schema.load_source`, and
   `explain` stability cases.
 
+### M6 — Unix-domain socket control plane
+
+- [x] **T6.1** — Replace the state-dir request/response files with a
+  Unix-domain socket (`<state-dir>/emocrond.sock`, mode `0600`). The daemon
+  waits on `accept` between ticks with the next scheduling deadline as the
+  timeout, so control requests are answered immediately; the CLI connects
+  directly and sends one command line per connection. Tests cover
+  status/run-now/reload/stop over the socket, an idle accept timeout, and the
+  unreachable-daemon path.
+
 ## 8. Open items
 
 - The root privilege drop (T4.2) is exercised on the interpreter through the
@@ -406,9 +422,6 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   America/New_York after 2037 in a slim tzdata) are not parsed yet: past the
   last transition `zone.offset_at` keeps the last transition's offset. A
   future step should parse the footer or refresh transitions.
-- The control plane uses the state-dir command channel; `net`'s `c` target
-  now implements Unix-domain sockets, so a Unix-socket control plane is the
-  named revisit if state-dir polling proves too coarse.
 - Will upstream `os` gain `stat`/`flock`/signal handlers, or does emo-crond
   keep its own `sys_ffi.emo`? Nothing in M1–M3 depends on the answer.
 - `any_of(...)` for the explicit OR day case is mentioned by the design but
