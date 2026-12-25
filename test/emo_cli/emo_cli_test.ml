@@ -2144,6 +2144,72 @@ main()
                 "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
                 (Filename.quote dir)))
           "3\n3\n12\n");
+    (* A self-assignment append over an unshared array reuses its rows;
+       an alias (rc > 1), a claim-less case-pattern borrow or a plain
+       `xs.append` keeps the copy, so the receiver stays untouched. *)
+    tc "a self-append loop reuses an unshared array and an alias copies"
+      (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def build(n Int64) Array[Int64] {
+  var acc = []
+  var i = 0
+  while i < n {
+    acc = acc.append(i)
+    i = i + 1
+  }
+  return acc
+}
+
+def alias() Int64 {
+  var a = [1, 2]
+  var b = a
+  b = b.append(3)
+  return a.length() * 10 + b.length()
+}
+
+def borrowed() Int64 {
+  var x = [1, 2]
+  var out = 0
+  case x {
+    y then {
+      x = x.append(3)
+      out = x.length() * 10 + y.length()
+    }
+  }
+  return out
+}
+
+def main() {
+  const xs = build(20000)
+  println(xs.length())
+  println(xs[0])
+  println(xs[19999])
+  println(alias())
+  println(borrowed())
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-append-reuse" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        let started = Unix.gettimeofday () in
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+          "20000\n0\n19999\n23\n32\n";
+        let elapsed = Unix.gettimeofday () -. started in
+        if elapsed > 10.0 then
+          Alcotest.failf
+            "a 20,000-append self-assignment loop took %.1fs — it copied \
+             every step"
+            elapsed);
   ]
 
 let root_end_tests =

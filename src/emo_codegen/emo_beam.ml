@@ -74,6 +74,11 @@ type env = {
          birth, so it drains nothing and cannot touch a caller's pooled
          births — its head skips the pool enter and its exits the
          restore. *)
+  mutable borrow : bool;
+      (* A `case` pattern binding is a borrowed view of its scrutinee
+         with no claim of its own; while one is in scope the emitter
+         will not let a self-append reuse an array in place (the
+         borrowed binding would observe the old value change). *)
 }
 
 (* The class-member name behind a mangled method fname: the mangled
@@ -1986,6 +1991,31 @@ and expr_block env (x : Emo_ir.expr) : string =
   Buffer.truncate env.buf before;
   code
 
+(* A self-append assignment `x = x.append(v)` over an Array-typed x: the
+   binding being replaced no longer names the old value once the
+   statement lands, so the runtime may append in place when the array
+   is unshared (its rc row reads 1). Disabled while a `case` pattern
+   binding — a claim-less borrow of its scrutinee — is in scope. *)
+and assign_value_code env (name : string) (value : Emo_ir.expr) : string =
+  match value.Emo_ir.desc with
+  | Emo_ir.Method
+      {
+        self_ = ({ Emo_ir.desc = Emo_ir.Var rn; _ } as self_);
+        name = "append";
+        args = [ arg ];
+        _;
+      }
+    when (not env.borrow) && String.equal rn name -> (
+      match self_.Emo_ir.ety with
+      | Emo_check.ArrayType _ ->
+          let self_code = expr_block env self_ in
+          let arg_code = expr_block env arg in
+          pool_wrap_code value.Emo_ir.ety
+            (Printf.sprintf "apply 'emo_array_append_own'/2 (%s, %s)" self_code
+               arg_code)
+      | _ -> expr_block env value)
+  | _ -> expr_block env value
+
 (* A binding site's head: `let <v> = <init>` through the binding's own
    semantics. A captured `var` — a name the body's closures take free —
    binds into a cell: every execution of the site births a fresh key,
@@ -2025,7 +2055,7 @@ and emit_let_head env (name : string) (mutable_ : bool) (init : Emo_ir.expr) :
 and emit_var_assign env (name : string) (value : Emo_ir.expr) : unit =
   match List.assoc_opt name env.local_map with
   | Some v when List.mem v env.cells ->
-      let value_code = expr_block env value in
+      let value_code = assign_value_code env name value in
       (* the value reads the row's old value first, then the barrier
          write lands in it — `emo_cell_swap` takes the new claim before
          the old drops; the chain's link ends in a bare variable's let,
@@ -2037,7 +2067,7 @@ and emit_var_assign env (name : string) (value : Emo_ir.expr) : unit =
       put env v;
       put env ", _cellv) in _cellv"
   | _ ->
-      let value_code = expr_block env value in
+      let value_code = assign_value_code env name value in
       let v = fresh_var env name in
       put env ("let <" ^ v ^ "> =\n");
       put env (retain_wrap_code value.Emo_ir.ety value_code);
@@ -2219,7 +2249,7 @@ and stmts env ?(exit : (unit -> unit) -> unit = fun f -> f ())
          put-answering chain *)
       match List.assoc_opt name env.local_map with
       | Some v when List.mem v env.cells ->
-          let value_code = expr_block env value in
+          let value_code = assign_value_code env name value in
           put env "do\nlet <_cellv> =\n";
           put env value_code;
           put env "\nin do apply 'emo_cell_swap'/2 (";
@@ -2227,7 +2257,7 @@ and stmts env ?(exit : (unit -> unit) -> unit = fun f -> f ())
           put env (", _cellv) _cellv\n" ^ env.drain_txt);
           stmts env rest ~exit
       | _ ->
-          let value_code = expr_block env value in
+          let value_code = assign_value_code env name value in
           let v = fresh_var env name in
           put env ("let <" ^ v ^ "> =\n");
           put env (retain_wrap_code value.Emo_ir.ety value_code);
@@ -2395,6 +2425,9 @@ and emit_threaded_control env (assigned : string list) (s : Emo_ir.stmt) : unit
                rides ahead of `emit_pattern`, whose fresh names
                register, so a sibling arm never sees them *)
             let saved_arm = env.local_map in
+            let saved_borrow = env.borrow in
+            if pattern_bound_names b.Emo_ir.pattern <> [] then
+              env.borrow <- true;
             put env "  <";
             emit_pattern env b.Emo_ir.pattern;
             put env "> ";
@@ -2407,6 +2440,7 @@ and emit_threaded_control env (assigned : string list) (s : Emo_ir.stmt) : unit
             arm b.Emo_ir.body;
             put env "\n";
             env.local_map <- saved_arm;
+            env.borrow <- saved_borrow;
             emit_branches rest
       in
       emit_branches branches;
@@ -2583,6 +2617,9 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
         | b :: rest ->
             let saved = env.local_map in
             let saved_owned = env.owned in
+            let saved_borrow = env.borrow in
+            if pattern_bound_names b.Emo_ir.pattern <> [] then
+              env.borrow <- true;
             put env "  <";
             emit_pattern env b.Emo_ir.pattern;
             put env "> ";
@@ -2596,6 +2633,7 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
               ~exit:(release_gained_exit env saved_owned exit);
             put env "\n";
             env.local_map <- saved;
+            env.borrow <- saved_borrow;
             emit_branches rest
       in
       emit_branches branches;
@@ -2669,7 +2707,7 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
           match post with
           | Some (Emo_ir.Assign_var { name; value; _ }) ->
               let saved = env.local_map in
-              let value_code = expr_block env value in
+              let value_code = assign_value_code env name value in
               let v = fresh_var env name in
               put env ("let <" ^ v ^ "> =\n");
               put env (retain_wrap_code value.Emo_ir.ety value_code);
@@ -3084,7 +3122,7 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
          the second — the same continuation the statement chain takes *)
       match List.assoc_opt name env.local_map with
       | Some v when List.mem v env.cells ->
-          let value_code = expr_block env value in
+          let value_code = assign_value_code env name value in
           put env "do\nlet <_cellv> =\n";
           put env value_code;
           put env "\nin do apply 'emo_cell_swap'/2 (";
@@ -3092,7 +3130,7 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
           put env ", _cellv) _cellv\n";
           emit_loop_body env ~tail rest ~leaf ~exit
       | _ ->
-          let value_code = expr_block env value in
+          let value_code = assign_value_code env name value in
           let v = fresh_var env name in
           put env ("let <" ^ v ^ "> =\n");
           put env (retain_wrap_code value.Emo_ir.ety value_code);
@@ -3275,7 +3313,7 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
     let rebound_written = match rebound with _ :: ws -> ws | [] -> [] in
     (match post with
     | Some (Emo_ir.Assign_var { name; value; _ }) ->
-        let value_code = expr_block env value in
+        let value_code = assign_value_code env name value in
         let v = fresh_var env name in
         put env (Printf.sprintf "let <%s> =\n" v);
         put env (retain_wrap_code value.Emo_ir.ety value_code);
@@ -7906,6 +7944,39 @@ let rt_source =
 	      apply 'emo_no_method'/2 (_other, #{#<97>(8,1,'integer',['unsigned'|['big']]),#<112>(8,1,'integer',['unsigned'|['big']]),#<112>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<110>(8,1,'integer',['unsigned'|['big']]),#<100>(8,1,'integer',['unsigned'|['big']])}#)
 	end
 
+'emo_array_append_own'/2 =
+    fun (_a, _x) ->
+	case _a of
+	  <{'emo_array', _k}> when 'true' ->
+	      %% the self-assignment form: when the array's rc row reads
+	      %%   1 the receiver's binding is being replaced and no other
+	      %%   holder can see the old values, so the rows append in
+	      %%   place (the answer takes one fresh claim for the pool);
+	      %%   an aliased or self-appended receiver copies as usual
+	      case call 'erlang':'=:='(_x, _a) of
+		<'true'> when 'true' ->
+		    apply 'emo_array_append'/2 (_a, _x)
+		<'false'> when 'true' ->
+		    let <_tab> = apply 'emo_cells_table'/0 ()
+		    in case call 'ets':'lookup'(_tab, {_k, 'rc'}) of
+			 <[{_rk, _rc}]> when call 'erlang':'=:='(_rc, 1) ->
+			     let <_len> =
+				 call 'ets':'lookup_element'(_tab, {_k, 'n'}, 2)
+			     in do apply 'emo_tag_retain'/1 (_x)
+				do call 'ets':'insert'
+				     (_tab, {{_k, _len}, _x})
+				do call 'ets':'insert'
+				     (_tab, {{_k, 'n'}, call 'erlang':'+'(_len, 1)})
+				do apply 'emo_rc_bump'/2 (_k, 1)
+				   {'emo_array', _k}
+			 <_> when 'true' ->
+			     apply 'emo_array_append'/2 (_a, _x)
+		       end
+	      end
+	  <_other> when 'true' ->
+	      apply 'emo_no_method'/2 (_other, #{#<97>(8,1,'integer',['unsigned'|['big']]),#<112>(8,1,'integer',['unsigned'|['big']]),#<112>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<110>(8,1,'integer',['unsigned'|['big']]),#<100>(8,1,'integer',['unsigned'|['big']])}#)
+	end
+
 'emo_array_copy_walk'/4 =
     fun (_k, _k2, _i, _len) ->
 	case call 'erlang':'>='(_i, _len) of
@@ -8359,6 +8430,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       recv_gates = [];
       drain_txt = "do apply 'emo_drain'/0 () ";
       pool_free = false;
+      borrow = false;
     }
   in
   let class_fields_assoc =

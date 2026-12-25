@@ -260,6 +260,8 @@ take()
 
 `push` appends at the end — the backing buffer doubles when it fills — so building an array of n elements costs O(n), and `get` reads one slot. `to_array` copies, once per call.
 
+That is the spelling for a loop that grows an array: `Array`'s `append` answers a new array and copies the receiver's slots on every call, so accumulating with `acc = acc.append(v)` is quadratic — worst on the `beam` target, whose value-semantics rows copy per slot through ETS (its self-assignment form reuses an unshared array in place, but any alias copies again).
+
 ## See also
 
 - `emo man Array` — the fixed-length array `to_array` answers
