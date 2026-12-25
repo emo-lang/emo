@@ -31,16 +31,16 @@ problem this project solves; the daemon comes after it.
 
 - A readable jobs file (section 3): natural phrases, named structured fields,
   and a cron-compatible escape hatch.
-- `emocrond explain <schedule>`: translate any schedule into a sentence and
+- `emo-crond explain <schedule>`: translate any schedule into a sentence and
   list its next runs.
-- `emocrond check <file>`: evaluate a jobs file, validate every job, print
+- `emo-crond check <file>`: evaluate a jobs file, validate every job, print
   each job's next runs.
-- `emocrond run`: a foreground daemon (systemd owns the process) that loads
+- `emo-crond run`: a foreground daemon (systemd owns the process) that loads
   the jobs file, forks a child per run, and logs structured records.
 - Per-job `timeout`, `overlap`, `on_missed`, `cwd`, and `env`.
 - Single binary, no runtime dependency: `emo build -t c` on Linux.
-- Per-user mode first (`~/.config/emocrond/jobs.emo`). System mode
-  (`/etc/emocrond/jobs.emo`, `/etc/cron.d`-style user field) follows once the
+- Per-user mode first (`~/.config/emo-crond/jobs.emo`). System mode
+  (`/etc/emo-crond/jobs.emo`, `/etc/cron.d`-style user field) follows once the
   timezone and privilege pieces land (M4).
 
 ### Non-goals for v1
@@ -60,7 +60,7 @@ problem this project solves; the daemon comes after it.
 A jobs file names a timezone once and holds a list of jobs:
 
 ```emo
-// ~/.config/emocrond/jobs.emo
+// ~/.config/emo-crond/jobs.emo
 jobs(
   timezone: "Asia/Shanghai",
   entries: [
@@ -235,7 +235,7 @@ when rendering explanations.
 - Logs: `slog` (logfmt in the CLI) to stdout — journald picks it up — with
   records for daemon start, started, finished/killed, skipped, killing
   previous, timeout, timeout kill, reload, reload failure, and job removal.
-- Single instance: pidfile `<state-dir>/emocrond.pid`; liveness is the
+- Single instance: pidfile `<state-dir>/emo-crond.pid`; liveness is the
   `/proc/<pid>` entry on Linux (the os package has no signal-0 probe) and is
   conservatively treated as alive elsewhere, so a lock is never stolen. A
   stale pidfile is removed at startup on Linux.
@@ -249,13 +249,13 @@ when rendering explanations.
   libc `foreign def` calls before the cwd/env/exec; the child's cwd defaults to
   the account's home, and `HOME`/`USER`/`LOGNAME` are filled in when absent.
   Non-root daemons refuse a jobs file that names a user.
-- System mode: `emocrond run --system` defaults the jobs file to
-  `/etc/emocrond/jobs.emo` and the state directory to `/var/lib/emocrond`; it
+- System mode: `emo-crond run --system` defaults the jobs file to
+  `/etc/emo-crond/jobs.emo` and the state directory to `/var/lib/emo-crond`; it
   requires root. User mode keeps the explicit file plus `--state-dir` /
-  `$XDG_STATE_HOME/emocrond` / `$HOME/.local/state/emocrond`.
-- State directory: `--state-dir`, else `$XDG_STATE_HOME/emocrond`, else
-  `$HOME/.local/state/emocrond`.
-- Control plane: a Unix-domain socket at `<state-dir>/emocrond.sock`, narrowed
+  `$XDG_STATE_HOME/emo-crond` / `$HOME/.local/state/emo-crond`.
+- State directory: `--state-dir`, else `$XDG_STATE_HOME/emo-crond`, else
+  `$HOME/.local/state/emo-crond`.
+- Control plane: a Unix-domain socket at `<state-dir>/emo-crond.sock`, narrowed
   to its owner (`0600`) right after listen. One connection carries one command
   line and the answer (`ok`/`error` plus body); the daemon handles `status`,
   `reload`, `run-now <name>`, and `stop` between ticks, using the next
@@ -319,7 +319,7 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
 - [x] **T1.4** — `explain.emo`: canonical sentence for a schedule, including
   interval phrasings (“every 5 minutes during the 03:00 hour”) and the
   cron OR note.
-- [x] **T1.5** — CLI: `emocrond explain <schedule>` (phrase or cron or alias
+- [x] **T1.5** — CLI: `emo-crond explain <schedule>` (phrase or cron or alias
   auto-detected), printing the sentence and the next 5 runs; `version` and
   help. Package manifest, lock, `.gitignore`.
 - [x] **T1.6** — Tests for schedule, phrase, cron, and explain
@@ -335,9 +335,9 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   `cron`, and `schedule` over the stdlib `config` package's profile; the
   `Env` symbols (`skip`, `allow`, `kill_previous`, `run_once`, weekdays);
   unique job names; line/column errors from the evaluator.
-- [x] **T2.3** — `emocrond check <file>`: read with `file.read`, evaluate
+- [x] **T2.3** — `emo-crond check <file>`: read with `file.read`, evaluate
   against the schema, print each job's schedule sentence and next runs.
-- [x] **T2.4** — `emocrond import [--system] <crontab>`: translate a user
+- [x] **T2.4** — `emo-crond import [--system] <crontab>`: translate a user
   crontab (or a system crontab with the user field) into a jobs file on
   stdout, keeping each original line as a comment, carrying env assignments
   into the following jobs, emitting `overlap: allow` to preserve cron's
@@ -358,7 +358,7 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   `on_missed` state (`run_once` catch-up vs `skip`) over `state.tsv`.
 - [x] **T3.4** — `slog` logging, pidfile, single-instance probe (Linux
   `/proc`), atomic state persistence.
-- [x] **T3.5** — `emocrond run [--state-dir DIR] <jobs-file>` foreground
+- [x] **T3.5** — `emo-crond run [--state-dir DIR] <jobs-file>` foreground
   daemon; jobs-file reload every 5 s; jobs with `user` refused until M4.
 - [x] **T3.6** — Tests (`test/daemon_test.emo`): real runs through a fake
   clock, boot jobs, timeout process groups, overlap skip / kill_previous,
@@ -371,8 +371,8 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   daemon resolves `jobs.timezone` at create/reload and stores next dues in
   UTC; `explain [--zone ZONE]` and `check` show the zone and local times.
   Tests: `test/zone_test.emo` builds a synthetic TZif fixture.
-- [x] **T4.2** — System mode: `emocrond run --system` defaults to
-  `/etc/emocrond/jobs.emo` and `/var/lib/emocrond`; per-job `user` validated at
+- [x] **T4.2** — System mode: `emo-crond run --system` defaults to
+  `/etc/emo-crond/jobs.emo` and `/var/lib/emo-crond`; per-job `user` validated at
   load and dropped in the child (`privs.emo`: `/etc/passwd` lookup + libc
   `getuid`/`initgroups`/`setgid`/`setuid` via `foreign def`), home cwd and
   `HOME`/`USER`/`LOGNAME` defaults; an injected `Privs` keeps `emo test`
@@ -383,14 +383,14 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   Requests are processed on each tick, responses written atomically, startup
   clears stale requests, and `stop` ends the daemon loop and releases the
   pidfile.
-  `--system` targets `/var/lib/emocrond`. Tests cover status/run-now/reload/stop.
+  `--system` targets `/var/lib/emo-crond`. Tests cover status/run-now/reload/stop.
   Superseded by the Unix-domain socket control plane (T6.1).
-- [x] **T4.4** — systemd unit (`packaging/systemd/emocrond.service` with
-  `StateDirectory=emocrond`), installer (`install.sh`), container image
+- [x] **T4.4** — systemd unit (`packaging/systemd/emo-crond.service` with
+  `StateDirectory=emo-crond`), installer (`install.sh`), container image
   (`packaging/Dockerfile`), and a sample system jobs file
-  (`examples/jobs.emo`, installed as `/etc/emocrond/jobs.emo`);
+  (`examples/jobs.emo`, installed as `/etc/emo-crond/jobs.emo`);
   `--system` state directory is the persistent
-  `/var/lib/emocrond`.
+  `/var/lib/emo-crond`.
 
 ### M5 — polish
 
@@ -406,7 +406,7 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
 ### M6 — Unix-domain socket control plane
 
 - [x] **T6.1** — Replace the state-dir request/response files with a
-  Unix-domain socket (`<state-dir>/emocrond.sock`, mode `0600`). The daemon
+  Unix-domain socket (`<state-dir>/emo-crond.sock`, mode `0600`). The daemon
   waits on `accept` between ticks with the next scheduling deadline as the
   timeout, so control requests are answered immediately; the CLI connects
   directly and sends one command line per connection. Tests cover

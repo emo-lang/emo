@@ -27,7 +27,7 @@ def spawn(command String, cwd String, env Array[(String, String)], log_path Stri
       }
     }
   }
-  return (R.error, "emocrond: unreachable")
+  return (R.error, "emo-crond: unreachable")
 }
 
 // The daemon holds its control listener and an accepted connection open
@@ -69,7 +69,7 @@ def child_exec(log_fd Int64, command String, cwd String, env Array[(String, Stri
   if user.length() > 0 {
     case perm.drop(user, uid, gid) {
       (R.error, why) then {
-        const _ = os.write(2, "emocrond: cannot start: ${why}\n")
+        const _ = os.write(2, "emo-crond: cannot start: ${why}\n")
         os._exit(126)
       }
       (R.ok, _) then { }
@@ -78,7 +78,7 @@ def child_exec(log_fd Int64, command String, cwd String, env Array[(String, Stri
   if cwd.length() > 0 {
     case os.chdir(cwd) {
       (R.error, why) then {
-        const _ = os.write(2, "emocrond: cannot start: ${why}\n")
+        const _ = os.write(2, "emo-crond: cannot start: ${why}\n")
         os._exit(126)
       }
       (R.ok, _) then { }
@@ -88,6 +88,6 @@ def child_exec(log_fd Int64, command String, cwd String, env Array[(String, Stri
     const _ = os.setenv(env[i][0], env[i][1])
   }
   os.execv("/bin/sh", ["/bin/sh", "-c", command])
-  const _ = os.write(2, "emocrond: exec /bin/sh failed\n")
+  const _ = os.write(2, "emo-crond: exec /bin/sh failed\n")
   os._exit(127)
 }

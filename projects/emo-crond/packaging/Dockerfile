@@ -4,9 +4,9 @@
 #   docker build -f packaging/Dockerfile -t emo-crond .
 #
 # The final image carries the compiled binary, the zoneinfo database the
-# timezone layer reads, and /etc/emocrond/jobs.emo. It runs as root so
+# timezone layer reads, and /etc/emo-crond/jobs.emo. It runs as root so
 # per-job `user` switching works; override the jobs file with a bind mount:
-#   docker run --rm -v /path/jobs.emo:/etc/emocrond/jobs.emo emo-crond
+#   docker run --rm -v /path/jobs.emo:/etc/emo-crond/jobs.emo emo-crond
 
 FROM debian:bookworm-slim AS build
 
@@ -20,7 +20,7 @@ ENV PATH=/root/.emo/bin:$PATH
 
 WORKDIR /src
 COPY . .
-RUN emo build -t c main.emo -o emocrond
+RUN emo build -t c main.emo -o emo-crond
 
 FROM debian:bookworm-slim
 
@@ -28,7 +28,7 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends tzdata \
   && rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /src/emocrond /usr/local/bin/emocrond
-COPY examples/jobs.emo /etc/emocrond/jobs.emo
+COPY --from=build /src/emo-crond /usr/local/bin/emo-crond
+COPY examples/jobs.emo /etc/emo-crond/jobs.emo
 
-ENTRYPOINT ["/usr/local/bin/emocrond", "run", "--system"]
+ENTRYPOINT ["/usr/local/bin/emo-crond", "run", "--system"]

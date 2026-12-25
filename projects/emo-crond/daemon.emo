@@ -106,13 +106,13 @@ def fresh_next(j job.Job, z zone.Zone, now_ms Int64) (R, Int64) {
   }
   case zone.next_utc(j.schedule(), z, now_ms) {
     (R.error, why) then {
-      return (R.error, "emocrond: job `${j.name()}`: ${why}")
+      return (R.error, "emo-crond: job `${j.name()}`: ${why}")
     }
     (R.ok, t) then {
       return (R.ok, t)
     }
   }
-  return (R.error, "emocrond: unreachable")
+  return (R.error, "emo-crond: unreachable")
 }
 
 def lookup_saved(pairs Array[(String, Int64)], name String) (Bool, Int64) {
@@ -148,7 +148,7 @@ def validate_users(entries Array[job.Job], perm privs.Privs) (R, Int64) {
     const user = j.user()
     if user.length() > 0 {
       if !perm.is_root?() {
-        return (R.error, "emocrond: job `${j.name()}` sets user `${user}`, but emocrond is not running as root")
+        return (R.error, "emo-crond: job `${j.name()}` sets user `${user}`, but emo-crond is not running as root")
       }
       case perm.lookup(user) {
         (R.error, why) then { return (R.error, why) }
@@ -194,7 +194,7 @@ def build_states(cfg job.Jobs, now_ms Int64, state_dir String, tz zone.Zone, per
 
 def create(cfg job.Jobs, source String, clock Clock, log Log, tz zone.Zone, perm privs.Privs, state_dir String, jobs_path String, reload_ms Int64) (R, Daemon) {
   if state_dir.length() == 0 {
-    return (R.error, "emocrond: the state directory must not be empty")
+    return (R.error, "emo-crond: the state directory must not be empty")
   }
   store.mkdir_p(state_dir)
   store.mkdir_p(state_dir + "/logs")
@@ -217,7 +217,7 @@ def create(cfg job.Jobs, source String, clock Clock, log Log, tz zone.Zone, perm
       }
     }
   }
-  return (R.error, "emocrond: unreachable")
+  return (R.error, "emo-crond: unreachable")
 }
 
 class Daemon {
@@ -411,7 +411,7 @@ class Daemon {
         return (R.ok, "reloaded ${cfg.entries().length()} entries")
       }
     }
-    return (R.error, "emocrond: unreachable")
+    return (R.error, "emo-crond: unreachable")
   }
 
   def rebuild_states(cfg job.Jobs, now_ms Int64, z zone.Zone) (R, Array[JobState]) {
@@ -615,21 +615,21 @@ class Daemon {
         return (R.ok, "started pid ${pid}")
       }
     }
-    return (R.error, "emocrond: unreachable")
+    return (R.error, "emo-crond: unreachable")
   }
 
   def run_now(name String) (R, String) {
     const states = self.states_v.read()
     const idx = find_state_index(states, name)
     if idx < 0 {
-      return (R.error, "emocrond: job `${name}` not found")
+      return (R.error, "emo-crond: job `${name}` not found")
     }
     return self.start_job(states[idx], self.clock_v.now_ms(), self.clock_v.mono_ms())
   }
 
   def control_reload() (R, String) {
     if self.jobs_path_v.length() == 0 {
-      return (R.error, "emocrond: no jobs file to reload")
+      return (R.error, "emo-crond: no jobs file to reload")
     }
     case file.read(self.jobs_path_v) {
       (R.error, why) then { return (R.error, why) }
@@ -643,7 +643,7 @@ class Daemon {
         }
       }
     }
-    return (R.error, "emocrond: unreachable")
+    return (R.error, "emo-crond: unreachable")
   }
 
   def build_status() String {

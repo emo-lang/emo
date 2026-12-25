@@ -29,7 +29,7 @@ def mkdir_p(path String) Void {
 }
 
 def pid_path(state_dir String) String {
-  return state_dir + "/emocrond.pid"
+  return state_dir + "/emo-crond.pid"
 }
 
 // On Linux the /proc entry is the liveness oracle (os.kill has no
@@ -65,7 +65,7 @@ def acquire(state_dir String) (R, Int64) {
       if util.is_digits(t) {
         const old = t.to_int64()
         if is_alive(old) {
-          return (R.error, "emocrond: another instance is running (pid ${old})")
+          return (R.error, "emo-crond: another instance is running (pid ${old})")
         }
       }
       const _ = os.unlink(path)
@@ -83,7 +83,7 @@ def acquire(state_dir String) (R, Int64) {
       }
     }
   }
-  return (R.error, "emocrond: unreachable")
+  return (R.error, "emo-crond: unreachable")
 }
 
 def release(state_dir String) Void {
@@ -134,5 +134,5 @@ def save_state(state_dir String, pairs Array[(String, Int64)]) (R, Int64) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, _) then { return os.rename(tmp, path) }
   }
-  return (R.error, "emocrond: unreachable")
+  return (R.error, "emo-crond: unreachable")
 }

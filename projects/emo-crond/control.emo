@@ -1,7 +1,7 @@
 import "net"
 import "os"
 
-// The control plane: a Unix-domain socket at <state-dir>/emocrond.sock.
+// The control plane: a Unix-domain socket at <state-dir>/emo-crond.sock.
 // One connection carries one request: a command line, answered by
 // `ok` or `error` on the first line followed by the body, then the
 // connection closes.
@@ -9,7 +9,7 @@ import "os"
 const reply_timeout = 1.0
 
 def socket_path(state_dir String) String {
-  return state_dir + "/emocrond.sock"
+  return state_dir + "/emo-crond.sock"
 }
 
 def is_timeout(why String) Bool {
@@ -42,13 +42,13 @@ def listen(state_dir String) (R, Server) {
   const _ = os.unlink(path)
   case net.listen_unix(path) {
     (R.error, why) then {
-      return (R.error, "emocrond: " + why)
+      return (R.error, "emo-crond: " + why)
     }
     (R.ok, listener) then {
       return (R.ok, Server.new(listener, path))
     }
   }
-  return (R.error, "emocrond: unreachable")
+  return (R.error, "emo-crond: unreachable")
 }
 
 // Reads one command line from an accepted connection. The read is
@@ -64,7 +64,7 @@ def read_command(conn TcpConn) (R, String) {
       return (R.ok, line.trim())
     }
   }
-  return (R.error, "emocrond: unreachable")
+  return (R.error, "emo-crond: unreachable")
 }
 
 def respond(conn TcpConn, ok Bool, body String) (R, Int64) {
@@ -77,7 +77,7 @@ def respond(conn TcpConn, ok Bool, body String) (R, Int64) {
       return (R.ok, 0)
     }
   }
-  return (R.error, "emocrond: unreachable")
+  return (R.error, "emo-crond: unreachable")
 }
 
 def connect(path String, timeout Float64) (R, TcpConn) {
@@ -93,7 +93,7 @@ def send_command(conn TcpConn, command String) (R, Int64) {
       return (R.ok, 0)
     }
   }
-  return (R.error, "emocrond: unreachable")
+  return (R.error, "emo-crond: unreachable")
 }
 
 def read_reply(conn TcpConn) (R, String) {
@@ -128,5 +128,5 @@ def request(path String, command String, timeout Float64) (R, String) {
       }
     }
   }
-  return (R.error, "emocrond: unreachable")
+  return (R.error, "emo-crond: unreachable")
 }

@@ -7,7 +7,7 @@
 #   emo build -t c main.emo -o emo-crond
 #
 # Installs the binary to $PREFIX/bin (default /usr/local/bin), the sample
-# jobs file to /etc/emocrond/jobs.emo (only when none exists), and the
+# jobs file to /etc/emo-crond/jobs.emo (only when none exists), and the
 # systemd unit when systemctl is present. Run as root.
 
 set -eu
@@ -22,20 +22,20 @@ if [ ! -x "$BIN" ]; then
   exit 1
 fi
 
-install -d "$PREFIX/bin" /etc/emocrond
-install -m 0755 "$BIN" "$PREFIX/bin/emocrond"
+install -d "$PREFIX/bin" /etc/emo-crond
+install -m 0755 "$BIN" "$PREFIX/bin/emo-crond"
 
-if [ ! -f /etc/emocrond/jobs.emo ]; then
-  install -m 0644 "$DIR/examples/jobs.emo" /etc/emocrond/jobs.emo
-  echo "installed sample /etc/emocrond/jobs.emo"
+if [ ! -f /etc/emo-crond/jobs.emo ]; then
+  install -m 0644 "$DIR/examples/jobs.emo" /etc/emo-crond/jobs.emo
+  echo "installed sample /etc/emo-crond/jobs.emo"
 fi
 
 if command -v systemctl >/dev/null 2>&1; then
-  install -m 0644 "$DIR/packaging/systemd/emocrond.service" /etc/systemd/system/emocrond.service
+  install -m 0644 "$DIR/packaging/systemd/emo-crond.service" /etc/systemd/system/emo-crond.service
   systemctl daemon-reload
-  echo "installed /etc/systemd/system/emocrond.service"
-  echo "edit /etc/emocrond/jobs.emo, then: systemctl enable --now emocrond"
+  echo "installed /etc/systemd/system/emo-crond.service"
+  echo "edit /etc/emo-crond/jobs.emo, then: systemctl enable --now emo-crond"
 else
-  echo "systemctl not found; unit left at $DIR/packaging/systemd/emocrond.service"
-  echo "run manually: emocrond run --system"
+  echo "systemctl not found; unit left at $DIR/packaging/systemd/emo-crond.service"
+  echo "run manually: emo-crond run --system"
 fi

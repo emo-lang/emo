@@ -9,7 +9,7 @@ that is evaluated in a hermetic, step-budgeted profile.
 
 ```console
 cd projects/emo-crond
-emo build -t c main.emo -o emocrond
+emo build -t c main.emo -o emo-crond
 emo test
 ```
 
@@ -20,29 +20,29 @@ dependency beyond libc.
 
 ```console
 # Explain a schedule and list its next runs (UTC by default)
-./emocrond explain "every weekday at 02:30"
-./emocrond explain --zone Asia/Shanghai "every weekday at 02:30"
+./emo-crond explain "every weekday at 02:30"
+./emo-crond explain --zone Asia/Shanghai "every weekday at 02:30"
 
 # Validate a jobs file and show each job's schedule and next runs
-./emocrond check examples/jobs.emo
+./emo-crond check examples/jobs.emo
 
 # Convert an existing crontab (or a system crontab with a user column)
-./emocrond import /var/spool/cron/crontabs/alice > jobs.emo
-./emocrond import --system /etc/crontab > jobs.emo
+./emo-crond import /var/spool/cron/crontabs/alice > jobs.emo
+./emo-crond import --system /etc/crontab > jobs.emo
 
 # Run the daemon in the foreground
-./emocrond run --state-dir /tmp/emocrond-state jobs.emo
-./emocrond run --system                 # /etc/emocrond/jobs.emo, /var/lib/emocrond
+./emo-crond run --state-dir /tmp/emo-crond-state jobs.emo
+./emo-crond run --system                 # /etc/emo-crond/jobs.emo, /var/lib/emo-crond
 
 # Control a running daemon
-./emocrond status   --state-dir /tmp/emocrond-state
-./emocrond run-now  --state-dir /tmp/emocrond-state database-backup
-./emocrond reload   --state-dir /tmp/emocrond-state
-./emocrond stop     --state-dir /tmp/emocrond-state
+./emo-crond status   --state-dir /tmp/emo-crond-state
+./emo-crond run-now  --state-dir /tmp/emo-crond-state database-backup
+./emo-crond reload   --state-dir /tmp/emo-crond-state
+./emo-crond stop     --state-dir /tmp/emo-crond-state
 ```
 
 `status`, `reload`, `run-now`, and `stop` also accept `--system`, which targets
-the system state directory `/var/lib/emocrond`.
+the system state directory `/var/lib/emo-crond`.
 
 ## The jobs file
 
@@ -62,7 +62,7 @@ bindings. Syntax notes:
   no loops, functions, imports, or host doors.
 
 ```emo
-// /etc/emocrond/jobs.emo
+// /etc/emo-crond/jobs.emo
 jobs(
   timezone: "Asia/Shanghai",
   entries: [
@@ -161,7 +161,7 @@ Semantics:
 
 ## The daemon
 
-`emocrond run` is a foreground process for systemd, containers, or a terminal.
+`emo-crond run` is a foreground process for systemd, containers, or a terminal.
 Each tick reaps finished children, enforces timeouts, fires due jobs, and saves
 state. Between ticks the daemon waits on its control socket with the next
 scheduling deadline as the timeout, so a control request is answered
@@ -170,13 +170,13 @@ plus one log file per run under `<state-dir>/logs/`.
 
 The state directory holds:
 
-- `emocrond.pid` — single-instance pidfile;
+- `emo-crond.pid` — single-instance pidfile;
 - `state.tsv` — next-due times for `on_missed` catch-up across restarts;
-- `emocrond.sock` — Unix-domain control socket for `status`, `reload`,
+- `emo-crond.sock` — Unix-domain control socket for `status`, `reload`,
   `run-now`, and `stop`;
 - `logs/` — per-run stdout/stderr captures.
 
-The control plane is a Unix-domain socket at `<state-dir>/emocrond.sock`,
+The control plane is a Unix-domain socket at `<state-dir>/emo-crond.sock`,
 created owner-only (`0600`); the state directory's permissions are the
 authority boundary (root-only in system mode). A control command opens one
 connection, sends a single command line, reads the `ok`/`error` reply, and
@@ -187,10 +187,10 @@ changes; a parse or validation error keeps the previous jobs and is logged.
 ## System mode
 
 ```console
-sudo ./emocrond run --system
+sudo ./emo-crond run --system
 ```
 
-`--system` defaults to `/etc/emocrond/jobs.emo` and `/var/lib/emocrond` and
+`--system` defaults to `/etc/emo-crond/jobs.emo` and `/var/lib/emo-crond` and
 requires root. Jobs carrying `user` are validated against `/etc/passwd` at
 load; the child drops privileges with `initgroups` + `setgid` + `setuid`
 before changing directory and executing. A user job's cwd defaults to that
@@ -198,12 +198,12 @@ account's home, and `HOME`/`USER`/`LOGNAME` are supplied unless the job's `env`
 sets them. Non-root daemons refuse a jobs file that names a user.
 
 `install.sh` installs a built binary, the sample jobs file, and the systemd
-unit (`packaging/systemd/emocrond.service`). `packaging/Dockerfile` builds a
+unit (`packaging/systemd/emo-crond.service`). `packaging/Dockerfile` builds a
 container image with the timezone database and the sample file.
 
 ## Migrating from cron
 
-`emocrond import` translates a crontab to a jobs file, keeping every original
+`emo-crond import` translates a crontab to a jobs file, keeping every original
 line as a comment. Environment lines are applied to subsequent jobs as `env`
 maps; `@` aliases become readable phrases; five-field expressions stay as
 `cron("...")`; `overlap: allow` is emitted to preserve cron's behavior; the
@@ -214,9 +214,9 @@ Known limits:
 - TZif explicit transitions are used; a POSIX-TZ footer rule past the last
   explicit transition (for example New York after 2037 in a slim tzdata) is
   not evaluated yet.
-- `SIGTERM` uses the default disposition; use `emocrond stop` for a graceful
+- `SIGTERM` uses the default disposition; use `emo-crond stop` for a graceful
   shutdown so the pidfile is released.
-- The control socket lives at `<state-dir>/emocrond.sock`; Unix-domain socket
+- The control socket lives at `<state-dir>/emo-crond.sock`; Unix-domain socket
   paths are short (about 104 bytes), so a very deep `--state-dir` is refused at
   startup.
 - Cron's `%` newline/escape convention is not interpreted by the importer;

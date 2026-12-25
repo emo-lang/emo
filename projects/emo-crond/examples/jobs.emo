@@ -1,4 +1,4 @@
-// Example system jobs file: /etc/emocrond/jobs.emo
+// Example system jobs file: /etc/emo-crond/jobs.emo
 // The syntax is the config profile: one jobs(...) expression, no trailing commas.
 
 jobs(
@@ -8,7 +8,7 @@ jobs(
       name: "boot-greeting",
       description: "run once when the daemon starts",
       schedule: "on boot",
-      run: "echo emocrond started",
+      run: "echo emo-crond started",
       user: "root",
       timeout: "30s"
     ),

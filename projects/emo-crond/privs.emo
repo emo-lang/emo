@@ -33,7 +33,7 @@ class RealPrivs {
   def lookup(user String) (R, (Int64, Int64, String)) {
     case file.read("/etc/passwd") {
       (R.error, why) then {
-        return (R.error, "emocrond: cannot read /etc/passwd: ${why}")
+        return (R.error, "emo-crond: cannot read /etc/passwd: ${why}")
       }
       (R.ok, text) then {
         const lines = text.split("\n")
@@ -47,35 +47,35 @@ class RealPrivs {
               if util.is_digits(uid_text) && util.is_digits(gid_text) && uid_text.length() <= 10 && gid_text.length() <= 10 {
                 return (R.ok, (uid_text.to_int64(), gid_text.to_int64(), fields[5]))
               }
-              return (R.error, "emocrond: malformed /etc/passwd entry for `${user}`")
+              return (R.error, "emo-crond: malformed /etc/passwd entry for `${user}`")
             }
           }
         }
-        return (R.error, "emocrond: user `${user}` not found in /etc/passwd")
+        return (R.error, "emo-crond: user `${user}` not found in /etc/passwd")
       }
     }
-    return (R.error, "emocrond: unreachable")
+    return (R.error, "emo-crond: unreachable")
   }
 
   def drop(user String, uid Int64, gid Int64) (R, Int64) {
     if !self.is_root?() {
-      return (R.error, "emocrond: cannot switch to user `${user}`: not running as root")
+      return (R.error, "emo-crond: cannot switch to user `${user}`: not running as root")
     }
     if groups_init(user, gid) != 0 {
-      return (R.error, "emocrond: initgroups failed for user `${user}`")
+      return (R.error, "emo-crond: initgroups failed for user `${user}`")
     }
     if gid_set(gid) != 0 {
-      return (R.error, "emocrond: setgid failed for user `${user}`")
+      return (R.error, "emo-crond: setgid failed for user `${user}`")
     }
     if uid_set(uid) != 0 {
-      return (R.error, "emocrond: setuid failed for user `${user}`")
+      return (R.error, "emo-crond: setuid failed for user `${user}`")
     }
     return (R.ok, 0)
   }
 
   def restrict_socket(path String) (R, Int64) {
     if mode_set(path, owner_only) != 0 {
-      return (R.error, "emocrond: cannot restrict the control socket `${path}`")
+      return (R.error, "emo-crond: cannot restrict the control socket `${path}`")
     }
     return (R.ok, 0)
   }

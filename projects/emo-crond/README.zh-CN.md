@@ -8,7 +8,7 @@ cron 的模型——前台守护进程、任务列表、按用户运行——并
 
 ```console
 cd projects/emo-crond
-emo build -t c main.emo -o emocrond
+emo build -t c main.emo -o emo-crond
 emo test
 ```
 
@@ -18,29 +18,29 @@ emo test
 
 ```console
 # 解释一条调度并列出未来几次运行时间（默认 UTC）
-./emocrond explain "every weekday at 02:30"
-./emocrond explain --zone Asia/Shanghai "every weekday at 02:30"
+./emo-crond explain "every weekday at 02:30"
+./emo-crond explain --zone Asia/Shanghai "every weekday at 02:30"
 
 # 校验 jobs 文件并打印每个任务的调度与下次运行
-./emocrond check examples/jobs.emo
+./emo-crond check examples/jobs.emo
 
 # 转换现有 crontab（或带 user 列的系统 crontab）
-./emocrond import /var/spool/cron/crontabs/alice > jobs.emo
-./emocrond import --system /etc/crontab > jobs.emo
+./emo-crond import /var/spool/cron/crontabs/alice > jobs.emo
+./emo-crond import --system /etc/crontab > jobs.emo
 
 # 前台运行守护进程
-./emocrond run --state-dir /tmp/emocrond-state jobs.emo
-./emocrond run --system                 # /etc/emocrond/jobs.emo、/var/lib/emocrond
+./emo-crond run --state-dir /tmp/emo-crond-state jobs.emo
+./emo-crond run --system                 # /etc/emo-crond/jobs.emo、/var/lib/emo-crond
 
 # 控制运行中的守护进程
-./emocrond status   --state-dir /tmp/emocrond-state
-./emocrond run-now  --state-dir /tmp/emocrond-state database-backup
-./emocrond reload   --state-dir /tmp/emocrond-state
-./emocrond stop     --state-dir /tmp/emocrond-state
+./emo-crond status   --state-dir /tmp/emo-crond-state
+./emo-crond run-now  --state-dir /tmp/emo-crond-state database-backup
+./emo-crond reload   --state-dir /tmp/emo-crond-state
+./emo-crond stop     --state-dir /tmp/emo-crond-state
 ```
 
 `status`、`reload`、`run-now`、`stop` 也接受 `--system`，指向系统状态目录
-`/var/lib/emocrond`。
+`/var/lib/emo-crond`。
 
 ## jobs 文件
 
@@ -58,7 +58,7 @@ jobs 文件是由标准库 `config` 包求值的 config-profile 表达式：没�
   或宿主 door。
 
 ```emo
-// /etc/emocrond/jobs.emo
+// /etc/emo-crond/jobs.emo
 jobs(
   timezone: "Asia/Shanghai",
   entries: [
@@ -155,7 +155,7 @@ schedule: schedule(
 
 ## 守护进程
 
-`emocrond run` 是前台进程，可交给 systemd、容器或终端。每个 tick 回收已结束
+`emo-crond run` 是前台进程，可交给 systemd、容器或终端。每个 tick 回收已结束
 的子进程、执行超时、触发到期任务并保存状态。tick 之间守护进程在控制 socket
 上等待，超时取下一个调度期限，因此控制请求会立即得到应答。日志是 stdout
 上的 `slog` logfmt 行（journald 收集），另有每次运行一个日志文件在
@@ -163,12 +163,12 @@ schedule: schedule(
 
 状态目录包含：
 
-- `emocrond.pid` —— 单实例 pidfile；
+- `emo-crond.pid` —— 单实例 pidfile；
 - `state.tsv` —— 下次到期时间，用于跨重启的 `on_missed` 补偿；
-- `emocrond.sock` —— `status`、`reload`、`run-now`、`stop` 的 Unix 域控制 socket；
+- `emo-crond.sock` —— `status`、`reload`、`run-now`、`stop` 的 Unix 域控制 socket；
 - `logs/` —— 每次运行的 stdout/stderr 捕获。
 
-控制面是 `<state-dir>/emocrond.sock` 上的 Unix 域 socket，创建为仅属主可访问
+控制面是 `<state-dir>/emo-crond.sock` 上的 Unix 域 socket，创建为仅属主可访问
 （`0600`）；状态目录权限是权限边界（系统模式仅 root）。每条控制命令打开一条
 连接、发送一行命令、读取 `ok`/`error` 应答后断开。`stop` 让守护进程优雅退出
 并释放 pidfile。jobs 文件也每 5 秒重读一次，内容变化时应用；解析或校验失败
@@ -177,22 +177,22 @@ schedule: schedule(
 ## 系统模式
 
 ```console
-sudo ./emocrond run --system
+sudo ./emo-crond run --system
 ```
 
-`--system` 默认使用 `/etc/emocrond/jobs.emo` 和 `/var/lib/emocrond`，要求
+`--system` 默认使用 `/etc/emo-crond/jobs.emo` 和 `/var/lib/emo-crond`，要求
 root。带 `user` 的任务在加载时对照 `/etc/passwd` 校验；子进程在切换目录和
 exec 之前通过 `initgroups` + `setgid` + `setuid` 降权。用户任务的 cwd 默认
 为该账号的 home，并补充 `HOME`/`USER`/`LOGNAME`（除非任务自己的 `env`
 设置了它们）。非 root 守护进程会拒绝包含 `user` 的 jobs 文件。
 
 `install.sh` 安装编译好的二进制、样例 jobs 文件和 systemd unit
-（`packaging/systemd/emocrond.service`）。`packaging/Dockerfile` 构建带时区
+（`packaging/systemd/emo-crond.service`）。`packaging/Dockerfile` 构建带时区
 数据库与样例文件的容器镜像。
 
 ## 从 cron 迁移
 
-`emocrond import` 把 crontab 翻译成 jobs 文件，每一行原始内容保留为注释。
+`emo-crond import` 把 crontab 翻译成 jobs 文件，每一行原始内容保留为注释。
 环境变量行会作为 `env` 映射应用到后续任务；`@` 别名转成可读短语；五字段
 表达式保留为 `cron("...")`；输出 `overlap: allow` 以保留 cron 行为；时区
 初始为 `UTC`，可自行编辑。
@@ -202,8 +202,8 @@ exec 之前通过 `initgroups` + `setgid` + `setuid` 降权。用户任务的 cw
 - 只使用 TZif 的显式 transition；超出最后一个显式 transition 的 POSIX-TZ
   footer 规则（例如 slim tzdata 中纽约 2037 年之后）尚未求值。
 - `SIGTERM` 使用默认处置；需要优雅退出并释放 pidfile 时请用
-  `emocrond stop`。
-- 控制 socket 位于 `<state-dir>/emocrond.sock`；Unix 域 socket 路径较短（约
+  `emo-crond stop`。
+- 控制 socket 位于 `<state-dir>/emo-crond.sock`；Unix 域 socket 路径较短（约
   104 字节），因此过深的 `--state-dir` 会在启动时被拒绝。
 - 导入器不解释 cron 的 `%` 换行/转义约定，命令中的 `%` 按字面保留。
 - 邮件投递（`MAILTO`）和秒级调度不在范围内；每次运行的日志与 `status`

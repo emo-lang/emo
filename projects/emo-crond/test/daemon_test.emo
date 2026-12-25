@@ -42,14 +42,14 @@ class FakePrivs {
     if user == "alice" || user == "root" {
       return (R.ok, (1000, 1000, self.home_v))
     }
-    return (R.error, "emocrond: user `${user}` not found in /etc/passwd")
+    return (R.error, "emo-crond: user `${user}` not found in /etc/passwd")
   }
 
   def drop(user String, uid Int64, gid Int64) (R, Int64) {
     if self.drop_ok_v {
       return (R.ok, 0)
     }
-    return (R.error, "emocrond: privilege drop denied")
+    return (R.error, "emo-crond: privilege drop denied")
   }
 
   def restrict_socket(path String) (R, Int64) {

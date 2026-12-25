@@ -5,13 +5,13 @@ After=network.target
 
 [Service]
 Type=simple
-# --system defaults to /etc/emocrond/jobs.emo and /var/lib/emocrond.
+# --system defaults to /etc/emo-crond/jobs.emo and /var/lib/emo-crond.
 # The daemon runs as root so it can drop each child to the job's user
 # (initgroups + setgid + setuid); jobs without `user` run as root.
-ExecStart=/usr/local/bin/emocrond run --system
+ExecStart=/usr/local/bin/emo-crond run --system
 Restart=on-failure
 RestartSec=2
-StateDirectory=emocrond
+StateDirectory=emo-crond
 StateDirectoryMode=0700
 TimeoutStopSec=10
 
