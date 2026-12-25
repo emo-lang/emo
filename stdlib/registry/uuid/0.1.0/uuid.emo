@@ -270,11 +270,12 @@ def v4() (R, Uuid) {
   }
 }
 
-// A version 7 UUID: the Unix epoch in milliseconds over the caller's
-// own clock — the language has none (the slog stance) — and 74 random
-// bits over it, the RFC's base shape (Section 5.7). Two UUIDs minted
-// in the same millisecond are distinct but not ordered; the
-// generator-state counters of Section 6.2 are the caller's to run.
+// A version 7 UUID: the Unix epoch in milliseconds, read from the
+// caller's own clock (`time.now()`, the `time` package) and passed in
+// — the package stays clock-free — with 74 random bits over it, the
+// RFC's base shape (Section 5.7). Two UUIDs minted in the same
+// millisecond are distinct but not ordered; the generator-state
+// counters of Section 6.2 are the caller's to run.
 // A negative timestamp raises; one that does not fit the 48-bit field
 // raises too — the field is honest to the year 10889, and anything
 // larger is a units mistake, not a time.

@@ -3,11 +3,11 @@
 // to this file's server half — every reply is an answer this file
 // computed. The golden pins the whole round trip byte for byte. The
 // server stands in for a real Valkey: its TTL answers the seconds
-// EXPIRE was told (the language has no clock), SMEMBERS walks its
-// insertion order, and everything else follows the commands the real
-// server answers. The client exercises the typed doors, the null
-// replies, a WRONGTYPE error value, the generic door, and
-// multi-byte payloads.
+// EXPIRE was told (the miniature server keeps no clock of its own),
+// SMEMBERS walks its insertion order, and everything else follows the
+// commands the real server answers. The client exercises the typed
+// doors, the null replies, a WRONGTYPE error value, the generic door,
+// and multi-byte payloads.
 
 import "net"
 import "valkey"

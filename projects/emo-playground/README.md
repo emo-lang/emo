@@ -70,14 +70,14 @@ directory that is about to be swept) is scrubbed from the answer.
 
 ## The curfew
 
-A runaway `while true {}` must end, and Emo has no clock — slog's own
-header records that decision. So the clock lives in the toolchain:
-`emo run --curfew SECONDS` hands one interpreted run a wall-clock
-deadline, checked every 65,536 steps of the evaluator. Past the
-deadline the run ends with exit 124 and the verdict on stderr, and the
-page words it. A `--target` artifact does not consult the curfew, and
-`--curfew` with `--target` is refused: the flag governs the
-interpreter's own run only.
+A runaway `while true {}` must end, and a submission cannot be trusted
+to bound itself: Emo has a clock (`time.now()`), but the curfew is the
+toolchain's to enforce. `emo run --curfew SECONDS` hands one
+interpreted run a wall-clock deadline, checked every 65,536 steps of
+the evaluator. Past the deadline the run ends with exit 124 and the
+verdict on stderr, and the page words it. A `--target` artifact does
+not consult the curfew, and `--curfew` with `--target` is refused: the
+flag governs the interpreter's own run only.
 
 ## Trust model
 

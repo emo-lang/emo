@@ -18,9 +18,9 @@
 // Byte-exact query values wait on a public Bytes bridge and are the
 // named follow-up.
 //
-// The language has no clock primitive (the stance slog records), so
-// responses carry no Date header unless the caller grows one through
-// with_date — default output stays byte-deterministic.
+// Responses carry no Date header by design — the package stays
+// clock-free so default output is byte-deterministic — unless the
+// caller injects one through with_date.
 
 class Request {
   def init(method String, target String, path String, query Map[String, String], proto String, headers Array[(String, String)], body String, params Map[String, String]) {
@@ -455,10 +455,11 @@ class ServerOptions {
     return ServerOptions.new(read_timeout: self.read_timeout, idle_timeout: self.idle_timeout, max_header_bytes: self.max_header_bytes, max_body_bytes: n, date_fn: self.date_fn, has_date: self.has_date)
   }
 
-  // The clock, injected: the language has none (the slog stance), so
-  // a caller with one hands a () String block and every response
-  // carries its Date until the handler set a Date itself. Default
-  // output stays byte-deterministic — no clock, no Date.
+  // The clock, injected: the package stays clock-free, so a caller
+  // hands a () String block (`time.now().format_http()` is the
+  // instrument) and every response carries its Date until the handler
+  // set a Date itself. Default output stays byte-deterministic — no
+  // clock injected, no Date.
   def with_date(fn Block) ServerOptions {
     return ServerOptions.new(read_timeout: self.read_timeout, idle_timeout: self.idle_timeout, max_header_bytes: self.max_header_bytes, max_body_bytes: self.max_body_bytes, date_fn: fn, has_date: true)
   }

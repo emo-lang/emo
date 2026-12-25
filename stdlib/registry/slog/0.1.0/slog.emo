@@ -7,9 +7,10 @@
 // minimum level, and the format — a logger is an ordinary value, with
 // nothing to configure or tear down behind the scenes.
 // Records go to stdout through one `println` each, and carry no
-// timestamp: Emo has no clock, and deterministic output is worth more
-// than stamps the caller would have to fake. A caller with a time in
-// hand passes it as an ordinary attribute.
+// timestamp: a stamp the record format does not own would make the
+// same record print differently on different targets and in the
+// tests, and deterministic output is worth more. A caller with a time
+// in hand — `time.now()` answers — passes it as an ordinary attribute.
 //
 // Levels are ordered, debug < info < warn < error. A record below the
 // logger's minimum prints nothing; `enabled` answers the same
