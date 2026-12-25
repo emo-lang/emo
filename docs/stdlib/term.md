@@ -97,6 +97,7 @@ code:
 | `alt` | the following ASCII byte's value (`1`–`26` for a control key) |
 | `unknown` | the final byte of an escape sequence the package does not decode |
 | `eof` | `0` |
+| modified escape key | the modifier bitmask (shift `1`, ctrl `2`, alt `4`, meta `8`); `0` when unmodified |
 | every other member | `0` |
 
 Raw mode is what makes keys arrive as they are pressed; without it the
@@ -108,10 +109,69 @@ The decoder recognizes the sequences a terminal sends for the arrow
 keys, Home/End, Insert/Delete, Page Up/Page Down, F1–F12, Shift-Tab,
 and Alt+key. `Esc` followed by nothing within 50 ms is `Key.escape` —
 the conventional way to tell a lone Esc from the start of a sequence.
-Modifier parameters (`Esc [ 1 ; 5 A` and friends) are accepted and
-ignored: the surface has no modifier bit yet, so Ctrl-Up reads as
-`Key.up`. Mouse reports, bracketed paste, and focus events are not
-decoded; they arrive as `Key.unknown`.
+Modifier parameters (`Esc [ 1 ; 5 A` and friends) are decoded into the
+key's code: the `Key` member stays the base key and the code carries
+the modifier bitmask; Ctrl-Up is `(Key.up, 2)` and Shift-Left is
+`(Key.left, 1)`. Mouse reports and bracketed paste are decoded by the
+input-event surface (`read_event`/`poll_event`); `read_key` answers
+`Key.unknown` for them. Focus events are not decoded.
+
+## Input events
+
+```emo
+enum EventKind { key, mouse_down, mouse_up, mouse_move, wheel_up,
+                 wheel_down, paste, resize, tick }
+
+class Event {
+  def init(kind EventKind, key Key, code Int64, button Int64, x Int64,
+           y Int64, mods Int64, text String)
+  def kind() EventKind
+  def key() Key
+  def code() Int64
+  def button() Int64
+  def x() Int64
+  def y() Int64
+  def mods() Int64
+  def text() String
+}
+
+def read_event() (R, Event)
+def poll_event(ms Int64) (R, Event)
+def now_ms() Int64
+```
+
+`read_event` blocks for the next input event and answers it decoded:
+a key event carries the same `(Key, code)` pair `read_key` packs — a
+modified escape key's code is the modifier bitmask, `mods` repeats
+those bits, and `mods` is `4` for `Key.alt`; a mouse event carries the
+button — 0 left, 1 middle, 2 right, 0 for a wheel or a bare motion —
+the 0-based cell it landed on, and the modifier bits, shift 1, ctrl 2,
+alt 4, meta 8, the vocabulary `emo/ui`'s pointer events share. The
+mouse decodes both the SGR encoding (`ESC [ < b ; x ; y M/m`) and the
+X10 fallback (`ESC [ M Cb Cx Cy`), what a terminal answers when the
+program has turned mouse tracking on; the coordinates arrive 1-based
+and are answered 0-based. X10 does not name the released button, so
+its release answers the last button pressed. The xterm mouse protocol
+carries a single Meta/Alt bit, which is reported as alt `4`; meta `8`
+is reserved for a protocol that distinguishes them. A bracketed paste
+(`ESC [ 200 ~ ... ESC [ 201 ~`) is one `paste` event carrying its whole
+run in `text`; the program turns bracketed-paste mode on at the
+terminal itself. A `resize` event carries the new columns and rows in
+`x` and `y`; it arrives from SIGWINCH after the first `read_event` or
+`poll_event` installs the handler. An input that has ended answers
+`(R.error, …)` — a stop for the caller, the way `read_line`'s `""` is.
+
+`poll_event` waits at most `ms` for the next event and answers it
+decoded; a wait that runs out with nothing to read answers an event
+whose kind is `tick`, and an input that has ended answers
+`(R.error, …)` — a poll that keeps spinning on a dead input is the
+caller's mistake, and the error says so.
+
+`now_ms` is the monotonic clock in milliseconds — never goes back,
+which is the one fact about it that does not depend on the wall.
+
+The decoded sample is `examples/term_events`: the pipe-fed mouse
+reports and key bytes and what `read_event` answers for each.
 
 ## Boundaries and limitations
 
@@ -120,9 +180,9 @@ decoded; they arrive as `Key.unknown`.
   descriptor chosen by the caller, is out of scope.
 - **Unix terminals.** The package is `c`-target only and uses POSIX
   termios; Windows consoles are not a target.
-- **No resize events.** `size()` answers the current size on demand;
-  the SIGWINCH wiring is the UI framework's next step, not this
-  package's.
+- **Resize events need SIGWINCH.** `size()` answers the current size on
+  demand; a `resize` event arrives after the first `read_event` or
+  `poll_event` installs the SIGWINCH handler and starts its self-pipe.
 - **Esc timing.** The 50 ms wait after Esc is the only timing in the
   package. A remote or very slow terminal that delivers one escape
   sequence's bytes further apart than that sees `Key.escape` followed
@@ -151,50 +211,3 @@ def main() {
 
 The runnable demo is `examples/term_demo`, which reads lines until the
 end of the input.
-
-## Input events
-
-```emo
-enum EventKind { key, mouse_down, mouse_up, mouse_move, wheel_up,
-                 wheel_down, tick }
-
-class Event {
-  def init(kind EventKind, key Key, code Int64, button Int64, x Int64,
-           y Int64, mods Int64)
-  def kind() EventKind
-  def key() Key
-  def code() Int64
-  def button() Int64
-  def x() Int64
-  def y() Int64
-  def mods() Int64
-}
-
-def read_event() (R, Event)
-def poll_event(ms Int64) (R, Event)
-def now_ms() Int64
-```
-
-`read_event` blocks for the next input event and answers it decoded:
-a key event carries the same `(Key, code)` pair `read_key` packs, and
-a mouse event carries the button — 0 left, 1 middle, 2 right — the
-0-based cell it landed on, and the modifier bits, shift 1, ctrl 2,
-alt 4, meta 8, the vocabulary `emo/ui`'s pointer events share. The
-mouse decodes the SGR encoding (`ESC [ < b ; x ; y M/m`), what a
-terminal answers when the program has turned mouse tracking on; the
-coordinates arrive 1-based and are answered 0-based. An input that has
-ended answers `(R.error, …)` — a stop for the caller, the way
-`read_line`'s `""` is.
-
-`poll_event` waits at most `ms` for the next event and answers it
-decoded; a wait that runs out with nothing to read answers an event
-whose kind is `tick`, and an input that has ended answers
-`(R.error, …)` — a poll that keeps spinning on a dead input is the
-caller's mistake, and the error says so.
-
-`now_ms` is the monotonic clock in milliseconds — never goes back,
-which is the one fact about it that does not depend on the wall.
-
-The decoded sample is `examples/term_events`: the pipe-fed SGR reports
-and key bytes and what `read_event` answers for each. The interactive
-surface's use of the events is `emo/ui_tui_term`.

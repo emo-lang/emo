@@ -7687,14 +7687,27 @@ let term_manifest =
 }
 |}
 
-let term_entry name source =
-  let entry = fixture ~manifest:term_manifest (name ^ ".emo") source in
+let term_os_manifest =
+  {|package {
+  name = "local/term_os_probe"
+  version = "0.1.0"
+  targets = ["c"]
+
+  deps {
+    "term" = "0.1.0"
+    "os" = "0.1.0"
+  }
+}
+|}
+
+let term_entry ?(manifest = term_manifest) name source =
+  let entry = fixture ~manifest (name ^ ".emo") source in
   let bin = Filename.concat (Filename.dirname entry) (name ^ "-c-bin") in
   (entry, bin)
 
 let term_tests =
-  let build_term name source =
-    let entry, bin = term_entry name source in
+  let build_term ?(manifest = term_manifest) name source =
+    let entry, bin = term_entry ~manifest name source in
     check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
     bin
   in
@@ -7761,6 +7774,9 @@ def name_of(k term.Key) String {
   if k == term.Key.up {
     return "up"
   }
+  if k == term.Key.left {
+    return "left"
+  }
   if k == term.Key.delete {
     return "delete"
   }
@@ -7791,13 +7807,15 @@ main()
         in
         check_run "term keys"
           (run_with_input bin
-             "a\r\t\127\001\027[A\027[3~\027OP\u{00e9}\027x\027")
+             "a\r\t\127\001\027[A\027[1;5A\027[1;2D\027[3~\027OP\u{00e9}\027x\027")
           "char 97\n\
            enter 0\n\
            tab 0\n\
            backspace 0\n\
            ctrl 1\n\
            up 0\n\
+           up 2\n\
+           left 1\n\
            delete 0\n\
            f1 0\n\
            char 233\n\
@@ -7838,6 +7856,126 @@ main()
            restore ok 0\n\
            size true\n\
            key true\n");
+    tc "term decodes X10 mouse reports, paste runs, and modified keys"
+      (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let bin =
+          build_term "term-events"
+            {|import "term"
+
+def key_name(k term.Key) String {
+  if k == term.Key.char {
+    return "char"
+  }
+  if k == term.Key.up {
+    return "up"
+  }
+  if k == term.Key.left {
+    return "left"
+  }
+  if k == term.Key.page_up {
+    return "page_up"
+  }
+  if k == term.Key.eof {
+    return "eof"
+  }
+  return "other"
+}
+
+def event_line(e term.Event) String {
+  if e.kind() == term.EventKind.key {
+    return "key ${key_name(e.key())} ${e.code()} ${e.mods()}"
+  }
+  if e.kind() == term.EventKind.mouse_down {
+    return "down ${e.button()} ${e.x()} ${e.y()} ${e.mods()}"
+  }
+  if e.kind() == term.EventKind.mouse_up {
+    return "up ${e.button()} ${e.x()} ${e.y()} ${e.mods()}"
+  }
+  if e.kind() == term.EventKind.mouse_move {
+    return "move ${e.button()} ${e.x()} ${e.y()} ${e.mods()}"
+  }
+  if e.kind() == term.EventKind.wheel_up {
+    return "wheel-up ${e.x()} ${e.y()} ${e.mods()}"
+  }
+  if e.kind() == term.EventKind.wheel_down {
+    return "wheel-down ${e.x()} ${e.y()} ${e.mods()}"
+  }
+  if e.kind() == term.EventKind.paste {
+    return "paste [${e.text()}]"
+  }
+  if e.kind() == term.EventKind.resize {
+    return "resize ${e.x()} ${e.y()}"
+  }
+  return "tick"
+}
+
+def main() {
+  var more = true
+  while more {
+    case term.read_event() {
+      (R.ok, e) then { println(event_line(e)) }
+      (R.error, _) then {
+        more = false
+        println("end")
+      }
+    }
+  }
+}
+main()
+|}
+        in
+        check_run "term events"
+          (run_with_input bin
+             "\027[1;5A\027[1;2D\027[5;6~\027[<0;10;5M\027[<0;10;5m\
+              \027[<35;12;7M\027[<64;3;4M\027[<4;2;3M\
+              \027[M\032\037\035\027[M\096\035\034\027[M\036\034\034\
+              \027[M\035\034\034\027[200~paste!\027[201~x")
+          "key up 2 2\n\
+           key left 1 1\n\
+           key page_up 3 3\n\
+           down 0 9 4 0\n\
+           up 0 9 4 0\n\
+           move 0 11 6 0\n\
+           wheel-up 2 3 0\n\
+           down 0 1 2 1\n\
+           down 0 4 2 0\n\
+           wheel-up 2 1 0\n\
+           down 0 1 1 1\n\
+           up 0 1 1 0\n\
+           paste [paste!]\n\
+           key char 120 0\n\
+           end\n");
+    tc "term delivers SIGWINCH as a resize event"
+      (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let bin =
+          build_term ~manifest:term_os_manifest "term-winch"
+            {|import "term"
+import "os"
+
+def main() {
+  case term.poll_event(0) {
+    (R.ok, e) then { println("first tick ${e.kind() == term.EventKind.tick}") }
+    (R.error, why) then { println("first error ${why}") }
+  }
+  case os.kill(os.getpid(), 28) {
+    (R.ok, _) then { }
+    (R.error, why) then { println("kill error ${why}") }
+  }
+  case term.poll_event(500) {
+    (R.ok, e) then {
+      println("second resize ${e.kind() == term.EventKind.resize} ${e.x()} ${e.y()}")
+    }
+    (R.error, why) then { println("second error ${why}") }
+  }
+}
+main()
+|}
+        in
+        check_run "term winch" (run_with_input bin "")
+          "first error term: poll_event: end of input\n\
+           second resize true 0 0\n");
   ]
 
 (* T48.2 and T48.3's shared invariant: a program the interpreter runs has
