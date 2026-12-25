@@ -1220,42 +1220,56 @@ out of range.
 ```emo
 enum Level { debug, info, warn, error }
 enum Format { logfmt, json }
+enum AttrKind { text, i64, f64, bool }
 
 def new(name String, min Level, format Format) Logger
 
 class Logger {
   def child(name String) Logger
   def enabled(level Level) Bool
-  def debug(msg String, attrs Map[String, String])
-  def info(msg String, attrs Map[String, String])
-  def warn(msg String, attrs Map[String, String])
-  def error(msg String, attrs Map[String, String])
+  def debug(msg String)
+  def info(msg String)
+  def warn(msg String)
+  def error(msg String)
+  def debug_with(msg String, attrs Map[String, Attr])
+  def info_with(msg String, attrs Map[String, Attr])
+  def warn_with(msg String, attrs Map[String, Attr])
+  def error_with(msg String, attrs Map[String, Attr])
 }
+
+def text(v String) Attr
+def i64(v Int64) Attr
+def f64(v Float64) Attr
+def bool(v Bool) Attr
 ```
 
 Levels are ordered, `debug < info < warn < error`; a record below the
 minimum prints nothing, and `enabled` answers the same question
-before the caller builds the record. `child` nests its name under the
-parent's (`web` + `db` is `web.db`) and inherits level and format.
-Records go to stdout with no timestamp — a caller with a time in hand
-passes it as an ordinary attribute.
+before the caller builds the record. The message alone makes an
+attrs-free record (`info(msg)`), and the `_with` form adds the attrs
+(the `http.request` / `request_with` pairing); `child` nests its name
+under the parent's (`web` + `db` is `web.db`) and inherits level and
+format. Records go to stdout with no timestamp — a caller with a time
+in hand passes it as an ordinary attribute.
 
 ```emo
 import "slog"
 
 const log = slog.new("web", slog.Level.info, slog.Format.logfmt)
-log.info("listening", {"addr": "127.0.0.1:8080"})
-// level=info logger=web msg=listening addr=127.0.0.1:8080
+log.info_with("listening", {"addr": slog.text("127.0.0.1:8080"), "port": slog.i64(8080)})
+// level=info logger=web msg=listening addr=127.0.0.1:8080 port=8080
 
 const cache = log.child("cache")
-cache.warn("slow query", {"ms": "412"})
+cache.warn_with("slow query", {"ms": slog.i64(412)})
 // level=warn logger=web.cache msg="slow query" ms=412
 ```
 
-Attrs are a `Map[String, String]`; keys are ASCII letters, digits,
-`_`, `.`, `-` only, and every call validates its keys before
-filtering — a bad key is a mistake even when the record would not
-have printed.
+Attrs are a `Map[String, Attr]` of typed values (`slog.text`, `slog.i64`,
+`slog.f64`, `slog.bool`): JSON renders text quoted and numbers and
+booleans bare, and logfmt renders text by its quoting rule with numbers
+and booleans bare. Keys are ASCII letters, digits, `_`, `.`, `-` only,
+and every call validates its keys before filtering — a bad key is a
+mistake even when the record would not have printed.
 
 Targets: all five. Reference:
 [`docs/stdlib/slog.md`](stdlib/slog.md) · Demo: `examples/slog_demo`.
