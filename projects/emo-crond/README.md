@@ -168,7 +168,8 @@ Each tick reaps finished children, enforces timeouts, fires due jobs, and saves
 state. Between ticks the daemon waits on its control socket with the next
 scheduling deadline as the timeout, so a control request is answered
 immediately. Logs are `slog` logfmt lines on stdout (journald collects them),
-plus one log file per run under `<state-dir>/logs/`.
+each carrying a `time=` RFC 3339 UTC timestamp, plus one log file per run under
+`<state-dir>/logs/`.
 
 The state directory holds:
 

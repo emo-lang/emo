@@ -34,16 +34,25 @@ class SlogLog {
     self.logger_v = logger
   }
 
+  def with_time(attrs Map[String, String]) Map[String, String] {
+    const out = Map.new(("time", time.now().format_iso()))
+    const keys = attrs.keys()
+    for var i = 0; i < keys.length(); i = i + 1 {
+      out.set(keys[i], attrs.get(keys[i]))
+    }
+    return out
+  }
+
   def info(msg String, attrs Map[String, String]) Void {
-    self.logger_v.info(msg, attrs)
+    self.logger_v.info(msg, self.with_time(attrs))
   }
 
   def warn(msg String, attrs Map[String, String]) Void {
-    self.logger_v.warn(msg, attrs)
+    self.logger_v.warn(msg, self.with_time(attrs))
   }
 
   def error(msg String, attrs Map[String, String]) Void {
-    self.logger_v.error(msg, attrs)
+    self.logger_v.error(msg, self.with_time(attrs))
   }
 }
 

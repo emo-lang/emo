@@ -160,8 +160,8 @@ schedule: schedule(
 `emo-crond run` 是前台进程，可交给 systemd、容器或终端。每个 tick 回收已结束
 的子进程、执行超时、触发到期任务并保存状态。tick 之间守护进程在控制 socket
 上等待，超时取下一个调度期限，因此控制请求会立即得到应答。日志是 stdout
-上的 `slog` logfmt 行（journald 收集），另有每次运行一个日志文件在
-`<state-dir>/logs/`。
+上的 `slog` logfmt 行（journald 收集），每行带 `time=`（RFC 3339，UTC）时间
+戳，另有每次运行一个日志文件在 `<state-dir>/logs/`。
 
 状态目录包含：
 

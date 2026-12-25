@@ -233,8 +233,9 @@ when rendering explanations.
   startup a persisted past due fires once for `run_once`, while `skip`
   recomputes the next time after now. `on boot` jobs fire once per start.
 - Logs: `slog` (logfmt in the CLI) to stdout — journald picks it up — with
-  records for daemon start, started, finished/killed, skipped, killing
-  previous, timeout, timeout kill, reload, reload failure, and job removal.
+  each record carrying a `time` attribute (RFC 3339 UTC) and records for
+  daemon start, started, finished/killed, skipped, killing previous, timeout,
+  timeout kill, reload, reload failure, and job removal.
 - Single instance: pidfile `<state-dir>/emo-crond.pid`; liveness is the
   `/proc/<pid>` entry on Linux (the os package has no signal-0 probe) and is
   conservatively treated as alive elsewhere, so a lock is never stolen. A
