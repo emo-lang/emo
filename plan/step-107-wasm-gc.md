@@ -5,7 +5,8 @@ interpreter), step 75 (the package), step 88 (the WASI host) ·
 **Status:** in progress (2026-12-07) — T107.1–T107.5 and T107.8
 landed; T107.6 short of its proof — the compute-heavy examples too
 slow under the runner, none crashing since its call stack became the
-machine's own — and T107.7's GC half open.
+machine's own — and T107.7's GC text now dumps through the reference
+parser (T-32), its lists waiting on the package's side.
 
 `emo build --target wasm` emits a WasmGC core module that imports its
 runtime doors from an `emo` host module; the Emo-written `wasm`
@@ -136,9 +137,14 @@ sign — "when it lands, the runtime runs the output of `emo build
   host.
 - [ ] **T107.7** — The conformance corpus: the function-references and
   GC families vendored from the testsuite (a second pin beside the
-  MVP's), nothing pending. The function-references half passes on
-  `c`; the GC half waits on a generator that reads the GC text
-  (the record below).
+  MVP's), nothing pending. The generator landed (T-32):
+  `devtools/vendor-wasm-spec` reads the GC text through
+  `devtools/wasm-spec-dump.ml`, built on the reference interpreter's
+  own parser, and at the second pin the families dump to 327 cases and
+  933 run commands. The function-references half passes on `c`; the
+  GC half waits on the package: 16 decoder/validator verdicts, the
+  canonical registry's crash on the full case run, and the run-list
+  codec's missing GC reference words (`CHECK.md`).
 - [x] **T107.8** — The docs: this plan, `plan/README.md`'s row,
   `docs/stdlib/wasm.md` + zh, TASKS.md + zh, CHECK's record,
   `projects/emo-wasm/README.md` + zh.
@@ -232,3 +238,25 @@ sign — "when it lands, the runtime runs the output of `emo build
   with it on the same word, no caller being left for them
   (`emo_wasm_module.ml` — `emo_wat.ml` until the same day's rename —
   and `emo_component.ml`).
+
+## Record (2026-12-25)
+
+- **The GC text has a generator (T-32).** `devtools/vendor-wasm-spec`
+  falls back to `devtools/wasm-spec-dump.ml` where `wast2json` cannot
+  parse a file: the dumper links the checkout's own reference
+  interpreter's parser and encoder (`dune` and `menhir` from the opam
+  switch, nothing installed) and writes the `wast2json` shape. All 260
+  `test/core` `.wast` files at the testsuite's main (`7296ef2a`) read
+  clean; the MVP pin's 3456 cases and 25135 commands regenerate
+  token-for-token; the second pin (`4be0857b`) dumps the eight
+  typed function-reference files plus the GC family's 20 files to 327
+  cases and 933 run commands.
+- **First run against the package: the generator exposed the
+  package's side.** The 327 cases claim with 16 verdicts disagreeing
+  with the reference interpreter and wasmtime (four `malformed`, twelve
+  `invalid`, all `ok`), the full list in the generator's order crashes
+  in the canonical type registry (`index 2056` of a 2048-byte arena,
+  ordering-dependent), and the run-list codec rejects the new GC
+  reference words (`expected-word`/`argument-word`). All three are
+  new `CHECK.md` entries; the corpus stays unvendored until they
+  close.
