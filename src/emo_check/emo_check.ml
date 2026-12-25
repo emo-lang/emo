@@ -5383,6 +5383,7 @@ and check_method_call ctx env span recv mname args : t =
                    (List.length args));
               ListType elem)
       | ListType elem, ("pop_front" | "pop_back") -> none_expected elem
+      | ListType elem, "to_array" -> builtin0 (ArrayType elem)
       | ListType _, "length" -> builtin0 Int64
       | BuilderType elem, "push" -> (
           (* While the element type is still Unknown, `push` answers with the

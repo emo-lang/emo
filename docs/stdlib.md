@@ -774,10 +774,11 @@ position (the `dom.parse` direction), rendering refuses what has no
 text — a missing key, a wrong kind, an out-of-bounds index, a null
 hole, a container hole — never silent empty output. The context is a
 map of plain values — `{ "user": { "name": "ada" } }` renders as
-written — and a `json.Json` value sits in it unchanged, so
-`json.decode` output rides along (`render_json` takes the decoded tree
-as the whole context). Numbers render through the `float` package's
-exact-decimal text, byte-identical by construction.
+written — a `List` rides through its `to_array` copy, and a `json.Json`
+value sits in it unchanged, so `json.decode` output rides along
+(`render_json` takes the decoded tree as the whole context). Numbers
+render through the `float` package's exact-decimal text, byte-identical
+by construction.
 
 ```emo
 template.render(text, ctx)          // (R, String) — one-shot; ctx is a Map

@@ -484,7 +484,7 @@ sel.each(f Block)             // 尾随块走完整个 selection
 
 ## template 包
 
-纯 Emo 写的文本模板引擎：文本加洞，从 `Map` 上下文渲染——Go `text/template` 的机制、Emo 自己的表面。步步从严：解析以字节位置拒绝格式错误的动作(`dom.parse` 的方向);渲染拒绝没有文本的东西——缺键、类型不对、下标越界、null 洞、容器洞——从不悄悄输出空文本。上下文是装普通值的映射——`{ "user": { "name": "ada" } }` 数据长什么样就怎么写——`json.Json` 值放进去原样保留，`json.decode` 的结果可以随行(`render_json` 把解码树本身当整个上下文)。数字走 `float` 包的精确十进制文本，构造上就逐字节一致。
+纯 Emo 写的文本模板引擎：文本加洞，从 `Map` 上下文渲染——Go `text/template` 的机制、Emo 自己的表面。步步从严：解析以字节位置拒绝格式错误的动作(`dom.parse` 的方向);渲染拒绝没有文本的东西——缺键、类型不对、下标越界、null 洞、容器洞——从不悄悄输出空文本。上下文是装普通值的映射——`{ "user": { "name": "ada" } }` 数据长什么样就怎么写——`List` 经由自己的 `to_array` 拷贝进来，`json.Json` 值放进去原样保留，`json.decode` 的结果可以随行(`render_json` 把解码树本身当整个上下文)。数字走 `float` 包的精确十进制文本，构造上就逐字节一致。
 
 ```emo
 template.render(text, ctx)          // (R, String) —— 一次成型;ctx 是 Map

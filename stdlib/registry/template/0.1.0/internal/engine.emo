@@ -1750,13 +1750,14 @@ def escape_html_text(s String) String {
 // ---- the context ----
 
 // The context a template renders from is a Map of plain values: strings,
-// integers, floats, booleans, nested maps and arrays, and any json.Json
-// value (a `json.decode` tree sits in place). The renderer rides the json
-// tree, so the context converts once at the door, in insertion order.
-// Strictness holds here too: keys must be Strings, and a value without a
-// json shape — a List, Bytes, a Char — refuses with the key path it sat
-// under, never a silent skip. A context that nests past the cap refuses
-// rather than chase a cycle.
+// integers, floats, booleans, nested maps and arrays, any json.Json
+// value (a `json.decode` tree sits in place), and a List — copied out
+// through its `to_array`, so the caller's deque stays intact. The
+// renderer rides the json tree, so the context converts once at the
+// door, in insertion order. Strictness holds here too: keys must be
+// Strings, and a value without a json shape — Bytes, a Char — refuses
+// with the key path it sat under, never a silent skip. A context that
+// nests past the cap refuses rather than chase a cycle.
 const ctx_depth_cap = 64
 
 def ctx_json(m Map) (R, json.Json) {
@@ -1829,7 +1830,7 @@ def any_json(v Block, path String, depth Int64) (R, json.Json) {
     return array_json(v, path, depth + 1)
   }
   if v.is(List) {
-    return (R.error, "template: `" + path + "` is a List and cannot sit in a context — copy it into an array")
+    return array_json(v.to_array(), path, depth + 1)
   }
   if v.is(Bytes) {
     return (R.error, "template: `" + path + "` is Bytes and cannot sit in a context — decode it into a string")

@@ -245,6 +245,7 @@ emo_value emo_list_push_front(emo_value l, emo_value v);
 emo_value emo_list_push_back(emo_value l, emo_value v);
 emo_value emo_list_pop_front(emo_value l);
 emo_value emo_list_pop_back(emo_value l);
+emo_value emo_list_to_array(emo_value l);
 int64_t emo_list_length(emo_value l);
 
 /* The ArrayBuilder: a growable array under construction, an identity

@@ -221,6 +221,12 @@ function listPopBack(l: EList): any {
   return node.v;
 }
 
+function listToArray(l: EList): any[] {
+  const items: any[] = [];
+  for (let n = l.head; n; n = n.next) items.push(n.v);
+  return items;
+}
+
 // The ArrayBuilder: a growable array under construction. JS's own
 // Array.push is already amortized O(1), so the class holds the buffer and
 // nothing else; `to_array` hands out a copy through EArray's own slice.
@@ -1937,6 +1943,7 @@ const E: any = {
         if (name === "push_back") return listPushBack(recv, args[0]);
         if (name === "pop_front") return listPopFront(recv);
         if (name === "pop_back") return listPopBack(recv);
+        if (name === "to_array") return new EArray(listToArray(recv));
         if (name === "length") return BigInt(recv.size);
         if (name === "to_string") return toStrP(recv);
       }

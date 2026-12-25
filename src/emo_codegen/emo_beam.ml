@@ -1482,7 +1482,28 @@ and builtin_method_call env self_ name args =
   | "keys", [] -> bytes_only 1 "emo_map_keys"
   | "values", [] -> bytes_only 1 "emo_map_values"
   | "push", [ _ ] -> bytes_only 2 "emo_builder_push"
-  | "to_array", [] -> bytes_only 1 "emo_builder_to_array"
+  | "to_array", [] ->
+      (* A List and an ArrayBuilder share the spelling; the receiver's tag
+         picks the copy, each through emo_array_lit over its elements. *)
+      let recv = fresh_var env "__recv" in
+      put env ("let <" ^ recv ^ "> =\n");
+      expr env self_;
+      put env ("\nin case " ^ recv ^ " of\n");
+      put env
+        (Printf.sprintf
+           "  <{'emo_builder', _k}> when 'true' ->\n\
+           \    apply 'emo_builder_to_array'/1 (%s)\n"
+           recv);
+      put env
+        (Printf.sprintf
+           "  <{'emo_list', _k}> when 'true' ->\n\
+           \    apply 'emo_list_to_array'/1 (%s)\n"
+           recv);
+      put env
+        (Printf.sprintf
+           "  <_> when 'true' ->\n\
+           \    apply 'emo_no_method'/2 (%s, %s)\nend"
+           recv (binary_lit "to_array"))
   | "length", [] ->
       (* Instances answer their own `length` first — the interpreter's
          rule; the builtin length answers only when no class carries the
@@ -5868,6 +5889,9 @@ let rt_source =
 	  <_other> when 'true' ->
 	      call 'erlang':'error'({'emo_no_list', _other})
 	end
+
+'emo_list_to_array'/1 =
+    fun (_l) -> apply 'emo_array_lit'/1 (apply 'emo_list_elems'/1 (_l))
 
 %% The ArrayBuilder: BEAM's terms are immutable, so the builder is a
 %% {emo_builder, Key} tag over the per-process cells table — the same

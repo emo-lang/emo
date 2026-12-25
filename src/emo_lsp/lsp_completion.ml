@@ -286,6 +286,7 @@ let builtin_type_members : (string * (string * string) list) list =
         m "push_back" "def push_back(x T) List[T]";
         m "pop_front" "def pop_front() T";
         m "pop_back" "def pop_back() T";
+        m "to_array" "def to_array() Array[T]";
         m "length" "def length() Int64";
       ] );
     ( "ArrayBuilder",

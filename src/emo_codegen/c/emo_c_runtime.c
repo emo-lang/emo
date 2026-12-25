@@ -1152,6 +1152,23 @@ emo_value emo_list_pop_back(emo_value l) {
   return node->v;
 }
 
+emo_value emo_list_to_array(emo_value l) {
+  /* A fresh Array of the elements front to back — a copy, so the list
+     stays intact and the caller holds its own claim. */
+  emo_list *list = emo_list_of(l);
+  int64_t n = list->size;
+  emo_value out = emo_cell_new(EMO_ARRAY, n + 1);
+  uintptr_t *p = emo_payload(out);
+  p[0] = (uintptr_t)n;
+  int64_t i = 0;
+  for (emo_list_node *node = list->head; node != NULL; node = node->next) {
+    p[i + 1] = (uintptr_t)node->v;
+    emo_retain(node->v);
+    i++;
+  }
+  return out;
+}
+
 int64_t emo_list_length(emo_value l) { return emo_list_of(l)->size; }
 
 /* ---- The ArrayBuilder ----
@@ -6580,6 +6597,7 @@ static emo_value emo_bm_push(emo_value recv, const emo_value *args) {
 
 static emo_value emo_bm_to_array(emo_value recv, const emo_value *args) {
   (void)args;
+  if (emo_cell_kind(recv) == EMO_LIST) return emo_list_to_array(recv);
   return emo_builder_to_array(recv);
 }
 

@@ -9,9 +9,12 @@
 | `List.new(array)` | `List` | copies the array's elements into a fresh deque, front to back |
 | `q.push_front(x)`, `q.push_back(x)` | `List` | insert at an end and answer the list, so they chain |
 | `q.pop_front()`, `q.pop_back()` | the element | remove the end's element and answer it |
+| `q.to_array()` | `Array[T]` | a fresh array of the elements front to back; the list stays intact |
 | `q.length()` | `Int64` | the number of elements |
 
-The type is spelled `List[T]`, where `T` is the element type. The ends are the whole interface: there is no indexing — `q[0]` is a compile error — and no `get`.
+The type is spelled `List[T]`, where `T` is the element type. The ends
+are the whole interface; the one read is `to_array()` — a copy — and
+there is no indexing (`q[0]` is a compile error) and no `get`.
 
 `List` runs on every hosted target; the `riscv64` target does not carry it yet.
 
@@ -91,6 +94,30 @@ println(q)
 [1, 2]
 List[1, 2, 3]
 ```
+
+## Reading the list out
+
+`to_array()` copies the elements front to back into a fresh array, and
+the list stays intact — a push after the copy leaves the array it
+already returned untouched:
+
+```emo run id=list-to-array
+const q = List.new(["a", "b"])
+const xs = q.to_array()
+println(xs)
+q.push_back("c")
+println(xs)
+println(q)
+```
+
+```output
+[a, b]
+[a, b]
+List[a, b, c]
+```
+
+Like `ArrayBuilder.to_array`, it copies once per call; the array is a
+snapshot at the moment of the call.
 
 ## The element type
 
@@ -181,7 +208,7 @@ Popping an empty list is the one runtime error: test `q.length() > 0` first, the
 Sending a list to another process delivers a snapshot copy; the sender's later pushes stay its own.
 
 ```emo run id=list-send
-def sender(boss Pid, q List) {
+def sender(boss Pid, q List[Int64]) {
   q.push_back(2)
   boss <- q
   q.push_back(3)

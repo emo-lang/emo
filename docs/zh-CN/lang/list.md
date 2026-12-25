@@ -9,9 +9,11 @@
 | `List.new(array)` | `List` | 把数组的元素从前到后拷贝进一个全新的双端队列 |
 | `q.push_front(x)`、`q.push_back(x)` | `List` | 在一端插入并返回该列表，所以可以连写 |
 | `q.pop_front()`、`q.pop_back()` | 元素 | 移除该端的元素并返回它 |
+| `q.to_array()` | `Array[T]` | 从前到后拷贝进一个全新的数组;列表保持完整 |
 | `q.length()` | `Int64` | 元素个数 |
 
-类型写作 `List[T]`，`T` 是元素类型。两端就是全部接口：没有索引——`q[0]` 是编译错误——也没有 `get`。
+类型写作 `List[T]`，`T` 是元素类型。两端就是全部接口;唯一的读操作是
+`to_array()`——一次拷贝——既没有索引(`q[0]` 是编译错误)，也没有 `get`。
 
 `List` 在每个宿主目标上都能跑；`riscv64` 目标尚未支持。
 
@@ -91,6 +93,29 @@ println(q)
 [1, 2]
 List[1, 2, 3]
 ```
+
+## 把列表读出来
+
+`to_array()` 把元素从前到后拷贝进一个全新的数组，列表保持完整——拷贝之
+后再 push，不会改动已经交出去的数组：
+
+```emo run id=list-to-array
+const q = List.new(["a", "b"])
+const xs = q.to_array()
+println(xs)
+q.push_back("c")
+println(xs)
+println(q)
+```
+
+```output
+[a, b]
+[a, b]
+List[a, b, c]
+```
+
+和 `ArrayBuilder.to_array` 一样，每次调用拷贝一次;这个数组是调用时刻的
+快照。
 
 ## 元素类型
 
@@ -181,7 +206,7 @@ println(q.length())
 把列表发给另一个进程，送达的是快照副本；发送者其后的 push 留在它自己手里。
 
 ```emo run id=list-send
-def sender(boss Pid, q List) {
+def sender(boss Pid, q List[Int64]) {
   q.push_back(2)
   boss <- q
   q.push_back(3)

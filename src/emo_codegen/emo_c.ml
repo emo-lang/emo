@@ -1365,6 +1365,12 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
              | _ -> false ->
           finish_claim
             (Printf.sprintf "emo_list_pop_back(%s)" (as_dyn env self_))
+      | "to_array", []
+        when match self_.Emo_ir.ety with
+             | Emo_check.ListType _ -> true
+             | _ -> false ->
+          finish_claim
+            (Printf.sprintf "emo_list_to_array(%s)" (as_dyn env self_))
       (* The ArrayBuilder: push and pop-free reads over a doubling
          buffer. Push hands back the builder itself, so it answers in the
          dynamic world like its receiver; get yields the element (a

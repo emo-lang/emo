@@ -15,5 +15,9 @@ false
 true
 List[List[9, 8]]
 List[List[9, 8]]
+[a, b, c]
+[a, b, c]
+List[a, b, c, d]
+[a, b, c, d]
 0
 List[]

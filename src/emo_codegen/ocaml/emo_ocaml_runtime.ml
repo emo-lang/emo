@@ -3303,6 +3303,9 @@ module Emo_runtime = struct
     | Emo_eval.List l, "pop_back" ->
         none_expected ();
         Emo_eval.list_pop_back l
+    | Emo_eval.List l, "to_array" ->
+        none_expected ();
+        Emo_eval.Array (Array.of_list (Emo_eval.list_values l))
     | Emo_eval.List l, "length" ->
         none_expected ();
         Emo_eval.Int64 (Int64.of_int l.Emo_eval.lsize)
