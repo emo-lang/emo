@@ -340,9 +340,12 @@ builds and prints what the Node host prints.
 - **No host-side view of a GC object.** A struct or an array result
   crosses the boundary as its `(kind, bits)` pair; there is no
   accessor to read a field from the host.
-- **An interpreter, at an interpreter's pace.** A simple instruction
-  costs about a microsecond; a compiler-built program boxes its
-  values, so a boxed loop iteration costs about a millisecond.
+- **An interpreter, at an interpreter's pace.** A module's code is
+  decoded once when the module loads into one flat instruction stream —
+  no rescans, no per-step reader — so a hand-written instruction costs
+  about a quarter of a microsecond and a compiler-built program's boxed
+  loop iteration about 0.04 ms (100,000 such iterations take some 3.6 s
+  on a laptop).
 - **A call stack with a ceiling.** The interpreter keeps wasm's call
   stack — the frames, the blocks open in them, the operand slots — in
   arenas of its own, so a wasm program's depth is not the host's: a

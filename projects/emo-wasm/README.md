@@ -34,12 +34,15 @@ Hello, world!
 
 The bytes are the ones `emo run --target wasm` prints under the
 compiler's Node host. The runner is an interpreter written in Emo: a
-module that prints is done at once, while a compute-bound loop runs
-about a thousandth of V8's pace. A wasm call stack is the interpreter's
-own, not the process stack's: 262,144 frames fit — the blocks open in
-them and the operand slots have bounds of their own — and a call past
-any of them is the trap `call stack exhausted`, where the Node host
-refused long before.
+module that prints is done at once, and a compute-bound loop runs tens
+of times slower than V8 rather than three orders of magnitude — the
+module's code is decoded once when it loads into a flat instruction
+stream, so a hand-written instruction costs about a quarter of a
+microsecond and 100,000 boxed loop iterations take about 3.6 s. A wasm
+call stack is the interpreter's own, not the process stack's: 262,144
+frames fit — the blocks open in them and the operand slots have bounds
+of their own — and a call past any of them is the trap `call stack
+exhausted`, where the Node host refused long before.
 
 ## Usage
 
