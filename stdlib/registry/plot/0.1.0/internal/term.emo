@@ -69,7 +69,7 @@ def braille(bits Int64) String {
 def glyphs_of(body String) Array[String] {
   const b = body.to_bytes()
   const n = b.length()
-  var out = []
+  var out Array[String] = []
   var i = 0
   while i < n {
     const lead = b.get(i)
@@ -98,7 +98,7 @@ def glyphs_of(body String) Array[String] {
 
 // The crossings of one scanline kept in ascending order.
 def insert_sorted(a Array[Float64], v Float64) Array[Float64] {
-  var out = []
+  var out Array[Float64] = []
   var placed = false
   for var i = 0; i < a.length(); i = i + 1 {
     if !placed && v < a[i] {

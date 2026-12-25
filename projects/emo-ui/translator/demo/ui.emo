@@ -328,7 +328,8 @@ interface Events {
 // loops in one process keep two tables instead of sharing one.
 class Registry {
   def init() {
-    self.table = Box.new([])
+    const table Array[(Block)] = []
+    self.table = Box.new(table)
   }
 
   def index_of(msg Block, i Int64) Int64 {
@@ -336,7 +337,7 @@ class Registry {
     if i >= reg.length() {
       return -1
     }
-    if reg[i] == msg {
+    if reg[i][0] == msg {
       return i
     }
     return self.index_of(msg, i + 1)
@@ -348,14 +349,14 @@ class Registry {
     if known >= 0 {
       return known
     }
-    self.table.replace(reg.append(msg))
+    self.table.replace(reg.append((msg)))
     return reg.length()
   }
 
   // An unregistered tag is a backend bug, not data: indexing the table
   // raises, which is the language's answer for a broken contract.
   def dispatch(tag Int64) Block {
-    return self.table.read()[tag]
+    return self.table.read()[tag][0]
   }
 }
 

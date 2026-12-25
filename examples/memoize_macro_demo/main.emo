@@ -15,6 +15,13 @@
 //
 //   emo run main.emo
 
+// A typed fresh cache the macro splices as the generated state: an empty
+// Map literal without a declared type has no key/value type for `.keys()`.
+def fresh_cache() Map[Int64, Int64] {
+  const cache Map[Int64, Int64] = {}
+  return cache
+}
+
 // #macro
 def memoize(limit Int64, f Syntax) Syntax {
   const name = Syntax.name(f)
@@ -43,7 +50,7 @@ def memoize(limit Int64, f Syntax) Syntax {
     return r
   })
   return Syntax.seq(original, Syntax.seq(
-    Syntax.const_item(cache_name, Syntax.empty_map()),
+    Syntax.const_item(cache_name, Syntax.call(Syntax.ident("fresh_cache"), [])),
     wrapper
   ))
 }

@@ -6593,7 +6593,7 @@ let rt_source =
 	call 'io':'put_chars'
 	  (apply 'emo_printf_walk'/3
 	     (call 'binary':'bin_to_list'(_fmt),
-	      apply 'emo_array_elems'/1 (_args),
+	      call 'erlang':'tuple_to_list'(_args),
 	      []))
 
 'emo_printf_walk'/3 =

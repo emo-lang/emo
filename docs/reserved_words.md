@@ -225,8 +225,8 @@ there or not: a package names several targets, and a def is not legal on
 one and refused on another.
 
 A parameter may still take one of these names. It shadows the built-in
-inside its own scope alone, and `printf`'s data array loses its exemption
-behind it.
+inside its own scope alone; a `printf` call behind it is an ordinary
+`Block` call, and its data argument is a tuple like any other.
 
 ## Pattern wildcard
 

@@ -285,7 +285,7 @@ checked as well as its expressions.
 
   ```emo
   def view(users Array[User]) Node {
-    const kids = List.new([])
+    const kids List[Node] = List.new([])
     kids.push_back(navbar(children: [logo(), menu(routes)]))
     for var i = 0; i < users.length(); i = i + 1 {
       kids.push_back(card(

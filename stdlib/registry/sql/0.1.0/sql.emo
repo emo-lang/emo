@@ -1378,7 +1378,7 @@ def split(text String) (R, Array[String]) {
   case lex(text) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, toks)   then {
-      var out = []
+      var out Array[String] = []
       var start = 0
       var i = 0
       while i < toks.length() {
@@ -1972,7 +1972,7 @@ def has_string(xs Array[String], s String) Bool {
 }
 
 def duplicate_string(xs Array[String]) String {
-  var seen = []
+  var seen Array[String] = []
   var i = 0
   while i < xs.length() {
     if has_string(seen, xs[i]) {
@@ -1985,7 +1985,7 @@ def duplicate_string(xs Array[String]) String {
 }
 
 def duplicate_column(columns Array[ColumnDef]) String {
-  var seen = []
+  var seen Array[String] = []
   var i = 0
   while i < columns.length() {
     if has_string(seen, columns[i].name) {
@@ -1998,7 +1998,7 @@ def duplicate_column(columns Array[ColumnDef]) String {
 }
 
 def duplicate_assignment(assignments Array[Assignment]) String {
-  var seen = []
+  var seen Array[String] = []
   var i = 0
   while i < assignments.length() {
     if has_string(seen, assignments[i].column) {

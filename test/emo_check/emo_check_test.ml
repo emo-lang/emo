@@ -1420,6 +1420,31 @@ println(first + "!")|}
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics);
         Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a heterogeneous map's values are refused" (fun () ->
+        let diagnostics =
+          check
+            {|const entry = { "name": "alice", "age": 30 }
+const vs = entry.values()|}
+        in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");
+        Alcotest.(check int) "count" 1 (List.length diagnostics));
+    tc "keys needs one key type" (fun () ->
+        let diagnostics =
+          check {|const mixed = { 1: "a", "b": "c" }
+const ks = mixed.keys()|}
+        in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "a heterogeneous map's get and set still work" (fun () ->
+        let diagnostics =
+          check
+            {|const entry = { "name": "alice", "age": 30 }
+entry.set("note", "pending")
+println(entry.get("name"))
+println(entry.get("age") + 1)|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
     tc "maps do not support indexing" (fun () ->
         let diagnostics =
           check {|const ages = { "a": 1 }
@@ -1436,16 +1461,17 @@ let printf_tests =
         let diagnostics =
           check
             {|
-printf("hello %s %d\n", ["world", 42])
-printf("%*d|%.*f|%%\n", [8, 42, 2, 1.5])|}
+printf("hello %s %d\n", ("world", 42))
+printf("%*d|%.*f|%%\n", (8, 42, 2, 1.5))
+printf("100%% done\n", ())|}
         in
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics));
     tc "a conversion type mismatch is E4004" (fun () ->
-        let diagnostics = check {|printf("%d\n", ["str"])|} in
+        let diagnostics = check {|printf("%d\n", ("str"))|} in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
     tc "a count mismatch is E4004" (fun () ->
-        let diagnostics = check {|printf("%d %d\n", [1])|} in
+        let diagnostics = check {|printf("%d %d\n", (1))|} in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");
         Alcotest.(check bool)
           "message" true
@@ -1453,32 +1479,39 @@ printf("%*d|%.*f|%%\n", [8, 42, 2, 1.5])|}
              (fun d -> contains_substring d.Diagnostic.message "consumes 2")
              diagnostics));
     tc "unknown conversions are E4004" (fun () ->
-        let diagnostics = check {|printf("%y\n", [])|} in
+        let diagnostics = check {|printf("%y\n", ())|} in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
     tc "hex-float, %n, and %p are refused" (fun () ->
-        let a = check {|printf("%a\n", [1.0])|} in
+        let a = check {|printf("%a\n", (1.0))|} in
         Alcotest.(check bool) "%a" true (has_code a "E4004");
-        let n = check {|printf("%n", [])|} in
+        let n = check {|printf("%n", ())|} in
         Alcotest.(check bool) "%n" true (has_code n "E4004");
-        let p = check {|printf("%p", [])|} in
+        let p = check {|printf("%p", ())|} in
         Alcotest.(check bool) "%p" true (has_code p "E4004"));
     tc "length modifiers are refused" (fun () ->
-        let diagnostics = check {|printf("%lld\n", [1])|} in
+        let diagnostics = check {|printf("%lld\n", (1))|} in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
     tc "a lone percent is E4004" (fun () ->
-        let diagnostics = check {|printf("100 %\n", [])|} in
+        let diagnostics = check {|printf("100 %\n", ())|} in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
-    tc "element types come from a typed array variable" (fun () ->
+    tc "element types come from a typed tuple variable" (fun () ->
         let diagnostics = check {|
-const xs = ["a", "b"]
+const xs = ("a")
 printf("%d\n", xs)|} in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "an array data argument is refused" (fun () ->
+        let diagnostics = check {|printf("%d\n", [1, 2])|} in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");
+        Alcotest.(check int) "count" 1 (List.length diagnostics));
+    tc "a scalar data argument is refused" (fun () ->
+        let diagnostics = check {|printf("%d\n", 1)|} in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
     tc "a dynamic format stays unchecked" (fun () ->
         let diagnostics =
           check
             {|
 def fmt() String { return "%d\n" }
-printf(fmt(), ["anything"])|}
+printf(fmt(), ("anything"))|}
         in
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics));
@@ -1620,7 +1653,7 @@ const mixed = [User.new(), Cart.new()]|}
           "an array's elements must share one type: the 2nd is Cart, the 1st \
            is User"
           (message_of diagnostics "E4004"));
-    tc "a gradual element shares a type with anything" (fun () ->
+    tc "a gradual element is refused as an array element" (fun () ->
         let diagnostics =
           check
             {|def any(v Block) Block {
@@ -1629,17 +1662,32 @@ const mixed = [User.new(), Cart.new()]|}
 
 const mixed = [any(1), "a"]|}
         in
-        if List.length diagnostics > 0 then
-          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
-    tc "printf's data array takes elements of different types" (fun () ->
-        let diagnostics = check {|printf("%s has %d items\n", ["cart", 3])|} in
-        if List.length diagnostics > 0 then
-          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
-    tc "a literal nested in printf's data array is still checked" (fun () ->
-        let diagnostics = check {|printf("%d\n", [[1, "x"][0]])|} in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:1:22" (span_of diagnostics));
-    tc "a declared element type reads each element of the literal" (fun () ->
+        Alcotest.(check string) "span" "test.emo:5:16" (span_of diagnostics);
+        Alcotest.(check string)
+          "message"
+          "an array's elements must have a known type: the 1st is Unknown"
+          (message_of diagnostics "E4004"));
+    tc "two containers whose element types disagree are refused" (fun () ->
+        let diagnostics = check {|const nested = [[1, 2], ["a"]]|} in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string)
+          "message"
+          "an array's elements must share one type: the 2nd is Array[String], \
+           the 1st is Array[Int64]"
+          (message_of diagnostics "E4004"));
+    tc "printf's data tuple takes elements of different types" (fun () ->
+        let diagnostics = check {|printf("%s has %d items\n", ("cart", 3))|} in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
+    tc "a literal nested in printf's data tuple is still checked" (fun () ->
+        let diagnostics =
+          check {|const xs = [1, "x"]
+printf("%d\n", (xs[0]))|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "a declared element type still refuses an unknown element" (fun () ->
         let diagnostics =
           check
             {|def any(v Block) Block {
@@ -1649,9 +1697,10 @@ const mixed = [any(1), "a"]|}
 const a Array[Int64] = [any(1), "x"]|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:5:34" (span_of diagnostics);
+        Alcotest.(check string) "span" "test.emo:5:25" (span_of diagnostics);
         Alcotest.(check string)
-          "message" "Int64 is expected here, but this element is String"
+          "message"
+          "an array's elements must have a known type: the 1st is Unknown"
           (message_of diagnostics "E4004"));
     tc "every element is read against the declared type" (fun () ->
         let diagnostics =
@@ -1678,11 +1727,12 @@ class Square {
 
 const a Array[Int64] = [Circle.new(), Square.new()]|}
         in
-        Alcotest.(check int) "count" 2 (List.length diagnostics);
-        Alcotest.(check string) "first" "test.emo:21:25" (span_of diagnostics);
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string) "span" "test.emo:21:9" (span_of diagnostics);
         Alcotest.(check string)
-          "second" "test.emo:21:39"
-          (span_of (List.tl diagnostics)));
+          "message"
+          "`a` is declared Array[Int64], but its initializer is Array[Shape]"
+          (message_of diagnostics "E4004"));
     tc "a parameter's element type reads each element" (fun () ->
         let diagnostics =
           check
@@ -1697,7 +1747,11 @@ def total(xs Array[Int64]) Int64 {
 println(total([any(1), "x"]))|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:9:25" (span_of diagnostics));
+        Alcotest.(check string) "span" "test.emo:9:16" (span_of diagnostics);
+        Alcotest.(check string)
+          "message"
+          "an array's elements must have a known type: the 1st is Unknown"
+          (message_of diagnostics "E4004"));
     tc "a return type's element type reads each element" (fun () ->
         let diagnostics =
           check
@@ -1710,7 +1764,11 @@ def gives() Array[Int64] {
 }|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:6:20" (span_of diagnostics));
+        Alcotest.(check string) "span" "test.emo:6:11" (span_of diagnostics);
+        Alcotest.(check string)
+          "message"
+          "an array's elements must have a known type: the 1st is Unknown"
+          (message_of diagnostics "E4004"));
     tc "a var's element type reads each literal assigned to it" (fun () ->
         let diagnostics =
           check
@@ -1722,7 +1780,11 @@ var a Array[Int64] = [1]
 a = [any(1), "x"]|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:6:15" (span_of diagnostics));
+        Alcotest.(check string) "span" "test.emo:6:6" (span_of diagnostics);
+        Alcotest.(check string)
+          "message"
+          "an array's elements must have a known type: the 1st is Unknown"
+          (message_of diagnostics "E4004"));
     tc "an appended literal is read against the receiver's element type"
       (fun () ->
         let diagnostics =
@@ -1735,7 +1797,11 @@ const grid Array[Array[Int64]] = [[1]]
 const grown = grid.append([any(1), "x"])|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:6:37" (span_of diagnostics));
+        Alcotest.(check string) "span" "test.emo:6:28" (span_of diagnostics);
+        Alcotest.(check string)
+          "message"
+          "an array's elements must have a known type: the 1st is Unknown"
+          (message_of diagnostics "E4004"));
     tc "a mixed literal is reported once" (fun () ->
         let diagnostics = check {|const a Array[Int64] = [1, "2", true]|} in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
@@ -2805,7 +2871,7 @@ foreign def run(t Two) Void = "run"
           check
             {|
 interface Bad {
-  def go(xs Array) Int64
+  def go(xs Array[Int64]) Int64
 }
 
 foreign def run(b Bad) Void = "run"
@@ -2817,7 +2883,7 @@ foreign def run(b Bad) Void = "run"
           check
             {|
 interface Bad {
-  def go(n Int64) Array
+  def go(n Int64) Array[Int64]
 }
 
 foreign def run(b Bad) Void = "run"
@@ -3168,7 +3234,7 @@ foreign def stretch(r ((Float64, Int64), Bool)) Float64 = "stretch"
         let diagnostics =
           check
             {|
-foreign def stretch(r (Float64, Array)) Float64 = "stretch"
+foreign def stretch(r (Float64, Array[Int64])) Float64 = "stretch"
 |}
         in
         Alcotest.(check bool) "E4200" (has_code diagnostics "E4200") true);
@@ -3432,21 +3498,23 @@ println("after")|}
 println("after")|}
           "the var name `array_get` is reserved for the built-in `array_get` \
            function; rename the var");
-    tc "printf's data exemption stays with the built-in alone" (fun () ->
-        Alcotest.(check (list string))
-          "a parameter named printf is not the built-in" [ "E4004" ]
-          (codes_of
+    tc "printf's data stays a tuple through a shadowed name" (fun () ->
+        Alcotest.(check bool)
+          "a parameter named printf is not the built-in" true
+          (has_code
              (check {|def f(printf Block) {
   printf("%s %d\n", ["a", 1])
-}|}));
-        Alcotest.(check (list string))
-          "a function bound to the name is refused, then not exempt"
-          [ "E4023"; "E4004" ]
-          (codes_of
-             (check
-                {|const g = -> (format String, data Array) {}
+}|})
+             "E4004");
+        let reserved =
+          check
+            {|const g = -> (format String, data Block) {}
 const printf = g
-printf("%s %d\n", ["a", 1])|})));
+printf("%s %d\n", ("a", 1))|}
+        in
+        Alcotest.(check bool)
+          "a function bound to the name is refused" true
+          (has_code reserved "E4023"));
     tc "names beside the builtins stay free" (fun () ->
         let diagnostics =
           check
@@ -4317,9 +4385,9 @@ b.push(1)|}
   return v
 }
 
-const mixed = [any(1), any("two")]
-const n Int64 = mixed[0]
-const s String = mixed[1]
+const n0 = any(1)
+const n Int64 = n0
+const s String = any("two")
 println(n + 1)
 println(s.length())|}
         in
@@ -4352,43 +4420,50 @@ println(n + 1)|}
           check "emo Config {\n  const limit Int64 = \"many\"\n}"
         in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
-    tc "a bare container keeps the initializer's element type" (fun () ->
+    tc "a bare Box keeps the initializer's element type" (fun () ->
         let box_mismatch =
           check "const cell Box = Box.new(0)\ncell.replace(\"zero\")"
         in
         Alcotest.(check bool)
           "the box's element" true
-          (has_code box_mismatch "E4004");
-        let array_mismatch =
-          check "const xs Array = [1, 2]\nxs.append(\"x\")"
-        in
-        Alcotest.(check bool)
-          "the array's element" true
-          (has_code array_mismatch "E4004"));
-    tc "a bare container stays open on a gradual initializer" (fun () ->
-        let diagnostics =
-          check
-            {|def any(v Block) Block {
-  return v
-}
-
-const items Array = [any(1), any("two")]
-println(items[1])
-println(items.length())|}
-        in
-        if List.length diagnostics > 0 then
-          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
-        Alcotest.(check int) "count" 0 (List.length diagnostics));
-    tc "a bare container still names the kind" (fun () ->
-        let text = check "const xs Array = \"text\"" in
-        Alcotest.(check bool)
-          "a String is no Array" true (has_code text "E4004");
-        let box = check "const xs Array = Box.new(1)" in
-        Alcotest.(check bool) "a Box is no Array" true (has_code box "E4004"));
-    tc "Array takes the bare spelling in a parameter" (fun () ->
+          (has_code box_mismatch "E4004"));
+    tc "bare Array and List are refused" (fun () ->
         let diagnostics =
           check
             {|def show(xs Array) Int64 {
+  return xs.length()
+}
+
+def drain(q List) Int64 {
+  return q.length()
+}|}
+        in
+        Alcotest.(check bool) "E4005" true (has_code diagnostics "E4005");
+        Alcotest.(check int)
+          "two signatures" 2
+          (List.length
+             (List.filter
+                (fun d -> d.Diagnostic.code = Some "E4005")
+                diagnostics));
+        let binding = check "const items Array = [1, 2]" in
+        Alcotest.(check bool)
+          "a bare Array binding" true (has_code binding "E4005"));
+    tc "Array[Block] and List[Block] are refused" (fun () ->
+        let diagnostics =
+          check {|const a Array[Block] = []
+const b List[Block] = List.new([])|}
+        in
+        Alcotest.(check bool) "E4005" true (has_code diagnostics "E4005");
+        Alcotest.(check int)
+          "both" 2
+          (List.length
+             (List.filter
+                (fun d -> d.Diagnostic.code = Some "E4005")
+                diagnostics)));
+    tc "a typed array parameter still works" (fun () ->
+        let diagnostics =
+          check
+            {|def show(xs Array[Int64]) Int64 {
   return xs.length()
 }
 
@@ -4396,21 +4471,7 @@ println(show([1, 2]))|}
         in
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics);
-        Alcotest.(check int) "count" 0 (List.length diagnostics);
-        let mixed =
-          check
-            "def show(xs Array) Int64 {\n\
-            \  return xs.length()\n\
-             }\n\n\
-             println(show([1, \"two\"]))"
-        in
-        Alcotest.(check bool)
-          "a mixed literal is still refused" true (has_code mixed "E4004");
-        let sorted =
-          check "def sorted(xs Array) Array {\n  return xs.sort()\n}"
-        in
-        Alcotest.(check bool)
-          "an open element type cannot sort" true (has_code sorted "E4004"));
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
     tc "Block keeps the initializer's own type" (fun () ->
         let diagnostics =
           check

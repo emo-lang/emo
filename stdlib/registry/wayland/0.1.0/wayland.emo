@@ -299,7 +299,8 @@ class Side {
     self.conn = conn
     self.buf = Box.new(Bytes.new(0))
     self.rcur = Box.new(0)
-    self.fds = List.new([])
+    const fds List[Int64] = List.new([])
+    self.fds = fds
   }
 
   def buffered() Int64 {
@@ -412,7 +413,7 @@ def next_event(side Side) (R, Event) {
 // cursor; nothing rewinds. The fd queue arrives shared — the Side's
 // own deque, so frames decoded later see fds received later.
 class Args {
-  def init(data Bytes, fds List) {
+  def init(data Bytes, fds List[Int64]) {
     self.data = data
     self.at = Box.new(0)
     self.fds = fds
@@ -509,7 +510,8 @@ class Args {
 // per advertisement, the interface's name the lookup key.
 class Globals {
   def init() {
-    self.items = List.new([])
+    const items List[(Int64, String, Int64)] = List.new([])
+    self.items = items
   }
 
   def add(name Int64, iface String, version Int64) {
@@ -1309,7 +1311,7 @@ def empty_keymap() Keymap {
 
 // One pass for the keycodes: every `<NAME> = <digits>;` the text
 // carries — the shape the section's entries wear.
-def km_codes(b Bytes, out ArrayBuilder) Void {
+def km_codes(b Bytes, out ArrayBuilder[(String, Int64)]) Void {
   var i = 0
   while i < b.length() {
     if b.get(i) == 60 {
@@ -1390,7 +1392,7 @@ def km_sym_at(b Bytes, i Int64, end Int64) (String, Int64) {
 // `=` and the list are searched strictly inside the row's own braces —
 // a row that carries no list (a `virtualMods` line, say) ends at its
 // closing brace and swallows nothing.
-def km_symbols(b Bytes, codes ArrayBuilder, out ArrayBuilder) Void {
+def km_symbols(b Bytes, codes ArrayBuilder[(String, Int64)], out ArrayBuilder[(Int64, String, String)]) Void {
   const table = codes.to_array()
   var i = 0
   while i + 4 < b.length() {
@@ -1485,8 +1487,8 @@ def km_close_bracket(b Bytes, i Int64, limit Int64) Int64 {
 // empty keymap on a text with neither section.
 def parse_keymap(text String) (R, Keymap) {
   const b = text.to_bytes()
-  const codes = ArrayBuilder.new()
-  const syms = ArrayBuilder.new()
+  const codes ArrayBuilder[(String, Int64)] = ArrayBuilder.new()
+  const syms ArrayBuilder[(Int64, String, String)] = ArrayBuilder.new()
   km_codes(b, codes)
   km_symbols(b, codes, syms)
   if codes.to_array().length() == 0 && syms.to_array().length() == 0 {

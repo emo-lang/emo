@@ -72,8 +72,10 @@ def read_page(next ui.Node, was Array[Int64], lines Box, seen Box) {
 
 def main() {
   const be = ui_browser.backend("Retained")
-  const lines = Box.new([])
-  const seen = Box.new([])
+  const line_store Array[String] = []
+  const lines = Box.new(line_store)
+  const seen_store Array[Int64] = []
+  const seen = Box.new(seen_store)
   const first = col([k("a", t("a")), k("b", t("b"))])
   be.mount(first, ui.debug.unmounted(), ui.debug.unmounted_pointer())
   const held = Box.new(first)

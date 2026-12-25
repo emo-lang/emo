@@ -145,7 +145,7 @@ def span_to(data Bytes, i Int64, stops String) (R, (String, Int64)) {
 }
 
 def span_walk(data Bytes, i Int64, stops Bytes, depth Int64,
-              modes List) (R, Int64) {
+              modes List[(Int64, Int64)]) (R, Int64) {
   if i >= data.length() {
     return (R.error, 0 - 1)
   }
@@ -169,7 +169,7 @@ def span_walk(data Bytes, i Int64, stops Bytes, depth Int64,
 // Code: stop bytes end the span at depth zero; brackets count; strings,
 // chars and comments hand off.
 def span_code(data Bytes, i Int64, stops Bytes, depth Int64,
-              modes List) (R, Int64) {
+              modes List[(Int64, Int64)]) (R, Int64) {
   if i >= data.length() {
     return (R.error, 0 - 1)
   }
@@ -204,7 +204,7 @@ def span_code(data Bytes, i Int64, stops Bytes, depth Int64,
 // count, strings nest, and a `}` at depth zero hands control back to
 // the string that opened it.
 def span_interp(data Bytes, i Int64, stops Bytes, depth Int64,
-                modes List) (R, Int64) {
+                modes List[(Int64, Int64)]) (R, Int64) {
   if i >= data.length() {
     return (R.error, 0 - 1)
   }
@@ -239,7 +239,7 @@ def span_interp(data Bytes, i Int64, stops Bytes, depth Int64,
 // Inside a string only `\`, `${`, and the closing quote act; the entry's
 // saved depth is restored when the string closes.
 def span_string(data Bytes, i Int64, stops Bytes, depth Int64,
-                modes List) (R, Int64) {
+                modes List[(Int64, Int64)]) (R, Int64) {
   if i >= data.length() {
     return (R.error, 0 - 1)
   }
@@ -263,7 +263,7 @@ def span_string(data Bytes, i Int64, stops Bytes, depth Int64,
 
 // Inside a char literal only `\` and the closing quote act.
 def span_char(data Bytes, i Int64, stops Bytes, depth Int64,
-              modes List) (R, Int64) {
+              modes List[(Int64, Int64)]) (R, Int64) {
   if i >= data.length() {
     return (R.error, 0 - 1)
   }

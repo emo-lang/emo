@@ -200,7 +200,8 @@ def row_line() Int64 {
 class Center {
   def init(p Provider) {
     self.provider = p
-    self.history = Box.new([])
+    const history Array[Notif] = []
+    self.history = Box.new(history)
     self.live = Box.new(notif(0, "", ""))
     self.age = Box.new(0)
     self.dnd = Box.new(false)

@@ -64,6 +64,10 @@ class LiveEye {
     self.canvas.ink(x, y, f, glyph, color)
   }
 
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes, color Int64) {
+    self.canvas.ink_text(x, y, f, bs, color)
+  }
+
   def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
               bottom Int64) {
     self.canvas.rounded(x, y, w, h, radius, top, bottom)
@@ -144,6 +148,10 @@ class DockSurface {
     self.base.ink(x, y + self.dy, f, glyph, color)
   }
 
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes, color Int64) {
+    self.base.ink_text(x, y + self.dy, f, bs, color)
+  }
+
   def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
               bottom Int64) {
     self.base.rounded(x, y + self.dy, w, h, radius, top, bottom)
@@ -202,6 +210,10 @@ class PanelSurface {
 
   def ink(x Int64, y Int64, f ui_fb.raster.Strike, glyph Int64, color Int64) {
     self.base.ink(x + self.dx, y + self.dy, f, glyph, color)
+  }
+
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes, color Int64) {
+    self.base.ink_text(x + self.dx, y + self.dy, f, bs, color)
   }
 
   def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
@@ -685,8 +697,10 @@ class Win {
     self.xdg_id = xdg_id
     self.toplevel_id = toplevel_id
     self.eye = eye
-    self.rects = Box.new([])
-    self.viewports = Box.new([])
+    const rects Array[(Int64, Int64, Int64, Int64, Int64)] = []
+    self.rects = Box.new(rects)
+    const viewports Array[(Int64, Int64, Int64, Int64, Int64)] = []
+    self.viewports = Box.new(viewports)
   }
 
   def surface_id() Int64 {
@@ -957,7 +971,8 @@ class Opened {
 // The windows the process has stood up so far.
 class Windows {
   def init() {
-    self.list = Box.new([])
+    const list Array[Opened] = []
+    self.list = Box.new(list)
   }
 
   def open(slot Slot, win Win) {

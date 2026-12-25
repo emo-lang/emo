@@ -40,8 +40,8 @@ def addr_of(h Int64) Int64 {
 
 // ---- the allocator's state: the free geometry ----
 
-var by_start = Map.new()
-var by_end = Map.new()
+var by_start Map[Int64, Int64] = Map.new()
+var by_end Map[Int64, Int64] = Map.new()
 var arena_words = 0
 
 // The arena, once per run: `heap_new` makes the words, the free list

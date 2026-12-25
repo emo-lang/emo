@@ -52,7 +52,7 @@ var pending = Bytes.new(0)
 var has_pending = false
 // The guest's descriptors: guest fd `first_fd + i` reaches host fd
 // `fds[i]`, -1 once closed.
-var fds = []
+var fds Array[Int64] = []
 
 // ---- the surface the instance reads ----
 

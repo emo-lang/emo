@@ -13,7 +13,7 @@ true
 true
 false
 true
-List[seven, List[9, 8]]
-List[seven, List[9, 8]]
+List[List[9, 8]]
+List[List[9, 8]]
 0
 List[]

@@ -802,7 +802,10 @@ def counter_process(count Int64, closed Bool, stopping Bool, waiters Array[Pid])
         who <- ("httpd", "drained")
         return counter_process(count, closed, stopping, waiters)
       }
-      return counter_process(count, closed, stopping, waiters.append(who))
+      if who.is(Pid) {
+        return counter_process(count, closed, stopping, waiters.append(who))
+      }
+      return counter_process(count, closed, stopping, waiters)
     }
   }
 }

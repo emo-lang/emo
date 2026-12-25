@@ -77,7 +77,7 @@ def main() {
   const screen = ui_fb_canvas.canvas(48, 32)
   ui.run(view, update, Model.new(count: 0),
     ui_fb.backend(screen, ui_fb.script([0, 0, 1]), f))
-  printf("%s", [ui_fb.ppm(screen)])
+  printf("%s", (ui_fb.ppm(screen)))
 }
 
 main()

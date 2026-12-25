@@ -101,19 +101,25 @@ const q = List.new([1, 2])
 q.push_back("x")    // error[E4004]: `push_back` expects Int64, got String
 ```
 
-由空数组得到的列表还没有元素类型，它的 push 不受检查，直到有声明确定它——在绑定上，`const q List[Int64] = List.new([])`，或在参数上，`def drain(q List[Int64])`。裸 `List` 参数接受任何元素。
+与数组一样，List 只装一种元素类型。由空数组得到的列表还没有元素类型：声明它——在绑定上 `const q List[Int64] = List.new([])`，或在参数上 `def drain(q List[Int64])`——或者让第一次 push 钉死一个 `const` 绑定：
 
-列表不要求元素是同一个类型：由空数组出生的列表接受任何种类的元素。`List.new` 读取的那个数组是数组字面量，只认一个元素类型，所以元素种类不同的列表从空列表开始，逐个 push 进去：
-
-```emo run id=list-unlike
+```emo run id=list-empty-pin
 const q = List.new([])
 q.push_back(1)
-q.push_back("two")
+q.push_back(2)
 println(q)
 ```
 
 ```output
-List[1, two]
+List[1, 2]
+```
+
+由空值起的 `var`、字段，或用 `is(List)` 窄化得到的值没有可钉死的元素类型：在声明类型之前，往它们 push 会被拒绝为 `` `push_back` needs a known element type ``。裸 `List` 参数被拒绝，请写 `List[T]`。不同种类的元素属于元组，不属于列表：
+
+```emo no-run id=list-unlike
+const q = List.new([])
+q.push_back(1)
+q.push_back("two")    // error[E4004]: `push_back` expects Int64, got String
 ```
 
 ## 相等与别名

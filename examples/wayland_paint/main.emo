@@ -236,7 +236,7 @@ def window(c wayland.Conn, comp_id Int64, shm_id Int64, wm_id Int64, globals way
                     (R.error, why) then { println("paint: first commit " + why) }
                     (R.ok, _) then {
                       println("paint: first commit sent")
-                      case wayland.wait_configure(c, xdg_surface_id, toplevel_id, wm_id, shm_id, surface_id, pointer_slot.read(), keyboard_slot.read()) {
+                      case wayland.wait_configure(c, xdg_surface_id, toplevel_id, wm_id, shm_id, surface_id, pointer_slot.read(), keyboard_slot.read(), 0, []) {
                         (R.error, why) then { println("paint: configure " + why) }
                         (R.ok, serial) then {
                           println("paint: configure serial " + serial.to_string())

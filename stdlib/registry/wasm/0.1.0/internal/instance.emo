@@ -127,7 +127,7 @@ class Module {
 
 // Every module `load` has accepted, indexed by its handle. The registry
 // is the one piece of module state; the interpreter reads it by handle.
-var loaded = []
+var loaded Array[Module] = []
 
 // ---- byte helpers ----
 
@@ -712,27 +712,27 @@ var arena = Bytes.new(0)
 var sp = 0
 var frame_base = 0
 var cur_inst = -1
-var mems = []
-var tables = []
-var globals_store = []
-var datalist = []
-var elemlist = []
-var instances = []
-var reg_names = []
-var reg_handles = []
+var mems Array[(Box[Bytes], Int64, Bool)] = []
+var tables Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)] = []
+var globals_store Array[(Box[(Int64, Int64)], Bool)] = []
+var datalist Array[Bytes] = []
+var elemlist Array[Array[(Int64, Int64)]] = []
+var instances Array[Instance] = []
+var reg_names Array[String] = []
+var reg_handles Array[Int64] = []
 
 // The user host table (step 75). `user_host_fns` holds every closure an
 // `instantiate` has taken, indexed by the targets' kind-2 slots;
 // `pending_hosts` is the table of the instantiate in progress, consulted
 // only while `resolve_imports` walks — no code runs inside that walk, so
 // the two never interleave.
-var user_host_fns = []
-var pending_hosts = []
+var user_host_fns Array[(String, String, Block)] = []
+var pending_hosts Array[(String, String, Block)] = []
 
 // The wasi instance state (step 77): the argv the preview1
 // args_* functions answer, set through the package root's
 // `set_wasi_args` and consumed at dispatch.
-var wasi_args = []
+var wasi_args Array[String] = []
 
 // The `spectest` host module state (T22.9): one table and one memory,
 // allocated once and shared by every importer.
@@ -3215,7 +3215,7 @@ def resolve_imports(m Module, i Int64, imems Array[(Box[Bytes], Int64, Bool)], i
     if ft.results.length() > 1 {
       return (false, "incompatible import type", imems, itables, iglobals, targets)
     }
-    user_host_fns = user_host_fns.append(pending_hosts[ui][2])
+    user_host_fns = user_host_fns.append(pending_hosts[ui])
     return resolve_imports(m, i + 1, imems, itables, iglobals, targets.append(tgt(2, user_host_fns.length() - 1, 0)))
   }
   if imp.module == "wasi_snapshot_preview1" {
@@ -3734,7 +3734,7 @@ def call_host_user(m Module, fidx Int64, slot Int64) (Bool, String) {
   const nparams = ft.params.length()
   const args = collect_results(sp - nparams, nparams, [])
   sp = sp - nparams
-  const r = invoke_host(user_host_fns[slot], args)
+  const r = invoke_host(user_host_fns[slot][2], args)
   if ft.results.length() > 0 {
     push(r)
   }

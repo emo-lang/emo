@@ -93,7 +93,7 @@ def counter_start(n Int64) Int64 {
 
 // The counter process: the group's whole state is the count and the
 // waiting pids, and this loop is the only code that touches them.
-def counter(count Int64, waiters List) Int64 {
+def counter(count Int64, waiters List[Pid]) Int64 {
   receive {
     ("sync", "dec", from) then {
       if count == 0 {
@@ -113,7 +113,9 @@ def counter(count Int64, waiters List) Int64 {
         from <- ("sync", "drained")
         return counter(count, waiters)
       }
-      waiters.push_back(from)
+      if from.is(Pid) {
+        waiters.push_back(from)
+      }
       return counter(count, waiters)
     }
     ("sync", "stop") then {
@@ -127,7 +129,7 @@ def counter(count Int64, waiters List) Int64 {
 // countdown finished, `"stopped"` when the group was torn down under
 // them. The caller decides what the counter does next: keep serving a
 // drained group, or halt a stopped one.
-def release(waiters List, verdict String) Void {
+def release(waiters List[Pid], verdict String) Void {
   if waiters.length() > 0 {
     const waiter = waiters.pop_front()
     waiter <- ("sync", verdict)

@@ -13,7 +13,7 @@
 | `m.has(k)` | `Bool` | 键是否存在 |
 | `m.remove(k)` | `Map` | 移除该键并返回 map；键不存在则什么也不变 |
 | `m.length()` | `Int64` | 条目个数 |
-| `m.keys()`、`m.values()` | `Array` | 按插入序 |
+| `m.keys()`、`m.values()` | `Array[K]`、`Array[V]` | 按插入序 |
 
 类型写作 `Map[K, V]`。键是六种标量之一——`String`、`Int64`、`Byte`、`Bool`、`Char`、`Float64`；其他任何类型都是错误。索引被拒绝——`m["k"]` 编译不过——因为 `get` 才是决定「键不存在时怎么办」的那道门。
 
@@ -149,6 +149,13 @@ println(entry.get("age") + 1)
 ```output
 alice
 31
+```
+
+异构的 Map 没有键或值的元素类型，所以 `keys()` 与 `values()` 拒绝它——数组永远只装一种已知元素类型。要枚举它，就声明 Map 的类型（`Map[String, Int64]`），或者用 `get` 逐项读取：
+
+```emo no-run id=map-values-refuses
+const entry = { "name": "alice", "age": 30 }
+const vs = entry.values()    // error[E4004]: `values` needs a Map whose value type is known; declare it, e.g. `Map[String, Int64]` — a heterogeneous Map has no value element type
 ```
 
 空着建出来的 map 从声明取类型——绑定的，`const ages Map[String, Int64] = Map.new()`，或参数的：

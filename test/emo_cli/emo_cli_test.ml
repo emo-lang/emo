@@ -126,17 +126,15 @@ let run_tests =
         let file = fixture "parse.emo" "const x =\n1\n" in
         Alcotest.(check int) "exit" 65 (run_fixture file));
     tc "a runtime type error exits 70" (fun () ->
-        (* The element type is Unknown to the checker; the runtime hits it.
-           A mixed literal is refused at the check, so the gradual values
-           come through a `Block`-typed def. *)
+        (* The value's type is Unknown to the checker; the runtime hits it. *)
         let file =
           fixture "runtime.emo"
             {|def any(v Block) Block {
   return v
 }
 
-const vals = [any(1), any("a")]
-println(vals[1] + 1)|}
+const v = any("a")
+println(v + 1)|}
         in
         Alcotest.(check int) "exit" 70 (run_fixture file));
     tc "a certain type error exits 65 before running" (fun () ->
@@ -2018,10 +2016,14 @@ def counts(boss Pid) Int64 {
   return total
 }
 
+def as_int(n Block) Int64 {
+  return n
+}
+
 def takes(boss Pid) Array[Int64] {
   var acc Array[Int64] = []
   receive {
-    n then { acc = acc.append(n) }
+    n then { acc = acc.append(as_int(n)) }
   }
   return acc
 }
@@ -2446,12 +2448,12 @@ let c_scalar_tests =
   ]
 
 (* T23.4's dynamic value model: the tagged word crossing native and
-   dynamic code — a heterogeneous array (its elements pass through a
-   `Block`-typed def, so each is Unknown to the checker), tuples,
-   Box identity and replacement, structural equality, dynamic
-   arithmetic and to_string over runtime kinds, and indexing with
-   regime conversions at every boundary. The expected output is the
-   interpreter's own rendering of the same program. *)
+   dynamic code — dynamic values passing through a `Block`-typed def
+   (so each is Unknown to the checker), tuples, Box identity and
+   replacement, structural equality, dynamic arithmetic and to_string
+   over runtime kinds, and indexing with regime conversions at every
+   boundary. The expected output is the interpreter's own rendering of
+   the same program. *)
 let c_dynamic_core_source =
   {|
 def any(v Block) Block {
@@ -2473,19 +2475,22 @@ def picksecond(xs Array[Int64], use_first Bool) Int64 {
   return xs[1]
 }
 
-const vals = [any(1), any("a"), any(2.5), any(true)]
+const v0 = any(1)
+const v1 = any("a")
+const v2 = any(2.5)
+const v3 = any(true)
 const arr = [10, 20, 30]
 const b = Box.new(41)
 const t = (1, "a")
 const t2 = ("x", 3)
 const nested = (t, t2)
 
-println(vals[0])
-println(vals[1])
-println(vals[2])
-println(vals[3])
-println(vals[0] + 5)
-println(vals[2] + 1.0)
+println(v0)
+println(v1)
+println(v2)
+println(v3)
+println(v0 + 5)
+println(v2 + 1.0)
 println(first(arr))
 println(len_of(arr))
 println(picksecond(arr, true))
@@ -2493,8 +2498,8 @@ println(picksecond(arr, false))
 b.replace(b.read() + 1)
 println(b.read())
 println(b)
-println(vals[1].to_string())
-println(vals.to_string())
+println(v1.to_string())
+println(v0.to_string() + "," + v1.to_string() + "," + v2.to_string() + "," + v3.to_string())
 println(t[1])
 println(t.length())
 println(nested[0][1])
@@ -2503,15 +2508,16 @@ println(t == (1, "a"))
 println(t == ("x", 3))
 println(arr == [10, 20, 30])
 println(arr == [10, 20, 31])
-println(vals == [any(1), any("a"), any(2.5), any(true)])
+println(v0 == any(1))
+println(v1 == any(1))
 println(Box.new(5) == Box.new(5))
 println(b == Box.new(41))
 var total = 0
 total = arr[1] + arr[2]
 println(total)
-const dyn_sum = vals[0] + 5
+const dyn_sum = v0 + 5
 println(dyn_sum)
-println("n=" + vals[0].to_string())
+println("n=" + v0.to_string())
 |}
 
 (* The two cross-target invariants the interpreter already keeps and the
@@ -8947,9 +8953,8 @@ println(r[1])
   in
   let ladder_source =
     {|
-const l = List.new([])
-l.push_back((R.ok, 1))
-case l.pop_front() {
+const m = { "a": (R.ok, 1), "b": 2 }
+case m.get("a") {
   (R.ok, 1) then { println(1) }
   (R.ok, "x") then { println(2) }
   (R.error, _) then { println(3) }
@@ -8968,7 +8973,7 @@ const l = List.new([])
 l.push_back((R.ok, 2))
 l.push_back((R.ok, 3))
 
-def drive(ls List) (R, Int64) {
+def drive(ls List[(R, Int64)]) (R, Int64) {
   :chain {
     (R.ok, n) from ls.pop_front()
     (R.ok, m) from ls.pop_front()
@@ -8990,7 +8995,7 @@ case drive(l) {
 const l = List.new([])
 l.push_back((R.ok, 1))
 
-def pick(ls List) (R, Int64) {
+def pick(ls List[(R, Int64)]) (R, Int64) {
   case ls.pop_front() {
     (R.ok, n) then { return (R.ok, n) }
     (R.error, why) then { return (R.error, why) }
@@ -9008,7 +9013,7 @@ case pick(l) {
 const l = List.new([])
 l.push_back((R.ok, 2))
 
-def drive(ls List) (R, Int64) {
+def drive(ls List[(R, Int64)]) (R, Int64) {
   :chain {
     (R.ok, n) from ls.pop_front()
   } then {
@@ -9074,9 +9079,8 @@ f()
             let got =
               diagnostics target
                 {|
-const l = List.new([])
-l.push_back((R.ok, 1))
-case l.pop_front() {
+const m = { "a": (R.ok, 1), "b": (R.error, "boom") }
+case m.get("a") {
   (R.ok, 1) then { println(1) }
   (R.ok, n) then { println(n) }
   (R.error, "boom") then { println(2) }
@@ -9211,7 +9215,7 @@ let gc_refusal_source =
 heap_new(1024)
 heap_store(0, 1)
 println(heap_load(0))
-var h = heap_carve(2, 1, 1)
+var h Int64 = heap_carve(2, 1, 1)
 struct_set(h, 1, 2)
 println(struct_get(h, 1))
 const a = heap_carve(5, 3, 2)
