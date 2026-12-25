@@ -236,10 +236,9 @@ when rendering explanations.
   each record carrying a `time` attribute (RFC 3339 UTC) and records for
   daemon start, started, finished/killed, skipped, killing previous, timeout,
   timeout kill, reload, reload failure, and job removal.
-- Single instance: pidfile `<state-dir>/emo-crond.pid`; liveness is the
-  `/proc/<pid>` entry on Linux (the os package has no signal-0 probe) and is
-  conservatively treated as alive elsewhere, so a lock is never stolen. A
-  stale pidfile is removed at startup on Linux.
+- Single instance: pidfile `<state-dir>/emo-crond.pid`; liveness is a
+  `kill(pid, 0)` probe behind `Privs` (Linux and macOS alike), and a stale
+  pidfile is removed at startup.
 - Reload: the jobs file is re-read every 5 s; unchanged text is ignored, a
   parse failure is logged and the old jobs stay, and a valid change keeps
   unchanged jobs' state and running children while removed jobs' groups get
@@ -274,7 +273,7 @@ when rendering explanations.
 | --- | --- | --- |
 | `localtime_r` / tzdata | cron schedules in local time and DST | done in pure Emo (`zone.emo` parses TZif directly) |
 | `setuid`/`setgid`/`initgroups`/`chmod` | system mode running each job as its user; the owner-only control socket | done in `privs.emo` via `foreign def` (compiled targets) |
-| `flock` | single-instance lock without pidfile races | open; pidfile + `/proc` probe works on Linux |
+| `flock` | single-instance lock without pidfile races | open; pidfile + `kill(pid, 0)` probe works on Linux and macOS |
 | `sigaction` | SIGHUP reload, clean SIGTERM shutdown | open, optional (periodic reload + default SIGTERM) |
 
 The privilege drop lives behind the `Privs` interface in `privs.emo` so the

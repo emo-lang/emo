@@ -42,7 +42,6 @@ STATE_DIR=${XDG_STATE_HOME:-"$HOME/.local/state"}/emo-crond
 AGENTS_DIR="$HOME/Library/LaunchAgents"
 LABEL="com.emo-lang.emo-crond"
 PLIST="$AGENTS_DIR/${LABEL}.plist"
-WRAPPER="$PREFIX/libexec/emo-crond-launchd"
 
 ZONE=UTC
 link=$(readlink /etc/localtime 2>/dev/null || true)
@@ -55,7 +54,7 @@ case "$link" in
     ;;
 esac
 
-install -d "$PREFIX/bin" "$PREFIX/libexec" "$CONFIG_DIR" "$STATE_DIR" "$AGENTS_DIR"
+install -d "$PREFIX/bin" "$CONFIG_DIR" "$STATE_DIR" "$AGENTS_DIR"
 install -m 0755 "$BIN" "$BIN_DST"
 
 if [ ! -f "$JOBS" ]; then
@@ -84,25 +83,6 @@ if ! "$BIN_DST" check "$JOBS" >/dev/null; then
   exit 1
 fi
 
-cat > "$WRAPPER" <<'WRAPPER_EOF'
-#!/bin/sh
-# LaunchAgent shim: macOS has no /proc, so emo-crond cannot tell a dead pid
-# from a live one and would refuse to start on a stale pidfile. Remove the
-# pidfile when its process is gone, then start the daemon.
-state_dir=$1
-jobs=$2
-bin=$3
-pid_file="$state_dir/emo-crond.pid"
-if [ -f "$pid_file" ]; then
-  pid=$(cat "$pid_file" 2>/dev/null || true)
-  if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
-    rm -f "$pid_file"
-  fi
-fi
-exec "$bin" run --state-dir "$state_dir" "$jobs"
-WRAPPER_EOF
-chmod 0755 "$WRAPPER"
-
 cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -112,10 +92,11 @@ cat > "$PLIST" <<EOF
   <string>${LABEL}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>${WRAPPER}</string>
+    <string>${BIN_DST}</string>
+    <string>run</string>
+    <string>--state-dir</string>
     <string>${STATE_DIR}</string>
     <string>${JOBS}</string>
-    <string>${BIN_DST}</string>
   </array>
   <key>WorkingDirectory</key>
   <string>${HOME}</string>

@@ -220,9 +220,8 @@ emo-crond check ~/.config/emo-crond/jobs.emo
 emo-crond status
 ```
 
-Because macOS has no `/proc`, a daemon that dies without `stop` leaves a
-pidfile that looks live to `store.emo`; the LaunchAgent shim removes a stale
-pidfile before starting.
+Stale pidfiles are cleared at startup with a `kill(pid, 0)` liveness probe, so
+macOS needs no `/proc`.
 
 ## Migrating from cron
 

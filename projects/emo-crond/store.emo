@@ -1,5 +1,6 @@
 import "file"
 import "os"
+import "privs"
 
 // Disk state for the daemon: directories, the single-instance pidfile,
 // and the per-job next-due table.
@@ -32,31 +33,16 @@ def pid_path(state_dir String) String {
   return state_dir + "/emo-crond.pid"
 }
 
-// On Linux the /proc entry is the liveness oracle (os.kill has no
-// signal-0 probe); elsewhere the answer is conservative, so a lock is
-// never stolen while it might be live.
-def is_alive(pid Int64) Bool {
+// A pidfile is live only while its pid still answers signal 0; the probe
+// sits behind Privs so interpreter tests can inject it.
+def is_alive(pid Int64, perm privs.Privs) Bool {
   if pid <= 0 {
     return false
   }
-  case os.list_dir("/proc") {
-    (R.error, _) then {
-      return true
-    }
-    (R.ok, names) then {
-      const s = pid.to_string()
-      for var i = 0; i < names.length(); i = i + 1 {
-        if names[i] == s {
-          return true
-        }
-      }
-      return false
-    }
-  }
-  return false
+  return perm.alive?(pid)
 }
 
-def acquire(state_dir String) (R, Int64) {
+def acquire(state_dir String, perm privs.Privs) (R, Int64) {
   mkdir_p(state_dir)
   const path = pid_path(state_dir)
   case file.read(path) {
@@ -64,7 +50,7 @@ def acquire(state_dir String) (R, Int64) {
       const t = text.trim()
       if util.is_digits(t) {
         const old = t.to_int64()
-        if is_alive(old) {
+        if is_alive(old, perm) {
           return (R.error, "emo-crond: another instance is running (pid ${old})")
         }
       }

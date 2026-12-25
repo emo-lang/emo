@@ -201,7 +201,7 @@ def run_command(path String, state_dir String, perm privs.Privs) Int64 {
               return 2
             }
             (R.ok, tz) then {
-              case store.acquire(state_dir) {
+              case store.acquire(state_dir, perm) {
                 (R.error, why) then {
                   os.write(2, why + "\n")
                   return 2

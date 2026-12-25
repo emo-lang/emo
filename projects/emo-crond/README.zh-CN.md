@@ -207,8 +207,7 @@ emo-crond check ~/.config/emo-crond/jobs.emo
 emo-crond status
 ```
 
-macOS 没有 `/proc`，守护进程异常退出时遗留的 pidfile 对 `store.emo` 来说
-仍像存活；LaunchAgent 的启动封装会在进程不存在时先清理 pidfile 再启动。
+遗留 pidfile 通过 `kill(pid, 0)` 存活探测在启动时清理，不依赖 `/proc`。
 
 ## 从 cron 迁移
 

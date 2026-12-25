@@ -38,6 +38,8 @@ class FakePrivs {
 
   def is_root?() Bool { return self.root_v }
 
+  def alive?(pid Int64) Bool { return pid == os.getpid() }
+
   def lookup(user String) (R, (Int64, Int64, String)) {
     if user == "alice" || user == "root" {
       return (R.ok, (1000, 1000, self.home_v))
@@ -368,15 +370,16 @@ def test_reload_jobs_file() {
 
 def test_pidfile_single_instance() {
   const dir = tmp_dir("pid")
-  case store.acquire(dir) {
+  const perm = FakePrivs.new(true, dir, true)
+  case store.acquire(dir, perm) {
     (R.ok, pid) then {
       expect_equal(os.getpid(), pid)
-      case store.acquire(dir) {
+      case store.acquire(dir, perm) {
         (R.ok, _) then { expect_fail("a second acquire should fail") }
         (R.error, why) then { expect_true(why.index_of("another instance") >= 0) }
       }
       store.release(dir)
-      case store.acquire(dir) {
+      case store.acquire(dir, perm) {
         (R.ok, pid2) then { expect_equal(os.getpid(), pid2) }
         (R.error, why) then { expect_fail("acquire after release failed: ${why}") }
       }
