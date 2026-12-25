@@ -4483,6 +4483,23 @@ int64_t emo_net_set_timeout(int64_t fd, double seconds) {
    creation reads OpenSSL_version_num and refuses below the floor with
    the library's own OpenSSL_version(OPENSSL_VERSION) string. */
 
+/* A socket write to a peer that has already closed raises SIGPIPE,
+   which would end the whole process (the runtime's green threads share
+   one). Park SIGPIPE under SIG_IGN for the call and restore the
+   program's own disposition after, so the call answers its error
+   instead of killing the process. */
+static int emo_sigpipe_guard(struct sigaction *old) {
+  struct sigaction ign;
+  memset(&ign, 0, sizeof ign);
+  ign.sa_handler = SIG_IGN;
+  sigemptyset(&ign.sa_mask);
+  return sigaction(SIGPIPE, &ign, old) == 0;
+}
+
+static void emo_sigpipe_restore(const struct sigaction *old, int saved) {
+  if (saved) sigaction(SIGPIPE, old, NULL);
+}
+
 #ifdef EMO_HAS_TLS
 
 typedef struct ssl_method_st SSL_METHOD;
@@ -4540,6 +4557,45 @@ void ERR_clear_error(void);
 #define TLS1_3_VERSION 0x0304
 #define SSL_FILETYPE_PEM 1
 #define OPENSSL_VERSION 0
+
+static int emo_tls_accept(SSL *ssl) {
+  struct sigaction old;
+  int saved = emo_sigpipe_guard(&old);
+  int r = SSL_accept(ssl);
+  emo_sigpipe_restore(&old, saved);
+  return r;
+}
+
+static int emo_tls_connect(SSL *ssl) {
+  struct sigaction old;
+  int saved = emo_sigpipe_guard(&old);
+  int r = SSL_connect(ssl);
+  emo_sigpipe_restore(&old, saved);
+  return r;
+}
+
+static int emo_tls_read(SSL *ssl, void *buf, int num) {
+  struct sigaction old;
+  int saved = emo_sigpipe_guard(&old);
+  int r = SSL_read(ssl, buf, num);
+  emo_sigpipe_restore(&old, saved);
+  return r;
+}
+
+static int emo_tls_write(SSL *ssl, const void *buf, int num) {
+  struct sigaction old;
+  int saved = emo_sigpipe_guard(&old);
+  int r = SSL_write(ssl, buf, num);
+  emo_sigpipe_restore(&old, saved);
+  return r;
+}
+
+static void emo_tls_shutdown_best_effort(SSL *ssl) {
+  struct sigaction old;
+  int saved = emo_sigpipe_guard(&old);
+  SSL_shutdown(ssl);
+  emo_sigpipe_restore(&old, saved);
+}
 
 /* The side table: fd → SSL* (plus the context the handshake borrowed),
    standing where the ocaml conn's `ltls : Ssl.socket option` stands,
@@ -4759,7 +4815,7 @@ static emo_value emo_net_accept_tls(int64_t listener, SSL_CTX *lctx) {
       listener, emo_net_monotonic_ms());
   for (;;) {
     ERR_clear_error();
-    int r = SSL_accept(ssl);
+    int r = emo_tls_accept(ssl);
     if (r == 1) {
       emo_tls_attach(fd, ssl, NULL);
       emo_net_meta_register(fd, 0.0, client_desc);
@@ -4922,7 +4978,7 @@ static emo_value emo_tls_connect_impl(emo_str host, int64_t port,
       timeout > 0.0 ? emo_net_monotonic_ms() + (int64_t)(timeout * 1000.0) : 0;
   for (;;) {
     ERR_clear_error();
-    int r = SSL_connect(ssl);
+    int r = emo_tls_connect(ssl);
     if (r == 1) {
       emo_tls_attach(fd, ssl, ctx);
       return emo_os_pair("ok", emo_box_tcp_conn(fd));
@@ -5030,7 +5086,7 @@ emo_value emo_net_tls_wrap(int64_t fd, emo_str server_name, emo_str ca_file,
   int64_t handshake_deadline = emo_net_deadline_ms(fd, emo_net_monotonic_ms());
   for (;;) {
     ERR_clear_error();
-    int r = SSL_connect(ssl);
+    int r = emo_tls_connect(ssl);
     if (r == 1) {
       emo_tls_attach((int)fd, ssl, ctx);
       return emo_os_pair("ok", emo_box_tcp_conn(fd));
@@ -5081,7 +5137,7 @@ static int emo_net_read_once(int64_t fd, void *buf, size_t n, char *detail,
   if (ssl != NULL) {
     for (;;) {
       ERR_clear_error();
-      int r = SSL_read(ssl, buf, (int)n);
+      int r = emo_tls_read(ssl, buf, (int)n);
       if (r > 0) return r;
       if (r == 0) return 0;
       int err = SSL_get_error(ssl, r);
@@ -5126,7 +5182,7 @@ static int emo_net_write_once(int64_t fd, const void *buf, size_t n,
   if (ssl != NULL) {
     for (;;) {
       ERR_clear_error();
-      int r = SSL_write(ssl, buf, (int)n);
+      int r = emo_tls_write(ssl, buf, (int)n);
       if (r > 0) return r;
       int err = SSL_get_error(ssl, r);
       if (err == SSL_ERROR_WANT_READ) {
@@ -5145,7 +5201,10 @@ static int emo_net_write_once(int64_t fd, const void *buf, size_t n,
   }
 #endif
   for (;;) {
+    struct sigaction old;
+    int saved = emo_sigpipe_guard(&old);
     ssize_t sent = send((int)fd, buf, n, 0);
+    emo_sigpipe_restore(&old, saved);
     if (sent >= 0) return (int)sent;
     if (errno == EAGAIN || errno == EWOULDBLOCK) {
       if (deadline_ms > 0 && emo_net_monotonic_ms() >= deadline_ms) return -2;
@@ -5339,7 +5398,7 @@ emo_value emo_net_close(int64_t fd, uintptr_t kind) {
   SSL_CTX *ctx = NULL;
   SSL *ssl = emo_tls_detach(fd, &ctx);
   if (ssl != NULL) {
-    SSL_shutdown(ssl); /* best effort: no parking on the way out */
+    emo_tls_shutdown_best_effort(ssl); /* no parking on the way out */
     SSL_free(ssl);
     SSL_CTX_free(ctx);
   }

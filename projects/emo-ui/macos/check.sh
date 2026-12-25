@@ -136,10 +136,14 @@ mkdir -p "$COUT"
 ( cd "$C" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c -o \
     "$COUT/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
 expect 0 "the corpus builds for c" "$rc"
-
-EMO_GUI_AUTOTEST=1 EMO_GUI_COUNT="$COUT/count.txt" \
-  perl -e 'alarm 30; exec @ARGV' "$COUT/out" >"$COUT/run.txt" 2>&1 \
-  && rc=0 || rc=$?
+: >"$COUT/run.txt"
+if [ "$rc" = 0 ]; then
+  EMO_GUI_AUTOTEST=1 EMO_GUI_COUNT="$COUT/count.txt" \
+    perl -e 'alarm 30; exec @ARGV' "$COUT/out" >"$COUT/run.txt" 2>&1 \
+    && rc=0 || rc=$?
+else
+  rc=99
+fi
 expect 0 "the corpus's window run exits 0" "$rc"
 expect_same_file "$C/expected.txt" "$COUT/run.txt" \
   "and prints the file it is pinned to"
@@ -162,9 +166,13 @@ mkdir -p "$KOUT"
 ( cd "$K" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c -o \
     "$KOUT/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
 expect 0 "the clock golden builds for c" "$rc"
-
-EMO_GUI_AUTOTEST=1 perl -e 'alarm 30; exec @ARGV' "$KOUT/out" \
-  >"$KOUT/run.txt" 2>&1 && rc=0 || rc=$?
+: >"$KOUT/run.txt"
+if [ "$rc" = 0 ]; then
+  EMO_GUI_AUTOTEST=1 perl -e 'alarm 30; exec @ARGV' "$KOUT/out" \
+    >"$KOUT/run.txt" 2>&1 && rc=0 || rc=$?
+else
+  rc=99
+fi
 expect 0 "the clock golden's window run exits 0" "$rc"
 expect_same_file "$K/expected.txt" "$KOUT/run.txt" \
   "and the NSTimer delivers its tag once"
