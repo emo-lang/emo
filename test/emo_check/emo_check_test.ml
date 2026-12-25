@@ -4448,6 +4448,37 @@ println(run([1, 2], g))|}
               true
               (has_code diagnostics code))
           cases);
+    tc "array join types String arrays with a String separator" (fun () ->
+        let diagnostics =
+          check
+            {|const s String = ["a", "b"].join(",")
+const t String = ["a", "b"].join(sep: "|")
+const empty Array[String] = []
+println(empty.join("-"))
+println(["a", "b"].map() -> (s String) { return s }.join(""))|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
+    tc "array join refuses non-String elements, bad separator, and arity"
+      (fun () ->
+        let cases =
+          [
+            ({|println([1, 2].join(","))|}, "E4004");
+            ({|println([].join(","))|}, "E4004");
+            ({|println(["a", "b"].join(1))|}, "E4004");
+            ({|println(["a", "b"].join(other: ","))|}, "E4009");
+            ({|println(["a", "b"].join())|}, "E4009");
+            ({|println(["a", "b"].join(",", "|"))|}, "E4009");
+          ]
+        in
+        List.iter
+          (fun (source, code) ->
+            let diagnostics = check source in
+            Alcotest.(check bool)
+              (source ^ " -> " ^ code)
+              true
+              (has_code diagnostics code))
+          cases);
     tc "an annotation the initializer breaks is the certain error" (fun () ->
         let diagnostics = check {|const n Int64 = "forty-one"|} in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");

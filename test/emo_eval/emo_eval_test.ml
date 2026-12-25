@@ -1851,6 +1851,24 @@ println([1, 2, 3].reduce(0, add))|}));
         Alcotest.(check string)
           "reduce arity" "E3007"
           (code_of (program_err {|println([1, 2].reduce(0))|})));
+    tc "join joins String elements and handles empty and single arrays"
+      (fun () ->
+        Alcotest.(check string)
+          "output" "a, b, c\nabc\nx\n\n\n"
+          (run_program
+             {|println(["a", "b", "c"].join(", "))
+println(["a", "b", "c"].join(""))
+println(["x"].join("-"))
+const empty Array[String] = []
+println(empty.join(","))
+println([""].join("-"))|}));
+    tc "join runtime refusals cover wrong arity and separator" (fun () ->
+        Alcotest.(check string)
+          "join arity" "E3007"
+          (code_of (program_err {|println(["a"].join())|}));
+        Alcotest.(check string)
+          "join separator" "E3007"
+          (code_of (program_err {|println(["a"].join(1))|})));
   ]
 
 let () =

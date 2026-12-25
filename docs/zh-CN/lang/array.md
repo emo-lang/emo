@@ -15,6 +15,7 @@
 | `a.map(f)` | `Array` | 一个**新**数组，装着块返回值；接收者不动 |
 | `a.select(f)` | `Array` | 一个**新**数组，装着 `f` 返回 `true` 的元素；接收者不动 |
 | `a.reduce(initial, f)` | 初始值的类型 | 从 `initial` 起从左到右用 `f(acc, element)` 折叠；空数组返回 `initial` |
+| `a.join(sep)` | `String` | 用 `sep` 连接各元素得到的字符串；仅限 `Array[String]` |
 
 类型写作 `Array[T]`，`T` 是元素类型。`Array` 没有裸拼写：数组永远只装一种已知元素类型的值，所以裸 `Array` 或 `Array[Block]` 在检查时被拒绝。
 
@@ -113,6 +114,27 @@ println(empty.reduce(7, add))
 ```
 
 检查器直接读取回调的参数类型与返回类型：装不下数组元素的参数类型、非 `Bool` 的 `select` 块、不返回值的 `map` 块，或与 `initial` 不一致的 `reduce` 返回类型，都会在检查时拒绝（E4004）；参数个数不对的回调、实参个数不对的方法调用以 E4009 拒绝。
+
+## 连接字符串
+
+`a.join(sep)` 用 `sep` 连接 `Array[String]` 的各元素并返回 `String`：空数组返回 `""`，单元素数组原样返回该元素，空分隔符则把各段直接拼起来。与 `split("")` 不同，`join("")` 合法：
+
+```emo run id=array-join
+println(["pear", "fig", "apple"].join(", "))
+println(["a", "b", "c"].join(""))
+println(["a", "b", "c"].join(sep: " / "))
+const empty Array[String] = []
+println("<" + empty.join(",") + ">")
+```
+
+```output
+pear, fig, apple
+abc
+a / b / c
+<>
+```
+
+连接与 `append`、`sort`、`reduce` 一样做成数组的实例方法：被操作的是数组，分隔符只是参数。Emo 的类型名不是命名空间——`String.join(...)` 在检查时报 `` `String` is not defined ``（E4003）——而 `emo Name { ... }` 声明的是函数组，不会给类型附加方法。只有 `Array[String]` 能 join：其他元素类型、或元素类型尚未钉死的空数组都会在检查时被拒绝（E4004）。
 
 ## 别名共享槽位
 
@@ -228,6 +250,7 @@ false
 | `rows[1][0] = 30` | `` invalid assignment target ``——基座只能是一个名字或字段链（E2015） | 检查时 |
 | `xs.push(2)` | `` NoMethodError: `Array[Int64]` has no method `push` ``（E4001） | 检查时 |
 | `xs.select(-> (n Int64) { return n })` | `` `select` block must return Bool, got Int64 ``（E4004） | 检查时 |
+| `[1, 2].join(",")` | `` `join` expects String elements, got Int64 ``（E4004） | 检查时 |
 
 越界下标在读取与写入时同样是运行时错误。
 

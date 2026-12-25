@@ -3256,6 +3256,26 @@ and call_method_value env span base mname args =
       | _ ->
           error span "E3007"
             (Printf.sprintf "`append` expects 1 argument, got %d" argc))
+  | Array xs, "join" -> (
+      match eval_args () with
+      | [ String sep ] ->
+          String
+            (String.concat sep
+               (Array.to_list
+                  (Array.map
+                     (fun v ->
+                       match v with
+                       | String s -> s
+                       | other ->
+                           error span "E3001"
+                             (Printf.sprintf
+                                "`join` expects String elements, got %s"
+                                (type_name other)))
+                     xs)))
+      | [ _ ] -> error span "E3007" "`join` expects a String separator"
+      | _ ->
+          error span "E3007"
+            (Printf.sprintf "`join` expects 1 argument, got %d" argc))
   | Array xs, "sort" ->
       none_expected "sort";
       Array (emo_array_sort xs)

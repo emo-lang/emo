@@ -276,6 +276,7 @@ let builtin_type_members : (string * (string * string) list) list =
         m "map" "def map(f Block) Array[U]";
         m "select" "def select(f Block) Array[T]";
         m "reduce" "def reduce(initial U, f Block) U";
+        m "join" "def join(sep String) String";
         m "length" "def length() Int64";
       ] );
     ( "List",

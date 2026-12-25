@@ -964,7 +964,8 @@ and lower_dispatch env span callee args =
                     | _ -> lowered_args
                   in
                   if
-                    (name = "map" || name = "select" || name = "reduce")
+                    (name = "map" || name = "select" || name = "reduce"
+                   || name = "join")
                     && (match self_.ety with
                       | Emo_check.ArrayType _ -> true
                       | _ -> false)
@@ -1082,7 +1083,7 @@ and lift_method_spawn env (spawn : Ast.expr) (operand : Ast.expr)
   let arg_irs = List.map2 (fun p v -> var v.Ast.span p) arg_params arg_values in
   let body_expr =
     if
-      (name = "map" || name = "select" || name = "reduce")
+      (name = "map" || name = "select" || name = "reduce" || name = "join")
       && (match self_ir.ety with Emo_check.ArrayType _ -> true | _ -> false)
       && List.length arg_irs = if name = "reduce" then 2 else 1
     then lift_array_method env site name self_ir arg_irs
@@ -1118,10 +1119,11 @@ and lift_method_spawn env (spawn : Ast.expr) (operand : Ast.expr)
         };
   }
 
-(* Array.map / select / reduce lower to an ordinary loop over a lifted def
-   (an ArrayBuilder and closure calls for map/select, an accumulator local
-   for reduce) rather than per-backend intrinsics, so every target runs the
-   one loop shape with its existing closure and reclamation rules. *)
+(* Array.map / select / reduce / join lower to an ordinary loop over a
+   lifted def (an ArrayBuilder and closure calls for map/select, an
+   accumulator local for reduce and join) rather than per-backend
+   intrinsics, so every target runs the one loop shape with its existing
+   closure and reclamation rules. *)
 and lift_array_method env (span : Emo_support.Span.t) (name : string)
     (self_ : expr) (args : expr list) : expr =
   let open Emo_check in
@@ -1200,6 +1202,51 @@ and lift_array_method env (span : Emo_support.Span.t) (name : string)
           ],
           acc_ty,
           [ self_; init_arg; f_arg ] )
+    | "join", [ sep_arg ] ->
+        let idx =
+          node elem (Index (var "__arr_recv" self_.ety, var "__arr_i" Int64))
+        in
+        let append value =
+          Assign_var
+            {
+              name = "__arr_acc";
+              value =
+                node String (Binary (Ast.Add, var "__arr_acc" String, value));
+            }
+        in
+        ( [
+            i_let;
+            Let
+              {
+                mutable_ = true;
+                name = "__arr_acc";
+                init = node String (Const (L_string ""));
+              };
+            While
+              {
+                cond;
+                body =
+                  [
+                    If
+                      {
+                        cond =
+                          node Bool
+                            (Binary
+                               ( Ast.Gt,
+                                 var "__arr_i" Int64,
+                                 node Int64 (Const (L_int 0L)) ));
+                        then_ = [ append (var "__arr_sep" String) ];
+                        else_ = [];
+                      };
+                    append idx;
+                    incr;
+                  ];
+              };
+            Return_stmt (var "__arr_acc" String);
+          ],
+          [ ("__arr_recv", self_.ety); ("__arr_sep", String) ],
+          String,
+          [ self_; sep_arg ] )
     | _ ->
         let f_arg = List.hd args in
         let out_elem =

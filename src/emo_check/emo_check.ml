@@ -5059,6 +5059,37 @@ and check_method_call ctx env span recv mname args : t =
           builtin0
             (ignore elem;
              Int64)
+      | ArrayType elem, "join" -> (
+          let check_elements () =
+            match elem with
+            | String -> ()
+            | Unknown ->
+                report ctx span "E4004"
+                  "`join` needs String elements; annotate the binding, e.g. \
+                   `const a Array[String] = []`"
+            | other ->
+                report ctx span "E4004"
+                  (Printf.sprintf "`join` expects String elements, got %s"
+                     (type_text ctx.current other))
+          in
+          match arg_values with
+          | [ ((None | Some "sep"), String) ] ->
+              check_elements ();
+              String
+          | [ (Some label, String) ] ->
+              check_elements ();
+              report ctx span "E4009"
+                (Printf.sprintf "`join` has no parameter named `%s`" label);
+              String
+          | [ _ ] ->
+              check_elements ();
+              report ctx span "E4004" "`join` expects a String separator";
+              String
+          | _ ->
+              report ctx span "E4009"
+                (Printf.sprintf "`join` expects 1 argument, got %d"
+                   (List.length arg_values));
+              String)
       | ArrayType elem, "sort" -> (
           (* the six comparable scalars are the map-key set: the element
            type must pin one, and an unpinned element type cannot sort

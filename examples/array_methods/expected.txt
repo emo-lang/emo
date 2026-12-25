@@ -31,3 +31,9 @@ abc
 []
 []
 42
+pear, fig, apple
+abc
+single
+
+a|b|c
+a+b+c

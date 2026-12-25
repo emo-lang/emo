@@ -15,6 +15,7 @@ An `Array` is a fixed-length sequence whose element slots mutate in place. Its l
 | `a.map(f)` | `Array` | a **new** array of the block's return values; the receiver is untouched |
 | `a.select(f)` | `Array` | a **new** array of the elements where `f` answers `true`; the receiver is untouched |
 | `a.reduce(initial, f)` | the initial value's type | folds left to right from `initial` with `f(acc, element)`; an empty array answers `initial` |
+| `a.join(sep)` | `String` | the elements joined with `sep` between them; `Array[String]` only |
 
 The type is spelled `Array[T]`, where `T` is the element type. `Array` has no bare spelling: an array always holds values of one known element type, so a bare `Array` or `Array[Block]` is refused at the check.
 
@@ -113,6 +114,27 @@ println(empty.reduce(7, add))
 ```
 
 The checker reads the callback's parameter and return types directly: a parameter type that cannot take the array's elements, a non-`Bool` `select` block, a valueless `map` block, or a `reduce` return type that disagrees with `initial` are refused at the check (E4004), and a callback with the wrong parameter count or a method given the wrong argument count is refused with E4009.
+
+## Joining strings
+
+`a.join(sep)` joins an `Array[String]` with `sep` between elements and answers a `String`: an empty array answers `""`, a one-element array answers that element unchanged, and an empty separator concatenates the elements directly. Unlike `split("")`, `join("")` is legal:
+
+```emo run id=array-join
+println(["pear", "fig", "apple"].join(", "))
+println(["a", "b", "c"].join(""))
+println(["a", "b", "c"].join(sep: " / "))
+const empty Array[String] = []
+println("<" + empty.join(",") + ">")
+```
+
+```output
+pear, fig, apple
+abc
+a / b / c
+<>
+```
+
+Joining is an instance method on the array for the same reason `append`, `sort`, and `reduce` are: the array is what is being operated on, and the separator is an argument. Type names are not namespaces in Emo — `String.join(...)` is refused at the check with `` `String` is not defined `` (E4003) — and `emo Name { ... }` declares a function group rather than attaching methods to a type. Only `Array[String]` joins: another element type, or an unpinned empty array, is refused at the check (E4004).
 
 ## Aliases share the slots
 
@@ -228,6 +250,7 @@ false
 | `rows[1][0] = 30` | `` invalid assignment target `` — the base is a name or a field chain (E2015) | at the check |
 | `xs.push(2)` | `` NoMethodError: `Array[Int64]` has no method `push` `` (E4001) | at the check |
 | `xs.select(-> (n Int64) { return n })` | `` `select` block must return Bool, got Int64 `` (E4004) | at the check |
+| `[1, 2].join(",")` | `` `join` expects String elements, got Int64 `` (E4004) | at the check |
 
 An out-of-bounds index is a runtime error on a read and a write alike.
 

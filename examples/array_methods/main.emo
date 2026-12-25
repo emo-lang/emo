@@ -76,3 +76,11 @@ const empty Array[Int64] = []
 println(empty.map() -> (n Int64) { return n + 1 })
 println(empty.select() -> (n Int64) { return n > 0 })
 println(empty.reduce(42) -> (acc Int64, n Int64) { return acc + n })
+
+println(["pear", "fig", "apple"].join(", "))
+println(["a", "b", "c"].join(""))
+println(["single"].join("-"))
+const no_words Array[String] = []
+println(no_words.join(","))
+println(["a", "b", "c"].join(sep: "|"))
+println(["a", "b"].append("c").join("+"))
