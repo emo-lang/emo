@@ -405,7 +405,8 @@ def unmounted_pointer() ui.Pointer {
 // the only way to step one event at a time from outside.
 class Debug {
   def init() {
-    self.trees = Box.new([])
+    const trees Array[String] = []
+    self.trees = Box.new(trees)
     self.sink = Box.new(unmounted())
     self.pointer = Box.new(unmounted_pointer())
     // The headless window (step 104): a fixed frame a caller sets by

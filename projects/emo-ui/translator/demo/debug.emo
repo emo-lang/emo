@@ -132,7 +132,8 @@ def unmounted() ui.Events {
 // time from outside.
 class Debug {
   def init() {
-    self.trees = Box.new([])
+    const trees Array[String] = []
+    self.trees = Box.new(trees)
     self.sink = Box.new(unmounted())
   }
 

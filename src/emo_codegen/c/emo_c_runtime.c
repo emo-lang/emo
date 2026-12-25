@@ -1963,8 +1963,8 @@ static int64_t emo_printf_pull_i64(emo_value args, int64_t *next,
 }
 
 void emo_printf(emo_str fmt, emo_value args) {
-  if (emo_cell_kind(args) != EMO_ARRAY)
-    emo_fatal("printf: data must be an Array");
+  if (emo_cell_kind(args) != EMO_TUPLE)
+    emo_fatal("printf: data must be a Tuple");
   int64_t nargs = emo_length(args);
   /* Count the consumed slots before rendering anything: the
      interpreter fails upfront, so a mismatched format never emits a
@@ -2003,7 +2003,7 @@ void emo_printf(emo_str fmt, emo_value args) {
   if (slots != nargs) {
     char message[128];
     snprintf(message, sizeof message,
-             "printf: the format consumes %lld argument(s), the array has %lld "
+             "printf: the format consumes %lld argument(s), the tuple has %lld "
              "element(s)",
              (long long)slots, (long long)nargs);
     emo_fatal(message);
@@ -2182,7 +2182,7 @@ void emo_printf(emo_str fmt, emo_value args) {
   }
   if (next != nargs) {
     snprintf(message, sizeof message,
-             "printf: the format consumes %lld argument(s), the array has %lld "
+             "printf: the format consumes %lld argument(s), the tuple has %lld "
              "element(s)",
              (long long)next, (long long)nargs);
     emo_fatal(message);

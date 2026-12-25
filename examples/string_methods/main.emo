@@ -81,7 +81,7 @@ println("-9223372036854775808".to_int64())
 println("9223372036854775807".to_int64())
 
 // The same methods on values whose static type is not settled.
-var dyn = []
+var dyn Array[String] = []
 dyn = dyn.append("  -15 ")
 dyn = dyn.append("ÀBC d")
 println(dyn[0].trim().to_int64())

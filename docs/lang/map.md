@@ -13,7 +13,7 @@
 | `m.has(k)` | `Bool` | whether the key is present |
 | `m.remove(k)` | `Map` | removes the key and answers the map; a key that is absent changes nothing |
 | `m.length()` | `Int64` | the number of entries |
-| `m.keys()`, `m.values()` | `Array` | in insertion order |
+| `m.keys()`, `m.values()` | `Array[K]`, `Array[V]` | in insertion order |
 
 The type is spelled `Map[K, V]`. A key is one of the six scalars — `String`, `Int64`, `Byte`, `Bool`, `Char`, `Float64`; anything else is an error. Indexing is refused — `m["k"]` does not compile — because `get` is the door that says what a missing key does.
 
@@ -149,6 +149,13 @@ println(entry.get("age") + 1)
 ```output
 alice
 31
+```
+
+A heterogeneous Map has no key or value element type, so `keys()` and `values()` refuse it — an array always holds one known element type. Declare the Map's types (`Map[String, Int64]`) to enumerate it, or read entries with `get`:
+
+```emo no-run id=map-values-refuses
+const entry = { "name": "alice", "age": 30 }
+const vs = entry.values()    // error[E4004]: `values` needs a Map whose value type is known; declare it, e.g. `Map[String, Int64]` — a heterogeneous Map has no value element type
 ```
 
 A map built empty takes its types from a declaration — the binding's, `const ages Map[String, Int64] = Map.new()`, or a parameter's:

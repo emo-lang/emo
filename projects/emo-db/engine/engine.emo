@@ -1969,9 +1969,9 @@ class Engine {
     case self.column_where(table, alias, stmt.where_e) {
       (R.error, why) then { return (R.error, why) }
       (R.ok, wr) then {
-        var aggs = []
-        var names = []
-        var types = []
+        var aggs Array[Aggregate] = []
+        var names Array[String] = []
+        var types Array[ValType] = []
         var i = 0
         while i < stmt.columns.length() {
           case resolve_aggregate(stmt.columns[i], table, alias) {
@@ -1984,7 +1984,7 @@ class Engine {
           }
           i = i + 1
         }
-        var calls = []
+        var calls Array[String] = []
         i = 0
         while i < aggs.length() {
           calls = calls.append(aggs[i].call_text)

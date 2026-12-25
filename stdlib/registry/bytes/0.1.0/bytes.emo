@@ -36,7 +36,8 @@ class Reader {
 // draining.
 class Sink {
   def init() {
-    self.chunks = List.new([])
+    const chunks List[String] = List.new([])
+    self.chunks = chunks
     self.size = Box.new(0)
   }
 
@@ -65,13 +66,8 @@ class Sink {
   }
 }
 
-// A chunk's bytes through a typed signature: the deque's element type
-// stays gradual (an empty seed pins nothing), so the chunk crosses as
-// Unknown and the checker cannot hold the flow's types itself — this
-// def's Bytes result is the contract instead. (T8.24's Bytes.new
-// typing surfaced the gap: the receiver once Unknown left `out.set`
-// unchecked; typed, its Int64 argument check lit up and the gradual
-// flow refused.)
+// A chunk's bytes through a typed signature: the deque's element type is
+// String, and the encoded bytes answer from this def's Bytes result.
 def chunk_bytes(chunk String) Bytes {
   return chunk.to_bytes()
 }

@@ -127,7 +127,7 @@ Templ 保住的东西比看上去窄。它检查你嵌进去的 Go 表达式，�
 
   ```emo
   def view(users Array[User]) Node {
-    const kids = List.new([])
+    const kids List[Node] = List.new([])
     kids.push_back(navbar(children: [logo(), menu(routes)]))
     for var i = 0; i < users.length(); i = i + 1 {
       kids.push_back(card(

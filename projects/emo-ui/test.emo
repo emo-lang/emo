@@ -143,7 +143,8 @@ def click_all(e ui.Events, tree Box, labels Array[String], i Int64) {
 class Recorder {
   def init() {
     self.mounts = Box.new(0)
-    self.patches = Box.new([])
+    const patches Array[(ui.Node, ui.Node)] = []
+    self.patches = Box.new(patches)
     self.events = Box.new(debug.unmounted())
     self.tree = Box.new(ui.text("", ui.style()))
   }
@@ -167,7 +168,8 @@ class Recorder {
 class Rebuild {
   def init() {
     self.mounts = Box.new(0)
-    self.painted = Box.new([])
+    const painted Array[String] = []
+    self.painted = Box.new(painted)
     self.events = Box.new(debug.unmounted())
     self.tree = Box.new(ui.text("", ui.style()))
   }
@@ -521,7 +523,8 @@ def payload_checks() {
 
 class DrawLog {
   def init() {
-    self.calls = Box.new([])
+    const calls Array[String] = []
+    self.calls = Box.new(calls)
   }
 
   def rect(x Float64, y Float64, w Float64, h Float64,
@@ -646,7 +649,8 @@ def key_checks() {
 
 class EventLog {
   def init() {
-    self.got = Box.new([])
+    const got Array[Int64] = []
+    self.got = Box.new(got)
   }
 
   def deliver(tag Int64, text String, key Int64) Void {

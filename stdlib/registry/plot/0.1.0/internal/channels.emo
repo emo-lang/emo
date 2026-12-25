@@ -53,14 +53,14 @@ def less(a String, b String) Bool {
 // sorted position is what a categorical color reads the palette
 // through, so the same column resolves to the same colors everywhere.
 def sorted_levels(col Array[String]) Array[String] {
-  var seen = []
+  var seen Array[String] = []
   for var i = 0; i < col.length(); i = i + 1 {
     const s = col[i]
     if !member(seen, s) {
       seen = seen.append(s)
     }
   }
-  var out = []
+  var out Array[String] = []
   while seen.length() > 0 {
     var lo = 0
     for var k = 1; k < seen.length(); k = k + 1 {
@@ -69,7 +69,7 @@ def sorted_levels(col Array[String]) Array[String] {
       }
     }
     out = out.append(seen[lo])
-    var rest = []
+    var rest Array[String] = []
     for var k = 0; k < seen.length(); k = k + 1 {
       if k != lo {
         rest = rest.append(seen[k])

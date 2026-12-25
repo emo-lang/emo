@@ -1278,10 +1278,10 @@ function pfFloat(
 
 function printf(fmt: any, data: any): void {
   if (typeof fmt !== "string")
-    throw new Error("`printf` expects (format String, data Array)");
-  if (!(data instanceof EArray))
+    throw new Error("`printf` expects (format String, data Tuple)");
+  if (!(data instanceof ETuple))
     throw new Error(
-      "`printf` expects (format String, data Array), got " + tag(data) + " as data"
+      "`printf` expects (format String, data Tuple), got " + tag(data) + " as data"
     );
   const parts = pfParse(fmt);
   const items = data.items;
@@ -1289,7 +1289,7 @@ function printf(fmt: any, data: any): void {
     throw new Error(
       "printf: the format consumes " +
         pfSlots(parts) +
-        " argument(s), the array has " +
+        " argument(s), the tuple has " +
         items.length +
         " element(s)"
     );

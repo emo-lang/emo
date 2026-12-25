@@ -13,7 +13,7 @@ An `Array` is a fixed-length sequence whose element slots mutate in place. Its l
 | `a.append(v)` | `Array` | a **new** array with `v` at the end; the receiver is untouched |
 | `a.sort()` | `Array` | a **new** array in ascending order; the receiver is untouched |
 
-The type is spelled `Array[T]`, where `T` is the element type; a bare `Array` means any elements.
+The type is spelled `Array[T]`, where `T` is the element type. `Array` has no bare spelling: an array always holds values of one known element type, so a bare `Array` or `Array[Block]` is refused at the check.
 
 ## Reading and writing slots
 
@@ -129,15 +129,28 @@ const xs = [1, 2]
 xs[0] = "one"    // error[E4004]: cannot assign String into an Int64 element
 ```
 
-A literal's elements share one type: the first of their types that every element conforms to, so `[3, 1, 4]` is an `Array[Int64]`, and an interface-typed element settles a literal of its instances whichever place it takes. Elements that can share no type are refused at the check — two scalars of different types, a scalar beside an instance, two classes with no interface in common:
+An array holds values of exactly one element type, and that type is statically known. A literal's elements must share one: the element type is the first of their types that every element conforms to, so `[3, 1, 4]` is an `Array[Int64]`. Two scalars of different types, a scalar beside an instance, two classes with no interface in common, and two containers whose element types disagree are refused at the check:
 
 ```emo no-run id=array-mixed
 const mixed = [1, "two"]    // error[E4004]: an array's elements must share one type: the 2nd is String, the 1st is Int64
+const nested = [[1, 2], ["a"]]    // error[E4004]: an array's elements must share one type: the 2nd is Array[String], the 1st is Array[Int64]
 ```
 
-A value whose type the checker does not know shares a type with anything, and so do two instances whose classes conform to one interface. `printf`'s data array is the one array whose elements may differ: the format string types its slots. A fixed group of values of different kinds is a tuple.
+Classes that conform to one interface share that interface type — `[Circle.new(), Square.new()]` is an `Array[Shape]` when every element conforms to `Shape`; where the elements share more than one interface, declare the element type. A value the checker cannot type is refused as an element too — narrow it with `is` before it joins an array. A fixed group of values of different kinds is a tuple.
 
-A literal whose element type stays open — `[]`, or one holding values the checker cannot type — leaves its slots unchecked, and where a type is declared for it, every element is read against the declared element type as well. The type may be declared on the binding — `const xs Array[Int64] = []` — on a parameter, `def total(xs Array[Int64]) Int64`, or on a return type.
+An empty literal `[]` has no elements to type it from: a declared type settles it — on the binding (`const xs Array[Int64] = []`), on a parameter (`def total(xs Array[Int64]) Int64`), or on a return type — and a `const` binding born empty is pinned by its first `append`:
+
+```emo run id=array-empty-pin
+const xs = []
+const ys = xs.append(1)
+println(ys)
+```
+
+```output
+[1]
+```
+
+Until a type is declared, the slots of an open array cannot be written and `sort` refuses it. Where a type is declared for a literal, every element is read against the declared element type as well.
 
 ## Equality
 
@@ -162,6 +175,7 @@ false
 | `xs[2]` on two slots | `` index 2 is out of bounds for a length-2 Array `` (E3004) | at the run |
 | `xs[2] = 3` on two slots | the same sentence (E3004) | at the run |
 | `pair[0] = 9` on a tuple | `` `a[i] = v` assigns into an Array, got (Int64, Int64) `` (E4004) | at the check |
+| `const xs Array = []` | `` `Array` takes one type argument: Array[T] `` (E4005) | at the check |
 | `rows[1][0] = 30` | `` invalid assignment target `` — the base is a name or a field chain (E2015) | at the check |
 | `xs.push(2)` | `` NoMethodError: `Array[Int64]` has no method `push` `` (E4001) | at the check |
 
@@ -172,7 +186,7 @@ An out-of-bounds index is a runtime error on a read and a write alike.
 Sending an array to another process delivers a snapshot copy; the sender's later writes stay its own.
 
 ```emo run id=array-send
-def sender(boss Pid, xs Array) {
+def sender(boss Pid, xs Array[Int64]) {
   xs[0] = 9
   boss <- xs
   xs[1] = 8

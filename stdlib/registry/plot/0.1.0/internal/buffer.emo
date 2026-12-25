@@ -14,15 +14,15 @@ def chunk_bytes(chunk String) Bytes {
 }
 
 // The deque's second pass crosses values already encoded: the typed
-// identity that carries them back over the gradual element type, the
-// same contract the first pass's encoding def holds.
+// identity keeps the Bytes element type through the pop.
 def as_bytes(b Bytes) Bytes {
   return b
 }
 
 class Buffer {
   def init() {
-    self.chunks = List.new([])
+    const chunks List[String] = List.new([])
+    self.chunks = chunks
   }
 
   def write(s String) Buffer {
@@ -52,7 +52,7 @@ class Buffer {
   // byte count is the encoding's, not the chunk's character count.
   def to_string() String {
     const n = self.chunks.length()
-    const parts = List.new([])
+    const parts List[Bytes] = List.new([])
     var total = 0
     for var i = 0; i < n; i = i + 1 {
       const chunk = self.chunks.pop_front()
@@ -78,7 +78,7 @@ class Buffer {
   // same hand: a class method's result must not be chained on.
   def join() Bytes {
     const n = self.chunks.length()
-    const parts = List.new([])
+    const parts List[Bytes] = List.new([])
     var total = 0
     for var i = 0; i < n; i = i + 1 {
       const chunk = self.chunks.pop_front()

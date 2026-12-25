@@ -1763,14 +1763,14 @@ def ctx_json(m Map) (R, json.Json) {
   return ctx_entries(m, "", 1)
 }
 
-def ctx_entries(m Map, base String, depth Int64) (R, json.Json) {
+def ctx_entries(m Map[String, Block], base String, depth Int64) (R, json.Json) {
   if depth > ctx_depth_cap {
     return (R.error, "template: the context nests past " + ctx_depth_cap.to_string() + " levels")
   }
   return ctx_walk(m, base, depth, m.keys(), 0, [])
 }
 
-def ctx_walk(m Map, base String, depth Int64, ks Array, i Int64, acc Array) (R, json.Json) {
+def ctx_walk(m Map[String, Block], base String, depth Int64, ks Block, i Int64, acc Array[(String, json.Json)]) (R, json.Json) {
   if i >= ks.length() {
     return (R.ok, json.object(entries: acc))
   }
@@ -1781,33 +1781,32 @@ def ctx_walk(m Map, base String, depth Int64, ks Array, i Int64, acc Array) (R, 
     }
     return (R.error, "template: the context key `" + k.to_string() + "` under `" + base + "` is not a String")
   }
-  case any_json([m.get(k)], join_path(base, k), depth) {
+  case any_json(m.get(k), join_path(base, k), depth) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, v)     then { return ctx_walk(m, base, depth, ks, i + 1, acc.append((k, v))) }
   }
 }
 
-def array_json(items Array, base String, depth Int64) (R, json.Json) {
+def array_json(items Block, base String, depth Int64) (R, json.Json) {
   if depth > ctx_depth_cap {
     return (R.error, "template: the context nests past " + ctx_depth_cap.to_string() + " levels")
   }
   return array_walk(items, base, depth, 0, [])
 }
 
-def array_walk(items Array, base String, depth Int64, i Int64, acc Array) (R, json.Json) {
+def array_walk(items Block, base String, depth Int64, i Int64, acc Array[json.Json]) (R, json.Json) {
   if i >= items.length() {
     return (R.ok, json.array(items: acc))
   }
-  case any_json([items[i]], base + "[" + i.to_string() + "]", depth) {
+  case any_json(items[i], base + "[" + i.to_string() + "]", depth) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, v)     then { return array_walk(items, base, depth, i + 1, acc.append(v)) }
   }
 }
 
-// One value, handed over through a one-element array — the door a bare
-// value rides through a typed signature — and classified by kind.
-def any_json(box Array, path String, depth Int64) (R, json.Json) {
-  const v = box[0]
+// One value classified by kind — the context's dynamic values arrive as
+// Block, and each `is` test narrows before the typed conversion reads it.
+def any_json(v Block, path String, depth Int64) (R, json.Json) {
   if v.is(String) {
     return (R.ok, json.string(v))
   }

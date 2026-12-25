@@ -32,12 +32,11 @@ println(alias.length() == list.length())
 println(list == twin)
 println(list != twin)
 
-// Heterogeneous and nested content renders recursively.
-const mixed = List.new([])
-mixed.push_front(List.new([9, 8]))
-mixed.push_front("seven")
-println(mixed)
-println(mixed.to_string())
+// Nested content renders recursively.
+const inner = List.new([9, 8])
+const nested = List.new([inner])
+println(nested)
+println(nested.to_string())
 
 // Empty at both ends after draining.
 const drained = List.new([1])

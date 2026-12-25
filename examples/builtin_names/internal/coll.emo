@@ -36,8 +36,8 @@ def make(n Int64) Chain {
   return Chain.new(n)
 }
 
-// A chunk crosses the gradual List element type through a typed
-// signature: the encoding def is the contract the checker holds.
+// A chunk crosses through a typed signature: the element type is String,
+// and the encoded bytes answer from the helper's Bytes result.
 def chunk_bytes(chunk String) Bytes {
   return chunk.to_bytes()
 }
@@ -52,7 +52,8 @@ def as_bytes(b Bytes) Bytes {
 // a second evaluation of the sender would answer the empty buffer.
 class Buffer {
   def init() {
-    self.chunks = List.new([])
+    const chunks List[String] = List.new([])
+    self.chunks = chunks
   }
 
   def put(s String) Buffer {
@@ -63,7 +64,7 @@ class Buffer {
   def to_bytes() Bytes {
     const n = self.chunks.length()
     var total = 0
-    var parts = List.new([])
+    var parts List[Bytes] = List.new([])
     for var i = 0; i < n; i = i + 1 {
       const chunk = self.chunks.pop_front()
       total = total + chunk.length()

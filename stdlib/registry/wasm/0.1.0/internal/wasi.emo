@@ -81,7 +81,7 @@ var preopens = []
 // mapping; host and root are the same path), kind 2 an opened file,
 // kind 3 an opened directory (host its path, root the grant it came
 // from); kind -1 the hole a close left.
-var fds = []
+var fds Array[(Int64, Int64, String, String, String, Int64)] = []
 
 // The grants as they were given — the host strings the operator
 // spelled, the note the refusals show.
@@ -759,7 +759,7 @@ def fd_write_tty(mem (Box[Bytes], Int64, Bool), args Array[(Int64, Int64)]) Int6
     return e_inval
   }
   if total > 0 {
-    printf("%s", [out])
+    printf("%s", (out))
   }
   return e_success
 }

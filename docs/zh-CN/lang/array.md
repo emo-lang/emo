@@ -13,7 +13,7 @@
 | `a.append(v)` | `Array` | 一个**新**数组，`v` 在末尾；接收者不动 |
 | `a.sort()` | `Array` | 一个**新**的升序数组；接收者不动 |
 
-类型写作 `Array[T]`，`T` 是元素类型；裸 `Array` 表示任意元素。
+类型写作 `Array[T]`，`T` 是元素类型。`Array` 没有裸拼写：数组永远只装一种已知元素类型的值，所以裸 `Array` 或 `Array[Block]` 在检查时被拒绝。
 
 ## 读写槽位
 
@@ -129,15 +129,28 @@ const xs = [1, 2]
 xs[0] = "one"    // error[E4004]: cannot assign String into an Int64 element
 ```
 
-字面量的元素共享一个类型：取元素类型中第一个所有元素都 conform 的那个，所以 `[3, 1, 4]` 是 `Array[Int64]`；接口类型的元素无论写在哪个位置，都能定下它那些实例的字面量。没有共同类型的元素在检查时被拒绝——两个类型不同的标量、标量与实例并列、没有共同接口的两个类：
+数组只装一种元素类型的值，而且这个类型在静态上已知。字面量的元素必须共享一个类型：取元素类型中第一个所有元素都 conform 的那个，所以 `[3, 1, 4]` 是 `Array[Int64]`。两个类型不同的标量、标量与实例并列、没有共同接口的两个类，以及元素类型不一致的两个容器，都在检查时被拒绝：
 
 ```emo no-run id=array-mixed
 const mixed = [1, "two"]    // error[E4004]: an array's elements must share one type: the 2nd is String, the 1st is Int64
+const nested = [[1, 2], ["a"]]    // error[E4004]: an array's elements must share one type: the 2nd is Array[String], the 1st is Array[Int64]
 ```
 
-检查器不知道类型的值与任何东西都共享类型，两个类 conform 同一个接口的实例也是。`printf` 的 data 数组是唯一元素可以不同的数组：格式串给它的槽位定型。不同类型的一组固定值是元组。
+conform 同一个接口的类共享那个接口类型——`[Circle.new(), Square.new()]` 的每个元素都 conform `Shape` 时就是 `Array[Shape]`；元素共享不止一个接口时，要声明元素类型。检查器无法定型的值同样不能作为元素——先用 `is` 窄化再让它进数组。不同类型的一组固定值是元组。
 
-元素类型保持开放的字面量——`[]`，或装着检查器无法定型的值的字面量——其槽位不受检查；凡有为它声明类型的地方，每个元素还会对照声明的元素类型读一遍。类型可以声明在绑定上——`const xs Array[Int64] = []`——参数上，`def total(xs Array[Int64]) Int64`，或返回类型上。
+空字面量 `[]` 没有元素可供定型：声明类型来定——绑定上（`const xs Array[Int64] = []`）、参数上（`def total(xs Array[Int64]) Int64`），或返回类型上——由空字面量起的 `const` 绑定则由它的第一次 `append` 钉死：
+
+```emo run id=array-empty-pin
+const xs = []
+const ys = xs.append(1)
+println(ys)
+```
+
+```output
+[1]
+```
+
+在声明类型之前，开放数组的槽位不能写入，`sort` 也拒绝它。凡有为字面量声明类型的地方，每个元素还会对照声明的元素类型读一遍。
 
 ## 相等
 
@@ -162,6 +175,7 @@ false
 | 对两个槽位 `xs[2]` | `` index 2 is out of bounds for a length-2 Array ``（E3004） | 运行时 |
 | 对两个槽位 `xs[2] = 3` | 同一句话（E3004） | 运行时 |
 | 对元组 `pair[0] = 9` | `` `a[i] = v` assigns into an Array, got (Int64, Int64) ``（E4004） | 检查时 |
+| `const xs Array = []` | `` `Array` takes one type argument: Array[T] ``（E4005） | 检查时 |
 | `rows[1][0] = 30` | `` invalid assignment target ``——基座只能是一个名字或字段链（E2015） | 检查时 |
 | `xs.push(2)` | `` NoMethodError: `Array[Int64]` has no method `push` ``（E4001） | 检查时 |
 
@@ -172,7 +186,7 @@ false
 把数组发给另一个进程，送达的是快照副本；发送者其后的写入留在它自己手里。
 
 ```emo run id=array-send
-def sender(boss Pid, xs Array) {
+def sender(boss Pid, xs Array[Int64]) {
   xs[0] = 9
   boss <- xs
   xs[1] = 8

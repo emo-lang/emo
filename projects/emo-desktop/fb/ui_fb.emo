@@ -86,9 +86,12 @@ class Rect {
 // metal's eight-argument call limit in the way.
 class Rects {
   def init() {
-    self.table = Box.new([])
-    self.canvases = Box.new([])
-    self.viewports = Box.new([])
+    const table Array[(Int64, Int64, Int64, Int64, Int64)] = []
+    self.table = Box.new(table)
+    const canvases Array[(Int64, Int64, Int64, Int64, Int64)] = []
+    self.canvases = Box.new(canvases)
+    const viewports Array[(Int64, Int64, Int64, Int64, Int64)] = []
+    self.viewports = Box.new(viewports)
   }
 
   def add_viewport(x Int64, y Int64, w Int64, h Int64, tag Int64) {

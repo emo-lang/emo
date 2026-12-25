@@ -414,7 +414,7 @@ class Db {
   // The KEYS answer for a trailing-* pattern: every key space's keys
   // with the prefix, in the spaces' order, insertion order inside each.
   def keys_like(prefix String) Array[String] {
-    var out = []
+    var out Array[String] = []
     out = collect_names(self.strings.keys(), prefix, 0, out)
     out = collect_names(self.lists.keys(), prefix, 0, out)
     out = collect_names(self.sets.keys(), prefix, 0, out)
@@ -737,7 +737,7 @@ def dispatch(args Array[String], conn TcpConn, db Db) Int64 {
     "SADD" then {
       const t = db.type_of(args[1])
       if t == "set" || t == "none" {
-        var members = []
+        var members Array[String] = []
         if t == "set" {
           members = db.sets.get(args[1])
         }
@@ -1133,7 +1133,7 @@ def digits_from(data Bytes, i Int64, stop Int64) Bool {
 def push(conn TcpConn, db Db, key String, args Array[String], side String) Int64 {
   const t = db.type_of(key)
   if t == "list" || t == "none" {
-    var list = []
+    var list Array[String] = []
     if t == "list" {
       list = db.lists.get(key)
     }
@@ -1172,7 +1172,7 @@ def pop(conn TcpConn, db Db, key String, side String) Int64 {
     const list = db.lists.get(key)
     const last = list.length() - 1
     var item = list[0]
-    var rest = []
+    var rest Array[String] = []
     if side == "head" {
       item = list[0]
       rest = slice_range(list, 1, last)
@@ -1265,7 +1265,7 @@ def replace_at(items Array[String], idx Int64, value String, i Int64, acc Array[
 
 def hash_values(fields Map[String, String]) Array[String] {
   const ks = fields.keys()
-  var out = []
+  var out Array[String] = []
   var i = 0
   while i < ks.length() {
     out = out.append(fields.get(ks[i]))

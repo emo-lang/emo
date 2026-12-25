@@ -111,11 +111,11 @@ def table_rows(numbers Map[String, Array[Float64]], labels Map[String, Array[Str
 // all-present beside the numbers.
 def table(numbers Map[String, Array[Float64]], labels Map[String, Array[String]]) Table {
   const rows = table_rows(numbers, labels)
-  var presence = {}
+  var presence Map[String, Array[Presence]] = {}
   const num_names = numbers.keys()
   for var k = 0; k < num_names.length(); k = k + 1 {
     const col = numbers.get(num_names[k])
-    var present = []
+    var present Array[Presence] = []
     for var i = 0; i < col.length(); i = i + 1 {
       present = present.append(Presence.present)
     }
@@ -253,15 +253,15 @@ def dash_at(i Int64) mark.Dash {
 // The table's rows at the given positions, in that order: the panel a
 // faceted chart draws is the chart over this sub-table.
 def rows_of(t Table, keep Array[Int64]) Table {
-  var numbers = {}
-  var presence = {}
-  var labels = {}
+  var numbers Map[String, Array[Float64]] = {}
+  var presence Map[String, Array[Presence]] = {}
+  var labels Map[String, Array[String]] = {}
   const num_names = t.numbers.keys()
   for var k = 0; k < num_names.length(); k = k + 1 {
     const col = t.numbers.get(num_names[k])
     const pre = t.presence.get(num_names[k])
-    var vals = []
-    var pres = []
+    var vals Array[Float64] = []
+    var pres Array[Presence] = []
     for var i = 0; i < keep.length(); i = i + 1 {
       vals = vals.append(col[keep[i]])
       pres = pres.append(pre[keep[i]])
@@ -272,7 +272,7 @@ def rows_of(t Table, keep Array[Int64]) Table {
   const label_names = t.labels.keys()
   for var k = 0; k < label_names.length(); k = k + 1 {
     const col = t.labels.get(label_names[k])
-    var vals = []
+    var vals Array[String] = []
     for var i = 0; i < keep.length(); i = i + 1 {
       vals = vals.append(col[keep[i]])
     }
@@ -412,14 +412,14 @@ def label_with(label String, part String) String {
 // The bucket keys ascending: insertion sort — a mapping's group counts
 // are small.
 def sorted_keys(keys Array[Int64]) Array[Int64] {
-  var out = []
+  var out Array[Int64] = []
   for var k = 0; k < keys.length(); k = k + 1 {
     const key = keys[k]
     var pos = 0
     while pos < out.length() && out[pos] < key {
       pos = pos + 1
     }
-    var next = []
+    var next Array[Int64] = []
     for var j = 0; j < pos; j = j + 1 {
       next = next.append(out[j])
     }
@@ -512,7 +512,7 @@ def scatter_axes(t Table, ch Map[String, String]) Axes {
     }
   }
   const g = grouping(t, ch, rows, color_groups)
-  var buckets = {}
+  var buckets Map[Int64, Array[Int64]] = {}
   for var r = 0; r < rows.length(); r = r + 1 {
     const key = group_key(g, r)
     if buckets.has(key) {
@@ -584,7 +584,7 @@ def line_axes(t Table, ch Map[String, String]) Axes {
   const rows = kept_rows(t, x_name, y_name, "line")
   const t0 = theme()
   const g = grouping(t, ch, rows, ch.has("color"))
-  var buckets = {}
+  var buckets Map[Int64, Array[Int64]] = {}
   for var r = 0; r < rows.length(); r = r + 1 {
     const key = group_key(g, r)
     if buckets.has(key) {
@@ -775,7 +775,7 @@ def hist_axes(t Table, ch Map[String, String]) Axes {
     nb = 1
   }
   const span = hi - lo
-  var buckets = {}
+  var buckets Map[Int64, Array[Int64]] = {}
   for var r = 0; r < rows.length(); r = r + 1 {
     const key = group_key(g, r)
     if buckets.has(key) {
@@ -794,7 +794,7 @@ def hist_axes(t Table, ch Map[String, String]) Axes {
       style = style.with_color(t0.palette.color(g.color_idx[at]))
       style = style.with_label(g.colors[g.color_idx[at]])
     }
-    var tally = {}
+    var tally Map[Int64, Float64] = {}
     for var j = 0; j < idxs.length(); j = j + 1 {
       const b = mark.bin_index(xs[rows[idxs[j]]], lo, span, nb)
       if tally.has(b) {
@@ -803,7 +803,7 @@ def hist_axes(t Table, ch Map[String, String]) Axes {
         tally.set(b, 1.0)
       }
     }
-    var counts = []
+    var counts Array[Float64] = []
     for var b = 0; b < nb; b = b + 1 {
       if tally.has(b) {
         counts = counts.append(tally.get(b))
@@ -830,7 +830,7 @@ def kde_axes(t Table, ch Map[String, String]) Axes {
   const rows = kept_rows_x(t, x_col, "kde")
   const t0 = theme()
   const g = grouping(t, ch, rows, ch.has("color"))
-  var buckets = {}
+  var buckets Map[Int64, Array[Int64]] = {}
   for var r = 0; r < rows.length(); r = r + 1 {
     const key = group_key(g, r)
     if buckets.has(key) {
@@ -890,7 +890,7 @@ def ecdf_axes(t Table, ch Map[String, String]) Axes {
   const rows = kept_rows_x(t, x_col, "ecdf")
   const t0 = theme()
   const g = grouping(t, ch, rows, ch.has("color"))
-  var buckets = {}
+  var buckets Map[Int64, Array[Int64]] = {}
   for var r = 0; r < rows.length(); r = r + 1 {
     const key = group_key(g, r)
     if buckets.has(key) {
@@ -1110,7 +1110,7 @@ def count_axes(t Table, ch Map[String, String]) Axes {
     raise Exception.new(message: "plot: the count chart has no rows to draw")
   }
   const levels = internal.channels.sorted_levels(cats)
-  var counts = []
+  var counts Array[Float64] = []
   for var k = 0; k < levels.length(); k = k + 1 {
     var c = 0.0
     for var i = 0; i < cats.length(); i = i + 1 {
@@ -1156,7 +1156,7 @@ def strip_axes(t Table, ch Map[String, String]) Axes {
   const x_levels = internal.channels.sorted_levels(kept_cats)
   const t0 = theme()
   const g = grouping(t, ch, rows, ch.has("color"))
-  var buckets = {}
+  var buckets Map[Int64, Array[Int64]] = {}
   for var r = 0; r < rows.length(); r = r + 1 {
     const key = group_key(g, r)
     if buckets.has(key) {
@@ -1427,7 +1427,7 @@ def faceted(t Table, ch Map[String, String], kind String) Figure {
   if nc < 1 {
     nc = 1
   }
-  var cells = {}
+  var cells Map[Int64, Array[Int64]] = {}
   for var i = 0; i < t.rows; i = i + 1 {
     var ri = 0
     if row_levels.length() > 0 {

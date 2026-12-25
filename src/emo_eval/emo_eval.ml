@@ -3755,7 +3755,7 @@ and printf_render span (fmt : string) (items : value array) : string =
   if slots <> Array.length items then
     error span "E3001"
       (Printf.sprintf
-         "printf: the format consumes %d argument(s), the array has %d \
+         "printf: the format consumes %d argument(s), the tuple has %d \
           element(s)"
          slots (Array.length items));
   let buf = Buffer.create (String.length fmt * 2) in
@@ -4106,11 +4106,11 @@ and apply_builtin span name args =
         error span "E3007"
           (Printf.sprintf "`println` expects 1 argument, got %d"
              (List.length vs))
-    | "printf", [ String fmt; Array items ] ->
-        !output (printf_render span fmt items);
+    | "printf", [ String fmt; Tuple items ] ->
+        !output (printf_render span fmt (Array.of_list items));
         Void
     | "printf", [ _; _ ] ->
-        error span "E3001" "`printf` expects (format String, data Array)"
+        error span "E3001" "`printf` expects (format String, data Tuple)"
     | "printf", vs ->
         error span "E3007"
           (Printf.sprintf "`printf` expects 2 arguments, got %d"

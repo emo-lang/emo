@@ -242,11 +242,14 @@ class Gtk {
     self.script = script
     self.sink = Box.new(unmounted())
     self.pointer_sink = Box.new(unmounted_pointer())
-    self.slots = Box.new([])
-    self.widgets = Box.new([])
+    const slots Array[String] = []
+    self.slots = Box.new(slots)
+    const widgets Array[Int64] = []
+    self.widgets = Box.new(widgets)
     // The viewport regions the last frame laid out: the scroll sink's
     // hit table (step 104).
-    self.regions = Box.new([])
+    const regions Array[box.Draw] = []
+    self.regions = Box.new(regions)
   }
 
   def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {

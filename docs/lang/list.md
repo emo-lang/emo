@@ -101,19 +101,25 @@ const q = List.new([1, 2])
 q.push_back("x")    // error[E4004]: `push_back` expects Int64, got String
 ```
 
-A list born from an empty array has no element type yet, and its pushes go unchecked until one declares it — on the binding, `const q List[Int64] = List.new([])`, or on a parameter, `def drain(q List[Int64])`. A bare `List` parameter takes any element.
+A list holds one element type, like an array. A list born from an empty array has no element type yet: declare it — on the binding, `const q List[Int64] = List.new([])`, or on a parameter, `def drain(q List[Int64])` — or let the first push pin a `const` binding:
 
-A list is not held to one element type: born empty, it takes elements of any kind. The array `List.new` reads is an array literal, which names one element type, so a list of unlike elements starts empty and is pushed into:
-
-```emo run id=list-unlike
+```emo run id=list-empty-pin
 const q = List.new([])
 q.push_back(1)
-q.push_back("two")
+q.push_back(2)
 println(q)
 ```
 
 ```output
-List[1, two]
+List[1, 2]
+```
+
+A `var` born empty, a field, or a value narrowed by `is(List)` has no pinned element type: pushing into one refuses with `` `push_back` needs a known element type `` until a type is declared. A bare `List` parameter is refused; write `List[T]`. Unlike elements are a tuple's job, not a list's:
+
+```emo no-run id=list-unlike
+const q = List.new([])
+q.push_back(1)
+q.push_back("two")    // error[E4004]: `push_back` expects Int64, got String
 ```
 
 ## Equality and aliases

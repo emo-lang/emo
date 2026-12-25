@@ -2318,7 +2318,7 @@ def struct_imm(r Reader, c Ctx) (Reader, Int64, Array[Int64], Int64) {
 // is defaultable, memoized for the validation in progress. The fields
 // answer every struct.new's pops; a rebuild per instruction occurrence
 // churned the heap on every one of a struct-heavy module's bodies.
-var struct_infos = []
+var struct_infos Array[(Int64, Array[Int64], Bool)] = []
 
 def struct_infos_reset() Int64 {
   struct_infos = []

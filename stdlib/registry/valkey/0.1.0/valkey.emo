@@ -557,7 +557,7 @@ def read_array_reply(conn TcpConn, count_text String) (R, Reply) {
   }
   if int_text_ok(count_text) {
     const n = count_text.to_int64()
-    var items = []
+    var items Array[Reply] = []
     var i = 0
     while i < n {
       case read_reply(conn) {

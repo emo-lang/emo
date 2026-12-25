@@ -2415,7 +2415,8 @@ class ManualScreen {
 // backend's effects are the toolkit's own (step 99's backends).
 class ManualEffects {
   def init() {
-    self.subs = Box.new([])
+    const subs Array[Sub] = []
+    self.subs = Box.new(subs)
     self.events = Box.new(null_events())
   }
 
@@ -2483,12 +2484,15 @@ def no_subs(reg Registry, model Block) Array[Sub] {
 // loops in one process keep two tables instead of sharing one.
 class Registry {
   def init() {
-    self.table = Box.new([])
+    const table Array[(Block)] = []
+    self.table = Box.new(table)
     // One mark per tag — 0 a message, 1 a field's factory, 2 a canvas's
     // pointer factory — and the name it dedups on. Three arrays grow in
     // step; the tag indexes all three.
-    self.kinds = Box.new([])
-    self.names = Box.new([])
+    const kinds Array[Int64] = []
+    self.kinds = Box.new(kinds)
+    const names Array[String] = []
+    self.names = Box.new(names)
   }
 
   def index_of(msg Block, i Int64) Int64 {
@@ -2496,7 +2500,7 @@ class Registry {
     if i >= reg.length() {
       return -1
     }
-    if reg[i] == msg {
+    if reg[i][0] == msg {
       return i
     }
     return self.index_of(msg, i + 1)
@@ -2524,7 +2528,7 @@ class Registry {
       return known
     }
     const reg = self.table.read()
-    self.table.replace(reg.append(msg))
+    self.table.replace(reg.append((msg)))
     self.kinds.replace(self.kinds.read().append(0))
     self.names.replace(self.names.read().append(""))
     return reg.length()
@@ -2539,7 +2543,7 @@ class Registry {
       return known
     }
     const reg = self.table.read()
-    self.table.replace(reg.append(make))
+    self.table.replace(reg.append((make)))
     self.kinds.replace(self.kinds.read().append(1))
     self.names.replace(self.names.read().append(name))
     return reg.length()
@@ -2559,7 +2563,7 @@ class Registry {
       return known
     }
     const reg = self.table.read()
-    self.table.replace(reg.append(make))
+    self.table.replace(reg.append((make)))
     self.kinds.replace(self.kinds.read().append(2))
     self.names.replace(self.names.read().append(name))
     return reg.length()
@@ -2585,14 +2589,14 @@ class Registry {
         raise Exception.new(message:
           "ui: the event at tag ${tag} carries nothing")
       }
-      const make = self.table.read()[tag]
+      const make = self.table.read()[tag][0]
       return make(text, key)
     }
     if text != "" || key != 0 {
       raise Exception.new(message:
         "ui: the event at tag ${tag} carries a payload, and no field registered it")
     }
-    return self.table.read()[tag]
+    return self.table.read()[tag][0]
   }
 
   // The message a pointer event becomes: its canvas's factory, called
@@ -2604,7 +2608,7 @@ class Registry {
       raise Exception.new(message:
         "ui: the pointer at tag ${tag} names no canvas")
     }
-    const make = self.table.read()[tag]
+    const make = self.table.read()[tag][0]
     return make(PointerEvent.new(kind: pointer_kind(code), x: x, y: y,
       dx: dx, dy: dy, mods: pointer_mods(code)))
   }
@@ -2612,7 +2616,7 @@ class Registry {
   // An unregistered tag is a backend bug, not data: indexing the table
   // raises, which is the language's answer for a broken contract.
   def dispatch(tag Int64) Block {
-    return self.table.read()[tag]
+    return self.table.read()[tag][0]
   }
 }
 

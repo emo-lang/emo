@@ -206,7 +206,7 @@ error[E4023]: the def name `println` is reserved for the built-in `println` func
 
 内存门的名字同样被保留：raw memory 的每一扇门(`peek64`、`poke8`、`ecall`……见 docs/raw-memory.md)和 GC 堆的每一扇门(`heap_new`、`heap_load`、`block_size`……见 docs/gc-heap.md)。它们只在部分 target 上绑定，但名字在每个 target 上都被保留，无论那里绑不绑定：一个包会声明多个 target，同一个 def 不能在一个 target 上合法、在另一个上被拒。
 
-参数仍然可以取这些名字。它只在自己的作用域内遮蔽内建函数，而且在它后面，`printf` 的 data 数组不再豁免。
+参数仍然可以取这些名字。它只在自己的作用域内遮蔽内建函数；被遮蔽的 `printf` 调用是一次普通的 `Block` 调用，它的 data 参数和其他调用一样是元组。
 
 ## 模式通配符
 
