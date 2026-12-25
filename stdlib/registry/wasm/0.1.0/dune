@@ -127,28 +127,16 @@
   (diff runs.expected.txt runs-smoke.actual)))
 
 (rule
- (target runs_bin)
+ (alias wasm_runs)
  (deps
   (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
-  runs.emo
-  wasm.emo
-  cli.emo
+  (:sharded %{workspace_root}/devtools/wasm-runs-sharded.sh)
   (source_tree .)
-  testdata/runs.all.txt
   package.emo)
- (action
-  (setenv
-   EMO_CACHE_DIR
-   ".emo-deps-cache"
-   (run %{emo} build runs.emo --target ocaml -o %{target}))))
-
-(rule
- (alias wasm_runs)
- (deps runs_bin testdata/runs.all.txt package.emo)
  (action
   (with-stdout-to
    runs.actual
-   (run %{dep:runs_bin}))))
+   (run %{sharded} %{emo} . 8))))
 
 (rule
  (alias wasm_runs)

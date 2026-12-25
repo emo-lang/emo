@@ -290,3 +290,75 @@ let check_build ?(label = "build") ?(expected = 0) (f : unit -> int) : unit =
          --- build stdout ---\n\
          %s"
         label (Printexc.to_string exn) (clip 65536 err) (tail 32768 out)
+
+(* Copies a source tree into a fresh directory, keeping modes and
+   skipping dot entries — the compiler's own .emo-build scratch is local
+   state, never package content. The test shards run concurrently in one
+   sandbox, so a case that builds an example in place gets its own copy
+   instead of racing another shard's .emo-build in the shared tree. *)
+let copy_tree ~(src : string) ~(dst : string) : unit =
+  let copy_file s d =
+    let ic = open_in_bin s in
+    Fun.protect
+      ~finally:(fun () -> close_in_noerr ic)
+      (fun () ->
+        let oc = open_out_bin d in
+        Fun.protect
+          ~finally:(fun () -> close_out_noerr oc)
+          (fun () ->
+            let buf = Bytes.create 65536 in
+            let rec go () =
+              let n = input ic buf 0 (Bytes.length buf) in
+              if n > 0 then begin
+                output oc buf 0 n;
+                go ()
+              end
+            in
+            go ()))
+  in
+  let rec go src dst =
+    let mode = (Unix.stat src).Unix.st_perm in
+    (try Unix.mkdir dst mode with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+    Array.iter
+      (fun entry ->
+        if String.length entry > 0 && entry.[0] <> '.' then
+          let s = Filename.concat src entry in
+          let d = Filename.concat dst entry in
+          match (Unix.stat s).Unix.st_kind with
+          | Unix.S_DIR -> go s d
+          | Unix.S_REG ->
+              copy_file s d;
+              Unix.chmod d (Unix.stat s).Unix.st_perm
+          | _ -> ())
+      (Sys.readdir src)
+  in
+  go src dst
+
+(* Parallel sharding for the Alcotest suites: `EMO_TEST_SHARD=i/n`
+   (1 <= i <= n) keeps the cases whose position in the suite-wide
+   sequence — groups in order, cases in order — is congruent to i - 1
+   mod n. Numbering across groups (rather than inside each) keeps the
+   shards balanced: every case of a small group lands in one shard
+   under per-group modulo, piling the short groups onto the first
+   shards. An unset or malformed value keeps the whole suite. *)
+let sharded (suite : (string * 'a list) list) : (string * 'a list) list =
+  match Sys.getenv_opt "EMO_TEST_SHARD" with
+  | None -> suite
+  | Some spec -> (
+      match String.split_on_char '/' (String.trim spec) with
+      | [ i; n ] -> (
+          match (int_of_string_opt i, int_of_string_opt n) with
+          | Some i, Some n when n > 0 && i >= 1 && i <= n ->
+              let position = ref 0 in
+              List.map
+                (fun (name, cases) ->
+                  ( name,
+                    List.filter
+                      (fun _ ->
+                        let at = !position in
+                        incr position;
+                        at mod n = i - 1)
+                      cases ))
+                suite
+          | _ -> suite)
+      | _ -> suite)

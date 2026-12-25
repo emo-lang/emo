@@ -2,7 +2,7 @@ let tc name f = Alcotest.test_case name `Quick f
 let run_cmd = Emo_test_support.run_cmd
 
 (* erlc is the suite's slowest target, so beam builds are opt-in:
-   EMO_BEAM=1 (dune build @beam, just test-beam, just test-full)
+   EMO_BEAM=1 (dune build @beam, just test-beam, just test-all)
    enables them; a plain `dune test` leaves them out. *)
 let beam_enabled = Sys.getenv_opt "EMO_BEAM" = Some "1"
 let skip_unless_beam () = if not beam_enabled then Alcotest.skip ()
@@ -26,18 +26,23 @@ let scratch =
   let prefix = "emo-cli-test-fixtures-" in
   let tmp = Filename.get_temp_dir_name () in
   let remove_tree path =
+    (* A stale root's removal races every other starting process's own
+       cleanup: a listed entry may disappear between the readdir and the
+       recursive walk, so every step tolerates a vanished path. *)
     let rec go p =
-      match Unix.lstat p with
-      | { Unix.st_kind = Unix.S_DIR; _ } -> (
-          Array.iter (fun n -> go (Filename.concat p n)) (Sys.readdir p);
+      match try Some (Unix.lstat p) with Unix.Unix_error _ -> None with
+      | Some { Unix.st_kind = Unix.S_DIR; _ } -> (
+          (try Array.iter (fun n -> go (Filename.concat p n)) (Sys.readdir p)
+           with Sys_error _ -> ());
           try Unix.rmdir p with Unix.Unix_error _ -> ())
-      | _ -> ( try Sys.remove p with _ -> ())
-      | exception Unix.Unix_error _ -> ()
+      | Some _ -> ( try Sys.remove p with _ -> ())
+      | None -> ()
     in
-    go path
+    try go path with _ -> ()
   in
   let stale_roots =
-    Array.to_list (Sys.readdir tmp) |> List.sort String.compare
+    try Array.to_list (Sys.readdir tmp) |> List.sort String.compare
+    with Sys_error _ -> []
   in
   List.iter
     (fun entry ->
@@ -889,8 +894,21 @@ let beam_ready =
 
 (* An example builds and runs from its own directory: that directory is
    its project root, so the entry is `main.emo` there and the manifest
-   the build reads is the example's own. *)
-let in_example name f = in_dir (Filename.concat examples_dir name) f
+   the build reads is the example's own. Its `.emo-build` is fixed-name
+   local state: the shards share one sandbox tree, so each call gets a
+   private copy under the per-process scratch. The golden and fixtures
+   are still read from the original example directory. *)
+let example_copy_counter = ref 0
+
+let in_example name f =
+  incr example_copy_counter;
+  let src = Filename.concat examples_dir name in
+  let dst =
+    Filename.concat scratch
+      (Printf.sprintf "example-%s-%d" name !example_copy_counter)
+  in
+  Emo_test_support.copy_tree ~src ~dst;
+  in_dir dst f
 
 let beam_examples_tests =
   List.map
@@ -2413,7 +2431,6 @@ let c_scalar_tests =
         let out_bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         let exit_code = build_entry ~target:"c" entry out_bin in
         check_build_result "build exit" 0 exit_code;
-        Unix.putenv "EMO_FFI_PROBE" "hello ffi";
         let out, err, proc_status = run_cmd (Filename.quote out_bin) in
         Alcotest.(check string) "output" expected out;
         match proc_status with
@@ -3404,6 +3421,10 @@ println(triple(14))
 |};
         close_out oc;
         let out_bin = Filename.concat dir "main-c-bin" in
+        (* the fixture reads this at run time; set it here so the case
+           does not depend on an earlier case of the suite having set
+           the process environment (sharded runs) *)
+        Unix.putenv "EMO_FFI_PROBE" "hello ffi";
         let exit_code = build_entry ~target:"c" ~cclibs:[ "m" ] entry out_bin in
         check_build_result "build exit" 0 exit_code;
         (* The defs header declares the program's def and the foreign
@@ -5919,16 +5940,21 @@ let new_tests =
 
 (* ---- emoji: the shared-package lifecycle ---- *)
 
+(* Each case that builds the scaffolded package scaffolds its own copy:
+   the suite runs in parallel shards, so a case cannot lean on an earlier
+   case having created scratch/emojihello. *)
+let scaffold_emojihello () =
+  let dir = Filename.concat scratch "emojihello" in
+  if Sys.file_exists dir then Emo_project.remove_tree dir;
+  Alcotest.(check int)
+    "exit" 0
+    (Emo_cli.scaffold_package ~name:"acme/emojihello" ~path:dir);
+  dir
+
 let emoji_tests =
   [
     tc "emoji new scaffolds a publishable package" (fun () ->
-        let dir = Filename.concat scratch "emojihello" in
-        if Sys.file_exists dir then Emo_project.remove_tree dir
-        else if Sys.file_exists scratch then ()
-        else Unix.mkdir scratch 0o755;
-        Alcotest.(check int)
-          "exit" 0
-          (Emo_cli.scaffold_package ~name:"acme/emojihello" ~path:dir);
+        let dir = scaffold_emojihello () in
         let manifest = read_file (Filename.concat dir "package.emo") in
         Alcotest.(check bool)
           "manifest names the package owner/name" true
@@ -5959,7 +5985,7 @@ let emoji_tests =
           (Emo_cli.scaffold_package ~name:"acme/emojiclash" ~path:dir));
     tc "emoji build passes the scaffolded package" (fun () ->
         let old_cwd = Sys.getcwd () in
-        let dir = Filename.concat scratch "emojihello" in
+        let dir = scaffold_emojihello () in
         Sys.chdir dir;
         Fun.protect
           ~finally:(fun () -> Sys.chdir old_cwd)
@@ -5969,7 +5995,7 @@ let emoji_tests =
               (Emo_cli.emoji_build ~dir:(Sys.getcwd ()))));
     tc "emoji build fails on a broken module" (fun () ->
         let old_cwd = Sys.getcwd () in
-        let dir = Filename.concat scratch "emojihello" in
+        let dir = scaffold_emojihello () in
         let module_file = Filename.concat dir "emojihello.emo" in
         let good = read_file module_file in
         let oc = open_out_bin module_file in
@@ -10334,4 +10360,4 @@ let () =
     if beam_enabled then suite
     else List.filter (fun (name, _) -> not (List.mem name beam_groups)) suite
   in
-  Alcotest.run ~bail:true "emo_cli" suite
+  Alcotest.run ~bail:true "emo_cli" (Emo_test_support.sharded suite)

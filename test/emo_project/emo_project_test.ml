@@ -5007,6 +5007,14 @@ let bootstrap_example ?(target = "ocaml") root name entry =
     if Sys.file_exists nested then Emo_project.read_file nested
     else Emo_project.read_file (Filename.concat root "expected.txt")
   in
+  (* The build's `.emo-build` is fixed-name local state and the shards
+     share one sandbox tree: build in a private copy so two shards never
+     write the same example's intermediates at once. *)
+  let root =
+    let copy = fresh_scratch () in
+    Emo_test_support.copy_tree ~src:root ~dst:copy;
+    copy
+  in
   (* Module and package discovery root at the current directory, so the
      interpreter runs from the project root, like `emo run`. *)
   Sys.chdir root;
@@ -5636,6 +5644,13 @@ let ts_golden_tests =
           let dir = Filename.concat (examples_dir ()) name in
           let golden =
             Emo_project.read_file (Filename.concat dir "expected.txt")
+          in
+          (* a private copy of the example: the shards share one sandbox
+             tree and the build's .emo-build is fixed-name local state *)
+          let dir =
+            let copy = fresh_scratch () in
+            Emo_test_support.copy_tree ~src:dir ~dst:copy;
+            copy
           in
           Sys.chdir dir;
           let emo_exe = emo_exe_path () in
@@ -6482,6 +6497,7 @@ let () =
   let groups =
     match (Sys.getenv_opt "EMO_BOOTSTRAP", Sys.getenv_opt "EMO_TS_GOLDEN") with
     | Some "1", Some "1" ->
+        use_workspace_registry () |> ignore;
         [
           ( "bootstrap",
             method_spawn_on_ocaml @ close_under_reader_tests @ bootstrap_tests
@@ -6490,16 +6506,18 @@ let () =
             method_spawn_on_typescript @ close_read_tests @ ts_golden_tests );
         ]
     | Some "1", _ ->
+        use_workspace_registry () |> ignore;
         [
           ( "bootstrap",
             method_spawn_on_ocaml @ close_under_reader_tests @ bootstrap_tests
           );
         ]
     | _, Some "1" ->
+        use_workspace_registry () |> ignore;
         [
           ( "ts_golden",
             method_spawn_on_typescript @ close_read_tests @ ts_golden_tests );
         ]
     | _ -> all_groups
   in
-  Alcotest.run ~bail:true "emo_project" groups
+  Alcotest.run ~bail:true "emo_project" (Emo_test_support.sharded groups)

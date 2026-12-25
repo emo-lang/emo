@@ -922,13 +922,15 @@ let gc_metal_tests =
         (* An 8 MiB volume like run.sh's and start.sh's: the app images the
            current compiler builds total over 4.2 MB before the volume's
            metadata sectors, so the old 4 MiB image ran out on terminal. *)
-        let boot i =
+        (* The three boots are independent — each has its own volume,
+           fifo, and serial log — so all three run at once and the gold
+           is checked per serial afterwards. *)
+        let boot_script i =
           let log = Filename.concat root (Printf.sprintf "boot%d.log" i) in
           let blk = Filename.concat root (Printf.sprintf "blk%d.img" i) in
           let fifo = Filename.concat root (Printf.sprintf "in%d.fifo" i) in
-          let script =
-            Printf.sprintf
-              {|
+          Printf.sprintf
+            {|
 set -e
 mkfifo %s
 dd if=/dev/zero of=%s bs=8388608 count=1 status=none
@@ -949,40 +951,73 @@ done
 if kill -0 $qemu_pid 2>/dev/null; then kill $qemu_pid 2>/dev/null || true; fi
 wait $qemu_pid 2>/dev/null || true
 |}
-              (Filename.quote fifo) (Filename.quote blk) (Filename.quote blk)
-              (Filename.quote (Filename.concat kernel "main.elf"))
-              (Filename.quote fifo) (Filename.quote log) (Filename.quote fifo)
-              (Filename.quote log) (Filename.quote log)
-          in
-          let _, _, status = run_cmd ~timeout:420.0 script in
-          (match status with
-          | Unix.WEXITED 0 -> ()
-          | s ->
-              Alcotest.fail
-                (Printf.sprintf "the boot did not drive through (run %d, %s)" i
-                   (match s with
-                   | Unix.WEXITED n -> "exit " ^ string_of_int n
-                   | Unix.WSIGNALED n -> Printf.sprintf "signal %d" n
-                   | Unix.WSTOPPED n -> Printf.sprintf "stop %d" n)));
-          let serial = read_file log in
-          match gc_gold serial with
-          | Some got ->
-              Alcotest.(check string)
-                (Printf.sprintf "the gold's 24 lines (run %d)" i)
-                expected got
-          | None ->
-              let n = String.length serial in
-              let from = if n > 900 then n - 900 else 0 in
-              Alcotest.fail
-                (Printf.sprintf
-                   "the demo's gold never arrived (run %d); the boot's tail:\n\
-                    %s"
-                   i
-                   (String.sub serial from (n - from)))
+            (Filename.quote fifo) (Filename.quote blk) (Filename.quote blk)
+            (Filename.quote (Filename.concat kernel "main.elf"))
+            (Filename.quote fifo) (Filename.quote log) (Filename.quote fifo)
+            (Filename.quote log) (Filename.quote log)
         in
-        boot 1;
-        boot 2;
-        boot 3;
+        List.iter
+          (fun i ->
+            let path = Filename.concat root (Printf.sprintf "boot%d.sh" i) in
+            let oc = open_out_bin path in
+            output_string oc (boot_script i);
+            close_out oc)
+          [ 1; 2; 3 ];
+        let drive =
+          Printf.sprintf
+            {|
+set +e
+cd %s
+sh boot1.sh > boot1.out 2>&1 & p1=$!
+sh boot2.sh > boot2.out 2>&1 & p2=$!
+sh boot3.sh > boot3.out 2>&1 & p3=$!
+wait $p1; echo $? > boot1.rc
+wait $p2; echo $? > boot2.rc
+wait $p3; echo $? > boot3.rc
+exit 0
+|}
+            (Filename.quote root)
+        in
+        let _, _, status = run_cmd ~timeout:420.0 drive in
+        (match status with
+        | Unix.WEXITED 0 -> ()
+        | s ->
+            Alcotest.fail
+              (Printf.sprintf "the boot driver did not finish (%s)"
+                 (match s with
+                 | Unix.WEXITED n -> "exit " ^ string_of_int n
+                 | Unix.WSIGNALED n -> Printf.sprintf "signal %d" n
+                 | Unix.WSTOPPED n -> Printf.sprintf "stop %d" n)));
+        List.iter
+          (fun i ->
+            let rc_path = Filename.concat root (Printf.sprintf "boot%d.rc" i) in
+            let rc = String.trim (read_file rc_path) in
+            let log = Filename.concat root (Printf.sprintf "boot%d.log" i) in
+            (match int_of_string_opt rc with
+            | Some 0 -> ()
+            | _ ->
+                let out =
+                  Filename.concat root (Printf.sprintf "boot%d.out" i)
+                in
+                Alcotest.failf
+                  "the boot did not drive through (run %d, exit %s)\n%s" i rc
+                  (read_file out));
+            let serial = read_file log in
+            match gc_gold serial with
+            | Some got ->
+                Alcotest.(check string)
+                  (Printf.sprintf "the gold's 24 lines (run %d)" i)
+                  expected got
+            | None ->
+                let n = String.length serial in
+                let from = if n > 900 then n - 900 else 0 in
+                Alcotest.fail
+                  (Printf.sprintf
+                     "the demo's gold never arrived (run %d); the boot's tail:\n\
+                      %s"
+                     i
+                     (String.sub serial from (n - from))))
+          [ 1; 2; 3 ];
         (* the leg's registry leaves with it: the suites after this one
            resolve from their own staging, not this scratch tree *)
         Unix.unsetenv "EMO_REGISTRY");
