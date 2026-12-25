@@ -4042,7 +4042,7 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               put env "    li a1, %d\n" mode;
               call_runtime env "emo_array_sort"
           | _ -> refuse (Printf.sprintf "the Array method `%s`" name))
-      | Emo_check.MapType _ -> (
+      | Emo_check.MapType (_, vt) -> (
           (* the metal's Map (step 91): the receiver spills across the
              arguments' evaluation, every helper answering tagged — the
              c host's method set, the metal's own words. keys() walks
@@ -4075,7 +4075,8 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               box_if_numeric env k.Emo_ir.ety;
               put env "    mv a1, a0\n";
               put env "    ld a0, %d(sp)\n" m_slot;
-              call_runtime env "emo_map_get"
+              call_runtime env "emo_map_get";
+              if not boxed then unbox_if_numeric env vt
           | "has", [ k ] ->
               let m_slot = temp_offset env d in
               emit_expr env (d + 1) self_;

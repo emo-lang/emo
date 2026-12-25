@@ -105,9 +105,14 @@ check_entry() {
   expect_same_file "$want" "$root/interp.txt" \
     "and prints the file it is pinned to"
   for t in "$@"; do
+    : >"$root/$t.txt"
     entry_build "$dir" "$t" "$root/$t" && rc=0 || rc=$?
     expect 0 "the $what builds for $t" "$rc"
-    run_target "$t" "$root"
+    if [ "$rc" = 0 ]; then
+      run_target "$t" "$root"
+    else
+      rc=99
+    fi
     expect 0 "the $what exits 0 on $t" "$rc"
     expect_same_file "$want" "$root/$t.txt" \
       "the $what's bytes on $t are the interpreter's"

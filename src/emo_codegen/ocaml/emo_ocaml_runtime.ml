@@ -3732,6 +3732,17 @@ module Emo_runtime = struct
     in
     scan 0
 
+  (* A TLS write to a peer that has already closed raises SIGPIPE, which
+     would end the whole process; the runtime's green threads share one.
+     Park SIGPIPE under SIG_IGN for the library call and restore the
+     program's own disposition after, so the call answers its error
+     instead of killing the process. *)
+  let with_sigpipe_ignored f =
+    let old = Sys.signal Sys.sigpipe Sys.Signal_ignore in
+    Fun.protect
+      ~finally:(fun () -> ignore (Sys.signal Sys.sigpipe old))
+      f
+
   let rec handler state (proc : Emo_eval.process) () :
       (unit, Emo_eval.exit_info option) Effect.Shallow.handler =
     {
@@ -4541,7 +4552,7 @@ module Emo_runtime = struct
       (finished : bool ref) (fd : Unix.file_descr) (ssl : Ssl.socket)
       (desc : string) ~(deadline : float option) (once : Ssl.socket -> unit) :
       Emo_eval.exit_info option =
-    match once ssl with
+    match with_sigpipe_ignored (fun () -> once ssl) with
     | () ->
         finish_w finished state proc k
           (Emo_eval.net_ok (Emo_eval.TcpConn (make_tls_conn state fd ssl desc)))
@@ -4583,7 +4594,7 @@ module Emo_runtime = struct
       (k : (Emo_eval.value, unit) Effect.Shallow.continuation)
       (finished : bool ref) (c : Emo_eval.conn) (live : live) (ssl : Ssl.socket)
       (desc : string) (deadline : float option) : Emo_eval.exit_info option =
-    match Ssl.connect ssl with
+    match with_sigpipe_ignored (fun () -> Ssl.connect ssl) with
     | () ->
         Hashtbl.replace state.live c.Emo_eval.cid { live with ltls = Some ssl };
         finish_w finished state proc k (Emo_eval.net_ok (Emo_eval.TcpConn c))
@@ -4838,7 +4849,7 @@ module Emo_runtime = struct
         | exception Unix.Unix_error (err, _, _) ->
             RFailed (Unix.error_message err))
     | Some ssl -> (
-        match Ssl.read ssl buf 0 (Bytes.length buf) with
+        match with_sigpipe_ignored (fun () -> Ssl.read ssl buf 0 (Bytes.length buf)) with
         | 0 -> REof
         | n -> RData n
         | exception Ssl.Read_error Ssl.Error_want_read -> RWant `R
@@ -4938,13 +4949,16 @@ module Emo_runtime = struct
     let sent, want =
       match live.ltls with
       | None -> (
-          match Unix.send live.lfd bytes off (len - off) [] with
+          match
+            with_sigpipe_ignored (fun () ->
+                Unix.send live.lfd bytes off (len - off) [])
+          with
           | n -> (n, None)
           | exception Unix.Unix_error (Unix.EAGAIN, _, _) -> (0, Some `W)
           | exception Unix.Unix_error (err, _, _) ->
               (0, Some (`Failed (io_reason "write" c.Emo_eval.cdesc err))))
       | Some ssl -> (
-          match Ssl.write ssl bytes off (len - off) with
+          match with_sigpipe_ignored (fun () -> Ssl.write ssl bytes off (len - off)) with
           | n -> (n, None)
           | exception Ssl.Write_error Ssl.Error_want_read -> (0, Some `R)
           | exception Ssl.Write_error Ssl.Error_want_write -> (0, Some `W)

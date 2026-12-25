@@ -137,6 +137,7 @@ done
 C=$PWD/corpus
 COUT=$PWD/.emo-build/check/corpus
 mkdir -p "$COUT"
+: >"$COUT/run.txt"
 
 if [ "$MODE" = native ]; then
   ( cd "$C" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c -o \
@@ -149,10 +150,14 @@ if [ "$MODE" = native ]; then
   # The gate's display is headless, so it stays off the GL path (no
   # DRI3) and off the accessibility bus (no session bus); the renderer's
   # warnings are the environment's, not the program's bytes.
-  GSK_RENDERER=cairo GTK_A11Y=none EGL_LOG_LEVEL=fatal EMO_GUI_AUTOTEST=1 \
-    EMO_GUI_COUNT="$COUT/count.txt" perl -e 'alarm 30; exec @ARGV' \
-    ${DISPLAY_RUN:+"$DISPLAY_RUN" -a} "$COUT/out" \
-    >"$COUT/run.txt" 2>"$COUT/run.err" && rc=0 || rc=$?
+  if [ "$rc" = 0 ]; then
+    GSK_RENDERER=cairo GTK_A11Y=none EGL_LOG_LEVEL=fatal EMO_GUI_AUTOTEST=1 \
+      EMO_GUI_COUNT="$COUT/count.txt" perl -e 'alarm 30; exec @ARGV' \
+      ${DISPLAY_RUN:+"$DISPLAY_RUN" -a} "$COUT/out" \
+      >"$COUT/run.txt" 2>"$COUT/run.err" && rc=0 || rc=$?
+  else
+    rc=99
+  fi
   expect 0 "the corpus's window run exits 0" "$rc"
 else
   # The emo compiler is a host binary, so the host generates the C and
@@ -187,12 +192,16 @@ else
   ' >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the container compiles and links the corpus" "$rc"
 
-  docker run --rm -v "$PWD:/work" -w /work "$IMAGE" sh -c '
-    GSK_RENDERER=cairo GTK_A11Y=none EGL_LOG_LEVEL=fatal EMO_GUI_AUTOTEST=1 \
-      EMO_GUI_COUNT=.emo-build/check/corpus/count.txt \
-      perl -e "alarm 30; exec @ARGV" xvfb-run -a \
-      .emo-build/check/corpus/out
-  ' >"$COUT/run.txt" 2>"$COUT/run.err" && rc=0 || rc=$?
+  if [ "$rc" = 0 ]; then
+    docker run --rm -v "$PWD:/work" -w /work "$IMAGE" sh -c '
+      GSK_RENDERER=cairo GTK_A11Y=none EGL_LOG_LEVEL=fatal EMO_GUI_AUTOTEST=1 \
+        EMO_GUI_COUNT=.emo-build/check/corpus/count.txt \
+        perl -e "alarm 30; exec @ARGV" xvfb-run -a \
+        .emo-build/check/corpus/out
+    ' >"$COUT/run.txt" 2>"$COUT/run.err" && rc=0 || rc=$?
+  else
+    rc=99
+  fi
   expect 0 "the corpus's window run exits 0" "$rc"
 fi
 
@@ -220,14 +229,19 @@ expect "ui: made 9 widgets" \
 K=$PWD/clock
 KOUT=$PWD/.emo-build/check/clock
 mkdir -p "$KOUT"
+: >"$KOUT/run.txt"
 
 if [ "$MODE" = native ]; then
   ( cd "$K" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target c -o \
       "$KOUT/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the clock golden builds for c" "$rc"
-  GSK_RENDERER=cairo GTK_A11Y=none EGL_LOG_LEVEL=fatal EMO_GUI_AUTOTEST=1 \
-    perl -e 'alarm 30; exec @ARGV' ${DISPLAY_RUN:+"$DISPLAY_RUN" -a} \
-    "$KOUT/out" >"$KOUT/run.txt" 2>"$KOUT/run.err" && rc=0 || rc=$?
+  if [ "$rc" = 0 ]; then
+    GSK_RENDERER=cairo GTK_A11Y=none EGL_LOG_LEVEL=fatal EMO_GUI_AUTOTEST=1 \
+      perl -e 'alarm 30; exec @ARGV' ${DISPLAY_RUN:+"$DISPLAY_RUN" -a} \
+      "$KOUT/out" >"$KOUT/run.txt" 2>"$KOUT/run.err" && rc=0 || rc=$?
+  else
+    rc=99
+  fi
   expect 0 "the clock golden's window run exits 0" "$rc"
 else
   ( cd "$K" && PATH="$BIN:$PATH" EMO_REGISTRY="$REG" "$EMO" build main.emo \
@@ -246,10 +260,14 @@ else
   ' >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the container compiles and links the clock golden" "$rc"
 
-  docker run --rm -v "$PWD:/work" -w /work "$IMAGE" sh -c '
-    GSK_RENDERER=cairo GTK_A11Y=none EGL_LOG_LEVEL=fatal EMO_GUI_AUTOTEST=1 \
-      perl -e "alarm 30; exec @ARGV" xvfb-run -a .emo-build/check/clock/out
-  ' >"$KOUT/run.txt" 2>"$KOUT/run.err" && rc=0 || rc=$?
+  if [ "$rc" = 0 ]; then
+    docker run --rm -v "$PWD:/work" -w /work "$IMAGE" sh -c '
+      GSK_RENDERER=cairo GTK_A11Y=none EGL_LOG_LEVEL=fatal EMO_GUI_AUTOTEST=1 \
+        perl -e "alarm 30; exec @ARGV" xvfb-run -a .emo-build/check/clock/out
+    ' >"$KOUT/run.txt" 2>"$KOUT/run.err" && rc=0 || rc=$?
+  else
+    rc=99
+  fi
   expect 0 "the clock golden's window run exits 0" "$rc"
 fi
 

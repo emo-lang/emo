@@ -99,7 +99,10 @@ done
 # The `c` half is the T48.8 gate: the same def-as-value the backend needs
 # must also print the interpreter's line, not merely link.
 build probe/def_shape main.emo c && rc=0 || rc=$?
-got=$("$OUT" 2>&1 || true)
+got=
+if [ "$rc" = 0 ]; then
+  got=$("$OUT" 2>&1 || true)
+fi
 expect "count 1" "def_shape --target c prints what emo run prints" "$got"
 
 run_of probe/handler_shape main.emo "count 1"
@@ -113,7 +116,10 @@ done
 # what the interpreter prints, so a miscompiled loop cannot pass here.
 for t in ocaml c; do
   build probe/handler_shape main.emo "$t" && rc=0 || rc=$?
-  got=$("$OUT" 2>&1 || true)
+  got=
+  if [ "$rc" = 0 ]; then
+    got=$("$OUT" 2>&1 || true)
+  fi
   expect "count 1" "handler_shape --target $t prints what emo run prints" "$got"
 done
 
@@ -133,7 +139,10 @@ run_of probe/eval_order main.emo "12 = 3"
 
 build probe/eval_order main.emo ocaml && rc=0 || rc=$?
 expect 0 "eval_order --target ocaml builds" "$rc"
-got=$("$OUT" 2>&1 || true)
+got=
+if [ "$rc" = 0 ]; then
+  got=$("$OUT" 2>&1 || true)
+fi
 expect "12 = 3" "eval_order -- ocaml evaluates operands left to right" "$got"
 
 # An enum's display form: the interpreter's bare-tag form on every
@@ -143,12 +152,20 @@ expect "12 = 3" "eval_order -- ocaml evaluates operands left to right" "$got"
 run_of probe/enum_print main.emo "red (ok, 12.5)"
 
 build probe/enum_print main.emo typescript && rc=0 || rc=$?
-got=$(node "$OUT.ts" 2>&1 || true)
+got=
+if [ "$rc" = 0 ]; then
+  got=$(node "$OUT.ts" 2>&1 || true)
+fi
 expect "red (ok, 12.5)" "enum_print -- typescript prints the bare tag" "$got"
 
 build probe/enum_print main.emo beam && rc=0 || rc=$?
-( cd "$(dirname "$OUT")" && ERL_CRASH_DUMP=/dev/null erl -noshell -pa . \
-    -eval 'out:main(), erlang:halt(0).' ) >"$OUT.run" 2>&1 && rc=0 || rc=$?
+: >"$OUT.run"
+if [ "$rc" = 0 ]; then
+  ( cd "$(dirname "$OUT")" && ERL_CRASH_DUMP=/dev/null erl -noshell -pa . \
+      -eval 'out:main(), erlang:halt(0).' ) >"$OUT.run" 2>&1 && rc=0 || rc=$?
+else
+  rc=99
+fi
 expect 0 "enum_print -- beam prints rather than raising" "$rc"
 got=$(cat "$OUT.run" || true)
 expect "red (ok, 12.5)" "enum_print -- and prints the bare tag" "$got"
@@ -189,18 +206,28 @@ golden_build() {
       "$2/out" ) >"$OUT.log" 2>&1
 }
 
-# run_golden <target> — the target's bytes land in $G/<target>.txt, status
-# in $rc. Each hosted target runs its artifact its own way.
-run_golden() {
+# run_target <target> <artifact> <capture> — the target's artifact runs the
+# way that target runs it, and its bytes land in the capture. Status in
+# $rc.
+run_target() {
   case $1 in
-    ocaml)      "$G/ocaml/out" >"$G/$1.txt" 2>&1 && rc=0 || rc=$? ;;
-    c)          "$G/c/out" >"$G/$1.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$G/typescript/out.ts" >"$G/$1.txt" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$PWD/wasm-runner.mjs" "$G/wasm/out.wasm" >"$G/$1.txt" \
-                  2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$G/beam" \
-                  -eval 'out:main(), erlang:halt(0).' >"$G/$1.txt" 2>&1 && rc=0 || rc=$? ;;
+    ocaml|c)    "$2" >"$3" 2>&1 && rc=0 || rc=$? ;;
+    typescript) node "$2.ts" >"$3" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$PWD/wasm-runner.mjs" "$2.wasm" >"$3" 2>&1 && rc=0 || rc=$? ;;
+    beam)       erl -noshell -pa "$(dirname "$2")" \
+                  -eval 'out:main(), erlang:halt(0).' >"$3" 2>&1 && rc=0 || rc=$? ;;
   esac
+}
+
+# run_built <target> <artifact> <capture> — status in $rc. The caller
+# empties the capture before the build; the artifact runs only when the
+# build exited 0, so a failed build never compares the last run's bytes.
+run_built() {
+  if [ "$rc" = 0 ]; then
+    run_target "$1" "$2" "$3"
+  else
+    rc=99
+  fi
 }
 
 # expect_same_file <want> <got> <description>
@@ -227,9 +254,10 @@ expect_same_file golden/expected.txt "$G/interp.txt" \
 # which `c` refused until T48.8 — is what `probe/` pins separately.
 for t in ocaml c typescript wasm beam; do
   mkdir -p "$G/$t"
+  : >"$G/$t.txt"
   golden_build "$t" "$G/$t" && rc=0 || rc=$?
   expect 0 "the golden builds for $t" "$rc"
-  run_golden "$t"
+  run_built "$t" "$G/$t/out" "$G/$t.txt"
   expect 0 "the golden exits 0 on $t" "$rc"
   expect_same_file golden/expected.txt "$G/$t.txt" \
     "the golden's bytes on $t are the interpreter's"
@@ -262,18 +290,11 @@ expect_same_file "$CH/expected.txt" "$CG/interp.txt" \
 
 for t in ocaml c typescript wasm beam; do
   mkdir -p "$CG/$t"
+  : >"$CG/$t.txt"
   ( cd "$CH" && EMO_REGISTRY="$CHREG" "$EMO" build main.emo --target "$t" \
       -o "$CG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the chart corpus builds for $t" "$rc"
-  case $t in
-    ocaml|c)    "$CG/$t/out" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$CG/$t/out.ts" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$PWD/wasm-runner.mjs" "$CG/$t/out.wasm" >"$CG/$t.txt" \
-                  2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$CG/$t" \
-                  -eval 'out:main(), erlang:halt(0).' >"$CG/$t.txt" 2>&1 \
-                  && rc=0 || rc=$? ;;
-  esac
+  run_built "$t" "$CG/$t/out" "$CG/$t.txt"
   expect 0 "the chart corpus exits 0 on $t" "$rc"
   expect_same_file "$CH/expected.txt" "$CG/$t.txt" \
     "the chart's bytes on $t are the interpreter's"
@@ -298,18 +319,11 @@ expect_same_file "$PC/expected.txt" "$PCG/interp.txt" \
 
 for t in ocaml c typescript wasm beam; do
   mkdir -p "$PCG/$t"
+  : >"$PCG/$t.txt"
   ( cd "$PC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
       -o "$PCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the pointer corpus builds for $t" "$rc"
-  case $t in
-    ocaml|c)    "$PCG/$t/out" >"$PCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$PCG/$t/out.ts" >"$PCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$PWD/wasm-runner.mjs" "$PCG/$t/out.wasm" \
-                  >"$PCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$PCG/$t" \
-                  -eval 'out:main(), erlang:halt(0).' >"$PCG/$t.txt" 2>&1 \
-                  && rc=0 || rc=$? ;;
-  esac
+  run_built "$t" "$PCG/$t/out" "$PCG/$t.txt"
   expect 0 "the pointer corpus exits 0 on $t" "$rc"
   expect_same_file "$PC/expected.txt" "$PCG/$t.txt" \
     "the pointer's bytes on $t are the interpreter's"
@@ -333,18 +347,11 @@ expect_same_file "$FC/expected.txt" "$FCG/interp.txt" \
 
 for t in ocaml c typescript wasm beam; do
   mkdir -p "$FCG/$t"
+  : >"$FCG/$t.txt"
   ( cd "$FC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
       -o "$FCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the focus corpus builds for $t" "$rc"
-  case $t in
-    ocaml|c)    "$FCG/$t/out" >"$FCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$FCG/$t/out.ts" >"$FCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$PWD/wasm-runner.mjs" "$FCG/$t/out.wasm" \
-                  >"$FCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$FCG/$t" \
-                  -eval 'out:main(), erlang:halt(0).' >"$FCG/$t.txt" 2>&1 \
-                  && rc=0 || rc=$? ;;
-  esac
+  run_built "$t" "$FCG/$t/out" "$FCG/$t.txt"
   expect 0 "the focus corpus exits 0 on $t" "$rc"
   expect_same_file "$FC/expected.txt" "$FCG/$t.txt" \
     "the focus's bytes on $t are the interpreter's"
@@ -367,18 +374,11 @@ expect_same_file "$EC/expected.txt" "$ECG/interp.txt" \
 
 for t in ocaml c typescript wasm beam; do
   mkdir -p "$ECG/$t"
+  : >"$ECG/$t.txt"
   ( cd "$EC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
       -o "$ECG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the effects corpus builds for $t" "$rc"
-  case $t in
-    ocaml|c)    "$ECG/$t/out" >"$ECG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$ECG/$t/out.ts" >"$ECG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$PWD/wasm-runner.mjs" "$ECG/$t/out.wasm" \
-                  >"$ECG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$ECG/$t" \
-                  -eval 'out:main(), erlang:halt(0).' >"$ECG/$t.txt" 2>&1 \
-                  && rc=0 || rc=$? ;;
-  esac
+  run_built "$t" "$ECG/$t/out" "$ECG/$t.txt"
   expect 0 "the effects corpus exits 0 on $t" "$rc"
   expect_same_file "$EC/expected.txt" "$ECG/$t.txt" \
     "the effects' bytes on $t are the interpreter's"
@@ -404,18 +404,11 @@ expect_same_file "$SC/expected.txt" "$SCG/interp.txt" \
 
 for t in ocaml c typescript wasm beam; do
   mkdir -p "$SCG/$t"
+  : >"$SCG/$t.txt"
   ( cd "$SC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
       -o "$SCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the style corpus builds for $t" "$rc"
-  case $t in
-    ocaml|c)    "$SCG/$t/out" >"$SCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$SCG/$t/out.ts" >"$SCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$PWD/wasm-runner.mjs" "$SCG/$t/out.wasm" \
-                  >"$SCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$SCG/$t" \
-                  -eval 'out:main(), erlang:halt(0).' >"$SCG/$t.txt" 2>&1 \
-                  && rc=0 || rc=$? ;;
-  esac
+  run_built "$t" "$SCG/$t/out" "$SCG/$t.txt"
   expect 0 "the style corpus exits 0 on $t" "$rc"
   expect_same_file "$SC/expected.txt" "$SCG/$t.txt" \
     "the style's bytes on $t are the interpreter's"
@@ -440,18 +433,11 @@ expect_same_file "$LC/expected.txt" "$LCG/interp.txt" \
 
 for t in ocaml c typescript wasm beam; do
   mkdir -p "$LCG/$t"
+  : >"$LCG/$t.txt"
   ( cd "$LC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
       -o "$LCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the layout corpus builds for $t" "$rc"
-  case $t in
-    ocaml|c)    "$LCG/$t/out" >"$LCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$LCG/$t/out.ts" >"$LCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$PWD/wasm-runner.mjs" "$LCG/$t/out.wasm" \
-                  >"$LCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$LCG/$t" \
-                  -eval 'out:main(), erlang:halt(0).' >"$LCG/$t.txt" 2>&1 \
-                  && rc=0 || rc=$? ;;
-  esac
+  run_built "$t" "$LCG/$t/out" "$LCG/$t.txt"
   expect 0 "the layout corpus exits 0 on $t" "$rc"
   expect_same_file "$LC/expected.txt" "$LCG/$t.txt" \
     "the layout's bytes on $t are the interpreter's"
@@ -475,18 +461,11 @@ expect_same_file "$WN/expected.txt" "$WNG/interp.txt" \
 
 for t in ocaml c typescript wasm beam; do
   mkdir -p "$WNG/$t"
+  : >"$WNG/$t.txt"
   ( cd "$WN" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
       -o "$WNG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the window corpus builds for $t" "$rc"
-  case $t in
-    ocaml|c)    "$WNG/$t/out" >"$WNG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$WNG/$t/out.ts" >"$WNG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$PWD/wasm-runner.mjs" "$WNG/$t/out.wasm" \
-                  >"$WNG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$WNG/$t" \
-                  -eval 'out:main(), erlang:halt(0).' >"$WNG/$t.txt" 2>&1 \
-                  && rc=0 || rc=$? ;;
-  esac
+  run_built "$t" "$WNG/$t/out" "$WNG/$t.txt"
   expect 0 "the window corpus exits 0 on $t" "$rc"
   expect_same_file "$WN/expected.txt" "$WNG/$t.txt" \
     "the window's bytes on $t are the interpreter's"
@@ -510,18 +489,11 @@ expect_same_file "$TX/expected.txt" "$TXG/interp.txt" \
 
 for t in ocaml c typescript wasm beam; do
   mkdir -p "$TXG/$t"
+  : >"$TXG/$t.txt"
   ( cd "$TX" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
       -o "$TXG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the text corpus builds for $t" "$rc"
-  case $t in
-    ocaml|c)    "$TXG/$t/out" >"$TXG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$TXG/$t/out.ts" >"$TXG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$PWD/wasm-runner.mjs" "$TXG/$t/out.wasm" \
-                  >"$TXG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$TXG/$t" \
-                  -eval 'out:main(), erlang:halt(0).' >"$TXG/$t.txt" 2>&1 \
-                  && rc=0 || rc=$? ;;
-  esac
+  run_built "$t" "$TXG/$t/out" "$TXG/$t.txt"
   expect 0 "the text corpus exits 0 on $t" "$rc"
   expect_same_file "$TX/expected.txt" "$TXG/$t.txt" \
     "the text's bytes on $t are the interpreter's"
@@ -544,18 +516,11 @@ for pair in "theme_corpus" "placement_corpus" "rich_style_corpus"; do
     "and prints the file it is pinned to"
   for t in ocaml c typescript wasm beam; do
     mkdir -p "$CG/$t"
+    : >"$CG/$t.txt"
     ( cd "$CD" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
         -o "$CG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
     expect 0 "the $pair builds for $t" "$rc"
-    case $t in
-      ocaml|c)    "$CG/$t/out" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-      typescript) node "$CG/$t/out.ts" >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-      wasm)       node "$PWD/wasm-runner.mjs" "$CG/$t/out.wasm" \
-                    >"$CG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-      beam)       erl -noshell -pa "$CG/$t" \
-                    -eval 'out:main(), erlang:halt(0).' >"$CG/$t.txt" 2>&1 \
-                    && rc=0 || rc=$? ;;
-    esac
+    run_built "$t" "$CG/$t/out" "$CG/$t.txt"
     expect 0 "the $pair exits 0 on $t" "$rc"
     expect_same_file "$CD/expected.txt" "$CG/$t.txt" \
       "the $pair's bytes on $t are the interpreter's"
@@ -580,18 +545,11 @@ expect_same_file "$WC/expected.txt" "$WCG/interp.txt" \
 
 for t in ocaml c typescript wasm beam; do
   mkdir -p "$WCG/$t"
+  : >"$WCG/$t.txt"
   ( cd "$WC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
       -o "$WCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the widget corpus builds for $t" "$rc"
-  case $t in
-    ocaml|c)    "$WCG/$t/out" >"$WCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$WCG/$t/out.ts" >"$WCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$PWD/wasm-runner.mjs" "$WCG/$t/out.wasm" \
-                  >"$WCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$WCG/$t" \
-                  -eval 'out:main(), erlang:halt(0).' >"$WCG/$t.txt" 2>&1 \
-                  && rc=0 || rc=$? ;;
-  esac
+  run_built "$t" "$WCG/$t/out" "$WCG/$t.txt"
   expect 0 "the widget corpus exits 0 on $t" "$rc"
   expect_same_file "$WC/expected.txt" "$WCG/$t.txt" \
     "the widget's bytes on $t are the interpreter's"
@@ -615,18 +573,11 @@ expect_same_file "$CC/expected.txt" "$CCG/interp.txt" \
 
 for t in ocaml c typescript wasm beam; do
   mkdir -p "$CCG/$t"
+  : >"$CCG/$t.txt"
   ( cd "$CC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
       -o "$CCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the chart proof builds for $t" "$rc"
-  case $t in
-    ocaml|c)    "$CCG/$t/out" >"$CCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$CCG/$t/out.ts" >"$CCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$PWD/wasm-runner.mjs" "$CCG/$t/out.wasm" \
-                  >"$CCG/$t.txt" 2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$CCG/$t" \
-                  -eval 'out:main(), erlang:halt(0).' >"$CCG/$t.txt" 2>&1 \
-                  && rc=0 || rc=$? ;;
-  esac
+  run_built "$t" "$CCG/$t/out" "$CCG/$t.txt"
   expect 0 "the chart proof exits 0 on $t" "$rc"
   expect_same_file "$CC/expected.txt" "$CCG/$t.txt" \
     "the chart's bytes on $t are the interpreter's"
@@ -648,10 +599,11 @@ expect_refusal() {
   expect "$2" "$1 -- and says why" "$got"
 
   mkdir -p "$G/$1"
+  : >"$G/$1.c.txt"
   ( cd golden && EMO_REGISTRY="$REG" "$EMO" build "$1.emo" --target c -o \
       "$G/$1/out" ) >"$G/$1.log" 2>&1 && rc=0 || rc=$?
   expect 0 "$1 --target c builds" "$rc"
-  "$G/$1/out" >"$G/$1.c.txt" 2>&1 && rc=0 || rc=$?
+  run_built c "$G/$1/out" "$G/$1.c.txt"
   expect 1 "$1 -- the c binary exits on the raise" "$rc"
   got=$(grep -o -m1 -F "$2" "$G/$1.c.txt" || true)
   expect "$2" "$1 -- and the c binary says why" "$got"

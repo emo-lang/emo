@@ -4996,7 +4996,7 @@ let rt_source =
 			<'false'> when 'true' -> _bin
 		      end)
 	after 'infinity' ->
-	    primop 'recv_wait'()
+	    'true'
 
 %% The payload's own raw buffer, read in the calling process (the
 %% process dictionary is where this target's Bytes values live).
@@ -5025,7 +5025,7 @@ let rt_source =
 	    receive
 	      <{ _ref, _answer }> when 'true' -> _answer
 	    after 'infinity' ->
-		primop 'recv_wait'()
+		'true'
 
 
 'emo_atomic_bytes_cas'/4 =
@@ -5036,7 +5036,7 @@ let rt_source =
 	    receive
 	      <{ _ref, _answer }> when 'true' -> _answer
 	    after 'infinity' ->
-		primop 'recv_wait'()
+		'true'
 
 
 'emo_atomic_make'/2 =
@@ -8513,15 +8513,97 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
         | None -> []);
       env.fname <- c.Emo_ir.cname ^ "__new";
       env.current_class <- Some c.Emo_ir.cname;
-      let self_v = fresh_var env "self" in
-      put env ("let <" ^ self_v ^ "> =\n");
-      put env
-        (Printf.sprintf "    {'emo_inst', %s%s}\nin " (atom c.Emo_ir.cname)
-           undefineds);
-      env.local_map <- ("self", self_v) :: env.local_map;
+      (* An init body that is nothing but `self.field = value` assignments
+         whose values do not read `self` builds the instance tuple once:
+         the chained `setelement` shape erlc's own record optimization
+         turns into update_record copies whose alias-sharing graph makes
+         OTP 29's beam_ssa_alias pass run combinatorially long. *)
+      let simple_fields =
+        match c.Emo_ir.cinit with
+        | Some init ->
+            let body = init.Emo_ir.fbody in
+            let ok =
+              body <> []
+              && List.for_all
+                   (fun (st : Emo_ir.stmt) ->
+                     match st with
+                     | Emo_ir.Set_field { self_; name = _; value } ->
+                         (match self_.Emo_ir.desc with
+                           | Emo_ir.Var "self" -> true
+                           | _ -> false)
+                         && not (List.mem "self" (free_expr env value []))
+                     | _ -> false)
+                   body
+            in
+            let names =
+              List.filter_map
+                (fun (st : Emo_ir.stmt) ->
+                  match st with
+                  | Emo_ir.Set_field { name; _ } -> Some name
+                  | _ -> None)
+                body
+            in
+            if
+              ok
+              && List.length names
+                 = List.length (List.sort_uniq String.compare names)
+            then
+              Some
+                (List.filter_map
+                   (fun (st : Emo_ir.stmt) ->
+                     match st with
+                     | Emo_ir.Set_field { value; _ } -> Some value
+                     | _ -> None)
+                   body)
+            else None
+        | None -> None
+      in
+      let self_v =
+        match (c.Emo_ir.cinit, simple_fields) with
+        | Some _, Some _ -> None
+        | _ ->
+            let v = fresh_var env "self" in
+            put env ("let <" ^ v ^ "> =\n");
+            put env
+              (Printf.sprintf "    {'emo_inst', %s%s}\nin "
+                 (atom c.Emo_ir.cname) undefineds);
+            env.local_map <- ("self", v) :: env.local_map;
+            Some v
+      in
       let before = Buffer.length buf in
-      (match c.Emo_ir.cinit with
-      | Some init ->
+      (match (c.Emo_ir.cinit, simple_fields) with
+      | Some init, Some values ->
+          let items =
+            List.map
+              (fun (sp : Emo_ir.param_check) ->
+                (Emo_ir.{ ety = Emo_check.Unknown; desc = Var sp.pc_name }, sp))
+              init.Emo_ir.fchecks
+          in
+          if items <> [] then (
+            put env "do ";
+            emit_check_param_list env items;
+            put env ("\n" ^ env.drain_txt));
+          let field_vars =
+            List.map
+              (fun (value : Emo_ir.expr) ->
+                let code =
+                  retain_wrap_code value.Emo_ir.ety (expr_block env value)
+                in
+                let v = fresh_var env "__field" in
+                put env ("let <" ^ v ^ "> =\n" ^ code ^ "\nin " ^ env.drain_txt);
+                v)
+              values
+          in
+          let inst = fresh_var env "self" in
+          let parts =
+            "'emo_inst', " ^ atom c.Emo_ir.cname
+            ^
+            if field_vars = [] then "" else ", " ^ String.concat ", " field_vars
+          in
+          put env ("let <" ^ inst ^ "> =\n    {" ^ parts ^ "}\nin ");
+          env.local_map <- ("self", inst) :: env.local_map;
+          frame_exit env (fun () -> put env inst)
+      | Some init, None ->
           (* init's value is the instance, not whatever its last
              statement produced: a trailing method call must not become
              the constructor's result. *)
@@ -8535,7 +8617,8 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
                     desc = Emo_ir.Var "self";
                   };
               ])
-      | None -> put env self_v);
+      | None, _ -> (
+          match self_v with Some v -> put env v | None -> assert false));
       let body_text = Buffer.sub buf before (Buffer.length buf - before) in
       Buffer.truncate buf before;
       put env (body_wrapper ~pool:(not env.pool_free) body_text);
