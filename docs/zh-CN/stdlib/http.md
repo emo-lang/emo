@@ -133,7 +133,7 @@ case client.get("https://example.com/") {
 
 ## 限制
 
-- **三个目标。** 包声明了 `targets = ["ocaml", "c", "typescript"]`;wasm、BEAM、riscv64 构建在解析期就会被拒绝。在 `c` 上 UDP 与 Unix 域 socket 仍被拒绝(继承自 `net`)，名字只解析为 IPv4 地址;`https` 可用。
+- **三个目标。** 包声明了 `targets = ["ocaml", "c", "typescript"]`;wasm、BEAM、riscv64 构建在解析期就会被拒绝。在 `c` 上 UDP 与 `net.resolve` 仍被拒绝(继承自 `net`)，名字只解析为 IPv4 地址;`https` 可用。
 - **无连接池。** 每个请求一条 TCP 连接，交换完即关。
 - **不跟随重定向。** 3xx 响应原样返回。
 - **正文定界。** 带 `Content-Length` 的正文按长度精确读取;`Transfer-Encoding: chunked` 的正文会解码其分帧;两者都没有时读到连接关闭为止。

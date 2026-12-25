@@ -1,0 +1,132 @@
+import "net"
+import "os"
+
+// The control plane: a Unix-domain socket at <state-dir>/emo-crond.sock.
+// One connection carries one request: a command line, answered by
+// `ok` or `error` on the first line followed by the body, then the
+// connection closes.
+
+const reply_timeout = 1.0
+
+def socket_path(state_dir String) String {
+  return state_dir + "/emo-crond.sock"
+}
+
+def is_timeout(why String) Bool {
+  return why.index_of("timed out waiting to accept") >= 0
+}
+
+class Server {
+  def init(listener TcpListener, path String) {
+    self.listener_v = listener
+    self.path_v = path
+  }
+
+  def path() String {
+    return self.path_v
+  }
+
+  def accept(timeout_s Float64) (R, TcpConn) {
+    const _ = self.listener_v.set_timeout(timeout_s)
+    return self.listener_v.accept()
+  }
+
+  def close() Void {
+    const _ = self.listener_v.close()
+    const _ = os.unlink(self.path_v)
+  }
+}
+
+def listen(state_dir String) (R, Server) {
+  const path = socket_path(state_dir)
+  const _ = os.unlink(path)
+  case net.listen_unix(path) {
+    (R.error, why) then {
+      return (R.error, "emo-crond: " + why)
+    }
+    (R.ok, listener) then {
+      return (R.ok, Server.new(listener, path))
+    }
+  }
+  return (R.error, "emo-crond: unreachable")
+}
+
+// Reads one command line from an accepted connection. The read is
+// bounded so a client that connects and says nothing cannot stall the
+// scheduler.
+def read_command(conn TcpConn) (R, String) {
+  const _ = conn.set_timeout(reply_timeout)
+  case conn.read_line() {
+    (R.error, why) then {
+      return (R.error, why)
+    }
+    (R.ok, line) then {
+      return (R.ok, line.trim())
+    }
+  }
+  return (R.error, "emo-crond: unreachable")
+}
+
+def respond(conn TcpConn, ok Bool, body String) (R, Int64) {
+  const status_line = if ok { "ok\n" } else { "error\n" }
+  case conn.write(status_line + body) {
+    (R.error, why) then {
+      return (R.error, why)
+    }
+    (R.ok, _) then {
+      return (R.ok, 0)
+    }
+  }
+  return (R.error, "emo-crond: unreachable")
+}
+
+def connect(path String, timeout Float64) (R, TcpConn) {
+  return net.connect_unix(path, timeout)
+}
+
+def send_command(conn TcpConn, command String) (R, Int64) {
+  case conn.write(command + "\n") {
+    (R.error, why) then {
+      return (R.error, why)
+    }
+    (R.ok, _) then {
+      return (R.ok, 0)
+    }
+  }
+  return (R.error, "emo-crond: unreachable")
+}
+
+def read_reply(conn TcpConn) (R, String) {
+  return conn.read_all()
+}
+
+// One request/response exchange from the CLI side: connect, send the
+// command line, read until the daemon closes the connection.
+def request(path String, command String, timeout Float64) (R, String) {
+  case connect(path, timeout) {
+    (R.error, why) then {
+      return (R.error, why)
+    }
+    (R.ok, conn) then {
+      const _ = conn.set_timeout(timeout)
+      case send_command(conn, command) {
+        (R.error, why) then {
+          const _ = conn.close()
+          return (R.error, why)
+        }
+        (R.ok, _) then { }
+      }
+      case read_reply(conn) {
+        (R.error, why) then {
+          const _ = conn.close()
+          return (R.error, why)
+        }
+        (R.ok, text) then {
+          const _ = conn.close()
+          return (R.ok, text)
+        }
+      }
+    }
+  }
+  return (R.error, "emo-crond: unreachable")
+}

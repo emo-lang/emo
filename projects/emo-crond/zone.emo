@@ -1,0 +1,307 @@
+import "file"
+import "time"
+
+// The timezone layer: a TZif (zoneinfo) reader and the wall-clock-to-UTC
+// mapping the scheduler needs. Pure Emo over `file` and `time`, so every
+// target emo-crond declares answers identically and `emo test` can
+// exercise DST with a synthetic zone.
+//
+// DST rules: a wall-clock time inside a spring-forward gap does not run;
+// a time inside a fall-back fold runs once (the earlier UTC instant).
+
+class Zone {
+  def init(name String, transitions Array[Int64], indices Array[Int64], type_offsets Array[Int64]) {
+    self.name_v = name
+    self.transitions_v = transitions
+    self.indices_v = indices
+    self.type_offsets_v = type_offsets
+  }
+
+  def name() String { return self.name_v }
+  def transitions() Array[Int64] { return self.transitions_v }
+  def indices() Array[Int64] { return self.indices_v }
+  def type_offsets() Array[Int64] { return self.type_offsets_v }
+
+  def offsets() Array[Int64] {
+    const out ArrayBuilder[Int64] = ArrayBuilder.new()
+    for var i = 0; i < self.type_offsets_v.length(); i = i + 1 {
+      const o = self.type_offsets_v[i]
+      if !util.contains_int(out.to_array(), o) {
+        out.push(o)
+      }
+    }
+    return out.to_array()
+  }
+
+  def offset_at(utc_ms Int64) Int64 {
+    const ts = self.transitions_v
+    var lo = 0
+    var hi = ts.length() - 1
+    var found = 0 - 1
+    while lo <= hi {
+      const mid = (lo + hi) / 2
+      if ts[mid] <= utc_ms {
+        found = mid
+        lo = mid + 1
+      } else {
+        hi = mid - 1
+      }
+    }
+    if found < 0 {
+      return self.type_offsets_v[0]
+    }
+    return self.type_offsets_v[self.indices_v[found]]
+  }
+
+  def local_ms(utc_ms Int64) Int64 {
+    return utc_ms + self.offset_at(utc_ms)
+  }
+
+  def local_time(utc_ms Int64) time.Time {
+    return time.of_ms(self.local_ms(utc_ms))
+  }
+}
+
+def utc() Zone {
+  const no_transitions Array[Int64] = []
+  const no_indices Array[Int64] = []
+  const offsets_zero Array[Int64] = [0]
+  return Zone.new("UTC", no_transitions, no_indices, offsets_zero)
+}
+
+def valid_zone_name(name String) Bool {
+  if name.length() == 0 {
+    return false
+  }
+  if name.starts_with("/") {
+    return false
+  }
+  if name.index_of("..") >= 0 {
+    return false
+  }
+  const data = name.to_bytes()
+  for var i = 0; i < data.length(); i = i + 1 {
+    const b = data.get(i)
+    const ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 47 || b == 95 || b == 45 || b == 43 || b == 46
+    if !ok {
+      return false
+    }
+  }
+  return true
+}
+
+def load(name String) (R, Zone) {
+  if name == "UTC" {
+    return (R.ok, utc())
+  }
+  if !valid_zone_name(name) {
+    return (R.error, "zone: invalid timezone name \"${name}\"")
+  }
+  return load_file("/usr/share/zoneinfo/" + name, name)
+}
+
+def load_local() (R, Zone) {
+  return load_file("/etc/localtime", "localtime")
+}
+
+def load_file(path String, name String) (R, Zone) {
+  case file.read(path) {
+    (R.error, why) then {
+      return (R.error, "zone: ${name}: ${why}")
+    }
+    (R.ok, text) then {
+      return parse(text.to_bytes(), name)
+    }
+  }
+  return (R.error, "zone: unreachable")
+}
+
+class TzHeader {
+  def init(isutcnt Int64, isstdcnt Int64, leapcnt Int64, timecnt Int64, typecnt Int64, charcnt Int64) {
+    self.isutcnt_v = isutcnt
+    self.isstdcnt_v = isstdcnt
+    self.leapcnt_v = leapcnt
+    self.timecnt_v = timecnt
+    self.typecnt_v = typecnt
+    self.charcnt_v = charcnt
+  }
+
+  def isutcnt() Int64 { return self.isutcnt_v }
+  def isstdcnt() Int64 { return self.isstdcnt_v }
+  def leapcnt() Int64 { return self.leapcnt_v }
+  def timecnt() Int64 { return self.timecnt_v }
+  def typecnt() Int64 { return self.typecnt_v }
+  def charcnt() Int64 { return self.charcnt_v }
+}
+
+def has_magic(data Bytes, off Int64) Bool {
+  if off + 4 > data.length() {
+    return false
+  }
+  return data.get(off) == 84 && data.get(off + 1) == 90 && data.get(off + 2) == 105 && data.get(off + 3) == 102
+}
+
+def be_u32(data Bytes, off Int64) Int64 {
+  return ((data.get(off) * 256 + data.get(off + 1)) * 256 + data.get(off + 2)) * 256 + data.get(off + 3)
+}
+
+def be_i32(data Bytes, off Int64) Int64 {
+  const u = be_u32(data, off)
+  if u >= 2147483648 {
+    return u - 4294967296
+  }
+  return u
+}
+
+def be_i64(data Bytes, off Int64) Int64 {
+  var acc = 0
+  for var i = 0; i < 8; i = i + 1 {
+    acc = acc * 256 + data.get(off + i)
+  }
+  return acc
+}
+
+def read_header(data Bytes, off Int64) (R, TzHeader) {
+  if off + 44 > data.length() || !has_magic(data, off) {
+    return (R.error, "zone: bad TZif header")
+  }
+  const isut = be_u32(data, off + 20)
+  const isstd = be_u32(data, off + 24)
+  const leap = be_u32(data, off + 28)
+  const timecnt = be_u32(data, off + 32)
+  const typecnt = be_u32(data, off + 36)
+  const charcnt = be_u32(data, off + 40)
+  return (R.ok, TzHeader.new(isut, isstd, leap, timecnt, typecnt, charcnt))
+}
+
+def tz_block_size(h TzHeader, time_size Int64) Int64 {
+  return h.timecnt() * time_size + h.timecnt() + h.typecnt() * 6 + h.charcnt() + h.leapcnt() * 8 + h.isstdcnt() + h.isutcnt()
+}
+
+def parse(data Bytes, name String) (R, Zone) {
+  if data.length() < 44 || !has_magic(data, 0) {
+    return (R.error, "zone: ${name}: not a TZif file")
+  }
+  case read_header(data, 0) {
+    (R.error, why) then { return (R.error, "zone: ${name}: ${why}") }
+    (R.ok, h1) then {
+      const version = data.get(4)
+      if version >= 50 {
+        const off2 = 44 + tz_block_size(h1, 4)
+        if off2 + 44 <= data.length() && has_magic(data, off2) {
+          case read_header(data, off2) {
+            (R.error, why) then { return (R.error, "zone: ${name}: ${why}") }
+            (R.ok, h2) then { return parse_block(data, off2 + 44, h2, 8, name) }
+          }
+        }
+      }
+      return parse_block(data, 44, h1, 4, name)
+    }
+  }
+  return (R.error, "zone: ${name}: unreachable")
+}
+
+def parse_block(data Bytes, start Int64, h TzHeader, time_size Int64, name String) (R, Zone) {
+  if h.typecnt() < 1 {
+    return (R.error, "zone: ${name}: no local time types")
+  }
+  if start + tz_block_size(h, time_size) > data.length() {
+    return (R.error, "zone: ${name}: truncated TZif block")
+  }
+  const timecnt = h.timecnt()
+  const typecnt = h.typecnt()
+  const transitions = ArrayBuilder.new()
+  for var i = 0; i < timecnt; i = i + 1 {
+    const off = start + i * time_size
+    if time_size == 8 {
+      transitions.push(be_i64(data, off) * 1000)
+    } else {
+      transitions.push(be_i32(data, off) * 1000)
+    }
+  }
+  const idx_start = start + timecnt * time_size
+  const indices = ArrayBuilder.new()
+  for var i = 0; i < timecnt; i = i + 1 {
+    const idx = data.get(idx_start + i)
+    if idx >= typecnt {
+      return (R.error, "zone: ${name}: transition type index out of range")
+    }
+    indices.push(idx)
+  }
+  const ttinfo_start = idx_start + timecnt
+  const offsets = ArrayBuilder.new()
+  for var i = 0; i < typecnt; i = i + 1 {
+    const off = ttinfo_start + i * 6
+    offsets.push(be_i32(data, off) * 1000)
+  }
+  return (R.ok, Zone.new(name, transitions.to_array(), indices.to_array(), offsets.to_array()))
+}
+
+// The earliest UTC instant whose local wall clock is `local_ms`, or no
+// instant when a DST gap swallowed that wall time.
+def local_to_utc(z Zone, local_ms Int64) (Bool, Int64) {
+  const offs = z.offsets()
+  var found = false
+  var best = 0
+  for var i = 0; i < offs.length(); i = i + 1 {
+    const o = offs[i]
+    const u = local_ms - o
+    if z.offset_at(u) == o {
+      if !found || u < best {
+        best = u
+        found = true
+      }
+    }
+  }
+  return (found, best)
+}
+
+def next_utc(s schedule.Schedule, z Zone, now_utc_ms Int64) (R, Int64) {
+  if s.is_boot() {
+    return (R.error, "zone: 'on boot' has no calendar time")
+  }
+  var local_cursor = now_utc_ms + z.offset_at(now_utc_ms)
+  var tries = 0
+  while tries < 400 {
+    case s.next_after(time.of_ms(local_cursor)) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, cand) then {
+        const cand_local = cand.unix_ms()
+        const mapped = local_to_utc(z, cand_local)
+        if mapped[0] {
+          if mapped[1] > now_utc_ms {
+            return (R.ok, mapped[1])
+          }
+        }
+        local_cursor = cand_local
+        tries = tries + 1
+      }
+    }
+  }
+  return (R.error, "zone: no matching time within the search budget")
+}
+
+def next_runs(s schedule.Schedule, z Zone, now_utc_ms Int64, count Int64) (R, Array[Int64]) {
+  if count < 0 {
+    raise Exception.new(message: "zone: next_runs needs a non-negative count, got ${count}")
+  }
+  const out ArrayBuilder[Int64] = ArrayBuilder.new()
+  var cursor = now_utc_ms
+  var i = 0
+  while i < count {
+    case next_utc(s, z, cursor) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, t) then {
+        out.push(t)
+        cursor = t
+      }
+    }
+    i = i + 1
+  }
+  return (R.ok, out.to_array())
+}
+
+def format_local(z Zone, utc_ms Int64) String {
+  const local = time.of_ms(utc_ms + z.offset_at(utc_ms))
+  return local.format("YYYY-MM-DD hh:mm:ss") + " " + z.name()
+}

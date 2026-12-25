@@ -248,7 +248,7 @@ socket.set_timeout(seconds)
 
 EOF 绝不是静默的部分结果：对端提前关闭时 `read_exactly` 以 reason 失败，行中途中闭是错误元组，`read_all` 是唯一把 EOF 当作正常读完的读取。这样失败的读取，字节随错误一起离去——半行或短缺部分已到的字节，不会留给下一次读取。Unix 域监听器没有端口——对它调 `port()` 是错误。
 
-目标：`["ocaml", "c", "typescript"]`。在 `c` 上本包覆盖 TCP 与 TLS;UDP、Unix 域套接字与 `net.resolve` 在 `c` 上运行时被拒绝。参考：[`docs/zh-CN/stdlib/net.md`](stdlib/net.md) · 示例：`examples/tcp_echo`。
+目标：`["ocaml", "c", "typescript"]`。在 `c` 上本包覆盖 TCP、TLS 与 Unix 域套接字;UDP 与 `net.resolve` 在 `c` 上运行时被拒绝。参考：[`docs/zh-CN/stdlib/net.md`](stdlib/net.md) · 示例：`examples/tcp_echo`。
 
 ## http 包
 
@@ -278,7 +278,7 @@ class HttpResponse {
 }
 ```
 
-目标：`["ocaml", "c", "typescript"]`(构建在 `net` 之上，由它自己的 manifest 固定)。在 `c` 上覆盖范围继承自 `net`：TCP 与 TLS。参考：[`docs/zh-CN/stdlib/http.md`](stdlib/http.md) · 示例：`examples/http_roundtrip`、`examples/https_roundtrip`。
+目标：`["ocaml", "c", "typescript"]`(构建在 `net` 之上，由它自己的 manifest 固定)。在 `c` 上覆盖范围继承自 `net`：TCP、TLS 与 Unix 域套接字。参考：[`docs/zh-CN/stdlib/http.md`](stdlib/http.md) · 示例：`examples/http_roundtrip`、`examples/https_roundtrip`。
 
 ## httpd 包
 

@@ -6,6 +6,21 @@ import "config"
 
 const no_env Array[(String, String)] = []
 
+def valid_name(s String) Bool {
+  if s.length() == 0 {
+    return false
+  }
+  const data = s.to_bytes()
+  for var i = 0; i < data.length(); i = i + 1 {
+    const b = data.get(i)
+    const ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 45 || b == 46
+    if !ok {
+      return false
+    }
+  }
+  return true
+}
+
 const symbols = [
   "skip", "allow", "kill_previous", "run_once",
   "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
@@ -207,7 +222,7 @@ def resolve_env(args config.Args) (R, Array[(String, String)]) {
 
 class JobCtor {
   def call(args config.Args) (R, config.Value) {
-    case args.only_named(["name", "description", "schedule", "run", "timeout", "overlap", "on_missed", "cwd", "env"]) {
+    case args.only_named(["name", "description", "schedule", "run", "timeout", "overlap", "on_missed", "cwd", "env", "user"]) {
       (R.error, why) then { return (R.error, "job: ${why}") }
       (R.ok, _) then { }
     }
@@ -221,14 +236,18 @@ class JobCtor {
       (R.ok, on_missed) from resolve_on_missed(args)
       (R.ok, cwd) from args.string_or("cwd", "")
       (R.ok, env_pairs) from resolve_env(args)
+      (R.ok, user) from args.string_or("user", "")
     } then {
       if name.length() == 0 {
         return (R.error, "job: `name` must not be empty")
       }
+      if !valid_name(name) {
+        return (R.error, "job: `name` may contain only letters, digits, '.', '_', and '-'")
+      }
       if run.length() == 0 {
         return (R.error, "job: `run` must not be empty")
       }
-      const j = job.Job.new(name, description, sched, run, timeout_ms, overlap, on_missed, cwd, env_pairs)
+      const j = job.Job.new(name, description, sched, run, timeout_ms, overlap, on_missed, cwd, env_pairs, user)
       return (R.ok, job.VJob.new(j))
     } else {
       (R.error, why) then { return (R.error, "job: ${why}") }

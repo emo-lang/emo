@@ -1,0 +1,175 @@
+import "file"
+import "time"
+
+// A synthetic TZif v2 zone: EST (UTC-5, standard) and EDT (UTC-4, DST),
+// springing forward on 2026-03-08 07:00 UTC and falling back on
+// 2026-11-01 06:00 UTC.
+
+def put_u32(buf Bytes, off Int64, v Int64) Void {
+  const u = if v < 0 { v + 4294967296 } else { v }
+  buf.set(off, (u / 16777216) % 256)
+  buf.set(off + 1, (u / 65536) % 256)
+  buf.set(off + 2, (u / 256) % 256)
+  buf.set(off + 3, u % 256)
+}
+
+def put_i64(buf Bytes, off Int64, v Int64) Void {
+  var u = v
+  var i = 7
+  while i >= 0 {
+    buf.set(off + i, u % 256)
+    u = u / 256
+    i = i - 1
+  }
+}
+
+def put_text(buf Bytes, off Int64, text String) Void {
+  const b = text.to_bytes()
+  for var i = 0; i < b.length(); i = i + 1 {
+    buf.set(off + i, b.get(i))
+  }
+}
+
+def fixture_bytes() Bytes {
+  const t1 = time.of(year: 2026, month: 3, day: 8, hour: 7, minute: 0, second: 0, ms: 0).unix_ms() / 1000
+  const t2 = time.of(year: 2026, month: 11, day: 1, hour: 6, minute: 0, second: 0, ms: 0).unix_ms() / 1000
+  const footer = "\nEST5EDT,M3.2.0,M11.1.0\n"
+  const buf = Bytes.new(136 + footer.length())
+  put_text(buf, 0, "TZif2")
+  put_u32(buf, 20, 0)
+  put_u32(buf, 24, 0)
+  put_u32(buf, 28, 0)
+  put_u32(buf, 32, 0)
+  put_u32(buf, 36, 1)
+  put_u32(buf, 40, 4)
+  put_u32(buf, 44, 0)
+  buf.set(48, 0)
+  buf.set(49, 0)
+  put_text(buf, 50, "UTC")
+  put_text(buf, 54, "TZif2")
+  put_u32(buf, 74, 0)
+  put_u32(buf, 78, 0)
+  put_u32(buf, 82, 0)
+  put_u32(buf, 86, 2)
+  put_u32(buf, 90, 2)
+  put_u32(buf, 94, 8)
+  put_i64(buf, 98, t1)
+  put_i64(buf, 106, t2)
+  buf.set(114, 1)
+  buf.set(115, 0)
+  put_u32(buf, 116, 0 - 18000)
+  buf.set(120, 0)
+  buf.set(121, 0)
+  put_u32(buf, 122, 0 - 14400)
+  buf.set(126, 1)
+  buf.set(127, 4)
+  put_text(buf, 128, "EST")
+  buf.set(131, 0)
+  put_text(buf, 132, "EDT")
+  buf.set(135, 0)
+  put_text(buf, 136, footer)
+  return buf
+}
+
+def test_ztif_fixture_offsets() {
+  case zone.parse(fixture_bytes(), "Test/NY") {
+    (R.ok, z) then {
+      const jan = time.of(year: 2026, month: 1, day: 15, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+      expect_equal(-18000000, z.offset_at(jan))
+      const t1 = time.of(year: 2026, month: 3, day: 8, hour: 7, minute: 0, second: 0, ms: 0).unix_ms()
+      expect_equal(-18000000, z.offset_at(t1 - 1))
+      expect_equal(-14400000, z.offset_at(t1))
+      const t2 = time.of(year: 2026, month: 11, day: 1, hour: 6, minute: 0, second: 0, ms: 0).unix_ms()
+      expect_equal(-14400000, z.offset_at(t2 - 1))
+      expect_equal(-18000000, z.offset_at(t2))
+      const offs = z.offsets()
+      expect_equal(2, offs.length())
+      expect_true(util.contains_int(offs, -18000000))
+      expect_true(util.contains_int(offs, -14400000))
+      const at = time.of(year: 2026, month: 1, day: 15, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+      expect_equal("2026-01-15 07:00:00 Test/NY", zone.format_local(z, at))
+    }
+    (R.error, why) then { expect_fail("fixture parse failed: ${why}") }
+  }
+}
+
+def test_next_utc_skips_spring_gap() {
+  case zone.parse(fixture_bytes(), "Test/NY") {
+    (R.ok, z) then {
+      const s = schedule.daily(2, 30)
+      const now = time.of(year: 2026, month: 3, day: 8, hour: 0, minute: 0, second: 0, ms: 0).unix_ms()
+      case zone.next_utc(s, z, now) {
+        (R.ok, t) then {
+          expect_equal("2026-03-09T06:30:00.000Z", time.of_ms(t).format_iso())
+        }
+        (R.error, why) then { expect_fail("next_utc failed: ${why}") }
+      }
+      const s3 = schedule.daily(3, 30)
+      case zone.next_utc(s3, z, now) {
+        (R.ok, t) then {
+          expect_equal("2026-03-08T07:30:00.000Z", time.of_ms(t).format_iso())
+        }
+        (R.error, why) then { expect_fail("next_utc failed: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("fixture parse failed: ${why}") }
+  }
+}
+
+def test_next_utc_runs_once_on_fall_fold() {
+  case zone.parse(fixture_bytes(), "Test/NY") {
+    (R.ok, z) then {
+      const s = schedule.daily(1, 30)
+      const now = time.of(year: 2026, month: 11, day: 1, hour: 4, minute: 0, second: 0, ms: 0).unix_ms()
+      case zone.next_utc(s, z, now) {
+        (R.ok, t) then {
+          expect_equal("2026-11-01T05:30:00.000Z", time.of_ms(t).format_iso())
+          case zone.next_utc(s, z, t) {
+            (R.ok, t2) then {
+              expect_equal("2026-11-02T06:30:00.000Z", time.of_ms(t2).format_iso())
+            }
+            (R.error, why) then { expect_fail("next_utc failed: ${why}") }
+          }
+        }
+        (R.error, why) then { expect_fail("next_utc failed: ${why}") }
+      }
+      const during = time.of(year: 2026, month: 11, day: 1, hour: 6, minute: 0, second: 0, ms: 0).unix_ms()
+      case zone.next_utc(s, z, during) {
+        (R.ok, t) then {
+          expect_equal("2026-11-02T06:30:00.000Z", time.of_ms(t).format_iso())
+        }
+        (R.error, why) then { expect_fail("next_utc failed: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("fixture parse failed: ${why}") }
+  }
+}
+
+def test_utc_zone_and_names() {
+  const z = zone.utc()
+  expect_equal("UTC", z.name())
+  expect_equal(0, z.offset_at(0))
+  const s = schedule.daily(2, 30)
+  const now = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  case zone.next_utc(s, z, now) {
+    (R.ok, t) then {
+      expect_equal("2026-12-25T02:30:00.000Z", time.of_ms(t).format_iso())
+    }
+    (R.error, why) then { expect_fail("next_utc failed: ${why}") }
+  }
+  case zone.load("../etc/passwd") {
+    (R.ok, _) then { expect_fail("expected an invalid zone name to fail") }
+    (R.error, why) then { expect_true(why.index_of("invalid timezone name") >= 0) }
+  }
+  case zone.load("UTC") {
+    (R.ok, loaded) then { expect_equal("UTC", loaded.name()) }
+    (R.error, why) then { expect_fail("UTC load failed: ${why}") }
+  }
+}
+
+def test_parse_rejects_non_tzif() {
+  case zone.parse("not a zone".to_bytes(), "Bad") {
+    (R.ok, _) then { expect_fail("expected a non-TZif input to fail") }
+    (R.error, why) then { expect_true(why.index_of("not a TZif") >= 0) }
+  }
+}

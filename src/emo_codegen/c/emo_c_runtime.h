@@ -536,9 +536,8 @@ emo_value emo_net_write(int64_t fd, emo_str data);
 emo_value emo_net_close(int64_t fd, uintptr_t kind); /* (R.ok, handle) */
 int64_t emo_net_set_timeout(int64_t fd, double seconds); /* returns fd */
 
-/* Unix-domain sockets (the wayland package's road): the same
-   handle-cell shape, the same cooperative parking, one address family
-   different. */
+/* Unix-domain sockets: the same handle-cell shape, the same
+   cooperative parking, one address family different. */
 emo_value emo_net_listen_unix(emo_str path);
 emo_value emo_net_connect_unix(emo_str path, double timeout);
 
@@ -594,9 +593,9 @@ int64_t emo_str_to_int64(emo_str s);
 emo_value emo_str_split(emo_str s, emo_str sep); /* array of Strings */
 emo_str emo_str_replace(emo_str s, emo_str needle, emo_str with);
 
-/* An unimplemented surface (unix sockets, resolve, UDP on this
-   tier): the call compiles in any value position (noreturn) and fails
-   at runtime, honestly. */
+/* An unimplemented surface (resolve, UDP on this tier): the call
+   compiles in any value position (noreturn) and fails at runtime,
+   honestly. */
 int64_t emo_unsupported(const char *what);
 
 /* `Exception.new(message: ...)`: the value carries the message;

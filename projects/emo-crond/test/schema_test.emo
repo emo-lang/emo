@@ -40,6 +40,7 @@ def test_minimal_jobs_file() {
       expect_true(j.overlap() == job.Overlap.skip)
       expect_true(j.on_missed() == job.OnMissed.skip)
       expect_equal("", j.cwd())
+      expect_equal("", j.user())
       expect_equal(0, j.env().length())
     }
     (R.error, why) then {
@@ -108,5 +109,9 @@ def test_schema_errors() {
   case schema.load_source("job(name: \"x\", run: \"a\", schedule: \"every 5 minutes\")") {
     (R.ok, _) then { expect_fail("expected an error for a non-jobs result") }
     (R.error, why) then { expect_true(why.index_of("must evaluate to jobs") >= 0) }
+  }
+  case schema.load_source("jobs(entries: [job(name: \"bad name\", run: \"a\", schedule: \"every 5 minutes\")])") {
+    (R.ok, _) then { expect_fail("expected an error for a name with a space") }
+    (R.error, why) then { expect_true(why.index_of("may contain only") >= 0) }
   }
 }

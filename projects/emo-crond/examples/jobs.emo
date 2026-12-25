@@ -1,0 +1,33 @@
+// Example system jobs file: /etc/emo-crond/jobs.emo
+// The syntax is the config profile: one jobs(...) expression, no trailing commas.
+
+jobs(
+  timezone: "UTC",
+  entries: [
+    job(
+      name: "boot-greeting",
+      description: "run once when the daemon starts",
+      schedule: "on boot",
+      run: "echo emo-crond started",
+      user: "root",
+      timeout: "30s"
+    ),
+    job(
+      name: "nightly-backup",
+      description: "dump the database every night",
+      schedule: "every day at 03:00",
+      run: "echo backup placeholder",
+      user: "root",
+      timeout: "1h",
+      overlap: skip,
+      on_missed: run_once
+    ),
+    job(
+      name: "clean-tmp",
+      description: "remove stale temporary files",
+      schedule: "every 15 minutes",
+      run: "find /tmp -maxdepth 1 -mtime +7 -delete",
+      user: "nobody"
+    )
+  ]
+)

@@ -1,0 +1,733 @@
+import "file"
+import "os"
+import "slog"
+import "time"
+
+// The daemon core: a foreground scheduler with an injectable clock and
+// logger, so tests can step time without waiting and capture records
+// without touching stdout. Each tick reaps finished children, enforces
+// timeouts, fires due jobs, and reloads the jobs file when it changes.
+
+interface Clock {
+  def now_ms() Int64
+  def mono_ms() Int64
+}
+
+class RealClock {
+  def now_ms() Int64 {
+    return time.now().unix_ms()
+  }
+
+  def mono_ms() Int64 {
+    return time.mono() / 1000000
+  }
+}
+
+interface Log {
+  def info(msg String, attrs Map[String, String]) Void
+  def warn(msg String, attrs Map[String, String]) Void
+  def error(msg String, attrs Map[String, String]) Void
+}
+
+class SlogLog {
+  def init(logger slog.Logger) {
+    self.logger_v = logger
+  }
+
+  def with_time(attrs Map[String, String]) Map[String, String] {
+    const out = Map.new(("time", time.now().format_iso()))
+    const keys = attrs.keys()
+    for var i = 0; i < keys.length(); i = i + 1 {
+      out.set(keys[i], attrs.get(keys[i]))
+    }
+    return out
+  }
+
+  def info(msg String, attrs Map[String, String]) Void {
+    self.logger_v.info(msg, self.with_time(attrs))
+  }
+
+  def warn(msg String, attrs Map[String, String]) Void {
+    self.logger_v.warn(msg, self.with_time(attrs))
+  }
+
+  def error(msg String, attrs Map[String, String]) Void {
+    self.logger_v.error(msg, self.with_time(attrs))
+  }
+}
+
+const grace_ms = 5000
+const no_runs Array[Run] = []
+const no_states Array[JobState] = []
+
+class Run {
+  def init(pid Int64, job_name String, started_mono Int64, timeout_ms Int64, log_path String) {
+    self.pid_v = pid
+    self.job_name_v = job_name
+    self.started_mono_v = started_mono
+    self.timeout_ms_v = timeout_ms
+    self.log_path_v = log_path
+    self.term_sent_v = Box.new(false)
+    self.kill_at_v = Box.new(0 - 1)
+    self.kill_sent_v = Box.new(false)
+  }
+
+  def pid() Int64 { return self.pid_v }
+  def job_name() String { return self.job_name_v }
+  def started_mono() Int64 { return self.started_mono_v }
+  def timeout_ms() Int64 { return self.timeout_ms_v }
+  def log_path() String { return self.log_path_v }
+  def term_sent?() Bool { return self.term_sent_v.read() }
+  def kill_at() Int64 { return self.kill_at_v.read() }
+  def kill_sent?() Bool { return self.kill_sent_v.read() }
+
+  def sent_term(kill_at_ms Int64) Void {
+    self.term_sent_v.replace(true)
+    self.kill_at_v.replace(kill_at_ms)
+  }
+
+  def sent_kill() Void {
+    self.kill_sent_v.replace(true)
+    self.kill_at_v.replace(0 - 1)
+  }
+}
+
+class JobState {
+  def init(job job.Job, next_ms Int64, boot_pending Bool, runs Array[Run]) {
+    self.job_v = job
+    self.next_ms_v = Box.new(next_ms)
+    self.boot_pending_v = Box.new(boot_pending)
+    self.runs_v = Box.new(runs)
+  }
+
+  def job() job.Job { return self.job_v }
+  def next_ms() Int64 { return self.next_ms_v.read() }
+  def set_next_ms(ms Int64) Void { self.next_ms_v.replace(ms) }
+  def boot_pending?() Bool { return self.boot_pending_v.read() }
+  def set_boot_pending(b Bool) Void { self.boot_pending_v.replace(b) }
+  def runs() Array[Run] { return self.runs_v.read() }
+  def set_runs(rs Array[Run]) Void { self.runs_v.replace(rs) }
+}
+
+def fresh_next(j job.Job, z zone.Zone, now_ms Int64) (R, Int64) {
+  if j.schedule().is_boot() {
+    return (R.ok, 0 - 1)
+  }
+  case zone.next_utc(j.schedule(), z, now_ms) {
+    (R.error, why) then {
+      return (R.error, "emo-crond: job `${j.name()}`: ${why}")
+    }
+    (R.ok, t) then {
+      return (R.ok, t)
+    }
+  }
+  return (R.error, "emo-crond: unreachable")
+}
+
+def lookup_saved(pairs Array[(String, Int64)], name String) (Bool, Int64) {
+  for var i = 0; i < pairs.length(); i = i + 1 {
+    if pairs[i][0] == name {
+      return (true, pairs[i][1])
+    }
+  }
+  return (false, 0)
+}
+
+def find_state_index(states Array[JobState], name String) Int64 {
+  for var i = 0; i < states.length(); i = i + 1 {
+    if states[i].job().name() == name {
+      return i
+    }
+  }
+  return -1
+}
+
+def env_has(pairs Array[(String, String)], key String) Bool {
+  for var i = 0; i < pairs.length(); i = i + 1 {
+    if pairs[i][0] == key {
+      return true
+    }
+  }
+  return false
+}
+
+def validate_users(entries Array[job.Job], perm privs.Privs) (R, Int64) {
+  for var i = 0; i < entries.length(); i = i + 1 {
+    const j = entries[i]
+    const user = j.user()
+    if user.length() > 0 {
+      if !perm.is_root?() {
+        return (R.error, "emo-crond: job `${j.name()}` sets user `${user}`, but emo-crond is not running as root")
+      }
+      case perm.lookup(user) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, _) then { }
+      }
+    }
+  }
+  return (R.ok, 0)
+}
+
+def build_states(cfg job.Jobs, now_ms Int64, state_dir String, tz zone.Zone, perm privs.Privs) (R, Array[JobState]) {
+  const saved = store.load_state(state_dir)
+  const out ArrayBuilder[JobState] = ArrayBuilder.new()
+  const entries = cfg.entries()
+  case validate_users(entries, perm) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, _) then { }
+  }
+  for var i = 0; i < entries.length(); i = i + 1 {
+    const j = entries[i]
+    if j.schedule().is_boot() {
+      out.push(JobState.new(j, 0 - 1, true, no_runs))
+    } else {
+      const found = lookup_saved(saved, j.name())
+      var next_ms = 0 - 1
+      if found[0] && found[1] > now_ms {
+        next_ms = found[1]
+      } else {
+        if found[0] && j.on_missed() == job.OnMissed.run_once {
+          next_ms = found[1]
+        } else {
+          case fresh_next(j, tz, now_ms) {
+            (R.error, why) then { return (R.error, why) }
+            (R.ok, t) then { next_ms = t }
+          }
+        }
+      }
+      out.push(JobState.new(j, next_ms, false, no_runs))
+    }
+  }
+  return (R.ok, out.to_array())
+}
+
+def create(cfg job.Jobs, source String, clock Clock, log Log, tz zone.Zone, perm privs.Privs, state_dir String, jobs_path String, reload_ms Int64) (R, Daemon) {
+  if state_dir.length() == 0 {
+    return (R.error, "emo-crond: the state directory must not be empty")
+  }
+  store.mkdir_p(state_dir)
+  store.mkdir_p(state_dir + "/logs")
+  case build_states(cfg, clock.now_ms(), state_dir, tz, perm) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, states) then {
+      case control.listen(state_dir) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, server) then {
+          case perm.restrict_socket(server.path()) {
+            (R.error, why) then {
+              server.close()
+              return (R.error, why)
+            }
+            (R.ok, _) then { }
+          }
+          const d = Daemon.new(states, clock, log, tz, perm, state_dir, jobs_path, reload_ms, source, server)
+          return (R.ok, d)
+        }
+      }
+    }
+  }
+  return (R.error, "emo-crond: unreachable")
+}
+
+class Daemon {
+  def init(states Array[JobState], clock Clock, log Log, tz zone.Zone, perm privs.Privs, state_dir String, jobs_path String, reload_ms Int64, source String, server control.Server) {
+    self.states_v = Box.new(states)
+    self.clock_v = clock
+    self.log_v = log
+    self.tz_v = Box.new(tz)
+    self.perm_v = perm
+    self.state_dir_v = state_dir
+    self.jobs_path_v = jobs_path
+    self.reload_ms_v = reload_ms
+    self.last_source_v = Box.new(source)
+    self.last_reload_v = Box.new(clock.mono_ms())
+    self.dirty_v = Box.new(false)
+    self.seq_v = Box.new(0)
+    self.stop_requested_v = Box.new(false)
+    self.server_v = server
+  }
+
+  def stop_requested?() Bool {
+    return self.stop_requested_v.read()
+  }
+
+  def states() Array[JobState] {
+    return self.states_v.read()
+  }
+
+  def job_names() Array[String] {
+    const out ArrayBuilder[String] = ArrayBuilder.new()
+    const states = self.states_v.read()
+    for var i = 0; i < states.length(); i = i + 1 {
+      out.push(states[i].job().name())
+    }
+    return out.to_array()
+  }
+
+  def active_pids() Array[Int64] {
+    const out ArrayBuilder[Int64] = ArrayBuilder.new()
+    const states = self.states_v.read()
+    for var i = 0; i < states.length(); i = i + 1 {
+      const runs = states[i].runs()
+      for var r = 0; r < runs.length(); r = r + 1 {
+        out.push(runs[r].pid())
+      }
+    }
+    return out.to_array()
+  }
+
+  def tick() Void {
+    const now = self.clock_v.now_ms()
+    const mono = self.clock_v.mono_ms()
+    self.reload_if_needed(now, mono)
+    self.reap(mono)
+    self.check_timeouts(mono)
+    self.fire_due(now, mono)
+    self.persist_if_dirty()
+  }
+
+  def run_forever() Void {
+    self.log_v.info("daemon started", { "jobs": self.states_v.read().length().to_string(), "control": self.server_v.path() })
+    while !self.stop_requested?() {
+      self.tick()
+      if !self.stop_requested?() {
+        self.wait_control()
+      }
+    }
+    self.server_v.close()
+    self.log_v.info("daemon stopped", { "jobs": self.states_v.read().length().to_string() })
+  }
+
+  // Waits for a control connection with the next scheduling deadline as
+  // the timeout, so an idle daemon still ticks at least once a second and
+  // a request wakes it immediately.
+  def wait_control() Void {
+    const timeout_s = self.next_wait_ms().to_float64() / 1000.0
+    self.poll_control(timeout_s)
+  }
+
+  def poll_control(timeout_s Float64) Void {
+    case self.server_v.accept(timeout_s) {
+      (R.error, why) then {
+        if !control.is_timeout(why) {
+          self.log_v.warn("control accept failed", { "error": why })
+        }
+      }
+      (R.ok, conn) then {
+        case control.read_command(conn) {
+          (R.error, why) then {
+            self.log_v.warn("control read failed", { "error": why })
+          }
+          (R.ok, cmd) then {
+            if cmd.length() > 0 {
+              const res = self.handle_command(cmd)
+              const ok = res[0]
+              const text = res[1]
+              case control.respond(conn, ok, text) {
+                (R.error, why) then {
+                  self.log_v.warn("control write failed", { "error": why })
+                }
+                (R.ok, _) then { }
+              }
+            }
+          }
+        }
+        const _ = conn.close()
+      }
+    }
+  }
+
+  def next_wait_ms() Int64 {
+    const now = self.clock_v.now_ms()
+    var wait = 1000
+    const states = self.states_v.read()
+    for var i = 0; i < states.length(); i = i + 1 {
+      const st = states[i]
+      if st.boot_pending?() {
+        wait = 10
+      } else {
+        const due = st.next_ms()
+        if due >= 0 {
+          const d = due - now
+          if d <= 0 {
+            wait = 10
+          } else {
+            if d < wait {
+              wait = d
+            }
+          }
+        }
+      }
+    }
+    return wait
+  }
+
+  def reload_if_needed(now_ms Int64, mono_ms Int64) Void {
+    if self.jobs_path_v.length() == 0 || self.reload_ms_v <= 0 {
+      return
+    }
+    if mono_ms - self.last_reload_v.read() < self.reload_ms_v {
+      return
+    }
+    self.last_reload_v.replace(mono_ms)
+    case file.read(self.jobs_path_v) {
+      (R.error, why) then {
+        self.log_v.warn("reload read failed", { "error": why })
+      }
+      (R.ok, source) then {
+        if source == self.last_source_v.read() {
+          return
+        }
+        self.last_source_v.replace(source)
+        case schema.load_source(source) {
+          (R.error, why) then {
+            self.log_v.error("reload failed", { "error": why })
+          }
+          (R.ok, cfg) then {
+            case self.apply_reload(cfg, now_ms) {
+              (R.error, why) then {
+                self.log_v.error("reload failed", { "error": why })
+              }
+              (R.ok, _) then { }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  def apply_reload(cfg job.Jobs, now_ms Int64) (R, String) {
+    var z = self.tz_v.read()
+    if cfg.timezone() != z.name() {
+      case zone.load(cfg.timezone()) {
+        (R.error, why) then {
+          return (R.error, why)
+        }
+        (R.ok, loaded) then {
+          z = loaded
+        }
+      }
+    }
+    case self.rebuild_states(cfg, now_ms, z) {
+      (R.error, why) then {
+        return (R.error, why)
+      }
+      (R.ok, next_states) then {
+        self.tz_v.replace(z)
+        self.states_v.replace(next_states)
+        self.dirty_v.replace(true)
+        self.log_v.info("reloaded", { "entries": cfg.entries().length().to_string() })
+        return (R.ok, "reloaded ${cfg.entries().length()} entries")
+      }
+    }
+    return (R.error, "emo-crond: unreachable")
+  }
+
+  def rebuild_states(cfg job.Jobs, now_ms Int64, z zone.Zone) (R, Array[JobState]) {
+    const old_states = self.states_v.read()
+    const out ArrayBuilder[JobState] = ArrayBuilder.new()
+    var names Array[String] = []
+    const entries = cfg.entries()
+    case validate_users(entries, self.perm_v) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, _) then { }
+    }
+    for var i = 0; i < entries.length(); i = i + 1 {
+      const j = entries[i]
+      names = names.append(j.name())
+      const old_idx = find_state_index(old_states, j.name())
+      if old_idx >= 0 {
+        const old = old_states[old_idx]
+        if old.job() == j {
+          out.push(old)
+        } else {
+          case fresh_next(j, z, now_ms) {
+            (R.error, why) then { return (R.error, why) }
+            (R.ok, next_ms) then {
+              out.push(JobState.new(j, next_ms, j.schedule().is_boot(), old.runs()))
+            }
+          }
+        }
+      } else {
+        case fresh_next(j, z, now_ms) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, next_ms) then {
+            out.push(JobState.new(j, next_ms, j.schedule().is_boot(), no_runs))
+          }
+        }
+      }
+    }
+    for var k = 0; k < old_states.length(); k = k + 1 {
+      const old = old_states[k]
+      if !util.contains_str(names, old.job().name()) {
+        const runs = old.runs()
+        for var r = 0; r < runs.length(); r = r + 1 {
+          const _ = os.kill(0 - runs[r].pid(), os.sig_term)
+        }
+        self.log_v.info("job removed", { "job": old.job().name() })
+      }
+    }
+    return (R.ok, out.to_array())
+  }
+
+  def reap(mono_ms Int64) Void {
+    const states = self.states_v.read()
+    for var i = 0; i < states.length(); i = i + 1 {
+      const st = states[i]
+      const runs = st.runs()
+      const keep ArrayBuilder[Run] = ArrayBuilder.new()
+      for var r = 0; r < runs.length(); r = r + 1 {
+        const run = runs[r]
+        case os.waitpid_nohang(run.pid()) {
+          (R.error, why) then {
+            self.log_v.warn("reap failed", { "job": run.job_name(), "pid": run.pid().to_string(), "error": why })
+          }
+          (R.ok, hit) then {
+            const rpid = hit[0]
+            const status = hit[1]
+            if rpid == 0 {
+              keep.push(run)
+            } else {
+              const dur = mono_ms - run.started_mono()
+              if os.wait_exited(status) {
+                const code = os.wait_exit_code(status)
+                self.log_v.info("finished", { "job": run.job_name(), "pid": run.pid().to_string(), "exit": code.to_string(), "ms": dur.to_string(), "log": run.log_path() })
+              } else {
+                if os.wait_signaled(status) {
+                  const sig = os.wait_signal(status)
+                  self.log_v.warn("killed", { "job": run.job_name(), "pid": run.pid().to_string(), "signal": sig.to_string(), "ms": dur.to_string(), "log": run.log_path() })
+                } else {
+                  self.log_v.info("exited", { "job": run.job_name(), "pid": run.pid().to_string(), "ms": dur.to_string(), "log": run.log_path() })
+                }
+              }
+            }
+          }
+        }
+      }
+      st.set_runs(keep.to_array())
+    }
+  }
+
+  def check_timeouts(mono_ms Int64) Void {
+    const states = self.states_v.read()
+    for var i = 0; i < states.length(); i = i + 1 {
+      const runs = states[i].runs()
+      for var r = 0; r < runs.length(); r = r + 1 {
+        const run = runs[r]
+        if run.timeout_ms() > 0 {
+          if !run.term_sent?() {
+            if mono_ms - run.started_mono() >= run.timeout_ms() {
+              const _ = os.kill(0 - run.pid(), os.sig_term)
+              run.sent_term(mono_ms + grace_ms)
+              self.log_v.warn("timeout", { "job": run.job_name(), "pid": run.pid().to_string(), "ms": run.timeout_ms().to_string() })
+            }
+          } else {
+            if !run.kill_sent?() && mono_ms >= run.kill_at() {
+              const _ = os.kill(0 - run.pid(), os.sig_kill)
+              run.sent_kill()
+              self.log_v.warn("timeout kill", { "job": run.job_name(), "pid": run.pid().to_string() })
+            }
+          }
+        }
+      }
+    }
+  }
+
+  def fire_due(now_ms Int64, mono_ms Int64) Void {
+    const states = self.states_v.read()
+    for var i = 0; i < states.length(); i = i + 1 {
+      const st = states[i]
+      const j = st.job()
+      if st.boot_pending?() {
+        st.set_boot_pending(false)
+        const _ = self.start_job(st, now_ms, mono_ms)
+        self.dirty_v.replace(true)
+      } else {
+        const due = st.next_ms()
+        if due >= 0 && due <= now_ms {
+          const _ = self.start_job(st, now_ms, mono_ms)
+          case zone.next_utc(j.schedule(), self.tz_v.read(), now_ms) {
+            (R.ok, t) then { st.set_next_ms(t) }
+            (R.error, why) then {
+              st.set_next_ms(0 - 1)
+              self.log_v.error("no next run", { "job": j.name(), "error": why })
+            }
+          }
+          self.dirty_v.replace(true)
+        }
+      }
+    }
+  }
+
+  def start_job(st JobState, now_ms Int64, mono_ms Int64) (R, String) {
+    const j = st.job()
+    const active = st.runs()
+    if active.length() > 0 {
+      if j.overlap() == job.Overlap.skip {
+        self.log_v.info("skipped", { "job": j.name(), "reason": "overlap" })
+        return (R.ok, "skipped (overlap)")
+      }
+      if j.overlap() == job.Overlap.kill_previous {
+        for var i = 0; i < active.length(); i = i + 1 {
+          const old = active[i]
+          const _ = os.kill(0 - old.pid(), os.sig_term)
+          self.log_v.info("killing previous", { "job": j.name(), "pid": old.pid().to_string() })
+        }
+      }
+    }
+    const seq = self.seq_v.read() + 1
+    self.seq_v.replace(seq)
+    const user = j.user()
+    var cwd = j.cwd()
+    var uid = 0
+    var gid = 0
+    var child_env = j.env()
+    if user.length() > 0 {
+      case self.perm_v.lookup(user) {
+        (R.error, why) then {
+          self.log_v.error("spawn failed", { "job": j.name(), "error": why })
+          return (R.error, why)
+        }
+        (R.ok, acc) then {
+          uid = acc[0]
+          gid = acc[1]
+          const home = acc[2]
+          if cwd.length() == 0 {
+            cwd = home
+          }
+          if !env_has(child_env, "HOME") {
+            child_env = child_env.append(("HOME", home))
+          }
+          if !env_has(child_env, "USER") {
+            child_env = child_env.append(("USER", user))
+          }
+          if !env_has(child_env, "LOGNAME") {
+            child_env = child_env.append(("LOGNAME", user))
+          }
+        }
+      }
+    }
+    const log_path = "${self.state_dir_v}/logs/${j.name()}-${now_ms}-${seq}.log"
+    case exec.spawn(j.run(), cwd, child_env, log_path, self.perm_v, user, uid, gid) {
+      (R.error, why) then {
+        self.log_v.error("spawn failed", { "job": j.name(), "error": why })
+        return (R.error, why)
+      }
+      (R.ok, pid) then {
+        var tmo = 0
+        if j.has_timeout?() {
+          tmo = j.timeout_ms()
+        }
+        const run = Run.new(pid, j.name(), mono_ms, tmo, log_path)
+        st.set_runs(active.append(run))
+        self.log_v.info("started", { "job": j.name(), "pid": pid.to_string(), "log": log_path })
+        return (R.ok, "started pid ${pid}")
+      }
+    }
+    return (R.error, "emo-crond: unreachable")
+  }
+
+  def run_now(name String) (R, String) {
+    const states = self.states_v.read()
+    const idx = find_state_index(states, name)
+    if idx < 0 {
+      return (R.error, "emo-crond: job `${name}` not found")
+    }
+    return self.start_job(states[idx], self.clock_v.now_ms(), self.clock_v.mono_ms())
+  }
+
+  def control_reload() (R, String) {
+    if self.jobs_path_v.length() == 0 {
+      return (R.error, "emo-crond: no jobs file to reload")
+    }
+    case file.read(self.jobs_path_v) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, source) then {
+        self.last_source_v.replace(source)
+        case schema.load_source(source) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, cfg) then {
+            return self.apply_reload(cfg, self.clock_v.now_ms())
+          }
+        }
+      }
+    }
+    return (R.error, "emo-crond: unreachable")
+  }
+
+  def build_status() String {
+    const tz = self.tz_v.read()
+    var out = "pid: ${os.getpid()}\n"
+    out = out + "timezone: ${tz.name()}\n"
+    const states = self.states_v.read()
+    out = out + "jobs: ${states.length()}\n"
+    for var i = 0; i < states.length(); i = i + 1 {
+      const st = states[i]
+      const j = st.job()
+      var next_text = "on boot"
+      if !j.schedule().is_boot() {
+        const nm = st.next_ms()
+        if nm < 0 {
+          next_text = "none"
+        } else {
+          next_text = time.of_ms(nm).format_iso()
+        }
+      }
+      const runs = st.runs()
+      var pids = ""
+      for var r = 0; r < runs.length(); r = r + 1 {
+        pids = pids + " " + runs[r].pid().to_string()
+      }
+      out = out + "job ${j.name()} next=${next_text} running=${runs.length()}${pids}\n"
+    }
+    return out
+  }
+
+  def handle_command(cmd String) (Bool, String) {
+    if cmd == "status" {
+      return (true, self.build_status())
+    }
+    if cmd == "stop" {
+      self.stop_requested_v.replace(true)
+      return (true, "stopping\n")
+    }
+    if cmd == "reload" {
+      case self.control_reload() {
+        (R.error, why) then { return (false, why + "\n") }
+        (R.ok, msg) then { return (true, msg + "\n") }
+      }
+    }
+    if cmd.starts_with("run-now ") {
+      const name = cmd.substring(8, cmd.length() - 8).trim()
+      if name.length() == 0 {
+        return (false, "run-now needs a job name\n")
+      }
+      case self.run_now(name) {
+        (R.error, why) then { return (false, why + "\n") }
+        (R.ok, msg) then { return (true, msg + "\n") }
+      }
+    }
+    return (false, "unknown command `${cmd}`\n")
+  }
+
+  def persist_if_dirty() Void {
+    if !self.dirty_v.read() {
+      return
+    }
+    self.dirty_v.replace(false)
+    const pairs ArrayBuilder[(String, Int64)] = ArrayBuilder.new()
+    const states = self.states_v.read()
+    for var i = 0; i < states.length(); i = i + 1 {
+      const st = states[i]
+      if !st.job().schedule().is_boot() && st.next_ms() >= 0 {
+        pairs.push((st.job().name(), st.next_ms()))
+      }
+    }
+    case store.save_state(self.state_dir_v, pairs.to_array()) {
+      (R.error, why) then {
+        self.log_v.warn("state save failed", { "error": why })
+      }
+      (R.ok, _) then { }
+    }
+  }
+}

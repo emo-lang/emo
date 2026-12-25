@@ -1,0 +1,650 @@
+import "file"
+import "os"
+import "time"
+
+class FakeClock {
+  def init(start_ms Int64) {
+    self.wall_v = Box.new(start_ms)
+    self.mono_v = Box.new(start_ms)
+  }
+
+  def now_ms() Int64 { return self.wall_v.read() }
+  def mono_ms() Int64 { return self.mono_v.read() }
+
+  def advance(ms Int64) Void {
+    self.wall_v.replace(self.wall_v.read() + ms)
+    self.mono_v.replace(self.mono_v.read() + ms)
+  }
+}
+
+def attrs_text(attrs Map[String, String]) String {
+  const keys = attrs.keys()
+  var out = ""
+  for var i = 0; i < keys.length(); i = i + 1 {
+    if i > 0 {
+      out = out + " "
+    }
+    out = out + keys[i] + "=" + attrs.get(keys[i])
+  }
+  return out
+}
+
+class FakePrivs {
+  def init(root Bool, home String, drop_ok Bool) {
+    self.root_v = root
+    self.home_v = home
+    self.drop_ok_v = drop_ok
+  }
+
+  def is_root?() Bool { return self.root_v }
+
+  def alive?(pid Int64) Bool { return pid == os.getpid() }
+
+  def lookup(user String) (R, (Int64, Int64, String)) {
+    if user == "alice" || user == "root" {
+      return (R.ok, (1000, 1000, self.home_v))
+    }
+    return (R.error, "emo-crond: user `${user}` not found in /etc/passwd")
+  }
+
+  def drop(user String, uid Int64, gid Int64) (R, Int64) {
+    if self.drop_ok_v {
+      return (R.ok, 0)
+    }
+    return (R.error, "emo-crond: privilege drop denied")
+  }
+
+  def restrict_socket(path String) (R, Int64) {
+    return (R.ok, 0)
+  }
+}
+
+class MemLog {
+  def init() {
+    const empty Array[String] = []
+    self.lines = Box.new(empty)
+  }
+
+  def push(line String) Void {
+    self.lines.replace(self.lines.read().append(line))
+  }
+
+  def info(msg String, attrs Map[String, String]) Void {
+    self.push("info " + msg + " " + attrs_text(attrs))
+  }
+
+  def warn(msg String, attrs Map[String, String]) Void {
+    self.push("warn " + msg + " " + attrs_text(attrs))
+  }
+
+  def error(msg String, attrs Map[String, String]) Void {
+    self.push("error " + msg + " " + attrs_text(attrs))
+  }
+
+  def count(needle String) Int64 {
+    var n = 0
+    const ls = self.lines.read()
+    for var i = 0; i < ls.length(); i = i + 1 {
+      if ls[i].index_of(needle) >= 0 {
+        n = n + 1
+      }
+    }
+    return n
+  }
+
+  def has(needle String) Bool {
+    return self.count(needle) > 0
+  }
+
+  def text() String {
+    return util.join(self.lines.read(), "\n")
+  }
+}
+
+def tmp_dir(tag String) String {
+  const dir = "/tmp/emo-crond-test-" + os.getpid().to_string() + "-" + time.now().unix_ms().to_string() + "-" + tag
+  store.mkdir_p(dir)
+  return dir
+}
+
+def wait_for(d daemon.Daemon, log MemLog, needle String, at_least Int64) Bool {
+  var tries = 0
+  var ok = false
+  while tries < 80 && !ok {
+    d.tick()
+    if log.count(needle) >= at_least {
+      ok = true
+    } else {
+      time.sleep(0.05)
+      tries = tries + 1
+    }
+  }
+  return ok
+}
+
+def test_daemon_fires_and_reaps() {
+  const dir = tmp_dir("fire")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"hello\", schedule: \"every minute\", run: \"echo hello-from-run > out.txt\", cwd: \"" + dir + "\", timeout: \"10s\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          d.tick()
+          expect_equal(0, log.count("started"))
+          clock.advance(60000)
+          d.tick()
+          expect_equal(1, log.count("started"))
+          expect_true(wait_for(d, log, "finished", 1))
+          expect_true(log.has("exit=0"))
+          expect_equal(0, d.active_pids().length())
+          case file.read(dir + "/out.txt") {
+            (R.ok, text) then { expect_equal("hello-from-run\n", text) }
+            (R.error, why) then { expect_fail("output file missing: ${why}") }
+          }
+          const next_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 2, second: 0, ms: 0).unix_ms()
+          case file.read(dir + "/state.tsv") {
+            (R.ok, text) then {
+              expect_true(text.index_of("hello\t" + next_ms.to_string()) >= 0)
+            }
+            (R.error, why) then { expect_fail("state file missing: ${why}") }
+          }
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_boot_job_runs_once() {
+  const dir = tmp_dir("boot")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"booted\", schedule: \"on boot\", run: \"echo booted > boot.txt\", cwd: \"" + dir + "\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          d.tick()
+          expect_equal(1, log.count("started"))
+          expect_true(wait_for(d, log, "finished", 1))
+          d.tick()
+          d.tick()
+          expect_equal(1, log.count("started"))
+          case file.read(dir + "/boot.txt") {
+            (R.ok, text) then { expect_equal("booted\n", text) }
+            (R.error, why) then { expect_fail("output file missing: ${why}") }
+          }
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_timeout_kills_process_group() {
+  const dir = tmp_dir("timeout")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"slow\", schedule: \"every minute\", run: \"sleep 30\", cwd: \"" + dir + "\", timeout: \"1s\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          clock.advance(60000)
+          d.tick()
+          expect_equal(1, log.count("started"))
+          clock.advance(1000)
+          d.tick()
+          expect_true(log.has("warn timeout"))
+          expect_true(wait_for(d, log, "killed", 1))
+          expect_true(log.has("signal=15"))
+          expect_equal(0, d.active_pids().length())
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_overlap_skip() {
+  const dir = tmp_dir("skip")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"slow\", schedule: \"every minute\", run: \"sleep 30\", cwd: \"" + dir + "\", overlap: skip)])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          clock.advance(60000)
+          d.tick()
+          expect_equal(1, log.count("started"))
+          const pids = d.active_pids()
+          expect_equal(1, pids.length())
+          clock.advance(60000)
+          d.tick()
+          expect_equal(1, log.count("started"))
+          expect_true(log.has("skipped"))
+          const _ = os.kill(0 - pids[0], os.sig_term)
+          expect_true(wait_for(d, log, "killed", 1))
+          expect_equal(0, d.active_pids().length())
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_overlap_kill_previous() {
+  const dir = tmp_dir("killprev")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"slow\", schedule: \"every minute\", run: \"sleep 30\", cwd: \"" + dir + "\", overlap: kill_previous)])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          clock.advance(60000)
+          d.tick()
+          expect_equal(1, log.count("started"))
+          clock.advance(60000)
+          d.tick()
+          expect_equal(2, log.count("started"))
+          expect_true(log.has("killing previous"))
+          expect_true(wait_for(d, log, "killed", 1))
+          const pids = d.active_pids()
+          expect_equal(1, pids.length())
+          const _ = os.kill(0 - pids[0], os.sig_term)
+          expect_true(wait_for(d, log, "killed", 2))
+          expect_equal(0, d.active_pids().length())
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_on_missed_policies() {
+  const now_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 10, second: 0, ms: 0).unix_ms()
+  const past_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 2, second: 0, ms: 0).unix_ms()
+  const src_run = "jobs(entries: [job(name: \"hello\", schedule: \"every minute\", run: \"true\", on_missed: run_once)])"
+  case schema.load_source(src_run) {
+    (R.ok, cfg) then {
+      const dir = tmp_dir("missed-run")
+      case store.save_state(dir, [("hello", past_ms)]) {
+        (R.ok, _) then { }
+        (R.error, why) then { expect_fail("state save failed: ${why}") }
+      }
+      const clock = FakeClock.new(now_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src_run, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          d.tick()
+          expect_equal(1, log.count("started"))
+          expect_true(wait_for(d, log, "finished", 1))
+          d.tick()
+          expect_equal(1, log.count("started"))
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+  const src_skip = "jobs(entries: [job(name: \"hello\", schedule: \"every minute\", run: \"true\", on_missed: skip)])"
+  case schema.load_source(src_skip) {
+    (R.ok, cfg) then {
+      const dir = tmp_dir("missed-skip")
+      case store.save_state(dir, [("hello", past_ms)]) {
+        (R.ok, _) then { }
+        (R.error, why) then { expect_fail("state save failed: ${why}") }
+      }
+      const clock = FakeClock.new(now_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src_skip, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          d.tick()
+          expect_equal(0, log.count("started"))
+          clock.advance(60000)
+          d.tick()
+          expect_equal(1, log.count("started"))
+          expect_true(wait_for(d, log, "finished", 1))
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_reload_jobs_file() {
+  const dir = tmp_dir("reload")
+  const jobs_path = dir + "/jobs.emo"
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src1 = "jobs(entries: [job(name: \"a\", schedule: \"every minute\", run: \"true\")])"
+  case file.write(jobs_path, src1) {
+    (R.ok, _) then { }
+    (R.error, why) then { expect_fail("cannot write jobs file: ${why}") }
+  }
+  case schema.load_source(src1) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src1, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, jobs_path, 5000) {
+        (R.ok, d) then {
+          expect_equal(1, d.job_names().length())
+          const src2 = "jobs(entries: [job(name: \"a\", schedule: \"every 5 minutes\", run: \"true\"), job(name: \"b\", schedule: \"every minute\", run: \"true\")])"
+          case file.write(jobs_path, src2) {
+            (R.ok, _) then { }
+            (R.error, why) then { expect_fail("cannot write jobs file: ${why}") }
+          }
+          clock.advance(5000)
+          d.tick()
+          expect_true(log.has("reloaded"))
+          expect_equal(2, d.job_names().length())
+          case file.write(jobs_path, "jobs(entries: [job(name: \"broken\")])") {
+            (R.ok, _) then { }
+            (R.error, why) then { expect_fail("cannot write jobs file: ${why}") }
+          }
+          clock.advance(5000)
+          d.tick()
+          expect_true(log.has("reload failed"))
+          expect_equal(2, d.job_names().length())
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_pidfile_single_instance() {
+  const dir = tmp_dir("pid")
+  const perm = FakePrivs.new(true, dir, true)
+  case store.acquire(dir, perm) {
+    (R.ok, pid) then {
+      expect_equal(os.getpid(), pid)
+      case store.acquire(dir, perm) {
+        (R.ok, _) then { expect_fail("a second acquire should fail") }
+        (R.error, why) then { expect_true(why.index_of("another instance") >= 0) }
+      }
+      store.release(dir)
+      case store.acquire(dir, perm) {
+        (R.ok, pid2) then { expect_equal(os.getpid(), pid2) }
+        (R.error, why) then { expect_fail("acquire after release failed: ${why}") }
+      }
+      store.release(dir)
+    }
+    (R.error, why) then { expect_fail("acquire failed: ${why}") }
+  }
+}
+
+def test_user_job_requires_root() {
+  const dir = tmp_dir("user-nonroot")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"rooted\", schedule: \"every minute\", run: \"true\", user: \"root\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(false, dir, true), dir, "", 0) {
+        (R.ok, _) then { expect_fail("expected an error when not running as root") }
+        (R.error, why) then { expect_true(why.index_of("not running as root") >= 0) }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_user_job_runs_in_home() {
+  const home = tmp_dir("user-home")
+  const state = tmp_dir("user-state")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"alice-job\", schedule: \"on boot\", run: \"echo $HOME-$USER > marker.txt\", user: \"alice\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, home, true), state, "", 0) {
+        (R.ok, d) then {
+          d.tick()
+          expect_equal(1, log.count("started"))
+          expect_true(wait_for(d, log, "finished", 1))
+          expect_true(log.has("exit=0"))
+          case file.read(home + "/marker.txt") {
+            (R.ok, text) then { expect_equal(home + "-alice\n", text) }
+            (R.error, why) then { expect_fail("home output missing: ${why}") }
+          }
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_user_drop_failure_exits_126() {
+  const dir = tmp_dir("user-denied")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"alice-job\", schedule: \"on boot\", run: \"echo nope > shouldnot.txt\", cwd: \"" + dir + "\", user: \"alice\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, false), dir, "", 0) {
+        (R.ok, d) then {
+          d.tick()
+          expect_true(wait_for(d, log, "finished", 1))
+          expect_true(log.has("exit=126"))
+          case file.read(dir + "/shouldnot.txt") {
+            (R.ok, _) then { expect_fail("command must not run after a failed drop") }
+            (R.error, _) then { }
+          }
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_user_unknown_fails_at_create() {
+  const dir = tmp_dir("user-unknown")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"ghost-job\", schedule: \"every minute\", run: \"true\", user: \"nobody-here\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, _) then { expect_fail("expected an error for an unknown user") }
+        (R.error, why) then { expect_true(why.index_of("not found") >= 0) }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def ctl_send(d daemon.Daemon, dir String, cmd String) String {
+  const path = control.socket_path(dir)
+  case control.connect(path, 5.0) {
+    (R.error, why) then { return "CONNECT_ERROR ${why}" }
+    (R.ok, conn) then {
+      const _ = conn.set_timeout(5.0)
+      case control.send_command(conn, cmd) {
+        (R.error, why) then { return "WRITE_ERROR ${why}" }
+        (R.ok, _) then { }
+      }
+      d.poll_control(0.5)
+      case control.read_reply(conn) {
+        (R.ok, text) then {
+          const _ = conn.close()
+          return text
+        }
+        (R.error, why) then {
+          const _ = conn.close()
+          return "NO_RESPONSE ${why}"
+        }
+      }
+    }
+  }
+  return "UNREACHABLE"
+}
+
+def test_control_status_and_run_now() {
+  const dir = tmp_dir("ctl-status")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"hello\", schedule: \"every minute\", run: \"true\", cwd: \"" + dir + "\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          const st = ctl_send(d, dir, "status")
+          expect_true(st.index_of("ok\n") == 0)
+          expect_true(st.index_of("jobs: 1") >= 0)
+          expect_true(st.index_of("job hello next=2026-12-24T12:01:00.000Z running=0") >= 0)
+          const rn = ctl_send(d, dir, "run-now hello")
+          expect_true(rn.index_of("ok\n") == 0)
+          expect_true(rn.index_of("started pid") >= 0)
+          expect_equal(1, log.count("started"))
+          expect_true(wait_for(d, log, "finished", 1))
+          const nf = ctl_send(d, dir, "run-now nope")
+          expect_true(nf.index_of("error\n") == 0)
+          expect_true(nf.index_of("not found") >= 0)
+          const bad = ctl_send(d, dir, "bogus")
+          expect_true(bad.index_of("error\n") == 0)
+          expect_true(bad.index_of("unknown command") >= 0)
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_control_reload() {
+  const dir = tmp_dir("ctl-reload")
+  const jobs_path = dir + "/jobs.emo"
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src1 = "jobs(entries: [job(name: \"a\", schedule: \"every minute\", run: \"true\")])"
+  case file.write(jobs_path, src1) {
+    (R.ok, _) then { }
+    (R.error, why) then { expect_fail("cannot write jobs file: ${why}") }
+  }
+  case schema.load_source(src1) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src1, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, jobs_path, 0) {
+        (R.ok, d) then {
+          const src2 = "jobs(entries: [job(name: \"a\", schedule: \"every minute\", run: \"true\"), job(name: \"b\", schedule: \"every minute\", run: \"true\")])"
+          case file.write(jobs_path, src2) {
+            (R.ok, _) then { }
+            (R.error, why) then { expect_fail("cannot write jobs file: ${why}") }
+          }
+          const r = ctl_send(d, dir, "reload")
+          expect_true(r.index_of("ok\n") == 0)
+          expect_true(r.index_of("reloaded 2 entries") >= 0)
+          expect_equal(2, d.job_names().length())
+          case file.write(jobs_path, "jobs(entries: [job(name: \"broken\")])") {
+            (R.ok, _) then { }
+            (R.error, why) then { expect_fail("cannot write jobs file: ${why}") }
+          }
+          const r2 = ctl_send(d, dir, "reload")
+          expect_true(r2.index_of("error\n") == 0)
+          expect_equal(2, d.job_names().length())
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_control_stop() {
+  const dir = tmp_dir("ctl-stop")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"hello\", schedule: \"every minute\", run: \"true\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          expect_false(d.stop_requested?())
+          const r = ctl_send(d, dir, "stop")
+          expect_true(r.index_of("ok\n") == 0)
+          expect_true(r.index_of("stopping") >= 0)
+          expect_true(d.stop_requested?())
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_control_idle_wait() {
+  const dir = tmp_dir("ctl-idle")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"hello\", schedule: \"every minute\", run: \"true\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          d.poll_control(0.05)
+          expect_false(log.has("control accept failed"))
+          expect_false(d.stop_requested?())
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_control_request_unreachable() {
+  const path = "/tmp/emo-crond-missing-" + os.getpid().to_string() + ".sock"
+  const _ = os.unlink(path)
+  case control.request(path, "status", 0.5) {
+    (R.error, why) then { expect_true(why.index_of("unix socket") >= 0) }
+    (R.ok, _) then { expect_fail("expected a connect failure") }
+  }
+}
+
+def test_run_now_does_not_hold_control_connection() {
+  const dir = tmp_dir("ctl-fd")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"slow\", schedule: \"every minute\", run: \"sleep 2\", cwd: \"" + dir + "\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          const started = time.mono()
+          const r = ctl_send(d, dir, "run-now slow")
+          const elapsed_ms = (time.mono() - started) / 1000000
+          expect_true(r.index_of("ok\n") == 0)
+          expect_true(elapsed_ms < 1000)
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}

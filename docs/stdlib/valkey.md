@@ -224,8 +224,8 @@ case valkey.connect("127.0.0.1", listener.port(), 5.0) {
 
 - **Three targets.** The package declares `targets = ["ocaml", "c",
   "typescript"]`; resolution refuses it for wasm, BEAM, and riscv64
-  builds. On `c`, UDP and Unix-domain sockets stay refused (inherited
-  from `net`), and names resolve to IPv4 addresses only.
+  builds. On `c`, UDP and `net.resolve` stay refused (inherited from
+  `net`), and names resolve to IPv4 addresses only.
 - **RESP2.** The client speaks the protocol Valkey answers without a
   `HELLO` upgrade: no boolean, double, verbatim, map, set, or push
   replies arrive, and none of the doors would read them. RESP3's

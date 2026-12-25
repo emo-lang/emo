@@ -1,8 +1,7 @@
 # emo-crond — the plan
 
-**Status:** M1 complete; M2 in progress — job model, schema, and `check`
-landed; crontab import remains. `emo check` clean, native build clean; tests
-34/34 passing (`emo test`).
+**Status:** M1–M5 complete. `emo check` clean, native build clean; tests
+70/70 passing (`emo test`).
 
 **Source of truth for the design:** this file
 
@@ -32,16 +31,16 @@ problem this project solves; the daemon comes after it.
 
 - A readable jobs file (section 3): natural phrases, named structured fields,
   and a cron-compatible escape hatch.
-- `emocrond explain <schedule>`: translate any schedule into a sentence and
+- `emo-crond explain <schedule>`: translate any schedule into a sentence and
   list its next runs.
-- `emocrond check <file>`: evaluate a jobs file, validate every job, print
+- `emo-crond check <file>`: evaluate a jobs file, validate every job, print
   each job's next runs.
-- `emocrond run`: a foreground daemon (systemd owns the process) that loads
+- `emo-crond run`: a foreground daemon (systemd owns the process) that loads
   the jobs file, forks a child per run, and logs structured records.
 - Per-job `timeout`, `overlap`, `on_missed`, `cwd`, and `env`.
 - Single binary, no runtime dependency: `emo build -t c` on Linux.
-- Per-user mode first (`~/.config/emocrond/jobs.emo`). System mode
-  (`/etc/emocrond/jobs.emo`, `/etc/cron.d`-style user field) follows once the
+- Per-user mode first (`~/.config/emo-crond/jobs.emo`). System mode
+  (`/etc/emo-crond/jobs.emo`, `/etc/cron.d`-style user field) follows once the
   timezone and privilege pieces land (M4).
 
 ### Non-goals for v1
@@ -61,7 +60,7 @@ problem this project solves; the daemon comes after it.
 A jobs file names a timezone once and holds a list of jobs:
 
 ```emo
-// ~/.config/emocrond/jobs.emo
+// ~/.config/emo-crond/jobs.emo
 jobs(
   timezone: "Asia/Shanghai",
   entries: [
@@ -180,6 +179,7 @@ the result as a phrase and names the OR rule when it applies.
 | `on_missed` | `skip` / `run_once` | `skip` | what happens to runs missed while the daemon was down |
 | `cwd` | String | user's home | working directory of the child |
 | `env` | map of String → String | none | extra environment for the child |
+| `user` | String | `""` | system-mode user; child drops privileges, cwd defaults to the user's home, and `HOME`/`USER`/`LOGNAME` fill in when the job's env lacks them |
 
 `overlap: skip` as the default is deliberate: cron lets runs pile up silently,
 which is a common incident; skipping is the safe default and `allow` is one
@@ -206,40 +206,80 @@ when rendering explanations.
 
 ## 5. Daemon architecture (M3+)
 
-- One foreground process (systemd `Type=simple`), no self-daemonizing.
-- The scheduler is an Emo process loop: compute the nearest deadline over all
-  jobs with `next_after`, sleep until it (`time.sleep`), fire due jobs, repeat.
-  `time.mono()` backs elapsed time so wall-clock jumps do not stall firing.
-- Each run forks a real child: `setpgid(0, 0)` → reset signals → set cwd and
-  env → `dup2` stdout/stderr to a pipe → `execvp("/bin/sh", ["-c", run])`.
+- One foreground process (systemd `Type=simple`), no self-daemonizing. The
+  clock and logger are interfaces (`Clock`, `Log`) so tests step time without
+  waiting and capture records without touching stdout; `RealClock` wraps
+  `time.now`/`time.mono` and `SlogLog` wraps a `slog.Logger`.
+- The loop is a tick: reload, reap, check timeouts, fire due jobs, persist
+  state, then wait at most 1 s on the control socket (`next_wait_ms` shrinks
+  for a nearer due time); an arriving connection wakes the wait immediately.
+  Wall clock decides "due"; the monotonic clock measures run duration and
+  timeout grace so wall-clock jumps do not stall firing or timeouts.
+- Each run forks a real child: `setpgid(0, 0)` → `dup2` stdout/stderr onto a
+  per-run log file (`<state-dir>/logs/<job>-<now-ms>-<seq>.log`), stdin onto
+  `/dev/null` → set cwd and env → `execv("/bin/sh", ["/bin/sh", "-c", run])`.
+  The parent also calls `setpgid(pid, pid)` so the group exists immediately.
   This is the discipline `projects/emo-shell` and `examples/os_demo` already
   use.
-- Reaping: `time.tick(1)` + `os.waitpid_nohang` polling (the stdlib has no
-  SIGCHLD handler yet). Timeout kills `-pid` (the whole process group) with
-  SIGTERM, then SIGKILL after a grace period.
-- Logs: `slog` (JSON or logfmt) to stdout (journald picks it up) and/or a log
-  file. Each run records job, start, end, exit status, duration, output tail.
-- State: pidfile and per-job last-run state under `/run/emocrond/` and
-  `~/.local/state/emocrond/`, written atomically (`file.write` + `os.rename`).
-- Single instance: pidfile plus `os.kill(pid, 0)` liveness probe.
-- Control plane (M4): Unix-domain socket via `net`; commands `reload`,
-  `status`, `run-now <name>`, `stop`. Reload can also be a periodic re-read
-  of the jobs file.
-- The daemon itself does not read the deprecated `emocrond` dirs until M4.
+- Reaping: `os.waitpid_nohang` on each tick (the stdlib has no SIGCHLD
+  handler yet). A timeout sends SIGTERM to `-pid` (the whole process group)
+  and SIGKILL after a 5 s grace; exit status, signal, duration, and log path
+  are logged.
+- Overlap: `skip` (the default) logs `skipped`; `allow` starts another
+  concurrent run; `kill_previous` sends SIGTERM to the old group and starts
+  the new run.
+- `on_missed`: the next-due table (`<state-dir>/state.tsv`, `name<TAB>ms`)
+  is written atomically (`file.write` + `os.rename`) when a job fires. On
+  startup a persisted past due fires once for `run_once`, while `skip`
+  recomputes the next time after now. `on boot` jobs fire once per start.
+- Logs: `slog` (logfmt in the CLI) to stdout — journald picks it up — with
+  each record carrying a `time` attribute (RFC 3339 UTC) and records for
+  daemon start, started, finished/killed, skipped, killing previous, timeout,
+  timeout kill, reload, reload failure, and job removal.
+- Single instance: pidfile `<state-dir>/emo-crond.pid`; liveness is a
+  `kill(pid, 0)` probe behind `Privs` (Linux and macOS alike), and a stale
+  pidfile is removed at startup.
+- Reload: the jobs file is re-read every 5 s; unchanged text is ignored, a
+  parse failure is logged and the old jobs stay, and a valid change keeps
+  unchanged jobs' state and running children while removed jobs' groups get
+  SIGTERM.
+- Jobs carrying `user` are validated at create and on reload: the daemon must
+  run as root and the account must exist in `/etc/passwd`. In the child, after
+  stdio is wired, `initgroups` + `setgid` + `setuid` run through `privs.emo`'s
+  libc `foreign def` calls before the cwd/env/exec; the child's cwd defaults to
+  the account's home, and `HOME`/`USER`/`LOGNAME` are filled in when absent.
+  Non-root daemons refuse a jobs file that names a user.
+- System mode: `emo-crond run --system` defaults the jobs file to
+  `/etc/emo-crond/jobs.emo` and the state directory to `/var/lib/emo-crond`; it
+  requires root. User mode keeps the explicit file plus `--state-dir` /
+  `$XDG_STATE_HOME/emo-crond` / `$HOME/.local/state/emo-crond`.
+- State directory: `--state-dir`, else `$XDG_STATE_HOME/emo-crond`, else
+  `$HOME/.local/state/emo-crond`.
+- Control plane: a Unix-domain socket at `<state-dir>/emo-crond.sock`, narrowed
+  to its owner (`0600`) right after listen. One connection carries one command
+  line and the answer (`ok`/`error` plus body); the daemon handles `status`,
+  `reload`, `run-now <name>`, and `stop` between ticks, using the next
+  scheduling deadline as the accept timeout so a request is answered at once.
+  Startup unlinks a stale socket file; the pidfile stays the single-instance
+  guard, and the CLI connects directly with no pidfile liveness probe. `stop`
+  ends the loop and releases the pidfile. State-dir permissions are the
+  authority boundary (root-only for system mode).
+- SIGTERM currently uses the default disposition; a `sigaction` wrapper would
+  add clean shutdown later.
 
 ### Toolchain gaps (C FFI, `foreign def`)
 
-| need | why | M |
+| need | why | status |
 | --- | --- | --- |
-| `localtime_r` / tzdata | `time` is UTC-only; cron schedules in local time and DST | M4 |
-| `flock` | single-instance lock without pidfile races | M4 |
-| `sigaction` | SIGHUP reload, clean SIGTERM shutdown (optional if control socket + default kill is enough) | M4 |
-| `setuid`/`setgid`/`initgroups` | system mode running each job as its user | M4 |
+| `localtime_r` / tzdata | cron schedules in local time and DST | done in pure Emo (`zone.emo` parses TZif directly) |
+| `setuid`/`setgid`/`initgroups`/`chmod` | system mode running each job as its user; the owner-only control socket | done in `privs.emo` via `foreign def` (compiled targets) |
+| `flock` | single-instance lock without pidfile races | open; pidfile + `kill(pid, 0)` probe works on Linux and macOS |
+| `sigaction` | SIGHUP reload, clean SIGTERM shutdown | open, optional (periodic reload + default SIGTERM) |
 
-These stay behind `foreign def` in one module (`sys_ffi.emo`) so the rest of
-the program remains portable and `emo test`-able on the interpreter. Missing
-pieces are candidates for upstream `os` additions (`stat`, `flock`, signal
-handlers), but they do not block this project.
+The privilege drop lives behind the `Privs` interface in `privs.emo` so the
+rest of the program remains `emo test`-able on the interpreter; timezone
+needed no FFI. Missing pieces are candidates for upstream `os` additions
+(`stat`, `flock`, signal handlers), but they do not block this project.
 
 ## 6. Module layout
 
@@ -252,13 +292,16 @@ handlers), but they do not block this project.
 | `phrase.emo` | natural-phrase parser |
 | `cron_expr.emo` | five-field cron parser and `@` aliases |
 | `explain.emo` | canonical human-readable rendering of a `Schedule` |
+| `crontab.emo` | classic crontab parser and jobs-file renderer (user and `--system` formats) |
 | `job.emo` | typed `Job` / `Jobs` model, host `Value` wrappers, duration parsing |
 | `schema.emo` | the jobs-file schema: `config.Ctor` classes for `jobs`, `job`, `cron`, `schedule`, the `Env`, and `load_source` |
-| `daemon.emo` | (M3) scheduler loop, reload, job state |
-| `exec.emo` | (M3) fork/exec, process groups, timeout, capture |
-| `store.emo` | (M3) pidfile, state persistence |
-| `ctl.emo` | (M4) Unix-socket control plane |
-| `sys_ffi.emo` | (M4) `foreign def` wrappers for the gaps above |
+| `zone.emo` | TZif reader, `offset_at`, wall-clock-to-UTC mapping with gap/fold DST rules |
+| `daemon.emo` | scheduler loop, reload, job state, control commands and socket wait, injectable `Clock` / `Log` |
+| `control.emo` | Unix-domain control socket: server, one-command protocol, CLI client |
+| `exec.emo` | fork, process group, cwd/env, `/bin/sh -c`, per-run log file |
+| `store.emo` | directories, pidfile single-instance probe, atomic state table |
+| `privs.emo` | account lookup (`/etc/passwd`), privilege drop, and socket mode (`getuid`/`initgroups`/`setgid`/`setuid`/`chmod` foreign defs) |
+| `examples/jobs.emo`, `examples/package.emo`, `install-linux.sh`, `install-macos.sh`, `run-fg.sh`, `packaging/` | sample system jobs file (its nested manifest keeps the non-module jobs data out of the module walk), installers and helper scripts, systemd unit, Dockerfile |
 
 `test/*.emo` holds `emo test` cases for the pure modules.
 
@@ -276,7 +319,7 @@ handlers), but they do not block this project.
 - [x] **T1.4** — `explain.emo`: canonical sentence for a schedule, including
   interval phrasings (“every 5 minutes during the 03:00 hour”) and the
   cron OR note.
-- [x] **T1.5** — CLI: `emocrond explain <schedule>` (phrase or cron or alias
+- [x] **T1.5** — CLI: `emo-crond explain <schedule>` (phrase or cron or alias
   auto-detected), printing the sentence and the next 5 runs; `version` and
   help. Package manifest, lock, `.gitignore`.
 - [x] **T1.6** — Tests for schedule, phrase, cron, and explain
@@ -292,45 +335,93 @@ handlers), but they do not block this project.
   `cron`, and `schedule` over the stdlib `config` package's profile; the
   `Env` symbols (`skip`, `allow`, `kill_previous`, `run_once`, weekdays);
   unique job names; line/column errors from the evaluator.
-- [x] **T2.3** — `emocrond check <file>`: read with `file.read`, evaluate
+- [x] **T2.3** — `emo-crond check <file>`: read with `file.read`, evaluate
   against the schema, print each job's schedule sentence and next runs.
-- [ ] **T2.4** — `emocrond import <crontab>`: translate a crontab into a jobs
-  file, keeping the original expression as a comment.
-- [x] **T2.5** — Tests for the schema, option validation, and errors
-  (`test/schema_test.emo`): `emo test` 34/34 passing. Importer tests ride
-  with T2.4.
+- [x] **T2.4** — `emo-crond import [--system] <crontab>`: translate a user
+  crontab (or a system crontab with the user field) into a jobs file on
+  stdout, keeping each original line as a comment, carrying env assignments
+  into the following jobs, emitting `overlap: allow` to preserve cron's
+  behavior, mapping `@` aliases to phrases, and keeping literal `${` in
+  commands intact by splitting the string expression. Rendered jobs parse
+  back through `schema.load_source`.
+- [x] **T2.5** — Tests for the schema, option validation, errors, and the
+  importer (`test/schema_test.emo`, `test/crontab_test.emo`): `emo test`
+  40/40 passing.
 
 ### M3 — daemon core
 
-- [ ] **T3.1** — Scheduler loop and due computation; injectable clock for
-  tests.
-- [ ] **T3.2** — `exec.emo`: fork, process group, cwd/env, shell exec, pipe
-  capture; reaper; timeout kill.
-- [ ] **T3.3** — Overlap policies and `on_missed` state.
-- [ ] **T3.4** — `slog` logging, pidfile, single-instance probe, atomic state.
-- [ ] **T3.5** — `emocrond run <file>` foreground daemon; reload on change.
-- [ ] **T3.6** — Tests: a real job run through the daemon in a temp dir,
-  timeout, overlap skip, logging.
+- [x] **T3.1** — Scheduler tick loop and due computation; injectable `Clock`
+  and `Log`; wall clock for due, monotonic clock for durations/timeouts.
+- [x] **T3.2** — `exec.emo`: fork, process group, cwd/env, `/bin/sh -c`,
+  per-run log file capture, stdin `/dev/null`; reaper; timeout SIGTERM/SIGKILL.
+- [x] **T3.3** — Overlap policies (`skip` / `allow` / `kill_previous`) and
+  `on_missed` state (`run_once` catch-up vs `skip`) over `state.tsv`.
+- [x] **T3.4** — `slog` logging, pidfile, single-instance probe (Linux
+  `/proc`), atomic state persistence.
+- [x] **T3.5** — `emo-crond run [--state-dir DIR] <jobs-file>` foreground
+  daemon; jobs-file reload every 5 s; jobs with `user` refused until M4.
+- [x] **T3.6** — Tests (`test/daemon_test.emo`): real runs through a fake
+  clock, boot jobs, timeout process groups, overlap skip / kill_previous,
+  on_missed policies, reload, pidfile, user refusal. `emo test` 49/49.
 
 ### M4 — Linux integration
 
-- [ ] **T4.1** — Timezone and DST via `sys_ffi.emo` (`localtime_r`/tzdata);
-  `explain` displays the zone.
-- [ ] **T4.2** — System mode: `/etc/emocrond/jobs.emo`, per-job `user`,
-  privilege drop (`setuid`/`setgid`/`initgroups`).
-- [ ] **T4.3** — Control socket and CLI (`status`, `reload`, `run-now`,
-  `stop`).
-- [ ] **T4.4** — systemd unit, install script, container image.
+- [x] **T4.1** — Timezone and DST in pure Emo (`zone.emo`: TZif v1/v2
+  parsing, `offset_at`, `next_utc`, gap skipped / fold runs once). The
+  daemon resolves `jobs.timezone` at create/reload and stores next dues in
+  UTC; `explain [--zone ZONE]` and `check` show the zone and local times.
+  Tests: `test/zone_test.emo` builds a synthetic TZif fixture.
+- [x] **T4.2** — System mode: `emo-crond run --system` defaults to
+  `/etc/emo-crond/jobs.emo` and `/var/lib/emo-crond`; per-job `user` validated at
+  load and dropped in the child (`privs.emo`: `/etc/passwd` lookup + libc
+  `getuid`/`initgroups`/`setgid`/`setuid` via `foreign def`), home cwd and
+  `HOME`/`USER`/`LOGNAME` defaults; an injected `Privs` keeps `emo test`
+  runnable on the interpreter. Compiled binary verified for the non-root
+  refusals; the root swap needs a Linux root host.
+- [x] **T4.3** — Control plane and CLI (`status`, `reload`, `run-now`,
+  `stop`) over a state-dir command channel (`<state-dir>/ctl/*.req`/`.resp`).
+  Requests are processed on each tick, responses written atomically, startup
+  clears stale requests, and `stop` ends the daemon loop and releases the
+  pidfile.
+  `--system` targets `/var/lib/emo-crond`. Tests cover status/run-now/reload/stop.
+  Superseded by the Unix-domain socket control plane (T6.1).
+- [x] **T4.4** — systemd unit (`packaging/systemd/emo-crond.service` with
+  `StateDirectory=emo-crond`), installer (`install-linux.sh`), container image
+  (`packaging/Dockerfile`), and a sample system jobs file
+  (`examples/jobs.emo`, installed as `/etc/emo-crond/jobs.emo`);
+  `--system` state directory is the persistent
+  `/var/lib/emo-crond`.
 
 ### M5 — polish
 
-- [ ] **T5.1** — `README.md` + `README.zh-CN.md` (decided design only),
-  worked examples.
-- [ ] **T5.2** — `emocrond explain` on the real crontab corpus; fuzz/edge
-  cases for parsers.
+- [x] **T5.1** — `README.md` + `README.zh-CN.md` (one-to-one): build and test,
+  commands, jobs file and fields, the three schedule layers and semantics,
+  daemon/state/logs/control, system mode, cron migration, known limits.
+- [x] **T5.2** — Corpus and edge tests: realistic production crontab and
+  Debian system crontab round-trips (including `${VAR}`, pipes, redirects,
+  CRLF), a 675-combination cron matrix, phrase/ordinal matrices, config
+  profile syntax/type/runtime error cases through `schema.load_source`, and
+  `explain` stability cases.
+
+### M6 — Unix-domain socket control plane
+
+- [x] **T6.1** — Replace the state-dir request/response files with a
+  Unix-domain socket (`<state-dir>/emo-crond.sock`, mode `0600`). The daemon
+  waits on `accept` between ticks with the next scheduling deadline as the
+  timeout, so control requests are answered immediately; the CLI connects
+  directly and sends one command line per connection. Tests cover
+  status/run-now/reload/stop over the socket, an idle accept timeout, and the
+  unreachable-daemon path.
 
 ## 8. Open items
 
+- The root privilege drop (T4.2) is exercised on the interpreter through the
+  injected `Privs` and in the compiled binary only for the non-root refusal
+  paths; it still needs a Linux root host smoke test.
+- TZif POSIX-TZ footer rules (used after the last explicit transition, e.g.
+  America/New_York after 2037 in a slim tzdata) are not parsed yet: past the
+  last transition `zone.offset_at` keeps the last transition's offset. A
+  future step should parse the footer or refresh transitions.
 - Will upstream `os` gain `stat`/`flock`/signal handlers, or does emo-crond
   keep its own `sys_ffi.emo`? Nothing in M1–M3 depends on the answer.
 - `any_of(...)` for the explicit OR day case is mentioned by the design but

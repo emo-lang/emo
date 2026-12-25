@@ -8,9 +8,9 @@ The package declares the `ocaml`, `c`, and `typescript` targets (`targets
 = ["ocaml", "c", "typescript"]`); dependency resolution refuses it on
 every other target.
 Coverage differs by target: `ocaml` and `typescript` implement the whole
-surface, while `c` implements TCP and TLS — UDP, Unix-domain sockets,
-and `net.resolve` are refused at runtime there, and the names `connect`
-and `listen` accept resolve to IPv4 addresses only. The `c` target's TLS
+surface, while `c` implements TCP, TLS, and Unix-domain sockets — UDP and
+`net.resolve` are refused at runtime there, and the names `connect` and
+`listen` accept resolve to IPv4 addresses only. The `c` target's TLS
 rides the machine's own OpenSSL/LibreSSL through hand-declared
 prototypes (no headers, no extra packages): Linux links the distro
 OpenSSL through its development package, macOS takes Homebrew's
@@ -77,7 +77,8 @@ def udp_bind(host String, port Int64) (R, UdpSocket)
   `TcpListener`. Port `0` asks the kernel for a free port; read it
   back with `listener.port()`.
 - `net.connect_unix(path, timeout)` and `net.listen_unix(path)` are the
-  Unix-domain pair; a Unix listener has no port.
+  Unix-domain pair; `timeout` bounds the connect (`0.0` waits
+  indefinitely), and a Unix listener has no port.
 - `net.tls_connect` connects with TLS and **verifies the peer certificate
   against the system trust store** — a self-signed certificate fails the
   handshake, as the error tuple. `timeout` bounds the TCP connect and the
@@ -303,8 +304,8 @@ port, cert_path, key_path, options)` with `net.tls_server_options()
 
 - **Three targets** — `targets = ["ocaml", "c", "typescript"]`; wasm, BEAM,
   and riscv64 builds are refused at resolution time. The `c` target
-  implements TCP and TLS; the other operations are refused at runtime
-  there.
+  implements TCP, TLS, and Unix-domain sockets; UDP and `net.resolve`
+  are refused at runtime there.
   On `wasm` the refusal is the host's: Node's preview1 WASI has no
   usable socket API, and the working socket surface — preview2's
   `wasi:sockets` — is component-model-shaped, out of reach for the core

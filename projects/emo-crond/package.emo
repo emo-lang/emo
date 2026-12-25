@@ -6,7 +6,9 @@ package {
   deps {
     "config" = "0.1.0"
     "file" = "0.1.0"
+    "net" = "0.1.0"
     "os" = "0.1.0"
+    "slog" = "0.1.0"
     "time" = "0.1.0"
   }
 }

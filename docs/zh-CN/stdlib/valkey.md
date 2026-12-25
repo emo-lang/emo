@@ -169,7 +169,7 @@ case valkey.connect("127.0.0.1", listener.port(), 5.0) {
 
 ## 限制
 
-- **三个目标。** 包声明了 `targets = ["ocaml", "c", "typescript"]`;wasm、BEAM、riscv64 构建在解析期就会被拒绝。在 `c` 上 UDP 与 Unix 域 socket 仍被拒绝(继承自 `net`)，名字只解析为 IPv4 地址。
+- **三个目标。** 包声明了 `targets = ["ocaml", "c", "typescript"]`;wasm、BEAM、riscv64 构建在解析期就会被拒绝。在 `c` 上 UDP 与 `net.resolve` 仍被拒绝(继承自 `net`)，名字只解析为 IPv4 地址。
 - **只讲 RESP2。** 客户端说的是 Valkey 不经 `HELLO` 升级就应答的那套协议：不会收到 boolean、double、verbatim、map、set、push 回复，各扇门也不会去读它们。RESP3 的多出来的部分，等有需要它的门再说。
 - **一条命令一个回复。** 无流水线，无事务(`MULTI`/`EXEC` 经 `command` 一条一条发)，pub/sub 与阻塞命令不做类型化门——`command(args)` 什么都能发，但等不来的回复会在截止时间到时报错误元组。
 - **无重连、无连接池。** 一个句柄一条连接，`close()` 说关才关;掉线就是错误元组，重连是调用者显式、可见的动作。

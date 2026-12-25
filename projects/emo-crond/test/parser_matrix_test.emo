@@ -1,0 +1,156 @@
+import "time"
+
+def test_cron_matrix() {
+  const minutes = ["0", "*/5", "1,2,3", "0-30/10", "59"]
+  const hours = ["*", "2", "9-17"]
+  const days = ["*", "1", "1,15"]
+  const months = ["*", "*/3", "jan,jun"]
+  const dows = ["*", "1-5", "sun", "0,6", "7"]
+  const now = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0)
+  var count = 0
+  for var a = 0; a < minutes.length(); a = a + 1 {
+    for var b = 0; b < hours.length(); b = b + 1 {
+      for var c = 0; c < days.length(); c = c + 1 {
+        for var d = 0; d < months.length(); d = d + 1 {
+          for var e = 0; e < dows.length(); e = e + 1 {
+            const expr = minutes[a] + " " + hours[b] + " " + days[c] + " " + months[d] + " " + dows[e]
+            case cron_expr.parse(expr) {
+              (R.error, why) then {
+                expect_fail("cron parse failed for `" + expr + "`: ${why}")
+              }
+              (R.ok, s) then {
+                expect_true(explain.describe(s).length() > 0)
+                case s.next_after(now) {
+                  (R.ok, t) then {
+                    expect_true(t.unix_ms() > now.unix_ms())
+                  }
+                  (R.error, why) then {
+                    expect_fail("cron next failed for `" + expr + "`: ${why}")
+                  }
+                }
+              }
+            }
+            count = count + 1
+          }
+        }
+      }
+    }
+  }
+  expect_equal(675, count)
+}
+
+def test_phrase_edge_matrix() {
+  const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+  const now = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0)
+  for var i = 0; i < weekdays.length(); i = i + 1 {
+    case phrase.parse("every " + weekdays[i] + " at 23:59") {
+      (R.ok, s) then {
+        expect_true(explain.describe(s).length() > 0)
+        case s.next_after(now) {
+          (R.ok, t) then { expect_true(t.unix_ms() > now.unix_ms()) }
+          (R.error, why) then { expect_fail("no next for ${weekdays[i]}: ${why}") }
+        }
+      }
+      (R.error, why) then { expect_fail("phrase failed for ${weekdays[i]}: ${why}") }
+    }
+  }
+  const ordinals = ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "31st"]
+  for var i = 0; i < ordinals.length(); i = i + 1 {
+    case phrase.parse("on the " + ordinals[i] + " of every month at 04:00") {
+      (R.ok, s) then {
+        case s.next_after(now) {
+          (R.ok, t) then { expect_true(t.unix_ms() > now.unix_ms()) }
+          (R.error, why) then { expect_fail("no next for ${ordinals[i]}: ${why}") }
+        }
+      }
+      (R.error, why) then { expect_fail("phrase failed for ${ordinals[i]}: ${why}") }
+    }
+  }
+  const bad_ordinals = ["1th", "2st", "3nd", "11st", "12nd", "13rd", "0th", "32nd", "1"]
+  for var i = 0; i < bad_ordinals.length(); i = i + 1 {
+    case phrase.parse("on the " + bad_ordinals[i] + " of every month at 04:00") {
+      (R.ok, _) then { expect_fail("expected an error for ordinal ${bad_ordinals[i]}") }
+      (R.error, _) then { }
+    }
+  }
+  case phrase.parse("every Monday and Monday at 08:00") {
+    (R.ok, s) then { expect_equal("every Monday at 08:00", explain.describe(s)) }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+  case phrase.parse("every Sunday to Saturday at 08:00") {
+    (R.ok, s) then { expect_equal("every day at 08:00", explain.describe(s)) }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+  case phrase.parse("every year on Feb 29 at 12:00") {
+    (R.ok, s) then {
+      case s.next_after(now) {
+        (R.ok, t) then { expect_equal("2028-02-29T12:00:00.000Z", t.format_iso()) }
+        (R.error, why) then { expect_fail("no next for Feb 29: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+  const bad_phrases = [
+    "every day at 12:60",
+    "every day at 24:00",
+    "every hour at :60",
+    "every hour at :5",
+    "every 5 minutes at 02:00",
+    "every 60 minutes",
+    "every 24 hours",
+    "every year on Feb 30 at 00:00",
+    "on days 0,15 of every month at 00:00",
+    "every Monday to Sunday at 08:00",
+    "every weekday at",
+    ""
+  ]
+  for var i = 0; i < bad_phrases.length(); i = i + 1 {
+    case phrase.parse(bad_phrases[i]) {
+      (R.ok, _) then { expect_fail("expected an error for \"${bad_phrases[i]}\"") }
+      (R.error, why) then { expect_true(why.index_of("phrase:") >= 0) }
+    }
+  }
+}
+
+def test_cron_invalid_corpus() {
+  const bad = [
+    "",
+    "   ",
+    "0 0 * * * *",
+    "* * * *",
+    "60 * * * *",
+    "0 24 * * *",
+    "0 0 0 * *",
+    "0 0 32 * *",
+    "0 0 * 13 *",
+    "0 0 * * 8",
+    "0 0 * * foo",
+    "1-2-3 * * * *",
+    "*/5/2 * * * *",
+    "@nope",
+    "0 0 * * MON-"
+  ]
+  for var i = 0; i < bad.length(); i = i + 1 {
+    case cron_expr.parse(bad[i]) {
+      (R.ok, _) then { expect_fail("expected an error for \"${bad[i]}\"") }
+      (R.error, why) then { expect_true(why.index_of("cron:") >= 0) }
+    }
+  }
+}
+
+def test_explain_corpus_stability() {
+  const cases = [
+    ["*/15 * * * *", "every 15 minutes"],
+    ["0 0 1,15 * *", "on days 1 and 15 of the month at 00:00"],
+    ["0 9 * * *", "every day at 09:00"],
+    ["0 0 * * 0", "every Sunday at 00:00"],
+    ["0 0 * * 1-5", "every weekday at 00:00"],
+    ["0 0 1 1 *", "every year on Jan 1 at 00:00"]
+  ]
+  for var i = 0; i < cases.length(); i = i + 1 {
+    case cron_expr.parse(cases[i][0]) {
+      (R.ok, s) then { expect_equal(cases[i][1], explain.describe(s)) }
+      (R.error, why) then { expect_fail("unexpected error: ${why}") }
+    }
+  }
+}
