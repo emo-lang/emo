@@ -12,6 +12,9 @@
 | `a.length()` | `Int64` | 槽位个数 |
 | `a.append(v)` | `Array` | 一个**新**数组，`v` 在末尾；接收者不动 |
 | `a.sort()` | `Array` | 一个**新**的升序数组；接收者不动 |
+| `a.map(f)` | `Array` | 一个**新**数组，装着块返回值；接收者不动 |
+| `a.select(f)` | `Array` | 一个**新**数组，装着 `f` 返回 `true` 的元素；接收者不动 |
+| `a.reduce(initial, f)` | 初始值的类型 | 从 `initial` 起从左到右用 `f(acc, element)` 折叠；空数组返回 `initial` |
 
 类型写作 `Array[T]`，`T` 是元素类型。`Array` 没有裸拼写：数组永远只装一种已知元素类型的值，所以裸 `Array` 或 `Array[Block]` 在检查时被拒绝。
 
@@ -35,7 +38,7 @@ println(xs)
 
 ## 变换返回新数组
 
-`append` 与 `sort` 从不动接收者：
+`append`、`sort`、`map` 与 `select` 从不动接收者：
 
 ```emo run id=array-transform
 const xs = [3, 1, 4]
@@ -64,6 +67,52 @@ println(["pear", "fig", "apple"].sort())
 ```
 
 其他任何东西的数组——实例、没有声明类型的空字面量——在检查时被拒绝。
+
+## 映射、筛选与归约
+
+这三个函数式形式按顺序遍历数组，从不动它。`map` 对每个元素调用一次块，把元素作为唯一参数传入，并把返回值收进一个新数组：结果数组的元素类型就是块的返回类型，所以 `map` 能把 `Array[Int64]` 变成 `Array[String]`。`select` 接受返回 `Bool` 的块，把返回 `true` 的元素按原顺序、原元素类型收进新数组：
+
+```emo run id=array-map-select
+const xs = [1, 2, 3, 4]
+const doubled = xs.map() -> (n Int64) { return n * 2 }
+println(doubled)
+println(xs.map() -> (n Int64) { return "item ${n}" })
+println(xs.select() -> (n Int64) { return n % 2 == 0 })
+println(xs.map(-> (n Int64) { return n + 1 }).select() -> (n Int64) { return n > 2 })
+println(xs)
+```
+
+```output
+[2, 4, 6, 8]
+[item 1, item 2, item 3, item 4]
+[2, 4]
+[3, 4, 5]
+[1, 2, 3, 4]
+```
+
+`reduce(initial, f)` 从显式的初始值开始折叠：`f` 接收两个参数——累积值和下一个元素——并返回下一个累积值，其类型必须 conform `initial` 的类型。空数组直接返回 `initial`，不调用 `f`。`f` 可以写成尾随块、内联箭头块、具名函数或 `const` 块：
+
+```emo run id=array-reduce
+def add(acc Int64, n Int64) Int64 {
+  return acc + n
+}
+
+const xs = [1, 2, 3, 4]
+println(xs.reduce(0) -> (acc Int64, n Int64) { return acc + n })
+println(xs.reduce(10, add))
+println(xs.reduce("", -> (acc String, n Int64) { return "${acc}${n}" }))
+const empty Array[Int64] = []
+println(empty.reduce(7, add))
+```
+
+```output
+10
+20
+1234
+7
+```
+
+检查器直接读取回调的参数类型与返回类型：装不下数组元素的参数类型、非 `Bool` 的 `select` 块、不返回值的 `map` 块，或与 `initial` 不一致的 `reduce` 返回类型，都会在检查时拒绝（E4004）；参数个数不对的回调、实参个数不对的方法调用以 E4009 拒绝。
 
 ## 别名共享槽位
 
@@ -178,6 +227,7 @@ false
 | `const xs Array = []` | `` `Array` takes one type argument: Array[T] ``（E4005） | 检查时 |
 | `rows[1][0] = 30` | `` invalid assignment target ``——基座只能是一个名字或字段链（E2015） | 检查时 |
 | `xs.push(2)` | `` NoMethodError: `Array[Int64]` has no method `push` ``（E4001） | 检查时 |
+| `xs.select(-> (n Int64) { return n })` | `` `select` block must return Bool, got Int64 ``（E4004） | 检查时 |
 
 越界下标在读取与写入时同样是运行时错误。
 

@@ -4390,6 +4390,64 @@ b.push(1)|}
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics);
         Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "array map select and reduce type from their blocks and seed" (fun () ->
+        let diagnostics =
+          check
+            {|const xs = [1, 2, 3]
+const ys Array[String] = xs.map() -> (n Int64) { return "n" }
+const zs Array[Int64] = xs.select() -> (n Int64) { return n > 1 }
+const total Int64 = xs.reduce(0) -> (acc Int64, n Int64) { return acc + n }
+println(ys)
+println(zs)
+println(total)|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
+    tc "array map select and reduce accept block and named-function values"
+      (fun () ->
+        let diagnostics =
+          check
+            {|def inc(n Int64) Int64 { return n + 1 }
+def run(xs Array[Int64], f Block) Block {
+  return xs.map(f)
+}
+const g = -> (n Int64) { return n * 2 }
+println([1, 2].map(inc))
+println([1, 2].map(f: g))
+println([1, 2].reduce(initial: 3, f: -> (a Int64, b Int64) { return a + b }))
+println(run([1, 2], g))|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
+    tc "array map select and reduce refuse bad callbacks and arity" (fun () ->
+        let cases =
+          [
+            ({|println([1, 2].select() -> (n Int64) { return n })|}, "E4004");
+            ({|println([1, 2].map() -> (n Int64) {})|}, "E4004");
+            ({|println([1, 2].map() -> (s String) { return s })|}, "E4004");
+            ( {|println([1, 2].reduce(0) -> (acc String, n Int64) { return "x" })|},
+              "E4004" );
+            ( {|println([1, 2].reduce(0) -> (acc Int64, n Int64) { return "x" })|},
+              "E4004" );
+            ({|println([1, 2].map(123))|}, "E4004");
+            ({|println([1, 2].map())|}, "E4009");
+            ( {|println([1, 2].map(-> (n Int64) { return n }, -> (n Int64) { return n }))|},
+              "E4009" );
+            ( {|println([1, 2].map() -> (a Int64, b Int64) { return a })|},
+              "E4009" );
+            ({|println([1, 2].reduce(0))|}, "E4009");
+            ( {|println([1, 2].reduce(0, -> (acc Int64) { return acc }))|},
+              "E4009" );
+          ]
+        in
+        List.iter
+          (fun (source, code) ->
+            let diagnostics = check source in
+            Alcotest.(check bool)
+              (source ^ " -> " ^ code)
+              true
+              (has_code diagnostics code))
+          cases);
     tc "an annotation the initializer breaks is the certain error" (fun () ->
         let diagnostics = check {|const n Int64 = "forty-one"|} in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");

@@ -35,3 +35,44 @@ println(["a", "ab", "aa", "a"].sort())
 println([200B, 3B, 200B, 0B].sort())
 println(['z', 'A', 'm', '0'].sort())
 println([true, false, true, false].sort())
+
+// map, select, and reduce: fresh answers, the receiver untouched.
+const nums = [1, 2, 3, 4, 5]
+println(nums.map() -> (n Int64) { return n * n })
+println(nums.map() -> (n Int64) { return "v${n}" })
+println(nums)
+println(nums.select() -> (n Int64) { return n % 2 == 1 })
+println(nums.select() -> (n Int64) { return n > 100 })
+println(nums.reduce(0) -> (acc Int64, n Int64) { return acc + n })
+println(nums.reduce(1, -> (acc Int64, n Int64) { return acc * n }))
+println(nums.map(-> (n Int64) { return n * 10 }).select() -> (n Int64) { return n > 25 })
+
+def square(n Int64) Int64 {
+  return n * n
+}
+
+def add(acc Int64, n Int64) Int64 {
+  return acc + n
+}
+
+def running_sum(xs Array[Int64]) Array[Int64] {
+  var base = 0
+  const step = -> (n Int64) {
+    base = base + n
+    return base
+  }
+  return xs.map(step)
+}
+
+println(nums.map(square))
+println(nums.reduce(10, add))
+println(running_sum([1, 2, 3]))
+println(["pear", "fig", "apple"].map() -> (s String) { return s.length() })
+println(["a", "b", "c"].reduce("", -> (acc String, s String) { return acc + s }))
+println([1, 2, 3].select(f: -> (n Int64) { return n >= 2 }))
+println([1, 2, 3].reduce(initial: 5, f: add))
+
+const empty Array[Int64] = []
+println(empty.map() -> (n Int64) { return n + 1 })
+println(empty.select() -> (n Int64) { return n > 0 })
+println(empty.reduce(42) -> (acc Int64, n Int64) { return acc + n })

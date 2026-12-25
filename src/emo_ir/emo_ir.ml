@@ -254,8 +254,9 @@ type env = {
   mutable aliases : (string * string list) list;
       (* `const order = shop.order` — a name bound to a module path *)
   lifted : func list ref;
-      (* shared by every environment of one lowering: the defs that `do`
-         on a method call lifts into, collected until the program assembles *)
+      (* shared by every environment of one lowering: the defs that `do` on a
+         method call and Array map/select/reduce lift into, collected until
+         the program assembles *)
   def_checks : (string, param_check option list) Hashtbl.t;
   method_checks :
     (string * string, string list * param_check option list) Hashtbl.t;
@@ -962,10 +963,19 @@ and lower_dispatch env span callee args =
                         match_slots (pnames, specs)
                     | _ -> lowered_args
                   in
-                  {
-                    ety = type_of env span;
-                    desc = Method { self_; name; args = checked_args };
-                  })
+                  if
+                    (name = "map" || name = "select" || name = "reduce")
+                    && (match self_.ety with
+                      | Emo_check.ArrayType _ -> true
+                      | _ -> false)
+                    && List.length checked_args
+                       = if name = "reduce" then 2 else 1
+                  then lift_array_method env span name self_ checked_args
+                  else
+                    {
+                      ety = type_of env span;
+                      desc = Method { self_; name; args = checked_args };
+                    })
           | _ ->
               {
                 ety = type_of env span;
@@ -1068,6 +1078,20 @@ and lift_method_spawn env (spawn : Ast.expr) (operand : Ast.expr)
   let recv_param = "__recv" in
   let arg_params = List.mapi (fun i _ -> Printf.sprintf "__arg%d" i) args in
   let arg_values = List.map (fun (a : Ast.arg) -> a.Ast.arg_value) args in
+  let self_ir = var recv.Ast.span recv_param in
+  let arg_irs = List.map2 (fun p v -> var v.Ast.span p) arg_params arg_values in
+  let body_expr =
+    if
+      (name = "map" || name = "select" || name = "reduce")
+      && (match self_ir.ety with Emo_check.ArrayType _ -> true | _ -> false)
+      && List.length arg_irs = if name = "reduce" then 2 else 1
+    then lift_array_method env site name self_ir arg_irs
+    else
+      {
+        ety = type_of env operand.Ast.span;
+        desc = Method { self_ = self_ir; name; args = arg_irs };
+      }
+  in
   env.lifted :=
     {
       fname;
@@ -1079,23 +1103,7 @@ and lift_method_spawn env (spawn : Ast.expr) (operand : Ast.expr)
              arg_params arg_values;
       fchecks = [];
       fresult = Emo_check.Void;
-      fbody =
-        [
-          Effect
-            {
-              ety = type_of env operand.Ast.span;
-              desc =
-                Method
-                  {
-                    self_ = var recv.Ast.span recv_param;
-                    name;
-                    args =
-                      List.map2
-                        (fun p v -> var v.Ast.span p)
-                        arg_params arg_values;
-                  };
-            };
-        ];
+      fbody = [ Effect body_expr ];
       fspecializable = false;
       fforeign = None;
     }
@@ -1109,6 +1117,167 @@ and lift_method_spawn env (spawn : Ast.expr) (operand : Ast.expr)
           args = lower_expr env recv :: List.map (lower_expr env) arg_values;
         };
   }
+
+(* Array.map / select / reduce lower to an ordinary loop over a lifted def
+   (an ArrayBuilder and closure calls for map/select, an accumulator local
+   for reduce) rather than per-backend intrinsics, so every target runs the
+   one loop shape with its existing closure and reclamation rules. *)
+and lift_array_method env (span : Emo_support.Span.t) (name : string)
+    (self_ : expr) (args : expr list) : expr =
+  let open Emo_check in
+  let node ty desc = { ety = ty; desc } in
+  let var name ty = node ty (Var name) in
+  let elem = match self_.ety with ArrayType e -> e | _ -> Unknown in
+  let res_ty = type_of env span in
+  let fname =
+    mangle env.current
+      (Printf.sprintf "__array_%s_L%d_C%d_%d" name span.Emo_support.Span.line
+         span.Emo_support.Span.col
+         (List.length !(env.lifted)))
+  in
+  let cond =
+    node Bool
+      (Binary
+         ( Ast.Lt,
+           var "__arr_i" Int64,
+           node Int64
+             (Method
+                {
+                  self_ = var "__arr_recv" self_.ety;
+                  name = "length";
+                  args = [];
+                }) ))
+  in
+  let incr =
+    Assign_var
+      {
+        name = "__arr_i";
+        value =
+          node Int64
+            (Binary (Ast.Add, var "__arr_i" Int64, node Int64 (Const (L_int 1L))));
+      }
+  in
+  let i_let =
+    Let
+      {
+        mutable_ = true;
+        name = "__arr_i";
+        init = node Int64 (Const (L_int 0L));
+      }
+  in
+  let fbody, fparams, fresult, call_args =
+    match (name, args) with
+    | "reduce", [ init_arg; f_arg ] ->
+        let acc_ty = if res_ty = Void then Unknown else res_ty in
+        let acc_var = var "__arr_acc" acc_ty in
+        let idx =
+          node elem (Index (var "__arr_recv" self_.ety, var "__arr_i" Int64))
+        in
+        let next_acc =
+          node acc_ty
+            (Call_value { f = var "__arr_f" Unknown; args = [ acc_var; idx ] })
+        in
+        ( [
+            i_let;
+            Let
+              {
+                mutable_ = true;
+                name = "__arr_acc";
+                init = var "__arr_acc0" acc_ty;
+              };
+            While
+              {
+                cond;
+                body =
+                  [ Assign_var { name = "__arr_acc"; value = next_acc }; incr ];
+              };
+            Return_stmt acc_var;
+          ],
+          [
+            ("__arr_recv", self_.ety);
+            ("__arr_acc0", acc_ty);
+            ("__arr_f", Unknown);
+          ],
+          acc_ty,
+          [ self_; init_arg; f_arg ] )
+    | _ ->
+        let f_arg = List.hd args in
+        let out_elem =
+          if name = "map" then
+            match res_ty with ArrayType e -> e | _ -> Unknown
+          else elem
+        in
+        let builder_ty = BuilderType out_elem in
+        let array_ty = ArrayType out_elem in
+        let idx =
+          node elem (Index (var "__arr_recv" self_.ety, var "__arr_i" Int64))
+        in
+        let push value =
+          Effect
+            (node builder_ty
+               (Method
+                  {
+                    self_ = var "__arr_out" builder_ty;
+                    name = "push";
+                    args = [ value ];
+                  }))
+        in
+        let loop =
+          if name = "select" then
+            [
+              If
+                {
+                  cond =
+                    node Bool
+                      (Call_value { f = var "__arr_f" Unknown; args = [ idx ] });
+                  then_ = [ push idx ];
+                  else_ = [];
+                };
+              incr;
+            ]
+          else
+            [
+              push
+                (node out_elem
+                   (Call_value { f = var "__arr_f" Unknown; args = [ idx ] }));
+              incr;
+            ]
+        in
+        ( [
+            Let
+              {
+                mutable_ = false;
+                name = "__arr_out";
+                init = node builder_ty Builder_new;
+              };
+            i_let;
+            While { cond; body = loop };
+            Return_stmt
+              (node array_ty
+                 (Method
+                    {
+                      self_ = var "__arr_out" builder_ty;
+                      name = "to_array";
+                      args = [];
+                    }));
+          ],
+          [ ("__arr_recv", self_.ety); ("__arr_f", Unknown) ],
+          array_ty,
+          [ self_; f_arg ] )
+  in
+  env.lifted :=
+    {
+      fname;
+      fmodule = env.current;
+      fparams;
+      fchecks = [];
+      fresult;
+      fbody;
+      fspecializable = false;
+      fforeign = None;
+    }
+    :: !(env.lifted);
+  { ety = fresult; desc = Call { func = fname; args = call_args } }
 
 and lower_scoped env (params : Ast.param list) (body : Ast.stmt list) :
     stmt list =

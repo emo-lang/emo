@@ -3259,6 +3259,47 @@ and call_method_value env span base mname args =
   | Array xs, "sort" ->
       none_expected "sort";
       Array (emo_array_sort xs)
+  | Array xs, "map" -> (
+      let args = eval_args () in
+      match args with
+      | [ f ] ->
+          Array
+            (Array.init (Array.length xs) (fun i ->
+                 apply f span [ (None, xs.(i)) ]))
+      | _ ->
+          error span "E3007"
+            (Printf.sprintf "`map` expects 1 argument, got %d" argc))
+  | Array xs, "select" -> (
+      let args = eval_args () in
+      match args with
+      | [ f ] ->
+          let kept = ref [] in
+          Array.iter
+            (fun x ->
+              match apply f span [ (None, x) ] with
+              | Bool true -> kept := x :: !kept
+              | Bool false -> ()
+              | other ->
+                  error span "E3001"
+                    (Printf.sprintf "`select` block must return Bool, got %s"
+                       (type_name other)))
+            xs;
+          Array (Array.of_list (List.rev !kept))
+      | _ ->
+          error span "E3007"
+            (Printf.sprintf "`select` expects 1 argument, got %d" argc))
+  | Array xs, "reduce" -> (
+      let args = eval_args () in
+      match args with
+      | [ init; f ] ->
+          let acc = ref init in
+          Array.iter
+            (fun x -> acc := apply f span [ (None, !acc); (None, x) ])
+            xs;
+          !acc
+      | _ ->
+          error span "E3007"
+            (Printf.sprintf "`reduce` expects 2 arguments, got %d" argc))
   | Map m, "get" -> (
       match eval_args () with
       | [ k ] -> map_get span m k

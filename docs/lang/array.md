@@ -12,6 +12,9 @@ An `Array` is a fixed-length sequence whose element slots mutate in place. Its l
 | `a.length()` | `Int64` | the number of slots |
 | `a.append(v)` | `Array` | a **new** array with `v` at the end; the receiver is untouched |
 | `a.sort()` | `Array` | a **new** array in ascending order; the receiver is untouched |
+| `a.map(f)` | `Array` | a **new** array of the block's return values; the receiver is untouched |
+| `a.select(f)` | `Array` | a **new** array of the elements where `f` answers `true`; the receiver is untouched |
+| `a.reduce(initial, f)` | the initial value's type | folds left to right from `initial` with `f(acc, element)`; an empty array answers `initial` |
 
 The type is spelled `Array[T]`, where `T` is the element type. `Array` has no bare spelling: an array always holds values of one known element type, so a bare `Array` or `Array[Block]` is refused at the check.
 
@@ -35,7 +38,7 @@ println(xs)
 
 ## Transforming answers a new array
 
-`append` and `sort` never touch the receiver:
+`append`, `sort`, `map`, and `select` never touch the receiver:
 
 ```emo run id=array-transform
 const xs = [3, 1, 4]
@@ -64,6 +67,52 @@ println(["pear", "fig", "apple"].sort())
 ```
 
 An array of anything else — an instance, an empty literal with no declared type — is refused at the check.
+
+## Mapping, selecting, and reducing
+
+The three functional forms walk an array in order and never mutate it. `map` calls its block once per element with that element as the one parameter, and collects the return values into a new array: the result's element type is the block's return type, so `map` can change `Array[Int64]` into `Array[String]`. `select` takes a block returning `Bool` and collects the elements it answers `true` for, keeping their order and element type:
+
+```emo run id=array-map-select
+const xs = [1, 2, 3, 4]
+const doubled = xs.map() -> (n Int64) { return n * 2 }
+println(doubled)
+println(xs.map() -> (n Int64) { return "item ${n}" })
+println(xs.select() -> (n Int64) { return n % 2 == 0 })
+println(xs.map(-> (n Int64) { return n + 1 }).select() -> (n Int64) { return n > 2 })
+println(xs)
+```
+
+```output
+[2, 4, 6, 8]
+[item 1, item 2, item 3, item 4]
+[2, 4]
+[3, 4, 5]
+[1, 2, 3, 4]
+```
+
+`reduce(initial, f)` folds from an explicit initial value: `f` takes two parameters, the accumulator and the next element, and returns the next accumulator, whose type must conform to `initial`'s type. An empty array answers `initial` without calling `f`. `f` can be a trailing block, an inline arrow block, a named function, or a `const` block:
+
+```emo run id=array-reduce
+def add(acc Int64, n Int64) Int64 {
+  return acc + n
+}
+
+const xs = [1, 2, 3, 4]
+println(xs.reduce(0) -> (acc Int64, n Int64) { return acc + n })
+println(xs.reduce(10, add))
+println(xs.reduce("", -> (acc String, n Int64) { return "${acc}${n}" }))
+const empty Array[Int64] = []
+println(empty.reduce(7, add))
+```
+
+```output
+10
+20
+1234
+7
+```
+
+The checker reads the callback's parameter and return types directly: a parameter type that cannot take the array's elements, a non-`Bool` `select` block, a valueless `map` block, or a `reduce` return type that disagrees with `initial` are refused at the check (E4004), and a callback with the wrong parameter count or a method given the wrong argument count is refused with E4009.
 
 ## Aliases share the slots
 
@@ -178,6 +227,7 @@ false
 | `const xs Array = []` | `` `Array` takes one type argument: Array[T] `` (E4005) | at the check |
 | `rows[1][0] = 30` | `` invalid assignment target `` — the base is a name or a field chain (E2015) | at the check |
 | `xs.push(2)` | `` NoMethodError: `Array[Int64]` has no method `push` `` (E4001) | at the check |
+| `xs.select(-> (n Int64) { return n })` | `` `select` block must return Bool, got Int64 `` (E4004) | at the check |
 
 An out-of-bounds index is a runtime error on a read and a write alike.
 

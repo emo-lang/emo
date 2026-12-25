@@ -5084,6 +5084,127 @@ and check_method_call ctx env span recv mname args : t =
                 (Printf.sprintf "`sort` expects no arguments, got %d"
                    (List.length arg_values));
               ArrayType elem)
+      | ArrayType elem, (("map" | "select") as mname) -> (
+          let fallback () =
+            if mname = "select" then ArrayType elem else ArrayType Unknown
+          in
+          let block_return ft =
+            match ft with
+            | FuncType (params, ret) ->
+                (match params with
+                | [ (_, pt) ] ->
+                    if not (conforms ctx elem pt) then
+                      report ctx span "E4004"
+                        (Printf.sprintf
+                           "`%s` block's parameter expects %s, but the array's \
+                            elements are %s"
+                           mname (type_text ctx.current pt)
+                           (type_text ctx.current elem))
+                | _ ->
+                    report ctx span "E4009"
+                      (Printf.sprintf "`%s` block expects 1 parameter, got %d"
+                         mname (List.length params)));
+                ret
+            | Unknown -> Unknown
+            | other ->
+                report ctx span "E4004"
+                  (Printf.sprintf "`%s` expects a block, got %s" mname
+                     (type_text ctx.current other));
+                Unknown
+          in
+          match arg_values with
+          | [ ((None | Some "f"), ft) ] -> (
+              let ret = block_return ft in
+              if mname = "select" then (
+                (match ret with
+                | Bool | Unknown -> ()
+                | other ->
+                    report ctx span "E4004"
+                      (Printf.sprintf "`select` block must return Bool, got %s"
+                         (type_text ctx.current other)));
+                ArrayType elem)
+              else
+                match ret with
+                | Void ->
+                    report ctx span "E4004"
+                      "`map` block must return a value, got Void";
+                    ArrayType Unknown
+                | _ -> ArrayType ret)
+          | [ (Some name, _) ] ->
+              report ctx span "E4009"
+                (Printf.sprintf "`%s` has no parameter named `%s`" mname name);
+              fallback ()
+          | _ ->
+              report ctx span "E4009"
+                (Printf.sprintf "`%s` expects 1 argument, got %d" mname
+                   (List.length arg_values));
+              fallback ())
+      | ArrayType elem, "reduce" -> (
+          let block_return init_t ft =
+            match ft with
+            | FuncType (params, ret) ->
+                (match params with
+                | [ (_, apt); (_, ept) ] ->
+                    if not (conforms ctx init_t apt) then
+                      report ctx span "E4004"
+                        (Printf.sprintf
+                           "`reduce` block's first parameter expects %s, but \
+                            the initial value is %s"
+                           (type_text ctx.current apt)
+                           (type_text ctx.current init_t));
+                    if not (conforms ctx elem ept) then
+                      report ctx span "E4004"
+                        (Printf.sprintf
+                           "`reduce` block's second parameter expects %s, but \
+                            the array's elements are %s"
+                           (type_text ctx.current ept)
+                           (type_text ctx.current elem))
+                | _ ->
+                    report ctx span "E4009"
+                      (Printf.sprintf
+                         "`reduce` block expects 2 parameters, got %d"
+                         (List.length params)));
+                ret
+            | Unknown -> Unknown
+            | other ->
+                report ctx span "E4004"
+                  (Printf.sprintf "`reduce` expects a block, got %s"
+                     (type_text ctx.current other));
+                Unknown
+          in
+          match arg_values with
+          | [ ((None | Some "initial"), init_t); ((None | Some "f"), ft) ] ->
+              if init_t = Void then
+                report ctx span "E4004"
+                  "`reduce` initial value must not be Void";
+              let ret = block_return init_t ft in
+              if ret = Void then
+                report ctx span "E4004"
+                  "`reduce` block must return a value, got Void"
+              else if init_t <> Unknown && ret <> Unknown then
+                if not (conforms ctx ret init_t) then
+                  report ctx span "E4004"
+                    (Printf.sprintf "`reduce` block must return %s, got %s"
+                       (type_text ctx.current init_t)
+                       (type_text ctx.current ret));
+              if init_t = Unknown then ret else init_t
+          | _ ->
+              List.iter
+                (fun (n, _) ->
+                  match n with
+                  | Some n when n <> "initial" && n <> "f" ->
+                      report ctx span "E4009"
+                        (Printf.sprintf "`reduce` has no parameter named `%s`" n)
+                  | _ -> ())
+                arg_values;
+              if List.length arg_values <> 2 then
+                report ctx span "E4009"
+                  (Printf.sprintf "`reduce` expects 2 arguments, got %d"
+                     (List.length arg_values))
+              else
+                report ctx span "E4009"
+                  "`reduce` expects (initial, f) in parameter order";
+              Unknown)
       | TupleType _, "length" -> builtin0 Int64
       | BoxType elem, "read" -> builtin0 elem
       | BoxType elem, "replace" -> (

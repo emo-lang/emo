@@ -273,6 +273,9 @@ let builtin_type_members : (string * (string * string) list) list =
       [
         m "append" "def append(value T) Array[T]";
         m "sort" "def sort() Array[T]";
+        m "map" "def map(f Block) Array[U]";
+        m "select" "def select(f Block) Array[T]";
+        m "reduce" "def reduce(initial U, f Block) U";
         m "length" "def length() Int64";
       ] );
     ( "List",

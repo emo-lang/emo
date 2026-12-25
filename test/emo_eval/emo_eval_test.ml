@@ -1798,6 +1798,61 @@ kids.push("a")|}
           (Emo_eval.to_string copy));
   ]
 
+let array_functional_tests =
+  [
+    tc "map builds a fresh array and can change the element type" (fun () ->
+        Alcotest.(check string)
+          "output" "[2, 4, 6]\n[item 1, item 2, item 3]\n[1, 2, 3]\n"
+          (run_program
+             {|const xs = [1, 2, 3]
+const ys = xs.map() -> (n Int64) { return n * 2 }
+ys[0] = 99
+println(xs.map() -> (n Int64) { return n * 2 })
+println(xs.map() -> (n Int64) { return "item ${n}" })
+println(xs)|}));
+    tc "select keeps matching elements in order" (fun () ->
+        Alcotest.(check string)
+          "output" "[2, 4]\n[]\n"
+          (run_program
+             {|const xs = [1, 2, 3, 4]
+println(xs.select() -> (n Int64) { return n % 2 == 0 })
+println(xs.select() -> (n Int64) { return false })|}));
+    tc "reduce folds from its seed and empty arrays answer the seed" (fun () ->
+        Alcotest.(check string)
+          "output" "15\n120\n42\n"
+          (run_program
+             {|const xs = [1, 2, 3, 4, 5]
+println(xs.reduce(0) -> (acc Int64, n Int64) { return acc + n })
+println(xs.reduce(1, -> (acc Int64, n Int64) { return acc * n }))
+const empty Array[Int64] = []
+println(empty.reduce(42) -> (acc Int64, n Int64) { return acc + n })|}));
+    tc "map and reduce accept named functions and captured variables" (fun () ->
+        Alcotest.(check string)
+          "output" "[1, 4, 9]\n[101, 103, 106]\n6\n"
+          (run_program
+             {|def sq(n Int64) Int64 { return n * n }
+def add(a Int64, b Int64) Int64 { return a + b }
+var base = 100
+const f = -> (n Int64) {
+  base = base + n
+  return base
+}
+println([1, 2, 3].map(sq))
+println([1, 2, 3].map(f))
+println([1, 2, 3].reduce(0, add))|}));
+    tc "runtime refusals cover non-Bool select and wrong arity" (fun () ->
+        Alcotest.(check string)
+          "select code" "E3001"
+          (code_of
+             (program_err {|println([1, 2].select() -> (n Int64) { return n })|}));
+        Alcotest.(check string)
+          "map arity" "E3007"
+          (code_of (program_err {|println([1, 2].map())|}));
+        Alcotest.(check string)
+          "reduce arity" "E3007"
+          (code_of (program_err {|println([1, 2].reduce(0))|})));
+  ]
+
 let () =
   Alcotest.run ~bail:true "emo_eval"
     [
@@ -1819,4 +1874,5 @@ let () =
       ("printf", printf_tests);
       ("expect", expect_tests);
       ("array_builder", array_builder_tests);
+      ("array_functional", array_functional_tests);
     ]
