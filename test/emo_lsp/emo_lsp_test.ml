@@ -519,7 +519,28 @@ let test_chain_receiver_completion () =
   in
   Alcotest.(check bool)
     "buffer class method result after call" true
-    (completion_item_named "moved" local_chain <> None)
+    (completion_item_named "moved" local_chain <> None);
+  let hover_src =
+    "import \"http\"\n\
+     const c = http.with_proxy(\"127.0.0.1:7892\")\n\
+     println(c.get)\n"
+  in
+  let hover_items = parse_items hover_src in
+  let hover_off =
+    String.length
+      "import \"http\"\n\
+       const c = http.with_proxy(\"127.0.0.1:7892\")\n\
+       println(c.ge"
+  in
+  match
+    Lsp_server.symbols_at (Lsp_index.standalone ()) hover_items "scratch.emo"
+      hover_src hover_off
+  with
+  | s :: _ ->
+      Alcotest.(check string)
+        "hover on a chained call's member names the method signature"
+        "def get(url String) (R, HttpResponse)" s.Lsp_index.detail
+  | [] -> Alcotest.fail "no symbol for c.get"
 
 let test_qualified_receiver_container () =
   (* `points.Point.new(...)` names the class through its module path, and

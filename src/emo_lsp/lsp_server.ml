@@ -1022,33 +1022,38 @@ let handle_completion (state : state) (params : Yojson.Safe.t) : Yojson.Safe.t =
    and answers with the module's entry file. *)
 let symbols_at (ix : Ix.t) (items : Ast.item list) (file : string)
     (text : string) (offset : int) : Ix.symbol list =
-  match Resolve.identifier_at text offset with
-  | None -> []
-  | Some (word, _, _) -> (
-      let parts = String.split_on_char '.' word in
-      let found =
-        match List.rev parts with
-        | last :: rev_recv when rev_recv <> [] -> (
-            let recv = List.rev rev_recv in
-            let members = Resolve.resolve_receiver ix items file offset recv in
-            let direct =
-              List.filter (fun (s : Ix.symbol) -> s.Ix.name = last) members
-            in
-            if direct <> [] then direct
-            else
-              (* The language's own method surface: a member the index
+  match Resolve.member_symbols_at ix items file text offset with
+  | Some syms -> syms
+  | None -> (
+      match Resolve.identifier_at text offset with
+      | None -> []
+      | Some (word, _, _) -> (
+          let parts = String.split_on_char '.' word in
+          let found =
+            match List.rev parts with
+            | last :: rev_recv when rev_recv <> [] -> (
+                let recv = List.rev rev_recv in
+                let members =
+                  Resolve.resolve_receiver ix items file offset recv
+                in
+                let direct =
+                  List.filter (fun (s : Ix.symbol) -> s.Ix.name = last) members
+                in
+                if direct <> [] then direct
+                else
+                  (* The language's own method surface: a member the index
                  does not carry, on a receiver whose type is builtin. *)
-              match
-                Lsp_completion.builtin_member_symbol ~items ~text ~offset
-                  (String.concat "." recv) last
-              with
-              | Some s -> [ s ]
-              | None -> Resolve.definitions_for_name ix items file word)
-        | _ -> Resolve.definitions_for_name ix items file word
-      in
-      match found with
-      | _ :: _ -> found
-      | [] -> Option.to_list (Resolve.module_symbol ix word))
+                  match
+                    Lsp_completion.builtin_member_symbol ~items ~text ~offset
+                      (String.concat "." recv) last
+                  with
+                  | Some s -> [ s ]
+                  | None -> Resolve.definitions_for_name ix items file word)
+            | _ -> Resolve.definitions_for_name ix items file word
+          in
+          match found with
+          | _ :: _ -> found
+          | [] -> Option.to_list (Resolve.module_symbol ix word)))
 
 (* The `//` lines directly above a declaration — the buffer's own text
    for a symbol of the hovered file, the file on disk otherwise — as

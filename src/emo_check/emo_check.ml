@@ -6907,7 +6907,12 @@ let check_fun_def ctx env ?self ?(prebound = []) (d : Ast.fun_def) : unit =
     (not is_init) && effective <> Void
     && not (definitely_returns ctx d.Ast.def_body)
   then
-    report ctx d.Ast.def_span "E4017"
+    let span =
+      match d.Ast.def_return with
+      | Some r -> r.Ast.type_span
+      | None -> d.Ast.def_span
+    in
+    report ctx span "E4017"
       (Printf.sprintf
          "`%s` declares the return type %s, so every path must end in `return`"
          d.Ast.def_name

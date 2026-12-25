@@ -568,6 +568,7 @@ let find_binding_info (items : Ast.item list) (name : string) :
             List.iter (fun m -> stmts m.Ast.def_body) c.Ast.class_methods
         | Ast.Item_emo_group g ->
             List.iter (fun d -> stmts d.Ast.def_body) g.Ast.group_defs
+        | Ast.Item_stmt s -> stmts [ s ]
         | _ -> ())
     items;
   !found
@@ -953,6 +954,76 @@ let expr_member_resolution (ix : Ix.t) (items : Ast.item list) (file : string)
                        (members_in_scope ix items ~file s, Some s))
               | None -> Some (Named_type_members tn))
           | None -> None))
+
+(* The declarations a member-name cursor points at when the receiver is
+   an expression (`c.get` with `c = http.with_proxy(...)`, or
+   `http.with_proxy(p).get`): the receiver type's method, field, or
+   module member named by the member. `None` when the cursor is not on a
+   resolved expression's member, leaving the name-chain lookup in charge. *)
+let member_symbols_at (ix : Ix.t) (items : Ast.item list) (file : string)
+    (text : string) (offset : int) : Ix.symbol list option =
+  Option.bind (dot_before_cursor text offset) (fun dot ->
+      if offset <= dot then None
+      else
+        let nodes =
+          List.filter_map
+            (fun (e : Ast.expr) ->
+              match e.Ast.desc with
+              | Ast.Member (recv, mname)
+                when recv.Ast.span.Emo_support.Span.stop <= dot
+                     && dot < offset
+                     && offset <= e.Ast.span.Emo_support.Span.stop ->
+                  Some (recv, mname)
+              | _ -> None)
+            (collect_exprs items)
+        in
+        Option.bind
+          (List.find_opt (fun _ -> true) nodes)
+          (fun (recv, mname) ->
+            let ctx =
+              {
+                ctx_items = items;
+                ctx_module = Ix.module_path_of_file ix file;
+                ctx_file = file;
+              }
+            in
+            let found =
+              match expr_type ix ctx ~depth:0 recv with
+              | Some (Module_value mp) -> (
+                  match Ix.resolve_module_prefix ix mp with
+                  | Some (mp', []) -> (
+                      match Ix.module_file ix mp' with
+                      | Some mfile ->
+                          List.filter
+                            (fun (s : Ix.symbol) ->
+                              s.Ix.name = mname && s.Ix.container = None
+                              && not s.Ix.local)
+                            (top_level_in_file ix mfile)
+                      | None -> [])
+                  | _ -> [])
+              | Some (Named_value tn) -> (
+                  match container_symbol ix ~file ~items tn with
+                  | Some s ->
+                      List.filter
+                        (fun (m : Ix.symbol) ->
+                          m.Ix.name = mname
+                          || m.Ix.name = s.Ix.name ^ "." ^ mname)
+                        (members_in_scope ix items ~file s)
+                  | None -> [])
+              | None -> []
+            in
+            let seen = Hashtbl.create 8 in
+            let uniq =
+              List.filter
+                (fun (s : Ix.symbol) ->
+                  let key = (s.Ix.file, s.Ix.span.Emo_support.Span.start) in
+                  if Hashtbl.mem seen key then false
+                  else (
+                    Hashtbl.replace seen key ();
+                    true))
+                found
+            in
+            if uniq = [] then None else Some uniq))
 
 (* ---- Modules --------------------------------------------------------- *)
 

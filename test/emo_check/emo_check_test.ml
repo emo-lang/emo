@@ -1043,6 +1043,28 @@ println("i is ${i}")|})
 }|}
         in
         Alcotest.(check bool) "E4017" true (has_code diagnostics "E4017"));
+    tc "E4017 points at the declared return type, not the whole body" (fun () ->
+        let diagnostics =
+          check {|def f(x Int64) Int64 {
+  if x > 0 {
+    return 1
+  }
+}|}
+        in
+        match
+          List.find_opt
+            (fun (d : Emo_support.Diagnostic.t) ->
+              d.Diagnostic.code = Some "E4017")
+            diagnostics
+        with
+        | Some d ->
+            Alcotest.(check int) "line of return type" 1 d.Diagnostic.span.line;
+            Alcotest.(check int)
+              "span length" 5
+              (d.Diagnostic.span.stop - d.Diagnostic.span.start);
+            Alcotest.(check int)
+              "column of return type" 16 d.Diagnostic.span.col
+        | None -> Alcotest.fail "expected E4017");
     tc "an exhaustive case satisfies the return requirement" (fun () ->
         if
           List.length
