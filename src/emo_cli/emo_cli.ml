@@ -503,6 +503,158 @@ let write_cache_string ~(cache_file : string) (contents : string) : unit =
     (try Sys.remove tmp with _ -> ());
     raise exn
 
+(* ---- The compiled runtimes: shared across builds ----
+
+   Both native targets compile the compiler's fixed runtime into every
+   program's build directory, and that compile dominates a small build
+   (about 0.8 s of clang -O2 or ocamlopt). The runtime is the same for
+   every program, so its object is kept in the user cache, named by the
+   digest of everything that determines it — the runtime sources, the
+   compile flags and the toolchain — and a fresh .emo-build pays the
+   toolchain once per runtime shape instead of once per program. Every
+   publication lands by rename, and a cache hit is only taken when its
+   files are complete; a cache failure falls back to the build
+   directory's own compile. *)
+
+let ensure_dir_tree (dir : string) : unit =
+  let rec go d =
+    if Sys.file_exists d then ()
+    else begin
+      let parent = Filename.dirname d in
+      if parent <> d then go parent;
+      try Unix.mkdir d 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+    end
+  in
+  go dir
+
+let runtime_cache_root () : string =
+  Filename.concat (Emo_pkg.Registry.default_cache_dir ()) "runtime-cache"
+
+let has_bytes (path : string) : bool =
+  try (Unix.stat path).Unix.st_size > 0 with _ -> false
+
+(* The c target's runtime object: Some path on a cache hit or a
+   successful compile (the runtime sources already sit in [build_dir]),
+   None when the compile failed or the cache is unusable, so the caller
+   runs its ordinary single-command build. *)
+let cached_c_runtime ~(build_dir : string) ~(cc : string)
+    ~(compile_flags : string list) : string option =
+  let runtime_c = Filename.concat build_dir "emo_c_runtime.c" in
+  let key =
+    Digest.to_hex
+      (Digest.string
+         (String.concat "\000"
+            [
+              "c-runtime-v1";
+              cc;
+              String.concat "\000" compile_flags;
+              Emo_codegen.C.runtime_c;
+              Emo_codegen.C.runtime_h;
+            ]))
+  in
+  let dir = Filename.concat (runtime_cache_root ()) "c" in
+  let obj = Filename.concat dir (key ^ ".o") in
+  if has_bytes obj then Some obj
+  else
+    try
+      ensure_dir_tree dir;
+      let tmp = tmp_sibling obj in
+      let flags = String.concat " " (List.map Filename.quote compile_flags) in
+      let cmd =
+        Printf.sprintf "%s %s -I %s -c %s -o %s" (Filename.quote cc) flags
+          (Filename.quote build_dir) (Filename.quote runtime_c)
+          (Filename.quote tmp)
+      in
+      if Emo_tool.run_status cmd = 0 && has_bytes tmp then begin
+        (try Unix.rename tmp obj
+         with _ -> ( try Sys.remove tmp with _ -> ()));
+        if has_bytes obj then Some obj else None
+      end
+      else begin
+        (try Sys.remove tmp with _ -> ());
+        None
+      end
+    with _ -> None
+
+(* The ocaml target's runtime modules (cmi, cmx, o): installed into
+   [build_dir] from the cache, or compiled there when the cache cannot
+   hold them. Answers the toolchain's exit code, the caller's to report. *)
+let cached_ocaml_runtime ~(build_dir : string) ~(ocamlfind : string)
+    ~(switch_bin : string) : int =
+  let names =
+    [ "emo_ocaml_runtime.cmi"; "emo_ocaml_runtime.cmx"; "emo_ocaml_runtime.o" ]
+  in
+  let present dir =
+    List.for_all (fun n -> has_bytes (Filename.concat dir n)) names
+  in
+  let install_from dir =
+    List.iter
+      (fun n ->
+        copy_file_bytes (Filename.concat dir n) (Filename.concat build_dir n))
+      names
+  in
+  let compile_in dir =
+    let cmd =
+      Printf.sprintf
+        "cd %s && PATH=%s:$PATH %s ocamlopt -package unix,ssl -c \
+         emo_ocaml_runtime.ml"
+        (Filename.quote dir)
+        (Filename.quote switch_bin)
+        (Filename.quote ocamlfind)
+    in
+    Emo_tool.run_status cmd
+  in
+  let key =
+    Digest.to_hex
+      (Digest.string
+         (String.concat "\000"
+            [
+              "ocaml-runtime-v1";
+              ocamlfind;
+              switch_bin;
+              Emo_codegen.ocaml_runtime_ml;
+            ]))
+  in
+  let dir = Filename.concat (runtime_cache_root ()) "ocaml" in
+  let entry = Filename.concat dir key in
+  if present entry then
+    begin try
+      install_from entry;
+      0
+    with _ -> compile_in build_dir
+    end
+  else
+    try
+      ensure_dir_tree dir;
+      let tmp = tmp_sibling entry in
+      ensure_dir_tree tmp;
+      let src = Filename.concat tmp "emo_ocaml_runtime.ml" in
+      let oc = open_out_bin src in
+      output_string oc Emo_codegen.ocaml_runtime_ml;
+      close_out oc;
+      let rc = compile_in tmp in
+      if rc = 0 && present tmp then begin
+        (try Unix.rename tmp entry
+         with _ -> (
+           List.iter
+             (fun n -> try Sys.remove (Filename.concat tmp n) with _ -> ())
+             (names @ [ "emo_ocaml_runtime.ml" ]);
+           try Unix.rmdir tmp with _ -> ()));
+        if present entry then begin
+          install_from entry;
+          0
+        end
+        else compile_in build_dir
+      end
+      else begin
+        List.iter
+          (fun n -> try Sys.remove (Filename.concat tmp n) with _ -> ())
+          (names @ [ "emo_ocaml_runtime.ml" ]);
+        (try Unix.rmdir tmp with _ -> ());
+        if rc <> 0 then rc else compile_in build_dir
+      end
+    with _ -> compile_in build_dir
+
 let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
     ~(cclibs : string list) ~(native : Emo_project.native_inputs)
     ~(target : string) ~(profile : string) ~(wasi : bool) : int =
@@ -948,14 +1100,50 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                     let cflag_flags =
                       String.concat " " (List.map Filename.quote cflags)
                     in
+                    let base_flags =
+                      [
+                        "-O2";
+                        "-ffp-contract=off";
+                        "-std=c11";
+                        "-Wall";
+                        "-Wno-deprecated-declarations";
+                      ]
+                    in
+                    let base_flags_str =
+                      String.concat " " (List.map Filename.quote base_flags)
+                    in
+                    (* The runtime's object is identical across programs
+                       for the same flags; compile it once into the
+                       shared cache. Any cclib that is a compile option
+                       (-D, -I, -f...) rides the runtime's compile too. *)
+                    let runtime_compile_flags =
+                      base_flags @ cflags
+                      @ List.filter
+                          (fun lib ->
+                            String.length lib >= 2
+                            && lib.[0] = '-'
+                            && (not (String.starts_with ~prefix:"-l" lib))
+                            && (not (String.starts_with ~prefix:"-L" lib))
+                            && (not (String.starts_with ~prefix:"-F" lib))
+                            && (not (String.starts_with ~prefix:"-o" lib))
+                            && (not
+                                  (String.starts_with ~prefix:"-framework" lib))
+                            && not (String.starts_with ~prefix:"-Wl," lib))
+                          cclibs
+                    in
+                    let runtime_arg =
+                      match
+                        cached_c_runtime ~build_dir ~cc
+                          ~compile_flags:runtime_compile_flags
+                      with
+                      | Some obj -> Filename.quote obj
+                      | None -> Filename.quote runtime_c
+                    in
                     let cmd =
-                      Printf.sprintf
-                        "%s -O2 -ffp-contract=off -std=c11 -Wall \
-                         -Wno-deprecated-declarations -I %s %s %s \
-                         %s              %s -lm -o %s"
-                        (Filename.quote cc) (Filename.quote build_dir)
-                        cflag_flags (Filename.quote main_c)
-                        (Filename.quote runtime_c) cclib_flags
+                      Printf.sprintf "%s %s -I %s %s %s %s %s -lm -o %s"
+                        (Filename.quote cc) base_flags_str
+                        (Filename.quote build_dir) cflag_flags
+                        (Filename.quote main_c) runtime_arg cclib_flags
                         (Filename.quote output)
                     in
                     let exit_code = Emo_tool.run_status cmd in
@@ -1094,15 +1282,10 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                    opens itself), then the program links against it with
                    -open, so the emitter's qualified paths resolve
                    without touching the emitted source. ocamlfind brings
-                   only the runtime's own packages (unix, ssl). *)
-                    let compile_runtime =
-                      Printf.sprintf
-                        "cd %s && PATH=%s:$PATH %s ocamlopt -package unix,ssl \
-                         -c %s"
-                        (Filename.quote build_dir)
-                        (Filename.quote switch_bin)
-                        (Filename.quote ocamlfind) (Filename.quote rt_path)
-                    in
+                   only the runtime's own packages (unix, ssl). The
+                   runtime's compile is the same for every program, so
+                   its modules come from the shared cache when they are
+                   there (see [cached_ocaml_runtime]). *)
                     let link_cmd =
                       Printf.sprintf
                         "PATH=%s:$PATH %s ocamlopt -package unix,ssl -linkpkg \
@@ -1114,7 +1297,9 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                         (Filename.quote ml_path) cclib_flags stub_obj
                         runtime_stub_obj (Filename.quote output)
                     in
-                    let exit_code = Emo_tool.run_status compile_runtime in
+                    let exit_code =
+                      cached_ocaml_runtime ~build_dir ~ocamlfind ~switch_bin
+                    in
                     let exit_code =
                       if exit_code <> 0 then exit_code
                       else Emo_tool.run_status link_cmd

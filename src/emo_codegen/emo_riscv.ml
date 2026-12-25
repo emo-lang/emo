@@ -15842,6 +15842,18 @@ emo_fail:
     li t0, 0x100000
     li t1, 0x00463333
     sw t1, 0(t0)
+    # QEMU's test finisher queues a host shutdown carrying the exit
+    # code and does not keep the word: read it back. Where the readback
+    # differs, the finisher owns the exit and the machine waits for the
+    # host's end — an immediate SBI poweroff reaches OpenSBI's own
+    # finisher store, which raced this exit code with a 0 under load. A
+    # board without the device keeps the word in RAM, so the readback
+    # matches and its SBI poweroff behind .Lfail_off runs.
+    lw t2, 0(t0)
+    beq t2, t1, .Lfail_off
+.Lfail_wait:
+    wfi
+    j .Lfail_wait
     .align 2                # stvec's low two bits are the mode, not the address
 .Lfail_off:
     li a7, 8

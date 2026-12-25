@@ -701,27 +701,38 @@ module Registry = struct
           else
             let rel_entry = rel @ [ entry ] in
             let path = Filename.concat dir_path entry in
-            if Sys.is_directory path then
-              if entry = "_build" then []
-              else if Sys.file_exists (Filename.concat path "package.emo") then
-                []
-              else walk rel_entry
-            else if
-              Filename.check_suffix entry ".emo"
-              || Filename.check_suffix entry ".c"
-              || Filename.check_suffix entry ".h"
-              || Filename.check_suffix entry ".m"
-              || Filename.check_suffix entry ".S"
-              || Filename.check_suffix entry ".ld"
-            then
-              let ic = open_in_bin path in
-              let content =
-                Fun.protect
-                  ~finally:(fun () -> close_in_noerr ic)
-                  (fun () -> really_input_string ic (in_channel_length ic))
-              in
-              [ (String.concat "/" rel_entry, content) ]
-            else [])
+            (* A concurrent materialization may rename one of its own
+               files away between the readdir and the stat: a vanished
+               entry is not package content, never a read failure. *)
+            match
+              try Some (Sys.is_directory path) with Sys_error _ -> None
+            with
+            | None -> []
+            | Some true ->
+                if entry = "_build" then []
+                else if Sys.file_exists (Filename.concat path "package.emo")
+                then []
+                else walk rel_entry
+            | Some false ->
+                if
+                  Filename.check_suffix entry ".emo"
+                  || Filename.check_suffix entry ".c"
+                  || Filename.check_suffix entry ".h"
+                  || Filename.check_suffix entry ".m"
+                  || Filename.check_suffix entry ".S"
+                  || Filename.check_suffix entry ".ld"
+                then
+                  try
+                    let ic = open_in_bin path in
+                    let content =
+                      Fun.protect
+                        ~finally:(fun () -> close_in_noerr ic)
+                        (fun () ->
+                          really_input_string ic (in_channel_length ic))
+                    in
+                    [ (String.concat "/" rel_entry, content) ]
+                  with Sys_error _ -> []
+                else [])
         entries
     in
     walk []
@@ -927,46 +938,79 @@ module Registry = struct
           try Unix.mkdir dir 0o755
           with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
     in
-    let materialize_file (rel, content) =
-      let path = Filename.concat pkg_dir rel in
-      let dir = Filename.dirname path in
-      (* The temp name is per process — a shared name let two concurrent
-         materializations rename each other's file away — and never ends
-         in a collected extension, so a concurrent collect (another
-         process resolving the same package into the shared cache) never
-         digests a half-written file; the rename lands the content
-         atomically. Parallel materializations of the same package also
-         race the directory itself (an open against a dir another
-         process's tree walk just re-created), so the open retries once
-         behind a fresh ensure_dir instead of failing the resolution. *)
-      let tmp = path ^ ".materializing." ^ string_of_int (Unix.getpid ()) in
-      let rec write ?(again = true) () =
-        try
-          let oc = open_out_bin tmp in
-          output_string oc content;
-          close_out oc;
-          Sys.rename tmp path
-        with Sys_error _ | Unix.Unix_error (Unix.ENOENT, _, _) ->
-          if not again then raise (Sys_error ("cannot materialize " ^ path));
-          ensure_dir (Filename.dirname pkg_dir);
-          ensure_dir pkg_dir;
-          ensure_dir dir;
-          write ~again:false ()
+    let remove_tree dir =
+      let rec go path =
+        match try Some (Sys.is_directory path) with Sys_error _ -> None with
+        | Some true -> (
+            Array.iter (fun e -> go (Filename.concat path e)) (Sys.readdir path);
+            try Unix.rmdir path with _ -> ())
+        | Some false -> ( try Sys.remove path with _ -> ())
+        | None -> ()
       in
-      ensure_dir dir;
-      write ()
+      go dir
     in
-    try
-      List.iter materialize_file f.f_files;
-      (* Checksum verification: materialized content must match the fetched
-         digest. *)
-      let materialized = collect_files pkg_dir in
-      if digest materialized = f.f_checksum then Ok pkg_dir
-      else
-        Error
-          (Printf.sprintf "checksum mismatch for %s@%s" f.f_name
-             (Version.to_string f.f_version))
-    with Sys_error message -> Error message
+    let verify dir = digest (collect_files dir) = f.f_checksum in
+    let mismatch () =
+      Error
+        (Printf.sprintf "checksum mismatch for %s@%s" f.f_name
+           (Version.to_string f.f_version))
+    in
+    let publish () =
+      (* A whole tree is staged under a hidden sibling and renamed into
+         place as one directory: a reader never sees a file mid-write,
+         and no concurrent materialization leaves a temp name inside the
+         package directory for another process's listing to race (T-27:
+         the per-file temp name was visible to a reader that then opened
+         it after the rename). *)
+      let stage_and_publish () =
+        let parent = Filename.dirname pkg_dir in
+        ensure_dir parent;
+        let tmp =
+          Filename.concat parent
+            (Printf.sprintf ".%s.tmp-%d"
+               (Filename.basename pkg_dir)
+               (Unix.getpid ()))
+        in
+        if Sys.file_exists tmp then remove_tree tmp;
+        ensure_dir tmp;
+        List.iter
+          (fun (rel, content) ->
+            let path = Filename.concat tmp rel in
+            ensure_dir (Filename.dirname path);
+            let oc = open_out_bin path in
+            output_string oc content;
+            close_out oc)
+          f.f_files;
+        (* Checksum verification: materialized content must match the
+           fetched digest before it is published. *)
+        if not (verify tmp) then begin
+          remove_tree tmp;
+          mismatch ()
+        end
+        else
+          try
+            Unix.rename tmp pkg_dir;
+            Ok pkg_dir
+          with Unix.Unix_error _ ->
+            remove_tree tmp;
+            if Sys.file_exists pkg_dir then
+              if verify pkg_dir then Ok pkg_dir else mismatch ()
+            else Error (Printf.sprintf "cannot publish %s" pkg_dir)
+      in
+      ensure_dir (Filename.dirname pkg_dir);
+      (if Sys.file_exists pkg_dir && not (Sys.is_directory pkg_dir) then
+         try Sys.remove pkg_dir with _ -> ());
+      if Sys.file_exists pkg_dir then
+        begin if verify pkg_dir then Ok pkg_dir
+        else begin
+          (* a damaged or partial directory left by a crash: rebuild it *)
+          remove_tree pkg_dir;
+          stage_and_publish ()
+        end
+        end
+      else stage_and_publish ()
+    in
+    try publish () with Sys_error message -> Error message
 end
 
 (* The .emoji archive: a deterministic gzip-compressed tar. The same file

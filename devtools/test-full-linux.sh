@@ -1,10 +1,11 @@
 #!/bin/sh
 # Runs INSIDE the emo-release builder VM (see release-builder.yaml): the
-# full test suite — `just test-full`'s five legs — against the source as
-# mounted from the host. EMO_TEST_SRC is the repository (read-only
-# mount) and EMO_TEST_OUT a writable directory inside the VM; the tree
-# is copied to OUT/src with the build outputs left behind, because the
-# host mount is read-only.
+# complete test suite — `just test-all`'s five legs (the fast `just
+# test-full` gate plus the minute-level opt-in gates and the full EmoOS
+# smoke) — against the source as mounted from the host. EMO_TEST_SRC is
+# the repository (read-only mount) and EMO_TEST_OUT a writable directory
+# inside the VM; the tree is copied to OUT/src with the build outputs
+# left behind, because the host mount is read-only.
 #
 # Needs the tools devtools/provision-linux-builder.sh installs: the
 # release set (OCaml switch, node) plus erlc for the beam legs and

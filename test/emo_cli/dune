@@ -15,6 +15,14 @@
   emo_check
   emo_codegen))
 
+; Each suite runs as concurrent shards of one action (devtools/
+; sharded-test.sh): a child keeps the cases its EMO_TEST_SHARD=i/N
+; selects (Emo_test_support.sharded), and the example builds each case
+; makes in place isolate into a private copy under the child's scratch,
+; so shards share the sandbox tree without racing on .emo-build state.
+; Unset, EMO_TEST_SHARD runs the whole suite; ALCOTEST_VERBOSE=1 runs it
+; unsharded and streaming (just test-verbose).
+
 (rule
  (alias runtest)
  (deps
@@ -22,16 +30,21 @@
   (source_tree ../../stdlib)
   (source_tree ../../test/emo_sched/fixtures)
   (file ../../VERSION)
+  (:sharded %{workspace_root}/devtools/sharded-test.sh)
   emo_cli_test.exe)
  (action
   (setenv
-   EMO_REGISTRY
-   ../../stdlib/registry
-   (run %{exe:emo_cli_test.exe}))))
+   EMO_WAYLAND_EXAMPLES
+   1
+   (setenv
+    EMO_REGISTRY
+    ../../stdlib/registry
+    (run %{sharded} 16 %{exe:emo_cli_test.exe})))))
 
 ; The beam-compiling cases run erlc, the suite's slowest target, so they
 ; are opt-in: `dune build @beam` sets EMO_BEAM and runs those groups
-; alone. A plain `dune test` leaves them out.
+; alone, sharded like the default suite. A plain `dune test` leaves
+; them out.
 
 (rule
  (alias beam)
@@ -40,6 +53,7 @@
   (source_tree ../../stdlib)
   (source_tree ../../test/emo_sched/fixtures)
   (file ../../VERSION)
+  (:sharded %{workspace_root}/devtools/sharded-test.sh)
   emo_cli_test.exe)
  (action
   (setenv
@@ -49,13 +63,16 @@
     EMO_REGISTRY
     ../../stdlib/registry
     (run
+     %{sharded}
+     16
      %{exe:emo_cli_test.exe}
      test
      "^(beam_|root_end|cross_target|hosted_bindings|atomic_surface)")))))
 
 ; The wayland examples' seat rides @emo_os with the projects/ trees:
-; the socket golden's suite runs here, the default runtest skips it
-; (the gate reads EMO_WAYLAND_EXAMPLES beside the cc_available skip).
+; the three socket goldens run there directly, instead of the whole
+; suite a second time (the default shards run them too, since their
+; gate reads EMO_WAYLAND_EXAMPLES beside the cc_available skip).
 
 (rule
  (alias emo_os)
@@ -72,7 +89,7 @@
    (setenv
     EMO_REGISTRY
     ../../stdlib/registry
-    (run %{exe:emo_cli_test.exe})))))
+    (run %{exe:emo_cli_test.exe} test "^c_examples$" 31-33)))))
 
 ; The bundled registry lives beside the compiler in an install; tests
 ; resolve it from the sandbox's stdlib copy instead.

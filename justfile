@@ -204,7 +204,7 @@ release TAG:
     devtools/publish-release.sh "{{TAG}}" dist
     echo "release: {{TAG}} live at https://www.emo-lang.cn/cdn/dist/{{TAG}}/"
 
-# test: run the full test suite, stopping at the first failure
+# test: run the @runtest suites (sharded), stopping at the first failure
 test:
     dune test --stop-on-first-error
 
@@ -241,46 +241,75 @@ test-verbose:
 alias tv := test-verbose
 
 # Every example compiled and run against its golden (opt-in; outside
-# `dune test`).
+# `dune test` and the fast test-full gate).
 #
 # test-bootstrap: run the example bootstrap builds
 test-bootstrap:
     dune build --stop-on-first-error @bootstrap
 
 # Every example compiled and run on the typescript target (opt-in;
-# outside `dune test`).
+# outside `dune test`; part of the fast test-full gate).
 #
 # test-ts-golden: run the typescript example goldens
 test-ts:
     dune build --stop-on-first-error @ts_golden
 
-# The beam-compiling cases, which run erlc (opt-in; outside `dune test`).
+# The beam-compiling cases, which run erlc (opt-in; outside `dune test`
+# and the fast test-full gate).
 #
 # test-beam: run the beam-compiling cases
 test-beam:
     dune build --stop-on-first-error @beam
 
+# The full wasm corpora: 3456 spec cases and the 25k-case run list
+# (opt-in; the smoke slices ride `dune test`; @wasm_spec is part of the
+# fast test-full gate).
+#
+# test-wasm: run the full wasm spec and run corpora
 test-wasm:
     dune build --stop-on-first-error @wasm_spec @wasm_runs
 
+# The full metal suite: the GC gold, the parity leg, the wayland
+# examples, and the full EmoOS run.sh desktop smoke (about six minutes
+# under TCG, opt-in; the GC and parity legs are in the fast test-full
+# gate through @emo_os_fast).
+#
+# test-os: run the full metal suite, including the EmoOS smoke
 test-os:
     dune build --stop-on-first-error @emo_os
 
-# Everything: the @runtest suites, the beam-compiling cases, the opt-in
-# example groups, the full wasm corpora, and the metal suite. The beam
+# The fast regression gate: the @runtest suites (the emo_cli suite
+# sharded, the other suites alongside), the typescript example goldens,
+# the wasm spec decode/validate corpus, and the metal gate's GC and
+# parity legs — one dune invocation, all of it sharing the machine's
+# cores. The minute-level opt-in gates (the beam-compiling cases, the
+# OCaml example bootstrap, the full wasm run corpus, and the full EmoOS
+# desktop smoke) are the `test-all` legs below.
+#
+# test-full: run the fast regression gate (under a minute)
+test-full:
+    #!/bin/sh
+    set -e
+    start=$(date +%s)
+    echo "test-full: started at $(date +%H:%M:%S)"
+    dune build --stop-on-first-error @runtest @ts_golden @wasm_spec @emo_os_fast
+    end=$(date +%s)
+    echo "test-full: green at $(date +%H:%M:%S) ($((end - start))s)"
+
+# Everything, in the five legs the release gate runs: the @runtest
+# suites, the beam-compiling cases, the opt-in example groups, the full
+# wasm corpora, and the metal suite with its full EmoOS smoke. The beam
 # cases ride `@beam` instead of an EMO_BEAM=1 set on `dune test`: the
 # alias sets the variable inside the rule, so dune's key carries it and
 # a plain `dune test` that ran just before cannot leave them out as a
 # cache hit. `@beam` runs whole the groups holding a beam case, so their
 # plain cases run in both of the first two legs. Like `dune test`, a
 # leg reruns only what changed since its last green run. A leg can run
-# for ten minutes and more, so each leg prints the time it starts and
-# the time it ends, elapsed time included: a running leg's start says
-# how long it has been going, and earlier runs' times say when the
-# result is due.
+# for minutes, so each leg prints the time it starts and the time it
+# ends, elapsed time included.
 #
-# test-full: run every test suite, including the opt-in gates
-test-full:
+# test-all: run every test suite, including every opt-in gate
+test-all:
     #!/bin/sh
     set -e
     elapsed() { echo "$((($2 - $1) / 60))m $((($2 - $1) % 60))s"; }
@@ -288,13 +317,13 @@ test-full:
         name=$1
         shift
         start=$(date +%s)
-        echo "test-full: $name — started at $(date +%H:%M:%S)"
+        echo "test-all: $name — started at $(date +%H:%M:%S)"
         status=0
         "$@" || status=$?
         end=$(date +%s)
         verdict=finished
         [ "$status" -eq 0 ] || verdict=failed
-        echo "test-full: $name — $verdict at $(date +%H:%M:%S) ($(elapsed "$start" "$end"))"
+        echo "test-all: $name — $verdict at $(date +%H:%M:%S) ($(elapsed "$start" "$end"))"
         [ "$status" -eq 0 ] || exit "$status"
     }
     run_start=$(date +%s)
@@ -304,9 +333,9 @@ test-full:
     leg "leg 4/5 — @wasm_spec @wasm_runs" dune build --stop-on-first-error @wasm_spec @wasm_runs
     leg "leg 5/5 — @emo_os" dune build --stop-on-first-error @emo_os
     run_end=$(date +%s)
-    echo "test-full: all five legs green at $(date +%H:%M:%S) ($(elapsed "$run_start" "$run_end"))"
+    echo "test-all: all five legs green at $(date +%H:%M:%S) ($(elapsed "$run_start" "$run_end"))"
 
-# The same five legs as test-full, run inside the Linux builder VM —
+# The same five legs as test-all, run inside the Linux builder VM —
 # Ubuntu 22.04, the oldest supported glibc — by limactl shell. The VM
 # mounts the host home read-only, so the source is copied into a fresh
 # writable directory per run; the directory persists in the VM after

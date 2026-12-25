@@ -10,6 +10,11 @@
   emo_eval
   emo_ir))
 
+; Each alias runs as concurrent shards of one action (devtools/
+; sharded-test.sh): a child keeps the cases its EMO_TEST_SHARD=i/N
+; selects (Emo_test_support.sharded), and the example builds each case
+; makes in place isolate into a private copy under the child's scratch.
+
 (rule
  (alias runtest)
  (deps
@@ -17,6 +22,7 @@
   (source_tree ../../projects)
   (source_tree ../../stdlib)
   (source_tree ../../test/emo_sched/fixtures)
+  (:sharded %{workspace_root}/devtools/sharded-test.sh)
   ../../src/emo_cli/emo.exe
   emo_project_test.exe)
  (action
@@ -26,7 +32,7 @@
    (setenv
     EMO_EXE
     %{workspace_root}/_build/default/src/emo_cli/emo.exe
-    (run %{exe:emo_project_test.exe})))))
+    (run %{sharded} 8 %{exe:emo_project_test.exe})))))
 
 ; The example-driven groups compile and run a whole example per case, so
 ; they live behind their own aliases instead of @runtest:
@@ -39,6 +45,7 @@
   (source_tree ../../projects)
   (source_tree ../../stdlib)
   (source_tree ../../test/emo_sched/fixtures)
+  (:sharded %{workspace_root}/devtools/sharded-test.sh)
   ../../src/emo_cli/emo.exe
   emo_project_test.exe)
  (action
@@ -51,7 +58,7 @@
     (setenv
      EMO_EXE
      %{workspace_root}/_build/default/src/emo_cli/emo.exe
-     (run %{exe:emo_project_test.exe}))))))
+     (run %{sharded} 8 %{exe:emo_project_test.exe}))))))
 
 (rule
  (alias ts_golden)
@@ -60,6 +67,7 @@
   (source_tree ../../projects)
   (source_tree ../../stdlib)
   (source_tree ../../test/emo_sched/fixtures)
+  (:sharded %{workspace_root}/devtools/sharded-test.sh)
   ../../src/emo_cli/emo.exe
   emo_project_test.exe)
  (action
@@ -72,4 +80,4 @@
     (setenv
      EMO_EXE
      %{workspace_root}/_build/default/src/emo_cli/emo.exe
-     (run %{exe:emo_project_test.exe}))))))
+     (run %{sharded} 8 %{exe:emo_project_test.exe}))))))
