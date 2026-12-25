@@ -51,12 +51,17 @@ Lua 5.1 或 Luau，全都没有整数子类型，因此全都满足不了这条�
   家规将延伸到第八个实现——而这里它恰恰是最贵的一环，因为 Lua 的算术
   与格式化默认值不是 Emo 的(见下)。
 - **stdlib 面。**包清单按目标设门(`targets = [...]`)，而拒绝是实现
-  完备后的正常形态、不是缺口：registry 里十七个包中有十个是纯 Emo，
-  声明全部五个 hosted 目标，原样可用;`os`、`file`、`bufio` 声明
-  `ocaml, c`;`net`、`http`、`slog` 声明 `ocaml, c, typescript`;
-  `sqlite3` 只有 `c`。Lua 目标要么实作 `os_*`/`file_*` 这一组(20 个
-  加 2 个运行时实现)，要么像 TypeScript 那样整组拒绝——`ts_core.ts`
-  一个 `os_*`/`file_*` 运行时实现都没实作。
+  完备后的正常形态、不是缺口:registry 里四十个包中有二十二个是纯
+  Emo，声明全部五个 hosted 目标，原样可用;`bufio` 是跑在 `io` 之上的
+  纯 Emo，声明 `ocaml, c, wasm`;依赖运行时门的 `os`、`file` 声明
+  `ocaml, c, wasm`，`net`、`http` 声明 `ocaml, c, typescript`;
+  `sqlite3` 只有 `c`。Lua 目标要么实作 `os_*`/`file_*` 这一组(20 个加
+  2 个运行时实现)，要么像 TypeScript 那样整组拒绝——`ts_core.ts` 一个
+  `os_*`/`file_*` 运行时实现都没实作。
+
+  *(2026-12-25 更新：评估写作时数的是十七个包里的十个，并且把
+  `bufio`、`slog` 放在旧的 target 列表里;上面的数字与目标是 registry
+  今天的形态。)*
 - **CI。**release 矩阵是四个平台(linux x86_64/aarch64、macos
   x86_64/arm64，`release.yml:26-32`)，每台要装一个 Lua 解释器;而且
   Lua 是所有候选目标里唯一「次版本号一变、整数语义就悄悄变」的。

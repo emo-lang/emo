@@ -48,11 +48,14 @@ MSVC，一行 Zig 都不用生成。建议：把后端方案挂起，写明重�
   `test/emo_project/emo_project_test.ml` 里一个 golden 套件，仅此
   而已——32 个 example 的 `expected.txt` 是共享的。「每个目标逐字节
   复现解释器输出」的家规将延伸到第七个实现。
-- **stdlib 面。**包清单按目标设门(`targets = [...]`);五个面向
-  原生的包(`os`、`net`、`file`、`http`、`bufio`)今天声明
-  `ocaml, c`，Zig 目标会被期待与 `c` 并排——运行时里 33 个
-  `os_*`/`net_*`/`file_*` 运行时实现直呼 libc，届时会经由 extern 声明
-  继续直呼。
+- **stdlib 面。**包清单按目标设门(`targets = [...]`);依赖运行时门的
+  包——`os`、`file`(`ocaml, c, wasm`)、`net`、`http`(`ocaml, c,
+  typescript`)——Zig 目标会被期待与 `c` 并排;`bufio` 是跑在 `io` 上的
+  纯 Emo(`ocaml, c, wasm`)——运行时里 33 个 `os_*`/`net_*`/`file_*`
+  运行时实现直呼 libc，届时会经由 extern 声明继续直呼。
+
+  *(2026-12-25 更新：评估写作时把 `bufio` 算在声明 `ocaml, c`、需要原生
+  移植的包里;它现在跑在 `io` 之上，是纯 Emo，声明 `ocaml, c, wasm`。)*
 - **CI。**release 矩阵是四个平台(linux x86_64/aarch64、macos
   x86_64/arm64，release.yml:26-32)，每台要装 Zig。
 
