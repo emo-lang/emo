@@ -4076,6 +4076,10 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               put env "    mv a1, a0\n";
               put env "    ld a0, %d(sp)\n" m_slot;
               call_runtime env "emo_map_get";
+              (* the answer is a tagged word (emo_map_get retains it):
+                 a numeric value arrives boxed and is pooled here, the
+                 native frame reading its payload raw *)
+              pool_number env vt;
               if not boxed then unbox_if_numeric env vt
           | "has", [ k ] ->
               let m_slot = temp_offset env d in

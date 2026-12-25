@@ -8377,6 +8377,41 @@ println(u.keys())
 
 let metal_map_out = "2\n1\ntrue\nfalse\n[a, b]\n3\n10\n2\nfalse\n[a, c]\n"
 
+(* A typed Map's numeric value rides boxed in the map's entry; the
+   static receiver's `get` must answer the payload raw in a native
+   frame (and pooled), not the box's cell address. The typed value
+   types are the checker's now that an annotation fixes them, so each
+   of the numeric and non-numeric doors is walked. *)
+let metal_typed_map_source =
+  {|var m Map[Int64, Int64] = Map.new()
+m.set(1, 100)
+println(m.get(1))
+m.set(2, m.get(1) + 7)
+println(m.get(2))
+println(m.has(1))
+m.remove(1)
+println(m.length())
+var f Map[String, Float64] = Map.new()
+f.set("k", 2.5)
+println(f.get("k"))
+var s Map[String, String] = Map.new()
+s.set("x", "hi")
+println(s.get("x"))
+var i = 0
+var w Map[Int64, Int64] = Map.new()
+w.set(0, 0)
+while i < 50 {
+  const v = w.get(i)
+  w.remove(i)
+  w.set(i + 1, v + 1)
+  i = i + 1
+}
+println(w.get(50))
+println(w.length())
+|}
+
+let metal_typed_map_out = "100\n107\ntrue\n1\n2.5\nhi\n50\n1\n"
+
 let metal_memory_tests =
   let boot name source expected =
     if not (Lazy.force riscv64_available) then Alcotest.skip ();
@@ -8409,6 +8444,8 @@ let metal_memory_tests =
         boot "metal-arena-reuse" metal_arena_reuse_source "14000\ndone\n");
     tc "a Map literal's doors answer on the metal" (fun () ->
         boot "metal-map" metal_map_source metal_map_out);
+    tc "a typed Map's get answers the payload on the metal" (fun () ->
+        boot "metal-typed-map" metal_typed_map_source metal_typed_map_out);
   ]
 
 let hosted_bindings_tests =

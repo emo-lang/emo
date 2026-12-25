@@ -44,14 +44,15 @@ for f in main.emo gate.emo frames.emo sv39.emo space.emo fs.emo exec.emo \
          ../emo-desktop/fb/apps/counter/main.emo \
          ../emo-desktop/fb/apps/files/main.emo \
          ../emo-desktop/fb/apps/editor/main.emo \
-         ../emo-desktop/fb/apps/spin/main.emo; do
+         ../emo-desktop/fb/apps/spin/main.emo \
+         ../emo-desktop/fb/apps/terminal/main.emo; do
   if [ -e "$f" ] && [ "$f" -nt "$elf" ]; then
     echo "soak.sh: $f is newer than $elf — rebuild the images (start.sh's build) first" >&2
     exit 1
   fi
 done
-if [ ! -f counter.elf ] || [ ! -f editor.elf ]; then
-  echo "soak.sh: the apps' images are missing (counter.elf, editor.elf); build them first" >&2
+if [ ! -f counter.elf ] || [ ! -f editor.elf ] || [ ! -f terminal.elf ]; then
+  echo "soak.sh: the apps' images are missing (counter.elf, editor.elf, terminal.elf); build them first" >&2
   exit 1
 fi
 if [ "$user_elf" -nt "$elf" ]; then
@@ -113,6 +114,20 @@ soak() {
       sleep 0.1
     done
     echo "soak.sh: the machine never delivered '$pat' after byte $MARK — the wedge, or the wire's loss" >&2
+    kill "$qemu_pid" 2>/dev/null || true
+    exit 1
+  }
+  await_count() {
+    local pat="$1" want="$2" n got
+    for n in $(seq 1 300); do
+      got=$(grep -caF -- "$pat" "$log" 2>/dev/null || true)
+      if [ "${got:-0}" -ge "$want" ]; then
+        return 0
+      fi
+      kill -0 "$qemu_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    echo "soak.sh: the machine never delivered '$pat' x$want (whole log) — the wedge, or the wire's loss" >&2
     kill "$qemu_pid" 2>/dev/null || true
     exit 1
   }
@@ -207,17 +222,23 @@ PYEOF
     cycles=$((cycles + 1))
 
     # ---- the counter, launched from the launcher's search ----
+    # The launcher's tile is the dock pill's first (emo-desktop M32):
+    # the shelf's old x 76 is gone; the pill's tiles sit at 890+.
+    pre=$(grep -caF -- 'comp 680 772' "$log")
     mark
-    press 614 32101
+    press 15462 32160
     await_after 'motion spring 8'
-    await_after 'comp 680 772'
+    # the spring's dip and settle both land on y=772 — the curve's own
+    # two comps before any key's frame.
+    await_count 'comp 680 772' $((pre + 2))
     abs 274 21239
     sleep 1
-    mark
+    lc0=$(grep -caF -- 'comp 680 772' "$log")
     printf 'c' >&3
-    await_after 'comp 680 772'
+    await_count 'comp 680 772' $((lc0 + 1))
     printf 'o' >&3
-    await_after 'comp 680 772'
+    await_count 'comp 680 772' $((lc0 + 2))
+    mark
     printf '\n' >&3
     await_after 'desktop counter up'
     await_after 'comp 768 476'
@@ -225,6 +246,7 @@ PYEOF
     mark
     hmp 'sendkey a'
     await_after 'add 1'
+    mark
     hmp 'sendkey b'
     await_after 'sub 0'
     abs 274 21239
@@ -232,20 +254,23 @@ PYEOF
     mark
     hmp 'sendkey ctrl-q'
     await_after 'desktop counter exit 0'
+    await_after 'comp 0 1040'
     await_after 'comp 0 0'
 
     # ---- the editor, launched from the launcher's search ----
+    pre=$(grep -caF -- 'comp 680 772' "$log")
     mark
-    press 614 32101
+    press 15462 32160
     await_after 'motion spring 8'
-    await_after 'comp 680 772'
+    await_count 'comp 680 772' $((pre + 2))
     abs 274 21239
     sleep 1
-    mark
+    lc0=$(grep -caF -- 'comp 680 772' "$log")
     printf 'e' >&3
-    await_after 'comp 680 772'
+    await_count 'comp 680 772' $((lc0 + 1))
     printf 'd' >&3
-    await_after 'comp 680 772'
+    await_count 'comp 680 772' $((lc0 + 2))
+    mark
     printf '\n' >&3
     await_after 'desktop editor up'
     await_after 'comp 374 476'
@@ -253,34 +278,49 @@ PYEOF
     mark
     hmp 'sendkey a'
     await_after 'put a'
+    mark
     hmp 'sendkey ret'
     await_after 'newline'
+    mark
     hmp 'sendkey b'
     await_after 'put b'
+    mark
     hmp 'sendkey left'
     await_after 'left'
+    mark
     hmp 'sendkey backspace'
     await_after 'back'
+    mark
     hmp 'sendkey end'
     await_after 'end'
+    mark
     hmp 'sendkey c'
     await_after 'put c'
+    mark
     hmp 'sendkey home'
     await_after 'home'
+    mark
     hmp 'sendkey delete'
     await_after 'del'
+    mark
     hmp 'sendkey ctrl-c'
     await_after 'copy'
+    mark
     hmp 'sendkey end'
     await_after 'end'
+    mark
     hmp 'sendkey ctrl-v'
     await_after 'paste'
+    mark
     hmp 'sendkey home'
     await_after 'home'
+    mark
     hmp 'sendkey ctrl-x'
     await_after 'cut'
+    mark
     hmp 'sendkey d'
     await_after 'put d'
+    mark
     hmp 'sendkey ctrl-v'
     await_after 'paste'
     # The save's card: the notification presents at the desk loop's
@@ -297,6 +337,7 @@ PYEOF
     mark
     hmp 'sendkey ctrl-q'
     await_after 'desktop editor exit 0'
+    await_after 'comp 0 0'
 
     # ---- the shell's line: the listing's answer, the lane's proof ----
     mark
@@ -334,6 +375,7 @@ PYEOF
     press 2236 364
     await_after 'motion desk 7'
     sleep 1
+    mark
     press 1894 364
     await_after 'motion desk 7'
     sleep 1
@@ -344,6 +386,7 @@ PYEOF
     await_after 'comp 1588 24'
     abs 274 21239
     sleep 0.5
+    mark
     press 1433 364
     await_after 'comp 1584 32'
     abs 274 21239
