@@ -222,6 +222,85 @@ def pick() Color {
         in
         Alcotest.(check bool) "make_enum" true (is_make_enum f.Emo_ir.fbody);
         ignore program);
+    tc "enum member shorthand lowers to the scrutinee enum's qualified member"
+      (fun () ->
+        let program =
+          lower_program
+            [
+              ( [ "app" ],
+                {|
+enum Color { red, green }
+
+def pick(c Color) String {
+  case c {
+    .red then { return "r" }
+    .green then { return "g" }
+  }
+}
+|}
+              );
+            ]
+            ~entry:[ "app" ]
+        in
+        let f = find_func program "app__pick" in
+        (match f.Emo_ir.fbody with
+        | [ Emo_ir.Case { branches; _ } ] -> (
+            let patterns =
+              List.map
+                (fun (b : Emo_ir.branch) ->
+                  b.Emo_ir.pattern.Emo_ast.pattern_desc)
+                branches
+            in
+            match patterns with
+            | [
+             Emo_ast.Enum_member ("app.Color", "red");
+             Emo_ast.Enum_member ("app.Color", "green");
+            ] ->
+                ()
+            | _ -> Alcotest.fail "expected qualified enum members")
+        | other ->
+            Alcotest.fail
+              (Printf.sprintf "expected one Case stmt, got %d"
+                 (List.length other)));
+        ignore program);
+    tc "a tuple slot's shorthand resolves against that slot's enum" (fun () ->
+        let program =
+          lower_program
+            [
+              ( [ "app" ],
+                {|
+enum Outcome { ok, failed }
+
+def show(p (Outcome, Int64)) String {
+  case p {
+    (.ok, v) then { return v.to_string() }
+    (.failed, _) then { return "no" }
+  }
+}
+|}
+              );
+            ]
+            ~entry:[ "app" ]
+        in
+        let f = find_func program "app__show" in
+        (match f.Emo_ir.fbody with
+        | [ Emo_ir.Case { branches; _ } ] -> (
+            let first_member (b : Emo_ir.branch) =
+              match b.Emo_ir.pattern.Emo_ast.pattern_desc with
+              | Emo_ast.Tuple_pattern
+                  ({ Emo_ast.pattern_desc = Emo_ast.Enum_member (t, m); _ } :: _)
+                ->
+                  (t, m)
+              | _ -> ("", "")
+            in
+            match List.map first_member branches with
+            | [ ("app.Outcome", "ok"); ("app.Outcome", "failed") ] -> ()
+            | _ -> Alcotest.fail "expected qualified enum member tuple heads")
+        | other ->
+            Alcotest.fail
+              (Printf.sprintf "expected one Case stmt, got %d"
+                 (List.length other)));
+        ignore program);
     tc "the entry's top-level statements lower to pinit" (fun () ->
         let program =
           lower_program [ ([], {|println(1)

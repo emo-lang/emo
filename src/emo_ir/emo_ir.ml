@@ -1355,6 +1355,7 @@ and lower_stmts env (stmts : Ast.stmt list) : stmt list =
                  value that matches nothing dies the case-no-match death.
                  No new IR nodes — the six backends see a Case. *)
               let scrutinee = lower_expr env init in
+              let pattern = resolve_pattern env scrutinee.ety pattern in
               let saved = env.locals in
               collect_pattern_locals pattern env;
               let body = lower_stmts env rest in
@@ -1440,13 +1441,15 @@ and lower_stmt env (s : Ast.stmt) : stmt =
           else_ = Option.value else_body ~default:[] |> lower_stmts env;
         }
   | Ast.Case { scrutinee; branches } ->
+      let scrutinee = lower_expr env scrutinee in
       Case
         {
-          scrutinee = lower_expr env scrutinee;
-          branches = List.map (lower_branch env) branches;
+          scrutinee;
+          branches = List.map (lower_branch env scrutinee.ety) branches;
         }
   | Ast.Receive branches ->
-      Receive { branches = List.map (lower_branch env) branches }
+      Receive
+        { branches = List.map (lower_branch env Emo_check.Unknown) branches }
   | Ast.Send { target; message } ->
       Send { target = lower_expr env target; message = lower_expr env message }
   | Ast.While { cond; body } ->
@@ -1475,12 +1478,12 @@ and lower_stmt env (s : Ast.stmt) : stmt =
   | Ast.Break -> Break
   | Ast.Continue -> Continue
 
-and lower_branch env (b : Ast.branch) : branch =
+and lower_branch env (scrutinee_t : Emo_check.t) (b : Ast.branch) : branch =
   let saved = env.locals in
   let () = collect_pattern_locals b.Ast.pattern env in
   let lowered =
     {
-      pattern = qualify_pattern env b.Ast.pattern;
+      pattern = resolve_pattern env scrutinee_t b.Ast.pattern;
       guard = Option.map (lower_expr env) b.Ast.guard;
       body = lower_stmts env b.Ast.body;
     }
@@ -1489,15 +1492,31 @@ and lower_branch env (b : Ast.branch) : branch =
   lowered
 
 (* An enum-member pattern's enum carries the qualified identity the
-   code enums are keyed by; the raw AST keeps the written reference. *)
-and qualify_pattern env (p : Ast.pattern) : Ast.pattern =
+   code enums are keyed by; the raw AST keeps the written reference. An
+   enum member shorthand takes the enum type from the scrutinee's known
+   type, and a tuple pattern's shorthand resolves against its own slot. *)
+and resolve_pattern env (scrutinee_t : Emo_check.t) (p : Ast.pattern) :
+    Ast.pattern =
   match p.Ast.pattern_desc with
   | Ast.Enum_member (t, m) ->
       { p with pattern_desc = Ast.Enum_member (type_display env t, m) }
+  | Ast.Enum_member_shorthand m -> (
+      match scrutinee_t with
+      | Emo_check.EnumType q -> { p with pattern_desc = Ast.Enum_member (q, m) }
+      | _ ->
+          raise
+            (Lower_error "an enum member shorthand needs a known enum scrutinee")
+      )
   | Ast.Tuple_pattern ps ->
+      let slot_types =
+        match scrutinee_t with
+        | Emo_check.TupleType ts when List.length ts = List.length ps -> ts
+        | _ -> List.map (fun _ -> Emo_check.Unknown) ps
+      in
       {
         p with
-        pattern_desc = Ast.Tuple_pattern (List.map (qualify_pattern env) ps);
+        pattern_desc =
+          Ast.Tuple_pattern (List.map2 (resolve_pattern env) slot_types ps);
       }
   | _ -> p
 
@@ -1797,7 +1816,9 @@ let rec pattern_names (p : Ast.pattern) : string list =
   match p.Ast.pattern_desc with
   | Ast.Pattern_binding n -> [ n ]
   | Ast.Tuple_pattern ps -> List.concat_map pattern_names ps
-  | Ast.Enum_member _ | Ast.Pattern_literal _ | Ast.Wildcard -> []
+  | Ast.Enum_member _ | Ast.Enum_member_shorthand _ | Ast.Pattern_literal _
+  | Ast.Wildcard ->
+      []
 
 (* A name no Emo identifier can spell: the scan drops it into the list
    when it meets a `do` expression, which is how a spawn reaches the

@@ -118,6 +118,8 @@ and pattern = { pattern_span : Emo_support.Span.t; pattern_desc : pattern_desc }
 
 and pattern_desc =
   | Enum_member of string * string (* Color.red *)
+  | Enum_member_shorthand of string
+    (* .red — the scrutinee enum's member, resolved by the checker *)
   | Pattern_literal of literal
   | Pattern_binding of string
   | Wildcard

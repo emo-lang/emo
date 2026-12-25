@@ -8523,6 +8523,24 @@ def main() {
 main()
 |}
           "red (ok, 12.5)\n");
+    tc "enum member shorthand matches on every hosted target" (fun () ->
+        check_hosted "hosted-enum-shorthand"
+          {|enum Color { red, green }
+
+def label(c Color) String {
+  case c {
+    .red then { return "r" }
+    .green then { return "g" }
+  }
+}
+
+def main() {
+  println("${label(Color.red)} ${label(Color.green)}")
+}
+
+main()
+|}
+          "r g\n");
   ]
 
 (* The atomic surface (CHECK.md, the atomic memory model): the cell ops

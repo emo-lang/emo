@@ -368,6 +368,8 @@ and emit_pattern (p : Emo_ast.pattern) : string =
   | Ast.Pattern_literal (L_bool b) -> Printf.sprintf "Emo_eval.Bool %b" b
   | Ast.Pattern_literal (L_char c) -> Printf.sprintf "Emo_eval.Char %d" c
   | Ast.Enum_member (t, m) -> Printf.sprintf "Emo_eval.EnumMember (%S, %S)" t m
+  | Ast.Enum_member_shorthand _ ->
+      failwith "an enum member shorthand reached ocaml codegen unresolved"
   | Ast.Tuple_pattern ps ->
       let inner = List.map emit_pattern ps in
       Printf.sprintf "Emo_eval.Tuple [%s]" (String.concat "; " inner)

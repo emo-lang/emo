@@ -4650,6 +4650,8 @@ and emit_pattern_test env (slot_off : int) (p : Emo_ast.pattern)
       put env "    ld t0, %d(sp)\n" slot_off;
       put env "    li t1, %d\n" (enum_imm env t m);
       put env "    bne t0, t1, %s\n" l_next
+  | Emo_ast.Enum_member_shorthand _ ->
+      failwith "an enum member shorthand reached riscv unresolved"
   | Emo_ast.Pattern_literal (Emo_ast.L_int n) ->
       put env "    ld t0, %d(sp)\n" slot_off;
       put env "    andi t1, t0, 31\n";
@@ -4706,7 +4708,9 @@ and emit_pattern_test env (slot_off : int) (p : Emo_ast.pattern)
    slot 0 holds the scrutinee itself. *)
 and rec_pattern_bind env (src_off : int) (p : Emo_ast.pattern) : unit =
   match p.Emo_ast.pattern_desc with
-  | Emo_ast.Wildcard | Emo_ast.Pattern_literal _ | Emo_ast.Enum_member _ -> ()
+  | Emo_ast.Wildcard | Emo_ast.Pattern_literal _ | Emo_ast.Enum_member _
+  | Emo_ast.Enum_member_shorthand _ ->
+      ()
   | Emo_ast.Pattern_binding n ->
       (* the bound word is tagged (the scrutinee boxed at the case); a
          native body must not read the name as a raw numeric local *)

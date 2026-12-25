@@ -352,7 +352,9 @@ and branch_idents acc (b : Ast.branch) : string list =
 and pattern_idents acc (p : Ast.pattern) : string list =
   match p.Ast.pattern_desc with
   | Ast.Pattern_binding n -> n :: acc
-  | Ast.Pattern_literal _ | Ast.Enum_member _ | Ast.Wildcard -> acc
+  | Ast.Pattern_literal _ | Ast.Enum_member _ | Ast.Enum_member_shorthand _
+  | Ast.Wildcard ->
+      acc
   | Ast.Tuple_pattern ps -> List.fold_left pattern_idents acc ps
 
 let foreach_fresh used base =
@@ -1553,7 +1555,8 @@ and chain_line_takes_pattern st =
 
 and chain_pattern_refutable p =
   match p.Ast.pattern_desc with
-  | Ast.Enum_member _ | Ast.Pattern_literal _ -> true
+  | Ast.Enum_member _ | Ast.Enum_member_shorthand _ | Ast.Pattern_literal _ ->
+      true
   | Ast.Tuple_pattern ps -> List.exists chain_pattern_refutable ps
   | _ -> false
 
@@ -2581,6 +2584,19 @@ and parse_enum_member_tail st start_span segs =
 and parse_pattern st =
   let tok = peek st in
   match tok.Tok.kind with
+  | Tok.Op Tok.Dot -> (
+      let dot = advance st in
+      match kind st with
+      | Tok.Lower_ident member ->
+          let mtok = advance st in
+          {
+            Ast.pattern_span = merge_span dot.Tok.span mtok.Tok.span;
+            pattern_desc = Ast.Enum_member_shorthand member;
+          }
+      | t ->
+          error "E2007" (span st)
+            (Printf.sprintf "expected an enum member after `.`, found %s"
+               (describe_kind t)))
   | Tok.Upper_ident tname ->
       let tok = advance st in
       if not (at_op st Tok.Dot) then

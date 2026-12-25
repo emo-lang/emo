@@ -174,6 +174,8 @@ let rec pattern_test s (p : Emo_ast.pattern) : string =
   | Ast.Enum_member (t, m) ->
       Printf.sprintf
         "(%s instanceof EEnum && %s.type === %S && %s.member === %S)" s s t s m
+  | Ast.Enum_member_shorthand _ ->
+      failwith "an enum member shorthand reached ts unresolved"
   | Ast.Tuple_pattern ps ->
       let tests =
         List.mapi
@@ -187,7 +189,9 @@ let rec pattern_test s (p : Emo_ast.pattern) : string =
 (* The binding statements that recover a pattern's variables. *)
 let rec pattern_bindings s (p : Emo_ast.pattern) : string list =
   match p.Ast.pattern_desc with
-  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _ -> []
+  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _
+  | Ast.Enum_member_shorthand _ ->
+      []
   | Ast.Pattern_binding name ->
       [ Printf.sprintf "const %s = %s;" (ts_local name) s ]
   | Ast.Tuple_pattern ps ->
@@ -200,7 +204,9 @@ let rec pattern_bindings s (p : Emo_ast.pattern) : string list =
 let branch_binding_names (b : Emo_ir.branch) : string list =
   let rec go s (p : Emo_ast.pattern) : string list =
     match p.Ast.pattern_desc with
-    | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _ -> []
+    | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _
+    | Ast.Enum_member_shorthand _ ->
+        []
     | Ast.Pattern_binding name -> [ name ]
     | Ast.Tuple_pattern ps ->
         List.concat

@@ -1074,7 +1074,9 @@ let byte_answer : W.instr list =
    takes them at the branch. *)
 let rec pattern_bound_names (p : Emo_ast.pattern) : string list =
   match p.Emo_ast.pattern_desc with
-  | Emo_ast.Wildcard | Emo_ast.Pattern_literal _ | Emo_ast.Enum_member _ -> []
+  | Emo_ast.Wildcard | Emo_ast.Pattern_literal _ | Emo_ast.Enum_member _
+  | Emo_ast.Enum_member_shorthand _ ->
+      []
   | Emo_ast.Pattern_binding name -> [ name ]
   | Emo_ast.Tuple_pattern ps -> List.concat_map pattern_bound_names ps
 
@@ -4539,6 +4541,8 @@ and pattern_test env (s : W.instr list) (p : Emo_ast.pattern) : W.instr list =
             ],
             [ W.I32_const 0 ] );
       ]
+  | Ast.Enum_member_shorthand _ ->
+      failwith "an enum member shorthand reached wasm unresolved"
   | Ast.Tuple_pattern ps ->
       (* every element must match: one sub-test per position, ANDed —
          each sub-test re-reads the element from the scrutinee, so the

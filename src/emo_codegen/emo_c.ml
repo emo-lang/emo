@@ -2179,13 +2179,15 @@ and pattern_test_native env (s : string) (ty : Emo_check.t) (p : Ast.pattern) :
       if ty = Emo_check.String then
         Printf.sprintf "emo_str_eq(%s, %s)" s (emit_expr env lit_expr)
       else Printf.sprintf "(%s == %s)" s (emit_expr env lit_expr)
-  | Ast.Enum_member _ | Ast.Tuple_pattern _ ->
+  | Ast.Enum_member _ | Ast.Enum_member_shorthand _ | Ast.Tuple_pattern _ ->
       refuse "this pattern on a native scrutinee"
 
 and pattern_bind_native env (s : string) (ty : Emo_check.t) (p : Ast.pattern) :
     unit =
   match p.Ast.pattern_desc with
-  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _ -> ()
+  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _
+  | Ast.Enum_member_shorthand _ ->
+      ()
   | Ast.Pattern_binding name ->
       let c = c_ident name in
       let cty =
@@ -2378,6 +2380,8 @@ and pattern_test env (s : string) (p : Ast.pattern) : string =
       Printf.sprintf "emo_eq_dyn(%s, %s)" s (as_dyn env lit_expr)
   | Ast.Enum_member (t, m) ->
       Printf.sprintf "emo_enum_is(%s, %s, %s)" s (c_string t) (c_string m)
+  | Ast.Enum_member_shorthand _ ->
+      refuse "an enum member shorthand reached c unresolved"
   | Ast.Tuple_pattern ps ->
       let subs =
         List.mapi
@@ -2397,7 +2401,9 @@ and pattern_test env (s : string) (p : Ast.pattern) : string =
 and pattern_bind_sfx env (get : string) (p : Ast.pattern) (sfx : string) : unit
     =
   match p.Ast.pattern_desc with
-  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _ -> ()
+  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _
+  | Ast.Enum_member_shorthand _ ->
+      ()
   | Ast.Pattern_binding name ->
       let c = c_ident name ^ sfx in
       put env "  emo_value %s = emo_retain(%s);\n" c get;
@@ -2425,7 +2431,9 @@ and pattern_bind env (get : string) (p : Ast.pattern) : unit =
    a sibling's. *)
 and pattern_declare_sfx env (p : Ast.pattern) (sfx : string) : unit =
   match p.Ast.pattern_desc with
-  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _ -> ()
+  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _
+  | Ast.Enum_member_shorthand _ ->
+      ()
   | Ast.Pattern_binding name ->
       let c = c_ident name ^ sfx in
       put env "  emo_value %s = (emo_value)0;\n" c;
@@ -2437,7 +2445,9 @@ and pattern_declare_sfx env (p : Ast.pattern) (sfx : string) : unit =
    read, casted so the compiler's `set but not used` stays quiet. *)
 and pattern_void_sfx env (p : Ast.pattern) (sfx : string) : unit =
   match p.Ast.pattern_desc with
-  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _ -> ()
+  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _
+  | Ast.Enum_member_shorthand _ ->
+      ()
   | Ast.Pattern_binding name -> put env "  (void)%s;\n" (c_ident name ^ sfx)
   | Ast.Tuple_pattern ps ->
       List.iter (fun sub -> pattern_void_sfx env sub sfx) ps
@@ -2445,7 +2455,9 @@ and pattern_void_sfx env (p : Ast.pattern) (sfx : string) : unit =
 and pattern_assign_sfx env (get : string) (p : Ast.pattern) (sfx : string) :
     unit =
   match p.Ast.pattern_desc with
-  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _ -> ()
+  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _
+  | Ast.Enum_member_shorthand _ ->
+      ()
   | Ast.Pattern_binding name ->
       let c = c_ident name ^ sfx in
       put env "  %s = emo_retain(%s);\n" c get;
@@ -2466,7 +2478,9 @@ and pattern_assign_sfx env (get : string) (p : Ast.pattern) (sfx : string) :
 and pattern_peek_sfx env (get : string) (p : Ast.pattern) (sfx : string) : unit
     =
   match p.Ast.pattern_desc with
-  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _ -> ()
+  | Ast.Wildcard | Ast.Pattern_literal _ | Ast.Enum_member _
+  | Ast.Enum_member_shorthand _ ->
+      ()
   | Ast.Pattern_binding name ->
       let c = c_ident name ^ sfx in
       put env "  %s = %s;\n" c get;

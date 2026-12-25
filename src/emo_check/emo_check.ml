@@ -3403,7 +3403,9 @@ let rec pattern_bound_names (p : Ast.pattern) : string list =
   match p.Ast.pattern_desc with
   | Ast.Pattern_binding n -> [ n ]
   | Ast.Tuple_pattern ps -> List.concat_map pattern_bound_names ps
-  | Ast.Enum_member _ | Ast.Pattern_literal _ | Ast.Wildcard -> []
+  | Ast.Enum_member _ | Ast.Enum_member_shorthand _ | Ast.Pattern_literal _
+  | Ast.Wildcard ->
+      []
 
 (* The same walk, with each name's own span: the script-only table keys a
    binding by the span the environment carries it under, so a def-local
@@ -3412,7 +3414,9 @@ let rec pattern_bound (p : Ast.pattern) : (string * Emo_support.Span.t) list =
   match p.Ast.pattern_desc with
   | Ast.Pattern_binding n -> [ (n, p.Ast.pattern_span) ]
   | Ast.Tuple_pattern ps -> List.concat_map pattern_bound ps
-  | Ast.Enum_member _ | Ast.Pattern_literal _ | Ast.Wildcard -> []
+  | Ast.Enum_member _ | Ast.Enum_member_shorthand _ | Ast.Pattern_literal _
+  | Ast.Wildcard ->
+      []
 
 (* Whether an expression mentions any of [names] or contains a `do`: the
    two shapes that keep an entry-script const off the thunk path (the
@@ -6732,6 +6736,27 @@ and check_pattern ctx env span scrutinee_t (p : Ast.pattern) : env =
       | Unknown -> ()
       | _ -> mismatch "qualified enum member");
       env
+  | Ast.Enum_member_shorthand m ->
+      (match scrutinee_t with
+      | EnumType e -> (
+          match Hashtbl.find_opt ctx.enums e with
+          | Some members when not (List.mem m members) ->
+              report ctx p.Ast.pattern_span "E4013"
+                (Printf.sprintf "enum `%s` has no member `%s`"
+                   (type_text ctx.current (EnumType e))
+                   m)
+          | _ -> ())
+      | Unknown ->
+          report ctx p.Ast.pattern_span "E4013"
+            (Printf.sprintf
+               "`.%s` shorthand needs a scrutinee whose enum type is known" m)
+            ~hint:
+              (Printf.sprintf
+                 "write the enum's qualified name (`Color.%s`) instead, or \
+                  declare the scrutinee's enum type"
+                 m)
+      | _ -> mismatch "shorthand enum member");
+      env
   | Ast.Tuple_pattern ps -> (
       match scrutinee_t with
       | TupleType ts ->
@@ -6743,9 +6768,14 @@ and check_pattern ctx env span scrutinee_t (p : Ast.pattern) : env =
              patterns read the two values a refusal carries, the ok
              side's extra slots staying theirs. *)
           let slot_types =
-            match (ps, ts) with
-            | ( [ { Ast.pattern_desc = Ast.Enum_member ("R", "error"); _ }; _ ],
-                EnumType "R" :: _ ) ->
+            let result_error_head (pat : Ast.pattern) =
+              match (pat.Ast.pattern_desc, ts) with
+              | Ast.Enum_member ("R", "error"), EnumType "R" :: _ -> true
+              | Ast.Enum_member_shorthand "error", EnumType "R" :: _ -> true
+              | _ -> false
+            in
+            match ps with
+            | [ first; _ ] when result_error_head first ->
                 [ EnumType "R"; String ]
             | _ -> ts
           in
@@ -6786,6 +6816,8 @@ and pattern_coverage ctx scrutinee_t (p : Ast.pattern) : coverage =
         match elem_t with
         | EnumType e when String.equal (resolved t) e -> Members [ m ]
         | _ -> Members [])
+    | Ast.Enum_member_shorthand m -> (
+        match elem_t with EnumType _ -> Members [ m ] | _ -> Members [])
     | Ast.Wildcard | Ast.Pattern_binding _ -> All
     | _ -> Members []
   in
@@ -6795,6 +6827,8 @@ and pattern_coverage ctx scrutinee_t (p : Ast.pattern) : coverage =
       match scrutinee_t with
       | EnumType e when String.equal (resolved t) e -> Members [ m ]
       | _ -> Members [])
+  | Ast.Enum_member_shorthand m -> (
+      match scrutinee_t with EnumType _ -> Members [ m ] | _ -> Members [])
   | Ast.Tuple_pattern (first :: _) ->
       (* The first element's coverage is checked against the element's
          own type, not the whole tuple scrutinee. *)
@@ -6844,7 +6878,8 @@ and check_exhaustive ctx span scrutinee_t (branches : Ast.branch list) : unit =
 and pattern_claim ctx (p : Ast.pattern) : t =
   match p.Ast.pattern_desc with
   | Ast.Pattern_literal l -> literal_type l
-  | Ast.Pattern_binding _ | Ast.Wildcard -> Unknown
+  | Ast.Pattern_binding _ | Ast.Wildcard | Ast.Enum_member_shorthand _ ->
+      Unknown
   | Ast.Enum_member (t, _) -> (
       match resolve_type_ref ctx p.Ast.pattern_span t with
       | Some (EnumType q) -> EnumType q

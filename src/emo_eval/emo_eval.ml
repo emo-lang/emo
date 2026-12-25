@@ -1663,6 +1663,8 @@ let rec match_pattern frame span pattern value =
       match value with
       | EnumMember (t', m') -> String.equal tag t' && String.equal m m'
       | _ -> false)
+  | Ast.Enum_member_shorthand m -> (
+      match value with EnumMember (_, m') -> String.equal m m' | _ -> false)
   | Ast.Tuple_pattern ps -> (
       match value with
       | Tuple vs when List.length vs = List.length ps ->
@@ -2166,7 +2168,9 @@ let top_scope : scope ref = ref []
 (* The names a pattern binds — its [Pattern_binding] leaves. *)
 let rec pattern_names (p : Ast.pattern) : string list =
   match p.Ast.pattern_desc with
-  | Ast.Enum_member _ | Ast.Pattern_literal _ | Ast.Wildcard -> []
+  | Ast.Enum_member _ | Ast.Enum_member_shorthand _ | Ast.Pattern_literal _
+  | Ast.Wildcard ->
+      []
   | Ast.Pattern_binding name -> [ name ]
   | Ast.Tuple_pattern ps -> List.concat_map pattern_names ps
 

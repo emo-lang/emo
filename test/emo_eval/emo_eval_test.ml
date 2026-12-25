@@ -657,6 +657,30 @@ println(size(1))|}));
   }
 }
 println(check(1))|}));
+    tc "enum member shorthand matches the scrutinee's members" (fun () ->
+        Alcotest.(check string)
+          "shorthand" "green\nok, 7\n"
+          (run_program
+             {|enum Color { red, green }
+
+def name(c Color) String {
+  case c {
+    .red then { return "red" }
+    .green then { return "green" }
+  }
+}
+
+enum Outcome { ok, failed }
+
+def show(p (Outcome, Int64)) String {
+  case p {
+    (.ok, v) then { return "ok, " + v.to_string() }
+    (.failed, _) then { return "failed" }
+  }
+}
+
+println(name(Color.green))
+println(show((Outcome.ok, 7)))|}));
     tc "if conditions must be Bools, with a span" (fun () ->
         let diagnostic = program_err "if 1 {\n  println(2)\n}" in
         Alcotest.(check string) "code" "E3001" (code_of diagnostic);

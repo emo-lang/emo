@@ -757,6 +757,98 @@ def f(c Color) Int64 {
 }|}
         in
         Alcotest.(check bool) "E4013" true (has_code diagnostics "E4013"));
+    tc "a shorthand enum member resolves against the scrutinee's enum"
+      (fun () ->
+        let diagnostics =
+          check
+            {|enum Symbol { btc, eth }
+
+def code(s Symbol) String {
+  case s {
+    .btc then { return "1" }
+    .eth then { return "1027" }
+  }
+}|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a shorthand enum branch counts toward exhaustiveness" (fun () ->
+        let diagnostics =
+          check
+            {|enum Color { red, green }
+
+def f(c Color) Int64 {
+  case c {
+    .red then { return 1 }
+  }
+}|}
+        in
+        if not (has_code diagnostics "E4014") then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check bool) "E4014" true (has_code diagnostics "E4014"));
+    tc "a shorthand enum member must exist on the scrutinee's enum" (fun () ->
+        let diagnostics =
+          check
+            {|enum Color { red }
+
+def f(c Color) Int64 {
+  case c {
+    .blue then { return 1 }
+  }
+}|}
+        in
+        Alcotest.(check bool) "E4013" true (has_code diagnostics "E4013"));
+    tc "a shorthand enum member needs a known enum scrutinee" (fun () ->
+        let diagnostics =
+          check
+            {|def f(x Block) Int64 {
+  case x {
+    .red then { return 1 }
+    _ then { return 0 }
+  }
+}|}
+        in
+        Alcotest.(check bool) "E4013" true (has_code diagnostics "E4013"));
+    tc "a shorthand enum member cannot match a non-enum scrutinee" (fun () ->
+        let diagnostics =
+          check
+            {|def f(n Int64) Int64 {
+  case n {
+    .red then { return 1 }
+    _ then { return 0 }
+  }
+}|}
+        in
+        Alcotest.(check bool) "E4013" true (has_code diagnostics "E4013"));
+    tc "a tuple slot resolves the shorthand against the slot's enum" (fun () ->
+        let diagnostics =
+          check
+            {|enum Outcome { ok, failed }
+
+def show(p (Outcome, Int64)) String {
+  case p {
+    (.ok, v) then { return v.to_string() }
+    (.failed, _) then { return "no" }
+  }
+}|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "the result tuple's error shorthand takes the String payload" (fun () ->
+        let diagnostics =
+          check
+            {|def why(r (R, Int64)) String {
+  case r {
+    (R.ok, _) then { return "ok" }
+    (.error, reason) then { return reason }
+  }
+}|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics);
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
     tc "a literal pattern must match the scrutinee" (fun () ->
         let diagnostics =
           check

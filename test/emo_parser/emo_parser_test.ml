@@ -155,6 +155,7 @@ and pp_branch fmt { Emo_ast.pattern; guard; body } =
 and pp_pattern fmt (p : Emo_ast.pattern) =
   match p.Emo_ast.pattern_desc with
   | Emo_ast.Enum_member (t, m) -> Format.fprintf fmt "%s.%s" t m
+  | Emo_ast.Enum_member_shorthand m -> Format.fprintf fmt ".%s" m
   | Emo_ast.Pattern_literal l -> pp_literal fmt l
   | Emo_ast.Pattern_binding s -> Format.pp_print_string fmt s
   | Emo_ast.Wildcard -> Format.pp_print_string fmt "_"
@@ -645,6 +646,22 @@ let stmt_tests =
         | stmts ->
             Alcotest.fail
               (Printf.sprintf "expected 1 statement, got %d" (List.length stmts)));
+    tc "a leading-dot pattern is an enum member shorthand" (fun () ->
+        match
+          parse_program
+            "case c {\n  .red then { return 1 }\n  _ then { return 2 }\n}"
+        with
+        | [ case_stmt ] ->
+            Alcotest.(check string)
+              "shape"
+              "(case c (branch .red |(return 1)) (branch _ |(return 2)))"
+              (render pp_item case_stmt)
+        | stmts ->
+            Alcotest.fail
+              (Printf.sprintf "expected 1 statement, got %d" (List.length stmts)));
+    tc "a leading dot needs an enum member name" (fun () ->
+        let diagnostic = program_err "case c {\n  .Red then { return 1 }\n}" in
+        Alcotest.(check string) "code" "E2007" (code_of diagnostic));
     tc "case branches may carry guards" (fun () ->
         match
           parse_program

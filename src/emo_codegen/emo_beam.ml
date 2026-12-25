@@ -545,7 +545,9 @@ let inst_str_source (program : Emo_ir.program) : string =
    set takes them at the branch. *)
 let rec pattern_bound_names (p : Emo_ast.pattern) : string list =
   match p.Emo_ast.pattern_desc with
-  | Emo_ast.Wildcard | Emo_ast.Pattern_literal _ | Emo_ast.Enum_member _ -> []
+  | Emo_ast.Wildcard | Emo_ast.Pattern_literal _ | Emo_ast.Enum_member _
+  | Emo_ast.Enum_member_shorthand _ ->
+      []
   | Emo_ast.Pattern_binding name -> [ name ]
   | Emo_ast.Tuple_pattern ps -> List.concat_map pattern_bound_names ps
 
@@ -3778,6 +3780,8 @@ and emit_pattern env (p : Emo_ast.pattern) : unit =
   | Emo_ast.Pattern_literal (L_float f) -> put env (float_lit f)
   | Emo_ast.Enum_member (t, m) ->
       put env (Printf.sprintf "{'emo_enum', %s, %s}" (atom t) (atom m))
+  | Emo_ast.Enum_member_shorthand _ ->
+      failwith "an enum member shorthand reached beam unresolved"
   | Emo_ast.Tuple_pattern ps ->
       put env "{";
       List.iteri
