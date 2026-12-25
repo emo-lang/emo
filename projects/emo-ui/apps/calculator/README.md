@@ -95,9 +95,13 @@ square and a radius half its side — the operators' glyphs sit larger than
 the digits', the card is one dark ground with a quiet ramp down it, a
 soft shadow under it and per-edge insets that give the display more room
 above the pad. What a backend paints is what its painter honors: the Web
-backend draws the circles, the ramp and the shadow; the framebuffer and
-the native shims paint the squares flat in the same colours and ignore
-the rest, the same tree read at whatever fidelity a platform gives.
+backend draws the circles, the ramp and the shadow; the framebuffer
+paints the squares flat in the same colours with the ramp, the shadow,
+the per-edge insets and the run's seat; the native shims paint the
+squares flat in the same colours and carry the ramp, the shadow, the
+italic face and the run's seat through their toolkit's own verbs. The
+radius is the Web backend's alone, the same tree read at whatever
+fidelity a platform gives.
 
 `test.emo` is the application's own test, eighty-six assertions the
 interpreter runs: the display's digits, the typed decimal, the guarded

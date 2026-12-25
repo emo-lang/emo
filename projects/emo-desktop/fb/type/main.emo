@@ -5,11 +5,10 @@ import "emo/ui_fb"
 // three pixel sizes — the metrics the grid pinned (Inter 16/4/20 and
 // 24/6/30, JetBrains Mono 17/5/22), the parse slices of a few glyphs,
 // sample advances, and the digests that pin the parse and the scaled
-// advances whole. The interpreter's bytes are `expected.txt` and the
-// three hosted targets print the same; the golden carries no surface,
-// so `wasm` and `beam` refuse at build time — the package's interface
-// calls have no implementor in the program — and the gate pins those
-// refusals beside the bytes.
+// advances whole. The interpreter's bytes are `expected.txt` and every
+// hosted target prints the same; `ui_fb`'s clipping surface gives the
+// package's interface calls their static implementor, so wasm and beam
+// run it too.
 //
 //   emo run main.emo
 

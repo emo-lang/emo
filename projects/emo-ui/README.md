@@ -138,10 +138,16 @@ container's overflow clip cuts its children where the painter can cut,
 and `TextAlign` seats a run inside its own box. The look grows the
 two-stop linear gradient that replaces the flat fill where it is set,
 the italic face beside the weight, and the shadow. The Web backend maps
-every field, the native box models measure the layout facts, the
-rich-style corpus and the four refusal goldens are pinned on the
-interpreter and all five compiled targets, and there is deliberately no
-z-order: a child paints where it stands in the array.
+every field; the native box models measure the layout facts and the
+macOS and GTK shims carry the gradient, the italic face, the shadow and
+the run's seat through their toolkit's own verbs (an overflow clip still
+leaves a leaf whole there); the framebuffer and Harmony walk measures
+the insets, the bounds, the aspect and the text seat, paints the
+gradient ground, the shadow and the container's clip, and lets the
+single face ignore italic. The rich-style corpus and the four refusal
+goldens are pinned on the interpreter and all five compiled targets,
+and there is deliberately no z-order: a child paints where it stands in
+the array.
 
 **Layout containers** (step 101) extend the two axes: `ui.overlay`
 stacks its children in one frame in draw order, `ui.split` divides one

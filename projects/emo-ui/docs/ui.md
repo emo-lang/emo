@@ -590,21 +590,28 @@ def shadow(color Int64, radius Float64, dx Float64, dy Float64) Shadow
 Every backend paints what its platform honors and ignores the rest —
 now per field, the split stated:
 
-| Field | `ui_browser` | `ui_macos` / `ui_gtk` (box) | `ui.debug` |
-|---|---|---|---|
-| `color`, `fill`, `font`, `size`, `weight`, `border` | CSS | the toolkit's own | the fragment |
-| `gradient` | `linear-gradient` | not yet (no shim verb, `CHECK.md`) | the fragment |
-| `italic` | `font-style` | not yet | the fragment |
-| `shadow` | `box-shadow` | not yet | the fragment |
-| `radius`, `opacity`, `visible`, `float` | CSS | AppKit/GTK and the walk | the fragment |
-| `insets` | per-edge `padding` | the box model measures them | the fragment |
-| `min_*`, `max_*`, `aspect` | `min-*`/`max-*`, `aspect-ratio` | the box model caps, floors and derives | the fragment |
-| `clip` | `overflow: hidden` | ignored — a leaf is painted whole | the fragment |
-| `text_align` | `text-align` | ignored until a shim verb | the fragment |
+| Field | `ui_browser` | `ui_macos` / `ui_gtk` | `ui_fb` / `ui_harmony` | `ui.debug` |
+|---|---|---|---|---|
+| `color`, `fill`, `font`, `size`, `weight`, `border` | CSS | the toolkit's own | fill and ink; the role palette otherwise | the fragment |
+| `gradient` | `linear-gradient` | a layer / CSS `linear-gradient` (shim verb) | row or column strips | the fragment |
+| `italic` | `font-style` | the toolkit's italic face (shim verb) | ignored — the single face | the fragment |
+| `shadow` | `box-shadow` | the layer / CSS `box-shadow` (shim verb) | the surface's shadow | the fragment |
+| `radius`, `opacity`, `visible`, `float` | CSS | AppKit/GTK and the walk | visible and float; the rest ignored | the fragment |
+| `insets` | per-edge `padding` | the box model measures them | the box model measures them | the fragment |
+| `min_*`, `max_*`, `aspect` | `min-*`/`max-*`, `aspect-ratio` | the box model caps, floors and derives | the box model caps, floors and derives | the fragment |
+| `clip` | `overflow: hidden` | ignored — a leaf is painted whole | the container's children clip to its frame | the fragment |
+| `text_align` | `text-align` | the toolkit's own (shim verb) | the pen's seat in its box | the fragment |
 
-The framebuffer, Harmony and terminal backends paint none of the
-step-108 fields yet; `CHECK.md` records the deferral, and the corpus
-pins the tree, not the pixels.
+The native shims carry the gradient, the italic face, the shadow and the
+text seat through `ui_set_gradient`, `ui_set_italic`, `ui_set_shadow` and
+`ui_set_text_align`; the framebuffer and Harmony (`ui_fb`'s walk, which
+`ui_harmony` wraps) measure the insets, the bounds, the aspect and the
+text seat in their pixel box model, and paint the gradient, the shadow,
+the text seat and the container's overflow clip through a clipping
+surface. An overflowing container on the native walks still leaves a
+leaf whole, and the framebuffer's single face lets italic alone. The
+corpus pins the tree on every target, and the framebuffer's canvas test
+pins its pixels.
 
 `text_width` is a portable *estimate* — `0.6 × size` per byte — so a
 `size`d label measurably widens the box it sits in. The platform's real

@@ -261,6 +261,31 @@ def script_checks() {
   check(s.next() == (R.error, 0), "and keeps saying it")
 }
 
+// ---- the rich style's measure (step 108) -------------------------------
+//
+// The insets are the padding edge by edge; the bounds floor and cap the
+// measured box; an aspect derives the axis the style leaves unfixed.
+
+def rich_measure_checks() {
+  const f = iface()
+  const ins = ui_fb.measure(ui.column([
+    ui.spacer(ui.style().with_width(10.0).with_height(4.0))
+  ], ui.style().with_insets(ui.insets(1.0, 2.0, 3.0, 4.0))), -1, f)
+  extent_is(ins, 16, 8, "the insets are the padding edge by edge")
+  const floored = ui_fb.measure(ui.text("aa",
+    ui.style().with_min_width(50.0)), -1, f)
+  extent_is(floored, 50, 20, "a minimum floors the measured width")
+  const capped = ui_fb.measure(ui.text("aa",
+    ui.style().with_max_width(10.0)), -1, f)
+  extent_is(capped, 10, 20, "a maximum caps it")
+  const wide = ui_fb.measure(ui.text("aa",
+    ui.style().with_width(40.0).with_aspect(2.0)), -1, f)
+  extent_is(wide, 40, 20, "a fixed width and an aspect derive the height")
+  const tall = ui_fb.measure(ui.text("aa",
+    ui.style().with_height(60.0).with_aspect(3.0)), -1, f)
+  extent_is(tall, 180, 60, "and a fixed height derives the width")
+}
+
 measure_checks()
 clip_checks()
 over_checks()
@@ -268,3 +293,4 @@ shape_checks()
 strike_checks()
 pointer_checks()
 script_checks()
+rich_measure_checks()
