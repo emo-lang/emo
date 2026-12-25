@@ -1,8 +1,9 @@
 # emo-crond
 
-emo-crond 是用 Emo 编写的 Linux cron 替代品，编译为单个原生二进制。它保留
-cron 的模型——前台守护进程、任务列表、按用户运行——并把 crontab 格式换成
-可读的配置，在一个封闭（hermetic）、带步数预算的 profile 中求值。
+emo-crond 是用 Emo 编写的 Linux cron 替代品（macOS 仅支持用户模式），编译为
+单个原生二进制。它保留 cron 的模型——前台守护进程、任务列表、按用户运行——
+并把 crontab 格式换成可读的配置，在一个封闭（hermetic）、带步数预算的
+profile 中求值。
 
 ## 构建与测试
 
@@ -29,6 +30,7 @@ emo test
 ./emo-crond import --system /etc/crontab > jobs.emo
 
 # 前台运行守护进程
+./run-fg.sh                              # ~/.config/emo-crond/jobs.emo
 ./emo-crond run --state-dir /tmp/emo-crond-state jobs.emo
 ./emo-crond run --system                 # /etc/emo-crond/jobs.emo、/var/lib/emo-crond
 
@@ -186,9 +188,27 @@ exec 之前通过 `initgroups` + `setgid` + `setuid` 降权。用户任务的 cw
 为该账号的 home，并补充 `HOME`/`USER`/`LOGNAME`（除非任务自己的 `env`
 设置了它们）。非 root 守护进程会拒绝包含 `user` 的 jobs 文件。
 
-`install.sh` 安装编译好的二进制、样例 jobs 文件和 systemd unit
+`install-linux.sh` 安装编译好的二进制、样例 jobs 文件和 systemd unit
 （`packaging/systemd/emo-crond.service`）。`packaging/Dockerfile` 构建带时区
 数据库与样例文件的容器镜像。
+
+## macOS（用户模式）
+
+macOS 不在系统模式的支持范围内：`--system` 和 `install-linux.sh` 不适用，
+任务的 `user` 字段也无法解析（账户不在 `/etc/passwd` 中）。用户模式沿用
+同一个二进制。`install-macos.sh` 把二进制装到 `~/.local/bin`，生成默认的
+`~/.config/emo-crond/jobs.emo`（时区取自 `/etc/localtime`，不含 `user`
+字段），并加载 `LaunchAgent`（`com.emo-lang.emo-crond`）在登录时启动守护
+进程：
+
+```console
+./install-macos.sh
+emo-crond check ~/.config/emo-crond/jobs.emo
+emo-crond status
+```
+
+macOS 没有 `/proc`，守护进程异常退出时遗留的 pidfile 对 `store.emo` 来说
+仍像存活；LaunchAgent 的启动封装会在进程不存在时先清理 pidfile 再启动。
 
 ## 从 cron 迁移
 

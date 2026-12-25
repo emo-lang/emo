@@ -301,7 +301,7 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
 | `exec.emo` | fork, process group, cwd/env, `/bin/sh -c`, per-run log file |
 | `store.emo` | directories, pidfile single-instance probe, atomic state table |
 | `privs.emo` | account lookup (`/etc/passwd`), privilege drop, and socket mode (`getuid`/`initgroups`/`setgid`/`setuid`/`chmod` foreign defs) |
-| `examples/jobs.emo`, `examples/package.emo`, `install.sh`, `packaging/` | sample system jobs file (its nested manifest keeps the non-module jobs data out of the module walk), installer, systemd unit, Dockerfile |
+| `examples/jobs.emo`, `examples/package.emo`, `install-linux.sh`, `install-macos.sh`, `run-fg.sh`, `packaging/` | sample system jobs file (its nested manifest keeps the non-module jobs data out of the module walk), installers and helper scripts, systemd unit, Dockerfile |
 
 `test/*.emo` holds `emo test` cases for the pure modules.
 
@@ -386,7 +386,7 @@ needed no FFI. Missing pieces are candidates for upstream `os` additions
   `--system` targets `/var/lib/emo-crond`. Tests cover status/run-now/reload/stop.
   Superseded by the Unix-domain socket control plane (T6.1).
 - [x] **T4.4** — systemd unit (`packaging/systemd/emo-crond.service` with
-  `StateDirectory=emo-crond`), installer (`install.sh`), container image
+  `StateDirectory=emo-crond`), installer (`install-linux.sh`), container image
   (`packaging/Dockerfile`), and a sample system jobs file
   (`examples/jobs.emo`, installed as `/etc/emo-crond/jobs.emo`);
   `--system` state directory is the persistent

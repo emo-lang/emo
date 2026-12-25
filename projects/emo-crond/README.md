@@ -1,9 +1,10 @@
 # emo-crond
 
-emo-crond is a cron replacement for Linux, written in Emo and compiled to a
-single native binary. It keeps cron's model — a foreground daemon, a job list,
-per-job users — and replaces the crontab format with a readable configuration
-that is evaluated in a hermetic, step-budgeted profile.
+emo-crond is a cron replacement for Linux (and for macOS in user mode),
+written in Emo and compiled to a single native binary. It keeps cron's model —
+a foreground daemon, a job list, per-job users — and replaces the crontab
+format with a readable configuration that is evaluated in a hermetic,
+step-budgeted profile.
 
 ## Build and test
 
@@ -31,6 +32,7 @@ dependency beyond libc.
 ./emo-crond import --system /etc/crontab > jobs.emo
 
 # Run the daemon in the foreground
+./run-fg.sh                              # ~/.config/emo-crond/jobs.emo
 ./emo-crond run --state-dir /tmp/emo-crond-state jobs.emo
 ./emo-crond run --system                 # /etc/emo-crond/jobs.emo, /var/lib/emo-crond
 
@@ -197,9 +199,29 @@ before changing directory and executing. A user job's cwd defaults to that
 account's home, and `HOME`/`USER`/`LOGNAME` are supplied unless the job's `env`
 sets them. Non-root daemons refuse a jobs file that names a user.
 
-`install.sh` installs a built binary, the sample jobs file, and the systemd
+`install-linux.sh` installs a built binary, the sample jobs file, and the systemd
 unit (`packaging/systemd/emo-crond.service`). `packaging/Dockerfile` builds a
 container image with the timezone database and the sample file.
+
+## macOS (user mode)
+
+macOS is outside the supported system-mode target: `--system` and
+`install-linux.sh` do not apply, and jobs cannot name a `user` because accounts
+live outside `/etc/passwd`. User mode still works with the same binary.
+`install-macos.sh` installs the binary to `~/.local/bin`, creates a default
+`~/.config/emo-crond/jobs.emo` (timezone from `/etc/localtime`, no `user`
+fields), and loads a `LaunchAgent` (`com.emo-lang.emo-crond`) that runs the
+daemon at login:
+
+```console
+./install-macos.sh
+emo-crond check ~/.config/emo-crond/jobs.emo
+emo-crond status
+```
+
+Because macOS has no `/proc`, a daemon that dies without `stop` leaves a
+pidfile that looks live to `store.emo`; the LaunchAgent shim removes a stale
+pidfile before starting.
 
 ## Migrating from cron
 

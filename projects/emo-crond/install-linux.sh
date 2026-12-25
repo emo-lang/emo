@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install emo-crond on Linux (system mode).
 #
-#   ./install.sh [path-to-built-binary]
+#   ./install-linux.sh [path-to-built-binary]
 #
 # Build the binary first from projects/emo-crond:
 #   emo build -t c main.emo -o emo-crond
@@ -17,7 +17,7 @@ DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 BIN=${1:-"$DIR/emo-crond"}
 
 if [ ! -x "$BIN" ]; then
-  echo "install.sh: binary not found or not executable: $BIN" >&2
+  echo "install-linux.sh: binary not found or not executable: $BIN" >&2
   echo "build it first: emo build -t c main.emo -o emo-crond" >&2
   exit 1
 fi
