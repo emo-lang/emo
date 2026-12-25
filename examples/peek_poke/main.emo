@@ -22,6 +22,7 @@ poke64(page + 8, 0)
 println(peek64(page + 8) == 0)
 
 // ---- 2 · The byte lane: stores hold their own byte ----
+poke64(page + 16, 0)
 poke8(page + 16, 200B)
 poke8(page + 17, 55B)
 println(peek8(page + 16) == 200B)

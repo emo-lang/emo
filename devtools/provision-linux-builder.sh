@@ -73,8 +73,8 @@ done
 
 # QEMU from source. Ubuntu 22.04 ships 6.2, whose riscv virt drops the
 # flattened device tree at RAM base + 0x07000000 — exactly the page
-# peek_poke's corpus uses as its playground — so untouched RAM there
-# reads the DTB's own header bytes and the riscv64 goldens red. The
+# peek_poke's corpus uses as its playground — and that red the riscv64
+# goldens before the corpus pre-zeroed its word (TOFIX T-31). The
 # reference host runs 11.1.4, which places the DTB elsewhere and boots
 # a newer OpenSBI; build that exact release once into /usr/local, where
 # it shadows apt's on PATH. The tarball bundles meson and dtc; only the

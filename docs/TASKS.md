@@ -5809,13 +5809,14 @@ nothing pending.
       did not finish inside 600 s under the interpreter before that
       change, and the four retried under the machine do not either.
 - [ ] **T107.7** — The conformance corpus: the function-references and
-      GC families vendored from the testsuite at a second pin. Half
-      way: wabt 1.0.42 (installed 2026-12-06, still the newest release)
-      parses the function-references and tail-call text — its eight
-      files vendor to 74 cases and 143 commands, and the `c` leg
-      passes them all — but carries no token of the GC text at all,
-      so the sixteen GC files wait on a generator that reads them
-      (`CHECK.md`).
+      GC families vendored from the testsuite at a second pin. The
+      generator landed (T-32): `devtools/vendor-wasm-spec` reads the
+      GC text through `devtools/wasm-spec-dump.ml`, and at the second
+      pin the families dump to 327 cases and 933 run commands. The
+      function-references half passes on `c` (74 cases, 143 commands);
+      the GC half waits on the package — 16 decoder/validator verdicts,
+      the canonical registry's crash on the full case run, and the
+      run-list codec's missing GC reference words (`CHECK.md`).
 - [x] **T107.8** — The docs: the plan, `plan/README.md`'s row,
       `docs/stdlib/wasm.md` + zh, TASKS + zh, `CHECK`'s record,
       `projects/emo-wasm/README.md` + zh.
