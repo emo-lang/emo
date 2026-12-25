@@ -256,6 +256,13 @@ let collect_items ~(file : string) ~(module_path : string list)
     items;
   List.rev !out
 
+let rec pattern_bindings (p : Ast.pattern) : (string * Span.t) list =
+  match p.Ast.pattern_desc with
+  | Ast.Pattern_binding name ->
+      if name = "_" then [] else [ (name, p.Ast.pattern_span) ]
+  | Ast.Tuple_pattern ps -> List.concat_map pattern_bindings ps
+  | _ -> []
+
 (* Every parameter and block binding in the file, so completion offers
    names that are in scope. Precise lexical scoping is left to the
    checker; this is a file-wide superset. *)
@@ -274,27 +281,49 @@ let collect_locals ~(file : string) ~(module_path : string list)
           :: !out)
       ps
   in
-  let rec walk_stmts ~container:_ (stmts : Ast.stmt list) =
+  let bind_local ~kind ~detail ~span name =
+    out :=
+      mk ~name ~kind ~detail ~file ~span ~container:None ~module_path
+        ~local:true
+      :: !out
+  in
+  let bind_pattern ~mutable_ ~annotation ~fallback_span p =
+    let names = pattern_bindings p in
+    let single =
+      match p.Ast.pattern_desc with
+      | Ast.Pattern_binding _ -> List.length names = 1
+      | _ -> false
+    in
+    List.iter
+      (fun (name, pspan) ->
+        let span = if single then fallback_span else pspan in
+        bind_local
+          ~kind:(if mutable_ then Kind.variable else Kind.constant)
+          ~detail:
+            ((if mutable_ then "var " else "const ")
+            ^ name
+            ^ if single then annotation_to_string annotation else "")
+          ~span name)
+      names
+  in
+  let rec walk_stmts ~container (stmts : Ast.stmt list) =
     List.iter
       (fun (s : Ast.stmt) ->
         match s.Ast.stmt_desc with
-        | Ast.Binding
-            {
-              mutable_;
-              pattern = { pattern_desc = Ast.Pattern_binding name; _ };
-              annotation;
-              _;
-            } ->
-            out :=
-              mk ~name
-                ~kind:(if mutable_ then Kind.variable else Kind.constant)
-                ~detail:
-                  ((if mutable_ then "var " else "const ")
-                  ^ name
-                  ^ annotation_to_string annotation)
-                ~file ~span:s.Ast.stmt_span ~container:None ~module_path
-                ~local:true
-              :: !out
+        | Ast.Binding { mutable_; pattern; annotation; _ } ->
+            bind_pattern ~mutable_ ~annotation ~fallback_span:s.Ast.stmt_span
+              pattern
+        | Ast.If { then_body; else_body; _ } ->
+            walk_stmts ~container then_body;
+            Option.iter (walk_stmts ~container) else_body
+        | Ast.While { body; _ } -> walk_stmts ~container body
+        | Ast.For { init; body; _ } ->
+            walk_stmts ~container [ init ];
+            walk_stmts ~container body
+        | Ast.Case { branches; _ } ->
+            List.iter (fun b -> walk_stmts ~container b.Ast.body) branches
+        | Ast.Receive branches ->
+            List.iter (fun b -> walk_stmts ~container b.Ast.body) branches
         | _ -> ())
       stmts
   in
@@ -305,6 +334,7 @@ let collect_locals ~(file : string) ~(module_path : string list)
   List.iter
     (fun (item : Ast.item) ->
       match item.Ast.item_desc with
+      | Ast.Item_stmt s -> walk_stmts ~container:None [ s ]
       | Ast.Item_def d -> walk_def d
       | Ast.Item_class c ->
           Option.iter

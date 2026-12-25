@@ -531,26 +531,27 @@ let all_method_sigs (items : Ast.item list) : Ast.method_sig list =
       | _ -> [])
     items
 
-let find_binding_info (items : Ast.item list) (name : string) :
-    (Ast.type_decl option * Ast.expr) option =
+let find_binding_pattern (items : Ast.item list) (name : string) :
+    (bool * Ast.pattern * Ast.type_decl option * Ast.expr) option =
   let found = ref None in
+  let binds (p : Ast.pattern) =
+    List.exists (fun (n, _) -> n = name) (Ix.pattern_bindings p)
+  in
   let rec stmts (ss : Ast.stmt list) =
     List.iter
       (fun (s : Ast.stmt) ->
         if !found = None then
           match s.Ast.stmt_desc with
-          | Ast.Binding
-              {
-                pattern = { Ast.pattern_desc = Ast.Pattern_binding n; _ };
-                annotation;
-                init;
-                _;
-              }
-            when n = name ->
-              found := Some (annotation, init)
+          | Ast.Binding { mutable_; pattern; annotation; init }
+            when binds pattern ->
+              found := Some (mutable_, pattern, annotation, init)
           | Ast.If { then_body; else_body; _ } ->
               stmts then_body;
               Option.iter stmts else_body
+          | Ast.While { body; _ } -> stmts body
+          | Ast.For { init; body; _ } ->
+              stmts [ init ];
+              stmts body
           | Ast.Case { branches; _ } ->
               List.iter (fun b -> stmts b.Ast.body) branches
           | Ast.Receive branches ->
@@ -572,6 +573,21 @@ let find_binding_info (items : Ast.item list) (name : string) :
         | _ -> ())
     items;
   !found
+
+let rec pattern_path_of_name (name : string) (p : Ast.pattern) : int list option
+    =
+  match p.Ast.pattern_desc with
+  | Ast.Pattern_binding n -> if n = name then Some [] else None
+  | Ast.Tuple_pattern ps ->
+      let rec go i = function
+        | [] -> None
+        | x :: rest -> (
+            match pattern_path_of_name name x with
+            | Some sub -> Some (i :: sub)
+            | None -> go (i + 1) rest)
+      in
+      go 0 ps
+  | _ -> None
 
 let qualified_container_name (s : Ix.symbol) : string =
   if s.Ix.module_path = [] then s.Ix.name
@@ -615,9 +631,18 @@ let symbol_context (ix : Ix.t) (ctx : type_ctx) (s : Ix.symbol) : type_ctx =
   let sfile = Lsp_util.normalize_path s.Ix.file in
   if s.Ix.file = "" || sfile = Lsp_util.normalize_path ctx.ctx_file then ctx
   else
-    match List.find_opt (fun (p, _) -> p = s.Ix.module_path) ix.Ix.units with
+    let mp =
+      match
+        List.find_opt
+          (fun (_, f) -> Lsp_util.normalize_path f = sfile)
+          ix.Ix.modules
+      with
+      | Some (p, _) -> p
+      | None -> s.Ix.module_path
+    in
+    match List.find_opt (fun (p, _) -> p = mp) ix.Ix.units with
     | Some (_, its) ->
-        { ctx_items = its; ctx_module = s.Ix.module_path; ctx_file = s.Ix.file }
+        { ctx_items = its; ctx_module = mp; ctx_file = s.Ix.file }
     | None -> ctx
 
 let items_for_module (ix : Ix.t) (module_path : string list) (mfile : string) :
@@ -625,6 +650,18 @@ let items_for_module (ix : Ix.t) (module_path : string list) (mfile : string) :
   match List.find_opt (fun (p, _) -> p = module_path) ix.Ix.units with
   | Some (_, its) -> its
   | None -> Lsp_index.parse_tolerant mfile
+
+let fun_def_in_context (ctx : type_ctx) (name : string) (start : int) :
+    Ast.fun_def option =
+  List.find_opt
+    (fun (d : Ast.fun_def) ->
+      d.Ast.def_name = name && d.Ast.def_span.Emo_support.Span.start = start)
+    (all_fun_defs ctx.ctx_items)
+
+let rec list_nth (i : int) (xs : 'a list) : 'a option =
+  match xs with
+  | [] -> None
+  | x :: tl -> if i <= 0 then Some x else list_nth (i - 1) tl
 
 let rec expr_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int) (e : Ast.expr) :
     value_type option =
@@ -645,12 +682,8 @@ let rec expr_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int) (e : Ast.expr) :
         | Some t ->
             Option.map (fun s -> Named_value s) (resolve_decl_type ix ctx t)
         | None -> (
-            match find_binding_info ctx.ctx_items n with
-            | Some (Some t, _) -> (
-                match resolve_decl_type ix ctx t with
-                | Some s -> Some (Named_value s)
-                | None -> None)
-            | Some (None, init) -> expr_type ix ctx ~depth:(depth + 1) init
+            match binding_value_type ix ctx ~depth n with
+            | Some _ as v -> v
             | None -> (
                 if Ix.module_file ix [ n ] <> None then
                   Some (Module_value [ n ])
@@ -883,6 +916,119 @@ and method_return_type (ix : Ix.t) (ctx : type_ctx) (tn : string)
           Option.map (fun t -> Named_value t) (member_return_type ix ctx m)
       | None -> None)
 
+and binding_value_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int)
+    (name : string) : value_type option =
+  if depth > 8 then None
+  else
+    match find_binding_pattern ctx.ctx_items name with
+    | None -> None
+    | Some (_, pat, annotation, init) -> (
+        match pattern_path_of_name name pat with
+        | Some [] -> (
+            match annotation with
+            | Some t ->
+                Option.map (fun s -> Named_value s) (resolve_decl_type ix ctx t)
+            | None -> expr_type ix ctx ~depth:(depth + 1) init)
+        | Some path -> tuple_slot_value_type ix ctx ~depth:(depth + 1) init path
+        | None -> None)
+
+and tuple_slot_value_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int)
+    (init : Ast.expr) (path : int list) : value_type option =
+  if depth > 8 then None
+  else
+    match path with
+    | [] -> None
+    | i :: rest -> (
+        match init.Ast.desc with
+        | Ast.Tuple es -> (
+            match list_nth i es with
+            | None -> None
+            | Some e ->
+                if rest = [] then expr_type ix ctx ~depth:(depth + 1) e
+                else tuple_slot_value_type ix ctx ~depth:(depth + 1) e rest)
+        | _ -> (
+            match fun_def_and_ctx_of_call ix ctx init with
+            | None -> None
+            | Some (d, mctx) -> (
+                match d.Ast.def_return with
+                | Some { Ast.type_desc = Ast.Tuple_type ts; _ } -> (
+                    match list_nth i ts with
+                    | Some elem_t when rest = [] ->
+                        Option.map
+                          (fun s -> Named_value s)
+                          (resolve_decl_type ix mctx elem_t)
+                    | _ -> None)
+                | _ -> None)))
+
+and fun_def_and_ctx_of_call (ix : Ix.t) (ctx : type_ctx) (e : Ast.expr) :
+    (Ast.fun_def * type_ctx) option =
+  match e.Ast.desc with
+  | Ast.Call (callee, _) -> (
+      match callee.Ast.desc with
+      | Ast.Member (recv, mname) -> fun_def_of_member_call ix ctx recv mname
+      | Ast.Ident fname -> fun_def_of_ident_call ix ctx fname
+      | _ -> None)
+  | _ -> None
+
+and fun_def_of_member_call (ix : Ix.t) (ctx : type_ctx) (recv : Ast.expr)
+    (mname : string) : (Ast.fun_def * type_ctx) option =
+  match expr_type ix ctx ~depth:0 recv with
+  | Some (Module_value mp) -> (
+      match Ix.resolve_module_prefix ix mp with
+      | Some (mp', []) -> (
+          match Ix.module_file ix mp' with
+          | Some mfile -> (
+              match
+                List.find_opt
+                  (fun (s : Ix.symbol) ->
+                    s.Ix.name = mname && s.Ix.container = None
+                    && s.Ix.kind = Ix.Kind.function_)
+                  (top_level_in_file ix mfile)
+              with
+              | Some s -> fun_def_for_symbol ix ctx s
+              | None -> None)
+          | None -> None)
+      | _ -> None)
+  | Some (Named_value tn) -> (
+      match container_symbol ix ~file:ctx.ctx_file ~items:ctx.ctx_items tn with
+      | Some container -> (
+          match
+            List.find_opt
+              (fun (m : Ix.symbol) ->
+                m.Ix.name = mname && m.Ix.kind = Ix.Kind.method_)
+              (members_in_scope ix ctx.ctx_items ~file:ctx.ctx_file container)
+          with
+          | Some m -> fun_def_for_symbol ix ctx m
+          | None -> None)
+      | None -> None)
+  | None -> None
+
+and fun_def_of_ident_call (ix : Ix.t) (ctx : type_ctx) (fname : string) :
+    (Ast.fun_def * type_ctx) option =
+  match
+    List.find_opt
+      (fun (d : Ast.fun_def) -> d.Ast.def_name = fname)
+      (all_fun_defs ctx.ctx_items)
+  with
+  | Some d -> Some (d, ctx)
+  | None -> (
+      match
+        List.find_opt
+          (fun (s : Ix.symbol) ->
+            s.Ix.name = fname && s.Ix.container = None
+            && s.Ix.kind = Ix.Kind.function_)
+          (Ix.symbols_named ix fname)
+      with
+      | Some s -> fun_def_for_symbol ix ctx s
+      | None -> None)
+
+and fun_def_for_symbol (ix : Ix.t) (ctx : type_ctx) (s : Ix.symbol) :
+    (Ast.fun_def * type_ctx) option =
+  let mctx = symbol_context ix ctx s in
+  Option.map
+    (fun d -> (d, mctx))
+    (fun_def_in_context mctx s.Ix.name s.Ix.span.Emo_support.Span.start)
+
 and field_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int) (m : Ix.symbol) :
     value_type option =
   let mctx = symbol_context ix ctx m in
@@ -924,6 +1070,20 @@ and field_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int) (m : Ix.symbol) :
           in
           Option.bind (in_stmts init.Ast.def_body) (fun v ->
               expr_type ix mctx ~depth:(depth + 1) v))
+
+(* The type name a local binding's value carries, for hover labels. *)
+let binding_type_name (ix : Ix.t) (items : Ast.item list) (file : string)
+    (name : string) : string option =
+  let ctx =
+    {
+      ctx_items = items;
+      ctx_module = Ix.module_path_of_file ix file;
+      ctx_file = file;
+    }
+  in
+  match binding_value_type ix ctx ~depth:0 name with
+  | Some (Named_value t) -> Some t
+  | _ -> None
 
 (* Resolve the receiver of the `.` immediately before the cursor's word. *)
 let expr_member_resolution (ix : Ix.t) (items : Ast.item list) (file : string)
@@ -1084,16 +1244,40 @@ let definitions_for_name (ix : Ix.t) (items : Ast.item list) (file : string)
       (current_symbols ~file items @ Ix.symbols_in_file ix file)
   in
   let local = List.filter (fun (s : Ix.symbol) -> s.Ix.local) in_file in
-  let exact = Ix.symbols_named ix name in
+  let exact =
+    List.filter
+      (fun (s : Ix.symbol) -> not s.Ix.local)
+      (Ix.symbols_named ix name)
+  in
   let candidates =
     local @ (if String.contains name '.' then [] else in_file) @ exact
   in
   let seen = Hashtbl.create 8 in
-  List.filter
+  let uniq =
+    List.filter
+      (fun (s : Ix.symbol) ->
+        let key = (s.Ix.file, s.Ix.span.Emo_support.Span.start) in
+        if Hashtbl.mem seen key then false
+        else (
+          Hashtbl.replace seen key ();
+          true))
+      candidates
+  in
+  List.map
     (fun (s : Ix.symbol) ->
-      let key = (s.Ix.file, s.Ix.span.Emo_support.Span.start) in
-      if Hashtbl.mem seen key then false
-      else (
-        Hashtbl.replace seen key ();
-        true))
-    candidates
+      if
+        s.Ix.local
+        && (s.Ix.kind = Ix.Kind.constant || s.Ix.kind = Ix.Kind.variable)
+        && Lsp_util.normalize_path s.Ix.file = Lsp_util.normalize_path file
+      then
+        match binding_type_name ix items file s.Ix.name with
+        | Some t ->
+            {
+              s with
+              Ix.detail =
+                (if s.Ix.kind = Ix.Kind.constant then "const " else "var ")
+                ^ s.Ix.name ^ " " ^ t;
+            }
+        | None -> s
+      else s)
+    uniq

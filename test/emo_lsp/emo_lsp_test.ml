@@ -542,6 +542,57 @@ let test_chain_receiver_completion () =
         "def get(url String) (R, HttpResponse)" s.Lsp_index.detail
   | [] -> Alcotest.fail "no symbol for c.get"
 
+let test_destructured_binding_resolution () =
+  let prefix =
+    "import \"dom\"\n\n\
+     def f(resp String) Int64 {\n\
+    \  const (R.ok, doc) = dom.parse_relaxed(resp)\n"
+  in
+  let text = prefix ^ "  return 0\n}\n" in
+  let items = parse_items text in
+  let ix = Lsp_index.standalone () in
+  let file = "scratch_dom.emo" in
+  let pattern_doc =
+    let target = "const (R.ok, doc)" in
+    let rec find i =
+      if i + String.length target > String.length text then -1
+      else if String.sub text i (String.length target) = target then
+        i + String.length "const (R.ok, "
+      else find (i + 1)
+    in
+    find 0
+  in
+  (match Lsp_server.symbols_at ix items file text pattern_doc with
+  | s :: _ ->
+      Alcotest.(check string)
+        "destructured doc hover carries its inferred dom type"
+        "const doc dom.Document" s.Lsp_index.detail;
+      Alcotest.(check string)
+        "doc resolves to the open buffer, not another module's local" file
+        s.Lsp_index.file
+  | [] -> Alcotest.fail "no symbol for destructured doc");
+  let doc_dot_text = prefix ^ "  doc.\n  return 0\n}\n" in
+  let offset = String.length prefix + String.length "  doc." in
+  let src = Lsp_completion.completion_source doc_dot_text offset in
+  let pitems, _ = parse_like_server ~file src in
+  let comp =
+    Lsp_completion.items_for ~ix ~file ~items:pitems ~offset ~text:doc_dot_text
+      ~registry:None
+  in
+  Alcotest.(check bool)
+    "doc. offers Document members from dom" true
+    (completion_item_named "roots" comp <> None
+    && completion_item_named "encode" comp <> None);
+  let use_src = prefix ^ "  doc.roots()\n  return 0\n}\n" in
+  let use_items = parse_items use_src in
+  let use_off = String.length prefix + String.length "  do" in
+  match Lsp_server.symbols_at ix use_items file use_src use_off with
+  | s :: _ ->
+      Alcotest.(check string)
+        "hover on later doc receiver resolves the local binding"
+        "const doc dom.Document" s.Lsp_index.detail
+  | [] -> Alcotest.fail "no symbol for later doc receiver"
+
 let test_qualified_receiver_container () =
   (* `points.Point.new(...)` names the class through its module path, and
      the module segments must not be mistaken for the class's own name *)
@@ -1285,6 +1336,8 @@ let () =
           tc "unsaved class member completion"
             test_unsaved_class_member_completion;
           tc "chain receiver completion" test_chain_receiver_completion;
+          tc "destructured binding resolution"
+            test_destructured_binding_resolution;
           tc "qualified receiver container" test_qualified_receiver_container;
           tc "builtin hover" test_builtin_hover;
           tc "standalone stdlib completion" test_standalone_stdlib_completion;

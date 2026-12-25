@@ -1027,8 +1027,17 @@ let symbols_at (ix : Ix.t) (items : Ast.item list) (file : string)
   | None -> (
       match Resolve.identifier_at text offset with
       | None -> []
-      | Some (word, _, _) -> (
+      | Some (word, wstart, _) -> (
           let parts = String.split_on_char '.' word in
+          let word, parts =
+            match parts with
+            | first :: rest
+              when rest <> []
+                   && offset <= wstart + String.length first
+                   && first <> "self" ->
+                (first, [ first ])
+            | _ -> (word, parts)
+          in
           let found =
             match List.rev parts with
             | last :: rev_recv when rev_recv <> [] -> (
