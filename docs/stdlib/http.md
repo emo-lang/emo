@@ -29,7 +29,7 @@ The verb helpers cover the common cases; the general form takes every knob
 explicitly:
 
 ```emo
-http.get(url)                                // GET, no body
+http.get(url, params)                        // GET with query params; {} for none
 http.post(url, body)                         // POST with a body
 http.put(url, body)                          // PUT with a body
 http.delete(url)                             // DELETE, no body
@@ -37,7 +37,24 @@ http.request(method, url, headers, body, timeout)
 http.request_with(method, url, headers, body, timeout, tls_options)
 http.with_proxy(proxy)                       // a Client bound to one proxy
 http.with_timeout(seconds)                   // a Client whose short calls run on one budget
+http.with_header(key, value)                 // a direct Client carrying a header
 ```
+
+`http.get`'s full signature:
+
+```emo
+def get(url String, params Map[String, String]) (R, HttpResponse)
+```
+
+- `params` entries become the query string in map insertion order, each
+  as `key=value`. A url without `?` gets `?`; a url with an existing query
+  gets `&` unless it already ends in `?` or `&`; params are placed before
+  any `#fragment` (a url with no path sends the query on `/?...`). An
+  empty `{}` leaves `url` unchanged. Keys and
+  values are form-encoded over UTF-8 (`A-Za-z0-9-._~` literal, space `+`,
+  every other byte `%XX`).
+- The `Client` method `client.get(url, params)` takes the same two
+  arguments and keeps the client's headers, proxy, and timeout.
 
 `http.request`'s full signature:
 
@@ -82,7 +99,7 @@ TLS leg, so the policy applies only to `https`.
 ```emo
 import "http"
 
-case http.get("http://127.0.0.1:8901/hello.txt") {
+case http.get("http://127.0.0.1:8901/hello.txt", {}) {
   (R.error, why) then { println("request failed: ${why}") }
   (R.ok, resp)   then {
     println(resp.status)                 // 200
@@ -111,7 +128,7 @@ import "http"
 
 const client = http.with_proxy("http://localhost:7892")
 
-case client.get("https://example.com/") {
+case client.get("https://example.com/", {}) {
   (R.error, why) then { println("request failed: ${why}") }
   (R.ok, resp)   then { println(resp.status) }
 }
@@ -123,20 +140,21 @@ case client.post("https://example.com/submit", "hello") {
 ```
 
 The call chains straight through, so a one-off request never names a
-client: `http.with_proxy("http://localhost:7892").get(url)`. A client from
+client: `http.with_proxy("http://localhost:7892").get(url, {})`. A client from
 `with_proxy` is bound to its proxy: its calls are the package's six
 request calls, and each goes through it — no environment lookup:
 
 ```emo
 class Client {
-  // fields: proxy String, timeout Float64, bound Bool
-  def get(url String) (R, HttpResponse)
+  // fields: proxy String, timeout Float64, bound Bool, headers Array[(String, String)]
+  def get(url String, params Map[String, String]) (R, HttpResponse)
   def post(url String, body String) (R, HttpResponse)
   def put(url String, body String) (R, HttpResponse)
   def delete(url String) (R, HttpResponse)
   def request(method String, url String, headers Array[(String, String)], body String, timeout Float64) (R, HttpResponse)
   def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
   def with_timeout(seconds Float64) Client
+  def with_header(key String, val String) Client
 }
 ```
 
@@ -162,14 +180,14 @@ import "http"
 
 const client = http.with_timeout(1.0)
 
-case client.get("http://127.0.0.1:8901/hello.txt") {
+case client.get("http://127.0.0.1:8901/hello.txt", {}) {
   (R.error, why) then { println("request failed: ${why}") }
   (R.ok, resp)   then { println(resp.status) }
 }
 ```
 
 The call chains straight through here as well:
-`http.with_timeout(1.0).get(url)` is `http.get(url)` that gives up after
+`http.with_timeout(1.0).get(url, p)` is `http.get(url, p)` that gives up after
 one second.
 
 On a client, `with_timeout` answers a new client and leaves this one as
@@ -180,7 +198,7 @@ bound client takes its budget the same way:
 ```emo
 const client = http.with_proxy("http://localhost:7892").with_timeout(1.0)
 
-case client.get("https://example.com/") {
+case client.get("https://example.com/", {}) {
   (R.error, why) then { println("request failed: ${why}") }
   (R.ok, resp)   then { println(resp.status) }
 }
@@ -190,6 +208,34 @@ A client straight from `with_proxy` carries `0.0`, the verb helpers' own
 default, so its short calls wait indefinitely. `request` and
 `request_with` name their timeout per call, and there the argument
 decides, whatever the client carries.
+
+## Headers for many requests: `with_header`
+
+`with_header(key, value)` returns a new client carrying that header on
+every request it makes — the four verb helpers, `request`, and
+`request_with` — and leaves the original client unchanged. Chain calls
+to attach several headers, or combine `with_header` with `with_proxy`
+and `with_timeout`; the proxy route and timeout carry over:
+
+```emo
+import "http"
+
+const client = http.with_header("Authorization", "Bearer token")
+  .with_header("Accept", "application/json")
+  .with_timeout(5.0)
+
+case client.get("https://example.com/items", { "page": "2", "sort": "asc" }) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.status) }
+}
+```
+
+Header names match case-insensitively: setting the same name again (with
+`with_header` or with the `headers` argument of `request` /
+`request_with`) replaces the client's value rather than sending two
+copies, and headers for different names are all sent. A header set on a
+client is separate from the built-in `Host`, `Content-Length`, and
+`Connection: close` lines, which are still added to every request.
 
 ## Limitations
 

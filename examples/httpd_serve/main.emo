@@ -26,7 +26,7 @@ const logged = -> (next Block) {
 
 const server = httpd.serve(listener, logged(app))
 
-case http.get("http://127.0.0.1:" + listener.port().to_string() + "/hello") {
+case http.get("http://127.0.0.1:" + listener.port().to_string() + "/hello", {}) {
   (R.error, why) then { println("request failed: ${why}") }
   (R.ok, resp)   then {
     println(resp.body)

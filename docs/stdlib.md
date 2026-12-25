@@ -379,7 +379,7 @@ never followed — a 3xx is a response like any other. Serving HTTP is
 the `httpd` package's half of the wire.
 
 ```emo
-def get(url String) (R, HttpResponse)
+def get(url String, params Map[String, String]) (R, HttpResponse)
 def post(url String, body String) (R, HttpResponse)
 def put(url String, body String) (R, HttpResponse)
 def delete(url String) (R, HttpResponse)
@@ -387,6 +387,7 @@ def request(method String, url String, headers Array[(String, String)], body Str
 def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
 def with_proxy(proxy String) Client
 def with_timeout(seconds Float64) Client
+def with_header(key String, val String) Client
 ```
 
 `timeout` is one budget for the whole request. Requests go direct; the
@@ -394,20 +395,23 @@ one proxy door is `http.with_proxy(proxy)`, the `Client` bound to it.
 Chunked responses are decoded, and a close-delimited body reads to the
 close.
 
+`get(url, params)` appends `params` to the URL as a form-encoded query
+string in map insertion order (`{}` leaves the URL unchanged).
 `http.with_proxy(proxy)` states the proxy once and answers a `Client`
 bound to it, whose `get`, `post`, `put`, `delete`, `request`, and
 `request_with` are the package's calls, each through its proxy —
-`http.with_proxy("http://localhost:7892").get(url)` chains straight
-through. The empty proxy is the error tuple there, never
+`http.with_proxy("http://localhost:7892").get(url, {})` chains
+straight through. The empty proxy is the error tuple there, never
 a direct connection. `http.with_timeout(seconds)` answers a `Client`
 that is the verb helpers on one budget: its `get`, `post`, `put`, and
 `delete` give up after that many seconds, each on `request`'s route —
-`http.with_timeout(1.0).get(url)` is `http.get(url)` that gives up after
-one second. `with_timeout` on either client answers a new one that
+`http.with_timeout(1.0).get(url, p)` is `http.get(url, p)` that gives up
+after one second. `with_timeout` on either client answers a new one that
 keeps its route, so
-`http.with_proxy("http://localhost:7892").with_timeout(1.0).get(url)`
+`http.with_proxy("http://localhost:7892").with_timeout(1.0).get(url, {})`
 states both; `request` and `request_with` still name their timeout per
-call.
+call. `with_header(key, val)` likewise answers a new client carrying a
+header on every request, and chained calls attach multiple headers.
 
 The URL must carry an explicit `http://` or `https://` scheme;
 `https` rides `net.tls_connect` — verification on. `request_with`

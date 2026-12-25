@@ -255,7 +255,7 @@ EOF 绝不是静默的部分结果：对端提前关闭时 `read_exactly` 以 re
 构建在 `net` 之上的纯 Emo HTTP 客户端。全程直接风格;每个请求一条连接，交换完成后关闭;重定向从不自动跟随——3xx 和其他响应一样。提供 HTTP 服务是 `httpd` 包的那半边。
 
 ```emo
-def get(url String) (R, HttpResponse)
+def get(url String, params Map[String, String]) (R, HttpResponse)
 def post(url String, body String) (R, HttpResponse)
 def put(url String, body String) (R, HttpResponse)
 def delete(url String) (R, HttpResponse)
@@ -263,11 +263,12 @@ def request(method String, url String, headers Array[(String, String)], body Str
 def request_with(method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse)
 def with_proxy(proxy String) Client
 def with_timeout(seconds Float64) Client
+def with_header(key String, val String) Client
 ```
 
 `timeout` 是整个请求的一份预算。请求直连;代理只走 `http.with_proxy(proxy)` 建立的 `Client`。chunked 响应会被解码，靠关闭定界的正文读到关闭为止。
 
-`http.with_proxy(proxy)` 只声明一次代理，回答一个绑定在它上面的 `Client`，它的 `get`、`post`、`put`、`delete`、`request`、`request_with` 就是包里那几个调用，每个都走它的代理——`http.with_proxy("http://localhost:7892").get(url)` 可以直接串下去。空代理在这里是错误元组，绝不直连。`http.with_timeout(seconds)` 回答一个 `Client`，它就是按一份预算运行的动词助手:它的 `get`、`post`、`put`、`delete` 在那么多秒后放弃，每个都走 `request` 的路线——`http.with_timeout(1.0).get(url)` 就是 `http.get(url)`，只是一秒后放弃。在任一种客户端上，`with_timeout` 都回答一个沿用原路线的新客户端，所以 `http.with_proxy("http://localhost:7892").with_timeout(1.0).get(url)` 把两者都声明了;`request` 与 `request_with` 仍逐次调用自带超时。
+`get(url, params)` 把 `params` 按 Map 插入顺序以表单编码拼到 URL 的 query 上(`{}` 不改变 URL)。`http.with_proxy(proxy)` 只声明一次代理，回答一个绑定在它上面的 `Client`，它的 `get`、`post`、`put`、`delete`、`request`、`request_with` 就是包里那几个调用，每个都走它的代理——`http.with_proxy("http://localhost:7892").get(url, {})` 可以直接串下去。空代理在这里是错误元组，绝不直连。`http.with_timeout(seconds)` 回答一个 `Client`，它就是按一份预算运行的动词助手:它的 `get`、`post`、`put`、`delete` 在那么多秒后放弃，每个都走 `request` 的路线——`http.with_timeout(1.0).get(url, p)` 就是 `http.get(url, p)`，只是一秒后放弃。在任一种客户端上，`with_timeout` 都回答一个沿用原路线的新客户端，所以 `http.with_proxy("http://localhost:7892").with_timeout(1.0).get(url, {})` 把两者都声明了;`request` 与 `request_with` 仍逐次调用自带超时。`with_header(key, val)` 同样返回一个新客户端，让每个请求带上一个 header，连续调用可附加多个 header。
 
 URL 必须带显式的 `http://` 或 `https://` scheme;`https` 走 `net.tls_connect`——证书验证开启。`request_with` 把逐连接 TLS 策略(`net.tls_client_options()`)传给 `net.tls_connect_with`：私有信任库、客户端证书，或校验名覆盖。响应：
 

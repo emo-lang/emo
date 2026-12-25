@@ -2361,7 +2361,7 @@ const server = httpd.serve(listener) -> (req httpd.Request) {
   return httpd.response(200, [], "hello from emo")
 }
 
-case http.get("http://127.0.0.1:" + listener.port().to_string() + "/hello") {
+case http.get("http://127.0.0.1:" + listener.port().to_string() + "/hello", {}) {
   (R.error, why) then { println("request failed: ${why}") }
   (R.ok, resp)   then {
     println(resp.body)
@@ -2395,6 +2395,191 @@ case http.get("http://127.0.0.1:" + listener.port().to_string() + "/hello") {
                           ds)))
         in
         Alcotest.(check string) "output" "hello from emo\n200\n" output);
+    tc "a client chains with_header into its requests" (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "client_headers"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "httpd" = "0.1.0"
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                {|import "httpd"
+import "http"
+import "net"
+
+const (R.ok, listener) = net.listen("127.0.0.1", 0)
+
+const server = httpd.serve(listener) -> (req httpd.Request) {
+  const seen = req.header("Authorization") + "|" + req.header("X-Trace") + "|" + req.header("X-Extra") + "|" + req.header_all("Authorization").length().to_string()
+  return httpd.response(200, [], seen)
+}
+
+const url = "http://127.0.0.1:" + listener.port().to_string() + "/headers"
+const base = http.with_header("Authorization", "Bearer old").with_header("X-Trace", "trace-1")
+const client = base.with_header("authorization", "Bearer new").with_header("X-Extra", "extra-1").with_timeout(5.0)
+
+case client.get(url, {}) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.body) }
+}
+
+case client.post(url, "payload") {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.body) }
+}
+
+case client.request("GET", url, [("x-trace", "call-trace"), ("Authorization", "Bearer call")], "", 5.0) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.body) }
+}
+
+case base.get(url, {}) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.body) }
+}
+
+case http.with_header("X-Trace", "direct").with_header("Authorization", "direct-auth").get(url, {}) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.body) }
+}
+|}
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "Bearer new|trace-1|extra-1|1\n\
+           Bearer new|trace-1|extra-1|1\n\
+           Bearer call|call-trace|extra-1|1\n\
+           Bearer old|trace-1||1\n\
+           direct-auth|direct||1\n"
+          output);
+    tc "get appends encoded query params to the request url" (fun () ->
+        use_workspace_registry () |> ignore;
+        let entry =
+          with_project
+            [
+              ( "package.emo",
+                {|package {
+  name = "client_query_params"
+  version = "0.1.0"
+  targets = ["ocaml"]
+
+  deps {
+    "httpd" = "0.1.0"
+    "http" = "0.1.0"
+    "net" = "0.1.0"
+  }
+}|}
+              );
+              ( "main.emo",
+                {|import "httpd"
+import "http"
+import "net"
+
+const (R.ok, listener) = net.listen("127.0.0.1", 0)
+
+const server = httpd.serve(listener) -> (req httpd.Request) {
+  var q = "-"
+  if req.query.has("q") { q = req.query.get("q") }
+  return httpd.response(200, [], req.target + "|" + req.header("X-Tag") + "|" + q)
+}
+
+const base = "http://127.0.0.1:" + listener.port().to_string()
+const params = Map.new(("q", "a b&c=1+2%"), ("page", "2"), ("empty", ""))
+
+case http.get(base + "/search", params) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.body) }
+}
+
+const client = http.with_header("X-Tag", "tagged").with_timeout(5.0)
+case client.get(base + "/search?fixed=1&", Map.new(("q", "hello world"), ("next", "a/b?c"))) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.body) }
+}
+
+case client.get(base + "/plain?x=1", {}) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.body) }
+}
+
+case http.get(base + "/search?#frag", Map.new(("a", "1"))) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.body) }
+}
+
+case http.get(base, Map.new(("root", "1"))) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println(resp.body) }
+}
+|}
+              );
+            ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "/search?q=a+b%26c%3D1%2B2%25&page=2&empty=||a b&c=1+2%\n\
+           /search?fixed=1&q=hello+world&next=a%2Fb%3Fc|tagged|hello world\n\
+           /plain?x=1|tagged|-\n\
+           /search?a=1#frag||-\n\
+           /?root=1||-\n"
+          output);
     tc "an https server and client round-trip on localhost" (fun () ->
         use_workspace_registry () |> ignore;
         let fixtures = from_original_cwd "../../test/emo_sched/fixtures" in
@@ -2491,7 +2676,7 @@ const proxy = "http://127.0.0.1:" + proxy_listener.port().to_string()
 // A port nobody listens on: only the proxy can answer.
 const plain = "http://127.0.0.1:1/hello"
 
-case http.with_proxy(proxy).get(plain) {
+case http.with_proxy(proxy).get(plain, {}) {
   (R.error, why) then { println("request failed: ${why}") }
   (R.ok, resp)   then { println(resp.status.to_string() + " " + resp.body) }
 }
@@ -2632,12 +2817,12 @@ case client.request_with("POST", "https://localhost:" + origin.port().to_string(
               );
               ( "main.emo",
                 proxied_program (fun _ca ->
-                    {|case http.with_proxy("").get("http://127.0.0.1:1/hello") {
+                    {|case http.with_proxy("").get("http://127.0.0.1:1/hello", {}) {
   (R.error, why) then { println("request failed: ${why}") }
   (R.ok, resp)   then { println("unexpected ok") }
 }
 
-case http.with_proxy("socks5://127.0.0.1:1").get("http://127.0.0.1:1/hello") {
+case http.with_proxy("socks5://127.0.0.1:1").get("http://127.0.0.1:1/hello", {}) {
   (R.error, why) then { println("request failed: ${why}") }
   (R.ok, resp)   then { println("unexpected ok") }
 }
@@ -2701,7 +2886,7 @@ const port_text = stall_listener.port().to_string()
 // A port nobody listens on: only the proxy can answer.
 const plain = "http://127.0.0.1:1/hello"
 
-case http.with_proxy(stall).with_timeout(0.1).get(plain) {
+case http.with_proxy(stall).with_timeout(0.1).get(plain, {}) {
   (R.error, why) then { println("request failed: " + masked(why, port_text)) }
   (R.ok, resp)   then { println("unexpected ok") }
 }
@@ -2789,7 +2974,7 @@ const plain = "http://127.0.0.1:1/hello"
 const base = http.with_proxy(slow)
 const quick = base.with_timeout(0.1)
 
-case quick.get(plain) {
+case quick.get(plain, {}) {
   (R.error, why) then { println("quick get: " + masked(why, slow_port)) }
   (R.ok, resp)   then { println("quick get: " + resp.status.to_string() + " " + resp.body) }
 }
@@ -2801,7 +2986,7 @@ case quick.request("GET", plain, [], "", 5.0) {
   (R.ok, resp)   then { println("quick request 5.0: " + resp.status.to_string() + " " + resp.body) }
 }
 
-case base.get(plain) {
+case base.get(plain, {}) {
   (R.error, why) then { println("base get: " + masked(why, slow_port)) }
   (R.ok, resp)   then { println("base get: " + resp.status.to_string() + " " + resp.body) }
 }
@@ -2872,7 +3057,7 @@ do stall_loop(stall_listener)
 const origin = "http://127.0.0.1:" + stall_listener.port().to_string() + "/hello"
 const port_text = stall_listener.port().to_string()
 
-case http.with_timeout(0.1).get(origin) {
+case http.with_timeout(0.1).get(origin, {}) {
   (R.error, why) then { println("request failed: " + masked(why, port_text)) }
   (R.ok, resp)   then { println("unexpected ok") }
 }
@@ -2958,7 +3143,7 @@ const origin = "http://127.0.0.1:" + stall_listener.port().to_string() + "/hello
 const port_text = stall_listener.port().to_string()
 const client = http.with_timeout(5.0)
 
-case client.get(origin) {
+case client.get(origin, {}) {
   (R.error, why) then { println("get: " + masked(why, port_text)) }
   (R.ok, resp)   then { println("get: unexpected ok") }
 }
@@ -2973,7 +3158,7 @@ case client.request_with("PUT", origin, [], "", 5.0, net.tls_client_options()) {
   (R.ok, resp)   then { println("request_with: unexpected ok") }
 }
 
-case client.with_timeout(5.0).get(origin) {
+case client.with_timeout(5.0).get(origin, {}) {
   (R.error, why) then { println("again: " + masked(why, port_text)) }
   (R.ok, resp)   then { println("again: unexpected ok") }
 }|}
@@ -3061,7 +3246,7 @@ const stall_port = stall_listener.port().to_string()
 const base = http.with_timeout(60.0)
 const quick = base.with_timeout(0.1)
 
-case quick.get(slow) {
+case quick.get(slow, {}) {
   (R.error, why) then { println("quick get: " + masked(why, slow_port)) }
   (R.ok, resp)   then { println("quick get: " + resp.status.to_string() + " " + resp.body) }
 }
@@ -3073,7 +3258,7 @@ case quick.request("GET", slow, [], "", 5.0) {
   (R.ok, resp)   then { println("quick request 5.0: " + resp.status.to_string() + " " + resp.body) }
 }
 
-case base.get(slow) {
+case base.get(slow, {}) {
   (R.error, why) then { println("base get: " + masked(why, slow_port)) }
   (R.ok, resp)   then { println("base get: " + resp.status.to_string() + " " + resp.body) }
 }

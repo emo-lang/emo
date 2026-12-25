@@ -476,6 +476,15 @@ let test_chain_receiver_completion () =
     "with_timeout for half-spelled member after call" true
     (has "with_timeout" partial);
   Alcotest.(check bool)
+    "with_header for half-spelled member after call" true
+    (has "with_header" partial);
+  let chained_header =
+    complete "http.with_header(\"X-A\", \"1\").with_header"
+  in
+  Alcotest.(check bool)
+    "module-level with_header chains too" true
+    (has "with_header" chained_header);
+  Alcotest.(check bool)
     "no buffer words leak into member completion" false
     (has "request_with_proxy" partial);
   let chained_timeout = complete "http.with_timeout(1.0).with_timeout" in
@@ -539,7 +548,8 @@ let test_chain_receiver_completion () =
   | s :: _ ->
       Alcotest.(check string)
         "hover on a chained call's member names the method signature"
-        "def get(url String) (R, HttpResponse)" s.Lsp_index.detail
+        "def get(url String, params Map[String, String]) (R, HttpResponse)"
+        s.Lsp_index.detail
   | [] -> Alcotest.fail "no symbol for c.get"
 
 let test_destructured_binding_resolution () =

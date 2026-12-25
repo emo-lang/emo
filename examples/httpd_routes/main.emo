@@ -44,7 +44,7 @@ def static_handler(req httpd.Request) httpd.Response {
 
 def probe_get(base String, path String) Int64 {
   println("== GET " + path)
-  case http.get(base + path) {
+  case http.get(base + path, {}) {
     (R.error, why) then {
       println("   error: " + why)
     }
@@ -72,7 +72,7 @@ def probe_post(base String, path String, body String) Int64 {
 
 def probe_header(base String, path String, name String) Int64 {
   println("== GET " + path)
-  case http.get(base + path) {
+  case http.get(base + path, {}) {
     (R.error, why) then {
       println("   error: " + why)
     }

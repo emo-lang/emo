@@ -54,8 +54,8 @@ def request(method String, url String, headers Array[(String, String)], body Str
   return request_core("", method, url, headers, body, timeout, net.tls_client_options())
 }
 
-def get(url String) (R, HttpResponse) {
-  return request("GET", url, [], "", 0.0)
+def get(url String, params Map[String, String]) (R, HttpResponse) {
+  return request("GET", url_with_params(url, params), [], "", 0.0)
 }
 
 // The general form with the per-connection TLS policy: everything
@@ -78,15 +78,16 @@ def delete(url String) (R, HttpResponse) {
   return request("DELETE", url, [], "", 0.0)
 }
 
-// A client carrying what its maker stated once, `with_proxy` or
-// `with_timeout`. A bound client sends every request through the proxy
-// `with_proxy` stated; an unbound one takes `request`'s route, direct.
-// The calls are the package's own six.
+// A client carrying what its maker stated once: `with_proxy`,
+// `with_timeout`, or `with_header`. A bound client sends every request
+// through the proxy `with_proxy` stated; an unbound one takes
+// `request`'s route, direct. The calls are the package's own six.
 class Client {
-  def init(proxy String, timeout Float64, bound Bool) {
+  def init(proxy String, timeout Float64, bound Bool, headers Array[(String, String)]) {
     self.proxy = proxy
     self.timeout = timeout
     self.bound = bound
+    self.headers = headers
   }
 
   // The budget the four short calls run on, so a timeout is stated once
@@ -96,11 +97,18 @@ class Client {
   // `request_with` name their own timeout per call, and that argument
   // decides there.
   def with_timeout(seconds Float64) Client {
-    return Client.new(proxy: self.proxy, timeout: seconds, bound: self.bound)
+    return Client.new(proxy: self.proxy, timeout: seconds, bound: self.bound, headers: self.headers)
   }
 
-  def get(url String) (R, HttpResponse) {
-    return self.request("GET", url, [], "", self.timeout)
+  // A header sent on every request this client makes. Answers a new
+  // client and leaves this one unchanged; setting a name again replaces
+  // the earlier value, case-insensitively.
+  def with_header(key String, val String) Client {
+    return Client.new(proxy: self.proxy, timeout: self.timeout, bound: self.bound, headers: set_header(self.headers, key, val))
+  }
+
+  def get(url String, params Map[String, String]) (R, HttpResponse) {
+    return self.request("GET", url_with_params(url, params), [], "", self.timeout)
   }
 
   def post(url String, body String) (R, HttpResponse) {
@@ -125,30 +133,121 @@ class Client {
 }
 
 def with_proxy(proxy String) Client {
-  return Client.new(proxy: proxy, timeout: 0.0, bound: true)
+  return Client.new(proxy: proxy, timeout: 0.0, bound: true, headers: [])
 }
 
 // The verb helpers on one budget: `with_timeout` answers a client bound
 // to no proxy, whose short calls run on `seconds` and whose every
-// request takes `request`'s route — `http.with_timeout(1.0).get(url)`
-// is `http.get(url)` that gives up after one second.
+// request takes `request`'s route — `http.with_timeout(1.0).get(url, p)`
+// is `http.get(url, p)` that gives up after one second.
 def with_timeout(seconds Float64) Client {
-  return Client.new(proxy: "", timeout: seconds, bound: false)
+  return Client.new(proxy: "", timeout: seconds, bound: false, headers: [])
 }
 
-// The client's request: `request_core` on the route its maker stated.
-// A bound client goes through its proxy, behind the one refusal the
-// bound form adds — `with_proxy` stated a proxy, and an empty one
-// would send the request where the caller never pointed it. An
-// unbound client is direct, as `request` is.
+// A direct client carrying one header already, so header chains read
+// `http.with_header(key, val).with_header(other_key, other_val).get(url)`.
+def with_header(key String, val String) Client {
+  return Client.new(proxy: "", timeout: 0.0, bound: false, headers: [(key, val)])
+}
+
+// The client's request: `request_core` on the route its maker stated,
+// with the client's headers merged under the call's own. A bound client
+// goes through its proxy, behind the one refusal the bound form adds —
+// `with_proxy` stated a proxy, and an empty one would send the request
+// where the caller never pointed it. An unbound client is direct, as
+// `request` is.
 def client_request(client Client, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse) {
+  const merged = merge_headers(client.headers, headers, 0)
   if client.bound {
     if client.proxy.trim() == "" {
       return (R.error, "http: a client from with_proxy needs a proxy url")
     }
-    return request_core(client.proxy, method, url, headers, body, timeout, tls_options)
+    return request_core(client.proxy, method, url, merged, body, timeout, tls_options)
   }
-  return request_core("", method, url, headers, body, timeout, tls_options)
+  return request_core("", method, url, merged, body, timeout, tls_options)
+}
+
+def merge_headers(base Array[(String, String)], extra Array[(String, String)], i Int64) Array[(String, String)] {
+  if i >= extra.length() {
+    return base
+  }
+  const pair = extra[i]
+  return merge_headers(set_header(base, pair[0], pair[1]), extra, i + 1)
+}
+
+def set_header(headers Array[(String, String)], key String, val String) Array[(String, String)] {
+  return without_header(headers, key.lower(), 0, []).append((key, val))
+}
+
+def without_header(headers Array[(String, String)], lower_key String, i Int64, acc Array[(String, String)]) Array[(String, String)] {
+  if i >= headers.length() {
+    return acc
+  }
+  const pair = headers[i]
+  if pair[0].lower() == lower_key {
+    return without_header(headers, lower_key, i + 1, acc)
+  }
+  return without_header(headers, lower_key, i + 1, acc.append(pair))
+}
+
+// Appends `params` as a query string: keys in map insertion order, each
+// key and value form-encoded. An empty map leaves the url untouched;
+// params go before a fragment, after an existing `?query`, and without
+// doubling a separator when the url already ends in `?` or `&`.
+def url_with_params(url String, params Map[String, String]) String {
+  if params.length() == 0 {
+    return url
+  }
+  var base = url
+  var fragment = ""
+  const hash = url.index_of("#")
+  if hash >= 0 {
+    base = url.substring(0, hash)
+    fragment = url.substring(hash, url.length() - hash)
+  }
+  var sep = "?"
+  if base.index_of("?") >= 0 {
+    const last = base.substring(base.length() - 1, 1)
+    if last == "?" || last == "&" {
+      sep = ""
+    } else {
+      sep = "&"
+    }
+  }
+  return base + sep + query_string(params, params.keys(), 0, "") + fragment
+}
+
+def query_string(params Map[String, String], keys Array[String], i Int64, acc String) String {
+  if i >= keys.length() {
+    return acc
+  }
+  const key = keys[i]
+  const pair = query_escape(key) + "=" + query_escape(params.get(key))
+  if acc == "" {
+    return query_string(params, keys, i + 1, pair)
+  }
+  return query_string(params, keys, i + 1, acc + "&" + pair)
+}
+
+// application/x-www-form-urlencoded over UTF-8 bytes: unreserved bytes
+// stay literal, space becomes `+`, and every other byte is `%XX`.
+def query_escape(text String) String {
+  return query_escape_at(text, text.to_bytes(), 0, "")
+}
+
+def query_escape_at(text String, bytes Bytes, i Int64, acc String) String {
+  if i >= bytes.length() {
+    return acc
+  }
+  const b = bytes.get(i)
+  if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 46 || b == 95 || b == 126 {
+    return query_escape_at(text, bytes, i + 1, acc + text.substring(i, 1))
+  }
+  if b == 32 {
+    return query_escape_at(text, bytes, i + 1, acc + "+")
+  }
+  const hex = "0123456789ABCDEF"
+  return query_escape_at(text, bytes, i + 1, acc + "%" + hex.substring(b / 16, 1) + hex.substring(b % 16, 1))
 }
 
 def request_core(proxy String, method String, url String, headers Array[(String, String)], body String, timeout Float64, tls_options net.TlsClientOptions) (R, HttpResponse) {
@@ -367,8 +466,13 @@ def parse_url(url String) (R, (String, String, Int64, String)) {
 
 def parse_authority(rest String, scheme String) (String, String, Int64, String) {
   const slash = rest.index_of("/")
-  const authority = authority_before(rest, slash)
-  const path = path_from(rest, slash)
+  const question = rest.index_of("?")
+  var at = slash
+  if question >= 0 && (slash < 0 || question < slash) {
+    at = question
+  }
+  const authority = authority_before(rest, at)
+  const path = path_from(rest, at)
   const colon = authority.index_of(":")
   if colon < 0 {
     return (scheme, authority, default_port(scheme), path)
@@ -383,11 +487,14 @@ def authority_before(rest String, slash Int64) String {
   return rest.substring(0, slash)
 }
 
-def path_from(rest String, slash Int64) String {
-  if slash < 0 {
+def path_from(rest String, at Int64) String {
+  if at < 0 {
     return "/"
   }
-  return rest.substring(slash, rest.length() - slash)
+  if rest.substring(at, 1) == "?" {
+    return "/" + rest.substring(at, rest.length() - at)
+  }
+  return rest.substring(at, rest.length() - at)
 }
 
 def default_port(scheme String) Int64 {
