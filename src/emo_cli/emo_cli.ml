@@ -4061,6 +4061,48 @@ let cmd =
       version_cmd;
     ]
 
+(* The bare `emo` invocation answers with the command map: one line per
+   command, its synopsis then its purpose. Cmdliner's missing-command
+   message wraps the same names onto one sentence, where a command's shape
+   cannot be read. *)
+let command_usage =
+  [
+    ("build --target TARGET FILE", "Compile an Emo program.");
+    ("check FILE", "Check an Emo file or manifest, without running it.");
+    ("deps COMMAND …", "Manage dependencies: add, list, resolve, update.");
+    ("doctor", "Check the toolchain environment, per target.");
+    ("dump FILE", "Print a module's declaration surface.");
+    ("emoji COMMAND …", "Manage packages: new, build, login, publish.");
+    ("man [PAGE]", "Read the manual pages the binary carries.");
+    ("new NAME", "Scaffold a new Emo project.");
+    ("repl", "Start an interactive Emo session.");
+    ("run FILE [ARG]…", "Run an Emo program.");
+    ("test", "Run the project's tests.");
+    ("version", "Print the version.");
+  ]
+
+let display_width (s : string) : int =
+  String.fold_left
+    (fun n c -> if Char.code c land 0xC0 = 0x80 then n else n + 1)
+    0 s
+
+let command_usage_text () : string =
+  let width =
+    List.fold_left
+      (fun w (usage, _) -> max w (display_width usage))
+      0 command_usage
+  in
+  let b = Buffer.create 1024 in
+  Buffer.add_string b "Usage: emo [--help] COMMAND …\n\nCommands:\n";
+  List.iter
+    (fun (usage, doc) ->
+      Buffer.add_string b
+        (Printf.sprintf "  %s%s%s\n" usage
+           (String.make (width - display_width usage + 2) ' ')
+           doc))
+    command_usage;
+  Buffer.contents b
+
 (* ---- the PATH guard: one `emo`, or the run stops ----
 
    Two binaries named `emo` on PATH is a silent failure: a release copy
@@ -4167,10 +4209,15 @@ let guard_path () : unit =
    backtrace. *)
 let main () =
   guard_path ();
-  match Cmd.eval' cmd with
-  | code -> exit code
-  | exception Emo_tool.Timeout { command; timeout } ->
-      prerr_endline
-        (Printf.sprintf "emo: %s did not finish within %.0fs and was killed"
-           command timeout);
-      exit 70
+  match Array.to_list Sys.argv with
+  | [ _ ] | [ _; "--" ] ->
+      prerr_string (command_usage_text ());
+      exit Cmd.Exit.cli_error
+  | _ -> (
+      match Cmd.eval' cmd with
+      | code -> exit code
+      | exception Emo_tool.Timeout { command; timeout } ->
+          prerr_endline
+            (Printf.sprintf "emo: %s did not finish within %.0fs and was killed"
+               command timeout);
+          exit 70)
