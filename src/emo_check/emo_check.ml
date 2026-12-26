@@ -971,11 +971,33 @@ let reserved_function_name ctx span kind name =
       (Printf.sprintf "the built-in `%s` function" name)
 
 let collect ctx (items : Ast.item list) : unit =
+  (* The duplicate refusal a module's top level owes, the same scan
+     `check_class` runs over methods: the name-keyed tables the defs feed
+     replace silently, so the second def of a name a module already
+     defines overwrote the first on every engine without a word. The def
+     is refused where it stands, beside the one it collides with; a
+     `foreign def` rides the same table and the same rule. *)
+  let seen_defs = Hashtbl.create 8 in
+  let note_def span kind name =
+    match Hashtbl.find_opt seen_defs name with
+    | Some (first, first_kind) ->
+        report ctx span "E4039"
+          (Printf.sprintf
+             "the %s `%s` is defined twice in this module — the %s at %s came \
+              first"
+             kind name first_kind
+             (Emo_support.Span.to_string first))
+          ~hint:
+            "a module holds one def per name; give the second its own name, or \
+             delete it"
+    | None -> Hashtbl.replace seen_defs name (span, kind)
+  in
   List.iter
     (fun item ->
       match item.Ast.item_desc with
       | Ast.Item_def d ->
           reserved_function_name ctx d.Ast.def_span "def" d.Ast.def_name;
+          note_def d.Ast.def_span "def" d.Ast.def_name;
           let is_macro =
             List.exists
               (fun d -> d.Ast.directive_desc = Ast.Role_macro)
@@ -1114,6 +1136,7 @@ let collect ctx (items : Ast.item list) : unit =
              module could not run a module that never reaches it. *)
           reserved_function_name ctx f.Ast.foreign_span "foreign def"
             f.Ast.foreign_name;
+          note_def f.Ast.foreign_span "foreign def" f.Ast.foreign_name;
           let native = ctx.target = "c" || ctx.target = "interpreter" in
           let ffi_ok = function
             | Ast.Named_type "Float64"

@@ -3464,9 +3464,8 @@ and builtin_method_call env self_ name args =
       expr env v;
       e env (W.Call (rt "builder_push"))
   | "to_array", []
-    when match self_.Emo_ir.ety with
-         | Emo_check.ListType _ -> true
-         | _ -> false ->
+    when match self_.Emo_ir.ety with Emo_check.ListType _ -> true | _ -> false
+    ->
       expr env self_;
       e env (W.Call (rt "list_to_array"))
   | "to_array", []

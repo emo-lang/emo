@@ -522,6 +522,72 @@ let interface_tests =
 |}
         in
         Alcotest.(check bool) "E4039" true (has_code diagnostics "E4039"));
+    tc "a duplicate top-level def is E4039, answered once" (fun () ->
+        let diagnostics =
+          check
+            {|def answer() Int64 {
+  return 1
+}
+
+def answer() Int64 {
+  return 2
+}
+
+println(answer())|}
+        in
+        let dups =
+          List.filter (fun d -> d.Diagnostic.code = Some "E4039") diagnostics
+        in
+        Alcotest.(check int) "one report" 1 (List.length dups);
+        let first =
+          match dups with d :: _ -> d | [] -> Alcotest.fail "no E4039"
+        in
+        if
+          not
+            (contains_substring first.Diagnostic.message
+               "the def `answer` is defined twice in this module — the def at \
+                test.emo:1:1 came first")
+        then Alcotest.fail ("unexpected message: " ^ first.Diagnostic.message));
+    tc "a top-level def and a foreign def of one name are E4039" (fun () ->
+        let diagnostics =
+          check
+            {|def stretch(x Float64) Float64 {
+  return x
+}
+
+foreign def stretch(x Float64) Float64 = "stretch"|}
+        in
+        let dups =
+          List.filter (fun d -> d.Diagnostic.code = Some "E4039") diagnostics
+        in
+        Alcotest.(check int) "one report" 1 (List.length dups);
+        let first =
+          match dups with d :: _ -> d | [] -> Alcotest.fail "no E4039"
+        in
+        if
+          not
+            (contains_substring first.Diagnostic.message
+               "the foreign def `stretch` is defined twice in this module — \
+                the def at test.emo:1:1 came first")
+        then Alcotest.fail ("unexpected message: " ^ first.Diagnostic.message));
+    tc "a top-level def and a class method of one name stay distinct" (fun () ->
+        let diagnostics =
+          check
+            {|class Crate {
+  def answer() Int64 {
+    return 2
+  }
+}
+
+def answer() Int64 {
+  return 1
+}
+
+println(answer())
+println(Crate.new().answer())|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
     tc "distinct methods and per-class name scope stay clean" (fun () ->
         Alcotest.(check int)
           "count" 0

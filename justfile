@@ -209,7 +209,7 @@ test:
     dune test --stop-on-first-error
 
 fmt:
-    dune build @fmt
+    dune build @fmt --auto-promote
 
 # Run the test suite with Alcotest's per-case output, so a hang points
 # at the test case it is stuck in. `--force` reruns suites dune would

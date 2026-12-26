@@ -352,7 +352,14 @@ let io_tests =
     tc "println renders the debug form with strings quoted" (fun () ->
         Alcotest.(check string)
           "output"
-          "\"33\"\n\"a\\nb\"\n(ok, \"33\")\n[\"x\"]\n{\"k\": \"v\"}\n\"x\"\n\"[hi]\"\n33\n"
+          "\"33\"\n\
+           \"a\\nb\"\n\
+           (ok, \"33\")\n\
+           [\"x\"]\n\
+           {\"k\": \"v\"}\n\
+           \"x\"\n\
+           \"[hi]\"\n\
+           33\n"
           (run_program
              {|println("33")
 println("a\nb")
@@ -492,7 +499,14 @@ println(host_exp(1.0))|}
     tc "a function body evaluates operands left to right" (fun () ->
         Alcotest.(check string)
           "order"
-          "\"b1\"\n\"b2\"\n\"b3\"\n\"base\"\n\"index\"\n\"key\"\n\"value\"\n\"b1b2b3x\"\n"
+          "\"b1\"\n\
+           \"b2\"\n\
+           \"b3\"\n\
+           \"base\"\n\
+           \"index\"\n\
+           \"key\"\n\
+           \"value\"\n\
+           \"b1b2b3x\"\n"
           (run_program
              {|def tag(name String) String {
   println(name)
@@ -1271,8 +1285,7 @@ println(u.is_older?())|}));
 println(Calc.new().plus(b: 2, a: 4))|}));
     tc "a builtin takes its arguments by name too" (fun () ->
         Alcotest.(check string)
-          "named args"
-          "[\"a\", \"b\"]\n1\n\"b\"\n\"a-b\"\n1\n\"named\"\n"
+          "named args" "[\"a\", \"b\"]\n1\n\"b\"\n\"a-b\"\n1\n\"named\"\n"
           (run_program
              {|var dyn = []
 dyn = dyn.append("a,b")
@@ -1338,8 +1351,7 @@ let to_string_tests =
   [
     tc "instances without to_string render as the structure dump" (fun () ->
         Alcotest.(check string)
-          "instance"
-          "\"#User(name: \\\"Ada\\\", age: 36)\"\n"
+          "instance" "\"#User(name: \\\"Ada\\\", age: 36)\"\n"
           (run_program
              {|class User {
   def init(name String, age Int64) {
@@ -1361,8 +1373,7 @@ println("${Color.red}")|}));
           "message" "uncaught exception: boom" diagnostic.Diagnostic.message);
     tc "a class's to_string answers only an explicit call" (fun () ->
         Alcotest.(check string)
-          "render"
-          "#Point(x: 1, y: 2)\n\"(1, 2)\"\n\"at #Point(x: 1, y: 2)\"\n"
+          "render" "#Point(x: 1, y: 2)\n\"(1, 2)\"\n\"at #Point(x: 1, y: 2)\"\n"
           (run_program
              {|class Point {
   def init(x Int64, y Int64) {

@@ -2035,13 +2035,6 @@ def emit_object_lines(entries Array[(String, Yaml)], i Int64, indent Int64, acc 
   return emit_object_lines(entries, i + 1, indent, acc + line)
 }
 
-def line_sep(acc String) String {
-  if acc == "" {
-    return ""
-  }
-  return "\n"
-}
-
 def emit_array(v YamlArray, indent Int64) String {
   const items = v.items()
   if items.length() == 0 {

@@ -321,7 +321,8 @@ let repl_tests =
                  "exit";
                ])
           ~output:(Buffer.add_string out);
-        Alcotest.(check string) "output"
+        Alcotest.(check string)
+          "output"
           "= \"33\"\n= \"a\\nb\"\n= (1, \"hi\", [\"x\"])\n= {\"k\": \"v\"}\n"
           (Buffer.contents out));
     tc "println in the repl renders the debug form too" (fun () ->
@@ -339,10 +340,10 @@ let repl_tests =
                 (queue_input
                    [ {|println("33")|}; {|println((R.ok, "33"))|}; "exit" ])
               ~output:(Buffer.add_string out));
-        Alcotest.(check string) "printed"
-          "\"33\"\n(ok, \"33\")\n" (Buffer.contents printed);
-        Alcotest.(check string) "echo"
-          "= \"33\"\n= (ok, \"33\")\n" (Buffer.contents out));
+        Alcotest.(check string)
+          "printed" "\"33\"\n(ok, \"33\")\n" (Buffer.contents printed);
+        Alcotest.(check string)
+          "echo" "= \"33\"\n= (ok, \"33\")\n" (Buffer.contents out));
     tc "an import fetches the standard library's package" (fun () ->
         let out = Buffer.create 128 in
         Emo_cli.repl_loop ~prompt:false
@@ -1564,7 +1565,8 @@ case emo.file_read("emo-wasm-probe-missing.txt") {
       let expected =
         "24\n\
          \"hello from the syscalls\\n\"\n\
-         \"file: cannot read emo-wasm-probe-missing.txt: No such file or directory\"\n"
+         \"file: cannot read emo-wasm-probe-missing.txt: No such file or \
+         directory\"\n"
       in
       let out, err, status =
         run_cmd
@@ -1610,8 +1612,8 @@ case emo.file_read("/emo-wasm-outside.txt") {
              flags (Filename.quote out_wasm))
       in
       let covered =
-        "\"file: cannot write emo-wasm-probe.txt: not granted (the grants cover \
-         ./out)\"\n\
+        "\"file: cannot write emo-wasm-probe.txt: not granted (the grants \
+         cover ./out)\"\n\
          \"file: cannot read emo-wasm-probe.txt: not granted (the grants cover \
          ./out)\"\n\
          \"file: cannot read /emo-wasm-outside.txt: not granted (the grants \
@@ -1619,8 +1621,10 @@ case emo.file_read("/emo-wasm-outside.txt") {
       in
       check_run "node" (node "--dir ./out") covered;
       let none =
-        "\"file: cannot write emo-wasm-probe.txt: not granted (no grant was given)\"\n\
-         \"file: cannot read emo-wasm-probe.txt: not granted (no grant was given)\"\n\
+        "\"file: cannot write emo-wasm-probe.txt: not granted (no grant was \
+         given)\"\n\
+         \"file: cannot read emo-wasm-probe.txt: not granted (no grant was \
+         given)\"\n\
          \"file: cannot read /emo-wasm-outside.txt: not granted (no grant was \
          given)\"\n"
       in
@@ -4073,8 +4077,7 @@ println(triple(14))
           (List.exists (String.equal "extern void srand(int64_t);") lines)
           true;
         let out, _, proc_status = run_cmd (Filename.quote out_bin) in
-        Alcotest.(check string)
-          "output" "2.0\n42\n\"hello ffi\"\n5\n42\n" out;
+        Alcotest.(check string) "output" "2.0\n42\n\"hello ffi\"\n5\n42\n" out;
         match proc_status with
         | Unix.WEXITED 0 -> ()
         | s ->
@@ -4488,8 +4491,7 @@ if c1 == c2 {
         let exit_code = build_entry ~target:"c" entry out_bin in
         check_build_result "build exit" 0 exit_code;
         let out, _, proc_status = run_cmd (Filename.quote out_bin) in
-        Alcotest.(check string)
-          "output" "0\n0\n0\n0\n\"model stable\"\n" out;
+        Alcotest.(check string) "output" "0\n0\n0\n0\n\"model stable\"\n" out;
         match proc_status with
         | Unix.WEXITED 0 -> ()
         | s ->
@@ -8306,10 +8308,7 @@ main()
         in
         check_run "term events"
           (run_with_input bin
-             "\027[1;5A\027[1;2D\027[5;6~\027[<0;10;5M\027[<0;10;5m\
-              \027[<35;12;7M\027[<64;3;4M\027[<4;2;3M\
-              \027[M\032\037\035\027[M\096\035\034\027[M\036\034\034\
-              \027[M\035\034\034\027[200~paste!\027[201~x")
+             "\027[1;5A\027[1;2D\027[5;6~\027[<0;10;5M\027[<0;10;5m\027[<35;12;7M\027[<64;3;4M\027[<4;2;3M\027[M\032\037\035\027[M\096\035\034\027[M\036\034\034\027[M\035\034\034\027[200~paste!\027[201~x")
           "\"key up 2 2\"\n\
            \"key left 1 1\"\n\
            \"key page_up 3 3\"\n\
@@ -8325,8 +8324,7 @@ main()
            \"paste [paste!]\"\n\
            \"key char 120 0\"\n\
            \"end\"\n");
-    tc "term delivers SIGWINCH as a resize event"
-      (fun () ->
+    tc "term delivers SIGWINCH as a resize event" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let bin =
           build_term ~manifest:term_os_manifest "term-winch"
@@ -9102,8 +9100,7 @@ let metal_memory_tests =
     (* 2000 × 64 KiB is 128 MiB against the image's 4 MiB heap: only a
        model that gives a dead Bytes back finishes this. *)
     tc "the metal's arena gives a dead Bytes back" (fun () ->
-        boot "metal-arena-reuse" metal_arena_reuse_source
-          "14000\n\"done\"\n");
+        boot "metal-arena-reuse" metal_arena_reuse_source "14000\n\"done\"\n");
     tc "a Map literal's doors answer on the metal" (fun () ->
         boot "metal-map" metal_map_source metal_map_out);
     tc "a typed Map's get answers the payload on the metal" (fun () ->
@@ -10793,8 +10790,10 @@ println("eq: ${g == nothing()}")
 |}
 
 let is_void_gradual_out =
-  "\"g.is(Void): true\"\n\"g.is(Bool): false\"\n\"unit.is(Void): false\"\n\"eq: \
-   true\"\n"
+  "\"g.is(Void): true\"\n\
+   \"g.is(Bool): false\"\n\
+   \"unit.is(Void): false\"\n\
+   \"eq: true\"\n"
 
 let is_ref_metal_source =
   {|
@@ -11021,8 +11020,7 @@ println(Boxy.new(m.get("n")).v)
 println(use_atomic(m.get("ab")))
 |}
 
-let arg_bind_ok_out =
-  "5\n8\n\"ok\"\n\"7:hello\"\n5\n\"hi hello\"\n7\n4\n"
+let arg_bind_ok_out = "5\n8\n\"ok\"\n\"7:hello\"\n5\n\"hi hello\"\n7\n4\n"
 
 let cross_target_arg_bind =
   let interp_run entry =

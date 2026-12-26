@@ -1015,9 +1015,7 @@ case a.recv_from() {
 }
 |}
         in
-        let expected_prefix =
-          "\"timed out waiting to receive on 127.0.0.1:"
-        in
+        let expected_prefix = "\"timed out waiting to receive on 127.0.0.1:" in
         let ok =
           String.length output >= String.length expected_prefix
           && String.sub output 0 (String.length expected_prefix)
@@ -1152,8 +1150,7 @@ case emo.net_resolve("definitely not a host") {
 |}
         in
         Alcotest.(check string)
-          "output"
-          "\"cannot resolve host `definitely not a host`\"\n" output);
+          "output" "\"cannot resolve host `definitely not a host`\"\n" output);
     tc "udp sends resolve the peer by name" (fun () ->
         let output, _events =
           run_det
@@ -1341,8 +1338,7 @@ case emo.net_tls_connect("localhost", listener.port(), 5.0) {
         (match old with
         | Some v -> Unix.putenv "SSL_CERT_FILE" v
         | None -> Unix.unsetenv "SSL_CERT_FILE");
-        Alcotest.(check string)
-          "output" "\"echo: loopback\"\n\"done\"\n" output);
+        Alcotest.(check string) "output" "\"echo: loopback\"\n\"done\"\n" output);
     tc "a TLS listener with a missing certificate answers a precise reason"
       (fun () ->
         let output, _events =
@@ -1399,8 +1395,7 @@ case emo.net_tls_connect_with("localhost", listener.port(), 5.0, "fixtures/tls-c
 }
 |}
         in
-        Alcotest.(check string)
-          "output" "\"own ca: hello\"\n\"done\"\n" output);
+        Alcotest.(check string) "output" "\"own ca: hello\"\n\"done\"\n" output);
     tc "server_name lets an IP connect verify against a DNS name" (fun () ->
         (* The fixture's SAN is DNS:localhost, so connecting to the IP
            verifies only when server_name names the certificate. *)
@@ -1438,8 +1433,7 @@ case emo.net_tls_connect_with("127.0.0.1", listener.port(), 5.0, "fixtures/tls-c
 }
 |}
         in
-        Alcotest.(check string)
-          "output" "\"named: hello\"\n\"done\"\n" output);
+        Alcotest.(check string) "output" "\"named: hello\"\n\"done\"\n" output);
     tc "a server_name the certificate does not name fails verification"
       (fun () ->
         let output, _events =
@@ -1530,8 +1524,7 @@ case emo.net_tls_connect_with("localhost", listener.port(), 5.0, "fixtures/tls-c
 }
 |}
         in
-        Alcotest.(check string)
-          "output" "\"mutual: hello\"\n\"done\"\n" output);
+        Alcotest.(check string) "output" "\"mutual: hello\"\n\"done\"\n" output);
     tc "mutual TLS rejects a client that presents no certificate" (fun () ->
         let output, _events =
           run_det

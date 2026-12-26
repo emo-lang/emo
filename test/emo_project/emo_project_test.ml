@@ -227,8 +227,7 @@ println(shop.order.total(2))|}
                ]
                "shop/checkout.emo")
         in
-        Alcotest.(check string)
-          "output" "\"loading order\"\n1\n2\n" output);
+        Alcotest.(check string) "output" "\"loading order\"\n1\n2\n" output);
     tc "a missing member is an error" (fun () ->
         let output =
           run_entry
@@ -2457,8 +2456,7 @@ case http.get("http://127.0.0.1:" + listener.port().to_string() + "/hello", {}) 
                               d.Emo_support.Diagnostic.message)
                           ds)))
         in
-        Alcotest.(check string)
-          "output" "\"hello from emo\"\n200\n" output);
+        Alcotest.(check string) "output" "\"hello from emo\"\n200\n" output);
     tc "a client chains with_header into its requests" (fun () ->
         use_workspace_registry () |> ignore;
         let entry =
@@ -2712,8 +2710,7 @@ case http.request_with("GET", "https://localhost:" + listener.port().to_string()
                               d.Emo_support.Diagnostic.message)
                           ds)))
         in
-        Alcotest.(check string)
-          "output" "\"hello over https\"\n200\n" output);
+        Alcotest.(check string) "output" "\"hello over https\"\n200\n" output);
     tc "a client from with_proxy sends plain http through the proxy" (fun () ->
         use_workspace_registry () |> ignore;
         let entry =
@@ -2795,7 +2792,8 @@ case client.request("PATCH", plain, [], "patch-body", 5.0) {
         in
         Alcotest.(check string)
           "output"
-          "\"200 proxied GET http://127.0.0.1:1/hello | host=127.0.0.1:1 | body=\"\n\
+          "\"200 proxied GET http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=\"\n\
            \"200 proxied POST http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
            body=hello\"\n\
            \"200 proxied PUT http://127.0.0.1:1/hello | host=127.0.0.1:1 | \

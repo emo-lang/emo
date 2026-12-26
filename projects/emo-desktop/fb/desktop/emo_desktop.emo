@@ -389,10 +389,6 @@ def icon_cell_h() Int64 {
   return 76
 }
 
-def icon_size() Int64 {
-  return 44
-}
-
 def icon_margin() Int64 {
   return 8
 }

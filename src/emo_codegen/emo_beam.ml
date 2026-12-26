@@ -18,7 +18,8 @@ type env = {
   mutable local_map : (string * string) list;
   mutable funcs : (string * int) list;
   mutable fname : string;
-  mutable loops : (string * string list * string option * Emo_ir.stmt option) list;
+  mutable loops :
+    (string * string list * string option * Emo_ir.stmt option) list;
       (* each enclosing loop's (function atom, threaded Emo variable
          names — the header first on a `for` —, the Core variable
          holding its unwind claim list when in scope, its post clause),
@@ -1267,8 +1268,8 @@ let rec expr env (x : Emo_ir.expr) : unit =
          answer rides the (R.ok, …) pair; a negative count is the
          package's own raise, upstream *)
       put env
-        "let <_rand_k> = apply 'emo_rc_new'/0 () in do apply 'emo_bytes_install'/2 \
-         (_rand_k, call 'crypto':'strong_rand_bytes'(";
+        "let <_rand_k> = apply 'emo_rc_new'/0 () in do apply \
+         'emo_bytes_install'/2 (_rand_k, call 'crypto':'strong_rand_bytes'(";
       expr env n;
       put env ")) { {'emo_enum', 'R', 'ok'}, {'emo_bytes', _rand_k} }"
   | Runtime_impl { name = "time_now_ms"; args = [] } ->
@@ -1534,8 +1535,7 @@ and builtin_method_call env self_ name args =
            recv);
       put env
         (Printf.sprintf
-           "  <_> when 'true' ->\n\
-           \    apply 'emo_no_method'/2 (%s, %s)\nend"
+           "  <_> when 'true' ->\n    apply 'emo_no_method'/2 (%s, %s)\nend"
            recv (binary_lit "to_array"))
   | "length", [] ->
       (* Instances answer their own `length` first — the interpreter's
@@ -2028,7 +2028,7 @@ and assign_value_code env (name : string) (value : Emo_ir.expr) : string =
   match value.Emo_ir.desc with
   | Emo_ir.Method
       {
-        self_ = ({ Emo_ir.desc = Emo_ir.Var rn; _ } as self_);
+        self_ = { Emo_ir.desc = Emo_ir.Var rn; _ } as self_;
         name = "append";
         args = [ arg ];
         _;
@@ -2599,8 +2599,7 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
          before the throw. *)
       (match env.unwind with
       | Some u ->
-          put env
-            (Printf.sprintf "do apply 'emo_unwind_release'/1 (%s) " u)
+          put env (Printf.sprintf "do apply 'emo_unwind_release'/1 (%s) " u)
       | None -> ());
       (* the owned list stays: the return path and the fall-through
          path are exclusive at run time, so each binding releases
@@ -2905,11 +2904,7 @@ and loop_jump_args env (var_names : string list) : string list =
     var_names
 
 and loop_unwind_var env lname : string =
-  match
-    List.find_opt
-      (fun (l, _, _, _) -> String.equal l lname)
-      env.loops
-  with
+  match List.find_opt (fun (l, _, _, _) -> String.equal l lname) env.loops with
   | Some (_, _, Some u, _) -> u
   | _ -> failwith "beam: a loop jump with no unwind parameter in scope"
 
@@ -3030,8 +3025,7 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
       let cont_unwind_param = fresh_temp env "unwind" in
       let loop_jump =
         match env.loops with
-        | (lname, var_names, Some u, post) :: _
-          when not (jump_in_gate env) ->
+        | (lname, var_names, Some u, post) :: _ when not (jump_in_gate env) ->
             let jp = fresh_temp env "loopunwind" in
             Some (lname, var_names, u, jp, post)
         | _ -> None
@@ -3126,10 +3120,8 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
               | None -> []
             in
             put env
-              (Printf.sprintf "apply %s/%d (%s)" cname
-                 (List.length cont_params)
-                 (String.concat ", "
-                    (args @ (cont_unwind_arg :: jump_args)))));
+              (Printf.sprintf "apply %s/%d (%s)" cname (List.length cont_params)
+                 (String.concat ", " (args @ (cont_unwind_arg :: jump_args)))));
         env.local_map <- saved
       in
       put env "\t\tcase ";
@@ -3421,8 +3413,7 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
         put env "\nin ";
         (match carried_post_var with
         | Some old ->
-            put env
-              (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " old)
+            put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " old)
         | None -> ());
         List.iter
           (fun w ->
@@ -3650,8 +3641,7 @@ and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
   let before_gate = Buffer.length env.buf in
   let gate_param_args =
     String.concat ""
-      (List.map (fun (_, v) -> ", " ^ v) param_of
-      @ [ ", " ^ gate_unwind_param ])
+      (List.map (fun (_, v) -> ", " ^ v) param_of @ [ ", " ^ gate_unwind_param ])
   in
   put env
     (Printf.sprintf "%s/%d =\n    fun (_dlref%s) ->\n" recv_gate arity
@@ -3797,8 +3787,7 @@ and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
      'ets':'info'('emo_blocked', 'size')}\n\
      \t  <'false'> when 'true' -> ";
   put env
-    (Printf.sprintf "apply %s/%d (_dlref%s)" recv_gate arity
-       gate_param_args);
+    (Printf.sprintf "apply %s/%d (_dlref%s)" recv_gate arity gate_param_args);
   put env "\n\t     end";
   (* the gate's slice joins the loop functions at the top level; the
      statement's own position binds the deadlock ref, tail-calls the
@@ -3816,9 +3805,7 @@ and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
   in
   let gate_unwind_arg =
     unwind_list_code
-      (List.filter
-         (fun v -> not (List.mem v moved_transfer_vars))
-         saved_owned)
+      (List.filter (fun v -> not (List.mem v moved_transfer_vars)) saved_owned)
       saved_unwind
   in
   let args =
