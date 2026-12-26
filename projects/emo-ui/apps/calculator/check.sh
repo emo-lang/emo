@@ -17,7 +17,7 @@
 #
 # The hosted entries must be byte-identical on all five hosted targets,
 # `c` and `ocaml` included — the framebuffer's on four, and on `beam` for
-# the page session, a frame of pixels costing seconds there. The window
+# the page session. The window
 # entries (AppKit, GTK 4) and the page run where they are built for: the
 # macOS window needs a Darwin host and a logged-in session, the GTK
 # window GTK 4 or the `emo-ui-gtk-build` container, and the page
@@ -220,12 +220,11 @@ hosted fb main fb/expected.txt "framebuffer calculator" \
 
 # --- the framebuffer's beam leg: the page session ------------------------
 #
-# On `beam` a pixel store copies the canvas's whole `Bytes` — measured
-# 2026-11-24: the same 46,080 stores take 2.0 s into a 368 KB canvas and
-# 18.7 s into one ten times its size — so a frame of the calculator costs
-# seconds there (8.2 s on a 384x240 canvas, against 0.03 s for its
-# layout), and the window session's fifty-five frames would outlast any
-# alarm. `page.emo` is the page session on the same canvas: seven frames,
+# A pixel store on `beam` writes one 256-byte chunk of the canvas's
+# `Bytes` instead of copying the whole buffer — measured 2026-12-25: the
+# same 46,080 stores take 0.21 s into a 368 KB canvas and 0.62 s into one
+# ten times its size (both including VM startup), against 2.0 s and 18.7 s
+# before. `page.emo` is the page session on the same canvas: seven frames,
 # whose bytes are the first of `expected.txt`'s, the interpreter's and the
 # target's alike.
 

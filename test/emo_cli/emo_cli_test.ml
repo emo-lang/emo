@@ -2144,6 +2144,346 @@ main()
                 "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
                 (Filename.quote dir)))
           "3\n3\n12\n");
+    (* A self-assignment append over an unshared array reuses its rows;
+       an alias (rc > 1), a claim-less case-pattern borrow or a plain
+       `xs.append` keeps the copy, so the receiver stays untouched. *)
+    tc "a self-append loop reuses an unshared array and an alias copies"
+      (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def build(n Int64) Array[Int64] {
+  var acc = []
+  var i = 0
+  while i < n {
+    acc = acc.append(i)
+    i = i + 1
+  }
+  return acc
+}
+
+def alias() Int64 {
+  var a = [1, 2]
+  var b = a
+  b = b.append(3)
+  return a.length() * 10 + b.length()
+}
+
+def borrowed() Int64 {
+  var x = [1, 2]
+  var out = 0
+  case x {
+    y then {
+      x = x.append(3)
+      out = x.length() * 10 + y.length()
+    }
+  }
+  return out
+}
+
+def main() {
+  const xs = build(20000)
+  println(xs.length())
+  println(xs[0])
+  println(xs[19999])
+  println(alias())
+  println(borrowed())
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-append-reuse" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        let started = Unix.gettimeofday () in
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+          "20000\n0\n19999\n23\n32\n";
+        let elapsed = Unix.gettimeofday () -. started in
+        if elapsed > 10.0 then
+          Alcotest.failf
+            "a 20,000-append self-assignment loop took %.1fs — it copied every \
+             step"
+            elapsed);
+    (* A Bytes store on beam writes one 256-byte chunk, never the whole
+       canvas; a 3.6 MB fill is linear in its area, and a word written
+       across a chunk edge reads back exact. *)
+    tc "a canvas fill writes chunks instead of the whole buffer" (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def fill(n Int64) Int64 {
+  const buf = Bytes.new(n)
+  var i = 0
+  while i < n {
+    buf.set_u32_le(i, i & 0xFFFFFFFF)
+    i = i + 8
+  }
+  var sum = 0
+  i = 0
+  while i < n {
+    sum = sum + buf.get_u16_le(i)
+    i = i + 8
+  }
+  return sum
+}
+
+def edges() {
+  const b = Bytes.new(300)
+  println(b.set_u32_le(255, 0x11223344))
+  println(b.get_u32_le(255))
+  println(b.set_u64_le(253, 0x0102030405060708))
+  println(b.get_u64_le(253))
+  println(b.set_u16_le(255, 0xBEEF))
+  println(b.get_u16_le(255))
+}
+
+def main() {
+  println(fill(3686400))
+  edges()
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-bytes-chunks" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        let started = Unix.gettimeofday () in
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+          "15047319552\n\
+           287454020\n\
+           287454020\n\
+           72623859790382856\n\
+           72623859790382856\n\
+           48879\n\
+           48879\n";
+        let elapsed = Unix.gettimeofday () -. started in
+        if elapsed > 10.0 then
+          Alcotest.failf
+            "a 3.6 MB canvas fill took %.1fs — the store copied the whole \
+             buffer"
+            elapsed);
+    (* T-37: a loop's threaded values all carry a claim into and out of
+       the loop — the site takes every exit-tuple claim back — so a counted
+       `for` header and a binding rebound inside the loop release at the
+       frame's end. *)
+    tc "a loop's threaded claims all leave with its exit tuple" (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def counted_header() Int64 {
+  var n = 0
+  for var xs = [1]; n < 1; xs = [xs.length(), 2] {
+    n = n + xs.length()
+  }
+  return n
+}
+
+def zero_header() Int64 {
+  var n = 0
+  for var xs = [1, 2]; n > 1; xs = [xs.length()] {
+    n = n + xs.length()
+  }
+  return n
+}
+
+def rebound() Int64 {
+  var data = [1, 2, 3]
+  var i = 0
+  while i < 3 {
+    i = i + 1
+    data = [data.length(), i]
+  }
+  return data.length()
+}
+
+def main() {
+  println(counted_header())
+  println(zero_header())
+  println(rebound())
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-loop-claims" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), \
+                 io:format(\"rows=~p~n\", [ets:info(emo_cells, size)]), \
+                 erlang:halt(0).'"
+                (Filename.quote dir)))
+          "1\n0\n2\nrows=0\n");
+    (* T-37: a `return` inside a loop, a continuation, a nested loop or a
+       receive gate (plain, moved, nested, or around a loop) releases every
+       claim the enclosing frames held, including shadowed ones — the
+       table is empty after main returns. *)
+    tc "a return through a helper releases every enclosing claim" (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def loop_shadow() Int64 {
+  var data = [1, 2, 3]
+  data = [4, 5]
+  var i = 0
+  while i < 3 {
+    i = i + 1
+    if i == 2 {
+      return 7
+    }
+  }
+  return data.length()
+}
+
+def cont_return() Int64 {
+  var data = [1, 2, 3]
+  data = [4, 5]
+  var i = 0
+  while i < 3 {
+    i = i + 1
+    if i > 0 {
+      var q = i
+    }
+    var z = i
+    if i == 2 {
+      return 8
+    }
+  }
+  return data.length()
+}
+
+def nested_loop() Int64 {
+  var data = [1, 2, 3]
+  data = [4, 5]
+  var i = 0
+  while i < 3 {
+    i = i + 1
+    var j = 0
+    while j < 3 {
+      j = j + 1
+      if j == 2 {
+        return 9
+      }
+    }
+  }
+  return data.length()
+}
+
+def recv_plain() Int64 {
+  const data = [1, 2, 3, 4]
+  self_pid() <- "go"
+  receive {
+    "go" then {
+      return 10
+    }
+  }
+  return data.length()
+}
+
+def recv_move() Int64 {
+  const other = [1, 2, 3, 4, 5]
+  var data = [6, 7, 8]
+  self_pid() <- "go"
+  receive {
+    "go" then {
+      data = [9, 10]
+      return 11
+    }
+  }
+  return data.length() + other.length()
+}
+
+def recv_nested() Int64 {
+  const other = [1, 2, 3, 4, 5, 6]
+  self_pid() <- "go"
+  receive {
+    "go" then {
+      self_pid() <- "go2"
+      receive {
+        "go2" then {
+          return 12
+        }
+      }
+      println("no")
+    }
+  }
+  return other.length()
+}
+
+def recv_loop() Int64 {
+  const data = [1, 2, 3, 4, 5, 6, 7]
+  self_pid() <- "go"
+  receive {
+    "go" then {
+      var i = 0
+      while i < 3 {
+        i = i + 1
+        return 13
+      }
+      return 0
+    }
+  }
+  return data.length()
+}
+
+def loop_recv() Int64 {
+  var data = [1, 2, 3]
+  data = [4, 5]
+  const other = [6, 7, 8, 9]
+  var i = 0
+  while i < 3 {
+    i = i + 1
+    self_pid() <- "go"
+    receive {
+      "go" then {
+        return 14
+      }
+    }
+  }
+  return data.length() + other.length()
+}
+
+def main() {
+  println(loop_shadow())
+  println(cont_return())
+  println(nested_loop())
+  println(recv_plain())
+  println(recv_move())
+  println(recv_nested())
+  println(recv_loop())
+  println(loop_recv())
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-return-unwind" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), \
+                 io:format(\"rows=~p~n\", [ets:info(emo_cells, size)]), \
+                 erlang:halt(0).'"
+                (Filename.quote dir)))
+          "7\n8\n9\n10\n11\n12\n13\n14\nrows=0\n");
   ]
 
 let root_end_tests =
@@ -8550,6 +8890,148 @@ println(w.length())
 
 let metal_typed_map_out = "100\n107\ntrue\n1\n2.5\nhi\n50\n1\n"
 
+(* A typed Map's numeric read in a native frame: the runtime answers a
+   counted box, the site pools that claim and unboxes the payload to the
+   raw Int64 the native convention expects. *)
+let metal_typed_map_native_source =
+  {|def worker(boss Pid) Void {
+  const m Map[Int64, Int64] = Map.new()
+  m.set(3, 7)
+  var sum = 0
+  for var i = 0; i < 4000; i = i + 1 {
+    sum = sum + m.get(3)
+  }
+  boss <- sum
+}
+
+const kid = do worker(self_pid())
+receive {
+  total then {
+    println("map ${total}")
+  }
+}
+|}
+
+let metal_typed_map_native_out = "map 28000\n"
+
+(* An ArrayBuilder copied across a spawn keeps its own claim, its mark
+   word and independent contents: the sender's later push stays behind,
+   and a raw-numbers builder comes back typed as it went. *)
+let metal_builder_copy_source =
+  {|def echo(boss Pid) Void {
+  receive {
+    (tag, b) then {
+      boss <- (tag, b)
+      echo(boss)
+    }
+  }
+}
+
+const kid = do echo(self_pid())
+
+const ss = ArrayBuilder.new()
+ss.push("a")
+ss.push("b")
+kid <- ("ss", ss)
+ss.push("c")
+receive {
+  (tag, b) then {
+    println(tag)
+    println(b)
+  }
+}
+println(ss)
+
+const nums ArrayBuilder[Int64] = ArrayBuilder.new()
+nums.push(7)
+nums.push(8)
+nums.push(9)
+kid <- ("nums", nums)
+nums.push(10)
+receive {
+  (tag, b) then {
+    println(tag)
+    println(b)
+  }
+}
+println(nums)
+|}
+
+let metal_builder_copy_out =
+  "ss\n\
+   ArrayBuilder[a, b]\n\
+   ArrayBuilder[a, b, c]\n\
+   nums\n\
+   ArrayBuilder[7, 8, 9]\n\
+   ArrayBuilder[7, 8, 9, 10]\n"
+
+(* Pid cells crossing the mailbox: the sender's self_pid() snapshot and
+   the receiver's copy-out clone both come home; the child's 64 KiB
+   arena holds four thousand replies. *)
+let metal_pid_send_source =
+  {|def child(boss Pid, n Int64) Void {
+  for var i = 0; i < n; i = i + 1 {
+    boss <- self_pid()
+  }
+  boss <- 0
+}
+
+const kid = do child(self_pid(), 4000)
+var i = 0
+while i < 4000 {
+  receive {
+    received then {
+      if received == received {
+        i = i + 1
+      }
+    }
+  }
+}
+receive {
+  done then {
+    println("pid send done ${done}")
+  }
+}
+|}
+
+let metal_pid_send_out = "pid send done 0\n"
+
+(* A shared Atomic across two processes: a payload one process stores in
+   its own arena is a foreign block to the other, so the replacement
+   claim stays put instead of writing a freelist the other cannot own. *)
+let metal_atomic_cross_source =
+  {|def worker(boss Pid, a Atomic[Int64], n Int64) Void {
+  a.store(n)
+  const x = a.exchange(n + 1)
+  boss <- x
+  receive {
+    go then {
+      const y = a.fetch_add(n)
+      boss <- y
+    }
+  }
+}
+
+const a Atomic[Int64] = Atomic.new(0)
+const kid = do worker(self_pid(), a, 10)
+receive {
+  x then {
+    println("x ${x}")
+    println("root read ${a.load()}")
+  }
+}
+a.store(30)
+kid <- 1
+receive {
+  y then {
+    println("y ${y}")
+    println("final ${a.load()}")
+  }
+}
+|}
+
+let metal_atomic_cross_out = "x 10\nroot read 11\ny 30\nfinal 40\n"
+
 let metal_memory_tests =
   let boot name source expected =
     if not (Lazy.force riscv64_available) then Alcotest.skip ();
@@ -8584,6 +9066,21 @@ let metal_memory_tests =
         boot "metal-map" metal_map_source metal_map_out);
     tc "a typed Map's get answers the payload on the metal" (fun () ->
         boot "metal-typed-map" metal_typed_map_source metal_typed_map_out);
+    tc "a typed Map's numeric read stays raw and unboxed on the metal"
+      (fun () ->
+        boot "metal-typed-map-native" metal_typed_map_native_source
+          metal_typed_map_native_out);
+    tc
+      "a received ArrayBuilder copy keeps its mark and snapshot independence \
+       on the metal" (fun () ->
+        boot "metal-builder-copy" metal_builder_copy_source
+          metal_builder_copy_out);
+    tc "a Pid message loop recycles on the metal" (fun () ->
+        boot "metal-pid-send" metal_pid_send_source metal_pid_send_out);
+    tc "a shared Atomic across processes keeps a foreign payload claim"
+      (fun () ->
+        boot "metal-atomic-cross" metal_atomic_cross_source
+          metal_atomic_cross_out);
   ]
 
 let hosted_bindings_tests =
@@ -9831,6 +10328,94 @@ receive {
 }
 |}
 
+let builder_churn_source =
+  {|
+def churn(boss Pid, n Int64) Void {
+  var acc = 0
+  for var i = 0; i < n; i = i + 1 {
+    const ss = ArrayBuilder.new()
+    ss.push("s ${i & 3}")
+    const sa = ss.to_array()
+    acc = acc + sa.length()
+    const bb = ArrayBuilder.new()
+    bb.push(Box.new(i))
+    const ba = bb.to_array()
+    acc = acc + ba.length()
+    const nums ArrayBuilder[Int64] = ArrayBuilder.new()
+    nums.push(i)
+    nums.push(i + 1)
+    const na = nums.to_array()
+    acc = acc + na.length()
+  }
+  boss <- acc
+}
+
+const kid = do churn(self_pid(), 4000)
+receive {
+  total then {
+    println("builder churn ${total}")
+  }
+}
+|}
+
+let pid_churn_source =
+  {|
+def churn(boss Pid, n Int64) Void {
+  var acc = 0
+  for var i = 0; i < n; i = i + 1 {
+    const p = self_pid()
+    const q = pid_at(pid_num(p))
+    const same = q == p
+    const text = p.to_string()
+    if same && text.length() > 0 {
+      acc = acc + 1
+    }
+  }
+  boss <- acc
+}
+
+const kid = do churn(self_pid(), 4000)
+receive {
+  total then {
+    println("pid churn ${total}")
+  }
+}
+|}
+
+let atomic_churn_source =
+  {|
+def churn(boss Pid, n Int64) Void {
+  const a Atomic[Int64] = Atomic.new(0)
+  var acc = 0
+  for var i = 0; i < n; i = i + 1 {
+    a.store(i)
+    const old = a.exchange(i + 1)
+    const got = a.fetch_add(1)
+    const outcome = a.compare_exchange(got + 1, i)
+    const down = a.fetch_sub(1)
+    if outcome[0] && old == old && down == down {
+      acc = acc + 1
+    }
+  }
+  const b Atomic[Bytes] = Atomic.new(Bytes.new(4))
+  for var i = 0; i < n; i = i + 1 {
+    b.store(Bytes.new(4))
+    const prev = b.exchange(Bytes.new(4))
+    if prev.length() == 4 && b.load().length() == 4 {
+      acc = acc + 1
+    }
+  }
+  boss <- acc
+}
+
+const kid = do churn(self_pid(), 4000)
+receive {
+  total then {
+    println("atomic churn ${total}")
+  }
+}
+|}
+
 let value_churn_tests =
   [
     tc "riscv64: a child's arena holds four thousand turns of value-kind churn"
@@ -9847,6 +10432,56 @@ let value_churn_tests =
                (Filename.quote elf))
         in
         check_run "riscv64" (riscv64_payload serial, err, status) "churn 4000\n");
+    tc "riscv64: a child's arena holds four thousand turns of builder churn"
+      (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "riscv64-builder-churn" builder_churn_source
+        in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "builder churn 16000\n");
+    tc "riscv64: a child's arena holds four thousand turns of Pid churn"
+      (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry = scratch_entry "riscv64-pid-churn" pid_churn_source in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "pid churn 4000\n");
+    tc "riscv64: a child's arena holds four thousand turns of Atomic churn"
+      (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry = scratch_entry "riscv64-atomic-churn" atomic_churn_source in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "atomic churn 8000\n");
   ]
 
 (* The freelist walk's cap (TOFIX T-14): the Strings and the raw

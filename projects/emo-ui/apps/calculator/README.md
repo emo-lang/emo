@@ -200,8 +200,8 @@ others replay its first keys:
 | the page session | the first 6 | the framebuffer on `beam` |
 
 The window session is as long as a native shim takes — at most sixty-four
-tags, a click apart — and the page session is as long as `beam`'s pixel
-store is worth copying. Every entry prints the display once a frame, as
+tags, a click apart — and the page session is the framebuffer entry's
+`beam` leg. Every entry prints the display once a frame, as
 `display <what it shows>`, so the shorter sessions' bytes are the hosted
 session's first lines and `expected.txt` — the headless entry's output on
 the interpreter — is the one file every entry is pinned to.
@@ -215,8 +215,7 @@ The gate stages its own registry, then:
 - the application type-checks, its eighty-six assertions pass, and it lowers
   for `riscv64`, the metal's target;
 - the headless entry is byte-identical on all five hosted targets and the
-  framebuffer entry on four — on `beam` for the page session, because a
-  frame of pixels costs seconds there ([below](#on-the-targets));
+  framebuffer entry on four — on `beam` for the page session;
 - the framebuffer golden carries the trace beside its own frames, and
   what it carries of it is the head of `expected.txt`;
 - the page is clicked through the hosted session by the browser backend's
@@ -281,10 +280,10 @@ them with the probes.
 - `riscv64` does not lower `String.chars()`, so an entry is walked by
   byte; `test.emo` keeps to the same set so the whole package lowers for
   the metal.
-- On `beam` a pixel store copies the canvas's whole `Bytes`: the same
-  46,080 stores take 2.0 s into a 368 KB canvas and 18.7 s into one ten
-  times its size. A frame of the calculator cost 8.2 s on a 384x240
-  canvas there, against 0.03 s for its layout, so the framebuffer entry
+- On `beam` a pixel store writes one 256-byte chunk of the canvas's
+  `Bytes`, not the whole buffer: the same 46,080 stores take 0.21 s into
+  a 368 KB canvas and 0.62 s into one ten times its size (both including
+  VM startup), against 2.0 s and 18.7 s before. The framebuffer entry
   paints one of 256x208 — the size the calculator measures to — and its
   `beam` leg is the page session's seven frames.
 

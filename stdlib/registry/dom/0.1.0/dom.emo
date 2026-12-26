@@ -783,7 +783,8 @@ def parse_relaxed(text String) (R, Document) {
 
 def parse_as(text String, relaxed Bool) (R, Document) {
   const data = text.to_bytes()
-  case parse_nodes(data, 0, 0, 0, "", -1, [], [], relaxed) {
+  const open Map[String, Int64] = Map.new()
+  case parse_nodes(data, 0, 0, 0, "", -1, [], open, relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
       wire_roots(r[0], 0)
@@ -964,10 +965,10 @@ def scan_plain(data Bytes, i Int64) Int64 {
 // Parses the nodes between position `i` and either the input's end or
 // the close tag of `stop_tag` ("" at the top level). `opener` is the
 // byte position of the open tag whose children these are, for error
-// messages. `open` is the stack of element names this run sits
-// inside, innermost last — `stop_tag` is its last entry. Answers
-// `(nodes, next position, next id)`.
-def parse_nodes(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+// messages. `open` counts the element names this run sits inside —
+// the ones an ancestor pushed and have not popped yet; `stop_tag` is
+// the innermost one. Answers `(nodes, next position, next id)`.
+def parse_nodes(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Map[String, Int64], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   if depth > 512 {
     return (R.error, err_at(i, "nesting deeper than 512"))
   }
@@ -1042,7 +1043,7 @@ def question_at(data Bytes, i Int64) Bool {
 // without consuming — the ancestor frames re-dispatch and close one
 // level each; a close tag naming nothing open (or a void element,
 // or an empty one) is dropped and the run continues.
-def parse_close(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+def parse_close(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Map[String, Int64], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   case scan_close_tag(data, i, relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
@@ -1055,7 +1056,7 @@ def parse_close(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, op
         if name == stop_tag {
           return (R.ok, (acc, after, idc))
         }
-        if open_has(open, name, 0) {
+        if open.has(name) {
           return (R.ok, (acc, i, idc))
         }
         return parse_nodes(data, after, depth, idc, stop_tag, opener, acc, open, relaxed)
@@ -1119,7 +1120,7 @@ def scan_gt_end(data Bytes, i Int64) Int64 {
   return scan_gt_end(data, i + 1)
 }
 
-def parse_comment(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+def parse_comment(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Map[String, Int64], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   case scan_comment(data, i, relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
@@ -1148,7 +1149,7 @@ def scan_comment_end(data Bytes, i Int64, start Int64, relaxed Bool) (R, (String
   return scan_comment_end(data, i + 1, start, relaxed)
 }
 
-def parse_bang(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+def parse_bang(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Map[String, Int64], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   if doctype_at(data, i) {
     return parse_doctype(data, i, depth, idc, stop_tag, opener, acc, open, relaxed)
   }
@@ -1161,7 +1162,7 @@ def parse_bang(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, ope
 // A bogus comment: `<?...>` or an unsupported `<!...>` — the raw
 // bytes from `from` up to the next `>` (or the input's end),
 // verbatim, as a comment node. The browser's shape.
-def parse_bogus_comment(data Bytes, i Int64, from Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+def parse_bogus_comment(data Bytes, i Int64, from Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Map[String, Int64], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   const gt = scan_gt_end(data, from)
   var text_end = gt
   if data.get(gt - 1) == 62 {
@@ -1188,7 +1189,7 @@ def doctype_at(data Bytes, i Int64) Bool {
   return true
 }
 
-def parse_doctype(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+def parse_doctype(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Map[String, Int64], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   case scan_doctype(data, i + 9, i, relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
@@ -1216,7 +1217,7 @@ def scan_doctype(data Bytes, i Int64, start Int64, relaxed Bool) (R, (String, In
 
 // An element: 0 or 1 nodes — a tag truncated at the input's end is
 // dropped, answering none.
-def parse_element_root(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+def parse_element_root(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Map[String, Int64], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   case parse_element(data, i, depth, idc, open, relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
@@ -1228,7 +1229,7 @@ def parse_element_root(data Bytes, i Int64, depth Int64, idc Int64, stop_tag Str
   }
 }
 
-def parse_text_root(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+def parse_text_root(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Map[String, Int64], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   case read_text(data, i, "", relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
@@ -1240,7 +1241,7 @@ def parse_text_root(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String
 
 // A `<` that starts no markup is literal text here — this node
 // carries it plus the plain text that follows, to the next markup.
-def parse_stray_lt(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+def parse_stray_lt(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String, opener Int64, acc Array[Node], open Map[String, Int64], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   case read_text(data, i + 1, "<", relaxed) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
@@ -1253,7 +1254,7 @@ def parse_stray_lt(data Bytes, i Int64, depth Int64, idc Int64, stop_tag String,
 // One element: 0 or 1 nodes — a tag truncated at the input's end is
 // dropped, answering none. Relaxed, `<x/>` on a non-void element is
 // an empty element instead of an error.
-def parse_element(data Bytes, i Int64, depth Int64, idc Int64, open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+def parse_element(data Bytes, i Int64, depth Int64, idc Int64, open Map[String, Int64], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
   case scan_tag_name(data, i + 1, "") {
     (R.error, why) then { return (R.error, why) }
     (R.ok, r)      then {
@@ -1288,43 +1289,43 @@ def parse_element(data Bytes, i Int64, depth Int64, idc Int64, open Array[String
 
 // A normal element: the children run until the element's own close
 // tag; the element takes its id before the children's. The children
-// sit one level deeper, so `name` joins the open stack for their run.
-def element_with_children(data Bytes, i Int64, opener Int64, depth Int64, idc Int64, name String, attrs Array[(String, String)], open Array[String], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
-  case parse_nodes(data, i, depth + 1, idc + 1, name, opener, [], open_pushed(open, name), relaxed) {
-    (R.error, why) then { return (R.error, why) }
+// sit one level deeper, so `name` joins the open stack for their run
+// and leaves it when they end — the shared map's counts let sibling
+// runs never see each other's pushes without copying the stack.
+def element_with_children(data Bytes, i Int64, opener Int64, depth Int64, idc Int64, name String, attrs Array[(String, String)], open Map[String, Int64], relaxed Bool) (R, (Array[Node], Int64, Int64)) {
+  open_push(open, name)
+  case parse_nodes(data, i, depth + 1, idc + 1, name, opener, [], open, relaxed) {
+    (R.error, why) then {
+      open_pop(open, name)
+      return (R.error, why)
+    }
     (R.ok, kids)   then {
+      open_pop(open, name)
       const node = Element.new(nid: idc, tag: name, attrs: attrs, children: kids[0], parent_e: [])
       return (R.ok, ([node], kids[1], kids[2]))
     }
   }
 }
 
-// The open stack one level deeper: the parent's entries in order with
-// `name` on top. The copy goes through the amortized builder — a
-// per-element append loop onto a growing Array is quadratic on the
-// value-semantics backends (every append copies the whole array, so a
-// 512-level parse rebuilt the stack cubically), and this runs once per
-// nesting level.
-def open_pushed(open Array[String], name String) Array[String] {
-  var b = ArrayBuilder.new()
-  var i = 0
-  while i < open.length() {
-    b.push(open[i])
-    i = i + 1
+// The open stack is the map of element names this run sits inside and
+// how many nested runs carry each: one increment when a level opens and
+// one decrement when its children end, so the stack costs O(1) per
+// level and no copy is made at all.
+def open_push(open Map[String, Int64], name String) {
+  if open.has(name) {
+    open.set(name, open.get(name) + 1)
+  } else {
+    open.set(name, 1)
   }
-  b.push(name)
-  return b.to_array()
 }
 
-// Whether an ancestor (or this run's own element) is named `name`.
-def open_has(open Array[String], name String, i Int64) Bool {
-  if i >= open.length() {
-    return false
+def open_pop(open Map[String, Int64], name String) {
+  const n = open.get(name)
+  if n <= 1 {
+    open.remove(name)
+  } else {
+    open.set(name, n - 1)
   }
-  if open[i] == name {
-    return true
-  }
-  return open_has(open, name, i + 1)
 }
 
 // The tag name from position `i`, folded to lowercase as it scans.

@@ -22,29 +22,33 @@ def mask32(x Int64) Int64 {
 // ---- little-endian words ----
 
 def le_load(data Bytes, at Int64, width Int64) Int64 {
-  return le_load_loop(data, at, width, 0, 0)
-}
-
-def le_load_loop(data Bytes, at Int64, width Int64, i Int64, acc Int64) Int64 {
-  if i == width {
-    return acc
+  if width == 8 {
+    return data.get_u64_le(at)
   }
-  const b = data.get(at + i)
-  const shifted = b << (8 * i)
-  return le_load_loop(data, at, width, i + 1, acc | shifted)
+  if width == 4 {
+    return data.get_u32_le(at)
+  }
+  if width == 2 {
+    return data.get_u16_le(at)
+  }
+  return data.get(at)
 }
 
 def le_store(data Bytes, at Int64, width Int64, bits Int64) Int64 {
-  return le_store_loop(data, at, width, bits, 0)
-}
-
-def le_store_loop(data Bytes, at Int64, width Int64, bits Int64, i Int64) Int64 {
-  if i == width {
+  if width == 8 {
+    data.set_u64_le(at, bits)
     return 0
   }
-  const byte = (bits >> (8 * i)) & 255
-  data.set(at + i, byte)
-  return le_store_loop(data, at, width, bits, i + 1)
+  if width == 4 {
+    data.set_u32_le(at, bits)
+    return 0
+  }
+  if width == 2 {
+    data.set_u16_le(at, bits)
+    return 0
+  }
+  data.set(at, bits & 255)
+  return 0
 }
 
 // Sign- or zero-extend a `width`-byte word to 64 bits.

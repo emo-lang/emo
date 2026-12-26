@@ -51,7 +51,10 @@ instance to an import name; `call(inst, export, args)` invokes an
 export and returns its values or the first trap; `get_global` reads a
 global export. Traps are values — a trap never raises. Funcrefs pack
 their owning instance and function index, so a table shared by import
-carries a call back to its defining instance.
+carries a call back to its defining instance. A module's code is
+decoded once when it loads into one flat instruction stream (operands
+and structural targets resolved), so the walker never rescans bytes or
+builds a reader per step.
 
 ## The grants
 

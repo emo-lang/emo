@@ -151,6 +151,10 @@ println(xs[0])
 9
 ```
 
+## Cost
+
+`append` and `sort` copy the array's slots into a new array on every target: a loop that grows an array with `acc = acc.append(v)` copies `1 + 2 + … + n` slots over `n` turns — quadratic, and by far the most expensive on the `beam` target, where every slot copy is an ETS lookup and insert over the array's rows. The `beam` target reuses an array's rows in place for the self-assignment shape `x = x.append(v)` when the array is unshared (its reference count reads 1, so no alias or claim-less `case` pattern borrow can observe the old value); any alias brings the copy back. Build a growing array in a loop or pass it down a recursion through `ArrayBuilder` instead: its `push` is amortized constant time and its `to_array` copies once.
+
 ## Reclamation
 
 The slots behind an array are reclaimed when nothing reaches the array. An array replaced inside a `Box`, a value overwritten by `a[i] = v`, or an array that no binding holds any more — its rows go back the moment the last claim drops, so an accumulate-and-drop loop runs in constant memory. A `Map`, a `List`, an `ArrayBuilder`, and `Bytes` behave the same way: the container's storage lives while some value names it.
