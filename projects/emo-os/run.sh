@@ -1636,18 +1636,14 @@ def with_sprite(x, y, base):
     return tuple((sr * a + base[i] * (255 - a) + 127) // 255 for i in range(3))
 
 rects = []
-freed = []
 for name in ('A', 'B', 'C'):
     if e[name + 'X'] and int(e[name + 'X']) != 0:
         # a live window's rect (the digest its fold) casts the shadow
         # the walk paints; a closed window's freed rect (the digest
-        # empty) owns its interior and its pad as the restoration's own
-        # honesty — the wallpaper whole, no shadow — and the walk skips
-        # the rectangle both ways
+        # empty) is the wallpaper again and casts none — the model walks
+        # every pixel, no skip (T-50)
         if e['W' + name]:
             rects.append((int(e[name + 'X']), int(e[name + 'Y'])))
-        else:
-            freed.append((int(e[name + 'X']), int(e[name + 'Y'])))
 
 # The toplevels' corners and shadow (T9.2): a pixel a window covers
 # whole is the window's own (the folds' business); a pixel the shadow
@@ -1731,19 +1727,6 @@ for y in range(1080):
         # the hosted desktop golden pins the cells, the metal's press
         # the switch; the model's third skip.
         if PY0 - 3 <= y < PY0 + 14 + 3 and PX0 - 3 <= x < PX1 + 3:
-            continue
-        # The freed rects' skip (emo-desktop M38): the windows the beat
-        # closed — the interior and its pad the wallpaper's own, the
-        # restoration's honesty the walk's fourth skip
-        gone = False
-        for fx0, fy0 in freed:
-            # the margin twice the shadow's soft reach — the restoration's
-            # own tail runs past the pad to the damage's boundary row, the
-            # model cannot express it, the walk leaves the band whole
-            if fx0 - 2 * SOFT <= x < fx0 + W + 2 * SOFT and fy0 - 2 * SOFT <= y < fy0 + H + 2 * SOFT:
-                gone = True
-                break
-        if gone:
             continue
         got = (row[x * 3], row[x * 3 + 1], row[x * 3 + 2])
         want = window_want(x, y)
@@ -2835,6 +2818,11 @@ PYLOCK
   await_count 'desktop terminal exit 0' $((te0 + 1))
   abs 274 21239
   sleep 1
+  # The closed window's restoration (T-50): the freed rect the
+  # wallpaper's formula whole, walked with no skip — the sink's
+  # seat, the damage's pad and the interior all the desktop's ground.
+  hmp 'screendump .termout.ppm'
+  apps_is .termout.ppm 0 0 '' 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal out' 'doc:boot.txt,doc:hello.txt' 0 ''
   # The REPL beats: the dock's gap focuses the panel, the serial's
   # bytes the shell's line — the commands the file work needs, the
   # launcher's own refusals among them. The `exec` command's success

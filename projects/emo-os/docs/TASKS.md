@@ -1832,6 +1832,14 @@ binding copy (the spawn as the boot pass's own fork).
     the hosted desktop golden's five-tile dock and eleventh frame
     landed beside it. The ledger pairs stand (`frames 3316 2827`
     default, `frames 3487 3192` dash).
+  - **The closed window's restoration (2026-12-26, the TOFIX T-50
+    round):** the close's own composition (`b4d4974a`, op 24) leaves
+    the closed rect and its pad exactly the wallpaper formula — the
+    desktop wallpaper covers the mode, `comp_clear` is skipped and the
+    blit is a word copy — so `run.sh`'s `apps_is` drops its freed-rect
+    skip (closed windows cast no shadow and are checked against the
+    wallpaper like the rest) and the terminal section restores the
+    immediate post-close full-mode walk (`.termout.ppm`).
   - **The kernel heap's lever (2026-12-08):** the two embedded images
     spent the third resident's margin — the editor's image run
     refusing at `take_run 129 no: 339 118`, the pool's base this

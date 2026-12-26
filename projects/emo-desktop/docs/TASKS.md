@@ -3140,14 +3140,15 @@ P3.1–P3.6
 the done-when is theirs: drag, resize, snap, minimize and restore all
 pass; a stack opens; the meters live; goldens.
 
-The phase rides three standing debts CHECK.md names: the runtime's
-leak classes (the resize runs are the root wall's new consumers, the
-compositor's reserved 48-block seat theirs too), the close's
-one-shade restoration band at the damage boundary (the snap's and the
-restore's own path — the next session's first candidate), and the
-kernel heap's 437 reserved blocks — T19.1's headroom "the desktop's
-next surfaces are the consumers of", the resize runs their first
-takers. Out of the phase: the launch bounce's motions (P5's).
+The phase rides two standing debts CHECK.md names: the runtime's leak
+classes (the resize runs are the root wall's new consumers, the
+compositor's reserved 48-block seat theirs too), and the kernel
+heap's 437 reserved blocks — T19.1's headroom "the desktop's next
+surfaces are the consumers of", the resize runs their first takers.
+Out of the phase: the launch bounce's motions (P5's). The close's
+restoration band (T-50) is settled: the close's own composition lays
+the wallpaper whole and `run.sh`'s immediate post-close walk pins it
+with no skip.
 
 - [x] **A39.1** — `win_resize` and the resize event. The verb (the
   next number, 70) takes a toplevel's new run: the compositor walks
