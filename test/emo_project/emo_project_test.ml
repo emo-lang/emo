@@ -968,6 +968,68 @@ emo_start:
   return peek64(addr)
 }
 |};
+  (* A package that ships a macro: the macro table's cross-package
+     visibility rule (T-53) needs a declared deps entry, and a transitive
+     package's macro stays out of reach. *)
+  let macro_dir =
+    Filename.concat dir
+      (Filename.concat "acme" (Filename.concat "macro_tools" "1.0.0"))
+  in
+  write_file
+    (Filename.concat macro_dir "package.emo")
+    {|package {
+  name = "acme/macro_tools"
+  version = "1.0.0"
+  targets = ["ocaml", "c"]
+  deps {}
+}
+|};
+  write_file
+    (Filename.concat macro_dir "macro_tools.emo")
+    {|// #macro
+def derive_eq(f Syntax) Syntax {
+  const name = Syntax.name(f)
+  const fields = Syntax.fields(f)
+  const po = Syntax.new_param("other", Syntax.named_type(name))
+  var acc = Syntax.lit_bool(true)
+  var have = false
+  var i = 0
+  while i < fields.length() {
+    const fname = Syntax.field_name(fields[i])
+    const cmp = Syntax.bin_eq(
+        Syntax.member(Syntax.self_expr(), fname),
+        Syntax.member(Syntax.ident("other"), fname))
+    acc = if have { Syntax.bin_and(acc, cmp) } else { cmp }
+    have = true
+    i = i + 1
+  }
+  const eq = Syntax.new_def("eq?", [po], Syntax.named_type("Bool"), [
+      Syntax.return_stmt(acc)
+    ])
+  return Syntax.with_methods(f, [eq])
+}
+|};
+  let macro_host_dir =
+    Filename.concat dir
+      (Filename.concat "acme" (Filename.concat "macro_host" "1.0.0"))
+  in
+  write_file
+    (Filename.concat macro_host_dir "package.emo")
+    {|package {
+  name = "acme/macro_host"
+  version = "1.0.0"
+  targets = ["ocaml", "c"]
+  deps {
+    "acme/macro_tools" = "1.0.0"
+  }
+}
+|};
+  write_file
+    (Filename.concat macro_host_dir "macro_host.emo")
+    {|def host() Int64 {
+  return 1
+}
+|};
   dir
 
 let app_manifest =
@@ -6654,6 +6716,82 @@ const m = syscall.sig_mask(0, "bad")
             Alcotest.(check bool) "refused" true (ds <> [])));
   ]
 
+let macro_boundary_tests =
+  let derived =
+    {|// @macro_tools.derive_eq
+class Point {
+  def init(x Int64) {
+    self.x = x
+  }
+}
+
+const p1 = Point.new(x: 1)
+const p2 = Point.new(x: 1)
+const p3 = Point.new(x: 2)
+println(p1.eq?(p2))
+println(p1.eq?(p3))
+|}
+  in
+  let manifest deps =
+    Printf.sprintf
+      {|package {
+  name = "local/app"
+  version = "0.1.0"
+  targets = ["ocaml", "c"]
+
+  deps {%s}
+}
+|}
+      deps
+  in
+  [
+    tc "a declared package dependency's macro applies" (fun () ->
+        let entry =
+          with_project
+            [
+              ("package.emo", manifest " \"acme/macro_tools\" = \"1.0.0\" ");
+              ("main.emo", derived);
+            ]
+            "main.emo"
+        in
+        with_registry (fun () ->
+            let output =
+              capture_output (fun () ->
+                  try
+                    ignore
+                      (Emo_project.run_entry ~entry_file:entry ~check:true ())
+                  with Emo_project.Static_errors ds ->
+                    Alcotest.fail ("codes: " ^ codes_dump ds))
+            in
+            Alcotest.(check string) "derived equality" "true\nfalse\n" output));
+    tc "an undeclared transitive package's macro is refused with E5008"
+      (fun () ->
+        let entry =
+          with_project
+            [
+              ("package.emo", manifest " \"acme/macro_host\" = \"1.0.0\" ");
+              ("main.emo", derived);
+            ]
+            "main.emo"
+        in
+        with_registry (fun () ->
+            match Emo_project.run_entry ~entry_file:entry ~check:true () with
+            | _ -> Alcotest.fail "expected E5008"
+            | exception Emo_project.Static_errors ds ->
+                if not (has_code ds "E5008") then
+                  Alcotest.fail ("codes: " ^ codes_dump ds);
+                let message =
+                  String.concat " "
+                    (List.map
+                       (fun (d : Emo_support.Diagnostic.t) -> d.message)
+                       ds)
+                in
+                Alcotest.(check bool)
+                  "names the undeclared package" true
+                  (contains_substring message
+                     "the project does not declare `macro_tools` in its deps")));
+  ]
+
 let () =
   let all_groups =
     [
@@ -6677,6 +6815,7 @@ let () =
       ("cross_module", cross_module_tests);
       ("command_targets", command_target_tests);
       ("syscall_signal_surface", syscall_signal_surface_tests);
+      ("macro_boundary", macro_boundary_tests);
     ]
   in
   (* The two example-driven groups compile and run a whole example per

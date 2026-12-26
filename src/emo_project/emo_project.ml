@@ -356,6 +356,10 @@ let parse_cached p (file : string) : Ast.item list =
             (fun ((mpath, _), _) -> mpath <> here)
             (program_macro_table p)
         in
+        let visible_extra =
+          Emo_check.visible_macros ~packages:p.packages
+            ~package_deps:p.package_deps ~current:here extra
+        in
         try
           Emo_eval.expand_macros
             ~precheck:(fun raw ->
@@ -365,7 +369,7 @@ let parse_cached p (file : string) : Ast.item list =
                   ~aliases:p.aliases ~current:here ~extra_macros:extra raw
               in
               match diags with [] -> () | ds -> raise (Static_errors ds))
-            ~extra_macros:extra items
+            ~extra_macros:visible_extra items
         with Emo_eval.Error d -> raise (Static_errors [ d ])
       in
       Hashtbl.replace p.cache file (hash, items);
@@ -719,6 +723,10 @@ let use_manifest (p : project) (manifest_path : string) :
   walk p [] dir;
   (* The project's own manifest is data, not a module. *)
   Hashtbl.remove p.files [ "package" ];
+  (* A fresh module tree invalidates the memoized macro table: a manifest's
+     deps registered after this call (or a re-rooted walk) changes the
+     program's cross-module macros. *)
+  p.macro_table <- None;
   (p, (manifest, dir))
 
 (* Discovers the project and parses the manifest at the working directory.
@@ -1358,6 +1366,8 @@ let register_package (p : project) (short : string) (dir : string) : unit =
     p.aliases <- ([ short; "main" ], [ short ]) :: p.aliases
   end;
   p.packages <- [ short ] :: p.packages;
+  (* The dependency's files join the program's macro table. *)
+  p.macro_table <- None;
   match diagnostics p with [] -> () | ds -> raise (Static_errors ds)
 
 (* One bundled package under the repl's rule: the short names only — the
