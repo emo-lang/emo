@@ -2,14 +2,14 @@
 
 The first application under `apps/`: a four-function calculator, written
 once in Emo and run on every EmoUI backend — an AppKit window, a GTK 4
-window, the browser DOM, a HarmonyOS page and the framebuffer. EmoUI's
-design moves forward one application at a time, and each is a project of
+window, the browser DOM and the framebuffer. EmoUI's design moves
+forward one application at a time, and each is a project of
 its own under `projects/emo-ui/apps/`; this is the first, and the
 smallest application that is still one a person uses.
 
 It is a calculator because it needs the one event every backend already
 delivers — a click on a button — so nothing in the way of input stands
-between the application and six platforms. What did stand in the way
+between the application and five platforms. What did stand in the way
 is recorded below, in
 [what the calculator could not say](#what-the-calculator-could-not-say).
 
@@ -31,7 +31,7 @@ apps/calculator/
   expected.txt                                    the trace: the display after every frame
   check.sh                                        the gate
   debug/  fb/                                     entries the session is replayed into
-  macos/  gtk/  browser/  harmony/                entries a person drives, and a session twin
+  macos/  gtk/  browser/                          entries a person drives, and a session twin
 ```
 
 The application is `emo/ui_calculator`, pinned against `emo/ui` alone.
@@ -148,7 +148,6 @@ cd projects/emo-ui/apps/calculator
 | macOS | `macos/main.emo` | Click the keys in an AppKit window |
 | GTK 4 | `gtk/main.emo` | Click the keys in a GTK window |
 | Browser | `browser/main.emo` | Click the keys in `index.html`'s page |
-| HarmonyOS | `harmony/main.emo` | Tap the keys on a device's page — `harmony/stage.sh` stages the bundle |
 | Framebuffer | `fb/main.emo` | Watch the window session paint a hosted canvas |
 
 Each block below starts from the application's directory, and an entry is

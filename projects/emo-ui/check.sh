@@ -644,13 +644,12 @@ expect_refusal negative_radius \
 # entry point. The macOS gate needs a Darwin host and a logged-in
 # session; it says so and passes on any other host. The GTK gate needs
 # GTK 4 or Docker; it says so and passes with neither. The browser gate
-# needs Node >= 22.13 for the bundling step. `harmony/` has no gate of
-# its own — the device run is DevEco's — and the calculator's gate builds
-# its bundle. `corpus/` is the convergence corpus's gate (T48.12): the
-# shared application on the debug backend on every hosted target; the
-# macOS, GTK 4 and browser entries are run by their packages' gates
-# above. `apps/calculator/` is the first application's gate: the same
-# displays from every backend, each through its own entry.
+# needs Node >= 22.13 for the bundling step. `corpus/` is the convergence
+# corpus's gate (T48.12): the shared application on the debug backend on
+# every hosted target; the macOS, GTK 4 and browser entries are run by
+# their packages' gates above. `apps/calculator/` is the first
+# application's gate: the same displays from every backend, each through
+# its own entry.
 EMO="$EMO" ./macos/check.sh || fail=1
 EMO="$EMO" ./gtk/check.sh || fail=1
 EMO="$EMO" ./browser/check.sh || fail=1

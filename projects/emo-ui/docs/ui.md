@@ -590,7 +590,7 @@ def shadow(color Int64, radius Float64, dx Float64, dy Float64) Shadow
 Every backend paints what its platform honors and ignores the rest —
 now per field, the split stated:
 
-| Field | `ui_browser` | `ui_macos` / `ui_gtk` | `ui_fb` / `ui_harmony` | `ui.debug` |
+| Field | `ui_browser` | `ui_macos` / `ui_gtk` | `ui_fb` | `ui.debug` |
 |---|---|---|---|---|
 | `color`, `fill`, `font`, `size`, `weight`, `border` | CSS | the toolkit's own | fill and ink; the role palette otherwise | the fragment |
 | `gradient` | `linear-gradient` | a layer / CSS `linear-gradient` (shim verb) | row or column strips | the fragment |
@@ -604,14 +604,13 @@ now per field, the split stated:
 
 The native shims carry the gradient, the italic face, the shadow and the
 text seat through `ui_set_gradient`, `ui_set_italic`, `ui_set_shadow` and
-`ui_set_text_align`; the framebuffer and Harmony (`ui_fb`'s walk, which
-`ui_harmony` wraps) measure the insets, the bounds, the aspect and the
-text seat in their pixel box model, and paint the gradient, the shadow,
-the text seat and the container's overflow clip through a clipping
-surface. An overflowing container on the native walks still leaves a
-leaf whole, and the framebuffer's single face lets italic alone. The
-corpus pins the tree on every target, and the framebuffer's canvas test
-pins its pixels.
+`ui_set_text_align`; the framebuffer (`ui_fb`'s walk) measures the
+insets, the bounds, the aspect and the text seat in its pixel box
+model, and paints the gradient, the shadow, the text seat and the
+container's overflow clip through a clipping surface. An overflowing
+container on the native walks still leaves a leaf whole, and the
+framebuffer's single face lets italic alone. The corpus pins the tree on
+every target, and the framebuffer's canvas test pins its pixels.
 
 `text_width` is a portable *estimate* — `0.6 × size` per byte — so a
 `size`d label measurably widens the box it sits in. The platform's real

@@ -306,12 +306,6 @@ let is_clock_impl name =
 let is_browser_impl name =
   is_dom_impl name || is_cv_impl name || is_clock_impl name
 
-(* The harmony family: the ArkUI host's capability layer — the frame
-   present bridge and the touch queue the .ets page drives. Only the
-   harmony host defines its functions, the same per-target gating the
-   DOM family rides. *)
-let is_hm_impl name = String.length name >= 3 && String.sub name 0 3 = "hm_"
-
 (* The time package's clock and timing doors: the wall clock, the
    monotonic clock, and the sleep park. *)
 let is_time_impl name = String.length name >= 5 && String.sub name 0 5 = "time_"
@@ -322,7 +316,7 @@ let is_runtime_impl = function
       || (String.length name >= 5 && String.sub name 0 5 = "file_")
       || (String.length name >= 3 && String.sub name 0 3 = "os_")
       || (String.length name >= 5 && String.sub name 0 5 = "rand_")
-      || is_time_impl name || is_browser_impl name || is_hm_impl name
+      || is_time_impl name || is_browser_impl name
 
 (* The checker's type of an expression as the IR reads it — erasure. A
    class instance keeps its name and drops its type arguments: they are

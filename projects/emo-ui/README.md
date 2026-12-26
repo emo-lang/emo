@@ -1,10 +1,9 @@
 # EmoUI
 
 The component-based UI framework written in Emo: one declarative tree rendering
-on a macOS/AppKit window, a GTK 4 window, the browser DOM, and a HarmonyOS
-(ArkTS) page. Emo's syntax is shaped to serve
-it, and the principle is **no template language — the UI is plain Emo code**,
-the same philosophy as configuration.
+on a macOS/AppKit window, a GTK 4 window, and the browser DOM. Emo's syntax is
+shaped to serve it, and the principle is **no template language — the UI is
+plain Emo code**, the same philosophy as configuration.
 
 A component tree is nested calls over an explicit `Array[ui.Node]`:
 
@@ -42,20 +41,12 @@ The portable **`ui` core** (T48.1), the **Elm loop** (T48.2), the headless
 **`debug` backend with its golden** (T48.3), the **native `ui_macos`
 backend with its self-driving corpus** (T48.8), the **GTK 4 `ui_gtk`
 backend** (T48.9), the **browser `ui_browser` backend with its DOM
-corpus** (T48.10, T48.11), the **`ui_harmony` backend** (2026-11-29) and
-the **convergence corpus** of one shared application (T48.12) have
-landed — and the **framebuffer `ui_fb` backend**, the sixth runtime
-family, lives in [`projects/emo-desktop`](../emo-desktop) and runs the
-same convergence corpus through the Elm loop on the pixel surface, on the
-five hosted targets and on the metal (emo-desktop A7–A10). The
-**`ui_harmony` backend** rides the framebuffer's pixel route onto the
-`harmony` compilation target: the `harmony` target emits one
-TypeScript bundle — the shared runtime core, the program, and the
-`hm_*` present-and-touch host — that a HarmonyOS ArkTS page imports and
-drives, its Canvas showing the frames the walk paints and its touches
-coming back as tags through the framebuffer's own hit table
-([`docs/ui_harmony.md`](docs/ui_harmony.md)); the calculator runs it
-(`apps/calculator/harmony/`).
+corpus** (T48.10, T48.11) and the **convergence corpus** of one shared
+application (T48.12) have landed — and the **framebuffer `ui_fb`
+backend**, the sixth runtime family, lives in
+[`projects/emo-desktop`](../emo-desktop) and runs the same convergence
+corpus through the Elm loop on the pixel surface, on the five hosted
+targets and on the metal (emo-desktop A7–A10).
 `ui.emo` is the node spine — a `Node` interface plus the `Column`, `Row`, `Text`,
 `Button`, `TextInput`, `Image`, `Spacer`, `Scroll` and `Canvas` classes with their
 positional lowercase constructors — the typed `Style` with its `style()` factory
@@ -141,13 +132,12 @@ the italic face beside the weight, and the shadow. The Web backend maps
 every field; the native box models measure the layout facts and the
 macOS and GTK shims carry the gradient, the italic face, the shadow and
 the run's seat through their toolkit's own verbs (an overflow clip still
-leaves a leaf whole there); the framebuffer and Harmony walk measures
-the insets, the bounds, the aspect and the text seat, paints the
-gradient ground, the shadow and the container's clip, and lets the
-single face ignore italic. The rich-style corpus and the four refusal
-goldens are pinned on the interpreter and all five compiled targets,
-and there is deliberately no z-order: a child paints where it stands in
-the array.
+leaves a leaf whole there); the framebuffer walk measures the insets,
+the bounds, the aspect and the text seat, paints the gradient ground,
+the shadow and the container's clip, and lets the single face ignore
+italic. The rich-style corpus and the four refusal goldens are pinned
+on the interpreter and all five compiled targets, and there is
+deliberately no z-order: a child paints where it stands in the array.
 
 **Layout containers** (step 101) extend the two axes: `ui.overlay`
 stacks its children in one frame in draw order, `ui.split` divides one
@@ -397,9 +387,9 @@ the next question for the core. The first is
 [`apps/calculator`](apps/calculator/README.md) (2026-11-24): a
 four-function calculator of nineteen keys, one application package and
 one entry a platform, whose gate pins the same display after every key on
-the headless, framebuffer, AppKit, GTK 4 and browser backends, and builds
-the harmony bundle. It needs only the one event every backend delivers, a
-click; what it needed and EmoUI has no word for — a length with a unit, a
+the headless, framebuffer, AppKit, GTK 4 and browser backends. It needs
+only the one event every backend delivers, a click; what it needed and
+EmoUI has no word for — a length with a unit, a
 node's equal share, a color, a keyboard — its README records as questions
 for the core.
 

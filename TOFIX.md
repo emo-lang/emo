@@ -210,11 +210,6 @@ Every item's state is as its entry records it. Only the items marked *re-checked
 The unchecked items of `CHECK.md`'s "remaining work" list — tasks and design decisions, not defects. They stay tracked in `CHECK.md`'s checklist; tick them there.
 
 - [ ] **Q4** — what the first application could not say: a length with a unit; a node's equal share; a label by code point; a leaf's own height.
-- [ ] **H1** — the harmony backend's native-widget round: the tree serialized across the `.ts` seam and mapped to ArkUI components.
-- [ ] **H2** — text input and IME on the page: a kept field over ArkUI's `TextInput`.
-- [ ] **H3** — the clock: `clock_frame` over `DisplaySync`, `clock_timer`/`clock_after` behind the family gate.
-- [ ] **H4** — the strict-`.ets` closure of the emitted core: the 246-diagnostic census worked down.
-- [ ] **H5** — scroll physics, keyed diff to ArkUI's own diffing, accessibility on the page.
 - [ ] **The picker's arrow keys** — the wallpaper picker moves by mouse and Enter/Esc only.
 - [ ] **The right press's occlusion** — the wallpaper menu opens over a window's spot.
 - [ ] **The v2 art's repaint cost** — every desktop repaint re-decodes the wallpaper whole.

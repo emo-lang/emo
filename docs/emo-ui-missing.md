@@ -168,7 +168,7 @@ bounds, the aspect ratio, the overflow clip, the text alignment, and the
 gradient, italic and shadow facts — the Web backend maps all of them,
 the native box models measure the layout facts and the macOS/GTK shims
 carry the gradient, the italic face, the shadow and the text seat
-through `ui_set_*` verbs, and the framebuffer and Harmony walk
+through `ui_set_*` verbs, and the framebuffer walk
 (`projects/emo-desktop/fb/ui_fb.emo`) measures the insets, the bounds,
 the aspect and the text seat and paints the gradient, the shadow, the
 text seat and the container's overflow clip. The native walks still

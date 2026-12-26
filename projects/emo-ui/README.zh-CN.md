@@ -1,6 +1,6 @@
 # EmoUI
 
-用 Emo 写的组件式 UI 框架：一棵声明式树渲染到 macOS/AppKit 窗口、GTK 4 窗口、浏览器 DOM 与鸿蒙（ArkTS）页面。Emo 的语法就是为它塑形的，原则是**没有模板语言——UI 就是普通的 Emo 代码**，与配置同一哲学。
+用 Emo 写的组件式 UI 框架：一棵声明式树渲染到 macOS/AppKit 窗口、GTK 4 窗口与浏览器 DOM。Emo 的语法就是为它塑形的，原则是**没有模板语言——UI 就是普通的 Emo 代码**，与配置同一哲学。
 
 组件树是嵌套调用，子节点是一份显式的 `Array[ui.Node]`：
 
@@ -28,7 +28,7 @@ def inbox(users Array[User]) ui.Node {
 
 ## 状态
 
-可移植的 **`ui` 核心**(T48.1)、**Elm 循环**(T48.2)、无头 **`debug` 后端及其金标**(T48.3)、原生 **`ui_macos` 后端及其自驱动语料**(T48.8)、**GTK 4 `ui_gtk` 后端**(T48.9)、浏览器 **`ui_browser` 后端及其 DOM 语料**(T48.10、T48.11)、**`ui_harmony` 后端**(2026-11-29)与**收敛语料**——同一个共享应用(T48.12)——都已落地;**帧缓冲 `ui_fb` 后端**是第六个运行时家族，住在 [`projects/emo-desktop`](../emo-desktop)，让同一份收敛语料经 Elm 循环跑在像素表面上——五个宿主目标加金属(emo-desktop A7–A10)。**`ui_harmony` 后端**骑着帧缓冲的像素路线落到 `harmony` 编译目标上:`harmony` 目标产出一个 TypeScript bundle——共享运行时核心、程序本体与 `hm_*` 呈现加触摸宿主——鸿蒙 ArkTS 页面导入并驱动它，页面的 Canvas 显示走查画出的帧，触摸经帧缓冲自己的命中表以 tag 回来([`docs/ui_harmony.md`](docs/ui_harmony.md));计算器在它上面跑(`apps/calculator/harmony/`)。`ui.emo` 是节点脊柱——一个 `Node` 接口，加上 `Column`、`Row`、`Text`、`Button`、`TextInput`、`Image`、`Spacer`、`Scroll`、`Canvas` 这些带类型化属性、由位置参数小写构造函数建起的类——以及带 `style()` 工厂与 `with_*` 拷贝的类型化 `Style`、布局词汇(`Align`，以及 style 上的 padding、gap、grow、width、height)、`Backend` 接口(`mount`/`patch`/`run`)，还有循环本身：`App`，以及事件登记 tag 用的 `Registry`。它是纯 Emo：没有平台、没有 FFI，并声明了全部五个宿主目标。
+可移植的 **`ui` 核心**(T48.1)、**Elm 循环**(T48.2)、无头 **`debug` 后端及其金标**(T48.3)、原生 **`ui_macos` 后端及其自驱动语料**(T48.8)、**GTK 4 `ui_gtk` 后端**(T48.9)、浏览器 **`ui_browser` 后端及其 DOM 语料**(T48.10、T48.11)与**收敛语料**——同一个共享应用(T48.12)——都已落地;**帧缓冲 `ui_fb` 后端**是第六个运行时家族，住在 [`projects/emo-desktop`](../emo-desktop)，让同一份收敛语料经 Elm 循环跑在像素表面上——五个宿主目标加金属(emo-desktop A7–A10)。`ui.emo` 是节点脊柱——一个 `Node` 接口，加上 `Column`、`Row`、`Text`、`Button`、`TextInput`、`Image`、`Spacer`、`Scroll`、`Canvas` 这些带类型化属性、由位置参数小写构造函数建起的类——以及带 `style()` 工厂与 `with_*` 拷贝的类型化 `Style`、布局词汇(`Align`，以及 style 上的 padding、gap、grow、width、height)、`Backend` 接口(`mount`/`patch`/`run`)，还有循环本身：`App`，以及事件登记 tag 用的 `Registry`。它是纯 Emo：没有平台、没有 FFI，并声明了全部五个宿主目标。
 
 `marked_text` 是一个 `Text`，其字节区间允许后端在正文之下绘制——帧缓冲的选区高亮，也是后端唯一允许忽略的属性：选区是绘制者的关切，没有任何布局依赖它。
 
@@ -42,7 +42,7 @@ def inbox(users Array[User]) ui.Node {
 
 **style** 既布局也上色(step 100)：一个 `Look` 值带 ink 与 fill(打包 RGBA word)、一个字体族、可选字号、`regular`/`bold` 字重与一个边框，各由一个 `with_*` 拷贝设置。Web 后端发 CSS，AppKit 与 GTK 设置原生控件的颜色与字体，`ui.text_width` 按字号测量一段文本，于是设了 size 的标签会把盒子撑宽。什么都没设的叶子写出的字节与这一步之前相同，所以早先的金标全都不变。
 
-**富样式**(step 108)补齐画视觉身份要用的家具，机制与 step 100 相同，思路参考 SwiftUI 的值类型修饰符:`Insets` 逐边设内边距(设了就取代均匀 padding,两者从不同时生效)；四个尺寸下上界给盒子的实测值封顶托底(矛盾的一对在拷贝处就拒绝并报出两个数，grower 分到的份额也停在最大值上)；宽高比补出样式没固定的那一轴(`r <= 0` 直接拒绝)；容器的溢出裁剪在画笔裁得动的地方裁掉越界子节点;`TextAlign` 给文本在自己的盒子里安排座位。Look 则长出双端点线性渐变(设了就取代平色背景)、字重旁的斜体面，以及阴影。Web 后端映射全部字段;原生盒模型测量布局事实，macOS 与 GTK 的 shim 用各自工具包的动词承接渐变、斜体面、阴影和文本座位(溢出裁剪在原生遍历上仍把叶子整体画出);帧缓冲与 Harmony 的遍历测量 insets、尺寸上下界、宽高比和文本座位，画出渐变背景、阴影和容器裁剪，单一字体面忽略斜体。rich-style 语料与四个拒绝金标钉在解释器和全部五个编译 target 上；刻意不做 z 轴序：子节点画在数组里它站的位置。
+**富样式**(step 108)补齐画视觉身份要用的家具，机制与 step 100 相同，思路参考 SwiftUI 的值类型修饰符:`Insets` 逐边设内边距(设了就取代均匀 padding,两者从不同时生效)；四个尺寸下上界给盒子的实测值封顶托底(矛盾的一对在拷贝处就拒绝并报出两个数，grower 分到的份额也停在最大值上)；宽高比补出样式没固定的那一轴(`r <= 0` 直接拒绝)；容器的溢出裁剪在画笔裁得动的地方裁掉越界子节点;`TextAlign` 给文本在自己的盒子里安排座位。Look 则长出双端点线性渐变(设了就取代平色背景)、字重旁的斜体面，以及阴影。Web 后端映射全部字段;原生盒模型测量布局事实，macOS 与 GTK 的 shim 用各自工具包的动词承接渐变、斜体面、阴影和文本座位(溢出裁剪在原生遍历上仍把叶子整体画出);帧缓冲的遍历测量 insets、尺寸上下界、宽高比和文本座位，画出渐变背景、阴影和容器裁剪，单一字体面忽略斜体。rich-style 语料与四个拒绝金标钉在解释器和全部五个编译 target 上；刻意不做 z 轴序：子节点画在数组里它站的位置。
 
 **布局容器**(step 101)扩展了两个轴：`ui.overlay` 按绘制顺序把子节点叠在同一帧里，`ui.split` 按比例划分一个轴、分隔条可被指针拖拽，`ui.scrolled` 给 `Scroll` 一个模型持有的偏移，使它成为真正的视口，内容在每个后端都裁剪到帧内。layout 语料在解释器与全部五个编译 target 上逐字节一致。
 
@@ -89,7 +89,7 @@ tag 登记表是循环自己持有的对象，而不是 `docs/emo-ui.md` Layer 5
 
 `corpus/` 就是收敛语料本身(T48.12)，包名 `emo/ui_corpus`。它是每个后端都跑的那一个应用：状态是计数器，表单是显示计数的一个输入框与一个提交按钮，列表是可滚动列表，另有 `view` 注册的三个 tag。`update` 打印每次状态转移，所以 `expected.txt` 是循环的字节而不是某次渲染，同一份文件钉在每个入口上。只有后端包与入口模块提到平台——`corpus/debug` 在本包的 `check.sh` 下，`macos/corpus`、`gtk/corpus` 与 `browser/corpus` 在各自后端的关口下。debug 入口在全部五个托管 target(`ocaml`、`c`、`typescript`、`wasm`、`beam`)上逐字节相同。共享入口还找出了一个 `wasm` codegen 缺陷：以值的形式出现的 def 是一个 `ref.func`，而声明式 element 段里只有隐藏闭包，所以校验器一直拒绝这份语料，直到把所有已定义的函数都声明进去(`CHECK.md`)。
 
-`apps/` 是应用住的地方。每个应用都是一个独立的项目——一个独立的应用，写一次，跑在每个后端上——从这里开始，它们就是 EmoUI 设计往前走的方式：一个应用说不出的东西，就是核心的下一个问题。第一个是 [`apps/calculator`](apps/calculator/README.zh-CN.md)(2026-11-24)：一台十九个键的四则计算器，一个应用包，每个平台一个入口，它的门禁在无头、帧缓冲、AppKit、GTK 4 与浏览器这些后端上钉住每次按键之后同样的显示，并构建 harmony bundle。它需要的只有每个后端都递交的那一种事件——一次点击;它需要而 EmoUI 没有对应的词的东西——带单位的长度、节点的均分、颜色、键盘——它的 README 把它们记作留给核心的问题。
+`apps/` 是应用住的地方。每个应用都是一个独立的项目——一个独立的应用，写一次，跑在每个后端上——从这里开始，它们就是 EmoUI 设计往前走的方式：一个应用说不出的东西，就是核心的下一个问题。第一个是 [`apps/calculator`](apps/calculator/README.zh-CN.md)(2026-11-24)：一台十九个键的四则计算器，一个应用包，每个平台一个入口，它的门禁在无头、帧缓冲、AppKit、GTK 4 与浏览器这些后端上钉住每次按键之后同样的显示。它需要的只有每个后端都递交的那一种事件——一次点击;它需要而 EmoUI 没有对应的词的东西——带单位的长度、节点的均分、颜色、键盘——它的 README 把它们记作留给核心的问题。
 
 第二个是本里程碑的验收，[`apps/chart`](apps/chart/main.emo)(2026-11-29)：一张 K 线图，拖拽平移、滚轮缩放、从指针读十字光标、在 clock 上推进一根实时 K 线——整块 EmoUI 表面浓缩在一屏里。它的 model、`update`、`view` 与 `subs` 都可移植，每个后端一个两行入口，语料(`chart_app_corpus/`)把 debug 形式在解释器与全部五个编译 target 上固定;它自己的闸门构建浏览器入口。
 

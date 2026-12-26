@@ -1,8 +1,8 @@
 # 计算器
 
-`apps/` 下的第一个应用：一台四则计算器，用 Emo 写一次，跑在每一个 EmoUI 后端上——AppKit 窗口、GTK 4 窗口、浏览器 DOM、鸿蒙页面和帧缓冲。EmoUI 的设计是一个应用一个应用地往前走的，每个应用都是 `projects/emo-ui/apps/` 下一个独立的项目;这是第一个，也是最小的、仍然会有人真去用的应用。
+`apps/` 下的第一个应用：一台四则计算器，用 Emo 写一次，跑在每一个 EmoUI 后端上——AppKit 窗口、GTK 4 窗口、浏览器 DOM 和帧缓冲。EmoUI 的设计是一个应用一个应用地往前走的，每个应用都是 `projects/emo-ui/apps/` 下一个独立的项目;这是第一个，也是最小的、仍然会有人真去用的应用。
 
-选计算器，是因为它需要的恰恰是每个后端都已经能递交的那一种事件——按钮上的一次点击——所以从应用到六个平台之间，输入这一侧没有任何东西挡路。真正挡了路的，记在下面的[计算器说不出的东西](#计算器说不出的东西)里。
+选计算器，是因为它需要的恰恰是每个后端都已经能递交的那一种事件——按钮上的一次点击——所以从应用到五个平台之间，输入这一侧没有任何东西挡路。真正挡了路的，记在下面的[计算器说不出的东西](#计算器说不出的东西)里。
 
 ```
          0
@@ -22,7 +22,7 @@ apps/calculator/
   expected.txt                                    轨迹:每一帧之后的显示
   check.sh                                        门禁
   debug/  fb/                                     会话被重放进来的入口
-  macos/  gtk/  browser/  harmony/                由人来操作的入口,以及一个会话孪生
+  macos/  gtk/  browser/                          由人来操作的入口,以及一个会话孪生
 ```
 
 应用是 `emo/ui_calculator`，只钉住 `emo/ui`。`main.emo` 是人操作的那台计算器——一个 model、一个纯的 `update`、一个纯的 `view`;`number.emo` 是它底下的算术。两者都不点名任何平台。
@@ -71,7 +71,6 @@ cd projects/emo-ui/apps/calculator
 | macOS | `macos/main.emo` | 在 AppKit 窗口里点键 |
 | GTK 4 | `gtk/main.emo` | 在 GTK 窗口里点键 |
 | 浏览器 | `browser/main.emo` | 在 `index.html` 的页面里点键 |
-| 鸿蒙 | `harmony/main.emo` | 在设备的页面上点键——`harmony/stage.sh` 负责暂存 bundle |
 | 帧缓冲 | `fb/main.emo` | 看窗口会话画在一张托管画布上 |
 
 下面每个代码块都从应用的目录出发，而入口要从它自己的目录构建：`emo build` 读的是当前所在的那个包，入口属于别的包时它回答 E5011，并点名该在哪个目录里运行。两个窗口入口为 `c` 构建：

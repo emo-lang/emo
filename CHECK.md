@@ -38,25 +38,6 @@ claims them.
 Q4 is a design decision, not a scheduled task; it settles in the
 core's package references.
 
-**emo-ui — the harmony backend's v2 tail (registered 2026-11-29):**
-
-- [ ] **H1** — the native-widget round: the tree serialized across the
-  `.ts` seam and mapped to ArkUI components (`@Builder` recursion),
-  `Style` to ArkUI attributes, so a page is real widgets with the
-  platform's type, focus and hit testing — the pixel route stays the
-  fallback.
-- [ ] **H2** — text input and IME on the page: a kept field over
-  ArkUI's `TextInput`, the focus model mirrored the way AppKit's
-  `makeFirstResponder` is.
-- [ ] **H3** — the clock: `clock_frame` over a vsync source
-  (`DisplaySync`), `clock_timer`/`clock_after` over the page's timers
-  behind the family gate the v1 refusal reserves.
-- [ ] **H4** — the strict-`.ets` closure of the emitted core: the
-  246-diagnostic census (204 `arkts-no-any-unknown`) worked down into a
-  closed value union, so the runtime itself compiles under the rules
-  the .ets page already lives under.
-- [ ] **H5** — scroll physics, keyed diff to ArkUI's own diffing, and
-  accessibility on the page.
 - [ ] **The picker's arrow keys** — the wallpaper picker's selection
   moves by mouse and Enter/Esc only; ←/→ were left unwired (the
   launcher's byte vocabulary has no arrow bytes mapped yet), the
