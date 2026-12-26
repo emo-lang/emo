@@ -13407,7 +13407,7 @@ emo_sched_wake_console:
 # holds what must survive them.
     .globl emo_arena_reap
 emo_arena_reap:
-    addi sp, sp, -32
+    addi sp, sp, -48
     sd ra, 0(sp)
     sd a0, 8(sp)                # the slot survives the hook calls
     ld t0, 16(a0)
@@ -13417,10 +13417,28 @@ emo_arena_reap:
     # home through the kernel's own hook — the pid's image cell names
     # the record, the record the run — before the stack and the arena,
     # whose gives the same done state promises. One load where no hook
-    # is parked.
+    # is parked. The record's private handoff page parks the physical
+    # end of the spawn's arena run at +0x78 (space.build's write); a
+    # forked Emo child's slot may instead carry the copied parent's
+    # arena domain (the logical addresses its table maps the run at),
+    # so the physical end is kept before the hook clears the record.
+    sd zero, 32(sp)
     la t0, emo_image_give_hook
     ld t0, 0(t0)
     beqz t0, .Lreap_noimg
+    ld t1, 8(a0)                # the pid
+    li t2, 256
+    bgeu t1, t2, .Lreap_img_note
+    li t2, 0xFFFFFFC08700C000   # the exec page, the map's own alias
+    slli t1, t1, 3
+    add t2, t2, t1
+    ld t1, 0(t2)                # the record, or 0
+    beqz t1, .Lreap_img_note
+    ld t1, 224(t1)              # its private handoff page
+    beqz t1, .Lreap_img_note
+    ld t1, 120(t1)              # the run's physical end (page_end_value)
+    sd t1, 32(sp)
+.Lreap_img_note:
     jalr t0                     # a0 = the slot, the kernel's def reads it
     ld a0, 8(sp)
 .Lreap_noimg:
@@ -13439,7 +13457,10 @@ emo_arena_reap:
     ld t0, 592(a0)
     bnez t0, .Lreap_done        # a queued message still pins the arena
     ld t1, 880(a0)              # the arena's base — the walk starts here
+    ld t2, 32(sp)
+    bnez t2, .Lreap_endok       # the page's physical end, when it stood
     ld t2, 584(a0)              # and ends at the arena's end
+.Lreap_endok:
     sd zero, 600(a0)            # claimed no more
     la t3, emo_block_give_hook
     ld t3, 0(t3)
@@ -13474,7 +13495,7 @@ emo_arena_reap:
     j .Lreap_push
 .Lreap_done:
     ld ra, 0(sp)
-    addi sp, sp, 32
+    addi sp, sp, 48
     ret
 
 # emo_process_done: the entry thunk's return address — a spawned

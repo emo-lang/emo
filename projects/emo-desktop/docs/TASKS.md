@@ -3025,7 +3025,7 @@ inheriting the ends whole.
   the glass ending the text), the line's grammar the boot pass's byte
   for byte, `exec` spawning children the desktop's way (their console
   bytes the serial line's — the record's gap), `Ctrl+Q` the loop.
-- [ ] **A38.2** — The session as a child over the pipes: the fork's
+- [x] **A38.2** — The session as a child over the pipes: the fork's
   shim (the language names no def address yet), the ends dup'd onto
   the lows, the exec keeping them, `dash.elf` the session, the watch
   the wake — the kernel's half is standing.
@@ -3036,9 +3036,23 @@ inheriting the ends whole.
     parent's watch, the local line and its echo, the exit's last
     drain); the boot's dash word — `--dash` runs `dash-test.sh`'s
     acceptance, a dash-carrying volume without the word keeps it for
-    the terminal. The metal ride's pins remain: the default build
-    carries no dash, and the child session's frame and drain lines
-    want the EMO_DASH desktop's first capture.
+    the terminal.
+  - **The metal ride's pins (2026-12-26, the TOFIX T-45 round):** the
+    `EMO_DASH` desktop forks dash over the pipes from an Emo caller —
+    the kernel's `fork_clone` takes the image-run `.bss` stack and maps
+    the copied arena at the parent's logical base, `emo_arena_reap`
+    reads the physical run's end from the handoff page, and the musl
+    port's `tcgetpgrp`/`tcsetpgrp` refuse a non-tty fd so dash turns
+    job control off instead of spinning. The child's first drain is
+    the tty-less warning and `# ` prompt (56 bytes), the seven typed
+    keys echo one byte each (seven `drain 1`), and the command's
+    answer and next prompt ride one `drain 4`; the glass folds
+    `2029428700` (resized `2432509523`). The desktop hides `dash.elf`
+    from the launcher's catalog and `dash-test.sh` from the icon view
+    so the dash volume keeps the desktop's folds; `run.sh` branches on
+    the serial's dash.elf install line for the volume's counts, the
+    proof's list, the ledger `frames 3473 3179` and these terminal
+    pins.
   - **The session's own paint, same day (the user's freeze report):**
     the in-place session died of its own repaint — a beat's tree of 22
     text nodes (the nodes, the styles, the measures, the per-glyph

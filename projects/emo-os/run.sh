@@ -169,6 +169,11 @@ fi
 # the same discipline, the grid the new size's own derivation laid.
 term_digest=${TERM_DIGEST:-1906720596}
 term_resized_digest=${TERM_RESIZED_DIGEST:-4012110795}
+# The child session's folds (A38.2's forked dash, T-45's ride): the
+# same window, the glass showing dash's prompt and the command's
+# answer beside the terminal's local echo — each fold its own pin.
+term_dash_digest=${TERM_DASH_DIGEST:-2029428700}
+term_dash_resized_digest=${TERM_DASH_RESIZED_DIGEST:-2432509523}
 app_line() {
   echo "$apps_digests" | sed -n "${1}p"
 }
@@ -582,6 +587,13 @@ PYEOF
     fi
     await "$mount1"
     await 'fs restart ok'
+    # The dash-carrying volume (emo-desktop M38's A38.2): the serial's
+    # install train names dash.elf where the default build does not,
+    # and the volume's two extra files (dash.elf and its acceptance
+    # script) move the restarted mount's count from ten to twelve.
+    if grep -qE "^\"?installed dash\.elf [0-9]+\"?$" "$log"; then
+      mount2='fs gen 2 files 12'
+    fi
     await "$mount2"
     await 'user: staged'
     await 'emo-os>'
@@ -2559,6 +2571,21 @@ PYLOCK
   # window's seat is the right half's upper quarter: (250, 130),
   # 880x560, the grid 80 by 22 — the shell's longest line its whole
   # self, the close's restoration band clear of the launcher's panel.
+  # The dash-carrying volume (T-45's ride) tells the two sessions
+  # apart: the install train named dash.elf — the child session's
+  # drain counts (the tty-less warning and dash's prompt, then the
+  # seven local echoes, then the child's answer and prompt) and its
+  # own folds; the default build keeps the in-place line's.
+  local dash_path=no
+  if grep -qE "^\"?$inst dash\.elf [0-9]+\"?$" "$log"; then
+    dash_path=yes
+  fi
+  local term_pin="$term_digest" termr_pin="$term_resized_digest" d56=0
+  if [ "$dash_path" = yes ]; then
+    term_pin="$term_dash_digest"
+    termr_pin="$term_dash_resized_digest"
+    d56=$(grep -caF -- 'drain 56' "$log")
+  fi
   # the exec is the silent kind (the dock's slots answer `up`, the
   # windowless name answers nothing): the mount frame the first word
   feed 'exec terminal.elf'
@@ -2571,17 +2598,29 @@ PYLOCK
   await_count 'comp 250 270' 3
   await_count 'comp 250 130' 2
   sleep 0.3
+  if [ "$dash_path" = yes ]; then
+    # the child's first words: the tty-less warning and dash's prompt
+    # land as the mount's last frame awaits its seat
+    await_count 'drain 56' $((d56 + 1))
+  fi
   # the line: `echo x` — the line echoes each key into the ring (six
   # one-byte drains), the newline ends the line and the command's
   # answer rides the same beat: `x`, the newline, the prompt — one
-  # eleven-byte drain
+  # eleven-byte drain. In the child session the seven typed keys echo
+  # one byte each (the newline's too), and dash's answer and prompt
+  # ride the watch's drain beside them.
   printf 'echo x\n' >&3
   await_count 'type ' 7
-  await_count 'drain 1' 6
-  await 'drain 11'
+  if [ "$dash_path" = yes ]; then
+    await_count 'drain 1' 7
+    await 'drain 4'
+  else
+    await_count 'drain 1' 6
+    await 'drain 11'
+  fi
   sleep 0.5
   hmp 'screendump .term.ppm'
-  WW=880 WH=560 apps_is .term.ppm 250 130 "$term_digest" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal session' 'doc:boot.txt,doc:hello.txt' 0 ''
+  WW=880 WH=560 apps_is .term.ppm 250 130 "$term_pin" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal session' 'doc:boot.txt,doc:hello.txt' 0 ''
   # The window's resize (emo-desktop M39): the shifted arrows grow the
   # session's window — the ask the verb's (the compositor's run swap,
   # the comp lines the blank frame's and the repaint's own), the event
@@ -2598,7 +2637,7 @@ PYLOCK
   await 'resize 960 608'
   sleep 0.5
   hmp 'screendump .termr.ppm'
-  WW=960 WH=608 apps_is .termr.ppm 250 130 "$term_resized_digest" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal resized' 'doc:boot.txt,doc:hello.txt' 0 ''
+  WW=960 WH=608 apps_is .termr.ppm 250 130 "$termr_pin" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal resized' 'doc:boot.txt,doc:hello.txt' 0 ''
   # The bar's double press (emo-desktop M39, A39.2): the two presses
   # inside the double-click's window — no move-at between — the menu's
   # Maximize toggle's second trigger; the window the work area's whole
@@ -3023,6 +3062,19 @@ PYLOCK
   # compositor instances, every table, the cache block, and the queues
   # keep theirs. The byte offsets are the serial order.
   local prev=0 pos line
+  # The dash-carrying volume (T-45's ride): the serial's install train
+  # named dash.elf — the default build's does not — and its two extra
+  # files (dash.elf and its acceptance script) move the proof's list
+  # and the two mounts, and the terminal's child session leaves its
+  # forks' frames in the ledger (`frames 3473 3179`). The default
+  # build keeps its numbers whole.
+  local dm1="$mount1" dm2="$mount2" dfsls='fs ls 11' dframes='frames 3054 2763'
+  if [ "$dash_path" = yes ]; then
+    dm1='fs gen 3 files 13'
+    dm2='fs gen 4 files 13'
+    dfsls='fs ls 13'
+    dframes='frames 3473 3179'
+  fi
   # The search for each line starts past the previous match's byte (the
   # frames' checks' rule): a line the wire says twice — the desk pass's
   # beta window and the duo's counter both mounted where the old mode's
@@ -3032,7 +3084,7 @@ PYLOCK
   # numeric/string claims changed the arena carve cadence; '3038 2747'
   # was the Dec 12 compiler's pair): both boots measure '3054 2763',
   # and the live-block net taken - given is 291 in both pairs.
-  for line in 'sv39 8 0x8' 'blk 16384 ready' 'gpu 1920x1080 ready' 'input ready' 'pointer ready' 'gpu flush ok' 'gpu 1920x1080 ready' 'gpu restart ok' "$mount1" '0:97' '1:98' '2:99' '3:100' '4:101' "$mount2" 'fs restart ok' 'user: staged' 'U-MODE 500500' 'gate 500500 w0 r2' 'echo 88' 'fs rw ok' 'fs ls 11' 'doomed' 'user fault 21 cause 13' 'addr 0x80000000' 'greedy' 'user heap 22 gone' 'smash' 'user fault 23 cause 15' 'addr 0x40000000' 'reach' 'user fault 24 cause 15' 'addr 0xffffffc080200000' 'born' 'wait 7' 'output 1920x1080' 'present ok' 'byte 97' 'byte 98' 'byte 113' 'screen 0x86800000 ok' 'screen r5' 'keys?' 'key 1 16 1' 'byte 75' 'move 0 16384' 'move 1 16384' 'present r3' 'close r4' 'win 1' 'present r4' 'role toplevel r4' 'win ok' 'win sum 2803875840' 'format 0 ok' 'format 1 r4' 'scale 1 ok' 'scale 2 ok' 'scale 0 r4' 'shape 10 16 ok' 'shape r4' 'protocol 1' 'comp 0 0 765722774' 'win shown' 'comp 48 32 879805928' 'popup up' 'comp 400 32 4030835270' 'sub up' 'parent panel r4' 'comp 0 1048 3014083584' 'panel up' 'parent gone r4' 'resize role r4' 'win moved' 'comp 16 32 2015241062' 'win focused' 'comp 16 32 ' 'resize 576 160 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'resize event 576 160' 'resize r4' 'comp 16 32 ' 'resize 512 128 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'popup closed' 'sub closed' 'panel closed' 'win closed' 'win 0' 'comp 96 320 168531364' 'client up 5' 'user fault 29 cause 15' 'addr 0x20000000' 'comp reclaim 29' 'comp 512 320 129906084' 'client up 6' 'client back' 'desk range 32767 32767' 'desk a 7' 'desk b 8' 'comp 64 128' 'comp 576 384' 'desk focus 7' 'desk key 7 1' 'desk focus 8' 'desk drag 8 96 160' 'desk drag 8 576 384' 'desk key 8 1' 'desk b 10' 'comp 64 128' 'desk assign a 1' 'desk word 768' 'comp 0 0' 'desk word 769' 'comp 64 128' 'desk assign a 0' 'desk word 257' 'comp 0 0' 'desk word 256' 'desk 0' ' _____                   ' $'\033[36m   ____     ____  ' 'emo-os>' 'clock ' 'comp 0 0 884125748' 'desktop icons 2' 'comp 0 0' 'comp 0 1040' 'desktop counter up' 'comp 0 1040' 'comp 0 0' 'comp 768 476' 'add 1' 'sub 0' 'desktop files up' 'comp 0 1040' 'comp 0 0' 'comp 374 238' 'sel files.emo' 'open files.emo' 'desktop editor up' 'comp 0 1040' 'comp 0 0' 'comp 374 476' 'put a' 'newline' 'put b' 'shortcut desk 1' 'shortcut desk 0' 'comp 868 590' 'comp 768 476' 'comp 772 500' 'comp 0 212' 'comp 4 236' 'comp 768 476' 'comp 772 500' 'comp 768 476' 'comp 768 476' 'comp 772 500' 'desktop counter exit 0' 'comp 0 1040' 'comp 0 0' 'desktop files exit 0' 'comp 0 1040' 'comp 0 0' 'desktop editor exit 0' 'comp 0 1040' 'comp 0 0' 'desk 1' 'comp 0 0' 'desktop counter up' 'comp 0 1040' 'desk 513' 'comp 0 0' "frame $(app_line 1)" 'desk 514' 'comp 0 0' 'comp 768 476' 'desktop counter exit 0' 'comp 0 1040' 'desk 1' 'comp 0 0' 'desk 0' 'comp 0 0' 'comp 1636 32' 'comp 0 0' 'comp 0 0' 'commands: help echo ls cat write rm counter exec passwd lock poweroff' 'echo repl answers' 'hello.txt' 'comp 0 0' 'EmoOS boots from disk' 'comp 0 0' 'cat: no such file' 'bogus: unknown command' 'exec: bad argument' 'desktop: no such file' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel" "frame $notify_panel_dnd" 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel2" 'spin still' 'spin done' 'poweroff' 'dma 0xffffffc08' 'frames 3054 2763'; do
+  for line in 'sv39 8 0x8' 'blk 16384 ready' 'gpu 1920x1080 ready' 'input ready' 'pointer ready' 'gpu flush ok' 'gpu 1920x1080 ready' 'gpu restart ok' "$dm1" '0:97' '1:98' '2:99' '3:100' '4:101' "$dm2" 'fs restart ok' 'user: staged' 'U-MODE 500500' 'gate 500500 w0 r2' 'echo 88' 'fs rw ok' "$dfsls" 'doomed' 'user fault 21 cause 13' 'addr 0x80000000' 'greedy' 'user heap 22 gone' 'smash' 'user fault 23 cause 15' 'addr 0x40000000' 'reach' 'user fault 24 cause 15' 'addr 0xffffffc080200000' 'born' 'wait 7' 'output 1920x1080' 'present ok' 'byte 97' 'byte 98' 'byte 113' 'screen 0x86800000 ok' 'screen r5' 'keys?' 'key 1 16 1' 'byte 75' 'move 0 16384' 'move 1 16384' 'present r3' 'close r4' 'win 1' 'present r4' 'role toplevel r4' 'win ok' 'win sum 2803875840' 'format 0 ok' 'format 1 r4' 'scale 1 ok' 'scale 2 ok' 'scale 0 r4' 'shape 10 16 ok' 'shape r4' 'protocol 1' 'comp 0 0 765722774' 'win shown' 'comp 48 32 879805928' 'popup up' 'comp 400 32 4030835270' 'sub up' 'parent panel r4' 'comp 0 1048 3014083584' 'panel up' 'parent gone r4' 'resize role r4' 'win moved' 'comp 16 32 2015241062' 'win focused' 'comp 16 32 ' 'resize 576 160 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'resize event 576 160' 'resize r4' 'comp 16 32 ' 'resize 512 128 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'popup closed' 'sub closed' 'panel closed' 'win closed' 'win 0' 'comp 96 320 168531364' 'client up 5' 'user fault 29 cause 15' 'addr 0x20000000' 'comp reclaim 29' 'comp 512 320 129906084' 'client up 6' 'client back' 'desk range 32767 32767' 'desk a 7' 'desk b 8' 'comp 64 128' 'comp 576 384' 'desk focus 7' 'desk key 7 1' 'desk focus 8' 'desk drag 8 96 160' 'desk drag 8 576 384' 'desk key 8 1' 'desk b 10' 'comp 64 128' 'desk assign a 1' 'desk word 768' 'comp 0 0' 'desk word 769' 'comp 64 128' 'desk assign a 0' 'desk word 257' 'comp 0 0' 'desk word 256' 'desk 0' ' _____                   ' $'\033[36m   ____     ____  ' 'emo-os>' 'clock ' 'comp 0 0 884125748' 'desktop icons 2' 'comp 0 0' 'comp 0 1040' 'desktop counter up' 'comp 0 1040' 'comp 0 0' 'comp 768 476' 'add 1' 'sub 0' 'desktop files up' 'comp 0 1040' 'comp 0 0' 'comp 374 238' 'sel files.emo' 'open files.emo' 'desktop editor up' 'comp 0 1040' 'comp 0 0' 'comp 374 476' 'put a' 'newline' 'put b' 'shortcut desk 1' 'shortcut desk 0' 'comp 868 590' 'comp 768 476' 'comp 772 500' 'comp 0 212' 'comp 4 236' 'comp 768 476' 'comp 772 500' 'comp 768 476' 'comp 768 476' 'comp 772 500' 'desktop counter exit 0' 'comp 0 1040' 'comp 0 0' 'desktop files exit 0' 'comp 0 1040' 'comp 0 0' 'desktop editor exit 0' 'comp 0 1040' 'comp 0 0' 'desk 1' 'comp 0 0' 'desktop counter up' 'comp 0 1040' 'desk 513' 'comp 0 0' "frame $(app_line 1)" 'desk 514' 'comp 0 0' 'comp 768 476' 'desktop counter exit 0' 'comp 0 1040' 'desk 1' 'comp 0 0' 'desk 0' 'comp 0 0' 'comp 1636 32' 'comp 0 0' 'comp 0 0' 'commands: help echo ls cat write rm counter exec passwd lock poweroff' 'echo repl answers' 'hello.txt' 'comp 0 0' 'EmoOS boots from disk' 'comp 0 0' 'cat: no such file' 'bogus: unknown command' 'exec: bad argument' 'desktop: no such file' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel" "frame $notify_panel_dnd" 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel2" 'spin still' 'spin done' 'poweroff' 'dma 0xffffffc08' "$dframes"; do
     pos=$(grep -aboF -- "$line" "$log" | cut -d: -f1 | awk -v p="$prev" '$1 > p { print; exit }' || true)
     if [ -z "$pos" ]; then
       echo "run.sh: the console never delivered '$line' after byte $prev; a reader's byte is lost" >&2
@@ -3050,10 +3102,14 @@ PYLOCK
   # <size>` on the boot that finds the volume (the size the name table
   # holds, the disk's copy whole). The sizes are the build's, so the
   # lines are matched by their shape and placed, never by literal.
-  local rstart rpos m2pos appname
+  local rstart rpos m2pos appname appnames
   rstart=$(grep -aboF -- '4:101' "$log" | head -1 | cut -d: -f1)
-  m2pos=$(grep -aboF -- "$mount2" "$log" | head -1 | cut -d: -f1)
-  for appname in counter.elf files.elf editor.elf spin.elf chello.elf wallpaper.rle beijing.rle dark-road.rle; do
+  m2pos=$(grep -aboF -- "$dm2" "$log" | head -1 | cut -d: -f1)
+  appnames='counter.elf files.elf editor.elf spin.elf chello.elf wallpaper.rle beijing.rle dark-road.rle'
+  if [ "$dash_path" = yes ]; then
+    appnames='counter.elf files.elf editor.elf spin.elf chello.elf dash.elf dash-test.sh wallpaper.rle beijing.rle dark-road.rle'
+  fi
+  for appname in $appnames; do
     rpos=$(grep -aboE -- "^\"?$inst $appname [0-9]+\"?$" "$log" | cut -d: -f1 | awk -v p="$rstart" '$1 > p { print; exit }' || true)
     if [ -z "$rpos" ]; then
       echo "run.sh: the install never said '$inst $appname <size>' after byte $rstart" >&2

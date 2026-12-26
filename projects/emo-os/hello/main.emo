@@ -2016,6 +2016,26 @@ def desk_is_elf(namep Int64, nlen Int64) Bool {
   return peek8(namep + nlen - 4) == 46B && peek8(namep + nlen - 3) == 101B && peek8(namep + nlen - 2) == 108B && peek8(namep + nlen - 1) == 102B
 }
 
+// Whether a name is the terminal's dash shell image (emo-desktop M38's
+// A38.2): the machine's own program installed beside the terminal for
+// its child session — the launcher's catalog skips it the way the
+// icons skip every app image, the volume's `ls` still naming it.
+def desk_is_dash_elf(namep Int64, nlen Int64) Bool {
+  if nlen != 8 {
+    return false
+  }
+  return peek8(namep) == 100B && peek8(namep + 1) == 97B && peek8(namep + 2) == 115B && peek8(namep + 3) == 104B && peek8(namep + 4) == 46B && peek8(namep + 5) == 101B && peek8(namep + 6) == 108B && peek8(namep + 7) == 102B
+}
+
+// Whether a name is dash's acceptance script: the machine's own beside
+// dash.elf, not a document either.
+def desk_is_dash_test(namep Int64, nlen Int64) Bool {
+  if nlen != 12 {
+    return false
+  }
+  return peek8(namep) == 100B && peek8(namep + 1) == 97B && peek8(namep + 2) == 115B && peek8(namep + 3) == 104B && peek8(namep + 4) == 45B && peek8(namep + 5) == 116B && peek8(namep + 6) == 101B && peek8(namep + 7) == 115B && peek8(namep + 8) == 116B && peek8(namep + 9) == 46B && peek8(namep + 10) == 115B && peek8(namep + 11) == 104B
+}
+
 // Whether a name is the wallpaper's own file (emo-desktop M31, A31.1):
 // the machine's picture is not a document — the view skips it the way
 // it skips the apps' images, the volume's full truth still the `ls`
@@ -2055,6 +2075,9 @@ def desk_is_hidden(namep Int64, nlen Int64) Bool {
     return true
   }
   if desk_is_rle(namep, nlen) {
+    return true
+  }
+  if desk_is_dash_test(namep, nlen) {
     return true
   }
   return desk_is_choice(namep, nlen)
@@ -3544,7 +3567,8 @@ def desk_apps_build() Void {
     }
     const nlen = n - pos
     const namep = buf + desk_list + pos
-    if nlen > 0 && desk_is_elf(namep, nlen) {
+    if nlen > 0 && desk_is_elf(namep, nlen) &&
+       desk_is_dash_elf(namep, nlen) == false {
       const e = buf + apps_cat + (count * 32)
       var i = 0
       while i < nlen {

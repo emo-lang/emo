@@ -120,7 +120,11 @@ parent keeps the other ends and watches the output's read end — the
 watch's ready event wakes the held read, the update drains the burst,
 the keyboard's line is buffered and echoed by the terminal and written
 to the child's stdin whole, and the exit event reads the last bytes
-and says the session ended. Without dash, the corpus's def set runs in
+and says the session ended. The child's dash is the interactive shell:
+over the pipes its first drain is the tty-less job-control warning
+(`can't access tty; job control turned off`) and the `# ` prompt, and
+a completed line's answer and the next prompt ride the watch's drain
+beside the terminal's local echo. Without dash, the corpus's def set runs in
 place: the seat's keys feed the line one byte at a time, the line's
 echo and a command's answer land in the corpus's ring, and the
 update's key beat drains the ring into the grid — `type` said, the

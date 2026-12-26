@@ -384,12 +384,18 @@ int sigaction(int sig, const struct sigaction *act, struct sigaction *old) {
 }
 
 pid_t tcgetpgrp(int fd) {
-  (void)fd;
+  if (!isatty(fd)) {
+    errno = ENOTTY;
+    return -1;
+  }
   return 0;
 }
 
 int tcsetpgrp(int fd, pid_t pgrp) {
-  (void)fd;
+  if (!isatty(fd)) {
+    errno = ENOTTY;
+    return -1;
+  }
   (void)pgrp;
   return 0;
 }

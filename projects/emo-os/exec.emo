@@ -394,6 +394,12 @@ def name_buf() Int64 {
 const page_delta = 0x48
 const page_cur_value = 0x70
 const page_end_value = 0x78
+// The image's arena-word cells on its private handoff page (the stub's
+// parks): the cell names the image word holding the arena's cursor and
+// the word beside it the end. The fork shifts both into the child's
+// copied image run.
+const page_arena_cell = 0x8
+const page_arena_lim_cell = 0x10
 
 // A run of blocks walks home block by block, the give's strictness per
 // block. The base is the allocator's kernel address, as take_run
@@ -718,15 +724,38 @@ def transaction_replace(fs Pid, name Int64, nlen Int64, args Int64,
   return rec
 }
 
+// Whether the saved context sits in the image's own writable segment:
+// the Emo images run on their .bss stack inside the image's data
+// segment, so a fork's stack judgment must take both shapes — the
+// image-run stack (the child's copied run carries it whole) and the
+// standalone block a C program's crt starts on (frames.owns).
+def image_stack_ok(rec Int64, addr Int64) Bool {
+  var rows = peek64(rec)
+  var i = 0
+  var ok = false
+  while i < rows {
+    var row = rec + 8 + (i * 24)
+    if addr >= peek64(row) && addr < peek64(row + 8) {
+      if (peek64(row + 16) & flag_w) != 0 {
+        ok = true
+      }
+    }
+    i = i + 1
+  }
+  return ok
+}
+
 // A fork's image (T1.4b2): the parent's record copied into a free
 // record, its run copied into a fresh run, its private handoff page
 // copied into a fresh frame — the child's cells carry the parent's
 // parks and the recipe space.emo's build reads (the saved context, the
 // parent's stack and arena bases, its pid and arena cell). The parent's
 // stack is copied into the fresh block here, before user_spawn zeroes
-// its synthetic frame at the block's bottom. The answer is the record
-// pointer, or a negative reason; a refusal after the run is out gives
-// it home before answering.
+// its synthetic frame at the block's bottom, when the stack is a block
+// of its own; an image-run stack (an Emo app's .bss stack) rides the
+// copied run instead and names no block (fork_stack_off zero). The
+// answer is the record pointer, or a negative reason; a refusal after
+// the run is out gives it home before answering.
 def fork_clone(pid Int64, sp Int64, stack Int64) Int64 {
   if pid >= arena_bound {
     return -4
@@ -740,9 +769,13 @@ def fork_clone(pid Int64, sp Int64, stack Int64) Int64 {
   if rows == 0 || blocks <= 0 {
     return -4
   }
-  var pstack = (sp / block) * block
-  if frames.owns(pstack) == false {
-    return -4
+  var prun = peek64(parent + 208)
+  var pstack = 0
+  if image_stack_ok(parent, sp) == false {
+    pstack = (sp / block) * block
+    if frames.owns(pstack) == false {
+      return -4
+    }
   }
   if frames.largest() < blocks {
     return -5
@@ -761,13 +794,14 @@ def fork_clone(pid Int64, sp Int64, stack Int64) Int64 {
     poke64(rec, 0)
     return -5
   }
+  var crun = sv39.pa_of(run)
   var src = sv39.va_of(peek64(parent + 208))
   var b = 0
   while b < blocks {
     space.copy_words(src + (b * block), run + (b * block), block)
     b = b + 1
   }
-  poke64(rec + 208, sv39.pa_of(run))
+  poke64(rec + 208, crun)
   poke64(rec + 216, blocks)
   var hp = frames.frame_take()
   if hp == 0 {
@@ -786,12 +820,30 @@ def fork_clone(pid Int64, sp Int64, stack Int64) Int64 {
     j = j + 8
   }
   poke64(rec + record_page, hp)
+  // The copied handoff page names addresses in the parent's run: the
+  // delta and the image's arena-word cells move with the run's base.
+  // The cells are zero for a C image, whose crt parks no arena word.
+  var shift = crun - prun
+  var d = peek64(hp + page_delta)
+  if d != 0 {
+    poke64(hp + page_delta, d + shift)
+  }
+  var ac = peek64(hp + page_arena_cell)
+  if ac != 0 {
+    poke64(hp + page_arena_cell, ac + shift)
+    var al = peek64(hp + page_arena_lim_cell)
+    if al != 0 {
+      poke64(hp + page_arena_lim_cell, al + shift)
+    }
+  }
   var cell = peek64(arena_for + (pid * 8))
   var parena = (cell >> 20) << 12
   // The stack is copied before the spawn: user_spawn zeroes its
   // synthetic frame at the new block's bottom afterwards, so only the
   // dead bottom bytes give way — the live frames above survive.
-  space.copy_words(pstack + koff, stack, block)
+  if pstack != 0 {
+    space.copy_words(pstack + koff, stack, block)
+  }
   space.fork_note(hp, sp, pid, pstack, parena, cell)
   return rec
 }
