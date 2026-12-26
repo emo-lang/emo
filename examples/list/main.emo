@@ -38,6 +38,15 @@ const nested = List.new([inner])
 println(nested)
 println(nested.to_string())
 
+// to_array copies the elements front to back; the list stays intact.
+const letters = List.new(["a", "b", "c"])
+const snapshot = letters.to_array()
+println(snapshot)
+letters.push_back("d")
+println(snapshot)
+println(letters)
+println(letters.to_array())
+
 // Empty at both ends after draining.
 const drained = List.new([1])
 drained.pop_front()

@@ -585,6 +585,8 @@ let rt name =
   | "str_replace" -> if !wasi_mode then b + 132 else b + 116
   | "bytes_to_hex" -> if !wasi_mode then b + 133 else b + 117
   | "param_check" -> if !wasi_mode then b + 134 else b + 118
+  (* the List copy rides last in both modes, after the refusal pivot *)
+  | "list_to_array" -> if !wasi_mode then b + 135 else b + 119
   | _ -> failwith ("wasm: bad runtime function: " ^ name)
 
 (* imports, then the runtime funcs above (the numeric core, the
@@ -605,7 +607,7 @@ let rt name =
    the gradual operators' refusal after the pair: the kind names, the
    two sentences, the missing-member one — and the String replace after
    the refusal. *)
-let runtime_count () = !import_base + if !wasi_mode then 135 else 119
+let runtime_count () = !import_base + if !wasi_mode then 136 else 120
 
 (* ---- Lowering state ---- *)
 
@@ -3455,6 +3457,12 @@ and builtin_method_call env self_ name args =
       expr env self_;
       expr env v;
       e env (W.Call (rt "builder_push"))
+  | "to_array", []
+    when match self_.Emo_ir.ety with
+         | Emo_check.ListType _ -> true
+         | _ -> false ->
+      expr env self_;
+      e env (W.Call (rt "list_to_array"))
   | "to_array", []
     when match self_.Emo_ir.ety with
          | Emo_check.BuilderType _ -> true
@@ -6695,6 +6703,65 @@ let rt_list_len () : W.func_type =
         W.Struct_get (t_vlist, 2);
         W.I64_extend_i32_s;
         W.Struct_new t_vint;
+      ];
+  }
+
+let rt_list_to_array () : W.func_type =
+  (* list_to_array(list) -> a fresh array front to back, a copy: the list's
+     nodes stay put and the array is its own. Locals: 1 list, 2 array,
+     3 i, 4 node. *)
+  {
+    W.ftype_idx = t_sig1;
+    flocals =
+      [
+        (1, W.RefNull t_vlist);
+        (1, W.RefNull t_anyarray);
+        (1, W.I32);
+        (1, W.RefNull t_lnode);
+      ];
+    fbody =
+      [
+        W.Local_get 0;
+        W.Ref_cast t_vlist;
+        W.Local_set 1;
+        W.Local_get 1;
+        W.Struct_get (t_vlist, 2);
+        W.Array_new_default t_anyarray;
+        W.Local_set 2;
+        W.Local_get 1;
+        W.Struct_get (t_vlist, 0);
+        W.Local_set 4;
+        W.I32_const 0;
+        W.Local_set 3;
+        W.Block
+          ( W.Void,
+            [
+              W.Loop
+                ( W.Void,
+                  [
+                    W.Local_get 3;
+                    W.Local_get 1;
+                    W.Struct_get (t_vlist, 2);
+                    W.I32_ge;
+                    W.Br_if 1;
+                    W.Local_get 2;
+                    W.Local_get 3;
+                    W.Local_get 4;
+                    W.Ref_cast t_lnode;
+                    W.Struct_get (t_lnode, 0);
+                    W.Array_set t_anyarray;
+                    W.Local_get 4;
+                    W.Ref_cast t_lnode;
+                    W.Struct_get (t_lnode, 2);
+                    W.Local_set 4;
+                    W.Local_get 3;
+                    W.I32_const 1;
+                    W.I32_add;
+                    W.Local_set 3;
+                    W.Br 0;
+                  ] );
+            ] );
+        W.Local_get 2;
       ];
   }
 
@@ -14469,6 +14536,8 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         (* the Bytes hex rendering, last in both modes *)
         rt_bytes_to_hex ();
         rt_param_check ~t_sig:t_param_check ();
+        (* the List copy, after the refusal pivot in both modes *)
+        rt_list_to_array ();
       ]
     @ List.map snd lowered @ List.map snd class_funcs @ List.map snd hidden
   in

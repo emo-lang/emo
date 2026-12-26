@@ -1,10 +1,11 @@
 import "term"
 
-// The input events' decode, read from a pipe: the gate feeds SGR mouse
-// reports and key bytes into stdin and pins what read_event answers —
-// a pipe decodes the same bytes a terminal sends, no raw mode needed.
-// The mouse's coordinates arrive 1-based and print 0-based; the
-// modifier bits are shift 1, ctrl 2, alt 4.
+// The input events' decode, read from a pipe: the gate feeds SGR and X10
+// mouse reports, bracketed paste, modifier keys and key bytes into stdin
+// and pins what read_event answers — a pipe decodes the same bytes a
+// terminal sends, no raw mode needed. The mouse's coordinates arrive
+// 1-based and print 0-based; the modifier bits are shift 1, ctrl 2,
+// alt 4, meta 8.
 //
 //   printf '\033[<0;10;5M\033[A...' | ./term_events
 //
@@ -34,6 +35,14 @@ def main() {
                 } else {
                   if e.kind() == term.EventKind.wheel_down {
                     println("wheel-down ${e.x()} ${e.y()} ${e.mods()}")
+                  } else {
+                    if e.kind() == term.EventKind.paste {
+                      println("paste ${e.text()}")
+                    } else {
+                      if e.kind() == term.EventKind.resize {
+                        println("resize ${e.x()} ${e.y()}")
+                      }
+                    }
                   }
                 }
               }

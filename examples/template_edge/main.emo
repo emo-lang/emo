@@ -115,9 +115,12 @@ case template.render_json("{{ x }}", json.string("bare")) {
 // ---- context refusals ----
 
 // The conversion refuses what has no json shape, naming the key path:
-// a List, Bytes, and an inner value; and a key that is not a String;
-// and a map that nests past the cap chasing a cycle.
-case template.render("{{ xs }}", { "xs": List.new([1, 2]) }) {
+// Bytes and an inner value; a key that is not a String; and a map that
+// nests past the cap chasing a cycle. A List value rides through its
+// `to_array` copy — ranged, indexed, joined, and measured like the array
+// it converts to — while the caller's deque stays intact.
+const steps = List.new(["plan", "build"])
+case template.render("{{ for s in steps }}{{ s }} {{ end }}| {{ steps | length }} | {{ steps[1] }} | {{ steps | join(\",\") }}", { "steps": steps }) {
   (R.error, why) then { println("list-value refused: " + why) }
   (R.ok, out)    then { println("list-value ok: " + out) }
 }
@@ -125,10 +128,11 @@ case template.render("{{ raw }}", { "raw": "hi".to_bytes() }) {
   (R.error, why) then { println("bytes-value refused: " + why) }
   (R.ok, out)    then { println("bytes-value ok: " + out) }
 }
-case template.render("{{ u.n }}", { "u": { "n": List.new([1]) } }) {
+case template.render("{{ u.n | join(\",\") }}", { "u": { "n": List.new([1]) } }) {
   (R.error, why) then { println("nested-list refused: " + why) }
   (R.ok, out)    then { println("nested-list ok: " + out) }
 }
+println("list intact: " + steps.to_string())
 case template.render("{{ x }}", Map.new((7, "lucky"))) {
   (R.error, why) then { println("int-key refused: " + why) }
   (R.ok, out)    then { println("int-key ok: " + out) }

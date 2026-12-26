@@ -66,19 +66,20 @@ case template.render(text, ctx) {
 ## The context is a Map
 
 `ctx` is a `Map` of plain values — string, integer, float, and boolean
-leaves, nested maps and arrays, written exactly as the data looks
-(`{ "user": { "name": "ada" } }`). Any `json.Json` value sits in a map
-unchanged, so part of the context can ride `json.decode`; and
-`render_json` takes a decoded tree itself as the whole context. The
-context root is the map itself: its keys are the paths a template
-names, in insertion order.
+leaves, nested maps and arrays, and a `List` value, written exactly as
+the data looks (`{ "user": { "name": "ada" } }`). A `List` rides through
+its `to_array` copy — the template sees an array and the caller's deque
+stays intact. Any `json.Json` value sits in a map unchanged, so part of
+the context can ride `json.decode`; and `render_json` takes a decoded
+tree itself as the whole context. The context root is the map itself:
+its keys are the paths a template names, in insertion order.
 
 The conversion is strict, like everything else in the package. A key
 that is not a `String` refuses (`the context key `7` is not a
 String`), a value without a json shape refuses naming the key path
-(`` `xs` is a List and cannot sit in a context `` — a `Bytes` too, and
-anything else without a text), and a map that nests past 64 levels
-refuses rather than chase a cycle.
+(`` `raw` is Bytes and cannot sit in a context `` — and anything else
+without a text), and a map that nests past 64 levels refuses rather
+than chase a cycle.
 
 The value split — what a hole renders, and what it refuses:
 

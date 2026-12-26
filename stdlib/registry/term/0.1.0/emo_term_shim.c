@@ -19,7 +19,9 @@
 #define _DEFAULT_SOURCE
 
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -215,6 +217,45 @@ static int64_t emo_term_pack(int kind, uint32_t code) {
   return ((int64_t)kind << 32) | (int64_t)code;
 }
 
+/* The modifier bits a modified escape-sequence key carries: shift 1,
+   ctrl 2, alt 4, meta 8, the same vocabulary the mouse events use.
+   xterm encodes the keyboard modifiers as 1 + shift + 2*alt + 4*ctrl;
+   the returned code is 0 for an unmodified key. */
+static int emo_term_pending_key_mods = 0;
+static int emo_term_last_button = 0;
+
+static int emo_term_parse_mods(const char *params) {
+  const char *semi = strchr(params, ';');
+  if (semi == NULL) {
+    return 0;
+  }
+  long n = strtol(semi + 1, NULL, 10);
+  if (n <= 1) {
+    return 0;
+  }
+  long k = n - 1;
+  int mods = 0;
+  if (k & 1) {
+    mods |= 1;
+  }
+  if (k & 4) {
+    mods |= 2;
+  }
+  if (k & 2) {
+    mods |= 4;
+  }
+  if (k & 8) {
+    mods |= 8;
+  }
+  return mods;
+}
+
+static int64_t emo_term_pack_modified(int kind, const char *params) {
+  int mods = emo_term_parse_mods(params);
+  emo_term_pending_key_mods = mods;
+  return emo_term_pack(kind, (uint32_t)mods);
+}
+
 /* 1 readable, 0 timed out, -1 error. */
 static int emo_term_wait_readable(int timeout_ms) {
   struct pollfd p = {STDIN_FILENO, POLLIN, 0};
@@ -283,43 +324,44 @@ static int64_t emo_term_csi_tilde(const char *params) {
   switch (n) {
   case 1:
   case 7:
-    return emo_term_pack(K_HOME, 0);
+    return emo_term_pack_modified(K_HOME, params);
   case 2:
-    return emo_term_pack(K_INSERT, 0);
+    return emo_term_pack_modified(K_INSERT, params);
   case 3:
-    return emo_term_pack(K_DELETE, 0);
+    return emo_term_pack_modified(K_DELETE, params);
   case 4:
   case 8:
-    return emo_term_pack(K_END, 0);
+    return emo_term_pack_modified(K_END, params);
   case 5:
-    return emo_term_pack(K_PAGE_UP, 0);
+    return emo_term_pack_modified(K_PAGE_UP, params);
   case 6:
-    return emo_term_pack(K_PAGE_DOWN, 0);
+    return emo_term_pack_modified(K_PAGE_DOWN, params);
   case 11:
-    return emo_term_pack(K_F1, 0);
+    return emo_term_pack_modified(K_F1, params);
   case 12:
-    return emo_term_pack(K_F2, 0);
+    return emo_term_pack_modified(K_F2, params);
   case 13:
-    return emo_term_pack(K_F3, 0);
+    return emo_term_pack_modified(K_F3, params);
   case 14:
-    return emo_term_pack(K_F4, 0);
+    return emo_term_pack_modified(K_F4, params);
   case 15:
-    return emo_term_pack(K_F5, 0);
+    return emo_term_pack_modified(K_F5, params);
   case 17:
-    return emo_term_pack(K_F6, 0);
+    return emo_term_pack_modified(K_F6, params);
   case 18:
-    return emo_term_pack(K_F7, 0);
+    return emo_term_pack_modified(K_F7, params);
   case 19:
-    return emo_term_pack(K_F8, 0);
+    return emo_term_pack_modified(K_F8, params);
   case 20:
-    return emo_term_pack(K_F9, 0);
+    return emo_term_pack_modified(K_F9, params);
   case 21:
-    return emo_term_pack(K_F10, 0);
+    return emo_term_pack_modified(K_F10, params);
   case 23:
-    return emo_term_pack(K_F11, 0);
+    return emo_term_pack_modified(K_F11, params);
   case 24:
-    return emo_term_pack(K_F12, 0);
+    return emo_term_pack_modified(K_F12, params);
   default:
+    emo_term_pending_key_mods = 0;
     return emo_term_pack(K_UNKNOWN, '~');
   }
 }
@@ -328,7 +370,8 @@ static int64_t emo_term_csi_tilde(const char *params) {
 
 /* The event kinds the Emo surface names: a key carries read_key's
    (Key, code) pair, the mouse kinds carry the button, the cell and the
-   modifier bits, and a tick is what a timed-out poll answers. */
+   modifier bits, a paste carries its run, a resize carries the new
+   columns and rows, and a tick is what a timed-out poll answers. */
 enum {
   EV_KEY = 0,
   EV_MOUSE_DOWN = 1,
@@ -336,7 +379,9 @@ enum {
   EV_MOUSE_MOVE = 3,
   EV_WHEEL_UP = 4,
   EV_WHEEL_DOWN = 5,
-  EV_TICK = 6
+  EV_PASTE = 6,
+  EV_RESIZE = 7,
+  EV_TICK = 8
 };
 
 /* The last decoded event: read_event and poll_event fill it, the
@@ -352,13 +397,90 @@ static struct {
   int mods;
 } emo_term_event = {EV_KEY, 0, 0, 0, 0, 0, 0};
 
-/* Control Sequence Introducer: Esc [ parameters final. Modifier
-    parameters (the ";5" in Esc [ 1 ; 5 A) are accepted and ignored —
-    the surface has no modifier bit yet, so Ctrl-Up reads as Up. */
+static void emo_term_event_store(int kind, int key, int code, int button,
+                                 int x, int y, int mods);
+static int64_t emo_term_read_paste(void);
+static bool emo_term_size(int64_t *columns, int64_t *rows);
+
+static int emo_term_read_byte_timeout(unsigned char *out) {
+  int w = emo_term_wait_readable(EMO_TERM_UTF8_TIMEOUT_MS);
+  if (w <= 0) {
+    return w;
+  }
+  return emo_term_read_one(out);
+}
+
+/* X10 mouse compatibility: `ESC [ M Cb Cx Cy`, the legacy encoding a
+   terminal without SGR sends. Cb is 32 plus the button and the
+   modifier bits, Cx and Cy are 32 plus the 1-based cell; the xterm
+   wheel buttons ride the 64 bit the SGR encoding's b carries. */
+static int64_t emo_term_read_x10_mouse(void) {
+  unsigned char cb = 0;
+  unsigned char cx = 0;
+  unsigned char cy = 0;
+  int r = emo_term_read_byte_timeout(&cb);
+  if (r < 0) {
+    emo_term_set_errno_error("read_key");
+    return -1;
+  }
+  if (r == 0) {
+    return emo_term_pack(K_UNKNOWN, 'M');
+  }
+  r = emo_term_read_byte_timeout(&cx);
+  if (r < 0) {
+    emo_term_set_errno_error("read_key");
+    return -1;
+  }
+  if (r == 0) {
+    return emo_term_pack(K_UNKNOWN, 'M');
+  }
+  r = emo_term_read_byte_timeout(&cy);
+  if (r < 0) {
+    emo_term_set_errno_error("read_key");
+    return -1;
+  }
+  if (r == 0) {
+    return emo_term_pack(K_UNKNOWN, 'M');
+  }
+  int code = (int)cb - 32;
+  int button = code & 3;
+  bool motion = (code & 32) != 0;
+  bool wheel = (code & 64) != 0;
+  int shift = (code & 4) ? 1 : 0;
+  int alt = (code & 8) ? 1 : 0;
+  int ctrl = (code & 16) ? 1 : 0;
+  int x = (cx > 32) ? (int)cx - 33 : 0;
+  int y = (cy > 32) ? (int)cy - 33 : 0;
+  int mods = shift * 1 + ctrl * 2 + alt * 4;
+  int kind;
+  int out_button = 0;
+  if (wheel) {
+    kind = (button == 0) ? EV_WHEEL_UP : EV_WHEEL_DOWN;
+  } else if (motion) {
+    kind = EV_MOUSE_MOVE;
+    out_button = (button < 3) ? button : 0;
+  } else if (button == 3) {
+    kind = EV_MOUSE_UP;
+    out_button = emo_term_last_button;
+  } else {
+    kind = EV_MOUSE_DOWN;
+    out_button = button;
+    emo_term_last_button = button;
+  }
+  emo_term_event_store(kind, 0, 0, out_button, x, y, mods);
+  emo_term_pending_key_mods = 0;
+  return 0;
+}
+
+/* Control Sequence Introducer: Esc [ parameters final. The keyboard
+   modifier parameter (the ";5" in Esc [ 1 ; 5 A) is decoded into the
+   key's code as the modifier bitmask (shift 1, ctrl 2, alt 4, meta 8),
+   0 for an unmodified key. */
 static int64_t emo_term_read_csi(void) {
   char params[32];
   size_t len = 0;
   params[0] = '\0';
+  emo_term_pending_key_mods = 0;
   for (;;) {
     int w = emo_term_wait_readable(EMO_TERM_UTF8_TIMEOUT_MS);
     if (w < 0) {
@@ -367,72 +489,91 @@ static int64_t emo_term_read_csi(void) {
     }
     unsigned char b = 0;
     if (w == 0 || emo_term_read_one(&b) <= 0) {
+      emo_term_pending_key_mods = 0;
       return emo_term_pack(K_UNKNOWN, 0);
     }
     if (b >= 0x40 && b <= 0x7e) {
       switch (b) {
       case 'A':
-        return emo_term_pack(K_UP, 0);
+        return emo_term_pack_modified(K_UP, params);
       case 'B':
-        return emo_term_pack(K_DOWN, 0);
+        return emo_term_pack_modified(K_DOWN, params);
       case 'C':
-        return emo_term_pack(K_RIGHT, 0);
+        return emo_term_pack_modified(K_RIGHT, params);
       case 'D':
-        return emo_term_pack(K_LEFT, 0);
+        return emo_term_pack_modified(K_LEFT, params);
       case 'H':
-        return emo_term_pack(K_HOME, 0);
+        return emo_term_pack_modified(K_HOME, params);
       case 'F':
-        return emo_term_pack(K_END, 0);
+        return emo_term_pack_modified(K_END, params);
       case 'Z':
-        return emo_term_pack(K_BACK_TAB, 0);
+        return emo_term_pack_modified(K_BACK_TAB, params);
       case 'P':
-        return emo_term_pack(K_F1, 0);
+        return emo_term_pack_modified(K_F1, params);
       case 'Q':
-        return emo_term_pack(K_F2, 0);
+        return emo_term_pack_modified(K_F2, params);
       case 'R':
-        return emo_term_pack(K_F3, 0);
+        return emo_term_pack_modified(K_F3, params);
       case 'S':
-        return emo_term_pack(K_F4, 0);
+        return emo_term_pack_modified(K_F4, params);
       case '~':
+        if (strtol(params, NULL, 10) == 200) {
+          return emo_term_read_paste();
+        }
         return emo_term_csi_tilde(params);
       case 'M':
       case 'm':
+        if (params[0] == '\0' && b == 'M') {
+          return emo_term_read_x10_mouse();
+        }
         /* SGR mouse: `ESC [ < b ; x ; y M/m`. The button byte's low two
            bits are the button, 32 marks a motion, 64 and 65 the wheel;
-           the modifier bits 4, 8 and 16 are shift, meta and ctrl, the
-           vocabulary `emo/ui`'s pointer events share as 1, 4 and 2.
-           The coordinates arrive 1-based and are stored 0-based. */
+           the modifier bits 4, 8 and 16 are shift, alt and ctrl, the
+           vocabulary the pointer events share as 1, 4 and 2. The
+           coordinates arrive 1-based and are stored 0-based. */
         if (params[0] == '<') {
           int button = 0;
           int x = 0;
           int y = 0;
           int shift = 0;
-          int meta = 0;
+          int alt = 0;
           int ctrl = 0;
           if (sscanf(params + 1, "%d;%d;%d", &button, &x, &y) == 3) {
             if (button & 4) {
               shift = 1;
             }
             if (button & 8) {
-              meta = 1;
+              alt = 1;
             }
             if (button & 16) {
               ctrl = 1;
             }
-            emo_term_event.kind = (b == 'm') ? EV_MOUSE_UP
-              : (button >= 64) ? ((button == 64) ? EV_WHEEL_UP : EV_WHEEL_DOWN)
-              : (button & 32) ? EV_MOUSE_MOVE : EV_MOUSE_DOWN;
-            emo_term_event.key = 0;
-            emo_term_event.code = 0;
-            emo_term_event.button = (button < 64) ? (button & 3) : 0;
-            emo_term_event.x = (x > 0) ? x - 1 : 0;
-            emo_term_event.y = (y > 0) ? y - 1 : 0;
-            emo_term_event.mods = shift * 1 + ctrl * 2 + meta * 4;
+            int kind;
+            int out_button = 0;
+            if (b == 'm') {
+              kind = EV_MOUSE_UP;
+              out_button = (button < 64) ? (button & 3) : 0;
+            } else if (button >= 64) {
+              kind = (button == 64) ? EV_WHEEL_UP : EV_WHEEL_DOWN;
+            } else if (button & 32) {
+              kind = EV_MOUSE_MOVE;
+              out_button = ((button & 3) < 3) ? (button & 3) : 0;
+            } else {
+              kind = EV_MOUSE_DOWN;
+              out_button = button & 3;
+              emo_term_last_button = out_button;
+            }
+            emo_term_event_store(kind, 0, 0, out_button, (x > 0) ? x - 1 : 0,
+                                 (y > 0) ? y - 1 : 0,
+                                 shift * 1 + ctrl * 2 + alt * 4);
+            emo_term_pending_key_mods = 0;
             return 0;
           }
         }
+        emo_term_pending_key_mods = 0;
         return emo_term_pack(K_UNKNOWN, b);
       default:
+        emo_term_pending_key_mods = 0;
         return emo_term_pack(K_UNKNOWN, b);
       }
     }
@@ -444,6 +585,7 @@ static int64_t emo_term_read_csi(void) {
 }
 
 static int64_t emo_term_read_escape(void) {
+  emo_term_pending_key_mods = 0;
   int w = emo_term_wait_readable(EMO_TERM_ESC_TIMEOUT_MS);
   if (w < 0) {
     emo_term_set_errno_error("read_key");
@@ -461,6 +603,7 @@ static int64_t emo_term_read_escape(void) {
   }
   /* Esc followed by a byte is the terminal's spelling of Alt+key. */
   if (b < 0x80) {
+    emo_term_pending_key_mods = 4;
     return emo_term_pack(K_ALT, b);
   }
   return emo_term_pack(K_UNKNOWN, b);
@@ -516,7 +659,11 @@ int64_t emo_term_read_key(void) {
     return emo_term_pack(K_EOF, 0);
   }
   if (b == 0x1b) {
-    return emo_term_read_escape();
+    int64_t rc = emo_term_read_escape();
+    if (rc == 0) {
+      return emo_term_pack(K_UNKNOWN, 0);
+    }
+    return rc;
   }
   if (b == 0x0d || b == 0x0a) {
     return emo_term_pack(K_ENTER, 0);
@@ -551,28 +698,173 @@ static void emo_term_event_store(int kind, int key, int code, int button,
   emo_term_event.mods = mods;
 }
 
+/* Bracketed paste: `ESC [ 200 ~` ... `ESC [ 201 ~` is one run, held in
+   this buffer until read_event hands the caller one paste event. */
+static char *emo_term_paste_buf = NULL;
+static size_t emo_term_paste_len = 0;
+static size_t emo_term_paste_cap = 0;
+
+static bool emo_term_paste_push(unsigned char byte) {
+  if (emo_term_paste_len + 1 >= emo_term_paste_cap) {
+    size_t cap = emo_term_paste_cap == 0 ? 128 : emo_term_paste_cap * 2;
+    char *grown = realloc(emo_term_paste_buf, cap);
+    if (grown == NULL) {
+      return false;
+    }
+    emo_term_paste_buf = grown;
+    emo_term_paste_cap = cap;
+  }
+  emo_term_paste_buf[emo_term_paste_len++] = (char)byte;
+  emo_term_paste_buf[emo_term_paste_len] = '\0';
+  return true;
+}
+
+/* The run ends at the six-byte terminator; an input that ends mid-paste
+   still answers the bytes collected so far, the next read event then
+   answers the end of input. */
+static int64_t emo_term_read_paste(void) {
+  emo_term_paste_len = 0;
+  if (emo_term_paste_buf != NULL) {
+    emo_term_paste_buf[0] = '\0';
+  }
+  for (;;) {
+    unsigned char b = 0;
+    int r = emo_term_read_one(&b);
+    if (r < 0) {
+      emo_term_set_errno_error("read_event");
+      return -1;
+    }
+    if (r == 0) {
+      break;
+    }
+    if (!emo_term_paste_push(b)) {
+      emo_term_set_error("read_event", "out of memory");
+      return -1;
+    }
+    if (emo_term_paste_len >= 6 &&
+        memcmp(emo_term_paste_buf + emo_term_paste_len - 6,
+               "\x1b[201~", 6) == 0) {
+      emo_term_paste_len -= 6;
+      emo_term_paste_buf[emo_term_paste_len] = '\0';
+      break;
+    }
+  }
+  emo_term_event_store(EV_PASTE, 0, 0, 0, 0, 0, 0);
+  emo_term_pending_key_mods = 0;
+  return 0;
+}
+
+/* SIGWINCH: the handler writes one byte to a self-pipe, so a poll over
+   stdin and the pipe wakes with a resize event. The handler is installed
+   on the first read_event or poll_event. */
+static int emo_term_winch_pipe[2] = {-1, -1};
+static bool emo_term_winch_installed = false;
+
+static void emo_term_winch_handler(int sig) {
+  (void)sig;
+  if (emo_term_winch_pipe[1] >= 0) {
+    char byte = 1;
+    ssize_t n = write(emo_term_winch_pipe[1], &byte, 1);
+    (void)n;
+  }
+}
+
+static void emo_term_install_winch(void) {
+  if (emo_term_winch_installed) {
+    return;
+  }
+  emo_term_winch_installed = true;
+  if (pipe(emo_term_winch_pipe) != 0) {
+    emo_term_winch_pipe[0] = -1;
+    emo_term_winch_pipe[1] = -1;
+    return;
+  }
+  for (int i = 0; i < 2; i++) {
+    fcntl(emo_term_winch_pipe[i], F_SETFL, O_NONBLOCK);
+  }
+  struct sigaction action;
+  memset(&action, 0, sizeof action);
+  action.sa_handler = emo_term_winch_handler;
+  sigemptyset(&action.sa_mask);
+  action.sa_flags = 0;
+  if (sigaction(SIGWINCH, &action, NULL) != 0) {
+    close(emo_term_winch_pipe[0]);
+    close(emo_term_winch_pipe[1]);
+    emo_term_winch_pipe[0] = -1;
+    emo_term_winch_pipe[1] = -1;
+  }
+}
+
+/* 1 stdin readable, 2 a resize is pending, 0 the wait ran out, -1 error. */
+static int emo_term_wait_event(int64_t timeout_ms) {
+  emo_term_install_winch();
+  struct pollfd fds[2];
+  fds[0].fd = STDIN_FILENO;
+  fds[0].events = POLLIN;
+  fds[0].revents = 0;
+  int count = 1;
+  if (emo_term_winch_pipe[0] >= 0) {
+    fds[1].fd = emo_term_winch_pipe[0];
+    fds[1].events = POLLIN;
+    fds[1].revents = 0;
+    count = 2;
+  }
+  int timeout = timeout_ms < 0 ? -1
+    : (timeout_ms > 0x7fffffff ? 0x7fffffff : (int)timeout_ms);
+  for (;;) {
+    int r = poll(fds, (nfds_t)count, timeout);
+    if (r < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return -1;
+    }
+    if (r == 0) {
+      return 0;
+    }
+    if (count == 2 && fds[1].revents != 0) {
+      char drain[64];
+      while (read(emo_term_winch_pipe[0], drain, sizeof drain) > 0) {
+      }
+      return 2;
+    }
+    if (fds[0].revents != 0) {
+      return 1;
+    }
+  }
+}
+
+static void emo_term_store_resize(void) {
+  int64_t columns = 0;
+  int64_t rows = 0;
+  if (!emo_term_size(&columns, &rows)) {
+    columns = 0;
+    rows = 0;
+  }
+  emo_term_event_store(EV_RESIZE, 0, 0, 0, (int)columns, (int)rows, 0);
+}
+
 /* One decoded event, from whatever read_key decodes — the event and the
    key surfaces read the same bytes, so the key decoder fills the event
    instead of packing. The answer: 0 an event was decoded, 1 the wait ran
    out (a poll's tick, the event left as a tick), 2 the input ended —
    a caller's signal to stop, not a tick to spin on. */
 static int64_t emo_term_read_event_one(int timeout_ms) {
-  unsigned char b = 0;
-  int r;
-  if (timeout_ms < 0) {
-    r = emo_term_read_one(&b);
-  } else {
-    r = emo_term_wait_readable(timeout_ms);
-    if (r == 0) {
-      emo_term_event_store(EV_TICK, 0, 0, 0, 0, 0, 0);
-      return 1;
-    }
-    if (r < 0) {
-      emo_term_set_errno_error("read_event");
-      return -1;
-    }
-    r = emo_term_read_one(&b);
+  int w = emo_term_wait_event(timeout_ms);
+  if (w < 0) {
+    emo_term_set_errno_error("read_event");
+    return -1;
   }
+  if (w == 0) {
+    emo_term_event_store(EV_TICK, 0, 0, 0, 0, 0, 0);
+    return 1;
+  }
+  if (w == 2) {
+    emo_term_store_resize();
+    return 0;
+  }
+  unsigned char b = 0;
+  int r = emo_term_read_one(&b);
   if (r < 0) {
     emo_term_set_errno_error("read_event");
     return -1;
@@ -582,8 +874,8 @@ static int64_t emo_term_read_event_one(int timeout_ms) {
   }
   if (b == 0x1b) {
     int64_t rc = emo_term_read_escape();
-    /* read_escape answers a packed key; a mouse report already stored
-       itself in the event and answers 0. */
+    /* read_escape answers a packed key; a mouse report or a paste
+       already stored itself in the event and answers 0. */
     if (rc == 0) {
       return 0;
     }
@@ -591,7 +883,7 @@ static int64_t emo_term_read_event_one(int timeout_ms) {
       return -1;
     }
     emo_term_event_store(EV_KEY, (int)((rc >> 32) & 31),
-      (int)(rc & 4294967295LL), 0, 0, 0, 0);
+      (int)(rc & 4294967295LL), 0, 0, 0, emo_term_pending_key_mods);
     return 0;
   }
   if (b == 0x0d || b == 0x0a) {
@@ -640,6 +932,8 @@ static const char *emo_term_event_name(int kind) {
   case EV_MOUSE_MOVE: return "move";
   case EV_WHEEL_UP: return "wheel-up";
   case EV_WHEEL_DOWN: return "wheel-down";
+  case EV_PASTE: return "paste";
+  case EV_RESIZE: return "resize";
   default: return "tick";
   }
 }
@@ -688,6 +982,10 @@ int64_t emo_term_event_x(void) { return emo_term_event.x; }
 int64_t emo_term_event_y(void) { return emo_term_event.y; }
 
 int64_t emo_term_event_mods(void) { return emo_term_event.mods; }
+
+const char *emo_term_event_text(void) {
+  return emo_term_paste_buf != NULL ? emo_term_paste_buf : "";
+}
 
 /* ---- the monotonic clock ---- */
 

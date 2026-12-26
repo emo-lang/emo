@@ -3,26 +3,33 @@ import "slog"
 // A logger is a value: name, minimum level, output format. Records
 // below the minimum print nothing, so the debug line here is silent.
 const app = slog.new("web", slog.Level.info, slog.Format.logfmt)
-app.debug("starting up", Map.new())
+app.debug("starting up")
 
-// Non-string values ride in as strings; interpolation renders them.
+// Typed attributes render by type: text by the line's quoting rule,
+// numbers and booleans bare.
 const port = 8080
-app.info("listening", { "addr": "127.0.0.1:${port}" })
-app.warn("slow query", { "ms": "412", "table": "users" })
-app.error("connection refused", { "attempt": "2" })
+app.info_with("listening", { "addr": slog.text("127.0.0.1:${port}"), "port": slog.i64(port) })
+app.info_with("measured", { "ratio": slog.f64(0.5), "span": slog.f64(2.0), "tls": slog.bool(false) })
+app.warn_with("slow query", { "ms": slog.i64(412), "table": slog.text("users") })
+app.error_with("connection refused", { "attempt": slog.i64(2) })
 
-// The json format renders the same record as one object per line.
+// The json format renders the same record as one object per line,
+// typed values bare and strings quoted.
 const jobs = slog.new("worker", slog.Level.debug, slog.Format.json)
-jobs.info("job done", { "job": "resize", "ms": "38" })
-jobs.debug("claimed", { "queue": "uploads" })
+jobs.info_with("job done", { "job": slog.text("resize"), "ms": slog.i64(38), "progress": slog.f64(0.25), "ok": slog.bool(true) })
+jobs.debug_with("claimed", { "queue": slog.text("uploads") })
+
+// With no attributes the level method takes the message alone.
+jobs.info("shutdown")
 
 // A child nests its name and inherits level and format.
 const db = app.child("db")
-db.info("migrated", { "steps": "3" })
+db.info_with("migrated", { "steps": slog.i64(3) })
+db.info("done")
 
 // Values that need it are quoted and escaped; UTF-8 rides through.
-app.info("multi word msg", { "note": "has \"quotes\" and=equals", "empty": "" })
-app.info("done", { "who": "世界" })
+app.info_with("multi word msg", { "note": slog.text("has \"quotes\" and=equals"), "empty": slog.text("") })
+app.info_with("done", { "who": slog.text("世界") })
 
 // enabled answers before the record is built.
 println(app.enabled(slog.Level.debug))

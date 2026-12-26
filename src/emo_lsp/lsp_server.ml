@@ -277,7 +277,10 @@ let expand_unit ~(modules : string list list) ~(packages : string list list)
     | [] -> ()
     | ds -> raise (Expansion_failed ds)
   in
-  match Emo_eval.expand_macros ~precheck ~extra_macros items with
+  let visible_extra =
+    Emo_check.visible_macros ~packages ~package_deps ~current extra_macros
+  in
+  match Emo_eval.expand_macros ~precheck ~extra_macros:visible_extra items with
   | expanded -> Expanded expanded
   | exception Expansion_failed ds -> Refused ds
   | exception Emo_eval.Error d -> Refused [ d ]

@@ -133,14 +133,14 @@ expect 0 "the core and its test type-check" "$rc"
 EMO_REGISTRY="$REG" "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the core's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 73 "all seventy-three core assertions pass" "$n"
+expect 78 "all seventy-eight core assertions pass" "$n"
 
 ( cd canvas && EMO_REGISTRY="$REG" "$EMO" check ui_fb_canvas.emo ) >/dev/null 2>&1 && rc=0 || rc=$?
 expect 0 "the canvas and its test type-check" "$rc"
 ( cd canvas && EMO_REGISTRY="$REG" "$EMO" run test.emo ) >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the canvas's test runs to the end" "$rc"
 n=$(grep -c '^ok ' "$OUT.run" || true)
-expect 64 "all sixty-four canvas assertions pass" "$n"
+expect 76 "all seventy-six canvas assertions pass" "$n"
 
 ( cd frame && EMO_REGISTRY="$REG" "$EMO" check ui_fb_frame.emo ) >/dev/null 2>&1 && rc=0 || rc=$?
 expect 0 "the first frame type-checks" "$rc"
@@ -358,19 +358,11 @@ check_golden shapes shapes/expected.txt \
 # The type's parse facts (emo-desktop A17.2): the faces read whole and
 # the strikes at the grid's three pixel sizes — the metrics the grid
 # pinned, the parse slices, sample advances, and the digests that pin
-# the parse and the scaled advances whole. The golden carries no
-# surface, so the package's interface calls have no implementor in its
-# program and the two bytecode targets refuse at build time; the
-# refusals are pinned the way the 48x32 screen's wasm one is.
+# the parse and the scaled advances whole. `ui_fb`'s clipping surface
+# carries a `Surface` implementor into every consumer, so all five
+# hosted targets build and print the interpreter's bytes.
 check_golden type type/expected.txt \
-  "$PWD/.emo-build/check/type" "type parse facts" ocaml c typescript
-golden_build type wasm "$PWD/.emo-build/check/type/wasm" && rc=0 || rc=$?
-got=$(grep -o -m1 "method \`at\` has no static dispatch" "$OUT.log" | head -1 || true)
-expect "method \`at\` has no static dispatch" \
-  "the type golden --target wasm says why" "$got"
-golden_build type beam "$PWD/.emo-build/check/type/beam" && rc=0 || rc=$?
-got=$(grep -o -m1 "method \`present\` has no dispatch" "$OUT.log" | head -1 || true)
-expect "method \`present\` has no dispatch" \
-  "the type golden --target beam says why" "$got"
+  "$PWD/.emo-build/check/type" "type parse facts" \
+  ocaml c typescript wasm beam
 
 exit $fail

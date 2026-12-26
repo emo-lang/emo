@@ -30,6 +30,7 @@
 //                               no one at the keyboard
 
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -503,6 +504,19 @@ static NSColor *emo_color(int64_t r, int64_t g, int64_t b, int64_t a) {
                              alpha:(CGFloat)(a & 255) / 255.0];
 }
 
+// The rich look's gradient sublayer sits beneath the widget's own drawing
+// and leaves when a flat fill replaces the ramp.
+static void emo_drop_gradient(NSView *v) {
+  if (v == nil || v.layer == nil) {
+    return;
+  }
+  for (CALayer *layer in [v.layer.sublayers copy]) {
+    if ([layer.name isEqualToString:@"emo-gradient"]) {
+      [layer removeFromSuperlayer];
+    }
+  }
+}
+
 // A label and a button are both NSTextField subclasses (a button through
 // its cell), so the text colour and the font are set through whichever
 // the handle is; a field edits its own string the same way.
@@ -528,6 +542,7 @@ void ui_set_fill(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a) {
   @autoreleasepool {
     id view = handle_to_id(child);
     NSColor *c = emo_color(r, g, b, a);
+    emo_drop_gradient((NSView *)view);
     if ([view isKindOfClass:[NSButton class]]) {
       ((NSButton *)view).wantsLayer = YES;
       ((NSButton *)view).layer.backgroundColor = c.CGColor;
@@ -585,6 +600,111 @@ void ui_set_border(int64_t child, double width, int64_t r, int64_t g,
     }
     v.layer.borderWidth = (CGFloat)width;
     v.layer.borderColor = emo_color(r, g, b, a).CGColor;
+  }
+}
+
+// ---- The rich look (step 108) ------------------------------------------
+//
+// The gradient is a CAGradientLayer under the widget, replacing the flat
+// fill; the shadow is the layer's own shadow; the italic face converts
+// the widget's font; the run's seat is the control's alignment.
+
+void ui_set_gradient(int64_t child, int64_t r0, int64_t g0, int64_t b0,
+                     int64_t a0, int64_t r1, int64_t g1, int64_t b1,
+                     int64_t a1, bool vertical) {
+  @autoreleasepool {
+    id view = handle_to_id(child);
+    if (![view isKindOfClass:[NSView class]]) {
+      return;
+    }
+    NSView *v = (NSView *)view;
+    v.wantsLayer = YES;
+    if ([view isKindOfClass:[NSButton class]]) {
+      ((NSButton *)view).layer.backgroundColor = NSColor.clearColor.CGColor;
+    } else if ([view isKindOfClass:[NSTextField class]]) {
+      NSTextField *field = (NSTextField *)view;
+      field.drawsBackground = YES;
+      field.backgroundColor = NSColor.clearColor;
+    } else {
+      v.layer.backgroundColor = NSColor.clearColor.CGColor;
+    }
+    CAGradientLayer *g = nil;
+    for (CALayer *layer in v.layer.sublayers) {
+      if ([layer isKindOfClass:[CAGradientLayer class]] &&
+          [layer.name isEqualToString:@"emo-gradient"]) {
+        g = (CAGradientLayer *)layer;
+      }
+    }
+    if (g == nil) {
+      g = [CAGradientLayer layer];
+      g.name = @"emo-gradient";
+      [v.layer insertSublayer:g atIndex:0];
+    }
+    g.frame = v.bounds;
+    g.colors = @[
+      (id)emo_color(r0, g0, b0, a0).CGColor,
+      (id)emo_color(r1, g1, b1, a1).CGColor
+    ];
+    if (vertical) {
+      g.startPoint = CGPointMake(0.5, 1.0);
+      g.endPoint = CGPointMake(0.5, 0.0);
+    } else {
+      g.startPoint = CGPointMake(0.0, 0.5);
+      g.endPoint = CGPointMake(1.0, 0.5);
+    }
+  }
+}
+
+void ui_set_italic(int64_t child, bool italic) {
+  @autoreleasepool {
+    id view = handle_to_id(child);
+    if (![view isKindOfClass:[NSControl class]]) {
+      return;
+    }
+    NSControl *control = (NSControl *)view;
+    NSFont *font = control.font ?: [NSFont systemFontOfSize:0.0];
+    NSFontManager *manager = [NSFontManager sharedFontManager];
+    NSFont *converted =
+        italic ? [manager convertFont:font toHaveTrait:NSItalicFontMask]
+               : [manager convertFont:font toNotHaveTrait:NSItalicFontMask];
+    if (converted != nil) {
+      control.font = converted;
+    }
+  }
+}
+
+void ui_set_shadow(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a,
+                   double radius, double dx, double dy) {
+  @autoreleasepool {
+    id view = handle_to_id(child);
+    if (![view isKindOfClass:[NSView class]]) {
+      return;
+    }
+    NSView *v = (NSView *)view;
+    v.wantsLayer = YES;
+    v.layer.shadowColor = emo_color(r, g, b, a).CGColor;
+    v.layer.shadowOpacity = 1.0f;
+    v.layer.shadowRadius = (CGFloat)radius;
+    // The style's dy points down; a view's layer coordinates point up.
+    v.layer.shadowOffset = CGSizeMake((CGFloat)dx, (CGFloat)(0.0 - dy));
+    v.layer.masksToBounds = NO;
+  }
+}
+
+void ui_set_text_align(int64_t child, int64_t mode) {
+  @autoreleasepool {
+    id view = handle_to_id(child);
+    if (![view isKindOfClass:[NSControl class]]) {
+      return;
+    }
+    NSControl *control = (NSControl *)view;
+    if (mode == 1) {
+      control.alignment = NSTextAlignmentCenter;
+    } else if (mode == 2) {
+      control.alignment = NSTextAlignmentRight;
+    } else {
+      control.alignment = NSTextAlignmentLeft;
+    }
   }
 }
 

@@ -286,6 +286,7 @@ let builtin_type_members : (string * (string * string) list) list =
         m "push_back" "def push_back(x T) List[T]";
         m "pop_front" "def pop_front() T";
         m "pop_back" "def pop_back() T";
+        m "to_array" "def to_array() Array[T]";
         m "length" "def length() Int64";
       ] );
     ( "ArrayBuilder",
@@ -725,14 +726,24 @@ let member_items (ix : Ix.t) (items : Emo_ast.item list) (text : string)
           ]
       | _ -> []
     in
-    let indexed =
-      new_item
-      @ List.map symbol_item
-          (List.filter
-             (fun (s : Ix.symbol) -> s.Ix.kind <> Ix.Kind.constructor)
-             members)
+    let declarations =
+      List.map symbol_item
+        (List.filter
+           (fun (s : Ix.symbol) -> s.Ix.kind <> Ix.Kind.constructor)
+           members)
     in
-    if indexed <> [] then indexed
+    (* A module file that is also a module directory answers both fronts
+       at one dot: its own declarations plus the child modules next to it
+       under the same prefix. The children rank before the declarations
+       (sortText module 1, symbol 2), after any `new`; a pure directory
+       prefix still falls through to the segment fallback below. *)
+    let children =
+      match Ix.module_file ix segments with
+      | Some _ -> module_segment_items ~ix ~file segments
+      | None -> []
+    in
+    if new_item <> [] || declarations <> [] || children <> [] then
+      new_item @ children @ declarations
     else
       (* No declaration answers the receiver: complete from the language's
          method surface when its type names a builtin, else from the

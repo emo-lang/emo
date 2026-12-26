@@ -26,9 +26,10 @@ import "json"
 // the template renders, the program computes.
 //
 // The context is a Map of plain values — `{ "title": "Quarterly",
-// "user": { "name": "Ada" } }` renders as written — and a json.Json
-// value sits in a context unchanged, so a `json.decode` tree rides
-// inside. `render_json` takes the decoded tree itself as the whole
+// "user": { "name": "Ada" } }` renders as written — and a List rides
+// through its `to_array` copy, leaving the caller's deque intact; a
+// json.Json value sits in a context unchanged, so a `json.decode` tree
+// rides inside. `render_json` takes the decoded tree itself as the whole
 // context. Numbers render through the float package's exact-decimal
 // text — byte-identical with a json decode by construction. The value
 // split: strings verbatim, integers decimal, floats exact-decimal,

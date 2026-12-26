@@ -234,8 +234,8 @@ split.
   writer-shaped form.
 - **HTTP/1.1 only.** No HTTP/2, no WebSocket, no response chunking, no
   compression, no host-based patterns — each a named follow-up at most.
-- **No `Date` unless injected** — see `with_date`; the language has no
-  clock primitive.
+- **No `Date` unless injected** — see `with_date`; the package stays
+  clock-free (`time`'s UTC clock is the reading).
 - **Percent-decoding is printable-ASCII only.** An escape decoding
   outside 0x20–0x7E is refused with the byte named; byte-exact query
   and path values wait on a public Bytes bridge.

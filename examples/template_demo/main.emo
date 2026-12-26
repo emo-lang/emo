@@ -105,3 +105,13 @@ case template.render_json("{{ who }} did {{ n }} ({{ ok }})", doc) {
   (R.error, why) then { println("error: " + why) }
   (R.ok, out)    then { println(out) }
 }
+
+// ---- a List context ----
+
+// A List value rides through its `to_array` copy: the template sees an
+// array and the caller's list stays intact.
+const steps = List.new(["plan", "build"])
+case template.render("{{ for s in steps }}{{ s }} {{ end }}", { "steps": steps }) {
+  (R.error, why) then { println("error: " + why) }
+  (R.ok, out)    then { println(out) }
+}

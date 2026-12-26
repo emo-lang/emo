@@ -152,6 +152,71 @@ def paint_checks() {
     "and its bracketed label in light ink over it")
 }
 
+// ---- the rich style's paint (step 108) --------------------------------
+//
+// The gradient ground runs along its axis, the text seat moves the run
+// inside its box, an overflow clip keeps a child inside its frame, and
+// a shadow lands behind the box.
+
+def rich_paint_checks() {
+  const f = iface()
+  const ramp = ui_fb_canvas.canvas(8, 6)
+  ui_fb.paint(ui.column([], ui.style().with_gradient(ui.linear(0xFFFF0000,
+    0xFF0000FF, ui.GradientAxis.vertical))), ramp, f)
+  word_is(ramp.at(0, 0), 0xFF0000,
+    "a vertical gradient starts at the first stop")
+  word_is(ramp.at(0, 5), 0x0000FF, "and ends at the second")
+
+  const band = ui_fb_canvas.canvas(4, 2)
+  ui_fb.paint(ui.column([], ui.style().with_gradient(ui.linear(0xFFFF0000,
+    0xFF0000FF, ui.GradientAxis.horizontal))), band, f)
+  word_is(band.at(0, 0), 0xFF0000, "a horizontal gradient starts left")
+  word_is(band.at(3, 0), 0x0000FF, "and ends right")
+
+  const centred = ui_fb_canvas.canvas(24, 16)
+  centred.fill(0, 0, 24, 16, 0xD8D0C0)
+  ui_fb.paint(ui.text("a", ui.style().with_text_align(ui.TextAlign.center)),
+    centred, f)
+  word_is(centred.at(9, 8), 0x292931,
+    "a centred run sits in the middle of its box")
+
+  const right = ui_fb_canvas.canvas(24, 16)
+  right.fill(0, 0, 24, 16, 0xD8D0C0)
+  ui_fb.paint(ui.text("a", ui.style().with_text_align(ui.TextAlign.end)),
+    right, f)
+  word_is(right.at(17, 8), 0x292931, "an end-aligned run seats at the right")
+
+  const clipped = ui_fb_canvas.canvas(12, 6)
+  ui_fb.paint(ui.column([
+    ui.column([
+      ui.row([], ui.style().with_width(10.0).with_height(4.0))
+    ], ui.style().with_width(5.0).with_height(4.0).with_clip(true))
+  ], ui.style()), clipped, f)
+  word_is(clipped.at(2, 1), 0xC0C8D8,
+    "an overflow clip keeps a child inside its frame")
+  word_is(clipped.at(8, 1), 0xD8D0C0,
+    "and leaves the parent's ground past it")
+
+  const clipped_text = ui_fb_canvas.canvas(40, 24)
+  ui_fb.paint(ui.column([
+    ui.column([
+      ui.text("aaaa", ui.style())
+    ], ui.style().with_width(10.0).with_height(24.0).with_clip(true))
+  ], ui.style()), clipped_text, f)
+  check(clipped_text.at(2, 8) != 0xD8D0C0,
+    "a clipped run keeps the glyphs inside the frame")
+  word_is(clipped_text.at(11, 8), 0xD8D0C0,
+    "and cuts the ones past its edge")
+
+  const cast = ui_fb_canvas.canvas(24, 24)
+  ui_fb.paint(ui.column([
+    ui.column([], ui.style().with_width(6.0).with_height(6.0).with_shadow(
+      ui.shadow(0x80FF0000, 4.0, 8.0, 6.0)))
+  ], ui.style()), cast, f)
+  word_is(cast.at(0, 0), 0xD8D0C0, "the frame sits over its shadow")
+  check(cast.at(10, 8) != 0xD8D0C0, "and a shadow lands behind the frame")
+}
+
 // ---- the pointer sprite on a surface ----------------------------------
 //
 // The cells named here are the drawing's (`../pointer.emo`): the tip at
@@ -360,6 +425,7 @@ canvas_pointer_checks()
 canvas_checks()
 glyph_checks()
 paint_checks()
+rich_paint_checks()
 pointer_checks()
 shape_checks()
 ppm_checks()

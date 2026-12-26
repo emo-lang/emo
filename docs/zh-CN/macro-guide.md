@@ -183,7 +183,7 @@ class Point {
 class Point { ... }
 ```
 
-完整实例在 [`examples/derive_shared_macro_demo`](../../examples/derive_shared_macro_demo/main.emo)——`eq_macros.emo` 里一次派生，`main.emo` 里两个类应用。
+完整实例在 [`examples/derive_shared_macro_demo`](../../examples/derive_shared_macro_demo/main.emo)——`eq_macros.emo` 里一次派生，`main.emo` 里两个类应用。另一个包里的宏只有在应用方所在包于 `deps` 里声明了那个包时才可用（E5008 可见性规则;传递依赖的宏仍然隐藏）。
 
 ## 规则与限制
 
@@ -192,7 +192,7 @@ class Point { ... }
 - **拼接被检查**：生成代码像手写代码一样让构建失败——转发个数错的 wrapper 死于普通检查器错误。
 - **被装饰 def 的递归指向最终的、装饰后的绑定**——生成的 wrapper 才是存在的东西，体看到的就是它(刻意区别于 Python)。
 - **声明结构归构造器**：洞拼接表达式树;def 的名字、参数、结果用 API 构造。字段树带名不带类型，所以类型感知派生(JSON)等那个缺口。
-- **包边界**：宏在包树内解析;require 库宏是有名后续。
+- **包边界**：应用方所在包必须在 `deps` 里声明依赖包才能用它的宏（与 E5008 一致）;同一包内的兄弟模块不需要。
 
 ## 错误码
 
@@ -209,6 +209,7 @@ class Point { ... }
 | E4308 | 宏 raise——带消息的拒绝 |
 | E4309 | quote 洞不是表达式树 |
 | E4310 | `@` 应用到宏 def |
+| E5008 | 宏所在包不在应用方包的 `deps` 里 |
 
 ## 四个可跑试点
 

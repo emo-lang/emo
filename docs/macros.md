@@ -327,10 +327,13 @@ apply it qualified, and the output is byte-identical across the
 interpreter, the c binary, and the TypeScript output — code written once
 and shared, with nothing shipped but the classes and their equality.
 
-Still open: macros across **package boundaries** (a require-scoped
-library macro) — the table already carries every registered file, and
-the visibility rule (E5008's deps discipline) is what remains to
-decide.
+Package visibility follows E5008's deps discipline: a macro in another
+package applies only when the applying module's package declares that
+package in `deps` (the root project sees its own modules and its direct
+deps; a package sees its own subtree and its declared deps; a transitive
+dependency's macro stays hidden), and an application across an
+undeclared boundary refuses with E5008 naming the package. The editor's
+macro gate applies the same rule.
 
 ## Visibility: `emo dump`
 
@@ -392,8 +395,10 @@ derive step, where cross-package derivation is the actual use.
    macro table, qualified applications `@mod.macro`, shadowing, and
    cross-module argument checks — `examples/derive_shared_macro_demo` shows a
    derivation written once in a sibling module applying to two classes
-   in another. Still open in this territory: package-boundary macros and
-   the items named below.
+   in another. Package-boundary macros landed with E5008's visibility
+   rule: a declared deps entry is required across packages, and an
+   undeclared boundary refuses with E5008. The items named below stay
+   open.
 
 ## Trade-offs recorded
 

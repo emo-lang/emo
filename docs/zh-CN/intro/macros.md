@@ -58,7 +58,7 @@ def double(n Int64) Int64 {
 
 ## 跨模块宏
 
-宏模块是普通模块，其 `#macro` def 没有运行期存在：应用通过程序的宏表解析，拼写是限定的，与值引用同一路径形状——一个模块里的 `// @eq_macros.derive_eq` 应用兄弟模块 `eq_macros.emo` 里声明的宏。裸名 `@macro` 只在声明模块内解析，同名的本地宏遮蔽外部宏。编译期参数检查跨模块成立(个数与类型对外部宏的已声明参数)，自足规则对一切宏体成立。完整实例在 [`examples/derive_shared_macro_demo`](../../../examples/derive_shared_macro_demo/main.emo)：一次编写，另一个模块里的两个类应用。
+宏模块是普通模块，其 `#macro` def 没有运行期存在：应用通过程序的宏表解析，拼写是限定的，与值引用同一路径形状——一个模块里的 `// @eq_macros.derive_eq` 应用兄弟模块 `eq_macros.emo` 里声明的宏。裸名 `@macro` 只在声明模块内解析，同名的本地宏遮蔽外部宏。编译期参数检查跨模块成立(个数与类型对外部宏的已声明参数)，自足规则对一切宏体成立。跨包宏遵循 E5008 的可见性规则：另一个包里的宏只有在应用方所在包于 `deps` 里声明了那个包时才可用（根项目可见自己的模块与直接依赖;传递依赖的宏保持隐藏），越过未声明边界会以 E5008 拒绝。完整实例在 [`examples/derive_shared_macro_demo`](../../../examples/derive_shared_macro_demo/main.emo)：一次编写，另一个模块里的两个类应用。
 
 ## 宏不是什么
 

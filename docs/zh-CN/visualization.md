@@ -516,12 +516,18 @@ enum Weight { regular, bold }
 
 ### 输出缓冲
 
-Emo 没有 `StringBuilder` 也没有 `join`，`Bytes` 是定长的，而标准库的
-`bufio` 包只有原生目标(`targets = ["ocaml", "c"]`，因为它构建在 `os`
-之上)，所以一个五目标的渲染器用不上它的内存汇。于是渲染器自带一个内部
-`Buffer`：`List` 里的分块加一个字节计数，终结的 `to_string` 开一个精确
-长度的 `Bytes` 把每块拷一次(线性;`Bytes` 没有批量写，所以是逐字节拷)。
-`SvgRenderer.finish()` 经由它返回。
+Emo 没有 `StringBuilder` 也没有 `join`，而 `Bytes` 是定长的;标准库的
+`bytes` 包在全部五个 hosted 目标上提供内存汇。`bytes.Sink` 用 `List`
+积累分块(写入是线性的)，`to_string` 开一个精确长度的 `Bytes` 把每块
+拷一次(线性;`Bytes` 没有批量写，所以是逐字节拷)，且不耗掉已积累的内
+容。渲染器经由 `internal.buffer.Buffer` 写——它只是包在 `bytes.sink()`
+外面的一层流式外观，加上 `write_f64`、`write_int` 和 sRGB 的
+`write_color` 检查;`join()` 回答内存汇的字节，`SvgRenderer.finish()`
+经由它返回。
+
+*(2026-12-25 更新：`bufio` 现在跑在 `io` 之上、是纯 Emo，声明
+`ocaml`、`c`、`wasm`;`bytes.Sink` 则覆盖全部五个 hosted 目标。本节
+原来描述的私有分块双胞胎已经不在——`bytes` 内存汇取代了它。)*
 
 ### 分面
 
@@ -762,9 +768,10 @@ Seaborn 对等”从目标表述中删掉，换成声明清楚的档位 T0 + T1�
     不设 `z`。
 21. **颜色——`(Int64, Int64, Int64)`，0–255。** 不透明度单独;`plot.rgb`
     校验范围;色图在 `Float64` 里插值。
-22. **输出缓冲——内部带分块的 `Buffer`**，因为 `bufio` 只有原生目标
-    (`targets = ["ocaml", "c"]`)而 `plot` 是五个;`to_string` 是终结
-    操作。
+22. **输出缓冲——包在薄内部 `Buffer` 之后的 `bytes.Sink`**，标准库的
+    分块内存汇，覆盖全部五个 hosted 目标;外观层加上
+    `write_f64`/`write_int`/`write_color` 助手，并经 `join` 回答内存
+    汇的字节。
 23. **分面——层级排序、行列网格、默认 `Share.all`、一条图例、每面板
     标签、层级不匹配留空。**
 24. **主题——挂在 `Figure` 上的值**，含背景/前景、网格/轴/标题/标签

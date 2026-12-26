@@ -18,7 +18,7 @@ import "os"
 //   update <path> <n> <rows>       n primary-key UPDATEs, autocommit
 //
 // `bench/run.sh` supplies the sizes and times the binary; this program
-// never measures itself (the language has no clock).
+// never measures itself — the timing stays the shell's.
 
 def arg(argv Array[String], i Int64, fallback Int64) Int64 {
   if i < argv.length() {

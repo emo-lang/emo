@@ -1,3 +1,5 @@
+import "float"
+
 // The structured logger: one line per record, either logfmt or JSON,
 // filtered by a minimum level. Pure Emo over the shared runtimes, so
 // every target the package declares answers with the same bytes.
@@ -7,18 +9,26 @@
 // minimum level, and the format — a logger is an ordinary value, with
 // nothing to configure or tear down behind the scenes.
 // Records go to stdout through one `println` each, and carry no
-// timestamp: Emo has no clock, and deterministic output is worth more
-// than stamps the caller would have to fake. A caller with a time in
-// hand passes it as an ordinary attribute.
+// timestamp: a stamp the record format does not own would make the
+// same record print differently on different targets and in the
+// tests, and deterministic output is worth more. A caller with a time
+// in hand — `time.now()` answers — passes it as an ordinary attribute.
 //
 // Levels are ordered, debug < info < warn < error. A record below the
 // logger's minimum prints nothing; `enabled` answers the same
-// question before the caller builds the record. Attrs are a
-// Map[String, String] — render numbers and booleans by interpolation
-// before the call ("${port}"). Keys are strict: ASCII letters,
-// digits, `_`, `.`, `-` only, so a key reads the same in both
-// formats. Every rejection raises an ordinary Emo exception saying
-// exactly what failed; filtering is the only silence.
+// question before the caller builds the record. The level methods take
+// the message alone (`info(msg)` for a record with no attributes); the
+// `_with` form adds the attrs, the `http.request`/`request_with`
+// pairing — a class holds one def per name.
+//
+// Attrs are a Map[String, Attr]: typed values (`slog.text`,
+// `slog.i64`, `slog.f64`, `slog.bool`) that both formats render by
+// kind — JSON quotes text and leaves numbers and booleans bare, logfmt
+// renders text by its quoting rule and numbers and booleans bare.
+// Keys are strict: ASCII letters, digits, `_`, `.`, `-` only, so a key
+// reads the same in both formats. Every rejection raises an ordinary
+// Emo exception saying exactly what failed; filtering is the only
+// silence.
 //
 // The manifest declares the five targets Map reached — the runtimes
 // that answer every call this package makes.
@@ -28,6 +38,41 @@
 enum Level { debug, info, warn, error }
 
 enum Format { logfmt, json }
+
+// The kind an Attr carries. Emo has no sum types, so an Attr holds all
+// four value fields and the kind names the one that is real.
+enum AttrKind { text, i64, f64, bool }
+
+// One attribute value, built by the constructors below — slog.text(v),
+// slog.i64(n), slog.f64(x), slog.bool(ok). Both formats render the
+// value by its kind: JSON quotes text and leaves numbers and booleans
+// bare; logfmt renders text by its quoting rule and leaves numbers and
+// booleans bare.
+class Attr {
+  def init(kind AttrKind, text String, i64 Int64, f64 Float64, flag Bool) {
+    self.kind = kind
+    self.text = text
+    self.i64 = i64
+    self.f64 = f64
+    self.flag = flag
+  }
+}
+
+def text(v String) Attr {
+  return Attr.new(kind: AttrKind.text, text: v, i64: 0, f64: 0.0, flag: false)
+}
+
+def i64(v Int64) Attr {
+  return Attr.new(kind: AttrKind.i64, text: "", i64: v, f64: 0.0, flag: false)
+}
+
+def f64(v Float64) Attr {
+  return Attr.new(kind: AttrKind.f64, text: "", i64: 0, f64: v, flag: false)
+}
+
+def bool(v Bool) Attr {
+  return Attr.new(kind: AttrKind.bool, text: "", i64: 0, f64: 0.0, flag: v)
+}
 
 // ---- the logger ----
 
@@ -57,25 +102,41 @@ class Logger {
     }
   }
 
-  def debug(msg String, attrs Map[String, String]) {
+  def debug(msg String) {
+    self.emit(Level.debug, msg, Map.new())
+  }
+
+  def info(msg String) {
+    self.emit(Level.info, msg, Map.new())
+  }
+
+  def warn(msg String) {
+    self.emit(Level.warn, msg, Map.new())
+  }
+
+  def error(msg String) {
+    self.emit(Level.error, msg, Map.new())
+  }
+
+  def debug_with(msg String, attrs Map[String, Attr]) {
     self.emit(Level.debug, msg, attrs)
   }
 
-  def info(msg String, attrs Map[String, String]) {
+  def info_with(msg String, attrs Map[String, Attr]) {
     self.emit(Level.info, msg, attrs)
   }
 
-  def warn(msg String, attrs Map[String, String]) {
+  def warn_with(msg String, attrs Map[String, Attr]) {
     self.emit(Level.warn, msg, attrs)
   }
 
-  def error(msg String, attrs Map[String, String]) {
+  def error_with(msg String, attrs Map[String, Attr]) {
     self.emit(Level.error, msg, attrs)
   }
 
   // Every call validates the keys, then filters — a bad key is a
   // mistake even when the record would not have printed.
-  def emit(level Level, msg String, attrs Map[String, String]) {
+  def emit(level Level, msg String, attrs Map[String, Attr]) {
     const keys = attrs.keys()
     check_keys(keys, 0)
     if self.enabled(level) {
@@ -102,24 +163,40 @@ def check_name(name String) {
 // ---- the logfmt line ----
 
 // level=info logger=web msg=... key=value, attrs in map order.
-def logfmt_line(name String, level Level, msg String, keys Array[String], attrs Map[String, String]) String {
-  const head = "level=" + level_name(level) + " logger=" + logfmt_value(name) + " msg=" + logfmt_value(msg)
+def logfmt_line(name String, level Level, msg String, keys Array[String], attrs Map[String, Attr]) String {
+  const head = "level=" + level_name(level) + " logger=" + logfmt_text(name) + " msg=" + logfmt_text(msg)
   return logfmt_attrs(keys, attrs, 0, head)
 }
 
-def logfmt_attrs(keys Array[String], attrs Map[String, String], i Int64, acc String) String {
+def logfmt_attrs(keys Array[String], attrs Map[String, Attr], i Int64, acc String) String {
   if i < keys.length() {
     const key = keys[i]
-    return logfmt_attrs(keys, attrs, i + 1, acc + " " + key + "=" + logfmt_value(attrs.get(key)))
+    return logfmt_attrs(keys, attrs, i + 1, acc + " " + key + "=" + logfmt_attr(attrs.get(key)))
   }
   return acc
 }
 
-// A value renders bare when every byte survives the line unquoted:
-// printable ASCII other than `"`, `=`, `\`, or a UTF-8 continuation
-// byte (text rides through). Empty, spaces, control bytes, and the
-// quote set render quoted with escapes.
-def logfmt_value(text String) String {
+// A value renders by its kind: text by the line's quoting rule,
+// numbers and booleans bare — an Int64 as its decimal text, a Float64
+// as float.to_text's shortest round-trip text, a Bool as true or
+// false.
+def logfmt_attr(attr Attr) String {
+  case attr.kind {
+    AttrKind.text then { return logfmt_text(attr.text) }
+    AttrKind.i64 then { return attr.i64.to_string() }
+    AttrKind.f64 then { return float.to_text(attr.f64) }
+    AttrKind.bool then {
+      if attr.flag { return "true" }
+      return "false"
+    }
+  }
+}
+
+// A text value renders bare when every byte survives the line
+// unquoted: printable ASCII other than `"`, `=`, `\`, or a UTF-8
+// continuation byte (text rides through). Empty, spaces, control
+// bytes, and the quote set render quoted with escapes.
+def logfmt_text(text String) String {
   const src = text.to_bytes()
   if src.length() > 0 && bare_run(src, 0) {
     return text
@@ -196,29 +273,47 @@ def quoted_fill(src Bytes, i Int64, out Bytes, di Int64) Int64 {
 
 // ---- the json line ----
 
-// One object per record; string values only, escaped by RFC 8259,
-// UTF-8 unescaped.
-def json_line(name String, level Level, msg String, keys Array[String], attrs Map[String, String]) String {
+// One object per record: `level`, `logger`, and `msg` are strings, and
+// each attr renders by its kind — text escaped by RFC 8259 and quoted,
+// numbers and booleans bare.
+def json_line(name String, level Level, msg String, keys Array[String], attrs Map[String, Attr]) String {
   const head = "{" + json_field("level", level_name(level)) + "," + json_field("logger", name) + "," + json_field("msg", msg)
   return json_attrs(keys, attrs, 0, head) + "}"
 }
 
-def json_attrs(keys Array[String], attrs Map[String, String], i Int64, acc String) String {
+def json_attrs(keys Array[String], attrs Map[String, Attr], i Int64, acc String) String {
   if i < keys.length() {
     const key = keys[i]
-    return json_attrs(keys, attrs, i + 1, acc + "," + json_field(key, attrs.get(key)))
+    return json_attrs(keys, attrs, i + 1, acc + "," + json_attr(key, attrs.get(key)))
   }
   return acc
 }
 
+def json_attr(key String, attr Attr) String {
+  return "\"" + json_escape(key) + "\":" + json_value(attr)
+}
+
+def json_value(attr Attr) String {
+  case attr.kind {
+    AttrKind.text then { return "\"" + json_escape(attr.text) + "\"" }
+    AttrKind.i64 then { return attr.i64.to_string() }
+    AttrKind.f64 then { return float.to_text(attr.f64) }
+    AttrKind.bool then {
+      if attr.flag { return "true" }
+      return "false"
+    }
+  }
+}
+
 def json_field(key String, value String) String {
-  const k = key.to_bytes()
+  return "\"" + json_escape(key) + "\":\"" + json_escape(value) + "\""
+}
+
+def json_escape(value String) String {
   const v = value.to_bytes()
-  const kb = Bytes.new(json_len(k, 0, 0))
   const vb = Bytes.new(json_len(v, 0, 0))
-  json_fill(k, 0, kb, 0)
   json_fill(v, 0, vb, 0)
-  return "\"" + kb.to_string() + "\":\"" + vb.to_string() + "\""
+  return vb.to_string()
 }
 
 def json_len(src Bytes, i Int64, n Int64) Int64 {
@@ -321,7 +416,7 @@ def check_key(key String) {
   }
   const src = key.to_bytes()
   if !all_plain(src, 0) {
-    raise Exception.new(message: "slog: invalid attribute key " + logfmt_value(key) + ": keys are ASCII letters, digits, `_`, `.`, `-`")
+    raise Exception.new(message: "slog: invalid attribute key " + logfmt_text(key) + ": keys are ASCII letters, digits, `_`, `.`, `-`")
   }
 }
 

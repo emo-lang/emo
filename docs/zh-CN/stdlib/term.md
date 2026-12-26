@@ -67,17 +67,50 @@ def read_key() (R, (Key, Int64))
 | `alt` | 紧随其后的 ASCII 字节值(控制键为 `1`–`26`) |
 | `unknown` | 未解码的转义序列的最后一个字节 |
 | `eof` | `0` |
+| 带修饰键的转义序列 | 修饰位掩码(shift `1`、ctrl `2`、alt `4`、meta `8`);未修饰时为 `0` |
 | 其他成员 | `0` |
 
 Raw mode 让按键按下即到达;不开 raw mode 时终端自己的行规程仍然生效，`read_key` 看到的是整行。只有在 raw mode 开着时，Ctrl-C 才以 `Key.ctrl`、code `3` 的形式交给程序。
 
-解码器识别终端为方向键、Home/End、Insert/Delete、Page Up/Page Down、F1–F12、Shift-Tab 与 Alt+按键发送的序列。Esc 之后 50 毫秒内没有下一字节就是 `Key.escape`——区分单个 Esc 与序列开头，这是终端的惯例做法。修饰键参数(`Esc [ 1 ; 5 A` 之类)会被接受并忽略：表面暂时没有修饰位，所以 Ctrl-Up 读作 `Key.up`。鼠标报告、bracketed paste 与焦点事件不解码;它们以 `Key.unknown` 到达。
+解码器识别终端为方向键、Home/End、Insert/Delete、Page Up/Page Down、F1–F12、Shift-Tab 与 Alt+按键发送的序列。Esc 之后 50 毫秒内没有下一字节就是 `Key.escape`——区分单个 Esc 与序列开头，这是终端的惯例做法。修饰键参数(`Esc [ 1 ; 5 A` 之类)会解码进按键的 code：`Key` 成员仍是基础按键，code 携带修饰位掩码;Ctrl-Up 是 `(Key.up, 2)`，Shift-Left 是 `(Key.left, 1)`。鼠标报告与 bracketed paste 由输入事件表面(`read_event`/`poll_event`)解码;`read_key` 对它们回答 `Key.unknown`。焦点事件不解码。
+
+## 输入事件
+
+```emo
+enum EventKind { key, mouse_down, mouse_up, mouse_move, wheel_up,
+                 wheel_down, paste, resize, tick }
+
+class Event {
+  def init(kind EventKind, key Key, code Int64, button Int64, x Int64,
+           y Int64, mods Int64, text String)
+  def kind() EventKind
+  def key() Key
+  def code() Int64
+  def button() Int64
+  def x() Int64
+  def y() Int64
+  def mods() Int64
+  def text() String
+}
+
+def read_event() (R, Event)
+def poll_event(ms Int64) (R, Event)
+def now_ms() Int64
+```
+
+`read_event` 阻塞等下一个输入事件并返回解码结果：按键事件携带与 `read_key` 相同的 `(Key, code)` 对——带修饰键的转义序列在 code 里是修饰位掩码，`mods` 重复这些位，`Key.alt` 的 `mods` 为 `4`;鼠标事件携带按键(0 左键、1 中键、2 右键，滚轮或单纯移动为 0)、事件落点的 0-based 格子，以及修饰位 shift 1、ctrl 2、alt 4、meta 8，与 `emo/ui` 指针事件共用同一套词汇。鼠标同时解码 SGR 编码(`ESC [ < b ; x ; y M/m`)与 X10 回退编码(`ESC [ M Cb Cx Cy`)，即程序打开鼠标跟踪后终端回报的格式;坐标以 1-based 到达，以 0-based 返回。X10 不指明释放的是哪个键，因此它的释放回答最近按下的键。xterm 鼠标协议只有一位 Meta/Alt，报告为 alt `4`;meta `8` 留给能区分两者的协议。bracketed paste(`ESC [ 200 ~ ... ESC [ 201 ~`)是一个 `paste` 事件，整段内容放在 `text` 里;bracketed-paste 模式需要程序自己在终端上打开。`resize` 事件在 `x` 与 `y` 里携带新的列数与行数，来自第一次 `read_event` 或 `poll_event` 安装 SIGWINCH 处理后的信号。输入已经结束时返回 `(R.error, …)`——这是给调用方的停止信号，与 `read_line` 的 `""` 同一个约定。
+
+`poll_event` 最多等 `ms` 毫秒;等空了返回一个 kind 为 `tick` 的事件，输入已经结束则返回 `(R.error, …)`——在死掉的输入上不停空转是调用方的错，错误信息会说明这一点。
+
+`now_ms` 是毫秒单调钟——永不回退，这是它唯一不依赖墙上时钟的事实。
+
+解码样本是 `examples/term_events`：管道喂入的鼠标报告与按键字节，以及 `read_event` 对它们的回答。
 
 ## 边界与限制
 
 - **只读 stdin。** 包读文件描述符 0，也就是 TUI 绘制的那个终端。读第二个终端，或由调用方指定文件描述符，不在范围内。
 - **Unix 终端。** 包只支持 `c` target，使用 POSIX termios;Windows 控制台不是目标。
-- **没有 resize 事件。** `size()` 按需回答当前尺寸;SIGWINCH 接线是 UI 框架的下一步，不属于这个包。
+- **resize 事件需要 SIGWINCH。** `size()` 按需回答当前尺寸;第一次 `read_event` 或 `poll_event` 安装 SIGWINCH 处理并启动 self-pipe 之后，`resize` 事件到达。
 - **Esc 的时序。** Esc 之后那 50 毫秒的等待是包里唯一的时序。远程或很慢的终端若把一个转义序列的字节拆得比这更开，就会先看到 `Key.escape`，再看到剩下的字节。
 
 ## 示例
@@ -102,34 +135,3 @@ def main() {
 ```
 
 可运行的示例是 `examples/term_demo`，它一直按行读到输入结束。
-
-## 输入事件
-
-```emo
-enum EventKind { key, mouse_down, mouse_up, mouse_move, wheel_up,
-                 wheel_down, tick }
-
-class Event {
-  def init(kind EventKind, key Key, code Int64, button Int64, x Int64,
-           y Int64, mods Int64)
-  def kind() EventKind
-  def key() Key
-  def code() Int64
-  def button() Int64
-  def x() Int64
-  def y() Int64
-  def mods() Int64
-}
-
-def read_event() (R, Event)
-def poll_event(ms Int64) (R, Event)
-def now_ms() Int64
-```
-
-`read_event` 阻塞等下一个输入事件并返回解码结果：按键事件携带与 `read_key` 相同的 `(Key, code)` 对;鼠标事件携带按键——0 左键、1 中键、2 右键——事件落点的 0-based 格子，以及修饰位：shift 1、ctrl 2、alt 4、meta 8，与 `emo/ui` 指针事件共用同一套词汇。鼠标解码 SGR 编码(`ESC [ < b ; x ; y M/m`)，即程序打开鼠标跟踪后终端回报的格式;坐标以 1-based 到达，以 0-based 返回。输入已经结束时返回 `(R.error, …)`——这是给调用方的停止信号，与 `read_line` 的 `""` 同一个约定。
-
-`poll_event` 最多等 `ms` 毫秒;等空了返回一个 kind 为 `tick` 的事件，输入已经结束则返回 `(R.error, …)`——在死掉的输入上不停空转是调用方的错，错误信息会说明这一点。
-
-`now_ms` 是毫秒单调钟——永不回退，这是它唯一不依赖墙上时钟的事实。
-
-解码样本是 `examples/term_events`：管道喂入的 SGR 报告与按键字节，以及 `read_event` 对它们的回答。交互表面对这些事件的使用在 `emo/ui_tui_term`。

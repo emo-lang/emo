@@ -210,6 +210,24 @@ def ink_of(n ui.Node) Int64 {
   return 0x282830
 }
 
+// The ground a role fills with: its own colour, or the style's fill
+// where one is set (step 100), whose alpha rides the top byte.
+def box_color(n ui.Node, st ui.Style) Int64 {
+  case st.fill() {
+    (R.ok, c) then { return c }
+    (R.error, _) then { return 0xFF000000 | (color_of(n) & 0xFFFFFF) }
+  }
+}
+
+// The ink a run paints in: the style's colour where set (step 100), the
+// role's own otherwise.
+def text_ink(n ui.Node, st ui.Style) Int64 {
+  case st.color() {
+    (R.ok, c) then { return c & 0xFFFFFF }
+    (R.error, _) then { return ink_of(n) }
+  }
+}
+
 // The selection's ground (emo-desktop M35): the accent at half
 // opacity, blended over whatever the text sits on — the panel's paper
 // in the apps' bodies, the window's own ground under the bars. A
@@ -364,6 +382,79 @@ def fixed(slot (R, Float64)) Int64 {
   }
 }
 
+// The effective insets (step 108): the per-edge value where set, the
+// uniform padding on all four edges where not. The two never mix.
+def pads_of(s ui.Style) ui.Insets {
+  case s.insets() {
+    (R.ok, i) then { return i }
+    (R.error, _) then {
+      return ui.insets(s.padding(), s.padding(), s.padding(), s.padding())
+    }
+  }
+}
+
+// A maximum caps and a minimum floors measured pixels (step 108), the
+// maximum first so the minimum wins a crossing pair — which the style
+// refuses to carry.
+def bound_cap(slot (R, Float64), v Int64) Int64 {
+  case slot {
+    (R.ok, m) then {
+      const c = m.to_int64()
+      if v > c {
+        return c
+      }
+    }
+    (R.error, _) then { }
+  }
+  return v
+}
+
+def bound_floor(slot (R, Float64), v Int64) Int64 {
+  case slot {
+    (R.ok, m) then {
+      const c = m.to_int64()
+      if v < c {
+        return c
+      }
+    }
+    (R.error, _) then { }
+  }
+  return v
+}
+
+// A box's extent meeting its bounds and its aspect (step 108): each axis
+// meets its own bounds, then a set aspect derives the axis the style
+// leaves unfixed.
+def fitted(s ui.Style, e Extent) Extent {
+  const cw = bound_floor(s.min_width(), bound_cap(s.max_width(), e.w()))
+  const ch = bound_floor(s.min_height(), bound_cap(s.max_height(), e.h()))
+  case s.aspect() {
+    (R.ok, r) then {
+      case s.width() {
+        (R.ok, _) then {
+          return Extent.new(w: cw, h: bound_floor(s.min_height(),
+            bound_cap(s.max_height(), (cw.to_float64() / r).to_int64())))
+        }
+        (R.error, _) then {
+          case s.height() {
+            (R.ok, _) then {
+              return Extent.new(w: bound_floor(s.min_width(),
+                bound_cap(s.max_width(), (ch.to_float64() * r).to_int64())),
+                h: ch)
+            }
+            (R.error, _) then {
+              return Extent.new(w: cw, h: bound_floor(s.min_height(),
+                bound_cap(s.max_height(), (cw.to_float64() / r).to_int64())))
+            }
+          }
+        }
+      }
+    }
+    (R.error, _) then { }
+  }
+  return Extent.new(w: cw, h: ch)
+}
+
 // The label a leaf measures by — the terminal backend's own, so a tree
 // lays out to the same cell grid on both: a button is bracketed with a
 // space either side, a text input carries one trailing cell for the
@@ -394,6 +485,13 @@ def intrinsic(n ui.Node, f raster.Strike) Extent {
 
 def min64(a Int64, b Int64) Int64 {
   if a < b {
+    return a
+  }
+  return b
+}
+
+def max64(a Int64, b Int64) Int64 {
+  if a > b {
     return a
   }
   return b
@@ -495,16 +593,16 @@ def measure(n ui.Node, avail_w Int64, f raster.Strike) Extent {
   const fw = fixed(s.width())
   const fh = fixed(s.height())
   if n.is(ui.Column) {
-    return measure_column(n, s, fw, fh, avail_w, f)
+    return fitted(s, measure_column(n, s, fw, fh, avail_w, f))
   }
   // A `Scroll` is a vertical box at a fixed viewport height: without a
   // scroll offset it measures and places exactly like a column, and the
   // surface's own bounds are what clip it.
   if n.is(ui.Scroll) {
-    return measure_column(n, s, fw, fh, avail_w, f)
+    return fitted(s, measure_column(n, s, fw, fh, avail_w, f))
   }
   if n.is(ui.Row) {
-    return measure_row(n, s, fw, fh, f)
+    return fitted(s, measure_row(n, s, fw, fh, f))
   }
   const e = intrinsic(n, f)
   var w = if fw >= 0 { fw } else { e.w() }
@@ -525,15 +623,19 @@ def measure(n ui.Node, avail_w Int64, f raster.Strike) Extent {
       }
     }
   }
-  return Extent.new(w: w, h: h)
+  return fitted(s, Extent.new(w: w, h: h))
 }
 
 def measure_column(n ui.Node, s ui.Style, fw Int64, fh Int64,
                    avail_w Int64, f raster.Strike) Extent {
-  const pad = s.padding().to_int64()
+  const pads = pads_of(s)
+  const left = pads.left().to_int64()
+  const right = pads.right().to_int64()
+  const top = pads.top().to_int64()
+  const bottom = pads.bottom().to_int64()
   const gap = s.gap().to_int64()
   const kids = n.children()
-  const inner = if avail_w >= 0 { avail_w - pad * 2 } else { -1 }
+  const inner = if avail_w >= 0 { avail_w - left - right } else { -1 }
   var maxw = 0
   var total = 0
   for var i = 0; i < kids.length(); i = i + 1 {
@@ -546,13 +648,17 @@ def measure_column(n ui.Node, s ui.Style, fw Int64, fh Int64,
   if kids.length() > 0 {
     total = total + gap * (kids.length() - 1)
   }
-  const w = if fw >= 0 { fw } else { maxw + pad * 2 }
-  const h = if fh >= 0 { fh } else { total + pad * 2 }
+  const w = if fw >= 0 { fw } else { maxw + left + right }
+  const h = if fh >= 0 { fh } else { total + top + bottom }
   return Extent.new(w: w, h: h)
 }
 
 def measure_row(n ui.Node, s ui.Style, fw Int64, fh Int64, f raster.Strike) Extent {
-  const pad = s.padding().to_int64()
+  const pads = pads_of(s)
+  const left = pads.left().to_int64()
+  const right = pads.right().to_int64()
+  const top = pads.top().to_int64()
+  const bottom = pads.bottom().to_int64()
   const gap = s.gap().to_int64()
   const kids = n.children()
   var total = 0
@@ -567,8 +673,8 @@ def measure_row(n ui.Node, s ui.Style, fw Int64, fh Int64, f raster.Strike) Exte
   if kids.length() > 0 {
     total = total + gap * (kids.length() - 1)
   }
-  const w = if fw >= 0 { fw } else { total + pad * 2 }
-  const h = if fh >= 0 { fh } else { maxh + pad * 2 }
+  const w = if fw >= 0 { fw } else { total + left + right }
+  const h = if fh >= 0 { fh } else { maxh + top + bottom }
   return Extent.new(w: w, h: h)
 }
 
@@ -925,6 +1031,163 @@ def float_shift_i(s ui.Style, x Int64, y Int64) (Int64, Int64) {
   }
 }
 
+// The intersection of two rectangles: the clipped text and boxes of an
+// overflow container (step 108).
+def clip_rect(x Int64, y Int64, w Int64, h Int64, cx Int64, cy Int64,
+              cw Int64, ch Int64) Rect {
+  const x0 = max64(x, cx)
+  const y0 = max64(y, cy)
+  const x1 = min64(x + w, cx + cw)
+  const y1 = min64(y + h, cy + ch)
+  return Rect.new(x: x0, y: y0, w: max64(0, x1 - x0), h: max64(0, y1 - y0))
+}
+
+// The surface an overflow container's children paint through (step 108):
+// every verb keeps to the clip box, and a glyph's pixels past it are
+// never stored.
+class ClipSurface {
+  def init(base Surface, x Int64, y Int64, w Int64, h Int64) {
+    self.base = base
+    self.cx = x
+    self.cy = y
+    self.cw = w
+    self.ch = h
+  }
+
+  def width() Int64 {
+    return self.base.width()
+  }
+
+  def height() Int64 {
+    return self.base.height()
+  }
+
+  def at(x Int64, y Int64) Int64 {
+    return self.base.at(x, y)
+  }
+
+  def fill(x Int64, y Int64, w Int64, h Int64, color Int64) {
+    const r = clip_rect(x, y, w, h, self.cx, self.cy, self.cw, self.ch)
+    if r.w() > 0 && r.h() > 0 {
+      self.base.fill(r.x(), r.y(), r.w(), r.h(), color)
+    }
+  }
+
+  def blend(x Int64, y Int64, w Int64, h Int64, color Int64) {
+    const r = clip_rect(x, y, w, h, self.cx, self.cy, self.cw, self.ch)
+    if r.w() > 0 && r.h() > 0 {
+      self.base.blend(r.x(), r.y(), r.w(), r.h(), color)
+    }
+  }
+
+  def ink(x Int64, y Int64, f raster.Strike, glyph Int64, color Int64) {
+    const meta_b = f.meta_b(glyph)
+    const gw = (meta_b >> 8) & 255
+    const gh = meta_b & 255
+    const x0 = x + ((meta_b >> 24) & 255) - 128
+    const y0 = y + ((meta_b >> 16) & 255) - 128
+    const words = f.slots_array()
+    const base = f.meta_a(glyph) & 0xFFFFFF
+    for var row = 0; row < gh; row = row + 1 {
+      for var col = 0; col < gw; col = col + 1 {
+        const idx = row * gw + col
+        const c = (words[base + idx / 8] >> (8 * (idx % 8))) & 255
+        const px = x0 + col
+        const py = y0 + row
+        if c > 0 && px >= self.cx && px < self.cx + self.cw && py >= self.cy
+          && py < self.cy + self.ch {
+          self.base.blend(px, py, 1, 1, inked(color, c))
+        }
+      }
+    }
+  }
+
+  def ink_text(x Int64, y Int64, f raster.Strike, bs Bytes, color Int64) {
+    var pen = x
+    var i = 0
+    while i < bs.length() {
+      const g = f.glyph_of_byte(bs.get(i))
+      self.ink(pen, y, f, g, color)
+      pen = pen + f.advance(g)
+      i = i + 1
+    }
+  }
+
+  def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
+              bottom Int64) {
+    const r = clip_rect(x, y, w, h, self.cx, self.cy, self.cw, self.ch)
+    if r.w() > 0 && r.h() > 0 {
+      self.base.rounded(r.x(), r.y(), r.w(), r.h(), radius, top, bottom)
+    }
+  }
+
+  def stroke(x Int64, y Int64, w Int64, h Int64, radius Int64, width Int64,
+             color Int64) {
+    const r = clip_rect(x, y, w, h, self.cx, self.cy, self.cw, self.ch)
+    if r.w() > 0 && r.h() > 0 {
+      self.base.stroke(r.x(), r.y(), r.w(), r.h(), radius, width, color)
+    }
+  }
+
+  def shadow(x Int64, y Int64, w Int64, h Int64, radius Int64, soft Int64,
+             color Int64) {
+    const r = clip_rect(x, y, w, h, self.cx, self.cy, self.cw, self.ch)
+    if r.w() > 0 && r.h() > 0 {
+      self.base.shadow(r.x(), r.y(), r.w(), r.h(), radius, soft, color)
+    }
+  }
+
+  def store(x Int64, y Int64, word Int64) {
+    if x >= self.cx && x < self.cx + self.cw && y >= self.cy
+      && y < self.cy + self.ch {
+      self.base.store(x, y, word)
+    }
+  }
+
+  def present() {
+    self.base.present()
+  }
+}
+
+// Where a run sits in its own box (step 108): the seat moves the pen by
+// the line's own width.
+def align_x(a ui.TextAlign, x Int64, w Int64, tw Int64) Int64 {
+  case a {
+    ui.TextAlign.start then { return x }
+    ui.TextAlign.center then { return x + (w - tw) / 2 }
+    ui.TextAlign.end then { return x + (w - tw) }
+  }
+}
+
+// A gradient ground (step 108) over the clipped rectangle, the ramp's
+// steps taken from the box's own geometry so a clip never changes the
+// colours: rows top to bottom, or columns left to right.
+def paint_gradient(s Surface, x Int64, y Int64, w Int64, h Int64, r Rect,
+                   g ui.Gradient) {
+  case g.axis() {
+    ui.GradientAxis.vertical then {
+      for var row = r.y(); row < r.y() + r.h(); row = row + 1 {
+        s.blend(r.x(), row, r.w(), 1, grade(g.from(), g.to(), row - y, h))
+      }
+    }
+    ui.GradientAxis.horizontal then {
+      for var col = r.x(); col < r.x() + r.w(); col = col + 1 {
+        s.blend(col, r.y(), 1, r.h(), grade(g.from(), g.to(), col - x, w))
+      }
+    }
+  }
+}
+
+// The surface a container's children paint through: the overflow clip
+// when the style asks for one (step 108), the parent's surface otherwise.
+def clip_child(s Surface, st ui.Style, x Int64, y Int64, w Int64,
+               h Int64) Surface {
+  if st.clip() {
+    return ClipSurface.new(base: s, x: x, y: y, w: w, h: h)
+  }
+  return s
+}
+
 // A floated node shifts its whole subtree to its point (step 106).
 def place(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
           f raster.Strike, rects Rects) {
@@ -934,17 +1197,40 @@ def place(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
 
 def place_plain(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
                 f raster.Strike, rects Rects) {
+  const st = n.style()
   // A hidden node paints nothing and its subtree with it; its measure
   // keeps the frame's shape (step 106).
-  if n.style().visible() {
+  if st.visible() {
   if paints_box(n) {
     const r = clip(x, y, w, h, s.width(), s.height())
     if r.w() > 0 && r.h() > 0 {
-      s.fill(r.x(), r.y(), r.w(), r.h(), color_of(n))
+      // A shadow behind the frame (step 108), before the ground it sits
+      // under; the surface clips what lands past its edges.
+      case st.shadow() {
+        (R.ok, sh) then {
+          s.shadow(x + sh.dx().to_int64(), y + sh.dy().to_int64(), w, h,
+            0, sh.radius().to_int64(), sh.color())
+        }
+        (R.error, _) then { }
+      }
+      // A gradient ground replaces the role's flat fill where it is set
+      // (step 108): one ground, one source of truth.
+      case st.gradient() {
+        (R.ok, g) then { paint_gradient(s, x, y, w, h, r, g) }
+        (R.error, _) then {
+          const word = box_color(n, st)
+          if ((word >> 24) & 0xFF) >= 255 {
+            s.fill(r.x(), r.y(), r.w(), r.h(), word & 0xFFFFFF)
+          } else {
+            s.blend(r.x(), r.y(), r.w(), r.h(), word)
+          }
+        }
+      }
     }
   }
   if n.is(ui.Column) {
-    place_column(n, x, y, w, h, s, f, rects)
+    const cs = clip_child(s, st, x, y, w, h)
+    place_column(n, x, y, w, h, cs, f, rects)
   }
   // `Scroll`, as above: a vertical box, not yet a viewport with an offset.
   if n.is(ui.Scroll) {
@@ -952,10 +1238,12 @@ def place_plain(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
     if n.event() >= 0 {
       rects.add_viewport(x, y, w, h, n.event())
     }
-    place_column(n, x, y, w, h, s, f, rects)
+    const cs = clip_child(s, st, x, y, w, h)
+    place_column(n, x, y, w, h, cs, f, rects)
   }
   if n.is(ui.Row) {
-    place_row(n, x, y, w, h, s, f, rects)
+    const cs = clip_child(s, st, x, y, w, h)
+    place_row(n, x, y, w, h, cs, f, rects)
   }
   if n.is(ui.Canvas) {
     paint_scene(n.ops(), s, f, x, y, w, h)
@@ -972,13 +1260,16 @@ def place_plain(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
   const label = label_of(n)
   if label.length() > 0 {
     // A wrapped run is one line a row (step 105); the ellipsis is the one
-    // clipped line `wrap_fb` answers.
-    if n.is(ui.Text) && n.style().wrap() != ui.Wrap.no_wrap && w > 0 {
-      const lines = wrap_fb(f, label, w, n.style().wrap())
+    // clipped line `wrap_fb` answers. Each line sits in the box by its
+    // seat (step 108).
+    if n.is(ui.Text) && st.wrap() != ui.Wrap.no_wrap && w > 0 {
+      const lines = wrap_fb(f, label, w, st.wrap())
       for var i = 0; i < lines.length(); i = i + 1 {
-        text(f, lines[i], x, y + i * f.line_height(), ink_of(n), s)
+        const lx = align_x(st.text_align(), x, w, text_width(f, lines[i]))
+        text(f, lines[i], lx, y + i * f.line_height(), text_ink(n, st), s)
       }
     } else {
+      const lx = align_x(st.text_align(), x, w, text_width(f, label))
       // The marked span's ground (emo-desktop M35): the bytes the
       // selection covers blended behind the glyphs, the pen advanced
       // through the prefix's own advances — the selection's highlight.
@@ -987,13 +1278,13 @@ def place_plain(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
           const start = n.mark() >> 32
           const len = n.mark() & 4294967295
           if start >= 0 && len > 0 && start + len <= label.length() {
-            const x0 = x + text_width(f, label.substring(0, start))
+            const x0 = lx + text_width(f, label.substring(0, start))
             const mw = text_width(f, label.substring(start, len))
             s.blend(x0, y, mw, h, selection_ink())
           }
         }
       }
-      text(f, label, x, y, ink_of(n), s)
+      text(f, label, lx, y, text_ink(n, st), s)
     }
   }
   }
@@ -1020,11 +1311,15 @@ def text(f raster.Strike, label String, x Int64, y Int64, ink Int64, s Surface) 
 def place_column(n ui.Node, x Int64, y Int64, w Int64, h Int64,
                  s Surface, f raster.Strike, rects Rects) {
   const st = n.style()
-  const pad = st.padding().to_int64()
+  const pads = pads_of(st)
+  const left = pads.left().to_int64()
+  const right = pads.right().to_int64()
+  const top = pads.top().to_int64()
+  const bottom = pads.bottom().to_int64()
   const gap = st.gap().to_int64()
   const kids = n.children()
-  const inner_w = w - pad * 2
-  const inner_h = h - pad * 2
+  const inner_w = w - left - right
+  const inner_h = h - top - bottom
   var total = 0
   for var i = 0; i < kids.length(); i = i + 1 {
     total = total + measure(kids[i], inner_w, f).h()
@@ -1042,7 +1337,7 @@ def place_column(n ui.Node, x Int64, y Int64, w Int64, h Int64,
   }
   const leftover = inner_h - total
   const align = st.align()
-  var cursor = y + pad
+  var cursor = y + top
   for var i = 0; i < kids.length(); i = i + 1 {
     const e = measure(kids[i], inner_w, f)
     var ch = e.h()
@@ -1053,15 +1348,21 @@ def place_column(n ui.Node, x Int64, y Int64, w Int64, h Int64,
       }
     }
     var cw = e.w()
-    var cx = x + pad
-    if align == ui.Align.center {
-      cx = x + pad + (inner_w - cw) / 2
-    }
-    if align == ui.Align.end {
-      cx = x + pad + (inner_w - cw)
-    }
     if align == ui.Align.stretch {
       cw = inner_w
+    }
+    // The child's own bounds cap the placed frame (step 108): a
+    // grower's share and a stretch stop at its maximum and floor at
+    // its minimum.
+    const cs = kids[i].style()
+    cw = bound_floor(cs.min_width(), bound_cap(cs.max_width(), cw))
+    ch = bound_floor(cs.min_height(), bound_cap(cs.max_height(), ch))
+    var cx = x + left
+    if align == ui.Align.center {
+      cx = x + left + (inner_w - cw) / 2
+    }
+    if align == ui.Align.end {
+      cx = x + left + (inner_w - cw)
     }
     place(kids[i], cx, cursor, cw, ch, s, f, rects)
     cursor = cursor + ch + gap
@@ -1074,11 +1375,15 @@ def place_column(n ui.Node, x Int64, y Int64, w Int64, h Int64,
 def place_row(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
               f raster.Strike, rects Rects) {
   const st = n.style()
-  const pad = st.padding().to_int64()
+  const pads = pads_of(st)
+  const left = pads.left().to_int64()
+  const right = pads.right().to_int64()
+  const top = pads.top().to_int64()
+  const bottom = pads.bottom().to_int64()
   const gap = st.gap().to_int64()
   const kids = n.children()
-  const inner_w = w - pad * 2
-  const inner_h = h - pad * 2
+  const inner_w = w - left - right
+  const inner_h = h - top - bottom
   var total = 0
   for var i = 0; i < kids.length(); i = i + 1 {
     total = total + measure(kids[i], -1, f).w()
@@ -1096,7 +1401,7 @@ def place_row(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
   }
   const leftover = inner_w - total
   const align = st.align()
-  var cursor = x + pad
+  var cursor = x + left
   for var i = 0; i < kids.length(); i = i + 1 {
     const e = measure(kids[i], -1, f)
     var cw = e.w()
@@ -1107,15 +1412,20 @@ def place_row(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
       }
     }
     var ch = e.h()
-    var cy = y + pad
-    if align == ui.Align.center {
-      cy = y + pad + (inner_h - ch) / 2
-    }
-    if align == ui.Align.end {
-      cy = y + pad + (inner_h - ch)
-    }
     if align == ui.Align.stretch {
       ch = inner_h
+    }
+    // The child's own bounds cap the placed frame (step 108), the
+    // column's rule on the row's axis.
+    const cs = kids[i].style()
+    cw = bound_floor(cs.min_width(), bound_cap(cs.max_width(), cw))
+    ch = bound_floor(cs.min_height(), bound_cap(cs.max_height(), ch))
+    var cy = y + top
+    if align == ui.Align.center {
+      cy = y + top + (inner_h - ch) / 2
+    }
+    if align == ui.Align.end {
+      cy = y + top + (inner_h - ch)
     }
     place(kids[i], cursor, cy, cw, ch, s, f, rects)
     cursor = cursor + cw + gap

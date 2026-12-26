@@ -183,7 +183,7 @@ A macro module is an ordinary module whose `#macro` defs have no runtime presenc
 class Point { ... }
 ```
 
-The pilot lives in [`examples/derive_shared_macro_demo`](../examples/derive_shared_macro_demo/main.emo) — one derivation in `eq_macros.emo`, two classes applying it in `main.emo`.
+The pilot lives in [`examples/derive_shared_macro_demo`](../examples/derive_shared_macro_demo/main.emo) — one derivation in `eq_macros.emo`, two classes applying it in `main.emo`. A macro in another package applies only when the applying module's package declares that package in `deps` (E5008's visibility rule; even a transitive dependency's macro stays hidden).
 
 ## Rules and limits
 
@@ -192,7 +192,7 @@ The pilot lives in [`examples/derive_shared_macro_demo`](../examples/derive_shar
 - **Splices are checked**: generated code fails the build like hand-written code — a wrong-arity forwarder dies with the ordinary checker errors.
 - **Recursion in a decorated def refers to the final, decorated binding** — the generated wrapper is what exists, so it is what the body sees (this differs from Python on purpose).
 - **Declaration structure is constructor-owned**: holes splice expression trees; a def's name, parameters, and result are built with the API. Field trees carry names, not types, so a type-aware derivation (JSON) waits on that gap.
-- **Package boundaries**: macros resolve within the package tree; a require-scoped library macro is the named follow-up.
+- **Package boundaries**: a dependency's macro needs a deps entry in the applying module's package (mirroring E5008); a sibling module in the same package needs none.
 
 ## Error codes
 
@@ -209,6 +209,7 @@ The pilot lives in [`examples/derive_shared_macro_demo`](../examples/derive_shar
 | E4308 | a macro raised — refusal with a message |
 | E4309 | a quote hole that is not an expression tree |
 | E4310 | applying `@` to a macro def |
+| E5008 | a macro's package is not in the applying package's `deps` |
 
 ## The four runnable pilots
 

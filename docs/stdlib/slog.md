@@ -35,29 +35,43 @@ it; the demo's golden rides the wasm and beam lists byte-for-byte.
 ```emo
 enum Level { debug, info, warn, error }
 enum Format { logfmt, json }
+enum AttrKind { text, i64, f64, bool }
 
 def new(name String, min Level, format Format) Logger
 
 class Logger {
   def child(name String) Logger
   def enabled(level Level) Bool
-  def debug(msg String, attrs Map[String, String])
-  def info(msg String, attrs Map[String, String])
-  def warn(msg String, attrs Map[String, String])
-  def error(msg String, attrs Map[String, String])
+  def debug(msg String)
+  def info(msg String)
+  def warn(msg String)
+  def error(msg String)
+  def debug_with(msg String, attrs Map[String, Attr])
+  def info_with(msg String, attrs Map[String, Attr])
+  def warn_with(msg String, attrs Map[String, Attr])
+  def error_with(msg String, attrs Map[String, Attr])
 }
+
+def text(v String) Attr
+def i64(v Int64) Attr
+def f64(v Float64) Attr
+def bool(v Bool) Attr
 ```
 
-`new` takes the name, the minimum level, and the format, and
-every method is called on the logger it concerns:
+`new` takes the name, the minimum level, and the format, and every
+method is called on the logger it concerns. A level method with the
+message alone writes a record with no attributes; the `_with` form is
+everything that call does plus `attrs` (the `http.request` /
+`request_with` pairing — a class holds one def per name, so the two
+forms carry two names):
 
 ```emo
 const log = slog.new("web", slog.Level.info, slog.Format.logfmt)
-log.info("listening", { "addr": "127.0.0.1:8080" })
-log.debug("starting up", Map.new())   // below the minimum: prints nothing
+log.info_with("listening", { "addr": slog.text("127.0.0.1:8080"), "port": slog.i64(8080) })
+log.debug("starting up")   // below the minimum: prints nothing
 
 const db = log.child("db")
-db.warn("slow query", { "ms": "412" })
+db.warn_with("slow query", { "ms": slog.i64(412) })
 ```
 
 Levels are ordered, `debug < info < warn < error`: a record below the
@@ -84,17 +98,24 @@ level=warn logger=web msg="slow query" ms=412 table=users
 The json format renders the same record as one object per line:
 
 ```emo
-{"level":"info","logger":"worker","msg":"job done","job":"resize","ms":"38"}
+{"level":"info","logger":"worker","msg":"job done","job":"resize","ms":38,"ok":true}
 ```
 
 Both formats emit `level`, `logger`, `msg`, then the attrs in map
-order. A value renders bare when every byte survives the line — no
+order. Each attr renders by its kind: JSON quotes a `text` value (RFC
+8259 escapes) and writes an `i64`, `f64`, or `bool` bare; logfmt
+renders a `text` value bare when every byte survives the line — no
 spaces, control bytes, `"`, `=`, or `\` — and quoted with escapes
-otherwise; UTF-8 text rides through. The json format escapes by
-RFC 8259.
+otherwise, UTF-8 text riding through, while numbers and booleans are
+bare. A `Float64` renders as the `float` package's shortest decimal
+text (`float.to_text`), so the same bits print the same on every
+target.
 
-Attrs are a `Map[String, String]`: render numbers and booleans by
-interpolation before the call ("${port}").
+Attrs are a `Map[String, Attr]`, and the constructors are the only
+spellings: `slog.text(v String)`, `slog.i64(v Int64)`,
+`slog.f64(v Float64)`, `slog.bool(v Bool)`. There is no untyped value
+to guess at, so a consumer filtering on a number reads a number in the
+JSON record.
 
 ## Strictness
 
@@ -117,6 +138,7 @@ written at all.
 ## The golden
 
 The golden (`examples/slog_demo`) exercises both formats, level
-filtering, a child logger, quoting and escaping (quotes, `=`, empty
+filtering, typed attrs (`text`, `i64`, `f64`, `bool`), attrs-free
+records, a child logger, quoting and escaping (quotes, `=`, empty
 values, UTF-8), and `enabled` — byte-identical on the interpreter,
-ocaml, c, and typescript.
+ocaml, c, typescript, wasm, and beam.

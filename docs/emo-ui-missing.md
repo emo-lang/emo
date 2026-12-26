@@ -166,8 +166,14 @@ words form, and every backend performs it with its own layout. *The rich
 style landed 2026-12-10 (step 108):* per-edge `Insets`, the four size
 bounds, the aspect ratio, the overflow clip, the text alignment, and the
 gradient, italic and shadow facts — the Web backend maps all of them,
-the native box models measure the layout facts, and the rest of the
-native paint is recorded in `CHECK.md`. *Still open:* selection, no
+the native box models measure the layout facts and the macOS/GTK shims
+carry the gradient, the italic face, the shadow and the text seat
+through `ui_set_*` verbs, and the framebuffer and Harmony walk
+(`projects/emo-desktop/fb/ui_fb.emo`) measures the insets, the bounds,
+the aspect and the text seat and paints the gradient, the shadow, the
+text seat and the container's overflow clip. The native walks still
+ignore an overflow clip (a leaf is painted whole), and the framebuffer's
+single face lets italic alone. *Still open:* selection, no
 clipboard, no input method in the core or any hosted backend;
 the clipboard the metal desktop grew is its own (`projects/emo-desktop/docs/TASKS.md`,
 M34). Fonts are the family name a toolkit resolves, not a font file the

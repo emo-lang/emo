@@ -22,13 +22,18 @@
 // restore() earlier when the program knows it is done.
 
 // The events read_event and poll_event answer. A key event carries the
-// same (Key, code) pair read_key does; the mouse events carry a button,
-// a cell the event landed on, and the modifier bits — shift 1, ctrl 2,
-// alt 4, meta 8, the vocabulary `emo/ui`'s pointer events share. The
-// mouse decodes the SGR encoding (`ESC [ < b ; x ; y M/m`), what a
-// terminal answers when the program turns mouse tracking on; the
-// coordinates arrive 1-based and are answered 0-based. `tick` is what
-// poll_event answers when its wait ran out with nothing to read.
+// same (Key, code) pair read_key does — a modified escape-sequence key's
+// code is the modifier bitmask, 0 for an unmodified one — and a mouse
+// event carries a button, a cell the event landed on, and the modifier
+// bits shift 1, ctrl 2, alt 4, meta 8, the vocabulary `emo/ui`'s
+// pointer events share. The mouse decodes the SGR encoding
+// (`ESC [ < b ; x ; y M/m`) and the X10 fallback (`ESC [ M Cb Cx Cy`),
+// what a terminal answers when the program turns mouse tracking on; the
+// coordinates arrive 1-based and are answered 0-based. A bracketed
+// paste (`ESC [ 200 ~ ... ESC [ 201 ~`) is one paste event carrying its
+// whole text. A resize event carries the new columns and rows in x and
+// y. `tick` is what poll_event answers when its wait ran out with
+// nothing to read.
 enum EventKind {
   key,
   mouse_down,
@@ -36,17 +41,20 @@ enum EventKind {
   mouse_move,
   wheel_up,
   wheel_down,
+  paste,
+  resize,
   tick
 }
 
 // One decoded input event. A key event's `key` and `code` are
 // read_key's pair and the mouse fields are 0; a mouse event's `button`
 // is 0 left, 1 middle, 2 right (0 for a wheel or a bare motion), `x`
-// and `y` the 0-based cell, `mods` the modifier bits. A tick carries
-// nothing.
+// and `y` the 0-based cell, `mods` the modifier bits. A paste event
+// carries its run in `text`; a resize event carries columns and rows in
+// `x` and `y`. A tick carries nothing.
 class Event {
   def init(kind EventKind, key Key, code Int64, button Int64, x Int64,
-           y Int64, mods Int64) {
+           y Int64, mods Int64, text String) {
     self.kind = kind
     self.key = key
     self.code = code
@@ -54,6 +62,7 @@ class Event {
     self.x = x
     self.y = y
     self.mods = mods
+    self.text = text
   }
 
   def kind() EventKind {
@@ -83,13 +92,19 @@ class Event {
   def mods() Int64 {
     return self.mods
   }
+
+  def text() String {
+    return self.text
+  }
 }
 
-// Blocks for the next input event — a key or a mouse report — and
-// answers it decoded, (R.error, reason) when the read fails or the
-// input ends: an end of input is a caller's stop, the same way
-// read_line's "" is. Mouse reports arrive only while the program has
-// turned tracking on.
+// Blocks for the next input event — a key, a mouse report, a paste run
+// or a resize — and answers it decoded, (R.error, reason) when the read
+// fails or the input ends: an end of input is a caller's stop, the same
+// way read_line's "" is. Mouse reports arrive only while the program
+// has turned tracking on; a bracketed paste arrives as one event when
+// the terminal has bracketed-paste mode on; a resize arrives from
+// SIGWINCH.
 def read_event() (R, Event) {
   const rc = internal.ffi.read_event()
   if rc == 2 {
@@ -124,35 +139,45 @@ def event_of() Event {
   const kind = internal.ffi.event_kind()
   if kind == 0 {
     return Event.new(kind: EventKind.key, key: key_of(internal.ffi.event_key()),
-      code: internal.ffi.event_code(), button: 0, x: 0, y: 0, mods: 0)
+      code: internal.ffi.event_code(), button: 0, x: 0, y: 0,
+      mods: internal.ffi.event_mods(), text: "")
   }
   if kind == 1 {
     return Event.new(kind: EventKind.mouse_down, key: Key.eof, code: 0,
       button: internal.ffi.event_button(), x: internal.ffi.event_x(),
-      y: internal.ffi.event_y(), mods: internal.ffi.event_mods())
+      y: internal.ffi.event_y(), mods: internal.ffi.event_mods(), text: "")
   }
   if kind == 2 {
     return Event.new(kind: EventKind.mouse_up, key: Key.eof, code: 0,
       button: internal.ffi.event_button(), x: internal.ffi.event_x(),
-      y: internal.ffi.event_y(), mods: internal.ffi.event_mods())
+      y: internal.ffi.event_y(), mods: internal.ffi.event_mods(), text: "")
   }
   if kind == 3 {
     return Event.new(kind: EventKind.mouse_move, key: Key.eof, code: 0,
       button: internal.ffi.event_button(), x: internal.ffi.event_x(),
-      y: internal.ffi.event_y(), mods: internal.ffi.event_mods())
+      y: internal.ffi.event_y(), mods: internal.ffi.event_mods(), text: "")
   }
   if kind == 4 {
     return Event.new(kind: EventKind.wheel_up, key: Key.eof, code: 0,
       button: 0, x: internal.ffi.event_x(), y: internal.ffi.event_y(),
-      mods: internal.ffi.event_mods())
+      mods: internal.ffi.event_mods(), text: "")
   }
   if kind == 5 {
     return Event.new(kind: EventKind.wheel_down, key: Key.eof, code: 0,
       button: 0, x: internal.ffi.event_x(), y: internal.ffi.event_y(),
-      mods: internal.ffi.event_mods())
+      mods: internal.ffi.event_mods(), text: "")
+  }
+  if kind == 6 {
+    return Event.new(kind: EventKind.paste, key: Key.eof, code: 0,
+      button: 0, x: 0, y: 0, mods: 0, text: internal.ffi.event_text())
+  }
+  if kind == 7 {
+    return Event.new(kind: EventKind.resize, key: Key.eof, code: 0,
+      button: 0, x: internal.ffi.event_x(), y: internal.ffi.event_y(),
+      mods: 0, text: "")
   }
   return Event.new(kind: EventKind.tick, key: Key.eof, code: 0, button: 0,
-    x: 0, y: 0, mods: 0)
+    x: 0, y: 0, mods: 0, text: "")
 }
 
 // The monotonic clock in milliseconds — the clock a program's own
@@ -180,7 +205,9 @@ def code_str(code Int64) String {
 //                  does not decode
 //   Key.eof        end of input; the code is 0
 //
-// Every other member carries 0.
+// A modified escape-sequence key keeps its member and carries the
+// modifier bitmask in code (shift 1, ctrl 2, alt 4, meta 8); every
+// other member carries 0 when unmodified.
 enum Key {
   char,
   ctrl,

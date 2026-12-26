@@ -26,29 +26,41 @@ import "slog"
 ```emo
 enum Level { debug, info, warn, error }
 enum Format { logfmt, json }
+enum AttrKind { text, i64, f64, bool }
 
 def new(name String, min Level, format Format) Logger
 
 class Logger {
   def child(name String) Logger
   def enabled(level Level) Bool
-  def debug(msg String, attrs Map[String, String])
-  def info(msg String, attrs Map[String, String])
-  def warn(msg String, attrs Map[String, String])
-  def error(msg String, attrs Map[String, String])
+  def debug(msg String)
+  def info(msg String)
+  def warn(msg String)
+  def error(msg String)
+  def debug_with(msg String, attrs Map[String, Attr])
+  def info_with(msg String, attrs Map[String, Attr])
+  def warn_with(msg String, attrs Map[String, Attr])
+  def error_with(msg String, attrs Map[String, Attr])
 }
+
+def text(v String) Attr
+def i64(v Int64) Attr
+def f64(v Float64) Attr
+def bool(v Bool) Attr
 ```
 
 `new` 取名字、最低级别和格式，每个方法都在它所关心的那个日志器上
-调用：
+调用。只带消息的级别方法写一条没有属性的记录;`_with` 形式是那次调
+用的一切再加 `attrs`(与 `http.request` / `request_with` 同一配对——
+一个类每个名字只持一个 def，所以两种形式各有一个名字)：
 
 ```emo
 const log = slog.new("web", slog.Level.info, slog.Format.logfmt)
-log.info("listening", { "addr": "127.0.0.1:8080" })
-log.debug("starting up", Map.new())   // 低于最低级别：什么都不打印
+log.info_with("listening", { "addr": slog.text("127.0.0.1:8080"), "port": slog.i64(8080) })
+log.debug("starting up")   // 低于最低级别：什么都不打印
 
 const db = log.child("db")
-db.warn("slow query", { "ms": "412" })
+db.warn_with("slow query", { "ms": slog.i64(412) })
 ```
 
 级别有序，`debug < info < warn < error`：低于日志器最低级别的记录
@@ -73,16 +85,21 @@ level=warn logger=web msg="slow query" ms=412 table=users
 json 格式把同一条记录渲染成一行一个对象：
 
 ```emo
-{"level":"info","logger":"worker","msg":"job done","job":"resize","ms":"38"}
+{"level":"info","logger":"worker","msg":"job done","job":"resize","ms":38,"ok":true}
 ```
 
 两种格式都先输出 `level`、`logger`、`msg`，再按 map 顺序输出
-attrs。值的每个字节都能裸存活于行内时(无空格、控制字节、`"`、
-`=`、`\`)裸着输出，否则带转义加引号;UTF-8 文本原样通过。json 格
-式按 RFC 8259 转义。
+attrs。每个 attr 按它的种类渲染：json 把 `text` 值加引号(RFC 8259
+转义)，把 `i64`、`f64`、`bool` 裸着写出;logfmt 在 `text` 值的每
+个字节都能裸存活于行内时(无空格、控制字节、`"`、`=`、`\`)裸着输
+出，否则带转义加引号，UTF-8 文本原样通过，数字和布尔则裸着输出。
+`Float64` 渲染成 `float` 包的最短往返十进制文本(`float.to_text`)，
+所以同一组位在每个目标上打印同一个结果。
 
-attrs 是 `Map[String, String]`：数字和布尔先用插值渲染再传入
-("${port}")。
+attrs 是 `Map[String, Attr]`，构造器是唯一的拼写：`slog.text(v
+String)`、`slog.i64(v Int64)`、`slog.f64(v Float64)`、
+`slog.bool(v Bool)`。没有无类型的值可供猜测，所以在 JSON 记录里按
+数字过滤的消费者读到的就是数字。
 
 ## 严格性
 
@@ -102,6 +119,7 @@ attrs 是 `Map[String, String]`：数字和布尔先用插值渲染再传入
 
 ## 金测
 
-金测(`examples/slog_demo`)覆盖两种格式、级别过滤、子日志器、引
-号与转义(引号、`=`、空值、UTF-8)以及 `enabled`——解释器、
-ocaml、c、typescript 四路逐字节一致。
+金测(`examples/slog_demo`)覆盖两种格式、级别过滤、类型化 attrs
+(`text`、`i64`、`f64`、`bool`)、无属性记录、子日志器、引号与转义
+(引号、`=`、空值、UTF-8)以及 `enabled`——解释器、ocaml、c、
+typescript、wasm、beam 六路逐字节一致。

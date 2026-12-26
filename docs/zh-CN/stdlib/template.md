@@ -60,16 +60,17 @@ case template.render(text, ctx) {
 ## 上下文是 Map
 
 `ctx` 是装着普通值的 `Map`——字符串、整数、浮点、布尔叶子，嵌套的映射
-和数组，数据长什么样就怎么写(`{ "user": { "name": "ada" } }`)。任何
-`json.Json` 值放进映射都原样保留，所以上下文的一部分可以来自
-`json.decode`;`render_json` 则直接把解码树本身当作整个上下文。上下文
-根就是映射自己：它的键就是模板点名的路径，按插入顺序。
+和数组，以及 `List` 值，数据长什么样就怎么写(`{ "user": { "name":
+"ada" } }`)。`List` 经由自己的 `to_array` 拷贝进来——模板看到的是数组，
+调用方的双端队列保持完整。任何 `json.Json` 值放进映射都原样保留，所以
+上下文的一部分可以来自 `json.decode`;`render_json` 则直接把解码树本身
+当作整个上下文。上下文根就是映射自己：它的键就是模板点名的路径，按插入
+顺序。
 
 转换和其他一切一样严格。不是 `String` 的键会被拒绝(`the context key
 `7` is not a String`),没有 json 形状的值会带着键路径被拒绝
-(`` `xs` is a List and cannot sit in a context ``——`Bytes` 与其他没有
-文本的类型同理)，嵌套超过 64 层的映射会被拒绝，而不是追着一个环跑下
-去。
+(`` `raw` is Bytes and cannot sit in a context ``——以及其他没有文本的
+类型同理)，嵌套超过 64 层的映射会被拒绝，而不是追着一个环跑下去。
 
 值的分工——洞渲染什么、拒绝什么：
 

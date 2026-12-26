@@ -584,6 +584,26 @@ static void emo_style_set(GtkWidget *widget, const char *prop,
   emo_sheet_rebuild();
 }
 
+// A property leaves the widget's rule when the style stops asking for it
+// (a gradient replaced by a flat fill, and the other way round).
+static void emo_style_clear(GtkWidget *widget, const char *prop) {
+  if (g_look_rules == NULL) {
+    return;
+  }
+  const char *cls = (const char *)g_object_get_data(G_OBJECT(widget),
+                                                    "emo-class");
+  if (cls == NULL) {
+    return;
+  }
+  GHashTable *props = (GHashTable *)g_hash_table_lookup(g_look_rules, cls);
+  if (props == NULL) {
+    return;
+  }
+  if (g_hash_table_remove(props, prop)) {
+    emo_sheet_rebuild();
+  }
+}
+
 void ui_set_color(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a) {
   GtkWidget *widget = (GtkWidget *)(intptr_t)child;
   char value[128];
@@ -597,6 +617,7 @@ void ui_set_fill(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a) {
   char value[128];
   snprintf(value, sizeof(value), "rgba(%d, %d, %d, %.3f)", (int)(r & 255),
            (int)(g & 255), (int)(b & 255), (double)(a & 255) / 255.0);
+  emo_style_clear(widget, "background-image");
   emo_style_set(widget, "background-color", value);
 }
 
@@ -657,6 +678,58 @@ void ui_set_border(int64_t child, double width, int64_t r, int64_t g,
              width, (int)(r & 255), (int)(g & 255), (int)(b & 255),
              (double)(a & 255) / 255.0);
     emo_style_set(widget, "border", value);
+  }
+}
+
+// ---- The rich look (step 108) ------------------------------------------
+//
+// The gradient is a CSS background image, the shadow a CSS box shadow,
+// the italic face the CSS font style and the run's seat the widget's own
+// horizontal alignment.
+
+void ui_set_gradient(int64_t child, int64_t r0, int64_t g0, int64_t b0,
+                     int64_t a0, int64_t r1, int64_t g1, int64_t b1,
+                     int64_t a1, bool vertical) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  char value[320];
+  snprintf(value, sizeof(value),
+           "linear-gradient(to %s, rgba(%d, %d, %d, %.3f), "
+           "rgba(%d, %d, %d, %.3f))",
+           vertical ? "bottom" : "right", (int)(r0 & 255), (int)(g0 & 255),
+           (int)(b0 & 255), (double)(a0 & 255) / 255.0, (int)(r1 & 255),
+           (int)(g1 & 255), (int)(b1 & 255), (double)(a1 & 255) / 255.0);
+  emo_style_clear(widget, "background-color");
+  emo_style_set(widget, "background-image", value);
+}
+
+void ui_set_italic(int64_t child, bool italic) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  emo_style_set(widget, "font-style", italic ? "italic" : "normal");
+}
+
+void ui_set_shadow(int64_t child, int64_t r, int64_t g, int64_t b, int64_t a,
+                   double radius, double dx, double dy) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  char value[256];
+  snprintf(value, sizeof(value),
+           "%.1fpx %.1fpx %.1fpx rgba(%d, %d, %d, %.3f)", dx, dy, radius,
+           (int)(r & 255), (int)(g & 255), (int)(b & 255),
+           (double)(a & 255) / 255.0);
+  emo_style_set(widget, "box-shadow", value);
+}
+
+void ui_set_text_align(int64_t child, int64_t mode) {
+  GtkWidget *widget = (GtkWidget *)(intptr_t)child;
+  float a = mode == 1 ? 0.5f : mode == 2 ? 1.0f : 0.0f;
+  if (GTK_IS_LABEL(widget)) {
+    gtk_label_set_xalign(GTK_LABEL(widget), a);
+  } else if (GTK_IS_ENTRY(widget)) {
+    gtk_editable_set_alignment(GTK_EDITABLE(widget), a);
+  } else if (GTK_IS_BUTTON(widget)) {
+    GtkWidget *inner = gtk_button_get_child(GTK_BUTTON(widget));
+    if (inner != NULL && GTK_IS_LABEL(inner)) {
+      gtk_label_set_xalign(GTK_LABEL(inner), a);
+    }
   }
 }
 

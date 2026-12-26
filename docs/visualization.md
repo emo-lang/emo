@@ -587,14 +587,21 @@ time. Colormaps interpolate in `Float64` and return a triple.
 
 ### The output buffer
 
-Emo has no `StringBuilder` and no `join`, `Bytes` is fixed-length, and
-the standard library's `bufio` package is native-only (`targets =
-["ocaml", "c"]`, since it builds on `os`), so a five-target renderer
-cannot lean on its in-memory sink. The renderer therefore carries an
-internal `Buffer`: chunks in a `List` plus a byte count, with a terminal
-`to_string` that allocates one exact `Bytes` and copies each chunk in
-once (linear; `Bytes` has no bulk write, so the copy is byte-by-byte).
+Emo has no `StringBuilder` and no `join`, and `Bytes` is fixed-length;
+the standard library's `bytes` package supplies the in-memory sink on
+all five hosted targets. `bytes.Sink` accumulates chunks in a `List`
+(linear writes) and `to_string` allocates one exact `Bytes` and copies
+each chunk in once (linear; `Bytes` has no bulk write, so the copy is
+byte-by-byte), leaving its accumulation intact. The renderers write
+through `internal.buffer.Buffer`, a thin fluent facade over
+`bytes.sink()` that adds `write_f64`, `write_int`, and the sRGB
+`write_color` check; `join()` answers the sink's bytes, and
 `SvgRenderer.finish()` returns through it.
+
+*(Updated 2026-12-25: `bufio` is pure Emo over `io` now and declares
+`ocaml`, `c`, and `wasm`, while `bytes.Sink` rides all five hosted
+targets. The private chunking twin this section originally described is
+gone — the `bytes` sink replaced it.)*
 
 ### Faceting
 
@@ -892,9 +899,10 @@ T0 + T1.
     array order, so there is no `z` field.
 21. **Color — `(Int64, Int64, Int64)`, 0–255.** Opacity is separate;
     `plot.rgb` validates the range; colormaps interpolate in `Float64`.
-22. **Output buffer — an internal chunked `Buffer`**, because `bufio`
-    is native-only (`targets = ["ocaml", "c"]`) while `plot` is all
-    five; `to_string` is terminal.
+22. **Output buffer — `bytes.Sink` behind a thin internal `Buffer`**,
+    the standard library's chunked in-memory sink on all five hosted
+    targets; the facade adds the `write_f64`/`write_int`/`write_color`
+    helpers and answers the sink's bytes through `join`.
 23. **Faceting — sorted levels, rows × cols, `Share.all` by default,
     one legend, per-panel labels, blank cells for mismatched levels.**
 24. **Theme — a value on the `Figure`** holding background and

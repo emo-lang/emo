@@ -2892,6 +2892,9 @@ and call_method_value env span base mname args =
   | List l, "pop_back" ->
       none_expected "pop_back";
       list_pop_back span l
+  | List l, "to_array" ->
+      none_expected "to_array";
+      Array (Array.of_list (list_values l))
   | List l, "length" ->
       none_expected "length";
       Int64 (Int64.of_int l.lsize)

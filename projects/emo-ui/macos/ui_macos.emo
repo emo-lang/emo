@@ -98,6 +98,16 @@ foreign def ui_set_font(child Int64, family String, size Float64,
 foreign def ui_set_border(child Int64, width Float64, r Int64, g Int64,
   b Int64, a Int64) Void = "ui_set_border"
 
+// The rich look (step 108): the gradient ground, the italic face, the
+// shadow and the run's seat, each one paint fact the toolkit's own.
+foreign def ui_set_gradient(child Int64, r0 Int64, g0 Int64, b0 Int64,
+  a0 Int64, r1 Int64, g1 Int64, b1 Int64, a1 Int64,
+  vertical Bool) Void = "ui_set_gradient"
+foreign def ui_set_italic(child Int64, italic Bool) Void = "ui_set_italic"
+foreign def ui_set_shadow(child Int64, r Int64, g Int64, b Int64, a Int64,
+  radius Float64, dx Float64, dy Float64) Void = "ui_set_shadow"
+foreign def ui_set_text_align(child Int64, mode Int64) Void = "ui_set_text_align"
+
 // The scene painter over the canvas verbs. The enums have no foreign
 // form, so their members cross as numbers — the same codes the browser
 // host takes.
@@ -152,10 +162,22 @@ def apply_look(handle Int64, s ui.Style) Void {
       w & 255, (w >> 24) & 255) }
     (R.error, _) then { }
   }
-  case s.fill() {
-    (R.ok, w) then { ui_set_fill(handle, (w >> 16) & 255, (w >> 8) & 255,
-      w & 255, (w >> 24) & 255) }
-    (R.error, _) then { }
+  case s.gradient() {
+    (R.ok, g) then {
+      const from = g.from()
+      const to = g.to()
+      ui_set_gradient(handle, (from >> 16) & 255, (from >> 8) & 255,
+        from & 255, (from >> 24) & 255, (to >> 16) & 255,
+        (to >> 8) & 255, to & 255, (to >> 24) & 255,
+        g.axis() == ui.GradientAxis.vertical)
+    }
+    (R.error, _) then {
+      case s.fill() {
+        (R.ok, w) then { ui_set_fill(handle, (w >> 16) & 255, (w >> 8) & 255,
+          w & 255, (w >> 24) & 255) }
+        (R.error, _) then { }
+      }
+    }
   }
   case s.size() {
     (R.ok, px) then { ui_set_font(handle, s.font(), px,
@@ -167,6 +189,9 @@ def apply_look(handle Int64, s ui.Style) Void {
         ui_set_font(handle, s.font(), 0.0, s.weight() == ui.Weight.bold)
       }
     }
+  }
+  if s.italic() {
+    ui_set_italic(handle, true)
   }
   case s.border() {
     (R.ok, w) then {
@@ -186,6 +211,19 @@ def apply_look(handle Int64, s ui.Style) Void {
       ui_set_border(handle, w, r, g, b, a)
     }
     (R.error, _) then { }
+  }
+  case s.shadow() {
+    (R.ok, sh) then {
+      const c = sh.color()
+      ui_set_shadow(handle, (c >> 16) & 255, (c >> 8) & 255, c & 255,
+        (c >> 24) & 255, sh.radius(), sh.dx(), sh.dy())
+    }
+    (R.error, _) then { }
+  }
+  case s.text_align() {
+    ui.TextAlign.start then { }
+    ui.TextAlign.center then { ui_set_text_align(handle, 1) }
+    ui.TextAlign.end then { ui_set_text_align(handle, 2) }
   }
 }
 

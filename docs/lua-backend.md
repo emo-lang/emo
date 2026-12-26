@@ -66,14 +66,19 @@ Repository facts, as of the date above:
   are not Emo's (see below).
 - **Stdlib surface.** Package manifests gate per target
   (`targets = [...]`), and refusal is settled, accepted behaviour
-  rather than a gap: ten of the seventeen registry packages are pure
+  rather than a gap: twenty-two of the forty registry packages are pure
   Emo and declare all five hosted targets, so they would work
-  unchanged; `os`, `file`, and `bufio` declare `ocaml, c`; `net`,
-  `http`, and `slog` declare `ocaml, c, typescript`; `sqlite3` is `c`
-  only. A Lua target would implement the `os_*`/`file_*` group (20 and
-  2 runtime implementations) or refuse it as TypeScript does —
-  `ts_core.ts` implements no `os_*` or `file_*` runtime
-  implementation at all.
+  unchanged; `bufio` is pure Emo over `io` and declares `ocaml, c,
+  wasm`; the runtime-backed `os` and `file` declare `ocaml, c, wasm`,
+  and `net` and `http` declare `ocaml, c, typescript`; `sqlite3` is
+  `c` only. A Lua target would implement the `os_*`/`file_*` group (20
+  and 2 runtime implementations) or refuse it as TypeScript does —
+  `ts_core.ts` implements no `os_*` or `file_*` runtime implementation
+  at all.
+
+  *(Updated 2026-12-25: the assessment counted ten of seventeen
+  packages and had `bufio`, `slog` on the old target lists; the
+  registry's current counts and targets are above.)*
 - **CI.** The release matrix is four platforms (linux x86_64/aarch64,
   macos x86_64/arm64, `release.yml:26-32`); each would install a Lua
   interpreter, and Lua is the only candidate target whose *minor*

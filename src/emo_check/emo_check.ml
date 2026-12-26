@@ -339,16 +339,20 @@ let module_prefix_known ctx path =
 
 (* The package a module belongs to: the registered short-name prefix that
    is a prefix of its path, or [] for the project's own tree. *)
-let package_of ctx (path : string list) : string list =
+let package_of_path ~(packages : string list list) (path : string list) :
+    string list =
   match
     List.find_opt
       (fun pkg ->
         List.length pkg <= List.length path
         && List.take (List.length pkg) path = pkg)
-      ctx.packages
+      packages
   with
   | Some pkg -> pkg
   | None -> []
+
+let package_of ctx (path : string list) : string list =
+  package_of_path ~packages:ctx.packages path
 
 (* A reference inside a package is written against the package root
    (`internal.float` in `json.emo`), so resolve it under the current
@@ -373,13 +377,39 @@ let is_prefix (a : string list) (path : string list) : bool =
    deps. The root project ([]) also sees its own modules — a top-level
    module not under any package prefix — plus its direct deps, so it cannot
    reach a transitive dependency it never declared. *)
-let visible ctx (pkg : string list) (path : string list) : bool =
+let visible_pkg ~(packages : string list list)
+    ~(package_deps : (string list * string list) list) ~(pkg : string list)
+    (path : string list) : bool =
+  let deps =
+    match List.assoc_opt pkg package_deps with Some ds -> ds | None -> []
+  in
+  let dep_prefixes = List.map dep_prefix deps in
   if pkg = [] then
-    (not (List.exists (fun q -> is_prefix q path) ctx.packages))
-    || List.exists (fun d -> is_prefix d path) (dep_prefixes_of ctx [])
+    (not (List.exists (fun q -> is_prefix q path) packages))
+    || List.exists (fun d -> is_prefix d path) dep_prefixes
   else
-    is_prefix pkg path
-    || List.exists (fun d -> is_prefix d path) (dep_prefixes_of ctx pkg)
+    is_prefix pkg path || List.exists (fun d -> is_prefix d path) dep_prefixes
+
+let visible ctx (pkg : string list) (path : string list) : bool =
+  visible_pkg ~packages:ctx.packages ~package_deps:ctx.package_deps ~pkg path
+
+let visible_path ~(packages : string list list)
+    ~(package_deps : (string list * string list) list) ~(current : string list)
+    (path : string list) : bool =
+  visible_pkg ~packages ~package_deps
+    ~pkg:(package_of_path ~packages current)
+    path
+
+(* The external macros visible from [current] under the same package rule:
+   own subtree plus declared deps, the root project's own modules plus its
+   direct deps. *)
+let visible_macros ~(packages : string list list)
+    ~(package_deps : (string list * string list) list) ~(current : string list)
+    (macros : ((string list * string) * Ast.fun_def) list) :
+    ((string list * string) * Ast.fun_def) list =
+  List.filter
+    (fun ((mpath, _), _) -> visible_path ~packages ~package_deps ~current mpath)
+    macros
 
 (* How the current module's enclosing package is named in a diagnostic. *)
 let package_label ctx : string =
@@ -5383,6 +5413,7 @@ and check_method_call ctx env span recv mname args : t =
                    (List.length args));
               ListType elem)
       | ListType elem, ("pop_front" | "pop_back") -> none_expected elem
+      | ListType elem, "to_array" -> builtin0 (ArrayType elem)
       | ListType _, "length" -> builtin0 Int64
       | BuilderType elem, "push" -> (
           (* While the element type is still Unknown, `push` answers with the
@@ -8009,13 +8040,67 @@ let check_macro_domain ~(modules : string list list)
         ];
     }
   in
+  let in_scope = visible_macros ~packages ~package_deps ~current extra_macros in
+  let in_scope_key (mpath, mname) =
+    List.exists (fun ((pm, pmn), _) -> pm = mpath && pmn = mname) in_scope
+  in
+  let hidden_macros =
+    List.filter
+      (fun ((mpath, mname), _) -> not (in_scope_key (mpath, mname)))
+      extra_macros
+  in
   let domain =
-    domain @ List.map (fun (key, macro) -> pseudo key macro) extra_macros
+    domain @ List.map (fun (key, macro) -> pseudo key macro) in_scope
   in
   let diagnostics, _, _ =
     check_module ~modules ~packages ~package_deps ~aliases ~current domain
   in
-  diagnostics
+  (* An application whose dotted module path names a macro outside the
+     package visibility rule (E5008): the module exists in the program's
+     macro table, but the current package neither owns it nor declares its
+     package in deps. The macro is left out of [domain], so the ordinary
+     arity checks do not run against a forbidden macro. *)
+  let current_pkg = package_of_path ~packages current in
+  let label =
+    match current_pkg with
+    | [] -> "the project"
+    | pkg -> Printf.sprintf "the package `%s`" (String.concat "." pkg)
+  in
+  let hidden_diagnostics =
+    List.concat_map
+      (fun item ->
+        List.filter_map
+          (fun directive ->
+            match directive.Ast.directive_desc with
+            | Ast.Role_macro -> None
+            | Ast.Apply_macro (name, _) ->
+                let dotted = String.split_on_char '.' name in
+                if List.length dotted < 2 then None
+                else
+                  let mpath = List.rev (List.tl (List.rev dotted)) in
+                  let mname = List.nth dotted (List.length dotted - 1) in
+                  let hidden =
+                    List.exists
+                      (fun ((pm, pmn), _) -> pm = mpath && pmn = mname)
+                      hidden_macros
+                  in
+                  if not hidden then None
+                  else
+                    let dep = List.hd mpath in
+                    Some
+                      {
+                        Emo_support.Diagnostic.severity = Error;
+                        code = Some "E5008";
+                        message =
+                          Printf.sprintf "%s does not declare `%s` in its deps"
+                            label dep;
+                        span = directive.Ast.directive_span;
+                        hint = None;
+                      })
+          item.Ast.directives)
+      items
+  in
+  diagnostics @ hidden_diagnostics
 
 (* Checks pre-parsed items without module context. Every diagnostic found,
    sorted by position. *)

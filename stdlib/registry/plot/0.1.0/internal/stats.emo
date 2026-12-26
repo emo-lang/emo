@@ -4,10 +4,11 @@
 // layer needs that the `math` package would otherwise supply (the
 // exponential behind the KDE and the normal curve, the normal
 // functions themselves) are carried here, internal, by the same
-// precedent as `scale.log10` — `plot` stays dependency-free. The
-// module references nothing from the package root — reading a column
-// through its presence is the root's `plot.observed` — so the root
-// may call in freely: one direction is all a module graph may bend.
+// precedent as `scale.log10` — the statistics layer depends on no
+// package. The module references nothing from the package root —
+// reading a column through its presence is the root's `plot.observed`
+// — so the root may call in freely: one direction is all a module
+// graph may bend.
 
 // ---- sorting and quantiles ----
 

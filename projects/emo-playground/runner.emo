@@ -18,8 +18,9 @@ import "rand"
 // run directory, not a pipe — a file never blocks its writer, and a
 // second collector's read on a silent stderr pipe could starve the
 // stdout drain for the whole scheduler. A run's curfew is the
-// toolchain's `--curfew`: Emo has no clock, so the one that ends a
-// runaway program lives in the interpreter the child runs.
+// toolchain's `--curfew`: a submission cannot be trusted to bound
+// itself, so the one that ends a runaway program lives in the
+// interpreter the child runs.
 //
 // The curfew bounds the child's own CPU, but a submission may fork:
 // a grandchild that lingers holds the pipes' write ends past its
@@ -70,12 +71,13 @@ const run_manifest = "package {\n  name = \"playground_run\"\n  version = \"0.1.
 // more is kept, and the truncation marker takes the text's place.
 const output_cap = 1_048_576
 
-// The tick: the watchdog's death is the clock the server does not
-// have. Its own curfew is the run's plus a margin — past the run
-// child's deadline, so the child's own verdict (0, 65, 66, 124) always
-// wins, and the kill that fires at the watchdog's curfew exists for
-// the holders the curfew cannot see: the grandchildren a submission
-// forked and left behind, and the run child wedged in a system call.
+// The tick: the watchdog's death is the timer the server holds out of
+// band, in its own interpreter. Its own curfew is the run's plus a
+// margin — past the run child's deadline, so the child's own verdict
+// (0, 65, 66, 124) always wins, and the kill that fires at the
+// watchdog's curfew exists for the holders the curfew cannot see: the
+// grandchildren a submission forked and left behind, and the run child
+// wedged in a system call.
 const tick_margin = 2.0
 
 // The tick program: a bare spinner, in its own dot-directory beside the

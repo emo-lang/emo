@@ -7,14 +7,14 @@ browser and runs it on the server. The decided design lives in the
 ## M1 — the run loop (the server-side MVP)
 
 - [x] **P1.1** — The curfew: `emo run --curfew SECONDS`, a wall-clock
-  deadline the toolchain holds for one interpreted run. Emo has no
-  clock (slog's header records the decision), so the one that ends a
-  runaway program lives in the interpreter: `Emo_eval` checks the
-  deadline every 65,536 steps and raises past it, the CLI renders the
-  verdict and exits 124 (the number timeout(1) answers). A `--target`
-  artifact does not consult it, and the two are refused together.
-  Toolchain tests: the runaway stops at 124, a program that makes its
-  curfew is untouched.
+  deadline the toolchain holds for one interpreted run. A submission
+  cannot be trusted to bound itself, so the one that ends a runaway
+  program lives in the interpreter: `Emo_eval` checks the deadline
+  every 65,536 steps and raises past it, the CLI renders the verdict
+  and exits 124 (the number timeout(1) answers). A `--target` artifact
+  does not consult it, and the two are refused together. Toolchain
+  tests: the runaway stops at 124, a program that makes its curfew is
+  untouched.
 - [x] **P1.2** — The run engine: one submission, one fresh directory,
   one child. Two pipes, one fork, one exec of `emo run main.emo
   --curfew N`; stdin from /dev/null; the child's working directory the

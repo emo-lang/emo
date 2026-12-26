@@ -484,7 +484,7 @@ sel.each(f Block)             // 尾随块走完整个 selection
 
 ## template 包
 
-纯 Emo 写的文本模板引擎：文本加洞，从 `Map` 上下文渲染——Go `text/template` 的机制、Emo 自己的表面。步步从严：解析以字节位置拒绝格式错误的动作(`dom.parse` 的方向);渲染拒绝没有文本的东西——缺键、类型不对、下标越界、null 洞、容器洞——从不悄悄输出空文本。上下文是装普通值的映射——`{ "user": { "name": "ada" } }` 数据长什么样就怎么写——`json.Json` 值放进去原样保留，`json.decode` 的结果可以随行(`render_json` 把解码树本身当整个上下文)。数字走 `float` 包的精确十进制文本，构造上就逐字节一致。
+纯 Emo 写的文本模板引擎：文本加洞，从 `Map` 上下文渲染——Go `text/template` 的机制、Emo 自己的表面。步步从严：解析以字节位置拒绝格式错误的动作(`dom.parse` 的方向);渲染拒绝没有文本的东西——缺键、类型不对、下标越界、null 洞、容器洞——从不悄悄输出空文本。上下文是装普通值的映射——`{ "user": { "name": "ada" } }` 数据长什么样就怎么写——`List` 经由自己的 `to_array` 拷贝进来，`json.Json` 值放进去原样保留，`json.decode` 的结果可以随行(`render_json` 把解码树本身当整个上下文)。数字走 `float` 包的精确十进制文本，构造上就逐字节一致。
 
 ```emo
 template.render(text, ctx)          // (R, String) —— 一次成型;ctx 是 Map
@@ -741,34 +741,44 @@ def with_marks(m Array[Mark]) Axes
 ```emo
 enum Level { debug, info, warn, error }
 enum Format { logfmt, json }
+enum AttrKind { text, i64, f64, bool }
 
 def new(name String, min Level, format Format) Logger
 
 class Logger {
   def child(name String) Logger
   def enabled(level Level) Bool
-  def debug(msg String, attrs Map[String, String])
-  def info(msg String, attrs Map[String, String])
-  def warn(msg String, attrs Map[String, String])
-  def error(msg String, attrs Map[String, String])
+  def debug(msg String)
+  def info(msg String)
+  def warn(msg String)
+  def error(msg String)
+  def debug_with(msg String, attrs Map[String, Attr])
+  def info_with(msg String, attrs Map[String, Attr])
+  def warn_with(msg String, attrs Map[String, Attr])
+  def error_with(msg String, attrs Map[String, Attr])
 }
+
+def text(v String) Attr
+def i64(v Int64) Attr
+def f64(v Float64) Attr
+def bool(v Bool) Attr
 ```
 
-级别有序，`debug < info < warn < error`;低于最低级别的记录不打印，`enabled` 让调用方在构造记录之前问同一个问题。`child` 把自己的名字嵌在父名之下(`web` 加 `db` 得 `web.db`)，继承级别和格式。记录写到 stdout，不带时间戳——手头有时间的调用方把它当普通属性传入。
+级别有序，`debug < info < warn < error`;低于最低级别的记录不打印，`enabled` 让调用方在构造记录之前问同一个问题。只带消息时得到一条无属性记录(`info(msg)`)，`_with` 形式再加 attrs(与 `http.request` / `request_with` 同一配对);`child` 把自己的名字嵌在父名之下(`web` 加 `db` 得 `web.db`)，继承级别和格式。记录写到 stdout，不带时间戳——手头有时间的调用方把它当普通属性传入。
 
 ```emo
 import "slog"
 
 const log = slog.new("web", slog.Level.info, slog.Format.logfmt)
-log.info("listening", {"addr": "127.0.0.1:8080"})
-// level=info logger=web msg=listening addr=127.0.0.1:8080
+log.info_with("listening", {"addr": slog.text("127.0.0.1:8080"), "port": slog.i64(8080)})
+// level=info logger=web msg=listening addr=127.0.0.1:8080 port=8080
 
 const cache = log.child("cache")
-cache.warn("slow query", {"ms": "412"})
+cache.warn_with("slow query", {"ms": slog.i64(412)})
 // level=warn logger=web.cache msg="slow query" ms=412
 ```
 
-attrs 是 `Map[String, String]`;键只能是 ASCII 字母、数字、`_`、`.`、`-`，每次调用先校验键再过滤——即使记录本来不会打印，坏键也是错误。
+attrs 是类型化值的 `Map[String, Attr]`(`slog.text`、`slog.i64`、`slog.f64`、`slog.bool`)：JSON 把文本加引号，数字和布尔裸着写出;logfmt 按自己的引号规则渲染文本，数字和布尔裸着写出。键只能是 ASCII 字母、数字、`_`、`.`、`-`，每次调用先校验键再过滤——即使记录本来不会打印，坏键也是错误。
 
 目标：全部五个。参考：[`docs/zh-CN/stdlib/slog.md`](stdlib/slog.md) · 示例：`examples/slog_demo`。
 
