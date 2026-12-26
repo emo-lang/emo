@@ -8965,6 +8965,37 @@ let metal_builder_copy_out =
    ArrayBuilder[7, 8, 9]\n\
    ArrayBuilder[7, 8, 9, 10]\n"
 
+(* Pid cells crossing the mailbox: the sender's self_pid() snapshot and
+   the receiver's copy-out clone both come home; the child's 64 KiB
+   arena holds four thousand replies. *)
+let metal_pid_send_source =
+  {|def child(boss Pid, n Int64) Void {
+  for var i = 0; i < n; i = i + 1 {
+    boss <- self_pid()
+  }
+  boss <- 0
+}
+
+const kid = do child(self_pid(), 4000)
+var i = 0
+while i < 4000 {
+  receive {
+    received then {
+      if received == received {
+        i = i + 1
+      }
+    }
+  }
+}
+receive {
+  done then {
+    println("pid send done ${done}")
+  }
+}
+|}
+
+let metal_pid_send_out = "pid send done 0\n"
+
 let metal_memory_tests =
   let boot name source expected =
     if not (Lazy.force riscv64_available) then Alcotest.skip ();
@@ -9008,6 +9039,8 @@ let metal_memory_tests =
        on the metal" (fun () ->
         boot "metal-builder-copy" metal_builder_copy_source
           metal_builder_copy_out);
+    tc "a Pid message loop recycles on the metal" (fun () ->
+        boot "metal-pid-send" metal_pid_send_source metal_pid_send_out);
   ]
 
 let hosted_bindings_tests =
@@ -10285,6 +10318,30 @@ receive {
 }
 |}
 
+let pid_churn_source =
+  {|
+def churn(boss Pid, n Int64) Void {
+  var acc = 0
+  for var i = 0; i < n; i = i + 1 {
+    const p = self_pid()
+    const q = pid_at(pid_num(p))
+    const same = q == p
+    const text = p.to_string()
+    if same && text.length() > 0 {
+      acc = acc + 1
+    }
+  }
+  boss <- acc
+}
+
+const kid = do churn(self_pid(), 4000)
+receive {
+  total then {
+    println("pid churn ${total}")
+  }
+}
+|}
+
 let value_churn_tests =
   [
     tc "riscv64: a child's arena holds four thousand turns of value-kind churn"
@@ -10319,6 +10376,22 @@ let value_churn_tests =
         check_run "riscv64"
           (riscv64_payload serial, err, status)
           "builder churn 16000\n");
+    tc "riscv64: a child's arena holds four thousand turns of Pid churn"
+      (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry = scratch_entry "riscv64-pid-churn" pid_churn_source in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "pid churn 4000\n");
   ]
 
 (* The freelist walk's cap (TOFIX T-14): the Strings and the raw
