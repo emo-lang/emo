@@ -132,8 +132,11 @@ the options table.
   import), the next segment of a module path under a dot (`src.` reaches
   `lib` where `src/lib.emo` lives; a segment opening an `internal` subtree
   answers only from inside the subtree that owns it, E5001), members after
-  `.` (class fields and methods, function-group members, module members),
-  and package names inside `import "..."`. Members answer for the language's
+  `.` (class fields and methods, function-group members, module members —
+  a module file that is also a module directory lists its declarations
+  beside its child modules at the same dot, child modules sorted before
+  declarations and `new` first), and package names inside `import "..."`.
+  Members answer for the language's
   own types too — `String.`, `Bytes.`, `Array.` and friends complete the
   method surface the checker answers with, as does a literal receiver
   (`"abc".`) or a value whose declared type is one of them. A member name

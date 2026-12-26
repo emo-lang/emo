@@ -897,6 +897,92 @@ let test_module_segment_completion () =
         "the owning subtree reaches it" true
         (completion_item_named "internal" items <> None))
 
+let test_module_children_with_declarations () =
+  (* a module that is also a module directory answers both fronts at one
+     dot: plot. lists its entry module's declarations beside the
+     plot.mark child, with the child ranked before the declarations and
+     the internal subtree still hidden outside its owner *)
+  let ix = Lsp_index.standalone () in
+  let items =
+    Lsp_completion.member_items ix [] "plot." "scratch.emo" 5 [ "plot" ]
+  in
+  (match completion_item_named "mark" items with
+  | Some i ->
+      Alcotest.(check int) "a module child" 9 i.Lsp_completion.kind;
+      Alcotest.(check string)
+        "the child's detail" "module plot.mark" i.Lsp_completion.detail
+  | None -> Alcotest.fail "no mark submodule under plot.");
+  (match completion_item_named "marker_at" items with
+  | Some _ -> ()
+  | None -> Alcotest.fail "no marker_at declaration under plot");
+  Alcotest.(check bool)
+    "the internal subtree stays hidden" true
+    (completion_item_named "internal" items = None);
+  let position label =
+    let rec go i = function
+      | [] -> Alcotest.fail ("missing item " ^ label)
+      | (item : Lsp_completion.item) :: rest ->
+          if item.label = label then i else go (i + 1) rest
+    in
+    go 0 items
+  in
+  Alcotest.(check bool)
+    "children rank before declarations" true
+    (position "mark" < position "marker_at")
+
+let test_project_module_with_directory_completion () =
+  (* the same dot on a project module file beside a same-named
+     directory: shop.emo's declarations and shop/order.emo's module
+     share shop., and the child's own declarations are not flattened *)
+  with_temp_dir (fun root ->
+      write
+        (Filename.concat root "package.emo")
+        "package {\n\
+        \  name = \"local/demo\"\n\
+        \  version = \"0.1.0\"\n\
+        \  targets = [\"ocaml\"]\n\
+        \  deps {}\n\
+         }\n";
+      write (Filename.concat root "main.emo") "def start() Void {\n}\n";
+      write
+        (Filename.concat root "shop.emo")
+        "def open_shop() Int64 {\n  return 1\n}\n";
+      let shop = Filename.concat root "shop" in
+      Unix.mkdir shop 0o755;
+      write
+        (Filename.concat shop "order.emo")
+        "def total(n Int64) Int64 {\n  return n\n}\n";
+      let ix = Lsp_index.get root in
+      let file = Filename.concat root "main.emo" in
+      let source = "shop." in
+      let items, _ = parse_like_server ~file source in
+      let items =
+        Lsp_completion.items_for ~ix ~file ~items ~offset:(String.length source)
+          ~text:source ~registry:None
+      in
+      (match completion_item_named "order" items with
+      | Some i ->
+          Alcotest.(check string)
+            "the child module" "module shop.order" i.Lsp_completion.detail
+      | None -> Alcotest.fail "no order child under shop.");
+      (match completion_item_named "open_shop" items with
+      | Some _ -> ()
+      | None -> Alcotest.fail "no open_shop declaration under shop");
+      Alcotest.(check bool)
+        "the child's declarations are not flattened" true
+        (completion_item_named "total" items = None);
+      let position label =
+        let rec go i = function
+          | [] -> Alcotest.fail ("missing item " ^ label)
+          | (item : Lsp_completion.item) :: rest ->
+              if item.label = label then i else go (i + 1) rest
+        in
+        go 0 items
+      in
+      Alcotest.(check bool)
+        "children rank before declarations" true
+        (position "order" < position "open_shop"))
+
 (* Every import needs a manifest pin: a scoped name and a standard-library
    short name alike are E5006, the latter's hint naming the version to add;
    a name the registry does not publish is E5009. *)
@@ -1357,6 +1443,10 @@ let () =
           tc "buffer declaration completion" test_buffer_declaration_completion;
           tc "buffer word completion" test_buffer_word_completion;
           tc "module segment completion" test_module_segment_completion;
+          tc "module children with declarations"
+            test_module_children_with_declarations;
+          tc "project module directory completion"
+            test_project_module_with_directory_completion;
         ] );
       ("root", [ tc "find_root" test_find_root ]);
     ]
