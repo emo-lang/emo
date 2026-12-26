@@ -1,5 +1,5 @@
-SELECT * FROM users
-SELECT DISTINCT u.name AS username, count(*) AS n, max(o.total) FROM main.users AS u LEFT JOIN orders AS o ON o.user_id = u.id WHERE u.active = TRUE AND o.total >= 100 GROUP BY u.name HAVING count(*) > 1 ORDER BY n DESC, username ASC LIMIT 20 OFFSET 40
+"SELECT * FROM users"
+"SELECT DISTINCT u.name AS username, count(*) AS n, max(o.total) FROM main.users AS u LEFT JOIN orders AS o ON o.user_id = u.id WHERE u.active = TRUE AND o.total >= 100 GROUP BY u.name HAVING count(*) > 1 ORDER BY n DESC, username ASC LIMIT 20 OFFSET 40"
 3
 1
 1
@@ -7,52 +7,51 @@ SELECT DISTINCT u.name AS username, count(*) AS n, max(o.total) FROM main.users 
 2
 1
 1
-username
+"username"
 true
 1
-SELECT 1 + 2 * 3, (1 + 2) * 3, -x, NOT flag, a || ' ' || b FROM t
-SELECT CASE WHEN score >= 90 THEN 'A' WHEN score >= 60 THEN 'B' ELSE 'F' END, CASE kind WHEN 1 THEN 'one' ELSE 'other' END FROM grades
-SELECT CAST(price AS VARCHAR(255)), CAST(n AS NUMERIC(10, 2)) FROM products
-SELECT * FROM t WHERE x IN (1, 2, 3) AND y NOT IN (SELECT y FROM excluded) AND z BETWEEN 10 AND 20 AND name LIKE 'a%' AND code NOT LIKE 'x_' AND deleted IS NULL AND flagged IS NOT FALSE
-SELECT ?, ?1, ?42 FROM t WHERE id = ? AND qty > ?2
-SELECT EXISTS (SELECT 1 FROM t WHERE t.id = s.id), (SELECT max(v) FROM t) FROM s
-SELECT 2.5, 0.5, 12.0, 1000.0, 0.0015, 9223372036854775807, -9223372036854775808 FROM nums
-SELECT 'it''s' FROM t
-SELECT "weird name", t."odd col" FROM "my table" AS t
-SELECT a.city, a.n FROM (SELECT city, count(*) AS n FROM users GROUP BY city) AS a WHERE a.n > 5
-SELECT * FROM a CROSS JOIN b, c NATURAL INNER JOIN d
-CREATE TABLE users (id BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL, score DOUBLE PRECISION, rating REAL, active BOOLEAN, note TEXT, payload BYTEA, rank INTEGER, handle VARCHAR(12))
+"SELECT 1 + 2 * 3, (1 + 2) * 3, -x, NOT flag, a || ' ' || b FROM t"
+"SELECT CASE WHEN score >= 90 THEN 'A' WHEN score >= 60 THEN 'B' ELSE 'F' END, CASE kind WHEN 1 THEN 'one' ELSE 'other' END FROM grades"
+"SELECT CAST(price AS VARCHAR(255)), CAST(n AS NUMERIC(10, 2)) FROM products"
+"SELECT * FROM t WHERE x IN (1, 2, 3) AND y NOT IN (SELECT y FROM excluded) AND z BETWEEN 10 AND 20 AND name LIKE 'a%' AND code NOT LIKE 'x_' AND deleted IS NULL AND flagged IS NOT FALSE"
+"SELECT ?, ?1, ?42 FROM t WHERE id = ? AND qty > ?2"
+"SELECT EXISTS (SELECT 1 FROM t WHERE t.id = s.id), (SELECT max(v) FROM t) FROM s"
+"SELECT 2.5, 0.5, 12.0, 1000.0, 0.0015, 9223372036854775807, -9223372036854775808 FROM nums"
+"SELECT 'it''s' FROM t"
+"SELECT \"weird name\", t.\"odd col\" FROM \"my table\" AS t"
+"SELECT a.city, a.n FROM (SELECT city, count(*) AS n FROM users GROUP BY city) AS a WHERE a.n > 5"
+"SELECT * FROM a CROSS JOIN b, c NATURAL INNER JOIN d"
+"CREATE TABLE users (id BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL, score DOUBLE PRECISION, rating REAL, active BOOLEAN, note TEXT, payload BYTEA, rank INTEGER, handle VARCHAR(12))"
 9
 true
 true
-DOUBLE PRECISION
-VARCHAR(12)
-CREATE TABLE t (id INTEGER NOT NULL PRIMARY KEY, v VARCHAR(3))
-INSERT INTO users (id, name) VALUES (1, 'Ada'), (2, 'Grace')
+"DOUBLE PRECISION"
+"VARCHAR(12)"
+"CREATE TABLE t (id INTEGER NOT NULL PRIMARY KEY, v VARCHAR(3))"
+"INSERT INTO users (id, name) VALUES (1, 'Ada'), (2, 'Grace')"
 2
 2
-'Grace'
-INSERT INTO users VALUES (3, 'Linus', 88.0, NULL, TRUE, NULL, NULL, NULL, NULL)
+"'Grace'"
+"INSERT INTO users VALUES (3, 'Linus', 88.0, NULL, TRUE, NULL, NULL, NULL, NULL)"
 true
-UPDATE users SET name = 'Ada', active = TRUE WHERE id = 1
+"UPDATE users SET name = 'Ada', active = TRUE WHERE id = 1"
 2
-name
+"name"
 1
-DELETE FROM users WHERE id = 1
+"DELETE FROM users WHERE id = 1"
 1
-DELETE FROM users
+"DELETE FROM users"
 0
-BEGIN
-COMMIT
-ROLLBACK
-2
--- a ; in a comment
-SELECT 1
-SELECT ';' AS semi
-0
-CREATE TABLE cold (id BIGINT) STORE = COLUMN
+"BEGIN"
+"COMMIT"
+"ROLLBACK"
+"2"
+"-- a ; in a comment\nSELECT 1"
+"SELECT ';' AS semi"
+"0"
+"CREATE TABLE cold (id BIGINT) STORE = COLUMN"
 true
-CREATE TABLE plain (id BIGINT)
-CREATE TABLE plain (id BIGINT)
-sql: expected an expression at byte 7
-sql: expected an expression at byte 26
+"CREATE TABLE plain (id BIGINT)"
+"CREATE TABLE plain (id BIGINT)"
+"sql: expected an expression at byte 7"
+"sql: expected an expression at byte 26"

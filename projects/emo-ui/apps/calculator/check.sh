@@ -203,7 +203,7 @@ expect 0 "the application and its test type-check" "$rc"
 
 EMO_REGISTRY="$REG" "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the application's test runs to the end" "$rc"
-n=$(grep -c '^ok ' "$OUT.run" || true)
+n=$(grep -c '^"ok ' "$OUT.run" || true)
 expect 86 "all eighty-six assertions pass" "$n"
 
 mkdir -p "$PWD/.emo-build/check/riscv64"
@@ -256,7 +256,7 @@ expect_same_file "$W/page-frames.txt" "$FP/beam.txt" \
 # entry is replaying another session.
 
 head -n "$WINDOW_LINES" expected.txt >"$W/window.txt"
-grep '^display ' fb/expected.txt | head -n "$WINDOW_LINES" >"$W/fb.trace"
+grep '^"display ' fb/expected.txt | head -n "$WINDOW_LINES" >"$W/fb.trace"
 expect_same_file "$W/window.txt" "$W/fb.trace" \
   "the framebuffer golden's trace is the window session's lines"
 

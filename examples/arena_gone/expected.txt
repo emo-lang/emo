@@ -1,4 +1,4 @@
-spawned
+"spawned"
 heap gone in process 2
-survived
+"survived"
 <pid 2>

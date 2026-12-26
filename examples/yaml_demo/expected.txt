@@ -1,24 +1,16 @@
-gateway
+"gateway"
 4
-0.75
-prod
-2
-- 8080
-- 8443
-true
-/etc/cert.pem
-multi line
-block scalar
-
-true
-gateway
-0.75
-24
-1
-- x
-- y
-name: "quote: it, hash # end"
-ids:
-  - 1
-  - 2
-flag: true
+"0.75"
+"prod"
+"2"
+"- 8080\n- 8443"
+"true"
+"/etc/cert.pem"
+"multi line\nblock scalar\n"
+"true"
+"gateway"
+"0.75"
+"24"
+"1"
+"- x\n- y"
+"name: \"quote: it, hash # end\"\nids:\n  - 1\n  - 2\nflag: true"

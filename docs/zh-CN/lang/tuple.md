@@ -24,13 +24,13 @@ println(pair[1])
 ```
 
 ```output
-(1, one)
+(1, "one")
 2
 1
-one
+"one"
 ```
 
-`println` 把元组渲染成 `(a, b, c)`，元素以逗号分隔。
+`println` 把元组渲染成 `(a, b, c)`，元素以逗号分隔，每个 String 元素都带引号并转义。
 
 ## 解构
 
@@ -45,7 +45,7 @@ println(label)
 
 ```output
 8
-seven
+"seven"
 ```
 
 不合元组的模式，在类型说得清时是编译错误，否则是运行时错误——`case` 的规则。
@@ -74,7 +74,7 @@ println("${lo} ${hi}")
 ```
 
 ```output
-1 9
+"1 9"
 ```
 
 元组也可以整个留着——`const both = min_max([7, 2])`——按下标读。
@@ -97,7 +97,7 @@ println(label.length())
 ```
 
 ```output
-seven: 7
+"seven: 7"
 7.0
 5
 ```

@@ -1,6 +1,6 @@
-add 1
-add 2
-sub 1
+"add 1"
+"add 2"
+"sub 1"
 P3
 48 32
 255

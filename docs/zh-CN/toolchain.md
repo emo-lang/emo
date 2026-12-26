@@ -82,6 +82,12 @@ release 二进制——只要 OCaml 工具链在 PATH 上：`ocamlfind`，带 ru
 `emo doctor` 会点名工具链;没有源码安装的条件分支，也没有对随包
 库的版本核对——因为根本不随包携带任何库。
 
+## repl 的值回显
+
+表达式行以 debug 形式回答 `= value`——与 `println` 使用的渲染相同：
+`String` 带引号并转义（`= "33"`、`= "a\nb"`），元组、数组、Map 与实例里的
+字符串同样带引号。插值与 `.to_string()` 保持普通渲染，String 不带引号。
+
 ## repl 的行编辑器
 
 `emo repl` 用一个 vendored 的

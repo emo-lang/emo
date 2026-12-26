@@ -1,2 +1,2 @@
-flag is on
-read failed: flag: expected `on`
+"flag is on"
+"read failed: flag: expected `on`"

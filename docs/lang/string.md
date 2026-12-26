@@ -39,12 +39,11 @@ println("a\nb")
 ```
 
 ```output
-hello, world
-
-quote"inside"
-back\slash
-a
-b
+"hello, world"
+""
+"quote\"inside\""
+"back\\slash"
+"a\nb"
 ```
 
 ## Interpolation
@@ -59,8 +58,8 @@ println("${n} + ${n} = ${n + n}")
 ```
 
 ```output
-hello, ada
-2 + 2 = 4
+"hello, ada"
+"2 + 2 = 4"
 ```
 
 ## The length counts bytes
@@ -95,9 +94,9 @@ println(word.substring(3, 2))
 ```
 
 ```output
-h
-é
-ll
+"h"
+"é"
+"ll"
 ```
 
 The cut is by bytes, so a slice through the middle of a multi-byte character answers that character's raw bytes — half a character, ill-formed UTF-8, no error. When the cut should follow characters, walk `chars()` and take what the code points say. Out of bounds refuses at the run.
@@ -121,8 +120,8 @@ println("aaa".replace("aa", "x"))
 5
 -1
 true
-name;city
-xa
+"name;city"
+"xa"
 ```
 
 A string the separator never appears in is one piece.
@@ -139,10 +138,10 @@ println("ÉCLAIR".lower())
 ```
 
 ```output
-hi
-hello
-HELLO
-Éclair
+"hi"
+"hello"
+"HELLO"
+"Éclair"
 ```
 
 ## Numbers and bytes
@@ -163,7 +162,7 @@ println("世".to_string())
 -42
 7
 3
-世
+"世"
 ```
 
 `to_bytes` hands the UTF-8 bytes to a `Bytes` buffer, editable in place — the buffer `hex.encode` feeds on, and the way to read a string one byte at a time.
@@ -189,10 +188,10 @@ case grade {
 ```output
 世
 19990
-世
+"世"
 true
 false
-got b
+"got b"
 ```
 
 `+` refuses a bare Char — the numbers and the strings are the two it accepts — so a character enters text through `to_string()` or interpolation:
@@ -204,8 +203,8 @@ println("${c}bc")
 ```
 
 ```output
-abc
-abc
+"abc"
+"abc"
 ```
 
 ## Equality and order

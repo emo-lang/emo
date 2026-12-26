@@ -1,33 +1,30 @@
-17
-"tab\tnl\nq\"bs\\é世"
-it's
-7
-0
--15
-9223372036854775807
--9223372036854775808
-31
-15
-0.5
--250.0
-1.0e+16
-4
-3
-2
-fold me
-
-3
-3
-e1: {}
-e2: []
-- a.example
-- b.example
-8443
-yaml: multi-document YAML is not supported yet at byte 5
-yaml: empty document at byte 0
-yaml: bad indentation in a mapping at byte 21
-yaml: expected `,` or `]` in a flow sequence at byte 5
-yaml: number out of range
-yaml: non-finite floats are not supported
-yaml: non-finite floats are not supported
-yaml: non-finite floats are not supported
+"17"
+"\"tab\\tnl\\nq\\\"bs\\\\é世\""
+"it's"
+"7"
+"0"
+"-15"
+"9223372036854775807"
+"-9223372036854775808"
+"31"
+"15"
+"0.5"
+"-250.0"
+"1.0e+16"
+"4"
+"3"
+"2"
+"fold me\n"
+"3"
+"3"
+"e1: {}\ne2: []"
+"- a.example\n- b.example"
+"8443"
+"yaml: multi-document YAML is not supported yet at byte 5"
+"yaml: empty document at byte 0"
+"yaml: bad indentation in a mapping at byte 21"
+"yaml: expected `,` or `]` in a flow sequence at byte 5"
+"yaml: number out of range"
+"yaml: non-finite floats are not supported"
+"yaml: non-finite floats are not supported"
+"yaml: non-finite floats are not supported"

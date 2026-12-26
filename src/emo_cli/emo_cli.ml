@@ -1882,13 +1882,15 @@ let continuation_prompt pending =
 type answer = Line of string | Aborted | Eof
 
 (* The interactive loop: definitions register, statements run, and expression
-   lines echo their value (a REPL convenience, not a language rule). Runtime
-   errors print and the environment survives. The session's module tree is
-   the working directory's when it is a package, and an import fetches the
-   bundled standard library's packages into it on demand — the repl pins
-   nothing, so registry packages stay a project's business. The prompt text
-   passes to the input function — the editor renders it itself — and when
-   [prompt] holds, the loop renders it through [output] for the plain path. *)
+   lines echo their value in the debug form — a String stays quoted, as the
+   REPL echo renders strings by str_quote (a REPL convenience, not a language
+   rule). Runtime errors print and the environment survives. The session's
+   module tree is the working directory's when it is a package, and an import
+   fetches the bundled standard library's packages into it on demand — the
+   repl pins nothing, so registry packages stay a project's business. The
+   prompt text passes to the input function — the editor renders it itself —
+   and when [prompt] holds, the loop renders it through [output] for the plain
+   path. *)
 let repl_loop ~(prompt : bool) ~(input : string -> answer)
     ~(output : string -> unit) : unit =
   let session = Emo_project.discover_repl () in
@@ -1915,7 +1917,7 @@ let repl_loop ~(prompt : bool) ~(input : string -> answer)
                           { Emo_ast.stmt_desc = Emo_ast.Expr_stmt e; _ } ->
                           output
                             ("= "
-                            ^ Emo_eval.to_string (Emo_eval.eval_expr env e)
+                            ^ Emo_eval.debug_value (Emo_eval.eval_expr env e)
                             ^ "\n");
                           false
                       | Emo_ast.Item_import name -> (
@@ -2554,8 +2556,8 @@ const resp = http.request("POST", __url, [("Authorization", "Bearer " + __token)
 case resp {
   (R.error, why) then { raise Exception.new(message: why) }
   (R.ok, ok)     then {
-    println(ok.status)
-    println(ok.body)
+    printf("%d\n", (ok.status))
+    printf("%s\n", (ok.body))
   }
 }
 |}
@@ -2568,8 +2570,8 @@ const resp = http.request("POST", __url, [("Content-Type", "application/json")],
 case resp {
   (R.error, why) then { raise Exception.new(message: why) }
   (R.ok, ok)     then {
-    println(ok.status)
-    println(ok.body)
+    printf("%d\n", (ok.status))
+    printf("%s\n", (ok.body))
   }
 }
 |}
@@ -2583,8 +2585,8 @@ const resp = http.request("POST", __url, [("Authorization", "Basic " + __basic),
 case resp {
   (R.error, why) then { raise Exception.new(message: why) }
   (R.ok, ok)     then {
-    println(ok.status)
-    println(ok.body)
+    printf("%d\n", (ok.status))
+    printf("%s\n", (ok.body))
   }
 }
 |}

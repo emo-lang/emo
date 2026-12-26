@@ -1,2 +1,2 @@
-end of input
-monotonic
+"end of input"
+"monotonic"

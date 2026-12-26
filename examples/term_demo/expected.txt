@@ -1,1 +1,1 @@
-end of input
+"end of input"

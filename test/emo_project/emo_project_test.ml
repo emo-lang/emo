@@ -227,7 +227,8 @@ println(shop.order.total(2))|}
                ]
                "shop/checkout.emo")
         in
-        Alcotest.(check string) "output" "loading order\n1\n2\n" output);
+        Alcotest.(check string)
+          "output" "\"loading order\"\n1\n2\n" output);
     tc "a missing member is an error" (fun () ->
         let output =
           run_entry
@@ -2165,7 +2166,7 @@ let compiled_sched_tests =
   [
     tc "the compiled root exiting cancels a parked process" (fun () ->
         Alcotest.(check string)
-          "output" "root done\n"
+          "output" "\"root done\"\n"
           (build_and_run
              {|def parked() Int64 {
   receive {
@@ -2178,7 +2179,7 @@ println("root done")|}
              "parked-exit"));
     tc "the compiled root exiting drops a runnable process" (fun () ->
         Alcotest.(check string)
-          "output" "root done\n"
+          "output" "\"root done\"\n"
           (build_and_run
              {|def work(n Int64) Int64 {
   for var i = 0; i < n; i = i + 1 { println(i) }
@@ -2456,7 +2457,8 @@ case http.get("http://127.0.0.1:" + listener.port().to_string() + "/hello", {}) 
                               d.Emo_support.Diagnostic.message)
                           ds)))
         in
-        Alcotest.(check string) "output" "hello from emo\n200\n" output);
+        Alcotest.(check string)
+          "output" "\"hello from emo\"\n200\n" output);
     tc "a client chains with_header into its requests" (fun () ->
         use_workspace_registry () |> ignore;
         let entry =
@@ -2543,11 +2545,11 @@ case http.with_header("X-Trace", "direct").with_header("Authorization", "direct-
         in
         Alcotest.(check string)
           "output"
-          "Bearer new|trace-1|extra-1|1\n\
-           Bearer new|trace-1|extra-1|1\n\
-           Bearer call|call-trace|extra-1|1\n\
-           Bearer old|trace-1||1\n\
-           direct-auth|direct||1\n"
+          "\"Bearer new|trace-1|extra-1|1\"\n\
+           \"Bearer new|trace-1|extra-1|1\"\n\
+           \"Bearer call|call-trace|extra-1|1\"\n\
+           \"Bearer old|trace-1||1\"\n\
+           \"direct-auth|direct||1\"\n"
           output);
     tc "get appends encoded query params to the request url" (fun () ->
         use_workspace_registry () |> ignore;
@@ -2636,11 +2638,11 @@ case http.get(base, Map.new(("root", "1"))) {
         in
         Alcotest.(check string)
           "output"
-          "/search?q=a+b%26c%3D1%2B2%25&page=2&empty=||a b&c=1+2%\n\
-           /search?fixed=1&q=hello+world&next=a%2Fb%3Fc|tagged|hello world\n\
-           /plain?x=1|tagged|-\n\
-           /search?a=1#frag||-\n\
-           /?root=1||-\n"
+          "\"/search?q=a+b%26c%3D1%2B2%25&page=2&empty=||a b&c=1+2%\"\n\
+           \"/search?fixed=1&q=hello+world&next=a%2Fb%3Fc|tagged|hello world\"\n\
+           \"/plain?x=1|tagged|-\"\n\
+           \"/search?a=1#frag||-\"\n\
+           \"/?root=1||-\"\n"
           output);
     tc "an https server and client round-trip on localhost" (fun () ->
         use_workspace_registry () |> ignore;
@@ -2710,7 +2712,8 @@ case http.request_with("GET", "https://localhost:" + listener.port().to_string()
                               d.Emo_support.Diagnostic.message)
                           ds)))
         in
-        Alcotest.(check string) "output" "hello over https\n200\n" output);
+        Alcotest.(check string)
+          "output" "\"hello over https\"\n200\n" output);
     tc "a client from with_proxy sends plain http through the proxy" (fun () ->
         use_workspace_registry () |> ignore;
         let entry =
@@ -2792,15 +2795,15 @@ case client.request("PATCH", plain, [], "patch-body", 5.0) {
         in
         Alcotest.(check string)
           "output"
-          "200 proxied GET http://127.0.0.1:1/hello | host=127.0.0.1:1 | body=\n\
-           200 proxied POST http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
-           body=hello\n\
-           200 proxied PUT http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
-           body=put-body\n\
-           200 proxied DELETE http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
-           body=\n\
-           200 proxied PATCH http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
-           body=patch-body\n"
+          "\"200 proxied GET http://127.0.0.1:1/hello | host=127.0.0.1:1 | body=\"\n\
+           \"200 proxied POST http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=hello\"\n\
+           \"200 proxied PUT http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=put-body\"\n\
+           \"200 proxied DELETE http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=\"\n\
+           \"200 proxied PATCH http://127.0.0.1:1/hello | host=127.0.0.1:1 | \
+           body=patch-body\"\n"
           output);
     tc "a client from with_proxy tunnels https through the proxy" (fun () ->
         use_workspace_registry () |> ignore;
@@ -2858,7 +2861,8 @@ case client.request_with("POST", "https://localhost:" + origin.port().to_string(
                               d.Emo_support.Diagnostic.message)
                           ds)))
         in
-        Alcotest.(check string) "output" "200 origin saw POST over tls\n" output);
+        Alcotest.(check string)
+          "output" "\"200 origin saw POST over tls\"\n" output);
     tc "a client from with_proxy refuses an empty proxy" (fun () ->
         use_workspace_registry () |> ignore;
         let entry =
@@ -2916,9 +2920,9 @@ case http.with_proxy("socks5://127.0.0.1:1").get("http://127.0.0.1:1/hello", {})
         in
         Alcotest.(check string)
           "output"
-          "request failed: http: a client from with_proxy needs a proxy url\n\
-           request failed: http: only http:// proxies are supported, got \
-           `socks5://127.0.0.1:1`\n"
+          "\"request failed: http: a client from with_proxy needs a proxy url\"\n\
+           \"request failed: http: only http:// proxies are supported, got \
+           `socks5://127.0.0.1:1`\"\n"
           output);
     tc "a client from with_timeout gives up on its four short calls" (fun () ->
         use_workspace_registry () |> ignore;
@@ -2996,10 +3000,10 @@ case client.delete(plain) {
         in
         Alcotest.(check string)
           "output"
-          "request failed: timed out reading a line from 127.0.0.1:PORT\n\
-           request failed: timed out reading a line from 127.0.0.1:PORT\n\
-           request failed: timed out reading a line from 127.0.0.1:PORT\n\
-           request failed: timed out reading a line from 127.0.0.1:PORT\n"
+          "\"request failed: timed out reading a line from 127.0.0.1:PORT\"\n\
+           \"request failed: timed out reading a line from 127.0.0.1:PORT\"\n\
+           \"request failed: timed out reading a line from 127.0.0.1:PORT\"\n\
+           \"request failed: timed out reading a line from 127.0.0.1:PORT\"\n"
           output);
     tc "with_timeout answers a new client, and a call's own timeout decides"
       (fun () ->
@@ -3086,10 +3090,10 @@ case http.with_proxy(stall).with_timeout(60.0).request("GET", plain, [], "", 0.1
         in
         Alcotest.(check string)
           "output"
-          "quick get: timed out reading a line from 127.0.0.1:PORT\n\
-           quick request 5.0: 200 slow\n\
-           base get: 200 slow\n\
-           patient request 0.1: timed out reading a line from 127.0.0.1:PORT\n"
+          "\"quick get: timed out reading a line from 127.0.0.1:PORT\"\n\
+           \"quick request 5.0: 200 slow\"\n\
+           \"base get: 200 slow\"\n\
+           \"patient request 0.1: timed out reading a line from 127.0.0.1:PORT\"\n"
           output);
     tc "a client from http.with_timeout gives up on its four short calls"
       (fun () ->
@@ -3167,10 +3171,10 @@ case client.delete(origin) {
         in
         Alcotest.(check string)
           "output"
-          "request failed: timed out reading a line from 127.0.0.1:PORT\n\
-           request failed: timed out reading a line from 127.0.0.1:PORT\n\
-           request failed: timed out reading a line from 127.0.0.1:PORT\n\
-           request failed: timed out reading a line from 127.0.0.1:PORT\n"
+          "\"request failed: timed out reading a line from 127.0.0.1:PORT\"\n\
+           \"request failed: timed out reading a line from 127.0.0.1:PORT\"\n\
+           \"request failed: timed out reading a line from 127.0.0.1:PORT\"\n\
+           \"request failed: timed out reading a line from 127.0.0.1:PORT\"\n"
           output);
     tc
       "a client from http.with_timeout goes direct even with a proxy in the \
@@ -3268,10 +3272,10 @@ case client.with_timeout(5.0).get(origin, {}) {
             in
             Alcotest.(check string)
               "output"
-              "get: timed out reading a line from 127.0.0.1:PORT\n\
-               request: timed out reading a line from 127.0.0.1:PORT\n\
-               request_with: timed out reading a line from 127.0.0.1:PORT\n\
-               again: timed out reading a line from 127.0.0.1:PORT\n"
+              "\"get: timed out reading a line from 127.0.0.1:PORT\"\n\
+               \"request: timed out reading a line from 127.0.0.1:PORT\"\n\
+               \"request_with: timed out reading a line from 127.0.0.1:PORT\"\n\
+               \"again: timed out reading a line from 127.0.0.1:PORT\"\n"
               output));
     tc
       "with_timeout on a client from http.with_timeout keeps its route, and a \
@@ -3358,10 +3362,10 @@ case http.with_timeout(60.0).request("GET", stall, [], "", 0.1) {
         in
         Alcotest.(check string)
           "output"
-          "quick get: timed out reading a line from 127.0.0.1:PORT\n\
-           quick request 5.0: 200 slow\n\
-           base get: 200 slow\n\
-           patient request 0.1: timed out reading a line from 127.0.0.1:PORT\n"
+          "\"quick get: timed out reading a line from 127.0.0.1:PORT\"\n\
+           \"quick request 5.0: 200 slow\"\n\
+           \"base get: 200 slow\"\n\
+           \"patient request 0.1: timed out reading a line from 127.0.0.1:PORT\"\n"
           output);
     tc "the http_roundtrip example runs through the committed lockfile"
       (fun () ->
@@ -3398,9 +3402,9 @@ case http.with_timeout(60.0).request("GET", stall, [], "", 0.1) {
         in
         Alcotest.(check string)
           "output"
-          "hello from emo\n\
+          "\"hello from emo\"\n\
            200\n\
-           request failed: cannot resolve host `256.256.256.256`\n"
+           \"request failed: cannot resolve host `256.256.256.256`\"\n"
           output);
     tc "the valkey_demo example runs through the committed lockfile" (fun () ->
         use_workspace_registry () |> ignore;
@@ -4166,7 +4170,7 @@ println("ok")
           capture_output (fun () ->
               ignore (Emo_project.run_entry ~entry_file:entry ~check:true ()))
         in
-        Alcotest.(check string) "output" "ok\n" output);
+        Alcotest.(check string) "output" "\"ok\"\n" output);
     tc "an unscoped require that names no standard-library package is E5009"
       (fun () ->
         ignore (use_workspace_registry ());
@@ -4226,7 +4230,7 @@ println("ok")
                 (Emo_project.run_entry ~entry_file:entry ~check:true
                    ~sched:Emo_project.Own ()))
         in
-        Alcotest.(check string) "output" "ok\n" output);
+        Alcotest.(check string) "output" "\"ok\"\n" output);
   ]
 
 let ffi_tests =
@@ -4294,7 +4298,7 @@ foreign def ui_place(child Int64, x Float64) Void = "ui_place"|}
                 (Emo_project.run_entry ~entry_file:entry ~check:true
                    ~sched:Emo_project.Own ()))
         in
-        Alcotest.(check string) "output" "pure\n" output);
+        Alcotest.(check string) "output" "\"pure\"\n" output);
   ]
 
 (* ---- Step 46: the `emo test` runner core ----
@@ -4385,7 +4389,7 @@ def test_quiet() {
             ]
         in
         Alcotest.(check string)
-          "captured" "about to fail\n"
+          "captured" "\"about to fail\"\n"
           (result_named "test_loud_fail" results).Emo_project.t_output;
         Alcotest.(check string)
           "no leak" "" (result_named "test_quiet" results).Emo_project.t_output);
@@ -5433,8 +5437,8 @@ println("the root closed the connection under the reader")
 time.sleep(0.3)
 |}
     ~expected:
-      "the root closed the connection under the reader\n\
-       parked read: cannot read on 127.0.0.1:PORT: Bad file descriptor\n"
+      "\"the root closed the connection under the reader\"\n\
+       \"parked read: cannot read on 127.0.0.1:PORT: Bad file descriptor\"\n"
 
 (* A spawn on a method call, `do conn.serve()`, is one shape on every
    target: the receiver and the arguments are the spawner's, and the call
@@ -5490,11 +5494,11 @@ let method_spawn_package =
 }|}
 
 let method_spawn_expected =
-  "ada says hello\n\
-   ran in the spawned process: true\n\
-   ada asks a favor\n\
-   ran in the spawned process: true\n\
-   two distinct processes: true\n"
+  "\"ada says hello\"\n\
+   \"ran in the spawned process: true\"\n\
+   \"ada asks a favor\"\n\
+   \"ran in the spawned process: true\"\n\
+   \"two distinct processes: true\"\n"
 
 let method_spawn_on_ocaml =
   two_legs "a spawn on a method call runs the method in the new process"
@@ -5877,20 +5881,20 @@ second.close()
 time.sleep(0.3)
 |}
     ~expected:
-      "half line read_line error: the connection to 127.0.0.1:PORT closed \
-       mid-line\n\
-       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
-       closed after 0 of 1 bytes\n\
-       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
-       closed after 0 of 1 bytes\n\
-       then a line read_line ok []\n\
-       short by one read_exactly(3) error: the connection to 127.0.0.1:PORT \
-       closed after 2 of 3 bytes\n\
-       then a pair read_exactly(2) error: the connection to 127.0.0.1:PORT \
-       closed after 0 of 2 bytes\n\
-       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
-       closed after 0 of 1 bytes\n\
-       then a line read_line ok []\n"
+      "\"half line read_line error: the connection to 127.0.0.1:PORT closed \
+       mid-line\"\n\
+       \"then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 1 bytes\"\n\
+       \"then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 1 bytes\"\n\
+       \"then a line read_line ok []\"\n\
+       \"short by one read_exactly(3) error: the connection to 127.0.0.1:PORT \
+       closed after 2 of 3 bytes\"\n\
+       \"then a pair read_exactly(2) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 2 bytes\"\n\
+       \"then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
+       closed after 0 of 1 bytes\"\n\
+       \"then a line read_line ok []\"\n"
 
 let ts_golden_tests =
   List.map
@@ -6116,7 +6120,7 @@ println(view().kind())|}
               | Emo_project.Static_errors ds -> Alcotest.fail (codes_of ds)
               | e -> Alcotest.fail (Printexc.to_string e))
         in
-        Alcotest.(check string) "output" "control\n" output);
+        Alcotest.(check string) "output" "\"control\"\n" output);
     tc "another module's class constructs, its enum answers" (fun () ->
         let entry =
           with_project
@@ -6167,7 +6171,7 @@ if s.kind() == geo.Color.green {
               | e -> Alcotest.fail (Printexc.to_string e))
         in
         Alcotest.(check string)
-          "interpreter" "(3, 4)\ntrue\ngreen it is\n" interpreted;
+          "interpreter" "\"(3, 4)\"\ntrue\n\"green it is\"\n" interpreted;
         (* The same program compiles on the c target: the bare
            constructor lowers to the declaring module's mangled
            wrapper. *)
@@ -6525,7 +6529,7 @@ println(json_tools.parse("hi"))
                   ignore
                     (Emo_project.run_entry ~entry_file:entry ~check:true ()))
             in
-            Alcotest.(check string) "output" "hi\n" output));
+            Alcotest.(check string) "output" "\"hi\"\n" output));
     tc "`emo test` loads riscv64-only and ocaml-only pure-Emo dependencies"
       (fun () ->
         let entry =

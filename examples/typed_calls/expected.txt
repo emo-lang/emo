@@ -7,9 +7,9 @@
 0.3
 3.75
 5000050000
-uart/200/true
-mmio/7/false
-n=42
+"uart/200/true"
+"mmio/7/false"
+"n=42"
 42
 50
 84
@@ -17,7 +17,7 @@ n=42
 12
 22
 25
-zero
-one
-many:42
-hi, emo
+"zero"
+"one"
+"many:42"
+"hi, emo"

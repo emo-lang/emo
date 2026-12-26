@@ -346,6 +346,19 @@ let io_tests =
                 flush stdout))
           (fun () -> ignore (run_stmts "println(1 + 1)\nprintln(1.0)"));
         Alcotest.(check string) "output" "2\n1.0\n" (Buffer.contents buf));
+    tc "println renders the debug form with strings quoted" (fun () ->
+        Alcotest.(check string)
+          "output"
+          "\"33\"\n\"a\\nb\"\n(ok, \"33\")\n[\"x\"]\n{\"k\": \"v\"}\n\"x\"\n\"[hi]\"\n33\n"
+          (run_program
+             {|println("33")
+println("a\nb")
+println((R.ok, "33"))
+println(["x"])
+println({"k": "v"})
+println("${"x"}")
+println("${["hi"]}")
+printf("%s\n", ("33"))|}));
     tc "length works on arrays and tuples" (fun () ->
         check_value "array" (Emo_eval.Int64 3L) "[1, 2, 3].length()";
         check_value "tuple" (Emo_eval.Int64 2L) "(1, 2).length()");
@@ -460,7 +473,7 @@ println(tick())|}));
         Alcotest.(check string) "code" "E3009" (code_of diagnostic));
     tc "a foreign definition is inert until it is called" (fun () ->
         Alcotest.(check string)
-          "declaration only" "ok\n"
+          "declaration only" "\"ok\"\n"
           (run_program
              {|foreign def host_exp(x Float64) Float64 = "exp"
 println("ok")|});
@@ -475,7 +488,8 @@ println(host_exp(1.0))|}
           (contains_substring diagnostic.Diagnostic.message "host_exp"));
     tc "a function body evaluates operands left to right" (fun () ->
         Alcotest.(check string)
-          "order" "b1\nb2\nb3\nbase\nindex\nkey\nvalue\nb1b2b3x\n"
+          "order"
+          "\"b1\"\n\"b2\"\n\"b3\"\n\"base\"\n\"index\"\n\"key\"\n\"value\"\n\"b1b2b3x\"\n"
           (run_program
              {|def tag(name String) String {
   println(name)
@@ -546,7 +560,7 @@ def odd(n Int64) Bool {
 println(even(500000))|}));
     tc "a return of a builtin call still yields its value" (fun () ->
         Alcotest.(check string)
-          "builtin in return" "[1, 2]\n"
+          "builtin in return" "\"[1, 2]\"\n"
           (run_program
              "def arr() String {\n\
              \  return [1, 2].to_string()\n\
@@ -558,7 +572,7 @@ let control_flow_tests =
   [
     tc "a Void function ends without `return`" (fun () ->
         Alcotest.(check string)
-          "void def" "log: start\n2\n1\n"
+          "void def" "\"log: start\"\n2\n1\n"
           (run_program
              {|def log(msg String) {
   println("log: " + msg)
@@ -575,7 +589,7 @@ log("start")
 tick(2)|}));
     tc "a Void trailing block runs without a `return`" (fun () ->
         Alcotest.(check string)
-          "void block" "title\ninside block\n"
+          "void block" "\"title\"\n\"inside block\"\n"
           (run_program
              {|def page(title String, content Block) Block {
   println(title)
@@ -588,7 +602,7 @@ page(title: "title") -> {
 }|}));
     tc "case matches literals first-match, top to bottom" (fun () ->
         Alcotest.(check string)
-          "case" "one\ntwo\nmany\n"
+          "case" "\"one\"\n\"two\"\n\"many\"\n"
           (run_program
              {|def name(n Int64) String {
   case n {
@@ -623,7 +637,7 @@ const pair = (1, 2)
 println(sum(pair))|}));
     tc "guards filter branches and fall through" (fun () ->
         Alcotest.(check string)
-          "guards" "big\nsmall\n"
+          "guards" "\"big\"\n\"small\"\n"
           (run_program
              {|def size(n Int64) String {
   case n {
@@ -648,7 +662,7 @@ println(size(1))|}));
           diagnostic.Diagnostic.message);
     tc "enum member patterns only match enum members" (fun () ->
         Alcotest.(check string)
-          "falls through" "w\n"
+          "falls through" "\"w\"\n"
           (run_program
              {|def check(n Int64) String {
   case n {
@@ -659,7 +673,7 @@ println(size(1))|}));
 println(check(1))|}));
     tc "enum member shorthand matches the scrutinee's members" (fun () ->
         Alcotest.(check string)
-          "shorthand" "green\nok, 7\n"
+          "shorthand" "\"green\"\n\"ok, 7\"\n"
           (run_program
              {|enum Color { red, green }
 
@@ -828,7 +842,7 @@ return f()|}
           (Span.to_string diagnostic.Diagnostic.span));
     tc "a bare top-level `return` ends the script" (fun () ->
         Alcotest.(check string)
-          "output" "i > 5\n"
+          "output" "\"i > 5\"\n"
           (run_program
              {|const i = 10
 
@@ -840,7 +854,7 @@ if i > 5 {
 println("i is ${i}")|}));
     tc "a bare `return` in a Void def ends it early" (fun () ->
         Alcotest.(check string)
-          "output" "yes\n"
+          "output" "\"yes\"\n"
           (run_program
              {|def g(n Int64) {
   if n < 0 {
@@ -864,7 +878,7 @@ g(-1)|}));
           (Span.to_string diagnostic.Diagnostic.span));
     tc "a `return` its function consumes never reaches the top level" (fun () ->
         Alcotest.(check string)
-          "output" "loop ok\n1\n"
+          "output" "\"loop ok\"\n1\n"
           (run_program
              {|while false {
   break
@@ -964,7 +978,7 @@ let acceptance_tests =
   [
     tc "the step acceptance program runs end to end" (fun () ->
         Alcotest.(check string)
-          "output" "6765\nhello, emo\n0\n"
+          "output" "6765\n\"hello, emo\"\n0\n"
           (run_program
              {|def fib(n Int64) Int64 {
   if n < 2 {
@@ -989,7 +1003,7 @@ def count_down(n Int64) Int64 {
 println(count_down(1000000))     // stack stays flat — tail calls work|}));
     tc "values compose across the whole surface" (fun () ->
         Alcotest.(check string)
-          "output" "len=3 first=9\n(2, b)\n"
+          "output" "\"len=3 first=9\"\n\"(2, b)\"\n"
           (run_program
              {|def describe(xs Array[Int64]) String {
   return "len=${xs.length()} first=${xs[0]}"
@@ -1020,7 +1034,7 @@ let class_tests =
   [
     tc "User.new runs init and fields freeze" (fun () ->
         Alcotest.(check string)
-          "fields via interpolation" "Ada 36\n"
+          "fields via interpolation" "\"Ada 36\"\n"
           (run_program
              {|class User {
   def init(name String, age Int64) {
@@ -1032,7 +1046,7 @@ const u = User.new(name: "Ada", age: 36)
 println("${u.name} ${u.age}")|}));
     tc "constructors take positional arguments too" (fun () ->
         Alcotest.(check string)
-          "positional" "Ada\n"
+          "positional" "\"Ada\"\n"
           (run_program
              {|class User {
   def init(name String, age Int64) {
@@ -1154,7 +1168,7 @@ println(painted == Color.green)|}));
           diagnostic.Diagnostic.message);
     tc "is() checks classes, enums, and interface shapes" (fun () ->
         Alcotest.(check string)
-          "README duck typing" "Hello\ntrue\ntrue\ntrue\nfalse\nfalse\n"
+          "README duck typing" "\"Hello\"\ntrue\ntrue\ntrue\nfalse\nfalse\n"
           (run_program
              {|interface Greeter {
   def greet() String
@@ -1198,7 +1212,7 @@ println(Color.red.is(Greeter))|}));
           (Emo_eval.EnumMember ("R", "error"))
           "R.error";
         Alcotest.(check string)
-          "the ok arm" "yes\n"
+          "the ok arm" "\"yes\"\n"
           (run_program
              {|case (R.ok, 1) {
   (R.ok, n) then { println("yes") }
@@ -1206,7 +1220,7 @@ println(Color.red.is(Greeter))|}));
 }
 |});
         Alcotest.(check string)
-          "the error arm" "boom\n"
+          "the error arm" "\"boom\"\n"
           (run_program
              {|case (R.error, "boom") {
   (R.ok, n) then { println(n) }
@@ -1219,7 +1233,7 @@ let method_tests =
   [
     tc "methods dispatch with self bound to the receiver" (fun () ->
         Alcotest.(check string)
-          "README User" "Ada (36)\ntrue\n"
+          "README User" "\"Ada (36)\"\ntrue\n"
           (run_program
              {|class User {
   def init(name String, age Int64) {
@@ -1254,7 +1268,8 @@ println(u.is_older?())|}));
 println(Calc.new().plus(b: 2, a: 4))|}));
     tc "a builtin takes its arguments by name too" (fun () ->
         Alcotest.(check string)
-          "named args" "[a, b]\n1\nb\na-b\n1\nnamed\n"
+          "named args"
+          "[\"a\", \"b\"]\n1\n\"b\"\n\"a-b\"\n1\n\"named\"\n"
           (run_program
              {|var dyn = []
 dyn = dyn.append("a,b")
@@ -1320,7 +1335,8 @@ let to_string_tests =
   [
     tc "instances without to_string render as the structure dump" (fun () ->
         Alcotest.(check string)
-          "instance" "#User(name: \"Ada\", age: 36)\n"
+          "instance"
+          "\"#User(name: \\\"Ada\\\", age: 36)\"\n"
           (run_program
              {|class User {
   def init(name String, age Int64) {
@@ -1331,7 +1347,7 @@ let to_string_tests =
 println(User.new(name: "Ada", age: 36).to_string())|}));
     tc "enum members render as their member name" (fun () ->
         Alcotest.(check string)
-          "enum" "red\nred\n"
+          "enum" "\"red\"\n\"red\"\n"
           (run_program
              {|enum Color { red, green }
 println(Color.red.to_string())
@@ -1342,7 +1358,8 @@ println("${Color.red}")|}));
           "message" "uncaught exception: boom" diagnostic.Diagnostic.message);
     tc "a class's to_string answers only an explicit call" (fun () ->
         Alcotest.(check string)
-          "render" "#Point(x: 1, y: 2)\n(1, 2)\nat #Point(x: 1, y: 2)\n"
+          "render"
+          "#Point(x: 1, y: 2)\n\"(1, 2)\"\n\"at #Point(x: 1, y: 2)\"\n"
           (run_program
              {|class Point {
   def init(x Int64, y Int64) {
@@ -1363,7 +1380,7 @@ println("at ${p}")|}));
           "render"
           "[#Point(x: 1, y: 2), #Point(x: 3, y: 4)]\n\
            {\"k\": #Point(x: 5, y: 6)}\n\
-           (#Point(x: 7, y: 8), 9)\n"
+           \"(#Point(x: 7, y: 8), 9)\"\n"
           (run_program
              {|class Point {
   def init(x Int64, y Int64) {
@@ -1384,7 +1401,7 @@ let object_acceptance_tests =
   [
     tc "the step-06 acceptance program runs verbatim" (fun () ->
         Alcotest.(check string)
-          "output" "Ada (36)\ntrue\ntrue\ntrue\nHello\ntrue\n"
+          "output" "\"Ada (36)\"\ntrue\ntrue\ntrue\n\"Hello\"\ntrue\n"
           (run_program
              {|class User {
   def init(name String, age Int64) {
@@ -1574,7 +1591,7 @@ let loop_tests =
   [
     tc "the worked for loop prints each step" (fun () ->
         Alcotest.(check string)
-          "output" "i = 0\ni = 50\n"
+          "output" "\"i = 0\"\n\"i = 50\"\n"
           (run_program
              {|for var i = 0; i < 100; i = i + 50 {
   println("i = ${i}")
@@ -1602,7 +1619,7 @@ let loop_tests =
 }|}));
     tc "foreach nests and discards with `_`" (fun () ->
         Alcotest.(check string)
-          "output" "11\n12\nskip\nskip\n"
+          "output" "11\n12\n\"skip\"\n\"skip\"\n"
           (run_program
              {|:foreach a in [1, 2] {
   :foreach b in [10] {
@@ -1627,7 +1644,7 @@ let loop_tests =
         Alcotest.(check string) "discard code" "E3001" (code_of diag2));
     tc "a while counts through its body" (fun () ->
         Alcotest.(check string)
-          "output" "n = 0\nn = 1\nn = 2\n"
+          "output" "\"n = 0\"\n\"n = 1\"\n\"n = 2\"\n"
           (run_program
              {|var n = 0
 while n < 3 {
@@ -1646,7 +1663,7 @@ while n < 3 {
 }|}));
     tc "break leaves the nearest loop only" (fun () ->
         Alcotest.(check string)
-          "output" "b0\nb1\na0\nb0\nb1\na1\n"
+          "output" "\"b0\"\n\"b1\"\n\"a0\"\n\"b0\"\n\"b1\"\n\"a1\"\n"
           (run_program
              {|for var i = 0; i < 2; i = i + 1 {
   for var j = 0; j < 100; j = j + 1 {
@@ -1706,7 +1723,7 @@ let array_builder_tests =
   [
     tc "a builder renders as ArrayBuilder[...] over its live prefix" (fun () ->
         Alcotest.(check string)
-          "output" "ArrayBuilder[]\nArrayBuilder[a, b]\n"
+          "output" "ArrayBuilder[]\nArrayBuilder[\"a\", \"b\"]\n"
           (run_program
              {|const kids = ArrayBuilder.new()
 println(kids)
@@ -1722,7 +1739,7 @@ kids.push("a").push("b").push("c")
 println(kids.length())|}));
     tc "length and get read the live prefix" (fun () ->
         Alcotest.(check string)
-          "output" "3\na\nc\n"
+          "output" "3\n\"a\"\n\"c\"\n"
           (run_program
              {|const kids = ArrayBuilder.new()
 kids.push("a")
@@ -1749,7 +1766,7 @@ println(kids.get(0 - 1))|}
         Alcotest.(check string) "code" "E3004" (code_of diagnostic));
     tc "to_array hands out a copy that later pushes cannot touch" (fun () ->
         Alcotest.(check string)
-          "output" "[a, b]\nArrayBuilder[a, b, c]\n"
+          "output" "[\"a\", \"b\"]\nArrayBuilder[\"a\", \"b\", \"c\"]\n"
           (run_program
              {|const kids = ArrayBuilder.new()
 kids.push("a")
@@ -1826,7 +1843,8 @@ let array_functional_tests =
   [
     tc "map builds a fresh array and can change the element type" (fun () ->
         Alcotest.(check string)
-          "output" "[2, 4, 6]\n[item 1, item 2, item 3]\n[1, 2, 3]\n"
+          "output"
+          "[2, 4, 6]\n[\"item 1\", \"item 2\", \"item 3\"]\n[1, 2, 3]\n"
           (run_program
              {|const xs = [1, 2, 3]
 const ys = xs.map() -> (n Int64) { return n * 2 }
@@ -1878,7 +1896,7 @@ println([1, 2, 3].reduce(0, add))|}));
     tc "join joins String elements and handles empty and single arrays"
       (fun () ->
         Alcotest.(check string)
-          "output" "a, b, c\nabc\nx\n\n\n"
+          "output" "\"a, b, c\"\n\"abc\"\n\"x\"\n\"\"\n\"\"\n"
           (run_program
              {|println(["a", "b", "c"].join(", "))
 println(["a", "b", "c"].join(""))
