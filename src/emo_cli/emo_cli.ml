@@ -4061,18 +4061,40 @@ let cmd =
       version_cmd;
     ]
 
-(* The bare `emo` invocation answers with the command map: one line per
-   command, its synopsis then its purpose. Cmdliner's missing-command
-   message wraps the same names onto one sentence, where a command's shape
-   cannot be read. *)
-let command_usage =
+(* A bare command group (`emo`, `emo deps`, `emo emoji`) answers with its
+   command map: one line per command, its synopsis then its purpose.
+   Cmdliner's missing-command message wraps the same names onto one
+   sentence, where a command's shape cannot be read. *)
+let display_width (s : string) : int =
+  String.fold_left
+    (fun n c -> if Char.code c land 0xC0 = 0x80 then n else n + 1)
+    0 s
+
+let usage_overview ~(invocation : string) (commands : (string * string) list) :
+    string =
+  let width =
+    List.fold_left (fun w (usage, _) -> max w (display_width usage)) 0 commands
+  in
+  let b = Buffer.create 1024 in
+  Buffer.add_string b
+    (Printf.sprintf "Usage: %s [--help] COMMAND …\n\nCommands:\n" invocation);
+  List.iter
+    (fun (usage, doc) ->
+      Buffer.add_string b
+        (Printf.sprintf "  %s%s%s\n" usage
+           (String.make (width - display_width usage + 2) ' ')
+           doc))
+    commands;
+  Buffer.contents b
+
+let emo_usage =
   [
     ("build --target TARGET FILE", "Compile an Emo program.");
     ("check FILE", "Check an Emo file or manifest, without running it.");
     ("deps COMMAND …", "Manage dependencies: add, list, resolve, update.");
     ("doctor", "Check the toolchain environment, per target.");
     ("dump FILE", "Print a module's declaration surface.");
-    ("emoji COMMAND …", "Manage packages: new, build, login, publish.");
+    ("emoji COMMAND …", "Manage packages: build, login, new, publish.");
     ("man [PAGE]", "Read the manual pages the binary carries.");
     ("new NAME", "Scaffold a new Emo project.");
     ("repl", "Start an interactive Emo session.");
@@ -4081,27 +4103,22 @@ let command_usage =
     ("version", "Print the version.");
   ]
 
-let display_width (s : string) : int =
-  String.fold_left
-    (fun n c -> if Char.code c land 0xC0 = 0x80 then n else n + 1)
-    0 s
+let deps_usage =
+  [
+    ( "add PACKAGE VERSION",
+      "Pin a package in the manifest and write package.lock." );
+    ("list", "List the locked dependencies.");
+    ("resolve", "Resolve the manifest and write package.lock.");
+    ("update NAME", "Regenerate package.lock after changing a pin.");
+  ]
 
-let command_usage_text () : string =
-  let width =
-    List.fold_left
-      (fun w (usage, _) -> max w (display_width usage))
-      0 command_usage
-  in
-  let b = Buffer.create 1024 in
-  Buffer.add_string b "Usage: emo [--help] COMMAND …\n\nCommands:\n";
-  List.iter
-    (fun (usage, doc) ->
-      Buffer.add_string b
-        (Printf.sprintf "  %s%s%s\n" usage
-           (String.make (width - display_width usage + 2) ' ')
-           doc))
-    command_usage;
-  Buffer.contents b
+let emoji_usage =
+  [
+    ("build", "Compile the package's entry module for every declared target.");
+    ("login", "Sign in to a registry and store an API token.");
+    ("new OWNER/NAME", "Scaffold a shareable package.");
+    ("publish", "Publish the package to the registry.");
+  ]
 
 (* ---- the PATH guard: one `emo`, or the run stops ----
 
@@ -4211,7 +4228,13 @@ let main () =
   guard_path ();
   match Array.to_list Sys.argv with
   | [ _ ] | [ _; "--" ] ->
-      prerr_string (command_usage_text ());
+      prerr_string (usage_overview ~invocation:"emo" emo_usage);
+      exit Cmd.Exit.cli_error
+  | [ _; "deps" ] | [ _; "deps"; "--" ] ->
+      prerr_string (usage_overview ~invocation:"emo deps" deps_usage);
+      exit Cmd.Exit.cli_error
+  | [ _; "emoji" ] | [ _; "emoji"; "--" ] ->
+      prerr_string (usage_overview ~invocation:"emo emoji" emoji_usage);
       exit Cmd.Exit.cli_error
   | _ -> (
       match Cmd.eval' cmd with
