@@ -18,11 +18,12 @@ type env = {
   mutable local_map : (string * string) list;
   mutable funcs : (string * int) list;
   mutable fname : string;
-  mutable loops : (string * string list * Emo_ir.stmt option) list;
+  mutable loops : (string * string list * string option * Emo_ir.stmt option) list;
       (* each enclosing loop's (function atom, threaded Emo variable
-         names — the header first on a `for` —, post clause), innermost
-         first: break/continue call the function with the current
-         values and a done flag *)
+         names — the header first on a `for` —, the Core variable
+         holding its unwind claim list when in scope, its post clause),
+         innermost first: break/continue call the function with the
+         current values, the unwind list and a done flag *)
   mutable classes : Emo_ir.class_ list;
   mutable iface_classes : (string * string list) list;
   mutable class_field : (string * (string * int) list) list;
@@ -48,6 +49,13 @@ type env = {
          arm's scope end, a loop's thread leaf), carried across loop
          threading by transfer. The claim discipline is the c target's
          T49 model over ETS refcount rows. *)
+  mutable unwind : string option;
+      (* A generated helper frame (a loop, continuation, or receive gate)
+         cannot name the enclosing frame's claims directly: it carries
+         the list of values whose claims an enclosing frame still holds
+         under this variable, and a `return` through the helper releases
+         them with the list. None in a source frame, whose own [owned]
+         covers its claims. *)
   mutable renames : (string * string) list;
       (* A join's continuation reads the site's bindings through its
          parameters: (the variable a live name wore at the `if` site,
@@ -155,6 +163,12 @@ let fresh_var env name =
   let v = Printf.sprintf "_%s%d" (Emo_ir.sanitize_ident name) env.fresh in
   env.local_map <- (name, v) :: env.local_map;
   v
+
+(* A Core temporary with no Emo name: not in the local map, so a helper's
+   unwind parameter cannot be mistaken for a live binding. *)
+let fresh_temp env prefix =
+  env.fresh <- env.fresh + 1;
+  Printf.sprintf "_%s%d" prefix env.fresh
 
 (* Whether a static type can carry a cells key: the identity family the
    runtime refcounts (the c target's may_own, minus the kinds this
@@ -417,6 +431,15 @@ let retain_wrap_code (ty : Emo_check.t) (code : string) : string =
   if counted_type ty then Printf.sprintf "apply 'emo_tag_retain'/1 (%s)" code
   else code
 
+(* A list expression over [vars] with an optional existing list as its
+   tail: what a helper frame's unwind parameter receives. *)
+let unwind_list_code (vars : string list) (tail : string option) : string =
+  match (vars, tail) with
+  | [], None -> "[]"
+  | [], Some u -> u
+  | vs, None -> "[" ^ String.concat ", " vs ^ "]"
+  | vs, Some u -> "[" ^ String.concat ", " vs ^ " | " ^ u ^ "]"
+
 (* The builtin methods whose answers carry a claim of their own — a
    fresh key the runtime minted for the answer, or a row claim
    transferred out (the pops, the exchange). Methods answering a stored
@@ -499,7 +522,9 @@ let release_gained_exit env (mark : string list) :
    release, and the value answers — the wrapper's arm passes it
    through. A raise skips the whole protocol (the claims ride the dead
    frame — the documented leak direction); a `return` ran the same
-   protocol at its own site before the throw. *)
+   protocol at its own site before the throw, and a helper frame (loop,
+   continuation, receive gate) releases the enclosing frame's
+   untransferred claims from its unwind list first. *)
 let frame_exit env (inner : unit -> unit) : unit =
   let owned = env.owned in
   let before = Buffer.length env.buf in
@@ -889,10 +914,12 @@ let rec expr env (x : Emo_ir.expr) : unit =
       let saved_cells = env.cells in
       let saved_captured = env.captured in
       let saved_owned = env.owned in
+      let saved_unwind = env.unwind in
       let saved_pool_free = env.pool_free in
       let saved_drain_txt = env.drain_txt in
       enter_pool_scope env cbody;
       env.owned <- [];
+      env.unwind <- None;
       env.captured <- captured_names cbody;
       let claimed =
         List.map2
@@ -917,6 +944,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
       env.cells <- saved_cells;
       env.captured <- saved_captured;
       env.owned <- saved_owned;
+      env.unwind <- saved_unwind;
       env.pool_free <- saved_pool_free;
       env.drain_txt <- saved_drain_txt
   | Interpolate items ->
@@ -2143,7 +2171,8 @@ and spawn_registered env ~(drop : string list) (call_text : string) : unit =
    release, and the value answers — the wrapper's arm passes it
    through. A raise skips the whole protocol (the claims ride the dead
    frame — the documented leak direction); a `return` ran the same
-   protocol at its own site before the throw. *)
+   protocol at its own site before the throw, and a helper frame
+   releases its unwind list there too. *)
 and body_wrapper ?(halt : bool = false) ?(on_exit : string = "")
     ?(on_error : string = "") ?(pool : bool = true) (body : string) : string =
   let restore = if pool then "do apply 'emo_pool_restore'/0 () " else "" in
@@ -2564,6 +2593,15 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
         (fun v ->
           put env (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
         env.owned;
+      (* A helper frame (loop, continuation, receive gate) also carries
+         the enclosing frame's non-transferred claims in a runtime list;
+         the throw skips the enclosing frame's tail, so release them here
+         before the throw. *)
+      (match env.unwind with
+      | Some u ->
+          put env
+            (Printf.sprintf "do apply 'emo_unwind_release'/1 (%s) " u)
+      | None -> ());
       (* the owned list stays: the return path and the fall-through
          path are exclusive at run time, so each binding releases
          exactly once, and the enclosing arm's own tail still needs
@@ -2679,7 +2717,7 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
       failwith "beam: a loop outside a statement chain"
   | Emo_ir.Break -> (
       match env.loops with
-      | (lname, var_names, _) :: _ ->
+      | (lname, var_names, _, _) :: _ ->
           (* the jump transfers the threaded values' claims; everything
              else the frame gained releases here — the jump skips the
              arm exits that would have run *)
@@ -2699,7 +2737,7 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
       | [] -> failwith "beam: `break` outside a loop")
   | Emo_ir.Continue -> (
       match env.loops with
-      | (lname, var_names, post) :: _ -> (
+      | (lname, var_names, _, post) :: _ -> (
           (* the post clause runs before the next test; the rebinding it
              creates lives only in the jump — the local map restores, or
              later body statements would read a variable bound inside
@@ -2866,11 +2904,21 @@ and loop_jump_args env (var_names : string list) : string list =
       | None -> failwith ("beam: unbound loop var " ^ name))
     var_names
 
+and loop_unwind_var env lname : string =
+  match
+    List.find_opt
+      (fun (l, _, _, _) -> String.equal l lname)
+      env.loops
+  with
+  | Some (_, _, Some u, _) -> u
+  | _ -> failwith "beam: a loop jump with no unwind parameter in scope"
+
 and emit_loop_jump_args env lname (args : string list) done_atom =
+  let unwind = loop_unwind_var env lname in
   put env
     (Printf.sprintf "apply %s/%d (%s)" lname
-       (List.length args + 1)
-       (String.concat ", " (args @ [ done_atom ])))
+       (List.length args + 2)
+       (String.concat ", " (args @ [ unwind; done_atom ])))
 
 (* The jump as a value: a break or a continue written inside a receive
    gate answers this instead of calling its loop's function, and the
@@ -2975,13 +3023,35 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
       let saved_map = env.local_map in
       let saved_loops = env.loops in
       let saved_owned = env.owned in
+      let saved_unwind = env.unwind in
       let saved_renames = env.renames in
       let before = Buffer.length env.buf in
       let param_of = List.map (fun name -> (name, thread_var env name)) live in
+      let cont_unwind_param = fresh_temp env "unwind" in
+      let loop_jump =
+        match env.loops with
+        | (lname, var_names, Some u, post) :: _
+          when not (jump_in_gate env) ->
+            let jp = fresh_temp env "loopunwind" in
+            Some (lname, var_names, u, jp, post)
+        | _ -> None
+      in
+      let cont_loops =
+        match loop_jump with
+        | Some (lname, var_names, _, jp, post) -> (
+            match saved_loops with
+            | _ :: tl -> (lname, var_names, Some jp, post) :: tl
+            | [] -> [ (lname, var_names, Some jp, post) ])
+        | None -> saved_loops
+      in
+      let cont_params =
+        List.map snd param_of @ [ cont_unwind_param ]
+        @ match loop_jump with Some (_, _, _, jp, _) -> [ jp ] | None -> []
+      in
       put env
         (Printf.sprintf "%s/%d =\n    fun (%s) ->\n" cname
-           (List.length param_of)
-           (String.concat ", " (List.map snd param_of)));
+           (List.length cont_params)
+           (String.concat ", " cont_params));
       (* The continuation is the site's own chain read through the
          parameters. Every claim the site holds on a live binding rides
          the branch's tail call as a transfer and stays owned under the
@@ -2991,7 +3061,9 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
          frame's claims stay the frame's. The earlier bridge (retain at
          the branch, release at the continuation's end) handed back
          only its own +1: an iteration's bindings before the join
-         outlived every iteration. *)
+         outlived every iteration. Claims the enclosing frame holds
+         outside the function ride [cont_unwind_param] so a `return`
+         inside the continuation releases them too. *)
       let site_var_of =
         List.map
           (fun (name, p) ->
@@ -3006,11 +3078,14 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
           (fun (site, p) -> if List.mem site saved_owned then Some p else None)
           site_var_of;
       env.local_map <- param_of;
+      env.unwind <- Some cont_unwind_param;
+      env.loops <- cont_loops;
       emit_loop_body env ~tail rest ~leaf ~exit;
       env.renames <- saved_renames;
       env.local_map <- saved_map;
       env.loops <- saved_loops;
       env.owned <- saved_owned;
+      env.unwind <- saved_unwind;
       let slice = Buffer.sub env.buf before (Buffer.length env.buf - before) in
       Buffer.truncate env.buf before;
       Buffer.add_string env.loops_buf slice;
@@ -3039,9 +3114,22 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
                     (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v))
               env.owned;
             env.owned <- [];
+            (* resolved where the leaf lands, not where the if sat: a leaf
+               cloned into a nested continuation or loop sees the current
+               helper's unwind parameter, which carries the same list *)
+            let cont_unwind_arg =
+              match env.unwind with Some u -> u | None -> "[]"
+            in
+            let jump_args =
+              match loop_jump with
+              | Some (lname, _, _, _, _) -> [ loop_unwind_var env lname ]
+              | None -> []
+            in
             put env
-              (Printf.sprintf "apply %s/%d (%s)" cname (List.length param_of)
-                 (String.concat ", " args)));
+              (Printf.sprintf "apply %s/%d (%s)" cname
+                 (List.length cont_params)
+                 (String.concat ", "
+                    (args @ (cont_unwind_arg :: jump_args)))));
         env.local_map <- saved
       in
       put env "\t\tcase ";
@@ -3210,27 +3298,26 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
   let n = env.fresh + 1 in
   env.fresh <- n;
   let lname = Printf.sprintf "'__loop_%d'" n in
-  let arity = List.length var_names + 1 in
+  let arity = List.length var_names + 2 in
   let saved_map = env.local_map in
   let saved_loops = env.loops in
   let saved_owned = env.owned in
+  let saved_unwind = env.unwind in
   let saved_renames = env.renames in
   let before = Buffer.length env.buf in
   let param_of = List.map (fun name -> (name, thread_var env name)) var_names in
-  let done_param =
-    env.fresh <- env.fresh + 1;
-    Printf.sprintf "_done%d" env.fresh
-  in
-  env.loops <- (lname, var_names, post) :: env.loops;
-  (* The loop frame owns what the site's threading hands in: a live
-     binding the enclosing frame holds a claim on rides the initial
-     call as a transfer, and the frame names that claim under the
-     parameter — a rebinding in the body releases the incoming value at
-     the thread leaf, a `return` inside the body releases it with the
-     rest, the thread tuple carries it on to the next turn and back out
-     with the exit tuple. A binding the site holds no claim on (a
-     counter, a cell key, the `for` header's fresh name) rides
-     untracked. What the body creates joins the list as always. *)
+  let done_param = fresh_temp env "done" in
+  let unwind_param = fresh_temp env "unwind" in
+  env.loops <- (lname, var_names, Some unwind_param, post) :: env.loops;
+  (* The loop frame owns every claim its threaded parameters carry: a
+     site claim transfers with the initial call, and a value the site
+     holds no claim on (the `for` header's fresh init, a cell key, a
+     borrowed binding) is retained once for the loop. The thread leaf
+     carries the claims on to the next turn and the exit tuple returns
+     them; the site takes every one back (below). Claims the enclosing
+     frame holds outside the threading ride a runtime list in the loop's
+     unwind parameter, released only when a `return` unwinds through the
+     loop. *)
   let site_var_by_name =
     List.filter_map
       (fun (name, p) ->
@@ -3240,17 +3327,19 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
       param_of
   in
   let site_var_of = List.map (fun (_, site, p) -> (site, p)) site_var_by_name in
-  let inherited =
+  let transfer_vars =
     List.filter_map
-      (fun (site, p) -> if List.mem site saved_owned then Some p else None)
-      site_var_of
+      (fun (_, site, _) ->
+        if List.mem site saved_owned then Some site else None)
+      site_var_by_name
   in
-  let owned_at_site (name : string) : bool =
-    match List.assoc_opt name param_of with
-    | Some p -> List.mem p inherited
-    | None -> false
+  let loop_unwind_arg =
+    unwind_list_code
+      (List.filter (fun v -> not (List.mem v transfer_vars)) saved_owned)
+      saved_unwind
   in
-  env.owned <- inherited;
+  env.owned <- List.map snd param_of;
+  env.unwind <- Some unwind_param;
   env.renames <- site_var_of @ saved_renames;
   let exit_value =
     match var_names with
@@ -3262,7 +3351,8 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
   in
   put env
     (Printf.sprintf "%s/%d =\n    fun (%s) ->\n" lname arity
-       (String.concat ", " (List.map snd param_of @ [ done_param ])));
+       (String.concat ", "
+          (List.map snd param_of @ [ unwind_param; done_param ])));
   put env (Printf.sprintf "\tcase %s of\n" done_param);
   (* the done arm and the finished arm answer the exit tuple — the
      frame's own claims release first, the pool drains, the params'
@@ -3310,6 +3400,14 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
     List.iter2
       (fun name r -> env.local_map <- (name, r) :: env.local_map)
       var_names rebound;
+    let carried_post_var =
+      match post with
+      | Some (Emo_ir.Assign_var { name; _ }) ->
+          let cur = List.assoc name (List.combine var_names current) in
+          let rb = List.assoc name (List.combine var_names rebound) in
+          if List.mem cur carried then Some rb else None
+      | _ -> None
+    in
     let rebound_written = match rebound with _ :: ws -> ws | [] -> [] in
     (match post with
     | Some (Emo_ir.Assign_var { name; value; _ }) ->
@@ -3318,9 +3416,14 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
         put env (Printf.sprintf "let <%s> =\n" v);
         put env (retain_wrap_code value.Emo_ir.ety value_code);
         (* the post's value claims a ride to the next iteration: its
-           claim transfers with the jump, everything else the frame
-           held releases here — inside the let's body, after the value *)
+           claim transfers with the jump, the replaced header's carried
+           claim releases here — inside the let's body, after the value *)
         put env "\nin ";
+        (match carried_post_var with
+        | Some old ->
+            put env
+              (Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " old)
+        | None -> ());
         List.iter
           (fun w ->
             if w <> v then
@@ -3357,6 +3460,7 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
      enclosing frame's own list, not the loop frame's (which ended
      empty above) *)
   env.owned <- saved_owned;
+  env.unwind <- saved_unwind;
   (* the site: the initial call, its exit value rebound over the rest *)
   let emit_initial_call () =
     put env (Printf.sprintf "apply %s/%d (" lname arity);
@@ -3374,13 +3478,20 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
         comma ();
         match List.assoc_opt name env.local_map with
         | Some v ->
-            (* a threaded value the site holds a claim on transfers: the
-               claim rides the call *)
-            put env v;
-            if owned_at_site name then
-              env.owned <- List.filter (fun w -> w <> v) env.owned
+            if List.mem v transfer_vars then (
+              (* a threaded value the site holds a claim on transfers:
+                 the claim rides the call *)
+              put env v;
+              env.owned <- List.filter (fun w -> w <> v) env.owned)
+            else
+              (* a value the site holds no claim on — a cell key, a
+                 borrowed binding, a fresh header — gets one for the
+                 loop so the exit tuple always carries a claim back *)
+              put env (Printf.sprintf "apply 'emo_tag_retain'/1 (%s)" v)
         | None -> failwith ("beam: unbound loop var " ^ name))
       (match header with Some _ -> List.tl var_names | None -> var_names);
+    comma ();
+    put env loop_unwind_arg;
     comma ();
     put env "'false')"
   in
@@ -3397,16 +3508,14 @@ and emit_loop env ~(tail : bool) ~(leaf : unit -> unit)
     let rebound = List.map (fun name -> thread_var env name) var_names in
     put env (String.concat "," rebound);
     put env "}> when 'true' ->\n";
-    (* the exit tuple hands the transferred claims back: the rebound
-       bindings hold them now — the ones the site owned, which are the
-       ones that rode in; a claim a binding gained inside the loop rode
-       out the same way and stays with the value (the safe leak
-       direction). The additions scope to this arm — the rest chain
-       (and the enclosing leaf) releases them inside it, so the
-       enclosing frame's own view restores after. *)
-    List.iter2
-      (fun name r -> if owned_at_site name then env.owned <- r :: env.owned)
-      var_names rebound;
+    (* the exit tuple hands every threaded claim back: each value the
+       loop returns holds a claim — the transferred site claim, the
+       header's, or the one minted at the call — so the site re-owns
+       every rebound binding without a second retain. The additions
+       scope to this arm — the rest chain (and the enclosing leaf)
+       releases them inside it, so the enclosing frame's own view
+       restores after. *)
+    List.iter (fun r -> env.owned <- r :: env.owned) rebound;
     (* inside this arm each threaded name wears its rebound variable:
        a rule holding the site's names (a threaded arm's pre-statement
        claims) reaches the claim through this last hop — without it the
@@ -3513,6 +3622,8 @@ and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
      function's own bindings, not the gate's *)
   let saved = env.local_map in
   let saved_owned = env.owned in
+  let saved_unwind = env.unwind in
+  let saved_loops = env.loops in
   let moved_here =
     List.map
       (fun name ->
@@ -3521,10 +3632,11 @@ and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
       moved
   in
   let param_of = List.map (fun name -> (name, thread_var env name)) live in
+  let gate_unwind_param = fresh_temp env "unwind" in
   let n3 = env.fresh + 1 in
   env.fresh <- n3;
   let recv_gate = Printf.sprintf "'__recv_gate_%d'" n3 in
-  let arity = 1 + List.length param_of in
+  let arity = 1 + List.length param_of + 1 in
   (* the claims the site holds on the moved names ride the call: the gate
      frame owns them under its parameters, so a branch's tail releases
      the value a rebind replaced and the answer carries the others back
@@ -3536,21 +3648,35 @@ and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
       moved_here
   in
   let before_gate = Buffer.length env.buf in
+  let gate_param_args =
+    String.concat ""
+      (List.map (fun (_, v) -> ", " ^ v) param_of
+      @ [ ", " ^ gate_unwind_param ])
+  in
   put env
     (Printf.sprintf "%s/%d =\n    fun (_dlref%s) ->\n" recv_gate arity
-       (String.concat "" (List.map (fun (_, v) -> ", " ^ v) param_of)));
+       gate_param_args);
   put env "receive\n";
   env.local_map <- param_of;
   (* a jump written in a branch answers the marker while the gate is on
      the stack (jump_in_gate) *)
   env.recv_gates <- List.length env.loops :: env.recv_gates;
+  (* a gate's branch return must release the encompassing frame's
+     non-transferred claims too; [gate_unwind_param] carries the value
+     list, and an enclosing loop's unwind parameter is not in scope in
+     this gate function (only a loop entered inside the gate keeps one) *)
+  env.unwind <- Some gate_unwind_param;
+  env.loops <-
+    List.map (fun (l, vs, _, post) -> (l, vs, None, post)) saved_loops;
   List.iter
     (fun b ->
       (* each branch from the gate's own parameters, as the `if`'s arms,
          and from the gate frame's own claims — what its branches create
          and the moved names' transferred claims, nothing more: every
-         other live parameter is the site's borrow. The list re-arms per
-         clause, because each clause's tail empties it. The unpack claims
+         other live parameter is the site's borrow, while
+         [gate_unwind_param] carries the site's non-transferred claims
+         for a `return`. The list re-arms per clause, because each
+         clause's tail empties it. The unpack claims
          its value for the binding and the packed form's own claim
          releases right after — the pair that keeps a message's minted
          keys alive until the receiver holds them. *)
@@ -3620,11 +3746,10 @@ and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
            Erlang gives a let exactly one), which erlc refuses. A `return`
            from inside the arm throws past the tail; its own protocol
            releases env.owned before the throw, and the unpacked bindings
-           ride that list, so the branch's claims go either way. What a
-           return from here leaves is the site's frame — the gate borrowed
-           its live bindings, and the throw skips the enclosing tail's
-           releases (a raise skips everything the same way): the
-           documented leak direction. *)
+           ride that list, so the branch's claims go either way; the
+           enclosing frame's non-transferred claims ride the gate's
+           unwind list and release there too. A raise skips everything
+           the same way. *)
         stmts env b.Emo_ir.body ~exit:(fun inner ->
             let before_body = Buffer.length env.buf in
             inner ();
@@ -3656,6 +3781,8 @@ and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
   env.recv_gates <- List.tl env.recv_gates;
   env.local_map <- saved;
   env.owned <- saved_owned;
+  env.unwind <- saved_unwind;
+  env.loops <- saved_loops;
   (* the mark persists through the wait: it goes down only at a matching
      delivery (the send's unmark), a consumed branch (the door's
      unmark), or the process's exit (emo_unreg). The poll's false arm
@@ -3671,7 +3798,7 @@ and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
      \t  <'false'> when 'true' -> ";
   put env
     (Printf.sprintf "apply %s/%d (_dlref%s)" recv_gate arity
-       (String.concat "" (List.map (fun (_, v) -> ", " ^ v) param_of)));
+       gate_param_args);
   put env "\n\t     end";
   (* the gate's slice joins the loop functions at the top level; the
      statement's own position binds the deadlock ref, tail-calls the
@@ -3682,6 +3809,18 @@ and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
   Buffer.truncate env.buf before_gate;
   Buffer.add_string env.loops_buf gate_slice;
   Buffer.add_string env.loops_buf "\n\n";
+  let moved_transfer_vars =
+    List.filter_map
+      (fun (_, sv, owns) -> if owns then Some sv else None)
+      moved_here
+  in
+  let gate_unwind_arg =
+    unwind_list_code
+      (List.filter
+         (fun v -> not (List.mem v moved_transfer_vars))
+         saved_owned)
+      saved_unwind
+  in
   let args =
     String.concat ""
       (List.map
@@ -3689,7 +3828,8 @@ and emit_recv_gate env (branches : Emo_ir.branch list) (moved : string list)
            match List.assoc_opt name env.local_map with
            | Some v -> ", " ^ v
            | None -> failwith ("beam: unbound recv var " ^ name))
-         live)
+         live
+      @ [ ", " ^ gate_unwind_arg ])
   in
   (recv_gate, arity, args, moved_here)
 
@@ -3750,7 +3890,7 @@ and emit_recv_answering env (s : Emo_ir.stmt) ~(rest : unit -> unit) : unit =
        gate a nested receive sits in — gives up every claim that does
        not ride before the marker goes on *)
      match env.loops with
-     | (lname, var_names, _) :: _ ->
+     | (lname, var_names, _, _) :: _ ->
          let keep =
            List.filter_map (fun n -> List.assoc_opt n env.local_map) var_names
          in
@@ -7675,6 +7815,20 @@ let rt_source =
 	  <_> when 'true' -> 'ok'
 	end
 
+%% A helper frame's return releases the enclosing frame's claims: the
+%%   values ride a runtime list from the site (one parameter through the
+%%   loop, continuation or receive gate), so one walk covers whatever a
+%%   source frame held without naming its bindings in the helper.
+
+'emo_unwind_release'/1 =
+    fun (_xs) ->
+	case _xs of
+	  <[_h | _t]> when 'true' ->
+	      do apply 'emo_tag_release'/1 (_h)
+		 apply 'emo_unwind_release'/1 (_t)
+	  <[]> when 'true' -> 'ok'
+	end
+
 %% The answer boundary: a def's answer travels as a VM term, and a
 %%   plain tuple or instance is a term no runtime counts — so the
 %%   answer's retain and the pool's release both walk the term
@@ -8628,6 +8782,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       cells = [];
       captured = [];
       owned = [];
+      unwind = None;
       renames = [];
       recv_gates = [];
       drain_txt = "do apply 'emo_drain'/0 () ";
@@ -8702,6 +8857,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
     enter_pool_scope env body;
     put env "\n";
     env.owned <- [];
+    env.unwind <- None;
     let claimed =
       List.map
         (fun (pname, core, ty) ->
@@ -8757,6 +8913,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
     put env "\n\n";
     env.local_map <- [];
     env.owned <- [];
+    env.unwind <- None;
     env.pool_free <- false;
     env.drain_txt <- "do apply 'emo_drain'/0 () ";
     env.current_class <- None
@@ -8795,6 +8952,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
         | None -> []);
       put env "\n";
       env.owned <- [];
+      env.unwind <- None;
       let claimed =
         List.map
           (fun (pname, core, ty) ->
@@ -8927,6 +9085,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       put env "\n\n";
       env.local_map <- [];
       env.owned <- [];
+      env.unwind <- None;
       env.pool_free <- false;
       env.drain_txt <- "do apply 'emo_drain'/0 () ";
       env.current_class <- None;
@@ -8955,6 +9114,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
   env.fname <- "main";
   env.local_map <- [];
   env.owned <- [];
+  env.unwind <- None;
   env.captured <- captured_names program.Emo_ir.pinit;
   let before = Buffer.length buf in
   (* The module-level `var`s initialize in declaration order before the

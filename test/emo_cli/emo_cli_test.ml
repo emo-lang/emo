@@ -2269,6 +2269,216 @@ main()
             "a 3.6 MB canvas fill took %.1fs — the store copied the whole \
              buffer"
             elapsed);
+    (* T-37: a loop's threaded values all carry a claim into and out of
+       the loop — the site takes every exit-tuple claim back — so a counted
+       `for` header and a binding rebound inside the loop release at the
+       frame's end. *)
+    tc "a loop's threaded claims all leave with its exit tuple"
+      (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def counted_header() Int64 {
+  var n = 0
+  for var xs = [1]; n < 1; xs = [xs.length(), 2] {
+    n = n + xs.length()
+  }
+  return n
+}
+
+def zero_header() Int64 {
+  var n = 0
+  for var xs = [1, 2]; n > 1; xs = [xs.length()] {
+    n = n + xs.length()
+  }
+  return n
+}
+
+def rebound() Int64 {
+  var data = [1, 2, 3]
+  var i = 0
+  while i < 3 {
+    i = i + 1
+    data = [data.length(), i]
+  }
+  return data.length()
+}
+
+def main() {
+  println(counted_header())
+  println(zero_header())
+  println(rebound())
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-loop-claims" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), io:format(\"rows=~p~n\", \
+                 [ets:info(emo_cells, size)]), erlang:halt(0).'"
+                (Filename.quote dir)))
+          "1\n0\n2\nrows=0\n");
+    (* T-37: a `return` inside a loop, a continuation, a nested loop or a
+       receive gate (plain, moved, nested, or around a loop) releases every
+       claim the enclosing frames held, including shadowed ones — the
+       table is empty after main returns. *)
+    tc "a return through a helper releases every enclosing claim"
+      (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def loop_shadow() Int64 {
+  var data = [1, 2, 3]
+  data = [4, 5]
+  var i = 0
+  while i < 3 {
+    i = i + 1
+    if i == 2 {
+      return 7
+    }
+  }
+  return data.length()
+}
+
+def cont_return() Int64 {
+  var data = [1, 2, 3]
+  data = [4, 5]
+  var i = 0
+  while i < 3 {
+    i = i + 1
+    if i > 0 {
+      var q = i
+    }
+    var z = i
+    if i == 2 {
+      return 8
+    }
+  }
+  return data.length()
+}
+
+def nested_loop() Int64 {
+  var data = [1, 2, 3]
+  data = [4, 5]
+  var i = 0
+  while i < 3 {
+    i = i + 1
+    var j = 0
+    while j < 3 {
+      j = j + 1
+      if j == 2 {
+        return 9
+      }
+    }
+  }
+  return data.length()
+}
+
+def recv_plain() Int64 {
+  const data = [1, 2, 3, 4]
+  self_pid() <- "go"
+  receive {
+    "go" then {
+      return 10
+    }
+  }
+  return data.length()
+}
+
+def recv_move() Int64 {
+  const other = [1, 2, 3, 4, 5]
+  var data = [6, 7, 8]
+  self_pid() <- "go"
+  receive {
+    "go" then {
+      data = [9, 10]
+      return 11
+    }
+  }
+  return data.length() + other.length()
+}
+
+def recv_nested() Int64 {
+  const other = [1, 2, 3, 4, 5, 6]
+  self_pid() <- "go"
+  receive {
+    "go" then {
+      self_pid() <- "go2"
+      receive {
+        "go2" then {
+          return 12
+        }
+      }
+      println("no")
+    }
+  }
+  return other.length()
+}
+
+def recv_loop() Int64 {
+  const data = [1, 2, 3, 4, 5, 6, 7]
+  self_pid() <- "go"
+  receive {
+    "go" then {
+      var i = 0
+      while i < 3 {
+        i = i + 1
+        return 13
+      }
+      return 0
+    }
+  }
+  return data.length()
+}
+
+def loop_recv() Int64 {
+  var data = [1, 2, 3]
+  data = [4, 5]
+  const other = [6, 7, 8, 9]
+  var i = 0
+  while i < 3 {
+    i = i + 1
+    self_pid() <- "go"
+    receive {
+      "go" then {
+        return 14
+      }
+    }
+  }
+  return data.length() + other.length()
+}
+
+def main() {
+  println(loop_shadow())
+  println(cont_return())
+  println(nested_loop())
+  println(recv_plain())
+  println(recv_move())
+  println(recv_nested())
+  println(recv_loop())
+  println(loop_recv())
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-return-unwind" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), io:format(\"rows=~p~n\", \
+                 [ets:info(emo_cells, size)]), erlang:halt(0).'"
+                (Filename.quote dir)))
+          "7\n8\n9\n10\n11\n12\n13\n14\nrows=0\n");
   ]
 
 let root_end_tests =
