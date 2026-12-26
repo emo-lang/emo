@@ -33,9 +33,9 @@ println(q)
 ```
 
 ```output
-a
-b
-List[c]
+"a"
+"b"
+List["c"]
 ```
 
 ## A stack
@@ -76,7 +76,7 @@ List[1, 2, 3]
 1
 ```
 
-`println` renders a list as `List[...]`, its elements comma-separated.
+`println` renders a list as `List[...]`, its elements comma-separated, with every String element quoted and escaped.
 
 ## The array is only a source
 
@@ -111,9 +111,9 @@ println(q)
 ```
 
 ```output
-[a, b]
-[a, b]
-List[a, b, c]
+["a", "b"]
+["a", "b"]
+List["a", "b", "c"]
 ```
 
 Like `ArrayBuilder.to_array`, it copies once per call; the array is a

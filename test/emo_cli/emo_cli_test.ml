@@ -194,7 +194,8 @@ println(a[2])|}
         close_in ic;
         Alcotest.(check int) "exit" 0 code;
         Alcotest.(check string)
-          "the file leads, the arguments follow" "3\nargv.emo\nx\ny\n" out);
+          "the file leads, the arguments follow"
+          "\"3\"\n\"argv.emo\"\n\"x\"\n\"y\"\n" out);
   ]
 
 (* The curfew: a run that will not end gets stopped by the clock the
@@ -306,7 +307,42 @@ let repl_tests =
                  "exit";
                ])
           ~output:(Buffer.add_string out);
-        Alcotest.(check string) "output" "= hi\n" (Buffer.contents out));
+        Alcotest.(check string) "output" "= \"hi\"\n" (Buffer.contents out));
+    tc "string results echo quoted and escaped" (fun () ->
+        let out = Buffer.create 128 in
+        Emo_cli.repl_loop ~prompt:false
+          ~input:
+            (queue_input
+               [
+                 {|"33"|};
+                 {|"a\nb"|};
+                 {|(1, "hi", ["x"])|};
+                 {|{ "k": "v" }|};
+                 "exit";
+               ])
+          ~output:(Buffer.add_string out);
+        Alcotest.(check string) "output"
+          "= \"33\"\n= \"a\\nb\"\n= (1, \"hi\", [\"x\"])\n= {\"k\": \"v\"}\n"
+          (Buffer.contents out));
+    tc "println in the repl renders the debug form too" (fun () ->
+        let out = Buffer.create 128 in
+        let printed = Buffer.create 128 in
+        Emo_eval.set_output (Buffer.add_string printed);
+        Fun.protect
+          ~finally:(fun () ->
+            Emo_eval.set_output (fun s ->
+                print_string s;
+                flush stdout))
+          (fun () ->
+            Emo_cli.repl_loop ~prompt:false
+              ~input:
+                (queue_input
+                   [ {|println("33")|}; {|println((R.ok, "33"))|}; "exit" ])
+              ~output:(Buffer.add_string out));
+        Alcotest.(check string) "printed"
+          "\"33\"\n(ok, \"33\")\n" (Buffer.contents printed);
+        Alcotest.(check string) "echo"
+          "= \"33\"\n= (ok, \"33\")\n" (Buffer.contents out));
     tc "an import fetches the standard library's package" (fun () ->
         let out = Buffer.create 128 in
         Emo_cli.repl_loop ~prompt:false
@@ -631,7 +667,7 @@ let errors_examples_tests =
     tc "the matching snippet runs verbatim" (fun () ->
         let exit_code, out = run_snippet "matching" in
         Alcotest.(check int) "exit" 0 exit_code;
-        Alcotest.(check string) "output" "payload line\n" out);
+        Alcotest.(check string) "output" "\"payload line\"\n" out);
     tc "the assert-match binding runs verbatim" (fun () ->
         let exit_code, out = run_snippet "binding" in
         Alcotest.(check int) "exit" 0 exit_code;
@@ -1145,6 +1181,7 @@ let c_goldens =
     "list";
     "array_builder";
     "os_demo";
+    "dotenv_demo";
     "os_fs_demo";
     "base64_demo";
     "hex_demo";
@@ -1526,8 +1563,8 @@ case emo.file_read("emo-wasm-probe-missing.txt") {
         (build_entry ~target:"wasm" entry out_wasm);
       let expected =
         "24\n\
-         hello from the syscalls\n\n\
-         file: cannot read emo-wasm-probe-missing.txt: No such file or directory\n"
+         \"hello from the syscalls\\n\"\n\
+         \"file: cannot read emo-wasm-probe-missing.txt: No such file or directory\"\n"
       in
       let out, err, status =
         run_cmd
@@ -1573,19 +1610,19 @@ case emo.file_read("/emo-wasm-outside.txt") {
              flags (Filename.quote out_wasm))
       in
       let covered =
-        "file: cannot write emo-wasm-probe.txt: not granted (the grants cover \
-         ./out)\n\
-         file: cannot read emo-wasm-probe.txt: not granted (the grants cover \
-         ./out)\n\
-         file: cannot read /emo-wasm-outside.txt: not granted (the grants \
-         cover ./out)\n"
+        "\"file: cannot write emo-wasm-probe.txt: not granted (the grants cover \
+         ./out)\"\n\
+         \"file: cannot read emo-wasm-probe.txt: not granted (the grants cover \
+         ./out)\"\n\
+         \"file: cannot read /emo-wasm-outside.txt: not granted (the grants \
+         cover ./out)\"\n"
       in
       check_run "node" (node "--dir ./out") covered;
       let none =
-        "file: cannot write emo-wasm-probe.txt: not granted (no grant was given)\n\
-         file: cannot read emo-wasm-probe.txt: not granted (no grant was given)\n\
-         file: cannot read /emo-wasm-outside.txt: not granted (no grant was \
-         given)\n"
+        "\"file: cannot write emo-wasm-probe.txt: not granted (no grant was given)\"\n\
+         \"file: cannot read emo-wasm-probe.txt: not granted (no grant was given)\"\n\
+         \"file: cannot read /emo-wasm-outside.txt: not granted (no grant was \
+         given)\"\n"
       in
       check_run "node" (node "") none)
 
@@ -1621,7 +1658,7 @@ println("unreachable")
       let out_wasm = Filename.concat dir "refusal.wasm" in
       check_build_result "build exit" 0
         (build_entry ~target:"wasm" entry out_wasm);
-      let expected_out = "before\n" in
+      let expected_out = "\"before\"\n" in
       let out, err, status =
         run_cmd
           (Printf.sprintf "cd %s && node %s %s" (Filename.quote dir)
@@ -1683,7 +1720,7 @@ println("unreachable")
                (Filename.quote (Lazy.force wasm_runner_path))
                (Filename.quote out_wasm))
         in
-        Alcotest.(check string) "output stops at the call" "before\n" out;
+        Alcotest.(check string) "output stops at the call" "\"before\"\n" out;
         (match status with
         | Unix.WEXITED 1 -> ()
         | s ->
@@ -1733,7 +1770,7 @@ println("unreachable")
                (Filename.quote (Lazy.force wasm_runner_path))
                (Filename.quote out_wasm))
         in
-        Alcotest.(check string) "output stops at the call" "before\n" out;
+        Alcotest.(check string) "output stops at the call" "\"before\"\n" out;
         (match status with
         | Unix.WEXITED 1 -> ()
         | s ->
@@ -1783,7 +1820,7 @@ println("unreachable")
                (Filename.quote (Lazy.force wasm_runner_path))
                (Filename.quote out_wasm))
         in
-        Alcotest.(check string) "output stops at the call" "before\n" out;
+        Alcotest.(check string) "output stops at the call" "\"before\"\n" out;
         (match status with
         | Unix.WEXITED 1 -> ()
         | s ->
@@ -1823,7 +1860,7 @@ let beam_naming_tests =
              (Printf.sprintf
                 "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
                 (Filename.quote dir)))
-          "hello\n");
+          "\"hello\"\n");
     tc "a module name that is not a BEAM atom is refused" (fun () ->
         let entry = scratch_entry "beam-bad-name" "println(\"hello\")\n" in
         let dir = Filename.dirname entry in
@@ -2047,7 +2084,7 @@ main()
              (Printf.sprintf
                 "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
                 (Filename.quote dir)))
-          "after 1\nafter 2\nafter 3\n6\n[8]\n");
+          "\"after 1\"\n\"after 2\"\n\"after 3\"\n6\n[8]\n");
     (* A jump written in a receive branch used to call the loop's function
        from inside the gate, and the loop's exit value landed back at the
        receive's site as if the receive had answered: the branch's break
@@ -2493,7 +2530,7 @@ let root_end_tests =
         let entry = scratch_entry "root-end-c" root_end_runnable in
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
-        check_run "c" (run_cmd (Filename.quote bin)) "root done\n");
+        check_run "c" (run_cmd (Filename.quote bin)) "\"root done\"\n");
     tc "the wasm root ending drops a woken process" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "root-end-wasm" root_end_woken in
@@ -2505,7 +2542,7 @@ let root_end_tests =
              (Printf.sprintf "node %s %s"
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote out_wasm)))
-          "root done\n");
+          "\"root done\"\n");
     (* The root parks before it ends: the driver's root-done flag is
        set on this path by the resume, and the resume's test read pid 0
        — the root's number before the pid family round moved it to 1 —
@@ -2524,7 +2561,7 @@ let root_end_tests =
              (Printf.sprintf "node %s %s"
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote out_wasm)))
-          "root got\nroot done\n");
+          "\"root got\"\n\"root done\"\n");
     tc "the typescript root ending drops a woken process" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "root-end-ts" root_end_woken in
@@ -2533,7 +2570,7 @@ let root_end_tests =
           (build_entry ~target:"typescript" entry out_ts);
         check_run "typescript"
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
-          "root done\n");
+          "\"root done\"\n");
     tc "the beam root ending leaves nothing it spawned alive" (fun () ->
         if not (Lazy.force beam_ready) then Alcotest.skip ();
         skip_unless_beam ();
@@ -2551,7 +2588,7 @@ let root_end_tests =
                  [[erlang:is_process_alive(element(1, X)) || X <- L]]), \
                  erlang:halt(0).'"
                 (Filename.quote (Filename.dirname out_core))))
-          "root done\n[false]\n");
+          "\"root done\"\n[false]\n");
   ]
 
 (* A bare def named as a value is a `ref.func`, and the validator
@@ -2962,7 +2999,7 @@ println("not reached")
         let entry = scratch_entry "c-child-raise" c_child_raise_source in
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
-        check_run "c" (run_cmd (Filename.quote bin)) "still here\n");
+        check_run "c" (run_cmd (Filename.quote bin)) "\"still here\"\n");
     tc "a sent Box reaches the receiver as a snapshot" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry = scratch_entry "c-send-snapshot" c_send_snapshot_source in
@@ -3084,7 +3121,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 5.0) {
         check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c net backpressure"
           (run_cmd (Filename.quote bin))
-          "8388608\nok\nwritten\n");
+          "8388608\n\"ok\"\n\"written\"\n");
     tc "a write deadline answers the timeout refusal" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry =
@@ -3173,19 +3210,19 @@ case lmap.get("l").close() {
   (R.error, le) then { println("listener close failed: ${le}") }
 }
 |}
-          "listener kinds: true false false\n\
-           static listener kinds: true false\n\
-           narrowed listener port matches: true\n\
-           listener render: true true\n\
-           listener eq: true false false\n\
-           conn kinds: true false false\n\
-           conn eq: true false\n\
-           conn set_timeout in map: true false\n\
-           listener set_timeout in map: true false\n\
-           dyn write ok kinds: true false\n\
-           server read: ping\n\
-           conn close ok kinds: true false\n\
-           listener close ok kinds: true false\n");
+          "\"listener kinds: true false false\"\n\
+           \"static listener kinds: true false\"\n\
+           \"narrowed listener port matches: true\"\n\
+           \"listener render: true true\"\n\
+           \"listener eq: true false false\"\n\
+           \"conn kinds: true false false\"\n\
+           \"conn eq: true false\"\n\
+           \"conn set_timeout in map: true false\"\n\
+           \"listener set_timeout in map: true false\"\n\
+           \"dyn write ok kinds: true false\"\n\
+           \"server read: ping\"\n\
+           \"conn close ok kinds: true false\"\n\
+           \"listener close ok kinds: true false\"\n");
     tc "a unix socket handle keeps its kind across gradual positions" (fun () ->
         let sock = Printf.sprintf "/tmp/emo-t17-%d.sock" (Unix.getpid ()) in
         socket_kind_pin ~name:"c-socket-kind-unix"
@@ -3221,12 +3258,12 @@ case emo.net_listen_unix(path) {
 }
 |}
              sock)
-          "unix listener map: true false false\n\
-           unix conn map: true false false\n\
-           unix conn render shape: true\n\
-           unix listener render shape: true\n\
-           unix conn close kinds: true false\n\
-           unix listener close kinds: true false\n");
+          "\"unix listener map: true false false\"\n\
+           \"unix conn map: true false false\"\n\
+           \"unix conn render shape: true\"\n\
+           \"unix listener render shape: true\"\n\
+           \"unix conn close kinds: true false\"\n\
+           \"unix listener close kinds: true false\"\n");
     tc "a TLS socket handle keeps its kind across gradual positions" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let cclibs =
@@ -3281,10 +3318,10 @@ case emo.net_listen_tls("127.0.0.1", 0, "%s", "%s") {
 }
 |}
              cert key)
-          "tls listener map kinds: true false false\n\
-           tls client map kinds: true false false\n\
-           tls client render: true\n\
-           accepted:true:false\n");
+          "\"tls listener map kinds: true false false\"\n\
+           \"tls client map kinds: true false false\"\n\
+           \"tls client render: true\"\n\
+           \"accepted:true:false\"\n");
     tc "a unix-domain echo round-trip matches the interpreter" (fun () ->
         let path =
           Printf.sprintf "/tmp/emo-c-uds-echo-%d.sock" (Unix.getpid ())
@@ -3340,11 +3377,11 @@ case emo.net_listen_unix(path) {
 }
 |}
              path)
-          "listener kinds: true false\n\
-           conn kinds: true false\n\
-           written\n\
-           got: hello!\n\
-           server: served\n");
+          "\"listener kinds: true false\"\n\
+           \"conn kinds: true false\"\n\
+           \"written\"\n\
+           \"got: hello!\"\n\
+           \"server: served\"\n");
     tc "unix-domain refusals answer the interpreter's reason" (fun () ->
         let path =
           Printf.sprintf "/tmp/emo-c-uds-refuse-%d.sock" (Unix.getpid ())
@@ -3433,11 +3470,11 @@ case emo.net_connect_unix(long, 0.5) {
             let expected =
               if !pending then
                 Printf.sprintf
-                  "full: timed out after 0.2s connecting to unix socket %s\n"
+                  "\"full: timed out after 0.2s connecting to unix socket %s\"\n"
                   path
               else
-                Printf.sprintf "full: connection refused to unix socket %s\n"
-                  path
+                Printf.sprintf
+                  "\"full: connection refused to unix socket %s\"\n" path
             in
             let entry =
               scratch_entry "c-unix-full-queue"
@@ -3634,7 +3671,7 @@ case emo.net_tls_connect("localhost", listener.port(), 5.0) {
           (run_cmd
              (Printf.sprintf "env SSL_CERT_FILE=%s %s" (Filename.quote ca)
                 (Filename.quote bin)))
-          "echo: loopback\ndone\n");
+          "\"echo: loopback\"\n\"done\"\n");
     (* The TLS gate's reachability walk must follow class and interface
        method bodies: a TLS call one method deep used to leave the flag
        false, so the binary linked without TLS and answered "not
@@ -3728,7 +3765,7 @@ case use(TlsDialer.new(), listener.port()) {
           (run_cmd
              (Printf.sprintf "env SSL_CERT_FILE=%s %s" (Filename.quote ca)
                 (Filename.quote bin)))
-          "echo: method\ndone\n");
+          "\"echo: method\"\n\"done\"\n");
     (* Constructor calls name the emitter's `<Class>__new` wrapper; the
        walk must arrive at the IR's `<Class>__init` body behind it. *)
     tc "a TLS call inside a class init still links TLS on c" (fun () ->
@@ -3809,7 +3846,7 @@ Dialer.new(listener.port())
           (run_cmd
              (Printf.sprintf "env SSL_CERT_FILE=%s %s" (Filename.quote ca)
                 (Filename.quote bin)))
-          "echo: ctor\ndone\n");
+          "\"echo: ctor\"\n\"done\"\n");
     tc "the verify-fail pin and the insecure roundtrip hold on c" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let cclibs =
@@ -3890,7 +3927,7 @@ case emo.net_tls_connect_insecure("127.0.0.1", self_listener.port(), 5.0) {
           (run_cmd
              (Printf.sprintf "env SSL_CERT_FILE=%s %s" (Filename.quote ca)
                 (Filename.quote bin)))
-          "verify failed as expected\necho: insecure\n");
+          "\"verify failed as expected\"\n\"echo: insecure\"\n");
     tc "the per-connection TLS policy holds on c" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let cclibs =
@@ -3963,7 +4000,7 @@ case net.tls_connect_with("127.0.0.1", listener.port(), 5.0, client_options) {
           (build_entry ~target:"c" ~cclibs entry bin);
         check_run "c tls policy"
           (run_cmd (Filename.quote bin))
-          "policy: hello\ndone\n");
+          "\"policy: hello\"\n\"done\"\n");
   ]
 
 (* T23.8: the c target's direct C ABI. A foreign def declares the C
@@ -4036,7 +4073,8 @@ println(triple(14))
           (List.exists (String.equal "extern void srand(int64_t);") lines)
           true;
         let out, _, proc_status = run_cmd (Filename.quote out_bin) in
-        Alcotest.(check string) "output" "2.0\n42\nhello ffi\n5\n42\n" out;
+        Alcotest.(check string)
+          "output" "2.0\n42\n\"hello ffi\"\n5\n42\n" out;
         match proc_status with
         | Unix.WEXITED 0 -> ()
         | s ->
@@ -4450,7 +4488,8 @@ if c1 == c2 {
         let exit_code = build_entry ~target:"c" entry out_bin in
         check_build_result "build exit" 0 exit_code;
         let out, _, proc_status = run_cmd (Filename.quote out_bin) in
-        Alcotest.(check string) "output" "0\n0\n0\n0\nmodel stable\n" out;
+        Alcotest.(check string)
+          "output" "0\n0\n0\n0\n\"model stable\"\n" out;
         match proc_status with
         | Unix.WEXITED 0 -> ()
         | s ->
@@ -6477,7 +6516,7 @@ let new_tests =
           (build_entry ~target:"c" ~specialize:true entry bin);
         let out, _, _ = run_cmd (Filename.quote bin) in
         let first_line = List.hd (String.split_on_char '\n' out) in
-        Alcotest.(check string) "binary output" "Hello, world!" first_line);
+        Alcotest.(check string) "binary output" "\"Hello, world!\"" first_line);
     tc "an owner/name argument names the package fully" (fun () ->
         let old_cwd = Sys.getcwd () in
         Sys.chdir scratch;
@@ -7127,7 +7166,7 @@ println("ready")
         write_file (Filename.concat dir "run.js") browser_page_harness;
         check_run "browser"
           (run_cmd ("node " ^ Filename.quote (Filename.concat dir "run.js")))
-          "ready\ntitle=Page title children=hello\n");
+          "\"ready\"\ntitle=Page title children=hello\n");
     tc "browser: an event reaches the sink with its tag" (fun () ->
         if not (Lazy.force node_strip_available) then Alcotest.skip ();
         let entry =
@@ -7146,7 +7185,7 @@ emo.dom_sink() -> (tag Int64) { println("event ${tag}") }
         write_file (Filename.concat dir "run.js") browser_event_harness;
         check_run "browser event"
           (run_cmd ("node " ^ Filename.quote (Filename.concat dir "run.js")))
-          "event 7\nfired\n");
+          "\"event 7\"\nfired\n");
     tc "browser refuses Node's runtime capabilities by name" (fun () ->
         match
           browser_emit_refusal "println(emo.file_read(\"a\"))\n"
@@ -7763,7 +7802,7 @@ println("abc".substring(1, 2))
           (build_entry ~target:"typescript" entry out_ts);
         check_run "typescript"
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
-          "8\né\n×\n⣿\n2\n5\n-1\n21\n本語\n5\nbc\n");
+          "8\n\"é\"\n\"×\"\n\"⣿\"\n2\n5\n-1\n21\n\"本語\"\n5\n\"bc\"\n");
     tc "a direct builtin net call resolves on typescript" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry =
@@ -7804,7 +7843,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 5.0) {
           (build_entry ~target:"typescript" entry out_ts);
         check_run "typescript"
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
-          "echo: hello\ndone\n");
+          "\"echo: hello\"\n\"done\"\n");
     tc "a for loop in a class init keeps its value on beam" (fun () ->
         if not (Lazy.force beam_ready) then Alcotest.skip ();
         skip_unless_beam ();
@@ -7864,7 +7903,7 @@ main()
              (Printf.sprintf
                 "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
                 (Filename.quote dir)))
-          "built\n");
+          "\"built\"\n");
     tc "a module-level var counts and reads on the compiled targets" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry =
@@ -7952,7 +7991,7 @@ main()
         let bin = Filename.concat (Filename.dirname entry) "main-ocaml-bin" in
         check_build_result "build exit" 0
           (build_entry ~target:"ocaml" entry bin);
-        check_run "ocaml" (run_cmd (Filename.quote bin)) "12 = 3\n");
+        check_run "ocaml" (run_cmd (Filename.quote bin)) "\"12 = 3\"\n");
     tc "an ocaml body ending in a store or a binding answers Void" (fun () ->
         (* Every no-value statement last in a body, each answer observed:
            an assignment in an arrow block, both arms of a tail `if`, an
@@ -8007,7 +8046,7 @@ println(cell[0])
           (build_entry ~target:"ocaml" entry bin);
         check_run "ocaml"
           (run_cmd (Filename.quote bin))
-          "void\n2\nvoid\n4\nvoid\n14\nbinding ran\nvoid\n24\n");
+          "void\n2\nvoid\n4\nvoid\n14\n\"binding ran\"\nvoid\n24\n");
   ]
 
 (* The term package (T48.5): line input and key decoding need no
@@ -8084,7 +8123,7 @@ main()
         in
         check_run "term lines"
           (run_with_input bin "alpha\n\nbeta")
-          "ok[alpha\n]\nok[\n]\nok[beta]\nok[]\n");
+          "\"ok[alpha\\n]\"\n\"ok[\\n]\"\n\"ok[beta]\"\n\"ok[]\"\n");
     tc "term decodes keys, escape sequences, and UTF-8 from the byte stream"
       (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
@@ -8148,20 +8187,20 @@ main()
         check_run "term keys"
           (run_with_input bin
              "a\r\t\127\001\027[A\027[1;5A\027[1;2D\027[3~\027OP\u{00e9}\027x\027")
-          "char 97\n\
-           enter 0\n\
-           tab 0\n\
-           backspace 0\n\
-           ctrl 1\n\
-           up 0\n\
-           up 2\n\
-           left 1\n\
-           delete 0\n\
-           f1 0\n\
-           char 233\n\
-           alt 120\n\
-           escape 0\n\
-           eof 0\n");
+          "\"char 97\"\n\
+           \"enter 0\"\n\
+           \"tab 0\"\n\
+           \"backspace 0\"\n\
+           \"ctrl 1\"\n\
+           \"up 0\"\n\
+           \"up 2\"\n\
+           \"left 1\"\n\
+           \"delete 0\"\n\
+           \"f1 0\"\n\
+           \"char 233\"\n\
+           \"alt 120\"\n\
+           \"escape 0\"\n\
+           \"eof 0\"\n");
     tc "term reports data failures as values and refuses raw mode off a tty"
       (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
@@ -8191,11 +8230,11 @@ main()
 |}
         in
         check_run "term errors" (run_with_input bin "")
-          "tty false\n\
-           raw term: enable_raw: not a terminal\n\
-           restore ok 0\n\
-           size true\n\
-           key true\n");
+          "\"tty false\"\n\
+           \"raw term: enable_raw: not a terminal\"\n\
+           \"restore ok 0\"\n\
+           \"size true\"\n\
+           \"key true\"\n");
     tc "term decodes X10 mouse reports, paste runs, and modified keys"
       (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
@@ -8271,21 +8310,21 @@ main()
               \027[<35;12;7M\027[<64;3;4M\027[<4;2;3M\
               \027[M\032\037\035\027[M\096\035\034\027[M\036\034\034\
               \027[M\035\034\034\027[200~paste!\027[201~x")
-          "key up 2 2\n\
-           key left 1 1\n\
-           key page_up 3 3\n\
-           down 0 9 4 0\n\
-           up 0 9 4 0\n\
-           move 0 11 6 0\n\
-           wheel-up 2 3 0\n\
-           down 0 1 2 1\n\
-           down 0 4 2 0\n\
-           wheel-up 2 1 0\n\
-           down 0 1 1 1\n\
-           up 0 1 1 0\n\
-           paste [paste!]\n\
-           key char 120 0\n\
-           end\n");
+          "\"key up 2 2\"\n\
+           \"key left 1 1\"\n\
+           \"key page_up 3 3\"\n\
+           \"down 0 9 4 0\"\n\
+           \"up 0 9 4 0\"\n\
+           \"move 0 11 6 0\"\n\
+           \"wheel-up 2 3 0\"\n\
+           \"down 0 1 2 1\"\n\
+           \"down 0 4 2 0\"\n\
+           \"wheel-up 2 1 0\"\n\
+           \"down 0 1 1 1\"\n\
+           \"up 0 1 1 0\"\n\
+           \"paste [paste!]\"\n\
+           \"key char 120 0\"\n\
+           \"end\"\n");
     tc "term delivers SIGWINCH as a resize event"
       (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
@@ -8314,8 +8353,8 @@ main()
 |}
         in
         check_run "term winch" (run_with_input bin "")
-          "first error term: poll_event: end of input\n\
-           second resize true 0 0\n");
+          "\"first error term: poll_event: end of input\"\n\
+           \"second resize true 0 0\"\n");
   ]
 
 (* T48.2 and T48.3's shared invariant: a program the interpreter runs has
@@ -8555,7 +8594,7 @@ let gradual_map_out =
    2\n\
    true\n\
    false\n\
-   [a, b]\n\
+   [\"a\", \"b\"]\n\
    [1, 2]\n\
    {\"a\": 10, \"b\": 2, \"c\": 3}\n\
    {\"a\": 10, \"c\": 3}\n\
@@ -8684,7 +8723,7 @@ receive {
   1 then { println("got") }
 }
 |}
-      (refuses "before\n"
+      (refuses "\"before\"\n"
          "all 1 waiting processes are blocked; no message will ever arrive");
     wasm_case "three" "the refusal counts every waiting process"
       {|
@@ -8700,7 +8739,7 @@ receive {
   1 then { println("root got") }
 }
 |}
-      (refuses "spawned\n"
+      (refuses "\"spawned\"\n"
          "all 3 waiting processes are blocked; no message will ever arrive");
     wasm_case "sender" "a sender still able to wake it keeps the gate silent"
       {|
@@ -8853,7 +8892,8 @@ println(u.has("b"))
 println(u.keys())
 |}
 
-let metal_map_out = "2\n1\ntrue\nfalse\n[a, b]\n3\n10\n2\nfalse\n[a, c]\n"
+let metal_map_out =
+  "2\n1\ntrue\nfalse\n[\"a\", \"b\"]\n3\n10\n2\nfalse\n[\"a\", \"c\"]\n"
 
 (* A typed Map's numeric value rides boxed in the map's entry; the
    static receiver's `get` must answer the payload raw in a native
@@ -8888,7 +8928,7 @@ println(w.get(50))
 println(w.length())
 |}
 
-let metal_typed_map_out = "100\n107\ntrue\n1\n2.5\nhi\n50\n1\n"
+let metal_typed_map_out = "100\n107\ntrue\n1\n2.5\n\"hi\"\n50\n1\n"
 
 (* A typed Map's numeric read in a native frame: the runtime answers a
    counted box, the site pools that claim and unboxes the payload to the
@@ -8912,7 +8952,7 @@ receive {
 }
 |}
 
-let metal_typed_map_native_out = "map 28000\n"
+let metal_typed_map_native_out = "\"map 28000\"\n"
 
 (* An ArrayBuilder copied across a spawn keeps its own claim, its mark
    word and independent contents: the sender's later push stays behind,
@@ -8958,10 +8998,10 @@ println(nums)
 |}
 
 let metal_builder_copy_out =
-  "ss\n\
-   ArrayBuilder[a, b]\n\
-   ArrayBuilder[a, b, c]\n\
-   nums\n\
+  "\"ss\"\n\
+   ArrayBuilder[\"a\", \"b\"]\n\
+   ArrayBuilder[\"a\", \"b\", \"c\"]\n\
+   \"nums\"\n\
    ArrayBuilder[7, 8, 9]\n\
    ArrayBuilder[7, 8, 9, 10]\n"
 
@@ -8994,7 +9034,7 @@ receive {
 }
 |}
 
-let metal_pid_send_out = "pid send done 0\n"
+let metal_pid_send_out = "\"pid send done 0\"\n"
 
 (* A shared Atomic across two processes: a payload one process stores in
    its own arena is a foreign block to the other, so the replacement
@@ -9030,7 +9070,8 @@ receive {
 }
 |}
 
-let metal_atomic_cross_out = "x 10\nroot read 11\ny 30\nfinal 40\n"
+let metal_atomic_cross_out =
+  "\"x 10\"\n\"root read 11\"\n\"y 30\"\n\"final 40\"\n"
 
 let metal_memory_tests =
   let boot name source expected =
@@ -9061,7 +9102,8 @@ let metal_memory_tests =
     (* 2000 × 64 KiB is 128 MiB against the image's 4 MiB heap: only a
        model that gives a dead Bytes back finishes this. *)
     tc "the metal's arena gives a dead Bytes back" (fun () ->
-        boot "metal-arena-reuse" metal_arena_reuse_source "14000\ndone\n");
+        boot "metal-arena-reuse" metal_arena_reuse_source
+          "14000\n\"done\"\n");
     tc "a Map literal's doors answer on the metal" (fun () ->
         boot "metal-map" metal_map_source metal_map_out);
     tc "a typed Map's get answers the payload on the metal" (fun () ->
@@ -9111,7 +9153,7 @@ println(lib.bump())
 println(lib.bump())
 println(lib.bump())
 |}
-          "hi\n1\n2\n3\n");
+          "\"hi\"\n1\n2\n3\n");
     tc "a module-level var is one cell across a spawn on every hosted target"
       (fun () ->
         check_hosted "hosted-module-var-spawn"
@@ -9157,7 +9199,7 @@ def main() {
 
 main()
 |}
-          "red (ok, 12.5)\n");
+          "\"red (ok, 12.5)\"\n");
     tc "enum member shorthand matches on every hosted target" (fun () ->
         check_hosted "hosted-enum-shorthand"
           {|enum Color { red, green }
@@ -9175,7 +9217,7 @@ def main() {
 
 main()
 |}
-          "r g\n");
+          "\"r g\"\n");
   ]
 
 (* The atomic surface (CHECK.md, the atomic memory model): the cell ops
@@ -9479,7 +9521,7 @@ let atomic_riscv64_tests =
            true\n\
            false\n\
            7\n\
-           <atomic>\n\
+           \"<atomic>\"\n\
            9223372036854775807\n\
            -9223372036854775808\n\
            -9223372036854775808\n\
@@ -10273,7 +10315,7 @@ let pid_render_tests =
         check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
         check_run "c run"
           (run_cmd (Filename.quote out))
-          "<pid 1>\n<pid 1>\n<pid 1>\ntrue\n");
+          "<pid 1>\n\"<pid 1>\"\n\"<pid 1>\"\ntrue\n");
     tc "riscv64: the Pid render family answers the root's pid" (fun () ->
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
         let entry = scratch_entry "riscv64-pid-render" pid_render_source in
@@ -10288,7 +10330,7 @@ let pid_render_tests =
         in
         check_run "riscv64"
           (riscv64_payload serial, err, status)
-          "<pid 1>\n<pid 1>\n<pid 1>\ntrue\n");
+          "<pid 1>\n\"<pid 1>\"\n\"<pid 1>\"\ntrue\n");
   ]
 
 (* The value kinds' churn on the metal (TOFIX T-14): a spawned process
@@ -10431,7 +10473,9 @@ let value_churn_tests =
                "qemu-system-riscv64 -machine virt -nographic -kernel %s"
                (Filename.quote elf))
         in
-        check_run "riscv64" (riscv64_payload serial, err, status) "churn 4000\n");
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "\"churn 4000\"\n");
     tc "riscv64: a child's arena holds four thousand turns of builder churn"
       (fun () ->
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
@@ -10449,7 +10493,7 @@ let value_churn_tests =
         in
         check_run "riscv64"
           (riscv64_payload serial, err, status)
-          "builder churn 16000\n");
+          "\"builder churn 16000\"\n");
     tc "riscv64: a child's arena holds four thousand turns of Pid churn"
       (fun () ->
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
@@ -10465,7 +10509,7 @@ let value_churn_tests =
         in
         check_run "riscv64"
           (riscv64_payload serial, err, status)
-          "pid churn 4000\n");
+          "\"pid churn 4000\"\n");
     tc "riscv64: a child's arena holds four thousand turns of Atomic churn"
       (fun () ->
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
@@ -10481,7 +10525,7 @@ let value_churn_tests =
         in
         check_run "riscv64"
           (riscv64_payload serial, err, status)
-          "atomic churn 8000\n");
+          "\"atomic churn 8000\"\n");
   ]
 
 (* The freelist walk's cap (TOFIX T-14): the Strings and the raw
@@ -10529,9 +10573,9 @@ let value_cap_tests =
         in
         check_run "riscv64"
           (riscv64_payload serial, err, status)
-          "after 6000 of 6000\n\
-           a String built past the chain: x 6000 y\n\
-           cap done\n");
+          "\"after 6000 of 6000\"\n\
+           \"a String built past the chain: x 6000 y\"\n\
+           \"cap done\"\n");
   ]
 
 (* The rest of the Pid family, off the beam (2026-11-25): a Pid equals by
@@ -10564,7 +10608,7 @@ receive {
 }
 |}
 
-let pid_identity_out = "false\ntrue\n<pid 2>\n<pid 2>\n"
+let pid_identity_out = "false\ntrue\n<pid 2>\n\"<pid 2>\"\n"
 
 let pid_guard_source =
   {|
@@ -10576,7 +10620,7 @@ receive {
 }
 |}
 
-let pid_guard_out = "5 7\n"
+let pid_guard_out = "\"5 7\"\n"
 
 let pid_spawn_tests =
   [
@@ -10686,7 +10730,7 @@ let beam_pid_tests =
              (Printf.sprintf
                 "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
                 (Filename.quote dir)))
-          "<pid 1>\n<pid 1>\n<pid 1>\ntrue\n");
+          "<pid 1>\n\"<pid 1>\"\n\"<pid 1>\"\ntrue\n");
   ]
 
 (* TOFIX T-18: `v.is(K)` for a builtin kind K compiles on every target and
@@ -10717,13 +10761,13 @@ println("side Tcp: ${bump(counter).is(TcpConn)} ${counter.read()}")
 |}
 
 let is_kind_matrix_out =
-  "k: true true true false true false true false false false false false false \
-   true\n\
-   void call: true false\n\
-   void on int: false\n\
-   side List: false 1\n\
-   side Ref: false 2\n\
-   side Tcp: false 3\n"
+  "\"k: true true true false true false true false false false false false \
+   false true\"\n\
+   \"void call: true false\"\n\
+   \"void on int: false\"\n\
+   \"side List: false 1\"\n\
+   \"side Ref: false 2\"\n\
+   \"side Tcp: false 3\"\n"
 
 let is_void_gradual_source =
   {|
@@ -10738,7 +10782,8 @@ println("eq: ${g == nothing()}")
 |}
 
 let is_void_gradual_out =
-  "g.is(Void): true\ng.is(Bool): false\nunit.is(Void): false\neq: true\n"
+  "\"g.is(Void): true\"\n\"g.is(Bool): false\"\n\"unit.is(Void): false\"\n\"eq: \
+   true\"\n"
 
 let is_ref_metal_source =
   {|
@@ -10749,7 +10794,7 @@ const g = m.get("r")
 println("g.is(Ref): ${g.is(Ref)}")
 |}
 
-let is_ref_metal_out = "r.is(Ref): true\ng.is(Ref): true\n"
+let is_ref_metal_out = "\"r.is(Ref): true\"\n\"g.is(Ref): true\"\n"
 
 let cross_target_is_kinds =
   let interp_out entry =
@@ -10965,7 +11010,8 @@ println(Boxy.new(m.get("n")).v)
 println(use_atomic(m.get("ab")))
 |}
 
-let arg_bind_ok_out = "5\n8\nok\n7:hello\n5\nhi hello\n7\n4\n"
+let arg_bind_ok_out =
+  "5\n8\n\"ok\"\n\"7:hello\"\n5\n\"hi hello\"\n7\n4\n"
 
 let cross_target_arg_bind =
   let interp_run entry =

@@ -1,3 +1,3 @@
-focus b
-focus emo-0
-focus emo-1
+"focus b"
+"focus emo-0"
+"focus emo-1"

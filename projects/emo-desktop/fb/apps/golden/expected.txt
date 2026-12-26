@@ -1,76 +1,76 @@
-frame 1749364110
-add 1
-frame 3376373479
-sub 0
-frame 1749364110
-frame 128423328
-sel files.emo
-frame 128423328
-open files.emo
-frame 128423328
-frame 220008735
-put a
-frame 1495754131
-newline
-frame 389115879
-put b
-frame 3791700390
-left
-frame 4062232623
-back
-frame 2619040843
-end
-frame 1536345522
-put c
-frame 492833012
-home
-frame 2961670180
-del
-frame 3684468545
-copy
-frame 3684468545
-end
-frame 871385999
-paste
-frame 1288242423
-home
-frame 2347700319
-cut
-frame 545165599
-put d
-frame 3066990091
-paste
-frame 275198202
-home
-frame 376537452
-sel end
-frame 3944575443
-copy
-frame 3944575443
-left
-frame 2012975352
-sel home
-frame 3028259158
-put x
-frame 3398664441
-paste
-frame 3086689792
-desktop editor exit 0
-frame 3685419025
-type h
-drain 6
-frame 1302292983
-type i
-drain 0
-frame 1302292983
-drain 0
-frame 1302292983
-type newline
-drain 0
-frame 1302292983
-drain 0
-frame 1302292983
-desktop counter exit 0
-desktop files exit 0
-desktop editor exit 0
-desktop terminal exit 0
+"frame 1749364110"
+"add 1"
+"frame 3376373479"
+"sub 0"
+"frame 1749364110"
+"frame 128423328"
+"sel files.emo"
+"frame 128423328"
+"open files.emo"
+"frame 128423328"
+"frame 220008735"
+"put a"
+"frame 1495754131"
+"newline"
+"frame 389115879"
+"put b"
+"frame 3791700390"
+"left"
+"frame 4062232623"
+"back"
+"frame 2619040843"
+"end"
+"frame 1536345522"
+"put c"
+"frame 492833012"
+"home"
+"frame 2961670180"
+"del"
+"frame 3684468545"
+"copy"
+"frame 3684468545"
+"end"
+"frame 871385999"
+"paste"
+"frame 1288242423"
+"home"
+"frame 2347700319"
+"cut"
+"frame 545165599"
+"put d"
+"frame 3066990091"
+"paste"
+"frame 275198202"
+"home"
+"frame 376537452"
+"sel end"
+"frame 3944575443"
+"copy"
+"frame 3944575443"
+"left"
+"frame 2012975352"
+"sel home"
+"frame 3028259158"
+"put x"
+"frame 3398664441"
+"paste"
+"frame 3086689792"
+"desktop editor exit 0"
+"frame 3685419025"
+"type h"
+"drain 6"
+"frame 1302292983"
+"type i"
+"drain 0"
+"frame 1302292983"
+"drain 0"
+"frame 1302292983"
+"type newline"
+"drain 0"
+"frame 1302292983"
+"drain 0"
+"frame 1302292983"
+"desktop counter exit 0"
+"desktop files exit 0"
+"desktop editor exit 0"
+"desktop terminal exit 0"

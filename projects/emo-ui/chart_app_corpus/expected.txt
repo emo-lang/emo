@@ -1,34 +1,8 @@
-start  pan 0.0 zoom 8.0 cursor none ticks 0
-drag   pan 4.0 zoom 8.0 cursor 40.0,30.0 ticks 0
-wheel  pan 4.0 zoom 6.0 cursor 40.0,30.0 ticks 0
-move   pan 4.0 zoom 6.0 cursor 120.0,90.0 ticks 0
-tick   pan 4.0 zoom 6.0 cursor 120.0,90.0 ticks 1
-leave  pan 4.0 zoom 6.0 cursor none ticks 1
---- debug
-Column pad=8.0 gap=6.0 align=start grow=false w=auto h=auto
-  Text "pan 4.0 zoom 6.0 cursor none ticks 1" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
-  Canvas #0 ops=20 pad=0.0 gap=0.0 align=start grow=false w=320.0 h=180.0
-    Line 0.0 0.0 320.0 0.0 1.0 #4293323246
-    Text 2.0 -2.0 "107.0" 10.0 start regular #4285429376
-    Line 0.0 45.0 320.0 45.0 1.0 #4293323246
-    Text 2.0 43.0 "103.5" 10.0 start regular #4285429376
-    Line 0.0 90.0 320.0 90.0 1.0 #4293323246
-    Text 2.0 88.0 "100.0" 10.0 start regular #4285429376
-    Line 0.0 135.0 320.0 135.0 1.0 #4293323246
-    Text 2.0 133.0 "96.5" 10.0 start regular #4285429376
-    Line 0.0 180.0 320.0 180.0 1.0 #4293323246
-    Text 2.0 178.0 "93.0" 10.0 start regular #4285429376
-    Line 32.0 12.8571 32.0 77.1429 1.0 #4280723035
-    Rect 16.0 25.7143 32.0 38.5714 #4280723035
-    Line 96.0 0.0 96.0 90.0 1.0 #4292232517
-    Rect 80.0 25.7143 32.0 51.4286 #4292232517
-    Line 160.0 38.5714 160.0 128.571 1.0 #4292232517
-    Rect 144.0 77.1429 32.0 38.5714 #4292232517
-    Line 224.0 90.0 224.0 180.0 1.0 #4292232517
-    Rect 208.0 115.714 32.0 38.5714 #4292232517
-    Line 288.0 135.0 288.0 173.571 1.0 #4280723035
-    Rect 272.0 147.857 32.0 6.42857 #4280723035
-  Row pad=0.0 gap=8.0 align=start grow=false w=auto h=auto
-    Button "feed on" #1 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
-    Text "ticks 1" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
-
+"start  pan 0.0 zoom 8.0 cursor none ticks 0"
+"drag   pan 4.0 zoom 8.0 cursor 40.0,30.0 ticks 0"
+"wheel  pan 4.0 zoom 6.0 cursor 40.0,30.0 ticks 0"
+"move   pan 4.0 zoom 6.0 cursor 120.0,90.0 ticks 0"
+"tick   pan 4.0 zoom 6.0 cursor 120.0,90.0 ticks 1"
+"leave  pan 4.0 zoom 6.0 cursor none ticks 1"
+"--- debug"
+"Column pad=8.0 gap=6.0 align=start grow=false w=auto h=auto\n  Text \"pan 4.0 zoom 6.0 cursor none ticks 1\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  Canvas #0 ops=20 pad=0.0 gap=0.0 align=start grow=false w=320.0 h=180.0\n    Line 0.0 0.0 320.0 0.0 1.0 #4293323246\n    Text 2.0 -2.0 \"107.0\" 10.0 start regular #4285429376\n    Line 0.0 45.0 320.0 45.0 1.0 #4293323246\n    Text 2.0 43.0 \"103.5\" 10.0 start regular #4285429376\n    Line 0.0 90.0 320.0 90.0 1.0 #4293323246\n    Text 2.0 88.0 \"100.0\" 10.0 start regular #4285429376\n    Line 0.0 135.0 320.0 135.0 1.0 #4293323246\n    Text 2.0 133.0 \"96.5\" 10.0 start regular #4285429376\n    Line 0.0 180.0 320.0 180.0 1.0 #4293323246\n    Text 2.0 178.0 \"93.0\" 10.0 start regular #4285429376\n    Line 32.0 12.8571 32.0 77.1429 1.0 #4280723035\n    Rect 16.0 25.7143 32.0 38.5714 #4280723035\n    Line 96.0 0.0 96.0 90.0 1.0 #4292232517\n    Rect 80.0 25.7143 32.0 51.4286 #4292232517\n    Line 160.0 38.5714 160.0 128.571 1.0 #4292232517\n    Rect 144.0 77.1429 32.0 38.5714 #4292232517\n    Line 224.0 90.0 224.0 180.0 1.0 #4292232517\n    Rect 208.0 115.714 32.0 38.5714 #4292232517\n    Line 288.0 135.0 288.0 173.571 1.0 #4280723035\n    Rect 272.0 147.857 32.0 6.42857 #4280723035\n  Row pad=0.0 gap=8.0 align=start grow=false w=auto h=auto\n    Button \"feed on\" #1 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n    Text \"ticks 1\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n"

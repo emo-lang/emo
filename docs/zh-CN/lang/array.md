@@ -64,7 +64,7 @@ println(["pear", "fig", "apple"].sort())
 
 ```output
 []
-[apple, fig, pear]
+["apple", "fig", "pear"]
 ```
 
 其他任何东西的数组——实例、没有声明类型的空字面量——在检查时被拒绝。
@@ -85,7 +85,7 @@ println(xs)
 
 ```output
 [2, 4, 6, 8]
-[item 1, item 2, item 3, item 4]
+["item 1", "item 2", "item 3", "item 4"]
 [2, 4]
 [3, 4, 5]
 [1, 2, 3, 4]
@@ -109,7 +109,7 @@ println(empty.reduce(7, add))
 ```output
 10
 20
-1234
+"1234"
 7
 ```
 
@@ -128,10 +128,10 @@ println("<" + empty.join(",") + ">")
 ```
 
 ```output
-pear, fig, apple
-abc
-a / b / c
-<>
+"pear, fig, apple"
+"abc"
+"a / b / c"
+"<>"
 ```
 
 连接与 `append`、`sort`、`reduce` 一样做成数组的实例方法：被操作的是数组，分隔符只是参数。Emo 的类型名不是命名空间——`String.join(...)` 在检查时报 `` `String` is not defined ``（E4003）——而 `emo Name { ... }` 声明的是函数组，不会给类型附加方法。只有 `Array[String]` 能 join：其他元素类型、或元素类型尚未钉死的空数组都会在检查时被拒绝（E4004）。

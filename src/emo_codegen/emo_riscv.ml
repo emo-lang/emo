@@ -9100,6 +9100,72 @@ emo_join_string:
     addi sp, sp, 64
     ret
 
+# emo_join_string_dbg: the same walk over emo_dbg_string elements —
+# println's Array and ArrayBuilder displays, where strings stay quoted.
+    .globl emo_join_string_dbg
+emo_join_string_dbg:
+    addi sp, sp, -64
+    sd ra, 0(sp)
+    sd s0, 8(sp)              # the accumulator
+    sd s1, 16(sp)             # the cursor
+    sd s2, 24(sp)             # the count left
+    sd s3, 32(sp)             # the first element yet?
+    sd s4, 40(sp)             # the closing String
+    mv s0, a0
+    mv s1, a1
+    mv s2, a2
+    mv s4, a3
+    li s3, 1
+    mv a0, s0
+    call emo_retain           # the opening, under this walk's own claim
+.Ljds_loop:
+    beqz s2, .Ljds_close
+    beqz s3, .Ljds_comma
+.Ljds_after:
+    sd s0, 48(sp)             # the accumulator this element replaces
+    ld a0, 0(s1)
+    call emo_dbg_string       # the element's debug rendering, claimed
+    sd a0, 56(sp)
+    mv a1, a0
+    mv a0, s0
+    call emo_string_concat    # the new accumulator, claimed
+    mv s0, a0
+    ld a0, 48(sp)
+    call emo_release          # the accumulator it replaced
+    ld a0, 56(sp)
+    call emo_release          # the element's rendering
+    li s3, 0
+    addi s1, s1, 8
+    addi s2, s2, -1
+    j .Ljds_loop
+.Ljds_comma:
+    sd s0, 48(sp)
+    la a0, emo_s_commasp
+    ori a0, a0, 4
+    mv a1, a0
+    mv a0, s0
+    call emo_string_concat
+    mv s0, a0
+    ld a0, 48(sp)
+    call emo_release
+    j .Ljds_after
+.Ljds_close:
+    mv a1, s4
+    mv a0, s0
+    call emo_string_concat    # the answer, claimed
+    mv s4, a0
+    mv a0, s0
+    call emo_release          # the opening's claim ends with the walk
+    mv a0, s4
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    ld s3, 32(sp)
+    ld s4, 40(sp)
+    addi sp, sp, 64
+    ret
+
 # emo_string_substring: a0 = a String, a1 = start, a2 = length (raw
 # Int64s); a0 = a fresh String holding those bytes. A negative start or
 # length, or an end past the receiver's byte count, is the interpreter's
@@ -11330,52 +11396,55 @@ emo_i64_to_string:
     ret
 
 # emo_kv_string: a0 = a dynamic word; a0 = its display for the Map's
-# entries — the kinds through emo_to_string, a String quoted in the
-# interpreter's debug rule (backslash and quote escaped, \n \t \r
-# spelled, every other byte below 0x20 as three-digit octal), every
-# other byte raw.
+# entries — a String quoted in the interpreter's debug rule, every
+# other shape through the recursive debug renderer.
     .globl emo_kv_string
 emo_kv_string:
+    andi t0, a0, 31
+    li t1, 4
+    beq t0, t1, emo_quote_string
+    j emo_dbg_string
+
+# emo_quote_string: a0 = a String cell; a0 = the quoted and escaped
+# String, born with one claim (backslash and quote escaped, \n \t \r
+# spelled, every other byte below 0x20 as three-digit octal, every other
+# byte raw).
+    .globl emo_quote_string
+emo_quote_string:
     addi sp, sp, -32
     sd ra, 0(sp)
     sd s0, 8(sp)
     sd s1, 16(sp)
     sd s2, 24(sp)
-    andi t0, a0, 31
-    li t1, 4
-    beq t0, t1, .Lkv_quote
-    call emo_to_string
-    j .Lkv_out
-.Lkv_quote:
     andi s0, a0, -32
     ld s1, 8(s0)            # the length
     addi t1, s0, 16         # the bytes
     li t2, 0                # the index
     li s2, 0                # the extra bytes the escapes add
-.Lkv_count:
-    bge t2, s1, .Lkv_alloc
+.Lqs_count:
+    bge t2, s1, .Lqs_alloc
     add t3, t1, t2
     lbu t3, 0(t3)
     li t4, 34
-    beq t3, t4, .Lkv_hit
+    beq t3, t4, .Lqs_hit
     li t4, 92
-    beq t3, t4, .Lkv_hit
+    beq t3, t4, .Lqs_hit
     li t4, 10
-    beq t3, t4, .Lkv_hit
+    beq t3, t4, .Lqs_hit
     li t4, 9
-    beq t3, t4, .Lkv_hit
+    beq t3, t4, .Lqs_hit
     li t4, 13
-    beq t3, t4, .Lkv_hit
+    beq t3, t4, .Lqs_hit
     li t4, 32
-    bgeu t3, t4, .Lkv_step
+    bgeu t3, t4, .Lqs_step
     addi s2, s2, 3          # \ plus three octal digits: three extra bytes
-    j .Lkv_step
-.Lkv_hit:
+    j .Lqs_step
+.Lqs_hit:
     addi s2, s2, 1
-.Lkv_step:
+.Lqs_step:
     addi t2, t2, 1
-    j .Lkv_count
-.Lkv_alloc:
+    j .Lqs_count
+.Lqs_alloc:
     addi a0, s1, 2
     add a0, a0, s2
     call emo_alloc_string
@@ -11386,23 +11455,23 @@ emo_kv_string:
     sb t6, 0(t5)
     addi t5, t5, 1
     li t2, 0
-.Lkv_write:
-    bge t2, s1, .Lkv_tail
+.Lqs_write:
+    bge t2, s1, .Lqs_tail
     add t3, s0, 16
     add t3, t3, t2
     lbu t3, 0(t3)
     li a2, 34
-    beq t3, a2, .Lkv_esc
+    beq t3, a2, .Lqs_esc
     li a2, 92
-    beq t3, a2, .Lkv_esc
+    beq t3, a2, .Lqs_esc
     li a2, 10
-    beq t3, a2, .Lkv_esc_n
+    beq t3, a2, .Lqs_esc_n
     li a2, 9
-    beq t3, a2, .Lkv_esc_t
+    beq t3, a2, .Lqs_esc_t
     li a2, 13
-    beq t3, a2, .Lkv_esc_r
+    beq t3, a2, .Lqs_esc_r
     li a2, 32
-    bgeu t3, a2, .Lkv_put
+    bgeu t3, a2, .Lqs_put
     li a2, 92
     sb a2, 0(t5)
     li a2, 48
@@ -11415,30 +11484,29 @@ emo_kv_string:
     sb a2, 3(t5)
     addi t5, t5, 4
     addi t2, t2, 1
-    j .Lkv_write
-.Lkv_esc_n:
+    j .Lqs_write
+.Lqs_esc_n:
     li t3, 110
-    j .Lkv_esc
-.Lkv_esc_t:
+    j .Lqs_esc
+.Lqs_esc_t:
     li t3, 116
-    j .Lkv_esc
-.Lkv_esc_r:
+    j .Lqs_esc
+.Lqs_esc_r:
     li t3, 114
-.Lkv_esc:
+.Lqs_esc:
     li a2, 92
     sb a2, 0(t5)
     addi t5, t5, 1
-.Lkv_put:
+.Lqs_put:
     sb t3, 0(t5)
     addi t5, t5, 1
     addi t2, t2, 1
-    j .Lkv_write
-.Lkv_tail:
+    j .Lqs_write
+.Lqs_tail:
     li t6, 34
     sb t6, 0(t5)
     mv a0, t4
     ori a0, a0, 4           # the String word
-.Lkv_out:
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)
@@ -11644,100 +11712,7 @@ emo_to_string:
     addi sp, sp, 64
     j .Lts_done
 .Lts_map:
-    # {"k": v, …} — the interpreter's own display: the keys through
-    # emo_map_keys (insertion order), each entry composed "key: value"
-    # with the Strings quoted and escaped, the value at the entry's
-    # +8 (the stride is 24), the whole joined with ", " between the
-    # braces. Every piece is a claimed block — the two renderings and
-    # the half-built entry release as the walk moves on, the entries,
-    # the slots block and the keys array once the join has read them.
-    addi sp, sp, -80
-    sd ra, 0(sp)
-    sd s0, 8(sp)
-    sd s1, 16(sp)
-    sd s2, 24(sp)
-    sd s3, 32(sp)
-    sd s4, 40(sp)
-    sd s5, 48(sp)
-    mv s0, a0               # the map word
-    call emo_map_keys
-    mv s1, a0               # the keys array, born claimed
-    andi t1, a0, -32
-    ld s2, 8(t1)            # the count
-    addi a0, s2, 1
-    call emo_alloc          # the composed entries' slots
-    mv s3, a0               # the slots' block head
-    addi s4, a0, 16         # the slots' cursor
-    li s5, 0                # the index
-.Lts_map_walk:
-    bge s5, s2, .Lts_map_join
-    slli t0, s5, 3
-    andi t1, s1, -32
-    add t1, t1, 16
-    add t1, t1, t0
-    ld a0, 0(t1)            # the key
-    call emo_kv_string
-    sd a0, 56(sp)           # the key's rendering, claimed
-    la a0, emo_s_colon_sp
-    ori a0, a0, 4
-    mv a1, a0
-    ld a0, 56(sp)
-    call emo_string_concat
-    sd a0, 64(sp)           # "key: ", claimed
-    ld a0, 56(sp)
-    call emo_release        # the key's rendering
-    andi t2, s0, -32
-    ld t2, 32(t2)           # the entries' raw pointer — the mask rides
-    slli t3, s5, 3          #   the word first, the field is not tagged
-    slli t4, s5, 4
-    add t3, t3, t4
-    add t3, t2, t3
-    ld a0, 8(t3)            # the value, at the entry's +8
-    call emo_kv_string
-    sd a0, 56(sp)           # the value's rendering, claimed
-    mv a1, a0
-    ld a0, 64(sp)
-    call emo_string_concat
-    sd a0, 0(s4)            # the entry, claimed — the join reads it, the
-    ld a0, 64(sp)           #   walk home below frees it
-    call emo_release        # "key: "
-    ld a0, 56(sp)
-    call emo_release        # the value's rendering
-    addi s4, s4, 8
-    addi s5, s5, 1
-    j .Lts_map_walk
-.Lts_map_join:
-    la a0, emo_s_lbrace
-    ori a0, a0, 4
-    la a3, emo_s_rbrace
-    ori a3, a3, 4
-    addi a1, s3, 16         # the composed entries
-    mv a2, s2               # the count
-    call emo_join_string
-    sd a0, 56(sp)           # the answer, claimed
-    li s5, 0
-.Lts_map_free:
-    bge s5, s2, .Lts_map_freed
-    slli t0, s5, 3
-    add t0, s3, t0
-    ld a0, 16(t0)
-    call emo_release        # each entry's claim
-    addi s5, s5, 1
-    j .Lts_map_free
-.Lts_map_freed:
-    mv a0, s3
-    call emo_free_raw       # the slots block never became a tagged value
-    mv a0, s1
-    call emo_release        # the keys array
-    ld a0, 56(sp)
-    ld ra, 0(sp)
-    ld s0, 8(sp)
-    ld s1, 16(sp)
-    ld s2, 24(sp)
-    ld s3, 32(sp)
-    ld s4, 40(sp)
-    ld s5, 48(sp)
-    addi sp, sp, 80
+    call emo_map_string
     j .Lts_done
 .Lts_imm:
     srli t1, a0, 1
@@ -11776,6 +11751,209 @@ emo_to_string:
     call emo_char_to_string
     j .Lts_done
 .Lts_done:
+    ld ra, 0(sp)
+    addi sp, sp, 16
+    ret
+
+# emo_map_string: a0 = a Map cell; a0 = its display {"k": v, …}, born
+# with one claim. The keys through emo_map_keys in insertion order, each
+# entry composed "key: value" through emo_kv_string (Strings quoted,
+# other shapes recursively debugged), the whole joined with ", "
+# between the braces. Every piece is a claimed block — the two
+# renderings and the half-built entry release as the walk moves on, the
+# entries, the slots block and the keys array once the join has read
+# them.
+    .globl emo_map_string
+emo_map_string:
+    addi sp, sp, -80
+    sd ra, 0(sp)
+    sd s0, 8(sp)
+    sd s1, 16(sp)
+    sd s2, 24(sp)
+    sd s3, 32(sp)
+    sd s4, 40(sp)
+    sd s5, 48(sp)
+    mv s0, a0               # the map word
+    call emo_map_keys
+    mv s1, a0               # the keys array, born claimed
+    andi t1, a0, -32
+    ld s2, 8(t1)            # the count
+    addi a0, s2, 1
+    call emo_alloc          # the composed entries' slots
+    mv s3, a0               # the slots' block head
+    addi s4, a0, 16         # the slots' cursor
+    li s5, 0                # the index
+.Lms_walk:
+    bge s5, s2, .Lms_join
+    slli t0, s5, 3
+    andi t1, s1, -32
+    add t1, t1, 16
+    add t1, t1, t0
+    ld a0, 0(t1)            # the key
+    call emo_kv_string
+    sd a0, 56(sp)           # the key's rendering, claimed
+    la a0, emo_s_colon_sp
+    ori a0, a0, 4
+    mv a1, a0
+    ld a0, 56(sp)
+    call emo_string_concat
+    sd a0, 64(sp)           # "key: ", claimed
+    ld a0, 56(sp)
+    call emo_release        # the key's rendering
+    andi t2, s0, -32
+    ld t2, 32(t2)           # the entries' raw pointer — the mask rides
+    slli t3, s5, 3          #   the word first, the field is not tagged
+    slli t4, s5, 4
+    add t3, t3, t4
+    add t3, t2, t3
+    ld a0, 8(t3)            # the value, at the entry's +8
+    call emo_kv_string
+    sd a0, 56(sp)           # the value's rendering, claimed
+    mv a1, a0
+    ld a0, 64(sp)
+    call emo_string_concat
+    sd a0, 0(s4)            # the entry, claimed — the join reads it, the
+    ld a0, 64(sp)           #   walk home below frees it
+    call emo_release        # "key: "
+    ld a0, 56(sp)
+    call emo_release        # the value's rendering
+    addi s4, s4, 8
+    addi s5, s5, 1
+    j .Lms_walk
+.Lms_join:
+    la a0, emo_s_lbrace
+    ori a0, a0, 4
+    la a3, emo_s_rbrace
+    ori a3, a3, 4
+    addi a1, s3, 16         # the composed entries
+    mv a2, s2               # the count
+    call emo_join_string
+    sd a0, 56(sp)           # the answer, claimed
+    li s5, 0
+.Lms_free:
+    bge s5, s2, .Lms_freed
+    slli t0, s5, 3
+    add t0, s3, t0
+    ld a0, 16(t0)
+    call emo_release        # each entry's claim
+    addi s5, s5, 1
+    j .Lms_free
+.Lms_freed:
+    mv a0, s3
+    call emo_free_raw       # the slots block never became a tagged value
+    mv a0, s1
+    call emo_release        # the keys array
+    ld a0, 56(sp)
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    ld s3, 32(sp)
+    ld s4, 40(sp)
+    ld s5, 48(sp)
+    addi sp, sp, 80
+    ret
+
+# emo_dbg_string: a0 = any dynamic value; a0 = its recursive debug
+# rendering, born with one claim — every String quoted and escaped, at
+# the top level and inside any nested Array, ArrayBuilder, or Map.
+# `println` rides this rendering; `emo_to_string` keeps the ordinary one.
+    .globl emo_dbg_string
+emo_dbg_string:
+    addi sp, sp, -16
+    sd ra, 0(sp)
+    andi t0, a0, 1
+    bnez t0, .Lds_scalar
+    andi t0, a0, 31
+    li t1, 4
+    beq t0, t1, .Lds_string
+    li t1, 8
+    beq t0, t1, .Lds_array
+    li t1, 22
+    beq t0, t1, .Lds_builder
+    li t1, 26
+    beq t0, t1, .Lds_map
+.Lds_scalar:
+    call emo_to_string
+    j .Lds_done
+.Lds_string:
+    call emo_quote_string
+    j .Lds_done
+.Lds_map:
+    call emo_map_string
+    j .Lds_done
+.Lds_array:
+    # the interpreter's own display: [e1, e2, …], strings quoted
+    addi sp, sp, -48         # this arm's own frame — .Lds_done pops only
+    sd ra, 0(sp)             #   the entry frame, so restore ours first
+    sd s0, 8(sp)
+    sd s1, 16(sp)
+    li s1, 0                 # no tagged copy yet
+    andi s0, a0, -32
+    ld t0, 0(s0)
+    bgez t0, 1f              # a raw-numbers array re-enters tagged
+    ori a0, a0, 8
+    call emo_arr_tagged
+    mv s1, a0                # the copy, born claimed
+    andi s0, a0, -32
+1:
+    la a0, emo_s_lbrack
+    ori a0, a0, 4
+    la a3, emo_s_rbrack
+    ori a3, a3, 4
+    addi a1, s0, 16          # the elements
+    ld a2, 8(s0)             # the count
+    call emo_join_string_dbg
+    sd a0, 24(sp)            # the answer, claimed
+    beqz s1, 2f
+    mv a0, s1
+    call emo_release         # the copy's claim ends with the join
+2:  ld a0, 24(sp)
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    addi sp, sp, 48
+    j .Lds_done
+.Lds_builder:
+    # ArrayBuilder[e1, e2, …] — the elements live on the backing array,
+    # or on the exact array to_array answers a raw-numbers builder (born
+    # tagged and claimed, its claim ending with the join)
+    addi sp, sp, -64
+    sd ra, 0(sp)
+    sd s0, 8(sp)
+    sd s1, 16(sp)            # the exact array's word
+    sd s2, 24(sp)            # the elements' block
+    li s1, 0
+    andi s0, a0, -32
+    ld t0, 24(s0)
+    beqz t0, 1f
+    ori a0, s0, 22           # the mark is the builder's; the cell's word
+    call emo_builder_to_array #  is the display's
+    mv s1, a0
+    andi s2, a0, -32
+    j 2f
+1:  ld s2, 16(s0)
+    andi s2, s2, -32
+2:
+    la a0, emo_s_abopen
+    ori a0, a0, 4
+    la a3, emo_s_rbrack
+    ori a3, a3, 4
+    ld a2, 8(s0)             # the size
+    addi a1, s2, 16          # the elements
+    call emo_join_string_dbg
+    sd a0, 32(sp)            # the answer, claimed
+    beqz s1, 3f
+    mv a0, s1
+    call emo_release         # the exact array's claim ends with the join
+3:  ld a0, 32(sp)
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    addi sp, sp, 64
+    j .Lds_done
+.Lds_done:
     ld ra, 0(sp)
     addi sp, sp, 16
     ret
@@ -12218,7 +12396,7 @@ emo_f64_to_string:
     addi sp, sp, 128
     ret
 
-# emo_println: a0 = any dynamic value; the string form, a newline. The
+# emo_println: a0 = any dynamic value; the debug form, a newline. The
 # line hook goes first where one is parked (the user profile's): a0 =
 # the body's start, a1 = its one-past end, and a0 = 1 back when the
 # hook said the whole line itself — one gate crossing, the unit the
@@ -12228,7 +12406,7 @@ emo_f64_to_string:
 emo_println:
     addi sp, sp, -32
     sd ra, 0(sp)
-    call emo_to_string
+    call emo_dbg_string
     sd a0, 8(sp)              # the rendering, claimed
     andi a0, a0, -32
     ld a1, 8(a0)

@@ -68,6 +68,7 @@ The packages:
 |---|---|---|
 | [`file`](#the-file-package) | whole-file read and write | `ocaml`, `c`, `wasm` |
 | [`os`](#the-os-package) | processes, pipes, descriptor plumbing, environment, signals, file handles and raw fd IO, directories | `ocaml`, `c`, `wasm` (fd/directory half) |
+| [`dotenv`](#the-dotenv-package) | `.env` files: strict parse and layered loading into the process environment | `ocaml`, `c` |
 | [`io`](#the-io-package) | the stream shapes: `Reader` and `Writer` | all five |
 | [`bytes`](#the-bytes-package) | in-memory streams over strings | all five |
 | [`bufio`](#the-bufio-package) | buffered readers and writers over any stream | `ocaml`, `c`, `wasm` |
@@ -208,6 +209,37 @@ number for `dup2`. The raw `read` / `write` / `close` calls keep the
 
 Targets: `["ocaml", "c", "wasm"]`. Reference:
 [`docs/stdlib/os.md`](stdlib/os.md) · Demo: `examples/os_demo`.
+
+## The `dotenv` package
+
+The `.env` reader and process-environment loader: strict `KEY=VALUE`
+files with an optional `export ` prefix, `#` comments, and unquoted,
+single-quoted, or double-quoted values (quoted values may span lines;
+double quotes carry the `\n`, `\r`, `\t`, `\"`, and `\\` escapes).
+Values are literal — there is no `${VAR}` expansion — and data failures
+are values, with every parse error carrying its line and column.
+
+```emo
+def parse(text String) (R, Map[String, String])
+def read(path String) (R, Map[String, String])
+def load(path String) (R, Int64)
+def overload(path String) (R, Int64)
+def load_files(paths Array[String]) (R, Int64)
+def overload_files(paths Array[String]) (R, Int64)
+def load_env(environment String) (R, Int64)
+```
+
+`load` and `load_files` leave variables the process already carries
+alone; `overload` and `overload_files` replace them. `load_files` reads
+its paths in order (a later file wins over an earlier one), and
+`load_env("production")` reads `.env.production` alone — no implicit
+`.env` or `.env.local`; layer files by naming them explicitly. Every
+loader reads and parses all files before setting any variable and
+answers how many variables it wrote.
+
+Targets: `["ocaml", "c"]`. Reference:
+[`docs/stdlib/dotenv.md`](stdlib/dotenv.md) · Demo:
+`examples/dotenv_demo`.
 
 ## The `io` package
 

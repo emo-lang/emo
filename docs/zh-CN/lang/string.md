@@ -39,12 +39,11 @@ println("a\nb")
 ```
 
 ```output
-hello, world
-
-quote"inside"
-back\slash
-a
-b
+"hello, world"
+""
+"quote\"inside\""
+"back\\slash"
+"a\nb"
 ```
 
 ## 插值
@@ -59,8 +58,8 @@ println("${n} + ${n} = ${n + n}")
 ```
 
 ```output
-hello, ada
-2 + 2 = 4
+"hello, ada"
+"2 + 2 = 4"
 ```
 
 ## 长度按字节计
@@ -95,9 +94,9 @@ println(word.substring(3, 2))
 ```
 
 ```output
-h
-é
-ll
+"h"
+"é"
+"ll"
 ```
 
 切口按字节算，切进多字节字符中间会得到该字符的原始字节——半个字符，不合法的 UTF-8，不报错。切口要跟着字符走时，遍历 `chars()`，按码点取。越界在运行时被拒绝。
@@ -121,8 +120,8 @@ println("aaa".replace("aa", "x"))
 5
 -1
 true
-name;city
-xa
+"name;city"
+"xa"
 ```
 
 分隔符一次也没出现的字符串是一段。
@@ -139,10 +138,10 @@ println("ÉCLAIR".lower())
 ```
 
 ```output
-hi
-hello
-HELLO
-Éclair
+"hi"
+"hello"
+"HELLO"
+"Éclair"
 ```
 
 ## 数字与字节
@@ -163,7 +162,7 @@ println("世".to_string())
 -42
 7
 3
-世
+"世"
 ```
 
 `to_bytes` 把 UTF-8 字节交给一个 `Bytes` 缓冲区，可以就地编辑——`hex.encode` 吃的就是它，也是逐字节读一个字符串的方式。
@@ -189,10 +188,10 @@ case grade {
 ```output
 世
 19990
-世
+"世"
 true
 false
-got b
+"got b"
 ```
 
 `+` 拒绝裸 Char——它只接受两个数字或两个字符串——所以字符要经过 `to_string()` 或插值才进得了文本：
@@ -204,8 +203,8 @@ println("${c}bc")
 ```
 
 ```output
-abc
-abc
+"abc"
+"abc"
 ```
 
 ## 相等与排序

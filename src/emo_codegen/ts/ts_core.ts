@@ -863,8 +863,51 @@ function quoteDbg(s: string): string {
   return out + '"';
 }
 
+// The recursive debug rendering `println` uses (and containers inside a
+// Map or an instance dump): every String is quoted and escaped, at the
+// top level and inside any nested tuple, array, list, builder, or map.
 function toStrDbg(v: any): string {
-  return typeof v === "string" ? quoteDbg(v) : toStr(v);
+  if (typeof v === "number") return String(v);
+  if (typeof v === "bigint") return v.toString();
+  if (typeof v === "string") return quoteDbg(v);
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (v === null || v === undefined) return "nil";
+  if (isFloat(v)) return floatStr(v.v);
+  if (isChar(v)) return String.fromCodePoint(v.c);
+  if (v instanceof EBox) return "<box>";
+  if (v instanceof EAtomic) return "<atomic>";
+  if (v instanceof EBytes) return "Bytes[" + v.data.length + "]";
+  if (v instanceof EList) {
+    const items: string[] = [];
+    for (let n = v.head; n; n = n.next) items.push(toStrDbg(n.v));
+    return "List[" + items.join(", ") + "]";
+  }
+  if (v instanceof EBuilder)
+    return "ArrayBuilder[" + v.items.map(toStrDbg).join(", ") + "]";
+  if (v instanceof ETuple) return "(" + v.items.map(toStrDbg).join(", ") + ")";
+  if (v instanceof EArray) return "[" + v.items.map(toStrDbg).join(", ") + "]";
+  if (v instanceof EMap)
+    return (
+      "{" +
+      [...v.entries.values()]
+        .map((kv: [any, any]) => toStrDbg(kv[0]) + ": " + toStrDbg(kv[1]))
+        .join(", ") +
+      "}"
+    );
+  if (v instanceof EEnum) return v.member;
+  if (v instanceof EPid) return "<pid " + v.id + ">";
+  if (v instanceof EEmoException) return toStr(v.messageValue);
+  if (v && typeof v === "object" && v.constructor && v.constructor.__emo) {
+    const fields: string[] = v.constructor.__emoFields ?? [];
+    return (
+      "#" +
+      classDisplayName(v.constructor.__emo) +
+      "(" +
+      fields.map((n: string) => n + ": " + toStrDbg(v[n])).join(", ") +
+      ")"
+    );
+  }
+  return String(v);
 }
 
 // The entry module renders bare — the interpreter names the entry
@@ -876,12 +919,13 @@ function classDisplayName(full: string): string {
     : full;
 }
 
-// The one stringification rule: interpolation, println, and `.to_string()`
-// share it. An instance renders as its structure dump on every target; a
-// class's own `to_string` answers only an explicit call, never a rendered
-// value. A plain value answers a string with no promise, so the emitted
-// `instanceof Promise ? await : ...` keeps the scheduler's turn order
-// byte-for-byte.
+// The one stringification rule: interpolation and `.to_string()` share
+// it; `println` renders the recursive debug form instead, so every
+// String it prints stays quoted. An instance renders as its structure
+// dump on every target; a class's own `to_string` answers only an
+// explicit call, never a rendered value. A plain value answers a string
+// with no promise, so the emitted `instanceof Promise ? await : ...`
+// keeps the scheduler's turn order byte-for-byte.
 function joinP(
   parts: (string | Promise<string>)[],
   open: string,
@@ -954,15 +998,66 @@ function toStrP(v: any): string | Promise<string> {
 }
 
 function toStrDbgP(v: any): string | Promise<string> {
-  return typeof v === "string" ? quoteDbg(v) : toStrP(v);
+  if (typeof v === "number") return String(v);
+  if (typeof v === "bigint") return v.toString();
+  if (typeof v === "string") return quoteDbg(v);
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (v === null || v === undefined) return "nil";
+  if (isFloat(v)) return floatStr(v.v);
+  if (isChar(v)) return String.fromCodePoint(v.c);
+  if (v instanceof EBox) return "<box>";
+  if (v instanceof EAtomic) return "<atomic>";
+  if (v instanceof EBytes) return "Bytes[" + v.data.length + "]";
+  if (v instanceof EList) {
+    const items: (string | Promise<string>)[] = [];
+    for (let n = v.head; n; n = n.next) items.push(toStrDbgP(n.v));
+    return joinP(items, "List[", ", ", "]");
+  }
+  if (v instanceof EBuilder) {
+    const items: (string | Promise<string>)[] = [];
+    for (const it of v.items) items.push(toStrDbgP(it));
+    return joinP(items, "ArrayBuilder[", ", ", "]");
+  }
+  if (v instanceof ETuple) {
+    const items: (string | Promise<string>)[] = [];
+    for (const it of v.items) items.push(toStrDbgP(it));
+    return joinP(items, "(", ", ", ")");
+  }
+  if (v instanceof EArray) {
+    const items: (string | Promise<string>)[] = [];
+    for (const it of v.items) items.push(toStrDbgP(it));
+    return joinP(items, "[", ", ", "]");
+  }
+  if (v instanceof EMap) {
+    const items: (string | Promise<string>)[] = [];
+    for (const kv of [...v.entries.values()])
+      items.push(joinP([toStrDbgP(kv[0]), toStrDbgP(kv[1])], "", ": ", ""));
+    return joinP(items, "{", ", ", "}");
+  }
+  if (v instanceof EEnum) return v.member;
+  if (v instanceof EPid) return "<pid " + v.id + ">";
+  if (v instanceof EEmoException) return toStrP(v.messageValue);
+  if (v && typeof v === "object" && v.constructor && v.constructor.__emo) {
+    const fields: string[] = v.constructor.__emoFields ?? [];
+    const items: (string | Promise<string>)[] = [];
+    for (const n of fields)
+      items.push(joinP([n + ": ", toStrDbgP(v[n])], "", "", ""));
+    return joinP(
+      items,
+      "#" + classDisplayName(v.constructor.__emo) + "(",
+      ", ",
+      ")",
+    );
+  }
+  return String(v);
 }
 
 function println(v: any): void {
-  _host.write(toStr(v) + "\n");
+  _host.write(toStrDbg(v) + "\n");
 }
 
 function printlnP(v: any): void | Promise<void> {
-  const r = toStrP(v);
+  const r = toStrDbgP(v);
   if (typeof r === "string") _host.write(r + "\n");
   else return r.then((s: string) => _host.write(s + "\n"));
 }

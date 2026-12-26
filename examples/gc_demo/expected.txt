@@ -1,24 +1,24 @@
-heap words with garbage: 12027
-collected: 12000
-heap words after: 27
-chain sum: 210
-array children: 15
-cycle collected: 0
-cycle survives: 22
-cycle freed: 6
-heap words at rest: 27
-free words: 65509
-second generation at words: 18 and 12027
-heap words second generation: 33
-free words after: 65503
-second generation reads: 77 and 88
-second generation collected: 6
-heap words at rest again: 27
-free words at rest: 65509
-floats: 3.5 -2.25
-byte: 200
-ranges before: 2
-compacted: 65496
-ranges after: 1
-survivors: 11 33
-chain after compact: 210
+"heap words with garbage: 12027"
+"collected: 12000"
+"heap words after: 27"
+"chain sum: 210"
+"array children: 15"
+"cycle collected: 0"
+"cycle survives: 22"
+"cycle freed: 6"
+"heap words at rest: 27"
+"free words: 65509"
+"second generation at words: 18 and 12027"
+"heap words second generation: 33"
+"free words after: 65503"
+"second generation reads: 77 and 88"
+"second generation collected: 6"
+"heap words at rest again: 27"
+"free words at rest: 65509"
+"floats: 3.5 -2.25"
+"byte: 200"
+"ranges before: 2"
+"compacted: 65496"
+"ranges after: 1"
+"survivors: 11 33"
+"chain after compact: 210"

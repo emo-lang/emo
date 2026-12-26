@@ -1,0 +1,546 @@
+// The dotenv package: read KEY=VALUE environment files and load them
+// into this process's environment.
+//
+// The format is one assignment per line:
+//
+//   (a comment line opening with `#`)
+//   export LISTEN="localhost:1988"
+//   MODE=staging
+//   EMPTY=
+//
+// Keys are POSIX shell names — an ASCII letter or `_` first, then
+// letters, digits, or `_`. An optional lowercase `export ` prefix is
+// accepted. Blank lines and lines whose first non-space byte is `#`
+// are ignored.
+//
+// Values are unquoted, single-quoted, or double-quoted:
+//
+//   - unquoted values lose their surrounding horizontal whitespace;
+//     `#` outside quotes starts a comment when it opens the value or
+//     follows whitespace, and stays literal otherwise (`COLOR=#ff0000`
+//     is the empty value with a comment; quote it to keep the `#`)
+//   - single-quoted values are literal; backslashes and `#` stay as
+//     typed, and a newline inside the quotes is kept as `\n`
+//   - double-quoted values read `\n`, `\r`, `\t`, `\"`, and `\\`; any
+//     other escape is an error, and a newline inside the quotes is
+//     kept as `\n`
+//   - after a closing quote only horizontal whitespace, an optional
+//     `#` comment, and the line ending may follow
+//
+// A quoted value may span lines; a line ending inside it is kept as
+// `\n`, whatever the file used. CRLF, LF, and lone CR all end a line,
+// and an optional leading UTF-8 BOM is ignored. A duplicate key keeps
+// its first position and its last value. Values are literal — there is
+// no `${VAR}` expansion, so loading a file never depends on what was
+// set before it.
+//
+// Malformed text is a value: parse and the loading calls answer
+// `(R.error, reason)` with the line and column, never a guess.
+//
+// `parse` and `read` never touch the process environment. `load`,
+// `load_files`, and `load_env` leave variables the process already
+// carries alone — the environment wins over `.env`, the dotenv
+// convention. `overload` and `overload_files` write every parsed
+// variable. Every loading call parses all files before setting any
+// variable, so a malformed later file changes nothing.
+//
+// `load_env("staging")` reads `.env.staging` alone — no implicit `.env`
+// or `.env.local`. Layer several files by naming them explicitly:
+// `load_files([".env", ".env.local", ".env.staging"])`, where a later
+// path overrides an earlier one.
+//
+// Targets: `ocaml` and `c`, the hosts whose process environment can be
+// written. The interpreter runs the package too. On wasm, typescript,
+// and beam the manifest refuses the import before any code runs.
+
+// ---- byte classes ----
+
+def is_hspace(b Int64) Bool {
+  return b == 32 || b == 9
+}
+
+def is_alpha(b Int64) Bool {
+  if b >= 65 && b <= 90 {
+    return true
+  }
+  return b >= 97 && b <= 122
+}
+
+def is_digit(b Int64) Bool {
+  return b >= 48 && b <= 57
+}
+
+def is_key_start(b Int64) Bool {
+  return is_alpha(b) || b == 95
+}
+
+def is_key_cont(b Int64) Bool {
+  return is_key_start(b) || is_digit(b)
+}
+
+def is_newline(b Int64) Bool {
+  return b == 10 || b == 13
+}
+
+// ---- the parser ----
+
+class Parser {
+  def init(source String) {
+    self.src = source
+    self.raw = source.to_bytes()
+    self.n = source.length()
+    self.pos = Box.new(0)
+    self.line = Box.new(1)
+    self.col = Box.new(1)
+  }
+
+  def at_end?() Bool {
+    return self.pos.read() >= self.n
+  }
+
+  def peek() Int64 {
+    if self.at_end?() {
+      return 0 - 1
+    }
+    return self.raw.get(self.pos.read())
+  }
+
+  def peek_at(offset Int64) Int64 {
+    const i = self.pos.read() + offset
+    if i < 0 || i >= self.n {
+      return 0 - 1
+    }
+    return self.raw.get(i)
+  }
+
+  def advance() Void {
+    self.pos.replace(self.pos.read() + 1)
+    self.col.replace(self.col.read() + 1)
+  }
+
+  def advance_n(count Int64) Void {
+    var i = 0
+    while i < count {
+      self.advance()
+      i = i + 1
+    }
+  }
+
+  // Consumes one line ending: CRLF, LF, or lone CR.
+  def consume_newline() Void {
+    const b = self.peek()
+    if b == 13 && self.peek_at(1) == 10 {
+      self.pos.replace(self.pos.read() + 2)
+    } else {
+      self.pos.replace(self.pos.read() + 1)
+    }
+    self.line.replace(self.line.read() + 1)
+    self.col.replace(1)
+  }
+
+  def skip_hspace() Void {
+    while !self.at_end?() && is_hspace(self.peek()) {
+      self.advance()
+    }
+  }
+
+  def skip_comment() Void {
+    while !self.at_end?() && !is_newline(self.peek()) {
+      self.advance()
+    }
+  }
+
+  def error_at(line Int64, col Int64, msg String) String {
+    return "dotenv: line " + line.to_string() + ", column " + col.to_string() + ": " + msg
+  }
+
+  def err(msg String) String {
+    return self.error_at(self.line.read(), self.col.read(), msg)
+  }
+
+  def describe_here() String {
+    const b = self.peek()
+    if b >= 32 && b <= 126 {
+      return "`" + self.src.substring(self.pos.read(), 1) + "`"
+    }
+    return "byte " + b.to_string()
+  }
+
+  def describe_escape() String {
+    const b = self.peek()
+    if b >= 32 && b <= 126 {
+      return "`\\" + self.src.substring(self.pos.read(), 1) + "`"
+    }
+    return "byte " + b.to_string()
+  }
+
+  // True when the line opens with the keyword `export` followed by
+  // horizontal whitespace. `export=1` is the key `export`; `exportx=1`
+  // is the key `exportx`.
+  def export_prefix?() Bool {
+    const at = self.pos.read()
+    if at + 6 >= self.n {
+      return false
+    }
+    if self.src.substring(at, 6) != "export" {
+      return false
+    }
+    return is_hspace(self.raw.get(at + 6))
+  }
+
+  def parse() (R, Map[String, String]) {
+    if self.n >= 3 && self.raw.get(0) == 239 && self.raw.get(1) == 187 && self.raw.get(2) == 191 {
+      self.pos.replace(3)
+    }
+    const out Map[String, String] = Map.new()
+    var done = false
+    while !done {
+      self.skip_hspace()
+      if self.at_end?() {
+        done = true
+      } else {
+        const b = self.peek()
+        if is_newline(b) {
+          self.consume_newline()
+        } else {
+          if b == 35 {
+            self.skip_comment()
+          } else {
+            case self.parse_assignment() {
+              (R.error, why) then { return (R.error, why) }
+              (R.ok, pair)  then { out.set(pair[0], pair[1]) }
+            }
+          }
+        }
+      }
+    }
+    return (R.ok, out)
+  }
+
+  def parse_assignment() (R, (String, String)) {
+    if self.export_prefix?() {
+      self.advance_n(6)
+      self.skip_hspace()
+    }
+    if self.at_end?() || !is_key_start(self.peek()) {
+      return (R.error, self.err("expected an environment variable name"))
+    }
+    const key_start = self.pos.read()
+    while !self.at_end?() && is_key_cont(self.peek()) {
+      self.advance()
+    }
+    const key = self.src.substring(key_start, self.pos.read() - key_start)
+    if !self.at_end?() && !is_hspace(self.peek()) && self.peek() != 61 && !is_newline(self.peek()) {
+      return (R.error, self.err("invalid character " + self.describe_here() + " in environment variable name `" + key + "`"))
+    }
+    self.skip_hspace()
+    if self.at_end?() || self.peek() != 61 {
+      return (R.error, self.err("expected '=' after `" + key + "`"))
+    }
+    self.advance()
+    self.skip_hspace()
+    if self.at_end?() || is_newline(self.peek()) || self.peek() == 35 {
+      case self.finish_line() {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, _)      then { return (R.ok, (key, "")) }
+      }
+    }
+    var value = ""
+    const b = self.peek()
+    if b == 34 {
+      case self.parse_quoted(34) {
+        (R.error, why) then { return (R.error, why) }
+        (R.ok, text)   then { value = text }
+      }
+    } else {
+      if b == 39 {
+        case self.parse_quoted(39) {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, text)   then { value = text }
+        }
+      } else {
+        case self.parse_unquoted() {
+          (R.error, why) then { return (R.error, why) }
+          (R.ok, text)   then { value = text }
+        }
+      }
+    }
+    case self.finish_line() {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, _)      then { return (R.ok, (key, value)) }
+    }
+  }
+
+  def parse_unquoted() (R, String) {
+    const start = self.pos.read()
+    var done = false
+    while !done && !self.at_end?() {
+      const b = self.peek()
+      if is_newline(b) {
+        done = true
+      } else {
+        if b == 0 {
+          return (R.error, self.err("NUL byte is not allowed in a value"))
+        } else {
+          if b == 35 && self.pos.read() > start && is_hspace(self.raw.get(self.pos.read() - 1)) {
+            done = true
+          } else {
+            self.advance()
+          }
+        }
+      }
+    }
+    var end = self.pos.read()
+    while end > start && is_hspace(self.raw.get(end - 1)) {
+      end = end - 1
+    }
+    return (R.ok, self.src.substring(start, end - start))
+  }
+
+  def parse_quoted(quote Int64) (R, String) {
+    const open_line = self.line.read()
+    const open_col = self.col.read()
+    self.advance()
+    var out = ""
+    var seg = self.pos.read()
+    var closed = false
+    while !closed {
+      if self.at_end?() {
+        if quote == 34 {
+          return (R.error, self.error_at(open_line, open_col, "unterminated double-quoted value"))
+        }
+        return (R.error, self.error_at(open_line, open_col, "unterminated single-quoted value"))
+      }
+      const b = self.peek()
+      if b == quote {
+        if self.pos.read() > seg {
+          out = out + self.src.substring(seg, self.pos.read() - seg)
+        }
+        self.advance()
+        closed = true
+      } else {
+        if is_newline(b) {
+          if self.pos.read() > seg {
+            out = out + self.src.substring(seg, self.pos.read() - seg)
+          }
+          out = out + "\n"
+          self.consume_newline()
+          seg = self.pos.read()
+        } else {
+          if b == 0 {
+            return (R.error, self.err("NUL byte is not allowed in a value"))
+          } else {
+            if quote == 34 && b == 92 {
+              if self.pos.read() > seg {
+                out = out + self.src.substring(seg, self.pos.read() - seg)
+              }
+              const esc_line = self.line.read()
+              const esc_col = self.col.read()
+              self.advance()
+              if self.at_end?() {
+                return (R.error, self.error_at(esc_line, esc_col, "unterminated escape sequence"))
+              }
+              const e = self.peek()
+              if e == 110 {
+                out = out + "\n"
+              } else {
+                if e == 114 {
+                  out = out + "\r"
+                } else {
+                  if e == 116 {
+                    out = out + "\t"
+                  } else {
+                    if e == 34 {
+                      out = out + "\""
+                    } else {
+                      if e == 92 {
+                        out = out + "\\"
+                      } else {
+                        return (R.error, self.error_at(esc_line, esc_col, "unknown escape sequence " + self.describe_escape()))
+                      }
+                    }
+                  }
+                }
+              }
+              self.advance()
+              seg = self.pos.read()
+            } else {
+              self.advance()
+            }
+          }
+        }
+      }
+    }
+    return (R.ok, out)
+  }
+
+  def finish_line() (R, Int64) {
+    self.skip_hspace()
+    if !self.at_end?() && self.peek() == 35 {
+      self.skip_comment()
+    }
+    if self.at_end?() {
+      return (R.ok, 0)
+    }
+    if is_newline(self.peek()) {
+      self.consume_newline()
+      return (R.ok, 0)
+    }
+    return (R.error, self.err("unexpected text after the value: " + self.describe_here()))
+  }
+}
+
+// ---- parsing and reading files ----
+
+// Parses one .env text into its variables: insertion-ordered, last
+// value wins, no process environment touched. Malformed text answers
+// `(R.error, reason)` naming the line and column.
+def parse(text String) (R, Map[String, String]) {
+  return Parser.new(text).parse()
+}
+
+def prefix_path(path String, why String) String {
+  const prefix = "dotenv: "
+  if why.starts_with(prefix) {
+    return "dotenv: " + path + ": " + why.substring(prefix.length(), why.length() - prefix.length())
+  }
+  return "dotenv: " + path + ": " + why
+}
+
+def parse_file_text(path String, text String) (R, Map[String, String]) {
+  case parse(text) {
+    (R.error, why) then { return (R.error, prefix_path(path, why)) }
+    (R.ok, vars)   then { return (R.ok, vars) }
+  }
+}
+
+// Reads and parses one .env file without touching the process
+// environment. A missing or unreadable file answers the error tuple; a
+// parse error names the file before the line and column.
+def read(path String) (R, Map[String, String]) {
+  case emo.file_read(path) {
+    (R.error, why) then { return (R.error, "dotenv: " + why) }
+    (R.ok, text)   then { return parse_file_text(path, text) }
+  }
+}
+
+// ---- loading into the process environment ----
+
+def env_has(name String) Bool {
+  case emo.os_getenv(name) {
+    (R.ok, _)    then { return true }
+    (R.error, _) then { return false }
+  }
+}
+
+// Merges parsed files in order: a later file overrides an earlier one.
+def merge_maps(docs Array[Map[String, String]]) Map[String, String] {
+  const merged Map[String, String] = Map.new()
+  for var i = 0; i < docs.length(); i = i + 1 {
+    const vars = docs[i]
+    const keys = vars.keys()
+    for var j = 0; j < keys.length(); j = j + 1 {
+      merged.set(keys[j], vars.get(keys[j]))
+    }
+  }
+  return merged
+}
+
+// Writes the merged variables into the process environment, answering
+// how many were written. With overwrite false a variable the process
+// already carries is left alone.
+def apply_env(vars Map[String, String], overwrite Bool) (R, Int64) {
+  const keys = vars.keys()
+  var count = 0
+  for var i = 0; i < keys.length(); i = i + 1 {
+    const name = keys[i]
+    var write = overwrite
+    if !overwrite {
+      write = !env_has(name)
+    }
+    if write {
+      case emo.os_setenv(name, vars.get(name)) {
+        (R.error, why) then { return (R.error, "dotenv: " + why) }
+        (R.ok, _)      then { count = count + 1 }
+      }
+    }
+  }
+  return (R.ok, count)
+}
+
+// Reads and parses every path before setting any variable: one
+// malformed file leaves the process environment unchanged.
+def read_required(paths Array[String]) (R, Array[Map[String, String]]) {
+  const docs ArrayBuilder[Map[String, String]] = ArrayBuilder.new()
+  for var i = 0; i < paths.length(); i = i + 1 {
+    case read(paths[i]) {
+      (R.error, why) then { return (R.error, why) }
+      (R.ok, vars)   then { docs.push(vars) }
+    }
+  }
+  return (R.ok, docs.to_array())
+}
+
+// Loads one .env file into the process environment. Variables the
+// process already carries win; answers how many variables were set.
+def load(path String) (R, Int64) {
+  return load_files([path])
+}
+
+// Loads one .env file into the process environment, overwriting every
+// variable it names; answers how many were set.
+def overload(path String) (R, Int64) {
+  return overload_files([path])
+}
+
+// Loads several .env files in order: a later file overrides an earlier
+// one, and the process environment still wins over all of them. All
+// files parse before any variable is set; the count is how many
+// variables were set.
+def load_files(paths Array[String]) (R, Int64) {
+  case read_required(paths) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, docs) then { return apply_env(merge_maps(docs), false) }
+  }
+}
+
+// Loads several .env files in order, overwriting both earlier files and
+// the process environment. All files parse before any variable is set;
+// the count is how many variables were set.
+def overload_files(paths Array[String]) (R, Int64) {
+  case read_required(paths) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, docs) then { return apply_env(merge_maps(docs), true) }
+  }
+}
+
+// ---- named environments ----
+
+def is_environment_byte(b Int64) Bool {
+  return is_alpha(b) || is_digit(b) || b == 95 || b == 45
+}
+
+def valid_environment(name String) Bool {
+  if name == "" {
+    return false
+  }
+  const raw = name.to_bytes()
+  for var i = 0; i < raw.length(); i = i + 1 {
+    if !is_environment_byte(raw.get(i)) {
+      return false
+    }
+  }
+  return true
+}
+
+// Loads `.env.<environment>` alone into the process environment:
+// `load_env("staging")` reads `.env.staging` and nothing else. The
+// process environment wins, as with `load`; a missing file is an error.
+// Layer several files explicitly with `load_files`. The environment
+// name is non-empty ASCII letters, digits, `_`, and `-`.
+def load_env(environment String) (R, Int64) {
+  if !valid_environment(environment) {
+    return (R.error, "dotenv: invalid environment name `" + environment + "`")
+  }
+  return load(".env." + environment)
+}

@@ -50,7 +50,7 @@ expect 0 "the core and its test type-check" "$rc"
 
 "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the loop's test runs to the end" "$rc"
-n=$(grep -c '^ok ' "$OUT.run" || true)
+n=$(grep -c '^"ok ' "$OUT.run" || true)
 expect 233 "all two hundred thirty-three assertions pass" "$n"
 
 # --- which targets can compile the package -------------------------------
@@ -89,7 +89,7 @@ run_of() {
   expect 0 "$1 -- emo run exits 0" "$rc"
 }
 
-run_of probe/def_shape main.emo "count 1"
+run_of probe/def_shape main.emo '"count 1"'
 
 for t in ocaml c typescript wasm beam; do
   build probe/def_shape main.emo "$t" && rc=0 || rc=$?
@@ -103,9 +103,9 @@ got=
 if [ "$rc" = 0 ]; then
   got=$("$OUT" 2>&1 || true)
 fi
-expect "count 1" "def_shape --target c prints what emo run prints" "$got"
+expect '"count 1"' "def_shape --target c prints what emo run prints" "$got"
 
-run_of probe/handler_shape main.emo "count 1"
+run_of probe/handler_shape main.emo '"count 1"'
 
 for t in ocaml c typescript wasm beam; do
   build probe/handler_shape main.emo "$t" && rc=0 || rc=$?
@@ -120,7 +120,7 @@ for t in ocaml c; do
   if [ "$rc" = 0 ]; then
     got=$("$OUT" 2>&1 || true)
   fi
-  expect "count 1" "handler_shape --target $t prints what emo run prints" "$got"
+  expect '"count 1"' "handler_shape --target $t prints what emo run prints" "$got"
 done
 
 # --- the divergence the golden is written around, and a fixed one --------
@@ -135,7 +135,7 @@ done
 # A side effect in an operand position lands in the order the target
 # evaluates operands in. Every target, `ocaml` included, now evaluates
 # left to right and prints the interpreter's line.
-run_of probe/eval_order main.emo "12 = 3"
+run_of probe/eval_order main.emo '"12 = 3"'
 
 build probe/eval_order main.emo ocaml && rc=0 || rc=$?
 expect 0 "eval_order --target ocaml builds" "$rc"
@@ -143,20 +143,20 @@ got=
 if [ "$rc" = 0 ]; then
   got=$("$OUT" 2>&1 || true)
 fi
-expect "12 = 3" "eval_order -- ocaml evaluates operands left to right" "$got"
+expect '"12 = 3"' "eval_order -- ocaml evaluates operands left to right" "$got"
 
 # An enum's display form: the interpreter's bare-tag form on every
 # target since the 2026-10-19 fix (`CHECK.md`) — `typescript` once
 # qualified the tag and `beam` once raised for want of a conversion, and
 # the probe pins that neither does now.
-run_of probe/enum_print main.emo "red (ok, 12.5)"
+run_of probe/enum_print main.emo '"red (ok, 12.5)"'
 
 build probe/enum_print main.emo typescript && rc=0 || rc=$?
 got=
 if [ "$rc" = 0 ]; then
   got=$(node "$OUT.ts" 2>&1 || true)
 fi
-expect "red (ok, 12.5)" "enum_print -- typescript prints the bare tag" "$got"
+expect '"red (ok, 12.5)"' "enum_print -- typescript prints the bare tag" "$got"
 
 build probe/enum_print main.emo beam && rc=0 || rc=$?
 : >"$OUT.run"
@@ -168,7 +168,7 @@ else
 fi
 expect 0 "enum_print -- beam prints rather than raising" "$rc"
 got=$(cat "$OUT.run" || true)
-expect "red (ok, 12.5)" "enum_print -- and prints the bare tag" "$got"
+expect '"red (ok, 12.5)"' "enum_print -- and prints the bare tag" "$got"
 
 # --- the golden: one screen, the same bytes from every target ------------
 #

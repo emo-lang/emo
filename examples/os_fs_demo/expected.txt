@@ -1,8 +1,7 @@
 true
 20
-written through fds
-
+"written through fds\n"
 1
-a.txt
-os: opendir emo-os-demo.d: No such file or directory
-os: read: Bad file descriptor
+"a.txt"
+"os: opendir emo-os-demo.d: No such file or directory"
+"os: read: Bad file descriptor"

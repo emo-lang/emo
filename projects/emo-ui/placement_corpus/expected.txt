@@ -1,4 +1,1 @@
-Overlay pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
-  Text "base" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
-  Text "tip" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto radius=4.0 opacity=0.5 float=10.0,20.0
-
+"Overlay pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  Text \"base\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  Text \"tip\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto radius=4.0 opacity=0.5 float=10.0,20.0\n"

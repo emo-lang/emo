@@ -64,7 +64,7 @@ println(["pear", "fig", "apple"].sort())
 
 ```output
 []
-[apple, fig, pear]
+["apple", "fig", "pear"]
 ```
 
 An array of anything else — an instance, an empty literal with no declared type — is refused at the check.
@@ -85,7 +85,7 @@ println(xs)
 
 ```output
 [2, 4, 6, 8]
-[item 1, item 2, item 3, item 4]
+["item 1", "item 2", "item 3", "item 4"]
 [2, 4]
 [3, 4, 5]
 [1, 2, 3, 4]
@@ -109,7 +109,7 @@ println(empty.reduce(7, add))
 ```output
 10
 20
-1234
+"1234"
 7
 ```
 
@@ -128,10 +128,10 @@ println("<" + empty.join(",") + ">")
 ```
 
 ```output
-pear, fig, apple
-abc
-a / b / c
-<>
+"pear, fig, apple"
+"abc"
+"a / b / c"
+"<>"
 ```
 
 Joining is an instance method on the array for the same reason `append`, `sort`, and `reduce` are: the array is what is being operated on, and the separator is an argument. Type names are not namespaces in Emo — `String.join(...)` is refused at the check with `` `String` is not defined `` (E4003) — and `emo Name { ... }` declares a function group rather than attaching methods to a type. Only `Array[String]` joins: another element type, or an unpinned empty array, is refused at the check (E4004).

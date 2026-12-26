@@ -174,7 +174,7 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
     [`fastmath`](stdlib/fastmath.md)、[`quad`](stdlib/quad.md)、
     [`plot`](stdlib/plot.md)。
   - **系统与 IO**——[`file`](stdlib/file.md)、[`os`](stdlib/os.md)、
-    [`bufio`](stdlib/bufio.md)、[`term`](stdlib/term.md)、
+    [`dotenv`](stdlib/dotenv.md)、[`bufio`](stdlib/bufio.md)、[`term`](stdlib/term.md)、
     [`net`](stdlib/net.md)、[`http`](stdlib/http.md)、
     [`httpd`](stdlib/httpd.md)、[`valkey`](stdlib/valkey.md)、
     [`websocket`](stdlib/websocket.md)、[`playwright`](stdlib/playwright.md)、

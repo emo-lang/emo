@@ -49,7 +49,7 @@ receive {
 println("done")
 |}
         in
-        Alcotest.(check string) "output" "42\ndone\n" output);
+        Alcotest.(check string) "output" "42\n\"done\"\n" output);
     tc "a spawn on a method call runs the method in the new process" (fun () ->
         let output =
           run_source
@@ -78,7 +78,8 @@ receive {
 println("done")
 |}
         in
-        Alcotest.(check string) "output" "ada says hello\ntrue\ndone\n" output);
+        Alcotest.(check string)
+          "output" "\"ada says hello\"\ntrue\n\"done\"\n" output);
     tc "a method spawn's receiver and arguments are the spawner's" (fun () ->
         let output =
           run_source
@@ -118,9 +119,9 @@ receive {
         in
         Alcotest.(check string)
           "output"
-          "the receiver was evaluated\n\
+          "\"the receiver was evaluated\"\n\
            true\n\
-           the argument names the child: false\n\
+           \"the argument names the child: false\"\n\
            true\n"
           output);
     tc "pids render as <pid N> and compare by identity" (fun () ->
@@ -162,7 +163,7 @@ receive {
 }
 |}
         in
-        Alcotest.(check string) "output" "7\nlater\n" output);
+        Alcotest.(check string) "output" "7\n\"later\"\n" output);
     tc "a receive blocks until a message arrives" (fun () ->
         let output =
           run_source
@@ -182,7 +183,7 @@ receive {
 println("after")
 |}
         in
-        Alcotest.(check string) "output" "3\nafter\n" output);
+        Alcotest.(check string) "output" "3\n\"after\"\n" output);
     tc "halt ends only the halting process" (fun () ->
         let output =
           run_source
@@ -254,7 +255,7 @@ b <- "light the fuse"
 println("still here")
 |}
         in
-        Alcotest.(check string) "output" "still here\n" output);
+        Alcotest.(check string) "output" "\"still here\"\n" output);
     tc "a runtime error kills only the offending process" (fun () ->
         let output =
           run_source
@@ -271,7 +272,7 @@ d <- (self_pid(), 0)
 println("main survives")
 |}
         in
-        Alcotest.(check string) "output" "main survives\n" output);
+        Alcotest.(check string) "output" "\"main survives\"\n" output);
     tc "the root's uncaught raise is the program's outcome" (fun () ->
         match run_source {|raise Exception.new("root boom")|} with
         | _ -> Alcotest.fail "expected the root's raise to propagate"
@@ -384,7 +385,7 @@ receive {
 }
 |}
         in
-        Alcotest.(check string) "output" "deep\n5\n" output);
+        Alcotest.(check string) "output" "\"deep\"\n5\n" output);
   ]
 
 (* Runs a source program under the deterministic scheduler; returns the
@@ -492,7 +493,7 @@ let determinism_tests =
             in
             Alcotest.(check string)
               (Printf.sprintf "seed %d" seed)
-              "a\nb" (String.concat "\n" lines))
+              "\"a\"\n\"b\"" (String.concat "\n" lines))
           [ 0; 1; 2; 3; 4; 5; 6; 7; 8; 9 ]);
     tc "both schedulers agree on a concurrent program" (fun () ->
         let sorted_out out =
@@ -520,7 +521,7 @@ do parked()
 println("root done")
 |}
         in
-        Alcotest.(check string) "output" "root done\n" output);
+        Alcotest.(check string) "output" "\"root done\"\n" output);
     tc "the root exiting drops a runnable process" (fun () ->
         let output, _ =
           run_det
@@ -533,7 +534,7 @@ do work(5)
 println("root done")
 |}
         in
-        Alcotest.(check string) "output" "root done\n" output);
+        Alcotest.(check string) "output" "\"root done\"\n" output);
     tc "a system-wide deadlock is an error" (fun () ->
         match run_det {|receive {
   _ then { println("never") }
@@ -798,7 +799,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
 }
 |}
         in
-        Alcotest.(check string) "output" "ping\ndone\n" output);
+        Alcotest.(check string) "output" "\"ping\"\n\"done\"\n" output);
     tc "a listener on port 0 reports its assigned port" (fun () ->
         let output, _events =
           run_det
@@ -841,7 +842,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
 }
 |}
         in
-        Alcotest.(check string) "output" "bye\n\nafter\n" output);
+        Alcotest.(check string) "output" "\"bye\"\n\"\"\n\"after\"\n" output);
     tc "connecting to a closed port answers a precise reason" (fun () ->
         let port = closed_port () in
         let output, _events =
@@ -858,7 +859,7 @@ case result {
         in
         Alcotest.(check string)
           "output"
-          (Printf.sprintf "connection refused to 127.0.0.1:%d\n" port)
+          (Printf.sprintf "\"connection refused to 127.0.0.1:%d\"\n" port)
           output);
     (* The deadline is also a clock: its wake must not wait behind the
        poll. With a socket waiter parked, a fired timer used to leave the
@@ -891,7 +892,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
 |}
         in
         let elapsed = Unix.gettimeofday () -. started in
-        let expected_prefix = "timed out reading a line from 127.0.0.1:" in
+        let expected_prefix = "\"timed out reading a line from 127.0.0.1:" in
         let ok =
           String.length output >= String.length expected_prefix
           && String.sub output 0 (String.length expected_prefix)
@@ -918,7 +919,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
 }
 |}
         in
-        let expected_prefix = "the connection to 127.0.0.1:" in
+        let expected_prefix = "\"the connection to 127.0.0.1:" in
         let ok =
           String.length output >= String.length expected_prefix
           && String.sub output 0 (String.length expected_prefix)
@@ -942,7 +943,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
 }
 |}
         in
-        let expected_prefix = "the connection to 127.0.0.1:" in
+        let expected_prefix = "\"the connection to 127.0.0.1:" in
         let ok =
           String.length output >= String.length expected_prefix
           && String.sub output 0 (String.length expected_prefix)
@@ -976,7 +977,7 @@ case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
 }
 |}
         in
-        let expected_prefix = "the connection to 127.0.0.1:" in
+        let expected_prefix = "\"the connection to 127.0.0.1:" in
         let ok =
           String.length output >= String.length expected_prefix
           && String.sub output 0 (String.length expected_prefix)
@@ -1001,7 +1002,7 @@ case b.recv_from() {
 }
 |}
         in
-        Alcotest.(check string) "output" "datagram\ntrue\ntrue\n" output);
+        Alcotest.(check string) "output" "\"datagram\"\ntrue\ntrue\n" output);
     tc "a udp receive deadline answers a precise reason" (fun () ->
         let output, _events =
           run_det
@@ -1014,7 +1015,9 @@ case a.recv_from() {
 }
 |}
         in
-        let expected_prefix = "timed out waiting to receive on 127.0.0.1:" in
+        let expected_prefix =
+          "\"timed out waiting to receive on 127.0.0.1:"
+        in
         let ok =
           String.length output >= String.length expected_prefix
           && String.sub output 0 (String.length expected_prefix)
@@ -1058,7 +1061,7 @@ case emo.net_connect_unix("%s", 0.0) {
 |}
                path path)
         in
-        Alcotest.(check string) "output" "hello unix\ndone\n" output);
+        Alcotest.(check string) "output" "\"hello unix\"\n\"done\"\n" output);
     tc "a unix-domain listener has no port" (fun () ->
         let path = unix_test_path "port" in
         let message =
@@ -1087,7 +1090,7 @@ listener.port()
 |}
                path)
         in
-        let expected_prefix = "cannot connect to unix socket " in
+        let expected_prefix = "\"cannot connect to unix socket " in
         let ok =
           String.length output >= String.length expected_prefix
           && String.sub output 0 (String.length expected_prefix)
@@ -1137,7 +1140,7 @@ case emo.net_connect("localhost", listener.port(), 0.0) {
 }
 |}
         in
-        Alcotest.(check string) "output" "by name\ndone\n" output);
+        Alcotest.(check string) "output" "\"by name\"\n\"done\"\n" output);
     tc "an unresolvable host answers a precise reason" (fun () ->
         let output, _events =
           run_det
@@ -1149,7 +1152,8 @@ case emo.net_resolve("definitely not a host") {
 |}
         in
         Alcotest.(check string)
-          "output" "cannot resolve host `definitely not a host`\n" output);
+          "output"
+          "\"cannot resolve host `definitely not a host`\"\n" output);
     tc "udp sends resolve the peer by name" (fun () ->
         let output, _events =
           run_det
@@ -1165,7 +1169,7 @@ case b.recv_from() {
 }
 |}
         in
-        Alcotest.(check string) "output" "named\n" output);
+        Alcotest.(check string) "output" "\"named\"\n" output);
     tc "a TLS handshake to a self-signed certificate fails closed" (fun () ->
         let output, _events =
           run_det
@@ -1196,7 +1200,7 @@ case emo.net_tls_connect("localhost", listener.port(), 0.0) {
 }
 |}
         in
-        let expected_prefix = "the TLS handshake with localhost:" in
+        let expected_prefix = "\"the TLS handshake with localhost:" in
         let ok =
           String.length output >= String.length expected_prefix
           && String.sub output 0 (String.length expected_prefix)
@@ -1238,7 +1242,8 @@ case emo.net_tls_connect_insecure("localhost", listener.port(), 0.0) {
 }
 |}
         in
-        Alcotest.(check string) "output" "secret over tls\ndone\n" output);
+        Alcotest.(check string)
+          "output" "\"secret over tls\"\n\"done\"\n" output);
     tc "a verified TLS handshake rides SSL_CERT_FILE's CA" (fun () ->
         (* The fixture CA signs fixtures/tls-server-cert.pem (SAN:
            localhost, 127.0.0.1), so the default verify paths — pointed
@@ -1284,7 +1289,8 @@ case emo.net_tls_connect("localhost", listener.port(), 0.0) {
         (match old with
         | Some v -> Unix.putenv "SSL_CERT_FILE" v
         | None -> Unix.unsetenv "SSL_CERT_FILE");
-        Alcotest.(check string) "output" "verified: hello\ndone\n" output);
+        Alcotest.(check string)
+          "output" "\"verified: hello\"\n\"done\"\n" output);
     tc "a TLS echo server and client meet in one process" (fun () ->
         (* Both ends handshake through one scheduler: the client parks
            on WANT_READ/WANT_WRITE while the server's accept parks on
@@ -1335,7 +1341,8 @@ case emo.net_tls_connect("localhost", listener.port(), 5.0) {
         (match old with
         | Some v -> Unix.putenv "SSL_CERT_FILE" v
         | None -> Unix.unsetenv "SSL_CERT_FILE");
-        Alcotest.(check string) "output" "echo: loopback\ndone\n" output);
+        Alcotest.(check string)
+          "output" "\"echo: loopback\"\n\"done\"\n" output);
     tc "a TLS listener with a missing certificate answers a precise reason"
       (fun () ->
         let output, _events =
@@ -1348,7 +1355,7 @@ case emo.net_listen_tls("127.0.0.1", 0, "fixtures/absent-cert.pem", "fixtures/ab
 |}
         in
         let expected_prefix =
-          "cannot load the TLS certificate for 127.0.0.1:0"
+          "\"cannot load the TLS certificate for 127.0.0.1:0"
         in
         Alcotest.(check bool)
           "missing-certificate reason" true
@@ -1392,7 +1399,8 @@ case emo.net_tls_connect_with("localhost", listener.port(), 5.0, "fixtures/tls-c
 }
 |}
         in
-        Alcotest.(check string) "output" "own ca: hello\ndone\n" output);
+        Alcotest.(check string)
+          "output" "\"own ca: hello\"\n\"done\"\n" output);
     tc "server_name lets an IP connect verify against a DNS name" (fun () ->
         (* The fixture's SAN is DNS:localhost, so connecting to the IP
            verifies only when server_name names the certificate. *)
@@ -1430,7 +1438,8 @@ case emo.net_tls_connect_with("127.0.0.1", listener.port(), 5.0, "fixtures/tls-c
 }
 |}
         in
-        Alcotest.(check string) "output" "named: hello\ndone\n" output);
+        Alcotest.(check string)
+          "output" "\"named: hello\"\n\"done\"\n" output);
     tc "a server_name the certificate does not name fails verification"
       (fun () ->
         let output, _events =
@@ -1480,8 +1489,8 @@ case emo.net_tls_connect("127.0.0.1", 9, 1.0) {
         in
         Alcotest.(check string)
           "output"
-          "tls: cannot verify a certificate for the IP address `127.0.0.1`; \
-           pass server_name with the certificate's DNS name\n"
+          "\"tls: cannot verify a certificate for the IP address `127.0.0.1`; \
+           pass server_name with the certificate's DNS name\"\n"
           output);
     tc "mutual TLS admits a client whose certificate the server trusts"
       (fun () ->
@@ -1521,7 +1530,8 @@ case emo.net_tls_connect_with("localhost", listener.port(), 5.0, "fixtures/tls-c
 }
 |}
         in
-        Alcotest.(check string) "output" "mutual: hello\ndone\n" output);
+        Alcotest.(check string)
+          "output" "\"mutual: hello\"\n\"done\"\n" output);
     tc "mutual TLS rejects a client that presents no certificate" (fun () ->
         let output, _events =
           run_det

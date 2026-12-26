@@ -1,0 +1,11 @@
+package {
+  name = "emo/dotenv_demo"
+  version = "0.1.0"
+  targets = ["ocaml", "c"]
+
+  deps {
+    "dotenv" = "0.1.0"
+    "file" = "0.1.0"
+    "os" = "0.1.0"
+  }
+}

@@ -1,25 +1,10 @@
-Hello, ADA of 上海!
-Tags: go, emo
-Price: 19.5
-premium
-empty
-upright
-# Quarterly
-- tea x2
-- cup x1
-total: 2 rows
-
-0:go 1:emo 
-bold=true italic=false 
-nothing
-
-anon
-&lt;b&gt; &amp; &quot;quotes&quot;
-9 + 8 + 10 = 3
-2 tags, 9 bytes
-ADA / go|emo
-ABC
-xy
-true 8 tea 上海
-zoe did 3 (true)
-plan build 
+"Hello, ADA of 上海!\nTags: go, emo\nPrice: 19.5"
+"premium\nempty\nupright"
+"# Quarterly\n- tea x2\n- cup x1\ntotal: 2 rows\n"
+"0:go 1:emo \nbold=true italic=false "
+"nothing\n"
+"anon\n&lt;b&gt; &amp; &quot;quotes&quot;\n9 + 8 + 10 = 3\n2 tags, 9 bytes\nADA / go|emo"
+"ABC\nxy"
+"true 8 tea 上海"
+"zoe did 3 (true)"
+"plan build "
