@@ -1157,7 +1157,7 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
       // takes it as the chrome's own, the desktop's handler ignoring
       // the lift as it always has (A9.1's shape, the desk pass's
       // windows).
-      if evty == 4 || evty == 5 {
+      if evty == 4 || evty == 5 || main.input_wheel_ev(ev) {
         if main.input_ground_focus() {
           poke64(era_pointer_ring_cons, peek64(era_pointer_ring_cons) + 1)
         }

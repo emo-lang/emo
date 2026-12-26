@@ -30,6 +30,7 @@ const burst = 0x87200000 + 12288 + 2176
 const name_buf = 0x87200000 + 16128
 const line_buf = 0x87200000 + 20480
 const line_len = 0x87200000 + 40960
+const line_caret = 0x87200000 + 40968
 const read_buf = 0x87200000 + 45056
 
 // The descriptor slots the child's pipes land on (M38's A38.2): the
@@ -77,6 +78,111 @@ class MetalSession {
     self.child = child
     self.alive = Box.new(1)
     self.echo = Box.new(ArrayBuilder.new())
+    if child {
+      poke64(line_len, 0)
+      poke64(line_caret, 0)
+    }
+  }
+
+  def line_insert(at Int64, b Int64) Void {
+    const n = peek64(line_len)
+    var i = n
+    while i > at {
+      poke8(line_buf + i, peek8(line_buf + i - 1))
+      i = i - 1
+    }
+    poke8(line_buf + at, b.to_byte())
+    poke64(line_len, n + 1)
+    poke64(line_caret, at + 1)
+  }
+
+  def line_delete(at Int64) Void {
+    const n = peek64(line_len)
+    var i = at
+    while i < n - 1 {
+      poke8(line_buf + i, peek8(line_buf + i + 1))
+      i = i + 1
+    }
+    poke64(line_len, n - 1)
+    const c = peek64(line_caret)
+    if at < c {
+      poke64(line_caret, c - 1)
+    }
+  }
+
+  // The local line echoed back to the grid: backsteps to the old
+  // caret's line start, the new line, spaces over a longer old tail,
+  // and backsteps from the tail's end to the new caret.
+  def line_redraw(prev_len Int64, prev_col Int64) Void {
+    const n = peek64(line_len)
+    const c = peek64(line_caret)
+    const e = self.echo.read()
+    var i = 0
+    while i < prev_col {
+      e.push(8)
+      i = i + 1
+    }
+    i = 0
+    while i < n {
+      e.push(peek8(line_buf + i).to_int64())
+      i = i + 1
+    }
+    i = n
+    while i < prev_len {
+      e.push(32)
+      i = i + 1
+    }
+    var mx = n
+    if prev_len > mx {
+      mx = prev_len
+    }
+    var back = mx - c
+    i = 0
+    while i < back {
+      e.push(8)
+      i = i + 1
+    }
+  }
+
+  def line_move(b Int64) Void {
+    const n = peek64(line_len)
+    const c = peek64(line_caret)
+    const e = self.echo.read()
+    if b == ui.key_left() {
+      if c > 0 {
+        poke64(line_caret, c - 1)
+        e.push(8)
+      }
+    } else {
+      if b == ui.key_right() {
+        if c < n {
+          e.push(peek8(line_buf + c).to_int64())
+          poke64(line_caret, c + 1)
+        }
+      } else {
+        if b == ui.key_home() {
+          if c > 0 {
+            var i = 0
+            while i < c {
+              e.push(8)
+              i = i + 1
+            }
+            poke64(line_caret, 0)
+          }
+        } else {
+          if b == ui.key_end() {
+            if c < n {
+              var i = c
+              while i < n {
+                e.push(peek8(line_buf + i).to_int64())
+                i = i + 1
+              }
+              poke64(line_caret, n)
+            }
+          }
+        }
+      }
+    }
   }
 
   def key(b Int64) Void {
@@ -88,22 +194,54 @@ class MetalSession {
         } else {
           if b == 8 || b == 127 {
             const n = peek64(line_len)
-            if n > 0 {
-              poke64(line_len, n - 1)
-              self.echo.read().push(8)
-              self.echo.read().push(32)
-              self.echo.read().push(8)
+            const c = peek64(line_caret)
+            const e = self.echo.read()
+            var erase = false
+            if b == 8 {
+              if c > 0 {
+                if c == n {
+                  self.line_delete(c - 1)
+                  erase = true
+                } else {
+                  self.line_delete(c - 1)
+                  self.line_redraw(n, c)
+                }
+              }
+            } else {
+              if c < n {
+                self.line_delete(c)
+                self.line_redraw(n, c)
+              } else {
+                if c > 0 {
+                  self.line_delete(c - 1)
+                  erase = true
+                }
+              }
+            }
+            if erase {
+              e.push(8)
+              e.push(32)
+              e.push(8)
             }
           } else {
             if b >= 32 && b <= 126 {
               const n = peek64(line_len)
+              const c = peek64(line_caret)
               // the pipe's ring is 768 bytes; the line and its newline
               // stay inside one write's room
               if n < 700 {
-                poke8(line_buf + n, b.to_byte())
-                poke64(line_len, n + 1)
-                self.echo.read().push(b)
+                if c == n {
+                  poke8(line_buf + n, b.to_byte())
+                  poke64(line_len, n + 1)
+                  poke64(line_caret, n + 1)
+                  self.echo.read().push(b)
+                } else {
+                  self.line_insert(c, b)
+                  self.line_redraw(n, c)
+                }
               }
+            } else {
+              self.line_move(b)
             }
           }
         }
@@ -161,6 +299,7 @@ class MetalSession {
       }
     }
     poke64(line_len, 0)
+    poke64(line_caret, 0)
   }
 
   def pump(wake Bool) Array[Int64] {
@@ -399,6 +538,28 @@ def start_dash() (R, Int64) {
   return (R.error, 0 - 4)
 }
 
+// One row in the styles the terminal's SGR subset keeps: each glyph's
+// ink is its cell's colour where one stands, the walk's default ink
+// otherwise.
+def grid_text(base Int64, dims Int64, x Int64, y Int64,
+              f ui_fb.raster.Strike, bs Bytes, st Bytes, ink Int64) Void {
+  var pen = x
+  var i = 0
+  while i < bs.length() {
+    const g = f.glyph_of_byte(bs.get(i))
+    var color = ink
+    if i < st.length() {
+      const s = st.get(i)
+      if s >= 48 && s <= 55 {
+        color = ui_apps.terminal.sgr_ink(s - 48)
+      }
+    }
+    ui_fb_winbuf.carve_ink(base, dims, pen, y, f, g, color)
+    pen = pen + f.advance(g)
+    i = i + 1
+  }
+}
+
 // The grid's paint, the app's own hand (emo-desktop M38): the rows the
 // model holds inked by the window buffer package's typed defs — one
 // fill, one call a row, the places the walk's layout computes (the
@@ -407,11 +568,12 @@ def start_dash() (R, Int64) {
 // machinery a beat — the nodes, the styles and the measures the arena
 // never gave back were the session's death; the typed defs allocate
 // nothing a beat. The colors are the walk's own column fill and the
-// text's ink (`color_of`/`ink_of`, ui_fb.emo); the clip is the
-// window's own, the bounds the chrome's ink forwarded to. The window's
-// words and the row's place ride packed — the eight arguments the
-// target's call carries.
-def grid_paint(rows Array[String], caret Int64, caret_s String,
+// text's ink (`color_of`/`ink_of`, ui_fb.emo); the SGR colours ride
+// the row's parallel style string (T-47); the clip is the window's
+// own, the bounds the chrome's ink forwarded to. The window's words
+// and the row's place ride packed — the target's call carries eight
+// words' worth.
+def grid_paint(rows Array[String], styles Array[String],
                base Int64, f ui_fb.raster.Strike, ink Int64, dims Int64,
                place Int64) Void {
   const w = ui_fb_winbuf.high(dims)
@@ -421,13 +583,13 @@ def grid_paint(rows Array[String], caret Int64, caret_s String,
   ui_fb_winbuf.carve_fill(base, w, 0, bar, w, h - bar, 0xD8D0C0)
   var i = 0
   while i < rows.length() {
-    var label = rows[i]
-    if i == caret {
-      label = caret_s
+    const bs = rows[i].to_bytes()
+    var st = ""
+    if i < styles.length() {
+      st = styles[i]
     }
-    const bs = label.to_bytes()
-    ui_fb_winbuf.carve_text(base, dims, 12, bar + 12 + i * (lh + 2), f,
-      bs, ink)
+    grid_text(base, dims, 12, bar + 12 + i * (lh + 2), f, bs,
+      st.to_bytes(), ink)
     i = i + 1
   }
 }
@@ -547,8 +709,8 @@ def main() {
   const sess = metal_session(in_fd, out_fd, child)
   if !child {
     shell.sh_init()
-    shell.banner()
     shell.route_grid()
+    shell.banner()
     shell.prompt()
     open_exec_pipe()
   }
@@ -565,8 +727,8 @@ def main() {
   const pitch = lh + 2
   const landing = ui_apps.terminal.initial_with(sess, grid_cols(880, cell),
     grid_rows(560, bar, pitch))
-  grid_paint(landing.rows(), landing.row(), ui_apps.terminal.shown_row(
-    landing, landing.row()), we.base(), fs, 0x282830,
+  grid_paint(ui_apps.terminal.display_rows(landing),
+    ui_apps.terminal.display_styles(landing), we.base(), fs, 0x282830,
     ui_fb_winbuf.pack(we.width(), we.height()), ui_fb_winbuf.pack(bar, lh))
   we.present()
   we.rise(fx, fy)
@@ -576,14 +738,9 @@ def main() {
   // child session's prompt is the pipe's event, its own drain
   var first = landing
   if !child {
-    const bs = sess.pump(false)
-    var i = 0
-    while i < bs.length() {
-      first = ui_apps.terminal.folded(first, bs[i])
-      i = i + 1
-    }
-    grid_paint(first.rows(), first.row(), ui_apps.terminal.shown_row(
-      first, first.row()), we.base(), fs, 0x282830,
+    first = ui_apps.terminal.fold_bytes(first, sess.pump(false))
+    grid_paint(ui_apps.terminal.display_rows(first),
+      ui_apps.terminal.display_styles(first), we.base(), fs, 0x282830,
       ui_fb_winbuf.pack(we.width(), we.height()),
       ui_fb_winbuf.pack(bar, lh))
     we.present()
@@ -664,8 +821,8 @@ def main() {
             }
           }
         }
-        grid_paint(m.rows(), m.row(), ui_apps.terminal.shown_row(
-          m, m.row()), we.base(), fs, 0x282830,
+        grid_paint(ui_apps.terminal.display_rows(m),
+          ui_apps.terminal.display_styles(m), we.base(), fs, 0x282830,
           ui_fb_winbuf.pack(we.width(), we.height()),
           ui_fb_winbuf.pack(bar, lh))
         we.present()

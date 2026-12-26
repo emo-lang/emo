@@ -2505,11 +2505,24 @@ def pointer_ring_push(e Int64) Void {
   }
 }
 
+// Whether a pointer event is the wheel (T-47): the relative wheel
+// events (REL_WHEEL 8, REL_HWHEEL 6) ride the focused window's stream
+// like the press-at and move-at; the tablet's absolute reports and
+// the buttons keep the chrome's share.
+def input_wheel_ev(e Int64) Bool {
+  if ((e >> 48) & 65535) != 2 {
+    return false
+  }
+  const code = (e >> 32) & 65535
+  return code == 8 || code == 6
+}
+
 // The ring's head, judged by the era's split (T18.4's poll on A16.5's
 // seat): while the era polls, the ring's chrome share — the moves and
 // the buttons the shell's chrome judges — is the poll's, and the seat's
-// share — the press-at and the move-at the focused window's reader
-// walks its window by (the drag's whole life) — is this stream's. The
+// share — the press-at, the move-at and the wheel the focused window's
+// reader walks its window by (the drag's whole life and the terminal's
+// scrollback, T-47) — is this stream's. The
 // button's fall rides the seat's share too (emo-desktop M39, A39.2):
 // the release is the seat's disarm and the snap's apply, and an
 // application's window at the focus is who hears it — the poll leaves
@@ -2525,7 +2538,7 @@ def pointer_ring_stream_head() Int64 {
   var e = peek64(pointer_ring + ((cons % 32) * 8))
   if peek64(era_live_cell) != 0 {
     var ty = (e >> 48) & 65535
-    if ty != 4 && ty != 5 {
+    if ty != 4 && ty != 5 && !input_wheel_ev(e) {
       if !(ty == 1 && (e & 4294967295) == 0 && !input_ground_focus()) {
         return 0
       }

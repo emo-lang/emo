@@ -72,11 +72,22 @@ bytes are its, and the shell's line waits — a press on the dock hands
 the panel the focus and the bytes are the shell's again, the missing
 echo the tell.
 
-- **Printable ASCII (32–126)** joins the line and is echoed back —
-  the terminal sees what it typed, because nothing else echoes.
-- **Backspace (8) and DEL (127)** erase the line's last character,
-  echoed as the three-byte sequence `\b \b`; on an empty line they do
-  nothing.
+The line keeps a caret column beside its length (T-47, the editor's
+caret kernel from A33.1): the printable, the erasures and the
+movement keys act at the caret, and the echo redraws the line so the
+window's grid cursor stands where the caret does.
+
+- **Printable ASCII (32–126)** joins the line at the caret and is
+  echoed back — appending at the end echoes the byte alone, an insert
+  inside the line rewrites the tail after backsteps to the caret.
+- **Backspace (8)** erases the byte before the caret and **DEL (127)**
+  the byte under it (at the line's end DEL erases the last byte, the
+  serial console's DEL habit); the end's erasure is still the
+  three-byte `\b \b` echo, an interior one rewrites the line.
+- **Left, Right, Home and End** (the key vocabulary's numbers above
+  255: 1001, 1002, 1005, 1006) move the caret — the window's seat
+  hands them down, the desktop loop's translation answers the same
+  numbers; Up and Down have no row to move to on the one line.
 - **CR (13) and LF (10)** both end the line, echoed as a single LF —
   the kernel's own console discipline (`println` writes a bare LF,
   and the shell's output follows it).
@@ -165,6 +176,17 @@ The in-place line's grammar is the boot pass's, byte for byte: the
 same feed, the same bounds, the same refusals. The child session's is
 dash's own, the POSIX shell the C door brought to the machine.
 
+The window's grid folds the bytes through a small terminal model of
+its own (T-47): the ANSI SGR subset the banner speaks (`ESC [ <n> m`
+for 0, 30..37 and 39) parses into per-cell colours so the banner's
+cyan lands in the glass, and the rows that scroll off the top join a
+128-row history ring a repaint offset walks — the wheel's relative
+events (REL_WHEEL, routed to the focused window's stream by the
+kernel as the seat's share) move the offset, the live glass at 0.
+The in-place window opens with the banner in the grid ring and the
+prompt after it; the child dash session keeps its own local line's
+caret with the same movement keys.
+
 ## The commands
 
 The line parses by one rule: leading spaces are skipped, the command
@@ -241,6 +263,7 @@ addresses themselves keep their old values:
 | `+6272` | the list's buffer, 256 bytes |
 | `+6528` | the read's buffer, 2048 bytes |
 | `+8576` … | the texts: the four refusal messages, `unknown command`, the help line, the prompt, the twelve command names, `: `, a LF — poked once at REPL start from byte-array literals, the only texts the shell prints |
+| `+12272` | the line's caret column, 8 bytes |
 
 The texts ride byte-array literals because strings cannot: the
 riscv64 backend carries no String-to-bytes path, and the array literal

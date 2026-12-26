@@ -442,7 +442,11 @@ move the compositor's cursor plane, which is no part of this verb: the
 plane reads the driver's position cells and the stream carries the
 events unchanged — a reader that wants the pointer reads it here, and
 the sprite on the display is the compositor's (T8.11, the desktop ABI's
-sprite memory).
+sprite memory). The wheel's relative events (type 2, codes 8
+REL_WHEEL and 6 REL_HWHEEL) are the focused window's like the
+press-at: the era's poll leaves them to the focused reader while the
+ground's focus takes and drops them (T-47), and the terminal's grid
+reads them as its scrollback offset.
 
 The stream's third machine type is the global shortcut (emo-desktop
 M36, EmoOS T16.1): 0x5343 ("SC"), the code 0, the value the chord's

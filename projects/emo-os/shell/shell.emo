@@ -5,12 +5,15 @@
 // every file operation rides the filesystem service's verbs. The line
 // is built one fed byte at a time (`feed`, the desktop loop's hand —
 // the stream's 0x454D events are the bytes now, the focus the gate
-// the way it is for every window): printable ASCII joins it and is
-// echoed back (nothing below the shell echoes), backspace and DEL
-// erase the last character, CR and LF both end it (echoed as one LF,
-// the kernel's own console discipline), every other byte is dropped,
-// and the line's bound is 120 bytes — bytes past it are dropped and
-// not echoed, the missing echo the tell. Eleven commands, lowercase
+// the way it is for every window): the line keeps a caret column
+// beside its length (the editor's caret kernel, T-47) — printable
+// ASCII inserts at it and is echoed back (nothing below the shell
+// echoes), backspace erases before it and DEL under it (the serial
+// console's DEL at the line's end erases the last byte), Left, Right,
+// Home and End move it, CR and LF both end it (echoed as one LF, the
+// kernel's own console discipline), every other byte is dropped, and
+// the line's bound is 120 bytes — bytes past it are dropped and not
+// echoed, the missing echo the tell. Eleven commands, lowercase
 // and exact; a command that takes no argument refuses one, one that
 // takes a name refuses a second and refuses none, an unknown word
 // names itself, and refusals the services answer come back as
@@ -94,12 +97,26 @@ const sh_ring_n = buf + 12288
 const sh_ring = buf + 12296
 const sh_ring_cap = 2048
 
+// The line's caret column (T-47): where the next byte lands and the
+// backspace erases — the line's one row of the editor's caret kernel.
+const sh_line_col = buf + 12272
+
 // main.emo's token cell: the counter pass claims it on re-entering
 // the top level (the proof chain's spawn discipline — the channel a
 // spawn with no arguments speaks through).
 const sh_ui_cell = buf + 2088
 
 const line_cap = 120
+
+// The line's movement keys: `emo/ui`'s key vocabulary numbers above
+// 255 (the windowed line's seat hands them down and the desktop
+// loop's key translation answers the same numbers).
+const key_left = 1001
+const key_right = 1002
+const key_up = 1003
+const key_down = 1004
+const key_home = 1005
+const key_end = 1006
 
 // The texts, each its own literal — "the bytes read in order", the
 // filesystem's magic convention.
@@ -323,6 +340,7 @@ def sh_init() Void {
   put_bytes(sh_m_up, m_up())
   put_bytes(sh_m_bootcmd, m_bootcmd())
   poke64(sh_line_n, 0)
+  poke64(sh_line_col, 0)
   put_bytes(sh_logo, logo_r1())
   put_bytes(sh_logo + 53, logo_r2())
   put_bytes(sh_logo + 106, logo_r3())
@@ -409,36 +427,163 @@ def out_nl() Void {
   out(sh_nl, 1)
 }
 
-// One byte fed from the merged stream (emo-desktop A12.1): the line's
-// assembly, the byte-at-a-time shape `read_line` rode — the echo, the
-// erase, the CR and LF that end it — driven by the desktop loop's
-// events now instead of the blocking read. The line's bytes land in
-// sh_line; the length comes back when the byte ended the line, −1
-// while it builds. The length's own state is a word of scratch
-// (sh_line_n), the module-level var the target refuses.
+// Backspaces printed: the grid's cursor steps left within the row.
+def line_bs(count Int64) Void {
+  if count > 0 {
+    poke8(sh_one, 8B)
+    var i = 0
+    while i < count {
+      out(sh_one, 1)
+      i = i + 1
+    }
+  }
+}
+
+def line_spaces(count Int64) Void {
+  if count > 0 {
+    poke8(sh_one, 32B)
+    var i = 0
+    while i < count {
+      out(sh_one, 1)
+      i = i + 1
+    }
+  }
+}
+
+// The line redrawn from its bytes with the grid's cursor back on the
+// caret: the old caret's backsteps, the new line, spaces over the
+// longer old tail, and backsteps from the tail's end to the caret.
+def line_redraw(prev_len Int64, prev_col Int64) Void {
+  const n = peek64(sh_line_n)
+  const col = peek64(sh_line_col)
+  line_bs(prev_col)
+  if n > 0 {
+    out(sh_line, n)
+  }
+  if n < prev_len {
+    line_spaces(prev_len - n)
+  }
+  var mx = n
+  if prev_len > mx {
+    mx = prev_len
+  }
+  line_bs(mx - col)
+}
+
+def line_remove(at Int64) Void {
+  const n = peek64(sh_line_n)
+  var i = at
+  while i < n - 1 {
+    poke8(sh_line + i, peek8(sh_line + i + 1))
+    i = i + 1
+  }
+  poke64(sh_line_n, n - 1)
+}
+
+def line_insert(at Int64, b Int64) Void {
+  const n = peek64(sh_line_n)
+  var i = n
+  while i > at {
+    poke8(sh_line + i, peek8(sh_line + i - 1))
+    i = i - 1
+  }
+  poke8(sh_line + at, b.to_byte())
+  poke64(sh_line_n, n + 1)
+}
+
+// One key fed from the merged stream (emo-desktop A12.1, the line's
+// caret kernel T-47): the line's assembly, the byte-at-a-time shape
+// `read_line` rode — the echo, the erase, the CR and LF that end it —
+// driven by the desktop loop's events now instead of the blocking
+// read. The line's bytes land in sh_line; the caret's column in
+// sh_line_col (the editor's caret road, A33.1); the length comes back
+// when the byte ended the line, −1 while it builds. The length and
+// the caret are scratch words (sh_line_n), the module-level var the
+// target refuses.
 def feed(b Int64) Int64 {
-  var n = peek64(sh_line_n)
+  const n = peek64(sh_line_n)
+  const col = peek64(sh_line_col)
   if b == 13 || b == 10 {
     out_nl()
     poke64(sh_line_n, 0)
+    poke64(sh_line_col, 0)
     return n
   }
+  if b == key_left {
+    if col > 0 {
+      poke64(sh_line_col, col - 1)
+      line_bs(1)
+    }
+    return -1
+  }
+  if b == key_right {
+    if col < n {
+      poke8(sh_one, peek8(sh_line + col))
+      out(sh_one, 1)
+      poke64(sh_line_col, col + 1)
+    }
+    return -1
+  }
+  if b == key_home {
+    if col > 0 {
+      line_bs(col)
+      poke64(sh_line_col, 0)
+    }
+    return -1
+  }
+  if b == key_end {
+    if col < n {
+      out(sh_line + col, n - col)
+      poke64(sh_line_col, n)
+    }
+    return -1
+  }
   if b == 8 || b == 127 {
-    if n > 0 {
-      poke64(sh_line_n, n - 1)
-      poke8(sh_one, 8B)
-      poke8(sh_one + 1, 32B)
-      poke8(sh_one + 2, 8B)
-      out(sh_one, 3)
+    if b == 8 {
+      if col > 0 {
+        if col == n {
+          poke64(sh_line_n, n - 1)
+          poke64(sh_line_col, col - 1)
+          poke8(sh_one, 8B)
+          poke8(sh_one + 1, 32B)
+          poke8(sh_one + 2, 8B)
+          out(sh_one, 3)
+        } else {
+          line_remove(col - 1)
+          poke64(sh_line_col, col - 1)
+          line_redraw(n, col)
+        }
+      }
+    } else {
+      if col < n {
+        line_remove(col)
+        line_redraw(n, col)
+      } else {
+        if col > 0 {
+          poke64(sh_line_n, n - 1)
+          poke64(sh_line_col, col - 1)
+          poke8(sh_one, 8B)
+          poke8(sh_one + 1, 32B)
+          poke8(sh_one + 2, 8B)
+          out(sh_one, 3)
+        }
+      }
     }
     return -1
   }
   if b >= 32 && b <= 126 {
     if n < line_cap {
-      poke8(sh_line + n, b.to_byte())
-      poke64(sh_line_n, n + 1)
-      poke8(sh_one, b.to_byte())
-      out(sh_one, 1)
+      if col == n {
+        poke8(sh_line + n, b.to_byte())
+        poke64(sh_line_n, n + 1)
+        poke64(sh_line_col, n + 1)
+        poke8(sh_one, b.to_byte())
+        out(sh_one, 1)
+      } else {
+        line_insert(col, b)
+        poke64(sh_line_col, col + 1)
+        line_redraw(n, col)
+      }
     }
   }
   return -1

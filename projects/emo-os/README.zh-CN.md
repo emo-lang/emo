@@ -94,7 +94,7 @@ $ ./start.sh --proof
 | M34 — 剪贴板 | `clip_set`/`clip_get` 作为门自己的一对，字节在 `.emo_clip` | complete |
 | M36 — 全局快捷键层 | 输入服务在每个应用之下的 Alt 组合键、流中投向面板属主的 `0x5343` 事件 | complete |
 | P0 — 桌面的地基 | 显示驱动自己的 run 与 supervisor、flush 超时、value-kind 泄漏的计数之路、十分钟 soak（unkernel 路线图的 P0） | complete |
-| M38 — 终端 | pipe 的 watch（动词 69）、spawn 的绑定拷贝与 exec 两扇门的 0..2 管道拷贝，加上编译器的 `fork_self` 与 watch 的单一座位合并——会话的内核半，先于它的消费者（桌面的 A38.2 已完成，金属侧的 pin 已采；A38.3 未完成） | complete |
+| M38 — 终端 | pipe 的 watch（动词 69）、spawn 的绑定拷贝、exec 两扇门的 0..2 管道拷贝与相对滚轮事件到焦点窗口的路由，加上编译器的 `fork_self` 与 watch 的单一座位合并——会话的内核半，先于它的消费者（桌面的 A38.2 已完成，金属侧的 pin 已采；A38.3 的光标、scrollback 与 SGR 子集已落地，tabs 未完成） | complete |
 
 逐任务清单见 [`docs/TASKS.md`](docs/TASKS.md)。
 

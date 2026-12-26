@@ -131,6 +131,12 @@ def gold_session() ui_apps.terminal.Quiet {
   return ui_apps.terminal.quiet()
 }
 
+// The wheel's raw event word (T-47): type 2 (the relative axis
+// class), code 8 (REL_WHEEL), the delta in the low 32-bit half.
+def wheel_tag(delta Int64) Int64 {
+  return (2 << 48) | (8 << 32) | (delta & 4294967295)
+}
+
 // The mono strike, the terminal window's ink: the golden's `f` is the
 // interface face's, the terminal's grid the mono's — both built once,
 // the windows each their own.
@@ -180,25 +186,42 @@ def main() {
         22, 1005, 24, 100, 22, 1005, 1016, 3, 1001, 1015, 120, 22]),
       f))
   println("desktop editor exit 0")
-  // The terminal's session (emo-desktop M38): the corpus's grid, the
-  // script the raw seat's own numbers — the keys' bytes and the
-  // pump's shorthand (the bare type word, the seat's translated tags'
-  // own convention). The quiet session holds the child's answer
-  // before the run: the first key's beat drains it whole (the echo
-  // and the line together), the keys after drain an empty ring.
+  // The terminal's session (emo-desktop M38, the corpus's T-47
+  // round): the corpus's grid, the script the raw seat's own numbers —
+  // the keys' bytes and the pump's shorthand (the bare type word, the
+  // seat's translated tags' own convention). The quiet session holds
+  // the child's answer before the run: the first key's beat drains it
+  // whole — SGR cyan "hi", its reset, then twenty-four scrolling lines
+  // — the keys after drain an empty ring. The four line keys exercise
+  // the caret's route, and the wheel words walk the scrollback back
+  // two rows and home again.
   const te = Eye.new(canvas: ui_fb_canvas.canvas(880, 560))
   const cht = ui_fb_win.chrome(te, fm, "terminal")
   const gs = gold_session()
+  gs.script(27)
+  gs.script(91)
+  gs.script(51)
+  gs.script(54)
+  gs.script(109)
   gs.script(104)
   gs.script(105)
+  gs.script(27)
+  gs.script(91)
+  gs.script(48)
+  gs.script(109)
   gs.script(10)
-  gs.script(104)
-  gs.script(105)
-  gs.script(10)
+  var ln = 0
+  while ln < 24 {
+    gs.script(97 + (ln % 26))
+    gs.script(10)
+    ln = ln + 1
+  }
   ui.run_raw(ui_apps.terminal.view, ui_apps.terminal.update,
     ui_apps.terminal.initial_with(gs, 80, 22),
     ui_fb.backend(cht,
-      ui_fb.script([104, 105, 20562, 10, 20562]), fm))
+      ui_fb.script([104, 105, 20562, 10, 20562, 1001, 1002, 1005, 1006,
+        wheel_tag(1), wheel_tag(1), wheel_tag(0 - 1), wheel_tag(0 - 1)]),
+      fm))
   println("desktop counter exit 0")
   println("desktop files exit 0")
   println("desktop editor exit 0")

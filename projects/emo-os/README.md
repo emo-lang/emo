@@ -102,7 +102,7 @@ chain — is [`docs/how-to-start-emoos.md`](docs/how-to-start-emoos.md).
 | M34 — The clipboard | `clip_set`/`clip_get` as the gate's own pair, the bytes on `.emo_clip` | complete |
 | M36 — The global shortcut layer | the input service's Alt chords below every app, the stream's `0x5343` event to the panel owner | complete |
 | P0 — The desktop's ground | the display driver's own run and supervisor, the flush timeout, the value-kind leak's counting road, the ten-minute soak (the unkernel roadmap's P0) | complete |
-| M38 — The terminal | the pipe's watch (verb 69), the spawn's binding copy and the exec doors' 0..2 pipe copy, plus the compiler's `fork_self` and the watch's one-seat coalescing — the kernel half of the session, ahead of its consumer (the desktop's A38.2 complete, its metal pins captured; A38.3 open) | complete |
+| M38 — The terminal | the pipe's watch (verb 69), the spawn's binding copy, the exec doors' 0..2 pipe copy and the relative wheel's route to the focused window, plus the compiler's `fork_self` and the watch's one-seat coalescing — the kernel half of the session, ahead of its consumer (the desktop's A38.2 complete, its metal pins captured; A38.3's caret, scrollback and SGR subset landed, tabs open) | complete |
 
 Per-task checklists live in [`docs/TASKS.md`](docs/TASKS.md).
 

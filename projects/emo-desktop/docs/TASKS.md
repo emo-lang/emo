@@ -3080,6 +3080,18 @@ inheriting the ends whole.
     classes — is the standing debt CHECK.done.md's entry names.
 - [ ] **A38.3** — The screen's rungs: the caret kernel under the line
   (A33.1's own), scrollback, the ANSI subset, tabs.
+  - **The caret kernel, the scrollback wheel and the SGR subset
+    (2026-12-26, the TOFIX T-47 round):** the windowed line's caret
+    (`emo/shell`'s `feed` in place and the terminal's local child
+    line) moves with Left/Right/Home/End, inserts at the caret and
+    erases before/under it, the echo redrawn with backspaces so the
+    grid's caret follows; the grid keeps a 128-row history ring and a
+    repaint offset the wheel's REL_WHEEL events walk (the kernel
+    routes the relative wheel to the focused window's stream as the
+    seat's share); the fold parses the SGR subset (0, 30..37, 39)
+    into per-cell styles both painters read, and the in-place window
+    opens with the banner in its ring. Tabs, selection, copy/paste
+    and cursor blink remain open.
 - [x] **A40.1** — The wallpaper picker's desktop half (2026-12-09): the
   `emo_wall` module in the `emo_desktop` package — the photo art's
   `EMOWALL2` format (the header's three words, the palette, one index

@@ -118,13 +118,15 @@ win_line() {
 # counter's tile (its session whole), the browser's tile, the editor's
 # the REPL's own exec command, the terminal's the same — on the hosted
 # canvas, one `frame
-# <digest>` line per present: thirty-seven lines, the counter's mount
+# <digest>` line per present: forty-four lines, the counter's mount
 # and keys, the browser's mount and keys, the editor's mount and its
 # twenty-three keys (a, Enter, b, Left, Backspace, End, c, Home,
 # Delete, Copy, End, Paste, Home, Cut, d, Paste, Home, Shift+End,
 # Copy, Left, Shift+Home, x, Paste — the copy repeating the frame
-# before it, no pixel of its own), the terminal's mount and its six
-# events (h, i, the drain, Enter, the drain, the end); the exits close
+# before it, no pixel of its own), the terminal's mount and its
+# thirteen events (h, i, the drain, Enter, the drain, the four line
+# keys, and the wheel's two-up two-down scrollback walk, T-47); the
+# exits close
 # the block as
 # the desktop hears them (`desktop <name> exit 0`). The
 # assertions below read that file the way they read the windows': the
@@ -148,28 +150,39 @@ for d in $apps_digests; do
       ;;
   esac
 done
-if [ "$(echo "$apps_digests" | wc -w | tr -d ' ')" -ne 36 ]; then
-  echo "run.sh: $apps_expected must carry thirty-six 'frame <digest>' lines — the" >&2
+if [ "$(echo "$apps_digests" | wc -w | tr -d ' ')" -ne 44 ]; then
+  echo "run.sh: $apps_expected must carry forty-four 'frame <digest>' lines — the" >&2
   echo "  launcher's session is the counter's mount and its keys (add, sub)," >&2
   echo "  the browser's mount and keys (down, open), the editor's mount" >&2
   echo "  and its twenty-three keys (a, Enter, b, Left, Backspace, End, c," >&2
   echo "  Home, Delete, Copy, End, Paste, Home, Cut, d, Paste, Home, Shift+End," >&2
   echo "  Copy, Left, Shift+Home, x, Paste), and the terminal's mount and its" >&2
-  echo "  five events (h, i, the drain, Enter, the drain), M38" >&2
+  echo "  thirteen events (h, i, the drain, Enter, the drain, the four line" >&2
+  echo "  keys, and the wheel's two-up two-down scrollback walk), M38/T-47" >&2
   exit 1
 fi
-# The terminal window's own fold (emo-desktop M38): the session's end
+# The terminal window's own fold (emo-desktop M38, re-pinned by the
+# T-47 round's banner-in-the-ring and SGR paint): the session's end
 # state — the grid the machine's own line filled, the hosted script's
 # grouping a different one, so the digest is this run's own pin, not
 # the corpus golden's. The resized window's fold (emo-desktop M39):
-# the same discipline, the grid the new size's own derivation laid.
-term_digest=${TERM_DIGEST:-1906720596}
-term_resized_digest=${TERM_RESIZED_DIGEST:-4012110795}
+# the same discipline, the grid the new size's own derivation laid,
+# now after the caret beat and the scrollback's echo fill. `scroll` is
+# the wheel-up frame the grid paints one row back (T-47); `live` is
+# the frame the glass returns to on wheel-down; `pipe` is the in-place
+# exec child's line in the grid (T-46).
+term_digest=${TERM_DIGEST:-3060888271}
+term_resized_digest=${TERM_RESIZED_DIGEST:-1589536191}
+term_scroll_digest=${TERM_SCROLL_DIGEST:-2128679085}
+term_live_digest=${TERM_LIVE_DIGEST:-281265992}
+term_pipe_digest=${TERM_PIPE_DIGEST:-478125039}
 # The child session's folds (A38.2's forked dash, T-45's ride): the
 # same window, the glass showing dash's prompt and the command's
 # answer beside the terminal's local echo — each fold its own pin.
 term_dash_digest=${TERM_DASH_DIGEST:-2029428700}
-term_dash_resized_digest=${TERM_DASH_RESIZED_DIGEST:-2432509523}
+term_dash_resized_digest=${TERM_DASH_RESIZED_DIGEST:-2148826752}
+term_dash_scroll_digest=${TERM_DASH_SCROLL_DIGEST:-1866100398}
+term_dash_live_digest=${TERM_DASH_LIVE_DIGEST:-268045833}
 app_line() {
   echo "$apps_digests" | sed -n "${1}p"
 }
@@ -1780,6 +1793,11 @@ PYEOF
   btn() {
     qmp '{"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"down":'"$1"',"button":"left"}}]}}'
   }
+  # The wheel (T-47): the relative event the focused window's reader
+  # takes as its scrollback offset — QEMU's wheel button posts REL_WHEEL.
+  wheel() {
+    qmp '{"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"down":true,"button":"'"$1"'"}}]}}'
+  }
   # The notification surface's fold (emo-desktop M25, A25.3): a
   # screendump's rectangle folded the round way (radius 10, the walk's
   # mask), the number the surface's own `frame` line printed and the
@@ -2577,9 +2595,13 @@ PYLOCK
     dash_path=yes
   fi
   local term_pin="$term_digest" termr_pin="$term_resized_digest" d56=0
+  local scroll_pin="$term_scroll_digest" live_pin="$term_live_digest"
+  local pipe_pin="$term_pipe_digest"
   if [ "$dash_path" = yes ]; then
     term_pin="$term_dash_digest"
     termr_pin="$term_dash_resized_digest"
+    scroll_pin="$term_dash_scroll_digest"
+    live_pin="$term_dash_live_digest"
     d56=$(grep -caF -- 'drain 56' "$log")
   fi
   # the exec is the silent kind (the dock's slots answer `up`, the
@@ -2617,6 +2639,77 @@ PYLOCK
   sleep 0.5
   hmp 'screendump .term.ppm'
   WW=880 WH=560 apps_is .term.ppm 250 130 "$term_pin" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal session' 'doc:boot.txt,doc:hello.txt' 0 ''
+  # The line's caret kernel (T-47, A33.1's road): `echo acb`, Left twice
+  # to the line's middle, an inserted `x` (the redraw's 17-byte echo),
+  # Delete of the byte under the caret (18), Home back to the line's
+  # head (7), End to its tail (8), and the newline's command answer —
+  # `echo axb` — every drain the same in both session shapes, the
+  # answer's drain the shape's own (the in-place line's output and
+  # prompt 13; dash's local newline echo and the child's `axb\n# ` 6).
+  local t0 d1_0 kl0 d17 d18 d7 d8
+  t0=$(grep -caF -- 'type ' "$log" || true)
+  d1_0=$(grep -caF -- 'drain 1' "$log" || true)
+  printf 'echo acb' >&3
+  await_count 'type ' $((t0 + 8))
+  await_count 'drain 1' $((d1_0 + 8))
+  kl0=$(grep -caF -- 'key left' "$log" || true)
+  hmp 'sendkey left'
+  await_count 'key left' $((kl0 + 1))
+  hmp 'sendkey left'
+  await_count 'key left' $((kl0 + 2))
+  await_count 'drain 1' $((d1_0 + 10))
+  d17=$(grep -caF -- 'drain 17' "$log" || true)
+  printf 'x' >&3
+  await_count 'drain 17' $((d17 + 1))
+  d18=$(grep -caF -- 'drain 18' "$log" || true)
+  hmp 'sendkey delete'
+  await_count 'drain 18' $((d18 + 1))
+  d7=$(grep -caF -- 'drain 7' "$log" || true)
+  hmp 'sendkey home'
+  await_count 'drain 7' $((d7 + 1))
+  d8=$(grep -caF -- 'drain 8' "$log" || true)
+  hmp 'sendkey end'
+  await_count 'drain 8' $((d8 + 1))
+  if [ "$dash_path" = yes ]; then
+    d6=$(grep -caF -- 'drain 6' "$log" || true)
+    printf '\n' >&3
+    await_count 'drain 6' $((d6 + 1))
+  else
+    d13=$(grep -caF -- 'drain 13' "$log" || true)
+    printf '\n' >&3
+    await_count 'drain 13' $((d13 + 1))
+  fi
+  # The scrollback ring and the wheel behind the glass (T-47): ten
+  # `echo lN` lines fill the screen past its rows and push the oldest
+  # rows into the history; the wheel-up words walk the repaint offset
+  # back two rows (the first one rendered: `scroll_pin`) and the
+  # wheel-downs return the live glass (`live_pin`), the dash build
+  # waiting each command's `lN\n# ` five-byte answer as well.
+  local i nl0 d50 live_n scroll_n
+  for i in 0 1 2 3 4 5 6 7 8 9; do
+    nl0=$(grep -caF -- 'type newline' "$log" || true)
+    if [ "$dash_path" = yes ]; then
+      d50=$(grep -caF -- 'drain 5' "$log" || true)
+    fi
+    printf 'echo l%s\n' "$i" >&3
+    await_count 'type newline' $((nl0 + 1))
+    if [ "$dash_path" = yes ]; then
+      await_count 'drain 5' $((d50 + 1))
+    fi
+  done
+  sleep 0.5
+  live_n=$(grep -caF -- "frame $live_pin" "$log" || true)
+  scroll_n=$(grep -caF -- "frame $scroll_pin" "$log" || true)
+  wheel wheel-up
+  await 'wheel 1 1'
+  await_count "frame $scroll_pin" $((scroll_n + 1))
+  wheel wheel-up
+  await 'wheel 1 2'
+  wheel wheel-down
+  await 'wheel -1 1'
+  wheel wheel-down
+  await 'wheel -1 0'
+  await_count "frame $live_pin" $((live_n + 1))
   # The window's resize (emo-desktop M39): the shifted arrows grow the
   # session's window — the ask the verb's (the compositor's run swap,
   # the comp lines the blank frame's and the repaint's own), the event
@@ -2643,7 +2736,7 @@ PYLOCK
   if [ "$dash_path" = no ]; then
     feed 'exec chello.elf pipechild'
     await 'drain 14'
-    await 'frame 2891134523'
+    await "frame $pipe_pin"
     if grep -qF -- 'pipe greeting' "$log"; then
       echo "run.sh: the in-place session's child reached the serial console" >&2
       kill "$qemu_pid" 2>/dev/null || true
@@ -3078,15 +3171,17 @@ PYLOCK
   # named dash.elf — the default build's does not — and its two extra
   # files (dash.elf and its acceptance script) move the proof's list
   # and the two mounts, and the terminal's child session leaves its
-  # forks' frames in the ledger (`frames 3477 3182`, T-46's terminal
-  # image geometry moved T-45's `frames 3473 3179`). The default build
+  # forks' frames in the ledger (`frames 3487 3192`; T-46's terminal
+  # image geometry moved T-45's `frames 3473 3179` to `3477 3182`, and
+  # the T-47 round's terminal beats add ten balanced takes and returns
+  # to that pair). The default build
   # keeps its own mounts and list, its ledger pair the one below.
-  local dm1="$mount1" dm2="$mount2" dfsls='fs ls 11' dframes='frames 3093 2801'
+  local dm1="$mount1" dm2="$mount2" dfsls='fs ls 11' dframes='frames 3101 2809'
   if [ "$dash_path" = yes ]; then
     dm1='fs gen 3 files 13'
     dm2='fs gen 4 files 13'
     dfsls='fs ls 13'
-    dframes='frames 3477 3182'
+    dframes='frames 3487 3192'
   fi
   # The search for each line starts past the previous match's byte (the
   # frames' checks' rule): a line the wire says twice — the desk pass's
@@ -3098,7 +3193,9 @@ PYLOCK
   # was the Dec 12 compiler's pair): the pre-T-46 pair was '3054 2763'
   # (live net 291). The default build's in-place exec child (the
   # `pipechild` beat) adds 39 takes and 38 returns (net +1), so the
-  # default pair is '3093 2801' (net 292).
+  # pre-T-47 pair was '3093 2801' (net 292); the T-47 round's caret,
+  # scrollback and wheel beats add eight balanced takes and returns,
+  # so the default pair is '3101 2809' (net 292).
   for line in 'sv39 8 0x8' 'blk 16384 ready' 'gpu 1920x1080 ready' 'input ready' 'pointer ready' 'gpu flush ok' 'gpu 1920x1080 ready' 'gpu restart ok' "$dm1" '0:97' '1:98' '2:99' '3:100' '4:101' "$dm2" 'fs restart ok' 'user: staged' 'U-MODE 500500' 'gate 500500 w0 r2' 'echo 88' 'fs rw ok' "$dfsls" 'doomed' 'user fault 21 cause 13' 'addr 0x80000000' 'greedy' 'user heap 22 gone' 'smash' 'user fault 23 cause 15' 'addr 0x40000000' 'reach' 'user fault 24 cause 15' 'addr 0xffffffc080200000' 'born' 'wait 7' 'output 1920x1080' 'present ok' 'byte 97' 'byte 98' 'byte 113' 'screen 0x86800000 ok' 'screen r5' 'keys?' 'key 1 16 1' 'byte 75' 'move 0 16384' 'move 1 16384' 'present r3' 'close r4' 'win 1' 'present r4' 'role toplevel r4' 'win ok' 'win sum 2803875840' 'format 0 ok' 'format 1 r4' 'scale 1 ok' 'scale 2 ok' 'scale 0 r4' 'shape 10 16 ok' 'shape r4' 'protocol 1' 'comp 0 0 765722774' 'win shown' 'comp 48 32 879805928' 'popup up' 'comp 400 32 4030835270' 'sub up' 'parent panel r4' 'comp 0 1048 3014083584' 'panel up' 'parent gone r4' 'resize role r4' 'win moved' 'comp 16 32 2015241062' 'win focused' 'comp 16 32 ' 'resize 576 160 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'resize event 576 160' 'resize r4' 'comp 16 32 ' 'resize 512 128 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'popup closed' 'sub closed' 'panel closed' 'win closed' 'win 0' 'comp 96 320 168531364' 'client up 5' 'user fault 29 cause 15' 'addr 0x20000000' 'comp reclaim 29' 'comp 512 320 129906084' 'client up 6' 'client back' 'desk range 32767 32767' 'desk a 7' 'desk b 8' 'comp 64 128' 'comp 576 384' 'desk focus 7' 'desk key 7 1' 'desk focus 8' 'desk drag 8 96 160' 'desk drag 8 576 384' 'desk key 8 1' 'desk b 10' 'comp 64 128' 'desk assign a 1' 'desk word 768' 'comp 0 0' 'desk word 769' 'comp 64 128' 'desk assign a 0' 'desk word 257' 'comp 0 0' 'desk word 256' 'desk 0' ' _____                   ' $'\033[36m   ____     ____  ' 'emo-os>' 'clock ' 'comp 0 0 884125748' 'desktop icons 2' 'comp 0 0' 'comp 0 1040' 'desktop counter up' 'comp 0 1040' 'comp 0 0' 'comp 768 476' 'add 1' 'sub 0' 'desktop files up' 'comp 0 1040' 'comp 0 0' 'comp 374 238' 'sel files.emo' 'open files.emo' 'desktop editor up' 'comp 0 1040' 'comp 0 0' 'comp 374 476' 'put a' 'newline' 'put b' 'shortcut desk 1' 'shortcut desk 0' 'comp 868 590' 'comp 768 476' 'comp 772 500' 'comp 0 212' 'comp 4 236' 'comp 768 476' 'comp 772 500' 'comp 768 476' 'comp 768 476' 'comp 772 500' 'desktop counter exit 0' 'comp 0 1040' 'comp 0 0' 'desktop files exit 0' 'comp 0 1040' 'comp 0 0' 'desktop editor exit 0' 'comp 0 1040' 'comp 0 0' 'desk 1' 'comp 0 0' 'desktop counter up' 'comp 0 1040' 'desk 513' 'comp 0 0' "frame $(app_line 1)" 'desk 514' 'comp 0 0' 'comp 768 476' 'desktop counter exit 0' 'comp 0 1040' 'desk 1' 'comp 0 0' 'desk 0' 'comp 0 0' 'comp 1636 32' 'comp 0 0' 'comp 0 0' 'commands: help echo ls cat write rm counter exec passwd lock poweroff' 'echo repl answers' 'hello.txt' 'comp 0 0' 'EmoOS boots from disk' 'comp 0 0' 'cat: no such file' 'bogus: unknown command' 'exec: bad argument' 'desktop: no such file' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel" "frame $notify_panel_dnd" 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel2" 'spin still' 'spin done' 'poweroff' 'dma 0xffffffc08' "$dframes"; do
     pos=$(grep -aboF -- "$line" "$log" | cut -d: -f1 | awk -v p="$prev" '$1 > p { print; exit }' || true)
     if [ -z "$pos" ]; then
