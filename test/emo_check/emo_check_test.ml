@@ -2602,7 +2602,7 @@ println(v + n + k + s + rv + total + roots.length() + blocks.length())|}
               (List.exists
                  (fun d -> d.Diagnostic.code = Some "E4032")
                  diagnostics))
-          [ "ocaml"; "typescript"; "wasm"; "browser"; "beam" ]);
+          [ "ocaml"; "typescript"; "wasm"; "beam" ]);
     tc "the interpreter admits the doors and types them" (fun () ->
         let clean = check_on "interpreter" every_door in
         Alcotest.(check int) "clean on the interpreter" 0 (List.length clean));

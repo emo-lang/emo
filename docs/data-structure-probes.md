@@ -40,7 +40,7 @@ errors that cascade from the first, are left out. Timings are
 magnitude, and each range spans every run made. Code excerpts are the
 probes' own, with the members a finding does not depend on left out.
 
-Not probed: the `typescript`, `browser`, `wasm`, `beam`, and `riscv64`
+Not probed: the `typescript`, `wasm`, `beam`, and `riscv64`
 targets, and the interpreter. The `ocaml` target appears once, in the
 cycle probe. The probe index at the end lists every probe with its
 result.

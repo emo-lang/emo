@@ -8,7 +8,6 @@
 | [`debug`](debug.md) | 无头后端与稳定文本形式(`ui` 的一个模块) |
 | [`ui_macos`](ui_macos.md) | macOS/AppKit 后端 |
 | [`ui_gtk`](ui_gtk.md) | GTK 4 后端 |
-| [`ui_browser`](ui_browser.md) | DOM 后端 |
 | [`ui_corpus`](ui_corpus.md) | 每个后端都运行的共享应用 |
 | [`ui_calculator`](ui_calculator.md) | 计算器，`apps/` 下的第一个应用 |
 

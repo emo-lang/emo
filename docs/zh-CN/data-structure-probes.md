@@ -33,7 +33,7 @@ Emo 只有一种用户自定义类型的记法——`class`——旁边是 `inte
 同一台 arm64 Mac 上的 `time.mono()` 读数，只作数量级看，每个区间都
 覆盖全部做过的运行。代码摘录取自探测本身，结论不依赖的成员从略。
 
-未探测：`typescript`、`browser`、`wasm`、`beam`、`riscv64` 各目标，
+未探测：`typescript`、`wasm`、`beam`、`riscv64` 各目标，
 以及解释器。`ocaml` 目标出现一次，在环的那个探测里。文末的探测索引
 列出每个探测及其结果。
 

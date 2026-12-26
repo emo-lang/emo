@@ -4,7 +4,7 @@
 
 ## 简短的回答
 
-EmoUI 证明了一件事：同一棵声明式树能渲染到终端、服务端渲染的页面、AppKit 窗口、GTK 4 窗口、浏览器 DOM 和 EmoOS 帧缓冲，并且凡是能比字节的地方都逐字节一致。除此之外，它还没有被要求做更多。对照上面的问题，缺的是六组能力，而其中前四组大都可追溯到核心里的一行——后端每次事件只交给应用一个整数：
+EmoUI 证明了一件事：同一棵声明式树能渲染到终端、服务端渲染的页面、AppKit 窗口、GTK 4 窗口和 EmoOS 帧缓冲，并且凡是能比字节的地方都逐字节一致。除此之外，它还没有被要求做更多。对照上面的问题，缺的是六组能力，而其中前四组大都可追溯到核心里的一行——后端每次事件只交给应用一个整数：
 
 ```emo
 interface Events {
@@ -32,7 +32,6 @@ interface Events {
 | `debug` | 一份文本日志 | 这份日志 | 没有——由外部步进 |
 | `ui_macos` | 经 `shim.m` 走 AppKit | 一个窗口、标签、按钮 | 按钮点击 |
 | `ui_gtk` | 经 `shim.c` 走 GTK 4 | 一个窗口、标签、按钮 | 按钮点击 |
-| `ui_browser` | 在 `dom_*` 之上的 DOM | `span`、`button`、`input`(只读)、`img`、`div` | 按钮点击 |
 | `ui_fb`(`projects/emo-desktop/fb`) | 像素与 Strike 字体 | 画出来的表面 | 一串 tag:seat 的按键，以及解析到某个 `Button` 矩形上的指针点击 |
 | Wayland 上的 `ui_fb`(`projects/emo-desktop/wayland`) | 合成器表面上的帧缓冲 | 画出来的表面，若干顶层窗口 | seat 的按键与指针，在核心之外解码 |
 
@@ -42,13 +41,13 @@ interface Events {
 
 **文本输入。** *载荷的那一半已于 2026-11-28 落地(`feat/emo-ui`);下面的键盘与焦点那一半仍然开着。* `TextInput` 现在带事件，`deliver(tag, text)` 带着键入的文本：Web 与原生后端握住可编辑控件，把每个字段的文本经 `Registry.on_text` 登记的 tag 投回;kept 字段的文本在中间的多次渲染里保得住;SSR 字段的值以 `emo-<tag>` 之名随 POST 到达。注册表「每个值一个 tag」的限制随之了结(按名字去重的工厂取代了按值的 tag)。这个字段仍然没有自己的按键事件——没有焦点、没有应用看得见的插入点、没有 Tab 遍历——那是下面一段的事。
 
-落地之前：`TextInput` 展示模型的值，不带事件，所以在每个后端都是只读的：`ui_ssr` 输出 `readonly`，`ui_browser` 设置 `readOnly`，原生后端把它做成一个标签。没有任何应用能通过核心在任何平台上拿到一行键入的文本。
+落地之前：`TextInput` 展示模型的值，不带事件，所以在每个后端都是只读的：`ui_ssr` 输出 `readonly`，原生后端把它做成一个标签。没有任何应用能通过核心在任何平台上拿到一行键入的文本。
 
-**键盘与焦点。** *键的那一半已于同日落地(2026-11-28，`feat/emo-ui`)：事件是 `deliver(tag, text, key)`，一个字段用 `on_input` 登记一个 tag 同时收文本与键，后端把 toolkit 不消费的键——拥有字段处 Enter,GTK 与 DOM 加 Escape——投到焦点字段的 tag 上。焦点本身保持 toolkit 内部，已决定：路由键需要焦点控件，而 toolkit 本来就知道;焦点**模型**——事件、转向、应用看得见的插入点、核心里的 Tab 遍历——是下一个输入模型轮，在它落地之前，应用依旧问不出哪个控件握着键盘。*经由核心接缝的其余部分，后端能递交的事件只有按钮的点击——保留控件的三个后端接的恰恰只有这一个(`projects/emo-ui/macos/shim.m`、`projects/emo-ui/gtk/shim.c`、`projects/emo-ui/browser/ui_browser.emo` 的 `dom_connect`)——终端上则是一份脚本化的列表。真实的按键和真实的指针位置，只在桌面项目自己解码它们的地方才到达，也就是帧缓冲的 seat 和 Wayland 客户端的 `LiveInput`，并经 raw loop 以整数交给 `update`，由应用自己去解释。核心里没有焦点：没有被聚焦的节点，没有焦点顺序，没有 Tab 遍历，应用也没法问哪个控件正握着键盘。
+**键盘与焦点。** *键的那一半已于同日落地(2026-11-28，`feat/emo-ui`)：事件是 `deliver(tag, text, key)`，一个字段用 `on_input` 登记一个 tag 同时收文本与键，后端把 toolkit 不消费的键——拥有字段处 Enter,GTK 加 Escape——投到焦点字段的 tag 上。焦点本身保持 toolkit 内部，已决定：路由键需要焦点控件，而 toolkit 本来就知道;焦点**模型**——事件、转向、应用看得见的插入点、核心里的 Tab 遍历——是下一个输入模型轮，在它落地之前，应用依旧问不出哪个控件握着键盘。*经由核心接缝的其余部分，后端能递交的事件只有按钮的点击——保留控件的两个后端接的恰恰只有这一个(`projects/emo-ui/macos/shim.m`、`projects/emo-ui/gtk/shim.c`)——终端上则是一份脚本化的列表。真实的按键和真实的指针位置，只在桌面项目自己解码它们的地方才到达，也就是帧缓冲的 seat 和 Wayland 客户端的 `LiveInput`，并经 raw loop 以整数交给 `update`，由应用自己去解释。核心里没有焦点：没有被聚焦的节点，没有焦点顺序，没有 Tab 遍历，应用也没法问哪个控件正握着键盘。
 
-**指针与滚动。** *指针那一半已于 2026-11-28 落地(step 97)：`Pointer.point(tag, kind, x, y, dx, dy, mods)`，坐标局部于 canvas 的帧，悬停、拖拽、滚轮俱全。滚动那一半已于 2026-11-29 落地(step 104)：`Scroll` 带指针事件 tag(`scrolled_event`)，`scroll_by`/`scroll_clamp` 移动并夹紧模型的偏移，Web 两端不再自己滚动而是按偏移绘制，每个后端都按视口的帧对滚轮做命中测试。这里剩下的只有右键菜单。*
+**指针与滚动。** *指针那一半已于 2026-11-28 落地(step 97)：`Pointer.point(tag, kind, x, y, dx, dy, mods)`，坐标局部于 canvas 的帧，悬停、拖拽、滚轮俱全。滚动那一半已于 2026-11-29 落地(step 104)：`Scroll` 带指针事件 tag(`scrolled_event`)，`scroll_by`/`scroll_clamp` 移动并夹紧模型的偏移，每个后端都按视口的帧对滚轮做命中测试。这里剩下的只有右键菜单。*
 
-**窗口事件。** *已于 2026-11-29 落地(step 104)。* 窗口是可读的 `ui.Window`(宽、高、scale)，后端经结构化的 `Screen` 回答;resize 是 `on_resize` 订阅，经同一个 `Events` sink 递交，于是 `update` 重读事实并重排;原生与 Web 后端报告实时尺寸。剩下的：某个 toolkit 不宣告的 scale 变化，要等到下一次递交才被读到。
+**窗口事件。** *已于 2026-11-29 落地(step 104)。* 窗口是可读的 `ui.Window`(宽、高、scale)，后端经结构化的 `Screen` 回答;resize 是 `on_resize` 订阅，经同一个 `Events` sink 递交，于是 `update` 重读事实并重排;原生后端报告实时尺寸。剩下的：某个 toolkit 不宣告的 scale 变化，要等到下一次递交才被读到。
 
 ## 2. 组件词表
 
@@ -60,13 +59,13 @@ interface Events {
 
 ## 3. 样式与排版
 
-*颜色、排版与边框已落地——step 100，2026-11-29。* `Style` 带一个 `Look` 值：ink 与 fill(打包 RGBA word，放在 `(R, Int64)` 里)、一个字体族、可选字号、`regular`/`bold` 字重，以及一个边框宽度与颜色，各由一个 `with_*` 拷贝设置。每个后端绘制其平台能兑现的部分——Web 后端发出 CSS，终端发出 truecolor SGR，AppKit 与 GTK 用各自工具包的——而 `ui.text_width` 按字号测量一段文本，于是盒子随排版撑宽。style 语料(`projects/emo-ui/style_corpus/`)在解释器与全部五个编译 target 上逐字节一致。
+*颜色、排版与边框已落地——step 100，2026-11-29。* `Style` 带一个 `Look` 值：ink 与 fill(打包 RGBA word，放在 `(R, Int64)` 里)、一个字体族、可选字号、`regular`/`bold` 字重，以及一个边框宽度与颜色，各由一个 `with_*` 拷贝设置。每个后端绘制其平台能兑现的部分——AppKit 与 GTK 用各自工具包的——而 `ui.text_width` 按字号测量一段文本，于是盒子随排版撑宽。style 语料(`projects/emo-ui/style_corpus/`)在解释器与全部五个编译 target 上逐字节一致。
 
-它没有关掉什么：*主题与绘制事实已于 2026-11-29 落地(step 106)：*`Theme` 是 `with_theme` 合并一次的值，`radius`、`opacity`、`visible` 与 `float` 骑在 `Style` 上。*折行已于 2026-11-29 落地(step 105)：*`Wrap`(`no_wrap`/`words`/`ellipsis`)骑在 `Style` 上，`ui.paragraph` 是 words 形态，每个后端用自己的布局执行它。*富样式已于 2026-12-10 落地(step 108)：*逐边 `Insets`、四个尺寸上下界、宽高比、溢出裁剪、文本对齐，以及渐变、斜体和阴影——Web 后端映射全部字段;原生盒模型测量布局事实，macOS 与 GTK 的 shim 通过 `ui_set_*` 动词把渐变、斜体面、阴影和文本座位交给工具包;帧缓冲的遍历(`projects/emo-desktop/fb/ui_fb.emo`)测量 insets、上下界、宽高比和文本座位，并画出渐变、阴影、文本座位与容器的溢出裁剪。原生遍历仍忽略溢出裁剪(叶子整体画出)，帧缓冲的单一字体面也忽略斜体。*仍然开着：*选区、剪贴板和输入法，核心与任何托管后端里都还没有;金属桌面长出的剪贴板是它自己的(`projects/emo-desktop/docs/TASKS.md`，M34)。字体是工具包解析的字体族名，不是核心加载的字体文件——帧缓冲的 `raster.Strike` 仍是它自己的。布局的层叠来自 overlay 的绘制顺序、绝对放置来自 `float`(step 106)；z-order 暂时否决——子节点画在数组里它站的位置，需要跨过后面子树时用 `overlay` 或 `float`——而文本测量仍是 `0.6 × size` 的估算，不是真实度量：原生盒模型与 `ui.text_width` 在这个估算上一致，平台精确的度量是后端会提供的 `Meter`。同一个样式数字仍不是同一个长度：`box.emo` 以 point 量它，`ui_tui` 以字符格，`projects/emo-ui/browser/css.emo` 以 CSS 像素。评估文档在这里不许诺任何事：「no layout parity guarantee」——不保证布局一致——就在它列出的 v1 不提供的东西之中([`emo-ui.md`](emo-ui.md)，Risks)。
+它没有关掉什么：*主题与绘制事实已于 2026-11-29 落地(step 106)：*`Theme` 是 `with_theme` 合并一次的值，`radius`、`opacity`、`visible` 与 `float` 骑在 `Style` 上。*折行已于 2026-11-29 落地(step 105)：*`Wrap`(`no_wrap`/`words`/`ellipsis`)骑在 `Style` 上，`ui.paragraph` 是 words 形态，每个后端用自己的布局执行它。*富样式已于 2026-12-10 落地(step 108)：*逐边 `Insets`、四个尺寸上下界、宽高比、溢出裁剪、文本对齐，以及渐变、斜体和阴影——原生盒模型测量布局事实，macOS 与 GTK 的 shim 通过 `ui_set_*` 动词把渐变、斜体面、阴影和文本座位交给工具包;帧缓冲的遍历(`projects/emo-desktop/fb/ui_fb.emo`)测量 insets、上下界、宽高比和文本座位，并画出渐变、阴影、文本座位与容器的溢出裁剪。原生遍历仍忽略溢出裁剪(叶子整体画出)，帧缓冲的单一字体面也忽略斜体。*仍然开着：*选区、剪贴板和输入法，核心与任何托管后端里都还没有;金属桌面长出的剪贴板是它自己的(`projects/emo-desktop/docs/TASKS.md`，M34)。字体是工具包解析的字体族名，不是核心加载的字体文件——帧缓冲的 `raster.Strike` 仍是它自己的。布局的层叠来自 overlay 的绘制顺序、绝对放置来自 `float`(step 106)；z-order 暂时否决——子节点画在数组里它站的位置，需要跨过后面子树时用 `overlay` 或 `float`——而文本测量仍是 `0.6 × size` 的估算，不是真实度量：原生盒模型与 `ui.text_width` 在这个估算上一致，平台精确的度量是后端会提供的 `Meter`。同一个样式数字仍不是同一个长度：`box.emo` 以 point 量它，`ui_tui` 以字符格。评估文档在这里不许诺任何事：「no layout parity guarantee」——不保证布局一致——就在它列出的 v1 不提供的东西之中([`emo-ui.md`](emo-ui.md)，Risks)。
 
 ## 4. 应用架构
 
-**副作用与异步工作。** *clock 已落地——step 99，2026-11-29。* 订阅是值——`timer`、`once`、`frame` 或 `channel`，各自带一个 registry tag 与周期——循环在每次投递后把当前集合交给后端的 `Clock`。tag 是应用自己的消息，经与点击相同的 sink 到达，`update` 从不改动。`run_subs`/`run_subs_raw` 在不动 `run` 的前提下加上 `subs` 函数与 clock;`ManualClock` 不靠墙钟就能步进一个测试或语料。浏览器用 `setInterval`/`setTimeout` 与 `requestAnimationFrame`，AppKit 用 `NSTimer`，GTK 用 `g_timeout` source。评估文档点出的那个原因——`ui_run()` 所阻塞的线程归工具包所有——正是 clock 属于后端而非调度器的理由：一次来自别的线程的投递，需要把 sink 跨线程编组。它没有关掉什么：`channel` 有种类与投递但没有传输(浏览器 host 的网络调用是后面的一级)，Emo 自己的进程调度器仍不由工具包循环驱动，而且 clock 不是时间轮——订阅集合整体替换，对模型自己的集合是对的，对成千上万个独立定时器则浪费。
+**副作用与异步工作。** *clock 已落地——step 99，2026-11-29。* 订阅是值——`timer`、`once`、`frame` 或 `channel`，各自带一个 registry tag 与周期——循环在每次投递后把当前集合交给后端的 `Clock`。tag 是应用自己的消息，经与点击相同的 sink 到达，`update` 从不改动。`run_subs`/`run_subs_raw` 在不动 `run` 的前提下加上 `subs` 函数与 clock;`ManualClock` 不靠墙钟就能步进一个测试或语料。AppKit 用 `NSTimer`，GTK 用 `g_timeout` source。评估文档点出的那个原因——`ui_run()` 所阻塞的线程归工具包所有——正是 clock 属于后端而非调度器的理由：一次来自别的线程的投递，需要把 sink 跨线程编组。它没有关掉什么：`channel` 有种类与投递但没有传输，Emo 自己的进程调度器仍不由工具包循环驱动，而且 clock 不是时间轮——订阅集合整体替换，对模型自己的集合是对的，对成千上万个独立定时器则浪费。
 
 **从错误中恢复。**「A raise cannot be caught — Emo has no catch construct」——raise 接不住，Emo 没有 catch 构造([`intro/syntax.md`](intro/syntax.md));未处理的错误会结束它所在的那个进程([`intro/concurrency.md`](intro/concurrency.md))。事件循环跑在一个进程里，所以一个事件处理器里的异常会结束整个应用。语言提供的隔离单元是进程，而由许多进程搭成的 UI，恰恰是双事件循环那个问题尚未回答的东西。
 
@@ -76,7 +75,7 @@ interface Events {
 
 ## 5. 平台覆盖
 
-EmoUI 抵达 macOS、经 GTK 4 与经 Wayland 的 Linux、浏览器、终端和 EmoOS。它没有原生抵达 Windows——工具链自身只支持 WSL2([`toolchain-distribution.md`](toolchain-distribution.md))——也没有抵达任何移动平台。没有无障碍：没有任何角色、标签或焦点状态到达平台的无障碍树;树里唯一一次提到无障碍，是 GTK 门禁把它关掉。对核心而言文本就是字节;从右到左的布局和输入法在树里任何地方都没有出现。也没有打包方案：「No packaging/app-store story」正是 [`emo-ui-check.md`](emo-ui-check.md) 列为刻意不做的那一条。
+EmoUI 抵达 macOS、经 GTK 4 与经 Wayland 的 Linux、终端和 EmoOS。它没有原生抵达 Windows——工具链自身只支持 WSL2([`toolchain-distribution.md`](toolchain-distribution.md))——也没有抵达任何移动平台。没有无障碍：没有任何角色、标签或焦点状态到达平台的无障碍树;树里唯一一次提到无障碍，是 GTK 门禁把它关掉。对核心而言文本就是字节;从右到左的布局和输入法在树里任何地方都没有出现。也没有打包方案：「No packaging/app-store story」正是 [`emo-ui-check.md`](emo-ui-check.md) 列为刻意不做的那一条。
 
 ## 6. 语言给了什么，又扣住了什么
 

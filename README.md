@@ -10,7 +10,7 @@ Emo is **clean, explicit, and intuitive**. It draws on three decades of open-sou
 
 - **Highly expressive syntax.** Code should read naturally and say what it means.
 - **Principle of least surprise.** The language rules should match programmer intuition; things should work the way you expect them to.
-- **Multiple compilation targets.** Emo compiles to native executables, to WebAssembly, to other languages such as TypeScript, to browser-ready bundles, to the BEAM virtual machine, and to bare metal (the `riscv64` target — see EmoOS). The interpreter runs a program directly, no artifact needed; [`docs/demo-targets.md`](docs/demo-targets.md) walks one project through all seven build targets.
+- **Multiple compilation targets.** Emo compiles to native executables, to WebAssembly, to other languages such as TypeScript, to the BEAM virtual machine, and to bare metal (the `riscv64` target — see EmoOS). The interpreter runs a program directly, no artifact needed; [`docs/demo-targets.md`](docs/demo-targets.md) walks one project through all six build targets.
 
 ## Install
 
@@ -33,7 +33,7 @@ Wherever you installed from, `emo doctor` checks the environment per target and 
 
 ## EmoUI
 
-[EmoUI](projects/emo-ui) is the component-based UI framework written in Emo: one declarative tree of components rendering on a terminal, a server-rendered page, a macOS/AppKit window, a GTK 4 window, and the browser DOM. Emo's syntax is shaped to serve it, and the principle is **no template language — the UI is plain Emo code**, the same philosophy as configuration. A component tree is nested calls over an explicit `Array[ui.Node]`:
+[EmoUI](projects/emo-ui) is the component-based UI framework written in Emo: one declarative tree of components rendering on a macOS/AppKit window and a GTK 4 window. Emo's syntax is shaped to serve it, and the principle is **no template language — the UI is plain Emo code**, the same philosophy as configuration. A component tree is nested calls over an explicit `Array[ui.Node]`:
 
 ```emo
 def card(user User) ui.Node {
@@ -62,10 +62,10 @@ The framework is settled design:
 - **One tree type.** `ui.Node` is an interface; `Column`, `Row`, `Text`, `Button`, `TextInput`, `Image`, `Spacer` and `Scroll` are classes with typed props, reached through lowercase constructors (`ui.column`, `ui.text`, `ui.button`, …). A name means the same component on every backend.
 - **Typed styles.** `ui.Style` is a typed value built by `ui.style()` and copied with `with_padding`, `with_gap`, `with_align`, `with_grow`, `with_width` and `with_height` — no stringly map and no default parameters. Its properties are the portable layout vocabulary each backend maps onto its platform's own layout engine.
 - **Elm state.** An application is a model, a pure `update`, a pure `view`, and a backend: `ui.run(view, update, model, backend)`. `view` receives the loop's `Registry`, registers each typed message with `reg.on(msg)` — or a field's factory with `reg.on_input(name, make)`, one stable tag per field for its text and its keys — and gets back the tag the backend delivers; the application's types never cross the backend seam.
-- **One backend seam.** A backend implements `ui.Backend` — `mount(root, events)`, `patch(old, new)`, `run()` — and knows an event as `deliver(tag, text, key)`: a click is `("", 0)`, a field's typed text rides as the text, a key the toolkit does not consume rides as the key on the focused field's tag, and a backend that owns the widget keeps a person's keystrokes across renders. The backend packages are `ui_tui`, `ui_ssr`, `ui_macos`, `ui_gtk` and `ui_browser`, plus the headless `ui.debug`.
-- **One app, every backend.** `emo/ui_corpus` is a shared application the gates run unchanged on every backend — its form takes typed text, and one typed step runs on every entry; its debug and SSR entries produce identical bytes on the five hosted targets `c`, `ocaml`, `typescript`, `wasm`, and `beam`.
+- **One backend seam.** A backend implements `ui.Backend` — `mount(root, events)`, `patch(old, new)`, `run()` — and knows an event as `deliver(tag, text, key)`: a click is `("", 0)`, a field's typed text rides as the text, a key the toolkit does not consume rides as the key on the focused field's tag, and a backend that owns the widget keeps a person's keystrokes across renders. The backend packages are `ui_macos` and `ui_gtk`, plus the headless `ui.debug`.
+- **One app, every backend.** `emo/ui_corpus` is a shared application the gates run unchanged on every backend — its form takes typed text, and one typed step runs on every entry; its debug entry produces identical bytes on the five hosted targets `c`, `ocaml`, `typescript`, `wasm`, and `beam`.
 
-EmoUI is a project of its own under [`projects/emo-ui/`](projects/emo-ui), not a standard-library package, because its native backends carry per-platform shims and manifest fields (`.m`, `frameworks`, `pkg_config`) the standard library does not use. The package references live there: [`ui`](projects/emo-ui/docs/ui.md), [`debug`](projects/emo-ui/docs/debug.md), [`ui_tui`](projects/emo-ui/docs/ui_tui.md), [`ui_ssr`](projects/emo-ui/docs/ui_ssr.md), [`ui_macos`](projects/emo-ui/docs/ui_macos.md), [`ui_gtk`](projects/emo-ui/docs/ui_gtk.md), [`ui_browser`](projects/emo-ui/docs/ui_browser.md), [`ui_corpus`](projects/emo-ui/docs/ui_corpus.md).
+EmoUI is a project of its own under [`projects/emo-ui/`](projects/emo-ui), not a standard-library package, because its native backends carry per-platform shims and manifest fields (`.m`, `frameworks`, `pkg_config`) the standard library does not use. The package references live there: [`ui`](projects/emo-ui/docs/ui.md), [`debug`](projects/emo-ui/docs/debug.md), [`ui_macos`](projects/emo-ui/docs/ui_macos.md), [`ui_gtk`](projects/emo-ui/docs/ui_gtk.md), [`ui_corpus`](projects/emo-ui/docs/ui_corpus.md).
 
 ## EmoOS
 
@@ -154,7 +154,7 @@ The standard-library overview, every page under `docs/stdlib/`, the introduction
 
 Each project has its own documentation beside its code:
 
-- **EmoUI** — [`projects/emo-ui/docs/`](projects/emo-ui/docs/README.md): the component framework for the terminal, the server-rendered page, macOS, GTK 4, and the browser DOM.
+- **EmoUI** — [`projects/emo-ui/docs/`](projects/emo-ui/docs/README.md): the component framework for macOS and GTK 4.
 - **EmoOS** — [`projects/emo-os/`](projects/emo-os/README.md): the kernel, the shell, and the path to a complete operating system.
 - **Emo desktop** — [`projects/emo-desktop/`](projects/emo-desktop/README.md): the composited-window GUI on EmoOS's gate.
 - **EmoDB** — [`projects/emo-db/`](projects/emo-db/README.md), with the design record in [`docs/emo-db.md`](docs/emo-db.md): one SQL surface over two engines.

@@ -145,7 +145,7 @@ T0 只交付一个实现：`SvgRenderer`。终端渲染器(盲文/方块字符�
 `Bytes`，文本格式即其 UTF-8 字节。`svg`、`terminal` 与 `png` 经同一个
 与渲染器无关的 `render` 遍历同一张图。`Renderer`
 是绘图层自身的抽象，不是 Emo 的目标：Emo 的构建目标是
-`c`/`ocaml`/`typescript`/`browser`/`wasm`/`beam`/`riscv64`(解释器
+`c`/`ocaml`/`typescript`/`wasm`/`beam`/`riscv64`(解释器
 直接求值程序、不产生产物;见 `demo-targets.md`)，而 EmoUI 是跑在
 它们之上的库，其平台后端是 OS 工具包(AppKit、GTK 4)。EmoUI 当前的
 契约是摆放控件、没有绘制动词，所以今天它不是一个绘图后端(见第 5

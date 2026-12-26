@@ -32,7 +32,7 @@ Emo 不从 Go 借的是外表：语法、关键字、工具命名都是自己的
 二进制——旁边没有 OCaml 运行时，也没有解释器：
 
 - **原生代码，一次点名即可。** `emo build -t c` 目标为 `c`;另外还有 `ocaml`、
-  `typescript`、`wasm`、`beam`、`browser`，以及 freestanding 的
+  `typescript`、`wasm`、`beam`，以及 freestanding 的
   `riscv64` 镜像。
 - **保证的尾调用。** 循环与尾递归保持原生栈平坦;trampoline 是目标本身
   的一部分，不是提示。
@@ -133,9 +133,9 @@ Wasm，并由 `just tour` 逐字节比较输出，所以正文不会和语言脱
    新 model，以及一行等宽按钮。
 
 指南里两者都跑在 macOS/AppKit 窗口上;同一份 `view` 与 `update` 换个
-后端就搬到 GTK 4 窗口、终端、服务端页面或浏览器——这条接缝在指南和
+后端就搬到 GTK 4 窗口——这条接缝在指南和
 [`projects/emo-ui/README.md`](../../projects/emo-ui/README.zh-CN.md) 里
-解释。完整的演算应用、七个后端入口共享一个 app 模块，在
+解释。完整的演算应用、四个后端入口共享一个 app 模块，在
 [`projects/emo-ui/apps/calculator/`](../../projects/emo-ui/apps/calculator/)。
 
 读它：[`docs/emo-ui/intro.md`](emo-ui/intro.md)，或网页

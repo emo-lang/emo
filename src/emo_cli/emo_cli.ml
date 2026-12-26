@@ -255,9 +255,7 @@ let ocaml_target_ok () : bool =
    backend: ocaml (default) emits OCaml compiled by the OCaml
    toolchain; c emits C compiled by the system cc into a standalone
    binary; typescript emits one self-contained .ts file that runs on
-   Node; browser emits one .js bundle that runs in a page (the same
-   runtime with the browser host, types stripped by Node) plus an
-   index.html beside it that loads the bundle. A
+   Node. A
    `package.emo` is a manifest rather than a program, so it is refused
    like one (66) — `emo emoji build` is what builds a package. *)
 (* The cache key's compiler component: the running executable's own
@@ -377,55 +375,6 @@ let beam_stem_claims_otp_module (stem : string) : bool =
     Emo_tool.run_status ~timeout:Emo_tool.probe_deadline
       (Printf.sprintf "erl -noshell -eval %s" (Filename.quote query))
     = 65
-
-(* The browser target's artifact is a script a page loads, so a build also
-   leaves an index.html beside it that mounts `#emo-root` and pulls in the
-   bundle by its own name — the output opens in a browser without a page
-   written by hand. An index.html that is already there belongs to the
-   author (a styled page, a test harness), so it is kept, not overwritten;
-   the answer says whether one was written. *)
-let write_browser_page ~(out : string) : bool =
-  let page = Filename.concat (Filename.dirname out) "index.html" in
-  if Sys.file_exists page then false
-  else begin
-    let escape s =
-      let b = Buffer.create (String.length s) in
-      String.iter
-        (fun c ->
-          match c with
-          | '&' -> Buffer.add_string b "&amp;"
-          | '<' -> Buffer.add_string b "&lt;"
-          | '>' -> Buffer.add_string b "&gt;"
-          | '"' -> Buffer.add_string b "&quot;"
-          | c -> Buffer.add_char b c)
-        s;
-      Buffer.contents b
-    in
-    let html =
-      String.concat "\n"
-        [
-          "<!doctype html>";
-          "<html lang=\"en\">";
-          "<head>";
-          "  <meta charset=\"utf-8\">";
-          "  <meta name=\"viewport\" content=\"width=device-width, \
-           initial-scale=1\">";
-          "  <title>Emo</title>";
-          "</head>";
-          "<body>";
-          "  <div id=\"emo-root\"></div>";
-          Printf.sprintf "  <script src=\"%s\"></script>"
-            (escape (Filename.basename out));
-          "</body>";
-          "</html>";
-          "";
-        ]
-    in
-    let oc = open_out_bin page in
-    output_string oc html;
-    close_out oc;
-    true
-  end
 
 (* The last step of a cached build: the artifact leaves the build
    directory for the name the caller asked for. The copy failing is the
@@ -815,84 +764,6 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   deliver ~output:out cache_file;
                   Printf.printf "built %s\n" out;
                   0
-                end
-            | "browser" ->
-                (* One bundle for the page: the shared runtime core plus the
-               browser host, then the program. Browsers run no
-               TypeScript, so the build step strips the types with
-               Node's own stripper — Node >= 22.13, where
-               module.stripTypeScriptTypes landed. The cache keeps the
-               JavaScript keyed by the source, and the intermediate
-               .ts stays in the build directory, never beside the
-               output. *)
-                let source = Emo_codegen.Ts.emit_browser program in
-                let digest =
-                  Digest.to_hex
-                    (Digest.string
-                       (Printf.sprintf "browser|%s|%s" source
-                          Emo_codegen.Ts.ts_browser_prelude))
-                in
-                let cache_file =
-                  Filename.concat build_dir ("browser-" ^ digest ^ ".js")
-                in
-                let out =
-                  if Filename.check_suffix output ".js" then output
-                  else output ^ ".js"
-                in
-                if Sys.file_exists cache_file then begin
-                  deliver ~output:out cache_file;
-                  Printf.printf "built %s (cached)\n" out;
-                  if write_browser_page ~out then
-                    Printf.printf "wrote %s\n"
-                      (Filename.concat (Filename.dirname out) "index.html");
-                  0
-                end
-                else if not (tool_exists "node") then begin
-                  prerr_endline
-                    "emo build: the browser target needs Node with \
-                     module.stripTypeScriptTypes (Node >= 22.13) to strip the \
-                     bundle's types, and node was not found";
-                  69
-                end
-                else begin
-                  let ts_file =
-                    Filename.concat build_dir ("browser-" ^ digest ^ ".ts")
-                  in
-                  let oc = open_out_bin ts_file in
-                  output_string oc source;
-                  close_out oc;
-                  let strip =
-                    "const \
-                     {stripTypeScriptTypes}=require(\"node:module\");const \
-                     fs=require(\"node:fs\");fs.writeFileSync(process.argv[2],stripTypeScriptTypes(fs.readFileSync(process.argv[1],\"utf8\")));"
-                  in
-                  let strip_out = tmp_sibling cache_file in
-                  let rc =
-                    Emo_tool.run_status
-                      (Printf.sprintf "node --no-warnings -e %s %s %s"
-                         (Filename.quote strip) (Filename.quote ts_file)
-                         (Filename.quote strip_out))
-                  in
-                  if rc <> 0 then begin
-                    (try Sys.remove strip_out with _ -> ());
-                    prerr_endline
-                      "emo build: node could not strip the bundle's types — \
-                       the browser target needs Node >= 22.13 \
-                       (module.stripTypeScriptTypes)";
-                    69
-                  end
-                  else begin
-                    (try Unix.rename strip_out cache_file
-                     with _ ->
-                       (try Sys.remove strip_out with _ -> ());
-                       raise (Delivery_failed cache_file));
-                    deliver ~output:out cache_file;
-                    Printf.printf "built %s\n" out;
-                    if write_browser_page ~out then
-                      Printf.printf "wrote %s\n"
-                        (Filename.concat (Filename.dirname out) "index.html");
-                    0
-                  end
                 end
             | "c" ->
                 (* Emit one main.c plus the Emo runtime sources, compile
@@ -1405,7 +1276,7 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                 prerr_endline
                   (Printf.sprintf
                      "emo build: unknown target `%s` (ocaml, c, typescript, \
-                      browser, wasm, beam, riscv64)"
+                      wasm, beam, riscv64)"
                      other);
                 65
           with
@@ -1473,8 +1344,8 @@ let build =
       & opt (some string) None
       & info [ "t"; "target" ] ~docv:"TARGET"
           ~doc:
-            "The compilation target (required): c, ocaml, typescript, browser, \
-             wasm, beam, or riscv64.")
+            "The compilation target (required): c, ocaml, typescript, wasm, \
+             beam, or riscv64.")
   in
   let profile =
     Arg.(
@@ -3015,16 +2886,6 @@ let cc_smoke () : (unit, string) result =
       if out = "emo" then Ok () else Error "the cc smoke binary did not run"
     end
 
-(* The browser target's one external requirement: Node's own TypeScript
-   stripper, which arrived in 22.13. *)
-let node_strip_ok () : bool =
-  tool_exists "node"
-  && Emo_tool.run_status
-       "node --no-warnings -e 'process.exit(typeof \
-        require(\"node:module\").stripTypeScriptTypes === \"function\" ? 0 : \
-        1)'"
-     = 0
-
 (* The ocaml target's check: ocamlfind with the unix and ssl packages
    the runtime itself uses — the same question on every installation
    shape, since the runtime rides the compiler (step 25). *)
@@ -3062,11 +2923,6 @@ let doctor ~(emit : string -> unit) : int =
   else (
     line "typescript:" warn_text;
     detail "node not found");
-  if node_strip_ok () then line "browser:" (ok_text ^ tool_version "node")
-  else (
-    line "browser:" warn_text;
-    detail
-      "the browser target needs Node >= 22.13 (module.stripTypeScriptTypes)");
   if tool_exists "erlc" then line "beam:" ok_text
   else (
     line "beam:" warn_text;
@@ -3203,7 +3059,7 @@ let scaffold ~(path : string) : int =
   // This package's own version: exact major.minor.patch.
   version = "0.1.0"
   // The backends this package runs and builds on. Known targets:
-  // "ocaml", "c", "wasm", "typescript", "browser", "beam", "riscv64".
+  // "ocaml", "c", "wasm", "typescript", "beam", "riscv64".
   targets = ["ocaml", "c"]
   // Optional: system libraries the c target links, as bare names.
   // link = ["sqlite3"]
@@ -3363,7 +3219,7 @@ let scaffold_package ~(name : string) ~(path : string) : int =
   // existing version is rejected — bump it before re-publishing.
   version = "0.1.0"
   // The backends this package runs and builds on. Known targets:
-  // "ocaml", "c", "wasm", "typescript", "browser", "beam", "riscv64".
+  // "ocaml", "c", "wasm", "typescript", "beam", "riscv64".
   targets = ["ocaml", "c"]
   // Optional: system libraries the c target links, as bare names.
   // link = ["sqlite3"]

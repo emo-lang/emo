@@ -12,7 +12,6 @@ gates are described in the top-level README.
 | [`debug`](debug.md) | The headless backend and the stable text form (a module of `ui`) |
 | [`ui_macos`](ui_macos.md) | The macOS/AppKit backend |
 | [`ui_gtk`](ui_gtk.md) | The GTK 4 backend |
-| [`ui_browser`](ui_browser.md) | The DOM backend |
 | [`ui_corpus`](ui_corpus.md) | The shared application every backend runs |
 | [`ui_calculator`](ui_calculator.md) | The calculator, the first application under `apps/` |
 

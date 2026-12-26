@@ -19,9 +19,9 @@
 // file system through the module's syscalls — while the process half
 // (fork, exec, wait, pipe, the process ids, the descriptor plumbing,
 // the environment, the signals, isatty, argv) raises when called: a
-// WasmGC module has no process to fork. The browser and bytecode
-// targets stay undeclared: declaring this package for them is a package
-// error before any code runs.
+// WasmGC module has no process to fork. The bytecode target stays
+// undeclared: declaring this package for it is a package error before
+// any code runs.
 //
 // waitpid returns the kernel's raw 16-bit status word, decoded by the
 // wait_* helpers below — the same encoding every Unix kernel uses, so

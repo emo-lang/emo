@@ -438,8 +438,8 @@ def script_of(labels Array[String]) String {
 // digits dark gray under white, and every key is a circle — a fixed
 // square and a radius half its side, the side derived from the unit the
 // entry chose. Colours are packed RGBA words; what a backend paints of
-// the circle is what its painter honors, the Web backend drawing the
-// round frame and the framebuffer and native shims the square flat.
+// the circle is what its painter honors, the framebuffer and native
+// shims drawing the square flat.
 def key_style(msg Msg, side Float64) ui.Style {
   const base = ui.style().with_width(side).with_height(side).with_radius(
     side / 2.0).with_size(side * 0.43)

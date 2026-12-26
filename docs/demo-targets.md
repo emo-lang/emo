@@ -1,6 +1,6 @@
 # Running Every Target
 
-This guide walks one scaffolded project, `demo`, through every compilation target and shows how each artifact is run. The interpreter is not a target: `emo run` evaluates the module tree directly, while `emo build` produces an artifact for a named target — `c`, `ocaml`, `typescript`, `browser`, `wasm`, `beam`, or `riscv64`. Every build names its target: `-t`/`--target` is required.
+This guide walks one scaffolded project, `demo`, through every compilation target and shows how each artifact is run. The interpreter is not a target: `emo run` evaluates the module tree directly, while `emo build` produces an artifact for a named target — `c`, `ocaml`, `typescript`, `wasm`, `beam`, or `riscv64`. Every build names its target: `-t`/`--target` is required.
 
 Every command below was run end to end on the reference host (Node 26, OTP 29, QEMU 11.1, clang 21).
 
@@ -26,10 +26,10 @@ Every `.emo` file under the package root is a module at its path, so
 `src/lib.emo` is the module `src.lib` and `main.emo` reaches it as
 `src.lib.greet`.
 
-`package.emo` starts with `targets = ["ocaml", "c"]`. That field has two jobs. When the package is consumed as a **dependency**, a build whose target is not in the list is refused by the resolution gate before any emission. `emo emoji build` also builds exactly the declared list. A direct `emo build --target X <entry>` on the project's own entry file is not blocked by it — all seven targets below build from the default scaffold. A package meant to build everywhere declares all of them:
+`package.emo` starts with `targets = ["ocaml", "c"]`. That field has two jobs. When the package is consumed as a **dependency**, a build whose target is not in the list is refused by the resolution gate before any emission. `emo emoji build` also builds exactly the declared list. A direct `emo build --target X <entry>` on the project's own entry file is not blocked by it — all six targets below build from the default scaffold. A package meant to build everywhere declares all of them:
 
 ```emo
-targets = ["ocaml", "c", "typescript", "browser", "wasm", "beam", "riscv64"]
+targets = ["ocaml", "c", "typescript", "wasm", "beam", "riscv64"]
 ```
 
 Check the environment per target before building:
@@ -41,13 +41,12 @@ stdlib: embedded in the binary
 c:          ok (Apple clang version 21.0.0) — compiles and runs
 ocaml:      ok — ocamlfind with the unix and ssl packages found
 typescript: ok (v26.12.0)
-browser:    ok (v26.12.0)
 beam:       ok
 wasm:       ok v26.12.0 — `emo run --target wasm` runs it
 riscv64:    ok (QEMU emulator version 11.1.2)
 ```
 
-## The seven targets at a glance
+## The six targets at a glance
 
 | Target | Build | Artifact | Run |
 | --- | --- | --- | --- |
@@ -55,7 +54,6 @@ riscv64:    ok (QEMU emulator version 11.1.2)
 | `c` | `emo build --target c main.emo` | native executable `main` | `./main` |
 | `ocaml` | `emo build --target ocaml main.emo -o demo-ocaml` | native executable | `./demo-ocaml` |
 | `typescript` | `emo build --target typescript main.emo -o demo-ts` | one `demo-ts.ts` | `node demo-ts.ts` |
-| `browser` | `emo build --target browser main.emo -o app` | `app.js` plus an `index.html` that loads it | open `index.html` in a browser |
 | `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` | a JS host providing the `emo` imports (`emo run --target wasm` runs one under Node with the bundled host) |
 | `beam` | `emo build --target beam main.emo -o demo` | `demo.core` + `demo.beam` | `erl -noshell -pa . -eval 'demo:main(), ...'` or `emo run --target beam` |
 | `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv` | freestanding ELF | `qemu-system-riscv64 ... -kernel` or `emo run --target riscv64` |
@@ -108,35 +106,7 @@ $ node demo-ts.ts
 Hello, world!
 ```
 
-The artifact is one self-contained `.ts` file: the TypeScript runtime prelude plus the program. There is no `tsc` step and no `package.json`; Node's own type stripping runs it (available behind `--experimental-strip-types` from Node 22.6, on by default from 23.6). The runtime is the Node host — processes, sockets, and HTTP work — while the `dom_*` family is refused by name.
-
-## `browser`
-
-```console
-$ emo build --target browser main.emo -o app
-built app.js
-wrote ./index.html
-$ open index.html
-```
-
-The build writes `index.html` beside the bundle: it mounts `#emo-root` and loads the bundle by its own name, so the output opens in a browser directly. When an `index.html` is already there — a styled page, or a test harness — it is the author's and is left untouched.
-
-The page it writes is the minimal one, and the shape to copy when writing your own:
-
-```html
-<!doctype html>
-<html>
-  <body>
-    <div id="emo-root"></div>
-    <script src="app.js"></script>
-  </body>
-</html>
-```
-
-- The artifact is a plain script: no `import`, no `require`, no `process`. Including it with a `<script>` tag runs it.
-- The page host supplies `document`/`window`, line-buffered `console` output, and the sixteen `dom_*` calls. The mount point is `#emo-root`, falling back to `document.body`.
-- Building needs Node >= 22.13, whose `module.stripTypeScriptTypes` strips the bundle's types. The browser itself needs nothing.
-- Processes (`do`, `<-`, `receive`) and every runtime capability outside `dom_*` are refused at emission with a diagnostic that names the capability. Server-side rendering uses `ui_ssr` and does not need this target.
+The artifact is one self-contained `.ts` file: the TypeScript runtime prelude plus the program. There is no `tsc` step and no `package.json`; Node's own type stripping runs it (available behind `--experimental-strip-types` from Node 22.6, on by default from 23.6). The runtime is the Node host — processes, sockets, and HTTP work.
 
 ## `wasm`
 
@@ -328,4 +298,4 @@ It writes the ELF to `.emo-build/emo_run.elf` and runs the QEMU command above.
 ## Two things that trip people up
 
 1. `.emo-build/` is the build cache. Every `-o` merely copies the cached artifact out; if a change does not appear, remove that directory first (the scaffold already ignores it in `.gitignore`).
-2. `emo build --target typescript|browser|wasm|beam|riscv64` does not check the entry project's own `targets` list, but it does check every `import`ed **dependency** — a package that does not declare the target is refused before emission, as a resolution error.
+2. `emo build --target typescript|wasm|beam|riscv64` does not check the entry project's own `targets` list, but it does check every `import`ed **dependency** — a package that does not declare the target is refused before emission, as a resolution error.

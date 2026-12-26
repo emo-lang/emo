@@ -71,7 +71,7 @@ println(time.mono() - start)   // nanoseconds elapsed
 
 The unit is nanoseconds; the resolution is the target's own
 (`clock_gettime` on the native targets, `hrtime` on Node,
-`performance.now()` on wasm and the browser, `monotonic_time` on the
+`performance.now()` on wasm, `monotonic_time` on the
 BEAM).
 
 ## The `Time`
@@ -262,10 +262,6 @@ the capability: the wasm driver runs the whole program synchronously
 inside one host call, and no honest park exists until the driver
 learns to await — the `os` package's process half is the precedent.
 `riscv64` stays undeclared: the bare-metal kernel owns its own tick.
-The `browser` target stays undeclared too — a browser program's
-timing is the page's own timers — though the TypeScript browser host
-already carries the doors, so declaring it later is the package's own
-manifest change, not a compiler one.
 
 ## Reference
 

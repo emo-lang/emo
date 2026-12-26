@@ -39,7 +39,7 @@ so a program is a standalone native binary with no OCaml runtime and no
 interpreter beside it:
 
 - **Native code when you ask for it.** `emo build -t c` targets `c`;
-  `ocaml`, `typescript`, `wasm`, `beam`, `browser`, and a freestanding
+  `ocaml`, `typescript`, `wasm`, `beam`, and a freestanding
   `riscv64` image are the other targets.
 - **Guaranteed tail calls.** Loops and tail recursion keep the native
   stack flat; the trampoline is part of the target, not a hint.
@@ -155,10 +155,10 @@ guide. It builds two applications from scratch, complete code included:
    tags, `update` returning a new model, and a row of grown buttons.
 
 Both run on a macOS/AppKit window in the guide; the same `view` and
-`update` move to a GTK 4 window, a terminal, a server-rendered page, or
-the browser by changing the backend — that seam is explained in the
-guide and in [`projects/emo-ui/README.md`](../projects/emo-ui/README.md).
-The complete worked application, with seven backend entries sharing one
+`update` move to a GTK 4 window by changing the backend — that seam is
+explained in the guide and in
+[`projects/emo-ui/README.md`](../projects/emo-ui/README.md).
+The complete worked application, with four backend entries sharing one
 app module, is
 [`projects/emo-ui/apps/calculator/`](../projects/emo-ui/apps/calculator/).
 

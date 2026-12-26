@@ -45,8 +45,7 @@
 // the clock half runs (the two host imports answer) and the timing
 // half raises at the call naming the capability — the wasm driver runs
 // the whole program synchronously inside one host call, so there is no
-// event loop to park on yet. The `riscv64` and `browser` targets stay
-// undeclared.
+// event loop to park on yet. The `riscv64` target stays undeclared.
 
 // ---- the conversions: durations are Int64 milliseconds ----
 

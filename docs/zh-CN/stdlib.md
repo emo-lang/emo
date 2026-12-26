@@ -24,7 +24,7 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 
 ## `emo` 运行时命名空间
 
-编译器自带一个不属于任何包的命名空间：`emo`，运行时自己的门。需要宿主能力的包只包一层门——`file.read` 就是 `return emo.file_read(path)`，`write` 同理;`os`、`net`、`rand`、`time` 用同样的写法调用各自的门，浏览器目标的 `emo.dom_*` 家族就是 DOM 能力层。`emo` 是内建的：不需要 `dep` 条目，不需要 `import`，也没有版本号。任何程序都可以调用它;命名空间里没有的名字是编译错误，而不带 `emo.` 的裸门名(`file_read(...)`)根本不存在。
+编译器自带一个不属于任何包的命名空间：`emo`，运行时自己的门。需要宿主能力的包只包一层门——`file.read` 就是 `return emo.file_read(path)`，`write` 同理;`os`、`net`、`rand`、`time` 用同样的写法调用各自的门。`emo` 是内建的：不需要 `dep` 条目，不需要 `import`，也没有版本号。任何程序都可以调用它;命名空间里没有的名字是编译错误，而不带 `emo.` 的裸门名(`file_read(...)`)根本不存在。
 
 各包一览：
 
@@ -72,7 +72,7 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | [`wasm`](#wasm-包) | 用 Emo 写的 WebAssembly 运行时：解码、验证、执行、宿主 import | `ocaml`， `c` |
 | [`gc`](#gc-包) | GC 堆的收集器：机器对象模型上的打标访问器，带环回收的 mark-sweep | 解释器运行、`c`、`riscv64` |
 
-"全部五个"指这些包各自声明的那组托管目标——`c`、`ocaml`、`typescript`、`wasm`、`beam`。这是包的清单，不是语言的：解释器直接求值程序、不产生产物;完整的构建目标集合——`c`、`ocaml`、`typescript`、`browser`、`wasm`、`beam`、`riscv64`——在 [`demo-targets.md`](demo-targets.md) 里被逐一走通。
+"全部五个"指这些包各自声明的那组托管目标——`c`、`ocaml`、`typescript`、`wasm`、`beam`。这是包的清单，不是语言的：解释器直接求值程序、不产生产物;完整的构建目标集合——`c`、`ocaml`、`typescript`、`wasm`、`beam`、`riscv64`——在 [`demo-targets.md`](demo-targets.md) 里被逐一走通。
 
 所有包版本均为 0.1.0。每个包在 [`docs/stdlib/`](../stdlib/) 下有完整的 API 参考(中文翻译在 [`docs/zh-CN/stdlib/`](stdlib/));程序直接调用的每个包在 `examples/` 下有可运行的示例。同样的页面随编译器二进制分发：`emo man <package>` 在终端里渲染其中一页，`emo man` 列出全部页面(见 [`docs/toolchain.md`](../toolchain.md))。
 
@@ -887,7 +887,7 @@ golden。区间截断到整毫秒(诚实的下限)，其余的拒绝：负的或
 
 目标：`["ocaml", "c", "typescript", "wasm", "beam"]`——时钟半在
 wasm 上经由两个宿主导入运行，定时半在那里于调用处抛出(wasm 驱动
-在一次宿主调用内同步跑完);`riscv64` 和 `browser` 不声明。参考：
+在一次宿主调用内同步跑完);`riscv64` 不声明。参考：
 [`docs/zh-CN/stdlib/time.md`](stdlib/time.md) · 示例：
 `examples/time_demo`。
 

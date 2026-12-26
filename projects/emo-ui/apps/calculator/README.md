@@ -2,14 +2,14 @@
 
 The first application under `apps/`: a four-function calculator, written
 once in Emo and run on every EmoUI backend — an AppKit window, a GTK 4
-window, the browser DOM and the framebuffer. EmoUI's design moves
+window and the framebuffer. EmoUI's design moves
 forward one application at a time, and each is a project of
 its own under `projects/emo-ui/apps/`; this is the first, and the
 smallest application that is still one a person uses.
 
 It is a calculator because it needs the one event every backend already
 delivers — a click on a button — so nothing in the way of input stands
-between the application and five platforms. What did stand in the way
+between the application and four platforms. What did stand in the way
 is recorded below, in
 [what the calculator could not say](#what-the-calculator-could-not-say).
 
@@ -31,7 +31,7 @@ apps/calculator/
   expected.txt                                    the trace: the display after every frame
   check.sh                                        the gate
   debug/  fb/                                     entries the session is replayed into
-  macos/  gtk/  browser/                          entries a person drives, and a session twin
+  macos/  gtk/                                    entries a person drives, and a session twin
 ```
 
 The application is `emo/ui_calculator`, pinned against `emo/ui` alone.
@@ -43,7 +43,7 @@ Every other directory is one platform's entry: a package of its own with
 the application and that platform's backend as dependencies, so only an
 entry ever names the platform. An entry is a few lines — an `import`, a
 `view` that passes the platform's unit, and one `ui.run` — and the two
-window packages and the browser's hold two: `main.emo`, which a person
+window packages hold two: `main.emo`, which a person
 drives, and `session.emo`, which prints each frame's display for the gate.
 What the two share — the window and the unit — is `mount.emo`.
 
@@ -94,13 +94,12 @@ it derives from the unit the entry chose: a key is a circle — a fixed
 square and a radius half its side — the operators' glyphs sit larger than
 the digits', the card is one dark ground with a quiet ramp down it, a
 soft shadow under it and per-edge insets that give the display more room
-above the pad. What a backend paints is what its painter honors: the Web
-backend draws the circles, the ramp and the shadow; the framebuffer
-paints the squares flat in the same colours with the ramp, the shadow,
-the per-edge insets and the run's seat; the native shims paint the
-squares flat in the same colours and carry the ramp, the shadow, the
-italic face and the run's seat through their toolkit's own verbs. The
-radius is the Web backend's alone, the same tree read at whatever
+above the pad. What a backend paints is what its painter honors: the
+framebuffer paints the squares flat in the same colours with the ramp,
+the shadow, the per-edge insets and the run's seat; the native shims
+paint the squares flat in the same colours and carry the ramp, the
+shadow, the italic face and the run's seat through their toolkit's own
+verbs. No painter draws the radius yet, the same tree read at whatever
 fidelity a platform gives.
 
 `test.emo` is the application's own test, eighty-six assertions the
@@ -147,7 +146,6 @@ cd projects/emo-ui/apps/calculator
 |---|---|---|
 | macOS | `macos/main.emo` | Click the keys in an AppKit window |
 | GTK 4 | `gtk/main.emo` | Click the keys in a GTK window |
-| Browser | `browser/main.emo` | Click the keys in `index.html`'s page |
 | Framebuffer | `fb/main.emo` | Watch the window session paint a hosted canvas |
 
 Each block below starts from the application's directory, and an entry is
@@ -160,17 +158,6 @@ cd macos                                  # or gtk
 EMO_REGISTRY=<registry-dir> emo build main.emo --target c -o calculator
 ./calculator
 ```
-
-And the page, built for `browser`:
-
-```sh
-cd browser
-EMO_REGISTRY=<registry-dir> emo build main.emo --target browser -o out.js
-```
-
-The page is `browser/index.html` with `out.js` beside it; the tree mounts
-into its `#emo-root`. The application prints nothing — `./check.sh` leaves
-the builds under `.emo-build/check/`, ready to run.
 
 **Without a display** — or to see it work rather than look at it — the
 window's session entry clicks itself. Built like the application and run
@@ -194,7 +181,7 @@ others replay its first keys:
 
 | Session | Keys | Replayed by |
 |---|---|---|
-| the hosted session | 164 | the headless entry and the page |
+| the hosted session | 164 | the headless entry |
 | the window session | the first 54 | the framebuffer and the two windows |
 | the page session | the first 6 | the framebuffer on `beam` |
 
@@ -217,8 +204,6 @@ The gate stages its own registry, then:
   framebuffer entry on four — on `beam` for the page session;
 - the framebuffer golden carries the trace beside its own frames, and
   what it carries of it is the head of `expected.txt`;
-- the page is clicked through the hosted session by the browser backend's
-  stub page, and prints `expected.txt`;
 - each window replays the window session under `EMO_GUI_AUTOTEST`, prints
   its lines, and reports having made twenty-one widgets — the display and
   the twenty keys — and not one more in fifty-four keys, which is the

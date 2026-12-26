@@ -1,10 +1,9 @@
 # Getting started with EmoUI
 
 EmoUI is Emo's UI framework: one declarative tree of components that
-renders on a macOS/AppKit window, a GTK 4 window, a terminal, a
-server-rendered page, and the browser DOM. An application is plain Emo —
-a model, a pure `update`, a pure `view` — and the backend is the only
-platform-specific piece.
+renders on a macOS/AppKit window and a GTK 4 window. An application is
+plain Emo — a model, a pure `update`, a pure `view` — and the backend is
+the only platform-specific piece.
 
 This guide builds two applications from scratch: a window that says
 Hello, World, and a counter with plus and minus buttons. Both are
@@ -15,12 +14,11 @@ complete: each example's `package.emo` and `main.emo` are shown in full.
 - **`emo/ui`** is the portable core: the node constructors (`column`,
   `row`, `text`, `button`, ...), the typed `Style`, the loop (`ui.run`),
   and the backend seam. It is pure Emo and names no platform.
-- **A backend package** paints the tree: `emo/ui_macos`,
-  `emo/ui_gtk`, `emo/ui_tui`, `emo/ui_ssr`, `emo/ui_browser`, and the
-  headless `ui.debug`.
+- **A backend package** paints the tree: `emo/ui_macos`, `emo/ui_gtk`,
+  and the headless `ui.debug`.
 - **The applications below are identical on every backend.** Changing
   the last line of `main` — and the backend in the manifest — moves the
-  same window to GTK, the terminal, a web page, or the browser.
+  same window to GTK.
 
 EmoUI lives in this repository under `projects/emo-ui/`; its packages
 are versioned `0.1.0` and are not part of the bundled standard library.
@@ -138,9 +136,6 @@ That is why the same application runs everywhere:
 | --- | --- | --- |
 | macOS / AppKit | `ui_macos.backend(title, width, height, script)` | `c` on macOS |
 | GTK 4 | `ui_gtk.backend(title, width, height, script)` | `c` with GTK 4 |
-| Terminal | `ui_tui.backend(width, height, input)` | `ocaml`, `c`, `typescript`, `beam` |
-| Server page | `ui_ssr.backend(title)` (or `ui_ssr.page(title, root)`) | all five hosted |
-| Browser | `ui_browser.backend(title)` | `browser` |
 | Headless | `ui.debug.render(root)` | every hosted target |
 
 The app code below does not change when the backend does; only the
@@ -249,8 +244,7 @@ owns the platform.
 - **Widths and heights are `(R, Float64)`**: `(R.ok, 12.0)` is a size,
   `(R.error, 0.0)` lets the platform decide. The counters above use
   `grow` rather than fixed widths, because a `Style` number is a point
-  on macOS and GTK, a character cell on the terminal, and a pixel in the
-  browser — a fixed size is not portable between them.
+  on macOS and GTK — a fixed size is not portable between them.
 - **Keys** (`ui.keyed("id", node)`) keep a child's identity when a list
   reorders. Without a key, identity is position and class.
 
@@ -258,16 +252,13 @@ owns the platform.
 
 - [`projects/emo-ui/apps/calculator/`](../../projects/emo-ui/apps/calculator/)
   — the complete worked application: a model, a pure update, a pure
-  view, and seven backend entries (debug, TUI, SSR, macOS, GTK,
-  browser, framebuffer) sharing one app module.
+  view, and four backend entries (debug, macOS, GTK, framebuffer)
+  sharing one app module.
 - [`projects/emo-ui/docs/ui.md`](../../projects/emo-ui/docs/ui.md) — the
   core reference: nodes, styles, the diff, and the loop.
 - The backend references beside it:
   [`ui_macos`](../../projects/emo-ui/docs/ui_macos.md),
-  [`ui_gtk`](../../projects/emo-ui/docs/ui_gtk.md),
-  [`ui_tui`](../../projects/emo-ui/docs/ui_tui.md),
-  [`ui_ssr`](../../projects/emo-ui/docs/ui_ssr.md),
-  [`ui_browser`](../../projects/emo-ui/docs/ui_browser.md), and
+  [`ui_gtk`](../../projects/emo-ui/docs/ui_gtk.md), and
   [`debug`](../../projects/emo-ui/docs/debug.md).
 - [`emo-ui.md`](../emo-ui.md) — why the framework is shaped this way,
   and what the evidence for it was.

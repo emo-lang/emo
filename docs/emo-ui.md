@@ -1058,6 +1058,8 @@ mid-implementation:
    host-free core plus Node and page hosts, the `dom_*` family is
    thirteen calls over Int64 handles, and the bundling step is a build
    target — `emo build --target browser`. Not needed for SSR (T0).
+   **2026-12-26:** the `browser` target and its `ui_browser` backend
+   were removed; browser interaction is to go through Wasm.
 7. **Terminal input.** Raw mode and key events for the TUI (a small
    termios binding, or a terminal runtime implementation). **Settled
    2026-10-15: a standard-library package, shipped the `sqlite3` way**
@@ -1260,7 +1262,8 @@ composition record names.
    browser` and `emo/ui_browser` over the `dom_*` calls. Its last open
    half, the `typescript` target's share-on-send, closed 2026-10-17
    (`CHECK.md`, cross-target invariants); nothing on this one remains
-   open.
+   open. **2026-12-26:** the `browser` target and its `ui_browser`
+   backend were removed; browser interaction is to go through Wasm.
 5. **The tree spelling** — whether the array child form gets a literal
    spelling at all, and if so whether it belongs in Emo's own grammar or
    in an external translator that emits `.emo`. **Settled 2026-11-06

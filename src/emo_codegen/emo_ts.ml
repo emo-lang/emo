@@ -8,13 +8,6 @@
 
 module Ast = Emo_ast
 
-(* The two hosts share one emitter and one core runtime; they differ
-   in the host half prepended to the program and in which capabilities
-   the emitted calls may name. *)
-type host = Node | Browser
-
-let host_name = function Node -> "typescript" | Browser -> "browser"
-
 type env = {
   buf : Buffer.t;
   mutable refs : string list; (* mutable local bindings, innermost first *)
@@ -26,23 +19,9 @@ type env = {
          receive arms and arrow blocks cross a boundary and reset it *)
   mutable fname : string; (* the function being emitted, for trampolining *)
   mutable fparams : string list; (* its parameters, in order *)
-  host : host; (* which host half runs the program *)
   fforeigns : string list;
       (* `foreign def` names: the binding is skipped, a call refuses *)
 }
-
-(* The two targets share one emitter and one core runtime; they differ
-   in the host half prepended to the program and in which capabilities
-   the emitted calls may name. A browser has no processes, no sockets,
-   and no filesystem, so the constructs that need them are refused at
-   build time rather than left to fail in the page. *)
-let is_dom = Emo_ir.is_browser_impl
-
-let refuse_browser env what =
-  if env.host = Browser then
-    raise
-      (Emo_ir.Lower_error
-         (Printf.sprintf "%s is not available on the browser target" what))
 
 let put env fmt = Printf.ksprintf (Buffer.add_string env.buf) fmt
 
@@ -287,9 +266,9 @@ let rec expr env (e : Emo_ir.expr) : string =
         raise
           (Emo_ir.Lower_error
              (Printf.sprintf
-                "the %s target does not support taking the value of the \
-                 foreign definition `%s`"
-                (host_name env.host) name));
+                "the typescript target does not support taking the value of \
+                 the foreign definition `%s`"
+                name));
       name
   | Tuple es ->
       Printf.sprintf "E.tuple(%s)" (String.concat ", " (List.map (expr env) es))
@@ -388,9 +367,9 @@ let rec expr env (e : Emo_ir.expr) : string =
         raise
           (Emo_ir.Lower_error
              (Printf.sprintf
-                "the %s target does not support a call to the foreign \
+                "the typescript target does not support a call to the foreign \
                  definition `%s`"
-                (host_name env.host) func));
+                func));
       Printf.sprintf "(await %s(%s))" func
         (String.concat ", " (List.map (expr env) args))
   | Call_value { f; args } ->
@@ -416,25 +395,6 @@ let rec expr env (e : Emo_ir.expr) : string =
       else if name = "fence" then "E.fence()"
       else Printf.sprintf "E.builtin(%S, [%s])" name args_code
   | Runtime_impl { name; args } ->
-      (* One gate, two hosts: the browser names the DOM/canvas/clock
-         families and keeps the time package; node names neither
-         capability layer. The refusal sentence names the host and
-         points a capability call at the one target that admits it. *)
-      let allowed =
-        match env.host with
-        | Browser -> is_dom name || Emo_ir.is_time_impl name
-        | Node -> not (is_dom name)
-      in
-      if not allowed then
-        raise
-          (Emo_ir.Lower_error
-             (Printf.sprintf
-                "the `%s` runtime implementation is not available on the %s \
-                 target%s"
-                name (host_name env.host)
-                (if env.host = Node && is_dom name then
-                   "; build for the browser target"
-                 else "")));
       (* The implementations answer promises; awaiting every one keeps a
          direct builtin call usable wherever an expression goes. *)
       Printf.sprintf "(await E.runtimeImpl(%S, [%s]))" name
@@ -457,7 +417,6 @@ let rec expr env (e : Emo_ir.expr) : string =
           Printf.sprintf "E.throwException(%s, %s)" (expr env message)
             (expr env d))
   | Do_spawn { func; args } ->
-      refuse_browser env "a spawned process (`do`)";
       (* the arguments evaluate in the spawner (matching the other
          targets), so they are hoisted above the E.spawn call *)
       let arg_locals = List.map (fun _ -> fresh env) args in
@@ -480,7 +439,6 @@ let rec expr env (e : Emo_ir.expr) : string =
         (Emo_ir.sanitize_ident func)
         (String.concat ", " arg_locals)
   | Spawn_value { f; args } ->
-      refuse_browser env "a spawned process (`do`)";
       let arg_locals = List.map (fun _ -> fresh env) args in
       let pre =
         String.concat "\n"
@@ -581,10 +539,8 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
         (scoped env else_ ~tail:false)
   | Case { scrutinee; branches } -> case env scrutinee branches ~tail
   | Send { target; message } ->
-      refuse_browser env "a `<-` message send";
       Printf.sprintf "E.send(%s, %s);" (expr env target) (expr env message)
   | Receive { branches } ->
-      refuse_browser env "`receive`";
       let saved = env.in_receive in
       let saved_loop = env.in_loop in
       env.in_receive <- true;
@@ -947,16 +903,13 @@ let emit_class env (c : Emo_ir.class_) : string =
 
 (* ---- The program ---- *)
 
-(* The preludes ride the compiler as generated data
+(* The prelude rides the compiler as generated data
    (src/emo_codegen/ts, the C runtime's mechanism); nothing is read
-   from beside the binary or the host build tree. Each is the shared
-   core plus one host: Node for the typescript target, the page host
-   for the browser target. *)
+   from beside the binary or the host build tree. It is the shared core
+   plus the Node host. *)
 let ts_prelude = Emo_ts_runtime_data.ts_prelude
-let ts_browser_prelude = Emo_ts_runtime_data.ts_browser_prelude
 
-let emit_program ~(host : host) ~(prelude : string) (program : Emo_ir.program) :
-    string =
+let emit_program (program : Emo_ir.program) : string =
   const_thunks := program.Emo_ir.pconsts;
   let buf = Buffer.create (16 * 1024) in
   let env =
@@ -968,7 +921,6 @@ let emit_program ~(host : host) ~(prelude : string) (program : Emo_ir.program) :
       fparams = [];
       in_receive = false;
       in_loop = false;
-      host;
       fforeigns =
         List.filter_map
           (fun (f : Emo_ir.func) ->
@@ -976,7 +928,7 @@ let emit_program ~(host : host) ~(prelude : string) (program : Emo_ir.program) :
           program.Emo_ir.pfuncs;
     }
   in
-  Buffer.add_string buf prelude;
+  Buffer.add_string buf ts_prelude;
   Buffer.add_string buf "\n// ---- program ----\n";
   List.iter
     (fun (name, sigs) ->
@@ -1003,10 +955,8 @@ let emit_program ~(host : host) ~(prelude : string) (program : Emo_ir.program) :
     (fun (f : Emo_ir.func) ->
       if f.Emo_ir.fforeign = None then put env "%s\n" (emit_func env f))
     program.Emo_ir.pfuncs;
-  (* A browser page has no exit code: an uncaught failure is reported
-     and the page keeps running, like a native UI loop survives one bad
-     event. Node reports it and exits 70, the compiler's external-step
-     code. *)
+  (* An uncaught failure is reported and the process exits 70, the
+     compiler's external-step code. *)
   (* The entry is a body of its own: the last def's mutable locals are
      not its locals, so none of their names may reach the entry's
      emission as a cell. *)
@@ -1036,14 +986,9 @@ let emit_program ~(host : host) ~(prelude : string) (program : Emo_ir.program) :
      }).catch((e: any) => {\n\
      if (e instanceof EHalt || e instanceof EReturn) return;\n\
     \      console.error(E.renderError(e));\n\
-    \  %s\n\
+    \      process.exitCode = 70;\n\
      });\n"
-    root_body
-    (if host = Node then "process.exitCode = 70;" else "");
+    root_body;
   Buffer.contents buf
 
-let emit_ts (program : Emo_ir.program) : string =
-  emit_program ~host:Node ~prelude:ts_prelude program
-
-let emit_browser (program : Emo_ir.program) : string =
-  emit_program ~host:Browser ~prelude:ts_browser_prelude program
+let emit_ts (program : Emo_ir.program) : string = emit_program program

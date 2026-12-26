@@ -16,7 +16,7 @@ import "emo/ui_calculator"
 ```
 
 The package is `emo/ui_calculator` version `0.1.0`, and it declares all
-seven targets; a manifest pins both it and `emo/ui` in `deps`.
+six targets; a manifest pins both it and `emo/ui` in `deps`.
 
 ## The application
 
@@ -141,7 +141,6 @@ error and `beam` raises on a float that overflows.
 | `apps/calculator/fb` | `ui_fb` |
 | `apps/calculator/macos` | `ui_macos` |
 | `apps/calculator/gtk` | `ui_gtk` |
-| `apps/calculator/browser` | `ui_browser` |
 
 All are gated by `apps/calculator/check.sh`, which
 `projects/emo-ui/check.sh` runs with the backends' own gates. It stages

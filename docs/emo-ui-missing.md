@@ -12,8 +12,8 @@ authority for every claim below — each names where it was read.
 ## The short answer
 
 EmoUI has proved one thing: a single declarative tree renders on a
-terminal, a server-rendered page, an AppKit window, a GTK 4 window, the
-browser DOM, and the EmoOS framebuffer, and compares byte for byte wherever
+terminal, a server-rendered page, an AppKit window, a GTK 4 window, and
+the EmoOS framebuffer, and compares byte for byte wherever
 bytes can be compared. It has not yet been asked to do much more. Against
 the question above, six groups of capability are missing, and most of the
 first four trace back to one line in the core — the backend hands the
@@ -58,7 +58,6 @@ tag, the retained diff (`ui.diff`, landed 2026-11-24), and the backend seam
 | `debug` | a text log | the log | none — stepped by hand |
 | `ui_macos` | AppKit through `shim.m` | a window, labels, buttons | button clicks |
 | `ui_gtk` | GTK 4 through `shim.c` | a window, labels, buttons | button clicks |
-| `ui_browser` | the DOM over `dom_*` | `span`, `button`, `input` (read-only), `img`, `div` | button clicks |
 | `ui_fb` (`projects/emo-desktop/fb`) | pixels and Strike fonts | the painted surface | a stream of tags: the seat's keys, and a pointer click resolved to a `Button`'s rectangle |
 | `ui_fb` on Wayland (`projects/emo-desktop/wayland`) | the framebuffer on a compositor's surface | the painted surface, several toplevel windows | the seat's keys and pointer, decoded outside the core |
 
@@ -81,15 +80,15 @@ application sees, no Tab traversal — which is the paragraph below.
 
 Before that landing: `TextInput` showed the model's value and carried
 no event, so it was read-only on every backend: `ui_ssr` emitted
-`readonly`, `ui_browser` set `readOnly`, and the native backends made it
-a label. No application could take a line of typed text through the
+`readonly`, and the native backends made it a label. No application could
+take a line of typed text through the
 core, on any platform.
 
 **Keyboard and focus.** *Landed: the keys 2026-11-28 and the focus model
 the same day (step 98).* An event is `deliver(tag, text, key)`, a field
 registers one `on_input` tag for both its text and its keys, and a
 backend forwards what its toolkit does not consume — Enter everywhere a
-field owns a key, Escape on GTK and the DOM. Focus is application state
+field owns a key, Escape on GTK. Focus is application state
 now: the model names the focused field, `focused_input` marks it, the
 order is the application's own list (`next_focus`/`prev_focus`), and Tab
 and Shift-Tab are keys (`key_tab`, `key_shift_tab`) the backend consumes
@@ -115,7 +114,7 @@ here is the context menu.*
 readable `ui.Window` (width, height, scale) a backend answers through the
 structural `Screen`, and a resize is an `on_resize` subscription delivered
 into the same `Events` sink, so `update` re-reads the facts and reflows;
-the native and Web backends report the live size. What remains: a scale
+the native backends report the live size. What remains: a scale
 change no toolkit announces is read at the next delivery.
 
 ## 2. The widget vocabulary
@@ -138,7 +137,7 @@ multi-line text.
 On the native backends the vocabulary is thinner still. `ui_macos.emo`'s
 `make` builds a button for a `Button` and a label for everything else, so a
 `Text`, a `TextInput`, an `Image` and a `Spacer` are all labels — an
-`Image` shows its `src` string. Only the Web backends can show one.
+`Image` shows its `src` string.
 
 A component has no state of its own. The loop has one model, and whatever a
 widget would keep to itself — a caret, a scroll position, an open or closed
@@ -152,8 +151,8 @@ that is forty pieces of bookkeeping the application writes.
 `Look` value: an ink and a fill (packed RGBA words in `(R, Int64)`), a font
 family, an optional size, a `regular`/`bold` weight, and a border width and
 colour, each set by a `with_*` copy. Every backend paints what its platform
-honors — the Web backends emit CSS, the terminal SGR truecolor, AppKit and
-GTK their toolkit's own — and `ui.text_width` measures a run at a size, so a
+honors — AppKit and GTK their toolkit's own — and `ui.text_width`
+measures a run at a size, so a
 box follows its type. The style corpus (`projects/emo-ui/style_corpus/`) is
 byte-identical on the interpreter and all five compiled targets.
 
@@ -165,8 +164,8 @@ What it does not close: *a theme and the paint facts landed 2026-11-29
 words form, and every backend performs it with its own layout. *The rich
 style landed 2026-12-10 (step 108):* per-edge `Insets`, the four size
 bounds, the aspect ratio, the overflow clip, the text alignment, and the
-gradient, italic and shadow facts — the Web backend maps all of them,
-the native box models measure the layout facts and the macOS/GTK shims
+gradient, italic and shadow facts — the native box models measure the
+layout facts and the macOS/GTK shims
 carry the gradient, the italic face, the shadow and the text seat
 through `ui_set_*` verbs, and the framebuffer walk
 (`projects/emo-desktop/fb/ui_fb.emo`) measures the insets, the bounds,
@@ -185,8 +184,8 @@ subtree is an `overlay` and a `float` — and text measurement is still
 the `0.6 × size` estimate, not a real metric: the native box models and
 `ui.text_width` agree on the estimate, and the platform's exact metrics
 are a `Meter` the backend would supply. One
-style number is still not one length: `box.emo` measures it in points,
-`ui_tui` in cells and `projects/emo-ui/browser/css.emo` in CSS pixels. The
+style number is still not one length: `box.emo` measures it in points
+and `ui_tui` in cells. The
 assessment promises nothing here: "no layout parity guarantee" is on its
 list of what v1 does not give ([`emo-ui.md`](emo-ui.md), Risks).
 
@@ -199,14 +198,13 @@ set to a backend's `Clock` after every delivery. The tag is the
 application's own message, so a tick arrives through the same sink a click
 does and `update` never changes. `run_subs`/`run_subs_raw` add the `subs`
 function and the clock without touching `run`; `ManualClock` steps a test
-or a corpus without wall time. The browser uses `setInterval`/
-`setTimeout` and `requestAnimationFrame`, AppKit an `NSTimer`, GTK a
+or a corpus without wall time. AppKit uses an `NSTimer`, GTK a
 `g_timeout` source. The cause the assessment named — the toolkit owns the
 thread `ui_run()` blocks in — is what leaves the clock the backend's
 rather than the scheduler's: a delivery that came from another thread
 would need the sink marshaled across threads. What it does not close: the
-channel has a kind and a delivery but no transport (the browser host's
-network calls are a later rung), Emo's own process scheduler is still not
+channel has a kind and a delivery but no transport, Emo's own process
+scheduler is still not
 pumped by the toolkit's loop, and the clock is not a timer wheel — a
 subscription set is replaced whole, which is right for a model's own set
 and wasteful for thousands of independent timers.
@@ -235,8 +233,8 @@ allocates per event grows for as long as it runs.
 
 ## 5. Platform coverage
 
-EmoUI reaches macOS, Linux through GTK 4 and through Wayland, the browser,
-the terminal and EmoOS. It does not reach Windows natively — the toolchain
+EmoUI reaches macOS, Linux through GTK 4 and through Wayland, the terminal
+and EmoOS. It does not reach Windows natively — the toolchain
 itself supports WSL2 only
 ([`toolchain-distribution.md`](toolchain-distribution.md)) — nor any mobile
 platform. There is no accessibility: no role, label or focus state reaches
@@ -412,7 +410,7 @@ byte-identical on the interpreter and all five compiled targets; the
 browser golden pins `setInterval`, `setTimeout` and `requestAnimationFrame`
 through the stub page; and the macOS and GTK gates run a one-shot through
 their real toolkits' loops. What it does not close: a transport for the
-`channel` kind (the browser host has no network calls yet), Emo's process
+`channel` kind, Emo's process
 scheduler living on the toolkit's thread, and a timer wheel — the set is
 replaced whole, which fits a model's own subscriptions and not thousands
 of independent ones.

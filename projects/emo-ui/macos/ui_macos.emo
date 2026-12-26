@@ -109,8 +109,7 @@ foreign def ui_set_shadow(child Int64, r Int64, g Int64, b Int64, a Int64,
 foreign def ui_set_text_align(child Int64, mode Int64) Void = "ui_set_text_align"
 
 // The scene painter over the canvas verbs. The enums have no foreign
-// form, so their members cross as numbers — the same codes the browser
-// host takes.
+// form, so their members cross as numbers.
 def anchor_code(a ui.scene.Anchor) Int64 {
   case a {
     ui.scene.Anchor.start then { return 0 }

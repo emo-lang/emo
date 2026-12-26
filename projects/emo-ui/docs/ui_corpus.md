@@ -52,20 +52,19 @@ be pinned on every entry.
 
 ## Entries and the gate
 
-Four entries consume the package:
+Three entries consume the package:
 
 | Entry | Backend | Gate |
 |---|---|---|
 | `corpus/debug` | `ui.debug` | `projects/emo-ui/check.sh` |
 | `macos/corpus` | `ui_macos` | `macos/check.sh` |
 | `gtk/corpus` | `ui_gtk` | `gtk/check.sh` |
-| `browser/corpus` | `ui_browser` | `browser/check.sh` |
 
 Each entry is an `import` of the shared package plus a single `ui.run`
 over that backend. The debug entry steps `inc, inc, dec, the draft
 field typed, Enter on it, submit` by hand — `deliver` for a click,
 `deliver_text` for the field's text, `deliver_key` for the key — and
-prints the trees it logged. The macOS, GTK 4 and browser entries run the
+prints the trees it logged. The macOS and GTK 4 entries run the
 same steps as a script — `0,0,1,3=hi,3^10,2`, where `3=hi` is the
 typing and `3^10` is Enter — through their own input source.
 

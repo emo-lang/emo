@@ -173,7 +173,7 @@ the package's own DEFLATE, CRC-32, and Adler-32 behind the file —
 their UTF-8 bytes. `svg`, `terminal`, and `png` walk one figure through
 one renderer-agnostic `render`.
 `Renderer` is a plotting-side abstraction, not an Emo
-target: Emo's build targets are `c`/`ocaml`/`typescript`/`browser`/
+target: Emo's build targets are `c`/`ocaml`/`typescript`/
 `wasm`/`beam`/`riscv64` (the interpreter runs a program directly and
 produces no artifact; see `docs/demo-targets.md`), while EmoUI is a
 library over them whose platform backends

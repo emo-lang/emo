@@ -644,7 +644,7 @@ the terminal.
 Targets: the five hosted targets the package declares — `c`, `ocaml`,
 `typescript`, `wasm`, `beam`. That list is the package's, not the
 language's: the interpreter evaluates a program without an artifact, and
-the full build-target set adds `browser` and the freestanding
+the full build-target set adds the freestanding
 `riscv64`, which stays outside this list because it refuses `Map`. The
 whole story, target by target, is
 [`docs/demo-targets.md`](../demo-targets.md).

@@ -288,24 +288,6 @@ let is_builtin = function
    package, the name that package's own Emo source calls underneath. Never
    an API — nothing in the AST records which package a bare name belongs
    to, so the prefix is the whole of the association. *)
-(* The DOM family: the browser target's capability layer. It is part of
-   the same implementation namespace, but only the browser host defines
-   its functions, so the emitter gates each target by prefix. *)
-let is_dom_impl name = String.length name >= 4 && String.sub name 0 4 = "dom_"
-
-(* The canvas family (step 96): the `<canvas>` 2D context the browser
-   host supplies beside the DOM family. Browser-only for the same
-   reason. *)
-let is_cv_impl name = String.length name >= 3 && String.sub name 0 3 = "cv_"
-
-(* The browser clock (step 99): the page's timers and frames, browser-only
-   like the DOM and canvas families. *)
-let is_clock_impl name =
-  String.length name >= 6 && String.sub name 0 6 = "clock_"
-
-let is_browser_impl name =
-  is_dom_impl name || is_cv_impl name || is_clock_impl name
-
 (* The time package's clock and timing doors: the wall clock, the
    monotonic clock, and the sleep park. *)
 let is_time_impl name = String.length name >= 5 && String.sub name 0 5 = "time_"
@@ -316,7 +298,7 @@ let is_runtime_impl = function
       || (String.length name >= 5 && String.sub name 0 5 = "file_")
       || (String.length name >= 3 && String.sub name 0 3 = "os_")
       || (String.length name >= 5 && String.sub name 0 5 = "rand_")
-      || is_time_impl name || is_browser_impl name
+      || is_time_impl name
 
 (* The checker's type of an expression as the IR reads it — erasure. A
    class instance keeps its name and drops its type arguments: they are

@@ -60,7 +60,7 @@ println(time.mono() - start)   // 流逝的纳秒
 ```
 
 单位是纳秒;分辨率是目标自己的(原生目标是 `clock_gettime`，Node
-是 `hrtime`，wasm 和浏览器是 `performance.now()`，BEAM 是
+是 `hrtime`，wasm 是 `performance.now()`，BEAM 是
 `monotonic_time`)。
 
 ## `Time`
@@ -230,9 +230,7 @@ system clock 的 `instant` 记录合成为毫秒，monotonic clock 的 mark
 平铺读取。定时半在 `wasm` 上于调用处抛出，点名能力：wasm
 驱动在一次宿主调用内同步跑完整个程序，在驱动学会 await 之前没有诚
 实的泊车——`os` 包的进程半是先例。`riscv64` 不声明：裸金属内核有自
-己的 tick。`browser` 目标也不声明——浏览器程序的定时是页面自己的
-计时器——不过 TypeScript 的浏览器宿主已经带着这些门，以后声明它只
-是包自己的 manifest 改动，不是编译器的。
+己的 tick。
 
 ## 参考
 

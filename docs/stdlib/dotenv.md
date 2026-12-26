@@ -153,7 +153,7 @@ dotenv.load_files([".env", ".env.local", ".env.staging"])
 
 `["ocaml", "c"]` — the targets whose host carries a writable process
 environment. The interpreter runs the package as well. A build for
-`typescript`, `wasm`, `beam`, or `browser` refuses the dependency at
+`typescript`, `wasm`, or `beam` refuses the dependency at
 resolution time.
 
 ## The golden

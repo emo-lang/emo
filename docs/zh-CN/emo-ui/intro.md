@@ -1,7 +1,7 @@
 # EmoUI 入门
 
-EmoUI 是 Emo 的 UI 框架：一棵声明式组件树，渲染到 macOS/AppKit 窗口、
-GTK 4 窗口、终端、服务端页面与浏览器 DOM。一个应用就是普通 Emo——一个
+EmoUI 是 Emo 的 UI 框架：一棵声明式组件树，渲染到
+macOS/AppKit 窗口与 GTK 4 窗口。一个应用就是普通 Emo——一个
 model、一个纯 `update`、一个纯 `view`——后端是唯一与平台相关的部分。
 
 本指南从零写两个应用：一个显示 Hello, World 的窗口，以及一个带加减按钮
@@ -13,10 +13,10 @@ model、一个纯 `update`、一个纯 `view`——后端是唯一与平台相�
 - **`emo/ui`** 是可移植核心：节点构造器(`column`、`row`、`text`、
   `button`……)、带类型的 `Style`、循环(`ui.run`)以及后端接缝。它是
   纯 Emo，不点名任何平台。
-- **后端包**负责把树画出来：`emo/ui_macos`、`emo/ui_gtk`、`emo/ui_tui`、
-  `emo/ui_ssr`、`emo/ui_browser`，以及无头的 `ui.debug`。
+- **后端包**负责把树画出来：`emo/ui_macos`、`emo/ui_gtk`，以及无头的
+  `ui.debug`。
 - **下面两个应用在每个后端上都一样。** 改掉 `main` 的最后一行——以及
-  manifest 里的后端依赖——同一个窗口就搬到 GTK、终端、网页或浏览器上。
+  manifest 里的后端依赖——同一个窗口就搬到 GTK 上。
 
 EmoUI 住在本仓库的 `projects/emo-ui/` 下;它的包版本是 `0.1.0`，不在
 编译器内置的标准库里。下面的例子用 macOS 后端和 `c` 目标。先像项目自己
@@ -125,9 +125,6 @@ const plus = reg.on(Msg.inc)
 | --- | --- | --- |
 | macOS / AppKit | `ui_macos.backend(title, width, height, script)` | macOS 上的 `c` |
 | GTK 4 | `ui_gtk.backend(title, width, height, script)` | 带 GTK 4 的 `c` |
-| 终端 | `ui_tui.backend(width, height, input)` | `ocaml`、`c`、`typescript`、`beam` |
-| 服务端页面 | `ui_ssr.backend(title)`(或 `ui_ssr.page(title, root)`) | 五个托管目标 |
-| 浏览器 | `ui_browser.backend(title)` | `browser` |
 | 无头 | `ui.debug.render(root)` | 每个托管目标 |
 
 下面的应用代码不随后端改变;变的只有 `main` 的最后一行和 manifest 里的
@@ -230,8 +227,8 @@ $ ./counter
   写出来：`ui.text("a", ui.style())`。
 - **宽度和高度是 `(R, Float64)`**：`(R.ok, 12.0)` 是一个尺寸，
   `(R.error, 0.0)` 交给平台决定。上面的计数器用 `grow` 而不是固定宽度，
-  因为 `Style` 的数字在 macOS 和 GTK 上是点、在终端是字符格、在浏览器
-  是像素——固定尺寸在这些单位之间不可移植。
+  因为 `Style` 的数字在 macOS 和 GTK 上是点——固定尺寸在这些单位之间
+  不可移植。
 - **key**(`ui.keyed("id", node)`)在列表重排时保住子节点的身份。没有
   key 时，身份由位置与类型决定。
 
@@ -239,16 +236,12 @@ $ ./counter
 
 - [`projects/emo-ui/apps/calculator/`](../../../projects/emo-ui/apps/calculator/)
   ——完整演算的应用：一个 model、一个纯 update、一个纯 view，以及共享同一个
-  app 模块的七个后端入口(debug、TUI、SSR、macOS、GTK、浏览器、
-  framebuffer)。
+  app 模块的四个后端入口(debug、macOS、GTK、framebuffer)。
 - [`projects/emo-ui/docs/ui.md`](../../../projects/emo-ui/docs/ui.md)——
   核心参考：节点、样式、diff 与循环。
 - 旁边的后端参考：
   [`ui_macos`](../../../projects/emo-ui/docs/ui_macos.md)、
-  [`ui_gtk`](../../../projects/emo-ui/docs/ui_gtk.md)、
-  [`ui_tui`](../../../projects/emo-ui/docs/ui_tui.md)、
-  [`ui_ssr`](../../../projects/emo-ui/docs/ui_ssr.md)、
-  [`ui_browser`](../../../projects/emo-ui/docs/ui_browser.md) 与
+  [`ui_gtk`](../../../projects/emo-ui/docs/ui_gtk.md) 与
   [`debug`](../../../projects/emo-ui/docs/debug.md)。
 - [`emo-ui.md`](../../emo-ui.md)——框架为什么是这个形状，证据是什么。
 - [`projects/emo-ui/README.zh-CN.md`](../../../projects/emo-ui/README.zh-CN.md)

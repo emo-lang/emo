@@ -638,23 +638,19 @@ expect_refusal negative_radius \
 
 # --- the backends' package gates ----------------------------------------
 #
-# `macos/`, `gtk/` and `browser/` are packages of their own — they carry
-# a renderer or a shim the core does not — and each has its own gate
-# (T48.8, T48.9, T48.11). Run them here too, so the project keeps one
-# entry point. The macOS gate needs a Darwin host and a logged-in
-# session; it says so and passes on any other host. The GTK gate needs
-# GTK 4 or Docker; it says so and passes with neither. The browser gate
-# needs Node >= 22.13 for the bundling step. `corpus/` is the convergence
-# corpus's gate (T48.12): the shared application on the debug backend on
-# every hosted target; the macOS, GTK 4 and browser entries are run by
-# their packages' gates above. `apps/calculator/` is the first
-# application's gate: the same displays from every backend, each through
-# its own entry.
+# `macos/` and `gtk/` are packages of their own — they carry a renderer
+# or a shim the core does not — and each has its own gate (T48.8,
+# T48.9). Run them here too, so the project keeps one entry point. The
+# macOS gate needs a Darwin host and a logged-in session; it says so and
+# passes on any other host. The GTK gate needs GTK 4 or Docker; it says
+# so and passes with neither. `corpus/` is the convergence corpus's gate
+# (T48.12): the shared application on the debug backend on every hosted
+# target; the macOS and GTK 4 entries are run by their packages' gates
+# above. `apps/calculator/` is the first application's gate: the same
+# displays from every backend, each through its own entry.
 EMO="$EMO" ./macos/check.sh || fail=1
 EMO="$EMO" ./gtk/check.sh || fail=1
-EMO="$EMO" ./browser/check.sh || fail=1
 EMO="$EMO" ./corpus/check.sh || fail=1
 EMO="$EMO" ./apps/calculator/check.sh || fail=1
-EMO="$EMO" ./apps/chart/check.sh || fail=1
 
 exit $fail

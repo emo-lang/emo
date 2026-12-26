@@ -56,8 +56,7 @@ Two conventions hold across every package:
 The compiler ships one namespace no package owns: `emo`, the runtime's
 doors. A package that needs the host wraps one door and nothing else —
 `file.read` is `return emo.file_read(path)`, and its `write` is the same
-shape; `os`, `net`, `rand`, and `time` call their doors the same way,
-and the browser target's `emo.dom_*` family is the DOM capability layer.
+shape; `os`, `net`, `rand`, and `time` call their doors the same way.
 `emo` is built in: no `dep` entry, no `import`, no version. Every
 program may call it; a name the namespace does not carry is a compile
 error, and a bare door name (`file_read(...)`) is not defined at all.
@@ -112,7 +111,7 @@ The packages:
 `ocaml`, `typescript`, `wasm`, and `beam`. It is the package's list, not
 the language's: the interpreter evaluates a program without producing an
 artifact, and the full build-target set — `c`, `ocaml`, `typescript`,
-`browser`, `wasm`, `beam`, `riscv64` — is walked end to end in
+`wasm`, `beam`, `riscv64` — is walked end to end in
 [`docs/demo-targets.md`](demo-targets.md).
 
 All packages are version 0.1.0. Each has a full API reference under
@@ -1394,7 +1393,7 @@ the rest: a negative or non-finite interval and anything past the
 Targets: `["ocaml", "c", "typescript", "wasm", "beam"]` — the clock
 half runs on wasm through two host imports, and the timing half raises
 at the call there (the wasm driver is synchronous inside one host
-call); `riscv64` and `browser` stay undeclared. Reference:
+call); `riscv64` stays undeclared. Reference:
 [`docs/stdlib/time.md`](stdlib/time.md) · Demo:
 `examples/time_demo`.
 

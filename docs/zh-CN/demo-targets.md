@@ -1,6 +1,6 @@
 # 各 target 的运行方式
 
-本文用一个脚手架项目 `demo` 走遍所有编译 target，说明每个产物如何运行。解释器不是 target：`emo run` 直接把模块树交给求值器，而 `emo build` 为指定 target 产出文件——`c`、`ocaml`、`typescript`、`browser`、`wasm`、`beam`、`riscv64`。每次构建都必须点名 target：`-t`/`--target` 是必填项。
+本文用一个脚手架项目 `demo` 走遍所有编译 target，说明每个产物如何运行。解释器不是 target：`emo run` 直接把模块树交给求值器，而 `emo build` 为指定 target 产出文件——`c`、`ocaml`、`typescript`、`wasm`、`beam`、`riscv64`。每次构建都必须点名 target：`-t`/`--target` 是必填项。
 
 以下命令均在参考主机上端到端跑通（Node 26、OTP 29、QEMU 11.1、clang 21）。
 
@@ -25,10 +25,10 @@ demo/
 包根下每个 `.emo` 文件都是位于其路径上的模块，所以 `src/lib.emo` 就是模块
 `src.lib`，`main.emo` 通过 `src.lib.greet` 调用它。
 
-`package.emo` 初始为 `targets = ["ocaml", "c"]`。这个字段有两个作用：该包作为**依赖**被别人使用时，目标不在列表里的构建会在发射前被解析门拒绝；`emo emoji build` 也只构建列表里的 target。直接对项目自己的入口执行 `emo build --target X <entry>` 不受它阻挡——下面七个 target 都能用默认脚手架直接构建。要让包在所有后端可构建，就声明全部：
+`package.emo` 初始为 `targets = ["ocaml", "c"]`。这个字段有两个作用：该包作为**依赖**被别人使用时，目标不在列表里的构建会在发射前被解析门拒绝；`emo emoji build` 也只构建列表里的 target。直接对项目自己的入口执行 `emo build --target X <entry>` 不受它阻挡——下面六个 target 都能用默认脚手架直接构建。要让包在所有后端可构建，就声明全部：
 
 ```emo
-targets = ["ocaml", "c", "typescript", "browser", "wasm", "beam", "riscv64"]
+targets = ["ocaml", "c", "typescript", "wasm", "beam", "riscv64"]
 ```
 
 构建前先按 target 检查环境：
@@ -40,13 +40,12 @@ stdlib: embedded in the binary
 c:          ok (Apple clang version 21.0.0) — compiles and runs
 ocaml:      ok — ocamlfind with the unix and ssl packages found
 typescript: ok (v26.12.0)
-browser:    ok (v26.12.0)
 beam:       ok
 wasm:       ok v26.12.0 — `emo run --target wasm` runs it
 riscv64:    ok (QEMU emulator version 11.1.2)
 ```
 
-## 七个 target 一览
+## 六个 target 一览
 
 | Target | 构建 | 产物 | 运行 |
 | --- | --- | --- | --- |
@@ -54,7 +53,6 @@ riscv64:    ok (QEMU emulator version 11.1.2)
 | `c` | `emo build --target c main.emo` | 原生可执行文件 `main` | `./main` |
 | `ocaml` | `emo build --target ocaml main.emo -o demo-ocaml` | 原生可执行文件 | `./demo-ocaml` |
 | `typescript` | `emo build --target typescript main.emo -o demo-ts` | 单文件 `demo-ts.ts` | `node demo-ts.ts` |
-| `browser` | `emo build --target browser main.emo -o app` | `app.js` 加一个加载它的 `index.html` | 在浏览器里打开 `index.html` |
 | `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` | 提供 `emo` imports 的 JS 宿主(`emo run --target wasm` 用随编译器走的宿主在 Node 下运行) |
 | `beam` | `emo build --target beam main.emo -o demo` | `demo.core` + `demo.beam` | `erl -noshell -pa . -eval 'demo:main(), ...'` 或 `emo run --target beam` |
 | `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv` | freestanding ELF | `qemu-system-riscv64 ... -kernel` 或 `emo run --target riscv64` |
@@ -107,35 +105,7 @@ $ node demo-ts.ts
 Hello, world!
 ```
 
-产物是一个自包含的 `.ts` 文件：TypeScript runtime 前导加程序本身。没有 `tsc` 步骤，也没有 `package.json`；由 Node 自带的类型剥离运行（Node 22.6 起可用 `--experimental-strip-types`，23.6 起默认开启）。运行时是 Node 宿主——进程、socket、HTTP 都可用——而 `dom_*` 系列会被按名拒绝。
-
-## `browser`
-
-```console
-$ emo build --target browser main.emo -o app
-built app.js
-wrote ./index.html
-$ open index.html
-```
-
-构建会在 bundle 旁边写出 `index.html`：它挂载 `#emo-root`，按 bundle 自己的文件名引入它，所以产物可直接在浏览器打开。若目录里已有 `index.html`——自定义样式的页面或测试用的页面——那是作者的，保持原样不改写。
-
-它写出的就是最简页面，也是自己写页面时照抄的形状：
-
-```html
-<!doctype html>
-<html>
-  <body>
-    <div id="emo-root"></div>
-    <script src="app.js"></script>
-  </body>
-</html>
-```
-
-- 产物是普通脚本：没有 `import`、没有 `require`、不碰 `process`。用 `<script>` 引入即执行。
-- 页面宿主提供 `document`/`window`、按行缓冲的 `console` 输出，以及十六个 `dom_*` 调用。挂载点是 `#emo-root`，没有则退回 `document.body`。
-- 构建需要 Node >= 22.13，用 `module.stripTypeScriptTypes` 剥掉 bundle 里的类型；浏览器本身不需要任何东西。
-- 进程（`do`、`<-`、`receive`）和 `dom_*` 之外的 runtime 能力都会在发射时以点名诊断拒绝。服务端渲染走 `ui_ssr`，不需要这个 target。
+产物是一个自包含的 `.ts` 文件：TypeScript runtime 前导加程序本身。没有 `tsc` 步骤，也没有 `package.json`；由 Node 自带的类型剥离运行（Node 22.6 起可用 `--experimental-strip-types`，23.6 起默认开启）。运行时是 Node 宿主——进程、socket、HTTP 都可用。
 
 ## `wasm`
 
@@ -323,4 +293,4 @@ $ emo run --target riscv64 main.emo
 ## 两个容易踩的坑
 
 1. `.emo-build/` 是构建缓存目录。每次 `-o` 只是把缓存里的产物拷出来；如果改动没有生效，先删掉这个目录（脚手架已把它写进 `.gitignore`）。
-2. `emo build --target typescript|browser|wasm|beam|riscv64` 不检查入口项目自己的 `targets` 列表，但会检查每个被 `import` 的**依赖**——没声明该 target 的包会在发射前以解析错误被拒绝。
+2. `emo build --target typescript|wasm|beam|riscv64` 不检查入口项目自己的 `targets` 列表，但会检查每个被 `import` 的**依赖**——没声明该 target 的包会在发射前以解析错误被拒绝。

@@ -10,7 +10,7 @@ dispatch to the runtime's implementations, backed by POSIX, and it
 declares only the targets whose host carries the surface — `ocaml`,
 `c`, and `wasm` (the fd, directory, and working-directory half; the
 process half raises at the call there, naming the capability).
-Declaring it for the browser or bytecode targets is a package error
+Declaring it for the bytecode target is a package error
 before any code runs.
 
 ## Using the package

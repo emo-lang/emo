@@ -1,15 +1,11 @@
 // The Emo runtime's core: tagged values, the stringification rule,
 // builtins, and method dispatch. It holds no host dependency — the
 // platform-specific half is a host object installed by the file this
-// one is concatenated with: ts_node.ts for a Node program, or
-// ts_browser.ts for a browser bundle. Emitted programs are
-// self-contained; everything lives in one namespace, E.
+// one is concatenated with, ts_node.ts for a Node program. Emitted
+// programs are self-contained; everything lives in one namespace, E.
 
 // The host seam. A Node program runs each task under an async-local
-// store carrying its pid and can host the networking section; a browser
-// program has no async-local storage, no sockets, and no process, so it
-// keeps one pid and refuses the capabilities it cannot honor at build
-// time (the emitter refuses them, so core code never runs them there).
+// store carrying its pid and can host the networking section.
 // `method` answers _hostMethodMiss for every receiver the host does not
 // own, which leaves the core's own dispatch table in charge.
 interface EHost {
@@ -104,8 +100,7 @@ function _taskEnd(e: any): void {
 }
 
 // The root body has ended. On Node that means the program has ended —
-// see the host's shutdownOnRootEnd; in a browser the page keeps its
-// listeners, so only the host's own flush runs here.
+// see the host's shutdownOnRootEnd.
 function endRoot(): void {
   if (_host.shutdownOnRootEnd()) _shutdown = true;
   _host.shutdown();
@@ -2012,8 +2007,8 @@ const E: any = {
           );
         if (name === "to_string") return toStrP(recv);
       }
-      // The host's own receivers — connections, listeners, datagram
-      // sockets on Node; DOM handles on the browser.
+      // The host's own receivers — connections, listeners and datagram
+      // sockets on Node.
       const hostResult = _host.method(recv, name, args);
       if (hostResult !== _hostMethodMiss) return hostResult;
       if (name === "is") return isType(recv, args[0] as string);

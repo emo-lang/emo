@@ -6,8 +6,8 @@ import "emo/ui"
 //
 // The data-to-pixel mapping stays in the application, as the canvas
 // contract says: `scene_of` computes every coordinate, and the canvas
-// receives pixels. The same scene value is what the native, framebuffer
-// and browser backends paint; this entry pins the one whose output is
+// receives pixels. The same scene value is what the native and
+// framebuffer backends paint; this entry pins the one whose output is
 // text a golden can compare.
 
 class Candle {

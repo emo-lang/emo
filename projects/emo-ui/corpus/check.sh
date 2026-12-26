@@ -2,8 +2,8 @@
 # The convergence corpus's gate (T48.12): one portable application, run
 # unchanged on every backend. This package is the application module —
 # `emo/ui_corpus` — and the entry under it is the debug backend's thin
-# entry module; the macOS, GTK 4 and browser entries live in those
-# packages and are driven by their own gates.
+# entry module; the macOS and GTK 4 entries live in those packages and
+# are driven by their own gates.
 #
 #   ./check.sh
 #

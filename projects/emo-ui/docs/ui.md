@@ -4,7 +4,7 @@ The portable EmoUI core: one node tree type, the typed style and its
 layout vocabulary, the Elm loop with its event tags, and the backend
 interface every platform package implements. It is pure Emo — no
 platform, no FFI — and declares every hosted target: `ocaml`, `c`,
-`typescript`, `browser`, `wasm` and `beam`.
+`typescript`, `wasm` and `beam`.
 
 Children are an explicit `Array[Node]`. A trailing block is for
 callbacks and iteration, never for collecting children; a child list
@@ -74,7 +74,7 @@ a kept field's text is written back only where it differs from the
 model's value, so the model answers the delivery and nothing else
 moves. The field's keys ride the same tag: a backend forwards the keys
 its toolkit does not consume — Enter on every backend that owns a field,
-Escape on GTK and the DOM — and the delivery carries the key as its own
+Escape on GTK — and the delivery carries the key as its own
 number, `("", ui.key_enter())`. The registration for a field is
 `on_input`, whose factory takes the text and the key; the messages of a
 key-taking loop are classes like every other message.
@@ -152,7 +152,7 @@ polygon, a transform and a dash each wait for a named trigger; `plot`'s
 adoption is the trigger for the first two.
 
 Coordinates are **canvas-local**, in the backend's own unit — points on
-AppKit and GTK, CSS pixels in the DOM, pixels on the framebuffer — with
+AppKit and GTK, pixels on the framebuffer — with
 the origin at the node's top-left. The painter clips to the node's frame.
 A text's pen is its **baseline**, which is what Core Graphics and cairo
 mean by a text origin. The data-to-pixel mapping stays in the application.
@@ -165,17 +165,12 @@ mean by a text origin. The data-to-pixel mapping stays in the application.
 | `ui_fb` | `Surface.fill` / `blend`, a Bresenham line, `Surface.ink` |
 | `ui_macos` | Core Graphics into a bitmap, the view's image |
 | `ui_gtk` | cairo into an image surface, the drawing area's draw func |
-| `ui_browser` | Canvas 2D through the `cv_*` host calls |
 
 The **scene is cross-backend comparable; the pixels are not.** Antialias-
 ing, hinting and gamma differ between Core Graphics, cairo, Canvas 2D and
 the framebuffer's rasterizer, so the convergence claim is at the scene
 level: the debug form is byte-identical on every hosted target, and each
 raster backend pins its own digest.
-
-One limit is named rather than hidden: the browser backend sizes the
-backing store from the style's explicit `width`/`height` and draws
-nothing without them — a measurement door is step 99's.
 
 ## The pointer
 
@@ -211,8 +206,8 @@ def mod_meta() Int64       // 8
 The tag is a **canvas's** `event` (`-1` receives nothing); `x`/`y` are
 local to that canvas's frame, and `dx`/`dy` are the deltas a drag or a
 wheel carries (zero otherwise). A backend that owns a device translates
-its toolkit's event once and never invents a number: AppKit, GTK and the
-DOM have the canvas under the pointer and give local coordinates
+its toolkit's event once and never invents a number: AppKit and GTK
+have the canvas under the pointer and give local coordinates
 directly; the framebuffer scans the canvas frames its walk produced; the
 debug backend steps one by hand.
 
@@ -266,7 +261,6 @@ once, by the application's rule.
 |---|---|
 | `ui_macos` | `makeFirstResponder`, `setSelectedRange`; the field delegate's `doCommandBySelector:` for Tab/Shift-Tab |
 | `ui_gtk` | `gtk_widget_grab_focus`, `gtk_editable_select_region`; the key controller's Tab/ISO_Left_Tab |
-| `ui_browser` | `focus()`, `setSelectionRange()` (deferred a turn, so the element is attached); `keydown` with `preventDefault` |
 | `ui_fb` | no first responder: the model is accepted |
 
 A backend applies focus and a caret **only when they changed** from the
@@ -345,7 +339,6 @@ is its toolkit's loop and its window:
 
 | Backend | Effects |
 |---|---|
-| `ui_browser` | `setInterval`/`setTimeout` for timers and one-shots, `requestAnimationFrame` for a frame |
 | `ui_macos` | `NSTimer` on the main run loop in the common modes |
 | `ui_gtk` | `g_timeout_add` sources on the GLib main loop |
 | `ui_fb`, `ui.debug` | none: the manual clock is the test source; a target with no clock passes one |
@@ -391,9 +384,7 @@ pixels; `Style` lengths stay logical and a backend multiplies at paint.
 A viewport's offset is the model's, as focus is. `scrolled_event` gives
 the viewport a pointer tag; a wheel over its frame arrives as a pointer
 event on that tag, local to the viewport, and `scroll_by`/`scroll_clamp`
-move and clamp the offset the application stores. The Web backends stop
-scrolling themselves (`overflow: hidden`) so the model's offset is the
-only one.
+move and clamp the offset the application stores.
 
 ## Styles
 
@@ -590,17 +581,17 @@ def shadow(color Int64, radius Float64, dx Float64, dy Float64) Shadow
 Every backend paints what its platform honors and ignores the rest —
 now per field, the split stated:
 
-| Field | `ui_browser` | `ui_macos` / `ui_gtk` | `ui_fb` | `ui.debug` |
-|---|---|---|---|---|
-| `color`, `fill`, `font`, `size`, `weight`, `border` | CSS | the toolkit's own | fill and ink; the role palette otherwise | the fragment |
-| `gradient` | `linear-gradient` | a layer / CSS `linear-gradient` (shim verb) | row or column strips | the fragment |
-| `italic` | `font-style` | the toolkit's italic face (shim verb) | ignored — the single face | the fragment |
-| `shadow` | `box-shadow` | the layer / CSS `box-shadow` (shim verb) | the surface's shadow | the fragment |
-| `radius`, `opacity`, `visible`, `float` | CSS | AppKit/GTK and the walk | visible and float; the rest ignored | the fragment |
-| `insets` | per-edge `padding` | the box model measures them | the box model measures them | the fragment |
-| `min_*`, `max_*`, `aspect` | `min-*`/`max-*`, `aspect-ratio` | the box model caps, floors and derives | the box model caps, floors and derives | the fragment |
-| `clip` | `overflow: hidden` | ignored — a leaf is painted whole | the container's children clip to its frame | the fragment |
-| `text_align` | `text-align` | the toolkit's own (shim verb) | the pen's seat in its box | the fragment |
+| Field | `ui_macos` / `ui_gtk` | `ui_fb` | `ui.debug` |
+|---|---|---|---|
+| `color`, `fill`, `font`, `size`, `weight`, `border` | the toolkit's own | fill and ink; the role palette otherwise | the fragment |
+| `gradient` | a layer / CSS `linear-gradient` (shim verb) | row or column strips | the fragment |
+| `italic` | the toolkit's italic face (shim verb) | ignored — the single face | the fragment |
+| `shadow` | the layer / CSS `box-shadow` (shim verb) | the surface's shadow | the fragment |
+| `radius`, `opacity`, `visible`, `float` | AppKit/GTK and the walk | visible and float; the rest ignored | the fragment |
+| `insets` | the box model measures them | the box model measures them | the fragment |
+| `min_*`, `max_*`, `aspect` | the box model caps, floors and derives | the box model caps, floors and derives | the fragment |
+| `clip` | ignored — a leaf is painted whole | the container's children clip to its frame | the fragment |
+| `text_align` | the toolkit's own (shim verb) | the pen's seat in its box | the fragment |
 
 The native shims carry the gradient, the italic face, the shadow and the
 text seat through `ui_set_gradient`, `ui_set_italic`, `ui_set_shadow` and
@@ -630,10 +621,9 @@ def with_wrap(w Wrap) Style
 default, so every pre-step-105 tree is byte-identical), `words` wraps
 between spaces, and `ellipsis` clips one line and marks it. `paragraph`
 is the one text node with `Wrap.words`; there is no second node. Each
-backend performs the mode with its own layout: the Web backend emits
-`white-space`/`overflow-wrap`/`text-overflow`, the framebuffer splits the
-body into lines by its own measure, and AppKit and GTK set the label's
-line-break and ellipsize mode. `ui.text_width` stays
+backend performs the mode with its own layout: the framebuffer splits
+the body into lines by its own measure, and AppKit and GTK set the
+label's line-break and ellipsize mode. `ui.text_width` stays
 the portable estimate (`0.6 × size` per byte); a backend measures its own
 layout. Multi-line editing, selection, the clipboard and input methods are
 not part of this mode.
@@ -669,10 +659,8 @@ theme — the tree the reader sees is the tree a backend paints.
 
 `with_radius`, `with_opacity` and `with_visible` are paint facts, and
 `with_float(x, y)` takes a child out of its container's flow to that
-point. Each backend maps them to what it honors: the Web backend emits
-`border-radius`/`opacity`/`visibility`/absolute `left`/`top`, and the
-pixel and native layouts shift a floated subtree (their hit tables with
-it).
+point. Each backend maps them to what it honors: the pixel and native
+layouts shift a floated subtree (their hit tables with it).
 
 ## Keys and the diff
 
@@ -699,7 +687,7 @@ class Patch {
 ```
 
 A tree is rebuilt on every event, and a backend that keeps its widgets —
-AppKit, GTK, the DOM — has to know which old node each new one continues.
+AppKit and GTK — has to know which old node each new one continues.
 `diff` answers that once, for every backend: a `Patch` for each slot of
 the new tree, beside the node that fills it. It is pure, and
 [`debug`](debug.md) renders it as text, so the matching is pinned byte
@@ -959,8 +947,8 @@ interface Backend {
 click, a field's text and a key, `Pointer` for a canvas's point; the
 same `App` object implements both; `patch` receives the tree
 the backend last saw and the next one, so a backend may diff or ignore
-the old tree: AppKit, GTK and the DOM call `diff` in `patch` and keep
-what it keeps, and a backend that repaints whole — the framebuffer and
-the debug log — ignores it. `run` is the backend's own loop: the native
-backends enter the toolkit loop, and the debug and DOM backends return
-immediately because the caller or the page owns the loop.
+the old tree: AppKit and GTK call `diff` in `patch` and keep what it
+keeps, and a backend that repaints whole — the framebuffer and the debug
+log — ignores it. `run` is the backend's own loop: the native backends
+enter the toolkit loop, and the debug backend returns immediately
+because the caller owns the loop.

@@ -1,9 +1,9 @@
 # EmoUI
 
 The component-based UI framework written in Emo: one declarative tree rendering
-on a macOS/AppKit window, a GTK 4 window, and the browser DOM. Emo's syntax is
-shaped to serve it, and the principle is **no template language — the UI is
-plain Emo code**, the same philosophy as configuration.
+on a macOS/AppKit window and a GTK 4 window. Emo's syntax is shaped to serve
+it, and the principle is **no template language — the UI is plain Emo code**,
+the same philosophy as configuration.
 
 A component tree is nested calls over an explicit `Array[ui.Node]`:
 
@@ -40,13 +40,11 @@ Whether the array form later earns a literal spelling of its own is still open
 The portable **`ui` core** (T48.1), the **Elm loop** (T48.2), the headless
 **`debug` backend with its golden** (T48.3), the **native `ui_macos`
 backend with its self-driving corpus** (T48.8), the **GTK 4 `ui_gtk`
-backend** (T48.9), the **browser `ui_browser` backend with its DOM
-corpus** (T48.10, T48.11) and the **convergence corpus** of one shared
+backend** (T48.9) and the **convergence corpus** of one shared
 application (T48.12) have landed — and the **framebuffer `ui_fb`
-backend**, the sixth runtime family, lives in
-[`projects/emo-desktop`](../emo-desktop) and runs the same convergence
-corpus through the Elm loop on the pixel surface, on the five hosted
-targets and on the metal (emo-desktop A7–A10).
+backend** lives in [`projects/emo-desktop`](../emo-desktop) and runs the
+same convergence corpus through the Elm loop on the pixel surface, on
+the five hosted targets and on the metal (emo-desktop A7–A10).
 `ui.emo` is the node spine — a `Node` interface plus the `Column`, `Row`, `Text`,
 `Button`, `TextInput`, `Image`, `Spacer`, `Scroll` and `Canvas` classes with their
 positional lowercase constructors — the typed `Style` with its `style()` factory
@@ -63,8 +61,8 @@ A **canvas** (step 96) carries a drawing instead of children: the module
 `scene` is three ops over a colour with alpha — a filled `rect`, a stroked
 `line` and a `text` at a pen — and `scene.paint` walks them once into a
 `Painter`, which every backend supplies. The framebuffer paints its surface,
-AppKit draws Core Graphics into a bitmap, GTK draws cairo into an image
-surface, and the DOM paints Canvas 2D through the `cv_*` host calls. The
+AppKit draws Core Graphics into a bitmap, and GTK draws cairo into an image
+surface. The
 scene is a value because a closure cannot cross the FFI and because a value
 can be diffed and pinned; the coordinate space is the node's own frame, and
 the data-to-pixel mapping stays in the application. The scene's ops are
@@ -80,7 +78,7 @@ The **pointer** (step 97) is the seam's second single-method sink:
 with the kind and the four modifier bits packed into one `code` — the
 core's own vocabulary, in one integer because the metal's dynamic call
 caps at eight arguments including the receiver. A canvas's `event` is the target, and the point is local to
-that canvas's frame — AppKit, GTK and the DOM take it from the widget
+that canvas's frame — AppKit and GTK take it from the widget
 under the pointer, the framebuffer scans its canvas frames, and the debug
 backend steps one by hand. The application
 registers `reg.on_pointer(name, make)` once per canvas; the factory takes
@@ -104,19 +102,18 @@ a live `channel`, each carrying a registry tag and a period — and
 After every delivery the loop hands the current set to the clock, whose
 `schedule` replaces it whole, so a subscription the model stops naming
 stops. The tag is the application's own message, delivered through the
-same sink a click uses, so `update` does not change. The browser uses
-`setInterval`/`setTimeout` and `requestAnimationFrame`, AppKit an
+same sink a click uses, so `update` does not change. AppKit uses an
 `NSTimer`, GTK a `g_timeout` source, and `ManualClock` steps a test or a
 corpus without wall time. The `channel` kind is modeled but has no
 transport yet.
 
 A **style** is painted as well as laid out (step 100): a `Look` value
 carries an ink and a fill (packed RGBA words), a font family, an optional
-size, a `regular`/`bold` weight, and a border, each a `with_*` copy. The
-Web backend emits CSS, AppKit and GTK set the native control's colour and
-font, and `ui.text_width` measures a run at a size so a sized label widens
-its box. An unstyled leaf writes the bytes it wrote before this step, so
-every earlier golden is unchanged.
+size, a `regular`/`bold` weight, and a border, each a `with_*` copy.
+AppKit and GTK set the native control's colour and font, and
+`ui.text_width` measures a run at a size so a sized label widens its box.
+An unstyled leaf writes the bytes it wrote before this step, so every
+earlier golden is unchanged.
 
 The **rich style** (step 108) says what a visual identity is drawn with,
 the same mechanism informed by SwiftUI's value-typed modifiers: `Insets`
@@ -128,9 +125,9 @@ derives the axis the style leaves unfixed (`r <= 0` refuses), the
 container's overflow clip cuts its children where the painter can cut,
 and `TextAlign` seats a run inside its own box. The look grows the
 two-stop linear gradient that replaces the flat fill where it is set,
-the italic face beside the weight, and the shadow. The Web backend maps
-every field; the native box models measure the layout facts and the
-macOS and GTK shims carry the gradient, the italic face, the shadow and
+the italic face beside the weight, and the shadow. The native box models
+measure the layout facts and the macOS and GTK shims carry the gradient,
+the italic face, the shadow and
 the run's seat through their toolkit's own verbs (an overflow clip still
 leaves a leaf whole there); the framebuffer walk measures the insets,
 the bounds, the aspect and the text seat, paints the gradient ground,
@@ -207,10 +204,10 @@ because equality on instances is structural, and the raw loop refuses a
 payload because its message is the tag itself. A backend that owns the
 widget keeps the keystrokes: a kept field's text is written back only
 where the model's value differs, on every backend that owns one —
-AppKit's `NSTextField`, GTK's `GtkEntry`, the DOM's `input` — and forwards
-what its toolkit does not consume (Enter everywhere; Escape on GTK and
-the DOM) to the focused field's tag. Focus stays toolkit-internal: a
-core focus model is the next input-model round.
+AppKit's `NSTextField`, GTK's `GtkEntry` — and forwards what its toolkit
+does not consume (Enter everywhere; Escape on GTK) to the focused
+field's tag. Focus stays toolkit-internal: a core focus model is the
+next input-model round.
 
 `ui.run_raw` is the same loop without the table: the backend's tag is the
 message, handed to `update` as it arrives. It exists for applications whose
@@ -275,10 +272,8 @@ hosted targets (the `wasm` artifact under the host boundary in
 `wasm-runner.mjs`, which is the compiler's own `wasm_host.mjs` reached through
 the import object it exports). The diff's two refusals, a duplicate key and a
 key on a node the core does not know, are pinned by their exit status and
-message on the interpreter and on `c`. It ends by running `macos/check.sh`,
-`gtk/check.sh`, `browser/check.sh`, `corpus/check.sh`,
-`apps/calculator/check.sh` and `apps/chart/check.sh`, so the project keeps
-one entry point.
+message on the interpreter and on `c`. It ends by running `macos/check.sh`, `gtk/check.sh`, `corpus/check.sh`
+and `apps/calculator/check.sh`, so the project keeps one entry point.
 
 `translator/` is the `.emoui` experiment (2026-10-18): a stdin-to-stdout
 filter that lowers a tree literal — containers with blocks,
@@ -338,33 +333,6 @@ answers, and otherwise compiles and runs the same generated C in the
 `emo-ui-gtk-build` container (GTK 4 plus Xvfb), which is how a macOS host
 checks it; with neither it says so and passes.
 
-`browser/` is the DOM backend (T48.11), a package of its own —
-`emo/ui_browser`, pinned against `emo/ui`, declaring the `browser` target and
-reached through the runtime path T48.10 added. The browser has a layout engine,
-so the package carries no box model: `css.emo` maps a `Style` to the
-declarations the page's own layout consumes, and it is pure Emo, so the
-interpreter runs `test.emo`'s sixty-one assertions. `ui_browser.emo` is the
-`Dom` class over sixteen `dom_*` calls: `mount` sets the title, the
-page-root declarations and the sink; `build` makes one element per node — a
-`text` is a span, a `button` carries its tag as the `name`/`value` pair
-the page reads, an `input` is a read-only view, an `image` is an `img`
-— and `patch` keeps what `ui.diff` keeps: a continued node's element stays in
-the page and takes the new node's props and styles where it stands, a new or
-replaced one gets a fresh element, and only a root that is not continued is
-rebuilt whole. `dom_child`, `dom_remove` and `dom_insert_before` are the three
-calls that work needed, and a node's handle is handed out once, so the backend
-tells one element from two by comparing them. `run()` returns,
-because the page owns the loop. `corpus/` is the browser entry into the
-convergence corpus — the same shared application, `0,0,1,2` script and
-`expected.txt` — and `page.mjs` is the stub page the gate runs it in: a
-`document`/`window` just large enough for the host, then the script's tags
-clicked in order. `retained/` is the backend's own golden: the backend driven
-by hand, a frame at a time, and the page read back through `dom_child`, each
-element marked `=` when the frame before had it and `+` when the frame made it.
-`browser/check.sh` is the package's gate; it needs Node >=
-22.13 for `emo build --target browser`'s bundling step, and says so and passes
-where that is missing.
-
 `corpus/` is the convergence corpus itself (T48.12), the package
 `emo/ui_corpus`. It is the one application every backend runs: a counter as
 its state, an input showing it and a submit button as its form, a scrolled
@@ -372,8 +340,8 @@ list, and the three tags `view` registers. `update` prints each transition, so
 `expected.txt` is the loop's bytes rather than a rendering, and the same file
 is pinned on every entry. Only the backend package and the entry module name
 the platform — `corpus/debug` under this package's `check.sh`, and
-`macos/corpus`, `gtk/corpus` and `browser/corpus` under their backends'
-gates. The debug entry is byte-identical on all five hosted targets
+`macos/corpus` and `gtk/corpus` under their backends' gates. The debug
+entry is byte-identical on all five hosted targets
 (`ocaml`, `c`, `typescript`, `wasm` and `beam`). The shared entry also
 found a `wasm` codegen defect: a def named as a
 value is a `ref.func`, and only the hidden closures were in the declarative
@@ -387,7 +355,7 @@ the next question for the core. The first is
 [`apps/calculator`](apps/calculator/README.md) (2026-11-24): a
 four-function calculator of nineteen keys, one application package and
 one entry a platform, whose gate pins the same display after every key on
-the headless, framebuffer, AppKit, GTK 4 and browser backends. It needs
+the headless, framebuffer, AppKit and GTK 4 backends. It needs
 only the one event every backend delivers, a click; what it needed and
 EmoUI has no word for — a length with a unit, a
 node's equal share, a color, a keyboard — its README records as questions
@@ -399,7 +367,7 @@ a crosshair from the pointer and advances a live candle on the clock —
 the whole EmoUI surface in one screen. Its model, `update`, `view` and
 `subs` are portable, each backend gets a two-line entry, and the corpus
 (`chart_app_corpus/`) pins the debug form on the interpreter and all
-five compiled targets; its own gate builds the browser entry.
+five compiled targets.
 
 The package references are in [`docs/`](docs/README.md), one page per
 package. The design and its evidence:

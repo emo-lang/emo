@@ -12,16 +12,14 @@
 # interpreter: the display after every frame of the hosted session. Every
 # other entry prints the same line a frame, so each is pinned to that
 # file's first lines — all of it where a frame is a line, the window
-# session's lines where a frame is a screen, the page session's where a
-# frame is a document.
+# session's lines where a frame is a screen.
 #
 # The hosted entries must be byte-identical on all five hosted targets,
 # `c` and `ocaml` included — the framebuffer's on four, and on `beam` for
-# the page session. The window
-# entries (AppKit, GTK 4) and the page run where they are built for: the
-# macOS window needs a Darwin host and a logged-in session, the GTK
-# window GTK 4 or the `emo-ui-gtk-build` container, and the page
-# Node >= 22.13; each says so and passes where its platform is missing.
+# the page session. The window entries (AppKit, GTK 4) run where they
+# are built for: the macOS window needs a Darwin host and a logged-in
+# session, the GTK window GTK 4 or the `emo-ui-gtk-build` container;
+# each says so and passes where its platform is missing.
 #
 # Usage: ./check.sh
 
@@ -33,13 +31,8 @@ ROOT=$(cd ../../../.. && pwd)
 STAGE=$ROOT/scripts/stage-registry.sh
 UI=$ROOT/projects/emo-ui
 RUNNER=$UI/wasm-runner.mjs
-PAGE=$UI/browser/page.mjs
 IMAGE=${EMO_GTK_IMAGE:-emo-ui-gtk-build}
 
-have_node() {
-  command -v node >/dev/null 2>&1 &&
-    node -e 'require("node:module").stripTypeScriptTypes' >/dev/null 2>&1
-}
 have_gtk() { command -v pkg-config >/dev/null 2>&1 && pkg-config --exists gtk4 2>/dev/null; }
 have_docker() { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; }
 
@@ -177,7 +170,6 @@ container_cc() {
 FB=$ROOT/projects/emo-desktop/fb
 sum=$(cat "$ROOT/scripts/stage-registry.sh" \
   "$UI/package.emo" "$UI/ui.emo" "$UI/scene.emo" "$UI/debug.emo" \
-  "$UI/browser/package.emo" "$UI/browser/ui_browser.emo" "$UI/browser/css.emo" \
   "$UI/macos/package.emo" "$UI/macos/ui_macos.emo" "$UI/macos/box.emo" \
   "$UI/macos/shim.m" \
   "$UI/gtk/package.emo" "$UI/gtk/ui_gtk.emo" "$UI/gtk/box.emo" "$UI/gtk/shim.c" \
@@ -259,40 +251,6 @@ head -n "$WINDOW_LINES" expected.txt >"$W/window.txt"
 grep '^display ' fb/expected.txt | head -n "$WINDOW_LINES" >"$W/fb.trace"
 expect_same_file "$W/window.txt" "$W/fb.trace" \
   "the framebuffer golden's trace is the window session's lines"
-
-# The window session as the harnesses take it: one line of tags, read
-# from the application rather than written down here.
-( cd debug && EMO_REGISTRY="$REG" "$EMO" run script.emo ) >"$W/script.txt" \
-  2>/dev/null
-
-# --- the page -------------------------------------------------------------
-
-if have_node; then
-  BOUT=$PWD/.emo-build/check/browser
-  mkdir -p "$BOUT"
-  build browser main.emo browser "$BOUT/out" && rc=0 || rc=$?
-  expect 0 "the calculator's page builds for browser" "$rc"
-
-  # `session.emo` mounts and returns, as the application's entry does: a
-  # page has no input source, so the stub page clicks the hosted
-  # session's tags — each the element a key's tag rides and the listener
-  # a person's click would call.
-  : >"$BOUT/run.txt"
-  build browser session.emo browser "$BOUT/session" && rc=0 || rc=$?
-  expect 0 "the calculator's session builds for browser" "$rc"
-  if [ "$rc" = 0 ] && [ -s "$W/script.txt" ]; then
-    perl -e 'alarm 120; exec @ARGV' node "$PAGE" "$BOUT/session.js" \
-      "$(cat "$W/script.txt")" >"$BOUT/run.txt" 2>"$BOUT/run.err" \
-      && rc=0 || rc=$?
-  else
-    rc=99
-  fi
-  expect 0 "the calculator's page run exits 0" "$rc"
-  expect_same_file expected.txt "$BOUT/run.txt" \
-    "and clicked key by key, the page prints the hosted session's displays"
-else
-  printf 'skip the page: Node >= 22.13 is missing\n'
-fi
 
 # --- the macOS window -----------------------------------------------------
 
