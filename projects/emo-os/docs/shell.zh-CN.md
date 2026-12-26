@@ -47,7 +47,7 @@ REPL 以横幅开场：
 
 有三个词在窗口里说的是引导趟的行说不了的话:
 
-- 就地窗口里的 **`poweroff`** 结束的是*窗口的会话*,不是机器——exit 动词是引导趟的,窗口的镜像不是引导趟。(在孩子的会话里它不是 dash 认识的字。)机器的开关是串口控制台的 `poweroff`,或窗口自己的 `Ctrl+Q`,它结束循环。
+- 就地窗口里的 **`poweroff`** 结束的是*机器*：语料的命令调用桌面的关机动词(`syscall.poweroff()`，动词 71)，其权限是 panel 的属主、root 趟，或焦点表面的属主——用户键盘所在的窗口——获准的调用经 root 的退出路由结束机器(DMA 证明、frames 账目，然后 SBI 断电)。孩子会话的 dash 不认识 `poweroff` 命令;窗口自己的 `Ctrl+Q` 仍只结束循环。
 - 孩子会话里的 **`exec`** 是 dash 自己的:它的孩子继承会话的 0..2(管道),输出因此落进窗口——A38.1 留下的缺口就此合上。就地的行里 `exec` 是语料自己的门(`exec_args`):它的孩子继承会话的 0..2 低端管道,stdout 与 stderr 因此同样落进窗口,而行的提示符随后即到、孩子继续运行。
 - 就地窗口里的 **`counter`** 回答 `counter: the boot pass's command`——机器的那一个程序是引导趟的路,exec'd 镜像的 spawn 孩子以调用者的入口在引导镜像的内存上起跑(CHECK.done.md 条目记录的 no-road 缺口;它的第一次金属现声把死掉的孩子甩在后面,冻住了机器的桌面),窗口的会话没有控制台趟可跑。引导趟自己的行保留这条命令。
 
@@ -72,7 +72,7 @@ REPL 以横幅开场：
 | `exec` | 一个文件名，然后是它的参数 | `exec_args`，磁盘 ELF 的门(T8.16、T1.4a) | 命名的镜像在桌面上启动，行的余下成为它的 `argv[1..]`(envp 为空);启动器槽位应答 `desktop <name> up`，陌生镜像以沉默应答，拒绝以 `desktop: <原因>` 应答 |
 | `passwd` | 一个秘密，1 到 64 字节 | 摘要写进 `lock.hash` | 账户文件的摘要;成功时安静，越界应答 `passwd: a secret of 1 to 64 bytes` |
 | `lock` | 无 | 会话锁在全屏脸面之后 | `lock on`，下一行是秘密的校验;没有账户应答 `lock: no account` |
-| `poweroff` | 无 | 引导趟的 `exit` | 机器结束——exit 路由的 `dma` 行与 frames 账目，然后 SBI 断电 |
+| `poweroff` | 无 | `syscall.poweroff()`(动词 71，T-48)——桌面的关机；引导趟的 `exit` 是它的老路 | 机器结束——root 退出路由的 `dma` 行与 frames 账目，然后 SBI 断电 |
 
 每条 ride 都落在桌面时代里(T18.4)：`exec`/`passwd`/`lock` 是桌面循环的命令，其余是 shell 自己的——全部在同一个提示符上应答。
 
@@ -113,4 +113,4 @@ shell 在用户镜像的读写段里持有自己的地址，在证明链的上�
 
 ## 引脚
 
-`run.sh` 的链条在证明链最后一行之后长出 shell 的这段对话，两种定时器传输下都有：横幅与提示符、其后的时代不待请求自行合成、启动 counter 的 tile 点击(`desktop counter up`、会话、`desktop counter exit 0`——退出事件环的那一行)、REPL 的 `exec` 启动另外两个、退出的各行、列出十二个命令的 `help` 行、echo 命令的回显、`ls` 列出 `hello.txt`、`cat boot.txt` 念出内核引导文件的字节(`EmoOS boots from disk`，由内核根经第一个实例写入——用户程序经门把盘上的内容读回来，测试没有代劳任何 staging)、`rm` 之后的拒绝 `cat: no such file`，以及 `bogus: unknown command`——然后是 exit 路由的各行，如今由敲下 `poweroff` 抵达。写由列表上的行序检查证明：第二次 `ls` 在相邻两行应答 `hello.txt` 与 `note.txt`，而写的回显变不出这一对。每条腿连续三轮全绿，每条被钉的行与数值相同;唯一会挪动的是提示符在「REPL 启动的应用」自己那几行之间的落座——桌面重绘的收尾与应用的首次滑入结束在同一瞬间，哪个写者的字节先到控制台由调度器决定(launch 时代自己的那类竞态，emo-desktop A15.2 的发现)。
+`run.sh` 的链条在证明链最后一行之后长出 shell 的这段对话，两种定时器传输下都有：横幅与提示符、其后的时代不待请求自行合成、启动 counter 的 tile 点击(`desktop counter up`、会话、`desktop counter exit 0`——退出事件环的那一行)、REPL 的 `exec` 启动另外两个、退出的各行、列出十二个命令的 `help` 行、echo 命令的回显、`ls` 列出 `hello.txt`、`cat boot.txt` 念出内核引导文件的字节(`EmoOS boots from disk`，由内核根经第一个实例写入——用户程序经门把盘上的内容读回来，测试没有代劳任何 staging)、`rm` 之后的拒绝 `cat: no such file`，以及 `bogus: unknown command`——然后是 exit 路由的各行，如今默认构建在就地终端窗口里敲下 `poweroff`(动词 71，T-48)抵达、dash 构建在 REPL 上抵达。写由列表上的行序检查证明：第二次 `ls` 在相邻两行应答 `hello.txt` 与 `note.txt`，而写的回显变不出这一对。每条腿连续三轮全绿，每条被钉的行与数值相同;唯一会挪动的是提示符在「REPL 启动的应用」自己那几行之间的落座——桌面重绘的收尾与应用的首次滑入结束在同一瞬间，哪个写者的字节先到控制台由调度器决定(launch 时代自己的那类竞态，emo-desktop A15.2 的发现)。

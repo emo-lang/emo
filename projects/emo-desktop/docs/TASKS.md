@@ -3031,6 +3031,13 @@ inheriting the ends whole.
     caller's low pipe ends to the child, so an `exec` child's
     stdout/stderr land in the grid on the watch's ready event instead
     of the serial console.
+  - **The window's poweroff (2026-12-26, the TOFIX T-48 round):** the
+    in-place line's `poweroff` calls the desktop's power-off verb
+    (`syscall.poweroff()`, verb 71), which ends the machine through the
+    root's exit route when the caller is the panel's owner, the root
+    pass, or the focused surface's owner; the dash child session keeps
+    dash's own command set (no `poweroff`). `run.sh` ends the default
+    build by typing the word in the window.
 - [x] **A38.2** — The session as a child over the pipes: the fork's
   shim (the language names no def address yet), the ends dup'd onto
   the lows, the exec keeping them, `dash.elf` the session, the watch
@@ -3270,7 +3277,9 @@ the launch bounce's motions (P5's).
   lock row (the lock session's own path), the display row (the mode's
   word read-only — the mode's change is the compositor's own verb,
   another phase's). Volume and brightness render nothing (D15): no
-  rows, no stubs, no pretend. (P3.4.) **Accept:** the panel's states
+  rows, no stubs, no pretend. The power-off row's door is the desktop
+  power-off verb (`poweroff()`, 71, T-48 — the panel's authority;
+  landed ahead of M40's face). (P3.4.) **Accept:** the panel's states
   — closed, open, each row's verdict — byte-identical on the five
   hosted targets; the metal beats ×3 double transport; the docs and
   the locks ride.

@@ -517,6 +517,33 @@ def clip_writer_ok(pid Int64) Bool {
   return peek64(grant_table + (idx * grant_row) + 8) == pid
 }
 
+// The machine's power-off authority (emo-desktop M40, EmoOS T-48): the
+// panel's owner (the desktop's own line and its Control Center's verb),
+// the root pass, or the focused surface's owner — the window the
+// user's keyboard is in. A background caller is refused.
+def power_writer_ok(pid Int64) Bool {
+  if pid == 1 {
+    return true
+  }
+  var panel = peek64(era_panel_cell)
+  if panel != 0 {
+    var prow = grant_row_of(panel)
+    if prow >= 0 &&
+       peek64(grant_table + (prow * grant_row) + 8) == pid {
+      return true
+    }
+  }
+  var fid = peek64(comp_focus_cell)
+  if fid == 0 {
+    return false
+  }
+  var frow = grant_row_of(fid)
+  if frow < 0 {
+    return false
+  }
+  return peek64(grant_table + (frow * grant_row) + 8) == pid
+}
+
 // The first free request slot of the filesystem's four, or -1 when
 // every one holds a parked caller — the fifth caller's refusal.
 def fs_slot_pick() Int64 {
@@ -2057,6 +2084,20 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
     // line rides the console's stager like every console line, the raw
     // uart print's tearing kept out of the steady state.
     return frames.ledger()
+  }
+  if n == 71 {
+    // poweroff() (emo-desktop M40, EmoOS T-48): the desktop's power-off
+    // — the machine ends through the root's own exit route (the DMA
+    // proof and the frames account, then the SBI poweroff). The
+    // authority is the panel's owner (the shell's line and the Control
+    // Center), the root pass, or the focused surface's owner (the
+    // window the user's keyboard is in); a background caller is the
+    // permission refusal. The root's own exit (verb 0, pid 1) is the
+    // older road to the same route.
+    if power_writer_ok(peek64(handoff_caller)) == false {
+      return -reason_permission
+    }
+    return route_poweroff
   }
   if n == 49 {
     // getpid() (T1.4b1): the caller's own number.

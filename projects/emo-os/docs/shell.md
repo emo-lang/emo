@@ -151,11 +151,14 @@ after.
 
 Three words mean what the boot pass's line cannot say:
 
-- **`poweroff`** in the in-place window ends the *window's session*,
-  not the machine — the exit verb is the boot pass's, and a window's
-  image is no boot pass. (In the child session it is no command dash
-  knows.) The machine's off switch is the serial console's
-  `poweroff`, or the window's own `Ctrl+Q`, which ends the loop.
+- **`poweroff`** in the in-place window ends the *machine*: the
+  corpus's command calls the desktop's power-off verb
+  (`syscall.poweroff()`, verb 71), whose authority is the panel's
+  owner, the root pass, or the focused surface's owner — the window
+  the user's keyboard is in — and a granted call ends the machine
+  through the root's exit route (the DMA proof, the frames account,
+  then the SBI poweroff). The child session's dash knows no `poweroff`
+  command; the window's own `Ctrl+Q` still ends the loop alone.
 - **`exec`** in the child session is dash's own: its children inherit
   the session's 0..2 (the pipes), so their output lands in the window
   — the gap A38.1 carried closed. In the in-place line `exec` is the
@@ -206,7 +209,7 @@ included. Commands are lowercase and exact. Eleven:
 | `exec` | one file name, then its arguments | `exec_args`, the disk ELF's door (T8.16, T1.4a) | the named image starts on the desktop with the line's rest as its `argv[1..]` (the envp empty); a success the launcher's slots answer with `desktop <name> up`, a foreign image's with silence, a refusal with `desktop: <the reason>` |
 | `passwd` | a secret, 1 to 64 bytes | the digest written to `lock.hash` | the account file's digest; quiet on success, `passwd: a secret of 1 to 64 bytes` outside the bound |
 | `lock` | none | the session locked behind the full-screen face | `lock on`, the next line the secret's check; a missing account answers `lock: no account` |
-| `poweroff` | none | the boot pass's `exit` | the machine ends — the exit route's `dma` line and frames account, then the SBI poweroff |
+| `poweroff` | none | `syscall.poweroff()` (verb 71, T-48) — the desktop's power-off; the boot pass's `exit` is its older road | the machine ends — the root's exit route's `dma` line and frames account, then the SBI poweroff |
 
 Every ride lands in the desktop era (T18.4): `exec`/`passwd`/`lock`
 are the desktop loop's commands, the rest the shell's own — all of
@@ -317,7 +320,9 @@ file's bytes (`EmoOS boots from disk`, written by the kernel root
 through the first instance — the disk's content read back by a user
 program through the gate, nothing staged by the test), the refusal
 `cat: no such file` after `rm`, and `bogus: unknown command` — then
-the exit route's lines as before, reached now by typing `poweroff`.
+the exit route's lines as before, reached now by typing `poweroff` in
+the in-place terminal window (verb 71, T-48) on the default build and
+at the REPL on the dash build.
 The write is proven by a line-order check on the list: the second
 `ls` answers `hello.txt` and `note.txt` on consecutive lines, and the
 write's echo cannot produce that pair. Three consecutive rounds green

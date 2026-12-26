@@ -114,6 +114,7 @@ undocumented ever acts.
 | 65 | `sig_pending()` | the caller's pending word, the signals a mask or a running handler still holds back (EmoOS plan B, T1.6) |
 | 69 | `pipe_watch(fd)` | the caller becomes the pipe's one watch (emo-desktop M38): a write that lands bytes in the ring the fd reads posts a ready event the input service answers for the caller's held reads — the parked terminal's wake, the event word `0x5052` ("PR") with the watched fd in the code and the pipe's id in the value. One pending event a watched fd (A38.2): the reader drains the whole ring on one event, so a seat already standing stands for the new bytes too. The fd must be a read end (reason 4 otherwise); the latest arming names the pipe; a ring that holds bytes already posts at once; the watch clears when the watched end drops — the close, the exec's high-fd walk and the death's walk through the one binding drop, the death's own purging the unclaimed events |
 | 70 | `win_resize(grant, w, h)` | the toplevel's new run (emo-desktop M39, EmoOS T20.1): the compositor takes it the `win_new` allocator path, swaps the stack entry's run and size words, remaps the owner's table (the caller's space word the staged root — the owner's own grant is the authority; the panel's cross-grant shape is the named follow-up), marks the old rect and the new the damage, composes, and answers the `win_new`-shaped pair — the new base's frame number above the grant, the grant the surface keeps. The fresh run goes out blank: the client re-lays and repaints, its first present the new size's own, and the resize event (0x5253 "RS", above) rides the stream to the owner's next read. The size's halves pin at sixteen bits each and `win_new`'s product bound stands (reason 4); a grant this process does not own is reason 3; a surface whose role takes no resize — the toplevels' own, a popup's, a subsurface's, a panel's own — is reason 4, the caller naming what it asked for; an id no grant holds reason 4 |
+| 71 | `poweroff()` | the desktop's power-off (emo-desktop M40, EmoOS T-48): the machine ends through the root's own exit route — the DMA proof and the frames account, then the SBI poweroff — and a granted call never returns. The caller must be the panel's owner (the desktop's own line and the Control Center's row), the root pass, or the focused surface's owner — the window the user's keyboard is in, so the terminal window's `poweroff` command reaches the machine instead of closing the window; a background caller is reason 3 |
 
 The fd and path verbs share the filesystem's four request slots; the
 slot's `+88` marker selects the open-file table and the path calls,
@@ -526,6 +527,11 @@ bodies and nowhere else a user program writes.
 - `syscall.exit(code)` — the exit verb; never returns. The root's exit
   ends the machine; a spawned process's exit answers its parent's
   `wait`.
+- `syscall.poweroff()` — the desktop's power-off (verb 71, T-48): the
+  machine ends through the root's exit route and a granted call never
+  returns; the caller must be the panel's owner, the root pass, or the
+  focused surface's owner, and a background caller answers
+  `(R.error, "not writable")`.
 - `syscall.write(buf, len)` — the write verb, answering
   `(R.ok, the byte count)` or `(R.error, why)` by the error
   convention — the gate's refusal reasons as the message that names

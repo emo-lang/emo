@@ -1810,6 +1810,18 @@ binding copy (the spawn as the boot pass's own fork).
     SGR subset landed beside it (the desktop's A38.3 record); the
     T-47 round's terminal beats re-pin the ledger pairs
     (`frames 3101 2809` default, `frames 3487 3192` dash).
+  - **The window's power-off (2026-12-26, the TOFIX T-48 round):** verb
+    71 `poweroff()` ends the machine through the root's exit route (the
+    DMA proof, the frames account, the SBI poweroff) for the panel's
+    owner, the root pass, or the focused surface's owner — a background
+    caller is reason 3; the shell corpus's `poweroff` command calls
+    `syscall.poweroff()`, so an in-place terminal window's word ends the
+    machine instead of closing the window, while the boot pass's line
+    (root) and the M40 Control Center's future row own the same route.
+    The dash child session keeps dash's command set (no `poweroff`).
+    `run.sh` ends the default build by typing `poweroff` in the window
+    (the dash build keeps the REPL's); the default ledger pair re-pins
+    `frames 3316 2827` (dash stays `frames 3487 3192`).
   - **The kernel heap's lever (2026-12-08):** the two embedded images
     spent the third resident's margin — the editor's image run
     refusing at `take_run 129 no: 339 118`, the pool's base this

@@ -360,6 +360,21 @@ def desk_workspace() (R, Int64) {
   return (R.error, why_of(answer))
 }
 
+// The machine's end through the desktop's power-off (emo-desktop M40,
+// EmoOS T-48, verb 71): the caller must be the panel's owner (the
+// shell's own line and the Control Center), the root pass, or the
+// focused surface's owner — the window the user's keyboard is in. The
+// machine ends through the root's exit route (the DMA proof, the
+// frames account, then the SBI poweroff), so the call never returns;
+// a background caller is the permission refusal, "not writable".
+def poweroff() (R, Int64) {
+  var answer = ecall(71, 0, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
 // The clipboard's write (emo-desktop M34, EmoOS T15.1, verb 34): the
 // `len` bytes at `buf` replace the clipboard whole — `len` 0 clears
 // it. The writer is the focused surface's owner, the app the stream's

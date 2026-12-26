@@ -882,7 +882,10 @@ def cmd_poweroff(e Int64, n Int64) Void {
   if extra_args(e, n) {
     err_line(sh_c_pow, 8, sh_m_badarg, 12)
   } else {
-    syscall.exit(0)
+    case syscall.poweroff() {
+      (R.error, why) then { err_file(sh_c_pow, 8, why) }
+      (R.ok, _) then {}
+    }
   }
 }
 
