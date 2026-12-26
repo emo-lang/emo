@@ -133,7 +133,8 @@ let error code span ?hint message =
          { severity = Error; code = Some code; message; span; hint })
 
 type frame =
-  | String_frame of Emo_support.Span.t (* the opening quote *)
+  | String_frame of Emo_support.Span.t * char
+    (* the opening quote and the delimiter that closes it *)
   | Interp_frame of
       Emo_support.Span.t (* the ${ that opened the interpolation *)
   | Block_frame
@@ -179,6 +180,14 @@ let escape_char = function
   | '"' -> Some '"'
   | _ -> None
 
+let escape_in quote = function
+  | '`' when quote = '`' -> Some '`'
+  | e -> escape_char e
+
+let escape_hint quote =
+  if quote = '`' then "supported escapes are \\n \\r \\t \\\\ \\' \\\" and \\`"
+  else "supported escapes are \\n \\r \\t \\\\ \\' and \\\""
+
 let lex ~file ~source =
   let len = String.length source in
   let line = ref 1 and col = ref 1 and offset = ref 0 in
@@ -217,7 +226,7 @@ let lex ~file ~source =
   in
   let frames = ref [] in
   let current_string_span () =
-    match !frames with String_frame span :: _ -> span | _ -> assert false
+    match !frames with String_frame (span, _) :: _ -> span | _ -> assert false
   in
   let ws_before = ref false in
   let skip_trivia () =
@@ -343,6 +352,11 @@ let lex ~file ~source =
     ws_before := !skipped || !offset = 0
   in
   let scan_chunk () =
+    let quote =
+      match !frames with
+      | String_frame (_, quote) :: _ -> quote
+      | _ -> assert false
+    in
     let start_line, start_col, start_off = (!line, !col, !offset) in
     let buf = Buffer.create 16 in
     let finish () =
@@ -356,7 +370,7 @@ let lex ~file ~source =
         error "E1002" (current_string_span ()) "unterminated string literal"
       else
         match cur () with
-        | '"' ->
+        | ch when ch = quote ->
             finish ();
             let l, c, o = (!line, !col, !offset) in
             bump ();
@@ -376,7 +390,7 @@ let lex ~file ~source =
         | '\\' -> (
             match char_at 1 with
             | Some e -> (
-                match escape_char e with
+                match escape_in quote e with
                 | Some ec ->
                     bump ();
                     bump ();
@@ -386,9 +400,7 @@ let lex ~file ~source =
                     error "E1004"
                       (Emo_support.Span.make ~file ~line:!line ~col:!col
                          ~start:!offset ~stop:(!offset + 2))
-                      "invalid escape sequence"
-                      ~hint:
-                        "supported escapes are \\n \\r \\t \\\\ \\' and \\\"")
+                      "invalid escape sequence" ~hint:(escape_hint quote))
             | None ->
                 error "E1002" (current_string_span ())
                   "unterminated string literal")
@@ -409,7 +421,7 @@ let lex ~file ~source =
       skip_trivia ();
       if eof () then (
         let rec unterminated = function
-          | String_frame span :: _ ->
+          | String_frame (span, _) :: _ ->
               Some (span, "unterminated string literal", "E1002")
           | Interp_frame span :: _ ->
               Some (span, "unterminated string interpolation", "E1003")
@@ -455,7 +467,10 @@ let lex ~file ~source =
         | ';' -> single (Token.Op Token.Semi)
         | '.' -> single (Token.Op Token.Dot)
         | '"' ->
-            frames := String_frame (here ()) :: !frames;
+            frames := String_frame (here (), '"') :: !frames;
+            bump ()
+        | '`' ->
+            frames := String_frame (here (), '`') :: !frames;
             bump ()
         | '$' when char_at 1 = Some '{' ->
             (* The quote's hole opener (docs/macros.md): `${` outside a

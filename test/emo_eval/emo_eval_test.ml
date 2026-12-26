@@ -334,6 +334,9 @@ let io_tests =
     tc "interpolation stringifies left to right" (fun () ->
         check_value "interp" (Emo_eval.String "a 3 b true")
           "\"a ${1 + 2} b ${true}\"");
+    tc "backtick strings keep double quotes and interpolate" (fun () ->
+        check_value "backtick" (Emo_eval.String "\"foo\": 3")
+          {|`"foo": ${1 + 2}`|});
     tc "to_string is callable on values" (fun () ->
         check_value "int" (Emo_eval.String "42") "42.to_string()");
     tc "println writes through the output hook" (fun () ->

@@ -104,6 +104,7 @@
 
 (string) @string
 (escape_sequence) @string.escape
+(backtick_escape_sequence) @string.escape
 
 (interpolation
   "${" @punctuation.special

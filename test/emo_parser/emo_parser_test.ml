@@ -1027,6 +1027,14 @@ let string_tests =
           program_err "case s {\n  \"a${b}c\" then { return 1 }\n}"
         in
         Alcotest.(check string) "code" "E2007" (code_of diagnostic));
+    tc "a backtick string parses like a double-quoted one" (fun () ->
+        Alcotest.(check string)
+          "shape" "\"say \\\"hi\\\"\""
+          (render pp_expr (parse_expr {|`say "hi"`|})));
+    tc "a backtick string interpolates its parts" (fun () ->
+        Alcotest.(check string)
+          "shape" "(string \"\\\"foo\\\": \" (interp bar))"
+          (render pp_expr (parse_expr {|`"foo": ${bar}`|})));
   ]
 
 let golden_tests =

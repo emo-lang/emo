@@ -2841,6 +2841,10 @@
       "required": false,
       "types": [
         {
+          "type": "backtick_escape_sequence",
+          "named": true
+        },
+        {
           "type": "escape_sequence",
           "named": true
         },
@@ -3344,6 +3348,14 @@
   {
     "type": "^",
     "named": false
+  },
+  {
+    "type": "`",
+    "named": false
+  },
+  {
+    "type": "backtick_escape_sequence",
+    "named": true
   },
   {
     "type": "break_statement",

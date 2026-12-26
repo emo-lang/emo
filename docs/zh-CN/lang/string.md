@@ -7,6 +7,7 @@
 | 写法 | 返回 | 做什么 |
 | --- | --- | --- |
 | `"text"` | `String` | 字面量;`\"`、`\\`、`\n`、`\t` 是它的转义 |
+| `` `"text"` `` | `String` | 反引号字面量:双引号直接写，`${}` 插值 |
 | `"${expr}"` | `String` | 插值：把值拼进文本 |
 | `'a'`、`'世'` | `Char` | 一个字符——一个 Unicode 码点 |
 | `s.length()` | `Int64` | 字节数 |
@@ -60,6 +61,23 @@ println("${n} + ${n} = ${n + n}")
 ```output
 "hello, ada"
 "2 + 2 = 4"
+```
+
+## 反引号字面量
+
+反引号字符串里的双引号直接写，转义集多一个 `` \` ``；`${}` 插值和双引号字符串相同：
+
+```emo run id=string-backtick-literal
+const bar = 2
+println(`"foo": ${bar}`)
+println(`say "hi"`)
+println(`tick \` and more`)
+```
+
+```output
+"\"foo\": 2"
+"say \"hi\""
+"tick ` and more"
 ```
 
 ## 长度按字节计

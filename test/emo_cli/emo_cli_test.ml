@@ -9218,6 +9218,17 @@ def main() {
 main()
 |}
           "\"r g\"\n");
+    tc "backtick strings interpolate on every hosted target" (fun () ->
+        check_hosted "hosted-backtick-string"
+          {|def main() {
+  const n = 2
+  println(`"foo": ${n}`)
+  println(`tick \` and "quote"`)
+}
+
+main()
+|}
+          "\"\\\"foo\\\": 2\"\n\"tick ` and \\\"quote\\\"\"\n");
   ]
 
 (* The atomic surface (CHECK.md, the atomic memory model): the cell ops

@@ -500,18 +500,32 @@ module.exports = grammar({
 
     char_literal: $ => token(seq("'", choice(/\\./, /[^'\\\n]/), "'")),
 
-    string: $ => seq(
-      '"',
-      repeat(choice(
-        $.escape_sequence,
-        $.interpolation,
-        token.immediate(prec(1, /[^"\\$\n]+/)),
-        token.immediate('$'),
-      )),
-      '"',
+    string: $ => choice(
+      seq(
+        '"',
+        repeat(choice(
+          $.escape_sequence,
+          $.interpolation,
+          token.immediate(prec(1, /[^"\\$\n]+/)),
+          token.immediate('$'),
+        )),
+        '"',
+      ),
+      seq(
+        '`',
+        repeat(choice(
+          $.backtick_escape_sequence,
+          $.interpolation,
+          token.immediate(prec(1, /[^`\\$\n]+/)),
+          token.immediate('$'),
+        )),
+        '`',
+      ),
     ),
 
     escape_sequence: $ => token.immediate(seq('\\', choice('n', 'r', 't', '\\', "'", '"'))),
+
+    backtick_escape_sequence: $ => token.immediate(seq('\\', choice('n', 'r', 't', '\\', "'", '"', '`'))),
 
     identifier: $ => /[a-z_][a-zA-Z0-9_]*\??/,
 

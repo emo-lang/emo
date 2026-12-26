@@ -7,6 +7,7 @@
 | Form | Answers | What it does |
 | --- | --- | --- |
 | `"text"` | `String` | a literal; `\"`, `\\`, `\n`, `\t` are the escapes |
+| `` `"text"` `` | `String` | a backtick literal: `"` needs no escape, `${}` interpolates |
 | `"${expr}"` | `String` | interpolation: the value spliced into the text |
 | `'a'`, `'世'` | `Char` | one character — a Unicode code point |
 | `s.length()` | `Int64` | the number of bytes |
@@ -60,6 +61,23 @@ println("${n} + ${n} = ${n + n}")
 ```output
 "hello, ada"
 "2 + 2 = 4"
+```
+
+## A backtick literal
+
+A backtick string keeps double quotes literal and adds `` \` `` to the escapes; its `${}` interpolation is the same:
+
+```emo run id=string-backtick-literal
+const bar = 2
+println(`"foo": ${bar}`)
+println(`say "hi"`)
+println(`tick \` and more`)
+```
+
+```output
+"\"foo\": 2"
+"say \"hi\""
+"tick ` and more"
 ```
 
 ## The length counts bytes

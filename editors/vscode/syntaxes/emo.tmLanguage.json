@@ -99,6 +99,23 @@
               "patterns": [{ "include": "$self" }]
             }
           ]
+        },
+        {
+          "begin": "`",
+          "end": "`",
+          "name": "string.quoted.backtick.emo",
+          "patterns": [
+            {
+              "name": "constant.character.escape.emo",
+              "match": "\\\\(?:[nrt\\\\'\"`])"
+            },
+            {
+              "begin": "\\$\\{",
+              "end": "\\}",
+              "name": "meta.interpolation.emo",
+              "patterns": [{ "include": "$self" }]
+            }
+          ]
         }
       ]
     },

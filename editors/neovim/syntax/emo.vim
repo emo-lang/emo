@@ -46,6 +46,7 @@ syn match emoNumber '\<0[oO][0-7_]\+\>'
 " ---- Strings and characters ------------------------------------------
 
 syn match emoEscape '\\[nrt\\''"]' contained
+syn match emoBacktickEscape '\\[nrt\\''"`]' contained
 
 " Interpolation holds a whole expression, so braces nest inside it —
 " a map literal or a block. `emoInterpBlock` is what keeps the
@@ -57,6 +58,7 @@ syn match emoEscape '\\[nrt\\''"]' contained
 syn region emoInterpBlock start='{' end='}' contained contains=ALL
 syn region emoInterp matchgroup=emoInterpDelim start='\${' end='}' contained contains=ALL
 syn region emoString start='"' skip='\\.' end='"' contains=emoEscape,emoInterp,emoTodo
+syn region emoBacktickString start='`' skip='\\.' end='`' contains=emoBacktickEscape,emoInterp,emoTodo oneline
 syn region emoCharacter start="'" skip='\\.' end="'" oneline
 
 " ---- Names -----------------------------------------------------------
@@ -95,6 +97,8 @@ syn match emoKeyword '\<foreign\>\ze\s\+def\>'
 
 " ---- Highlighting ----------------------------------------------------
 
+hi def link emoBacktickEscape SpecialChar
+hi def link emoBacktickString String
 hi def link emoBoolean Boolean
 hi def link emoCharacter Character
 hi def link emoComment Comment

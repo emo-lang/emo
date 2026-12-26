@@ -525,6 +525,79 @@ let string_tests =
     tc "unknown escapes inside strings are rejected" (fun () ->
         let diagnostic = lex_err "\"\\q\"" in
         Alcotest.(check string) "code" "E1004" (code_of diagnostic));
+    tc "a backtick string keeps double quotes literal" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ String_chunk "say \"hi\""; String_end; Eof ]
+          (kinds (lex_all {|`say "hi"`|})));
+    tc "a backtick string interpolates like a double-quoted one" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [
+            String_chunk "a ";
+            Interp_open;
+            Lower_ident "x";
+            Interp_close;
+            String_chunk " b";
+            String_end;
+            Eof;
+          ]
+          (kinds (lex_all {|`a ${x} b`|})));
+    tc "escapes still apply in a backtick string" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ String_chunk "a\nb"; String_end; Eof ]
+          (kinds (lex_all {|`a\nb`|})));
+    tc "an escaped backtick stays a literal backtick" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ String_chunk "tick ` end"; String_end; Eof ]
+          (kinds (lex_all {|`tick \` end`|})));
+    tc "a double-quoted string keeps a backtick literal" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ String_chunk "a `b` c"; String_end; Eof ]
+          (kinds (lex_all {|"a `b` c"|})));
+    tc "a backtick string nests a double-quoted string in interpolation"
+      (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [
+            String_chunk "a ";
+            Interp_open;
+            String_chunk "b";
+            String_end;
+            Interp_close;
+            String_chunk " c";
+            String_end;
+            Eof;
+          ]
+          (kinds (lex_all {|`a ${ "b" } c`|})));
+    tc "an unterminated backtick string is an error" (fun () ->
+        let diagnostic = lex_err {|`abc|} in
+        Alcotest.(check string) "code" "E1002" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:1:1"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "a raw newline inside a backtick string is unterminated" (fun () ->
+        let diagnostic = lex_err "`a\nb`" in
+        Alcotest.(check string) "code" "E1002" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:1:1"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "an unterminated interpolation in a backtick string is an error"
+      (fun () ->
+        let diagnostic = lex_err {|`a ${x|} in
+        Alcotest.(check string) "code" "E1003" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:1:4"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "the backtick escape is refused in a double-quoted string" (fun () ->
+        let diagnostic = lex_err {|"\`"|} in
+        Alcotest.(check string) "code" "E1004" (code_of diagnostic));
+    tc "unknown escapes inside backtick strings are rejected" (fun () ->
+        let diagnostic = lex_err {|`\q`|} in
+        Alcotest.(check string) "code" "E1004" (code_of diagnostic));
   ]
 
 let stream_tests =
