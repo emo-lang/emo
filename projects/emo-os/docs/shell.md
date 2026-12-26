@@ -37,9 +37,9 @@ ending by itself: the line is the terminal's — the keyboard's face —
 and the way off it is the `poweroff` command, the boot pass's exit
 verb, the same route that ended the machine when the proof was the
 whole program. The era is up around the line from the first moment:
-the dock's tiles are the launcher and the line stays the keyboard's
-other face. The desktop never returns to a bare prompt — its
-`poweroff` is the machine's end.
+the dock's tiles are the launcher (the terminal's own tile among them,
+T-49) and the line stays the keyboard's other face. The desktop never
+returns to a bare prompt — its `poweroff` is the machine's end.
 
 Everything the shell does crosses the gate: every byte it prints and
 reads rides the write and read verbs through the console service, and

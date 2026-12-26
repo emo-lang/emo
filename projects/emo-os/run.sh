@@ -70,19 +70,20 @@ if [ ! -f "$dock_expected" ]; then
   exit 1
 fi
 dock_digests=$(awk '$1 == "frame" { print $2 }' "$dock_expected")
-if [ "$(echo "$dock_digests" | grep -c .)" -ne 10 ]; then
-  echo "run.sh: $dock_expected must carry ten 'frame <digest>' lines — the dock's" >&2
+if [ "$(echo "$dock_digests" | grep -c .)" -ne 11 ]; then
+  echo "run.sh: $dock_expected must carry eleven 'frame <digest>' lines — the dock's" >&2
   echo "  strip with no app focused, alpha's tile lit, beta's (the desk era's" >&2
   echo "  three), then the launcher's residency: the empty strip, the counter's" >&2
-  echo "  dot, two, all three, the quits' way back down, and the empty strip" >&2
-  echo "  again (emo-desktop A12.1)" >&2
+  echo "  dot, two, all three, the quits' way back down, the empty strip" >&2
+  echo "  again and the terminal's own dot at the fourth app tile (emo-desktop" >&2
+  echo "  A12.1, T-49)" >&2
   exit 1
 fi
 dock_line() {
   echo "$dock_digests" | sed -n "${1}p"
 }
 desk_dock_digests=$(echo "$dock_digests" | head -3)
-desktop_dock_digests=$(echo "$dock_digests" | tail -7)
+desktop_dock_digests=$(echo "$dock_digests" | tail -8)
 if [ ! -f "$win_expected" ]; then
   echo "run.sh: the windows' corpus file is missing: $win_expected" >&2
   echo "  (the hosted golden under projects/emo-desktop/fb/win/golden pins the" >&2
@@ -2073,7 +2074,7 @@ PYLOCK
     kill "$qemu_pid" 2>/dev/null || true
     exit 1
   fi
-  abs 16145 32160
+  abs 15702 32160
   btn true
   btn false
   await 'desktop counter up'
@@ -2312,7 +2313,7 @@ PYLOCK
   await 'comp 768 476'
   # the dock's tile on a live pid is the desktop's open: the window
   # unhidden, raised, and focused — the way back the minimize spoke of
-  abs 16145 32160
+  abs 15702 32160
   btn true
   btn false
   await 'comp 768 476'
@@ -2373,7 +2374,7 @@ PYLOCK
   sleep 1
   hmp 'screendump .deskp1.ppm'
   apps_is .deskp1.ppm 0 0 '' 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'desk one quiet' 'doc:boot.txt,doc:hello.txt' 0 ''
-  abs 16145 32160
+  abs 15702 32160
   btn true
   btn false
   await_count 'desktop counter up' 2
@@ -2391,7 +2392,7 @@ PYLOCK
   sleep 1
   hmp 'screendump .deskp3.ppm'
   apps_is .deskp3.ppm 0 0 '' 0 0 '' 0 0 '' 16 700 "$(dock_line 5)" 'desk two, counter on one' 'doc:boot.txt,doc:hello.txt' 1 ''
-  abs 16145 32160
+  abs 15702 32160
   btn true
   btn false
   sleep 1
@@ -2460,7 +2461,7 @@ PYLOCK
   # the refresh's own frame line, the wallpaper's third doc its news
   await 'frame '
   sleep 1
-  abs 15462 32160
+  abs 15020 32160
   btn true
   btn false
   # the face's spring (emo-desktop M32, A32.2): the eight frames the
@@ -2524,7 +2525,7 @@ PYLOCK
   # keys the era's poll takes — the comps per key the wire's proof —
   # 'ter' narrowing the catalog to the terminal's row, Enter launching
   # it, the window's mount the wire's proof, the quit the trace's.
-  abs 15462 32160
+  abs 15020 32160
   btn true
   btn false
   # The second launcher spring is the second `motion spring 8` line in
@@ -2542,9 +2543,11 @@ PYLOCK
   await_count 'comp 680 772' $((lc1 + 4))
   hmp 'sendkey ret'
   await 'comp 250 270'
+  await_count 'desktop terminal up' 1
   await "frame $(app_line 31)"
   printf '\021' >&3
   await 'terminal down'
+  await_count 'desktop terminal exit 0' 1
   abs 274 21239
   sleep 1
   # the lock's session: the face the whole display, the wrong secret
@@ -2573,8 +2576,8 @@ PYLOCK
   await 'comp 0 0'
   sleep 1
 
-  # The terminal (emo-desktop M38): the session's window — the REPL's
-  # own `exec terminal.elf` the mount, the spawn the token names, the
+  # The terminal (emo-desktop M38): the session's window — the dock's
+  # fourth app tile (T-49) launches it, the spawn the token names, the
   # shell as the child over the two pipes. The watch's wake is the
   # point: the child's echo arrives as the ready event's drain whatever
   # the focus holds, and each typed byte the seat hands the corpus's
@@ -2604,9 +2607,19 @@ PYLOCK
     live_pin="$term_dash_live_digest"
     d56=$(grep -caF -- 'drain 56' "$log")
   fi
-  # the exec is the silent kind (the dock's slots answer `up`, the
-  # windowless name answers nothing): the mount frame the first word
-  feed 'exec terminal.elf'
+  # The terminal's dock tile (T-49): the fourth app tile pressed — the
+  # launcher's own `desk_launch` path, `desktop terminal up` on the
+  # wire, the strip's terminal dot lit while the session runs, the
+  # mount frame the next word.
+  local tu0
+  tu0=$(grep -caF -- 'desktop terminal up' "$log" || true)
+  abs 17752 32160
+  btn true
+  btn false
+  # the pointer back to its park: the screendumps' model carries the
+  # sprite there, the dock tile only the press's road
+  abs 274 21239
+  await_count 'desktop terminal up' $((tu0 + 1))
   # the launcher's session above left the same lines on the wire — the
   # mount's opening frame twice, its seat once — so the mounts are
   # awaited by count, this instance's own: the third opening, the second
@@ -2638,7 +2651,7 @@ PYLOCK
   fi
   sleep 0.5
   hmp 'screendump .term.ppm'
-  WW=880 WH=560 apps_is .term.ppm 250 130 "$term_pin" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal session' 'doc:boot.txt,doc:hello.txt' 0 ''
+  WW=880 WH=560 apps_is .term.ppm 250 130 "$term_pin" 0 0 '' 0 0 '' 16 700 "$(dock_line 11)" 'terminal session' 'doc:boot.txt,doc:hello.txt' 0 ''
   # The line's caret kernel (T-47, A33.1's road): `echo acb`, Left twice
   # to the line's middle, an inserted `x` (the redraw's 17-byte echo),
   # Delete of the byte under the caret (18), Home back to the line's
@@ -2726,7 +2739,7 @@ PYLOCK
   await 'resize 960 608'
   sleep 0.5
   hmp 'screendump .termr.ppm'
-  WW=960 WH=608 apps_is .termr.ppm 250 130 "$termr_pin" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal resized' 'doc:boot.txt,doc:hello.txt' 0 ''
+  WW=960 WH=608 apps_is .termr.ppm 250 130 "$termr_pin" 0 0 '' 0 0 '' 16 700 "$(dock_line 11)" 'terminal resized' 'doc:boot.txt,doc:hello.txt' 0 ''
   # The in-place line's exec child (T-46): the child inherits the
   # session's low pipe ends, so its write(1) bytes ride the watch's
   # ready event into the grid (`drain 14` for chello's one-line
@@ -2813,10 +2826,13 @@ PYLOCK
   await_count 'resize 1030 608' $((rs0 + 2))
   btn false
   # the session's own end: Ctrl+Q ends the loop, the sink and the
-  # close behind it, the exit the desktop's line
+  # close behind it, the exit the desktop's line — the terminal's dock
+  # slot empties and the strip's dot goes out (T-49)
   td0=$(grep -caF -- 'terminal down' "$log")
+  te0=$(grep -caF -- 'desktop terminal exit 0' "$log" || true)
   printf '\021' >&3
   await_count 'terminal down' $((td0 + 1))
+  await_count 'desktop terminal exit 0' $((te0 + 1))
   abs 274 21239
   sleep 1
   # The REPL beats: the dock's gap focuses the panel, the serial's
@@ -3359,10 +3375,11 @@ PYLOCK
   # focused, alpha's tile lit, beta's — in the corpus's order,
   # interleaved with the windows' (the search for each starts past the
   # last, seeded past the desk era's first line), the last before the
-  # desk pass's exit. The launcher's seven (emo-desktop A12.1) are the
+  # desk pass's exit. The launcher's eight (emo-desktop A12.1) are the
   # desktop era's, checked after it: the empty strip, the residency's
   # way up (the counter's dot, two, all three), the quits' way down,
-  # and the empty strip again — the last before the REPL's help line.
+  # the empty strip again, and the terminal's own dot at the fourth app
+  # tile (T-49) — the last before the REPL's help line.
   local dprev dpos dstart
   dstart=$(grep -aboF -- 'desk range 32767 32767' "$log" | head -1 | cut -d: -f1)
   dprev=$dstart

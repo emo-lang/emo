@@ -1684,7 +1684,7 @@ const ev_exit = 0x4558
 // is zero, the value the chord's id (0..3 the desks).
 const ev_shortcut = 0x5343
 
-// The launcher's scratch (emo-desktop A12.1): the three app slots
+// The launcher's scratch (emo-desktop A12.1): the four app slots
 // above the shell's texts, buf-offsets — the file names the exec verb
 // loads poked once at the era's start (twelve bytes a row), one pid
 // word a slot beside them. A slot's pid is the live process's, zero
@@ -1699,6 +1699,9 @@ def desk_flen(slot Int64) Int64 {
   }
   if slot == 2 {
     return 10
+  }
+  if slot == 3 {
+    return 12
   }
   return 11
 }
@@ -1779,6 +1782,9 @@ def desk_running_mask() Int64 {
   if peek64(buf + desk_pids + 16) != 0 {
     m = m | 4
   }
+  if peek64(buf + desk_pids + 24) != 0 {
+    m = m | 8
+  }
   return m
 }
 
@@ -1786,7 +1792,7 @@ def desk_running_mask() Int64 {
 // argument naming a slot the tile's press names too.
 def desk_slot_of(name Int64, nlen Int64) Int64 {
   var slot = 0
-  while slot < 3 {
+  while slot < 4 {
     if nlen == desk_flen(slot) {
       var row = buf + desk_names + (slot * 12)
       var same = true
@@ -2686,11 +2692,33 @@ def desk_icon_paint(base Int64, w Int64, idx Int64, x Int64,
           ui_fb_winbuf.pack(x + size * 7 / 8 - size / 4, y),
           ui_fb_winbuf.pack(size / 4, size / 4), 2, back, back)
       } else {
-        ui_fb_winbuf.carve_rounded(base, dims, ui_fb_winbuf.pack(x, y),
-          ui_fb_winbuf.pack(size, size), size / 2, fg, fg)
-        ui_fb_winbuf.carve_rounded(base, dims,
-          ui_fb_winbuf.pack(x + size / 4, y + size / 4),
-          ui_fb_winbuf.pack(size / 2, size / 2), size / 4, back, back)
+        if idx == 4 {
+          ui_fb_winbuf.carve_rounded(base, dims,
+            ui_fb_winbuf.pack(x + size / 8, y + size / 6),
+            ui_fb_winbuf.pack(size * 3 / 4, size * 2 / 3), 3, fg, fg)
+          ui_fb_winbuf.carve_rounded(base, dims,
+            ui_fb_winbuf.pack(x + size / 8 + size / 16,
+              y + size / 6 + size / 16),
+            ui_fb_winbuf.pack(size * 3 / 4 - size / 8,
+              size * 2 / 3 - size / 8), 2, back, back)
+          ui_fb_winbuf.carve_fill(base, w, x + size * 5 / 16,
+            y + size * 5 / 12, size / 8, size / 12, fg & 16777215)
+          ui_fb_winbuf.carve_fill(base, w, x + size * 5 / 16 + size / 8,
+            y + size * 5 / 12 + size / 12, size / 8, size / 12,
+            fg & 16777215)
+          ui_fb_winbuf.carve_fill(base, w, x + size * 5 / 16,
+            y + size * 5 / 12 + 2 * (size / 12), size / 8, size / 12,
+            fg & 16777215)
+          ui_fb_winbuf.carve_fill(base, w, x + size / 2,
+            y + size * 5 / 12 + 2 * (size / 12), size / 4, size / 12,
+            fg & 16777215)
+        } else {
+          ui_fb_winbuf.carve_rounded(base, dims, ui_fb_winbuf.pack(x, y),
+            ui_fb_winbuf.pack(size, size), size / 2, fg, fg)
+          ui_fb_winbuf.carve_rounded(base, dims,
+            ui_fb_winbuf.pack(x + size / 4, y + size / 4),
+            ui_fb_winbuf.pack(size / 2, size / 2), size / 4, back, back)
+        }
       }
     }
   }
@@ -2746,9 +2774,25 @@ def desk_icon_slab(c Carve, idx Int64, x Int64, y Int64, size Int64,
         desk_slab_rounded(c, x + size * 7 / 8 - size / 4, y, size / 4,
           size / 4, 2, back)
       } else {
-        desk_slab_rounded(c, x, y, size, size, size / 2, fg)
-        desk_slab_rounded(c, x + size / 4, y + size / 4, size / 2, size / 2,
-          size / 4, back)
+        if idx == 4 {
+          desk_slab_rounded(c, x + size / 8, y + size / 6,
+            size * 3 / 4, size * 2 / 3, 3, fg)
+          desk_slab_rounded(c, x + size / 8 + size / 16,
+            y + size / 6 + size / 16, size * 3 / 4 - size / 8,
+            size * 2 / 3 - size / 8, 2, back)
+          desk_slab_fill(c, x + size * 5 / 16, y + size * 5 / 12,
+            size / 8, size / 12, fg)
+          desk_slab_fill(c, x + size * 5 / 16 + size / 8,
+            y + size * 5 / 12 + size / 12, size / 8, size / 12, fg)
+          desk_slab_fill(c, x + size * 5 / 16,
+            y + size * 5 / 12 + 2 * (size / 12), size / 8, size / 12, fg)
+          desk_slab_fill(c, x + size / 2,
+            y + size * 5 / 12 + 2 * (size / 12), size / 4, size / 12, fg)
+        } else {
+          desk_slab_rounded(c, x, y, size, size, size / 2, fg)
+          desk_slab_rounded(c, x + size / 4, y + size / 4, size / 2,
+            size / 2, size / 4, back)
+        }
       }
     }
   }
@@ -4848,9 +4892,22 @@ def desktop() Void {
   nb = byte_at(nb, 101)
   nb = byte_at(nb, 108)
   nb = byte_at(nb, 102)
+  nb = byte_at(desk_names + 36, 116) // terminal.elf
+  nb = byte_at(nb, 101)
+  nb = byte_at(nb, 114)
+  nb = byte_at(nb, 109)
+  nb = byte_at(nb, 105)
+  nb = byte_at(nb, 110)
+  nb = byte_at(nb, 97)
+  nb = byte_at(nb, 108)
+  nb = byte_at(nb, 46)
+  nb = byte_at(nb, 101)
+  nb = byte_at(nb, 108)
+  nb = byte_at(nb, 102)
   poke64(buf + desk_pids, 0)
   poke64(buf + desk_pids + 8, 0)
   poke64(buf + desk_pids + 16, 0)
+  poke64(buf + desk_pids + 24, 0)
   var mode = 0
   case syscall.output_info(0) {
     (R.error, _) then { mark() }
@@ -4948,7 +5005,7 @@ def desktop() Void {
   }
   poke64(buf + desk_dock_grant, gd)
   poke64(buf + desk_dock_base, base_d)
-  const labels = ["s", "c", "f", "e"]
+  const labels = ["s", "c", "f", "e", "t"]
   desk_dock(f, labels)
   // The notification center's state (emo-desktop M25): the metal
   // provider's feed and the center, both surfaces' seats empty — the
@@ -5053,6 +5110,9 @@ def desktop() Void {
       if child == peek64(buf + desk_pids + 16) {
         slot = 2
       }
+      if child == peek64(buf + desk_pids + 24) {
+        slot = 3
+      }
       if slot == 0 {
         poke64(buf + desk_pids, 0)
         desk_exit_line(buf + desk_names, desk_nlen(0), code)
@@ -5068,6 +5128,12 @@ def desktop() Void {
       if slot == 2 {
         poke64(buf + desk_pids + 16, 0)
         desk_exit_line(buf + desk_names + 24, desk_nlen(2), code)
+        desk_dock(f, labels)
+        desk_chrome(f)
+      }
+      if slot == 3 {
+        poke64(buf + desk_pids + 24, 0)
+        desk_exit_line(buf + desk_names + 36, desk_nlen(3), code)
         desk_dock(f, labels)
         desk_chrome(f)
       }
@@ -5145,7 +5211,7 @@ def desktop() Void {
         // thumbnail's selection, the OK's apply or the close, the menu
         // the item's door or the close (the popover's rule) — the
         // windows' world and the launcher's chain the rest's.
-        const tile = emo_desktop.press(px, py, mw, mh, 4)
+        const tile = emo_desktop.press(px, py, mw, mh, 5)
         if peek64(buf + wpick_grant) != 0 {
           const count = peek64(buf + wall_cands_count)
           const pw = emo_desktop.wpick_w(count)
@@ -5244,6 +5310,9 @@ def desktop() Void {
                 if tile == 3 {
                   desk_launch(f, 2, labels)
                 }
+                if tile == 4 {
+                  desk_launch(f, 3, labels)
+                }
                 if tile == -1 && py >= emo_desktop.header_height() {
                   desk_icon_press(f, emo_desktop.icon_hit(px, py, peek64(buf + desk_view_count), mw, mh))
                 }
@@ -5300,7 +5369,7 @@ def desktop() Void {
           if peek64(buf + wmenu_grant) != 0 {
             wmenu_close()
           } else {
-            const tile = emo_desktop.press(px, py, mw, mh, 4)
+            const tile = emo_desktop.press(px, py, mw, mh, 5)
             if tile == -1 && py >= emo_desktop.header_height() {
               wmenu_open(f, px, py, mw, mh)
             }

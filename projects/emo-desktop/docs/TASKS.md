@@ -810,6 +810,17 @@ follows beside the kernel's and the compiler's.
   `frames 510 446`; `dune runtest` green with the smoke (352);
   `@fmt` green; the fb gate green (112). **With this M12 is
   complete.** Decision record: CHECK.md, 2026-11-06.
+  - **The terminal's dock tile (2026-12-26, the TOFIX T-49 round):**
+    the dock's fifth tile (the fourth app tile, `t`) launches
+    `terminal.elf` through the one `desk_launch` path (`desktop
+    terminal up`, `desktop terminal exit 0`, the running dot at tile
+    4); the icon family gained its fifth mark (index 4: the screen
+    frame, the ground's interior, the `>_` prompt) in `emo_icons.emo`
+    and the metal's `desk_icon_paint`/`desk_icon_slab` twins; the
+    hosted desktop golden paints five tiles, its eleventh frame pins
+    the terminal's running dot and its probes pin count 5; `run.sh`
+    moves the dock press coordinates and launches the terminal section
+    from the tile (the strip's terminal-dot digest `dock_line 11`).
 
 ## A13 — the macOS face: wallpaper, header bar, desktop icons (opened 2026-11-06)
 
@@ -3136,8 +3147,7 @@ one-shade restoration band at the damage boundary (the snap's and the
 restore's own path — the next session's first candidate), and the
 kernel heap's 437 reserved blocks — T19.1's headroom "the desktop's
 next surfaces are the consumers of", the resize runs their first
-takers. Out of the phase: the terminal's dock tile (M40's reskin) and
-the launch bounce's motions (P5's).
+takers. Out of the phase: the launch bounce's motions (P5's).
 
 - [x] **A39.1** — `win_resize` and the resize event. The verb (the
   next number, 70) takes a toplevel's new run: the compositor walks

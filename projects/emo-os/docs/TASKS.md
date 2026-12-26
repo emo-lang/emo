@@ -1822,6 +1822,16 @@ binding copy (the spawn as the boot pass's own fork).
     `run.sh` ends the default build by typing `poweroff` in the window
     (the dash build keeps the REPL's); the default ledger pair re-pins
     `frames 3316 2827` (dash stays `frames 3487 3192`).
+  - **The terminal's dock tile (2026-12-26, the TOFIX T-49 round):** the
+    boot's dock grew its fourth app slot (`terminal.elf` in the names
+    table, pids +24, `desk_running_mask` bit 8, the exit walk's slot 3,
+    `desk_slot_of` to four, the press table's fifth tile `t`), the
+    metal's icon twins the terminal mark (index 4), and `run.sh`
+    launches the terminal section by pressing the tile with the dock's
+    moved coordinates and pins the terminal-dot strip (`dock_line 11`);
+    the hosted desktop golden's five-tile dock and eleventh frame
+    landed beside it. The ledger pairs stand (`frames 3316 2827`
+    default, `frames 3487 3192` dash).
   - **The kernel heap's lever (2026-12-08):** the two embedded images
     spent the third resident's margin — the editor's image run
     refusing at `take_run 129 no: 339 118`, the pool's base this
