@@ -1145,6 +1145,7 @@ let c_goldens =
     "list";
     "array_builder";
     "os_demo";
+    "dotenv_demo";
     "os_fs_demo";
     "base64_demo";
     "hex_demo";

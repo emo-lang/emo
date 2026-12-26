@@ -32,6 +32,7 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 |---|---|---|
 | [`file`](#file-包) | 整文件读写 | `ocaml`、`c`、`wasm` |
 | [`os`](#os-包) | 进程、管道、描述符接线、环境、信号、文件句柄与裸 fd IO、目录 | `ocaml`、`c`、`wasm`（fd/目录半边） |
+| [`dotenv`](#dotenv-包) | `.env` 文件：严格解析并分层加载到进程环境变量 | `ocaml`、`c` |
 | [`io`](#io-包) | 流的形状：`Reader` 与 `Writer` | 全部五个 |
 | [`bytes`](#bytes-包) | 字符串之上的内存流 | 全部五个 |
 | [`bufio`](#bufio-包) | 任意流上的缓冲读写 | `ocaml`、`c`、`wasm` |
@@ -135,6 +136,32 @@ def chdir(path String) (R, Int64)
 `open_*` 各门和 `pipe` 的两端都回答一个 `File`——流层，按形状满足 `io.Reader` 和 `io.Writer`，`read`、`write`、`close` 失败时 raise errno reason。`stdin()`、`stdout()` 和 `stderr()` 是进程自己的三个;`file(fd)` 包装程序已经持有的描述符，`File.fd()` 回到号码供 `dup2` 使用。裸 `read` / `write` / `close` 保留 `(R.ok, value)` 的划分，供要自己决定失败含义的代码使用。
 
 目标：`["ocaml", "c", "wasm"]`。参考：[`docs/zh-CN/stdlib/os.md`](stdlib/os.md) · 示例：`examples/os_demo`。
+
+## dotenv 包
+
+`.env` 读取器与进程环境加载器：严格解析 `KEY=VALUE` 文件，支持可选的
+`export ` 前缀、`#` 注释，以及无引号、单引号或双引号值（引号值可跨行;
+双引号支持 `\n`、`\r`、`\t`、`\"` 和 `\\` 转义）。值是字面量——不做
+`${VAR}` 展开——数据失败是值，每个解析错误都带行列。
+
+```emo
+def parse(text String) (R, Map[String, String])
+def read(path String) (R, Map[String, String])
+def load(path String) (R, Int64)
+def overload(path String) (R, Int64)
+def load_files(paths Array[String]) (R, Int64)
+def overload_files(paths Array[String]) (R, Int64)
+def load_env(environment String) (R, Int64)
+```
+
+`load` 与 `load_files` 保留进程已经带有的变量;`overload` 与
+`overload_files` 覆盖它们。`load_files` 按顺序读取路径（靠后的文件覆盖
+靠前的文件），`load_env("production")` 只读取 `.env.production`——
+不隐式加载 `.env` 或 `.env.local`;需要多层文件时显式列出路径即可。
+每个加载函数都先读完、解析完全部文件再设置任何变量，并回答写入了多少
+个变量。
+
+目标：`["ocaml", "c"]`。参考：[`docs/zh-CN/stdlib/dotenv.md`](stdlib/dotenv.md) · 示例：`examples/dotenv_demo`。
 
 ## io 包
 

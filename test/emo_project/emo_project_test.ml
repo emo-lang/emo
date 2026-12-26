@@ -5666,6 +5666,12 @@ let bootstrap_tests =
         bootstrap_example
           (Filename.concat (examples_dir ()) "os_demo")
           "os_demo" "main.emo");
+    tc "dotenv_demo compiles to a binary with the interpreter's output"
+      (fun () ->
+        use_workspace_registry () |> ignore;
+        bootstrap_example
+          (Filename.concat (examples_dir ()) "dotenv_demo")
+          "dotenv_demo" "main.emo");
     tc "base64_demo compiles to a binary with the interpreter's output"
       (fun () ->
         use_workspace_registry () |> ignore;

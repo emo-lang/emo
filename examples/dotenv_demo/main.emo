@@ -1,0 +1,151 @@
+import "dotenv"
+import "file"
+import "os"
+
+// The dotenv package end to end: parse one .env text, then build
+// `.env`, `.env.local`, and `.env.staging` in a private working
+// directory. `load_env("staging")` reads only `.env.staging`; loading
+// the base files is explicit through `load_files`. The demo uses
+// `DOTENV_DEMO_` keys so it never touches a caller's real environment,
+// and removes every fixture before exit.
+
+def env_value(name String) String {
+  case os.getenv(name) {
+    (R.ok, value) then { return value }
+    (R.error, _)   then { return "<unset>" }
+  }
+}
+
+def show_env(name String) {
+  println("  " + name + "=" + env_value(name))
+}
+
+// ---- parse text: comments, export, quotes, escapes, multiline ----
+
+const sample = "# service settings\n\nexport LISTEN=\"localhost:1988\"\nMODE=staging # trailing comment\nSINGLE='keep\\nliteral' # comment\nDOUBLE=\"line one\\nline two\\tend\"\nMULTI=\"first\nsecond\"\nEMPTY=\nDUP=one\nDUP=two\n"
+
+case dotenv.parse(sample) {
+  (R.error, why) then { println("parse error: " + why) }
+  (R.ok, vars) then {
+    println("parsed " + vars.length().to_string() + " variables")
+    println("  LISTEN=" + vars.get("LISTEN"))
+    println("  MODE=" + vars.get("MODE"))
+    println("  SINGLE=" + vars.get("SINGLE"))
+    println("  DOUBLE=" + vars.get("DOUBLE").replace("\n", "\\n").replace("\t", "\\t"))
+    println("  MULTI=" + vars.get("MULTI").replace("\n", "\\n"))
+    println("  EMPTY='" + vars.get("EMPTY") + "'")
+    println("  DUP=" + vars.get("DUP"))
+  }
+}
+
+// ---- parse errors are values with line and column ----
+
+case dotenv.parse("GOOD=1\nbad key=2\n") {
+  (R.error, why) then { println("invalid line: " + why) }
+  (R.ok, _)      then { println("invalid line: unexpected ok") }
+}
+
+case dotenv.parse("A=\"unterminated\n") {
+  (R.error, why) then { println("unterminated: " + why) }
+  (R.ok, _)      then { println("unterminated: unexpected ok") }
+}
+
+case dotenv.parse("A=\"bad\\q\"\n") {
+  (R.error, why) then { println("bad escape: " + why) }
+  (R.ok, _)      then { println("bad escape: unexpected ok") }
+}
+
+// ---- explicit loads from `.env`, `.env.local`, and `.env.staging` ----
+
+os.unsetenv("DOTENV_DEMO_LISTEN")
+os.unsetenv("DOTENV_DEMO_MODE")
+os.unsetenv("DOTENV_DEMO_KEEP")
+os.unsetenv("DOTENV_DEMO_LOCAL_ONLY")
+
+const origin = os.getcwd()
+const work = "dotenv-demo-" + os.getpid().to_string()
+os.mkdir(work)
+os.chdir(work)
+
+file.write(".env", "DOTENV_DEMO_LISTEN=\"localhost:1988\"\nDOTENV_DEMO_MODE=base\nDOTENV_DEMO_KEEP=from-dotenv\n")
+file.write(".env.local", "DOTENV_DEMO_MODE=local\nDOTENV_DEMO_LOCAL_ONLY=from-env-local\n")
+file.write(".env.staging", "DOTENV_DEMO_LISTEN=0.0.0.0:3000\nDOTENV_DEMO_MODE=staging\n")
+
+// The process environment wins over the files: KEEP stays
+// `from-process` through loading, and overload is the way to replace it.
+os.setenv("DOTENV_DEMO_KEEP", "from-process")
+
+// Only `.env.staging` is read: `.env` and `.env.local` are untouched,
+// so LOCAL_ONLY stays unset and KEEP stays from-process.
+case dotenv.load_env("staging") {
+  (R.error, why) then { println("load_env error: " + why) }
+  (R.ok, count) then {
+    println("load_env staging set " + count.to_string() + " variables")
+    show_env("DOTENV_DEMO_LISTEN")
+    show_env("DOTENV_DEMO_MODE")
+    show_env("DOTENV_DEMO_LOCAL_ONLY")
+    show_env("DOTENV_DEMO_KEEP")
+  }
+}
+
+// The base files are loaded only when named: the merged list would set
+// LISTEN, MODE, and KEEP, but the process already carries all three, so
+// only LOCAL_ONLY is new. MODE stays `staging`, the process value.
+case dotenv.load_files([".env", ".env.local"]) {
+  (R.error, why) then { println("load_files error: " + why) }
+  (R.ok, count) then {
+    println("load_files [.env, .env.local] set " + count.to_string() + " variables")
+    show_env("DOTENV_DEMO_MODE")
+    show_env("DOTENV_DEMO_LOCAL_ONLY")
+  }
+}
+
+case dotenv.overload(".env") {
+  (R.error, why) then { println("overload error: " + why) }
+  (R.ok, count) then {
+    println("overload .env set " + count.to_string() + " variables")
+    show_env("DOTENV_DEMO_MODE")
+    show_env("DOTENV_DEMO_KEEP")
+  }
+}
+
+case dotenv.load(".env.local") {
+  (R.error, why) then { println("load error: " + why) }
+  (R.ok, count) then { println("load .env.local set " + count.to_string() + " variables") }
+}
+
+// ---- file errors ----
+
+file.write("bad.env", "GOOD=1\nbad key=2\n")
+case dotenv.read("bad.env") {
+  (R.error, why) then { println("bad file: " + why) }
+  (R.ok, _)      then { println("bad file: unexpected ok") }
+}
+
+case dotenv.load("dotenv-demo-missing.env") {
+  (R.error, why) then { println("missing file: " + why) }
+  (R.ok, _)      then { println("missing file: unexpected ok") }
+}
+
+os.mkdir("empty")
+os.chdir("empty")
+case dotenv.load_env("production") {
+  (R.error, why) then { println("missing env file: " + why) }
+  (R.ok, _)      then { println("missing env file: unexpected ok") }
+}
+os.chdir("..")
+os.rmdir("empty")
+
+// ---- cleanup ----
+
+os.unlink(".env")
+os.unlink(".env.local")
+os.unlink(".env.staging")
+os.unlink("bad.env")
+os.chdir(origin)
+os.rmdir(work)
+
+os.unsetenv("DOTENV_DEMO_LISTEN")
+os.unsetenv("DOTENV_DEMO_MODE")
+os.unsetenv("DOTENV_DEMO_KEEP")
+os.unsetenv("DOTENV_DEMO_LOCAL_ONLY")
