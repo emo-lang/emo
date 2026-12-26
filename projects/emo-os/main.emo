@@ -1568,8 +1568,11 @@ def process_serve_gate(w Int64) Void {
               // the parent's own cell (emo-desktop A12.1, EmoOS
               // T8.19): the exec's caller is the child's parent — the
               // spawn's own write at the disk ELF's door, one write
-              // per pid ever
+              // per pid ever. The child inherits the caller's low
+              // pipe ends (T-46): a windowed session's exec child
+              // writes its streams to the session's pipe.
               if ans >= 0 {
+                pipe.pipe_clone_low(caller_of(w), ans)
                 if ans < parent_bound {
                   poke64(parent_for + (ans * 8), caller_of(w))
                 }

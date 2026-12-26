@@ -120,14 +120,23 @@ parent keeps the other ends and watches the output's read end — the
 watch's ready event wakes the held read, the update drains the burst,
 the keyboard's line is buffered and echoed by the terminal and written
 to the child's stdin whole, and the exit event reads the last bytes
-and says the session ended. Without dash, the corpus's def set runs in
+and says the session ended. The child's dash is the interactive shell:
+over the pipes its first drain is the tty-less job-control warning
+(`can't access tty; job control turned off`) and the `# ` prompt, and
+a completed line's answer and the next prompt ride the watch's drain
+beside the terminal's local echo. Without dash, the corpus's def set runs in
 place: the seat's keys feed the line one byte at a time, the line's
 echo and a command's answer land in the corpus's ring, and the
 update's key beat drains the ring into the grid — `type` said, the
-window answered. A completed line dispatches as the desktop loop's
-does: the `exec` word its own (the child spawned and left running),
-the `desktop` word the era's own (`desktop: already up`, the corpus's
-`desk_up`), the corpus's set otherwise, the prompt after.
+window answered. The in-place session also holds a pipe of its own:
+fds 1 and 2 bound to the write end and the read end watched, so an
+`exec` child — the fresh `exec_args` table, which inherits the
+caller's low pipe ends 0..2 — writes its stdout and stderr into the
+grid on the watch's ready event. A completed line dispatches as the
+desktop loop's does: the `exec` word its own (the child spawned and
+left running), the `desktop` word the era's own (`desktop: already
+up`, the corpus's `desk_up`), the corpus's set otherwise, the prompt
+after.
 
 Three words mean what the boot pass's line cannot say:
 
@@ -139,8 +148,10 @@ Three words mean what the boot pass's line cannot say:
 - **`exec`** in the child session is dash's own: its children inherit
   the session's 0..2 (the pipes), so their output lands in the window
   — the gap A38.1 carried closed. In the in-place line `exec` is the
-  corpus's spawn still: a fresh descriptor table, the child's console
-  bytes on the serial, the gap that shape keeps.
+  corpus's own door (`exec_args`): its child inherits the session's
+  low pipe ends 0..2, so its stdout and stderr land in the window the
+  same way, while the line's prompt follows at once and the child runs
+  on.
 - **`counter`** in the in-place window answers
   `counter: the boot pass's command` — the machine's one program is
   the boot pass's road, the spawn an exec'd image's child runs the

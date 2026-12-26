@@ -128,7 +128,12 @@ The exec doors' texts live on the execargs page's tail and the free
 tail at 0x8700b900: verb 48's args at the page's `+64` (512 bytes),
 verb 54's env at 0x8700b900 (256 bytes) — clear of the console's
 per-pid cells. The exec's use flag names the door: 0 plain, 1 args,
-2 replace.
+2 replace. The doors that start a new process (verbs 24 and 48)
+hand the child the caller's pipe ends on 0..2 — the standard streams
+— while the caller's higher ends stay behind; verb 54 replaces in
+place and keeps the process's own low ends. A windowed session's
+`exec` child therefore writes its fd 1 and 2 bytes into the
+session's pipe (T-46).
 
 The pipe family (verbs 55..60, EmoOS plan B, T1.5) is the process
 service's second arm: the gate stages each request in the calling

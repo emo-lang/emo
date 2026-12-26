@@ -633,6 +633,21 @@ def pipe_clone_pid(parent Int64, child Int64) Void {
   }
 }
 
+// The exec child's low streams (M38, T-46): the fresh image inherits
+// the caller's pipe ends on 0..2 — the standard fds a windowed
+// session's pipe rides — while the caller's higher ends stay behind.
+def pipe_clone_low(parent Int64, child Int64) Void {
+  var fd = 0
+  while fd < 3 {
+    var v = pipe_binding(parent, fd)
+    if (v & pipe_bind_mask) != 0 {
+      pipe_bind_set(child, fd, v)
+      pipe_ref_add(pipe_block(v & pipe_bind_id), v & pipe_bind_mask)
+    }
+    fd = fd + 1
+  }
+}
+
 // The ring's seats naming this watcher, removed — the death's own
 // hygiene (M38): the ends' walk above cleared the watch, and an event
 // the watcher never claimed would sit in the ring forever, the seats

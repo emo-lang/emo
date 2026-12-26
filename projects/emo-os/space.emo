@@ -93,7 +93,6 @@ const block = 65536
 // physical base — the pass runs on the identity alias of its block),
 // and the space word at 872 the build answers into (the stride 888).
 const slot_arena_base = 880
-const slot_arena_end = 584
 // The arena's per-pid cell (T1.3): the build writes the child's own
 // here — the base/end page numbers packed, the gate's arena_info
 // answering them. The proc page's second half.
@@ -114,11 +113,17 @@ const grow_rows = grow_page + 8
 const grow_max = 1024
 const slot_stack = 864
 const slot_space = 872
+const slot_arena_cur = 576
+const slot_arena_end = 584
+const page_arena_cell = 0x8
+const page_arena_lim_cell = 0x10
 
-// The fork's recipe on the child's private handoff page (T1.4b2): the
-// saved context and the parent's stack and arena virtual bases, the
-// parent's pid for its grown rows, and its packed arena cell. The mark
-// is written last; a page without it is an ordinary exec's.
+// The fork's recipe on the child's private handoff page (T1.4b2):
+// the saved context and the parent's stack and arena virtual bases,
+// the parent's pid for its grown rows, and its packed arena cell. The
+// stack base is zero for an image-run stack (the Emo images' .bss
+// stack, carried by the copied run rather than a block of its own).
+// The mark is written last; a page without it is an ordinary exec's.
 const fork_mark = 0x464f524b
 const fork_sp_off = 0x90
 const fork_mark_off = 0x98
@@ -403,14 +408,20 @@ def build(slot Int64) Void {
   }
   if fork == fork_mark {
     // The fork's stack: the parent's block, copied into the child's
-    // fresh block before the spawn and mapped at the parent's base.
+    // fresh block before the spawn and mapped at the parent's base; a
+    // zero names the image-run stack (the copied image carries it at
+    // the same words), so only the anchor below is this table's.
     var pstack = peek64(hp + fork_stack_off)
     var cstack = stack
-    var va = pstack
-    var top = pstack + block
-    while va < top {
-      map_page(root, va, cstack + (va - pstack), rwu)
-      va = va + page
+    var va = 0
+    var top = 0
+    if pstack != 0 {
+      va = pstack
+      top = pstack + block
+      while va < top {
+        map_page(root, va, cstack + (va - pstack), rwu)
+        va = va + page
+      }
     }
     // The kernel's anchor frame sits at the child block's own bottom
     // (emo_user_spawn's synthetic frame), so that block must also be
@@ -433,6 +444,20 @@ def build(slot Int64) Void {
     while va < top {
       map_page(root, va, carena + (va - parena), rwu)
       va = va + page
+    }
+    // The image's own arena words (an Emo image's stub parks their
+    // addresses on the private page): the copied words are the parent's
+    // arena domain, which the child's table maps at its own run above.
+    // Hand the slot the same pair, so the trap hand's first resume
+    // writes them back unchanged; the fresh block's own identity base
+    // and end would name addresses this table never maps.
+    var acell = peek64(hp + page_arena_cell)
+    if acell != 0 {
+      poke64(slot + slot_arena_cur, peek64(koff + acell))
+      var limcell = peek64(hp + page_arena_lim_cell)
+      if limcell != 0 {
+        poke64(slot + slot_arena_end, peek64(koff + limcell))
+      }
     }
     // The arena's grown blocks (T1.3v): each parent row's bytes into a
     // fresh block, mapped at the row's place in the parent's virtual

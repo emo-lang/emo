@@ -41,6 +41,15 @@ const child_in_write = 4
 const child_out_read = 5
 const child_out_write = 6
 
+// The in-place session's output pipe (M38's in-place shape, T-46): the
+// read end the window watches, the bind's write end (closed once the
+// low dups stand). The session's own fds 1 and 2 stay bound to the
+// write end, so every exec_args child inherits the two streams — the
+// kernel clones the caller's low pipe ends — and its write(1)/write(2)
+// bytes land in the window's drain.
+const exec_pipe_read = 3
+const exec_pipe_write = 4
+
 // The session's SIGPIPE guard: a key line's write can land after dash
 // has closed the pipe's last read end, and the kernel raises SIGPIPE on
 // a broken-pipe write beside the EPIPE answer. The session's own
@@ -196,7 +205,31 @@ class MetalSession {
       out.push(peek8(burst + i).to_int64())
       i = i + 1
     }
+    if wake {
+      // the in-place child's output (T-46): the pipe event said bytes
+      // stand in the ring, so one read takes the burst whole
+      case syscall.pipe_read(exec_pipe_read, read_buf, 768) {
+        (R.ok, k) then {
+          var j = 0
+          while j < k {
+            out.push(peek8(read_buf + j).to_int64())
+            j = j + 1
+          }
+        }
+        (R.error, _) then {}
+      }
+    }
     return out.to_array()
+  }
+
+  // The exit event's own drain: the dash session's child ends the
+  // session and reads the last bytes; the in-place session keeps its
+  // pipe (`pump`'s wake reads it) and takes only its line's ring.
+  def exited() Array[Int64] {
+    if self.child {
+      return self.pump(true)
+    }
+    return self.pump(false)
   }
 }
 
@@ -269,6 +302,28 @@ def dup_to(old Int64, new Int64) Bool {
   case syscall.pipe_dup(old, new) {
     (R.error, _) then { return false }
     (R.ok, _) then { return true }
+  }
+}
+
+// The in-place session's output pipe (M38's in-place shape, T-46): one
+// pipe for the session's life — the low streams 1 and 2 bound to its
+// write end (the ends each exec_args child inherits), the read end
+// watched, the bind's own write slot closed. The child's streams land
+// in the grid as the pipe event's drain.
+def open_exec_pipe() Void {
+  case syscall.pipe_bind(exec_pipe_read, exec_pipe_write) {
+    (R.error, why) then { println("session: ${why}") }
+    (R.ok, _) then {
+      if !dup_to(exec_pipe_write, 1) || !dup_to(exec_pipe_write, 2) {
+        println("session: the pipes would not dup")
+        return
+      }
+      syscall.pipe_close(exec_pipe_write)
+      case syscall.pipe_watch(exec_pipe_read) {
+        (R.error, why) then { println("session: ${why}") }
+        (R.ok, _) then {}
+      }
+    }
   }
 }
 
@@ -495,6 +550,7 @@ def main() {
     shell.banner()
     shell.route_grid()
     shell.prompt()
+    open_exec_pipe()
   }
   var we = ui_fb_winbuf.win(ge, base_e, 880, 560)
   const ch = ui_fb_win.chrome(we, fs, "terminal")
