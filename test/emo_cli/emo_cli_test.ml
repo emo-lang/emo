@@ -2207,14 +2207,13 @@ main()
         let elapsed = Unix.gettimeofday () -. started in
         if elapsed > 10.0 then
           Alcotest.failf
-            "a 20,000-append self-assignment loop took %.1fs — it copied \
-             every step"
+            "a 20,000-append self-assignment loop took %.1fs — it copied every \
+             step"
             elapsed);
     (* A Bytes store on beam writes one 256-byte chunk, never the whole
        canvas; a 3.6 MB fill is linear in its area, and a word written
        across a chunk edge reads back exact. *)
-    tc "a canvas fill writes chunks instead of the whole buffer"
-      (fun () ->
+    tc "a canvas fill writes chunks instead of the whole buffer" (fun () ->
         if not (Lazy.force beam_ready) then Alcotest.skip ();
         let source =
           {|
@@ -2262,7 +2261,13 @@ main()
              (Printf.sprintf
                 "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
                 (Filename.quote dir)))
-          "15047319552\n287454020\n287454020\n72623859790382856\n72623859790382856\n48879\n48879\n";
+          "15047319552\n\
+           287454020\n\
+           287454020\n\
+           72623859790382856\n\
+           72623859790382856\n\
+           48879\n\
+           48879\n";
         let elapsed = Unix.gettimeofday () -. started in
         if elapsed > 10.0 then
           Alcotest.failf
@@ -2273,8 +2278,7 @@ main()
        the loop — the site takes every exit-tuple claim back — so a counted
        `for` header and a binding rebound inside the loop release at the
        frame's end. *)
-    tc "a loop's threaded claims all leave with its exit tuple"
-      (fun () ->
+    tc "a loop's threaded claims all leave with its exit tuple" (fun () ->
         if not (Lazy.force beam_ready) then Alcotest.skip ();
         let source =
           {|
@@ -2320,16 +2324,16 @@ main()
         check_run "beam"
           (run_cmd
              (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), io:format(\"rows=~p~n\", \
-                 [ets:info(emo_cells, size)]), erlang:halt(0).'"
+                "erl -noshell -pa %s -eval 'app:main(), \
+                 io:format(\"rows=~p~n\", [ets:info(emo_cells, size)]), \
+                 erlang:halt(0).'"
                 (Filename.quote dir)))
           "1\n0\n2\nrows=0\n");
     (* T-37: a `return` inside a loop, a continuation, a nested loop or a
        receive gate (plain, moved, nested, or around a loop) releases every
        claim the enclosing frames held, including shadowed ones — the
        table is empty after main returns. *)
-    tc "a return through a helper releases every enclosing claim"
-      (fun () ->
+    tc "a return through a helper releases every enclosing claim" (fun () ->
         if not (Lazy.force beam_ready) then Alcotest.skip ();
         let source =
           {|
@@ -2475,8 +2479,9 @@ main()
         check_run "beam"
           (run_cmd
              (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), io:format(\"rows=~p~n\", \
-                 [ets:info(emo_cells, size)]), erlang:halt(0).'"
+                "erl -noshell -pa %s -eval 'app:main(), \
+                 io:format(\"rows=~p~n\", [ets:info(emo_cells, size)]), \
+                 erlang:halt(0).'"
                 (Filename.quote dir)))
           "7\n8\n9\n10\n11\n12\n13\n14\nrows=0\n");
   ]
@@ -8885,6 +8890,81 @@ println(w.length())
 
 let metal_typed_map_out = "100\n107\ntrue\n1\n2.5\nhi\n50\n1\n"
 
+(* A typed Map's numeric read in a native frame: the runtime answers a
+   counted box, the site pools that claim and unboxes the payload to the
+   raw Int64 the native convention expects. *)
+let metal_typed_map_native_source =
+  {|def worker(boss Pid) Void {
+  const m Map[Int64, Int64] = Map.new()
+  m.set(3, 7)
+  var sum = 0
+  for var i = 0; i < 4000; i = i + 1 {
+    sum = sum + m.get(3)
+  }
+  boss <- sum
+}
+
+const kid = do worker(self_pid())
+receive {
+  total then {
+    println("map ${total}")
+  }
+}
+|}
+
+let metal_typed_map_native_out = "map 28000\n"
+
+(* An ArrayBuilder copied across a spawn keeps its own claim, its mark
+   word and independent contents: the sender's later push stays behind,
+   and a raw-numbers builder comes back typed as it went. *)
+let metal_builder_copy_source =
+  {|def echo(boss Pid) Void {
+  receive {
+    (tag, b) then {
+      boss <- (tag, b)
+      echo(boss)
+    }
+  }
+}
+
+const kid = do echo(self_pid())
+
+const ss = ArrayBuilder.new()
+ss.push("a")
+ss.push("b")
+kid <- ("ss", ss)
+ss.push("c")
+receive {
+  (tag, b) then {
+    println(tag)
+    println(b)
+  }
+}
+println(ss)
+
+const nums ArrayBuilder[Int64] = ArrayBuilder.new()
+nums.push(7)
+nums.push(8)
+nums.push(9)
+kid <- ("nums", nums)
+nums.push(10)
+receive {
+  (tag, b) then {
+    println(tag)
+    println(b)
+  }
+}
+println(nums)
+|}
+
+let metal_builder_copy_out =
+  "ss\n\
+   ArrayBuilder[a, b]\n\
+   ArrayBuilder[a, b, c]\n\
+   nums\n\
+   ArrayBuilder[7, 8, 9]\n\
+   ArrayBuilder[7, 8, 9, 10]\n"
+
 let metal_memory_tests =
   let boot name source expected =
     if not (Lazy.force riscv64_available) then Alcotest.skip ();
@@ -8919,6 +8999,15 @@ let metal_memory_tests =
         boot "metal-map" metal_map_source metal_map_out);
     tc "a typed Map's get answers the payload on the metal" (fun () ->
         boot "metal-typed-map" metal_typed_map_source metal_typed_map_out);
+    tc "a typed Map's numeric read stays raw and unboxed on the metal"
+      (fun () ->
+        boot "metal-typed-map-native" metal_typed_map_native_source
+          metal_typed_map_native_out);
+    tc
+      "a received ArrayBuilder copy keeps its mark and snapshot independence \
+       on the metal" (fun () ->
+        boot "metal-builder-copy" metal_builder_copy_source
+          metal_builder_copy_out);
   ]
 
 let hosted_bindings_tests =
@@ -10166,6 +10255,36 @@ receive {
 }
 |}
 
+let builder_churn_source =
+  {|
+def churn(boss Pid, n Int64) Void {
+  var acc = 0
+  for var i = 0; i < n; i = i + 1 {
+    const ss = ArrayBuilder.new()
+    ss.push("s ${i & 3}")
+    const sa = ss.to_array()
+    acc = acc + sa.length()
+    const bb = ArrayBuilder.new()
+    bb.push(Box.new(i))
+    const ba = bb.to_array()
+    acc = acc + ba.length()
+    const nums ArrayBuilder[Int64] = ArrayBuilder.new()
+    nums.push(i)
+    nums.push(i + 1)
+    const na = nums.to_array()
+    acc = acc + na.length()
+  }
+  boss <- acc
+}
+
+const kid = do churn(self_pid(), 4000)
+receive {
+  total then {
+    println("builder churn ${total}")
+  }
+}
+|}
+
 let value_churn_tests =
   [
     tc "riscv64: a child's arena holds four thousand turns of value-kind churn"
@@ -10182,6 +10301,24 @@ let value_churn_tests =
                (Filename.quote elf))
         in
         check_run "riscv64" (riscv64_payload serial, err, status) "churn 4000\n");
+    tc "riscv64: a child's arena holds four thousand turns of builder churn"
+      (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "riscv64-builder-churn" builder_churn_source
+        in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "builder churn 16000\n");
   ]
 
 (* The freelist walk's cap (TOFIX T-14): the Strings and the raw
