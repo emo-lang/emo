@@ -49,7 +49,7 @@ with its own ground rules, but every task is tracked here.
 | M34 — The clipboard | 15 | `clip_set`/`clip_get` as the gate's own pair — the bytes on `.emo_clip` outlive the apps and the compositor's restarts, with [`projects/emo-desktop`](../../emo-desktop) M34. | complete |
 | M36 — The global shortcut layer | 16 | The input service parses the Alt chords below every app and answers the stream's `0x5343` event to the panel owner, whatever window holds the focus, with [`projects/emo-desktop`](../../emo-desktop) M36. | complete |
 | P0 — The desktop's ground | 17–18 | The display driver's own run and its supervisor, the flush timeout, the value-kind message leak's counting road, the ten-minute soak — the machine survives a session before the planned M37–M42, the unkernel roadmap's P0. | complete |
-| M38 — The terminal | 19 | The pipe's watch (verb 69), the spawn's binding copy, the compiler's `fork_self` and the watch's one-seat coalescing — the session's kernel half ahead of its consumer; the desktop's A38.2 is complete (its metal pins captured) and A38.3 remains, with [`projects/emo-desktop`](../../emo-desktop) M38. | complete |
+| M38 — The terminal | 19 | The pipe's watch (verb 69), the spawn's binding copy, the exec doors' 0..2 pipe copy, the compiler's `fork_self` and the watch's one-seat coalescing — the session's kernel half ahead of its consumer; the desktop's A38.2 is complete (its metal pins captured) and A38.3 remains, with [`projects/emo-desktop`](../../emo-desktop) M38. | complete |
 
 ## Step 0 — Bare-metal bring-up (M1)
 
@@ -1791,6 +1791,15 @@ binding copy (the spawn as the boot pass's own fork).
   fork's caller side is the compiler's `fork_self` now (the A38.2
   record below), and the spawn-as-boot-image rule (T6.2's global
   table) stands for exec'd callers.
+  - **The in-place child's streams (2026-12-26, the TOFIX T-46
+    round):** the exec doors that start a new process (verbs 24 and
+    48) copy the caller's pipe ends on 0..2 to the child, and the
+    terminal's in-place session holds one pipe with fds 1 and 2 bound
+    to its write end and the read end watched — an `exec` child's
+    stdout and stderr fold into the grid on the ready event, the exit
+    event leaving the pipe to the watch. `run.sh` pins the `pipechild`
+    drain (`drain 14`) and the window's fold (`frame 2891134523`) with
+    the bytes never on the serial log (`CHECK.done.md`'s entry).
   - **The kernel heap's lever (2026-12-08):** the two embedded images
     spent the third resident's margin — the editor's image run
     refusing at `take_run 129 no: 339 118`, the pool's base this

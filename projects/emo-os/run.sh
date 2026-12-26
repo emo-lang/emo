@@ -2638,6 +2638,22 @@ PYLOCK
   sleep 0.5
   hmp 'screendump .termr.ppm'
   WW=960 WH=608 apps_is .termr.ppm 250 130 "$termr_pin" 0 0 '' 0 0 '' 16 700 "$(dock_line 10)" 'terminal resized' 'doc:boot.txt,doc:hello.txt' 0 ''
+  # The in-place line's exec child (T-46): the child inherits the
+  # session's low pipe ends, so its write(1) bytes ride the watch's
+  # ready event into the grid (`drain 14` for chello's one-line
+  # `pipechild` mode) and never reach the serial log; the window's
+  # next fold pins the child's line on the glass. The dash build's
+  # session runs dash, whose inherited pipes the A38.2 pins cover.
+  if [ "$dash_path" = no ]; then
+    feed 'exec chello.elf pipechild'
+    await 'drain 14'
+    await 'frame 2891134523'
+    if grep -qF -- 'pipe greeting' "$log"; then
+      echo "run.sh: the in-place session's child reached the serial console" >&2
+      kill "$qemu_pid" 2>/dev/null || true
+      exit 1
+    fi
+  fi
   # The bar's double press (emo-desktop M39, A39.2): the two presses
   # inside the double-click's window — no move-at between — the menu's
   # Maximize toggle's second trigger; the window the work area's whole
@@ -3066,14 +3082,15 @@ PYLOCK
   # named dash.elf — the default build's does not — and its two extra
   # files (dash.elf and its acceptance script) move the proof's list
   # and the two mounts, and the terminal's child session leaves its
-  # forks' frames in the ledger (`frames 3473 3179`). The default
-  # build keeps its numbers whole.
-  local dm1="$mount1" dm2="$mount2" dfsls='fs ls 11' dframes='frames 3054 2763'
+  # forks' frames in the ledger (`frames 3477 3182`, T-46's terminal
+  # image geometry moved T-45's `frames 3473 3179`). The default build
+  # keeps its own mounts and list, its ledger pair the one below.
+  local dm1="$mount1" dm2="$mount2" dfsls='fs ls 11' dframes='frames 3093 2801'
   if [ "$dash_path" = yes ]; then
     dm1='fs gen 3 files 13'
     dm2='fs gen 4 files 13'
     dfsls='fs ls 13'
-    dframes='frames 3473 3179'
+    dframes='frames 3477 3182'
   fi
   # The search for each line starts past the previous match's byte (the
   # frames' checks' rule): a line the wire says twice — the desk pass's
@@ -3082,8 +3099,10 @@ PYLOCK
   # era's place; A14.3's centered places split the pair.
   # The ledger's gross pair re-pinned for HEAD's block sizes (T-14's
   # numeric/string claims changed the arena carve cadence; '3038 2747'
-  # was the Dec 12 compiler's pair): both boots measure '3054 2763',
-  # and the live-block net taken - given is 291 in both pairs.
+  # was the Dec 12 compiler's pair): the pre-T-46 pair was '3054 2763'
+  # (live net 291). The default build's in-place exec child (the
+  # `pipechild` beat) adds 39 takes and 38 returns (net +1), so the
+  # default pair is '3093 2801' (net 292).
   for line in 'sv39 8 0x8' 'blk 16384 ready' 'gpu 1920x1080 ready' 'input ready' 'pointer ready' 'gpu flush ok' 'gpu 1920x1080 ready' 'gpu restart ok' "$dm1" '0:97' '1:98' '2:99' '3:100' '4:101' "$dm2" 'fs restart ok' 'user: staged' 'U-MODE 500500' 'gate 500500 w0 r2' 'echo 88' 'fs rw ok' "$dfsls" 'doomed' 'user fault 21 cause 13' 'addr 0x80000000' 'greedy' 'user heap 22 gone' 'smash' 'user fault 23 cause 15' 'addr 0x40000000' 'reach' 'user fault 24 cause 15' 'addr 0xffffffc080200000' 'born' 'wait 7' 'output 1920x1080' 'present ok' 'byte 97' 'byte 98' 'byte 113' 'screen 0x86800000 ok' 'screen r5' 'keys?' 'key 1 16 1' 'byte 75' 'move 0 16384' 'move 1 16384' 'present r3' 'close r4' 'win 1' 'present r4' 'role toplevel r4' 'win ok' 'win sum 2803875840' 'format 0 ok' 'format 1 r4' 'scale 1 ok' 'scale 2 ok' 'scale 0 r4' 'shape 10 16 ok' 'shape r4' 'protocol 1' 'comp 0 0 765722774' 'win shown' 'comp 48 32 879805928' 'popup up' 'comp 400 32 4030835270' 'sub up' 'parent panel r4' 'comp 0 1048 3014083584' 'panel up' 'parent gone r4' 'resize role r4' 'win moved' 'comp 16 32 2015241062' 'win focused' 'comp 16 32 ' 'resize 576 160 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'resize event 576 160' 'resize r4' 'comp 16 32 ' 'resize 512 128 ok' 'resize map ok' 'comp 16 32 ' 'resize shown' 'popup closed' 'sub closed' 'panel closed' 'win closed' 'win 0' 'comp 96 320 168531364' 'client up 5' 'user fault 29 cause 15' 'addr 0x20000000' 'comp reclaim 29' 'comp 512 320 129906084' 'client up 6' 'client back' 'desk range 32767 32767' 'desk a 7' 'desk b 8' 'comp 64 128' 'comp 576 384' 'desk focus 7' 'desk key 7 1' 'desk focus 8' 'desk drag 8 96 160' 'desk drag 8 576 384' 'desk key 8 1' 'desk b 10' 'comp 64 128' 'desk assign a 1' 'desk word 768' 'comp 0 0' 'desk word 769' 'comp 64 128' 'desk assign a 0' 'desk word 257' 'comp 0 0' 'desk word 256' 'desk 0' ' _____                   ' $'\033[36m   ____     ____  ' 'emo-os>' 'clock ' 'comp 0 0 884125748' 'desktop icons 2' 'comp 0 0' 'comp 0 1040' 'desktop counter up' 'comp 0 1040' 'comp 0 0' 'comp 768 476' 'add 1' 'sub 0' 'desktop files up' 'comp 0 1040' 'comp 0 0' 'comp 374 238' 'sel files.emo' 'open files.emo' 'desktop editor up' 'comp 0 1040' 'comp 0 0' 'comp 374 476' 'put a' 'newline' 'put b' 'shortcut desk 1' 'shortcut desk 0' 'comp 868 590' 'comp 768 476' 'comp 772 500' 'comp 0 212' 'comp 4 236' 'comp 768 476' 'comp 772 500' 'comp 768 476' 'comp 768 476' 'comp 772 500' 'desktop counter exit 0' 'comp 0 1040' 'comp 0 0' 'desktop files exit 0' 'comp 0 1040' 'comp 0 0' 'desktop editor exit 0' 'comp 0 1040' 'comp 0 0' 'desk 1' 'comp 0 0' 'desktop counter up' 'comp 0 1040' 'desk 513' 'comp 0 0' "frame $(app_line 1)" 'desk 514' 'comp 0 0' 'comp 768 476' 'desktop counter exit 0' 'comp 0 1040' 'desk 1' 'comp 0 0' 'desk 0' 'comp 0 0' 'comp 1636 32' 'comp 0 0' 'comp 0 0' 'commands: help echo ls cat write rm counter exec passwd lock poweroff' 'echo repl answers' 'hello.txt' 'comp 0 0' 'EmoOS boots from disk' 'comp 0 0' 'cat: no such file' 'bogus: unknown command' 'exec: bad argument' 'desktop: no such file' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'comp 0 0' 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel" "frame $notify_panel_dnd" 'desktop editor up' 'put a' 'save' 'desktop editor exit 0' "frame $notify_panel2" 'spin still' 'spin done' 'poweroff' 'dma 0xffffffc08' "$dframes"; do
     pos=$(grep -aboF -- "$line" "$log" | cut -d: -f1 | awk -v p="$prev" '$1 > p { print; exit }' || true)
     if [ -z "$pos" ]; then

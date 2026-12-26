@@ -38,13 +38,17 @@ import "emo/ui"
 const ev_pipe = 0x5052
 const ev_exit = 0x4558
 
-// The session's two acts: the byte toward the child, the burst it
-// made — the drain-on-any-event reader's one ask. `wake` is the
-// watcher's news: true only when a pipe event said bytes stand in the
-// ring, so the session may read without parking on an empty one.
+// The session's acts: the byte toward the child, the burst it made —
+// the drain-on-any-event reader's one ask — and the child's exit. `wake`
+// is the watcher's news: true only when a pipe event said bytes stand
+// in the ring, so the session may read without parking on an empty one.
+// `exited` is the exit event's own drain: the dash session reads the
+// child's last bytes and ends, the in-place session only takes its
+// line's ring (its child's pipe stays a pipe event's business).
 interface Session {
   def key(b Int64) Void
   def pump(wake Bool) Array[Int64]
+  def exited() Array[Int64]
 }
 
 def no_bytes() Array[Int64] {
@@ -82,6 +86,10 @@ class Quiet {
       j = j + 1
     }
     return out.to_array()
+  }
+
+  def exited() Array[Int64] {
+    return self.pump(true)
   }
 }
 
@@ -337,7 +345,7 @@ def update(tag Int64, m Model) Model {
     // the session's end: the child's death is the last drain's wake —
     // the pipe's writers gone, the read answers what stood and then
     // EOF, the marker the session's own (M38's A38.2)
-    const bs = m.session().pump(true)
+    const bs = m.session().exited()
     println("drain ${bs.length()}")
     var out = m
     var i = 0

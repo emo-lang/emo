@@ -3025,6 +3025,12 @@ inheriting the ends whole.
   the glass ending the text), the line's grammar the boot pass's byte
   for byte, `exec` spawning children the desktop's way (their console
   bytes the serial line's — the record's gap), `Ctrl+Q` the loop.
+  - **The in-place child's streams (2026-12-26, the TOFIX T-46
+    round):** the in-place session holds a pipe on the low fds and
+    watches its read end; the exec doors (verbs 24 and 48) copy the
+    caller's low pipe ends to the child, so an `exec` child's
+    stdout/stderr land in the grid on the watch's ready event instead
+    of the serial console.
 - [x] **A38.2** — The session as a child over the pipes: the fork's
   shim (the language names no def address yet), the ends dup'd onto
   the lows, the exec keeping them, `dash.elf` the session, the watch
