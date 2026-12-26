@@ -37,9 +37,9 @@ ending by itself: the line is the terminal's — the keyboard's face —
 and the way off it is the `poweroff` command, the boot pass's exit
 verb, the same route that ended the machine when the proof was the
 whole program. The era is up around the line from the first moment:
-the dock's tiles are the launcher and the line stays the keyboard's
-other face. The desktop never returns to a bare prompt — its
-`poweroff` is the machine's end.
+the dock's tiles are the launcher (the terminal's own tile among them,
+T-49) and the line stays the keyboard's other face. The desktop never
+returns to a bare prompt — its `poweroff` is the machine's end.
 
 Everything the shell does crosses the gate: every byte it prints and
 reads rides the write and read verbs through the console service, and
@@ -72,11 +72,22 @@ bytes are its, and the shell's line waits — a press on the dock hands
 the panel the focus and the bytes are the shell's again, the missing
 echo the tell.
 
-- **Printable ASCII (32–126)** joins the line and is echoed back —
-  the terminal sees what it typed, because nothing else echoes.
-- **Backspace (8) and DEL (127)** erase the line's last character,
-  echoed as the three-byte sequence `\b \b`; on an empty line they do
-  nothing.
+The line keeps a caret column beside its length (T-47, the editor's
+caret kernel from A33.1): the printable, the erasures and the
+movement keys act at the caret, and the echo redraws the line so the
+window's grid cursor stands where the caret does.
+
+- **Printable ASCII (32–126)** joins the line at the caret and is
+  echoed back — appending at the end echoes the byte alone, an insert
+  inside the line rewrites the tail after backsteps to the caret.
+- **Backspace (8)** erases the byte before the caret and **DEL (127)**
+  the byte under it (at the line's end DEL erases the last byte, the
+  serial console's DEL habit); the end's erasure is still the
+  three-byte `\b \b` echo, an interior one rewrites the line.
+- **Left, Right, Home and End** (the key vocabulary's numbers above
+  255: 1001, 1002, 1005, 1006) move the caret — the window's seat
+  hands them down, the desktop loop's translation answers the same
+  numbers; Up and Down have no row to move to on the one line.
 - **CR (13) and LF (10)** both end the line, echoed as a single LF —
   the kernel's own console discipline (`println` writes a bare LF,
   and the shell's output follows it).
@@ -140,11 +151,14 @@ after.
 
 Three words mean what the boot pass's line cannot say:
 
-- **`poweroff`** in the in-place window ends the *window's session*,
-  not the machine — the exit verb is the boot pass's, and a window's
-  image is no boot pass. (In the child session it is no command dash
-  knows.) The machine's off switch is the serial console's
-  `poweroff`, or the window's own `Ctrl+Q`, which ends the loop.
+- **`poweroff`** in the in-place window ends the *machine*: the
+  corpus's command calls the desktop's power-off verb
+  (`syscall.poweroff()`, verb 71), whose authority is the panel's
+  owner, the root pass, or the focused surface's owner — the window
+  the user's keyboard is in — and a granted call ends the machine
+  through the root's exit route (the DMA proof, the frames account,
+  then the SBI poweroff). The child session's dash knows no `poweroff`
+  command; the window's own `Ctrl+Q` still ends the loop alone.
 - **`exec`** in the child session is dash's own: its children inherit
   the session's 0..2 (the pipes), so their output lands in the window
   — the gap A38.1 carried closed. In the in-place line `exec` is the
@@ -165,6 +179,17 @@ The in-place line's grammar is the boot pass's, byte for byte: the
 same feed, the same bounds, the same refusals. The child session's is
 dash's own, the POSIX shell the C door brought to the machine.
 
+The window's grid folds the bytes through a small terminal model of
+its own (T-47): the ANSI SGR subset the banner speaks (`ESC [ <n> m`
+for 0, 30..37 and 39) parses into per-cell colours so the banner's
+cyan lands in the glass, and the rows that scroll off the top join a
+128-row history ring a repaint offset walks — the wheel's relative
+events (REL_WHEEL, routed to the focused window's stream by the
+kernel as the seat's share) move the offset, the live glass at 0.
+The in-place window opens with the banner in the grid ring and the
+prompt after it; the child dash session keeps its own local line's
+caret with the same movement keys.
+
 ## The commands
 
 The line parses by one rule: leading spaces are skipped, the command
@@ -184,7 +209,7 @@ included. Commands are lowercase and exact. Eleven:
 | `exec` | one file name, then its arguments | `exec_args`, the disk ELF's door (T8.16, T1.4a) | the named image starts on the desktop with the line's rest as its `argv[1..]` (the envp empty); a success the launcher's slots answer with `desktop <name> up`, a foreign image's with silence, a refusal with `desktop: <the reason>` |
 | `passwd` | a secret, 1 to 64 bytes | the digest written to `lock.hash` | the account file's digest; quiet on success, `passwd: a secret of 1 to 64 bytes` outside the bound |
 | `lock` | none | the session locked behind the full-screen face | `lock on`, the next line the secret's check; a missing account answers `lock: no account` |
-| `poweroff` | none | the boot pass's `exit` | the machine ends — the exit route's `dma` line and frames account, then the SBI poweroff |
+| `poweroff` | none | `syscall.poweroff()` (verb 71, T-48) — the desktop's power-off; the boot pass's `exit` is its older road | the machine ends — the root's exit route's `dma` line and frames account, then the SBI poweroff |
 
 Every ride lands in the desktop era (T18.4): `exec`/`passwd`/`lock`
 are the desktop loop's commands, the rest the shell's own — all of
@@ -241,6 +266,7 @@ addresses themselves keep their old values:
 | `+6272` | the list's buffer, 256 bytes |
 | `+6528` | the read's buffer, 2048 bytes |
 | `+8576` … | the texts: the four refusal messages, `unknown command`, the help line, the prompt, the twelve command names, `: `, a LF — poked once at REPL start from byte-array literals, the only texts the shell prints |
+| `+12272` | the line's caret column, 8 bytes |
 
 The texts ride byte-array literals because strings cannot: the
 riscv64 backend carries no String-to-bytes path, and the array literal
@@ -294,7 +320,9 @@ file's bytes (`EmoOS boots from disk`, written by the kernel root
 through the first instance — the disk's content read back by a user
 program through the gate, nothing staged by the test), the refusal
 `cat: no such file` after `rm`, and `bogus: unknown command` — then
-the exit route's lines as before, reached now by typing `poweroff`.
+the exit route's lines as before, reached now by typing `poweroff` in
+the in-place terminal window (verb 71, T-48) on the default build and
+at the REPL on the dash build.
 The write is proven by a line-order check on the list: the second
 `ls` answers `hello.txt` and `note.txt` on consecutive lines, and the
 write's echo cannot produce that pair. Three consecutive rounds green

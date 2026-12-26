@@ -111,6 +111,12 @@ const ev_exit_word = 0x4558
 const ev_pipe_word = 0x5052
 const ev_resize_word = 0x5253
 
+// The wheel's event class (T-47): the relative axis events, whose
+// REL_WHEEL code (8) the focused terminal's grid reads as its
+// scrollback — handed down whole like the pipe's and exit's words.
+const ev_wheel_word = 2
+const ev_rel_wheel = 8
+
 // The keyboard's half in bytes (emo-desktop A11.2; the editing
 // vocabulary with A33.1): the golden's hand is the monitor's sendkey,
 // whose events ride the merged stream as the keyboard's device
@@ -1101,7 +1107,9 @@ class Keys {
               // the surface's own resize (M39) the third: the new
               // size's word, the re-lay's trigger
               if ev_type(ev) == ev_exit_word || ev_type(ev) == ev_pipe_word ||
-                 ev_type(ev) == ev_resize_word {
+                 ev_type(ev) == ev_resize_word ||
+                 (ev_type(ev) == ev_wheel_word &&
+                  (ev_code(ev) == ev_rel_wheel || ev_code(ev) == 6)) {
                 tag = ev
               }
             }

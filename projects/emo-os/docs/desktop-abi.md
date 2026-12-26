@@ -288,6 +288,18 @@ size whose halves pass sixteen bits or whose product passes
 role takes no resize (the toplevels' own — a popup's, a subsurface's,
 a panel's own refused by its role), an id no grant holds.
 
+## The power-off (emo-desktop M40, EmoOS T-48)
+
+Tier C's third addition: verb 71, `poweroff()` — the desktop's
+power-off through the root's own exit route: the DMA proof and the
+frames account, then the SBI poweroff, so a granted call never
+returns. The authority is the panel's owner (the shell's line and the
+M40 Control Center's row), the root pass, or the focused surface's
+owner — the window the user's keyboard is in, so the terminal window's
+`poweroff` command ends the machine rather than closing the window; a
+background caller is reason 3. The root's own exit verb (0, pid 1)
+keeps its older road to the same route.
+
 ## The global shortcut layer (emo-desktop M36, EmoOS T16.1)
 
 Tier A's event stream grows one type: **0x5343 ("SC")**, the code 0 and

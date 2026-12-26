@@ -49,7 +49,7 @@ with its own ground rules, but every task is tracked here.
 | M34 — The clipboard | 15 | `clip_set`/`clip_get` as the gate's own pair — the bytes on `.emo_clip` outlive the apps and the compositor's restarts, with [`projects/emo-desktop`](../../emo-desktop) M34. | complete |
 | M36 — The global shortcut layer | 16 | The input service parses the Alt chords below every app and answers the stream's `0x5343` event to the panel owner, whatever window holds the focus, with [`projects/emo-desktop`](../../emo-desktop) M36. | complete |
 | P0 — The desktop's ground | 17–18 | The display driver's own run and its supervisor, the flush timeout, the value-kind message leak's counting road, the ten-minute soak — the machine survives a session before the planned M37–M42, the unkernel roadmap's P0. | complete |
-| M38 — The terminal | 19 | The pipe's watch (verb 69), the spawn's binding copy, the exec doors' 0..2 pipe copy, the compiler's `fork_self` and the watch's one-seat coalescing — the session's kernel half ahead of its consumer; the desktop's A38.2 is complete (its metal pins captured) and A38.3 remains, with [`projects/emo-desktop`](../../emo-desktop) M38. | complete |
+| M38 — The terminal | 19 | The pipe's watch (verb 69), the spawn's binding copy, the exec doors' 0..2 pipe copy and the relative wheel's route to the focused window, the compiler's `fork_self` and the watch's one-seat coalescing — the session's kernel half ahead of its consumer; the desktop's A38.2 is complete (its metal pins captured) and A38.3's caret, scrollback and SGR subset landed (tabs open), with [`projects/emo-desktop`](../../emo-desktop) M38. | complete |
 
 ## Step 0 — Bare-metal bring-up (M1)
 
@@ -1800,6 +1800,58 @@ binding copy (the spawn as the boot pass's own fork).
     event leaving the pipe to the watch. `run.sh` pins the `pipechild`
     drain (`drain 14`) and the window's fold (`frame 2891134523`) with
     the bytes never on the serial log (`CHECK.done.md`'s entry).
+  - **The wheel's route (2026-12-26, the TOFIX T-47 round):** the
+    pointer driver's relative wheel events (type 2, REL_WHEEL 8 and
+    REL_HWHEEL 6) ride the focused window's stream as the seat's
+    share — `pointer_ring_stream_head` and the gate's verb-67 poll
+    leave them to the focused reader while the ground's poll drops
+    them — and the terminal's grid reads them as its scrollback
+    offset. The line's caret kernel, the grid's history ring and the
+    SGR subset landed beside it (the desktop's A38.3 record); the
+    T-47 round's terminal beats re-pin the ledger pairs
+    (`frames 3101 2809` default, `frames 3487 3192` dash).
+  - **The window's power-off (2026-12-26, the TOFIX T-48 round):** verb
+    71 `poweroff()` ends the machine through the root's exit route (the
+    DMA proof, the frames account, the SBI poweroff) for the panel's
+    owner, the root pass, or the focused surface's owner — a background
+    caller is reason 3; the shell corpus's `poweroff` command calls
+    `syscall.poweroff()`, so an in-place terminal window's word ends the
+    machine instead of closing the window, while the boot pass's line
+    (root) and the M40 Control Center's future row own the same route.
+    The dash child session keeps dash's command set (no `poweroff`).
+    `run.sh` ends the default build by typing `poweroff` in the window
+    (the dash build keeps the REPL's); the default ledger pair re-pins
+    `frames 3316 2827` (dash stays `frames 3487 3192`).
+  - **The terminal's dock tile (2026-12-26, the TOFIX T-49 round):** the
+    boot's dock grew its fourth app slot (`terminal.elf` in the names
+    table, pids +24, `desk_running_mask` bit 8, the exit walk's slot 3,
+    `desk_slot_of` to four, the press table's fifth tile `t`), the
+    metal's icon twins the terminal mark (index 4), and `run.sh`
+    launches the terminal section by pressing the tile with the dock's
+    moved coordinates and pins the terminal-dot strip (`dock_line 11`);
+    the hosted desktop golden's five-tile dock and eleventh frame
+    landed beside it. The ledger pairs stand (`frames 3316 2827`
+    default, `frames 3487 3192` dash).
+  - **The closed window's restoration (2026-12-26, the TOFIX T-50
+    round):** the close's own composition (`b4d4974a`, op 24) leaves
+    the closed rect and its pad exactly the wallpaper formula — the
+    desktop wallpaper covers the mode, `comp_clear` is skipped and the
+    blit is a word copy — so `run.sh`'s `apps_is` drops its freed-rect
+    skip (closed windows cast no shadow and are checked against the
+    wallpaper like the rest) and the terminal section restores the
+    immediate post-close full-mode walk (`.termout.ppm`).
+  - **The launcher keyboard beat's anchor (2026-12-26, the TOFIX T-51
+    round):** boot 2's one-time launcher timeout (`panel key 20` never
+    delivered) was not a wake loss: the beat's absolute
+    `comp 680 772` target of 10 had already been met by the first
+    panel (12 comps from its two y=772 spring frames and key/close
+    frames), so `sendkey t` could race the reopen click and feed the
+    shell line instead of the panel. `run.sh` counts `motion spring 8`
+    from a pre-press baseline, awaits the click's fresh spring line,
+    then counts `t e r m` from that settled comp baseline. The tick
+    wake sweep is untouched; `run.sh` exits 0 on both builds and
+    boots from a blank disk, the ledger pairs standing (`frames 3316
+    2827` default, `frames 3487 3192` dash).
   - **The kernel heap's lever (2026-12-08):** the two embedded images
     spent the third resident's margin — the editor's image run
     refusing at `take_run 129 no: 339 118`, the pool's base this

@@ -56,17 +56,18 @@ def main() {
     true, false, emo_desktop.strip_dims(1920, 2))
   println("tile ${ui_fb_frame.digest(strip)}")
   println("tiler ${ui_fb_frame.round_digest(strip, 10)}")
-  // the desktop era's residency, the launcher's four tiles: the
+  // the desktop era's residency, the launcher's five tiles: the
   // launcher's own first (emo-desktop M28, A28.1 — the `s` tile the
   // panel's door, the app tiles one slot right, the residency's bits
   // shifted with them), the masks the era lives in its order — the
   // empty strip, the counter's tile, two, all three, then the quits'
-  // way back down (the counter out, the browser out) and the session's
-  // end, every dot out again
-  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e"], -1, 0,
+  // way back down (the counter out, the browser out), the session's
+  // end every dot out again, and the terminal's own dot after them
+  // (the fourth app tile, T-49)
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 0,
     wall_rle.runs())
   println("frame ${ui_fb_frame.digest(strip)}")
-  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e"], -1, 0,
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 0,
     wall_rle.runs())
   var ry4 = 0
   while ry4 < 40 {
@@ -81,7 +82,7 @@ def main() {
     }
     ry4 = ry4 + 1
   }
-  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e"], -1, 2,
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 2,
     wall_rle.runs())
   println("frame ${ui_fb_frame.digest(strip)}")
   // The desk era's tile (emo-desktop M32, A32.2): the hover's states
@@ -92,17 +93,17 @@ def main() {
   // restored, the lifted hovered seat (the tile's top row riding the
   // shelf's edge row), the focused seat beside. The hover's strip the
   // fold's number pins beside.
-  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e"], -1, 0,
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 0,
     wall_rle.runs())
   emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
-    false, 0, false, false, emo_desktop.strip_dims(1920, 4))
+    false, 0, false, false, emo_desktop.strip_dims(1920, 5))
   println("tile ${ui_fb_frame.digest(strip)}")
   emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
-    false, emo_desktop.tile_lift(), false, true, emo_desktop.strip_dims(1920, 4))
+    false, emo_desktop.tile_lift(), false, true, emo_desktop.strip_dims(1920, 5))
   println("tile ${ui_fb_frame.digest(strip)}")
   println("tiler ${ui_fb_frame.round_digest(strip, 10)}")
   emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
-    false, 0, true, false, emo_desktop.strip_dims(1920, 4))
+    false, 0, true, false, emo_desktop.strip_dims(1920, 5))
   println("tile ${ui_fb_frame.digest(strip)}")
   var sg = 0
   while sg < 8 {
@@ -134,20 +135,20 @@ def main() {
   }
   println(bp)
   var fp = "GFULL "
-  var fx = emo_desktop.tile_x(1, 1920, 4) + 7
-  while fx < emo_desktop.tile_x(1, 1920, 4) + 17 {
+  var fx = emo_desktop.tile_x(1, 1920, 5) + 7
+  while fx < emo_desktop.tile_x(1, 1920, 5) + 17 {
     fp = fp + "${strip.at(fx, 30)} "
     fx = fx + 1
   }
   println(fp)
   var gp = "G30 "
-  var gx = emo_desktop.tile_x(1, 1920, 4) + 12
-  while gx < emo_desktop.tile_x(1, 1920, 4) + 25 {
+  var gx = emo_desktop.tile_x(1, 1920, 5) + 12
+  while gx < emo_desktop.tile_x(1, 1920, 5) + 25 {
     gp = gp + "${strip.at(gx, 30) & 16777215} "
     gx = gx + 1
   }
   println(gp)
-  println("PROBE ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 14, 30)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 15, 31)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 7, 11)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 14, 24)} ${strip.at(emo_desktop.tile_x(1, 1920, 4) + 20, 12)}")
+  println("PROBE ${strip.at(emo_desktop.tile_x(1, 1920, 5) + 14, 30)} ${strip.at(emo_desktop.tile_x(1, 1920, 5) + 15, 31)} ${strip.at(emo_desktop.tile_x(1, 1920, 5) + 7, 11)} ${strip.at(emo_desktop.tile_x(1, 1920, 5) + 14, 24)} ${strip.at(emo_desktop.tile_x(1, 1920, 5) + 20, 12)}")
   var ry3 = 0
   while ry3 < 40 {
     var rf = 0
@@ -161,32 +162,41 @@ def main() {
     }
     ry3 = ry3 + 1
   }
-  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e"], -1, 6,
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 6,
     wall_rle.runs())
   println("frame ${ui_fb_frame.digest(strip)}")
-  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e"], -1, 14,
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 14,
     wall_rle.runs())
   println("frame ${ui_fb_frame.digest(strip)}")
-  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e"], -1, 12,
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 12,
     wall_rle.runs())
   println("frame ${ui_fb_frame.digest(strip)}")
-  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e"], -1, 8,
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 8,
     wall_rle.runs())
   println("frame ${ui_fb_frame.digest(strip)}")
-  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e"], -1, 0,
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 0,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  // the terminal's own dot: the fourth app tile running alone after
+  // the three quit (T-49)
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 16,
     wall_rle.runs())
   println("frame ${ui_fb_frame.digest(strip)}")
   println("tile ${emo_desktop.press(100, 200, 1920, 1080, 2)}")
-  println("tile ${emo_desktop.press(24, 1060, 1920, 1080, 4)}")
-  println("tile ${emo_desktop.press(64, 1060, 1920, 1080, 4)}")
-  println("tile ${emo_desktop.press(110, 1060, 1920, 1080, 4)}")
-  println("tile ${emo_desktop.press(150, 1060, 1920, 1080, 4)}")
+  println("tile ${emo_desktop.press(24, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(64, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(110, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(150, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(880, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(920, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(1040, 1060, 1920, 1080, 5)}")
   // the shapes file's own probes (emo-desktop M31, A31.3): the marks
-  // the four apps' first bytes map, the papers' own the rest
+  // the five apps' first bytes map, the papers' own the rest
   println("icon ${emo_desktop.icon_of("counter.elf")}")
   println("icon ${emo_desktop.icon_of("files.elf")}")
   println("icon ${emo_desktop.icon_of("editor.elf")}")
   println("icon ${emo_desktop.icon_of("spin.elf")}")
+  println("icon ${emo_desktop.icon_of("terminal.elf")}")
   println("icon ${emo_desktop.icon_of("boot.txt")}")
 
   // The motion's vocabulary (emo-desktop M32, A32.1): the easing's

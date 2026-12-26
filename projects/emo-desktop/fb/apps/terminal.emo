@@ -7,8 +7,10 @@ import "emo/ui"
 // touched; the grid's bounds are the consumer's own words (the metal
 // computes them off its strike's metrics, the golden's constants are
 // its own) and a byte past them is dropped, not guessed around — the
-// glass ends the text. Scrollback is not here yet: the grid is the
-// screen, the rows it was born with.
+// glass ends the text. Scrollback is the ring behind the glass
+// (T-47): a scrolled row leaves the screen for the history and the
+// repaint offset walks it back into view; SGR colours ride a parallel
+// per-cell style row, the ANSI subset the banner's cyan speaks.
 //
 // The keys and the bytes part ways, the terminal's own shape: a key
 // byte goes toward the session (`Session.key`, the echo not the
@@ -17,12 +19,18 @@ import "emo/ui"
 // word — the watched pipe's ready (`0x5052`, "PR") pumping a burst
 // through `Session.pump`, the child's exit (`0x4558`, "EX") the last
 // drain. The tags the raw seat hands down are the keys' bytes and
-// those words; no key byte can collide with either. The fold is the
+// those words; no key byte can collide with either. The line's
+// movement keys (`emo/ui`'s numbers above 255) ride the same `key`
+// door, so the line's caret kernel is the session's and the grid's
+// caret follows the echo. The fold is the
 // screen's discipline: LF the
 // next row's head (the scroll when the last row holds), CR the head
 // of the row, Backspace and DEL the caret's step back
 // (the erasure the line's own `\b \b` echo paints), a printable
-// the cell under the caret — overwrite, a terminal's, not an insert.
+// the cell under the caret — overwrite, a terminal's, not an insert;
+// the SGR escape is parsed and its colour rides the cell. The wheel
+// (the relative event word, type 2 code 8) moves the repaint offset
+// through the history ring.
 //
 // The session is a provider the consumer hands in, the corpus's seam
 // discipline: `key` toward the session, `pump` the bytes the session
@@ -37,6 +45,18 @@ import "emo/ui"
 // child's exit (0x4558, "EX") letting the session end.
 const ev_pipe = 0x5052
 const ev_exit = 0x4558
+
+// The wheel's own event type (the relative axis class) and the two
+// codes the grid reads: REL_WHEEL and REL_HWHEEL. The vertical one is
+// the scrollback's; the horizontal one is no line's here.
+const ev_wheel = 2
+const rel_wheel = 8
+
+// How many rows the history keeps: a ring's bound, the oldest row the
+// price.
+def scroll_cap() Int64 {
+  return 128
+}
 
 // The session's acts: the byte toward the child, the burst it made —
 // the drain-on-any-event reader's one ask — and the child's exit. `wake`
@@ -98,18 +118,31 @@ def quiet() Quiet {
 }
 
 class Model {
-  def init(rows Array[String], row Int64, col Int64, cols Int64,
-           nrows Int64, session Session) {
+  def init(rows Array[String], styles Array[String], row Int64, col Int64,
+           cols Int64, nrows Int64, session Session, history Array[String],
+           hstyles Array[String], back Int64, esc Int64, param Int64,
+           sgr Int64) {
     self.rows = rows
+    self.styles = styles
     self.row = row
     self.col = col
     self.cols = cols
     self.nrows = nrows
     self.session = session
+    self.history = history
+    self.hstyles = hstyles
+    self.back = back
+    self.esc = esc
+    self.param = param
+    self.sgr = sgr
   }
 
   def rows() Array[String] {
     return self.rows
+  }
+
+  def styles() Array[String] {
+    return self.styles
   }
 
   def row() Int64 {
@@ -131,19 +164,72 @@ class Model {
   def session() Session {
     return self.session
   }
+
+  def history() Array[String] {
+    return self.history
+  }
+
+  def hstyles() Array[String] {
+    return self.hstyles
+  }
+
+  def back() Int64 {
+    return self.back
+  }
+
+  def esc() Int64 {
+    return self.esc
+  }
+
+  def param() Int64 {
+    return self.param
+  }
+
+  def sgr() Int64 {
+    return self.sgr
+  }
+}
+
+// The model with its grid and caret replaced, the history and the
+// parser's state carried whole — the fold's common new-model shape.
+def refit(m Model, rows Array[String], styles Array[String], row Int64,
+          col Int64) Model {
+  return Model.new(rows: rows, styles: styles, row: row, col: col,
+    cols: m.cols(), nrows: m.nrows(), session: m.session(),
+    history: m.history(), hstyles: m.hstyles(), back: m.back(),
+    esc: m.esc(), param: m.param(), sgr: m.sgr())
+}
+
+// The model with the SGR parser's state moved only — the escape
+// sequence's bytes change no cell.
+def state_with(m Model, esc Int64, param Int64, sgr Int64) Model {
+  return Model.new(rows: m.rows(), styles: m.styles(), row: m.row(),
+    col: m.col(), cols: m.cols(), nrows: m.nrows(), session: m.session(),
+    history: m.history(), hstyles: m.hstyles(), back: m.back(), esc: esc,
+    param: param, sgr: sgr)
+}
+
+def back_with(m Model, back Int64) Model {
+  return Model.new(rows: m.rows(), styles: m.styles(), row: m.row(),
+    col: m.col(), cols: m.cols(), nrows: m.nrows(), session: m.session(),
+    history: m.history(), hstyles: m.hstyles(), back: back, esc: m.esc(),
+    param: m.param(), sgr: m.sgr())
 }
 
 // The grid's start: the consumer's bounds, the session its own — the
 // metal's metrics against the golden's constants.
 def initial_with(s Session, cols Int64, nrows Int64) Model {
   const rows = ArrayBuilder.new()
+  const styles = ArrayBuilder.new()
   var i = 0
   while i < nrows {
     rows.push("")
+    styles.push("")
     i = i + 1
   }
-  return Model.new(rows: rows.to_array(), row: 0, col: 0, cols: cols,
-    nrows: nrows, session: s)
+  return Model.new(rows: rows.to_array(), styles: styles.to_array(),
+    row: 0, col: 0, cols: cols, nrows: nrows, session: s,
+    history: [], hstyles: [], back: 0, esc: 0, param: 0, sgr: 0)
 }
 
 def initial() Model {
@@ -162,34 +248,112 @@ def tag_type(t Int64) Int64 {
   return (t >> 48) & 65535
 }
 
-// The row's `at`th String replaced — the editor's rows_with.
-def rows_with(rows Array[String], at Int64, s String) Array[String] {
+// The ANSI subset's SGR codes: 0 resets, 30..37 select a foreground
+// colour, 39 returns to the default; the rest of the SGR vocabulary
+// passes without changing the current colour.
+def sgr_apply(cur Int64, p Int64) Int64 {
+  if p == 0 {
+    return 0
+  }
+  if p >= 30 && p <= 37 {
+    return p
+  }
+  if p == 39 {
+    return 0
+  }
+  return cur
+}
+
+// The per-cell style byte: '.' the default, '0'..'7' the SGR colour by
+// its index.
+def sgr_style(sgr Int64) String {
+  if sgr >= 30 && sgr <= 37 {
+    return char_of(48 + sgr - 30)
+  }
+  return "."
+}
+
+// The packed ink for a colour index: the banner's cyan is 6, the
+// header's own constant (0x40C8C8).
+def sgr_ink(code Int64) Int64 {
+  if code == 1 {
+    return 0xFFD85048
+  }
+  if code == 2 {
+    return 0xFF50C860
+  }
+  if code == 3 {
+    return 0xFFD8C850
+  }
+  if code == 4 {
+    return 0xFF5880D8
+  }
+  if code == 5 {
+    return 0xFFC058C8
+  }
+  if code == 6 {
+    return 0xFF40C8C8
+  }
+  if code == 7 {
+    return 0xFFF0F0F0
+  }
+  return 0xFF282830
+}
+
+// The `at`th String of a String array replaced — the editor's
+// rows_with, shared by the rows and their styles.
+def array_with(a Array[String], at Int64, s String) Array[String] {
   const out = ArrayBuilder.new()
   var i = 0
-  while i < rows.length() {
+  while i < a.length() {
     if i == at {
       out.push(s)
     } else {
-      out.push(rows[i])
+      out.push(a[i])
     }
     i = i + 1
   }
   return out.to_array()
 }
 
+// One row into the history ring: the cap's oldest row is the price.
+def history_push(hist Array[String], s String) Array[String] {
+  const out = ArrayBuilder.new()
+  const n = hist.length()
+  var start = 0
+  if n >= scroll_cap() {
+    start = n - scroll_cap() + 1
+  }
+  var i = start
+  while i < n {
+    out.push(hist[i])
+    i = i + 1
+  }
+  out.push(s)
+  return out.to_array()
+}
+
 // The glass's bottom reached: the rows shift up one, the top row the
-// price, the caret holding the last row — the screen the real
-// terminal's, the latest line always the one on the glass.
+// price kept in the history ring, the caret holding the last row —
+// the screen the real terminal's, the latest line always the one on
+// the glass.
 def scrolled(m Model) Model {
   const out = ArrayBuilder.new()
+  const outs = ArrayBuilder.new()
   var i = 1
   while i < m.nrows() {
     out.push(m.rows()[i])
+    outs.push(m.styles()[i])
     i = i + 1
   }
   out.push("")
-  return Model.new(rows: out.to_array(), row: m.nrows() - 1, col: m.col(),
-    cols: m.cols(), nrows: m.nrows(), session: m.session())
+  outs.push("")
+  return Model.new(rows: out.to_array(), styles: outs.to_array(),
+    row: m.nrows() - 1, col: m.col(), cols: m.cols(), nrows: m.nrows(),
+    session: m.session(),
+    history: history_push(m.history(), m.rows()[0]),
+    hstyles: history_push(m.hstyles(), m.styles()[0]), back: m.back(),
+    esc: m.esc(), param: m.param(), sgr: m.sgr())
 }
 
 // The caret's step to the next row's head, the scroll when the last
@@ -197,30 +361,60 @@ def scrolled(m Model) Model {
 def advanced(m Model) Model {
   if m.row() + 1 >= m.nrows() {
     const s = scrolled(m)
-    return Model.new(rows: s.rows(), row: s.row(), col: 0, cols: m.cols(),
-      nrows: m.nrows(), session: m.session())
+    return refit(s, s.rows(), s.styles(), s.row(), 0)
   }
-  return Model.new(rows: m.rows(), row: m.row() + 1, col: 0, cols: m.cols(),
-    nrows: m.nrows(), session: m.session())
+  return refit(m, m.rows(), m.styles(), m.row() + 1, 0)
 }
 
 // One byte onto the grid: the fold the screen speaks. Every arm a new
 // model. The line longer than the glass wraps to the next row (the
 // scroll when the last row holds) — no byte dropped, the discipline
-// the real terminal speaks; the row count itself is the scrollback's
-// still-open half.
+// the real terminal speaks. The SGR sequences fold as state: ESC [
+// digits m sets the colour the next cells carry, never as glyphs.
 def folded(m Model, b Int64) Model {
+  if m.esc() == 1 {
+    if b == 91 {
+      return state_with(m, 2, 0, m.sgr())
+    }
+    if b == 27 {
+      return m
+    }
+    return folded(state_with(m, 0, 0, m.sgr()), b)
+  }
+  if m.esc() == 2 {
+    if b == 27 {
+      return state_with(m, 1, 0, m.sgr())
+    }
+    if b >= 48 && b <= 57 {
+      var p = m.param() * 10 + (b - 48)
+      if p > 9999 {
+        p = 9999
+      }
+      return state_with(m, 2, p, m.sgr())
+    }
+    if b == 59 {
+      return state_with(m, 2, 0, sgr_apply(m.sgr(), m.param()))
+    }
+    if b == 109 {
+      return state_with(m, 0, 0, sgr_apply(m.sgr(), m.param()))
+    }
+    if b >= 64 && b <= 126 {
+      return state_with(m, 0, 0, m.sgr())
+    }
+    return m
+  }
+  if b == 27 {
+    return state_with(m, 1, 0, m.sgr())
+  }
   if b == 10 {
     return advanced(m)
   }
   if b == 13 {
-    return Model.new(rows: m.rows(), row: m.row(), col: 0, cols: m.cols(),
-      nrows: m.nrows(), session: m.session())
+    return refit(m, m.rows(), m.styles(), m.row(), 0)
   }
   if b == 8 || b == 127 {
     if m.col() > 0 {
-      return Model.new(rows: m.rows(), row: m.row(), col: m.col() - 1,
-        cols: m.cols(), nrows: m.nrows(), session: m.session())
+      return refit(m, m.rows(), m.styles(), m.row(), m.col() - 1)
     }
     return m
   }
@@ -230,18 +424,47 @@ def folded(m Model, b Int64) Model {
       base = advanced(base)
     }
     const r = base.rows()[base.row()]
+    const sr = base.styles()[base.row()]
+    const ch = char_of(b)
+    const sch = sgr_style(base.sgr())
     var next = ""
+    var next_st = ""
     if base.col() >= r.length() {
-      next = r + char_of(b)
+      next = r + ch
+      next_st = sr + sch
     } else {
-      next = r.substring(0, base.col()) + char_of(b) +
+      next = r.substring(0, base.col()) + ch +
         r.substring(base.col() + 1, r.length() - base.col() - 1)
+      if base.col() >= sr.length() {
+        next_st = sr + sch
+      } else {
+        next_st = sr.substring(0, base.col()) + sch +
+          sr.substring(base.col() + 1, sr.length() - base.col() - 1)
+      }
     }
-    return Model.new(rows: rows_with(base.rows(), base.row(), next),
+    return Model.new(rows: array_with(base.rows(), base.row(), next),
+      styles: array_with(base.styles(), base.row(), next_st),
       row: base.row(), col: base.col() + 1, cols: m.cols(),
-      nrows: m.nrows(), session: m.session())
+      nrows: m.nrows(), session: m.session(), history: base.history(),
+      hstyles: base.hstyles(), back: base.back(), esc: base.esc(),
+      param: base.param(), sgr: base.sgr())
   }
   return m
+}
+
+// A burst folded through the fold, the repaint offset snapped back to
+// the live glass: new output always lands where the session stands.
+def fold_bytes(m Model, bs Array[Int64]) Model {
+  var out = m
+  if out.back() != 0 {
+    out = back_with(out, 0)
+  }
+  var i = 0
+  while i < bs.length() {
+    out = folded(out, bs[i])
+    i = i + 1
+  }
+  return out
 }
 
 // The glass's new size (emo-desktop M39, A39.1): the rows the new
@@ -249,21 +472,24 @@ def folded(m Model, b Int64) Model {
 // grown from the top with empty rows when the count grew, cut from
 // the top when it shrank; the caret rides its content's row (the
 // shift the tail's own arithmetic), clamped into the new bounds, and
-// the cols the new wrap's. The re-wrap of what already folded is the
-// scrollback's own half (A38.3's rung): the new cols govern the bytes
-// that land next.
+// the cols the new wrap's. The history stays whole: the scrollback's
+// ring is the glass's past, the resize only the glass.
 def resized(m Model, cols Int64, nrows Int64) Model {
   const old = m.rows()
+  const oldst = m.styles()
   const n = old.length()
   const shift = nrows - n
   const out = ArrayBuilder.new()
+  const outs = ArrayBuilder.new()
   var i = 0
   while i < nrows {
     const at = n - nrows + i
     if at < 0 {
       out.push("")
+      outs.push("")
     } else {
       out.push(old[at])
+      outs.push(oldst[at])
     }
     i = i + 1
   }
@@ -281,19 +507,145 @@ def resized(m Model, cols Int64, nrows Int64) Model {
   if col < 0 {
     col = 0
   }
-  return Model.new(rows: out.to_array(), row: row, col: col, cols: cols,
-    nrows: nrows, session: m.session())
+  return Model.new(rows: out.to_array(), styles: outs.to_array(),
+    row: row, col: col, cols: cols, nrows: nrows, session: m.session(),
+    history: m.history(), hstyles: m.hstyles(), back: m.back(),
+    esc: m.esc(), param: m.param(), sgr: m.sgr())
+}
+
+// The repaint offset moved by the wheel's delta and clamped to the
+// history's bound: back 0 the live glass, back the history's length
+// the oldest row in view.
+def scrolled_by(m Model, delta Int64) Model {
+  var b = m.back() + delta
+  const h = m.history().length()
+  if b < 0 {
+    b = 0
+  }
+  if b > h {
+    b = h
+  }
+  if b == m.back() {
+    return m
+  }
+  return back_with(m, b)
+}
+
+// The `i`th row the glass shows under the repaint offset: the history
+// past first, the live rows after — back 0 is the glass itself.
+def visible_row(m Model, i Int64) String {
+  const h = m.history().length()
+  const at = h - m.back() + i
+  if at < h {
+    return m.history()[at]
+  }
+  const live = at - h
+  if live < m.rows().length() {
+    return m.rows()[live]
+  }
+  return ""
+}
+
+def visible_style(m Model, i Int64) String {
+  const h = m.hstyles().length()
+  const at = h - m.back() + i
+  if at < h {
+    return m.hstyles()[at]
+  }
+  const live = at - h
+  if live < m.styles().length() {
+    return m.styles()[live]
+  }
+  return ""
+}
+
+// Whether the caret stands on the `i`th visible row: the live glass
+// only, never the history's look back.
+def caret_here(m Model, i Int64) Bool {
+  if m.back() != 0 {
+    return false
+  }
+  return i == m.row()
 }
 
 // The row's own text with the caret inked where it stands — the
 // editor's shown_row, the terminal's own glass.
-def shown_row(m Model, i Int64) String {
-  const r = m.rows()[i]
-  if i != m.row() {
+def display_row(m Model, i Int64) String {
+  const r = visible_row(m, i)
+  if caret_here(m, i) == false {
     return r
   }
-  return r.substring(0, m.col()) + "|" +
-    r.substring(m.col(), r.length() - m.col())
+  var c = m.col()
+  if c > r.length() {
+    c = r.length()
+  }
+  return r.substring(0, c) + "|" + r.substring(c, r.length() - c)
+}
+
+// The row's style string with the caret's own cell in the default
+// style: the painter's indices stay aligned with the text's.
+def display_style(m Model, i Int64) String {
+  const st = visible_style(m, i)
+  if caret_here(m, i) == false {
+    return st
+  }
+  var c = m.col()
+  if c > st.length() {
+    c = st.length()
+  }
+  return st.substring(0, c) + "." + st.substring(c, st.length() - c)
+}
+
+def display_rows(m Model) Array[String] {
+  const out = ArrayBuilder.new()
+  var i = 0
+  while i < m.nrows() {
+    out.push(display_row(m, i))
+    i = i + 1
+  }
+  return out.to_array()
+}
+
+def display_styles(m Model) Array[String] {
+  const out = ArrayBuilder.new()
+  var i = 0
+  while i < m.nrows() {
+    out.push(display_style(m, i))
+    i = i + 1
+  }
+  return out.to_array()
+}
+
+def shown_row(m Model, i Int64) String {
+  return display_row(m, i)
+}
+
+def key_name(tag Int64) String {
+  if tag == ui.key_left() {
+    return "left"
+  }
+  if tag == ui.key_right() {
+    return "right"
+  }
+  if tag == ui.key_up() {
+    return "up"
+  }
+  if tag == ui.key_down() {
+    return "down"
+  }
+  if tag == ui.key_home() {
+    return "home"
+  }
+  if tag == ui.key_end() {
+    return "end"
+  }
+  return "?"
+}
+
+def is_line_key(tag Int64) Bool {
+  return tag == ui.key_left() || tag == ui.key_right() ||
+    tag == ui.key_up() || tag == ui.key_down() ||
+    tag == ui.key_home() || tag == ui.key_end()
 }
 
 def update(tag Int64, m Model) Model {
@@ -319,27 +671,30 @@ def update(tag Int64, m Model) Model {
         }
       }
     }
-    m.session().key(tag)
-    const bs = m.session().pump(false)
-    println("drain ${bs.length()}")
     var out = m
-    var i = 0
-    while i < bs.length() {
-      out = folded(out, bs[i])
-      i = i + 1
+    if out.back() != 0 {
+      out = back_with(out, 0)
     }
-    return out
+    out.session().key(tag)
+    const bs = out.session().pump(false)
+    println("drain ${bs.length()}")
+    return fold_bytes(out, bs)
+  }
+  if is_line_key(tag) {
+    println("key ${key_name(tag)}")
+    var out = m
+    if out.back() != 0 {
+      out = back_with(out, 0)
+    }
+    out.session().key(tag)
+    const bs = out.session().pump(false)
+    println("drain ${bs.length()}")
+    return fold_bytes(out, bs)
   }
   if tag == ev_pipe || tag_type(tag) == ev_pipe {
     const bs = m.session().pump(true)
     println("drain ${bs.length()}")
-    var out = m
-    var i = 0
-    while i < bs.length() {
-      out = folded(out, bs[i])
-      i = i + 1
-    }
-    return out
+    return fold_bytes(m, bs)
   }
   if tag_type(tag) == ev_exit {
     // the session's end: the child's death is the last drain's wake —
@@ -347,22 +702,76 @@ def update(tag Int64, m Model) Model {
     // EOF, the marker the session's own (M38's A38.2)
     const bs = m.session().exited()
     println("drain ${bs.length()}")
-    var out = m
-    var i = 0
-    while i < bs.length() {
-      out = folded(out, bs[i])
-      i = i + 1
+    return fold_bytes(m, bs)
+  }
+  if tag_type(tag) == ev_wheel {
+    const code = (tag >> 32) & 65535
+    if code == rel_wheel {
+      var v = tag & 4294967295
+      if v >= 2147483648 {
+        v = v - 4294967296
+      }
+      const out = scrolled_by(m, v)
+      println("wheel ${v} ${out.back()}")
+      return out
     }
-    return out
+    return m
   }
   return m
+}
+
+// A styled row as the hosted tree's nodes: plain rows stay one text
+// node, coloured runs split at their style's seam; the gap is zero so
+// the row's cells sit where the plain row's glyphs did.
+def row_node(text String, st String) ui.Node {
+  const tb = text.to_bytes()
+  const sb = st.to_bytes()
+  var colored = false
+  var k = 0
+  while k < sb.length() {
+    const s = sb.get(k)
+    if s >= 48 && s <= 55 {
+      colored = true
+    }
+    k = k + 1
+  }
+  if colored == false {
+    return ui.text(text, ui.style())
+  }
+  const kids = ArrayBuilder.new()
+  var start = 0
+  while start < tb.length() {
+    var sbyte = 46
+    if start < sb.length() {
+      sbyte = sb.get(start)
+    }
+    var end = start + 1
+    while end < tb.length() {
+      var ebyte = 46
+      if end < sb.length() {
+        ebyte = sb.get(end)
+      }
+      if ebyte != sbyte {
+        break
+      }
+      end = end + 1
+    }
+    const chunk = text.substring(start, end - start)
+    if sbyte >= 48 && sbyte <= 55 {
+      kids.push(ui.text(chunk, ui.style().with_color(sgr_ink(sbyte - 48))))
+    } else {
+      kids.push(ui.text(chunk, ui.style()))
+    }
+    start = end
+  }
+  return ui.row(kids.to_array(), ui.style().with_gap(0.0))
 }
 
 def view(reg ui.Registry, m Model) ui.Node {
   const kids = ArrayBuilder.new()
   var i = 0
   while i < m.nrows() {
-    kids.push(ui.text(shown_row(m, i), ui.style()))
+    kids.push(row_node(display_row(m, i), display_style(m, i)))
     i = i + 1
   }
   return ui.column(kids.to_array(),

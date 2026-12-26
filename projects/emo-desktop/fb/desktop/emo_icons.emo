@@ -1,14 +1,15 @@
 // The icon family (emo-desktop M31, A31.3): the shapes file the
 // launcher's rows, the dock's tiles and the notification rows dress
-// from — the four apps' marks and the papers' own, drawn with the
+// from — the five apps' marks and the papers' own, drawn with the
 // rounded rectangles and fills the surfaces' arithmetic rasterizes at
 // whatever size the face rides (no outlines pipeline: the shapes' own
 // geometry). An icon is its index's shapes at `(x, y)` in `size` —
 // the counter's plus, the files' folder, the editor's sheet, the
-// spinner's ring — the ring's hole and the sheet's fold the caller's
-// ground, the one color the shapes borrow from what they sit on. A
-// name maps to its mark by the first byte (`c`, `f`, `e`, `s`);
-// everything else the papers' own.
+// spinner's ring, the terminal's screen — the ring's hole, the sheet's
+// fold and the screen's interior the caller's ground, the one color
+// the shapes borrow from what they sit on. A name maps to its mark by
+// the first byte (`c`, `f`, `e`, `s`, `t`); everything else the papers'
+// own.
 
 def icon_of_byte(b Int64) Int64 {
   if b == 99 {
@@ -22,6 +23,9 @@ def icon_of_byte(b Int64) Int64 {
   }
   if b == 115 {
     return 3
+  }
+  if b == 116 {
+    return 4
   }
   return -1
 }
@@ -39,6 +43,9 @@ def icon_of(name String) Int64 {
   }
   if c == "s" {
     return 3
+  }
+  if c == "t" {
+    return 4
   }
   return -1
 }
@@ -73,10 +80,27 @@ def paint_icon(s ui_fb.Surface, idx Int64, x Int64, y Int64, size Int64,
         s.rounded(x + size * 7 / 8 - size / 4, y, size / 4, size / 4, 2,
           back, back)
       } else {
-        // the spinner's ring: the disc, the hole the ground's
-        s.rounded(x, y, size, size, size / 2, fg, fg)
-        s.rounded(x + size / 4, y + size / 4, size / 2, size / 2, size / 4,
-          back, back)
+        if idx == 4 {
+          // the terminal's screen: the frame, the interior the
+          // ground's, the prompt >_ inside it
+          s.rounded(x + size / 8, y + size / 6, size * 3 / 4,
+            size * 2 / 3, 3, fg, fg)
+          s.rounded(x + size / 8 + size / 16, y + size / 6 + size / 16,
+            size * 3 / 4 - size / 8, size * 2 / 3 - size / 8, 2, back, back)
+          s.fill(x + size * 5 / 16, y + size * 5 / 12, size / 8, size / 12,
+            fg)
+          s.fill(x + size * 5 / 16 + size / 8,
+            y + size * 5 / 12 + size / 12, size / 8, size / 12, fg)
+          s.fill(x + size * 5 / 16, y + size * 5 / 12 + 2 * (size / 12),
+            size / 8, size / 12, fg)
+          s.fill(x + size / 2, y + size * 5 / 12 + 2 * (size / 12),
+            size / 4, size / 12, fg)
+        } else {
+          // the spinner's ring: the disc, the hole the ground's
+          s.rounded(x, y, size, size, size / 2, fg, fg)
+          s.rounded(x + size / 4, y + size / 4, size / 2, size / 2,
+            size / 4, back, back)
+        }
       }
     }
   }
@@ -101,6 +125,19 @@ def icon_straight_rounded(s ui_fb.Surface, x Int64, y Int64, w Int64,
         const t = ((color >> 24) & 255) * cov + 128
         s.store(px, py, ((t + (t >> 8)) >> 8) << 24 | (color & 0xFFFFFF))
       }
+      px = px + 1
+    }
+    py = py + 1
+  }
+}
+
+def icon_straight_fill(s ui_fb.Surface, x Int64, y Int64, w Int64, h Int64,
+                       color Int64) Void {
+  var py = y
+  while py < y + h {
+    var px = x
+    while px < x + w {
+      s.store(px, py, color)
       px = px + 1
     }
     py = py + 1
@@ -138,9 +175,25 @@ def paint_icon_straight(s ui_fb.Surface, idx Int64, x Int64, y Int64,
         icon_straight_rounded(s, x + size * 7 / 8 - size / 4, y, size / 4,
           size / 4, 2, back)
       } else {
-        icon_straight_rounded(s, x, y, size, size, size / 2, fg)
-        icon_straight_rounded(s, x + size / 4, y + size / 4, size / 2,
-          size / 2, size / 4, back)
+        if idx == 4 {
+          icon_straight_rounded(s, x + size / 8, y + size / 6,
+            size * 3 / 4, size * 2 / 3, 3, fg)
+          icon_straight_rounded(s, x + size / 8 + size / 16,
+            y + size / 6 + size / 16, size * 3 / 4 - size / 8,
+            size * 2 / 3 - size / 8, 2, back)
+          icon_straight_fill(s, x + size * 5 / 16, y + size * 5 / 12,
+            size / 8, size / 12, fg)
+          icon_straight_fill(s, x + size * 5 / 16 + size / 8,
+            y + size * 5 / 12 + size / 12, size / 8, size / 12, fg)
+          icon_straight_fill(s, x + size * 5 / 16,
+            y + size * 5 / 12 + 2 * (size / 12), size / 8, size / 12, fg)
+          icon_straight_fill(s, x + size / 2,
+            y + size * 5 / 12 + 2 * (size / 12), size / 4, size / 12, fg)
+        } else {
+          icon_straight_rounded(s, x, y, size, size, size / 2, fg)
+          icon_straight_rounded(s, x + size / 4, y + size / 4, size / 2,
+            size / 2, size / 4, back)
+        }
       }
     }
   }

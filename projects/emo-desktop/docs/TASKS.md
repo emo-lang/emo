@@ -810,6 +810,17 @@ follows beside the kernel's and the compiler's.
   `frames 510 446`; `dune runtest` green with the smoke (352);
   `@fmt` green; the fb gate green (112). **With this M12 is
   complete.** Decision record: CHECK.md, 2026-11-06.
+  - **The terminal's dock tile (2026-12-26, the TOFIX T-49 round):**
+    the dock's fifth tile (the fourth app tile, `t`) launches
+    `terminal.elf` through the one `desk_launch` path (`desktop
+    terminal up`, `desktop terminal exit 0`, the running dot at tile
+    4); the icon family gained its fifth mark (index 4: the screen
+    frame, the ground's interior, the `>_` prompt) in `emo_icons.emo`
+    and the metal's `desk_icon_paint`/`desk_icon_slab` twins; the
+    hosted desktop golden paints five tiles, its eleventh frame pins
+    the terminal's running dot and its probes pin count 5; `run.sh`
+    moves the dock press coordinates and launches the terminal section
+    from the tile (the strip's terminal-dot digest `dock_line 11`).
 
 ## A13 — the macOS face: wallpaper, header bar, desktop icons (opened 2026-11-06)
 
@@ -3031,6 +3042,13 @@ inheriting the ends whole.
     caller's low pipe ends to the child, so an `exec` child's
     stdout/stderr land in the grid on the watch's ready event instead
     of the serial console.
+  - **The window's poweroff (2026-12-26, the TOFIX T-48 round):** the
+    in-place line's `poweroff` calls the desktop's power-off verb
+    (`syscall.poweroff()`, verb 71), which ends the machine through the
+    root's exit route when the caller is the panel's owner, the root
+    pass, or the focused surface's owner; the dash child session keeps
+    dash's own command set (no `poweroff`). `run.sh` ends the default
+    build by typing the word in the window.
 - [x] **A38.2** — The session as a child over the pipes: the fork's
   shim (the language names no def address yet), the ends dup'd onto
   the lows, the exec keeping them, `dash.elf` the session, the watch
@@ -3080,6 +3098,18 @@ inheriting the ends whole.
     classes — is the standing debt CHECK.done.md's entry names.
 - [ ] **A38.3** — The screen's rungs: the caret kernel under the line
   (A33.1's own), scrollback, the ANSI subset, tabs.
+  - **The caret kernel, the scrollback wheel and the SGR subset
+    (2026-12-26, the TOFIX T-47 round):** the windowed line's caret
+    (`emo/shell`'s `feed` in place and the terminal's local child
+    line) moves with Left/Right/Home/End, inserts at the caret and
+    erases before/under it, the echo redrawn with backspaces so the
+    grid's caret follows; the grid keeps a 128-row history ring and a
+    repaint offset the wheel's REL_WHEEL events walk (the kernel
+    routes the relative wheel to the focused window's stream as the
+    seat's share); the fold parses the SGR subset (0, 30..37, 39)
+    into per-cell styles both painters read, and the in-place window
+    opens with the banner in its ring. Tabs, selection, copy/paste
+    and cursor blink remain open.
 - [x] **A40.1** — The wallpaper picker's desktop half (2026-12-09): the
   `emo_wall` module in the `emo_desktop` package — the photo art's
   `EMOWALL2` format (the header's three words, the palette, one index
@@ -3110,15 +3140,15 @@ P3.1–P3.6
 the done-when is theirs: drag, resize, snap, minimize and restore all
 pass; a stack opens; the meters live; goldens.
 
-The phase rides three standing debts CHECK.md names: the runtime's
-leak classes (the resize runs are the root wall's new consumers, the
-compositor's reserved 48-block seat theirs too), the close's
-one-shade restoration band at the damage boundary (the snap's and the
-restore's own path — the next session's first candidate), and the
-kernel heap's 437 reserved blocks — T19.1's headroom "the desktop's
-next surfaces are the consumers of", the resize runs their first
-takers. Out of the phase: the terminal's dock tile (M40's reskin) and
-the launch bounce's motions (P5's).
+The phase rides two standing debts CHECK.md names: the runtime's leak
+classes (the resize runs are the root wall's new consumers, the
+compositor's reserved 48-block seat theirs too), and the kernel
+heap's 437 reserved blocks — T19.1's headroom "the desktop's next
+surfaces are the consumers of", the resize runs their first takers.
+Out of the phase: the launch bounce's motions (P5's). The close's
+restoration band (T-50) is settled: the close's own composition lays
+the wallpaper whole and `run.sh`'s immediate post-close walk pins it
+with no skip.
 
 - [x] **A39.1** — `win_resize` and the resize event. The verb (the
   next number, 70) takes a toplevel's new run: the compositor walks
@@ -3258,7 +3288,9 @@ the launch bounce's motions (P5's).
   lock row (the lock session's own path), the display row (the mode's
   word read-only — the mode's change is the compositor's own verb,
   another phase's). Volume and brightness render nothing (D15): no
-  rows, no stubs, no pretend. (P3.4.) **Accept:** the panel's states
+  rows, no stubs, no pretend. The power-off row's door is the desktop
+  power-off verb (`poweroff()`, 71, T-48 — the panel's authority;
+  landed ahead of M40's face). (P3.4.) **Accept:** the panel's states
   — closed, open, each row's verdict — byte-identical on the five
   hosted targets; the metal beats ×3 double transport; the docs and
   the locks ride.

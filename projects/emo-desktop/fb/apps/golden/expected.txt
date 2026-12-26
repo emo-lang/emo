@@ -58,18 +58,38 @@ frame 3086689792
 desktop editor exit 0
 frame 3685419025
 type h
-drain 6
-frame 1302292983
+drain 60
+frame 2483677439
 type i
 drain 0
-frame 1302292983
+frame 2483677439
 drain 0
-frame 1302292983
+frame 2483677439
 type newline
 drain 0
-frame 1302292983
+frame 2483677439
 drain 0
-frame 1302292983
+frame 2483677439
+key left
+drain 0
+frame 2483677439
+key right
+drain 0
+frame 2483677439
+key home
+drain 0
+frame 2483677439
+key end
+drain 0
+frame 2483677439
+wheel 1 1
+frame 2835580965
+wheel 1 2
+frame 636860419
+wheel -1 1
+frame 2835580965
+wheel -1 0
+frame 2483677439
 desktop counter exit 0
 desktop files exit 0
 desktop editor exit 0
