@@ -95,11 +95,11 @@ a `emo` that is not a regular executable file is not a candidate.
 
 ## The repl's value echo
 
-An expression line answers `= value` in the debug form — the same
-rendering `println` uses: a `String` is quoted and escaped (`= "33"`,
-`= "a\nb"`), and strings inside tuples, arrays, maps, and instances stay
-quoted too. Interpolation and `.to_string()` keep the ordinary rendering,
-where a String prints without quotes.
+An expression line answers `= value` in the debug form — a `String` is
+quoted and escaped (`= "33"`, `= "a\nb"`), and strings inside tuples,
+arrays, maps, and instances stay quoted too. Outside that echo,
+`println` and `printf` print strings bare, the way C's `printf` writes
+to stdout; interpolation and `.to_string()` keep that ordinary rendering.
 
 ## The repl's line editor
 

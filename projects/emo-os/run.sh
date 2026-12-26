@@ -5,10 +5,6 @@ cd "$(dirname "$0")"
 
 elf='main.elf'
 
-# Hosted goldens now print String values in the debug form, quoted; strip
-# the outer quotes when reading a line's fields back.
-unquote_golden() { sed 's/^"//; s/"$//' "$1"; }
-
 if [ ! -f "$elf" ]; then
   echo "run.sh: $elf not found; build both images first — start.sh does it" >&2
   echo "  (it stages the desktop's packages into a registry the user image" >&2
@@ -39,7 +35,7 @@ if [ ! -f "$frame_expected" ]; then
   echo "  digests this run asserts; FRAME_EXPECTED names the file)" >&2
   exit 1
 fi
-frame_digests=$(unquote_golden "$frame_expected" | awk '$1 == "frame" { print $2 }')
+frame_digests=$(awk '$1 == "frame" { print $2 }' "$frame_expected")
 for d in $frame_digests; do
   case $d in
     ''|*[!0-9]*)
@@ -73,7 +69,7 @@ if [ ! -f "$dock_expected" ]; then
   echo "run.sh: the dock's corpus file is missing: $dock_expected" >&2
   exit 1
 fi
-dock_digests=$(unquote_golden "$dock_expected" | awk '$1 == "frame" { print $2 }')
+dock_digests=$(awk '$1 == "frame" { print $2 }' "$dock_expected")
 if [ "$(echo "$dock_digests" | grep -c .)" -ne 10 ]; then
   echo "run.sh: $dock_expected must carry ten 'frame <digest>' lines — the dock's" >&2
   echo "  strip with no app focused, alpha's tile lit, beta's (the desk era's" >&2
@@ -93,7 +89,7 @@ if [ ! -f "$win_expected" ]; then
   echo "  digests this run asserts; WIN_EXPECTED names the file)" >&2
   exit 1
 fi
-win_digests=$(unquote_golden "$win_expected" | awk '$1 == "frame" { print $2 }')
+win_digests=$(awk '$1 == "frame" { print $2 }' "$win_expected")
 for d in $win_digests; do
   case $d in
     ''|*[!0-9]*)
@@ -143,7 +139,7 @@ if [ ! -f "$apps_expected" ]; then
   echo "  digests this run asserts; APPS_EXPECTED names the file)" >&2
   exit 1
 fi
-apps_digests=$(unquote_golden "$apps_expected" | awk '$1 == "frame" { print $2 }')
+apps_digests=$(awk '$1 == "frame" { print $2 }' "$apps_expected")
 for d in $apps_digests; do
   case $d in
     ''|*[!0-9]*)
@@ -190,10 +186,10 @@ if [ ! -f "$notify_expected" ]; then
   echo "run.sh: the notification center's corpus file is missing: $notify_expected" >&2
   exit 1
 fi
-notify_card=$(unquote_golden "$notify_expected" | awk '$1 == "card" { print $2 }')
-notify_panel=$(unquote_golden "$notify_expected" | awk '$1 == "center" { print $2 }')
-notify_panel_dnd=$(unquote_golden "$notify_expected" | awk '$1 == "center_dnd" { print $2 }')
-notify_panel2=$(unquote_golden "$notify_expected" | awk '$1 == "center2" { print $2 }')
+notify_card=$(awk '$1 == "card" { print $2 }' "$notify_expected")
+notify_panel=$(awk '$1 == "center" { print $2 }' "$notify_expected")
+notify_panel_dnd=$(awk '$1 == "center_dnd" { print $2 }' "$notify_expected")
+notify_panel2=$(awk '$1 == "center2" { print $2 }' "$notify_expected")
 for d in "$notify_card" "$notify_panel" "$notify_panel_dnd" "$notify_panel2"; do
   case $d in
     ''|*[!0-9]*)
@@ -2456,7 +2452,7 @@ PYLOCK
   abs 274 21239
   sleep 1
   hmp 'screendump .launch1.ppm'
-  notice_fold .launch1.ppm 680 772 560 256 "$(unquote_golden "$dock_expected" | awk '$1 == "launchr" { print $2; exit }')" 'the launcher whole'
+  notice_fold .launch1.ppm 680 772 560 256 "$(awk '$1 == "launchr" { print $2; exit }' "$dock_expected")" 'the launcher whole'
   # Count launcher comps from the post-spring baseline, not from zero:
   # the spring's dip and settle both land on y=772, so the curve itself
   # contributes two `comp 680 772` lines — absolute counts treated those
@@ -2469,7 +2465,7 @@ PYLOCK
   abs 274 21239
   sleep 1
   hmp 'screendump .launch2.ppm'
-  notice_fold .launch2.ppm 680 772 560 256 "$(unquote_golden "$dock_expected" | awk '$1 == "launchr" { print $2 }' | sed -n 2p)" 'the launcher narrowed'
+  notice_fold .launch2.ppm 680 772 560 256 "$(awk '$1 == "launchr" { print $2 }' "$dock_expected" | sed -n 2p)" 'the launcher narrowed'
   # the line cleared first: the blank state the golden's own — the two
   # backspaces the 'ed' came from, the caret the only witness; each
   # backspace's frame is awaited so blank precedes the first z
@@ -2482,13 +2478,13 @@ PYLOCK
   abs 274 21239
   sleep 1
   hmp 'screendump .launch3.ppm'
-  notice_fold .launch3.ppm 680 772 560 256 "$(unquote_golden "$dock_expected" | awk '$1 == "launchr" { print $2 }' | sed -n 3p)" 'the launcher blank'
+  notice_fold .launch3.ppm 680 772 560 256 "$(awk '$1 == "launchr" { print $2 }' "$dock_expected" | sed -n 3p)" 'the launcher blank'
   printf '\010\010' >&3
   await_count 'comp 680 772' $((lc0 + 8))
   abs 274 21239
   sleep 1
   hmp 'screendump .launch4.ppm'
-  notice_fold .launch4.ppm 680 772 560 256 "$(unquote_golden "$dock_expected" | awk '$1 == "launchr" { print $2; exit }')" 'the launcher whole again'
+  notice_fold .launch4.ppm 680 772 560 256 "$(awk '$1 == "launchr" { print $2; exit }' "$dock_expected")" 'the launcher whole again'
   printf 'c' >&3
   await_count 'comp 680 772' $((lc0 + 9))
   printf 'o' >&3
@@ -3325,7 +3321,7 @@ PYLOCK
     echo "run.sh: 'pointer 960 540' arrived out of order" >&2
     exit 1
   fi
-  if [ "$(grep -cE '^"?pointer ' "$log" || true)" -ne 2 ]; then
+  if [ "$(grep -c '^pointer ' "$log" || true)" -ne 2 ]; then
     echo "run.sh: expected the plane's one 'pointer' line beside 'pointer ready'" >&2
     exit 1
   fi

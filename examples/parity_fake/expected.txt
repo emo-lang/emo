@@ -1,4 +1,4 @@
-"parity"
+parity
 12
 112
 97

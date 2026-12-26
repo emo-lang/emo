@@ -132,14 +132,14 @@ EMO_REGISTRY="$REG" "$EMO" check ui_fb.emo >/dev/null 2>&1 && rc=0 || rc=$?
 expect 0 "the core and its test type-check" "$rc"
 EMO_REGISTRY="$REG" "$EMO" run test.emo >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the core's test runs to the end" "$rc"
-n=$(grep -c '^"ok ' "$OUT.run" || true)
+n=$(grep -c '^ok ' "$OUT.run" || true)
 expect 78 "all seventy-eight core assertions pass" "$n"
 
 ( cd canvas && EMO_REGISTRY="$REG" "$EMO" check ui_fb_canvas.emo ) >/dev/null 2>&1 && rc=0 || rc=$?
 expect 0 "the canvas and its test type-check" "$rc"
 ( cd canvas && EMO_REGISTRY="$REG" "$EMO" run test.emo ) >"$OUT.run" 2>&1 && rc=0 || rc=$?
 expect 0 "the canvas's test runs to the end" "$rc"
-n=$(grep -c '^"ok ' "$OUT.run" || true)
+n=$(grep -c '^ok ' "$OUT.run" || true)
 expect 76 "all seventy-six canvas assertions pass" "$n"
 
 ( cd frame && EMO_REGISTRY="$REG" "$EMO" check ui_fb_frame.emo ) >/dev/null 2>&1 && rc=0 || rc=$?

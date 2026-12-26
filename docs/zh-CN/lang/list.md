@@ -32,9 +32,9 @@ println(q)
 ```
 
 ```output
-"a"
-"b"
-List["c"]
+a
+b
+List[c]
 ```
 
 ## 栈
@@ -75,7 +75,7 @@ List[1, 2, 3]
 1
 ```
 
-`println` 把列表渲染成 `List[...]`，元素以逗号分隔，每个 String 元素都带引号并转义。
+`println` 把列表渲染成 `List[...]`，元素以逗号分隔。
 
 ## 数组只是来源
 
@@ -109,9 +109,9 @@ println(q)
 ```
 
 ```output
-["a", "b"]
-["a", "b"]
-List["a", "b", "c"]
+[a, b]
+[a, b]
+List[a, b, c]
 ```
 
 和 `ArrayBuilder.to_array` 一样，每次调用拷贝一次;这个数组是调用时刻的

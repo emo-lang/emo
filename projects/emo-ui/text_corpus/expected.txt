@@ -1,1 +1,4 @@
-"Column pad=0.0 gap=0.0 align=start grow=false w=120.0 h=auto\n  Text \"alpha beta gamma delta\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto wrap=words\n  Text \"abcdefghijklmno\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto wrap=ellipsis\n"
+Column pad=0.0 gap=0.0 align=start grow=false w=120.0 h=auto
+  Text "alpha beta gamma delta" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto wrap=words
+  Text "abcdefghijklmno" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto wrap=ellipsis
+

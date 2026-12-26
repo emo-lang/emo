@@ -24,13 +24,13 @@ println(pair[1])
 ```
 
 ```output
-(1, "one")
+(1, one)
 2
 1
-"one"
+one
 ```
 
-`println` renders a tuple as `(a, b, c)`, its elements comma-separated, with every String element quoted and escaped.
+`println` renders a tuple as `(a, b, c)`, its elements comma-separated.
 
 ## Destructuring
 
@@ -45,7 +45,7 @@ println(label)
 
 ```output
 8
-"seven"
+seven
 ```
 
 A pattern that does not fit the tuple is a compile error when the types say so, and a runtime error otherwise — the `case` rule.
@@ -74,7 +74,7 @@ println("${lo} ${hi}")
 ```
 
 ```output
-"1 9"
+1 9
 ```
 
 The tuple may be kept whole instead — `const both = min_max([7, 2])` — and read by index.
@@ -97,7 +97,7 @@ println(label.length())
 ```
 
 ```output
-"seven: 7"
+seven: 7
 7.0
 5
 ```

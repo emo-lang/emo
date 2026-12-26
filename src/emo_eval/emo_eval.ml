@@ -916,11 +916,11 @@ let builder_get span (b : emo_builder) (i : value) : value =
 let builder_to_array (b : emo_builder) : value =
   Array (Array.sub b.bitems 0 b.bsize)
 
-(* The one stringification rule: interpolation, container elements, and
-   `.to_string()` share it. `println` renders the debug form instead, so
-   every String it prints — at the top level or inside a container —
-   shows quoted. An instance renders as its structure dump; a class's
-   own `to_string` method answers only an explicit call. *)
+(* The one stringification rule: interpolation, container elements,
+   `.to_string()`, and `println` share it, so a String prints bare. The
+   REPL's `= value` echo renders the debug form instead, where strings
+   stay quoted. An instance renders as its structure dump; a class's own
+   `to_string` method answers only an explicit call. *)
 let rec to_string v =
   match v with
   | Int64 n -> Int64.to_string n
@@ -4169,7 +4169,7 @@ and apply_builtin span name args =
   else
     match (name, args) with
     | "println", [ v ] ->
-        !output (debug_value v ^ "\n");
+        !output (to_string v ^ "\n");
         v
     | "println", vs ->
         error span "E3007"

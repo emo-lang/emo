@@ -2556,8 +2556,8 @@ const resp = http.request("POST", __url, [("Authorization", "Bearer " + __token)
 case resp {
   (R.error, why) then { raise Exception.new(message: why) }
   (R.ok, ok)     then {
-    printf("%d\n", (ok.status))
-    printf("%s\n", (ok.body))
+    println(ok.status)
+    println(ok.body)
   }
 }
 |}
@@ -2570,8 +2570,8 @@ const resp = http.request("POST", __url, [("Content-Type", "application/json")],
 case resp {
   (R.error, why) then { raise Exception.new(message: why) }
   (R.ok, ok)     then {
-    printf("%d\n", (ok.status))
-    printf("%s\n", (ok.body))
+    println(ok.status)
+    println(ok.body)
   }
 }
 |}
@@ -2585,8 +2585,8 @@ const resp = http.request("POST", __url, [("Authorization", "Basic " + __basic),
 case resp {
   (R.error, why) then { raise Exception.new(message: why) }
   (R.ok, ok)     then {
-    printf("%d\n", (ok.status))
-    printf("%s\n", (ok.body))
+    println(ok.status)
+    println(ok.body)
   }
 }
 |}

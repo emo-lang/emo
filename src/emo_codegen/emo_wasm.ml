@@ -587,12 +587,6 @@ let rt name =
   | "param_check" -> if !wasi_mode then b + 134 else b + 118
   (* the List copy rides last in both modes, after the refusal pivot *)
   | "list_to_array" -> if !wasi_mode then b + 135 else b + 119
-  (* the recursive debug renderings println uses, after the refusal pivot *)
-  | "to_str_dbg" -> if !wasi_mode then b + 136 else b + 120
-  | "list_str_dbg" -> if !wasi_mode then b + 137 else b + 121
-  | "builder_str_dbg" -> if !wasi_mode then b + 138 else b + 122
-  | "array_str_dbg" -> if !wasi_mode then b + 139 else b + 123
-  | "tuple_str_dbg" -> if !wasi_mode then b + 140 else b + 124
   | _ -> failwith ("wasm: bad runtime function: " ^ name)
 
 (* imports, then the runtime funcs above (the numeric core, the
@@ -613,7 +607,7 @@ let rt name =
    the gradual operators' refusal after the pair: the kind names, the
    two sentences, the missing-member one — and the String replace after
    the refusal. *)
-let runtime_count () = !import_base + if !wasi_mode then 141 else 125
+let runtime_count () = !import_base + if !wasi_mode then 136 else 120
 
 (* ---- Lowering state ---- *)
 
@@ -4785,7 +4779,7 @@ let emit_ctor_factory env (c : Emo_ir.class_) ~(pad : int) : W.func_type =
 (* The wasi mode's float branch calls the guest-side formatter (a
    defined runtime function, rt "float_str") instead of the host import;
    this rung it refuses, the honest door until the %g port lands. *)
-let rt_to_str ?(debug = false) () : W.func_type =
+let rt_to_str () : W.func_type =
   let float_code =
     if !wasi_mode then [ W.Call (rt "float_str"); W.Struct_new t_vstring ]
     else
@@ -4918,22 +4912,17 @@ let rt_to_str ?(debug = false) () : W.func_type =
   in
   let string_branch =
     branch (test_of t_vstring)
-      (if debug then [ W.Local_get 0; W.Call (rt "str_quote") ]
-       else
-         [
-           W.Local_get 0;
-           W.Ref_cast t_vstring;
-           W.Struct_get (t_vstring, 0);
-           W.Struct_new t_vstring;
-         ])
+      [
+        W.Local_get 0;
+        W.Ref_cast t_vstring;
+        W.Struct_get (t_vstring, 0);
+        W.Struct_new t_vstring;
+      ]
       [ int_branch ]
   in
   let list_branch =
     branch (test_of t_vlist)
-      [
-        W.Local_get 0;
-        W.Call (rt (if debug then "list_str_dbg" else "list_str"));
-      ]
+      [ W.Local_get 0; W.Call (rt "list_str") ]
       [ string_branch ]
   in
   let bytes_branch =
@@ -4943,10 +4932,7 @@ let rt_to_str ?(debug = false) () : W.func_type =
   in
   let builder_branch =
     branch (test_of t_vbuilder)
-      [
-        W.Local_get 0;
-        W.Call (rt (if debug then "builder_str_dbg" else "builder_str"));
-      ]
+      [ W.Local_get 0; W.Call (rt "builder_str") ]
       [ bytes_branch ]
   in
   let map_branch =
@@ -4956,18 +4942,12 @@ let rt_to_str ?(debug = false) () : W.func_type =
   in
   let array_branch =
     branch (test_of t_anyarray)
-      [
-        W.Local_get 0;
-        W.Call (rt (if debug then "array_str_dbg" else "array_str"));
-      ]
+      [ W.Local_get 0; W.Call (rt "array_str") ]
       [ map_branch ]
   in
   let tuple_branch =
     branch (test_of t_vtuple)
-      [
-        W.Local_get 0;
-        W.Call (rt (if debug then "tuple_str_dbg" else "tuple_str"));
-      ]
+      [ W.Local_get 0; W.Call (rt "tuple_str") ]
       [ array_branch ]
   in
   let void_branch =
@@ -5557,7 +5537,7 @@ let rt_println () : W.func_type =
       fbody =
         [
           W.Local_get 0;
-          W.Call (rt "to_str_dbg");
+          W.Call (rt "to_str");
           W.Ref_cast t_vstring;
           W.Struct_get (t_vstring, 0);
           W.Local_set 1;
@@ -5587,7 +5567,7 @@ let rt_println () : W.func_type =
       fbody =
         [
           W.Local_get 0;
-          W.Call (rt "to_str_dbg");
+          W.Call (rt "to_str");
           W.Ref_cast t_vstring;
           W.Struct_get (t_vstring, 0);
           W.Local_set 1;
@@ -6784,9 +6764,9 @@ let rt_list_to_array () : W.func_type =
       ];
   }
 
-let rt_list_str ?(render = "to_str") () : W.func_type =
+let rt_list_str () : W.func_type =
   (* list_str(l) -> $vstring: "List[" elements ", " ... "]". Every
-     element renders through [render], so nested Lists recurse. Locals:
+     element renders through to_str, so nested Lists recurse. Locals:
      1 result, 2 node, 3 first, 4 scratch. *)
   {
     W.ftype_idx = t_sig1;
@@ -6830,7 +6810,7 @@ let rt_list_str ?(render = "to_str") () : W.func_type =
                       W.Local_get 2;
                       W.Ref_cast t_lnode;
                       W.Struct_get (t_lnode, 0);
-                      W.Call (rt render);
+                      W.Call (rt "to_str");
                       W.Ref_cast t_vstring;
                       W.Struct_get (t_vstring, 0);
                       W.Call (rt "strcat");
@@ -9731,8 +9711,8 @@ let rt_builder_to_array () : W.func_type =
   }
 
 (* array_str(arr) -> $vstring: "[1, 2, 3]", every element through
-   [render]. Locals: 1 result, 2 array, 3 i, 4 scratch, 5 first. *)
-let rt_array_str ?(render = "to_str") () : W.func_type =
+   to_str. Locals: 1 result, 2 array, 3 i, 4 scratch, 5 first. *)
+let rt_array_str () : W.func_type =
   {
     W.ftype_idx = t_sig1;
     flocals =
@@ -9777,7 +9757,7 @@ let rt_array_str ?(render = "to_str") () : W.func_type =
                       W.Local_get 2;
                       W.Local_get 3;
                       W.Array_get t_anyarray;
-                      W.Call (rt render);
+                      W.Call (rt "to_str");
                       W.Ref_cast t_vstring;
                       W.Struct_get (t_vstring, 0);
                       W.Call (rt "strcat");
@@ -9801,7 +9781,7 @@ let rt_array_str ?(render = "to_str") () : W.func_type =
 
 (* tuple_str(t) -> $vstring: "(a, b, c)". Tuples are the runtime
    tuple wrapper around the same anyref array used by array_str. *)
-let rt_tuple_str ?(render = "to_str") () : W.func_type =
+let rt_tuple_str () : W.func_type =
   {
     W.ftype_idx = t_sig1;
     flocals =
@@ -9847,7 +9827,7 @@ let rt_tuple_str ?(render = "to_str") () : W.func_type =
                       W.Local_get 2;
                       W.Local_get 3;
                       W.Array_get t_anyarray;
-                      W.Call (rt render);
+                      W.Call (rt "to_str");
                       W.Ref_cast t_vstring;
                       W.Struct_get (t_vstring, 0);
                       W.Call (rt "strcat");
@@ -10430,7 +10410,7 @@ let rt_atomic_fetch_and = rt_atomic_fetch W.I64_and (Some W.I32_and)
 let rt_atomic_fetch_or = rt_atomic_fetch W.I64_or (Some W.I32_or)
 let rt_atomic_fetch_xor = rt_atomic_fetch W.I64_xor (Some W.I32_xor)
 
-let rt_builder_str ?(render = "to_str") () : W.func_type =
+let rt_builder_str () : W.func_type =
   {
     W.ftype_idx = t_sig1;
     flocals =
@@ -10478,7 +10458,7 @@ let rt_builder_str ?(render = "to_str") () : W.func_type =
                       W.Ref_cast t_anyarray;
                       W.Local_get 3;
                       W.Array_get t_anyarray;
-                      W.Call (rt render);
+                      W.Call (rt "to_str");
                       W.Ref_cast t_vstring;
                       W.Struct_get (t_vstring, 0);
                       W.Call (rt "strcat");
@@ -11256,7 +11236,7 @@ let rt_map_dbg () : W.func_type =
           ( W.Result W.Anyref,
             [ W.Local_get 0; W.Ref_test t_vstring ],
             [ W.Local_get 0; W.Call (rt "str_quote") ],
-            [ W.Local_get 0; W.Call (rt "to_str_dbg") ] );
+            [ W.Local_get 0; W.Call (rt "to_str") ] );
       ];
   }
 
@@ -14557,12 +14537,6 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         rt_param_check ~t_sig:t_param_check ();
         (* the List copy, after the refusal pivot in both modes *)
         rt_list_to_array ();
-        (* the recursive debug renderings println uses *)
-        rt_to_str ~debug:true ();
-        rt_list_str ~render:"to_str_dbg" ();
-        rt_builder_str ~render:"to_str_dbg" ();
-        rt_array_str ~render:"to_str_dbg" ();
-        rt_tuple_str ~render:"to_str_dbg" ();
       ]
     @ List.map snd lowered @ List.map snd class_funcs @ List.map snd hidden
   in

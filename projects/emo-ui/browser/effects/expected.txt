@@ -1,5 +1,5 @@
-"tick 1"
-"tick 2"
-"once"
-"frame 1"
-"frame 2"
+tick 1
+tick 2
+once
+frame 1
+frame 2

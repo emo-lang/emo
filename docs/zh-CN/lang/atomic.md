@@ -145,7 +145,7 @@ println(served.load())
 ```
 
 ```output
-"done"
+done
 10
 ```
 

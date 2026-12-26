@@ -150,14 +150,14 @@ let values_out =
    true\n\
    void\n\
    x\n\
-   \"hi\"\n\
-   (1, \"a\")\n\
+   hi\n\
+   (1, a)\n\
    [1, 2]\n\
    Bytes[3]\n\
    <box>\n\
    Red\n\
    Int64\n\
-   \"n=5 f=1.5\"\n\
+   n=5 f=1.5\n\
    true\n\
    true\n"
 
@@ -201,7 +201,7 @@ let arithmetic_out =
   "5\n\
    -9223372036854775808\n\
    3.5\n\
-   \"ab\"\n\
+   ab\n\
    4\n\
    -3\n\
    42\n\
@@ -254,16 +254,16 @@ let () =
 
 let strings_out =
   "10\n\
-   \"Emo\"\n\
-   [\"a\", \"b\", \"c\"]\n\
-   \"pad\"\n\
-   \"mixed\"\n\
+   Emo\n\
+   [a, b, c]\n\
+   pad\n\
+   mixed\n\
    7\n\
    -1\n\
    true\n\
-   \"Hello, World\"\n\
-   \"bb\"\n\
-   \"Hello, Emo\"\n\
+   Hello, World\n\
+   bb\n\
+   Hello, Emo\n\
    12\n\
    Bytes[10]\n\
    65\n\
@@ -299,7 +299,7 @@ let () =
 |}
 
 let objects_out =
-  "\"hi, Ada\"\n\
+  "hi, Ada\n\
    #Person(name: \"Ada\")\n\
    true\n\
    true\n\
@@ -428,7 +428,7 @@ let () =
   if exit_code <> 0 then exit exit_code
 |}
 
-let http_out = "\"hello emo\"\n"
+let http_out = "hello emo\n"
 
 (* File IO: write through the effect, then read the same bytes back. *)
 let file_main =
@@ -451,7 +451,7 @@ let () =
   if exit_code <> 0 then exit exit_code
 |}
 
-let file_out = "12\n\"emo file io\\n\"\n"
+let file_out = "12\nemo file io\n\n"
 
 (* UDP: one socket, one loopback datagram. *)
 let udp_main =
@@ -477,7 +477,7 @@ let () =
   if exit_code <> 0 then exit exit_code
 |}
 
-let udp_out = "\"datagram\"\n"
+let udp_out = "datagram\n"
 
 (* The TLS roundtrip: the standalone runtime implements TLS but had no
    test of it. Server and client meet through one scheduler; the
@@ -534,7 +534,7 @@ let () =
   if exit_code <> 0 then exit exit_code
 |}
 
-let tls_out = "\"hello tls\"\n"
+let tls_out = "hello tls\n"
 
 let program_tests =
   [

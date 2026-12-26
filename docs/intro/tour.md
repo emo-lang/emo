@@ -35,7 +35,7 @@ println("${cart.length()} items, ${total(cart)} yuan")
 ```
 
 ```output
-"2 items, 42 yuan"
+2 items, 42 yuan
 ```
 
 Everything in that program is ordinary syntax: bindings are `const` or
@@ -61,9 +61,9 @@ println("1 + 2 * 3 = ${1 + 2 * 3}")
 ```
 
 ```output
-"Emo: 4 visits, ratio 2.5, flag true"
-"7 / 2 = 3, 7 % 2 = 1"
-"1 + 2 * 3 = 7"
+Emo: 4 visits, ratio 2.5, flag true
+7 / 2 = 3, 7 % 2 = 1
+1 + 2 * 3 = 7
 ```
 
 Strings are UTF-8 byte sequences, and a `Char` is one code point. String
@@ -80,9 +80,9 @@ println(c.to_int64())
 ```
 
 ```output
-"hello, world"
+hello, world
 5
-"ab"
+ab
 世
 19990
 ```
@@ -105,8 +105,8 @@ println(size)
 ```
 
 ```output
-"42 is even"
-"big"
+42 is even
+big
 ```
 
 `for` takes three `;`-separated clauses and binds its index in the header.
@@ -136,12 +136,12 @@ for var j = 0; j < 6; j = j + 1 {
 ```
 
 ```output
-"i = 1"
-"i = 2"
-"i = 3"
-"countdown 3"
-"countdown 2"
-"countdown 1"
+i = 1
+i = 2
+i = 3
+countdown 3
+countdown 2
+countdown 1
 0
 2
 3
@@ -229,7 +229,7 @@ println("min ${lo}, max ${hi}")
 ```
 
 ```output
-"min 1, max 9"
+min 1, max 9
 ```
 
 ## 4 · Classes and interfaces
@@ -296,8 +296,8 @@ println(t.available?())
 ```
 
 ```output
-"ticket 80: available"
-"ticket 80: sold"
+ticket 80: available
+ticket 80: sold
 true
 ```
 
@@ -331,8 +331,8 @@ println(welcome(Chinese.new()))
 ```
 
 ```output
-"Hello!"
-"你好!"
+Hello!
+你好!
 ```
 
 A class may declare **type parameters**, a bracketed list after its name.
@@ -378,7 +378,7 @@ println(pair.swap().second())
 
 ```output
 42
-"hi!"
+hi!
 1
 ```
 
@@ -414,8 +414,8 @@ println(name(Color.blue))
 ```
 
 ```output
-"red"
-"blue"
+red
+blue
 ```
 
 A branch may carry a `when` guard, and a tuple scrutinee matches several
@@ -447,12 +447,12 @@ println(classify(9))
 ```
 
 ```output
-"zero"
-"negative"
-"positive"
-"even and big"
-"even and small"
-"odd"
+zero
+negative
+positive
+even and big
+even and small
+odd
 ```
 
 ## 6 · Collections
@@ -497,7 +497,7 @@ println(ages.has("carol"))
 ```output
 {"alice": 30, "bob": 26}
 26
-["alice", "bob"]
+[alice, bob]
 false
 ```
 
@@ -527,8 +527,8 @@ case parse_flag("off") {
 ```
 
 ```output
-"flag is on"
-"read failed: flag: expected `on`"
+flag is on
+read failed: flag: expected `on`
 ```
 
 A binding pattern asserts the shape and binds the payload. A pattern that
@@ -583,7 +583,7 @@ if doc.is(json.JsonObject) {
 ```
 
 ```output
-"tea"
+tea
 12
 ```
 
@@ -602,7 +602,7 @@ println(json.encode(order))
 ```
 
 ```output
-"{\"id\":7,\"tags\":[\"fresh\",\"hot\"]}"
+{"id":7,"tags":["fresh","hot"]}
 ```
 
 ## 9 · Processes
@@ -658,8 +658,8 @@ take()
 ```
 
 ```output
-"first"
-"second"
+first
+second
 ```
 
 ## 10 · A small business slice
@@ -735,7 +735,7 @@ if doc.is(json.JsonObject) {
 
 ```output
 {"drink": 44, "food": 30}
-"net 74, tax 7, total 81"
+net 74, tax 7, total 81
 ```
 
 The program never asks "could this be null": a value is a `Json`, the

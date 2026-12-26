@@ -218,25 +218,8 @@ void emo_startup(void) {
   setvbuf(stdout, NULL, _IOLBF, 0);
 }
 
-/* The debug form's quoted string: double quotes around, backslash and
-   quote escaped, \n \t \r spelled, other control bytes below 0x20 as
-   three-digit octal, every other byte — UTF-8 included — raw. */
-static void emo_write_quoted(FILE *out, emo_str s) {
-  fputc('"', out);
-  for (int64_t i = 0; i < s.len; i++) {
-    unsigned char c = (unsigned char)s.bytes[i];
-    if (c == '"' || c == '\\') fprintf(out, "\\%c", c);
-    else if (c == '\n') fputs("\\n", out);
-    else if (c == '\t') fputs("\\t", out);
-    else if (c == '\r') fputs("\\r", out);
-    else if (c < 0x20) fprintf(out, "\\%03o", c);
-    else fputc((char)c, out);
-  }
-  fputc('"', out);
-}
-
 void emo_println_str(emo_str s) {
-  emo_write_quoted(stdout, s);
+  fwrite(s.bytes, 1, (size_t)s.len, stdout);
   fputc('\n', stdout);
 }
 
@@ -2808,7 +2791,19 @@ static void emo_render_dyn(emo_value v, FILE *out) {
 
 static void emo_debug_dyn(emo_value v, FILE *out) {
   if ((v & 7) == 0 && emo_cell_kind(v) == EMO_STRING) {
-    emo_write_quoted(out, emo_str_of(v));
+    /* quoted, control characters escaped; UTF-8 bytes stay raw */
+    emo_str s = emo_str_of(v);
+    fputc('"', out);
+    for (int64_t i = 0; i < s.len; i++) {
+      unsigned char c = (unsigned char)s.bytes[i];
+      if (c == '"' || c == '\\') fprintf(out, "\\%c", c);
+      else if (c == '\n') fputs("\\n", out);
+      else if (c == '\t') fputs("\\t", out);
+      else if (c == '\r') fputs("\\r", out);
+      else if (c < 0x20) fprintf(out, "\\%03o", c);
+      else fputc((char)c, out);
+    }
+    fputc('"', out);
     return;
   }
   if ((v & 7) == 0 && emo_cell_kind(v) == EMO_TUPLE) {
@@ -2843,16 +2838,6 @@ static void emo_debug_dyn(emo_value v, FILE *out) {
     fputc(']', out);
     return;
   }
-  if ((v & 7) == 0 && emo_cell_kind(v) == EMO_BUILDER) {
-    uintptr_t *p = emo_payload(v);
-    fputs("ArrayBuilder[", out);
-    for (int64_t i = 0; i < (int64_t)p[0]; i++) {
-      if (i > 0) fputs(", ", out);
-      emo_debug_dyn(((emo_value *)p[2])[i], out);
-    }
-    fputc(']', out);
-    return;
-  }
   emo_render_dyn(v, out);
 }
 
@@ -2868,7 +2853,7 @@ emo_str emo_to_string_dyn(emo_value v) {
 }
 
 void emo_println_dyn(emo_value v) {
-  emo_debug_dyn(v, stdout);
+  emo_render_dyn(v, stdout);
   fputc('\n', stdout);
 }
 

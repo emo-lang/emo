@@ -84,9 +84,10 @@ release 二进制——只要 OCaml 工具链在 PATH 上：`ocamlfind`，带 ru
 
 ## repl 的值回显
 
-表达式行以 debug 形式回答 `= value`——与 `println` 使用的渲染相同：
-`String` 带引号并转义（`= "33"`、`= "a\nb"`），元组、数组、Map 与实例里的
-字符串同样带引号。插值与 `.to_string()` 保持普通渲染，String 不带引号。
+表达式行以 debug 形式回答 `= value`——`String` 带引号并转义（`= "33"`、
+`= "a\nb"`），元组、数组、Map 与实例里的字符串同样带引号。回显之外的
+`println` 与 `printf` 裸输出字符串，与 C 的 `printf` 写到 stdout 一致；
+插值与 `.to_string()` 保持这一普通渲染。
 
 ## repl 的行编辑器
 

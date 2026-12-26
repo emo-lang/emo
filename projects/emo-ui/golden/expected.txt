@@ -1,10 +1,66 @@
-"Column pad=16.0 gap=12.0 align=start grow=true w=auto h=auto\n  Row pad=0.0 gap=12.0 align=center grow=false w=auto h=auto\n    Image \"avatar.png\" pad=0.0 gap=0.0 align=start grow=false w=32.0 h=32.0\n    Column pad=0.0 gap=2.0 align=start grow=false w=auto h=auto\n      Text \"Ada Lovelace\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n      Text \"3 unread\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  Row pad=0.0 gap=8.0 align=center grow=false w=auto h=auto\n    Text \"name\" pad=0.0 gap=0.0 align=start grow=false w=64.0 h=auto\n    Input \"Ada Lovelace\" #-1 pad=0.0 gap=0.0 align=start grow=true w=auto h=auto\n  Row pad=0.0 gap=8.0 align=center grow=false w=auto h=auto\n    Text \"email\" pad=0.0 gap=0.0 align=start grow=false w=64.0 h=auto\n    Input \"\" #-1 pad=0.0 gap=0.0 align=start grow=true w=auto h=auto\n  Scroll pad=0.0 gap=0.0 align=stretch grow=false w=auto h=120.0\n    Text \"older messages\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n    Spacer pad=0.0 gap=0.0 align=start grow=true w=auto h=auto\n  Canvas #-1 ops=3 pad=0.0 gap=0.0 align=start grow=false w=40.0 h=20.0\n    Rect 0.0 0.0 40.0 20.0 #4279508520\n    Line 0.0 0.0 40.0 20.0 1.0 #2160616498\n    Text 20.0 12.0 \"hi\" 12.0 middle bold #4294967295\n  Row pad=0.0 gap=8.0 align=end grow=false w=auto h=auto\n    Button \"Save\" #0 pad=6.0 gap=0.0 align=start grow=false w=auto h=auto\n    Button \"Cancel\" #1 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n    Button \"Retry\" #2 pad=0.0 gap=0.0 align=start grow=false w=9.0 h=auto\n"
-"= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"a\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"c\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n"
-"= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"x\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"a\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Text \"b\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n"
-"= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"2\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"1\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n"
-"= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Text \"h\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"u0\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"u1\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n"
-"= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"u0\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"u1\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  - Text \"h\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n"
-"= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"a\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  - Button \"b\" #3 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Text \"b\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n"
-"= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  - Text \"old\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Button \"new\" #3 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n"
-"- Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n+ Row pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Text \"a\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n"
-"= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  - Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Row pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n    + Text \"z\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"a\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n"
+Column pad=16.0 gap=12.0 align=start grow=true w=auto h=auto
+  Row pad=0.0 gap=12.0 align=center grow=false w=auto h=auto
+    Image "avatar.png" pad=0.0 gap=0.0 align=start grow=false w=32.0 h=32.0
+    Column pad=0.0 gap=2.0 align=start grow=false w=auto h=auto
+      Text "Ada Lovelace" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+      Text "3 unread" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Row pad=0.0 gap=8.0 align=center grow=false w=auto h=auto
+    Text "name" pad=0.0 gap=0.0 align=start grow=false w=64.0 h=auto
+    Input "Ada Lovelace" #-1 pad=0.0 gap=0.0 align=start grow=true w=auto h=auto
+  Row pad=0.0 gap=8.0 align=center grow=false w=auto h=auto
+    Text "email" pad=0.0 gap=0.0 align=start grow=false w=64.0 h=auto
+    Input "" #-1 pad=0.0 gap=0.0 align=start grow=true w=auto h=auto
+  Scroll pad=0.0 gap=0.0 align=stretch grow=false w=auto h=120.0
+    Text "older messages" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Spacer pad=0.0 gap=0.0 align=start grow=true w=auto h=auto
+  Canvas #-1 ops=3 pad=0.0 gap=0.0 align=start grow=false w=40.0 h=20.0
+    Rect 0.0 0.0 40.0 20.0 #4279508520
+    Line 0.0 0.0 40.0 20.0 1.0 #2160616498
+    Text 20.0 12.0 "hi" 12.0 middle bold #4294967295
+  Row pad=0.0 gap=8.0 align=end grow=false w=auto h=auto
+    Button "Save" #0 pad=6.0 gap=0.0 align=start grow=false w=auto h=auto
+    Button "Cancel" #1 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Button "Retry" #2 pad=0.0 gap=0.0 align=start grow=false w=9.0 h=auto
+
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "a" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "c" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "x" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "a" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Text "b" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "2" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "1" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Text "h" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "u0" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "u1" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "u0" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "u1" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  - Text "h" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "a" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  - Button "b" #3 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Text "b" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  - Text "old" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Button "new" #3 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+
+- Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
++ Row pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Text "a" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  - Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Row pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    + Text "z" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "a" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+

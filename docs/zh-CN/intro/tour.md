@@ -33,7 +33,7 @@ println("${cart.length()} items, ${total(cart)} yuan")
 ```
 
 ```output
-"2 items, 42 yuan"
+2 items, 42 yuan
 ```
 
 那段程序里的一切都是普通语法：绑定是 `const` 或 `var`，调用有括号，
@@ -57,9 +57,9 @@ println("1 + 2 * 3 = ${1 + 2 * 3}")
 ```
 
 ```output
-"Emo: 4 visits, ratio 2.5, flag true"
-"7 / 2 = 3, 7 % 2 = 1"
-"1 + 2 * 3 = 7"
+Emo: 4 visits, ratio 2.5, flag true
+7 / 2 = 3, 7 % 2 = 1
+1 + 2 * 3 = 7
 ```
 
 字符串是 UTF-8 字节序列，`Char` 是一个码点。字符串长度按字节计;
@@ -76,9 +76,9 @@ println(c.to_int64())
 ```
 
 ```output
-"hello, world"
+hello, world
 5
-"ab"
+ab
 世
 19990
 ```
@@ -100,8 +100,8 @@ println(size)
 ```
 
 ```output
-"42 is even"
-"big"
+42 is even
+big
 ```
 
 `for` 接受三个用 `;` 分隔的子句，并在头部绑定索引。`while` 判断一个条件。
@@ -131,12 +131,12 @@ for var j = 0; j < 6; j = j + 1 {
 ```
 
 ```output
-"i = 1"
-"i = 2"
-"i = 3"
-"countdown 3"
-"countdown 2"
-"countdown 1"
+i = 1
+i = 2
+i = 3
+countdown 3
+countdown 2
+countdown 1
 0
 2
 3
@@ -221,7 +221,7 @@ println("min ${lo}, max ${hi}")
 ```
 
 ```output
-"min 1, max 9"
+min 1, max 9
 ```
 
 ## 4 · 类与接口
@@ -286,8 +286,8 @@ println(t.available?())
 ```
 
 ```output
-"ticket 80: available"
-"ticket 80: sold"
+ticket 80: available
+ticket 80: sold
 true
 ```
 
@@ -320,8 +320,8 @@ println(welcome(Chinese.new()))
 ```
 
 ```output
-"Hello!"
-"你好!"
+Hello!
+你好!
 ```
 
 类可以在名字之后用方括号声明**类型参数**。类型参数指明实例拿到的类型，类的每一次使用都按它们检查——构造器的实参确定它们，方法的返回值取实例的类型。调用处不用写出任何类型：
@@ -364,7 +364,7 @@ println(pair.swap().second())
 
 ```output
 42
-"hi!"
+hi!
 1
 ```
 
@@ -395,8 +395,8 @@ println(name(Color.blue))
 ```
 
 ```output
-"red"
-"blue"
+red
+blue
 ```
 
 分支可以带 `when` 守卫，元组被匹配值可以一次匹配多个事实。`default` 接住
@@ -428,12 +428,12 @@ println(classify(9))
 ```
 
 ```output
-"zero"
-"negative"
-"positive"
-"even and big"
-"even and small"
-"odd"
+zero
+negative
+positive
+even and big
+even and small
+odd
 ```
 
 ## 6 · 集合
@@ -477,7 +477,7 @@ println(ages.has("carol"))
 ```output
 {"alice": 30, "bob": 26}
 26
-["alice", "bob"]
+[alice, bob]
 false
 ```
 
@@ -506,8 +506,8 @@ case parse_flag("off") {
 ```
 
 ```output
-"flag is on"
-"read failed: flag: expected `on`"
+flag is on
+read failed: flag: expected `on`
 ```
 
 绑定模式断言形状并绑定载荷。不匹配的模式是运行时错误，所以只在调用方已经
@@ -559,7 +559,7 @@ if doc.is(json.JsonObject) {
 ```
 
 ```output
-"tea"
+tea
 12
 ```
 
@@ -577,7 +577,7 @@ println(json.encode(order))
 ```
 
 ```output
-"{\"id\":7,\"tags\":[\"fresh\",\"hot\"]}"
+{"id":7,"tags":["fresh","hot"]}
 ```
 
 ## 9 · 进程
@@ -630,8 +630,8 @@ take()
 ```
 
 ```output
-"first"
-"second"
+first
+second
 ```
 
 ## 10 · 一个小业务切片
@@ -706,7 +706,7 @@ if doc.is(json.JsonObject) {
 
 ```output
 {"drink": 44, "food": 30}
-"net 74, tax 7, total 81"
+net 74, tax 7, total 81
 ```
 
 程序从不问"这会不会是 null"：一个值就是 `Json`，`is()` 收窄证明它的

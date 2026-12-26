@@ -30,7 +30,7 @@ println(ages.values())
 ```output
 30
 2
-["alice", "bob"]
+[alice, bob]
 [30, 25]
 ```
 
@@ -55,7 +55,7 @@ false
 {"bob": 25}
 ```
 
-`println` renders a map as `{key: value, ...}` in insertion order, every String key and value quoted and escaped.
+`println` renders a map as `{key: value, ...}` in insertion order, a String value quoted.
 
 ## Insertion order
 
@@ -70,7 +70,7 @@ println(m.keys())
 ```
 
 ```output
-["a", "c", "d"]
+[a, c, d]
 ```
 
 ## A missing key
@@ -92,7 +92,7 @@ if ages.has("bob") {
 ```
 
 ```output
-"no bob"
+no bob
 ```
 
 ## Keys beyond strings
@@ -107,7 +107,7 @@ println(by_code.keys())
 ```
 
 ```output
-"missing"
+missing
 [200, 404, 500]
 ```
 
@@ -124,8 +124,8 @@ for var i = 0; i < names.length(); i = i + 1 {
 ```
 
 ```output
-"alice is 30"
-"bob is 25"
+alice is 30
+bob is 25
 ```
 
 ## The types
@@ -147,7 +147,7 @@ println(entry.get("age") + 1)
 ```
 
 ```output
-"alice"
+alice
 31
 ```
 
@@ -247,8 +247,8 @@ take()
 ```
 
 ```output
-["sent"]
-["sent", "after"]
+[sent]
+[sent, after]
 ```
 
 ## See also

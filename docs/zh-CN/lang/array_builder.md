@@ -32,12 +32,12 @@ println(b.to_array())
 ```output
 0
 3
-"a"
-"c"
-["a", "b", "c"]
+a
+c
+[a, b, c]
 ```
 
-`println` 把 builder 渲染成 `ArrayBuilder[...]`，元素以逗号分隔，每个 String 元素都带引号并转义：
+`println` 把 builder 渲染成 `ArrayBuilder[...]`，元素以逗号分隔：
 
 ```emo run id=array-builder-render
 const b = ArrayBuilder.new()
@@ -49,7 +49,7 @@ println(b)
 
 ```output
 ArrayBuilder[]
-ArrayBuilder["a", "b"]
+ArrayBuilder[a, b]
 ```
 
 ## `to_array` 交出的是副本
@@ -66,8 +66,8 @@ println(b.to_array())
 ```
 
 ```output
-["a"]
-["a", "b"]
+[a]
+[a, b]
 ```
 
 这与 `List.new` 恰好相反，后者是在元素**进来**时拷贝。
@@ -109,7 +109,7 @@ println(b.to_array())
 ```
 
 ```output
-["a", "b"]
+[a, b]
 ```
 
 **或者由第一条 push 钉住。** 没有声明类型的绑定，由第一条参数类型已知的语句级 `push` 钉住——`const kids = ArrayBuilder.new()` 之后接 `kids.push("a")`，就把 `kids` 钉成 `ArrayBuilder[String]`：
@@ -253,7 +253,7 @@ take()
 ```
 
 ```output
-["a"]
+[a]
 ```
 
 ## 开销

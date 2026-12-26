@@ -93,9 +93,9 @@ module Utf8 = struct
      and the quote escaped, the three common control characters spelled,
      every other control character as three-digit octal, and every other
      byte — multi-byte UTF-8 included — raw. The one rule the
-     interpreter's structure dump, `println`, and the REPL echo render a
-     string by; OCaml's %S would decimal-escape every non-ASCII byte and
-     show Chinese as \231\189\145. *)
+     interpreter's structure dump and the REPL echo render a string by;
+     OCaml's %S would decimal-escape every non-ASCII byte and show
+     Chinese as \231\189\145. *)
   let str_quote (s : string) : string =
     let buf = Buffer.create (String.length s + 2) in
     Buffer.add_char buf '"';

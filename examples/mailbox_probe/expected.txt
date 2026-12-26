@@ -1,2 +1,2 @@
-"phase one drained"
-"probe ok"
+phase one drained
+probe ok

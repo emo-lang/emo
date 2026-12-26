@@ -295,31 +295,9 @@ def raster_lines():
                    f"{w} {h} {digest}")
 
 
-def quote_debug(s):
-    out = ['"']
-    for ch in s:
-        o = ord(ch)
-        if ch == '"':
-            out.append('\\"')
-        elif ch == "\\":
-            out.append("\\\\")
-        elif ch == "\n":
-            out.append("\\n")
-        elif ch == "\t":
-            out.append("\\t")
-        elif ch == "\r":
-            out.append("\\r")
-        elif o < 0x20:
-            out.append("\\%03o" % o)
-        else:
-            out.append(ch)
-    out.append('"')
-    return "".join(out)
-
-
 def check():
-    want = [ln for ln in EXPECTED.read_text().splitlines() if ln.startswith('"raster ')]
-    got = [quote_debug(line) for line in raster_lines()]
+    want = [ln for ln in EXPECTED.read_text().splitlines() if ln.startswith("raster ")]
+    got = list(raster_lines())
     if want == got:
         print(f"reference matches the golden's {len(got)} raster pins")
         return 0

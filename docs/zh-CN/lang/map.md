@@ -30,7 +30,7 @@ println(ages.values())
 ```output
 30
 2
-["alice", "bob"]
+[alice, bob]
 [30, 25]
 ```
 
@@ -55,7 +55,7 @@ false
 {"bob": 25}
 ```
 
-`println` 把 map 渲染成 `{key: value, ...}`，按插入序，每个 String 键和值都带引号并转义。
+`println` 把 map 渲染成 `{key: value, ...}`，按插入序，字符串值带引号。
 
 ## 插入序
 
@@ -70,7 +70,7 @@ println(m.keys())
 ```
 
 ```output
-["a", "c", "d"]
+[a, c, d]
 ```
 
 ## 缺失的键
@@ -92,7 +92,7 @@ if ages.has("bob") {
 ```
 
 ```output
-"no bob"
+no bob
 ```
 
 ## 字符串以外的键
@@ -107,7 +107,7 @@ println(by_code.keys())
 ```
 
 ```output
-"missing"
+missing
 [200, 404, 500]
 ```
 
@@ -124,8 +124,8 @@ for var i = 0; i < names.length(); i = i + 1 {
 ```
 
 ```output
-"alice is 30"
-"bob is 25"
+alice is 30
+bob is 25
 ```
 
 ## 类型
@@ -147,7 +147,7 @@ println(entry.get("age") + 1)
 ```
 
 ```output
-"alice"
+alice
 31
 ```
 
@@ -247,8 +247,8 @@ take()
 ```
 
 ```output
-["sent"]
-["sent", "after"]
+[sent]
+[sent, after]
 ```
 
 ## 参见

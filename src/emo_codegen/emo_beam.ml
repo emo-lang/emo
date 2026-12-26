@@ -1978,9 +1978,9 @@ and emit_check_param_list env (items : (Emo_ir.expr * Emo_ir.param_check) list)
 and builtin env name args =
   match (name, args) with
   | "println", [ v ] ->
-      (* the interpreter's println renders the debug form and appends a
-         newline: the argument's bytes, then 10 *)
-      put env "call 'io':'put_chars'(#{#<apply 'emo_debug_to_str'/1 (";
+      (* the interpreter's println appends a newline: the argument's
+         bytes, then 10 *)
+      put env "call 'io':'put_chars'(#{#<apply 'emo_to_str'/1 (";
       expr env v;
       put env ")>('all',8,'binary',['unsigned'|['big']]),";
       put env binary_lit_newline;
@@ -4519,52 +4519,6 @@ let rt_source =
 	      call 'erlang':'error'({'emo_no_to_str', _other})
 	end
 
-%% The recursive debug rendering println uses: every String is quoted
-%% and escaped, at the top level and inside any nested container. The
-%% scalar and leaf shapes ride the shared to_str unchanged.
-'emo_debug_to_str'/1 =
-    fun (_v) ->
-	case call 'erlang':'is_binary'(_v) of
-	  <'true'> when 'true' ->
-	      call 'erlang':'iolist_to_binary'
-		(apply 'emo_map_quote'/1 (_v))
-	  <'false'> when 'true' ->
-	      case _v of
-		<{'emo_list', _k}> when 'true' ->
-		    apply 'emo_list_to_str_dbg'/1 (_v)
-		<{'emo_builder', _k}> when 'true' ->
-		    apply 'emo_builder_to_str_dbg'/1 (_v)
-		<{'emo_array', _t}> when 'true' ->
-		    apply 'emo_array_to_str_dbg'/1 (_v)
-		<{'emo_map', _k}> when 'true' ->
-		    apply 'emo_map_str'/1 (_v)
-		<{'emo_char', _b}> when 'true' ->
-		    apply 'emo_to_str'/1 (_v)
-		<{'emo_atomic', _r}> when 'true' ->
-		    apply 'emo_to_str'/1 (_v)
-		<{'emo_byte', _x}> when 'true' ->
-		    apply 'emo_to_str'/1 (_v)
-		<{'emo_bytes', _k}> when 'true' ->
-		    apply 'emo_to_str'/1 (_v)
-		<{'emo_enum', _n, _m}> when 'true' ->
-		    apply 'emo_to_str'/1 (_v)
-		<{'emo_pid', _n, _p}> when 'true' ->
-		    apply 'emo_to_str'/1 (_v)
-		<_t> when call 'erlang':'is_tuple'(_t) ->
-		    case call 'erlang':'tuple_size'(_t) of
-		      <0> when 'true' -> apply 'emo_tuple_to_str_dbg'/1 (_t)
-		      <_> when 'true' ->
-			  case call 'erlang':'element'(1, _t) of
-			    <'emo_inst'> when 'true' -> apply 'emo_inst_str'/1 (_t)
-			    <_> when 'true' -> apply 'emo_tuple_to_str_dbg'/1 (_t)
-			  end
-		    end
-		<_a> when call 'erlang':'is_list'(_a) ->
-		    apply 'emo_array_to_str_dbg'/1 (_a)
-		<_other> when 'true' -> apply 'emo_to_str'/1 (_v)
-	      end
-	end
-
 %% The structure dump — every instance's rendering: "#Name(field:
 %% value, ...)" with field values in the debug form (strings quoted).
 %% The display name and the field names ride in as literals from the
@@ -6805,108 +6759,6 @@ let rt_source =
 	      end
 	end
 
-'emo_builder_to_str_dbg'/1 =
-    fun (_b) ->
-	call 'erlang':'iolist_to_binary'
-	    (apply 'emo_builder_dbg_join'/2
-	       (apply 'emo_builder_elems'/1 (_b), 1))
-
-'emo_builder_dbg_join'/2 =
-    fun (_elems, _first) ->
-	case _elems of
-	  <[_e | _rest]> when 'true' ->
-	      let <_piece> = apply 'emo_debug_to_str'/1 (_e)
-	      in case _first of
-		   <1> when 'true' ->
-		       [[65, 114, 114, 97, 121, 66, 117, 105, 108, 100, 101, 114, 91], _piece
-			| apply 'emo_builder_dbg_join'/2 (_rest, 0)]
-		   <_> when 'true' ->
-		       [[44, 32], _piece | apply 'emo_builder_dbg_join'/2 (_rest, 0)]
-		 end
-	  <[]> when 'true' ->
-	      case _first of
-		<1> when 'true' ->
-		    [65, 114, 114, 97, 121, 66, 117, 105, 108, 100, 101, 114, 91, 93]
-		<_> when 'true' -> [93]
-	      end
-	end
-
-'emo_tuple_to_str_dbg'/1 =
-    fun (_t) ->
-	call 'erlang':'iolist_to_binary'
-	    (apply 'emo_tuple_dbg_join'/2 (call 'erlang':'tuple_to_list'(_t), 1))
-
-'emo_tuple_dbg_join'/2 =
-    fun (_elems, _first) ->
-	case _elems of
-	  <[_e | _rest]> when 'true' ->
-	      let <_piece> = apply 'emo_debug_to_str'/1 (_e)
-	      in case _first of
-		   <1> when 'true' ->
-		       [[40], _piece | apply 'emo_tuple_dbg_join'/2 (_rest, 0)]
-		   <_> when 'true' ->
-		       [[44, 32], _piece | apply 'emo_tuple_dbg_join'/2 (_rest, 0)]
-		 end
-	  <[]> when 'true' ->
-	      case _first of
-		<1> when 'true' -> [40, 41]
-		<_> when 'true' -> [41]
-	      end
-	end
-
-'emo_array_to_str_dbg'/1 =
-    fun (_a) ->
-	call 'erlang':'iolist_to_binary'
-	    (apply 'emo_array_dbg_join'/2
-	       (apply 'emo_array_elems'/1 (_a), 1))
-
-'emo_array_dbg_join'/2 =
-    fun (_elems, _first) ->
-	case _elems of
-	  <[_e | _rest]> when 'true' ->
-	      let <_piece> = apply 'emo_debug_to_str'/1 (_e)
-	      in case _first of
-		   <1> when 'true' ->
-		       [[91], _piece | apply 'emo_array_dbg_join'/2 (_rest, 0)]
-		   <_> when 'true' ->
-		       [[44, 32], _piece | apply 'emo_array_dbg_join'/2 (_rest, 0)]
-		 end
-	  <[]> when 'true' ->
-	      case _first of
-		<1> when 'true' -> [91, 93]
-		<_> when 'true' -> [93]
-	      end
-	end
-
-'emo_list_to_str_dbg'/1 =
-    fun (_l) ->
-	case _l of
-	  <{'emo_list', _k}> when 'true' ->
-	      call 'erlang':'iolist_to_binary'
-		(apply 'emo_list_dbg_join'/2 (apply 'emo_list_elems'/1 (_l), 1))
-	  <_other> when 'true' ->
-	      call 'erlang':'error'({'emo_no_list', _other})
-	end
-
-'emo_list_dbg_join'/2 =
-    fun (_elems, _first) ->
-	case _elems of
-	  <[_e | _rest]> when 'true' ->
-	      let <_piece> = apply 'emo_debug_to_str'/1 (_e)
-	      in case _first of
-		   <1> when 'true' ->
-		       [[76, 105, 115, 116, 91], _piece
-			| apply 'emo_list_dbg_join'/2 (_rest, 0)]
-		   <_> when 'true' ->
-		       [[44, 32], _piece | apply 'emo_list_dbg_join'/2 (_rest, 0)]
-		 end
-	  <[]> when 'true' ->
-	      case _first of
-		<1> when 'true' -> [76, 105, 115, 116, 91, 93]
-		<_> when 'true' -> [93]
-	      end
-	end
-
 'emo_eq'/2 =
     fun (_a, _b) ->
 	case call 'erlang':'is_reference'(_a) of
@@ -7078,10 +6930,10 @@ let rt_source =
 %%   reaches the pairs map through one normalization (`-0.0 + 0.0`),
 %%   so -0.0 and 0.0 are one key while 1 and 1.0 stay distinct.
 
-%% Inside a Map's rendering and its get-miss message, every value goes
-%% through the recursive debug form — a String quoted, containers
-%% recursing. On this target a string is a raw binary (a Char is a
-%% one-byte one), so the quote walk is what draws the line.
+%% Inside a Map's rendering and its get-miss message, a string shows
+%% quoted — the interpreter's debug form; everything else goes through
+%% the shared to_str. On this target a string is a raw binary (a Char
+%% is a one-byte one), so the quote walk is what draws the line.
 
 'emo_map_dbg'/1 =
     fun (_v) ->
@@ -7090,7 +6942,7 @@ let rt_source =
 	      call 'erlang':'iolist_to_binary'
 		(apply 'emo_map_quote'/1 (_v))
 	  <'false'> when 'true' ->
-	      apply 'emo_debug_to_str'/1 (_v)
+	      apply 'emo_to_str'/1 (_v)
 	end
 
 'emo_map_quote'/1 =

@@ -32,12 +32,12 @@ println(b.to_array())
 ```output
 0
 3
-"a"
-"c"
-["a", "b", "c"]
+a
+c
+[a, b, c]
 ```
 
-`println` renders a builder as `ArrayBuilder[...]`, its elements comma-separated, with every String element quoted and escaped:
+`println` renders a builder as `ArrayBuilder[...]`, its elements comma-separated:
 
 ```emo run id=array-builder-render
 const b = ArrayBuilder.new()
@@ -49,7 +49,7 @@ println(b)
 
 ```output
 ArrayBuilder[]
-ArrayBuilder["a", "b"]
+ArrayBuilder[a, b]
 ```
 
 ## `to_array` hands out a copy
@@ -66,8 +66,8 @@ println(b.to_array())
 ```
 
 ```output
-["a"]
-["a", "b"]
+[a]
+[a, b]
 ```
 
 This is the opposite of `List.new`, which copies on the way *in*.
@@ -109,7 +109,7 @@ println(b.to_array())
 ```
 
 ```output
-["a", "b"]
+[a, b]
 ```
 
 **Or let the first push pin it.** A binding with no declared type is pinned by the first statement-level `push` whose argument type is known — `const kids = ArrayBuilder.new()` followed by `kids.push("a")` makes `kids` an `ArrayBuilder[String]`:
@@ -253,7 +253,7 @@ take()
 ```
 
 ```output
-["a"]
+[a]
 ```
 
 ## Cost

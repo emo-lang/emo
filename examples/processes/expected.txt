@@ -4,8 +4,8 @@
 16
 5
 1
-"bye got"
-"fresh got"
+bye got
+fresh got
 4
 1
 6
@@ -13,4 +13,4 @@
 5
 3
 <pid 7>
-"done"
+done

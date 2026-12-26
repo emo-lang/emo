@@ -130,28 +130,20 @@ done
 
 # Merge: each shard's output is its value lines and its one summary
 # line. The summary is last: print everything before it in part order,
-# sum the counts, and print one summary at the end. `println` renders a
-# String in the debug form, so the summary (and every value line) is
-# quoted; the merged summary keeps that form to match the golden. A
-# shard missing its summary (a crash with exit 0) prints all its lines
-# and fails.
+# sum the counts, and print one summary at the end. A shard missing its
+# summary (a crash with exit 0) prints all its lines and fails.
 merged=$(awk -v nshards="$k" '
   BEGIN { claimed = 0; pending = 0; failed = 0; ok = 1; f = 0 }
   FNR == 1 { f++; lines[f] = 0 }
   { text[f, ++lines[f]] = $0 }
-  function unquote(s) {
-    if (s ~ /^".*"$/) return substr(s, 2, length(s) - 2)
-    return s
-  }
   END {
     if (f != nshards) ok = 0
     for (i = 1; i <= f; i++) {
       n = lines[i]
       if (n == 0) { ok = 0; continue }
       last = text[i, n]
-      body = unquote(last)
-      if (body ~ /^claimed [0-9]+, pending [0-9]+, failed [0-9]+$/) {
-        split(body, w, " ")
+      if (last ~ /^claimed [0-9]+, pending [0-9]+, failed [0-9]+$/) {
+        split(last, w, " ")
         claimed += w[2]; pending += w[4]; failed += w[6]
         for (j = 1; j < n; j++) print text[i, j]
       } else {
@@ -159,7 +151,7 @@ merged=$(awk -v nshards="$k" '
         for (j = 1; j <= n; j++) print text[i, j]
       }
     }
-    print "\"claimed " claimed ", pending " pending ", failed " failed "\""
+    print "claimed " claimed ", pending " pending ", failed " failed
     if (!ok) exit 1
   }
 ' "$work"/out/*.out)

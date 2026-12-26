@@ -621,8 +621,8 @@ let gc_gold (serial : string) : string option =
   let n = Array.length lines in
   let rec first i =
     if i >= n then None
-    else if String.starts_with ~prefix:"\"heap words with garbage" lines.(i)
-    then Some i
+    else if String.starts_with ~prefix:"heap words with garbage" lines.(i) then
+      Some i
     else first (i + 1)
   in
   match first 0 with

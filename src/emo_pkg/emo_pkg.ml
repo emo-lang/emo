@@ -1652,7 +1652,7 @@ const resp = http.request("GET", __url, headers, "", 60.0)
 case resp {
   (R.error, why) then { raise Exception.new(message: why) }
   (R.ok, ok)     then {
-    printf("%d\n", (ok.status))
+    println(ok.status)
     if ok.status == 200 {
       case json.decode(ok.body) {
         (R.error, why) then { raise Exception.new(message: "registry answered invalid JSON: " + why) }
@@ -1671,14 +1671,13 @@ case resp {
             }
             var yanked = "false"
             if v.get("yanked").as_bool() { yanked = "true" }
-            const line = v.get("version").as_string() + "\t" + v.get("checksum").as_string() + "\t" + tlist + "\t" + yanked
-            printf("%s\n", (line))
+            println(v.get("version").as_string() + "\t" + v.get("checksum").as_string() + "\t" + tlist + "\t" + yanked)
             i = i + 1
           }
         }
       }
     } else {
-      printf("%s\n", (ok.body))
+      println(ok.body)
     }
   }
 }
@@ -1696,7 +1695,7 @@ const resp = http.request("GET", __url, headers, "", 60.0)
 case resp {
   (R.error, why) then { raise Exception.new(message: why) }
   (R.ok, ok)     then {
-    printf("%d\n", (ok.status))
+    println(ok.status)
     if ok.status == 200 {
       case json.decode(ok.body) {
         (R.error, why) then { raise Exception.new(message: "registry answered invalid JSON: " + why) }
@@ -1719,8 +1718,7 @@ case resp {
               }
               var yanked = "false"
               if v.get("yanked").as_bool() { yanked = "true" }
-              const line = entry[0] + "\t" + v.get("version").as_string() + "\t" + dlist + "\t" + yanked
-              printf("%s\n", (line))
+              println(entry[0] + "\t" + v.get("version").as_string() + "\t" + dlist + "\t" + yanked)
               i = i + 1
             }
             p = p + 1
@@ -1728,7 +1726,7 @@ case resp {
         }
       }
     } else {
-      printf("%s\n", (ok.body))
+      println(ok.body)
     }
   }
 }
@@ -1749,8 +1747,8 @@ const resp = http.request("GET", __url, headers, "", 120.0)
 case resp {
   (R.error, why) then { raise Exception.new(message: why) }
   (R.ok, ok)     then {
-    printf("%d\n", (ok.status))
-    printf("%s\n", (ok.body))
+    println(ok.status)
+    println(ok.body)
   }
 }
 |}

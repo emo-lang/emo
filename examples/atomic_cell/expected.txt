@@ -22,7 +22,7 @@ false
 true
 false
 7
-"<atomic>"
+<atomic>
 false
 true
 9223372036854775807

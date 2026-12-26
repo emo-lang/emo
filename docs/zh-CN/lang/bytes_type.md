@@ -35,7 +35,7 @@ println(buf.to_string())
 0
 72
 177
-"Hi"
+Hi
 ```
 
 `Bytes.new` 以零填充，所以新字节读出来是 0——而比内容更长的缓冲会把这些零一起带进 `to_string`，所以按它要装的东西定长度。72 与 105 是 `H` 与 `i` 的编码，`to_string` 把它们作为文本返回。
@@ -76,7 +76,7 @@ println("世".to_bytes().length())
 
 ```output
 3
-"Emo"
+Emo
 3
 3
 ```
@@ -97,8 +97,8 @@ println(raw.to_hex())
 ```
 
 ```output
-"4869"
-"000aff"
+4869
+000aff
 ```
 
 空缓冲返回空 `String`。

@@ -35,7 +35,7 @@ println(buf.to_string())
 0
 72
 177
-"Hi"
+Hi
 ```
 
 `Bytes.new` fills with zero, so a fresh byte reads 0 — and a buffer longer than its content carries those zeros into `to_string`, so size it to what it holds. 72 and 105 are the code units of `H` and `i`, which `to_string` answers as text.
@@ -76,7 +76,7 @@ println("世".to_bytes().length())
 
 ```output
 3
-"Emo"
+Emo
 3
 3
 ```
@@ -97,8 +97,8 @@ println(raw.to_hex())
 ```
 
 ```output
-"4869"
-"000aff"
+4869
+000aff
 ```
 
 An empty buffer answers an empty String.

@@ -1551,7 +1551,7 @@ module Emo_eval = struct
   let apply_builtin name args =
     match (name, args) with
     | "println", [ v ] ->
-        !output (debug_value v ^ "\n");
+        !output (to_string v ^ "\n");
         v
     | "println", vs ->
         error "E3007"

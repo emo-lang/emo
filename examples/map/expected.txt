@@ -8,15 +8,15 @@ true
 {"bob": 27, "carl": 41, "dora": 18}
 3
 {"verbal": 700, "math": 780}
-["verbal", "math"]
+[verbal, math]
 [700, 780]
 true
 false
 true
 true
-"plus"
+plus
 {-0.0: "minus"}
-"minus"
+minus
 true
 true
 2

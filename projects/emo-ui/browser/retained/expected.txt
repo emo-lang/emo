@@ -1,1 +1,37 @@
-"mount\n+ Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Text \"a\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Text \"b\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\na keyed child arrives, another leaves\n= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Text \"c\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"b\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\na reorder\n= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"b\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"c\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\na key whose class changed\n= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Button \"b\" #3 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"c\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\na replaced container\n= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n    + Text \"b\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"c\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\nunkeyed children\n= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Text \"x\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Text \"y\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\nan unkeyed child arrives at the end\n= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"x\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"y\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Text \"z\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\nan unkeyed child arrives at the front\n= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"w\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"x\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  = Text \"y\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n  + Text \"z\" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto\n"
+mount
++ Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Text "a" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Text "b" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+a keyed child arrives, another leaves
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Text "c" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "b" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+a reorder
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "b" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "c" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+a key whose class changed
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Button "b" #3 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "c" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+a replaced container
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    + Text "b" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "c" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+unkeyed children
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Text "x" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Text "y" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+an unkeyed child arrives at the end
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "x" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "y" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Text "z" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+an unkeyed child arrives at the front
+= Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "w" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "x" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  = Text "y" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  + Text "z" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+
