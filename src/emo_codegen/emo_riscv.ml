@@ -7391,6 +7391,38 @@ emo_box_new:
 # psABI (a0 = cell, a1 = v, a2 = fresh) so the dynamic dispatch jumps
 # to it directly.
 
+# emo_atomic_drop_payload: a0 = the payload word an Atomic replaced;
+# the cell's claim on it drops when the block lies in the current
+# process's own arena. A block in another process's arena is left
+# alone — this process cannot write that arena's header or freelist —
+# and an immediate or static cell answers its no-op in emo_release.
+emo_atomic_drop_payload:
+    addi sp, sp, -16
+    sd ra, 0(sp)
+    beqz a0, .Ladp_out
+    andi t0, a0, 1
+    bnez t0, .Ladp_out
+    andi t0, a0, -32
+    la t1, emo_cur_slot
+    ld t1, 0(t1)
+    ld t2, 584(t1)          # the current arena's end
+    ld t3, 880(t1)          # its base, zero on the root
+    bnez t3, 1f
+    la t3, emo_heap_start
+1:  slli t0, t0, 32
+    srli t0, t0, 32         # both sides in the physical domain
+    slli t2, t2, 32
+    srli t2, t2, 32
+    slli t3, t3, 32
+    srli t3, t3, 32
+    bltu t0, t3, .Ladp_out
+    bgeu t0, t2, .Ladp_out
+    call emo_release
+.Ladp_out:
+    ld ra, 0(sp)
+    addi sp, sp, 16
+    ret
+
 # emo_atomic_new: a0 = any value; a0 = a fresh Atomic holding it. The
 # initial word is published with the sequential-consistency store. The
 # Atomic is an identity by shape, but its cell crosses processes (the
@@ -7441,9 +7473,8 @@ emo_atomic_load:
 # emo_atomic_store: a0 = cell, a1 = v; a0 = the cell, the store's answer
 # and the caller's claim on it (every method answers a claimed word —
 # the site pools it). The claim on the new payload is the Atomic's,
-# taken here; the claim on the previous payload stays with the cell —
-# a release here could not know which arena's freelist serves it (the
-# CHECK entry "An `Atomic`'s replaced Int64 payload never comes home").
+# taken here; the cell's claim on the replaced payload drops through
+# emo_atomic_drop_payload when that block is in this process's arena.
     .globl emo_atomic_store
 emo_atomic_store:
     addi sp, sp, -16
@@ -7455,7 +7486,9 @@ emo_atomic_store:
     ld a0, 8(sp)
     andi t0, a0, -32
     addi t0, t0, 8
-    amoswap.d.aqrl zero, a1, (t0)
+    amoswap.d.aqrl a2, a1, (t0)
+    mv a0, a2
+    call emo_atomic_drop_payload
     ld a0, 8(sp)
     call emo_retain         # the answer's claim: the caller's
     ld ra, 0(sp)
@@ -7463,10 +7496,12 @@ emo_atomic_store:
     ret
 
 # emo_atomic_exchange: a0 = cell, a1 = v; a0 = the previous value, the
-# caller's claim taken here. The new payload's claim is the Atomic's.
+# caller's claim taken here. The new payload's claim is the Atomic's;
+# the previous keeps one claim (the caller's) and loses the cell's
+# through emo_atomic_drop_payload when it lives in this arena.
     .globl emo_atomic_exchange
 emo_atomic_exchange:
-    addi sp, sp, -16
+    addi sp, sp, -32
     sd ra, 0(sp)
     sd a0, 8(sp)            # the cell, across the calls
     mv a0, a1
@@ -7475,10 +7510,15 @@ emo_atomic_exchange:
     ld a0, 8(sp)
     andi t0, a0, -32
     addi t0, t0, 8
-    amoswap.d.aqrl a0, a1, (t0)
+    amoswap.d.aqrl a2, a1, (t0)
+    sd a2, 16(sp)           # the previous value, across the calls
+    mv a0, a2
     call emo_retain         # the previous rides home with a claim
+    ld a0, 16(sp)
+    call emo_atomic_drop_payload
+    ld a0, 16(sp)
     ld ra, 0(sp)
-    addi sp, sp, 16
+    addi sp, sp, 32
     ret
 
 # emo_atomic_compare_exchange: a0 = cell, a1 = expected, a2 = fresh;
@@ -7526,6 +7566,11 @@ emo_atomic_compare_exchange:
     mv a0, s3               #   spends the t-registers
     call emo_retain         # the actual rides home in the tuple with a
     mv s3, a0               #   claim of the tuple's own (T8.7's pool)
+    ld t0, 40(sp)
+    beqz t0, .Lcas_no_drop
+    mv a0, s3
+    call emo_atomic_drop_payload # the cell's old claim, own arena only
+.Lcas_no_drop:
     li a0, 3
     call emo_alloc
     li t0, 1
@@ -7662,6 +7707,9 @@ emo_atomic_rmw:
     call emo_retain         # the previous rides home with a claim (the
                             #   new payload's claim was its birth's: the
                             #   cell holds the box the way a slot does)
+    mv a0, s2
+    call emo_atomic_drop_payload # the cell's old claim, own arena only
+    mv a0, s2
     ld ra, 0(sp)
     ld s0, 8(sp)
     ld s1, 16(sp)

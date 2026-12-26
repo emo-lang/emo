@@ -8996,6 +8996,42 @@ receive {
 
 let metal_pid_send_out = "pid send done 0\n"
 
+(* A shared Atomic across two processes: a payload one process stores in
+   its own arena is a foreign block to the other, so the replacement
+   claim stays put instead of writing a freelist the other cannot own. *)
+let metal_atomic_cross_source =
+  {|def worker(boss Pid, a Atomic[Int64], n Int64) Void {
+  a.store(n)
+  const x = a.exchange(n + 1)
+  boss <- x
+  receive {
+    go then {
+      const y = a.fetch_add(n)
+      boss <- y
+    }
+  }
+}
+
+const a Atomic[Int64] = Atomic.new(0)
+const kid = do worker(self_pid(), a, 10)
+receive {
+  x then {
+    println("x ${x}")
+    println("root read ${a.load()}")
+  }
+}
+a.store(30)
+kid <- 1
+receive {
+  y then {
+    println("y ${y}")
+    println("final ${a.load()}")
+  }
+}
+|}
+
+let metal_atomic_cross_out = "x 10\nroot read 11\ny 30\nfinal 40\n"
+
 let metal_memory_tests =
   let boot name source expected =
     if not (Lazy.force riscv64_available) then Alcotest.skip ();
@@ -9041,6 +9077,10 @@ let metal_memory_tests =
           metal_builder_copy_out);
     tc "a Pid message loop recycles on the metal" (fun () ->
         boot "metal-pid-send" metal_pid_send_source metal_pid_send_out);
+    tc "a shared Atomic across processes keeps a foreign payload claim"
+      (fun () ->
+        boot "metal-atomic-cross" metal_atomic_cross_source
+          metal_atomic_cross_out);
   ]
 
 let hosted_bindings_tests =
@@ -10342,6 +10382,40 @@ receive {
 }
 |}
 
+let atomic_churn_source =
+  {|
+def churn(boss Pid, n Int64) Void {
+  const a Atomic[Int64] = Atomic.new(0)
+  var acc = 0
+  for var i = 0; i < n; i = i + 1 {
+    a.store(i)
+    const old = a.exchange(i + 1)
+    const got = a.fetch_add(1)
+    const outcome = a.compare_exchange(got + 1, i)
+    const down = a.fetch_sub(1)
+    if outcome[0] && old == old && down == down {
+      acc = acc + 1
+    }
+  }
+  const b Atomic[Bytes] = Atomic.new(Bytes.new(4))
+  for var i = 0; i < n; i = i + 1 {
+    b.store(Bytes.new(4))
+    const prev = b.exchange(Bytes.new(4))
+    if prev.length() == 4 && b.load().length() == 4 {
+      acc = acc + 1
+    }
+  }
+  boss <- acc
+}
+
+const kid = do churn(self_pid(), 4000)
+receive {
+  total then {
+    println("atomic churn ${total}")
+  }
+}
+|}
+
 let value_churn_tests =
   [
     tc "riscv64: a child's arena holds four thousand turns of value-kind churn"
@@ -10392,6 +10466,22 @@ let value_churn_tests =
         check_run "riscv64"
           (riscv64_payload serial, err, status)
           "pid churn 4000\n");
+    tc "riscv64: a child's arena holds four thousand turns of Atomic churn"
+      (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry = scratch_entry "riscv64-atomic-churn" atomic_churn_source in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "atomic churn 8000\n");
   ]
 
 (* The freelist walk's cap (TOFIX T-14): the Strings and the raw
