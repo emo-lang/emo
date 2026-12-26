@@ -2508,13 +2508,17 @@ PYLOCK
   # keys the era's poll takes — the comps per key the wire's proof —
   # 'ter' narrowing the catalog to the terminal's row, Enter launching
   # it, the window's mount the wire's proof, the quit the trace's.
+  # The reopen (T-51): an absolute `comp 680 772` count was already
+  # spent by the first panel's spring frames and keys, so the old beat
+  # sent `sendkey t` before this click opened the panel and the key
+  # landed on the shell's line instead. Count the spring line from a
+  # pre-press baseline — the click must produce a fresh one — then key
+  # from the reopened panel's own settled comp baseline.
+  sp0=$(grep -caF -- 'motion spring 8' "$log")
   abs 15020 32160
   btn true
   btn false
-  # The second launcher spring is the second `motion spring 8` line in
-  # this boot; its settle comp precedes the line, so the baseline below
-  # holds every spring frame and none of the reopen's key frames yet.
-  await_count 'motion spring 8' 2
+  await_count 'motion spring 8' $((sp0 + 1))
   lc1=$(grep -caF -- 'comp 680 772' "$log")
   hmp 'sendkey t'
   await_count 'comp 680 772' $((lc1 + 1))

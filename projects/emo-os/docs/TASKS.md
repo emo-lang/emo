@@ -1840,6 +1840,18 @@ binding copy (the spawn as the boot pass's own fork).
     skip (closed windows cast no shadow and are checked against the
     wallpaper like the rest) and the terminal section restores the
     immediate post-close full-mode walk (`.termout.ppm`).
+  - **The launcher keyboard beat's anchor (2026-12-26, the TOFIX T-51
+    round):** boot 2's one-time launcher timeout (`panel key 20` never
+    delivered) was not a wake loss: the beat's absolute
+    `comp 680 772` target of 10 had already been met by the first
+    panel (12 comps from its two y=772 spring frames and key/close
+    frames), so `sendkey t` could race the reopen click and feed the
+    shell line instead of the panel. `run.sh` counts `motion spring 8`
+    from a pre-press baseline, awaits the click's fresh spring line,
+    then counts `t e r m` from that settled comp baseline. The tick
+    wake sweep is untouched; `run.sh` exits 0 on both builds and
+    boots from a blank disk, the ledger pairs standing (`frames 3316
+    2827` default, `frames 3487 3192` dash).
   - **The kernel heap's lever (2026-12-08):** the two embedded images
     spent the third resident's margin — the editor's image run
     refusing at `take_run 129 no: 339 118`, the pool's base this
