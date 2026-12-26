@@ -21,6 +21,7 @@ expected a def name, found `if` (a reserved word)
 | `const` | 不可变绑定。 |
 | `continue` | 跳到下一次循环迭代。 |
 | `def` | 函数或方法定义。 |
+| `default` | `case`（或 `receive`）的无条件兜底分支。 |
 | `do` | 从一次调用启动进程，并给出它的 pid。 |
 | `else` | `if` 的另一分支。 |
 | `emo` | 函数组声明;`emo.` 引导运行时命名空间。 |
@@ -106,7 +107,11 @@ var count = 0
   执行 `for` 的 post 子句。两者在循环之外都是错误。
 - **`case`** 用模式匹配一个值。分支写作 `pattern then { ... }`，第一个
   匹配者胜出，没有分支匹配的被匹配值是运行时错误。枚举匹配在类型可
-  判定的地方必须覆盖每个成员。
+  判定的地方必须覆盖每个成员，除非有 `default` 分支。在枚举类型的 `case` 中，
+  成员写作 `.red` 或 `Color.red`——裸小写分支名会被拒绝，因为它会绑定变量并匹配一切。
+- **`default`** 是 `case` 的无条件兜底分支：`default then { ... }`。
+  它是保留字，不能带 `when` 守卫。`receive` 和 `:chain` 的 `else` 块在 `_ then`
+  之外也接受它。
 - **`when`** 给分支加守卫：
   `Color.red when signal.is_bright?() then { ... }`。
 - **`then`** 引入分支的体：每个 `case` 与 `receive` 分支都读作
@@ -166,8 +171,9 @@ def discount(cart Cart) Int64 {
 - **`do`** 从一次调用启动进程，并给出新进程的 pid;调用自身的结果被
   丢弃。它的操作数必须是调用，调的是 def 或方法：
   `const worker = do work(item)`、`do conn.serve()`。
-- **`receive`** 接受与 `case` 相同的分支，扫描邮箱，取第一条匹配任一
-  分支的消息。不匹配的消息留在队列里，什么都不匹配时进程阻塞。
+- **`receive`** 沿用 `case` 的 `pattern then { ... }` 分支形状，扫描邮箱，取第一条匹配任一
+  分支的消息。不匹配的消息留在队列里，什么都不匹配时进程阻塞。与 `case` 不同，
+  `receive` 不要求穷尽性证明，除 `default then` 外仍接受 `_ then` 和裸绑定分支。
 
 ```emo
 receive {
@@ -210,7 +216,7 @@ error[E4023]: the def name `println` is reserved for the built-in `println` func
 
 ## 模式通配符
 
-在模式里——`case` 或 `receive` 的分支，或绑定的模式——**`_`** 匹配
+在模式里——`case` 分支的元组槽位、`receive` 的分支，或绑定的模式——**`_`** 匹配
 任何东西，且不绑定任何东西：
 
 ```emo
@@ -221,7 +227,8 @@ case pair {
 }
 ```
 
-`_` 不是关键字;通配含义只在模式位置适用。
+在 `case` 分支中，`_` 不是兜底写法——兜底写 `default`（带守卫的 `_ when ...`
+仍是合法的条件分支）。`_` 不是关键字;通配含义只在模式位置适用。
 
 ## 其他保留形式
 

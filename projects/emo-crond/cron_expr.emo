@@ -84,7 +84,7 @@ def parse_alias(text String) (R, schedule.Schedule) {
     "@hourly" then {
       return parse("0 * * * *")
     }
-    _ then {
+    default then {
       return (R.error, "cron: unknown alias \"${text}\"")
     }
   }

@@ -2533,7 +2533,7 @@ def fill_quoted_control(data Bytes, out Bytes, i Int64, w Int64, b Int64) {
       out.set(w + 1, 101)
       fill_quoted(data, out, i + 1, w + 2)
     }
-    _ then {
+    default then {
       out.set(w + 1, 117)
       out.set(w + 2, 48)
       out.set(w + 3, 48)

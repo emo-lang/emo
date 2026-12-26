@@ -1902,7 +1902,7 @@ def stops_at_three() Int64 {
     i = i + 1
     case i {
       3 then { more = false }
-      _ then { }
+      default then { }
     }
   }
   return i
@@ -1913,7 +1913,7 @@ def weighted(n Int64) Int64 {
   for var i = 0; i < n; i = i + 1 {
     case i {
       2 then { acc = acc + 100 }
-      _ then { acc = acc + i }
+      default then { acc = acc + i }
     }
   }
   return acc
@@ -7379,7 +7379,7 @@ receive {
     case i {
       0 then { out = out + 10 }
       1 then { out = out + 20 }
-      _ then { out = out + 30 }
+      default then { out = out + 30 }
     }
   }
   return out

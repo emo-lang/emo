@@ -573,7 +573,7 @@ def kind_of(tag Int64) ColType {
     6 then { return ColType.varchar }
     7 then { return ColType.boolean }
     8 then { return ColType.bytea }
-    _ then {
+    default then {
       raise Exception.new(message: "record: unknown type tag ${tag}")
     }
   }

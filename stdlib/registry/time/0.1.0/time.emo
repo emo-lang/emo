@@ -236,7 +236,7 @@ def format_ms(ms Int64, layout String) String {
         out = out + pad2(tod % 60000 / 1000)
         i = i + 2
       }
-      _ then {
+      default then {
         const c = layout.substring(i, 1)
         if c == "Y" || c == "M" || c == "D" || c == "h" || c == "m" || c == "s" {
           raise Exception.new(

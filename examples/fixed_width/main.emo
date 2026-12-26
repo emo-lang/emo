@@ -68,5 +68,5 @@ println(step(255B))
 // ... and through case patterns.
 case step(9B) {
   10B then { println("byte ten") }
-  _ then { println("other") }
+  default then { println("other") }
 }

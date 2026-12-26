@@ -2604,13 +2604,13 @@ def run_struct(m Module, sub Int64, r internal.reader.Reader, limit Int64) (Int6
 // The struct on the GC heap, its reference on the stack: the fields'
 // values come off the stack last field first, or every field takes
 // its type's default.
-def struct_new(m Module, default Bool, c Int64, r internal.reader.Reader, limit Int64) (Int64, Int64, Int64, String) {
+def struct_new(m Module, is_default Bool, c Int64, r internal.reader.Reader, limit Int64) (Int64, Int64, Int64, String) {
   const n = internal.types.field_count(c)
   const a = internal.heap.alloc(c, n, fields_bytes(c, n, 0))
   if !a[0] {
     return (3, 0, r.pos, "out of memory")
   }
-  if default {
+  if is_default {
     default_fields(c, a[1], 0)
   } else {
     struct_store_top(c, a[1], n - 1)

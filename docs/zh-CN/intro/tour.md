@@ -399,15 +399,15 @@ red
 blue
 ```
 
-分支可以带 `when` 守卫，元组被匹配值可以一次匹配多个事实。`_` 匹配任何
-东西：
+分支可以带 `when` 守卫，元组被匹配值可以一次匹配多个事实。`default` 接住
+剩下的所有值：
 
 ```emo run id=enums-case
 def mood(n Int64) String {
   case n {
     0 then { return "zero" }
     _ when n < 0 then { return "negative" }
-    _ then { return "positive" }
+    default then { return "positive" }
   }
 }
 

@@ -67,6 +67,7 @@ let keyword_spelling = function
   | Tok.Self -> "self"
   | Tok.Do -> "do"
   | Tok.Import -> "import"
+  | Tok.Default -> "default"
 
 let describe_kind (k : Tok.kind) =
   match k with
@@ -1032,13 +1033,13 @@ and parse_stmt st =
         error "E2001" (span st)
           "the `case` branches must open on the scrutinee's line";
       expect_op st Tok.LBrace "`{`" |> ignore;
-      let branches = parse_branches st in
+      let branches = parse_branches ~wildcard_fallback:false st in
       expect_op st Tok.RBrace "`}`" |> ignore;
       stmt start_span (Ast.Case { scrutinee; branches })
   | Tok.Keyword Tok.Receive ->
       advance st |> ignore;
       expect_op st Tok.LBrace "`{`" |> ignore;
-      let branches = parse_branches st in
+      let branches = parse_branches ~wildcard_fallback:true st in
       expect_op st Tok.RBrace "`}`" |> ignore;
       stmt start_span (Ast.Receive branches)
   | Tok.Keyword Tok.Return ->
@@ -1315,7 +1316,7 @@ and parse_chain st =
             ~hint:"write `} else {`";
         advance st |> ignore;
         expect_op st Tok.LBrace "`{`" |> ignore;
-        let branches = parse_branches st in
+        let branches = parse_branches ~wildcard_fallback:true st in
         else_close := span st;
         expect_op st Tok.RBrace "`}`" |> ignore;
         branches
@@ -2717,7 +2718,7 @@ and parse_pattern st =
       error "E2007" (span st)
         (Printf.sprintf "expected a pattern, found %s" (describe_kind t))
 
-and parse_branches st =
+and parse_branches ~wildcard_fallback st =
   let branches = ref [] in
   let first = ref true in
   let rec loop () =
@@ -2726,7 +2727,29 @@ and parse_branches st =
       if (not !first) && not (newline_before st) then
         error "E2007" (span st) "branches are separated by newlines";
       first := false;
-      let pattern = parse_pattern st in
+      let is_default =
+        match kind st with Tok.Keyword Tok.Default -> true | _ -> false
+      in
+      let pattern =
+        if is_default then
+          let tok = advance st in
+          { Ast.pattern_span = tok.Tok.span; pattern_desc = Ast.Wildcard }
+        else parse_pattern st
+      in
+      (match pattern.Ast.pattern_desc with
+      | Ast.Wildcard when is_default && at_keyword st Tok.When ->
+          error "E2007" (span st)
+            "a `default` branch cannot carry a `when` guard"
+            ~hint:"a `default` branch is the unconditional fallback"
+      | Ast.Wildcard
+        when (not is_default) && (not wildcard_fallback)
+             && not (at_keyword st Tok.When) ->
+          error "E2007" pattern.Ast.pattern_span
+            "`_` is not a `case` fallback; write `default`"
+            ~hint:
+              "write `default then { ... }`; `_` still discards a slot inside \
+               a pattern like `(R.ok, _)`"
+      | _ -> ());
       let guard =
         if at_keyword st Tok.When then (
           advance st |> ignore;

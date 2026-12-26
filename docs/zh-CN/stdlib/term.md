@@ -94,7 +94,7 @@ def main() {
       (term.Key.ctrl, 3) then { more = false }
       (term.Key.enter, _) then { println("enter") }
       (term.Key.char, code) then { println("char ${code}") }
-      _ then {}
+      default then {}
     }
   }
   term.restore()

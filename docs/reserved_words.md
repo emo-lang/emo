@@ -22,6 +22,7 @@ Reserved words are lowercase and case-sensitive. Their capitalized spellings
 | `const` | Immutable binding. |
 | `continue` | Skips to the next loop iteration. |
 | `def` | Function or method definition. |
+| `default` | The unconditional fallback branch of a `case` (or `receive`). |
 | `do` | Starts a process from a call and yields its pid. |
 | `else` | The alternative branch of an `if`. |
 | `emo` | Function group declaration; `emo.` heads the runtime namespace. |
@@ -111,7 +112,12 @@ var count = 0
 - **`case`** matches a value against patterns. Branches are
   `pattern then { ... }`, the first match wins, and a scrutinee that matches no
   branch is a runtime error. Enum matching must cover every member wherever the
-  type is decidable.
+  type is decidable, unless a `default` branch is present. On an enum-typed
+  `case`, write members as `.red` or `Color.red` — a bare lowercase branch name
+  is refused because it would bind a variable matching everything.
+- **`default`** is the unconditional fallback branch of a `case`:
+  `default then { ... }`. It is a reserved word and cannot carry a `when`
+  guard. `receive` and `:chain` `else` blocks also accept it, alongside `_ then`.
 - **`when`** adds a guard to a branch: `Color.red when signal.is_bright?() then { ... }`.
 - **`then`** introduces a branch's body: every `case` and `receive` branch reads
   `pattern then { ... }` (the guard, when present, sits between the pattern and
@@ -172,9 +178,11 @@ def discount(cart Cart) Int64 {
 - **`do`** starts a process from a call and yields the new process's pid; the
   call's own result is discarded. Its operand must be a call, to a def or to
   a method: `const worker = do work(item)`, `do conn.serve()`.
-- **`receive`** takes the same branches as `case` and scans the mailbox for the
-  first message matching any branch. Non-matching messages stay queued, and the
-  process blocks while nothing matches.
+- **`receive`** uses the same branch shape `pattern then { ... }` as `case`
+  and scans the mailbox for the first message matching any branch. Non-matching
+  messages stay queued, and the process blocks while nothing matches. Unlike
+  `case`, a `receive` needs no exhaustiveness proof and still accepts `_ then`
+  and bare binding branches alongside `default then`.
 
 ```emo
 receive {
@@ -230,8 +238,8 @@ inside its own scope alone; a `printf` call behind it is an ordinary
 
 ## Pattern wildcard
 
-In a pattern — a `case` or `receive` branch, or a binding's pattern — **`_`**
-matches anything and binds nothing:
+In a pattern — a tuple slot in a `case` branch, a `receive` branch, or a
+binding's pattern — **`_`** matches anything and binds nothing:
 
 ```emo
 case pair {
@@ -241,7 +249,9 @@ case pair {
 }
 ```
 
-`_` is not a keyword; the wildcard meaning applies in pattern position only.
+In a `case` branch, `_` is not the fallback spelling — write `default` for that
+(`_ when ...` with a guard is still a guarded branch). `_` is not a keyword;
+the wildcard meaning applies in pattern position only.
 
 ## Other reserved forms
 

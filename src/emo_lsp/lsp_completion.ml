@@ -46,6 +46,7 @@ let keyword_items : item list =
     kw "break" "leave the nearest loop";
     kw "continue" "skip to the next iteration";
     kw "case" "pattern match";
+    kw "default" "case fallback branch";
     kw "when" "branch guard";
     kw "then" "branch body";
     kw "receive" "receive a process message";

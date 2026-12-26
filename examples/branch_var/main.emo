@@ -23,7 +23,7 @@ def bucket(x Int64) Int64 {
   case x {
     0 then { y = 10 }
     1 then { y = 20 }
-    _ then { y = 30 }
+    default then { y = 30 }
   }
   return y
 }

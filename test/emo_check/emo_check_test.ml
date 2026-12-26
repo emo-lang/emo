@@ -739,7 +739,7 @@ let case_tests =
             {|def f(n Int64) Int64 {
   case n {
     x when x then { return 1 }
-    _ then { return 2 }
+    default then { return 2 }
   }
 }|}
         in
@@ -805,7 +805,7 @@ def f(c Color) Int64 {
             {|def f(x Block) Int64 {
   case x {
     .red then { return 1 }
-    _ then { return 0 }
+    default then { return 0 }
   }
 }|}
         in
@@ -816,7 +816,7 @@ def f(c Color) Int64 {
             {|def f(n Int64) Int64 {
   case n {
     .red then { return 1 }
-    _ then { return 0 }
+    default then { return 0 }
   }
 }|}
         in
@@ -855,7 +855,7 @@ def show(p (Outcome, Int64)) String {
             {|def f(n Int64) Int64 {
   case n {
     "one" then { return 1 }
-    _ then { return 2 }
+    default then { return 2 }
   }
 }|}
         in
@@ -887,7 +887,7 @@ def f(c Color) Int64 {
           "names the missing members" true
           (contains_substring message "green"
           && contains_substring message "blue"));
-    tc "a wildcard covers everything" (fun () ->
+    tc "a default branch covers everything" (fun () ->
         Alcotest.(check int)
           "count" 0
           (List.length
@@ -897,7 +897,47 @@ def f(c Color) Int64 {
 def f(c Color) Int64 {
   case c {
     Color.red then { return 1 }
-    _ then { return 2 }
+    default then { return 2 }
+  }
+}|})));
+    tc "an enum case refuses a bare member name as a binding" (fun () ->
+        let diagnostics =
+          check
+            {|enum Symbol { btc, eth, sol }
+
+def symbol_to_s(sym Symbol) String {
+  case sym {
+    btc then { return "1" }
+    eth then { return "1027" }
+    sol then { return "5426" }
+  }
+}|}
+        in
+        Alcotest.(check bool) "E4013" true (has_code diagnostics "E4013"));
+    tc "an enum case refuses a non-member bare binding fallback" (fun () ->
+        let diagnostics =
+          check
+            {|enum Symbol { btc, eth }
+
+def symbol_to_s(sym Symbol) String {
+  case sym {
+    .btc then { return "1" }
+    other then { return "x" }
+  }
+}|}
+        in
+        Alcotest.(check bool) "E4013" true (has_code diagnostics "E4013"));
+    tc "an enum case with default and shorthand members checks clean" (fun () ->
+        Alcotest.(check int)
+          "count" 0
+          (List.length
+             (check
+                {|enum Symbol { btc, eth }
+
+def symbol_to_s(sym Symbol) String {
+  case sym {
+    .btc then { return "1" }
+    default then { return "9527" }
   }
 }|})));
     tc "a guarded branch does not count toward coverage" (fun () ->
@@ -935,7 +975,7 @@ def show(p (Outcome, Int64)) String {
   case p {
     (Outcome.ok, v) then { return v.to_string() }
     (Outcome.failed, _) then { return "no" }
-    _ then { return "?" }
+    default then { return "?" }
   }
 }|}
         in

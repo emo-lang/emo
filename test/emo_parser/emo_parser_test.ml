@@ -633,10 +633,13 @@ let stmt_tests =
     tc "do rejects a non-call operand" (fun () ->
         let diagnostic = parse_err "do x" in
         Alcotest.(check string) "code" "E2008" (code_of diagnostic));
-    tc "case matches enum members and wildcard" (fun () ->
+    tc "case matches enum members and default" (fun () ->
         match
           parse_program
-            "case c {\n  Color.red then { return 1 }\n  _ then { return 2 }\n}"
+            "case c {\n\
+            \  Color.red then { return 1 }\n\
+            \  default then { return 2 }\n\
+             }"
         with
         | [ case_stmt ] ->
             Alcotest.(check string)
@@ -649,7 +652,7 @@ let stmt_tests =
     tc "a leading-dot pattern is an enum member shorthand" (fun () ->
         match
           parse_program
-            "case c {\n  .red then { return 1 }\n  _ then { return 2 }\n}"
+            "case c {\n  .red then { return 1 }\n  default then { return 2 }\n}"
         with
         | [ case_stmt ] ->
             Alcotest.(check string)
@@ -667,7 +670,7 @@ let stmt_tests =
           parse_program
             "case c {\n\
             \  Color.red when loud then { return 1 }\n\
-            \  _ then { return 2 }\n\
+            \  default then { return 2 }\n\
              }"
         with
         | [ case_stmt ] ->
@@ -719,9 +722,37 @@ let stmt_tests =
     tc "branches are separated by newlines" (fun () ->
         let diagnostic =
           program_err
-            "case c { Color.red then { return 1 } _ then { return 2 } }"
+            "case c { Color.red then { return 1 } default then { return 2 } }"
         in
         Alcotest.(check string) "code" "E2007" (code_of diagnostic));
+    tc "default is a reserved word" (fun () ->
+        let diagnostic = program_err "const default = 1" in
+        Alcotest.(check string) "code" "E2007" (code_of diagnostic));
+    tc "_ is not a case fallback" (fun () ->
+        let diagnostic =
+          program_err
+            "case c {\n  Color.red then { return 1 }\n  _ then { return 2 }\n}"
+        in
+        Alcotest.(check string) "code" "E2007" (code_of diagnostic));
+    tc "default cannot carry a when guard" (fun () ->
+        let diagnostic =
+          program_err "case c {\n  default when true then { return 1 }\n}"
+        in
+        Alcotest.(check string) "code" "E2007" (code_of diagnostic));
+    tc "default is not a tuple pattern element" (fun () ->
+        let diagnostic =
+          program_err "case p {\n  (default, x) then { return 1 }\n}"
+        in
+        Alcotest.(check string) "code" "E2007" (code_of diagnostic));
+    tc "receive still accepts the _ wildcard branch" (fun () ->
+        match parse_program "receive {\n  _ then { return 1 }\n}" with
+        | [ receive_stmt ] ->
+            Alcotest.(check string)
+              "shape" "(receive (branch _ |(return 1)))"
+              (render pp_item receive_stmt)
+        | stmts ->
+            Alcotest.fail
+              (Printf.sprintf "expected 1 statement, got %d" (List.length stmts)));
     tc "receive reuses the case branch shape" (fun () ->
         match
           parse_program "receive {\n  (from, msg) then { return msg }\n}"

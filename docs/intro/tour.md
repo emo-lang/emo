@@ -419,14 +419,14 @@ blue
 ```
 
 A branch may carry a `when` guard, and a tuple scrutinee matches several
-facts at once. `_` matches anything:
+facts at once. `default` catches whatever is left:
 
 ```emo run id=enums-case
 def mood(n Int64) String {
   case n {
     0 then { return "zero" }
     _ when n < 0 then { return "negative" }
-    _ then { return "positive" }
+    default then { return "positive" }
   }
 }
 

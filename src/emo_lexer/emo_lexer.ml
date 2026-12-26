@@ -22,6 +22,7 @@ module Token = struct
     | Self
     | Do
     | Import
+    | Default
 
   type op =
     | LParen
@@ -166,6 +167,7 @@ let keyword_of_string = function
   | "self" -> Some Token.Self
   | "do" -> Some Token.Do
   | "import" -> Some Token.Import
+  | "default" -> Some Token.Default
   | _ -> None
 
 let escape_char = function

@@ -262,7 +262,7 @@ def request_core(proxy String, method String, url String, headers Array[(String,
         ("https", host, port, path) then {
           return https_exchange(proxy, budget, method, host, port, path, headers, body, tls_options)
         }
-        _ then { return (R.error, "http: unsupported url scheme in `" + url + "`") }
+        default then { return (R.error, "http: unsupported url scheme in `" + url + "`") }
       }
     }
   }

@@ -936,7 +936,7 @@ def dispatch(args Array[String], conn TcpConn, db Db) Int64 {
         }
       }
     }
-    _ then {
+    default then {
       write_error(conn, "ERR unknown command '" + op + "'")
     }
   }

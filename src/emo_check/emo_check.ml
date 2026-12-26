@@ -6562,6 +6562,24 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
       let st = check_expr ctx env scrutinee in
       List.iter
         (fun b ->
+          (match (st, b.Ast.pattern.Ast.pattern_desc) with
+          | EnumType e, Ast.Pattern_binding name ->
+              let hint =
+                match Hashtbl.find_opt ctx.enums e with
+                | Some members when List.mem name members ->
+                    Printf.sprintf
+                      "write `.%s` to match the enum member, or `default` for \
+                       the fallback"
+                      name
+                | _ -> "write `default then { ... }` for the fallback branch"
+              in
+              report ctx b.Ast.pattern.Ast.pattern_span "E4013"
+                (Printf.sprintf
+                   "a bare name `%s` is a variable binding matching every \
+                    value, not an enum member"
+                   name)
+                ~hint
+          | _ -> ());
           let inner = child_scope env in
           let inner =
             check_pattern ctx inner scrutinee.Ast.span st b.Ast.pattern

@@ -594,7 +594,7 @@ page(title: "title") -> {
   case n {
     1 then { return "one" }
     2 then { return "two" }
-    _ then { return "many" }
+    default then { return "many" }
   }
 }
 println(name(1))
@@ -653,7 +653,7 @@ println(size(1))|}));
              {|def check(n Int64) String {
   case n {
     Color.red then { return "r" }
-    _ then { return "w" }
+    default then { return "w" }
   }
 }
 println(check(1))|}));
