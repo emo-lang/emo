@@ -1149,6 +1149,8 @@ function nodeShutdown(): void {
   // already dropped.
   for (const t of _sleepTimers) clearTimeout(t);
   _sleepTimers.clear();
+  for (const t of _spawnTimers) clearTimeout(t);
+  _spawnTimers.clear();
   netShutdown();
 }
 

@@ -51,7 +51,9 @@ async function sleepMs(ms: number): Promise<void> {
 
 const _mailboxes = new Map<number, any[]>();
 const _waiters = new Map<number, (msg: any) => void>();
+const _spawnTimers = new Set<ReturnType<typeof setTimeout>>();
 let _nextPid = 1;
+let _rootPid = 0;
 
 class EHalt {}
 class EReturn {
@@ -125,6 +127,14 @@ function _markRootEnd(): void {
 function endRoot(): void {
   _markRootEnd();
   _host.shutdown();
+}
+
+// A spawned task resumes from an await only while the root still lives;
+// once the root has ended the task is dropped. The root's own awaits
+// stay live after markRootEnd so its wrapper can finish normally.
+function guardValue<T>(v: T): T {
+  if (_shutdown && _host.currentPid() !== _rootPid) throw new EProgramEnd();
+  return v;
 }
 
 // Node runs emitted programs in strip-only mode: plain field
@@ -2195,9 +2205,14 @@ const E: any = {
   spawn(task: () => Promise<any>): EPid {
     const pid = new EPid(_nextPid++);
     _mailboxes.set(pid.id, []);
-    _host.runAs(pid.id, () => {
-      (async () => task())().catch((e) => _taskEnd(e));
-    });
+    const timer = setTimeout(() => {
+      _spawnTimers.delete(timer);
+      if (_shutdown) return;
+      _host.runAs(pid.id, () => {
+        (async () => task())().catch((e) => _taskEnd(e));
+      });
+    }, 0);
+    _spawnTimers.add(timer);
     return pid;
   },
 
@@ -2263,6 +2278,7 @@ const E: any = {
   // when the entry ends.
   runMain(entry: () => Promise<any>): Promise<void> {
     const pid = _nextPid++;
+    _rootPid = pid;
     _mailboxes.set(pid, []);
     return _host
       .runAs(pid, async () => {
@@ -2277,6 +2293,8 @@ const E: any = {
 
   // Called by the emitted root body as it finishes — see endRoot above.
   endRoot,
+
+  guardValue,
 
   // The root body's final receive marks the program ended synchronously
   // as its branch returns, before the microtasks a branch's send queued

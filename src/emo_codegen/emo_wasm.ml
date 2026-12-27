@@ -474,7 +474,7 @@ let rt name =
   | "str_eq" -> b + 23
   | "deep_eq" -> b + 24
   | "append" -> b + 25
-  | "spawn_begin" -> b + 26
+  | "spawn_fresh" -> b + 26
   | "spawn_end" -> b + 27
   | "send" -> b + 28
   | "recv_find" -> b + 29
@@ -647,6 +647,9 @@ type env = {
       (* a def handed over as a value runs through a hidden wrapper that
          takes the closure calling convention; the wrapper is one per
          def (the def's function index → the wrapper's) *)
+  mutable spawn_wrappers : (int * int) list;
+      (* the fresh-process entry wrapper for each spawned def (the def's
+         function index → the hidden t_numop wrapper's) *)
   mutable strings : (string * int) list;
   mutable string_pool : string list;
   mutable iface_classes : (string * string list) list;
@@ -2905,10 +2908,11 @@ let rec expr env (x : Emo_ir.expr) : unit =
           e env (W.Call (rt "throw"));
           e env W.Unreachable)
   | Do_spawn { func; args } -> (
-      (* the child's first turn runs here: it evaluates with the
-         parent's bindings already on the stack, then parks or ends.
-         The pid lands below the call — stashed so it survives as the
-         spawn's value. *)
+      (* The child is enqueued as a fresh process and runs its first
+         turn when the driver picks it up — after the spawner parks or
+         ends, so a root that finishes first never starts the child.
+         The arguments evaluate in the parent's context; the fresh
+         entry wrapper runs the child with the packed tuple. *)
       if List.mem func env.fforeigns then
         raise
           (Emo_ir.Lower_error
@@ -2918,10 +2922,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
                 func));
       match List.assoc_opt func env.funcs with
       | Some fidx ->
-          (* the arguments evaluate in the parent's context — before
-             spawn_begin switches the current process — so self_pid()
-             inside them names the spawner *)
-          let pid = fresh_local env "__spawn_pid" W.Anyref in
+          let wrapper = spawn_wrapper env fidx (List.length args) in
           let arg_locals =
             List.map (fun _ -> fresh_local env "__spawn_arg" W.Anyref) args
           in
@@ -2930,14 +2931,14 @@ let rec expr env (x : Emo_ir.expr) : unit =
               expr env a;
               e env (W.Local_set l))
             args arg_locals;
-          e env (W.Call (rt "spawn_begin"));
-          e env (W.Local_set pid);
           List.iter (fun l -> e env (W.Local_get l)) arg_locals;
-          e env (W.Call fidx);
-          e env W.Drop;
-          e env (W.Call (rt "proc_end"));
-          e env (W.Call (rt "spawn_end"));
-          e env (W.Local_get pid)
+          e env (W.Array_new_fixed (t_anyarray, List.length args));
+          e env (W.Struct_new t_vtuple);
+          let args_local = fresh_local env "__spawn_args" W.Anyref in
+          e env (W.Local_set args_local);
+          e env (W.Ref_func wrapper);
+          e env (W.Local_get args_local);
+          e env (W.Call (rt "spawn_fresh"))
       | None -> failwith ("wasm: unbound spawn " ^ func))
   | Spawn_value _ ->
       raise (Emo_ir.Lower_error "wasm: `do` lowers from a call only")
@@ -3930,6 +3931,39 @@ and emit_def_closure env (arity : int) (sig_t : int) (fidx : int) : int =
   env.binders <- saved_binders;
   env.fname <- saved_fname;
   widx
+
+(* A fresh-process entry: the driver calls this t_numop wrapper with the
+   child's argument tuple, which unpacks the arguments and calls the
+   def. The receive-handler signature lets the existing driver carry it
+   in a process's handler slot. *)
+and spawn_wrapper env (fidx : int) (arity : int) : int =
+  match List.assoc_opt fidx env.spawn_wrappers with
+  | Some w -> w
+  | None ->
+      let widx = env.nfuncs in
+      env.nfuncs <- env.nfuncs + 1;
+      let unpack =
+        List.concat_map
+          (fun i ->
+            [
+              W.Local_get 1;
+              W.Ref_cast t_vtuple;
+              W.Struct_get (t_vtuple, 0);
+              W.I32_const i;
+              W.Array_get t_anyarray;
+            ])
+          (List.init arity Fun.id)
+      in
+      env.hidden <-
+        ( widx,
+          {
+            W.ftype_idx = t_numop;
+            flocals = [];
+            fbody = unpack @ [ W.Call fidx ];
+          } )
+        :: env.hidden;
+      env.spawn_wrappers <- (fidx, widx) :: env.spawn_wrappers;
+      widx
 
 (* The closure's captures: its body's free names that resolve in the
    defining scope's local map, in reference order, each with whether
@@ -13664,59 +13698,57 @@ let rt_throw () : W.func_type =
    to move, and the driver refuses with the scheduler's own E3012
    sentence, the interpreter's and the c runtime's. *)
 
-let rt_spawn_begin (g : driver_globals) ~(t_pid : int) : W.func_type =
+let rt_spawn_fresh (g : driver_globals) ~(ftype : int) : W.func_type =
+  (* Enqueue a fresh process without running it: the spawner continues
+     its own turn and the driver starts the child once the spawner
+     parks or ends. The entry wrapper rides field 5 in a $vfun2 so the
+     receive-handler slot carries it unchanged. *)
   {
-    W.ftype_idx = t_pid;
+    W.ftype_idx = ftype;
     flocals = [ (1, W.I32); (1, W.RefNull t_proc); (1, W.RefNull t_cons) ];
     fbody =
       [
         W.Global_get g.g_next;
-        W.Local_set 0;
-        W.Local_get 0;
+        W.Local_set 2;
+        W.Local_get 2;
         W.I32_const 1;
-        W.I32_const 0;
+        W.I32_const 3;
         W.Ref_null_any;
         W.Ref_null_any;
-        W.Ref_null_any;
-        W.Ref_null_any;
-        W.Ref_null_any;
-        W.Struct_new t_proc;
-        W.Local_set 1;
+        W.Local_get 0;
+        W.Ref_null t_numop;
+        W.Struct_new t_vfun2;
         W.Local_get 1;
         W.Ref_null_any;
+        W.Struct_new t_proc;
+        W.Local_set 3;
+        W.Local_get 3;
+        W.Ref_null_any;
         W.Struct_new t_cons;
-        W.Local_set 2;
+        W.Local_set 4;
         W.Global_get g.g_head;
         W.Ref_is_null;
         W.If
           ( W.Void,
             [
-              W.Local_get 2;
+              W.Local_get 4;
               W.Global_set g.g_head;
-              W.Local_get 2;
+              W.Local_get 4;
               W.Global_set g.g_tail;
             ],
             [
               W.Global_get g.g_tail;
-              W.Local_get 2;
+              W.Local_get 4;
               W.Struct_set (t_cons, 1);
-              W.Local_get 2;
+              W.Local_get 4;
               W.Global_set g.g_tail;
             ] );
-        W.Global_get g.g_curp;
-        W.Global_get g.g_saved;
-        W.Struct_new t_cons;
-        W.Global_set g.g_saved;
-        W.Local_get 0;
-        W.Global_set g.g_cur;
-        W.Local_get 1;
-        W.Global_set g.g_curp;
         W.Global_get g.g_next;
         W.I32_const 1;
         W.I32_add;
         W.Global_set g.g_next;
-        W.Local_get 0;
-        W.Local_get 0;
+        W.Local_get 2;
+        W.Local_get 2;
         W.Struct_new t_vpid;
       ];
   }
@@ -14039,13 +14071,18 @@ let rt_driver_next (g : driver_globals) ~(t_void_i32 : int) : W.func_type =
                     W.Struct_get (t_proc, 1);
                     W.Local_get 1;
                     W.Struct_get (t_proc, 2);
+                    W.I32_const 3;
+                    W.I32_eq;
+                    W.Local_get 1;
+                    W.Struct_get (t_proc, 2);
                     W.I32_const 2;
                     W.I32_eq;
-                    W.I32_and;
                     W.Local_get 1;
                     W.Struct_get (t_proc, 3);
                     W.Ref_is_null;
                     W.I32_eqz;
+                    W.I32_and;
+                    W.I32_or;
                     W.I32_and;
                     W.If
                       ( W.Void,
@@ -14101,6 +14138,52 @@ let rt_driver_resume (g : driver_globals) ~(t_i32_void : int) : W.func_type =
                     W.If
                       ( W.Void,
                         [
+                          (* A fresh process runs its entry wrapper once;
+                             if it ends here, mark it dead, and if it
+                             parks its receive slot carries the next
+                             turn. *)
+                          W.Local_get 1;
+                          W.Struct_get (t_proc, 2);
+                          W.I32_const 3;
+                          W.I32_eq;
+                          W.If
+                            ( W.Void,
+                              [
+                                W.Local_get 1;
+                                W.I32_const 0;
+                                W.Struct_set (t_proc, 2);
+                                W.Local_get 1;
+                                W.Struct_get (t_proc, 0);
+                                W.Global_set g.g_cur;
+                                W.Local_get 1;
+                                W.Global_set g.g_curp;
+                                W.Local_get 1;
+                                W.Struct_get (t_proc, 5);
+                                W.Ref_cast t_vfun2;
+                                W.Struct_get (t_vfun2, 0);
+                                W.Local_set 6;
+                                W.Local_get 1;
+                                W.Struct_get (t_proc, 6);
+                                W.Local_set 4;
+                                W.Local_get 4;
+                                W.Local_get 4;
+                                W.Local_get 6;
+                                W.Call_ref t_numop;
+                                W.Drop;
+                                W.Local_get 1;
+                                W.Struct_get (t_proc, 2);
+                                W.I32_eqz;
+                                W.If
+                                  ( W.Void,
+                                    [
+                                      W.Local_get 1;
+                                      W.I32_const 0;
+                                      W.Struct_set (t_proc, 1);
+                                    ],
+                                    [] );
+                                W.Return;
+                              ],
+                              [] );
                           W.Local_get 1;
                           W.Struct_get (t_proc, 5);
                           W.Ref_cast t_vfun2;
@@ -14290,6 +14373,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       cells = [];
       captured = [];
       def_closures = [];
+      spawn_wrappers = [];
       strings = [];
       string_pool = [];
       depth = 0;
@@ -14563,6 +14647,10 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
            [ W.Anyref ] ))
   in
   let t_bool_checked = type_idx env (W.FuncT ([ W.Anyref ], [ W.I32 ])) in
+  let t_spawn_fresh =
+    type_idx env
+      (W.FuncT ([ W.RefNull t_numop; W.Anyref ], [ W.Anyref ]))
+  in
   let init_func =
     rt_init string_pool
       ~pool_base:(1 + (2 * List.length env.consts) + List.length env.gvars)
@@ -14579,7 +14667,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
   let funcs =
     rt_funcs
     @ [
-        rt_spawn_begin g ~t_pid:t_void_anyref;
+        rt_spawn_fresh g ~ftype:t_spawn_fresh;
         rt_spawn_end g;
         rt_send g;
         rt_recv_find g ~t_sig:t_recv_find;

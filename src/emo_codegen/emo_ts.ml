@@ -322,8 +322,8 @@ let rec expr env (e : Emo_ir.expr) : string =
       (* the conditional await keeps the turn order: a rendered value
          answers a string with no promise *)
       Printf.sprintf
-        "(E._r = E.interpolate([%s]), (E._r instanceof Promise) ? (await E._r) \
-         : E._r)"
+        "(E._r = E.interpolate([%s]), (E._r instanceof Promise) ? \
+         (E.guardValue(await E._r)) : E._r)"
         (String.concat ", " (List.map (expr env) es))
   | Unary (((Ast.Neg | Ast.Bit_not) as uop), x) ->
       (* The fixed-width paths read the operand's own static type, never
@@ -408,14 +408,14 @@ let rec expr env (e : Emo_ir.expr) : string =
                 "the typescript target does not support a call to the foreign \
                  definition `%s`"
                 func));
-      Printf.sprintf "(await %s(%s))" func
+      Printf.sprintf "(E.guardValue(await %s(%s)))" func
         (String.concat ", " (List.map (expr env) args))
   | Call_value { f; args } ->
-      Printf.sprintf "(await E.callValue(%s, [%s]))" (expr env f)
+      Printf.sprintf "(E.guardValue(await E.callValue(%s, [%s])))" (expr env f)
         (String.concat ", " (List.map (expr env) args))
   | Method { self_; name; args } ->
-      Printf.sprintf "(await E.method(%s, %S, [%s]))" (expr env self_)
-        (Emo_ir.sanitize_ident name)
+      Printf.sprintf "(E.guardValue(await E.method(%s, %S, [%s])))"
+        (expr env self_) (Emo_ir.sanitize_ident name)
         (String.concat ", " (List.map (expr env) args))
   | Builtin { name; args } ->
       let args_code = String.concat ", " (List.map (expr env) args) in
@@ -424,8 +424,8 @@ let rec expr env (e : Emo_ir.expr) : string =
            statement emitters leave the previous line without a `;`, and
            a leading `(` would glue into a call *)
         Printf.sprintf
-          "E._r = E.println(%s), (E._r instanceof Promise) ? (await E._r) : \
-           E._r"
+          "E._r = E.println(%s), (E._r instanceof Promise) ? \
+           (E.guardValue(await E._r)) : E._r"
           args_code
       else if name = "printf" then Printf.sprintf "E.printf(%s)" args_code
       else if name = "self_pid" then "E.self()"
@@ -435,7 +435,7 @@ let rec expr env (e : Emo_ir.expr) : string =
   | Runtime_impl { name; args } ->
       (* The implementations answer promises; awaiting every one keeps a
          direct builtin call usable wherever an expression goes. *)
-      Printf.sprintf "(await E.runtimeImpl(%S, [%s]))" name
+      Printf.sprintf "(E.guardValue(await E.runtimeImpl(%S, [%s])))" name
         (String.concat ", " (List.map (expr env) args))
   | Check_arg { arg; spec } ->
       Printf.sprintf "E.checkParam(%s, %s, %s, %s, %d)" (expr env arg)
@@ -462,17 +462,17 @@ let rec expr env (e : Emo_ir.expr) : string =
         String.concat "\n"
           (List.mapi
              (fun i arg ->
-               Printf.sprintf "const %s = await %s;" (List.nth arg_locals i)
-                 (expr env arg))
+               Printf.sprintf "const %s = E.guardValue(await %s);"
+                 (List.nth arg_locals i) (expr env arg))
              args)
       in
       Printf.sprintf
-        "(await (async () => {\n\
+        "(E.guardValue(await (async () => {\n\
          %s\n\
         \  return E.spawn(async () => {\n\
-        \    return await %s(%s);\n\
+        \    return E.guardValue(await %s(%s));\n\
         \  });\n\
-         })())"
+         })()))"
         pre
         (Emo_ir.sanitize_ident func)
         (String.concat ", " arg_locals)
@@ -482,18 +482,18 @@ let rec expr env (e : Emo_ir.expr) : string =
         String.concat "\n"
           (List.mapi
              (fun i arg ->
-               Printf.sprintf "const %s = await %s;" (List.nth arg_locals i)
-                 (expr env arg))
+               Printf.sprintf "const %s = E.guardValue(await %s);"
+                 (List.nth arg_locals i) (expr env arg))
              args)
       in
       let f_code = expr env f in
       Printf.sprintf
-        "(await (async () => {\n\
+        "(E.guardValue(await (async () => {\n\
          %s\n\
         \  return E.spawn(async () => {\n\
-        \    return await (%s)(%s);\n\
+        \    return E.guardValue(await (%s)(%s));\n\
         \  });\n\
-         })())"
+         })()))"
         pre f_code
         (String.concat ", " arg_locals)
   | Closure { cparams; cbody } ->
@@ -635,8 +635,8 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
       env.boundary <- env.boundary - 1;
       env.root_receive <- root_receive;
       let receive =
-        Printf.sprintf "await E.receive(async (%s) => {\n%s\n})" scratch
-          dispatch
+        Printf.sprintf "E.guardValue(await E.receive(async (%s) => {\n%s\n}))"
+          scratch dispatch
       in
       (* A receive statement's own dispatch answer is not the body's:
          a branch's value leaves through Return_stmt's EReturn, and a
@@ -837,9 +837,9 @@ let emit_func env (f : Emo_ir.func) : string =
     Printf.sprintf
       "async function %s() {\n\
       \  if (%s__emo_cache === undefined) {\n\
-      \    %s__emo_cache = await (async () => {\n\
+      \    %s__emo_cache = E.guardValue(await (async () => {\n\
        %s\n\
-      \    })();\n\
+      \    })());\n\
       \  }\n\
       \  return %s__emo_cache;\n\
        }"
@@ -876,7 +876,7 @@ let emit_ctor_factory env (c : Emo_ir.class_) : string =
     Printf.sprintf
       "async function %s(%s) {\n\
       \  const __o = new %s();\n\
-      \  await __o.__emo_init(%s);\n\
+      \  E.guardValue(await __o.__emo_init(%s));\n\
       \  return __o;\n\
        }"
       (c.Emo_ir.cname ^ "__new")

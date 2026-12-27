@@ -1481,6 +1481,14 @@ do child()
 println("root done")
 |}
 
+let root_end_spawn_at_end =
+  {|def work(n Int64) {
+  println("child saw " + n.to_string())
+}
+
+do work(5)
+|}
+
 (* Each program gets its own directory and its own manifest: a build
    compiles every sibling .emo, and the emitters write their artifacts
    beside the entry. The manifest makes the directory the package the
@@ -2704,6 +2712,54 @@ let root_end_tests =
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c" (run_cmd (Filename.quote bin)) "root done\n");
+    tc "the wasm root ending drops a fresh spawn at the entry's end"
+      (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "root-end-wasm-spawn-at-end" root_end_spawn_at_end
+        in
+        let out_wasm = Filename.concat (Filename.dirname entry) "main.wasm" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"wasm" entry out_wasm);
+        check_run "wasm"
+          (run_cmd
+             (Printf.sprintf "node %s %s"
+                (Filename.quote (Lazy.force wasm_runner_path))
+                (Filename.quote out_wasm)))
+          "");
+    tc "the typescript root ending drops a fresh spawn at the entry's end"
+      (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "root-end-ts-spawn-at-end" root_end_spawn_at_end
+        in
+        let out_ts = Filename.concat (Filename.dirname entry) "main" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out_ts);
+        check_run "typescript"
+          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
+          "");
+    tc "the wasm root ending drops a runnable process" (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry "root-end-wasm-runnable" root_end_runnable in
+        let out_wasm = Filename.concat (Filename.dirname entry) "main.wasm" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"wasm" entry out_wasm);
+        check_run "wasm"
+          (run_cmd
+             (Printf.sprintf "node %s %s"
+                (Filename.quote (Lazy.force wasm_runner_path))
+                (Filename.quote out_wasm)))
+          "root done\n");
+    tc "the typescript root ending drops a runnable process" (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry "root-end-ts-runnable" root_end_runnable in
+        let out_ts = Filename.concat (Filename.dirname entry) "main" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out_ts);
+        check_run "typescript"
+          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
+          "root done\n");
     tc "the wasm root ending drops a woken process" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "root-end-wasm" root_end_woken in
