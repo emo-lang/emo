@@ -7334,6 +7334,85 @@ let build_delivery_tests =
         Alcotest.(check bool)
           "no temporary siblings left behind" false
           (List.exists (fun n -> contains n ".tmp-") entries));
+    tc "concurrent builds of different entries keep their own sources"
+      (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let dir = Filename.concat scratch "concurrent-builds" in
+        if not (Sys.file_exists dir) then Unix.mkdir dir 0o755;
+        write_file (Filename.concat dir "package.emo") default_manifest;
+        write_file (Filename.concat dir "first.emo") {|println("first")|};
+        write_file (Filename.concat dir "second.emo") {|println("second")|};
+        let out_first = Filename.concat dir "out-first" in
+        let out_second = Filename.concat dir "out-second" in
+        let write_log path text =
+          let oc = open_out_bin path in
+          output_string oc text;
+          close_out oc
+        in
+        let build_child entry output =
+          flush stdout;
+          flush stderr;
+          match Unix.fork () with
+          | 0 ->
+              let result, out, err =
+                Emo_test_support.capture_io_result (fun () ->
+                    in_dir dir (fun () ->
+                        Emo_cli.build_file ~entry ~output ~cclibs:[]
+                          ~native:Emo_project.no_native_inputs ~target:"c"
+                          ~profile:"kernel" ~wasi:false))
+              in
+              let code =
+                match result with
+                | Ok code ->
+                    if code <> 0 then
+                      write_log (output ^ ".log")
+                        (Printf.sprintf
+                           "exit %d\n--- stdout ---\n%s\n--- stderr ---\n%s"
+                           code out err);
+                    code
+                | Error exn ->
+                    write_log (output ^ ".log")
+                      (Printf.sprintf "exception: %s\n%s"
+                         (Printexc.to_string exn) err);
+                    70
+              in
+              Unix._exit code
+          | pid -> pid
+        in
+        let pid_first = build_child "first.emo" out_first in
+        let pid_second = build_child "second.emo" out_second in
+        let wait_status pid =
+          match snd (Unix.waitpid [] pid) with
+          | Unix.WEXITED code -> code
+          | _ -> 1
+        in
+        let codes = (wait_status pid_first, wait_status pid_second) in
+        let check_build_code label output code =
+          if code <> 0 then
+            let log_path = output ^ ".log" in
+            let log =
+              if Sys.file_exists log_path then read_file log_path
+              else "(no log)"
+            in
+            Alcotest.failf "%s: build exit %d\n%s" label code log
+        in
+        check_build_code "first build" out_first (fst codes);
+        check_build_code "second build" out_second (snd codes);
+        check_run "first binary" (run_cmd (Filename.quote out_first)) "first\n";
+        check_run "second binary"
+          (run_cmd (Filename.quote out_second))
+          "second\n";
+        let build_entries =
+          Array.to_list (Sys.readdir (Filename.concat dir ".emo-build"))
+        in
+        Alcotest.(check bool)
+          "the fixed-name main.c copy is published" true
+          (contains
+             (read_file (Filename.concat dir ".emo-build/main.c"))
+             "#include \"emo_c_runtime.h\"");
+        Alcotest.(check bool)
+          "no temporary scratch files or directories left behind" false
+          (List.exists (fun n -> contains n ".tmp-") build_entries));
   ]
 
 (* The defects CHECK.md recorded and their fixes: a message sent on
