@@ -61,6 +61,23 @@ class EReturn {
   }
 }
 
+// A break or continue written inside a receive branch binds to the loop
+// around the receive, which sits outside the dispatch callback's
+// function boundary: the branch throws the jump and the loop's catch
+// turns it back into its own `break`/`continue`.
+class EBreak {
+  id: number;
+  constructor(id: number) {
+    this.id = id;
+  }
+}
+class EContinue {
+  id: number;
+  constructor(id: number) {
+    this.id = id;
+  }
+}
+
 // The root process is the program: once it ends, every task still
 // parked is dropped. Closing the handles they were parked on is what
 // wakes them, so each resumption point calls _endIfShutdown before it
@@ -2186,30 +2203,20 @@ const E: any = {
   // first message it matches (returning E.noMatch when none does); non-
   // matching messages stay in the mailbox in order; no match means the
   // task waits for the next delivery. A branch that RETURNS A VALUE
-  // from its enclosing def throws EReturn(value) — the value answers
-  // this receive here, not the process wrapper: a receive inside a
-  // method or a callee def would otherwise end the whole program at
-  // the wrapper, the return silently lost. The value may be anything
-  // the language can produce — including the Bool false — so the
-  // no-match test compares against the unique sentinel, never a value.
+  // from its enclosing def throws EReturn(value), which propagates past
+  // this receive to the function's wrapper; a jump out of a branch
+  // throws EBreak/EContinue the enclosing loop catches. The no-match
+  // test compares against the unique sentinel, never a value.
   async receive(dispatch: (msg: any) => Promise<any>): Promise<any> {
     const pid = _host.currentPid();
     if (pid === null) throw new Error("receive() outside a process");
-    const taken = async (msg: any): Promise<any> => {
-      try {
-        return await dispatch(msg);
-      } catch (e) {
-        if (e instanceof EReturn) return e.value;
-        throw e;
-      }
-    };
     for (;;) {
       const q = _mailboxes.get(pid)!;
       let i = 0;
       while (i < q.length) {
         const msg = q[i];
         q.splice(i, 1);
-        const r = await taken(msg);
+        const r = await dispatch(msg);
         if (r !== E_NO_MATCH) return r;
         q.splice(i, 0, msg);
         i++;
@@ -2218,7 +2225,7 @@ const E: any = {
       // message (send hands it to the waiter, not to the mailbox).
       const fresh = await new Promise<any>((res) => _waiters.set(pid, res));
       _endIfShutdown();
-      const r = await taken(fresh);
+      const r = await dispatch(fresh);
       if (r !== E_NO_MATCH) return r;
       // No branch took it: keep it at the head so FIFO order holds.
       q.unshift(fresh);

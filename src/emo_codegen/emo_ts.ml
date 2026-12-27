@@ -13,10 +13,15 @@ type env = {
   mutable refs : string list; (* mutable local bindings, innermost first *)
   mutable fresh : int; (* unique scrutinee names *)
   mutable in_receive : bool; (* lowering a receive's branch bodies *)
-  mutable in_loop : bool;
-      (* a loop sits between here and the nearest function boundary:
-         native break/continue are legal exactly when this holds —
-         receive arms and arrow blocks cross a boundary and reset it *)
+  mutable boundary : int;
+      (* how many receive callbacks sit between the code being emitted
+         and the enclosing function: a loop opened at a smaller number
+         is reached across a function boundary, so its break/continue
+         throws EBreak/EContinue and the loop catches them *)
+  mutable loops : (int * int * bool ref) list;
+      (* enclosing loops, innermost first: id, boundary at opening, and
+         whether a branch jump crosses a receive callback into it *)
+  mutable loop_next : int;
   mutable root_receive : bool;
       (* lowering the root body's final statement when it is a
          receive: each taken branch marks the program ended before the
@@ -32,6 +37,33 @@ let put env fmt = Printf.ksprintf (Buffer.add_string env.buf) fmt
 let fresh env =
   env.fresh <- env.fresh + 1;
   Printf.sprintf "__s%d" env.fresh
+
+(* A function body catches EReturn thrown by a receive branch inside it
+   and answers the returned value; anything else propagates. *)
+let wrap_return (body : string) : string =
+  Printf.sprintf
+    "try {\n\
+     %s\n\
+     } catch (__e$: any) {\n\
+    \  if (__e$ instanceof EReturn) return __e$.value;\n\
+    \  throw __e$;\n\
+     }"
+    body
+
+(* A loop that a receive branch's break/continue escapes catches the
+   jump targeted at it and performs the native statement in place. *)
+let wrap_loop_body (id : int) (needs : bool ref) (body : string) : string =
+  if not !needs then body
+  else
+    Printf.sprintf
+      "try {\n\
+       %s\n\
+       } catch (__e$: any) {\n\
+      \  if (__e$ instanceof EBreak && __e$.id === %d) break;\n\
+      \  if (__e$ instanceof EContinue && __e$.id === %d) continue;\n\
+      \  throw __e$;\n\
+       }"
+      body id id
 
 (* A local's JavaScript name: an Emo parameter or binding named
    `public`, `static`, `let`, or any other word JavaScript reserves
@@ -468,16 +500,22 @@ let rec expr env (e : Emo_ir.expr) : string =
       in
       let saved = env.refs in
       let saved_name = env.fname in
-      let saved_loop = env.in_loop in
+      let saved_receive = env.in_receive in
+      let saved_boundary = env.boundary in
+      let saved_loops = env.loops in
       env.fname <- "";
+      env.in_receive <- false;
       (* a block is a function boundary: its body may not jump out to
          an enclosing loop *)
-      env.in_loop <- false;
+      env.boundary <- 0;
+      env.loops <- [];
       let body = stmts env cbody ~tail:true in
       env.fname <- saved_name;
       env.refs <- saved;
-      env.in_loop <- saved_loop;
-      Printf.sprintf "(async (%s) => {\n%s\n})" params body
+      env.in_receive <- saved_receive;
+      env.boundary <- saved_boundary;
+      env.loops <- saved_loops;
+      Printf.sprintf "(async (%s) => {\n%s\n})" params (wrap_return body)
   | Emo_ir.Global_var g -> Printf.sprintf "(%s.v)" (global_cell g)
 
 (* Sequenced statements: every line ends with `;`; a tail position
@@ -548,11 +586,11 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
       let root_receive = env.root_receive in
       env.root_receive <- false;
       let saved = env.in_receive in
-      let saved_loop = env.in_loop in
       env.in_receive <- true;
       (* the dispatch runs inside the receive callback — a function
-         boundary: no enclosing loop's break/continue reaches past it *)
-      env.in_loop <- false;
+         boundary: a break/continue from a branch crosses it to the
+         loop around the receive and the loop catches the jump *)
+      env.boundary <- env.boundary + 1;
       let scratch = fresh env in
       let wrap_body body =
         if root_receive then
@@ -592,7 +630,7 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
       in
       let dispatch = chain branches in
       env.in_receive <- saved;
-      env.in_loop <- saved_loop;
+      env.boundary <- env.boundary - 1;
       env.root_receive <- root_receive;
       let receive =
         Printf.sprintf "await E.receive(async (%s) => {\n%s\n})" scratch
@@ -606,14 +644,7 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
   | Raise e -> Printf.sprintf "E.throwException(%s);" (expr env e)
   | Return_stmt e -> (
       if env.in_receive then
-        match e.Emo_ir.desc with
-        | Emo_ir.Call { func = g; args } when g = env.fname ->
-            (* a receive branch's tail call continues the loop as a
-               plain await-recursion *)
-            let args_code = String.concat ", " (List.map (expr env) args) in
-            Printf.sprintf "return await %s(%s);" (Emo_ir.sanitize_ident g)
-              args_code
-        | _ -> Printf.sprintf "throw new EReturn(%s);" (expr env e)
+        Printf.sprintf "throw new EReturn(%s);" (expr env e)
       else
         match e.Emo_ir.desc with
         | Emo_ir.Call { func = g; args } when g = env.fname ->
@@ -643,16 +674,22 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
             Printf.sprintf "{ %s%scontinue __emo_driver; }" evals assigns
         | _ -> Printf.sprintf "return %s;" (expr env e))
   | While { cond; body; _ } ->
-      (* Native loop; break/continue are the target's own. Body
-         bindings are loop-scoped (the refs stack restores), and a Void
-         body ending here falls off as undefined. *)
+      (* Native loop; break/continue are the target's own unless a
+         receive branch crosses this loop's function boundary, in which
+         case the loop catches the jump. Body bindings are loop-scoped
+         (the refs stack restores), and a Void body ending here falls
+         off as undefined. *)
       let saved_refs = env.refs in
-      let saved_loop = env.in_loop in
-      env.in_loop <- true;
+      let saved_loops = env.loops in
       let cond_code = Printf.sprintf "E.truthy(%s)" (expr env cond) in
+      env.loop_next <- env.loop_next + 1;
+      let id = env.loop_next in
+      let needs = ref false in
+      env.loops <- (id, env.boundary, needs) :: saved_loops;
       let body_code = stmts env body ~tail:false in
       env.refs <- saved_refs;
-      env.in_loop <- saved_loop;
+      env.loops <- saved_loops;
+      let body_code = wrap_loop_body id needs body_code in
       let loop = Printf.sprintf "while (%s) {\n%s\n}" cond_code body_code in
       if tail then loop ^ "\nreturn undefined;" else loop
   | For { init; cond; post; body; _ } -> (
@@ -664,10 +701,9 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
       match init with
       | Emo_ir.Let { mutable_ = true; name; init = init_expr } ->
           let saved_refs = env.refs in
-          let saved_loop = env.in_loop in
+          let saved_loops = env.loops in
           let init_code = expr env init_expr in
           env.refs <- name :: env.refs;
-          env.in_loop <- true;
           let cond_code = Printf.sprintf "E.truthy(%s)" (expr env cond) in
           let post_code =
             match post with
@@ -679,20 +715,38 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
                   ("ts: the `for` post assigns the non-mutable `" ^ pn ^ "`")
             | _ -> failwith "ts: this `for` post clause"
           in
+          env.loop_next <- env.loop_next + 1;
+          let id = env.loop_next in
+          let needs = ref false in
+          env.loops <- (id, env.boundary, needs) :: saved_loops;
           let body_code = stmts env body ~tail:false in
           env.refs <- saved_refs;
-          env.in_loop <- saved_loop;
+          env.loops <- saved_loops;
+          let body_code = wrap_loop_body id needs body_code in
           let loop =
             Printf.sprintf "{\nlet %s = { v: %s };\nfor (; %s; %s) {\n%s\n}\n}"
               (ts_local name) init_code cond_code post_code body_code
           in
           if tail then loop ^ "\nreturn undefined;" else loop
       | _ -> failwith "ts: the `for` header binds a `var`")
-  | Break ->
-      if env.in_loop then "break;" else failwith "ts: `break` outside a loop"
-  | Continue ->
-      if env.in_loop then "continue;"
-      else failwith "ts: `continue` outside a loop"
+  | Break -> (
+      match env.loops with
+      | [] -> failwith "ts: `break` outside a loop"
+      | (id, opened_at, needs) :: _ ->
+          if env.boundary > opened_at then begin
+            needs := true;
+            Printf.sprintf "throw new EBreak(%d);" id
+          end
+          else "break;")
+  | Continue -> (
+      match env.loops with
+      | [] -> failwith "ts: `continue` outside a loop"
+      | (id, opened_at, needs) :: _ ->
+          if env.boundary > opened_at then begin
+            needs := true;
+            Printf.sprintf "throw new EContinue(%d);" id
+          end
+          else "continue;")
 
 (* A branch body is a block of its own, the way a loop body is: a `var`
    declared inside goes out of scope where the block closes, and its ref
@@ -754,8 +808,14 @@ let emit_func env (f : Emo_ir.func) : string =
   in
   let saved_name = env.fname in
   let saved_params = env.fparams in
+  let saved_receive = env.in_receive in
+  let saved_boundary = env.boundary in
+  let saved_loops = env.loops in
   env.fname <- f.Emo_ir.fname;
   env.fparams <- List.map (fun (p, _) -> ts_local p) f.Emo_ir.fparams;
+  env.in_receive <- false;
+  env.boundary <- 0;
+  env.loops <- [];
   let tramp = trampoline env f in
   let body =
     stmts env
@@ -764,6 +824,9 @@ let emit_func env (f : Emo_ir.func) : string =
   in
   env.fname <- saved_name;
   env.fparams <- saved_params;
+  env.in_receive <- saved_receive;
+  env.boundary <- saved_boundary;
+  env.loops <- saved_loops;
   if f.Emo_ir.fparams = [] && List.mem f.Emo_ir.fname !const_thunks then
     (* A const thunk: the initializer runs once, the module-level cache
        serves every later read — an allocating initializer keeps its
@@ -778,22 +841,19 @@ let emit_func env (f : Emo_ir.func) : string =
       \  }\n\
       \  return %s__emo_cache;\n\
        }"
-      f.Emo_ir.fname f.Emo_ir.fname f.Emo_ir.fname body f.Emo_ir.fname
+      f.Emo_ir.fname f.Emo_ir.fname f.Emo_ir.fname (wrap_return body)
+      f.Emo_ir.fname
   else if tramp then
     (* `break` closes the driver on the base case: a Void def falls off
        the end of its body, and without it the `for (;;)` spins forever
        (float.copy_range hung the typescript target this way). A body
        that ends in `return` or `continue` never reaches it. *)
-    Printf.sprintf
-      "async function %s(%s) {\n\
-      \  __emo_driver: for (;;) {\n\
-       %s\n\
-      \  break;\n\
-      \  }\n\
-       }"
-      f.Emo_ir.fname params body
+    Printf.sprintf "async function %s(%s) {\n%s\n}" f.Emo_ir.fname params
+      (wrap_return
+         (Printf.sprintf "__emo_driver: for (;;) {\n%s\n  break;\n}" body))
   else
-    Printf.sprintf "async function %s(%s) {\n%s\n}" f.Emo_ir.fname params body
+    Printf.sprintf "async function %s(%s) {\n%s\n}" f.Emo_ir.fname params
+      (wrap_return body)
 
 (* The `X.new(...)` entry points: the IR lowers constructor calls to
    the mangled factory name; the factory builds the class instance
@@ -871,6 +931,16 @@ let emit_class env (c : Emo_ir.class_) : string =
           | [] -> ("self", [])
         in
         let saved = env.refs in
+        let saved_name = env.fname in
+        let saved_params = env.fparams in
+        let saved_receive = env.in_receive in
+        let saved_boundary = env.boundary in
+        let saved_loops = env.loops in
+        env.fname <- "";
+        env.fparams <- [];
+        env.in_receive <- false;
+        env.boundary <- 0;
+        env.loops <- [];
         let params_code = String.concat ", " real_params in
         let body =
           stmts env
@@ -878,9 +948,14 @@ let emit_class env (c : Emo_ir.class_) : string =
             ~tail:false
         in
         env.refs <- saved;
+        env.fname <- saved_name;
+        env.fparams <- saved_params;
+        env.in_receive <- saved_receive;
+        env.boundary <- saved_boundary;
+        env.loops <- saved_loops;
         Printf.sprintf
           "  async __emo_init(%s) {\n    const %s = this;\n%s\n  }\n"
-          params_code self_param body
+          params_code self_param (wrap_return body)
   in
   let methods =
     String.concat "\n"
@@ -892,15 +967,30 @@ let emit_class env (c : Emo_ir.class_) : string =
              | self_ :: rest -> (fst self_, List.map fst rest)
              | [] -> ("self", [])
            in
+           let saved_name = env.fname in
+           let saved_params = env.fparams in
+           let saved_receive = env.in_receive in
+           let saved_boundary = env.boundary in
+           let saved_loops = env.loops in
+           env.fname <- "";
+           env.fparams <- [];
+           env.in_receive <- false;
+           env.boundary <- 0;
+           env.loops <- [];
            let params_code = String.concat ", " real_params in
            let body =
              stmts env
                (Emo_ir.check_params_stmt m.Emo_ir.fchecks m.Emo_ir.fbody)
                ~tail:true
            in
+           env.fname <- saved_name;
+           env.fparams <- saved_params;
+           env.in_receive <- saved_receive;
+           env.boundary <- saved_boundary;
+           env.loops <- saved_loops;
            Printf.sprintf "  async %s(%s) {\n    const %s = this;\n%s\n  }"
              (Emo_ir.sanitize_ident (member_name c m))
-             params_code self_param body)
+             params_code self_param (wrap_return body))
          c.Emo_ir.cmethods)
   in
   Printf.sprintf
@@ -932,7 +1022,9 @@ let emit_program (program : Emo_ir.program) : string =
       fname = "";
       fparams = [];
       in_receive = false;
-      in_loop = false;
+      boundary = 0;
+      loops = [];
+      loop_next = 0;
       root_receive = false;
       fforeigns =
         List.filter_map
@@ -974,6 +1066,11 @@ let emit_program (program : Emo_ir.program) : string =
      not its locals, so none of their names may reach the entry's
      emission as a cell. *)
   env.refs <- [];
+  env.fname <- "";
+  env.fparams <- [];
+  env.in_receive <- false;
+  env.boundary <- 0;
+  env.loops <- [];
   (* The module-level `var`s initialize in declaration order before the
      entry's own top level, mirroring the interpreter: each initializer
      evaluates once, and the cell keeps the value it lands. *)

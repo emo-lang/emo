@@ -8701,6 +8701,211 @@ receive {
       "7\n";
   ]
 
+(* Receive-branch control flow on typescript (BUG-10): a return inside a
+   branch returns from the enclosing def (or ends the top-level run), and
+   a break/continue crosses the dispatch callback to the enclosing loop. *)
+let typescript_receive_tests =
+  let ts_case name source expected =
+    tc (Printf.sprintf "%s on typescript" name) (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry ("ts-receive-" ^ name) source in
+        let out = Filename.concat (Filename.dirname entry) "app" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out);
+        check_run "typescript"
+          (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
+          expected)
+  in
+  [
+    ts_case "a bare top-level return ends the run"
+      {|
+def sender(boss Pid) {
+  boss <- 1
+}
+const me = self_pid()
+do sender(me)
+receive {
+  n then {
+    println("got ${n}")
+    return
+  }
+}
+println("not reached")
+|}
+      "got 1\n";
+    ts_case "a valued return from a branch inside a loop answers the def"
+      {|
+def sender(boss Pid) {
+  boss <- 7
+}
+def ask(boss Pid) Int64 {
+  var i = 0
+  while i < 5 {
+    receive {
+      n then {
+        return n + 1
+      }
+    }
+    i = i + 1
+  }
+  return 0
+}
+def main() {
+  const me = self_pid()
+  do sender(me)
+  println("answer " + ask(me).to_string())
+}
+main()
+|}
+      "answer 8\n";
+    ts_case "a break or a continue inside a branch leaves its loop"
+      {|
+def sender(boss Pid) {
+  boss <- (1, 10)
+  boss <- (2, 20)
+  boss <- 4
+  boss <- 3
+  boss <- 6
+}
+
+def ints(boss Pid) {
+  boss <- 5
+  boss <- 7
+  boss <- 9
+}
+
+def stops(boss Pid) Int64 {
+  var got = 0
+  while true {
+    receive {
+      (a, b) then {
+        got = got + a
+        if a == 2 {
+          break
+        }
+      }
+    }
+  }
+  return got
+}
+
+def skips(boss Pid) Int64 {
+  var last = 0
+  for var i = 0; i < 6; i = i + 2 {
+    receive {
+      n when n % 2 == 0 then {
+        continue
+      }
+      n then {
+        last = n
+      }
+    }
+  }
+  return last
+}
+
+def through(boss Pid) Int64 {
+  var got = 0
+  while true {
+    receive {
+      n then {
+        receive {
+          m then {
+            got = got + n + m
+            break
+          }
+        }
+      }
+    }
+  }
+  return got
+}
+
+def main() {
+  const me = self_pid()
+  do sender(me)
+  println(stops(me))
+  println(skips(me))
+  do ints(me)
+  println(through(me))
+}
+
+main()
+|}
+      "3\n3\n12\n";
+    ts_case "nested loops and continue inside branches stay in scope"
+      {|
+def sender(boss Pid) {
+  boss <- 1
+  boss <- 2
+  boss <- 3
+}
+
+def nested(boss Pid) Int64 {
+  var outer = 0
+  var innerhits = 0
+  for var i = 0; i < 3; i = i + 1 {
+    outer = outer + 1
+    var j = 0
+    while j < 3 {
+      j = j + 1
+      receive {
+        n then {
+          innerhits = innerhits + n
+          break
+        }
+      }
+    }
+  }
+  return outer * 100 + innerhits
+}
+
+def concount(boss Pid) Int64 {
+  var n = 0
+  while n < 6 {
+    n = n + 1
+    receive {
+      x when x % 2 == 0 then {
+        continue
+      }
+      x then {
+        n = n + x
+      }
+    }
+    n = n + 10
+  }
+  return n
+}
+
+def main() {
+  const me = self_pid()
+  do sender(me)
+  println(nested(me))
+  do sender(me)
+  println(concount(me))
+}
+main()
+|}
+      "306\n12\n";
+    ts_case "a closure catches its own branch return"
+      {|
+def main() {
+  const me = self_pid()
+  const f = -> () {
+    receive {
+      n then {
+        return n + 1
+      }
+    }
+  }
+  me <- 7
+  println(f())
+}
+main()
+|}
+      "8\n";
+  ]
+
 (* The metal's memory model after the Bytes wall's close (2026-11-25):
    a Bytes is a counted kind, and the three shapes below are the ones
    the counting exposed. The element write's index used to ride a temp
@@ -11421,6 +11626,7 @@ let () =
       ("c_tls", c_tls_tests);
       ("root_end", root_end_tests);
       ("typescript_deadlock", typescript_deadlock_tests);
+      ("typescript_receive", typescript_receive_tests);
       ("wasm_block", wasm_block_tests);
       ("wasm_receive", wasm_receive_tests);
       ("cross_target", cross_target_tests);
