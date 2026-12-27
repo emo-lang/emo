@@ -17,6 +17,10 @@ type env = {
       (* a loop sits between here and the nearest function boundary:
          native break/continue are legal exactly when this holds —
          receive arms and arrow blocks cross a boundary and reset it *)
+  mutable root_receive : bool;
+      (* lowering the root body's final statement when it is a
+         receive: each taken branch marks the program ended before the
+         microtasks its own send queued run (BUG-06) *)
   mutable fname : string; (* the function being emitted, for trampolining *)
   mutable fparams : string list; (* its parameters, in order *)
   fforeigns : string list;
@@ -541,6 +545,8 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
   | Send { target; message } ->
       Printf.sprintf "E.send(%s, %s);" (expr env target) (expr env message)
   | Receive { branches } ->
+      let root_receive = env.root_receive in
+      env.root_receive <- false;
       let saved = env.in_receive in
       let saved_loop = env.in_loop in
       env.in_receive <- true;
@@ -548,6 +554,11 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
          boundary: no enclosing loop's break/continue reaches past it *)
       env.in_loop <- false;
       let scratch = fresh env in
+      let wrap_body body =
+        if root_receive then
+          Printf.sprintf "try {\n%s\n} finally {\nE.markRootEnd();\n}" body
+        else body
+      in
       (* Same shape as `case`: guards nest inside the bindings' scope. *)
       let rec chain bs =
         match bs with
@@ -557,7 +568,7 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
             let bindings =
               String.concat "\n" (pattern_bindings scratch b.Emo_ir.pattern)
             in
-            let body = scoped env b.Emo_ir.body ~tail:false in
+            let body = wrap_body (scoped env b.Emo_ir.body ~tail:false) in
             let next = chain rest in
             match b.Emo_ir.guard with
             | Some g ->
@@ -582,6 +593,7 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
       let dispatch = chain branches in
       env.in_receive <- saved;
       env.in_loop <- saved_loop;
+      env.root_receive <- root_receive;
       let receive =
         Printf.sprintf "await E.receive(async (%s) => {\n%s\n})" scratch
           dispatch
@@ -921,6 +933,7 @@ let emit_program (program : Emo_ir.program) : string =
       fparams = [];
       in_receive = false;
       in_loop = false;
+      root_receive = false;
       fforeigns =
         List.filter_map
           (fun (f : Emo_ir.func) ->
@@ -971,10 +984,18 @@ let emit_program (program : Emo_ir.program) : string =
         [ Printf.sprintf "%s.v = %s;" (global_cell g) init_code ])
       program.Emo_ir.pglobals
   in
-  let root_body =
-    String.concat "\n"
-      (global_inits @ [ stmts env program.Emo_ir.pinit ~tail:false ])
+  let root_code =
+    match List.rev program.Emo_ir.pinit with
+    | [] -> ""
+    | last :: rev_rest ->
+        let prefix = stmts env (List.rev rev_rest) ~tail:false in
+        env.root_receive <-
+          (match last with Emo_ir.Receive _ -> true | _ -> false);
+        let last_code = stmt env last ~tail:false in
+        env.root_receive <- false;
+        if prefix = "" then last_code else prefix ^ "\n" ^ last_code
   in
+  let root_body = String.concat "\n" (global_inits @ [ root_code ]) in
   put env
     "\n\
      E.runMain(async () => {\n\

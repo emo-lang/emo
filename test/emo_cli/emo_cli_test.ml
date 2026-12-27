@@ -2511,6 +2511,55 @@ main()
           "7\n8\n9\n10\n11\n12\n13\n14\nrows=0\n");
   ]
 
+let typescript_deadlock_tests =
+  let refuses expected sentence (out, err, status) =
+    Alcotest.(check string) "output stops at the park" expected out;
+    Alcotest.(check bool)
+      "the scheduler's sentence in the envelope" true
+      (contains err ("error[E3010]: uncaught exception: " ^ sentence));
+    match status with
+    | Unix.WEXITED 70 -> ()
+    | Unix.WEXITED n -> Alcotest.fail (Printf.sprintf "exit %d: %s" n err)
+    | Unix.WSIGNALED n -> Alcotest.fail (Printf.sprintf "died on signal %d" n)
+    | Unix.WSTOPPED n -> Alcotest.fail (Printf.sprintf "stopped on signal %d" n)
+  in
+  let case dir name source check =
+    tc (Printf.sprintf "%s on typescript" name) (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry ("deadlock-ts-" ^ dir) source in
+        let out = Filename.concat (Filename.dirname entry) "app" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out);
+        check (run_cmd ("node " ^ Filename.quote (out ^ ".ts"))))
+  in
+  [
+    case "root" "an all-blocked program refuses with the scheduler's sentence"
+      {|
+println("before")
+receive {
+  1 then { println("got") }
+}
+|}
+      (refuses "before\n"
+         "all 1 waiting processes are blocked; no message will ever arrive");
+    case "three" "the refusal counts every waiting process"
+      {|
+def waiter(name String) {
+  receive {
+    1 then { println(name + " got") }
+  }
+}
+const a = do waiter("a")
+const b = do waiter("b")
+println("spawned")
+receive {
+  1 then { println("root got") }
+}
+|}
+      (refuses "spawned\n"
+         "all 3 waiting processes are blocked; no message will ever arrive");
+  ]
+
 let root_end_tests =
   [
     tc "the c root ending drops a runnable process" (fun () ->
@@ -2559,6 +2608,16 @@ let root_end_tests =
         check_run "typescript"
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
           "root done\n");
+    tc "the typescript root ending after a resume drops a woken process"
+      (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry "root-end-ts-resumed" root_end_resumed in
+        let out_ts = Filename.concat (Filename.dirname entry) "main" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out_ts);
+        check_run "typescript"
+          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
+          "root got\nroot done\n");
     tc "the beam root ending leaves nothing it spawned alive" (fun () ->
         if not (Lazy.force beam_ready) then Alcotest.skip ();
         skip_unless_beam ();
@@ -11186,6 +11245,7 @@ let () =
       ("c_examples", c_examples_tests);
       ("c_tls", c_tls_tests);
       ("root_end", root_end_tests);
+      ("typescript_deadlock", typescript_deadlock_tests);
       ("wasm_block", wasm_block_tests);
       ("cross_target", cross_target_tests);
       ("cross_target_is_kinds", cross_target_is_kinds);

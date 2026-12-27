@@ -1176,3 +1176,17 @@ _host = {
   method: nodeMethod,
   runtimeImpl: nodeRuntimeImpl,
 };
+
+// The event loop drained with processes still parked in receive: nothing
+// can wake them, so the program is deadlocked (the scheduler's E3012).
+// The root ending sets _shutdown and drops parked tasks instead, so only
+// a live root refuses.
+process.on("beforeExit", () => {
+  if (_shutdown || _waiters.size === 0) return;
+  const sentence =
+    "all " +
+    _waiters.size +
+    " waiting processes are blocked; no message will ever arrive";
+  console.error(E.renderError(new Error(sentence)));
+  process.exitCode = 70;
+});

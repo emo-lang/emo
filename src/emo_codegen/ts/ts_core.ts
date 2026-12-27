@@ -101,8 +101,12 @@ function _taskEnd(e: any): void {
 
 // The root body has ended. On Node that means the program has ended —
 // see the host's shutdownOnRootEnd.
-function endRoot(): void {
+function _markRootEnd(): void {
   if (_host.shutdownOnRootEnd()) _shutdown = true;
+}
+
+function endRoot(): void {
+  _markRootEnd();
   _host.shutdown();
 }
 
@@ -2244,6 +2248,14 @@ const E: any = {
 
   // Called by the emitted root body as it finishes — see endRoot above.
   endRoot,
+
+  // The root body's final receive marks the program ended synchronously
+  // as its branch returns, before the microtasks a branch's send queued
+  // run; the wrapper's finally reaches endRoot only after the receive's
+  // await hops (BUG-06).
+  markRootEnd(): void {
+    _markRootEnd();
+  },
 };
 
 // The built-in names that name a runtime kind: `v.is(T)` answers them by
