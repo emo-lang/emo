@@ -87,6 +87,7 @@ type expr = { ety : Emo_check.t; desc : expr_desc }
 and expr_desc =
   | Check_arg of { arg : expr; spec : param_check }
   | Const of Emo_ast.literal
+  | Void_value (* the Void value: a bare `return`, a Void fall-off *)
   | Type_ref of string (* a type name in value position: `is` targets *)
   | Var of string (* a local binding, or `self` *)
   | Global of string (* a mangled program-wide def *)
@@ -614,7 +615,7 @@ and lower_expr env (e : Ast.expr) : expr =
               cbody =
                 check_params_stmt
                   (param_checks_of_params params)
-                  (lower_scoped env params body);
+                  (void_tails env (lower_scoped env params body));
             };
       }
   | Ast.Unary (op, x) -> expr (Unary (op, lower_expr env x))
@@ -1408,7 +1409,7 @@ and lower_stmt env (s : Ast.stmt) : stmt =
       | _ -> raise (Lower_error "invalid assignment target"))
   | Ast.Return (Some e) -> Return_stmt (lower_expr env e)
   | Ast.Return None ->
-      Return_stmt { ety = Emo_check.Unknown; desc = Const (L_bool false) }
+      Return_stmt { ety = Emo_check.Void; desc = Void_value }
   | Ast.Raise e -> Raise (lower_expr env e)
   | Ast.If { cond; then_body; else_body } ->
       If
@@ -1544,7 +1545,7 @@ and lower_func env ~(module_path : string list) ~(mangled : string)
        hand the factory the call's Void value instead (found 2026-11-14:
        Digest.new returned the void box, and the first self cast
        trapped). *)
-    | Emo_check.Void when not ctor -> void_tails fbody
+    | Emo_check.Void when not ctor -> void_tails env fbody
     | _ -> fbody
   in
   {
@@ -1558,20 +1559,39 @@ and lower_func env ~(module_path : string list) ~(mangled : string)
     fforeign = None;
   }
 
-(* A Void body's exit-position bare call is a tail call, and every
-   backend's tail machinery keys on `Return_stmt (Call f)` — the
-   heartbeat's `tick_loop(ms, f)` trailing its own body, the receive
+(* A Void body's exit-position bare call to a closure is a tail call,
+   and every backend's tail machinery keys on `Return_stmt (Call f)` —
+   the heartbeat's `tick_loop(ms, f)` trailing its own body, the receive
    loop's per-branch call. The lowering makes the truth visible: the
    last statement of an exit-position block — the body, an `if`'s two
-   branches, a `case` or `receive` branch — when it is a bare call to a
-   named function, lowers as the return it is. Only a statement in that
-   position is an exit; a `call` before it keeps its effect, or the
-   rest of the block would become dead code. Loop bodies are not exits
-   and keep their effects; a first-class block call (`f()`) is a plain
-   exit — the backends cannot rebind it, and a closure's own tail stays
-   the call shape it already was. *)
-and void_tails (stmts : stmt list) : stmt list =
-  let is_tailable = function { desc = Call _; _ } -> true | _ -> false in
+   branches, a `case` or `receive` branch, an arrow block's body —
+   when it is a bare call to a closure (a def, a first-class block, an
+   instance method), lowers as the return it is. A call to anything
+   else (a builtin, a primitive method, a constructor) is not a tail
+   call whose answer the body wears: it keeps its effect and falls off
+   as Void. Only a statement in that position is an exit; a `call`
+   before it keeps its effect, or the rest of the block would become
+   dead code. Loop bodies are not exits and keep their effects. *)
+and void_tails env (stmts : stmt list) : stmt list =
+  let is_class_ctor func =
+    Hashtbl.fold
+      (fun _ sym acc ->
+        acc
+        ||
+        match sym with
+        | S_class { mangled; _ } -> String.equal mangled func
+        | _ -> false)
+      env.symbols false
+  in
+  let is_tailable = function
+    | { desc = Call_value _; _ } -> true
+    | { desc = Call { func; _ }; _ } -> not (is_class_ctor func)
+    | { desc = Method { self_; _ }; _ } -> (
+        match self_.ety with
+        | Emo_check.ClassType _ | Emo_check.InterfaceType _ -> true
+        | _ -> false)
+    | _ -> false
+  in
   let rec rewrite_exit (stmts : stmt list) : stmt list =
     match List.rev stmts with
     | [] -> []
@@ -1679,7 +1699,7 @@ let is_native = function
 let rec expr_native (special : string list) (e : expr) : bool =
   match e.desc with
   | Check_arg _ -> false
-  | Const _ | Type_ref _ -> true
+  | Const _ | Void_value | Type_ref _ -> true
   | Var _ -> true
   (* A def's value is its dynamic wrapper; the wrapper of a specialized
      def sits in the same rec group as the native bodies. *)
@@ -2555,8 +2575,8 @@ let lower (input : input) : program =
       | Make_exception { message; data; _ } ->
           g (match data with Some d -> g acc d | None -> acc) message
       | Closure { cbody; _ } -> stmt_reads cbody acc
-      | Const _ | Type_ref _ | Global _ | Global_var _ | Make_enum _
-      | Builder_new ->
+      | Const _ | Void_value | Type_ref _ | Global _ | Global_var _
+      | Make_enum _ | Builder_new ->
           acc
     and stmt_reads (ss : stmt list) (acc : string list) : string list =
       List.fold_left

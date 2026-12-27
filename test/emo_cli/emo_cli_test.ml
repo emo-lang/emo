@@ -3144,6 +3144,49 @@ const p = do waiter()
         Alcotest.(check bool)
           "no unused __args warning" false
           (contains !last_build_log "unused variable '__args'"));
+    (* A binding a def never reads keeps its initialization but the C
+       emitter casts it to void, so -Wall stays quiet about a legal
+       program's dead locals and native case bindings. *)
+    tc "an unread def binding builds without a host warning" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-unused-binding"
+            {|def f(n Int64) Int64 {
+  const unused = n + 2
+  var also_unused = n * 3
+  return n
+}
+
+def g(n Int64) Int64 {
+  case n {
+    x then { return n + 1 }
+    default then { return 0 }
+  }
+}
+
+def loop(n Int64) Int64 {
+  var total = 0
+  for var i = 0; i < n; i = i + 1 {
+    const unused_loop = i + 2
+    total = total + 1
+  }
+  return total
+}
+
+def main() {
+  println(f(5))
+  println(g(7))
+  println(loop(3))
+}
+main()
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        Alcotest.(check bool)
+          "no unused-variable warning" false
+          (contains !last_build_log "unused variable");
+        check_run "c" (run_cmd (Filename.quote bin)) "5\n8\n3\n");
     tc "a receive branch local with an early return builds and runs" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry =
@@ -11192,6 +11235,248 @@ let cross_target_is_kinds =
               (check_out target is_ref_metal_out)))
       [ "c"; "riscv64" ]
 
+let void_body_source =
+  {|
+class Boxed {
+  def value() Int64 { return 7 }
+}
+def bound() Void {
+  const k = 3
+}
+def assigned() Void {
+  var n = 1
+  n = n + 2
+}
+def stored() Void {
+  var xs = [1, 2, 3]
+  xs[0] = 5
+}
+def sent() Void {
+  const me = self_pid()
+  me <- 1
+}
+def printed() Void {
+  println("x")
+}
+def method() Void {
+  "abc".length()
+}
+def bare() Void {
+  return
+}
+def empty() Void {
+}
+def named() Int64 { return 42 }
+def tail_named() Void {
+  named()
+}
+def tail_arrow() Void {
+  const f = -> { return 9 }
+  f()
+}
+def tail_method() Void {
+  const c = Boxed.new()
+  c.value()
+}
+def main() {
+  println(bound())
+  println(assigned())
+  println(stored())
+  println(sent())
+  println(printed())
+  println(method())
+  println(bare())
+  println(empty())
+  println(tail_named())
+  println(tail_arrow())
+  println(tail_method())
+  println(bound().is(Void))
+  println(bound().to_string())
+  const m = { "v": bound(), "n": 1 }
+  println(m.get("v").is(Void))
+  println(m.get("v") == bound())
+  println([bound(), assigned()])
+  println((bound(), 1))
+  println(m)
+}
+main()
+|}
+
+let void_body_out =
+  "void\n\
+   void\n\
+   void\n\
+   void\n\
+   x\n\
+   void\n\
+   void\n\
+   void\n\
+   void\n\
+   42\n\
+   9\n\
+   7\n\
+   true\n\
+   void\n\
+   true\n\
+   true\n\
+   [void, void]\n\
+   (void, 1)\n\
+   {\"v\": void, \"n\": 1}\n"
+
+let void_toplevel_return_source =
+  {|def main() {
+  println("a")
+}
+println("start")
+if true {
+  return
+}
+println("after")
+|}
+
+let void_receive_tail_source =
+  {|def named(tag Int64) Int64 {
+  return tag + 40
+}
+def plain() Void {
+  self_pid() <- 1
+  receive {
+    n then {
+      println("got ${n}")
+    }
+  }
+}
+def tailed() Void {
+  self_pid() <- 2
+  receive {
+    n then {
+      named(n)
+    }
+  }
+}
+def main() {
+  println(plain())
+  println(tailed())
+}
+main()
+|}
+
+let void_receive_tail_out = "got 1\nvoid\n42\n"
+
+let cross_target_void_bodies =
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 1024 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let run_built ~target name source expected =
+    let entry = scratch_entry name source in
+    let dir = Filename.dirname entry in
+    let out = Filename.concat dir "app" in
+    let check (o, e, s) = check_run target (o, e, s) expected in
+    match target with
+    | "c" ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
+        check (run_cmd (Filename.quote out))
+    | "typescript" ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out);
+        check (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
+    | "wasm" ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        check_build_result "build exit" 0 (build_entry ~target:"wasm" entry out);
+        check
+          (run_cmd
+             (Printf.sprintf "node %s %s"
+                (Filename.quote (Lazy.force wasm_runner_path))
+                (Filename.quote (out ^ ".wasm"))))
+    | "beam" ->
+        skip_unless_beam ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        check_build_result "build exit" 0 (build_entry ~target:"beam" entry out);
+        check
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+    | "riscv64" ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let elf = out ^ ".elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check (riscv64_payload serial, err, status)
+    | _ -> invalid_arg target
+  in
+  let all_targets = [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ] in
+  let hosted = [ "c"; "typescript"; "wasm"; "beam" ] in
+  [
+    tc "a Void body answers the interpreter's value on the interpreter"
+      (fun () ->
+        let entry = scratch_entry "void-body-interp" void_body_source in
+        Alcotest.(check string)
+          "interpreter output" void_body_out (interp_out entry));
+  ]
+  @ List.map
+      (fun target ->
+        tc
+          (Printf.sprintf "a Void body answers the interpreter's value on %s"
+             target)
+          (fun () ->
+            run_built ~target ("void-body-" ^ target) void_body_source
+              void_body_out))
+      all_targets
+  @ [
+      tc "a top-level bare return ends the run as Void" (fun () ->
+          let entry =
+            scratch_entry "void-toplevel-return" void_toplevel_return_source
+          in
+          Alcotest.(check string) "interpreter output" "start\n"
+            (interp_out entry));
+    ]
+  @ List.map
+      (fun target ->
+        tc
+          (Printf.sprintf "a top-level bare return ends the run on %s" target)
+          (fun () ->
+            run_built ~target
+              ("void-toplevel-return-" ^ target)
+              void_toplevel_return_source "start\n"))
+      all_targets
+  @ [
+      tc "a tail receive branch answers Void or the closure's value" (fun () ->
+          let entry =
+            scratch_entry "void-receive-tail" void_receive_tail_source
+          in
+          Alcotest.(check string) "interpreter output" void_receive_tail_out
+            (interp_out entry));
+    ]
+  @ List.map
+      (fun target ->
+        tc
+          (Printf.sprintf "a tail receive branch answers on %s" target)
+          (fun () ->
+            run_built ~target
+              ("void-receive-tail-" ^ target)
+              void_receive_tail_source void_receive_tail_out))
+      hosted
+
 let arg_bind_rows =
   [
     ( "string_param",
@@ -11703,6 +11988,7 @@ let () =
       ("wasm_receive", wasm_receive_tests);
       ("cross_target", cross_target_tests);
       ("cross_target_is_kinds", cross_target_is_kinds);
+      ("cross_target_void_bodies", cross_target_void_bodies);
       ("cross_target_arg_bind", cross_target_arg_bind);
       ("cross_target_debug_quote", cross_target_debug_quote);
       ("cross_target_refusal", cross_target_refusal_tests);

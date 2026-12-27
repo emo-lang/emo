@@ -829,7 +829,7 @@ let rec closure_free ~(cparams : (string * Emo_check.t) list)
         List.iter ex args
     | Builtin { args; _ } | Runtime_impl { args; _ } -> List.iter ex args
     | Box_new x | Atomic_new x | Bytes_new x | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Make_exception { message; data } ->
         ex message;
         Option.iter ex data
@@ -936,7 +936,7 @@ let rec captured_names (body : Emo_ir.stmt list) : string list =
         List.iter ex args
     | Builtin { args; _ } | Runtime_impl { args; _ } -> List.iter ex args
     | Box_new x | Atomic_new x | Bytes_new x | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Make_exception { message; data } ->
         ex message;
         Option.iter ex data
@@ -1400,7 +1400,7 @@ let rec pool_expr env (ctr : int ref) (e : Emo_ir.expr) : unit =
          shadowing [cell_live] keeps exact is not its to mirror; the
          overcount only widens the frame. *)
       if List.mem n env.captured && may_own e.Emo_ir.ety then incr ctr
-  | Const _ | Type_ref _ | Make_enum _ -> ()
+  | Const _ | Void_value | Type_ref _ | Make_enum _ -> ()
   | Builder_new -> if may_own e.Emo_ir.ety then incr ctr
 
 let rec pool_stmt env (ctr : int ref) (f : frame) (s : Emo_ir.stmt) : unit =
@@ -1759,6 +1759,7 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       else put env "    la a0, %s\n" (cell_label env i 0)
   | Const (Emo_ast.L_bool b) ->
       put env "    li a0, %d\n" (if b then bool_true else bool_false)
+  | Void_value -> put env "    li a0, %d\n" void_imm
   | Const (Emo_ast.L_char c) -> put env "    li a0, %d\n" (char_imm c)
   | Const (Emo_ast.L_byte n) -> put env "    li a0, %d\n" (byte_imm n)
   | Const (Emo_ast.L_float f) ->
@@ -4621,7 +4622,7 @@ and emit_tail env (e : Emo_ir.expr) : bool =
           true
       | None -> false)
   | Call_value { f; args }
-    when result_compatible R_word (mine ()) && not (crossing None args) ->
+    when mine () = R_word && not (crossing None args) ->
       let ff = frame () in
       let fslot = temp_offset env 0 in
       emit_expr env 1 f;
@@ -5123,14 +5124,23 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
         (* the claim rides home to the caller, whose site pools it *)
         if f.fconv.cresult = R_word && slot_owns env e.Emo_ir.ety then
           put env "    call emo_retain\n";
-        (* a bare `return` in a Void body leaves the last internal word
-           in a0 — the same nothing-answer the fall-off normalizes, and
-           a typed-conv Void method (R_void) hands it to a gradual
-           caller's pool just the same *)
-        if
-          (f.fconv.cresult = R_word || f.fconv.cresult = R_void)
-          && e.Emo_ir.ety = Emo_check.Void
-        then put env "    li a0, %d\n" void_imm;
+        (* a bare `return` in a Void body answers the Void immediate; a
+           Void body carrying a lowerer-made closure tail call answers
+           the callee's value, boxing a native numeric result into the
+           tagged word the caller reads *)
+        (match f.fconv.cresult with
+        | R_void when e.Emo_ir.ety = Emo_check.Void ->
+            put env "    li a0, %d\n" void_imm
+        | R_void -> (
+            match e.Emo_ir.ety with
+            | Emo_check.Int64 when env.native ->
+                call_runtime env "emo_box_i64"
+            | Emo_check.Float64 when env.native ->
+                call_runtime env "emo_box_f64"
+            | _ -> ())
+        | R_word when e.Emo_ir.ety = Emo_check.Void ->
+            put env "    li a0, %d\n" void_imm
+        | _ -> ());
         if (not env.native) && not (List.mem f.fname !const_thunks) then
           emit_unbox_result env f.fconv.cresult;
         if env.owned <> [] then begin
@@ -5865,50 +5875,12 @@ let emit_function env ~(label : string) ~(fname : string)
   if !gctr > f.pool then f.pool <- !gctr;
   put env "%s:\n" f.body_start;
   emit_stmts env body;
-  (* Fall-off: the statement walk already left a final expression
-     statement's value in a0 (fa0 for a Float64-typed fall-off in a
-     native body); a Void body just returns. The result's claim rides
-     home to the caller — taken only when the body's last statement
-     really is a value expression of a claimable type (T8.7's pool). *)
-  (match (conv.cresult, List.rev body) with
-  | (R_int64 | R_float64), Emo_ir.Effect e :: _ ->
-      unbox_result_mismatch env conv.cresult e.Emo_ir.ety
+  (* Fall-off: a body that reaches here is a Void block — a def with
+     a value result returns through `Return_stmt`'s jump — so whatever
+     the last statement left in a0 answers the Void immediate. *)
+  (match conv.cresult with
+  | R_word | R_void -> put env "    li a0, %d\n" void_imm
   | _ -> ());
-  if conv.cresult = R_word then begin
-    (* a trailing expression whose type names a claimable kind hands
-       its value to the caller — the counted kinds since the mailbox's
-       accounting (T18.1): a tuple or array answer whose birth claim
-       the drain releases would hand the caller a freed block. An
-       Unknown one keeps the old no-retain shape: println and friends
-       leave nothing honest in a0, and a retain over that garbage
-       writes a header wherever the word points. *)
-    let trailing_claims =
-      match List.rev body with
-      | Emo_ir.Effect e :: _ -> (
-          match e.Emo_ir.ety with
-          | Emo_check.Unknown -> false
-          | _ -> slot_owns env e.Emo_ir.ety)
-      | _ -> false
-    in
-    if trailing_claims then put env "    call emo_retain\n"
-  end;
-  (* The nothing-answer: a body whose last statement is no value
-     expression at all (a void `if`, a loop) — or whose trailing
-     statement is a Void call — leaves the last internal word in a0,
-     and a dynamic call site pools that word as the answer and its
-     drain releases a claim nobody handed over: the generic tree's
-     premature free (an erased-T receiver's Void method). This rides
-     every convention — a typed-conv Void body (R_void) reaches here
-     with its merge's leftover in a0 just the same, and its gradual
-     callers pool whatever lands. Answer the Void immediate — its own
-     kind, so a gradual holder tells Void from Bool false — one a
-     dynamic caller may pool and release without harm (an immediate,
-     no-op). *)
-  (match List.rev body with
-  | Emo_ir.Effect e :: _ when e.Emo_ir.ety <> Emo_check.Void -> ()
-  | _ ->
-      if conv.cresult = R_word || conv.cresult = R_void then
-        put env "    li a0, %d\n" void_imm);
   (* a dynamic body returning a raw Int64/Float64 unboxes before the
      unwind and drain release the local cells it may have read from *)
   if not native then emit_unbox_result env conv.cresult;
@@ -17728,7 +17700,7 @@ let rec walk_expr_enum env (e : Emo_ir.expr) : unit =
   | Builtin { args; _ } | Runtime_impl { args; _ } ->
       List.iter (walk_expr_enum env) args
   | Box_new x | Atomic_new x | Bytes_new x | List_new x -> walk_expr_enum env x
-  | Builder_new -> ()
+  | Builder_new | Void_value -> ()
   | Make_exception { message; data } ->
       walk_expr_enum env message;
       Option.iter (walk_expr_enum env) data

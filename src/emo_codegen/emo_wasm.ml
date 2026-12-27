@@ -1113,7 +1113,7 @@ let rec closure_free_names (cparams : (string * Emo_check.t) list)
     | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Binary (_, l, r) ->
         ex l;
         ex r
@@ -1225,7 +1225,7 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Binary (_, l, r) ->
         ex l;
         ex r
@@ -2851,6 +2851,10 @@ let rec expr env (x : Emo_ir.expr) : unit =
       expr env v;
       e env (W.Call (rt "list_new"))
   | Builder_new -> e env (W.Call (rt "builder_new"))
+  | Void_value ->
+      e env (W.I32_const 0);
+      e env (W.I64_const 0L);
+      e env (W.Struct_new t_vvoid)
   | Make_exception { message; data } -> (
       match data with
       | None ->
@@ -4352,9 +4356,11 @@ and receive env (branches : Emo_ir.branch list) ~(tail : bool) : W.instr list =
       W.Local_get msg;
       W.Ref_is_null;
       W.If (W.Void, park_code, dispatch);
-      (* a trailing receive is the function's return value; a mid-body
-         one leaves nothing behind *)
-      W.Ref_null_any;
+      (* a trailing receive falls off as the Void value — branch
+         returns left through `return` above; a mid-body one drops it *)
+      W.I32_const 0;
+      W.I64_const 0L;
+      W.Struct_new t_vvoid;
     ]
   @ if tail then [] else [ W.Drop ]
 

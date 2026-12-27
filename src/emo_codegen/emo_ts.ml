@@ -44,6 +44,7 @@ let wrap_return (body : string) : string =
   Printf.sprintf
     "try {\n\
      %s\n\
+     return E.VOID;\n\
      } catch (__e$: any) {\n\
     \  if (__e$ instanceof EReturn) return __e$.value;\n\
     \  throw __e$;\n\
@@ -293,6 +294,7 @@ let rec expr env (e : Emo_ir.expr) : string =
   | Const (L_string s) -> js_string s
   | Const (L_bool b) -> if b then "true" else "false"
   | Const (L_char c) -> Printf.sprintf "E.char(%d)" c
+  | Void_value -> "E.VOID"
   | Type_ref name -> Printf.sprintf "%S" name
   | Var name ->
       if List.mem name env.refs then Printf.sprintf "%s.v" (ts_local name)
@@ -522,7 +524,7 @@ let rec expr env (e : Emo_ir.expr) : string =
    returns. *)
 and stmts env (xs : Emo_ir.stmt list) ~(tail : bool) : string =
   match xs with
-  | [] -> if tail then "return undefined;" else ""
+  | [] -> if tail then "return E.VOID;" else ""
   | [ s ] -> stmt env s ~tail
   | s :: rest ->
       (* The head emits before the rest: a `var`'s ref registration must
@@ -545,13 +547,13 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
            specs)
   | Effect e ->
       let code = expr env e in
-      if tail then Printf.sprintf "return %s;" code
+      if tail then Printf.sprintf "%s;\nreturn E.VOID;" code
       else Printf.sprintf "%s;" code
   | Let { mutable_ = false; name; init } ->
       let init_code = expr env init in
       let name = ts_local name in
       if tail then
-        Printf.sprintf "const %s = %s;\nreturn %s;" name init_code name
+        Printf.sprintf "const %s = %s;\nreturn E.VOID;" name init_code
       else Printf.sprintf "const %s = %s;" name init_code
   | Let { mutable_ = true; name; init } ->
       (* The init reads outer bindings; the box registers afterwards. *)
@@ -559,7 +561,7 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
       env.refs <- name :: env.refs;
       let name = ts_local name in
       if tail then
-        Printf.sprintf "let %s = { v: %s };\nreturn %s.v;" name init_code name
+        Printf.sprintf "let %s = { v: %s };\nreturn E.VOID;" name init_code
       else Printf.sprintf "let %s = { v: %s };" name init_code
   | Assign_var { name; value } ->
       if List.mem name env.refs then
@@ -636,10 +638,10 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
         Printf.sprintf "await E.receive(async (%s) => {\n%s\n})" scratch
           dispatch
       in
-      (* The receive in tail position is the def's value: a method or a
-         callee def whose last statement receives answers through it,
-         and dropping the return answered undefined instead. *)
-      if tail then Printf.sprintf "return %s;" receive
+      (* A receive statement's own dispatch answer is not the body's:
+         a branch's value leaves through Return_stmt's EReturn, and a
+         Void body falls off as Void. *)
+      if tail then Printf.sprintf "%s;\nreturn E.VOID;" receive
       else Printf.sprintf "%s;" receive
   | Raise e -> Printf.sprintf "E.throwException(%s);" (expr env e)
   | Return_stmt e -> (
@@ -691,7 +693,7 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
       env.loops <- saved_loops;
       let body_code = wrap_loop_body id needs body_code in
       let loop = Printf.sprintf "while (%s) {\n%s\n}" cond_code body_code in
-      if tail then loop ^ "\nreturn undefined;" else loop
+      if tail then loop ^ "\nreturn E.VOID;" else loop
   | For { init; cond; post; body; _ } -> (
       (* The header `var` keeps the ref discipline — a `{ v: ... }` box
          — declared in a block ahead of a native `for`; the post is the
@@ -727,7 +729,7 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
             Printf.sprintf "{\nlet %s = { v: %s };\nfor (; %s; %s) {\n%s\n}\n}"
               (ts_local name) init_code cond_code post_code body_code
           in
-          if tail then loop ^ "\nreturn undefined;" else loop
+          if tail then loop ^ "\nreturn E.VOID;" else loop
       | _ -> failwith "ts: the `for` header binds a `var`")
   | Break -> (
       match env.loops with

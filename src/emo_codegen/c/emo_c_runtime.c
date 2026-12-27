@@ -381,6 +381,11 @@ emo_value emo_vchar(int32_t v) {
    computed, where the checker refuses both. */
 emo_value emo_vbyte(uint8_t v) { return ((uintptr_t)v << 3) | 0b101; }
 
+/* Void is its own immediate — 0b111, the one three-bit tag no scalar
+   carries — so a Void value is distinct from nil/false/0 and pools and
+   releases as a no-op like every immediate. */
+emo_value emo_vvoid(void) { return (emo_value)0b111; }
+
 emo_value emo_box_str(emo_str s) {
   /* The cell: [header][len][bytes...] — the bytes share the cell,
      which owns them from here on; an emo_str borrowed back out
@@ -1924,6 +1929,7 @@ static const char *emo_printf_kind_name(emo_value v) {
   if ((v & 7) == 0b001) return "Bool";
   if ((v & 7) == 0b011) return "Char";
   if ((v & 7) == 0b101) return "Byte";
+  if ((v & 7) == 0b111) return "Void";
   switch (emo_cell_kind(v)) {
     case EMO_INT64: return "Int64";
     case EMO_FLOAT64: return "Float64";
@@ -2245,6 +2251,7 @@ static const char *emo_type_name(emo_value v) {
   if ((v & 7) == 0b001) return "Bool";
   if ((v & 7) == 0b011) return "Char";
   if ((v & 7) == 0b101) return "Byte";
+  if ((v & 7) == 0b111) return "Void";
   switch (emo_cell_kind(v)) {
     case EMO_INT64: return "Int64";
     case EMO_FLOAT64: return "Float64";
@@ -2668,6 +2675,10 @@ static void emo_render_dyn(emo_value v, FILE *out) {
   }
   if ((v & 7) == 0b101) {
     fprintf(out, "%u", (unsigned)emo_byte_of(v));
+    return;
+  }
+  if ((v & 7) == 0b111) {
+    fputs("void", out);
     return;
   }
   switch (emo_cell_kind(v)) {

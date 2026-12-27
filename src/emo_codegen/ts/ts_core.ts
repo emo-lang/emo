@@ -320,6 +320,12 @@ class EPid {
   }
 }
 
+// Void's own value: a singleton distinct from undefined/null, so the
+// not-yet-run const cache keeps `undefined` as its sentinel while a Void
+// result renders, compares, and answers `is(Void)` like every target's.
+class EVoid {}
+const E_VOID = new EVoid();
+
 // A message crosses a process boundary by copy: the receiver must not
 // observe a write the sender makes after the send. The rule is the
 // interpreter's `snapshot` (emo_eval.ml) — every mutable aggregate is
@@ -747,7 +753,12 @@ function asciiUpper(s: string): string {
 
 // Deep equality: primitives by value, compounds element-wise,
 // instances through their class-declared content (__eq).
+function isVoid(v: any): boolean {
+  return v === null || v === undefined || v instanceof EVoid;
+}
+
 function deepEq(a: any, b: any): boolean {
+  if (isVoid(a) && isVoid(b)) return true;
   if (a === b) return true;
   if (isFloat(a) && isFloat(b)) return a.v === b.v;
   if (isChar(a) && isChar(b)) return a.c === b.c;
@@ -817,7 +828,7 @@ function toStr(v: any): string {
   if (typeof v === "bigint") return v.toString();
   if (typeof v === "string") return v;
   if (typeof v === "boolean") return v ? "true" : "false";
-  if (v === null || v === undefined) return "nil";
+  if (isVoid(v)) return "void";
   if (isFloat(v)) return floatStr(v.v);
   if (isChar(v)) return String.fromCodePoint(v.c);
   if (v instanceof EBox) return "<box>";
@@ -916,7 +927,7 @@ function toStrP(v: any): string | Promise<string> {
   if (typeof v === "bigint") return v.toString();
   if (typeof v === "string") return v;
   if (typeof v === "boolean") return v ? "true" : "false";
-  if (v === null || v === undefined) return "nil";
+  if (isVoid(v)) return "void";
   if (isFloat(v)) return floatStr(v.v);
   if (isChar(v)) return String.fromCodePoint(v.c);
   if (v instanceof EBox) return "<box>";
@@ -973,14 +984,21 @@ function toStrDbgP(v: any): string | Promise<string> {
   return typeof v === "string" ? quoteDbg(v) : toStrP(v);
 }
 
-function println(v: any): void {
+function println(v: any): any {
   _host.write(toStr(v) + "\n");
+  return E_VOID;
 }
 
-function printlnP(v: any): void | Promise<void> {
+function printlnP(v: any): any {
   const r = toStrP(v);
-  if (typeof r === "string") _host.write(r + "\n");
-  else return r.then((s: string) => _host.write(s + "\n"));
+  if (typeof r === "string") {
+    _host.write(r + "\n");
+    return E_VOID;
+  }
+  return r.then((s: string) => {
+    _host.write(s + "\n");
+    return E_VOID;
+  });
 }
 
 // ---- printf ----
@@ -1298,7 +1316,7 @@ function pfFloat(
   return total;
 }
 
-function printf(fmt: any, data: any): void {
+function printf(fmt: any, data: any): any {
   if (typeof fmt !== "string")
     throw new Error("`printf` expects (format String, data Tuple)");
   if (!(data instanceof ETuple))
@@ -1435,6 +1453,7 @@ function printf(fmt: any, data: any): void {
     }
   }
   _host.write(out);
+  return E_VOID;
 }
 
 function pfStarWidth(v: any): number {
@@ -1471,6 +1490,7 @@ function tag(v: any): string {
   if (typeof v === "bigint") return "Int64";
   if (typeof v === "string") return "String";
   if (typeof v === "boolean") return "Bool";
+  if (isVoid(v)) return "Void";
   if (isFloat(v)) return "Float64";
   if (isChar(v)) return "Char";
   if (v instanceof ETuple) return "Tuple";
@@ -1528,13 +1548,14 @@ const E_NO_MATCH = Symbol("emo: no branch matched");
 const E: any = {
   checkParam,
   noMatch: E_NO_MATCH,
+  VOID: E_VOID,
   float: (v: number) => new EFloat(v),
   char: (c: number) => new EChar(c),
   tuple: (...items: any[]) => new ETuple(items),
   array: (items: any[]) => new EArray(items),
   box: (v: any) => new EBox(v),
   atomic: (v: any) => new EAtomic(v),
-  fence: (): void => {},
+  fence: (): any => E_VOID,
   bytesNew: (n: any) => {
     const len = num(n);
     if (!Number.isInteger(len) || len < 0)
@@ -1813,7 +1834,7 @@ const E: any = {
       if (name === "to_string" && recv instanceof EBox) return "<box>";
       if (name === "store" && recv instanceof EAtomic) {
         recv.v = args[0];
-        return undefined;
+        return E_VOID;
       }
       if (name === "exchange" && recv instanceof EAtomic) {
         const old = recv.v;
@@ -2138,8 +2159,9 @@ const E: any = {
         return new EFloat(dv.getFloat64(0, true));
       }
     }
-    // A Void value is null/undefined, so it met none of the receiver
-    // blocks above; `is` answers by kind on it like on any value.
+    // A Void value met none of the receiver blocks above; `is` answers
+    // by kind and `to_string` renders it, like every other value.
+    if (isVoid(recv) && name === "to_string") return "void";
     if (name === "is") return isType(recv, args[0] as string);
     throw new Error(
       "NoMethodError: `" + toStr(recv) + "` has no method `" + name + "`"
@@ -2282,7 +2304,7 @@ function kindName(recv: any): string {
   if (typeof recv === "number") return "Byte";
   if (typeof recv === "boolean") return "Bool";
   if (typeof recv === "string") return "String";
-  if (recv === null || recv === undefined) return "Void";
+  if (isVoid(recv)) return "Void";
   if (recv instanceof EFloat) return "Float64";
   if (recv instanceof EChar) return "Char";
   if (recv instanceof EBytes) return "Bytes";
@@ -2301,7 +2323,7 @@ function kindName(recv: any): string {
 // compare otherwise.
 function isType(recv: any, typeName: string): boolean {
   if (BUILTIN_KIND_NAMES.has(typeName)) return kindName(recv) === typeName;
-  if (recv === null || recv === undefined) return false;
+  if (isVoid(recv)) return false;
   const sigs = E.interfaces[typeName];
   if (sigs) {
     // The registry carries the written names, the class the sanitized

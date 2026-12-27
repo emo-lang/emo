@@ -260,8 +260,9 @@ and pool_free_expr (x : Emo_ir.expr) : bool =
       pool_free_expr message
       && match data with Some d -> pool_free_expr d | None -> true)
   | Emo_ir.Closure { cbody; _ } -> pool_free_stmts cbody
-  | Emo_ir.Const _ | Emo_ir.Type_ref _ | Emo_ir.Var _ | Emo_ir.Global _
-  | Emo_ir.Make_enum _ | Emo_ir.Global_var _ | Emo_ir.Builder_new ->
+  | Emo_ir.Const _ | Emo_ir.Void_value | Emo_ir.Type_ref _ | Emo_ir.Var _
+  | Emo_ir.Global _ | Emo_ir.Make_enum _ | Emo_ir.Global_var _
+  | Emo_ir.Builder_new ->
       true
 
 (* A string constant as a per-byte binary literal: UTF-8 bytes in,
@@ -526,7 +527,7 @@ let release_gained_exit env (mark : string list) :
    protocol at its own site before the throw, and a helper frame (loop,
    continuation, receive gate) releases the enclosing frame's
    untransferred claims from its unwind list first. *)
-let frame_exit env (inner : unit -> unit) : unit =
+let frame_exit ?(void = false) env (inner : unit -> unit) : unit =
   let owned = env.owned in
   let before = Buffer.length env.buf in
   inner ();
@@ -538,10 +539,16 @@ let frame_exit env (inner : unit -> unit) : unit =
     |> List.map (fun v -> Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v)
     |> String.concat ""
   in
-  put env
-    (Printf.sprintf
-       "let <%s> =\n%s\nin do apply 'emo_answer_retain'/1 (%s) %s%s%s" rv text
-       rv env.drain_txt releases rv)
+  if void then
+    put env
+      (Printf.sprintf
+         "let <%s> =\n%s\nin do apply 'emo_answer_retain'/1 ('ok') %s%s'ok'" rv
+         text env.drain_txt releases)
+  else
+    put env
+      (Printf.sprintf
+         "let <%s> =\n%s\nin do apply 'emo_answer_retain'/1 (%s) %s%s%s" rv text
+         rv env.drain_txt releases rv)
 
 (* 'emo_inst_str'/1 over a whole program: every instance renders as its
    structure dump, the interpreter's rule; a class's own `to_string`
@@ -609,7 +616,7 @@ let rec closure_free_names (cparams : (string * Emo_check.t) list)
     | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Binary (_, l, r) ->
         ex l;
         ex r
@@ -721,7 +728,7 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Binary (_, l, r) ->
         ex l;
         ex r
@@ -937,7 +944,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
       in
       env.local_map <- claimed @ env.local_map;
       let before = Buffer.length env.buf in
-      stmts env cbody ~exit:(fun inner -> frame_exit env inner);
+      stmts env cbody ~exit:(fun inner -> frame_exit ~void:true env inner);
       let body = Buffer.sub env.buf before (Buffer.length env.buf - before) in
       Buffer.truncate env.buf before;
       put env (body_wrapper ~pool:(not env.pool_free) body);
@@ -1203,6 +1210,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
                 args_list env [ v ])))
   | Builder_new ->
       put env (pool_wrap_code x.Emo_ir.ety "apply 'emo_builder_new'/0 ()")
+  | Void_value -> put env "'ok'"
   | Method { self_; name; args } ->
       method_call env ~ety:x.Emo_ir.ety self_ name args
   | Do_spawn { func; args } -> (
@@ -2831,8 +2839,8 @@ and free_expr env (e : Emo_ir.expr) (acc : string list) : string list =
       List.fold_left
         (fun acc name -> List.filter (fun n -> n <> name) acc)
         (free_stmts env cbody acc) names
-  | Emo_ir.Const _ | Emo_ir.Type_ref _ | Emo_ir.Global _ | Emo_ir.Global_var _
-  | Emo_ir.Make_enum _ ->
+  | Emo_ir.Const _ | Emo_ir.Void_value | Emo_ir.Type_ref _ | Emo_ir.Global _
+  | Emo_ir.Global_var _ | Emo_ir.Make_enum _ ->
       acc
 
 and free_stmt env (s : Emo_ir.stmt) (acc : string list) : string list =
@@ -4467,6 +4475,11 @@ let rt_source =
 		#<108>(8,1,'integer',['unsigned'|['big']]),
 		#<115>(8,1,'integer',['unsigned'|['big']]),
 		#<101>(8,1,'integer',['unsigned'|['big']])}#
+	  <'ok'> when 'true' ->
+	      #{#<118>(8,1,'integer',['unsigned'|['big']]),
+		#<111>(8,1,'integer',['unsigned'|['big']]),
+		#<105>(8,1,'integer',['unsigned'|['big']]),
+		#<100>(8,1,'integer',['unsigned'|['big']])}#
 	  <{'emo_atomic', _r}> when 'true' ->
 	      #{#<60>(8,1,'integer',['unsigned'|['big']]),
 		#<97>(8,1,'integer',['unsigned'|['big']]),
@@ -8834,7 +8847,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
      wrapper's exits — the callers pass borrows), the body's bindings
      claim through emit_let_head, and everything lands in env.owned for
      the exit protocol. *)
-  let emit_def ~(cc : string option)
+  let emit_def ~(cc : string option) ~(void_body : bool)
       ~(params : (string * string * Emo_check.t) list) ~(fname : string)
       ~(body : Emo_ir.stmt list) : unit =
     let name = Emo_ir.sanitize_ident fname in
@@ -8864,7 +8877,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
     env.fname <- fname;
     env.current_class <- cc;
     let before = Buffer.length buf in
-    stmts env body ~exit:(fun inner -> frame_exit env inner);
+    stmts env body ~exit:(fun inner -> frame_exit ~void:void_body env inner);
     let body_text = Buffer.sub buf before (Buffer.length buf - before) in
     Buffer.truncate buf before;
     let inner = body_wrapper ~pool:(not env.pool_free) body_text in
@@ -9080,6 +9093,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       List.iter
         (fun (m : Emo_ir.func) ->
           emit_def ~cc:(Some c.Emo_ir.cname)
+            ~void_body:(m.Emo_ir.fresult = Emo_check.Void)
             ~params:
               (List.mapi
                  (fun i (pname, ty) -> (pname, Printf.sprintf "_p%d" i, ty))
@@ -9092,6 +9106,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
     (fun (f : Emo_ir.func) ->
       if f.Emo_ir.fforeign = None then
         emit_def ~cc:None
+          ~void_body:(f.Emo_ir.fresult = Emo_check.Void)
           ~params:
             (List.mapi
                (fun i (pname, ty) -> (pname, Printf.sprintf "_p%d" i, ty))
@@ -9115,7 +9130,8 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       emit_global_put env g (fun () -> expr env init);
       put env "\n")
     program.Emo_ir.pglobals;
-  stmts env program.Emo_ir.pinit ~exit:(fun inner -> frame_exit env inner);
+  stmts env program.Emo_ir.pinit ~exit:(fun inner ->
+      frame_exit ~void:true env inner);
   let body = Buffer.sub buf before (Buffer.length buf - before) in
   Buffer.truncate buf before;
   (* the loop functions discovered in any body join the definitions
