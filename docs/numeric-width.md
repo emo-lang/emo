@@ -72,14 +72,16 @@ backend — with
 one rule the targets answer alike (settled 2026-12-19, closing the
 T-05 divergence): **a float value is finite, everywhere.** An infinity
 and a NaN are not values in Emo; the BEAM cannot hold one (an Erlang
-float is finite by construction, and `from_bits` there already refused
-the non-finite bit patterns), so no target answers one:
+float is finite by construction), so no target answers one:
 
 - A division or a remainder by zero — `-0.0` included — refuses at
   runtime with the evaluator's own sentence (`division by zero`,
   E3005).
 - Arithmetic whose IEEE answer is not finite — `1.0e200 * 1.0e200`,
   `1.0e308 / 1.0e-308` — refuses with `float overflow` (E3015).
+- `sqrt` of a negative value refuses with `float overflow` (E3015).
+- `Float64.from_bits` refuses a non-finite bit pattern — an all-ones
+  exponent — with `from_bits met a NaN payload`, like the BEAM refusal.
 - A literal past binary64's range (`1.0e400`) refuses at compile time
   (E1006), like the byte and integer literal refusals.
 

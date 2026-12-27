@@ -5884,6 +5884,7 @@ int64_t emo_f64_bits(double d) {
 double emo_f64_from_bits(int64_t bits) {
   double d;
   memcpy(&d, &bits, sizeof d);
+  if (!isfinite(d)) emo_fatal("from_bits met a NaN payload");
   return d;
 }
 
@@ -5921,7 +5922,7 @@ double emo_fmod_f64(double x, double y) {
   return fmod(x, y);
 }
 
-double emo_f64_sqrt(double x) { return sqrt(x); }
+double emo_f64_sqrt(double x) { return emo_f64_checked(sqrt(x)); }
 double emo_f64_floor(double x) { return floor(x); }
 double emo_f64_ceil(double x) { return ceil(x); }
 double emo_f64_trunc(double x) { return trunc(x); }

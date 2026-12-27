@@ -12420,6 +12420,175 @@ f()
   in
   data_tests @ empty_tests
 
+let cross_target_finite_float =
+  let interp_run entry =
+    let dir = Filename.dirname entry in
+    in_dir dir (fun () ->
+        capture_stderr (fun () ->
+            Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+  in
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 256 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let build target name source =
+    let entry = scratch_entry name source in
+    let dir = Filename.dirname entry in
+    let out = Filename.concat dir "app" in
+    check_build_result "build exit" 0 (build_entry ~target entry out);
+    (dir, out)
+  in
+  let run_built ~target dir out =
+    match target with
+    | "c" -> run_cmd (Filename.quote out)
+    | "typescript" -> run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
+    | "wasm" ->
+        run_cmd
+          (Printf.sprintf "node %s %s"
+             (Filename.quote (Lazy.force wasm_runner_path))
+             (Filename.quote (out ^ ".wasm")))
+    | "beam" ->
+        run_cmd
+          (Printf.sprintf
+             "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+             (Filename.quote dir))
+    | "riscv64" ->
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote (out ^ ".elf")))
+        in
+        (riscv64_payload serial, err, status)
+    | _ -> invalid_arg target
+  in
+  let availability target =
+    match target with
+    | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
+    | "typescript" | "wasm" ->
+        if not (Lazy.force node_available) then Alcotest.skip ()
+    | "beam" ->
+        skip_unless_beam ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ()
+    | "riscv64" -> if not (Lazy.force riscv64_available) then Alcotest.skip ()
+    | _ -> ()
+  in
+  let check_exit label expected = function
+    | Unix.WEXITED n -> Alcotest.(check int) label expected n
+    | Unix.WSIGNALED n -> Alcotest.failf "%s died on signal %d" label n
+    | Unix.WSTOPPED n -> Alcotest.failf "%s stopped on signal %d" label n
+  in
+  let refusal_case ~name ~source ~interp_text ~rows =
+    let interp =
+      tc (Printf.sprintf "%s refuses on the interpreter" name) (fun () ->
+          let entry = scratch_entry (name ^ "-interp") source in
+          let code, err = interp_run entry in
+          Alcotest.(check int) "interpreter exit" 70 code;
+          Alcotest.(check bool)
+            "interpreter sentence" true
+            (contains err interp_text))
+    in
+    let compiled =
+      List.map
+        (fun (target, expected_text, expected_exit) ->
+          tc (Printf.sprintf "%s refuses on %s" name target) (fun () ->
+              availability target;
+              let dir, out = build target (name ^ "-" ^ target) source in
+              let out_s, err, status = run_built ~target dir out in
+              let text = out_s ^ err in
+              Alcotest.(check bool)
+                "target sentence" true
+                (contains text expected_text);
+              check_exit "target exit" expected_exit status))
+        rows
+    in
+    interp :: compiled
+  in
+  let positive_case ~name ~source ~expected =
+    let interp =
+      tc (Printf.sprintf "%s succeeds on the interpreter" name) (fun () ->
+          let entry = scratch_entry (name ^ "-interp") source in
+          Alcotest.(check string) "interpreter output" expected
+            (interp_out entry))
+    in
+    let compiled =
+      List.map
+        (fun target ->
+          tc (Printf.sprintf "%s succeeds on %s" name target) (fun () ->
+              availability target;
+              let dir, out = build target (name ^ "-" ^ target) source in
+              let out_s, err, status = run_built ~target dir out in
+              check_exit "target exit" 0 status;
+              Alcotest.(check string) "target output" expected
+                (out_s ^ err)))
+        [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
+    in
+    interp :: compiled
+  in
+  let sqrt_rows =
+    [
+      ("c", "runtime error: float overflow", 70);
+      ("typescript", "error[E3010]: uncaught exception: float overflow", 70);
+      ("wasm", "ABORT: float overflow", 1);
+      ("beam", "runtime error: float overflow", 70);
+      ("riscv64", "emo runtime: float overflow", 70);
+    ]
+  in
+  let bits_rows =
+    [
+      ("c", "runtime error: from_bits met a NaN payload", 70);
+      ( "typescript",
+        "error[E3010]: uncaught exception: from_bits met a NaN payload",
+        70 );
+      ("wasm", "ABORT: from_bits met a NaN payload", 1);
+      ("beam", "runtime error: from_bits met a NaN payload", 70);
+      ("riscv64", "emo runtime: from_bits met a NaN payload", 70);
+    ]
+  in
+  let finite_source =
+    {|const m = { "x": 2.25 }
+println((0.0 + 2.25).sqrt())
+println(m.get("x").sqrt())
+println(Float64.from_bits(4607182418800017408))
+|}
+  in
+  let sqrt_source = {|println((0.0 - 1.0).sqrt())|} in
+  let inf_source =
+    {|println(Float64.from_bits(9218868437227405312))|}
+  in
+  let nan_source =
+    {|println(Float64.from_bits(9221120237041090560))|}
+  in
+  let sqrt_tests =
+    refusal_case ~name:"sqrt of a negative float" ~source:sqrt_source
+      ~interp_text:"error[E3015]: float overflow" ~rows:sqrt_rows
+  in
+  let inf_tests =
+    refusal_case ~name:"from_bits of infinity" ~source:inf_source
+      ~interp_text:"error[E3015]: from_bits met a NaN payload"
+      ~rows:bits_rows
+  in
+  let nan_tests =
+    refusal_case ~name:"from_bits of NaN" ~source:nan_source
+      ~interp_text:"error[E3015]: from_bits met a NaN payload"
+      ~rows:bits_rows
+  in
+  let finite_tests =
+    positive_case ~name:"finite sqrt and from_bits" ~source:finite_source
+      ~expected:"1.5\n1.5\n1.0\n"
+  in
+  sqrt_tests @ inf_tests @ nan_tests @ finite_tests
+
 let () =
   let suite =
     [
@@ -12463,6 +12632,7 @@ let () =
       ("cross_target_arg_bind", cross_target_arg_bind);
       ("cross_target_debug_quote", cross_target_debug_quote);
       ("cross_target_uncaught", cross_target_uncaught);
+      ("cross_target_finite_float", cross_target_finite_float);
       ("cross_target_refusal", cross_target_refusal_tests);
       ("cross_target_gradual", cross_target_gradual_tests);
       ("metal_memory", metal_memory_tests);

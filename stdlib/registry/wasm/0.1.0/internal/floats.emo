@@ -208,6 +208,17 @@ def is_inf64(bits Int64) Bool {
   return (bits & 9223372036854775807) == inf64()
 }
 
+// A finite-or-infinite binary64 pattern's signed ordering key: negative
+// patterns mirror their magnitude, positive patterns keep it. NaN is
+// excluded before the key is read.
+def f64_order_key(bits Int64) Int64 {
+  const mag = bits & 9223372036854775807
+  if bits < 0 {
+    return 0 - mag
+  }
+  return mag
+}
+
 // value = mant × 2^exp. A normal keeps its implicit bit (mant ∈
 // [2^52, 2^53)); a subnormal keeps its field (mant < 2^52) and sits at
 // exp −1074 — so every pair lives on the format's own grid. exp runs
@@ -593,7 +604,7 @@ def f64_min(a Int64, b Int64) Int64 {
   if f64_is_zero(a) && f64_is_zero(b) {
     return a | b
   }
-  if Float64.from_bits(a) < Float64.from_bits(b) {
+  if f64_order_key(a) < f64_order_key(b) {
     return a
   }
   return b
@@ -606,7 +617,7 @@ def f64_max(a Int64, b Int64) Int64 {
   if f64_is_zero(a) && f64_is_zero(b) {
     return a & b
   }
-  if Float64.from_bits(a) > Float64.from_bits(b) {
+  if f64_order_key(a) > f64_order_key(b) {
     return a
   }
   return b
@@ -616,27 +627,36 @@ def f64_max(a Int64, b Int64) Int64 {
 
 // op is a float comparison opcode: 91..96 (f32) and 97..102 (f64),
 // six in a row, so the relation is (op - 91) % 6: eq, ne, lt, gt, le,
-// ge. Equality is spelled `x <= y && y <= x` so a NaN is never equal.
+// ge. A NaN is unordered; every other pattern compares through its
+// finite-or-infinite ordering key, so no non-finite Float64 is built.
 def cmp(op Int64, kind Int64, a Int64, b Int64) Int64 {
-  const x = as_f64(kind, a)
-  const y = as_f64(kind, b)
+  const xb = to_f64_bits(kind, a)
+  const yb = to_f64_bits(kind, b)
   const rel = (op - 91) % 6
+  if f64_is_nan(xb) || f64_is_nan(yb) {
+    if rel == 1 {
+      return 1
+    }
+    return 0
+  }
+  const x = f64_order_key(xb)
+  const y = f64_order_key(yb)
   if rel == 0 {
-    return bool_bit(x <= y && y <= x)
+    return bool_bit(x == y)
   }
   if rel == 1 {
-    return bool_bit(!(x <= y) || !(y <= x))
+    return bool_bit(x != y)
   }
   if rel == 2 {
     return bool_bit(x < y)
   }
   if rel == 3 {
-    return bool_bit(y < x)
+    return bool_bit(x > y)
   }
   if rel == 4 {
     return bool_bit(x <= y)
   }
-  return bool_bit(y <= x)
+  return bool_bit(x >= y)
 }
 
 def bool_bit(b Bool) Int64 {
@@ -649,18 +669,52 @@ def bool_bit(b Bool) Int64 {
 // ---- rounding ----
 
 def sqrt(kind Int64, a Int64) Int64 {
-  return of_f64(kind, as_f64(kind, a).sqrt())
+  if is_nan(kind, a) {
+    return quiet_nan(kind, a)
+  }
+  const bits = to_f64_bits(kind, a)
+  if is_inf64(bits) {
+    if bits < 0 {
+      return out_f64(kind, canon64())
+    }
+    return a
+  }
+  if bits < 0 {
+    if (bits & 9223372036854775807) != 0 {
+      return out_f64(kind, canon64())
+    }
+    return a
+  }
+  return of_f64(kind, Float64.from_bits(bits).sqrt())
 }
 
 def floor(kind Int64, a Int64) Int64 {
+  if is_nan(kind, a) {
+    return quiet_nan(kind, a)
+  }
+  if is_inf64(to_f64_bits(kind, a)) {
+    return a
+  }
   return of_f64(kind, as_f64(kind, a).floor())
 }
 
 def ceil(kind Int64, a Int64) Int64 {
+  if is_nan(kind, a) {
+    return quiet_nan(kind, a)
+  }
+  if is_inf64(to_f64_bits(kind, a)) {
+    return a
+  }
   return of_f64(kind, as_f64(kind, a).ceil())
 }
 
 def trunc(kind Int64, a Int64) Int64 {
+  if is_nan(kind, a) {
+    return quiet_nan(kind, a)
+  }
+  if is_inf64(to_f64_bits(kind, a)) {
+    return a
+  }
   return of_f64(kind, as_f64(kind, a).trunc())
 }
 
@@ -860,6 +914,9 @@ def trunc_i64_s(bits Int64) (Bool, Int64, String) {
   if f64_is_nan(bits) {
     return (false, 0, "invalid conversion to integer")
   }
+  if is_inf64(bits) {
+    return (false, 0, "integer overflow")
+  }
   const t = Float64.from_bits(bits).trunc()
   if t < -9223372036854775808.0 || t >= 9223372036854775808.0 {
     return (false, 0, "integer overflow")
@@ -870,6 +927,9 @@ def trunc_i64_s(bits Int64) (Bool, Int64, String) {
 def trunc_i64_u(bits Int64) (Bool, Int64, String) {
   if f64_is_nan(bits) {
     return (false, 0, "invalid conversion to integer")
+  }
+  if is_inf64(bits) {
+    return (false, 0, "integer overflow")
   }
   const t = Float64.from_bits(bits).trunc()
   if t < 0.0 || t >= 18446744073709551616.0 {
@@ -886,6 +946,9 @@ def trunc_i32_s(bits Int64) (Bool, Int64, String) {
   if f64_is_nan(bits) {
     return (false, 0, "invalid conversion to integer")
   }
+  if is_inf64(bits) {
+    return (false, 0, "integer overflow")
+  }
   const t = Float64.from_bits(bits).trunc()
   if t < -2147483648.0 || t > 2147483647.0 {
     return (false, 0, "integer overflow")
@@ -896,6 +959,9 @@ def trunc_i32_s(bits Int64) (Bool, Int64, String) {
 def trunc_i32_u(bits Int64) (Bool, Int64, String) {
   if f64_is_nan(bits) {
     return (false, 0, "invalid conversion to integer")
+  }
+  if is_inf64(bits) {
+    return (false, 0, "integer overflow")
   }
   const t = Float64.from_bits(bits).trunc()
   if t < 0.0 || t > 4294967295.0 {
@@ -910,6 +976,12 @@ def trunc_sat_i64_s(bits Int64) Int64 {
   if f64_is_nan(bits) {
     return 0
   }
+  if is_inf64(bits) {
+    if bits < 0 {
+      return -9223372036854775807 - 1
+    }
+    return 9223372036854775807
+  }
   const t = Float64.from_bits(bits).trunc()
   if t < -9223372036854775808.0 {
     return -9223372036854775807 - 1
@@ -923,6 +995,12 @@ def trunc_sat_i64_s(bits Int64) Int64 {
 def trunc_sat_i64_u(bits Int64) Int64 {
   if f64_is_nan(bits) {
     return 0
+  }
+  if is_inf64(bits) {
+    if bits < 0 {
+      return 0
+    }
+    return -1
   }
   const t = Float64.from_bits(bits).trunc()
   if t <= 0.0 {
@@ -942,6 +1020,12 @@ def trunc_sat_i32_s(bits Int64) Int64 {
   if f64_is_nan(bits) {
     return 0
   }
+  if is_inf64(bits) {
+    if bits < 0 {
+      return 2147483648
+    }
+    return 2147483647
+  }
   const t = Float64.from_bits(bits).trunc()
   if t <= -2147483648.0 {
     return 2147483648
@@ -955,6 +1039,12 @@ def trunc_sat_i32_s(bits Int64) Int64 {
 def trunc_sat_i32_u(bits Int64) Int64 {
   if f64_is_nan(bits) {
     return 0
+  }
+  if is_inf64(bits) {
+    if bits < 0 {
+      return 0
+    }
+    return 4294967295
   }
   const t = Float64.from_bits(bits).trunc()
   if t <= 0.0 {

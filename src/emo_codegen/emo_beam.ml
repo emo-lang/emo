@@ -1667,7 +1667,11 @@ and builtin_method_call env self_ name args =
   | "from_bits", [ v ] ->
       put env "apply 'emo_from_bits'/1 ";
       args_list env [ v ]
-  | (("sqrt" | "floor" | "ceil") as mname), [] ->
+  | "sqrt", [] ->
+      put env "apply 'emo_float_sqrt'/1 (";
+      expr env self_;
+      put env ")"
+  | (("floor" | "ceil") as mname), [] ->
       put env (Printf.sprintf "call 'math':'%s'(" mname);
       expr env self_;
       put env ")"
@@ -4672,6 +4676,13 @@ let rt_source =
     fun () ->
 	call 'erlang':'error'
 	  ({'emo_runtime_error', #{#<102>(8,1,'integer',['unsigned'|['big']]),#<108>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<97>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']]),#<32>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<118>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<114>(8,1,'integer',['unsigned'|['big']]),#<102>(8,1,'integer',['unsigned'|['big']]),#<108>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<119>(8,1,'integer',['unsigned'|['big']])}#})
+
+'emo_float_sqrt'/1 =
+    fun (_x) ->
+	case call 'erlang':'<'(_x, 0.0) of
+	  <'true'> when 'true' -> apply 'emo_float_overflow'/0 ()
+	  <'false'> when 'true' -> call 'math':'sqrt'(_x)
+	end
 
 'emo_div_zero'/0 =
     fun () ->

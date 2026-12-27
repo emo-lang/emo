@@ -3838,6 +3838,25 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
       put env "1:\n";
       put env "    slli a0, t0, 4\n";
       put env "    ori a0, a0, 7\n"
+  | "from_bits", [ x ]
+    when match self_.Emo_ir.desc with
+         | Emo_ir.Type_ref "Float64" -> true
+         | _ -> false ->
+      emit_expr env (d + 1) x;
+      box_if_numeric env x.Emo_ir.ety;
+      put env "    andi a0, a0, -32\n";
+      put env "    ld t0, 8(a0)\n";
+      put env "    srli t1, t0, 52\n";
+      put env "    andi t1, t1, 2047\n";
+      put env "    li t2, 2047\n";
+      let ok = fresh_label env "bitsok" in
+      put env "    bne t1, t2, %s\n" ok;
+      put env "    la a0, msg_from_bits_nan\n";
+      put env "    la a1, msg_from_bits_nan_end\n";
+      call_runtime env "emo_fail";
+      put env "%s:\n" ok;
+      put env "    fmv.d.x fa0, t0\n";
+      if boxed then box_result env "emo_box_f64"
   | _ -> (
       (* a dynamic receiver: the runtime dispatches by name — the
          instance's method table first, then the scalar builtins (the c
@@ -3952,6 +3971,25 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               if boxed then box_result env "emo_box_i64"
           | "to_string", [] -> dynamic ()
           | _ -> refuse (Printf.sprintf "the String method `%s`" name))
+      | Emo_check.Float64 when name = "sqrt" && args = [] ->
+          emit_expr env d self_;
+          if boxed then begin
+            put env "    andi t0, a0, -32\n";
+            put env "    fld fa0, 8(t0)\n"
+          end;
+          put env "    fsqrt.d fa0, fa0\n";
+          let ok = fresh_label env "sqrtok" in
+          put env "    fmv.x.d t0, fa0\n";
+          put env "    srli t0, t0, 52\n";
+          put env "    andi t0, t0, 2047\n";
+          put env "    li t1, 2047\n";
+          put env "    bne t0, t1, %s\n" ok;
+          let label = string_label env "float overflow" in
+          put env "    la a0, %s\n" label;
+          put env "    la a1, %s_end\n" label;
+          call_runtime env "emo_fail";
+          put env "%s:\n" ok;
+          if boxed then box_result env "emo_box_f64"
       | Emo_check.Float64 when name = "to_int64" && args = [] ->
           (* the truncating conversion every hosted target answers —
              toward zero, `rtz` — on the raw double: fa0 in a native
@@ -9967,12 +10005,23 @@ emo_dyn_method:
     beq t1, t4, .Ldm_sc_ts
     li t4, 6
     beq t1, t4, .Ldm_sc_len
-    # an Array cell also answers append; a Box answers read/replace
+    # an Array cell also answers append/sort; a Box answers read/replace
     li t4, 8
     beq t2, t4, .Ldm_arr
     li t4, 10
     beq t2, t4, .Ldm_box
+    li t4, 4
+    beq t1, t4, .Ldm_sc_sqrt
     j .Ldm_fail
+.Ldm_sc_sqrt:
+    li t4, 2
+    bne t2, t4, .Ldm_fail
+    la t3, name_to_sqrt
+    la t6, .Ldm_to_sqrt
+    j .Ldm_namecmp
+.Ldm_to_sqrt:
+    la t2, emo_sqrt_f64_cell
+    j .Ldm_go
 .Ldm_arr:
     li t4, 6
     bne t1, t4, .Ldm_fail
@@ -10218,6 +10267,29 @@ emo_dyn_method:
     li t3, 26
     beq t2, t3, .Ldm_to_string
     j .Ldm_fail_none
+
+# emo_sqrt_f64_cell: a0 = a tagged Float64 cell; a0 = the tagged result
+# cell with one claim, or float overflow.
+    .globl emo_sqrt_f64_cell
+emo_sqrt_f64_cell:
+    addi sp, sp, -16
+    sd ra, 0(sp)
+    andi t0, a0, -32
+    fld fa0, 8(t0)
+    fsqrt.d fa0, fa0
+    fmv.x.d t0, fa0
+    srli t0, t0, 52
+    andi t0, t0, 2047
+    li t1, 2047
+    bne t0, t1, .Lsq_ok
+    la a0, msg_float_overflow
+    la a1, msg_float_overflow_end
+    call emo_fail
+.Lsq_ok:
+    call emo_box_f64
+    ld ra, 0(sp)
+    addi sp, sp, 16
+    ret
 
 # ---- Dynamic arithmetic ----
 #
@@ -12534,6 +12606,9 @@ msg_div_zero_end:
 msg_float_overflow:
     .ascii "float overflow"
 msg_float_overflow_end:
+msg_from_bits_nan:
+    .ascii "from_bits met a NaN payload"
+msg_from_bits_nan_end:
 msg_shift_neg:
     .ascii "shift count must be non-negative"
 msg_shift_neg_end:
@@ -12759,6 +12834,8 @@ name_to_hex:
     .ascii "to_hex"
 name_length:
     .ascii "length"
+name_to_sqrt:
+    .ascii "sqrt"
 name_append:
     .ascii "append"
 name_sort:

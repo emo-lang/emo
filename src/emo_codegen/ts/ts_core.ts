@@ -2023,7 +2023,8 @@ const E: any = {
       if (isFloat(recv)) {
         // The Float64 method surface: the libm root/rounding functions,
         // the truncating Int64 conversion, and to_string.
-        if (name === "sqrt") return new EFloat(Math.sqrt(recv.v));
+        if (name === "sqrt")
+          return new EFloat(E.floatAnswer(Math.sqrt(recv.v)));
         if (name === "floor") return new EFloat(Math.floor(recv.v));
         if (name === "ceil") return new EFloat(Math.ceil(recv.v));
         if (name === "trunc") return new EFloat(Math.trunc(recv.v));
@@ -2208,9 +2209,12 @@ const E: any = {
         }
       }
       if (name === "from_bits" && recv === "Float64") {
+        const bits = args[0] as bigint;
+        if (((bits >> 52n) & 0x7ffn) === 0x7ffn)
+          throw new EEmoException("from_bits met a NaN payload");
         const buf = new ArrayBuffer(8);
         const dv = new DataView(buf);
-        dv.setBigInt64(0, args[0] as bigint, true);
+        dv.setBigInt64(0, bits, true);
         return new EFloat(dv.getFloat64(0, true));
       }
     }

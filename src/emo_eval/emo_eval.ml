@@ -2684,7 +2684,10 @@ and call_method_value env span base mname args =
   | TypeValue "Float64", "from_bits" -> (
       let args = eval_args () in
       match args with
-      | [ Int64 b ] -> Float (Int64.float_of_bits b)
+      | [ Int64 b ] ->
+          let f = Int64.float_of_bits b in
+          if Float.is_finite f then Float f
+          else error span "E3015" "from_bits met a NaN payload"
       | [ v ] ->
           error span "E3001"
             (Printf.sprintf "`Float64.from_bits` expects an Int64, got %s"
@@ -2707,7 +2710,7 @@ and call_method_value env span base mname args =
       Int64 (Int64.bits_of_float f)
   | Float f, "sqrt" ->
       none_expected "sqrt";
-      Float (Float.sqrt f)
+      float_answer span (Float.sqrt f)
   | Float f, "floor" ->
       none_expected "floor";
       Float (Float.floor f)

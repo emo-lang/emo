@@ -49,7 +49,7 @@ The answer is a bit pattern whatever the value. Above binary64's range
 it is the infinity pattern; below it, the value underflows — to the
 smallest denormal, or to zero when it rounds there. `finite_bits` says
 whether a pattern is a value at all: an all-ones exponent spells
-infinity or NaN, and BEAM has neither — its `from_bits` refuses such a
+infinity or NaN, and Emo has neither — `from_bits` refuses such a
 pattern outright.
 
 ## The checked literal constructor

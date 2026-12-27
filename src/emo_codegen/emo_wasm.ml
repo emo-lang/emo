@@ -3625,7 +3625,27 @@ and builtin_method_call env self_ name args =
         | "floor" -> W.F64_floor
         | "ceil" -> W.F64_ceil
         | _ -> W.F64_trunc);
-      e env (W.Struct_new t_vfloat)
+      if mname = "sqrt" then begin
+        let r = fresh_local env "__sqrt_f64" W.F64 in
+        e env (W.Local_set r);
+        e env (W.Local_get r);
+        e env W.I64_reinterpret_f64;
+        e env (W.I64_const 52L);
+        e env W.I64_shr_u;
+        e env (W.I64_const 2047L);
+        e env W.I64_and;
+        e env (W.I64_const 2047L);
+        e env W.I64_eq;
+        e env
+          (W.If
+             ( W.Void,
+               string_const_code env "float overflow"
+               @ [ W.Call (rt "throw"); W.Unreachable ],
+               [] ));
+        e env (W.Local_get r);
+        e env (W.Struct_new t_vfloat)
+      end
+      else e env (W.Struct_new t_vfloat)
   | "to_float64", [] ->
       expr env self_;
       e env (W.Ref_cast t_vint);
@@ -3720,9 +3740,25 @@ and builtin_method_call env self_ name args =
           e env (W.Local_get n);
           e env (W.Struct_new t_vbyte))
   | "from_bits", [ v ] ->
+      let bits = fresh_local env "__from_bits" W.I64 in
       expr env v;
       e env (W.Ref_cast t_vint);
       e env (W.Struct_get (t_vint, 0));
+      e env (W.Local_set bits);
+      e env (W.Local_get bits);
+      e env (W.I64_const 52L);
+      e env W.I64_shr_u;
+      e env (W.I64_const 2047L);
+      e env W.I64_and;
+      e env (W.I64_const 2047L);
+      e env W.I64_eq;
+      e env
+        (W.If
+           ( W.Void,
+             string_const_code env "from_bits met a NaN payload"
+             @ [ W.Call (rt "throw"); W.Unreachable ],
+             [] ));
+      e env (W.Local_get bits);
       e env W.F64_reinterpret_i64;
       e env (W.Struct_new t_vfloat)
   | "is", [ target ] -> (

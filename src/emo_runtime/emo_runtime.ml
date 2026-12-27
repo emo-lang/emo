@@ -546,7 +546,10 @@ let method_call self name args =
   | Emo_eval.TypeValue "Float64", "from_bits" -> (
       one_expected ();
       match List.hd args with
-      | Emo_eval.Int64 b -> Emo_eval.Float (Int64.float_of_bits b)
+      | Emo_eval.Int64 b ->
+          let f = Int64.float_of_bits b in
+          if Float.is_finite f then Emo_eval.Float f
+          else failwith "from_bits met a NaN payload"
       | v -> failwith (type_error v "Int64"))
   | Emo_eval.Int64 x, "to_byte" ->
       none_expected ();
@@ -562,7 +565,8 @@ let method_call self name args =
       Emo_eval.Int64 (Int64.bits_of_float f)
   | Emo_eval.Float f, "sqrt" ->
       none_expected ();
-      Emo_eval.Float (Float.sqrt f)
+      let r = Float.sqrt f in
+      if Float.is_finite r then Emo_eval.Float r else failwith "float overflow"
   | Emo_eval.Float f, "floor" ->
       none_expected ();
       Emo_eval.Float (Float.floor f)
