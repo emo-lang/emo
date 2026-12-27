@@ -2581,6 +2581,70 @@ main()
                  erlang:halt(0).'"
                 (Filename.quote dir)))
           "7\n8\n9\n10\n11\n12\n13\n14\nrows=0\n");
+    (* An arrow block is bound by a `let`; the block's own variable was
+       once put in the local map before its initializer was emitted, so
+       a loop or receive inside the block threaded `_f<v>` as a live
+       parameter and the Core Erlang `let` (not recursive) left it
+       unbound. The initializer now sees only the enclosing scope. *)
+    tc "a loop or receive in an arrow block captures an outer binding"
+      (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def main() {
+  var limit = 3
+  var count = 0
+  const writer = -> {
+    while count < limit {
+      count = count + 1
+    }
+  }
+  writer()
+  println(count)
+  const tailer = -> {
+    var i = 0
+    while i < limit {
+      i = i + 1
+    }
+  }
+  tailer()
+  const for_looper = -> {
+    var total = 0
+    for var j = 0; j < limit; j = j + 1 {
+      total = total + 1
+    }
+    println(total)
+  }
+  for_looper()
+  self_pid() <- limit
+  const receiver = -> {
+    receive {
+      m then { println(m + limit) }
+    }
+  }
+  receiver()
+  const param_loop = -> (n Int64) {
+    var i = 0
+    while i < n {
+      i = i + 1
+    }
+    println(i)
+  }
+  param_loop(4)
+}
+main()
+|}
+        in
+        let entry = scratch_entry "beam-closure-loop-capture" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+          "3\n3\n6\n4\n");
   ]
 
 let typescript_deadlock_tests =

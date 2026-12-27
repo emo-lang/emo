@@ -1953,7 +1953,8 @@ and closure_free_names (cparams : (string * Emo_check.t) list)
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ -> ()
@@ -2056,7 +2057,8 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ -> ()
@@ -4064,7 +4066,8 @@ let globals_as_values (program : Emo_ir.program) : string list =
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Case { scrutinee; branches } ->
@@ -4259,7 +4262,8 @@ let emit (program : Emo_ir.program) : string * string * bool =
       | While { cond; body; _ } ->
           ex cond;
           List.iter st body
-      | For { init; post; body; _ } ->
+      | For { init; cond; post; body; _ } ->
+          ex cond;
           List.iter st [ init; post ];
           List.iter st body
       | Case { scrutinee; branches } ->

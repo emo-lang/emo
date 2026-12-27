@@ -698,7 +698,8 @@ let rec closure_free_names (cparams : (string * Emo_check.t) list)
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ | Break | Continue -> ()
@@ -799,7 +800,8 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ | Break | Continue -> ()
@@ -2062,10 +2064,15 @@ and assign_value_code env (name : string) (value : Emo_ir.expr) : string =
    closures born in it). Answers the minted variable. *)
 and emit_let_head env (name : string) (mutable_ : bool) (init : Emo_ir.expr) :
     string =
+  let outer_map = env.local_map in
   let v = fresh_var env name in
+  (* the binding is not in scope in its own initializer: a closure
+     literal emitted here must not capture the variable its own let is
+     binding (and thread that unbound variable through its loops and
+     receive gates) *)
+  env.local_map <- outer_map;
   put env ("let <" ^ v ^ "> =\n");
   if mutable_ && List.mem name env.captured then (
-    env.cells <- v :: env.cells;
     (* the key mints first (its count row with it — the cell is pinned
        for as long as any closure names it), the value parks under it
        with its own claim, and the binding's variable holds the key. *)
@@ -2073,13 +2080,15 @@ and emit_let_head env (name : string) (mutable_ : bool) (init : Emo_ir.expr) :
     put env "let <_cellv> =\n";
     expr env init;
     put env "\nin do apply 'emo_tag_retain'/1 (_cellv) ";
-    put env "do apply 'emo_cell_put'/2 (_boxref, _cellv) _boxref")
+    put env "do apply 'emo_cell_put'/2 (_boxref, _cellv) _boxref";
+    env.cells <- v :: env.cells)
   else (
     (* the binding keeps the value past the statement, so it takes its
        own claim; the birth's pooled claim (if the init was a birth)
        drains at the next boundary *)
     put env (retain_wrap_code init.Emo_ir.ety (expr_block env init));
     env.owned <- v :: env.owned);
+  env.local_map <- (name, v) :: env.local_map;
   v
 
 (* An `Assign_var` statement through the binding's own semantics. The
