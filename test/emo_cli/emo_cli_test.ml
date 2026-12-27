@@ -7430,6 +7430,21 @@ let check_tests =
           (in_dir dir (fun () ->
                Emo_cli.check_file ~target:None ~file:"package.emo" ~color:false
                  ~error_limit:20)));
+    tc "a module const call checks callability like a local const" (fun () ->
+        let lib = "const sig = 15\nconst twice = -> (x Int64) { return x * 2 }\n" in
+        let run main =
+          let dir =
+            write_fixture_project "check-module-const-call"
+              [ ("lib.emo", lib); ("main.emo", main) ]
+          in
+          in_dir dir (fun () ->
+              Emo_cli.check_file ~target:None ~file:"main.emo" ~color:false
+                ~error_limit:20)
+        in
+        Alcotest.(check int) "non-callable const" 65 (run "println(lib.sig())\n");
+        Alcotest.(check int)
+          "callable const" 0
+          (run "println(lib.twice(21))\n"));
     tc "a riscv64-only package checks clean by default and under riscv64"
       (fun () ->
         let dir =
@@ -9488,6 +9503,21 @@ let metal_memory_tests =
 
 let hosted_bindings_tests =
   [
+    tc "a module-level callable const is callable through its module"
+      (fun () ->
+        check_hosted "hosted-const-call"
+          ~files:
+            [
+              ( "lib.emo",
+                {|const twice = -> (x Int64) {
+  return x * 2
+}
+|}
+              );
+            ]
+          {|println(lib.twice(21))
+|}
+          "42\n");
     tc "a module-level const keeps its identity on every hosted target"
       (fun () ->
         check_hosted "hosted-const-identity"
