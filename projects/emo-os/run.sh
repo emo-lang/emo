@@ -2227,8 +2227,11 @@ PYLOCK
   # the layer's whole point — desk one quiet's picture (the dock's
   # three dots, no tile lit); Alt+1 returns, the desk's remembered
   # focus the editor's again. The three apps keep running throughout.
+  # The chrome's own desk word (desk 0 occupied, desk 1 active) is
+  # awaited rather than the pre-switch shortcut line, so the picture
+  # waits for the switch's compose even on a slow guest (BUG-05).
   hmp 'sendkey alt-2'
-  await 'shortcut desk 1'
+  await 'desk 257'
   abs 274 21239
   sleep 1
   hmp 'screendump .chord.ppm'
