@@ -144,9 +144,9 @@ sign — "when it lands, the runtime runs the output of `emo build
   `devtools/wasm-spec-dump.ml`, built on the reference interpreter's
   own parser, and at the second pin the families dump to 327 cases and
   933 run commands. The function-references half passes on `c`; the
-  GC half's 16 decoder/validator verdicts and the canonical registry's
-  arena-boundary crash are fixed, and it waits on the package's
-  run-list codec for the missing GC reference words (`CHECK.md`).
+  GC half's 16 decoder/validator verdicts, the canonical registry's
+  arena-boundary crash, and the run-list codec's GC reference words
+  are fixed (`CHECK.done.md`); the second-pin families await vendoring.
 - [x] **T107.8** — The docs: this plan, `plan/README.md`'s row,
   `docs/stdlib/wasm.md` + zh, TASKS.md + zh, CHECK's record,
   `projects/emo-wasm/README.md` + zh.

@@ -1,0 +1,16 @@
+shape.arg []
+shape.expected []
+shape.unknown [argument-word]
+parse.host 47:2
+parse.extern 111:3
+parse.bare-extern 111:0
+match.array = true
+match.struct = true
+match.i31 = true
+match.host = true
+match.extern-host = true
+match.extern-wrapped = true
+match.null = true
+match.exn = true
+claimed 35, pending 0, failed 0
+run 0

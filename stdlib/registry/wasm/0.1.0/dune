@@ -126,6 +126,34 @@
  (action
   (diff runs.expected.txt runs-smoke.actual)))
 
+; The GC reference-word fixture (BUG-28): the codec accepts and parses
+; the dumper's GC reference words, matches them, and runs the selected
+; corpus commands through the interpreter.
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  runlist-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  testdata/runs.gc-refs.txt
+  package.emo)
+ (action
+  (with-stdout-to
+   runlist-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run runlist-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps runlist-fixture.actual runlist-fixture.expected.txt)
+ (action
+  (diff runlist-fixture.expected.txt runlist-fixture.actual)))
+
 (rule
  (alias wasm_runs)
  (deps
