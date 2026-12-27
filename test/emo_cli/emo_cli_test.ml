@@ -3094,6 +3094,100 @@ w <- 7
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c" (run_cmd (Filename.quote bin)) "7\n");
+    tc "a receive branch local under a nested if builds and runs" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-recv-branch-if"
+            {|def worker(boss Pid) Void {
+  receive {
+    msg then {
+      const half = msg
+      if msg == 2 {
+        const inner = "b"
+        println(inner)
+      }
+      println(half)
+      boss <- "done"
+      return
+    }
+  }
+}
+
+const me = self_pid()
+const w = do worker(me)
+w <- 2
+receive {
+  _ then { println("end") }
+}
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_run "c" (run_cmd (Filename.quote bin)) "b\n2\nend\n");
+    tc "a nested receive inside a branch builds and runs" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-recv-nested"
+            {|def worker(boss Pid) Void {
+  receive {
+    msg then {
+      const m = msg
+      println(m)
+      receive {
+        x then {
+          println(x)
+          boss <- "done"
+          return
+        }
+      }
+    }
+  }
+}
+
+const me = self_pid()
+const w = do worker(me)
+w <- "one"
+w <- "two"
+receive {
+  _ then { println("end") }
+}
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_run "c" (run_cmd (Filename.quote bin)) "one\ntwo\nend\n");
+    tc "two receives in a loop turn build and run" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-recv-loop"
+            {|def worker(boss Pid) Void {
+  var i = 0
+  while i < 2 {
+    receive {
+      a then { println(a) }
+    }
+    receive {
+      b then { println(b) }
+    }
+    i = i + 1
+  }
+  boss <- "done"
+}
+
+const me = self_pid()
+const w = do worker(me)
+w <- 1
+w <- 2
+w <- 3
+w <- 4
+receive {
+  _ then { println("end") }
+}
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_run "c" (run_cmd (Filename.quote bin)) "1\n2\n3\n4\nend\n");
   ]
 
 (* The c runtime's write path parks on would-block and retries, the
