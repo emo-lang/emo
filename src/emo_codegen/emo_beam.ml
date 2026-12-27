@@ -4403,6 +4403,39 @@ let op_refusal_source : string =
           (lit "runtime error: ") (lit "\n");
         "\t    call 'erlang':'halt'(70)";
         "";
+        "%% An uncaught Emo raise renders the interpreter's sentence and";
+        "%%   ends the program with the interpreter's own uncaught exit (1).";
+        "%%   The data map appends its debug rendering only when non-empty.";
+        "'emo_uncaught_fail'/1 =";
+        "    fun (_er) ->";
+        Printf.sprintf
+          "\tdo call 'file':'write'(call 'erlang':'whereis'('standard_error'),\n\
+           \t      [%s, apply 'emo_to_str'/1 (_er), %s])"
+          (lit "uncaught exception: ") (lit "\n");
+        "\t    call 'erlang':'halt'(1)";
+        "";
+        "'emo_uncaught_fail'/2 =";
+        "    fun (_er, _data) ->";
+        "\tlet <_msg> = apply 'emo_to_str'/1 (_er)";
+        "\tin let <_body> =";
+        "\t     case _data of";
+        "\t       <{'emo_map', _k}> when 'true' ->";
+        "\t\t   case apply 'emo_map_count'/1 (_k) of";
+        "\t\t     <0> when 'true' -> _msg";
+        "\t\t     <_> when 'true' ->";
+        "\t\t\t call 'erlang':'iolist_to_binary'";
+        "\t\t\t   ([_msg, \" (data: \", apply 'emo_map_str'/1 (_data), \")\"])";
+        "\t\t   end";
+        "\t       <_> when 'true' ->";
+        "\t\t   call 'erlang':'iolist_to_binary'";
+        "\t\t     ([_msg, \" (data: \", apply 'emo_to_str'/1 (_data), \")\"])";
+        "\t     end";
+        "\tin do call 'file':'write'(call 'erlang':'whereis'('standard_error'),";
+        Printf.sprintf
+          "\t\t\t [%s, _body, %s])"
+          (lit "uncaught exception: ") (lit "\n");
+        "\t       call 'erlang':'halt'(1)";
+        "";
         param_check_source;
         "";
       ]
@@ -9214,7 +9247,9 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
        ~on_error:
          "\n\
           \t  <{'emo_raise', _er}> when 'true' ->\n\
-          \t      call 'erlang':'throw'({'emo_raise', _er})\n\
+          \t      apply 'emo_uncaught_fail'/1 (_er)\n\
+          \t  <{'emo_raise', _er, _data}> when 'true' ->\n\
+          \t      apply 'emo_uncaught_fail'/2 (_er, _data)\n\
           \t  <{'emo_runtime_error', _msg}> when 'true' ->\n\
           \t      apply 'emo_runtime_fail'/1 (_msg)\n\
           \t  <_T5> when 'true' ->\n\

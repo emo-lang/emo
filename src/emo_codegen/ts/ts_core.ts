@@ -2232,8 +2232,12 @@ const E: any = {
   },
 
   renderError(e: any): string {
-    if (e instanceof EEmoException)
-      return "error[E3010]: uncaught exception: " + toStr(e.messageValue);
+    if (e instanceof EEmoException) {
+      let msg = "error[E3010]: uncaught exception: " + toStr(e.messageValue);
+      if (e.dataValue instanceof EMap && e.dataValue.entries.size > 0)
+        msg += " (data: " + toStr(e.dataValue) + ")";
+      return msg;
+    }
     return "error[E3010]: uncaught exception: " + (e && e.message);
   },
 

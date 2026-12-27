@@ -1043,7 +1043,10 @@ let rec expr_depth (e : Emo_ir.expr) : int =
       1 + List.length args
       + List.fold_left (fun acc a -> max acc (expr_depth a)) 0 (self_ :: args)
   | Box_new x | Atomic_new x | Bytes_new x -> 1 + expr_depth x
-  | Make_exception { message; _ } -> 1 + expr_depth message
+  | Make_exception { message; data } ->
+      1
+      + max (expr_depth message)
+          (match data with Some d -> expr_depth d | None -> 0)
   | Map_lit pairs ->
       1 + List.fold_left (fun acc pair -> max acc (expr_depth pair)) 0 pairs
   | Do_spawn { args; _ } ->
@@ -1475,7 +1478,10 @@ let rec pool_stmt env (ctr : int ref) (f : frame) (s : Emo_ir.stmt) : unit =
       pool_expr env ctr value;
       pool_box env ctr value.Emo_ir.ety
   | Check_params _ -> ()
-  | Raise _ -> () (* the raise never returns; its value pools nowhere *)
+  | Raise e ->
+      (* the raise never returns, but its operand still births before
+         emo_raise reads it, so the frame pool must size for it *)
+      pool_expr env ctr e
 
 let pool_scan env (f : frame) (body : Emo_ir.stmt list) : unit =
   let ctr = ref 0 in
@@ -2441,12 +2447,19 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       call_runtime env "emo_builder_new";
       pool_result env e.Emo_ir.ety
   | Make_exception { message; data } -> (
-      (* the c host's own rule: the exception value IS the message cell,
-         the claim passing through untouched; a data map renders with the
-         message on the other hosts and waits for its metal turn *)
+      (* the c host's own rule: no data passes the message cell through
+         untouched; a data map renders its debug form beside the message
+         when non-empty, through the runtime helper *)
       match data with
       | None -> emit_expr env (d + 1) message
-      | Some _ -> refuse "an exception with a data map")
+      | Some data ->
+          let msg_slot = temp_offset env d in
+          emit_expr env (d + 1) message;
+          put env "    sd a0, %d(sp)\n" msg_slot;
+          emit_expr env (d + 1) data;
+          put env "    mv a1, a0\n";
+          put env "    ld a0, %d(sp)\n" msg_slot;
+          call_runtime env "emo_make_exception_data")
   | Map_lit pairs ->
       (* the metal's Map (step 91): the empty table first, then each
          pair's insert — the map's word spilled across the pairs the
@@ -12672,6 +12685,11 @@ emo_s_colon_sp:
     .quad 2
     .ascii ": "
     .balign 32
+emo_s_data_open:
+    .quad 0x7ffffff000000002
+    .quad 8
+    .ascii " (data: "
+    .balign 32
 emo_s_true:
     .quad 0x7ffffff000000002
     .quad 4
@@ -16188,6 +16206,61 @@ emo_gc_heap_words:
     tail emo_box_i64
 
 # ---- the raise (step 91) ----
+
+# emo_make_exception_data: a0 = the message String, a1 = the data Map;
+# a0 = the message when the map is empty, else a fresh String carrying
+# the message and the debug form of the data — the interpreter's
+# ` (data: {...})` suffix.
+    .globl emo_make_exception_data
+emo_make_exception_data:
+    addi sp, sp, -64
+    sd ra, 0(sp)
+    sd s0, 8(sp)
+    sd s1, 16(sp)
+    sd s2, 24(sp)
+    sd s3, 32(sp)
+    sd s4, 40(sp)
+    mv s0, a0
+    mv s1, a1
+    andi t0, s1, -32
+    ld t0, 16(t0)           # the Map's entry count
+    beqz t0, .Lmed_same
+    mv a0, s1
+    call emo_to_string      # the data's rendering, claimed
+    mv s2, a0
+    mv a0, s0
+    la a1, emo_s_data_open
+    ori a1, a1, 4
+    call emo_string_concat  # message + " (data: "
+    mv s3, a0
+    mv a0, s3
+    mv a1, s2
+    call emo_string_concat  # + rendered data
+    mv s4, a0
+    mv a0, s4
+    la a1, emo_s_rparen
+    ori a1, a1, 4
+    call emo_string_concat  # + ")"
+    mv s0, a0
+    mv a0, s2
+    call emo_release
+    mv a0, s3
+    call emo_release
+    mv a0, s4
+    call emo_release
+    mv a0, s0
+    j .Lmed_out
+.Lmed_same:
+    mv a0, s0
+.Lmed_out:
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    ld s3, 32(sp)
+    ld s4, 40(sp)
+    addi sp, sp, 64
+    ret
 
 # emo_raise: a0 = the exception value. The message is the instance's
 # first field; a String renders whole, anything else names itself, and

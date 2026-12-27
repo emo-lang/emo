@@ -48,10 +48,9 @@ def size(m Map[String, Int64]) Int64 {
 }
 println(size({ "tea": 3, "coffee": 4 }))
 
-// The data-carrying construction compiles on every target — the beam
-// one refused the shape before Map landed — while the crash rendering
-// itself stays the interpreter's uncaught-exception diagnostic, so no
-// target here raises.
+// The data-carrying construction compiles on every target; the crash
+// rendering itself is covered by the cross-target uncaught tests, so
+// no target here raises.
 def detonate(data Map[String, Int64]) {
   raise Exception.with_data("the launch code was wrong", data)
 }

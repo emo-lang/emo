@@ -12291,6 +12291,135 @@ let cross_target_debug_quote =
   @ nested_inst_tests
   @ (miss_interp :: miss_compiled)
 
+let cross_target_uncaught =
+  let data_source =
+    {|def f() {
+  raise Exception.with_data("disk blew", { "op": "connect", "peer": "10.0.0.1:443" })
+}
+f()
+|}
+  in
+  let empty_source = {|raise Exception.with_data("bare", {})|} in
+  let data_body =
+    "disk blew (data: {\"op\": \"connect\", \"peer\": \"10.0.0.1:443\"})"
+  in
+  let interp_run entry =
+    let dir = Filename.dirname entry in
+    in_dir dir (fun () ->
+        capture_stderr (fun () ->
+            Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+  in
+  let build target name source =
+    let entry = scratch_entry name source in
+    let dir = Filename.dirname entry in
+    let out = Filename.concat dir "app" in
+    check_build_result "build exit" 0 (build_entry ~target entry out);
+    (dir, out)
+  in
+  let run_built ~target dir out =
+    match target with
+    | "c" -> run_cmd (Filename.quote out)
+    | "typescript" -> run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
+    | "wasm" ->
+        run_cmd
+          (Printf.sprintf "node %s %s"
+             (Filename.quote (Lazy.force wasm_runner_path))
+             (Filename.quote (out ^ ".wasm")))
+    | "beam" ->
+        run_cmd
+          (Printf.sprintf
+             "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+             (Filename.quote dir))
+    | "riscv64" ->
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote (out ^ ".elf")))
+        in
+        (riscv64_payload serial, err, status)
+    | _ -> invalid_arg target
+  in
+  let availability target =
+    match target with
+    | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
+    | "typescript" | "wasm" ->
+        if not (Lazy.force node_available) then Alcotest.skip ()
+    | "beam" ->
+        skip_unless_beam ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ()
+    | "riscv64" -> if not (Lazy.force riscv64_available) then Alcotest.skip ()
+    | _ -> ()
+  in
+  let check_exit label expected = function
+    | Unix.WEXITED n -> Alcotest.(check int) label expected n
+    | Unix.WSIGNALED n -> Alcotest.failf "%s died on signal %d" label n
+    | Unix.WSTOPPED n -> Alcotest.failf "%s stopped on signal %d" label n
+  in
+  let case ~name ~source ~rows ~interp_text ~extra =
+    let interp =
+      tc (Printf.sprintf "%s renders on the interpreter" name) (fun () ->
+          let entry = scratch_entry (name ^ "-interp") source in
+          let code, err = interp_run entry in
+          Alcotest.(check int) "interpreter exit" 1 code;
+          Alcotest.(check bool)
+            "interpreter sentence" true
+            (contains err interp_text);
+          Option.iter
+            (fun absent ->
+              Alcotest.(check bool)
+                "no extra suffix" false (contains err absent))
+            extra)
+    in
+    let compiled =
+      List.map
+        (fun (target, expected_text, expected_exit) ->
+          tc (Printf.sprintf "%s renders on %s" name target) (fun () ->
+              availability target;
+              let dir, out = build target (name ^ "-" ^ target) source in
+              let out_s, err, status = run_built ~target dir out in
+              let text = out_s ^ err in
+              Alcotest.(check bool)
+                "target sentence" true
+                (contains text expected_text);
+              Option.iter
+                (fun absent ->
+                  Alcotest.(check bool)
+                    "no extra suffix" false (contains text absent))
+                extra;
+              check_exit "target exit" expected_exit status))
+        rows
+    in
+    interp :: compiled
+  in
+  let data_tests =
+    case ~name:"uncaught data raise" ~source:data_source
+      ~rows:
+        [
+          ("c", "uncaught exception: " ^ data_body, 1);
+          ("typescript", "error[E3010]: uncaught exception: " ^ data_body, 70);
+          ("wasm", "ABORT: " ^ data_body, 1);
+          ("beam", "uncaught exception: " ^ data_body, 1);
+          ("riscv64", "emo runtime: " ^ data_body, 70);
+        ]
+      ~interp_text:("error[E3010]: uncaught exception: " ^ data_body)
+      ~extra:None
+  in
+  let empty_tests =
+    case ~name:"uncaught empty-data raise" ~source:empty_source
+      ~rows:
+        [
+          ("c", "uncaught exception: bare", 1);
+          ("typescript", "error[E3010]: uncaught exception: bare", 70);
+          ("wasm", "ABORT: bare", 1);
+          ("beam", "uncaught exception: bare", 1);
+          ("riscv64", "emo runtime: bare", 70);
+        ]
+      ~interp_text:"error[E3010]: uncaught exception: bare"
+      ~extra:(Some "(data:")
+  in
+  data_tests @ empty_tests
+
 let () =
   let suite =
     [
@@ -12333,6 +12462,7 @@ let () =
       ("cross_target_void_bodies", cross_target_void_bodies);
       ("cross_target_arg_bind", cross_target_arg_bind);
       ("cross_target_debug_quote", cross_target_debug_quote);
+      ("cross_target_uncaught", cross_target_uncaught);
       ("cross_target_refusal", cross_target_refusal_tests);
       ("cross_target_gradual", cross_target_gradual_tests);
       ("metal_memory", metal_memory_tests);
