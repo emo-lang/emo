@@ -823,16 +823,20 @@ def intern_key(key String) (Int64, Bool) {
 
 // The registry's extent, so a group that fails its subtype checks
 // leaves nothing behind: the next group would otherwise take the same
-// ids over half-registered tables.
-def reg_mark() (Int64, Int64, Int64, Int64) {
-  return (reg_kind[2], reg_off[2], reg_words[2], reg_sup_off[2])
+// ids over half-registered tables. The arena tops and the canonical
+// count travel together; a failed group may have grown an arena while
+// pushing its members, and keeping the grown bytes with the restored
+// top keeps the next push in bounds.
+def reg_mark() (Int64, Int64, Int64, Int64, Int64) {
+  return (reg_kind[2], reg_off[2], reg_words[2], reg_sup_off[2], reg_count)
 }
 
-def reg_unmark(mark (Int64, Int64, Int64, Int64), key String) Int64 {
+def reg_unmark(mark (Int64, Int64, Int64, Int64, Int64), key String) Int64 {
   reg_kind = (reg_kind[0], reg_kind[1], mark[0])
   reg_off = (reg_off[0], reg_off[1], mark[1])
   reg_words = (reg_words[0], reg_words[1], mark[2])
   reg_sup_off = (reg_sup_off[0], reg_sup_off[1], mark[3])
+  reg_count = mark[4]
   reg_keys = reg_keys.remove(key)
   return 0
 }
