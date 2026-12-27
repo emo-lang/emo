@@ -300,6 +300,18 @@ owner — the window the user's keyboard is in, so the terminal window's
 background caller is reason 3. The root's own exit verb (0, pid 1)
 keeps its older road to the same route.
 
+## The stack's export (emo-desktop M39's A39.3, EmoOS T20.2)
+
+Verb 72, `win_stack(buf, cap)` reads the compositor's stack without a
+service between: as many 64-byte records as `cap` holds, bottom to top
+— grant, owner pid, absolute x, y, painted width and height at the
+row's scale, role, flags (bit 0 hidden, bits 8..11 the workspace).
+Dead grants and orphaned children are skipped, the prune's own
+verdicts. The caller is the shell — the root pass or the wallpaper's
+owner; any other is reason 3, and a negative `cap` reason 4. The desktop's own checks read it: the bare-desktop click and
+the right press stay off any visible toplevel's rect (a hidden one and
+another workspace's are no one's there).
+
 ## The global shortcut layer (emo-desktop M36, EmoOS T16.1)
 
 Tier A's event stream grows one type: **0x5343 ("SC")**, the code 0 and

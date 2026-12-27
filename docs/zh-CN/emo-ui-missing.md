@@ -61,7 +61,7 @@ interface Events {
 
 *颜色、排版与边框已落地——step 100，2026-11-29。* `Style` 带一个 `Look` 值：ink 与 fill(打包 RGBA word，放在 `(R, Int64)` 里)、一个字体族、可选字号、`regular`/`bold` 字重，以及一个边框宽度与颜色，各由一个 `with_*` 拷贝设置。每个后端绘制其平台能兑现的部分——AppKit 与 GTK 用各自工具包的——而 `ui.text_width` 按字号测量一段文本，于是盒子随排版撑宽。style 语料(`projects/emo-ui/style_corpus/`)在解释器与全部四个编译 target 上逐字节一致。
 
-它没有关掉什么：*主题与绘制事实已于 2026-11-29 落地(step 106)：*`Theme` 是 `with_theme` 合并一次的值，`radius`、`opacity`、`visible` 与 `float` 骑在 `Style` 上。*折行已于 2026-11-29 落地(step 105)：*`Wrap`(`no_wrap`/`words`/`ellipsis`)骑在 `Style` 上，`ui.paragraph` 是 words 形态，每个后端用自己的布局执行它。*富样式已于 2026-12-10 落地(step 108)：*逐边 `Insets`、四个尺寸上下界、宽高比、溢出裁剪、文本对齐，以及渐变、斜体和阴影——原生盒模型测量布局事实，macOS 与 GTK 的 shim 通过 `ui_set_*` 动词把渐变、斜体面、阴影和文本座位交给工具包;帧缓冲的遍历(`projects/emo-desktop/fb/ui_fb.emo`)测量 insets、上下界、宽高比和文本座位，并画出渐变、阴影、文本座位与容器的溢出裁剪。原生遍历仍忽略溢出裁剪(叶子整体画出)，帧缓冲的单一字体面也忽略斜体。*仍然开着：*选区、剪贴板和输入法，核心与任何托管后端里都还没有;金属桌面长出的剪贴板是它自己的(`projects/emo-desktop/docs/TASKS.md`，M34)。字体是工具包解析的字体族名，不是核心加载的字体文件——帧缓冲的 `raster.Strike` 仍是它自己的。布局的层叠来自 overlay 的绘制顺序、绝对放置来自 `float`(step 106)；z-order 暂时否决——子节点画在数组里它站的位置，需要跨过后面子树时用 `overlay` 或 `float`——而文本测量仍是 `0.6 × size` 的估算，不是真实度量：原生盒模型与 `ui.text_width` 在这个估算上一致，平台精确的度量是后端会提供的 `Meter`。同一个样式数字仍不是同一个长度：`box.emo` 以 point 量它，`ui_tui` 以字符格。评估文档在这里不许诺任何事：「no layout parity guarantee」——不保证布局一致——就在它列出的 v1 不提供的东西之中([`emo-ui.md`](emo-ui.md)，Risks)。
+它没有关掉什么：*主题与绘制事实已于 2026-11-29 落地(step 106)：*`Theme` 是 `with_theme` 合并一次的值，`radius`、`opacity`、`visible` 与 `float` 骑在 `Style` 上。*折行已于 2026-11-29 落地(step 105)：*`Wrap`(`no_wrap`/`words`/`ellipsis`)骑在 `Style` 上，`ui.paragraph` 是 words 形态，每个后端用自己的布局执行它。*富样式已于 2026-12-10 落地(step 108)：*逐边 `Insets`、四个尺寸上下界、宽高比、溢出裁剪、文本对齐，以及渐变、斜体和阴影——原生盒模型测量布局事实，macOS 与 GTK 的 shim 通过 `ui_set_*` 动词把渐变、斜体面、阴影和文本座位交给工具包;帧缓冲的遍历(`projects/emo-desktop/fb/ui_fb.emo`)测量 insets、上下界、宽高比和文本座位，并画出渐变、阴影、文本座位与容器的溢出裁剪。原生遍历仍忽略溢出裁剪(叶子整体画出)，帧缓冲的单一字体面也忽略斜体。*仍然开着：*选区、剪贴板和输入法，核心与任何托管后端里都还没有;金属桌面长出的剪贴板是它自己的(`projects/emo-desktop/docs/TASKS.md`，M34)。字体是工具包解析的字体族名，不是核心加载的字体文件——帧缓冲的 `raster.Strike` 仍是它自己的。布局的层叠来自 overlay 的绘制顺序、绝对放置来自 `float`(step 106)；z-order 暂时否决——子节点画在数组里它站的位置，需要跨过后面子树时用 `overlay` 或 `float`——而文本测量仍是 `0.6 × size` 的估算，不是真实度量：原生盒模型与 `ui.text_width` 在这个估算上一致，平台精确的度量是后端会提供的 `Meter`。同一个样式数字的单位是后端的逻辑长度——`box.emo` 以 point 量它，`ui_fb` 以像素——Q4 已定案不加带单位的类型(2026-12-28);终端的字符格随 TUI 一起退役。评估文档在这里不许诺任何事：「no layout parity guarantee」——不保证布局一致——就在它列出的 v1 不提供的东西之中([`emo-ui.md`](emo-ui.md)，Risks)。
 
 ## 4. 应用架构
 
@@ -112,6 +112,8 @@ EmoUI 抵达 macOS、经 GTK 4 与经 Wayland 的 Linux、终端和 EmoOS。它�
 4. **叶子节点没有自己的高度。** 在以字符格或字形行框为单位的地方，一个键只有一行高，而 `Style` 里的 `height` 会是同样多的格数和像素。
 
 它的 README 带着每一条的证据。这里不作任何决定。
+
+**2026-12-28 定案(Q4;包参考是 [`projects/emo-ui/docs/ui.md`](../../projects/emo-ui/docs/ui.md))：**四条问题都已关闭——`Style` 的数字是后端的逻辑长度(不加带单位的类型;视图缩放由入口选定的一个单位);`grow` 保持分剩余部分的含义，真正的均分最后大小是由视图算出的固定 `width`/`height`;标签是 Unicode 码点(`ui.text_width` 按码点计数，帧缓冲解码 UTF-8，字面除 ASCII 外还画 `±`、`×`、`÷` 和 `⌫`，因此计算器的键面读它们);叶子高度是 `with_height`(否则取标签的行框)。键盘仍然开着。
 
 ## 接下来
 

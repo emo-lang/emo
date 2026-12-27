@@ -183,9 +183,10 @@ paints where it stands in the array, and one that must cross a later
 subtree is an `overlay` and a `float` — and text measurement is still
 the `0.6 × size` estimate, not a real metric: the native box models and
 `ui.text_width` agree on the estimate, and the platform's exact metrics
-are a `Meter` the backend would supply. One
-style number is still not one length: `box.emo` measures it in points
-and `ui_tui` in cells. The
+are a `Meter` the backend would supply. One style number's unit is the
+backend's logical length — `box.emo` measures points, `ui_fb` pixels —
+and Q4 settled no unit-tagged type (2026-12-28); the terminal's cells
+went with the TUI. The
 assessment promises nothing here: "no layout parity guarantee" is on its
 list of what v1 does not give ([`emo-ui.md`](emo-ui.md), Risks).
 
@@ -316,6 +317,17 @@ New, with what the calculator did instead:
    `Style` would be the same number of cells and pixels.
 
 Its README carries each with its evidence. None is decided here.
+
+**Settled 2026-12-28 (Q4; the package reference is
+[`projects/emo-ui/docs/ui.md`](../projects/emo-ui/docs/ui.md)):** the
+four questions are closed — a `Style` number is the backend's logical
+length (no unit-tagged type; the view scales one unit the entry chooses);
+`grow` keeps its leftover-share meaning and an equal final share is a
+fixed `width`/`height` the view computes; labels are Unicode code points
+(`ui.text_width` counts them, the framebuffer decodes UTF-8, and its
+faces carry `±`, `×`, `÷` and `⌫` past ASCII, so the calculator's keys
+read them); and a leaf's height is `with_height` (its label's line box
+otherwise). The keyboard remains open.
 
 ## What follows
 

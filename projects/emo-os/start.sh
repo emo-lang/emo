@@ -189,13 +189,15 @@ fi
 # EMOWALL2 files, converted from the JPGs beside the tool — the kernel
 # embeds them (user.S) and the first boot installs them on the volume,
 # the picker's thumbnails and the wallpaper's own decode reading them.
+# Each photo also gets its smaller thumbnail pass (`<name>.thumb.rle`).
 # A file missing or older than its source regenerates here (one run
 # covers the directory), before the kernel's build can want them.
 wall_gen='wallpapers/gen-photo-wallpapers.py'
 for jpg in wallpapers/*.jpg; do
   [ -e "$jpg" ] || continue
   rle="${jpg%.jpg}.rle"
-  if [ ! -f "$rle" ] || [ "$wall_gen" -nt "$rle" ] || [ "$jpg" -nt "$rle" ]; then
+  thumb="${jpg%.jpg}.thumb.rle"
+  if [ ! -f "$rle" ] || [ ! -f "$thumb" ] || [ "$wall_gen" -nt "$rle" ] || [ "$jpg" -nt "$rle" ]; then
     python3 "$wall_gen"
     break
   fi
@@ -230,7 +232,7 @@ if [ "$mode_stale" = yes ] ||
    stale dash.elf ../c/dash-port/build.sh dash-test.sh ||
    stale uutils.elf ../c/utils/build.sh ||
    stale tcc.elf ../c/tcc-port/build.sh ../c/tcc-port/crt0.s ../c/tcc-port/tcc-test.c ||
-   stale "$elf" *.emo *.S link.ld "$user_elf" counter.elf files.elf editor.elf spin.elf terminal.elf chello.elf dash.elf dash-test.sh uutils.elf tcc.elf tcc-libtcc1.a tcc-crt0.o tcc-libc.a tcc-test.c wallpaper.rle wallpapers/beijing.rle wallpapers/dark-road.rle; then
+   stale "$elf" *.emo *.S link.ld "$user_elf" counter.elf files.elf editor.elf spin.elf terminal.elf chello.elf dash.elf dash-test.sh uutils.elf tcc.elf tcc-libtcc1.a tcc-crt0.o tcc-libc.a tcc-test.c wallpaper.rle wallpapers/beijing.rle wallpapers/dark-road.rle wallpapers/beijing.thumb.rle wallpapers/dark-road.thumb.rle; then
   # The compiler comes from this tree first: a build inside the
   # compiler's own repository rides its own build, and a PATH `emo` may
   # name another tree's — one older than the packages this build stages

@@ -506,6 +506,10 @@ def main() {
   println("whit ${emo_desktop.wpick_thumb_hit(2, 350, 60)}")
   println("whit ${emo_desktop.wpick_thumb_hit(2, 20, 250)}")
   println("whit ${emo_desktop.wpick_ok_hit(f, 2, 630, 245)}")
+  // The picker's arrow step (Q4): an empty selection enters at the key's
+  // own end (right first, left last), a step clamps to the row's ends,
+  // and an empty row stays unselected.
+  println("wmove ${emo_desktop.wpick_move(-1, 1, 2)} ${emo_desktop.wpick_move(-1, -1, 2)} ${emo_desktop.wpick_move(0, -1, 2)} ${emo_desktop.wpick_move(1, 1, 2)} ${emo_desktop.wpick_move(0, 1, 2)} ${emo_desktop.wpick_move(0, 1, 0)}")
 }
 
 main()

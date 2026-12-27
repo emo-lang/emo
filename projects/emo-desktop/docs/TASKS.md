@@ -3121,7 +3121,13 @@ inheriting the ends whole.
   source) and the picker's digests grown beside the dock's ten frames
   untouched. The metal's half (the choice file, the install, the
   typed twins, the era's wiring) is the EmoOS tracker's same-day
-   record; M40's Files/Editor reskin stays open.
+   record; M40's Files/Editor reskin stays open. **Updated 2026-12-28
+  (the emo-ui CHECK round):** the picker's arrow keys (`wpick_move`
+  plus `wpick_select`/`wpick_byte`), the 1:1 `<name>.thumb.rle`
+  thumbnails with the 3× fallback, the dirty-cell/bbox wallpaper
+  repaints under the photo art, and the shell's occlusion test over the
+  exported visible stack (T20.2) landed; the EmoOS tracker's dated note
+  carries the details.
 
 ## M39 — the chrome's behavior (opened 2026-12-09)
 
@@ -3272,7 +3278,9 @@ with no skip.
   green; A39.2's box stays unticked for the remaining items above.
 - [ ] **A39.3** — Dock stacks, popovers, context menus. The shell
   reads the stack's export (T20.2: the windows' grants, pids, sizes,
-  positions — the occlusion want CHECK.md named) and the dock's tiles
+  positions — the occlusion want CHECK.md named; **landed 2026-12-28**
+  as verb 72 `win_stack`, the shell's bare click and right-press menu
+  already testing the visible toplevel rects) and the dock's tiles
   learn their apps' windows: a running app's tile wears its window
   count, a right press opens the tile's context menu (the wallpaper
   menu's shape — New Window, Quit), a left press raises the stack's

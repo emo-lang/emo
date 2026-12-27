@@ -68,10 +68,12 @@ carries:
 
 - Scalar defs from `head` and `hhea`: `units_per_em` (Inter 2048, JBM
   1000), `ascent_fu` (1984 / 1020), `descent_fu` (−494 / −300, hhea's
-  sign), `line_gap_fu`, and `glyphs` (always 96: gid 0 is the face's
-  own `.notdef`, gid 1..95 are 0x20..0x7E in code order).
-- `glyph_of(c String)`, the alphabet's `index_of` walk the labels
-  already use, answering 0 — the `.notdef` — for anything outside.
+  sign), `line_gap_fu`, and `glyphs` (always 100: gid 0 is the face's
+  own `.notdef`, gid 1..95 are 0x20..0x7E in code order, gid 96..99 the
+  four calculator symbols — `±`, `×`, `÷`, `⌫` — in that order).
+- `glyph_of(c String)`, the alphabet's `index_of` walk for ASCII plus
+  the four symbols' own comparisons, answering 0 — the `.notdef` — for
+  anything outside.
 - `bases`, one word per glyph: the slice's first word in the outlines.
 - The outlines in 448-word chunks behind `outline_word(k)`, the same
   chunk discipline `font.emo`'s tables use. A glyph's slice is:
@@ -91,8 +93,8 @@ carries:
   through it; runs of them were resolved at generation time.
 
 What `outlines.py` resolves so the OS-side parser has none of it: the
-cmap (format 4 or 12, the `(3, 1)` subtable; every ASCII code point
-must map or the generator refuses), the implied on-curve midpoints
+cmap (format 4 or 12, the `(3, 1)` subtable; every ASCII code point and
+the four symbols must map or the generator refuses), the implied on-curve midpoints
 (floored, inserted between consecutive off-curve vertices, each
 contour rotated to start on an on-curve vertex), and composites
 (components arrive with their translation applied; a scale or a

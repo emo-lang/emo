@@ -603,7 +603,7 @@ container on the native walks still leaves a leaf whole, and the
 framebuffer's single face lets italic alone. The corpus pins the tree on
 every target, and the framebuffer's canvas test pins its pixels.
 
-`text_width` is a portable *estimate* — `0.6 × size` per byte — so a
+`text_width` is a portable *estimate* — `0.6 × size` per code point — so a
 `size`d label measurably widens the box it sits in. The platform's real
 font metrics are the backend's to tighten; the core's job is that a size
 moves a width at all.
@@ -624,9 +624,34 @@ is the one text node with `Wrap.words`; there is no second node. Each
 backend performs the mode with its own layout: the framebuffer splits
 the body into lines by its own measure, and AppKit and GTK set the
 label's line-break and ellipsize mode. `ui.text_width` stays
-the portable estimate (`0.6 × size` per byte); a backend measures its own
+the portable estimate (`0.6 × size` per code point); a backend measures its own
 layout. Multi-line editing, selection, the clipboard and input methods are
 not part of this mode.
+
+## Lengths, shares and labels (Q4, settled 2026-12-28)
+
+The first application's four questions are settled here, in the core's
+package reference:
+
+- **A length's unit is the backend's logical length.** `Style` numbers
+  are logical lengths; `Window.scale` is the ratio between a logical
+  length and the display's own pixels, and a backend multiplies by it at
+  paint (step 104). No unit-tagged number is added: the view scales one
+  unit the entry chooses — `ui_calculator.view_at`'s `unit` — and the
+  entry is the one module that names the platform.
+- **`grow` is the leftover share, not an equal final size.** A node that
+  wants an equal final share gets a fixed `width`/`height` the view
+  computes (step 108's fixed key frames), or `align: stretch` across a
+  container's cross axis; the core adds no share property.
+- **A label is code points.** `ui.text_width` counts Unicode code points
+  (0.6 × size each) — the sibling of `String.chars()`, not bytes. The
+  framebuffer decodes UTF-8 in every label walk — measuring, wrapping,
+  clipping and painting — and its faces carry the four symbols past the
+  printable ASCII run: `±`, `×`, `÷` and `⌫`. The other backends set the
+  toolkit's own Unicode text.
+- **A leaf's height is its own.** `with_height` says it; a leaf without
+  one takes the label's line box (the type `with_size` and `with_font`
+  set), not a separate Style number.
 
 ## Theme and paint
 

@@ -174,6 +174,17 @@ emo_start:
     sd t0, 0(t1)
     la t0, emo_os_user_blob_p2_end
     sd t0, 8(t1)
+    # the picker's thumbnails: the smaller EMOWALL2 beside each photo
+    la t0, emo_os_user_blob_p1t
+    li t1, 0xFFFFFFC0870022e0
+    sd t0, 0(t1)
+    la t0, emo_os_user_blob_p1t_end
+    sd t0, 8(t1)
+    la t0, emo_os_user_blob_p2t
+    li t1, 0xFFFFFFC0870022f0
+    sd t0, 0(t1)
+    la t0, emo_os_user_blob_p2t_end
+    sd t0, 8(t1)
     # the service handoff (T4.4): the service pids and the caller cell
     # start zeroed, filled by the kernel's own boot flow. The spawned
     # process's entry is the user image's own business — its stub parks

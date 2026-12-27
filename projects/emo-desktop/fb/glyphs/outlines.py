@@ -12,8 +12,9 @@ rasterization away.
 
 What this resolves so the OS-side parser (A17.2) has none of it:
 
-  - The cmap: each of the 95 printable ASCII code points is looked up
-    and must be found; a face that lost one is refused, loudly.
+  - The cmap: each of the 95 printable ASCII code points and the four
+    symbols past them is looked up and must be found; a face that lost
+    one is refused, loudly.
   - Implied on-curve midpoints: TTF runs consecutive off-curve points
     and leaves the between-quadratics vertex to the reader; this emits
     every vertex explicitly (floored midpoints), so the parser's only
@@ -24,14 +25,15 @@ What this resolves so the OS-side parser (A17.2) has none of it:
     chain in the parser.
 
 The emitted layout (face format 1; the normative word tables are in
-`docs/typeface.md`): scalar defs for the head's numbers, the 95-glyph
-alphabet with `glyph_of` (index 0 — the face's own .notdef, parsed
+`docs/typeface.md`): scalar defs for the head's numbers, the
+95-glyph alphabet followed by the four symbols (100 glyphs after the
+.notdef) with `glyph_of` (index 0 — the face's own .notdef, parsed
 from gid 0 — is what every other character shows as), a `bases` table
-giving each glyph's first word, and the outlines themselves in 448-word
-chunks: per glyph its advance in font units, its point and contour
-counts, its contour end indices packed four to a word, and one word per
-vertex — the on-curve flag in the top byte and the signed x/y deltas
-from the previous vertex in two 28-bit fields.
+giving each glyph's first word, and the outlines themselves in
+448-word chunks: per glyph its advance in font units, its point and
+contour counts, its contour end indices packed four to a word, and
+one word per vertex — the on-curve flag in the top byte and the
+signed x/y deltas from the previous vertex in two 28-bit fields.
 
     python3 outlines.py            write face_inter.emo and face_mono.emo
     python3 outlines.py --check    exit 1 when either no longer matches
@@ -55,8 +57,14 @@ FONTS = HERE.parent / "fonts"
 GRID = HERE / "coverage.txt"
 
 CHUNK = 448
-GLYPHS = 96  # gid 0 is the face's .notdef; gid 1..95 are 0x20..0x7E
 FIRST, LAST = 0x20, 0x7E
+# The four symbols past the ASCII run the calculator's keys read: plus-
+# minus, multiplication, division and the backspace/erase mark. They sit
+# after the printable ASCII in the same table, so every pre-existing
+# glyph index stays where it was.
+EXTRA = [0x00B1, 0x00D7, 0x00F7, 0x232B]
+CODEPOINTS = list(range(FIRST, LAST + 1)) + EXTRA
+GLYPHS = 1 + len(CODEPOINTS)  # gid 0 is the face's .notdef; 1..95 ASCII, 96..99 EXTRA
 ALPHABET = "".join(chr(c) for c in range(FIRST, LAST + 1))
 
 FACES = {
@@ -420,7 +428,7 @@ def face_module(name, face, grids):
         if gid == 0:
             points, advance = face.glyph_points(0)
         else:
-            cp = FIRST + gid - 1
+            cp = CODEPOINTS[gid - 1]
             mapped = face.cmap_lookup(cp)
             if mapped == 0:
                 raise Refused(f"the pinned face maps no glyph for U+{cp:04X}")
@@ -453,17 +461,24 @@ def face_module(name, face, grids):
     out.append(f"def glyphs() Int64 {{\n  return {GLYPHS}\n}}")
     out.append("")
     out.append(
-        "// The printable ASCII characters in code order — the table's\n"
-        "// order, so a character's position here is its glyph index\n"
-        "// minus one, and index 0 is the face's own .notdef."
+        "// The printable ASCII characters in code order, then the four\n"
+        "// symbols the calculator reads past them — their position here\n"
+        "// plus one is the glyph index (gid 0 is the .notdef)."
     )
     out.append(f'const alphabet = "{escaped}"')
     out.append("")
+    extras = []
+    for i, cp in enumerate(EXTRA):
+        ch = chr(cp).replace("\\", "\\\\").replace('"', '\\"')
+        extras.append(f'  if c == "{ch}" {{\n    return {96 + i}\n  }}')
     out.append(
-        """// The glyph index of one character, handed as the one-byte String a
-// label's walk cuts (`substring(i, 1)`): its position in the alphabet
-// plus one, or the .notdef for a byte the face has no drawing of.
+        """// The glyph index of one character's String (`substring(i, 1)` or
+// a code-point slice): its position in the table plus one, or the
+// .notdef for a character the face has no drawing of.
 def glyph_of(c String) Int64 {
+"""
+        + "\n".join(extras)
+        + """
   const i = alphabet.index_of(c)
   if i < 0 {
     return 0
@@ -517,8 +532,9 @@ def glyph_of(c String) Int64 {
 
 
 HEADER = """// The {label} face's outlines (face format 1, emo-desktop A17.1): the
-// quadratic outlines of the 95 printable ASCII glyphs and the face's
-// own .notdef, generated from the pinned face in `fonts/` by
+// quadratic outlines of the 95 printable ASCII glyphs, the four
+// calculator symbols past them and the face's own .notdef, generated
+// from the pinned face in `fonts/` by
 // `glyphs/outlines.py` — the scalable source the desktop's rasterizer
 // strikes at any pixel size, where A14.2's `font.emo` could only ship
 // the three pixel strikes its grid baked. A vertex word is the

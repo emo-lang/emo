@@ -353,13 +353,14 @@ independent application, written once and run on every backend — and from
 here they are how EmoUI's design moves: what an application cannot say is
 the next question for the core. The first is
 [`apps/calculator`](apps/calculator/README.md) (2026-11-24): a
-four-function calculator of nineteen keys, one application package and
+four-function calculator of twenty keys, one application package and
 one entry a platform, whose gate pins the same display after every key on
 the headless, framebuffer, AppKit and GTK 4 backends. It needs
 only the one event every backend delivers, a click; what it needed and
-EmoUI has no word for — a length with a unit, a
-node's equal share, a color, a keyboard — its README records as questions
-for the core.
+EmoUI had no word for then — a length with a unit, a node's equal
+share, a label by code point, a leaf's own height, a color, a keyboard —
+is recorded in its README and settled in the package reference
+([`docs/ui.md`](docs/ui.md), Q4, 2026-12-28).
 
 The second is the milestone's proof, [`apps/chart`](apps/chart/main.emo)
 (2026-11-29): a candlestick chart that pans by drag, zooms by wheel, reads

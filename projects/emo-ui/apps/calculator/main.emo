@@ -323,10 +323,9 @@ def update(msg Msg, m Model) Model {
 
 // The keys as they stand on screen, row by row: delete, all-clear and
 // percent above a pad of four columns, the operators down the right and
-// `=` in the corner. A key's label is one byte everywhere but the
-// sign's and the clear's, and every one is ASCII: the framebuffer walks
-// a label a byte at a time, so `×`, `÷` and `±` would paint missing
-// glyphs there.
+// `=` in the corner. Every label is one code point (or the two-byte
+// `AC`), and the four symbols past ASCII — `⌫`, `±`, `×`, `÷` — are
+// code points the core measures and the framebuffer's faces draw.
 def keypad() Array[Array[Msg]] {
   return [
     [Msg.back, Msg.clear, Msg.percent, Msg.div],
@@ -340,8 +339,8 @@ def keypad() Array[Array[Msg]] {
 def label_of(msg Msg) String {
   case msg {
     Msg.clear then { return "AC" }
-    Msg.back then { return "<" }
-    Msg.sign then { return "+/-" }
+    Msg.back then { return "⌫" }
+    Msg.sign then { return "±" }
     Msg.percent then { return "%" }
     Msg.d0 then { return "0" }
     Msg.d1 then { return "1" }
@@ -356,8 +355,8 @@ def label_of(msg Msg) String {
     Msg.dot then { return "." }
     Msg.add then { return "+" }
     Msg.sub then { return "-" }
-    Msg.mul then { return "*" }
-    Msg.div then { return "/" }
+    Msg.mul then { return "×" }
+    Msg.div then { return "÷" }
     Msg.equals then { return "=" }
   }
 }
@@ -533,20 +532,20 @@ def view(reg ui.Registry, m Model) ui.Node {
 // number of the groups below.
 def session() Array[String] {
   return [
-    // 7 + 8, then * 2
-    "7", "+", "8", "*", "2", "=",
-    // 12.5 - 0.5, then / 4
-    "AC", "1", "2", ".", "5", "-", "0", ".", "5", "/", "4", "=",
-    // 5 / 0 is an error, no key but C reaches it
-    "AC", "5", "/", "0", "=", "7", "AC",
+    // 7 + 8, then × 2
+    "7", "+", "8", "×", "2", "=",
+    // 12.5 - 0.5, then ÷ 4
+    "AC", "1", "2", ".", "5", "-", "0", ".", "5", "÷", "4", "=",
+    // 5 ÷ 0 is an error, no key but C reaches it
+    "AC", "5", "÷", "0", "=", "7", "AC",
     // 0.1 + 0.2 is 0.3
     "AC", "0", ".", "1", "+", "0", ".", "2", "=",
-    // the sign key: -6 + 2
-    "AC", "6", "+/-", "+", "2", "=",
+    // the sign key: ±6 + 2
+    "AC", "6", "±", "+", "2", "=",
     // backspace
-    "AC", "1", "2", "3", "<", "<", "4",
-    // 999 * 99
-    "AC", "9", "9", "9", "*", "9", "9", "=",
+    "AC", "1", "2", "3", "⌫", "⌫", "4",
+    // 999 × 99
+    "AC", "9", "9", "9", "×", "9", "9", "=",
     // + then - means subtraction
     "AC", "5", "+", "-", "3", "=",
     // = repeats the last operation: 2 + 2, then 4, then 6
@@ -558,9 +557,9 @@ def session() Array[String] {
     "4", "5", "6",
     // powers of ten, one way and the other
     "AC", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9",
-    "*", "9", "9", "9", "=", "AC", "1", "/", "3", "=", "=", "=",
+    "×", "9", "9", "9", "=", "AC", "1", "÷", "3", "=", "=", "=",
     "AC", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9",
-    "/", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "=",
+    "÷", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "=",
     "AC", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "+", "0",
     ".", "5", "=", "AC",
     // the percent key: fifty percent, then equals

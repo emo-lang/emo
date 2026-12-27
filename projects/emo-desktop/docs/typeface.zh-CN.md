@@ -50,10 +50,11 @@ face 模块(`face_inter.emo`、`face_mono.emo`)是生成的文本，gate 里由
 
 - 来自 `head` 与 `hhea` 的标量 def：`units_per_em`(Inter 2048、JBM
   1000)、`ascent_fu`(1984 / 1020)、`descent_fu`(−494 / −300,hhea
-  的符号)、`line_gap_fu`，以及 `glyphs`(恒 96:gid 0 是该字面自己的
-  `.notdef`，gid 1..95 是按码序的 0x20..0x7E)。
-- `glyph_of(c String)`，标签已在用的 alphabet `index_of` 步进，表外的
-  一切回答 0——`.notdef`。
+  的符号)、`line_gap_fu`，以及 `glyphs`(恒 100:gid 0 是该字面自己的
+  `.notdef`，gid 1..95 是按码序的 0x20..0x7E，gid 96..99 是四个计算
+  器符号——`±`、`×`、`÷`、`⌫`——按这个顺序)。
+- `glyph_of(c String)`，ASCII 走 alphabet `index_of` 步进，四个符号各
+  自比较，表外的一切回答 0——`.notdef`。
 - `bases`，每字形一词：切片在轮廓区的首词。
 - 轮廓本体，448 词一 chunk，藏在 `outline_word(k)` 后——与 `font.emo`
   的表同一套 chunk 纪律。一个字形的切片是：
@@ -72,7 +73,7 @@ face 模块(`face_inter.emo`、`face_mono.emo`)是生成的文本，gate 里由
   期解析。
 
 `outlines.py` 替 OS 侧解析器解决掉的事：cmap(format 4 或 12，取
-`(3, 1)` 子表;每个 ASCII 码点必须命中，否则生成器拒绝)、隐式
+`(3, 1)` 子表;每个 ASCII 码点与四个符号必须命中，否则生成器拒绝)、隐式
 on-curve 中点(向下取整，插在相邻 off-curve 顶点之间，每条轮廓旋转到
 on-curve 顶点开头)、复合字形(部件带平移抵达;带缩放或点索引锚定的
 按名拒绝——两张钉死的面都没用)。

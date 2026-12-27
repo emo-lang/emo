@@ -185,3 +185,4 @@ whit 0
 whit 1
 whit -1
 whit true
+wmove 0 1 0 1 1 -1

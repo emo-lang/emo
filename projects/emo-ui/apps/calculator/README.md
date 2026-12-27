@@ -16,11 +16,11 @@ is recorded below, in
 ```
         0
 
- [ < ]  [ AC ]  [ % ]  [ / ]
- [ 7 ]  [ 8 ]  [ 9 ]  [ * ]
+ [ ⌫ ]  [ AC ]  [ % ]  [ ÷ ]
+ [ 7 ]  [ 8 ]  [ 9 ]  [ × ]
  [ 4 ]  [ 5 ]  [ 6 ]  [ - ]
  [ 1 ]  [ 2 ]  [ 3 ]  [ + ]
- [ +/- ] [ 0 ]  [ . ]  [ = ]
+ [ ± ]  [ 0 ]  [ . ]  [ = ]
 ```
 
 ## The directory
@@ -66,7 +66,8 @@ fifteen digits — as many as a double carries exactly.
 gone: `0.333333333333` for a third, `3.3` for `1.1 + 2.2`, `10000000000.5`
 for that number and a half. A number is written in a power of ten when its
 plain form would not fit — `1e+15`, `9.99e+15`, `3.33333333333e-6` — and
-never with a superscript: the framebuffer draws ASCII certain. A failure
+never with a superscript: the framebuffer's faces carry no superscript
+digit. A failure
 puts `Error` on the display, and no key but `AC` reaches it.
 
 **The range.** A result outside `1e100` is that failure, which is where a
@@ -220,13 +221,16 @@ worked around; each became a step of the core, and the restyle here — the
 look of the reference screenshot, said in the rich style — is what the
 words look like used.
 
-1. **A `Style` number has no unit.** Still true, and still the
-   application's own number: `view_at`'s `unit` scales the keys, the
-   gaps and the insets, and the entry chooses it.
-2. **A node cannot ask for an equal share.** `grow` still divides what
-   is left after each child's own width, but the keys no longer ask:
-   step 108's fixed frames give every key the same square, and the
-   circle comes from the radius.
+1. **A `Style` number has no unit.** Settled 2026-12-28 in the core's
+   package reference: a `Style` number is a logical length of the
+   backend, `Window.scale` is the ratio it multiplies by at paint, and
+   the view scales one unit the entry chooses — `view_at`'s `unit`, the
+   same number on every platform. No unit-tagged number is added: the
+   entry is the one module that names the platform.
+2. **A node cannot ask for an equal share.** Settled the same day:
+   `grow` keeps its leftover-share meaning, and an equal final share is
+   a fixed `width`/`height` the view computes — step 108's fixed key
+   squares are the spelling — so the core adds no share property.
 3. **A leaf has no height of its own.** `with_height` landed, and the
    display's frame is its own.
 4. **`Style` says layout and nothing else.** Colour, type, radius,
@@ -234,10 +238,11 @@ words look like used.
    108's gradients, shadows, insets, bounds and text alignment are what
    this look is drawn with. The card around the tree is the
    application's own style now, not `index.html`'s stylesheet.
-5. **A label is bytes.** Still true: the framebuffer walks a button's
-   label a byte at a time, so `×`, `÷`, `±` and `⌫` would paint missing
-   glyphs there. The keys are ASCII — `*`, `/`, `+/-`, `<`, `%` — and
-   the display's powers of ten are `e+15`.
+5. **A label is bytes.** Settled 2026-12-28: a label is Unicode code
+   points — `ui.text_width` counts them, the framebuffer decodes UTF-8,
+   and the faces draw `±`, `×`, `÷` and `⌫` past ASCII. The keys read
+   them now — `⌫`, `±`, `×`, `÷` — and the display's powers of ten stay
+   `e+15`.
 6. **There is no keyboard.** A window takes clicks and nothing else; no
    backend carries a key source yet. Which key means `AC` is the
    application's to say, and the core's event carries a tag and nothing

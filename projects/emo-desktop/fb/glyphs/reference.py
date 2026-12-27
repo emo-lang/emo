@@ -82,7 +82,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from outlines import Face, FACES, FIRST, LAST, GLYPHS  # noqa: E402
+from outlines import Face, FACES, FIRST, LAST, GLYPHS, CODEPOINTS  # noqa: E402
 
 EXPECTED = HERE.parent / "type" / "expected.txt"
 GRID = HERE / "coverage.txt"
@@ -255,9 +255,10 @@ def rasterize(pts, advance_fu, px, upem, ascent_px):
 def name_of(gid):
     if gid == 0:
         return "missing"
-    if chr(FIRST + gid - 1) == " ":
+    ch = chr(CODEPOINTS[gid - 1])
+    if ch == " ":
         return "space"
-    return chr(FIRST + gid - 1)
+    return ch
 
 
 def faces():
@@ -272,7 +273,7 @@ def faces():
 def glyph_of(face, gid):
     if gid == 0:
         return face.glyph_points(0)
-    return face.glyph_points(face.cmap_lookup(FIRST + gid - 1))
+    return face.glyph_points(face.cmap_lookup(CODEPOINTS[gid - 1]))
 
 
 def raster_lines():

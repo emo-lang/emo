@@ -1861,6 +1861,8 @@ const wpick_base = 196808
 const wpick_sel = 196816 // the chosen cell, -1 none
 const wall_cands = 196824 // the candidates: four rows, 32 bytes each —
 const wall_cands_count = 196952 // the name's bytes then its length
+const wall_thumb_name = 197000 // "<candidate>.thumb.rle", 32 bytes
+const desk_stack_rec = 200000 // win_stack's eight 64-byte records
 // The v2 source's area: the candidate's file the picker reads whole,
 // the active art's own bytes the boot and the apply leave — the
 // scratch's free tail from 262144 to the heap's start, 786432 a file's
@@ -2061,6 +2063,17 @@ def desk_is_rle(namep Int64, nlen Int64) Bool {
     return false
   }
   return peek8(namep + nlen - 4) == 46B && peek8(namep + nlen - 3) == 114B && peek8(namep + nlen - 2) == 108B && peek8(namep + nlen - 1) == 101B
+}
+
+// Whether a name is a candidate's thumbnail (the picker's era): the
+// `.thumb.rle` suffix the generator writes beside each photo — a
+// companion the candidates' listing skips, never a candidate itself.
+def desk_is_thumb_rle(namep Int64, nlen Int64) Bool {
+  if nlen < 10 {
+    return false
+  }
+  const at = namep + nlen - 10
+  return peek8(at) == 46B && peek8(at + 1) == 116B && peek8(at + 2) == 104B && peek8(at + 3) == 117B && peek8(at + 4) == 109B && peek8(at + 5) == 98B && peek8(at + 6) == 46B && peek8(at + 7) == 114B && peek8(at + 8) == 108B && peek8(at + 9) == 101B
 }
 
 // Whether a name is the picker's choice file: the boot's first read,
@@ -2283,6 +2296,73 @@ def desk_wall2_decode(base Int64, mw Int64, mh Int64) Void {
       const color = peek32(pal + peek8(body + sy * sw + sx).to_int64() * 4)
       carve_fill(base, mw, sx * scale, sy * scale, scale, scale,
         color & 16777215)
+      sx = sx + 1
+    }
+    sy = sy + 1
+  }
+}
+
+// The photo art's decode restricted to the rect (x, y, w, h): the
+// source pixels whose scale-by-scale blocks touch the rect, each one
+// filled clipped to it — the icon repaints' road (A39.3's occlusion
+// round), where the full 518K-block decode a selection click walked is
+// only the two cells it dirtied. The pixels a rect gets are the full
+// decode's pixels: the same palette color, the same block.
+def desk_wall2_decode_rect(base Int64, mw Int64, mh Int64, x Int64,
+                           y Int64, w Int64, h Int64) Void {
+  if w <= 0 || h <= 0 {
+    return
+  }
+  const colors = peek64(buf + wall2_colors)
+  const scale = peek64(buf + wall2_scale)
+  const pal = buf + wall2_file + 24
+  const body = pal + colors * 4
+  const sw = mw / scale
+  const sh = mh / scale
+  var sx0 = x / scale
+  if sx0 < 0 {
+    sx0 = 0
+  }
+  var sy0 = y / scale
+  if sy0 < 0 {
+    sy0 = 0
+  }
+  var sx1 = (x + w + scale - 1) / scale
+  if sx1 > sw {
+    sx1 = sw
+  }
+  var sy1 = (y + h + scale - 1) / scale
+  if sy1 > sh {
+    sy1 = sh
+  }
+  const xr = x + w
+  const yr = y + h
+  var sy = sy0
+  while sy < sy1 {
+    const by = sy * scale
+    var sx = sx0
+    while sx < sx1 {
+      const bx = sx * scale
+      const color = peek32(pal + peek8(body + sy * sw + sx).to_int64() * 4)
+      var px = bx
+      if px < x {
+        px = x
+      }
+      var py = by
+      if py < y {
+        py = y
+      }
+      var ex = bx + scale
+      if ex > xr {
+        ex = xr
+      }
+      var ey = by + scale
+      if ey > yr {
+        ey = yr
+      }
+      if ex > px && ey > py {
+        carve_fill(base, mw, px, py, ex - px, ey - py, color & 16777215)
+      }
       sx = sx + 1
     }
     sy = sy + 1
@@ -2514,10 +2594,10 @@ def desk_text(f ui_fb.raster.Strike, base Int64, mw Int64, mh Int64, label Strin
   var pen = x
   var i = 0
   while i < bs.length() {
-    const g = f.glyph_of_byte(bs.get(i))
+    const g = f.glyph_of_cp(ui_fb.raster.utf8_cp(bs, i))
     ui_fb_winbuf.carve_ink(base, dims, pen, y, f, g, ink_color)
     pen = pen + f.advance(g)
-    i = i + 1
+    i = i + ui_fb.raster.utf8_len(bs, i)
   }
 }
 
@@ -3021,6 +3101,106 @@ def desk_wall_repaint(f ui_fb.raster.Strike) Void {
   }
 }
 
+// The icons' repaint under the photo art: only `cells` dirty cells are
+// restored from the source (their rectangles decoded, `a` and `b` the
+// old and new selection, -1 none), the icons written over them, then
+// the frame's digest and present — the whole-wallpaper decode stays
+// the v1 and no-art road. The output is the full repaint's bytes.
+def desk_wall_repaint_cells(f ui_fb.raster.Strike, a Int64, b Int64) Void {
+  const base = peek64(buf + desk_wall_base)
+  const mode = peek64(buf + desk_mode_cell)
+  const mw = mode >> 32
+  const mh = mode & 4294967295
+  if peek64(buf + wall_fmt) == 2 && peek64(buf + wall2_ok) != 0 {
+    const count = peek64(buf + desk_view_count)
+    const cw = emo_desktop.icon_cell_w()
+    const ch = emo_desktop.icon_cell_h()
+    var k = 0
+    while k < 2 {
+      var idx = a
+      if k == 1 {
+        idx = b
+      }
+      if idx >= 0 && idx < count && (k == 0 || idx != a) {
+        const cell = emo_desktop.icon_cell(idx, mw, mh)
+        desk_wall2_decode_rect(base, mw, mh, cell >> 32,
+          cell & 4294967295, cw, ch)
+      }
+      k = k + 1
+    }
+  } else {
+    desk_wallpaper_decode(base, mw, mh)
+  }
+  desk_icons_paint(f, base, mw, mh)
+  frame_line(carve_digest(base, mw, mh))
+  case syscall.present(peek64(buf + desk_wall_grant), 0, 0, mw, mh) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+}
+
+// The icons' repaint when the view changed under the photo art: the
+// bounding box of the `old_count` cells the last paint drew is
+// restored from the source — the cells the new view occupies beyond
+// them already lie on clean wallpaper — then the new icons, digest and
+// present. v1 and no-art keep the full decode.
+def desk_wall_repaint_view(f ui_fb.raster.Strike, old_count Int64) Void {
+  const base = peek64(buf + desk_wall_base)
+  const mode = peek64(buf + desk_mode_cell)
+  const mw = mode >> 32
+  const mh = mode & 4294967295
+  if peek64(buf + wall_fmt) == 2 && peek64(buf + wall2_ok) != 0 {
+    if old_count > 0 {
+      const cw = emo_desktop.icon_cell_w()
+      const ch = emo_desktop.icon_cell_h()
+      var x0 = mw
+      var y0 = mh
+      var x1 = 0
+      var y1 = 0
+      var k = 0
+      while k < old_count {
+        const cell = emo_desktop.icon_cell(k, mw, mh)
+        const cx = cell >> 32
+        const cy = cell & 4294967295
+        if cx < x0 {
+          x0 = cx
+        }
+        if cy < y0 {
+          y0 = cy
+        }
+        if cx + cw > x1 {
+          x1 = cx + cw
+        }
+        if cy + ch > y1 {
+          y1 = cy + ch
+        }
+        k = k + 1
+      }
+      if x0 < 0 {
+        x0 = 0
+      }
+      if y0 < 0 {
+        y0 = 0
+      }
+      if x1 > mw {
+        x1 = mw
+      }
+      if y1 > mh {
+        y1 = mh
+      }
+      desk_wall2_decode_rect(base, mw, mh, x0, y0, x1 - x0, y1 - y0)
+    }
+  } else {
+    desk_wallpaper_decode(base, mw, mh)
+  }
+  desk_icons_paint(f, base, mw, mh)
+  frame_line(carve_digest(base, mw, mh))
+  case syscall.present(peek64(buf + desk_wall_grant), 0, 0, mw, mh) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+}
+
 // The header bar repainted: the running count and the wall clock are
 // the two live facts it carries — a launch or a death the one news,
 // the minute's turn the other. Every paint says the seconds it drew
@@ -3118,6 +3298,41 @@ def desk_bar_slide_paint(f ui_fb.raster.Strike, od Int64, pd Int64, t Int64,
   }
 }
 
+// Whether a visible toplevel window covers the desktop point (px, py):
+// the stack's export walked — a hidden toplevel and another workspace's
+// are no one's there — the bare click's and the right press's
+// occlusion test (emo-desktop A39.3, EmoOS T20.2).
+def desk_window_at(px Int64, py Int64) Bool {
+  const rec = buf + desk_stack_rec
+  var n = 0
+  case syscall.win_stack(rec, 8 * 64) {
+    (R.error, _) then { return false }
+    (R.ok, got) then { n = got }
+  }
+  var active = 0
+  case syscall.desk_workspace() {
+    (R.error, _) then {}
+    (R.ok, d) then { active = d & 255 }
+  }
+  var i = 0
+  while i < n {
+    const e = rec + (i * 64)
+    const role = peek64(e + 48)
+    const flags = peek64(e + 56)
+    if role == 0 && (flags & 1) == 0 && ((flags >> 8) & 15) == active {
+      const x = peek64(e + 16)
+      const y = peek64(e + 24)
+      const w = peek64(e + 32)
+      const h = peek64(e + 40)
+      if px >= x && px < x + w && py >= y && py < y + h {
+        return true
+      }
+    }
+    i = i + 1
+  }
+  return false
+}
+
 // A press on the desktop's own ground: an icon's cell, or the bare
 // wallpaper. A document the selection moves (and the repaint only when
 // it moved); a folder the door into its prefix; the `..` the way up —
@@ -3126,19 +3341,22 @@ def desk_bar_slide_paint(f ui_fb.raster.Strike, od Int64, pd Int64, t Int64,
 // repaint.
 def desk_icon_press(f ui_fb.raster.Strike, hit Int64) Void {
   if hit < 0 {
-    if peek64(buf + desk_sel) != -1 {
+    const old = peek64(buf + desk_sel)
+    if old != -1 {
       poke64(buf + desk_sel, -1)
-      desk_wall_repaint(f)
+      desk_wall_repaint_cells(f, old, -1)
     }
   } else {
     const e = buf + desk_view + (hit * 40)
     const kind = peek64(e + 32)
     if kind == 0 {
-      if peek64(buf + desk_sel) != hit {
+      const old = peek64(buf + desk_sel)
+      if old != hit {
         poke64(buf + desk_sel, hit)
-        desk_wall_repaint(f)
+        desk_wall_repaint_cells(f, old, hit)
       }
     } else {
+      const old_count = peek64(buf + desk_view_count)
       // the folder's door, both ways
       const nlen = peek64(e + 24)
       const flen = peek64(buf + desk_folder_len)
@@ -3178,7 +3396,7 @@ def desk_icon_press(f ui_fb.raster.Strike, hit Int64) Void {
       poke64(buf + desk_sel, -1)
       desk_list_load()
       desk_view_build()
-      desk_wall_repaint(f)
+      desk_wall_repaint_view(f, old_count)
     }
   }
 }
@@ -3199,6 +3417,7 @@ def desk_icons_refresh(f ui_fb.raster.Strike) Void {
         i = i + 1
       }
       if d != peek64(buf + desk_list_fold) {
+        const old_count = peek64(buf + desk_view_count)
         poke64(buf + desk_tmp_len, n)
         poke64(buf + desk_list_fold, d)
         desk_view_build()
@@ -3211,7 +3430,7 @@ def desk_icons_refresh(f ui_fb.raster.Strike) Void {
             desk_apps_build()
           }
         }
-        desk_wall_repaint(f)
+        desk_wall_repaint_view(f, old_count)
       }
     }
   }
@@ -4214,7 +4433,7 @@ def desk_wall_cands_build() Void {
     }
     const nlen = n - pos
     const namep = buf + desk_list + pos
-    if nlen > 0 && desk_is_rle(namep, nlen) && !desk_is_wall(namep, nlen) {
+    if nlen > 0 && desk_is_rle(namep, nlen) && !desk_is_wall(namep, nlen) && !desk_is_thumb_rle(namep, nlen) {
       const e = buf + wall_cands + (count * 32)
       var i = 0
       while i < nlen {
@@ -4485,16 +4704,16 @@ def wpick_read(namep Int64, nlen Int64, mode Int64) Void {
 }
 
 // One thumbnail's pixels (the picker's era): the candidate's source
-// sampled every third pixel across and down into the panel's cell —
-// the package's `wall2_thumb` mirrored, the call that paints the call
-// that stays typed (57,600 blocks a cell, the open's and the
-// selection's one-off). A bad header the read left: the paper the
-// cell keeps, the panel's own slate.
+// sampled into the panel's cell — a scale-6 thumbnail paints 1:1 from
+// its 320x180 source, a scale-2 photo every third pixel — the package's
+// `wall2_thumb` mirrored, the call that stays typed (57,600 blocks a
+// cell, the open's and the selection's one-off). A bad header the
+// read left: the paper the cell keeps, the panel's own slate.
 def wpick_thumb_paint(base Int64, i Int64, count Int64, mode Int64) Void {
   const scale = peek64(buf + wall2_scale)
   const colors = peek64(buf + wall2_colors)
-  if peek64(buf + wall2_ok) != 0 && scale == 2 && colors >= 1 &&
-     colors <= 256 {
+  if peek64(buf + wall2_ok) != 0 && (scale == 2 || scale == 6) &&
+     colors >= 1 && colors <= 256 {
     const mw = mode >> 32
     const mh = mode & 4294967295
     const rect = emo_desktop.wpick_thumb_rect(i, count)
@@ -4523,6 +4742,75 @@ def wpick_thumb_paint(base Int64, i Int64, count Int64, mode Int64) Void {
   }
 }
 
+// A candidate's thumbnail name: its base name (the `.rle` suffix
+// dropped) plus `.thumb.rle`, written at the thumb-name cell. Answers
+// the length.
+def wall_thumb_name_of(namep Int64, nlen Int64) Int64 {
+  const base = nlen - 4
+  const p = buf + wall_thumb_name
+  var i = 0
+  while i < base {
+    poke8(p + i, peek8(namep + i))
+    i = i + 1
+  }
+  poke8(p + base, 46B)
+  poke8(p + base + 1, 116B)
+  poke8(p + base + 2, 104B)
+  poke8(p + base + 3, 117B)
+  poke8(p + base + 4, 109B)
+  poke8(p + base + 5, 98B)
+  poke8(p + base + 6, 46B)
+  poke8(p + base + 7, 114B)
+  poke8(p + base + 8, 108B)
+  poke8(p + base + 9, 101B)
+  return base + 10
+}
+
+// One thumbnail's read (the picker's finer era): the candidate's
+// smaller EMOWALL2 first — same magic and mode, scale 6, its 320x180
+// source painted 1:1 — the full photo's 3x sampling the fall-through
+// where no thumbnail rode the volume.
+def wpick_read_thumb(namep Int64, nlen Int64, mode Int64) Bool {
+  if nlen <= 4 {
+    return false
+  }
+  const tn = wall_thumb_name_of(namep, nlen)
+  poke64(buf + wall2_ok, 0)
+  poke64(buf + wall2_len, -1)
+  case syscall.file_read(buf + wall_thumb_name, tn, buf + wall2_file,
+    wall2_cap) {
+    (R.error, _) then { return false }
+    (R.ok, size) then {
+      if size < 32 || size > wall2_cap {
+        return false
+      }
+      if peek64(buf + wall2_file) != emo_desktop.wall2_magic() {
+        return false
+      }
+      const mw = mode >> 32
+      const mh = mode & 4294967295
+      const wh = peek64(buf + wall2_file + 8)
+      if (wh & 4294967295) != mw || (wh >> 32) != mh {
+        return false
+      }
+      const meta = peek64(buf + wall2_file + 16)
+      const scale = emo_desktop.wall2_scale(meta)
+      const colors = emo_desktop.wall2_colors(meta)
+      if scale != 6 || colors < 1 || colors > 256 {
+        return false
+      }
+      if size == emo_desktop.wall2_size(mw, mh, scale, colors) {
+        poke64(buf + wall2_len, size)
+        poke64(buf + wall2_colors, colors)
+        poke64(buf + wall2_scale, scale)
+        poke64(buf + wall2_ok, 1)
+        return true
+      }
+    }
+  }
+  return false
+}
+
 // The picker's paint whole: the slab (the package's, the Carve the
 // panel's own surface), then the chosen cell's ring, then the
 // candidates' pixels — each cell's file read whole and sampled in
@@ -4545,7 +4833,10 @@ def desk_wpick_paint(f ui_fb.raster.Strike, mode Int64) Void {
   var i = 0
   while i < count {
     const e = buf + wall_cands + (i * 32)
-    wpick_read(e, peek64(e + 24), mode)
+    const nlen = peek64(e + 24)
+    if !wpick_read_thumb(e, nlen, mode) {
+      wpick_read(e, nlen, mode)
+    }
     wpick_thumb_paint(base, i, count, mode)
     i = i + 1
   }
@@ -4626,14 +4917,45 @@ def wpick_apply(f ui_fb.raster.Strike, mw Int64, mh Int64) Void {
   }
 }
 
+// The picker's chosen cell: the selection cell, the line on the wire,
+// the repaint and its present — the press's and the arrow keys' one
+// door.
+def wpick_select(f ui_fb.raster.Strike, i Int64, mw Int64, mh Int64) Void {
+  const count = peek64(buf + wall_cands_count)
+  if i < 0 || i >= count {
+    return
+  }
+  if peek64(buf + wpick_sel) != i {
+    poke64(buf + wpick_sel, i)
+    wpick_line_select(i)
+    desk_wpick_paint(f, (mw << 32) | mh)
+    notify_present(peek64(buf + wpick_grant), peek64(buf + wpick_base),
+      emo_desktop.wpick_w(count), emo_desktop.wpick_h())
+  }
+}
+
 // A byte the picker takes (the era's keyboard half): Esc the close,
-// Enter the apply — a selection's existence the apply's own guard.
+// Enter the apply, Left/Right the selection's step — a selection's
+// existence the apply's own guard.
 def wpick_byte(f ui_fb.raster.Strike, b Int64, mw Int64, mh Int64) Void {
   if b == 27 {
     wpick_close()
   } else {
     if b == 10 {
       wpick_apply(f, mw, mh)
+    } else {
+      const count = peek64(buf + wall_cands_count)
+      if b == ui.key_left() {
+        wpick_select(f,
+          emo_desktop.wpick_move(peek64(buf + wpick_sel), 0 - 1, count),
+          mw, mh)
+      } else {
+        if b == ui.key_right() {
+          wpick_select(f,
+            emo_desktop.wpick_move(peek64(buf + wpick_sel), 1, count),
+            mw, mh)
+        }
+      }
     }
   }
 }
@@ -5223,13 +5545,7 @@ def desktop() Void {
             const ly = py - wy
             const th = emo_desktop.wpick_thumb_hit(count, lx, ly)
             if th >= 0 {
-              if peek64(buf + wpick_sel) != th {
-                poke64(buf + wpick_sel, th)
-                wpick_line_select(th)
-                desk_wpick_paint(f, (mw << 32) | mh)
-                notify_present(peek64(buf + wpick_grant),
-                  peek64(buf + wpick_base), pw, ph)
-              }
+              wpick_select(f, th, mw, mh)
             } else {
               if emo_desktop.wpick_ok_hit(f, count, lx, ly) {
                 wpick_apply(f, mw, mh)
@@ -5313,7 +5629,8 @@ def desktop() Void {
                 if tile == 4 {
                   desk_launch(f, 3, labels)
                 }
-                if tile == -1 && py >= emo_desktop.header_height() {
+                if tile == -1 && py >= emo_desktop.header_height() &&
+                   !desk_window_at(px, py) {
                   desk_icon_press(f, emo_desktop.icon_hit(px, py, peek64(buf + desk_view_count), mw, mh))
                 }
                 // The pager's press (emo-desktop M27, A27.2): the cell
@@ -5370,7 +5687,8 @@ def desktop() Void {
             wmenu_close()
           } else {
             const tile = emo_desktop.press(px, py, mw, mh, 5)
-            if tile == -1 && py >= emo_desktop.header_height() {
+            if tile == -1 && py >= emo_desktop.header_height() &&
+               !desk_window_at(px, py) {
               wmenu_open(f, px, py, mw, mh)
             }
           }

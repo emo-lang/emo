@@ -360,6 +360,20 @@ def desk_workspace() (R, Int64) {
   return (R.error, why_of(answer))
 }
 
+// The window stack's export (emo-desktop M39's A39.3, EmoOS T20.2:
+// verb 72): as many 64-byte records as `cap` holds, the stack's order
+// bottom to top — grant, owner pid, absolute x, y, painted width and
+// height, role, flags (bit 0 hidden, bits 8..11 the workspace). The
+// shell's read: the root pass or the wallpaper's owner; any other
+// caller is refused by name.
+def win_stack(buf Int64, cap Int64) (R, Int64) {
+  var answer = ecall(72, buf, cap, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
 // The machine's end through the desktop's power-off (emo-desktop M40,
 // EmoOS T-48, verb 71): the caller must be the panel's owner (the
 // shell's own line and the Control Center), the root pass, or the

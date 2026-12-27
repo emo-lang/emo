@@ -97,7 +97,7 @@ package references beside this file.
 
 ## The open questions (recorded 2026-11-24, from the first application)
 
-- [ ] **Q4** — what the first application could not say. The calculator
+- [x] **Q4** — what the first application could not say. The calculator
   ([`apps/calculator`](../apps/calculator/README.md)) is the smallest
   application a person uses, and it needed four things EmoUI has no
   word for. Each is a question for the core; the application works
@@ -118,4 +118,14 @@ package references beside this file.
   named and the calculator confirmed: no keyboard, and a `Style` that
   says layout and nothing else. Like Q1 and Q2 this is a design
   decision and not a scheduled task; it settles in the core's package
-  references and blocks nothing.
+  references and blocks nothing. **Settled 2026-12-28:** the four
+  dispositions are [`docs/ui.md`](ui.md)'s "Lengths, shares and labels"
+  — a `Style` number is the backend's logical length (step 104's
+  `Window.scale`; no unit-tagged type, the entry's `view_at` unit is
+  the spelling); `grow` stays the leftover share and an equal final
+  share is a fixed `width`/`height` the view computes (step 108; no
+  share property); a label is Unicode code points — `ui.text_width`
+  counts them, the framebuffer decodes UTF-8 and the faces carry `±`,
+  `×`, `÷` and `⌫` past ASCII, and the calculator's keys read them; and
+  a leaf's height is `with_height` (the label's line box otherwise).
+  This line checks off; the keyboard stays the assessment's open item.
