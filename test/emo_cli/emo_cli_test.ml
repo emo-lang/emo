@@ -8878,6 +8878,43 @@ receive {
 }
 |}
       "7\n";
+    (* A closure body's receive handlers are hidden functions numbered
+       after the closure's own hidden function; emitting them in
+       reverse push order put the handler's `t_numop` function at the
+       closure's `ref.func` slot and validation refused the module. *)
+    wasm_case "a receive inside an arrow block prints its message"
+      {|
+const me = self_pid()
+me <- 7
+const f = -> {
+  receive {
+    v then { println(v) }
+  }
+}
+f()
+|}
+      "7\n";
+    wasm_case "a receive in an arrow block captures outer bindings"
+      {|
+def main() {
+  const expected = 5
+  const limit = 2
+  const me = self_pid()
+  me <- expected
+  const f = -> {
+    var total = 0
+    for var i = 0; i < limit; i = i + 1 {
+      total = total + i
+    }
+    receive {
+      v when v == expected then { println("${v} ${limit} ${total}") }
+    }
+  }
+  f()
+}
+main()
+|}
+      "5 2 1\n";
   ]
 
 (* Receive-branch control flow on typescript (BUG-10): a return inside a

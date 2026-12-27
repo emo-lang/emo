@@ -14568,7 +14568,14 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       ~pool_base:(1 + (2 * List.length env.consts) + List.length env.gvars)
       ~g
   in
-  let hidden = List.rev env.hidden in
+  (* Hidden functions are numbered when they are allocated. A closure's
+     receive handlers — or a nested closure — allocate inside the
+     closure body after the parent's index, so emit them in index order
+     rather than reverse allocation-push order; otherwise a closure's
+     `ref.func` lands on its handler's `t_numop` signature. *)
+  let hidden =
+    List.sort (fun (a, _) (b, _) -> compare a b) env.hidden
+  in
   let funcs =
     rt_funcs
     @ [
