@@ -308,7 +308,7 @@ let is_runtime_impl = function
    follows the same rule inside its container. *)
 let rec erase_type (t : Emo_check.t) : Emo_check.t =
   match t with
-  | Emo_check.AnyType -> Emo_check.Unknown
+  | Emo_check.AnyType | Emo_check.BlockType -> Emo_check.Unknown
   | Emo_check.ClassType (c, _) -> Emo_check.ClassType (c, [])
   | Emo_check.TypeParam _ -> Emo_check.Unknown
   | Emo_check.ArrayType e -> Emo_check.ArrayType (erase_type e)

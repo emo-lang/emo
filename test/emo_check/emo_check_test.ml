@@ -283,8 +283,10 @@ let narrowing_tests =
       (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 class User {
@@ -304,8 +306,10 @@ if first.is(User) {
     tc "the else branch keeps the pre-test type" (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 class User {
@@ -340,8 +344,10 @@ if s.is(User) {
     tc "narrowing outside the branch does not leak" (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 class User {
@@ -432,8 +438,10 @@ def probe(e English) String {
     tc "an unknown value narrows to an interface" (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 interface Greeter {
@@ -665,8 +673,10 @@ def probe(s Silent) String {
     tc "an unknown receiver against an interface stays silent" (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 interface Greeter {
@@ -868,7 +878,7 @@ def f(c Color) Int64 {
     tc "a shorthand enum member needs a known enum scrutinee" (fun () ->
         let diagnostics =
           check
-            {|def f(x Block) Int64 {
+            {|def f(x Any) Int64 {
   case x {
     .red then { return 1 }
     default then { return 0 }
@@ -1073,8 +1083,10 @@ def go() String {
           "count" 0
           (List.length
              (check
-                {|def any(v Block) Block {
-  return v
+                {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 const anything = any(1)
@@ -1799,7 +1811,7 @@ let check_program (modules : (string * string) list) :
    type are the certain mistake; a literal whose element type stayed open
    is read element by element wherever a type is declared for it; and
    printf's data array is the one literal the format string types instead.
-   The gradual values here come through a `Block`-typed def — a value the
+   The gradual values here come through a bare `Map` read — a value the
    checker cannot type. *)
 
 let array_literal_tests =
@@ -1876,14 +1888,16 @@ const mixed = [User.new(), Cart.new()]|}
     tc "a gradual element is refused as an array element" (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 const mixed = [any(1), "a"]|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:5:16" (span_of diagnostics);
+        Alcotest.(check string) "span" "test.emo:7:16" (span_of diagnostics);
         Alcotest.(check string)
           "message"
           "an array's elements must have a known type: the 1st is Unknown"
@@ -1910,14 +1924,16 @@ printf("%d\n", (xs[0]))|}
     tc "a declared element type still refuses an unknown element" (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 const a Array[Int64] = [any(1), "x"]|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:5:25" (span_of diagnostics);
+        Alcotest.(check string) "span" "test.emo:7:25" (span_of diagnostics);
         Alcotest.(check string)
           "message"
           "an array's elements must have a known type: the 1st is Unknown"
@@ -1956,8 +1972,10 @@ const a Array[Int64] = [Circle.new(), Square.new()]|}
     tc "a parameter's element type reads each element" (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 def total(xs Array[Int64]) Int64 {
@@ -1967,7 +1985,7 @@ def total(xs Array[Int64]) Int64 {
 println(total([any(1), "x"]))|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:9:16" (span_of diagnostics);
+        Alcotest.(check string) "span" "test.emo:11:16" (span_of diagnostics);
         Alcotest.(check string)
           "message"
           "an array's elements must have a known type: the 1st is Unknown"
@@ -1975,8 +1993,10 @@ println(total([any(1), "x"]))|}
     tc "a return type's element type reads each element" (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 def gives() Array[Int64] {
@@ -1984,7 +2004,7 @@ def gives() Array[Int64] {
 }|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:6:11" (span_of diagnostics);
+        Alcotest.(check string) "span" "test.emo:8:11" (span_of diagnostics);
         Alcotest.(check string)
           "message"
           "an array's elements must have a known type: the 1st is Unknown"
@@ -1992,15 +2012,17 @@ def gives() Array[Int64] {
     tc "a var's element type reads each literal assigned to it" (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 var a Array[Int64] = [1]
 a = [any(1), "x"]|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:6:6" (span_of diagnostics);
+        Alcotest.(check string) "span" "test.emo:8:6" (span_of diagnostics);
         Alcotest.(check string)
           "message"
           "an array's elements must have a known type: the 1st is Unknown"
@@ -2009,15 +2031,17 @@ a = [any(1), "x"]|}
       (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 const grid Array[Array[Int64]] = [[1]]
 const grown = grid.append([any(1), "x"])|}
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
-        Alcotest.(check string) "span" "test.emo:6:28" (span_of diagnostics);
+        Alcotest.(check string) "span" "test.emo:8:28" (span_of diagnostics);
         Alcotest.(check string)
           "message"
           "an array's elements must have a known type: the 1st is Unknown"
@@ -3654,7 +3678,7 @@ let builtin_function_tests =
           {|class P {
   def init() {}
 
-  def println(v Block) {
+  def println(v Any) {
     println(v)
   }
 }|}
@@ -3663,7 +3687,7 @@ let builtin_function_tests =
            function; rename the method";
         refused "group member"
           {|emo G {
-  def println(v Block) {
+  def println(v Any) {
     println(v)
   }
 }|}
@@ -3672,7 +3696,7 @@ let builtin_function_tests =
            function; rename the def";
         refused "interface signature"
           {|interface P {
-  def println(v Block) Void
+  def println(v Any) Void
 }|} "test.emo:2:3"
           "the method name `println` is reserved for the built-in `println` \
            function; rename the method";
@@ -3728,7 +3752,7 @@ println("after")|}
              "E4004");
         let reserved =
           check
-            {|const g = -> (format String, data Block) {}
+            {|const g = -> (format String, data Any) {}
 const printf = g
 printf("%s %d\n", ("a", 1))|}
         in
@@ -3738,16 +3762,16 @@ printf("%s %d\n", ("a", 1))|}
     tc "names beside the builtins stay free" (fun () ->
         let diagnostics =
           check
-            {|def print_line(v Block) {}
+            {|def print_line(v Any) {}
 
-def println_all(v Block) {}
+def println_all(v Any) {}
 
 class P {
   def init() {}
-  def print(v Block) {}
+  def print(v Any) {}
 }
 
-def f(printf Block) Block {
+def f(printf Any) Any {
   return printf
 }
 
@@ -3845,15 +3869,15 @@ println(h.block_bytes())|}
     tc "names beside the doors stay free" (fun () ->
         let diagnostics =
           check
-            {|def peek640(v Block) Block {
+            {|def peek640(v Any) Any {
   return v
 }
 
-def heap_newer(v Block) Block {
+def heap_newer(v Any) Any {
   return v
 }
 
-def f(peek64 Block) Block {
+def f(peek64 Any) Any {
   return peek64
 }
 
@@ -4606,7 +4630,7 @@ println(total)|}
         let diagnostics =
           check
             {|def inc(n Int64) Int64 { return n + 1 }
-def run(xs Array[Int64], f Block) Block {
+def run(xs Array[Int64], f Block) Array[Int64] {
   return xs.map(f)
 }
 const g = -> (n Int64) { return n * 2 }
@@ -4690,8 +4714,10 @@ println(["a", "b"].map() -> (s String) { return s }.join(""))|}
     tc "a gradual initializer takes the annotation" (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 const n0 = any(1)
@@ -4757,18 +4783,15 @@ def drain(q List) Int64 {
         let binding = check "const items Array = [1, 2]" in
         Alcotest.(check bool)
           "a bare Array binding" true (has_code binding "E4005"));
-    tc "Array[Block] and List[Block] are refused" (fun () ->
+    tc "Array[Block] and List[Block] hold callbacks" (fun () ->
         let diagnostics =
-          check {|const a Array[Block] = []
+          check
+            {|const a Array[Block] = [-> (n Int64) { return n }, -> (s String) { return s }]
 const b List[Block] = List.new([])|}
         in
-        Alcotest.(check bool) "E4005" true (has_code diagnostics "E4005");
-        Alcotest.(check int)
-          "both" 2
-          (List.length
-             (List.filter
-                (fun d -> d.Diagnostic.code = Some "E4005")
-                diagnostics)));
+        Alcotest.(check int) "count" 0 (List.length diagnostics);
+        let bad = check "const a Array[Block] = [1]" in
+        Alcotest.(check bool) "E4004" true (has_code bad "E4004"));
     tc "a typed array parameter still works" (fun () ->
         let diagnostics =
           check
@@ -4781,13 +4804,16 @@ println(show([1, 2]))|}
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics);
         Alcotest.(check int) "count" 0 (List.length diagnostics));
-    tc "Block keeps the initializer's own type" (fun () ->
-        let diagnostics =
+    tc "a Block annotation takes a callback and refuses a non-callable"
+      (fun () ->
+        let ok =
           check
             {|const double Block = -> (n Int64) { return n * 2 }
-println(double("x"))|}
+println(double(2))|}
         in
-        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+        Alcotest.(check int) "count" 0 (List.length ok);
+        let bad = check "const n Block = 1" in
+        Alcotest.(check bool) "E4004" true (has_code bad "E4004"));
     tc "a class annotation keeps the class's members" (fun () ->
         let diagnostics =
           check
@@ -5374,8 +5400,10 @@ const t Array[(String, Any)] = [("a", 1), ("b", "x")]|}
     tc "an Any element type holds an unknown element" (fun () ->
         let diagnostics =
           check
-            {|def any(v Block) Block {
-  return v
+            {|const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 const a Array[Any] = [any(1), "two"]|}
@@ -5389,7 +5417,7 @@ const a Array[Any] = [any(1), "two"]|}
     tc "is has no Any target" (fun () ->
         let diagnostics =
           check
-            {|def f(v Block) {
+            {|def f(v Any) {
   if v.is(Any) {
     println("x")
   }
@@ -5415,6 +5443,86 @@ println(show([2, "three"]))
 println(rows().length())|}
         in
         Alcotest.(check int) "count" 0 (List.length diagnostics));
+  ]
+
+let block_tests =
+  [
+    tc "a Block parameter takes a callback, not a value" (fun () ->
+        let ok =
+          check
+            {|def apply(f Block, n Int64) Int64 {
+  return f(n)
+}
+
+def inc(n Int64) Int64 {
+  return n + 1
+}
+
+println(apply(inc, 1))
+println(apply(-> (n Int64) { return n * 2 }, 3))|}
+        in
+        Alcotest.(check int) "count" 0 (List.length ok);
+        let bad =
+          check
+            {|def apply(f Block, n Int64) Int64 {
+  return f(n)
+}
+
+println(apply(7, 1))|}
+        in
+        Alcotest.(check int) "one" 1 (List.length bad);
+        Alcotest.(check string)
+          "message"
+          "argument `f` expects Block, got Int64"
+          (message_of bad "E4004"));
+    tc "a Block value refuses every non-callback use" (fun () ->
+        let diagnostics =
+          check
+            {|def f(g Block, h Block) Bool {
+  const a = g + 1
+  const b = g.foo()
+  const c = g[0]
+  const d = g.name
+  const e = g == h
+  return false
+}|}
+        in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");
+        Alcotest.(check bool) "E4001" true (has_code diagnostics "E4001"));
+    tc "a Block value is accepted into Any and refused where a value is due"
+      (fun () ->
+        let ok =
+          check
+            {|def f(g Block) Any {
+  const x Any = g
+  return g
+}|}
+        in
+        Alcotest.(check int) "count" 0 (List.length ok);
+        let bad =
+          check
+            {|def f(v Any) Block {
+  return v
+}|}
+        in
+        Alcotest.(check bool) "E4008" true (has_code bad "E4008"));
+    tc "is and equality and to_string are not callback uses" (fun () ->
+        let diagnostics =
+          check
+            {|def f(g Block) {
+  if g.is(String) {
+    println(g.to_string())
+  }
+  if g.is(Block) {
+    println("b")
+  }
+}|}
+        in
+        Alcotest.(check bool) "E4001" true (has_code diagnostics "E4001");
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "a Block annotation holds a callback only" (fun () ->
+        let bad = check "const g Block = 1" in
+        Alcotest.(check bool) "E4004" true (has_code bad "E4004"));
   ]
 
 let () =
@@ -5455,4 +5563,5 @@ let () =
       ("type_param", type_param_tests);
       ("type_level_call", type_level_call_tests);
       ("any", any_tests);
+      ("block", block_tests);
     ]

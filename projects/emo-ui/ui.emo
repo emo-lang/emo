@@ -2452,6 +2452,12 @@ def no_subs(reg Registry, model Any) Array[Sub] {
   return []
 }
 
+// The placeholder a factory slot holds when its tag names a message: the
+// slot is never called for a message tag.
+def no_callback() Int64 {
+  return 0
+}
+
 // The tag table: a tag is the index of the message it stands for, and
 // `on` hands back the tag a message already has. Stability is the point
 // of the dedup — a tree is rebuilt on every event, and a backend that saw
@@ -2539,7 +2545,7 @@ class Registry {
     const reg = self.table.read()
     self.table.replace(reg.append(msg))
     const facs = self.factories.read()
-    self.factories.replace(facs.append((0)))
+    self.factories.replace(facs.append((no_callback)))
     self.kinds.replace(self.kinds.read().append(0))
     self.names.replace(self.names.read().append(""))
     return reg.length()
@@ -2645,7 +2651,8 @@ class App {
     self.current = Box.new(view(self.registry, model))
     // Effects (step 99): a plain `run` schedules nothing; `run_subs`
     // sets both before the loop runs.
-    self.subs_fn = Box.new(no_subs)
+    const none Block = no_subs
+    self.subs_fn = Box.new(none)
     self.clock = Box.new(null_effects())
   }
 
@@ -2746,7 +2753,8 @@ class RawApp {
     self.backend = backend
     self.registry = Registry.new()
     self.current = Box.new(view(self.registry, model))
-    self.subs_fn = Box.new(no_subs)
+    const none Block = no_subs
+    self.subs_fn = Box.new(none)
     self.clock = Box.new(null_effects())
   }
 

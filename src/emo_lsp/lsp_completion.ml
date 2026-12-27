@@ -81,7 +81,7 @@ let builtin_type_items : item list =
     ty "Pid" "a process id";
     ty "Void" "no value";
     ty "Any" "the top type — any value, narrowed with `is`";
-    ty "Block" "a block parameter";
+    ty "Block" "a callback — a block parameter or def value";
     ty "Array" "Array[T] — fixed-length, immutable";
     ty "Box" "Box[T] — a mutable cell";
     ty "List" "List[T] — a mutable double-ended queue";

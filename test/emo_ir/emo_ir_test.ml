@@ -37,8 +37,8 @@ let find_func program name =
         (Printf.sprintf "no func `%s` in %d funcs" name
            (List.length program.Emo_ir.pfuncs))
 
-(* A Block parameter is Unknown — the dynamic region keeps the function
-   out of Stage B's specialization, exactly the gradual story. *)
+(* A Block parameter is a callback boundary — the IR erases it to the
+   dynamic region, keeping the function out of Stage B's specialization. *)
 let higher_order_source =
   {|
 def call_it(f Block, n Int64) Int64 {

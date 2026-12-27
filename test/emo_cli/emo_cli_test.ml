@@ -129,11 +129,9 @@ let run_tests =
         (* The value's type is Unknown to the checker; the runtime hits it. *)
         let file =
           fixture "runtime.emo"
-            {|def any(v Block) Block {
-  return v
-}
-
-const v = any("a")
+            {|const m = Map.new()
+m.set("v", "a")
+const v = m.get("v")
 println(v + 1)|}
         in
         Alcotest.(check int) "exit" 70 (run_fixture file));
@@ -2040,8 +2038,11 @@ def counts(boss Pid) Int64 {
   return total
 }
 
-def as_int(n Block) Int64 {
-  return n
+def as_int(n Any) Int64 {
+  if n.is(Int64) {
+    return n
+  }
+  return 0
 }
 
 def takes(boss Pid) Array[Int64] {
@@ -2812,16 +2813,18 @@ let c_scalar_tests =
   ]
 
 (* T23.4's dynamic value model: the tagged word crossing native and
-   dynamic code — dynamic values passing through a `Block`-typed def
-   (so each is Unknown to the checker), tuples, Box identity and
+   dynamic code — dynamic values read out of a bare `Map` (so each is
+   Unknown to the checker), tuples, Box identity and
    replacement, structural equality, dynamic arithmetic and to_string
    over runtime kinds, and indexing with regime conversions at every
    boundary. The expected output is the interpreter's own rendering of
    the same program. *)
 let c_dynamic_core_source =
   {|
-def any(v Block) Block {
-  return v
+const any_sink = Map.new()
+const any = -> (v Any) {
+  any_sink.set("v", v)
+  return any_sink.get("v")
 }
 
 def first(xs Array[Int64]) Int64 {

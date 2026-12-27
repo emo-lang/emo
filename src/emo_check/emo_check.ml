@@ -9,6 +9,7 @@ module Ast = Emo_ast
 type t =
   | Unknown
   | AnyType
+  | BlockType
   | Void
   | Int64
   | Byte
@@ -63,6 +64,7 @@ let split_type_ref (ref_ : string) : string list * string =
 let rec type_text home = function
   | Unknown -> "Unknown"
   | AnyType -> "Any"
+  | BlockType -> "Block"
   | Void -> "Void"
   | Int64 -> "Int64"
   | Byte -> "Byte"
@@ -574,7 +576,7 @@ let rec decl_to_type ?(lenient = false) ctx
   | Ast.Named_type "UdpSocket" -> UdpSocket
   | Ast.Named_type "Void" -> Void
   | Ast.Named_type "Any" -> AnyType
-  | Ast.Named_type "Block" -> Unknown
+  | Ast.Named_type "Block" -> BlockType
   | Ast.Named_type "Syntax" ->
       if not !(ctx.macro_ok) then
         report ctx span "E4301"
@@ -2634,6 +2636,9 @@ and conforms ctx actual expected =
   (* Every value conforms to the top type; an `Any` value conforms to no
      other type — it is narrowed with `is` before a typed use. *)
   | _, AnyType -> true
+  (* A callback value — a block literal or a def name — conforms to `Block`;
+     no other value does, and a `Block` value conforms to no concrete type. *)
+  | FuncType _, BlockType -> true
   | TypeParam a, TypeParam b -> String.equal a b
   (* A value of a type parameter is strict with everything else: inside the
      class it may be stored, passed, returned, and compared with `==`, and
@@ -2794,6 +2799,7 @@ let provably_excluded ctx rt target =
   match (rt, target) with
   | Unknown, _ | _, Unknown -> false
   | AnyType, _ -> false
+  | BlockType, _ -> true
   (* A kind name matches its own kind: the same-builtin check is the true
      one, never an exclusion. *)
   | Int64, Int64
@@ -2888,7 +2894,7 @@ let rec types_clash ctx (a : t) (b : t) : bool =
       types_clash ctx ka kb || types_clash ctx va vb
   | _ -> true
 
-(* Whether a type holds [Any] anywhere — the one declared type a literal's
+(* Whether a type holds [Any] somewhere — a declared type a literal's
    elements may settle on without a shared type of their own. *)
 let rec contains_any = function
   | AnyType -> true
@@ -2899,6 +2905,19 @@ let rec contains_any = function
   | ClassType (_, args) -> List.exists contains_any args
   | FuncType (ps, r) ->
       List.exists (fun (_, t) -> contains_any t) ps || contains_any r
+  | _ -> false
+
+(* Whether a type holds [Block] somewhere: callbacks of different signatures
+   settle on a declared element type that names it, and only callbacks do. *)
+let rec contains_block = function
+  | BlockType -> true
+  | ArrayType e | BoxType e | AtomicType e | ListType e | BuilderType e ->
+      contains_block e
+  | MapType (k, v) -> contains_block k || contains_block v
+  | TupleType ts -> List.exists contains_block ts
+  | ClassType (_, args) -> List.exists contains_block args
+  | FuncType (ps, r) ->
+      List.exists (fun (_, t) -> contains_block t) ps || contains_block r
   | _ -> false
 
 (* An array literal's elements share one statically known element type:
@@ -2929,6 +2948,10 @@ let join_array_elements ctx span (es : Ast.expr list) (elem_types : t list)
         List.for_all
           (fun other ->
             if other = Unknown then e = AnyType else conforms ctx other e)
+          elem_types
+    | Some e when contains_block e ->
+        List.for_all
+          (fun other -> other <> Unknown && conforms ctx other e)
           elem_types
     | _ -> false
   in
@@ -3506,6 +3529,11 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
               "`Any` is a type, not a value or a runtime kind — every value \
                already conforms to it";
             Unknown)
+          else if name = "Block" then (
+            report ctx span "E4004"
+              "`Block` is a type, not a value or a runtime kind — a callback \
+               is called, passed, or stored";
+            Unknown)
           else if
             (* The runtime's value-carrying builtins (every frame pre-binds
            them): a bare use stays a runtime question, not a checker
@@ -3689,6 +3717,13 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
                                  field"
                               (Printf.sprintf "`Any` has no field `%s`" name);
                             Unknown
+                        | BlockType ->
+                            report ctx span "E4001"
+                              ~hint:
+                                "a Block is a callback — call it, pass it, or \
+                                 store it"
+                              (Printf.sprintf "`Block` has no field `%s`" name);
+                            Unknown
                         | other ->
                             report ctx span "E4001"
                               (Printf.sprintf "%s has no field `%s`"
@@ -3751,7 +3786,10 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
       let expected_ts =
         match expected with
         | Some (TupleType ts)
-          when List.length ts = List.length es && List.exists contains_any ts ->
+          when List.length ts = List.length es
+               && List.exists
+                    (fun t -> contains_any t || contains_block t)
+                    ts ->
             Some ts
         | _ -> None
       in
@@ -3765,7 +3803,9 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
   | Ast.Array_literal es ->
       let expected_elem =
         match expected with
-        | Some (ArrayType elem) when contains_any elem -> Some elem
+        | Some (ArrayType elem)
+          when contains_any elem || contains_block elem ->
+            Some elem
         | _ -> None
       in
       let elem_types =
@@ -3782,7 +3822,9 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
   | Ast.Map_literal entries ->
       let expected_kv =
         match expected with
-        | Some (MapType (k, v)) when contains_any k || contains_any v ->
+        | Some (MapType (k, v))
+          when contains_any k || contains_any v || contains_block k
+               || contains_block v ->
             Some (k, v)
         | _ -> None
       in
@@ -4101,6 +4143,7 @@ and check_apply ctx env span what ft args : t =
         (List.combine args (arg_slots (Array.to_list params) arg_values));
       ret
   | Unknown -> Unknown
+  | BlockType -> Unknown
   | ClassType (c, _) ->
       report ctx span "E4009"
         (Printf.sprintf "a class is not callable; use `%s.new`" c);
@@ -4586,7 +4629,13 @@ and check_method_call ctx env span recv mname args : t =
           Emo_support.builtin_value_kind name
       | _ -> false
     then (
-      ignore (check_expr ctx env recv);
+      let recv_t = check_expr ctx env recv in
+      (match recv_t with
+      | BlockType ->
+          report ctx span "E4001"
+            ~hint:"a Block is a callback — call it, pass it, or store it"
+            "NoMethodError: `Block` has no method `is`"
+      | _ -> ());
       Bool)
     else
       let base = check_expr ctx env recv in
@@ -4647,6 +4696,11 @@ and check_method_call ctx env span recv mname args : t =
           result)
       in
       match (base, mname) with
+      | BlockType, m ->
+          report ctx span "E4001"
+            ~hint:"a Block is a callback — call it, pass it, or store it"
+            (Printf.sprintf "NoMethodError: `Block` has no method `%s`" m);
+          Unknown
       | ClassType (c, targs), "new" -> (
           match Hashtbl.find_opt ctx.classes c with
           | Some info -> (
@@ -5028,6 +5082,7 @@ and check_method_call ctx env span recv mname args : t =
                          mname (List.length params)));
                 ret
             | Unknown -> Unknown
+            | BlockType -> Unknown
             | other ->
                 report ctx span "E4004"
                   (Printf.sprintf "`%s` expects a block, got %s" mname
@@ -5088,6 +5143,7 @@ and check_method_call ctx env span recv mname args : t =
                          (List.length params)));
                 ret
             | Unknown -> Unknown
+            | BlockType -> Unknown
             | other ->
                 report ctx span "E4004"
                   (Printf.sprintf "`reduce` expects a block, got %s"
@@ -5511,7 +5567,9 @@ and check_binary ctx env span op l r =
   let mismatch expects =
     report ctx span "E4004"
       ?hint:
-        (if lt = AnyType || rt = AnyType then
+        (if lt = BlockType || rt = BlockType then
+           Some "a Block is a callback — call it, pass it, or store it"
+         else if lt = AnyType || rt = AnyType then
            Some "narrow the value with `is` before using it in an operator"
          else None)
       (Printf.sprintf "operator expects %s, got %s and %s" expects
@@ -5640,7 +5698,14 @@ and check_binary ctx env span op l r =
         && not (numeric_pair_ok ())
       then mismatch "two strings or two numbers";
       Bool
-  | Ast.Eq | Ast.Ne -> Bool
+  | Ast.Eq | Ast.Ne ->
+      if lt = BlockType || rt = BlockType then
+        report ctx span "E4004"
+          ~hint:
+            "a Block is a callback — call it or pass it on; it has no \
+             equality"
+          "equality compares values, and a Block is a callback";
+      Bool
   | Ast.And | Ast.Or ->
       let check_bool_side t =
         match t with
