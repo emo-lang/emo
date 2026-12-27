@@ -608,12 +608,10 @@ println(json.encode(order))
 ## 9 · Processes
 
 A process is cheap: `do call()` starts one and answers its pid. A message
-is sent with `<-`, and `receive` matches the message at the head of the
-mailbox against its branches. The language also offers **selective**
-receive — a guard (`n when n > 3`) or a pattern the head does not match
-lets the mailbox be scanned, with the non-matching message staying queued —
-but the Wasm backend in this tree dispatches the head only, so the runnable
-blocks below stay with FIFO receives.
+is sent with `<-`, and `receive` matches its branches against the
+messages in the mailbox. The language also offers **selective** receive —
+a guard (`n when n > 3`) or a pattern the head does not match lets the
+mailbox be scanned, with the non-matching message staying queued.
 
 ```emo run id=processes-pingpong
 def worker(boss Pid, n Int64) {
@@ -631,9 +629,9 @@ receive {
 42
 ```
 
-Messages queue in the order they arrive, and each `receive` takes the head.
-On Wasm a `receive` must be the last statement of its body, so a second take
-is its own function:
+Messages queue in the order they arrive, and each `receive` takes the first
+message its branches match. On Wasm a `receive` must be the last statement
+of its body, so a second take is its own function:
 
 ```emo run id=processes-queue
 def first(boss Pid) {

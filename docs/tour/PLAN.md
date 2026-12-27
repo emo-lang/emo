@@ -277,8 +277,9 @@ the timing is recorded above.
 - [x] T2.2 — `docs/zh-CN/intro/tour.md` translated; `--pair` green.
 - [x] T2.3 — A prose review pass: every claim is backed by a block, and
       the one `no-run` block states why it cannot run. The Wasm receive
-      limit (head-only dispatch) is stated in the processes chapter and
-      its runnable blocks stay FIFO.
+      limit (head-only dispatch) was stated in the processes chapter and
+      its runnable blocks stayed FIFO; the limit lifted 2026-12-27
+      (BUG-07) and the chapter states selective receive without it.
 
 **Acceptance:** met — both files pass, and `--pair` reports identical
 executable payloads.
@@ -308,11 +309,10 @@ Each M4 item starts only if it earns its place; neither blocks M0–M3.
 - **Per-block build cost.** Measured: 22 runnable blocks in ≈6 s
   (≈0.2 s per block after a ≈1.5 s host build). Sequential is well under
   the budget, so parallelism is not added.
-- **Wasm `receive` dispatches the head only.** A guard, or a shape the
-  head does not match, aborts with the case-no-match death instead of
-  scanning past the message; selective receive remains the interpreter
-  and native surface. The processes chapter says so and keeps its
-  runnable blocks FIFO.
+- ~~**Wasm `receive` dispatches the head only.**~~ Resolved 2026-12-27
+  (BUG-07): selective receive now scans the mailbox, keeping
+  non-matching messages queued; the tour's processes chapter no longer
+  states the restriction.
 - **Node availability and version.** The Wasm target is WasmGC and needs
   a recent Node. The runner names the missing tool; `emo doctor` already
   reports it.

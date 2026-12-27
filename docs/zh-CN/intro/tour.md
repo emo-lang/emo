@@ -583,10 +583,9 @@ println(json.encode(order))
 ## 9 · 进程
 
 进程很便宜：`do call()` 启动一个，并给出它的 pid。消息用 `<-` 发送，
-`receive` 用分支去匹配邮箱头部的消息。语言还提供**选择性**接收——一个
+`receive` 用分支去匹配邮箱里的消息。语言还提供**选择性**接收——一个
 守卫(`n when n > 3`)或一个头部不匹配的模式会让邮箱被扫描，不匹配的
-消息留在队列里——但本树中的 Wasm 后端只分派头部，所以下面的可运行块都用
-FIFO 接收。
+消息留在队列里。
 
 ```emo run id=processes-pingpong
 def worker(boss Pid, n Int64) {
@@ -604,8 +603,8 @@ receive {
 42
 ```
 
-消息按到达顺序排队，每个 `receive` 取走头部。在 Wasm 上 `receive` 必须是
-它所在体的最后一条语句，所以第二次取用要写成一个独立函数：
+消息按到达顺序排队，每个 `receive` 取走其分支匹配的第一条消息。在 Wasm 上
+`receive` 必须是它所在体的最后一条语句，所以第二次取用要写成一个独立函数：
 
 ```emo run id=processes-queue
 def first(boss Pid) {

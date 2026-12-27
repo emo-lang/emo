@@ -8455,8 +8455,8 @@ let cross_target_gradual_tests =
 (* The deadlock gate (the scheduler's E3012) on wasm. Every live process
    parked in receive with nothing left to send used to end the program
    in silence — the driver found nobody runnable and returned. It now
-   counts the live processes (all of them blocked receivers at that
-   point: one holding a message would have been picked) and refuses with
+   counts the live processes (all of them parked receivers with no
+   matching message at that point) and refuses with
    the sentence the interpreter, c, and beam answer, in the
    target's own envelope. The gate stays silent where the program moves
    on for another reason: a sender still able to wake it. *)
@@ -8524,6 +8524,70 @@ receive {
 }
 |}
       (answers "42\n");
+  ]
+
+(* Selective receive on wasm (BUG-07): the matcher scans the mailbox for
+   the first message any branch accepts, keeps non-matching messages
+   queued, and the branch's guard is evaluated once per candidate. *)
+let wasm_receive_tests =
+  let wasm_case name source expected =
+    tc (Printf.sprintf "%s on wasm" name) (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry ("receive-wasm-" ^ name) source in
+        let out = Filename.concat (Filename.dirname entry) "app" in
+        check_run "wasm" (gradual_run ~target:"wasm" ~entry ~out ()) expected)
+  in
+  [
+    wasm_case "a non-matching head stays queued"
+      {|
+def take() {
+  receive {
+    1 then { println("got one") }
+  }
+}
+self_pid() <- 2
+self_pid() <- 1
+take()
+println("root done")
+|}
+      "got one\nroot done\n";
+    wasm_case "a guard scans past a non-matching message"
+      {|
+def bump(box Box, n Int64) Bool {
+  box.replace(box.read() + 1)
+  return n > 3
+}
+def taker(box Box) {
+  receive {
+    n when bump(box, n) then { println(n) }
+  }
+}
+const box = Box.new(0)
+self_pid() <- 1
+self_pid() <- 5
+self_pid() <- 2
+taker(box)
+println(box.read())
+|}
+      "5\n2\n";
+    wasm_case "a parked receiver scans the mailbox when woken"
+      {|
+def child(boss Pid) {
+  receive {
+    "go" then {
+      boss <- 2
+      boss <- 7
+      boss <- "junk"
+    }
+  }
+}
+const c = do child(self_pid())
+c <- "go"
+receive {
+  n when n > 5 then { println(n) }
+}
+|}
+      "7\n";
   ]
 
 (* The metal's memory model after the Bytes wall's close (2026-11-25):
@@ -11247,6 +11311,7 @@ let () =
       ("root_end", root_end_tests);
       ("typescript_deadlock", typescript_deadlock_tests);
       ("wasm_block", wasm_block_tests);
+      ("wasm_receive", wasm_receive_tests);
       ("cross_target", cross_target_tests);
       ("cross_target_is_kinds", cross_target_is_kinds);
       ("cross_target_arg_bind", cross_target_arg_bind);
