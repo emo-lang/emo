@@ -10061,6 +10061,15 @@ b.push(2)
 show({ "t": (1, 2), "m": { "a": 1 }, "b": b })
 |}
 
+let metal_static_to_string_source =
+  {|
+const m = { "a": 1 }
+println(m.to_string())
+const b = ArrayBuilder.new()
+b.push(1)
+println(b.to_string())
+|}
+
 let metal_render_tests =
   [
     tc "riscv64: tuples and gradual kinds render and answer to_string"
@@ -10084,6 +10093,24 @@ let metal_render_tests =
            (1, 2)\n\
            {\"a\": 1}\n\
            ArrayBuilder[1, 2]\n");
+    tc "riscv64: a static Map and ArrayBuilder answer to_string" (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "riscv64-metal-static-to-string"
+            metal_static_to_string_source
+        in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "{\"a\": 1}\nArrayBuilder[1]\n");
   ]
 
 (* The value kinds' churn on the metal (TOFIX T-14): a spawned process

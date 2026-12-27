@@ -2025,14 +2025,15 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
           if name = "append" then adopt env
       | Emo_check.BuilderType elem ->
           if
-            (* to_array answers a fresh array born claimed; get answers a
+            (* to_array answers a fresh array born claimed; to_string
+               answers a fresh String born claimed; get answers a
                claimed word through the tagged entry (a dynamic frame's
                read, or a native frame's bare builder — its element type
                stays Unknown, so the value keeps the tagged word the
                representation rule promises); the raw entry's read in a
                native frame hands the value itself over, no claim owed
                (TOFIX T-14); push answers the builder itself, a borrow *)
-            name = "to_array"
+            name = "to_array" || name = "to_string"
           then adopt env
           else if name = "get" then
             if env.native && elem <> Emo_check.Unknown then () else adopt env
@@ -4141,6 +4142,9 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
           | "keys", [] ->
               emit_expr env d self_;
               call_runtime env "emo_map_keys"
+          | "to_string", [] ->
+              emit_expr env d self_;
+              call_runtime env "emo_to_string"
           | _ -> refuse (Printf.sprintf "the Map method `%s`" name))
       | Emo_check.Bytes -> (
           (* the mutable byte buffer (T8.24): every accessor is a
@@ -4404,6 +4408,9 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
           | "to_array", [] ->
               emit_expr env d self_;
               call_runtime env "emo_builder_to_array"
+          | "to_string", [] ->
+              emit_expr env d self_;
+              call_runtime env "emo_to_string"
           | _ -> refuse (Printf.sprintf "the ArrayBuilder method `%s`" name))
       | _ -> dynamic ())
 
