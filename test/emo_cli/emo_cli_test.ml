@@ -11494,6 +11494,83 @@ main()
 
 let void_receive_tail_out = "got 1\nvoid\n42\n"
 
+let void_bare_expression_source =
+  {|const twice = -> (x Int64) { x * 2 }
+
+def cond(flag Bool) {
+  if flag {
+    println("then")
+    41 + 1
+  } else {
+    println("else")
+    21 * 2
+  }
+}
+
+def branch(n Int64) {
+  case n {
+    1 then {
+      println("one")
+      10 + 11
+    }
+    default then {
+      println("other")
+      20 + 22
+    }
+  }
+}
+
+def mid(x Int64) Int64 {
+  x * 2
+  return x + 1
+}
+
+def loops(n Int64) {
+  var k = n
+  while k > 0 {
+    k = k - 1
+    "discard-${k}"
+  }
+  for var i = 0; i < 2; i = i + 1 {
+    println("loop-${i}")
+    i * 2
+  }
+}
+
+def side(cell Box) {
+  const bump = -> () {
+    cell.replace(cell.read() + 1)
+    return cell.read()
+  }
+  bump() + bump()
+}
+
+println("top")
+21 * 2
+println(twice(21))
+println(cond(true))
+println(branch(1))
+println(mid(5))
+loops(2)
+const cell = Box.new(0)
+side(cell)
+println(cell.read())
+println("done")
+|}
+
+let void_bare_expression_out =
+  "top\n\
+   void\n\
+   then\n\
+   void\n\
+   one\n\
+   void\n\
+   6\n\
+   loop-0\n\
+   loop-1\n\
+   2\n\
+   done\n"
+
 let cross_target_void_bodies =
   let interp_out entry =
     let dir = Filename.dirname entry in
@@ -11606,6 +11683,27 @@ let cross_target_void_bodies =
             run_built ~target
               ("void-receive-tail-" ^ target)
               void_receive_tail_source void_receive_tail_out))
+      hosted
+  @ [
+      tc "a bare trailing expression evaluates for effect and answers Void" (fun () ->
+          let entry =
+            scratch_entry "void-bare-expression"
+              void_bare_expression_source
+          in
+          Alcotest.(check string)
+            "interpreter output" void_bare_expression_out (interp_out entry));
+    ]
+  @ List.map
+      (fun target ->
+        tc
+          (Printf.sprintf
+             "a bare trailing expression evaluates for effect and answers Void \
+              on %s"
+             target)
+          (fun () ->
+            run_built ~target
+              ("void-bare-expression-" ^ target)
+              void_bare_expression_source void_bare_expression_out))
       hosted
 
 let arg_bind_rows =

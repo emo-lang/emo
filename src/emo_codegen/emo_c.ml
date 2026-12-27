@@ -2762,7 +2762,11 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
   | Effect { ety; desc = Spawn_value { f; args }; _ } ->
       let code = emit_spawn_closure_site env f args ety in
       put env "  (void)(%s);\n" code
-  | Effect _ -> refuse "this expression statement"
+  | Effect e ->
+      (* A bare expression statement drops its answer after evaluating
+         it for effect; emit_expr pools any fresh dynamic claim with the
+         statement boundary, so the discard needs no claim of its own. *)
+      put env "  (void)(%s);\n" (emit_expr env e)
   | Let { mutable_; name; init; _ } when mutable_ && List.mem name env.captured
     -> (
       (* A captured `var` lives in a cell: every execution of this site
