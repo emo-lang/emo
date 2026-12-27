@@ -11349,20 +11349,179 @@ let rt_bytes_str () : W.func_type =
         ];
   }
 
-(* map_dbg(v) -> $vstring: the debug form the map's rendering and
-   get-miss message share — a string shows quoted, everything else
-   through the shared to_str. *)
+(* map_dbg(v) -> $vstring: the debug form the map's rendering, instance
+   dumps and get-miss message share. A string shows quoted; tuples,
+   arrays, Lists and ArrayBuilders recurse through this helper, and a
+   Map renders through map_str's own debug entries; every other value
+   goes through the shared to_str. Locals: 1 accumulator, 2 array
+   elements (tuple/array), 3 index, 4 bytes_const scratch, 5 first,
+   6 list node, 7 builder. *)
 let rt_map_dbg () : W.func_type =
+  let test t = [ W.Local_get 0; W.Ref_test t ] in
+  let branch t produce cont =
+    W.If_else (W.Result W.Anyref, test t, produce, cont)
+  in
+  let indexed open_ close_ setup length elem =
+    bytes_const open_ @ [ W.Local_set 1 ]
+    @ setup
+    @ [
+        W.I32_const 0;
+        W.Local_set 3;
+        W.I32_const 1;
+        W.Local_set 5;
+        W.Block
+          ( W.Void,
+            [
+              W.Loop
+                ( W.Void,
+                  [ W.Local_get 3 ]
+                  @ length
+                  @ [
+                      W.I32_ge;
+                      W.Br_if 1;
+                      W.Local_get 5;
+                      W.I32_eqz;
+                      W.If
+                        ( W.Void,
+                          (W.Local_get 1 :: bytes_const ", ")
+                          @ [ W.Call (rt "strcat"); W.Local_set 1 ],
+                          [] );
+                      W.I32_const 0;
+                      W.Local_set 5;
+                      W.Local_get 1;
+                    ]
+                  @ elem
+                  @ [
+                      W.Call (rt "map_dbg");
+                      W.Ref_cast t_vstring;
+                      W.Struct_get (t_vstring, 0);
+                      W.Call (rt "strcat");
+                      W.Local_set 1;
+                      W.Local_get 3;
+                      W.I32_const 1;
+                      W.I32_add;
+                      W.Local_set 3;
+                      W.Br 0;
+                    ] );
+            ] );
+      ]
+    @ (W.Local_get 1 :: bytes_const close_)
+    @ [
+        W.Call (rt "strcat");
+        W.Local_set 1;
+        W.Local_get 1;
+        W.Struct_new t_vstring;
+      ]
+  in
+  let tuple_code =
+    indexed "(" ")"
+      [
+        W.Local_get 0;
+        W.Ref_cast t_vtuple;
+        W.Struct_get (t_vtuple, 0);
+        W.Local_set 2;
+      ]
+      [ W.Local_get 2; W.Array_len t_anyarray ]
+      [ W.Local_get 2; W.Local_get 3; W.Array_get t_anyarray ]
+  in
+  let array_code =
+    indexed "[" "]"
+      [ W.Local_get 0; W.Ref_cast t_anyarray; W.Local_set 2 ]
+      [ W.Local_get 2; W.Array_len t_anyarray ]
+      [ W.Local_get 2; W.Local_get 3; W.Array_get t_anyarray ]
+  in
+  let builder_code =
+    indexed "ArrayBuilder[" "]"
+      [ W.Local_get 0; W.Ref_cast t_vbuilder; W.Local_set 7 ]
+      [ W.Local_get 7; W.Struct_get (t_vbuilder, 1) ]
+      [
+        W.Local_get 7;
+        W.Struct_get (t_vbuilder, 0);
+        W.Ref_cast t_anyarray;
+        W.Local_get 3;
+        W.Array_get t_anyarray;
+      ]
+  in
+  let list_code =
+    bytes_const "List[" @ [ W.Local_set 1 ]
+    @ [
+        W.Local_get 0;
+        W.Ref_cast t_vlist;
+        W.Struct_get (t_vlist, 0);
+        W.Local_set 6;
+        W.I32_const 1;
+        W.Local_set 5;
+        W.Block
+          ( W.Void,
+            [
+              W.Loop
+                ( W.Void,
+                  [
+                    W.Local_get 6;
+                    W.Ref_is_null;
+                    W.Br_if 1;
+                    W.Local_get 5;
+                    W.I32_eqz;
+                    W.If
+                      ( W.Void,
+                        (W.Local_get 1 :: bytes_const ", ")
+                        @ [ W.Call (rt "strcat"); W.Local_set 1 ],
+                        [] );
+                    W.I32_const 0;
+                    W.Local_set 5;
+                    W.Local_get 1;
+                    W.Local_get 6;
+                    W.Ref_cast t_lnode;
+                    W.Struct_get (t_lnode, 0);
+                    W.Call (rt "map_dbg");
+                    W.Ref_cast t_vstring;
+                    W.Struct_get (t_vstring, 0);
+                    W.Call (rt "strcat");
+                    W.Local_set 1;
+                    W.Local_get 6;
+                    W.Ref_cast t_lnode;
+                    W.Struct_get (t_lnode, 2);
+                    W.Local_set 6;
+                    W.Br 0;
+                  ] );
+            ] );
+      ]
+    @ (W.Local_get 1 :: bytes_const "]")
+    @ [
+        W.Call (rt "strcat");
+        W.Local_set 1;
+        W.Local_get 1;
+        W.Struct_new t_vstring;
+      ]
+  in
+  let fallback =
+    branch t_vmap
+      [ W.Local_get 0; W.Call (rt "map_str") ]
+      [ W.Local_get 0; W.Call (rt "to_str") ]
+  in
+  let builder_branch = branch t_vbuilder builder_code [ fallback ] in
+  let list_branch = branch t_vlist list_code [ builder_branch ] in
+  let array_branch = branch t_anyarray array_code [ list_branch ] in
+  let tuple_branch = branch t_vtuple tuple_code [ array_branch ] in
   {
     W.ftype_idx = t_sig1;
-    flocals = [];
+    flocals =
+      [
+        (1, W.RefNull t_bytes);
+        (1, W.RefNull t_anyarray);
+        (1, W.I32);
+        (1, W.RefNull t_bytes);
+        (1, W.I32);
+        (1, W.RefNull t_lnode);
+        (1, W.RefNull t_vbuilder);
+      ];
     fbody =
       [
         W.If_else
           ( W.Result W.Anyref,
-            [ W.Local_get 0; W.Ref_test t_vstring ],
+            test t_vstring,
             [ W.Local_get 0; W.Call (rt "str_quote") ],
-            [ W.Local_get 0; W.Call (rt "to_str") ] );
+            [ tuple_branch ] );
       ];
   }
 

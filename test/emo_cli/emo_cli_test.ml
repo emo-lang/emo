@@ -12094,6 +12094,46 @@ m.get("miss" + ctrl(27) + ctrl(8) + "\n")
 
 let debug_quote_miss_sentence = "no key \"miss\\033\\010\\n\" in this Map"
 
+let debug_quote_nested_map_source =
+  {|const b = ArrayBuilder.new()
+b.push("q")
+b.push("r")
+println({ "arr": ["a", "b"], "tup": ("x", "y"), "box": b, "inner": { "in": ["deep"] } })
+println(["a", "b"])
+println(("x", "y"))
+println(b)
+|}
+
+let debug_quote_nested_map_out =
+  "{\"arr\": [\"a\", \"b\"], \"tup\": (\"x\", \"y\"), \"box\": \
+   ArrayBuilder[\"q\", \"r\"], \"inner\": {\"in\": [\"deep\"]}}\n\
+   [a, b]\n\
+   (x, y)\n\
+   ArrayBuilder[q, r]\n"
+
+let debug_quote_nested_list_source =
+  {|const xs = List.new(["l1", "l2"])
+println({ "xs": xs })
+println(xs)
+|}
+
+let debug_quote_nested_list_out = "{\"xs\": List[\"l1\", \"l2\"]}\nList[l1, l2]\n"
+
+let debug_quote_nested_inst_source =
+  {|class Holder {
+  def init() {
+    self.arr = ["a", "b"]
+    self.pair = ("x", "y")
+    self.tbl = { "k": ["deep"] }
+  }
+}
+println(Holder.new())
+|}
+
+let debug_quote_nested_inst_out =
+  "#Holder(arr: [\"a\", \"b\"], pair: (\"x\", \"y\"), tbl: {\"k\": \
+   [\"deep\"]})\n"
+
 let cross_target_debug_quote =
   let interp_out entry =
     let dir = Filename.dirname entry in
@@ -12182,9 +12222,24 @@ let cross_target_debug_quote =
       debug_quote_map_out
       [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
   in
+  let nested_map_tests =
+    golden_case ~row:"debug nested map strings"
+      debug_quote_nested_map_source debug_quote_nested_map_out
+      [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
+  in
+  let nested_list_tests =
+    golden_case ~row:"debug nested list strings"
+      debug_quote_nested_list_source debug_quote_nested_list_out
+      [ "c"; "typescript"; "wasm"; "beam" ]
+  in
   let inst_tests =
     golden_case ~row:"debug instance fields" debug_quote_inst_source
       debug_quote_inst_out
+      [ "c"; "typescript"; "wasm"; "beam" ]
+  in
+  let nested_inst_tests =
+    golden_case ~row:"debug nested instance fields"
+      debug_quote_nested_inst_source debug_quote_nested_inst_out
       [ "c"; "typescript"; "wasm"; "beam" ]
   in
   let miss_targets =
@@ -12232,7 +12287,9 @@ let cross_target_debug_quote =
                 Alcotest.fail (Printf.sprintf "stopped on signal %d" n)))
       miss_targets
   in
-  map_tests @ inst_tests @ (miss_interp :: miss_compiled)
+  map_tests @ nested_map_tests @ nested_list_tests @ inst_tests
+  @ nested_inst_tests
+  @ (miss_interp :: miss_compiled)
 
 let () =
   let suite =

@@ -901,7 +901,25 @@ function quoteDbg(s: string): string {
 }
 
 function toStrDbg(v: any): string {
-  return typeof v === "string" ? quoteDbg(v) : toStr(v);
+  if (typeof v === "string") return quoteDbg(v);
+  if (v instanceof EList) {
+    const items: string[] = [];
+    for (let n = v.head; n; n = n.next) items.push(toStrDbg(n.v));
+    return "List[" + items.join(", ") + "]";
+  }
+  if (v instanceof EBuilder)
+    return "ArrayBuilder[" + v.items.map(toStrDbg).join(", ") + "]";
+  if (v instanceof ETuple) return "(" + v.items.map(toStrDbg).join(", ") + ")";
+  if (v instanceof EArray) return "[" + v.items.map(toStrDbg).join(", ") + "]";
+  if (v instanceof EMap)
+    return (
+      "{" +
+      [...v.entries.values()]
+        .map((kv: [any, any]) => toStrDbg(kv[0]) + ": " + toStrDbg(kv[1]))
+        .join(", ") +
+      "}"
+    );
+  return toStr(v);
 }
 
 // The entry module renders bare — the interpreter names the entry
@@ -991,7 +1009,34 @@ function toStrP(v: any): string | Promise<string> {
 }
 
 function toStrDbgP(v: any): string | Promise<string> {
-  return typeof v === "string" ? quoteDbg(v) : toStrP(v);
+  if (typeof v === "string") return quoteDbg(v);
+  if (v instanceof EList) {
+    const items: (string | Promise<string>)[] = [];
+    for (let n = v.head; n; n = n.next) items.push(toStrDbgP(n.v));
+    return joinP(items, "List[", ", ", "]");
+  }
+  if (v instanceof EBuilder) {
+    const items: (string | Promise<string>)[] = [];
+    for (const it of v.items) items.push(toStrDbgP(it));
+    return joinP(items, "ArrayBuilder[", ", ", "]");
+  }
+  if (v instanceof ETuple) {
+    const items: (string | Promise<string>)[] = [];
+    for (const it of v.items) items.push(toStrDbgP(it));
+    return joinP(items, "(", ", ", ")");
+  }
+  if (v instanceof EArray) {
+    const items: (string | Promise<string>)[] = [];
+    for (const it of v.items) items.push(toStrDbgP(it));
+    return joinP(items, "[", ", ", "]");
+  }
+  if (v instanceof EMap) {
+    const items: (string | Promise<string>)[] = [];
+    for (const kv of [...v.entries.values()])
+      items.push(joinP([toStrDbgP(kv[0]), toStrDbgP(kv[1])], "", ": ", ""));
+    return joinP(items, "{", ", ", "}");
+  }
+  return toStrP(v);
 }
 
 function println(v: any): any {

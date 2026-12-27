@@ -11349,10 +11349,11 @@ emo_i64_to_string:
     ret
 
 # emo_kv_string: a0 = a dynamic word; a0 = its display for the Map's
-# entries — the kinds through emo_to_string, a String quoted in the
+# entries, instance dumps and get-miss message — a String quoted in the
 # interpreter's debug rule (backslash and quote escaped, \n \t \r
-# spelled, every other byte below 0x20 as three-digit octal), every
-# other byte raw.
+# spelled, every other byte below 0x20 as three-digit octal), tuples,
+# arrays and ArrayBuilders recursing through the same debug form, every
+# other kind through emo_to_string.
     .globl emo_kv_string
 emo_kv_string:
     addi sp, sp, -32
@@ -11363,7 +11364,75 @@ emo_kv_string:
     andi t0, a0, 31
     li t1, 4
     beq t0, t1, .Lkv_quote
+    li t1, 6
+    beq t0, t1, .Lkv_tuple
+    li t1, 8
+    beq t0, t1, .Lkv_array
+    li t1, 22
+    beq t0, t1, .Lkv_builder
     call emo_to_string
+    j .Lkv_out
+.Lkv_tuple:
+    andi t0, a0, -32
+    ld a2, 8(t0)
+    addi a1, t0, 16
+    la a0, emo_s_lparen
+    ori a0, a0, 4
+    la a3, emo_s_rparen
+    ori a3, a3, 4
+    call emo_dbg_join_string
+    j .Lkv_out
+.Lkv_array:
+    li s1, 0
+    andi s0, a0, -32
+    ld t0, 0(s0)
+    bgez t0, .Lkv_arr_ready
+    ori a0, a0, 8
+    call emo_arr_tagged
+    mv s1, a0
+    andi s0, a0, -32
+.Lkv_arr_ready:
+    la a0, emo_s_lbrack
+    ori a0, a0, 4
+    la a3, emo_s_rbrack
+    ori a3, a3, 4
+    addi a1, s0, 16
+    ld a2, 8(s0)
+    call emo_dbg_join_string
+    mv s0, a0
+    beqz s1, .Lkv_arr_out
+    mv a0, s1
+    call emo_release
+.Lkv_arr_out:
+    mv a0, s0
+    j .Lkv_out
+.Lkv_builder:
+    li s1, 0
+    andi s0, a0, -32
+    ld t0, 24(s0)
+    beqz t0, .Lkv_builder_plain
+    ori a0, s0, 22
+    call emo_builder_to_array
+    mv s1, a0
+    andi s2, a0, -32
+    j .Lkv_builder_ready
+.Lkv_builder_plain:
+    ld s2, 16(s0)
+    andi s2, s2, -32
+.Lkv_builder_ready:
+    la a0, emo_s_abopen
+    ori a0, a0, 4
+    la a3, emo_s_rbrack
+    ori a3, a3, 4
+    ld a2, 8(s0)
+    addi a1, s2, 16
+    call emo_dbg_join_string
+    mv s0, a0
+    beqz s1, .Lkv_builder_out
+    mv a0, s1
+    call emo_release
+.Lkv_builder_out:
+    mv a0, s0
     j .Lkv_out
 .Lkv_quote:
     andi s0, a0, -32
@@ -11463,6 +11532,72 @@ emo_kv_string:
     ld s1, 16(sp)
     ld s2, 24(sp)
     addi sp, sp, 32
+    ret
+
+# emo_dbg_join_string: emo_join_string's claim discipline, each element
+# rendered through emo_kv_string — the recursive debug form.
+    .globl emo_dbg_join_string
+emo_dbg_join_string:
+    addi sp, sp, -64
+    sd ra, 0(sp)
+    sd s0, 8(sp)              # the accumulator
+    sd s1, 16(sp)             # the cursor
+    sd s2, 24(sp)             # the count left
+    sd s3, 32(sp)             # the first element yet?
+    sd s4, 40(sp)             # the closing String
+    mv s0, a0
+    mv s1, a1
+    mv s2, a2
+    mv s4, a3
+    li s3, 1
+    mv a0, s0
+    call emo_retain           # the opening, under this walk's own claim
+.Ldjs_loop:
+    beqz s2, .Ldjs_close
+    beqz s3, .Ldjs_comma
+.Ldjs_after:
+    sd s0, 48(sp)             # the accumulator this element replaces
+    ld a0, 0(s1)
+    call emo_kv_string        # the element's rendering, claimed
+    sd a0, 56(sp)
+    mv a1, a0
+    mv a0, s0
+    call emo_string_concat    # the new accumulator, claimed
+    mv s0, a0
+    ld a0, 48(sp)
+    call emo_release          # the accumulator it replaced
+    ld a0, 56(sp)
+    call emo_release          # the element's rendering
+    li s3, 0
+    addi s1, s1, 8
+    addi s2, s2, -1
+    j .Ldjs_loop
+.Ldjs_comma:
+    sd s0, 48(sp)
+    la a0, emo_s_commasp
+    ori a0, a0, 4
+    mv a1, a0
+    mv a0, s0
+    call emo_string_concat
+    mv s0, a0
+    ld a0, 48(sp)
+    call emo_release
+    j .Ldjs_after
+.Ldjs_close:
+    mv a1, s4
+    mv a0, s0
+    call emo_string_concat    # the answer, claimed
+    mv s4, a0
+    mv a0, s0
+    call emo_release          # the opening's claim ends with the walk
+    mv a0, s4
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    ld s3, 32(sp)
+    ld s4, 40(sp)
+    addi sp, sp, 64
     ret
 
 # emo_to_string: a0 = any dynamic value; a0 = a String born with one

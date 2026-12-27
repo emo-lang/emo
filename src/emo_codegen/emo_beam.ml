@@ -6953,19 +6953,74 @@ let rt_source =
 %%   reaches the pairs map through one normalization (`-0.0 + 0.0`),
 %%   so -0.0 and 0.0 are one key while 1 and 1.0 stay distinct.
 
-%% Inside a Map's rendering and its get-miss message, a string shows
-%% quoted — the interpreter's debug form; everything else goes through
+%% Inside a Map's rendering, an instance dump and the get-miss message,
+%% a string shows quoted and tuples, arrays, Lists and ArrayBuilders
+%% recurse — the interpreter's debug form; everything else goes through
 %% the shared to_str. On this target a string is a raw binary (a Char
 %% is a one-byte one), so the quote walk is what draws the line.
 
 'emo_map_dbg'/1 =
     fun (_v) ->
-	case call 'erlang':'is_binary'(_v) of
-	  <'true'> when 'true' ->
+	case _v of
+	  <_s> when call 'erlang':'is_binary'(_s) ->
 	      call 'erlang':'iolist_to_binary'
-		(apply 'emo_map_quote'/1 (_v))
-	  <'false'> when 'true' ->
-	      apply 'emo_to_str'/1 (_v)
+		(apply 'emo_map_quote'/1 (_s))
+	  <{'emo_list', _k}> when 'true' ->
+	      call 'erlang':'iolist_to_binary'
+		(apply 'emo_dbg_join'/4
+		   (apply 'emo_list_elems'/1 (_v),
+		    [76, 105, 115, 116, 91], [93], 1))
+	  <{'emo_builder', _k}> when 'true' ->
+	      call 'erlang':'iolist_to_binary'
+		(apply 'emo_dbg_join'/4
+		   (apply 'emo_builder_elems'/1 (_v),
+		    [65, 114, 114, 97, 121, 66, 117, 105, 108, 100, 101, 114, 91],
+		    [93], 1))
+	  <{'emo_array', _k}> when 'true' ->
+	      call 'erlang':'iolist_to_binary'
+		(apply 'emo_dbg_join'/4
+		   (apply 'emo_array_elems'/1 (_v), [91], [93], 1))
+	  <{'emo_map', _k}> when 'true' ->
+	      apply 'emo_map_str'/1 (_v)
+	  <_a> when call 'erlang':'is_list'(_a) ->
+	      call 'erlang':'iolist_to_binary'
+		(apply 'emo_dbg_join'/4 (_a, [91], [93], 1))
+	  <_t> when call 'erlang':'is_tuple'(_t) ->
+	      case call 'erlang':'tuple_size'(_t) of
+		<0> when 'true' ->
+		    call 'erlang':'iolist_to_binary'
+		      (apply 'emo_dbg_join'/4 ([], [40], [41], 1))
+		<_> when 'true' ->
+		    case call 'erlang':'element'(1, _t) of
+		      <'emo_inst'> when 'true' -> apply 'emo_to_str'/1 (_t)
+		      <_> when 'true' ->
+			  call 'erlang':'iolist_to_binary'
+			    (apply 'emo_dbg_join'/4
+			       (call 'erlang':'tuple_to_list'(_t), [40], [41], 1))
+		    end
+	      end
+	  <_other> when 'true' ->
+	      apply 'emo_to_str'/1 (_other)
+	end
+
+'emo_dbg_join'/4 =
+    fun (_elems, _open, _close, _first) ->
+	case _elems of
+	  <[_e | _rest]> when 'true' ->
+	      let <_piece> = apply 'emo_map_dbg'/1 (_e)
+	      in case _first of
+		   <1> when 'true' ->
+		       [_open, _piece
+			| apply 'emo_dbg_join'/4 (_rest, _open, _close, 0)]
+		   <_> when 'true' ->
+		       [[44, 32], _piece
+			| apply 'emo_dbg_join'/4 (_rest, _open, _close, 0)]
+		 end
+	  <[]> when 'true' ->
+	      case _first of
+		<1> when 'true' -> [_open, _close]
+		<_> when 'true' -> [_close]
+	      end
 	end
 
 'emo_map_quote'/1 =

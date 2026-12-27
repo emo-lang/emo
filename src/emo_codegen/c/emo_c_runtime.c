@@ -2849,6 +2849,16 @@ static void emo_debug_dyn(emo_value v, FILE *out) {
     fputc(']', out);
     return;
   }
+  if ((v & 7) == 0 && emo_cell_kind(v) == EMO_BUILDER) {
+    uintptr_t *p = emo_payload(v);
+    fputs("ArrayBuilder[", out);
+    for (int64_t i = 0; i < (int64_t)p[0]; i++) {
+      if (i > 0) fputs(", ", out);
+      emo_debug_dyn(((emo_value *)p[2])[i], out);
+    }
+    fputc(']', out);
+    return;
+  }
   emo_render_dyn(v, out);
 }
 
