@@ -3055,6 +3055,23 @@ println("not reached")
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c" (run_cmd (Filename.quote bin)) "1\n99\n");
+    tc "a zero-argument def spawn builds without an unused-variable warning"
+      (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-spawn-zero-arg"
+            {|def waiter() {
+  println("woke")
+}
+
+const p = do waiter()
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        Alcotest.(check bool)
+          "no unused __args warning" false
+          (contains !last_build_log "unused variable '__args'"));
     tc "a receive branch local with an early return builds and runs" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry =

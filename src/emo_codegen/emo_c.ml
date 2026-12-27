@@ -587,6 +587,7 @@ and emit_spawn_site env (func : string) (args : Emo_ir.expr list)
       let wenv = { env with buf = env.closures; fresh = 0 } in
       put wenv "static void %s(void) {\n" wrapper;
       put wenv "  emo_value *__args = emo_process_spawn_args();\n";
+      put wenv "  (void)__args;\n";
       List.iteri
         (fun i (pname, ty) ->
           if not (is_dyn ty) then
