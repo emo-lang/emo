@@ -17,7 +17,7 @@ An `Array` is a fixed-length sequence whose element slots mutate in place. Its l
 | `a.reduce(initial, f)` | the initial value's type | folds left to right from `initial` with `f(acc, element)`; an empty array answers `initial` |
 | `a.join(sep)` | `String` | the elements joined with `sep` between them; `Array[String]` only |
 
-The type is spelled `Array[T]`, where `T` is the element type. `Array` has no bare spelling: an array always holds values of one known element type, so a bare `Array` or `Array[Block]` is refused at the check.
+The type is spelled `Array[T]`, where `T` is the element type. `Array` has no bare spelling: an array always holds values of one known element type, so a bare `Array` or `Array[Block]` is refused at the check. `Array[Any]` names the top type as its element type, so a literal written under that declaration may mix element types: `const a Array[Any] = [1, "two"]`. A read of an element is then `Any`, usable only after an `is` test narrows it.
 
 ## Reading and writing slots
 

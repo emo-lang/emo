@@ -292,11 +292,12 @@ def spacer(style Style) Node {
 // a field (docs/intro/syntax.md), so anything that changes afterwards is
 // a `Box`.
 //
-// `view`, `update` and the initial model arrive as `Block`, the
-// language's spelling for the unknown tier, because an application's
-// types cannot be named here. Typing resumes at the application's own
-// signatures; the entry module's wiring is the unchecked callback
-// boundary docs/emo-ui.md records under "A worked shape".
+// `view` and `update` arrive as `Block`, the callback spelling, and the
+// initial model as `Any`, the top type — the language's spelling for a
+// value whose type this module cannot name. Typing resumes at the
+// application's own signatures; the entry module's wiring is the
+// unchecked callback boundary docs/emo-ui.md records under "A worked
+// shape".
 
 // The event sink. A backend delivers an event by calling `deliver(tag)`,
 // which is the whole of what it knows about the application — one
@@ -311,8 +312,8 @@ interface Events {
 // `on` hands back the tag a message already has. Stability is the point
 // of the dedup — a tree is rebuilt on every event, and a backend that saw
 // a new integer for the same button each render would see a new widget
-// each render. The table is `Block`-valued because the core cannot name
-// an application's message type: this is the loop's one untyped slot, and
+// each render. The table is `Any`-valued because the core cannot name
+// an application's message type: this is the loop's one top-typed slot, and
 // it is the FFI seam decision 6 puts the boundary at.
 //
 // The corollary is the table's limit: a message that carries a value is a
@@ -328,40 +329,40 @@ interface Events {
 // loops in one process keep two tables instead of sharing one.
 class Registry {
   def init() {
-    const table Array[(Block)] = []
+    const table Array[Any] = []
     self.table = Box.new(table)
   }
 
-  def index_of(msg Block, i Int64) Int64 {
+  def index_of(msg Any, i Int64) Int64 {
     const reg = self.table.read()
     if i >= reg.length() {
       return -1
     }
-    if reg[i][0] == msg {
+    if reg[i] == msg {
       return i
     }
     return self.index_of(msg, i + 1)
   }
 
-  def on(msg Block) Int64 {
+  def on(msg Any) Int64 {
     const reg = self.table.read()
     const known = self.index_of(msg, 0)
     if known >= 0 {
       return known
     }
-    self.table.replace(reg.append((msg)))
+    self.table.replace(reg.append(msg))
     return reg.length()
   }
 
   // An unregistered tag is a backend bug, not data: indexing the table
   // raises, which is the language's answer for a broken contract.
-  def dispatch(tag Int64) Block {
-    return self.table.read()[tag][0]
+  def dispatch(tag Int64) Any {
+    return self.table.read()[tag]
   }
 }
 
 class App {
-  def init(view Block, update Block, model Block, backend Backend) {
+  def init(view Block, update Block, model Any, backend Backend) {
     self.view_fn = Box.new(view)
     self.update_fn = Box.new(update)
     self.model = Box.new(model)
@@ -396,7 +397,7 @@ class App {
 // The entry module's whole body (docs/emo-ui.md, "A worked shape"): the
 // application's three functions, its initial model, and the backend.
 // `view` takes the loop's `Registry` and then the model.
-def run(view Block, update Block, model Block, backend Backend) Void {
+def run(view Block, update Block, model Any, backend Backend) Void {
   const app = App.new(view: view, update: update, model: model,
     backend: backend)
   backend.mount(app.root(), app)

@@ -8,8 +8,8 @@
 //   emo run main.emo                   -> count 1
 
 interface Handler {
-  def view(m Block) String
-  def update(msg Block, m Block) Block
+  def view(m Any) String
+  def update(msg Any, m Any) Any
 }
 
 class Model {
@@ -27,14 +27,14 @@ class Model {
 }
 
 class Counter {
-  def view(m Block) String {
+  def view(m Any) String {
     if m.is(Model) {
       return "count ${m.count()}"
     }
     raise Exception.new(message: "view: not a Model")
   }
 
-  def update(msg Block, m Block) Block {
+  def update(msg Any, m Any) Any {
     if m.is(Model) {
       return m.with_count(m.count() + 1)
     }
@@ -42,7 +42,7 @@ class Counter {
   }
 }
 
-def drive(h Handler, m Block) String {
+def drive(h Handler, m Any) String {
   return h.view(h.update(1, m))
 }
 

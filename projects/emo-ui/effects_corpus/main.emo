@@ -34,7 +34,7 @@ class Model {
   }
 }
 
-def update(msg Block, m Model) Model {
+def update(msg Any, m Model) Model {
   if msg.is(Tick) {
     const n = Model.new(count: m.count() + 1, boosts: m.boosts(),
       frames: m.frames())

@@ -446,7 +446,7 @@ class Draft {
   }
 }
 
-def draft_update(msg Block, m Draft) Draft {
+def draft_update(msg Any, m Draft) Draft {
   if msg.is(SetText) {
     return Draft.new(count: m.count(), text: msg.text())
   }
@@ -486,11 +486,20 @@ def payload_checks() {
     "a field-less class keeps its tag: equality on instances is structural")
 
   const built = reg.message_for(field, "hi", 0)
-  check(built.is(SetText) && built.text() == "hi",
-    "message_for calls the factory with what was typed")
+  if built.is(SetText) {
+    check(built.text() == "hi",
+      "message_for calls the factory with what was typed")
+  } else {
+    check(false, "message_for calls the factory with what was typed")
+  }
   const keyed = reg.message_for(field, "", ui.key_escape())
-  check(keyed.is(SetText) && keyed.text() == "",
-    "and with a key on the focused field, the key riding as the key")
+  if keyed.is(SetText) {
+    check(keyed.text() == "",
+      "and with a key on the focused field, the key riding as the key")
+  } else {
+    check(false,
+      "and with a key on the focused field, the key riding as the key")
+  }
   check(reg.message_for(click, "", 0).is(Bump),
     "message_for dispatches a click tag's own message")
 
@@ -707,7 +716,7 @@ class EModel {
   }
 }
 
-def e_update(msg Block, m EModel) EModel {
+def e_update(msg Any, m EModel) EModel {
   if msg.is(Tick) {
     return EModel.new(count: m.count() + 1)
   }
@@ -1270,10 +1279,15 @@ def pointer_checks() {
   const built = reg.message_for_pointer(chart,
     ui.pointer_code(ui.pointer_wheel(), ui.mod_ctrl()), 12.5, 4.0, 0.0,
     0.0 - 3.0)
-  check(built.is(Point) && built.kind() == ui.pointer_wheel()
-    && built.x() == 12.5 && built.y() == 4.0 && built.dx() == 0.0
-    && built.dy() == 0.0 - 3.0 && built.mods() == ui.mod_ctrl(),
-    "a pointer message carries the kind, the point, the deltas and the mods")
+  if built.is(Point) {
+    check(built.kind() == ui.pointer_wheel()
+      && built.x() == 12.5 && built.y() == 4.0 && built.dx() == 0.0
+      && built.dy() == 0.0 - 3.0 && built.mods() == ui.mod_ctrl(),
+      "a pointer message carries the kind, the point, the deltas and the mods")
+  } else {
+    check(false,
+      "a pointer message carries the kind, the point, the deltas and the mods")
+  }
 
   const be = debug.Debug.new()
   ui.run(pview, pupdate, PModel.new(x: 0.0, y: 0.0), be)

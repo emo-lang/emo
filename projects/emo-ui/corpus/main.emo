@@ -64,7 +64,7 @@ def initial() Model {
   return Model.new(count: 0, draft: "")
 }
 
-def update(msg Block, m Model) Model {
+def update(msg Any, m Model) Model {
   if msg.is(Inc) {
     println("inc ${m.count() + 1}")
     return Model.new(count: m.count() + 1, draft: m.draft())

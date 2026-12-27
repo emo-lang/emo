@@ -263,7 +263,8 @@ let c_type (t : Emo_check.t) : string option =
   | Emo_check.TcpConn | Emo_check.TcpListener | Emo_check.UdpSocket ->
       Some "int64_t"
   | Emo_check.String -> Some "emo_value"
-  | Emo_check.Unknown | Emo_check.TupleType _ | Emo_check.ArrayType _
+  | Emo_check.Unknown | Emo_check.AnyType | Emo_check.TupleType _
+  | Emo_check.ArrayType _
   | Emo_check.MapType _ | Emo_check.BoxType _ | Emo_check.AtomicType _
   | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.ClassType _
   | Emo_check.InterfaceType _ | Emo_check.EnumType _ | Emo_check.FuncType _
@@ -282,7 +283,8 @@ let c_type (t : Emo_check.t) : string option =
    native one (a C scalar). *)
 let is_dyn (t : Emo_check.t) : bool =
   match t with
-  | Emo_check.Unknown | Emo_check.String | Emo_check.TupleType _
+  | Emo_check.Unknown | Emo_check.AnyType | Emo_check.String
+  | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.AtomicType _ | Emo_check.ListType _ | Emo_check.BuilderType _
   | Emo_check.ClassType _ | Emo_check.InterfaceType _ | Emo_check.EnumType _
@@ -307,7 +309,8 @@ let dummy_value (t : Emo_check.t) : string =
   match t with
   | Emo_check.Float64 -> "0.0"
   | Emo_check.Bool -> "false"
-  | Emo_check.Unknown | Emo_check.String | Emo_check.TupleType _
+  | Emo_check.Unknown | Emo_check.AnyType | Emo_check.String
+  | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.ClassType _
   | Emo_check.InterfaceType _ | Emo_check.EnumType _ | Emo_check.FuncType _ ->
@@ -451,7 +454,8 @@ let shape_make_name env (t : Emo_check.t) : string =
    included. *)
 let may_own (t : Emo_check.t) : bool =
   match t with
-  | Emo_check.Unknown | Emo_check.String | Emo_check.TupleType _
+  | Emo_check.Unknown | Emo_check.AnyType | Emo_check.String
+  | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.AtomicType _ | Emo_check.ListType _ | Emo_check.BuilderType _
   | Emo_check.ClassType _ | Emo_check.InterfaceType _ | Emo_check.EnumType _

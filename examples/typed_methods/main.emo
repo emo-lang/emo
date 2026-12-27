@@ -52,14 +52,18 @@ println(via_meter(g, 3, 4))
 println(via_meter_mix(g, 2.5, 2.0))
 
 // ---- 3 · the by-name dispatch, the tag-adapting thunk ----
-// (`Block` is the checker's Unknown: the instance rides through
-// gradually and the runtime resolves `add` from the method table)
+// (a read out of a heterogeneous Map is Unknown to the checker: the
+// instance rides through gradually and the runtime resolves `add` from
+// the method table)
 
-def via_block(m Block, a Int64, b Int64) Int64 {
-  return m.add(a, b)
+const holders = Map.new()
+holders.set("gauge", g)
+
+def via_dynamic(holders Map, a Int64, b Int64) Int64 {
+  return holders.get("gauge").add(a, b)
 }
 
-println(via_block(g, 5, 6))
+println(via_dynamic(holders, 5, 6))
 
 // ---- 4 · the allocation pin: two million typed calls ----
 // Four million numeric arguments cross raw (peek_poke's burn

@@ -126,7 +126,7 @@ const q = List.new([1, 2])
 q.push_back("x")    // error[E4004]: `push_back` expects Int64, got String
 ```
 
-与数组一样，List 只装一种元素类型。由空数组得到的列表还没有元素类型：声明它——在绑定上 `const q List[Int64] = List.new([])`，或在参数上 `def drain(q List[Int64])`——或者让第一次 push 钉死一个 `const` 绑定：
+与数组一样，List 只装一种元素类型。`List[Any]` 用顶类型作元素类型，因此可以装不同类型的值；读出的元素是 `Any`，只有在 `is` 测试窄化后才能使用。由空数组得到的列表还没有元素类型：声明它——在绑定上 `const q List[Int64] = List.new([])`，或在参数上 `def drain(q List[Int64])`——或者让第一次 push 钉死一个 `const` 绑定：
 
 ```emo run id=list-empty-pin
 const q = List.new([])
@@ -139,7 +139,7 @@ println(q)
 List[1, 2]
 ```
 
-由空值起的 `var`、字段，或用 `is(List)` 窄化得到的值没有可钉死的元素类型：在声明类型之前，往它们 push 会被拒绝为 `` `push_back` needs a known element type ``。裸 `List` 参数被拒绝，请写 `List[T]`。不同种类的元素属于元组，不属于列表：
+由空值起的 `var`、字段，或用 `is(List)` 窄化得到的值没有可钉死的元素类型：在声明类型之前，往它们 push 会被拒绝为 `` `push_back` needs a known element type ``。裸 `List` 参数被拒绝，请写 `List[T]`。不同种类的元素属于元组（或显式的 `List[Any]`），不属于已钉死的列表：
 
 ```emo no-run id=list-unlike
 const q = List.new([])

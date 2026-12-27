@@ -2199,11 +2199,12 @@ def mod_meta() Int64 {
 // a field (docs/intro/syntax.md), so anything that changes afterwards is
 // a `Box`.
 //
-// `view`, `update` and the initial model arrive as `Block`, the
-// language's spelling for the unknown tier, because an application's
-// types cannot be named here. Typing resumes at the application's own
-// signatures; the entry module's wiring is the unchecked callback
-// boundary docs/emo-ui.md records under "A worked shape".
+// `view` and `update` arrive as `Block`, the callback spelling, and the
+// initial model as `Any`, the top type — the language's spelling for a
+// value whose type this module cannot name. Typing resumes at the
+// application's own signatures; the entry module's wiring is the
+// unchecked callback boundary docs/emo-ui.md records under "A worked
+// shape".
 
 // The event sink. A backend delivers an event by calling
 // `deliver(tag, text, key)`, which is the whole of what it knows about
@@ -2447,7 +2448,7 @@ class ManualEffects {
 // `run` carries. `subs` takes the registry as `view` does, so an
 // application can name its messages with `reg.on` instead of hardcoding
 // the tags.
-def no_subs(reg Registry, model Block) Array[Sub] {
+def no_subs(reg Registry, model Any) Array[Sub] {
   return []
 }
 
@@ -2455,8 +2456,8 @@ def no_subs(reg Registry, model Block) Array[Sub] {
 // `on` hands back the tag a message already has. Stability is the point
 // of the dedup — a tree is rebuilt on every event, and a backend that saw
 // a new integer for the same button each render would see a new widget
-// each render. The table is `Block`-valued because the core cannot name
-// an application's message type: this is the loop's one untyped slot, and
+// each render. The table is `Any`-valued because the core cannot name
+// an application's message type: this is the loop's one top-typed slot, and
 // it is the FFI seam decision 6 puts the boundary at.
 //
 // A message that carries a value cannot be `on`'d — it is a distinct
@@ -2484,24 +2485,32 @@ def no_subs(reg Registry, model Block) Array[Sub] {
 // loops in one process keep two tables instead of sharing one.
 class Registry {
   def init() {
-    const table Array[(Block)] = []
+    const table Array[Any] = []
     self.table = Box.new(table)
+    // The message factories live in their own slot array, one slot per tag
+    // like `table`: a factory is a callback while a message is a value. A
+    // slot either array does not use for its kind carries a placeholder.
+    const factories Array[(Block)] = []
+    self.factories = Box.new(factories)
     // One mark per tag — 0 a message, 1 a field's factory, 2 a canvas's
-    // pointer factory — and the name it dedups on. Three arrays grow in
-    // step; the tag indexes all three.
+    // pointer factory — and the name it dedups on. The arrays grow in step;
+    // the tag indexes all of them.
     const kinds Array[Int64] = []
     self.kinds = Box.new(kinds)
     const names Array[String] = []
     self.names = Box.new(names)
   }
 
-  def index_of(msg Block, i Int64) Int64 {
-    const reg = self.table.read()
-    if i >= reg.length() {
+  def index_of(msg Any, i Int64) Int64 {
+    const marks = self.kinds.read()
+    if i >= marks.length() {
       return -1
     }
-    if reg[i][0] == msg {
-      return i
+    if marks[i] == 0 {
+      const reg = self.table.read()
+      if reg[i] == msg {
+        return i
+      }
     }
     return self.index_of(msg, i + 1)
   }
@@ -2522,13 +2531,15 @@ class Registry {
     return self.named_slot(name, kind, i + 1)
   }
 
-  def on(msg Block) Int64 {
+  def on(msg Any) Int64 {
     const known = self.index_of(msg, 0)
     if known >= 0 {
       return known
     }
     const reg = self.table.read()
-    self.table.replace(reg.append((msg)))
+    self.table.replace(reg.append(msg))
+    const facs = self.factories.read()
+    self.factories.replace(facs.append((0)))
     self.kinds.replace(self.kinds.read().append(0))
     self.names.replace(self.names.read().append(""))
     return reg.length()
@@ -2543,7 +2554,9 @@ class Registry {
       return known
     }
     const reg = self.table.read()
-    self.table.replace(reg.append((make)))
+    self.table.replace(reg.append(()))
+    const facs = self.factories.read()
+    self.factories.replace(facs.append((make)))
     self.kinds.replace(self.kinds.read().append(1))
     self.names.replace(self.names.read().append(name))
     return reg.length()
@@ -2563,7 +2576,9 @@ class Registry {
       return known
     }
     const reg = self.table.read()
-    self.table.replace(reg.append((make)))
+    self.table.replace(reg.append(()))
+    const facs = self.factories.read()
+    self.factories.replace(facs.append((make)))
     self.kinds.replace(self.kinds.read().append(2))
     self.names.replace(self.names.read().append(name))
     return reg.length()
@@ -2574,7 +2589,7 @@ class Registry {
   // delivery carries text or a key, never both, and never neither; a
   // payload on a click tag is a backend bug, refused here where it is
   // made.
-  def message_for(tag Int64, text String, key Int64) Block {
+  def message_for(tag Int64, text String, key Int64) Any {
     const kind = self.kinds.read()[tag]
     if kind == 2 {
       raise Exception.new(message:
@@ -2589,39 +2604,39 @@ class Registry {
         raise Exception.new(message:
           "ui: the event at tag ${tag} carries nothing")
       }
-      const make = self.table.read()[tag][0]
+      const make = self.factories.read()[tag][0]
       return make(text, key)
     }
     if text != "" || key != 0 {
       raise Exception.new(message:
         "ui: the event at tag ${tag} carries a payload, and no field registered it")
     }
-    return self.table.read()[tag][0]
+    return self.table.read()[tag]
   }
 
   // The message a pointer event becomes: its canvas's factory, called
   // with the kind, the local point, the deltas and the modifiers. A tag
   // no canvas registered is a backend bug, refused where it is made.
   def message_for_pointer(tag Int64, code Int64, x Float64, y Float64,
-                          dx Float64, dy Float64) Block {
+                          dx Float64, dy Float64) Any {
     if self.kinds.read()[tag] != 2 {
       raise Exception.new(message:
         "ui: the pointer at tag ${tag} names no canvas")
     }
-    const make = self.table.read()[tag][0]
+    const make = self.factories.read()[tag][0]
     return make(PointerEvent.new(kind: pointer_kind(code), x: x, y: y,
       dx: dx, dy: dy, mods: pointer_mods(code)))
   }
 
   // An unregistered tag is a backend bug, not data: indexing the table
   // raises, which is the language's answer for a broken contract.
-  def dispatch(tag Int64) Block {
-    return self.table.read()[tag][0]
+  def dispatch(tag Int64) Any {
+    return self.table.read()[tag]
   }
 }
 
 class App {
-  def init(view Block, update Block, model Block, backend Backend) {
+  def init(view Block, update Block, model Any, backend Backend) {
     self.view_fn = Box.new(view)
     self.update_fn = Box.new(update)
     self.model = Box.new(model)
@@ -2692,7 +2707,7 @@ class App {
 // The entry module's whole body (docs/emo-ui.md, "A worked shape"): the
 // application's three functions, its initial model, and the backend.
 // `view` takes the loop's `Registry` and then the model.
-def run(view Block, update Block, model Block, backend Backend) Void {
+def run(view Block, update Block, model Any, backend Backend) Void {
   const app = App.new(view: view, update: update, model: model,
     backend: backend)
   // The same object is both sinks: `Events` and `Pointer` are two
@@ -2704,7 +2719,7 @@ def run(view Block, update Block, model Block, backend Backend) Void {
 // The loop with effects (step 99): `subs` names the subscriptions the
 // current model wants, and `clock` schedules them after every delivery.
 // The mount paints first, then the initial set is scheduled.
-def run_subs(view Block, update Block, subs Block, model Block,
+def run_subs(view Block, update Block, subs Block, model Any,
              backend Backend, clock Effects) Void {
   const app = App.new(view: view, update: update, model: model,
     backend: backend)
@@ -2724,7 +2739,7 @@ def run_subs(view Block, update Block, subs Block, model Block,
 // registry (born empty, and an application ready for buttons fills it
 // as `run`'s does), so both loops share one application shape.
 class RawApp {
-  def init(view Block, update Block, model Block, backend Backend) {
+  def init(view Block, update Block, model Any, backend Backend) {
     self.view_fn = Box.new(view)
     self.update_fn = Box.new(update)
     self.model = Box.new(model)
@@ -2779,7 +2794,7 @@ class RawApp {
 }
 
 // The raw entry point, `run`'s sibling.
-def run_raw(view Block, update Block, model Block, backend Backend) Void {
+def run_raw(view Block, update Block, model Any, backend Backend) Void {
   const app = RawApp.new(view: view, update: update, model: model,
     backend: backend)
   backend.mount(app.root(), app, app)
@@ -2788,7 +2803,7 @@ def run_raw(view Block, update Block, model Block, backend Backend) Void {
 
 // The raw loop with effects; its messages are the tags themselves, so a
 // timer tick is the tag with nothing to turn.
-def run_subs_raw(view Block, update Block, subs Block, model Block,
+def run_subs_raw(view Block, update Block, subs Block, model Any,
                  backend Backend, clock Effects) Void {
   const app = RawApp.new(view: view, update: update, model: model,
     backend: backend)

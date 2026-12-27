@@ -80,6 +80,7 @@ let builtin_type_items : item list =
     ty "String" "UTF-8 text";
     ty "Pid" "a process id";
     ty "Void" "no value";
+    ty "Any" "the top type — any value, narrowed with `is`";
     ty "Block" "a block parameter";
     ty "Array" "Array[T] — fixed-length, immutable";
     ty "Box" "Box[T] — a mutable cell";

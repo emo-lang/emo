@@ -29,7 +29,7 @@ def view(reg ui.Registry, m Int64) ui.Node {
   ], ui.style().with_gap(2.0))
 }
 
-def update(msg Block, m Int64) Int64 {
+def update(msg Any, m Int64) Int64 {
   return m
 }
 

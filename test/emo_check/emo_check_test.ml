@@ -5255,6 +5255,168 @@ println(Id.of("a", 1))|}
           (String.concat "," (codes_of diagnostics)));
   ]
 
+let any_tests =
+  [
+    tc "Any is the top type and is spellable" (fun () ->
+        let diagnostics =
+          check
+            {|def pass(v Any) Any {
+  return v
+}
+
+println(pass(7))
+println(pass("seven"))|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "Unknown stays compiler-only while Any resolves" (fun () ->
+        let diagnostics = check "def f(v Unknown) Int64 {\n  return 1\n}" in
+        Alcotest.(check bool) "E4005" true (has_code diagnostics "E4005"));
+    tc "Any does not conform to a concrete parameter" (fun () ->
+        let diagnostics =
+          check
+            {|def show(s String) String {
+  return s
+}
+
+def f(v Any) String {
+  return show(v)
+}|}
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string)
+          "message"
+          "argument `s` expects String, got Any"
+          (message_of diagnostics "E4004"));
+    tc "operations on Any are refused until is narrows it" (fun () ->
+        let diagnostics =
+          check
+            {|def f(v Any) Int64 {
+  const a = v + 1
+  const b = v.foo()
+  const c = v[0]
+  const d = v()
+  return 0
+}|}
+        in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");
+        Alcotest.(check bool) "E4001" true (has_code diagnostics "E4001");
+        Alcotest.(check bool) "E4009" true (has_code diagnostics "E4009"));
+    tc "is narrows Any to built-in kinds and classes" (fun () ->
+        let diagnostics =
+          check
+            {|class User {
+  def init(name String) {
+    self.name = name
+  }
+
+  def name() String {
+    return self.name
+  }
+}
+
+def f(v Any) String {
+  if v.is(Int64) {
+    return (v + 1).to_string()
+  }
+  if v.is(User) {
+    return v.name()
+  }
+  return v.to_string()
+}|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "equality and to_string work on Any without narrowing" (fun () ->
+        let diagnostics =
+          check
+            {|def same(v Any, w Any) Bool {
+  return v == w && v != w
+}
+
+def text(v Any) String {
+  return v.to_string()
+}|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "Any is a container element type" (fun () ->
+        let diagnostics =
+          check
+            {|const a Array[Any] = [1, "two"]
+const b Array[Any] = []
+const c = b.append("x")
+const q List[Any] = List.new([])
+const p = q.push_back(3)
+const cell Box[Any] = Box.new(1)
+cell.replace("x")
+const m Map[String, Any] = { "k": 1 }
+println(a[0].to_string())
+println(a[1])
+println(c.length())
+println(p.length())
+println(cell.read().to_string())
+println(m.get("k").to_string())|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a mixed array literal settles on a declared Any element type" (fun () ->
+        let diagnostics =
+          check
+            {|const a Array[Any] = [1, "two", true]
+const t Array[(String, Any)] = [("a", 1), ("b", "x")]|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a mixed literal still refuses without a declared Any" (fun () ->
+        let diagnostics = check {|const a = [1, "two"]|} in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "an if expression's branches still agree when declared Any" (fun () ->
+        let diagnostics =
+          check {|const a Any = if 1 == 1 { 1 } else { "two" }|}
+        in
+        Alcotest.(check bool) "E4019" true (has_code diagnostics "E4019"));
+    tc "an Any element type holds an unknown element" (fun () ->
+        let diagnostics =
+          check
+            {|def any(v Block) Block {
+  return v
+}
+
+const a Array[Any] = [any(1), "two"]|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "Any is refused where a payload is constrained" (fun () ->
+        let atomic = check "const a Atomic[Any] = Atomic.new(1)" in
+        Alcotest.(check bool) "E4027" true (has_code atomic "E4027");
+        let param = check "class C[Any] {\n  def init() {}\n}" in
+        Alcotest.(check bool) "E4035" true (has_code param "E4035"));
+    tc "is has no Any target" (fun () ->
+        let diagnostics =
+          check
+            {|def f(v Block) {
+  if v.is(Any) {
+    println("x")
+  }
+}|}
+        in
+        Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
+    tc "a declared Any element type settles return, argument, and assignment"
+      (fun () ->
+        let diagnostics =
+          check
+            {|def rows() Array[Any] {
+  return [1, "two"]
+}
+
+def show(xs Array[Any]) Int64 {
+  return xs.length()
+}
+
+var a Array[Any] = []
+a = [1, "two"]
+
+println(show([2, "three"]))
+println(rows().length())|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+  ]
+
 let () =
   Alcotest.run ~bail:true "emo_check"
     [
@@ -5292,4 +5454,5 @@ let () =
       ("import_shadow", import_shadow_tests);
       ("type_param", type_param_tests);
       ("type_level_call", type_level_call_tests);
+      ("any", any_tests);
     ]

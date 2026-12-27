@@ -128,7 +128,7 @@ const q = List.new([1, 2])
 q.push_back("x")    // error[E4004]: `push_back` expects Int64, got String
 ```
 
-A list holds one element type, like an array. A list born from an empty array has no element type yet: declare it — on the binding, `const q List[Int64] = List.new([])`, or on a parameter, `def drain(q List[Int64])` — or let the first push pin a `const` binding:
+A list holds one element type, like an array. `List[Any]` names the top type as its element type, so it may hold values of different types; a read is `Any`, usable only after an `is` test narrows it. A list born from an empty array has no element type yet: declare it — on the binding, `const q List[Int64] = List.new([])`, or on a parameter, `def drain(q List[Int64])` — or let the first push pin a `const` binding:
 
 ```emo run id=list-empty-pin
 const q = List.new([])
@@ -141,7 +141,7 @@ println(q)
 List[1, 2]
 ```
 
-A `var` born empty, a field, or a value narrowed by `is(List)` has no pinned element type: pushing into one refuses with `` `push_back` needs a known element type `` until a type is declared. A bare `List` parameter is refused; write `List[T]`. Unlike elements are a tuple's job, not a list's:
+A `var` born empty, a field, or a value narrowed by `is(List)` has no pinned element type: pushing into one refuses with `` `push_back` needs a known element type `` until a type is declared. A bare `List` parameter is refused; write `List[T]`. Unlike elements are a tuple's job (or an explicit `List[Any]`), not a pinned list's:
 
 ```emo no-run id=list-unlike
 const q = List.new([])

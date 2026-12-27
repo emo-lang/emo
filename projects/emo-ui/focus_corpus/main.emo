@@ -42,7 +42,7 @@ def names() Array[String] {
   return ["a", "b"]
 }
 
-def update(msg Block, m Model) Model {
+def update(msg Any, m Model) Model {
   if msg.is(Tab) {
     const next = Model.new(focus: ui.next_focus(names(), m.focus()),
       text: m.text())
@@ -63,7 +63,7 @@ def update(msg Block, m Model) Model {
 
 // One field's factory: Tab and Shift-Tab become the moves, anything else
 // is typed text.
-def message(t String, k Int64) Block {
+def message(t String, k Int64) Any {
   if k == ui.key_tab() {
     return Tab.new()
   }

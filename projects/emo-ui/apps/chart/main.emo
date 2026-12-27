@@ -210,19 +210,19 @@ class Tick {
 // The messages the application also takes from a caller that is not a
 // backend — a test or a corpus — built here so the classes stay private to
 // the application and the corpus names a function, not a class.
-def cursor_msg(e ui.PointerEvent) Block {
+def cursor_msg(e ui.PointerEvent) Any {
   return Cursor.new(e: e)
 }
 
-def toggle_msg() Block {
+def toggle_msg() Any {
   return Toggle.new()
 }
 
-def tick() Block {
+def tick() Any {
   return Tick.new()
 }
 
-def update(msg Block, m Model) Model {
+def update(msg Any, m Model) Model {
   if msg.is(Cursor) {
     const e = msg.e()
     if e.kind() == ui.pointer_leave() {

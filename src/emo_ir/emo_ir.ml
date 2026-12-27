@@ -308,6 +308,7 @@ let is_runtime_impl = function
    follows the same rule inside its container. *)
 let rec erase_type (t : Emo_check.t) : Emo_check.t =
   match t with
+  | Emo_check.AnyType -> Emo_check.Unknown
   | Emo_check.ClassType (c, _) -> Emo_check.ClassType (c, [])
   | Emo_check.TypeParam _ -> Emo_check.Unknown
   | Emo_check.ArrayType e -> Emo_check.ArrayType (erase_type e)
@@ -1627,6 +1628,7 @@ and decl_type env (a : Ast.type_decl) : Emo_check.t =
   | Ast.Named_type "TcpListener" -> Emo_check.TcpListener
   | Ast.Named_type "UdpSocket" -> Emo_check.UdpSocket
   | Ast.Named_type "Void" -> Emo_check.Void
+  | Ast.Named_type "Any" -> Emo_check.Unknown
   | Ast.Named_type "Block" -> Emo_check.Unknown
   | Ast.Named_type "Box" -> Emo_check.BoxType Unknown
   | Ast.Named_type "Atomic" -> Emo_check.AtomicType Unknown

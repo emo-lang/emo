@@ -298,9 +298,9 @@ interface Effects {
   def schedule(subs Array[Sub], events Events) Void
 }
 
-def run_subs(view Block, update Block, subs Block, model Block,
+def run_subs(view Block, update Block, subs Block, model Any,
              backend Backend, effects Effects) Void
-def run_subs_raw(view Block, update Block, subs Block, model Block,
+def run_subs_raw(view Block, update Block, subs Block, model Any,
                  backend Backend, effects Effects) Void
 ```
 
@@ -745,20 +745,20 @@ interface Events {
 
 class Registry {
   def init()
-  def index_of(msg Block, i Int64) Int64
-  def on(msg Block) Int64
+  def index_of(msg Any, i Int64) Int64
+  def on(msg Any) Int64
   def on_input(name String, make Block) Int64
-  def message_for(tag Int64, text String, key Int64) Block
-  def dispatch(tag Int64) Block
+  def message_for(tag Int64, text String, key Int64) Any
+  def dispatch(tag Int64) Any
 }
 
 class App {
-  def init(view Block, update Block, model Block, backend Backend)
+  def init(view Block, update Block, model Any, backend Backend)
   def deliver(tag Int64, text String, key Int64) Void
   def root() Node
 }
 
-def run(view Block, update Block, model Block, backend Backend) Void
+def run(view Block, update Block, model Any, backend Backend) Void
 ```
 
 An application is a model, a pure `update`, a pure `view`, and a
@@ -778,9 +778,9 @@ def main() {
 }
 ```
 
-`view`, `update` and the initial model arrive as `Block` because the
-core cannot name an application's types; typing resumes at the
-application's own signatures.
+`view` and `update` arrive as `Block` callbacks and the initial model as
+`Any`, because the core cannot name an application's types; typing
+resumes at the application's own signatures.
 
 A tag is the index of the message it stands for, and `on` returns the
 tag a message already has — the same message value always maps to the
@@ -816,7 +816,7 @@ def view(reg ui.Registry, m Model) ui.Node {
 
 The messages of a loop that takes typed text are classes rather than an
 enum: `is()` raises on an enum member, so `update` (taking its messages
-as `Block`) tells them apart with `is()` chains over class instances.
+as `Any`) tells them apart with `is()` chains over class instances.
 The registry cannot compare two blocks for equality, so a name already
 registered answers its tag and the factory stored first is the one every
 delivery goes through — the view passes the same factory each render,
@@ -843,12 +843,12 @@ right and every target obeys it (`CHECK.md`, `probe/eval_order`).
 
 ```emo
 class RawApp {
-  def init(view Block, update Block, model Block, backend Backend)
+  def init(view Block, update Block, model Any, backend Backend)
   def deliver(tag Int64, text String, key Int64) Void
   def root() Node
 }
 
-def run_raw(view Block, update Block, model Block, backend Backend) Void
+def run_raw(view Block, update Block, model Any, backend Backend) Void
 ```
 
 `run_raw` is the loop without the tag table: the backend's tag is the

@@ -17,7 +17,7 @@
 | `a.reduce(initial, f)` | 初始值的类型 | 从 `initial` 起从左到右用 `f(acc, element)` 折叠；空数组返回 `initial` |
 | `a.join(sep)` | `String` | 用 `sep` 连接各元素得到的字符串；仅限 `Array[String]` |
 
-类型写作 `Array[T]`，`T` 是元素类型。`Array` 没有裸拼写：数组永远只装一种已知元素类型的值，所以裸 `Array` 或 `Array[Block]` 在检查时被拒绝。
+类型写作 `Array[T]`，`T` 是元素类型。`Array` 没有裸拼写：数组永远只装一种已知元素类型的值，所以裸 `Array` 或 `Array[Block]` 在检查时被拒绝。`Array[Any]` 用顶类型作元素类型，因此在该声明下写的字面量可以混用元素类型：`const a Array[Any] = [1, "two"]`。读出的元素是 `Any`，只有在 `is` 测试窄化后才能使用。
 
 ## 读写槽位
 

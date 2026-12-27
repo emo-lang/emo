@@ -3,8 +3,8 @@
 // instance that defines `length` answers its own method first — the
 // interpreter's rule — on every target. The dynamic call through an
 // untyped value is the same rule where the checker cannot name the
-// receiver's class; a value that passed through a `Block`-typed def is
-// such a value.
+// receiver's class; a value read out of a heterogeneous Map is such a
+// value.
 
 class Words {
   def init(text String) {
@@ -16,15 +16,14 @@ class Words {
   }
 }
 
-def untyped(v Block) Block {
-  return v
-}
-
 const w = Words.new(text: "abcd")
 println(w.length())
 println(w.length() + 1)
 
-const plain = untyped("plain")
+const bag = Map.new()
+bag.set("plain", "plain")
+bag.set("words", w)
+const plain = bag.get("plain")
 println(plain.length())
-const dyn = untyped(w)
+const dyn = bag.get("words")
 println(dyn.length())

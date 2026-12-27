@@ -35,7 +35,7 @@ def view(m Model) String {
   return "count ${m.count()}"
 }
 
-def drive(view_fn Block, update_fn Block, m Block) String {
+def drive(view_fn Block, update_fn Block, m Any) String {
   const next = update_fn(1, m)
   return view_fn(next)
 }

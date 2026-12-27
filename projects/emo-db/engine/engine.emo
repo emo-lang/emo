@@ -27,9 +27,7 @@ import "emo/record"
 
 // The PG-shaped failure: a String reason `code: message` — the shape
 // the wire will split into ErrorResponse's SQLSTATE and message in M33.
-def fail(code String, message String) (R, Block) {
-  return (R.error, code + ": " + message)
-}
+// Each failure is the literal `(R.error, reason)` pair itself.
 
 // The command's answer: the PG command tag (`SELECT 3`, `INSERT 0 3`,
 // `UPDATE 1`, `DELETE 1`, `CREATE TABLE`), the projected columns and
@@ -170,7 +168,7 @@ def coerce_value(v record.Value, to ValType) (R, record.Value) {
   if is_string_type(from) && is_string_type(to) {
     return (R.ok, record.Value.new(col_type_of(to), false, 0, 0.0, false, v.data))
   }
-  return fail("42804",
+  return (R.error, "42804: " +
               "cannot convert " + lower_type_name(from) + " to " +
               lower_type_name(to))
 }
@@ -300,7 +298,7 @@ class TColumn {
 
   def eval(row Array[record.Value]) (R, record.Value) {
     if self.index >= row.length() {
-      return fail("XX000", "internal error: a column read outside the row")
+      return (R.error, "XX000: " + "internal error: a column read outside the row")
     }
     return (R.ok, row[self.index])
   }
@@ -429,7 +427,7 @@ def eval_binary(node TBinary, a record.Value, b record.Value) (R, record.Value) 
     const x = a.as_i64()
     const y = b.as_i64()
     if (op == sql.BinOp.div || op == sql.BinOp.mod) && y == 0 {
-      return fail("22012", "division by zero")
+      return (R.error, "22012: " + "division by zero")
     }
     var value = 0
     if op == sql.BinOp.add {
@@ -448,7 +446,7 @@ def eval_binary(node TBinary, a record.Value, b record.Value) (R, record.Value) 
       value = x % y
     }
     if node.t == ValType.integer && (value < -2147483648 || value > 2147483647) {
-      return fail("22003", "integer out of range")
+      return (R.error, "22003: " + "integer out of range")
     }
     if node.t == ValType.integer {
       return (R.ok, record.integer(value))
@@ -458,7 +456,7 @@ def eval_binary(node TBinary, a record.Value, b record.Value) (R, record.Value) 
   const xf = a.as_f64()
   const yf = b.as_f64()
   if (op == sql.BinOp.div || op == sql.BinOp.mod) && yf == 0.0 {
-    return fail("22012", "division by zero")
+    return (R.error, "22012: " + "division by zero")
   }
   var f = 0.0
   if op == sql.BinOp.add {
@@ -861,18 +859,18 @@ def resolve_expr(expr sql.Expr, table record.Table, alias String) (R, TExpr) {
     return resolve_case(expr, table, alias)
   }
   if expr.is(sql.FuncCall) {
-    return fail("0A000", "function calls are not supported in v0")
+    return (R.error, "0A000: " + "function calls are not supported in v0")
   }
   if expr.is(sql.Cast) {
-    return fail("0A000", "CAST is not supported in v0")
+    return (R.error, "0A000: " + "CAST is not supported in v0")
   }
   if expr.is(sql.Exists) || expr.is(sql.Subquery) {
-    return fail("0A000", "subqueries are not supported in v0")
+    return (R.error, "0A000: " + "subqueries are not supported in v0")
   }
   if expr.is(sql.Param) {
-    return fail("0A000", "parameters are not supported in the embedded engine")
+    return (R.error, "0A000: " + "parameters are not supported in the embedded engine")
   }
-  return fail("0A000", "this expression is not supported in v0")
+  return (R.error, "0A000: " + "this expression is not supported in v0")
 }
 
 def resolve_binary(expr sql.Binary, table record.Table, alias String) (R, TExpr) {
@@ -910,7 +908,7 @@ def resolve_binary(expr sql.Binary, table record.Table, alias String) (R, TExpr)
           if expr.op == sql.BinOp.concat {
             if !(is_string_type(l) || l == ValType.null_t) ||
                !(is_string_type(r) || r == ValType.null_t) {
-              return fail("42883",
+              return (R.error, "42883: " +
                           "operator does not exist: " + lower_type_name(l) +
                           " || " + lower_type_name(r))
             }
@@ -918,7 +916,7 @@ def resolve_binary(expr sql.Binary, table record.Table, alias String) (R, TExpr)
           }
           if !(is_numeric(l) || l == ValType.null_t) ||
              !(is_numeric(r) || r == ValType.null_t) {
-            return fail("42883",
+            return (R.error, "42883: " +
                         "operator does not exist: " + lower_type_name(l) + " " +
                         binop_text(expr.op) + " " + lower_type_name(r))
           }
@@ -926,7 +924,7 @@ def resolve_binary(expr sql.Binary, table record.Table, alias String) (R, TExpr)
             (R.error, why) then { return (R.error, why) }
             (R.ok, common) then {
               if expr.op == sql.BinOp.mod && !is_integer_type(common) {
-                return fail("42883",
+                return (R.error, "42883: " +
                             "operator does not exist: " +
                             lower_type_name(common) + " % " +
                             lower_type_name(common))
@@ -950,7 +948,7 @@ def resolve_in(expr sql.InTest, table record.Table, alias String) (R, TExpr) {
       while i < expr.choices.length() {
         const choice_expr = expr.choices[i]
         if choice_expr.is(sql.Subquery) {
-          return fail("0A000", "IN (subquery) is not supported in v0")
+          return (R.error, "0A000: " + "IN (subquery) is not supported in v0")
         }
         case resolve_expr(choice_expr, table, alias) {
           (R.error, why) then { return (R.error, why) }
@@ -1048,11 +1046,11 @@ def resolve_column(expr sql.Column, table record.Table, alias String) (R, TColum
   } else {
     if parts.length() == 2 {
       if parts[0] != alias {
-        return fail("42703", "column \"" + parts[0] + "." + parts[1] + "\" does not exist")
+        return (R.error, "42703: " + "column \"" + parts[0] + "." + parts[1] + "\" does not exist")
       }
       name = parts[1]
     } else {
-      return fail("0A000", "schema-qualified column names are not supported in v0")
+      return (R.error, "0A000: " + "schema-qualified column names are not supported in v0")
     }
   }
   var i = 0
@@ -1062,7 +1060,7 @@ def resolve_column(expr sql.Column, table record.Table, alias String) (R, TColum
     }
     i = i + 1
   }
-  return fail("42703", "column \"" + name + "\" does not exist")
+  return (R.error, "42703: " + "column \"" + name + "\" does not exist")
 }
 
 def unop_text(op sql.UnOp) String {
@@ -1129,7 +1127,7 @@ def require_boolean(t ValType, what String) (R, Bool) {
   if t == ValType.null_t {
     return (R.ok, true)
   }
-  return fail("42804",
+  return (R.error, "42804: " +
               "argument of " + what + " must be type boolean, not type " +
               lower_type_name(t))
 }
@@ -1138,7 +1136,7 @@ def require_numeric(t ValType, what String) (R, Bool) {
   if is_numeric(t) || t == ValType.null_t {
     return (R.ok, true)
   }
-  return fail("42883",
+  return (R.error, "42883: " +
               "operator does not exist: " + what + " " + lower_type_name(t))
 }
 
@@ -1146,7 +1144,7 @@ def require_string(t ValType, what String) (R, Bool) {
   if is_string_type(t) || t == ValType.null_t {
     return (R.ok, true)
   }
-  return fail("42883",
+  return (R.error, "42883: " +
               "operator does not exist: " + what + " " + lower_type_name(t))
 }
 
@@ -1172,7 +1170,7 @@ def common_type(a ValType, b ValType, op String) (R, ValType) {
   if is_string_type(a) && is_string_type(b) {
     return (R.ok, ValType.text)
   }
-  return fail("42883",
+  return (R.error, "42883: " +
               "operator does not exist: " + lower_type_name(a) + " " + op +
               " " + lower_type_name(b))
 }
@@ -1204,7 +1202,7 @@ def require_conforms(from ValType, to ValType, column_name String) (R, Bool) {
   if conforms(from, to) {
     return (R.ok, true)
   }
-  return fail("42804",
+  return (R.error, "42804: " +
               "column \"" + column_name + "\" is of type " +
               lower_type_name(to) + " but expression is of type " +
               lower_type_name(from))
@@ -1343,7 +1341,7 @@ def join_strings(xs Array[String], i Int64, acc String) String {
 
 def open(path String) (R, Engine) {
   case record.open(path) {
-    (R.error, why) then { return fail("XX000", "open: " + why) }
+    (R.error, why) then { return (R.error, "XX000: " + "open: " + why) }
     (R.ok, store) then { return (R.ok, Engine.new(store, [], [], Map.new())) }
   }
 }
@@ -1352,7 +1350,7 @@ def open(path String) (R, Engine) {
 // M32 session demo uses this, the embedded face does not.
 def open_locked(path String, locks LockClient) (R, Engine) {
   case record.open(path) {
-    (R.error, why) then { return fail("XX000", "open: " + why) }
+    (R.error, why) then { return (R.error, "XX000: " + "open: " + why) }
     (R.ok, store) then { return (R.ok, Engine.new(store, [locks], [], Map.new())) }
   }
 }
@@ -1382,7 +1380,7 @@ class Engine {
   def execute(text String) (R, Result) {
     self.live()
     case sql.parse(text) {
-      (R.error, why) then { return fail("42601", why) }
+      (R.error, why) then { return (R.error, "42601: " + why) }
       (R.ok, stmt) then { return self.dispatch(stmt) }
     }
   }
@@ -1402,7 +1400,7 @@ class Engine {
         // The refusal is a failed statement like any other: the
         // transaction aborts and its locks release, PostgreSQL's rule.
         self.abort_tx()
-        return fail("0A000", "DDL inside a transaction is not supported in v0")
+        return (R.error, "0A000: " + "DDL inside a transaction is not supported in v0")
       }
       return self.create_table(stmt)
     }
@@ -1472,12 +1470,12 @@ class Engine {
     if stmt.is(sql.Delete) {
       return self.delete(stmt, txn)
     }
-    return fail("0A000", "this statement is not supported in v0")
+    return (R.error, "0A000: " + "this statement is not supported in v0")
   }
 
   def begin_transaction() (R, Result) {
     if self.in_tx() {
-      return fail("25001", "there is already a transaction in progress")
+      return (R.error, "25001: " + "there is already a transaction in progress")
     }
     case self.store.begin() {
       (R.error, why) then { return (R.error, record_error(why)) }
@@ -1490,7 +1488,7 @@ class Engine {
 
   def commit_transaction() (R, Result) {
     if !self.in_tx() {
-      return fail("25P01", "there is no transaction in progress")
+      return (R.error, "25P01: " + "there is no transaction in progress")
     }
     const txn = self.current_txn()
     case txn.commit() {
@@ -1508,7 +1506,7 @@ class Engine {
 
   def rollback_transaction() (R, Result) {
     if !self.in_tx() {
-      return fail("25P01", "there is no transaction in progress")
+      return (R.error, "25P01: " + "there is no transaction in progress")
     }
     self.abort_tx()
     return (R.ok, Result.new("ROLLBACK", [], [], [], ""))
@@ -1570,7 +1568,7 @@ class Engine {
   def create_table(stmt sql.CreateTable) (R, Result) {
     const parts = stmt.parts
     if parts.length() != 1 {
-      return fail("0A000", "schema-qualified table names are not supported in v0")
+      return (R.error, "0A000: " + "schema-qualified table names are not supported in v0")
     }
     const name = parts[0]
     var primary_count = 0
@@ -1582,11 +1580,11 @@ class Engine {
       i = i + 1
     }
     if primary_count > 1 {
-      return fail("42P16", "multiple primary keys for table \"" + name + "\" are not allowed")
+      return (R.error, "42P16: " + "multiple primary keys for table \"" + name + "\" are not allowed")
     }
     const column_store = stmt.store == sql.StoreKind.column
     if column_store && primary_count == 1 {
-      return fail("0A000", "column-store tables carry no primary key in v0")
+      return (R.error, "0A000: " + "column-store tables carry no primary key in v0")
     }
     var columns = []
     var primary_name = ""
@@ -1618,7 +1616,7 @@ class Engine {
     case self.store.create_table_store(name, columns, indexes, store) {
       (R.error, why) then {
         if why.index_of("already exists") >= 0 {
-          return fail("42P07", "relation \"" + name + "\" already exists")
+          return (R.error, "42P07: " + "relation \"" + name + "\" already exists")
         }
         return (R.error, record_error(why))
       }
@@ -1632,7 +1630,7 @@ class Engine {
   def insert(stmt sql.Insert, txn record.Txn) (R, Result) {
     const parts = stmt.parts
     if parts.length() != 1 {
-      return fail("0A000", "schema-qualified table names are not supported in v0")
+      return (R.error, "0A000: " + "schema-qualified table names are not supported in v0")
     }
     case self.resolve_table(parts[0]) {
       (R.error, why) then { return (R.error, why) }
@@ -1649,7 +1647,7 @@ class Engine {
             while r < stmt.rows.length() {
               const row = stmt.rows[r]
               if row.length() != targets.length() {
-                return fail("42601",
+                return (R.error, "42601: " +
                             "INSERT has " + row.length().to_string() +
                             " expressions but " + targets.length().to_string() +
                             " target columns")
@@ -1683,13 +1681,13 @@ class Engine {
   def update(stmt sql.Update, txn record.Txn) (R, Result) {
     const parts = stmt.parts
     if parts.length() != 1 {
-      return fail("0A000", "schema-qualified table names are not supported in v0")
+      return (R.error, "0A000: " + "schema-qualified table names are not supported in v0")
     }
     case self.resolve_table(parts[0]) {
       (R.error, why) then { return (R.error, why) }
       (R.ok, table) then {
         if table.store == record.Storage.column {
-          return fail("0A000", "column-store tables are insert-only in v0")
+          return (R.error, "0A000: " + "column-store tables are insert-only in v0")
         }
         case self.acquire(table.name) {
           (R.error, why) then { return (R.error, why) }
@@ -1742,13 +1740,13 @@ class Engine {
   def delete(stmt sql.Delete, txn record.Txn) (R, Result) {
     const parts = stmt.parts
     if parts.length() != 1 {
-      return fail("0A000", "schema-qualified table names are not supported in v0")
+      return (R.error, "0A000: " + "schema-qualified table names are not supported in v0")
     }
     case self.resolve_table(parts[0]) {
       (R.error, why) then { return (R.error, why) }
       (R.ok, table) then {
         if table.store == record.Storage.column {
-          return fail("0A000", "column-store tables are insert-only in v0")
+          return (R.error, "0A000: " + "column-store tables are insert-only in v0")
         }
         case self.acquire(table.name) {
           (R.error, why) then { return (R.error, why) }
@@ -1790,25 +1788,25 @@ class Engine {
 
   def select(stmt sql.Select, txn record.Txn) (R, Result) {
     if stmt.distinct {
-      return fail("0A000", "DISTINCT is not supported in v0")
+      return (R.error, "0A000: " + "DISTINCT is not supported in v0")
     }
     if stmt.from_t.length() != 1 {
-      return fail("0A000", "joins and multiple tables are not supported in v0")
+      return (R.error, "0A000: " + "joins and multiple tables are not supported in v0")
     }
     if stmt.group_by.length() > 0 {
-      return fail("0A000", "GROUP BY is not supported in v0")
+      return (R.error, "0A000: " + "GROUP BY is not supported in v0")
     }
     if stmt.having_e.length() == 1 {
-      return fail("0A000", "HAVING is not supported in v0")
+      return (R.error, "0A000: " + "HAVING is not supported in v0")
     }
     if stmt.order_by.length() > 0 {
-      return fail("0A000", "ORDER BY is not supported in v0")
+      return (R.error, "0A000: " + "ORDER BY is not supported in v0")
     }
     if stmt.limit_e.length() == 1 {
-      return fail("0A000", "LIMIT is not supported in v0")
+      return (R.error, "0A000: " + "LIMIT is not supported in v0")
     }
     if stmt.offset_e.length() == 1 {
-      return fail("0A000", "OFFSET is not supported in v0")
+      return (R.error, "0A000: " + "OFFSET is not supported in v0")
     }
     case from_parts(stmt.from_t[0]) {
       (R.error, why) then { return (R.error, why) }
@@ -1816,7 +1814,7 @@ class Engine {
         const parts = fr[0]
         const alias_parts = fr[1]
         if parts.length() != 1 {
-          return fail("0A000", "schema-qualified table names are not supported in v0")
+          return (R.error, "0A000: " + "schema-qualified table names are not supported in v0")
         }
         const alias = if alias_parts.length() == 1 { alias_parts[0] } else { parts[0] }
         return self.select_named(stmt, parts[0], alias, txn)
@@ -2083,7 +2081,7 @@ class Engine {
   def resolve_table(name String) (R, record.Table) {
     case self.store.table(name) {
       (R.error, why) then {
-        return fail("42P01", "relation \"" + name + "\" does not exist")
+        return (R.error, "42P01: " + "relation \"" + name + "\" does not exist")
       }
       (R.ok, table) then { return (R.ok, table) }
     }
@@ -2162,7 +2160,7 @@ def from_parts(ref sql.TableRef) (R, (Array[String], Array[String])) {
   if ref.is(sql.TblNamed) {
     return (R.ok, (ref.parts, ref.alias_e))
   }
-  return fail("0A000", "joins and subqueries in FROM are not supported in v0")
+  return (R.error, "0A000: " + "joins and subqueries in FROM are not supported in v0")
 }
 
 def choose_scan(table record.Table, alias String, where sql.Expr) (R, Plan) {
@@ -2343,7 +2341,7 @@ def classify_select(items Array[sql.SelItem]) (R, String) {
     i = i + 1
   }
   if aggregates > 0 && plain > 0 {
-    return fail("42803",
+    return (R.error, "42803: " +
                 "column \"" + culprit +
                 "\" must appear in the GROUP BY clause or be used in an aggregate function")
   }
@@ -2379,9 +2377,9 @@ def resolve_aggregate(item sql.SelItem, table record.Table, alias String) (R, Ag
       }
       return resolve_aggregate_call(call, display, table, alias)
     }
-    return fail("42803", "column \"*\" must appear in the GROUP BY clause or be used in an aggregate function")
+    return (R.error, "42803: " + "column \"*\" must appear in the GROUP BY clause or be used in an aggregate function")
   }
-  return fail("42803", "column \"*\" must appear in the GROUP BY clause or be used in an aggregate function")
+  return (R.error, "42803: " + "column \"*\" must appear in the GROUP BY clause or be used in an aggregate function")
 }
 
 // One resolved aggregate call: the function name (lower-cased), the
@@ -2393,7 +2391,7 @@ def resolve_aggregate(item sql.SelItem, table record.Table, alias String) (R, Ag
 def resolve_aggregate_call(call sql.FuncCall, display_in String, table record.Table, alias String) (R, Aggregate) {
   const name = sql.ascii_lower(call.name)
   if call.distinct {
-    return fail("0A000", "DISTINCT aggregates are not supported in v0")
+    return (R.error, "0A000: " + "DISTINCT aggregates are not supported in v0")
   }
   var display = display_in
   if display == "" {
@@ -2407,7 +2405,7 @@ def resolve_aggregate_call(call sql.FuncCall, display_in String, table record.Ta
                                   ValType.bigint, display, call_text))
     }
     if call.args.length() != 1 {
-      return fail("42883", "function " + name + " does not exist")
+      return (R.error, "42883: " + "function " + name + " does not exist")
     }
     case resolve_expr(call.args[0], table, alias) {
       (R.error, why) then { return (R.error, why) }
@@ -2418,10 +2416,10 @@ def resolve_aggregate_call(call sql.FuncCall, display_in String, table record.Ta
     }
   }
   if call.star {
-    return fail("42883", "function " + name + "(*) does not exist")
+    return (R.error, "42883: " + "function " + name + "(*) does not exist")
   }
   if call.args.length() != 1 {
-    return fail("42883", "function " + name + " does not exist")
+    return (R.error, "42883: " + "function " + name + " does not exist")
   }
   case resolve_expr(call.args[0], table, alias) {
     (R.error, why) then { return (R.error, why) }
@@ -2429,7 +2427,7 @@ def resolve_aggregate_call(call sql.FuncCall, display_in String, table record.Ta
       const arg_t = typed.result_type()
       if name == "sum" || name == "avg" {
         if !(is_numeric(arg_t) || arg_t == ValType.null_t) {
-          return fail("42883",
+          return (R.error, "42883: " +
                       "function " + name + "(" + lower_type_name(arg_t) +
                       ") does not exist")
         }
@@ -2545,10 +2543,10 @@ def resolve_projection(items Array[sql.SelItem], table record.Table, alias Strin
     if item.is(sql.SelStar) {
       const parts = item.parts
       if parts.length() == 1 && parts[0] != alias {
-        return fail("42P01", "missing FROM-clause entry for table \"" + parts[0] + "\"")
+        return (R.error, "42P01: " + "missing FROM-clause entry for table \"" + parts[0] + "\"")
       }
       if parts.length() > 1 {
-        return fail("0A000", "schema-qualified stars are not supported in v0")
+        return (R.error, "0A000: " + "schema-qualified stars are not supported in v0")
       }
       var c = 0
       while c < table.columns.length() {
@@ -2583,7 +2581,7 @@ def resolve_projection(items Array[sql.SelItem], table record.Table, alias Strin
     i = i + 1
   }
   if exprs.length() == 0 {
-    return fail("42601", "the select list is empty")
+    return (R.error, "42601: " + "the select list is empty")
   }
   return (R.ok, Projection.new(exprs, names, types))
 }
@@ -2612,7 +2610,7 @@ def resolve_targets(table record.Table, columns Array[String]) (R, Array[Int64])
       c = c + 1
     }
     if found < 0 {
-      return fail("42703", "column \"" + columns[i] + "\" does not exist")
+      return (R.error, "42703: " + "column \"" + columns[i] + "\" does not exist")
     }
     targets = targets.append(found)
     i = i + 1
@@ -2633,7 +2631,7 @@ def build_insert_row(table record.Table, targets Array[Int64], exprs Array[sql.E
     const column = table.columns[position]
     const expr = exprs[t]
     if uses_column(expr) {
-      return fail("42703", "column references are not allowed in VALUES")
+      return (R.error, "42703: " + "column references are not allowed in VALUES")
     }
     case resolve_expr(expr, table, table.name) {
       (R.error, why) then { return (R.error, why) }
@@ -2662,7 +2660,7 @@ def build_insert_row(table record.Table, targets Array[Int64], exprs Array[sql.E
   var c = 0
   while c < table.columns.length() {
     if values[c].is_null && !table.columns[c].nullable {
-      return fail("23502",
+      return (R.error, "23502: " +
                   "null value in column \"" + table.columns[c].name +
                   "\" violates not-null constraint")
     }
@@ -2688,7 +2686,7 @@ def replace_value(values Array[record.Value], position Int64, value record.Value
 def finish_assignment(value record.Value, column record.Column) (R, record.Value) {
   if value.is_null {
     if !column.nullable {
-      return fail("23502",
+      return (R.error, "23502: " +
                   "null value in column \"" + column.name +
                   "\" violates not-null constraint")
     }
@@ -2696,7 +2694,7 @@ def finish_assignment(value record.Value, column record.Column) (R, record.Value
   }
   if column.kind == record.ColType.varchar &&
      utf8_len(value.data) > column.varchar_len {
-    return fail("22001",
+    return (R.error, "22001: " +
                 "value too long for type character varying(" +
                 column.varchar_len.to_string() + ")")
   }
@@ -2724,7 +2722,7 @@ def resolve_assignments(table record.Table, sets Array[sql.Assignment]) (R, Arra
       c = c + 1
     }
     if position < 0 {
-      return fail("42703", "column \"" + set.column + "\" does not exist")
+      return (R.error, "42703: " + "column \"" + set.column + "\" does not exist")
     }
     const column = table.columns[position]
     case resolve_expr(set.value, table, table.name) {
