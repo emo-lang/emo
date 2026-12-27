@@ -521,17 +521,12 @@ and lower_expr env (e : Ast.expr) : expr =
       if List.mem name env.locals then expr (Var name)
       else
         match lookup_symbol env env.current name with
-        | Some (S_func { mangled; params }) when params = [] ->
-            (* A const binding (e.g. `const order = shop.order`): calling
-               the zero-arg function evaluates it. The read keeps the
-               checker's type for this span — a const thunk's result is
-               the binding's type, and a field read off a const (or a
-               read inside another const's initializer) needs it to know
-               the class. *)
-            expr (Call { func = mangled; args = [] })
         | Some (S_const { mangled }) ->
-            (* The thunk shape: the same read lowering as the params = []
-               arm above — the name's value is the thunk's answer. *)
+            (* A const binding's memoized thunk: reading the name is the
+               thunk's call, and the read keeps the checker's type for
+               this span — a const thunk's result is the binding's type,
+               and a field read off a const (or a read inside another
+               const's initializer) needs it to know the class. *)
             expr (Call { func = mangled; args = [] })
         | Some (S_func { mangled; _ }) | Some (S_class { mangled; _ }) ->
             expr (Global mangled)
@@ -569,13 +564,9 @@ and lower_expr env (e : Ast.expr) : expr =
              `Color.red`, or `pkg.Color.red`. *)
           let path = relativize env path in
           match Hashtbl.find_opt env.symbols (path, member) with
-          | Some (S_func { mangled; params }) when params = [] ->
-              (* A const binding: calling the zero-arg function
-                 evaluates it. *)
-              expr (Call { func = mangled; args = [] })
           | Some (S_const { mangled }) ->
-              (* The thunk shape: the same read lowering as the params = []
-                 arm above. *)
+              (* A const binding's memoized thunk: reading the name
+                 evaluates it. *)
               expr (Call { func = mangled; args = [] })
           | Some (S_func { mangled; _ }) -> expr (Global mangled)
           | Some (S_global { gname }) ->

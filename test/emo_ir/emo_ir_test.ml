@@ -395,6 +395,41 @@ def keep(n Int64) Int64 {
         Alcotest.(check bool)
           "keep specialized" true
           (find_func program "keep").Emo_ir.fspecializable);
+    tc "a bare zero-arg def is a closure value, not a call" (fun () ->
+        let program =
+          lower_program
+            [
+              ( [],
+                {|
+const answer = 42
+
+def zero() Int64 {
+  return 7
+}
+
+def keep() Int64 {
+  const f = zero
+  return answer
+}
+|}
+              );
+            ]
+            ~entry:[]
+        in
+        let f = find_func program "keep" in
+        (match f.Emo_ir.fbody with
+        | [
+         Emo_ir.Let { name = "f"; init = { desc = Emo_ir.Global g; _ }; _ };
+         Emo_ir.Return_stmt { desc = Emo_ir.Call { func; args = []; _ }; _ };
+        ] ->
+            Alcotest.(check string) "the bare def lowers to its value" "zero" g;
+            Alcotest.(check string)
+              "the const read lowers to its thunk call" "answer" func
+        | other ->
+            Alcotest.fail
+              (Printf.sprintf "expected let and return, got %d stmts"
+                 (List.length other)));
+        ignore program);
     tc "a def's value of a dynamic def keeps the body dynamic" (fun () ->
         let program =
           lower_program
