@@ -132,13 +132,21 @@ def grant_given() Array[String] {
   return preopens_given
 }
 
-// The absolute lexical form of a path: a relative path joins the
-// process cwd, an empty part or "." drops, ".." climbs — past the
-// floor is the refusal. (ok, absolute path)
+// The absolute lexical form of a host path: a relative path joins the
+// host process cwd, an empty part or "." drops, ".." climbs — past the
+// floor is the refusal. Grant sides are host spellings, so their
+// relative roots ride this base. (ok, absolute path)
 def absolutize(path String) (Bool, String) {
+  return absolutize_at(emo.os_getcwd(), path)
+}
+
+// The absolute lexical form of [path] against [base]: a relative path
+// joins [base], then the lexical walk runs; an absolute path ignores
+// [base]. (ok, absolute path)
+def absolutize_at(base String, path String) (Bool, String) {
   var full = path
   if !full.starts_with("/") {
-    full = emo.os_getcwd() + "/" + full
+    full = base + "/" + full
   }
   const w = abs_walk(full.split("/"), 0, empty_parts(), 0)
   if !w[0] {
@@ -210,15 +218,24 @@ def pair_host(e (String, String)) String {
 
 // The module's path through the mounts — the same table the preview1
 // doors ride, now under the `emo` host's own doors too. A relative
-// path joins the process cwd (which chdir moves, the mapped host
-// image of the module's own cwd), the whole thing normalizes
-// lexically, and the longest guest-name prefix carries it onto its
-// host root. No mount covers it: the refusal. (ok, host path)
+// path joins the module's guest cwd (the inverse map of the host
+// process cwd, the answer `os.getcwd` gives, which chdir moves), the
+// whole thing normalizes lexically, and the longest guest-name prefix
+// carries it onto its host root. No mount covers it: the refusal.
+// (ok, host path)
 def guest_resolve(path String) (Bool, String) {
   if preopens.length() == 0 {
     return (false, "")
   }
-  const a = absolutize(path)
+  var full = path
+  if !full.starts_with("/") {
+    const cwd = guest_of_host(emo.os_getcwd())
+    if !cwd[0] {
+      return (false, "")
+    }
+    full = ok_str(cwd) + "/" + full
+  }
+  const a = absolutize_at("/", full)
   if !ok_bit(a) {
     return (false, "")
   }

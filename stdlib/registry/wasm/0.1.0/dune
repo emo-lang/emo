@@ -485,6 +485,30 @@
  (action
   (diff emo-host-fixture.expected.txt emo-host-fixture.actual)))
 
+; The grant-path fixture (BUG-21): a relative guest path joins the
+; guest cwd (the inverse map already proved by `emo-host-fixture`)
+; rather than the raw host cwd under a redirect or root mount.
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  path-fixture.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   path-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run path-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps path-fixture.actual path-fixture.expected.txt)
+ (action
+  (diff path-fixture.expected.txt path-fixture.actual)))
+
 ; The GC type fixture (T107.1).
 
 (rule
