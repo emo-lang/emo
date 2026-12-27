@@ -10041,6 +10041,51 @@ let pid_render_tests =
           "<pid 1>\n<pid 1>\n<pid 1>\ntrue\n");
   ]
 
+let metal_render_source =
+  {|
+def show(holder Map) {
+  const t = holder.get("t")
+  println(t.to_string())
+  const m = holder.get("m")
+  println(m.to_string())
+  const b = holder.get("b")
+  println(b.to_string())
+}
+
+println((1, 2))
+println((1, 2).to_string())
+println(("a", (1, 2), [3, 4]))
+const b = ArrayBuilder.new()
+b.push(1)
+b.push(2)
+show({ "t": (1, 2), "m": { "a": 1 }, "b": b })
+|}
+
+let metal_render_tests =
+  [
+    tc "riscv64: tuples and gradual kinds render and answer to_string"
+      (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry = scratch_entry "riscv64-metal-render" metal_render_source in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "(1, 2)\n\
+           (1, 2)\n\
+           (a, (1, 2), [3, 4])\n\
+           (1, 2)\n\
+           {\"a\": 1}\n\
+           ArrayBuilder[1, 2]\n");
+  ]
+
 (* The value kinds' churn on the metal (TOFIX T-14): a spawned process
    allocates against its own 64 KiB arena, and every turn of the loop
    used to spend it — an interpolation, a concatenation, a rendering, a
@@ -11107,6 +11152,7 @@ let () =
       ("beam_var", beam_var_tests);
       ("beam_pid", beam_pid_tests);
       ("pid_render", pid_render_tests);
+      ("metal_render", metal_render_tests);
       ("pid_spawn", pid_spawn_tests);
       ("value_churn", value_churn_tests);
       ("value_cap", value_cap_tests);

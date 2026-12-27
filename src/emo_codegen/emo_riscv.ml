@@ -10183,9 +10183,47 @@ emo_dyn_method:
     addi sp, sp, 32
     jr t2
 .Ldm_fail:
+    # a kind without a dispatch arm of its own still answers to_string
+    # through the renderer when the renderer knows the kind
+    li t2, 9
+    bne s1, t2, .Ldm_fail_none
+    la t3, name_to_string
+.Ldm_fail_cmp:
+    addi t2, t2, -1
+    bltz t2, .Ldm_fail_hit
+    add t4, t3, t2
+    add t5, s0, t2
+    lbu t4, 0(t4)
+    lbu t5, 0(t5)
+    beq t4, t5, .Ldm_fail_cmp
+.Ldm_fail_none:
     la a0, msg_method
     la a1, msg_method_end
     call emo_fail
+.Ldm_fail_hit:
+    andi t2, a0, 1
+    bnez t2, .Ldm_to_string
+    andi t2, a0, 31
+    beqz t2, .Ldm_to_string
+    li t3, 2
+    beq t2, t3, .Ldm_to_string
+    li t3, 4
+    beq t2, t3, .Ldm_to_string
+    li t3, 6
+    beq t2, t3, .Ldm_to_string
+    li t3, 8
+    beq t2, t3, .Ldm_to_string
+    li t3, 16
+    beq t2, t3, .Ldm_to_string
+    li t3, 18
+    beq t2, t3, .Ldm_to_string
+    li t3, 20
+    beq t2, t3, .Ldm_to_string
+    li t3, 22
+    beq t2, t3, .Ldm_to_string
+    li t3, 26
+    beq t2, t3, .Ldm_to_string
+    j .Ldm_fail_none
 
 # ---- Dynamic arithmetic ----
 #
@@ -11470,6 +11508,8 @@ emo_to_string:
     beq t0, t1, .Lts_pid
     li t1, 20
     beq t0, t1, .Lts_bytes
+    li t1, 6
+    beq t0, t1, .Lts_tuple
     li t1, 8
     beq t0, t1, .Lts_array
     li t1, 22
@@ -11570,6 +11610,23 @@ emo_to_string:
     call emo_release         # the piece the answer replaced
     ld a0, 8(sp)
     ld ra, 0(sp)
+    addi sp, sp, 32
+    j .Lts_done
+.Lts_tuple:
+    # the interpreter's own display: (e1, e2, …), the array's join
+    addi sp, sp, -32         # this arm's own frame — .Lts_done pops only
+    sd ra, 0(sp)             #   the entry frame, so restore ours first
+    sd s0, 8(sp)
+    andi s0, a0, -32
+    la a0, emo_s_lparen
+    ori a0, a0, 4
+    la a3, emo_s_rparen
+    ori a3, a3, 4
+    addi a1, s0, 16          # the elements
+    ld a2, 8(s0)             # the count
+    call emo_join_string
+    ld ra, 0(sp)
+    ld s0, 8(sp)
     addi sp, sp, 32
     j .Lts_done
 .Lts_array:
@@ -12463,6 +12520,16 @@ emo_s_commasp:
     .quad 0x7ffffff000000002
     .quad 2
     .ascii ", "
+    .balign 32
+emo_s_lparen:
+    .quad 0x7ffffff000000002
+    .quad 1
+    .ascii "("
+    .balign 32
+emo_s_rparen:
+    .quad 0x7ffffff000000002
+    .quad 1
+    .ascii ")"
     .balign 32
 emo_s_lbrack:
     .quad 0x7ffffff000000002
