@@ -162,8 +162,11 @@ let runtime_types : W.typ list =
     (* strcat *)
     W.FuncT ([ W.Anyref; W.Anyref ], [ W.Anyref ]);
     (* numeric/comparison *)
-    W.StructT [ (W.RefNull t_numop, false) ];
-    (* $vfun2: a receive handler — (msg, captured args) -> value *)
+    (* $vfun2: a receive continuation — the branch handler and the
+       matcher, both (msg, captured args) -> value *)
+    W.StructT [ (W.RefNull t_numop, false); (W.RefNull t_numop, false) ];
+    (* $proc: id, alive, parked, mailbox head/tail, handler, args,
+       matched branch index *)
     W.StructT
       [
         (W.I32, false);
@@ -173,8 +176,8 @@ let runtime_types : W.typ list =
         (W.Anyref, true);
         (W.Anyref, true);
         (W.Anyref, true);
+        (W.Anyref, true);
       ];
-    (* $proc: id, alive, parked, mailbox head/tail, handler, args *)
     W.StructT [ (W.Anyref, true); (W.Anyref, true) ];
     (* $cons: a message-list cell, also the saved-current stack *)
     W.StructT [ (W.RefNull t_bytes, true) ];
@@ -471,11 +474,11 @@ let rt name =
   | "str_eq" -> b + 23
   | "deep_eq" -> b + 24
   | "append" -> b + 25
-  | "spawn_begin" -> b + 26
+  | "spawn_fresh" -> b + 26
   | "spawn_end" -> b + 27
   | "send" -> b + 28
-  | "recv_poll" -> b + 29
-  | "recv_take" -> b + 30
+  | "recv_find" -> b + 29
+  | "recv_idx" -> b + 30
   | "park" -> b + 31
   | "driver_next" -> b + 32
   | "driver_resume" -> b + 33
@@ -644,6 +647,9 @@ type env = {
       (* a def handed over as a value runs through a hidden wrapper that
          takes the closure calling convention; the wrapper is one per
          def (the def's function index → the wrapper's) *)
+  mutable spawn_wrappers : (int * int) list;
+      (* the fresh-process entry wrapper for each spawned def (the def's
+         function index → the hidden t_numop wrapper's) *)
   mutable strings : (string * int) list;
   mutable string_pool : string list;
   mutable iface_classes : (string * string list) list;
@@ -1110,7 +1116,7 @@ let rec closure_free_names (cparams : (string * Emo_check.t) list)
     | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Binary (_, l, r) ->
         ex l;
         ex r
@@ -1192,7 +1198,8 @@ let rec closure_free_names (cparams : (string * Emo_check.t) list)
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ | Break | Continue -> ()
@@ -1222,7 +1229,7 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Binary (_, l, r) ->
         ex l;
         ex r
@@ -1293,7 +1300,8 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ | Break | Continue -> ()
@@ -2848,6 +2856,10 @@ let rec expr env (x : Emo_ir.expr) : unit =
       expr env v;
       e env (W.Call (rt "list_new"))
   | Builder_new -> e env (W.Call (rt "builder_new"))
+  | Void_value ->
+      e env (W.I32_const 0);
+      e env (W.I64_const 0L);
+      e env (W.Struct_new t_vvoid)
   | Make_exception { message; data } -> (
       match data with
       | None ->
@@ -2896,10 +2908,11 @@ let rec expr env (x : Emo_ir.expr) : unit =
           e env (W.Call (rt "throw"));
           e env W.Unreachable)
   | Do_spawn { func; args } -> (
-      (* the child's first turn runs here: it evaluates with the
-         parent's bindings already on the stack, then parks or ends.
-         The pid lands below the call — stashed so it survives as the
-         spawn's value. *)
+      (* The child is enqueued as a fresh process and runs its first
+         turn when the driver picks it up — after the spawner parks or
+         ends, so a root that finishes first never starts the child.
+         The arguments evaluate in the parent's context; the fresh
+         entry wrapper runs the child with the packed tuple. *)
       if List.mem func env.fforeigns then
         raise
           (Emo_ir.Lower_error
@@ -2909,10 +2922,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
                 func));
       match List.assoc_opt func env.funcs with
       | Some fidx ->
-          (* the arguments evaluate in the parent's context — before
-             spawn_begin switches the current process — so self_pid()
-             inside them names the spawner *)
-          let pid = fresh_local env "__spawn_pid" W.Anyref in
+          let wrapper = spawn_wrapper env fidx (List.length args) in
           let arg_locals =
             List.map (fun _ -> fresh_local env "__spawn_arg" W.Anyref) args
           in
@@ -2921,14 +2931,14 @@ let rec expr env (x : Emo_ir.expr) : unit =
               expr env a;
               e env (W.Local_set l))
             args arg_locals;
-          e env (W.Call (rt "spawn_begin"));
-          e env (W.Local_set pid);
           List.iter (fun l -> e env (W.Local_get l)) arg_locals;
-          e env (W.Call fidx);
-          e env W.Drop;
-          e env (W.Call (rt "proc_end"));
-          e env (W.Call (rt "spawn_end"));
-          e env (W.Local_get pid)
+          e env (W.Array_new_fixed (t_anyarray, List.length args));
+          e env (W.Struct_new t_vtuple);
+          let args_local = fresh_local env "__spawn_args" W.Anyref in
+          e env (W.Local_set args_local);
+          e env (W.Ref_func wrapper);
+          e env (W.Local_get args_local);
+          e env (W.Call (rt "spawn_fresh"))
       | None -> failwith ("wasm: unbound spawn " ^ func))
   | Spawn_value _ ->
       raise (Emo_ir.Lower_error "wasm: `do` lowers from a call only")
@@ -3615,7 +3625,27 @@ and builtin_method_call env self_ name args =
         | "floor" -> W.F64_floor
         | "ceil" -> W.F64_ceil
         | _ -> W.F64_trunc);
-      e env (W.Struct_new t_vfloat)
+      if mname = "sqrt" then begin
+        let r = fresh_local env "__sqrt_f64" W.F64 in
+        e env (W.Local_set r);
+        e env (W.Local_get r);
+        e env W.I64_reinterpret_f64;
+        e env (W.I64_const 52L);
+        e env W.I64_shr_u;
+        e env (W.I64_const 2047L);
+        e env W.I64_and;
+        e env (W.I64_const 2047L);
+        e env W.I64_eq;
+        e env
+          (W.If
+             ( W.Void,
+               string_const_code env "float overflow"
+               @ [ W.Call (rt "throw"); W.Unreachable ],
+               [] ));
+        e env (W.Local_get r);
+        e env (W.Struct_new t_vfloat)
+      end
+      else e env (W.Struct_new t_vfloat)
   | "to_float64", [] ->
       expr env self_;
       e env (W.Ref_cast t_vint);
@@ -3710,9 +3740,25 @@ and builtin_method_call env self_ name args =
           e env (W.Local_get n);
           e env (W.Struct_new t_vbyte))
   | "from_bits", [ v ] ->
+      let bits = fresh_local env "__from_bits" W.I64 in
       expr env v;
       e env (W.Ref_cast t_vint);
       e env (W.Struct_get (t_vint, 0));
+      e env (W.Local_set bits);
+      e env (W.Local_get bits);
+      e env (W.I64_const 52L);
+      e env W.I64_shr_u;
+      e env (W.I64_const 2047L);
+      e env W.I64_and;
+      e env (W.I64_const 2047L);
+      e env W.I64_eq;
+      e env
+        (W.If
+           ( W.Void,
+             string_const_code env "from_bits met a NaN payload"
+             @ [ W.Call (rt "throw"); W.Unreachable ],
+             [] ));
+      e env (W.Local_get bits);
       e env W.F64_reinterpret_i64;
       e env (W.Struct_new t_vfloat)
   | "is", [ target ] -> (
@@ -3921,6 +3967,39 @@ and emit_def_closure env (arity : int) (sig_t : int) (fidx : int) : int =
   env.binders <- saved_binders;
   env.fname <- saved_fname;
   widx
+
+(* A fresh-process entry: the driver calls this t_numop wrapper with the
+   child's argument tuple, which unpacks the arguments and calls the
+   def. The receive-handler signature lets the existing driver carry it
+   in a process's handler slot. *)
+and spawn_wrapper env (fidx : int) (arity : int) : int =
+  match List.assoc_opt fidx env.spawn_wrappers with
+  | Some w -> w
+  | None ->
+      let widx = env.nfuncs in
+      env.nfuncs <- env.nfuncs + 1;
+      let unpack =
+        List.concat_map
+          (fun i ->
+            [
+              W.Local_get 1;
+              W.Ref_cast t_vtuple;
+              W.Struct_get (t_vtuple, 0);
+              W.I32_const i;
+              W.Array_get t_anyarray;
+            ])
+          (List.init arity Fun.id)
+      in
+      env.hidden <-
+        ( widx,
+          {
+            W.ftype_idx = t_numop;
+            flocals = [];
+            fbody = unpack @ [ W.Call fidx ];
+          } )
+        :: env.hidden;
+      env.spawn_wrappers <- (fidx, widx) :: env.spawn_wrappers;
+      widx
 
 (* The closure's captures: its body's free names that resolve in the
    defining scope's local map, in reference order, each with whether
@@ -4297,56 +4376,68 @@ and captured_bindings (env : env) : (string * int * W.valtype) list =
   pick [] env.local_map
 
 and receive env (branches : Emo_ir.branch list) ~(tail : bool) : W.instr list =
-  (* Non-empty mailbox: the message dispatches inline. Empty: the
-     process parks — the handler (a hidden func of (msg, captured
-     bindings)) re-runs the same dispatch when the driver delivers. A
-     suspending receive continues past the park, so the receive must
-     be the body's last statement: what follows would otherwise run
-     twice (once at park, once at resume). *)
+  (* Selective receive: a matcher (a hidden func of (msg, captured
+     bindings)) tests each queued message's patterns and guards and names
+     the first matching branch; the runtime removes that message from the
+     mailbox and the branch runs inline. With no match the process parks
+     with a continuation the driver scans on every wake. A suspending
+     receive continues past the park, so the receive must be the body's
+     last statement: what follows would otherwise run twice (once at
+     park, once at resume). *)
   if not tail then
     raise
       (Emo_ir.Lower_error
          "wasm: a receive must be the last statement of its body");
   let caps = captured_bindings env in
-  let handler_idx = emit_receive_handler env caps branches in
+  let handler_idx, matcher_idx = emit_receive_handlers env caps branches in
   let msg = fresh_local env "__recv_msg" W.Anyref in
-  let park_code =
-    [ W.Ref_func handler_idx; W.Struct_new t_vfun2 ]
-    @ List.concat_map
-        (fun (_, i, t) ->
-          (* the park's tuple is anyref: a native binding — a def's
-             Int64 or Float64 slot — boxes, and the handler unboxes it
-             back (a raw i64 in the array made the module invalid) *)
-          match t with
-          | W.I64 -> [ W.Local_get i; W.Struct_new t_vint ]
-          | W.F64 -> [ W.Local_get i; W.Struct_new t_vfloat ]
-          | _ -> [ W.Local_get i ])
-        caps
+  let args = fresh_local env "__recv_args" W.Anyref in
+  let pack_args =
+    List.concat_map
+      (fun (_, i, t) ->
+        (* the park's tuple is anyref: a native binding — a def's
+           Int64 or Float64 slot — boxes, and the handler unboxes it
+           back (a raw i64 in the array made the module invalid) *)
+        match t with
+        | W.I64 -> [ W.Local_get i; W.Struct_new t_vint ]
+        | W.F64 -> [ W.Local_get i; W.Struct_new t_vfloat ]
+        | _ -> [ W.Local_get i ])
+      caps
     @ [
-        W.Array_new_fixed (t_anyarray, List.length caps);
-        W.Struct_new t_vtuple;
-        W.Call (rt "park");
-        W.Drop;
+        W.Array_new_fixed (t_anyarray, List.length caps); W.Struct_new t_vtuple;
       ]
   in
-  let dispatch =
-    dispatch_branches env [ W.Local_get msg ] branches ~tail:false
+  let park_code =
+    [
+      W.Ref_func handler_idx;
+      W.Ref_func matcher_idx;
+      W.Struct_new t_vfun2;
+      W.Local_get args;
+      W.Call (rt "park");
+      W.Drop;
+    ]
   in
-  [
-    W.Call (rt "recv_poll");
-    W.Local_set msg;
-    W.Local_get msg;
-    W.Ref_is_null;
-    W.I32_eqz;
-    W.If (W.Void, [ W.Call (rt "recv_take") ] @ dispatch, park_code);
-    (* a trailing receive is the function's return value; a mid-body
-       one leaves nothing behind *)
-    W.Ref_null_any;
-  ]
+  let dispatch = dispatch_receive env [ W.Local_get msg ] branches in
+  pack_args
+  @ [
+      W.Local_set args;
+      W.Ref_func matcher_idx;
+      W.Local_get args;
+      W.Call (rt "recv_find");
+      W.Local_set msg;
+      W.Local_get msg;
+      W.Ref_is_null;
+      W.If (W.Void, park_code, dispatch);
+      (* a trailing receive falls off as the Void value — branch
+         returns left through `return` above; a mid-body one drops it *)
+      W.I32_const 0;
+      W.I64_const 0L;
+      W.Struct_new t_vvoid;
+    ]
   @ if tail then [] else [ W.Drop ]
 
-and emit_receive_handler env (caps : (string * int * W.valtype) list)
-    (branches : Emo_ir.branch list) : int =
+and emit_receive_hidden env (caps : (string * int * W.valtype) list)
+    ~(captured : string list) (build : unit -> W.instr list) : int =
   let fidx = env.nfuncs in
   env.nfuncs <- env.nfuncs + 1;
   let saved_rev = env.rev in
@@ -4361,9 +4452,7 @@ and emit_receive_handler env (caps : (string * int * W.valtype) list)
   env.local_decls <- [ W.Anyref; W.Anyref ];
   env.local_map <- [ ("__recv_msg", 0); ("__recv_args", 1) ];
   env.cells <- [];
-  env.captured <-
-    captured_names
-      (List.concat_map (fun (b : Emo_ir.branch) -> b.Emo_ir.body) branches);
+  env.captured <- captured;
   env.binders <- [];
   env.fname <- Printf.sprintf "__recv_%d" fidx;
   env.current_class <- None;
@@ -4413,8 +4502,7 @@ and emit_receive_handler env (caps : (string * int * W.valtype) list)
         bind t)
       (List.mapi (fun k x -> (k, x)) caps)
   in
-  let dispatch = dispatch_branches env [ W.Local_get 0 ] branches ~tail:false in
-  let body = unpacked @ dispatch @ [ W.Ref_null_any ] in
+  let body = unpacked @ build () in
   env.hidden <-
     ( fidx,
       {
@@ -4438,6 +4526,79 @@ and emit_receive_handler env (caps : (string * int * W.valtype) list)
   env.cells <- saved_cells;
   env.captured <- saved_captured;
   fidx
+
+and emit_receive_handlers env (caps : (string * int * W.valtype) list)
+    (branches : Emo_ir.branch list) : int * int =
+  let bodies =
+    List.concat_map (fun (b : Emo_ir.branch) -> b.Emo_ir.body) branches
+  in
+  let handler =
+    emit_receive_hidden env caps ~captured:(captured_names bodies) (fun () ->
+        dispatch_receive env [ W.Local_get 0 ] branches @ [ W.Ref_null_any ])
+  in
+  let matcher =
+    emit_receive_hidden env caps ~captured:[] (fun () ->
+        let s = [ W.Local_get 0 ] in
+        let rec chain i bs =
+          match bs with
+          | [] -> [ W.Ref_null_any ]
+          | b :: rest ->
+              let saved_b = env.binders in
+              env.binders <- pattern_bindings s b.Emo_ir.pattern @ saved_b;
+              let test = pattern_test env s b.Emo_ir.pattern in
+              let guard =
+                match b.Emo_ir.guard with
+                | Some g -> truthy (expr_block env g)
+                | None -> []
+              in
+              let cond =
+                match guard with
+                | [] -> test
+                | _ -> test @ guard @ [ W.I32_and ]
+              in
+              env.binders <- saved_b;
+              let next = chain (i + 1) rest in
+              [
+                W.If_else
+                  ( W.Result W.Anyref,
+                    cond,
+                    [ W.I64_const (Int64.of_int i); W.Struct_new t_vint ],
+                    next );
+              ]
+        in
+        chain 0 branches)
+  in
+  (handler, matcher)
+
+and dispatch_receive env (msg : W.instr list) (branches : Emo_ir.branch list) :
+    W.instr list =
+  (* The matcher already chose the branch; recv_idx reads its index off
+     the process and the switch runs only the branch's body, with the
+     pattern bindings projected from the message — the guards are not
+     re-evaluated. *)
+  let idx = fresh_local env "__recv_idx" W.I32 in
+  let rec chain i bs =
+    match bs with
+    | [] -> [ W.Unreachable ]
+    | b :: rest ->
+        let saved_b = env.binders in
+        env.binders <- pattern_bindings msg b.Emo_ir.pattern @ saved_b;
+        let saved_d = env.depth in
+        env.depth <- saved_d + 1;
+        let body = stmts env b.Emo_ir.body ~tail:false in
+        env.depth <- saved_d;
+        env.binders <- saved_b;
+        let cond = [ W.Local_get idx; W.I32_const i; W.I32_eq ] in
+        let next =
+          let saved_d = env.depth in
+          env.depth <- saved_d + 1;
+          let nm = chain (i + 1) rest in
+          env.depth <- saved_d;
+          nm
+        in
+        [ W.If_else (W.Void, cond, body, next) ]
+  in
+  [ W.Call (rt "recv_idx"); W.Local_set idx ] @ chain 0 branches
 
 and pattern_test env (s : W.instr list) (p : Emo_ast.pattern) : W.instr list =
   (* [s] re-reads the scrutinee; it goes inside every cond and arm —
@@ -5675,6 +5836,7 @@ let rt_init (pool : string list) ~(pool_base : int) ~(g : driver_globals) :
           W.I32_const 1;
           W.I32_const 1;
           W.I32_const 0;
+          W.Ref_null_any;
           W.Ref_null_any;
           W.Ref_null_any;
           W.Ref_null_any;
@@ -11223,20 +11385,179 @@ let rt_bytes_str () : W.func_type =
         ];
   }
 
-(* map_dbg(v) -> $vstring: the debug form the map's rendering and
-   get-miss message share — a string shows quoted, everything else
-   through the shared to_str. *)
+(* map_dbg(v) -> $vstring: the debug form the map's rendering, instance
+   dumps and get-miss message share. A string shows quoted; tuples,
+   arrays, Lists and ArrayBuilders recurse through this helper, and a
+   Map renders through map_str's own debug entries; every other value
+   goes through the shared to_str. Locals: 1 accumulator, 2 array
+   elements (tuple/array), 3 index, 4 bytes_const scratch, 5 first,
+   6 list node, 7 builder. *)
 let rt_map_dbg () : W.func_type =
+  let test t = [ W.Local_get 0; W.Ref_test t ] in
+  let branch t produce cont =
+    W.If_else (W.Result W.Anyref, test t, produce, cont)
+  in
+  let indexed open_ close_ setup length elem =
+    bytes_const open_ @ [ W.Local_set 1 ]
+    @ setup
+    @ [
+        W.I32_const 0;
+        W.Local_set 3;
+        W.I32_const 1;
+        W.Local_set 5;
+        W.Block
+          ( W.Void,
+            [
+              W.Loop
+                ( W.Void,
+                  [ W.Local_get 3 ]
+                  @ length
+                  @ [
+                      W.I32_ge;
+                      W.Br_if 1;
+                      W.Local_get 5;
+                      W.I32_eqz;
+                      W.If
+                        ( W.Void,
+                          (W.Local_get 1 :: bytes_const ", ")
+                          @ [ W.Call (rt "strcat"); W.Local_set 1 ],
+                          [] );
+                      W.I32_const 0;
+                      W.Local_set 5;
+                      W.Local_get 1;
+                    ]
+                  @ elem
+                  @ [
+                      W.Call (rt "map_dbg");
+                      W.Ref_cast t_vstring;
+                      W.Struct_get (t_vstring, 0);
+                      W.Call (rt "strcat");
+                      W.Local_set 1;
+                      W.Local_get 3;
+                      W.I32_const 1;
+                      W.I32_add;
+                      W.Local_set 3;
+                      W.Br 0;
+                    ] );
+            ] );
+      ]
+    @ (W.Local_get 1 :: bytes_const close_)
+    @ [
+        W.Call (rt "strcat");
+        W.Local_set 1;
+        W.Local_get 1;
+        W.Struct_new t_vstring;
+      ]
+  in
+  let tuple_code =
+    indexed "(" ")"
+      [
+        W.Local_get 0;
+        W.Ref_cast t_vtuple;
+        W.Struct_get (t_vtuple, 0);
+        W.Local_set 2;
+      ]
+      [ W.Local_get 2; W.Array_len t_anyarray ]
+      [ W.Local_get 2; W.Local_get 3; W.Array_get t_anyarray ]
+  in
+  let array_code =
+    indexed "[" "]"
+      [ W.Local_get 0; W.Ref_cast t_anyarray; W.Local_set 2 ]
+      [ W.Local_get 2; W.Array_len t_anyarray ]
+      [ W.Local_get 2; W.Local_get 3; W.Array_get t_anyarray ]
+  in
+  let builder_code =
+    indexed "ArrayBuilder[" "]"
+      [ W.Local_get 0; W.Ref_cast t_vbuilder; W.Local_set 7 ]
+      [ W.Local_get 7; W.Struct_get (t_vbuilder, 1) ]
+      [
+        W.Local_get 7;
+        W.Struct_get (t_vbuilder, 0);
+        W.Ref_cast t_anyarray;
+        W.Local_get 3;
+        W.Array_get t_anyarray;
+      ]
+  in
+  let list_code =
+    bytes_const "List[" @ [ W.Local_set 1 ]
+    @ [
+        W.Local_get 0;
+        W.Ref_cast t_vlist;
+        W.Struct_get (t_vlist, 0);
+        W.Local_set 6;
+        W.I32_const 1;
+        W.Local_set 5;
+        W.Block
+          ( W.Void,
+            [
+              W.Loop
+                ( W.Void,
+                  [
+                    W.Local_get 6;
+                    W.Ref_is_null;
+                    W.Br_if 1;
+                    W.Local_get 5;
+                    W.I32_eqz;
+                    W.If
+                      ( W.Void,
+                        (W.Local_get 1 :: bytes_const ", ")
+                        @ [ W.Call (rt "strcat"); W.Local_set 1 ],
+                        [] );
+                    W.I32_const 0;
+                    W.Local_set 5;
+                    W.Local_get 1;
+                    W.Local_get 6;
+                    W.Ref_cast t_lnode;
+                    W.Struct_get (t_lnode, 0);
+                    W.Call (rt "map_dbg");
+                    W.Ref_cast t_vstring;
+                    W.Struct_get (t_vstring, 0);
+                    W.Call (rt "strcat");
+                    W.Local_set 1;
+                    W.Local_get 6;
+                    W.Ref_cast t_lnode;
+                    W.Struct_get (t_lnode, 2);
+                    W.Local_set 6;
+                    W.Br 0;
+                  ] );
+            ] );
+      ]
+    @ (W.Local_get 1 :: bytes_const "]")
+    @ [
+        W.Call (rt "strcat");
+        W.Local_set 1;
+        W.Local_get 1;
+        W.Struct_new t_vstring;
+      ]
+  in
+  let fallback =
+    branch t_vmap
+      [ W.Local_get 0; W.Call (rt "map_str") ]
+      [ W.Local_get 0; W.Call (rt "to_str") ]
+  in
+  let builder_branch = branch t_vbuilder builder_code [ fallback ] in
+  let list_branch = branch t_vlist list_code [ builder_branch ] in
+  let array_branch = branch t_anyarray array_code [ list_branch ] in
+  let tuple_branch = branch t_vtuple tuple_code [ array_branch ] in
   {
     W.ftype_idx = t_sig1;
-    flocals = [];
+    flocals =
+      [
+        (1, W.RefNull t_bytes);
+        (1, W.RefNull t_anyarray);
+        (1, W.I32);
+        (1, W.RefNull t_bytes);
+        (1, W.I32);
+        (1, W.RefNull t_lnode);
+        (1, W.RefNull t_vbuilder);
+      ];
     fbody =
       [
         W.If_else
           ( W.Result W.Anyref,
-            [ W.Local_get 0; W.Ref_test t_vstring ],
+            test t_vstring,
             [ W.Local_get 0; W.Call (rt "str_quote") ],
-            [ W.Local_get 0; W.Call (rt "to_str") ] );
+            [ tuple_branch ] );
       ];
   }
 
@@ -13572,58 +13893,57 @@ let rt_throw () : W.func_type =
    to move, and the driver refuses with the scheduler's own E3012
    sentence, the interpreter's and the c runtime's. *)
 
-let rt_spawn_begin (g : driver_globals) ~(t_pid : int) : W.func_type =
+let rt_spawn_fresh (g : driver_globals) ~(ftype : int) : W.func_type =
+  (* Enqueue a fresh process without running it: the spawner continues
+     its own turn and the driver starts the child once the spawner
+     parks or ends. The entry wrapper rides field 5 in a $vfun2 so the
+     receive-handler slot carries it unchanged. *)
   {
-    W.ftype_idx = t_pid;
+    W.ftype_idx = ftype;
     flocals = [ (1, W.I32); (1, W.RefNull t_proc); (1, W.RefNull t_cons) ];
     fbody =
       [
         W.Global_get g.g_next;
-        W.Local_set 0;
-        W.Local_get 0;
+        W.Local_set 2;
+        W.Local_get 2;
         W.I32_const 1;
-        W.I32_const 0;
+        W.I32_const 3;
         W.Ref_null_any;
         W.Ref_null_any;
-        W.Ref_null_any;
-        W.Ref_null_any;
-        W.Struct_new t_proc;
-        W.Local_set 1;
+        W.Local_get 0;
+        W.Ref_null t_numop;
+        W.Struct_new t_vfun2;
         W.Local_get 1;
         W.Ref_null_any;
+        W.Struct_new t_proc;
+        W.Local_set 3;
+        W.Local_get 3;
+        W.Ref_null_any;
         W.Struct_new t_cons;
-        W.Local_set 2;
+        W.Local_set 4;
         W.Global_get g.g_head;
         W.Ref_is_null;
         W.If
           ( W.Void,
             [
-              W.Local_get 2;
+              W.Local_get 4;
               W.Global_set g.g_head;
-              W.Local_get 2;
+              W.Local_get 4;
               W.Global_set g.g_tail;
             ],
             [
               W.Global_get g.g_tail;
-              W.Local_get 2;
+              W.Local_get 4;
               W.Struct_set (t_cons, 1);
-              W.Local_get 2;
+              W.Local_get 4;
               W.Global_set g.g_tail;
             ] );
-        W.Global_get g.g_curp;
-        W.Global_get g.g_saved;
-        W.Struct_new t_cons;
-        W.Global_set g.g_saved;
-        W.Local_get 0;
-        W.Global_set g.g_cur;
-        W.Local_get 1;
-        W.Global_set g.g_curp;
         W.Global_get g.g_next;
         W.I32_const 1;
         W.I32_add;
         W.Global_set g.g_next;
-        W.Local_get 0;
-        W.Local_get 0;
+        W.Local_get 2;
+        W.Local_get 2;
         W.Struct_new t_vpid;
       ];
   }
@@ -13725,6 +14045,20 @@ let rt_send (g : driver_globals) : W.func_type =
                                 W.Local_get 5;
                                 W.Struct_set (t_proc, 4);
                               ] );
+                          (* a parked receiver wakes to scan: state 1 ->
+                             2, the driver picks only state 2 *)
+                          W.Local_get 4;
+                          W.Struct_get (t_proc, 2);
+                          W.I32_const 1;
+                          W.I32_eq;
+                          W.If
+                            ( W.Void,
+                              [
+                                W.Local_get 4;
+                                W.I32_const 2;
+                                W.Struct_set (t_proc, 2);
+                              ],
+                              [] );
                           W.Br 2;
                         ],
                         [] );
@@ -13739,56 +14073,107 @@ let rt_send (g : driver_globals) : W.func_type =
       ];
   }
 
-let rt_recv_poll (g : driver_globals) ~(t_void_anyref : int) : W.func_type =
+let rt_recv_find (g : driver_globals) ~(t_sig : int) : W.func_type =
+  (* recv_find(matcher, args): scan the current process's mailbox for the
+     first message the matcher accepts; unlink that node and return its
+     message (null when none matches), leaving every queued message in
+     place; the matcher's branch index rides the process's match slot. *)
   {
-    W.ftype_idx = t_void_anyref;
-    flocals = [];
-    fbody =
-      [
-        W.If_else
-          ( W.Result W.Anyref,
-            [ W.Global_get g.g_curp; W.Struct_get (t_proc, 3); W.Ref_is_null ],
-            [ W.Ref_null_any ],
-            [
-              W.Global_get g.g_curp;
-              W.Struct_get (t_proc, 3);
-              W.Ref_cast t_cons;
-              W.Struct_get (t_cons, 0);
-            ] );
-      ];
-  }
-
-let rt_recv_take (g : driver_globals) : W.func_type =
-  {
-    W.ftype_idx = t_main;
-    flocals = [ (1, W.RefNull t_cons) ];
+    W.ftype_idx = t_sig;
+    flocals = [ (1, W.RefNull t_cons); (1, W.RefNull t_cons); (1, W.Anyref) ];
     fbody =
       [
         W.Global_get g.g_curp;
         W.Struct_get (t_proc, 3);
-        W.Ref_cast t_cons;
-        W.Local_set 0;
-        W.Local_get 0;
-        W.Struct_get (t_cons, 1);
         W.Ref_is_null;
-        W.If
+        W.If (W.Void, [ W.Ref_null_any; W.Return ], []);
+        W.Ref_null t_cons;
+        W.Local_set 2;
+        W.Global_get g.g_curp;
+        W.Struct_get (t_proc, 3);
+        W.Ref_cast t_cons;
+        W.Local_set 3;
+        W.Block
           ( W.Void,
             [
-              (* the mailbox drained: head and tail go null *)
-              W.Global_get g.g_curp;
-              W.Ref_null_any;
-              W.Struct_set (t_proc, 3);
-              W.Global_get g.g_curp;
-              W.Ref_null_any;
-              W.Struct_set (t_proc, 4);
-            ],
-            [
-              W.Global_get g.g_curp;
-              W.Local_get 0;
-              W.Struct_get (t_cons, 1);
-              W.Ref_cast t_cons;
-              W.Struct_set (t_proc, 3);
+              W.Loop
+                ( W.Void,
+                  [
+                    W.Local_get 3;
+                    W.Struct_get (t_cons, 0);
+                    W.Local_get 1;
+                    W.Local_get 0;
+                    W.Call_ref t_numop;
+                    W.Local_tee 4;
+                    W.Ref_is_null;
+                    W.I32_eqz;
+                    W.If
+                      ( W.Void,
+                        [
+                          W.Global_get g.g_curp;
+                          W.Local_get 4;
+                          W.Struct_set (t_proc, 7);
+                          W.Local_get 2;
+                          W.Ref_is_null;
+                          W.If
+                            ( W.Void,
+                              [
+                                W.Global_get g.g_curp;
+                                W.Local_get 3;
+                                W.Struct_get (t_cons, 1);
+                                W.Struct_set (t_proc, 3);
+                              ],
+                              [
+                                W.Local_get 2;
+                                W.Local_get 3;
+                                W.Struct_get (t_cons, 1);
+                                W.Struct_set (t_cons, 1);
+                              ] );
+                          W.Local_get 3;
+                          W.Struct_get (t_cons, 1);
+                          W.Ref_is_null;
+                          W.If
+                            ( W.Void,
+                              [
+                                W.Global_get g.g_curp;
+                                W.Local_get 2;
+                                W.Struct_set (t_proc, 4);
+                              ],
+                              [] );
+                          W.Local_get 3;
+                          W.Struct_get (t_cons, 0);
+                          W.Return;
+                        ],
+                        [] );
+                    W.Local_get 3;
+                    W.Local_set 2;
+                    W.Local_get 3;
+                    W.Struct_get (t_cons, 1);
+                    W.Local_set 4;
+                    W.Local_get 4;
+                    W.Ref_is_null;
+                    W.If (W.Void, [ W.Ref_null_any; W.Return ], []);
+                    W.Local_get 4;
+                    W.Ref_cast t_cons;
+                    W.Local_set 3;
+                    W.Br 0;
+                  ] );
             ] );
+        W.Ref_null_any;
+      ];
+  }
+
+let rt_recv_idx (g : driver_globals) ~(t_sig : int) : W.func_type =
+  {
+    W.ftype_idx = t_sig;
+    flocals = [];
+    fbody =
+      [
+        W.Global_get g.g_curp;
+        W.Struct_get (t_proc, 7);
+        W.Ref_cast t_vint;
+        W.Struct_get (t_vint, 0);
+        W.I32_wrap_i64;
       ];
   }
 
@@ -13881,11 +14266,18 @@ let rt_driver_next (g : driver_globals) ~(t_void_i32 : int) : W.func_type =
                     W.Struct_get (t_proc, 1);
                     W.Local_get 1;
                     W.Struct_get (t_proc, 2);
-                    W.I32_and;
+                    W.I32_const 3;
+                    W.I32_eq;
+                    W.Local_get 1;
+                    W.Struct_get (t_proc, 2);
+                    W.I32_const 2;
+                    W.I32_eq;
                     W.Local_get 1;
                     W.Struct_get (t_proc, 3);
                     W.Ref_is_null;
                     W.I32_eqz;
+                    W.I32_and;
+                    W.I32_or;
                     W.I32_and;
                     W.If
                       ( W.Void,
@@ -13911,10 +14303,10 @@ let rt_driver_resume (g : driver_globals) ~(t_i32_void : int) : W.func_type =
       [
         (1, W.RefNull t_proc);
         (1, W.Anyref);
+        (1, W.RefNull t_vfun2);
         (1, W.Anyref);
         (1, W.Anyref);
         (1, W.RefNull t_numop);
-        (1, W.RefNull t_cons);
       ];
     fbody =
       [
@@ -13941,47 +14333,90 @@ let rt_driver_resume (g : driver_globals) ~(t_i32_void : int) : W.func_type =
                     W.If
                       ( W.Void,
                         [
+                          (* A fresh process runs its entry wrapper once;
+                             if it ends here, mark it dead, and if it
+                             parks its receive slot carries the next
+                             turn. *)
                           W.Local_get 1;
-                          W.Struct_get (t_proc, 3);
-                          W.Ref_cast t_cons;
-                          W.Local_set 6;
-                          W.Local_get 1;
-                          W.Local_get 6;
-                          W.Struct_get (t_cons, 1);
-                          W.Struct_set (t_proc, 3);
-                          W.Local_get 1;
-                          W.Struct_get (t_proc, 3);
-                          W.Ref_is_null;
+                          W.Struct_get (t_proc, 2);
+                          W.I32_const 3;
+                          W.I32_eq;
                           W.If
                             ( W.Void,
                               [
                                 W.Local_get 1;
-                                W.Ref_null_any;
-                                W.Struct_set (t_proc, 4);
+                                W.I32_const 0;
+                                W.Struct_set (t_proc, 2);
+                                W.Local_get 1;
+                                W.Struct_get (t_proc, 0);
+                                W.Global_set g.g_cur;
+                                W.Local_get 1;
+                                W.Global_set g.g_curp;
+                                W.Local_get 1;
+                                W.Struct_get (t_proc, 5);
+                                W.Ref_cast t_vfun2;
+                                W.Struct_get (t_vfun2, 0);
+                                W.Local_set 6;
+                                W.Local_get 1;
+                                W.Struct_get (t_proc, 6);
+                                W.Local_set 4;
+                                W.Local_get 4;
+                                W.Local_get 4;
+                                W.Local_get 6;
+                                W.Call_ref t_numop;
+                                W.Drop;
+                                W.Local_get 1;
+                                W.Struct_get (t_proc, 2);
+                                W.I32_eqz;
+                                W.If
+                                  ( W.Void,
+                                    [
+                                      W.Local_get 1;
+                                      W.I32_const 0;
+                                      W.Struct_set (t_proc, 1);
+                                    ],
+                                    [] );
+                                W.Return;
                               ],
                               [] );
-                          W.Local_get 6;
-                          W.Struct_get (t_cons, 0);
+                          W.Local_get 1;
+                          W.Struct_get (t_proc, 5);
+                          W.Ref_cast t_vfun2;
                           W.Local_set 3;
                           W.Local_get 1;
                           W.Struct_get (t_proc, 6);
                           W.Local_set 4;
-                          W.Local_get 1;
-                          W.Struct_get (t_proc, 5);
-                          W.Ref_cast t_vfun2;
-                          W.Struct_get (t_vfun2, 0);
-                          W.Local_set 5;
-                          W.Local_get 1;
-                          W.I32_const 0;
-                          W.Struct_set (t_proc, 2);
                           W.Local_get 1;
                           W.Struct_get (t_proc, 0);
                           W.Global_set g.g_cur;
                           W.Local_get 1;
                           W.Global_set g.g_curp;
                           W.Local_get 3;
+                          W.Struct_get (t_vfun2, 1);
                           W.Local_get 4;
+                          W.Call (rt "recv_find");
+                          W.Local_tee 5;
+                          W.Ref_is_null;
+                          W.If
+                            ( W.Void,
+                              [
+                                (* nothing matched: stay parked and move
+                                   on; a later send wakes the scan again *)
+                                W.Local_get 1;
+                                W.I32_const 1;
+                                W.Struct_set (t_proc, 2);
+                                W.Return;
+                              ],
+                              [] );
+                          W.Local_get 1;
+                          W.I32_const 0;
+                          W.Struct_set (t_proc, 2);
+                          W.Local_get 3;
+                          W.Struct_get (t_vfun2, 0);
+                          W.Local_set 6;
                           W.Local_get 5;
+                          W.Local_get 4;
+                          W.Local_get 6;
                           W.Call_ref t_numop;
                           W.Drop;
                           W.Local_get 1;
@@ -14053,10 +14488,10 @@ let rt_driver_run (g : driver_globals) ~(t_i32_void : int) : W.func_type =
                         [
                           (* nobody runnable while the root still lives:
                              the live processes are the blocked ones — a
-                             process that is alive here is parked with an
-                             empty mailbox, since one holding a message
-                             would have been picked — and the count is
-                             what the sentence names *)
+                             process alive here is parked with no
+                             matching message (queued ones match no
+                             branch) — and the count is what the
+                             sentence names *)
                           W.I32_const 0;
                           W.Local_set 1;
                           W.Global_get g.g_head;
@@ -14133,6 +14568,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       cells = [];
       captured = [];
       def_closures = [];
+      spawn_wrappers = [];
       strings = [];
       string_pool = [];
       depth = 0;
@@ -14384,6 +14820,9 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
   in
   let t_void_anyref = type_idx env (W.FuncT ([], [ W.Anyref ])) in
   let t_void_i32 = type_idx env (W.FuncT ([], [ W.I32 ])) in
+  let t_recv_find =
+    type_idx env (W.FuncT ([ W.RefNull t_numop; W.Anyref ], [ W.Anyref ]))
+  in
   let t_i32_void = type_idx env (W.FuncT ([ W.I32 ], [])) in
   let t_cmp =
     type_idx env (W.FuncT ([ W.Anyref; W.Anyref; W.I32 ], [ W.I32 ]))
@@ -14403,20 +14842,31 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
            [ W.Anyref ] ))
   in
   let t_bool_checked = type_idx env (W.FuncT ([ W.Anyref ], [ W.I32 ])) in
+  let t_spawn_fresh =
+    type_idx env
+      (W.FuncT ([ W.RefNull t_numop; W.Anyref ], [ W.Anyref ]))
+  in
   let init_func =
     rt_init string_pool
       ~pool_base:(1 + (2 * List.length env.consts) + List.length env.gvars)
       ~g
   in
-  let hidden = List.rev env.hidden in
+  (* Hidden functions are numbered when they are allocated. A closure's
+     receive handlers — or a nested closure — allocate inside the
+     closure body after the parent's index, so emit them in index order
+     rather than reverse allocation-push order; otherwise a closure's
+     `ref.func` lands on its handler's `t_numop` signature. *)
+  let hidden =
+    List.sort (fun (a, _) (b, _) -> compare a b) env.hidden
+  in
   let funcs =
     rt_funcs
     @ [
-        rt_spawn_begin g ~t_pid:t_void_anyref;
+        rt_spawn_fresh g ~ftype:t_spawn_fresh;
         rt_spawn_end g;
         rt_send g;
-        rt_recv_poll g ~t_void_anyref;
-        rt_recv_take g;
+        rt_recv_find g ~t_sig:t_recv_find;
+        rt_recv_idx g ~t_sig:t_void_i32;
         rt_park g;
         rt_driver_next g ~t_void_i32;
         rt_driver_resume g ~t_i32_void;

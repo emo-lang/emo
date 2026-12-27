@@ -51,13 +51,32 @@ async function sleepMs(ms: number): Promise<void> {
 
 const _mailboxes = new Map<number, any[]>();
 const _waiters = new Map<number, (msg: any) => void>();
+const _spawnTimers = new Set<ReturnType<typeof setTimeout>>();
 let _nextPid = 1;
+let _rootPid = 0;
 
 class EHalt {}
 class EReturn {
   value: any;
   constructor(value: any) {
     this.value = value;
+  }
+}
+
+// A break or continue written inside a receive branch binds to the loop
+// around the receive, which sits outside the dispatch callback's
+// function boundary: the branch throws the jump and the loop's catch
+// turns it back into its own `break`/`continue`.
+class EBreak {
+  id: number;
+  constructor(id: number) {
+    this.id = id;
+  }
+}
+class EContinue {
+  id: number;
+  constructor(id: number) {
+    this.id = id;
   }
 }
 
@@ -101,9 +120,21 @@ function _taskEnd(e: any): void {
 
 // The root body has ended. On Node that means the program has ended —
 // see the host's shutdownOnRootEnd.
-function endRoot(): void {
+function _markRootEnd(): void {
   if (_host.shutdownOnRootEnd()) _shutdown = true;
+}
+
+function endRoot(): void {
+  _markRootEnd();
   _host.shutdown();
+}
+
+// A spawned task resumes from an await only while the root still lives;
+// once the root has ended the task is dropped. The root's own awaits
+// stay live after markRootEnd so its wrapper can finish normally.
+function guardValue<T>(v: T): T {
+  if (_shutdown && _host.currentPid() !== _rootPid) throw new EProgramEnd();
+  return v;
 }
 
 // Node runs emitted programs in strip-only mode: plain field
@@ -298,6 +329,12 @@ class EPid {
     this.id = id;
   }
 }
+
+// Void's own value: a singleton distinct from undefined/null, so the
+// not-yet-run const cache keeps `undefined` as its sentinel while a Void
+// result renders, compares, and answers `is(Void)` like every target's.
+class EVoid {}
+const E_VOID = new EVoid();
 
 // A message crosses a process boundary by copy: the receiver must not
 // observe a write the sender makes after the send. The rule is the
@@ -726,7 +763,12 @@ function asciiUpper(s: string): string {
 
 // Deep equality: primitives by value, compounds element-wise,
 // instances through their class-declared content (__eq).
+function isVoid(v: any): boolean {
+  return v === null || v === undefined || v instanceof EVoid;
+}
+
 function deepEq(a: any, b: any): boolean {
+  if (isVoid(a) && isVoid(b)) return true;
   if (a === b) return true;
   if (isFloat(a) && isFloat(b)) return a.v === b.v;
   if (isChar(a) && isChar(b)) return a.c === b.c;
@@ -796,7 +838,7 @@ function toStr(v: any): string {
   if (typeof v === "bigint") return v.toString();
   if (typeof v === "string") return v;
   if (typeof v === "boolean") return v ? "true" : "false";
-  if (v === null || v === undefined) return "nil";
+  if (isVoid(v)) return "void";
   if (isFloat(v)) return floatStr(v.v);
   if (isChar(v)) return String.fromCodePoint(v.c);
   if (v instanceof EBox) return "<box>";
@@ -859,7 +901,25 @@ function quoteDbg(s: string): string {
 }
 
 function toStrDbg(v: any): string {
-  return typeof v === "string" ? quoteDbg(v) : toStr(v);
+  if (typeof v === "string") return quoteDbg(v);
+  if (v instanceof EList) {
+    const items: string[] = [];
+    for (let n = v.head; n; n = n.next) items.push(toStrDbg(n.v));
+    return "List[" + items.join(", ") + "]";
+  }
+  if (v instanceof EBuilder)
+    return "ArrayBuilder[" + v.items.map(toStrDbg).join(", ") + "]";
+  if (v instanceof ETuple) return "(" + v.items.map(toStrDbg).join(", ") + ")";
+  if (v instanceof EArray) return "[" + v.items.map(toStrDbg).join(", ") + "]";
+  if (v instanceof EMap)
+    return (
+      "{" +
+      [...v.entries.values()]
+        .map((kv: [any, any]) => toStrDbg(kv[0]) + ": " + toStrDbg(kv[1]))
+        .join(", ") +
+      "}"
+    );
+  return toStr(v);
 }
 
 // The entry module renders bare — the interpreter names the entry
@@ -895,7 +955,7 @@ function toStrP(v: any): string | Promise<string> {
   if (typeof v === "bigint") return v.toString();
   if (typeof v === "string") return v;
   if (typeof v === "boolean") return v ? "true" : "false";
-  if (v === null || v === undefined) return "nil";
+  if (isVoid(v)) return "void";
   if (isFloat(v)) return floatStr(v.v);
   if (isChar(v)) return String.fromCodePoint(v.c);
   if (v instanceof EBox) return "<box>";
@@ -949,17 +1009,51 @@ function toStrP(v: any): string | Promise<string> {
 }
 
 function toStrDbgP(v: any): string | Promise<string> {
-  return typeof v === "string" ? quoteDbg(v) : toStrP(v);
+  if (typeof v === "string") return quoteDbg(v);
+  if (v instanceof EList) {
+    const items: (string | Promise<string>)[] = [];
+    for (let n = v.head; n; n = n.next) items.push(toStrDbgP(n.v));
+    return joinP(items, "List[", ", ", "]");
+  }
+  if (v instanceof EBuilder) {
+    const items: (string | Promise<string>)[] = [];
+    for (const it of v.items) items.push(toStrDbgP(it));
+    return joinP(items, "ArrayBuilder[", ", ", "]");
+  }
+  if (v instanceof ETuple) {
+    const items: (string | Promise<string>)[] = [];
+    for (const it of v.items) items.push(toStrDbgP(it));
+    return joinP(items, "(", ", ", ")");
+  }
+  if (v instanceof EArray) {
+    const items: (string | Promise<string>)[] = [];
+    for (const it of v.items) items.push(toStrDbgP(it));
+    return joinP(items, "[", ", ", "]");
+  }
+  if (v instanceof EMap) {
+    const items: (string | Promise<string>)[] = [];
+    for (const kv of [...v.entries.values()])
+      items.push(joinP([toStrDbgP(kv[0]), toStrDbgP(kv[1])], "", ": ", ""));
+    return joinP(items, "{", ", ", "}");
+  }
+  return toStrP(v);
 }
 
-function println(v: any): void {
+function println(v: any): any {
   _host.write(toStr(v) + "\n");
+  return E_VOID;
 }
 
-function printlnP(v: any): void | Promise<void> {
+function printlnP(v: any): any {
   const r = toStrP(v);
-  if (typeof r === "string") _host.write(r + "\n");
-  else return r.then((s: string) => _host.write(s + "\n"));
+  if (typeof r === "string") {
+    _host.write(r + "\n");
+    return E_VOID;
+  }
+  return r.then((s: string) => {
+    _host.write(s + "\n");
+    return E_VOID;
+  });
 }
 
 // ---- printf ----
@@ -1277,7 +1371,7 @@ function pfFloat(
   return total;
 }
 
-function printf(fmt: any, data: any): void {
+function printf(fmt: any, data: any): any {
   if (typeof fmt !== "string")
     throw new Error("`printf` expects (format String, data Tuple)");
   if (!(data instanceof ETuple))
@@ -1414,6 +1508,7 @@ function printf(fmt: any, data: any): void {
     }
   }
   _host.write(out);
+  return E_VOID;
 }
 
 function pfStarWidth(v: any): number {
@@ -1450,6 +1545,7 @@ function tag(v: any): string {
   if (typeof v === "bigint") return "Int64";
   if (typeof v === "string") return "String";
   if (typeof v === "boolean") return "Bool";
+  if (isVoid(v)) return "Void";
   if (isFloat(v)) return "Float64";
   if (isChar(v)) return "Char";
   if (v instanceof ETuple) return "Tuple";
@@ -1507,13 +1603,14 @@ const E_NO_MATCH = Symbol("emo: no branch matched");
 const E: any = {
   checkParam,
   noMatch: E_NO_MATCH,
+  VOID: E_VOID,
   float: (v: number) => new EFloat(v),
   char: (c: number) => new EChar(c),
   tuple: (...items: any[]) => new ETuple(items),
   array: (items: any[]) => new EArray(items),
   box: (v: any) => new EBox(v),
   atomic: (v: any) => new EAtomic(v),
-  fence: (): void => {},
+  fence: (): any => E_VOID,
   bytesNew: (n: any) => {
     const len = num(n);
     if (!Number.isInteger(len) || len < 0)
@@ -1792,7 +1889,7 @@ const E: any = {
       if (name === "to_string" && recv instanceof EBox) return "<box>";
       if (name === "store" && recv instanceof EAtomic) {
         recv.v = args[0];
-        return undefined;
+        return E_VOID;
       }
       if (name === "exchange" && recv instanceof EAtomic) {
         const old = recv.v;
@@ -1926,7 +2023,8 @@ const E: any = {
       if (isFloat(recv)) {
         // The Float64 method surface: the libm root/rounding functions,
         // the truncating Int64 conversion, and to_string.
-        if (name === "sqrt") return new EFloat(Math.sqrt(recv.v));
+        if (name === "sqrt")
+          return new EFloat(E.floatAnswer(Math.sqrt(recv.v)));
         if (name === "floor") return new EFloat(Math.floor(recv.v));
         if (name === "ceil") return new EFloat(Math.ceil(recv.v));
         if (name === "trunc") return new EFloat(Math.trunc(recv.v));
@@ -2111,14 +2209,18 @@ const E: any = {
         }
       }
       if (name === "from_bits" && recv === "Float64") {
+        const bits = args[0] as bigint;
+        if (((bits >> 52n) & 0x7ffn) === 0x7ffn)
+          throw new EEmoException("from_bits met a NaN payload");
         const buf = new ArrayBuffer(8);
         const dv = new DataView(buf);
-        dv.setBigInt64(0, args[0] as bigint, true);
+        dv.setBigInt64(0, bits, true);
         return new EFloat(dv.getFloat64(0, true));
       }
     }
-    // A Void value is null/undefined, so it met none of the receiver
-    // blocks above; `is` answers by kind on it like on any value.
+    // A Void value met none of the receiver blocks above; `is` answers
+    // by kind and `to_string` renders it, like every other value.
+    if (isVoid(recv) && name === "to_string") return "void";
     if (name === "is") return isType(recv, args[0] as string);
     throw new Error(
       "NoMethodError: `" + toStr(recv) + "` has no method `" + name + "`"
@@ -2134,8 +2236,12 @@ const E: any = {
   },
 
   renderError(e: any): string {
-    if (e instanceof EEmoException)
-      return "error[E3010]: uncaught exception: " + toStr(e.messageValue);
+    if (e instanceof EEmoException) {
+      let msg = "error[E3010]: uncaught exception: " + toStr(e.messageValue);
+      if (e.dataValue instanceof EMap && e.dataValue.entries.size > 0)
+        msg += " (data: " + toStr(e.dataValue) + ")";
+      return msg;
+    }
     return "error[E3010]: uncaught exception: " + (e && e.message);
   },
 
@@ -2152,9 +2258,14 @@ const E: any = {
   spawn(task: () => Promise<any>): EPid {
     const pid = new EPid(_nextPid++);
     _mailboxes.set(pid.id, []);
-    _host.runAs(pid.id, () => {
-      (async () => task())().catch((e) => _taskEnd(e));
-    });
+    const timer = setTimeout(() => {
+      _spawnTimers.delete(timer);
+      if (_shutdown) return;
+      _host.runAs(pid.id, () => {
+        (async () => task())().catch((e) => _taskEnd(e));
+      });
+    }, 0);
+    _spawnTimers.add(timer);
     return pid;
   },
 
@@ -2182,30 +2293,20 @@ const E: any = {
   // first message it matches (returning E.noMatch when none does); non-
   // matching messages stay in the mailbox in order; no match means the
   // task waits for the next delivery. A branch that RETURNS A VALUE
-  // from its enclosing def throws EReturn(value) — the value answers
-  // this receive here, not the process wrapper: a receive inside a
-  // method or a callee def would otherwise end the whole program at
-  // the wrapper, the return silently lost. The value may be anything
-  // the language can produce — including the Bool false — so the
-  // no-match test compares against the unique sentinel, never a value.
+  // from its enclosing def throws EReturn(value), which propagates past
+  // this receive to the function's wrapper; a jump out of a branch
+  // throws EBreak/EContinue the enclosing loop catches. The no-match
+  // test compares against the unique sentinel, never a value.
   async receive(dispatch: (msg: any) => Promise<any>): Promise<any> {
     const pid = _host.currentPid();
     if (pid === null) throw new Error("receive() outside a process");
-    const taken = async (msg: any): Promise<any> => {
-      try {
-        return await dispatch(msg);
-      } catch (e) {
-        if (e instanceof EReturn) return e.value;
-        throw e;
-      }
-    };
     for (;;) {
       const q = _mailboxes.get(pid)!;
       let i = 0;
       while (i < q.length) {
         const msg = q[i];
         q.splice(i, 1);
-        const r = await taken(msg);
+        const r = await dispatch(msg);
         if (r !== E_NO_MATCH) return r;
         q.splice(i, 0, msg);
         i++;
@@ -2214,7 +2315,7 @@ const E: any = {
       // message (send hands it to the waiter, not to the mailbox).
       const fresh = await new Promise<any>((res) => _waiters.set(pid, res));
       _endIfShutdown();
-      const r = await taken(fresh);
+      const r = await dispatch(fresh);
       if (r !== E_NO_MATCH) return r;
       // No branch took it: keep it at the head so FIFO order holds.
       q.unshift(fresh);
@@ -2230,6 +2331,7 @@ const E: any = {
   // when the entry ends.
   runMain(entry: () => Promise<any>): Promise<void> {
     const pid = _nextPid++;
+    _rootPid = pid;
     _mailboxes.set(pid, []);
     return _host
       .runAs(pid, async () => {
@@ -2244,6 +2346,16 @@ const E: any = {
 
   // Called by the emitted root body as it finishes — see endRoot above.
   endRoot,
+
+  guardValue,
+
+  // The root body's final receive marks the program ended synchronously
+  // as its branch returns, before the microtasks a branch's send queued
+  // run; the wrapper's finally reaches endRoot only after the receive's
+  // await hops (BUG-06).
+  markRootEnd(): void {
+    _markRootEnd();
+  },
 };
 
 // The built-in names that name a runtime kind: `v.is(T)` answers them by
@@ -2263,7 +2375,7 @@ function kindName(recv: any): string {
   if (typeof recv === "number") return "Byte";
   if (typeof recv === "boolean") return "Bool";
   if (typeof recv === "string") return "String";
-  if (recv === null || recv === undefined) return "Void";
+  if (isVoid(recv)) return "Void";
   if (recv instanceof EFloat) return "Float64";
   if (recv instanceof EChar) return "Char";
   if (recv instanceof EBytes) return "Bytes";
@@ -2282,7 +2394,7 @@ function kindName(recv: any): string {
 // compare otherwise.
 function isType(recv: any, typeName: string): boolean {
   if (BUILTIN_KIND_NAMES.has(typeName)) return kindName(recv) === typeName;
-  if (recv === null || recv === undefined) return false;
+  if (isVoid(recv)) return false;
   const sigs = E.interfaces[typeName];
   if (sigs) {
     // The registry carries the written names, the class the sanitized

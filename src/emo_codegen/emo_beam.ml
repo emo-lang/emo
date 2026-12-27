@@ -260,8 +260,9 @@ and pool_free_expr (x : Emo_ir.expr) : bool =
       pool_free_expr message
       && match data with Some d -> pool_free_expr d | None -> true)
   | Emo_ir.Closure { cbody; _ } -> pool_free_stmts cbody
-  | Emo_ir.Const _ | Emo_ir.Type_ref _ | Emo_ir.Var _ | Emo_ir.Global _
-  | Emo_ir.Make_enum _ | Emo_ir.Global_var _ | Emo_ir.Builder_new ->
+  | Emo_ir.Const _ | Emo_ir.Void_value | Emo_ir.Type_ref _ | Emo_ir.Var _
+  | Emo_ir.Global _ | Emo_ir.Make_enum _ | Emo_ir.Global_var _
+  | Emo_ir.Builder_new ->
       true
 
 (* A string constant as a per-byte binary literal: UTF-8 bytes in,
@@ -526,7 +527,7 @@ let release_gained_exit env (mark : string list) :
    protocol at its own site before the throw, and a helper frame (loop,
    continuation, receive gate) releases the enclosing frame's
    untransferred claims from its unwind list first. *)
-let frame_exit env (inner : unit -> unit) : unit =
+let frame_exit ?(void = false) env (inner : unit -> unit) : unit =
   let owned = env.owned in
   let before = Buffer.length env.buf in
   inner ();
@@ -538,10 +539,16 @@ let frame_exit env (inner : unit -> unit) : unit =
     |> List.map (fun v -> Printf.sprintf "do apply 'emo_tag_release'/1 (%s) " v)
     |> String.concat ""
   in
-  put env
-    (Printf.sprintf
-       "let <%s> =\n%s\nin do apply 'emo_answer_retain'/1 (%s) %s%s%s" rv text
-       rv env.drain_txt releases rv)
+  if void then
+    put env
+      (Printf.sprintf
+         "let <%s> =\n%s\nin do apply 'emo_answer_retain'/1 ('ok') %s%s'ok'" rv
+         text env.drain_txt releases)
+  else
+    put env
+      (Printf.sprintf
+         "let <%s> =\n%s\nin do apply 'emo_answer_retain'/1 (%s) %s%s%s" rv text
+         rv env.drain_txt releases rv)
 
 (* 'emo_inst_str'/1 over a whole program: every instance renders as its
    structure dump, the interpreter's rule; a class's own `to_string`
@@ -609,7 +616,7 @@ let rec closure_free_names (cparams : (string * Emo_check.t) list)
     | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Binary (_, l, r) ->
         ex l;
         ex r
@@ -691,7 +698,8 @@ let rec closure_free_names (cparams : (string * Emo_check.t) list)
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ | Break | Continue -> ()
@@ -721,7 +729,7 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Binary (_, l, r) ->
         ex l;
         ex r
@@ -792,7 +800,8 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ | Break | Continue -> ()
@@ -937,7 +946,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
       in
       env.local_map <- claimed @ env.local_map;
       let before = Buffer.length env.buf in
-      stmts env cbody ~exit:(fun inner -> frame_exit env inner);
+      stmts env cbody ~exit:(fun inner -> frame_exit ~void:true env inner);
       let body = Buffer.sub env.buf before (Buffer.length env.buf - before) in
       Buffer.truncate env.buf before;
       put env (body_wrapper ~pool:(not env.pool_free) body);
@@ -1203,6 +1212,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
                 args_list env [ v ])))
   | Builder_new ->
       put env (pool_wrap_code x.Emo_ir.ety "apply 'emo_builder_new'/0 ()")
+  | Void_value -> put env "'ok'"
   | Method { self_; name; args } ->
       method_call env ~ety:x.Emo_ir.ety self_ name args
   | Do_spawn { func; args } -> (
@@ -1657,7 +1667,11 @@ and builtin_method_call env self_ name args =
   | "from_bits", [ v ] ->
       put env "apply 'emo_from_bits'/1 ";
       args_list env [ v ]
-  | (("sqrt" | "floor" | "ceil") as mname), [] ->
+  | "sqrt", [] ->
+      put env "apply 'emo_float_sqrt'/1 (";
+      expr env self_;
+      put env ")"
+  | (("floor" | "ceil") as mname), [] ->
       put env (Printf.sprintf "call 'math':'%s'(" mname);
       expr env self_;
       put env ")"
@@ -1812,7 +1826,8 @@ and builtin_method_call env self_ name args =
             | "Array" -> [ tag_arm "emo_array" 1 ]
             | "Map" -> [ tag_arm "emo_map" 1 ]
             | "Box" -> [ guard_arm "is_reference" ]
-            | "Atomic" -> [ tag_arm "emo_atomic" 1 ]
+            | "Atomic" ->
+                [ tag_arm "emo_atomic" 1; tag_arm "emo_atomic_bytes" 1 ]
             | "List" -> [ tag_arm "emo_list" 1 ]
             | "ArrayBuilder" -> [ tag_arm "emo_builder" 1 ]
             | _ -> []
@@ -2054,10 +2069,15 @@ and assign_value_code env (name : string) (value : Emo_ir.expr) : string =
    closures born in it). Answers the minted variable. *)
 and emit_let_head env (name : string) (mutable_ : bool) (init : Emo_ir.expr) :
     string =
+  let outer_map = env.local_map in
   let v = fresh_var env name in
+  (* the binding is not in scope in its own initializer: a closure
+     literal emitted here must not capture the variable its own let is
+     binding (and thread that unbound variable through its loops and
+     receive gates) *)
+  env.local_map <- outer_map;
   put env ("let <" ^ v ^ "> =\n");
   if mutable_ && List.mem name env.captured then (
-    env.cells <- v :: env.cells;
     (* the key mints first (its count row with it — the cell is pinned
        for as long as any closure names it), the value parks under it
        with its own claim, and the binding's variable holds the key. *)
@@ -2065,13 +2085,15 @@ and emit_let_head env (name : string) (mutable_ : bool) (init : Emo_ir.expr) :
     put env "let <_cellv> =\n";
     expr env init;
     put env "\nin do apply 'emo_tag_retain'/1 (_cellv) ";
-    put env "do apply 'emo_cell_put'/2 (_boxref, _cellv) _boxref")
+    put env "do apply 'emo_cell_put'/2 (_boxref, _cellv) _boxref";
+    env.cells <- v :: env.cells)
   else (
     (* the binding keeps the value past the statement, so it takes its
        own claim; the birth's pooled claim (if the init was a birth)
        drains at the next boundary *)
     put env (retain_wrap_code init.Emo_ir.ety (expr_block env init));
     env.owned <- v :: env.owned);
+  env.local_map <- (name, v) :: env.local_map;
   v
 
 (* An `Assign_var` statement through the binding's own semantics. The
@@ -2831,8 +2853,8 @@ and free_expr env (e : Emo_ir.expr) (acc : string list) : string list =
       List.fold_left
         (fun acc name -> List.filter (fun n -> n <> name) acc)
         (free_stmts env cbody acc) names
-  | Emo_ir.Const _ | Emo_ir.Type_ref _ | Emo_ir.Global _ | Emo_ir.Global_var _
-  | Emo_ir.Make_enum _ ->
+  | Emo_ir.Const _ | Emo_ir.Void_value | Emo_ir.Type_ref _ | Emo_ir.Global _
+  | Emo_ir.Global_var _ | Emo_ir.Make_enum _ ->
       acc
 
 and free_stmt env (s : Emo_ir.stmt) (acc : string list) : string list =
@@ -3140,6 +3162,7 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
       emit_loop_body env ~tail (then_ @ []) ~leaf
         ~exit:(release_gained_exit env saved_owned exit);
       env.local_map <- saved;
+      env.owned <- saved_owned;
       put env "\n\t\t  <'false'> when 'true' ->\n\t\t";
       emit_loop_body env ~tail (else_ @ []) ~leaf
         ~exit:(release_gained_exit env saved_owned exit);
@@ -4211,6 +4234,7 @@ let op_refusal_source : string =
       ("<{'emo_map', _k}> when 'true'", "Map");
       ("<{'emo_array', _k}> when 'true'", "Array");
       ("<{'emo_atomic', _r}> when 'true'", "Atomic");
+      ("<{'emo_atomic_bytes', _r}> when 'true'", "Atomic");
       ("<{'emo_pid', _n, _p}> when 'true'", "Pid");
       ("<_i> when call 'erlang':'is_integer'(_i)", "Int64");
       ("<_f> when call 'erlang':'is_float'(_f)", "Float64");
@@ -4385,6 +4409,39 @@ let op_refusal_source : string =
           (lit "runtime error: ") (lit "\n");
         "\t    call 'erlang':'halt'(70)";
         "";
+        "%% An uncaught Emo raise renders the interpreter's sentence and";
+        "%%   ends the program with the interpreter's own uncaught exit (1).";
+        "%%   The data map appends its debug rendering only when non-empty.";
+        "'emo_uncaught_fail'/1 =";
+        "    fun (_er) ->";
+        Printf.sprintf
+          "\tdo call 'file':'write'(call 'erlang':'whereis'('standard_error'),\n\
+           \t      [%s, apply 'emo_to_str'/1 (_er), %s])"
+          (lit "uncaught exception: ") (lit "\n");
+        "\t    call 'erlang':'halt'(1)";
+        "";
+        "'emo_uncaught_fail'/2 =";
+        "    fun (_er, _data) ->";
+        "\tlet <_msg> = apply 'emo_to_str'/1 (_er)";
+        "\tin let <_body> =";
+        "\t     case _data of";
+        "\t       <{'emo_map', _k}> when 'true' ->";
+        "\t\t   case apply 'emo_map_count'/1 (_k) of";
+        "\t\t     <0> when 'true' -> _msg";
+        "\t\t     <_> when 'true' ->";
+        "\t\t\t call 'erlang':'iolist_to_binary'";
+        "\t\t\t   ([_msg, \" (data: \", apply 'emo_map_str'/1 (_data), \")\"])";
+        "\t\t   end";
+        "\t       <_> when 'true' ->";
+        "\t\t   call 'erlang':'iolist_to_binary'";
+        "\t\t     ([_msg, \" (data: \", apply 'emo_to_str'/1 (_data), \")\"])";
+        "\t     end";
+        "\tin do call 'file':'write'(call 'erlang':'whereis'('standard_error'),";
+        Printf.sprintf
+          "\t\t\t [%s, _body, %s])"
+          (lit "uncaught exception: ") (lit "\n");
+        "\t       call 'erlang':'halt'(1)";
+        "";
         param_check_source;
         "";
       ]
@@ -4466,7 +4523,21 @@ let rt_source =
 		#<108>(8,1,'integer',['unsigned'|['big']]),
 		#<115>(8,1,'integer',['unsigned'|['big']]),
 		#<101>(8,1,'integer',['unsigned'|['big']])}#
+	  <'ok'> when 'true' ->
+	      #{#<118>(8,1,'integer',['unsigned'|['big']]),
+		#<111>(8,1,'integer',['unsigned'|['big']]),
+		#<105>(8,1,'integer',['unsigned'|['big']]),
+		#<100>(8,1,'integer',['unsigned'|['big']])}#
 	  <{'emo_atomic', _r}> when 'true' ->
+	      #{#<60>(8,1,'integer',['unsigned'|['big']]),
+		#<97>(8,1,'integer',['unsigned'|['big']]),
+		#<116>(8,1,'integer',['unsigned'|['big']]),
+		#<111>(8,1,'integer',['unsigned'|['big']]),
+		#<109>(8,1,'integer',['unsigned'|['big']]),
+		#<105>(8,1,'integer',['unsigned'|['big']]),
+		#<99>(8,1,'integer',['unsigned'|['big']]),
+		#<62>(8,1,'integer',['unsigned'|['big']])}#
+	  <{'emo_atomic_bytes', _r}> when 'true' ->
 	      #{#<60>(8,1,'integer',['unsigned'|['big']]),
 		#<97>(8,1,'integer',['unsigned'|['big']]),
 		#<116>(8,1,'integer',['unsigned'|['big']]),
@@ -4616,6 +4687,13 @@ let rt_source =
     fun () ->
 	call 'erlang':'error'
 	  ({'emo_runtime_error', #{#<102>(8,1,'integer',['unsigned'|['big']]),#<108>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<97>(8,1,'integer',['unsigned'|['big']]),#<116>(8,1,'integer',['unsigned'|['big']]),#<32>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<118>(8,1,'integer',['unsigned'|['big']]),#<101>(8,1,'integer',['unsigned'|['big']]),#<114>(8,1,'integer',['unsigned'|['big']]),#<102>(8,1,'integer',['unsigned'|['big']]),#<108>(8,1,'integer',['unsigned'|['big']]),#<111>(8,1,'integer',['unsigned'|['big']]),#<119>(8,1,'integer',['unsigned'|['big']])}#})
+
+'emo_float_sqrt'/1 =
+    fun (_x) ->
+	case call 'erlang':'<'(_x, 0.0) of
+	  <'true'> when 'true' -> apply 'emo_float_overflow'/0 ()
+	  <'false'> when 'true' -> call 'math':'sqrt'(_x)
+	end
 
 'emo_div_zero'/0 =
     fun () ->
@@ -6930,19 +7008,74 @@ let rt_source =
 %%   reaches the pairs map through one normalization (`-0.0 + 0.0`),
 %%   so -0.0 and 0.0 are one key while 1 and 1.0 stay distinct.
 
-%% Inside a Map's rendering and its get-miss message, a string shows
-%% quoted — the interpreter's debug form; everything else goes through
+%% Inside a Map's rendering, an instance dump and the get-miss message,
+%% a string shows quoted and tuples, arrays, Lists and ArrayBuilders
+%% recurse — the interpreter's debug form; everything else goes through
 %% the shared to_str. On this target a string is a raw binary (a Char
 %% is a one-byte one), so the quote walk is what draws the line.
 
 'emo_map_dbg'/1 =
     fun (_v) ->
-	case call 'erlang':'is_binary'(_v) of
-	  <'true'> when 'true' ->
+	case _v of
+	  <_s> when call 'erlang':'is_binary'(_s) ->
 	      call 'erlang':'iolist_to_binary'
-		(apply 'emo_map_quote'/1 (_v))
-	  <'false'> when 'true' ->
-	      apply 'emo_to_str'/1 (_v)
+		(apply 'emo_map_quote'/1 (_s))
+	  <{'emo_list', _k}> when 'true' ->
+	      call 'erlang':'iolist_to_binary'
+		(apply 'emo_dbg_join'/4
+		   (apply 'emo_list_elems'/1 (_v),
+		    [76, 105, 115, 116, 91], [93], 1))
+	  <{'emo_builder', _k}> when 'true' ->
+	      call 'erlang':'iolist_to_binary'
+		(apply 'emo_dbg_join'/4
+		   (apply 'emo_builder_elems'/1 (_v),
+		    [65, 114, 114, 97, 121, 66, 117, 105, 108, 100, 101, 114, 91],
+		    [93], 1))
+	  <{'emo_array', _k}> when 'true' ->
+	      call 'erlang':'iolist_to_binary'
+		(apply 'emo_dbg_join'/4
+		   (apply 'emo_array_elems'/1 (_v), [91], [93], 1))
+	  <{'emo_map', _k}> when 'true' ->
+	      apply 'emo_map_str'/1 (_v)
+	  <_a> when call 'erlang':'is_list'(_a) ->
+	      call 'erlang':'iolist_to_binary'
+		(apply 'emo_dbg_join'/4 (_a, [91], [93], 1))
+	  <_t> when call 'erlang':'is_tuple'(_t) ->
+	      case call 'erlang':'tuple_size'(_t) of
+		<0> when 'true' ->
+		    call 'erlang':'iolist_to_binary'
+		      (apply 'emo_dbg_join'/4 ([], [40], [41], 1))
+		<_> when 'true' ->
+		    case call 'erlang':'element'(1, _t) of
+		      <'emo_inst'> when 'true' -> apply 'emo_to_str'/1 (_t)
+		      <_> when 'true' ->
+			  call 'erlang':'iolist_to_binary'
+			    (apply 'emo_dbg_join'/4
+			       (call 'erlang':'tuple_to_list'(_t), [40], [41], 1))
+		    end
+	      end
+	  <_other> when 'true' ->
+	      apply 'emo_to_str'/1 (_other)
+	end
+
+'emo_dbg_join'/4 =
+    fun (_elems, _open, _close, _first) ->
+	case _elems of
+	  <[_e | _rest]> when 'true' ->
+	      let <_piece> = apply 'emo_map_dbg'/1 (_e)
+	      in case _first of
+		   <1> when 'true' ->
+		       [_open, _piece
+			| apply 'emo_dbg_join'/4 (_rest, _open, _close, 0)]
+		   <_> when 'true' ->
+		       [[44, 32], _piece
+			| apply 'emo_dbg_join'/4 (_rest, _open, _close, 0)]
+		 end
+	  <[]> when 'true' ->
+	      case _first of
+		<1> when 'true' -> [_open, _close]
+		<_> when 'true' -> [_close]
+	      end
 	end
 
 'emo_map_quote'/1 =
@@ -8833,7 +8966,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
      wrapper's exits — the callers pass borrows), the body's bindings
      claim through emit_let_head, and everything lands in env.owned for
      the exit protocol. *)
-  let emit_def ~(cc : string option)
+  let emit_def ~(cc : string option) ~(void_body : bool)
       ~(params : (string * string * Emo_check.t) list) ~(fname : string)
       ~(body : Emo_ir.stmt list) : unit =
     let name = Emo_ir.sanitize_ident fname in
@@ -8863,7 +8996,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
     env.fname <- fname;
     env.current_class <- cc;
     let before = Buffer.length buf in
-    stmts env body ~exit:(fun inner -> frame_exit env inner);
+    stmts env body ~exit:(fun inner -> frame_exit ~void:void_body env inner);
     let body_text = Buffer.sub buf before (Buffer.length buf - before) in
     Buffer.truncate buf before;
     let inner = body_wrapper ~pool:(not env.pool_free) body_text in
@@ -9079,6 +9212,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       List.iter
         (fun (m : Emo_ir.func) ->
           emit_def ~cc:(Some c.Emo_ir.cname)
+            ~void_body:(m.Emo_ir.fresult = Emo_check.Void)
             ~params:
               (List.mapi
                  (fun i (pname, ty) -> (pname, Printf.sprintf "_p%d" i, ty))
@@ -9091,6 +9225,7 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
     (fun (f : Emo_ir.func) ->
       if f.Emo_ir.fforeign = None then
         emit_def ~cc:None
+          ~void_body:(f.Emo_ir.fresult = Emo_check.Void)
           ~params:
             (List.mapi
                (fun i (pname, ty) -> (pname, Printf.sprintf "_p%d" i, ty))
@@ -9114,7 +9249,8 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
       emit_global_put env g (fun () -> expr env init);
       put env "\n")
     program.Emo_ir.pglobals;
-  stmts env program.Emo_ir.pinit ~exit:(fun inner -> frame_exit env inner);
+  stmts env program.Emo_ir.pinit ~exit:(fun inner ->
+      frame_exit ~void:true env inner);
   let body = Buffer.sub buf before (Buffer.length buf - before) in
   Buffer.truncate buf before;
   (* the loop functions discovered in any body join the definitions
@@ -9133,7 +9269,9 @@ let emit ~(module_name : string) (program : Emo_ir.program) : string =
        ~on_error:
          "\n\
           \t  <{'emo_raise', _er}> when 'true' ->\n\
-          \t      call 'erlang':'throw'({'emo_raise', _er})\n\
+          \t      apply 'emo_uncaught_fail'/1 (_er)\n\
+          \t  <{'emo_raise', _er, _data}> when 'true' ->\n\
+          \t      apply 'emo_uncaught_fail'/2 (_er, _data)\n\
           \t  <{'emo_runtime_error', _msg}> when 'true' ->\n\
           \t      apply 'emo_runtime_fail'/1 (_msg)\n\
           \t  <_T5> when 'true' ->\n\

@@ -463,7 +463,8 @@ let smoke_tests =
             let oc = open_out_bin path in
             output_string oc source;
             close_out oc)
-          [ "beijing.rle"; "dark-road.rle" ];
+          [ "beijing.rle"; "dark-road.rle"; "beijing.thumb.rle";
+            "dark-road.thumb.rle" ];
         Emo_test_support.check_build ~label:"os corpus riscv64 build" (fun () ->
             in_dir scratch (fun () ->
                 Emo_cli.build_file ~entry:"main.emo" ~output:"main.elf"
@@ -753,7 +754,8 @@ let gc_metal_tests =
             let oc = open_out_bin path in
             output_string oc source;
             close_out oc)
-          [ "beijing.rle"; "dark-road.rle" ];
+          [ "beijing.rle"; "dark-road.rle"; "beijing.thumb.rle";
+            "dark-road.thumb.rle" ];
         ignore
           (Sys.command
              (Printf.sprintf "cp %s %s" (Filename.quote demo_elf)

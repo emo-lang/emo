@@ -388,16 +388,32 @@ let store_cache ~(src : string) ~(cache_file : string) : unit =
     prerr_endline
       (Printf.sprintf "emo build: warning: could not write cache %s" cache_file)
 
-let write_cache_string ~(cache_file : string) (contents : string) : unit =
-  let tmp = tmp_sibling cache_file in
+let write_file_atomic ~(path : string) (contents : string) : unit =
+  let tmp = tmp_sibling path in
   try
     let oc = open_out_bin tmp in
     output_string oc contents;
     close_out oc;
-    Unix.rename tmp cache_file
+    Unix.rename tmp path
   with exn ->
     (try Sys.remove tmp with _ -> ());
     raise exn
+
+let write_cache_string ~(cache_file : string) (contents : string) : unit =
+  write_file_atomic ~path:cache_file contents
+
+(* Every build's generated C lives in its own scratch directory under
+   [.emo-build] so concurrent builds in one working directory never
+   overwrite each other's sources while cc is reading them. *)
+let fresh_build_scratch (build_dir : string) : string =
+  let rec go () =
+    let dir = tmp_sibling (Filename.concat build_dir "build") in
+    try
+      Unix.mkdir dir 0o755;
+      dir
+    with Unix.Unix_error (Unix.EEXIST, _, _) -> go ()
+  in
+  go ()
 
 (* ---- The compiled runtime: shared across builds ----
 
@@ -739,132 +755,159 @@ let build_file ~(entry : string) ~(output : string) ~(cclibs : string list)
                   0
                 end
                 else begin
-                  let main_c = Filename.concat build_dir "main.c" in
-                  write main_c main_c_contents;
-                  let runtime_c = Filename.concat build_dir "emo_c_runtime.c" in
-                  write runtime_c Emo_codegen.C.runtime_c;
-                  let runtime_h = Filename.concat build_dir "emo_c_runtime.h" in
-                  write runtime_h Emo_codegen.C.runtime_h;
-                  let defs_h = Filename.concat build_dir "emo_defs.h" in
-                  write defs_h defs_h_contents;
-                  (* cclib entries pass to cc: bare names become -l flags,
-                 anything already flag- or path-shaped passes verbatim. *)
-                  let cclib_flags =
-                    String.concat " "
-                      (List.map
-                         (fun lib ->
-                           if lib <> "" && (lib.[0] = '-' || lib.[0] = '/') then
-                             lib
-                           else "-l" ^ lib)
-                         cclibs)
-                  in
-                  (* The TLS pre-flight probe (step 51): the runtime's own
-                 TLS section, compiled and linked with the TLS
-                 libraries before the real build — a machine without
-                 them, or with one older than the fence's floor, is
-                 refused with the fix instead of raw linker output.
-                 The flags ride the same cclib slot, so a user's -L
-                 reaches the probe too. *)
-                  let tls_linked =
-                    if not uses_tls then true
-                    else begin
-                      let probe_c =
-                        Filename.concat build_dir "emo_tls_probe.c"
+                  let work_dir = fresh_build_scratch build_dir in
+                  Fun.protect
+                    ~finally:(fun () ->
+                      try Emo_project.remove_tree work_dir with _ -> ())
+                    (fun () ->
+                      let main_c = Filename.concat work_dir "main.c" in
+                      write main_c main_c_contents;
+                      let runtime_c =
+                        Filename.concat work_dir "emo_c_runtime.c"
                       in
-                      write probe_c "int main(void) { return 0; }\n";
-                      let probe_bin =
-                        Filename.concat build_dir "emo_tls_probe-bin"
+                      write runtime_c Emo_codegen.C.runtime_c;
+                      let runtime_h =
+                        Filename.concat work_dir "emo_c_runtime.h"
                       in
-                      let probe_cmd =
-                        Printf.sprintf
-                          "%s -std=c11 -DEMO_HAS_TLS -I %s %s %s %s -lm -o %s \
-                           >/dev/null 2>&1"
-                          (Filename.quote cc) (Filename.quote build_dir)
-                          (Filename.quote runtime_c) (Filename.quote probe_c)
-                          cclib_flags (Filename.quote probe_bin)
+                      write runtime_h Emo_codegen.C.runtime_h;
+                      let defs_h = Filename.concat work_dir "emo_defs.h" in
+                      write defs_h defs_h_contents;
+                      (* Scripts and tests read the fixed-name copies under
+                     [build_dir]; publish them atomically so a concurrent
+                     build never sees a half-written source. *)
+                      write_file_atomic
+                        ~path:(Filename.concat build_dir "main.c")
+                        main_c_contents;
+                      write_file_atomic
+                        ~path:(Filename.concat build_dir "emo_c_runtime.c")
+                        Emo_codegen.C.runtime_c;
+                      write_file_atomic
+                        ~path:(Filename.concat build_dir "emo_c_runtime.h")
+                        Emo_codegen.C.runtime_h;
+                      write_file_atomic
+                        ~path:(Filename.concat build_dir "emo_defs.h")
+                        defs_h_contents;
+                      (* cclib entries pass to cc: bare names become -l flags,
+                     anything already flag- or path-shaped passes verbatim. *)
+                      let cclib_flags =
+                        String.concat " "
+                          (List.map
+                             (fun lib ->
+                               if lib <> "" && (lib.[0] = '-' || lib.[0] = '/')
+                               then lib
+                               else "-l" ^ lib)
+                             cclibs)
                       in
-                      Emo_tool.run_status probe_cmd = 0
-                    end
-                  in
-                  if not tls_linked then begin
-                    prerr_endline
-                      "emo build: linking the program's TLS failed — install \
-                       the OpenSSL development files (Linux: the libssl-dev \
-                       package or its equivalent), or pass a custom location \
-                       with --cclib=-L<dir> --cclib=-lssl --cclib=-lcrypto \
-                       (Homebrew's openssl@3, say). Headers are never needed — \
-                       the runtime declares its TLS subset itself.";
-                    69
-                  end
-                  else
-                    (* -lm carries the runtime's math functions (sqrt,
-                   floor, ceil, trunc); macOS folds libm into libSystem,
-                   so the flag is a no-op there and the fix on glibc,
-                   where those symbols live in a separate library. It
-                   stays after cclib_flags so a package's own library
-                   (sqlite3, say) resolves its math imports too. *)
-                    let cflag_flags =
-                      String.concat " " (List.map Filename.quote cflags)
-                    in
-                    let base_flags =
-                      [
-                        "-O2";
-                        "-ffp-contract=off";
-                        "-std=c11";
-                        "-Wall";
-                        "-Wno-deprecated-declarations";
-                      ]
-                    in
-                    let base_flags_str =
-                      String.concat " " (List.map Filename.quote base_flags)
-                    in
-                    (* The runtime's object is identical across programs
-                       for the same flags; compile it once into the
-                       shared cache. Any cclib that is a compile option
-                       (-D, -I, -f...) rides the runtime's compile too. *)
-                    let runtime_compile_flags =
-                      base_flags @ cflags
-                      @ List.filter
-                          (fun lib ->
-                            String.length lib >= 2
-                            && lib.[0] = '-'
-                            && (not (String.starts_with ~prefix:"-l" lib))
-                            && (not (String.starts_with ~prefix:"-L" lib))
-                            && (not (String.starts_with ~prefix:"-F" lib))
-                            && (not (String.starts_with ~prefix:"-o" lib))
-                            && (not
-                                  (String.starts_with ~prefix:"-framework" lib))
-                            && not (String.starts_with ~prefix:"-Wl," lib))
-                          cclibs
-                    in
-                    let runtime_arg =
-                      match
-                        cached_c_runtime ~build_dir ~cc
-                          ~compile_flags:runtime_compile_flags
-                      with
-                      | Some obj -> Filename.quote obj
-                      | None -> Filename.quote runtime_c
-                    in
-                    let cmd =
-                      Printf.sprintf "%s %s -I %s %s %s %s %s -lm -o %s"
-                        (Filename.quote cc) base_flags_str
-                        (Filename.quote build_dir) cflag_flags
-                        (Filename.quote main_c) runtime_arg cclib_flags
-                        (Filename.quote output)
-                    in
-                    let exit_code = Emo_tool.run_status cmd in
-                    if exit_code <> 0 then begin
-                      prerr_endline
-                        (Printf.sprintf
-                           "emo build: the C compiler failed (exit %d)"
-                           exit_code);
-                      70
-                    end
-                    else begin
-                      store_cache ~src:output ~cache_file:cache_binary;
-                      Printf.printf "built %s\n" output;
-                      0
-                    end
+                      (* The TLS pre-flight probe (step 51): the runtime's own
+                     TLS section, compiled and linked with the TLS
+                     libraries before the real build — a machine without
+                     them, or with one older than the fence's floor, is
+                     refused with the fix instead of raw linker output.
+                     The flags ride the same cclib slot, so a user's -L
+                     reaches the probe too. *)
+                      let tls_linked =
+                        if not uses_tls then true
+                        else begin
+                          let probe_c =
+                            Filename.concat work_dir "emo_tls_probe.c"
+                          in
+                          write probe_c "int main(void) { return 0; }\n";
+                          let probe_bin =
+                            Filename.concat work_dir "emo_tls_probe-bin"
+                          in
+                          let probe_cmd =
+                            Printf.sprintf
+                              "%s -std=c11 -DEMO_HAS_TLS -I %s %s %s %s -lm -o \
+                               %s >/dev/null 2>&1"
+                              (Filename.quote cc) (Filename.quote work_dir)
+                              (Filename.quote runtime_c)
+                              (Filename.quote probe_c) cclib_flags
+                              (Filename.quote probe_bin)
+                          in
+                          Emo_tool.run_status probe_cmd = 0
+                        end
+                      in
+                      if not tls_linked then begin
+                        prerr_endline
+                          "emo build: linking the program's TLS failed — \
+                           install the OpenSSL development files (Linux: the \
+                           libssl-dev package or its equivalent), or pass a \
+                           custom location with --cclib=-L<dir> --cclib=-lssl \
+                           --cclib=-lcrypto (Homebrew's openssl@3, say). \
+                           Headers are never needed — the runtime declares its \
+                           TLS subset itself.";
+                        69
+                      end
+                      else
+                        (* -lm carries the runtime's math functions (sqrt,
+                       floor, ceil, trunc); macOS folds libm into libSystem,
+                       so the flag is a no-op there and the fix on glibc,
+                       where those symbols live in a separate library. It
+                       stays after cclib_flags so a package's own library
+                       (sqlite3, say) resolves its math imports too. *)
+                        let cflag_flags =
+                          String.concat " " (List.map Filename.quote cflags)
+                        in
+                        let base_flags =
+                          [
+                            "-O2";
+                            "-ffp-contract=off";
+                            "-std=c11";
+                            "-Wall";
+                            "-Wno-deprecated-declarations";
+                          ]
+                        in
+                        let base_flags_str =
+                          String.concat " " (List.map Filename.quote base_flags)
+                        in
+                        (* The runtime's object is identical across programs
+                           for the same flags; compile it once into the
+                           shared cache. Any cclib that is a compile option
+                           (-D, -I, -f...) rides the runtime's compile too. *)
+                        let runtime_compile_flags =
+                          base_flags @ cflags
+                          @ List.filter
+                              (fun lib ->
+                                String.length lib >= 2
+                                && lib.[0] = '-'
+                                && (not (String.starts_with ~prefix:"-l" lib))
+                                && (not (String.starts_with ~prefix:"-L" lib))
+                                && (not (String.starts_with ~prefix:"-F" lib))
+                                && (not (String.starts_with ~prefix:"-o" lib))
+                                && (not
+                                      (String.starts_with ~prefix:"-framework"
+                                         lib))
+                                && not (String.starts_with ~prefix:"-Wl," lib))
+                              cclibs
+                        in
+                        let runtime_arg =
+                          match
+                            cached_c_runtime ~build_dir:work_dir ~cc
+                              ~compile_flags:runtime_compile_flags
+                          with
+                          | Some obj -> Filename.quote obj
+                          | None -> Filename.quote runtime_c
+                        in
+                        let cmd =
+                          Printf.sprintf "%s %s -I %s %s %s %s %s -lm -o %s"
+                            (Filename.quote cc) base_flags_str
+                            (Filename.quote work_dir) cflag_flags
+                            (Filename.quote main_c) runtime_arg cclib_flags
+                            (Filename.quote output)
+                        in
+                        let exit_code = Emo_tool.run_status cmd in
+                        if exit_code <> 0 then begin
+                          prerr_endline
+                            (Printf.sprintf
+                               "emo build: the C compiler failed (exit %d)"
+                               exit_code);
+                          70
+                        end
+                        else begin
+                          store_cache ~src:output ~cache_file:cache_binary;
+                          Printf.printf "built %s\n" output;
+                          0
+                        end)
                 end
             | "riscv64" ->
                 (* Emit RV64 assembly for the GNU cross binutils: one
@@ -886,102 +929,109 @@ let build_file ~(entry : string) ~(output : string) ~(cclibs : string list)
                   if Filename.check_suffix output ".elf" then output
                   else output ^ ".elf"
                 in
-                let asm_file = Filename.concat build_dir "emo_main.s" in
-                let obj_file = Filename.concat build_dir "emo_main.o" in
-                let native_obj = Filename.concat build_dir "emo_native.o" in
-                let ld_file = Filename.concat build_dir "emo_link.ld" in
-                let write path contents =
-                  let oc = open_out_bin path in
-                  output_string oc contents;
-                  close_out oc
-                in
-                write asm_file asm;
-                let script =
-                  match native.Emo_project.ni_link_script with
-                  | Some script -> script
-                  | None ->
-                      write ld_file (Emo_codegen.Riscv.linker_script ~profile);
-                      ld_file
-                in
-                let prefix = riscv_binutils_prefix () in
-                begin match prefix with
-                | None ->
-                    prerr_endline
-                      "emo build: the riscv64 target needs the GNU cross \
-                       binutils on PATH — riscv64-unknown-elf-as/-ld or \
-                       riscv64-elf-as/-ld";
-                    69
-                | Some prefix ->
-                    let as_cmd =
-                      Printf.sprintf "%s-as -march=rv64gc -mabi=lp64d %s -o %s"
-                        prefix (Filename.quote asm_file)
-                        (Filename.quote obj_file)
+                let work_dir = fresh_build_scratch build_dir in
+                Fun.protect
+                  ~finally:(fun () ->
+                    try Emo_project.remove_tree work_dir with _ -> ())
+                  (fun () ->
+                    let asm_file = Filename.concat work_dir "emo_main.s" in
+                    let obj_file = Filename.concat work_dir "emo_main.o" in
+                    let native_obj = Filename.concat work_dir "emo_native.o" in
+                    let ld_file = Filename.concat work_dir "emo_link.ld" in
+                    let write path contents =
+                      let oc = open_out_bin path in
+                      output_string oc contents;
+                      close_out oc
                     in
-                    let exit_code = Emo_tool.run_status as_cmd in
-                    (* The package sources assemble as one unit beside the
-                   program — the boot stub first, then the plain sources;
-                   each file owns its section directives, the plain
-                   assembly discipline. *)
-                    let package_sources =
-                      match native.Emo_project.ni_runtime with
-                      | Some stub -> stub :: native.Emo_project.ni_asm
-                      | None -> native.Emo_project.ni_asm
+                    write asm_file asm;
+                    let script =
+                      match native.Emo_project.ni_link_script with
+                      | Some script -> script
+                      | None ->
+                          write ld_file
+                            (Emo_codegen.Riscv.linker_script ~profile);
+                          ld_file
                     in
-                    let exit_code =
-                      if exit_code <> 0 then exit_code
-                      else
-                        match package_sources with
-                        | [] -> 0
-                        | sources ->
-                            (* `.incbin` in a package source resolves against
-                           the directories its files live in, so the
-                           image's data rides the package tree wherever
-                           the build runs from. *)
-                            let include_flags =
-                              sources |> List.map Filename.dirname
-                              |> List.sort_uniq compare
-                              |> List.map (fun d -> " -I " ^ Filename.quote d)
-                              |> String.concat ""
-                            in
+                    let prefix = riscv_binutils_prefix () in
+                    match prefix with
+                    | None ->
+                        prerr_endline
+                          "emo build: the riscv64 target needs the GNU cross \
+                           binutils on PATH — riscv64-unknown-elf-as/-ld or \
+                           riscv64-elf-as/-ld";
+                        69
+                    | Some prefix ->
+                        let as_cmd =
+                          Printf.sprintf
+                            "%s-as -march=rv64gc -mabi=lp64d %s -o %s" prefix
+                            (Filename.quote asm_file) (Filename.quote obj_file)
+                        in
+                        let exit_code = Emo_tool.run_status as_cmd in
+                        (* The package sources assemble as one unit beside the
+                       program — the boot stub first, then the plain sources;
+                       each file owns its section directives, the plain
+                       assembly discipline. *)
+                        let package_sources =
+                          match native.Emo_project.ni_runtime with
+                          | Some stub -> stub :: native.Emo_project.ni_asm
+                          | None -> native.Emo_project.ni_asm
+                        in
+                        let exit_code =
+                          if exit_code <> 0 then exit_code
+                          else
+                            match package_sources with
+                            | [] -> 0
+                            | sources ->
+                                (* `.incbin` in a package source resolves against
+                               the directories its files live in, so the
+                               image's data rides the package tree wherever
+                               the build runs from. *)
+                                let include_flags =
+                                  sources |> List.map Filename.dirname
+                                  |> List.sort_uniq compare
+                                  |> List.map (fun d ->
+                                      " -I " ^ Filename.quote d)
+                                  |> String.concat ""
+                                in
+                                Emo_tool.run_status
+                                  (Printf.sprintf
+                                     "%s-as -march=rv64gc -mabi=lp64d%s %s -o \
+                                      %s"
+                                     prefix include_flags
+                                     (String.concat " "
+                                        (List.map Filename.quote sources))
+                                     (Filename.quote native_obj))
+                        in
+                        let objects =
+                          if package_sources = [] then Filename.quote obj_file
+                          else
+                            (* The package's object links first: OpenSBI enters at
+                           the image's load address, not the ELF entry, so the
+                           boot stub must open .text — the load order the
+                           default image lays out too. *)
+                            Filename.quote native_obj ^ " "
+                            ^ Filename.quote obj_file
+                        in
+                        let exit_code =
+                          if exit_code <> 0 then exit_code
+                          else
                             Emo_tool.run_status
-                              (Printf.sprintf
-                                 "%s-as -march=rv64gc -mabi=lp64d%s %s -o %s"
-                                 prefix include_flags
-                                 (String.concat " "
-                                    (List.map Filename.quote sources))
-                                 (Filename.quote native_obj))
-                    in
-                    let objects =
-                      if package_sources = [] then Filename.quote obj_file
-                      else
-                        (* The package's object links first: OpenSBI enters at
-                       the image's load address, not the ELF entry, so the
-                       boot stub must open .text — the load order the
-                       default image lays out too. *)
-                        Filename.quote native_obj ^ " "
-                        ^ Filename.quote obj_file
-                    in
-                    let exit_code =
-                      if exit_code <> 0 then exit_code
-                      else
-                        Emo_tool.run_status
-                          (Printf.sprintf "%s-ld -T %s %s -o %s" prefix
-                             (Filename.quote script) objects
-                             (Filename.quote out))
-                    in
-                    if exit_code <> 0 then begin
-                      prerr_endline
-                        (Printf.sprintf
-                           "emo build: the riscv64 cross binutils failed (exit \
-                            %d)"
-                           exit_code);
-                      70
-                    end
-                    else begin
-                      Printf.printf "built %s\n" out;
-                      0
-                    end
-                end
+                              (Printf.sprintf "%s-ld -T %s %s -o %s" prefix
+                                 (Filename.quote script) objects
+                                 (Filename.quote out))
+                        in
+                        if exit_code <> 0 then begin
+                          prerr_endline
+                            (Printf.sprintf
+                               "emo build: the riscv64 cross binutils failed \
+                                (exit %d)"
+                               exit_code);
+                          70
+                        end
+                        else begin
+                          Printf.printf "built %s\n" out;
+                          0
+                        end)
             (* cache miss *)
             | other ->
                 prerr_endline

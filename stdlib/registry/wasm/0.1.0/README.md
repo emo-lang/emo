@@ -83,9 +83,11 @@ defined type is below another by that identity or by a declared
 supertype chain. A constant expression is `t.const`, `ref.null`,
 `ref.func`, `global.get` of an imported immutable global, or a GC
 constructor (`struct.new`, `array.new`, `ref.i31`, the extern
-conversions). Out and refusing at decode: v128
-values and the multi-memory memarg flag, exception handling, threads,
-memory64, and multiple memories. Names must be valid UTF-8 by the
+conversions). Out and refusing at decode: the multi-memory memarg
+flag, exception handling, threads, memory64, and multiple memories.
+The GC corpus's vector-array modules also pin the `v128` value type
+and `i32x4.extract_lane` decoding/validation; vector execution itself
+stays out. Names must be valid UTF-8 by the
 spec's definition. A non-constant but well-formed instruction reports
 `invalid`, not `malformed`, and every `unknown` diagnostic of an
 indexed thing carries the index (`unknown function 7`, `unknown local

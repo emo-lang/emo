@@ -50,13 +50,15 @@ BEAM 后端把 small integer 掩码到有符号 64 位，因为 Erlang 整数是
 `f64`、Erlang float、TypeScript 后端的 JS `number`——并共享一条
 各目标一致的规则(2026-12-19 定案,关闭 T-05 分歧):**浮点值处处
 有限。** 无穷与 NaN 在 Emo 里不是值;BEAM 装不下它们(Erlang float
-天生有限,`from_bits` 在那里本就拒绝非有限的位型),所以任何目标
-都不会回答一个:
+天生有限),所以任何目标都不会回答一个:
 
 - 除以零或对零取余(`-0.0` 也在内)在运行期拒绝,用求值器自己的
   句子(`division by zero`,E3005)。
 - IEEE 答案非有限的算术(`1.0e200 * 1.0e200`、
   `1.0e308 / 1.0e-308`)拒绝,报 `float overflow`(E3015)。
+- 负数的 `sqrt` 拒绝,报 `float overflow`(E3015)。
+- `Float64.from_bits` 拒绝非有限的位型(全 1 指数),报
+  `from_bits met a NaN payload`,与 BEAM 的拒绝一致。
 - 超出 binary64 范围的字面量(`1.0e400`)在编译期拒绝(E1006),
   与字节、整数字面量的拒绝同一族。
 

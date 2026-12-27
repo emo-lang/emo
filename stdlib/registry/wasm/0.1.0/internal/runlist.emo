@@ -20,7 +20,9 @@
 // `@<name-hex>` for a named one. An `invoke`/`get` carries its
 // expected values after `=`; a bare action or a trap has none. Value
 // words are `i:<u32>`, `I:<i64>`, `f:<u32 bits>`, `F:<i64 bits>`,
-// `ref.null`, `ref.extern:<n>`, `ref.func:<n>`, and the NaN classes
+// `ref.null`, `ref.extern:<n>`, `ref.func:<n>`, `ref.host:<n>`, the
+// GC patterns `ref.extern`, `ref.any`, `ref.eq`, `ref.i31`,
+// `ref.struct`, `ref.array`, `ref.exn`, and the NaN classes
 // `nan:canonical` / `nan:arithmetic`.
 //
 // The codec is pure shape-checking here: a line that does not parse is
@@ -58,7 +60,10 @@ def digits_ok(src Bytes, i Int64, n Int64) Bool {
 
 // Whether a value word is well-formed.
 def value_ok(w String) Bool {
-  if w == "ref.null" || w == "nan:canonical" || w == "nan:arithmetic" {
+  if w == "ref.null" || w == "nan:canonical" || w == "nan:arithmetic"
+    || w == "ref.extern" || w == "ref.any" || w == "ref.eq"
+    || w == "ref.i31" || w == "ref.struct" || w == "ref.array"
+    || w == "ref.exn" {
     return true
   }
   if w.starts_with("i:") || w.starts_with("I:") || w.starts_with("f:")
@@ -67,6 +72,9 @@ def value_ok(w String) Bool {
   }
   if w.starts_with("ref.extern:") {
     return decimal_ok(w.substring(11, w.length() - 11))
+  }
+  if w.starts_with("ref.host:") {
+    return decimal_ok(w.substring(9, w.length() - 9))
   }
   if w.starts_with("ref.func:") {
     return decimal_ok(w.substring(9, w.length() - 9))
@@ -412,11 +420,17 @@ def parse_value(word String) (Int64, Int64) {
   if word == "ref.null" {
     return (112, -1)
   }
+  if word == "ref.extern" {
+    return (internal.value.v_externref, 0)
+  }
   if word.starts_with("ref.extern:") {
-    return (111, internal.value.parse_dec(tail(word, 11)))
+    return (internal.value.v_externref, internal.value.parse_dec(tail(word, 11)))
+  }
+  if word.starts_with("ref.host:") {
+    return (internal.value.v_hostref, internal.value.parse_dec(tail(word, 9)))
   }
   if word.starts_with("ref.func:") {
-    return (112, internal.value.parse_dec(tail(word, 9)))
+    return (internal.value.v_funcref, internal.value.parse_dec(tail(word, 9)))
   }
   return (127, 0)
 }

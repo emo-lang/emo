@@ -41,6 +41,11 @@ const v_externref = 111
 // anyref of kind `k` travels as `v_wrap + k`.
 const v_wrap = 64
 
+// The internalized host reference kind: any.convert_extern shifts the
+// host externref kind back by v_wrap, and extern.convert_any shifts it
+// forward again.
+const v_hostref = v_externref - v_wrap
+
 // ---- constructors ----
 
 def mask32(x Int64) Int64 {
@@ -184,6 +189,28 @@ def matches(v (Int64, Int64), word String) Bool {
   if word == "ref.null" {
     return is_null(v)
   }
+  if word == "ref.any" {
+    return v[1] >= 0 && (v[0] == v_hostref || (v[0] >= 106 && v[0] <= 110))
+  }
+  if word == "ref.eq" {
+    return v[1] >= 0 && (v[0] == 108 || v[0] == 107 || v[0] == 106)
+  }
+  if word == "ref.i31" {
+    return v[1] >= 0 && v[0] == 108
+  }
+  if word == "ref.struct" {
+    return v[1] >= 0 && v[0] == 107
+  }
+  if word == "ref.array" {
+    return v[1] >= 0 && v[0] == 106
+  }
+  if word == "ref.exn" {
+    return v[1] >= 0 && v[0] == 105
+  }
+  if word == "ref.extern" {
+    return v[1] >= 0
+      && (v[0] == v_externref || (v[0] >= v_wrap + 106 && v[0] <= v_wrap + 115))
+  }
   if word == "nan:canonical" {
     return is_nan_class(v, true)
   }
@@ -206,6 +233,9 @@ def matches(v (Int64, Int64), word String) Bool {
   }
   if word.starts_with("ref.extern:") {
     return v[0] == v_externref && v[1] == parse_dec(rest(word, 11))
+  }
+  if word.starts_with("ref.host:") {
+    return v[0] == v_hostref && v[1] == parse_dec(rest(word, 9))
   }
   if word.starts_with("ref.func:") {
     // the function index: the owning instance is whoever was invoked

@@ -829,7 +829,7 @@ let rec closure_free ~(cparams : (string * Emo_check.t) list)
         List.iter ex args
     | Builtin { args; _ } | Runtime_impl { args; _ } -> List.iter ex args
     | Box_new x | Atomic_new x | Bytes_new x | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Make_exception { message; data } ->
         ex message;
         Option.iter ex data
@@ -888,7 +888,8 @@ let rec closure_free ~(cparams : (string * Emo_check.t) list)
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ | Break | Continue -> ()
@@ -936,7 +937,7 @@ let rec captured_names (body : Emo_ir.stmt list) : string list =
         List.iter ex args
     | Builtin { args; _ } | Runtime_impl { args; _ } -> List.iter ex args
     | Box_new x | Atomic_new x | Bytes_new x | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Make_exception { message; data } ->
         ex message;
         Option.iter ex data
@@ -984,7 +985,8 @@ let rec captured_names (body : Emo_ir.stmt list) : string list =
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ | Break | Continue -> ()
@@ -1041,7 +1043,10 @@ let rec expr_depth (e : Emo_ir.expr) : int =
       1 + List.length args
       + List.fold_left (fun acc a -> max acc (expr_depth a)) 0 (self_ :: args)
   | Box_new x | Atomic_new x | Bytes_new x -> 1 + expr_depth x
-  | Make_exception { message; _ } -> 1 + expr_depth message
+  | Make_exception { message; data } ->
+      1
+      + max (expr_depth message)
+          (match data with Some d -> expr_depth d | None -> 0)
   | Map_lit pairs ->
       1 + List.fold_left (fun acc pair -> max acc (expr_depth pair)) 0 pairs
   | Do_spawn { args; _ } ->
@@ -1400,7 +1405,7 @@ let rec pool_expr env (ctr : int ref) (e : Emo_ir.expr) : unit =
          shadowing [cell_live] keeps exact is not its to mirror; the
          overcount only widens the frame. *)
       if List.mem n env.captured && may_own e.Emo_ir.ety then incr ctr
-  | Const _ | Type_ref _ | Make_enum _ -> ()
+  | Const _ | Void_value | Type_ref _ | Make_enum _ -> ()
   | Builder_new -> if may_own e.Emo_ir.ety then incr ctr
 
 let rec pool_stmt env (ctr : int ref) (f : frame) (s : Emo_ir.stmt) : unit =
@@ -1473,7 +1478,10 @@ let rec pool_stmt env (ctr : int ref) (f : frame) (s : Emo_ir.stmt) : unit =
       pool_expr env ctr value;
       pool_box env ctr value.Emo_ir.ety
   | Check_params _ -> ()
-  | Raise _ -> () (* the raise never returns; its value pools nowhere *)
+  | Raise e ->
+      (* the raise never returns, but its operand still births before
+         emo_raise reads it, so the frame pool must size for it *)
+      pool_expr env ctr e
 
 let pool_scan env (f : frame) (body : Emo_ir.stmt list) : unit =
   let ctr = ref 0 in
@@ -1759,6 +1767,7 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       else put env "    la a0, %s\n" (cell_label env i 0)
   | Const (Emo_ast.L_bool b) ->
       put env "    li a0, %d\n" (if b then bool_true else bool_false)
+  | Void_value -> put env "    li a0, %d\n" void_imm
   | Const (Emo_ast.L_char c) -> put env "    li a0, %d\n" (char_imm c)
   | Const (Emo_ast.L_byte n) -> put env "    li a0, %d\n" (byte_imm n)
   | Const (Emo_ast.L_float f) ->
@@ -2025,14 +2034,15 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
           if name = "append" then adopt env
       | Emo_check.BuilderType elem ->
           if
-            (* to_array answers a fresh array born claimed; get answers a
+            (* to_array answers a fresh array born claimed; to_string
+               answers a fresh String born claimed; get answers a
                claimed word through the tagged entry (a dynamic frame's
                read, or a native frame's bare builder — its element type
                stays Unknown, so the value keeps the tagged word the
                representation rule promises); the raw entry's read in a
                native frame hands the value itself over, no claim owed
                (TOFIX T-14); push answers the builder itself, a borrow *)
-            name = "to_array"
+            name = "to_array" || name = "to_string"
           then adopt env
           else if name = "get" then
             if env.native && elem <> Emo_check.Unknown then () else adopt env
@@ -2437,12 +2447,19 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       call_runtime env "emo_builder_new";
       pool_result env e.Emo_ir.ety
   | Make_exception { message; data } -> (
-      (* the c host's own rule: the exception value IS the message cell,
-         the claim passing through untouched; a data map renders with the
-         message on the other hosts and waits for its metal turn *)
+      (* the c host's own rule: no data passes the message cell through
+         untouched; a data map renders its debug form beside the message
+         when non-empty, through the runtime helper *)
       match data with
       | None -> emit_expr env (d + 1) message
-      | Some _ -> refuse "an exception with a data map")
+      | Some data ->
+          let msg_slot = temp_offset env d in
+          emit_expr env (d + 1) message;
+          put env "    sd a0, %d(sp)\n" msg_slot;
+          emit_expr env (d + 1) data;
+          put env "    mv a1, a0\n";
+          put env "    ld a0, %d(sp)\n" msg_slot;
+          call_runtime env "emo_make_exception_data")
   | Map_lit pairs ->
       (* the metal's Map (step 91): the empty table first, then each
          pair's insert — the map's word spilled across the pairs the
@@ -3821,6 +3838,25 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
       put env "1:\n";
       put env "    slli a0, t0, 4\n";
       put env "    ori a0, a0, 7\n"
+  | "from_bits", [ x ]
+    when match self_.Emo_ir.desc with
+         | Emo_ir.Type_ref "Float64" -> true
+         | _ -> false ->
+      emit_expr env (d + 1) x;
+      box_if_numeric env x.Emo_ir.ety;
+      put env "    andi a0, a0, -32\n";
+      put env "    ld t0, 8(a0)\n";
+      put env "    srli t1, t0, 52\n";
+      put env "    andi t1, t1, 2047\n";
+      put env "    li t2, 2047\n";
+      let ok = fresh_label env "bitsok" in
+      put env "    bne t1, t2, %s\n" ok;
+      put env "    la a0, msg_from_bits_nan\n";
+      put env "    la a1, msg_from_bits_nan_end\n";
+      call_runtime env "emo_fail";
+      put env "%s:\n" ok;
+      put env "    fmv.d.x fa0, t0\n";
+      if boxed then box_result env "emo_box_f64"
   | _ -> (
       (* a dynamic receiver: the runtime dispatches by name — the
          instance's method table first, then the scalar builtins (the c
@@ -3935,6 +3971,25 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               if boxed then box_result env "emo_box_i64"
           | "to_string", [] -> dynamic ()
           | _ -> refuse (Printf.sprintf "the String method `%s`" name))
+      | Emo_check.Float64 when name = "sqrt" && args = [] ->
+          emit_expr env d self_;
+          if boxed then begin
+            put env "    andi t0, a0, -32\n";
+            put env "    fld fa0, 8(t0)\n"
+          end;
+          put env "    fsqrt.d fa0, fa0\n";
+          let ok = fresh_label env "sqrtok" in
+          put env "    fmv.x.d t0, fa0\n";
+          put env "    srli t0, t0, 52\n";
+          put env "    andi t0, t0, 2047\n";
+          put env "    li t1, 2047\n";
+          put env "    bne t0, t1, %s\n" ok;
+          let label = string_label env "float overflow" in
+          put env "    la a0, %s\n" label;
+          put env "    la a1, %s_end\n" label;
+          call_runtime env "emo_fail";
+          put env "%s:\n" ok;
+          if boxed then box_result env "emo_box_f64"
       | Emo_check.Float64 when name = "to_int64" && args = [] ->
           (* the truncating conversion every hosted target answers —
              toward zero, `rtz` — on the raw double: fa0 in a native
@@ -4141,6 +4196,9 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
           | "keys", [] ->
               emit_expr env d self_;
               call_runtime env "emo_map_keys"
+          | "to_string", [] ->
+              emit_expr env d self_;
+              call_runtime env "emo_to_string"
           | _ -> refuse (Printf.sprintf "the Map method `%s`" name))
       | Emo_check.Bytes -> (
           (* the mutable byte buffer (T8.24): every accessor is a
@@ -4404,6 +4462,9 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
           | "to_array", [] ->
               emit_expr env d self_;
               call_runtime env "emo_builder_to_array"
+          | "to_string", [] ->
+              emit_expr env d self_;
+              call_runtime env "emo_to_string"
           | _ -> refuse (Printf.sprintf "the ArrayBuilder method `%s`" name))
       | _ -> dynamic ())
 
@@ -4614,7 +4675,7 @@ and emit_tail env (e : Emo_ir.expr) : bool =
           true
       | None -> false)
   | Call_value { f; args }
-    when result_compatible R_word (mine ()) && not (crossing None args) ->
+    when mine () = R_word && not (crossing None args) ->
       let ff = frame () in
       let fslot = temp_offset env 0 in
       emit_expr env 1 f;
@@ -5116,14 +5177,23 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
         (* the claim rides home to the caller, whose site pools it *)
         if f.fconv.cresult = R_word && slot_owns env e.Emo_ir.ety then
           put env "    call emo_retain\n";
-        (* a bare `return` in a Void body leaves the last internal word
-           in a0 — the same nothing-answer the fall-off normalizes, and
-           a typed-conv Void method (R_void) hands it to a gradual
-           caller's pool just the same *)
-        if
-          (f.fconv.cresult = R_word || f.fconv.cresult = R_void)
-          && e.Emo_ir.ety = Emo_check.Void
-        then put env "    li a0, %d\n" void_imm;
+        (* a bare `return` in a Void body answers the Void immediate; a
+           Void body carrying a lowerer-made closure tail call answers
+           the callee's value, boxing a native numeric result into the
+           tagged word the caller reads *)
+        (match f.fconv.cresult with
+        | R_void when e.Emo_ir.ety = Emo_check.Void ->
+            put env "    li a0, %d\n" void_imm
+        | R_void -> (
+            match e.Emo_ir.ety with
+            | Emo_check.Int64 when env.native ->
+                call_runtime env "emo_box_i64"
+            | Emo_check.Float64 when env.native ->
+                call_runtime env "emo_box_f64"
+            | _ -> ())
+        | R_word when e.Emo_ir.ety = Emo_check.Void ->
+            put env "    li a0, %d\n" void_imm
+        | _ -> ());
         if (not env.native) && not (List.mem f.fname !const_thunks) then
           emit_unbox_result env f.fconv.cresult;
         if env.owned <> [] then begin
@@ -5858,50 +5928,12 @@ let emit_function env ~(label : string) ~(fname : string)
   if !gctr > f.pool then f.pool <- !gctr;
   put env "%s:\n" f.body_start;
   emit_stmts env body;
-  (* Fall-off: the statement walk already left a final expression
-     statement's value in a0 (fa0 for a Float64-typed fall-off in a
-     native body); a Void body just returns. The result's claim rides
-     home to the caller — taken only when the body's last statement
-     really is a value expression of a claimable type (T8.7's pool). *)
-  (match (conv.cresult, List.rev body) with
-  | (R_int64 | R_float64), Emo_ir.Effect e :: _ ->
-      unbox_result_mismatch env conv.cresult e.Emo_ir.ety
+  (* Fall-off: a body that reaches here is a Void block — a def with
+     a value result returns through `Return_stmt`'s jump — so whatever
+     the last statement left in a0 answers the Void immediate. *)
+  (match conv.cresult with
+  | R_word | R_void -> put env "    li a0, %d\n" void_imm
   | _ -> ());
-  if conv.cresult = R_word then begin
-    (* a trailing expression whose type names a claimable kind hands
-       its value to the caller — the counted kinds since the mailbox's
-       accounting (T18.1): a tuple or array answer whose birth claim
-       the drain releases would hand the caller a freed block. An
-       Unknown one keeps the old no-retain shape: println and friends
-       leave nothing honest in a0, and a retain over that garbage
-       writes a header wherever the word points. *)
-    let trailing_claims =
-      match List.rev body with
-      | Emo_ir.Effect e :: _ -> (
-          match e.Emo_ir.ety with
-          | Emo_check.Unknown -> false
-          | _ -> slot_owns env e.Emo_ir.ety)
-      | _ -> false
-    in
-    if trailing_claims then put env "    call emo_retain\n"
-  end;
-  (* The nothing-answer: a body whose last statement is no value
-     expression at all (a void `if`, a loop) — or whose trailing
-     statement is a Void call — leaves the last internal word in a0,
-     and a dynamic call site pools that word as the answer and its
-     drain releases a claim nobody handed over: the generic tree's
-     premature free (an erased-T receiver's Void method). This rides
-     every convention — a typed-conv Void body (R_void) reaches here
-     with its merge's leftover in a0 just the same, and its gradual
-     callers pool whatever lands. Answer the Void immediate — its own
-     kind, so a gradual holder tells Void from Bool false — one a
-     dynamic caller may pool and release without harm (an immediate,
-     no-op). *)
-  (match List.rev body with
-  | Emo_ir.Effect e :: _ when e.Emo_ir.ety <> Emo_check.Void -> ()
-  | _ ->
-      if conv.cresult = R_word || conv.cresult = R_void then
-        put env "    li a0, %d\n" void_imm);
   (* a dynamic body returning a raw Int64/Float64 unboxes before the
      unwind and drain release the local cells it may have read from *)
   if not native then emit_unbox_result env conv.cresult;
@@ -9973,12 +10005,23 @@ emo_dyn_method:
     beq t1, t4, .Ldm_sc_ts
     li t4, 6
     beq t1, t4, .Ldm_sc_len
-    # an Array cell also answers append; a Box answers read/replace
+    # an Array cell also answers append/sort; a Box answers read/replace
     li t4, 8
     beq t2, t4, .Ldm_arr
     li t4, 10
     beq t2, t4, .Ldm_box
+    li t4, 4
+    beq t1, t4, .Ldm_sc_sqrt
     j .Ldm_fail
+.Ldm_sc_sqrt:
+    li t4, 2
+    bne t2, t4, .Ldm_fail
+    la t3, name_to_sqrt
+    la t6, .Ldm_to_sqrt
+    j .Ldm_namecmp
+.Ldm_to_sqrt:
+    la t2, emo_sqrt_f64_cell
+    j .Ldm_go
 .Ldm_arr:
     li t4, 6
     bne t1, t4, .Ldm_fail
@@ -10183,9 +10226,70 @@ emo_dyn_method:
     addi sp, sp, 32
     jr t2
 .Ldm_fail:
+    # a kind without a dispatch arm of its own still answers to_string
+    # through the renderer when the renderer knows the kind
+    li t2, 9
+    bne s1, t2, .Ldm_fail_none
+    la t3, name_to_string
+.Ldm_fail_cmp:
+    addi t2, t2, -1
+    bltz t2, .Ldm_fail_hit
+    add t4, t3, t2
+    add t5, s0, t2
+    lbu t4, 0(t4)
+    lbu t5, 0(t5)
+    beq t4, t5, .Ldm_fail_cmp
+.Ldm_fail_none:
     la a0, msg_method
     la a1, msg_method_end
     call emo_fail
+.Ldm_fail_hit:
+    andi t2, a0, 1
+    bnez t2, .Ldm_to_string
+    andi t2, a0, 31
+    beqz t2, .Ldm_to_string
+    li t3, 2
+    beq t2, t3, .Ldm_to_string
+    li t3, 4
+    beq t2, t3, .Ldm_to_string
+    li t3, 6
+    beq t2, t3, .Ldm_to_string
+    li t3, 8
+    beq t2, t3, .Ldm_to_string
+    li t3, 16
+    beq t2, t3, .Ldm_to_string
+    li t3, 18
+    beq t2, t3, .Ldm_to_string
+    li t3, 20
+    beq t2, t3, .Ldm_to_string
+    li t3, 22
+    beq t2, t3, .Ldm_to_string
+    li t3, 26
+    beq t2, t3, .Ldm_to_string
+    j .Ldm_fail_none
+
+# emo_sqrt_f64_cell: a0 = a tagged Float64 cell; a0 = the tagged result
+# cell with one claim, or float overflow.
+    .globl emo_sqrt_f64_cell
+emo_sqrt_f64_cell:
+    addi sp, sp, -16
+    sd ra, 0(sp)
+    andi t0, a0, -32
+    fld fa0, 8(t0)
+    fsqrt.d fa0, fa0
+    fmv.x.d t0, fa0
+    srli t0, t0, 52
+    andi t0, t0, 2047
+    li t1, 2047
+    bne t0, t1, .Lsq_ok
+    la a0, msg_float_overflow
+    la a1, msg_float_overflow_end
+    call emo_fail
+.Lsq_ok:
+    call emo_box_f64
+    ld ra, 0(sp)
+    addi sp, sp, 16
+    ret
 
 # ---- Dynamic arithmetic ----
 #
@@ -11330,10 +11434,11 @@ emo_i64_to_string:
     ret
 
 # emo_kv_string: a0 = a dynamic word; a0 = its display for the Map's
-# entries — the kinds through emo_to_string, a String quoted in the
+# entries, instance dumps and get-miss message — a String quoted in the
 # interpreter's debug rule (backslash and quote escaped, \n \t \r
-# spelled, every other byte below 0x20 as three-digit octal), every
-# other byte raw.
+# spelled, every other byte below 0x20 as three-digit octal), tuples,
+# arrays and ArrayBuilders recursing through the same debug form, every
+# other kind through emo_to_string.
     .globl emo_kv_string
 emo_kv_string:
     addi sp, sp, -32
@@ -11344,7 +11449,75 @@ emo_kv_string:
     andi t0, a0, 31
     li t1, 4
     beq t0, t1, .Lkv_quote
+    li t1, 6
+    beq t0, t1, .Lkv_tuple
+    li t1, 8
+    beq t0, t1, .Lkv_array
+    li t1, 22
+    beq t0, t1, .Lkv_builder
     call emo_to_string
+    j .Lkv_out
+.Lkv_tuple:
+    andi t0, a0, -32
+    ld a2, 8(t0)
+    addi a1, t0, 16
+    la a0, emo_s_lparen
+    ori a0, a0, 4
+    la a3, emo_s_rparen
+    ori a3, a3, 4
+    call emo_dbg_join_string
+    j .Lkv_out
+.Lkv_array:
+    li s1, 0
+    andi s0, a0, -32
+    ld t0, 0(s0)
+    bgez t0, .Lkv_arr_ready
+    ori a0, a0, 8
+    call emo_arr_tagged
+    mv s1, a0
+    andi s0, a0, -32
+.Lkv_arr_ready:
+    la a0, emo_s_lbrack
+    ori a0, a0, 4
+    la a3, emo_s_rbrack
+    ori a3, a3, 4
+    addi a1, s0, 16
+    ld a2, 8(s0)
+    call emo_dbg_join_string
+    mv s0, a0
+    beqz s1, .Lkv_arr_out
+    mv a0, s1
+    call emo_release
+.Lkv_arr_out:
+    mv a0, s0
+    j .Lkv_out
+.Lkv_builder:
+    li s1, 0
+    andi s0, a0, -32
+    ld t0, 24(s0)
+    beqz t0, .Lkv_builder_plain
+    ori a0, s0, 22
+    call emo_builder_to_array
+    mv s1, a0
+    andi s2, a0, -32
+    j .Lkv_builder_ready
+.Lkv_builder_plain:
+    ld s2, 16(s0)
+    andi s2, s2, -32
+.Lkv_builder_ready:
+    la a0, emo_s_abopen
+    ori a0, a0, 4
+    la a3, emo_s_rbrack
+    ori a3, a3, 4
+    ld a2, 8(s0)
+    addi a1, s2, 16
+    call emo_dbg_join_string
+    mv s0, a0
+    beqz s1, .Lkv_builder_out
+    mv a0, s1
+    call emo_release
+.Lkv_builder_out:
+    mv a0, s0
     j .Lkv_out
 .Lkv_quote:
     andi s0, a0, -32
@@ -11446,6 +11619,72 @@ emo_kv_string:
     addi sp, sp, 32
     ret
 
+# emo_dbg_join_string: emo_join_string's claim discipline, each element
+# rendered through emo_kv_string — the recursive debug form.
+    .globl emo_dbg_join_string
+emo_dbg_join_string:
+    addi sp, sp, -64
+    sd ra, 0(sp)
+    sd s0, 8(sp)              # the accumulator
+    sd s1, 16(sp)             # the cursor
+    sd s2, 24(sp)             # the count left
+    sd s3, 32(sp)             # the first element yet?
+    sd s4, 40(sp)             # the closing String
+    mv s0, a0
+    mv s1, a1
+    mv s2, a2
+    mv s4, a3
+    li s3, 1
+    mv a0, s0
+    call emo_retain           # the opening, under this walk's own claim
+.Ldjs_loop:
+    beqz s2, .Ldjs_close
+    beqz s3, .Ldjs_comma
+.Ldjs_after:
+    sd s0, 48(sp)             # the accumulator this element replaces
+    ld a0, 0(s1)
+    call emo_kv_string        # the element's rendering, claimed
+    sd a0, 56(sp)
+    mv a1, a0
+    mv a0, s0
+    call emo_string_concat    # the new accumulator, claimed
+    mv s0, a0
+    ld a0, 48(sp)
+    call emo_release          # the accumulator it replaced
+    ld a0, 56(sp)
+    call emo_release          # the element's rendering
+    li s3, 0
+    addi s1, s1, 8
+    addi s2, s2, -1
+    j .Ldjs_loop
+.Ldjs_comma:
+    sd s0, 48(sp)
+    la a0, emo_s_commasp
+    ori a0, a0, 4
+    mv a1, a0
+    mv a0, s0
+    call emo_string_concat
+    mv s0, a0
+    ld a0, 48(sp)
+    call emo_release
+    j .Ldjs_after
+.Ldjs_close:
+    mv a1, s4
+    mv a0, s0
+    call emo_string_concat    # the answer, claimed
+    mv s4, a0
+    mv a0, s0
+    call emo_release          # the opening's claim ends with the walk
+    mv a0, s4
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    ld s3, 32(sp)
+    ld s4, 40(sp)
+    addi sp, sp, 64
+    ret
+
 # emo_to_string: a0 = any dynamic value; a0 = a String born with one
 # claim, whatever the kind — a String renders as itself under a claim of
 # its own, a boolean or the atomic's name as the image's static cell (a
@@ -11470,6 +11709,8 @@ emo_to_string:
     beq t0, t1, .Lts_pid
     li t1, 20
     beq t0, t1, .Lts_bytes
+    li t1, 6
+    beq t0, t1, .Lts_tuple
     li t1, 8
     beq t0, t1, .Lts_array
     li t1, 22
@@ -11570,6 +11811,23 @@ emo_to_string:
     call emo_release         # the piece the answer replaced
     ld a0, 8(sp)
     ld ra, 0(sp)
+    addi sp, sp, 32
+    j .Lts_done
+.Lts_tuple:
+    # the interpreter's own display: (e1, e2, …), the array's join
+    addi sp, sp, -32         # this arm's own frame — .Lts_done pops only
+    sd ra, 0(sp)             #   the entry frame, so restore ours first
+    sd s0, 8(sp)
+    andi s0, a0, -32
+    la a0, emo_s_lparen
+    ori a0, a0, 4
+    la a3, emo_s_rparen
+    ori a3, a3, 4
+    addi a1, s0, 16          # the elements
+    ld a2, 8(s0)             # the count
+    call emo_join_string
+    ld ra, 0(sp)
+    ld s0, 8(sp)
     addi sp, sp, 32
     j .Lts_done
 .Lts_array:
@@ -12348,6 +12606,9 @@ msg_div_zero_end:
 msg_float_overflow:
     .ascii "float overflow"
 msg_float_overflow_end:
+msg_from_bits_nan:
+    .ascii "from_bits met a NaN payload"
+msg_from_bits_nan_end:
 msg_shift_neg:
     .ascii "shift count must be non-negative"
 msg_shift_neg_end:
@@ -12464,6 +12725,16 @@ emo_s_commasp:
     .quad 2
     .ascii ", "
     .balign 32
+emo_s_lparen:
+    .quad 0x7ffffff000000002
+    .quad 1
+    .ascii "("
+    .balign 32
+emo_s_rparen:
+    .quad 0x7ffffff000000002
+    .quad 1
+    .ascii ")"
+    .balign 32
 emo_s_lbrack:
     .quad 0x7ffffff000000002
     .quad 1
@@ -12488,6 +12759,11 @@ emo_s_colon_sp:
     .quad 0x7ffffff000000002
     .quad 2
     .ascii ": "
+    .balign 32
+emo_s_data_open:
+    .quad 0x7ffffff000000002
+    .quad 8
+    .ascii " (data: "
     .balign 32
 emo_s_true:
     .quad 0x7ffffff000000002
@@ -12558,6 +12834,8 @@ name_to_hex:
     .ascii "to_hex"
 name_length:
     .ascii "length"
+name_to_sqrt:
+    .ascii "sqrt"
 name_append:
     .ascii "append"
 name_sort:
@@ -16006,6 +16284,61 @@ emo_gc_heap_words:
 
 # ---- the raise (step 91) ----
 
+# emo_make_exception_data: a0 = the message String, a1 = the data Map;
+# a0 = the message when the map is empty, else a fresh String carrying
+# the message and the debug form of the data — the interpreter's
+# ` (data: {...})` suffix.
+    .globl emo_make_exception_data
+emo_make_exception_data:
+    addi sp, sp, -64
+    sd ra, 0(sp)
+    sd s0, 8(sp)
+    sd s1, 16(sp)
+    sd s2, 24(sp)
+    sd s3, 32(sp)
+    sd s4, 40(sp)
+    mv s0, a0
+    mv s1, a1
+    andi t0, s1, -32
+    ld t0, 16(t0)           # the Map's entry count
+    beqz t0, .Lmed_same
+    mv a0, s1
+    call emo_to_string      # the data's rendering, claimed
+    mv s2, a0
+    mv a0, s0
+    la a1, emo_s_data_open
+    ori a1, a1, 4
+    call emo_string_concat  # message + " (data: "
+    mv s3, a0
+    mv a0, s3
+    mv a1, s2
+    call emo_string_concat  # + rendered data
+    mv s4, a0
+    mv a0, s4
+    la a1, emo_s_rparen
+    ori a1, a1, 4
+    call emo_string_concat  # + ")"
+    mv s0, a0
+    mv a0, s2
+    call emo_release
+    mv a0, s3
+    call emo_release
+    mv a0, s4
+    call emo_release
+    mv a0, s0
+    j .Lmed_out
+.Lmed_same:
+    mv a0, s0
+.Lmed_out:
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    ld s3, 32(sp)
+    ld s4, 40(sp)
+    addi sp, sp, 64
+    ret
+
 # emo_raise: a0 = the exception value. The message is the instance's
 # first field; a String renders whole, anything else names itself, and
 # the tail is `emo_fail`'s — the profile's own loud end.
@@ -17654,7 +17987,7 @@ let rec walk_expr_enum env (e : Emo_ir.expr) : unit =
   | Builtin { args; _ } | Runtime_impl { args; _ } ->
       List.iter (walk_expr_enum env) args
   | Box_new x | Atomic_new x | Bytes_new x | List_new x -> walk_expr_enum env x
-  | Builder_new -> ()
+  | Builder_new | Void_value -> ()
   | Make_exception { message; data } ->
       walk_expr_enum env message;
       Option.iter (walk_expr_enum env) data

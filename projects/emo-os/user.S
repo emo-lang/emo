@@ -147,3 +147,18 @@ emo_os_user_blob_p2:
     .globl emo_os_user_blob_p2_end
 emo_os_user_blob_p2_end:
 
+    # The picker's thumbnails (the smaller EMOWALL2 per candidate): the
+    # 320x180 source at scale 6 the dialog paints 1:1, installed beside
+    # the photos the same way.
+    .globl emo_os_user_blob_p1t
+emo_os_user_blob_p1t:
+    .incbin "wallpapers/beijing.thumb.rle"
+    .globl emo_os_user_blob_p1t_end
+emo_os_user_blob_p1t_end:
+
+    .globl emo_os_user_blob_p2t
+emo_os_user_blob_p2t:
+    .incbin "wallpapers/dark-road.thumb.rle"
+    .globl emo_os_user_blob_p2t_end
+emo_os_user_blob_p2t_end:
+

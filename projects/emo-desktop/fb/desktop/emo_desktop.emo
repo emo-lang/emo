@@ -581,6 +581,10 @@ def wpick_thumb_rect(i Int64, count Int64) Int64 {
   return emo_wall.wpick_thumb_rect(i, count)
 }
 
+def wpick_move(sel Int64, step Int64, count Int64) Int64 {
+  return emo_wall.wpick_move(sel, step, count)
+}
+
 def wpick_thumb_hit(count Int64, px Int64, py Int64) Int64 {
   return emo_wall.wpick_thumb_hit(count, px, py)
 }

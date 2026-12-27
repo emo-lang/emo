@@ -228,6 +228,7 @@ def win_shape(grant Int64, radius Int64, softness Int64) (R, Int64)   // verb 33
 def win_resize(grant Int64, w Int64, h Int64) (R, Int64)       // verb 70
 def win_minimize(grant Int64) (R, Int64)            // verb 25
 def win_desk_open(pid Int64) (R, Int64)             // verb 26
+def win_stack(buf Int64, cap Int64) (R, Int64)      // verb 72
 ```
 
 - **`win_new`** allocates the window buffer and maps it into the
@@ -293,6 +294,13 @@ def win_desk_open(pid Int64) (R, Int64)             // verb 26
   pid is raised and focused, unhidden first if hidden. The caller must
   own a panel — the desktop's strip is the authority, not the window's
   ownership.
+- **`win_stack`** exports the compositor's stack to the shell (emo-desktop
+  M39's A39.3): as many 64-byte records as `cap` holds, bottom to top —
+  grant, owner pid, absolute x, y, painted width and height, role, and
+  flags (bit 0 hidden, bits 8..11 the workspace). Dead grants and
+  orphaned children are skipped; the answer is the records written. The
+  caller must be the root or the wallpaper's owner; a negative `cap`
+  is `bad argument`.
 
 ### Workspaces and the notification service
 

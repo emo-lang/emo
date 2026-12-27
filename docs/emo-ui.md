@@ -569,7 +569,7 @@ width and a colour. Every backend paints what its platform honors — the
 Web backends emit CSS, the terminal truecolor SGR, AppKit and GTK their
 toolkit's own — and a leaf whose style sets nothing writes the bytes it
 wrote before this step. `ui.text_width` measures a run at `0.6 × size`
-per byte, an estimate stated as one, so a `size`d label widens its box;
+per code point, an estimate stated as one, so a `size`d label widens its box;
 the platform's exact metrics are a `Meter` the backend would supply, the
 named follow-up. What the look deliberately does not add: a cascade (a
 `Theme` is a value the application threads) or font files (the family is

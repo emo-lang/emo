@@ -795,6 +795,8 @@ def style_checks() {
 
   check(ui.text_width("abcd", 10.0) == 24.0,
     "text_width is 0.6 of the size per byte")
+  check(ui.text_width("×÷±⌫", 10.0) == 24.0,
+    "a multi-byte character counts once, its code point")
   check(ui.text_width("abcd", 20.0) > ui.text_width("abcd", 10.0),
     "and it grows with the size")
   check(ui.text_width("", 10.0) == 0.0, "an empty run is zero wide")

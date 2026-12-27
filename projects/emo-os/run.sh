@@ -600,9 +600,9 @@ PYEOF
     # The dash-carrying volume (emo-desktop M38's A38.2): the serial's
     # install train names dash.elf where the default build does not,
     # and the volume's two extra files (dash.elf and its acceptance
-    # script) move the restarted mount's count from ten to twelve.
+    # script) move the restarted mount's count from twelve to fourteen.
     if grep -qE "^\"?installed dash\.elf [0-9]+\"?$" "$log"; then
-      mount2='fs gen 2 files 12'
+      mount2='fs gen 2 files 14'
     fi
     await "$mount2"
     await 'user: staged'
@@ -2227,8 +2227,11 @@ PYLOCK
   # the layer's whole point — desk one quiet's picture (the dock's
   # three dots, no tile lit); Alt+1 returns, the desk's remembered
   # focus the editor's again. The three apps keep running throughout.
+  # The chrome's own desk word (desk 0 occupied, desk 1 active) is
+  # awaited rather than the pre-switch shortcut line, so the picture
+  # waits for the switch's compose even on a slow guest (BUG-05).
   hmp 'sendkey alt-2'
-  await 'shortcut desk 1'
+  await 'desk 257'
   abs 274 21239
   sleep 1
   hmp 'screendump .chord.ppm'
@@ -3205,11 +3208,11 @@ PYLOCK
   # the T-47 round's terminal beats add ten balanced takes and returns
   # to that pair). The default build
   # keeps its own mounts and list, its ledger pair the one below.
-  local dm1="$mount1" dm2="$mount2" dfsls='fs ls 11' dframes='frames 3316 2827'
+  local dm1="$mount1" dm2="$mount2" dfsls='fs ls 13' dframes='frames 3316 2827'
   if [ "$dash_path" = yes ]; then
-    dm1='fs gen 3 files 13'
-    dm2='fs gen 4 files 13'
-    dfsls='fs ls 13'
+    dm1='fs gen 3 files 15'
+    dm2='fs gen 4 files 15'
+    dfsls='fs ls 15'
     dframes='frames 3487 3192'
   fi
   # The search for each line starts past the previous match's byte (the
@@ -3250,9 +3253,9 @@ PYLOCK
   local rstart rpos m2pos appname appnames
   rstart=$(grep -aboF -- '4:101' "$log" | head -1 | cut -d: -f1)
   m2pos=$(grep -aboF -- "$dm2" "$log" | head -1 | cut -d: -f1)
-  appnames='counter.elf files.elf editor.elf spin.elf chello.elf wallpaper.rle beijing.rle dark-road.rle'
+  appnames='counter.elf files.elf editor.elf spin.elf chello.elf wallpaper.rle beijing.rle beijing.thumb.rle dark-road.rle dark-road.thumb.rle'
   if [ "$dash_path" = yes ]; then
-    appnames='counter.elf files.elf editor.elf spin.elf chello.elf dash.elf dash-test.sh wallpaper.rle beijing.rle dark-road.rle'
+    appnames='counter.elf files.elf editor.elf spin.elf chello.elf dash.elf dash-test.sh wallpaper.rle beijing.rle beijing.thumb.rle dark-road.rle dark-road.thumb.rle'
   fi
   for appname in $appnames; do
     rpos=$(grep -aboE -- "^\"?$inst $appname [0-9]+\"?$" "$log" | cut -d: -f1 | awk -v p="$rstart" '$1 > p { print; exit }' || true)
@@ -3472,8 +3475,9 @@ PYLOCK
   # (emo-desktop M31, A31.1, the install train's own order) — the ls's
   # own order, whole lines
   for f in files.elf editor.elf spin.elf chello.elf wallpaper.rle \
-    beijing.rle dark-road.rle boot.txt hello.txt; do
-    if ! grep -A12 '^counter.elf$' "$log" | grep -q "^$f\$"; then
+    beijing.rle beijing.thumb.rle dark-road.rle dark-road.thumb.rle \
+    boot.txt hello.txt; do
+    if ! grep -A16 '^counter.elf$' "$log" | grep -q "^$f\$"; then
       echo "run.sh: the shell's list never named $f beside counter.elf" >&2
       exit 1
     fi
@@ -3533,11 +3537,11 @@ PYLOCK
 # restart's mount), and the host adds hello.txt as the eleventh. The leg
 # proves tick ticks and preemption under SBI set_timer; the full proof
 # choreography runs once on the sstc leg.
-boot 'rv64,sstc=false' legacy '.qemu.log' 'fs gen 1 files 0' 'fs gen 2 files 10' 1 installed
+boot 'rv64,sstc=false' legacy '.qemu.log' 'fs gen 1 files 0' 'fs gen 2 files 12' 1 installed
 echo "run.sh: legacy SBI set_timer ticks: tick proof, fs format, install, fs restart, shell roundtrip, spinner preemption, dma, SBI set_timer ecalls"
 # The stimecmp transport when it does. The second boot is the proof
 # boot: it meets the eleven-file volume the first left, keeps the
 # images (`kept` naming each), formats nothing (the mount table came off
 # the disk), and runs the full GUI, desktop, corpus and ledger goldens.
-boot 'rv64,sstc=true' sstc '.qemu-sstc.log' 'fs gen 3 files 11' 'fs gen 4 files 11' 0 kept
+boot 'rv64,sstc=true' sstc '.qemu-sstc.log' 'fs gen 3 files 13' 'fs gen 4 files 13' 0 kept
 echo "run.sh: sstc stimecmp ticks: greeting, sv39, proof, fs mount, install kept, console, gpu, input, pointer, fs restart, user, fs roundtrip, kill, screen, frame, keys, pointer plane, win, comp restart, desk, desktop, exits, spinner, frames, self-exit, 1 ecall"

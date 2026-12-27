@@ -268,7 +268,7 @@ let c_type (t : Emo_check.t) : string option =
   | Emo_check.MapType _ | Emo_check.BoxType _ | Emo_check.AtomicType _
   | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.ClassType _
   | Emo_check.InterfaceType _ | Emo_check.EnumType _ | Emo_check.FuncType _
-  | Emo_check.Bytes
+  | Emo_check.Bytes | Emo_check.Void
   (* a macro's Syntax never reaches a backend — expansion erases the defs
      before codegen; the arm keeps the match total *)
   | Emo_check.SyntaxType
@@ -277,7 +277,6 @@ let c_type (t : Emo_check.t) : string option =
      interpreter (E4032) *)
   | Emo_check.TypeParam _ | Emo_check.Ref ->
       Some "emo_value"
-  | Emo_check.Void -> Some "void"
 
 (* Whether a type lives in the dynamic world (the tagged word) or the
    native one (a C scalar). *)
@@ -288,7 +287,8 @@ let is_dyn (t : Emo_check.t) : bool =
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.AtomicType _ | Emo_check.ListType _ | Emo_check.BuilderType _
   | Emo_check.ClassType _ | Emo_check.InterfaceType _ | Emo_check.EnumType _
-  | Emo_check.FuncType _ | Emo_check.Bytes | Emo_check.Ref ->
+  | Emo_check.FuncType _ | Emo_check.Bytes | Emo_check.Ref
+  | Emo_check.Void ->
       true
   | _ -> false
 
@@ -300,8 +300,8 @@ let result_type (f : Emo_ir.func) : string =
         (Printf.sprintf "`%s` results" (Emo_check.to_string f.Emo_ir.fresult))
 
 let param_type (t : Emo_check.t) : string =
+  if t = Emo_check.Void then refuse "Void parameters";
   match c_type t with
-  | Some "void" -> refuse "Void parameters"
   | Some t -> t
   | None -> refuse (Printf.sprintf "`%s` parameters" (Emo_check.to_string t))
 
@@ -309,6 +309,7 @@ let dummy_value (t : Emo_check.t) : string =
   match t with
   | Emo_check.Float64 -> "0.0"
   | Emo_check.Bool -> "false"
+  | Emo_check.Void -> "emo_vvoid()"
   | Emo_check.Unknown | Emo_check.AnyType | Emo_check.BlockType
   | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
@@ -459,7 +460,7 @@ let may_own (t : Emo_check.t) : bool =
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.AtomicType _ | Emo_check.ListType _ | Emo_check.BuilderType _
   | Emo_check.ClassType _ | Emo_check.InterfaceType _ | Emo_check.EnumType _
-  | Emo_check.FuncType _ | Emo_check.Bytes ->
+  | Emo_check.FuncType _ | Emo_check.Bytes | Emo_check.Void ->
       true
   | _ -> false
 
@@ -532,6 +533,7 @@ let rec box_code (v : string) (ty : Emo_check.t) : string =
   | Emo_check.TcpConn -> Printf.sprintf "emo_box_tcp_conn(%s)" v
   | Emo_check.TcpListener -> Printf.sprintf "emo_box_tcp_listener(%s)" v
   | Emo_check.UdpSocket -> Printf.sprintf "emo_box_udp_socket(%s)" v
+  | Emo_check.Void -> v
   | t ->
       refuse
         (Printf.sprintf "`%s` values in the dynamic world"
@@ -551,6 +553,7 @@ and unbox_code (v : string) (ty : Emo_check.t) : string =
   | Emo_check.TcpConn -> Printf.sprintf "emo_unbox_tcp_conn(%s)" v
   | Emo_check.TcpListener -> Printf.sprintf "emo_unbox_tcp_listener(%s)" v
   | Emo_check.UdpSocket -> Printf.sprintf "emo_unbox_udp_socket(%s)" v
+  | Emo_check.Void -> v
   | t ->
       refuse
         (Printf.sprintf "`%s` out of the dynamic world" (Emo_check.to_string t))
@@ -587,6 +590,7 @@ and emit_spawn_site env (func : string) (args : Emo_ir.expr list)
       let wenv = { env with buf = env.closures; fresh = 0 } in
       put wenv "static void %s(void) {\n" wrapper;
       put wenv "  emo_value *__args = emo_process_spawn_args();\n";
+      put wenv "  (void)__args;\n";
       List.iteri
         (fun i (pname, ty) ->
           if not (is_dyn ty) then
@@ -785,7 +789,9 @@ and emit_runtime_impl env (use_ty : Emo_check.t) (name : string)
           (as_dyn env (List.nth args 1))
       in
       v
-  | "os__exit" -> Printf.sprintf "emo_os__exit(%s)" (arg 0 Emo_check.Int64)
+  | "os__exit" ->
+      Printf.sprintf "((void)emo_os__exit(%s), emo_vvoid())"
+        (arg 0 Emo_check.Int64)
   | "os_open_read" ->
       Printf.sprintf "emo_os_open_read(%s)" (arg 0 Emo_check.String)
   | "os_open_write" ->
@@ -842,7 +848,8 @@ and emit_runtime_impl env (use_ty : Emo_check.t) (name : string)
       let v = Printf.sprintf "emo_time_mono_ns()" in
       if is_dyn use_ty then Printf.sprintf "emo_box_i64(%s)" v else v
   | "time_sleep_ms" ->
-      Printf.sprintf "emo_time_sleep_ms(%s)" (arg 0 Emo_check.Int64)
+      Printf.sprintf "((void)emo_time_sleep_ms(%s), emo_vvoid())"
+        (arg 0 Emo_check.Int64)
   | other -> Printf.sprintf "emo_unsupported(\"%s\")" other
 
 (* `printf` is the language's own: the format rides as a String, the data
@@ -851,7 +858,7 @@ and emit_runtime_impl env (use_ty : Emo_check.t) (name : string)
 and emit_printf env (args : Emo_ir.expr list) : string =
   match args with
   | [ fmt; data ] ->
-      Printf.sprintf "emo_printf(%s, %s)"
+      Printf.sprintf "((void)emo_printf(%s, %s), emo_vvoid())"
         (as_native env fmt Emo_check.String)
         (as_dyn env data)
   | _ -> refuse "printf without (format, data)"
@@ -913,6 +920,10 @@ and foreign_call env (use_ty : Emo_check.t) (f : Emo_ir.func)
       (* the checker refuses a class-shaped return; this is the
          emitter's own guard *)
       refuse "a class-typed foreign return"
+  | Emo_check.Void ->
+      if is_dyn use_ty then
+        Printf.sprintf "((void)(%s), emo_vvoid())" call
+      else call
   | _ ->
       if f.Emo_ir.fresult = Emo_check.String then
         (* the C result is a char *: copy into a cell — every Emo
@@ -932,6 +943,7 @@ and emit_expr env (e : Emo_ir.expr) : string =
   | Const (Ast.L_float f) -> c_float f
   | Const (Ast.L_char c) -> Printf.sprintf "INT32_C(%d)" c
   | Const (Ast.L_byte n) -> Printf.sprintf "UINT8_C(%d)" n
+  | Void_value -> "emo_vvoid()"
   (* a String literal is a cell whose claim pools with the statement;
      the bytes copy out of the static compound literal *)
   | Const (Ast.L_string s) ->
@@ -1002,18 +1014,17 @@ and emit_expr env (e : Emo_ir.expr) : string =
          the statement forms emit the call; an expression position
          (this arm) only arises through a value use, which refuses *)
       refuse "halt in a value position"
+  | Builtin { name = "println"; args } -> println_code env args
   | Builtin { name = "printf"; args } -> emit_printf env args
   | Builtin { name = "fence"; _ } ->
-      (* the exact barrier, sequential consistency; the statement path
-         emits it, a value use refuses like `halt` *)
-      refuse "`fence` in a value position"
+      "((void)emo_atomic_fence(), emo_vvoid())"
   | Builtin { name; args } when gc_heap_door name -> (
       (* the GC heap's doors: the Int64 and Float64 lanes answer
          native, wrapped when the use site wants the dynamic word;
          the array doors answer the dynamic word itself *)
       let v = gc_door_call env name args in
       match gc_door_return name with
-      | `Void -> refuse (Printf.sprintf "`%s` in a value position" name)
+      | `Void -> Printf.sprintf "((void)(%s), emo_vvoid())" v
       | `Int64 ->
           if is_dyn e.Emo_ir.ety then
             wrap_owned e.Emo_ir.ety (Printf.sprintf "emo_box_i64(%s)" v)
@@ -1163,6 +1174,7 @@ and emit_expr env (e : Emo_ir.expr) : string =
         (Printf.sprintf "this expression form (%s)"
            (match other with
            | Emo_ir.Const _ -> "Const"
+           | Emo_ir.Void_value -> "Void_value"
            | Emo_ir.Type_ref _ -> "Type_ref"
            | Emo_ir.Var _ -> "Var"
            | Emo_ir.Global _ -> "Global"
@@ -1312,10 +1324,8 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
         when match self_.Emo_ir.ety with
              | Emo_check.AtomicType _ -> true
              | _ -> false ->
-          (* `store` answers nothing: the statement discards the call,
-             and a value use fails at cc, as every Void method does *)
-          Printf.sprintf "emo_atomic_store(%s, %s)" (as_dyn env self_)
-            (as_dyn env v)
+          Printf.sprintf "((void)emo_atomic_store(%s, %s), emo_vvoid())"
+            (as_dyn env self_) (as_dyn env v)
       | "exchange", [ v ]
         when match self_.Emo_ir.ety with
              | Emo_check.AtomicType _ -> true
@@ -1590,7 +1600,6 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
             | Emo_check.TcpConn -> Some "TcpConn"
             | Emo_check.TcpListener -> Some "TcpListener"
             | Emo_check.UdpSocket -> Some "UdpSocket"
-            | Emo_check.Void -> Some "Void"
             | _ -> None
           in
           if Emo_support.builtin_value_kind target then
@@ -1702,7 +1711,9 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
           | _ -> refuse (Printf.sprintf "the String method `%s`" name))
       | _, _
         when match self_.Emo_ir.ety with
-             | Emo_check.Unknown when is_dyn result_ty || true -> true
+             | Emo_check.Unknown | Emo_check.Void when is_dyn result_ty || true
+               ->
+                 true
              | _ -> false ->
           (* An Unknown receiver: the checker loses the static type at
              cross-module calls, so the value could be an instance of
@@ -1760,14 +1771,7 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
                           (if arg_code = [] then ""
                            else ", " ^ String.concat ", " arg_code)
                       in
-                      (* A Void method keeps its call: in statement
-                         position the discard is the wrapper's job, and
-                         dropping the call here would drop the side
-                         effect. A dynamic answer is a claim — pooled
-                         for a dynamic use, pooled-then-unboxed for a
-                         native one. *)
-                      if m.Emo_ir.fresult = Emo_check.Void then v
-                      else if is_dyn result_ty = is_dyn m.Emo_ir.fresult then
+                      if is_dyn result_ty = is_dyn m.Emo_ir.fresult then
                         if is_dyn result_ty then wrap_owned result_ty v else v
                       else if is_dyn result_ty then
                         wrap_owned result_ty (box_code v m.Emo_ir.fresult)
@@ -1904,7 +1908,7 @@ and closure_free_names (cparams : (string * Emo_check.t) list)
         ex f;
         List.iter ex args
     | Closure { cbody; _ } -> List.iter st cbody
-    | Make_enum _ -> ()
+    | Make_enum _ | Void_value -> ()
     | Const _ | Type_ref _ | Global _ | Global_var _ -> ()
   and st (s : Emo_ir.stmt) =
     match s with
@@ -1949,7 +1953,8 @@ and closure_free_names (cparams : (string * Emo_check.t) list)
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ -> ()
@@ -1981,7 +1986,7 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | Check_arg { arg; _ } -> ex arg
     | Unary (_, x) -> ex x
     | List_new x -> ex x
-    | Builder_new -> ()
+    | Builder_new | Void_value -> ()
     | Binary (_, l, r) ->
         ex l;
         ex r
@@ -2052,7 +2057,8 @@ and captured_names (body : Emo_ir.stmt list) : string list =
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Check_params _ -> ()
@@ -2140,7 +2146,7 @@ and emit_closure env (cparams : (string * Emo_check.t) list)
   emit_stmts env body;
   List.iter (fun l -> put env "%s" l) (unwind_lines env.owned []);
   put env "  emo_drain();\n  emo_pool_exit();\n";
-  put env "  return emo_vbool(false);\n}\n\n";
+  put env "  return emo_vvoid();\n}\n\n";
   Buffer.add_buffer env.closures closure_buf;
   let cap_values =
     String.concat ", "
@@ -2203,6 +2209,7 @@ and pattern_bind_native env (s : string) (ty : Emo_check.t) (p : Ast.pattern) :
         match c_type ty with Some t -> t | None -> refuse "this binding"
       in
       put env "  %s %s = %s;\n" cty c s;
+      put env "  (void)%s;\n" c;
       env.scope <- (name, c, ty) :: env.scope
   | Ast.Tuple_pattern _ -> refuse "this pattern on a native scrutinee"
 
@@ -2524,28 +2531,36 @@ and unwrap (s : string) : string =
 
 (* ---- Statements ---- *)
 
+and println_code env (args : Emo_ir.expr list) : string =
+  match args with
+  | [ e ] ->
+      let call =
+        if is_dyn e.Emo_ir.ety then
+          Printf.sprintf "emo_println_dyn(%s)" (as_dyn env e)
+        else
+          let arg = emit_expr env e in
+          match e.Emo_ir.ety with
+          | Emo_check.Int64 -> Printf.sprintf "emo_println_i64(%s)" arg
+          | Emo_check.String -> Printf.sprintf "emo_println_str(%s)" arg
+          | Emo_check.Float64 -> Printf.sprintf "emo_println_f64(%s)" arg
+          | Emo_check.Bool -> Printf.sprintf "emo_println_bool(%s)" arg
+          | Emo_check.Char -> Printf.sprintf "emo_println_char(%s)" arg
+          | Emo_check.Byte -> Printf.sprintf "emo_println_byte(%s)" arg
+          | Emo_check.Pid -> Printf.sprintf "emo_println_pid(%s)" arg
+          | Emo_check.TcpConn | Emo_check.TcpListener | Emo_check.UdpSocket ->
+              Printf.sprintf "emo_println_dyn(%s)"
+                (wrap_owned Emo_check.Unknown (box_code arg e.Emo_ir.ety))
+          | t ->
+              refuse
+                (Printf.sprintf "println of `%s` values"
+                   (Emo_check.to_string t))
+      in
+      Printf.sprintf "((void)(%s), emo_vvoid())" call
+  | _ -> refuse "println with more than one argument"
+
 and emit_builtin env (name : string) (args : Emo_ir.expr list) : unit =
   match (name, args) with
-  | "println", [ e ] -> (
-      if is_dyn e.Emo_ir.ety then
-        put env "  emo_println_dyn(%s);\n" (as_dyn env e)
-      else
-        let arg = emit_expr env e in
-        match e.Emo_ir.ety with
-        | Emo_check.Int64 -> put env "  emo_println_i64(%s);\n" arg
-        | Emo_check.String -> put env "  emo_println_str(%s);\n" arg
-        | Emo_check.Float64 -> put env "  emo_println_f64(%s);\n" arg
-        | Emo_check.Bool -> put env "  emo_println_bool(%s);\n" arg
-        | Emo_check.Char -> put env "  emo_println_char(%s);\n" arg
-        | Emo_check.Byte -> put env "  emo_println_byte(%s);\n" arg
-        | Emo_check.Pid -> put env "  emo_println_pid(%s);\n" arg
-        | Emo_check.TcpConn | Emo_check.TcpListener | Emo_check.UdpSocket ->
-            put env "  emo_println_dyn(%s);\n"
-              (wrap_owned Emo_check.Unknown (box_code arg e.Emo_ir.ety))
-        | t ->
-            refuse
-              (Printf.sprintf "println of `%s` values" (Emo_check.to_string t)))
-  | "println", _ -> refuse "println with more than one argument"
+  | "println", args -> put env "  (void)(%s);\n" (println_code env args)
   | "printf", args -> put env "  (void)(%s);\n" (emit_printf env args)
   | "halt", [] -> put env "  emo_process_halt_current();\n"
   | "self_pid", [] -> put env "  (void)(emo_box_pid(emo_process_self_pid()));\n"
@@ -2747,7 +2762,11 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
   | Effect { ety; desc = Spawn_value { f; args }; _ } ->
       let code = emit_spawn_closure_site env f args ety in
       put env "  (void)(%s);\n" code
-  | Effect _ -> refuse "this expression statement"
+  | Effect e ->
+      (* A bare expression statement drops its answer after evaluating
+         it for effect; emit_expr pools any fresh dynamic claim with the
+         statement boundary, so the discard needs no claim of its own. *)
+      put env "  (void)(%s);\n" (emit_expr env e)
   | Let { mutable_; name; init; _ } when mutable_ && List.mem name env.captured
     -> (
       (* A captured `var` lives in a cell: every execution of this site
@@ -2755,7 +2774,6 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
          and reads and writes dereference it — the interpreter's fresh
          binding record per frame, shared with the closures born in it. *)
       match c_type init.Emo_ir.ety with
-      | Some "void" -> refuse "Void bindings"
       | Some _ ->
           let value = as_dyn env init in
           let c_name =
@@ -2775,6 +2793,7 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
               cell
           end
           else put env "  emo_value %s = emo_box_new(%s);\n" c_name value;
+          put env "  (void)%s;\n" c_name;
           env.cells <- name :: env.cells;
           env.owned <- (c_name, Emo_check.Unknown) :: env.owned;
           env.scope <- (name, c_name, init.Emo_ir.ety) :: env.scope
@@ -2785,7 +2804,6 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
   | Let { name; init; _ } -> (
       let value = emit_expr env init in
       match c_type init.Emo_ir.ety with
-      | Some "void" -> refuse "Void bindings"
       | Some t ->
           let c_name =
             if t = "emo_value" && env.hoist_on then fresh_c env (c_ident name)
@@ -2813,6 +2831,7 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
             env.owned <- (c_name, init.Emo_ir.ety) :: env.owned
           end
           else put env "  %s %s = %s;\n" t c_name value;
+          put env "  (void)%s;\n" c_name;
           env.scope <- (name, c_name, init.Emo_ir.ety) :: env.scope
       | None ->
           refuse
@@ -3013,6 +3032,7 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
       List.iteri
         (fun i (b : Emo_ir.branch) ->
           put env "%s: {\n" (Printf.sprintf "%s__recv_b%d_%d" q i uniq);
+          let branch_scope = env.scope in
           pattern_assign_sfx env s b.Emo_ir.pattern
             (Printf.sprintf "%s__r%d_%d" q uniq i);
           (* a binding the body never reads still counts as set: the
@@ -3020,19 +3040,31 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
              out of every receive *)
           pattern_void_sfx env b.Emo_ir.pattern
             (Printf.sprintf "%s__r%d_%d" q uniq i);
+          (* the branch body sits in its own C block: its locals
+             unwind before the block closes, and the pattern slots
+             declared outside stay the enclosing scope's to release *)
+          let branch_mark = env.owned in
           emit_stmts env b.Emo_ir.body;
+          List.iter
+            (fun l -> put env "%s" l)
+            (unwind_lines env.owned branch_mark);
+          env.owned <- branch_mark;
+          env.scope <- branch_scope;
           put env "  goto %s;\n" end_label;
           put env "  }\n")
         branches;
       put env "%s: ;\n" end_label
   | Raise e -> put env "  emo_raise(%s);\n" (as_dyn env e)
   | Return_stmt e -> (
-      if env.in_main then refuse "`return` at the top level";
       let tail_callee =
         match e.Emo_ir.desc with
         | Call { func; _ } when List.mem_assoc func env.tail_rebinds ->
             Some func
         | _ -> None
+      in
+      let unwind () =
+        List.iter (fun l -> put env "%s" l) (unwind_lines env.owned []);
+        put env "  emo_drain();\n  emo_pool_exit();\n"
       in
       match e.Emo_ir.desc with
       | Builtin { name = "halt"; _ } ->
@@ -3042,38 +3074,33 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
       | Builtin { name = "fence"; _ } ->
           put env "  emo_atomic_fence();\n";
           ()
+      | _ when env.in_main ->
+          (* A top-level bare return ends the entry's statement run:
+             the root expects no value, so evaluate any carried
+             expression and close the frame. *)
+          (match e.Emo_ir.desc with
+          | Void_value -> ()
+          | _ ->
+              let v = emit_expr env e in
+              if is_dyn e.Emo_ir.ety then
+                put env "  (void)(%s);\n" (wrap_owned e.Emo_ir.ety v)
+              else put env "  (void)(%s);\n" v);
+          unwind ();
+          put env "  return;\n"
       | _ -> (
           match tail_callee with
           | Some callee -> (
               match e.Emo_ir.desc with
               | Call { args; _ } -> emit_tail_rebind env callee args
               | _ -> assert false)
-          | None ->
+          | None -> (
               (* every exit releases the body's owned bindings, drains
                  the statement's pool, and closes the frame's autorelease
                  pool — the frame gives nothing back but the result. A
-                 Void body's return may carry the expression it ends
-                 with (the lowering turns a bare trailing call into the
-                 return it is): it evaluates, its answer discards, and
-                 the body's own epilogue follows. The discard keeps the
-                 expression's own claim — emit_expr pools a dynamic
-                 answer itself, and wrapping again would pool the same
-                 word twice — a use-after-free at the drain. *)
-              let unwind () =
-                List.iter (fun l -> put env "%s" l) (unwind_lines env.owned []);
-                put env "  emo_drain();\n  emo_pool_exit();\n"
-              in
-              if env.fresult = Emo_check.Void then begin
-                (match e.Emo_ir.desc with
-                | Const (Ast.L_bool false) -> ()
-                | Const _ -> ()
-                | _ ->
-                    let v = emit_expr env e in
-                    put env "  (void)(%s);\n" v);
-                unwind ();
-                put env "  return;\n"
-              end
-              else if is_dyn env.fresult then begin
+                 Void body's return is a dynamic word like every other:
+                 the lowerer's closure tail call carries the callee's
+                 answer, and a bare return carries the Void value. *)
+              if is_dyn env.fresult then begin
                 put env "  emo_value __ret = emo_retain(%s);\n" (as_dyn env e);
                 unwind ();
                 put env "  return __ret;\n"
@@ -3083,7 +3110,7 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
                 put env "  __result = %s;\n" value;
                 unwind ();
                 put env "  return __result;\n"
-              end))
+              end)))
   | While { cond; body; _ } ->
       let c = emit_expr env cond in
       let c =
@@ -3684,6 +3711,8 @@ and emit_single_body env0 ?(fclass : string option = None) (f : Emo_ir.func) :
   put env0 "%s" unwind;
   put env0 "  emo_pool_exit();\n";
   if ret = "void" then put env0 "  return;\n"
+  else if f.Emo_ir.fresult = Emo_check.Void then
+    put env0 "  return emo_vvoid();\n"
   else if is_dyn f.Emo_ir.fresult then put env0 "  return (emo_value)0;\n"
   else put env0 "  return __result;\n";
   put env0 "}\n\n"
@@ -3821,6 +3850,8 @@ let emit_cluster env0 (index : int) (members : Emo_ir.func list) : unit =
     members;
   put env0 "  emo_drain();\n  emo_pool_exit();\n";
   if ret = "void" then put env0 "  return;\n"
+  else if List.exists (fun (m : Emo_ir.func) -> m.Emo_ir.fresult = Emo_check.Void) members then
+    put env0 "  return emo_vvoid();\n"
   else if dyn_ret then put env0 "  return (emo_value)0;\n"
   else put env0 "  return __result;\n";
   put env0 "}\n\n"
@@ -3910,9 +3941,7 @@ let emit_thunk env0 (c : Emo_ir.class_) (m : Emo_ir.func) : unit =
       (String.concat ", " arg_code)
   in
   let result =
-    if m.Emo_ir.fresult = Emo_check.Void then
-      Printf.sprintf "((void)(%s), emo_vbool(false))" call
-    else if is_dyn m.Emo_ir.fresult then call
+    if is_dyn m.Emo_ir.fresult then call
     else box_code call m.Emo_ir.fresult
   in
   put env0 "  return %s;\n}\n\n" result
@@ -3968,15 +3997,8 @@ let emit_def_thunk env0 (f : Emo_ir.func) : unit =
   in
   let call = { Emo_ir.ety = f.Emo_ir.fresult; desc = call } in
   put env "  emo_pool_enter();\n";
-  if f.Emo_ir.fresult = Emo_check.Void then begin
-    emit_stmts env [ Emo_ir.Effect call ];
-    put env "  emo_drain();\n  emo_pool_exit();\n";
-    put env "  return emo_vbool(false);\n}\n\n"
-  end
-  else begin
-    emit_stmts env [ Emo_ir.Return_stmt call ];
-    put env "  return emo_vbool(false);\n}\n\n"
-  end
+  emit_stmts env [ Emo_ir.Return_stmt call ];
+  put env "  return emo_vvoid();\n}\n\n"
 
 (* Every def the program uses as a value (`Global`). The expression
    itself becomes a capture-less closure over that def's dynamic
@@ -3994,7 +4016,8 @@ let globals_as_values (program : Emo_ir.program) : string list =
   let rec ex (e : Emo_ir.expr) =
     match e.Emo_ir.desc with
     | Global g -> add g
-    | Const _ | Type_ref _ | Var _ | Global_var _ | Builder_new | Make_enum _ ->
+    | Const _ | Type_ref _ | Var _ | Global_var _ | Builder_new | Void_value
+    | Make_enum _ ->
         ()
     | Unary (_, x) | Box_new x | Atomic_new x | Bytes_new x | List_new x -> ex x
     | Check_arg { arg; _ } -> ex arg
@@ -4047,7 +4070,8 @@ let globals_as_values (program : Emo_ir.program) : string list =
     | While { cond; body; _ } ->
         ex cond;
         List.iter st body
-    | For { init; post; body; _ } ->
+    | For { init; cond; post; body; _ } ->
+        ex cond;
         List.iter st [ init; post ];
         List.iter st body
     | Case { scrutinee; branches } ->
@@ -4176,7 +4200,9 @@ let emit (program : Emo_ir.program) : string * string * bool =
     in
     let rec ex (e : Emo_ir.expr) =
       match e.Emo_ir.desc with
-      | Const _ | Type_ref _ | Global_var _ | Builder_new | Make_enum _ -> ()
+      | Const _ | Type_ref _ | Global_var _ | Builder_new | Void_value
+      | Make_enum _ ->
+          ()
       | Global g -> mark g
       | Var _ -> ()
       | Unary (_, x) -> ex x
@@ -4240,7 +4266,8 @@ let emit (program : Emo_ir.program) : string * string * bool =
       | While { cond; body; _ } ->
           ex cond;
           List.iter st body
-      | For { init; post; body; _ } ->
+      | For { init; cond; post; body; _ } ->
+          ex cond;
           List.iter st [ init; post ];
           List.iter st body
       | Case { scrutinee; branches } ->
@@ -4678,7 +4705,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
       env0 with
       fresh = 0;
       scope = [];
-      in_main = false;
+      in_main = true;
       fresult = Emo_check.Void;
       loops = [];
       cells = [];

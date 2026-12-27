@@ -209,8 +209,13 @@ Every item's state is as its entry records it. Only the items marked *re-checked
 
 The unchecked items of `CHECK.md`'s "remaining work" list — tasks and design decisions, not defects. They stay tracked in `CHECK.md`'s checklist; tick them there.
 
-- [ ] **Q4** — what the first application could not say: a length with a unit; a node's equal share; a label by code point; a leaf's own height.
-- [ ] **The picker's arrow keys** — the wallpaper picker moves by mouse and Enter/Esc only.
-- [ ] **The right press's occlusion** — the wallpaper menu opens over a window's spot.
-- [ ] **The v2 art's repaint cost** — every desktop repaint re-decodes the wallpaper whole.
-- [ ] **Thumbnail quality** — the picker's cells sample the 960×540 source 3×3 into 320×180.
+- [x] **Q4** — what the first application could not say: a length with a unit; a node's equal share; a label by code point; a leaf's own height.
+  **Fixed 2026-12-28** — settled in `projects/emo-ui/docs/ui.md` ("Lengths, shares and labels"): `Style` numbers are the backend's logical length (no unit-tagged type); `grow` stays the leftover share and equal final frames are fixed `width`/`height`; a label is Unicode code points — `ui.text_width` counts them, the framebuffer decodes UTF-8, and the faces carry `± × ÷ ⌫` past ASCII (the calculator's keys read them); a leaf's height is `with_height`. Entry in `CHECK.done.md`.
+- [x] **The picker's arrow keys** — the wallpaper picker moves by mouse and Enter/Esc only.
+  **Fixed 2026-12-28** — `emo_wall.wpick_move` + `wpick_select`/`wpick_byte` wire Left/Right (enter at the key's own end, clamp at the row's ends); hosted desktop golden's `wmove` probe. Entry in `CHECK.done.md`.
+- [x] **The right press's occlusion** — the wallpaper menu opens over a window's spot.
+  **Fixed 2026-12-28** — EmoOS T20.2: verb 72 `win_stack(buf, cap)` exports the stack to the shell and `desk_window_at` gates both the bare-desktop click and the right-press menu off visible toplevel rects. Entry in `CHECK.done.md`.
+- [x] **The v2 art's repaint cost** — every desktop repaint re-decodes the wallpaper whole.
+  **Fixed 2026-12-28** — `desk_wall2_decode_rect` decodes only the dirty cells / old icon bounding box for selection and view repaints (`desk_wall_repaint_cells`/`desk_wall_repaint_view`), pixel-identical. Entry in `CHECK.done.md`.
+- [x] **Thumbnail quality** — the picker's cells sample the 960×540 source 3×3 into 320×180.
+  **Fixed 2026-12-28** — a second generator pass writes `<name>.thumb.rle` (320×180 source, scale 6), embedded/installed beside the photos and painted 1:1, with the 3× fallback. Entry in `CHECK.done.md`.

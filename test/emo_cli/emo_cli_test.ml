@@ -1481,6 +1481,14 @@ do child()
 println("root done")
 |}
 
+let root_end_spawn_at_end =
+  {|def work(n Int64) {
+  println("child saw " + n.to_string())
+}
+
+do work(5)
+|}
+
 (* Each program gets its own directory and its own manifest: a build
    compiles every sibling .emo, and the emitters write their artifacts
    beside the entry. The manifest makes the directory the package the
@@ -2354,6 +2362,78 @@ main()
                  erlang:halt(0).'"
                 (Filename.quote dir)))
           "1\n0\n2\nrows=0\n");
+    (* A last-statement `if` in a loop body wove both arms from one
+       `saved_owned` snapshot, but the then arm's tail leaf emptied it,
+       so the else arm started from an empty list: the value its rebind
+       replaced was released on the then path and kept on the else path,
+       and a threaded `receive` in the else arm saw false ownership flags.
+       Each arm now starts from the snapshot, and the table is empty
+       after main returns. *)
+    tc "a last if in a loop releases what each arm's rebind replaced"
+      (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def alternates() Int64 {
+  var turns = 0
+  var acc Array[Int64] = []
+  while acc.length() < 400 {
+    if turns % 2 == 0 {
+      acc = acc.append(1)
+      turns = turns + 1
+    } else {
+      acc = acc.append(2)
+      turns = turns + 1
+    }
+  }
+  return acc.length()
+}
+
+def received() Int64 {
+  const me = self_pid()
+  var sent = 0
+  while sent < 100 {
+    me <- 1
+    sent = sent + 1
+  }
+  var turns = 0
+  var acc Array[Int64] = []
+  while acc.length() < 200 {
+    if turns % 2 == 0 {
+      acc = acc.append(1)
+      turns = turns + 1
+    } else {
+      receive {
+        _ then {
+          acc = acc.append(2)
+          turns = turns + 1
+        }
+      }
+    }
+  }
+  return acc.length()
+}
+
+def main() {
+  println(alternates())
+  println(received())
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-loop-if-owned" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), \
+                 io:format(\"rows=~p~n\", [ets:info(emo_cells, size)]), \
+                 erlang:halt(0).'"
+                (Filename.quote dir)))
+          "400\n200\nrows=0\n");
     (* T-37: a `return` inside a loop, a continuation, a nested loop or a
        receive gate (plain, moved, nested, or around a loop) releases every
        claim the enclosing frames held, including shadowed ones — the
@@ -2509,6 +2589,119 @@ main()
                  erlang:halt(0).'"
                 (Filename.quote dir)))
           "7\n8\n9\n10\n11\n12\n13\n14\nrows=0\n");
+    (* An arrow block is bound by a `let`; the block's own variable was
+       once put in the local map before its initializer was emitted, so
+       a loop or receive inside the block threaded `_f<v>` as a live
+       parameter and the Core Erlang `let` (not recursive) left it
+       unbound. The initializer now sees only the enclosing scope. *)
+    tc "a loop or receive in an arrow block captures an outer binding"
+      (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def main() {
+  var limit = 3
+  var count = 0
+  const writer = -> {
+    while count < limit {
+      count = count + 1
+    }
+  }
+  writer()
+  println(count)
+  const tailer = -> {
+    var i = 0
+    while i < limit {
+      i = i + 1
+    }
+  }
+  tailer()
+  const for_looper = -> {
+    var total = 0
+    for var j = 0; j < limit; j = j + 1 {
+      total = total + 1
+    }
+    println(total)
+  }
+  for_looper()
+  self_pid() <- limit
+  const receiver = -> {
+    receive {
+      m then { println(m + limit) }
+    }
+  }
+  receiver()
+  const param_loop = -> (n Int64) {
+    var i = 0
+    while i < n {
+      i = i + 1
+    }
+    println(i)
+  }
+  param_loop(4)
+}
+main()
+|}
+        in
+        let entry = scratch_entry "beam-closure-loop-capture" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+          "3\n3\n6\n4\n");
+  ]
+
+let typescript_deadlock_tests =
+  let refuses expected sentence (out, err, status) =
+    Alcotest.(check string) "output stops at the park" expected out;
+    Alcotest.(check bool)
+      "the scheduler's sentence in the envelope" true
+      (contains err ("error[E3010]: uncaught exception: " ^ sentence));
+    match status with
+    | Unix.WEXITED 70 -> ()
+    | Unix.WEXITED n -> Alcotest.fail (Printf.sprintf "exit %d: %s" n err)
+    | Unix.WSIGNALED n -> Alcotest.fail (Printf.sprintf "died on signal %d" n)
+    | Unix.WSTOPPED n -> Alcotest.fail (Printf.sprintf "stopped on signal %d" n)
+  in
+  let case dir name source check =
+    tc (Printf.sprintf "%s on typescript" name) (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry ("deadlock-ts-" ^ dir) source in
+        let out = Filename.concat (Filename.dirname entry) "app" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out);
+        check (run_cmd ("node " ^ Filename.quote (out ^ ".ts"))))
+  in
+  [
+    case "root" "an all-blocked program refuses with the scheduler's sentence"
+      {|
+println("before")
+receive {
+  1 then { println("got") }
+}
+|}
+      (refuses "before\n"
+         "all 1 waiting processes are blocked; no message will ever arrive");
+    case "three" "the refusal counts every waiting process"
+      {|
+def waiter(name String) {
+  receive {
+    1 then { println(name + " got") }
+  }
+}
+const a = do waiter("a")
+const b = do waiter("b")
+println("spawned")
+receive {
+  1 then { println("root got") }
+}
+|}
+      (refuses "spawned\n"
+         "all 3 waiting processes are blocked; no message will ever arrive");
   ]
 
 let root_end_tests =
@@ -2519,6 +2712,54 @@ let root_end_tests =
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c" (run_cmd (Filename.quote bin)) "root done\n");
+    tc "the wasm root ending drops a fresh spawn at the entry's end"
+      (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "root-end-wasm-spawn-at-end" root_end_spawn_at_end
+        in
+        let out_wasm = Filename.concat (Filename.dirname entry) "main.wasm" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"wasm" entry out_wasm);
+        check_run "wasm"
+          (run_cmd
+             (Printf.sprintf "node %s %s"
+                (Filename.quote (Lazy.force wasm_runner_path))
+                (Filename.quote out_wasm)))
+          "");
+    tc "the typescript root ending drops a fresh spawn at the entry's end"
+      (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "root-end-ts-spawn-at-end" root_end_spawn_at_end
+        in
+        let out_ts = Filename.concat (Filename.dirname entry) "main" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out_ts);
+        check_run "typescript"
+          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
+          "");
+    tc "the wasm root ending drops a runnable process" (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry "root-end-wasm-runnable" root_end_runnable in
+        let out_wasm = Filename.concat (Filename.dirname entry) "main.wasm" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"wasm" entry out_wasm);
+        check_run "wasm"
+          (run_cmd
+             (Printf.sprintf "node %s %s"
+                (Filename.quote (Lazy.force wasm_runner_path))
+                (Filename.quote out_wasm)))
+          "root done\n");
+    tc "the typescript root ending drops a runnable process" (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry "root-end-ts-runnable" root_end_runnable in
+        let out_ts = Filename.concat (Filename.dirname entry) "main" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out_ts);
+        check_run "typescript"
+          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
+          "root done\n");
     tc "the wasm root ending drops a woken process" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "root-end-wasm" root_end_woken in
@@ -2559,6 +2800,16 @@ let root_end_tests =
         check_run "typescript"
           (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
           "root done\n");
+    tc "the typescript root ending after a resume drops a woken process"
+      (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry "root-end-ts-resumed" root_end_resumed in
+        let out_ts = Filename.concat (Filename.dirname entry) "main" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out_ts);
+        check_run "typescript"
+          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
+          "root got\nroot done\n");
     tc "the beam root ending leaves nothing it spawned alive" (fun () ->
         if not (Lazy.force beam_ready) then Alcotest.skip ();
         skip_unless_beam ();
@@ -2996,6 +3247,182 @@ println("not reached")
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c" (run_cmd (Filename.quote bin)) "1\n99\n");
+    tc "a zero-argument def spawn builds without an unused-variable warning"
+      (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-spawn-zero-arg"
+            {|def waiter() {
+  println("woke")
+}
+
+const p = do waiter()
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        Alcotest.(check bool)
+          "no unused __args warning" false
+          (contains !last_build_log "unused variable '__args'"));
+    (* A binding a def never reads keeps its initialization but the C
+       emitter casts it to void, so -Wall stays quiet about a legal
+       program's dead locals and native case bindings. *)
+    tc "an unread def binding builds without a host warning" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-unused-binding"
+            {|def f(n Int64) Int64 {
+  const unused = n + 2
+  var also_unused = n * 3
+  return n
+}
+
+def g(n Int64) Int64 {
+  case n {
+    x then { return n + 1 }
+    default then { return 0 }
+  }
+}
+
+def loop(n Int64) Int64 {
+  var total = 0
+  for var i = 0; i < n; i = i + 1 {
+    const unused_loop = i + 2
+    total = total + 1
+  }
+  return total
+}
+
+def main() {
+  println(f(5))
+  println(g(7))
+  println(loop(3))
+}
+main()
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        Alcotest.(check bool)
+          "no unused-variable warning" false
+          (contains !last_build_log "unused variable");
+        check_run "c" (run_cmd (Filename.quote bin)) "5\n8\n3\n");
+    tc "a receive branch local with an early return builds and runs" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-recv-branch-return"
+            {|def worker(boss Pid) Void {
+  receive {
+    msg then {
+      const m = msg
+      println(m)
+      return
+    }
+  }
+}
+
+const me = self_pid()
+const w = do worker(me)
+w <- 7
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_run "c" (run_cmd (Filename.quote bin)) "7\n");
+    tc "a receive branch local under a nested if builds and runs" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-recv-branch-if"
+            {|def worker(boss Pid) Void {
+  receive {
+    msg then {
+      const half = msg
+      if msg == 2 {
+        const inner = "b"
+        println(inner)
+      }
+      println(half)
+      boss <- "done"
+      return
+    }
+  }
+}
+
+const me = self_pid()
+const w = do worker(me)
+w <- 2
+receive {
+  _ then { println("end") }
+}
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_run "c" (run_cmd (Filename.quote bin)) "b\n2\nend\n");
+    tc "a nested receive inside a branch builds and runs" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-recv-nested"
+            {|def worker(boss Pid) Void {
+  receive {
+    msg then {
+      const m = msg
+      println(m)
+      receive {
+        x then {
+          println(x)
+          boss <- "done"
+          return
+        }
+      }
+    }
+  }
+}
+
+const me = self_pid()
+const w = do worker(me)
+w <- "one"
+w <- "two"
+receive {
+  _ then { println("end") }
+}
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_run "c" (run_cmd (Filename.quote bin)) "one\ntwo\nend\n");
+    tc "two receives in a loop turn build and run" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-recv-loop"
+            {|def worker(boss Pid) Void {
+  var i = 0
+  while i < 2 {
+    receive {
+      a then { println(a) }
+    }
+    receive {
+      b then { println(b) }
+    }
+    i = i + 1
+  }
+  boss <- "done"
+}
+
+const me = self_pid()
+const w = do worker(me)
+w <- 1
+w <- 2
+w <- 3
+w <- 4
+receive {
+  _ then { println("end") }
+}
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_run "c" (run_cmd (Filename.quote bin)) "1\n2\n3\n4\nend\n");
   ]
 
 (* The c runtime's write path parks on would-block and retries, the
@@ -7059,6 +7486,21 @@ let check_tests =
           (in_dir dir (fun () ->
                Emo_cli.check_file ~target:None ~file:"package.emo" ~color:false
                  ~error_limit:20)));
+    tc "a module const call checks callability like a local const" (fun () ->
+        let lib = "const sig = 15\nconst twice = -> (x Int64) { return x * 2 }\n" in
+        let run main =
+          let dir =
+            write_fixture_project "check-module-const-call"
+              [ ("lib.emo", lib); ("main.emo", main) ]
+          in
+          in_dir dir (fun () ->
+              Emo_cli.check_file ~target:None ~file:"main.emo" ~color:false
+                ~error_limit:20)
+        in
+        Alcotest.(check int) "non-callable const" 65 (run "println(lib.sig())\n");
+        Alcotest.(check int)
+          "callable const" 0
+          (run "println(lib.twice(21))\n"));
     tc "a riscv64-only package checks clean by default and under riscv64"
       (fun () ->
         let dir =
@@ -7334,6 +7776,85 @@ let build_delivery_tests =
         Alcotest.(check bool)
           "no temporary siblings left behind" false
           (List.exists (fun n -> contains n ".tmp-") entries));
+    tc "concurrent builds of different entries keep their own sources"
+      (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let dir = Filename.concat scratch "concurrent-builds" in
+        if not (Sys.file_exists dir) then Unix.mkdir dir 0o755;
+        write_file (Filename.concat dir "package.emo") default_manifest;
+        write_file (Filename.concat dir "first.emo") {|println("first")|};
+        write_file (Filename.concat dir "second.emo") {|println("second")|};
+        let out_first = Filename.concat dir "out-first" in
+        let out_second = Filename.concat dir "out-second" in
+        let write_log path text =
+          let oc = open_out_bin path in
+          output_string oc text;
+          close_out oc
+        in
+        let build_child entry output =
+          flush stdout;
+          flush stderr;
+          match Unix.fork () with
+          | 0 ->
+              let result, out, err =
+                Emo_test_support.capture_io_result (fun () ->
+                    in_dir dir (fun () ->
+                        Emo_cli.build_file ~entry ~output ~cclibs:[]
+                          ~native:Emo_project.no_native_inputs ~target:"c"
+                          ~profile:"kernel" ~wasi:false))
+              in
+              let code =
+                match result with
+                | Ok code ->
+                    if code <> 0 then
+                      write_log (output ^ ".log")
+                        (Printf.sprintf
+                           "exit %d\n--- stdout ---\n%s\n--- stderr ---\n%s"
+                           code out err);
+                    code
+                | Error exn ->
+                    write_log (output ^ ".log")
+                      (Printf.sprintf "exception: %s\n%s"
+                         (Printexc.to_string exn) err);
+                    70
+              in
+              Unix._exit code
+          | pid -> pid
+        in
+        let pid_first = build_child "first.emo" out_first in
+        let pid_second = build_child "second.emo" out_second in
+        let wait_status pid =
+          match snd (Unix.waitpid [] pid) with
+          | Unix.WEXITED code -> code
+          | _ -> 1
+        in
+        let codes = (wait_status pid_first, wait_status pid_second) in
+        let check_build_code label output code =
+          if code <> 0 then
+            let log_path = output ^ ".log" in
+            let log =
+              if Sys.file_exists log_path then read_file log_path
+              else "(no log)"
+            in
+            Alcotest.failf "%s: build exit %d\n%s" label code log
+        in
+        check_build_code "first build" out_first (fst codes);
+        check_build_code "second build" out_second (snd codes);
+        check_run "first binary" (run_cmd (Filename.quote out_first)) "first\n";
+        check_run "second binary"
+          (run_cmd (Filename.quote out_second))
+          "second\n";
+        let build_entries =
+          Array.to_list (Sys.readdir (Filename.concat dir ".emo-build"))
+        in
+        Alcotest.(check bool)
+          "the fixed-name main.c copy is published" true
+          (contains
+             (read_file (Filename.concat dir ".emo-build/main.c"))
+             "#include \"emo_c_runtime.h\"");
+        Alcotest.(check bool)
+          "no temporary scratch files or directories left behind" false
+          (List.exists (fun n -> contains n ".tmp-") build_entries));
   ]
 
 (* The defects CHECK.md recorded and their fixes: a message sent on
@@ -8295,8 +8816,8 @@ let cross_target_gradual_tests =
 (* The deadlock gate (the scheduler's E3012) on wasm. Every live process
    parked in receive with nothing left to send used to end the program
    in silence — the driver found nobody runnable and returned. It now
-   counts the live processes (all of them blocked receivers at that
-   point: one holding a message would have been picked) and refuses with
+   counts the live processes (all of them parked receivers with no
+   matching message at that point) and refuses with
    the sentence the interpreter, c, and beam answer, in the
    target's own envelope. The gate stays silent where the program moves
    on for another reason: a sender still able to wake it. *)
@@ -8364,6 +8885,312 @@ receive {
 }
 |}
       (answers "42\n");
+  ]
+
+(* Selective receive on wasm (BUG-07): the matcher scans the mailbox for
+   the first message any branch accepts, keeps non-matching messages
+   queued, and the branch's guard is evaluated once per candidate. *)
+let wasm_receive_tests =
+  let wasm_case name source expected =
+    tc (Printf.sprintf "%s on wasm" name) (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry ("receive-wasm-" ^ name) source in
+        let out = Filename.concat (Filename.dirname entry) "app" in
+        check_run "wasm" (gradual_run ~target:"wasm" ~entry ~out ()) expected)
+  in
+  [
+    wasm_case "a non-matching head stays queued"
+      {|
+def take() {
+  receive {
+    1 then { println("got one") }
+  }
+}
+self_pid() <- 2
+self_pid() <- 1
+take()
+println("root done")
+|}
+      "got one\nroot done\n";
+    wasm_case "a guard scans past a non-matching message"
+      {|
+def bump(box Box, n Int64) Bool {
+  box.replace(box.read() + 1)
+  return n > 3
+}
+def taker(box Box) {
+  receive {
+    n when bump(box, n) then { println(n) }
+  }
+}
+const box = Box.new(0)
+self_pid() <- 1
+self_pid() <- 5
+self_pid() <- 2
+taker(box)
+println(box.read())
+|}
+      "5\n2\n";
+    wasm_case "a parked receiver scans the mailbox when woken"
+      {|
+def child(boss Pid) {
+  receive {
+    "go" then {
+      boss <- 2
+      boss <- 7
+      boss <- "junk"
+    }
+  }
+}
+const c = do child(self_pid())
+c <- "go"
+receive {
+  n when n > 5 then { println(n) }
+}
+|}
+      "7\n";
+    (* A closure body's receive handlers are hidden functions numbered
+       after the closure's own hidden function; emitting them in
+       reverse push order put the handler's `t_numop` function at the
+       closure's `ref.func` slot and validation refused the module. *)
+    wasm_case "a receive inside an arrow block prints its message"
+      {|
+const me = self_pid()
+me <- 7
+const f = -> {
+  receive {
+    v then { println(v) }
+  }
+}
+f()
+|}
+      "7\n";
+    wasm_case "a receive in an arrow block captures outer bindings"
+      {|
+def main() {
+  const expected = 5
+  const limit = 2
+  const me = self_pid()
+  me <- expected
+  const f = -> {
+    var total = 0
+    for var i = 0; i < limit; i = i + 1 {
+      total = total + i
+    }
+    receive {
+      v when v == expected then { println("${v} ${limit} ${total}") }
+    }
+  }
+  f()
+}
+main()
+|}
+      "5 2 1\n";
+  ]
+
+(* Receive-branch control flow on typescript (BUG-10): a return inside a
+   branch returns from the enclosing def (or ends the top-level run), and
+   a break/continue crosses the dispatch callback to the enclosing loop. *)
+let typescript_receive_tests =
+  let ts_case name source expected =
+    tc (Printf.sprintf "%s on typescript" name) (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry ("ts-receive-" ^ name) source in
+        let out = Filename.concat (Filename.dirname entry) "app" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out);
+        check_run "typescript"
+          (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
+          expected)
+  in
+  [
+    ts_case "a bare top-level return ends the run"
+      {|
+def sender(boss Pid) {
+  boss <- 1
+}
+const me = self_pid()
+do sender(me)
+receive {
+  n then {
+    println("got ${n}")
+    return
+  }
+}
+println("not reached")
+|}
+      "got 1\n";
+    ts_case "a valued return from a branch inside a loop answers the def"
+      {|
+def sender(boss Pid) {
+  boss <- 7
+}
+def ask(boss Pid) Int64 {
+  var i = 0
+  while i < 5 {
+    receive {
+      n then {
+        return n + 1
+      }
+    }
+    i = i + 1
+  }
+  return 0
+}
+def main() {
+  const me = self_pid()
+  do sender(me)
+  println("answer " + ask(me).to_string())
+}
+main()
+|}
+      "answer 8\n";
+    ts_case "a break or a continue inside a branch leaves its loop"
+      {|
+def sender(boss Pid) {
+  boss <- (1, 10)
+  boss <- (2, 20)
+  boss <- 4
+  boss <- 3
+  boss <- 6
+}
+
+def ints(boss Pid) {
+  boss <- 5
+  boss <- 7
+  boss <- 9
+}
+
+def stops(boss Pid) Int64 {
+  var got = 0
+  while true {
+    receive {
+      (a, b) then {
+        got = got + a
+        if a == 2 {
+          break
+        }
+      }
+    }
+  }
+  return got
+}
+
+def skips(boss Pid) Int64 {
+  var last = 0
+  for var i = 0; i < 6; i = i + 2 {
+    receive {
+      n when n % 2 == 0 then {
+        continue
+      }
+      n then {
+        last = n
+      }
+    }
+  }
+  return last
+}
+
+def through(boss Pid) Int64 {
+  var got = 0
+  while true {
+    receive {
+      n then {
+        receive {
+          m then {
+            got = got + n + m
+            break
+          }
+        }
+      }
+    }
+  }
+  return got
+}
+
+def main() {
+  const me = self_pid()
+  do sender(me)
+  println(stops(me))
+  println(skips(me))
+  do ints(me)
+  println(through(me))
+}
+
+main()
+|}
+      "3\n3\n12\n";
+    ts_case "nested loops and continue inside branches stay in scope"
+      {|
+def sender(boss Pid) {
+  boss <- 1
+  boss <- 2
+  boss <- 3
+}
+
+def nested(boss Pid) Int64 {
+  var outer = 0
+  var innerhits = 0
+  for var i = 0; i < 3; i = i + 1 {
+    outer = outer + 1
+    var j = 0
+    while j < 3 {
+      j = j + 1
+      receive {
+        n then {
+          innerhits = innerhits + n
+          break
+        }
+      }
+    }
+  }
+  return outer * 100 + innerhits
+}
+
+def concount(boss Pid) Int64 {
+  var n = 0
+  while n < 6 {
+    n = n + 1
+    receive {
+      x when x % 2 == 0 then {
+        continue
+      }
+      x then {
+        n = n + x
+      }
+    }
+    n = n + 10
+  }
+  return n
+}
+
+def main() {
+  const me = self_pid()
+  do sender(me)
+  println(nested(me))
+  do sender(me)
+  println(concount(me))
+}
+main()
+|}
+      "306\n12\n";
+    ts_case "a closure catches its own branch return"
+      {|
+def main() {
+  const me = self_pid()
+  const f = -> () {
+    receive {
+      n then {
+        return n + 1
+      }
+    }
+  }
+  me <- 7
+  println(f())
+}
+main()
+|}
+      "8\n";
   ]
 
 (* The metal's memory model after the Bytes wall's close (2026-11-25):
@@ -8732,6 +9559,21 @@ let metal_memory_tests =
 
 let hosted_bindings_tests =
   [
+    tc "a module-level callable const is callable through its module"
+      (fun () ->
+        check_hosted "hosted-const-call"
+          ~files:
+            [
+              ( "lib.emo",
+                {|const twice = -> (x Int64) {
+  return x * 2
+}
+|}
+              );
+            ]
+          {|println(lib.twice(21))
+|}
+          "42\n");
     tc "a module-level const keeps its identity on every hosted target"
       (fun () ->
         check_hosted "hosted-const-identity"
@@ -9318,6 +10160,153 @@ let atomic_bytes_run_tests =
             (out_run, err, proc_status)
             atomic_bytes_run_expected))
     [ "beam"; "c" ]
+
+let atomic_bytes_render_source =
+  {|const a = Atomic.new("abcd".to_bytes())
+println(a.is(Atomic))
+println(a.to_string())
+def show(x Atomic) {
+  println(x.is(Atomic))
+  println(x.to_string())
+}
+const m = { "a": a }
+show(m.get("a"))
+|}
+
+let atomic_bytes_render_expected = "true\n<atomic>\ntrue\n<atomic>\n"
+
+let atomic_bytes_name_source =
+  {|const a = Atomic.new("x".to_bytes())
+self_pid() <- a
+receive {
+  x then { println(x + 1) }
+}
+|}
+
+let atomic_bytes_render_tests =
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 256 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    (code, Buffer.contents out)
+  in
+  let interp_err entry =
+    let dir = Filename.dirname entry in
+    in_dir dir (fun () ->
+        capture_stderr (fun () ->
+            Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+  in
+  let display_tests =
+    let entry = scratch_entry "atomic-bytes-render-interp" atomic_bytes_render_source in
+    let interpreter =
+      tc "a Bytes Atomic renders and answers is(Atomic) on the interpreter"
+        (fun () ->
+          let code, out = interp_out entry in
+          Alcotest.(check int) "interpreter exit" 0 code;
+          Alcotest.(check string) "interpreter output"
+            atomic_bytes_render_expected out)
+    in
+    let compiled =
+      List.map
+        (fun target ->
+          tc
+            (Printf.sprintf
+               "a Bytes Atomic renders and answers is(Atomic) on %s" target)
+            (fun () ->
+              (match target with
+              | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
+              | "typescript" | "wasm" ->
+                  if not (Lazy.force node_available) then Alcotest.skip ()
+              | "beam" ->
+                  skip_unless_beam ();
+                  if not (Lazy.force beam_ready) then Alcotest.skip ()
+              | "riscv64" ->
+                  if not (Lazy.force riscv64_available) then Alcotest.skip ()
+              | _ -> ());
+              let entry =
+                scratch_entry ("atomic-bytes-render-" ^ target)
+                  atomic_bytes_render_source
+              in
+              let dir = Filename.dirname entry in
+              let out = Filename.concat dir "app" in
+              check_build_result "build exit" 0
+                (build_entry ~target entry out);
+              let out_s, err, status =
+                match target with
+                | "c" -> run_cmd (Filename.quote out)
+                | "typescript" ->
+                    run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
+                | "wasm" ->
+                    run_cmd
+                      (Printf.sprintf "node %s %s"
+                         (Filename.quote (Lazy.force wasm_runner_path))
+                         (Filename.quote (out ^ ".wasm")))
+                | "beam" ->
+                    run_cmd
+                      (Printf.sprintf
+                         "erl -noshell -pa %s -eval 'app:main(), \
+                          erlang:halt(0).'"
+                         (Filename.quote dir))
+                | "riscv64" ->
+                    let serial, err, status =
+                      run_cmd
+                        (Printf.sprintf
+                           "qemu-system-riscv64 -machine virt -nographic \
+                            -kernel %s"
+                           (Filename.quote (out ^ ".elf")))
+                    in
+                    (riscv64_payload serial, err, status)
+                | _ -> invalid_arg target
+              in
+              check_run target (out_s, err, status)
+                atomic_bytes_render_expected))
+        [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
+    in
+    interpreter :: compiled
+  in
+  let name_interp =
+    tc "a Bytes Atomic names itself Atomic in a runtime mismatch" (fun () ->
+        let entry = scratch_entry "atomic-bytes-name-interp" atomic_bytes_name_source in
+        let code, err = interp_err entry in
+        Alcotest.(check int) "interpreter exit" 70 code;
+        Alcotest.(check bool)
+          "interpreter sentence" true
+          (contains err "operator `+` expects two numbers or two strings, got Atomic and Int64"))
+  in
+  let name_beam =
+    tc "beam: a Bytes Atomic names itself Atomic in a runtime mismatch"
+      (fun () ->
+        skip_unless_beam ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let entry = scratch_entry "atomic-bytes-name-beam" atomic_bytes_name_source in
+        let dir = Filename.dirname entry in
+        let out = Filename.concat dir "app" in
+        check_build_result "build exit" 0 (build_entry ~target:"beam" entry out);
+        let out_s, err, status =
+          run_cmd
+            (Printf.sprintf
+               "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+               (Filename.quote dir))
+        in
+        Alcotest.(check bool)
+          "sentence" true
+          (contains (out_s ^ err)
+             "operator `+` expects two numbers or two strings, got Atomic and Int64");
+        match status with
+        | Unix.WEXITED 70 -> ()
+        | Unix.WEXITED n ->
+            Alcotest.failf "beam exited %d" n
+        | Unix.WSIGNALED n -> Alcotest.failf "beam died on signal %d" n
+        | Unix.WSTOPPED n -> Alcotest.failf "beam stopped on signal %d" n)
+  in
+  display_tests @ [ name_interp; name_beam ]
 
 let atomic_refusal_new_expected =
   List.map
@@ -9940,6 +10929,78 @@ let pid_render_tests =
           "<pid 1>\n<pid 1>\n<pid 1>\ntrue\n");
   ]
 
+let metal_render_source =
+  {|
+def show(holder Map) {
+  const t = holder.get("t")
+  println(t.to_string())
+  const m = holder.get("m")
+  println(m.to_string())
+  const b = holder.get("b")
+  println(b.to_string())
+}
+
+println((1, 2))
+println((1, 2).to_string())
+println(("a", (1, 2), [3, 4]))
+const b = ArrayBuilder.new()
+b.push(1)
+b.push(2)
+show({ "t": (1, 2), "m": { "a": 1 }, "b": b })
+|}
+
+let metal_static_to_string_source =
+  {|
+const m = { "a": 1 }
+println(m.to_string())
+const b = ArrayBuilder.new()
+b.push(1)
+println(b.to_string())
+|}
+
+let metal_render_tests =
+  [
+    tc "riscv64: tuples and gradual kinds render and answer to_string"
+      (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry = scratch_entry "riscv64-metal-render" metal_render_source in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "(1, 2)\n\
+           (1, 2)\n\
+           (a, (1, 2), [3, 4])\n\
+           (1, 2)\n\
+           {\"a\": 1}\n\
+           ArrayBuilder[1, 2]\n");
+    tc "riscv64: a static Map and ArrayBuilder answer to_string" (fun () ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "riscv64-metal-static-to-string"
+            metal_static_to_string_source
+        in
+        let elf = Filename.concat (Filename.dirname entry) "app.elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check_run "riscv64"
+          (riscv64_payload serial, err, status)
+          "{\"a\": 1}\nArrayBuilder[1]\n");
+  ]
+
 (* The value kinds' churn on the metal (TOFIX T-14): a spawned process
    allocates against its own 64 KiB arena, and every turn of the loop
    used to spend it — an interpolation, a concatenation, a rendering, a
@@ -10508,6 +11569,346 @@ let cross_target_is_kinds =
               (check_out target is_ref_metal_out)))
       [ "c"; "riscv64" ]
 
+let void_body_source =
+  {|
+class Boxed {
+  def value() Int64 { return 7 }
+}
+def bound() Void {
+  const k = 3
+}
+def assigned() Void {
+  var n = 1
+  n = n + 2
+}
+def stored() Void {
+  var xs = [1, 2, 3]
+  xs[0] = 5
+}
+def sent() Void {
+  const me = self_pid()
+  me <- 1
+}
+def printed() Void {
+  println("x")
+}
+def method() Void {
+  "abc".length()
+}
+def bare() Void {
+  return
+}
+def empty() Void {
+}
+def named() Int64 { return 42 }
+def tail_named() Void {
+  named()
+}
+def tail_arrow() Void {
+  const f = -> { return 9 }
+  f()
+}
+def tail_method() Void {
+  const c = Boxed.new()
+  c.value()
+}
+def main() {
+  println(bound())
+  println(assigned())
+  println(stored())
+  println(sent())
+  println(printed())
+  println(method())
+  println(bare())
+  println(empty())
+  println(tail_named())
+  println(tail_arrow())
+  println(tail_method())
+  println(bound().is(Void))
+  println(bound().to_string())
+  const m = { "v": bound(), "n": 1 }
+  println(m.get("v").is(Void))
+  println(m.get("v") == bound())
+  println([bound(), assigned()])
+  println((bound(), 1))
+  println(m)
+}
+main()
+|}
+
+let void_body_out =
+  "void\n\
+   void\n\
+   void\n\
+   void\n\
+   x\n\
+   void\n\
+   void\n\
+   void\n\
+   void\n\
+   42\n\
+   9\n\
+   7\n\
+   true\n\
+   void\n\
+   true\n\
+   true\n\
+   [void, void]\n\
+   (void, 1)\n\
+   {\"v\": void, \"n\": 1}\n"
+
+let void_toplevel_return_source =
+  {|def main() {
+  println("a")
+}
+println("start")
+if true {
+  return
+}
+println("after")
+|}
+
+let void_receive_tail_source =
+  {|def named(tag Int64) Int64 {
+  return tag + 40
+}
+def plain() Void {
+  self_pid() <- 1
+  receive {
+    n then {
+      println("got ${n}")
+    }
+  }
+}
+def tailed() Void {
+  self_pid() <- 2
+  receive {
+    n then {
+      named(n)
+    }
+  }
+}
+def main() {
+  println(plain())
+  println(tailed())
+}
+main()
+|}
+
+let void_receive_tail_out = "got 1\nvoid\n42\n"
+
+let void_bare_expression_source =
+  {|const twice = -> (x Int64) { x * 2 }
+
+def cond(flag Bool) {
+  if flag {
+    println("then")
+    41 + 1
+  } else {
+    println("else")
+    21 * 2
+  }
+}
+
+def branch(n Int64) {
+  case n {
+    1 then {
+      println("one")
+      10 + 11
+    }
+    default then {
+      println("other")
+      20 + 22
+    }
+  }
+}
+
+def mid(x Int64) Int64 {
+  x * 2
+  return x + 1
+}
+
+def loops(n Int64) {
+  var k = n
+  while k > 0 {
+    k = k - 1
+    "discard-${k}"
+  }
+  for var i = 0; i < 2; i = i + 1 {
+    println("loop-${i}")
+    i * 2
+  }
+}
+
+def side(cell Box) {
+  const bump = -> () {
+    cell.replace(cell.read() + 1)
+    return cell.read()
+  }
+  bump() + bump()
+}
+
+println("top")
+21 * 2
+println(twice(21))
+println(cond(true))
+println(branch(1))
+println(mid(5))
+loops(2)
+const cell = Box.new(0)
+side(cell)
+println(cell.read())
+println("done")
+|}
+
+let void_bare_expression_out =
+  "top\n\
+   void\n\
+   then\n\
+   void\n\
+   one\n\
+   void\n\
+   6\n\
+   loop-0\n\
+   loop-1\n\
+   2\n\
+   done\n"
+
+let cross_target_void_bodies =
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 1024 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let run_built ~target name source expected =
+    let entry = scratch_entry name source in
+    let dir = Filename.dirname entry in
+    let out = Filename.concat dir "app" in
+    let check (o, e, s) = check_run target (o, e, s) expected in
+    match target with
+    | "c" ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
+        check (run_cmd (Filename.quote out))
+    | "typescript" ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out);
+        check (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
+    | "wasm" ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        check_build_result "build exit" 0 (build_entry ~target:"wasm" entry out);
+        check
+          (run_cmd
+             (Printf.sprintf "node %s %s"
+                (Filename.quote (Lazy.force wasm_runner_path))
+                (Filename.quote (out ^ ".wasm"))))
+    | "beam" ->
+        skip_unless_beam ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        check_build_result "build exit" 0 (build_entry ~target:"beam" entry out);
+        check
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+                (Filename.quote dir)))
+    | "riscv64" ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let elf = out ^ ".elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote elf))
+        in
+        check (riscv64_payload serial, err, status)
+    | _ -> invalid_arg target
+  in
+  let all_targets = [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ] in
+  let hosted = [ "c"; "typescript"; "wasm"; "beam" ] in
+  [
+    tc "a Void body answers the interpreter's value on the interpreter"
+      (fun () ->
+        let entry = scratch_entry "void-body-interp" void_body_source in
+        Alcotest.(check string)
+          "interpreter output" void_body_out (interp_out entry));
+  ]
+  @ List.map
+      (fun target ->
+        tc
+          (Printf.sprintf "a Void body answers the interpreter's value on %s"
+             target)
+          (fun () ->
+            run_built ~target ("void-body-" ^ target) void_body_source
+              void_body_out))
+      all_targets
+  @ [
+      tc "a top-level bare return ends the run as Void" (fun () ->
+          let entry =
+            scratch_entry "void-toplevel-return" void_toplevel_return_source
+          in
+          Alcotest.(check string) "interpreter output" "start\n"
+            (interp_out entry));
+    ]
+  @ List.map
+      (fun target ->
+        tc
+          (Printf.sprintf "a top-level bare return ends the run on %s" target)
+          (fun () ->
+            run_built ~target
+              ("void-toplevel-return-" ^ target)
+              void_toplevel_return_source "start\n"))
+      all_targets
+  @ [
+      tc "a tail receive branch answers Void or the closure's value" (fun () ->
+          let entry =
+            scratch_entry "void-receive-tail" void_receive_tail_source
+          in
+          Alcotest.(check string) "interpreter output" void_receive_tail_out
+            (interp_out entry));
+    ]
+  @ List.map
+      (fun target ->
+        tc
+          (Printf.sprintf "a tail receive branch answers on %s" target)
+          (fun () ->
+            run_built ~target
+              ("void-receive-tail-" ^ target)
+              void_receive_tail_source void_receive_tail_out))
+      hosted
+  @ [
+      tc "a bare trailing expression evaluates for effect and answers Void" (fun () ->
+          let entry =
+            scratch_entry "void-bare-expression"
+              void_bare_expression_source
+          in
+          Alcotest.(check string)
+            "interpreter output" void_bare_expression_out (interp_out entry));
+    ]
+  @ List.map
+      (fun target ->
+        tc
+          (Printf.sprintf
+             "a bare trailing expression evaluates for effect and answers Void \
+              on %s"
+             target)
+          (fun () ->
+            run_built ~target
+              ("void-bare-expression-" ^ target)
+              void_bare_expression_source void_bare_expression_out))
+      hosted
+
 let arg_bind_rows =
   [
     ( "string_param",
@@ -10840,6 +12241,46 @@ m.get("miss" + ctrl(27) + ctrl(8) + "\n")
 
 let debug_quote_miss_sentence = "no key \"miss\\033\\010\\n\" in this Map"
 
+let debug_quote_nested_map_source =
+  {|const b = ArrayBuilder.new()
+b.push("q")
+b.push("r")
+println({ "arr": ["a", "b"], "tup": ("x", "y"), "box": b, "inner": { "in": ["deep"] } })
+println(["a", "b"])
+println(("x", "y"))
+println(b)
+|}
+
+let debug_quote_nested_map_out =
+  "{\"arr\": [\"a\", \"b\"], \"tup\": (\"x\", \"y\"), \"box\": \
+   ArrayBuilder[\"q\", \"r\"], \"inner\": {\"in\": [\"deep\"]}}\n\
+   [a, b]\n\
+   (x, y)\n\
+   ArrayBuilder[q, r]\n"
+
+let debug_quote_nested_list_source =
+  {|const xs = List.new(["l1", "l2"])
+println({ "xs": xs })
+println(xs)
+|}
+
+let debug_quote_nested_list_out = "{\"xs\": List[\"l1\", \"l2\"]}\nList[l1, l2]\n"
+
+let debug_quote_nested_inst_source =
+  {|class Holder {
+  def init() {
+    self.arr = ["a", "b"]
+    self.pair = ("x", "y")
+    self.tbl = { "k": ["deep"] }
+  }
+}
+println(Holder.new())
+|}
+
+let debug_quote_nested_inst_out =
+  "#Holder(arr: [\"a\", \"b\"], pair: (\"x\", \"y\"), tbl: {\"k\": \
+   [\"deep\"]})\n"
+
 let cross_target_debug_quote =
   let interp_out entry =
     let dir = Filename.dirname entry in
@@ -10928,9 +12369,24 @@ let cross_target_debug_quote =
       debug_quote_map_out
       [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
   in
+  let nested_map_tests =
+    golden_case ~row:"debug nested map strings"
+      debug_quote_nested_map_source debug_quote_nested_map_out
+      [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
+  in
+  let nested_list_tests =
+    golden_case ~row:"debug nested list strings"
+      debug_quote_nested_list_source debug_quote_nested_list_out
+      [ "c"; "typescript"; "wasm"; "beam" ]
+  in
   let inst_tests =
     golden_case ~row:"debug instance fields" debug_quote_inst_source
       debug_quote_inst_out
+      [ "c"; "typescript"; "wasm"; "beam" ]
+  in
+  let nested_inst_tests =
+    golden_case ~row:"debug nested instance fields"
+      debug_quote_nested_inst_source debug_quote_nested_inst_out
       [ "c"; "typescript"; "wasm"; "beam" ]
   in
   let miss_targets =
@@ -10978,7 +12434,480 @@ let cross_target_debug_quote =
                 Alcotest.fail (Printf.sprintf "stopped on signal %d" n)))
       miss_targets
   in
-  map_tests @ inst_tests @ (miss_interp :: miss_compiled)
+  map_tests @ nested_map_tests @ nested_list_tests @ inst_tests
+  @ nested_inst_tests
+  @ (miss_interp :: miss_compiled)
+
+let cross_target_uncaught =
+  let data_source =
+    {|def f() {
+  raise Exception.with_data("disk blew", { "op": "connect", "peer": "10.0.0.1:443" })
+}
+f()
+|}
+  in
+  let empty_source = {|raise Exception.with_data("bare", {})|} in
+  let data_body =
+    "disk blew (data: {\"op\": \"connect\", \"peer\": \"10.0.0.1:443\"})"
+  in
+  let interp_run entry =
+    let dir = Filename.dirname entry in
+    in_dir dir (fun () ->
+        capture_stderr (fun () ->
+            Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+  in
+  let build target name source =
+    let entry = scratch_entry name source in
+    let dir = Filename.dirname entry in
+    let out = Filename.concat dir "app" in
+    check_build_result "build exit" 0 (build_entry ~target entry out);
+    (dir, out)
+  in
+  let run_built ~target dir out =
+    match target with
+    | "c" -> run_cmd (Filename.quote out)
+    | "typescript" -> run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
+    | "wasm" ->
+        run_cmd
+          (Printf.sprintf "node %s %s"
+             (Filename.quote (Lazy.force wasm_runner_path))
+             (Filename.quote (out ^ ".wasm")))
+    | "beam" ->
+        run_cmd
+          (Printf.sprintf
+             "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+             (Filename.quote dir))
+    | "riscv64" ->
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote (out ^ ".elf")))
+        in
+        (riscv64_payload serial, err, status)
+    | _ -> invalid_arg target
+  in
+  let availability target =
+    match target with
+    | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
+    | "typescript" | "wasm" ->
+        if not (Lazy.force node_available) then Alcotest.skip ()
+    | "beam" ->
+        skip_unless_beam ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ()
+    | "riscv64" -> if not (Lazy.force riscv64_available) then Alcotest.skip ()
+    | _ -> ()
+  in
+  let check_exit label expected = function
+    | Unix.WEXITED n -> Alcotest.(check int) label expected n
+    | Unix.WSIGNALED n -> Alcotest.failf "%s died on signal %d" label n
+    | Unix.WSTOPPED n -> Alcotest.failf "%s stopped on signal %d" label n
+  in
+  let case ~name ~source ~rows ~interp_text ~extra =
+    let interp =
+      tc (Printf.sprintf "%s renders on the interpreter" name) (fun () ->
+          let entry = scratch_entry (name ^ "-interp") source in
+          let code, err = interp_run entry in
+          Alcotest.(check int) "interpreter exit" 1 code;
+          Alcotest.(check bool)
+            "interpreter sentence" true
+            (contains err interp_text);
+          Option.iter
+            (fun absent ->
+              Alcotest.(check bool)
+                "no extra suffix" false (contains err absent))
+            extra)
+    in
+    let compiled =
+      List.map
+        (fun (target, expected_text, expected_exit) ->
+          tc (Printf.sprintf "%s renders on %s" name target) (fun () ->
+              availability target;
+              let dir, out = build target (name ^ "-" ^ target) source in
+              let out_s, err, status = run_built ~target dir out in
+              let text = out_s ^ err in
+              Alcotest.(check bool)
+                "target sentence" true
+                (contains text expected_text);
+              Option.iter
+                (fun absent ->
+                  Alcotest.(check bool)
+                    "no extra suffix" false (contains text absent))
+                extra;
+              check_exit "target exit" expected_exit status))
+        rows
+    in
+    interp :: compiled
+  in
+  let data_tests =
+    case ~name:"uncaught data raise" ~source:data_source
+      ~rows:
+        [
+          ("c", "uncaught exception: " ^ data_body, 1);
+          ("typescript", "error[E3010]: uncaught exception: " ^ data_body, 70);
+          ("wasm", "ABORT: " ^ data_body, 1);
+          ("beam", "uncaught exception: " ^ data_body, 1);
+          ("riscv64", "emo runtime: " ^ data_body, 70);
+        ]
+      ~interp_text:("error[E3010]: uncaught exception: " ^ data_body)
+      ~extra:None
+  in
+  let empty_tests =
+    case ~name:"uncaught empty-data raise" ~source:empty_source
+      ~rows:
+        [
+          ("c", "uncaught exception: bare", 1);
+          ("typescript", "error[E3010]: uncaught exception: bare", 70);
+          ("wasm", "ABORT: bare", 1);
+          ("beam", "uncaught exception: bare", 1);
+          ("riscv64", "emo runtime: bare", 70);
+        ]
+      ~interp_text:"error[E3010]: uncaught exception: bare"
+      ~extra:(Some "(data:")
+  in
+  data_tests @ empty_tests
+
+let cross_target_finite_float =
+  let interp_run entry =
+    let dir = Filename.dirname entry in
+    in_dir dir (fun () ->
+        capture_stderr (fun () ->
+            Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+  in
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 256 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let build target name source =
+    let entry = scratch_entry name source in
+    let dir = Filename.dirname entry in
+    let out = Filename.concat dir "app" in
+    check_build_result "build exit" 0 (build_entry ~target entry out);
+    (dir, out)
+  in
+  let run_built ~target dir out =
+    match target with
+    | "c" -> run_cmd (Filename.quote out)
+    | "typescript" -> run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
+    | "wasm" ->
+        run_cmd
+          (Printf.sprintf "node %s %s"
+             (Filename.quote (Lazy.force wasm_runner_path))
+             (Filename.quote (out ^ ".wasm")))
+    | "beam" ->
+        run_cmd
+          (Printf.sprintf
+             "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+             (Filename.quote dir))
+    | "riscv64" ->
+        let serial, err, status =
+          run_cmd
+            (Printf.sprintf
+               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+               (Filename.quote (out ^ ".elf")))
+        in
+        (riscv64_payload serial, err, status)
+    | _ -> invalid_arg target
+  in
+  let availability target =
+    match target with
+    | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
+    | "typescript" | "wasm" ->
+        if not (Lazy.force node_available) then Alcotest.skip ()
+    | "beam" ->
+        skip_unless_beam ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ()
+    | "riscv64" -> if not (Lazy.force riscv64_available) then Alcotest.skip ()
+    | _ -> ()
+  in
+  let check_exit label expected = function
+    | Unix.WEXITED n -> Alcotest.(check int) label expected n
+    | Unix.WSIGNALED n -> Alcotest.failf "%s died on signal %d" label n
+    | Unix.WSTOPPED n -> Alcotest.failf "%s stopped on signal %d" label n
+  in
+  let refusal_case ~name ~source ~interp_text ~rows =
+    let interp =
+      tc (Printf.sprintf "%s refuses on the interpreter" name) (fun () ->
+          let entry = scratch_entry (name ^ "-interp") source in
+          let code, err = interp_run entry in
+          Alcotest.(check int) "interpreter exit" 70 code;
+          Alcotest.(check bool)
+            "interpreter sentence" true
+            (contains err interp_text))
+    in
+    let compiled =
+      List.map
+        (fun (target, expected_text, expected_exit) ->
+          tc (Printf.sprintf "%s refuses on %s" name target) (fun () ->
+              availability target;
+              let dir, out = build target (name ^ "-" ^ target) source in
+              let out_s, err, status = run_built ~target dir out in
+              let text = out_s ^ err in
+              Alcotest.(check bool)
+                "target sentence" true
+                (contains text expected_text);
+              check_exit "target exit" expected_exit status))
+        rows
+    in
+    interp :: compiled
+  in
+  let positive_case ~name ~source ~expected =
+    let interp =
+      tc (Printf.sprintf "%s succeeds on the interpreter" name) (fun () ->
+          let entry = scratch_entry (name ^ "-interp") source in
+          Alcotest.(check string) "interpreter output" expected
+            (interp_out entry))
+    in
+    let compiled =
+      List.map
+        (fun target ->
+          tc (Printf.sprintf "%s succeeds on %s" name target) (fun () ->
+              availability target;
+              let dir, out = build target (name ^ "-" ^ target) source in
+              let out_s, err, status = run_built ~target dir out in
+              check_exit "target exit" 0 status;
+              Alcotest.(check string) "target output" expected
+                (out_s ^ err)))
+        [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
+    in
+    interp :: compiled
+  in
+  let sqrt_rows =
+    [
+      ("c", "runtime error: float overflow", 70);
+      ("typescript", "error[E3010]: uncaught exception: float overflow", 70);
+      ("wasm", "ABORT: float overflow", 1);
+      ("beam", "runtime error: float overflow", 70);
+      ("riscv64", "emo runtime: float overflow", 70);
+    ]
+  in
+  let bits_rows =
+    [
+      ("c", "runtime error: from_bits met a NaN payload", 70);
+      ( "typescript",
+        "error[E3010]: uncaught exception: from_bits met a NaN payload",
+        70 );
+      ("wasm", "ABORT: from_bits met a NaN payload", 1);
+      ("beam", "runtime error: from_bits met a NaN payload", 70);
+      ("riscv64", "emo runtime: from_bits met a NaN payload", 70);
+    ]
+  in
+  let finite_source =
+    {|const m = { "x": 2.25 }
+println((0.0 + 2.25).sqrt())
+println(m.get("x").sqrt())
+println(Float64.from_bits(4607182418800017408))
+|}
+  in
+  let sqrt_source = {|println((0.0 - 1.0).sqrt())|} in
+  let inf_source =
+    {|println(Float64.from_bits(9218868437227405312))|}
+  in
+  let nan_source =
+    {|println(Float64.from_bits(9221120237041090560))|}
+  in
+  let sqrt_tests =
+    refusal_case ~name:"sqrt of a negative float" ~source:sqrt_source
+      ~interp_text:"error[E3015]: float overflow" ~rows:sqrt_rows
+  in
+  let inf_tests =
+    refusal_case ~name:"from_bits of infinity" ~source:inf_source
+      ~interp_text:"error[E3015]: from_bits met a NaN payload"
+      ~rows:bits_rows
+  in
+  let nan_tests =
+    refusal_case ~name:"from_bits of NaN" ~source:nan_source
+      ~interp_text:"error[E3015]: from_bits met a NaN payload"
+      ~rows:bits_rows
+  in
+  let finite_tests =
+    positive_case ~name:"finite sqrt and from_bits" ~source:finite_source
+      ~expected:"1.5\n1.5\n1.0\n"
+  in
+  sqrt_tests @ inf_tests @ nan_tests @ finite_tests
+
+let wasm_gc_corpus_manifest =
+  {|package {
+  name = "emo/wasm-gc-corpus"
+  version = "0.1.0"
+  targets = ["c"]
+
+  deps {
+    "wasm" = "0.1.0"
+  }
+}
+|}
+
+let wasm_gc_corpus_source =
+  {wasm|import "wasm"
+
+def nibble(b Int64) Int64 {
+  if b >= 48 && b <= 57 { return b - 48 }
+  if b >= 97 && b <= 102 { return b - 87 }
+  if b >= 65 && b <= 70 { return b - 55 }
+  return 0 - 1
+}
+
+def from_hex(text String) Bytes {
+  const src = text.to_bytes()
+  const out = Bytes.new(src.length() / 2)
+  var i = 0
+  while i < out.length() {
+    out.set(i, nibble(src.get(i * 2)) * 16 + nibble(src.get(i * 2 + 1)))
+    i = i + 1
+  }
+  return out
+}
+
+def check(name String, bytes Bytes) Void {
+  const outcome = wasm.decode(bytes)
+  if !outcome[0] {
+    println(name + ": " + outcome[1] + " at " + outcome[2].to_string() + ": " + outcome[3])
+    raise Exception.new(message: "wasm corpus module rejected")
+  }
+}
+check("gc/array_init_data.wast:216", from_hex("0061736d01000000018880808000025e7b016000017f03828080800001010788808080000104696e697400000c8180808000010aa88080800001a280808000010164004101fb070021002000410041004101fb12000020004100fb0b00fd1b010b0b9380808000010110000102030405060708090a0b0c0d0e0f"))
+check("gc/array_new_data.wast:137", from_hex("0061736d01000000018880808000025e7b016000017f038280808000010107878080800001036e657700000c8180808000010a98808080000192808080000041004101fb0900004100fb0b00fd1b030b0b9380808000010110000102030405060708090a0b0c0d0e0f"))
+check("gc/i31.wast:128", from_hex("0061736d010000000186808080000160017f017f028a808080000103656e760167037f000382808080000100048d80808000014000646c0103032300fb1c0b078780808000010367657400000a8e808080000188808080000020002500fb1e0b"))
+check("type-rec.wast:3", from_hex("0061736d0100000001ba8080800008600164000164004e02600164020060000164014e006000006000004e03600000600000600000600164080164084e026001640a006000016409"))
+check("gc/array_copy.wast:54", from_hex("0061736d01000000019580808000055e78005e780160017f017f60000060037f7f7f000387808080000602030304030306958080800002640000410a410cfb06000b640101410cfb07010b078581808000060d61727261795f6765745f6e746800001461727261795f636f70792d6e756c6c2d6c65667400011561727261795f636f70792d6e756c6c2d726967687400020a61727261795f636f707900031961727261795f636f70795f6f7665726c61705f746573742d3100041961727261795f636f70795f6f7665726c61705f746573742d3200050c8180808000010a9a818080000689808080000023012000fb0d010b908080800000d0014100230041004100fb1101000b90808080000023014100d00041004100fb1101000b90808080000023012000230020012002fb1101000ba180808000010164014100410cfb09010021002000410120004100410bfb110101200024010ba180808000010164014100410cfb09010021002000410020004101410bfb110101200024010b0b8f8080800001010c6162636465666768696a6b6c"))
+check("gc/type-subtyping.wast:37", from_hex("0061736d010000000199808080000350005f016e005001005f016401005001015f026401007f00"))
+check("gc/type-subtyping.wast:43", from_hex("0061736d0100000001a0808080000250005f027f006400004e025001005f027f006402005001005f027f00640100"))
+check("gc/type-subtyping.wast:68", from_hex("0061736d0100000001ac80808000044e03500060027f64020050010060027f64010050010160027f640000600164000060016401006001640200038480808000030304050aae8080800003868080800000200010000b8a808080000020001000200010010b8e80808000002000100020001001200010020b"))
+check("gc/type-subtyping.wast:89", from_hex("0061736d0100000001c880808000054e0250006000027f640150006000027d64004e045001006000027f64055001016000027d64045001006000027f64035001016000027d6402600164000060016402006001640400038480808000030607080aaa8080800003868080800000200010000b8a808080000020001000200010010b8a808080000020001000200010020b"))
+check("gc/type-subtyping.wast:283", from_hex("0061736d01000000019a808080000450006000017050010060000163015001016000016302600000038b808080000a00010203030303030303048580808000017001030307b780808000070372756e0003056661696c310004056661696c320005056661696c330006056661696c340007056661696c350008056661696c360009098f80808000010441000b03d2000bd2010bd2020b0a80828080000a848080800000d0700b848080800000d0010b848080800000d0020bf98080800000027041001100000b027041011100000b027041021100000b02630141011101000b02630141021101000b02630241021102000b02630041002500fb16000b02630041012500fb16000b02630041022500fb16000b02630141012500fb16010b02630141022500fb16010b02630241022500fb16020b0c000b8d808080000002630141001101000b0c000b8d808080000002630141001102000b0c000b8d808080000002630141011102000b0c000b8b808080000041002500fb16010c000b8b808080000041002500fb16020c000b8b808080000041012500fb16020c000b"))
+check("gc/type-subtyping.wast:373", from_hex("0061736d01000000019580808000045000600000500100600000500101600000600000038680808000050102030303048680808000016301010202079780808000030372756e0002056661696c310003056661696c320004098f8080800001060041000b630102d2000bd2010b0ac780808000058280808000000b8280808000000b9b8080800000410011000041011100004100110100410111010041011102000b87808080000041001102000b87808080000041001103000b"))
+check("gc/type-subtyping.wast:540", from_hex("0061736d01000000019780808000035000600001705001006000016301500101600001630203848080800003000102079080808000030266300000026631000102663200020a9c8080800003848080800000d0700b848080800000d0010b848080800000d0020b"))
+check("gc/type-subtyping.wast:551", from_hex("0061736d01000000019780808000035000600001705001006000016301500101600001630202ab8080800006014d0266300000014d0266310000014d0266310001014d0266320000014d0266320001014d0266320002"))
+check("gc/type-subtyping.wast:565", from_hex("0061736d01000000019780808000035000600001705001006000016301500101600001630202888080800001014d0266300001"))
+check("gc/type-subtyping.wast:575", from_hex("0061736d01000000019780808000035000600001705001006000016301500101600001630202888080800001014d0266300002"))
+check("gc/type-subtyping.wast:585", from_hex("0061736d01000000019780808000035000600001705001006000016301500101600001630202888080800001014d0266310002"))
+println("ok")
+|wasm}
+
+let wasm_gc_corpus_tests =
+  let run_interpreter entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 256 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:(Filename.basename entry) ~color:false
+                ~error_limit:20))
+    in
+    (code, Buffer.contents out)
+  in
+  [
+    tc "the pin2 GC corpus modules decode and validate on the interpreter"
+      (fun () ->
+        let entry =
+          fixture ~manifest:wasm_gc_corpus_manifest "wasm-gc-corpus.emo"
+            wasm_gc_corpus_source
+        in
+        let code, out = run_interpreter entry in
+        Alcotest.(check int) "interpreter exit" 0 code;
+        Alcotest.(check string) "interpreter output" "ok\n" out);
+    tc "the pin2 GC corpus modules decode and validate on c" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          fixture ~manifest:wasm_gc_corpus_manifest "wasm-gc-corpus-c.emo"
+            wasm_gc_corpus_source
+        in
+        let dir = Filename.dirname entry in
+        let out = Filename.concat dir "app" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"c" entry out);
+        check_run "c" (run_cmd (Filename.quote out)) "ok\n");
+  ]
+
+let wasm_gc_registry_source =
+  {wasm|import "wasm"
+
+def nibble(b Int64) Int64 {
+  if b >= 48 && b <= 57 { return b - 48 }
+  if b >= 97 && b <= 102 { return b - 87 }
+  if b >= 65 && b <= 70 { return b - 55 }
+  return 0 - 1
+}
+
+def from_hex(text String) Bytes {
+  const src = text.to_bytes()
+  const out = Bytes.new(src.length() / 2)
+  var i = 0
+  while i < out.length() {
+    out.set(i, nibble(src.get(i * 2)) * 16 + nibble(src.get(i * 2 + 1)))
+    i = i + 1
+  }
+  return out
+}
+
+def show(label String, hex String) Void {
+  const outcome = wasm.decode(from_hex(hex))
+  if outcome[0] {
+    println(label + " ok")
+  } else {
+    println(label + " " + outcome[1])
+  }
+}
+show("prime", "0061736d0100000001fc0bff015f027f007f005f027f007e005f027f007d005f027f007c005f027f0073005f027f0072005f027f0071005f027f0070005f027f006f005f027f006e005f027f006d005f027f006c005f027f006b005f027f006a005f027f0078005f027f0077005f027e007f005f027e007e005f027e007d005f027e007c005f027e0073005f027e0072005f027e0071005f027e0070005f027e006f005f027e006e005f027e006d005f027e006c005f027e006b005f027e006a005f027e0078005f027e0077005f027d007f005f027d007e005f027d007d005f027d007c005f027d0073005f027d0072005f027d0071005f027d0070005f027d006f005f027d006e005f027d006d005f027d006c005f027d006b005f027d006a005f027d0078005f027d0077005f027c007f005f027c007e005f027c007d005f027c007c005f027c0073005f027c0072005f027c0071005f027c0070005f027c006f005f027c006e005f027c006d005f027c006c005f027c006b005f027c006a005f027c0078005f027c0077005f0273007f005f0273007e005f0273007d005f0273007c005f02730073005f02730072005f02730071005f02730070005f0273006f005f0273006e005f0273006d005f0273006c005f0273006b005f0273006a005f02730078005f02730077005f0272007f005f0272007e005f0272007d005f0272007c005f02720073005f02720072005f02720071005f02720070005f0272006f005f0272006e005f0272006d005f0272006c005f0272006b005f0272006a005f02720078005f02720077005f0271007f005f0271007e005f0271007d005f0271007c005f02710073005f02710072005f02710071005f02710070005f0271006f005f0271006e005f0271006d005f0271006c005f0271006b005f0271006a005f02710078005f02710077005f0270007f005f0270007e005f0270007d005f0270007c005f02700073005f02700072005f02700071005f02700070005f0270006f005f0270006e005f0270006d005f0270006c005f0270006b005f0270006a005f02700078005f02700077005f026f007f005f026f007e005f026f007d005f026f007c005f026f0073005f026f0072005f026f0071005f026f0070005f026f006f005f026f006e005f026f006d005f026f006c005f026f006b005f026f006a005f026f0078005f026f0077005f026e007f005f026e007e005f026e007d005f026e007c005f026e0073005f026e0072005f026e0071005f026e0070005f026e006f005f026e006e005f026e006d005f026e006c005f026e006b005f026e006a005f026e0078005f026e0077005f026d007f005f026d007e005f026d007d005f026d007c005f026d0073005f026d0072005f026d0071005f026d0070005f026d006f005f026d006e005f026d006d005f026d006c005f026d006b005f026d006a005f026d0078005f026d0077005f026c007f005f026c007e005f026c007d005f026c007c005f026c0073005f026c0072005f026c0071005f026c0070005f026c006f005f026c006e005f026c006d005f026c006c005f026c006b005f026c006a005f026c0078005f026c0077005f026b007f005f026b007e005f026b007d005f026b007c005f026b0073005f026b0072005f026b0071005f026b0070005f026b006f005f026b006e005f026b006d005f026b006c005f026b006b005f026b006a005f026b0078005f026b0077005f026a007f005f026a007e005f026a007d005f026a007c005f026a0073005f026a0072005f026a0071005f026a0070005f026a006f005f026a006e005f026a006d005f026a006c005f026a006b005f026a006a005f026a0078005f026a0077005f0278007f005f0278007e005f0278007d005f0278007c005f02780073005f02780072005f02780071005f02780070005f0278006f005f0278006e005f0278006d005f0278006c005f0278006b005f0278006a005f02780078005f02780077005f0277007f005f0277007e005f0277007d005f0277007c005f02770073005f02770072005f02770071005f02770070005f0277006f005f0277006e005f0277006d005f0277006c005f0277006b005f0277006a005f0277007800")
+show("recursive", "0061736d0100000001ac80808000044e03500060027f64020050010060027f64010050010160027f640000600164000060016401006001640200038480808000030304050aae8080800003868080800000200010000b8a808080000020001000200010010b8e80808000002000100020001001200010020b")
+show("rollback", "0061736d0100000001ad80808000044e0250006000005f016400004e0250006000005f016400004e025001006000005f004e025001026000005f00038280808000010606878080800001640400d2000b0a8880808000018280808000000b")
+show("after-rollback", "0061736d0100000001bb80808000024e0250005f027f0064010050005f027e006400004e035001015f037e006400007f005001005f037f006401007f005001015f037e006403007f00")
+|wasm}
+
+let wasm_gc_registry_tests =
+  let run_interpreter entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 256 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:(Filename.basename entry) ~color:false
+                ~error_limit:20))
+    in
+    (code, Buffer.contents out)
+  in
+  let expected =
+    "prime ok\nrecursive ok\nrollback invalid\nafter-rollback ok\n"
+  in
+  [
+    tc "the canonical registry crosses its arena boundary and rolls back"
+      (fun () ->
+        let entry =
+          fixture ~manifest:wasm_gc_corpus_manifest "wasm-gc-registry.emo"
+            wasm_gc_registry_source
+        in
+        let code, out = run_interpreter entry in
+        Alcotest.(check int) "interpreter exit" 0 code;
+        Alcotest.(check string) "interpreter output" expected out);
+    tc "the canonical registry crosses its arena boundary on c" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          fixture ~manifest:wasm_gc_corpus_manifest "wasm-gc-registry-c.emo"
+            wasm_gc_registry_source
+        in
+        let dir = Filename.dirname entry in
+        let out = Filename.concat dir "app" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"c" entry out);
+        check_run "c" (run_cmd (Filename.quote out)) expected);
+  ]
 
 let () =
   let suite =
@@ -11006,17 +12935,26 @@ let () =
       ("beam_var", beam_var_tests);
       ("beam_pid", beam_pid_tests);
       ("pid_render", pid_render_tests);
+      ("metal_render", metal_render_tests);
       ("pid_spawn", pid_spawn_tests);
       ("value_churn", value_churn_tests);
       ("value_cap", value_cap_tests);
       ("c_examples", c_examples_tests);
       ("c_tls", c_tls_tests);
       ("root_end", root_end_tests);
+      ("typescript_deadlock", typescript_deadlock_tests);
+      ("typescript_receive", typescript_receive_tests);
       ("wasm_block", wasm_block_tests);
+      ("wasm_receive", wasm_receive_tests);
+      ("wasm_gc_corpus", wasm_gc_corpus_tests);
+      ("wasm_gc_registry", wasm_gc_registry_tests);
       ("cross_target", cross_target_tests);
       ("cross_target_is_kinds", cross_target_is_kinds);
+      ("cross_target_void_bodies", cross_target_void_bodies);
       ("cross_target_arg_bind", cross_target_arg_bind);
       ("cross_target_debug_quote", cross_target_debug_quote);
+      ("cross_target_uncaught", cross_target_uncaught);
+      ("cross_target_finite_float", cross_target_finite_float);
       ("cross_target_refusal", cross_target_refusal_tests);
       ("cross_target_gradual", cross_target_gradual_tests);
       ("metal_memory", metal_memory_tests);
@@ -11026,6 +12964,7 @@ let () =
       ("atomic_riscv64", atomic_riscv64_tests);
       ("atomic_refusal", atomic_refusal_tests);
       ("atomic_bytes_run", atomic_bytes_run_tests);
+      ("atomic_bytes_render", atomic_bytes_render_tests);
       ("strictness_refusal", strictness_refusal_tests);
       ("peek_refusal", peek_refusal_tests);
       ("gc_refusal", gc_refusal_tests);

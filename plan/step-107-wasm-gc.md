@@ -30,8 +30,9 @@ sign — "when it lands, the runtime runs the output of `emo build
   extended constant expressions, and the three `return_call` forms (the
   wasm emitter lowers every tail position to one of them, so they have
   a consumer). Exception handling (the `exn` heap types among them),
-  SIMD, threads, memory64, and multiple memories stay out and keep
-  refusing at decode — no consumer names them.
+  SIMD execution, threads, memory64, and multiple memories stay out —
+  no consumer names them; the GC corpus's vector-array modules do
+  decode and validate the `v128` value type and `i32x4.extract_lane`.
 - **A type is its closed recursion group.** Every defined type gets a
   canonical id from a process-wide registry: two defined types are the
   same type exactly when their recursion groups' closed forms are
@@ -105,8 +106,9 @@ sign — "when it lands, the runtime runs the output of `emo build
 
 ### Out
 
-- Exception handling, SIMD, threads, memory64, multiple memories,
-  custom page sizes.
+- Exception handling, SIMD execution, threads, memory64, multiple
+  memories, custom page sizes. The GC corpus's vector-array modules
+  still decode and validate `v128` and `i32x4.extract_lane`.
 - A public surface for constructing GC values from the host (a struct
   accessor, an `as_i31`) — the corpus runner's codec is the only
   consumer; it grows words, not API.
@@ -142,9 +144,9 @@ sign — "when it lands, the runtime runs the output of `emo build
   `devtools/wasm-spec-dump.ml`, built on the reference interpreter's
   own parser, and at the second pin the families dump to 327 cases and
   933 run commands. The function-references half passes on `c`; the
-  GC half waits on the package: 16 decoder/validator verdicts, the
-  canonical registry's crash on the full case run, and the run-list
-  codec's missing GC reference words (`CHECK.md`).
+  GC half's 16 decoder/validator verdicts, the canonical registry's
+  arena-boundary crash, and the run-list codec's GC reference words
+  are fixed (`CHECK.done.md`); the second-pin families await vendoring.
 - [x] **T107.8** — The docs: this plan, `plan/README.md`'s row,
   `docs/stdlib/wasm.md` + zh, TASKS.md + zh, CHECK's record,
   `projects/emo-wasm/README.md` + zh.

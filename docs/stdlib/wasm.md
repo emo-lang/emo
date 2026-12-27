@@ -334,9 +334,12 @@ builds and prints what the Node host prints.
   grows, for the life of the program — the module and instance
   handles' own rule. A long-running program that allocates without
   bound grows with it.
-- **No exception handling, SIMD, threads, memory64, or multiple
-  memories.** Each keeps refusing at decode, the `exn` heap types
-  among them.
+- **No exception handling, SIMD execution, threads, memory64, or
+  multiple memories.** Exception handling, threads, memory64, and
+  multiple memories keep refusing at decode, the `exn` heap types
+  among them. The `v128` value type and `i32x4.extract_lane` decode
+  and validate for the GC corpus's vector-array modules; vector
+  execution itself stays out.
 - **No host-side view of a GC object.** A struct or an array result
   crosses the boundary as its `(kind, bits)` pair; there is no
   accessor to read a field from the host.

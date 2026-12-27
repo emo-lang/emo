@@ -2834,6 +2834,10 @@ def greet(name String) String {
 const answer = 7
 var counter = 0
 
+const twice = -> (x Int64) {
+  return x * 2
+}
+
 emo Math {
   def double(n Int64) Int64 {
     return n * 2
@@ -2872,6 +2876,41 @@ emo Math {
             [ ("lib", lib); ("app", "const a = lib.answer\nprintln(a.nope())") ]
         in
         Alcotest.(check bool) "E4001" true (has_code diagnostics "E4001"));
+    tc "a qualified call of a non-callable const is refused" (fun () ->
+        List.iter
+          (fun source ->
+            let diagnostics =
+              check_program [ ("lib", lib); ("app", source) ]
+            in
+            Alcotest.(check int) "count" 1 (List.length diagnostics);
+            Alcotest.(check string)
+              "message" "Int64 is not callable"
+              (message_of diagnostics "E4009"))
+          [ "println(lib.answer())"; "println(lib.counter())" ]);
+    tc "a qualified call of a callable const checks its signature" (fun () ->
+        let ok =
+          check_program
+            [ ("lib", lib); ("app", "println(lib.twice(21))") ]
+        in
+        if List.length ok > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump ok);
+        let bad_arg =
+          check_program
+            [ ("lib", lib); ("app", "println(lib.twice(\"x\"))") ]
+        in
+        Alcotest.(check bool) "E4004" true (has_code bad_arg "E4004");
+        let bad_arity =
+          check_program [ ("lib", lib); ("app", "println(lib.twice())") ]
+        in
+        Alcotest.(check bool) "E4009" true (has_code bad_arity "E4009"));
+    tc "a qualified call of a group const is refused" (fun () ->
+        let diagnostics =
+          check_program [ ("lib", lib); ("app", "println(Math.tau())") ]
+        in
+        Alcotest.(check int) "count" 1 (List.length diagnostics);
+        Alcotest.(check string)
+          "message" "Int64 is not callable"
+          (message_of diagnostics "E4009"));
     tc "a bare def reference is the closure value" (fun () ->
         let diagnostics =
           check_program

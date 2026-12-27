@@ -150,6 +150,12 @@ const app_blob_p1 = koff + 0x870022d0
 const app_blob_p1_end = koff + 0x870022d8
 const app_blob_p2 = koff + 0x870022d8
 const app_blob_p2_end = koff + 0x870022e0
+// The picker's thumbnails (the smaller EMOWALL2 per candidate): the
+// pairs after the photos, the dialog's cells reading them 1:1.
+const app_blob_p1t = koff + 0x870022e0
+const app_blob_p1t_end = koff + 0x870022e8
+const app_blob_p2t = koff + 0x870022f0
+const app_blob_p2t_end = koff + 0x870022f8
 
 // The process service's screen-pass state (T8.2), on the exec page's
 // tail: the granted child's pid and the carve's base, across requests —
@@ -7317,6 +7323,24 @@ def install_img(fs Pid, namea Int64, nlen Int64, bloba Int64, blobend Int64,
   } }
 }
 
+// A photo candidate's thumbnail name: the base name without its `.rle`
+// suffix plus `.thumb.rle` — the pair the generator writes beside the
+// photo. Answers the new length; the name sits at `a`.
+def photo_thumb_name(a Int64, nlen Int64) Int64 {
+  const p = nlen - 4
+  poke8(a + p, 46B)       // .
+  poke8(a + p + 1, 116B)  // t
+  poke8(a + p + 2, 104B)  // h
+  poke8(a + p + 3, 117B)  // u
+  poke8(a + p + 4, 109B)  // m
+  poke8(a + p + 5, 98B)   // b
+  poke8(a + p + 6, 46B)   // .
+  poke8(a + p + 7, 114B)  // r
+  poke8(a + p + 8, 108B)  // l
+  poke8(a + p + 9, 101B)  // e
+  return p + 10
+}
+
 // The photo wallpapers' install (the picker's candidates): the
 // wallpaper art's way, save the halt — a volume with no room for the
 // photos (an older tree's small disk) is its own story, the boot
@@ -7405,9 +7429,15 @@ install_img(fs_svc, install_scratch, wn, peek64(app_blob_w),
 var bn = put_beijing_name(install_scratch)
 install_photo(fs_svc, install_scratch, bn, peek64(app_blob_p1),
   peek64(app_blob_p1_end), "beijing.rle")
+var btn = photo_thumb_name(install_scratch, bn)
+install_photo(fs_svc, install_scratch, btn, peek64(app_blob_p1t),
+  peek64(app_blob_p1t_end), "beijing.thumb.rle")
 var dn = put_darkroad_name(install_scratch)
 install_photo(fs_svc, install_scratch, dn, peek64(app_blob_p2),
   peek64(app_blob_p2_end), "dark-road.rle")
+var dtn = photo_thumb_name(install_scratch, dn)
+install_photo(fs_svc, install_scratch, dtn, peek64(app_blob_p2t),
+  peek64(app_blob_p2t_end), "dark-road.thumb.rle")
 frames.give(install_scratch)
 
 // The restart proof (T7.2, docs/fs.md): a file written through the

@@ -99,9 +99,21 @@ class Face {
 
   // The glyph index of one character, handed as the one-byte String a
   // label's walk cuts (`substring(i, 1)`): its position in the
-  // alphabet plus one, or the .notdef for a byte the face has no
-  // drawing of.
+  // alphabet plus one, the four symbols past it, or the .notdef for a
+  // character the face has no drawing of.
   def glyph_of(c String) Int64 {
+    if c == "±" {
+      return 96
+    }
+    if c == "×" {
+      return 97
+    }
+    if c == "÷" {
+      return 98
+    }
+    if c == "⌫" {
+      return 99
+    }
     const i = alphabet.index_of(c)
     if i < 0 {
       return 0
@@ -119,6 +131,72 @@ class Face {
     }
     return self.by_byte.get(b)
   }
+
+  // The code-point door: a UTF-8 character's decoded code point, the
+  // four symbols after the ASCII run and the .notdef for anything the
+  // face carries no drawing of.
+  def glyph_of_cp(cp Int64) Int64 {
+    if cp < 128 {
+      return self.glyph_of_byte(cp)
+    }
+    if cp == 177 {
+      return 96
+    }
+    if cp == 215 {
+      return 97
+    }
+    if cp == 247 {
+      return 98
+    }
+    if cp == 9003 {
+      return 99
+    }
+    return 0
+  }
+}
+
+// One UTF-8 character at byte index `i`, in two scalar doors so a
+// label's walk computes the code point and the step without a tuple
+// destructure inside a loop (the beam target refuses a `case` branch
+// that jumps out of a loop): `utf8_len` is its byte count and
+// `utf8_cp` its code point. A malformed sequence answers U+FFFD and a
+// one-byte step, so a label walk always moves. (Code points through
+// four bytes, RFC 3629's ranges; no overlong form decodes.)
+def utf8_len(bs Bytes, i Int64) Int64 {
+  const n = bs.length()
+  const b = bs.get(i)
+  if b >= 194 && b <= 223 && i + 1 < n && (bs.get(i + 1) & 192) == 128 {
+    return 2
+  }
+  if b >= 224 && b <= 239 && i + 2 < n && (bs.get(i + 1) & 192) == 128 &&
+     (bs.get(i + 2) & 192) == 128 {
+    return 3
+  }
+  if b >= 240 && b <= 244 && i + 3 < n && (bs.get(i + 1) & 192) == 128 &&
+     (bs.get(i + 2) & 192) == 128 && (bs.get(i + 3) & 192) == 128 {
+    return 4
+  }
+  return 1
+}
+
+def utf8_cp(bs Bytes, i Int64) Int64 {
+  const b = bs.get(i)
+  if b < 128 {
+    return b
+  }
+  const l = utf8_len(bs, i)
+  if l == 2 && b >= 194 && b <= 223 {
+    return ((b & 31) << 6) | (bs.get(i + 1) & 63)
+  }
+  if l == 3 && b >= 224 && b <= 239 {
+    return ((b & 15) << 12) | ((bs.get(i + 1) & 63) << 6) |
+      (bs.get(i + 2) & 63)
+  }
+  if l == 4 && b >= 240 && b <= 244 {
+    return ((b & 7) << 18) | ((bs.get(i + 1) & 63) << 12) |
+      ((bs.get(i + 2) & 63) << 6) | (bs.get(i + 3) & 63)
+  }
+  return 65533
 }
 
 // The Inter face, read whole from `face_inter.emo` — the words and
@@ -344,6 +422,12 @@ class Strike {
     const f = self.face
     return f.glyph_of_byte(b)
   }
+
+  // The code-point door the UTF-8 label walks take: the face's own.
+  def glyph_of_cp(cp Int64) Int64 {
+    const f = self.face
+    return f.glyph_of_cp(cp)
+  }
 }
 
 // The strike `f` takes at `px` pixels, by the error convention:
@@ -390,10 +474,25 @@ def strike(f Face, px Int64) (R, Strike) {
 }
 
 // The name a raster line prints for the glyph: the face's own .notdef
-// reads "missing", the space reads "space", every other printable
-// ASCII reads itself.
+// reads "missing", the space reads "space", a printable ASCII reads
+// itself, and the four symbols past them read their own character.
 def glyph_name(g Int64) String {
   if g == 0 {
+    return "missing"
+  }
+  if g >= 96 {
+    if g == 96 {
+      return "±"
+    }
+    if g == 97 {
+      return "×"
+    }
+    if g == 98 {
+      return "÷"
+    }
+    if g == 99 {
+      return "⌫"
+    }
     return "missing"
   }
   const c = alphabet.substring(g - 1, 1)

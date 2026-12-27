@@ -50,12 +50,15 @@ what the display shows — the entry being typed, the value reached, or
 `Error` — and is the only thing an application's state is observed
 through.
 
-`view` registers the nineteen messages in the keypad's order and builds
-the display above five rows of keys. Every key asks for an equal share of
-its row and carries no size. `view` lays the calculator out at one unit
-of its own; `view_at` takes the gap between keys and the margin around
-them in the platform's own unit, which is why an entry — and only an
-entry — calls it.
+`view` registers the twenty messages in the keypad's order and builds
+the display above five rows of keys. Every key is step 108's fixed
+square with a radius half its side, at one unit of the view's own;
+`view_at` takes the unit — the gap between keys and the margin around
+them in the platform's own logical length — which is why an entry — and
+only an entry — calls it. A key's label is one Unicode code point (the
+clear's `AC` the one two-character label): the keys read `⌫`, `±`, `×`
+and `÷` past ASCII, which the core measures by code point and the
+framebuffer's faces draw.
 
 ## The keypad
 
@@ -72,14 +75,14 @@ def script_of(labels Array[String]) String
 
 | | | | |
 |---|---|---|---|
-| `C` | `<` | `+/-` | |
-| `7` | `8` | `9` | `/` |
-| `4` | `5` | `6` | `*` |
-| `1` | `2` | `3` | `-` |
-| `0` | `.` | `+` | `=` |
+| `⌫` | `AC` | `%` | `÷` |
+| `7` | `8` | `9` | `×` |
+| `4` | `5` | `6` | `-` |
+| `1` | `2` | `3` | `+` |
+| `±` | `0` | `.` | `=` |
 
-A key's tag is its place in that order, read row by row: `tag_of("C")`
-is 0 and `tag_of("=")` is 18. The tag is the same in every entry of one
+A key's tag is its place in that order, read row by row: `tag_of("⌫")`
+is 0 and `tag_of("=")` is 19. The tag is the same in every entry of one
 run, because `view` takes the tags in that order from the loop's
 `Registry` before it builds anything; an entry or a test names keys by
 their labels (`msg_of`, `tag_of`) and never by a number. `msg_of`

@@ -193,6 +193,7 @@ emo_value emo_box_str(emo_str s);
 emo_value emo_vbool(bool v);
 emo_value emo_vchar(int32_t v);
 emo_value emo_vbyte(uint8_t v);
+emo_value emo_vvoid(void);
 
 /* Unboxing: the dynamic world into a native scalar. A wrong-kind
    word is a runtime type error: printed like the interpreter's and

@@ -4217,9 +4217,9 @@ and learn_type_args (info : class_info) (targs : t list)
    declarations; the builtin method set is typed inline. Unknown receivers
    stay unchecked. *)
 (* A call through a qualified module path: the pre-registered tables
-   answer for defs (checked like any call) and consts (argument-less);
-   an unknown member reports statically what the runtime's module
-   loader raises. *)
+   answer for defs and consts/vars — both are applied through the same
+   callable check a local name's value meets; an unknown member reports
+   statically what the runtime's module loader raises. *)
 and check_module_member_call ctx env span (mpath : string list) mname args : t =
   ctx.refs := mpath :: !(ctx.refs);
   (* The qualified call's route never evaluates its receiver as an
@@ -4231,12 +4231,7 @@ and check_module_member_call ctx env span (mpath : string list) mname args : t =
   | Some ft -> check_apply ctx env span (dotted ^ "." ^ mname) ft args
   | None -> (
       match Hashtbl.find_opt ctx.pvalues (mpath, mname) with
-      | Some t ->
-          if List.length args > 0 then
-            report ctx span "E4009"
-              (Printf.sprintf "the constant `%s.%s` takes no arguments" dotted
-                 mname);
-          t
+      | Some t -> check_apply ctx env span (dotted ^ "." ^ mname) t args
       | None ->
           report ctx span "E5004"
             (Printf.sprintf "module `%s` has no member `%s`" dotted mname);
@@ -4307,26 +4302,27 @@ and check_method_call ctx env span recv mname args : t =
                 | None -> Hashtbl.find_opt ctx.pgroups gname
               with
               | Some (defs, consts) -> (
-                  if List.mem_assoc mname consts then (
-                    if List.length args > 0 then
-                      report ctx span "E4009"
-                        (Printf.sprintf
-                           "the constant `%s.%s` takes no arguments" gname mname);
-                    List.assoc mname consts)
-                  else
-                    match
-                      List.find_opt (fun (n, _, _) -> String.equal n mname) defs
-                    with
-                    | Some (_, params, ret) ->
-                        check_apply ctx env span
-                          (gname ^ "." ^ mname)
-                          (FuncType (params, ret))
-                          args
-                    | None ->
-                        report ctx span "E4001"
-                          (Printf.sprintf "the group `%s` has no member `%s`"
-                             gname mname);
-                        Unknown)
+                  match List.assoc_opt mname consts with
+                  | Some t ->
+                      check_apply ctx env span
+                        (gname ^ "." ^ mname)
+                        t args
+                  | None -> (
+                      match
+                        List.find_opt
+                          (fun (n, _, _) -> String.equal n mname)
+                          defs
+                      with
+                      | Some (_, params, ret) ->
+                          check_apply ctx env span
+                            (gname ^ "." ^ mname)
+                            (FuncType (params, ret))
+                            args
+                      | None ->
+                          report ctx span "E4001"
+                            (Printf.sprintf "the group `%s` has no member `%s`"
+                               gname mname);
+                          Unknown))
               | None -> Unknown)
           | _ -> Unknown))
     |> fun fallback ->

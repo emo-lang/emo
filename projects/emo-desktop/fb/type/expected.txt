@@ -1,7 +1,7 @@
-face inter upem 2048 ascent 1984 descent -494 gap 0 words 3383
-face inter digest 454004223
-face mono upem 1000 ascent 1020 descent -300 gap 0 words 2973
-face mono digest 872672650
+face inter upem 2048 ascent 1984 descent -494 gap 0 words 3485
+face inter digest 97278944
+face mono upem 1000 ascent 1020 descent -300 gap 0 words 3078
+face mono digest 335026031
 slice inter space advance 576 points 0 contours 0
 slice inter l advance 496 points 4 contours 1 end0 3
 slice inter o advance 1228 points 48 contours 2 end0 23 end1 47
@@ -10,7 +10,7 @@ slice mono l vertex0 on 1 dx 380 dy 0
 strike inter 0 refused: raster: strike size 0 is not positive
 strike inter 16 ascent 16 descent 4 line 20 max_dim 24 slot 72
 strike inter 16 advances A 11 f 6 i 4 space 5
-strike inter 16 digest 335667603
+strike inter 16 digest 78558823
 raster inter 16 missing 11 2 1 6 19 197074409
 raster inter 16 space 5 0 0 0 0 0
 raster inter 16 ! 5 1 4 3 13 931864386
@@ -107,9 +107,13 @@ raster inter 16 { 7 1 3 5 16 911074933
 raster inter 16 | 5 2 0 2 20 112875563
 raster inter 16 } 7 0 3 6 16 24476563
 raster inter 16 ~ 11 1 9 9 4 113362380
+raster inter 16 ± 11 1 7 8 9 64416990
+raster inter 16 × 11 1 7 8 9 398313629
+raster inter 16 ÷ 11 1 7 8 9 729587106
+raster inter 16 ⌫ 19 1 4 17 12 267759319
 strike inter 24 ascent 24 descent 6 line 30 max_dim 32 slot 128
 strike inter 24 advances A 17 f 9 i 6 space 7
-strike inter 24 digest 135949470
+strike inter 24 digest 190097563
 raster inter 24 missing 16 3 2 9 27 89299529
 raster inter 24 space 7 0 0 0 0 0
 raster inter 24 ! 7 1 6 5 19 879656367
@@ -206,9 +210,13 @@ raster inter 24 { 10 1 5 8 23 197130172
 raster inter 24 | 8 3 0 2 30 1456216
 raster inter 24 } 10 1 5 8 23 237724911
 raster inter 24 ~ 16 1 14 13 6 129020907
+raster inter 24 ± 16 2 10 12 14 830684638
+raster inter 24 × 16 2 11 12 12 937494836
+raster inter 24 ÷ 16 2 11 12 13 514215977
+raster inter 24 ⌫ 29 2 6 25 18 867336954
 strike mono 16 ascent 17 descent 5 line 22 max_dim 24 slot 72
 strike mono 16 advances A 10 f 10 i 10 space 10
-strike mono 16 digest 84091540
+strike mono 16 digest 302876560
 raster mono 16 missing 10 1 5 8 12 637011022
 raster mono 16 space 10 0 0 0 0 0
 raster mono 16 ! 10 3 5 3 13 627385606
@@ -305,3 +313,7 @@ raster mono 16 { 10 1 3 8 16 573690290
 raster mono 16 | 10 4 3 2 16 247764507
 raster mono 16 } 10 1 3 8 16 834200360
 raster mono 16 ~ 10 1 9 8 4 366345547
+raster mono 16 ± 10 1 7 8 10 177509143
+raster mono 16 × 10 1 8 7 7 940386820
+raster mono 16 ÷ 10 1 7 7 10 780807488
+raster mono 16 ⌫ 10 -3 6 14 10 169532944

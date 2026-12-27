@@ -22,6 +22,12 @@ tool parses itself, the palette a pure-Python median cut over the
 sampled pixels. Both roads are deterministic: the same JPG yields the
 same bytes.
 
+Each source also gets a second pass — `<name>.thumb.rle` — for the
+picker's 320x180 cells: a smaller EMOWALL2 with the same display mode
+and palette count, a scale of 6 (a tenth of the full-size source, one
+thumbnail pixel per sampled pixel), so the dialog paints it 1:1 from
+the original instead of nearest-sampling the 960x540 source.
+
 Regenerate after touching the sources or the tool (the metal build
 embeds the files — `user.S` — and start.sh regenerates them when
 missing or older than this tool):
@@ -38,6 +44,7 @@ import tempfile
 
 MAGIC = b"EMOWALL2"
 SCALE = 2
+THUMB_SCALE = 6
 
 # The Bayer 8x8 ordered-dither matrix, normalized to (-1, 1) — the
 # threshold the per-channel spread multiplies.
@@ -205,11 +212,11 @@ def clamp8(v):
     return int(v)
 
 
-def write_file(path, w, h, palette, body):
+def write_file(path, w, h, palette, body, scale=SCALE):
     with open(path, "wb") as f:
         f.write(MAGIC)
         f.write(struct.pack("<Q", (h << 32) | w))
-        f.write(struct.pack("<Q", (SCALE << 32) | len(palette)))
+        f.write(struct.pack("<Q", (scale << 32) | len(palette)))
         for (r, g, b) in palette:
             f.write(struct.pack("<I", (r << 16) | (g << 8) | b))
         f.write(body)
@@ -230,8 +237,12 @@ def main():
 
     if args.width % SCALE != 0 or args.height % SCALE != 0:
         sys.exit("the mode's width and height must divide by %d" % SCALE)
+    if args.width % THUMB_SCALE != 0 or args.height % THUMB_SCALE != 0:
+        sys.exit("the mode's width and height must divide by %d" % THUMB_SCALE)
     sw = args.width // SCALE
     sh = args.height // SCALE
+    tsw = args.width // THUMB_SCALE
+    tsh = args.height // THUMB_SCALE
 
     sources = sorted(name for name in os.listdir(args.dir)
                      if name.lower().endswith(".jpg"))
@@ -239,7 +250,8 @@ def main():
         sys.exit("no .jpg sources in %s" % args.dir)
     for name in sources:
         src = os.path.join(args.dir, name)
-        out = os.path.join(args.dir, os.path.splitext(name)[0] + ".rle")
+        stem = os.path.splitext(name)[0]
+        out = os.path.join(args.dir, stem + ".rle")
         pixels = load_pixels(src, sw, sh)
         palette, body = encode(pixels, sw, sh, args.colors)
         write_file(out, args.width, args.height, palette, body)
@@ -247,6 +259,15 @@ def main():
         print("wallpapers/%s %dx%d scale %d: %d colors, %d bytes" %
               (os.path.basename(out), args.width, args.height, SCALE,
                len(palette), size))
+        thumb = os.path.join(args.dir, stem + ".thumb.rle")
+        tpixels = load_pixels(src, tsw, tsh)
+        tpalette, tbody = encode(tpixels, tsw, tsh, args.colors)
+        write_file(thumb, args.width, args.height, tpalette, tbody,
+                   THUMB_SCALE)
+        tsize = 24 + 4 * len(tpalette) + len(tbody)
+        print("wallpapers/%s %dx%d scale %d: %d colors, %d bytes" %
+              (os.path.basename(thumb), tsw, tsh, THUMB_SCALE,
+               len(tpalette), tsize))
 
 
 if __name__ == "__main__":

@@ -121,10 +121,10 @@ class Canvas {
     var pen = x
     var i = 0
     while i < bs.length() {
-      const g = f.glyph_of_byte(bs.get(i))
+      const g = f.glyph_of_cp(ui_fb.raster.utf8_cp(bs, i))
       self.ink(pen, y, f, g, color)
       pen = pen + f.advance(g)
-      i = i + 1
+      i = i + ui_fb.raster.utf8_len(bs, i)
     }
   }
 

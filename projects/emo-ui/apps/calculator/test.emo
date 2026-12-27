@@ -127,25 +127,25 @@ def operation_checks() {
 def key_checks() {
   check(main.display(main.initial()) == "0",
     "the display starts at zero")
-  check(shown(["7", "+", "8", "*", "2", "="]) == "30", "a chain evaluates left to right")
-  check(shown(["AC", "1", "2", ".", "5", "-", "0", ".", "5", "/", "4", "="]) == "3",
+  check(shown(["7", "+", "8", "×", "2", "="]) == "30", "a chain evaluates left to right")
+  check(shown(["AC", "1", "2", ".", "5", "-", "0", ".", "5", "÷", "4", "="]) == "3",
     "and a decimal enters a chain")
-  check(shown(["AC", "5", "/", "0", "="]) == "Error", "a division by zero shows the error word")
-  check(shown(["AC", "5", "/", "0", "=", "7", "+", "3"]) == "Error",
+  check(shown(["AC", "5", "÷", "0", "="]) == "Error", "a division by zero shows the error word")
+  check(shown(["AC", "5", "÷", "0", "=", "7", "+", "3"]) == "Error",
     "which no key changes")
-  check(shown(["AC", "5", "/", "0", "=", "7", "AC"]) == "0", "but clear")
+  check(shown(["AC", "5", "÷", "0", "=", "7", "AC"]) == "0", "but clear")
   check(shown(["AC", "0", ".", "1", "+", "0", ".", "2", "="]) == "0.3",
     "two typed tenths are three tenths")
-  check(shown(["AC", "6", "+/-", "+", "2", "="]) == "-4", "the sign key negates the entry")
-  check(shown(["AC", "5", "+", "+/-", "3", "="]) == "2",
+  check(shown(["AC", "6", "±", "+", "2", "="]) == "-4", "the sign key negates the entry")
+  check(shown(["AC", "5", "+", "±", "3", "="]) == "2",
     "and after an operator it starts a negative right-hand side")
-  check(shown(["AC", "8", "+/-"]) == "-8", "on a result it flips the result")
-  check(shown(["AC", "5", "=", "+/-", "*", "2", "="]) == "-10",
+  check(shown(["AC", "8", "±"]) == "-8", "on a result it flips the result")
+  check(shown(["AC", "5", "=", "±", "×", "2", "="]) == "-10",
     "and the flipped result enters a chain")
-  check(shown(["AC", "1", "2", "3", "<", "<", "4"]) == "14", "backspace shortens the entry")
-  check(shown(["AC", "1", "2", "<", "<", "<", "7"]) == "7",
+  check(shown(["AC", "1", "2", "3", "⌫", "⌫", "4"]) == "14", "backspace shortens the entry")
+  check(shown(["AC", "1", "2", "⌫", "⌫", "⌫", "7"]) == "7",
     "an entry deleted to nothing starts over")
-  check(shown(["AC", "5", "+", "3", "=", "<", "<"]) == "8",
+  check(shown(["AC", "5", "+", "3", "=", "⌫", "⌫"]) == "8",
     "and leaves a result alone")
   check(shown(["AC", "5", "+", "-", "3", "="]) == "2",
     "an operator pressed twice means the second")
@@ -161,13 +161,13 @@ def key_checks() {
     "5", "6"]) == "123456789012345", "an entry takes fifteen digits and no more")
   check(shown(["AC", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "9", "="])
     == "1e+13", "an entry shown as a result is shown to twelve digits")
-  check(shown(["AC", "1", "/", "3", "=", "=", "="]) == "0.037037037037",
+  check(shown(["AC", "1", "÷", "3", "=", "=", "="]) == "0.037037037037",
     "a repeated division stays inside the range")
   check(shown(["AC", "+", "5", "="]) == "5", "an operator before any digit works from zero")
-  check(shown(["AC", "-", "5", "*", "3", "="]) == "-15", "a leading minus makes a negative chain")
+  check(shown(["AC", "-", "5", "×", "3", "="]) == "-15", "a leading minus makes a negative chain")
   check(shown(["AC", "5", "+", "3", "=", "2"]) == "2",
     "a digit after a result starts a new number")
-  check(shown(["AC", "5", "+", "3", "=", "2", "*"]) == "2",
+  check(shown(["AC", "5", "+", "3", "=", "2", "×"]) == "2",
     "and an operator after that number takes it as the left side")
   check(shown(["AC", "5", "+", "3", "=", "-", "2", "="]) == "6",
     "while an operator right after a result works from the result")
@@ -185,40 +185,23 @@ def percent_checks() {
     "and the chain closes on it: two hundred twenty")
   check(shown(["AC", "5", "0", "%", "="]) == "0.5",
     "equals on a percentage repeats nothing")
-  check(shown(["AC", "5", "/", "0", "=", "%"]) == "Error",
+  check(shown(["AC", "5", "÷", "0", "=", "%"]) == "Error",
     "a percent on an error changes nothing")
 }
 
 // ---- the keypad and its tags -------------------------------------------
 
-// Whether every byte of `s` is printable ASCII — by `index_of` in the
-// set rather than by `chars()`, so this module lowers on `riscv64` too.
-def ascii(s String) Bool {
-  const printable = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_"
-    + "`abcdefghijklmnopqrstuvwxyz{|}~"
-  for var i = 0; i < s.length(); i = i + 1 {
-    if printable.index_of(s.substring(i, 1)) < 0 {
-      return false
-    }
-  }
-  return true
-}
-
 def keypad_checks() {
   const keys = main.keypad()
   var count = 0
-  var all_ascii = true
+  var labelled = true
   var one_word = true
   for var r = 0; r < keys.length(); r = r + 1 {
     for var c = 0; c < keys[r].length(); c = c + 1 {
       const label = main.label_of(keys[r][c])
       count = count + 1
-      if !ascii(label) {
-        all_ascii = false
-      }
-      if label.length() > 1 && keys[r][c] != main.Msg.sign
-        && keys[r][c] != main.Msg.clear {
-        one_word = false
+      if label == "" {
+        labelled = false
       }
       if main.msg_of(label) != keys[r][c] {
         one_word = false
@@ -228,15 +211,20 @@ def keypad_checks() {
   check(count == 20 && keys.length() == 5, "the keypad is twenty keys on five rows")
   check(keys[0].length() == 4 && keys[1].length() == 4 && keys[4].length() == 4,
     "four columns throughout, the operators down the right")
-  check(all_ascii, "every label is ASCII, which the terminal and the framebuffer measure")
-  check(one_word, "and one word but the sign's and the clear's")
+  check(labelled && one_word,
+    "every key carries a label and every label maps back to its key")
+  check(main.label_of(main.Msg.back) == "⌫"
+    && main.label_of(main.Msg.sign) == "±"
+    && main.label_of(main.Msg.mul) == "×"
+    && main.label_of(main.Msg.div) == "÷",
+    "the keys read the symbols past ASCII by code point")
 
-  check(main.tag_of("<") == 0 && main.tag_of("AC") == 1
-    && main.tag_of("%") == 2 && main.tag_of("/") == 3,
+  check(main.tag_of("⌫") == 0 && main.tag_of("AC") == 1
+    && main.tag_of("%") == 2 && main.tag_of("÷") == 3,
     "the utilities take the first four tags")
-  check(main.tag_of("7") == 4 && main.tag_of("+/-") == 16
+  check(main.tag_of("7") == 4 && main.tag_of("±") == 16
     && main.tag_of("=") == 19, "and a key's tag is its place on the keypad")
-  check(main.script_of(["7", "+", "8", "*", "2", "="]) == "4,15,5,7,13,19",
+  check(main.script_of(["7", "+", "8", "×", "2", "="]) == "4,15,5,7,13,19",
     "a session reaches a native window as its tags")
 
   // The tree says the same: the tag each button carries is its label's,

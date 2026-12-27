@@ -3499,17 +3499,22 @@ def value_matches(v (Int64, Int64), th Int64, nullable Bool) Bool {
 }
 
 // The closed heap type a reference carries: an object's or a
-// function's own, the abstract byte for the rest, and -1 for a host's
-// reference, which says nothing about a type.
+// function's own, the abstract byte for the rest, -1 for an
+// internalized host's reference, which says nothing more specific
+// than any, and extern for host and wrapped external references.
 def dyn_heap(v (Int64, Int64)) Int64 {
+  if v[0] == internal.value.v_hostref {
+    return -1
+  }
   if v[0] == 107 || v[0] == 106 {
     return 128 + internal.heap.type_at(v[1])
   }
   if v[0] == 112 {
     return 128 + func_canon(pack_handle(v[1]), pack_index(v[1]))
   }
-  if v[0] == 111 {
-    return -1
+  if v[0] == 111
+    || (v[0] >= internal.value.v_wrap + 106 && v[0] <= internal.value.v_wrap + 115) {
+    return 111
   }
   return v[0]
 }

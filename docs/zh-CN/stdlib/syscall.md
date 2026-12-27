@@ -196,6 +196,7 @@ def win_shape(grant Int64, radius Int64, softness Int64) (R, Int64)   // verb 33
 def win_resize(grant Int64, w Int64, h Int64) (R, Int64)       // verb 70
 def win_minimize(grant Int64) (R, Int64)            // verb 25
 def win_desk_open(pid Int64) (R, Int64)             // verb 26
+def win_stack(buf Int64, cap Int64) (R, Int64)      // verb 72
 ```
 
 - **`win_new`** 分配窗口缓冲，并按物理地址的身份映射进调用者自己的
@@ -245,6 +246,11 @@ def win_desk_open(pid Int64) (R, Int64)             // verb 26
 - **`win_desk_open`** 是桌面的打开：该 pid 拥有的窗口被抬到栈顶并成为
   焦点，隐藏的先取消隐藏。调用者必须拥有一个 panel——桌面的权威是
   面板，不是窗口的归属。
+- **`win_stack`** 把合成器的栈导出给 shell(emo-desktop M39 的 A39.3)：
+  写入 `cap` 能容纳的 64 字节记录，自底向上——grant、属主 pid、绝对
+  x、y、绘制的宽和高、role，以及 flags(bit 0 hidden，bits 8..11
+  workspace)。死 grant 与孤儿孩子被跳过;应答是写入的记录数。调用者
+  必须是 root 或壁纸的属主;负数 `cap` 是 `bad argument`。
 
 ### 工作空间与通知服务
 

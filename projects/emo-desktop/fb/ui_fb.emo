@@ -159,16 +159,17 @@ def line_height(f raster.Strike) Int64 {
   return f.line_height()
 }
 
-// A label's width: its glyphs' advances, a byte the font has no drawing
-// of measuring as the missing glyph it paints as. The bytes read once
-// into the counted block the statement's drain gives back — the walk's
-// own rule (M38): a glyph costs no String a byte, the Strings the metal
-// never gave back were the session's arena.
+// A label's width: its code points' glyph advances — the bytes decoded
+// UTF-8 once into the counted block the statement's drain gives back —
+// a character the font has no drawing of measuring as the missing glyph
+// it paints as.
 def text_width(f raster.Strike, label String) Int64 {
   const bs = label.to_bytes()
   var w = 0
-  for var i = 0; i < bs.length(); i = i + 1 {
-    w = w + f.advance(f.glyph_of_byte(bs.get(i)))
+  var i = 0
+  while i < bs.length() {
+    w = w + f.advance(f.glyph_of_cp(raster.utf8_cp(bs, i)))
+    i = i + raster.utf8_len(bs, i)
   }
   return w
 }
@@ -338,14 +339,16 @@ class FbPainter {
     }
     const top = y.to_int64() - self.f.ascent()
     const ink = fill.to_int() & 0xFFFFFF
+    const bs = body.to_bytes()
     var i = 0
-    while i < body.length() {
+    while i < bs.length() {
+      const cp = raster.utf8_cp(bs, i)
       if fp_inside(pen, top, self.fw, self.fh) {
-        const g = self.f.glyph_of(body.substring(i, 1))
+        const g = self.f.glyph_of_cp(cp)
         self.s.ink(self.ox + pen, self.oy + top, self.f, g, ink)
       }
-      pen = pen + self.f.advance(self.f.glyph_of(body.substring(i, 1)))
-      i = i + 1
+      pen = pen + self.f.advance(self.f.glyph_of_cp(cp))
+      i = i + raster.utf8_len(bs, i)
     }
   }
 
@@ -497,21 +500,24 @@ def max64(a Int64, b Int64) Int64 {
   return b
 }
 
-// A label clipped to `width` pixels with a tail ellipsis (step 105).
+// A label clipped to `width` pixels with a tail ellipsis (step 105),
+// its cut on a code point's boundary.
 def clip_fb(f raster.Strike, label String, width Int64) String {
   if text_width(f, label) <= width {
     return label
   }
   const dots = text_width(f, "...")
+  const bs = label.to_bytes()
   var pen = 0
   var i = 0
-  while i < label.length() {
-    const adv = f.advance(f.glyph_of(label.substring(i, 1)))
+  while i < bs.length() {
+    const cp = raster.utf8_cp(bs, i)
+    const adv = f.advance(f.glyph_of_cp(cp))
     if pen + adv + dots > width {
       break
     }
     pen = pen + adv
-    i = i + 1
+    i = i + raster.utf8_len(bs, i)
   }
   return label.substring(0, i) + "..."
 }
@@ -558,18 +564,20 @@ def wrap_fb(f raster.Strike, body String, width Int64,
           }
           var rest = word
           while text_width(f, rest) > width {
+            const rb = rest.to_bytes()
             var pen = 0
             var k = 0
-            while k < rest.length() {
-              const adv = f.advance(f.glyph_of(rest.substring(k, 1)))
+            while k < rb.length() {
+              const cp = raster.utf8_cp(rb, k)
+              const adv = f.advance(f.glyph_of_cp(cp))
               if pen + adv > width {
                 break
               }
               pen = pen + adv
-              k = k + 1
+              k = k + raster.utf8_len(rb, k)
             }
             if k == 0 {
-              k = 1
+              k = raster.utf8_len(rb, 0)
             }
             out.push(rest.substring(0, k))
             rest = rest.substring(k, rest.length() - k)
@@ -1106,10 +1114,10 @@ class ClipSurface {
     var pen = x
     var i = 0
     while i < bs.length() {
-      const g = f.glyph_of_byte(bs.get(i))
+      const g = f.glyph_of_cp(raster.utf8_cp(bs, i))
       self.ink(pen, y, f, g, color)
       pen = pen + f.advance(g)
-      i = i + 1
+      i = i + raster.utf8_len(bs, i)
     }
   }
 

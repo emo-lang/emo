@@ -159,6 +159,20 @@ const grant_rows = 8
 // downstream where A11.2 parked them.
 const grant_row = 112
 
+// The stack's export (emo-desktop M39's A39.3, EmoOS T20.2): verb 72
+// reads the compositor page's live stack directly — the entries the
+// walk paints, with the held parent word, the hidden flag and the
+// workspace the compositors keep beside them.
+const stack_page = koff + 0x87008000
+const stack_top_cell = stack_page + 8
+const stack_base = stack_page + 64
+const stack_entry = 40
+const stack_entries = 8
+const stack_hidden = stack_page + 3192
+const stack_workspace = stack_page + 3360
+const stack_record = 64
+const role_wallpaper = 4
+
 // The compositor's cells (T8.6): the pid cell the gate routes the
 // stack's verbs and the window present's composition by, and the five
 // argument cells those requests stage (the grant, the position, the
@@ -589,6 +603,130 @@ def grant_row_of(id Int64) Int64 {
     i = i + 1
   }
   return -1
+}
+
+// The shell alone reads the stack's export (T20.2): the root pass, or
+// the owner of the wallpaper whose role the desktop's own ground is.
+def stack_reader_ok(pid Int64) Bool {
+  if pid == 1 {
+    return true
+  }
+  var wg = peek64(stack_page + 2648)
+  if wg == 0 {
+    return false
+  }
+  var idx = grant_row_of(wg)
+  if idx < 0 {
+    return false
+  }
+  return peek64(grant_table + (idx * grant_row) + 8) == pid
+}
+
+// One 64-bit word into the caller's buffer: the caller's table walk
+// per byte, the way copy_from lifts the clipboard's bytes; nothing
+// stages, so a concurrent reader's slot is never touched.
+def poke_user_word(va Int64, v Int64) Void {
+  var i = 0
+  while i < 8 {
+    poke8(caller_pa(va + i), ((v >> (i * 8)) & 255).to_byte())
+    i = i + 1
+  }
+}
+
+// The stack's export (emo-desktop M39's A39.3, EmoOS T20.2): as many
+// 64-byte records as `cap` holds, the stack's order bottom to top.
+// Fields: grant, owner pid, absolute x, y, painted width and height,
+// role, flags (bit 0 hidden, bits 8..11 the workspace). Dead grants and
+// orphaned children (the prune's own verdicts) are skipped; the answer
+// is the records written.
+def stack_export(buf Int64, cap Int64) Int64 {
+  if cap < 0 {
+    return -reason_argument
+  }
+  if stack_reader_ok(peek64(handoff_caller)) == false {
+    return -reason_permission
+  }
+  var top = peek64(stack_top_cell)
+  if top > stack_entries {
+    top = stack_entries
+  }
+  var count = 0
+  var i = 0
+  while i < top {
+    var e = stack_base + (i * stack_entry)
+    var ok = grant_row_of(peek64(e)) >= 0
+    var par = peek64(e + 32)
+    if ok && par != 0 {
+      ok = false
+      var j = 0
+      while j < top {
+        if peek64(stack_base + (j * stack_entry)) == par {
+          ok = true
+        }
+        j = j + 1
+      }
+    }
+    if ok {
+      count = count + 1
+    }
+    i = i + 1
+  }
+  var fit = count
+  if cap / stack_record < fit {
+    fit = cap / stack_record
+  }
+  if fit > 0 {
+    var verdict = check_write(buf, fit * stack_record)
+    if verdict != 0 {
+      return -verdict
+    }
+  }
+  var written = 0
+  i = 0
+  while i < top && written < fit {
+    var e = stack_base + (i * stack_entry)
+    var ridx = grant_row_of(peek64(e))
+    if ridx >= 0 {
+      var ok = true
+      var par = peek64(e + 32)
+      var ax = peek64(e + 8)
+      var ay = peek64(e + 16)
+      if par != 0 {
+        ok = false
+        var j = 0
+        while j < top {
+          var pe = stack_base + (j * stack_entry)
+          if peek64(pe) == par {
+            ax = peek64(pe + 8) + ax
+            ay = peek64(pe + 16) + ay
+            ok = true
+          }
+          j = j + 1
+        }
+      }
+      if ok {
+        var row = grant_table + (ridx * grant_row)
+        var s = peek64(row + 104)
+        if s < 1 {
+          s = 1
+        }
+        var out = buf + (written * stack_record)
+        poke_user_word(out, peek64(e))
+        poke_user_word(out + 8, peek64(row + 8))
+        poke_user_word(out + 16, ax)
+        poke_user_word(out + 24, ay)
+        poke_user_word(out + 32, peek64(row + 32) * s)
+        poke_user_word(out + 40, peek64(row + 40) * s)
+        poke_user_word(out + 48, peek64(e + 24))
+        poke_user_word(out + 56,
+          (peek64(stack_workspace + (i * 8)) << 8) |
+          peek64(stack_hidden + (i * 8)))
+        written = written + 1
+      }
+    }
+    i = i + 1
+  }
+  return written
 }
 
 // The filesystem verbs (T7.2): every pointer argument inside one
@@ -2098,6 +2236,13 @@ def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64
       return -reason_permission
     }
     return route_poweroff
+  }
+  if n == 72 {
+    // win_stack(buf, cap) (emo-desktop M39's A39.3, EmoOS T20.2): the
+    // stack's export to the shell — 64-byte records of the live
+    // entries (grant, pid, absolute x/y, painted w/h, role, flags),
+    // answered by the gate itself from the compositor page's state.
+    return stack_export(r0, r1)
   }
   if n == 49 {
     // getpid() (T1.4b1): the caller's own number.
