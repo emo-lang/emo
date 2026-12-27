@@ -2996,6 +2996,28 @@ println("not reached")
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c" (run_cmd (Filename.quote bin)) "1\n99\n");
+    tc "a receive branch local with an early return builds and runs" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry =
+          scratch_entry "c-recv-branch-return"
+            {|def worker(boss Pid) Void {
+  receive {
+    msg then {
+      const m = msg
+      println(m)
+      return
+    }
+  }
+}
+
+const me = self_pid()
+const w = do worker(me)
+w <- 7
+|}
+        in
+        let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
+        check_run "c" (run_cmd (Filename.quote bin)) "7\n");
   ]
 
 (* The c runtime's write path parks on would-block and retries, the

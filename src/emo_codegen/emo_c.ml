@@ -3013,6 +3013,7 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
       List.iteri
         (fun i (b : Emo_ir.branch) ->
           put env "%s: {\n" (Printf.sprintf "%s__recv_b%d_%d" q i uniq);
+          let branch_scope = env.scope in
           pattern_assign_sfx env s b.Emo_ir.pattern
             (Printf.sprintf "%s__r%d_%d" q uniq i);
           (* a binding the body never reads still counts as set: the
@@ -3020,7 +3021,16 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
              out of every receive *)
           pattern_void_sfx env b.Emo_ir.pattern
             (Printf.sprintf "%s__r%d_%d" q uniq i);
+          (* the branch body sits in its own C block: its locals
+             unwind before the block closes, and the pattern slots
+             declared outside stay the enclosing scope's to release *)
+          let branch_mark = env.owned in
           emit_stmts env b.Emo_ir.body;
+          List.iter
+            (fun l -> put env "%s" l)
+            (unwind_lines env.owned branch_mark);
+          env.owned <- branch_mark;
+          env.scope <- branch_scope;
           put env "  goto %s;\n" end_label;
           put env "  }\n")
         branches;
