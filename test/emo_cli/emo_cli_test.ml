@@ -10161,6 +10161,153 @@ let atomic_bytes_run_tests =
             atomic_bytes_run_expected))
     [ "beam"; "c" ]
 
+let atomic_bytes_render_source =
+  {|const a = Atomic.new("abcd".to_bytes())
+println(a.is(Atomic))
+println(a.to_string())
+def show(x Atomic) {
+  println(x.is(Atomic))
+  println(x.to_string())
+}
+const m = { "a": a }
+show(m.get("a"))
+|}
+
+let atomic_bytes_render_expected = "true\n<atomic>\ntrue\n<atomic>\n"
+
+let atomic_bytes_name_source =
+  {|const a = Atomic.new("x".to_bytes())
+self_pid() <- a
+receive {
+  x then { println(x + 1) }
+}
+|}
+
+let atomic_bytes_render_tests =
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 256 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    (code, Buffer.contents out)
+  in
+  let interp_err entry =
+    let dir = Filename.dirname entry in
+    in_dir dir (fun () ->
+        capture_stderr (fun () ->
+            Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+  in
+  let display_tests =
+    let entry = scratch_entry "atomic-bytes-render-interp" atomic_bytes_render_source in
+    let interpreter =
+      tc "a Bytes Atomic renders and answers is(Atomic) on the interpreter"
+        (fun () ->
+          let code, out = interp_out entry in
+          Alcotest.(check int) "interpreter exit" 0 code;
+          Alcotest.(check string) "interpreter output"
+            atomic_bytes_render_expected out)
+    in
+    let compiled =
+      List.map
+        (fun target ->
+          tc
+            (Printf.sprintf
+               "a Bytes Atomic renders and answers is(Atomic) on %s" target)
+            (fun () ->
+              (match target with
+              | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
+              | "typescript" | "wasm" ->
+                  if not (Lazy.force node_available) then Alcotest.skip ()
+              | "beam" ->
+                  skip_unless_beam ();
+                  if not (Lazy.force beam_ready) then Alcotest.skip ()
+              | "riscv64" ->
+                  if not (Lazy.force riscv64_available) then Alcotest.skip ()
+              | _ -> ());
+              let entry =
+                scratch_entry ("atomic-bytes-render-" ^ target)
+                  atomic_bytes_render_source
+              in
+              let dir = Filename.dirname entry in
+              let out = Filename.concat dir "app" in
+              check_build_result "build exit" 0
+                (build_entry ~target entry out);
+              let out_s, err, status =
+                match target with
+                | "c" -> run_cmd (Filename.quote out)
+                | "typescript" ->
+                    run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
+                | "wasm" ->
+                    run_cmd
+                      (Printf.sprintf "node %s %s"
+                         (Filename.quote (Lazy.force wasm_runner_path))
+                         (Filename.quote (out ^ ".wasm")))
+                | "beam" ->
+                    run_cmd
+                      (Printf.sprintf
+                         "erl -noshell -pa %s -eval 'app:main(), \
+                          erlang:halt(0).'"
+                         (Filename.quote dir))
+                | "riscv64" ->
+                    let serial, err, status =
+                      run_cmd
+                        (Printf.sprintf
+                           "qemu-system-riscv64 -machine virt -nographic \
+                            -kernel %s"
+                           (Filename.quote (out ^ ".elf")))
+                    in
+                    (riscv64_payload serial, err, status)
+                | _ -> invalid_arg target
+              in
+              check_run target (out_s, err, status)
+                atomic_bytes_render_expected))
+        [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
+    in
+    interpreter :: compiled
+  in
+  let name_interp =
+    tc "a Bytes Atomic names itself Atomic in a runtime mismatch" (fun () ->
+        let entry = scratch_entry "atomic-bytes-name-interp" atomic_bytes_name_source in
+        let code, err = interp_err entry in
+        Alcotest.(check int) "interpreter exit" 70 code;
+        Alcotest.(check bool)
+          "interpreter sentence" true
+          (contains err "operator `+` expects two numbers or two strings, got Atomic and Int64"))
+  in
+  let name_beam =
+    tc "beam: a Bytes Atomic names itself Atomic in a runtime mismatch"
+      (fun () ->
+        skip_unless_beam ();
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let entry = scratch_entry "atomic-bytes-name-beam" atomic_bytes_name_source in
+        let dir = Filename.dirname entry in
+        let out = Filename.concat dir "app" in
+        check_build_result "build exit" 0 (build_entry ~target:"beam" entry out);
+        let out_s, err, status =
+          run_cmd
+            (Printf.sprintf
+               "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
+               (Filename.quote dir))
+        in
+        Alcotest.(check bool)
+          "sentence" true
+          (contains (out_s ^ err)
+             "operator `+` expects two numbers or two strings, got Atomic and Int64");
+        match status with
+        | Unix.WEXITED 70 -> ()
+        | Unix.WEXITED n ->
+            Alcotest.failf "beam exited %d" n
+        | Unix.WSIGNALED n -> Alcotest.failf "beam died on signal %d" n
+        | Unix.WSTOPPED n -> Alcotest.failf "beam stopped on signal %d" n)
+  in
+  display_tests @ [ name_interp; name_beam ]
+
 let atomic_refusal_new_expected =
   List.map
     (fun got ->
@@ -12642,6 +12789,7 @@ let () =
       ("atomic_riscv64", atomic_riscv64_tests);
       ("atomic_refusal", atomic_refusal_tests);
       ("atomic_bytes_run", atomic_bytes_run_tests);
+      ("atomic_bytes_render", atomic_bytes_render_tests);
       ("strictness_refusal", strictness_refusal_tests);
       ("peek_refusal", peek_refusal_tests);
       ("gc_refusal", gc_refusal_tests);

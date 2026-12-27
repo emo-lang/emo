@@ -1826,7 +1826,8 @@ and builtin_method_call env self_ name args =
             | "Array" -> [ tag_arm "emo_array" 1 ]
             | "Map" -> [ tag_arm "emo_map" 1 ]
             | "Box" -> [ guard_arm "is_reference" ]
-            | "Atomic" -> [ tag_arm "emo_atomic" 1 ]
+            | "Atomic" ->
+                [ tag_arm "emo_atomic" 1; tag_arm "emo_atomic_bytes" 1 ]
             | "List" -> [ tag_arm "emo_list" 1 ]
             | "ArrayBuilder" -> [ tag_arm "emo_builder" 1 ]
             | _ -> []
@@ -4233,6 +4234,7 @@ let op_refusal_source : string =
       ("<{'emo_map', _k}> when 'true'", "Map");
       ("<{'emo_array', _k}> when 'true'", "Array");
       ("<{'emo_atomic', _r}> when 'true'", "Atomic");
+      ("<{'emo_atomic_bytes', _r}> when 'true'", "Atomic");
       ("<{'emo_pid', _n, _p}> when 'true'", "Pid");
       ("<_i> when call 'erlang':'is_integer'(_i)", "Int64");
       ("<_f> when call 'erlang':'is_float'(_f)", "Float64");
@@ -4527,6 +4529,15 @@ let rt_source =
 		#<105>(8,1,'integer',['unsigned'|['big']]),
 		#<100>(8,1,'integer',['unsigned'|['big']])}#
 	  <{'emo_atomic', _r}> when 'true' ->
+	      #{#<60>(8,1,'integer',['unsigned'|['big']]),
+		#<97>(8,1,'integer',['unsigned'|['big']]),
+		#<116>(8,1,'integer',['unsigned'|['big']]),
+		#<111>(8,1,'integer',['unsigned'|['big']]),
+		#<109>(8,1,'integer',['unsigned'|['big']]),
+		#<105>(8,1,'integer',['unsigned'|['big']]),
+		#<99>(8,1,'integer',['unsigned'|['big']]),
+		#<62>(8,1,'integer',['unsigned'|['big']])}#
+	  <{'emo_atomic_bytes', _r}> when 'true' ->
 	      #{#<60>(8,1,'integer',['unsigned'|['big']]),
 		#<97>(8,1,'integer',['unsigned'|['big']]),
 		#<116>(8,1,'integer',['unsigned'|['big']]),
