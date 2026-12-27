@@ -2354,6 +2354,78 @@ main()
                  erlang:halt(0).'"
                 (Filename.quote dir)))
           "1\n0\n2\nrows=0\n");
+    (* A last-statement `if` in a loop body wove both arms from one
+       `saved_owned` snapshot, but the then arm's tail leaf emptied it,
+       so the else arm started from an empty list: the value its rebind
+       replaced was released on the then path and kept on the else path,
+       and a threaded `receive` in the else arm saw false ownership flags.
+       Each arm now starts from the snapshot, and the table is empty
+       after main returns. *)
+    tc "a last if in a loop releases what each arm's rebind replaced"
+      (fun () ->
+        if not (Lazy.force beam_ready) then Alcotest.skip ();
+        let source =
+          {|
+def alternates() Int64 {
+  var turns = 0
+  var acc Array[Int64] = []
+  while acc.length() < 400 {
+    if turns % 2 == 0 {
+      acc = acc.append(1)
+      turns = turns + 1
+    } else {
+      acc = acc.append(2)
+      turns = turns + 1
+    }
+  }
+  return acc.length()
+}
+
+def received() Int64 {
+  const me = self_pid()
+  var sent = 0
+  while sent < 100 {
+    me <- 1
+    sent = sent + 1
+  }
+  var turns = 0
+  var acc Array[Int64] = []
+  while acc.length() < 200 {
+    if turns % 2 == 0 {
+      acc = acc.append(1)
+      turns = turns + 1
+    } else {
+      receive {
+        _ then {
+          acc = acc.append(2)
+          turns = turns + 1
+        }
+      }
+    }
+  }
+  return acc.length()
+}
+
+def main() {
+  println(alternates())
+  println(received())
+}
+
+main()
+|}
+        in
+        let entry = scratch_entry "beam-loop-if-owned" source in
+        let dir = Filename.dirname entry in
+        check_build_result "build exit" 0
+          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
+        check_run "beam"
+          (run_cmd
+             (Printf.sprintf
+                "erl -noshell -pa %s -eval 'app:main(), \
+                 io:format(\"rows=~p~n\", [ets:info(emo_cells, size)]), \
+                 erlang:halt(0).'"
+                (Filename.quote dir)))
+          "400\n200\nrows=0\n");
     (* T-37: a `return` inside a loop, a continuation, a nested loop or a
        receive gate (plain, moved, nested, or around a loop) releases every
        claim the enclosing frames held, including shadowed ones — the

@@ -3140,6 +3140,7 @@ and emit_loop_body env ~(tail : bool) ~(leaf : unit -> unit)
       emit_loop_body env ~tail (then_ @ []) ~leaf
         ~exit:(release_gained_exit env saved_owned exit);
       env.local_map <- saved;
+      env.owned <- saved_owned;
       put env "\n\t\t  <'false'> when 'true' ->\n\t\t";
       emit_loop_body env ~tail (else_ @ []) ~leaf
         ~exit:(release_gained_exit env saved_owned exit);
