@@ -7,8 +7,8 @@ open files, and raw (unbuffered, fd-based) IO — the machinery a
 systems program needs before it can build anything else (a shell, for
 one). Unlike the format packages, `os` is not pure Emo: its calls
 dispatch to the runtime's implementations, backed by POSIX, and it
-declares only the targets whose host carries the surface — `ocaml`,
-`c`, and `wasm` (the fd, directory, and working-directory half; the
+declares only the targets whose host carries the surface — `c`
+and `wasm` (the fd, directory, and working-directory half; the
 process half raises at the call there, naming the capability).
 Declaring it for the bytecode target is a package error
 before any code runs.
@@ -21,7 +21,7 @@ import "os"
 
 The standard library ships with the compiler, but its packages are
 versioned like any other: `import "os"` needs `"os" = "0.1.0"` in the
-manifest's `deps` block. The package declares the `ocaml`, `c`, and
+manifest's `deps` block. The package declares the `c` and
 `wasm` targets, so a build for another target refuses it.
 
 ## Errors
@@ -307,8 +307,7 @@ end it does not use, and the child leaves through `_exit` — ordinary
 
 ## Targets
 
-`["ocaml", "c", "wasm"]`. The ocaml target builds its os calls on the
-host's Unix module; the c target emits direct POSIX calls; the wasm
+`["c", "wasm"]`. The c target emits direct POSIX calls; the wasm
 target lowers the fd, directory, and working-directory half to the
 module's syscalls and lowers the process half to a run-time raise —
 `fork`, `execv`, `execvp`, `waitpid`, `waitpid_nohang`, `pipe`,

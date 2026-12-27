@@ -70,25 +70,25 @@ expect 1 "the same mistake beside a real node is diagnosed too" "$n"
 #
 # The core is the whole spike root: both spellings, the debug backend, and
 # measure.emo — the one file that uses a Map. Every hosted target builds
-# it: the c field-table collision and the ocaml native String `+` that
-# used to fail here were fixed in codegen/, and wasm and beam gained Map
-# in M19 (Step 52, 2026-10-19), which retired the refusal `the wasm/beam
-# target does not support Map yet`.
+# it: the c field-table collision that used to fail here was fixed in
+# codegen/, and wasm and beam gained Map in M19 (Step 52, 2026-10-19),
+# which retired the refusal `the wasm/beam target does not support Map
+# yet`.
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   build . "$t" && rc=0 || rc=$?
   expect 0 "core --target $t" "$rc"
 done
 
-# --- the two codegen defects stay fixed -----------------------------------
+# --- the codegen defect stays fixed ---------------------------------------
 #
-# Each fixture is the smallest program that reached its defect, so the
+# The fixture is the smallest program that reached its defect, so the
 # defect coming back turns the target's build red. Building is not enough
-# on its own: a String `+` emitted as a numeric add still compiles, so the
-# formerly-broken target must also *run* to the value `emo run` gives.
+# on its own: the formerly-broken target must also *run* to the value
+# `emo run` gives.
 
 defect() {
-  for t in ocaml c typescript wasm beam; do
+  for t in c typescript wasm beam; do
     build "$1" "$t" && rc=0 || rc=$?
     expect 0 "$1 --target $t builds" "$rc"
   done
@@ -97,7 +97,6 @@ defect() {
   expect "$3" "$1 --target $2 prints what emo run prints" "$got"
 }
 
-defect codegen/field_table       c     "2"
-defect codegen/native_string_add ocaml "[    ]xy"
+defect codegen/field_table c "2"
 
 exit $fail

@@ -3,10 +3,10 @@ opam-version: "2.0"
 synopsis: "The Emo programming language toolchain"
 description: """
 Emo is a general-purpose programming language: a clean, explicit,
-intuitive surface compiled to native executables (C, OCaml),
-WebAssembly, TypeScript, the BEAM, and bare-metal RISC-V. This package
-is the toolchain — emo run, check, build, install, doctor, publish —
-with the standard library carried inside the binary."""
+intuitive surface compiled to native executables (C), WebAssembly,
+TypeScript, the BEAM, and bare-metal RISC-V. This package is the
+toolchain — emo run, check, build, install, doctor, publish — with the
+standard library carried inside the binary."""
 maintainer: ["David Zhang"]
 authors: ["David Zhang"]
 license: "MIT"

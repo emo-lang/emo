@@ -155,7 +155,6 @@ The rules the tables sit on:
 | `ts` | exact no-ops | full set | no-op |
 | `wasm` | exact no-ops | full set | no-op |
 | `c` | `__atomic` builtins, sequential-consistency order | full set | `__atomic_thread_fence` |
-| `ocaml` | the `Atomic` module, one scheduler domain | full set; bitwise `fetch_*` as compare-and-set loops | no-op |
 | `beam` | scalars: the runtime's `atomics` array; `Bytes`: a holder process owning the raw buffer, every op a tagged synchronous call | full set; bitwise `fetch_*` as compare-exchange loops | no-op |
 | `riscv64` | AMOs, LR/SC, `fence` — runtime helpers in the generated image | full set | the `fence` instruction |
 
@@ -166,10 +165,6 @@ The honesty notes behind the rows:
   points, so sequential consistency holds vacuously and a no-op is a correct
   lowering. The operations still exist and still check — payload scope and
   refusals are check-time everywhere.
-- **`ocaml`.** `Atomic.fetch_add`/`fetch_sub` are native and return the
-  previous value; the bitwise family has no native read-modify-write and
-  lowers to compare-and-set loops. A loop can retry, but the contract — the
-  previous value returned, no lost update — is exact.
 - **`beam` supersedes the one-line choice recorded before this note** (the
   EmoOS README's per-target honesty, 2026-10-25, named `counters` with CAS
   and the bitwise ops refusing). `counters` cannot serve the surface
@@ -180,8 +175,7 @@ The honesty notes behind the rows:
   return exactly what the pair contract needs, and `add_get`/`sub_get`
   recover the previous value exactly under the wrap rule — `previous = new −
   v` wraps back to the truth. Only the bitwise family lowers to
-  compare-exchange loops, the same fallback the `ocaml` row already carries.
-  An `Atomic[Bool]` maps to 0/1 in the cell.
+  compare-exchange loops. An `Atomic[Bool]` maps to 0/1 in the cell.
 - **`riscv64` is the real one.** `amoswap.d.aqrl` for `store` and
   `exchange`, the fence-bracketed load (`fence rw,rw; ld; fence r,rw`) for
   `load`, LR/SC (`lr.d.aqrl`/`sc.d.rl`) for `compare_exchange` — and, while

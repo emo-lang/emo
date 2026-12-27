@@ -57,7 +57,7 @@ across the boundary, `is()` narrows to the library's carriers, and
 method dispatch on the results produces identical output through the
 interpreter and the `c` target. Direct construction joined them the
 same day: `Point.new(...)` builds another module's class and bare enum
-members answer, identically through the interpreter, `c`, `ocaml`, and
+members answer, identically through the interpreter, `c`, and
 `typescript`. Package types resolve for their consumers too (the `xml`
 package's element accessors moved onto its interface, whose signatures
 now name `Xml` itself), and an interface signature may name its own

@@ -39,13 +39,12 @@ so a program is a standalone native binary with no OCaml runtime and no
 interpreter beside it:
 
 - **Native code when you ask for it.** `emo build -t c` targets `c`;
-  `ocaml`, `typescript`, `wasm`, `beam`, and a freestanding
+  `typescript`, `wasm`, `beam`, and a freestanding
   `riscv64` image are the other targets.
 - **Guaranteed tail calls.** Loops and tail recursion keep the native
   stack flat; the trampoline is part of the target, not a hint.
 - **A direct C ABI.** `foreign def` calls a C symbol through the C ABI
-  on `c`, with no wrapper generator; the `ocaml` target marshals
-  through a generated wrapper.
+  on `c`, with no wrapper generator.
 - **Bare metal.** The `riscv64` target assumes no OS, no libc, and no
   default runtime — the language reaches the kernel, which is what
   EmoOS is built on.
@@ -95,7 +94,7 @@ in the compiler binary.
 | [`docs/stdlib.md`](stdlib.md), [`docs/stdlib/`](stdlib/) | the standard library: the tour of every package, then one API reference per package; `emo man` serves these pages |
 | `docs/*-guide.md` | task-oriented guides: [`httpd-guide`](httpd-guide.md), [`emosh-guide`](emosh-guide.md), [`plot-guide`](plot-guide.md), [`playwright-guide`](playwright-guide.md), [`macro-guide`](macro-guide.md), [`emo-testing-guide`](emo-testing-guide.md) |
 | [`docs/emo-ui/intro.md`](emo-ui/intro.md) | the EmoUI getting-started guide |
-| [`docs/c-backend.md`](c-backend.md), [`ocaml-backend.md`](ocaml-backend.md), [`demo-targets.md`](demo-targets.md), [`runtime-and-freestanding.md`](runtime-and-freestanding.md), [`toolchain.md`](toolchain.md), [`toolchain-distribution.md`](toolchain-distribution.md), [`lsp.md`](lsp.md), [`gc-heap.md`](gc-heap.md) | targets, runtime, toolchain, editor support, and the GC heap |
+| [`docs/c-backend.md`](c-backend.md), [`demo-targets.md`](demo-targets.md), [`runtime-and-freestanding.md`](runtime-and-freestanding.md), [`toolchain.md`](toolchain.md), [`toolchain-distribution.md`](toolchain-distribution.md), [`lsp.md`](lsp.md), [`gc-heap.md`](gc-heap.md) | targets, runtime, toolchain, editor support, and the GC heap |
 | [`docs/reserved_words.md`](reserved_words.md), [`numeric-width.md`](numeric-width.md), [`var-escape.md`](var-escape.md), [`raw-memory.md`](raw-memory.md), [`atomics.md`](atomics.md) | the language's reference footnotes |
 | [`projects/`](../projects/) | project documentation beside the code: [EmoUI](../projects/emo-ui/docs/README.md), [EmoOS](../projects/emo-os/README.md), [Emo desktop](../projects/emo-desktop/README.md), [EmoDB](../projects/emo-db/README.md), [Emo shell](../projects/emo-shell/), [the playground](../projects/emo-playground/README.md), [Emo Wasm](../projects/emo-wasm/README.md) |
 | [`docs/emo-ui.md`](emo-ui.md), [`emo-db.md`](emo-db.md), [`unkernel.md`](unkernel.md), [`industrial-software.md`](industrial-software.md), [`sql-database.md`](sql-database.md), [`rtos-assessment.md`](rtos-assessment.md), [`xv6.md`](xv6.md), [`visualization.md`](visualization.md), [`math-netlib.md`](math-netlib.md), [`esp32.md`](esp32.md), [`lua-backend.md`](lua-backend.md), [`zig-backend.md`](zig-backend.md), [`noctalia-desktop.md`](noctalia-desktop.md), [`noctalia-v5.md`](noctalia-v5.md) | design records and feasibility assessments — the reasoning behind the decisions |

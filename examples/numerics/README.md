@@ -20,9 +20,7 @@ What to notice:
 - **This program is compiled-only by design.** The interpreter has no C
   linkage and refuses foreign definitions with a precise error — one
   command, one executable, no runtime download.
-- **Types feed performance.** `growth` is fully type-declared, so the
-  compiler specializes it: unboxed float arithmetic and direct calls.
-  Build the same program with `--no-specialize` and compare — the
-  `benchmarks/` tree records what that difference is worth.
+- **Types feed performance.** `growth` is fully type-declared, so its
+  arithmetic stays unboxed and its calls go direct.
 - The kernels stay idiomatic: recursion is the loop, tuples carry the
   two roots, and interpolation formats the table.

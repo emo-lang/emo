@@ -25,7 +25,7 @@ versioned like any other: `import "sync"` needs `"sync" = "0.1.0"` in
 the manifest's `deps` block.
 
 The wait group is pure message passing over primitives every target
-implements, so the package declares all five targets.
+implements, so the package declares all four targets.
 
 ## The surface
 
@@ -101,4 +101,4 @@ share one process's mailbox.
 
 The golden (`examples/sync_demo`) exercises fan-out/fan-in, several
 waiters on one group, and the zero case — byte-identical on the
-interpreter, ocaml, c, typescript, wasm, and beam.
+interpreter, c, typescript, wasm, and beam.

@@ -4,7 +4,7 @@ How to draw charts with the `plot` package — the whole public API,
 organized by what you are building. The package is declarative: a
 chart is a value, built once, rendered many times. A `Figure` holds
 `Axes`, each axes holds marks, and one call walks the whole graph into
-SVG, terminal text, or PNG. Everything is pure Emo, so the five hosted
+SVG, terminal text, or PNG. Everything is pure Emo, so the four hosted
 targets answer byte-for-byte.
 
 Three layers sit behind one `import`:
@@ -150,7 +150,7 @@ def png(fig Figure) Bytes        // a PNG file
 ```
 
 `svg` hands back the document as a `String`; writing it to a file is
-the caller's step. The package runs on the five hosted targets, while
+the caller's step. The package runs on the four hosted targets, while
 file IO belongs to the native-only `file` and `os` packages — on a
 native target, `file.write("chart.svg", plot.svg(fig))`.
 

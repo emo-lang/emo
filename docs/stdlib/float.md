@@ -5,7 +5,7 @@ text, with no host formatting primitive in the way: a decimal literal
 becomes the bits nearest to it, and a `Float64` becomes the shortest
 decimal text that reads back to exactly it. Both directions are plain
 `Int64` arithmetic — ASCII digit buffers one way, base-256 limbs the
-other — in the package's `internal` subtree, so all five hosted targets
+other — in the package's `internal` subtree, so all four hosted targets
 answer byte-for-byte. No `strtod`, no `printf`.
 
 The format packages are its callers: `json`, `sql` and `yaml` read and
@@ -84,7 +84,7 @@ non-finite value has no decimal text at all, so `to_text` raises.
 
 ## Targets and performance
 
-Targets: all five (`ocaml`, `c`, `typescript`, `wasm`, `beam`).
+Targets: all four (`c`, `typescript`, `wasm`, `beam`).
 
 Nothing here calls a host float formatter, so no target's behavior can
 leak into the answer. Every helper is a pure tail recursion — no

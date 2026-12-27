@@ -229,7 +229,7 @@ code-generation templates close nested braces in their static text.
 
 ## Boundaries
 
-- **Targets:** all five — `ocaml`, `c`, `typescript`, `wasm`, `beam`
+- **Targets:** all four — `c`, `typescript`, `wasm`, `beam`
   (pure Emo over strings, arrays, and the json tree).
 - **Templates live in strings** — a file's text rides `file.read` into
   the same `with` call; the package reads no filesystem of its own.

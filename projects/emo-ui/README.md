@@ -44,14 +44,14 @@ backend** (T48.9) and the **convergence corpus** of one shared
 application (T48.12) have landed — and the **framebuffer `ui_fb`
 backend** lives in [`projects/emo-desktop`](../emo-desktop) and runs the
 same convergence corpus through the Elm loop on the pixel surface, on
-the five hosted targets and on the metal (emo-desktop A7–A10).
+the four hosted targets and on the metal (emo-desktop A7–A10).
 `ui.emo` is the node spine — a `Node` interface plus the `Column`, `Row`, `Text`,
 `Button`, `TextInput`, `Image`, `Spacer`, `Scroll` and `Canvas` classes with their
 positional lowercase constructors — the typed `Style` with its `style()` factory
 and `with_*` copies, the layout vocabulary (`Align`, and padding, gap, grow,
 width and height on the style), the `Backend` interface (`mount`/`patch`/`run`),
 and the loop: `App`, plus the `Registry` an event is tagged in. It is pure Emo,
-with no platform and no FFI, and it declares all five hosted targets.
+with no platform and no FFI, and it declares all four hosted targets.
 `marked_text` is a `Text` whose byte span a backend may paint behind the body —
 the framebuffer's selection highlight, the one property a backend is allowed to
 ignore, because a selection is the painter's concern and no layout depends on
@@ -69,7 +69,7 @@ the data-to-pixel mapping stays in the application. The scene's ops are
 pinned byte for byte through the debug form on every hosted target; the
 rasterized pixels are not, so each raster backend pins its own digest.
 `chart_corpus/` is the proof — one candlestick scene built by one function,
-rendered through the debug form and pinned on all five targets. The
+rendered through the debug form and pinned on all four targets. The
 vocabulary is deliberately three ops: a circle, a polygon, a transform and
 a dash each wait for a named trigger.
 
@@ -133,7 +133,7 @@ leaves a leaf whole there); the framebuffer walk measures the insets,
 the bounds, the aspect and the text seat, paints the gradient ground,
 the shadow and the container's clip, and lets the single face ignore
 italic. The rich-style corpus and the four refusal goldens are pinned
-on the interpreter and all five compiled targets, and there is
+on the interpreter and all four compiled targets, and there is
 deliberately no z-order: a child paints where it stands in the array.
 
 **Layout containers** (step 101) extend the two axes: `ui.overlay`
@@ -141,7 +141,7 @@ stacks its children in one frame in draw order, `ui.split` divides one
 axis at a ratio with a divider a pointer drag resizes, and `ui.scrolled`
 gives a `Scroll` a model-owned offset so it is a real viewport, its
 content clipped to the frame on every backend. The layout corpus is
-byte-identical on the interpreter and all five compiled targets.
+byte-identical on the interpreter and all four compiled targets.
 
 The **widget vocabulary** (step 102) is a `widgets` module of composable
 functions over those primitives: `checkbox`, `tabs`, `slider`,
@@ -149,7 +149,7 @@ functions over those primitives: `checkbox`, `tabs`, `slider`,
 a new node — a checkbox is a row of a box and a label, a dialog a scrim
 and a panel in an overlay — so every control runs on every backend without
 a backend change, its state is the model's, and the widget corpus is
-byte-identical on the interpreter and all five compiled targets.
+byte-identical on the interpreter and all four compiled targets.
 
 A tree is rebuilt on every event, and `ui.diff` (2026-11-24) is how a backend
 that keeps its widgets knows which old node each new one continues: it lays the
@@ -179,7 +179,7 @@ def main() {
 The tag table is the loop's own object, not the module-level `ui.on(msg)` table
 `docs/emo-ui.md`'s Layer 5 sketches: a module-level `const` re-runs its
 initializer on every read on the compiled targets, and a module-level `var` is
-`ocaml`-only, so a table kept there would hand every read a fresh, empty one
+`c`-only, so a table kept there would hand every read a fresh, empty one
 (`CHECK.md`, module-level bindings). The table belongs to one running loop, and
 `view` is handed it. The tags are taken in statements before the tree is built
 rather than inside the arguments the tree is made of: `on` is a side effect, so
@@ -216,7 +216,7 @@ editing op — where a hundred-entry table deduplicated per render would cost mo
 than the frame paints on the metal. The view still receives a `Registry`, so
 both shapes share one application signature.
 
-The loop compiles and runs on all five hosted targets. A bare def name is the
+The loop compiles and runs on all four hosted targets. A bare def name is the
 only expression that yields the `Block` value `ui.run` takes, and `c` had no
 def-as-value (`Global`); T48.8 gave it one — every def gets a dynamic thunk,
 and a def named as a value becomes an empty-capture closure over it — so the
@@ -225,9 +225,9 @@ shape until T48.6, when its closures grew any arity: `Call_value`, `Closure`
 and a `Global`'s lifted function allocate a function/struct type pair per
 arity (`closure_type`), so a `Block` value is first-class however many
 parameters it takes. `probe/` keeps both shapes as a minimal pair —
-`def_shape/` is the landed spelling and now builds on all five targets,
+`def_shape/` is the landed spelling and now builds on all four targets,
 `handler_shape/` is the same loop with the application's two functions behind a
-`Handler` interface, and it prints what `emo run` prints on `c` and `ocaml`
+`Handler` interface, and it prints what `emo run` prints on `c`
 (`CHECK.md`, the Elm loop's shape). The decision went to growing the target:
 def-as-value was a backend gap rather than new syntax, and it kept the landed
 `ui.run` spelling. On `beam` the loop built but did not run until T48.4: a bare
@@ -267,7 +267,7 @@ the rule.
 
 `./check.sh` is the gate: the package type-checks, the loop's forty-one
 assertions run, every target's build — and every refusal — is pinned there, and
-the golden's bytes — the screen, then the diffs — are compared on all five
+the golden's bytes — the screen, then the diffs — are compared on all four
 hosted targets (the `wasm` artifact under the host boundary in
 `wasm-runner.mjs`, which is the compiler's own `wasm_host.mjs` reached through
 the import object it exports). The diff's two refusals, a duplicate key and a
@@ -341,8 +341,8 @@ list, and the three tags `view` registers. `update` prints each transition, so
 is pinned on every entry. Only the backend package and the entry module name
 the platform — `corpus/debug` under this package's `check.sh`, and
 `macos/corpus` and `gtk/corpus` under their backends' gates. The debug
-entry is byte-identical on all five hosted targets
-(`ocaml`, `c`, `typescript`, `wasm` and `beam`). The shared entry also
+entry is byte-identical on all four hosted targets
+(`c`, `typescript`, `wasm` and `beam`). The shared entry also
 found a `wasm` codegen defect: a def named as a
 value is a `ref.func`, and only the hidden closures were in the declarative
 element segment, so the validator rejected the corpus until every defined
@@ -367,7 +367,7 @@ a crosshair from the pointer and advances a live candle on the clock —
 the whole EmoUI surface in one screen. Its model, `update`, `view` and
 `subs` are portable, each backend gets a two-line entry, and the corpus
 (`chart_app_corpus/`) pins the debug form on the interpreter and all
-five compiled targets.
+four compiled targets.
 
 The package references are in [`docs/`](docs/README.md), one page per
 package. The design and its evidence:

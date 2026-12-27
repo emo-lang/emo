@@ -154,7 +154,7 @@ colour, each set by a `with_*` copy. Every backend paints what its platform
 honors — AppKit and GTK their toolkit's own — and `ui.text_width`
 measures a run at a size, so a
 box follows its type. The style corpus (`projects/emo-ui/style_corpus/`) is
-byte-identical on the interpreter and all five compiled targets.
+byte-identical on the interpreter and all four compiled targets.
 
 What it does not close: *a theme and the paint facts landed 2026-11-29
 (step 106):* `Theme` is a value `with_theme` merges once, and `radius`,
@@ -351,7 +351,7 @@ cells, the framebuffer's surface, Core Graphics, cairo, Canvas 2D). The
 vocabulary is deliberately three ops; a circle, a polygon, a transform
 and a dash each wait for a named trigger, and `plot`'s adoption is the
 trigger for the first two. The convergence claim is at the scene level:
-the debug form and the SVG are byte-identical on all five hosted
+the debug form and the SVG are byte-identical on all four hosted
 targets, while each raster backend pins its own digest, because
 antialiasing is not portable. The proof application is
 `projects/emo-ui/chart_corpus/` — a candlestick scene through both pure
@@ -380,7 +380,7 @@ the element's own point, the wheel's deltas and the modifier bits; the
 framebuffer's walk fills a canvas hit table beside its buttons'; the
 debug and terminal backends step one by hand or from a script. The
 proof corpus (`projects/emo-ui/pointer_corpus/`) pins the same
-transitions on all five hosted targets, and the browser pointer golden
+transitions on all four hosted targets, and the browser pointer golden
 pins the six events through the stub page. What it did not close then:
 focus (landed in step 98), scrolling as a viewport, context menus, and
 the native window runs, which happen on their hosts.
@@ -406,7 +406,7 @@ is the application's own message, delivered through the same sink as a
 click; `run_subs`/`run_subs_raw` add the `subs` function and the clock
 without changing `run`, and `ManualClock` steps a corpus without wall
 time. The effects corpus (`projects/emo-ui/effects_corpus/`) is
-byte-identical on the interpreter and all five compiled targets; the
+byte-identical on the interpreter and all four compiled targets; the
 browser golden pins `setInterval`, `setTimeout` and `requestAnimationFrame`
 through the stub page; and the macOS and GTK gates run a one-shot through
 their real toolkits' loops. What it does not close: a transport for the
@@ -423,7 +423,7 @@ so it is a real viewport — the content sits at the offset and is clipped
 to the frame on every backend that paints. The offset is the model's, as
 focus is, so a scroll position is a value the application owns. The layout
 corpus (`projects/emo-ui/layout_corpus/`) is byte-identical on the
-interpreter and all five compiled targets; the terminal's `layout/` golden
+interpreter and all four compiled targets; the terminal's `layout/` golden
 pins the placement and the viewport's clip. What it does not close: an
 element placed at explicit coordinates (the overlay shares its parent's
 frame, it does not float a child anywhere), a separator, and the control
@@ -442,7 +442,7 @@ is the model's, as focus and a scroll offset are; the events are the
 registry tags `view` already takes, so the vocabulary adds no sink and no
 payload. The widget corpus (`projects/emo-ui/widgets_corpus/`) renders
 every control through the debug backend, byte-identical on the interpreter
-and all five compiled targets, and prints no `Unknown`. What it does not
+and all four compiled targets, and prints no `Unknown`. What it does not
 close: a native control's platform fidelity (a checkbox here is two
 primitives, not an `NSButton`'s box), a genuinely recycling virtualized
 table, a radio group and a progress indicator, keyboard operation for a

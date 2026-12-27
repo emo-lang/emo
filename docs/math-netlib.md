@@ -19,7 +19,7 @@ matrix multiplication. "High performance", in turn, sits behind
 compiler-grade gates in Emo today: no array crosses the FFI in any
 position, arrays are boxed and value-semantic, and the C runtime runs
 on a single OS thread. Meanwhile the foundation is already poured: the
-`math` package 0.1.0 is on `develop`, with five-target byte-identical
+`math` package 0.1.0 is on `develop`, with four-target byte-identical
 transcendentals, and the native fast lane is the `fastmath` package.
 The staged verdict, after steps 53 and 54:
 
@@ -69,13 +69,13 @@ Six facts shape the whole assessment (repository state, 2026-10-22):
    `develop`). Pure Emo: scalars (`abs`, `min`, `max`, `clamp`,
    `sqrt`); `exp`, `log`, `log10`, `pow` as fixed-order series with
    range reduction over the `Float64.to_bits` / `Float64.from_bits`
-   pair — the same operations in the same order on all five hosted
+   pair — the same operations in the same order on all four hosted
    targets produce the same bits, which the plot SVG goldens rely on.
    Domain violations raise `Exception`, because the beam target's
    floats cannot hold NaN or infinity at all.
 2. **The native fast path has a settled shape**: opt-in
    `exp_native` / `log_native` / `log10_native` / `pow_native` as
-   `foreign` defs pinned to `c` and `ocaml`. Everywhere else the
+   `foreign` defs pinned to `c`. Everywhere else the
    definitions are inert — `require "math"` works and only a call is
    refused (E3009 in the interpreter, a lower error in the emitters) —
    and the output follows the host libm, so it is not byte-identical.
@@ -95,7 +95,7 @@ Six facts shape the whole assessment (repository state, 2026-10-22):
    foreign call occupies the only thread, stalling every process.
 6. **The packaging machinery for native-only code is proven**: a
    manifest declares `targets = [...]`, enforced at load with E5007;
-   `os` ships as ocaml+c, `sqlite3` and `term` as c-only, each with
+   `os` ships with `c` among its targets, `sqlite3` and `term` as c-only, each with
    its native sources riding in the package tree.
 
 The verification side is likewise ready: the golden discipline, the
@@ -140,7 +140,7 @@ The verification side is likewise ready: the golden discipline, the
    small BLAS2 are tolerable; matrix multiplication and large FFTs sit
    one to two orders of magnitude off tuned-library numbers.
 3. **The consistency discipline amplifies with surface area.** Any
-   libm- or netlib-bound function is c/ocaml-only and ULP-different
+   libm- or netlib-bound function is c-only and ULP-different
    from its pure-Emo twin, so its goldens must be per-target or
    native-only. `math` carries that tension on four functions; a
    numerical library spreads it across the package.

@@ -1,6 +1,6 @@
 # 各 target 的运行方式
 
-本文用一个脚手架项目 `demo` 走遍所有编译 target，说明每个产物如何运行。解释器不是 target：`emo run` 直接把模块树交给求值器，而 `emo build` 为指定 target 产出文件——`c`、`ocaml`、`typescript`、`wasm`、`beam`、`riscv64`。每次构建都必须点名 target：`-t`/`--target` 是必填项。
+本文用一个脚手架项目 `demo` 走遍所有编译 target，说明每个产物如何运行。解释器不是 target：`emo run` 直接把模块树交给求值器，而 `emo build` 为指定 target 产出文件——`c`、`typescript`、`wasm`、`beam`、`riscv64`。每次构建都必须点名 target：`-t`/`--target` 是必填项。
 
 以下命令均在参考主机上端到端跑通（Node 26、OTP 29、QEMU 11.1、clang 21）。
 
@@ -25,10 +25,10 @@ demo/
 包根下每个 `.emo` 文件都是位于其路径上的模块，所以 `src/lib.emo` 就是模块
 `src.lib`，`main.emo` 通过 `src.lib.greet` 调用它。
 
-`package.emo` 初始为 `targets = ["ocaml", "c"]`。这个字段有两个作用：该包作为**依赖**被别人使用时，目标不在列表里的构建会在发射前被解析门拒绝；`emo emoji build` 也只构建列表里的 target。直接对项目自己的入口执行 `emo build --target X <entry>` 不受它阻挡——下面六个 target 都能用默认脚手架直接构建。要让包在所有后端可构建，就声明全部：
+`package.emo` 初始为 `targets = ["c"]`。这个字段有两个作用：该包作为**依赖**被别人使用时，目标不在列表里的构建会在发射前被解析门拒绝；`emo emoji build` 也只构建列表里的 target。直接对项目自己的入口执行 `emo build --target X <entry>` 不受它阻挡——下面五个 target 都能用默认脚手架直接构建。要让包在所有后端可构建，就声明全部：
 
 ```emo
-targets = ["ocaml", "c", "typescript", "wasm", "beam", "riscv64"]
+targets = ["c", "typescript", "wasm", "beam", "riscv64"]
 ```
 
 构建前先按 target 检查环境：
@@ -38,20 +38,18 @@ $ emo doctor
 emo v0.26.1018-alpha
 stdlib: embedded in the binary
 c:          ok (Apple clang version 21.0.0) — compiles and runs
-ocaml:      ok — ocamlfind with the unix and ssl packages found
 typescript: ok (v26.12.0)
 beam:       ok
 wasm:       ok v26.12.0 — `emo run --target wasm` runs it
 riscv64:    ok (QEMU emulator version 11.1.2)
 ```
 
-## 六个 target 一览
+## 五个 target 一览
 
 | Target | 构建 | 产物 | 运行 |
 | --- | --- | --- | --- |
 | 解释器（非 target） | 无 | — | `emo run main.emo` |
 | `c` | `emo build --target c main.emo` | 原生可执行文件 `main` | `./main` |
-| `ocaml` | `emo build --target ocaml main.emo -o demo-ocaml` | 原生可执行文件 | `./demo-ocaml` |
 | `typescript` | `emo build --target typescript main.emo -o demo-ts` | 单文件 `demo-ts.ts` | `node demo-ts.ts` |
 | `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` | 提供 `emo` imports 的 JS 宿主(`emo run --target wasm` 用随编译器走的宿主在 Node 下运行) |
 | `beam` | `emo build --target beam main.emo -o demo` | `demo.core` + `demo.beam` | `erl -noshell -pa . -eval 'demo:main(), ...'` 或 `emo run --target beam` |
@@ -84,17 +82,6 @@ $ ./demo-c
 ```
 
 产物是独立原生二进制，不需要 OCaml runtime，唯一要求是系统 `cc`。生成的 `main.c`、`emo_c_runtime.c/.h` 和按内容哈希命名的缓存都在 `.emo-build/` 下；程序未变时复用 `cache-*` 并报告 `(cached)`。
-
-## `ocaml`
-
-```console
-$ emo build --target ocaml main.emo -o demo-ocaml
-built demo-ocaml
-$ ./demo-ocaml
-Hello, world!
-```
-
-该 target 需要 OCaml 工具链：`ocamlfind` 加 `unix`、`ssl` 两个包（opam switch 具备）。`emo` 把 `main.ml` 和 `emo_ocaml_runtime.ml` 写进 `.emo-build/`，先编译 runtime，再用 `-open Emo_ocaml_runtime` 链接程序。它是唯一在 `cc` 之外还需要另一套工具链的 target。
 
 ## `typescript`
 
@@ -196,7 +183,7 @@ Hello, world!
 
 - 宿主必须支持 **WasmGC**（Node 22+ 的 V8 默认支持）。只支持 MVP 或只有 WASI 的运行时跑不了这个模块。
 - `mem` 在实例化之后才存在，而 `start` 段在实例化期间执行。宿主回调要放在闭包变量后面，等 `WebAssembly.instantiate` 完成后再赋值。
-- **文件系统就是宿主自己的**：`file`、`os` 的 fd/目录半边、`bufio` 与 `rand` 经 syscall 运行，错误原因与 `ocaml`、`c` target 逐字节一致——在授予之内；落在授予之外的路径在触碰宿主之前以 `not granted` 拒绝。没有 argv、也没有网络——需要 socket（`net`、`http`）或 FFI（`sqlite3`）的包仍被解析门拒绝；`os` 的进程半边（`fork`、`execv`、`waitpid`、`pipe`、`getpid`、`getppid`、`_exit`）在调用点 raise 并点名能力：WasmGC 模块没有进程可 fork。
+- **文件系统就是宿主自己的**：`file`、`os` 的 fd/目录半边、`bufio` 与 `rand` 经 syscall 运行，错误原因与 `c` target 逐字节一致——在授予之内；落在授予之外的路径在触碰宿主之前以 `not granted` 拒绝。没有 argv、也没有网络——需要 socket（`net`、`http`）或 FFI（`sqlite3`）的包仍被解析门拒绝；`os` 的进程半边（`fork`、`execv`、`waitpid`、`pipe`、`getpid`、`getppid`、`_exit`）在调用点 raise 并点名能力：WasmGC 模块没有进程可 fork。
 - **第二个引擎为形状背书**：每个 wasm golden 都经 wasmtime CLI 编译验证（`devtools/wasmtime-smoke.sh`——cranelift 的验证器走完整模块：GC 类型层级、multi-value 签名、块嵌套）。执行宿主仍是 Node；wasmtime CLI 供不了非 WASI 模块需要的自定义 `emo` import。
 - 仓库里的 `wasm` 包是这个 Node 宿主的 Emo 孪生：跑同一套 WasmGC 方言的解释器，二十扇 `emo` 门内建。`projects/emo-wasm` 是它的独立运行器，输出与本页各次运行一致。
 

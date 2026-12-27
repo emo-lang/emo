@@ -13,7 +13,7 @@ import "file"
 
 The standard library ships with the compiler, but its packages are
 versioned like any other: `import "file"` needs `"file" = "0.1.0"` in
-the manifest's `deps` block. The package declares the `ocaml`, `c`,
+the manifest's `deps` block. The package declares the `c`
 and `wasm` targets, so a build for another target refuses it.
 
 ## The surface
@@ -51,7 +51,7 @@ with `bufio` in front when buffering helps.
 
 ## Targets
 
-`["ocaml", "c", "wasm"]` — the targets whose host reaches a file
+`["c", "wasm"]` — the targets whose host reaches a file
 system: the Unix-shaped ones and the wasm host's syscalls. On wasm the
 syscalls ride the host's mounts: the module's path is a guest path,
 mapped onto a granted directory by the longest guest-name prefix (a

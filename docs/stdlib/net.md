@@ -4,10 +4,10 @@ The standard library's socket package: TCP, UDP, Unix-domain sockets, DNS,
 and TLS. It is a thin, readable layer of Emo source over the runtime's
 network implementation — every function here is one call into the
 runtime, and the semantics (timeouts, EOF, errors) are the runtime's.
-The package declares the `ocaml`, `c`, and `typescript` targets (`targets
-= ["ocaml", "c", "typescript"]`); dependency resolution refuses it on
+The package declares the `c` and `typescript` targets (`targets
+= ["c", "typescript"]`); dependency resolution refuses it on
 every other target.
-Coverage differs by target: `ocaml` and `typescript` implement the whole
+Coverage differs by target: `typescript` implements the whole
 surface, while `c` implements TCP, TLS, and Unix-domain sockets — UDP and
 `net.resolve` are refused at runtime there, and the names `connect` and
 `listen` accept resolve to IPv4 addresses only. The `c` target's TLS
@@ -35,7 +35,7 @@ import "net"
 
 The standard library ships with the compiler, but its packages are
 versioned like any other: `import "net"` needs `"net" = "0.1.0"` in
-the manifest's `deps` block. The package declares the `ocaml`, `c`, and
+the manifest's `deps` block. The package declares the `c` and
 `typescript` targets.
 
 ## Functions
@@ -302,7 +302,7 @@ port, cert_path, key_path, options)` with `net.tls_server_options()
 
 ## Limitations
 
-- **Three targets** — `targets = ["ocaml", "c", "typescript"]`; wasm, BEAM,
+- **Two targets** — `targets = ["c", "typescript"]`; wasm, BEAM,
   and riscv64 builds are refused at resolution time. The `c` target
   implements TCP, TLS, and Unix-domain sockets; UDP and `net.resolve`
   are refused at runtime there.
@@ -310,10 +310,10 @@ port, cert_path, key_path, options)` with `net.tls_server_options()
   usable socket API, and the working socket surface — preview2's
   `wasi:sockets` — is component-model-shaped, out of reach for the core
   module the backend emits (`plan/step-16-wasm.md`, T16.5).
-- **DNS is forward-only.** On `ocaml` and `c` it runs inline in the scheduler
+- **DNS is forward-only.** On `c` it runs inline in the scheduler
   loop — `getaddrinfo` blocks the loop for its duration; on `typescript`
   Node's resolver runs on the event loop. There is no reverse lookup.
-- **The TLS reason text is the library's** — OpenSSL's on `ocaml`, Node's on
+- **The TLS reason text is the library's** — OpenSSL's on `c`, Node's on
   `typescript`; verification itself is on by default on both.
 - **UDP is unconnected send/receive only** — no `connect`ed datagrams, no
   multicast, no broadcast helpers.

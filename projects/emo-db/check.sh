@@ -486,10 +486,10 @@ expect 70 "emo run refuses the foreign bindings" "$rc"
 grep -q "E3009" "$OUT/run.log" && rc=0 || rc=$?
 expect 0 "and names E3009" "$rc"
 
-( cd kv_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo --target ocaml \
-    -o "$OUT/ocaml" ) >"$OUT/ocaml.log" 2>&1 && rc=0 || rc=$?
+( cd kv_demo && EMO_REGISTRY="$REG" "$EMO" build main.emo --target wasm \
+    -o "$OUT/wasm" ) >"$OUT/wasm.log" 2>&1 && rc=0 || rc=$?
 expect 65 "a non-c target refuses the package at resolution" "$rc"
-grep -q "does not declare the \`ocaml\` target" "$OUT/ocaml.log" &&
+grep -q "does not declare the \`wasm\` target" "$OUT/wasm.log" &&
   rc=0 || rc=$?
 expect 0 "and names the missing target" "$rc"
 

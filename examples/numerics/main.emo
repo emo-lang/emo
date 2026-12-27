@@ -11,9 +11,7 @@
 //
 // The kernels below are fully type-declared, so the compiler specializes
 // them: unboxed float arithmetic and direct calls, with the tagged
-// dynamic semantics kept only where types are unknown. The same
-// program with `emo build -t c --no-specialize` keeps tagged values — the
-// benchmarks/ tree records what that difference is worth.
+// dynamic semantics kept only where types are unknown.
 
 foreign def sqrt(x Float64) Float64 = "sqrt"
 foreign def pow(x Float64, y Float64) Float64 = "pow"

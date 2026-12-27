@@ -31,13 +31,13 @@ Emo 不从 Go 借的是外表：语法、关键字、工具命名都是自己的
 `c` 目标发射 C，并用系统 `cc` 编译，所以一个程序是独立的原生
 二进制——旁边没有 OCaml 运行时，也没有解释器：
 
-- **原生代码，一次点名即可。** `emo build -t c` 目标为 `c`;另外还有 `ocaml`、
+- **原生代码，一次点名即可。** `emo build -t c` 目标为 `c`;另外还有
   `typescript`、`wasm`、`beam`，以及 freestanding 的
   `riscv64` 镜像。
 - **保证的尾调用。** 循环与尾递归保持原生栈平坦;trampoline 是目标本身
   的一部分，不是提示。
 - **直接的 C ABI。** `foreign def` 在 `c` 上经 C ABI 直接调用 C 符号，
-  没有包装器生成;`ocaml` 目标则经生成的包装器编组。
+  没有包装器生成。
 - **裸机。** `riscv64` 目标假设没有 OS、没有 libc、没有默认运行时——
   语言能写到内核，EmoOS 就建在这上面。
 
@@ -81,7 +81,7 @@ Markdown;其中三套同时嵌入编译器二进制。
 | [`docs/stdlib.md`](stdlib.md)、[`docs/stdlib/`](stdlib/) | 标准库：每个包的导览，然后一包一页 API 参考;`emo man` 输出这些页面 |
 | `docs/*-guide.md` | 面向任务的指南：[`httpd-guide`](httpd-guide.md)、[`emosh-guide`](emosh-guide.md)、[`plot-guide`](plot-guide.md)、[`playwright-guide`](playwright-guide.md)、[`macro-guide`](macro-guide.md)、[`emo-testing-guide`](emo-testing-guide.md) |
 | [`docs/emo-ui/intro.md`](emo-ui/intro.md) | EmoUI 入门指南 |
-| [`docs/c-backend.md`](c-backend.md)、[`ocaml-backend.md`](ocaml-backend.md)、[`demo-targets.md`](demo-targets.md)、[`runtime-and-freestanding.md`](runtime-and-freestanding.md)、[`toolchain.md`](toolchain.md)、[`toolchain-distribution.md`](toolchain-distribution.md)、[`lsp.md`](lsp.md)、[`gc-heap.md`](gc-heap.md) | 目标、运行时、工具链、编辑器支持与 GC 堆 |
+| [`docs/c-backend.md`](c-backend.md)、[`demo-targets.md`](demo-targets.md)、[`runtime-and-freestanding.md`](runtime-and-freestanding.md)、[`toolchain.md`](toolchain.md)、[`toolchain-distribution.md`](toolchain-distribution.md)、[`lsp.md`](lsp.md)、[`gc-heap.md`](gc-heap.md) | 目标、运行时、工具链、编辑器支持与 GC 堆 |
 | [`docs/reserved_words.md`](reserved_words.md)、[`numeric-width.md`](numeric-width.md)、[`var-escape.md`](var-escape.md)、[`raw-memory.md`](raw-memory.md)、[`atomics.md`](atomics.md) | 语言的参考脚注 |
 | [`projects/`](../../projects/) | 与代码放在一起的项目文档：[EmoUI](../../projects/emo-ui/docs/README.zh-CN.md)、[EmoOS](../../projects/emo-os/README.zh-CN.md)、[Emo 桌面](../../projects/emo-desktop/README.zh-CN.md)、[EmoDB](../../projects/emo-db/README.zh-CN.md)、[Emo shell](../../projects/emo-shell/)、[playground](../../projects/emo-playground/README.zh-CN.md)、[Emo Wasm](../../projects/emo-wasm/README.zh-CN.md) |
 | [`docs/emo-ui.md`](emo-ui.md)、[`emo-db.md`](emo-db.md)、[`unkernel.md`](unkernel.md)、[`industrial-software.md`](industrial-software.md)、[`sql-database.md`](sql-database.md)、[`rtos-assessment.md`](rtos-assessment.md)、[`xv6.md`](xv6.md)、[`visualization.md`](visualization.md)、[`math-netlib.md`](math-netlib.md)、[`esp32.md`](esp32.md)、[`lua-backend.md`](lua-backend.md)、[`zig-backend.md`](zig-backend.md)、[`noctalia-desktop.md`](noctalia-desktop.md)、[`noctalia-v5.md`](noctalia-v5.md) | 设计记录与可行性评估——决策背后的推理 |

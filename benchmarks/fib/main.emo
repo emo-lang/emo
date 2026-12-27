@@ -1,6 +1,5 @@
-// The specialization benchmark: one program, two builds. The default
-// build specializes fib (fully annotated → unboxed native arithmetic,
-// direct calls); `emo build -t c --no-specialize` keeps every value tagged.
+// The recursion benchmark: fib is fully annotated, so the c target emits
+// unboxed native arithmetic with direct calls.
 def fib(n Int64) Int64 {
   if n < 2 {
     return n

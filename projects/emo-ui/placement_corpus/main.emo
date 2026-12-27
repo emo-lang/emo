@@ -3,7 +3,7 @@ import "emo/ui"
 // The placement corpus (step 106): a floated, rounded, translucent tip
 // over a base in one overlay, printed through the debug form, so the
 // paint facts and the point are byte-identical on the interpreter and all
-// five compiled targets.
+// four compiled targets.
 //
 //   emo run main.emo   -> the lines below
 

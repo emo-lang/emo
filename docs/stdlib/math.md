@@ -12,8 +12,8 @@ transcendentals use fixed-order series and range reduction with their
 coefficients written into the source as literals, and the same
 operations in the same order produce the same bits everywhere — the
 property the plotting goldens rely on. The host's faster tier is the
-separate `fastmath` package, pinned to `c` and `ocaml`; everything in
-this package stays byte-identical on all five targets.
+separate `fastmath` package, pinned to `c`; everything in
+this package stays byte-identical on all four targets.
 
 ## Using the package
 
@@ -311,7 +311,7 @@ large `x`.
 
 The host-libm bindings are not in this package. The `fastmath` package
 carries the same scalar surface bound directly to the platform `libm`
-on `c` and `ocaml` — a plain per-call binding, so it is faster, but the
+on `c` — a plain per-call binding, so it is faster, but the
 bits follow the host and are not byte-identical across platforms.
 Programs that need reproducible bits require `math`; programs that need
 the speed require `fastmath`.
@@ -344,7 +344,7 @@ values, and a kernel density estimate keeps its exponent in range.
 
 ## Targets and performance
 
-Targets: all five (`ocaml`, `c`, `typescript`, `wasm`, `beam`). The
+Targets: all four (`c`, `typescript`, `wasm`, `beam`). The
 whole package is pure, so importing it costs nothing anywhere and every
 answer is byte-identical.
 

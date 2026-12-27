@@ -45,7 +45,7 @@ program that opens its listener with `net.listen` pins `net` beside it:
 package {
   name = "hello"
   version = "0.1.0"
-  targets = ["ocaml", "c", "typescript"]
+  targets = ["c", "typescript"]
 
   deps {
     "httpd" = "0.1.0"
@@ -54,7 +54,7 @@ package {
 }
 ```
 
-The three targets are the ones `net` itself declares — wasm, BEAM, and
+The two targets are the ones `net` itself declares — wasm, BEAM, and
 riscv64 builds refuse the package at resolution time. The standard
 library ships inside the compiler; the first build writes
 `package.lock` beside the manifest, which belongs in version control.
@@ -1150,7 +1150,7 @@ The PNG rides through as bytes (`curl -o` compared it byte-identical
 against the original). Two limits to name honestly, both the package's
 documented shape: `file` reads the whole file in one call, so this
 handler is for assets, not for videos — a streaming response writer is
-the named follow-up; and `file` declares `["ocaml", "c", "wasm"]`, so
+the named follow-up; and `file` declares `["c", "wasm"]`, so
 a project with this handler pins `targets` that intersect it (the
 `typescript` target refuses the `file` package at resolution).
 
@@ -1347,7 +1347,7 @@ family, in one place:
 
 Every one closes the connection after answering — a request the server
 refused is not one it keeps talking on. `examples/httpd_wire` walks
-this table on raw sockets, byte-identically on all three targets. Your
+this table on raw sockets, byte-identically on both targets. Your
 handler's own contract is the mirror: raise for broken assertions
 about your own program, answer 4xx for broken assertions about the
 request, and never raise for data — a raise ends the connection's

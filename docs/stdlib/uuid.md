@@ -154,4 +154,4 @@ Table 3; the Nil and Max UUIDs; the Appendix A.6 timestamp read back
 out of a v7 draw; and the strict refusals. The random doors print only
 what the RFC fixes about them — version, variant, timestamp, order,
 and that two draws differ — so the golden rides the interpreter, c,
-ocaml, typescript, wasm, and beam byte for byte.
+typescript, wasm, and beam byte for byte.

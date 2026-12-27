@@ -49,9 +49,9 @@
 // `load_files([".env", ".env.local", ".env.staging"])`, where a later
 // path overrides an earlier one.
 //
-// Targets: `ocaml` and `c`, the hosts whose process environment can be
-// written. The interpreter runs the package too. On wasm, typescript,
-// and beam the manifest refuses the import before any code runs.
+// Targets: `c`, the host whose process environment can be written. The
+// interpreter runs the package too. On wasm, typescript, and beam the
+// manifest refuses the import before any code runs.
 
 // ---- byte classes ----
 

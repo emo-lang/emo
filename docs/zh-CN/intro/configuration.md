@@ -11,7 +11,7 @@ Emo 就是自己的配置语言：配置文件是一个 Emo 表达式——字�
 
 ## 架构：普通程序如何求值配置
 
-这个 profile 是标准库能力，而不是工具链的内部秘密：[`config`](../stdlib/config.md) 包是跑在共享运行时之上的纯 Emo，因此 `import "config"` 会把同一份求值器编进每个目标——解释器、`c`、`ocaml`、`typescript`、`wasm` 和 `beam`——不需要按目标另写解析器，也不需要二进制之外的任何东西。
+这个 profile 是标准库能力，而不是工具链的内部秘密：[`config`](../stdlib/config.md) 包是跑在共享运行时之上的纯 Emo，因此 `import "config"` 会把同一份求值器编进每个目标——解释器、`c`、`typescript`、`wasm` 和 `beam`——不需要按目标另写解析器，也不需要二进制之外的任何东西。
 
 宿主提供两样东西：
 

@@ -16,7 +16,7 @@
 // it the call raises rather than answer with silently lost bits (a
 // Payne–Hanek reduction can lift the bound later). A non-finite
 // argument raises too. Every operation is IEEE binary64 in a fixed
-// order, so all five hosted targets answer byte for byte.
+// order, so all four hosted targets answer byte for byte.
 
 const inv_pio2 = 0.6366197723675814
 const pio2_head = 1.5707963267341256

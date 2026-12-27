@@ -6,12 +6,12 @@
 `zig cc` 作为独立驱动评估另行进行——见 CHECK.md。
 
 问题：Emo 要不要长出一个生成 Zig 源码的 codegen 后端——成为解释器、
-C、OCaml、TypeScript、wasm、BEAM 之外的第七个目标?
+C、TypeScript、wasm、BEAM 之外的第六个目标?
 
 ## 结论
 
 **技术上毫无障碍——机制上就是 C 目标的镜像——但今天不值得建。**
-Zig 后端能买到、而现有六个目标都买不到的东西只有一样：生成代码层
+Zig 后端能买到、而现有五个目标都买不到的东西只有一样：生成代码层
 safe mode 的边界与溢出检查。收益真实，但只是中等规模的开发期收益。
 摆在对面的是一个完整后端的工作量，外加一笔永久性的 churn 税：Zig 每次
 发布都破坏语言和 std API(写作时九天前发布的 0.17.0 两样又都破了，
@@ -47,15 +47,15 @@ MSVC，一行 Zig 都不用生成。建议：把后端方案挂起，写明重�
   并排的 `zig_goldens` 列表和 runner(现在挂 23 个 example)、
   `test/emo_project/emo_project_test.ml` 里一个 golden 套件，仅此
   而已——32 个 example 的 `expected.txt` 是共享的。「每个目标逐字节
-  复现解释器输出」的家规将延伸到第七个实现。
+  复现解释器输出」的家规将延伸到第六个实现。
 - **stdlib 面。**包清单按目标设门(`targets = [...]`);依赖运行时门的
-  包——`os`、`file`(`ocaml, c, wasm`)、`net`、`http`(`ocaml, c,
+  包——`os`、`file`(`c, wasm`)、`net`、`http`(`c,
   typescript`)——Zig 目标会被期待与 `c` 并排;`bufio` 是跑在 `io` 上的
-  纯 Emo(`ocaml, c, wasm`)——运行时里 33 个 `os_*`/`net_*`/`file_*`
+  纯 Emo(`c, wasm`)——运行时里 33 个 `os_*`/`net_*`/`file_*`
   运行时实现直呼 libc，届时会经由 extern 声明继续直呼。
 
-  *(2026-12-25 更新：评估写作时把 `bufio` 算在声明 `ocaml, c`、需要原生
-  移植的包里;它现在跑在 `io` 之上，是纯 Emo，声明 `ocaml, c, wasm`。)*
+  *(2026-12-25 更新：评估写作时把 `bufio` 算在需要原生移植的包里;它现在跑在
+  `io` 之上，是纯 Emo，声明 `c, wasm`。)*
 - **CI。**release 矩阵是四个平台(linux x86_64/aarch64、macos
   x86_64/arm64，release.yml:26-32)，每台要装 Zig。
 

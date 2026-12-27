@@ -13,14 +13,14 @@ deps {
 import "json"
 ```
 
-manifest 没有钉住的 `import` 是编译错误(E5006)，错误消息直接指出要补哪一行;被引入的包自身依赖什么，由它自己的 manifest 带入。包的 `targets` 不含本次构建目标的，在解析阶段直接拒绝——格式类包在所有目标上运行，系统类包只声明拥有 Unix 形态宿主的目标，网络类包声明 `ocaml`、`c` 与 `typescript`。
+manifest 没有钉住的 `import` 是编译错误(E5006)，错误消息直接指出要补哪一行;被引入的包自身依赖什么，由它自己的 manifest 带入。包的 `targets` 不含本次构建目标的，在解析阶段直接拒绝——格式类包在所有目标上运行，系统类包只声明拥有 Unix 形态宿主的目标，网络类包声明 `c` 与 `typescript`。
 
 REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准库的名字直接从内置 registry 解析(`import "math"` 之后，`math.pow(2.0, 10.0)` 即答)。带 scope 的名字或标准库没有的名字在 REPL 里拒绝(E5015)并指回项目路径——registry 包仍然是 manifest 的事。
 
 两条约定贯穿所有包：
 
 - **预期内的失败是值，违例才抛出。** 可能因数据而失败的调用返回 `(R.ok, value)` 或 `(R.error, reason)`——reason 是以包名加冒号开头的字符串(`json: expected array element at byte 3`、`os: open_write notes.txt: Permission denied`;`file` 的错误以 `os:` 报出，因为系统调用由共享的 os 运行时执行)。没有错误码，没有 nil。抛出保留给契约违例：`Exception` 是唯一的异常类，`Exception.with_data` 的 `data` Map 装机器可读的上下文，不往消息里拼接，抛出即结束进程。流结束不是错误：空字符串表示流结束。
-- **语言够用就用纯 Emo。** 格式类包和编解码器用 Emo 写在共享运行时之上，声明的每个目标都给出逐字节相同的答案。`os` 与 `file` 分发到 POSIX 支撑的运行时实现，也只有它们是仅原生目标;`net` 与 `http` 同样分发到运行时实现——在 `ocaml`/`c` 上由 POSIX 支撑，在 `typescript` 上由 Node 支撑。
+- **语言够用就用纯 Emo。** 格式类包和编解码器用 Emo 写在共享运行时之上，声明的每个目标都给出逐字节相同的答案。`os` 与 `file` 分发到 POSIX 支撑的运行时实现，也只有它们是仅原生目标;`net` 与 `http` 同样分发到运行时实现——在 `c` 上由 POSIX 支撑，在 `typescript` 上由 Node 支撑。
 
 ## `emo` 运行时命名空间
 
@@ -30,49 +30,49 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 
 | 包 | 提供的能力 | 目标 |
 |---|---|---|
-| [`file`](#file-包) | 整文件读写 | `ocaml`、`c`、`wasm` |
-| [`os`](#os-包) | 进程、管道、描述符接线、环境、信号、文件句柄与裸 fd IO、目录 | `ocaml`、`c`、`wasm`（fd/目录半边） |
-| [`dotenv`](#dotenv-包) | `.env` 文件：严格解析并分层加载到进程环境变量 | `ocaml`、`c` |
-| [`io`](#io-包) | 流的形状：`Reader` 与 `Writer` | 全部五个 |
-| [`bytes`](#bytes-包) | 字符串之上的内存流 | 全部五个 |
-| [`bufio`](#bufio-包) | 任意流上的缓冲读写 | `ocaml`、`c`、`wasm` |
-| [`net`](#net-包) | TCP、UDP、Unix 域套接字、DNS、TLS | `ocaml`、`c`、`typescript` |
-| [`http`](#http-包) | HTTP 客户端 | `ocaml`、`c`、`typescript` |
-| [`httpd`](#httpd-包) | HTTP 服务器 | `ocaml`、`c`、`typescript` |
-| [`valkey`](#valkey-包) | Valkey 客户端，RESP2 | `ocaml`、`c`、`typescript` |
-| [`websocket`](#websocket-包) | WebSocket 客户端与服务端双半，RFC 6455 | `ocaml`、`c`、`typescript` |
-| [`playwright`](#playwright-包) | Playwright 客户端，经 `run-server` 讲驱动的通道协议 | `ocaml`、`c`、`typescript` |
-| [`json`](#json-包) | JSON 解码与编码 | 全部五个 |
-| [`yaml`](#yaml-包) | YAML 1.2(core schema)解码与编码 | 全部五个 |
-| [`toml`](#toml-包) | TOML 1.1.0 解码与编码 | 全部五个 |
-| [`xml`](#xml-包) | XML 解码与编码 | 全部五个 |
-| [`dom`](#dom-包) | HTML 解析(严格或宽容)与 CSS 选择器查询 | 全部五个 |
-| [`template`](#template-包) | 文本加洞，从 Map 上下文渲染，步步从严 | 全部五个 |
-| [`config`](#config-包) | 配置 profile：密闭、有预算的表达式求值，配宿主定义的 schema | 全部五个 |
-| [`base64`](#base64-包) | RFC 4648 base64 编解码 | 全部五个 |
-| [`hex`](#hex-包) | hex 编解码：字节到小写 hex 文本，再回来 | 全部五个与 `riscv64` |
-| [`crypto`](#crypto-包) | SHA-2/SHA-3、HMAC、HKDF/PBKDF2、ChaCha20-Poly1305、AES-GCM、Ed25519、X25519 | 全部五个与 `riscv64` |
-| [`rand`](#rand-包) | 操作系统熵与确定性的 HMAC-DRBG 流 | `ocaml`、`c`、`typescript`、`beam`、`wasm` |
-| [`uuid`](#uuid-包) | RFC 9562 UUID:v4/v7/v3/v5，严格的文本与字节形式 | 全部五个 |
-| [`csv`](#csv-包) | RFC 4180 CSV 记录，UTF-8 | 全部五个 |
-| [`float`](#float-包) | binary64 与十进制文本的精确转换 | 全部五个 |
-| [`math`](#math-包) | 浮点标量、超越函数、复数、FFT、BLAS1、稠密求解器 | 全部五个 |
-| [`fastmath`](#fastmath-包) | 宿主 libm：`math` 的标量、原生速度 | `ocaml`、`c` |
+| [`file`](#file-包) | 整文件读写 | `c`、`wasm` |
+| [`os`](#os-包) | 进程、管道、描述符接线、环境、信号、文件句柄与裸 fd IO、目录 | `c`、`wasm`（fd/目录半边） |
+| [`dotenv`](#dotenv-包) | `.env` 文件：严格解析并分层加载到进程环境变量 | `c` |
+| [`io`](#io-包) | 流的形状：`Reader` 与 `Writer` | 全部四个 |
+| [`bytes`](#bytes-包) | 字符串之上的内存流 | 全部四个 |
+| [`bufio`](#bufio-包) | 任意流上的缓冲读写 | `c`、`wasm` |
+| [`net`](#net-包) | TCP、UDP、Unix 域套接字、DNS、TLS | `c`、`typescript` |
+| [`http`](#http-包) | HTTP 客户端 | `c`、`typescript` |
+| [`httpd`](#httpd-包) | HTTP 服务器 | `c`、`typescript` |
+| [`valkey`](#valkey-包) | Valkey 客户端，RESP2 | `c`、`typescript` |
+| [`websocket`](#websocket-包) | WebSocket 客户端与服务端双半，RFC 6455 | `c`、`typescript` |
+| [`playwright`](#playwright-包) | Playwright 客户端，经 `run-server` 讲驱动的通道协议 | `c`、`typescript` |
+| [`json`](#json-包) | JSON 解码与编码 | 全部四个 |
+| [`yaml`](#yaml-包) | YAML 1.2(core schema)解码与编码 | 全部四个 |
+| [`toml`](#toml-包) | TOML 1.1.0 解码与编码 | 全部四个 |
+| [`xml`](#xml-包) | XML 解码与编码 | 全部四个 |
+| [`dom`](#dom-包) | HTML 解析(严格或宽容)与 CSS 选择器查询 | 全部四个 |
+| [`template`](#template-包) | 文本加洞，从 Map 上下文渲染，步步从严 | 全部四个 |
+| [`config`](#config-包) | 配置 profile：密闭、有预算的表达式求值，配宿主定义的 schema | 全部四个 |
+| [`base64`](#base64-包) | RFC 4648 base64 编解码 | 全部四个 |
+| [`hex`](#hex-包) | hex 编解码：字节到小写 hex 文本，再回来 | 全部四个与 `riscv64` |
+| [`crypto`](#crypto-包) | SHA-2/SHA-3、HMAC、HKDF/PBKDF2、ChaCha20-Poly1305、AES-GCM、Ed25519、X25519 | 全部四个与 `riscv64` |
+| [`rand`](#rand-包) | 操作系统熵与确定性的 HMAC-DRBG 流 | `c`、`typescript`、`beam`、`wasm` |
+| [`uuid`](#uuid-包) | RFC 9562 UUID:v4/v7/v3/v5，严格的文本与字节形式 | 全部四个 |
+| [`csv`](#csv-包) | RFC 4180 CSV 记录，UTF-8 | 全部四个 |
+| [`float`](#float-包) | binary64 与十进制文本的精确转换 | 全部四个 |
+| [`math`](#math-包) | 浮点标量、超越函数、复数、FFT、BLAS1、稠密求解器 | 全部四个 |
+| [`fastmath`](#fastmath-包) | 宿主 libm：`math` 的标量、原生速度 | `c` |
 | [`quad`](#quad-包) | 标量回调之后的 QUADPACK 自适应求积 | `c` |
-| [`plot`](#plot-包) | 声明式二维图表，渲染为 SVG | 全部五个 |
-| [`slog`](#slog-包) | 结构化日志，logfmt 或 JSON | 全部五个 |
-| [`sync`](#sync-包) | 等待组：让一个进程等待 N 份工作完成 | 全部五个 |
-| [`time`](#time-包) | 墙钟、单调时钟、日历与定时家族 | `ocaml`、`c`、`typescript`、`wasm`（时钟半）、`beam` |
-| [`sql`](#sql-包) | SQL 文本解析为抽象语法树 | 全部五个 |
+| [`plot`](#plot-包) | 声明式二维图表，渲染为 SVG | 全部四个 |
+| [`slog`](#slog-包) | 结构化日志，logfmt 或 JSON | 全部四个 |
+| [`sync`](#sync-包) | 等待组：让一个进程等待 N 份工作完成 | 全部四个 |
+| [`time`](#time-包) | 墙钟、单调时钟、日历与定时家族 | `c`、`typescript`、`wasm`（时钟半）、`beam` |
+| [`sql`](#sql-包) | SQL 文本解析为抽象语法树 | 全部四个 |
 | [`sqlite3`](#sqlite3-包) | SQLite：预备语句、逐行步进 | `c` |
 | [`postgres`](#postgres-包) | 基于 libpq 的 PostgreSQL 客户端：`$1` 参数、错误是值 | `c` |
 | [`term`](#term-包) | 终端输入：按行读取、raw mode、按键事件、尺寸 | `c` |
 | [`wayland`](#wayland-包) | Wayland 客户端协议：编解码器、核心与 xdg-shell 接口表、shm | `c` |
 | [`syscall`](#syscall-包) | EmoOS 门的用户侧：带类型的 `ecall` 表面 | `riscv64` |
-| [`wasm`](#wasm-包) | 用 Emo 写的 WebAssembly 运行时：解码、验证、执行、宿主 import | `ocaml`， `c` |
+| [`wasm`](#wasm-包) | 用 Emo 写的 WebAssembly 运行时：解码、验证、执行、宿主 import | `c` |
 | [`gc`](#gc-包) | GC 堆的收集器：机器对象模型上的打标访问器，带环回收的 mark-sweep | 解释器运行、`c`、`riscv64` |
 
-"全部五个"指这些包各自声明的那组托管目标——`c`、`ocaml`、`typescript`、`wasm`、`beam`。这是包的清单，不是语言的：解释器直接求值程序、不产生产物;完整的构建目标集合——`c`、`ocaml`、`typescript`、`wasm`、`beam`、`riscv64`——在 [`demo-targets.md`](demo-targets.md) 里被逐一走通。
+"全部四个"指这些包各自声明的那组托管目标——`c`、`typescript`、`wasm`、`beam`。这是包的清单，不是语言的：解释器直接求值程序、不产生产物;完整的构建目标集合——`c`、`typescript`、`wasm`、`beam`、`riscv64`——在 [`demo-targets.md`](demo-targets.md) 里被逐一走通。
 
 所有包版本均为 0.1.0。每个包在 [`docs/stdlib/`](../stdlib/) 下有完整的 API 参考(中文翻译在 [`docs/zh-CN/stdlib/`](stdlib/));程序直接调用的每个包在 `examples/` 下有可运行的示例。同样的页面随编译器二进制分发：`emo man <package>` 在终端里渲染其中一页，`emo man` 列出全部页面(见 [`docs/toolchain.md`](../toolchain.md))。
 
@@ -135,7 +135,7 @@ def chdir(path String) (R, Int64)
 
 `open_*` 各门和 `pipe` 的两端都回答一个 `File`——流层，按形状满足 `io.Reader` 和 `io.Writer`，`read`、`write`、`close` 失败时 raise errno reason。`stdin()`、`stdout()` 和 `stderr()` 是进程自己的三个;`file(fd)` 包装程序已经持有的描述符，`File.fd()` 回到号码供 `dup2` 使用。裸 `read` / `write` / `close` 保留 `(R.ok, value)` 的划分，供要自己决定失败含义的代码使用。
 
-目标：`["ocaml", "c", "wasm"]`。参考：[`docs/zh-CN/stdlib/os.md`](stdlib/os.md) · 示例：`examples/os_demo`。
+目标：`["c", "wasm"]`。参考：[`docs/zh-CN/stdlib/os.md`](stdlib/os.md) · 示例：`examples/os_demo`。
 
 ## dotenv 包
 
@@ -161,7 +161,7 @@ def load_env(environment String) (R, Int64)
 每个加载函数都先读完、解析完全部文件再设置任何变量，并回答写入了多少
 个变量。
 
-目标：`["ocaml", "c"]`。参考：[`docs/zh-CN/stdlib/dotenv.md`](stdlib/dotenv.md) · 示例：`examples/dotenv_demo`。
+目标：`["c"]`。参考：[`docs/zh-CN/stdlib/dotenv.md`](stdlib/dotenv.md) · 示例：`examples/dotenv_demo`。
 
 ## io 包
 
@@ -177,7 +177,7 @@ interface Writer {
 }
 ```
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/io.md`](stdlib/io.md) · 示例：`examples/bufio_demo`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/io.md`](stdlib/io.md) · 示例：`examples/bufio_demo`。
 
 ## bytes 包
 
@@ -190,7 +190,7 @@ def sink() Sink
 
 `Sink.to_string` 交回累积内容而不排空——可重复调用，之后的写入会延长同一份累积。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/bytes.md`](stdlib/bytes.md) · 示例：`examples/bufio_demo`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/bytes.md`](stdlib/bytes.md) · 示例：`examples/bufio_demo`。
 
 ## bufio 包
 
@@ -231,7 +231,7 @@ w.reset(sink)   // 先刷出,再改挂到 sink
 
 流结束是一个值——空字符串——绝不是异常;`read_line` 保留终止符，空行因此始终可以和流结束区分。`Writer` 在流结束前必须 `flush`：缓冲里的尾巴属于调用方。
 
-目标：`["ocaml", "c", "wasm"]`。参考：[`docs/zh-CN/stdlib/bufio.md`](stdlib/bufio.md) · 示例：`examples/bufio_demo`。
+目标：`["c", "wasm"]`。参考：[`docs/zh-CN/stdlib/bufio.md`](stdlib/bufio.md) · 示例：`examples/bufio_demo`。
 
 ## net 包
 
@@ -275,7 +275,7 @@ socket.set_timeout(seconds)
 
 EOF 绝不是静默的部分结果：对端提前关闭时 `read_exactly` 以 reason 失败，行中途中闭是错误元组，`read_all` 是唯一把 EOF 当作正常读完的读取。这样失败的读取，字节随错误一起离去——半行或短缺部分已到的字节，不会留给下一次读取。Unix 域监听器没有端口——对它调 `port()` 是错误。
 
-目标：`["ocaml", "c", "typescript"]`。在 `c` 上本包覆盖 TCP、TLS 与 Unix 域套接字;UDP 与 `net.resolve` 在 `c` 上运行时被拒绝。参考：[`docs/zh-CN/stdlib/net.md`](stdlib/net.md) · 示例：`examples/tcp_echo`。
+目标：`["c", "typescript"]`。在 `c` 上本包覆盖 TCP、TLS 与 Unix 域套接字;UDP 与 `net.resolve` 在 `c` 上运行时被拒绝。参考：[`docs/zh-CN/stdlib/net.md`](stdlib/net.md) · 示例：`examples/tcp_echo`。
 
 ## http 包
 
@@ -306,7 +306,7 @@ class HttpResponse {
 }
 ```
 
-目标：`["ocaml", "c", "typescript"]`(构建在 `net` 之上，由它自己的 manifest 固定)。在 `c` 上覆盖范围继承自 `net`：TCP、TLS 与 Unix 域套接字。参考：[`docs/zh-CN/stdlib/http.md`](stdlib/http.md) · 示例：`examples/http_roundtrip`、`examples/https_roundtrip`。
+目标：`["c", "typescript"]`(构建在 `net` 之上，由它自己的 manifest 固定)。在 `c` 上覆盖范围继承自 `net`：TCP、TLS 与 Unix 域套接字。参考：[`docs/zh-CN/stdlib/http.md`](stdlib/http.md) · 示例：`examples/http_roundtrip`、`examples/https_roundtrip`。
 
 ## httpd 包
 
@@ -335,7 +335,7 @@ const server = httpd.serve_routes(listener, r)
 
 最具体的模式胜出(字面量 > 通配 > rest，共享前缀之外更长者优先);形状以别的方法匹配时以 `Allow` 答 405;`//`、`.`、`..` 以 301 应清理后的路径。模式在注册时解析——坏的或冲突的会 raise。对端的坏字节是值(400/431/413 纯文本，连接关闭);包本身不碰时钟——`Date` 头需要调用方选定的时区，所以响应默认不带，除非经 `with_date` 注入(`time` 包的 UTC 时钟提供仪器)。
 
-目标：`["ocaml", "c", "typescript"]`。参考：[`docs/zh-CN/stdlib/httpd.md`](stdlib/httpd.md) · 指南：[`docs/zh-CN/httpd-guide.md`](httpd-guide.md) · 示例：`examples/httpd_routes`、`examples/httpd_serve`、`examples/httpd_wire`、`examples/httpd_parse`、`examples/https_roundtrip`。
+目标：`["c", "typescript"]`。参考：[`docs/zh-CN/stdlib/httpd.md`](stdlib/httpd.md) · 指南：[`docs/zh-CN/httpd-guide.md`](httpd-guide.md) · 示例：`examples/httpd_routes`、`examples/httpd_serve`、`examples/httpd_wire`、`examples/httpd_parse`、`examples/https_roundtrip`。
 
 ## valkey 包
 
@@ -356,7 +356,7 @@ v.command(args)             // (R, Reply) — 任意命令,原始回复
 
 四十五扇左右的类型化门覆盖字符串、键、哈希、列表、集合五族外加 `ping`/`echo`/`auth`/`select`;每扇门解码自己命令的契约所命名的形状，服务器答出别的形状就以错误值返回。回复是一棵 `Reply` 树——每种 RESP2 类型一个类(`rnull`、`rstring`、`rint`、`rarray`;简单字符串与 bulk 字符串同为一类)，`as_*` 访问器是调用者的断言，json 的规矩。timeout 约束每一次交换;`0.0` 表示无限等待。
 
-目标：`["ocaml", "c", "typescript"]`(构建在 `net` 之上，由它自己的 manifest 固定)。参考：[`docs/zh-CN/stdlib/valkey.md`](stdlib/valkey.md) · 示例：`examples/valkey_demo`。
+目标：`["c", "typescript"]`(构建在 `net` 之上，由它自己的 manifest 固定)。参考：[`docs/zh-CN/stdlib/valkey.md`](stdlib/valkey.md) · 示例：`examples/valkey_demo`。
 
 ## websocket 包
 
@@ -370,7 +370,7 @@ ws.recv_message()     // (R, String) —— 分片已拼回,控制帧已处理
 ws.close()            // (R, Websocket) —— 一个 close 帧,然后关套接字
 ```
 
-目标：`["ocaml", "c", "typescript"]`。参考：[`docs/zh-CN/stdlib/websocket.md`](stdlib/websocket.md) · 示例：`examples/websocket_demo`。
+目标：`["c", "typescript"]`。参考：[`docs/zh-CN/stdlib/websocket.md`](stdlib/websocket.md) · 示例：`examples/websocket_demo`。
 
 ## playwright 包
 
@@ -387,7 +387,7 @@ page.screenshot()                        // (R, Bytes) —— 一张 PNG
 pw.close()                               // (R, Playwright)
 ```
 
-目标：`["ocaml", "c", "typescript"]`。参考：[`docs/zh-CN/stdlib/playwright.md`](stdlib/playwright.md) · 上手：[`docs/zh-CN/playwright-guide.md`](playwright-guide.md) · 示例：`examples/playwright_demo`。
+目标：`["c", "typescript"]`。参考：[`docs/zh-CN/stdlib/playwright.md`](stdlib/playwright.md) · 上手：[`docs/zh-CN/playwright-guide.md`](playwright-guide.md) · 示例：`examples/playwright_demo`。
 
 
 ## json 包
@@ -425,7 +425,7 @@ def object(entries Array[(String, Json)]) Json
 
 解码以 `(R.ok, doc)` 或 `(R.error, reason)` 回答——reason 带字节偏移，覆盖每个格式错误，嵌套超过 512 层同理。浮点以最短往返形式编码，且始终保持可见的浮点形态(`1.0`，绝不是 `1`)，因此 encode → decode → encode 是恒等——值与种类都不变。
 
-目标：全部五个——每个目标上都逐字节一致。参考：[`docs/zh-CN/stdlib/json.md`](stdlib/json.md) · 示例：`examples/json_demo`、`examples/json_edge`。
+目标：全部四个——每个目标上都逐字节一致。参考：[`docs/zh-CN/stdlib/json.md`](stdlib/json.md) · 示例：`examples/json_demo`、`examples/json_edge`。
 
 ## yaml 包
 
@@ -440,7 +440,7 @@ def encode(v Yaml) String
 
 解码覆盖块映射与块序列(含紧凑的 `- key: value` 形式)、flow 集合、带 YAML 转义集的引号标量、注释、带 chomping 的 `|`/`>` 块标量，以及按 core schema 解析的 plain 标量(`null`/`~`、布尔、十进制与 `0x`/`0o` 整数、含 `.inf`/`.nan` 的浮点)。锚点与别名、tag、多文档输入、缩进中的 tab 都以 `(R.error, reason)` 返回并带字节偏移。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/yaml.md`](stdlib/yaml.md) · 示例：`examples/yaml_demo`、`examples/yaml_edge`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/yaml.md`](stdlib/yaml.md) · 示例：`examples/yaml_demo`、`examples/yaml_edge`。
 
 ## toml 包
 
@@ -455,7 +455,7 @@ def encode(v Toml) String
 
 解码覆盖 1.1 全部表面：裸键、带引号键与点分键;四种字符串形式含 `\e` 与 `\xHH` 转义;十进制、十六进制、八进制、二进制整数带下划线;浮点(小写 `e`，小数点两侧必须有数字);全部四种日期时间形式，秒可省略，允许小写 `t`/`z`;数组与多行 inline table 带注释和尾逗号;以及严格的重复定义规则——点分键造出的表不再被 header 打开，inline table 不再增长，`[[x]]` 只向数组追加。`inf`/`nan` 浮点拼写与超出 Int64 的整数，连同一切畸形输入，都以 `(R.error, reason)` 返回并带字节偏移。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/toml.md`](stdlib/toml.md) · 示例：`examples/toml_demo`、`examples/toml_edge`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/toml.md`](stdlib/toml.md) · 示例：`examples/toml_demo`、`examples/toml_edge`。
 
 ## xml 包
 
@@ -483,7 +483,7 @@ def text(s String) Xml
 
 解码严格检查良构性——元素按序嵌套闭合、属性唯一且值带引号、根元素恰好一个——并跳过声明、注释、处理指令和不含内部子集的 DOCTYPE;CDATA 按原始文本解码;五个预定义实体加 `&#ddd;` / `&#xhh;` 字符引用在文本和属性值里处处解码。每个失败都以 `(R.error, reason)` 返回并带字节偏移。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/xml.md`](stdlib/xml.md) · 示例：`examples/xml_demo`、`examples/xml_edge`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/xml.md`](stdlib/xml.md) · 示例：`examples/xml_demo`、`examples/xml_edge`。
 
 ## dom 包
 
@@ -507,7 +507,7 @@ sel.each(f Block)             // 尾随块走完整个 selection
 
 选择器带类型、`*`、类、id、属性测试(`[href]`、`=`、`^=`、`$=`、`*=`、`~=`、`|=`)、四个组合器、逗号分组、结构伪类(`:first-child`、`:nth-child(an+b)`、`:not(...)`、`:empty`、`:root`……)，以及 goquery 的 `:contains`。伪元素和未知伪类以选择器错误回答——`find` 从不悄悄匹配成空。`script`/`style` 存原始文本，`title`/`textarea` 只存字符引用;标签名和属性名折叠为小写。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/dom.md`](stdlib/dom.md) · 示例：`examples/dom_demo`、`examples/dom_edge`、`examples/dom_relaxed`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/dom.md`](stdlib/dom.md) · 示例：`examples/dom_demo`、`examples/dom_edge`、`examples/dom_relaxed`。
 
 ## template 包
 
@@ -524,7 +524,7 @@ set.render_json(name, ctx)          // (R, String) —— 从 json 树渲染
 
 动作：`{{ user.name }}` 数据洞，路径是裸点分(`users[0].name`、`m["a b"]`);过滤器管道(`{{ name | upper }}`——upper/lower/trim/length/join/default/escape_html，固定且 ASCII 安全);`{{ if }}`/`{{ else if }}`/`{{ else }}`/`{{ end }}`，"不是零值"的真值;`{{ for x in e }}` 遍历数组与对象，带 `{{ else }}`;`{{ template "name" e? }}` 引用(绑定不过引用边;深度上限点名链条);`{{- ` / ` -}}` 修剪标记与 `{{! ... }}` 注释。没有算术、没有比较——模板渲染，程序计算。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/template.md`](stdlib/template.md) · 示例：`examples/template_demo`、`examples/template_edge`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/template.md`](stdlib/template.md) · 示例：`examples/template_demo`、`examples/template_edge`。
 
 ## config 包
 
@@ -540,7 +540,7 @@ config.default_budget                         // 100000 步
 
 值有 `Bool`、`Int64`、`Float64`、`String`、`Symbol`、`Array`、`Map` 和宿主值（实现 `config.Value` 的普通类）。profile 里没有循环、函数、import 和副作用；步数预算约束所有工作，每个错误都带源位置。完整语法、`Args` 表面与 schema 示例见 [`docs/zh-CN/stdlib/config.md`](stdlib/config.md)；架构说明见 [`docs/zh-CN/intro/configuration.md`](intro/configuration.md)。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/config.md`](stdlib/config.md) · 示例：`examples/config_demo`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/config.md`](stdlib/config.md) · 示例：`examples/config_demo`。
 
 ## base64 包
 
@@ -553,7 +553,7 @@ def decode(text String) (R, String)
 
 `encode` 永远输出标准字母表加 `=` 填充。`decode` 只接受编码器产出的东西：仅标准字母表，填充只在最后一个量子，RFC 要求为零的填充位必须真的是零——`QR==` 是错误，不是 `QQ==` 的同义词。不容忍空白，不接受换行拆分;每次拒绝都以 `(R.error, reason)` 返回，带出错字节偏移。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/base64.md`](stdlib/base64.md) · 示例：`examples/base64_demo`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/base64.md`](stdlib/base64.md) · 示例：`examples/base64_demo`。
 
 ## hex 包
 
@@ -566,7 +566,7 @@ def decode(text String) (R, Bytes)
 
 `encode` 是语言自己的渲染、冠以包的名字——对 `Bytes.to_hex()` 内建的一次调用;`decode` 是语言没有携带的另一半。它是严格的逆：偶数个字符、数字的两种大小写都收，其余以 `(R.error, reason)` 返回，带首个出错字节偏移——不容忍空白，不接受 `0x` 前缀，不接受分隔符。
 
-目标：全部五个与 `riscv64`。参考：[`docs/zh-CN/stdlib/hex.md`](stdlib/hex.md) · 示例:`examples/hex_demo`。
+目标：全部四个与 `riscv64`。参考：[`docs/zh-CN/stdlib/hex.md`](stdlib/hex.md) · 示例:`examples/hex_demo`。
 
 ## crypto 包
 
@@ -592,7 +592,7 @@ def constant_time_compare(a Bytes, b Bytes) Bool
 
 Bytes 进、Bytes 出;摘要唯一携带的文本形式——小写 hex 渲染——是 [`hex`](#hex-包) 包的 `hex.encode` 与 `hex.decode`。错误二分是标准库的那条：长度或计数不对 raise，数据原因是值——验不过的 tag 无论何种伪造都是 `(R.error, "crypto: authentication failed")`，坏签名是 `false`，全零的共享密钥是 `(R.error, "crypto: x25519 low-order point")`。常量时间是源码级纪律——没有取决于秘密的分支或下标，AES 的 S-box 查表是写明的例外——参考文档逐 target 说明这条纪律变成了什么，而在任何一个 target 上它都不是保证。SHA-1 与 MD5 收在 `crypto.legacy` 之后，对一切安全用途都是坏的，只为既有数据而存在。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/crypto.md`](stdlib/crypto.md) · 示例：`examples/crypto_hash`、`examples/crypto_aead`、`examples/crypto_sign`、`examples/crypto_ecdh`，以及仅 c 的 `examples/crypto_hash_million`、`examples/crypto_kdf`、`examples/crypto_sign_sweep`、`examples/crypto_ecdh_iterated`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/crypto.md`](stdlib/crypto.md) · 示例：`examples/crypto_hash`、`examples/crypto_aead`、`examples/crypto_sign`、`examples/crypto_ecdh`，以及仅 c 的 `examples/crypto_hash_million`、`examples/crypto_kdf`、`examples/crypto_sign_sweep`、`examples/crypto_ecdh_iterated`。
 
 ## rand 包
 
@@ -606,7 +606,7 @@ def drbg_sha256(seed Bytes, length Int64) Bytes
 
 `bytes` 按目标从 `/dev/urandom`、`getentropy`、Node 的 `crypto.randomBytes` 或 `crypto:strong_rand_bytes` 回答 `(R.ok, bytes)`，来源拒绝时回答 `(R.error, "rand: …")`;负计数 raise。`intn` 从同一来源回答 `[0, n)` 内均匀分布的整数——靠拒绝采样让每个值等概率，`n <= 0` raise，`n = 1` 回答零。`drbg_sha256` 回答只取决于 seed 的 `length` 个字节，在每个目标上永远相同——fixture 与测试密钥的生成器，不是秘密的来源。
 
-目标：`ocaml`、`c`、`typescript`、`beam`、`wasm`——`wasm` 上规范宿主经 Node 的 CSPRNG 提供来源。参考：[`docs/zh-CN/stdlib/rand.md`](stdlib/rand.md) · 示例：`examples/rand_demo`。
+目标：`c`、`typescript`、`beam`、`wasm`——`wasm` 上规范宿主经 Node 的 CSPRNG 提供来源。参考：[`docs/zh-CN/stdlib/rand.md`](stdlib/rand.md) · 示例：`examples/rand_demo`。
 
 ## uuid 包
 
@@ -629,11 +629,11 @@ def ns_x500() Uuid
 
 `Uuid` 值经 `to_string` 回答它的规范形式——`id.to_string()` 是小写的 hex-and-dash 形式，而渲染出来的值是结构转储——并回答 `to_bytes`、`version`、`variant`、`is_nil?`、`is_max?`，以及 RFC 的大端 `compare`。`parse` 恰好接受规范的 36 字符形式，十六进制不区分大小写，每次拒绝都点名第一个出错的字节;`from_bytes` 的错误长度以同样的方式拒绝。`v4` 从操作系统的熵抽取 122 个随机位;`v7(now_ms)` 从调用方自己的时钟(`time.now()`)取 Unix 毫秒时间，骑 74 个随机位，负数或超出 48 位的时间戳 raise;`v3` 和 `v5` 是骑 `crypto.legacy` 摘要的确定性 name-based 门，四个 IANA namespace ID 在旁作 `ns_dns`/`ns_url`/`ns_oid`/`ns_x500`，任意 `Uuid` 都是自定义 namespace。v1/v2/v6 和 v8 构造器不在包内，参考文档里点名。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/uuid.md`](stdlib/uuid.md) · 示例：`examples/uuid_demo`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/uuid.md`](stdlib/uuid.md) · 示例：`examples/uuid_demo`。
 
 ## csv 包
 
-CSV 读写器：把 RFC 4180 记录表示成字符串字段的数组，只认 UTF-8。解码对引号、记录结尾和 UTF-8 都很严格;编码写的是 RFC 的规范形式，所以 `decode(encode(rows))` 就是 `rows`。纯 Emo，五个目标逐字节一致。
+CSV 读写器：把 RFC 4180 记录表示成字符串字段的数组，只认 UTF-8。解码对引号、记录结尾和 UTF-8 都很严格;编码写的是 RFC 的规范形式，所以 `decode(encode(rows))` 就是 `rows`。纯 Emo，四个目标逐字节一致。
 
 ```emo
 def decode(text String) (R, Array[Array[String]])
@@ -644,11 +644,11 @@ def encode_delimited(rows Array[Array[String]], delimiter String) String
 
 一份文档就是若干条记录，每条记录是一串字符串字段——不强行规定表头;第一条记录只有在调用方按表头读它时才是表头。记录在 CRLF、LF 或单独的 CR 处结束(末尾的一个不会再开出一条空记录);引号字段内可以放分隔符和换行;开头的 BOM 会被去掉;每个字节都必须是合法 UTF-8。单字节分隔符(TSV、分号)由 `_delimited` 这对函数承担。格式错误的输入是 `(R.error, reason)`，带字节偏移;分隔符不合法和零字段的记录会抛出。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/csv.md`](stdlib/csv.md) · 示例：`examples/csv_demo`、`examples/csv_edge`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/csv.md`](stdlib/csv.md) · 示例：`examples/csv_demo`、`examples/csv_edge`。
 
 ## float 包
 
-binary64 与十进制文本之间的精确转换：十进制字面量变成离它最近的那些位，`Float64` 变成能读回它的最短文本。两个方向都是包内 `internal` 子树里的 `Int64` 运算，所以五个目标都逐字节相同;`json`、`sql`、`yaml` 读写数字都经过它。
+binary64 与十进制文本之间的精确转换：十进制字面量变成离它最近的那些位，`Float64` 变成能读回它的最短文本。两个方向都是包内 `internal` 子树里的 `Int64` 运算，所以四个目标都逐字节相同;`json`、`sql`、`yaml` 读写数字都经过它。
 
 ```emo
 def parse_exact(neg Bool, digits Bytes, n Int64, e10 Int64) Int64
@@ -659,11 +659,11 @@ def to_text(x Float64) String
 
 `parse_decimal` 是格式类包读取字面量时经过的受检构造函数：把字面量的两段数字与指数变成最近的 binary64，并拒绝 binary64 装不下的量级。`parse_exact` 是它底下的裸原语，只舍入一次——就近舍入、平局取偶，即 `strtod` 的答案——超出 binary64 范围的值给出无穷的位模式;`finite_bits` 说明一个位模式究竟是不是值。`to_text` 打印最短的能读回原值的文本，非有限值没有十进制文本，于是 raise。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/float.md`](stdlib/float.md)。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/float.md`](stdlib/float.md)。
 
 ## math 包
 
-标准库其余部分所依赖的浮点函数：标量、2 的幂、超越函数、误差函数及其补函数、gamma 对、复数算术、radix-2 FFT、BLAS1 核心与稠密求解器。纯 Emo 写在五个目标共享的标量运算之上，级数顺序固定、系数写死在源码里，所以每个函数都逐字节相同。
+标准库其余部分所依赖的浮点函数：标量、2 的幂、超越函数、误差函数及其补函数、gamma 对、复数算术、radix-2 FFT、BLAS1 核心与稠密求解器。纯 Emo 写在四个目标共享的标量运算之上，级数顺序固定、系数写死在源码里，所以每个函数都逐字节相同。
 
 ```emo
 const e = 2.718281828459045
@@ -708,13 +708,13 @@ def solve(a Array[Float64], n Int64, b Array[Float64]) Array[Float64]
 
 `exp` 先把参数归约到 `2^k * exp(r)`，再用短 Taylor 级数展开 `exp(r)`;`log` 用 `log(x) = e*ln2 + log(m)` 加 atanh 级数;`tgamma` 与 `lgamma` 跑一组固定系数的 Lanczos 近似，负半轴经反射公式折叠。复数值是交错的 `(re, im)` 数对;矩阵是维度显式给出的扁平行主序数组。域外参数是契约违反而不是值——`log` 的非正数、三角归约界、gamma 极点(非正整数)、越过 `x ≈ 171.62` 的 `tgamma`、`lu` 的奇异矩阵——都 raise，因为 beam 目标的 Erlang 浮点根本无法表示 NaN 或无穷，返回值不是可选项。`examples/math_elefunt` 里源自 ELEFUNT 的电池按固定恒等式样本打印每个函数的最大与均方根位损失;golden 的 `expected.txt` 就是精度记录。整个包是纯的：宿主侧的更快档位在独立的 `fastmath` 包里。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/math.md`](stdlib/math.md) · 示例：`examples/math_demo`、`examples/math_special`、`examples/math_elefunt`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/math.md`](stdlib/math.md) · 示例：`examples/math_demo`、`examples/math_special`、`examples/math_elefunt`。
 
 ## fastmath 包
 
 直接绑定平台 `libm` 的宿主数学函数：与 `math` 同一标量表面、宿主库的速度。每次调用就是一次纯粹的逐调用 libm 绑定——不重结合、不松弛——但位跟随宿主，不跨平台逐字节相同，也没有定义域卫兵：越界参数返回宿主所返回的，而不是 raise。
 
-目标：`ocaml` 与 `c`(其余目标上 require 在装载期报 E5007;解释器下调用报 E3009)。参考：[`docs/zh-CN/stdlib/fastmath.md`](stdlib/fastmath.md) · 示例：`examples/fastmath_demo`、`examples/fastmath_elefunt`。
+目标：`c`(其余目标上 require 在装载期报 E5007;解释器下调用报 E3009)。参考：[`docs/zh-CN/stdlib/fastmath.md`](stdlib/fastmath.md) · 示例：`examples/fastmath_demo`、`examples/fastmath_elefunt`。
 
 ## quad 包
 
@@ -739,7 +739,7 @@ def integrate_infinite(f Integrand, range InfiniteRange, bound Float64,
 
 ## plot 包
 
-声明式二维绘图包：一张图就是一个值——`Figure` 持有 `Axes`，每个 `Axes` 持有 mark——一次调用即渲染成 SVG。纯 Emo，五个目标逐字节相同。
+声明式二维绘图包：一张图就是一个值——`Figure` 持有 `Axes`，每个 `Axes` 持有 mark——一次调用即渲染成 SVG。纯 Emo，四个目标逐字节相同。
 
 ```emo
 def figure() Figure
@@ -757,9 +757,9 @@ def with_marks(m Array[Mark]) Axes
 
 `plot.mark` 子模块带着各种 mark——柱状、折线、散点、面积、直方图、置信带、箱线、小提琴、条带、均值点、热图——各自经自己的样式值细化。颜色是 `(Int64, Int64, Int64)` 的 sRGB 三元组，每通道 0–255。每个标签都是 SVG `<text>` 元素，所以这个包不带字体引擎。
 
-`svg` 返回文档;写进文件是调用方的事——这个包在五个目标上都能跑，而文件 IO 只有原生目标可用。同一张图也能渲染成终端文本和一个 PNG 文件。
+`svg` 返回文档;写进文件是调用方的事——这个包在四个目标上都能跑，而文件 IO 只有原生目标可用。同一张图也能渲染成终端文本和一个 PNG 文件。
 
-目标：全部五个。带校验的 `Table` 之上有十四种数据集图表——关系型、分布型、类别型、矩阵型——外加对数刻度、固定域、图例、分面、主题，以及手搭的 mark。参考：[`docs/zh-CN/stdlib/plot.md`](stdlib/plot.md) · 指南：[`docs/zh-CN/plot-guide.md`](plot-guide.md) · 示例：`examples/plot_demo`。
+目标：全部四个。带校验的 `Table` 之上有十四种数据集图表——关系型、分布型、类别型、矩阵型——外加对数刻度、固定域、图例、分面、主题，以及手搭的 mark。参考：[`docs/zh-CN/stdlib/plot.md`](stdlib/plot.md) · 指南：[`docs/zh-CN/plot-guide.md`](plot-guide.md) · 示例：`examples/plot_demo`。
 
 ## slog 包
 
@@ -807,7 +807,7 @@ cache.warn_with("slow query", {"ms": slog.i64(412)})
 
 attrs 是类型化值的 `Map[String, Attr]`(`slog.text`、`slog.i64`、`slog.f64`、`slog.bool`)：JSON 把文本加引号，数字和布尔裸着写出;logfmt 按自己的引号规则渲染文本，数字和布尔裸着写出。键只能是 ASCII 字母、数字、`_`、`.`、`-`，每次调用先校验键再过滤——即使记录本来不会打印，坏键也是错误。
 
-目标：全部五个。参考：[`docs/zh-CN/stdlib/slog.md`](stdlib/slog.md) · 示例：`examples/slog_demo`。
+目标：全部四个。参考：[`docs/zh-CN/stdlib/slog.md`](stdlib/slog.md) · 示例：`examples/slog_demo`。
 
 ## sync 包
 
@@ -847,7 +847,7 @@ wg.stop()
 等待组线上的每条消息都是打上 `"sync"`——包名——标签的元组，所以
 组的流量永远不会撞上应用自己的消息。
 
-目标：`["ocaml", "c", "typescript", "wasm", "beam"]`。参考：
+目标：`["c", "typescript", "wasm", "beam"]`。参考：
 [`docs/zh-CN/stdlib/sync.md`](stdlib/sync.md) · 示例：
 `examples/sync_demo`。
 
@@ -885,7 +885,7 @@ println(time.mono() > start)             // true
 golden。区间截断到整毫秒(诚实的下限)，其余的拒绝：负的或非有限
 的区间、越过 1e9 秒上限的区间，抛出。
 
-目标：`["ocaml", "c", "typescript", "wasm", "beam"]`——时钟半在
+目标：`["c", "typescript", "wasm", "beam"]`——时钟半在
 wasm 上经由两个宿主导入运行，定时半在那里于调用处抛出(wasm 驱动
 在一次宿主调用内同步跑完);`riscv64` 不声明。参考：
 [`docs/zh-CN/stdlib/time.md`](stdlib/time.md) · 示例：
@@ -922,7 +922,7 @@ const (R.ok, stmt) = sql.parse("SELECT * FROM users WHERE id = ?1")
 println(stmt.to_string())   // SELECT * FROM users WHERE id = ?1
 ```
 
-目标：`["ocaml", "c", "typescript", "wasm", "beam"]`。参考：
+目标：`["c", "typescript", "wasm", "beam"]`。参考：
 [`docs/zh-CN/stdlib/sql.md`](stdlib/sql.md) · 示例：`examples/sql_demo`、
 `examples/sql_edge`。
 
@@ -1104,7 +1104,7 @@ wasm.read_memory(inst, ptr, len)          // (R, Bytes)
 
 一个 wasm 值骑运行时的 `(kind, bits)` 对——构造器(`i32`/`i64`/`f32`/`f64`)造一个，读取器(`as_i32` 等)读回来，编码在参考文档里一次写清。宿主表是 `(module, name, fn)` 三元组，其闭包伺候函数 import——实参进、一个值出——解析先于 register 命名空间与内建 `spectest` 宿主，并拒绝什么都没指认的条目(调用者的笔误，当场浮出，不被携带)。
 
-目标：`["ocaml", "c"]`。参考：
+目标：`["c"]`。参考：
 [`docs/zh-CN/stdlib/wasm.md`](stdlib/wasm.md) · 示例：`examples/wasm_demo`。
 
 ## gc 包

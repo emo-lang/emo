@@ -21,7 +21,7 @@ import "sync"
 标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "sync"` 需要在 manifest 的 `deps` 块里钉上 `"sync" = "0.1.0"`。
 
 等待组是每个目标都实现了的进程原语之上的纯消息传递，所以本包声明
-全部五个目标。
+全部四个目标。
 
 ## 接口面
 
@@ -89,5 +89,5 @@ wait 之后 stop 掉组。
 ## 金样
 
 金样(`examples/sync_demo`)覆盖扇出/扇入、同一组上的多个等待
-者、零计数三种情形——在解释器、ocaml、c、typescript、wasm、beam
+者、零计数三种情形——在解释器、c、typescript、wasm、beam
 上逐字节一致。

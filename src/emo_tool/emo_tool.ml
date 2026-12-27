@@ -1,6 +1,6 @@
 (* Bounded waits on the external tools the toolchain runs.
 
-   A build shells out to cc, erlc, as, ld, ocamlfind and friends. Any of
+   A build shells out to cc, erlc, as, ld and friends. Any of
    them can wedge — a compiler waiting on a lock, a fetch waiting on a
    socket — and an unbounded wait leaves the toolchain sitting there
    with no output saying which step stopped. So every wait the toolchain
@@ -13,9 +13,9 @@
 
 exception Timeout of { command : string; timeout : float }
 
-(* A toolchain step: cc, erlc, as, ld, ocamlfind. Generous on purpose —
-   a cold OCaml link on a loaded machine is slow, and a false timeout
-   costs more than a late one. *)
+(* A toolchain step: cc, erlc, as, ld. Generous on purpose — a cold
+   build on a loaded machine is slow, and a false timeout costs more
+   than a late one. *)
 let step_deadline = 600.0
 
 (* A probe: `command -v`, `<tool> --version`, a smoke run. These answer

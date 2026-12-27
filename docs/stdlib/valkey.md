@@ -5,8 +5,8 @@ The standard library's Valkey client, written in pure Emo on top of the
 like any other function call, and the scheduler parks the process while
 the socket is busy. The wire is RESP2 — every request is the array of
 bulk strings the protocol names, every reply is one of the reply kinds
-the protocol answers with. The package declares the `ocaml`, `c`, and
-`typescript` targets (`targets = ["ocaml", "c", "typescript"]`);
+the protocol answers with. The package declares the `c` and
+`typescript` targets (`targets = ["c", "typescript"]`);
 dependency resolution refuses it on every other target.
 
 One connection, one command, one reply. The client writes the request
@@ -23,7 +23,7 @@ import "valkey"
 The standard library ships with the compiler, but its packages are
 versioned like any other: `import "valkey"` needs `"valkey" = "0.1.0"`
 in the manifest's `deps` block; the `net` package it builds on comes
-through `valkey`'s own manifest. The package declares the `ocaml`, `c`,
+through `valkey`'s own manifest. The package declares the `c`
 and `typescript` targets.
 
 ## Connecting
@@ -222,7 +222,7 @@ case valkey.connect("127.0.0.1", listener.port(), 5.0) {
 
 ## Limitations
 
-- **Three targets.** The package declares `targets = ["ocaml", "c",
+- **Two targets.** The package declares `targets = ["c",
   "typescript"]`; resolution refuses it for wasm, BEAM, and riscv64
   builds. On `c`, UDP and `net.resolve` stay refused (inherited from
   `net`), and names resolve to IPv4 addresses only.
@@ -241,12 +241,12 @@ case valkey.connect("127.0.0.1", listener.port(), 5.0) {
 - **Deep arrays recurse per nesting level**, the same shape the `http`
   package's header walk takes — a reply nested thousands of levels
   deep is hostile input no ordinary server sends.
-- **Replies ride as Strings.** On `ocaml` and `c` a String is a byte
+- **Replies ride as Strings.** On `c` a String is a byte
   string, so bulk payloads of any bytes come through exactly. On
   `typescript` a String is a JS string — the same carrier limitation
   the crypto package documented before its Bytes migration — so a
   bulk payload that is not valid UTF-8 decodes lossily there. Keys
-  and values a program holds as text are exact on all three targets;
+  and values a program holds as text are exact on both targets;
   the request side's lengths are computed through `to_bytes()` (the
   UTF-8 codec), so a multi-byte argument's bulk length is the wire's
   own on every target.

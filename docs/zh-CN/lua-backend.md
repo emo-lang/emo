@@ -7,7 +7,7 @@
 按下文的复评触发条件挂起——见 CHECK.md。
 
 问题：Emo 要不要长出一个生成 Lua 源码的 codegen 后端——成为解释器、
-C、OCaml、TypeScript、wasm、BEAM 和 freestanding riscv64 之外的第八个
+C、TypeScript、wasm、BEAM 和 freestanding riscv64 之外的第七个
 目标?
 
 ## 结论
@@ -41,20 +41,20 @@ Lua 5.1 或 Luau，全都没有整数子类型，因此全都满足不了这条�
 - **emitter 规模。**TypeScript emitter 的 726 行是下限而非估计：
   TS 把类、`instanceof` 和字符串处理都交给了宿主语言，而 Lua 得用
   metatable 手搭类、接口、枚举和函数组。按 900–1,300 行 OCaml 计。
-- **运行时规模。**C 3,114、OCaml 3,715、TypeScript 2,414。Lua 自带
+- **运行时规模。**C 3,114、TypeScript 2,414。Lua 自带
   的库很薄——没有字节类型、没有 map、没有像样的日期格式化——所以 Lua
   运行时落在这个区间的上沿：2,000–2,600 行。
 - **测试。**`test/emo_cli/emo_cli_test.ml` 里与 `c_goldens`、
   `wasm_goldens`、`beam_goldens` 并排的 `lua_goldens` 列表和 runner;
   `test/emo_project/emo_project_test.ml` 里一个 golden 套件;以及共享的
   43 个 `examples/*/expected.txt`。「每个目标逐字节复现解释器输出」的
-  家规将延伸到第八个实现——而这里它恰恰是最贵的一环，因为 Lua 的算术
+  家规将延伸到第七个实现——而这里它恰恰是最贵的一环，因为 Lua 的算术
   与格式化默认值不是 Emo 的(见下)。
 - **stdlib 面。**包清单按目标设门(`targets = [...]`)，而拒绝是实现
   完备后的正常形态、不是缺口:registry 里四十个包中有二十二个是纯
-  Emo，声明全部五个 hosted 目标，原样可用;`bufio` 是跑在 `io` 之上的
-  纯 Emo，声明 `ocaml, c, wasm`;依赖运行时门的 `os`、`file` 声明
-  `ocaml, c, wasm`，`net`、`http` 声明 `ocaml, c, typescript`;
+  Emo，声明全部四个 hosted 目标，原样可用;`bufio` 是跑在 `io` 之上的
+  纯 Emo，声明 `c, wasm`;依赖运行时门的 `os`、`file` 声明
+  `c, wasm`，`net`、`http` 声明 `c, typescript`;
   `sqlite3` 只有 `c`。Lua 目标要么实作 `os_*`/`file_*` 这一组(20 个加
   2 个运行时实现)，要么像 TypeScript 那样整组拒绝——`ts_core.ts` 一个
   `os_*`/`file_*` 运行时实现都没实作。
@@ -208,7 +208,7 @@ continuation 函数覆盖了多数库回调，但不是全部，而且例外集�
 2. **如果目标是嵌入，改为评估嵌入面**——一份 C 嵌入 ABI，或 wasm 目标的
    宿主接口——作为独立的小步。同样的收益，没有版本墙，而且它依赖的运行时
    已经存在。
-3. **已发布的目标一概不动。**本次调研不为解释器、C、OCaml、
+3. **已发布的目标一概不动。**本次调研不为解释器、C、
    TypeScript、wasm、BEAM 或 riscv64 排任何工作。调研途中发现的三处跨
    目标分歧已记入 CHECK.md，是待定案的决定，不是本评估接手的工作。
 

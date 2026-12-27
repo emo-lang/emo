@@ -30,7 +30,7 @@ exchange formats the standard library reads and writes.
 The profile is a standard-library capability, not a toolchain secret:
 the [`config`](../stdlib/config.md) package is pure Emo over the shared
 runtimes, so `import "config"` compiles the same evaluator into every
-target — the interpreter, `c`, `ocaml`, `typescript`, `wasm`, and
+target — the interpreter, `c`, `typescript`, `wasm`, and
 `beam` — with no per-target parser and no oracle outside the binary.
 
 The host supplies two things:

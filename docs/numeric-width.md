@@ -17,7 +17,7 @@ added as aliases; integer literals without type declarations are
 
 The implementation now spells the types `Int64` and `Float64`
 (checker, stdlib, examples, runtime); the mechanical rename landed on
-its own, ahead of the `ocaml` route below.
+its own, ahead of the route settled below.
 
 ## Why the types are named by width
 
@@ -44,7 +44,6 @@ Each target reaches it with the representation it already had:
 | Wasm | `i64` | 64-bit wrap — conforms |
 | BEAM | masked Erlang integer (step 18) | 64-bit wrap — conforms |
 | TypeScript | `BigInt` wrapping at 64 bits | 64-bit wrap — conforms |
-| `ocaml` | OCaml `int64` (boxed `Int64 of int64` in the dynamic layer) | 64-bit wrap — conforms |
 | `c` | `uint64_t` (the tagged word in the dynamic layer) | 64-bit wrap — conforms |
 | `riscv64` | boxed 64-bit cell | 64-bit wrap — conforms |
 
@@ -52,30 +51,24 @@ The BEAM backend masks small integers to signed 64 bits, because
 Erlang's integers are arbitrary-precision and an unmasked add would
 upgrade to a bignum instead of wrapping.
 
-## The `ocaml` route (settled)
+## The 63-bit mapping (history)
 
-The `ocaml` backend carries `Int64` as OCaml's `int64` in both layers —
-boxed in the dynamic value (`Int64 of int64`), and as the specialized
-parameter, local, and result type with arithmetic emitted as
-`Int64.add`-style operations — so its wrap-around matches every other
-target (settled 2026-10-11, tracked in `CHECK.md`).
+An earlier mapping put the integer on a 63-bit word — one machine-word bit
+is the runtime's immediate/pointer tag — and `(2^62) * 2` therefore landed
+on different values there than on Wasm and BEAM. The `Int64` rename and
+the boxed-`Int64` route removed that deviation: the host `int` was an
+implementation candidate, not the definition.
 
-An earlier mapping put the integer on OCaml's `int`, which is 63 bits on
-64-bit platforms — one machine-word bit is the runtime's immediate/pointer
-tag — and `(2^62) * 2` therefore landed on different values there than on
-Wasm and BEAM. The `Int64` rename and the boxed-`Int64` route removed that
-deviation: the host `int` was an implementation candidate, not the
-definition.
-
-The alternative — unboxed two-word (hi/lo) emulation on OCaml `int` — was
-not taken: its RV32 motivation is moot (the freestanding target is
+The alternative — unboxed two-word (hi/lo) emulation on a 63-bit `int` —
+was not taken: its RV32 motivation is moot (the freestanding target is
 `riscv64`, with native 64-bit registers), and the `c` target (the default
 since step 24) is where specialized numeric performance lives.
 
 ## Float64: IEEE binary64, finite only
 
-The float is IEEE 754 binary64 on every target — OCaml `float`, Wasm
-`f64`, Erlang floats, and JS `number` in the TypeScript backend — with
+The float is IEEE 754 binary64 on every target — Wasm
+`f64`, Erlang floats, C `double`, and JS `number` in the TypeScript
+backend — with
 one rule the targets answer alike (settled 2026-12-19, closing the
 T-05 divergence): **a float value is finite, everywhere.** An infinity
 and a NaN are not values in Emo; the BEAM cannot hold one (an Erlang

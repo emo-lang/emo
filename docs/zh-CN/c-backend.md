@@ -2,8 +2,7 @@
 
 `emo build -t c` 发射 C 源码，用系统 `cc` 编译，链接出携带 Emo
 自身 C 运行时的独立二进制——不需要 OCaml 工具链，也不需要 OCaml 运行时。
-它是步骤 23 交付的自持 hosted 后端。另一个 hosted 后端 `-t ocaml`
-发射 OCaml，见 [`docs/zh-CN/ocaml-backend.md`](ocaml-backend.md)。
+它是步骤 23 交付的自持 hosted 后端。
 
 ## 流水线
 
@@ -37,7 +36,7 @@ C 后端直接经 C ABI 调用该符号——没有包装器生成器。能力�
 
 程序导出的每一份外部可达声明——def、foreign 符号、尾调用簇、类构造器与方法，以及 struct typedef——还会写入 `.emo-build/emo_defs.h`，FFI shim 以此对着编译器自己的声明编译：任何一侧漂移的签名都会在 cc 时报错，而不是在运行时静默出错。
 
-其余类型在检查期拒绝(E4200)。用 `--cclib` 链接额外的 C 库(`emo build -t c main.emo --cclib m`)：裸名字变成 `-l` 旗标，以 `-`/`/` 开头的值原样透传，指向真实文件的 cclib(如 shim 目标文件)按内容进入构建缓存键——编辑它即可让缓存的二进制失效。`foreign def` 只能在编译产物里运行——解释器以 E3009 拒绝。`ocaml` 后端只兑现 `Float64`/`String`/`Bool`，经生成的 C 包装器实现(见 [`docs/zh-CN/ocaml-backend.md`](ocaml-backend.md))。
+其余类型在检查期拒绝(E4200)。用 `--cclib` 链接额外的 C 库(`emo build -t c main.emo --cclib m`)：裸名字变成 `-l` 旗标，以 `-`/`/` 开头的值原样透传，指向真实文件的 cclib(如 shim 目标文件)按内容进入构建缓存键——编辑它即可让缓存的二进制失效。`foreign def` 只能在编译产物里运行——解释器以 E3009 拒绝。
 
 ## 包自带原生代码
 
@@ -48,4 +47,4 @@ C 后端直接经 C ABI 调用该符号——没有包装器生成器。能力�
 - **包目录树里的 `.c`、`.h`、`.m` 文件是包的一部分。** 它们随 `.emo` 模块一起被收集、校验、嵌入编译器自带的标准库、并随发布打包;c 目标会把依赖包的 C 与 Objective-C 源文件编进程序唯一的一次 cc 调用。出参 shim 就住在这里：包的 `foreign def` 绑定 shim 的精确 ABI 包装(`sqlite3` 包即如此)，而 shim 对着生成的 `emo_defs.h` 编译，签名漂移在两个方向上都会在 cc 时报错。Objective-C 在 ARC 下编译(`-fobjc-arc`)，这是 c 目标对 `.m` 的固定策略;clang 在 `.c` 翻译单元上忽略该旗标，所以一条命令仍能同时编译两者。
 - **只有 c 目标兑现包的原生输入。** 其他目标由清单的 `targets` 在解析期拒绝;若一个包声明了当前目标却仍携带原生源码、`link`、`pkg_config` 或 `frameworks`，构建会以 E5007 拒绝，而不是静默丢掉它们。源文件按内容、库与解析出的旗标按名字进入构建缓存键，因此 pkg-config 模块的旗标一变就会重建。
 
-无法兑现 `foreign def` 的目标会在检查期拒绝它，而不是编出坏调用：今天 c 目标与 `ocaml` 后端可以兑现，而 `wasm`、`typescript`、`beam` 与 freestanding 的 `riscv64`(在 C 互操作落地之前)都会拒绝。目标可用性也通过 manifest 的 `targets` 机制声明，因此包在解析期即被拒绝。
+无法兑现 `foreign def` 的目标会在检查期拒绝它，而不是编出坏调用：今天只有 c 目标可以兑现，而 `wasm`、`typescript`、`beam` 与 freestanding 的 `riscv64`(在 C 互操作落地之前)都会拒绝。目标可用性也通过 manifest 的 `targets` 机制声明，因此包在解析期即被拒绝。

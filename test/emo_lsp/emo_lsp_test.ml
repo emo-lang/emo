@@ -273,7 +273,7 @@ let test_dependency_modules () =
         "package {\n\
         \  name = \"local/demo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps { \"foo\" = \"0.1.0\" }\n\
          }\n";
       write
@@ -281,7 +281,7 @@ let test_dependency_modules () =
         "package {\n\
         \  name = \"foo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps {}\n\
          }\n";
       write (Filename.concat pkg "foo.emo") "def bar() Int64 {\n  return 1\n}\n";
@@ -744,7 +744,7 @@ let test_own_module_completion () =
         "package {\n\
         \  name = \"local/demo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps { \"foo\" = \"0.1.0\" }\n\
          }\n";
       write
@@ -752,7 +752,7 @@ let test_own_module_completion () =
         "package {\n\
         \  name = \"foo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps {}\n\
          }\n";
       write (Filename.concat pkg "foo.emo") "def bar() Int64 {\n  return 1\n}\n";
@@ -864,7 +864,7 @@ let test_module_segment_completion () =
         "package {\n\
         \  name = \"local/demo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps {}\n\
          }\n";
       write (Filename.concat root "main.emo") "def start() Void {\n}\n";
@@ -940,7 +940,7 @@ let test_project_module_with_directory_completion () =
         "package {\n\
         \  name = \"local/demo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps {}\n\
          }\n";
       write (Filename.concat root "main.emo") "def start() Void {\n}\n";
@@ -999,7 +999,7 @@ let test_missing_dep_diagnostics () =
              "package {\n\
              \  name = \"local/demo\"\n\
              \  version = \"0.1.0\"\n\
-             \  targets = [\"ocaml\"]\n\
+             \  targets = [\"c\"]\n\
              \  deps {%s}\n\
               }\n"
              deps)
@@ -1050,7 +1050,7 @@ let test_stdlib_imports_indexed () =
              "package {\n\
              \  name = \"local/demo\"\n\
              \  version = \"0.1.0\"\n\
-             \  targets = [\"ocaml\"]\n\
+             \  targets = [\"c\"]\n\
              \  deps {%s}\n\
               }\n"
              deps)
@@ -1060,7 +1060,7 @@ let test_stdlib_imports_indexed () =
         "package {\n\
         \  name = \"sync\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps {}\n\
          }\n";
       write
@@ -1093,7 +1093,7 @@ let test_dependency_main_entry () =
         "package {\n\
         \  name = \"local/demo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps { \"foo\" = \"0.1.0\" }\n\
          }\n";
       write
@@ -1101,7 +1101,7 @@ let test_dependency_main_entry () =
         "package {\n\
         \  name = \"foo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps {}\n\
          }\n";
       write
@@ -1132,7 +1132,7 @@ let test_dependency_children_prefixed () =
         "package {\n\
         \  name = \"local/demo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps { \"foo\" = \"0.1.0\" }\n\
          }\n";
       write
@@ -1140,7 +1140,7 @@ let test_dependency_children_prefixed () =
         "package {\n\
         \  name = \"foo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps {}\n\
          }\n";
       write
@@ -1188,7 +1188,7 @@ let test_dependency_members_resolve () =
         "package {\n\
         \  name = \"local/demo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps { \"foo\" = \"0.1.0\" }\n\
          }\n";
       write
@@ -1196,7 +1196,7 @@ let test_dependency_members_resolve () =
         "package {\n\
         \  name = \"foo\"\n\
         \  version = \"0.1.0\"\n\
-        \  targets = [\"ocaml\"]\n\
+        \  targets = [\"c\"]\n\
         \  deps {}\n\
          }\n";
       write
@@ -1234,7 +1234,7 @@ let test_embedded_stdlib_resolves () =
             "package {\n\
             \  name = \"local/demo\"\n\
             \  version = \"0.1.0\"\n\
-            \  targets = [\"ocaml\"]\n\
+            \  targets = [\"c\"]\n\
             \  deps { \"plot\" = \"0.1.0\" }\n\
              }\n";
           let source = "import \"plot\"\n\nconst m = plot.marker_at(0)\n" in
@@ -1280,7 +1280,7 @@ let test_embedded_stdlib_needs_pin () =
             "package {\n\
             \  name = \"local/demo\"\n\
             \  version = \"0.1.0\"\n\
-            \  targets = [\"ocaml\"]\n\
+            \  targets = [\"c\"]\n\
             \  deps {}\n\
              }\n";
           write (Filename.concat root "main.emo") "import \"plot\"\n";
@@ -1303,7 +1303,7 @@ let test_manifest_diagnostics () =
     "package {\n\
     \  name = \"local/demo\"\n\
     \  version = \"0.1.0\"\n\
-    \  targets = [\"ocaml\"]\n\
+    \  targets = [\"c\"]\n\
     \  deps {}\n\
      }\n"
   in
@@ -1324,7 +1324,7 @@ let test_dep_insertion () =
     "package {\n\
     \  name = \"local/demo\"\n\
     \  version = \"0.1.0\"\n\
-    \  targets = [\"ocaml\"]\n\
+    \  targets = [\"c\"]\n\
     \  deps {}\n\
      }\n"
   in

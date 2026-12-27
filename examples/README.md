@@ -39,7 +39,7 @@ language's design, not just its features.
   family, `compare_exchange` answering its pair on a hit and a miss, a
   cell behind a class field reached where its type is open, equality
   by the values held, and `fetch_add`/`fetch_sub` wrapping at Int64's
-  ends — byte-identical on all seven paths, QEMU included.
+  ends — byte-identical on all five paths, QEMU included.
 - **[`builtin_names/`](builtin_names/)** — a class whose methods carry
   names the builtins also use (`length`, `get`, `set`, `push`,
   `to_string`), called on a statically-classed receiver and on one a
@@ -56,10 +56,7 @@ language's design, not just its features.
   round-trip on localhost in one direct-style program.
 - **[`error_matching/`](error_matching/)** — the built-in `R` pair
   matched in `case`, the errors example's matching half, golden
-  byte-for-byte on all six targets.
-- **[`specialize_shapes/`](specialize_shapes/)** — the shapes Stage B's
-  native body lowers unchanged: an enum `case`, a type value, and a def
-  taken as a value. A container literal stays dynamic instead.
+  byte-for-byte on all five targets.
 - **[`errors/`](errors/)** — the README's error-handling snippets run
   verbatim: ok/error matching, the assert-match binding, and a
   violation raising (one program each; the raise ends the process with

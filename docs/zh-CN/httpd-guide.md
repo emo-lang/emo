@@ -21,7 +21,7 @@
 package {
   name = "hello"
   version = "0.1.0"
-  targets = ["ocaml", "c", "typescript"]
+  targets = ["c", "typescript"]
 
   deps {
     "httpd" = "0.1.0"
@@ -30,7 +30,7 @@ package {
 }
 ```
 
-三个目标就是 `net` 自己声明的那三个——wasm、BEAM、riscv64 构建在解析期拒绝这个包。标准库随编译器内嵌;第一次构建会在 manifest 旁边写 `package.lock`，它应当进版本控制。
+两个目标就是 `net` 自己声明的那两个——wasm、BEAM、riscv64 构建在解析期拒绝这个包。标准库随编译器内嵌;第一次构建会在 manifest 旁边写 `package.lock`，它应当进版本控制。
 
 ## 最小的服务器
 
@@ -994,7 +994,7 @@ $ curl -s -i --path-as-is http://127.0.0.1:8080/static/.hidden | head -1
 HTTP/1.1 404 Not Found
 ```
 
-PNG 按字节照走(`curl -o` 与原件逐字节一致)。两个限制要诚实点出，都是包里已写明的形状：`file` 一次读入整个文件，所以这个 handler 服务的是资产，不是视频——流式响应的 writer 是已点名的后续项;`file` 声明 `["ocaml", "c", "wasm"]`，带这个 handler 的项目钉的 `targets` 要与它相交(`typescript` 目标在解析期拒绝 `file` 包)。
+PNG 按字节照走(`curl -o` 与原件逐字节一致)。两个限制要诚实点出，都是包里已写明的形状：`file` 一次读入整个文件，所以这个 handler 服务的是资产，不是视频——流式响应的 writer 是已点名的后续项;`file` 声明 `["c", "wasm"]`，带这个 handler 的项目钉的 `targets` 要与它相交(`typescript` 目标在解析期拒绝 `file` 包)。
 
 ## 调参：限额与超时
 

@@ -223,7 +223,7 @@ receive {
 
 ## 目标
 
-`["ocaml", "c", "typescript", "wasm", "beam"]`。时钟半在包声明的每
+`["c", "typescript", "wasm", "beam"]`。时钟半在包声明的每
 个目标上运行——在 `wasm` 上经由两个宿主导入(`time_now_ms`、
 `time_mono_ns`)，在 WASI 0.3 组件(`--wasi`)上经由 `wasi:clocks`——
 system clock 的 `instant` 记录合成为毫秒，monotonic clock 的 mark
@@ -239,7 +239,7 @@ system clock 的 `instant` 记录合成为毫秒，monotonic clock 的 mark
   也一样。
 - 演示：`examples/time_demo`——从字段构造的固定时刻、每个格式记
   号、日历字段、between 家族、转换、一次睡眠前后的 `mono`、以
-  `halt` 收尾的三次 tick、一次 `after`——在解释器、ocaml、c、
+  `halt` 收尾的三次 tick、一次 `after`——在解释器、c、
   typescript、beam 上逐字节相同。
 - 定案记录：`CHECK.md`(`time` 条目)与
   `plan/step-81-stdlib-time.md`。

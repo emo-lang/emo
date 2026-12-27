@@ -39,7 +39,7 @@ C++ 积累，而 Emo 的 FFI 目前只放行三种类型过边界。各细分领
 过边界——指针、结构体、数组、回调都不行——所以现在包一层 OCCT 级
 内核是不可行的。这是硬门槛，不是调优问题。
 
-性能方向相同。`ocaml` 后端的 specialization("types feed performance")
+性能方向相同。specialization("types feed performance")
 方向正确，但 benchmarks 只证明了"开 specialized 比不开快"，没有任何
 对标 C/Fortran 的工业级负载——下文的性能探针是微基准，不是工业级
 负载。gradual typing 下每个值带运行期类型标签，
@@ -70,7 +70,7 @@ Erlang 在电信业验证过的高可用监控面形态：SCADA 上位机、MES 
 提交到 `benchmarks/`——`loops_tail`、`ffi_call`、`bytes_scan`，以及
 原有的 `fib`——C 与纯 OCaml 参照程序在 `benchmarks/baselines/`;
 `benchmarks/run.sh` 会把它们重新生成到 `benchmarks/results.md`。下面的
-数字即那次运行，环境是 macOS arm64、OCaml 5.5.1 承载的 `ocaml` 后端
+数字即那次运行，环境是 macOS arm64、OCaml 5.5.1 承载的后端
 (单位毫秒/次，取三次带一次预热的最好值)。
 
 | 工作负载 | specialized | 非 specialized | 解释器 | 参照基线 |
@@ -100,7 +100,7 @@ Erlang 在电信业验证过的高可用监控面形态：SCADA 上位机、MES 
    有约 4 倍的差距，以及 1 亿深度时的栈溢出(1000 万时循环尚能完成)。
    `plan/step-19-riscv64.md` 已经把那个异常称为 "emission
    convenience"，并计划在 RV64 上用 "分支到 epilogue + 保证尾调用"
-   修掉它;OCaml 承载的后端还没有修。
+   修掉它;托管后端还没有修。
 
 合起来看：通过 FFI,Emo 能触达标量叶子函数，约 40 ns 一次，仅此
 而已。矩阵乘、FFT、求解器，或任何针对数组的内核，今天都表达不了;而

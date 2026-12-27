@@ -30,7 +30,7 @@ import "float"
 // Emo exception saying exactly what failed; filtering is the only
 // silence.
 //
-// The manifest declares the five targets Map reached — the runtimes
+// The manifest declares the four targets Map reached — the runtimes
 // that answer every call this package makes.
 
 // ---- levels and formats ----

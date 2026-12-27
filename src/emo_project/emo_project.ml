@@ -2249,7 +2249,7 @@ let run_embedded_deps ~(tag : string) ~(deps : string list) ~(program : string)
            {|package {
   name = "internal/%s"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
 %s

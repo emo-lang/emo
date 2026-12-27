@@ -2,7 +2,7 @@ import "emo/ui"
 
 // The window corpus (step 104): the application's window facts, a
 // stepped resize, and the viewport's scroll arithmetic, printed so they
-// are byte-identical on the interpreter and all five compiled targets.
+// are byte-identical on the interpreter and all four compiled targets.
 //
 //   emo run main.emo   -> the lines below
 

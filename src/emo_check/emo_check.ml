@@ -223,8 +223,7 @@ type ctx = {
   target : string;
       (* the compilation target: the capability table gates `foreign
          def` per target (CHECK.md) — `c` honors Int64 directly on
-         the C ABI, the OCaml-emitting backend marshals
-         Float64/String/Bool through generated stubs *)
+         the C ABI *)
   entry : string list option;
       (* the program's entry module path, when the caller knows it: the
          script-only bindings refuse only there *)
@@ -1615,8 +1614,7 @@ let runtime_impl_bindings =
         span = Emo_support.Span.zero;
       } );
     (* The fd passage and the shm tier (A18.7): the c target's
-           runtime and the interpreter's stub leg; the ocaml target
-           still refuses them at runtime. *)
+           runtime and the interpreter's stub leg. *)
     ( "net_sendmsg_fd",
       {
         vtype =
@@ -4566,7 +4564,7 @@ and check_method_call ctx env span recv mname args : t =
           (* A method runs on an instance, and the receiver here is the
              type's own name — `Id.of(1)`, `shapes.Circle.area(1)` — with
              no instance under it. Only the wasm and beam emitters happened
-             to answer such a call; the interpreter, the c, ocaml and
+             to answer such a call; the interpreter, the c and
              typescript legs fail it at run time, and an interface has no
              dispatch to find on any of them. A def that needs no state is
              declared in an `emo` group, never on a class. *)

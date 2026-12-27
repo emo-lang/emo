@@ -4,7 +4,7 @@ The declarative 2D charting package. A figure is a value — a `Figure`
 holding `Axes`, each holding marks — and one call renders it to SVG, to
 a block of braille text for a terminal, or to a PNG file, through the
 same value graph. Everything is pure Emo over the shared runtimes, so
-the five hosted targets the package declares answer byte-for-byte.
+the four hosted targets the package declares answer byte-for-byte.
 
 ## Using the package
 
@@ -598,7 +598,7 @@ through `terminal`.
 ## Output
 
 `svg` hands back the document; writing it to a file is the caller's step.
-The package runs on the five hosted targets it declares, while file IO
+The package runs on the four hosted targets it declares, while file IO
 belongs to the native-only `file` and `os` packages — on a native
 target, `file.write("chart.svg", plot.svg(chart))`.
 
@@ -641,7 +641,7 @@ the terminal.
 
 ## Targets and what is landed
 
-Targets: the five hosted targets the package declares — `c`, `ocaml`,
+Targets: the four hosted targets the package declares — `c`,
 `typescript`, `wasm`, `beam`. That list is the package's, not the
 language's: the interpreter evaluates a program without an artifact, and
 the full build-target set adds the freestanding

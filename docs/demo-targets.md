@@ -1,6 +1,6 @@
 # Running Every Target
 
-This guide walks one scaffolded project, `demo`, through every compilation target and shows how each artifact is run. The interpreter is not a target: `emo run` evaluates the module tree directly, while `emo build` produces an artifact for a named target — `c`, `ocaml`, `typescript`, `wasm`, `beam`, or `riscv64`. Every build names its target: `-t`/`--target` is required.
+This guide walks one scaffolded project, `demo`, through every compilation target and shows how each artifact is run. The interpreter is not a target: `emo run` evaluates the module tree directly, while `emo build` produces an artifact for a named target — `c`, `typescript`, `wasm`, `beam`, or `riscv64`. Every build names its target: `-t`/`--target` is required.
 
 Every command below was run end to end on the reference host (Node 26, OTP 29, QEMU 11.1, clang 21).
 
@@ -26,10 +26,10 @@ Every `.emo` file under the package root is a module at its path, so
 `src/lib.emo` is the module `src.lib` and `main.emo` reaches it as
 `src.lib.greet`.
 
-`package.emo` starts with `targets = ["ocaml", "c"]`. That field has two jobs. When the package is consumed as a **dependency**, a build whose target is not in the list is refused by the resolution gate before any emission. `emo emoji build` also builds exactly the declared list. A direct `emo build --target X <entry>` on the project's own entry file is not blocked by it — all six targets below build from the default scaffold. A package meant to build everywhere declares all of them:
+`package.emo` starts with `targets = ["c"]`. That field has two jobs. When the package is consumed as a **dependency**, a build whose target is not in the list is refused by the resolution gate before any emission. `emo emoji build` also builds exactly the declared list. A direct `emo build --target X <entry>` on the project's own entry file is not blocked by it — all five targets below build from the default scaffold. A package meant to build everywhere declares all of them:
 
 ```emo
-targets = ["ocaml", "c", "typescript", "wasm", "beam", "riscv64"]
+targets = ["c", "typescript", "wasm", "beam", "riscv64"]
 ```
 
 Check the environment per target before building:
@@ -39,20 +39,18 @@ $ emo doctor
 emo v0.26.1018-alpha
 stdlib: embedded in the binary
 c:          ok (Apple clang version 21.0.0) — compiles and runs
-ocaml:      ok — ocamlfind with the unix and ssl packages found
 typescript: ok (v26.12.0)
 beam:       ok
 wasm:       ok v26.12.0 — `emo run --target wasm` runs it
 riscv64:    ok (QEMU emulator version 11.1.2)
 ```
 
-## The six targets at a glance
+## The five targets at a glance
 
 | Target | Build | Artifact | Run |
 | --- | --- | --- | --- |
 | interpreter (not a target) | none | — | `emo run main.emo` |
 | `c` | `emo build --target c main.emo` | native executable `main` | `./main` |
-| `ocaml` | `emo build --target ocaml main.emo -o demo-ocaml` | native executable | `./demo-ocaml` |
 | `typescript` | `emo build --target typescript main.emo -o demo-ts` | one `demo-ts.ts` | `node demo-ts.ts` |
 | `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` | a JS host providing the `emo` imports (`emo run --target wasm` runs one under Node with the bundled host) |
 | `beam` | `emo build --target beam main.emo -o demo` | `demo.core` + `demo.beam` | `erl -noshell -pa . -eval 'demo:main(), ...'` or `emo run --target beam` |
@@ -85,17 +83,6 @@ $ ./demo-c
 ```
 
 The artifact is a standalone native binary that needs no OCaml runtime; the only requirement is the system `cc`. The emitted `main.c`, `emo_c_runtime.c/.h`, and content-hashed cache binaries live under `.emo-build/`; an unchanged program reuses `cache-*` and reports `(cached)`.
-
-## `ocaml`
-
-```console
-$ emo build --target ocaml main.emo -o demo-ocaml
-built demo-ocaml
-$ ./demo-ocaml
-Hello, world!
-```
-
-The target needs the OCaml toolchain: `ocamlfind` with the `unix` and `ssl` packages (an opam switch provides both). `emo` writes `main.ml` and `emo_ocaml_runtime.ml` into `.emo-build/`, compiles the runtime first, then links the program with `-open Emo_ocaml_runtime`. This is the only target that needs a toolchain beyond `cc`.
 
 ## `typescript`
 
@@ -201,7 +188,7 @@ Points to keep in mind:
 
 - The host must support **WasmGC** (Node 22+ enables it in V8 by default). An MVP-only runtime, or a WASI-only one, cannot run the module.
 - `mem` exists only after instantiation, while the `start` section runs during instantiation. Keep host callbacks behind a closure variable assigned after `WebAssembly.instantiate` resolves.
-- The **file system is the host's own**: `file`, `os`'s fd/directory half, `bufio`, and `rand` run through the syscalls, with reasons byte-identical with the `ocaml` and `c` targets — inside the grants; a path outside every grant refuses with `not granted` before the host is touched. There is no argv and no network — anything needing a socket (`net`, `http`) or FFI (`sqlite3`) is still refused by the resolution gate, and `os`'s process half (`fork`, `execv`, `waitpid`, `pipe`, `getpid`, `getppid`, `_exit`) raises at the call, naming the capability: a WasmGC module has no process to fork.
+- The **file system is the host's own**: `file`, `os`'s fd/directory half, `bufio`, and `rand` run through the syscalls, with reasons byte-identical with the `c` target — inside the grants; a path outside every grant refuses with `not granted` before the host is touched. There is no argv and no network — anything needing a socket (`net`, `http`) or FFI (`sqlite3`) is still refused by the resolution gate, and `os`'s process half (`fork`, `execv`, `waitpid`, `pipe`, `getpid`, `getppid`, `_exit`) raises at the call, naming the capability: a WasmGC module has no process to fork.
 - **A second engine vouches for the shape**: every wasm golden is compile-validated by the wasmtime CLI (`devtools/wasmtime-smoke.sh` — cranelift's validator over the whole module: the GC type hierarchy, the multi-value signatures, the block nesting). Node stays the execution host; wasmtime's CLI cannot supply the custom `emo` imports a non-WASI module needs.
 - The in-repo `wasm` package is the Emo-written twin of this Node host: an interpreter over the same WasmGC dialect with the twenty `emo` doors built in. `projects/emo-wasm` is its standalone runner, and it prints what this page's runs print.
 

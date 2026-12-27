@@ -55,4 +55,4 @@ quantum runs out.
 The golden (`examples/base64_demo`) rides the RFC 4648 section 10
 vectors — `""`, `f`, `fo`, `foo`, `foob`, `fooba`, `foobar` encoded
 and decoded back — plus a multi-byte UTF-8 payload, byte-identical on
-the interpreter, ocaml, c, typescript, wasm, and beam.
+the interpreter, c, typescript, wasm, and beam.

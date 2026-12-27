@@ -22,7 +22,6 @@ change recorded here, each backend answered that node in its own way:
 
 | Target | What a lowered assertion did |
 | --- | --- |
-| `ocaml` | `Emo_eval.call_builtin` reached `apply_builtin`, which reported `E3007: unknown builtin` at runtime |
 | `c` | Emitted `emo_unsupported(...)`; at runtime printed `uncaught exception: <name> is not supported on this target yet` and exited 70 |
 | `typescript` | Emitted `E.builtin(...)`; at runtime threw, rendered as `E3010`, exited 70 |
 | `beam` | `emo build` refused the program (`builtin ... is not available yet`) with exit 65 |
@@ -72,7 +71,6 @@ missing.
 
 | Target | Reusable runtime pieces | Gaps | Effort |
 | --- | --- | --- | --- |
-| `ocaml` | `equal_value`, `to_string`, `net_raise`; builtins dispatch through `apply_builtin` | four match arms | small |
 | `c` | `emo_eq_dyn`, `emo_to_string_dyn`, `emo_make_exception`, `emo_raise` | four emitter arms; a `type_name` helper for `E3001` messages | small |
 | `typescript` | `deepEq`, `toStr`, `EEmoException`, `throwException` | four `E.builtin` cases; uncaught exit is 70, not 1 (the `deepEq` `EBox` arm landed 2026-12-04) | small |
 | `beam` | `emo_eq/2`, `emo_to_str/1`, `throw({'emo_raise', ...})` | four builtin arms; no `E3010` runner (a `Box` element inside a `List` or `ArrayBuilder` compared by identity until 2026-12-04, when the element walk joined the tuple walk's) | medium |
@@ -105,13 +103,13 @@ Two observations shape the recommendation:
    `expect_equal` inherits each target's equality gaps — `Box` on TypeScript,
    beam, and wasm until 2026-12-04, and `Map` on beam and wasm at the time of
    this assessment. Uncaught-exception rendering and exit status also differ today:
-   C and OCaml exit 1, TypeScript exits 70, beam surfaces an Erlang crash,
+   C exits 1, TypeScript exits 70, beam surfaces an Erlang crash,
    wasm aborts through the host, and riscv64 prints and powers off (QEMU exits
    0). Implementing assertions would expose these differences, not create
    them.
 
 If the language ever needs assertions in compiled programs, the order should
-be: shared IR lowering first, then `ocaml`, `c`, and `typescript`; beam and
+be: shared IR lowering first, then `c` and `typescript`; beam and
 wasm after their equality gaps are closed; riscv64 either as a fail-fast
 check (print and halt, fitting its existing runtime-error convention) or not
 at all until `Raise` exists there.

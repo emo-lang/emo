@@ -4,7 +4,7 @@ Written 2026-10-06. The decided direction and its rationale; project-state
 claims reflect the repository as of that date.
 
 The question: how is the Emo toolchain distributed as a usable binary, when
-`emo build` compiles emitted OCaml with the user's own OCaml toolchain?
+`emo build` compiles emitted code with the user's own toolchain?
 
 ## The problem is three problems
 
@@ -12,7 +12,7 @@ Binary distribution is usually discussed as one thing. The `emo build`
 pipeline —
 
 ```
-parse → check → lower → specialize → emit OCaml → ocamlfind ocamlopt → binary
+parse → check → lower → specialize → emit C → cc → binary
 ```
 
 — has three separable dependencies, and they do not have the same answer:
@@ -20,29 +20,28 @@ parse → check → lower → specialize → emit OCaml → ocamlfind ocamlopt �
 | Goal | Requirement today | Removed by |
 | --- | --- | --- |
 | Run the tool (`emo run`/`repl`, `wasm`/`beam`/`typescript` builds) | a self-contained `emo` executable | already met — `ocamlopt` links the OCaml runtime into a native executable |
-| Build a native program with `emo build` | the target's own toolchain on PATH — `cc` for the `c` target; `ocamlfind` (with `unix`, `ssl`) for the `ocaml` target (corrected 2026-10-07, see the step-25 update below) | only a direct machine-code backend would remove `cc` |
+| Build a native program with `emo build` | the target's own toolchain on PATH — `cc` for the `c` target (corrected 2026-10-07, see the step-25 update below) | only a direct machine-code backend would remove `cc` |
 | A self-contained output binary | the runtime already rides inside the output on every target | static linking of the remaining C dependencies (libc, OpenSSL), per platform |
 
 The distribution decision in `CHECK.md` targets the **second** row: dropping
-the OCaml-toolchain dependency *from the tool*. Static-linking the emit-OCaml
+the OCaml-toolchain dependency *from the tool*. Static-linking the emitted
 output does not touch it — the dependency is at build time, not run time, so
-a bigger binary buys nothing here. The `c` backend is what replaces
+a bigger binary buys nothing here. The `c` backend is what replaced
 `ocamlfind ocamlopt` with `cc`; it does not remove `cc`, only lowers the bar.
 
 ## The decided direction
 
-- **The `c` backend is deferred to after 1.0.** Until it lands, the emit-OCaml
-  backend stays, and `emo build` (the native/`ocaml` target) requires the
-  user's OCaml toolchain. This is documented, not hidden.
+- **The `c` backend is deferred to after 1.0.** Until it landed, the native
+  build required the user's OCaml toolchain. This is documented, not hidden.
 - **Ship the tool now.** A native `emo` binary already carries the OCaml
   runtime, so distribution for `emo run`/`repl` and the wasm/beam/typescript
   targets needs no external toolchain today.
 - **A check and a guide, not a downloader.** A toolchain check (`emo doctor`)
   detects the target toolchains and, when one is missing, prints the
-  platform's install command — `brew install ocaml opam
-  && opam install ocamlfind ssl`, `apt install ocaml ocaml-findlib
-  libssl-dev`, or the project's own setup script. With the user's consent it
-  may run the system package manager. It does not download OCaml itself.
+  platform's install command — `cc`, Node, `erlc`, the GNU cross binutils
+  and QEMU, or the project's own setup script. With the user's consent it
+  may run the system package manager. It does not download a toolchain
+  itself.
   (The `emo_runtime.cmxa` version check below is obsolete — no `.cmxa` ships,
   see the step-25 update.)
 - **Provision through the ecosystem.** Publish Emo as an opam package and a
@@ -57,19 +56,18 @@ a bigger binary buys nothing here. The `c` backend is what replaces
 
 ## Platforms: native Windows and WSL2
 
-The emit-OCaml pipeline is POSIX-wired, so **native Windows is not a supported
-target** — and the cause is not OCaml alone, but what the runtime links:
+The compiler's pipeline is POSIX-wired, so **native Windows is not a supported
+target** — and the cause is not OCaml alone, but what the runtime needs:
 
-- the emitted program links `unix` and `ssl` (OpenSSL bindings), and its
-  standalone scheduler is a poll loop over `unix` — so a built program is
-  POSIX-only;
+- the C runtime's processes are POSIX `ucontext` fibers and its sockets are
+  non-blocking fds — so a built program is POSIX-only;
 - the compiler's own host scheduler is OCaml 5 effects on Eio
   (`src/emo_sched/dune`).
 
 One consequence worth stating plainly: even a prebuilt Windows `emo` could run
-the interpreter and the `wasm`/`beam`/`typescript` targets, but `emo build --target ocaml`
-would not work on Windows, because OCaml does not cross-compile
-readily. OCaml itself supports Windows, but it is the least-exercised
+the interpreter and the `wasm`/`beam`/`typescript` targets, but `emo build`
+would not work on Windows until the runtime is ported (see the update
+below). OCaml itself supports Windows, but it is the least-exercised
 configuration — the `Unix` module is a subset, the package ecosystem is
 POSIX-heavy, and the OCaml 5 effects/multicore runtime is least tested there.
 
@@ -150,11 +148,10 @@ document left unscheduled:
   route for when the port lands.
 - **`emo doctor` replaced the interim shape above**: it is the
   target-aware environment check — a cc compile-and-run smoke for the
-  default `c` target, the ocaml target reported as needing a source
-  install on a prebuilt machine — and its exit code reflects only
-  what is actually broken. *(Corrected 2026-10-07: the ocaml line
-  reports the toolchain, never the installation shape — see the
-  step-25 update below.)*
+  default `c` target, and one line per target — and its exit code
+  reflects only what is actually broken. *(Corrected 2026-10-07: each
+  line reports the target's toolchain, never the installation shape —
+  see the step-25 update below.)*
 
 ## Update 2026-10-07: target independence (step 25)
 
@@ -165,26 +162,14 @@ target's language, carried as generated data inside the compiler, and
 compiled by the target's own toolchain on the user's machine — the
 host contributes only the emitter. Concretely:
 
-- **The `emo_runtime.cmxa` story is gone.** The ocaml target's runtime
-  is now `emo_ocaml_runtime.ml` — one standalone file (values, the
-  deterministic scheduler, file and socket IO, TLS) riding the compiler
-  as generated data, the C runtime's mechanism. `emo build --target
-  ocaml` writes it next to the emitted `main.ml` and invokes the
-  target's `ocamlopt`; no `.cmxa` is looked up beside the binary or in
-  the host build tree, none ships, and the version-matching rule above
-  has nothing left to match.
-- **The ocaml target works on any installation shape.** Verified from
+- **The `emo_runtime.cmxa` story is gone.** No `.cmxa` is looked up
+  beside the binary or in the host build tree, none ships, and the
+  version-matching rule above has nothing left to match.
+- **Every target works on any installation shape.** Verified from
   the release layout: a lone `emo` binary in an empty directory builds
-  the golden subset wherever the OCaml toolchain is on PATH —
-  `ocamlfind` with the `unix` and `ssl` packages the runtime itself
-  uses. "A source install brings the ocaml target" is no longer the
-  story; the toolchain is.
-- **eio leaves the link line.** The provisional plan kept `eio_main` as
-  a target-side dependency; the port settled otherwise — the standalone
-  scheduler is the deterministic poll loop compiled programs already
-  ran on (Unix, no eio), so the runtime declares `unix` (ships with the
-  compiler) and `ssl` (the one opam dependency), refused with a clear
-  message when absent.
+  the golden subset wherever the target's own toolchain is on PATH.
+  "A source install brings a target" is no longer the story; the
+  toolchain is.
 - **`emo doctor` lost its installation line.** The
   "installation: source/prebuilt" report is gone — every target's line
   names its own toolchain, and the exit code reflects only what is
@@ -193,8 +178,6 @@ host contributes only the emitter. Concretely:
 ## References
 
 - `CHECK.md` — "Binary / CLI tool distribution mechanism".
-- [`docs/ocaml-backend.md`](ocaml-backend.md) — the emit-OCaml pipeline and the OCaml-toolchain
-  requirement.
 - `docs/runtime-and-freestanding.md` — runtime versus freestanding, and what a
   native output carries.
 - `docs/industrial-software.md` — the FFI gate.

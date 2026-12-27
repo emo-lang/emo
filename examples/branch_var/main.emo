@@ -1,8 +1,6 @@
 // A `var` rebound inside an `if`, a `case`, or a loop body keeps its
 // new value after the branch: the binding is threaded out, not scoped
-// to the arm. Every target answers identically — this also covers the
-// ocaml target's specialized emitter, which lowers `var` and `case`
-// natively.
+// to the arm. Every target answers identically.
 //
 //   emo run main.emo
 

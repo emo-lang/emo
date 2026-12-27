@@ -1,8 +1,7 @@
 (lang dune 3.24)
 (name emo)
 
-; The opam package (T24.8) is generated from this stanza — the source
-; channel that brings the ocaml compilation target.
+; The opam package (T24.8) is generated from this stanza.
 (generate_opam_files true)
 
 (package
@@ -10,10 +9,10 @@
  (synopsis "The Emo programming language toolchain")
  (description
    "Emo is a general-purpose programming language: a clean, explicit,
-intuitive surface compiled to native executables (C, OCaml),
-WebAssembly, TypeScript, the BEAM, and bare-metal RISC-V. This package
-is the toolchain — emo run, check, build, install, doctor, publish —
-with the standard library carried inside the binary.")
+intuitive surface compiled to native executables (C), WebAssembly,
+TypeScript, the BEAM, and bare-metal RISC-V. This package is the
+toolchain — emo run, check, build, install, doctor, publish — with the
+standard library carried inside the binary.")
  (depends
   (ocaml (>= 5.5.0))
   dune

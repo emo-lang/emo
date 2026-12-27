@@ -45,13 +45,13 @@ type manifest = {
   deps : (string * Version.t) list; (* exact versions *)
 }
 
-let known_targets = [ "ocaml"; "c"; "wasm"; "typescript"; "beam"; "riscv64" ]
+let known_targets = [ "c"; "wasm"; "typescript"; "beam"; "riscv64" ]
 
 (* The manifest's shape:
      package {
        name = "acme/json_tools"
        version = "0.1.0"
-       targets = ["ocaml", "wasm"]
+       targets = ["c", "wasm"]
        link = ["sqlite3"]
        pkg_config = ["gtk4"]
        frameworks = ["AppKit"]

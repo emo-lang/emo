@@ -24,7 +24,7 @@ def parse_config(text String) json_tools.Json {
   package {
     name = "acme/json_tools"
     version = "0.1.0"
-    targets = ["ocaml", "wasm"]
+    targets = ["wasm"]
     link = ["sqlite3"]
     registry = "https://packages.example.com"
 

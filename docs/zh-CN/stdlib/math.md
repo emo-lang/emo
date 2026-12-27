@@ -2,7 +2,7 @@
 
 标准库其余部分所依赖的浮点函数，没有任何包依赖：标量、2 的幂、超越函数、误差函数及其补函数、gamma 对、复数算术、 radix-2 FFT、BLAS1 核心与稠密求解器。
 
-普通函数全是纯 Emo，写在五个宿主目标共享的标量运算之上，所以每个函数都逐字节相同：超越函数用固定顺序的级数与范围归约，系数以字面量写死在源码里，同样的运算、同样的顺序在每个目标上产出同样的位——这正是绘图 golden 所依赖的性质。宿主侧的更快档位在独立的 `fastmath` 包里，钉在 `c` 和 `ocaml` 上;本包在全部五个目标上保持逐字节一致。
+普通函数全是纯 Emo，写在四个宿主目标共享的标量运算之上，所以每个函数都逐字节相同：超越函数用固定顺序的级数与范围归约，系数以字面量写死在源码里，同样的运算、同样的顺序在每个目标上产出同样的位——这正是绘图 golden 所依赖的性质。宿主侧的更快档位在独立的 `fastmath` 包里，钉在 `c` 上;本包在全部四个目标上保持逐字节一致。
 
 ## 使用这个包
 
@@ -189,7 +189,7 @@ lgamma max 4.55075 rms 0.838315
 
 ## 更快的一档在 `fastmath`
 
-宿主 libm 绑定不在这个包里。`fastmath` 包把同一标量表面直接绑到平台的 `libm` 上(`c` 和 `ocaml`)——一次调用就是一次纯粹的逐调用绑定，所以更快，但位跟随宿主，不跨平台逐字节相同。需要可复现位的程序 require `math`;需要速度的程序 require `fastmath`。
+宿主 libm 绑定不在这个包里。`fastmath` 包把同一标量表面直接绑到平台的 `libm` 上(`c`)——一次调用就是一次纯粹的逐调用绑定，所以更快，但位跟随宿主，不跨平台逐字节相同。需要可复现位的程序 require `math`;需要速度的程序 require `fastmath`。
 
 ## 域外参数是契约违反
 
@@ -208,6 +208,6 @@ lgamma max 4.55075 rms 0.838315
 
 ## 目标与性能
 
-目标：全部五个(`ocaml`、`c`、`typescript`、`wasm`、`beam`)。整个包是纯的，在任何目标上导入都没有代价，每个答案都逐字节一致。
+目标：全部四个(`c`、`typescript`、`wasm`、`beam`)。整个包是纯的，在任何目标上导入都没有代价，每个答案都逐字节一致。
 
 示例：`examples/math_demo`(标量与超越函数)、`examples/math_trig`、`examples/math_inverse_trig`、`examples/math_hyperbolic`、`examples/math_complex`、`examples/math_fft`、`examples/math_blas1`、`examples/math_solve`、`examples/math_special`(`erf`/`erfc`/`tgamma`/`lgamma`)、`examples/math_elefunt`(精度电池)。

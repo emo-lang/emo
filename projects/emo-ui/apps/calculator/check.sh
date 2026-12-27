@@ -14,9 +14,9 @@
 # file's first lines — all of it where a frame is a line, the window
 # session's lines where a frame is a screen.
 #
-# The hosted entries must be byte-identical on all five hosted targets,
-# `c` and `ocaml` included — the framebuffer's on four, and on `beam` for
-# the page session. The window entries (AppKit, GTK 4) run where they
+# The hosted entries must be byte-identical on all four hosted targets,
+# `c` included — the framebuffer's on three, and on `beam` for the page
+# session. The window entries (AppKit, GTK 4) run where they
 # are built for: the macOS window needs a Darwin host and a logged-in
 # session, the GTK window GTK 4 or the `emo-ui-gtk-build` container;
 # each says so and passes where its platform is missing.
@@ -78,7 +78,6 @@ build() {
 # runs the way that target runs it, and its bytes land in the capture.
 run_target() {
   case $1 in
-    ocaml)      "$2" >"$3" 2>&1 && rc=0 || rc=$? ;;
     c)          "$2" >"$3" 2>&1 && rc=0 || rc=$? ;;
     typescript) node "$2.ts" >"$3" 2>&1 && rc=0 || rc=$? ;;
     wasm)       node "$RUNNER" "$2.wasm" >"$3" 2>&1 && rc=0 || rc=$? ;;
@@ -204,11 +203,11 @@ expect 0 "the application lowers for riscv64" "$rc"
 
 # --- the hosted backends, the session stepped by the entry ----------------
 
-hosted debug main expected.txt "headless calculator" ocaml c typescript wasm beam
-# The framebuffer entry declares all five, but `beam` runs its own leg
+hosted debug main expected.txt "headless calculator" c typescript wasm beam
+# The framebuffer entry declares all four, but `beam` runs its own leg
 # below.
 hosted fb main fb/expected.txt "framebuffer calculator" \
-  ocaml c typescript wasm
+  c typescript wasm
 
 # --- the framebuffer's beam leg: the page session ------------------------
 #

@@ -39,10 +39,10 @@ stands as `$0` and the rest are `$1`, `$2`, …
 with status 2, an unknown option refuses with status 2, and a script
 file that cannot open reports the os reason and leaves with 127.
 
-The shell declares the `ocaml` and `c` targets — `emo run main.emo`
+The shell declares the `c` target — `emo run main.emo`
 runs it under the interpreter (the words after the file ride in as
 the program's `os.argv`, so the shell parses them as its own), and
-the fixtures in `fixtures/` pin the two targets' outputs byte for
+the fixtures in `fixtures/` pin the target's output byte for
 byte.
 
 ## One line's life

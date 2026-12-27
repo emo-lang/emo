@@ -191,7 +191,7 @@ ladder, top to bottom as packages:
   per index, and the `Txn`: one WriteBatch, a per-statement snapshot
   (read committed), a pending overlay for read-your-writes, the
   rowid counters published only at commit.
-- **`sql`** (standard library, pure Emo on all five targets) — the AST
+- **`sql`** (standard library, pure Emo on all four targets) — the AST
   and parser for SELECT, CREATE TABLE, INSERT, UPDATE, DELETE, and
   BEGIN/COMMIT/ROLLBACK, the canonical renderings, `split` for
   multi-statement strings, and the shape checks that answer byte-offset

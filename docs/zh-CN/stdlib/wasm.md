@@ -4,7 +4,7 @@
 
 包即边界：内脏住在 `internal/` 之下，别的包能看到的只有这个根。跨过边界的是句柄——模块句柄指认一个已加载的模块，实例句柄指认一次活的实例化——一切失败都以 `(R.error, reason)` 应答，从不 raise。
 
-目标：`["ocaml", "c"]`。参考：[`docs/zh-CN/stdlib/wasm.md`](wasm.md) · 示例：`examples/wasm_demo`。
+目标：`["c"]`。参考：[`docs/zh-CN/stdlib/wasm.md`](wasm.md) · 示例：`examples/wasm_demo`。
 
 ## 引入
 
@@ -164,7 +164,7 @@ emo build -t c main.emo -o emo-wasm
 
 模块必须按编译器的样子逐一声明每扇门。未知的名字以 ``unknown import `name` `` 让链接失败;参数个数不同、kind 不同、该答一对的门只声明单个结果，或者把一扇门 import 成 global，一律应答 `incompatible import type`。
 
-交换协议照旧是编译器的那一套：字符串实参以 `(ptr, len)` 进入导入方实例的内存，syscall 应答 `(tag, size)`——tag 0 成功、tag 1 出错——它的 payload(内容，或整条原因文本)等着 guest 的 `fetch(buf, cap)`，后者按缓冲装得下的量拷贝。没有东西在等时调用 `fetch` 是 trap `fetch without a pending answer`;落在内存之外的字符串区间是 `out of bounds memory access`。描述符是宿主自己的，经一张表来看:0、1、2 是进程的 stdio，文件从 3 起计数且号码从不复用，未知的那类应答 `os: read: Bad file descriptor` 诸如此类——os 与 file 门自己的原因，正是参考宿主拼出的那些文本。`float_str` 把答案写在固定暂存区 60000(guest 的 bump 分配器从 65536 起)，拼法与解释器、`c`、`ocaml` 两个 target 及参考宿主一致。`abort` 向 stderr 打印 `ABORT: <message>`，并以 `emo-wasm` 转成退出码 1 的退出信号作答。
+交换协议照旧是编译器的那一套：字符串实参以 `(ptr, len)` 进入导入方实例的内存，syscall 应答 `(tag, size)`——tag 0 成功、tag 1 出错——它的 payload(内容，或整条原因文本)等着 guest 的 `fetch(buf, cap)`，后者按缓冲装得下的量拷贝。没有东西在等时调用 `fetch` 是 trap `fetch without a pending answer`;落在内存之外的字符串区间是 `out of bounds memory access`。描述符是宿主自己的，经一张表来看:0、1、2 是进程的 stdio，文件从 3 起计数且号码从不复用，未知的那类应答 `os: read: Bad file descriptor` 诸如此类——os 与 file 门自己的原因，正是参考宿主拼出的那些文本。`float_str` 把答案写在固定暂存区 60000(guest 的 bump 分配器从 65536 起)，拼法与解释器、`c` target 及参考宿主一致。`abort` 向 stderr 打印 `ABORT: <message>`，并以 `emo-wasm` 转成退出码 1 的退出信号作答。
 
 `emo-host-fixture.emo` 钉住这个宿主:手工编码的 guest 走遍每扇门、各种拒绝，以及一次覆盖。
 
@@ -190,4 +190,4 @@ dune build @wasm_runs   # 全部 25135 条运行命令(解释器,约 1 分钟)
 - **宿主侧看不到 GC 对象的内部。** struct 或 array 结果以它的 `(kind, bits)` 对跨过边界;没有供宿主读字段的访问器。
 - **解释器，解释器的速度。** 模块加载时其代码一次性解码为一条平坦的指令流——不再重扫，也不再每步新建 reader——所以一条手写指令约四分之一微秒，编译器构建的程序其装盒循环迭代约 0.04 毫秒（十万次这样的迭代在笔记本上约 3.6 秒）。
 - **调用栈有上限。** 解释器把 wasm 的调用栈——栈帧、帧里打开的 block、操作数槽——放在自己的 arena 里，所以 wasm 程序的深度不再是宿主的：在 `projects/emo-wasm` 下，262136 帧深的普通递归能跑到底，而 Node 宿主早就拒绝了。这些 arena 有界——262144 个栈帧、524288 个打开的 block、16777216 个操作数槽——越过的调用是 trap `call stack exhausted`，绝不是段错误。
-- **只有 `["ocaml", "c"]`，诚实声明。** 解释器在它跑的任何地方消费这个包;两个编译 target 是逐字节验证过的(demo 的金测在两边逐字节一致)。
+- **只有 `["c"]`，诚实声明。** 解释器在它跑的任何地方消费这个包;编译 target 是逐字节验证过的(demo 的金测逐字节一致)。

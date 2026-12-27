@@ -23,7 +23,7 @@ page.screenshot()   // (R, Bytes) —— PNG,从驱动的 base64 里解出
 page.close()        // (R, Page)
 ```
 
-目标：`["ocaml", "c", "typescript"]`(构建在 `websocket`、`json`、`base64` 之上)。参考：[`docs/zh-CN/stdlib/playwright.md`](playwright.md) · 示例：`examples/playwright_demo`。
+目标：`["c", "typescript"]`(构建在 `websocket`、`json`、`base64` 之上)。参考：[`docs/zh-CN/stdlib/playwright.md`](playwright.md) · 示例：`examples/playwright_demo`。
 
 ## 引入
 
@@ -52,7 +52,7 @@ npx playwright run-server --port 9933
 
 `goto` 应答这次导航赢得的响应——它的 `status()` 与 `url()`——或者导航什么也没赢得时的 null 响应(`about:blank`、data url);`is_null?()` 分开两种情形，json 的读法。`text_content` 应答一个 `Text`：选择器没匹配到元素不是错误，而是经 `is_null?()` 读取的 null 文本——valkey 的 null 回复，同一读法。`click`、`fill`、`press` 把 page 原样交还，门面可见地串联;调用方留空的 selector 或 key 是调用方的错，直接 raise。
 
-`screenshot()` 要一张 PNG，把驱动的 base64 应答解进 `Bytes`。`typescript` 上适用 base64 包自带的 String 载体规则：PNG 是任意字节，该目标上诚实的读法是从构造上就精确的字母表取道——base64 天然精确，`ocaml` 与 `c` 上解码逐字节精确。
+`screenshot()` 要一张 PNG，把驱动的 base64 应答解进 `Bytes`。`typescript` 上适用 base64 包自带的 String 载体规则：PNG 是任意字节，该目标上诚实的读法是从构造上就精确的字母表取道——base64 天然精确，`c` 上解码逐字节精确。
 
 ## 错误
 

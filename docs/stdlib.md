@@ -21,7 +21,7 @@ message names the line to add; the packages the required one depends
 on come through its own manifest. A package whose `targets` do not
 include the build's target is refused at resolution time — the format
 packages run everywhere, the systems packages declare a Unix-shaped
-host, and the network packages declare `ocaml`, `c`, and
+host, and the network packages declare `c` and
 `typescript`.
 
 The REPL is the one require without a manifest: a session pins
@@ -48,7 +48,7 @@ Two conventions hold across every package:
   target they declare answers byte-for-byte identically. `os` and
   `file` dispatch to the runtime's implementations, backed by POSIX, and
   only they are native-only; `net` and `http` dispatch to runtime
-  implementations too — POSIX-backed on `ocaml` and `c`, Node-backed on
+  implementations too — POSIX-backed on `c`, Node-backed on
   `typescript`.
 
 ## The `emo` runtime namespace
@@ -65,52 +65,52 @@ The packages:
 
 | Package | What it gives you | Targets |
 |---|---|---|
-| [`file`](#the-file-package) | whole-file read and write | `ocaml`, `c`, `wasm` |
-| [`os`](#the-os-package) | processes, pipes, descriptor plumbing, environment, signals, file handles and raw fd IO, directories | `ocaml`, `c`, `wasm` (fd/directory half) |
-| [`dotenv`](#the-dotenv-package) | `.env` files: strict parse and layered loading into the process environment | `ocaml`, `c` |
-| [`io`](#the-io-package) | the stream shapes: `Reader` and `Writer` | all five |
-| [`bytes`](#the-bytes-package) | in-memory streams over strings | all five |
-| [`bufio`](#the-bufio-package) | buffered readers and writers over any stream | `ocaml`, `c`, `wasm` |
-| [`net`](#the-net-package) | TCP, UDP, Unix-domain sockets, DNS, TLS | `ocaml`, `c`, `typescript` |
-| [`http`](#the-http-package) | HTTP client | `ocaml`, `c`, `typescript` |
-| [`httpd`](#the-httpd-package) | HTTP server | `ocaml`, `c`, `typescript` |
-| [`valkey`](#the-valkey-package) | Valkey client, RESP2 | `ocaml`, `c`, `typescript` |
-| [`websocket`](#the-websocket-package) | WebSocket client and server halves, RFC 6455 | `ocaml`, `c`, `typescript` |
-| [`playwright`](#the-playwright-package) | Playwright client, the driver's channel protocol over `run-server` | `ocaml`, `c`, `typescript` |
-| [`json`](#the-json-package) | JSON decode and encode | all five |
-| [`yaml`](#the-yaml-package) | YAML 1.2 (core schema) decode and encode | all five |
-| [`toml`](#the-toml-package) | TOML 1.1.0 decode and encode | all five |
-| [`xml`](#the-xml-package) | XML decode and encode | all five |
-| [`dom`](#the-dom-package) | HTML parse (strict or relaxed) and CSS-selector query | all five |
-| [`template`](#the-template-package) | text with holes rendered from a Map context, strict at every step | all five |
-| [`config`](#the-config-package) | the configuration profile: hermetic, budgeted expression evaluation with host-defined schemas | all five |
-| [`base64`](#the-base64-package) | RFC 4648 base64 codec | all five |
-| [`hex`](#the-hex-package) | the hex codec: bytes to lowercase hex text and back | all five and `riscv64` |
-| [`crypto`](#the-crypto-package) | SHA-2/SHA-3, HMAC, HKDF/PBKDF2, ChaCha20-Poly1305, AES-GCM, Ed25519, X25519 | all five and `riscv64` |
-| [`rand`](#the-rand-package) | OS entropy and a deterministic HMAC-DRBG stream | `ocaml`, `c`, `typescript`, `beam`, `wasm` |
-| [`uuid`](#the-uuid-package) | RFC 9562 UUIDs: v4/v7/v3/v5, the strict text and byte forms | all five |
-| [`csv`](#the-csv-package) | RFC 4180 CSV records, UTF-8 | all five |
-| [`float`](#the-float-package) | exact binary64 and decimal-text conversion | all five |
-| [`math`](#the-math-package) | float scalars, transcendentals, complex, FFT, BLAS1, dense solver | all five |
-| [`fastmath`](#the-fastmath-package) | the host libm: `math`'s scalars at native speed | `ocaml`, `c` |
+| [`file`](#the-file-package) | whole-file read and write | `c`, `wasm` |
+| [`os`](#the-os-package) | processes, pipes, descriptor plumbing, environment, signals, file handles and raw fd IO, directories | `c`, `wasm` (fd/directory half) |
+| [`dotenv`](#the-dotenv-package) | `.env` files: strict parse and layered loading into the process environment | `c` |
+| [`io`](#the-io-package) | the stream shapes: `Reader` and `Writer` | all four |
+| [`bytes`](#the-bytes-package) | in-memory streams over strings | all four |
+| [`bufio`](#the-bufio-package) | buffered readers and writers over any stream | `c`, `wasm` |
+| [`net`](#the-net-package) | TCP, UDP, Unix-domain sockets, DNS, TLS | `c`, `typescript` |
+| [`http`](#the-http-package) | HTTP client | `c`, `typescript` |
+| [`httpd`](#the-httpd-package) | HTTP server | `c`, `typescript` |
+| [`valkey`](#the-valkey-package) | Valkey client, RESP2 | `c`, `typescript` |
+| [`websocket`](#the-websocket-package) | WebSocket client and server halves, RFC 6455 | `c`, `typescript` |
+| [`playwright`](#the-playwright-package) | Playwright client, the driver's channel protocol over `run-server` | `c`, `typescript` |
+| [`json`](#the-json-package) | JSON decode and encode | all four |
+| [`yaml`](#the-yaml-package) | YAML 1.2 (core schema) decode and encode | all four |
+| [`toml`](#the-toml-package) | TOML 1.1.0 decode and encode | all four |
+| [`xml`](#the-xml-package) | XML decode and encode | all four |
+| [`dom`](#the-dom-package) | HTML parse (strict or relaxed) and CSS-selector query | all four |
+| [`template`](#the-template-package) | text with holes rendered from a Map context, strict at every step | all four |
+| [`config`](#the-config-package) | the configuration profile: hermetic, budgeted expression evaluation with host-defined schemas | all four |
+| [`base64`](#the-base64-package) | RFC 4648 base64 codec | all four |
+| [`hex`](#the-hex-package) | the hex codec: bytes to lowercase hex text and back | all four and `riscv64` |
+| [`crypto`](#the-crypto-package) | SHA-2/SHA-3, HMAC, HKDF/PBKDF2, ChaCha20-Poly1305, AES-GCM, Ed25519, X25519 | all four and `riscv64` |
+| [`rand`](#the-rand-package) | OS entropy and a deterministic HMAC-DRBG stream | `c`, `typescript`, `beam`, `wasm` |
+| [`uuid`](#the-uuid-package) | RFC 9562 UUIDs: v4/v7/v3/v5, the strict text and byte forms | all four |
+| [`csv`](#the-csv-package) | RFC 4180 CSV records, UTF-8 | all four |
+| [`float`](#the-float-package) | exact binary64 and decimal-text conversion | all four |
+| [`math`](#the-math-package) | float scalars, transcendentals, complex, FFT, BLAS1, dense solver | all four |
+| [`fastmath`](#the-fastmath-package) | the host libm: `math`'s scalars at native speed | `c` |
 | [`quad`](#the-quad-package) | QUADPACK adaptive quadrature behind a scalar callback | `c` |
-| [`plot`](#the-plot-package) | declarative 2D charts rendered to SVG | all five |
-| [`slog`](#the-slog-package) | structured logging, logfmt or JSON | all five |
-| [`sync`](#the-sync-package) | a wait group: let a process wait for N units of work | all five |
-| [`time`](#the-time-package) | the wall clock, the monotonic clock, the calendar, and the timing family | `ocaml`, `c`, `typescript`, `wasm` (clock half), `beam` |
-| [`sql`](#the-sql-package) | SQL text to an abstract syntax tree | all five |
+| [`plot`](#the-plot-package) | declarative 2D charts rendered to SVG | all four |
+| [`slog`](#the-slog-package) | structured logging, logfmt or JSON | all four |
+| [`sync`](#the-sync-package) | a wait group: let a process wait for N units of work | all four |
+| [`time`](#the-time-package) | the wall clock, the monotonic clock, the calendar, and the timing family | `c`, `typescript`, `wasm` (clock half), `beam` |
+| [`sql`](#the-sql-package) | SQL text to an abstract syntax tree | all four |
 | [`sqlite3`](#the-sqlite3-package) | SQLite: prepared statements, stepped rows | `c` |
 | [`postgres`](#the-postgres-package) | PostgreSQL client over libpq: `$1` params, value errors | `c` |
 | [`term`](#the-term-package) | terminal input: lines, raw mode, key events, size | `c` |
 | [`wayland`](#the-wayland-package) | the Wayland client protocol: codec, core and xdg-shell tables, shm | `c` |
 | [`syscall`](#the-syscall-package) | the EmoOS gate's user side: the typed `ecall` surface | `riscv64` |
-| [`wasm`](#the-wasm-package) | a WebAssembly runtime in Emo: decode, validate, execute, host imports | `ocaml`, `c` |
+| [`wasm`](#the-wasm-package) | a WebAssembly runtime in Emo: decode, validate, execute, host imports | `c` |
 | [`gc`](#the-gc-package) | the GC heap's collector: tagged accessors over the machine object model, mark-sweep with cycle reclamation | the interpreter run, `c`, `riscv64` |
 
-"all five" names the hosted targets those packages declare — `c`,
-`ocaml`, `typescript`, `wasm`, and `beam`. It is the package's list, not
+"all four" names the hosted targets those packages declare — `c`,
+`typescript`, `wasm`, and `beam`. It is the package's list, not
 the language's: the interpreter evaluates a program without producing an
-artifact, and the full build-target set — `c`, `ocaml`, `typescript`,
+artifact, and the full build-target set — `c`, `typescript`,
 `wasm`, `beam`, `riscv64` — is walked end to end in
 [`docs/demo-targets.md`](demo-targets.md).
 
@@ -206,7 +206,7 @@ descriptor the program already holds, and `File.fd()` goes back to the
 number for `dup2`. The raw `read` / `write` / `close` calls keep the
 `(R.ok, value)` split for code that decides what a failure means.
 
-Targets: `["ocaml", "c", "wasm"]`. Reference:
+Targets: `["c", "wasm"]`. Reference:
 [`docs/stdlib/os.md`](stdlib/os.md) · Demo: `examples/os_demo`.
 
 ## The `dotenv` package
@@ -236,7 +236,7 @@ its paths in order (a later file wins over an earlier one), and
 loader reads and parses all files before setting any variable and
 answers how many variables it wrote.
 
-Targets: `["ocaml", "c"]`. Reference:
+Targets: `["c"]`. Reference:
 [`docs/stdlib/dotenv.md`](stdlib/dotenv.md) · Demo:
 `examples/dotenv_demo`.
 
@@ -259,7 +259,7 @@ interface Writer {
 }
 ```
 
-Targets: all five. Reference: [`docs/stdlib/io.md`](stdlib/io.md) ·
+Targets: all four. Reference: [`docs/stdlib/io.md`](stdlib/io.md) ·
 Demo: `examples/bufio_demo`.
 
 ## The `bytes` package
@@ -277,7 +277,7 @@ def sink() Sink
 `Sink.to_string` hands the accumulation back without draining it —
 repeatable, and a later write extends the same accumulation.
 
-Targets: all five. Reference: [`docs/stdlib/bytes.md`](stdlib/bytes.md)
+Targets: all four. Reference: [`docs/stdlib/bytes.md`](stdlib/bytes.md)
 · Demo: `examples/bufio_demo`.
 
 ## The `bufio` package
@@ -333,7 +333,7 @@ distinguishable from the end of the stream. A `Writer` must be
 `flush`-ed before the stream ends: the tail in the buffer belongs to
 the caller.
 
-Targets: `["ocaml", "c", "wasm"]`. Reference:
+Targets: `["c", "wasm"]`. Reference:
 [`docs/stdlib/bufio.md`](stdlib/bufio.md) · Demo:
 `examples/bufio_demo`.
 
@@ -397,7 +397,7 @@ bytes of a read that fails this way go with the error — what had arrived
 of the half line, or of the short count, is not left for the next read.
 A Unix-domain listener has no port — `port()` on one is an error.
 
-Targets: `["ocaml", "c", "typescript"]`. On `c` the package is TCP, TLS,
+Targets: `["c", "typescript"]`. On `c` the package is TCP, TLS,
 and Unix-domain sockets; UDP and `net.resolve` are refused at runtime
 there. Reference:
 [`docs/stdlib/net.md`](stdlib/net.md) · Demo: `examples/tcp_echo`.
@@ -457,7 +457,7 @@ class HttpResponse {
 }
 ```
 
-Targets: `["ocaml", "c", "typescript"]` (it builds on `net`, which its own
+Targets: `["c", "typescript"]` (it builds on `net`, which its own
 manifest pins). On `c` it inherits `net`'s coverage: TCP, TLS, and
 Unix-domain sockets.
 Reference:
@@ -510,7 +510,7 @@ the package stays clock-free — a `Date` header needs a caller-chosen
 zone, so responses carry none unless one is injected through
 `with_date` (the `time` package's UTC clock answers the instrument).
 
-Targets: `["ocaml", "c", "typescript"]`. Reference:
+Targets: `["c", "typescript"]`. Reference:
 [`docs/stdlib/httpd.md`](stdlib/httpd.md) · Guide:
 [`docs/httpd-guide.md`](httpd-guide.md) · Demos:
 `examples/httpd_routes`, `examples/httpd_serve`, `examples/httpd_wire`,
@@ -545,7 +545,7 @@ kind (`rnull`, `rstring`, `rint`, `rarray`; the simple and bulk strings
 one kind), the `as_*` accessors the caller's assertions, json's rule.
 The timeout bounds each exchange; `0.0` waits indefinitely.
 
-Targets: `["ocaml", "c", "typescript"]` (it builds on `net`, which its
+Targets: `["c", "typescript"]` (it builds on `net`, which its
 own manifest pins). Reference:
 [`docs/stdlib/valkey.md`](stdlib/valkey.md) · Demo:
 `examples/valkey_demo`.
@@ -567,7 +567,7 @@ ws.recv_message()     // (R, String) — fragments joined, control frames handle
 ws.close()            // (R, Websocket) — one close frame, then the socket
 ```
 
-Targets: `["ocaml", "c", "typescript"]`. Reference:
+Targets: `["c", "typescript"]`. Reference:
 [`docs/stdlib/websocket.md`](stdlib/websocket.md) · Demo:
 `examples/websocket_demo`.
 
@@ -591,7 +591,7 @@ page.screenshot()                        // (R, Bytes) — a PNG
 pw.close()                               // (R, Playwright)
 ```
 
-Targets: `["ocaml", "c", "typescript"]`. Reference:
+Targets: `["c", "typescript"]`. Reference:
 [`docs/stdlib/playwright.md`](stdlib/playwright.md) · Guide:
 [`docs/playwright-guide.md`](playwright-guide.md) · Demo:
 `examples/playwright_demo`.
@@ -643,7 +643,7 @@ carrying the byte offset on every malformation, nesting deeper than
 visibly floats (`1.0`, never `1`), so encode → decode → encode is the
 identity, value and kind.
 
-Targets: all five — byte-identical answers on every one. Reference:
+Targets: all four — byte-identical answers on every one. Reference:
 [`docs/stdlib/json.md`](stdlib/json.md) · Demos: `examples/json_demo`,
 `examples/json_edge`.
 
@@ -674,7 +674,7 @@ and `0x`/`0o` integers, floats including `.inf`/`.nan`). Anchors and
 aliases, tags, multi-document input, and tabs in indentation come
 back as `(R.error, reason)` with the byte offset.
 
-Targets: all five. Reference: [`docs/stdlib/yaml.md`](stdlib/yaml.md)
+Targets: all four. Reference: [`docs/stdlib/yaml.md`](stdlib/yaml.md)
 · Demos: `examples/yaml_demo`, `examples/yaml_edge`.
 
 ## The `toml` package
@@ -709,7 +709,7 @@ table never grows, `[[x]]` appends only to arrays. The `inf`/`nan`
 float spellings and integers outside Int64 come back as
 `(R.error, reason)` with the byte offset, like every malformed input.
 
-Targets: all five. Reference: [`docs/stdlib/toml.md`](stdlib/toml.md)
+Targets: all four. Reference: [`docs/stdlib/toml.md`](stdlib/toml.md)
 · Demos: `examples/toml_demo`, `examples/toml_edge`.
 
 ## The `xml` package
@@ -752,7 +752,7 @@ five predefined entities plus `&#ddd;` / `&#xhh;` references decode
 everywhere. Every failure comes back as `(R.error, reason)` with the
 byte offset.
 
-Targets: all five. Reference: [`docs/stdlib/xml.md`](stdlib/xml.md)
+Targets: all four. Reference: [`docs/stdlib/xml.md`](stdlib/xml.md)
 · Demos: `examples/xml_demo`, `examples/xml_edge`.
 
 ## The `dom` package
@@ -792,7 +792,7 @@ answer as selector errors — `find` never silently matches nothing.
 `script`/`style` hold raw text, `title`/`textarea` character
 references only; tag and attribute names fold to lowercase.
 
-Targets: all five. Reference: [`docs/stdlib/dom.md`](stdlib/dom.md)
+Targets: all four. Reference: [`docs/stdlib/dom.md`](stdlib/dom.md)
 · Demos: `examples/dom_demo`, `examples/dom_edge`,
 `examples/dom_relaxed`.
 
@@ -831,7 +831,7 @@ objects with `{{ else }}`, `{{ template "name" e? }}` includes
 arithmetic and no comparison — the template renders, the program
 computes.
 
-Targets: all five. Reference:
+Targets: all four. Reference:
 [`docs/stdlib/template.md`](stdlib/template.md) · Demos:
 `examples/template_demo`, `examples/template_edge`.
 
@@ -865,7 +865,7 @@ The full grammar, `Args` surface, and schema example are in
 [`docs/stdlib/config.md`](stdlib/config.md); the architecture is in
 [`docs/intro/configuration.md`](intro/configuration.md).
 
-Targets: all five. Reference:
+Targets: all four. Reference:
 [`docs/stdlib/config.md`](stdlib/config.md) · Demo:
 `examples/config_demo`.
 
@@ -888,7 +888,7 @@ mistake, not a synonym of `QQ==`. No whitespace tolerance and no
 line-wrap acceptance; every rejection comes back as
 `(R.error, reason)` with the offending byte offset.
 
-Targets: all five. Reference:
+Targets: all four. Reference:
 [`docs/stdlib/base64.md`](stdlib/base64.md) · Demo:
 `examples/base64_demo`.
 
@@ -910,7 +910,7 @@ of characters, both cases of every digit accepted, and anything else
 is `(R.error, reason)` with the first offending byte offset — no
 whitespace, no `0x` prefix, no separators.
 
-Targets: all five and `riscv64`. Reference:
+Targets: all four and `riscv64`. Reference:
 [`docs/stdlib/hex.md`](stdlib/hex.md) · Demo:
 `examples/hex_demo`.
 
@@ -955,7 +955,7 @@ target what that discipline becomes, which is a guarantee on none of
 them. SHA-1 and MD5 sit behind `crypto.legacy`, broken for every
 security purpose and present for existing data.
 
-Targets: all five. Reference:
+Targets: all four. Reference:
 [`docs/stdlib/crypto.md`](stdlib/crypto.md) · Demos:
 `examples/crypto_hash`, `examples/crypto_aead`,
 `examples/crypto_sign`, `examples/crypto_ecdh`, and the c-only
@@ -986,7 +986,7 @@ answers `length` bytes that depend on the seed alone, the same on
 every target forever — the generator for fixtures and test keys, not a
 source of secrets.
 
-Targets: `ocaml`, `c`, `typescript`, `beam`, `wasm` — on `wasm` the
+Targets: `c`, `typescript`, `beam`, `wasm` — on `wasm` the
 canonical host serves the source through Node's CSPRNG. Reference:
 [`docs/stdlib/rand.md`](stdlib/rand.md) · Demo: `examples/rand_demo`.
 
@@ -1028,7 +1028,7 @@ four IANA namespace IDs beside them as `ns_dns`/`ns_url`/`ns_oid`/
 `ns_x500`, any `Uuid` a custom namespace. v1/v2/v6 and a v8
 constructor are out, named in the reference.
 
-Targets: all five. Reference: [`docs/stdlib/uuid.md`](stdlib/uuid.md)
+Targets: all four. Reference: [`docs/stdlib/uuid.md`](stdlib/uuid.md)
 · Demo: `examples/uuid_demo`.
 
 ## The `csv` package
@@ -1036,7 +1036,7 @@ Targets: all five. Reference: [`docs/stdlib/uuid.md`](stdlib/uuid.md)
 The CSV reader and writer: RFC 4180 records as arrays of string
 fields, UTF-8 only. Decode is strict about quoting, record endings,
 and UTF-8; encode writes the RFC's canonical form, so
-`decode(encode(rows))` is `rows`. Pure Emo, so all five targets answer
+`decode(encode(rows))` is `rows`. Pure Emo, so all four targets answer
 byte-for-byte.
 
 ```emo
@@ -1055,7 +1055,7 @@ removed; and every byte must be valid UTF-8. A one-byte delimiter
 `(R.error, reason)` with the byte offset; a bad delimiter and a
 zero-field record raise.
 
-Targets: all five. Reference: [`docs/stdlib/csv.md`](stdlib/csv.md) ·
+Targets: all four. Reference: [`docs/stdlib/csv.md`](stdlib/csv.md) ·
 Demos: `examples/csv_demo`, `examples/csv_edge`.
 
 ## The `float` package
@@ -1063,7 +1063,7 @@ Demos: `examples/csv_demo`, `examples/csv_edge`.
 Exact conversion between binary64 and decimal text: a decimal literal
 becomes the nearest bits, and a `Float64` becomes the shortest text
 that reads back to it. Both directions are `Int64` arithmetic in the
-package's `internal` subtree, so all five targets answer byte-for-byte;
+package's `internal` subtree, so all four targets answer byte-for-byte;
 `json`, `sql` and `yaml` all read and write numbers through it.
 
 ```emo
@@ -1082,7 +1082,7 @@ pattern for a value past binary64's range; `finite_bits` says whether a
 pattern is a value at all. `to_text` prints the shortest round-tripping
 text and raises on a non-finite value, which has no decimal text.
 
-Targets: all five. Reference:
+Targets: all four. Reference:
 [`docs/stdlib/float.md`](stdlib/float.md).
 
 ## The `math` package
@@ -1091,7 +1091,7 @@ The float functions the rest of the standard library builds on: the
 scalars, the powers of two, the transcendentals, the error function and
 its complement, the gamma pair, the complex arithmetic, the radix-2
 FFT, the BLAS1 kernels, and the dense solver. Pure Emo over the scalar
-operations all five targets share, with fixed-order series and their
+operations all four targets share, with fixed-order series and their
 coefficients written into the source, so each answers byte-for-byte.
 
 ```emo
@@ -1152,7 +1152,7 @@ sample; the golden's `expected.txt` is the accuracy record. The whole
 package is pure: the host's faster tier lives in the separate
 `fastmath` package.
 
-Targets: all five. Reference: [`docs/stdlib/math.md`](stdlib/math.md) ·
+Targets: all four. Reference: [`docs/stdlib/math.md`](stdlib/math.md) ·
 Demos: `examples/math_demo`, `examples/math_special`,
 `examples/math_elefunt`.
 
@@ -1165,7 +1165,7 @@ the bits follow the host and are not byte-identical across platforms,
 and there are no domain guards: an out-of-range argument returns
 whatever the host returns, not a raise.
 
-Targets: `ocaml` and `c` (an `import` elsewhere fails E5007 at load;
+Targets: `c` (an `import` elsewhere fails E5007 at load;
 under the interpreter a call raises E3009). Reference:
 [`docs/stdlib/fastmath.md`](stdlib/fastmath.md) ·
 Demos: `examples/fastmath_demo`, `examples/fastmath_elefunt`.
@@ -1208,7 +1208,7 @@ Demo: `examples/quad_demo`.
 
 The declarative 2D charting package: a figure is a value — a `Figure`
 holding `Axes`, each holding marks — and one call renders it to SVG.
-Pure Emo, so all five targets answer byte-for-byte.
+Pure Emo, so all four targets answer byte-for-byte.
 
 ```emo
 def figure() Figure
@@ -1231,10 +1231,10 @@ sRGB triples, 0–255 per channel. Every label is an SVG `<text>`
 element, so the package carries no font engine.
 
 `svg` returns the document; writing it to a file is the caller's step,
-since the package runs on all five targets while file IO is native-only.
+since the package runs on all four targets while file IO is native-only.
 The same figure also renders as terminal text and as a PNG file.
 
-Targets: all five. Fourteen dataset charts over a validating `Table` —
+Targets: all four. Fourteen dataset charts over a validating `Table` —
 relational, distribution, categorical, and matrix — with log scales,
 fixed domains, legends, faceting, themes, and hand-built marks.
 Reference: [`docs/stdlib/plot.md`](stdlib/plot.md) · Guide:
@@ -1303,7 +1303,7 @@ and booleans bare. Keys are ASCII letters, digits, `_`, `.`, `-` only,
 and every call validates its keys before filtering — a bad key is a
 mistake even when the record would not have printed.
 
-Targets: all five. Reference:
+Targets: all four. Reference:
 [`docs/stdlib/slog.md`](stdlib/slog.md) · Demo: `examples/slog_demo`.
 
 ## The `sync` package
@@ -1348,7 +1348,7 @@ Every wait-group message on the wire is a tuple tagged `"sync"` — the
 package name — so the group's traffic never collides with an
 application's own messages.
 
-Targets: `["ocaml", "c", "typescript", "wasm", "beam"]`. Reference:
+Targets: `["c", "typescript", "wasm", "beam"]`. Reference:
 [`docs/stdlib/sync.md`](stdlib/sync.md) · Demo:
 `examples/sync_demo`.
 
@@ -1390,7 +1390,7 @@ Intervals truncate to whole milliseconds (the honest floor) and refuse
 the rest: a negative or non-finite interval and anything past the
 1e9-second ceiling raise.
 
-Targets: `["ocaml", "c", "typescript", "wasm", "beam"]` — the clock
+Targets: `["c", "typescript", "wasm", "beam"]` — the clock
 half runs on wasm through two host imports, and the timing half raises
 at the call there (the wasm driver is synchronous inside one host
 call); `riscv64` stays undeclared. Reference:
@@ -1430,7 +1430,7 @@ const (R.ok, stmt) = sql.parse("SELECT * FROM users WHERE id = ?1")
 println(stmt.to_string())   // SELECT * FROM users WHERE id = ?1
 ```
 
-Targets: `["ocaml", "c", "typescript", "wasm", "beam"]`. Reference:
+Targets: `["c", "typescript", "wasm", "beam"]`. Reference:
 [`docs/stdlib/sql.md`](stdlib/sql.md) · Demos: `examples/sql_demo`,
 `examples/sql_edge`.
 
@@ -1657,7 +1657,7 @@ resolving ahead of the register namespace and the built-in `spectest`
 host, and refusing an entry that names no import (a caller's typo,
 surfaced, not carried).
 
-Targets: `["ocaml", "c"]`. Reference:
+Targets: `["c"]`. Reference:
 [`docs/stdlib/wasm.md`](stdlib/wasm.md) · Demo: `examples/wasm_demo`.
 
 ## The `gc` package

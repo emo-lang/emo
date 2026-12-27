@@ -2,7 +2,7 @@ import "emo/ui"
 
 // The theme corpus (step 106): one card under the light and the dark
 // theme, printed through the debug form so the resolved looks are
-// byte-identical on the interpreter and all five compiled targets.
+// byte-identical on the interpreter and all four compiled targets.
 //
 //   emo run main.emo   -> the trees below
 

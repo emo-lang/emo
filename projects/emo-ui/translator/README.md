@@ -138,7 +138,7 @@ claimed: four models (base, empty inbox, shown banner) through
 
 One target note: the demo's `tags.emo` keeps its registry in a
 module-level `Box`, whose initializer re-runs on every read on the
-compiled targets (CHECK.md, module-level bindings) — on `ocaml` the
-absolute tag values differ from the interpreter's, identically for both
+compiled targets (CHECK.md, module-level bindings), so the absolute tag
+values can differ from the interpreter's, identically for both
 spellings. The equality assertions are not affected; the golden pins
 the interpreter's bytes, which is what the gate runs on.

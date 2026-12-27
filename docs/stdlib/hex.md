@@ -58,4 +58,4 @@ back.
 The golden (`examples/hex_demo`) rides the RFC 4648 section 10
 strings hexed and decoded back, a little-endian word's bytes, both
 cases of the digits, and a multi-byte UTF-8 payload, byte-identical
-on the interpreter, ocaml, c, typescript, wasm, and beam.
+on the interpreter, c, typescript, wasm, and beam.

@@ -609,7 +609,7 @@ emo_value emo_make_exception(emo_value message); /* the value is the
    one changes nothing. */
 emo_value emo_make_exception_data(emo_value message, emo_value data);
 
-/* ---- the os module: synchronous POSIX syscalls (ocaml/c targets) ---- */
+/* ---- the os module: synchronous POSIX syscalls ---- */
 int64_t emo_os_getpid(void);
 emo_value emo_os_getenv(emo_str name);
 int64_t emo_os_getppid(void);

@@ -64,6 +64,6 @@ memory; buffering is `bufio`'s.
 
 ## Targets
 
-All five hosted targets — `ocaml`, `c`, `typescript`, `wasm`, and
+All four hosted targets — `c`, `typescript`, `wasm`, and
 `beam`. The package is pure Emo with no runtime call, so every target
 answers the same.

@@ -1,6 +1,6 @@
 # Concurrency
 
-Emo ships with a native concurrency model built around **processes and message passing**, in the spirit of the actor model. This choice is deliberate: it maps natively onto BEAM processes, while the `ocaml` backend implements it with a scheduler built on OCaml 5 effects — the same foundation proven by runtimes such as Eio.
+Emo ships with a native concurrency model built around **processes and message passing**, in the spirit of the actor model. This choice is deliberate: it maps natively onto BEAM processes, while the hosted backends implement it with a cooperative scheduler of their own — the `c` runtime's fibers over a poll loop, Node's event loop on `typescript`, and the `wasm` host.
 
 The concurrency semantics are shaped by the following decisions:
 

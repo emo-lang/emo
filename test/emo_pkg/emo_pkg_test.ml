@@ -57,7 +57,7 @@ let manifest_tests =
             {|package {
   name = "acme/json_tools"
   version = "0.1.0"
-  targets = ["ocaml", "wasm"]
+  targets = ["c", "wasm"]
 
   deps {
     "json" = "2.3.1"
@@ -81,7 +81,7 @@ let manifest_tests =
             {|package {
   name = "emo/ui_golden"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "emo/ui" = "0.1.0"
@@ -104,7 +104,7 @@ let manifest_tests =
             {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     json = "2.3.1"
@@ -125,7 +125,7 @@ let manifest_tests =
             {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     acme/json_tools = "2.3.1"
@@ -140,7 +140,7 @@ let manifest_tests =
             {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "" = "2.3.1"
@@ -159,7 +159,7 @@ let manifest_tests =
             {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     println("json")
@@ -174,7 +174,7 @@ let manifest_tests =
             {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   println("hello")
 }
@@ -192,7 +192,7 @@ let manifest_tests =
             {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   return 1
 }
@@ -211,7 +211,7 @@ let manifest_tests =
             {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   break
 }
@@ -225,7 +225,7 @@ let manifest_tests =
             {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   "link" = ["sqlite3"]
 
   deps {}
@@ -239,7 +239,7 @@ let manifest_tests =
             {|package {
   name = "acme/json_tools"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }|}
         with
@@ -253,7 +253,7 @@ let manifest_tests =
             {|package {
   name = "x/y"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   authors = ["someone"]
   deps {}
 }|}
@@ -266,7 +266,7 @@ let manifest_tests =
     tc "missing fields are rejected" (fun () ->
         match check {|package {
   name = "x/y"
-  targets = ["ocaml"]
+  targets = ["c"]
 }|} with
         | Error d ->
             Alcotest.(check string)
@@ -279,7 +279,7 @@ let manifest_tests =
             {|package {
   name = "x/y"
   version = version
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }|}
         with
@@ -294,7 +294,7 @@ let manifest_tests =
             {|package {
   name = "x/${"y"}"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }|}
         with
@@ -310,7 +310,7 @@ let manifest_tests =
   name = "x/y"
   name = "a/b"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }|}
         with
@@ -325,7 +325,7 @@ let manifest_tests =
             {|package {
   name = "x/y"
   version = "0.1"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }|}
         with
@@ -532,7 +532,7 @@ let manifest_tests =
             {|package {
   name = "x/y"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }
 
@@ -550,7 +550,7 @@ loop()|}
             {|package {
   name = "acme/json_tools"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   registry = "https://packages.example.com"
   deps {}
 }|}
@@ -566,7 +566,7 @@ loop()|}
             {|package {
   name = "acme/json_tools"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }|}
         with
@@ -581,7 +581,7 @@ loop()|}
             {|package {
   name = "acme/json_tools"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   registry = "/srv/registry"
   deps {}
 }|}
@@ -600,7 +600,7 @@ loop()|}
             {|package {
   name = "acme/json_tools"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   registry = 42
   deps {}
 }|}
@@ -754,7 +754,7 @@ let resolve_tests =
                     ( Emo_pkg.Version.parse "2.3.1" |> function
                       | Ok v -> v
                       | _ -> assert false );
-                  R.pv_targets = [ "ocaml" ];
+                  R.pv_targets = [ "c" ];
                   R.pv_deps = [];
                   R.pv_checksum = "";
                 };
@@ -762,7 +762,7 @@ let resolve_tests =
           ]
         in
         match
-          Emo_pkg.Resolve.solve ~target:"ocaml"
+          Emo_pkg.Resolve.solve ~target:"c"
             ~roots:
               [
                 ( "json",
@@ -790,13 +790,13 @@ let resolve_tests =
               [
                 {
                   R.pv_version = v "1.0.0";
-                  R.pv_targets = [ "ocaml" ];
+                  R.pv_targets = [ "c" ];
                   R.pv_deps = [];
                   R.pv_checksum = "";
                 };
                 {
                   R.pv_version = v "1.2.0";
-                  R.pv_targets = [ "ocaml" ];
+                  R.pv_targets = [ "c" ];
                   R.pv_deps = [];
                   R.pv_checksum = "";
                 };
@@ -804,7 +804,7 @@ let resolve_tests =
           ]
         in
         match
-          Emo_pkg.Resolve.solve ~target:"ocaml"
+          Emo_pkg.Resolve.solve ~target:"c"
             ~roots:[ ("shared", v "1.0.0"); ("shared", v "1.2.0") ]
             ~index
         with
@@ -834,9 +834,7 @@ let resolve_tests =
           ]
         in
         match
-          Emo_pkg.Resolve.solve ~target:"ocaml"
-            ~roots:[ ("web", v "3.0.0") ]
-            ~index
+          Emo_pkg.Resolve.solve ~target:"c" ~roots:[ ("web", v "3.0.0") ] ~index
         with
         | Ok _ -> Alcotest.fail "expected a target failure"
         | Error es -> (
@@ -854,7 +852,7 @@ let resolve_tests =
               [
                 {
                   R.pv_version = v "1.0.0";
-                  R.pv_targets = [ "ocaml" ];
+                  R.pv_targets = [ "c" ];
                   R.pv_deps = [ ("lib", v "2.0.0") ];
                   R.pv_checksum = "";
                 };
@@ -863,7 +861,7 @@ let resolve_tests =
               [
                 {
                   R.pv_version = v "2.0.0";
-                  R.pv_targets = [ "ocaml" ];
+                  R.pv_targets = [ "c" ];
                   R.pv_deps = [];
                   R.pv_checksum = "";
                 };
@@ -871,9 +869,7 @@ let resolve_tests =
           ]
         in
         match
-          Emo_pkg.Resolve.solve ~target:"ocaml"
-            ~roots:[ ("app", v "1.0.0") ]
-            ~index
+          Emo_pkg.Resolve.solve ~target:"c" ~roots:[ ("app", v "1.0.0") ] ~index
         with
         | Ok r ->
             Alcotest.(check bool)
@@ -904,7 +900,7 @@ let registry_tests =
           {|package {
   name = "acme/json_tools"
   version = "2.3.1"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }|};
         write [ "json_tools.emo" ] {|def parse(s String) String {
@@ -1131,7 +1127,7 @@ let publish_tests =
           {|package {
   name = "acme/hello"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }|};
         write "hello.emo" {|def greet() String {
@@ -1164,7 +1160,7 @@ let publish_tests =
           {|package {
   name = "hello"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }|};
         close_out oc;
@@ -1190,7 +1186,7 @@ let publish_tests =
                  {|package {
   name = "%s"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }|}
                  name);
@@ -1354,7 +1350,7 @@ let http_registry_tests =
             ~routes:
               [
                 ( "/api/v1/packages/acme/p/versions",
-                  (200, "1.0.0\taaa\tocaml,c\tfalse\n2.0.0\tbbb\tc\ttrue\n") );
+                  (200, "1.0.0\taaa\tc,wasm\tfalse\n2.0.0\tbbb\tc\ttrue\n") );
               ]
         in
         match
@@ -1367,7 +1363,7 @@ let http_registry_tests =
               (Emo_pkg.Version.to_string a.Emo_pkg.Http_registry.vi_version);
             Alcotest.(check string) "checksum" "aaa" a.vi_checksum;
             Alcotest.(check (list string))
-              "targets" [ "ocaml"; "c" ] a.vi_targets;
+              "targets" [ "c"; "wasm" ] a.vi_targets;
             Alcotest.(check bool) "not yanked" false a.vi_yanked;
             Alcotest.(check bool) "yanked" true b.vi_yanked
         | Ok vs ->

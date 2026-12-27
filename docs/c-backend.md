@@ -3,8 +3,7 @@
 `emo build -t c` emits C source, compiles it with the system
 `cc`, and links a standalone binary that carries Emo's own C runtime — no
 OCaml toolchain, no OCaml runtime. It is the self-contained hosted
-backend of step 23. The other hosted backend, `-t ocaml`, emits
-OCaml and is described in [`docs/ocaml-backend.md`](ocaml-backend.md).
+backend of step 23.
 
 ## The pipeline
 
@@ -89,9 +88,7 @@ with `--cclib` (`emo build -t c main.emo --cclib m`): bare names become `-l`
 flags, `-`/`/`-prefixed values pass verbatim, and a cclib naming an
 existing file (a shim object) enters the build's cache key by content, so
 editing it invalidates the cached binary. `foreign def` runs only in
-compiled programs — the interpreter refuses it with E3009. The `ocaml`
-backend honors `Float64`/`String`/`Bool` only, through generated C stubs
-([`docs/ocaml-backend.md`](ocaml-backend.md)).
+compiled programs — the interpreter refuses it with E3009.
 
 ## Package-carried native code
 
@@ -129,8 +126,8 @@ manifest and its tree, so consumers pass no flags at all:
   name, so changing a pkg-config module's flags rebuilds.
 
 A target that cannot honor a `foreign def` refuses it at check time
-rather than compiling a broken call: today the c target and the `ocaml`
-backend can, while `wasm`, `typescript`, `beam`, and the freestanding
+rather than compiling a broken call: today the `c` backend is the one
+that can, while `wasm`, `typescript`, `beam`, and the freestanding
 `riscv64` (until C interop lands) refuse. Per-target availability is also
 declared through the manifest's `targets` mechanism, so a package is
 rejected at resolution.

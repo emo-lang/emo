@@ -4,7 +4,7 @@
 // compiles it. The application's own signatures stay typed — `update`
 // narrows its model with `is()` exactly as a backend narrows a node.
 //
-//   emo build main.emo --target <t>    -> builds, for all five targets
+//   emo build main.emo --target <t>    -> builds, for all four targets
 //   emo run main.emo                   -> count 1
 
 interface Handler {

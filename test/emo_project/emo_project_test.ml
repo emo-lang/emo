@@ -53,7 +53,7 @@ let default_manifest =
   {|package {
   name = "local/test"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }
 |}
@@ -567,7 +567,7 @@ let registry_dir =
     {|package {
   name = "acme/json_tools"
   version = "2.3.1"
-  targets = ["ocaml"]
+  targets = ["wasm"]
   deps {}
 }
 |};
@@ -586,7 +586,7 @@ let registry_dir =
     {|package {
   name = "acme/wasm_tools"
   version = "1.0.0"
-  targets = ["ocaml", "wasm"]
+  targets = ["wasm"]
   deps {}
 }
 |};
@@ -605,7 +605,7 @@ let registry_dir =
     {|package {
   name = "acme/c_tools"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   deps {}
 }
 |};
@@ -624,7 +624,7 @@ let registry_dir =
     {|package {
   name = "acme/ts_tools"
   version = "1.0.0"
-  targets = ["ocaml", "typescript"]
+  targets = ["typescript"]
   deps {}
 }
 |};
@@ -646,7 +646,7 @@ let registry_dir =
     {|package {
   name = "acme/nested_tools"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   deps {}
 }
 |};
@@ -677,7 +677,7 @@ def scale(n Int64) Int64 {
     {|package {
   name = "acme/shadow"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   deps {}
 }
 |};
@@ -701,7 +701,7 @@ def scale(n Int64) Int64 {
     {|package {
   name = "acme/q"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   deps {}
 }
 |};
@@ -720,7 +720,7 @@ def scale(n Int64) Int64 {
     {|package {
   name = "acme/leaf_tools"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   deps {}
 }
 |};
@@ -739,7 +739,7 @@ def scale(n Int64) Int64 {
     {|package {
   name = "acme/trans_tools"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/leaf_tools" = "1.0.0"
@@ -765,7 +765,7 @@ def span() Int64 {
     {|package {
   name = "acme/entry_tools"
   version = "2.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   deps {}
 }
 |};
@@ -795,7 +795,7 @@ def span() Int64 {
     {|package {
   name = "acme/broken_tools"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   deps {}
 }
 |};
@@ -815,7 +815,7 @@ def span() Int64 {
     {|package {
   name = "acme/both_tools"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   deps {}
 }
 |};
@@ -841,7 +841,7 @@ def span() Int64 {
     {|package {
   name = "acme/rogue_tools"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   deps {}
 }
 |};
@@ -864,7 +864,7 @@ def span() Int64 {
     {|package {
   name = "acme/native_tools"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   link = ["m"]
   pkg_config = ["glib-2.0"]
   frameworks = ["AppKit"]
@@ -980,7 +980,7 @@ emo_start:
     {|package {
   name = "acme/macro_tools"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   deps {}
 }
 |};
@@ -1018,7 +1018,7 @@ def derive_eq(f Syntax) Syntax {
     {|package {
   name = "acme/macro_host"
   version = "1.0.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
   deps {
     "acme/macro_tools" = "1.0.0"
   }
@@ -1035,12 +1035,12 @@ def derive_eq(f Syntax) Syntax {
 let app_manifest =
   (* The run path resolves dependencies for the `c` target (the T24.1
      flip), so the mechanism fixture deps a package that
-     declares it; the gate-refusal tests below use the ocaml-only
+     declares it; the gate-refusal tests below use the wasm-only
      json_tools. *)
   {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "acme/c_tools" = "1.0.0"
@@ -1058,7 +1058,7 @@ let trans_app_manifest =
   {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/trans_tools" = "1.0.0"
@@ -1086,7 +1086,7 @@ let shadow_app () =
         {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/shadow" = "1.0.0"
@@ -1155,7 +1155,7 @@ let resolve_tests =
               "package {";
               "  name = \"local/app\"";
               "  version = \"0.1.0\"";
-              "  targets = [\"ocaml\"]";
+              "  targets = [\"c\"]";
               "";
               "  deps {";
               "    \"acme/c_tools\" = \"9.9.9\"";
@@ -1188,7 +1188,7 @@ let resolve_tests =
           {|package {
   name = "local/bare"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {}
 }
@@ -1280,7 +1280,7 @@ let deps_tests =
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/entry_tools" = "2.0.0"
@@ -1315,7 +1315,7 @@ println(both_tools.pick())
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/entry_tools" = "2.0.0"
@@ -1351,7 +1351,7 @@ println(entry_tools.test.smoke.smoke())
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/broken_tools" = "1.0.0"
@@ -1385,7 +1385,7 @@ println(entry_tools.test.smoke.smoke())
         with_registry (fun () ->
             let entries =
               Emo_project.resolve_deps ~manifest:(parsed_app_manifest dir)
-                ~manifest_dir:dir ~target:"ocaml"
+                ~manifest_dir:dir ~target:"c"
             in
             Alcotest.(check int) "count" 1 (List.length entries);
             (match entries with
@@ -1474,7 +1474,7 @@ println(entry_tools.test.smoke.smoke())
               {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/leaf_tools" = "1.0.0"
@@ -1510,7 +1510,7 @@ println(leaf_tools.leaf())
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }
 |}
@@ -1533,7 +1533,7 @@ println(leaf_tools.leaf())
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "acme/json_tools" = "9.8.7"
@@ -1567,19 +1567,17 @@ println(leaf_tools.leaf())
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "wasm"]
+  targets = ["wasm"]
 
   deps {
-    "acme/json_tools" = "2.3.1"
+    "acme/c_tools" = "1.0.0"
   }
 }
 |}
               );
-              ( "main.emo",
-                {|import "acme/json_tools"
-println(json_tools.parse("hello"))
-|}
-              );
+              ("main.emo", {|import "acme/c_tools"
+println(c_tools.halve(4))
+|});
             ]
             "main.emo"
         in
@@ -1597,7 +1595,7 @@ println(json_tools.parse("hello"))
                       (match d.Diagnostic.code with Some c -> c | None -> "?");
                     Alcotest.(check bool)
                       "names the dep and the target" true
-                      (contains_substring d.Diagnostic.message "acme/json_tools"
+                      (contains_substring d.Diagnostic.message "acme/c_tools"
                       && contains_substring d.Diagnostic.message "wasm")
                 | _ -> Alcotest.fail ("codes: " ^ codes_dump ds))));
     tc "a wasm build accepts a package that declares the target" (fun () ->
@@ -1608,7 +1606,7 @@ println(json_tools.parse("hello"))
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "wasm"]
+  targets = ["wasm"]
 
   deps {
     "acme/wasm_tools" = "1.0.0"
@@ -1639,7 +1637,7 @@ println(wasm_tools.shrink(4))
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/json_tools" = "2.3.1"
@@ -1680,7 +1678,7 @@ println(json_tools.parse("hello"))
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/c_tools" = "1.0.0"
@@ -1711,7 +1709,7 @@ println(c_tools.halve(8))
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "typescript"]
+  targets = ["typescript"]
 
   deps {
     "acme/json_tools" = "2.3.1"
@@ -1754,7 +1752,7 @@ println(json_tools.parse("hello"))
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "typescript"]
+  targets = ["typescript"]
 
   deps {
     "acme/ts_tools" = "1.0.0"
@@ -1787,7 +1785,7 @@ println(ts_tools.bump(41))
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/nested_tools" = "1.0.0"
@@ -1818,7 +1816,7 @@ println(nested_tools.scale(21))
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/nested_tools" = "1.0.0"
@@ -1848,7 +1846,7 @@ println(nested_tools.internal.helper.twice(21))
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/nested_tools" = "1.0.0"
@@ -1914,7 +1912,7 @@ println(helper.twice(21))
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/trans_tools" = "1.0.0"
@@ -1945,7 +1943,7 @@ println(trans_tools.span())
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/trans_tools" = "1.0.0"
@@ -1971,7 +1969,7 @@ println(trans_tools.span())
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/rogue_tools" = "1.0.0"
@@ -2122,9 +2120,7 @@ let emo_exe_path () =
                (String.concat "; " (candidates path))))
 
 (* Builds [source] with `emo build` and returns (build output, exit
-   status, binary path). Pinned to the ocaml target — the tests here
-   cover that backend's wrapper FFI and goldens; the c backend has its
-   own CI group. *)
+   status, binary path). Pinned to the c target. *)
 let build_binary ?(cclib = []) source name =
   let emo_exe = emo_exe_path () in
   let entry = with_project [ ("main.emo", source) ] "main.emo" in
@@ -2134,7 +2130,7 @@ let build_binary ?(cclib = []) source name =
   in
   let out, _, status =
     Emo_test_support.run_cmd
-      (Printf.sprintf "exec 2>&1; %s build %s --target ocaml -o %s%s"
+      (Printf.sprintf "exec 2>&1; %s build %s --target c -o %s%s"
          (Filename.quote emo_exe) (Filename.quote entry) (Filename.quote bin)
          cclib_args)
   in
@@ -2157,7 +2153,7 @@ let build_and_run source name =
   | _ -> Alcotest.fail (Printf.sprintf "build failed: %s" build_out));
   run_binary bin
 
-(* The compiled ocaml scheduler honors the same rule as the interpreter:
+(* The compiled scheduler honors the same rule as the interpreter:
    the root process is the program, so when it has ended a receiver still
    parked is cancelled instead of reported as a system-wide deadlock, and
    work still queued for a spawned process never runs. *)
@@ -2403,7 +2399,7 @@ let stdlib_http_tests =
                 {|package {
   name = "roundtrip"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "httpd" = "0.1.0"
@@ -2466,7 +2462,7 @@ case http.get("http://127.0.0.1:" + listener.port().to_string() + "/hello", {}) 
                 {|package {
   name = "client_headers"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "httpd" = "0.1.0"
@@ -2558,7 +2554,7 @@ case http.with_header("X-Trace", "direct").with_header("Authorization", "direct-
                 {|package {
   name = "client_query_params"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "httpd" = "0.1.0"
@@ -2653,7 +2649,7 @@ case http.get(base, Map.new(("root", "1"))) {
                 {|package {
   name = "tls_roundtrip"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "httpd" = "0.1.0"
@@ -2720,7 +2716,7 @@ case http.request_with("GET", "https://localhost:" + listener.port().to_string()
                 {|package {
   name = "proxied_plain"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "httpd" = "0.1.0"
@@ -2811,7 +2807,7 @@ case client.request("PATCH", plain, [], "patch-body", 5.0) {
                 {|package {
   name = "proxied_tls"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "httpd" = "0.1.0"
@@ -2868,7 +2864,7 @@ case client.request_with("POST", "https://localhost:" + origin.port().to_string(
                 {|package {
   name = "proxied_refused"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "httpd" = "0.1.0"
@@ -2929,7 +2925,7 @@ case http.with_proxy("socks5://127.0.0.1:1").get("http://127.0.0.1:1/hello", {})
                 {|package {
   name = "client_timeout"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "http" = "0.1.0"
@@ -3011,7 +3007,7 @@ case client.delete(plain) {
                 {|package {
   name = "client_timeout_scope"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "http" = "0.1.0"
@@ -3101,7 +3097,7 @@ case http.with_proxy(stall).with_timeout(60.0).request("GET", plain, [], "", 0.1
                 {|package {
   name = "unbound_timeout"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "http" = "0.1.0"
@@ -3183,7 +3179,7 @@ case client.delete(origin) {
                 {|package {
   name = "env_direct"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "http" = "0.1.0"
@@ -3284,7 +3280,7 @@ case client.with_timeout(5.0).get(origin, {}) {
                 {|package {
   name = "unbound_timeout_scope"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "http" = "0.1.0"
@@ -3833,7 +3829,7 @@ case http.with_timeout(60.0).request("GET", stall, [], "", 0.1) {
           | Ok v -> [ ("http", v) ]
           | Error _ -> Alcotest.fail "bad fixture version"
         in
-        (match Emo_pkg.Resolve.solve ~target:"ocaml" ~roots ~index with
+        (match Emo_pkg.Resolve.solve ~target:"c" ~roots ~index with
         | Ok _ -> ()
         | Error errors ->
             Alcotest.fail
@@ -3919,16 +3915,14 @@ let contains_sub (haystack : string) (needle : string) : bool =
 
 let emosh_golden_tests =
   [
-    tc
-      "the emosh fixtures and invocations run byte-identically on the ocaml \
-       and c targets" (fun () ->
+    tc "the emosh fixtures and invocations run byte-identically on the c target"
+      (fun () ->
         if not (Lazy.force cc_works) then Alcotest.skip ();
         use_workspace_registry () |> ignore;
         let dir = from_original_cwd "../../projects/emo-shell" in
         let emo_exe = emo_exe_path () in
         let scratch = fresh_scratch () in
         ignore (Sys.command ("mkdir -p " ^ Filename.quote scratch));
-        let ocaml_bin = Filename.concat scratch "emosh-ocaml" in
         let c_bin = Filename.concat scratch "emosh-c" in
         Sys.chdir dir;
         let build target bin =
@@ -3943,7 +3937,6 @@ let emosh_golden_tests =
               Alcotest.fail
                 (Printf.sprintf "the %s build failed: %s" target out)
         in
-        build "ocaml" ocaml_bin;
         build "c" c_bin;
         let names =
           Array.to_list (Sys.readdir (Filename.concat dir "fixtures"))
@@ -3976,9 +3969,9 @@ let emosh_golden_tests =
                   (tag ^ " exit " ^ stem)
                   want_exit
                   (match status with Unix.WEXITED n -> n | _ -> -1))
-              [ ("ocaml", ocaml_bin); ("c", c_bin) ])
+              [ ("c", c_bin) ])
           names;
-        (* The invocation modes on both targets byte for byte: -c with
+        (* The invocation modes on the c target byte for byte: -c with
            a name and positionals, the refusals, a script file whose
            arguments are the positionals, and a script that cannot
            open — the status each run answers with is the pinned one. *)
@@ -4078,7 +4071,7 @@ let emosh_golden_tests =
               "-c 'echo count:$#; echo $@' nm a b" "count:2\na b\n" 0;
             run_args (tag ^ " c-open-block") bin "-c 'if true {'"
               "emosh: syntax error: unexpected end of input\n" 2)
-          [ ("ocaml", ocaml_bin); ("c", c_bin) ]);
+          [ ("c", c_bin) ]);
   ]
 
 let stdlib_import_tests =
@@ -4094,7 +4087,7 @@ let stdlib_import_tests =
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c", "typescript", "wasm", "beam"]
+  targets = ["c", "typescript", "wasm", "beam"]
 
   deps {}
 }
@@ -4144,7 +4137,7 @@ println("ok")
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "json" = "0.1.0"
@@ -4177,7 +4170,7 @@ println("ok")
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }
 |}
@@ -4200,7 +4193,7 @@ println("ok")
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c", "typescript", "wasm", "beam"]
+  targets = ["c", "typescript", "wasm", "beam"]
 
   deps {
     "sync" = "0.1.0"
@@ -4644,7 +4637,7 @@ let native_dep_tests =
                 {|package {
   name = "local/nativeapp"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/native_tools" = "1.0.0"
@@ -4682,7 +4675,7 @@ println(native_tools.halve_floor(9.0))
                 {|package {
   name = "local/nativeapp"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/native_tools" = "1.0.0"
@@ -4700,7 +4693,7 @@ println(native_tools.halve_floor(9.0))
         in
         with_registry (fun () ->
             match
-              Emo_project.compile_inputs ~entry_file:entry ~target:"ocaml"
+              Emo_project.compile_inputs ~entry_file:entry ~target:"wasm"
                 ~profile:"kernel"
             with
             | _ -> Alcotest.fail "expected the link gate to refuse"
@@ -4858,7 +4851,7 @@ println(metal_tools.idle())
                 {|package {
   name = "local/metalapp"
   version = "0.1.0"
-  targets = ["ocaml", "riscv64"]
+  targets = ["riscv64"]
 
   deps {
     "acme/metal_tools" = "1.0.0"
@@ -4896,7 +4889,7 @@ println(metal_tools.idle())
                 {|package {
   name = "local/kernel"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {}
 }
@@ -4929,7 +4922,7 @@ println(metal_tools.idle())
                 {|package {
   name = "local/metalapp"
   version = "0.1.0"
-  targets = ["ocaml", "riscv64"]
+  targets = ["riscv64"]
 
   deps {
     "acme/native_tools" = "1.0.0"
@@ -5190,20 +5183,46 @@ let capture_program_output f =
     f;
   Buffer.contents out
 
+(* The TLS libraries a program reaching net's TLS builtins needs: bare
+   -lssl first (the Linux dev-package shape), then the Homebrew kegs.
+   None means the machine has neither. *)
+let tls_cclibs =
+  lazy
+    (let probe flags =
+       Lazy.force cc_works
+       && Sys.command
+            (Printf.sprintf
+               "echo 'int main(void){return 0;}' | cc -x c - %s -lssl -lcrypto \
+                -o /dev/null >/dev/null 2>&1"
+               flags)
+          = 0
+     in
+     if probe "" then Some []
+     else if probe "-L/opt/homebrew/opt/openssl@3/lib" then
+       Some [ "-L/opt/homebrew/opt/openssl@3/lib" ]
+     else if probe "-L/opt/homebrew/opt/openssl@4/lib" then
+       Some [ "-L/opt/homebrew/opt/openssl@4/lib" ]
+     else if probe "-L/usr/local/opt/openssl@3/lib" then
+       Some [ "-L/usr/local/opt/openssl@3/lib" ]
+     else None)
+
 (* Builds the example from [root] (the build cache lands in the root's
    .emo-build directory) and returns (status, build output, binary
    path). The binary lands outside the example — the examples are a
    source tree dune links into its sandbox, and a build output written
    into a hardlinked tree cannot be replaced. *)
-let build_example ?(target = "ocaml") root entry name =
+let build_example ?(target = "c") ?(cclibs = []) root entry name =
   let emo_exe = emo_exe_path () in
   let bin = Filename.concat (fresh_scratch ()) (name ^ "-bin") in
   ignore (Sys.command ("mkdir -p " ^ Filename.quote (Filename.dirname bin)));
+  let cclib_args =
+    String.concat "" (List.map (fun l -> " --cclib=" ^ Filename.quote l) cclibs)
+  in
   let out, _, status =
     Emo_test_support.run_cmd
-      (Printf.sprintf "exec 2>&1; cd %s && %s build %s --target %s -o %s"
+      (Printf.sprintf "exec 2>&1; cd %s && %s build %s --target %s%s -o %s"
          (Filename.quote root) (Filename.quote emo_exe) (Filename.quote entry)
-         target (Filename.quote bin))
+         target cclib_args (Filename.quote bin))
   in
   (status, out, bin)
 
@@ -5246,7 +5265,7 @@ let run_interpreted_example root name entry =
     (name ^ ": interpreter matches golden")
     golden interpreted
 
-let bootstrap_example ?(target = "ocaml") root name entry =
+let bootstrap_example ?(target = "c") ?(cclibs = []) root name entry =
   let golden =
     (* Root projects keep their golden beside the entry inside
        <root>/<name>/; a package project is its own root. *)
@@ -5289,7 +5308,7 @@ let bootstrap_example ?(target = "ocaml") root name entry =
   Alcotest.(check string)
     (name ^ ": interpreter matches golden")
     golden interpreted;
-  let status, build_out, bin = build_example ~target root entry name in
+  let status, build_out, bin = build_example ~target ~cclibs root entry name in
   (match status with
   | Unix.WEXITED 0 -> ()
   | _ -> Alcotest.fail (Printf.sprintf "%s: build failed: %s" name build_out));
@@ -5340,7 +5359,7 @@ let run_interpreted entry =
                   ds)))
 
 (* One program, one expected output, two legs: the interpreter, and one
-   compiled leg — the ocaml target's binary, or the typescript target
+   compiled leg — the c target's binary, or the typescript target
    under Node. [artifact] names the compiled output. Both legs reach the
    comparison unmasked, and [check] masks the ports exactly once: an
    already-masked `127.0.0.1:PORT` masks again to `PORTPORT`. *)
@@ -5399,12 +5418,12 @@ let two_legs name ~target ~artifact ~package ~program ~expected =
    `Unix.Unix_error(EBADF, "select", "")` instead. *)
 let close_under_reader_tests =
   two_legs "a connection closed under a parked reader answers the reader"
-    ~target:"ocaml" ~artifact:"close-under-reader"
+    ~target:"c" ~artifact:"close-under-reader"
     ~package:
       {|package {
   name = "net_close_under_reader"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "net" = "0.1.0"
@@ -5439,8 +5458,7 @@ time.sleep(0.3)
 (* A spawn on a method call, `do conn.serve()`, is one shape on every
    target: the receiver and the arguments are the spawner's, and the call
    runs in the new process. It lowered as a function-value spawn whose
-   callee was read as a field — a door only the ocaml target survived,
-   and only for a builtin receiver. *)
+   callee was read as a field. *)
 let method_spawn_program =
   {|class Speaker {
   def init(name String, owner Pid) {
@@ -5486,7 +5504,7 @@ let method_spawn_package =
   {|package {
   name = "do_method_spawn"
   version = "0.1.0"
-  targets = ["ocaml", "typescript"]
+  targets = ["typescript"]
 }|}
 
 let method_spawn_expected =
@@ -5495,11 +5513,6 @@ let method_spawn_expected =
    ada asks a favor\n\
    ran in the spawned process: true\n\
    two distinct processes: true\n"
-
-let method_spawn_on_ocaml =
-  two_legs "a spawn on a method call runs the method in the new process"
-    ~target:"ocaml" ~artifact:"method-spawn" ~package:method_spawn_package
-    ~program:method_spawn_program ~expected:method_spawn_expected
 
 let method_spawn_on_typescript =
   two_legs "a spawn on a method call runs the method in the new process"
@@ -5580,7 +5593,12 @@ let bootstrap_tests =
     tc "http_roundtrip compiles to a binary with the interpreter's output"
       (fun () ->
         use_workspace_registry () |> ignore;
-        bootstrap_example
+        let cclibs =
+          match Lazy.force tls_cclibs with
+          | Some libs -> libs
+          | None -> Alcotest.skip ()
+        in
+        bootstrap_example ~cclibs
           (Filename.concat (examples_dir ()) "http_roundtrip")
           "http_roundtrip" "main.emo");
     tc "json_demo compiles to a binary with the interpreter's output" (fun () ->
@@ -5809,7 +5827,7 @@ let close_read_tests =
       {|package {
   name = "net_close_read"
   version = "0.1.0"
-  targets = ["ocaml", "typescript"]
+  targets = ["typescript"]
 
   deps {
     "net" = "0.1.0"
@@ -6410,7 +6428,7 @@ let command_target_tests =
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/json_tools" = "2.3.1"
@@ -6427,7 +6445,7 @@ println(json_tools.parse("hi"))
         in
         with_registry (fun () ->
             match Emo_project.check_entry ~target:None ~entry_file:entry with
-            | _ -> Alcotest.fail "expected default c to refuse ocaml-only dep"
+            | _ -> Alcotest.fail "expected default c to refuse wasm-only dep"
             | exception Emo_project.Static_errors ds ->
                 Alcotest.(check bool) "E5007" true (has_code ds "E5007");
                 Alcotest.(check bool)
@@ -6443,7 +6461,7 @@ println(json_tools.parse("hi"))
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["wasm"]
 
   deps {
     "acme/json_tools" = "2.3.1"
@@ -6460,9 +6478,9 @@ println(json_tools.parse("hi"))
         in
         with_registry (fun () ->
             let ds =
-              Emo_project.check_entry ~target:(Some "ocaml") ~entry_file:entry
+              Emo_project.check_entry ~target:(Some "wasm") ~entry_file:entry
             in
-            Alcotest.(check string) "ocaml check clean" "" (messages ds)));
+            Alcotest.(check string) "wasm check clean" "" (messages ds)));
     tc "`emo check` explicit `c` still refuses a riscv64-only dependency"
       (fun () ->
         let entry = metal_app () in
@@ -6496,7 +6514,7 @@ println(json_tools.parse("hi"))
                     (Emo_project.run_entry ~entry_file:entry ~check:true ()))
             in
             Alcotest.(check string) "output" "42\n" output));
-    tc "interpreted run loads an ocaml-only pure-Emo dependency" (fun () ->
+    tc "interpreted run loads a wasm-only pure-Emo dependency" (fun () ->
         let entry =
           with_project
             [
@@ -6504,7 +6522,7 @@ println(json_tools.parse("hi"))
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "acme/json_tools" = "2.3.1"
@@ -6526,7 +6544,7 @@ println(json_tools.parse("hi"))
                     (Emo_project.run_entry ~entry_file:entry ~check:true ()))
             in
             Alcotest.(check string) "output" "hi\n" output));
-    tc "`emo test` loads riscv64-only and ocaml-only pure-Emo dependencies"
+    tc "`emo test` loads riscv64-only and wasm-only pure-Emo dependencies"
       (fun () ->
         let entry =
           with_project
@@ -6743,7 +6761,7 @@ println(p1.eq?(p3))
       {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {%s}
 }
@@ -6835,19 +6853,13 @@ let () =
     | Some "1", Some "1" ->
         use_workspace_registry () |> ignore;
         [
-          ( "bootstrap",
-            method_spawn_on_ocaml @ close_under_reader_tests @ bootstrap_tests
-          );
+          ("bootstrap", close_under_reader_tests @ bootstrap_tests);
           ( "ts_golden",
             method_spawn_on_typescript @ close_read_tests @ ts_golden_tests );
         ]
     | Some "1", _ ->
         use_workspace_registry () |> ignore;
-        [
-          ( "bootstrap",
-            method_spawn_on_ocaml @ close_under_reader_tests @ bootstrap_tests
-          );
-        ]
+        [ ("bootstrap", close_under_reader_tests @ bootstrap_tests) ]
     | _, Some "1" ->
         use_workspace_registry () |> ignore;
         [

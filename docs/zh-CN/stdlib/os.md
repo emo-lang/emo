@@ -5,7 +5,7 @@
 以及裸(非缓冲、基于 fd)IO——系统程序在搭建一切之前需要的底层能力
 (shell 便是其一)。与格式包不同，`os` 不是纯 Emo：它的调用分发
 到以 POSIX 为底座的运行时实现，因此只声明宿主能承载这套接口的
-目标——`ocaml`、`c`，以及 `wasm`(fd、目录与工作目录半边;进程半边
+目标——`c`，以及 `wasm`(fd、目录与工作目录半边;进程半边
 在那里改为调用时 raise 并点名能力)。给字节码目标声明这个
 包，在任何代码运行之前就会报包错误。
 
@@ -15,7 +15,7 @@
 import "os"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "os"` 需要在 manifest 的 `deps` 块里钉上 `"os" = "0.1.0"`。本包声明 `ocaml`、`c` 和 `wasm` 目标，其他目标的构建会拒绝它。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "os"` 需要在 manifest 的 `deps` 块里钉上 `"os" = "0.1.0"`。本包声明 `c` 和 `wasm` 目标，其他目标的构建会拒绝它。
 
 ## 错误
 
@@ -271,8 +271,7 @@ main 普通 `return` 会把父进程的清理逻辑跑两遍。
 
 ## 目标
 
-`["ocaml", "c", "wasm"]`。ocaml 目标把 os 调用建在宿主的 Unix 模块上;
-c 目标直接发射 POSIX 调用;wasm 目标把 fd、目录与工作目录半边降级为
+`["c", "wasm"]`。c 目标直接发射 POSIX 调用;wasm 目标把 fd、目录与工作目录半边降级为
 模块的 syscall，把进程半边降级为运行时 raise——`fork`、`execv`、
 `execvp`、`waitpid`、`waitpid_nohang`、`pipe`、`dup2`、`getpid`、
 `getppid`、`_exit`、

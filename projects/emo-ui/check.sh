@@ -66,7 +66,7 @@ expect 233 "all two hundred thirty-three assertions pass" "$n"
 # `projects/emo-desktop/fb/check.sh` builds one through its metal probe,
 # and `projects/emo-os/run.sh` runs the real one.
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   build . ui.emo "$t" && rc=0 || rc=$?
   expect 0 "package --target $t builds" "$rc"
 done
@@ -91,7 +91,7 @@ run_of() {
 
 run_of probe/def_shape main.emo "count 1"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   build probe/def_shape main.emo "$t" && rc=0 || rc=$?
   expect 0 "def_shape --target $t builds" "$rc"
 done
@@ -107,14 +107,14 @@ expect "count 1" "def_shape --target c prints what emo run prints" "$got"
 
 run_of probe/handler_shape main.emo "count 1"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   build probe/handler_shape main.emo "$t" && rc=0 || rc=$?
   expect 0 "handler_shape --target $t builds" "$rc"
 done
 
 # A build is not a result: the two targets that can run it have to print
 # what the interpreter prints, so a miscompiled loop cannot pass here.
-for t in ocaml c; do
+for t in c; do
   build probe/handler_shape main.emo "$t" && rc=0 || rc=$?
   got=
   if [ "$rc" = 0 ]; then
@@ -133,17 +133,17 @@ done
 # keep its paragraphs from going stale.
 
 # A side effect in an operand position lands in the order the target
-# evaluates operands in. Every target, `ocaml` included, now evaluates
-# left to right and prints the interpreter's line.
+# evaluates operands in. Every target now evaluates left to right and
+# prints the interpreter's line.
 run_of probe/eval_order main.emo "12 = 3"
 
-build probe/eval_order main.emo ocaml && rc=0 || rc=$?
-expect 0 "eval_order --target ocaml builds" "$rc"
+build probe/eval_order main.emo c && rc=0 || rc=$?
+expect 0 "eval_order --target c builds" "$rc"
 got=
 if [ "$rc" = 0 ]; then
   got=$("$OUT" 2>&1 || true)
 fi
-expect "12 = 3" "eval_order -- ocaml evaluates operands left to right" "$got"
+expect "12 = 3" "eval_order -- c evaluates operands left to right" "$got"
 
 # An enum's display form: the interpreter's bare-tag form on every
 # target since the 2026-10-19 fix (`CHECK.md`) — `typescript` once
@@ -211,7 +211,7 @@ golden_build() {
 # $rc.
 run_target() {
   case $1 in
-    ocaml|c)    "$2" >"$3" 2>&1 && rc=0 || rc=$? ;;
+    c)          "$2" >"$3" 2>&1 && rc=0 || rc=$? ;;
     typescript) node "$2.ts" >"$3" 2>&1 && rc=0 || rc=$? ;;
     wasm)       node "$PWD/wasm-runner.mjs" "$2.wasm" >"$3" 2>&1 && rc=0 || rc=$? ;;
     beam)       erl -noshell -pa "$(dirname "$2")" \
@@ -252,7 +252,7 @@ expect_same_file golden/expected.txt "$G/interp.txt" \
 # depended on the loop's spelling lowering. The wasm artifact runs under
 # the host boundary in `wasm-runner.mjs`; the loop's own spelling —
 # which `c` refused until T48.8 — is what `probe/` pins separately.
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   mkdir -p "$G/$t"
   : >"$G/$t.txt"
   golden_build "$t" "$G/$t" && rc=0 || rc=$?
@@ -288,7 +288,7 @@ expect 0 "the chart corpus runs on the interpreter" "$rc"
 expect_same_file "$CH/expected.txt" "$CG/interp.txt" \
   "and prints the file it is pinned to"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   mkdir -p "$CG/$t"
   : >"$CG/$t.txt"
   ( cd "$CH" && EMO_REGISTRY="$CHREG" "$EMO" build main.emo --target "$t" \
@@ -317,7 +317,7 @@ expect 0 "the pointer corpus runs on the interpreter" "$rc"
 expect_same_file "$PC/expected.txt" "$PCG/interp.txt" \
   "and prints the file it is pinned to"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   mkdir -p "$PCG/$t"
   : >"$PCG/$t.txt"
   ( cd "$PC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
@@ -345,7 +345,7 @@ expect 0 "the focus corpus runs on the interpreter" "$rc"
 expect_same_file "$FC/expected.txt" "$FCG/interp.txt" \
   "and prints the file it is pinned to"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   mkdir -p "$FCG/$t"
   : >"$FCG/$t.txt"
   ( cd "$FC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
@@ -372,7 +372,7 @@ expect 0 "the effects corpus runs on the interpreter" "$rc"
 expect_same_file "$EC/expected.txt" "$ECG/interp.txt" \
   "and prints the file it is pinned to"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   mkdir -p "$ECG/$t"
   : >"$ECG/$t.txt"
   ( cd "$EC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
@@ -402,7 +402,7 @@ expect 0 "the style corpus runs on the interpreter" "$rc"
 expect_same_file "$SC/expected.txt" "$SCG/interp.txt" \
   "and prints the file it is pinned to"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   mkdir -p "$SCG/$t"
   : >"$SCG/$t.txt"
   ( cd "$SC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
@@ -431,7 +431,7 @@ expect 0 "the layout corpus runs on the interpreter" "$rc"
 expect_same_file "$LC/expected.txt" "$LCG/interp.txt" \
   "and prints the file it is pinned to"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   mkdir -p "$LCG/$t"
   : >"$LCG/$t.txt"
   ( cd "$LC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
@@ -459,7 +459,7 @@ expect 0 "the window corpus runs on the interpreter" "$rc"
 expect_same_file "$WN/expected.txt" "$WNG/interp.txt" \
   "and prints the file it is pinned to"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   mkdir -p "$WNG/$t"
   : >"$WNG/$t.txt"
   ( cd "$WN" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
@@ -487,7 +487,7 @@ expect 0 "the text corpus runs on the interpreter" "$rc"
 expect_same_file "$TX/expected.txt" "$TXG/interp.txt" \
   "and prints the file it is pinned to"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   mkdir -p "$TXG/$t"
   : >"$TXG/$t.txt"
   ( cd "$TX" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
@@ -514,7 +514,7 @@ for pair in "theme_corpus" "placement_corpus" "rich_style_corpus"; do
   expect 0 "the $pair runs on the interpreter" "$rc"
   expect_same_file "$CD/expected.txt" "$CG/interp.txt" \
     "and prints the file it is pinned to"
-  for t in ocaml c typescript wasm beam; do
+  for t in c typescript wasm beam; do
     mkdir -p "$CG/$t"
     : >"$CG/$t.txt"
     ( cd "$CD" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
@@ -543,7 +543,7 @@ expect 0 "the widget corpus runs on the interpreter" "$rc"
 expect_same_file "$WC/expected.txt" "$WCG/interp.txt" \
   "and prints the file it is pinned to"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   mkdir -p "$WCG/$t"
   : >"$WCG/$t.txt"
   ( cd "$WC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
@@ -571,7 +571,7 @@ expect 0 "the chart proof runs on the interpreter" "$rc"
 expect_same_file "$CC/expected.txt" "$CCG/interp.txt" \
   "and prints the file it is pinned to"
 
-for t in ocaml c typescript wasm beam; do
+for t in c typescript wasm beam; do
   mkdir -p "$CCG/$t"
   : >"$CCG/$t.txt"
   ( cd "$CC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \

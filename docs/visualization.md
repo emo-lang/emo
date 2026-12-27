@@ -21,8 +21,8 @@ are as informative as its successes.
 ## The conclusion
 
 **Feasible, in tiers — and the renderer is the easy part.** The hard
-part is the numeric and portability substrate underneath: Emo's six
-targets, an FFI confined to `c`/`ocaml`, and a core float surface that
+part is the numeric and portability substrate underneath: Emo's five
+targets, an FFI confined to `c`, and a core float surface that
 stops at `sqrt`/`floor`/`ceil`/`trunc`. SVG as the output format
 removes the single largest classical obstacle — font rendering —
 because the viewer, not the library, owns text. What remains is
@@ -51,7 +51,7 @@ The choice of the SVG output format is load-bearing, not incidental.
   font lookup, shaping, hinting, and rasterization to whatever renders
   the file. Matplotlib must embed a font manager and dominate a build
   with FreeType precisely because it rasterizes text itself. Emo has
-  no font engine and no FFI on four of six targets; deferring text
+  no font engine and no FFI on four of five targets; deferring text
   sidesteps the whole problem at the drawing layer.
 - **A text format is pure Emo.** The renderer needs `String` building
   and nothing else, so it is written in Emo over the shared runtimes —
@@ -93,12 +93,12 @@ their targets.
    routes: a **pure-Emo math layer** (ordered operations, therefore
    deterministic, therefore byte-identical goldens — the standard
    library's route), or **core/FFI primitives** (fast, but parity work
-   across six targets and a determinism question, see Risks).
+   across five targets and a determinism question, see Risks).
 2. **Numeric method dispatch is not at parity.** The spike's chart
    uses `to_float64`, `to_int64`, `floor`, `ceil`, `to_string` on
    numbers; `c`, `wasm`, and `beam` refuse them today
    (`to_float64 has no dispatch`, `does not support the type-level
-   method fig_w.to_int64`). A package declaring five targets cannot
+   method fig_w.to_int64`). A package declaring four targets cannot
    ship until this closes.
 3. **There is no growable text or byte buffer and no `join`.** `Bytes` is
    fixed-length (the `json` package computes an exact length, then
@@ -173,7 +173,7 @@ the package's own DEFLATE, CRC-32, and Adler-32 behind the file —
 their UTF-8 bytes. `svg`, `terminal`, and `png` walk one figure through
 one renderer-agnostic `render`.
 `Renderer` is a plotting-side abstraction, not an Emo
-target: Emo's build targets are `c`/`ocaml`/`typescript`/
+target: Emo's build targets are `c`/`typescript`/
 `wasm`/`beam`/`riscv64` (the interpreter runs a program directly and
 produces no artifact; see `docs/demo-targets.md`), while EmoUI is a
 library over them whose platform backends
@@ -589,7 +589,7 @@ time. Colormaps interpolate in `Float64` and return a triple.
 
 Emo has no `StringBuilder` and no `join`, and `Bytes` is fixed-length;
 the standard library's `bytes` package supplies the in-memory sink on
-all five hosted targets. `bytes.Sink` accumulates chunks in a `List`
+all four hosted targets. `bytes.Sink` accumulates chunks in a `List`
 (linear writes) and `to_string` allocates one exact `Bytes` and copies
 each chunk in once (linear; `Bytes` has no bulk write, so the copy is
 byte-by-byte), leaving its accumulation intact. The renderers write
@@ -599,7 +599,7 @@ through `internal.buffer.Buffer`, a thin fluent facade over
 `SvgRenderer.finish()` returns through it.
 
 *(Updated 2026-12-25: `bufio` is pure Emo over `io` now and declares
-`ocaml`, `c`, and `wasm`, while `bytes.Sink` rides all five hosted
+`c` and `wasm`, while `bytes.Sink` rides all four hosted
 targets. The private chunking twin this section originally described is
 gone — the `bytes` sink replaced it.)*
 
@@ -678,11 +678,11 @@ root and the low-level marks in a submodule:
 - Scales, ticks, the statistics helpers, the SVG renderer, and the
   output buffer are `internal/`.
 
-The package declares **all five hosted targets** (`ocaml`, `c`,
+The package declares **all four hosted targets** (`c`,
 `typescript`, `wasm`, `beam`; the freestanding `riscv64` target is out
 of scope — it admits `Map` now, so scope alone keeps it out), exactly as the
 format packages do. The `Map` substrate the `Table` rests on reached
-`wasm` and `beam` in step 52 (2026-10-19), which makes the five-target
+`wasm` and `beam` in step 52 (2026-10-19), which makes the four-target
 claim literal for the dataset layer too.
 
 ## Sequencing
@@ -693,12 +693,12 @@ the two plot packages.
 
 - **A. Numeric substrate first.** Close gap 2 (float method dispatch
   on `c`/`wasm`/`beam`), and land a new standard-library **`math`
-  package** — pure Emo, all five targets, scoped to what plotting
+  package** — pure Emo, all four targets, scoped to what plotting
   needs (decision 2026-10-12): `exp`, `log`, `log10`, `pow`, `sqrt`,
   `min`, `max`, `abs`, `clamp`, and the constants `e`/`pi`. Trigonometry
   is deferred (no polar or 3D in T0+T1); `normal_quantile` and
   `normal_cdf` live inside `plot` (internal), not `math`. The optional
-  native fast path rides `foreign def` on `c`/`ocaml`, opt-in and
+  native fast path rides `foreign def` on `c`, opt-in and
   documented as target-pinned, and is spelled with separate `*_native`
   functions (`math.exp` pure, `math.exp_native` native — decision
   2026-10-12). The dispatch fix and `math` both gate everything above
@@ -708,7 +708,7 @@ the two plot packages.
   `SvgRenderer`, the declarative `figure`/`axes` values, `Table`, and
   `plot.mark.line`/`scatter`/`bar`/`area`/`hist` with axes, legend,
   and title. Exit: `examples/plot_demo` emits a corpus of SVGs
-  byte-identical across the five targets — the standard library's
+  byte-identical across the four targets — the standard library's
   golden standard.
 - **C. T1 charts.** The dataset chart functions (`plot.scatter`,
   `plot.hist`, `plot.box`, …): descriptives, binning, KDE, ECDF, box
@@ -735,25 +735,22 @@ Made explicit so they can be decided deliberately rather than
 discovered mid-implementation:
 
 1. **Numeric method-dispatch parity (`c`, `wasm`, `beam`)** — a
-   blocker, not a nicety. Likely the same lowering the `ocaml` and
-   `typescript` emitters already do.
-2. **The `ocaml` specialization defect** the spike hit
-   (`non-native expression in specialized body`, `Type_ref margin_t`).
-   A bug report, not a design item; file it first.
-3. **Float math goes in a standard-library `math` package** (decision
-   2026-10-12): pure Emo, all five targets, scoped to plotting's needs
+   blocker, not a nicety. Likely the same lowering the `typescript`
+   emitter already does.
+2. **Float math goes in a standard-library `math` package** (decision
+   2026-10-12): pure Emo, all four targets, scoped to plotting's needs
    for now — `exp`, `log`, `log10`, `pow`, `sqrt`, `min`, `max`, `abs`,
    `clamp`, `e`, `pi`; trigonometry deferred; `normal_quantile` and
    `normal_cdf` internal to `plot`. Its opt-in `foreign def` fast path on
-   `c`/`ocaml` is documented as target-pinned and spelled with separate
+   `c` is documented as target-pinned and spelled with separate
    `*_native` functions. Not in the core, and not package-private. The `CHECK.md` entry already records that the
    current primitives are partial across targets, so this is a
    known-open area rather than a surprise.
-4. **Default parameters** — build the library on the `with_*` style
+3. **Default parameters** — build the library on the `with_*` style
    design first (see "The API in Emo"), which needs no language
    change; let real chart code decide whether parameter defaults earn
    their place, with a second consumer.
-5. **No new syntax.** A plotting library should be expressible in the
+4. **No new syntax.** A plotting library should be expressible in the
    language as it stands; if it needs a construct, that is evidence
    the construct is wrong, not the library.
 
@@ -840,7 +837,7 @@ T0 + T1.
    for missing numbers; built and validated by `plot.table(numbers, labels)`
    (all present) or `plot.table_missing(numbers, presence, labels)`;
    dataset channels named by a `Map[String, String]`.
-5. **Package — one `plot`**, declaring the five hosted targets; the
+5. **Package — one `plot`**, declaring the four hosted targets; the
    dataset charts live at the root and the low-level marks in the
    `plot.mark` submodule.
 6. **Math — a standard-library `math` package**, pure Emo and
@@ -872,7 +869,7 @@ T0 + T1.
 14. **Array-only declarative tree** — no trailing-block spelling.
 15. **Native math fast path — separate `*_native` names.** `math.exp`
     is the pure, byte-identical implementation; `math.exp_native` is
-    the opt-in `c`/`ocaml` `foreign def` fast path, visibly different
+    the opt-in `c` `foreign def` fast path, visibly different
     at the call site. Superseded 2026-10-24, before any of it shipped:
     the natives moved into the separate `fastmath` package,
     unsuffixed — the package qualifier says native (Step 54).
@@ -900,7 +897,7 @@ T0 + T1.
 21. **Color — `(Int64, Int64, Int64)`, 0–255.** Opacity is separate;
     `plot.rgb` validates the range; colormaps interpolate in `Float64`.
 22. **Output buffer — `bytes.Sink` behind a thin internal `Buffer`**,
-    the standard library's chunked in-memory sink on all five hosted
+    the standard library's chunked in-memory sink on all four hosted
     targets; the facade adds the `write_f64`/`write_int`/`write_color`
     helpers and answers the sink's bytes through `join`.
 23. **Faceting — sorted levels, rows × cols, `Share.all` by default,

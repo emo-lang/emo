@@ -270,7 +270,7 @@ let capture_io (f : unit -> 'a) : 'a * string * string =
 (* Runs an in-process build with its compiler and subprocess diagnostics
    captured per case: on the expected exit code the build's progress
    chatter is discarded, and on any other exit code (or exception) the
-   failure message carries what cc, erlc, ocamlopt or the emitter wrote. *)
+   failure message carries what cc, erlc or the emitter wrote. *)
 let check_build ?(label = "build") ?(expected = 0) (f : unit -> int) : unit =
   match capture_io_result f with
   | Ok code, _, _ when code = expected -> ()

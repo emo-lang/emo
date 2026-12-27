@@ -30,7 +30,7 @@ page.screenshot()   // (R, Bytes) — a PNG, decoded out of the driver's base64
 page.close()        // (R, Page)
 ```
 
-Targets: `["ocaml", "c", "typescript"]` (it builds on `websocket`,
+Targets: `["c", "typescript"]` (it builds on `websocket`,
 `json`, and `base64`). Reference:
 [`docs/stdlib/playwright.md`](playwright.md) · Demo:
 `examples/playwright_demo`.
@@ -89,7 +89,7 @@ into `Bytes`. On `typescript` the base64 package's own String carrier
 applies to the decoded form: a PNG is arbitrary bytes, so the honest
 read of a screenshot on that target is through `Bytes` from an exact
 alphabet — base64 is exact by construction, and the decode is byte
-exact on `ocaml` and `c`.
+exact on `c`.
 
 ## Errors
 

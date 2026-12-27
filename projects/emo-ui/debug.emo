@@ -10,7 +10,7 @@
 // What may be interpolated is deliberately narrow — `String`, `Int64`,
 // `Bool` and a `Float64` — because printing an enum or a tuple is not
 // the same bytes on every target: `(R.ok, 12.5)` prints as `(ok, 12.5)`
-// on the interpreter, `ocaml` and `c`, and as `(R.ok, 12.5)` on
+// on the interpreter and `c`, and as `(R.ok, 12.5)` on
 // `typescript` (`CHECK.md`, cross-target printing). So `align_name` and
 // `extent` destructure instead of interpolating, and a style's enum and
 // pair slots never reach a golden as themselves.

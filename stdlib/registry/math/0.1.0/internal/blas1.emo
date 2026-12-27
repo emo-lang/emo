@@ -2,7 +2,7 @@
 // names are the vocabulary — dot, nrm2, asum, iamax, scal, axpy — and
 // the arrays are values, so scal and axpy answer fresh arrays and never
 // touch the caller's. Every accumulation walks the array front to back
-// in one fixed order, which is what makes the five targets answer
+// in one fixed order, which is what makes the four targets answer
 // byte-for-byte; the kernels add no precision and reorder nothing.
 // Mismatched lengths raise, and a non-finite element follows plain IEEE
 // arithmetic — the caller filters its data, as the package header says.

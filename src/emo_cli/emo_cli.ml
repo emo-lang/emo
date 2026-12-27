@@ -169,60 +169,16 @@ let run_file ~(file : string) ~(color : bool) ~(error_limit : int) : int =
 (* ---- `emo build`: compile to a native binary ----
 
    Pipeline: resolve + check the project (the same static stages as
-   `emo run`), lower every module to the IR, emit OCaml, and hand the
-   files to the OCaml toolchain. The runtime rides the compiler as
-   generated data (step 25), so the toolchain alone decides whether the
-   target can build, on any installation shape. *)
+   `emo run`), lower every module to the IR, and hand the program to the
+   chosen target's emitter. The target runtimes ride the compiler as
+   generated data (step 25), so the target's toolchain alone decides
+   whether the build can run, on any installation shape. *)
 
-(* The OCaml toolchain comes from the opam switch: PATH first, then the
-   switch prefixes under ~/.opam (dune test actions run without the opam
-   environment). The switch scan checks the tool only — whether the
-   runtime's own packages are present is [ocaml_target_ok]'s question,
-   answered the same way on every installation shape (step 25). *)
-let find_ocamlfind () : string =
-  let has_tool sw =
-    Sys.file_exists (Filename.concat (Filename.concat sw "bin") "ocamlfind")
-  in
-  let switch_bin sw = Filename.concat (Filename.concat sw "bin") "ocamlfind" in
-  let home = Sys.getenv_opt "HOME" |> Option.value ~default:"" in
-  let opam_dir = Filename.concat home ".opam" in
-  let from_prefix =
-    match Sys.getenv_opt "OPAM_SWITCH_PREFIX" with
-    | Some prefix when has_tool prefix -> Some (switch_bin prefix)
-    | _ -> None
-  in
-  match from_prefix with
-  | Some path -> path
-  | None -> (
-      let entries =
-        if Sys.file_exists opam_dir then
-          Array.to_list (Sys.readdir opam_dir)
-          |> List.filter (fun e -> e <> "config" && e <> "config.lock")
-          |> List.filter (fun sw -> has_tool (Filename.concat opam_dir sw))
-          |> List.sort (fun a b -> compare b a)
-        else []
-      in
-      match entries with
-      | sw :: _ -> switch_bin (Filename.concat opam_dir sw)
-      | [] -> "ocamlfind")
-
-(* Whether the ocaml target can run at all: ocamlfind with the unix and
-   ssl packages the runtime itself uses. The runtime rides the compiler
-   as generated data, so nothing about the emo installation matters —
-   only the target's toolchain (step 25). `emo build --target ocaml`
-   refuses on this with the fix named, and `emo doctor` reports it per
-   target. *)
 (* Probes answer in milliseconds or not at all, so they get a short
    deadline — and a probe that hangs answers no better than one that
    fails: the tool is reported as missing or broken rather than left
    holding the command. Everything the toolchain actually runs goes
    through [Emo_tool.run_status] with its own, much longer, deadline. *)
-
-let probe_ok ?(timeout = Emo_tool.probe_deadline) (cmd : string) : bool =
-  match Emo_tool.run_status ~timeout cmd with
-  | 0 -> true
-  | _ -> false
-  | exception Emo_tool.Timeout _ -> false
 
 let probe_first_line ?(timeout = Emo_tool.probe_deadline) (cmd : string) :
     string =
@@ -243,17 +199,9 @@ let riscv_binutils_prefix () : string option =
     (fun p -> tool_exists (p ^ "-as") && tool_exists (p ^ "-ld"))
     [ "riscv64-unknown-elf"; "riscv64-elf" ]
 
-let ocaml_target_ok () : bool =
-  let found = find_ocamlfind () in
-  (if found = "ocamlfind" then tool_exists "ocamlfind" else true)
-  && probe_ok
-       (Printf.sprintf "%s query unix ssl >/dev/null 2>&1"
-          (Filename.quote found))
-
 (* The build command: entry file → artifact at [-o] (default: the
    entry's stem in the current directory). The target picks the
-   backend: ocaml (default) emits OCaml compiled by the OCaml
-   toolchain; c emits C compiled by the system cc into a standalone
+   backend: c emits C compiled by the system cc into a standalone
    binary; typescript emits one self-contained .ts file that runs on
    Node. A
    `package.emo` is a manifest rather than a program, so it is refused
@@ -265,8 +213,7 @@ let ocaml_target_ok () : bool =
 let compiler_key = lazy (Digest.to_hex (Digest.file Sys.executable_name))
 
 (* The c target's compiler: `EMO_CC` names a cross compiler or a wrapper
-   (the EmoOS sysroot's `riscv64-emoos-gcc`), the host's `cc` otherwise.
-   The OCaml target's stub compiler and `emo doctor` stay the host's. *)
+   (the EmoOS sysroot's `riscv64-emoos-gcc`), the host's `cc` otherwise. *)
 let c_target_cc () =
   match Sys.getenv_opt "EMO_CC" with
   | Some c when String.trim c <> "" -> c
@@ -452,15 +399,15 @@ let write_cache_string ~(cache_file : string) (contents : string) : unit =
     (try Sys.remove tmp with _ -> ());
     raise exn
 
-(* ---- The compiled runtimes: shared across builds ----
+(* ---- The compiled runtime: shared across builds ----
 
-   Both native targets compile the compiler's fixed runtime into every
+   The c target compiles the compiler's fixed runtime into every
    program's build directory, and that compile dominates a small build
-   (about 0.8 s of clang -O2 or ocamlopt). The runtime is the same for
-   every program, so its object is kept in the user cache, named by the
+   (about 0.8 s of clang -O2). The runtime is the same for every
+   program, so its object is kept in the user cache, named by the
    digest of everything that determines it — the runtime sources, the
    compile flags and the toolchain — and a fresh .emo-build pays the
-   toolchain once per runtime shape instead of once per program. Every
+   toolchain once instead of once per program. Every
    publication lands by rename, and a cache hit is only taken when its
    files are complete; a cache failure falls back to the build
    directory's own compile. *)
@@ -525,88 +472,9 @@ let cached_c_runtime ~(build_dir : string) ~(cc : string)
       end
     with _ -> None
 
-(* The ocaml target's runtime modules (cmi, cmx, o): installed into
-   [build_dir] from the cache, or compiled there when the cache cannot
-   hold them. Answers the toolchain's exit code, the caller's to report. *)
-let cached_ocaml_runtime ~(build_dir : string) ~(ocamlfind : string)
-    ~(switch_bin : string) : int =
-  let names =
-    [ "emo_ocaml_runtime.cmi"; "emo_ocaml_runtime.cmx"; "emo_ocaml_runtime.o" ]
-  in
-  let present dir =
-    List.for_all (fun n -> has_bytes (Filename.concat dir n)) names
-  in
-  let install_from dir =
-    List.iter
-      (fun n ->
-        copy_file_bytes (Filename.concat dir n) (Filename.concat build_dir n))
-      names
-  in
-  let compile_in dir =
-    let cmd =
-      Printf.sprintf
-        "cd %s && PATH=%s:$PATH %s ocamlopt -package unix,ssl -c \
-         emo_ocaml_runtime.ml"
-        (Filename.quote dir)
-        (Filename.quote switch_bin)
-        (Filename.quote ocamlfind)
-    in
-    Emo_tool.run_status cmd
-  in
-  let key =
-    Digest.to_hex
-      (Digest.string
-         (String.concat "\000"
-            [
-              "ocaml-runtime-v1";
-              ocamlfind;
-              switch_bin;
-              Emo_codegen.ocaml_runtime_ml;
-            ]))
-  in
-  let dir = Filename.concat (runtime_cache_root ()) "ocaml" in
-  let entry = Filename.concat dir key in
-  if present entry then
-    begin try
-      install_from entry;
-      0
-    with _ -> compile_in build_dir
-    end
-  else
-    try
-      ensure_dir_tree dir;
-      let tmp = tmp_sibling entry in
-      ensure_dir_tree tmp;
-      let src = Filename.concat tmp "emo_ocaml_runtime.ml" in
-      let oc = open_out_bin src in
-      output_string oc Emo_codegen.ocaml_runtime_ml;
-      close_out oc;
-      let rc = compile_in tmp in
-      if rc = 0 && present tmp then begin
-        (try Unix.rename tmp entry
-         with _ -> (
-           List.iter
-             (fun n -> try Sys.remove (Filename.concat tmp n) with _ -> ())
-             (names @ [ "emo_ocaml_runtime.ml" ]);
-           try Unix.rmdir tmp with _ -> ()));
-        if present entry then begin
-          install_from entry;
-          0
-        end
-        else compile_in build_dir
-      end
-      else begin
-        List.iter
-          (fun n -> try Sys.remove (Filename.concat tmp n) with _ -> ())
-          (names @ [ "emo_ocaml_runtime.ml" ]);
-        (try Unix.rmdir tmp with _ -> ());
-        if rc <> 0 then rc else compile_in build_dir
-      end
-    with _ -> compile_in build_dir
-
-let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
-    ~(cclibs : string list) ~(native : Emo_project.native_inputs)
-    ~(target : string) ~(profile : string) ~(wasi : bool) : int =
+let build_file ~(entry : string) ~(output : string) ~(cclibs : string list)
+    ~(native : Emo_project.native_inputs) ~(target : string) ~(profile : string)
+    ~(wasi : bool) : int =
   (* The profile is the riscv64 image's shape (EmoOS T4.1): "kernel", the
      boot-profile-A image, "user", the U-mode ELF the kernel loads, or
      "app" (emo-desktop A12.1), the disk ELF's shape — the user world
@@ -834,9 +702,9 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                   if uses_tls then cclibs @ [ "-DEMO_HAS_TLS"; "ssl"; "crypto" ]
                   else cclibs
                 in
-                (* Incremental, same scheme as the ocaml arm: the digest of
-               the emitted C, the runtime sources, and the link inputs
-               names the cached binary — an unchanged program skips cc.
+                (* Incremental: the digest of the emitted C, the runtime
+               sources, and the link inputs names the cached binary — an
+               unchanged program skips cc.
                A cclib that names an existing file (a shim object)
                enters by content, so editing the shim invalidates the
                cached binary instead of silently relinking it. *)
@@ -998,163 +866,6 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
                       0
                     end
                 end
-            | "ocaml" ->
-                (* The refusal is installation-independent (step 25): the
-               runtime rides the compiler, so the only question is
-               whether the target's own toolchain — ocamlfind with the
-               unix and ssl packages — is on PATH. Name the fix, never
-               raw ocamlfind output. Exit 69 (unavailable), the sysexits
-               family of 65/66/70. *)
-                if not (ocaml_target_ok ()) then begin
-                  prerr_endline
-                    "emo build: the ocaml target needs the OCaml toolchain on \
-                     PATH — ocamlfind with the unix and ssl packages (opam \
-                     brings both; the c target needs only the system cc)";
-                  69
-                end
-                else
-                  let source = Emo_codegen.emit ~specialize program in
-                  (* Incremental: the digest of the emitted source plus the
-               runtime source names the cached binary — an unchanged
-               program (and unchanged runtime) skips the toolchain
-               entirely, and any runtime change invalidates the cache. *)
-                  let digest =
-                    Digest.to_hex
-                      (Digest.string
-                         (Printf.sprintf "%s|%s|%b|%s|%s" source
-                            Emo_codegen.ocaml_runtime_ml specialize
-                            (String.concat "," cclibs) (Lazy.force compiler_key)))
-                  in
-                  let cache_binary =
-                    Filename.concat build_dir ("cache-" ^ digest)
-                  in
-                  if Sys.file_exists cache_binary then begin
-                    deliver ~output cache_binary;
-                    Printf.printf "built %s (cached)\n" output;
-                    0
-                  end
-                  else begin
-                    (* The runtime and the program are written side by side
-                   and compiled by the target's own toolchain — nothing
-                   is looked up beside the emo binary or in the host
-                   build tree. *)
-                    let ml_path = Filename.concat build_dir "main.ml" in
-                    let oc = open_out_bin ml_path in
-                    output_string oc source;
-                    close_out oc;
-                    let rt_path =
-                      Filename.concat build_dir "emo_ocaml_runtime.ml"
-                    in
-                    let oc = open_out_bin rt_path in
-                    output_string oc Emo_codegen.ocaml_runtime_ml;
-                    close_out oc;
-                    (* The runtime's POSIX stubs (emo_stub_setpgid, the
-                       process-group discipline the Unix module does not
-                       wrap) ride beside it always — a few lines of C,
-                       compiled the ffi_stubs way. ocamlfind invokes its
-                       switch's compiler; the switch's bin dir must be on
-                       PATH for ocamlopt.opt to resolve. *)
-                    let ocamlfind = find_ocamlfind () in
-                    let switch_bin = Filename.dirname ocamlfind in
-                    let stub_c_path =
-                      Filename.concat build_dir "emo_ocaml_stub.c"
-                    in
-                    let oc = open_out_bin stub_c_path in
-                    output_string oc Emo_codegen.ocaml_runtime_stub_c;
-                    close_out oc;
-                    let runtime_stub_obj =
-                      let obj_path =
-                        Filename.concat build_dir "emo_ocaml_stub.o"
-                      in
-                      let stdlib_dir =
-                        Filename.concat
-                          (Filename.concat switch_bin "..")
-                          "lib/ocaml"
-                      in
-                      let cc_cmd =
-                        Printf.sprintf "cc -O2 -I %s -c %s -o %s"
-                          (Filename.quote stdlib_dir)
-                          (Filename.quote stub_c_path)
-                          (Filename.quote obj_path)
-                      in
-                      if Emo_tool.run_status cc_cmd <> 0 then
-                        raise Stub_cc_failed;
-                      Printf.sprintf " %s" (Filename.quote obj_path)
-                    in
-                    (* Foreign bindings get a compiled C wrapper
-                   (ffi_stubs): ocaml's stdlib headers live in the
-                   switch, so cc can find caml/mlvalues.h there. *)
-                    let stub_obj =
-                      let stubs = Emo_codegen.ffi_stubs program in
-                      if stubs = "" then ""
-                      else begin
-                        let c_path = Filename.concat build_dir "ffi_stubs.c" in
-                        let oc = open_out_bin c_path in
-                        output_string oc stubs;
-                        close_out oc;
-                        let obj_path =
-                          Filename.concat build_dir "ffi_stubs.o"
-                        in
-                        let stdlib_dir =
-                          Filename.concat
-                            (Filename.concat switch_bin "..")
-                            "lib/ocaml"
-                        in
-                        let cc_cmd =
-                          Printf.sprintf "cc -O2 -I %s -c %s -o %s"
-                            (Filename.quote stdlib_dir)
-                            (Filename.quote c_path) (Filename.quote obj_path)
-                        in
-                        if Emo_tool.run_status cc_cmd <> 0 then
-                          raise Stub_cc_failed;
-                        Printf.sprintf " %s" (Filename.quote obj_path)
-                      end
-                    in
-                    let cclib_flags =
-                      String.concat " "
-                        (List.concat_map
-                           (fun lib -> [ "-cclib"; "-l" ^ lib ])
-                           cclibs)
-                    in
-                    (* Two invocations: the runtime compiles alone (it never
-                   opens itself), then the program links against it with
-                   -open, so the emitter's qualified paths resolve
-                   without touching the emitted source. ocamlfind brings
-                   only the runtime's own packages (unix, ssl). The
-                   runtime's compile is the same for every program, so
-                   its modules come from the shared cache when they are
-                   there (see [cached_ocaml_runtime]). *)
-                    let link_cmd =
-                      Printf.sprintf
-                        "PATH=%s:$PATH %s ocamlopt -package unix,ssl -linkpkg \
-                         -I %s -open Emo_ocaml_runtime %s %s %s %s %s -o %s"
-                        (Filename.quote switch_bin)
-                        (Filename.quote ocamlfind) (Filename.quote build_dir)
-                        (Filename.quote
-                           (Filename.concat build_dir "emo_ocaml_runtime.cmx"))
-                        (Filename.quote ml_path) cclib_flags stub_obj
-                        runtime_stub_obj (Filename.quote output)
-                    in
-                    let exit_code =
-                      cached_ocaml_runtime ~build_dir ~ocamlfind ~switch_bin
-                    in
-                    let exit_code =
-                      if exit_code <> 0 then exit_code
-                      else Emo_tool.run_status link_cmd
-                    in
-                    if exit_code <> 0 then begin
-                      prerr_endline
-                        (Printf.sprintf
-                           "emo build: the OCaml toolchain failed (exit %d)"
-                           exit_code);
-                      70
-                    end
-                    else begin
-                      store_cache ~src:output ~cache_file:cache_binary;
-                      Printf.printf "built %s\n" output;
-                      0
-                    end
-                  end
             | "riscv64" ->
                 (* Emit RV64 assembly for the GNU cross binutils: one
                freestanding ELF that boots under QEMU or on the machine
@@ -1275,8 +986,8 @@ let build_file ~(entry : string) ~(output : string) ~(specialize : bool)
             | other ->
                 prerr_endline
                   (Printf.sprintf
-                     "emo build: unknown target `%s` (ocaml, c, typescript, \
-                      wasm, beam, riscv64)"
+                     "emo build: unknown target `%s` (c, typescript, wasm, \
+                      beam, riscv64)"
                      other);
                 65
           with
@@ -1328,11 +1039,6 @@ let build =
       & info [ "o" ] ~docv:"FILE"
           ~doc:"Output binary (default: the entry's stem).")
   in
-  let no_specialize =
-    Arg.(
-      value & flag
-      & info [ "no-specialize" ] ~doc:"Disable Stage B specialization.")
-  in
   let cclib =
     Arg.(
       value & opt_all string []
@@ -1344,8 +1050,8 @@ let build =
       & opt (some string) None
       & info [ "t"; "target" ] ~docv:"TARGET"
           ~doc:
-            "The compilation target (required): c, ocaml, typescript, wasm, \
-             beam, or riscv64.")
+            "The compilation target (required): c, typescript, wasm, beam, or \
+             riscv64.")
   in
   let profile =
     Arg.(
@@ -1365,7 +1071,7 @@ let build =
             "wasm: wrap the module as a WASI 0.3 command component (runs under \
              wasmtime 46+).")
   in
-  let build entry output no_specialize cclibs target profile wasi locked =
+  let build entry output cclibs target profile wasi locked =
     (match locked_guard ~locked with Some code -> exit code | None -> ());
     let out =
       match output with
@@ -1375,8 +1081,8 @@ let build =
           stem
     in
     match
-      build_file ~entry ~output:out ~specialize:(not no_specialize) ~cclibs
-        ~native:Emo_project.no_native_inputs ~target ~profile ~wasi
+      build_file ~entry ~output:out ~cclibs ~native:Emo_project.no_native_inputs
+        ~target ~profile ~wasi
     with
     | 0 -> Cmd.Exit.ok
     | code -> exit code
@@ -1384,8 +1090,8 @@ let build =
   Cmd.v
     (Cmd.info "build" ~doc:"Compile an Emo program.")
     Term.(
-      const build $ entry $ output $ no_specialize $ cclib $ target $ profile
-      $ wasi $ locked_flag ())
+      const build $ entry $ output $ cclib $ target $ profile $ wasi
+      $ locked_flag ())
 
 (* `emo check`: the static stages only, over the whole module tree. A
    `package.emo` is a manifest rather than a module, so it is read the way
@@ -1501,7 +1207,7 @@ let run =
         end;
         let elf = Filename.concat build_dir "emo_run.elf" in
         let code =
-          build_file ~entry:file ~output:elf ~specialize:false ~cclibs:[]
+          build_file ~entry:file ~output:elf ~cclibs:[]
             ~native:Emo_project.no_native_inputs ~target:"riscv64"
             ~profile:"kernel" ~wasi:false
         in
@@ -1532,7 +1238,7 @@ let run =
         end;
         let wasm_out = Filename.concat build_dir "emo_run" in
         let code =
-          build_file ~entry:file ~output:wasm_out ~specialize:false ~cclibs:[]
+          build_file ~entry:file ~output:wasm_out ~cclibs:[]
             ~native:Emo_project.no_native_inputs ~target:"wasm"
             ~profile:"kernel" ~wasi
         in
@@ -1610,7 +1316,7 @@ let run =
         end;
         let out = Filename.concat build_dir "emo_run" in
         let code =
-          build_file ~entry:file ~output:out ~specialize:false ~cclibs:[]
+          build_file ~entry:file ~output:out ~cclibs:[]
             ~native:Emo_project.no_native_inputs ~target:"beam"
             ~profile:"kernel" ~wasi:false
         in
@@ -2886,11 +2592,7 @@ let cc_smoke () : (unit, string) result =
       if out = "emo" then Ok () else Error "the cc smoke binary did not run"
     end
 
-(* The ocaml target's check: ocamlfind with the unix and ssl packages
-   the runtime itself uses — the same question on every installation
-   shape, since the runtime rides the compiler (step 25). *)
 let doctor ~(emit : string -> unit) : int =
-  let ocaml_ok = ocaml_target_ok () in
   emit (Printf.sprintf "emo %s" version);
   emit "stdlib: embedded in the binary";
   let broken = ref false in
@@ -2911,14 +2613,6 @@ let doctor ~(emit : string -> unit) : int =
       broken := true;
       line "c:" (broken_text ^ " — " ^ why);
       detail "the c target needs a C compiler");
-  if ocaml_ok then (
-    line "ocaml:" ok_text;
-    detail "ocamlfind with the unix and ssl packages found")
-  else (
-    line "ocaml:" warn_text;
-    detail
-      "the ocaml target needs the OCaml toolchain on PATH (ocamlfind with the \
-       unix and ssl packages)");
   if tool_exists "node" then line "typescript:" (ok_text ^ tool_version "node")
   else (
     line "typescript:" warn_text;
@@ -3059,8 +2753,8 @@ let scaffold ~(path : string) : int =
   // This package's own version: exact major.minor.patch.
   version = "0.1.0"
   // The backends this package runs and builds on. Known targets:
-  // "ocaml", "c", "wasm", "typescript", "beam", "riscv64".
-  targets = ["ocaml", "c"]
+  // "c", "wasm", "typescript", "beam", "riscv64".
+  targets = ["c"]
   // Optional: system libraries the c target links, as bare names.
   // link = ["sqlite3"]
 
@@ -3219,8 +2913,8 @@ let scaffold_package ~(name : string) ~(path : string) : int =
   // existing version is rejected — bump it before re-publishing.
   version = "0.1.0"
   // The backends this package runs and builds on. Known targets:
-  // "ocaml", "c", "wasm", "typescript", "beam", "riscv64".
-  targets = ["ocaml", "c"]
+  // "c", "wasm", "typescript", "beam", "riscv64".
+  targets = ["c"]
   // Optional: system libraries the c target links, as bare names.
   // link = ["sqlite3"]
 
@@ -3362,8 +3056,8 @@ let emoji_build ~(dir : string) : int =
                   (Filename.concat ".emo-build" ("emoji_" ^ target))
               in
               let code =
-                build_file ~entry ~output ~specialize:true ~cclibs:[]
-                  ~native:own_native ~target ~profile:"kernel" ~wasi:false
+                build_file ~entry ~output ~cclibs:[] ~native:own_native ~target
+                  ~profile:"kernel" ~wasi:false
               in
               (target, code))
             m.Emo_pkg.targets

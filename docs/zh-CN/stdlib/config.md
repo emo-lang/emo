@@ -129,4 +129,4 @@ case config.eval_source(source, env(), config.default_budget) {
 
 ## 目标
 
-`["ocaml", "c", "typescript", "wasm", "beam"]`——纯 Emo，因此每个托管目标答案一致。指南：[`docs/zh-CN/intro/configuration.md`](../intro/configuration.md) · 示例：`examples/config_demo`。编译器自己的受限 runner（`src/emo_eval`，用于 `package.emo` manifest 与编译期宏）遵循同样的原则，但运行在工具链内部、在任何程序存在之前。
+`["c", "typescript", "wasm", "beam"]`——纯 Emo，因此每个托管目标答案一致。指南：[`docs/zh-CN/intro/configuration.md`](../intro/configuration.md) · 示例：`examples/config_demo`。编译器自己的受限 runner（`src/emo_eval`，用于 `package.emo` manifest 与编译期宏）遵循同样的原则，但运行在工具链内部、在任何程序存在之前。

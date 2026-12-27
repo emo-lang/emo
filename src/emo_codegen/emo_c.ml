@@ -1,7 +1,6 @@
 (* The C backend: the IR lowered to one C translation unit that the
    system cc compiles next to the Emo runtime sources into a single
-   standalone binary — no OCaml runtime (plan/step-23-c-target.md;
-   docs/ocaml-backend.md records the emit-and-delegate precedent).
+   standalone binary — no OCaml runtime (plan/step-23-c-target.md).
 
    The two-world structure starts at the signature: native types cross
    as C scalars, and the dynamic world's tagged word arrives with its
@@ -736,7 +735,7 @@ and emit_runtime_impl env (use_ty : Emo_check.t) (name : string)
         (arg 0 Emo_check.String) (arg 1 Emo_check.Int64)
         (arg 2 Emo_check.String) (arg 3 Emo_check.String)
         (arg 4 Emo_check.String) (arg 5 Emo_check.Bool)
-  (* ---- the os module: synchronous POSIX syscalls (ocaml/c targets) ---- *)
+  (* ---- the os module: synchronous POSIX syscalls ---- *)
   | "os_getpid" ->
       let v = Printf.sprintf "emo_os_getpid()" in
       if is_dyn use_ty then Printf.sprintf "emo_box_i64(%s)" v else v

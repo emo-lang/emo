@@ -130,8 +130,7 @@ let parity_metal_tests =
         Emo_test_support.check_build ~label:"os example riscv64 build"
           (fun () ->
             in_dir dir (fun () ->
-                Emo_cli.build_file ~entry:"main.emo" ~output:out_elf
-                  ~specialize:false ~cclibs:[]
+                Emo_cli.build_file ~entry:"main.emo" ~output:out_elf ~cclibs:[]
                   ~native:Emo_project.no_native_inputs ~target:"riscv64"
                   ~profile:"kernel" ~wasi:false));
         (* The serial input rides a named pipe, written only after the
@@ -394,9 +393,8 @@ let smoke_tests =
         let hello_exit =
           in_dir (Filename.concat scratch "hello") (fun () ->
               Emo_cli.build_file ~entry:"main.emo" ~output:"../hello.elf"
-                ~specialize:false ~cclibs:[]
-                ~native:Emo_project.no_native_inputs ~target:"riscv64"
-                ~profile:"user" ~wasi:false)
+                ~cclibs:[] ~native:Emo_project.no_native_inputs
+                ~target:"riscv64" ~profile:"user" ~wasi:false)
         in
         Alcotest.(check int) "user build exit" 0 hello_exit;
         let app_build name =
@@ -407,9 +405,8 @@ let smoke_tests =
                    back. *)
                 Emo_cli.build_file ~entry:"main.emo"
                   ~output:(Filename.concat scratch (name ^ ".elf"))
-                  ~specialize:false ~cclibs:[]
-                  ~native:Emo_project.no_native_inputs ~target:"riscv64"
-                  ~profile:"app" ~wasi:false)
+                  ~cclibs:[] ~native:Emo_project.no_native_inputs
+                  ~target:"riscv64" ~profile:"app" ~wasi:false)
           in
           Alcotest.(check int) (name ^ " build exit") 0 exit_code
         in
@@ -470,9 +467,8 @@ let smoke_tests =
         Emo_test_support.check_build ~label:"os corpus riscv64 build" (fun () ->
             in_dir scratch (fun () ->
                 Emo_cli.build_file ~entry:"main.emo" ~output:"main.elf"
-                  ~specialize:false ~cclibs:[]
-                  ~native:Emo_project.no_native_inputs ~target:"riscv64"
-                  ~profile:"kernel" ~wasi:false));
+                  ~cclibs:[] ~native:Emo_project.no_native_inputs
+                  ~target:"riscv64" ~profile:"kernel" ~wasi:false));
         (* The corpus leg (emo-desktop A7.3, A8.3): run.sh asserts the
            loop's four frame digests out of the fb frame golden's
            `expected.txt` — the file the fb gate pins across every
@@ -678,8 +674,7 @@ let gc_metal_tests =
         let demo_elf = Filename.concat root "gc-demo.elf" in
         let demo_exit =
           in_dir demo_dir (fun () ->
-              Emo_cli.build_file ~entry:"main.emo" ~output:demo_elf
-                ~specialize:false ~cclibs:[]
+              Emo_cli.build_file ~entry:"main.emo" ~output:demo_elf ~cclibs:[]
                 ~native:Emo_project.no_native_inputs ~target:"riscv64"
                 ~profile:"user" ~wasi:false)
         in
@@ -859,9 +854,8 @@ let gc_metal_tests =
             in_dir (Filename.concat kernel name) (fun () ->
                 Emo_cli.build_file ~entry:"main.emo"
                   ~output:(Filename.concat kernel (name ^ ".elf"))
-                  ~specialize:false ~cclibs:[]
-                  ~native:Emo_project.no_native_inputs ~target:"riscv64"
-                  ~profile:"app" ~wasi:false)
+                  ~cclibs:[] ~native:Emo_project.no_native_inputs
+                  ~target:"riscv64" ~profile:"app" ~wasi:false)
           in
           Alcotest.(check int) (name ^ " build exit") 0 exit_code
         in
@@ -903,8 +897,7 @@ let gc_metal_tests =
         Alcotest.(check int) "the C app build exit" 0 c_exit;
         let kernel_exit =
           in_dir kernel (fun () ->
-              Emo_cli.build_file ~entry:"main.emo" ~output:"main.elf"
-                ~specialize:false ~cclibs:[]
+              Emo_cli.build_file ~entry:"main.emo" ~output:"main.elf" ~cclibs:[]
                 ~native:Emo_project.no_native_inputs ~target:"riscv64"
                 ~profile:"kernel" ~wasi:false)
         in

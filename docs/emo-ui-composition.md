@@ -130,7 +130,7 @@ emits, or into what. It is also the largest single language change on the
 EmoUI table, larger than the checked block/function type that
 [`emo-ui.md`](emo-ui.md) already prices as "a language change of real
 size": the closure representation, the `Block` type, the checker, and
-every one of the six backends would carry the extra parameter, and
+every one of the five backends would carry the extra parameter, and
 `Block` would need a second form that takes it. Compose pays exactly this
 price — the Kotlin compiler plugin adds a `$composer` parameter and a
 changed-flags bitmask to every `@Composable` function — and it is worth
@@ -320,7 +320,7 @@ checked as well as its expressions.
 - **C — a tree literal form in Emo's own grammar.** Parser-level
   desugaring to exactly the nested calls of A. Keeps the checker, the
   `Array[Node]` child list, `patch`, and every backend; costs a real
-  language change (parser, checker, six backends, formatter, LSP) and
+  language change (parser, checker, five backends, formatter, LSP) and
   makes Emo's grammar markup-aware.
 - **D — an external translator to `.emo`.** Templ's shape: its own
   parser in its own files, emitting Emo that the existing checker then
@@ -382,7 +382,7 @@ in both spellings, plus a headless debug backend so the trees render:
 - **B's asymptotic win does not exist yet.** `List` is O(1) to fill, but the hand-written `List -> Array` conversion is a loop over `append`, so its copy count is identical to the naive accumulator's (4480 cells at k=32). `Map.set` + `Map.values()`, by contrast, does **0** array appends and **0** copies at every k on the ladder — the linear route already exists in the runtime, so the conversion should be a runtime primitive over the deque.
 
 What that decides: **B is the step that pays, and it is a container
-question rather than a syntax question.** C's price — parser, checker, six
+question rather than a syntax question.** C's price — parser, checker, five
 backends, formatter, LSP, a grammar that knows about markup — buys the
 brackets, and leaves the 44 builder lines untouched, because a literal
 that "desugars to exactly the nested calls of A" inherits them. C earns
@@ -396,7 +396,7 @@ with no language change at all.
 So: **do B; then D if the ergonomics still hurt; C only if D's second
 toolchain turns out to cost more than a markup-aware grammar.** One
 experiment on two screens supports a claim that size, and no more. The
-target matrix there is not incidental either — of the five hosted
+target matrix there is not incidental either — of the four hosted
 targets, only `typescript` compiles the core today.
 
 **An update, 2026-10-18: D exists.** `projects/emo-ui/translator/`
@@ -432,7 +432,7 @@ never showed up in real code, because real screens so far have small
 and mostly fixed child lists. D's prototype stands as it stood (its
 demo's 52-vs-65 delta unchanged), and its real costs are still
 unpaid: editor support for `.emoui`, span-accurate error mapping, a
-place in the build, and a second syntax documented across six
+place in the build, and a second syntax documented across five
 backends — real money with no customer in the tree. So the standing
 order answers itself: **B, landed; the ergonomics do not still hurt;
 D stays a prototype; C stays out.** The question reopens with a

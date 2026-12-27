@@ -81,7 +81,7 @@ let default_manifest =
   {|package {
   name = "local/scratch"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {}
 }
@@ -156,7 +156,7 @@ println(v + 1)|}
           {|package {
   name = "emo/argv-probe"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "os" = "0.1.0"
@@ -760,8 +760,8 @@ let wasm_goldens =
     "sql_demo";
     "sql_edge";
     "atomic_cell";
-    (* the crypto goldens: pure Emo over Int64 and Bytes, the fifth of
-       the package's five declared targets — WasmGC under Node *)
+    (* the crypto goldens: pure Emo over Int64 and Bytes, one of the
+       package's four declared targets — WasmGC under Node *)
     "crypto_hash";
     "crypto_aead";
     "crypto_sign";
@@ -946,8 +946,7 @@ let beam_examples_tests =
           let out = Filename.concat scratch name in
           Emo_test_support.check_build ~label:(name ^ " beam build") (fun () ->
               in_example name (fun () ->
-                  Emo_cli.build_file ~entry:"main.emo" ~output:out
-                    ~specialize:false ~cclibs:[]
+                  Emo_cli.build_file ~entry:"main.emo" ~output:out ~cclibs:[]
                     ~native:Emo_project.no_native_inputs ~target:"beam"
                     ~profile:"kernel" ~wasi:false));
           let cmd =
@@ -985,9 +984,8 @@ let wasm_examples_tests =
           Emo_test_support.check_build ~label:(name ^ " wasm build") (fun () ->
               in_example name (fun () ->
                   Emo_cli.build_file ~entry:"main.emo" ~output:out_wasm
-                    ~specialize:false ~cclibs:[]
-                    ~native:Emo_project.no_native_inputs ~target:"wasm"
-                    ~profile:"kernel" ~wasi:false));
+                    ~cclibs:[] ~native:Emo_project.no_native_inputs
+                    ~target:"wasm" ~profile:"kernel" ~wasi:false));
           (* The host gates the file doors behind the grants — no grant,
              no file system — so the run hands it the same grant `emo
              run --target wasm` passes, the working directory mounted at
@@ -1104,9 +1102,8 @@ let wasi_examples_tests =
           Emo_test_support.check_build ~label:(name ^ " wasi build") (fun () ->
               in_example name (fun () ->
                   Emo_cli.build_file ~entry:"main.emo" ~output:out_wasm
-                    ~specialize:false ~cclibs:[]
-                    ~native:Emo_project.no_native_inputs ~target:"wasm"
-                    ~profile:"kernel" ~wasi:true));
+                    ~cclibs:[] ~native:Emo_project.no_native_inputs
+                    ~target:"wasm" ~profile:"kernel" ~wasi:true));
           let cmd =
             (* the guest root is a scratch directory of its own, not the
                example's tree directory: dune's sandbox links the tree's
@@ -1502,11 +1499,11 @@ let scratch_entry name source =
    directory is the package root, so the build has to stand there. *)
 let last_build_log = ref ""
 
-let build_entry ~target ?(specialize = false) ?(cclibs = []) entry output =
+let build_entry ~target ?(cclibs = []) entry output =
   let code, out, err =
     Emo_test_support.capture_io (fun () ->
         in_dir (Filename.dirname entry) (fun () ->
-            Emo_cli.build_file ~entry ~output ~specialize ~cclibs
+            Emo_cli.build_file ~entry ~output ~cclibs
               ~native:Emo_project.no_native_inputs ~target ~profile:"kernel"
               ~wasi:false))
   in
@@ -1638,7 +1635,7 @@ println("unreachable")
         {|package {
   name = "emo/wasm-process-refusal"
   version = "0.1.0"
-  targets = ["ocaml", "c", "wasm"]
+  targets = ["c", "wasm"]
 
   deps {
     "os" = "0.1.0"
@@ -1694,7 +1691,7 @@ println("unreachable")
           {|package {
   name = "emo/wasm-kill-refusal"
   version = "0.1.0"
-  targets = ["ocaml", "c", "wasm"]
+  targets = ["c", "wasm"]
 
   deps {
     "os" = "0.1.0"
@@ -1744,7 +1741,7 @@ println("unreachable")
           {|package {
   name = "emo/wasm-waitpid-nohang-refusal"
   version = "0.1.0"
-  targets = ["ocaml", "c", "wasm"]
+  targets = ["c", "wasm"]
 
   deps {
     "os" = "0.1.0"
@@ -1794,7 +1791,7 @@ println("unreachable")
           {|package {
   name = "emo/wasm-setpgid-refusal"
   version = "0.1.0"
-  targets = ["ocaml", "c", "wasm"]
+  targets = ["c", "wasm"]
 
   deps {
     "os" = "0.1.0"
@@ -3551,8 +3548,7 @@ let c_examples_tests =
           in
           Emo_test_support.check_build ~label:(name ^ " c build") (fun () ->
               in_example name (fun () ->
-                  Emo_cli.build_file ~entry:"main.emo" ~output:out_bin
-                    ~specialize:false ~cclibs
+                  Emo_cli.build_file ~entry:"main.emo" ~output:out_bin ~cclibs
                     ~native:Emo_project.no_native_inputs ~target:"c"
                     ~profile:"kernel" ~wasi:false));
           (* A TLS golden runs from its own directory: the program
@@ -3604,7 +3600,7 @@ let c_tls_tests =
 package {
   name = "emo/scratch_c_tls"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "net" = "0.1.0"
@@ -3681,7 +3677,7 @@ case emo.net_tls_connect("localhost", listener.port(), 5.0) {
 package {
   name = "emo/scratch_c_tls_method"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "net" = "0.1.0"
@@ -3773,7 +3769,7 @@ case use(TlsDialer.new(), listener.port()) {
 package {
   name = "emo/scratch_c_tls_ctor"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "net" = "0.1.0"
@@ -3852,7 +3848,7 @@ Dialer.new(listener.port())
 package {
   name = "emo/scratch_c_tls_pins"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "net" = "0.1.0"
@@ -3933,7 +3929,7 @@ case emo.net_tls_connect_insecure("127.0.0.1", self_listener.port(), 5.0) {
 package {
   name = "emo/scratch_c_tls_policy"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "net" = "0.1.0"
@@ -4137,7 +4133,7 @@ println(counter_close(c))
             Alcotest.fail
               (Printf.sprintf "exited %d"
                  (match s with Unix.WEXITED n -> n | _ -> -1)));
-    tc "the native target still refuses Int64 foreign defs" (fun () ->
+    tc "a non-c target still refuses Int64 foreign defs" (fun () ->
         let entry =
           scratch_entry "c-ffi-refuse"
             {|foreign def ident(x Int64) Int64 = "ident"
@@ -4145,7 +4141,7 @@ println(ident(1))
 |}
         in
         let out_bin = Filename.concat (Filename.dirname entry) "native-bin" in
-        let exit_code = build_entry ~target:"ocaml" entry out_bin in
+        let exit_code = build_entry ~target:"wasm" entry out_bin in
         check_build_result "refused" 65 exit_code);
   ]
 
@@ -4736,7 +4732,7 @@ let publish_tests =
                    {|package {
   name = "acme/probe"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   registry = "http://127.0.0.1:%d"
 
   deps {}
@@ -5246,7 +5242,7 @@ username = "u"|}
               {|package {
   name = "acme/hello"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   registry = "http://manifest.example"
 
   deps {}
@@ -5339,9 +5335,8 @@ let riscv64_examples_tests =
             (fun () ->
               in_example name (fun () ->
                   Emo_cli.build_file ~entry:"main.emo" ~output:out_elf
-                    ~specialize:false ~cclibs:[]
-                    ~native:Emo_project.no_native_inputs ~target:"riscv64"
-                    ~profile:"kernel" ~wasi:false));
+                    ~cclibs:[] ~native:Emo_project.no_native_inputs
+                    ~target:"riscv64" ~profile:"kernel" ~wasi:false));
           let cmd =
             Printf.sprintf
               "qemu-system-riscv64 -machine virt -nographic -kernel %s"
@@ -5489,16 +5484,16 @@ let riscv64_profile_tests =
           "exit" 65
           (Emo_cli.build_file ~entry
              ~output:(Filename.concat (Filename.dirname entry) "out")
-             ~specialize:false ~cclibs:[] ~native:Emo_project.no_native_inputs
-             ~target:"c" ~profile:"user" ~wasi:false));
+             ~cclibs:[] ~native:Emo_project.no_native_inputs ~target:"c"
+             ~profile:"user" ~wasi:false));
     tc "an unknown profile refuses by name" (fun () ->
         let entry = scratch_entry "profile-x" {|println("ok")|} in
         Alcotest.(check int)
           "exit" 65
           (Emo_cli.build_file ~entry
              ~output:(Filename.concat (Filename.dirname entry) "out")
-             ~specialize:false ~cclibs:[] ~native:Emo_project.no_native_inputs
-             ~target:"riscv64" ~profile:"turbo" ~wasi:false));
+             ~cclibs:[] ~native:Emo_project.no_native_inputs ~target:"riscv64"
+             ~profile:"turbo" ~wasi:false));
     tc "the profiles pick their own load addresses" (fun () ->
         Alcotest.(check bool)
           "the kernel profile links where OpenSBI enters" true
@@ -5746,7 +5741,7 @@ println(show({ "n": 41 }))
           [ "user"; "app"; "kernel" ]);
   ]
 
-(* A `foreign def` binds a host symbol on `c` and `ocaml`. On the other
+(* A `foreign def` binds a host symbol on `c`. On the other
    targets the definition is inert: the checker admits the declaration —
    its FFI types are legal on every target — the emitter skips the
    binding, and only a call to it refuses through the emitter's own
@@ -5826,13 +5821,10 @@ let foreign_tests =
             ( "riscv64",
               fun p -> ignore (Emo_codegen.Riscv.emit ~profile:"kernel" p) );
           ]);
-    tc "the c and ocaml targets build a declaration-only program" (fun () ->
+    tc "the c target builds a declaration-only program" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
-        List.iter
-          (fun target ->
-            check_build_result (target ^ " build exit") 0
-              (build foreign_decl_source target "main-decl"))
-          [ "c"; "ocaml" ]);
+        check_build_result "c build exit" 0
+          (build foreign_decl_source "c" "main-decl"));
     tc "a call to a foreign definition refuses off the native targets"
       (fun () ->
         let build_call target = build foreign_call_source target "main-call" in
@@ -5863,78 +5855,12 @@ let foreign_tests =
             check_build_result (target ^ " build exit") 65
               (build foreign_value_source target "main-value"))
           [ "wasm"; "beam"; "typescript"; "riscv64" ]);
-    tc "the c and ocaml targets really call through" (fun () ->
+    tc "the c target really calls through" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry = scratch_entry "foreign-call-c" foreign_call_source in
         let bin = Filename.concat (Filename.dirname entry) "main-call" in
         check_build_result "c build exit" 0 (build_entry ~target:"c" entry bin);
-        check_run "c" (run_cmd (Filename.quote bin)) "2.0\n";
-        check_build_result "ocaml build exit" 0
-          (build foreign_call_source "ocaml" "main-call"));
-  ]
-
-(* Stage B's native emitter lowers an enum `case`'s member and a def
-   taken as a value; a body it cannot model — container literals, or a
-   value of a def that stays dynamic — keeps its dynamic lowerer instead
-   of refusing at emit time. `examples/specialize_shapes` carries the
-   shapes on the ocaml target; the interpreter half runs through the
-   ordinary examples suite. *)
-let specialization_tests =
-  [
-    tc "the shapes example specializes and runs on the ocaml target" (fun () ->
-        let expected =
-          read_file
-            (Filename.concat examples_dir "specialize_shapes/expected.txt")
-        in
-        let bin = Filename.concat scratch "specialize-shapes-bin" in
-        Emo_test_support.check_build ~label:"specialize_shapes ocaml build"
-          (fun () ->
-            in_example "specialize_shapes" (fun () ->
-                Emo_cli.build_file ~entry:"main.emo" ~output:bin
-                  ~specialize:true ~cclibs:[]
-                  ~native:Emo_project.no_native_inputs ~target:"ocaml"
-                  ~profile:"kernel" ~wasi:false));
-        check_run "ocaml" (run_cmd (Filename.quote bin)) expected);
-    tc "a body with container literals stays dynamic and runs" (fun () ->
-        let entry =
-          scratch_entry "specialize-containers"
-            {|def pair(n Int64) Int64 {
-  const p = (n, n + 1)
-  return n
-}
-
-def arr(n Int64) Int64 {
-  const a = [n, n]
-  return n
-}
-
-println(pair(7))
-println(arr(8))
-|}
-        in
-        let bin = Filename.concat (Filename.dirname entry) "main-bin" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"ocaml" ~specialize:true entry bin);
-        check_run "ocaml" (run_cmd (Filename.quote bin)) "7\n8\n");
-    tc "a value of a dynamic def keeps the body dynamic" (fun () ->
-        let entry =
-          scratch_entry "specialize-dynamic-value"
-            {|def apply_it(f Block, n Int64) Int64 {
-  return n
-}
-
-def keep(n Int64) Int64 {
-  const f = apply_it
-  return n
-}
-
-println(keep(5))
-|}
-        in
-        let bin = Filename.concat (Filename.dirname entry) "main-bin" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"ocaml" ~specialize:true entry bin);
-        check_run "ocaml" (run_cmd (Filename.quote bin)) "5\n");
+        check_run "c" (run_cmd (Filename.quote bin)) "2.0\n");
   ]
 
 (* ---- HTTP registry pull: `registry = "..."` in the manifest ----
@@ -6150,11 +6076,11 @@ main()
    declared target and refuses when any target cannot build a dep —
    the standing c-target-only gap, retired here. `--target` narrows to
    one target. The scratch projects pin the bundled standard library's
-   own packages: `base64` builds on all five targets, `syscall` admits
+   own packages: `base64` builds on all four targets, `syscall` admits
    `riscv64` alone. *)
 
 let resolve_targets_tests =
-  let project ?(targets = [ "ocaml" ]) ?(target_override : string option) dep =
+  let project ?(targets = [ "c" ]) ?(target_override : string option) dep =
     let dir = Filename.concat scratch (unique "resolve-targets") in
     ignore (Sys.command ("mkdir -p " ^ Filename.quote dir));
     let oc = open_out_bin (Filename.concat dir "package.emo") in
@@ -6182,12 +6108,12 @@ let resolve_targets_tests =
     tc "a dep every declared target can build resolves" (fun () ->
         Alcotest.(check int)
           "resolve exits 0" 0
-          (project ~targets:[ "ocaml"; "c" ] "base64"));
+          (project ~targets:[ "c" ] "base64"));
     tc "a dep any declared target cannot build refuses, naming the target"
       (fun () ->
         Alcotest.(check int)
           "resolve exits 65" 65
-          (project ~targets:[ "ocaml"; "c" ] "syscall"));
+          (project ~targets:[ "c" ] "syscall"));
     tc "a riscv64-only project resolves its riscv64-only dep" (fun () ->
         Alcotest.(check int)
           "resolve exits 0" 0
@@ -6219,7 +6145,7 @@ let resolve_targets_tests =
     tc "--target resolves for the one target alone" (fun () ->
         Alcotest.(check int)
           "resolve exits 0" 0
-          (project ~targets:[ "ocaml" ] ~target_override:"c" "base64"));
+          (project ~targets:[ "wasm" ] ~target_override:"c" "base64"));
   ]
 
 (* ---- --locked: the recorded resolution is a prerequisite ---- *)
@@ -6477,7 +6403,7 @@ let new_tests =
           (contains manifest {|name = "scaffoldhello"|});
         Alcotest.(check bool)
           "manifest declares the default targets" true
-          (contains manifest {|targets = ["ocaml", "c"]|});
+          (contains manifest {|targets = ["c"]|});
         let main_src = read_file (Filename.concat dir "main.emo") in
         Alcotest.(check bool)
           "main calls the src module" true
@@ -6500,8 +6426,7 @@ let new_tests =
           (in_dir dir (fun () ->
                Emo_cli.check_file ~target:None ~file:entry ~color:false
                  ~error_limit:20));
-        check_build_result "build exit" 0
-          (build_entry ~target:"c" ~specialize:true entry bin);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         let out, _, _ = run_cmd (Filename.quote bin) in
         let first_line = List.hd (String.split_on_char '\n' out) in
         Alcotest.(check string) "binary output" "Hello, world!" first_line);
@@ -6627,9 +6552,9 @@ let emoji_tests =
     tc "emoji build honors every target the manifest declares" (fun () ->
         (* The engine picks the output's stem, and the stem names the BEAM
            module — so the gate has to build under a name a module can
-           carry, on all five targets, not the two the scaffold declares.
-           The beam half of that needs `erlc`, which the scaffold's two
-           targets never did. *)
+           carry, on all four targets, not the one the scaffold declares.
+           The beam half of that needs `erlc`, which the scaffold's target
+           never did. *)
         if not (Lazy.force erlc_available) then Alcotest.skip ();
         let dir = Filename.concat scratch "emojitargets" in
         if Sys.file_exists dir then Emo_project.remove_tree dir;
@@ -6643,7 +6568,7 @@ let emoji_tests =
           {|package {
   name = "acme/emojitargets"
   version = "0.1.0"
-  targets = ["ocaml", "c", "typescript", "wasm", "beam"]
+  targets = ["c", "typescript", "wasm", "beam"]
 
   deps {}
 }
@@ -6829,11 +6754,7 @@ let doctor_tests =
         List.iter
           (fun name ->
             Alcotest.(check bool) ("reports " ^ name) true (contains text name))
-          [ "c:"; "ocaml:"; "typescript:"; "beam:"; "wasm:" ];
-        Alcotest.(check bool)
-          "the ocaml row names the toolchain, not the installation shape" true
-          (contains text "ocamlfind with the unix and ssl packages"
-          || contains text "unavailable");
+          [ "c:"; "typescript:"; "beam:"; "wasm:" ];
         Alcotest.(check bool)
           "the wasm line names the run path or the no-tools story" true
           (contains text "emo run --target wasm"
@@ -7099,7 +7020,7 @@ let check_tests =
                 {|package {
   name = "local/demo"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     "float" = "0.1.0"
@@ -7121,7 +7042,7 @@ let check_tests =
                 {|package {
   name = "local/demo"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
 
   deps {
     float = "0.1.0"
@@ -7292,7 +7213,7 @@ let manifest_entry_tests =
           {|package {
   name = "local/demo"
   version = "0.1.0"
-  targets = ["ocaml"]
+  targets = ["c"]
   deps {}
 }|}
         );
@@ -7317,15 +7238,13 @@ let manifest_entry_tests =
           "exit" 66
           (in_dir dir (fun () ->
                Emo_cli.build_file ~entry:"package.emo" ~output:"manifest-entry"
-                 ~specialize:false ~cclibs:[]
-                 ~native:Emo_project.no_native_inputs ~target:"wasm"
+                 ~cclibs:[] ~native:Emo_project.no_native_inputs ~target:"wasm"
                  ~profile:"kernel" ~wasi:false));
         Emo_test_support.check_build ~label:"manifest-entry wasm build"
           (fun () ->
             in_dir dir (fun () ->
                 Emo_cli.build_file ~entry:"main.emo" ~output:"manifest-entry"
-                  ~specialize:false ~cclibs:[]
-                  ~native:Emo_project.no_native_inputs ~target:"wasm"
+                  ~cclibs:[] ~native:Emo_project.no_native_inputs ~target:"wasm"
                   ~profile:"kernel" ~wasi:false)));
   ]
 
@@ -7349,8 +7268,7 @@ let build_delivery_tests =
               capture_stderr (fun () ->
                   in_dir (Filename.dirname entry) (fun () ->
                       Emo_cli.build_file ~entry:"main.emo" ~output:"out.ts"
-                        ~specialize:false ~cclibs:[]
-                        ~native:Emo_project.no_native_inputs
+                        ~cclibs:[] ~native:Emo_project.no_native_inputs
                         ~target:"typescript" ~profile:"kernel" ~wasi:false)))
         in
         Alcotest.(check int) "exit" 70 exit_code;
@@ -7418,10 +7336,8 @@ let build_delivery_tests =
 (* The defects CHECK.md recorded and their fixes: a message sent on
    typescript arrives as a snapshot, an Int64 pattern literal compares as
    a big integer, a String on typescript is counted in UTF-8 bytes, a
-   `for` loop in a class `init` keeps its value on beam, a module-level
-   `var` counts and reads on the compiled targets, `ocaml` evaluates
-   operands in source order, and a body ending in a store or a binding
-   builds on `ocaml` and answers Void. *)
+   `for` loop in a class `init` keeps its value on beam, and a module-level
+   `var` counts and reads on the compiled targets. *)
 let cross_target_tests =
   [
     tc "a message on typescript arrives as a snapshot" (fun () ->
@@ -7743,85 +7659,6 @@ def bump() Int64 {
                   "erl -noshell -pa %s -eval 'mainapp:main(), erlang:halt(0).'"
                   (Filename.quote dir)))
             expected));
-    tc "ocaml evaluates operands left to right" (fun () ->
-        let entry =
-          scratch_entry "ocaml-eval-order"
-            {|def note(trace Box[String], i Int64) Int64 {
-  trace.replace(trace.read() + "${i}")
-  return i
-}
-
-def two(a Int64, b Int64) Int64 {
-  return a + b
-}
-
-def main() {
-  const trace = Box.new("")
-  const sum = two(note(trace, 1), note(trace, 2))
-  println("${trace.read()} = ${sum}")
-}
-main()
-|}
-        in
-        let bin = Filename.concat (Filename.dirname entry) "main-ocaml-bin" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"ocaml" entry bin);
-        check_run "ocaml" (run_cmd (Filename.quote bin)) "12 = 3\n");
-    tc "an ocaml body ending in a store or a binding answers Void" (fun () ->
-        (* Every no-value statement last in a body, each answer observed:
-           an assignment in an arrow block, both arms of a tail `if`, an
-           element store ending a def, a trailing binding (its
-           initializer still runs, its value is nobody's). *)
-        let entry =
-          scratch_entry "ocaml-fall-off"
-            {|var n = 1
-
-const inc = -> {
-  n = n + 1
-}
-
-const pick = -> (c Bool) {
-  if c {
-    n = 3
-  } else {
-    n = 4
-  }
-}
-
-def note(v Int64) Int64 {
-  println("binding ran")
-  return v
-}
-
-def store(cell Array[Int64]) {
-  var m = cell[0]
-  m = m + 10
-  cell[0] = m
-}
-
-def bind(cell Array[Int64]) {
-  const m = cell[0] + 10
-  cell[0] = m
-  const seen = note(m)
-}
-
-println(inc())
-println(n)
-println(pick(false))
-println(n)
-const cell = [n]
-println(store(cell))
-println(cell[0])
-println(bind(cell))
-println(cell[0])
-|}
-        in
-        let bin = Filename.concat (Filename.dirname entry) "main-ocaml-bin" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"ocaml" entry bin);
-        check_run "ocaml"
-          (run_cmd (Filename.quote bin))
-          "void\n2\nvoid\n4\nvoid\n14\nbinding ran\nvoid\n24\n");
   ]
 
 (* The term package (T48.5): line input and key decoding need no
@@ -8143,8 +7980,6 @@ let check_hosted ?(files = []) name source expected =
     | 0 -> check_run which (run ()) expected
     | n -> Alcotest.failf "%s build exited %d\n%s" which n !last_build_log
   in
-  target "ocaml" "app-ocaml" (fun () ->
-      run_cmd (Filename.quote (Filename.concat dir "app-ocaml")));
   if Lazy.force cc_available then
     target "c" "app-c" (fun () ->
         run_cmd (Filename.quote (Filename.concat dir "app-c")));
@@ -8306,7 +8141,7 @@ let cross_target_refusal_tests =
    instance that arrives through a mailbox binding has no static class,
    and its field read refused the build with an internal error on wasm
    and the beam; a Map arriving the same way had two doors on wasm and
-   refused the other five. Both lower through the runtime now — one
+   refused the other four. Both lower through the runtime now — one
    ref.test on wasm, one pattern on the beam, per class — and a read no
    class can answer refuses with the interpreter's own words: on wasm
    the target's `ABORT: …` and exit 1, on the beam `runtime error: …`
@@ -8459,7 +8294,7 @@ let cross_target_gradual_tests =
    in silence — the driver found nobody runnable and returned. It now
    counts the live processes (all of them blocked receivers at that
    point: one holding a message would have been picked) and refuses with
-   the sentence the interpreter, c, ocaml, and beam answer, in the
+   the sentence the interpreter, c, and beam answer, in the
    target's own envelope. The gate stays silent where the program moves
    on for another reason: a sender still able to wake it. *)
 let wasm_deadlock_tests =
@@ -9070,7 +8905,7 @@ println(served)
      <atomic>\n"
   in
   [
-    tc "the atomic surface answers identically on the interpreter, ocaml, and c"
+    tc "the atomic surface answers identically on the interpreter and c"
       (fun () ->
         let entry = scratch_entry "atomic-surface" source in
         let dir = Filename.dirname entry in
@@ -9079,7 +8914,7 @@ println(served)
           {|package {
   name = "local/scratch"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {}
 }
@@ -9100,16 +8935,11 @@ println(served)
         Alcotest.(check int) "interpreter exit" 0 run_exit;
         Alcotest.(check string)
           "interpreter output" expected (Buffer.contents out);
-        (* Four compiled targets pin the same bytes — the availability
+        (* Three compiled targets pin the same bytes — the availability
            gates mirror check_hosted's. The wasm leg runs program B
            below: the receive-handler lowering cannot see a module const
            yet (the pre-existing gap CHECK.md records), so program A's
-           cross-process sharing pins on these four. *)
-        check_build_result "ocaml build" 0
-          (build_entry ~target:"ocaml" entry (Filename.concat dir "app-ocaml"));
-        check_run "ocaml"
-          (run_cmd (Filename.quote (Filename.concat dir "app-ocaml")))
-          expected;
+           cross-process sharing pins on these three. *)
         if Lazy.force cc_available then begin
           check_build_result "c build" 0
             (build_entry ~target:"c" entry (Filename.concat dir "app-c"));
@@ -9460,7 +9290,7 @@ let atomic_bytes_run_tests =
             {|package {
   name = "local/atomic-bytes-run"
   version = "0.1.0"
-  targets = ["ocaml", "c", "beam"]
+  targets = ["c", "beam"]
 
   deps {
     "time" = "0.1.0"
@@ -9531,10 +9361,8 @@ let atomic_refusal_ops_expected =
   ]
 
 let atomic_refusal_tests =
-  (* the six compiled targets; `emo check` and `emo run` check as `c` *)
-  let every_target =
-    [ "ocaml"; "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
-  in
+  (* the five compiled targets; `emo check` and `emo run` check as `c` *)
+  let every_target = [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ] in
   (* The checker's answer for one program on one target: (code, message)
      per diagnostic, in source order. *)
   let diagnostics target source =
@@ -9669,9 +9497,7 @@ let peek_refusal_expected target =
    process with — so the gradual-step chain and the gradual tail case
    check clean, and the arm without its return still refuses. *)
 let strictness_refusal_tests =
-  let every_target =
-    [ "ocaml"; "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
-  in
+  let every_target = [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ] in
   let diagnostics target source =
     let items, parse_diags =
       Emo_parser.parse_program_with_diagnostics ~file:"main.emo" ~source
@@ -9935,7 +9761,7 @@ let peek_refusal_tests =
               (target ^ ": every refusal is E4028")
               (List.map (fun _ -> "E4028") expected)
               (List.map fst got))
-          [ "ocaml"; "c"; "typescript"; "wasm"; "beam" ]);
+          [ "c"; "typescript"; "wasm"; "beam" ]);
     tc "riscv64 admits the lanes and checks them" (fun () ->
         Alcotest.(check (list (pair string string)))
           "riscv64: the lanes check clean" []
@@ -10047,7 +9873,7 @@ let gc_refusal_tests =
               (target ^ ": every refusal is E4032")
               (List.map (fun _ -> "E4032") expected)
               (List.map fst got))
-          [ "ocaml"; "typescript"; "wasm"; "beam" ]);
+          [ "typescript"; "wasm"; "beam" ]);
     tc "the admitting seats check clean" (fun () ->
         List.iter
           (fun target ->
@@ -10511,7 +10337,7 @@ let beam_pid_tests =
 
 (* TOFIX T-18: `v.is(K)` for a builtin kind K compiles on every target and
    answers by the receiver's kind. A kind a target cannot hold at all
-   (List on riscv64, Ref on wasm/beam/ocaml/typescript, the socket handles
+   (List on riscv64, Ref on wasm/beam/typescript, the socket handles
    on wasm/beam/riscv64) answers false after running the receiver once,
    instead of failing that target's build. *)
 let is_kind_matrix_source =
@@ -10595,10 +10421,6 @@ let cross_target_is_kinds =
         if not (Lazy.force cc_available) then Alcotest.skip ();
         check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
         check_golden (run_cmd (Filename.quote out))
-    | "ocaml" ->
-        check_build_result "build exit" 0
-          (build_entry ~target:"ocaml" entry out);
-        check_golden (run_cmd (Filename.quote out))
     | "typescript" ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         check_build_result "build exit" 0
@@ -10653,8 +10475,7 @@ let cross_target_is_kinds =
         Alcotest.(check string)
           "interpreter output" is_kind_matrix_out (interp_out entry));
   ]
-  @ List.map matrix_target
-      [ "c"; "ocaml"; "typescript"; "wasm"; "beam"; "riscv64" ]
+  @ List.map matrix_target [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
   @ [
       tc "`is(Void)` answers on a Map-held Void and never on `()`" (fun () ->
           let entry = scratch_entry "is-void-gradual" is_void_gradual_source in
@@ -10669,7 +10490,7 @@ let cross_target_is_kinds =
               ("is-void-gradual-" ^ target)
               is_void_gradual_source
               (check_out target is_void_gradual_out)))
-      [ "ocaml"; "typescript"; "wasm"; "beam"; "riscv64" ]
+      [ "typescript"; "wasm"; "beam"; "riscv64" ]
   @ [
       tc "`is(Ref)` on a Ref answers true on the interpreter" (fun () ->
           let entry = scratch_entry "is-ref-interp" is_ref_metal_source in
@@ -10818,8 +10639,7 @@ let cross_target_arg_bind =
   let run_positive ~target name =
     let dir, out = build target name arg_bind_ok_source in
     match target with
-    | "c" | "ocaml" ->
-        check_run target (run_cmd (Filename.quote out)) arg_bind_ok_out
+    | "c" -> check_run target (run_cmd (Filename.quote out)) arg_bind_ok_out
     | "typescript" ->
         check_run target
           (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
@@ -10854,7 +10674,6 @@ let cross_target_arg_bind =
         "runtime error: ",
         70,
         fun () -> if not (Lazy.force cc_available) then Alcotest.skip () );
-      ("ocaml", "error[E3007]: ", 70, fun () -> ());
       ( "typescript",
         "error[E3010]: uncaught exception: ",
         70,
@@ -10908,7 +10727,7 @@ let cross_target_arg_bind =
                 in
                 let text, status =
                   match target with
-                  | "c" | "ocaml" ->
+                  | "c" ->
                       let _, err, s = run_cmd (Filename.quote out) in
                       (err, s)
                   | "typescript" ->
@@ -11048,7 +10867,7 @@ let cross_target_debug_quote =
   in
   let run_built ~target dir out =
     match target with
-    | "c" | "ocaml" -> run_cmd (Filename.quote out)
+    | "c" -> run_cmd (Filename.quote out)
     | "typescript" -> run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
     | "wasm" ->
         run_cmd
@@ -11104,20 +10923,16 @@ let cross_target_debug_quote =
   let map_tests =
     golden_case ~row:"debug map strings" debug_quote_map_source
       debug_quote_map_out
-      [ "c"; "ocaml"; "typescript"; "wasm"; "beam"; "riscv64" ]
+      [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
   in
   let inst_tests =
     golden_case ~row:"debug instance fields" debug_quote_inst_source
       debug_quote_inst_out
-      [ "c"; "ocaml"; "typescript"; "wasm"; "beam" ]
-  in
-  let miss_sentence_in_ocaml =
-    "Failure(\"no key \\\"miss\\\\033\\\\010\\\\n\\\" in this Map\")"
+      [ "c"; "typescript"; "wasm"; "beam" ]
   in
   let miss_targets =
     [
       ("c", "runtime error: " ^ debug_quote_miss_sentence, 70);
-      ("ocaml", miss_sentence_in_ocaml, 2);
       ( "typescript",
         "error[E3010]: uncaught exception: " ^ debug_quote_miss_sentence,
         70 );
@@ -11225,7 +11040,6 @@ let () =
       ("riscv64_refusal", riscv64_refusal_tests);
       ("riscv64_profile", riscv64_profile_tests);
       ("foreign", foreign_tests);
-      ("specialization", specialization_tests);
       ("publish", publish_tests);
       ("login", login_tests);
       ("http_pull", http_pull_tests);

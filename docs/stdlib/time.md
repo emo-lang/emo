@@ -252,7 +252,7 @@ the package's own, and crossing it raises.
 
 ## Targets
 
-`["ocaml", "c", "typescript", "wasm", "beam"]`. The clock half runs
+`["c", "typescript", "wasm", "beam"]`. The clock half runs
 everywhere the package declares — on `wasm` through the two host
 imports (`time_now_ms`, `time_mono_ns`), and on the WASI 0.3
 component (`--wasi`) through `wasi:clocks` — the system clock's
@@ -272,7 +272,7 @@ learns to await — the `os` package's process half is the precedent.
 - The demo: `examples/time_demo` — a fixed moment built from parts,
   every format token, the calendar fields, the between family, the
   conversions, `mono` around a sleep, three ticks ending in `halt`,
-  and one `after` — byte-identical on the interpreter, ocaml, c,
+  and one `after` — byte-identical on the interpreter, c,
   typescript, and beam.
 - The settle record: `CHECK.md` (the `time` entry) and
   `plan/step-81-stdlib-time.md`.

@@ -38,18 +38,15 @@ phrase means its opposite — the division of labor is:
 | `just test` | The full test suite. |
 | `just example [FILTER]` | Golden-test every example one program at a time: each example holding `main.emo` and `expected.txt` runs on the interpreter, and its stdout must match the golden byte for byte. `FILTER` keeps the names containing it; the run's stdout and stderr stay under `.emo-build/example-golden/`. |
 
-## The ocaml target needs only the OCaml toolchain
+## Every target runtime rides inside the binary
 
 Since step 25 (target independence), every target runtime rides inside
-the `emo` binary as generated data — the C runtime, the TypeScript
-prelude, and the ocaml target's standalone runtime
-(`emo_ocaml_runtime.ml`) alike. `emo build --target ocaml` writes the
-runtime and the emitted program side by side and hands both to the
-target's own `ocamlopt`; nothing is looked up beside the binary or in
-the host build tree. The target therefore works on any installation
-shape — a lone release-layout binary included — wherever the OCaml
-toolchain is on PATH: `ocamlfind` with the `unix` and `ssl` packages
-the runtime itself uses (opam brings both). Without it, `emo build`
+the `emo` binary as generated data — the C runtime and the TypeScript
+prelude alike — so nothing is looked up beside the binary or in the host
+build tree. A target therefore works on any installation shape — a lone
+release-layout binary included — wherever its own toolchain is on PATH:
+`cc` for the `c` target, Node for `typescript`, `erlc` for `beam`, and
+the GNU cross binutils and QEMU for `riscv64`. Without it, `emo build`
 and `emo doctor` name the toolchain; there is no source-install
 conditional and no version matching against shipped libraries, because
 none ship.

@@ -3,7 +3,7 @@
 The portable EmoUI core: one node tree type, the typed style and its
 layout vocabulary, the Elm loop with its event tags, and the backend
 interface every platform package implements. It is pure Emo — no
-platform, no FFI — and declares every hosted target: `ocaml`, `c`,
+platform, no FFI — and declares every hosted target: `c`,
 `typescript`, `wasm` and `beam`.
 
 Children are an explicit `Array[Node]`. A trailing block is for
@@ -24,7 +24,7 @@ The proof that the whole surface carries a real application is
 that pans by drag, zooms by wheel, reads a crosshair from the pointer and
 advances a live candle on the clock — a model, a pure `update`, a pure
 `view` and a pure `subs`, its debug form and SVG byte-identical on the
-interpreter and all five compiled targets. It is the reference an
+interpreter and all four compiled targets. It is the reference an
 application is written against.
 
 ## Nodes

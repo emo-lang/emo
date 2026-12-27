@@ -21,8 +21,8 @@ import "io"
 // through. read_line keeps the terminator, because an empty line and
 // the end of the stream must never be the same answer.
 //
-// The module is pure Emo and declares ocaml, c, and wasm — the
-// targets its callers' streams ride today.
+// The module is pure Emo and declares c and wasm — the targets its
+// callers' streams ride today.
 
 // The buffer size reader and writer get when the caller does not name
 // one — Go's defaultBufferSize.

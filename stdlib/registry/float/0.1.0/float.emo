@@ -1,7 +1,7 @@
 // The float package: exact conversion between an IEEE binary64 value
 // and its decimal text, with no host formatting primitive involved.
 // Both directions are plain Int64 arithmetic in internal/decimal.emo,
-// so all five hosted targets answer byte-for-byte.
+// so all four hosted targets answer byte-for-byte.
 //
 // Decode rounds the literal once — to nearest, ties to even, the same
 // answer strtod gives. Encode prints the shortest decimal that reads

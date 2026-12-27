@@ -9,14 +9,14 @@
 // need the speed require this package.
 //
 // There are no domain guards here. `math` raises on overflow because
-// five-target byte-identity cannot produce infinity; this package
+// four-target byte-identity cannot produce infinity; this package
 // returns whatever the host returns — infinity, NaN, a subnormal — and
 // the caller filters its data.
 //
-// The package is pinned to `c` and `ocaml`, the two targets that bind
-// a host symbol: a `require` on any other target fails at load (E5007),
-// and under the interpreter a call raises E3009, which has no foreign
-// implementation to bind.
+// The package is pinned to `c`, the target that binds a host symbol: a
+// `require` on any other target fails at load (E5007), and under the
+// interpreter a call raises E3009, which has no foreign implementation
+// to bind.
 
 // ---- constants ----
 

@@ -6,8 +6,8 @@ and the handler answering with one. Direct style throughout — the
 connection's machinery (keep-alive, bodies, limits, timeouts, graceful
 shutdown) is the package's own, not every program's accept loop. The
 client half of the wire is the [`http`](http.md) package. The
-package declares the `ocaml`, `c`, and `typescript` targets
-(`targets = ["ocaml", "c", "typescript"]`); dependency resolution
+package declares the `c` and `typescript` targets
+(`targets = ["c", "typescript"]`); dependency resolution
 refuses it on every other target. HTTPS rides `net`'s TLS on every one
 of them — the listener decides the scheme.
 
@@ -20,7 +20,7 @@ import "httpd"
 `import "httpd"` needs `"httpd" = "0.1.0"` in the manifest's `deps`
 block. `httpd` runs on the runtime's socket types and pins nothing
 itself, so the program that opens its listener with `net.listen` pins
-`"net" = "0.1.0"` beside it. The package declares the `ocaml`, `c`, and
+`"net" = "0.1.0"` beside it. The package declares the `c` and
 `typescript` targets.
 
 ## Serving
@@ -224,7 +224,7 @@ split.
 
 ## Limitations
 
-- **Three targets.** The package declares `targets = ["ocaml", "c", "typescript"]`;
+- **Two targets.** The package declares `targets = ["c", "typescript"]`;
   resolution refuses it for wasm, BEAM, and riscv64 builds — the same
   coverage `net` declares. On `c`, UDP and `net.resolve` stay refused
   (inherited from `net`).

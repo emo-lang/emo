@@ -13,7 +13,7 @@
 // below take and answer numbers with the `(R.ok, value)` split
 // intact, for code that decides what a failure means.
 //
-// The module is POSIX: it runs on the ocaml and c targets, the targets
+// The module is POSIX: it runs on the c target, the one
 // with a Unix-shaped host. On the wasm target the fd, directory, and
 // working-directory half runs — every call crosses to the host's own
 // file system through the module's syscalls — while the process half
@@ -25,7 +25,7 @@
 //
 // waitpid returns the kernel's raw 16-bit status word, decoded by the
 // wait_* helpers below — the same encoding every Unix kernel uses, so
-// the numbers survive unchanged across the ocaml and c targets. The
+// the numbers survive unchanged across the c target. The
 // wait_* decoders themselves are pure bit arithmetic and run everywhere
 // the package resolves.
 

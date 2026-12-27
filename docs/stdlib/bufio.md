@@ -13,7 +13,7 @@ a caller's own class needs only a matching `read` or `write`. Nothing
 here opens, closes, or owns what it wraps.
 
 The package is pure Emo, so it runs on the targets `os` runs on
-(`ocaml`, `c`, and `wasm`).
+(`c` and `wasm`).
 
 ## Using the package
 

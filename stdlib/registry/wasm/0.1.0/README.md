@@ -130,8 +130,7 @@ registration, or an invocation with its expected values or trap.
 
 The run driver is compiled rather than interpreted: the evaluator is
 correct but slow — a recursion 16,384 wasm frames deep takes it 169 s
-where the `c` leg takes 17 — while the `ocaml` backend emits boxed
-`Int64`. The two share the same source.
+where the `c` leg takes 17. The two share the same source.
 
 ## Why a wasm runtime lives in a language repository
 

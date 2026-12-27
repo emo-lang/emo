@@ -245,5 +245,5 @@ FAIL test.fail.test_bad
 - **仅解释器。** `emo test` 总是解释执行。编译后端不降低断言内建，
   编译构建会把 `test/` 下的每个模块排除在程序之外——测试不被检查、
   不被降低、不被发布。产品模块若调用断言，仍会到达后端的拒绝
-  (wasm、beam、riscv64)或运行时失败(`c`、`ocaml`、`typescript`)，
+  (wasm、beam、riscv64)或运行时失败(`c`、`typescript`)，
   所以请把断言留在 `test/`。

@@ -74,7 +74,7 @@ this milestone; stage 3 of the netlib assessment owns it.
 
 ## The contract differs from `math`
 
-`math` raises on overflow and at its domain edges because five-target
+`math` raises on overflow and at its domain edges because four-target
 byte-identity cannot produce NaN or infinity. This package has no
 guards: the host libm's behavior is the contract, and an out-of-range
 argument returns whatever the host returns — infinity, NaN, a
@@ -82,7 +82,7 @@ subnormal. The caller filters its data before the call.
 
 ## Targets
 
-`ocaml` and `c`, the two targets that bind a host symbol. An `import`
+`c`, the target that binds a host symbol. An `import`
 on any other target fails at load (E5007); under the interpreter, which
 has no foreign implementation to bind, a call raises E3009.
 

@@ -78,17 +78,17 @@ C1 是白送的(它就是普通的 Emo)。C2 需要递归节点类型，而它�
 
 输入已不再是缺口：**T48.5 于 2026-10-18 落地**为标准库 `term` 包，形状同 `sqlite3`(见下方诉求 7)——包自带 C 代码，经 `foreign def` 调用，只支持 `c` target，普通 `require` 即可到达。它提供按行读取、带退出路径恢复的 raw mode、解码后的按键事件(方向键、Home/End、Insert/Delete、Page Up/Page Down、F1–F12、Shift-Tab、Alt、UTF-8 字符)以及终端尺寸;raw mode 下 Ctrl-C 是按键事件。它替换的是 `ui_tui` 的输入源，而不是那条接缝：`Script` 与 `term` 驱动的 reader 都是 `Input`。剩下的是这层接线——`ui_tui` 仍在脚本化输入源上跑——以及 resize 事件(`SIGWINCH`)，后者由包留给 UI 层。
 
-**2026-10-16 已落地(T48.4)**为 `projects/emo-ui/tui/`(包 `emo/ui_tui`)。盒模型以字符格为单位度量核心的 `Style`——列是纵向堆叠、行是横向排列，`padding`/`gap`/`align`/`grow`/`width`/`height` 决定每个子节点的位置——`screen(root, w, h)` 把网格作为数据交回，于是这套算术不必靠字节就能测;`paint(root, w, h)` 把一帧写成 ANSI。因为字符串字面量的转义是最小集合、0x1b 不在其中，转义字节经 `printf("%c", [27])` 发出。`Tui` 在其之上实现 `Backend`，`Input`/`Script` 就是金标所跑的脚本化事件源：字节固定，不碰终端——`run()` 从输入拉取 tag，交给循环的 sink，直到输入说没有了。这个包声明四个能写 stdout 的托管目标;`wasm` 没有 `printf`，不在其中。`c` 当时能编译后端，却拒绝金标那个循环形状(`Global`)——T48.2 留下的那个决定;T48.8 给该 target 补上 def-as-value 之后，语料如今也在 `c` 上跑通。金标逼出的两个 `beam` 降级缺陷(`Block` 值的裸 def 被发射成不可调用的远程 fun;循环体里的 `case` 没有把外层 `var` 的重绑穿出)随后端一起修好，记在 `CHECK.md`。`examples/tui_menu/` 是用法示例：一个由脚本化输入驱动的终端菜单，同一个关口在它声明的每个 target 上检查它。
+**2026-10-16 已落地(T48.4)**为 `projects/emo-ui/tui/`(包 `emo/ui_tui`)。盒模型以字符格为单位度量核心的 `Style`——列是纵向堆叠、行是横向排列，`padding`/`gap`/`align`/`grow`/`width`/`height` 决定每个子节点的位置——`screen(root, w, h)` 把网格作为数据交回，于是这套算术不必靠字节就能测;`paint(root, w, h)` 把一帧写成 ANSI。因为字符串字面量的转义是最小集合、0x1b 不在其中，转义字节经 `printf("%c", [27])` 发出。`Tui` 在其之上实现 `Backend`，`Input`/`Script` 就是金标所跑的脚本化事件源：字节固定，不碰终端——`run()` 从输入拉取 tag，交给循环的 sink，直到输入说没有了。这个包声明三个能写 stdout 的托管目标;`wasm` 没有 `printf`，不在其中。`c` 当时能编译后端，却拒绝金标那个循环形状(`Global`)——T48.2 留下的那个决定;T48.8 给该 target 补上 def-as-value 之后，语料如今也在 `c` 上跑通。金标逼出的两个 `beam` 降级缺陷(`Block` 值的裸 def 被发射成不可调用的远程 fun;循环体里的 `case` 没有把外层 `var` 的重绑穿出)随后端一起修好，记在 `CHECK.md`。`examples/tui_menu/` 是用法示例：一个由脚本化输入驱动的终端菜单，同一个关口在它声明的每个 target 上检查它。
 
 ### Web
 
 诚实的答案是：「Web」是三个不同的产品，只有一个是近的。
 
-- **T0 —— 服务端渲染的 HTML/CSS。** 一个纯 Emo 渲染器，把节点树变成 HTML 与样式表，在五个托管目标上逐字节一致。没有 DOM、没有 JavaScript、没有浏览器 runtime——这正是 `plot` 选择 SVG 时的那一步架构动作：渲染归查看器，场景归库。交互是表单、链接与服务端往返(htmx 形状)，或之后的一条 SSE/WebSocket 通道。这廉价、可测，立刻给内容与表单类 UI 带来「Web」。它是正确的 T0。
+- **T0 —— 服务端渲染的 HTML/CSS。** 一个纯 Emo 渲染器，把节点树变成 HTML 与样式表，在四个托管目标上逐字节一致。没有 DOM、没有 JavaScript、没有浏览器 runtime——这正是 `plot` 选择 SVG 时的那一步架构动作：渲染归查看器，场景归库。交互是表单、链接与服务端往返(htmx 形状)，或之后的一条 SSE/WebSocket 通道。这廉价、可测，立刻给内容与表单类 UI 带来「Web」。它是正确的 T0。
 - **T1 —— DOM 后端。** 一个 Emo 程序，编译成浏览器 bundle，在浏览器里对着 `document`/`Element` 运行。真正的交互在这里。**运行时路径已于 2026-10-18 落地(T48.10)**：TypeScript runtime 拆成无宿主的 `ts_core.ts`、Node host(`ts_node.ts`)与页面 host(`ts_browser.ts`);编译器把 core+node 拼成 `typescript` 目标的前导、core+browser 拼成 `browser` 目标的前导，`emo build --target browser` 发射一个 `.js` bundle，其类型由 Node 自带的 `module.stripTypeScriptTypes` 剥掉(Node >= 22.13)。bundle 不 import 任何宿主模块、也从不碰 `process`;页面 host 提供按行缓冲的 console 输出、页面唯一的 pid，以及十三个调用的 `dom_*` 家族——它们的 Int64 句柄索引宿主侧的节点表。emitter 按名让两个 host 各守其位：浏览器目标拒绝进程(`do`、`<-`、`receive`)与所有非 `dom_` 的 runtime implementation，`typescript` 目标拒绝 `dom_*`。**压在这些调用上的 `ui-browser` 包已于 2026-10-18 落地(T48.11)**：`emo/ui_browser` 把 `Style` 映射成浏览器自己的布局引擎消费的声明(`css.emo`)，经 `dom_*` 调用为每个节点建一个元素，并像其它后端一样在每次 `patch` 时全量重建树。`button` 像 SSR 标记那样把 tag 放进 `name`/`value` 这一对，于是页面 harness 能找到事件所属的元素;一致性语料在 stub 页面里跑通。
 - **T2 —— wasm + DOM。** `wasm` 目标的模块只 import `println`、`abort`、`float_str`;wasm 上的 DOM 后端意味着新的宿主 import 与一层 JS 胶水。更晚，而且只在 T1 被证明不够时才做。
 
-**T0 已于 2026-10-18 落地(T48.6)**为 `emo/ui_ssr` 包(`projects/emo-ui/ssr/`)：`page`、`fragment` 与 `stylesheet` 按先序走一遍可移植树，把每个节点的基础声明与 `Style` 驻留成 `e0`、`e1`……，每个属性值都逐字节转义，所以字节在全部五个托管目标上都是解释器的(`golden/`、`examples/ssr_page/`)。交互模型是具体的：表单提交它的字段和提交它的那个按钮的事件 tag，链接导航;`Ssr` 实现 `ui.Backend`：`mount` 打印整份文档，`patch` 打印片段，`run()` 直接返回，因为服务端没有输入源。为了这个任务，`wasm` 目标的闭包长出了任意参数个数，于是可移植循环现在五个 target 都能降级，只剩 `c` 仍拒绝裸 def 名(`CHECK.md`)。
+**T0 已于 2026-10-18 落地(T48.6)**为 `emo/ui_ssr` 包(`projects/emo-ui/ssr/`)：`page`、`fragment` 与 `stylesheet` 按先序走一遍可移植树，把每个节点的基础声明与 `Style` 驻留成 `e0`、`e1`……，每个属性值都逐字节转义，所以字节在全部四个托管目标上都是解释器的(`golden/`、`examples/ssr_page/`)。交互模型是具体的：表单提交它的字段和提交它的那个按钮的事件 tag，链接导航;`Ssr` 实现 `ui.Backend`：`mount` 打印整份文档，`patch` 打印片段，`run()` 直接返回，因为服务端没有输入源。为了这个任务，`wasm` 目标的闭包长出了任意参数个数，于是可移植循环现在四个 target 都能降级，只剩 `c` 仍拒绝裸 def 名(`CHECK.md`)。
 
 Web 与原生工具包还有一个共同的语义要点：**平台持有事件循环。** 浏览器页面或 AppKit 应用不能交给 Emo 一个阻塞的 `ui_run()`、然后让 Emo 自己的协作式调度器持有线程。`c` 目标的工具包主循环确实阻塞在 `ui_run` 里，事件经回调重入;浏览器不会。这会影响下面的状态设计。
 
@@ -265,7 +265,7 @@ reg.on_text(name String, make Block) Int64  // a field's factory, one stable tag
 reg.message_for(tag Int64, text String) Block // the message a delivery becomes
 ```
 
-这张表是循环自己持有、并交给 `view` 的对象，而不是模块级绑定：模块级 `const` 在编译目标上每次读取都会重跑初始化式，模块级 `var` 只有 `ocaml` 支持，表放在那里等于每次读取都拿到一张新的空表(`CHECK.md`，模块级绑定)。放在循环里持有也更贴合它本身——这张表属于某一个正在跑的循环，所以同一进程里两个循环各持一张。**已随 T48.2 落地为 `ui.Registry`。** tag 一律在建树之前用独立语句取好，绝不写在构成树的那个实参表里：`on` 是副作用，而操作数的求值顺序由 target 决定——`ocaml` 与其它每个 target 相反——所以从实参位置发出的 tag 会因 target 而异(`CHECK.md`，操作数求值顺序)。
+这张表是循环自己持有、并交给 `view` 的对象，而不是模块级绑定：模块级 `const` 在编译目标上每次读取都会重跑初始化式，表放在那里等于每次读取都拿到一张新的空表(`CHECK.md`，模块级绑定)。放在循环里持有也更贴合它本身——这张表属于某一个正在跑的循环，所以同一进程里两个循环各持一张。**已随 T48.2 落地为 `ui.Registry`。** tag 一律在建树之前用独立语句取好，绝不写在构成树的那个实参表里：`on` 是副作用，而操作数的求值顺序由 target 决定，所以从实参位置发出的 tag 会因 target 而异(`CHECK.md`，操作数求值顺序)。
 
 这保住了 README 关于事件是消息的承诺，保住了带类型的 update，也尊重了回调分层。不属于 model 的局部可变状态用语言自己的原语——一格用 `Box`，集合用 `List`/`Map`——在 `view` 时读取;README 的「响应式原语住在标准库」由这些满足，而「编译器优化成定向刷新」的承诺是之后针对这些读取的一趟处理，不是一张隐式图。
 
@@ -277,7 +277,7 @@ reg.message_for(tag Int64, text String) Block // the message a delivery becomes
 
 - **两个事件循环。** 在 AppKit/GTK 上，`ui_run()` 阻塞在工具包循环里，事件经回调契约重入。Emo 自己的协作式调度器(进程、邮箱)不持有那个线程。一个带邮箱的 UI 进程与一个工具包循环需要一个集成方案(工具包循环驱动调度器，或事件作为消息投递进一个进程)。spike 用的同步 Elm 循环绕开了它，也是正确的 v1：进程与监督在循环被证明之后再来。**step 99 落地的 clock** 关掉了副作用那一半，而没有关掉这一半：`run_subs` 把模型的订阅交给后端的 `Clock`，工具包自己的定时器源经与点击相同的 sink 投递它们的 tag，而 `ManualClock` 不靠墙钟就能步进一个语料。clock 属于后端而非调度器，理由正是上面这条——一次来自别的线程的投递需要把 sink 跨线程编组。
 - **后端一致性。** `c` 目标的 `raise` 曾经结束的是程序而不是出错的那个进程，`send` 曾经是共享而不是快照——两者已于 2026-10-15 关闭(`CHECK.md`，step 50)。GUI 是让两者都显形的消费者;一个在握着工具包时 raise 的 UI 不能悄悄把窗口一起带走，现在它也不会了。`typescript` 目标在 `send` 上同样共享——Web 路径上的同一个缺口——已于 2026-10-17 关闭：`send` 开始对消息做深拷贝(`CHECK.md`，跨 target 不变量)。
-- **循环在各个托管 target 上的形状。** *已关闭。* 循环已经落地(`projects/emo-ui/`，T48.2)，在解释器上跑得起来;上面这个形状——应用的 `update` 与 `view` 以 `Block` 值传进来——在每一个托管 target 上都能编译。`wasm` 这一半于 2026-10-18 关闭(T48.6)：`Call_value`、`Closure` 与 `Global` 按参数个数分配一对函数/struct 类型(`closure_type`)，任意参数个数的 `Block` 值都是一等值。`c` 曾经连裸 def 名本身都拒绝(`Global`)，直到 T48.8 把「def 当值」落成一层无捕获闭包、包住每个 def 自己的动态 thunk。五个 target 上每一份金标与语料都跑通(`CHECK.md`，Elm 循环的形状)。把这两个函数放到 `Handler` 接口后面——普通的接口分发，没有任何 `Block` 值函数，应用照旧用 `is()` 收窄自己的 model，正如后端收窄节点——保留为那个决定没有选走的替代路(`projects/emo-ui/probe/`)。两者之间最终选了补 target:def-as-value 是后端的缺口而非新语法，而且保住了已落地的 `ui.run` 拼写。
+- **循环在各个托管 target 上的形状。** *已关闭。* 循环已经落地(`projects/emo-ui/`，T48.2)，在解释器上跑得起来;上面这个形状——应用的 `update` 与 `view` 以 `Block` 值传进来——在每一个托管 target 上都能编译。`wasm` 这一半于 2026-10-18 关闭(T48.6)：`Call_value`、`Closure` 与 `Global` 按参数个数分配一对函数/struct 类型(`closure_type`)，任意参数个数的 `Block` 值都是一等值。`c` 曾经连裸 def 名本身都拒绝(`Global`)，直到 T48.8 把「def 当值」落成一层无捕获闭包、包住每个 def 自己的动态 thunk。四个 target 上每一份金标与语料都跑通(`CHECK.md`，Elm 循环的形状)。把这两个函数放到 `Handler` 接口后面——普通的接口分发，没有任何 `Block` 值函数，应用照旧用 `is()` 收窄自己的 model，正如后端收窄节点——保留为那个决定没有选走的替代路(`projects/emo-ui/probe/`)。两者之间最终选了补 target:def-as-value 是后端的缺口而非新语法，而且保住了已落地的 `ui.run` 拼写。
 - **长跑内存。** *已退役。* `c` 目标曾不回收一次渲染分配的值语义家族，而 UI 每个事件重渲染一次，所以这是曾约束平台而非约束设计的那条告诫：`spike/arena-scope` 实测 400 节点时每次渲染约 1 MB、约 820 个对象，两者都无界。region 修不了它——它回收字节、回收不了对象，还会搁死那些引用计数。step 49 于 2026-10-17 落地：一次渲染把它构建的一切全部释放，工作集保持平坦，原生后端的 demo 尺度注记随之退役(`CHECK.md`)。
 
 ### Layer 6 —— 后端接缝
@@ -298,9 +298,9 @@ interface Backend {
 
 - **macOS(已落地，T48.8)：** 一个 Emo 类，其方法调用 `foreign def` shim，另一边是 C ABI 上的 AppKit shim。十个动词是 `window_make`、`label_make`、`button_make`、`set_text`、`place`、`remove`、`connect`、`root`、`run` 与 `autotest_arm`;Emo 侧以 point 度量这棵树(`box.emo`)，遍历它，并把节点映射到原生 handle。`projects/emo-ui/macos/` 是这个包，`corpus/` 是它进入收敛语料(T48.12)的入口——共享应用摆在一块界面上，由一段逗号分隔的 tag 脚本驱动，shim 在 `EMO_GUI_AUTOTEST` 下逐次点击后结束进程，所以它的字节不用键盘、也不用截图就能检查。
 - **GTK 4(已落地，T48.9)：** 同一个十动词 `ui_*` 契约、同一套 point 盒模型，落在 C ABI 的另一侧。`projects/emo-ui/gtk/` 是这个包，`corpus/` 是它进入收敛语料的入口——与 macOS 同一个共享应用、同样的脚本与钉住的字节。GTK 本来就是 C，所以 shim 更薄：Emo 命名不了的只有信号处理函数与自驱动脚本，而 `place` 原样施加 frame，因为 GtkFixed 的原点在左上角。manifest 的 `pkg_config = ["gtk4"]` 就是打包的全部故事;关口在 GTK 4 能回答的宿主上本机构建，否则在容器(GTK 4 加 Xvfb)里编译同一份生成的 C，所以 macOS 宿主也能检查这个后端。
-- **TUI(已落地，T48.4)：** 一个纯 Emo 类，把树排到字符网格上并写 ANSI;`run()` 从脚本化输入拉取 tag 并交给循环的 sink。`projects/emo-ui/tui/` 是这个包，`tui/golden/` 是那段脚本化输入的金标，`corpus/` 是它进入收敛语料的入口：`screen` 把网格作为数据交回，`paint` 写出字节，同一块界面在解释器、`ocaml`、`typescript` 与 `beam` 上逐字节相同。
-- **Debug(已落地，T48.3)：** 无头的那一个，也是这条接缝的参考实现。它把循环交给它的每一棵树渲染进一份日志而不是打印——于是何时让文本到达 stdout 由调用方决定，金标不会被一个恰好挂上去的后端搅动——而 `run()` 什么也不驱动，因为无头就意味着没有输入源：事件由外部经 `deliver`(点击)与 `deliver_text`(字段的打字文本)手工步进，投递到 `mount` 拿到的那个 sink 上。`projects/emo-ui/golden/` 就是它为的东西：一块界面经核心、以消费者抵达核心的方式走一遍，再以文本出来，在解释器与全部五个托管 target 上逐字节相同(`wasm` 那一半的循环形状已于 T48.6 关闭，`c` 那一半已于 T48.8 关闭)。这个形态之所以这么窄是被 target 逼的、不是选的：它只插值 `String`、`Int64`、`Bool` 与 `Float64`，因为枚举或元组在两个 target 上打印出的字节并不相同(`CHECK.md`，枚举的显示形式);它的金标也先在建树之前用独立语句取好 tag，因为操作数求值顺序由 target 决定(`CHECK.md`)。
-- **SSR(已落地，T48.6)：** `projects/emo-ui/ssr/` 把树渲染成 HTML 与驻留的样式表，在全部五个 target 上逐字节一致。`mount` 打印整份文档，`patch` 打印浏览器换入的片段;`run()` 直接返回，因为服务端没有输入源，`deliver` 就是推进一个事件的那次请求——`deliver_text` 推进字段 POST 回来的值，它以 `emo-<tag>` 之名随请求体到达。带事件的字段渲染为可编辑(无 `readonly`)，不带事件的保持只读。`corpus/` 是它进入收敛语料的入口。交互模型是表单与链接，只有服务端往返才放得下的三个节点(`form`、`link`、`field`)就住在这个包里，而不是核心。
+- **TUI(已落地，T48.4)：** 一个纯 Emo 类，把树排到字符网格上并写 ANSI;`run()` 从脚本化输入拉取 tag 并交给循环的 sink。`projects/emo-ui/tui/` 是这个包，`tui/golden/` 是那段脚本化输入的金标，`corpus/` 是它进入收敛语料的入口：`screen` 把网格作为数据交回，`paint` 写出字节，同一块界面在解释器、`typescript` 与 `beam` 上逐字节相同。
+- **Debug(已落地，T48.3)：** 无头的那一个，也是这条接缝的参考实现。它把循环交给它的每一棵树渲染进一份日志而不是打印——于是何时让文本到达 stdout 由调用方决定，金标不会被一个恰好挂上去的后端搅动——而 `run()` 什么也不驱动，因为无头就意味着没有输入源：事件由外部经 `deliver`(点击)与 `deliver_text`(字段的打字文本)手工步进，投递到 `mount` 拿到的那个 sink 上。`projects/emo-ui/golden/` 就是它为的东西：一块界面经核心、以消费者抵达核心的方式走一遍，再以文本出来，在解释器与全部四个托管 target 上逐字节相同(`wasm` 那一半的循环形状已于 T48.6 关闭，`c` 那一半已于 T48.8 关闭)。这个形态之所以这么窄是被 target 逼的、不是选的：它只插值 `String`、`Int64`、`Bool` 与 `Float64`，因为枚举或元组在两个 target 上打印出的字节并不相同(`CHECK.md`，枚举的显示形式);它的金标也先在建树之前用独立语句取好 tag，因为操作数求值顺序由 target 决定(`CHECK.md`)。
+- **SSR(已落地，T48.6)：** `projects/emo-ui/ssr/` 把树渲染成 HTML 与驻留的样式表，在全部四个 target 上逐字节一致。`mount` 打印整份文档，`patch` 打印浏览器换入的片段;`run()` 直接返回，因为服务端没有输入源，`deliver` 就是推进一个事件的那次请求——`deliver_text` 推进字段 POST 回来的值，它以 `emo-<tag>` 之名随请求体到达。带事件的字段渲染为可编辑(无 `readonly`)，不带事件的保持只读。`corpus/` 是它进入收敛语料的入口。交互模型是表单与链接，只有服务端往返才放得下的三个节点(`form`、`link`、`field`)就住在这个包里，而不是核心。
 - **DOM(已落地，T48.11)：** `projects/emo-ui/browser/` 是包 `emo/ui_browser`，一个压在运行时 `dom_*` 调用上的 Emo 类(这些调用随浏览器路径于 T48.10 落地)。布局由浏览器自己的布局引擎完成，所以这个包带的是样式映射(`css.emo`)，而不是 point 盒模型;`run()` 把控制权交给浏览器后返回。`corpus/` 是它进入收敛语料的入口，`page.mjs` 是关口点击脚本所在的 stub 页面。
 
 如今它们跑的是同一个应用。`projects/emo-ui/corpus/` 是包 `emo/ui_corpus`(T48.12)：状态是计数器，表单是显示计数的一个输入框与一个提交按钮，列表是可滚动列表，另有 `view` 注册的三个 tag——一个模块，里面没有平台的名字。每个后端的 `corpus/` 都是薄入口：`require` 共享包、构建该后端、把 `ui_corpus.view` 与 `ui_corpus.update` 交给 `ui.run`。debug、SSR 与 TUI 入口由 `corpus/check.sh` 在各自 manifest 声明的每个托管 target 上检查;macOS、GTK 4 与浏览器入口由各自包的关口检查，跑同一段自驱动脚本、对照同一份钉住的字节。
@@ -363,7 +363,7 @@ ui.run(app.view, app.update, Model.new(0), ui_tui.backend())
 
 - **标准库以生成数据的形式嵌在编译器里**(step 24，`CHECK.md`);一个带每平台原生 shim 的 UI 框架会撑大那个二进制，并把 UI 发布与编译器发布绑在一起。
 - **原生后端需要标准库惯例不使用的 manifest 能力**(frameworks、`pkg-config`)，而第三方包可以长出这些，不必改编译器的内置 registry。
-- **标准库是可移植、逐字节一致的那一档。** `plot` 够格进那里是因为它在五个目标上都是纯 Emo。EmoUI 的后端包是目标特定且原生的;只有核心是标准库形状的。
+- **标准库是可移植、逐字节一致的那一档。** `plot` 够格进那里是因为它在四个目标上都是纯 Emo。EmoUI 的后端包是目标特定且原生的;只有核心是标准库形状的。
 - README 已经把 EmoUI 定位成一个独立项目，这本身就是一条已定的陈述。
 
 反方论点——标准库里的 `ui` 核心会被每个用户发现、并获得语言已经付过代价的 UI 驱动编译器工作——是真实的，解决办法是**之后可能的分拆**：一旦稳定，可移植核心(`ui`)与纯 Emo 后端(TUI、SSR)可以搬进标准库，把原生/DOM 后端留给第三方。那是 v1 之后要重访的决定，不是现在。
@@ -383,7 +383,7 @@ ui.run(app.view, app.update, Model.new(0), ui_tui.backend())
 
 ## 风险
 
-- **后端间的语义漂移。** 语法收敛并不让一个 `row` 处处同义。缓解：一套小的声明式布局词汇表、收敛命名规则，以及一个一致性语料(一个 app、每个后端)——**已落地为 `debug` 后端与 `projects/emo-ui/golden/`(T48.3)**，它们把一块界面钉成在所有跑得动的 target 上逐字节相同，并且在第二个后端出现之前就找出了第一批分歧：操作数求值顺序与枚举的显示形式，今天在这两个 target 上并非同样的字节(`CHECK.md`)。**终端后端与它的脚本化金标(T48.4)**把这条线延长——一块界面经过一个真正的盒模型，在五个托管目标中的四个上逐字节相同——并逼出、修掉了它记下(`CHECK.md`)的两个 `beam` 降级缺陷。**服务端渲染后端(T48.6)**再延长一次：整棵树的 HTML 与样式表在全部五个 target 上逐字节相同，而关掉它需要 `wasm` 闭包的参数个数。**收敛语料(T48.12)**是这条缓解措施的最终形态：一个可移植应用(`projects/emo-ui/corpus/`，包 `emo/ui_corpus`)，带计数器、表单、列表与事件，被 debug、SSR、TUI、macOS、GTK 4 与浏览器入口原样消费。它找出了一个金标从未触到的 `wasm` codegen 缺陷——指向普通 def 的 `ref.func` 不在声明式 element 段里——如今逐入口钉住。
+- **后端间的语义漂移。** 语法收敛并不让一个 `row` 处处同义。缓解：一套小的声明式布局词汇表、收敛命名规则，以及一个一致性语料(一个 app、每个后端)——**已落地为 `debug` 后端与 `projects/emo-ui/golden/`(T48.3)**，它们把一块界面钉成在所有跑得动的 target 上逐字节相同，并且在第二个后端出现之前就找出了第一批分歧：操作数求值顺序与枚举的显示形式，今天在这两个 target 上并非同样的字节(`CHECK.md`)。**终端后端与它的脚本化金标(T48.4)**把这条线延长——一块界面经过一个真正的盒模型，在四个托管目标中的三个上逐字节相同——并逼出、修掉了它记下(`CHECK.md`)的两个 `beam` 降级缺陷。**服务端渲染后端(T48.6)**再延长一次：整棵树的 HTML 与样式表在全部四个 target 上逐字节相同，而关掉它需要 `wasm` 闭包的参数个数。**收敛语料(T48.12)**是这条缓解措施的最终形态：一个可移植应用(`projects/emo-ui/corpus/`，包 `emo/ui_corpus`)，带计数器、表单、列表与事件，被 debug、SSR、TUI、macOS、GTK 4 与浏览器入口原样消费。它找出了一个金标从未触到的 `wasm` codegen 缺陷——指向普通 def 的 `ref.func` 不在声明式 element 段里——如今逐入口钉住。
 - **文本。** 可移植的自动布局需要文本度量;设计通过把布局委托给平台(而 TUI 数格子)来避免需要它们。未来的 canvas 或像素一致模式会重新引入 `docs/visualization.md` 拒绝过的字体度量问题。
 - **原生打包。** manifest 字段已落地(T48.7)，macOS/GTK 应用不再需要构建脚本;需求「下载即用」上的这层摩擦已经消除。剩下的风险是机制的可用环境(机器上要有 pkg-config)，不是设计。
 - **两个事件循环**(Emo 调度器 vs. 工具包/浏览器)，如上。

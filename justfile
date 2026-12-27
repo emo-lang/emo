@@ -40,7 +40,7 @@ stage:
     @echo "emo registry synced at: {{path}}"
 
 # Build and install through the opam switch instead — the source
-# install, which also brings the ocaml compilation target.
+# install.
 #
 # install-dev: source install through the opam switch
 install-dev:
@@ -283,7 +283,7 @@ test-os:
 # the wasm spec decode/validate corpus, and the metal gate's GC and
 # parity legs — one dune invocation, all of it sharing the machine's
 # cores. The minute-level opt-in gates (the beam-compiling cases, the
-# OCaml example bootstrap, the full wasm run corpus, and the full EmoOS
+# compiled-example bootstrap, the full wasm run corpus, and the full EmoOS
 # desktop smoke) are the `test-all` legs below.
 #
 # test-full: run the fast regression gate (under a minute)

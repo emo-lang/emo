@@ -19,7 +19,7 @@ A17.1 至 A17.4。
 
 - **D7——轮廓以生成模块旅行。** 每个字面编译为一个 `face_*.emo` 数据
   模块，由 `glyphs/outlines.py` 从钉死的 TTF 写出，正如 `gen.py` 从网格
-  写出 `font.emo`。运行期没有文件读字型——六个 target 不需要新的文件
+  写出 `font.emo`。运行期没有文件读字型——五个 target 不需要新的文件
   能力，hosted 金测保持单源，金属镜像携带轮廓正如它曾携带像素。轮廓比
   它替代的像素更小：Inter 的 96 字形是 3,383 词、8 个 chunk,JetBrains
   Mono 是 2,973 词、7 个 chunk，对比它们退役的三份 strike 的 4,269 词

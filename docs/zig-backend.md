@@ -8,7 +8,7 @@ re-evaluation triggers below, and `zig cc` remains a separate driver
 evaluation — see CHECK.md.
 
 The question: should Emo grow a code-generation backend that emits Zig
-source — a seventh target beside the interpreter, C, OCaml,
+source — a sixth target beside the interpreter, C,
 TypeScript, wasm, and BEAM?
 
 ## The conclusion
@@ -59,19 +59,19 @@ Repository facts, as of the date above:
   today), a golden suite in `test/emo_project/emo_project_test.ml`,
   and nothing else — the 32 examples' `expected.txt` files are
   shared. The house tradition that every target reproduces the
-  interpreter's output byte-for-byte would extend to a seventh
+  interpreter's output byte-for-byte would extend to a sixth
   implementation.
 - **Stdlib surface.** Package manifests gate per target
   (`targets = [...]`); the runtime-backed packages — `os` and `file`
-  (`ocaml, c, wasm`), `net` and `http` (`ocaml, c, typescript`) —
+  (`c, wasm`), `net` and `http` (`c, typescript`) —
   would be expected beside `c`, and `bufio` is pure Emo over `io`
-  (`ocaml, c, wasm`) — the runtime's 33 `os_*`/`net_*`/`file_*`
+  (`c, wasm`) — the runtime's 33 `os_*`/`net_*`/`file_*`
   implementations call libc directly and would keep doing so through
   extern declarations.
 
   *(Updated 2026-12-25: the assessment counted `bufio` among the
-  `ocaml, c` packages that would need a native port; it is pure Emo
-  over `io` now and declares `ocaml, c, wasm`.)*
+  packages that would need a native port; it is pure Emo
+  over `io` now and declares `c, wasm`.)*
 - **CI.** The release matrix is four platforms (linux x86_64/aarch64,
   macos x86_64/arm64, release.yml:26-32); each would install Zig.
 

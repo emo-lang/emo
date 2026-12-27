@@ -108,7 +108,7 @@ validation — at a tenth to a fiftieth of the scale.
    will trail C++ and Go peers by a factor nobody has measured yet — the
    specialization story ("types feed performance") is stated design, not
    a number.
-4. **GC tail latency.** The `ocaml` backend shares one heap, so major
+4. **GC tail latency.** A hosted backend shares one heap, so major
    GC work can land on p99; BEAM's per-process heaps avoid that but
    cap throughput. Latency versus throughput is a backend choice to
    make deliberately and early.

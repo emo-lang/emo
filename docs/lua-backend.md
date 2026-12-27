@@ -9,7 +9,7 @@ decides the answer. Settled 2026-10-14: the backend is shelved
 behind the re-evaluation triggers below — see CHECK.md.
 
 The question: should Emo grow a code-generation backend that emits Lua
-source — an eighth target beside the interpreter, C, OCaml,
+source — a seventh target beside the interpreter, C,
 TypeScript, wasm, BEAM, and the freestanding riscv64?
 
 ## The conclusion
@@ -51,7 +51,7 @@ Repository facts, as of the date above:
   handling to the host language, while Lua has to build classes,
   interfaces, enums, and function groups out of metatables by hand.
   Budget 900–1,300 lines of OCaml.
-- **Runtime size.** C 3,114, OCaml 3,715, TypeScript 2,414. Lua's own
+- **Runtime size.** C 3,114, TypeScript 2,414. Lua's own
   library is thin — no bytes type, no map, no date formatting worth the
   name — so a Lua runtime sits at the top of that range: 2,000–2,600
   lines.
@@ -67,10 +67,10 @@ Repository facts, as of the date above:
 - **Stdlib surface.** Package manifests gate per target
   (`targets = [...]`), and refusal is settled, accepted behaviour
   rather than a gap: twenty-two of the forty registry packages are pure
-  Emo and declare all five hosted targets, so they would work
-  unchanged; `bufio` is pure Emo over `io` and declares `ocaml, c,
-  wasm`; the runtime-backed `os` and `file` declare `ocaml, c, wasm`,
-  and `net` and `http` declare `ocaml, c, typescript`; `sqlite3` is
+  Emo and declare all four hosted targets, so they would work
+  unchanged; `bufio` is pure Emo over `io` and declares `c,
+  wasm`; the runtime-backed `os` and `file` declare `c, wasm`,
+  and `net` and `http` declare `c, typescript`; `sqlite3` is
   `c` only. A Lua target would implement the `os_*`/`file_*` group (20
   and 2 runtime implementations) or refuse it as TypeScript does —
   `ts_core.ts` implements no `os_*` or `file_*` runtime implementation
@@ -256,7 +256,7 @@ are already written and verified.
    its own small step. Same value, no version wall, and the runtime it
    builds on already exists.
 3. **Nothing changes for the shipped targets.** This survey schedules
-   no work on the interpreter, C, OCaml, TypeScript, wasm, BEAM, or
+   no work on the interpreter, C, TypeScript, wasm, BEAM, or
    riscv64. The three cross-target divergences it found along the way
    are recorded in CHECK.md as decisions to settle, not as work this
    assessment takes on.

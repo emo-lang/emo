@@ -64,7 +64,7 @@ class RunResult {
 // manifest's own error. The browser-only dom and the bare-metal
 // syscall are absent on purpose, and so are the c-only FFI backends
 // the interpreter cannot link.
-const run_manifest = "package {\n  name = \"playground_run\"\n  version = \"0.1.0\"\n  targets = [\"ocaml\"]\n\n  deps {\n    \"base64\" = \"0.1.0\"\n    \"bufio\" = \"0.1.0\"\n    \"crypto\" = \"0.1.0\"\n    \"csv\" = \"0.1.0\"\n    \"fastmath\" = \"0.1.0\"\n    \"file\" = \"0.1.0\"\n    \"float\" = \"0.1.0\"\n    \"http\" = \"0.1.0\"\n    \"httpd\" = \"0.1.0\"\n    \"json\" = \"0.1.0\"\n    \"math\" = \"0.1.0\"\n    \"net\" = \"0.1.0\"\n    \"os\" = \"0.1.0\"\n    \"plot\" = \"0.1.0\"\n    \"rand\" = \"0.1.0\"\n    \"slog\" = \"0.1.0\"\n    \"sync\" = \"0.1.0\"\n    \"valkey\" = \"0.1.0\"\n    \"websocket\" = \"0.1.0\"\n    \"xml\" = \"0.1.0\"\n    \"yaml\" = \"0.1.0\"\n  }\n}\n"
+const run_manifest = "package {\n  name = \"playground_run\"\n  version = \"0.1.0\"\n  targets = [\"c\"]\n\n  deps {\n    \"base64\" = \"0.1.0\"\n    \"bufio\" = \"0.1.0\"\n    \"crypto\" = \"0.1.0\"\n    \"csv\" = \"0.1.0\"\n    \"fastmath\" = \"0.1.0\"\n    \"file\" = \"0.1.0\"\n    \"float\" = \"0.1.0\"\n    \"http\" = \"0.1.0\"\n    \"httpd\" = \"0.1.0\"\n    \"json\" = \"0.1.0\"\n    \"math\" = \"0.1.0\"\n    \"net\" = \"0.1.0\"\n    \"os\" = \"0.1.0\"\n    \"plot\" = \"0.1.0\"\n    \"rand\" = \"0.1.0\"\n    \"slog\" = \"0.1.0\"\n    \"sync\" = \"0.1.0\"\n    \"valkey\" = \"0.1.0\"\n    \"websocket\" = \"0.1.0\"\n    \"xml\" = \"0.1.0\"\n    \"yaml\" = \"0.1.0\"\n  }\n}\n"
 
 // The output budget: past it, the stream keeps draining — a silent
 // producer must never wedge the child on a full pipe — but nothing
@@ -90,7 +90,7 @@ const tick_margin = 2.0
 // PG_RUNS_DIR names, and never touches the user's shared cache (it
 // still gets EMO_CACHE_DIR for symmetry with the run child's split).
 const tick_source = "while true {}\n"
-const tick_manifest = "package {\n  name = \"playground_tick\"\n  version = \"0.1.0\"\n  targets = [\"ocaml\"]\n}\n"
+const tick_manifest = "package {\n  name = \"playground_tick\"\n  version = \"0.1.0\"\n  targets = [\"c\"]\n}\n"
 
 // The absolute runs directory: a leading slash already names one, and
 // anything else is relative to the server's working directory — both

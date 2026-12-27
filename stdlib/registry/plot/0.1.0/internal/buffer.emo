@@ -1,7 +1,7 @@
 import "bytes"
 
 // The renderers' writer: the chunked accumulation is `bytes.Sink`'s
-// (linear writes, one exact-length copy at `join`, and all five hosted
+// (linear writes, one exact-length copy at `join`, and all four hosted
 // targets), wrapped with the fluent `write_*` helpers the SVG backend
 // chains and the Bytes answer the renderer contract returns.
 

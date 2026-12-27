@@ -148,7 +148,7 @@ runtime 将来长出真并行，就在那里重查。
   码、rowid 分配、每索引一个 column family，以及 `Txn`：一个
   WriteBatch、每语句一个快照(读已提交)、读己之写的 pending 覆盖
   层、只在 commit 时发布 rowid 计数。
-- **`sql`**(标准库，五个 target 全部逐字节一致)——SELECT、
+- **`sql`**(标准库，四个 target 全部逐字节一致)——SELECT、
   CREATE TABLE、INSERT、UPDATE、DELETE 与 BEGIN/COMMIT/ROLLBACK 的
   AST 与解析器、规范渲染、多语句字符串的 `split`，以及用字节偏移
   回答而不是猜测的形状检查。

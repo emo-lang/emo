@@ -3,7 +3,7 @@
 #
 #   wasm-runs-sharded.sh <emo> <package-dir> <shards>
 #
-# The corpus is 83 `.wast` files (25,135 commands) and the ocaml target
+# The corpus is 83 `.wast` files (25,135 commands) and the c target
 # runs it in one process, about a minute. The script copies the package
 # into a scratch tree, writes a driver whose corpus part is the trailing
 # argument (the driver's one build is shared by every shard), splits the
@@ -100,7 +100,7 @@ awk -v dir="$work/parts" -v maxn="$shards" '
 # stderr, where it only matters when the build fails.
 if ! (cd "$work/pkg" &&
   EMO_CACHE_DIR="$work/deps-cache" env -u EMO_REGISTRY "$emo" build \
-    runs_shard.emo --target ocaml -o "$work/runs_bin") >&2; then
+    runs_shard.emo --target c -o "$work/runs_bin") >&2; then
   echo "wasm-runs-sharded: the driver build failed" >&2
   exit 1
 fi

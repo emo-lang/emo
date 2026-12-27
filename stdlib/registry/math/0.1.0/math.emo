@@ -1,7 +1,7 @@
 // The elementary math package: the float functions and constants the
 // rest of the standard library builds on, with no package dependencies.
 //
-// The plain functions are pure Emo over the scalar operations all five
+// The plain functions are pure Emo over the scalar operations all four
 // hosted targets share, so each answers byte-for-byte. The
 // transcendental functions use fixed-order series and range reduction
 // built on the bit-level pair `Float64.to_bits` /
@@ -18,8 +18,8 @@
 //
 // The host's faster tier is not in this package: the `fastmath`
 // package binds the same scalar surface directly to the platform
-// `libm`, pinned to `c` and `ocaml`. Everything here stays pure and
-// byte-identical on all five targets.
+// `libm`, pinned to `c`. Everything here stays pure and
+// byte-identical on all four targets.
 //
 // The functions have domains, and an out-of-domain argument is a
 // contract violation, not a value: `log` of a non-positive number, the

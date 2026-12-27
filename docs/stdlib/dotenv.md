@@ -20,7 +20,7 @@ import "dotenv"
 The standard library ships with the compiler, but its packages are
 versioned like any other: `import "dotenv"` needs
 `"dotenv" = "0.1.0"` in the manifest's `deps` block. The package
-declares the `ocaml` and `c` targets — the hosts whose process
+declares the `c` target — the host whose process
 environment can be written. The interpreter runs it too; a build for
 any other target refuses the package before any code runs.
 
@@ -151,7 +151,7 @@ dotenv.load_files([".env", ".env.local", ".env.staging"])
 
 ## Targets
 
-`["ocaml", "c"]` — the targets whose host carries a writable process
+`["c"]` — the target whose host carries a writable process
 environment. The interpreter runs the package as well. A build for
 `typescript`, `wasm`, or `beam` refuses the dependency at
 resolution time.
@@ -164,5 +164,4 @@ duplicate keys; checks the parse refusals; builds `.env`, `.env.local`,
 and `.env.staging` in a private directory and checks that `load_env`
 reads only `.env.staging`, `load_files` reads an explicit list with the
 process environment still winning, and `overload` replaces it; checks
-file errors; and cleans up — byte-identical on the interpreter, `ocaml`,
-and `c`.
+file errors; and cleans up — byte-identical on the interpreter and `c`.

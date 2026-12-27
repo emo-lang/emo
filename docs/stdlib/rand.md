@@ -43,7 +43,7 @@ honestly serve it:
 
 | Target | Source |
 |---|---|
-| interpreter (`emo run`), `ocaml` | `/dev/urandom`, read to the count |
+| interpreter (`emo run`) | `/dev/urandom`, read to the count |
 | `c` | `getentropy`, in 256-byte calls |
 | `typescript` | Node's `crypto.randomBytes` |
 | `beam` | `crypto:strong_rand_bytes` |
@@ -126,12 +126,12 @@ independently in Python before freezing, and smoke-tests the source:
 32 bytes answered, two draws differing, a zero count answering zero
 bytes, every draw of `intn(6)` inside the range, `intn(1)` the
 constant zero, and the largest `n` answered non-negative.
-Byte-identical on the interpreter, `ocaml`, `c`, `typescript`,
+Byte-identical on the interpreter, `c`, `typescript`,
 `beam`, and `wasm`.
 
 ## Targets
 
-`ocaml`, `c`, `typescript`, `beam`, `wasm`, and the interpreter. On
+`c`, `typescript`, `beam`, `wasm`, and the interpreter. On
 `wasm` the source is the canonical host's `rand_bytes` import (Node's
 CSPRNG behind it); a hand-rolled host that does not implement the
 import cannot run a program that draws, the way one that skips

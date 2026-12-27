@@ -70,5 +70,5 @@ typing and `3^10` is Enter — through their own input source.
 
 `corpus/check.sh` stages the core and the corpus into a content-named
 registry and pins one `expected.txt` per entry: the debug entry is
-byte-identical on all five hosted targets (`ocaml`, `c`, `typescript`,
+byte-identical on all four hosted targets (`c`, `typescript`,
 `wasm` and `beam`).

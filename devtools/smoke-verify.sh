@@ -15,6 +15,6 @@ if [ -z "$root" ] || [ ! -x "$root/bin/emo" ]; then
 fi
 cd "$root"
 ./bin/emo version
-printf 'package {\n  name = "demo/smoke"\n  version = "0.1.0"\n  targets = ["ocaml"]\n\n  deps {}\n}\n' > package.emo
+printf 'package {\n  name = "demo/smoke"\n  version = "0.1.0"\n  targets = ["c"]\n\n  deps {}\n}\n' > package.emo
 printf 'println(6 * 7)\n' > smoke.emo
 ./bin/emo run smoke.emo | grep 42

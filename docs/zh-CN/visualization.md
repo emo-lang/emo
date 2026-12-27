@@ -18,7 +18,7 @@ plan 步骤之前仍留在 `docs/` 设计笔记里;只有成为已定设计时�
 ## 结论
 
 **可行，但要分档——而且渲染器是容易的部分。** 难的是它下面的数值与
-可移植性基底：六个目标、只放行 `c`/`ocaml` 的 FFI、以及停在
+可移植性基底：五个目标、只放行 `c` 的 FFI、以及停在
 `sqrt`/`floor`/`ceil`/`trunc` 的核心浮点面。以 SVG 为输出格式消掉了
 古典意义上最大的障碍——字体渲染——因为文本归查看器管，不归库管。
 剩下的就是算术、布局，以及大量有纪律的普通代码。
@@ -43,7 +43,7 @@ statsmodels 之上。第一个产品决策，和 SQL 那份评估完全一样，
 - **文本变成查看器的活。** 一个 SVG `<text>` 元素把字体查找、shaping、
   hinting、栅格化统统交给渲染该文件的一方。Matplotlib 之所以必须
   内嵌字体管理器、并让构建被 FreeType 支配，正是因为它自己光栅化
-  文本。Emo 没有字体引擎，六个目标里有四个没有 FFI;在绘制层把文本
+  文本。Emo 没有字体引擎，五个目标里有四个没有 FFI;在绘制层把文本
   交出去，就整个绕开了这个问题。
 - **文本格式就是纯 Emo。** 渲染器只需要 `String` 拼接，别的都不要，
   于是它可以用 Emo 写在共享运行时之上——即标准库的"语言够用时就用
@@ -77,13 +77,13 @@ spike 把能力盘点钉到了具体条目上。
    `log`、`pow`。统计层需要 `exp`/`log`(KDE、对数坐标、回归区间)与
    正态分位函数(误差棒、置信带)。两条路：**纯 Emo 数学层**(运算
    顺序固定，因而确定，因而可逐字节对齐 golden——标准库走的路)，
-   或者**核心/FFI 原语**(快，但要跨六个目标做对齐，且引出确定性
+   或者**核心/FFI 原语**(快，但要跨五个目标做对齐，且引出确定性
    问题，见风险一节)。
 2. **数值方法分派尚未对齐。** spike 的图对数值用了 `to_float64`、
    `to_int64`、`floor`、`ceil`、`to_string`;今天 `c`、`wasm`、`beam`
    拒绝它们(`to_float64 has no dispatch`、
    `does not support the type-level method fig_w.to_int64`)。一个声明
-   五个目标的包，在这个缺口补上之前无法发布。
+   四个目标的包，在这个缺口补上之前无法发布。
 3. **没有可增长的文本或字节缓冲，也没有 `join`。** `Bytes` 是定长的(`json` 包的
    做法是先算精确长度再填充)，`Array` 也是定长的——`append` 返回新数组。
    SVG 输出需要分块的 `Buffer`(由 `Bytes` 块组成的 `List`，或两趟
@@ -145,7 +145,7 @@ T0 只交付一个实现：`SvgRenderer`。终端渲染器(盲文/方块字符�
 `Bytes`，文本格式即其 UTF-8 字节。`svg`、`terminal` 与 `png` 经同一个
 与渲染器无关的 `render` 遍历同一张图。`Renderer`
 是绘图层自身的抽象，不是 Emo 的目标：Emo 的构建目标是
-`c`/`ocaml`/`typescript`/`wasm`/`beam`/`riscv64`(解释器
+`c`/`typescript`/`wasm`/`beam`/`riscv64`(解释器
 直接求值程序、不产生产物;见 `demo-targets.md`)，而 EmoUI 是跑在
 它们之上的库，其平台后端是 OS 工具包(AppKit、GTK 4)。EmoUI 当前的
 契约是摆放控件、没有绘制动词，所以今天它不是一个绘图后端(见第 5
@@ -517,7 +517,7 @@ enum Weight { regular, bold }
 ### 输出缓冲
 
 Emo 没有 `StringBuilder` 也没有 `join`，而 `Bytes` 是定长的;标准库的
-`bytes` 包在全部五个 hosted 目标上提供内存汇。`bytes.Sink` 用 `List`
+`bytes` 包在全部四个 hosted 目标上提供内存汇。`bytes.Sink` 用 `List`
 积累分块(写入是线性的)，`to_string` 开一个精确长度的 `Bytes` 把每块
 拷一次(线性;`Bytes` 没有批量写，所以是逐字节拷)，且不耗掉已积累的内
 容。渲染器经由 `internal.buffer.Buffer` 写——它只是包在 `bytes.sink()`
@@ -526,7 +526,7 @@ Emo 没有 `StringBuilder` 也没有 `join`，而 `Bytes` 是定长的;标准库
 经由它返回。
 
 *(2026-12-25 更新：`bufio` 现在跑在 `io` 之上、是纯 Emo，声明
-`ocaml`、`c`、`wasm`;`bytes.Sink` 则覆盖全部五个 hosted 目标。本节
+`c`、`wasm`;`bytes.Sink` 则覆盖全部四个 hosted 目标。本节
 原来描述的私有分块双胞胎已经不在——`bytes` 内存汇取代了它。)*
 
 ### 分面
@@ -594,10 +594,10 @@ mark 在子模块：
   枚举。
 - 比例尺、刻度、统计辅助、SVG 渲染器、输出缓冲都在 `internal/`。
 
-该包声明**全部五个宿主目标**(`ocaml`、`c`、`typescript`、`wasm`、
+该包声明**全部四个宿主目标**(`c`、`typescript`、`wasm`、
 `beam`;freestanding 的 `riscv64` 不在范围内——它如今也接纳 `Map`，
 排除它的只是范围)，和那些格式包完全一致。`Table` 所依赖的 `Map` 地基在 step 52
-(2026-10-19)到达 wasm 与 beam，五 target 的主张自此对数据集层也字面成立。
+(2026-10-19)到达 wasm 与 beam，四 target 的主张自此对数据集层也字面成立。
 
 ## 工作顺序
 
@@ -605,11 +605,11 @@ mark 在子模块：
 SVG 优先，一个独立的 `math` 包，然后是这一个 `plot` 包。
 
 - **A。 先做数值基底。** 补上缺口 2(`c`/`wasm`/`beam` 的浮点方法
-  分派)，并落地一个新的标准库 **`math` 包**——纯 Emo、五个目标，
+  分派)，并落地一个新的标准库 **`math` 包**——纯 Emo、四个目标，
   以绘图所需为限(2026-10-12 决定)：`exp`、`log`、`log10`、`pow`、
   `sqrt`、`min`、`max`、`abs`、`clamp`，以及常量 `e`/`pi`。三角函数
   暂缓(T0+T1 没有极坐标或 3D);`normal_quantile` 与 `normal_cdf`
-  放在 `plot`(内部)，不进 `math`。可选的原生快路径在 `c`/`ocaml`
+  放在 `plot`(内部)，不进 `math`。可选的原生快路径在 `c`
   上经由 `foreign def`，默认关闭，并写明其输出与目标绑定;拼写用独立的
   `*_native` 函数(`math.exp` 纯、`math.exp_native` 原生——2026-10-12
   决定)。分派修复与 `math` 一起门控其上的所有工作。
@@ -617,7 +617,7 @@ SVG 优先，一个独立的 `math` 包，然后是这一个 `plot` 包。
   `plot.mark` 的 mark 及其样式类、`Renderer` 接口、`SvgRenderer`、
   声明式的 `figure`/`axes` 值、`Table`，以及带坐标轴、图例、标题的
   `plot.mark.line`/`scatter`/`bar`/`area`/`hist`。出口条件：
-  `examples/plot_demo` 产出的一批 SVG 在五个目标上逐字节一致——标准
+  `examples/plot_demo` 产出的一批 SVG 在四个目标上逐字节一致——标准
   库的 golden 标准。
 - **C。 T1 图表。** 数据集图表函数(`plot.scatter`、`plot.hist`、
   `plot.box`……)：描述统计、分箱、KDE、ECDF、箱统计、带置信带的 OLS、
@@ -640,22 +640,19 @@ SVG 优先，一个独立的 `math` 包，然后是这一个 `plot` 包。
 明确写出来，好让它们被有意识地决断，而不是在实现中途被撞见：
 
 1. **数值方法分派对齐(`c`、`wasm`、`beam`)**——这是阻塞项，不是
-   锦上添花。多半就是 `ocaml` 与 `typescript` 发射器已经在做的同一套
+   锦上添花。多半就是 `typescript` 发射器已经在做的同一套
    lowering。
-2. **spike 撞上的 `ocaml` specialization 缺陷**
-   (`non-native expression in specialized body`、`Type_ref margin_t`)。
-   这是 bug，不是设计项;先报它。
-3. **浮点数学放进一个标准库 `math` 包**(2026-10-12 决定)：纯 Emo、
-   五个目标，暂时以绘图所需为限——`exp`、`log`、`log10`、`pow`、
+2. **浮点数学放进一个标准库 `math` 包**(2026-10-12 决定)：纯 Emo、
+   四个目标，暂时以绘图所需为限——`exp`、`log`、`log10`、`pow`、
    `sqrt`、`min`、`max`、`abs`、`clamp`、`e`、`pi`;三角函数暂缓;
-   `normal_quantile` 与 `normal_cdf` 放 `plot` 内部。它在 `c`/`ocaml`
+   `normal_quantile` 与 `normal_cdf` 放 `plot` 内部。它在 `c`
    上的可选 `foreign def` 快路径写明与目标绑定，并用独立的 `*_native`
    函数拼写。不放核心，也不做包内私有。`CHECK.md` 条目已经记录了当前原语在各目标上的不完整，所以这是
    已知的开放领域，而非意外。
-4. **默认参数**——先按 `with_*` 样式设计把库建起来(见"Emo 里的
+3. **默认参数**——先按 `with_*` 样式设计把库建起来(见"Emo 里的
    API")，它不改语言;让真实图表代码决定参数默认值是否挣得位置，
    并与第二个消费者一起决断。
-5. **不加新语法。** 一个绘图库应当能用当下的语言表达;如果它需要
+4. **不加新语法。** 一个绘图库应当能用当下的语言表达;如果它需要
    某个构造，那是这个构造不对的证据，不是这个库的。
 
 ## 风险与诚实的保留
@@ -722,7 +719,7 @@ Seaborn 对等”从目标表述中删掉，换成声明清楚的档位 T0 + T1�
    表示缺失;由 `plot.table(numbers, labels)`(全在)或
    `plot.table_missing(numbers, presence, labels)` 构造并校验;数据集
    通道用 `Map[String, String]` 命名。
-5. **包——一个 `plot`**，声明五个宿主目标;数据集图表在根，低层 mark
+5. **包——一个 `plot`**，声明四个宿主目标;数据集图表在根，低层 mark
    在 `plot.mark` 子模块。
 6. **数学——一个标准库 `math` 包**，默认纯 Emo 且逐字节一致，
    以绘图所需为限(见第 13 条)。
@@ -746,7 +743,7 @@ Seaborn 对等”从目标表述中删掉，换成声明清楚的档位 T0 + T1�
     `normal_quantile`/`normal_cdf` 放 `plot` 内部。
 14. **声明式树只用数组**——不做尾随块写法。
 15. **原生数学快路径——独立的 `*_native` 名字。** `math.exp` 是纯的、
-    逐字节一致的实现;`math.exp_native` 是可选加入的 `c`/`ocaml`
+    逐字节一致的实现;`math.exp_native` 是可选加入的 `c`
     `foreign def` 快路径，调用点上一眼可辨。
 16. **通道词表——Emo 自己的词。** `x`、`y`、`color`、`size`、`marker`、
     `dash`、`facet_row`、`facet_col`;通道值只写列名(常量走样式);
@@ -769,7 +766,7 @@ Seaborn 对等”从目标表述中删掉，换成声明清楚的档位 T0 + T1�
 21. **颜色——`(Int64, Int64, Int64)`，0–255。** 不透明度单独;`plot.rgb`
     校验范围;色图在 `Float64` 里插值。
 22. **输出缓冲——包在薄内部 `Buffer` 之后的 `bytes.Sink`**，标准库的
-    分块内存汇，覆盖全部五个 hosted 目标;外观层加上
+    分块内存汇，覆盖全部四个 hosted 目标;外观层加上
     `write_f64`/`write_int`/`write_color` 助手，并经 `join` 回答内存
     汇的字节。
 23. **分面——层级排序、行列网格、默认 `Share.all`、一条图例、每面板

@@ -3621,8 +3621,8 @@ and read_entropy (n : int) : Bytes.t =
 (* ---- printf ----
 
    The renderer anchors on C17 §7.21.6.1: the numeric conversions go
-   through the platform's snprintf (via Printf), so the interpreter, the
-   C target, and the OCaml target agree byte-for-byte by construction.
+   through the platform's snprintf (via Printf), so the interpreter and
+   the C target agree byte-for-byte by construction.
    `%s` pads by bytes on its own — Emo strings carry explicit lengths and
    may hold NULs, which a C `%s` could not carry across. The `0` flag is
    ignored there (the standard leaves it undefined for `%s`); space

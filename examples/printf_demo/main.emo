@@ -1,7 +1,6 @@
 // printf: C-style formatting over (format String, data Tuple). The
 // numeric conversions round the way C's printf does — the golden is
-// byte-identical across the interpreter, C, OCaml, TypeScript, and
-// BEAM.
+// byte-identical across the interpreter, C, TypeScript, and BEAM.
 
 printf("hello: %s\n", ("world"))
 printf("%d %i %u\n", (42, -7, -1))

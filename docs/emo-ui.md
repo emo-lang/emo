@@ -251,7 +251,7 @@ The honest answer is that "the Web" is three different products, and
 only one of them is close.
 
 - **T0 — server-rendered HTML/CSS.** A pure-Emo renderer that turns the
-  node tree into HTML and a stylesheet, byte-identically on all five
+  node tree into HTML and a stylesheet, byte-identically on all four
   hosted targets. No DOM, no JavaScript, no browser runtime — the same
   architectural move `plot` made when it chose SVG: the viewer owns
   rendering, the library owns the scene. Interactivity is forms, links,
@@ -290,14 +290,14 @@ only one of them is close.
 (`projects/emo-ui/ssr/`): `page`, `fragment` and `stylesheet` walk the
 portable tree pre-order, intern each node's base declarations and
 `Style` into `e0`, `e1`, …, and escape every prop byte by byte, so the
-bytes are the interpreter's on all five hosted targets (`golden/`,
+bytes are the interpreter's on all four hosted targets (`golden/`,
 `examples/ssr_page/`). The interaction model is concrete: a `form`
 posts its fields and the event tag of the button that submitted it, and
 a `link` navigates; `Ssr` implements `ui.Backend` with `mount` printing
 the document, `patch` the fragment, and `run` returning because a
 server has no input source. The `wasm` target's closures grew any arity
 for this task, and `c` grew def-as-value in T48.8, so the portable loop
-lowers on all five targets (`CHECK.md`).
+lowers on all four targets (`CHECK.md`).
 
 There is a further semantic point specific to the Web and to native
 toolkits: **the platform owns the event loop.** A browser page or an
@@ -636,14 +636,14 @@ reg.message_for(tag Int64, text String) Block // the message a delivery becomes
 The table is an object the loop owns and hands to `view`, not a
 module-level binding: a module-level `const` re-runs its initializer on
 every read on the compiled targets, and a module-level `var` is
-`ocaml`-only, so a table declared there would be a fresh, empty one per
+`c`-only, so a table declared there would be a fresh, empty one per
 read (`CHECK.md`, module-level bindings). Owning it in the loop is also
 the truer shape — the table belongs to one running loop, so two loops in
 one process keep two tables. **Landed as `ui.Registry` (T48.2).** The
 tags are taken in statements before the tree is built, never inside the
 argument list the tree is made of: `on` is a side effect, and operands
-are evaluated in the target's order — `ocaml`'s is the reverse of every
-other target's — so a tag handed out from an argument position is a
+are evaluated in the target's order — left to right on every target
+today — so a tag handed out from an argument position could be a
 different tag per target (`CHECK.md`, operand evaluation order).
 
 This preserves the README's promise that events are messages, keeps the
@@ -736,7 +736,7 @@ The facts that bound this layer are honest caveats, not design choices:
   name itself (`Global`) until T48.8, when a def used as a value became
   a capture-less closure over a per-def dynamic thunk. A `Block` value
   is first-class however many parameters it takes, and every corpus and
-  golden runs on all five targets (`CHECK.md`, the Elm loop's shape).
+  golden runs on all four targets (`CHECK.md`, the Elm loop's shape).
   The same loop with those two functions behind a `Handler` interface —
   ordinary interface dispatch, no `Block`-valued function, the
   application still narrowing its model with `is()` as a backend
@@ -818,7 +818,7 @@ Each platform implements it:
   `tui/golden/` the scripted-input golden, and `corpus/` its entry into
   the convergence corpus: `screen` returns the grid as data, `paint`
   writes the bytes, and the same screen is byte-identical on the
-  interpreter, `ocaml`, `typescript` and `beam`.
+  interpreter, `typescript` and `beam`.
 - **Debug (landed, T48.3):** the headless one, and the seam's reference
   implementation. It renders every tree the loop hands it into a log
   instead of printing — so a caller decides when text reaches stdout and
@@ -828,7 +828,7 @@ Each platform implements it:
   `deliver_text` for a field's typed text, on the sink `mount` was
   given. `projects/emo-ui/golden/` is what it is for: one screen through
   the core as a consumer reaches it, out as text, byte-identical on the
-  interpreter and all five hosted targets (the loop's `wasm` half closed
+  interpreter and all four hosted targets (the loop's `wasm` half closed
   in T48.6 and its `c` half in T48.8). The form's
   narrowness is forced by
   the targets rather than chosen: it interpolates only `String`, `Int64`,
@@ -837,7 +837,7 @@ Each platform implements it:
   golden takes the event tags in statements before building the tree,
   because operand evaluation order is the target's (`CHECK.md`).
 - **SSR (landed, T48.6):** `projects/emo-ui/ssr/` renders the tree to
-  HTML and an interned stylesheet, byte-identical on all five targets.
+  HTML and an interned stylesheet, byte-identical on all four targets.
   `mount` prints a whole document and `patch` prints the fragment a
   browser swaps in; `run()` returns, because a server has no input
   source, and `deliver` is the request that steps one event —
@@ -1004,7 +1004,7 @@ Reasons for third-party:
   does not use** (frameworks, `pkg-config`), and a third-party package
   can grow those without changing the compiler's bundled registry.
 - **The stdlib is the portable, byte-identical tier.** `plot` earns its
-  place there because it is pure Emo on all five targets. EmoUI's
+  place there because it is pure Emo on all four targets. EmoUI's
   backend packages are target-specific and native; only the core is
   stdlib-shaped.
 - The README already positions EmoUI as a separate project, which is
@@ -1084,11 +1084,11 @@ mid-implementation:
   operand evaluation order and the enum display form are not the same
   bytes on two of the targets today (`CHECK.md`). The **terminal
   backend and its scripted golden (T48.4)** extend it — one screen
-  through a real box model, byte-identical on four of the five hosted
+  through a real box model, byte-identical on three of the four hosted
   targets — and forced the two `beam` lowering defects it fixed
   (`CHECK.md`). The **server-rendered backend (T48.6)** extends it once
   more: a whole tree's HTML and stylesheet are byte-identical on all
-  five targets, and closing that required the `wasm` closures' arity.
+  four targets, and closing that required the `wasm` closures' arity.
   The **convergence corpus (T48.12)** is the mitigation in its final
   form: one portable application (`projects/emo-ui/corpus/`, the package
   `emo/ui_corpus`) with a counter, a form, a list and events, consumed

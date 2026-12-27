@@ -73,7 +73,7 @@ puts `Error` on the display, and no key but `AC` reaches it.
 ten-digit pocket calculator overflows too — and the bound is what keeps
 the arithmetic inside what every target can do. Emo's targets disagree
 about a float that leaves the finite: `x / 0.0` is a runtime error on the
-interpreter and `ocaml` (E3005) and an infinity on `c`, `typescript` and
+interpreter (E3005) and an infinity on `c`, `typescript` and
 `wasm`, and a float that overflows raises on `beam`. Emo has no catch, so
 one unguarded `1 ÷ 0` would end the application instead of putting a word
 on its display. `number.emo` therefore checks each operation before the
@@ -200,8 +200,8 @@ The gate stages its own registry, then:
 
 - the application type-checks, its eighty-six assertions pass, and it lowers
   for `riscv64`, the metal's target;
-- the headless entry is byte-identical on all five hosted targets and the
-  framebuffer entry on four — on `beam` for the page session;
+- the headless entry is byte-identical on all four hosted targets and the
+  framebuffer entry on three — on `beam` for the page session;
 - the framebuffer golden carries the trace beside its own frames, and
   what it carries of it is the head of `expected.txt`;
 - each window replays the window session under `EMO_GUI_AUTOTEST`, prints

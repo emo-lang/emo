@@ -2,7 +2,7 @@ import "emo/ui"
 
 // The layout corpus (step 101): an overlay, a split and a scrolled
 // viewport printed through the debug backend, so the three new nodes and
-// the viewport's offset are pinned on the interpreter and all five
+// the viewport's offset are pinned on the interpreter and all four
 // compiled targets.
 //
 //   emo run main.emo   -> the tree below

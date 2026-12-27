@@ -133,7 +133,6 @@ served.compare_exchange(1, 0)    // (true, 1) when it swapped
 | `ts` | 精确空操作 | 全集 | 空操作 |
 | `wasm` | 精确空操作 | 全集 | 空操作 |
 | `c` | `__atomic` 内建，顺序一致性序 | 全集 | `__atomic_thread_fence` |
-| `ocaml` | `Atomic` 模块，单调度域 | 全集；按位 `fetch_*` 以比较并交换环补足 | 空操作 |
 | `beam` | 标量：运行时的 `atomics` 数组;`Bytes`：持有裸缓冲区的 holder 进程，每个操作一次带标签的同步调用 | 全集；按位 `fetch_*` 以比较并交换环补足 | 空操作 |
 | `riscv64` | AMO、LR/SC、`fence`——生成镜像中的运行时助手 | 全集 | `fence` 指令 |
 
@@ -143,9 +142,6 @@ served.compare_exchange(1, 0)    // (true, 1) when it swapped
   同一条 OS 线程上协作、只在定义好的点切换，顺序一致性平凡成立，空操作
   就是正确的 lowering。操作仍然存在、仍然受查——负载范围与拒绝在所有
   目标上都是检查期的事。
-- **`ocaml`。** `Atomic.fetch_add`/`fetch_sub` 是原生的且返回旧值；按位
-  家族没有原生读-改-写，降到比较并交换环。环可能重试，但契约——返回旧值、
-  不丢更新——是精确的。
 - **`beam` 一行取代本笔记之前记录的一行式选择**（EmoOS README 的
   「每目标诚实」，2026-10-25，当时写的是 `counters`，CAS 与按位运算拒绝）。
   `counters` 无法诚实地撑起这套表面：它的读-改-写（`add`/`sub`）只报
@@ -153,7 +149,7 @@ served.compare_exchange(1, 0)    // (true, 1) when it swapped
   cell 是按 2⁶⁴ 回绕的有符号 64 位（正是 `Int64` 规则），`exchange` 与
   `compare_exchange` 恰好给出对子契约所需的东西，`add_get`/`sub_get` 在
   回绕规则下能精确还原旧值——`previous = new − v` 回绕回去就是真值。只有
-  按位家族降到比较并交换环，与 `ocaml` 行已有的兜底同款。`Atomic[Bool]`
+  按位家族降到比较并交换环，与已有的兜底同款。`Atomic[Bool]`
   在 cell 里映射为 0/1。
 - **`riscv64` 是真主场。** `store` 与 `exchange` 走 `amoswap.d.aqrl`，
   `load` 走栅栏夹持的加载（`fence rw,rw; ld; fence r,rw`），

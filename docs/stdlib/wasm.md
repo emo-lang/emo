@@ -21,7 +21,7 @@ a module handle names a loaded module, an instance handle a live
 instantiation — and every failure answers `(R.error, reason)`, never a
 raise.
 
-Targets: `["ocaml", "c"]`. Reference:
+Targets: `["c"]`. Reference:
 [`docs/stdlib/wasm.md`](wasm.md) · Demo: `examples/wasm_demo`.
 
 ## Using the package
@@ -294,7 +294,7 @@ reused, and an unknown one answers `os: read: Bad file descriptor` and
 the like — the os and file doors' own reasons, the texts the reference
 host formats. `float_str` writes its answer at the fixed scratch 60000
 (the guest's bump allocator starts at 65536) and spells the number as
-the interpreter, the `c` and `ocaml` targets, and the reference host
+the interpreter, the `c` target, and the reference host
 do. `abort` prints `ABORT: <message>` to stderr and
 answers with the exit signal `emo-wasm` turns into status 1.
 
@@ -354,6 +354,6 @@ builds and prints what the Node host prints.
   arenas are bounded — 262,144 frames, 524,288 open blocks, and
   16,777,216 operand slots — and the call past any of them is the trap
   `call stack exhausted`, never a fault.
-- **`["ocaml", "c"]` only, honestly.** The interpreter consumes the
-  package wherever it runs; the two compiled targets are the ones
+- **`["c"]` only, honestly.** The interpreter consumes the
+  package wherever it runs; the compiled target is the one
   verified byte-for-byte (the demo's golden is identical on both).

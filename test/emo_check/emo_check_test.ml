@@ -2602,7 +2602,7 @@ println(v + n + k + s + rv + total + roots.length() + blocks.length())|}
               (List.exists
                  (fun d -> d.Diagnostic.code = Some "E4032")
                  diagnostics))
-          [ "ocaml"; "typescript"; "wasm"; "beam" ]);
+          [ "typescript"; "wasm"; "beam" ]);
     tc "the interpreter admits the doors and types them" (fun () ->
         let clean = check_on "interpreter" every_door in
         Alcotest.(check int) "clean on the interpreter" 0 (List.length clean));
@@ -3151,7 +3151,7 @@ foreign def run(g Greeter) Void = "run"
         | items ->
             let diagnostics, _, _, _ =
               Emo_check.check_module_typed ~modules:[] ~current:[]
-                ~target:"ocaml" items
+                ~target:"wasm" items
             in
             Alcotest.(check bool) "E4200" (has_code diagnostics "E4200") true
         | exception Emo_parser.Error d ->
@@ -3189,7 +3189,7 @@ foreign def fill(out Bytes) Int64 = "fill"|}
         | items ->
             let diagnostics, _, _, _ =
               Emo_check.check_module_typed ~modules:[] ~current:[]
-                ~target:"ocaml" items
+                ~target:"wasm" items
             in
             Alcotest.(check bool) "E4200" (has_code diagnostics "E4200") true
         | exception Emo_parser.Error d ->
@@ -3519,7 +3519,7 @@ foreign def stretch(r (Float64, Float64)) Float64 = "stretch"
         | items ->
             let diagnostics, _, _, _ =
               Emo_check.check_module_typed ~modules:[] ~current:[]
-                ~target:"ocaml" items
+                ~target:"wasm" items
             in
             Alcotest.(check bool) "E4200" (has_code diagnostics "E4200") true
         | exception Emo_parser.Error d ->

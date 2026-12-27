@@ -1,7 +1,7 @@
 # Runtime and freestanding — two terms, two axes
 
 Emo's docs use "freestanding", "runtime", and "host runtime" repeatedly —
-the `riscv64` target, the `ocaml` and `c` backends.
+the `riscv64` target and the `c` backend.
 They describe two different things: **freestanding is about the
 environment a program runs in; runtime is about the code that supports it
 while it runs.** This note pins both down and maps them onto Emo's
@@ -79,9 +79,10 @@ the machine behind it.
 
 1. **Language runtime** — the sense above.
 2. **Host runtime** — the runtime of the *host language* an
-   implementation borrows. Emo's `ocaml` backend emits OCaml and
-   links the **OCaml runtime**, so every Emo binary carries OCaml's
-   collector and value model; that is a host runtime.
+   implementation borrows. An implementation that emitted OCaml and
+   linked the **OCaml runtime** would carry OCaml's collector and value
+   model; that is a host runtime. None of Emo's targets borrow one
+   today: `c`, `typescript`, `wasm`, and `beam` each carry their own.
 3. **Cloud / execution runtime** — a "Lambda runtime", a "JVM runtime":
    the environment a program is run in, not the language's own machinery.
 4. **Runtime versus compile time** — runtime errors versus compile-time
@@ -95,15 +96,11 @@ implementations, dispatch helpers), and
 different thing: the runtime-independence principle (2026-10-07) writes
 it in the target's language, carries it as generated data inside the
 compiler, and compiles it with the target's own toolchain — `c` carries
-`src/emo_codegen/c/emo_c_runtime.c`, `ocaml` carries
-`src/emo_codegen/ocaml/emo_ocaml_runtime.ml`, `typescript` carries
+`src/emo_codegen/c/emo_c_runtime.c`, `typescript` carries
 `src/emo_codegen/ts/ts_core.ts` plus its host file (`ts_node.ts`,
 concatenated after the core), and
 `wasm`/`beam` carry theirs inside
-the emitted module. (The `ocaml` file is the scheduler and the
-runtime implementations; the
-collector and value model underneath are still OCaml's — the borrowed
-host runtime of point 2.) That is the README's "ships inside the binary": a
+the emitted module. That is the README's "ships inside the binary": a
 compiled program carries its runtime with it, with no interpreter and no
 runtime download. A freestanding target has **no host runtime** — it
 carries its own, with its own allocator (step 19's bump allocator)
@@ -125,7 +122,7 @@ Crossing the two axes names the targets precisely:
 
 | | Borrowed host runtime | Own runtime |
 | --- | --- | --- |
-| **Hosted** | the `ocaml` backend (emits OCaml, links the OCaml runtime) | the `c` backend (emits C, its own runtime; step 23) |
+| **Hosted** | — (no hosted target borrows one now) | the `c` backend (emits C, its own runtime; step 23), and the `typescript`, `wasm`, and `beam` backends |
 | **Freestanding** | — (not a useful combination) | the `riscv64` target (`plan/step-19-riscv64.md`) |
 
 Read that way, "a freestanding target" and "a self-contained runtime" are
@@ -134,8 +131,6 @@ boots into, the second about whose machinery carries the program.
 
 ## References
 
-- [`docs/ocaml-backend.md`](ocaml-backend.md) — the emit-OCaml backend,
-  its OCaml emission and its C FFI.
 - [`docs/c-backend.md`](c-backend.md) — the C backend, its own runtime,
   and the package-carried native code.
 - `plan/step-19-riscv64.md` — the freestanding target, its value model

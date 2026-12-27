@@ -10,7 +10,7 @@ answered with their own payload, unsolicited pongs are skipped, a
 close frame is answered and ends the message stream, and a message the
 peer fragmented across frames is joined before `recv_message` answers.
 
-Targets: `["ocaml", "c", "typescript"]` (it builds on `net`, `base64`,
+Targets: `["c", "typescript"]` (it builds on `net`, `base64`,
 `crypto` for the handshake's SHA-1, and `rand` for the frame masks).
 Reference: [`docs/stdlib/websocket.md`](websocket.md) · Demo:
 `examples/websocket_demo`.

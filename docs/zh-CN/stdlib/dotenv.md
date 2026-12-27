@@ -16,7 +16,7 @@ import "dotenv"
 
 标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import
 "dotenv"` 需要在 manifest 的 `deps` 块里钉上 `"dotenv" = "0.1.0"`。
-本包声明 `ocaml` 与 `c` 两个目标——宿主拥有可写的进程环境。解释器
+本包声明 `c` 一个目标——宿主拥有可写的进程环境。解释器
 同样可以运行；构建到其他目标时，包在解析阶段就被拒绝。
 
 ## 接口
@@ -130,7 +130,7 @@ dotenv.load_files([".env", ".env.local", ".env.staging"])
 
 ## 目标
 
-`["ocaml", "c"]`——宿主拥有可写进程环境的两个目标。解释器同样可以运行
+`["c"]`——宿主拥有可写进程环境的那个目标。解释器同样可以运行
 本包。构建到 `typescript`、`wasm` 或 `beam` 时，依赖在解析
 阶段就被拒绝。
 
@@ -140,5 +140,5 @@ dotenv.load_files([".env", ".env.local", ".env.staging"])
 多行值、空值与重复键的 `.env` 文本；检查解析拒绝；在私有目录里写出
 `.env`、`.env.local` 与 `.env.staging`，检查 `load_env` 只读
 `.env.staging`、`load_files` 按显式列表加载且进程环境仍优先、`overload`
-覆盖进程环境；检查文件错误；最后清理——解释器、`ocaml` 与 `c` 三路
+覆盖进程环境；检查文件错误；最后清理——解释器与 `c` 两路
 逐字节一致。

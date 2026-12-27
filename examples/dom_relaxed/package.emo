@@ -1,7 +1,7 @@
 package {
   name = "emo/dom_relaxed"
   version = "0.1.0"
-  targets = ["ocaml", "c", "typescript", "wasm", "beam"]
+  targets = ["c", "typescript", "wasm", "beam"]
 
   deps {
     "dom" = "0.1.0"

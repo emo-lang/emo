@@ -1,7 +1,7 @@
 package {
   name = "emo/bufio_demo"
   version = "0.1.0"
-  targets = ["ocaml", "c"]
+  targets = ["c"]
 
   deps {
     "bufio" = "0.1.0"

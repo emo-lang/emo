@@ -180,8 +180,7 @@ sway.
 
 - **One declared target.** `c` alone; the interpreter runs the same
   calls on its stub leg (the OCaml runtime's Unix module carries no
-  sendmsg, so C stubs ride beside the interpreter's scheduler), and
-  the ocaml target still refuses the fd natives at run time.
+  sendmsg, so C stubs ride beside the interpreter's scheduler).
 - **One fd a message.** The protocols this package speaks carry
   exactly one; a protocol needing two grows the shape then.
 - **The keymap is a focused reader, not an xkb.** The parser takes

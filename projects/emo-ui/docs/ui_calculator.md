@@ -16,7 +16,7 @@ import "emo/ui_calculator"
 ```
 
 The package is `emo/ui_calculator` version `0.1.0`, and it declares all
-six targets; a manifest pins both it and `emo/ui` in `deps`.
+five targets; a manifest pins both it and `emo/ui` in `deps`.
 
 ## The application
 
@@ -130,7 +130,7 @@ power of ten beyond it (`1e+15`, `3.33333333333e-6`) — and `Error` for a
 value past the range. The four operations answer `(R.ok, value)` or
 `(R.error, why)` and check before the arithmetic that could raise: a
 division by zero is a failure everywhere, and so is a result outside
-`limit()`, because the interpreter and `ocaml` make `x / 0.0` a runtime
+`limit()`, because the interpreter makes `x / 0.0` a runtime
 error and `beam` raises on a float that overflows.
 
 ## Entries and the gate
@@ -148,5 +148,5 @@ every package the entries reach into a content-named registry and pins
 one `expected.txt` — the headless entry's trace, the display after every
 frame of the hosted session — on every entry: whole where a frame is a
 line, its first lines where a frame is a screen. The headless entry is
-byte-identical on all five hosted targets, and the framebuffer entry on
-four, with its `beam` leg on the page session.
+byte-identical on all four hosted targets, and the framebuffer entry on
+three, with its `beam` leg on the page session.

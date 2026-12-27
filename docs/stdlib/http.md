@@ -4,10 +4,10 @@ The standard library's HTTP client, written in pure Emo on top of the
 `net` package. Direct style throughout: a request reads like any other
 function call, and the scheduler parks the process underneath while the
 socket is busy. Serving HTTP is the [`httpd`](httpd.md) package's
-half of the wire. The package declares the `ocaml`, `c`, and
-`typescript` targets (`targets = ["ocaml", "c", "typescript"]`);
+half of the wire. The package declares the `c` and
+`typescript` targets (`targets = ["c", "typescript"]`);
 dependency resolution refuses it on every other target. `https://` rides
-`net`'s TLS on every one of them — ocaml-ssl on `ocaml`, `node:tls` on
+`net`'s TLS on every one of them — `node:tls` on
 `typescript`, the system OpenSSL/LibreSSL on `c` (see the `net`
 package's coverage notes).
 
@@ -20,7 +20,7 @@ import "http"
 The standard library ships with the compiler, but its packages are
 versioned like any other: `import "http"` needs `"http" = "0.1.0"` in
 the manifest's `deps` block; the `net` package it builds on comes
-through `http`'s own manifest. The package declares the `ocaml`, `c`,
+through `http`'s own manifest. The package declares the `c`
 and `typescript` targets.
 
 ## Client
@@ -239,7 +239,7 @@ client is separate from the built-in `Host`, `Content-Length`, and
 
 ## Limitations
 
-- **Three targets.** The package declares `targets = ["ocaml", "c", "typescript"]`;
+- **Two targets.** The package declares `targets = ["c", "typescript"]`;
   resolution refuses it for wasm, BEAM, and riscv64 builds. On `c`, UDP
   and `net.resolve` stay refused (inherited from `net`), and names
   resolve to IPv4 addresses only; `https` works.

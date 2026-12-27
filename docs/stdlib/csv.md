@@ -109,7 +109,7 @@ No error codes, no nil.
 
 ## Targets
 
-All five — `ocaml`, `c`, `typescript`, `wasm`, `beam` — byte-identical
+All four — `c`, `typescript`, `wasm`, `beam` — byte-identical
 on each. The golden (`examples/csv_demo`) rides every target list; the
 edge matrix (`examples/csv_edge`) rides the interpreter and the native
 binary.

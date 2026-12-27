@@ -48,5 +48,5 @@ println(sink.to_string())   // memory!
 
 ## 目标
 
-全部五个托管目标——`ocaml`、`c`、`typescript`、`wasm` 和 `beam`。
+全部四个托管目标——`c`、`typescript`、`wasm` 和 `beam`。
 包是纯 Emo，没有运行时调用，所以每个目标的答案都相同。

@@ -69,17 +69,14 @@ Remove one, or order PATH so the one you mean comes first.
 PATH 条目解析到同一个文件，算作一个二进制;空的 PATH 条目被跳过;
 不是可执行正规文件的 `emo` 不算候选。
 
-## ocaml target 只需要 OCaml 工具链
+## 每个 target 的 runtime 都随二进制携带
 
 自步骤 25(target independence)起，每个 target 的 runtime 都以
-生成数据的形式随 `emo` 二进制携带——C runtime、TypeScript prelude、
-以及 ocaml target 的 standalone runtime(`emo_ocaml_runtime.ml`)都是
-如此。`emo build --target ocaml` 把 runtime 与 emitted 程序并排写出，
-一起交给 target 自己的 `ocamlopt`;不在二进制旁边、也不在宿主构建树
-里查找任何东西。因此该 target 在任何安装形态下都可用——包括孤立的
-release 二进制——只要 OCaml 工具链在 PATH 上：`ocamlfind`，带 runtime
-自用的 `unix` 与 `ssl` 包(opam 两者都提供)。缺席时，`emo build` 与
-`emo doctor` 会点名工具链;没有源码安装的条件分支，也没有对随包
+生成数据的形式随 `emo` 二进制携带——C runtime、TypeScript prelude
+都是如此;不在二进制旁边、也不在宿主构建树
+里查找任何东西。因此各 target 在任何安装形态下都可用——包括孤立的
+release 二进制。所需的外部工具链缺席时，`emo build` 与
+`emo doctor` 会点名它;没有源码安装的条件分支，也没有对随包
 库的版本核对——因为根本不随包携带任何库。
 
 ## repl 的值回显
