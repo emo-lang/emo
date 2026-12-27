@@ -20,7 +20,8 @@ const content = internal.corpus.decode_hex("0260017f0060027f7e00")
 const shape = internal.types.shape(content, 0, 10)
 println("consumed = " + shape[1].to_string())
 
-// v128 is out of scope and rejects as a valtype.
+// v128 is a value type the GC corpus's vector arrays name; the shape
+// pass accepts its byte even though vector execution stays out.
 const simd = internal.types.shape(internal.corpus.decode_hex("0160017b00"), 0, 5)
 println("simd_ok = " + simd[0].to_string())
 

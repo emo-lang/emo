@@ -88,6 +88,36 @@ def tabletype(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Int64, Bo
   return (true, rt[1], l[1], l[2], l[3], l[4])
 }
 
+// One table section entry: an optional 0x40 0x00 initializer marker,
+// then tabletype, then (when marked) its constant initializer
+// expression. (ok, reftype, min, max, has_max, expr_start, expr_end,
+// new_pos); expr_start and expr_end are -1 without an explicit
+// initializer.
+def table_entry(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Int64, Bool, Int64, Int64, Int64) {
+  if pos >= limit {
+    return (false, 0, 0, 0, false, -1, -1, pos)
+  }
+  if data.get(pos) == 64 {
+    if pos + 1 >= limit || data.get(pos + 1) != 0 {
+      return (false, 0, 0, 0, false, -1, -1, pos)
+    }
+    const t = tabletype(data, pos + 2, limit)
+    if !t[0] {
+      return (false, 0, 0, 0, false, -1, -1, pos)
+    }
+    const e = internal.reader.const_expr(internal.reader.new(data, t[5], limit))
+    if e[0].failed {
+      return (false, 0, 0, 0, false, -1, -1, pos)
+    }
+    return (true, t[1], t[2], t[3], t[4], t[5], e[0].pos, e[0].pos)
+  }
+  const t = tabletype(data, pos, limit)
+  if !t[0] {
+    return (false, 0, 0, 0, false, -1, -1, pos)
+  }
+  return (true, t[1], t[2], t[3], t[4], -1, -1, t[5])
+}
+
 // memtype = limits.
 def memtype(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Bool, Int64) {
   return limits(data, pos, limit)
@@ -209,7 +239,7 @@ def func_section(data Bytes, pos Int64, limit Int64) (Bool, String, Int64, Int64
   return u32_vec_rest(data, cn[0].pos, limit, cn[1])
 }
 
-// The table section: vec of tabletypes.
+// The table section: vec of table entries.
 def table_section(data Bytes, pos Int64, limit Int64) (Bool, String, Int64, Int64) {
   const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
   if cn[0].failed {
@@ -222,11 +252,11 @@ def table_rest(data Bytes, pos Int64, limit Int64, n Int64) (Bool, String, Int64
   if n == 0 {
     return (true, "", -1, pos)
   }
-  const t = tabletype(data, pos, limit)
+  const t = table_entry(data, pos, limit)
   if !t[0] {
     return (false, "malformed table section", pos, -1)
   }
-  return table_rest(data, t[5], limit, n - 1)
+  return table_rest(data, t[7], limit, n - 1)
 }
 
 // The memory section: vec of memtypes.
@@ -766,7 +796,7 @@ def collect(data Bytes, tc internal.types.TypeCtx) Mod {
     export_names(data, es[0], es[1])[0],
     dc_of(data, ds[0], ds[1]),
     elem_types(data, ls[0], ls[1]),
-    declared_for(data, gs[0], gs[1], ls[0], ls[1], es[0], es[1]))
+    declared_for(data, gs[0], gs[1], ts[0], ts[1], ls[0], ls[1], es[0], es[1]))
 }
 
 // The import section as a flat list — per import its kind, then the
@@ -887,11 +917,11 @@ def table_types_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int6
   if n == 0 {
     return acc
   }
-  const t = tabletype(data, pos, limit)
+  const t = table_entry(data, pos, limit)
   if !t[0] {
     return acc
   }
-  return table_types_rest(data, t[5], limit, n - 1, acc.append(t[1]))
+  return table_types_rest(data, t[7], limit, n - 1, acc.append(t[1]))
 }
 
 // The global section's types and mutability flags.
@@ -1046,11 +1076,41 @@ def global_ref_funcs_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array
   return global_ref_funcs_rest(data, c[0].pos, limit, n - 1, append_run(acc, c[1], 0))
 }
 
+// The ref.func immediates of the table initializers.
+def table_ref_funcs(data Bytes, pos Int64, limit Int64) Array[Int64] {
+  if pos < 0 {
+    return []
+  }
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return []
+  }
+  return table_ref_funcs_rest(data, cn[0].pos, limit, cn[1], [])
+}
+
+def table_ref_funcs_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int64]) Array[Int64] {
+  if n == 0 {
+    return acc
+  }
+  const t = table_entry(data, pos, limit)
+  if !t[0] {
+    return acc
+  }
+  var found = acc
+  if t[5] >= 0 {
+    const c = internal.reader.const_refs(internal.reader.new(data, t[5], t[6]))
+    found = append_run(acc, c[1], 0)
+  }
+  return table_ref_funcs_rest(data, t[7], limit, n - 1, found)
+}
+
 // The function indices a ref.func may name outside the code section:
-// the exports', the element segments', the global initializers'.
-def declared_for(data Bytes, gpos Int64, glimit Int64, lpos Int64, llimit Int64, epos Int64, elimit Int64) Array[Int64] {
+// the exports', the element segments', the table initializers', and
+// the global initializers'.
+def declared_for(data Bytes, gpos Int64, glimit Int64, tpos Int64, tlimit Int64, lpos Int64, llimit Int64, epos Int64, elimit Int64) Array[Int64] {
   const base = append_run(export_names(data, epos, elimit)[1], elem_funcs(data, lpos, llimit), 0)
-  return append_run(base, global_ref_funcs(data, gpos, glimit), 0)
+  const with_tables = append_run(base, table_ref_funcs(data, tpos, tlimit), 0)
+  return append_run(with_tables, global_ref_funcs(data, gpos, glimit), 0)
 }
 
 // ---- the validator's contexts ----
@@ -1167,30 +1227,39 @@ def vfuncs_rest(data Bytes, pos Int64, limit Int64, n Int64, m Mod) (Bool, Strin
   return vfuncs_rest(data, t[0].pos, limit, n - 1, m)
 }
 
-// The table section: limits well ordered, every type index resolves.
+// The table section: limits well ordered, every type index resolves,
+// and an explicit initializer is a constant expression of the table's
+// element type.
 def vtables(data Bytes, pos Int64, limit Int64, m Mod) (Bool, String, Int64) {
   const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
   if cn[0].failed {
     return (true, "", -1)
   }
-  return vtables_rest(data, cn[0].pos, limit, cn[1], m)
+  return vtables_rest(data, cn[0].pos, limit, cn[1], m, const_ctx(m))
 }
 
-def vtables_rest(data Bytes, pos Int64, limit Int64, n Int64, m Mod) (Bool, String, Int64) {
+def vtables_rest(data Bytes, pos Int64, limit Int64, n Int64, m Mod, cc internal.reader.Ctx) (Bool, String, Int64) {
   if n == 0 {
     return (true, "", -1)
   }
-  const t = tabletype(data, pos, limit)
+  const t = table_entry(data, pos, limit)
   if !t[0] {
     return (true, "", -1)
   }
-  if !internal.types.close(m.tc, t[1])[0] {
+  const want = internal.types.close(m.tc, t[1])
+  if !want[0] {
     return (false, "unknown type", pos)
   }
   if t[4] && t[2] > t[3] {
     return (false, "size minimum must not be greater than maximum", pos)
   }
-  return vtables_rest(data, t[5], limit, n - 1, m)
+  if t[5] >= 0 {
+    const e = internal.reader.vconst(data, t[5], t[6], want[1], cc)
+    if !e[0] {
+      return (false, e[1], e[2])
+    }
+  }
+  return vtables_rest(data, t[7], limit, n - 1, m, cc)
 }
 
 // The memory section: limits well ordered and in range; a second

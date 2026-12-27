@@ -69,6 +69,6 @@ after form = true
 shape ok = true
 shape end = true
 shape tag = false
-shape empty rec = false
+shape empty rec = true
 shape packed = true
 shape exn = false

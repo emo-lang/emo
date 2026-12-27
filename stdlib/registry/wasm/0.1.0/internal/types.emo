@@ -4,6 +4,7 @@
 //
 //   0            Unknown — the validator's polymorphic placeholder
 //   127..124     i32, i64, f32, f64 (the spec's own bytes)
+//   123          v128 (the spec's own byte)
 //   120, 119     the packed storage types i8, i16 (fields only)
 //   115..106     the abstract heap types, nullable, by their own bytes:
 //                nofunc, noextern, none, func, extern, any, eq, i31,
@@ -39,6 +40,7 @@
 // needs this one's subtyping, so the dependency points this way only.
 
 const t_i32 = 127
+const t_v128 = 123
 const p_i16 = 119
 const p_i8 = 120
 
@@ -104,6 +106,10 @@ def empty_sub() Sub {
 
 def is_num(t Int64) Bool {
   return t >= 124 && t <= 127
+}
+
+def is_vec(t Int64) Bool {
+  return t == t_v128
 }
 
 def is_packed(t Int64) Bool {
@@ -332,15 +338,15 @@ def heap_at(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64) {
   return (true, concrete + u[1], u[2])
 }
 
-// A value type: a numeric byte, an abstract heap type's nullable
-// shorthand, or 0x63 / 0x64 and a heap type. (ok, code, pos after);
-// on failure the code is the offending byte.
+// A value type: a numeric or vector byte, an abstract heap type's
+// nullable shorthand, or 0x63 / 0x64 and a heap type. (ok, code, pos
+// after); on failure the code is the offending byte.
 def valtype_at(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64) {
   if pos >= limit {
     return (false, 0, pos)
   }
   const b = data.get(pos)
-  if is_num(b) || is_abstract(b) {
+  if is_num(b) || is_vec(b) || is_abstract(b) {
     return (true, b, pos + 1)
   }
   if b != 99 && b != 100 {
@@ -511,12 +517,15 @@ def read_sub(data Bytes, pos Int64, limit Int64) (Bool, Sub, Int64) {
 }
 
 // The group at `pos`: 0x4e and a vector of subtypes, or one subtype
-// alone. (ok, members, pos after)
+// alone. An explicit group may be empty. (ok, members, pos after)
 def read_group(data Bytes, pos Int64, limit Int64) (Bool, Array[Sub], Int64) {
   if pos < limit && data.get(pos) == 78 {
     const n = u32_at(data, pos + 1, limit)
-    if !n[0] || n[1] == 0 {
+    if !n[0] {
       return (false, [], pos)
+    }
+    if n[1] == 0 {
+      return (true, [], n[2])
     }
     return read_members(data, n[2], limit, n[1], [])
   }
@@ -837,6 +846,9 @@ def intern_group(data Bytes, pos Int64, limit Int64, x0 Int64, total Int64, cano
     return (false, "malformed type section", pos, pos, [], [])
   }
   const members = g[1]
+  if members.length() == 0 {
+    return (true, "", -1, g[2], [], [])
+  }
   const bad = member_bad(members, x0, total, 0)
   if bad[0] >= 0 {
     return (false, bad[1], members[bad[0]].at, pos, [], [])
@@ -920,28 +932,49 @@ def member_ids(base Int64, n Int64, i Int64, acc Array[Int64]) Array[Int64] {
   return member_ids(base, n, i + 1, acc.append(base + i))
 }
 
-// The group's members into the registry, in order: each one's declared
-// supertype must be open, of the same kind, and matched by its form.
+// The group's members into the registry: every member's kind, form,
+// and supertype chain lands first, so a member's form may name any
+// member of its own recursion group while the subtype checks run;
+// each one's declared supertype must be open, of the same kind, and
+// matched by its form.
 def register_members(members Array[Sub], x0 Int64, base Int64, canon Array[Int64], i Int64) (Bool, String, Int64) {
+  push_members(members, x0, base, canon, 0)
+  const checked = check_members(members, x0, base, canon, 0)
+  if !checked[0] {
+    return checked
+  }
+  reg_count = reg_count + members.length()
+  return (true, "", -1)
+}
+
+def push_members(members Array[Sub], x0 Int64, base Int64, canon Array[Int64], i Int64) Int64 {
   if i == members.length() {
-    reg_count = reg_count + members.length()
-    return (true, "", -1)
+    return 0
   }
   const s = members[i]
   const words = closed_words(s, x0, base, canon)
-  if s.supers.length() == 1 {
-    const cs = resolve_id(s.supers[0], x0, base, canon)
-    if is_final(cs) || kind_of(cs) != s.kind || !words_sub(words, reg_words_of(cs), s.kind) {
-      return (false, "sub type", s.at)
-    }
-  }
   push_kind(s.kind, s.fin)
   const r = internal.heap.wpush(reg_off, reg_words[2] / 8)
   reg_off = r[0]
   push_words(words, 0)
   const q = internal.heap.wpush(reg_sup_off, push_supers(s.supers, x0, base, canon))
   reg_sup_off = q[0]
-  return register_members(members, x0, base, canon, i + 1)
+  return push_members(members, x0, base, canon, i + 1)
+}
+
+def check_members(members Array[Sub], x0 Int64, base Int64, canon Array[Int64], i Int64) (Bool, String, Int64) {
+  if i == members.length() {
+    return (true, "", -1)
+  }
+  const s = members[i]
+  if s.supers.length() == 1 {
+    const cs = resolve_id(s.supers[0], x0, base, canon)
+    const words = closed_words(s, x0, base, canon)
+    if is_final(cs) || kind_of(cs) != s.kind || !words_sub(words, reg_words_of(cs), s.kind) {
+      return (false, "sub type", s.at)
+    }
+  }
+  return check_members(members, x0, base, canon, i + 1)
 }
 
 def push_kind(kind Int64, fin Bool) Int64 {

@@ -405,6 +405,9 @@ def instrs2(r Reader, dc Int64, stop_else Bool) Reader {
   if op == 251 {
     return instrs2(prefix_fb(r1), dc, stop_else)
   }
+  if op == 253 {
+    return instrs2(prefix_fd(r1), dc, stop_else)
+  }
   if op == 65 {
     return instrs2(s32(r1)[0], dc, stop_else)
   }
@@ -633,6 +636,20 @@ def prefix_fb(r Reader) Reader {
   return bail(s[0], s[0].pos, "illegal opcode")
 }
 
+// The 0xfd-prefixed vector operations. The GC corpus exercises only
+// i32x4.extract_lane (sub-opcode 27), whose only immediate is the
+// lane index byte.
+def prefix_fd(r Reader) Reader {
+  const s = u32(r)
+  if s[0].failed {
+    return s[0]
+  }
+  if s[1] == 27 {
+    return u8(s[0])[0]
+  }
+  return bail(s[0], s[0].pos, "illegal opcode")
+}
+
 // A heap type immediate: an abstract byte or a type index.
 def heaptype_then(r Reader) Reader {
   const h = internal.types.heap_at(r.data, r.pos, r.limit)
@@ -662,7 +679,7 @@ def blocktype_then(r Reader) Reader {
 }
 
 def is_valtype_head(b Int64) Bool {
-  return internal.types.is_num(b) || internal.types.is_abstract(b) || b == 99 || b == 100
+  return internal.types.is_num(b) || internal.types.is_vec(b) || internal.types.is_abstract(b) || b == 99 || b == 100
 }
 
 // Signed 33-bit LEB128 (block type indices): five bytes, the final
@@ -1392,8 +1409,8 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if tb[1] >= c.tables.length() {
       return bail(tb[0], tb[0].pos, "unknown table " + tb[1].to_string())
     }
-    // the table must hold functions
-    if !internal.types.vsub(internal.types.mk_ref(112, true), c.tables[tb[1]]) {
+    // the table's element type must be a subtype of funcref
+    if !internal.types.vsub(c.tables[tb[1]], internal.types.mk_ref(112, true)) {
       return bail(tb[0], tb[0].pos, "type mismatch")
     }
     const so = internal.types.sig_at(c.tc, ti[1])
@@ -1437,7 +1454,7 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if tb[1] >= c.tables.length() {
       return bail(tb[0], tb[0].pos, "unknown table " + tb[1].to_string())
     }
-    if !internal.types.vsub(internal.types.mk_ref(112, true), c.tables[tb[1]]) {
+    if !internal.types.vsub(c.tables[tb[1]], internal.types.mk_ref(112, true)) {
       return bail(tb[0], tb[0].pos, "type mismatch")
     }
     const so = internal.types.sig_at(c.tc, ti[1])
@@ -1507,8 +1524,9 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
     if !p3[0] {
       return bail(r1, r1.pos, "type mismatch")
     }
-    // both numeric, and one type unless Unknown
-    if (p2[1] != 0 && !internal.types.is_num(p2[1])) || (p3[1] != 0 && !internal.types.is_num(p3[1])) {
+    // both numeric or vector, and one type unless Unknown
+    if (p2[1] != 0 && !internal.types.is_num(p2[1]) && !internal.types.is_vec(p2[1]))
+      || (p3[1] != 0 && !internal.types.is_num(p3[1]) && !internal.types.is_vec(p3[1])) {
       return bail(r1, r1.pos, "type mismatch")
     }
     if p2[1] != p3[1] && p2[1] != 0 && p3[1] != 0 {
@@ -1747,6 +1765,10 @@ def vinstrs(r Reader, stack Array[Int64], height Int64, frames Array[Frame], fto
   if op == 251 {
     return vprefix_fb(r1, stack, height, frames, ftop, f, result_codes, loc, c)
   }
+  // ---- the 0xfd family: vector instructions (i32x4.extract_lane) ----
+  if op == 253 {
+    return vprefix_fd(r1, stack, height, frames, ftop, f, result_codes, loc, c)
+  }
   // ---- t.const: decode the immediate, then push the type ----
   if op == 65 || op == 66 || op == 67 || op == 68 {
     var r2 = r1
@@ -1864,6 +1886,26 @@ def shape(r Reader, stack Array[Int64], height Int64, f Frame, frames Array[Fram
   }
   const pu = push_all(e[2], e[3], f.unreachable, gives)
   return vinstrs(r, pu[0], pu[1], frames, ftop, result_codes, loc, c)
+}
+
+// The 0xfd family's validation: i32x4.extract_lane pops a v128 and
+// pushes an i32; its lane index must be below 4.
+def vprefix_fd(r Reader, stack Array[Int64], height Int64, frames Array[Frame], ftop Int64, f Frame, result_codes Array[Int64], loc (Array[Int64], Array[Int64], Array[Int64]), c Ctx) Reader {
+  const s = u32(r)
+  if s[0].failed {
+    return s[0]
+  }
+  if s[1] == 27 {
+    const lane = u8(s[0])
+    if lane[0].failed {
+      return lane[0]
+    }
+    if lane[1] >= 4 {
+      return bail(lane[0], lane[0].pos, "invalid lane index")
+    }
+    return shape(lane[0], stack, height, f, frames, ftop, result_codes, loc, c, [123], [127])
+  }
+  return bail(s[0], s[0].pos, "illegal opcode")
 }
 
 // The 0xfc family's validation: index spaces and stack shapes, on
@@ -2146,7 +2188,7 @@ def vprefix_fb(r Reader, stack Array[Int64], height Int64, frames Array[Frame], 
     if a2[0].failed {
       return a2[0]
     }
-    if a1[4] != 1 || a2[4] != 1 {
+    if a1[4] != 1 {
       return bail(a2[0], a2[0].pos, "immutable array")
     }
     if !internal.types.zsub(a2[3], a1[3]) {
@@ -2523,7 +2565,7 @@ def const_refs_fb(s (Reader, Int64), acc Array[Int64]) (Reader, Array[Int64]) {
     }
     return const_refs_rest(u32(x[0])[0], acc)
   }
-  return (r, acc)
+  return const_refs_rest(r, acc)
 }
 
 // The trunc_sat family's typing: sub 0-3 produce i32, 4-7 i64.

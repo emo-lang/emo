@@ -6,6 +6,6 @@ t0_results = 0
 t1_params = 2
 t1_p1 = 126
 consumed = 10
-simd_ok = false
+simd_ok = true
 tag_ok = false
 short_ok = false
