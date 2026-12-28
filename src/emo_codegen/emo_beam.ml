@@ -2446,7 +2446,7 @@ and emit_threaded_control env (assigned : string list) (s : Emo_ir.stmt) : unit
       arm else_;
       put env "\nend";
       settle ()
-  | Emo_ir.Case { scrutinee; branches } ->
+  | Emo_ir.Case { scrutinee; branches; binding_msg } ->
       let scratch = fresh_var env "case" in
       put env ("let <" ^ scratch ^ "> =\n");
       expr env scrutinee;
@@ -2468,9 +2468,18 @@ and emit_threaded_control env (assigned : string list) (s : Emo_ir.stmt) : unit
         | [] ->
             if not exhaustive then (
               put env "  <_> when 'true' ->\n";
-              put env "    call 'erlang':'error'({'emo_no_match', ";
-              put env scratch;
-              put env "})\n")
+              match binding_msg with
+              | Some msg ->
+                  put env
+                    (Printf.sprintf
+                       "    call 'erlang':'error'({'emo_binding_mismatch', %s, "
+                       (binary_lit msg));
+                  put env scratch;
+                  put env "})\n"
+              | None ->
+                  put env "    call 'erlang':'error'({'emo_no_match', ";
+                  put env scratch;
+                  put env "})\n")
         | b :: rest ->
             (* the pattern's bindings scope to the branch: the save
                rides ahead of `emit_pattern`, whose fresh names
@@ -2646,7 +2655,7 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
       stmts env else_ ~exit:(release_gained_exit env saved_owned exit);
       env.local_map <- saved;
       put env "\nend"
-  | Emo_ir.Case { scrutinee; branches } ->
+  | Emo_ir.Case { scrutinee; branches; binding_msg } ->
       let scratch = fresh_var env "case" in
       put env ("let <" ^ scratch ^ "> =\n");
       expr env scrutinee;
@@ -2670,9 +2679,18 @@ and stmt env ?(exit : (unit -> unit) -> unit = fun f -> f ()) (s : Emo_ir.stmt)
         | [] ->
             if not exhaustive then (
               put env "  <_> when 'true' ->\n";
-              put env "    call 'erlang':'error'({'emo_no_match', ";
-              put env scratch;
-              put env "})\n")
+              match binding_msg with
+              | Some msg ->
+                  put env
+                    (Printf.sprintf
+                       "    call 'erlang':'error'({'emo_binding_mismatch', %s, "
+                       (binary_lit msg));
+                  put env scratch;
+                  put env "})\n"
+              | None ->
+                  put env "    call 'erlang':'error'({'emo_no_match', ";
+                  put env scratch;
+                  put env "})\n")
         | b :: rest ->
             let saved = env.local_map in
             let saved_owned = env.owned in
@@ -4217,6 +4235,99 @@ let param_check_source : string =
      ]
     @ [ tuple_branch ] @ kind_branches @ [ "\tend" ])
 
+(* The bounded value rendering the destructured-binding refusal shows:
+   the interpreter's brief_value — strings quoted, containers past four
+   elements collapsed to their size, enum members qualified. *)
+let brief_source : string =
+  let lit = binary_lit in
+  String.concat "\n"
+    [
+      "%% Bounded value rendering for binding-mismatch diagnostics.";
+      "'emo_brief'/1 =";
+      "    fun (_v) ->";
+      "\tcase _v of";
+      "\t  <{'emo_enum', _n, _m}> when 'true' ->";
+      "\t      call 'erlang':'iolist_to_binary'";
+      "\t\t([call 'erlang':'atom_to_binary'(_n, 'utf8'), 46, call \
+       'erlang':'atom_to_binary'(_m, 'utf8')])";
+      "\t  <{'emo_array', _k}> when 'true' ->";
+      "\t      apply 'emo_brief_seq'/4 (apply 'emo_array_elems'/1 (_v), [91], \
+       [93], " ^ lit "Array" ^ ")";
+      "\t  <{'emo_list', _k}> when 'true' ->";
+      "\t      apply 'emo_brief_seq'/4 (apply 'emo_list_elems'/1 (_v), \
+       [76,105,115,116,91], [93], " ^ lit "List" ^ ")";
+      "\t  <{'emo_builder', _k}> when 'true' ->";
+      "\t      apply 'emo_brief_seq'/4 (apply 'emo_builder_elems'/1 (_v), \
+       [65,114,114,97,121,66,117,105,108,100,101,114,91], [93], " ^ lit "ArrayBuilder"
+      ^ ")";
+      "\t  <{'emo_bytes', _k}> when 'true' -> " ^ lit "Bytes";
+      "\t  <{'emo_atomic', _r}> when 'true' -> " ^ lit "Atomic";
+      "\t  <{'emo_atomic_bytes', _r}> when 'true' -> " ^ lit "Atomic";
+      "\t  <{'emo_map', _k}> when 'true' -> " ^ lit "Map";
+      "\t  <{'emo_pid', _n, _p}> when 'true' -> " ^ lit "Pid";
+      "\t  <{'emo_byte', _x}> when 'true' -> call \
+       'erlang':'integer_to_binary'(_x)";
+      "\t  <{'emo_char', _b}> when 'true' -> _b";
+      "\t  <_s> when call 'erlang':'is_binary'(_s) ->";
+      "\t      call 'erlang':'iolist_to_binary' (apply 'emo_map_quote'/1 (_s))";
+      "\t  <'true'> when 'true' -> " ^ lit "true";
+      "\t  <'false'> when 'true' -> " ^ lit "false";
+      "\t  <'ok'> when 'true' -> " ^ lit "void";
+      "\t  <_i> when call 'erlang':'is_integer'(_i) ->";
+      "\t      call 'erlang':'integer_to_binary'(_i)";
+      "\t  <_f> when call 'erlang':'is_float'(_f) ->";
+      "\t      apply 'emo_float_to_str'/1 (_f)";
+      "\t  <_r> when call 'erlang':'is_reference'(_r) -> " ^ lit "Box";
+      "\t  <_fn> when call 'erlang':'is_function'(_fn) -> " ^ lit "an arrow block";
+      "\t  <_p> when call 'erlang':'is_pid'(_p) -> " ^ lit "Pid";
+      "\t  <_l> when call 'erlang':'is_list'(_l) ->";
+      "\t      apply 'emo_brief_seq'/4 (_l, [91], [93], " ^ lit "Array" ^ ")";
+      "\t  <_t> when call 'erlang':'is_tuple'(_t) ->";
+      "\t      case call 'erlang':'tuple_size'(_t) of";
+      "\t\t<0> when 'true' -> call 'erlang':'iolist_to_binary'([40, 41])";
+      "\t\t<_> when 'true' ->";
+      "\t\t    case call 'erlang':'element'(1, _t) of";
+      "\t\t      <'emo_inst'> when 'true' -> " ^ lit "an instance";
+      "\t\t      <_> when 'true' ->";
+      "\t\t\t  apply 'emo_brief_seq'/4";
+      "\t\t\t    (call 'erlang':'tuple_to_list'(_t), [40], [41], " ^ lit "Tuple"
+      ^ ")";
+      "\t\t    end";
+      "\t      end";
+      "\t  <_other> when 'true' -> apply 'emo_type_name'/1 (_v)";
+      "\tend";
+      "";
+      "'emo_brief_seq'/4 =";
+      "    fun (_elems, _open, _close, _what) ->";
+      "\tlet <_n> = call 'erlang':'length'(_elems)";
+      "\tin case call 'erlang':'>'(_n, 4) of";
+      "\t     <'true'> when 'true' ->";
+      "\t\t call 'erlang':'iolist_to_binary'";
+      "\t\t   ([97, 32, call 'erlang':'integer_to_binary'(_n),";
+      "\t\t     45, 101, 110, 100, 45, 101, 108, 101, 109, 101, 110, 116, 32,";
+      "\t\t     _what])";
+      "\t     <'false'> when 'true' ->";
+      "\t\t call 'erlang':'iolist_to_binary'";
+      "\t\t   ([_open | apply 'emo_brief_join'/3 (_elems, _close, 1)])";
+      "\t   end";
+      "";
+      "'emo_brief_join'/3 =";
+      "    fun (_elems, _close, _first) ->";
+      "\tcase _elems of";
+      "\t  <[_e | _rest]> when 'true' ->";
+      "\t      let <_piece> = apply 'emo_brief'/1 (_e)";
+      "\t      in case _first of";
+      "\t\t   <1> when 'true' ->";
+      "\t\t       [_piece | apply 'emo_brief_join'/3 (_rest, _close, 0)]";
+      "\t\t   <_> when 'true' ->";
+      "\t\t       [[44, 32], _piece";
+      "\t\t\t| apply 'emo_brief_join'/3 (_rest, _close, 0)]";
+      "\t\t end";
+      "\t  <[]> when 'true' -> _close";
+      "\tend";
+      "";
+    ]
+
 let op_refusal_source : string =
   let lit s = binary_lit s in
   (* (pattern, the name it answers); a Char wears its UTF-8 bytes here,
@@ -4339,6 +4450,9 @@ let op_refusal_source : string =
            'emo_type_name'/1 (_x), %s])"
           (lit "no `case` branch matched this ")
           (lit " value");
+        "\t  <{'emo_binding_mismatch', _m, _v}> when 'true' ->";
+        "\t      call 'erlang':'iolist_to_binary'";
+        "\t\t([_m, \": the value is \", apply 'emo_brief'/1 (_v)])";
         Printf.sprintf
           "\t  <{'emo_bad_type', _a, _b}> when 'true' ->\n\
            \t      call 'erlang':'iolist_to_binary'([%s, apply \
@@ -4442,6 +4556,7 @@ let op_refusal_source : string =
           (lit "uncaught exception: ") (lit "\n");
         "\t       call 'erlang':'halt'(1)";
         "";
+        brief_source;
         param_check_source;
         "";
       ]

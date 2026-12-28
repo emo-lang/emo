@@ -242,3 +242,26 @@ let rec type_spelling (t : type_decl) : string =
   | Applied_type (n, ts) ->
       n ^ "[" ^ String.concat ", " (List.map type_spelling ts) ^ "]"
   | Tuple_type ts -> "(" ^ String.concat ", " (List.map type_spelling ts) ^ ")"
+
+(* A destructured binding is a one-arm match, not a `case` on the source:
+   when it misses, the diagnostic names the initializer's call and shows
+   the value that did not fit, so `const (R.ok, x) = file.read(path)`
+   reads as what it is — the call answered the error tuple. *)
+let binding_mismatch_message (init : expr) : string =
+  let rec callee_path (e : expr) : string option =
+    match e.desc with
+    | Ident n -> Some n
+    | Member (inner, n) ->
+        Option.map (fun p -> p ^ "." ^ n) (callee_path inner)
+    | _ -> None
+  in
+  match init.desc with
+  | Call (callee, _) -> (
+      match callee_path callee with
+      | Some name ->
+          Printf.sprintf
+            "`%s` returned a value that does not match this binding pattern"
+            name
+      | None ->
+          "the call returned a value that does not match this binding pattern")
+  | _ -> "the value does not match this binding pattern"

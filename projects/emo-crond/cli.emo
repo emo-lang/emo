@@ -27,6 +27,10 @@ def usage() Void {
   println("                                control a running daemon over the Unix-domain")
   println("                                socket <state-dir>/emo-crond.sock (mode 0600);")
   println("                                --system uses /var/lib/emo-crond")
+  println("  emo-crond logs [--system] [--state-dir DIR] [<name>]")
+  println("                                print a job's latest per-run output log with its")
+  println("                                run time, or every job's latest log when <name> is")
+  println("                                omitted")
   println("  emo-crond version              print the version")
   println("  emo-crond help                 show this message")
   println("")
@@ -288,6 +292,65 @@ def ctl_request(state_dir String, command String) Int64 {
   return 1
 }
 
+def logs_command(state_dir String, job_name String) Int64 {
+  case store.list_run_logs(state_dir) {
+    (R.error, why) then {
+      os.write(2, why + "\n")
+      return 1
+    }
+    (R.ok, logs) then {
+      if job_name.length() > 0 {
+        const found = store.latest_log(logs, job_name)
+        if !found[0] {
+          os.write(2, "emo-crond: no logs for job `${job_name}`\n")
+          return 1
+        }
+        case file.read(found[1]) {
+          (R.error, why) then {
+            os.write(2, why + "\n")
+            return 1
+          }
+          (R.ok, content) then {
+            const _ = os.write(1, "== ${job_name} ${time.of_ms(found[2]).format_iso()} ==\n")
+            const _ = os.write(1, content)
+            if content.length() > 0 && content.substring(content.length() - 1, 1) != "\n" {
+              const _ = os.write(1, "\n")
+            }
+            return 0
+          }
+        }
+      } else {
+        const latest = store.latest_logs(logs)
+        if latest.length() == 0 {
+          os.write(2, "emo-crond: no job logs in ${state_dir}/logs\n")
+          return 1
+        }
+        for var i = 0; i < latest.length(); i = i + 1 {
+          const log = latest[i]
+          if i > 0 {
+            const _ = os.write(1, "\n")
+          }
+          const _ = os.write(1, "== ${log.job_name()} ${time.of_ms(log.started_ms()).format_iso()} ==\n")
+          case file.read(log.path()) {
+            (R.error, why) then {
+              os.write(2, why + "\n")
+              return 1
+            }
+            (R.ok, content) then {
+              const _ = os.write(1, content)
+              if content.length() > 0 && content.substring(content.length() - 1, 1) != "\n" {
+                const _ = os.write(1, "\n")
+              }
+            }
+          }
+        }
+        return 0
+      }
+    }
+  }
+  return 1
+}
+
 def main_entry() Int64 {
   const argv = os.argv()
   if argv.length() < 2 {
@@ -437,6 +500,26 @@ def main_entry() Int64 {
           return 2
         }
         return ctl_request(parsed[0], "run-now " + argv[parsed[1]])
+      }
+    }
+    return 2
+  }
+  if cmd == "logs" {
+    case ctl_parse(argv, 2) {
+      (R.error, why) then {
+        os.write(2, why + "\n")
+        return 2
+      }
+      (R.ok, parsed) then {
+        if argv.length() > parsed[1] + 1 {
+          os.write(2, "emo-crond: logs takes at most one job name\n")
+          return 2
+        }
+        var job_name = ""
+        if argv.length() == parsed[1] + 1 {
+          job_name = argv[parsed[1]]
+        }
+        return logs_command(parsed[0], job_name)
       }
     }
     return 2

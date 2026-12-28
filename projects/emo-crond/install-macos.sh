@@ -125,7 +125,7 @@ if [ -f "$STATE_DIR/emo-crond.pid" ]; then
   if [ -n "$live" ] && kill -0 "$live" 2>/dev/null && [ "$LOADED" -eq 0 ]; then
     if ! "$BIN_DST" stop --state-dir "$STATE_DIR" >/dev/null 2>&1; then
       echo "install-macos.sh: emo-crond is already running (pid ${live}); stop it first:" >&2
-      echo "  \"$BIN_DST\" stop --state-dir \"$STATE_DIR\"" >&2
+      echo "  \"$BIN_DST\" stop" >&2
       exit 1
     fi
   fi
@@ -143,7 +143,11 @@ fi
 
 echo "installed $BIN_DST"
 echo "installed $PLIST and loaded LaunchAgent ${LABEL}"
+echo "control socket: $STATE_DIR/emo-crond.sock"
 echo "edit $JOBS, then:"
 echo "  \"$BIN_DST\" check \"$JOBS\""
-echo "  \"$BIN_DST\" status --state-dir \"$STATE_DIR\""
-echo "  \"$BIN_DST\" stop --state-dir \"$STATE_DIR\""
+echo "  \"$BIN_DST\" reload"
+echo "  \"$BIN_DST\" status"
+echo "  \"$BIN_DST\" run-now <name>"
+echo "  \"$BIN_DST\" logs [name]"
+echo "  \"$BIN_DST\" stop"

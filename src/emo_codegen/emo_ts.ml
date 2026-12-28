@@ -581,7 +581,8 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : string =
       Printf.sprintf "if (E.truthy(%s)) {\n%s\n} else {\n%s\n}" (expr env cond)
         (scoped env then_ ~tail:false)
         (scoped env else_ ~tail:false)
-  | Case { scrutinee; branches } -> case env scrutinee branches ~tail
+  | Case { scrutinee; branches; binding_msg } ->
+      case env scrutinee branches ~tail binding_msg
   | Send { target; message } ->
       Printf.sprintf "E.send(%s, %s);" (expr env target) (expr env message)
   | Receive { branches } ->
@@ -760,14 +761,18 @@ and scoped env (xs : Emo_ir.stmt list) ~(tail : bool) : string =
   env.refs <- saved;
   code
 
-and case env scrutinee (branches : Emo_ir.branch list) ~(tail : bool) : string =
+and case env scrutinee (branches : Emo_ir.branch list) ~(tail : bool)
+    (binding_msg : string option) : string =
   let s = fresh env in
   (* Guards may reference pattern bindings, so a guarded arm nests its
      guard inside the bindings' scope; the fall-through is duplicated
      into both escapes (arm chains are short). *)
   let rec chain bs =
     match bs with
-    | [] -> Printf.sprintf "E.caseError(%s);" s
+    | [] -> (
+        match binding_msg with
+        | Some msg -> Printf.sprintf "E.bindingError(%s, %s);" (js_string msg) s
+        | None -> Printf.sprintf "E.caseError(%s);" s)
     | b :: rest -> (
         let test = pattern_test s b.Emo_ir.pattern in
         let bindings =

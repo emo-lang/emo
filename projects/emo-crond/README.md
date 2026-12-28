@@ -41,10 +41,14 @@ dependency beyond libc.
 ./emo-crond run-now  --state-dir /tmp/emo-crond-state database-backup
 ./emo-crond reload   --state-dir /tmp/emo-crond-state
 ./emo-crond stop     --state-dir /tmp/emo-crond-state
+
+# Read the latest captured output of a job (or of every job)
+./emo-crond logs     --state-dir /tmp/emo-crond-state database-backup
+./emo-crond logs     --state-dir /tmp/emo-crond-state
 ```
 
-`status`, `reload`, `run-now`, and `stop` also accept `--system`, which targets
-the system state directory `/var/lib/emo-crond`.
+`status`, `reload`, `run-now`, `stop`, and `logs` also accept `--system`, which
+targets the system state directory `/var/lib/emo-crond`.
 
 ## The jobs file
 
@@ -169,7 +173,11 @@ state. Between ticks the daemon waits on its control socket with the next
 scheduling deadline as the timeout, so a control request is answered
 immediately. Logs are `slog` logfmt lines on stdout (journald collects them),
 each carrying a `time=` RFC 3339 UTC timestamp, plus one log file per run under
-`<state-dir>/logs/`.
+`<state-dir>/logs/`. `emo-crond logs <name>` prints the latest run's capture
+for one job; without a name it prints the latest capture of every job that has
+run, one `== <name> <run-time> ==` section each. The run time is the UTC ISO
+timestamp of that run's start, to the millisecond. It reads the log directory
+directly, so it works whether or not the daemon is running.
 
 The state directory holds:
 
@@ -177,7 +185,7 @@ The state directory holds:
 - `state.tsv` — next-due times for `on_missed` catch-up across restarts;
 - `emo-crond.sock` — Unix-domain control socket for `status`, `reload`,
   `run-now`, and `stop`;
-- `logs/` — per-run stdout/stderr captures.
+- `logs/` — per-run stdout/stderr captures (`<job>-<start-ms>-<seq>.log`).
 
 The control plane is a Unix-domain socket at `<state-dir>/emo-crond.sock`,
 created owner-only (`0600`); the state directory's permissions are the

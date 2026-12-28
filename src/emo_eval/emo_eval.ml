@@ -1672,29 +1672,6 @@ let rec match_pattern frame span pattern value =
           List.for_all2 (fun p v -> match_pattern frame span p v) ps vs
       | _ -> false)
 
-(* A destructured binding is a one-arm match, not a `case` on the source:
-   when it misses, the diagnostic names the initializer's call and shows
-   the value that did not fit, so `const (R.ok, x) = file.read(path)`
-   reads as what it is — the call answered the error tuple. *)
-let binding_mismatch_message (init : Ast.expr) : string =
-  let rec callee_path (e : Ast.expr) : string option =
-    match e.Ast.desc with
-    | Ast.Ident n -> Some n
-    | Ast.Member (inner, n) ->
-        Option.map (fun p -> p ^ "." ^ n) (callee_path inner)
-    | _ -> None
-  in
-  match init.Ast.desc with
-  | Ast.Call (callee, _) -> (
-      match callee_path callee with
-      | Some name ->
-          Printf.sprintf
-            "`%s` returned a value that does not match this binding pattern"
-            name
-      | None ->
-          "the call returned a value that does not match this binding pattern")
-  | _ -> "the value does not match this binding pattern"
-
 let binding_mismatch_hint (v : value) : string =
   Printf.sprintf "the value is %s" (brief_value v)
 
@@ -5820,7 +5797,7 @@ and compile_stmt d scope ~tail s : scode =
             let v = cinit env in
             if not (match_pattern env span pattern v) then
               error span ~hint:(binding_mismatch_hint v) "E3006"
-                (binding_mismatch_message init))
+                (Ast.binding_mismatch_message init))
   | Ast.Assign { target; value } -> (
       let cvalue = compile_expr d scope value in
       match target.Ast.desc with
@@ -6281,7 +6258,7 @@ and eval_stmt ?(tail = false) env s =
           let v = eval_expr env init in
           if not (match_pattern env span pattern v) then
             error span ~hint:(binding_mismatch_hint v) "E3006"
-              (binding_mismatch_message init))
+              (Ast.binding_mismatch_message init))
   | Ast.Assign { target; value } -> (
       let v = eval_expr env value in
       match target.Ast.desc with

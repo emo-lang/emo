@@ -2862,6 +2862,123 @@ static void emo_debug_dyn(emo_value v, FILE *out) {
   emo_render_dyn(v, out);
 }
 
+/* ---- A destructured binding that missed: show the value ---- */
+
+/* The bounded rendering the interpreter's binding-mismatch hint uses: a
+   String past 40 bytes is cut (on a UTF-8 scalar boundary), a container
+   past four elements collapses to its size, and an enum member shows its
+   qualified `Enum.member` spelling. */
+static void emo_brief_string(emo_str s, FILE *out) {
+  int64_t limit = s.len;
+  bool cut = false;
+  if (limit > 40) {
+    limit = 40;
+    while (limit > 0 && ((unsigned char)s.bytes[limit - 1] & 0xC0) == 0x80)
+      limit--;
+    cut = true;
+  }
+  fputc('"', out);
+  for (int64_t i = 0; i < limit; i++) {
+    unsigned char c = (unsigned char)s.bytes[i];
+    if (c == '"' || c == '\\') fprintf(out, "\\%c", c);
+    else if (c == '\n') fputs("\\n", out);
+    else if (c == '\t') fputs("\\t", out);
+    else if (c == '\r') fputs("\\r", out);
+    else if (c < 0x20) fprintf(out, "\\%03o", c);
+    else fputc((char)c, out);
+  }
+  fputc('"', out);
+  if (cut) fputs("...", out);
+}
+
+static void emo_brief_dyn(emo_value v, FILE *out) {
+  if ((v & 7) == 0) {
+    uintptr_t k = emo_cell_kind(v);
+    if (k == EMO_STRING) {
+      emo_brief_string(emo_str_of(v), out);
+      return;
+    }
+    if (k == EMO_TUPLE || k == EMO_ARRAY) {
+      bool tuple = k == EMO_TUPLE;
+      int64_t n = emo_length(v);
+      if (n > 4) {
+        fprintf(out, "a %lld-element %s", (long long)n,
+                tuple ? "Tuple" : "Array");
+        return;
+      }
+      fputc(tuple ? '(' : '[', out);
+      for (int64_t i = 0; i < n; i++) {
+        if (i > 0) fputs(", ", out);
+        emo_brief_dyn((emo_value)emo_payload(v)[i + 1], out);
+      }
+      fputc(tuple ? ')' : ']', out);
+      return;
+    }
+    if (k == EMO_LIST) {
+      int64_t n = emo_length(v);
+      if (n > 4) {
+        fprintf(out, "a %lld-element List", (long long)n);
+        return;
+      }
+      emo_list *list = (emo_list *)*emo_payload(v);
+      fputs("List[", out);
+      bool first = true;
+      for (emo_list_node *node = list->head; node != NULL; node = node->next) {
+        if (!first) fputs(", ", out);
+        first = false;
+        emo_brief_dyn(node->v, out);
+      }
+      fputc(']', out);
+      return;
+    }
+    if (k == EMO_BUILDER) {
+      uintptr_t *p = emo_payload(v);
+      int64_t n = (int64_t)p[0];
+      if (n > 4) {
+        fprintf(out, "a %lld-element ArrayBuilder", (long long)n);
+        return;
+      }
+      fputs("ArrayBuilder[", out);
+      for (int64_t i = 0; i < n; i++) {
+        if (i > 0) fputs(", ", out);
+        emo_brief_dyn(((emo_value *)p[2])[i], out);
+      }
+      fputc(']', out);
+      return;
+    }
+    if (k == EMO_ENUM) {
+      uintptr_t *p = emo_payload(v);
+      uintptr_t elen = *p;
+      fwrite(p + 1, 1, elen, out);
+      fputc('.', out);
+      p += 1 + (elen + 7) / 8;
+      uintptr_t mlen = *p;
+      fwrite(p + 1, 1, mlen, out);
+      return;
+    }
+    if (k == EMO_INT64 || k == EMO_FLOAT64) {
+      emo_debug_dyn(v, out);
+      return;
+    }
+  } else {
+    emo_debug_dyn(v, out);
+    return;
+  }
+  fputs(emo_type_name(v), out);
+}
+
+void emo_binding_mismatch(const char *message, emo_value v) {
+  char *buf = NULL;
+  size_t len = 0;
+  FILE *f = open_memstream(&buf, &len);
+  if (f == NULL) abort();
+  fputs(message, f);
+  fputs(": the value is ", f);
+  emo_brief_dyn(v, f);
+  fclose(f);
+  emo_fatal(buf);
+}
+
 emo_str emo_to_string_dyn(emo_value v) {
   char *buf = NULL;
   size_t len = 0;

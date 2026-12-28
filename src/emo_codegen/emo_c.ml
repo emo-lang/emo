@@ -1124,6 +1124,12 @@ and emit_expr env (e : Emo_ir.expr) : string =
       wrap_owned e.Emo_ir.ety
         (Printf.sprintf "emo_enum_new(%s, %s)" (c_string enum_name)
            (c_string member))
+  | Type_ref name ->
+      (* A type reference in value position — a bound enum or class name,
+         a `const sym = pkg.Symbol` seed: its qualified name, the same word
+         every other target answers and the interpreter's type value. *)
+      wrap_owned e.Emo_ir.ety
+        (Printf.sprintf "emo_box_str(%s)" (c_str_literal name))
   | Field_read { obj; name } when is_dyn obj.Emo_ir.ety ->
       (* a field read through the instance's vtable, which carries the
          field names: the slot holds a dynamic word whatever the
@@ -1169,41 +1175,6 @@ and emit_expr env (e : Emo_ir.expr) : string =
          non-empty; emo_make_exception_data pools that birth itself *)
       Printf.sprintf "emo_make_exception_data(%s, %s)" (to_str env message)
         (as_dyn env d)
-  | other ->
-      refuse
-        (Printf.sprintf "this expression form (%s)"
-           (match other with
-           | Emo_ir.Const _ -> "Const"
-           | Emo_ir.Void_value -> "Void_value"
-           | Emo_ir.Type_ref _ -> "Type_ref"
-           | Emo_ir.Var _ -> "Var"
-           | Emo_ir.Global _ -> "Global"
-           | Emo_ir.Tuple _ -> "Tuple"
-           | Emo_ir.Array_lit _ -> "Array_lit"
-           | Emo_ir.Map_lit _ -> "Map_lit"
-           | Emo_ir.Make_enum _ -> "Make_enum"
-           | Emo_ir.Interpolate _ -> "Interpolate"
-           | Emo_ir.Unary _ -> "Unary"
-           | Emo_ir.Binary _ -> "Binary"
-           | Emo_ir.Cond _ -> "Cond"
-           | Emo_ir.Index _ -> "Index"
-           | Emo_ir.Field_read _ -> "Field_read"
-           | Emo_ir.Call _ -> "Call"
-           | Emo_ir.Call_value _ -> "Call_value"
-           | Emo_ir.Method _ -> "Method"
-           | Emo_ir.Builtin _ -> "Builtin"
-           | Emo_ir.Runtime_impl _ -> "Runtime_impl"
-           | Emo_ir.Box_new _ -> "Box_new"
-           | Emo_ir.Atomic_new _ -> "Atomic_new"
-           | Emo_ir.Global_var _ -> "Global_var"
-           | Emo_ir.Bytes_new _ -> "Bytes_new"
-           | Emo_ir.List_new _ -> "List_new"
-           | Emo_ir.Builder_new -> "Builder_new"
-           | Emo_ir.Make_exception _ -> "Make_exception"
-           | Emo_ir.Do_spawn _ -> "Do_spawn"
-           | Emo_ir.Spawn_value _ -> "Spawn_value"
-           | Emo_ir.Closure _ -> "Closure"
-           | Emo_ir.Check_arg _ -> "Check_arg"))
 
 (* One value as a String CELL — what an interpolation part and a
    scalar to_string() lower to. Dynamic values render through the
@@ -2906,7 +2877,7 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
         List.iter (fun l -> put env "%s" l) (unwind_lines env.owned mark);
         env.owned <- mark;
         put env "  }\n")
-  | Case { scrutinee; branches } ->
+  | Case { scrutinee; branches; binding_msg } ->
       (* Sequential branches: each tests, binds, and — when the guard
          allows — runs its body and jumps to the end; a failed guard
          falls through to the next branch. Bindings live inside the
@@ -2961,7 +2932,17 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
               run_body ();
               put env "  }\n")
         branches;
-      put env "  emo_no_match();\n%s: ;\n" end_label
+      (match binding_msg with
+      | Some msg ->
+          let scrutinee_dyn =
+            match native_ty with
+            | Some _ -> box_code s scrutinee.Emo_ir.ety
+            | None -> s
+          in
+          put env "  emo_binding_mismatch(%s, %s);\n" (c_string msg)
+            scrutinee_dyn
+      | None -> put env "  emo_no_match();\n");
+      put env "%s: ;\n" end_label
   | Receive { branches; _ } ->
       (* Selective receive: the generated code owns the matching — it
          scans the mailbox in order for the first message any branch

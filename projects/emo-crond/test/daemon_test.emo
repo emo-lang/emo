@@ -648,3 +648,36 @@ def test_run_now_does_not_hold_control_connection() {
     (R.error, why) then { expect_fail("unexpected error: ${why}") }
   }
 }
+
+def test_job_output_is_captured_in_run_log() {
+  const dir = tmp_dir("run-log")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"shout\", schedule: \"every minute\", run: \"echo hello-log\", cwd: \"" + dir + "\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          clock.advance(60000)
+          d.tick()
+          expect_equal(1, log.count("started"))
+          expect_true(wait_for(d, log, "finished", 1))
+          case store.list_run_logs(dir) {
+            (R.ok, logs) then {
+              expect_equal(1, logs.length())
+              expect_equal("shout", logs[0].job_name())
+              case file.read(logs[0].path()) {
+                (R.ok, text) then { expect_equal("hello-log\n", text) }
+                (R.error, why) then { expect_fail("cannot read run log: ${why}") }
+              }
+            }
+            (R.error, why) then { expect_fail("cannot list run logs: ${why}") }
+          }
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}

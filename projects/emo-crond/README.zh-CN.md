@@ -39,10 +39,14 @@ emo test
 ./emo-crond run-now  --state-dir /tmp/emo-crond-state database-backup
 ./emo-crond reload   --state-dir /tmp/emo-crond-state
 ./emo-crond stop     --state-dir /tmp/emo-crond-state
+
+# 查看某个任务（或每个任务）最近一次运行的输出日志
+./emo-crond logs     --state-dir /tmp/emo-crond-state database-backup
+./emo-crond logs     --state-dir /tmp/emo-crond-state
 ```
 
-`status`、`reload`、`run-now`、`stop` 也接受 `--system`，指向系统状态目录
-`/var/lib/emo-crond`。
+`status`、`reload`、`run-now`、`stop`、`logs` 也接受 `--system`，指向系统状态
+目录 `/var/lib/emo-crond`。
 
 ## jobs 文件
 
@@ -161,14 +165,18 @@ schedule: schedule(
 的子进程、执行超时、触发到期任务并保存状态。tick 之间守护进程在控制 socket
 上等待，超时取下一个调度期限，因此控制请求会立即得到应答。日志是 stdout
 上的 `slog` logfmt 行（journald 收集），每行带 `time=`（RFC 3339，UTC）时间
-戳，另有每次运行一个日志文件在 `<state-dir>/logs/`。
+戳，另有每次运行一个日志文件在 `<state-dir>/logs/`。`emo-crond logs <name>`
+打印该任务最近一次运行的输出捕获；不带名字时打印每个运行过的任务最近一次的
+输出捕获，每个任务一段 `== <name> <run-time> ==`。运行时间是该次运行启动时刻
+的 UTC ISO 时间戳，精确到毫秒。它直接读取日志目录，因此守护进程是否在运行
+都可以使用。
 
 状态目录包含：
 
 - `emo-crond.pid` —— 单实例 pidfile；
 - `state.tsv` —— 下次到期时间，用于跨重启的 `on_missed` 补偿；
 - `emo-crond.sock` —— `status`、`reload`、`run-now`、`stop` 的 Unix 域控制 socket；
-- `logs/` —— 每次运行的 stdout/stderr 捕获。
+- `logs/` —— 每次运行的 stdout/stderr 捕获（`<job>-<start-ms>-<seq>.log`）。
 
 控制面是 `<state-dir>/emo-crond.sock` 上的 Unix 域 socket，创建为仅属主可访问
 （`0600`）；状态目录权限是权限边界（系统模式仅 root）。每条控制命令打开一条

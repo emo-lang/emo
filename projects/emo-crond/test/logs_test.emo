@@ -1,0 +1,61 @@
+import "file"
+import "time"
+
+def test_parse_log_name() {
+  const parsed = store.parse_log_name("cmc-1798422600028-12.log")
+  expect_true(parsed[0])
+  expect_equal("cmc", parsed[1])
+  expect_equal(1798422600028, parsed[2])
+  expect_equal(12, parsed[3])
+
+  const hyphen = store.parse_log_name("clean-tmp-1798163100007-2.log")
+  expect_true(hyphen[0])
+  expect_equal("clean-tmp", hyphen[1])
+  expect_equal(1798163100007, hyphen[2])
+  expect_equal(2, hyphen[3])
+
+  expect_false(store.parse_log_name("notes.txt")[0])
+  expect_false(store.parse_log_name("cmc-abc-1.log")[0])
+  expect_false(store.parse_log_name("cmc-1-x.log")[0])
+  expect_false(store.parse_log_name(".log")[0])
+  expect_false(store.parse_log_name("cmc-1-2.log.bak")[0])
+  expect_false(store.parse_log_name("cmc-1.log")[0])
+}
+
+def test_latest_run_logs() {
+  const dir = "/tmp/emo-crond-logs-test-" + time.now().unix_ms().to_string()
+  store.mkdir_p(store.logs_dir(dir))
+  case file.write(store.log_path(dir, "cmc", 1000, 1), "old\n") {
+    (R.ok, _) then { }
+    (R.error, why) then { expect_fail("cannot write log: ${why}") }
+  }
+  case file.write(store.log_path(dir, "cmc", 2000, 3), "newer\n") {
+    (R.ok, _) then { }
+    (R.error, why) then { expect_fail("cannot write log: ${why}") }
+  }
+  case file.write(store.log_path(dir, "cmc", 2000, 10), "newest\n") {
+    (R.ok, _) then { }
+    (R.error, why) then { expect_fail("cannot write log: ${why}") }
+  }
+  case file.write(store.log_path(dir, "clean-tmp", 1500, 2), "clean\n") {
+    (R.ok, _) then { }
+    (R.error, why) then { expect_fail("cannot write log: ${why}") }
+  }
+  case store.list_run_logs(dir) {
+    (R.ok, logs) then {
+      expect_equal(4, logs.length())
+      const cmc = store.latest_log_path(logs, "cmc")
+      expect_equal(store.log_path(dir, "cmc", 2000, 10), cmc)
+      expect_equal("", store.latest_log_path(logs, "missing"))
+      const latest = store.latest_logs(logs)
+      expect_equal(2, latest.length())
+      expect_equal("clean-tmp", latest[0].job_name())
+      expect_equal("cmc", latest[1].job_name())
+      case file.read(latest[1].path()) {
+        (R.ok, text) then { expect_equal("newest\n", text) }
+        (R.error, why) then { expect_fail("cannot read log: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("cannot list logs: ${why}") }
+  }
+}

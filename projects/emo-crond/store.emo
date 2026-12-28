@@ -1,6 +1,5 @@
 import "file"
 import "os"
-import "privs"
 
 // Disk state for the daemon: directories, the single-instance pidfile,
 // and the per-job next-due table.
@@ -121,4 +120,132 @@ def save_state(state_dir String, pairs Array[(String, Int64)]) (R, Int64) {
     (R.ok, _) then { return os.rename(tmp, path) }
   }
   return (R.error, "emo-crond: unreachable")
+}
+
+// ---- Per-run job output logs ----
+// One capture per run: `<job>-<started-ms>-<seq>.log` under
+// `<state-dir>/logs/`. Names are parsed from the right because a job
+// name may itself carry hyphens.
+
+class RunLog {
+  def init(job_name String, started_ms Int64, seq Int64, path String) {
+    self.job_name_v = job_name
+    self.started_ms_v = started_ms
+    self.seq_v = seq
+    self.path_v = path
+  }
+
+  def job_name() String { return self.job_name_v }
+  def started_ms() Int64 { return self.started_ms_v }
+  def seq() Int64 { return self.seq_v }
+  def path() String { return self.path_v }
+}
+
+def logs_dir(state_dir String) String {
+  return state_dir + "/logs"
+}
+
+def log_path(state_dir String, job_name String, started_ms Int64, seq Int64) String {
+  return logs_dir(state_dir) + "/${job_name}-${started_ms}-${seq}.log"
+}
+
+def parse_log_name(file_name String) (Bool, String, Int64, Int64) {
+  const n = file_name.length()
+  if n <= 4 {
+    return (false, "", 0, 0)
+  }
+  if file_name.substring(n - 4, 4) != ".log" {
+    return (false, "", 0, 0)
+  }
+  const parts = file_name.substring(0, n - 4).split("-")
+  const count = parts.length()
+  if count < 3 {
+    return (false, "", 0, 0)
+  }
+  const seq_text = parts[count - 1]
+  const ms_text = parts[count - 2]
+  if !util.is_digits(seq_text) || !util.is_digits(ms_text) {
+    return (false, "", 0, 0)
+  }
+  const name_parts = ArrayBuilder.new()
+  for var i = 0; i < count - 2; i = i + 1 {
+    name_parts.push(parts[i])
+  }
+  const job = util.join(name_parts.to_array(), "-")
+  if job.length() == 0 {
+    return (false, "", 0, 0)
+  }
+  return (true, job, ms_text.to_int64(), seq_text.to_int64())
+}
+
+def list_run_logs(state_dir String) (R, Array[RunLog]) {
+  const dir = logs_dir(state_dir)
+  case os.list_dir(dir) {
+    (R.error, why) then {
+      return (R.error, why)
+    }
+    (R.ok, names) then {
+      const out ArrayBuilder[RunLog] = ArrayBuilder.new()
+      for var i = 0; i < names.length(); i = i + 1 {
+        const parsed = parse_log_name(names[i])
+        if parsed[0] {
+          out.push(RunLog.new(parsed[1], parsed[2], parsed[3], dir + "/" + names[i]))
+        }
+      }
+      return (R.ok, out.to_array())
+    }
+  }
+  return (R.error, "emo-crond: unreachable")
+}
+
+def latest_log(logs Array[RunLog], job_name String) (Bool, String, Int64) {
+  var found = false
+  var best = ""
+  var best_ms = 0
+  var best_seq = 0
+  for var i = 0; i < logs.length(); i = i + 1 {
+    const log = logs[i]
+    if log.job_name() == job_name {
+      const ms = log.started_ms()
+      const seq = log.seq()
+      if !found || ms > best_ms || (ms == best_ms && seq > best_seq) {
+        found = true
+        best = log.path()
+        best_ms = ms
+        best_seq = seq
+      }
+    }
+  }
+  return (found, best, best_ms)
+}
+
+def latest_log_path(logs Array[RunLog], job_name String) String {
+  const found = latest_log(logs, job_name)
+  if found[0] {
+    return found[1]
+  }
+  return ""
+}
+
+def latest_logs(logs Array[RunLog]) Array[RunLog] {
+  var names Array[String] = []
+  for var i = 0; i < logs.length(); i = i + 1 {
+    const name = logs[i].job_name()
+    if !util.contains_str(names, name) {
+      names = names.append(name)
+    }
+  }
+  const sorted = names.sort()
+  const out ArrayBuilder[RunLog] = ArrayBuilder.new()
+  for var i = 0; i < sorted.length(); i = i + 1 {
+    const path = latest_log_path(logs, sorted[i])
+    if path.length() > 0 {
+      for var j = 0; j < logs.length(); j = j + 1 {
+        if logs[j].path() == path {
+          out.push(logs[j])
+        }
+      }
+    }
+  }
+  return out.to_array()
 }

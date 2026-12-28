@@ -137,7 +137,13 @@ and stmt =
     }
   | Break
   | Continue
-  | Case of { scrutinee : expr; branches : branch list }
+  | Case of {
+      scrutinee : expr;
+      branches : branch list;
+      binding_msg : string option;
+        (* Some when the case is a desugared binding pattern: the message
+           naming the initializer whose value did not match the pattern. *)
+    }
   | Receive of { branches : branch list }
   | Send of { target : expr; message : expr }
   | Raise of expr
@@ -547,51 +553,62 @@ and lower_expr env (e : Ast.expr) : expr =
          shape, the same one the bare implementation name used to take. *)
       expr (Runtime_impl { name; args = [] })
   | Ast.Member (inner, name) -> (
-      (* A dotted path: a module member (def, class, enum member), or a
-         field read on a value — the symbol table tells them apart. The
-         lookup key is (everything before the member, the member): the
-         prefix is a module path for defs and classes, and the type's own
-         name for enum members. *)
-      match dotted_path e with
-      | None ->
-          {
-            ety = type_of env e.Ast.span;
-            desc = Field_read { obj = lower_expr env inner; name };
-          }
-      | Some (path, member) -> (
-          (* A def, class, or enum member: (module path, member name).
-             An enum member's enum is the path before the member —
-             `Color.red`, or `pkg.Color.red`. *)
-          let path = relativize env path in
-          match Hashtbl.find_opt env.symbols (path, member) with
-          | Some (S_const { mangled }) ->
-              (* A const binding's memoized thunk: reading the name
-                 evaluates it. *)
-              expr (Call { func = mangled; args = [] })
-          | Some (S_func { mangled; _ }) -> expr (Global mangled)
-          | Some (S_global { gname }) ->
-              (* A module-level `var` read through its module: the same
-                 live cell the owning module's unqualified read lowers
-                 to, so every target answers the current value (the
-                 interpreter's rule) instead of the inert module value
-                 the fallback Field_read produced. *)
-              expr (Global_var gname)
-          | Some (S_class _) ->
-              (* A class in value position — an `is()` target. *)
-              expr (Type_ref (qualify_name path member))
-          | Some S_interface ->
-              (* An interface in value position — the shape test's
-                 target, the same word the bare name lowers to. *)
-              expr (Type_ref (qualify_name path member))
-          | _ -> (
-              match resolve_type_ref env (String.concat "." path) with
-              | Some (_, q, S_enum) ->
-                  expr (Make_enum { enum_name = q; member })
-              | _ ->
-                  {
-                    ety = type_of env e.Ast.span;
-                    desc = Field_read { obj = lower_expr env inner; name };
-                  })))
+      (* An enum member read through a receiver the checker already types
+         as the enum — a bound type value like `const sym = pkg.Symbol`
+         reading `sym.btc` — lowers to the enum construction it names. *)
+      match type_of env inner.Ast.span with
+      | Emo_check.EnumType q ->
+          expr (Make_enum { enum_name = q; member = name })
+      | _ -> (
+          (* A dotted path: a module member (def, class, enum member), or a
+             field read on a value — the symbol table tells them apart. The
+             lookup key is (everything before the member, the member): the
+             prefix is a module path for defs and classes, and the type's own
+             name for enum members. *)
+          match dotted_path e with
+          | None ->
+              {
+                ety = type_of env e.Ast.span;
+                desc = Field_read { obj = lower_expr env inner; name };
+              }
+          | Some (path, member) -> (
+              (* A def, class, or enum member: (module path, member name).
+                 An enum member's enum is the path before the member —
+                 `Color.red`, or `pkg.Color.red`. *)
+              let path = relativize env path in
+              match Hashtbl.find_opt env.symbols (path, member) with
+              | Some (S_const { mangled }) ->
+                  (* A const binding's memoized thunk: reading the name
+                     evaluates it. *)
+                  expr (Call { func = mangled; args = [] })
+              | Some (S_func { mangled; _ }) -> expr (Global mangled)
+              | Some (S_global { gname }) ->
+                  (* A module-level `var` read through its module: the same
+                     live cell the owning module's unqualified read lowers
+                     to, so every target answers the current value (the
+                     interpreter's rule) instead of the inert module value
+                     the fallback Field_read produced. *)
+                  expr (Global_var gname)
+              | Some (S_class _) ->
+                  (* A class in value position — an `is()` target. *)
+                  expr (Type_ref (qualify_name path member))
+              | Some S_interface ->
+                  (* An interface in value position — the shape test's
+                     target, the same word the bare name lowers to. *)
+                  expr (Type_ref (qualify_name path member))
+              | Some S_enum ->
+                  (* An enum type in value position — a bound type value,
+                     the same word the bare name lowers to. *)
+                  expr (Type_ref (qualify_name path member))
+              | _ -> (
+                  match resolve_type_ref env (String.concat "." path) with
+                  | Some (_, q, S_enum) ->
+                      expr (Make_enum { enum_name = q; member })
+                  | _ ->
+                      {
+                        ety = type_of env e.Ast.span;
+                        desc = Field_read { obj = lower_expr env inner; name };
+                      }))))
   | Ast.Index (base, index) ->
       expr (Index (lower_expr env base, lower_expr env index))
   | Ast.Call (callee, args) -> lower_call env e.Ast.span callee args
@@ -1331,7 +1348,11 @@ and lower_stmts env (stmts : Ast.stmt list) : stmt list =
               env.locals <- saved;
               [
                 Case
-                  { scrutinee; branches = [ { pattern; guard = None; body } ] };
+                  {
+                    scrutinee;
+                    branches = [ { pattern; guard = None; body } ];
+                    binding_msg = Some (Ast.binding_mismatch_message init);
+                  };
               ])
       | _ ->
           let head = lower_stmt env s in
@@ -1415,6 +1436,7 @@ and lower_stmt env (s : Ast.stmt) : stmt =
         {
           scrutinee;
           branches = List.map (lower_branch env scrutinee.ety) branches;
+          binding_msg = None;
         }
   | Ast.Receive branches ->
       Receive
@@ -1593,7 +1615,7 @@ and void_tails env (stmts : stmt list) : stmt list =
           | If { cond; then_; else_ } ->
               If
                 { cond; then_ = rewrite_exit then_; else_ = rewrite_exit else_ }
-          | Case { scrutinee; branches } ->
+          | Case { scrutinee; branches; binding_msg } ->
               Case
                 {
                   scrutinee;
@@ -1602,6 +1624,7 @@ and void_tails env (stmts : stmt list) : stmt list =
                       (fun (b : branch) ->
                         { b with body = rewrite_exit b.body })
                       branches;
+                  binding_msg;
                 }
           | Receive { branches } ->
               Receive
@@ -1729,7 +1752,7 @@ and stmt_native special (s : stmt) : bool =
   | If { cond; then_; else_ } ->
       expr_native special cond && stmts_native special then_
       && stmts_native special else_
-  | Case { scrutinee; branches } ->
+  | Case { scrutinee; branches; _ } ->
       expr_native special scrutinee
       && List.for_all
            (fun b ->
@@ -2589,7 +2612,7 @@ let lower (input : input) : program =
               stmt_reads body
                 (stmt_reads [ post ]
                    (stmt_reads [ init ] (expr_reads cond acc)))
-          | Case { scrutinee; branches } ->
+          | Case { scrutinee; branches; _ } ->
               List.fold_left
                 (fun a b ->
                   stmt_reads b.body

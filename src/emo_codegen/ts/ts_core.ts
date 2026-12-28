@@ -922,6 +922,50 @@ function toStrDbg(v: any): string {
   return toStr(v);
 }
 
+// A bounded rendering for diagnostics — the interpreter's brief_value:
+// a String past 40 bytes is cut on a UTF-8 scalar boundary, a container
+// past four elements collapses to its size, and an enum member keeps
+// its `Enum.member` spelling.
+function briefStr(v: any): string {
+  const container = (what: string, open: string, close: string, items: any[]) =>
+    items.length > 4
+      ? "a " + items.length + "-element " + what
+      : open + items.map(briefStr).join(", ") + close;
+  if (v instanceof ETuple) return container("Tuple", "(", ")", v.items);
+  if (v instanceof EArray) return container("Array", "[", "]", v.items);
+  if (v instanceof EList) {
+    const items: any[] = [];
+    for (let n = v.head; n; n = n.next) items.push(n.v);
+    return container("List", "List[", "]", items);
+  }
+  if (v instanceof EBuilder)
+    return container("ArrayBuilder", "ArrayBuilder[", "]", v.items);
+  if (typeof v === "string") {
+    if (utf8Length(v) <= 40) return quoteDbg(v);
+    const bytes = utf8Encode(v);
+    let cut = 40;
+    while (cut > 0 && (bytes[cut - 1] & 0xc0) === 0x80) cut--;
+    return quoteDbg(utf8Decode(bytes.subarray(0, cut))) + "...";
+  }
+  if (v instanceof EEnum) return v.type + "." + v.member;
+  if (
+    typeof v === "number" ||
+    typeof v === "bigint" ||
+    typeof v === "boolean" ||
+    isFloat(v) ||
+    isChar(v) ||
+    isVoid(v)
+  )
+    return toStrDbg(v);
+  if (v instanceof EBox) return "Box";
+  if (v instanceof EAtomic) return "Atomic";
+  if (v instanceof EMap) return "Map";
+  if (v instanceof EBytes) return "Bytes";
+  if (v instanceof EPid) return "Pid";
+  if (typeof v === "function") return "an arrow block";
+  return tag(v);
+}
+
 // The entry module renders bare — the interpreter names the entry
 // file's module nothing, so "main.Local" renders as "#Local(...)";
 // a class in a main/ subdirectory keeps its full path.
@@ -2229,6 +2273,10 @@ const E: any = {
 
   caseError(v: any): never {
     throw new Error("no `case` branch matched this " + tag(v) + " value");
+  },
+
+  bindingError(msg: string, v: any): never {
+    throw new Error(msg + ": the value is " + briefStr(v));
   },
 
   throwException(msg: any, data: any = E.mapNew([])): never {

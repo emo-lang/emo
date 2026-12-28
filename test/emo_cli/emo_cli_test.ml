@@ -9665,6 +9665,21 @@ def main() {
 main()
 |}
           "r g\n");
+    tc "an enum type bound to a const reads its members on every hosted target"
+      (fun () ->
+        check_hosted "hosted-enum-alias"
+          ~files:
+            [ ("colors.emo", {|enum Color { red, green }|}) ]
+          {|const sym = colors.Color
+const picked = sym.green
+
+def main() {
+  println("${picked} ${sym.red} ${picked == colors.Color.green}")
+}
+
+main()
+|}
+          "green red true\n");
     tc "backtick strings interpolate on every hosted target" (fun () ->
         check_hosted "hosted-backtick-string"
           {|def main() {
@@ -12438,6 +12453,67 @@ let cross_target_debug_quote =
   @ nested_inst_tests
   @ (miss_interp :: miss_compiled)
 
+let cross_target_binding_mismatch =
+  let source =
+    {|def load() (R, String) {
+  return (R.error, "no such file")
+}
+const (R.ok, body) = load()
+println(body)
+|}
+  in
+  let sentence =
+    "`load` returned a value that does not match this binding pattern: the \
+     value is (R.error, \"no such file\")"
+  in
+  let c_case =
+    tc
+      "c: a destructured binding mismatch names the call and the value"
+      (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry = scratch_entry "binding-mismatch-c" source in
+        let dir = Filename.dirname entry in
+        let out = Filename.concat dir "app" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
+        let out_s, err, status = run_cmd (Filename.quote out) in
+        Alcotest.(check string) "stdout" "" out_s;
+        Alcotest.(check bool)
+          "sentence" true
+          (contains err ("runtime error: " ^ sentence));
+        match status with
+        | Unix.WEXITED n -> Alcotest.(check int) "exit" 70 n
+        | Unix.WSIGNALED n ->
+            Alcotest.fail (Printf.sprintf "died on signal %d" n)
+        | Unix.WSTOPPED n ->
+            Alcotest.fail (Printf.sprintf "stopped on signal %d" n))
+  in
+  let ts_case =
+    tc
+      "typescript: a destructured binding mismatch names the call and the value"
+      (fun () ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        let entry = scratch_entry "binding-mismatch-ts" source in
+        let dir = Filename.dirname entry in
+        let out = Filename.concat dir "app" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"typescript" entry out);
+        let out_s, err, status =
+          run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
+        in
+        Alcotest.(check string) "stdout" "" out_s;
+        Alcotest.(check bool)
+          "sentence" true
+          (contains err
+             ("error[E3010]: uncaught exception: " ^ sentence));
+        match status with
+        | Unix.WEXITED n -> Alcotest.(check int) "exit" 70 n
+        | Unix.WSIGNALED n ->
+            Alcotest.fail (Printf.sprintf "died on signal %d" n)
+        | Unix.WSTOPPED n ->
+            Alcotest.fail (Printf.sprintf "stopped on signal %d" n))
+  in
+  [ c_case; ts_case ]
+
 let cross_target_uncaught =
   let data_source =
     {|def f() {
@@ -12953,6 +13029,7 @@ let () =
       ("cross_target_void_bodies", cross_target_void_bodies);
       ("cross_target_arg_bind", cross_target_arg_bind);
       ("cross_target_debug_quote", cross_target_debug_quote);
+      ("cross_target_binding_mismatch", cross_target_binding_mismatch);
       ("cross_target_uncaught", cross_target_uncaught);
       ("cross_target_finite_float", cross_target_finite_float);
       ("cross_target_refusal", cross_target_refusal_tests);

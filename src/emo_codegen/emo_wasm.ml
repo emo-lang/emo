@@ -4210,7 +4210,8 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : W.instr list =
       let e = stmts env else_ ~tail:false in
       env.depth <- saved;
       truthy (expr_block env cond) @ [ W.If (W.Void, t, e) ]
-  | Emo_ir.Case { scrutinee; branches } -> case env scrutinee branches ~tail
+  | Emo_ir.Case { scrutinee; branches; binding_msg } ->
+      case env scrutinee branches ~tail binding_msg
   | Emo_ir.Receive { branches } -> receive env branches ~tail
   | Emo_ir.Send { target; message } ->
       expr_block env target @ expr_block env message
@@ -4299,16 +4300,30 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : W.instr list =
       | [] -> failwith "wasm: `continue` outside a loop")
 
 and dispatch_branches env (s : W.instr list) (branches : Emo_ir.branch list)
-    ~(tail : bool) : W.instr list =
+    ~(tail : bool) (binding_msg : string option) : W.instr list =
   let blocktype = if tail then W.Result W.Anyref else W.Void in
   let saved_recv = List.assoc_opt "__is_recv" env.local_map in
   let recv_local = fresh_local env "__is_dispatch_r" W.Anyref in
   env.local_map <- ("__is_recv", recv_local) :: env.local_map;
   let rec build bs =
     match bs with
-    | [] ->
-        string_const_boxed env "no case branch matched this value"
-        @ [ W.Call (rt "throw"); W.Unreachable ]
+    | [] -> (
+        match binding_msg with
+        | Some msg ->
+            param_bytes_lit (msg ^ ": the value is ")
+            @ s
+            @ [
+                W.Call (rt "to_str");
+                W.Ref_cast t_vstring;
+                W.Struct_get (t_vstring, 0);
+                W.Call (rt "strcat");
+                W.Struct_new t_vstring;
+                W.Call (rt "throw");
+                W.Unreachable;
+              ]
+        | None ->
+            string_const_boxed env "no case branch matched this value"
+            @ [ W.Call (rt "throw"); W.Unreachable ])
     | b :: rest ->
         let saved = env.binders in
         env.binders <- pattern_bindings s b.Emo_ir.pattern @ saved;
@@ -4350,8 +4365,8 @@ and dispatch_branches env (s : W.instr list) (branches : Emo_ir.branch list)
       env.local_map <- List.remove_assoc "__is_recv" env.local_map;
       arms
 
-and case env scrutinee (branches : Emo_ir.branch list) ~(tail : bool) :
-    W.instr list =
+and case env scrutinee (branches : Emo_ir.branch list) ~(tail : bool)
+    (binding_msg : string option) : W.instr list =
   let sname = Printf.sprintf "__s%d" env.fresh in
   env.fresh <- env.fresh + 1;
   let sidx = fresh_local env sname W.Anyref in
@@ -4359,7 +4374,7 @@ and case env scrutinee (branches : Emo_ir.branch list) ~(tail : bool) :
      must sit directly before the case's local.set *)
   let scrutinee_code = expr_block env scrutinee in
   scrutinee_code @ [ W.Local_set sidx ]
-  @ dispatch_branches env [ W.Local_get sidx ] branches ~tail
+  @ dispatch_branches env [ W.Local_get sidx ] branches ~tail binding_msg
 
 (* The enclosing bindings a receive hands its handler: the newest
    binding per name, in binding order — the park packs them into a

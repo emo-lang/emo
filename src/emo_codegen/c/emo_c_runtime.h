@@ -332,6 +332,10 @@ bool emo_is_tuple(emo_value v);
 /* A case expression with no matching branch. */
 void emo_no_match(void);
 
+/* A destructured binding whose pattern missed: the initializer's message
+   and the value that did not fit. */
+void emo_binding_mismatch(const char *message, emo_value v);
+
 /* An uncaught raise (T23.6): the root process renders the value like the
    interpreter's E3010 and exits 1; a spawned process's ends only that
    process, the interpreter's `Exit_raised`. `begin`/`catch`/`ensure`
