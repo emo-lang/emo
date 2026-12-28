@@ -99,11 +99,15 @@ jobs(
 | `on_missed` | `skip` / `run_once` | `skip` | 守护进程曾停机时的补偿策略 |
 | `cwd` | String | 守护进程 cwd；设置 `user` 时为用户 home | 子进程工作目录 |
 | `env` | String 到 String 的映射 | 无 | 子进程额外环境变量 |
+| `env_file` | String 路径 | `""` | 为子进程先于 `env` 加载的 dotenv 格式环境文件；相对路径按 `cwd` 解析 |
 | `user` | String | `""` | 系统模式用户；子进程降权到该账号 |
 
 `run` 始终通过 `/bin/sh` 执行，管道、重定向和 shell 语法与 crontab 一致。
 `timeout` 作用于整个进程组；`overlap: skip` 是默认值，因为静默堆叠运行是
-cron 常见的事故。
+cron 常见的事故。`env_file` 读取 `KEY=VALUE` 行，支持 `#` 注释、可选
+`export` 和带引号的值；文件中的变量在 `env` 之前写入子进程，同名键以显式
+`env` 为准。文件缺失或格式错误会导致任务启动失败并记录日志，而不是带着不完整
+的环境运行。
 
 ## 调度
 
@@ -193,8 +197,8 @@ sudo ./emo-crond run --system
 `--system` 默认使用 `/etc/emo-crond/jobs.emo` 和 `/var/lib/emo-crond`，要求
 root。带 `user` 的任务在加载时对照 `/etc/passwd` 校验；子进程在切换目录和
 exec 之前通过 `initgroups` + `setgid` + `setuid` 降权。用户任务的 cwd 默认
-为该账号的 home，并补充 `HOME`/`USER`/`LOGNAME`（除非任务自己的 `env`
-设置了它们）。非 root 守护进程会拒绝包含 `user` 的 jobs 文件。
+为该账号的 home，并补充 `HOME`/`USER`/`LOGNAME`（除非任务自己的 `env` 或
+`env_file` 设置了它们）。非 root 守护进程会拒绝包含 `user` 的 jobs 文件。
 
 `install-linux.sh` 安装编译好的二进制、样例 jobs 文件和 systemd unit
 （`packaging/systemd/emo-crond.service`）。`packaging/Dockerfile` 构建带时区

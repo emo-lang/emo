@@ -1,3 +1,4 @@
+import "dotenv"
 import "file"
 import "os"
 import "slog"
@@ -149,6 +150,40 @@ def env_has(pairs Array[(String, String)], key String) Bool {
     }
   }
   return false
+}
+
+def merge_env(base Array[(String, String)], overrides Array[(String, String)]) Array[(String, String)] {
+  const out ArrayBuilder[(String, String)] = ArrayBuilder.new()
+  for var i = 0; i < base.length(); i = i + 1 {
+    if !env_has(overrides, base[i][0]) {
+      out.push(base[i])
+    }
+  }
+  for var i = 0; i < overrides.length(); i = i + 1 {
+    out.push(overrides[i])
+  }
+  return out.to_array()
+}
+
+def read_env_file(cwd String, env_file String) (R, Array[(String, String)]) {
+  var path = env_file
+  if !env_file.starts_with("/") && cwd.length() > 0 {
+    path = cwd + "/" + env_file
+  }
+  case dotenv.read(path) {
+    (R.error, why) then {
+      return (R.error, "emo-crond: env_file `${env_file}`: ${why}")
+    }
+    (R.ok, vars) then {
+      const out ArrayBuilder[(String, String)] = ArrayBuilder.new()
+      const keys = vars.keys()
+      for var i = 0; i < keys.length(); i = i + 1 {
+        out.push((keys[i], vars.get(keys[i])))
+      }
+      return (R.ok, out.to_array())
+    }
+  }
+  return (R.error, "emo-crond: unreachable")
 }
 
 def validate_users(entries Array[job.Job], perm privs.Privs) (R, Int64) {
@@ -581,7 +616,7 @@ class Daemon {
     var cwd = j.cwd()
     var uid = 0
     var gid = 0
-    var child_env = j.env()
+    var home = ""
     if user.length() > 0 {
       case self.perm_v.lookup(user) {
         (R.error, why) then {
@@ -591,20 +626,34 @@ class Daemon {
         (R.ok, acc) then {
           uid = acc[0]
           gid = acc[1]
-          const home = acc[2]
+          home = acc[2]
           if cwd.length() == 0 {
             cwd = home
           }
-          if !env_has(child_env, "HOME") {
-            child_env = child_env.append(("HOME", home))
-          }
-          if !env_has(child_env, "USER") {
-            child_env = child_env.append(("USER", user))
-          }
-          if !env_has(child_env, "LOGNAME") {
-            child_env = child_env.append(("LOGNAME", user))
-          }
         }
+      }
+    }
+    var child_env = j.env()
+    if j.env_file().length() > 0 {
+      case read_env_file(cwd, j.env_file()) {
+        (R.error, why) then {
+          self.log_v.error("spawn failed", { "job": j.name(), "error": why })
+          return (R.error, why)
+        }
+        (R.ok, file_env) then {
+          child_env = merge_env(file_env, child_env)
+        }
+      }
+    }
+    if user.length() > 0 {
+      if !env_has(child_env, "HOME") {
+        child_env = child_env.append(("HOME", home))
+      }
+      if !env_has(child_env, "USER") {
+        child_env = child_env.append(("USER", user))
+      }
+      if !env_has(child_env, "LOGNAME") {
+        child_env = child_env.append(("LOGNAME", user))
       }
     }
     const log_path = store.log_path(self.state_dir_v, j.name(), now_ms, seq)

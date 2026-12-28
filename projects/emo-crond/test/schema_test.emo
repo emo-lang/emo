@@ -41,6 +41,7 @@ def test_minimal_jobs_file() {
       expect_true(j.on_missed() == job.OnMissed.skip)
       expect_equal("", j.cwd())
       expect_equal("", j.user())
+      expect_equal("", j.env_file())
       expect_equal(0, j.env().length())
     }
     (R.error, why) then {
@@ -50,7 +51,7 @@ def test_minimal_jobs_file() {
 }
 
 def test_options_and_schedule_forms() {
-  const src = "jobs(\n  entries: [\n    job(name: \"a\", description: \"desc\", schedule: cron(\"*/5 3 * * 1-5\"), run: \"run-a\", timeout: \"30m\", overlap: allow, on_missed: run_once, cwd: \"/tmp\", env: { \"FOO\": \"bar\" }),\n    job(name: \"b\", schedule: schedule(weekdays: [monday, friday], hours: [9, 17], minutes: [0, 30]), run: \"run-b\", overlap: kill_previous)\n  ]\n)"
+  const src = "jobs(\n  entries: [\n    job(name: \"a\", description: \"desc\", schedule: cron(\"*/5 3 * * 1-5\"), run: \"run-a\", timeout: \"30m\", overlap: allow, on_missed: run_once, cwd: \"/tmp\", env: { \"FOO\": \"bar\" }, env_file: \"/tmp/job.env\"),\n    job(name: \"b\", schedule: schedule(weekdays: [monday, friday], hours: [9, 17], minutes: [0, 30]), run: \"run-b\", overlap: kill_previous)\n  ]\n)"
   case schema.load_source(src) {
     (R.ok, cfg) then {
       expect_equal("UTC", cfg.timezone())
@@ -64,6 +65,7 @@ def test_options_and_schedule_forms() {
       expect_true(a.overlap() == job.Overlap.allow)
       expect_true(a.on_missed() == job.OnMissed.run_once)
       expect_equal("/tmp", a.cwd())
+      expect_equal("/tmp/job.env", a.env_file())
       const env = a.env()
       expect_equal(1, env.length())
       expect_equal("FOO", env[0][0])

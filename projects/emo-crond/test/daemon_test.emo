@@ -573,6 +573,62 @@ def test_control_reload() {
   }
 }
 
+def test_job_env_file_loads_with_env_override() {
+  const dir = tmp_dir("env-file")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  case file.write(dir + "/job.env", "# env for the test\nFROM_FILE=hello\nOVERRIDE=\"from-file\"\nQUOTED='single value'\n") {
+    (R.ok, _) then { }
+    (R.error, why) then { expect_fail("cannot write env file: ${why}") }
+  }
+  const src = "jobs(entries: [job(name: \"envjob\", schedule: \"on boot\", run: \"echo $FROM_FILE:$OVERRIDE:$QUOTED > env.out\", cwd: \"" + dir + "\", env_file: \"job.env\", env: { \"OVERRIDE\": \"from-job\" })])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          d.tick()
+          expect_equal(1, log.count("started"))
+          expect_true(wait_for(d, log, "finished", 1))
+          expect_true(log.has("exit=0"))
+          case file.read(dir + "/env.out") {
+            (R.ok, text) then { expect_equal("hello:from-job:single value\n", text) }
+            (R.error, why) then { expect_fail("env output missing: ${why}") }
+          }
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_job_env_file_missing_fails_start() {
+  const dir = tmp_dir("env-file-missing")
+  const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()
+  const src = "jobs(entries: [job(name: \"envmiss\", schedule: \"on boot\", run: \"echo x > out.txt\", cwd: \"" + dir + "\", env_file: \"missing.env\")])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const clock = FakeClock.new(start_ms)
+      const log = MemLog.new()
+      case daemon.create(cfg, src, clock, log, zone.utc(), FakePrivs.new(true, dir, true), dir, "", 0) {
+        (R.ok, d) then {
+          d.tick()
+          expect_equal(0, log.count("started"))
+          expect_equal(1, log.count("spawn failed"))
+          expect_true(log.has("env_file"))
+          case file.read(dir + "/out.txt") {
+            (R.ok, _) then { expect_fail("job must not run when env_file is missing") }
+            (R.error, _) then { }
+          }
+        }
+        (R.error, why) then { expect_fail("unexpected error: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
 def test_control_stop() {
   const dir = tmp_dir("ctl-stop")
   const start_ms = time.of(year: 2026, month: 12, day: 24, hour: 12, minute: 0, second: 0, ms: 0).unix_ms()

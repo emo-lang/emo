@@ -103,11 +103,16 @@ jobs(
 | `on_missed` | `skip` / `run_once` | `skip` | catch-up policy after the daemon was down |
 | `cwd` | String | daemon cwd; user's home when `user` is set | working directory of the child |
 | `env` | map of String to String | none | extra environment for the child |
+| `env_file` | String path | `""` | dotenv-style env file loaded for the child before `env`; relative paths resolve against `cwd` |
 | `user` | String | `""` | system-mode user; the child drops privileges to this account |
 
 `run` is always executed through `/bin/sh`, so pipes, redirection, and shell
 syntax work as in a crontab. `timeout` runs the whole process group; `overlap:
 skip` is the default because silently piling up runs is a common cron incident.
+`env_file` reads `KEY=VALUE` lines with `#` comments, optional `export`, and
+quoted values; variables loaded from it are set before `env`, so explicit
+`env` entries win on a duplicate key. A missing or malformed file fails the job
+start with a logged error instead of running with a partial environment.
 
 ## Schedules
 
@@ -206,7 +211,7 @@ requires root. Jobs carrying `user` are validated against `/etc/passwd` at
 load; the child drops privileges with `initgroups` + `setgid` + `setuid`
 before changing directory and executing. A user job's cwd defaults to that
 account's home, and `HOME`/`USER`/`LOGNAME` are supplied unless the job's `env`
-sets them. Non-root daemons refuse a jobs file that names a user.
+or `env_file` sets them. Non-root daemons refuse a jobs file that names a user.
 
 `install-linux.sh` installs a built binary, the sample jobs file, and the systemd
 unit (`packaging/systemd/emo-crond.service`). `packaging/Dockerfile` builds a

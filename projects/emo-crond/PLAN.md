@@ -179,6 +179,7 @@ the result as a phrase and names the OR rule when it applies.
 | `on_missed` | `skip` / `run_once` | `skip` | what happens to runs missed while the daemon was down |
 | `cwd` | String | user's home | working directory of the child |
 | `env` | map of String → String | none | extra environment for the child |
+| `env_file` | String path | `""` | dotenv-style env file loaded before `env`; relative paths resolve from `cwd` |
 | `user` | String | `""` | system-mode user; child drops privileges, cwd defaults to the user's home, and `HOME`/`USER`/`LOGNAME` fill in when the job's env lacks them |
 
 `overlap: skip` as the default is deliberate: cron lets runs pile up silently,
