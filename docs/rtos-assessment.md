@@ -4,7 +4,7 @@ Written 2026-10-06. A technical feasibility assessment, not decided
 design; project-state claims reflect the repository as of that date.
 
 The question: how hard is it to build a real-time operating system — a
-FreeRTOS-class kernel — in Emo?
+FreeRTOS-struct kernel — in Emo?
 
 ## Two different undertakings
 
@@ -87,7 +87,7 @@ The rest of this note is about the second.
 | --- | --- | --- |
 | Cooperative kernel (green threads, messages, MMIO console) | moderate | step 19's M2 scope; not an RTOS |
 | Soft real-time industrial control / supervision | moderate | cooperative plus bounded allocation may suffice |
-| Preemptive RTOS core (FreeRTOS-class) | hard (months to years) | M3 preemption plus `volatile`/atomics, deterministic memory, ISR infrastructure |
+| Preemptive RTOS core (FreeRTOS-struct) | hard (months to years) | M3 preemption plus `volatile`/atomics, deterministic memory, ISR infrastructure |
 | Porting FreeRTOS (C) and driving it from Emo | low to moderate | C interop; scheduler-coexistence friction |
 | Hard real-time with functional-safety certification | very hard, out of reach for now | needs a frozen language and a certifiable toolchain |
 
@@ -124,7 +124,7 @@ not scheduling.
 ## Conclusion
 
 A cooperative, GC-free, schedulable kernel in Emo is a moderate effort
-whose skeleton is already planned. A FreeRTOS-class hard-real-time RTOS is
+whose skeleton is already planned. A FreeRTOS-struct hard-real-time RTOS is
 hard, with the budget in the language, runtime, and tooling rather than
 the kernel logic. A *certifiable* RTOS is out of reach until Emo is frozen
 and its tooling exists. The realistic first target is soft real-time

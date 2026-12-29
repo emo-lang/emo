@@ -19,7 +19,7 @@ import "emo_desktop"
 // A pixel is a 32-bit word at the identity the grant mapped — `poke32`
 // the store, `peek32` the load, no verb and no copy between the core
 // and the buffer's memory. The pixel loops live in the typed defs
-// below the classes, not in their methods: on this target a method's
+// below the structs, not in their methods: on this target a method's
 // body is the dynamic convention — every computed Int64 a boxed cell
 // in the arena, and the value kinds carry no claims for the pool to
 // reclaim — so a loop over a frame's pixels inside a method is the
@@ -83,7 +83,7 @@ def frame_line(d Int64) Void {
 }
 
 // The merged stream's event words, decoded in typed defs — a method's
-// body is the dynamic convention on this target, so the class's `next`
+// body is the dynamic convention on this target, so the struct's `next`
 // hands each event down whole (the shell's own discipline).
 def ev_type(e Int64) Int64 {
   return (e >> 48) & 65535
@@ -111,7 +111,7 @@ const ev_exit_word = 0x4558
 const ev_pipe_word = 0x5052
 const ev_resize_word = 0x5253
 
-// The wheel's event class (T-47): the relative axis events, whose
+// The wheel's event struct (T-47): the relative axis events, whose
 // REL_WHEEL code (8) the focused terminal's grid reads as its
 // scrollback — handed down whole like the pipe's and exit's words.
 const ev_wheel_word = 2
@@ -385,7 +385,7 @@ def menu_ink() Int64 {
 }
 
 // The seat's mutable state, cells in the image's writable segment past
-// the lines' scratch (the shell's own discipline — a class's fields
+// the lines' scratch (the shell's own discipline — a struct's fields
 // are its init's alone): the window's grant and seat, the mode, the
 // scale's state and the seat it came from, the open menu's grants,
 // the pointer's maxima. The menu's life is these words' to move.
@@ -418,7 +418,7 @@ const seat_ctrl = buf + 2176
 // edge band the arm, the move-at's steps the verb's, the release the
 // disarm), the pinned edge's coordinate the width's or the height's
 // other end, and the live geometry the steps' and the snap's keep
-// true — the class's fields the init's alone, the cells the resize's
+// true — the struct's fields the init's alone, the cells the resize's
 // truth (the verb's answer the new base's, the app's surface the
 // cells' to re-take).
 const seat_rz = buf + 2184
@@ -716,7 +716,7 @@ def seat_drag_step(raw Int64, surf Win) Void {
 
 // The window's present from the cells (emo-desktop M39, A39.2): the
 // resize's steps and the snap keep the live geometry here — the
-// class's fields the init's alone, the surf object the mounting's —
+// struct's fields the init's alone, the surf object the mounting's —
 // so the seat's own presents read the cells, the frame's digest and
 // the commit the cells' base and sizes name.
 def seat_present() Void {
@@ -989,7 +989,7 @@ def seat_snap_restore() Int64 {
 // and the press-at (emo-desktop A16.2) the window's own word — the
 // bar's button and the open menu's items the seat judges by it, the
 // pointer's other reports riding past as they always have.
-class Keys {
+struct Keys {
   def init(bytes Array[Int64], surf Win, f ui_fb.raster.Strike, x Int64,
            y Int64, mw Int64, mh Int64) {
     self.bytes = bytes
@@ -1484,7 +1484,7 @@ def carve_shadow(base Int64, dims Int64, xy Int64, wh Int64, radius Int64,
 // rect, the compositor composites the whole stack with this frame in
 // it and flushes — and the compositor's own line is the answer's echo;
 // the app says nothing after.
-class Win {
+struct Win {
   def init(grant Int64, base Int64, width Int64, height Int64) {
     self.grant = grant
     self.base = base
@@ -1613,7 +1613,7 @@ class Win {
 }
 
 // The window's resize (emo-desktop M39, A39.1): the verb's answer the
-// new surface's own — the class's fields are its init's alone, so the
+// new surface's own — the struct's fields are its init's alone, so the
 // resize's answer is a new window over the same grant (the surface's
 // identity the grant's, the buffer's base and sizes the answer's, the
 // declared shape the row's keeps). The fresh run goes out blank: the
@@ -1640,7 +1640,7 @@ def win_resized(old Win, w Int64, h Int64) (R, Win) {
 }
 
 // The constructors, as defs: a riscv64 program names no other module's
-// class in value position (the emitter's type-reference rule), so a
+// struct in value position (the emitter's type-reference rule), so a
 // consumer takes the surface and the seat from these two — the canvas
 // factory's own shape. The seat takes the window's surface and its
 // final seat (the rise's landing) beside the mode: the press-at's

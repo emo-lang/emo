@@ -5,7 +5,7 @@ install, no import to write, and no `deps` entry to add: `emo test` discovers
 tests by convention, and `expect_equal`, `expect_true`, `expect_false`, and
 `expect_fail` are bare names that every program already has.
 
-A failed assertion raises the language's one `Exception` class. Emo has no
+A failed assertion raises the language's one `Exception` struct. Emo has no
 catch construct, so inside `emo test` the OCaml runner is the only place that
 raise is trapped — one failed assertion fails its own test and no other.
 
@@ -76,7 +76,7 @@ ok test.arithmetic.test_negative
   (`test/parser/json.emo` is a test module). A root-level `test.emo` is an
   ordinary module, not a test file — the directory is the marker.
 - **Every top-level `def test_*` in a test module is a test.** The name must
-  start with `test_`. Tests inside classes or function groups are not
+  start with `test_`. Tests inside structs or function groups are not
   collected.
 - **A test takes no parameters.** A `def test_*` with parameters is reported
   as `ERROR <module>.<test>` with `E5008` and is never called. The runner
@@ -109,7 +109,7 @@ uses:
 - tuples, arrays, `List`s, and `ArrayBuilder`s compare element by element;
 - `Bytes` compare by content, `Box` by the value it holds, and `Map`s by their
   entries regardless of insertion order;
-- class instances compare by class and field values.
+- struct instances compare by struct and field values.
 
 Both arguments are untyped at the checker (`Unknown`), so any two values can
 be compared. On failure the assertion renders both sides with their normal

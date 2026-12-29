@@ -39,7 +39,7 @@ def open(path String) Database {
 }
 
 // An open database connection. close() when done.
-class Database {
+struct Database {
   def init(handle Int64) {
     self.handle = handle
   }
@@ -84,7 +84,7 @@ class Database {
 // One compiled SQL statement: bind its parameters (1-based), step()
 // through the rows, read columns (0-based) while a row is current,
 // reset() to run it again, finalize() when done.
-class Statement {
+struct Statement {
   def init(handle Int64, db Int64) {
     self.handle = handle
     self.db = db

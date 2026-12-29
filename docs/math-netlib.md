@@ -27,7 +27,7 @@ The staged verdict, after steps 53 and 54:
 |---|---|---|---|
 | 1 | All-target, byte-identical correctness library — full transcendentals, a complex FFT, BLAS1, one small dense solver — netlib as algorithm and test baseline | package work only; extends the landed `math` | **landed** — step 53 |
 | 2 | Scalar native acceleration — QUADPACK quadrature and the special functions bound through the existing FFI | package work only; generalizes the `*_native` precedent | **landed** — step 54, as the `fastmath` and `quad` packages |
-| 3 | Array-class performance — BLAS2/3 and LAPACK subsets bound natively | the array FFI gate: marshaling, mutable views, an unboxed `Float64Array`, foreign thread semantics — a compiler step, the same gate the SQL-database and industrial-software assessments hit | **parked** — waits on the array FFI gate |
+| 3 | Array-struct performance — BLAS2/3 and LAPACK subsets bound natively | the array FFI gate: marshaling, mutable views, an unboxed `Float64Array`, foreign thread semantics — a compiler step, the same gate the SQL-database and industrial-software assessments hit | **parked** — waits on the array FFI gate |
 
 ## What netlib actually offers
 
@@ -57,7 +57,7 @@ reference implementations, written for clarity and portability. The
 fast descendants rebuilt the kernels — SIMD, cache blocking, multicore
 scheduling — and the speed lives in that work, not in the algorithms.
 Building "high performance" on netlib sources in Emo means either
-accepting reference-class throughput or linking the tuned libraries,
+accepting reference-struct throughput or linking the tuned libraries,
 which are external binary dependencies and sit badly with the
 all-local, static, three-platform release pipeline.
 
@@ -176,7 +176,7 @@ The verification side is likewise ready: the golden discipline, the
   marshaling with mutable views, an unboxed `Float64Array`, and
   explicit thread-occupancy semantics for foreign calls. After that
   lands, a LAPACK subset ships as a c-only package on the
-  `os`/`sqlite3` pattern. OpenBLAS-class performance stays parked
+  `os`/`sqlite3` pattern. OpenBLAS-struct performance stays parked
   until the unboxed-array floor is measured.
 
 Positioning follows from the staging: the deliverable is a

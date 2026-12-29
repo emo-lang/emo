@@ -25,7 +25,7 @@ case dom.parse(page) {
   (R.ok, doc)    then {
     println("roots=" + doc.roots().length().to_string())
 
-    // ---- find: id, class, type, and the structural combinators ----
+    // ---- find: id, struct, type, and the structural combinators ----
     case doc.find("#title") {
       (R.error, why) then { println("find: " + why) }
       (R.ok, sel)    then {

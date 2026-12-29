@@ -113,7 +113,7 @@ def run_page(page playwright.Page) {
 
 // One received frame: the opcode and the unmasked payload. Client
 // frames arrive masked; the driver unmasks by hand.
-class WireFrame {
+struct WireFrame {
   def init(opcode Int64, payload Bytes) {
     self.opcode = opcode
     self.payload = payload

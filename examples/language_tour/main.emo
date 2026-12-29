@@ -20,7 +20,7 @@ const item = "伞"
 println("one ${item} costs ${19 + 9} yuan")
 
 // ---- 2 · Classes: immutable value types ----
-class Person {
+struct Person {
   def init(name String, age Int64) {
     self.name = name
     self.age = age
@@ -43,19 +43,19 @@ println("adult? ${adult}")
 println(ming == Person.new(name: "王晓明", age: 28))
 
 // ---- 3 · Interfaces: contracts by shape ----
-// No `implements` anywhere: a class satisfies an interface when its
+// No `implements` anywhere: a struct satisfies an interface when its
 // shape matches. The consumer declares the contract it needs.
 interface Speaker {
   def greet() String
 }
 
-class Machine {
+struct Machine {
   def greet() String {
     return "[beep] 你好"
   }
 }
 
-class Friend {
+struct Friend {
   def greet() String {
     return "很高兴见到你"
   }

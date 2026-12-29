@@ -1,5 +1,5 @@
 // The xml package: decode and encode well-formed XML into a Xml
-// value tree — one interface, an element class and a text class.
+// value tree — one interface, an element struct and a text struct.
 // Pure Emo over the shared runtimes.
 //
 // XML is all text: elements carry a name, attributes (string to
@@ -41,7 +41,7 @@ interface Xml {
   def text() String
 }
 
-class XmlElement {
+struct XmlElement {
   def init(name String, attrs Array[(String, String)], children Array[Xml]) {
     self.name = name
     self.attrs = attrs
@@ -97,7 +97,7 @@ class XmlElement {
   }
 }
 
-class XmlText {
+struct XmlText {
   def init(text String) {
     self.text = text
   }

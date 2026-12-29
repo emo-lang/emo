@@ -5,7 +5,7 @@ Emo 自带测试运行器和四个断言内建。没有要安装的框架，没�
 `expect_true`、`expect_false`、`expect_fail` 是每个程序都已经拥有的
 裸名字。
 
-断言失败会抛出语言唯一的 `Exception` 类。Emo 没有捕获构造，所以在
+断言失败会抛出语言唯一的 `Exception` struct。Emo 没有捕获构造，所以在
 `emo test` 内部，OCaml 运行器是唯一捕获这次抛出的地方——一个失败的
 断言只让自己那个测试失败，不影响别的。
 
@@ -73,7 +73,7 @@ ok test.arithmetic.test_negative
   (`test/parser/json.emo` 是测试模块)。根部的 `test.emo` 是普通模块，
   不是测试文件——目录才是标记。
 - **测试模块里每个顶层 `def test_*` 都是一个测试。** 名字必须以
-  `test_` 开头。类或函数组里的测试不会被收集。
+  `test_` 开头。struct 或函数组里的测试不会被收集。
 - **测试不接受参数。** 带参数的 `def test_*` 以 `E5008` 报告为
   `ERROR <module>.<test>`，并且绝不调用。运行器忽略测试的返回值;通常
   的形式是 Void `def`。
@@ -102,7 +102,7 @@ ok test.arithmetic.test_negative
 - 元组、数组、`List` 与 `ArrayBuilder` 逐元素比较;
 - `Bytes` 按内容比较，`Box` 按它持有的值比较，`Map` 按条目比较，与
   插入顺序无关;
-- 类实例按类与字段值比较。
+- struct 实例按 struct 与字段值比较。
 
 两个参数在 checker 里都是无类型(`Unknown`)，所以任意两个值都可以
 比较。失败时，断言用双方正常的 `to_string()` 形式渲染。

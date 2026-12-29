@@ -28,7 +28,7 @@ import "emo/ui_fb_win"
 
 // The eye on the canvas: the frame golden's, verb for verb —
 // `present` is where the digest is read and said.
-class Eye {
+struct Eye {
   def init(canvas ui_fb.Surface) {
     self.canvas = canvas
   }
@@ -107,7 +107,7 @@ class Eye {
 // The hosted clipper (emo-desktop M34): the quiet one's own store —
 // the session's copy and paste must agree, so the text rides a `Box`
 // behind the corpus's seam, the quiet saver's twin.
-class GoldClip {
+struct GoldClip {
   def init() {
     self.text = Box.new("")
   }
@@ -126,13 +126,13 @@ def gold_clip() GoldClip {
 }
 
 // The terminal's quiet session (emo-desktop M38): the corpus's Quiet,
-// scripted before the run — the golden's hand the same class's own.
+// scripted before the run — the golden's hand the same struct's own.
 def gold_session() ui_apps.terminal.Quiet {
   return ui_apps.terminal.quiet()
 }
 
 // The wheel's raw event word (T-47): type 2 (the relative axis
-// class), code 8 (REL_WHEEL), the delta in the low 32-bit half.
+// struct), code 8 (REL_WHEEL), the delta in the low 32-bit half.
 def wheel_tag(delta Int64) Int64 {
   return (2 << 48) | (8 << 32) | (delta & 4294967295)
 }

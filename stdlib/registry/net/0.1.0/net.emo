@@ -48,7 +48,7 @@ def listen_tls(host String, port Int64, cert_path String, key_path String) (R, T
 // certificate for mutual TLS (both files, or neither), the name SNI and
 // verification use when it differs from the connect host (`server_name`,
 // "" for the host itself), and the explicit verification opt-out.
-class TlsClientOptions {
+struct TlsClientOptions {
   def init(ca_file String, client_cert_file String, client_key_file String, server_name String, insecure Bool) {
     self.ca_file = ca_file
     self.client_cert_file = client_cert_file
@@ -114,7 +114,7 @@ def wrap_name(option_name String, server_name String) String {
 // The server-side policy: `ca_file` is the client-certificate trust
 // store for mutual TLS ("" leaves client certificates off), and
 // `require_client_cert` rejects a peer that presents none.
-class TlsServerOptions {
+struct TlsServerOptions {
   def init(ca_file String, require_client_cert Bool) {
     self.ca_file = ca_file
     self.require_client_cert = require_client_cert

@@ -36,7 +36,7 @@ per-target parser and no oracle outside the binary.
 The host supplies two things:
 
 1. **The source text** — read explicitly, e.g. with `file.read`.
-2. **The schema** — ordinary Emo code: one `config.Ctor` class per
+2. **The schema** — ordinary Emo code: one `config.Ctor` struct per
    callable config name, plus the constants and symbols of a
    `config.Env`. Each constructor validates its `config.Args` through
    the package's `(R, ...)` helpers and returns the typed value it
@@ -61,7 +61,7 @@ server(
 
 and the host evaluates it with its schema (`ServerCtor` is a
 `config.Ctor` and `VServer` is the host's `config.Value` wrapper around
-its own `Server` class; the wrapper shape is in
+its own `Server` struct; the wrapper shape is in
 [`docs/stdlib/config.md`](../stdlib/config.md)):
 
 ```emo
@@ -90,8 +90,8 @@ def load(path String) (R, Server) {
 
 The values the profile carries are `Bool`, `Int64`, `Float64`,
 `String`, `Symbol` (a bare identifier the host bound), `Array`, and
-`Map`; host values are ordinary classes implementing `config.Value`,
-with their typed accessors on the class. The full surface — the
+`Map`; host values are ordinary structs implementing `config.Value`,
+with their typed accessors on the struct. The full surface — the
 literal and operator forms, the method set, the `Args` helpers, the
 position format, and the budget — is in
 [`docs/stdlib/config.md`](../stdlib/config.md).

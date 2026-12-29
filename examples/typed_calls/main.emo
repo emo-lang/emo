@@ -73,7 +73,7 @@ println(add(limit, limit))
 
 // ---- 7 · The stays-dynamic surfaces beside the convention ----
 
-class Counter {
+struct Counter {
   def init() {
     self.cell = Box.new(0)
   }

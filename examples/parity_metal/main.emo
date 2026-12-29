@@ -67,7 +67,7 @@ def uart_read() Int64 {
 // the read, the receive buffer answers the byte, and the send side
 // appends into a raw ring — producer cursor, then the entries — the
 // same SPSC shape the kernel's console uses.
-class UartDev {
+struct UartDev {
   def init(in_base Int64, out_base Int64) {
     self.in_base = in_base
     self.out_base = out_base

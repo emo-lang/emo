@@ -120,7 +120,7 @@ def drop_first(queue Array[(Int64, Pid)]) Array[(Int64, Pid)] {
 // The engine's LockClient over the manager process: acquire sends the
 // request and parks in receive; a deadlock reply becomes the 40P01
 // reason the engine's error path carries.
-class RemoteLocks {
+struct RemoteLocks {
   def init(manager_pid Pid, id Int64) {
     self.manager = manager_pid
     self.id = id

@@ -71,7 +71,7 @@ const end_marker = [10, 91, 115, 101, 115, 115, 105, 111, 110, 32, 101,
 // the completed line written whole to the child's stdin — and the pump
 // the watched pipe's burst on the event's wake; without one, the
 // corpus's line in place, its paper the ring this image drains.
-class MetalSession {
+struct MetalSession {
   def init(in_fd Int64, out_fd Int64, child Bool) {
     self.in_fd = in_fd
     self.out_fd = out_fd
@@ -598,7 +598,7 @@ def grid_paint(rows Array[String], styles Array[String],
 // arrows' step — the width's own cells (eight the step) and the
 // height's rows (two the step), the mode's edge the ceiling, the
 // floor the grid's own minimum. The verb's answer the new surface's
-// own (the fields the class's init's alone — the resize's answer a
+// own (the fields the struct's init's alone — the resize's answer a
 // new window over the same grant); the event the re-lay's trigger,
 // the seat the caller re-mounts over it.
 def resize_ask(we ui_fb_winbuf.Win, mw Int64, fx Int64, cell Int64,
@@ -806,7 +806,7 @@ def main() {
                       println("resize ${nw} ${nh}")
                       // the surface re-taken from the cells (M39,
                       // A39.2): the seat's steps and the snap keep the
-                      // live base there — the class's fields the
+                      // live base there — the struct's fields the
                       // init's alone
                       we = ui_fb_winbuf.win(peek64(ui_fb_winbuf.seat_grant),
                         peek64(ui_fb_winbuf.seat_wbase), nw, nh)

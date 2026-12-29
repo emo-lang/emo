@@ -55,7 +55,7 @@ def type_name(kind ColType) String {
 // the kind; `null_value()` marks absence and leaves the kind to the
 // column it will land in. Read a value through the matching accessor —
 // a mis-typed read raises rather than converting.
-class Value {
+struct Value {
   def init(kind ColType, is_null Bool, i64 Int64, f64 Float64, flag Bool, data Bytes) {
     self.kind = kind
     self.is_null = is_null
@@ -161,7 +161,7 @@ def null_value() Value {
 // A column definition for create_table: the name, the type, nullability,
 // the primary flag, and the VARCHAR length. `not_null` and
 // `primary_key` answer a fresh definition; nothing mutates.
-class ColumnDef {
+struct ColumnDef {
   def init(name String, kind ColType, nullable Bool, primary Bool, varchar_len Int64) {
     self.name = name
     self.kind = kind
@@ -191,7 +191,7 @@ def varchar_column(name String, n Int64) ColumnDef {
 
 // One secondary index definition: a name, whether it is unique, and the
 // column names it covers, in key order.
-class IndexDef {
+struct IndexDef {
   def init(name String, unique Bool, columns Array[String]) {
     self.name = name
     self.unique = unique
@@ -208,7 +208,7 @@ def unique_index(name String, columns Array[String]) IndexDef {
 }
 
 // The catalog's column record. `oid` is per table.
-class Column {
+struct Column {
   def init(oid Int64, name String, kind ColType, nullable Bool, primary Bool, varchar_len Int64) {
     self.oid = oid
     self.name = name
@@ -221,7 +221,7 @@ class Column {
 
 // The catalog's index record. `oid` is global; the index's column
 // family is `idx_<oid>`.
-class Index {
+struct Index {
   def init(oid Int64, name String, unique Bool, column_oids Array[Int64]) {
     self.oid = oid
     self.name = name
@@ -232,7 +232,7 @@ class Index {
 
 // The catalog's table record, before the runtime column families are
 // attached. The Store turns it into a Table.
-class TableMeta {
+struct TableMeta {
   def init(oid Int64, name String, columns Array[Column], indexes Array[Index], next_rowid Int64, store Storage) {
     self.oid = oid
     self.name = name
@@ -244,7 +244,7 @@ class TableMeta {
 }
 
 // What a catalog load answers: the table metadata and the oid counters.
-class CatalogState {
+struct CatalogState {
   def init(metas Array[TableMeta], next_table_oid Int64, next_index_oid Int64) {
     self.metas = metas
     self.next_table_oid = next_table_oid
@@ -253,7 +253,7 @@ class CatalogState {
 }
 
 // One row: its rowid and its values in column order.
-class Row {
+struct Row {
   def init(rowid Int64, values Array[Value]) {
     self.rowid = rowid
     self.values = values
@@ -843,7 +843,7 @@ def open(path String) (R, Store) {
 // One open store: the database, the table set, and the oid counters.
 // close() it when done; every Table made from it must not be used
 // afterwards.
-class Store {
+struct Store {
   def init(db rocksdb.Db, catalog rocksdb.Cf, data rocksdb.Cf, table_list Array[Table], next_table_oid Int64, next_index_oid Int64) {
     self.db = db
     self.catalog = catalog
@@ -1092,7 +1092,7 @@ def column_position(columns Array[Column], oid Int64) Int64 {
 // One table: its columns, its indexes with their column families, and
 // its rowid counter. The Table is bound to its Store's database; every
 // operation checks that the database is still open.
-class Table {
+struct Table {
   def init(db rocksdb.Db, catalog rocksdb.Cf, data rocksdb.Cf, meta TableMeta, index_cfs Array[rocksdb.Cf], column_cfs Array[rocksdb.Cf]) {
     self.db = db
     self.catalog = catalog
@@ -1981,7 +1981,7 @@ def decode_block(column Column, data Bytes) Array[Value] {
 // are the entry, and `deleted` marks a pending removal. The pending
 // map is keyed by the slot plus the hex of the key — Map keys are
 // primitive, Bytes is not.
-class Pending {
+struct Pending {
   def init(slot String, key Bytes, value Bytes, deleted Bool) {
     self.slot = slot
     self.key = key
@@ -1995,7 +1995,7 @@ class Pending {
 // it publishes only on commit. The engine's session owns the
 // transaction and its locks; the record layer owns the encoding and
 // the pending overlay.
-class Txn {
+struct Txn {
   def init(db rocksdb.Db, batch rocksdb.Batch, snapshots Array[rocksdb.Snapshot], pending Map[String, Pending], rowids Map[String, Int64], touched Map[String, Table]) {
     self.db = db
     self.batch = batch

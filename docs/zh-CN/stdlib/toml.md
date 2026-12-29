@@ -16,7 +16,7 @@ import "toml"
 
 ## 值
 
-解码得到的文档是一个 `Toml`：每个 TOML 类别一个类、共享一个接口。
+解码得到的文档是一个 `Toml`：每个 TOML 类别一个 struct、共享一个接口。
 TOML 没有 null，所以树里只有七个类别：`TomlBool`、`TomlInt`、
 `TomlFloat`、`TomlString`、`TomlDateTime`、`TomlArray`、`TomlTable`,
 用 `TomlKind` 枚举区分。标量访问器都在接口上，类别不符就 raise：
@@ -29,7 +29,7 @@ def as_string() String
 def as_datetime() TomlDateTime
 ```
 
-`TomlDateTime` 是一个独立的类，持有解析出的字段，每个部分一个方法：
+`TomlDateTime` 是一个独立的 struct，持有解析出的字段，每个部分一个方法：
 
 ```emo
 def datetime_kind() TomlDateTimeKind   // toffset、tlocal_datetime、tlocal_date、tlocal_time
@@ -44,7 +44,7 @@ def offset_minutes() Int64              // 仅 toffset 携带:Z 为 0,东为正,
 def to_text() String                    // 规范文本,decode 能读回相同字段
 ```
 
-数组和表把容器放在具体类上，经 `is()` 收窄后读取：
+数组和表把容器放在具体 struct 上，经 `is()` 收窄后读取：
 
 ```emo
 const (R.ok, doc) = toml.decode(text)

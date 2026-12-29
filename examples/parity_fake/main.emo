@@ -49,7 +49,7 @@ def service_lines(dev Dev, lines Int64) Int64 {
 // The fake device: the input bytes preloaded, the echoed bytes
 // collected, both cursors in boxes — the protocol the metal runs over
 // peek/poke, here over plain memory.
-class FakeDev {
+struct FakeDev {
   def init(bytes Array[Int64]) {
     self.bytes = bytes
     self.cons = Box.new(0)

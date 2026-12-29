@@ -6,7 +6,7 @@ import "config"
 // the refusals — a wrong argument type, an unknown argument, an
 // unknown name, and the step budget.
 
-class Service {
+struct Service {
   def init(name String, port Int64, replicas Int64, labels Array[(String, String)]) {
     self.name_v = name
     self.port_v = port
@@ -20,14 +20,14 @@ class Service {
   def labels() Array[(String, String)] { return self.labels_v }
 }
 
-class VService {
+struct VService {
   def init(s Service) { self.s = s }
   def kind() config.Kind { return config.Kind.k_host }
   def show() String { return "service(${self.s.name()})" }
   def service() Service { return self.s }
 }
 
-class ServiceCtor {
+struct ServiceCtor {
   def call(args config.Args) (R, config.Value) {
     case args.only_named(["name", "port", "replicas", "labels"]) {
       (R.error, why) then { return (R.error, why) }

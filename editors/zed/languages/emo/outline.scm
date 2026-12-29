@@ -10,8 +10,8 @@
   "def" @context
   name: (identifier) @name) @item
 
-(class_declaration
-  "class" @context
+(struct_declaration
+  "struct" @context
   name: (type_identifier) @name) @item
 
 (emo_declaration

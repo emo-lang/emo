@@ -40,10 +40,10 @@ interface Value {
 
 `VBool`、`VInt`、`VFloat`、`VString`、`VSymbol`、`VArray`、`VMap` 承载 profile 自己的数据；`VArray.items()` 是 `Array[Value]`，`VMap.entries()` 是按源顺序排列的 `Array[(String, Value)]`。构造辅助函数负责造它们：`config.bool`、`config.int`、`config.float64`、`config.string`、`config.symbol`、`config.array`、`config.map`。
 
-宿主值就是实现 `Value` 的普通类：`kind()` 回答 `config.Kind.k_host`，`show()` 为诊断渲染文本；带类型的访问器直接定义在该类上。用 `is` 收窄类型前先把值绑定到名字：
+宿主值就是实现 `Value` 的普通 struct：`kind()` 回答 `config.Kind.k_host`，`show()` 为诊断渲染文本；带类型的访问器直接定义在该 struct 上。用 `is` 收窄类型前先把值绑定到名字：
 
 ```emo
-class VService {
+struct VService {
   def init(s Service) { self.s = s }
   def kind() config.Kind { return config.Kind.k_host }
   def show() String { return "service(${self.s.name()})" }
@@ -58,7 +58,7 @@ if item.is(VService) {
 
 ## Schema
 
-schema 就是普通 Emo 代码：每个可在配置里调用的名字一个类，实现
+schema 就是普通 Emo 代码：每个可在配置里调用的名字一个 struct，实现
 
 ```emo
 interface Ctor {

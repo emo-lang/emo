@@ -1,8 +1,8 @@
-// A class whose methods carry names the builtins also use — `length`,
+// A struct whose methods carry names the builtins also use — `length`,
 // `get`, `set`, `push`, `to_string`. An instance answers its own
 // method on every target, whatever the name, whether the receiver's
-// class is known statically or only at run time.
-class Chain {
+// struct is known statically or only at run time.
+struct Chain {
   def init(n Int64) {
     self.n = n
   }
@@ -50,7 +50,7 @@ def as_bytes(b Bytes) Bytes {
 // The drain: `to_bytes` empties the buffer it answers. A chained or
 // delegated builtin must read the one temporary the sender produced —
 // a second evaluation of the sender would answer the empty buffer.
-class Buffer {
+struct Buffer {
   def init() {
     const chunks List[String] = List.new([])
     self.chunks = chunks

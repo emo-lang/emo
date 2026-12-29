@@ -3,7 +3,7 @@
 
 enum Msg { save, cancel, filter, compose, open_profile }
 
-class Field {
+struct Field {
   def init(label String, value String) {
     self.label = label
     self.value = value
@@ -18,7 +18,7 @@ class Field {
   }
 }
 
-class Action {
+struct Action {
   def init(label String, msg Msg) {
     self.label = label
     self.msg = msg
@@ -33,7 +33,7 @@ class Action {
   }
 }
 
-class Message {
+struct Message {
   def init(sender String, subject String, preview String, age String) {
     self.sender = sender
     self.subject = subject
@@ -58,7 +58,7 @@ class Message {
   }
 }
 
-class Model {
+struct Model {
   def init(name String, email String, avatar String, error String,
            fields Array[Field], actions Array[Action],
            messages Array[Message], draft String, filter String) {

@@ -5,7 +5,7 @@
    println, the integer core's wrap-around helpers (T23.2), the scalar
    runtime (T23.3), and the dynamic value model (T23.4): one tagged
    word per value, 8-byte-aligned heap cells, boxed Int64/Float64
-   two-word cells, Bool/Char immediates. Classes, enums, interfaces,
+   two-word cells, Bool/Char immediates. Structs, enums, interfaces,
    and closures extend the cell kind set in T23.5, and step 49 extends
    the T23.5 refcounting to every cell kind: each cell is malloc'd
    with a refcount header and freed at zero, while the bump allocator
@@ -72,8 +72,8 @@ enum emo_kind {
   EMO_UDP_SOCKET
 };
 
-/* A class's compile-time vtable: every generated program defines one
-   static vtable per class (T23.5), stored in the instance cell.
+/* A struct's compile-time vtable: every generated program defines one
+   static vtable per struct (T23.5), stored in the instance cell.
    Identity is vtable-pointer equality; `is(Interface)` matches
    structurally against the method name/arity list. */
 typedef struct {
@@ -85,7 +85,7 @@ typedef struct {
 } emo_method_sig;
 
 typedef struct {
-  const char *class_name; /* the source-level display name */
+  const char *struct_name; /* the source-level display name */
   int64_t method_count;
   const emo_method_sig *methods;
   int64_t field_count;
@@ -284,7 +284,7 @@ emo_value emo_instance_new(const emo_vtable *vt, int64_t nfields);
 const emo_vtable *emo_vtable_of(emo_value instance);
 emo_value emo_instance_field(emo_value instance, int64_t i);
 void emo_set_field(emo_value instance, int64_t i, emo_value v);
-bool emo_is_class(emo_value instance, const emo_vtable *vt);
+bool emo_is_struct(emo_value instance, const emo_vtable *vt);
 emo_value emo_field_by_name(emo_value instance, const char *name);
 bool emo_is_iface(emo_value instance, const emo_iface *ifc);
 int emo_is_instance(emo_value v);

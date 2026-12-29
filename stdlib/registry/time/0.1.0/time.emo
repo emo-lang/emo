@@ -391,7 +391,7 @@ def days_between(a Time, b Time) Int64 {
 
 // ---- the moment ----
 
-class Time {
+struct Time {
   def init(ms Int64) {
     self.ms = ms
   }

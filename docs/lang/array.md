@@ -203,14 +203,14 @@ const xs = [1, 2]
 xs[0] = "one"    // error[E4004]: cannot assign String into an Int64 element
 ```
 
-An array holds values of exactly one element type, and that type is statically known. A literal's elements must share one: the element type is the first of their types that every element conforms to, so `[3, 1, 4]` is an `Array[Int64]`. Two scalars of different types, a scalar beside an instance, two classes with no interface in common, and two containers whose element types disagree are refused at the check:
+An array holds values of exactly one element type, and that type is statically known. A literal's elements must share one: the element type is the first of their types that every element conforms to, so `[3, 1, 4]` is an `Array[Int64]`. Two scalars of different types, a scalar beside an instance, two structs with no interface in common, and two containers whose element types disagree are refused at the check:
 
 ```emo no-run id=array-mixed
 const mixed = [1, "two"]    // error[E4004]: an array's elements must share one type: the 2nd is String, the 1st is Int64
 const nested = [[1, 2], ["a"]]    // error[E4004]: an array's elements must share one type: the 2nd is Array[String], the 1st is Array[Int64]
 ```
 
-Classes that conform to one interface share that interface type — `[Circle.new(), Square.new()]` is an `Array[Shape]` when every element conforms to `Shape`; where the elements share more than one interface, declare the element type. A value the checker cannot type is refused as an element too — narrow it with `is` before it joins an array. A fixed group of values of different kinds is a tuple.
+Structs that conform to one interface share that interface type — `[Circle.new(), Square.new()]` is an `Array[Shape]` when every element conforms to `Shape`; where the elements share more than one interface, declare the element type. A value the checker cannot type is refused as an element too — narrow it with `is` before it joins an array. A fixed group of values of different kinds is a tuple.
 
 An empty literal `[]` has no elements to type it from: a declared type settles it — on the binding (`const xs Array[Int64] = []`), on a parameter (`def total(xs Array[Int64]) Int64`), or on a return type — and a `const` binding born empty is pinned by its first `append`:
 

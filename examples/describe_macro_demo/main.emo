@@ -1,8 +1,8 @@
-// A macro applied to a class reads the field list and appends methods.
+// A macro applied to a struct reads the field list and appends methods.
 // `@describe` generates `to_string` — one interpolated part per field,
-// built from the class's own field trees, so the derivation can never
+// built from the struct's own field trees, so the derivation can never
 // forget a field, misorder the parts, or drift away from the fields the
-// class actually declares. A value renders as its structure dump on
+// struct actually declares. A value renders as its structure dump on
 // every target, so the derived to_string answers the explicit call —
 // here and in any importer.
 //
@@ -32,7 +32,7 @@ def describe(f Syntax) Syntax {
 }
 
 // @describe
-class Point {
+struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -40,7 +40,7 @@ class Point {
 }
 
 // @describe
-class Label {
+struct Label {
   def init(text String) {
     self.text = text
   }

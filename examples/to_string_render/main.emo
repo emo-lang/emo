@@ -1,22 +1,22 @@
 // Rendering is structural: println, interpolation, and containers render
 // every instance as its structure dump — strings quoted inside,
-// byte-identical on every target. A class's own `def to_string` is an
+// byte-identical on every target. A struct's own `def to_string` is an
 // ordinary method: it answers only an explicit call, never a rendered
 // value.
 
-class Local {
+struct Local {
   def init(n Int64) {
     self.n = n
   }
 }
 
-class Named {
+struct Named {
   def init(name String) {
     self.name = name
   }
 }
 
-class Pretty {
+struct Pretty {
   def init(n Int64) {
     self.n = n
   }

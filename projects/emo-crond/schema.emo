@@ -27,7 +27,7 @@ const symbols = [
   "mon", "tue", "wed", "thu", "fri", "sat", "sun"
 ]
 
-class CronCtor {
+struct CronCtor {
   def call(args config.Args) (R, config.Value) {
     case args.only_positional(1) {
       (R.error, why) then { return (R.error, "cron: ${why}") }
@@ -88,7 +88,7 @@ def weekday_list(args config.Args, name String) (R, Array[Int64]) {
   return (R.error, "unreachable")
 }
 
-class ScheduleCtor {
+struct ScheduleCtor {
   def call(args config.Args) (R, config.Value) {
     case args.only_named(["hours", "minutes", "days", "months", "weekdays"]) {
       (R.error, why) then { return (R.error, "schedule: ${why}") }
@@ -220,7 +220,7 @@ def resolve_env(args config.Args) (R, Array[(String, String)]) {
   return (R.error, "unreachable")
 }
 
-class JobCtor {
+struct JobCtor {
   def call(args config.Args) (R, config.Value) {
     case args.only_named(["name", "description", "schedule", "run", "timeout", "overlap", "on_missed", "cwd", "env", "env_file", "user"]) {
       (R.error, why) then { return (R.error, "job: ${why}") }
@@ -256,7 +256,7 @@ class JobCtor {
   }
 }
 
-class JobsCtor {
+struct JobsCtor {
   def call(args config.Args) (R, config.Value) {
     case args.only_named(["timezone", "entries"]) {
       (R.error, why) then { return (R.error, "jobs: ${why}") }

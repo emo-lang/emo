@@ -99,7 +99,7 @@ back.
 ## `crypto.sha2` — the SHA-2 family
 
 ```emo
-class Digest {
+struct Digest {
   def write(data Bytes) Void
   def sum() Bytes
   def reset() Void
@@ -112,7 +112,7 @@ def new224() Digest
 def sha256(data Bytes) Bytes
 def sha224(data Bytes) Bytes
 
-class Wide {
+struct Wide {
   def write(data Bytes) Void
   def sum() Bytes
   def reset() Void
@@ -132,7 +132,7 @@ def sha512_256(data Bytes) Bytes
 
 The one-shots answer the digest of the whole input: 32 bytes for
 SHA-256, 28 for SHA-224, 64 for SHA-512, 48 for SHA-384, 28 for
-SHA-512/224, 32 for SHA-512/256. The classes are the streaming shape:
+SHA-512/224, 32 for SHA-512/256. The structs are the streaming shape:
 `write` absorbs any number of pieces in any sizes, `sum` answers the
 digest of everything written so far and **leaves the state standing**
 — more writes continue the stream, and a second `sum` without a write

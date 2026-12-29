@@ -25,7 +25,7 @@ import "emo/ui"
 
 enum Msg { add, sub }
 
-class Model {
+struct Model {
   def init(count Int64) {
     self.count = count
   }

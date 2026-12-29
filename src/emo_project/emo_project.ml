@@ -471,8 +471,8 @@ let install_hooks p =
                           List.exists
                             (fun item ->
                               match item.Ast.item_desc with
-                              | Ast.Item_class c ->
-                                  String.equal c.Ast.class_name name
+                              | Ast.Item_struct c ->
+                                  String.equal c.Ast.struct_name name
                               | Ast.Item_enum e ->
                                   String.equal e.Ast.enum_name name
                               | _ -> false)

@@ -5,7 +5,7 @@ box model and painted into a native window. It is a package of its own —
 `emo/ui_gtk`, pinned against `emo/ui` — declares the `c` target, and
 names the `gtk4` pkg-config module in its manifest. The shape is the
 same as `ui_macos`: `box.emo` carries the point model, `ui_gtk.emo` the
-class and the foreign verbs, and `shim.c` the C side.
+struct and the foreign verbs, and `shim.c` the C side.
 
 ## Using the package
 
@@ -28,7 +28,7 @@ def backend(title String, width Float64, height Float64, script String) ui.Backe
 ```
 
 ```emo
-class Gtk {
+struct Gtk {
   def init(title String, width Float64, height Float64, script String)
   def mount(root ui.Node, events ui.Events)
   def patch(old ui.Node, next ui.Node)

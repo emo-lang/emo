@@ -13,7 +13,7 @@
 // interface; every target compiles that one too. The pair stays as the
 // record of where the gap was.
 
-class Model {
+struct Model {
   def init(count Int64) {
     self.count = count
   }

@@ -1,14 +1,14 @@
 // Step three of the macro ladder (docs/macros.md): a macro applied to a
-// class. `@derive_eq` reads the class's field list and appends one
+// struct. `@derive_eq` reads the struct's field list and appends one
 // generated method — `eq?` — comparing every field pairwise: `self` against
-// the `other` parameter, chained with `&&` (a fieldless class derives the
-// constant `true`). The class tree is transformed with
-// `Syntax.with_methods`, so the method lives inside the class like a
+// the `other` parameter, chained with `&&` (a fieldless struct derives the
+// constant `true`). The struct tree is transformed with
+// `Syntax.with_methods`, so the method lives inside the struct like a
 // hand-written one — the checker checks it with the module, the evaluator
 // and every backend see it as an ordinary method, and a call site naming a
 // method the derivation does not produce fails the build. The comparison
 // chain is built per field with `Syntax.bin_eq` / `Syntax.bin_and` — the
-// generated equality can never forget a field the class declares, which is
+// generated equality can never forget a field the struct declares, which is
 // the drift this mechanism exists to remove.
 //
 //   emo run main.emo
@@ -37,7 +37,7 @@ def derive_eq(f Syntax) Syntax {
 }
 
 // @derive_eq
-class Point {
+struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -45,7 +45,7 @@ class Point {
 }
 
 // @derive_eq
-class Label {
+struct Label {
   def init(text String) {
     self.text = text
   }

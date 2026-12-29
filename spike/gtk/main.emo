@@ -22,7 +22,7 @@
 // Int64 arguments (the callee reads the low half of the register);
 // the trap is C `int` RETURNS (upper half undefined — shim-wrapped)
 // and double parameters that an Int64 declaration sends in the wrong
-// register class (gtk_fixed_put, declared honestly as Float64).
+// register struct (gtk_fixed_put, declared honestly as Float64).
 foreign def gtk_init() Void = "gtk_init"
 foreign def gtk_window_new() Int64 = "gtk_window_new"
 foreign def gtk_window_set_title(w Int64, title String) Void = "gtk_window_set_title"

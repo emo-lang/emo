@@ -20,7 +20,7 @@ enum Align { start, center, end, stretch }
 // branch. Every property is a layout property: the portable set is the
 // intersection the four platforms can honor, and each maps it to its own
 // native layout (docs/emo-ui.md, Layer 3).
-class Style {
+struct Style {
   def init(padding Float64, gap Float64, align Align, grow Bool,
            width (R, Float64), height (R, Float64)) {
     self.padding = padding
@@ -93,17 +93,17 @@ def style() Style {
     width: (R.error, 0.0), height: (R.error, 0.0))
 }
 
-// The spine: an interface plus concrete classes with typed props, so
+// The spine: an interface plus concrete structs with typed props, so
 // `Array[Node]` holds anything and each prop is checked at construction.
 // It names itself in `children()`, which the checker accepts. A backend
-// narrows with `is()` — it knows the core classes and its own platform's,
+// narrows with `is()` — it knows the core structs and its own platform's,
 // and that union is its dispatch table.
 interface Node {
   def style() Style
   def children() Array[Node]
 }
 
-class Column {
+struct Column {
   def init(style Style, children Array[Node]) {
     self.style = style
     self.children = children
@@ -118,7 +118,7 @@ class Column {
   }
 }
 
-class Row {
+struct Row {
   def init(style Style, children Array[Node]) {
     self.style = style
     self.children = children
@@ -133,7 +133,7 @@ class Row {
   }
 }
 
-class Scroll {
+struct Scroll {
   def init(style Style, children Array[Node]) {
     self.style = style
     self.children = children
@@ -148,7 +148,7 @@ class Scroll {
   }
 }
 
-class Text {
+struct Text {
   def init(body String, style Style) {
     self.body = body
     self.style = style
@@ -171,7 +171,7 @@ class Text {
 // the FFI (E4200), so `update` stays typed Emo-side while the backend
 // only ever sees the `Int64` the tag registry handed out
 // (docs/emo-ui.md, Layer 5).
-class Button {
+struct Button {
   def init(label String, event Int64, style Style) {
     self.label = label
     self.event = event
@@ -195,7 +195,7 @@ class Button {
   }
 }
 
-class TextInput {
+struct TextInput {
   def init(value String, style Style) {
     self.value = value
     self.style = style
@@ -214,7 +214,7 @@ class TextInput {
   }
 }
 
-class Image {
+struct Image {
   def init(src String, style Style) {
     self.src = src
     self.style = style
@@ -233,7 +233,7 @@ class Image {
   }
 }
 
-class Spacer {
+struct Spacer {
   def init(style Style) {
     self.style = style
   }
@@ -288,7 +288,7 @@ def spacer(style Style) Node {
 // A model, a pure `update`, a pure `view`, and a backend that delivers
 // event tags. This is the only place the core holds mutable state — the
 // model, the tree it last rendered, and the tag table — and all three
-// live in `Box`es, because `init` is a class's only window for assigning
+// live in `Box`es, because `init` is a struct's only window for assigning
 // a field (docs/intro/syntax.md), so anything that changes afterwards is
 // a `Box`.
 //
@@ -327,7 +327,7 @@ interface Events {
 // module-level bindings). Owning it in the loop is also the shape that
 // matches the thing itself: the table belongs to one running loop, so two
 // loops in one process keep two tables instead of sharing one.
-class Registry {
+struct Registry {
   def init() {
     const table Array[Any] = []
     self.table = Box.new(table)
@@ -361,7 +361,7 @@ class Registry {
   }
 }
 
-class App {
+struct App {
   def init(view Block, update Block, model Any, backend Backend) {
     self.view_fn = Box.new(view)
     self.update_fn = Box.new(update)
@@ -378,7 +378,7 @@ class App {
   // one ignores.
   //
   // The view and the update sit in `Box`es rather than in plain fields
-  // because `self.view(...)` reads as a method call wherever a class has
+  // because `self.view(...)` reads as a method call wherever a struct has
   // no method of that name, and Emo cannot call a `Block` out of a field.
   def deliver(tag Int64) Void {
     const next = self.update_fn.read()(self.registry.dispatch(tag),

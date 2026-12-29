@@ -1,7 +1,7 @@
 // The QUADPACK integrator: globally adaptive quadrature with
 // extrapolation, vendored from netlib (f2c-translated, in `native/`)
 // behind the one shape today's FFI admits — a scalar callback. The
-// integrand is a single-method interface, so a class with an `at`
+// integrand is a single-method interface, so a struct with an `at`
 // method integrates directly, no wrapper: the callback contract carries
 // it across the C ABI, the C shim owns the workspace (a fixed limit of
 // 500 subintervals) and QUADPACK's stateless function pointer, and the
@@ -29,7 +29,7 @@
 
 // The integrand: the shape the callback contract carries across the
 // C ABI. One method, one double in, one double out — a plain function,
-// or a class instance carrying the parameters an `at` needs.
+// or a struct instance carrying the parameters an `at` needs.
 interface Integrand {
   def at(x Float64) Float64
 }

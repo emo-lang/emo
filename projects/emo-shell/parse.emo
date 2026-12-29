@@ -39,7 +39,7 @@
 // One stage of a pipeline: its words (each still the unexpanded
 // parts — expansion happens at execution, so `$?` answers the status
 // the command actually follows) and its redirections in order.
-class Cmd {
+struct Cmd {
   def init(words Array[Array[expand.Part]], redirs Array[Redir]) {
     self.words = words
     self.redirs = redirs
@@ -50,7 +50,7 @@ class Cmd {
 // rides 0, `>` and `>>` ride 1, the `2>` family rides 2), the file it
 // names — or, for the dup forms, `dup` naming the descriptor it
 // follows and no file at all.
-class Redir {
+struct Redir {
   def init(op String, fd Int64, dup Int64, word Array[expand.Part]) {
     self.op = op
     self.fd = fd
@@ -64,7 +64,7 @@ class Redir {
 // stay empty): the condition items and the two branches, the loop
 // variable with its three header expression slices, the function's
 // name and body.
-class Compound {
+struct Compound {
   def init(kind String, cond Array[Item], body Array[Item], else_body Array[Item], var_name String, init_tok Array[lex.Tok], cond_tok Array[lex.Tok], step_tok Array[lex.Tok], fname String) {
     self.kind = kind
     self.cond = cond
@@ -81,7 +81,7 @@ class Compound {
 // One declaration: `const` or `var`, the name, and the value
 // expression's token slice (a quoted word binds its expanded text,
 // a bare run evaluates numerically).
-class Decl {
+struct Decl {
   def init(constant Bool, name String, value_tok Array[lex.Tok]) {
     self.constant = constant
     self.name = name
@@ -92,7 +92,7 @@ class Decl {
 // One assignment: `name = value` — the rebinding a loop body lives
 // on, the name already declared, the value the same token slice a
 // declaration's takes.
-class Assign {
+struct Assign {
   def init(name String, value_tok Array[lex.Tok]) {
     self.name = name
     self.value_tok = value_tok
@@ -111,7 +111,7 @@ def empty_assign() Assign {
 // expression reading of a command-shaped run, recorded whenever every
 // token allows the question — the executor chooses between the
 // readings by the session's own names.
-class Item {
+struct Item {
   def init(pipeline Array[Cmd], compounds Array[Compound], decls Array[Decl], assigns Array[Assign], expr_tok Array[lex.Tok], conn String, bg Bool) {
     self.pipeline = pipeline
     self.compounds = compounds

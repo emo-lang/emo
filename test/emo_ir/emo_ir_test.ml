@@ -153,13 +153,13 @@ def run() Int64 {
             Alcotest.fail
               (Printf.sprintf "expected one call, got %d" (List.length other)));
         ignore program);
-    tc "a class lowers init and methods with self" (fun () ->
+    tc "a struct lowers init and methods with self" (fun () ->
         let program =
           lower_program
             [
               ( [ "app" ],
                 {|
-class User {
+struct User {
   def init(name String) {
     self.name = name
   }
@@ -173,9 +173,9 @@ class User {
             ]
             ~entry:[ "app" ]
         in
-        (match program.Emo_ir.pclasses with
+        (match program.Emo_ir.pstructs with
         | [ c ] ->
-            Alcotest.(check string) "class name" "app__User" c.Emo_ir.cname;
+            Alcotest.(check string) "struct name" "app__User" c.Emo_ir.cname;
             (match c.Emo_ir.cinit with
             | Some init -> (
                 match init.Emo_ir.fparams with
@@ -186,7 +186,7 @@ class User {
               "method count" 1
               (List.length c.Emo_ir.cmethods)
         | other ->
-            Alcotest.fail (Printf.sprintf "%d classes" (List.length other)));
+            Alcotest.fail (Printf.sprintf "%d structs" (List.length other)));
         ignore program);
     tc "enum members lower to constructors" (fun () ->
         let program =
@@ -692,7 +692,7 @@ def warm(x Int64) Void {
   const q = x + 1
 }
 
-class Thing {
+struct Thing {
   def init(n Int64) {
     self.n = n
     if n > 0 {
@@ -711,7 +711,7 @@ class Thing {
             ]
             ~entry:[]
         in
-        (match program.Emo_ir.pclasses with
+        (match program.Emo_ir.pstructs with
         | [ c ] -> (
             match c.Emo_ir.cinit with
             | Some init -> (
@@ -734,7 +734,7 @@ class Thing {
                          (List.length other)))
             | None -> Alcotest.fail "expected an init")
         | other ->
-            Alcotest.fail (Printf.sprintf "%d classes" (List.length other)));
+            Alcotest.fail (Printf.sprintf "%d structs" (List.length other)));
         ignore program);
     tc "a def named like a runtime door is the program's call" (fun () ->
         (* The doors live below the program's symbols: `time_of` is a

@@ -74,7 +74,7 @@ def new() Set {
   return Set.new(parts: [])
 }
 
-class Set {
+struct Set {
   def init(parts Array[(String, Array[internal.engine.TplNode])]) {
     self.parts = parts
   }

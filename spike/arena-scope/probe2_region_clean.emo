@@ -11,7 +11,7 @@ foreign def arena_chunks() Int64 = "emo_arena_chunks"
 foreign def arena_mark() Int64 = "emo_arena_mark"
 foreign def arena_reset(mark Int64) Int64 = "emo_arena_reset"
 
-class Leaf {
+struct Leaf {
   def init(text String) {
     self.text = text
   }

@@ -9,7 +9,7 @@
 // `r.failed` after each step. All reader failures are the same shape:
 // the input ended early, phase malformed, at the position attempted.
 
-class Reader {
+struct Reader {
   def init(data Bytes, pos Int64, limit Int64, failed Bool, fail_offset Int64, fail_msg String) {
     self.data = data
     self.pos = pos
@@ -978,7 +978,7 @@ def locals_pairs(r Reader, limit Int64, n Int64, total Int64) (Bool, Int64, Int6
 // through its final 0x0b, which must empty the stack back to that
 // frame's height exactly.
 //
-// The module context is one Ctx record (this module owns the class, so
+// The module context is one Ctx record (this module owns the struct, so
 // model.emo can build it without a module cycle):
 //
 //   tc              the module's types, interned (types.emo)
@@ -1002,7 +1002,7 @@ def locals_pairs(r Reader, limit Int64, n Int64, total Int64) (Bool, Int64, Int6
 // frame has kind 5, takes the expected type as its end types, and
 // refuses every instruction outside the constant subset.
 
-class Ctx {
+struct Ctx {
   def init(tc internal.types.TypeCtx, globals Array[Int64], global_mut Array[Int64], tables Array[Int64], n_mems Int64, n_datas Int64, elems Array[Int64], func_types Array[Int64], declared Array[Int64], n_imp_globals Int64) {
     self.tc = tc
     self.globals = globals
@@ -1021,7 +1021,7 @@ class Ctx {
 // a constant expression), the label and result types, the value
 // stack's height, and the locals' initialization stack's height when
 // it opened.
-class Frame {
+struct Frame {
   def init(kind Int64, start_types Array[Int64], end_types Array[Int64], height Int64, unreachable Bool, init_h Int64) {
     self.kind = kind
     self.start_types = start_types

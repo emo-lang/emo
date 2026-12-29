@@ -63,7 +63,7 @@ let collect_tests =
           "count" 0
           (List.length
              (check
-                {|class User {
+                {|struct User {
   def init(name String) {
     self.name = name
   }
@@ -234,7 +234,7 @@ let signature_tests =
           "count" 0
           (List.length
              (check
-                {|class U {
+                {|struct U {
   def init(n String) {
     self.name = n
   }
@@ -264,7 +264,7 @@ let signature_tests =
     tc "methods are checked against their signatures" (fun () ->
         let diagnostics =
           check
-            {|class U {
+            {|struct U {
   def init() {
     self.name = "x"
   }
@@ -289,7 +289,7 @@ const any = -> (v Any) {
   return any_sink.get("v")
 }
 
-class User {
+struct User {
   def init() {
     self.name = "x"
   }
@@ -312,7 +312,7 @@ const any = -> (v Any) {
   return any_sink.get("v")
 }
 
-class User {
+struct User {
   def init() {
     self.name = "x"
   }
@@ -329,7 +329,7 @@ if first.is(User) {
     tc "narrowing a provably wrong receiver is an error" (fun () ->
         let diagnostics =
           check
-            {|class User {
+            {|struct User {
   def init() {
     self.name = "x"
   }
@@ -350,7 +350,7 @@ const any = -> (v Any) {
   return any_sink.get("v")
 }
 
-class User {
+struct User {
   def init() {
     self.name = "x"
   }
@@ -363,7 +363,7 @@ if first.is(User) {
 first = 1|}
         in
         Alcotest.(check int) "count" 0 (List.length diagnostics));
-    tc "an interface narrows to a conforming class" (fun () ->
+    tc "an interface narrows to a conforming struct" (fun () ->
         Alcotest.(check int)
           "count" 0
           (List.length
@@ -372,7 +372,7 @@ first = 1|}
   def greet() String
 }
 
-class Machine {
+struct Machine {
   def greet() String {
     return "beep"
   }
@@ -388,14 +388,14 @@ def welcome(g Greeter) String {
   }
   return g.greet()
 }|})));
-    tc "an interface cannot narrow to a class it does not fit" (fun () ->
+    tc "an interface cannot narrow to a struct it does not fit" (fun () ->
         let diagnostics =
           check
             {|interface Greeter {
   def greet() String
 }
 
-class Silent {
+struct Silent {
   def init() {}
 }
 
@@ -409,7 +409,7 @@ def probe(g Greeter) String {
         if not (has_code diagnostics "E4011") then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics);
         Alcotest.(check bool) "E4011" true (has_code diagnostics "E4011"));
-    tc "a conforming class keeps its own type through an interface test"
+    tc "a conforming struct keeps its own type through an interface test"
       (fun () ->
         Alcotest.(check int)
           "count" 0
@@ -419,7 +419,7 @@ def probe(g Greeter) String {
   def greet() String
 }
 
-class English {
+struct English {
   def greet() String {
     return "hello"
   }
@@ -464,7 +464,7 @@ let () =
     ("misuse: "
     ^ codes_dump
         (check
-           {|class User {
+           {|struct User {
   def init() {
     self.name = "x"
   }
@@ -479,10 +479,10 @@ if s.is(User) {
 
 let interface_tests =
   [
-    tc "a duplicate method on one class is E4039, answered once" (fun () ->
+    tc "a duplicate method on one struct is E4039, answered once" (fun () ->
         let diagnostics =
           check
-            {|class Style {
+            {|struct Style {
   def italic() Bool {
     return true
   }
@@ -504,7 +504,7 @@ let interface_tests =
         if
           not
             (contains_substring first.Diagnostic.message
-               "the method `italic` is defined twice on class `Style`")
+               "the method `italic` is defined twice on struct `Style`")
         then Alcotest.fail ("unexpected message: " ^ first.Diagnostic.message));
     tc "a duplicate sig on one interface is E4039" (fun () ->
         let diagnostics =
@@ -518,7 +518,7 @@ let interface_tests =
     tc "a same-name def with a different signature is still E4039" (fun () ->
         let diagnostics =
           check
-            {|class Loose {
+            {|struct Loose {
   def f() Int64 {
     return 1
   }
@@ -578,10 +578,10 @@ foreign def stretch(x Float64) Float64 = "stretch"|}
                "the foreign def `stretch` is defined twice in this module — \
                 the def at test.emo:1:1 came first")
         then Alcotest.fail ("unexpected message: " ^ first.Diagnostic.message));
-    tc "a top-level def and a class method of one name stay distinct" (fun () ->
+    tc "a top-level def and a struct method of one name stay distinct" (fun () ->
         let diagnostics =
           check
-            {|class Crate {
+            {|struct Crate {
   def answer() Int64 {
     return 2
   }
@@ -596,12 +596,12 @@ println(Crate.new().answer())|}
         in
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics));
-    tc "distinct methods and per-class name scope stay clean" (fun () ->
+    tc "distinct methods and per-struct name scope stay clean" (fun () ->
         Alcotest.(check int)
           "count" 0
           (List.length
              (check
-                {|class Style {
+                {|struct Style {
   def init() {
     self.italic = false
   }
@@ -615,7 +615,7 @@ println(Crate.new().answer())|}
   }
 }
 
-class Other {
+struct Other {
   def italic() Bool {
     return true
   }
@@ -634,7 +634,7 @@ println(Other.new().italic())|})));
   def greet() String
 }
 
-class English {
+struct English {
   def init() {}
 
   def greet() String {
@@ -649,14 +649,14 @@ def welcome(g Greeter) String {
 welcome(English.new())|})));
     (* Missing-method and wrong-shape call-site rejections land with the
        call-site checks (T9.7). *)
-    tc "a class that does not conform cannot narrow to an interface" (fun () ->
+    tc "a struct that does not conform cannot narrow to an interface" (fun () ->
         let diagnostics =
           check
             {|interface Greeter {
   def greet() String
 }
 
-class Silent {
+struct Silent {
   def init() {}
 }
 
@@ -697,7 +697,7 @@ let () =
     ("narrow0: "
     ^ codes_dump
         (check
-           {|class User {
+           {|struct User {
   def init(name String) {
     self.name = name
   }
@@ -716,7 +716,7 @@ if first.is(User) {
   def greet() String
 }
 
-class Silent {
+struct Silent {
   def init() {}
 }
 
@@ -729,7 +729,7 @@ if anything.is(Greeter) {
     ("plain-is: "
     ^ codes_dump
         (check
-           {|class S2 {
+           {|struct S2 {
   def init() {}
 }
 var x = S2.new()
@@ -1365,7 +1365,7 @@ println("after")|})
     tc "a bare `return` in an `init` is E4018" (fun () ->
         let diagnostics =
           check
-            {|class P {
+            {|struct P {
   def init(n Int64) {
     if n < 0 {
       return
@@ -1378,7 +1378,7 @@ println("after")|})
     tc "a valued `return` in an `init` is E4038" (fun () ->
         let diagnostics =
           check
-            {|class P {
+            {|struct P {
   def init(n Int64) {
     if n < 0 {
       return 5
@@ -1393,7 +1393,7 @@ println("after")|})
         if
           List.length
             (check
-               {|class P {
+               {|struct P {
   def init(n Int64) {
     const clamp = -> (v Int64) {
       if v < 0 {
@@ -1819,7 +1819,7 @@ let array_literal_tests =
     tc "a scalar and an instance share no type" (fun () ->
         let diagnostics =
           check
-            {|class User {
+            {|struct User {
   def init() {
     self.name = "x"
   }
@@ -1834,14 +1834,14 @@ const mixed = [1, User.new()]|}
           "an array's elements must share one type: the 2nd is User, the 1st \
            is Int64"
           (message_of diagnostics "E4004"));
-    tc "two classes with an interface in common share one" (fun () ->
+    tc "two structs with an interface in common share one" (fun () ->
         let diagnostics =
           check
             {|interface Shape {
   def area() Float64
 }
 
-class Circle {
+struct Circle {
   def init() {}
 
   def area() Float64 {
@@ -1849,7 +1849,7 @@ class Circle {
   }
 }
 
-class Square {
+struct Square {
   def init() {}
 
   def area() Float64 {
@@ -1861,16 +1861,16 @@ const both = [Circle.new(), Square.new()]|}
         in
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics));
-    tc "two classes with no interface in common share none" (fun () ->
+    tc "two structs with no interface in common share none" (fun () ->
         let diagnostics =
           check
-            {|class User {
+            {|struct User {
   def init() {
     self.name = "x"
   }
 }
 
-class Cart {
+struct Cart {
   def init() {
     self.total = 0
   }
@@ -1945,7 +1945,7 @@ const a Array[Int64] = [any(1), "x"]|}
   def area() Float64
 }
 
-class Circle {
+struct Circle {
   def init() {}
 
   def area() Float64 {
@@ -1953,7 +1953,7 @@ class Circle {
   }
 }
 
-class Square {
+struct Square {
   def init() {}
 
   def area() Float64 {
@@ -2057,7 +2057,7 @@ const grown = grid.append([any(1), "x"])|}
   def area() Float64
 }
 
-class Circle {
+struct Circle {
   def init(r Float64) {
     self.r = r
   }
@@ -2086,14 +2086,14 @@ const s Shape = Circle.new(1.0)
           (contains_substring
              (message_of interface_first "E4004")
              "Array[Shape]"));
-    tc "a literal holding an interface-typed value claims no class" (fun () ->
+    tc "a literal holding an interface-typed value claims no struct" (fun () ->
         let diagnostics =
           check
             {|interface Shape {
   def area() Float64
 }
 
-class Circle {
+struct Circle {
   def init(r Float64) {
     self.r = r
   }
@@ -2103,7 +2103,7 @@ class Circle {
   }
 }
 
-class Square {
+struct Square {
   def init(side Float64) {
     self.side = side
   }
@@ -2131,7 +2131,7 @@ println(first_area([Circle.new(1.0), s]))|}
   def area() Float64
 }
 
-class Circle {
+struct Circle {
   def init(r Float64) {
     self.r = r
   }
@@ -2658,7 +2658,7 @@ let cross_module_tests =
   def kind() String
 }
 
-class VControl {
+struct VControl {
   def init() {
     self.kind = "control"
   }
@@ -2685,12 +2685,12 @@ println(v.kind())|}
         in
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics));
-    tc "a parameter carries another module's class" (fun () ->
+    tc "a parameter carries another module's struct" (fun () ->
         let diagnostics =
           check_program
             [
               ( "shapes",
-                {|class Crate {
+                {|struct Crate {
   def init() {
     self.w = 1
   }
@@ -2718,7 +2718,7 @@ println(show(shapes.Crate.new()))|}
           check_program
             [
               ( "a",
-                {|class Widget {
+                {|struct Widget {
   def init() {
     self.w = 1
   }
@@ -2735,7 +2735,7 @@ def make() Widget {
 println(make().weight())|}
               );
               ( "b",
-                {|class Widget {
+                {|struct Widget {
   def init() {
     self.w = 2
   }
@@ -2759,12 +2759,12 @@ println(make().weight())|}
         let diagnostics =
           check_program
             [
-              ("a", {|class Widget {
+              ("a", {|struct Widget {
   def init() {
     self.w = 1
   }
 }|});
-              ("b", {|class Widget {
+              ("b", {|struct Widget {
   def init() {
     self.w = 2
   }
@@ -2801,7 +2801,7 @@ def tag_b(y b.Widget) Int64 {
           check_program
             [
               ( "solo",
-                {|class Widget {
+                {|struct Widget {
   def init() {
     self.w = 1
   }
@@ -2974,21 +2974,21 @@ println(Float64.from_bits(4614256656552045848))|}
           Alcotest.fail ("codes: " ^ codes_dump diagnostics));
   ]
 
-(* T39.1 — a class declares no field types; the type `init` first
+(* T39.1 — a struct declares no field types; the type `init` first
    assigns is the field's type, so `self.width` inside a method and
    `r.style.color` from outside both read as more than Unknown. A read
    is asserted the way the signature tests assert a type: a member the
    type does not have reports E4001, where Unknown stays silent. *)
 let field_type_tests =
   let shapes =
-    {|class Style {
+    {|struct Style {
   def init(color (Int64, Int64, Int64), width Float64) {
     self.color = color
     self.width = width
   }
 }
 
-class Rect {
+struct Rect {
   def init(w Float64, style Style) {
     self.w = w
     self.style = style
@@ -3015,7 +3015,7 @@ println(r.color_sum())
     tc "a method's self.field carries the init type" (fun () ->
         let diagnostics =
           check
-            {|class Probe {
+            {|struct Probe {
   def init() {
     self.n = 0
   }
@@ -3027,7 +3027,7 @@ println(r.color_sum())
 |}
         in
         Alcotest.(check bool) "E4001" true (has_code diagnostics "E4001"));
-    tc "a field read from outside the class carries its type" (fun () ->
+    tc "a field read from outside the struct carries its type" (fun () ->
         Alcotest.(check bool)
           "E4001" true
           (has_code (with_tail "println(r.w.nope())") "E4001"));
@@ -3035,7 +3035,7 @@ println(r.color_sum())
         Alcotest.(check bool)
           "E4001" true
           (has_code (with_tail "println(r.style.width.nope())") "E4001"));
-    tc "a class-typed field reads as its class" (fun () ->
+    tc "a struct-typed field reads as its struct" (fun () ->
         Alcotest.(check bool)
           "E4001" true
           (has_code (with_tail "println(r.style.nope())") "E4001"));
@@ -3043,12 +3043,12 @@ println(r.color_sum())
         Alcotest.(check bool)
           "E4001" true
           (has_code (with_tail "println(r.style.color.nope())") "E4001"));
-    tc "another module's class fields type the same way" (fun () ->
+    tc "another module's struct fields type the same way" (fun () ->
         let diagnostics =
           check_program
             [
               ( "lib",
-                {|class Point {
+                {|struct Point {
   def init(x Float64, y Float64) {
     self.x = x
     self.y = y
@@ -3068,7 +3068,7 @@ println(p.x.nope())|});
     tc "a later assignment must store the first assignment's type" (fun () ->
         let diagnostics =
           check
-            {|class Bad {
+            {|struct Bad {
   def init() {
     self.x = 1.0
     self.x = "s"
@@ -3080,7 +3080,7 @@ println(p.x.nope())|});
     tc "a native field stores its own type, not a widened one" (fun () ->
         let diagnostics =
           check
-            {|class Bad {
+            {|struct Bad {
   def init(flag Bool) {
     if flag {
       self.x = 1.0
@@ -3095,7 +3095,7 @@ println(p.x.nope())|});
     tc "a dynamic field takes a conforming value" (fun () ->
         let diagnostics =
           check
-            {|class Good {
+            {|struct Good {
   def init(label String, other String) {
     self.label = label
     self.label = other
@@ -3185,11 +3185,11 @@ foreign def make() Greeter = "make"
 |}
         in
         Alcotest.(check bool) "E4200" (has_code diagnostics "E4200") true);
-    tc "a class-typed foreign parameter stays refused" (fun () ->
+    tc "a struct-typed foreign parameter stays refused" (fun () ->
         let diagnostics =
           check
             {|
-class Thing {
+struct Thing {
   def go() Int64 {
     return 1
   }
@@ -3260,7 +3260,7 @@ foreign def fill(out Bytes) Int64 = "fill"|}
     tc "a Bytes field stays out of the struct shape tier" (fun () ->
         let diagnostics =
           check
-            {|class Carrier {
+            {|struct Carrier {
   def init(b Bytes) {
     self.b = b
   }
@@ -3472,9 +3472,9 @@ def probe(n Int64) Int64 {
         Alcotest.(check bool) "E4003" true (has_code diagnostics "E4003"));
   ]
 
-(* The struct shapes (CHECK.md, 2026-10-11): a tuple or a carrier class
+(* The struct shapes (CHECK.md, 2026-10-11): a tuple or a carrier struct
    crosses the C ABI as a struct by value — the element types (or the
-   class's init-assigned fields) are the layout, recursion through
+   struct's init-assigned fields) are the layout, recursion through
    nested tuples is the nesting, and a compound return is always a
    tuple. *)
 let shape_tests =
@@ -3488,11 +3488,11 @@ foreign def stretch(r (Float64, Float64), by Float64) (Float64, Float64) = "stre
         in
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics));
-    tc "a carrier class is a valid foreign parameter on c" (fun () ->
+    tc "a carrier struct is a valid foreign parameter on c" (fun () ->
         let diagnostics =
           check
             {|
-class Point {
+struct Point {
   def init(x Float64, y Float64) {
     self.x = x
     self.y = y
@@ -3521,11 +3521,11 @@ foreign def stretch(r (Float64, Array[Int64])) Float64 = "stretch"
 |}
         in
         Alcotest.(check bool) "E4200" (has_code diagnostics "E4200") true);
-    tc "a class-typed foreign return is refused — name the tuple" (fun () ->
+    tc "a struct-typed foreign return is refused — name the tuple" (fun () ->
         let diagnostics =
           check
             {|
-class Point {
+struct Point {
   def init(x Float64, y Float64) {
     self.x = x
     self.y = y
@@ -3543,11 +3543,11 @@ foreign def make() Point = "make"
                contains_substring d.Diagnostic.message "crosses as a tuple type")
              diagnostics)
           true);
-    tc "a carrier class whose fields diverge from init is refused" (fun () ->
+    tc "a carrier struct whose fields diverge from init is refused" (fun () ->
         let diagnostics =
           check
             {|
-class Bad {
+struct Bad {
   def init(x Float64, y Float64) {
     self.x = x
   }
@@ -3557,11 +3557,11 @@ foreign def dist(p Bad) Float64 = "dist"
 |}
         in
         Alcotest.(check bool) "E4200" (has_code diagnostics "E4200") true);
-    tc "a stateless class cannot carry a struct" (fun () ->
+    tc "a stateless struct cannot carry a struct" (fun () ->
         let diagnostics =
           check
             {|
-class Empty {
+struct Empty {
   def ping() Int64 {
     return 1
   }
@@ -3591,7 +3591,7 @@ foreign def stretch(r (Float64, Float64)) Float64 = "stretch"
 
 (* The built-in `R` enum (M10): the ok/error pair every program sees,
    no import needed, matched in `case` — and a name no declaration may
-   take, beside the shipped `Exception` class. *)
+   take, beside the shipped `Exception` struct. *)
 let r_enum_tests =
   [
     tc "the built-in R constructs and matches like any enum" (fun () ->
@@ -3644,17 +3644,17 @@ def pick(t (R, String)) String {
             (contains_substring first.Diagnostic.message
                "the enum name `R` is reserved for the built-in `R` enum")
         then Alcotest.fail ("unexpected message: " ^ first.Diagnostic.message);
-        let diagnostics = check "class R {\n  def init() {\n  }\n}" in
-        Alcotest.(check bool) "class R" true (has_code diagnostics "E4023");
+        let diagnostics = check "struct R {\n  def init() {\n  }\n}" in
+        Alcotest.(check bool) "struct R" true (has_code diagnostics "E4023");
         let diagnostics = check "interface R {\n  def ok() String\n}\n" in
         Alcotest.(check bool) "interface R" true (has_code diagnostics "E4023");
         let diagnostics =
           check "emo R {\n  def ok() String {\n    return \"x\"\n  }\n}"
         in
         Alcotest.(check bool) "group R" true (has_code diagnostics "E4023");
-        let diagnostics = check "class Exception {\n  def init() {\n  }\n}" in
+        let diagnostics = check "struct Exception {\n  def init() {\n  }\n}" in
         Alcotest.(check bool)
-          "class Exception" true
+          "struct Exception" true
           (has_code diagnostics "E4023");
         let diagnostics = check "enum Exception { boom }" in
         Alcotest.(check bool)
@@ -3662,7 +3662,7 @@ def pick(t (R, String)) String {
           (has_code diagnostics "E4023"));
     tc "the refusal rides the program-wide name set too" (fun () ->
         let diagnostics =
-          check_program [ ("a", {|class R {
+          check_program [ ("a", {|struct R {
   def init() {
   }
 }
@@ -3714,7 +3714,7 @@ let builtin_function_tests =
             (message_of diagnostics "E4023")
         in
         refused "method"
-          {|class P {
+          {|struct P {
   def init() {}
 
   def println(v Any) {
@@ -3805,7 +3805,7 @@ printf("%s %d\n", ("a", 1))|}
 
 def println_all(v Any) {}
 
-class P {
+struct P {
   def init() {}
   def print(v Any) {}
 }
@@ -3871,7 +3871,7 @@ println(f(3))|}
             (message_of diagnostics "E4023")
         in
         refused "method"
-          {|class H {
+          {|struct H {
   def init() {}
 
   def block_size() Int64 {
@@ -3893,7 +3893,7 @@ println(f(3))|}
            of their own, `block_bytes`, for this rule. *)
         let diagnostics =
           check
-            {|class H {
+            {|struct H {
   def init() {}
 
   def block_bytes() Int64 {
@@ -4132,7 +4132,7 @@ const x String = connect()|}
     tc "a method call names its receiver" (fun () ->
         let diagnostics =
           check
-            {|class C {
+            {|struct C {
   def init() {
   }
 
@@ -4383,7 +4383,7 @@ def save(file Bytes) Int64 {
           check
             {|import "file"
 
-class Saver {
+struct Saver {
   def save(file Bytes) Int64 {
     return file.length()
   }
@@ -4397,7 +4397,7 @@ class Saver {
           check
             {|import "file"
 
-class Saver {
+struct Saver {
   def init(file Bytes) {
     println(file.length())
   }
@@ -4556,14 +4556,14 @@ println(show(body))|}
         Alcotest.(check bool) "string raise" true (has_code diagnostics "E4024");
         let diagnostics =
           check {|
-class Ink {
+struct Ink {
   def init() {
   }
 }
 
 raise Ink.new()|}
         in
-        Alcotest.(check bool) "class raise" true (has_code diagnostics "E4024"));
+        Alcotest.(check bool) "struct raise" true (has_code diagnostics "E4024"));
     tc "an import cannot bind a package as `emo`, the registry's name"
       (fun () ->
         let diagnostics = check {|import "acme/emo"|} in
@@ -4575,7 +4575,7 @@ raise Ink.new()|}
     tc "to_string and length are ordinary method names" (fun () ->
         let fine =
           [
-            {|class Rep {
+            {|struct Rep {
   def init() {
   }
 
@@ -4583,14 +4583,14 @@ raise Ink.new()|}
     return "x"
   }
 }|};
-            {|class Rep {
+            {|struct Rep {
   def init() {
   }
 
   def to_string() {
   }
 }|};
-            {|class Rep {
+            {|struct Rep {
   def init() {
   }
 
@@ -4613,7 +4613,7 @@ raise Ink.new()|}
     tc "a misspelled member answers with its near miss" (fun () ->
         let diagnostics =
           check
-            {|class Rep {
+            {|struct Rep {
   def init() {
   }
 
@@ -4853,10 +4853,10 @@ println(double(2))|}
         Alcotest.(check int) "count" 0 (List.length ok);
         let bad = check "const n Block = 1" in
         Alcotest.(check bool) "E4004" true (has_code bad "E4004"));
-    tc "a class annotation keeps the class's members" (fun () ->
+    tc "a struct annotation keeps the struct's members" (fun () ->
         let diagnostics =
           check
-            {|class User {
+            {|struct User {
   def init(name String) {
     self.name = name
   }
@@ -4870,11 +4870,11 @@ u.nope()|}
         Alcotest.(check int) "the one diagnostic" 1 (List.length diagnostics));
   ]
 
-(* A class with one type parameter, for the type-parameter tests. Its
-   signatures name no class of their own: check_source resolves a class
+(* A struct with one type parameter, for the type-parameter tests. Its
+   signatures name no struct of their own: check_source resolves a struct
    once collected, so a self-reference in a signature reads as unknown. *)
 let stack_src =
-  {|class Stack[T] {
+  {|struct Stack[T] {
   def init(items List[T]) {
     self.items = items
   }
@@ -4896,7 +4896,7 @@ let stack_src =
 let type_param_tests =
   [
     tc
-      "a class with type parameters checks clean, its arguments settled three \
+      "a struct with type parameters checks clean, its arguments settled three \
        ways" (fun () ->
         let diagnostics =
           check
@@ -4939,7 +4939,7 @@ s.push("x")|})
           "message"
           "`s` is declared Stack[String], but its initializer is Stack[Int64]"
           (message_of diagnostics "E4004"));
-    tc "a class takes exactly the type arguments it declares" (fun () ->
+    tc "a struct takes exactly the type arguments it declares" (fun () ->
         let diagnostics =
           check
             (stack_src
@@ -4951,10 +4951,10 @@ s.push("x")|})
         Alcotest.(check string)
           "message" "`Stack` takes 1 type argument, got 2"
           (message_of diagnostics "E4034"));
-    tc "a class without type parameters takes none" (fun () ->
+    tc "a struct without type parameters takes none" (fun () ->
         let diagnostics =
           check
-            {|class Point {
+            {|struct Point {
   def init(x Int64) {
     self.x = x
   }
@@ -4967,12 +4967,12 @@ const q Point[Int64] = p|}
           "codes" "E4034"
           (String.concat "," (codes_of diagnostics));
         Alcotest.(check string)
-          "message" "class `Point` takes no type arguments"
+          "message" "struct `Point` takes no type arguments"
           (message_of diagnostics "E4034"));
     tc "a type parameter may not wear a built-in type's name" (fun () ->
         let diagnostics =
           check
-            {|class Box[Int64] {
+            {|struct Box[Int64] {
   def init(value Int64) {
     self.value = value
   }
@@ -4982,7 +4982,7 @@ const q Point[Int64] = p|}
           "codes" "E4035"
           (String.concat "," (codes_of diagnostics));
         Alcotest.(check string) "span" "test.emo:1:1" (span_of diagnostics));
-    tc "a type parameter names a type inside its class alone" (fun () ->
+    tc "a type parameter names a type inside its struct alone" (fun () ->
         let diagnostics = check {|def first(x T) T {
   return x
 }|} in
@@ -4992,11 +4992,11 @@ const q Point[Int64] = p|}
         Alcotest.(check string)
           "message" "unknown type `T`"
           (message_of diagnostics "E4005"));
-    tc "inside the class a value of the parameter is returned, never invented"
+    tc "inside the struct a value of the parameter is returned, never invented"
       (fun () ->
         let diagnostics =
           check
-            {|class Holder[T] {
+            {|struct Holder[T] {
   def init(value T) {
     self.value = value
   }
@@ -5015,7 +5015,7 @@ const q Point[Int64] = p|}
     tc "arithmetic on the parameter is one error, with no cascade" (fun () ->
         let diagnostics =
           check
-            {|class Holder[T] {
+            {|struct Holder[T] {
   def init(value T) {
     self.value = value
   }
@@ -5030,14 +5030,14 @@ const q Point[Int64] = p|}
           (String.concat "," (codes_of diagnostics));
         Alcotest.(check string)
           "message"
-          "operator expects values whose types this class knows, got T and \
+          "operator expects values whose types this struct knows, got T and \
            Int64"
           (message_of diagnostics "E4004"));
     tc "a method the parameter's type would have to supply is refused"
       (fun () ->
         let diagnostics =
           check
-            {|class Holder[T] {
+            {|struct Holder[T] {
   def init(value T) {
     self.value = value
   }
@@ -5164,7 +5164,7 @@ s.push("a")|}
   def get() Int64
 }
 
-class Cell[T] {
+struct Cell[T] {
   def init(value T) {
     self.value = value
   }
@@ -5195,11 +5195,11 @@ println(read(Cell.new("a")))|})
           "message" "argument `s` expects IntSource, got Cell[String]"
           (message_of diagnostics "E4004"));
     tc
-      "inside the class the parameter's value is stored, compared, and read as \
+      "inside the struct the parameter's value is stored, compared, and read as \
        a String" (fun () ->
         let diagnostics =
           check
-            {|class Holder[T] {
+            {|struct Holder[T] {
   def init(value T) {
     self.value = value
   }
@@ -5229,10 +5229,10 @@ println(read(Cell.new("a")))|})
    everywhere. *)
 let type_level_call_tests =
   [
-    tc "a method called on the class's own name is refused" (fun () ->
+    tc "a method called on the struct's own name is refused" (fun () ->
         let diagnostics =
           check
-            {|class Id {
+            {|struct Id {
   def of(v Int64) Int64 {
     return v
   }
@@ -5246,7 +5246,7 @@ println(Id.of(1))|}
         Alcotest.(check string) "span" "test.emo:7:9" (span_of diagnostics);
         Alcotest.(check string)
           "message"
-          "`Id.of()` calls a method on the class `Id` itself, which has no \
+          "`Id.of()` calls a method on the struct `Id` itself, which has no \
            instance to run it"
           (message_of diagnostics "E4036"));
     tc "a method called on the interface's own name is refused" (fun () ->
@@ -5268,7 +5268,7 @@ println(Id.of(1))|}
     tc "the constructor and `is` stay callable on the type's name" (fun () ->
         let diagnostics =
           check
-            {|class Point {
+            {|struct Point {
   def init() {
     self.x = 1
   }
@@ -5284,11 +5284,11 @@ println(p.get())
 println(Point.new().get())|}
         in
         Alcotest.(check int) "count" 0 (List.length diagnostics));
-    tc "`to_string` on the class's own name is refused like any method"
+    tc "`to_string` on the struct's own name is refused like any method"
       (fun () ->
         let diagnostics =
           check
-            {|class Point {
+            {|struct Point {
   def init() {
     self.x = 1
   }
@@ -5301,13 +5301,13 @@ println(Point.to_string(Point.new()))|}
           (String.concat "," (codes_of diagnostics));
         Alcotest.(check string)
           "message"
-          "`Point.to_string()` calls a method on the class `Point` itself, \
+          "`Point.to_string()` calls a method on the struct `Point` itself, \
            which has no instance to run it"
           (message_of diagnostics "E4036"));
     tc "wrong arguments add no second diagnostic" (fun () ->
         let diagnostics =
           check
-            {|class Id {
+            {|struct Id {
   def of(v Int64) Int64 {
     return v
   }
@@ -5366,10 +5366,10 @@ def f(v Any) String {
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004");
         Alcotest.(check bool) "E4001" true (has_code diagnostics "E4001");
         Alcotest.(check bool) "E4009" true (has_code diagnostics "E4009"));
-    tc "is narrows Any to built-in kinds and classes" (fun () ->
+    tc "is narrows Any to built-in kinds and structs" (fun () ->
         let diagnostics =
           check
-            {|class User {
+            {|struct User {
   def init(name String) {
     self.name = name
   }
@@ -5451,7 +5451,7 @@ const a Array[Any] = [any(1), "two"]|}
     tc "Any is refused where a payload is constrained" (fun () ->
         let atomic = check "const a Atomic[Any] = Atomic.new(1)" in
         Alcotest.(check bool) "E4027" true (has_code atomic "E4027");
-        let param = check "class C[Any] {\n  def init() {}\n}" in
+        let param = check "struct C[Any] {\n  def init() {}\n}" in
         Alcotest.(check bool) "E4035" true (has_code param "E4035"));
     tc "is has no Any target" (fun () ->
         let diagnostics =

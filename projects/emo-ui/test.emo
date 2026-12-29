@@ -32,7 +32,7 @@ def assert_same(want String, what String, got String) {
 
 enum Msg { inc, dec }
 
-class Model {
+struct Model {
   def init(count Int64) {
     self.count = count
   }
@@ -140,7 +140,7 @@ def click_all(e ui.Events, tree Box, labels Array[String], i Int64) {
   }
 }
 
-class Recorder {
+struct Recorder {
   def init() {
     self.mounts = Box.new(0)
     const patches Array[(ui.Node, ui.Node)] = []
@@ -165,7 +165,7 @@ class Recorder {
   }
 }
 
-class Rebuild {
+struct Rebuild {
   def init() {
     self.mounts = Box.new(0)
     const painted Array[String] = []
@@ -303,9 +303,9 @@ def names_old(p ui.Patch) Bool {
   }
 }
 
-// A node class the core does not know, the way a platform's own node is
+// A node struct the core does not know, the way a platform's own node is
 // one: it satisfies `ui.Node`, and no diff continues it.
-class Odd {
+struct Odd {
   def init() {
   }
 
@@ -320,7 +320,7 @@ class Odd {
 
 def diff_checks() {
   const root = ui.diff(col([t("a")]), col([t("b")]))
-  check(root.kept() && names_old(root), "a root of the same class is kept")
+  check(root.kept() && names_old(root), "a root of the same struct is kept")
   check(root.was() == -1 && root.path() == "" && root.from() == "",
     "the root sits at the empty path, in both trees")
   check(label(root.node()) == "b" && label(root.kids()[0].node()) == "b",
@@ -362,21 +362,21 @@ def diff_checks() {
     && shrunk.kids()[0].was() == 1,
     "a dropped child is the old index no new child names")
 
-  // A position whose class changed is replaced, not continued.
+  // A position whose struct changed is replaced, not continued.
   const swapped = ui.diff(col([t("a"), ui.button("b", 3, ui.style())]),
     col([t("a"), t("b")]))
   const slot = swapped.kids()[1]
   check(!slot.kept() && names_old(slot) && slot.was() == 1,
-    "a slot whose class changed names the child it displaces")
+    "a slot whose struct changed names the child it displaces")
   check(ui.gone(swapped) == [],
     "and a replaced child is not dropped a second time")
 
-  // A key whose class changed is replaced the same way.
+  // A key whose struct changed is replaced the same way.
   const retyped = ui.diff(col([ui.keyed("k", t("old"))]),
     col([ui.keyed("k", ui.button("new", 3, ui.style()))]))
   check(!retyped.kids()[0].kept() && names_old(retyped.kids()[0])
     && retyped.kids()[0].was() == 0,
-    "a key continues a child only when the class is the same")
+    "a key continues a child only when the struct is the same")
 
   // A replaced slot is whole: nothing below it continues.
   const replaced = ui.diff(col([col([t("x")]), t("a")]),
@@ -397,7 +397,7 @@ def diff_checks() {
     && ui.key_of(ui.keyed("c", col([t("a")])).children()[0]) == "",
     "keying a container keys the container, not its children")
 
-  // A node class the core does not know is rebuilt every frame.
+  // A node struct the core does not know is rebuilt every frame.
   const odd = ui.diff(col([Odd.new()]), col([Odd.new()]))
   check(odd.kept() && !odd.kids()[0].kept() && names_old(odd.kids()[0])
     && odd.kids()[0].was() == 0,
@@ -411,17 +411,17 @@ def diff_checks() {
 // A field's typed text and its keys: the factory the registry stores
 // builds the message, the tag stays stable across renders, and the loop
 // hands `update` what came — typing as (text, 0), a key on the focused
-// field as ("", the key). The messages are classes — `is()` raises on
+// field as ("", the key). The messages are structs — `is()` raises on
 // an enum member, so a loop that takes one field's text takes every
-// message as a class instance — and a field-less class still dedups,
+// message as a struct instance — and a field-less struct still dedups,
 // because equality on instances is structural.
 
-class Bump {
+struct Bump {
   def init() {
   }
 }
 
-class SetText {
+struct SetText {
   def init(text String) {
     self.text = text
   }
@@ -431,7 +431,7 @@ class SetText {
   }
 }
 
-class Draft {
+struct Draft {
   def init(count Int64, text String) {
     self.count = count
     self.text = text
@@ -483,7 +483,7 @@ def payload_checks() {
   const click = reg.on(Bump.new())
   check(click == 2, "a click message gets the tag after the factories")
   check(reg.on(Bump.new()) == click,
-    "a field-less class keeps its tag: equality on instances is structural")
+    "a field-less struct keeps its tag: equality on instances is structural")
 
   const built = reg.message_for(field, "hi", 0)
   if built.is(SetText) {
@@ -530,7 +530,7 @@ def payload_checks() {
 // op's props are asserted as text. The backend painters are this same
 // interface over bytes or foreign calls; this one is the reference.
 
-class DrawLog {
+struct DrawLog {
   def init() {
     const calls Array[String] = []
     self.calls = Box.new(calls)
@@ -656,7 +656,7 @@ def key_checks() {
 // A subscription is a value; the manual clock records the set and
 // delivers a tag on demand.
 
-class EventLog {
+struct EventLog {
   def init() {
     const got Array[Int64] = []
     self.got = Box.new(got)
@@ -703,10 +703,10 @@ def effect_checks() {
 // A manual clock steps the tagged and the raw loops: the model's own
 // subscription set is what the clock holds after every delivery.
 
-class Tick {
+struct Tick {
 }
 
-class EModel {
+struct EModel {
   def init(count Int64) {
     self.count = count
   }
@@ -1010,7 +1010,7 @@ def theme_checks() {
 // ---- The layout additions (step 101) --------------------------------
 //
 // An overlay stacks in draw order, a split divides an axis, a viewport
-// carries an offset — each a value the debug form prints, and each a class
+// carries an offset — each a value the debug form prints, and each a struct
 // the diff continues.
 
 def layout_tree() ui.Node {
@@ -1061,7 +1061,7 @@ def layout_checks() {
     ui.style()), scrolled_tree())
   check(p.kept(), "a changed offset keeps the viewport")
 
-  // `keyed` copies the node, setting its key and keeping its class and
+  // `keyed` copies the node, setting its key and keeping its struct and
   // fields; a split or a viewport keyed is still that node.
   const kd = ui.diff(ui.split(ui.text("l", ui.style()), ui.text("r",
     ui.style()), 0.5, ui.SplitAxis.horizontal, 7, ui.style()),
@@ -1177,7 +1177,7 @@ def effects_loop_checks() {
 // The registry's pointer slot, the factory's six values, and the loop
 // stepping a pointer through the same path a backend uses.
 
-class Point {
+struct Point {
   def init(kind Int64, x Float64, y Float64, dx Float64, dy Float64,
            mods Int64) {
     self.kind = kind
@@ -1213,7 +1213,7 @@ class Point {
   }
 }
 
-class PModel {
+struct PModel {
   def init(x Float64, y Float64) {
     self.x = x
     self.y = y

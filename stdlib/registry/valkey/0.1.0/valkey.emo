@@ -9,7 +9,7 @@ import "net"
 // socket. A reply that never arrives comes back as the error value,
 // like every other failure on the wire.
 //
-// Replies are a `Reply` tree over one class per RESP2 kind a client
+// Replies are a `Reply` tree over one struct per RESP2 kind a client
 // can receive — the simple and the bulk string are one `rstring`
 // kind, the distinction the wire draws is not one a caller needs.
 // Server error replies (`-ERR ...`) are values:
@@ -36,7 +36,7 @@ interface Reply {
   def as_array() Array[Reply]
 }
 
-class ReplyNull {
+struct ReplyNull {
   def kind() ReplyKind {
     return ReplyKind.rnull
   }
@@ -58,7 +58,7 @@ class ReplyNull {
   }
 }
 
-class ReplyString {
+struct ReplyString {
   def init(value String) {
     self.value = value
   }
@@ -84,7 +84,7 @@ class ReplyString {
   }
 }
 
-class ReplyInt {
+struct ReplyInt {
   def init(value Int64) {
     self.value = value
   }
@@ -110,7 +110,7 @@ class ReplyInt {
   }
 }
 
-class ReplyArray {
+struct ReplyArray {
   def init(items Array[Reply]) {
     self.items = items
   }
@@ -136,7 +136,7 @@ class ReplyArray {
   }
 }
 
-class Valkey {
+struct Valkey {
   def init(conn TcpConn) {
     self.conn = conn
   }

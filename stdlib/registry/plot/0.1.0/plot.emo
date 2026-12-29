@@ -22,7 +22,7 @@ enum Presence { present, absent }
 // that disagrees with itself is a contract violation, so the builders
 // validate the shape and raise — and it must not grow into a
 // data-frame.
-class Table {
+struct Table {
   def init(numbers Map[String, Array[Float64]], presence Map[String, Array[Presence]], labels Map[String, Array[String]], rows Int64) {
     self.numbers = numbers
     self.presence = presence
@@ -362,7 +362,7 @@ def level_indices(col Array[String], levels Array[String], rows Array[Int64]) Ar
 // row's level in each grouping channel's sorted levels, -1 where the
 // channel is unused. The level lists ride along, so a group can name
 // itself and pick its color, marker, and dash.
-class Grouping {
+struct Grouping {
   def init(colors Array[String], color_idx Array[Int64], markers Array[String], marker_idx Array[Int64], dashes Array[String], dash_idx Array[Int64]) {
     self.colors = colors
     self.color_idx = color_idx
@@ -930,7 +930,7 @@ def ecdf_axes(t Table, ch Map[String, String]) Axes {
 // kept values and the numeric column's kept values, aligned. The levels
 // come from the kept rows alone, so a level with nothing to draw never
 // appears.
-class Grouped {
+struct Grouped {
   def init(levels Array[String], kept_cats Array[String], vals Array[Float64]) {
     self.levels = levels
     self.kept_cats = kept_cats
@@ -1215,7 +1215,7 @@ def point_axes(t Table, ch Map[String, String]) Axes {
 // The matrix the heatmap charts read: the table's numeric columns are
 // the cells' columns and its rows the cells' rows; one label column
 // names the rows, and with none — or several — the rows number from 1.
-class Matrix {
+struct Matrix {
   def init(col_names Array[String], row_names Array[String], values Array[Float64]) {
     self.col_names = col_names
     self.row_names = row_names
@@ -1473,7 +1473,7 @@ def faceted(t Table, ch Map[String, String], kind String) Figure {
   return fig
 }
 
-class Figure {
+struct Figure {
   def init(width Float64, height Float64, title String, theme Theme, axes Array[Axes], grid (Int64, Int64), share Share, shared_legend Bool) {
     self.width = width
     self.height = height
@@ -1519,7 +1519,7 @@ class Figure {
 
 // The style of the gridlines behind the marks: horizontal at the y
 // ticks, vertical at the x ticks. `visible` false draws no grid at all.
-class GridStyle {
+struct GridStyle {
   def init(color (Int64, Int64, Int64), width Float64, dash mark.Dash, visible Bool) {
     self.color = color
     self.width = width
@@ -1551,7 +1551,7 @@ def grid_style() GridStyle {
 // The style of a piece of figure text. The figure places every text at
 // its own spot — tick labels end toward the axis, axis labels center
 // under it — and reads color, size, and weight from here.
-class TextStyle {
+struct TextStyle {
   def init(color (Int64, Int64, Int64), size Float64, anchor Anchor, weight Weight) {
     self.color = color
     self.size = size
@@ -1578,7 +1578,7 @@ class TextStyle {
 
 // The style of the axes frame: the bottom spine, the tick marks at each
 // tick, and the size of the x/y axis label text.
-class AxisStyle {
+struct AxisStyle {
   def init(color (Int64, Int64, Int64), width Float64, tick_len Float64, label_size Float64) {
     self.color = color
     self.width = width
@@ -1606,7 +1606,7 @@ class AxisStyle {
 // A categorical palette: `color(i)` answers entry `i` wrapping around
 // the list. The chart layer resolves a categorical color column through
 // it by the level's sorted position.
-class Palette {
+struct Palette {
   def init(colors Array[(Int64, Int64, Int64)]) {
     if colors.length() == 0 {
       raise Exception.new(message: "plot: a palette needs at least one color")
@@ -1631,7 +1631,7 @@ def palette() Palette {
 // `at(t)` clamps `t` to that span and interpolates the bracketing
 // stops' channels in Float64. The built-in maps approximate their
 // targets with a handful of stops, not point for point.
-class Colormap {
+struct Colormap {
   def init(stops Array[(Float64, (Int64, Int64, Int64))]) {
     if stops.length() == 0 {
       raise Exception.new(message: "plot: a colormap needs at least one stop")
@@ -1719,7 +1719,7 @@ def diverging() Colormap {
 // panels, and the default size a `figure()` starts at. The theme only
 // supplies defaults; what a mark finally draws is still a `plot.mark`
 // style value.
-class Theme {
+struct Theme {
   def init(background (Int64, Int64, Int64), foreground (Int64, Int64, Int64), grid GridStyle, axis AxisStyle,
            title TextStyle, label TextStyle, palette Palette, cmap Colormap, spacing Float64,
            width Float64, height Float64) {
@@ -1790,7 +1790,7 @@ def dark_theme() Theme {
     palette: palette(), cmap: viridis(), spacing: 8.0, width: 640.0, height: 480.0)
 }
 
-class Axes {
+struct Axes {
   def init(x_label String, y_label String, x_scale Scale, y_scale Scale,
            x_domain (Domain, Float64, Float64), y_domain (Domain, Float64, Float64),
            legend Bool, title String, marks Array[mark.Mark]) {

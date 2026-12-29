@@ -131,7 +131,7 @@ inside the reason where a match can find it.
 ## Replies: the `Reply` tree
 
 `v.command(args)` and the absence-carrying doors answer a `Reply` —
-an interface over one class per RESP2 kind a client can receive. The
+an interface over one struct per RESP2 kind a client can receive. The
 simple and the bulk string are one kind: the distinction the wire
 draws is not one a caller needs.
 
@@ -151,7 +151,7 @@ interface Reply {
 accessors are the caller's assertions — `get(key).as_string()` is
 correct code only when the key holds a string — and a failed
 assertion raises, json's rule. Containers narrow through `is()` into
-the concrete classes (`valkey.ReplyArray`), where `as_array()` lists
+the concrete structs (`valkey.ReplyArray`), where `as_array()` lists
 the elements and the fields ride along.
 
 ```emo

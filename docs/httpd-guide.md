@@ -543,7 +543,7 @@ GET /missing 404
 
 Two language notes this section leans on:
 
-- A `Block`-typed value held in a class field or a `const` **calls
+- A `Block`-typed value held in a struct field or a `const` **calls
   after it is bound to a local**: `next(req)` here works because
   `next` is the def's parameter. `self.handler(req)` on a field is a
   `NoMethodError`; `const f = self.handler; f(req)` is the spelling.

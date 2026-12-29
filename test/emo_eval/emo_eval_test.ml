@@ -958,7 +958,7 @@ mid(1)|}
     tc "method frames appear in the chain" (fun () ->
         let diagnostic =
           program_err
-            {|class Boomer {
+            {|struct Boomer {
   def init() {}
 
   def go() Int64 {
@@ -1031,13 +1031,13 @@ println(box.read().to_string())|}));
             Alcotest.(check string) "code" "E2002" (code_of d));
   ]
 
-let class_tests =
+let struct_tests =
   [
     tc "User.new runs init and fields freeze" (fun () ->
         Alcotest.(check string)
           "fields via interpolation" "Ada 36\n"
           (run_program
-             {|class User {
+             {|struct User {
   def init(name String, age Int64) {
     self.name = name
     self.age = age
@@ -1049,28 +1049,28 @@ println("${u.name} ${u.age}")|}));
         Alcotest.(check string)
           "positional" "Ada\n"
           (run_program
-             {|class User {
+             {|struct User {
   def init(name String, age Int64) {
     self.name = name
     self.age = age
   }
 }
 println(User.new("Ada", 36).name)|}));
-    tc "a stateless class constructs without arguments" (fun () ->
+    tc "a stateless struct constructs without arguments" (fun () ->
         Alcotest.(check string)
           "stateless" "true\n"
           (run_program
-             {|class English {
+             {|struct English {
   def greet() String {
     return "Hello"
   }
 }
 const e = English.new()
 println(e == e)|}));
-    tc "constructor argument errors name the class" (fun () ->
+    tc "constructor argument errors name the struct" (fun () ->
         let diagnostic =
           program_err
-            "class U {\n\
+            "struct U {\n\
             \  def init(name String) {\n\
             \    self.name = name\n\
             \  }\n\
@@ -1078,12 +1078,12 @@ println(e == e)|}));
              U.new(age: 1)"
         in
         Alcotest.(check string) "code" "E3007" (code_of diagnostic);
-        let diagnostic = program_err "class Empty {}\nEmpty.new(1)" in
+        let diagnostic = program_err "struct Empty {}\nEmpty.new(1)" in
         Alcotest.(check string) "code" "E3007" (code_of diagnostic));
     tc "reads of missing fields are errors" (fun () ->
         let diagnostic =
           program_err
-            "class U {\n\
+            "struct U {\n\
             \  def init(name String) {\n\
             \    self.name = name\n\
             \  }\n\
@@ -1093,14 +1093,14 @@ println(e == e)|}));
         Alcotest.(check string) "code" "E3007" (code_of diagnostic);
         Alcotest.(check string)
           "message" "`U` has no field `missing`" diagnostic.Diagnostic.message);
-    tc "self outside a class is unbound" (fun () ->
+    tc "self outside a struct is unbound" (fun () ->
         let diagnostic = program_err "println(self)" in
         Alcotest.(check string) "code" "E3002" (code_of diagnostic));
     tc "instances compare by content, not identity" (fun () ->
         Alcotest.(check string)
           "value semantics" "true\ntrue\nfalse\nfalse\n"
           (run_program
-             {|class User {
+             {|struct User {
   def init(name String, age Int64) {
     self.name = name
     self.age = age
@@ -1112,17 +1112,17 @@ const alias = u
 println(alias == u)
 println(u == User.new(name: "Ada", age: 37))
 println(u == User.new(name: "Grace", age: 36))|}));
-    tc "same-shaped instances of different classes are unequal" (fun () ->
+    tc "same-shaped instances of different structs are unequal" (fun () ->
         Alcotest.(check string)
-          "class names differ" "false\n"
+          "struct names differ" "false\n"
           (run_program
-             {|class A {
+             {|struct A {
   def init() {
     self.x = 1
   }
 }
 
-class B {
+struct B {
   def init() {
     self.x = 1
   }
@@ -1132,7 +1132,7 @@ println(A.new() == B.new())|}));
         Alcotest.(check string)
           "aliasing and boxes" "true\ntrue\nfalse\n"
           (run_program
-             {|class Holder {
+             {|struct Holder {
   def init(items Array[Int64], cell Box) {
     self.items = items
     self.cell = cell
@@ -1167,7 +1167,7 @@ println(painted == Color.green)|}));
         Alcotest.(check string)
           "message" "enum `Color` has no member `pink`"
           diagnostic.Diagnostic.message);
-    tc "is() checks classes, enums, and interface shapes" (fun () ->
+    tc "is() checks structs, enums, and interface shapes" (fun () ->
         Alcotest.(check string)
           "README duck typing" "Hello\ntrue\ntrue\ntrue\nfalse\nfalse\n"
           (run_program
@@ -1175,7 +1175,7 @@ println(painted == Color.green)|}));
   def greet() String
 }
 
-class English {
+struct English {
   def init() {}
 
   def greet() String {
@@ -1183,7 +1183,7 @@ class English {
   }
 }
 
-class Silent {
+struct Silent {
   def init() {}
 }
 
@@ -1236,7 +1236,7 @@ let method_tests =
         Alcotest.(check string)
           "README User" "Ada (36)\ntrue\n"
           (run_program
-             {|class User {
+             {|struct User {
   def init(name String, age Int64) {
     self.name = name
     self.age = age
@@ -1257,7 +1257,7 @@ println(u.is_older?())|}));
         Alcotest.(check string)
           "named args" "7\n"
           (run_program
-             {|class Calc {
+             {|struct Calc {
   def init() {
     self.base = 1
   }
@@ -1285,7 +1285,7 @@ println(value: "named")|}));
     tc "a missing method names receiver and method" (fun () ->
         let diagnostic =
           program_err
-            "class English {\n\
+            "struct English {\n\
             \  def init() {\n\
             \    self.x = 1\n\
             \  }\n\
@@ -1300,7 +1300,7 @@ println(value: "named")|}));
         Alcotest.(check string)
           "delegation" "20\n"
           (run_program
-             {|class N {
+             {|struct N {
   def init(n Int64) {
     self.n = n
   }
@@ -1318,7 +1318,7 @@ println(N.new(5).quadruple())|}));
         Alcotest.(check string)
           "flat recursion" "0\n"
           (run_program
-             {|class Walker {
+             {|struct Walker {
   def init() {}
 
   def walk(n Int64) Int64 {
@@ -1337,7 +1337,7 @@ let to_string_tests =
         Alcotest.(check string)
           "instance" "#User(name: \"Ada\", age: 36)\n"
           (run_program
-             {|class User {
+             {|struct User {
   def init(name String, age Int64) {
     self.name = name
     self.age = age
@@ -1355,11 +1355,11 @@ println("${Color.red}")|}));
         let diagnostic = program_err {|raise Exception.new(message: "boom")|} in
         Alcotest.(check string)
           "message" "uncaught exception: boom" diagnostic.Diagnostic.message);
-    tc "a class's to_string answers only an explicit call" (fun () ->
+    tc "a struct's to_string answers only an explicit call" (fun () ->
         Alcotest.(check string)
           "render" "#Point(x: 1, y: 2)\n(1, 2)\nat #Point(x: 1, y: 2)\n"
           (run_program
-             {|class Point {
+             {|struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -1380,7 +1380,7 @@ println("at ${p}")|}));
            {\"k\": #Point(x: 5, y: 6)}\n\
            (#Point(x: 7, y: 8), 9)\n"
           (run_program
-             {|class Point {
+             {|struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -1401,7 +1401,7 @@ let object_acceptance_tests =
         Alcotest.(check string)
           "output" "Ada (36)\ntrue\ntrue\ntrue\nHello\ntrue\n"
           (run_program
-             {|class User {
+             {|struct User {
   def init(name String, age Int64) {
     self.name = name
     self.age = age
@@ -1428,7 +1428,7 @@ interface Greeter {
   def greet() String
 }
 
-class English {
+struct English {
   def greet() String {
     return "Hello"
   }
@@ -1443,7 +1443,7 @@ println(English.new().is(Greeter))  // true — structural interface check|}));
     tc "self.x outside init is a parse-time error" (fun () ->
         match
           run_program
-            "class U {\n\
+            "struct U {\n\
             \  def init() {}\n\
             \  def m() Int64 {\n\
             \    self.x = 1\n\
@@ -1923,7 +1923,7 @@ let () =
       ("control_flow", control_flow_tests);
       ("loop", loop_tests);
       ("acceptance", acceptance_tests);
-      ("class", class_tests);
+      ("struct", struct_tests);
       ("method", method_tests);
       ("enum", enum_tests);
       ("to_string", to_string_tests);

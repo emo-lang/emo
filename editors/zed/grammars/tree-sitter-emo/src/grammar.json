@@ -43,7 +43,7 @@
         },
         {
           "type": "SYMBOL",
-          "name": "class_declaration"
+          "name": "struct_declaration"
         },
         {
           "type": "SYMBOL",
@@ -183,12 +183,12 @@
         }
       ]
     },
-    "class_declaration": {
+    "struct_declaration": {
       "type": "SEQ",
       "members": [
         {
           "type": "STRING",
-          "value": "class"
+          "value": "struct"
         },
         {
           "type": "FIELD",

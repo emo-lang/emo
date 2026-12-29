@@ -39,7 +39,7 @@ const default_browser = "chromium"
 const door_timeout_ms = 30000
 const no_call_deadline = 0
 
-class Playwright {
+struct Playwright {
   def init(conn internal.channel.Conn) {
     self.conn = conn
   }
@@ -62,7 +62,7 @@ class Playwright {
   }
 }
 
-class Browser {
+struct Browser {
   def init(conn internal.channel.Conn) {
     self.conn = conn
   }
@@ -99,7 +99,7 @@ class Browser {
   }
 }
 
-class Page {
+struct Page {
   def init(conn internal.channel.Conn, page_guid String, frame_guid String) {
     self.conn = conn
     self.page_guid = page_guid
@@ -217,7 +217,7 @@ interface Text {
   def as_string() String
 }
 
-class TextValue {
+struct TextValue {
   def init(value String) {
     self.value = value
   }
@@ -231,7 +231,7 @@ class TextValue {
   }
 }
 
-class TextNull {
+struct TextNull {
   def is_null?() Bool {
     return true
   }
@@ -248,7 +248,7 @@ interface PageResponse {
   def url() String
 }
 
-class PageResponseValue {
+struct PageResponseValue {
   def init(code Int64, location String) {
     self.code = code
     self.location = location
@@ -267,7 +267,7 @@ class PageResponseValue {
   }
 }
 
-class PageResponseNull {
+struct PageResponseNull {
   def is_null?() Bool {
     return true
   }

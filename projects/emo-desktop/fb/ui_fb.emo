@@ -31,7 +31,7 @@ import "emo/ui"
 // ---- the box model: positions in pixels ----
 
 // A layout result: the width and height a node measures to, in pixels.
-class Extent {
+struct Extent {
   def init(w Int64, h Int64) {
     self.w = w
     self.h = h
@@ -47,7 +47,7 @@ class Extent {
 }
 
 // A rectangle on a surface: what is left of one after `clip`.
-class Rect {
+struct Rect {
   def init(x Int64, y Int64, w Int64, h Int64) {
     self.x = x
     self.y = y
@@ -84,7 +84,7 @@ class Rect {
 // click is not a point — and because the walk already threads this
 // value through every container, and one more parameter would put the
 // metal's eight-argument call limit in the way.
-class Rects {
+struct Rects {
   def init() {
     const table Array[(Int64, Int64, Int64, Int64, Int64)] = []
     self.table = Box.new(table)
@@ -270,7 +270,7 @@ def fp_inside(x Int64, y Int64, w Int64, h Int64) Bool {
   return x >= 0 && x < w && y >= 0 && y < h
 }
 
-class FbPainter {
+struct FbPainter {
   def init(s Surface, f raster.Strike, ox Int64, oy Int64, fw Int64,
            fh Int64) {
     self.s = s
@@ -1053,7 +1053,7 @@ def clip_rect(x Int64, y Int64, w Int64, h Int64, cx Int64, cy Int64,
 // The surface an overflow container's children paint through (step 108):
 // every verb keeps to the clip box, and a glyph's pixels past it are
 // never stored.
-class ClipSurface {
+struct ClipSurface {
   def init(base Surface, x Int64, y Int64, w Int64, h Int64) {
     self.base = base
     self.cx = x
@@ -1485,7 +1485,7 @@ interface Input {
 }
 
 // A fixed list of tags, consumed once, then `(R.error, _)` forever.
-class Script {
+struct Script {
   def init(tags Array[Int64]) {
     self.tags = tags
     self.pos = Box.new(0)
@@ -1509,7 +1509,7 @@ def script(tags Array[Int64]) Input {
 // the application, and a `Box` is typed by what it is born holding, so
 // the cell starts as an `Events` that delivers to no one — never as a
 // number that could not later become one.
-class Unmounted {
+struct Unmounted {
   def deliver(tag Int64, text String, key Int64) Void {
   }
 }
@@ -1519,7 +1519,7 @@ def unmounted() ui.Events {
 }
 
 // The pointer sink before `mount` (step 97).
-class UnmountedPointer {
+struct UnmountedPointer {
   def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
             dy Float64) Void {
   }
@@ -1540,7 +1540,7 @@ def unmounted_pointer() ui.Pointer {
 // surface is the caller's: the hosted canvas, or the carve a full-screen
 // pass was authorized (A7.2). The backend allocates no screen, and
 // whoever owns the surface reads the frame back.
-class Fb {
+struct Fb {
   def init(surface Surface, input Input, strike raster.Strike) {
     self.surface = surface
     self.input = input

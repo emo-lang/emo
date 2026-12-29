@@ -35,7 +35,7 @@ module.exports = grammar({
       $.import_declaration,
       $.foreign_def_declaration,
       $.def_declaration,
-      $.class_declaration,
+      $.struct_declaration,
       $.emo_declaration,
       $.interface_declaration,
       $.enum_declaration,
@@ -62,8 +62,8 @@ module.exports = grammar({
       field('body', $.block),
     ),
 
-    class_declaration: $ => seq(
-      'class',
+    struct_declaration: $ => seq(
+      'struct',
       field('name', $.type_identifier),
       '{',
       repeat($.def_declaration),

@@ -64,7 +64,7 @@ def options() ConnOptions
 the connection needs with the `with_*` builders, and hand it over.
 
 ```emo
-class ConnOptions {
+struct ConnOptions {
   def with_host(host String) ConnOptions
   def with_port(port Int64) ConnOptions
   def with_database(database String) ConnOptions
@@ -98,7 +98,7 @@ transaction left open.
 ## Running SQL
 
 ```emo
-class Param {
+struct Param {
   def stage(stg Int64, i Int64) Void   // the package's own machinery
 }
 
@@ -108,7 +108,7 @@ def f64(v Float64) Param
 def bool(v Bool) Param
 def none() Param
 
-class Conn {
+struct Conn {
   def exec(sql String, params Array[Param]) (R, Int64)
   def query(sql String, params Array[Param]) (R, Rows)
   def close() Void
@@ -146,7 +146,7 @@ door is a bug in the calling program, and the refusal names it.
 ## Reading rows
 
 ```emo
-class Rows {
+struct Rows {
   def count() Int64
   def columns() Int64
   def name(c Int64) String

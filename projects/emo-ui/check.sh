@@ -587,7 +587,7 @@ expect_refusal() {
 
 expect_refusal dup_key 'ui.diff: two children of one node share the key "k"'
 expect_refusal foreign_key \
-  "ui.keyed: this node class is not one of the core's"
+  "ui.keyed: this node struct is not one of the core's"
 expect_refusal text_on_click \
   "ui: the event at tag 0 carries a payload, and no field registered it"
 expect_refusal raw_text \

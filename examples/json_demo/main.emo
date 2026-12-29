@@ -9,7 +9,7 @@ import "json"
 const text = "{\"name\": \"王晓明\", \"age\": 28, \"active\": true, \"score\": 91.5, \"tags\": [\"a\", \"b\"], \"city\": {\"name\": \"上海\"}, \"note\": null}"
 const (R.ok, doc) = json.decode(text)
 if doc.is(json.JsonObject) {
-  // containers read through `is()` into the concrete class; the scalar
+  // containers read through `is()` into the concrete struct; the scalar
   // accessors then answer without further ceremony
   println(doc.get("name").as_string())
   println(doc.get("age").as_int64() + 1)

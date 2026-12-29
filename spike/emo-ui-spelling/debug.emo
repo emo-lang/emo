@@ -85,7 +85,7 @@ def render(n ui.Node, depth Int64) String {
     return pad + "Scroll " + brief(n.style()) + "\n"
       + render_kids(n.children(), depth + 1)
   }
-  // A widget class this walk does not know about. It is not a slot for a
+  // A widget struct this walk does not know about. It is not a slot for a
   // non-node: `is()` raises E3007 on a value that is not an instance
   // ("Array has no method `is`"), so an array smuggled into children
   // crashes the backend here rather than rendering as Unknown. That crash
@@ -93,7 +93,7 @@ def render(n ui.Node, depth Int64) String {
   return pad + "Unknown ${n}\n"
 }
 
-class Debug {
+struct Debug {
   def mount(root ui.Node) {
     println(render(root, 0))
   }

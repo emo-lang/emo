@@ -1,7 +1,7 @@
 # `xml` 包
 
 标准库的 XML 读写器：格式良好的 XML 解码为 `Xml` 值树——一个接口，
-元素类与文本类——并可编码回去。纯 Emo 写在共享运行时之上。XML 一切
+元素 struct 与文本 struct ——并可编码回去。纯 Emo 写在共享运行时之上。XML 一切
 皆文本：任何东西都不会被强制转成数字或布尔，所有文本子节点(包括
 纯空白的)都会保留，因此 encode(decode(x)) 能精确复现这棵树。
 
@@ -16,8 +16,8 @@ import "xml"
 ## 值
 
 解码得到的文档是一个 `Xml`：接口之下是 `XmlElement` 与 `XmlText`
-两个类，由 `XmlKind` 枚举区分。标量访问器 `as_text()` 对文本节点
-应答其字符，对元素拒绝。容器挂在元素类上，通过 `is()` 收窄读取：
+两个 struct，由 `XmlKind` 枚举区分。标量访问器 `as_text()` 对文本节点
+应答其字符，对元素拒绝。容器挂在元素 struct 上，通过 `is()` 收窄读取：
 
 ```emo
 const (R.ok, doc) = xml.decode(text)

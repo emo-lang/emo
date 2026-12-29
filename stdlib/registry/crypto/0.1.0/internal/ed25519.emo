@@ -2,7 +2,7 @@
 // −x² + y² = 1 + d·x²·y² over internal.fe25519's field, the group of
 // order 8·L, and the signature scheme over it. A point rides extended
 // homogeneous coordinates (X : Y : Z : T) with x = X/Z, y = Y/Z, and
-// T = X·Y/Z — four field boxes held by a class so the formulas read
+// T = X·Y/Z — four field boxes held by a struct so the formulas read
 // as the RFC writes them. The scalar multiplication is
 // double-and-add-always with a masked select, 256 steps whatever the
 // scalar: no branch and no index depends on a secret. The scalars
@@ -20,7 +20,7 @@ const d2_limbs = [-21827239, -5839606, -30745221, 13898782, 229458, 15978800, -1
 const sqrt_m1_limbs = [-32595792, -7943725, 9377950, 3500415, 12389472, -272473, -25146209, -2005654, 326686, 11406482]
 const l_words = [1559614445, 1477600026, 2734136534, 350157278, 0, 0, 0, 268435456]
 
-class Ge {
+struct Ge {
   def init() {
     self.x = internal.fe25519.new()
     self.y = internal.fe25519.new()

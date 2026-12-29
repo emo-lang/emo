@@ -33,7 +33,7 @@ const op_close = 8
 const op_ping = 9
 const op_pong = 10
 
-class Frame {
+struct Frame {
   def init(opcode Int64, fin Bool, payload Bytes) {
     self.opcode = opcode
     self.fin = fin
@@ -41,7 +41,7 @@ class Frame {
   }
 }
 
-class Websocket {
+struct Websocket {
   def init(conn TcpConn, server_side Bool) {
     self.conn = conn
     self.server_side = server_side

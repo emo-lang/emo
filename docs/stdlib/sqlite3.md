@@ -49,7 +49,7 @@ in-memory database — and raises when SQLite cannot open it. `close()`
 when done.
 
 ```emo
-class Database {
+struct Database {
   def exec(sql String) Void
   def prepare(sql String) Statement
   def last_insert_rowid() Int64
@@ -69,7 +69,7 @@ statements keep the connection busy.
 ## Statements
 
 ```emo
-class Statement {
+struct Statement {
   def bind_int(i Int64, v Int64) Void
   def bind_float(i Int64, v Float64) Void
   def bind_text(i Int64, v String) Void

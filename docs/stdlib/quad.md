@@ -31,12 +31,12 @@ interface Integrand {
 }
 ```
 
-A class with an `at` method integrates directly — the callback contract
+A struct with an `at` method integrates directly — the callback contract
 carries the instance across the C ABI, and any state it holds rides
 with it:
 
 ```emo
-class CircleQuarter {
+struct CircleQuarter {
   def at(x Float64) Float64 {
     return 4.0 / (1.0 + x * x)
   }

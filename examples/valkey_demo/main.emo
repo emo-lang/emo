@@ -361,7 +361,7 @@ def print_pairs_from(pairs Array[(String, String)], i Int64) Int64 {
 
 // The demo's own state: four key spaces, one per Valkey type, plus
 // the expiry markers TTL answers from.
-class Db {
+struct Db {
   def init(strings Map[String, String], lists Map[String, Array[String]], sets Map[String, Array[String]], hashes Map[String, Map[String, String]], expiry Map[String, Int64]) {
     self.strings = strings
     self.lists = lists

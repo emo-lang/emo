@@ -1,5 +1,5 @@
 // Probe: trailing-block children — what does a Block parameter actually carry?
-class VNode {
+struct VNode {
   def init(kind String) {
     self.kind = kind
   }

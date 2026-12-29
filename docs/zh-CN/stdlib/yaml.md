@@ -15,7 +15,7 @@ import "yaml"
 
 ## 值
 
-解码得到的文档是一个 `Yaml`：接口之下，每种 YAML 类别对应一个类——
+解码得到的文档是一个 `Yaml`：接口之下，每种 YAML 类别对应一个 struct ——
 `YamlNull`、`YamlBool`、`YamlInt`、`YamlFloat`、`YamlString`、
 `YamlArray`、`YamlObject`——由 `YamlKind` 枚举区分。标量访问器直接
 挂在接口上;类别不符就抛出：
@@ -27,7 +27,7 @@ def as_float64() Float64
 def as_string() String
 ```
 
-数组与对象的容器挂在具体类上，通过 `is()` 收窄到类之后读取：
+数组与对象的容器挂在具体 struct 上，通过 `is()` 收窄到 struct 之后读取：
 
 ```emo
 const (R.ok, doc) = yaml.decode(text)

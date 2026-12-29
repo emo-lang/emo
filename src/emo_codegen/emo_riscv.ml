@@ -24,7 +24,7 @@
      Tuple/Array    [header][length][elements...]
      Box/Atomic     [header][value]
      Closure        [header][code][captures...]
-     Instance       [header][class id][fields...]
+     Instance       [header][struct id][fields...]
      ArrayBuilder   [header][size, raw][backing Array word][mark] (kind 11)
 
   Bool, Char, Byte, and enum members are immediates (bit 0 set; kind in
@@ -35,9 +35,9 @@
    2⁶⁴ bit patterns — a numeric literal is a static read-only cell in
    .rodata, so the heap holds computed values only. Equality is content
    equality (emo_eq_deep).
-   Method dispatch: a class-typed receiver calls its mangled method
+   Method dispatch: a struct-typed receiver calls its mangled method
    directly; an interface-typed receiver goes through a static
-   per-interface table indexed by class id; `is` compares class ids or
+   per-interface table indexed by struct id; `is` compares struct ids or
    probes the table. The heap is a bump allocator over a fixed .bss
    region; exhaustion is a loud runtime failure.
 
@@ -64,7 +64,7 @@
 
 (* ---- The typed calling convention (EmoOS T2.1) ----
 
-   The register classes a signature maps onto, and the conventions'
+   The register structs a signature maps onto, and the conventions'
    agreement rule: only Int64 and Float64 change representation across
    the boundary — every other statically known type is the tagged word
    the dynamic convention already passes. *)
@@ -185,7 +185,7 @@ type frame = {
   body_start : string; (* the label past the prologue: the rebind's home *)
 }
 
-type class_info = {
+type struct_info = {
   cls_display : string;
   cls_id : int;
   cls_fields : string list; (* in init-assignment order *)
@@ -195,7 +195,7 @@ type class_info = {
 (* What a spawned process runs (T3.3): a def — mangled name and its
    calling convention, so the thunk hands over the psABI registers —
    or a closure value, the spawn's first argument, called like any
-   first-class block. *)
+   first-struct block. *)
 type spawn_callee =
   | Spawn_def of string * conv
   | Spawn_closure of int (* the argument count after the closure word *)
@@ -216,7 +216,7 @@ type env = {
          literal already has *)
   mutable labels : int; (* the fresh-label counter *)
   mutable cur : frame option;
-  mutable fclass : string option; (* the class whose method is emitting *)
+  mutable fstruct : string option; (* the struct whose method is emitting *)
   mutable deferred :
     (string
     * (string * Emo_check.t) list
@@ -226,7 +226,7 @@ type env = {
     list;
   (* closure bodies queued for emission: label, params, capture names,
      the captures that are shared cells, body *)
-  classes : (string * class_info) list; (* display name -> info *)
+  structs : (string * struct_info) list; (* display name -> info *)
   ifaces : (string * (string * int) list) list; (* display -> method/arity *)
   mutable enums : ((string * string) * int) list; (* (enum, member) -> id *)
   mutable loops : (string * string * int) list;
@@ -488,24 +488,24 @@ let replace_token (hay : string) (needle : string) (with_ : string) : string =
   done;
   Buffer.contents out
 
-(* ---- Class metadata ---- *)
+(* ---- Struct metadata ---- *)
 
-let class_of env display =
-  match List.assoc_opt display env.classes with
+let struct_of env display =
+  match List.assoc_opt display env.structs with
   | Some c -> c
-  | None -> refuse (Printf.sprintf "the class `%s`" display)
+  | None -> refuse (Printf.sprintf "the struct `%s`" display)
 
-(* A class field's index: the init-assignment order. *)
+(* A struct field's index: the init-assignment order. *)
 let field_index env obj_ety name =
   let display =
     match obj_ety with
-    | Emo_check.ClassType (d, _) -> d
+    | Emo_check.StructType (d, _) -> d
     | _ -> (
-        match env.fclass with
+        match env.fstruct with
         | Some d -> d
-        | None -> refuse "a field access outside a class body")
+        | None -> refuse "a field access outside a struct body")
   in
-  let c = class_of env display in
+  let c = struct_of env display in
   match List.find_index (fun f -> String.equal f name) c.cls_fields with
   | Some i -> i
   | None -> refuse (Printf.sprintf "the field `%s` of `%s`" name c.cls_display)
@@ -572,7 +572,7 @@ let sp_store env reg (off : int) : unit =
    that the walk missed is a loud overflow, never a silent one. *)
 
 (* Whether a value of this type may be an identity the claims track:
-   the Unknown of a dynamic body, the class and interface names, the
+   the Unknown of a dynamic body, the struct and interface names, the
    Box, the closure, the Bytes, and — since the mailbox's accounting
    (EmoOS T18.1) — the tuple and the array. The value kinds count on
    the metal now (the c target's own model): a message's copy must
@@ -597,7 +597,7 @@ let sp_store env reg (off : int) : unit =
    sites skip the pool there. *)
 let may_own (t : Emo_check.t) : bool =
   match t with
-  | Emo_check.Unknown | Emo_check.ClassType _ | Emo_check.InterfaceType _
+  | Emo_check.Unknown | Emo_check.StructType _ | Emo_check.InterfaceType _
   | Emo_check.BoxType _ | Emo_check.FuncType _ | Emo_check.Ref
   | Emo_check.MapType _ | Emo_check.Bytes | Emo_check.ArrayType _
   | Emo_check.BuilderType _ | Emo_check.TupleType _ | Emo_check.String
@@ -1986,7 +1986,7 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       end
   | Field_read { obj; name } -> (
       match obj.Emo_ir.ety with
-      | Emo_check.ClassType _ ->
+      | Emo_check.StructType _ ->
           emit_expr env d obj;
           put env "    andi a0, a0, -32\n";
           let idx = field_index env obj.Emo_ir.ety name in
@@ -1997,7 +1997,7 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
           unbox_if_numeric env e.Emo_ir.ety
       | _ ->
           (* a dynamic receiver: the field resolves by name through the
-             class's field table (the c target's emo_field_by_name) *)
+             struct's field table (the c target's emo_field_by_name) *)
           let spill = temp_offset env d in
           emit_expr env (d + 1) obj;
           put env "    andi a0, a0, -32\n";
@@ -3795,7 +3795,7 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
       emit_expr env d self_;
       put env "    andi a0, a0, -32\n";
       put env "    ld t0, 8(a0)\n";
-      match List.assoc_opt target env.classes with
+      match List.assoc_opt target env.structs with
       | Some c ->
           put env "    li t1, %d\n" c.cls_id;
           put env "    sub t0, t0, t1\n";
@@ -3808,7 +3808,7 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               (* the row's width is the interface's own method count —
                  the same stride the dispatch rides; slot 0 of the
                  receiver's row names an implementation (or an adapter)
-                 exactly when the class implements the interface *)
+                 exactly when the struct implements the interface *)
               put env "    li t3, %d\n" (List.length sigs);
               put env "    mul t0, t0, t3\n";
               put env "    slli t0, t0, 3\n";
@@ -4290,8 +4290,8 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               emit_expr env d self_;
               call_runtime env "emo_bytes_to_hex"
           | _ -> refuse (Printf.sprintf "the Bytes method `%s`" name))
-      | Emo_check.ClassType (display, _) -> (
-          let c = class_of env display in
+      | Emo_check.StructType (display, _) -> (
+          let c = struct_of env display in
           match List.assoc_opt (Emo_ir.sanitize_ident name) c.cls_methods with
           | Some mangled -> (
               match Option.bind (List.assoc_opt mangled env.mfuncs) conv_of with
@@ -4353,7 +4353,7 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
                   if 1 + List.length args > 8 then
                     refuse "a call with more than eight arguments";
                   emit_typed_args env d dconv (self_ :: args);
-                  (* the receiver rides a0, its class id walks the table
+                  (* the receiver rides a0, its struct id walks the table
                      to the slot — the call itself the slot's jalr *)
                   put env "    mv t0, a0\n";
                   put env "    andi t0, t0, -32\n";
@@ -5231,7 +5231,7 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
         put env "    sd a5, 0(a3)\n"
       in
       match self_.Emo_ir.ety with
-      | Emo_check.ClassType _ ->
+      | Emo_check.StructType _ ->
           let idx = field_index env self_.Emo_ir.ety name in
           put env "    ld a0, %d(sp)\n" (temp_offset env 1);
           put env "    ld t0, %d(sp)\n" self_slot;
@@ -5978,9 +5978,9 @@ let emit_function env ~(label : string) ~(fname : string)
   env.cur <- None
 
 (* A constructor: the params arrive in a0.., the fresh instance (with
-   its class id and zeroed fields) binds self, the init body runs, and
+   its struct id and zeroed fields) binds self, the init body runs, and
    self returns. *)
-let emit_ctor env (c : Emo_ir.class_) (info : class_info) : unit =
+let emit_ctor env (c : Emo_ir.struct_) (info : struct_info) : unit =
   let ctor = c.Emo_ir.cname ^ "__new" in
   let real_params =
     match c.Emo_ir.cinit with
@@ -6020,7 +6020,7 @@ let emit_ctor env (c : Emo_ir.class_) (info : class_info) : unit =
   env.cell_live <- [];
   env.cur <- Some f;
   env.native <- false;
-  env.fclass <- Some c.Emo_ir.cdisplay;
+  env.fstruct <- Some c.Emo_ir.cdisplay;
   collect_stmts ~captured:env.captured f body;
   f.temps <- stmts_depth body + 2;
   pool_scan env f body;
@@ -6092,7 +6092,7 @@ let emit_ctor env (c : Emo_ir.class_) (info : class_info) : unit =
   sp_frame_adjust env ~module_buf:false ~up:true f.size;
   put env "    ret\n";
   Buffer.add_buffer env.buf f.fbuf;
-  env.fclass <- None;
+  env.fstruct <- None;
   env.cur <- None
 
 (* ---- The runtime ---- *)
@@ -6542,7 +6542,7 @@ emo_alloc:
     slli t6, t6, 32
     srli t6, t6, 32         # the count, zero-extended
     beq t6, a0, .Lalloc_fit # exact-fit (T18.1): smaller requests never
-                            #   shrink larger blocks out of their size class
+                            #   shrink larger blocks out of their size struct
     mv t4, t3               # the walk's predecessor
     ld t3, 8(t3)            # the link rides the freed payload's first word
     beqz t3, .Lalloc_bump
@@ -6708,7 +6708,7 @@ emo_ident_new:
     ld t4, 0(t2)            # the freed header: refcount 0, the count below
     slli t6, t4, 32
     srli t6, t6, 32         # the count, zero-extended
-    beq t6, a0, .Lidn_fit   # exact-fit: keep size classes intact
+    beq t6, a0, .Lidn_fit   # exact-fit: keep size structs intact
     mv t3, t2
     ld t2, 8(t2)            # the link
     j .Lidn_scan
@@ -6978,7 +6978,7 @@ emo_release_walk:
     beq t0, t4, .Lrel_builder # backing, then the cell home
     li t4, 5                # Box: the payload's one word
     beq t0, t4, .Lrel_box
-    ld t4, 0(t2)            # the count: code or class id — or the
+    ld t4, 0(t2)            # the count: code or struct id — or the
                             #   tuple's and array's own header (T18.1),
                             #   payload words one past the elements — the
                             #   same shape the walk serves
@@ -7762,7 +7762,7 @@ emo_atomic_rmw:
     la a1, msg_atomic_kind_end
     call emo_fail
 
-# emo_instance_new: a0 = class id, a1 = field count; a0 = the tagged
+# emo_instance_new: a0 = struct id, a1 = field count; a0 = the tagged
 # instance with zeroed fields. The instance is an identity: refcount 1
 # in its header (T8.7's pool), the caller's claim.
     .globl emo_instance_new
@@ -7771,7 +7771,7 @@ emo_instance_new:
     sd ra, 0(sp)
     sd a0, 8(sp)
     sd a1, 16(sp)
-    addi a0, a1, 1          # the payload: the class id + the fields
+    addi a0, a1, 1          # the payload: the struct id + the fields
     li a1, 0                # no pool here: the ctor's prologue pools the birth
     li a2, 14               # the tag
     li a3, 0
@@ -8330,7 +8330,7 @@ emo_alloc_bytes:
     slli t6, t4, 32
     srli t6, t6, 32         # the count, zero-extended
     ld t0, 24(sp)
-    beq t6, t0, .Lab_fit    # exact-fit: keep size classes intact
+    beq t6, t0, .Lab_fit    # exact-fit: keep size structs intact
     mv t3, t2
     ld t2, 8(t2)            # the link
     j .Lab_scan
@@ -9704,7 +9704,7 @@ emo_array_sort:
 # emo_eq_deep: a0 = a1 = dynamic values; a0 = a Bool immediate. Word
 # equality settles immediates and shared pointers; same-tag heap blocks
 # compare fieldwise (strings by content, boxes deref, instances by
-# class id and fields, closures by identity).
+# struct id and fields, closures by identity).
     .globl emo_eq_deep
 emo_eq_deep:
     addi sp, sp, -64
@@ -9877,9 +9877,9 @@ emo_eq_deep:
 #
 # The checker loses the static type on self.x and cross-module values,
 # so fields and methods resolve by name at run time (the c target's
-# emo_field_by_name / emo_dynamic_builtin). Each class 0..n-1 carries a
+# emo_field_by_name / emo_dynamic_builtin). Each struct 0..n-1 carries a
 # field-name table and a method table; emo_field_tables and emo_mtbls
-# hold one pointer per class id.
+# hold one pointer per struct id.
 
 # emo_field_index: a0 = untagged instance, a1 = name bytes, a2 = length;
 # a0 = the field's index (or a loud failure).
@@ -9955,10 +9955,10 @@ emo_dyn_method:
     beq t2, t3, .Ldm_pid
     li t3, 14
     bne t2, t3, .Ldm_fail
-    # an instance: the class's method table first. The class id sits at
+    # an instance: the struct's method table first. The struct id sits at
     # base+8 and a0 rides the 5-bit tag — strip it before the load,
     # exactly what every Box/scalar arm below does; the raw 8(a0) read
-    # lands 14 bytes past it and the lookup walks the wrong class (or
+    # lands 14 bytes past it and the lookup walks the wrong struct (or
     # faults, the load being misaligned).
     andi t2, a0, -32
     ld t3, 8(t2)
@@ -14595,7 +14595,7 @@ emo_copy_deep:
     bltz t3, .Lcd_rawarr      #   reads the header and would run away)
 5:
     # 6 Tuple, 8 Array, 14 instance: a fresh block, verbatim header and
-    # length/class word, every element or field copied. The clone's
+    # length/struct word, every element or field copied. The clone's
     # header carries no refcount — the claims are the containers', taken
     # at every store below (T8.7's pool); an instance's verbatim header
     # would carry the source's count, so its height masks off.
@@ -14625,7 +14625,7 @@ emo_copy_deep:
                                 #   released it
 1:  sd t5, 0(t4)                # the header, count verbatim, height zero
     ld t5, 8(t2)
-    sd t5, 8(t4)                # the length or class id, verbatim
+    sd t5, 8(t4)                # the length or struct id, verbatim
     ld t3, 32(sp)
     addi t3, t3, 1              # the word walk's bound: one past the
     sd t3, 56(sp)               #   last element (indices 2..count)
@@ -14894,7 +14894,7 @@ emo_copy_out:
     srli t5, t5, 32
 3:  sd t5, 0(t4)                # the header, count verbatim, height zero
     ld t5, 8(t2)
-    sd t5, 8(t4)                # the first word (length, code, class)
+    sd t5, 8(t4)                # the first word (length, code, struct)
     j .Lco_loop_go
 .Lco_count0:
     ld a0, 8(sp)
@@ -18095,10 +18095,10 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
   in
   const_thunks := program.Emo_ir.pconsts;
   const_region_words := 0;
-  (* Class metadata: ids, fields (init-assignment order), methods. *)
-  let classes =
+  (* Struct metadata: ids, fields (init-assignment order), methods. *)
+  let structs =
     List.mapi
-      (fun i (c : Emo_ir.class_) ->
+      (fun i (c : Emo_ir.struct_) ->
         let fields =
           match c.Emo_ir.cinit with
           | None -> []
@@ -18132,7 +18132,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
             cls_fields = fields;
             cls_methods = methods;
           } ))
-      program.pclasses
+      program.pstructs
   in
   let env =
     {
@@ -18144,9 +18144,9 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
       arr_blobs = [];
       labels = 0;
       cur = None;
-      fclass = None;
+      fstruct = None;
       deferred = [];
-      classes;
+      structs;
       ifaces = program.pinterfaces;
       enums = [];
       loops = [];
@@ -18163,23 +18163,23 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
             | None -> None)
           program.pfuncs
         @ List.concat_map
-            (fun (c : Emo_ir.class_) ->
+            (fun (c : Emo_ir.struct_) ->
               List.filter_map
                 (fun (m : Emo_ir.func) ->
                   match conv_of m with
                   | Some conv -> Some (m.Emo_ir.fname, conv)
                   | None -> None)
                 c.Emo_ir.cmethods)
-            program.pclasses;
+            program.pstructs;
       mfuncs =
         (if !Clargs.no_native_methods then []
          else
            List.concat_map
-             (fun (c : Emo_ir.class_) ->
+             (fun (c : Emo_ir.struct_) ->
                List.map
                  (fun (m : Emo_ir.func) -> (m.Emo_ir.fname, m))
                  c.Emo_ir.cmethods)
-             program.pclasses);
+             program.pstructs);
       iface_sigs = program.piface_sigs;
       native = false;
       region = profile = "user" || profile = "app";
@@ -18197,10 +18197,10 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
     (fun (f : Emo_ir.func) -> walk_stmts_enum env f.fbody)
     program.pfuncs;
   List.iter
-    (fun (c : Emo_ir.class_) ->
+    (fun (c : Emo_ir.struct_) ->
       Option.iter (fun i -> walk_stmts_enum env i.Emo_ir.fbody) c.Emo_ir.cinit;
       List.iter (fun m -> walk_stmts_enum env m.Emo_ir.fbody) c.Emo_ir.cmethods)
-    program.pclasses;
+    program.pstructs;
   walk_stmts_enum env program.pinit;
   gput env "%s" arch_directive;
   if boot_stub then gput env "%s\n" profile_stub;
@@ -18247,14 +18247,14 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
             ~body:(Emo_ir.check_params_stmt f.fchecks f.fbody)
         end)
     program.pfuncs;
-  (* Constructors and methods, per class. *)
+  (* Constructors and methods, per struct. *)
   List.iter
-    (fun (c : Emo_ir.class_) ->
-      let info = class_of env c.Emo_ir.cdisplay in
+    (fun (c : Emo_ir.struct_) ->
+      let info = struct_of env c.Emo_ir.cdisplay in
       emit_ctor env c info;
       List.iter
         (fun (m : Emo_ir.func) ->
-          env.fclass <- Some c.Emo_ir.cdisplay;
+          env.fstruct <- Some c.Emo_ir.cdisplay;
           (* T8.26: a method whose signature resolves emits a native
              body on its own convention, like any def — the receiver is
              the first word parameter; the tables' slots adapt where
@@ -18271,9 +18271,9 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
               | None -> dynamic_conv (List.length m.Emo_ir.fparams))
             ~native:(mconv <> None) ~pglobals:[]
             ~body:(Emo_ir.check_params_stmt m.Emo_ir.fchecks m.Emo_ir.fbody);
-          env.fclass <- None)
+          env.fstruct <- None)
         c.Emo_ir.cmethods)
-    program.pclasses;
+    program.pstructs;
   (* The entry the boot stub calls — the compiler's or a package's
      (EmoOS T3.1) — global so a stub in its own object reaches it. *)
   gput env "\n    .section .text\n    .globl emo_program\n";
@@ -18304,7 +18304,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
   (* The spawn entry thunks (T3.3): the child's first schedule returns
      into one; it hands the tagged words from the child's stack to the
      callee — the psABI registers for a typed def, the dynamic words
-     with the closure record in t0 for a first-class block — and sets
+     with the closure record in t0 for a first-struct block — and sets
      ra so a returning body ends the process. *)
   let emit_spawn_thunk (label, callee) =
     gput env "%s:\n" label;
@@ -18318,13 +18318,13 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
       | None ->
           let found = ref None in
           List.iter
-            (fun (c : Emo_ir.class_) ->
+            (fun (c : Emo_ir.struct_) ->
               List.iter
                 (fun (m : Emo_ir.func) ->
                   if String.equal m.fname fname then
                     found := Some (List.map fst m.fparams))
                 c.cmethods)
-            program.pclasses;
+            program.pstructs;
           Option.value !found ~default:[]
     in
     let check_a0 pname kind =
@@ -18594,7 +18594,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
     gput env "    ld ra, 0(sp)\n    addi sp, sp, %d\n    ret\n" frame
   in
   List.iter
-    (fun (c : Emo_ir.class_) ->
+    (fun (c : Emo_ir.struct_) ->
       List.iter
         (fun (m : Emo_ir.func) ->
           match conv_of m with
@@ -18608,27 +18608,27 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
                 ()
           | None -> ())
         c.Emo_ir.cmethods)
-    program.pclasses;
+    program.pstructs;
   (* the vtable's rows: the implementation itself when its convention
      is the interface's, an adapter when it is not — the decision made
-     here, one row per class in `pclasses` order (the class id's own
-     order, so the dispatch's `class id × row width` indexes the row
-     the receiver's class owns), consumed row by row by the table
+     here, one row per struct in `pstructs` order (the struct id's own
+     order, so the dispatch's `struct id × row width` indexes the row
+     the receiver's struct owns), consumed row by row by the table
      emission below *)
   let iface_rows =
     List.map
       (fun (iname, dsigs) ->
         ( iname,
           List.map
-            (fun (c : Emo_ir.class_) ->
-              let info = class_of env c.Emo_ir.cdisplay in
-              (* A class is an implementor only when it defines every
+            (fun (c : Emo_ir.struct_) ->
+              let info = struct_of env c.Emo_ir.cdisplay in
+              (* A struct is an implementor only when it defines every
                  method the interface declares. Matching one method by
-                 name is not conformance: two unrelated classes may share
+                 name is not conformance: two unrelated structs may share
                  a method name with another kind — the scene's `Line`
                  and the framebuffer's `Surface` both have a `width`, in
                  different units — and a slot built from that match is a
-                 thunk between conventions that never meet. A class that
+                 thunk between conventions that never meet. A struct that
                  does not conform leaves zeroes, which the checker's type
                  rule makes unreachable at a call. *)
               let conforms =
@@ -18695,13 +18695,13 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
                             label)
                     | None -> "0")
                   dsigs)
-            program.pclasses ))
+            program.pstructs ))
       env.iface_sigs
   in
   (* Dispatch tables in .data: per-interface vtables (one slot per
-     class), per-class field-name and method-name tables for the
-     dynamic paths, and the per-class pointer tables the runtime
-     indexes by class id. *)
+     struct), per-struct field-name and method-name tables for the
+     dynamic paths, and the per-struct pointer tables the runtime
+     indexes by struct id. *)
   if program.pinterfaces <> [] then begin
     gput env
       "\n\
@@ -18712,8 +18712,8 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
       (fun (name, rows) ->
         gput env "    .globl emo_iface_%s\n" (Emo_ir.sanitize_ident name);
         gput env "emo_iface_%s:\n" (Emo_ir.sanitize_ident name);
-        (* one row per class, one slot per interface method in the
-           interface's own order — the dispatch multiplies the class id
+        (* one row per struct, one slot per interface method in the
+           interface's own order — the dispatch multiplies the struct id
            by the row's width and reads the method's slot; the slot is
            the implementation when its convention is the interface's
            own, the per-slot adapter when it is not (T8.26) *)
@@ -18737,37 +18737,37 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
         gput env "    .dword 0\n")
       !const_thunks
   end;
-  (* The per-class tables and the two id-indexed pointer tables. The
+  (* The per-struct tables and the two id-indexed pointer tables. The
      pointer tables always exist: the runtime's dynamic helpers
-     reference them, and a program without classes just leaves them
+     reference them, and a program without structs just leaves them
      empty. *)
   gput env "\n# ---- Dynamic field and method tables ----\n\n";
   gput env "    .section .data\n    .align 3\n";
-  if program.pclasses = [] then
+  if program.pstructs = [] then
     gput env
       "    .globl emo_field_tables\n\
        emo_field_tables:\n\
       \    .globl emo_mtbls\n\
        emo_mtbls:\n"
   else begin
-    (* the name bytes, then each class's tables, then the id-indexed
+    (* the name bytes, then each struct's tables, then the id-indexed
        pointer tables *)
     let field_rows =
       List.map
-        (fun (c : Emo_ir.class_) ->
-          let info = class_of env c.Emo_ir.cdisplay in
+        (fun (c : Emo_ir.struct_) ->
+          let info = struct_of env c.Emo_ir.cdisplay in
           let names =
             List.map
               (fun f -> (string_label env f, String.length f))
               info.cls_fields
           in
           (info, names))
-        program.pclasses
+        program.pstructs
     in
     let method_rows =
       List.map
-        (fun (c : Emo_ir.class_) ->
-          let info = class_of env c.Emo_ir.cdisplay in
+        (fun (c : Emo_ir.struct_) ->
+          let info = struct_of env c.Emo_ir.cdisplay in
           let rows =
             List.map
               (fun (m, mangled) ->
@@ -18785,7 +18785,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
               info.cls_methods
           in
           (info, rows))
-        program.pclasses
+        program.pstructs
     in
     List.iteri
       (fun i (info, names) ->

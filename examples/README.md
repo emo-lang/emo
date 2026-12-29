@@ -8,7 +8,7 @@ language's design, not just its features.
 ## The guided tour
 
 - **[`language_tour/`](language_tour/)** — the core ideas in one
-  narrated program: classes as immutable value types, structural
+  narrated program: structs as immutable value types, structural
   interfaces, enums with the tuple-tag idiom, the mutability layers,
   and trailing blocks. Start here.
 - **[`pipeline/`](pipeline/)** — concurrency as an assembly line:
@@ -33,21 +33,21 @@ language's design, not just its features.
   values, nested and as an operand.
 - **[`loops/`](loops/)** — the three-clause `for` and `while`, with
   `break`, `continue`, and nested loops.
-- **[`objects/`](objects/)** — classes, enums, interfaces, equality.
+- **[`objects/`](objects/)** — structs, enums, interfaces, equality.
 - **[`atomic_cell/`](atomic_cell/)** — `Atomic`, Box's synchronized
   sibling: the Int64 cell's nine operations and the Bool cell's logical
   family, `compare_exchange` answering its pair on a hit and a miss, a
-  cell behind a class field reached where its type is open, equality
+  cell behind a struct field reached where its type is open, equality
   by the values held, and `fetch_add`/`fetch_sub` wrapping at Int64's
   ends — byte-identical on all five paths, QEMU included.
-- **[`builtin_names/`](builtin_names/)** — a class whose methods carry
+- **[`builtin_names/`](builtin_names/)** — a struct whose methods carry
   names the builtins also use (`length`, `get`, `set`, `push`,
   `to_string`), called on a statically-classed receiver and on one a
   `Box` read leaves open: the instance answers first on every target,
   whatever the name.
 - **[`to_string_render/`](to_string_render/)** — the `to_string`
-  protocol: a class supplying its own rendering through `println`,
-  interpolation, and containers, a class rendering as its structure
+  protocol: a struct supplying its own rendering through `println`,
+  interpolation, and containers, a struct rendering as its structure
   dump — the defined default, byte-identical on every target — and
   both across a module boundary.
 - **[`shop/`](shop/)** — the module system: the directory tree is the

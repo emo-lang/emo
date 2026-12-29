@@ -15,10 +15,10 @@ import "emo/ui_macos"
 //
 //   EMO_GUI_AUTOTEST=1 ./out   -> the single line below
 
-class Tick {
+struct Tick {
 }
 
-class Model {
+struct Model {
   def init(ticks Int64) {
     self.ticks = ticks
   }

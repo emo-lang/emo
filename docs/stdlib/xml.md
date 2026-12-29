@@ -1,8 +1,8 @@
 # The `xml` Package
 
 The standard library's XML reader and writer: well-formed XML decoded
-into a `Xml` value tree — one interface, an element class and a text
-class — and encoded back. Pure Emo over the shared runtimes. XML is
+into a `Xml` value tree — one interface, an element struct and a text
+struct — and encoded back. Pure Emo over the shared runtimes. XML is
 all text: nothing is coerced to numbers or booleans, and all text
 children (including whitespace-only ones) are kept, so
 encode(decode(x)) reproduces the tree.
@@ -22,7 +22,7 @@ the manifest's `deps` block.
 A decoded document is a `Xml`: an interface over `XmlElement` and
 `XmlText`, discriminated by the `XmlKind` enum. The scalar accessor
 `as_text()` answers for a text node and refuses on an element. The
-containers live on the element class, read through `is()`:
+containers live on the element struct, read through `is()`:
 
 ```emo
 const (R.ok, doc) = xml.decode(text)

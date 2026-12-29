@@ -14,7 +14,7 @@ parse → check → lower (Emo_ir) → specialize → emit C → cc → binary
 - **`Emo_ir`** (`src/emo_ir`) is the mid-level IR every backend lowers
   to. It is a program of named functions over typed values: each
   expression carries the step 09 checker's type, qualified references
-  are resolved to module-qualified names, and class method tables are
+  are resolved to module-qualified names, and struct method tables are
   explicit. Adding a backend means lowering from the IR, never from the
   AST again (step 15's targets).
 - **Specialization** (`Emo_ir.specialize`) is a fixed-point pass over
@@ -63,10 +63,10 @@ widest tier:
   shape of a fire-and-forget call — or a tuple of marshaling types.
 - **Struct shapes** cross by value. A tuple parameter is a C `struct`
   whose members are the element types in order, and a nested tuple nests
-  a struct within the struct; a carrier class is the same shape spelled
-  with a class — every field assigns a same-named init parameter, in
+  a struct within the struct; a carrier struct is the same shape spelled
+  with a struct — every field assigns a same-named init parameter, in
   order, and every field stays in the tier. A compound **return** crosses
-  back as a tuple; a class-typed return refuses ("name the tuple"),
+  back as a tuple; a struct-typed return refuses ("name the tuple"),
   because a C value cannot carry an object identity. Identical layouts
   share one `typedef`.
 - **Callbacks**: an interface-typed parameter expands to two adjacent C
@@ -77,7 +77,7 @@ widest tier:
   tier.
 
 Every externally linkable declaration of the program — its defs, foreign
-symbols, tail-call clusters, class constructors and methods, and the
+symbols, tail-call clusters, struct constructors and methods, and the
 struct typedefs — is also written to `.emo-build/emo_defs.h`, so an FFI
 shim compiles against the compiler's own declarations: a signature that
 drifts breaks at cc time in both directions instead of silently at run

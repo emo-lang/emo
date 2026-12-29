@@ -72,7 +72,7 @@ def read_key() (R, (Key, Int64))
 
 Raw mode 让按键按下即到达;不开 raw mode 时终端自己的行规程仍然生效，`read_key` 看到的是整行。只有在 raw mode 开着时，Ctrl-C 才以 `Key.ctrl`、code `3` 的形式交给程序。
 
-解码器识别终端为方向键、Home/End、Insert/Delete、Page Up/Page Down、F1–F12、Shift-Tab 与 Alt+按键发送的序列。Esc 之后 50 毫秒内没有下一字节就是 `Key.escape`——区分单个 Esc 与序列开头，这是终端的惯例做法。修饰键参数(`Esc [ 1 ; 5 A` 之类)会解码进按键的 code：`Key` 成员仍是基础按键，code 携带修饰位掩码;Ctrl-Up 是 `(Key.up, 2)`，Shift-Left 是 `(Key.left, 1)`。鼠标报告与 bracketed paste 由输入事件表面(`read_event`/`poll_event`)解码;`read_key` 对它们回答 `Key.unknown`。焦点事件不解码。
+解码器识别终端为方向键、Home/End、Insert/Delete、Page Up/Page Down、F1–F12、Shift-Tab 与 Alt+按键发送的序列。Esc 之后 50 毫秒内没有下一字节就是 `Key.escape`——区分单个 Esc 与序列开头，这是终端的惯例做法。修饰键参数(`Esc [ 1 ; 5 A` 之 struct)会解码进按键的 code：`Key` 成员仍是基础按键，code 携带修饰位掩码;Ctrl-Up 是 `(Key.up, 2)`，Shift-Left 是 `(Key.left, 1)`。鼠标报告与 bracketed paste 由输入事件表面(`read_event`/`poll_event`)解码;`read_key` 对它们回答 `Key.unknown`。焦点事件不解码。
 
 ## 输入事件
 
@@ -80,7 +80,7 @@ Raw mode 让按键按下即到达;不开 raw mode 时终端自己的行规程仍
 enum EventKind { key, mouse_down, mouse_up, mouse_move, wheel_up,
                  wheel_down, paste, resize, tick }
 
-class Event {
+struct Event {
   def init(kind EventKind, key Key, code Int64, button Int64, x Int64,
            y Int64, mods Int64, text String)
   def kind() EventKind

@@ -30,7 +30,7 @@ implements, so the package declares both hosted targets.
 ## The surface
 
 ```emo
-class WaitGroup {
+struct WaitGroup {
   def init(n Int64)
   def done() Void
   def wait() Void

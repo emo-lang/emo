@@ -15,7 +15,7 @@ const empty_times Array[(Int64, Int64)] = []
 // restricted, a day matches if either does; otherwise the restricted
 // one must match. Phrase and structured schedules never set both, so
 // the OR is reachable only through cron("...").
-class Schedule {
+struct Schedule {
   def init(times Array[(Int64, Int64)], days Array[Int64], months Array[Int64], weekdays Array[Int64], boot Bool) {
     self.time_list = times
     self.day_list = days
@@ -248,7 +248,7 @@ def next_runs(s Schedule, now time.Time, count Int64) (R, Array[time.Time]) {
 
 // The named structured surface: `schedule().with_weekdays([monday, friday])`
 // and friends, finished by `build()`. Unset dimensions mean "any".
-class ScheduleBuilder {
+struct ScheduleBuilder {
   def init(hours Array[Int64], minutes Array[Int64], days Array[Int64], months Array[Int64], weekdays Array[Int64]) {
     self.hours_v = hours
     self.minutes_v = minutes

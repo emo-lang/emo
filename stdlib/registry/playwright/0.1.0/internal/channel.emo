@@ -27,14 +27,14 @@ import "websocket"
 
 // One entry of the object table: what the driver created and the
 // initializer it introduced it with.
-class Obj {
+struct Obj {
   def init(type_name String, initializer json.Json) {
     self.type_name = type_name
     self.initializer = initializer
   }
 }
 
-class Conn {
+struct Conn {
   def init(ws websocket.Websocket) {
     self.ws = ws
     self.objects = Map.new()

@@ -17,7 +17,7 @@ the manifest's `deps` block.
 
 ## Values
 
-A decoded document is a `Json`: an interface over one class per JSON
+A decoded document is a `Json`: an interface over one struct per JSON
 kind — `JsonNull`, `JsonBool`, `JsonInt`, `JsonFloat`, `JsonString`,
 `JsonArray`, `JsonObject` — discriminated by the `JsonKind` enum. The
 scalar accessors live on the interface, so a payload is one call away
@@ -30,8 +30,8 @@ def as_float64() Float64
 def as_string() String
 ```
 
-Arrays and objects carry their containers on the concrete classes,
-read through `is()` into the class:
+Arrays and objects carry their containers on the concrete structs,
+read through `is()` into the struct:
 
 ```emo
 const (R.ok, doc) = json.decode(text)

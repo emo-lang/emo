@@ -9,7 +9,7 @@
 // mutated through the word layer's stores, the same way plot's buffer
 // mutates the List it holds.
 
-class Digest {
+struct Digest {
   def init(is224 Bool) {
     self.is224 = is224
     self.box = Bytes.new(112)
@@ -127,7 +127,7 @@ def sha224(data Bytes) Bytes {
 // the initial words; the state box follows the same layout as
 // Digest's at the wider sizes — state at 0, the pending block at 64,
 // the pending count at 192, the total at 200.
-class Wide {
+struct Wide {
   def init(outlen Int64) {
     self.outlen = outlen
     self.box = Bytes.new(208)

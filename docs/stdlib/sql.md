@@ -18,15 +18,15 @@ the manifest's `deps` block.
 
 ## The tree
 
-`parse` returns a `Stmt`: an interface over one class per statement
+`parse` returns a `Stmt`: an interface over one struct per statement
 kind — `Select`, `CreateTable`, `Insert`, `Update`, `Delete`, `Begin`,
 `Commit`, and `Rollback` — discriminated by the `StmtKind` enum. Within a statement, expressions
-are `Expr` nodes (one class per `ExprKind`) and table references are
-`TableRef` nodes (one class per `TableKind`).
+are `Expr` nodes (one struct per `ExprKind`) and table references are
+`TableRef` nodes (one struct per `TableKind`).
 All three interfaces answer `to_string()`, the canonical SQL
 rendering: uppercase keywords, explicit join kinds, `AS` on aliases.
 Node fields are public and frozen after construction; read the
-concrete class behind an `Expr` through `is()` narrowing:
+concrete struct behind an `Expr` through `is()` narrowing:
 
 ```emo
 const (R.ok, stmt) = sql.parse("SELECT name, count(*) AS n FROM users GROUP BY name")

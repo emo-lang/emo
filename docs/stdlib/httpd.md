@@ -42,7 +42,7 @@ const server = httpd.serve(listener) -> (req httpd.Request) {
 own process; `server.wait()` is what blocks:
 
 ```emo
-class Server {
+struct Server {
   def stop() (R, Server)   // close the listener; live connections finish
   def wait() Server        // join the drain: every in-flight request done
 }
@@ -99,7 +99,7 @@ dropped, and the server keeps accepting the next one.
 Every handler receives one whole `Request`:
 
 ```emo
-class Request {
+struct Request {
   // fields: method String, target String, path String, query Map[String, String],
   //         proto String, headers Array[(String, String)], body String,
   //         params Map[String, String]

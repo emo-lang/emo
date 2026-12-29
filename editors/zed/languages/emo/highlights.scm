@@ -11,7 +11,7 @@
   "def"
   "const"
   "var"
-  "class"
+  "struct"
   "interface"
   "enum"
   "emo"
@@ -72,7 +72,7 @@
 ((type_identifier) @type.builtin
   (#match? @type.builtin "^(Int64|Int32|Byte|Float64|Float32|Bool|Char|String|Bytes|Pid|Void|Any|Block|Box|Array|List|Map|ArrayBuilder|Atomic|TcpConn|TcpListener|UdpSocket|Exception)$"))
 
-(class_declaration
+(struct_declaration
   name: (type_identifier) @type)
 
 (interface_declaration

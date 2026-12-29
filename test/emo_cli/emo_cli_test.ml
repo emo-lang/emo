@@ -281,13 +281,13 @@ let repl_tests =
         let text = Buffer.contents out in
         Alcotest.(check bool) "raise reported" true (contains text "E3010");
         Alcotest.(check bool) "env survives" true (contains text "= 6"));
-    tc "classes register in the repl" (fun () ->
+    tc "structs register in the repl" (fun () ->
         let out = Buffer.create 128 in
         Emo_cli.repl_loop ~prompt:false
           ~input:
             (queue_input
                [
-                 "class Greeter {";
+                 "struct Greeter {";
                  "  def init() {}";
                  "";
                  "  def greet() String {";
@@ -964,7 +964,7 @@ let wasi_examples_tests =
    the standalone binary, byte-for-byte against expected.txt. Skips
    when cc is absent. The list names the backend's current support
    set; it grows task by task (T23.1: hello_world, T23.3: if_expr,
-   T23.5: objects, language_tour — classes, interfaces, enums, case
+   T23.5: objects, language_tour — structs, interfaces, enums, case
    with guards, closures, and array append; T23.6: shop, function_group
    — multi-file modules, the internal/ subtree, const aliases, and
    `emo` groups; T23.7: bit_ops, bytes, fixed_width — the bitwise
@@ -2980,7 +2980,7 @@ case emo.net_tls_connect("localhost", listener.port(), 5.0) {
              (Printf.sprintf "env SSL_CERT_FILE=%s %s" (Filename.quote ca)
                 (Filename.quote bin)))
           "echo: loopback\ndone\n");
-    (* The TLS gate's reachability walk must follow class and interface
+    (* The TLS gate's reachability walk must follow struct and interface
        method bodies: a TLS call one method deep used to leave the flag
        false, so the binary linked without TLS and answered "not
        supported on this target" at run time. *)
@@ -3016,7 +3016,7 @@ interface Dialer {
   def dial(port Int64) (R, TcpConn)
 }
 
-class TlsDialer {
+struct TlsDialer {
   def init() {
   }
 
@@ -3074,9 +3074,9 @@ case use(TlsDialer.new(), listener.port()) {
              (Printf.sprintf "env SSL_CERT_FILE=%s %s" (Filename.quote ca)
                 (Filename.quote bin)))
           "echo: method\ndone\n");
-    (* Constructor calls name the emitter's `<Class>__new` wrapper; the
-       walk must arrive at the IR's `<Class>__init` body behind it. *)
-    tc "a TLS call inside a class init still links TLS on c" (fun () ->
+    (* Constructor calls name the emitter's `<Struct>__new` wrapper; the
+       walk must arrive at the IR's `<Struct>__init` body behind it. *)
+    tc "a TLS call inside a struct init still links TLS on c" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let cclibs =
           match Lazy.force tls_cclibs with
@@ -3124,7 +3124,7 @@ def serve(listener TcpListener) Void {
   }
 }
 
-class Dialer {
+struct Dialer {
   def init(port Int64) {
     case net.tls_connect("localhost", port, 5.0) {
       (R.error, why) then { println("connect failed: ${why}") }
@@ -3513,13 +3513,13 @@ interface Greeter {
   def greet(name String, n Int64) String
 }
 
-class Loud {
+struct Loud {
   def greet(name String, n Int64) String {
     return "LOUD " + name + " x" + n.to_string()
   }
 }
 
-class Polite {
+struct Polite {
   def greet(name String, n Int64) String {
     return "hi " + name
   }
@@ -3549,11 +3549,11 @@ run_greet(Polite.new(), 1)
                  err));
   ]
 
-(* The struct shapes (CHECK.md, 2026-10-11): a tuple or a carrier class
+(* The struct shapes (CHECK.md, 2026-10-11): a tuple or a carrier struct
    crosses the C ABI as a struct by value, and a struct result returns
    as a tuple — the typedefs land in emo_defs.h, so the shim compiles
    against the real layouts, and cc owns the ABI classification. The
-   fixture exercises all three directions: a tuple by value, a class
+   fixture exercises all three directions: a tuple by value, a struct
    in and a struct out, and a nested-tuple shape. Skips without cc. *)
 
 (* The reclamation gate (CHECK.md, the T23.5 discipline): the runtime
@@ -3576,7 +3576,7 @@ let c_recycle_tests =
           {|
 foreign def live() Int64 = "emo_identity_live_count"
 
-class Point {
+struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -3642,7 +3642,7 @@ interface VNode {
   def style() Map[String, Float64]
 }
 
-class VLeaf {
+struct VLeaf {
   def init(kind String, text String, style Map[String, Float64]) {
     self.kind = kind
     self.text = text
@@ -3662,7 +3662,7 @@ class VLeaf {
   }
 }
 
-class VColumn {
+struct VColumn {
   def init(style Map[String, Float64], children Array[VNode]) {
     self.style = style
     self.children = children
@@ -3713,7 +3713,7 @@ def view(nodes Int64) VNode {
   return column(panels([], 0, nodes / 20, 20))
 }
 
-class Draw {
+struct Draw {
   def init(kind String, text String, y Float64) {
     self.kind = kind
     self.text = text
@@ -3721,7 +3721,7 @@ class Draw {
   }
 }
 
-class Laid {
+struct Laid {
   def init(cmds Array[Draw], cursor Float64) {
     self.cmds = cmds
     self.cursor = cursor
@@ -3849,7 +3849,7 @@ emo_shape2 emo_test_stretch(emo_shape3 s) {
         let oc = open_out_bin entry in
         output_string oc
           {|
-class Point {
+struct Point {
   def init(x Float64, y Float64) {
     self.x = x
     self.y = y
@@ -7314,13 +7314,13 @@ let cross_target_refusal_tests =
     mixed_kind_targets
 
 (* The gradual paths the shape tests never learned (2026-11-25): an
-   instance that arrives through a mailbox binding has no static class,
+   instance that arrives through a mailbox binding has no static struct,
    and its field read refused the build with an internal error; a Map
    arriving the same way had two doors. Both lower through the runtime
-   now, and a read no class can answer refuses with the interpreter's
+   now, and a read no struct can answer refuses with the interpreter's
    own words: on wasm the target's `ABORT: …` and exit 1. *)
 let gradual_field_source =
-  {|class Point {
+  {|struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -7381,7 +7381,7 @@ let gradual_map_out =
    2\n"
 
 let gradual_lack_source =
-  {|class Point {
+  {|struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -7438,7 +7438,7 @@ let cross_target_gradual_tests =
       (answers "3\n4\n");
     wasm_case "the gradual Map's whole surface answers" gradual_map_source
       (answers gradual_map_out);
-    wasm_case "a field no class carries refuses in words" gradual_lack_source
+    wasm_case "a field no struct carries refuses in words" gradual_lack_source
       (refuses "ABORT: " "`Point` has no field `z`" 1);
   ]
 
@@ -7664,7 +7664,7 @@ let metal_sibling_scope_source =
   return out
 }
 
-class Digest {
+struct Digest {
   def init(is224 Bool) {
     self.box = Bytes.new(112)
   }
@@ -8298,12 +8298,12 @@ let atomic_wasm_tests =
 (* The riscv64 leg (T1.6): the real lowering — amoswap, LR/SC, fence —
    as runtime helpers in the freestanding image, booted under QEMU and
    read back through the serial transport the riscv64 goldens use. The
-   second program reaches the cells through class fields, where the
+   second program reaches the cells through struct fields, where the
    emitter loses the static type and the runtime dispatches by name,
    and crosses Int64's upper bound under the wrap rule. *)
 let atomic_riscv64_dynamic_source =
   {|
-class Counter {
+struct Counter {
   def init(cell Atomic) {
     self.cell = cell
   }
@@ -8392,7 +8392,7 @@ let atomic_riscv64_tests =
    names. *)
 let atomic_refusal_type_source =
   {|
-class Point {
+struct Point {
   def init(x Int64) {
     self.x = x
   }
@@ -8444,7 +8444,7 @@ let atomic_refusal_type_expected =
 
 let atomic_refusal_new_source =
   {|
-class Point {
+struct Point {
   def init(x Int64) {
     self.x = x
   }
@@ -9550,7 +9550,7 @@ let value_churn_tests =
 (* The freelist walk's cap (TOFIX T-14): the Strings and the raw
    builders' arrays joined the freelist with the round, so one released
    array of six thousand boxed cells sits on the chain at once and the
-   next allocation of another size class walks past every one of them.
+   next allocation of another size struct walks past every one of them.
    The cap was 4096 — sized when a carve was 64 KiB — and the walk
    named the honest chain a cycle (`freelist cycle in emo_alloc's
    serving walk`); it is 0x400000 now, four times the largest arena's
@@ -9578,7 +9578,7 @@ let value_cap_tests =
   [
     tc
       "riscv64: an allocation walks past six thousand freed blocks of another \
-       class" (fun () ->
+       struct" (fun () ->
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
         let entry = scratch_entry "riscv64-value-cap" value_cap_source in
         let elf = Filename.concat (Filename.dirname entry) "app.elf" in
@@ -9873,7 +9873,7 @@ let cross_target_is_kinds =
 
 let void_body_source =
   {|
-class Boxed {
+struct Boxed {
   def value() Int64 { return 7 }
 }
 def bound() Void {
@@ -10230,7 +10230,7 @@ println(first(m.get("k")))
 |},
       "argument `xs` expects Array[Int64], got String" );
     ( "method_param",
-      {|class Greeter {
+      {|struct Greeter {
   def greet(name String) String { return "hi " + name }
 }
 const g = Greeter.new()
@@ -10242,7 +10242,7 @@ println(g.greet(m.get("k")))
       {|interface Incr {
   def inc(n Int64) Int64
 }
-class Inc {
+struct Inc {
   def inc(n Int64) Int64 { return n + 1 }
 }
 const c Incr = Inc.new()
@@ -10272,12 +10272,12 @@ println(spin(3, m.get("good")))
   ]
 
 let arg_bind_ok_source =
-  {|class Boxy {
+  {|struct Boxy {
   def init(n Int64) {
     self.v = n
   }
 }
-class Greeter {
+struct Greeter {
   def greet(name String) String { return "hi " + name }
 }
 def shout(text String) Int64 { return text.length() }
@@ -10466,7 +10466,7 @@ let debug_quote_map_out =
    \"v\\007\\013\\014\\037\127\\n\\t\\r\"}\n"
 
 let debug_quote_inst_source =
-  {|class Box2 {
+  {|struct Box2 {
   def init(s String, m String) {
     self.s = s
     self.m = m
@@ -10520,7 +10520,7 @@ println(xs)
 let debug_quote_nested_list_out = "{\"xs\": List[\"l1\", \"l2\"]}\nList[l1, l2]\n"
 
 let debug_quote_nested_inst_source =
-  {|class Holder {
+  {|struct Holder {
   def init() {
     self.arr = ["a", "b"]
     self.pair = ("x", "y")

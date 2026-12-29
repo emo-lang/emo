@@ -2,7 +2,7 @@
 // Two interfaces, one method each, with no implementation and no
 // dependency — the vocabulary every package that moves bytes shares.
 //
-// Satisfaction is structural: a class with a matching read or write
+// Satisfaction is structural: a struct with a matching read or write
 // satisfies the interface without naming it, so os.File, bytes.Reader,
 // bytes.Sink, and every buffered bufio.Reader answer here by shape.
 //

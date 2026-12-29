@@ -228,7 +228,7 @@ other descriptor plumbing; `pipe` itself hands the stream layer.
 Unbuffered: every `read` and `write` crosses to the kernel.
 
 ```emo
-class File {
+struct File {
   def fd() Int64
   def read(n Int64) String
   def write(data String) Int64

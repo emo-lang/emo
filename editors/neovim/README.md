@@ -96,7 +96,7 @@ lazy.nvim, `:Lazy` also lists the plugin as a local plugin.
   numbers and their radixes, string interpolation (including nested braces),
   `predicate?` names, and the language's case conventions. There is no
   tree-sitter parser; the language server refines these colours with semantic
-  tokens for user-defined classes, enums, interfaces, functions, and
+  tokens for user-defined structs, enums, interfaces, functions, and
   parameters.
 - **Indentation.** `=`, `o`, and `O` indent by braces, and a brace inside a
   string, character, or comment does not open a block.
@@ -107,7 +107,7 @@ lazy.nvim, `:Lazy` also lists the plugin as a local plugin.
   `import` binds, so `ti` completes `time`, and the root of a sibling
   module's path in the same package), the next segment of a module path
   under a dot (`src.` reaches `lib` where `src/lib.emo` lives), members
-  after `.` (class methods and fields, group members, module members), and
+  after `.` (struct methods and fields, group members, module members), and
   package names inside `import "..."`. Nothing pops up while typing:
   `<C-n>`, `<C-p>`, and Tab off indentation ask for the candidates (`<C-n>`
   and Tab move to the next one, `<C-p>` to the previous), and typing on

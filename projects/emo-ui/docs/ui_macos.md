@@ -27,7 +27,7 @@ def backend(title String, width Float64, height Float64, script String) ui.Backe
 ```
 
 ```emo
-class Mac {
+struct Mac {
   def init(title String, width Float64, height Float64, script String)
   def mount(root ui.Node, events ui.Events)
   def patch(old ui.Node, next ui.Node)

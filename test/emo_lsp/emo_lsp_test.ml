@@ -81,7 +81,7 @@ let test_uri_roundtrip () =
 (* ---- Declaration index ---------------------------------------------- *)
 
 let source =
-  {|class User {
+  {|struct User {
   def init(name String) {
     self.name = name
   }
@@ -113,7 +113,7 @@ let test_index_symbols () =
     List.map (fun (s : Lsp_index.symbol) -> s.Lsp_index.name) symbols
   in
   let has name = List.mem name names in
-  Alcotest.(check bool) "class User" true (has "User");
+  Alcotest.(check bool) "struct User" true (has "User");
   Alcotest.(check bool) "method greet" true (has "greet");
   Alcotest.(check bool) "field name" true (has "name");
   Alcotest.(check bool) "group Math" true (has "Math");
@@ -324,7 +324,7 @@ let parse_like_server ~file source =
   Emo_parser.parse_program_with_diagnostics ~file ~source
 
 let test_builtin_member_completion () =
-  (* `s.length` with `s: String` — the receiver carries no class
+  (* `s.length` with `s: String` — the receiver carries no struct
      declaration, so completion answers from the language's method
      surface, signatures typed the way the checker types them. *)
   let text = "def shout(s String) Int64 {\n  return s.length()\n}" in
@@ -413,14 +413,14 @@ let test_bare_dot_completion_source () =
     "a spelled member is left alone" partial
     (Lsp_completion.completion_source partial (String.length partial))
 
-let test_unsaved_class_member_completion () =
-  (* the class lives only in the open buffer — no manifest, nothing on
+let test_unsaved_struct_member_completion () =
+  (* the struct lives only in the open buffer — no manifest, nothing on
      disk — and the receiver ends in a bare dot: the members answer from
      the buffer itself, not from an index that never saw it *)
   let text =
     String.concat "\n"
       [
-        "class Point {";
+        "struct Point {";
         "  def init(x Int64, y Int64) {";
         "    self.x = x";
         "    self.y = y";
@@ -495,11 +495,11 @@ let test_chain_receiver_completion () =
     complete "const client = http.with_proxy(\"127.0.0.1:7892\")\n  client."
   in
   Alcotest.(check bool)
-    "binding initialized by module call completes its class" true
+    "binding initialized by module call completes its struct" true
     (has "with_timeout" via_binding);
   let local_chain =
     let text =
-      "class Point {\n\
+      "struct Point {\n\
       \  def init(x Int64) {\n\
       \    self.x = x\n\
       \  }\n\
@@ -527,7 +527,7 @@ let test_chain_receiver_completion () =
       ~items ~offset:pos ~text ~registry:None
   in
   Alcotest.(check bool)
-    "buffer class method result after call" true
+    "buffer struct method result after call" true
     (completion_item_named "moved" local_chain <> None);
   let hover_src =
     "import \"http\"\n\
@@ -604,8 +604,8 @@ let test_destructured_binding_resolution () =
   | [] -> Alcotest.fail "no symbol for later doc receiver"
 
 let test_qualified_receiver_container () =
-  (* `points.Point.new(...)` names the class through its module path, and
-     the module segments must not be mistaken for the class's own name *)
+  (* `points.Point.new(...)` names the struct through its module path, and
+     the module segments must not be mistaken for the struct's own name *)
   let text = "const p = points.Point.new()" in
   Alcotest.(check (option string))
     "container from a module path" (Some "points.Point")
@@ -1429,8 +1429,8 @@ let () =
           tc "builtin literal completion" test_builtin_literal_completion;
           tc "partial member completion" test_partial_member_completion;
           tc "bare dot completion source" test_bare_dot_completion_source;
-          tc "unsaved class member completion"
-            test_unsaved_class_member_completion;
+          tc "unsaved struct member completion"
+            test_unsaved_struct_member_completion;
           tc "chain receiver completion" test_chain_receiver_completion;
           tc "destructured binding resolution"
             test_destructured_binding_resolution;

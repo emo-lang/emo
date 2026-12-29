@@ -2,8 +2,8 @@ import "float"
 
 // The yaml package: decode and encode YAML 1.2 (core schema) into a
 // Yaml value tree that mirrors the json package's design — one
-// interface, one class per kind, scalar accessors on the interface,
-// containers read through `is()` into the concrete class. Pure Emo
+// interface, one struct per kind, scalar accessors on the interface,
+// containers read through `is()` into the concrete struct. Pure Emo
 // over the shared runtimes; the float package carries the exact-decimal
 // conversion.
 //
@@ -27,7 +27,7 @@ enum YamlKind { ynull, ybool, yint, yfloat, ystring, yarray, yobject }
 // The accessors live on the interface: the scalar `as_*` accessors,
 // and `get` — every kind answers it, the non-objects raising like the
 // scalar mismatches do. Container traversal beyond `get` (items,
-// entries) stays on the concrete classes behind `is()` narrowing.
+// entries) stays on the concrete structs behind `is()` narrowing.
 interface Yaml {
   def kind() YamlKind
   def is_null?() Bool
@@ -39,7 +39,7 @@ interface Yaml {
   def get(key String) Yaml
 }
 
-class YamlNull {
+struct YamlNull {
   def kind() YamlKind {
     return YamlKind.ynull
   }
@@ -81,7 +81,7 @@ class YamlNull {
   }
 }
 
-class YamlBool {
+struct YamlBool {
   def init(value Bool) {
     self.value = value
   }
@@ -130,7 +130,7 @@ class YamlBool {
   }
 }
 
-class YamlInt {
+struct YamlInt {
   def init(value Int64) {
     self.value = value
   }
@@ -176,7 +176,7 @@ class YamlInt {
   }
 }
 
-class YamlFloat {
+struct YamlFloat {
   def init(value Float64) {
     self.value = value
   }
@@ -222,7 +222,7 @@ class YamlFloat {
   }
 }
 
-class YamlString {
+struct YamlString {
   def init(value String) {
     self.value = value
   }
@@ -268,7 +268,7 @@ class YamlString {
   }
 }
 
-class YamlArray {
+struct YamlArray {
   def init(items Array[Yaml]) {
     self.items = items
   }
@@ -317,7 +317,7 @@ class YamlArray {
   }
 }
 
-class YamlObject {
+struct YamlObject {
   def init(entries Array[(String, Yaml)]) {
     self.entries = entries
   }

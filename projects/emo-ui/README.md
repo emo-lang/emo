@@ -46,7 +46,7 @@ backend** lives in [`projects/emo-desktop`](../emo-desktop) and runs the
 same convergence corpus through the Elm loop on the pixel surface, on
 the four hosted targets and on the metal (emo-desktop A7–A10).
 `ui.emo` is the node spine — a `Node` interface plus the `Column`, `Row`, `Text`,
-`Button`, `TextInput`, `Image`, `Spacer`, `Scroll` and `Canvas` classes with their
+`Button`, `TextInput`, `Image`, `Spacer`, `Scroll` and `Canvas` structs with their
 positional lowercase constructors — the typed `Style` with its `style()` factory
 and `with_*` copies, the layout vocabulary (`Align`, and padding, gap, grow,
 width and height on the style), the `Backend` interface (`mount`/`patch`/`run`),
@@ -155,9 +155,9 @@ A tree is rebuilt on every event, and `ui.diff` (2026-11-24) is how a backend
 that keeps its widgets knows which old node each new one continues: it lays the
 old tree against the new one and answers a `Patch` for every slot of the new
 tree. Identity is position and kind — a child continues the unkeyed child that
-held its position among its unkeyed siblings, when the two are of the same class
+held its position among its unkeyed siblings, when the two are of the same struct
 — and `ui.keyed(key, node)` overrides position for a child that reorders,
-arrives or leaves. A slot whose class changed is replaced, and two children
+arrives or leaves. A slot whose struct changed is replaced, and two children
 under one key raise. `debug.diff_text` renders a diff as text, so `golden/` pins
 the matching on every target the way it pins the tree. The package reference is
 [`docs/ui.md`](docs/ui.md).
@@ -198,8 +198,8 @@ a key the toolkit does not consume rides as the key, both on the tag
 a *factory* that builds the message from the delivery, under a name of
 its choosing, and the name — not the value — is what the tag dedups on,
 so a field keeps one tag however often its contents change. The
-messages of a loop that takes typed text are classes rather than an
-enum (`is()` raises on an enum member), a field-less class still dedups
+messages of a loop that takes typed text are structs rather than an
+enum (`is()` raises on an enum member), a field-less struct still dedups
 because equality on instances is structural, and the raw loop refuses a
 payload because its message is the tag itself. A backend that owns the
 widget keeps the keystrokes: a kept field's text is written back only
@@ -235,7 +235,7 @@ targets.
 
 `debug.emo` is the headless backend (T48.3): `render(node)` turns a tree into
 stable text — one node per line, two spaces per level, the node's own props then
-a style summary in a fixed field order — and the `Debug` class implements
+a style summary in a fixed field order — and the `Debug` struct implements
 `Backend` over that text, logging every tree the loop hands it instead of
 printing it, so the caller decides when text reaches stdout. Its `run()` drives
 nothing, because headless means there is no input source: an event is stepped by
@@ -316,7 +316,7 @@ on the `c` target landed with step 49 (`CHECK.md`).
 `gtk/` is the GTK 4 backend (T48.9), a package of its own — `emo/ui_gtk`,
 pinned against `emo/ui`, declaring the `c` target and the `gtk4` pkg-config
 module. It is the same shape as the macOS package: `box.emo` carries the point
-model, `ui_gtk.emo` the same ten foreign verbs and the `Gtk` class, and
+model, `ui_gtk.emo` the same ten foreign verbs and the `Gtk` struct, and
 `shim.c` the C side. GTK is already C, so the shim is thinner — the signal
 handler and the self-driving script are what Emo cannot name — and `place`
 applies x and y unchanged, because GtkFixed's origin is already the top left.

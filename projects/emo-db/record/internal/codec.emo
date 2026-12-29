@@ -6,13 +6,13 @@
 // silent default.
 //
 // The writer is growable because a row's length depends on its values;
-// a Bytes buffer is fixed-length, so the class grows by doubling and
+// a Bytes buffer is fixed-length, so the struct grows by doubling and
 // copies. The writer and reader are package machinery — callers use
-// the table API, not these classes.
+// the table API, not these structs.
 
 const initial_capacity = 64
 
-class Buf {
+struct Buf {
   def init() {
     self.buf = Box.new(Bytes.new(initial_capacity))
     self.len = Box.new(0)
@@ -121,7 +121,7 @@ class Buf {
   }
 }
 
-class Reader {
+struct Reader {
   def init(data Bytes) {
     self.data = data
     self.pos = Box.new(0)
@@ -217,7 +217,7 @@ class Reader {
 // so no validation is needed for a value that came from one.
 
 // The one-value helpers the catalog's counter writes use; the writer
-// classes carry the general path.
+// structs carry the general path.
 def u64(v Int64) Bytes {
   const b = Buf.new()
   b.u64be(v)

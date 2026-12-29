@@ -172,7 +172,7 @@ def common_prefix(cands Array[String]) String {
 // walk suspends — plus the completion's live sources (the session's
 // function names, refreshed by the driver before every read, so the
 // module stays out of the session's own dependency lane).
-class Editor {
+struct Editor {
   def init() {
     self.buf = Box.new("")
     self.pos = Box.new(0)

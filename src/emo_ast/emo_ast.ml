@@ -172,7 +172,7 @@ and item_desc =
     (* file-level `import "owner/name"`; the short name enters scope *)
   | Item_def of fun_def
   | Item_foreign of foreign_def
-  | Item_class of class_def
+  | Item_struct of struct_def
   | Item_interface of interface_def
   | Item_enum of enum_def
   | Item_emo_group of emo_group
@@ -194,8 +194,8 @@ and fun_def = {
   def_return : type_decl option;
   def_body : stmt list;
 }
-(** A `def` — at top level, in a class, or the class's `init` (whose return type
-    is [None]; it returns the class it constructs). *)
+(** A `def` — at top level, in a struct, or the struct's `init` (whose return type
+    is [None]; it returns the struct it constructs). *)
 
 and method_sig = {
   sig_span : Emo_support.Span.t;
@@ -206,19 +206,19 @@ and method_sig = {
 (** A method signature inside an `interface` — a name, parameters, and a
     required return type, with no body. *)
 
-and class_def = {
-  class_span : Emo_support.Span.t;
-  class_name : string;
-  class_type_params : string list;
-  (* the names in `[T, U]` after the class's name — type parameters, usable
-     as types inside this class's signatures alone; empty for a class that
+and struct_def = {
+  struct_span : Emo_support.Span.t;
+  struct_name : string;
+  struct_type_params : string list;
+  (* the names in `[T, U]` after the struct's name — type parameters, usable
+     as types inside this struct's signatures alone; empty for a struct that
      declares none *)
-  class_init : fun_def option; (* None for stateless classes *)
-  class_methods : fun_def list;
-  class_fields : field list;
+  struct_init : fun_def option; (* None for stateless structs *)
+  struct_methods : fun_def list;
+  struct_fields : field list;
 }
-(** A `class`: at most one [class_init] (a duplicate is an error), any number of
-    methods, and the fields [class_init] assigns. *)
+(** A `struct`: at most one [struct_init] (a duplicate is an error), any number of
+    methods, and the fields [struct_init] assigns. *)
 
 and field = { field_name : string; field_span : Emo_support.Span.t }
 

@@ -9,9 +9,9 @@ Emo borrows Go's *mechanisms* and keeps its own *surface*. The
 mechanics that make a language small and predictable are here:
 
 - **One way to declare things.** `def` for functions and methods,
-  `class` for types, `interface` for contracts, `enum` for closed sets,
+  `struct` for value types, `interface` for contracts, `enum` for closed sets,
   and `emo` for stateless function groups. Every call has parentheses.
-- **Structural interfaces, no inheritance.** A class satisfies an
+- **Structural interfaces, no inheritance.** A struct satisfies an
   interface by having the methods; there is no `implements` clause, no
   superclass, and no method promotion. Reuse comes from composition and
   duck-typed functions.
@@ -20,7 +20,7 @@ mechanics that make a language small and predictable are here:
   There are no import lists, no export lists, and no visibility
   keywords.
 - **No type ceremony.** Parameterized types are declaration vocabulary,
-  the builtin containers and a class's own type parameters alike; every
+  the builtin containers and a struct's own type parameters alike; every
   use is checked against the types it gets, and an application rarely
   spells a type.
 - **A small toolchain.** One `emo` binary carries the standard library
@@ -128,7 +128,7 @@ It opens with a ten-minute quick start, then ten short chapters:
 - values, bindings, and strings;
 - control flow;
 - functions, arrow blocks, and tuples;
-- classes and structural interfaces;
+- structs and structural interfaces;
 - enums and `case`;
 - collections (`Array`, `ArrayBuilder`, `Map`);
 - errors as `(R.ok, ...)` / `(R.error, ...)` values;

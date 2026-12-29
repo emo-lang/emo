@@ -31,7 +31,7 @@
 // The one connection a program opens: the socket's reading end, the
 // codec's counters, and the registry's seat. The display object is
 // the wire's own id 1; the ids this client allocates start at 2.
-class Conn {
+struct Conn {
   def init(side Side, next_id Int64, display_id Int64) {
     self.side = side
     self.next_id = Box.new(next_id)
@@ -127,7 +127,7 @@ def put_u32(dst Bytes, off Int64, v Int64) Int64 {
 // creation, the keymap's arrival) carry exactly one, and the shape
 // says so instead of a queue nobody fills. A protocol needing two
 // grows the shape then.
-class Message {
+struct Message {
   def init(oid Int64, opcode Int64) {
     self.data = Box.new(Bytes.new(64))
     self.cap = Box.new(64)
@@ -293,8 +293,8 @@ def get_u32(src Bytes, off Int64) Int64 {
 // the fds that rode beside them. Every read goes through recvmsg —
 // the fd's ancillary data rides any read, and a read that dropped it
 // would be the silent kind of loss — so the framing belongs to this
-// class, and the client and the mock compositor share it.
-class Side {
+// struct, and the client and the mock compositor share it.
+struct Side {
   def init(conn TcpConn) {
     self.conn = conn
     self.buf = Box.new(Bytes.new(0))
@@ -375,7 +375,7 @@ class Side {
 // that lies about its own argument lengths is protocol corruption —
 // the accessors raise on it, loudly, because a silent shift by four
 // bytes is the one failure a wire must never dress up.
-class Event {
+struct Event {
   def init(side Side, oid Int64, opcode Int64, body Bytes) {
     self.oid = oid
     self.opcode = opcode
@@ -412,7 +412,7 @@ def next_event(side Side) (R, Event) {
 // grammar names them. Each take answers the value and moves the
 // cursor; nothing rewinds. The fd queue arrives shared — the Side's
 // own deque, so frames decoded later see fds received later.
-class Args {
+struct Args {
   def init(data Bytes, fds List[Int64]) {
     self.data = data
     self.at = Box.new(0)
@@ -508,7 +508,7 @@ class Args {
 
 // The registry's globals as the handshake collected them: one entry
 // per advertisement, the interface's name the lookup key.
-class Globals {
+struct Globals {
   def init() {
     const items List[(Int64, String, Int64)] = List.new([])
     self.items = items
@@ -1257,7 +1257,7 @@ def km_skip_space(b Bytes, i Int64) Int64 {
 
 // The keysym name a keycode carries, or "": unknown keycode, a row
 // the parse could not read. The upper name rides the shift state.
-class Keymap {
+struct Keymap {
   def init(codes Array[(String, Int64)], syms Array[(Int64, String, String)]) {
     self.codes = codes
     self.syms = syms

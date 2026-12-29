@@ -5,15 +5,15 @@
 Type declarations and function signatures are order-independent; top-level
 value bindings are order-dependent.
 
-- **Types and function signatures are pre-registered.** `class`, `interface`,
+- **Types and function signatures are pre-registered.** `struct`, `interface`,
   `enum`, and `def` / `foreign` declarations are collected before member
   signatures and bodies are checked (`preregister_types`). A signature or body
   may therefore reference a type or function declared later in the module, and
   types may reference one another in any order — including parameterized
-  positions such as `Array[Price]` or mutual class references:
+  positions such as `Array[Price]` or mutual struct references:
 
   ```emo
-  class Client {
+  struct Client {
     def init(api_key String) {
       self.api_key = api_key
     }
@@ -23,7 +23,7 @@ value bindings are order-dependent.
     }
   }
 
-  class Price {
+  struct Price {
     def init(symbol String, price Float64) {
       self.symbol = symbol
       self.price = price

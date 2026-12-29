@@ -20,10 +20,10 @@ interface Integrand {
 }
 ```
 
-一个带 `at` 方法的类直接可积——回调契约把实例带过 C ABI，实例携带的状态跟着走：
+一个带 `at` 方法的 struct 直接可积——回调契约把实例带过 C ABI，实例携带的状态跟着走：
 
 ```emo
-class CircleQuarter {
+struct CircleQuarter {
   def at(x Float64) Float64 {
     return 4.0 / (1.0 + x * x)
   }

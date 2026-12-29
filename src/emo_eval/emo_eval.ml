@@ -67,7 +67,7 @@ type value =
   | RuntimeImplFn of string
   | ForeignFn of string
     (* a `foreign def` binding: inert at load time, E3009 when called *)
-  | ClassDef of class_def_value
+  | StructDef of struct_def_value
   | Instance of instance_value
   | EnumType of enum_type_value
   | EnumMember of string * string (* type name, member name *)
@@ -85,19 +85,19 @@ and syntax_tree =
   | Sx_stmt of Ast.stmt
   | Sx_param of Ast.param
   | Sx_type of Ast.type_decl
-  | Sx_field of Ast.field (* a class field tree: the derive reader's unit *)
+  | Sx_field of Ast.field (* a struct field tree: the derive reader's unit *)
   | Sx_seq of syntax_tree list
 (* several declarations in order — what a macro application splices *)
 
-and class_def_value = {
+and struct_def_value = {
   cname : string;
   cinit : closure option; (* at most one init, per the parser *)
-  cmethods : closure Frame_tbl.t; (* built once at the class definition *)
-  builtin_exception : bool; (* the shipped `Exception` class *)
+  cmethods : closure Frame_tbl.t; (* built once at the struct definition *)
+  builtin_exception : bool; (* the shipped `Exception` struct *)
 }
 
 and instance_value = {
-  iclass : class_def_value;
+  istruct : struct_def_value;
   mutable ifields : (string * value) list;
       (* appended/replaced only by `self.x = ...` inside init; frozen after *)
 }
@@ -133,16 +133,16 @@ and udp = {
   mutable uclosed : bool;
 }
 
-(* A compiled class instance: the method table is the backend's compiled
+(* A compiled struct instance: the method table is the backend's compiled
    functions ([arity] and [value list -> value]), the fields live in the
    init window like the interpreter's. *)
 and obj_handle = {
-  ocname : string; (* the source class name *)
+  ocname : string; (* the source struct name *)
   mutable ofields : (string * value) list;
   omethods : (string, int * (value list -> value)) Hashtbl.t;
 }
 
-(* A compiled function as a first-class value (arrow blocks, defs passed
+(* A compiled function as a first-struct value (arrow blocks, defs passed
    around). [fdesc] names it for diagnostics. *)
 and compiled_fn = { fdesc : string; farity : int; fapply : value list -> value }
 
@@ -289,7 +289,7 @@ let type_name = function
   | BuiltinFn _ -> "a builtin"
   | RuntimeImplFn _ -> "a runtime implementation"
   | ForeignFn _ -> "a foreign definition"
-  | ClassDef _ -> "a class"
+  | StructDef _ -> "a struct"
   | Instance _ -> "an instance"
   | EnumType _ -> "an enum"
   | EnumMember _ -> "an enum member"
@@ -307,7 +307,7 @@ let type_spelling = Ast.type_spelling
    unknown-typed code answers here, at the call, with the same words.
    Shallow by design: the tags one `param_type` can pin — a scalar by
    its name, a container by its shape, no element walk — and no declared
-   name it cannot pin, so a class, an interface, an enum, or a type
+   name it cannot pin, so a struct, an interface, an enum, or a type
    parameter checks nothing, the way the gradual rule demands. *)
 let param_refuses (p : Ast.param) (v : value) : string option =
   let mismatch expected =
@@ -416,11 +416,11 @@ let rec equal_value a b =
   | EnumMember (t, m), EnumMember (t', m') ->
       String.equal t t' && String.equal m m'
   | EnumType x, EnumType y -> String.equal x.ename y.ename
-  | ClassDef x, ClassDef y -> x == y (* a declaration is an identity *)
+  | StructDef x, StructDef y -> x == y (* a declaration is an identity *)
   | Module x, Module y -> x == y (* a module is a namespace identity *)
   | TypeValue x, TypeValue y -> String.equal x y
   | Instance x, Instance y ->
-      String.equal x.iclass.cname y.iclass.cname
+      String.equal x.istruct.cname y.istruct.cname
       && List.length x.ifields = List.length y.ifields
       && List.for_all2
            (fun (nx, vx) (ny, vy) -> String.equal nx ny && equal_value vx vy)
@@ -577,11 +577,11 @@ let global_env () =
     { bound = TypeValue "ArrayBuilder"; mutable_ = false };
   Frame_tbl.replace env.frame "Map"
     { bound = TypeValue "Map"; mutable_ = false };
-  (* The shipped exception class: `raise Exception.new(message: "boom")`. *)
+  (* The shipped exception struct: `raise Exception.new(message: "boom")`. *)
   Frame_tbl.replace env.frame "Exception"
     {
       bound =
-        ClassDef
+        StructDef
           {
             cname = "Exception";
             cinit = None;
@@ -762,8 +762,8 @@ let gen_span_counter : int ref = ref 0
 (* The syntax constructors build trees whose spans must not collide:
    every node a macro fabricates carries the macro body's span, and the
    span-keyed type tables (CHECK.md, cross-module types) would have two
-   decorated classes overwrite each other's entries — found live when
-   derive_eq's generated `self.x` typed as the second class on wasm. Synthetic offsets live in a reserved
+   decorated structs overwrite each other's entries — found live when
+   derive_eq's generated `self.x` typed as the second struct on wasm. Synthetic offsets live in a reserved
    range far past any real
    file (a source file would have to reach a gigabyte); line and col
    stay the macro body's, so diagnostics still point at the constructor
@@ -795,7 +795,7 @@ let module_loader : (string list -> env) ref =
         (Printf.sprintf "no module loader for `%s`" (String.concat "." path)))
 
 (* Resolves a bare cross-module type name to its declared value (a
-   ClassDef or an EnumType): the name binds only in its own module's
+   StructDef or an EnumType): the name binds only in its own module's
    environment, and a bare reference carries no module path to load
    through, so the project layer installs the program's owner index —
    the runtime mirror of the checker's program-wide pre-registration
@@ -919,7 +919,7 @@ let builder_to_array (b : emo_builder) : value =
 (* The one stringification rule: interpolation, container elements,
    `.to_string()`, and `println` share it, so a String prints bare. The
    REPL's `= value` echo renders the debug form instead, where strings
-   stay quoted. An instance renders as its structure dump; a class's own
+   stay quoted. An instance renders as its structure dump; a struct's own
    `to_string` method answers only an explicit call. *)
 let rec to_string v =
   match v with
@@ -969,11 +969,11 @@ let rec to_string v =
   | BuiltinFn name -> Printf.sprintf "<builtin %s>" name
   | RuntimeImplFn name -> Printf.sprintf "<runtime implementation %s>" name
   | ForeignFn name -> Printf.sprintf "<foreign %s>" name
-  | ClassDef c -> c.cname
+  | StructDef c -> c.cname
   | Instance i ->
       if
         (* Provisional default format, per the step-06 spec. *)
-        i.iclass.builtin_exception
+        i.istruct.builtin_exception
       then
         match List.assoc_opt "message" i.ifields with
         | Some message -> to_string message
@@ -983,7 +983,7 @@ let rec to_string v =
           String.concat ", "
             (List.map (fun (n, fv) -> n ^ ": " ^ debug_value fv) i.ifields)
         in
-        "#" ^ i.iclass.cname ^ "(" ^ fields ^ ")"
+        "#" ^ i.istruct.cname ^ "(" ^ fields ^ ")"
   | EnumType e -> e.ename
   | EnumMember (_, m) -> m
   | TypeValue t -> t
@@ -1073,7 +1073,7 @@ let map_get span (m : emo_map) k =
 let fresh_map () : emo_map = { entries = Hashtbl.create 8; order = [] }
 
 (* Interfaces have no runtime artifact beyond this registry: `x.is(T)`
-   checks the receiver's class against the declared method shapes. *)
+   checks the receiver's struct against the declared method shapes. *)
 let interface_registry : (string, (string * int) list) Hashtbl.t =
   Hashtbl.create 8
 
@@ -1433,7 +1433,7 @@ let reset_program_registries () =
   reset_gc_heap ();
   type_owner_of := fun _ -> None
 
-(* `x.is(T)` — the runtime half of narrowing: exact class for classes, the
+(* `x.is(T)` — the runtime half of narrowing: exact struct for structs, the
    declaring enum for members, and a structural method-shape check for
    interfaces. *)
 let runtime_is span v t =
@@ -1461,10 +1461,10 @@ let runtime_is span v t =
     | _ -> ""
   in
   match (v, t) with
-  | Obj o, ClassDef c -> String.equal o.ocname c.cname
+  | Obj o, StructDef c -> String.equal o.ocname c.cname
   | Obj o, TypeValue tname -> (
-      (* The compiled backend names classes with TypeValue too: an
-         interface check when one is registered, a class-name compare
+      (* The compiled backend names structs with TypeValue too: an
+         interface check when one is registered, a struct-name compare
          otherwise. *)
       match Hashtbl.find_opt interface_registry tname with
       | Some sigs ->
@@ -1475,18 +1475,18 @@ let runtime_is span v t =
               | None -> false)
             sigs
       | None -> String.equal o.ocname tname)
-  | Instance i, ClassDef c -> String.equal i.iclass.cname c.cname
+  | Instance i, StructDef c -> String.equal i.istruct.cname c.cname
   | EnumMember (et, _), EnumType e -> String.equal et e.ename
   | Instance i, TypeValue tname -> (
       match Hashtbl.find_opt interface_registry tname with
       | Some sigs ->
           List.for_all
             (fun (m, arity) ->
-              match Frame_tbl.find_opt i.iclass.cmethods m with
+              match Frame_tbl.find_opt i.istruct.cmethods m with
               | Some closure -> List.length closure.params = arity
               | None -> false)
             sigs
-      | None -> String.equal i.iclass.cname tname)
+      | None -> String.equal i.istruct.cname tname)
   | EnumMember _, TypeValue _ -> false
   | v, TypeValue tname when Emo_support.builtin_value_kind tname ->
       (* The built-in kind names answer by the value's own kind: a gradual
@@ -1599,7 +1599,7 @@ let call_trace : (string * Emo_support.Span.t) list ref = ref []
    `data` Map renders alongside the message (CHECK.md, error handling). *)
 let exception_data (v : value) : string option =
   match v with
-  | Instance i when i.iclass.builtin_exception -> (
+  | Instance i when i.istruct.builtin_exception -> (
       match List.assoc_opt "data" i.ifields with
       | Some (Map m) when Hashtbl.length m.entries > 0 ->
           Some (to_string (Map m))
@@ -1889,7 +1889,7 @@ let rec snapshot (v : value) : value =
   | Instance i ->
       Instance
         {
-          iclass = i.iclass;
+          istruct = i.istruct;
           ifields = List.map (fun (n, f) -> (n, snapshot f)) i.ifields;
         }
   | Obj o ->
@@ -2059,7 +2059,7 @@ let net_raise span message =
   Emo_raise
     ( Instance
         {
-          iclass =
+          istruct =
             {
               cname = "Exception";
               cinit = None;
@@ -2178,7 +2178,7 @@ let ident_full env span name =
 let item_binders (item : Ast.item) : scope =
   match item.Ast.item_desc with
   | Ast.Item_def d -> [ (d.Ast.def_name, 0) ]
-  | Ast.Item_class c -> [ (c.Ast.class_name, 0) ]
+  | Ast.Item_struct c -> [ (c.Ast.struct_name, 0) ]
   | Ast.Item_interface i -> [ (i.Ast.interface_name, 0) ]
   | Ast.Item_enum e -> [ (e.Ast.enum_name, 0) ]
   | Ast.Item_emo_group g ->
@@ -2536,13 +2536,13 @@ and call_method_value env span base mname args =
       error span "E3007"
         (Printf.sprintf "`%s` expects no arguments, got %d" what argc)
   in
-  (* A cross-module class name arrives as a bare TypeValue — the
+  (* A cross-module struct name arrives as a bare TypeValue — the
      declaration binds only in its own module's environment — so
      construction resolves through the program's owner index. *)
   let base =
     match (base, mname) with
     | TypeValue t, "new" -> (
-        match !type_owner_of t with Some (ClassDef _ as v) -> v | _ -> base)
+        match !type_owner_of t with Some (StructDef _ as v) -> v | _ -> base)
     | _ -> base
   in
   match (base, mname) with
@@ -2575,17 +2575,17 @@ and call_method_value env span base mname args =
       let v = module_member span h mname in
       let args = eval_args_named () in
       apply v span args
-  | Instance i, mname when Frame_tbl.mem i.iclass.cmethods mname ->
-      let closure = Frame_tbl.find i.iclass.cmethods mname in
+  | Instance i, mname when Frame_tbl.mem i.istruct.cmethods mname ->
+      let closure = Frame_tbl.find i.istruct.cmethods mname in
       let args = eval_args_named () in
       let frame = bind_params closure span args in
       define frame "self" ~mutable_:false (Instance i);
       eval_frame closure frame span
-  | ClassDef c, "new" -> (
+  | StructDef c, "new" -> (
       let args = eval_args_named () in
       match c.cinit with
       | Some init ->
-          let instance = Instance { iclass = c; ifields = [] } in
+          let instance = Instance { istruct = c; ifields = [] } in
           let frame = bind_params init span args in
           define frame "self" ~mutable_:false instance;
           (* init constructs; it does not return a value. An early `return`
@@ -2600,7 +2600,7 @@ and call_method_value env span base mname args =
           | [ (Some "message", v) ] | [ (None, v) ] ->
               Instance
                 {
-                  iclass = c;
+                  istruct = c;
                   ifields = [ ("message", v); ("data", empty_data) ];
                 }
           | _ ->
@@ -2611,23 +2611,23 @@ and call_method_value env span base mname args =
           if List.length args > 0 then
             error span "E3007"
               (Printf.sprintf
-                 "class `%s` declares no `init`; `new` takes no arguments"
+                 "struct `%s` declares no `init`; `new` takes no arguments"
                  c.cname);
-          Instance { iclass = c; ifields = [] })
-  | ClassDef c, "with_data" when c.builtin_exception -> (
+          Instance { istruct = c; ifields = [] })
+  | StructDef c, "with_data" when c.builtin_exception -> (
       let args = eval_args_named () in
       match args with
       | [ (Some "message", mv); (Some "data", dv) ]
       | [ (Some "message", mv); (None, dv) ]
       | [ (None, mv); (Some "data", dv) ]
       | [ (None, mv); (None, dv) ] ->
-          Instance { iclass = c; ifields = [ ("message", mv); ("data", dv) ] }
+          Instance { istruct = c; ifields = [ ("message", mv); ("data", dv) ] }
       | _ ->
           error span "E3007"
             "`Exception.with_data` expects `message` and `data`")
-  | ClassDef c, m ->
+  | StructDef c, m ->
       error span "E3007"
-        (Printf.sprintf "class `%s` has no member `%s`" c.cname m)
+        (Printf.sprintf "struct `%s` has no member `%s`" c.cname m)
   | TypeValue "Box", "new" -> (
       let args = eval_args () in
       match args with
@@ -3366,7 +3366,7 @@ and call_method_value env span base mname args =
             (Printf.sprintf "`is` expects 1 argument, got %d" argc))
   | Instance i, mname ->
       error span "E3007"
-        (Printf.sprintf "NoMethodError: `%s` has no method `%s`" i.iclass.cname
+        (Printf.sprintf "NoMethodError: `%s` has no method `%s`" i.istruct.cname
            mname)
   | Obj o, "is" -> (
       let args = eval_args () in
@@ -3933,7 +3933,7 @@ and printf_render span (fmt : string) (items : value array) : string =
    stood; substitution replaces each with the hole's tree. Holes splice
    expression trees — anything else landing in expression position is a
    compile-time error. Declaration structure inside the template is
-   literal (the Syntax constructors own it), so class/interface/enum/group
+   literal (the Syntax constructors own it), so struct/interface/enum/group
    bodies pass through untouched. *)
 
 and subst_expr holes (e : Ast.expr) : Ast.expr =
@@ -4214,10 +4214,10 @@ and apply_builtin span name args =
         [ SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_def d; _ }) ] ) ->
         String d.Ast.def_name
     | ( "syntax_name",
-        [ SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_class c; _ }) ] ) ->
-        String c.Ast.class_name
+        [ SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_struct c; _ }) ] ) ->
+        String c.Ast.struct_name
     | "syntax_name", [ _ ] ->
-        error span "E3001" "`Syntax.name` expects a def or class tree"
+        error span "E3001" "`Syntax.name` expects a def or struct tree"
     | ( "syntax_params",
         [ SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_def d; _ }) ] ) ->
         Array
@@ -4470,22 +4470,22 @@ and apply_builtin span name args =
         SyntaxTree (Sx_expr { Ast.span = gen_span span; desc = Ast.Float f })
     | "syntax_lit_float", [ _ ] ->
         error span "E3001" "`Syntax.lit_float` expects a Float64"
-    (* ---- the class surface (docs/macros.md, step 3): the derive
+    (* ---- the struct surface (docs/macros.md, step 3): the derive
        reader and the constructors a derivation builds from ---- *)
     | ( "syntax_fields",
-        [ SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_class c; _ }) ] ) ->
+        [ SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_struct c; _ }) ] ) ->
         Array
           (Array.of_list
-             (List.map (fun f -> SyntaxTree (Sx_field f)) c.Ast.class_fields))
+             (List.map (fun f -> SyntaxTree (Sx_field f)) c.Ast.struct_fields))
     | "syntax_fields", [ _ ] ->
-        error span "E3001" "`Syntax.fields` expects a class tree"
+        error span "E3001" "`Syntax.fields` expects a struct tree"
     | "syntax_field_name", [ SyntaxTree (Sx_field f) ] ->
         String f.Ast.field_name
     | "syntax_field_name", [ _ ] ->
         error span "E3001" "`Syntax.field_name` expects a field tree"
     | "syntax_with_methods", [ SyntaxTree (Sx_item it); Array ms ] -> (
         match it.Ast.item_desc with
-        | Ast.Item_class c ->
+        | Ast.Item_struct c ->
             let methods =
               Array.to_list ms
               |> List.map (function
@@ -4499,16 +4499,16 @@ and apply_builtin span name args =
                  {
                    it with
                    Ast.item_desc =
-                     Ast.Item_class
+                     Ast.Item_struct
                        {
                          c with
-                         Ast.class_methods = c.Ast.class_methods @ methods;
+                         Ast.struct_methods = c.Ast.struct_methods @ methods;
                        };
                  })
-        | _ -> error span "E3001" "`Syntax.with_methods` expects a class tree")
+        | _ -> error span "E3001" "`Syntax.with_methods` expects a struct tree")
     | "syntax_with_methods", [ _; _ ] ->
         error span "E3001"
-          "`Syntax.with_methods` expects (class tree, methods Array)"
+          "`Syntax.with_methods` expects (struct tree, methods Array)"
     | "syntax_new_param", [ String name; SyntaxTree (Sx_type t) ] ->
         SyntaxTree
           (Sx_param
@@ -5737,7 +5737,7 @@ and compile_stmt d scope ~tail s : scode =
                 let base = crecv env in
                 match base with
                 | Instance i -> (
-                    match Frame_tbl.find_opt i.iclass.cmethods mname with
+                    match Frame_tbl.find_opt i.istruct.cmethods mname with
                     | Some closure ->
                         let vals = args.ma_named env in
                         raise
@@ -5877,7 +5877,7 @@ and compile_stmt d scope ~tail s : scode =
                 let base = crecv env in
                 match base with
                 | Instance i -> (
-                    match Frame_tbl.find_opt i.iclass.cmethods mname with
+                    match Frame_tbl.find_opt i.istruct.cmethods mname with
                     | Some closure ->
                         let vals = args.ma_named env in
                         raise
@@ -5993,7 +5993,7 @@ and compile_stmt d scope ~tail s : scode =
         count_step ();
         let v = ce env in
         (match v with
-        | Instance i when i.iclass.builtin_exception -> ()
+        | Instance i when i.istruct.builtin_exception -> ()
         | other ->
             error span "E4024"
               (Printf.sprintf "`raise` carries an `Exception` instance, got %s"
@@ -6197,7 +6197,7 @@ and eval_stmt ?(tail = false) env s =
               (* One scan answers both: the found closure tail-calls, the
                  miss falls to the general dispatch, whose arms own every
                  non-method receiver shape. *)
-              match Frame_tbl.find_opt i.iclass.cmethods mname with
+              match Frame_tbl.find_opt i.istruct.cmethods mname with
               | Some closure ->
                   let args =
                     List.map
@@ -6321,7 +6321,7 @@ and eval_stmt ?(tail = false) env s =
           match base with
           | Instance i -> (
               (* One scan answers both, mirroring the tail path above. *)
-              match Frame_tbl.find_opt i.iclass.cmethods mname with
+              match Frame_tbl.find_opt i.istruct.cmethods mname with
               | Some closure ->
                   let args =
                     List.map
@@ -6448,7 +6448,7 @@ and eval_stmt ?(tail = false) env s =
          skip static checking (the REPL, unchecked embedding) answer to
          the same rule. *)
       (match v with
-      | Instance i when i.iclass.builtin_exception -> ()
+      | Instance i when i.istruct.builtin_exception -> ()
       | other ->
           error span "E4024"
             (Printf.sprintf "`raise` carries an `Exception` instance, got %s"
@@ -6521,7 +6521,7 @@ and member_read env span name base =
       | Some v -> v
       | None ->
           error span "E3007"
-            (Printf.sprintf "`%s` has no field `%s`" i.iclass.cname name))
+            (Printf.sprintf "`%s` has no field `%s`" i.istruct.cname name))
   | Obj o -> (
       match List.assoc_opt name o.ofields with
       | Some v -> v
@@ -6576,7 +6576,7 @@ and eval_expr env e =
           | Some h -> Module h
           | None -> lookup env span name))
   | Ast.Type_ident t -> (
-      (* A declared class, enum, or interface resolves to its value; an
+      (* A declared struct, enum, or interface resolves to its value; an
          unknown upper name stays a bare type value. *)
       match lookup_opt env t with
       | Some v -> v
@@ -6701,9 +6701,9 @@ let may_end_without_return (d : Ast.fun_def) =
    run in order. Closures capture [env] by reference, so a def resolves
    names against the frame as it stands when the call happens — recursion
    and forward references among defs both work. *)
-let method_closure class_name env d =
+let method_closure struct_name env d =
   {
-    def_name = Printf.sprintf "%s.%s" class_name d.Ast.def_name;
+    def_name = Printf.sprintf "%s.%s" struct_name d.Ast.def_name;
     params = d.Ast.def_params;
     body = d.Ast.def_body;
     env;
@@ -6712,7 +6712,7 @@ let method_closure class_name env d =
   }
 
 (* Type identity is the qualified name — `sync.WaitGroup` — so two
-   modules may declare the same short name; the runtime keys classes,
+   modules may declare the same short name; the runtime keys structs,
    enums, and interfaces by it. A closure's body resolves its module's
    own declarations through the env (bare), so only the identity carries
    the prefix. *)
@@ -6760,23 +6760,23 @@ let eval_item ?(module_path = []) env item =
              void_ok = may_end_without_return d;
              code = None;
            })
-  | Ast.Item_class c ->
-      let cname = qualify_ename module_path c.Ast.class_name in
-      define env c.Ast.class_name ~mutable_:false
-        (ClassDef
+  | Ast.Item_struct c ->
+      let cname = qualify_ename module_path c.Ast.struct_name in
+      define env c.Ast.struct_name ~mutable_:false
+        (StructDef
            {
              cname;
              cinit =
                Option.map
-                 (fun d -> method_closure c.Ast.class_name env d)
-                 c.Ast.class_init;
+                 (fun d -> method_closure c.Ast.struct_name env d)
+                 c.Ast.struct_init;
              cmethods =
                (let tbl = Frame_tbl.create 8 in
                 List.iter
                   (fun d ->
                     Frame_tbl.replace tbl d.Ast.def_name
-                      (method_closure c.Ast.class_name env d))
-                  c.Ast.class_methods;
+                      (method_closure c.Ast.struct_name env d))
+                  c.Ast.struct_methods;
                 tbl);
              builtin_exception = false;
            })

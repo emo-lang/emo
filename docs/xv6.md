@@ -1,9 +1,9 @@
-# Emo and an xv6-class kernel — a feasibility assessment
+# Emo and an xv6-struct kernel — a feasibility assessment
 
 Written 2026-10-06. A technical feasibility assessment, not decided
 design; project-state claims reflect the repository as of that date.
 
-The question: **is it theoretically feasible to build an xv6-class
+The question: **is it theoretically feasible to build an xv6-struct
 kernel in Emo — judging only the language design (syntax and semantics)
 and the compilation architecture, setting development effort aside?**
 

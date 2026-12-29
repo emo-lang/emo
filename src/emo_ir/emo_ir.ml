@@ -102,7 +102,7 @@ and expr_desc =
   | Index of expr * expr
   | Field_read of { obj : expr; name : string }
   | Call of { func : string; args : expr list } (* resolved static call *)
-  | Call_value of { f : expr; args : expr list } (* first-class blocks *)
+  | Call_value of { f : expr; args : expr list } (* first-struct blocks *)
   | Method of { self_ : expr; name : string; args : expr list }
   | Builtin of { name : string; args : expr list }
   | Runtime_impl of { name : string; args : expr list }
@@ -169,7 +169,7 @@ type func = {
   fforeign : string option; (* the C symbol for `foreign def` bindings *)
 }
 
-type class_ = {
+type struct_ = {
   cname : string; (* mangled *)
   cdisplay : string; (* the source name *)
   cinit : func option; (* constructs the object; [self] is its first param *)
@@ -178,7 +178,7 @@ type class_ = {
 
 type program = {
   pfuncs : func list;
-  pclasses : class_ list;
+  pstructs : struct_ list;
   pinterfaces : (string * (string * int) list) list;
       (* interface name → method name/arity, for the runtime's is() *)
   piface_sigs :
@@ -237,10 +237,10 @@ type module_input = {
       (* span start/stop → checked type *)
 }
 
-(* One program-wide symbol: a def, a class, or an enum. *)
+(* One program-wide symbol: a def, a struct, or an enum. *)
 type symbol =
   | S_func of { mangled : string; params : string list }
-  | S_class of { mangled : string; params : string list } (* init's params *)
+  | S_struct of { mangled : string; params : string list } (* init's params *)
   | S_interface (* a declared interface, a type reference *)
   | S_global of { gname : string } (* a module-level `var` *)
   | S_enum
@@ -308,15 +308,15 @@ let is_runtime_impl = function
       || is_time_impl name
 
 (* The checker's type of an expression as the IR reads it — erasure. A
-   class instance keeps its name and drops its type arguments: they are
+   struct instance keeps its name and drops its type arguments: they are
    what the checker checks a use against, and no backend reads them. A type
-   parameter stands for a type only the class's own code is checked
+   parameter stands for a type only the struct's own code is checked
    against, so it is the dynamic value it is at run time. An element type
    follows the same rule inside its container. *)
 let rec erase_type (t : Emo_check.t) : Emo_check.t =
   match t with
   | Emo_check.AnyType | Emo_check.BlockType -> Emo_check.Unknown
-  | Emo_check.ClassType (c, _) -> Emo_check.ClassType (c, [])
+  | Emo_check.StructType (c, _) -> Emo_check.StructType (c, [])
   | Emo_check.TypeParam _ -> Emo_check.Unknown
   | Emo_check.ArrayType e -> Emo_check.ArrayType (erase_type e)
   | Emo_check.MapType (k, v) -> Emo_check.MapType (erase_type k, erase_type v)
@@ -395,7 +395,7 @@ and resolve_type_ref env (ref_ : string) :
     else relativize env (substitute_alias env mod_path)
   in
   match Hashtbl.find_opt env.symbols (abs, name) with
-  | Some (S_class _ as s) -> Some (abs, qualify_name abs name, s)
+  | Some (S_struct _ as s) -> Some (abs, qualify_name abs name, s)
   | Some (S_enum as s) -> Some (abs, qualify_name abs name, s)
   | Some (S_interface as s) -> Some (abs, qualify_name abs name, s)
   | _ -> (
@@ -413,15 +413,15 @@ and qualify_name (abs : string list) (name : string) : string =
 and type_display env (ref_ : string) : string =
   match resolve_type_ref env ref_ with Some (_, q, _) -> q | None -> ref_
 
-(* The class a `.new` receiver names, bare or module-qualified. *)
-and resolve_class env (recv : Ast.expr) : (string * string list) option =
+(* The struct a `.new` receiver names, bare or module-qualified. *)
+and resolve_struct env (recv : Ast.expr) : (string * string list) option =
   match full_chain recv with
   | Some chain -> (
       let name = List.hd (List.rev chain) in
       match resolve_type_ref env (String.concat "." chain) with
       | Some (abs, _, _) -> (
           match Hashtbl.find_opt env.symbols (abs, name) with
-          | Some (S_class { mangled; params }) -> Some (mangled, params)
+          | Some (S_struct { mangled; params }) -> Some (mangled, params)
           | _ -> None)
       | None -> None)
   | None -> None
@@ -532,9 +532,9 @@ and lower_expr env (e : Ast.expr) : expr =
                thunk's call, and the read keeps the checker's type for
                this span — a const thunk's result is the binding's type,
                and a field read off a const (or a read inside another
-               const's initializer) needs it to know the class. *)
+               const's initializer) needs it to know the struct. *)
             expr (Call { func = mangled; args = [] })
-        | Some (S_func { mangled; _ }) | Some (S_class { mangled; _ }) ->
+        | Some (S_func { mangled; _ }) | Some (S_struct { mangled; _ }) ->
             expr (Global mangled)
         | Some (S_global { gname }) -> expr (Global_var gname)
         | Some S_interface ->
@@ -560,10 +560,10 @@ and lower_expr env (e : Ast.expr) : expr =
       | Emo_check.EnumType q ->
           expr (Make_enum { enum_name = q; member = name })
       | _ -> (
-          (* A dotted path: a module member (def, class, enum member), or a
+          (* A dotted path: a module member (def, struct, enum member), or a
              field read on a value — the symbol table tells them apart. The
              lookup key is (everything before the member, the member): the
-             prefix is a module path for defs and classes, and the type's own
+             prefix is a module path for defs and structs, and the type's own
              name for enum members. *)
           match dotted_path e with
           | None ->
@@ -572,7 +572,7 @@ and lower_expr env (e : Ast.expr) : expr =
                 desc = Field_read { obj = lower_expr env inner; name };
               }
           | Some (path, member) -> (
-              (* A def, class, or enum member: (module path, member name).
+              (* A def, struct, or enum member: (module path, member name).
                  An enum member's enum is the path before the member —
                  `Color.red`, or `pkg.Color.red`. *)
               let path = relativize env path in
@@ -589,8 +589,8 @@ and lower_expr env (e : Ast.expr) : expr =
                      interpreter's rule) instead of the inert module value
                      the fallback Field_read produced. *)
                   expr (Global_var gname)
-              | Some (S_class _) ->
-                  (* A class in value position — an `is()` target. *)
+              | Some (S_struct _) ->
+                  (* A struct in value position — an `is()` target. *)
                   expr (Type_ref (qualify_name path member))
               | Some S_interface ->
                   (* An interface in value position — the shape test's
@@ -849,8 +849,8 @@ and lower_dispatch env span callee args =
                            "`Exception.with_data` takes a message and a data \
                             Map"))
               | _ when name = "new" -> (
-                  (* A declared class, bare or module-qualified. *)
-                  match resolve_class env recv with
+                  (* A declared struct, bare or module-qualified. *)
+                  match resolve_struct env recv with
                   | Some (mangled, params) ->
                       let ordered = order_args env params args in
                       let checked =
@@ -935,7 +935,7 @@ and lower_dispatch env span callee args =
                   in
                   let found =
                     match self_.ety with
-                    | Emo_check.ClassType (display, _) ->
+                    | Emo_check.StructType (display, _) ->
                         Hashtbl.find_opt env.method_checks (display, name)
                     | Emo_check.InterfaceType iname ->
                         Hashtbl.find_opt env.iface_checks (iname, name)
@@ -998,7 +998,7 @@ and is_const_thunk env (callee : Ast.expr) : bool =
       | _ -> false)
 
 (* A call's callee resolves when its dotted chain addresses a def or
-   class: plain names in the current module (unless shadowed by a local),
+   struct: plain names in the current module (unless shadowed by a local),
    and module-qualified chains. A const thunk resolves to nothing here —
    lower_call intercepts it first, and a spawn of one falls to the
    Spawn_value fallback, which spawns the dynamic call. *)
@@ -1008,7 +1008,7 @@ and resolve_callee env (callee : Ast.expr) : (string * string list) option =
       let module_path = relativize env (substitute_alias env module_path) in
       match Hashtbl.find_opt env.symbols (module_path, name) with
       | Some (S_func { mangled; params }) -> Some (mangled, params)
-      | Some (S_class { mangled; params }) -> Some (mangled, params)
+      | Some (S_struct { mangled; params }) -> Some (mangled, params)
       | Some S_enum
       | Some S_interface
       | Some (S_global _)
@@ -1520,7 +1520,7 @@ and collect_pattern_locals (p : Ast.pattern) env =
 (* A def lowers with its signature's types. *)
 and lower_func env ~(module_path : string list) ~(mangled : string)
     ~(self : Emo_check.t option) ~(ctor : bool) (d : Ast.fun_def) : func =
-  (* the receiver carries its class (T8.26): a method whose signature
+  (* the receiver carries its struct (T8.26): a method whose signature
      resolves can cross on the typed convention like any def — the
      Unknown it was hardwired to kept every method dynamic whatever its
      annotations said *)
@@ -1578,7 +1578,7 @@ and lower_func env ~(module_path : string list) ~(mangled : string)
    loop's per-branch call. The lowering makes the truth visible: the
    last statement of an exit-position block — the body, an `if`'s two
    branches, a `case` or `receive` branch, an arrow block's body —
-   when it is a bare call to a closure (a def, a first-class block, an
+   when it is a bare call to a closure (a def, a first-struct block, an
    instance method), lowers as the return it is. A call to anything
    else (a builtin, a primitive method, a constructor) is not a tail
    call whose answer the body wears: it keeps its effect and falls off
@@ -1586,22 +1586,22 @@ and lower_func env ~(module_path : string list) ~(mangled : string)
    before it keeps its effect, or the rest of the block would become
    dead code. Loop bodies are not exits and keep their effects. *)
 and void_tails env (stmts : stmt list) : stmt list =
-  let is_class_ctor func =
+  let is_struct_ctor func =
     Hashtbl.fold
       (fun _ sym acc ->
         acc
         ||
         match sym with
-        | S_class { mangled; _ } -> String.equal mangled func
+        | S_struct { mangled; _ } -> String.equal mangled func
         | _ -> false)
       env.symbols false
   in
   let is_tailable = function
     | { desc = Call_value _; _ } -> true
-    | { desc = Call { func; _ }; _ } -> not (is_class_ctor func)
+    | { desc = Call { func; _ }; _ } -> not (is_struct_ctor func)
     | { desc = Method { self_; _ }; _ } -> (
         match self_.ety with
-        | Emo_check.ClassType _ | Emo_check.InterfaceType _ -> true
+        | Emo_check.StructType _ | Emo_check.InterfaceType _ -> true
         | _ -> false)
     | _ -> false
   in
@@ -1672,10 +1672,10 @@ and decl_type env (a : Ast.type_decl) : Emo_check.t =
   | Ast.Named_type name -> (
       match resolve_type_ref env name with
       | Some (_, q, S_interface) -> Emo_check.InterfaceType q
-      | Some (_, q, S_class _) -> Emo_check.ClassType (q, [])
+      | Some (_, q, S_struct _) -> Emo_check.StructType (q, [])
       | Some (_, q, S_enum) -> Emo_check.EnumType q
       | _ -> Emo_check.Unknown)
-  (* A class's type parameter resolves to nothing here, so it reads as
+  (* A struct's type parameter resolves to nothing here, so it reads as
      Unknown — the dynamic value it is at run time. *)
   | Ast.Applied_type ("Array", [ elem ]) ->
       Emo_check.ArrayType (decl_type env elem)
@@ -1689,10 +1689,10 @@ and decl_type env (a : Ast.type_decl) : Emo_check.t =
   | Ast.Applied_type ("Map", [ key; value ]) ->
       Emo_check.MapType (decl_type env key, decl_type env value)
   | Ast.Applied_type (name, _) -> (
-      (* a class written with its type arguments: the class, its arguments
+      (* a struct written with its type arguments: the struct, its arguments
          erased like every instance's *)
       match resolve_type_ref env name with
-      | Some (_, q, S_class _) -> Emo_check.ClassType (q, [])
+      | Some (_, q, S_struct _) -> Emo_check.StructType (q, [])
       | _ -> Emo_check.Unknown)
   | Ast.Tuple_type ts -> Emo_check.TupleType (List.map (decl_type env) ts)
 
@@ -1813,7 +1813,7 @@ type input = {
 }
 
 (* Lowers a whole program: symbols from every module first (forward
-   references work), then const bindings, functions, classes, and the
+   references work), then const bindings, functions, structs, and the
    entry's top-level statements. *)
 (* ---- The const-thunk dependency scan ----
 
@@ -1999,20 +1999,20 @@ let lower (input : input) : program =
                      params =
                        List.map (fun p -> p.Ast.param_name) d.Ast.def_params;
                    })
-          | Ast.Item_class c ->
-              (* The class symbol resolves `C.new` to the constructor
-                 wrapper, whether or not the class has an init. *)
+          | Ast.Item_struct c ->
+              (* The struct symbol resolves `C.new` to the constructor
+                 wrapper, whether or not the struct has an init. *)
               let init_params =
-                match c.Ast.class_init with
+                match c.Ast.struct_init with
                 | Some init ->
                     List.map (fun p -> p.Ast.param_name) init.Ast.def_params
                 | None -> []
               in
               Hashtbl.replace symbols
-                (m.mpath, c.Ast.class_name)
-                (S_class
+                (m.mpath, c.Ast.struct_name)
+                (S_struct
                    {
-                     mangled = mangle m.mpath (c.Ast.class_name ^ "__new");
+                     mangled = mangle m.mpath (c.Ast.struct_name ^ "__new");
                      params = init_params;
                    })
           | Ast.Item_enum e ->
@@ -2140,7 +2140,7 @@ let lower (input : input) : program =
   let funcs = ref [] in
   let lifted = ref [] in
   let consts = ref [] in
-  let classes = ref [] in
+  let structs = ref [] in
   let interfaces = ref [] in
   let iface_sigs = ref [] in
   let globals = ref [] in
@@ -2188,18 +2188,18 @@ let lower (input : input) : program =
                        (g.Ast.group_name ^ "__" ^ sanitize_ident d.Ast.def_name))
                     (List.map param_check_of_param d.Ast.def_params))
                 g.Ast.group_defs
-          | Ast.Item_class c -> (
-              let cdisplay = qualify_name m.mpath c.Ast.class_name in
+          | Ast.Item_struct c -> (
+              let cdisplay = qualify_name m.mpath c.Ast.struct_name in
               List.iter
                 (fun d ->
                   Hashtbl.replace method_checks (cdisplay, d.Ast.def_name)
                     ( List.map (fun p -> p.Ast.param_name) d.Ast.def_params,
                       List.map param_check_of_param d.Ast.def_params ))
-                c.Ast.class_methods;
-              match c.Ast.class_init with
+                c.Ast.struct_methods;
+              match c.Ast.struct_init with
               | Some d ->
                   Hashtbl.replace def_checks
-                    (mangle m.mpath (c.Ast.class_name ^ "__new"))
+                    (mangle m.mpath (c.Ast.struct_name ^ "__new"))
                     (List.map param_check_of_param d.Ast.def_params)
               | None -> ())
           | Ast.Item_interface i ->
@@ -2305,7 +2305,7 @@ let lower (input : input) : program =
           | _ -> ())
         m.mitems)
     input.modules;
-  (* pass 3: defs, classes, interfaces *)
+  (* pass 3: defs, structs, interfaces *)
   List.iter
     (fun (m : module_input) ->
       let env =
@@ -2332,10 +2332,10 @@ let lower (input : input) : program =
                   ~mangled:(mangle m.mpath (sanitize_ident d.Ast.def_name))
                   ~self:None d
                 :: !funcs
-          | Ast.Item_class c ->
-              let display = c.Ast.class_name in
+          | Ast.Item_struct c ->
+              let display = c.Ast.struct_name in
               let self_type =
-                Some (Emo_check.ClassType (qualify_name m.mpath display, []))
+                Some (Emo_check.StructType (qualify_name m.mpath display, []))
               in
               let init =
                 Option.map
@@ -2343,7 +2343,7 @@ let lower (input : input) : program =
                     lower_func env ~module_path:m.mpath
                       ~mangled:(mangle m.mpath (display ^ "__init"))
                       ~self:self_type ~ctor:true d)
-                  c.Ast.class_init
+                  c.Ast.struct_init
               in
               let methods =
                 List.map
@@ -2353,16 +2353,16 @@ let lower (input : input) : program =
                         (mangle m.mpath
                            (display ^ "__" ^ sanitize_ident d.Ast.def_name))
                       ~self:self_type d)
-                  c.Ast.class_methods
+                  c.Ast.struct_methods
               in
-              classes :=
+              structs :=
                 {
                   cname = mangle m.mpath display;
                   cdisplay = qualify_name m.mpath display;
                   cinit = init;
                   cmethods = methods;
                 }
-                :: !classes
+                :: !structs
           | Ast.Item_emo_group g ->
               (* the group's defs and const thunks lower like any other
                  function; symbols were registered in pass 1 *)
@@ -2417,7 +2417,7 @@ let lower (input : input) : program =
                 g.Ast.group_consts
           | Ast.Item_foreign f ->
               (* The FFI carrier types stay what they are — an interface
-                 is the callback pair, a class or a tuple is a C struct
+                 is the callback pair, a struct or a tuple is a C struct
                  shape. Tuple shapes recurse: a nested tuple is a struct
                  within the struct. *)
               let rec foreign_ffi_type (a : Ast.type_decl) : Emo_check.t =
@@ -2425,7 +2425,7 @@ let lower (input : input) : program =
                 | Ast.Named_type name -> (
                     match resolve_type_ref env name with
                     | Some (_, q, S_interface) -> Emo_check.InterfaceType q
-                    | Some (_, q, S_class _) -> Emo_check.ClassType (q, [])
+                    | Some (_, q, S_struct _) -> Emo_check.StructType (q, [])
                     | _ -> decl_type env a)
                 | Ast.Tuple_type ts ->
                     Emo_check.TupleType (List.map foreign_ffi_type ts)
@@ -2654,7 +2654,7 @@ let lower (input : input) : program =
   in
   {
     pfuncs;
-    pclasses = !classes;
+    pstructs = !structs;
     pinterfaces = !interfaces;
     piface_sigs = !iface_sigs;
     pinit;

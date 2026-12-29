@@ -73,7 +73,7 @@ interface Saver {
 
 // The quiet saver: the hosted golden's feeder — the act is recorded on
 // the transcript alone.
-class Quiet {
+struct Quiet {
   def save(rows Array[String]) Void {}
 }
 
@@ -92,7 +92,7 @@ interface Clipper {
 
 // The quiet clipper: the hosted golden's feeder — the text kept in a
 // `Box`, so the session's paste returns what its copy handed over.
-class QuietClip {
+struct QuietClip {
   def init() {
     self.text = Box.new("")
   }
@@ -110,7 +110,7 @@ def quiet_clip() QuietClip {
   return QuietClip.new()
 }
 
-class Model {
+struct Model {
   def init(rows Array[String], row Int64, col Int64, saver Saver,
            clipper Clipper, anchor Int64) {
     self.rows = rows

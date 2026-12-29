@@ -54,7 +54,7 @@ println("done")
         let output =
           run_source
             {|
-class Speaker {
+struct Speaker {
   def init(name String, owner Pid) {
     self.name = name
     self.owner = owner
@@ -83,7 +83,7 @@ println("done")
         let output =
           run_source
             {|
-class Speaker {
+struct Speaker {
   def init(owner Pid) {
     self.owner = owner
   }

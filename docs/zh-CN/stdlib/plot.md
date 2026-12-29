@@ -45,7 +45,7 @@ def grid_style() GridStyle
 def rgb(r Int64, g Int64, b Int64) (Int64, Int64, Int64)
 ```
 
-`figure()` 与 `axes()` 建出默认值，`with_*` 细化一个值。类是不可变的，所以每个 `with_*` 返回一个新值;整张图就是一个普通的值图。`svg(fig)` 遍历它，返回 SVG 文档(`String`);`terminal(fig)` 遍历同一份值图，返回它在终端上的渲染;`png(fig)` 再遍历一次，把栅格化后的像素装帧成 PNG 文件(见「输出」)。
+`figure()` 与 `axes()` 建出默认值，`with_*` 细化一个值。struct 是不可变的，所以每个 `with_*` 返回一个新值;整张图就是一个普通的值图。`svg(fig)` 遍历它，返回 SVG 文档(`String`);`terminal(fig)` 遍历同一份值图，返回它在终端上的渲染;`png(fig)` 再遍历一次，把栅格化后的像素装帧成 PNG 文件(见「输出」)。
 
 ```emo
 enum Scale { linear, log }
@@ -194,7 +194,7 @@ const corr = plot.table(
 plot.svg(plot.heatmap(corr, {}))
 ```
 
-每个单元格按它的值在全部单元格跨度上的位置经主题 colormap 取色——常数矩阵落在 map 的低端。列名标注 x 的 band、行名标注 y 的 band，两条轴都不打数字刻度。`clustermap` 画同一批单元格，但行与列各按欧氏距离做平均联接聚类重排，相邻的就是相似的;树本身不画——顺序即聚类。没有数值列或没有行的表直接 raise。
+每个单元格按它的值在全部单元格跨度上的位置经主题 colormap 取色——常数矩阵落在 map 的低端。列名标注 x 的 band、行名标注 y 的 band，两条轴都不打数字刻度。`clustermap` 画同一批单元格，但行与列各按欧氏距离做平均联接聚 struct 重排，相邻的就是相似的;树本身不画——顺序即聚 struct。没有数值列或没有行的表直接 raise。
 
 ## 分面
 
@@ -314,7 +314,7 @@ heatmap 是一格预先着色的单元格网——值按行主序排在横向的
 
 **颜色是 `(Int64, Int64, Int64)` 的 sRGB 三元组**，每通道 0–255。`plot.rgb(r, g, b)` 构造经过范围检查的三元组——越界通道直接 raise;裸三元组也接受，在绘制时校验。不透明度是样式上单独的 `Float64`，绝不煍进三元组。它随每个样式携带，但**尚未渲染**——渲染器图元还没有不透明度旋钮。
 
-mark 通过 `Mark` 接口把自己画进坐标轴——`draw`，加上它要求坐标轴覆盖的数据跨度：连续的 x、y 范围走 `x_min`/`x_max`/`y_min`/`y_max`，类别的 x 面走 `bands` 和 `x_labels`，类别的 y 面走 `y_labels`(除 heatmap 外全是空)——还要喂养图例：`legend_label()` 应答样式上的 label，`legend_sample` 画该族自己的样例。新增一种 mark 就是新增一个满足该形状的类。
+mark 通过 `Mark` 接口把自己画进坐标轴——`draw`，加上它要求坐标轴覆盖的数据跨度：连续的 x、y 范围走 `x_min`/`x_max`/`y_min`/`y_max`，类别的 x 面走 `bands` 和 `x_labels`，类别的 y 面走 `y_labels`(除 heatmap 外全是空)——还要喂养图例：`legend_label()` 应答样式上的 label，`legend_sample` 画该族自己的样例。新增一种 mark 就是新增一个满足该形状的 struct。
 
 `legend` 开着时(默认)，带 label 的 mark 列进绘图区右上角的图例——按 marks 数组序、最后绘制，背后垫一块主题背景色的面板、按主题间距内缩。label 为空的 mark 不进图例。条目的偏移用近似的单字符宽度估算，因为这个包不带字体度量。
 
@@ -349,6 +349,6 @@ println(plot.terminal(chart))
 
 目标：包声明的两个托管目标——`c`、`wasm`。这份清单是包的，不是语言的：解释器直接求值程序、不产生产物;完整的构建目标集合还有 freestanding 的 `riscv64`，后者因为拒绝 `Map` 而留在这份清单之外。逐个目标的完整故事见 [`demo-targets.md`](../../demo-targets.md)。
 
-T0——今天已有的——是柱状、折线、散点、面积、直方图 mark、带 nice-number 刻度的线性坐标轴、标题、轴标签、刻度线、网格、装扮这一切的主题、数据集图表读取的带校验的 `Table`、通道词表与 `color` 通道的种类分派、关系型图表——`scatter`、`line`、`reg`，`band` mark 为回归图加入 `plot.mark`——分布型图表——`hist`、`kde`、`ecdf`、`box`、`violin`，`box` 与 `violin` mark 随之加入 `plot.mark`——分类型图表——`bar`、`count`、`strip`、`point`，`strip` 与 `point` mark 随之加入 `plot.mark`——矩阵型图表——`heatmap`、`clustermap`，`heatmap` mark 与类别 y 面随之加入 `plot.mark`——还有 SVG 输出、终端输出与 PNG 输出。两条轴都按 mark 声明的跨度定标：y 域覆盖每个 mark 的范围，x 轴在没有 mark 提供类别标签时打数字刻度。分面随每张图：一个分面通道的排序水平把它拆成共享域上的多面板，各自从水平获得标题，整图一份图例。mark 与坐标轴都经内部的 `Renderer` 接口绘制——`DrawContext` 携带的是一个 `Renderer`，不是具体的 SVG 类——终端与 PNG 渲染器就是它的第二、第三个实现：`svg`、`terminal` 与 `png` 经同一个 `render` 遍历同一张图，只差构造的渲染器，所以别的后端也能以同样的方式接上，不扰动图与 mark。
+T0——今天已有的——是柱状、折线、散点、面积、直方图 mark、带 nice-number 刻度的线性坐标轴、标题、轴标签、刻度线、网格、装扮这一切的主题、数据集图表读取的带校验的 `Table`、通道词表与 `color` 通道的种类分派、关系型图表——`scatter`、`line`、`reg`，`band` mark 为回归图加入 `plot.mark`——分布型图表——`hist`、`kde`、`ecdf`、`box`、`violin`，`box` 与 `violin` mark 随之加入 `plot.mark`——分类型图表——`bar`、`count`、`strip`、`point`，`strip` 与 `point` mark 随之加入 `plot.mark`——矩阵型图表——`heatmap`、`clustermap`，`heatmap` mark 与类别 y 面随之加入 `plot.mark`——还有 SVG 输出、终端输出与 PNG 输出。两条轴都按 mark 声明的跨度定标：y 域覆盖每个 mark 的范围，x 轴在没有 mark 提供类别标签时打数字刻度。分面随每张图：一个分面通道的排序水平把它拆成共享域上的多面板，各自从水平获得标题，整图一份图例。mark 与坐标轴都经内部的 `Renderer` 接口绘制——`DrawContext` 携带的是一个 `Renderer`，不是具体的 SVG struct ——终端与 PNG 渲染器就是它的第二、第三个实现：`svg`、`terminal` 与 `png` 经同一个 `render` 遍历同一张图，只差构造的渲染器，所以别的后端也能以同样的方式接上，不扰动图与 mark。
 
 另见：上手指南 [`docs/zh-CN/plot-guide.md`](../plot-guide.md)、`examples/plot_demo`，以及设计笔记 [`docs/zh-CN/visualization.md`](../visualization.md)。

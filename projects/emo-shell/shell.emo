@@ -32,7 +32,7 @@ import "bufio"
 // mutable answers — the pipeline's final status once the
 // representative has been reaped, and the members still unreaped
 // beside it.
-class Job {
+struct Job {
   def init(n Int64, rep Int64, rest Array[Int64], text String) {
     self.n = n
     self.rep = rep
@@ -106,7 +106,7 @@ def decode_status(raw Int64) Int64 {
 
 // One declared binding: the name, its value, and whether `const`
 // froze it against redeclaration and unset.
-class Var {
+struct Var {
   def init(name String, value String, constant Bool) {
     self.name = name
     self.value = value
@@ -117,7 +117,7 @@ class Var {
 // One `def`'d function: the name and the body as it was parsed —
 // calls run the body in place, the session's own state in hand. The
 // parse side's own Func naming stays there; this is the table's entry.
-class FuncEntry {
+struct FuncEntry {
   def init(name String, body Array[parse.Item]) {
     self.name = name
     self.body = body
@@ -139,7 +139,7 @@ def empty_args_stack() Array[Array[String]] {
   return []
 }
 
-class Shell {
+struct Shell {
   def init(interactive Bool, name String, input os.File, args Array[String], one_shot Bool, command String) {
     self.interactive = interactive
     self.name = name

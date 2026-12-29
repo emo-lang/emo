@@ -80,7 +80,7 @@ def request(method String, url String, headers Array[(String, String)], body Str
 Every success answers `(R.ok, resp)` with an `HttpResponse`:
 
 ```emo
-class HttpResponse {
+struct HttpResponse {
   // fields: status Int64, headers Array[(String, String)], body String
   def header(name String) String   // case-insensitive lookup; "" when absent
 }
@@ -142,7 +142,7 @@ client: `http.with_proxy("http://localhost:7892").get(url, {})`. A client from
 request calls, and each goes through it — no environment lookup:
 
 ```emo
-class Client {
+struct Client {
   // fields: proxy String, timeout Float64, bound Bool, headers Array[(String, String)]
   def get(url String, params Map[String, String]) (R, HttpResponse)
   def post(url String, body String) (R, HttpResponse)

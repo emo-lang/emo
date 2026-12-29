@@ -25,7 +25,7 @@ import "emo/ui_fb"
 // every consumer of an id checks against zero), the title and the body
 // as the raiser's own bytes crossed the gate's bounds.
 
-class Notif {
+struct Notif {
   def init(id Int64, title String, body String) {
     self.id = id
     self.title = title
@@ -46,7 +46,7 @@ class Notif {
 }
 
 // The factory, not the constructor: the metal face builds across the
-// module's edge, and riscv64 refuses a cross-module class construction
+// module's edge, and riscv64 refuses a cross-module struct construction
 // in value position (the corpus's own wall). Every construction here
 // rides a def.
 def notif(id Int64, title String, body String) Notif {
@@ -68,7 +68,7 @@ interface Provider {
 // The canned provider: the fixtures in their order, one take each, the
 // dry end `(R.error, "empty")` after the last — the same shape the
 // metal provider's no-pending answer wears.
-class Canned {
+struct Canned {
   def init(items Array[Notif]) {
     self.items = items
     self.at = Box.new(0)
@@ -194,10 +194,10 @@ def row_line() Int64 {
 // first, the cap's overflow the oldest's departure), the live toast
 // (the id-0 sentinel the empty seat), its age in ticks, and the two
 // flags — do-not-disturb (suppresses the toast's display, never the
-// history's record) and the panel's open. The fields are the class's;
+// history's record) and the panel's open. The fields are the struct's;
 // the module's painters and the face read through the methods.
 
-class Center {
+struct Center {
   def init(p Provider) {
     self.provider = p
     const history Array[Notif] = []

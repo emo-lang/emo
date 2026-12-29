@@ -327,7 +327,7 @@ let compute_diagnostics (state : state) (file : string) (text : string) :
                      the way a build resolves it. The type tables come
                      from the expanded units — a declaration a macro
                      generates in another module (`eq?` on a derived
-                     class) resolves here the way the build resolves it. *)
+                     struct) resolves here the way the build resolves it. *)
                   let units =
                     (current, expanded)
                     :: List.filter_map
@@ -424,7 +424,7 @@ let token_type_of ~(ix : Ix.t) ~(file : string)
     (int * int) option =
   let open Emo_lexer.Token in
   let declared name =
-    (* Prefer a class/enum/interface/group declaration to give types a
+    (* Prefer a struct/enum/interface/group declaration to give types a
        distinct colour. *)
     match
       List.filter
@@ -446,7 +446,7 @@ let token_type_of ~(ix : Ix.t) ~(file : string)
       match declared name with
       | Some s when s.Ix.kind = Ix.Kind.enum -> Some (3, mods)
       | Some s when s.Ix.kind = Ix.Kind.interface -> Some (4, mods)
-      | Some s when s.Ix.kind = Ix.Kind.class_ -> Some (2, mods)
+      | Some s when s.Ix.kind = Ix.Kind.struct_ -> Some (5, mods)
       | _ -> Some (1, mods))
   | Lower_ident name -> (
       let mods =
@@ -560,7 +560,7 @@ let document_symbols_of_items (text : string) (starts : int array)
           Some
             (node ~name:f.Ast.foreign_name ~detail:(Ix.foreign_signature f)
                ~kind:Ix.Kind.function_ ~span:f.Ast.foreign_span ~children:[])
-      | Ast.Item_class c ->
+      | Ast.Item_struct c ->
           let method_node (m : Ast.fun_def) =
             node ~name:m.Ast.def_name ~detail:(Ix.def_signature m)
               ~kind:Ix.Kind.method_ ~span:m.Ast.def_span ~children:[]
@@ -571,7 +571,7 @@ let document_symbols_of_items (text : string) (starts : int array)
               ~kind:Ix.Kind.field ~span:f.Ast.field_span ~children:[]
           in
           let init_node =
-            match c.Ast.class_init with
+            match c.Ast.struct_init with
             | Some i ->
                 [
                   node ~name:"init"
@@ -583,12 +583,12 @@ let document_symbols_of_items (text : string) (starts : int array)
           in
           let children =
             init_node
-            @ List.map method_node c.Ast.class_methods
-            @ List.map field_node c.Ast.class_fields
+            @ List.map method_node c.Ast.struct_methods
+            @ List.map field_node c.Ast.struct_fields
           in
           Some
-            (node ~name:c.Ast.class_name ~detail:(Ix.class_signature c)
-               ~kind:Ix.Kind.class_ ~span:c.Ast.class_span ~children)
+            (node ~name:c.Ast.struct_name ~detail:(Ix.struct_signature c)
+               ~kind:Ix.Kind.struct_ ~span:c.Ast.struct_span ~children)
       | Ast.Item_interface i ->
           let children =
             List.map
@@ -1151,7 +1151,7 @@ let handle_hover (state : state) (params : Yojson.Safe.t) : Yojson.Safe.t =
           match Completion.builtin_hover_at ~items text offset with
           | Some value -> hover_reply value
           | None -> (
-              (* a class's type parameter, under the cursor inside the class
+              (* a struct's type parameter, under the cursor inside the struct
                  that declares it *)
               match Completion.type_param_hover_at ~items ~text ~offset with
               | Some value -> hover_reply value

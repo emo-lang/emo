@@ -48,7 +48,7 @@ println(plot.svg(fig))
 
 One `import "plot"` brings both public modules into scope: `plot` (the
 figure surface and the dataset charts) and `plot.mark` (the marks).
-Every class is immutable — a `with_*` method answers a new value and
+Every struct is immutable — a `with_*` method answers a new value and
 leaves the old one alone, so a figure is assembled by chained
 refinement and nothing mutates underneath you.
 
@@ -728,7 +728,7 @@ it asks the axes to cover: a continuous x and y range through `x_min`
 / `x_max` / `y_min` / `y_max`, the categorical x face through `bands`
 and `x_labels`, the categorical y face through `y_labels` (empty for
 every built-in mark but the heatmap), and the legend pair
-`legend_label` / `legend_sample`. A new mark family is a new class
+`legend_label` / `legend_sample`. A new mark family is a new struct
 that satisfies that shape and joins `with_marks` like any other.
 
 With `legend` on (the default), the labeled marks list into a legend

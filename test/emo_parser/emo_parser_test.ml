@@ -175,7 +175,7 @@ and pp_item fmt (i : Emo_ast.item) =
   | Emo_ast.Item_stmt s -> pp_stmt fmt s
   | Emo_ast.Item_foreign _ -> ignore fmt
   | Emo_ast.Item_def d -> pp_fun_def fmt d
-  | Emo_ast.Item_class c -> pp_class_def fmt c
+  | Emo_ast.Item_struct c -> pp_struct_def fmt c
   | Emo_ast.Item_interface i -> pp_interface_def fmt i
   | Emo_ast.Item_enum e -> pp_enum_def fmt e
   | Emo_ast.Item_emo_group g ->
@@ -211,22 +211,22 @@ and pp_fields fmt = function
   | [] -> Format.pp_print_string fmt "(fields)"
   | fs -> Format.fprintf fmt "(fields @[<hov>%a@])" (pp_list pp_field) fs
 
-and pp_class_def fmt (c : Emo_ast.class_def) =
-  (* the head: the name, and the type parameters the class declares *)
+and pp_struct_def fmt (c : Emo_ast.struct_def) =
+  (* the head: the name, and the type parameters the struct declares *)
   let head =
-    match c.Emo_ast.class_type_params with
-    | [] -> c.Emo_ast.class_name
-    | params -> c.Emo_ast.class_name ^ "[" ^ String.concat " " params ^ "]"
+    match c.Emo_ast.struct_type_params with
+    | [] -> c.Emo_ast.struct_name
+    | params -> c.Emo_ast.struct_name ^ "[" ^ String.concat " " params ^ "]"
   in
-  match c.Emo_ast.class_init with
+  match c.Emo_ast.struct_init with
   | Some init ->
-      Format.fprintf fmt "(class %s @[<hov>%a (init %a|@[<hov>%a@]) %a@])" head
-        pp_fields c.Emo_ast.class_fields pp_params init.Emo_ast.def_params
+      Format.fprintf fmt "(struct %s @[<hov>%a (init %a|@[<hov>%a@]) %a@])" head
+        pp_fields c.Emo_ast.struct_fields pp_params init.Emo_ast.def_params
         (pp_list pp_stmt) init.Emo_ast.def_body (pp_list pp_fun_def)
-        c.Emo_ast.class_methods
+        c.Emo_ast.struct_methods
   | None ->
-      Format.fprintf fmt "(class %s @[<hov>%a %a@])" head pp_fields
-        c.Emo_ast.class_fields (pp_list pp_fun_def) c.Emo_ast.class_methods
+      Format.fprintf fmt "(struct %s @[<hov>%a %a@])" head pp_fields
+        c.Emo_ast.struct_fields (pp_list pp_fun_def) c.Emo_ast.struct_methods
 
 and pp_interface_def fmt (i : Emo_ast.interface_def) =
   match i.Emo_ast.interface_methods with
@@ -1113,7 +1113,7 @@ let golden_tests =
   def greet() String
 }
 
-class English {
+struct English {
   def greet() String {
     return "Hello"
   }
@@ -1126,7 +1126,7 @@ def welcome(g Greeter) String {
         | [ greeter; english; welcome ] ->
             Alcotest.(check string)
               "shape"
-              "(interface Greeter (sig greet () String)) (class English \
+              "(interface Greeter (sig greet () String)) (struct English \
                (fields) (def greet () String |(return \"Hello\"))) (def \
                welcome (param g Greeter) String |(return ((g.greet) call)))"
               (String.concat " "
@@ -1304,12 +1304,12 @@ let def_tests =
         Alcotest.(check string) "code" "E2009" (code_of diagnostic));
   ]
 
-let class_tests =
+let struct_tests =
   [
-    tc "the README User class parses to its golden shape" (fun () ->
+    tc "the README User struct parses to its golden shape" (fun () ->
         match
           parse_program
-            {|class User {
+            {|struct User {
   def init(name String, age Int64) {
     self.name = name
     self.age = age
@@ -1327,7 +1327,7 @@ let class_tests =
         | [ user ] ->
             Alcotest.(check string)
               "shape"
-              "(class User (fields (field name) (field age)) (init (param name \
+              "(struct User (fields (field name) (field age)) (init (param name \
                String) (param age Int64)|(= (self.name) name) (= (self.age) \
                age)) (def full_name () String |(return (+ (+ (self.name) \" \
                \") (((self.age).to_string) call)))) (def is_older? () Bool \
@@ -1339,7 +1339,7 @@ let class_tests =
     tc "fields are collected in first-assignment order and deduped" (fun () ->
         match
           parse_program
-            {|class P {
+            {|struct P {
   def init() {
     self.y = 1
     self.x = 2
@@ -1349,18 +1349,18 @@ let class_tests =
         with
         | [ p ] -> (
             match p.Emo_ast.item_desc with
-            | Emo_ast.Item_class c ->
+            | Emo_ast.Item_struct c ->
                 Alcotest.(check string)
                   "fields" "(field y) (field x)"
-                  (render (pp_list pp_field) c.Emo_ast.class_fields)
-            | _ -> Alcotest.fail "expected a class")
+                  (render (pp_list pp_field) c.Emo_ast.struct_fields)
+            | _ -> Alcotest.fail "expected a struct")
         | items ->
             Alcotest.fail
               (Printf.sprintf "expected 1 item, got %d" (List.length items)));
     tc "field assignment may sit in nested blocks inside init" (fun () ->
         match
           parse_program
-            "class C {\n\
+            "struct C {\n\
             \  def init(flag Bool) {\n\
             \    if flag {\n\
             \      self.x = 1\n\
@@ -1370,26 +1370,26 @@ let class_tests =
         with
         | [ c ] -> (
             match c.Emo_ast.item_desc with
-            | Emo_ast.Item_class cl ->
+            | Emo_ast.Item_struct cl ->
                 Alcotest.(check string)
                   "fields" "(field x)"
-                  (render (pp_list pp_field) cl.Emo_ast.class_fields)
-            | _ -> Alcotest.fail "expected a class")
+                  (render (pp_list pp_field) cl.Emo_ast.struct_fields)
+            | _ -> Alcotest.fail "expected a struct")
         | items ->
             Alcotest.fail
               (Printf.sprintf "expected 1 item, got %d" (List.length items)));
     tc "duplicate init is rejected at the second one" (fun () ->
         let diagnostic =
-          program_err "class D {\n  def init() {}\n  def init(x Int64) {}\n}"
+          program_err "struct D {\n  def init() {}\n  def init(x Int64) {}\n}"
         in
         Alcotest.(check string) "code" "E2014" (code_of diagnostic);
         Alcotest.(check string)
           "span" "test.emo:3:3"
           (Span.to_string diagnostic.Diagnostic.span));
-    tc "a stateless class without init parses" (fun () ->
+    tc "a stateless struct without init parses" (fun () ->
         match
           parse_program
-            {|class English {
+            {|struct English {
   def greet() String {
     return "Hello"
   }
@@ -1398,14 +1398,14 @@ let class_tests =
         | [ english ] ->
             Alcotest.(check string)
               "shape"
-              "(class English (fields) (def greet () String |(return \
+              "(struct English (fields) (def greet () String |(return \
                \"Hello\")))"
               (render pp_item english)
         | items ->
             Alcotest.fail
               (Printf.sprintf "expected 1 item, got %d" (List.length items)));
     tc "init takes no return type declaration" (fun () ->
-        let diagnostic = program_err "class A {\n  def init() A {}\n}" in
+        let diagnostic = program_err "struct A {\n  def init() A {}\n}" in
         Alcotest.(check string) "code" "E2011" (code_of diagnostic);
         Alcotest.(check string)
           "span" "test.emo:2:14"
@@ -1415,7 +1415,7 @@ let class_tests =
         Alcotest.(check string) "code" "E2016" (code_of diagnostic);
         let diagnostic =
           program_err
-            "class M {\n\
+            "struct M {\n\
             \  def init() {\n\
             \    self.x = 1\n\
             \  }\n\
@@ -1441,19 +1441,19 @@ let class_tests =
         Alcotest.(check string) "code" "E2015" (code_of diagnostic);
         let diagnostic = program_err "1 = 2" in
         Alcotest.(check string) "code" "E2015" (code_of diagnostic));
-    tc "a class needs an UpperCamel name" (fun () ->
-        let diagnostic = program_err "class user {\n  def init() {}\n}" in
+    tc "a struct needs an UpperCamel name" (fun () ->
+        let diagnostic = program_err "struct user {\n  def init() {}\n}" in
         Alcotest.(check string) "code" "E2017" (code_of diagnostic);
         Alcotest.(check string)
-          "span" "test.emo:1:7"
+          "span" "test.emo:1:8"
           (Span.to_string diagnostic.Diagnostic.span));
-    tc "class members are separated by newlines" (fun () ->
+    tc "struct members are separated by newlines" (fun () ->
         let diagnostic =
-          program_err "class C { def init() {} def m() Int64 { return 1 } }"
+          program_err "struct C { def init() {} def m() Int64 { return 1 } }"
         in
         Alcotest.(check string) "code" "E2001" (code_of diagnostic));
-    tc "the class body opens on the class's line" (fun () ->
-        let diagnostic = program_err "class C\n{\n  def init() {}\n}" in
+    tc "the struct body opens on the struct's line" (fun () ->
+        let diagnostic = program_err "struct C\n{\n  def init() {}\n}" in
         Alcotest.(check string) "code" "E2001" (code_of diagnostic));
   ]
 
@@ -1715,10 +1715,10 @@ def ok() Int64 {
         Alcotest.(check string)
           "code" "E2022"
           (code_of (List.nth diagnostics 0)));
-    tc "a class whose header fails is skipped whole, body and all" (fun () ->
+    tc "a struct whose header fails is skipped whole, body and all" (fun () ->
         let items, diagnostics =
           parse_program_with_diagnostics
-            {|class Stack[] {
+            {|struct Stack[] {
   def push(v T) Stack[T] {
     return self
   }
@@ -1734,7 +1734,7 @@ println("after")|}
     tc "a member that fails does not hide the other members' errors" (fun () ->
         let items, diagnostics =
           parse_program_with_diagnostics
-            {|class C {
+            {|struct C {
   def a() Int64 {
     return 1 +
   }
@@ -1753,12 +1753,12 @@ println("after")|}
           "second" "test.emo:8:3"
           (Span.to_string (List.nth diagnostics 1).Diagnostic.span);
         Alcotest.(check int)
-          "the item after the class still parses" 1 (List.length items));
-    tc "a class body's error is reported once, not again at its closing brace"
+          "the item after the struct still parses" 1 (List.length items));
+    tc "a struct body's error is reported once, not again at its closing brace"
       (fun () ->
         let items, diagnostics =
           parse_program_with_diagnostics
-            {|class C {
+            {|struct C {
   def init() {
     self.x =
   }
@@ -1777,7 +1777,7 @@ println("after")|}
     tc "a member error leaves the top level in the top level's mode" (fun () ->
         let _, diagnostics =
           parse_program_with_diagnostics
-            {|class C {
+            {|struct C {
   def init() {
     self.x =
   }
@@ -1816,10 +1816,10 @@ println(Math2.ok())|}
           "second" "E2002"
           (code_of (List.nth diagnostics 1));
         Alcotest.(check int) "item count" 1 (List.length items));
-    tc "a class left open at end of input reports once" (fun () ->
+    tc "a struct left open at end of input reports once" (fun () ->
         let items, diagnostics =
           parse_program_with_diagnostics
-            {|class C {
+            {|struct C {
   def init() {
     self.x = 1
   }
@@ -2168,26 +2168,26 @@ let binding_type_tests =
         | _ -> Alcotest.fail "expected a group");
   ]
 
-(* The class's type parameters, as the parser collected them from a
-   program holding that one class. *)
-let class_params source =
+(* The struct's type parameters, as the parser collected them from a
+   program holding that one struct. *)
+let struct_params source =
   match parse_program source with
-  | [ { Emo_ast.item_desc = Emo_ast.Item_class c; _ } ] ->
-      c.Emo_ast.class_type_params
+  | [ { Emo_ast.item_desc = Emo_ast.Item_struct c; _ } ] ->
+      c.Emo_ast.struct_type_params
   | items ->
       Alcotest.fail
-        (Printf.sprintf "expected one class, got %d item(s)" (List.length items))
+        (Printf.sprintf "expected one struct, got %d item(s)" (List.length items))
 
 let type_param_tests =
   [
-    tc "a class declares its type parameters after its name" (fun () ->
+    tc "a struct declares its type parameters after its name" (fun () ->
         Alcotest.(check string)
           "shape"
-          "(class Stack[T] (fields) (def push (param v T) Stack[T] |(return \
+          "(struct Stack[T] (fields) (def push (param v T) Stack[T] |(return \
            self)))"
           (render pp_item
              (parse_program
-                {|class Stack[T] {
+                {|struct Stack[T] {
   def push(v T) Stack[T] {
     return self
   }
@@ -2197,7 +2197,7 @@ let type_param_tests =
       "two parameters read in order, and a signature builds an applied type \
        from them" (fun () ->
         let source =
-          {|class Pair[K, V] {
+          {|struct Pair[K, V] {
   def init(key K, value V) {
     self.key = key
     self.value = value
@@ -2210,10 +2210,10 @@ let type_param_tests =
         in
         Alcotest.(check string)
           "parameters" "K V"
-          (String.concat " " (class_params source));
+          (String.concat " " (struct_params source));
         match parse_program source with
-        | [ { Emo_ast.item_desc = Emo_ast.Item_class c; _ } ] -> (
-            match c.Emo_ast.class_methods with
+        | [ { Emo_ast.item_desc = Emo_ast.Item_struct c; _ } ] -> (
+            match c.Emo_ast.struct_methods with
             | [ { Emo_ast.def_params = []; def_return = Some ret; _ } ] ->
                 Alcotest.(check string)
                   "return type" "Pair[V K]" (render pp_type_ann ret)
@@ -2223,14 +2223,14 @@ let type_param_tests =
                      (List.length methods)))
         | items ->
             Alcotest.fail
-              (Printf.sprintf "expected one class, got %d item(s)"
+              (Printf.sprintf "expected one struct, got %d item(s)"
                  (List.length items)));
-    tc "a class with no bracketed list declares none" (fun () ->
+    tc "a struct with no bracketed list declares none" (fun () ->
         Alcotest.(check string)
           "parameters" ""
           (String.concat " "
-             (class_params
-                {|class Point {
+             (struct_params
+                {|struct Point {
   def init(x Int64) {
     self.x = x
   }
@@ -2238,7 +2238,7 @@ let type_param_tests =
     tc "an empty parameter list is refused" (fun () ->
         let diagnostic =
           program_err
-            "class Stack[] {\n\
+            "struct Stack[] {\n\
             \  def push(v T) Stack[T] {\n\
             \    return self\n\
             \  }\n\
@@ -2251,7 +2251,7 @@ let type_param_tests =
     tc "a parameter list rejects a trailing comma" (fun () ->
         let diagnostic =
           program_err
-            "class Pair[K, V,] {\n\
+            "struct Pair[K, V,] {\n\
             \  def init(key K) {\n\
             \    self.key = key\n\
             \  }\n\
@@ -2264,7 +2264,7 @@ let type_param_tests =
     tc "a parameter is named like a type" (fun () ->
         let diagnostic =
           program_err
-            "class Stack[t] {\n\
+            "struct Stack[t] {\n\
             \  def push(v T) Stack[T] {\n\
             \    return self\n\
             \  }\n\
@@ -2274,10 +2274,10 @@ let type_param_tests =
         Alcotest.(check string)
           "message" "expected a type parameter name, found identifier `t`"
           diagnostic.Diagnostic.message);
-    tc "a parameter is declared once per class" (fun () ->
+    tc "a parameter is declared once per struct" (fun () ->
         let diagnostic =
           program_err
-            "class Pair[K, K] {\n\
+            "struct Pair[K, K] {\n\
             \  def init(key K) {\n\
             \    self.key = key\n\
             \  }\n\
@@ -2285,7 +2285,7 @@ let type_param_tests =
         in
         Alcotest.(check string) "code" "E2041" (code_of diagnostic);
         Alcotest.(check string)
-          "message" "the type parameter `K` is declared twice in this class"
+          "message" "the type parameter `K` is declared twice in this struct"
           diagnostic.Diagnostic.message);
     tc "an interface takes no type parameters" (fun () ->
         let diagnostic =
@@ -2294,13 +2294,13 @@ let type_param_tests =
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
           "message"
-          "only a class declares type parameters; an interface takes none"
+          "only a struct declares type parameters; an interface takes none"
           diagnostic.Diagnostic.message);
     tc "an enum takes no type parameters" (fun () ->
         let diagnostic = program_err "enum Color[T] { red }" in
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
-          "message" "only a class declares type parameters; an enum takes none"
+          "message" "only a struct declares type parameters; an enum takes none"
           diagnostic.Diagnostic.message);
     tc "an `emo` group takes no type parameters" (fun () ->
         let diagnostic =
@@ -2310,7 +2310,7 @@ let type_param_tests =
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
           "message"
-          "only a class declares type parameters; an `emo` group takes none"
+          "only a struct declares type parameters; an `emo` group takes none"
           diagnostic.Diagnostic.message);
     tc "a def takes no type parameters" (fun () ->
         let diagnostic =
@@ -2318,7 +2318,7 @@ let type_param_tests =
         in
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
-          "message" "only a class declares type parameters; a def takes none"
+          "message" "only a struct declares type parameters; a def takes none"
           diagnostic.Diagnostic.message);
     tc "a method signature takes no type parameters" (fun () ->
         let diagnostic =
@@ -2327,7 +2327,7 @@ let type_param_tests =
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
           "message"
-          "only a class declares type parameters; a method signature takes none"
+          "only a struct declares type parameters; a method signature takes none"
           diagnostic.Diagnostic.message);
   ]
 
@@ -2349,7 +2349,7 @@ let () =
       ("string", string_tests);
       ("item", item_tests);
       ("def", def_tests);
-      ("class", class_tests);
+      ("struct", struct_tests);
       ("type parameter", type_param_tests);
       ("interface", interface_tests);
       ("enum", enum_tests);

@@ -16,7 +16,7 @@ Emo 就是自己的配置语言：配置文件是一个 Emo 表达式——字�
 宿主提供两样东西：
 
 1. **源文本**——显式读取，例如用 `file.read`。
-2. **Schema**——普通的 Emo 代码：每个可在配置里调用的名字对应一个 `config.Ctor` 类，再加上 `config.Env` 里的常量和符号。每个构造器通过 `config` 包提供的 `(R, ...)` 辅助函数校验 `config.Args`，并返回它构造出的类型化值。因为 schema 就是普通 Emo，类型检查器会像检查程序其余部分一样检查它；不存在第二种 schema 语言。配置文件在加载时按这些构造器校验，任何构造器错误都会补上该调用的行号与列号。
+2. **Schema**——普通的 Emo 代码：每个可在配置里调用的名字对应一个 `config.Ctor` struct，再加上 `config.Env` 里的常量和符号。每个构造器通过 `config` 包提供的 `(R, ...)` 辅助函数校验 `config.Args`，并返回它构造出的类型化值。因为 schema 就是普通 Emo，类型检查器会像检查程序其余部分一样检查它；不存在第二种 schema 语言。配置文件在加载时按这些构造器校验，任何构造器错误都会补上该调用的行号与列号。
 
 于是配置文件读起来就像它字面的意思：
 
@@ -31,7 +31,7 @@ server(
 )
 ```
 
-宿主用自己的 schema 求值它（`ServerCtor` 是一个 `config.Ctor`，`VServer` 是宿主为自己的 `Server` 类写的 `config.Value` 包装——包装的形状见 [`docs/stdlib/config.md`](../stdlib/config.md)）：
+宿主用自己的 schema 求值它（`ServerCtor` 是一个 `config.Ctor`，`VServer` 是宿主为自己的 `Server` struct 写的 `config.Value` 包装——包装的形状见 [`docs/stdlib/config.md`](../stdlib/config.md)）：
 
 ```emo
 import "config"
@@ -57,7 +57,7 @@ def load(path String) (R, Server) {
 }
 ```
 
-profile 承载的值有 `Bool`、`Int64`、`Float64`、`String`、`Symbol`（宿主绑定的裸标识符）、`Array` 和 `Map`；宿主值就是实现 `config.Value` 的普通类，带类型的访问器定义在该类上。完整表面——字面量与运算符形式、方法集合、`Args` 辅助函数、位置格式和预算——见 [`docs/stdlib/config.md`](../stdlib/config.md)。
+profile 承载的值有 `Bool`、`Int64`、`Float64`、`String`、`Symbol`（宿主绑定的裸标识符）、`Array` 和 `Map`；宿主值就是实现 `config.Value` 的普通 struct，带类型的访问器定义在该 struct 上。完整表面——字面量与运算符形式、方法集合、`Args` 辅助函数、位置格式和预算——见 [`docs/stdlib/config.md`](../stdlib/config.md)。
 
 ## profile 与工具链
 

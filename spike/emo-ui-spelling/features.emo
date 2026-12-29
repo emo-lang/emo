@@ -5,15 +5,15 @@
 //
 //   emo run features.emo
 //
-// One is a free-standing class rather than part of ui.emo — a class field
+// One is a free-standing struct rather than part of ui.emo — a struct field
 // holding a `Box` that its own method mutates, which is how measure.emo's
 // Meter counts from inside a recursive def. It is kept here because a
-// copied class is not the same as a copied value: the Box is shared, and
+// copied struct is not the same as a copied value: the Box is shared, and
 // that is the whole mechanism.
 
 enum Align { start, center, end, stretch }
 
-class Style {
+struct Style {
   def init(padding Float64, gap Float64, align Align, grow Bool,
            width (R, Float64), height (R, Float64)) {
     self.padding = padding
@@ -56,14 +56,14 @@ case s.width() {
   (R.error, _) then { println("width auto") }
 }
 
-// An interface naming itself, and a class field holding a List and a Map
+// An interface naming itself, and a struct field holding a List and a Map
 // that its own method mutates.
 interface Node {
   def style() Style
   def children() Array[Node]
 }
 
-class Text {
+struct Text {
   def init(body String, style Style) {
     self.body = body
     self.style = style
@@ -82,7 +82,7 @@ class Text {
   }
 }
 
-class Column {
+struct Column {
   def init(style Style, children Array[Node]) {
     self.style = style
     self.children = children
@@ -105,7 +105,7 @@ def column(children Array[Node], style Style) Node {
   return Column.new(style: style, children: children)
 }
 
-class Meter {
+struct Meter {
   def init() {
     self.appends = Box.new(0)
     self.pushes = Box.new(0)

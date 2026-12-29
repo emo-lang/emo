@@ -14,7 +14,7 @@ import "json"
 
 ## 值
 
-解码得到的文档是一个 `Json`：接口之下，每种 JSON 类别对应一个类——
+解码得到的文档是一个 `Json`：接口之下，每种 JSON 类别对应一个 struct ——
 `JsonNull`、`JsonBool`、`JsonInt`、`JsonFloat`、`JsonString`、
 `JsonArray`、`JsonObject`——由 `JsonKind` 枚举区分。标量访问器直接
 挂在接口上，不必先问类别就能一步取到载荷;类别不符就抛出：
@@ -26,7 +26,7 @@ def as_float64() Float64
 def as_string() String
 ```
 
-数组与对象的容器挂在具体类上，通过 `is()` 收窄到类之后读取：
+数组与对象的容器挂在具体 struct 上，通过 `is()` 收窄到 struct 之后读取：
 
 ```emo
 const (R.ok, doc) = json.decode(text)

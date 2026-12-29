@@ -46,7 +46,7 @@ import "emo/ui"
 const ev_pipe = 0x5052
 const ev_exit = 0x4558
 
-// The wheel's own event type (the relative axis class) and the two
+// The wheel's own event type (the relative axis struct) and the two
 // codes the grid reads: REL_WHEEL and REL_HWHEEL. The vertical one is
 // the scrollback's; the horizontal one is no line's here.
 const ev_wheel = 2
@@ -79,7 +79,7 @@ def no_bytes() Array[Int64] {
 // The quiet session: the hosted golden's feeder — the script rides a
 // `Box`, the golden's hand `script`s it fuller, one `pump` the whole
 // burst (the metal's ring read its own way).
-class Quiet {
+struct Quiet {
   def init() {
     self.q = Box.new(ArrayBuilder.new())
     self.typed = Box.new(ArrayBuilder.new())
@@ -117,7 +117,7 @@ def quiet() Quiet {
   return Quiet.new()
 }
 
-class Model {
+struct Model {
   def init(rows Array[String], styles Array[String], row Int64, col Int64,
            cols Int64, nrows Int64, session Session, history Array[String],
            hstyles Array[String], back Int64, esc Int64, param Int64,

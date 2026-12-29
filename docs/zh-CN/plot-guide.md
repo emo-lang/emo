@@ -33,7 +33,7 @@ const fig = plot.figure().with_title("Monthly sales").with_axes([ax])
 println(plot.svg(fig))
 ```
 
-一个 `import "plot"` 把两个公开模块都带进作用域：`plot`(图的表面与数据集图表)和 `plot.mark`(mark)。所有类都不可变——`with_*` 方法返回一个新值、原值原封不动，所以图靠链式细化拼装，底下没有任何东西在你脚下变。
+一个 `import "plot"` 把两个公开模块都带进作用域：`plot`(图的表面与数据集图表)和 `plot.mark`(mark)。所有 struct 都不可变——`with_*` 方法返回一个新值、原值原封不动，所以图靠链式细化拼装，底下没有任何东西在你脚下变。
 
 ## 图与坐标轴
 
@@ -307,7 +307,7 @@ def heatmap(t Table, ch Map[String, String]) Figure
 def clustermap(t Table, ch Map[String, String]) Figure
 ```
 
-每个格子按自己的值在全部格子自己跨度上的位置、经主题 colormap 取色——常数矩阵落在映射的低端。列名落 x 轴的带、行名落 y 轴的带，两根轴都不刻数字。`clustermap` 画同样的格子，行与列各自按欧氏距离的平均连接聚类重排，相邻的就是相近的;树本身不画——顺序就是聚类。
+每个格子按自己的值在全部格子自己跨度上的位置、经主题 colormap 取色——常数矩阵落在映射的低端。列名落 x 轴的带、行名落 y 轴的带，两根轴都不刻数字。`clustermap` 画同样的格子，行与列各自按欧氏距离的平均连接聚 struct 重排，相邻的就是相近的;树本身不画——顺序就是聚 struct。
 
 ```emo
 const corr = plot.table(
@@ -482,7 +482,7 @@ plot.mark.Heatmap.new(col_names: cols, row_names: rows, values: vals, colors: ce
 
 ### Mark 接口
 
-一个 mark 经一个接口自画——`draw`，加上它请坐标轴覆盖的数据跨度：连续 x、y 范围经 `x_min` / `x_max` / `y_min` / `y_max`，类别 x 面经 `bands` 与 `x_labels`，类别 y 面经 `y_labels`(除 heatmap 外所有内置 mark 都为空)，以及图例对 `legend_label` / `legend_sample`。一个新的 mark 家族就是满足这个形状的一个新类，像别的 mark 一样进 `with_marks`。
+一个 mark 经一个接口自画——`draw`，加上它请坐标轴覆盖的数据跨度：连续 x、y 范围经 `x_min` / `x_max` / `y_min` / `y_max`，类别 x 面经 `bands` 与 `x_labels`，类别 y 面经 `y_labels`(除 heatmap 外所有内置 mark 都为空)，以及图例对 `legend_label` / `legend_sample`。一个新的 mark 家族就是满足这个形状的一个新 struct，像别的 mark 一样进 `with_marks`。
 
 图例开着时(默认)，带标签的 mark 按数组顺序列进绘图区右上角的图例——最后画。label 为空的 mark 不进。
 

@@ -48,7 +48,7 @@ import "rand"
 // full library surface on the host machine. The curfew bounds the
 // interpreter's own CPU; it does not isolate.
 
-class RunResult {
+struct RunResult {
   def init(status String, exit_code Int64, stdout String, stderr String) {
     self.status = status
     self.exit_code = exit_code

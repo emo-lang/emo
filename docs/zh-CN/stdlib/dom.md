@@ -62,7 +62,7 @@ interface Node {
   def kind() NodeKind
   def id() Int64                    // 文档序号
   def is_element?() Bool
-  def as_element() Element          // 调用者的断言;错类即 raise
+  def as_element() Element          // 调用者的断言;错 struct 即 raise
   def tag() String                  // 元素;其他节点拒绝
   def attrs() Array[(String, String)]
   def attr(name String) (R, String)

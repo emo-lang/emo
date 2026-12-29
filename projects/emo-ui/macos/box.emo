@@ -20,7 +20,7 @@ import "emo/ui"
 enum Kind { label, button, input, image, canvas, viewport }
 
 // A layout result: the size a node measures to, in points.
-class Extent {
+struct Extent {
   def init(w Float64, h Float64) {
     self.w = w
     self.h = h
@@ -37,7 +37,7 @@ class Extent {
 
 // One leaf and where it landed. Container nodes produce no draw of
 // their own; the walk flattens them.
-class Draw {
+struct Draw {
   def init(x Float64, y Float64, w Float64, h Float64, kind Kind,
            text String, event Int64, ops Array[ui.scene.Op]) {
     self.x = x
@@ -87,7 +87,7 @@ class Draw {
 // kept when the widget a backend holds for it goes on, and `from` naming
 // where it stood in the old frame — what a backend that keeps its
 // widgets needs to know, frame by frame.
-class Frame {
+struct Frame {
   def init(draw Draw, slot ui.Patch) {
     self.draw = draw
     self.slot = slot

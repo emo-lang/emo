@@ -6,7 +6,7 @@
 //
 //   emo run key_and_text.emo   -> exits 1 with E3010
 
-class Note {
+struct Note {
   def init(text String) {
     self.text = text
   }

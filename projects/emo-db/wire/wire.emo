@@ -18,7 +18,7 @@ import "sql"
 // connections. The server stops after `max_connections` sessions when
 // that is nonzero; zero serves forever.
 
-class Options {
+struct Options {
   def init(max_connections Int64, max_startup_bytes Int64, max_message_bytes Int64, server_version String) {
     self.max_connections = max_connections
     self.max_startup_bytes = max_startup_bytes

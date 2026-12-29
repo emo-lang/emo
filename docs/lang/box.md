@@ -74,7 +74,7 @@ To keep the value that was *there*, read it before replacing: `const old = cell.
 
 ## Aliases share one cell
 
-A `Box` is one cell with many names. A second binding, a function's parameter, a class field — each sees the latest `replace`:
+A `Box` is one cell with many names. A second binding, a function's parameter, a struct field — each sees the latest `replace`:
 
 ```emo run id=box-alias
 const cell = Box.new(1)
@@ -101,12 +101,12 @@ The cell a `Box` owns is reclaimed when nothing reaches it. A `replace` releases
 3
 ```
 
-## State behind a class field
+## State behind a struct field
 
-Class fields are assigned inside `init` and freeze afterwards. A field that holds a `Box` keeps its cell for the instance's whole life, which is how an instance carries changing state:
+Struct fields are assigned inside `init` and freeze afterwards. A field that holds a `Box` keeps its cell for the instance's whole life, which is how an instance carries changing state:
 
 ```emo run id=box-field
-class Counter {
+struct Counter {
   def init() {
     self.hits = Box.new(0)
   }

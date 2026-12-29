@@ -30,7 +30,7 @@ import "os"
 
 // ---- LiveEye: the canvas's words pushed into the window the
 // moment a frame is painted. ----
-class LiveEye {
+struct LiveEye {
   def init(canvas ui_fb_canvas.Canvas, c wayland.Conn, surface_id Int64,
            buffer_id Int64, pool_fd Int64) {
     self.canvas = canvas
@@ -118,7 +118,7 @@ class LiveEye {
 // ---- DockSurface: the dock's formulas paint in the strip's own
 // coordinates; this wrapper moves every row to the display's bottom
 // edge, so `emo_desktop.paint` runs unmodified over the wallpaper. ----
-class DockSurface {
+struct DockSurface {
   def init(base ui_fb.Surface, dy Int64) {
     self.base = base
     self.dy = dy
@@ -179,7 +179,7 @@ class DockSurface {
 // like the dock's — both axes this time — so the tree lays out and
 // paints in the panel's own coordinates while the pixels land on the
 // desktop's canvas. ----
-class PanelSurface {
+struct PanelSurface {
   def init(base LiveEye, dx Int64, dy Int64, w Int64, h Int64) {
     self.base = base
     self.dx = dx
@@ -243,7 +243,7 @@ class PanelSurface {
 // app's loop stands up with this under it and `deliver` only moves
 // the model — the face reads the tree back off `root()` and paints
 // it where the desktop wants it.
-class QuietBackend {
+struct QuietBackend {
   def mount(root ui.Node, events ui.Events, pointer ui.Pointer) Void {
   }
 
@@ -271,7 +271,7 @@ const toplevel_slot = Box.new(0 - 1)
 // keyboard's entered surface, the pointer's hovered one. The routing
 // (which window's tags the name or the position becomes) is the
 // caller's business, not this reader's. ----
-class Ev {
+struct Ev {
   def init(kind Int64, surface Int64, x Int64, y Int64, name String,
            dx Float64, dy Float64) {
     self.kind = kind
@@ -312,7 +312,7 @@ class Ev {
   }
 }
 
-class LiveInput {
+struct LiveInput {
   // The ids array: seat, pointer, keyboard, surface, xdg surface,
   // toplevel, wm base — the desktop's own objects. `xdg_ids` and
   // `toplevel_ids` are every window the process has stood up, the
@@ -690,7 +690,7 @@ def paint_desktop(eye LiveEye, f ui_fb.raster.Strike, w Int64, h Int64,
 // ---- Win: an application window the process stood up — its ids,
 // its presenting eye, and the rect table the tree it last painted
 // exported. ----
-class Win {
+struct Win {
   def init(surface_id Int64, xdg_id Int64, toplevel_id Int64,
            eye LiveEye) {
     self.surface_id = surface_id
@@ -926,7 +926,7 @@ def rect_tag(table Array[(Int64, Int64, Int64, Int64, Int64)], x Int64,
 // A dock slot: the app that lives there, the keys that drive it
 // (the keysym names its window answers), the name on its title
 // strip.
-class Slot {
+struct Slot {
   def init(index Int64, name String, app FaceApp,
            keys Array[(String, Int64)]) {
     self.index = index
@@ -953,7 +953,7 @@ class Slot {
 }
 
 // A stood-up window and the slot it serves.
-class Opened {
+struct Opened {
   def init(slot Slot, win Win) {
     self.slot = slot
     self.win = win
@@ -969,7 +969,7 @@ class Opened {
 }
 
 // The windows the process has stood up so far.
-class Windows {
+struct Windows {
   def init() {
     const list Array[Opened] = []
     self.list = Box.new(list)

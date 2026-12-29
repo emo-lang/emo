@@ -4,7 +4,7 @@
    Value model: every dynamic value is an anyref into a boxed struct —
    $vint (i64), $vfloat (f64), $vbool, $vchar, $vstring (UTF-8 byte
    array), $vtuple, $vbox (its mutable field is the mutability),
-   $venum, and one struct per class with the fields in declaration
+   $venum, and one struct per struct with the fields in declaration
    order. The runtime type is the tag: tests compile to
    ref.test/ref.cast.
 
@@ -266,7 +266,7 @@ let runtime_types : W.typ list =
     W.StructT [ (W.I32, false); (W.I64, false) ];
     (* $vvoid — Void's own struct, distinct from $vtuple so `v.is(Void)`
        and the `()` literal never read as one another. Two immutable
-       scalar fields (i32, i64) match no runtime type and no class or
+       scalar fields (i32, i64) match no runtime type and no struct or
        closure shape (their fields are mutable anyref or ref-typed). *)
   ]
 
@@ -620,12 +620,12 @@ type env = {
   mutable local_map : (string * int) list;
   mutable binders : (string * W.instr list) list;
   mutable fname : string;
-  mutable current_class : string option;
+  mutable current_struct : string option;
   mutable fresh : int;
   mutable types : W.typ list;
   mutable ntypes : int;
-  mutable class_type : (string * int) list;
-  mutable class_field : (string * (string * int) list) list;
+  mutable struct_type : (string * int) list;
+  mutable struct_field : (string * (string * int) list) list;
   mutable funcs : (string * int) list;
   mutable func_arity : (string * int) list;
   mutable closure_types : (int * (int * int)) list;
@@ -652,8 +652,8 @@ type env = {
          function index → the hidden t_numop wrapper's) *)
   mutable strings : (string * int) list;
   mutable string_pool : string list;
-  mutable iface_classes : (string * string list) list;
-  mutable classes : Emo_ir.class_ list;
+  mutable iface_structs : (string * string list) list;
+  mutable structs : Emo_ir.struct_ list;
   mutable hidden : (int * W.func_type) list;
   mutable depth : int;
       (* control frames currently open (blocks, loops, ifs): a br's
@@ -691,7 +691,7 @@ let capturing env (body : unit -> unit) : W.instr list =
   instrs
 
 (* The builtin method arms that fire on the name alone, with no static
-   guard on the receiver's type. A class method of the same name and
+   guard on the receiver's type. A struct method of the same name and
    arity would be routed to the builtin — and trap on the cast — unless
    the instance answers first, so [method_call] wraps these names in the
    instance-first dispatch. Kept in step with the arms of
@@ -759,7 +759,7 @@ let type_idx env (t : W.typ) : int =
       env.ntypes <- i + 1;
       i
 
-(* A first-class function's value type: a struct around a function type
+(* A first-struct function's value type: a struct around a function type
    with one anyref parameter per call argument plus the trailing
    captures array, the struct carrying the code pointer and the same
    captures array. Both ends of a dynamic call know the arity
@@ -790,7 +790,7 @@ let fresh_local env name (t : W.valtype) : int =
   env.local_map <- (name, idx) :: env.local_map;
   idx
 
-(* A class's display name as the interpreter says it: the entry module
+(* A struct's display name as the interpreter says it: the entry module
    renders bare — the interpreter names the entry file's module nothing —
    and a main/ subdirectory keeps its full path. The instance rendering
    and the runtime refusals both speak it. *)
@@ -1041,9 +1041,9 @@ let sys_size env (import : int) (code : W.instr list) : W.instr list * int =
   let n = fresh_local env "__sys_size" W.I32 in
   (code @ [ W.Call import; W.Local_set n; W.Local_set tag; W.Local_get tag ], n)
 
-(* The class-member name behind a mangled method fname: the mangled
+(* The struct-member name behind a mangled method fname: the mangled
    form is `cname "__" member`. *)
-let member_name (c : Emo_ir.class_) (m : Emo_ir.func) : string =
+let member_name (c : Emo_ir.struct_) (m : Emo_ir.func) : string =
   let prefix = c.Emo_ir.cname ^ "__" in
   let n = m.Emo_ir.fname in
   if String.starts_with ~prefix n then
@@ -1639,36 +1639,36 @@ let rec expr env (x : Emo_ir.expr) : unit =
       match obj.Emo_ir.desc with
       | Emo_ir.Type_ref m -> string_const env (m ^ "__" ^ name)
       | _ -> (
-          let known_class =
+          let known_struct =
             match obj.Emo_ir.ety with
-            | Emo_check.ClassType (c, _) ->
-                (* The checker's ClassType carries the display name; the
+            | Emo_check.StructType (c, _) ->
+                (* The checker's StructType carries the display name; the
                    field tables key on the mangled cname. *)
                 Some
                   (match
                      List.find_opt
-                       (fun (cl : Emo_ir.class_) ->
+                       (fun (cl : Emo_ir.struct_) ->
                          String.equal cl.Emo_ir.cdisplay c)
-                       env.classes
+                       env.structs
                    with
                   | Some cl -> cl.Emo_ir.cname
                   | None -> c)
             | _ -> (
                 (* The span type table keys on span start, so `self.x`
                    and the chain it opens share a start and the
-                   receiver's type is lost; inside a class member, self
-                   is the class. Any other open receiver takes the
-                   runtime field walk — it was read as self's class here
+                   receiver's type is lost; inside a struct member, self
+                   is the struct. Any other open receiver takes the
+                   runtime field walk — it was read as self's struct here
                    whatever it was, a wrong field on a wrong struct *)
-                match (env.current_class, obj.Emo_ir.desc) with
+                match (env.current_struct, obj.Emo_ir.desc) with
                 | Some c, Emo_ir.Var "self" -> Some c
                 | _ -> None)
           in
-          match known_class with
-          | Some class_name -> (
+          match known_struct with
+          | Some struct_name -> (
               match
-                ( List.assoc_opt class_name env.class_field,
-                  List.assoc_opt class_name env.class_type )
+                ( List.assoc_opt struct_name env.struct_field,
+                  List.assoc_opt struct_name env.struct_type )
               with
               | Some fields, Some tidx -> (
                   match List.assoc_opt name fields with
@@ -1677,9 +1677,9 @@ let rec expr env (x : Emo_ir.expr) : unit =
                       e env (W.Ref_cast tidx);
                       e env (W.Struct_get (tidx, fidx))
                   | None ->
-                      failwith ("wasm: unknown field " ^ class_name ^ "." ^ name)
+                      failwith ("wasm: unknown field " ^ struct_name ^ "." ^ name)
                   )
-              | _ -> failwith ("wasm: unknown class " ^ class_name))
+              | _ -> failwith ("wasm: unknown struct " ^ struct_name))
           | None -> gradual_field_read env obj name))
   | Call { func; args } -> (
       if List.mem func env.fforeigns then
@@ -2962,16 +2962,16 @@ let rec expr env (x : Emo_ir.expr) : unit =
 
 and method_call env self_ name args =
   (* Instances answer their own methods first, whatever the name — the
-     interpreter's rule. A receiver whose class the static type names
+     interpreter's rule. A receiver whose struct the static type names
      calls its method directly; a receiver the type left open (Unknown,
-     an interface) dispatches at run time over the classes carrying the
+     an interface) dispatches at run time over the structs carrying the
      name, with the builtin arm as the fallback; a receiver the type
      settled as a builtin shape never reaches the chain. *)
   let mangled = Emo_ir.sanitize_ident name in
   let arity = List.length args in
   let matches =
     List.filter_map
-      (fun (c : Emo_ir.class_) ->
+      (fun (c : Emo_ir.struct_) ->
         if
           List.exists
             (fun (m : Emo_ir.func) ->
@@ -2980,21 +2980,21 @@ and method_call env self_ name args =
             c.Emo_ir.cmethods
         then
           match
-            ( List.assoc_opt c.Emo_ir.cname env.class_type,
+            ( List.assoc_opt c.Emo_ir.cname env.struct_type,
               List.assoc_opt (c.Emo_ir.cname ^ "__" ^ mangled) env.funcs )
           with
           | Some tidx, Some fidx -> Some (c.Emo_ir.cname, tidx, fidx)
           | _ -> None
         else None)
-      env.classes
+      env.structs
   in
-  let recv_class =
+  let recv_struct =
     match self_.Emo_ir.ety with
-    | Emo_check.ClassType (c, _) -> (
+    | Emo_check.StructType (c, _) -> (
         match
           List.find_opt
-            (fun (cl : Emo_ir.class_) -> String.equal cl.Emo_ir.cdisplay c)
-            env.classes
+            (fun (cl : Emo_ir.struct_) -> String.equal cl.Emo_ir.cdisplay c)
+            env.structs
         with
         | Some cl -> Some cl.Emo_ir.cname
         | None -> None)
@@ -3002,12 +3002,12 @@ and method_call env self_ name args =
   in
   let open_receiver =
     match self_.Emo_ir.ety with
-    | Emo_check.Unknown | Emo_check.ClassType _ | Emo_check.InterfaceType _ ->
+    | Emo_check.Unknown | Emo_check.StructType _ | Emo_check.InterfaceType _ ->
         true
     | _ -> false
   in
   let recv_match =
-    Option.bind recv_class (fun c ->
+    Option.bind recv_struct (fun c ->
         List.find_opt (fun (cn, _, _) -> String.equal cn c) matches)
   in
   match
@@ -3021,7 +3021,7 @@ and method_call env self_ name args =
       List.iter (expr env) args;
       e env (W.Call fidx)
   | None, _ :: _, true, true ->
-      (* the run-time chain: each class carrying the name tests the
+      (* the run-time chain: each struct carrying the name tests the
          receiver and calls its method; the builtin arm answers
          otherwise. The receiver is bound once — the tests must not
          re-run a side-effecting receiver — while the args ride inside
@@ -3053,10 +3053,10 @@ and method_call env self_ name args =
 
 (* The runtime field walk: a receiver the checker could not type — a
    mailbox binding, most often — reads its field by the value's own
-   class. Every class answers through a ref.test of its own struct type
-   (the method dispatch's shape; sound because [class_pad] gives each
-   class a type of its own): a class carrying the field reads it, a
-   class without it refuses the way the interpreter does (E3007, "`C`
+   struct. Every struct answers through a ref.test of its own struct type
+   (the method dispatch's shape; sound because [struct_pad] gives each
+   struct a type of its own): a struct carrying the field reads it, a
+   struct without it refuses the way the interpreter does (E3007, "`C`
    has no field `x`"), and anything that is not an instance answers the
    interpreter's other sentence. On this target both are the abort. The
    read used to refuse the build with an internal error (exit 125), the
@@ -3069,15 +3069,15 @@ and gradual_field_read env (obj : Emo_ir.expr) (name : string) : unit =
     List.partition
       (fun (_, found, _) -> Option.is_some found)
       (List.filter_map
-         (fun (c : Emo_ir.class_) ->
-           List.assoc_opt c.Emo_ir.cname env.class_type
+         (fun (c : Emo_ir.struct_) ->
+           List.assoc_opt c.Emo_ir.cname env.struct_type
            |> Option.map (fun tidx ->
                ( tidx,
                  List.assoc_opt name
                    (Option.value ~default:[]
-                      (List.assoc_opt c.Emo_ir.cname env.class_field)),
+                      (List.assoc_opt c.Emo_ir.cname env.struct_field)),
                  entry_bare c.Emo_ir.cdisplay )))
-         env.classes)
+         env.structs)
   in
   let refuse text =
     string_const_code env text @ [ W.Call (rt "throw"); W.Unreachable ]
@@ -3105,9 +3105,9 @@ and gradual_field_read env (obj : Emo_ir.expr) (name : string) : unit =
 
 (* The abort for a gradual receiver that is not the shape a builtin
    door needs — the interpreter's own words (E3007): an instance is
-   named by its class ("NoMethodError: `C` has no method `m`"), any
+   named by its struct ("NoMethodError: `C` has no method `m`"), any
    other value by its kind ("<kind> has no method `m`", which
-   rt_no_member assembles at run time). The class tests run only on the
+   rt_no_member assembles at run time). The struct tests run only on the
    failure path. *)
 and no_member env (recv : int) (name : string) : W.instr list =
   let refuse text =
@@ -3130,10 +3130,10 @@ and no_member env (recv : int) (name : string) : W.instr list =
   in
   chain
     (List.filter_map
-       (fun (c : Emo_ir.class_) ->
-         List.assoc_opt c.Emo_ir.cname env.class_type
+       (fun (c : Emo_ir.struct_) ->
+         List.assoc_opt c.Emo_ir.cname env.struct_type
          |> Option.map (fun tidx -> (tidx, entry_bare c.Emo_ir.cdisplay)))
-       env.classes)
+       env.structs)
 
 and builtin_method_call env self_ name args =
   let mangled = Emo_ir.sanitize_ident name in
@@ -3220,7 +3220,7 @@ and builtin_method_call env self_ name args =
       in
       let matching =
         List.filter_map
-          (fun (c : Emo_ir.class_) ->
+          (fun (c : Emo_ir.struct_) ->
             if
               List.exists
                 (fun (m : Emo_ir.func) ->
@@ -3229,13 +3229,13 @@ and builtin_method_call env self_ name args =
                 c.Emo_ir.cmethods
             then
               match
-                ( List.assoc_opt c.Emo_ir.cname env.class_type,
+                ( List.assoc_opt c.Emo_ir.cname env.struct_type,
                   List.assoc_opt (c.Emo_ir.cname ^ "__to_string") env.funcs )
               with
               | Some tidx, Some fidx -> Some (tidx, fidx)
               | _ -> None
             else None)
-          env.classes
+          env.structs
       in
       let rec chain = function
         | [] -> builtin ()
@@ -3319,7 +3319,7 @@ and builtin_method_call env self_ name args =
       in
       let matching =
         List.filter_map
-          (fun (c : Emo_ir.class_) ->
+          (fun (c : Emo_ir.struct_) ->
             if
               List.exists
                 (fun (m : Emo_ir.func) ->
@@ -3328,13 +3328,13 @@ and builtin_method_call env self_ name args =
                 c.Emo_ir.cmethods
             then
               match
-                ( List.assoc_opt c.Emo_ir.cname env.class_type,
+                ( List.assoc_opt c.Emo_ir.cname env.struct_type,
                   List.assoc_opt (c.Emo_ir.cname ^ "__length") env.funcs )
               with
               | Some tidx, Some fidx -> Some (tidx, fidx)
               | _ -> None
             else None)
-          env.classes
+          env.structs
       in
       let rec chain = function
         | [] -> builtin ()
@@ -3479,15 +3479,15 @@ and builtin_method_call env self_ name args =
       expr env self_;
       e env (W.Call (rt "builder_to_array"))
   | "get", [ i ] ->
-      (* `get` names both the Bytes accessor and a class method (the
+      (* `get` names both the Bytes accessor and a struct method (the
          format packages' object types, say). The interpreter checks
-         the receiver's class first, so dispatch at runtime: a Bytes
+         the receiver's struct first, so dispatch at runtime: a Bytes
          receiver takes the builtin and every instance takes its
-         class's method. When no class defines `get`, the builtin is
+         struct's method. When no struct defines `get`, the builtin is
          the whole call. *)
       let candidates =
         List.filter_map
-          (fun (c : Emo_ir.class_) ->
+          (fun (c : Emo_ir.struct_) ->
             if
               List.exists
                 (fun (m : Emo_ir.func) ->
@@ -3496,13 +3496,13 @@ and builtin_method_call env self_ name args =
                 c.Emo_ir.cmethods
             then
               match
-                ( List.assoc_opt c.Emo_ir.cname env.class_type,
+                ( List.assoc_opt c.Emo_ir.cname env.struct_type,
                   List.assoc_opt (c.Emo_ir.cname ^ "__" ^ mangled) env.funcs )
               with
               | Some tidx, Some fidx -> Some (tidx, fidx)
               | _ -> None
             else None)
-          env.classes
+          env.structs
       in
       let recv = fresh_local env "__get_recv" W.Anyref in
       let arg = fresh_local env "__get_arg" W.Anyref in
@@ -3787,16 +3787,16 @@ and builtin_method_call env self_ name args =
           e env (W.I32_const 0);
           e env (W.Struct_new t_vbool)
       | None -> (
-          let classes =
-            match List.assoc_opt tname env.iface_classes with
+          let structs =
+            match List.assoc_opt tname env.iface_structs with
             | Some cs -> cs
             | None -> (
-                (* a class `is` test: the name is the display name, the
+                (* a struct `is` test: the name is the display name, the
                    struct type is keyed by the mangled cname *)
                 match
                   List.find_opt
                     (fun c -> String.equal c.Emo_ir.cdisplay tname)
-                    env.classes
+                    env.structs
                 with
                 | Some c -> [ c.Emo_ir.cname ]
                 | None -> [])
@@ -3804,9 +3804,9 @@ and builtin_method_call env self_ name args =
           let tests =
             List.filter_map
               (fun cname ->
-                List.assoc_opt cname env.class_type
+                List.assoc_opt cname env.struct_type
                 |> Option.map (fun tidx -> W.Ref_test tidx))
-              classes
+              structs
           in
           match tests with
           | [] ->
@@ -3826,21 +3826,21 @@ and builtin_method_call env self_ name args =
                 rest;
               e env (W.Struct_new t_vbool)))
   | _ -> (
-      let recv_class =
-        (* The checker's ClassType carries the display name; the
+      let recv_struct =
+        (* The checker's StructType carries the display name; the
            function table keys on the mangled one. *)
         match self_.Emo_ir.ety with
-        | Emo_check.ClassType (c, _) -> (
+        | Emo_check.StructType (c, _) -> (
             match
               List.find_opt
-                (fun (cl : Emo_ir.class_) -> String.equal cl.Emo_ir.cdisplay c)
-                env.classes
+                (fun (cl : Emo_ir.struct_) -> String.equal cl.Emo_ir.cdisplay c)
+                env.structs
             with
             | Some cl -> Some cl.Emo_ir.cname
             | None -> None)
         | _ -> None
       in
-      match recv_class with
+      match recv_struct with
       | Some c -> (
           match List.assoc_opt (c ^ "__" ^ mangled) env.funcs with
           | Some fidx ->
@@ -3856,14 +3856,14 @@ and builtin_method_call env self_ name args =
                       name env.fname
                       (Emo_check.to_string self_.Emo_ir.ety))))
       | None -> (
-          (* The receiver's static type is not a class (an interface,
-             or an ety the span table lost): dispatch over every class
+          (* The receiver's static type is not a struct (an interface,
+             or an ety the span table lost): dispatch over every struct
              that defines the method. The runtime value is one of
             them — the checker admitted the call — and extra arms
             simply never fire. *)
           let matching =
             List.filter_map
-              (fun (c : Emo_ir.class_) ->
+              (fun (c : Emo_ir.struct_) ->
                 if
                   List.exists
                     (fun (m : Emo_ir.func) ->
@@ -3872,14 +3872,14 @@ and builtin_method_call env self_ name args =
                     c.Emo_ir.cmethods
                 then
                   match
-                    ( List.assoc_opt c.Emo_ir.cname env.class_type,
+                    ( List.assoc_opt c.Emo_ir.cname env.struct_type,
                       List.assoc_opt (c.Emo_ir.cname ^ "__" ^ mangled) env.funcs
                     )
                   with
                   | Some tidx, Some fidx -> Some (tidx, fidx)
                   | _ -> None
                 else None)
-              env.classes
+              env.structs
           in
           match matching with
           | [] ->
@@ -4178,25 +4178,25 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : W.instr list =
          the statement drops like an effect's *)
       expr_block env value @ [ W.Global_set (global_var_cell env name) ]
   | Emo_ir.Set_field { self_; name; value } -> (
-      let class_name =
+      let struct_name =
         match self_.Emo_ir.ety with
-        | Emo_check.ClassType (c, _) -> c
+        | Emo_check.StructType (c, _) -> c
         | _ -> (
-            match env.current_class with
+            match env.current_struct with
             | Some c -> c
-            | None -> failwith "wasm: field set without a known class")
+            | None -> failwith "wasm: field set without a known struct")
       in
       match
-        ( List.assoc_opt class_name env.class_field,
-          List.assoc_opt class_name env.class_type )
+        ( List.assoc_opt struct_name env.struct_field,
+          List.assoc_opt struct_name env.struct_type )
       with
       | Some fields, Some tidx -> (
           match List.assoc_opt name fields with
           | Some fidx ->
               expr_block env self_ @ [ W.Ref_cast tidx ] @ expr_block env value
               @ [ W.Struct_set (tidx, fidx) ]
-          | None -> failwith ("wasm: unknown field " ^ class_name ^ "." ^ name))
-      | _ -> failwith ("wasm: unknown class " ^ class_name))
+          | None -> failwith ("wasm: unknown field " ^ struct_name ^ "." ^ name))
+      | _ -> failwith ("wasm: unknown struct " ^ struct_name))
   | Emo_ir.Assign_index { target; index; value } ->
       (* the array mutates in place; WasmGC's Array_set traps on an
          out-of-bounds index — the read's own loud end *)
@@ -4460,7 +4460,7 @@ and emit_receive_hidden env (caps : (string * int * W.valtype) list)
   let saved_map = env.local_map in
   let saved_binders = env.binders in
   let saved_fname = env.fname in
-  let saved_cc = env.current_class in
+  let saved_cc = env.current_struct in
   let saved_cells = env.cells in
   let saved_captured = env.captured in
   env.rev <- [];
@@ -4470,7 +4470,7 @@ and emit_receive_hidden env (caps : (string * int * W.valtype) list)
   env.captured <- captured;
   env.binders <- [];
   env.fname <- Printf.sprintf "__recv_%d" fidx;
-  env.current_class <- None;
+  env.current_struct <- None;
   let unpacked =
     List.concat_map
       (fun (k, (n, orig_i, t)) ->
@@ -4537,7 +4537,7 @@ and emit_receive_hidden env (caps : (string * int * W.valtype) list)
   env.local_map <- saved_map;
   env.binders <- saved_binders;
   env.fname <- saved_fname;
-  env.current_class <- saved_cc;
+  env.current_struct <- saved_cc;
   env.cells <- saved_cells;
   env.captured <- saved_captured;
   fidx
@@ -4800,19 +4800,19 @@ let emit_func env (f : Emo_ir.func) : W.func_type =
   env.captured <- captured_names f.Emo_ir.fbody;
   env.binders <- [];
   env.fname <- f.Emo_ir.fname;
-  (* A class member's mangled name opens with the class's cname; field
+  (* A struct member's mangled name opens with the struct's cname; field
      reads inside fall back to it. *)
   let owner =
     match
       List.find_opt
         (fun c ->
           String.starts_with ~prefix:(c.Emo_ir.cname ^ "__") f.Emo_ir.fname)
-        env.classes
+        env.structs
     with
     | Some c -> Some c.Emo_ir.cname
     | None -> None
   in
-  env.current_class <- owner;
+  env.current_struct <- owner;
   if f.Emo_ir.fparams = [] && List.mem f.Emo_ir.fname env.consts then
     (* A const thunk: the done flag picks between running the
        initializer once into the value global and returning it — every
@@ -4859,12 +4859,12 @@ let emit_func env (f : Emo_ir.func) : W.func_type =
 
 (* ---- Classes ----
 
-   One struct type per class: fields anyref and mutable, in
+   One struct type per struct: fields anyref and mutable, in
    init-assignment order (the IR's only field order). Methods are
    program functions whose first parameter is self; the constructor
    factory null-fills the struct and runs init with self bound. *)
 
-let class_fields (c : Emo_ir.class_) : string list =
+let struct_fields (c : Emo_ir.struct_) : string list =
   match c.Emo_ir.cinit with
   | None -> []
   | Some init ->
@@ -4873,23 +4873,23 @@ let class_fields (c : Emo_ir.class_) : string list =
           match s with Emo_ir.Set_field { name; _ } -> Some name | _ -> None)
         init.Emo_ir.fbody
 
-(* The dummy-field count that makes a class's struct shape unique:
+(* The dummy-field count that makes a struct's struct shape unique:
    WasmGC canonicalizes identically-shaped struct types into one, so
-   layout-equal classes would share an RTT and ref.test could not tell
+   layout-equal structs would share an RTT and ref.test could not tell
    them apart. The total field count is fixed at
    (ordinal + 1) * (max_fields + 1) + 2, which is strictly increasing
-   in the ordinal — so no two classes collide, whatever their real
-   field counts. The +2 keeps every class at three fields or more,
+   in the ordinal — so no two structs collide, whatever their real
+   field counts. The +2 keeps every struct at three fields or more,
    clear of the two all-anyref runtime shapes ($vbox's one field and
    $cons's two) that a padding-free layout would otherwise merge
    with. Dummies sit after the real fields, so field indices are
    untouched. *)
-let class_pad (max_fields : int) (ordinal : int) (c : Emo_ir.class_) : int =
-  ((ordinal + 1) * (max_fields + 1)) + 2 - List.length (class_fields c)
+let struct_pad (max_fields : int) (ordinal : int) (c : Emo_ir.struct_) : int =
+  ((ordinal + 1) * (max_fields + 1)) + 2 - List.length (struct_fields c)
 
-let emit_class_decls env (c : Emo_ir.class_) ~(pad : int) : unit =
-  let fields = class_fields c in
-  (* Distinct shape per class: the real fields, then [pad] dummies. *)
+let emit_struct_decls env (c : Emo_ir.struct_) ~(pad : int) : unit =
+  let fields = struct_fields c in
+  (* Distinct shape per struct: the real fields, then [pad] dummies. *)
   let tidx = env.ntypes in
   env.types <-
     W.StructT
@@ -4897,13 +4897,13 @@ let emit_class_decls env (c : Emo_ir.class_) ~(pad : int) : unit =
       @ List.map (fun _ -> (W.Anyref, true)) (List.init pad Fun.id))
     :: env.types;
   env.ntypes <- tidx + 1;
-  env.class_type <- (c.Emo_ir.cname, tidx) :: env.class_type;
-  env.class_field <-
-    (c.Emo_ir.cname, List.mapi (fun i n -> (n, i)) fields) :: env.class_field
+  env.struct_type <- (c.Emo_ir.cname, tidx) :: env.struct_type;
+  env.struct_field <-
+    (c.Emo_ir.cname, List.mapi (fun i n -> (n, i)) fields) :: env.struct_field
 
-let emit_ctor_factory env (c : Emo_ir.class_) ~(pad : int) : W.func_type =
-  let fields = class_fields c in
-  let tidx = List.assoc c.Emo_ir.cname env.class_type in
+let emit_ctor_factory env (c : Emo_ir.struct_) ~(pad : int) : W.func_type =
+  let fields = struct_fields c in
+  let tidx = List.assoc c.Emo_ir.cname env.struct_type in
   let params =
     match c.Emo_ir.cinit with
     | Some init -> (
@@ -4920,7 +4920,7 @@ let emit_ctor_factory env (c : Emo_ir.class_) ~(pad : int) : W.func_type =
     | None -> []);
   env.binders <- [];
   env.fname <- c.Emo_ir.cname ^ "__new";
-  env.current_class <- Some c.Emo_ir.cname;
+  env.current_struct <- Some c.Emo_ir.cname;
   let self_local = fresh_local env "self" W.Anyref in
   let body =
     List.concat_map
@@ -5424,10 +5424,10 @@ let rt_instance_str () : W.func_type =
     }
 
 (* instance_str(v) over a whole program: every instance renders as its
-   structure dump, the interpreter's rule; a class's own `to_string`
-   answers only an explicit call. One ref.test per class; the fixed
-   runtime's abort body stays as the fallthrough for a value no class
-   claims. Filled in at assembly, when the class types and the string
+   structure dump, the interpreter's rule; a struct's own `to_string`
+   answers only an explicit call. One ref.test per struct; the fixed
+   runtime's abort body stays as the fallthrough for a value no struct
+   claims. Filled in at assembly, when the struct types and the string
    pool are live. *)
 let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
     =
@@ -5442,17 +5442,17 @@ let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
   in
   let arms =
     List.filter_map
-      (fun (c : Emo_ir.class_) ->
-        match List.assoc_opt c.Emo_ir.cname env.class_type with
+      (fun (c : Emo_ir.struct_) ->
+        match List.assoc_opt c.Emo_ir.cname env.struct_type with
         | None -> None
         | Some tidx ->
             (* "#Display(f: dbg, ...)" — fields through the debug form:
                strings quoted, everything else to_str. Every literal
                rides the string pool; bytes_const would need its own
-               scratch local. A class's own `to_string` answers only an
+               scratch local. A struct's own `to_string` answers only an
                explicit call, never this rendering. *)
             let fields =
-              match List.assoc_opt c.Emo_ir.cname env.class_field with
+              match List.assoc_opt c.Emo_ir.cname env.struct_field with
               | Some fs -> fs
               | None -> []
             in
@@ -5486,7 +5486,7 @@ let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
               @ [ W.Call (rt "strcat"); W.Struct_new t_vstring ]
             in
             Some (tidx, open_ @ [ W.Local_set acc ] @ body @ close))
-      program.Emo_ir.pclasses
+      program.Emo_ir.pstructs
   in
   let rec chain = function
     | [] -> (rt_instance_str ()).W.fbody
@@ -6539,7 +6539,7 @@ let rt_unary_mismatch ~(t_sig : int) () : W.func_type =
 (* no_member(name, v): the interpreter's own E3007 sentence for a value
    no builtin door takes — `<kind> has no method `NAME`` — handed to
    throw. A gradual receiver that is not the shape a Map door needs ends
-   here once no class claims it; the name arrives as a pooled $vstring
+   here once no struct claims it; the name arrives as a pooled $vstring
    and the kind comes off rt_type_name. *)
 let rt_no_member ~(t_sig : int) () : W.func_type =
   {
@@ -7527,7 +7527,7 @@ let rt_ge () =
 (* eq: primitives by content via deep_eq, boxed $vbool *)
 (* Equality over the program's shapes, built per module: primitives
    and strings by value, enums by both interned names, instances
-   field-wise per class (each arm reads its operands from locals —
+   field-wise per struct (each arm reads its operands from locals —
    the if's arms cannot see the caller's stack). eq and ne box the
    i32; deep_eq returns it raw and recurses through its fixed index. *)
 let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
@@ -7559,10 +7559,10 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
       W.Struct_get (t_vstring, 0);
     ]
   in
-  let class_arms =
+  let struct_arms =
     List.filter_map
       (fun (cname, tidx) ->
-        match List.assoc_opt cname env.class_field with
+        match List.assoc_opt cname env.struct_field with
         | Some fields ->
             let produce =
               fold_and
@@ -7581,7 +7581,7 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
             in
             Some (both tidx 0 1, produce)
         | None -> None)
-      env.class_type
+      env.struct_type
   in
   (* [items l] is the element array operand [l] holds and [length l] its
      live length: the array and tuple arms read an array, the builder arm
@@ -7937,7 +7937,7 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
         ] );
       (both t_vbuilder 0 1, builder_arm);
     ]
-    @ class_arms
+    @ struct_arms
   in
   let rec chain = function
     | [] -> [ W.I32_const 0 ]
@@ -7984,7 +7984,7 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
 
 (* The send snapshot's deep copy (T52.3): every mutable kind in a
    message — Box, Map, List, ArrayBuilder, Tuple, Array, Bytes, and a
-   class instance's fields — reaches the mailbox rebuilt, so a write on
+   struct instance's fields — reaches the mailbox rebuilt, so a write on
    either side of the boundary stays unobservable to the other. The
    immutable kinds ($vint, $vfloat, $vbool, $vchar, $vstring, $venum,
    closures) and Pid fall through as the same reference. The rule is
@@ -7996,15 +7996,15 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
    11 instance. *)
 let rt_deep_copy_func (env : env) : W.func_type =
   let passes t = [ W.Local_get 0; W.Ref_test t ] in
-  let class_arms =
+  let struct_arms =
     List.filter_map
       (fun (cname, tidx) ->
-        match List.assoc_opt cname env.class_field with
+        match List.assoc_opt cname env.struct_field with
         | Some fields ->
-            (* the class stays, the fields are copied: struct.new_default
+            (* the struct stays, the fields are copied: struct.new_default
                leaves every field null — the layout's pad dummies among
                them — and the real fields store one by one. The scratch
-               is an anyref, so each store casts it back to the class —
+               is an anyref, so each store casts it back to the struct —
                struct.set wants the narrow reference *)
             let produce =
               [ W.Struct_new_default tidx; W.Local_set 11 ]
@@ -8024,7 +8024,7 @@ let rt_deep_copy_func (env : env) : W.func_type =
             in
             Some (passes tidx, produce)
         | None -> None)
-      env.class_type
+      env.struct_type
   in
   let arms =
     [
@@ -8276,7 +8276,7 @@ let rt_deep_copy_func (env : env) : W.func_type =
           W.Struct_new t_vbytes;
         ] );
     ]
-    @ class_arms
+    @ struct_arms
   in
   let rec chain = function
     | [] -> [ W.Local_get 0 ]
@@ -14569,12 +14569,12 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       local_map = [];
       binders = [];
       fname = "";
-      current_class = None;
+      current_struct = None;
       fresh = 0;
       types = [];
       ntypes = List.length runtime_types;
-      class_type = [];
-      class_field = [];
+      struct_type = [];
+      struct_field = [];
       funcs = [];
       func_arity = [];
       closure_types = [];
@@ -14588,8 +14588,8 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       string_pool = [];
       depth = 0;
       loops = [];
-      iface_classes = [];
-      classes = [];
+      iface_structs = [];
+      structs = [];
       hidden = [];
       consts = program.Emo_ir.pconsts;
       gvars = List.map fst program.Emo_ir.pglobals;
@@ -14620,7 +14620,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
     List.map
       (fun (f : Emo_ir.func) -> (f.Emo_ir.fname, List.length f.Emo_ir.fparams))
       program.Emo_ir.pfuncs;
-  (* Interface → implementing classes, computed structurally: same
+  (* Interface → implementing structs, computed structurally: same
      (method name, arity-excluding-self) shape the runtime's is()
      uses. Set before any body lowers: `is` and dispatch need it. *)
   let iface_map =
@@ -14628,7 +14628,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       (fun (iname, meths) ->
         ( iname,
           List.filter_map
-            (fun (c : Emo_ir.class_) ->
+            (fun (c : Emo_ir.struct_) ->
               let conforms =
                 List.for_all
                   (fun (mname, arity) ->
@@ -14641,15 +14641,15 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
                   meths
               in
               if conforms then Some c.Emo_ir.cname else None)
-            program.Emo_ir.pclasses ))
+            program.Emo_ir.pstructs ))
       program.Emo_ir.pinterfaces
   in
-  env.iface_classes <- iface_map;
-  env.classes <- program.Emo_ir.pclasses;
-  (* Class methods and ctor factories take the next indices, before
+  env.iface_structs <- iface_map;
+  env.structs <- program.Emo_ir.pstructs;
+  (* Struct methods and ctor factories take the next indices, before
      any closure can (bodies lower after this). *)
   List.iter
-    (fun (c : Emo_ir.class_) ->
+    (fun (c : Emo_ir.struct_) ->
       let register name arity =
         env.funcs <- (name, env.nfuncs) :: env.funcs;
         env.func_arity <- (name, arity) :: env.func_arity;
@@ -14665,19 +14665,19 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         | None -> 0
       in
       register (c.Emo_ir.cname ^ "__new") ctor_arity)
-    program.Emo_ir.pclasses;
+    program.Emo_ir.pstructs;
   (* Struct types and field maps must exist before any body lowers. *)
-  (* Distinct shapes per class: pad encodes the class ordinal in a
+  (* Distinct shapes per struct: pad encodes the struct ordinal in a
      base wide enough that (ordinal, real-field-count) pairs cannot
      collide. *)
   let max_fields =
     List.fold_left
-      (fun acc c -> max acc (List.length (class_fields c)))
-      0 program.Emo_ir.pclasses
+      (fun acc c -> max acc (List.length (struct_fields c)))
+      0 program.Emo_ir.pstructs
   in
   List.iteri
-    (fun i c -> emit_class_decls env c ~pad:(class_pad max_fields i c))
-    program.Emo_ir.pclasses;
+    (fun i c -> emit_struct_decls env c ~pad:(struct_pad max_fields i c))
+    program.Emo_ir.pstructs;
   let lowered =
     List.filter_map
       (fun (f : Emo_ir.func) ->
@@ -14687,9 +14687,9 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
           Some (idx, emit_func env f))
       program.Emo_ir.pfuncs
   in
-  let class_funcs =
+  let struct_funcs =
     List.concat_map
-      (fun ((ordinal, c) : int * Emo_ir.class_) ->
+      (fun ((ordinal, c) : int * Emo_ir.struct_) ->
         let meths =
           List.map
             (fun (m : Emo_ir.func) ->
@@ -14699,10 +14699,10 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         in
         let factory =
           let idx = List.assoc (c.Emo_ir.cname ^ "__new") env.funcs in
-          (idx, emit_ctor_factory env c ~pad:(class_pad max_fields ordinal c))
+          (idx, emit_ctor_factory env c ~pad:(struct_pad max_fields ordinal c))
         in
         meths @ [ factory ])
-      (List.mapi (fun i c -> (i, c)) program.Emo_ir.pclasses)
+      (List.mapi (fun i c -> (i, c)) program.Emo_ir.pstructs)
   in
   (* Types: the fixed runtime head first, then the program's appended
      types (env.types accumulates in reverse). *)
@@ -14730,10 +14730,10 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       rt_int_str ();
       rt_bool_str ();
       rt_char_str ();
-      (* the program's own instance rendering — its class dispatches
-         and dumps fill this slot; the abort body answers when no class
+      (* the program's own instance rendering — its struct dispatches
+         and dumps fill this slot; the abort body answers when no struct
          claims the value *)
-      (if program.Emo_ir.pclasses = [] then rt_instance_str ()
+      (if program.Emo_ir.pstructs = [] then rt_instance_str ()
        else generated_instance_str env program);
       rt_write_bytes ();
       rt_bytes_from_mem ();
@@ -15003,7 +15003,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         (* the List copy, after the refusal pivot in both modes *)
         rt_list_to_array ();
       ]
-    @ List.map snd lowered @ List.map snd class_funcs @ List.map snd hidden
+    @ List.map snd lowered @ List.map snd struct_funcs @ List.map snd hidden
   in
   (* main rides the map; the List ops follow it before the program's
      functions start at runtime_count. *)
@@ -15122,7 +15122,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
     import_memory = (if !wasi_mode then Some ("prov", 2) else None);
     export_mem = not !wasi_mode;
     (* Every defined function, not only the hidden closures: a def named
-       as a value is a `ref.func` to a program function or a class
+       as a value is a `ref.func` to a program function or a struct
        method, and the validator requires the target of `ref.func` to be
        in the declarative element segment whatever kind of function it
        is. Declaring the whole defined range costs one small segment and

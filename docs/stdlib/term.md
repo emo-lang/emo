@@ -122,7 +122,7 @@ input-event surface (`read_event`/`poll_event`); `read_key` answers
 enum EventKind { key, mouse_down, mouse_up, mouse_move, wheel_up,
                  wheel_down, paste, resize, tick }
 
-class Event {
+struct Event {
   def init(kind EventKind, key Key, code Int64, button Int64, x Int64,
            y Int64, mods Int64, text String)
   def kind() EventKind

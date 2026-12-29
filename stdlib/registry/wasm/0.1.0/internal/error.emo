@@ -10,7 +10,7 @@
 // was detected at, and `message` is a human hint (the spec's message
 // texts are not a contract — the phase is).
 //
-// The value is a tuple, not a class, because qualified type
+// The value is a tuple, not a struct, because qualified type
 // declarations (`error.Outcome`) do not parse as of step 21 — recorded
 // pressure on the language; the tuple crosses module edges.
 

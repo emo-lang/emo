@@ -29,7 +29,7 @@ const server = httpd.serve(listener) -> (req httpd.Request) {
 `serve` 立刻应答一个 `Server` 句柄——accept 循环跑在自己的进程里;`server.wait()` 才是阻塞的那一步：
 
 ```emo
-class Server {
+struct Server {
   def stop() (R, Server)   // 关闭监听;在途连接跑完各自的事
   def wait() Server        // 等待排干:最后一个在途请求完成
 }
@@ -77,7 +77,7 @@ const server = httpd.serve(listener) -> (req httpd.Request) {
 每个 handler 收到的是一个完整的 `Request`：
 
 ```emo
-class Request {
+struct Request {
   // 字段:method String, target String, path String, query Map[String, String],
   //         proto String, headers Array[(String, String)], body String,
   //         params Map[String, String]

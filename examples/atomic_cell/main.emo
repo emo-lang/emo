@@ -55,7 +55,7 @@ const final = reader(served)
 println(final)
 
 // ---- 4 · A cell behind a field, reached where its type is open ----
-class Counter {
+struct Counter {
   def init(cell Atomic) {
     self.cell = cell
   }

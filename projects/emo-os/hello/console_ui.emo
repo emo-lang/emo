@@ -107,7 +107,7 @@ def ui_init() Void {
 // them — whole cells, the console's only unit. The hosted core's
 // Align, grow, and fixed sizes stay hosted: a carried value the
 // renderer would ignore is a silent fallback.
-class Style {
+struct Style {
   def init(padding Int64, gap Int64) {
     self.padding = padding
     self.gap = gap
@@ -130,7 +130,7 @@ interface Node {
   def children() Array[Node]
 }
 
-class Column {
+struct Column {
   def init(children Array[Node], style Style) {
     self.children = children
     self.style = style
@@ -145,7 +145,7 @@ class Column {
   }
 }
 
-class Row {
+struct Row {
   def init(children Array[Node], style Style) {
     self.children = children
     self.style = style
@@ -160,7 +160,7 @@ class Row {
   }
 }
 
-class Text {
+struct Text {
   def init(body Int64, len Int64, style Style) {
     self.body = body
     self.len = len
@@ -186,7 +186,7 @@ class Text {
 
 // A button is the event's carrier, never a closure — the hosted
 // core's own contract; the tag is one of the constants above.
-class Button {
+struct Button {
   def init(label Int64, len Int64, event Int64, style Style) {
     self.label = label
     self.len = len
@@ -235,7 +235,7 @@ def button(label Int64, len Int64, event Int64) Node {
 }
 
 // A layout result: the width and height a node measures to, in cells.
-class Extent {
+struct Extent {
   def init(w Int64, h Int64) {
     self.w = w
     self.h = h

@@ -11,11 +11,11 @@ If you have an afternoon, read the whole thing and type the examples.
 ## 0 · Quick start
 
 A program in Emo is a sequence of declarations and statements, read top to
-bottom. Classes are value types, functions are plain `def`s, and a cart is
+bottom. Structs are value types, functions are plain `def`s, and a cart is
 just an array of items:
 
 ```emo run id=quickstart
-class Item {
+struct Item {
   def init(name String, price Int64) {
     self.name = name
     self.price = price
@@ -232,14 +232,14 @@ println("min ${lo}, max ${hi}")
 min 1, max 9
 ```
 
-## 4 · Classes and interfaces
+## 4 · Structs and interfaces
 
-`class` is the only notation for user-defined types. Fields come into
-existence through `self.x = ...` inside `init`, and nowhere else — a class
+`struct` is the only notation for user-defined types. Fields come into
+existence through `self.x = ...` inside `init`, and nowhere else — a struct
 is an immutable value type, and instances with equal content are `==`:
 
 ```emo run id=objects-values
-class Point {
+struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -267,7 +267,7 @@ Methods end in `?` when they answer a Bool. A method that "changes" a
 value returns a new instance; the original is untouched:
 
 ```emo run id=objects-methods
-class Ticket {
+struct Ticket {
   def init(price Int64, sold Bool) {
     self.price = price
     self.sold = sold
@@ -303,20 +303,20 @@ true
 
 An `interface` declares method signatures, and satisfaction is structural —
 no `implements` declaration, no inheritance. The interface belongs to the
-consumer: a class never needs to know it exists:
+consumer: a struct never needs to know it exists:
 
 ```emo run id=objects-interfaces
 interface Greeter {
   def greet() String
 }
 
-class English {
+struct English {
   def greet() String {
     return "Hello"
   }
 }
 
-class Chinese {
+struct Chinese {
   def greet() String {
     return "你好"
   }
@@ -335,13 +335,13 @@ Hello!
 你好!
 ```
 
-A class may declare **type parameters**, a bracketed list after its name.
-They name the types an instance gets, and every use of the class is checked
+A struct may declare **type parameters**, a bracketed list after its name.
+They name the types an instance gets, and every use of the struct is checked
 against them — the constructor's arguments settle them, and a method's
 answer takes the instance's type. No type is spelled at the call site:
 
 ```emo run id=objects-type-params
-class Cell[T] {
+struct Cell[T] {
   def init(value T) {
     self.value = value
   }
@@ -351,7 +351,7 @@ class Cell[T] {
   }
 }
 
-class Pair[K, V] {
+struct Pair[K, V] {
   def init(key K, value V) {
     self.key = key
     self.value = value
@@ -384,7 +384,7 @@ hi!
 
 `Cell.new(41)` is a `Cell[Int64]` from its argument, so `answer.get() + 1`
 is checked as Int64 arithmetic; a binding may spell the arguments when it
-wants to, as `word` does. Inside the class a value of `T` is stored,
+wants to, as `word` does. Inside the struct a value of `T` is stored,
 passed, and returned, never operated on — its type is the instance's to
 say (see [Type System](type-system.md)).
 
@@ -662,7 +662,7 @@ second
 
 ## 10 · A small business slice
 
-The pieces meet in one program: JSON from the outside world, a class for
+The pieces meet in one program: JSON from the outside world, a struct for
 the domain value, `(R, …)` for data that can be wrong, a `Map` for the
 report, and integer arithmetic for money. It decodes an order, validates
 each line, totals by category, and adds tax — the shape of a small service:
@@ -670,7 +670,7 @@ each line, totals by category, and adds tax — the shape of a small service:
 ```emo run id=business deps=json
 import "json"
 
-class Line {
+struct Line {
   def init(name String, category String, price Int64, qty Int64) {
     self.name = name
     self.category = category
@@ -738,13 +738,13 @@ net 74, tax 7, total 81
 
 The program never asks "could this be null": a value is a `Json`, the
 narrowing `is()` calls prove its shape, and a failed parse is a value the
-`case` handles. The domain class carries the arithmetic, and the `Map`
+`case` handles. The domain struct carries the arithmetic, and the `Map`
 keeps the report in the order categories were first seen.
 
 ## 11 · Where next
 
 You now know the shape of the language: explicit calls, `const`/`var`,
-classes as immutable value types, structural interfaces, `case` with
+structs as immutable value types, structural interfaces, `case` with
 guards, collections, `(R, …)` errors, packages, and processes.
 
 The next reads:

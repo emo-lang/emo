@@ -41,7 +41,7 @@ enum Msg {
 // so that a digit appends and a dot lands once. `typing` says which of
 // the two the display shows. `again` is the last operation `=` carried
 // out, so that a second `=` repeats it. `err` locks every key but `C`.
-class Model {
+struct Model {
   def init(acc Float64, op Op, entry String, typing Bool, err Bool,
            again_op Op, again_y Float64) {
     self.acc = acc

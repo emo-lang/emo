@@ -64,7 +64,7 @@ const k_array = 2
 
 // A module's type indices: which composite kind each names, and the
 // canonical type it resolved to.
-class TypeCtx {
+struct TypeCtx {
   def init(kinds Array[Int64], canon Array[Int64]) {
     self.kinds = kinds
     self.canon = canon
@@ -82,7 +82,7 @@ class TypeCtx {
 //   muts     the struct's or array's mutability flags
 //   at       the member's byte offset, for error reports
 
-class Sub {
+struct Sub {
   def init(fin Bool, supers Array[Int64], kind Int64, tys Array[Int64], n1 Int64, muts Array[Int64], at Int64) {
     self.fin = fin
     self.supers = supers

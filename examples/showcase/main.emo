@@ -1,13 +1,13 @@
 // The showcase — every Emo capability in one program: multi-file
-// modules, a class, an enum, a function group, case with guards,
+// modules, a struct, an enum, a function group, case with guards,
 // arrays, Box, and processes (do / <- / receive).
 //
 //   emo run main.emo
 
-// ---- the class + enum ----
+// ---- the struct + enum ----
 enum Status { ok, bulk }
 
-class Order {
+struct Order {
   def init(id Int64, qty Int64) {
     self.id = id
     self.qty = qty
@@ -25,7 +25,7 @@ class Order {
   }
 }
 
-// ---- a value: the class ----
+// ---- a value: the struct ----
 const order = Order.new(id: 7, qty: 3)
 println(order.describe())
 

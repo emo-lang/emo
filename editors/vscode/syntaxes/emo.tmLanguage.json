@@ -33,7 +33,7 @@
         },
         {
           "name": "keyword.declaration.emo",
-          "match": "\\b(def|const|var|class|interface|enum|emo|import|foreign)\\b"
+          "match": "\\b(def|const|var|class|struct|interface|enum|emo|import|foreign)\\b"
         },
         {
           "name": "constant.language.boolean.emo",
@@ -48,8 +48,8 @@
     "declarations": {
       "patterns": [
         {
-          "name": "meta.class.emo",
-          "match": "\\b(class|interface|enum)\\s+([A-Z][A-Za-z0-9_]*)",
+          "name": "meta.struct.emo",
+          "match": "\\b(class|struct|interface|enum)\\s+([A-Z][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.declaration.emo" },
             "2": { "name": "entity.name.type.emo" }

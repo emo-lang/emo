@@ -30,7 +30,7 @@ models — against `demo/expected_show.txt`.
 
 ## The `.emoui` grammar (v1)
 
-A file is **import lines and view defs, nothing else** — a `class`,
+A file is **import lines and view defs, nothing else** — a `struct`,
 `const` or `enum` at the top level is refused loudly. Import lines and
 comments before the first def are copied verbatim into the output.
 Sibling modules (`ui`, `components`, …) are named directly; a packaged

@@ -1,6 +1,6 @@
 // The portable ui core, in T48.1's shape (docs/emo-ui.md, Layers 0 and 4).
 //
-// The tree spine is an interface plus concrete classes with typed props,
+// The tree spine is an interface plus concrete structs with typed props,
 // so `Array[Node]` holds anything and props are checked at construction.
 // A backend narrows with `is()`. Pure Emo: no platform, no FFI, no
 // target-specific code.
@@ -12,7 +12,7 @@ enum Align { start, center, end, stretch }
 // is refused, so the unstyled call is spelled `text("a", ui.style())`.
 // `(R, Float64)` carries "unset or a value": (R.ok, 12.0) is a width,
 // (R.error, 0.0) is auto. The slot is never read on the error branch.
-class Style {
+struct Style {
   def init(padding Float64, gap Float64, align Align, grow Bool,
            width (R, Float64), height (R, Float64)) {
     self.padding = padding
@@ -92,7 +92,7 @@ interface Node {
   def children() Array[Node]
 }
 
-class Column {
+struct Column {
   def init(style Style, children Array[Node]) {
     self.style = style
     self.children = children
@@ -107,7 +107,7 @@ class Column {
   }
 }
 
-class Row {
+struct Row {
   def init(style Style, children Array[Node]) {
     self.style = style
     self.children = children
@@ -122,7 +122,7 @@ class Row {
   }
 }
 
-class Scroll {
+struct Scroll {
   def init(style Style, children Array[Node]) {
     self.style = style
     self.children = children
@@ -137,7 +137,7 @@ class Scroll {
   }
 }
 
-class Text {
+struct Text {
   def init(body String, style Style) {
     self.body = body
     self.style = style
@@ -156,7 +156,7 @@ class Text {
   }
 }
 
-class Button {
+struct Button {
   def init(label String, event Int64, style Style) {
     self.label = label
     self.event = event
@@ -180,7 +180,7 @@ class Button {
   }
 }
 
-class TextInput {
+struct TextInput {
   def init(value String, style Style) {
     self.value = value
     self.style = style
@@ -199,7 +199,7 @@ class TextInput {
   }
 }
 
-class Image {
+struct Image {
   def init(src String, style Style) {
     self.src = src
     self.style = style
@@ -218,7 +218,7 @@ class Image {
   }
 }
 
-class Spacer {
+struct Spacer {
   def init(style Style) {
     self.style = style
   }

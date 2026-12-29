@@ -1,12 +1,12 @@
-// A class with a `to_string` method and one without: the rendering rule
+// A struct with a `to_string` method and one without: the rendering rule
 // rides the module boundary, and neither answer changes a rendered value.
-class Remote {
+struct Remote {
   def init(n Int64) {
     self.n = n
   }
 }
 
-class Pretty {
+struct Pretty {
   def init(n Int64) {
     self.n = n
   }

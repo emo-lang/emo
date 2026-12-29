@@ -12,7 +12,7 @@
 // three little-endian bytes a slot. A write rebinds one 768-byte chunk,
 // where one flat table would rebuild the whole table — a flat
 // 300-thousand-slot table under a PNG-sized stream is minutes.
-class Chain {
+struct Chain {
   def init(slots Int64) {
     self.tab = Map.new()
     var s = 0
@@ -45,7 +45,7 @@ class Chain {
 // walk to every index — a list underneath
 // — so the deflater reads through this instead, and every read answers
 // in constant time on every target.
-class Pack {
+struct Pack {
   def init() {
     self.tab = Map.new()
     self.n = Box.new(0)
@@ -466,7 +466,7 @@ def dash_on(pattern Array[Float64], travelled Float64) Bool {
 // runs the renderer's own color table: every drawn color is checked,
 // then keyed to the next slot, so a row byte is the lookup, not the
 // triple.
-class PngRenderer {
+struct PngRenderer {
   def init(width Float64, height Float64, paper (Int64, Int64, Int64)) {
     checked(paper)
     self.w = width.ceil().to_int64()

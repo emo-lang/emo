@@ -85,7 +85,7 @@ def list_families(path String) (R, Array[String]) {
 
 // One open database. close() it when done; every Batch, Snapshot, and
 // Iter made from it must be closed first.
-class Db {
+struct Db {
   def init(handle Int64) {
     self.handle = handle
     self.closed = Box.new(false)
@@ -170,7 +170,7 @@ class Db {
     self.closed.replace(true)
   }
 
-  // The guards the package's own classes walk through.
+  // The guards the package's own structs walk through.
   def live() {
     if self.closed.read() {
       raise Exception.new(message: "rocksdb: the database is closed")
@@ -188,7 +188,7 @@ class Db {
 
 // One column family. Writes go straight to the database unless they
 // are staged in a Batch; reads take the latest state or a snapshot.
-class Cf {
+struct Cf {
   def init(db Db, name String, handle Int64) {
     self.db = db
     self.name = name
@@ -276,7 +276,7 @@ class Cf {
 
 // A write batch: puts and deletes buffer here and land in one atomic
 // RocksDB write at write().
-class Batch {
+struct Batch {
   def init(db Db, handle Int64) {
     self.db = db
     self.handle = handle
@@ -348,7 +348,7 @@ class Batch {
 
 // A read snapshot. Reads at it keep the state it was made in; the
 // iterator count is the lifecycle guard behind close().
-class Snapshot {
+struct Snapshot {
   def init(db Db, handle Int64) {
     self.db = db
     self.handle = handle
@@ -397,7 +397,7 @@ class Snapshot {
 // An iterator over one column family. seek() positions it; valid()
 // says whether it points at a row; next() moves forward. key() and
 // value() answer the current row's bytes.
-class Iter {
+struct Iter {
   def init(db Db, handle Int64, snapshots Array[Snapshot]) {
     self.db = db
     self.handle = handle

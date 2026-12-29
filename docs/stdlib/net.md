@@ -116,7 +116,7 @@ def udp_bind(host String, port Int64) (R, UdpSocket)
 ## Connections: `TcpConn`
 
 ```emo
-class TcpConn {
+struct TcpConn {
   def read_line() (R, String)             // one line, without the terminator
   def read_exactly(n Int64) (R, String)   // exactly n bytes
   def read_all() (R, String)              // everything until the peer closes
@@ -150,7 +150,7 @@ class TcpConn {
 ## Listeners: `TcpListener`
 
 ```emo
-class TcpListener {
+struct TcpListener {
   def accept() (R, TcpConn)     // the next connection
   def port() Int64              // the bound port
   def close() (R, TcpListener)
@@ -166,7 +166,7 @@ connection timeouts bound reads.
 ## Datagrams: `UdpSocket`
 
 ```emo
-class UdpSocket {
+struct UdpSocket {
   def send_to(host String, port Int64, data String) (R, UdpSocket)
   def recv_from() (R, (String, String, Int64))  // data, host, port
   def port() Int64

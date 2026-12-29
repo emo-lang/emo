@@ -16,7 +16,7 @@ def is_timeout(why String) Bool {
   return why.index_of("timed out waiting to accept") >= 0
 }
 
-class Server {
+struct Server {
   def init(listener TcpListener, path String) {
     self.listener_v = listener
     self.path_v = path

@@ -9,7 +9,7 @@ import "io"
 //
 // The package wraps streams; it never makes one. A descriptor stream
 // is os.File, an in-memory stream is bytes.Reader or bytes.Sink, and
-// a caller's own class needs only a matching read or write. Nothing
+// a caller's own struct needs only a matching read or write. Nothing
 // here opens, closes, or owns what it wraps.
 //
 // Emo has no error channel, so end of stream is a value, not an
@@ -59,7 +59,7 @@ def window(s String, start Int64, len Int64) String {
 
 // ---- Reader ----
 
-class Reader {
+struct Reader {
   def init(src io.Reader, size Int64) {
     if size < 1 {
       raise Exception.new(message: "bufio: the buffer size must be positive, got ${size}")
@@ -253,7 +253,7 @@ class Reader {
 
 // ---- Writer ----
 
-class Writer {
+struct Writer {
   def init(sink io.Writer, size Int64) {
     if size < 1 {
       raise Exception.new(message: "bufio: the buffer size must be positive, got ${size}")

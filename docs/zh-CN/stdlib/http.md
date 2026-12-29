@@ -49,7 +49,7 @@ def request(method String, url String, headers Array[(String, String)], body Str
 成功时以 `(R.ok, resp)` 回答一个 `HttpResponse`：
 
 ```emo
-class HttpResponse {
+struct HttpResponse {
   // 字段:status Int64, headers Array[(String, String)], body String
   def header(name String) String   // 大小写不敏感查找;不存在时返回 ""
 }
@@ -97,7 +97,7 @@ case client.post("https://example.com/submit", "hello") {
 调用可以直接串下去，一次性的请求不必先命名客户端:`http.with_proxy("http://localhost:7892").get(url, {})`。`with_proxy` 建立的客户端绑定在它的代理上:它的调用就是包里那六个请求函数，每个都走它的代理——不查环境变量：
 
 ```emo
-class Client {
+struct Client {
   // 字段:proxy String, timeout Float64, bound Bool, headers Array[(String, String)]
   def get(url String, params Map[String, String]) (R, HttpResponse)
   def post(url String, body String) (R, HttpResponse)

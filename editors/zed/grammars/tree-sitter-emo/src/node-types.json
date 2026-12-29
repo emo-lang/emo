@@ -823,32 +823,6 @@
     }
   },
   {
-    "type": "class_declaration",
-    "named": true,
-    "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "type_identifier",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "def_declaration",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "condition_binary",
     "named": true,
     "fields": {
@@ -2766,10 +2740,6 @@
           "named": true
         },
         {
-          "type": "class_declaration",
-          "named": true
-        },
-        {
           "type": "continue_statement",
           "named": true
         },
@@ -2822,6 +2792,10 @@
           "named": true
         },
         {
+          "type": "struct_declaration",
+          "named": true
+        },
+        {
           "type": "sugar_statement",
           "named": true
         },
@@ -2850,6 +2824,32 @@
         },
         {
           "type": "interpolation",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "struct_declaration",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "def_declaration",
           "named": true
         }
       ]
@@ -3378,10 +3378,6 @@
     "named": true
   },
   {
-    "type": "class",
-    "named": false
-  },
-  {
     "type": "comment",
     "named": true,
     "extra": true
@@ -3481,6 +3477,10 @@
   {
     "type": "self_expression",
     "named": true
+  },
+  {
+    "type": "struct",
+    "named": false
   },
   {
     "type": "then",

@@ -1,7 +1,7 @@
-// A class whose fields another module reads: `p.x` in main resolves
+// A struct whose fields another module reads: `p.x` in main resolves
 // against this module's `init`, program-wide.
 
-class Point {
+struct Point {
   def init(x Float64, y Float64) {
     self.x = x
     self.y = y

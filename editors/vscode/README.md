@@ -9,9 +9,9 @@ document symbols, semantic tokens, and package management.
 - **Syntax highlighting** — a TextMate grammar for `.emo` files, with string
   interpolation, `predicate?` names, and the language's case conventions.
 - **Semantic tokens** — the language server refines the grammar's colours for
-  user-defined classes, enums, interfaces, functions, and parameters.
+  user-defined structs, enums, interfaces, functions, and parameters.
 - **Code completion** — keywords, built-in types and functions, declarations
-  from the current file and the project, members after `.` (class methods and
+  from the current file and the project, members after `.` (struct methods and
   fields, group members, module members), and package names inside
   `import "..."`.
 - **Diagnostics** — lex, parse, and type errors from the compiler across the

@@ -7,13 +7,13 @@
 // `focused_input`. A backend gives its toolkit the focus; here the
 // debug form is what the bytes show.
 
-class Tab {
+struct Tab {
 }
 
-class BackTab {
+struct BackTab {
 }
 
-class Type {
+struct Type {
   def init(text String) {
     self.text = text
   }
@@ -23,7 +23,7 @@ class Type {
   }
 }
 
-class Model {
+struct Model {
   def init(focus String, text String) {
     self.focus = focus
     self.text = text

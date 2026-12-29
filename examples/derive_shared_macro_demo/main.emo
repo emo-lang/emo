@@ -5,12 +5,12 @@
 // the module tree. The compiler runs the macro body from the other file
 // during this module's expansion, splices the generated `eq?` methods,
 // and erases the macro module's defs: the shipped program carries only
-// the classes and their equality, from code written once and shared.
+// the structs and their equality, from code written once and shared.
 //
 //   emo run main.emo
 
 // @eq_macros.derive_eq
-class Point {
+struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -18,7 +18,7 @@ class Point {
 }
 
 // @eq_macros.derive_eq
-class Label {
+struct Label {
   def init(text String) {
     self.text = text
   }

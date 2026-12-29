@@ -2,7 +2,7 @@
 
 Emo reserves a small, fixed set of words. The lexer recognizes them before
 identifiers, so none of them can name a variable, parameter, field, function,
-class, interface, enum, or function group. Wherever a name is
+class, struct, interface, enum, or function group. Wherever a name is
 expected, a reserved word is a compile error that says so:
 
 ```text
@@ -10,7 +10,7 @@ expected a def name, found `if` (a reserved word)
 ```
 
 Reserved words are lowercase and case-sensitive. Their capitalized spellings
-(`Def`, `Class`, `Self`) are ordinary type names.
+(`Def`, `Class`, `Struct`, `Self`) are ordinary type names.
 
 ## The complete list
 
@@ -18,7 +18,8 @@ Reserved words are lowercase and case-sensitive. Their capitalized spellings
 | --- | --- |
 | `break` | Leaves the nearest enclosing loop. |
 | `case` | Pattern-matching statement. |
-| `class` | Class declaration. |
+| `class` | Reserved for mutable reference-type declarations (not implemented yet). |
+| `struct` | Immutable value type declaration. |
 | `const` | Immutable binding. |
 | `continue` | Skips to the next loop iteration. |
 | `def` | Function or method definition. |
@@ -34,7 +35,7 @@ Reserved words are lowercase and case-sensitive. Their capitalized spellings
 | `raise` | Raises an `Exception`. |
 | `receive` | Selective receive from the process mailbox. |
 | `return` | Returns from a function. |
-| `self` | The current instance inside a class method. |
+| `self` | The current instance inside a struct method. |
 | `then` | Introduces the body of a `case` or `receive` branch. |
 | `var` | Mutable block-scoped binding. |
 | `when` | Guard on a `case` or `receive` branch. |
@@ -43,10 +44,13 @@ Reserved words are lowercase and case-sensitive. Their capitalized spellings
 ## Declarations
 
 - **`def`** defines a function or a method, with the same form at top level and
-  inside a class: `def total(cart Cart) Decimal { ... }`. A `def` name may end
+  inside a struct: `def total(cart Cart) Decimal { ... }`. A `def` name may end
   in `?` for a predicate; no other name may (see below).
-- **`class`** declares a class. All fields come into existence through
-  `self.x = ...` inside `init`, and classes have no inheritance.
+- **`struct`** declares an immutable value type. All fields come into existence
+  through `self.x = ...` inside `init`, and structs have no inheritance.
+- **`class`** is reserved for mutable reference objects. Its semantics are not
+  implemented yet, and a `class` declaration is refused — use `struct` for an
+  immutable value type.
 - **`emo`** declares a function group — a named, stateless set of functions and
   constants: no instances, no fields, no `init`. Followed by a dot, `emo` heads
   the compiler's runtime namespace instead: `emo.file_read(path)` reaches the
@@ -56,7 +60,7 @@ Reserved words are lowercase and case-sensitive. Their capitalized spellings
 - **`enum`** declares a closed set of named values: `enum Color { red, green, blue }`.
 
 ```emo
-class User {
+struct User {
   def init(name String) {
     self.name = name
   }
@@ -209,10 +213,10 @@ literal tokens, so they are unavailable as names just like the keywords above.
 Two uppercase names are built into every program and cannot be declared:
 
 - **`R`** — the built-in result enum, with members `ok` and `error`.
-- **`Exception`** — the built-in exception class.
+- **`Exception`** — the built-in exception struct.
 
 Unlike the words in the list above, these are not lexer keywords; the checker
-refuses a class, interface, enum, or function group declared with either name.
+refuses a struct, interface, enum, or function group declared with either name.
 
 The built-in functions hold their names the same way: `println`, `printf`,
 `self_pid`, `halt`, `fence`, `expect_equal`, `expect_true`, `expect_false`,
@@ -267,8 +271,8 @@ Two words that look special are ordinary identifiers:
 - **`foreign`** selects the C FFI form only at the start of a top-level item,
   where `foreign def` declares a binding to a C symbol. Elsewhere it is an
   ordinary name.
-- **`init`** names the constructor only as a `def` inside a class. Outside a
-  class, `def init` is an error; a binding named `init` is fine.
+- **`init`** names the constructor only as a `def` inside a struct. Outside a
+  struct, `def init` is an error; a binding named `init` is fine.
 - **`quote`** opens the macro template only in an operand-start position
   with a brace following on the same line — after `=`, `(`, `,`, `[`,
   `return`, `do`, or `->`, as in `const t = quote { ... }`. Everywhere
@@ -280,7 +284,7 @@ Two words that look special are ordinary identifiers:
 
 `to_string` and `length` are ordinary identifiers everywhere: bindings,
 fields, parameters, top-level functions, group members, and methods of a
-class or interface all carry either name without special rules. No
+struct or interface all carry either name without special rules. No
 language construct dispatches on them — `to_string` answers only an
 explicit call.
 

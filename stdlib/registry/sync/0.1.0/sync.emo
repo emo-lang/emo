@@ -14,7 +14,7 @@
 // The waiting group is an ordinary value: `WaitGroup.new(n)` starts the
 // counter and hands back the handle, and the three methods carry the
 // whole surface. Sending the handle to another process copies it like
-// any class value — the pid inside is what travels, so a worker calls
+// any struct value — the pid inside is what travels, so a worker calls
 // `wg.done()` on its own copy and the counter hears it all the same.
 //
 // The count is set once at `WaitGroup.new` and only ever goes down: a
@@ -42,7 +42,7 @@
 
 // The wait group handle: the counter's pid, and the three calls over
 // it. The count must not be negative.
-class WaitGroup {
+struct WaitGroup {
   def init(n Int64) {
     if n < 0 {
       raise Exception.new(message: "sync: the count must not be negative, got ${n}")

@@ -74,7 +74,7 @@ println(cell.read())
 
 ## 别名共享同一个单元格
 
-`Box` 是一个有许多名字的单元格。第二个绑定、函数的参数、类字段——每一处都看到最新一次 `replace`：
+`Box` 是一个有许多名字的单元格。第二个绑定、函数的参数、struct 字段——每一处都看到最新一次 `replace`：
 
 ```emo run id=box-alias
 const cell = Box.new(1)
@@ -101,12 +101,12 @@ println(cell.read())
 `Box` 拥有的单元格在无人再到达它时回收。一次 `replace` 会释放刚离开单元格的值，所以在循环里反复替换载荷时内存恒定：任一瞬间恰好只有一个载荷活着，离开单元格的数组一旦没有绑定再持有它就随之消失。当 `Box` 本身的最后一个持有者消失时，单元格与其当前载荷一同回收。
 
 
-## 类字段背后的状态
+## struct 字段背后的状态
 
-类字段在 `init` 里赋值，此后冻结。容纳 `Box` 的字段为实例的整个生命周期保住它的单元格——实例就是这样携带会变化的状态的：
+struct 字段在 `init` 里赋值，此后冻结。容纳 `Box` 的字段为实例的整个生命周期保住它的单元格——实例就是这样携带会变化的状态的：
 
 ```emo run id=box-field
-class Counter {
+struct Counter {
   def init() {
     self.hits = Box.new(0)
   }

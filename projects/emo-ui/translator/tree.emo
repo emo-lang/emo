@@ -14,7 +14,7 @@ interface TreeItem {
   def line() Int64
 }
 
-class Arg {
+struct Arg {
   def init(name String, expr String) {
     self.name = name
     self.expr = expr
@@ -29,7 +29,7 @@ class Arg {
   }
 }
 
-class LeafCall {
+struct LeafCall {
   def init(path String, args Array[Arg], line Int64) {
     self.path = path
     self.args = args
@@ -49,7 +49,7 @@ class LeafCall {
   }
 }
 
-class Container {
+struct Container {
   def init(path String, args Array[Arg], kids Array[TreeItem], line Int64) {
     self.path = path
     self.args = args
@@ -76,7 +76,7 @@ class Container {
 
 // The iteration form. The call's name never reaches the output — the
 // shape is the syntax, and the children land in the enclosing builder.
-class Iter {
+struct Iter {
   def init(src String, bind String, kids Array[TreeItem], line Int64) {
     self.src = src
     self.bind = bind
@@ -101,7 +101,7 @@ class Iter {
   }
 }
 
-class Cond {
+struct Cond {
   def init(cond String, kids Array[TreeItem], else_kids Array[TreeItem],
            line Int64) {
     self.cond = cond
@@ -127,7 +127,7 @@ class Cond {
   }
 }
 
-class ViewDef {
+struct ViewDef {
   def init(header String, line Int64, body TreeItem) {
     self.header = header
     self.line = line
@@ -149,7 +149,7 @@ class ViewDef {
   }
 }
 
-class FileModel {
+struct FileModel {
   def init(header String, defs Array[ViewDef]) {
     self.header = header
     self.defs = defs

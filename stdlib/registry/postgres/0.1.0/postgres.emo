@@ -39,7 +39,7 @@ enum ParamKind { text, i64, f64, bool, none }
 // postgres.text("ada"), postgres.i64(18), postgres.f64(1.5),
 // postgres.bool(true), postgres.none(). The slots line up with the
 // statement's $1, $2, ... in the order the array carries them.
-class Param {
+struct Param {
   def init(kind ParamKind, text String, i64 Int64, f64 Float64, flag Bool) {
     self.kind = kind
     self.text = text
@@ -112,7 +112,7 @@ def none() Param {
 // with_* returns a fresh options; nothing mutates. The raw path,
 // connect_info, takes the conninfo string and passes all of libpq's
 // keywords through untouched — sslmode and friends ride there.
-class ConnOptions {
+struct ConnOptions {
   def init(host String, port Int64, database String, user String, password String, connect_timeout Float64) {
     self.host = host
     self.port = port
@@ -199,7 +199,7 @@ def connect(options ConnOptions) (R, Conn) {
 
 // One server connection. exec for statements that answer no rows,
 // query for statements that do, close when done.
-class Conn {
+struct Conn {
   def init(handle Int64) {
     self.handle = handle
     self.closed = Box.new(false)
@@ -296,7 +296,7 @@ class Conn {
 // 0-based, while they are live; finish() when done. The typed readers
 // check what the server actually sent — a column holding text is not
 // silently read as a number.
-class Rows {
+struct Rows {
   def init(handle Int64) {
     self.handle = handle
     self.done = Box.new(false)

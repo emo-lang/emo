@@ -28,7 +28,7 @@ import "emo/ui_fb_canvas"
 
 enum Msg { add, sub }
 
-class Model {
+struct Model {
   def init(count Int64) {
     self.count = count
   }

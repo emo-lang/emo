@@ -36,7 +36,7 @@ enum AttrKind { text, i64, f64, bool }
 
 def new(name String, min Level, format Format) Logger
 
-class Logger {
+struct Logger {
   def child(name String) Logger
   def enabled(level Level) Bool
   def debug(msg String)
@@ -59,7 +59,7 @@ def bool(v Bool) Attr
 method is called on the logger it concerns. A level method with the
 message alone writes a record with no attributes; the `_with` form is
 everything that call does plus `attrs` (the `http.request` /
-`request_with` pairing — a class holds one def per name, so the two
+`request_with` pairing — a struct holds one def per name, so the two
 forms carry two names):
 
 ```emo

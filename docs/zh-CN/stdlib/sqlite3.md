@@ -40,7 +40,7 @@ def open(path String) Database
 库——打不开时抛出异常。用完调用 `close()`。
 
 ```emo
-class Database {
+struct Database {
   def exec(sql String) Void
   def prepare(sql String) Statement
   def last_insert_rowid() Int64
@@ -58,7 +58,7 @@ class Database {
 ## 语句
 
 ```emo
-class Statement {
+struct Statement {
   def bind_int(i Int64, v Int64) Void
   def bind_float(i Int64, v Float64) Void
   def bind_text(i Int64, v String) Void

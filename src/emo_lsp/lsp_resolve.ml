@@ -8,14 +8,14 @@ module Ast = Emo_ast
 module Ix = Lsp_index
 
 let is_container_kind k =
-  k = Ix.Kind.class_ || k = Ix.Kind.namespace || k = Ix.Kind.enum
+  k = Ix.Kind.struct_ || k = Ix.Kind.namespace || k = Ix.Kind.enum
   || k = Ix.Kind.interface
 
 let span_contains (s : Emo_support.Span.t) (offset : int) : bool =
   s.Emo_support.Span.start <= offset && offset <= s.Emo_support.Span.stop
 
-(* The innermost class enclosing [offset], for `self.` completion. *)
-let enclosing_class (items : Ast.item list) (offset : int) : string option =
+(* The innermost struct enclosing [offset], for `self.` completion. *)
+let enclosing_struct (items : Ast.item list) (offset : int) : string option =
   let best = ref None in
   let consider name span =
     if span_contains span offset then
@@ -26,7 +26,7 @@ let enclosing_class (items : Ast.item list) (offset : int) : string option =
   List.iter
     (fun (item : Ast.item) ->
       match item.Ast.item_desc with
-      | Ast.Item_class c -> consider c.Ast.class_name c.Ast.class_span
+      | Ast.Item_struct c -> consider c.Ast.struct_name c.Ast.struct_span
       | _ -> ())
     items;
   Option.map fst !best
@@ -61,9 +61,9 @@ let rec find_binding (items : Ast.item list) (name : string) : Ast.expr option =
       if !found = None then
         match item.Ast.item_desc with
         | Ast.Item_def d -> stmts d.Ast.def_body
-        | Ast.Item_class c ->
-            Option.iter (fun i -> stmts i.Ast.def_body) c.Ast.class_init;
-            List.iter (fun m -> stmts m.Ast.def_body) c.Ast.class_methods
+        | Ast.Item_struct c ->
+            Option.iter (fun i -> stmts i.Ast.def_body) c.Ast.struct_init;
+            List.iter (fun m -> stmts m.Ast.def_body) c.Ast.struct_methods
         | Ast.Item_emo_group g ->
             List.iter (fun d -> stmts d.Ast.def_body) g.Ast.group_defs
         | Ast.Item_stmt s -> stmts [ s ]
@@ -97,9 +97,9 @@ let find_param_type (items : Ast.item list) (name : string) :
         | Ast.Item_def d ->
             params d.Ast.def_params;
             stmts d.Ast.def_body
-        | Ast.Item_class c ->
-            Option.iter (fun i -> params i.Ast.def_params) c.Ast.class_init;
-            List.iter (fun m -> params m.Ast.def_params) c.Ast.class_methods
+        | Ast.Item_struct c ->
+            Option.iter (fun i -> params i.Ast.def_params) c.Ast.struct_init;
+            List.iter (fun m -> params m.Ast.def_params) c.Ast.struct_methods
         | Ast.Item_emo_group g ->
             List.iter (fun d -> params d.Ast.def_params) g.Ast.group_defs
         | _ -> ())
@@ -126,7 +126,7 @@ let return_type_of_def (items : Ast.item list) (fname : string) : string option
   !found
 
 (* The dotted name a type reference spells — `ui.Registry` names the
-   class `Registry` in module `ui` — so a binding initialized through a
+   struct `Registry` in module `ui` — so a binding initialized through a
    module path (`const r = ui.Registry.new()`) infers its container. A
    qualified type's module segments parse as plain identifiers and its
    last segment keeps the type's capital, so the answer must end in a
@@ -298,10 +298,10 @@ let current_symbols ~(file : string) (items : Ast.item list) : Ix.symbol list =
   @ Ix.collect_locals ~file ~module_path:[] items
 
 (* The first container declaration with [name], preferring one in [file]
-   so same-named classes in other modules do not leak in. The current
+   so same-named structs in other modules do not leak in. The current
    buffer wins, then the on-disk index. A module-qualified name — the
    `ui.Registry` of `ui.Registry.new()` — resolves through the index's
-   module table first, so a project's own class does not lose to a
+   module table first, so a project's own struct does not lose to a
    same-named one in the standard library. *)
 let container_symbol (ix : Ix.t) ~(file : string) ~(items : Ast.item list)
     (name : string) : Ix.symbol option =
@@ -337,7 +337,7 @@ let container_symbol (ix : Ix.t) ~(file : string) ~(items : Ast.item list)
           | Some s -> Some s
           | None -> ( match candidates with s :: _ -> Some s | [] -> None)))
 
-(* The container a dotted receiver names (a class, group, enum, or
+(* The container a dotted receiver names (a struct, group, enum, or
    interface), or None when the receiver is not a container. *)
 let resolve_container (ix : Ix.t) (items : Ast.item list) ~(file : string)
     (offset : int) (segments : string list) : Ix.symbol option =
@@ -345,7 +345,7 @@ let resolve_container (ix : Ix.t) (items : Ast.item list) ~(file : string)
   match segments with
   | [] -> None
   | [ "self" ] -> (
-      match enclosing_class items offset with Some c -> named c | None -> None)
+      match enclosing_struct items offset with Some c -> named c | None -> None)
   | [ single ] -> (
       match named single with
       | Some s -> Some s
@@ -371,7 +371,7 @@ let resolve_container (ix : Ix.t) (items : Ast.item list) ~(file : string)
 
 (* Members of a container the open buffer declares: the buffer's own
    declarations come first, and an on-disk declaration they shadow is
-   dropped, so an unsaved class — or a member renamed but not yet
+   dropped, so an unsaved struct — or a member renamed but not yet
    saved — completes before it reaches disk. A container in another
    file answers from the index alone. *)
 let members_in_scope (ix : Ix.t) (items : Ast.item list) ~(file : string)
@@ -499,9 +499,9 @@ let rec collect_exprs (items : Ast.item list) : Ast.expr list =
     match it.Ast.item_desc with
     | Ast.Item_stmt s -> stmt s
     | Ast.Item_def d -> def d
-    | Ast.Item_class c ->
-        Option.iter def c.Ast.class_init;
-        List.iter def c.Ast.class_methods
+    | Ast.Item_struct c ->
+        Option.iter def c.Ast.struct_init;
+        List.iter def c.Ast.struct_methods
     | Ast.Item_emo_group g ->
         List.iter def g.Ast.group_defs;
         List.iter (fun (_, _, _, init) -> expr init) g.Ast.group_consts
@@ -517,8 +517,8 @@ let all_fun_defs (items : Ast.item list) : Ast.fun_def list =
     (fun (it : Ast.item) ->
       match it.Ast.item_desc with
       | Ast.Item_def d -> [ d ]
-      | Ast.Item_class c ->
-          Option.to_list c.Ast.class_init @ c.Ast.class_methods
+      | Ast.Item_struct c ->
+          Option.to_list c.Ast.struct_init @ c.Ast.struct_methods
       | Ast.Item_emo_group g -> g.Ast.group_defs
       | _ -> [])
     items
@@ -564,9 +564,9 @@ let find_binding_pattern (items : Ast.item list) (name : string) :
       if !found = None then
         match it.Ast.item_desc with
         | Ast.Item_def d -> stmts d.Ast.def_body
-        | Ast.Item_class c ->
-            Option.iter (fun i -> stmts i.Ast.def_body) c.Ast.class_init;
-            List.iter (fun m -> stmts m.Ast.def_body) c.Ast.class_methods
+        | Ast.Item_struct c ->
+            Option.iter (fun i -> stmts i.Ast.def_body) c.Ast.struct_init;
+            List.iter (fun m -> stmts m.Ast.def_body) c.Ast.struct_methods
         | Ast.Item_emo_group g ->
             List.iter (fun d -> stmts d.Ast.def_body) g.Ast.group_defs
         | Ast.Item_stmt s -> stmts [ s ]
@@ -676,7 +676,7 @@ let rec expr_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int) (e : Ast.expr) :
     | Ast.Self ->
         Option.map
           (fun c -> Named_value c)
-          (enclosing_class ctx.ctx_items e.Ast.span.Emo_support.Span.start)
+          (enclosing_struct ctx.ctx_items e.Ast.span.Emo_support.Span.start)
     | Ast.Ident n -> (
         match find_param_type ctx.ctx_items n with
         | Some t ->
@@ -1039,7 +1039,7 @@ and field_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int) (m : Ix.symbol) :
         List.find_map
           (fun (it : Ast.item) ->
             match it.Ast.item_desc with
-            | Ast.Item_class c when c.Ast.class_name = cname -> c.Ast.class_init
+            | Ast.Item_struct c when c.Ast.struct_name = cname -> c.Ast.struct_init
             | _ -> None)
           mctx.ctx_items
       with

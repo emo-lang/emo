@@ -30,7 +30,7 @@ const alphabet = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\
 // words copied from the face module, and each glyph's base — its
 // slice's first word — in table order, gid 0 the face's own .notdef
 // and gid 1..95 the printable ASCII in code order.
-class Face {
+struct Face {
   def init(units Int64, ascent Int64, descent Int64, gap Int64,
            words Array[Int64], bases Array[Int64]) {
     self.units = units
@@ -323,7 +323,7 @@ def half_up(fu Int64, px Int64, upem Int64) Int64 {
 // base and the half-up advance, the second the ink box the
 // rasterizer fills (left and top +128, then width and height; zero
 // until A17.3 fills it).
-class Strike {
+struct Strike {
   def init(face Face, px Int64, ascent Int64, descent Int64,
            max_dim Int64, slots Array[Int64], meta Array[Int64]) {
     self.face = face

@@ -1,6 +1,6 @@
 // The signatures the IR used to collapse (EmoOS T8.23): a Byte
 // parameter, the applied annotations (Array[Int64], Box[Int64]), a
-// class and an interface in a signature — decl_type resolved none of
+// struct and an interface in a signature — decl_type resolved none of
 // them, so each of these defs stayed on the dynamic convention
 // whatever its annotations said. The corpus is plain Emo and answers
 // byte for byte on every target; on riscv64 each def crosses on the
@@ -62,9 +62,9 @@ const cell = Box.new(40)
 println(boxed_add(cell, 2))
 println(boxed_add(cell, 6))
 
-// ---- 4 · A class parameter ----
+// ---- 4 · A struct parameter ----
 
-class Rect {
+struct Rect {
   def init(w Int64, h Int64) {
     self.w = w
     self.h = h
@@ -88,7 +88,7 @@ interface Shape {
   def area() Int64
 }
 
-class Square {
+struct Square {
   def init(side Int64) {
     self.side = side
   }

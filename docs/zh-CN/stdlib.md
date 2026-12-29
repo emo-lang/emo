@@ -13,14 +13,14 @@ deps {
 import "json"
 ```
 
-manifest 没有钉住的 `import` 是编译错误(E5006)，错误消息直接指出要补哪一行;被引入的包自身依赖什么，由它自己的 manifest 带入。包的 `targets` 不含本次构建目标的，在解析阶段直接拒绝——格式类包在所有目标上运行，系统类包只声明拥有 Unix 形态宿主的目标，网络类包声明 `c`。
+manifest 没有钉住的 `import` 是编译错误(E5006)，错误消息直接指出要补哪一行;被引入的包自身依赖什么，由它自己的 manifest 带入。包的 `targets` 不含本次构建目标的，在解析阶段直接拒绝——格式 struct 包在所有目标上运行，系统 struct 包只声明拥有 Unix 形态宿主的目标，网络 struct 包声明 `c`。
 
 REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准库的名字直接从内置 registry 解析(`import "math"` 之后，`math.pow(2.0, 10.0)` 即答)。带 scope 的名字或标准库没有的名字在 REPL 里拒绝(E5015)并指回项目路径——registry 包仍然是 manifest 的事。
 
 两条约定贯穿所有包：
 
-- **预期内的失败是值，违例才抛出。** 可能因数据而失败的调用返回 `(R.ok, value)` 或 `(R.error, reason)`——reason 是以包名加冒号开头的字符串(`json: expected array element at byte 3`、`os: open_write notes.txt: Permission denied`;`file` 的错误以 `os:` 报出，因为系统调用由共享的 os 运行时执行)。没有错误码，没有 nil。抛出保留给契约违例：`Exception` 是唯一的异常类，`Exception.with_data` 的 `data` Map 装机器可读的上下文，不往消息里拼接，抛出即结束进程。流结束不是错误：空字符串表示流结束。
-- **语言够用就用纯 Emo。** 格式类包和编解码器用 Emo 写在共享运行时之上，声明的每个目标都给出逐字节相同的答案。`os` 与 `file` 分发到 POSIX 支撑的运行时实现;`net` 与 `http` 同样分发到运行时实现，在 `c` 上由 POSIX 支撑。
+- **预期内的失败是值，违例才抛出。** 可能因数据而失败的调用返回 `(R.ok, value)` 或 `(R.error, reason)`——reason 是以包名加冒号开头的字符串(`json: expected array element at byte 3`、`os: open_write notes.txt: Permission denied`;`file` 的错误以 `os:` 报出，因为系统调用由共享的 os 运行时执行)。没有错误码，没有 nil。抛出保留给契约违例：`Exception` 是唯一的异常 struct，`Exception.with_data` 的 `data` Map 装机器可读的上下文，不往消息里拼接，抛出即结束进程。流结束不是错误：空字符串表示流结束。
+- **语言够用就用纯 Emo。** 格式 struct 包和编解码器用 Emo 写在共享运行时之上，声明的每个目标都给出逐字节相同的答案。`os` 与 `file` 分发到 POSIX 支撑的运行时实现;`net` 与 `http` 同样分发到运行时实现，在 `c` 上由 POSIX 支撑。
 
 ## `emo` 运行时命名空间
 
@@ -204,7 +204,7 @@ def writer(sink io.Writer) Writer
 def writer_size(sink io.Writer, size Int64) Writer
 ```
 
-这些都不打开任何东西：`bufio` 包装流，从不制造流。描述符流是 `os.File`(`os.open_read`、`os.stdin`、`os.pipe` 的任一端)，内存流是 `bytes.Reader` 或 `bytes.Sink`，调用方自己的类只要有一个匹配的 `read` 或 `write` 即可。`bufio` 对它包装的东西既不开也不关，而带缓冲的 `Reader` 本身就是 `io.Reader`，所以读缓冲可以层层堆叠。`Reader`：
+这些都不打开任何东西：`bufio` 包装流，从不制造流。描述符流是 `os.File`(`os.open_read`、`os.stdin`、`os.pipe` 的任一端)，内存流是 `bytes.Reader` 或 `bytes.Sink`，调用方自己的 struct 只要有一个匹配的 `read` 或 `write` 即可。`bufio` 对它包装的东西既不开也不关，而带缓冲的 `Reader` 本身就是 `io.Reader`，所以读缓冲可以层层堆叠。`Reader`：
 
 ```emo
 r.read(n)            // 最多 n 字节;流结束返回 ""
@@ -300,7 +300,7 @@ def with_header(key String, val String) Client
 URL 必须带显式的 `http://` 或 `https://` scheme;`https` 走 `net.tls_connect`——证书验证开启。`request_with` 把逐连接 TLS 策略(`net.tls_client_options()`)传给 `net.tls_connect_with`：私有信任库、客户端证书，或校验名覆盖。响应：
 
 ```emo
-class HttpResponse {
+struct HttpResponse {
   // 字段:status Int64, headers Array[(String, String)], body String
   def header(name String) String   // 大小写不敏感;不存在返回 ""
 }
@@ -354,7 +354,7 @@ v.smembers(key)             // (R, Array[String])
 v.command(args)             // (R, Reply) — 任意命令,原始回复
 ```
 
-四十五扇左右的类型化门覆盖字符串、键、哈希、列表、集合五族外加 `ping`/`echo`/`auth`/`select`;每扇门解码自己命令的契约所命名的形状，服务器答出别的形状就以错误值返回。回复是一棵 `Reply` 树——每种 RESP2 类型一个类(`rnull`、`rstring`、`rint`、`rarray`;简单字符串与 bulk 字符串同为一类)，`as_*` 访问器是调用者的断言，json 的规矩。timeout 约束每一次交换;`0.0` 表示无限等待。
+四十五扇左右的类型化门覆盖字符串、键、哈希、列表、集合五族外加 `ping`/`echo`/`auth`/`select`;每扇门解码自己命令的契约所命名的形状，服务器答出别的形状就以错误值返回。回复是一棵 `Reply` 树——每种 RESP2 类型一个 struct (`rnull`、`rstring`、`rint`、`rarray`;简单字符串与 bulk 字符串同为一类)，`as_*` 访问器是调用者的断言，json 的规矩。timeout 约束每一次交换;`0.0` 表示无限等待。
 
 目标：`["c"]`(构建在 `net` 之上，由它自己的 manifest 固定)。参考：[`docs/zh-CN/stdlib/valkey.md`](stdlib/valkey.md) · 示例：`examples/valkey_demo`。
 
@@ -392,7 +392,7 @@ pw.close()                               // (R, Playwright)
 
 ## json 包
 
-JSON 读写器：严格、字节级的 RFC 8259 解码进 `Json` 值树，再编码回去——紧凑或带缩进。`Json` 是一个接口，每种 JSON 类一个实现类(`JsonNull`、`JsonBool`、`JsonInt`、`JsonFloat`、`JsonString`、`JsonArray`、`JsonObject`)，由 `JsonKind` 枚举区分。
+JSON 读写器：严格、字节级的 RFC 8259 解码进 `Json` 值树，再编码回去——紧凑或带缩进。`Json` 是一个接口，每种 JSON struct 一个实现 struct (`JsonNull`、`JsonBool`、`JsonInt`、`JsonFloat`、`JsonString`、`JsonArray`、`JsonObject`)，由 `JsonKind` 枚举区分。
 
 ```emo
 def decode(text String) (R, Json)
@@ -400,7 +400,7 @@ def encode(v Json) String
 def encode_pretty(v Json) String   // 两空格缩进
 ```
 
-标量访问器在接口上——类型不对就抛出;数组和对象通过 `is()` 读进具体类：
+标量访问器在接口上——类型不对就抛出;数组和对象通过 `is()` 读进具体 struct：
 
 ```emo
 def as_bool() Bool
@@ -436,7 +436,7 @@ def decode(text String) (R, Yaml)
 def encode(v Yaml) String
 ```
 
-`Yaml` 是一个接口，实现类为 `YamlNull`、`YamlBool`、`YamlInt`、`YamlFloat`、`YamlString`、`YamlArray`、`YamlObject`，由 `YamlKind` 区分;访问器和工厂与 json 完全同名(`yaml.null()`、`yaml.bool(b)`、`yaml.int64(n)`、`yaml.float64(x)`、`yaml.string(s)`、`yaml.array(items)`、`yaml.object(entries)`);映射的键是字符串。
+`Yaml` 是一个接口，实现 struct 为 `YamlNull`、`YamlBool`、`YamlInt`、`YamlFloat`、`YamlString`、`YamlArray`、`YamlObject`，由 `YamlKind` 区分;访问器和工厂与 json 完全同名(`yaml.null()`、`yaml.bool(b)`、`yaml.int64(n)`、`yaml.float64(x)`、`yaml.string(s)`、`yaml.array(items)`、`yaml.object(entries)`);映射的键是字符串。
 
 解码覆盖块映射与块序列(含紧凑的 `- key: value` 形式)、flow 集合、带 YAML 转义集的引号标量、注释、带 chomping 的 `|`/`>` 块标量，以及按 core schema 解析的 plain 标量(`null`/`~`、布尔、十进制与 `0x`/`0o` 整数、含 `.inf`/`.nan` 的浮点)。锚点与别名、tag、多文档输入、缩进中的 tab 都以 `(R.error, reason)` 返回并带字节偏移。
 
@@ -451,7 +451,7 @@ def decode(text String) (R, Toml)
 def encode(v Toml) String
 ```
 
-`Toml` 是一个接口，实现类为 `TomlBool`、`TomlInt`、`TomlFloat`、`TomlString`、`TomlDateTime`、`TomlArray`、`TomlTable`——TOML 没有 null——由 `TomlKind` 区分;访问器和工厂与 json 同名(`toml.bool(b)`、`toml.int64(n)`、`toml.float64(x)`、`toml.string(s)`、`toml.array(items)`、`toml.table(entries)`)。四种日期时间形式共享一个 `TomlDateTime` 类：解析出的字段、指明四种形式之一的 `datetime_kind()`，以及能把规范文本渲染回去的 `to_text()`。
+`Toml` 是一个接口，实现 struct 为 `TomlBool`、`TomlInt`、`TomlFloat`、`TomlString`、`TomlDateTime`、`TomlArray`、`TomlTable`——TOML 没有 null——由 `TomlKind` 区分;访问器和工厂与 json 同名(`toml.bool(b)`、`toml.int64(n)`、`toml.float64(x)`、`toml.string(s)`、`toml.array(items)`、`toml.table(entries)`)。四种日期时间形式共享一个 `TomlDateTime` struct：解析出的字段、指明四种形式之一的 `datetime_kind()`，以及能把规范文本渲染回去的 `to_text()`。
 
 解码覆盖 1.1 全部表面：裸键、带引号键与点分键;四种字符串形式含 `\e` 与 `\xHH` 转义;十进制、十六进制、八进制、二进制整数带下划线;浮点(小写 `e`，小数点两侧必须有数字);全部四种日期时间形式，秒可省略，允许小写 `t`/`z`;数组与多行 inline table 带注释和尾逗号;以及严格的重复定义规则——点分键造出的表不再被 header 打开，inline table 不再增长，`[[x]]` 只向数组追加。`inf`/`nan` 浮点拼写与超出 Int64 的整数，连同一切畸形输入，都以 `(R.error, reason)` 返回并带字节偏移。
 
@@ -466,7 +466,7 @@ def decode(text String) (R, Xml)
 def encode(v Xml) String
 ```
 
-`Xml` 是一个接口，实现类为 `XmlElement` 与 `XmlText`，由 `XmlKind` 区分：
+`Xml` 是一个接口，实现 struct 为 `XmlElement` 与 `XmlText`，由 `XmlKind` 区分：
 
 ```emo
 def kind() XmlKind
@@ -505,7 +505,7 @@ sel.filter(sel) / not(sel) / has(sel) / is?(sel)
 sel.each(f Block)             // 尾随块走完整个 selection
 ```
 
-选择器带类型、`*`、类、id、属性测试(`[href]`、`=`、`^=`、`$=`、`*=`、`~=`、`|=`)、四个组合器、逗号分组、结构伪类(`:first-child`、`:nth-child(an+b)`、`:not(...)`、`:empty`、`:root`……)，以及 goquery 的 `:contains`。伪元素和未知伪类以选择器错误回答——`find` 从不悄悄匹配成空。`script`/`style` 存原始文本，`title`/`textarea` 只存字符引用;标签名和属性名折叠为小写。
+选择器带类型、`*`、`.class`、#id、属性测试(`[href]`、`=`、`^=`、`$=`、`*=`、`~=`、`|=`)、四个组合器、逗号分组、结构伪类 (`:first-child`、`:nth-child(an+b)`、`:not(...)`、`:empty`、`:root`……)，以及 goquery 的 `:contains`。伪元素和未知伪类以选择器错误回答——`find` 从不悄悄匹配成空。`script`/`style` 存原始文本，`title`/`textarea` 只存字符引用;标签名和属性名折叠为小写。
 
 目标：两个托管目标。参考：[`docs/zh-CN/stdlib/dom.md`](stdlib/dom.md) · 示例：`examples/dom_demo`、`examples/dom_edge`、`examples/dom_relaxed`。
 
@@ -528,7 +528,7 @@ set.render_json(name, ctx)          // (R, String) —— 从 json 树渲染
 
 ## config 包
 
-纯 Emo 写的配置 profile：配置源是一个 Emo 形态的表达式——字面量、数组、映射、带命名参数的构造器调用、字符串插值、运算符和方法调用——在密闭、带步数预算的条件下求值成一棵 `Value` 树。宿主用普通 Emo 代码提供 schema：每个可调用名字一个 `Ctor` 类，再加上 `Env` 的常量和符号；`Args` 辅助函数把坏的配置数据变成带行号列号的 `(R.error, reason)`。它跑在共享运行时之上，因此每个托管目标携带同一份求值器、逐字节给出相同答案——这是普通程序在运行期使用的能力，与编译器内部用于 manifest 和宏的受限 runner 并列。
+纯 Emo 写的配置 profile：配置源是一个 Emo 形态的表达式——字面量、数组、映射、带命名参数的构造器调用、字符串插值、运算符和方法调用——在密闭、带步数预算的条件下求值成一棵 `Value` 树。宿主用普通 Emo 代码提供 schema：每个可调用名字一个 `Ctor` struct，再加上 `Env` 的常量和符号；`Args` 辅助函数把坏的配置数据变成带行号列号的 `(R.error, reason)`。它跑在共享运行时之上，因此每个托管目标携带同一份求值器、逐字节给出相同答案——这是普通程序在运行期使用的能力，与编译器内部用于 manifest 和宏的受限 runner 并列。
 
 ```emo
 config.env()                                  // 空 Env
@@ -538,7 +538,7 @@ config.eval_source(source, env, budget)       // (R, Value) —— 解析并求�
 config.default_budget                         // 100000 步
 ```
 
-值有 `Bool`、`Int64`、`Float64`、`String`、`Symbol`、`Array`、`Map` 和宿主值（实现 `config.Value` 的普通类）。profile 里没有循环、函数、import 和副作用；步数预算约束所有工作，每个错误都带源位置。完整语法、`Args` 表面与 schema 示例见 [`docs/zh-CN/stdlib/config.md`](stdlib/config.md)；架构说明见 [`docs/zh-CN/intro/configuration.md`](intro/configuration.md)。
+值有 `Bool`、`Int64`、`Float64`、`String`、`Symbol`、`Array`、`Map` 和宿主值（实现 `config.Value` 的普通 struct）。profile 里没有循环、函数、import 和副作用；步数预算约束所有工作，每个错误都带源位置。完整语法、`Args` 表面与 schema 示例见 [`docs/zh-CN/stdlib/config.md`](stdlib/config.md)；架构说明见 [`docs/zh-CN/intro/configuration.md`](intro/configuration.md)。
 
 目标：两个托管目标。参考：[`docs/zh-CN/stdlib/config.md`](stdlib/config.md) · 示例：`examples/config_demo`。
 
@@ -576,7 +576,7 @@ def decode(text String) (R, Bytes)
 def constant_time_compare(a Bytes, b Bytes) Bool
 
 // crypto.sha2:   sha256、sha224、sha512、sha384、sha512_224、sha512_256,
-//                以及流式的 Digest 与 Wide 类
+//                以及流式的 Digest 与 Wide struct
 // crypto.sha3:   sha3_224、sha3_256、sha3_384、sha3_512、shake128、shake256
 // crypto.hash:   interface Hash;hmac_<alg>(key, data)
 // crypto.kdf:    hkdf_<alg>(ikm, salt, info, length)、hkdf_<alg>_expand、
@@ -657,7 +657,7 @@ def finite_bits(bits Int64) Bool
 def to_text(x Float64) String
 ```
 
-`parse_decimal` 是格式类包读取字面量时经过的受检构造函数：把字面量的两段数字与指数变成最近的 binary64，并拒绝 binary64 装不下的量级。`parse_exact` 是它底下的裸原语，只舍入一次——就近舍入、平局取偶，即 `strtod` 的答案——超出 binary64 范围的值给出无穷的位模式;`finite_bits` 说明一个位模式究竟是不是值。`to_text` 打印最短的能读回原值的文本，非有限值没有十进制文本，于是 raise。
+`parse_decimal` 是格式 struct 包读取字面量时经过的受检构造函数：把字面量的两段数字与指数变成最近的 binary64，并拒绝 binary64 装不下的量级。`parse_exact` 是它底下的裸原语，只舍入一次——就近舍入、平局取偶，即 `strtod` 的答案——超出 binary64 范围的值给出无穷的位模式;`finite_bits` 说明一个位模式究竟是不是值。`to_text` 打印最短的能读回原值的文本，非有限值没有十进制文本，于是 raise。
 
 目标：两个托管目标。参考：[`docs/zh-CN/stdlib/float.md`](stdlib/float.md)。
 
@@ -733,7 +733,7 @@ def integrate_infinite(f Integrand, range InfiniteRange, bound Float64,
   epsabs Float64, epsrel Float64) (R, (Float64, Float64))
 ```
 
-带 `at` 方法的类直接可积，状态随回调同行。`integrate` 在有限区间上跑 `dqags` 的全局自适应 21 点 Gauss–Kronrod 规则加 ε-算法;`integrate_infinite` 在枚举命名的三种无穷区间上跑变换后的 15 点规则。成功回答 `(R.ok, (value, abserr))`;QUADPACK 的每个失败码都以 netlib 自己的措辞回答 `(R.error, reason)`——收敛失败是值，不是违规，完整映射在 [`docs/zh-CN/stdlib/quad.md`](stdlib/quad.md)。
+带 `at` 方法的 struct 直接可积，状态随回调同行。`integrate` 在有限区间上跑 `dqags` 的全局自适应 21 点 Gauss–Kronrod 规则加 ε-算法;`integrate_infinite` 在枚举命名的三种无穷区间上跑变换后的 15 点规则。成功回答 `(R.ok, (value, abserr))`;QUADPACK 的每个失败码都以 netlib 自己的措辞回答 `(R.error, reason)`——收敛失败是值，不是违规，完整映射在 [`docs/zh-CN/stdlib/quad.md`](stdlib/quad.md)。
 
 目标：仅 `c`(其余目标上 require 在装载期报 E5007;解释器下调用报 E3009)。参考：[`docs/zh-CN/stdlib/quad.md`](stdlib/quad.md) · 示例：`examples/quad_demo`。
 
@@ -772,7 +772,7 @@ enum AttrKind { text, i64, f64, bool }
 
 def new(name String, min Level, format Format) Logger
 
-class Logger {
+struct Logger {
   def child(name String) Logger
   def enabled(level Level) Bool
   def debug(msg String)
@@ -818,7 +818,7 @@ attrs 是类型化值的 `Map[String, Attr]`(`slog.text`、`slog.i64`、`slog.f6
 贝)，这正是包里没有 mutex 的原因——等待组只计数。
 
 ```emo
-class WaitGroup {
+struct WaitGroup {
   def init(n Int64)
   def done() Void
   def wait() Void
@@ -894,7 +894,7 @@ wasm 上经由两个宿主导入运行，定时半在那里于调用处抛出(wa
 ## sql 包
 
 SQL parser:SQL 文本进，抽象语法树出。纯 Emo 实现，只依赖共享
-运行时——解析出的树按语法节点一类一个类(`Select`/`CreateTable`/`Insert`/`Update`/`Delete` 语句、`Expr`
+运行时——解析出的树按语法节点一类一个 struct (`Select`/`CreateTable`/`Insert`/`Update`/`Delete` 语句、`Expr`
 表达式、`TableRef` 表引用)，每个节点都回答 `to_string()`，给出
 规范的 SQL 渲染。
 
@@ -947,13 +947,13 @@ def f64(v Float64) Param
 def bool(v Bool) Param
 def none() Param
 
-class Conn {
+struct Conn {
   def exec(sql String, params Array[Param]) (R, Int64)
   def query(sql String, params Array[Param]) (R, Rows)
   def close() Void
 }
 
-class Rows {
+struct Rows {
   def count() Int64
   def columns() Int64
   def name(c Int64) String
@@ -994,7 +994,7 @@ SQL，逐行步进、按类型读取列。它是标准库第一个原生绑定�
 ```emo
 def open(path String) Database
 
-class Database {
+struct Database {
   def exec(sql String) Void
   def prepare(sql String) Statement
   def last_insert_rowid() Int64
@@ -1002,7 +1002,7 @@ class Database {
   def close() Void
 }
 
-class Statement {
+struct Statement {
   def bind_int(i Int64, v Int64) Void
   def bind_float(i Int64, v Float64) Void
   def bind_text(i Int64, v String) Void

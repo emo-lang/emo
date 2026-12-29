@@ -1,11 +1,11 @@
-// Field types: a class declares no field types — a field is born with
+// Field types: a struct declares no field types — a field is born with
 // the type `init` first assigns it, and every read of that field
-// answers it: `self.w` in a method, `r.w` from outside the class, a
+// answers it: `self.w` in a method, `r.w` from outside the struct, a
 // field of a field (`self.style.width`) once the inner field holds a
-// class, and a field of a class another module declares. A field whose
+// struct, and a field of a struct another module declares. A field whose
 // static type is native unboxes where it is read, on every target.
 
-class Style {
+struct Style {
   def init(color (Int64, Int64, Int64), width Float64, filled Bool, label String) {
     self.color = color
     self.width = width
@@ -14,7 +14,7 @@ class Style {
   }
 }
 
-class Rect {
+struct Rect {
   def init(w Float64, h Float64, count Int64, style Style) {
     self.w = w
     self.h = h
@@ -48,7 +48,7 @@ println(r.stroke_area())
 println(r.total(7))
 println(r.describe())
 
-// reads from outside the class, on a class-typed receiver
+// reads from outside the struct, on a struct-typed receiver
 println(r.w + r.h)
 println(r.style.width / 3.0)
 println(r.count + 1)
@@ -58,7 +58,7 @@ if r.style.filled {
 const w2 = r.style.width
 println(w2 * w2)
 
-// a class another module declares: its fields type the same way
+// a struct another module declares: its fields type the same way
 const p = geo.point(3.0, 4.0)
 println(p.x * p.y)
 println(geo.norm2(p))

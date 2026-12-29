@@ -13,7 +13,7 @@ import "os"
 //   PG_WEB_DIR   the static assets' directory (default "web")
 //   PG_RUNS_DIR  where one directory per run is created (default "runs")
 
-class Config {
+struct Config {
   def init(host String, port Int64, emo_bin String, curfew Float64, web_dir String, runs_dir String) {
     self.host = host
     self.port = port

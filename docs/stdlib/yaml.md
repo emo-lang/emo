@@ -19,7 +19,7 @@ the manifest's `deps` block.
 
 ## Values
 
-A decoded document is a `Yaml`: an interface over one class per YAML
+A decoded document is a `Yaml`: an interface over one struct per YAML
 kind — `YamlNull`, `YamlBool`, `YamlInt`, `YamlFloat`, `YamlString`,
 `YamlArray`, `YamlObject` — discriminated by the `YamlKind` enum. The
 scalar accessors live on the interface; the wrong kind raises:
@@ -31,8 +31,8 @@ def as_float64() Float64
 def as_string() String
 ```
 
-Arrays and objects carry their containers on the concrete classes,
-read through `is()` into the class:
+Arrays and objects carry their containers on the concrete structs,
+read through `is()` into the struct:
 
 ```emo
 const (R.ok, doc) = yaml.decode(text)

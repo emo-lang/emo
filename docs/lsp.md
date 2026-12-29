@@ -121,7 +121,7 @@ the options table.
 - **Syntax highlighting.** A TextMate grammar (VS Code) or a Vim syntax file
   (Neovim) covers keywords, declarations, string interpolation, `predicate?`
   names, and the language's case conventions. The server additionally emits
-  semantic tokens so user-defined classes, enums, interfaces, functions, and
+  semantic tokens so user-defined structs, enums, interfaces, functions, and
   parameters are coloured consistently.
 - **Completion.** Keywords, built-in types and functions, declarations from
   the open buffer — saved or not — and the project, the words the open buffer
@@ -132,7 +132,7 @@ the options table.
   import), the next segment of a module path under a dot (`src.` reaches
   `lib` where `src/lib.emo` lives; a segment opening an `internal` subtree
   answers only from inside the subtree that owns it, E5001), members after
-  `.` (class fields and methods, function-group members, module members —
+  `.` (struct fields and methods, function-group members, module members —
   a module file that is also a module directory lists its declarations
   beside its child modules at the same dot, child modules sorted before
   declarations and `new` first), and package names inside `import "..."`.
@@ -141,9 +141,9 @@ the options table.
   method surface the checker answers with, as does a literal receiver
   (`"abc".`) or a value whose declared type is one of them. A member name
   still empty — the dot just typed — answers from the receiver's
-  declaration, including a class that lives only in the open buffer, and a
+  declaration, including a struct that lives only in the open buffer, and a
   value initialized through a module path (`ui.Registry.new()`) names its
-  class too.
+  struct too.
 - **Diagnostics.** Lex, parse, and type-check errors, plus a check that every
   `import` — standard library or scoped — is paired with a `deps` entry in
   `package.emo` (E5006) and that an unscoped `import` names a published

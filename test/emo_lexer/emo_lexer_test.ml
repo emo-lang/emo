@@ -26,6 +26,7 @@ let pp_kind fmt (k : Token.kind) =
         | Const -> "const"
         | Var -> "var"
         | Class -> "class"
+        | Struct -> "struct"
         | Emo -> "emo"
         | Interface -> "interface"
         | Enum -> "enum"
@@ -170,7 +171,7 @@ let foundation_tests =
 
 let ident_tests =
   [
-    tc "lower and upper identifiers lex to their classes" (fun () ->
+    tc "lower and upper identifiers lex to their structs" (fun () ->
         Alcotest.(check (list kind))
           "kinds"
           [ Lower_ident "user"; Upper_ident "Color"; Lower_ident "_tmp"; Eof ]
@@ -191,8 +192,8 @@ let ident_tests =
           (kinds (lex_all "doing classX")));
     tc "every keyword lexes" (fun () ->
         let source =
-          "def const var emo class interface enum if else for while break \
-           continue case when receive import return raise self do default"
+          "def const var emo class struct interface enum if else for while \
+           break continue case when receive import return raise self do default"
         in
         let expected =
           [
@@ -201,6 +202,7 @@ let ident_tests =
             Token.Keyword Token.Var;
             Token.Keyword Token.Emo;
             Token.Keyword Token.Class;
+            Token.Keyword Token.Struct;
             Token.Keyword Token.Interface;
             Token.Keyword Token.Enum;
             Token.Keyword Token.If;

@@ -14,7 +14,7 @@ interface Clock {
   def mono_ms() Int64
 }
 
-class RealClock {
+struct RealClock {
   def now_ms() Int64 {
     return time.now().unix_ms()
   }
@@ -30,7 +30,7 @@ interface Log {
   def error(msg String, attrs Map[String, String]) Void
 }
 
-class SlogLog {
+struct SlogLog {
   def init(logger slog.Logger) {
     self.logger_v = logger
   }
@@ -61,7 +61,7 @@ const grace_ms = 5000
 const no_runs Array[Run] = []
 const no_states Array[JobState] = []
 
-class Run {
+struct Run {
   def init(pid Int64, job_name String, started_mono Int64, timeout_ms Int64, log_path String) {
     self.pid_v = pid
     self.job_name_v = job_name
@@ -93,7 +93,7 @@ class Run {
   }
 }
 
-class JobState {
+struct JobState {
   def init(job job.Job, next_ms Int64, boot_pending Bool, runs Array[Run]) {
     self.job_v = job
     self.next_ms_v = Box.new(next_ms)
@@ -264,7 +264,7 @@ def create(cfg job.Jobs, source String, clock Clock, log Log, tz zone.Zone, perm
   return (R.error, "emo-crond: unreachable")
 }
 
-class Daemon {
+struct Daemon {
   def init(states Array[JobState], clock Clock, log Log, tz zone.Zone, perm privs.Privs, state_dir String, jobs_path String, reload_ms Int64, source String, server control.Server) {
     self.states_v = Box.new(states)
     self.clock_v = clock

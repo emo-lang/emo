@@ -25,7 +25,7 @@ enum Op { none, add, sub, mul, div }
 enum Msg { clear, back, sign, d0, d1, d2, d3, d4, d5, d6, d7, d8, d9,
            dot, add, sub, mul, div, equals }
 
-class Model {
+struct Model {
   def init(acc Float64, op Op, entry String, typing Bool, err Bool,
            again_op Op, again_y Float64)
   def acc() Float64

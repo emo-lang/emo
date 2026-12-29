@@ -1,5 +1,5 @@
-// Probe: recursive node types — can a class name itself in its own init?
-class Node {
+// Probe: recursive node types — can a struct name itself in its own init?
+struct Node {
   def init(kind String, children Array[Node]) {
     self.kind = kind
     self.children = children
@@ -23,7 +23,7 @@ interface VNode {
   def kids() Array[VNode]
 }
 
-class Text {
+struct Text {
   def init(s String) { self.s = s }
   def render() String { return self.s }
   def kids() Array[VNode] { return [] }

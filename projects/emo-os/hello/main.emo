@@ -261,7 +261,7 @@ def lines(a Int64, n Int64) Int64 {
 // is said on the wire (`byte <n>`), the record of what drove the
 // session. A method's body is the dynamic convention on this target,
 // so the event decodes through the typed defs below.
-class Keys {
+struct Keys {
   def next() (R, Int64) {
     var tag = -1
     while tag < 0 {
@@ -291,7 +291,7 @@ class Keys {
 // names) — and `q` the loop's end, the quit byte every seat's session
 // ends on. Every other byte is dropped, never guessed at; the pointer's
 // reports ride the same stream and are not an app's.
-class AppKeys {
+struct AppKeys {
   def init(bytes Array[Int64]) {
     self.bytes = bytes
   }
@@ -326,7 +326,7 @@ class AppKeys {
 // constant. The hosted twin is `emo/ui_fb_canvas`, the same words in a
 // `Bytes`; the core cannot tell them apart.
 //
-// The pixel loops live in the typed defs below the class, not in its
+// The pixel loops live in the typed defs below the struct, not in its
 // methods: on this target a method's body is the dynamic convention —
 // every computed Int64 a boxed cell in the arena, and the value kinds
 // carry no claims for the pool to reclaim — so a loop over 786,432
@@ -335,7 +335,7 @@ class AppKeys {
 // nothing; the method hands it the words once per rectangle, which is
 // a dozen times a frame, and once per glyph (A8.1's cell, A14.2's
 // type), which is a hundred.
-class Carve {
+struct Carve {
   def init(base Int64, width Int64, height Int64) {
     self.base = base
     self.width = width
@@ -574,7 +574,7 @@ def carve_digest(base Int64, width Int64, height Int64) Int64 {
 // flushes — and the compositor's own line is the answer's echo; the
 // pass says nothing after, so the carve's four `present ok` stay the
 // loop's count.
-class Win {
+struct Win {
   def init(grant Int64, base Int64, width Int64, height Int64) {
     self.grant = grant
     self.base = base
@@ -2214,7 +2214,7 @@ def desk_list_load() Void {
 //
 // The wallpaper and its icons are painted straight onto the buffer's
 // bytes through the typed stores — the carve's own rule, and the
-// round's find: the `Surface`'s methods are class bodies, and a class
+// round's find: the `Surface`'s methods are struct bodies, and a struct
 // body boxes every word it computes into the arena for good (the pool
 // reclaims the identities, the boxing never comes back — "left in the
 // arena per repaint" is the dock's own comment). The first icon press
@@ -3086,7 +3086,7 @@ def desk_icons_paint(f ui_fb.raster.Strike, base Int64, mw Int64, mh Int64) Void
 
 // The wallpaper whole, repainted: the art, the icons, the digest's
 // frame line, the present — the surface nothing but its grant and its
-// bytes, no class, no interface, no arena spent.
+// bytes, no struct, no interface, no arena spent.
 def desk_wall_repaint(f ui_fb.raster.Strike) Void {
   const base = peek64(buf + desk_wall_base)
   const mode = peek64(buf + desk_mode_cell)
@@ -3515,7 +3515,7 @@ def notify_str(a Int64, n Int64) String {
   return b.to_string()
 }
 
-class MetalFeed {
+struct MetalFeed {
   def take() (R, emo_notify.Notif) {
     return notify_take_once()
   }
@@ -5702,7 +5702,7 @@ def desktop() Void {
 // ---- the entry's statements (T4.1): the branches the spawned passes
 // take, the root's proof chain, the shell stage ----
 //
-// After every def, class and const: a top-level statement may call
+// After every def, struct and const: a top-level statement may call
 // only the defs the file declares above it — the entry script's def
 // order is its eval order (E3002) — and these call the desktop's, the
 // file's last. The order among them is the proof's own and unchanged:

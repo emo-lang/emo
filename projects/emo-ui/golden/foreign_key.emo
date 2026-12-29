@@ -1,11 +1,11 @@
-// `ui.keyed` on a node class the core does not know — the shape of a
+// `ui.keyed` on a node struct the core does not know — the shape of a
 // platform's own node — has no key to set, so it raises rather than
 // handing the node back unkeyed. The gate pins the exit status and the
 // message, on the interpreter and on the `c` target.
 //
 //   emo run foreign_key.emo   -> exits 1 with E3010
 
-class Odd {
+struct Odd {
   def init() {
   }
 

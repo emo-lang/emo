@@ -53,7 +53,7 @@ def rgb(r Int64, g Int64, b Int64) (Int64, Int64, Int64)
 ```
 
 `figure()` and `axes()` build the defaults, and `with_*` refines a value.
-Classes are immutable, so every `with_*` answers a new value; the whole
+Structs are immutable, so every `with_*` answers a new value; the whole
 figure is a plain value graph. `svg(fig)` walks it and returns the SVG
 document as a `String`; `terminal(fig)` walks the same graph and returns
 its rendering for a terminal; `png(fig)` walks it once more and frames
@@ -566,7 +566,7 @@ x face through `bands` and `x_labels`, and the categorical y face
 through `y_labels` (empty for every mark but the heatmap) — and it
 feeds the legend:
 `legend_label()` answers the style's label, `legend_sample` draws the
-family's swatch. A new mark family is a new class that satisfies that
+family's swatch. A new mark family is a new struct that satisfies that
 shape.
 
 With `legend` on (the default), the labeled marks list into a legend in
@@ -668,7 +668,7 @@ sorted levels split it into panels on one shared domain, each titled
 from its level, with one legend for the figure. The marks and the axes
 draw through the internal
 `Renderer` interface — `DrawContext` carries a `Renderer`, not the
-concrete SVG class — and the terminal and PNG renderers are its second
+concrete SVG struct — and the terminal and PNG renderers are its second
 and third implementations: `svg`, `terminal`, and `png` walk one figure
 through one `render`, differing only in the renderer they construct, so
 another backend joins the same way without disturbing the figure or the

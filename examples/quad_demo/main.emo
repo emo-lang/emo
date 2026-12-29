@@ -15,9 +15,9 @@ import "math"
 import "quad"
 
 // The circle's quarter: 4/(1+x²) over [0, 1] answers π — the
-// integrand a plain class instance, the callback contract carrying it
+// integrand a plain struct instance, the callback contract carrying it
 // across the C ABI with no wrapper.
-class CircleQuarter {
+struct CircleQuarter {
   def at(x Float64) Float64 {
     return 4.0 / (1.0 + x * x)
   }
@@ -27,7 +27,7 @@ class CircleQuarter {
 // with the integrand unbounded at the left end — the extrapolation
 // this vendored pair of routines is built for. `math.log` is the pure
 // series, so the integrand is reproducible.
-class LogX {
+struct LogX {
   def at(x Float64) Float64 {
     return math.log(x)
   }
@@ -36,7 +36,7 @@ class LogX {
 // A power law, the parameters riding the object: x^k over [0, 1]
 // answers 1/(k+1), here 2/9. The state crosses with the callback —
 // the shim's adapter dispatches to this instance's `at`.
-class PowerLaw {
+struct PowerLaw {
   def init(k Float64) {
     self.k = k
   }
@@ -48,7 +48,7 @@ class PowerLaw {
 
 // The harmonic run: 1/x over (0, 1] diverges, and the package answers
 // the failure as a value.
-class OneOverX {
+struct OneOverX {
   def at(x Float64) Float64 {
     return 1.0 / x
   }
@@ -59,19 +59,19 @@ class OneOverX {
 // tail is free; the bell e^(−x²) over the whole real line answers the
 // √π — the transformed 15-point rule carrying each range onto (0, 1]
 // before the adaptive machinery takes over.
-class InvSq {
+struct InvSq {
   def at(x Float64) Float64 {
     return 1.0 / (x * x)
   }
 }
 
-class ExpX {
+struct ExpX {
   def at(x Float64) Float64 {
     return math.exp(x)
   }
 }
 
-class Gauss {
+struct Gauss {
   def at(x Float64) Float64 {
     return math.exp(0.0 - x * x)
   }

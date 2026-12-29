@@ -2,8 +2,8 @@ import "float"
 
 // The toml package: decode and encode TOML 1.1.0 into a Toml value
 // tree that mirrors the json and yaml packages' design — one
-// interface, one class per kind, scalar accessors raising on a kind
-// mismatch, containers read through `is()` into the concrete class.
+// interface, one struct per kind, scalar accessors raising on a kind
+// mismatch, containers read through `is()` into the concrete struct.
 // Pure Emo over the shared runtimes; the float package carries the
 // exact-decimal conversion.
 //
@@ -36,7 +36,7 @@ enum TomlDateTimeKind { toffset, tlocal_datetime, tlocal_date, tlocal_time }
 // the payload or raise on a kind mismatch, and `get` reads a table's
 // value (every kind answers — the non-tables raise). Container
 // traversal beyond `get` — `items`, `entries` — stays on the concrete
-// classes behind `is()` narrowing.
+// structs behind `is()` narrowing.
 interface Toml {
   def kind() TomlKind
   def as_bool() Bool
@@ -53,7 +53,7 @@ interface Toml {
 // leaves the clock at zero, `tlocal_time` leaves the date at zero,
 // and `offset_minutes` rides only on `toffset` (0 for `Z`, east
 // positive, west negative).
-class TomlDateTime {
+struct TomlDateTime {
   def init(kind TomlDateTimeKind, year Int64, month Int64, day Int64, hour Int64, minute Int64, second Int64, nanosecond Int64, offset_minutes Int64) {
     self.tkind = kind
     self.tyear = year
@@ -167,7 +167,7 @@ class TomlDateTime {
   }
 }
 
-class TomlBool {
+struct TomlBool {
   def init(value Bool) {
     self.value = value
   }
@@ -216,7 +216,7 @@ class TomlBool {
   }
 }
 
-class TomlInt {
+struct TomlInt {
   def init(value Int64) {
     self.value = value
   }
@@ -262,7 +262,7 @@ class TomlInt {
   }
 }
 
-class TomlFloat {
+struct TomlFloat {
   def init(value Float64) {
     self.value = value
   }
@@ -308,7 +308,7 @@ class TomlFloat {
   }
 }
 
-class TomlString {
+struct TomlString {
   def init(value String) {
     self.value = value
   }
@@ -358,7 +358,7 @@ class TomlString {
   }
 }
 
-class TomlArray {
+struct TomlArray {
   def init(items Array[Toml]) {
     self.items = items
   }
@@ -407,7 +407,7 @@ class TomlArray {
   }
 }
 
-class TomlTable {
+struct TomlTable {
   def init(entries Array[(String, Toml)]) {
     self.entries = entries
   }
@@ -891,7 +891,7 @@ def define_array_header(root TTbl, keys Array[String], at Int64) (R, TTbl) {
 // order, so the decoded tree reads back in document order.
 enum TOrigin { tvalue, theader, tdotted, tarray }
 
-class TTbl {
+struct TTbl {
   def init(origin TOrigin, value Toml) {
     self.origin = origin
     self.declared = Box.new(false)
@@ -2431,7 +2431,7 @@ def bare_bytes?(data Bytes, i Int64) Bool {
   return bare_bytes?(data, i + 1)
 }
 
-// The value-literal forms, one per class: arrays and tables render
+// The value-literal forms, one per struct: arrays and tables render
 // inline, scalars as their own text.
 def encode_items(items Array[Toml], i Int64, acc String) String {
   if i >= items.length() {

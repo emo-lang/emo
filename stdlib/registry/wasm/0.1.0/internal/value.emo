@@ -164,7 +164,7 @@ def f64_arithmetic(bits Int64) Bool {
 //
 // The run list carries each argument and expectation as a word; this
 // decodes and compares it. Numeric words match bit-exactly; the NaN
-// words match by payload class (`math.is_nan`-style equality is what
+// words match by payload struct (`math.is_nan`-style equality is what
 // the suite's `nan:canonical` / `nan:arithmetic` mean).
 
 def parse_dec(s String) Int64 {

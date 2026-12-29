@@ -21,7 +21,7 @@ import "emo/ui"
 
 enum Msg { down, up, open }
 
-class Model {
+struct Model {
   def init(names Array[String], sel Int64) {
     self.names = names
     self.sel = sel

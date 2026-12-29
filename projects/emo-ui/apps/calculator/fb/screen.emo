@@ -11,7 +11,7 @@ import "emo/ui_calculator"
 
 // The canvas with the golden's eye on it: the frame golden's, verb for
 // verb — `present` is where the digest is read and said.
-class Eye {
+struct Eye {
   def init(canvas ui_fb.Surface) {
     self.canvas = canvas
   }

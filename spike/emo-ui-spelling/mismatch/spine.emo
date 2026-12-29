@@ -7,7 +7,7 @@ interface Node {
   def children() Array[Node]
 }
 
-class Column {
+struct Column {
   def init(children Array[Node]) {
     self.children = children
   }
@@ -17,7 +17,7 @@ class Column {
   }
 }
 
-class Text {
+struct Text {
   def init(body String) {
     self.body = body
   }

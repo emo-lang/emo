@@ -5,6 +5,7 @@ module Token = struct
     | Var
     | Emo
     | Class
+    | Struct
     | Interface
     | Enum
     | If
@@ -149,6 +150,7 @@ let keyword_of_string = function
   | "def" -> Some Token.Def
   | "const" -> Some Token.Const
   | "var" -> Some Token.Var
+  | "struct" -> Some Token.Struct
   | "class" -> Some Token.Class
   | "emo" -> Some Token.Emo
   | "interface" -> Some Token.Interface

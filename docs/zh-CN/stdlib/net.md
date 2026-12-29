@@ -47,7 +47,7 @@ def udp_bind(host String, port Int64) (R, UdpSocket)
 ## 连接：`TcpConn`
 
 ```emo
-class TcpConn {
+struct TcpConn {
   def read_line() (R, String)             // 一行，不含行尾
   def read_exactly(n Int64) (R, String)   // 恰好 n 字节
   def read_all() (R, String)              // 直到对端关闭为止的全部
@@ -64,7 +64,7 @@ class TcpConn {
 ## 监听器：`TcpListener`
 
 ```emo
-class TcpListener {
+struct TcpListener {
   def accept() (R, TcpConn)     // 下一个连接
   def port() Int64              // 绑定的端口
   def close() (R, TcpListener)
@@ -77,7 +77,7 @@ class TcpListener {
 ## 数据报：`UdpSocket`
 
 ```emo
-class UdpSocket {
+struct UdpSocket {
   def send_to(host String, port Int64, data String) (R, UdpSocket)
   def recv_from() (R, (String, String, Int64))  // 数据、主机、端口
   def port() Int64

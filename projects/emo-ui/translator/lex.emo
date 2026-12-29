@@ -15,7 +15,7 @@
 // 2 char, 3 interpolation; a string or char entry stores the depth of
 // the level below it, restored when the literal closes.
 
-// ---- byte classes ----
+// ---- byte structs ----
 
 def is_ws(b Int64) Bool {
   return b == 32 || b == 9 || b == 10 || b == 13

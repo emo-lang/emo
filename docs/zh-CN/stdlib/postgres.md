@@ -57,7 +57,7 @@ def options() ConnOptions
 构建器设好连接所需，再交出去。
 
 ```emo
-class ConnOptions {
+struct ConnOptions {
   def with_host(host String) ConnOptions
   def with_port(port Int64) ConnOptions
   def with_database(database String) ConnOptions
@@ -89,7 +89,7 @@ const (R.ok, conn) = postgres.connect_info(
 ## 执行 SQL
 
 ```emo
-class Param {
+struct Param {
   def stage(stg Int64, i Int64) Void   // 包自身的机制
 }
 
@@ -99,7 +99,7 @@ def f64(v Float64) Param
 def bool(v Bool) Param
 def none() Param
 
-class Conn {
+struct Conn {
   def exec(sql String, params Array[Param]) (R, Int64)
   def query(sql String, params Array[Param]) (R, Rows)
   def close() Void
@@ -133,7 +133,7 @@ returned rows; query reads them”)，没有结果集的语句会拒绝
 ## 读取行
 
 ```emo
-class Rows {
+struct Rows {
   def count() Int64
   def columns() Int64
   def name(c Int64) String

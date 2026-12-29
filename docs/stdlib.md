@@ -38,7 +38,7 @@ Two conventions hold across every package:
   notes.txt: Permission denied`; `file` errors surface as `os:`
   because the shared os runtime performs the syscall). No error codes,
   no nil. A raise is reserved for contract violations: `Exception` is
-  the one exception class; `Exception.with_data` carries a `data` Map
+  the one exception struct; `Exception.with_data` carries a `data` Map
   of machine-readable context instead of message concatenation, and a
   raise ends the process. End of stream is not an error: the empty
   string ends a stream.
@@ -297,7 +297,7 @@ def writer_size(sink io.Writer, size Int64) Writer
 None of these open anything: `bufio` wraps streams, it never makes
 one. A descriptor stream is `os.File` (`os.open_read`, `os.stdin`,
 either end of `os.pipe`), an in-memory stream is `bytes.Reader` or
-`bytes.Sink`, and a caller's own class needs only a matching `read`
+`bytes.Sink`, and a caller's own struct needs only a matching `read`
 or `write`. `bufio` neither opens nor closes what it wraps, and the
 buffered `Reader` is itself an `io.Reader`, so readers stack. The
 `Reader`:
@@ -449,7 +449,7 @@ passes a per-connection TLS policy (`net.tls_client_options()`) to
 or a verification-name override. The response:
 
 ```emo
-class HttpResponse {
+struct HttpResponse {
   // fields: status Int64, headers Array[(String, String)], body String
   def header(name String) String   // case-insensitive; "" when absent
 }
@@ -538,7 +538,7 @@ v.command(args)             // (R, Reply) — any command, its raw reply
 Around forty-five typed doors cover the string, key, hash, list, and
 set families plus `ping`/`echo`/`auth`/`select`; each decodes the shape
 its command's contract names, and a server answering a different shape
-is the error value. Replies are a `Reply` tree — one class per RESP2
+is the error value. Replies are a `Reply` tree — one struct per RESP2
 kind (`rnull`, `rstring`, `rint`, `rarray`; the simple and bulk strings
 one kind), the `as_*` accessors the caller's assertions, json's rule.
 The timeout bounds each exchange; `0.0` waits indefinitely.
@@ -598,7 +598,7 @@ Targets: `["c"]`. Reference:
 
 The JSON reader and writer: strict, byte-level RFC 8259 decode into a
 `Json` value tree, and encode back — compact or pretty. A `Json` is
-an interface over one class per JSON kind (`JsonNull`, `JsonBool`,
+an interface over one struct per JSON kind (`JsonNull`, `JsonBool`,
 `JsonInt`, `JsonFloat`, `JsonString`, `JsonArray`, `JsonObject`),
 discriminated by the `JsonKind` enum.
 
@@ -609,7 +609,7 @@ def encode_pretty(v Json) String   // two-space indentation
 ```
 
 The scalar accessors live on the interface — the wrong kind raises;
-arrays and objects are read through `is()` into the concrete class:
+arrays and objects are read through `is()` into the concrete struct:
 
 ```emo
 def as_bool() Bool
@@ -692,7 +692,7 @@ def encode(v Toml) String
 null — discriminated by `TomlKind`, with the same accessors and
 factories as json (`toml.bool(b)`, `toml.int64(n)`, `toml.float64(x)`,
 `toml.string(s)`, `toml.array(items)`, `toml.table(entries)`). The
-date-time forms share one `TomlDateTime` class: the parsed fields,
+date-time forms share one `TomlDateTime` struct: the parsed fields,
 `datetime_kind()` naming which of the four forms it is, and
 `to_text()` rendering the canonical text back.
 
@@ -781,7 +781,7 @@ sel.filter(sel) / not(sel) / has(sel) / is?(sel)
 sel.each(f Block)             // the trailing block walks the selection
 ```
 
-Selectors carry types, `*`, classes, ids, attribute tests (`[href]`,
+Selectors carry types, `*`, structs, ids, attribute tests (`[href]`,
 `=`, `^=`, `$=`, `*=`, `~=`, `|=`), the four combinators, comma
 groups, the structural pseudo-classes (`:first-child`,
 `:nth-child(an+b)`, `:not(...)`, `:empty`, `:root`, ...), and
@@ -839,7 +839,7 @@ The configuration profile in pure Emo: a config source is one
 Emo-shaped expression — literals, arrays, maps, constructor calls with
 named arguments, string interpolation, operators, and method calls —
 evaluated hermetically under a step budget into a `Value` tree. The
-host supplies the schema as ordinary Emo code: a `Ctor` class per
+host supplies the schema as ordinary Emo code: a `Ctor` struct per
 callable name and the constants and symbols of an `Env`; the `Args`
 helpers turn bad config data into `(R.error, reason)` with the line and
 column. Pure Emo over the shared runtimes, so every hosted target
@@ -856,7 +856,7 @@ config.default_budget                         // 100000 steps
 ```
 
 Values are `Bool`, `Int64`, `Float64`, `String`, `Symbol`, `Array`,
-`Map`, and host values (ordinary classes implementing `config.Value`).
+`Map`, and host values (ordinary structs implementing `config.Value`).
 There are no loops, functions, imports, or effects in the profile; the
 step budget bounds all work and every error names the source position.
 The full grammar, `Args` surface, and schema example are in
@@ -925,7 +925,7 @@ A root module and eight submodules, called by their qualified names:
 def constant_time_compare(a Bytes, b Bytes) Bool
 
 // crypto.sha2:   sha256, sha224, sha512, sha384, sha512_224, sha512_256,
-//                and the streaming Digest and Wide classes
+//                and the streaming Digest and Wide structs
 // crypto.sha3:   sha3_224, sha3_256, sha3_384, sha3_512, shake128, shake256
 // crypto.hash:   interface Hash; hmac_<alg>(key, data)
 // crypto.kdf:    hkdf_<alg>(ikm, salt, info, length), hkdf_<alg>_expand,
@@ -1187,7 +1187,7 @@ def integrate_infinite(f Integrand, range InfiniteRange, bound Float64,
   epsabs Float64, epsrel Float64) (R, (Float64, Float64))
 ```
 
-A class with an `at` method integrates directly, any state riding the
+A struct with an `at` method integrates directly, any state riding the
 callback. `integrate` runs `dqags`'s globally adaptive 21-point
 Gauss–Kronrod rule with the ε-algorithm over a finite range;
 `integrate_infinite` runs the transformed 15-point rule over the three
@@ -1254,7 +1254,7 @@ enum AttrKind { text, i64, f64, bool }
 
 def new(name String, min Level, format Format) Logger
 
-class Logger {
+struct Logger {
   def child(name String) Logger
   def enabled(level Level) Bool
   def debug(msg String)
@@ -1315,7 +1315,7 @@ guard (messages are snapshot copies), which is why the package has no
 mutex — a wait group only counts.
 
 ```emo
-class WaitGroup {
+struct WaitGroup {
   def init(n Int64)
   def done() Void
   def wait() Void
@@ -1398,7 +1398,7 @@ call); `riscv64` stays undeclared. Reference:
 ## The `sql` package
 
 The SQL parser: SQL text in, an abstract syntax tree out. Pure Emo
-over the shared runtimes — a parsed tree is one class per grammar node
+over the shared runtimes — a parsed tree is one struct per grammar node
 (`Select`/`CreateTable`/`Insert`/`Update`/`Delete` statements, `Expr`
 expressions, `TableRef` table references),
 each answering `to_string()` with the canonical rendering.
@@ -1455,13 +1455,13 @@ def f64(v Float64) Param
 def bool(v Bool) Param
 def none() Param
 
-class Conn {
+struct Conn {
   def exec(sql String, params Array[Param]) (R, Int64)
   def query(sql String, params Array[Param]) (R, Rows)
   def close() Void
 }
 
-class Rows {
+struct Rows {
   def count() Int64
   def columns() Int64
   def name(c Int64) String
@@ -1504,7 +1504,7 @@ the standard library's first native-binding package: the calls are
 ```emo
 def open(path String) Database
 
-class Database {
+struct Database {
   def exec(sql String) Void
   def prepare(sql String) Statement
   def last_insert_rowid() Int64
@@ -1512,7 +1512,7 @@ class Database {
   def close() Void
 }
 
-class Statement {
+struct Statement {
   def bind_int(i Int64, v Int64) Void
   def bind_float(i Int64, v Float64) Void
   def bind_text(i Int64, v String) Void

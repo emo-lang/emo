@@ -19,7 +19,7 @@ the manifest's `deps` block.
 
 ## Values
 
-A decoded document is a `Toml`: an interface over one class per TOML
+A decoded document is a `Toml`: an interface over one struct per TOML
 kind. TOML has no null, so the tree has seven kinds: `TomlBool`,
 `TomlInt`, `TomlFloat`, `TomlString`, `TomlDateTime`, `TomlArray`,
 `TomlTable`, discriminated by the `TomlKind` enum. The scalar
@@ -33,7 +33,7 @@ def as_string() String
 def as_datetime() TomlDateTime
 ```
 
-`TomlDateTime` is its own class with the parsed fields, one method
+`TomlDateTime` is its own struct with the parsed fields, one method
 per part:
 
 ```emo
@@ -49,8 +49,8 @@ def offset_minutes() Int64              // rides only on toffset: 0 for Z, east 
 def to_text() String                    // the canonical text, decodable back to the same fields
 ```
 
-Arrays and tables carry their containers on the concrete classes,
-read through `is()` into the class:
+Arrays and tables carry their containers on the concrete structs,
+read through `is()` into the struct:
 
 ```emo
 const (R.ok, doc) = toml.decode(text)

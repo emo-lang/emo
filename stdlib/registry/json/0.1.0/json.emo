@@ -5,7 +5,7 @@ import "float"
 // interfaces, and the float package's exact-decimal conversion — so
 // every target answers identically.
 //
-// A decoded document is a `Json`: an interface over one class per JSON
+// A decoded document is a `Json`: an interface over one struct per JSON
 // kind. `kind()` and `is_null?()` discriminate without guessing. The
 // split follows the error-handling settle: malformed input — the data
 // can be anything — is the value `(R.error, reason)` from `decode`,
@@ -22,7 +22,7 @@ enum JsonKind { jnull, jbool, jint, jfloat, jstring, jarray, jobject }
 // answers — the non-objects raise), and the scalar `as_*` accessors
 // answer with the payload or raise on a kind mismatch. Container
 // traversal beyond `get` — `items`, `entries` — stays on the concrete
-// classes behind `is()` narrowing.
+// structs behind `is()` narrowing.
 interface Json {
   def kind() JsonKind
   def is_null?() Bool
@@ -35,7 +35,7 @@ interface Json {
   def get(key String) Json
 }
 
-class JsonNull {
+struct JsonNull {
   def kind() JsonKind {
     return JsonKind.jnull
   }
@@ -81,7 +81,7 @@ class JsonNull {
   }
 }
 
-class JsonBool {
+struct JsonBool {
   def init(value Bool) {
     self.value = value
   }
@@ -134,7 +134,7 @@ class JsonBool {
   }
 }
 
-class JsonInt {
+struct JsonInt {
   def init(value Int64) {
     self.value = value
   }
@@ -180,7 +180,7 @@ class JsonInt {
   }
 }
 
-class JsonFloat {
+struct JsonFloat {
   def init(value Float64) {
     self.value = value
   }
@@ -226,7 +226,7 @@ class JsonFloat {
   }
 }
 
-class JsonString {
+struct JsonString {
   def init(value String) {
     self.value = value
   }
@@ -276,7 +276,7 @@ class JsonString {
   }
 }
 
-class JsonArray {
+struct JsonArray {
   def init(items Array[Json]) {
     self.items = items
   }
@@ -332,7 +332,7 @@ class JsonArray {
   }
 }
 
-class JsonObject {
+struct JsonObject {
   def init(entries Array[(String, Json)]) {
     self.entries = entries
   }

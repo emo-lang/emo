@@ -225,7 +225,7 @@ def _exit(status Int64) Void {
 // the process's own three. A File is unbuffered — every read and
 // write crosses to the kernel — and satisfies io.Reader and io.Writer
 // by shape, so bufio.reader and bufio.writer take it unchanged.
-class File {
+struct File {
   def init(fd Int64) {
     self.fd = fd
   }

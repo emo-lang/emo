@@ -21,7 +21,6 @@ module Kind = struct
   let module_ = 2
   let namespace = 3
   let package = 4
-  let class_ = 5
   let method_ = 6
   let property = 7
   let field = 8
@@ -42,7 +41,7 @@ type symbol = {
   detail : string;
   file : string;
   span : Span.t;
-  container : string option; (* the class/group/interface/enum this holds *)
+  container : string option; (* the struct/group/interface/enum this holds *)
   module_path : string list;
   local : bool; (* a parameter or block binding, not a top-level decl *)
 }
@@ -83,11 +82,11 @@ let foreign_signature (f : Ast.foreign_def) : string =
     (type_decl_to_string f.Ast.foreign_return)
     f.Ast.foreign_symbol
 
-(* A class's own line: its name, and the type parameters it declares. *)
-let class_signature (c : Ast.class_def) : string =
-  "class " ^ c.Ast.class_name
+(* A struct's own line: its name, and the type parameters it declares. *)
+let struct_signature (c : Ast.struct_def) : string =
+  "struct " ^ c.Ast.struct_name
   ^
-  match c.Ast.class_type_params with
+  match c.Ast.struct_type_params with
   | [] -> ""
   | params -> "[" ^ String.concat ", " params ^ "]"
 
@@ -96,7 +95,7 @@ let class_signature (c : Ast.class_def) : string =
 let mk ~name ~kind ~detail ~file ~span ~container ~module_path ~local =
   { name; kind; detail; file; span; container; module_path; local }
 
-let class_fields (c : Ast.class_def) : Ast.field list = c.Ast.class_fields
+let struct_fields (c : Ast.struct_def) : Ast.field list = c.Ast.struct_fields
 
 let rec expr_to_text (e : Ast.expr) : string =
   match e.Ast.desc with
@@ -141,10 +140,10 @@ let collect_items ~(file : string) ~(module_path : string list)
             (mk ~name:f.Ast.foreign_name ~kind:Kind.function_
                ~detail:(foreign_signature f) ~file ~span:f.Ast.foreign_span
                ~container:None ~module_path ~local:false)
-      | Ast.Item_class c ->
+      | Ast.Item_struct c ->
           add
-            (mk ~name:c.Ast.class_name ~kind:Kind.class_
-               ~detail:(class_signature c) ~file ~span:c.Ast.class_span
+            (mk ~name:c.Ast.struct_name ~kind:Kind.struct_
+               ~detail:(struct_signature c) ~file ~span:c.Ast.struct_span
                ~container:None ~module_path ~local:false);
           Option.iter
             (fun init ->
@@ -153,23 +152,23 @@ let collect_items ~(file : string) ~(module_path : string list)
                    ~detail:
                      ("def init(" ^ params_to_string init.Ast.def_params ^ ")")
                    ~file ~span:init.Ast.def_span
-                   ~container:(Some c.Ast.class_name) ~module_path ~local:false))
-            c.Ast.class_init;
+                   ~container:(Some c.Ast.struct_name) ~module_path ~local:false))
+            c.Ast.struct_init;
           List.iter
             (fun m ->
               add
                 (mk ~name:m.Ast.def_name ~kind:Kind.method_
                    ~detail:(def_signature m) ~file ~span:m.Ast.def_span
-                   ~container:(Some c.Ast.class_name) ~module_path ~local:false))
-            c.Ast.class_methods;
+                   ~container:(Some c.Ast.struct_name) ~module_path ~local:false))
+            c.Ast.struct_methods;
           List.iter
             (fun (f : Ast.field) ->
               add
                 (mk ~name:f.Ast.field_name ~kind:Kind.field
                    ~detail:("field " ^ f.Ast.field_name)
                    ~file ~span:f.Ast.field_span
-                   ~container:(Some c.Ast.class_name) ~module_path ~local:false))
-            (class_fields c)
+                   ~container:(Some c.Ast.struct_name) ~module_path ~local:false))
+            (struct_fields c)
       | Ast.Item_interface i ->
           add
             (mk ~name:i.Ast.interface_name ~kind:Kind.interface
@@ -336,11 +335,11 @@ let collect_locals ~(file : string) ~(module_path : string list)
       match item.Ast.item_desc with
       | Ast.Item_stmt s -> walk_stmts ~container:None [ s ]
       | Ast.Item_def d -> walk_def d
-      | Ast.Item_class c ->
+      | Ast.Item_struct c ->
           Option.iter
-            (fun i -> walk_def ~container:c.Ast.class_name i)
-            c.Ast.class_init;
-          List.iter (walk_def ~container:c.Ast.class_name) c.Ast.class_methods
+            (fun i -> walk_def ~container:c.Ast.struct_name i)
+            c.Ast.struct_init;
+          List.iter (walk_def ~container:c.Ast.struct_name) c.Ast.struct_methods
       | Ast.Item_emo_group g ->
           List.iter (walk_def ~container:g.Ast.group_name) g.Ast.group_defs
       | _ -> ())
@@ -433,7 +432,7 @@ let members_of (ix : t) (container : string) : symbol list =
   Option.value ~default:[] (Hashtbl.find_opt ix.by_container container)
 
 (* Members declared in a specific file — used to disambiguate same-named
-   classes across modules. *)
+   structs across modules. *)
 let members_of_in_file (ix : t) ~(file : string) (container : string) :
     symbol list =
   let file = Lsp_util.normalize_path file in

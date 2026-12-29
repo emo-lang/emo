@@ -294,7 +294,7 @@ def head(n ui.Node) String {
     return "Canvas #" + n.event().to_string() + " ops="
       + n.ops().length().to_string() + " " + brief(n.style()) + "\n"
   }
-  // A node class this walk does not know. It is not a slot for a
+  // A node struct this walk does not know. It is not a slot for a
   // non-node: `is()` raises on a value that is not an instance, so an
   // array smuggled into a child slot ends the walk here rather than
   // rendering as Unknown (spike/emo-ui-spelling, naive_crash.emo). The
@@ -369,7 +369,7 @@ def gone_text(p ui.Patch, depth Int64) String {
 // the application, and a `Box` is typed by what it is born holding, so
 // the cell starts as an `Events` that delivers to no one — never as a
 // number that could not later become one.
-class Unmounted {
+struct Unmounted {
   def deliver(tag Int64, text String, key Int64) Void {
   }
 }
@@ -380,7 +380,7 @@ def unmounted() ui.Events {
 
 // The pointer sink before `mount`, the same shape for the second
 // interface.
-class UnmountedPointer {
+struct UnmountedPointer {
   def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
             dy Float64) Void {
   }
@@ -401,7 +401,7 @@ def unmounted_pointer() ui.Pointer {
 // `deliver_key` for a key on the focused field — the loop hands its
 // sink to `mount` and `ui.run` does not hand the loop back, so this is
 // the only way to step one event at a time from outside.
-class Debug {
+struct Debug {
   def init() {
     const trees Array[String] = []
     self.trees = Box.new(trees)

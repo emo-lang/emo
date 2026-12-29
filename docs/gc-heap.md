@@ -105,7 +105,7 @@ the geometry itself.
 A `Ref` is one mutable word the interpreter can see. Every `Ref` value's
 cell registers weakly: the host's own collector is the liveness oracle,
 so a root the program dropped leaves the registry at its next major
-cycle — no toll, no drop verb, and the use-after-drop class dies by
+cycle — no toll, no drop verb, and the use-after-drop struct dies by
 construction. `ref_roots()` forces a major cycle before it reads, so a
 collection sees exactly what the mutator still holds; the snapshot is
 ordered, the walk is order-free.

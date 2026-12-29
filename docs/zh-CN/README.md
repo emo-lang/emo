@@ -61,7 +61,7 @@ def inbox(users Array[User]) ui.Node {
 
 这个框架是已定设计：
 
-- **一种树类型。** `ui.Node` 是接口;`Column`、`Row`、`Text`、`Button`、`TextInput`、`Image`、`Spacer` 与 `Scroll` 是带类型化属性的类，经小写构造函数(`ui.column`、`ui.text`、`ui.button`……)建起。同一个名字在每个后端上都是同一个组件。
+- **一种树类型。** `ui.Node` 是接口;`Column`、`Row`、`Text`、`Button`、`TextInput`、`Image`、`Spacer` 与 `Scroll` 是带类型化属性的 struct，经小写构造函数(`ui.column`、`ui.text`、`ui.button`……)建起。同一个名字在每个后端上都是同一个组件。
 - **带类型的样式。** `ui.Style` 是由 `ui.style()` 建起、经 `with_padding`、`with_gap`、`with_align`、`with_grow`、`with_width` 与 `with_height` 拷贝的带类型值——没有字符串 map，也没有默认参数。它的属性就是那套可移植的布局词汇，每个后端把它映射到平台自己的布局引擎。
 - **Elm 状态。** 一个应用是 model、纯 `update`、纯 `view` 加一个后端：`ui.run(view, update, model, backend)`。`view` 收到循环自己的 `Registry`，用 `reg.on(msg)` 登记每条带类型消息并拿回后端投递的 `Int64` tag——应用的类型从不跨过后端接缝。
 - **一条后端接缝。** 后端实现 `ui.Backend`——`mount(root, events)`、`patch(old, new)`、`run()`——它只知道一个整数代表一个事件。后端包是 `ui_macos` 与 `ui_gtk`，外加无头的 `ui.debug`。

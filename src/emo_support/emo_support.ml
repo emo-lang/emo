@@ -450,7 +450,7 @@ module Printf_format = struct
 end
 
 (* The built-in type names that name a runtime value kind: what `v.is(T)`
-   accepts beyond the declared classes, interfaces, and enums. The checker
+   accepts beyond the declared structs, interfaces, and enums. The checker
    reads them as `is` targets and the runtime answers them by kind — both
    sides share this one list. *)
 let builtin_value_kind_names =

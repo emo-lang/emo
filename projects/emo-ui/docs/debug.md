@@ -39,7 +39,7 @@ A string prop is quoted verbatim, not escaped; a value carrying a
 newline therefore spans lines. Only `String`, `Int64`, `Bool` and
 `Float64` are interpolated, because printing an enum or a tuple is not
 the same bytes on every target — the style summary destructures the
-`Align` and the `(R, Float64)` slots instead. A node class the walk does
+`Align` and the `(R, Float64)` slots instead. A node struct the walk does
 not know prints as `Unknown ${n}`, which is a diagnostic, never golden
 material.
 
@@ -70,7 +70,7 @@ diff".
 ## The backend
 
 ```emo
-class Debug {
+struct Debug {
   def init()
   def mount(root ui.Node, events ui.Events)
   def patch(old ui.Node, next ui.Node)

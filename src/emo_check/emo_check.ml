@@ -23,11 +23,11 @@ type t =
   | TcpConn
   | TcpListener
   | UdpSocket
-  | ClassType of string * t list
-  (* an instance of the class, by its qualified display name, carrying the
-     class's type arguments when it declares type parameters: one entry per
+  | StructType of string * t list
+  (* an instance of the struct, by its qualified display name, carrying the
+     struct's type arguments when it declares type parameters: one entry per
      parameter, [Unknown] where a use has not settled it, and none for a
-     class that declares none (docs/intro/type-system.md) *)
+     struct that declares none (docs/intro/type-system.md) *)
   | InterfaceType of string
   | EnumType of string
   | ArrayType of t
@@ -40,7 +40,7 @@ type t =
       t (* ArrayBuilder's element type; Unknown until a push pins it *)
   | FuncType of (string * t) list * t
   | TypeParam of string
-  (* one class's type parameter: in scope only inside the class that
+  (* one struct's type parameter: in scope only inside the struct that
      declares it, where it stands for the type a use supplies *)
   | SyntaxType
 (* the compile-time macro currency (docs/macros.md): legal only in
@@ -55,7 +55,7 @@ let split_type_ref (ref_ : string) : string list * string =
   | [] -> ([], ref_)
 
 (* How a type is spelled in a diagnostic: the way a use site in the module
-   [home] has to spell it. A class, interface, or enum declared in that
+   [home] has to spell it. A struct, interface, or enum declared in that
    module goes by its bare name — the way its own declaration names it, so
    "`p` is declared Point, but its initializer is Int64" reads on both
    sides — and one of another module by its qualified path, `shapes.Circle`,
@@ -79,8 +79,8 @@ let rec type_text home = function
   | TcpConn -> "TcpConn"
   | TcpListener -> "TcpListener"
   | UdpSocket -> "UdpSocket"
-  | ClassType (c, []) -> named home c
-  | ClassType (c, args) ->
+  | StructType (c, []) -> named home c
+  | StructType (c, args) ->
       named home c ^ "["
       ^ String.concat ", " (List.map (type_text home) args)
       ^ "]"
@@ -110,11 +110,11 @@ let to_string (t : t) : string = type_text [] t
 
 type method_info = { mparams : (string * t) list; mret : t; mdef : Ast.fun_def }
 
-type class_info = {
+type struct_info = {
   cname : string;
   ctype_params : string list;
-  (* the class's type parameters, the names in `[T, U]` after its name —
-     empty for a class that declares none *)
+  (* the struct's type parameters, the names in `[T, U]` after its name —
+     empty for a struct that declares none *)
   cinit_params : (string * t) list option;
   cmethods : (string * method_info) list;
   cfields : string list;
@@ -122,7 +122,7 @@ type class_info = {
 
 type ctx = {
   file : string;
-  classes : (string, class_info) Hashtbl.t;
+  structs : (string, struct_info) Hashtbl.t;
   interfaces : (string, (string * (string * t) list * t) list) Hashtbl.t;
   enums : (string, string list) Hashtbl.t;
   groups :
@@ -186,7 +186,7 @@ type ctx = {
          the initializer's type, so `lib.answer` reads as more than
          Unknown; empty when checking a lone file *)
   field_types : (string * string, t) Hashtbl.t;
-      (* the program's class field types: (qualified class, field) →
+      (* the program's struct field types: (qualified struct, field) →
          the type `init` first assigns the field, so `self.width` and
          `ctx.plot_w` read as more than Unknown; a field no `init`
          assigns stays Unknown; empty when checking a lone file *)
@@ -216,12 +216,12 @@ type ctx = {
          reopen the window without the item at hand *)
   type_params : string list ref;
       (* the type parameters in scope where a type declaration resolves:
-         a class's own `[T, U]` while its signatures and bodies are read,
-         empty everywhere else — so `T` names a type inside the class
+         a struct's own `[T, U]` while its signatures and bodies are read,
+         empty everywhere else — so `T` names a type inside the struct
          that declares it and is an unknown type outside *)
   type_arg_notes : (string * Emo_support.Span.t * t list) list ref;
       (* what the current statement's calls taught about a named const
-         binding's class type arguments, newest first, as (receiver name,
+         binding's struct type arguments, newest first, as (receiver name,
          call span, the arguments): the Expr_stmt arm of check_stmt reads
          them into a pin, and every other statement drops them unread *)
   target : string;
@@ -241,7 +241,7 @@ type ctx = {
          and every compiled target answers with a build or runtime
          failure of its own (E5016 refuses at the read instead). *)
   in_def : bool ref;
-      (* true while a def, class member, or group member body is being
+      (* true while a def, struct member, or group member body is being
          checked: the only place reading a script-only binding is the
          mistake. A closure written in the script's own statements still
          captures them — it runs in the entry's frame — so the flag stays
@@ -445,30 +445,30 @@ let normalize_module ctx (path : string list) : string list option =
 let qualify_path (owner : string list) (name : string) : string =
   if owner = [] then name else String.concat "." (owner @ [ name ])
 
-(* The number of type parameters class [q] declares. *)
-let class_arity ctx (q : string) : int =
-  match Hashtbl.find_opt ctx.classes q with
+(* The number of type parameters struct [q] declares. *)
+let struct_arity ctx (q : string) : int =
+  match Hashtbl.find_opt ctx.structs q with
   | Some info -> List.length info.ctype_params
   | None -> 0
 
-(* The type of an instance of class [q] written without type arguments — the
-   bare name `Stack`. A class that declares type parameters answers with one
+(* The type of an instance of struct [q] written without type arguments — the
+   bare name `Stack`. A struct that declares type parameters answers with one
    [Unknown] per parameter: any arguments, the way a bare `Array` names the
    kind and leaves the element open. *)
-let class_instance_type ctx (q : string) : t =
-  ClassType (q, List.init (class_arity ctx q) (fun _ -> Unknown))
+let struct_instance_type ctx (q : string) : t =
+  StructType (q, List.init (struct_arity ctx q) (fun _ -> Unknown))
 
-(* The type of `self` inside the class that declares the parameters: the
-   class at its own parameters, so a method body reads `self` as a
+(* The type of `self` inside the struct that declares the parameters: the
+   struct at its own parameters, so a method body reads `self` as a
    `Stack[T]` for whatever `T` an instance names. *)
-let class_at_own_params (c : Ast.class_def) (q : string) : t =
-  ClassType (q, List.map (fun p -> TypeParam p) c.Ast.class_type_params)
+let struct_at_own_params (c : Ast.struct_def) (q : string) : t =
+  StructType (q, List.map (fun p -> TypeParam p) c.Ast.struct_type_params)
 
-(* Reads [body] with class [c]'s own type parameters in scope — its
+(* Reads [body] with struct [c]'s own type parameters in scope — its
    signatures and its bodies, where a local annotation may name them. *)
-let with_type_params ctx (c : Ast.class_def) (body : unit -> 'a) : 'a =
+let with_type_params ctx (c : Ast.struct_def) (body : unit -> 'a) : 'a =
   let was = !(ctx.type_params) in
-  ctx.type_params := c.Ast.class_type_params;
+  ctx.type_params := c.Ast.struct_type_params;
   let result = body () in
   ctx.type_params := was;
   result
@@ -531,7 +531,7 @@ let resolve_type_ref ctx span (ref_ : string) : t option =
         if owner <> ctx.current then ctx.refs := owner :: !(ctx.refs);
         check_internal_type_path ctx span owner;
         let q = qualify_path owner name in
-        if Hashtbl.mem ctx.classes q then Some (class_instance_type ctx q)
+        if Hashtbl.mem ctx.structs q then Some (struct_instance_type ctx q)
         else if Hashtbl.mem ctx.interfaces q then Some (InterfaceType q)
         else if Hashtbl.mem ctx.enums q then Some (EnumType q)
         else None
@@ -596,7 +596,7 @@ let rec decl_to_type ?(lenient = false) ctx
   | Ast.Named_type name -> (
       if
         (* A type parameter in scope stands before any program type of the
-         same name: inside the class that declares it, the name is the
+         same name: inside the struct that declares it, the name is the
          parameter. *)
         List.mem name !(ctx.type_params)
       then TypeParam name
@@ -646,17 +646,17 @@ let rec decl_to_type ?(lenient = false) ctx
         "`ArrayBuilder` takes one type argument: ArrayBuilder[T]";
       BuilderType Unknown
   | Ast.Applied_type (name, args) -> (
-      (* A class written with its type arguments — `Stack[Int64]` — is an
+      (* A struct written with its type arguments — `Stack[Int64]` — is an
          instance whose arguments the checker checks every use against.
          One argument per declared parameter, no more and no fewer; an
-         interface, an enum, or a class without parameters takes none. *)
+         interface, an enum, or a struct without parameters takes none. *)
       match resolve_type_ref ctx span name with
-      | Some (ClassType (q, _) as bare) ->
-          let arity = class_arity ctx q in
+      | Some (StructType (q, _) as bare) ->
+          let arity = struct_arity ctx q in
           let got = List.length args in
           if arity = 0 then (
             report ctx span "E4034"
-              (Printf.sprintf "class `%s` takes no type arguments" name);
+              (Printf.sprintf "struct `%s` takes no type arguments" name);
             bare)
           else if got <> arity then (
             report ctx span "E4034"
@@ -664,7 +664,7 @@ let rec decl_to_type ?(lenient = false) ctx
                  (if arity = 1 then "" else "s")
                  got);
             bare)
-          else ClassType (q, List.map (decl_to_type ~lenient ctx) args)
+          else StructType (q, List.map (decl_to_type ~lenient ctx) args)
       | Some ((InterfaceType _ | EnumType _) as other) ->
           report ctx span "E4034"
             (Printf.sprintf "`%s` takes no type arguments" name);
@@ -677,8 +677,8 @@ let rec decl_to_type ?(lenient = false) ctx
 
 (* ---- Type parameters (docs/intro/type-system.md) ----
 
-   A class's type parameters stand in its signatures as [TypeParam]; an
-   instance of the class carries one argument per parameter. The three
+   A struct's type parameters stand in its signatures as [TypeParam]; an
+   instance of the struct carries one argument per parameter. The three
    below move between the two: what an argument's type teaches about the
    parameters, the parameters replaced by one instance's arguments, and an
    instance's unset arguments filled with what a call taught. *)
@@ -704,7 +704,7 @@ let rec infer_type_args (params : string list) (declared : t) (actual : t) :
       infer_type_args params dk ak @ infer_type_args params dv av
   | TupleType ds, TupleType as_ when List.length ds = List.length as_ ->
       List.concat (List.map2 (infer_type_args params) ds as_)
-  | ClassType (c, ds), ClassType (c', as_)
+  | StructType (c, ds), StructType (c', as_)
     when String.equal c c' && List.length ds = List.length as_ ->
       List.concat (List.map2 (infer_type_args params) ds as_)
   | FuncType (dps, dr), FuncType (aps, ar)
@@ -725,7 +725,7 @@ let subst_type_params (params : string list) (args : t list) (t : t) : t =
     let rec sub = function
       | TypeParam p as tp -> (
           match List.assoc_opt p binding with Some a -> a | None -> tp)
-      | ClassType (c, ds) -> ClassType (c, List.map sub ds)
+      | StructType (c, ds) -> StructType (c, List.map sub ds)
       | ArrayType e -> ArrayType (sub e)
       | MapType (k, v) -> MapType (sub k, sub v)
       | TupleType ts -> TupleType (List.map sub ts)
@@ -757,7 +757,7 @@ let settle_type_args (params : string list) (args : t list)
 
 (* A method's signature read at one instance: the parameters replaced by
    the instance's arguments. *)
-let instance_method_type (info : class_info) (targs : t list) (mi : method_info)
+let instance_method_type (info : struct_info) (targs : t list) (mi : method_info)
     : t =
   FuncType
     ( List.map
@@ -765,20 +765,20 @@ let instance_method_type (info : class_info) (targs : t list) (mi : method_info)
         mi.mparams,
       subst_type_params info.ctype_params targs mi.mret )
 
-(* The checker's view of one class declaration: its type parameters, init
+(* The checker's view of one struct declaration: its type parameters, init
    parameters, method signatures, field names. Shared by module collection
-   and the program's type pre-registration. The class's own type parameters
+   and the program's type pre-registration. The struct's own type parameters
    are in scope while its signatures resolve, so a method may name them. *)
-let class_info_of ctx (c : Ast.class_def) : class_info =
+let struct_info_of ctx (c : Ast.struct_def) : struct_info =
   List.iter
     (fun p ->
       if builtin_type_name p then
-        report ctx c.Ast.class_span "E4035"
+        report ctx c.Ast.struct_span "E4035"
           (Printf.sprintf
              "the type parameter `%s` names a built-in type; a type parameter \
               needs a name of its own"
              p))
-    c.Ast.class_type_params;
+    c.Ast.struct_type_params;
   let methods, cinit_params =
     with_type_params ctx c (fun () ->
         let methods =
@@ -801,7 +801,7 @@ let class_info_of ctx (c : Ast.class_def) : class_info =
                   mret;
                   mdef = d;
                 } ))
-            c.Ast.class_methods
+            c.Ast.struct_methods
         in
         let cinit_params =
           Option.map
@@ -809,16 +809,16 @@ let class_info_of ctx (c : Ast.class_def) : class_info =
               List.map
                 (fun p -> (p.Ast.param_name, decl_to_type ctx p.Ast.param_type))
                 init.Ast.def_params)
-            c.Ast.class_init
+            c.Ast.struct_init
         in
         (methods, cinit_params))
   in
   {
-    cname = qualify_path ctx.current c.Ast.class_name;
-    ctype_params = c.Ast.class_type_params;
+    cname = qualify_path ctx.current c.Ast.struct_name;
+    ctype_params = c.Ast.struct_type_params;
     cinit_params;
     cmethods = methods;
-    cfields = List.map (fun f -> f.Ast.field_name) c.Ast.class_fields;
+    cfields = List.map (fun f -> f.Ast.field_name) c.Ast.struct_fields;
   }
 
 (* One suggestion for a misspelled member: the closest declared name
@@ -898,13 +898,13 @@ let report_reserved ctx span kind name what =
        name what kind)
 
 (* The two names every program sees built in: the result enum `R` and the
-   exception class `Exception`. A declaration taking either would shadow
+   exception struct `Exception`. A declaration taking either would shadow
    the very thing its name promises — refused at the declaration. *)
 let reserved_name ctx span kind name =
   match name with
   | "R" -> report_reserved ctx span kind name "the built-in `R` enum"
   | "Exception" ->
-      report_reserved ctx span kind name "the built-in `Exception` class"
+      report_reserved ctx span kind name "the built-in `Exception` struct"
   | _ -> ()
 
 (* The memory doors (docs/raw-memory.md, docs/gc-heap.md): built-in
@@ -977,7 +977,7 @@ let reserved_function_name ctx span kind name =
 
 let collect ctx (items : Ast.item list) : unit =
   (* The duplicate refusal a module's top level owes, the same scan
-     `check_class` runs over methods: the name-keyed tables the defs feed
+     `check_struct` runs over methods: the name-keyed tables the defs feed
      replace silently, so the second def of a name a module already
      defines overwrote the first on every engine without a word. The def
      is refused where it stands, beside the one it collides with; a
@@ -1054,15 +1054,15 @@ let collect ctx (items : Ast.item list) : unit =
           ctx.macro_ok := false;
           if is_macro then Hashtbl.replace ctx.macro_names d.Ast.def_name ();
           Hashtbl.replace ctx.funcs d.Ast.def_name d
-      | Ast.Item_class c ->
-          reserved_name ctx c.Ast.class_span "class" c.Ast.class_name;
+      | Ast.Item_struct c ->
+          reserved_name ctx c.Ast.struct_span "struct" c.Ast.struct_name;
           List.iter
             (fun m ->
               reserved_function_name ctx m.Ast.def_span "method" m.Ast.def_name)
-            c.Ast.class_methods;
-          Hashtbl.replace ctx.classes
-            (qualify_path ctx.current c.Ast.class_name)
-            (class_info_of ctx c)
+            c.Ast.struct_methods;
+          Hashtbl.replace ctx.structs
+            (qualify_path ctx.current c.Ast.struct_name)
+            (struct_info_of ctx c)
       | Ast.Item_interface i ->
           reserved_name ctx i.Ast.interface_span "interface"
             i.Ast.interface_name;
@@ -1070,7 +1070,7 @@ let collect ctx (items : Ast.item list) : unit =
             (fun s ->
               reserved_function_name ctx s.Ast.sig_span "method" s.Ast.sig_name)
             i.Ast.interface_methods;
-          (* The same duplicate refusal a class's methods get: the sig
+          (* The same duplicate refusal a struct's methods get: the sig
              table keys by name, so the second sig replaced the first
              silently. Reported here, in the module's own collection, so
              the pre-registration pass's re-read of the same declaration
@@ -1125,7 +1125,7 @@ let collect ctx (items : Ast.item list) : unit =
              fire-and-forget C call; a Void parameter stays meaningless.
              Compound data crosses as a struct shape (CHECK.md
              2026-10-11): a tuple marshals its element types in order
-             and a class instance marshals its init-assigned fields,
+             and a struct instance marshals its init-assigned fields,
              both by value, with recursion through nested tuples. A
              single-method interface is the callback pair. Bytes crosses
              as a borrowed view on the c target alone (CHECK.md
@@ -1176,7 +1176,7 @@ let collect ctx (items : Ast.item list) : unit =
             if native then
               "Float64, String, Bool, Int64, Bytes, a single-method interface, \
                or a struct shape (a tuple of marshaling types, or a carrier \
-               class)"
+               struct)"
             else "Float64, String, or Bool"
           in
           let allowed_return =
@@ -1222,17 +1222,17 @@ let collect ctx (items : Ast.item list) : unit =
                      name)
             | None -> ()
           in
-          (* The carrier-class contract: the class's shape is its init
+          (* The carrier-struct contract: the struct's shape is its init
              signature — every field assigns a same-named parameter, in
              order, and every field type stays in the shape tier. *)
-          let struct_class_ok span name =
-            match Hashtbl.find_opt ctx.classes name with
+          let struct_shape_ok span name =
+            match Hashtbl.find_opt ctx.structs name with
             | Some info -> (
                 match info.cinit_params with
                 | None ->
                     report ctx span "E4200"
                       (Printf.sprintf
-                         "carrier class `%s` has no init — a struct shape \
+                         "carrier struct `%s` has no init — a struct shape \
                           needs at least one field"
                          (named ctx.current name))
                 | Some params ->
@@ -1240,7 +1240,7 @@ let collect ctx (items : Ast.item list) : unit =
                     then
                       report ctx span "E4200"
                         (Printf.sprintf
-                           "carrier class `%s` must assign each init parameter \
+                           "carrier struct `%s` must assign each init parameter \
                             to a same-named field, in order — its shape is its \
                             init signature"
                            (named ctx.current name))
@@ -1276,7 +1276,7 @@ let collect ctx (items : Ast.item list) : unit =
               | Ast.Named_type name when native -> (
                   match resolve_type_ref ctx span name with
                   | Some (InterfaceType q) -> callback_ok span q
-                  | Some (ClassType (q, _)) -> struct_class_ok span q
+                  | Some (StructType (q, _)) -> struct_shape_ok span q
                   | _ ->
                       if not (ffi_ok (Ast.Named_type name)) then
                         report ctx span "E4200"
@@ -1303,7 +1303,7 @@ let collect ctx (items : Ast.item list) : unit =
           | Ast.Named_type name
             when native
                  && (Hashtbl.mem ctx.interfaces name
-                    || Hashtbl.mem ctx.classes name) ->
+                    || Hashtbl.mem ctx.structs name) ->
               report ctx rspan "E4200"
                 (Printf.sprintf
                    "a compound foreign return crosses as a tuple type — name \
@@ -1333,7 +1333,7 @@ let analyze ~file ~(source : string) : ctx * Ast.item list =
   let ctx =
     {
       file;
-      classes = Hashtbl.create 8;
+      structs = Hashtbl.create 8;
       interfaces = Hashtbl.create 8;
       groups = Hashtbl.create 8;
       enums = Hashtbl.create 8;
@@ -1523,7 +1523,7 @@ let empty_env =
             } );
           ( "Exception",
             {
-              vtype = ClassType ("Exception", []);
+              vtype = StructType ("Exception", []);
               is_var = false;
               depth = 0;
               span = Emo_support.Span.zero;
@@ -2599,14 +2599,14 @@ let bind env name info = { env with bindings = (name, info) :: env.bindings }
 let child_scope env =
   { env with bindings = env.bindings; depth = env.depth + 1 }
 
-(* A class conforms to an interface when it provides every declared method
+(* A struct conforms to an interface when it provides every declared method
    with a compatible shape — no declaration, exactly the README rule. A
-   class with type parameters is read at one instance's arguments: a
+   struct with type parameters is read at one instance's arguments: a
    `Cell[Int64]` conforms where its `get()` answers an Int64 and a
    `Cell[String]` does not. *)
 let rec structurally_conforms ctx cname (targs : t list) iname =
   match
-    (Hashtbl.find_opt ctx.classes cname, Hashtbl.find_opt ctx.interfaces iname)
+    (Hashtbl.find_opt ctx.structs cname, Hashtbl.find_opt ctx.interfaces iname)
   with
   | Some cls, Some sigs ->
       List.for_all
@@ -2641,11 +2641,11 @@ and conforms ctx actual expected =
   | FuncType _, BlockType -> true
   | TypeParam a, TypeParam b -> String.equal a b
   (* A value of a type parameter is strict with everything else: inside the
-     class it may be stored, passed, returned, and compared with `==`, and
+     struct it may be stored, passed, returned, and compared with `==`, and
      an operation that needs to know its type is refused — bring a `Block`
      or an interface for that. *)
   | TypeParam _, _ | _, TypeParam _ -> false
-  | ClassType (a, as_), ClassType (b, bs) ->
+  | StructType (a, as_), StructType (b, bs) ->
       String.equal a b
       && (List.length as_ <> List.length bs
          || List.for_all2 (conforms ctx) as_ bs)
@@ -2663,7 +2663,7 @@ and conforms ctx actual expected =
       List.length pa = List.length pb
       && List.for_all2 (fun (_, b) (_, a) -> conforms ctx a b) pb pa
       && conforms ctx ra rb
-  | ClassType (c, targs), InterfaceType i -> structurally_conforms ctx c targs i
+  | StructType (c, targs), InterfaceType i -> structurally_conforms ctx c targs i
   | InterfaceType a, InterfaceType b -> String.equal a b
   | _, InterfaceType _ -> false
   | InterfaceType _, _ -> false
@@ -2790,8 +2790,8 @@ let hashable_key = function
   | String | Int64 | Byte | Bool | Char | Float64 | Unknown -> true
   | _ -> false
 
-(* Whether a type is one of the class's own type parameters — a value of
-   it has no type the class knows. *)
+(* Whether a type is one of the struct's own type parameters — a value of
+   it has no type the struct knows. *)
 let is_type_param = function TypeParam _ -> true | _ -> false
 
 (* True when a value of [rt] can provably never satisfy a check for [target]. *)
@@ -2823,17 +2823,17 @@ let provably_excluded ctx rt target =
   | AtomicType _, AtomicType _ ->
       false
   | Int64, _ | Float64, _ | Bool, _ | Char, _ | String, _ -> true
-  | ClassType (a, _), ClassType (b, _) -> not (String.equal a b)
+  | StructType (a, _), StructType (b, _) -> not (String.equal a b)
   (* Whether an instance conforms to an interface is decided by its
      arguments, so an argument that is a type parameter leaves it open —
-     the instance's to say, never this class's to rule out. *)
-  | ClassType (c, targs), InterfaceType i ->
+     the instance's to say, never this struct's to rule out. *)
+  | StructType (c, targs), InterfaceType i ->
       (not (List.exists is_type_param targs))
       && not (structurally_conforms ctx c targs i)
-  | InterfaceType i, ClassType (c, targs) ->
+  | InterfaceType i, StructType (c, targs) ->
       (not (List.exists is_type_param targs))
       && not (structurally_conforms ctx c targs i)
-  | ClassType _, EnumType _ -> true
+  | StructType _, EnumType _ -> true
   | EnumType a, EnumType b -> not (String.equal a b)
   | EnumType _, _ -> true
   | _ -> false
@@ -2866,7 +2866,7 @@ let common_interfaces ctx (types : t list) : string list =
 
 (* Whether two known types can share none: the pairwise mismatch the
    literal reports. A type and what conforms to it stay silent, and two
-   classes with an interface in common do too; same-kind containers no
+   structs with an interface in common do too; same-kind containers no
    longer share merely by their bare spelling — their element types must
    share as well. *)
 let rec types_clash ctx (a : t) (b : t) : bool =
@@ -2876,9 +2876,9 @@ let rec types_clash ctx (a : t) (b : t) : bool =
       List.length xs <> List.length ys || List.exists2 (types_clash ctx) xs ys
   | FuncType (pa, ra), FuncType (pb, rb) ->
       List.length pa <> List.length pb || types_clash ctx ra rb
-  | ClassType (c, cargs), ClassType (d, dargs) ->
-      (* a class the tables do not hold is not the checker's to rule on *)
-      c <> d && Hashtbl.mem ctx.classes c && Hashtbl.mem ctx.classes d
+  | StructType (c, cargs), StructType (d, dargs) ->
+      (* a struct the tables do not hold is not the checker's to rule on *)
+      c <> d && Hashtbl.mem ctx.structs c && Hashtbl.mem ctx.structs d
       && not
            (Hashtbl.fold
               (fun iname _ shared ->
@@ -2902,7 +2902,7 @@ let rec contains_any = function
       contains_any e
   | MapType (k, v) -> contains_any k || contains_any v
   | TupleType ts -> List.exists contains_any ts
-  | ClassType (_, args) -> List.exists contains_any args
+  | StructType (_, args) -> List.exists contains_any args
   | FuncType (ps, r) ->
       List.exists (fun (_, t) -> contains_any t) ps || contains_any r
   | _ -> false
@@ -2915,7 +2915,7 @@ let rec contains_block = function
       contains_block e
   | MapType (k, v) -> contains_block k || contains_block v
   | TupleType ts -> List.exists contains_block ts
-  | ClassType (_, args) -> List.exists contains_block args
+  | StructType (_, args) -> List.exists contains_block args
   | FuncType (ps, r) ->
       List.exists (fun (_, t) -> contains_block t) ps || contains_block r
   | _ -> false
@@ -3672,8 +3672,8 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
                     | None -> (
                         let rt = check_expr ctx env recv in
                         match rt with
-                        | ClassType (c, targs) -> (
-                            match Hashtbl.find_opt ctx.classes c with
+                        | StructType (c, targs) -> (
+                            match Hashtbl.find_opt ctx.structs c with
                             | Some info when List.mem name info.cfields -> (
                                 (* the type `init` first assigns the field
                                    (recorded program-wide before any module
@@ -3683,7 +3683,7 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
                                   Hashtbl.find_opt ctx.field_types (c, name)
                                 with
                                 | Some t ->
-                                    (* A field's type may name the class's
+                                    (* A field's type may name the struct's
                                        type parameters; read through an
                                        instance, they are that instance's
                                        arguments. *)
@@ -4144,9 +4144,9 @@ and check_apply ctx env span what ft args : t =
       ret
   | Unknown -> Unknown
   | BlockType -> Unknown
-  | ClassType (c, _) ->
+  | StructType (c, _) ->
       report ctx span "E4009"
-        (Printf.sprintf "a class is not callable; use `%s.new`" c);
+        (Printf.sprintf "a struct is not callable; use `%s.new`" c);
       Unknown
   | AnyType ->
       report ctx span "E4009"
@@ -4195,12 +4195,12 @@ and arg_slots (params : (string * t) list)
       (slot, vt))
     arg_values
 
-(* What a call's arguments teach the class's type parameters: each argument
+(* What a call's arguments teach the struct's type parameters: each argument
    is read against the parameter it fills — `push(v T)` met by an Int64
    settles T — and an argument the instance already settled keeps its own
    type, so the call's argument is checked against it and a second,
    different type is the ordinary argument mismatch. *)
-and learn_type_args (info : class_info) (targs : t list)
+and learn_type_args (info : struct_info) (targs : t list)
     (params : (string * t) list) (arg_values : (string option * t) list) :
     t list =
   let params = Array.of_list params in
@@ -4513,7 +4513,7 @@ and check_method_call ctx env span recv mname args : t =
       | Ast.Type_ident "Exception", ("new" | "with_data") -> true
       | _ -> false
     then (
-      (* The shipped exception class: `new` takes the message String, and
+      (* The shipped exception struct: `new` takes the message String, and
        `with_data` takes the message and a data Map — two fixed-arity
        constructors, no optional argument. The data rides the instance
        and reads back through `e.data`. Named arguments keep
@@ -4550,24 +4550,24 @@ and check_method_call ctx env span recv mname args : t =
       match (mname, arg_values) with
       | "new", [ (Some "message", mt) ] | "new", [ (None, mt) ] ->
           check_arg "`message` to be a String" message_ok mt;
-          ClassType ("Exception", [])
+          StructType ("Exception", [])
       | "with_data", [ (Some "message", mt); (Some "data", dt) ]
       | "with_data", [ (Some "message", mt); (None, dt) ]
       | "with_data", [ (None, mt); (Some "data", dt) ]
       | "with_data", [ (None, mt); (None, dt) ] ->
           check_arg "`message` to be a String" message_ok mt;
           check_arg "`data` to be a Map" data_ok dt;
-          ClassType ("Exception", [])
+          StructType ("Exception", [])
       | "new", _ ->
           report ctx span "E4009"
             "`Exception.new` expects exactly one argument, the message String; \
              a data Map goes to `Exception.with_data`";
-          ClassType ("Exception", [])
+          StructType ("Exception", [])
       | _ ->
           report ctx span "E4009"
             "`Exception.with_data` expects `message` and `data`: a String and \
              a Map";
-          ClassType ("Exception", []))
+          StructType ("Exception", []))
     else if
       match (recv.Ast.desc, mname) with
       | Ast.Type_ident "Map", "new" -> true
@@ -4697,12 +4697,12 @@ and check_method_call ctx env span recv mname args : t =
             ~hint:"a Block is a callback — call it, pass it, or store it"
             (Printf.sprintf "NoMethodError: `Block` has no method `%s`" m);
           Unknown
-      | ClassType (c, targs), "new" -> (
-          match Hashtbl.find_opt ctx.classes c with
+      | StructType (c, targs), "new" -> (
+          match Hashtbl.find_opt ctx.structs c with
           | Some info -> (
               match info.cinit_params with
               | Some params ->
-                  (* The constructor's arguments teach the class's type
+                  (* The constructor's arguments teach the struct's type
                      parameters what they are — `Pair.new(1, "a")` is a
                      `Pair[Int64, String]` — and every argument is then
                      checked against the signature read at that instance. *)
@@ -4713,28 +4713,28 @@ and check_method_call ctx env span recv mname args : t =
                            (fun (n, pt) ->
                              (n, subst_type_params info.ctype_params targs pt))
                            params,
-                         ClassType (c, targs) ))
+                         StructType (c, targs) ))
                     args
               | None ->
                   if List.length args > 0 then
                     report ctx span "E4009"
                       (Printf.sprintf
-                         "class `%s` declares no `init`; `new` takes no \
+                         "struct `%s` declares no `init`; `new` takes no \
                           arguments"
                          (named ctx.current c));
-                  ClassType (c, targs))
+                  StructType (c, targs))
           | None -> Unknown)
-      | ClassType _, "is" -> one_expected Bool
-      | (ClassType _ | InterfaceType _), _ when receiver_names_type recv ->
+      | StructType _, "is" -> one_expected Bool
+      | (StructType _ | InterfaceType _), _ when receiver_names_type recv ->
           (* A method runs on an instance, and the receiver here is the
              type's own name — `Id.of(1)`, `shapes.Circle.area(1)` — with
              no instance under it. The wasm emitter used to answer such a call;
              the interpreter and c fail it at run time, and an interface has no
              dispatch to find on any of them. A def that needs no state is
-             declared in an `emo` group, never on a class. *)
+             declared in an `emo` group, never on a struct. *)
           let kind, name =
             match base with
-            | ClassType (c, _) -> ("class", c)
+            | StructType (c, _) -> ("struct", c)
             | InterfaceType i -> ("interface", i)
             | _ -> ("type", "")
           in
@@ -4749,8 +4749,8 @@ and check_method_call ctx env span recv mname args : t =
                (call_name { recv with Ast.desc = Ast.Member (recv, mname) })
                kind (named ctx.current name));
           Unknown
-      | ClassType (c, targs), _ -> (
-          match Hashtbl.find_opt ctx.classes c with
+      | StructType (c, targs), _ -> (
+          match Hashtbl.find_opt ctx.structs c with
           | Some info -> (
               match List.assoc_opt mname info.cmethods with
               | Some mi ->
@@ -5574,7 +5574,7 @@ and check_binary ctx env span op l r =
   | Ast.Add | Ast.Sub | Ast.Mul | Ast.Div | Ast.Mod | Ast.Bit_and | Ast.Bit_or
   | Ast.Bit_xor | Ast.Shl | Ast.Shr | Ast.Lt | Ast.Le | Ast.Gt | Ast.Ge
     when is_type_param lt || is_type_param rt ->
-      (* A value of a type parameter has no type the class knows, so an
+      (* A value of a type parameter has no type the struct knows, so an
          operator that combines by type cannot be checked against it: one
          error, in the operands' terms, and no result type for the context
          to compound — `v + 1` is not "an Int64 where a T was due". `==`
@@ -5585,7 +5585,7 @@ and check_binary ctx env span op l r =
              "a type parameter's type is the instance's to say — store the \
               value, pass it on, return it, or compare it with `==`")
         (Printf.sprintf
-           "operator expects values whose types this class knows, got %s and %s"
+           "operator expects values whose types this struct knows, got %s and %s"
            (type_text ctx.current lt) (type_text ctx.current rt));
       Unknown
   | (Ast.Add | Ast.Sub | Ast.Mul | Ast.Div | Ast.Mod)
@@ -5725,8 +5725,8 @@ and type_ref_of_expr (e : Ast.expr) : string option =
       | None -> None)
 
 (* Narrowing: `if x.is(T)` refines x inside the then branch and never past
-   it; the else branch keeps the pre-test type. A class target pins the
-   concrete class, so it narrows from `Unknown` or an interface. An
+   it; the else branch keeps the pre-test type. A struct target pins the
+   concrete struct, so it narrows from `Unknown` or an interface. An
    interface target is a structural shape test, so it narrows from
    `Unknown` alone — a value that already has a type keeps it, because
    there is no intersection type to refine it to. Shared by the `if`
@@ -5749,7 +5749,7 @@ and narrowed_then_env ctx env cond =
         in
         let rt = check_expr ctx env recv in
         (match rt with
-        | ClassType _ | InterfaceType _ | EnumType _ | Int64 | Byte | Float64
+        | StructType _ | InterfaceType _ | EnumType _ | Int64 | Byte | Float64
         | Bool | Char | String | Bytes | Pid | Ref | TcpConn | TcpListener
         | UdpSocket | Void | ArrayType _ | MapType _ | ListType _
         | BuilderType _ | BoxType _ | AtomicType _
@@ -5761,16 +5761,16 @@ and narrowed_then_env ctx env cond =
         | _ -> ());
         let narrows =
           match (rt, target_type) with
-          | (Unknown | AnyType), (ClassType _ | InterfaceType _) ->
+          | (Unknown | AnyType), (StructType _ | InterfaceType _) ->
               Some target_type
-          | InterfaceType _, ClassType _ -> Some target_type
+          | InterfaceType _, StructType _ -> Some target_type
           | ( (Unknown | AnyType),
               ( Int64 | Byte | Float64 | Bool | Char | String | Bytes | Pid
               | Ref | TcpConn | TcpListener | UdpSocket | Void | ArrayType _
               | MapType _ | ListType _ | BuilderType _ | BoxType _
               | AtomicType _ ) ) ->
               Some target_type
-          (* A value already of the target's class stays its own binding.
+          (* A value already of the target's struct stays its own binding.
              The test says nothing new about the type arguments, so there is
              nothing to rebind — and a fresh entry one depth down would be
              the one a push in the branch pins, keeping the pin in the
@@ -5827,9 +5827,9 @@ and pin_builder_push env (e : Ast.expr) (t : t) : env =
       | None -> env)
   | _ -> env
 
-(* Remembers what a call on the name [recv] taught its class's type
+(* Remembers what a call on the name [recv] taught its struct's type
    arguments, for the statement-level pin (`pin_type_args`): the binding is
-   a const whose class has an argument still open, and the call settled
+   a const whose struct has an argument still open, and the call settled
    one. A `var` may be reassigned another instance, so it takes no pin, and
    a receiver that is not a plain name has no binding to pin. *)
 and note_type_args ctx env (recv : Ast.expr) (span : Emo_support.Span.t)
@@ -5837,7 +5837,7 @@ and note_type_args ctx env (recv : Ast.expr) (span : Emo_support.Span.t)
   match recv.Ast.desc with
   | Ast.Ident name -> (
       match lookup_env env name with
-      | Some { vtype = ClassType (c', before); is_var = false; _ }
+      | Some { vtype = StructType (c', before); is_var = false; _ }
         when String.equal c c'
              && List.length before = List.length targs
              && List.exists2
@@ -5849,7 +5849,7 @@ and note_type_args ctx env (recv : Ast.expr) (span : Emo_support.Span.t)
 
 (* A statement-level call pins the const binding it writes through to the
    type arguments the call taught — the ArrayBuilder pin's rule, for a
-   class's parameters: `s.push(1)` makes `s` a `Stack[Int64]` from that line
+   struct's parameters: `s.push(1)` makes `s` a `Stack[Int64]` from that line
    on, and what reads `s` after it is checked against Int64. The call at
    the base of a chain is the one that writes through the binding, as with a
    builder's pushes; a call nested inside a larger expression teaches
@@ -5873,10 +5873,10 @@ and pin_type_args env (e : Ast.expr)
         | None -> None
       in
       match (lookup_env env name, taught) with
-      | ( Some ({ vtype = ClassType (c, before); is_var = false; _ } as info),
+      | ( Some ({ vtype = StructType (c, before); is_var = false; _ } as info),
           Some (_, _, targs) )
         when List.length before = List.length targs ->
-          bind env name { info with vtype = ClassType (c, targs) }
+          bind env name { info with vtype = StructType (c, targs) }
       | _ -> env)
   | None -> env
 
@@ -5959,12 +5959,12 @@ and joined_pin ctx span name (before : t) (from_then : t) (from_else : t) :
         ( (function [ e ] -> ListType e | _ -> before),
           [ Unknown ],
           [ (elem from_then, elem from_else) ] )
-    | ClassType (c, args) when List.mem Unknown args ->
+    | StructType (c, args) when List.mem Unknown args ->
         let args_of = function
-          | ClassType (c', args') when String.equal c c' -> args'
+          | StructType (c', args') when String.equal c c' -> args'
           | _ -> args
         in
-        ( (fun args -> ClassType (c, args)),
+        ( (fun args -> StructType (c, args)),
           args,
           List.combine (args_of from_then) (args_of from_else) )
     | _ -> ((fun _ -> before), [], [])
@@ -6249,7 +6249,7 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
          paths disagree what the name means afterward (the interpreter's
          flat rebind, `c`'s branch scope, the rest refusing or dangling),
          and a silent rebind of a `var` by a same-named `const` is the
-         mistake class strictness exists for. Both spans are named. *)
+         mistake struct strictness exists for. Both spans are named. *)
       let refuse_shadow name existing =
         report ctx span "E4029"
           (Printf.sprintf
@@ -6381,7 +6381,7 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
             | _ -> None)
         | Ast.Member ({ Ast.desc = Ast.Self; _ }, field) -> (
             match lookup_env env "self" with
-            | Some { vtype = ClassType (q, _); _ } ->
+            | Some { vtype = StructType (q, _); _ } ->
                 Hashtbl.find_opt ctx.field_types (q, field)
             | _ -> None)
         | _ -> None
@@ -6423,14 +6423,14 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
           (* A field assignment (constructor-only, parser-checked). The
              field is born with the type of its first assignment; a
              later assignment on another path must store the same type,
-             so every class-typed read — `self.width`, another module's
+             so every struct-typed read — `self.width`, another module's
              `ctx.plot_w` — answers one type. A native-typed field is
              exact: its reads unbox the stored word by kind, and only a
              value boxed as that kind reads back (an Int64 widened to
              Float64 would store an Int64 word a Float64 read cannot
              unbox). A dynamic-typed field takes any conforming value. *)
           (match lookup_env env "self" with
-          | Some { vtype = ClassType (q, _); _ } -> (
+          | Some { vtype = StructType (q, _); _ } -> (
               match Hashtbl.find_opt ctx.field_types (q, field) with
               | None -> Hashtbl.replace ctx.field_types (q, field) vt
               | Some declared ->
@@ -6666,7 +6666,7 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
       let t = check_expr ctx env e in
       ctx.in_raise := was;
       (match t with
-      | ClassType ("Exception", []) | Unknown -> ()
+      | StructType ("Exception", []) | Unknown -> ()
       | other ->
           report ctx e.Ast.span "E4024"
             (Printf.sprintf "`raise` carries an `Exception` instance, got %s"
@@ -7041,7 +7041,7 @@ let signature_of_def ctx (d : Ast.fun_def) : t =
 
 (* Signature checks: the body runs under the declared parameter types with
    the declared return type as the target; `init` is exempt (it returns
-   the class it constructs). A def with no return type declaration
+   the struct it constructs). A def with no return type declaration
    returns Void:
    its body must contain no `return`, and it may simply end. *)
 let check_fun_def ctx env ?self ?(prebound = []) (d : Ast.fun_def) : unit =
@@ -7137,13 +7137,13 @@ let check_fun_def ctx env ?self ?(prebound = []) (d : Ast.fun_def) : unit =
          d.Ast.def_name
          (type_text ctx.current effective))
 
-(* Class bodies: every method is checked under its signature with self
-   bound to the class at its own type parameters — in scope for the bodies,
+(* Struct bodies: every method is checked under its signature with self
+   bound to the struct at its own type parameters — in scope for the bodies,
    so a local annotation inside a method may name them. *)
-let check_class ctx env (c : Ast.class_def) : unit =
-  let q = qualify_path ctx.current c.Ast.class_name in
-  let info = Hashtbl.find ctx.classes q in
-  let self = ("self", class_at_own_params c q) in
+let check_struct ctx env (c : Ast.struct_def) : unit =
+  let q = qualify_path ctx.current c.Ast.struct_name in
+  let info = Hashtbl.find ctx.structs q in
+  let self = ("self", struct_at_own_params c q) in
   (* Method signatures are pre-bound so methods can call each other. *)
   let prebound =
     List.map (fun (n, mi) -> (n, FuncType (mi.mparams, mi.mret))) info.cmethods
@@ -7160,22 +7160,22 @@ let check_class ctx env (c : Ast.class_def) : unit =
       | Some first ->
           report ctx m.Ast.def_span "E4039"
             (Printf.sprintf
-               "the method `%s` is defined twice on class `%s` — the def at %s \
+               "the method `%s` is defined twice on struct `%s` — the def at %s \
                 came first"
-               m.Ast.def_name c.Ast.class_name
+               m.Ast.def_name c.Ast.struct_name
                (Emo_support.Span.to_string first))
             ~hint:
-              "a class holds one def per name; give the second its own name, \
+              "a struct holds one def per name; give the second its own name, \
                or delete it"
       | None -> Hashtbl.replace seen m.Ast.def_name m.Ast.def_span)
-    c.Ast.class_methods;
+    c.Ast.struct_methods;
   with_type_params ctx c (fun () ->
       Option.iter
         (fun init -> check_fun_def ctx env ~self ~prebound init)
-        c.Ast.class_init;
+        c.Ast.struct_init;
       List.iter
         (fun m -> check_fun_def ctx env ~self ~prebound m)
-        c.Ast.class_methods)
+        c.Ast.struct_methods)
 
 (* Checks the statement items of a program; declarations register into the
    environment in source order. *)
@@ -7416,9 +7416,9 @@ let check_items ctx (items : Ast.item list) : unit =
          | Ast.Item_foreign f ->
              warn_import_shadow ctx (f.Ast.foreign_name, f.Ast.foreign_span);
              env
-         | Ast.Item_class c ->
+         | Ast.Item_struct c ->
              ctx.in_def := true;
-             check_class ctx env c;
+             check_struct ctx env c;
              ctx.in_def := false;
              env
          | Ast.Item_emo_group g ->
@@ -7507,11 +7507,11 @@ let sort_diagnostics diagnostics =
 
 (* Every module's type declarations, collected before any module is
    checked and keyed by the qualified display name (`sync.WaitGroup`),
-   the identity the emitters key class tables and `is()` vtables by. Two
+   the identity the emitters key struct tables and `is()` vtables by. Two
    modules may declare the same short name; the qualified key keeps them
    apart. *)
 type program_types = {
-  pclasses : (string, class_info) Hashtbl.t;
+  pstructs : (string, struct_info) Hashtbl.t;
   pinterfaces : (string, (string * (string * t) list * t) list) Hashtbl.t;
   penums : (string, string list) Hashtbl.t;
   pdefs : (string list * string, t) Hashtbl.t;
@@ -7520,7 +7520,7 @@ type program_types = {
   pvalues : (string list * string, t) Hashtbl.t;
       (* module path and name → a top-level const/var's type *)
   pfield_types : (string * string, t) Hashtbl.t;
-      (* qualified class and field → the type `init` first assigns it *)
+      (* qualified struct and field → the type `init` first assigns it *)
   pgroups :
     ( string,
       (string * (string * t) list * t) list * (string * t) list )
@@ -7538,7 +7538,7 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
     ~aliases =
   {
     file = "<program>";
-    classes = tables.pclasses;
+    structs = tables.pstructs;
     interfaces = tables.pinterfaces;
     groups = tables.pgroups;
     enums = tables.penums;
@@ -7578,7 +7578,7 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
     clashed_arrays = Hashtbl.create 16;
   }
 
-(* Collects every unit's classes, interfaces, and enums into one table
+(* Collects every unit's structs, interfaces, and enums into one table
    keyed by qualified name (`sync.WaitGroup`), in two phases: names
    first — so a signature can name a type declared in any module, in
    any order — then the full infos, whose members' type declarations
@@ -7591,7 +7591,7 @@ let preregister_types ~(packages : string list list)
     program_types * Emo_support.Diagnostic.t list =
   let tables =
     {
-      pclasses = Hashtbl.create 16;
+      pstructs = Hashtbl.create 16;
       pinterfaces = Hashtbl.create 16;
       penums = Hashtbl.create 16;
       pdefs = Hashtbl.create 16;
@@ -7615,15 +7615,15 @@ let preregister_types ~(packages : string list list)
       List.iter
         (fun item ->
           match item.Ast.item_desc with
-          | Ast.Item_class c ->
-              let q = qualify_path path c.Ast.class_name in
+          | Ast.Item_struct c ->
+              let q = qualify_path path c.Ast.struct_name in
               (* The seed carries the type parameters already: a signature
-                 naming a class this pass has not filled in yet reads its
+                 naming a struct this pass has not filled in yet reads its
                  arity here, so `Stack[Int64]` resolves in any order. *)
-              Hashtbl.replace tables.pclasses q
+              Hashtbl.replace tables.pstructs q
                 {
                   cname = q;
-                  ctype_params = c.Ast.class_type_params;
+                  ctype_params = c.Ast.struct_type_params;
                   cinit_params = None;
                   cmethods = [];
                   cfields = [];
@@ -7648,10 +7648,10 @@ let preregister_types ~(packages : string list list)
       List.iter
         (fun item ->
           match item.Ast.item_desc with
-          | Ast.Item_class c ->
-              Hashtbl.replace tables.pclasses
-                (qualify_path path c.Ast.class_name)
-                (class_info_of ctx c)
+          | Ast.Item_struct c ->
+              Hashtbl.replace tables.pstructs
+                (qualify_path path c.Ast.struct_name)
+                (struct_info_of ctx c)
           | Ast.Item_interface i ->
               Hashtbl.replace tables.pinterfaces
                 (qualify_path path i.Ast.interface_name)
@@ -7799,17 +7799,17 @@ let preregister_types ~(packages : string list list)
                  in
                  Hashtbl.replace tables.pgroups g.Ast.group_name (gdefs, gconsts);
                  env
-             | Ast.Item_class c ->
-                 (* The class's field types: `init` checks under its own
+             | Ast.Item_struct c ->
+                 (* The struct's field types: `init` checks under its own
                     signature with `self` bound, so each `self.<field> = v`
                     records the field's type program-wide (the Assign
                     rule). The diagnostics drop like the initializers' —
-                    the class's own module re-reports them. *)
-                 (match c.Ast.class_init with
+                    the struct's own module re-reports them. *)
+                 (match c.Ast.struct_init with
                  | Some init ->
-                     let q = qualify_path ctx.current c.Ast.class_name in
+                     let q = qualify_path ctx.current c.Ast.struct_name in
                      let prebound_methods =
-                       match Hashtbl.find_opt ctx.classes q with
+                       match Hashtbl.find_opt ctx.structs q with
                        | Some info ->
                            List.map
                              (fun (n, mi) ->
@@ -7819,7 +7819,7 @@ let preregister_types ~(packages : string list list)
                      in
                      with_type_params ctx c (fun () ->
                          check_fun_def ctx env
-                           ~self:("self", class_at_own_params c q)
+                           ~self:("self", struct_at_own_params c q)
                            ~prebound:prebound_methods init)
                  | None -> ());
                  env
@@ -7849,9 +7849,9 @@ let check_module_typed ~(modules : string list list)
   let ctx =
     {
       file = String.concat "." current;
-      classes =
+      structs =
         (match program with
-        | Some p -> Hashtbl.copy p.pclasses
+        | Some p -> Hashtbl.copy p.pstructs
         | None -> Hashtbl.create 8);
       interfaces =
         (match program with
@@ -7941,7 +7941,7 @@ let check_module ~(modules : string list list)
    (quote holes included), and every application's compile-time arguments
    against the macro's declared leading parameters. The *rest* of the
    module is deliberately not checked here: a macro application may grow
-   the declaration surface (a derived method the raw class does not
+   the declaration surface (a derived method the raw struct does not
    declare), so full checking belongs to the expanded module, not the raw
    one. Application carriers ride as hollow shells — signatures and
    directives intact, bodies emptied — so the argument checks see the
@@ -7969,17 +7969,17 @@ let check_macro_domain ~(modules : string list list)
             Ast.item_desc =
               Ast.Item_def { d with Ast.def_body = []; Ast.def_return = None };
           }
-    | Ast.Item_class c ->
+    | Ast.Item_struct c ->
         Some
           {
             item with
             Ast.item_desc =
-              Ast.Item_class
+              Ast.Item_struct
                 {
                   c with
-                  Ast.class_init = None;
-                  Ast.class_methods = [];
-                  Ast.class_fields = [];
+                  Ast.struct_init = None;
+                  Ast.struct_methods = [];
+                  Ast.struct_fields = [];
                 };
           }
     | _ -> None

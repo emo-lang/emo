@@ -33,7 +33,7 @@ import "emo/record"
 // `UPDATE 1`, `DELETE 1`, `CREATE TABLE`), the projected columns and
 // their value types (a SELECT only; the wire's RowDescription needs
 // them), the rows, and the plan text the embedded face prints.
-class Result {
+struct Result {
   def init(tag String, columns Array[String], types Array[ValType], rows Array[Array[record.Value]], plan String) {
     self.tag = tag
     self.columns = columns
@@ -271,7 +271,7 @@ interface TExpr {
   def eval(row Array[record.Value]) (R, record.Value)
 }
 
-class TLit {
+struct TLit {
   def init(value record.Value, t ValType) {
     self.value = value
     self.t = t
@@ -286,7 +286,7 @@ class TLit {
   }
 }
 
-class TColumn {
+struct TColumn {
   def init(index Int64, t ValType) {
     self.index = index
     self.t = t
@@ -304,7 +304,7 @@ class TColumn {
   }
 }
 
-class TUnary {
+struct TUnary {
   def init(op sql.UnOp, operand TExpr, t ValType) {
     self.op = op
     self.operand = operand
@@ -346,7 +346,7 @@ class TUnary {
   }
 }
 
-class TBinary {
+struct TBinary {
   def init(op sql.BinOp, left TExpr, right TExpr, t ValType, common ValType) {
     self.op = op
     self.left = left
@@ -505,7 +505,7 @@ def eval_or(a record.Value, b record.Value) (R, record.Value) {
   return (R.ok, record.boolean(false))
 }
 
-class TLike {
+struct TLike {
   def init(value TExpr, pattern TExpr, negated Bool) {
     self.value = value
     self.pattern = pattern
@@ -564,7 +564,7 @@ def like_bytes(s Bytes, p Bytes, si Int64, pi Int64) Bool {
   return false
 }
 
-class TIn {
+struct TIn {
   def init(value TExpr, choices Array[TExpr], common ValType, negated Bool) {
     self.value = value
     self.choices = choices
@@ -619,7 +619,7 @@ class TIn {
   }
 }
 
-class TIsTest {
+struct TIsTest {
   def init(value TExpr, target sql.IsKind, negated Bool) {
     self.value = value
     self.target = target
@@ -653,7 +653,7 @@ class TIsTest {
   }
 }
 
-class TCase {
+struct TCase {
   def init(operand_e Array[TExpr], whens Array[(TExpr, TExpr)], else_e Array[TExpr], common ValType, t ValType) {
     self.operand_e = operand_e
     self.whens = whens
@@ -1226,7 +1226,7 @@ interface Plan {
   def text() String
 }
 
-class PScan {
+struct PScan {
   def init(index_name String, keys Array[record.Value], caption String) {
     self.index_name = index_name
     self.keys = keys
@@ -1238,7 +1238,7 @@ class PScan {
   }
 }
 
-class PFilter {
+struct PFilter {
   def init(child Plan, predicate sql.Expr) {
     self.child = child
     self.predicate = predicate
@@ -1249,7 +1249,7 @@ class PFilter {
   }
 }
 
-class PProject {
+struct PProject {
   def init(child Plan, names Array[String]) {
     self.child = child
     self.names = names
@@ -1260,7 +1260,7 @@ class PProject {
   }
 }
 
-class PInsert {
+struct PInsert {
   def init(table_name String, rows Int64) {
     self.table_name = table_name
     self.rows = rows
@@ -1271,7 +1271,7 @@ class PInsert {
   }
 }
 
-class PUpdate {
+struct PUpdate {
   def init(table_name String, child Plan) {
     self.table_name = table_name
     self.child = child
@@ -1282,7 +1282,7 @@ class PUpdate {
   }
 }
 
-class PDelete {
+struct PDelete {
   def init(table_name String, child Plan) {
     self.table_name = table_name
     self.child = child
@@ -1293,7 +1293,7 @@ class PDelete {
   }
 }
 
-class PCreate {
+struct PCreate {
   def init(table_name String) {
     self.table_name = table_name
   }
@@ -1305,7 +1305,7 @@ class PCreate {
 
 // The column executor's plan nodes: the block scan and the aggregate
 // over it. The filter and project reuse the row path's nodes.
-class PColScan {
+struct PColScan {
   def init(table_name String) {
     self.table_name = table_name
   }
@@ -1315,7 +1315,7 @@ class PColScan {
   }
 }
 
-class PColAggregate {
+struct PColAggregate {
   def init(child Plan, calls Array[String]) {
     self.child = child
     self.calls = calls
@@ -1365,7 +1365,7 @@ interface LockClient {
   def release(table String) Void
 }
 
-class Engine {
+struct Engine {
   def init(store record.Store, locks Array[LockClient], txn Array[record.Txn], held Map[String, Bool]) {
     self.store = store
     self.locks = locks
@@ -2144,7 +2144,7 @@ class Engine {
   }
 }
 
-class WherePlan {
+struct WherePlan {
   def init(scan Plan, predicate_e Array[TExpr], plan Plan) {
     self.scan = scan
     self.predicate_e = predicate_e
@@ -2289,7 +2289,7 @@ def project_row(exprs Array[TExpr], row Array[record.Value]) (R, Array[record.Va
 
 // ---- projection resolution ----
 
-class Projection {
+struct Projection {
   def init(exprs Array[TExpr], names Array[String], types Array[ValType]) {
     self.exprs = exprs
     self.names = names
@@ -2355,7 +2355,7 @@ def classify_select(items Array[sql.SelItem]) (R, String) {
 // argument's typed expression (absent for COUNT(*)), the answer's
 // value type, the name the result column carries, and the call's own
 // text for the plan.
-class Aggregate {
+struct Aggregate {
   def init(name String, star Bool, distinct Bool, arg TExpr, t ValType, display String, call_text String) {
     self.name = name
     self.star = star
@@ -2450,7 +2450,7 @@ def resolve_aggregate_call(call sql.FuncCall, display_in String, table record.Ta
 // real and double in a Float64); min and max keep the extreme value.
 // A sum, avg, min, or max over no rows answers NULL, PostgreSQL's
 // rule; count answers 0.
-class AggState {
+struct AggState {
   def init(name String, star Bool, arg TExpr, t ValType) {
     self.name = name
     self.star = star
@@ -2701,7 +2701,7 @@ def finish_assignment(value record.Value, column record.Column) (R, record.Value
   return coerce_value(value, val_type_of(column.kind))
 }
 
-class UpdateSet {
+struct UpdateSet {
   def init(index Int64, expr TExpr) {
     self.index = index
     self.expr = expr

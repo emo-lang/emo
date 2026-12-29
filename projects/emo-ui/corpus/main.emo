@@ -10,32 +10,32 @@
 // prints each state transition, so every backend's run has the same
 // bytes on stdout whatever it does with the tree.
 //
-// The messages are classes, not an enum, and that is the payload
+// The messages are structs, not an enum, and that is the payload
 // decision's own lesson: `is()` raises on an enum member, so a loop
-// that takes one field's typed text takes every message as a class
-// instance. A click's message is a field-less class — `==` on instances
+// that takes one field's typed text takes every message as a struct
+// instance. A click's message is a field-less struct — `==` on instances
 // is structural, so `on` dedups it to one stable tag — and a field's is
-// a class the factory builds from what came, registered under a name so
+// a struct the factory builds from what came, registered under a name so
 // the tag is stable across renders. The draft field's factory reads the
 // delivery's key: Enter on the focused field submits, exactly as the
 // submit button does.
 
-class Inc {
+struct Inc {
   def init() {
   }
 }
 
-class Dec {
+struct Dec {
   def init() {
   }
 }
 
-class Submit {
+struct Submit {
   def init() {
   }
 }
 
-class Typed {
+struct Typed {
   def init(text String) {
     self.text = text
   }
@@ -45,7 +45,7 @@ class Typed {
   }
 }
 
-class Model {
+struct Model {
   def init(count Int64, draft String) {
     self.count = count
     self.draft = draft

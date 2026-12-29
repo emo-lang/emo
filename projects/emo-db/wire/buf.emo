@@ -7,7 +7,7 @@
 // internal.protocol are the only callers.
 const initial_capacity = 128
 
-class Buf {
+struct Buf {
   def init() {
     self.buf = Box.new(Bytes.new(initial_capacity))
     self.len = Box.new(0)

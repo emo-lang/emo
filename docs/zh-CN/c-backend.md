@@ -10,7 +10,7 @@
 parse → check → lower(Emo_ir)→ specialize → 发射 C → cc → 二进制
 ```
 
-- **`Emo_ir`**(`src/emo_ir`)是所有后端共同 lower 的中层 IR：一个由具名函数组成的程序，值带类型——每个表达式携带步骤 09 检查器的类型，限定引用解析为模块限定名，类的方法表显式呈现。新增后端意味着从 IR lower，永远不再从 AST lower(步骤 15 的各目标)。
+- **`Emo_ir`**(`src/emo_ir`)是所有后端共同 lower 的中层 IR：一个由具名函数组成的程序，值带类型——每个表达式携带步骤 09 检查器的类型，限定引用解析为模块限定名，struct 的方法表显式呈现。新增后端意味着从 IR lower，永远不再从 AST lower(步骤 15 的各目标)。
 - **特化**(`Emo_ir.specialize`)是对 IR 的不动点 pass：当函数内每个值都是原生类型(参数、局部量、中间量)，且它调用到的全是其他已特化函数时，该函数可特化。特化函数保留动态包装器，未标注调用点和一等引用照常工作。
 - **发射**(`Emo_codegen.C.emit`，`src/emo_codegen/emo_c.ml`)打印一个 C 翻译单元外加 `emo_defs.h`。原生类型以 C 标量跨越;动态代码 lower 到运行时的打标签字值模型。
 - **CLI**(`emo build --target c`)把 `main.c`、`emo_c_runtime.c`、`emo_c_runtime.h` 与 `emo_defs.h` 写入 `.emo-build/`，再用一次 `cc -O2 -std=c11` 调用把它们编出来。产物是单个可执行文件;构建包就是 `emo build -t c`——没有单独的安装步骤。
@@ -31,10 +31,10 @@ C 后端直接经 C ABI 调用该符号——没有包装器生成器。能力�
 
 - **参数**可以是 `Float64`、`String`、`Bool`、`Int64`(指针长度，承载不透明句柄)、单方法 interface(回调)，或 struct shape。
 - **返回**可以是 `Float64`、`String`、`Bool`、`Int64`、`Void`——"只管发不管回"调用的形状——或由可编组类型组成的 tuple。
-- **Struct shape** 按值跨越。tuple 参数就是一个 C `struct`，成员按顺序是各元素类型，嵌套 tuple 在 struct 里再嵌一个 struct;carrier class 是同一个形状换成类来写——每个字段按顺序赋值给同名的 init 参数，且每个字段都留在该档位内。复合**返回**以 tuple 跨回;类类型的返回被拒绝("name the tuple")，因为 C 值无法携带对象身份。相同布局共用一个 `typedef`。
+- **Struct shape** 按值跨越。tuple 参数就是一个 C `struct`，成员按顺序是各元素类型，嵌套 tuple 在 struct 里再嵌一个 struct;carrier struct 是同一个形状换成 struct 来写——每个字段按顺序赋值给同名的 init 参数，且每个字段都留在该档位内。复合**返回**以 tuple 跨回; struct 类型的返回被拒绝("name the tuple")，因为 C 值无法携带对象身份。相同布局共用一个 `typedef`。
 - **回调**：interface 类型的参数展开为两个相邻的 C 参数，函数指针与不透明 `void *userdata`。回调的 C 签名是该方法编组后的参数后接末尾的 `void *userdata`，生成的 trampoline 经 `emo_send` 派发。interface 保持单方法且留在编组档位内。
 
-程序导出的每一份外部可达声明——def、foreign 符号、尾调用簇、类构造器与方法，以及 struct typedef——还会写入 `.emo-build/emo_defs.h`，FFI shim 以此对着编译器自己的声明编译：任何一侧漂移的签名都会在 cc 时报错，而不是在运行时静默出错。
+程序导出的每一份外部可达声明——def、foreign 符号、尾调用簇、struct 构造器与方法，以及 struct typedef——还会写入 `.emo-build/emo_defs.h`，FFI shim 以此对着编译器自己的声明编译：任何一侧漂移的签名都会在 cc 时报错，而不是在运行时静默出错。
 
 其余类型在检查期拒绝(E4200)。用 `--cclib` 链接额外的 C 库(`emo build -t c main.emo --cclib m`)：裸名字变成 `-l` 旗标，以 `-`/`/` 开头的值原样透传，指向真实文件的 cclib(如 shim 目标文件)按内容进入构建缓存键——编辑它即可让缓存的二进制失效。`foreign def` 只能在编译产物里运行——解释器以 E3009 拒绝。
 

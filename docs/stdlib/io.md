@@ -32,9 +32,9 @@ the empty string once the stream is exhausted, exactly like
 `os.read`. `write(data)` takes every byte or raises; the return is
 the number of bytes taken.
 
-Satisfaction is structural: a class with a matching method is a
+Satisfaction is structural: a struct with a matching method is a
 stream without naming the interface. That is what lets one vocabulary
-cover the whole library — and a caller's own class — with no
+cover the whole library — and a caller's own struct — with no
 declarations:
 
 - `os.File` — a descriptor stream

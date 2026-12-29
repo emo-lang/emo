@@ -23,7 +23,7 @@ let rendered = String.concat "\n"
 let source =
   String.concat "\n"
     [
-      "class User {";
+      "struct User {";
       "  def init(name String, age Int64) {";
       "    self.name = name";
       "    self.age = age";

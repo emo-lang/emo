@@ -1,10 +1,10 @@
-// types — a class, an enum, and the case that tells them apart
+// types — a struct, an enum, and the case that tells them apart
 
 enum Shape {
   circle, square
 }
 
-class Form {
+struct Form {
   def init(name String, area Float64) {
     self.name = name
     self.area = area
@@ -39,7 +39,7 @@ interface Describable {
 }
 
 def widen(form Describable) String {
-  // narrowing: the value learns its class inside the branch
+  // narrowing: the value learns its struct inside the branch
   if form.is(Form) {
     return "narrowed back to Form: ${form.name}"
   }

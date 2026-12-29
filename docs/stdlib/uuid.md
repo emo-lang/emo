@@ -24,7 +24,7 @@ the manifest's `deps` block.
 
 ## The value
 
-`Uuid` is a class and an ordinary value: immutable, copied on
+`Uuid` is a struct and an ordinary value: immutable, copied on
 assignment, and `==` compares the bytes. A UUID constructed from a
 byte count other than 16 raises — the type is 16 bytes by definition.
 

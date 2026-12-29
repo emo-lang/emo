@@ -21,7 +21,7 @@ and `emo/ui` in `deps`.
 ```emo
 enum Msg { inc, dec, submit }
 
-class Model {
+struct Model {
   def init(count Int64)
   def count() Int64
 }
@@ -31,10 +31,10 @@ def update(msg Msg, m Model) Model
 def view(reg ui.Registry, m Model) ui.Node
 ```
 
-The state is a counter and a draft string. The messages are classes
+The state is a counter and a draft string. The messages are structs
 rather than an enum — a loop that takes one field's typed text takes
-every message as a class instance, because `is()` raises on an enum
-member; a click's message is a field-less class, which dedups to one tag
+every message as a struct instance, because `is()` raises on an enum
+member; a click's message is a field-less struct, which dedups to one tag
 because equality on instances is structural. `view` registers them in
 statements of its own — `inc`, `dec`, `submit` at tags `0`, `1` and `2`,
 and the draft field's factory under the name `"draft"` at tag `3`, a

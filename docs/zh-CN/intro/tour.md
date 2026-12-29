@@ -9,11 +9,11 @@
 
 ## 0 · 快速开始
 
-Emo 的程序就是从上到下读的声明与语句。类是值类型，函数就是普通的 `def`，
+Emo 的程序就是从上到下读的声明与语句。struct 是值类型，函数就是普通的 `def`，
 购物车不过是一个 Item 数组：
 
 ```emo run id=quickstart
-class Item {
+struct Item {
   def init(name String, price Int64) {
     self.name = name
     self.price = price
@@ -224,13 +224,13 @@ println("min ${lo}, max ${hi}")
 min 1, max 9
 ```
 
-## 4 · 类与接口
+## 4 · struct 与接口
 
-`class` 是用户定义类型的唯一写法。字段只在 `init` 里通过 `self.x = ...`
-产生，别处都不行——类是值类型，内容相等的实例 `==`：
+`struct` 是不可变值类型的写法。字段只在 `init` 里通过 `self.x = ...`
+产生，别处都不行—— struct 是值类型，内容相等的实例 `==`：
 
 ```emo run id=objects-values
-class Point {
+struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -257,7 +257,7 @@ true
 方法返回 Bool 时以 `?` 结尾。"修改"值的方法返回一个新实例，原值不变：
 
 ```emo run id=objects-methods
-class Ticket {
+struct Ticket {
   def init(price Int64, sold Bool) {
     self.price = price
     self.sold = sold
@@ -292,20 +292,20 @@ true
 ```
 
 `interface` 声明方法签名，满足是结构性的——没有 `implements` 声明，没有
-继承。接口属于使用方：类永远不需要知道它存在：
+继承。接口属于使用方：struct 永远不需要知道它存在：
 
 ```emo run id=objects-interfaces
 interface Greeter {
   def greet() String
 }
 
-class English {
+struct English {
   def greet() String {
     return "Hello"
   }
 }
 
-class Chinese {
+struct Chinese {
   def greet() String {
     return "你好"
   }
@@ -324,10 +324,10 @@ Hello!
 你好!
 ```
 
-类可以在名字之后用方括号声明**类型参数**。类型参数指明实例拿到的类型，类的每一次使用都按它们检查——构造器的实参确定它们，方法的返回值取实例的类型。调用处不用写出任何类型：
+struct 可以在名字之后用方括号声明**类型参数**。类型参数指明实例拿到的类型，struct 的每一次使用都按它们检查——构造器的实参确定它们，方法的返回值取实例的类型。调用处不用写出任何类型：
 
 ```emo run id=objects-type-params
-class Cell[T] {
+struct Cell[T] {
   def init(value T) {
     self.value = value
   }
@@ -337,7 +337,7 @@ class Cell[T] {
   }
 }
 
-class Pair[K, V] {
+struct Pair[K, V] {
   def init(key K, value V) {
     self.key = key
     self.value = value
@@ -368,7 +368,7 @@ hi!
 1
 ```
 
-`Cell.new(41)` 由实参得到 `Cell[Int64]`，所以 `answer.get() + 1` 按 Int64 算术检查；需要时绑定也可以写出类型实参，`word` 就是这样写的。在类的内部，类型为 `T` 的值只能存储、传递和返回，不能参与运算——它的类型由实例决定（见[类型系统](type-system.md)）。
+`Cell.new(41)` 由实参得到 `Cell[Int64]`，所以 `answer.get() + 1` 按 Int64 算术检查；需要时绑定也可以写出类型实参，`word` 就是这样写的。在 struct 的内部，类型为 `T` 的值只能存储、传递和返回，不能参与运算——它的类型由实例决定（见[类型系统](type-system.md)）。
 
 ## 5 · 枚举与 `case`
 
@@ -635,14 +635,14 @@ second
 
 ## 10 · 一个小业务切片
 
-各部分在一个程序里会合：来自外部世界的 JSON、承载领域值的类、为可能出错
+各部分在一个程序里会合：来自外部世界的 JSON、承载领域值的 struct、为可能出错
 的数据准备的 `(R, …)`、为报表准备的 `Map`，以及用整数运算处理金额。它
 解码一笔订单，逐行校验，按类别汇总，再加上税额——一个小服务的形状：
 
 ```emo run id=business deps=json
 import "json"
 
-class Line {
+struct Line {
   def init(name String, category String, price Int64, qty Int64) {
     self.name = name
     self.category = category
@@ -709,13 +709,13 @@ net 74, tax 7, total 81
 ```
 
 程序从不问"这会不会是 null"：一个值就是 `Json`，`is()` 收窄证明它的
-形状，解析失败是 `case` 处理的值。领域类承载算术，`Map` 让报表保持类别
+形状，解析失败是 `case` 处理的值。领域 struct 承载算术，`Map` 让报表保持类别
 首次出现的顺序。
 
 ## 11 · 接下来
 
 你现在已经知道这门语言的形状：显式的调用、`const`/`var`、作为不可变值
-类型的类、结构化接口、带守卫的 `case`、集合、`(R, …)` 错误、包，以及
+类型的 struct、结构化接口、带守卫的 `case`、集合、`(R, …)` 错误、包，以及
 进程。
 
 接下来的阅读：

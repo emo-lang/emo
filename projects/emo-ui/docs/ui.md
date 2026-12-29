@@ -55,10 +55,10 @@ def scrolled(children Array[Node], dx Float64, dy Float64,
 def keyed(key String, n Node) Node
 ```
 
-The concrete classes are `Column`, `Row`, `Scroll`, `Text`, `Button`,
+The concrete structs are `Column`, `Row`, `Scroll`, `Text`, `Button`,
 `TextInput`, `Image` and `Spacer`; each constructor function returns the
 interface type, so a tree is one `Node` value whatever it is built from.
-The classes are not invoked in a tree — every component is a lowercase
+The structs are not invoked in a tree — every component is a lowercase
 function, and `.new` never appears. `marked_text` is a `Text` whose
 byte span `[start, start + len)` a backend may paint behind the body —
 the framebuffer's selection highlight, the one property a backend is
@@ -77,10 +77,10 @@ its toolkit does not consume — Enter on every backend that owns a field,
 Escape on GTK — and the delivery carries the key as its own
 number, `("", ui.key_enter())`. The registration for a field is
 `on_input`, whose factory takes the text and the key; the messages of a
-key-taking loop are classes like every other message.
+key-taking loop are structs like every other message.
 
 A backend narrows a node with `is()` — each backend knows the core
-classes plus its own platform's classes, and that union is its dispatch
+structs plus its own platform's structs, and that union is its dispatch
 table.
 
 ### Overlay, split and the viewport's offset
@@ -101,7 +101,7 @@ Three nodes extend the two-axis layout (step 101):
   at `(dx, dy)` and is clipped to the viewport's frame; `scroll` is the
   plain form (`offset` unset). The offset is the model's, as focus is.
 
-A backend keeps all three through the diff by class (`same_kind`,
+A backend keeps all three through the diff by struct (`same_kind`,
 `keyed`, `key_of`), so a scrolled viewport that only changed its offset
 repaints without rebuilding its content. The debug form prints `Overlay`,
 `Split <axis> ratio=… #<event>` and `Scroll offset=x,y` — the offset only
@@ -118,7 +118,7 @@ by every backend through its own primitives (step 96).
 
 ```emo
 // the module `scene` of this package, reached as `ui.scene` outside it
-class Color { def init(r Int64, g Int64, b Int64, a Int64) }
+struct Color { def init(r Int64, g Int64, b Int64, a Int64) }
 def rgb(r Int64, g Int64, b Int64) Color
 def rgba(r Int64, g Int64, b Int64, a Int64) Color
 
@@ -215,7 +215,7 @@ The application registers a factory, as a field does:
 
 ```emo
 reg.on_pointer(name String, make Block) Int64   // make: (e PointerEvent) Msg
-class PointerEvent { def kind() Int64; def x() Float64; def y() Float64
+struct PointerEvent { def kind() Int64; def x() Float64; def y() Float64
                      def dx() Float64; def dy() Float64; def mods() Int64 }
 ```
 
@@ -281,7 +281,7 @@ a message, and a frame is a message.
 ```emo
 enum SubKind { timer, once, frame, channel }
 
-class Sub {
+struct Sub {
   def init(kind SubKind, tag Int64, ms Int64)
   def kind() SubKind
   def tag() Int64
@@ -351,7 +351,7 @@ page — is later work the contract does not need to change for.
 ## Window and viewport
 
 ```emo
-class Window {
+struct Window {
   def width() Float64
   def height() Float64
   def scale() Float64
@@ -361,7 +361,7 @@ interface Screen {
   def window() Window
 }
 
-class Scroll {
+struct Scroll {
   def offset() (R, (Float64, Float64))
   def event() Int64
 }
@@ -395,7 +395,7 @@ def style() Style
 ```
 
 ```emo
-class Style {
+struct Style {
   def init(padding Float64, gap Float64, align Align, grow Bool,
            width (R, Float64), height (R, Float64),
            insets (R, Insets), min_width (R, Float64),
@@ -450,7 +450,7 @@ that measures this style in points.
 ```emo
 enum TextAlign { start, center, end }
 
-class Insets {
+struct Insets {
   def top() Float64
   def right() Float64
   def bottom() Float64
@@ -547,7 +547,7 @@ leaves the widget to the toolkit.
 ```emo
 enum GradientAxis { horizontal, vertical }
 
-class Gradient {
+struct Gradient {
   def from() Int64
   def to() Int64
   def axis() GradientAxis
@@ -555,7 +555,7 @@ class Gradient {
 
 def linear(from Int64, to Int64, axis GradientAxis) Gradient
 
-class Shadow {
+struct Shadow {
   def color() Int64
   def radius() Float64
   def dx() Float64
@@ -656,7 +656,7 @@ package reference:
 ## Theme and paint
 
 ```emo
-class Theme {
+struct Theme {
   def ink() Look
   def fill() Look
   def muted() Look
@@ -700,7 +700,7 @@ def gone(p Patch) Array[Int64]
 ```
 
 ```emo
-class Patch {
+struct Patch {
   def node() Node
   def old() (R, Node)
   def kept() Bool
@@ -720,10 +720,10 @@ for byte on every target the way the tree itself is.
 
 **Identity is position and kind.** A child without a key continues the
 unkeyed child that held its position among its unkeyed siblings — the
-n-th unkeyed child of the old list — when the two are of the same class.
+n-th unkeyed child of the old list — when the two are of the same struct.
 A key overrides position: a keyed child continues the old child with the
 same key wherever it moved, and a keyed sibling arriving or leaving
-leaves the unkeyed positions alone. A slot whose class changed is
+leaves the unkeyed positions alone. A slot whose struct changed is
 *replaced*, not continued, whatever its key. Two children of one node
 under one key is a mistake rather than a choice, and `diff` raises
 instead of picking the first.
@@ -756,7 +756,7 @@ each index still names the child it did.
 `fresh` is a tree as its own diff, every slot new: what a first render is
 laid out against. `keyed` is the node it is given, prop for prop, carrying
 the key; `key_of` reads it back, `""` when there is none. Both know the
-core's classes and no others — `keyed` raises on any other class, since a
+core's structs and no others — `keyed` raises on any other struct, since a
 platform's own node has no key to set — and `same_kind` is false for a
 node the core does not know, so no diff ever continues one: a backend
 rebuilds it every frame.
@@ -768,7 +768,7 @@ interface Events {
   def deliver(tag Int64, text String, key Int64) Void
 }
 
-class Registry {
+struct Registry {
   def init()
   def index_of(msg Any, i Int64) Int64
   def on(msg Any) Int64
@@ -777,7 +777,7 @@ class Registry {
   def dispatch(tag Int64) Any
 }
 
-class App {
+struct App {
   def init(view Block, update Block, model Any, backend Backend)
   def deliver(tag Int64, text String, key Int64) Void
   def root() Node
@@ -810,8 +810,8 @@ resumes at the application's own signatures.
 A tag is the index of the message it stands for, and `on` returns the
 tag a message already has — the same message value always maps to the
 same tag, so a backend does not see a new widget for the same button on
-every render. Equality on class instances is structural, so a field-less
-message class (a click's) dedups to one tag like an enum's member does.
+every render. Equality on struct instances is structural, so a field-less
+message struct (a click's) dedups to one tag like an enum's member does.
 
 A message that carries a value cannot be `on`'d — it is a distinct
 message per value, so a message built from a changing string would
@@ -821,10 +821,10 @@ the field's delivery, under a name of its choosing, and every later call
 with that name returns the same tag. Delivery calls the factory with the
 text and the key — typing as `(text, 0)`, a key on the focused field as
 `("", the key)` — so `update` receives a message of the application's
-own class:
+own struct:
 
 ```emo
-class Typed {
+struct Typed {
   def init(text String) { self.text = text }
 }
 
@@ -839,9 +839,9 @@ def view(reg ui.Registry, m Model) ui.Node {
 }
 ```
 
-The messages of a loop that takes typed text are classes rather than an
+The messages of a loop that takes typed text are structs rather than an
 enum: `is()` raises on an enum member, so `update` (taking its messages
-as `Any`) tells them apart with `is()` chains over class instances.
+as `Any`) tells them apart with `is()` chains over struct instances.
 The registry cannot compare two blocks for equality, so a name already
 registered answers its tag and the factory stored first is the one every
 delivery goes through — the view passes the same factory each render,
@@ -867,7 +867,7 @@ right and every target obeys it (`CHECK.md`, `probe/eval_order`).
 ### The raw loop
 
 ```emo
-class RawApp {
+struct RawApp {
   def init(view Block, update Block, model Any, backend Backend)
   def deliver(tag Int64, text String, key Int64) Void
   def root() Node
@@ -907,7 +907,7 @@ sink to `backend.mount`, and then calls `backend.run()`.
 ## The widget vocabulary
 
 The controls a complex screen is made of are **composable functions** in
-the `widgets` module, not new node classes (step 102). Each is a pure
+the `widgets` module, not new node structs (step 102). Each is a pure
 `(state) -> Node` the application calls in `view`; the primitives already
 carry layout, style and the diff, so a control that composes them runs on
 every backend on day one and the backend never learns a new node.

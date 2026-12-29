@@ -94,7 +94,7 @@ def view(model Int64) String {
   return "count ${model}"
 }
 
-class Loop {
+struct Loop {
   def init(view Block, update Block, model Int64) {
     self.view_fn = Box.new(view)
     self.update_fn = Box.new(update)

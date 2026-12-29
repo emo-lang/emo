@@ -63,15 +63,15 @@ def trace(f Syntax) Syntax {
 
 ## `Syntax` API
 
-读取器拆开声明;构造器造树。宏应用必须产出声明(一个 def/class，或一列展平的)——单独的表达式碎片是错误。
+读取器拆开声明;构造器造树。宏应用必须产出声明(一个 def/struct，或一列展平的)——单独的表达式碎片是错误。
 
 | 读取器 | 应答 |
 | --- | --- |
-| `Syntax.name(f)` | def 或 class 的名字 |
+| `Syntax.name(f)` | def 或 struct 的名字 |
 | `Syntax.params(f)` | def 的参数树 |
 | `Syntax.param_name(p)` | 参数名 |
 | `Syntax.result(f)` | def 的结果类型树 |
-| `Syntax.fields(f)` | class 的字段树(名字;无类型——见限制) |
+| `Syntax.fields(f)` | struct 的字段树(名字;无类型——见限制) |
 | `Syntax.field_name(fd)` | 字段名 |
 
 | 构造器 | 造出 |
@@ -79,7 +79,7 @@ def trace(f Syntax) Syntax {
 | `Syntax.rename(f, new_name)` | 改名的 def |
 | `Syntax.new_def(name, params, result, body)` | 一个 def;`body` 是语句树数组或整个 `quote` |
 | `Syntax.seq(a, b)` | 序列(嵌套展平) |
-| `Syntax.with_methods(class, methods)` | 把 def 树追加为方法的类 |
+| `Syntax.with_methods(struct, methods)` | 把 def 树追加为方法的 struct |
 | `Syntax.ident(s)` / `Syntax.self_expr()` | 名字 / `self` |
 | `Syntax.lit_string(s)` / `lit_int(n)` / `lit_bool(b)` / `lit_float(f)` | 字面量表达式 |
 | `Syntax.interp(parts)` | 从文本与表达式树拼 `"a${x}b"` |
@@ -89,7 +89,7 @@ def trace(f Syntax) Syntax {
 | `Syntax.empty_map()` | `{}`——生成状态的常量 |
 | `Syntax.const_item(name, e)` | 模块级 `const` |
 | `Syntax.new_param(name, type_tree)` | 参数 |
-| `Syntax.named_type(s)` | 具名类型树(`Bool`、类自己的名……) |
+| `Syntax.named_type(s)` | 具名类型树(`Bool`、struct 自己的名……) |
 | `Syntax.gensym(base)` | 新的、不相撞的名字 |
 
 ## quote 表面
@@ -135,9 +135,9 @@ if Syntax.params(f).length() > 1 {
 
 raise 以展开期编译错误浮出，携带消息。
 
-## 类派生
+## struct 派生
 
-应用的座位也收类：`// @derive_eq` 写在 `class` 上方，把类树交给宏;宏读字段列表，用 `Syntax.with_methods` 追加生成的方法——它们像手写的一样住在类里，随模块检查。完整实例在 [`examples/derive_eq_macro_demo`](../../examples/derive_eq_macro_demo/main.emo)：
+应用的座位也收 struct：`// @derive_eq` 写在 `struct` 上方，把 struct 树交给宏;宏读字段列表，用 `Syntax.with_methods` 追加生成的方法——它们像手写的一样住在 struct 里，随模块检查。完整实例在 [`examples/derive_eq_macro_demo`](../../examples/derive_eq_macro_demo/main.emo)：
 
 ```emo
 // #macro
@@ -164,7 +164,7 @@ def derive_eq(f Syntax) Syntax {
 }
 
 // @derive_eq
-class Point {
+struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -172,7 +172,7 @@ class Point {
 }
 ```
 
-生成的判等不可能遗漏类声明的任何字段——这正是此机制消除的漂移。
+生成的判等不可能遗漏 struct 声明的任何字段——这正是此机制消除的漂移。
 
 ## 跨模块共享宏
 
@@ -180,10 +180,10 @@ class Point {
 
 ```emo
 // @eq_macros.derive_eq
-class Point { ... }
+struct Point { ... }
 ```
 
-完整实例在 [`examples/derive_shared_macro_demo`](../../examples/derive_shared_macro_demo/main.emo)——`eq_macros.emo` 里一次派生，`main.emo` 里两个类应用。另一个包里的宏只有在应用方所在包于 `deps` 里声明了那个包时才可用（E5008 可见性规则;传递依赖的宏仍然隐藏）。
+完整实例在 [`examples/derive_shared_macro_demo`](../../examples/derive_shared_macro_demo/main.emo)——`eq_macros.emo` 里一次派生，`main.emo` 里两个 struct 应用。另一个包里的宏只有在应用方所在包于 `deps` 里声明了那个包时才可用（E5008 可见性规则;传递依赖的宏仍然隐藏）。
 
 ## 规则与限制
 
@@ -213,4 +213,4 @@ class Point { ... }
 
 ## 四个可跑试点
 
-[`examples/trace_macro_demo`](../../examples/trace_macro_demo/main.emo)——最小包装。[`examples/memoize_macro_demo`](../../examples/memoize_macro_demo/main.emo)——应用参数、生成运行期状态(私有 `Map`)、quote 铺开的 wrapper。[`examples/derive_eq_macro_demo`](../../examples/derive_eq_macro_demo/main.emo)——类派生。[`examples/derive_shared_macro_demo`](../../examples/derive_shared_macro_demo/main.emo)——同一派生从兄弟模块应用。每个都在解释器与编译 target 上逐字节一致。
+[`examples/trace_macro_demo`](../../examples/trace_macro_demo/main.emo)——最小包装。[`examples/memoize_macro_demo`](../../examples/memoize_macro_demo/main.emo)——应用参数、生成运行期状态(私有 `Map`)、quote 铺开的 wrapper。[`examples/derive_eq_macro_demo`](../../examples/derive_eq_macro_demo/main.emo)—— struct 派生。[`examples/derive_shared_macro_demo`](../../examples/derive_shared_macro_demo/main.emo)——同一派生从兄弟模块应用。每个都在解释器与编译 target 上逐字节一致。

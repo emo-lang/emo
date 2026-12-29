@@ -30,7 +30,7 @@ enum AttrKind { text, i64, f64, bool }
 
 def new(name String, min Level, format Format) Logger
 
-class Logger {
+struct Logger {
   def child(name String) Logger
   def enabled(level Level) Bool
   def debug(msg String)
@@ -52,7 +52,7 @@ def bool(v Bool) Attr
 `new` 取名字、最低级别和格式，每个方法都在它所关心的那个日志器上
 调用。只带消息的级别方法写一条没有属性的记录;`_with` 形式是那次调
 用的一切再加 `attrs`(与 `http.request` / `request_with` 同一配对——
-一个类每个名字只持一个 def，所以两种形式各有一个名字)：
+一个 struct 每个名字只持一个 def，所以两种形式各有一个名字)：
 
 ```emo
 const log = slog.new("web", slog.Level.info, slog.Format.logfmt)

@@ -85,7 +85,7 @@ def contains_str(items Array[String], needle String) Bool {
 
 // ---- positions ----
 
-class Pos {
+struct Pos {
   def init(offset Int64, line Int64, column Int64) {
     self.offset_v = offset
     self.line_v = line
@@ -141,7 +141,7 @@ def quote_text(s String) String {
   return "\"" + escaped + "\""
 }
 
-class VBool {
+struct VBool {
   def init(b Bool) {
     self.b = b
   }
@@ -162,7 +162,7 @@ class VBool {
   }
 }
 
-class VInt {
+struct VInt {
   def init(n Int64) {
     self.n = n
   }
@@ -180,7 +180,7 @@ class VInt {
   }
 }
 
-class VFloat {
+struct VFloat {
   def init(x Float64) {
     self.x = x
   }
@@ -198,7 +198,7 @@ class VFloat {
   }
 }
 
-class VString {
+struct VString {
   def init(s String) {
     self.s = s
   }
@@ -216,7 +216,7 @@ class VString {
   }
 }
 
-class VSymbol {
+struct VSymbol {
   def init(s String) {
     self.s = s
   }
@@ -245,7 +245,7 @@ def join_values(items Array[Value], sep String) String {
   return out
 }
 
-class VArray {
+struct VArray {
   def init(items Array[Value]) {
     self.items_v = items
   }
@@ -263,7 +263,7 @@ class VArray {
   }
 }
 
-class VMap {
+struct VMap {
   def init(entries Array[(String, Value)]) {
     self.entries_v = entries
   }
@@ -329,7 +329,7 @@ interface Expr {
   def at() Pos
 }
 
-class XInt {
+struct XInt {
   def init(n Int64, at Pos) {
     self.n = n
     self.p = at
@@ -340,7 +340,7 @@ class XInt {
   def value() Int64 { return self.n }
 }
 
-class XFloat {
+struct XFloat {
   def init(x Float64, at Pos) {
     self.x = x
     self.p = at
@@ -351,7 +351,7 @@ class XFloat {
   def value() Float64 { return self.x }
 }
 
-class XBool {
+struct XBool {
   def init(b Bool, at Pos) {
     self.b = b
     self.p = at
@@ -362,7 +362,7 @@ class XBool {
   def value() Bool { return self.b }
 }
 
-class XString {
+struct XString {
   def init(text String, at Pos) {
     self.text_v = text
     self.p = at
@@ -373,7 +373,7 @@ class XString {
   def text() String { return self.text_v }
 }
 
-class XInterp {
+struct XInterp {
   def init(texts Array[String], exprs Array[Expr], at Pos) {
     self.texts_v = texts
     self.exprs_v = exprs
@@ -386,7 +386,7 @@ class XInterp {
   def exprs() Array[Expr] { return self.exprs_v }
 }
 
-class XArray {
+struct XArray {
   def init(items Array[Expr], at Pos) {
     self.items_v = items
     self.p = at
@@ -397,7 +397,7 @@ class XArray {
   def items() Array[Expr] { return self.items_v }
 }
 
-class XMap {
+struct XMap {
   def init(keys Array[String], values Array[Expr], at Pos) {
     self.keys_v = keys
     self.values_v = values
@@ -410,7 +410,7 @@ class XMap {
   def values() Array[Expr] { return self.values_v }
 }
 
-class XIdent {
+struct XIdent {
   def init(name String, at Pos) {
     self.name_v = name
     self.p = at
@@ -421,7 +421,7 @@ class XIdent {
   def name() String { return self.name_v }
 }
 
-class ArgExpr {
+struct ArgExpr {
   def init(name String, value Expr, at Pos) {
     self.name_v = name
     self.value_v = value
@@ -434,7 +434,7 @@ class ArgExpr {
   def is_named?() Bool { return self.name_v.length() > 0 }
 }
 
-class XCall {
+struct XCall {
   def init(name String, args Array[ArgExpr], at Pos) {
     self.name_v = name
     self.args_v = args
@@ -447,7 +447,7 @@ class XCall {
   def args() Array[ArgExpr] { return self.args_v }
 }
 
-class XMethod {
+struct XMethod {
   def init(recv Expr, name String, args Array[Expr], at Pos) {
     self.recv_v = recv
     self.name_v = name
@@ -462,7 +462,7 @@ class XMethod {
   def args() Array[Expr] { return self.args_v }
 }
 
-class XBinary {
+struct XBinary {
   def init(op BinOp, left Expr, right Expr, at Pos) {
     self.op_v = op
     self.left_v = left
@@ -477,7 +477,7 @@ class XBinary {
   def right() Expr { return self.right_v }
 }
 
-class XUnary {
+struct XUnary {
   def init(op UnOp, operand Expr, at Pos) {
     self.op_v = op
     self.operand_v = operand
@@ -490,7 +490,7 @@ class XUnary {
   def operand() Expr { return self.operand_v }
 }
 
-class Binding {
+struct Binding {
   def init(name String, value Expr, at Pos) {
     self.name_v = name
     self.value_v = value
@@ -502,7 +502,7 @@ class Binding {
   def at() Pos { return self.p }
 }
 
-class Program {
+struct Program {
   def init(bindings Array[Binding], result Expr) {
     self.bindings_v = bindings
     self.result_v = result
@@ -514,7 +514,7 @@ class Program {
 
 // ---- the parser ----
 
-class Parser {
+struct Parser {
   def init(source String) {
     self.src = source
     self.raw = source.to_bytes()
@@ -1445,7 +1445,7 @@ interface Ctor {
   def call(args Args) (R, Value)
 }
 
-class Arg {
+struct Arg {
   def init(name String, value Value, at Pos) {
     self.name_v = name
     self.value_v = value
@@ -1511,7 +1511,7 @@ def check_map(v Value, what String) (R, Array[(String, Value)]) {
   return (R.error, type_expected(what, "Map", v))
 }
 
-class Args {
+struct Args {
   def init(items Array[Arg]) {
     self.items_v = items
   }
@@ -1714,7 +1714,7 @@ class Args {
   }
 }
 
-class Env {
+struct Env {
   def init(consts Array[(String, Value)], ctors Array[(String, Ctor)]) {
     self.const_list = consts
     self.ctor_list = ctors
@@ -1814,7 +1814,7 @@ def interp_value(v Value, at Pos) (R, String) {
   return (R.error, at_pos(at, "cannot interpolate a ${kind_name(v.kind())}"))
 }
 
-class Ev {
+struct Ev {
   def init(environment Env, budget Int64) {
     self.environment = environment
     self.budget_v = budget

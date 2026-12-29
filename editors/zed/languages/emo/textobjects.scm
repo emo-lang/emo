@@ -1,10 +1,10 @@
 (def_declaration
   body: (block) @function.inside) @function.around
 
-(class_declaration) @class.around
+(struct_declaration) @struct.around
 
-(enum_declaration) @class.around
+(enum_declaration) @struct.around
 
-(interface_declaration) @class.around
+(interface_declaration) @struct.around
 
 (comment)+ @comment.around

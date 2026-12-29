@@ -389,7 +389,7 @@ def scene_checks() {
 // The backend's walk fills a canvas hit table beside the buttons'; a
 // surface point finds the canvas under it and is delivered local to it.
 
-class PRec {
+struct PRec {
   def init() {
     self.got = Box.new("")
   }

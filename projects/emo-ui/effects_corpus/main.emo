@@ -5,16 +5,16 @@
 // The tags come from the registry in `subs` — tick 0, boost 1, frame 2 —
 // so the script's fires are the application's own messages.
 
-class Tick {
+struct Tick {
 }
 
-class Boost {
+struct Boost {
 }
 
-class Frame {
+struct Frame {
 }
 
-class Model {
+struct Model {
   def init(count Int64, boosts Int64, frames Int64) {
     self.count = count
     self.boosts = boosts

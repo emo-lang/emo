@@ -33,7 +33,7 @@
 
 // One token: `kind` is `"word"` or the operator itself; a word
 // carries its parts, an operator carries none.
-class Tok {
+struct Tok {
   def init(kind String, parts Array[expand.Part]) {
     self.kind = kind
     self.parts = parts
@@ -308,7 +308,7 @@ def tokenize(line String) (R, Array[Tok]) {
 // backslash stays, the way the classic shells keep it. Answers
 // (R.ok, Quoted) — the text and the index just past the closing
 // quote — or the reason the quote never closes.
-class Quoted {
+struct Quoted {
   def init(text String, next Int64) {
     self.text = text
     self.next = next

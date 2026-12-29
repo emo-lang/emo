@@ -1,14 +1,14 @@
 # 保留字
 
 Emo 保留一组小而固定的词。lexer 在标识符之前识别它们，所以它们都不能
-用作变量、参数、字段、函数、类、接口、枚举或函数组的名字。任何需要
+用作变量、参数、字段、函数、class、struct、接口、枚举或函数组的名字。任何需要
 名字的位置，保留字都会得到一条说明这一点的编译错误：
 
 ```text
 expected a def name, found `if` (a reserved word)
 ```
 
-保留字是小写且大小写敏感的。它们的大写拼写(`Def`、`Class`、`Self`)
+保留字是小写且大小写敏感的。它们的大写拼写(`Def`、`Class`、`Struct`、`Self`)
 是普通类型名。
 
 ## 完整清单
@@ -17,7 +17,8 @@ expected a def name, found `if` (a reserved word)
 | --- | --- |
 | `break` | 离开最近的外层循环。 |
 | `case` | 模式匹配语句。 |
-| `class` | 类声明。 |
+| `class` | 为可变引用类型声明保留（尚未实现）。 |
+| `struct` | 不可变值类型声明。 |
 | `const` | 不可变绑定。 |
 | `continue` | 跳到下一次循环迭代。 |
 | `def` | 函数或方法定义。 |
@@ -33,7 +34,7 @@ expected a def name, found `if` (a reserved word)
 | `raise` | 抛出一个 `Exception`。 |
 | `receive` | 从进程邮箱选择性接收。 |
 | `return` | 从函数返回。 |
-| `self` | 类方法内的当前实例。 |
+| `self` | struct 方法内的当前实例。 |
 | `then` | 引入 `case` 或 `receive` 分支的体。 |
 | `var` | 可变的块作用域绑定。 |
 | `when` | `case` 或 `receive` 分支上的守卫。 |
@@ -41,11 +42,13 @@ expected a def name, found `if` (a reserved word)
 
 ## 声明
 
-- **`def`** 定义函数或方法，顶层与类内的形式相同：
+- **`def`** 定义函数或方法，顶层与 struct 内的形式相同：
   `def total(cart Cart) Decimal { ... }`。`def` 的名字可以 `?` 结尾以表示
   谓词;其他名字不行(见下文)。
-- **`class`** 声明类。所有字段都在 `init` 里通过 `self.x = ...` 产生，
-  类没有继承。
+- **`struct`** 声明不可变值类型。所有字段都在 `init` 里通过 `self.x = ...`
+  产生，struct 没有继承。
+- **`class`** 为可变引用对象保留，语义尚未实现；`class` 声明会被拒绝——
+  不可变值类型请使用 `struct`。
 - **`emo`** 声明函数组——一组有名字、无状态的函数与常量：没有实例、
   没有字段、没有 `init`。后面跟一个点时，`emo` 引导编译器的运行时
   命名空间：`emo.file_read(path)` 到达标准库 `file.read` 所包装的
@@ -55,7 +58,7 @@ expected a def name, found `if` (a reserved word)
 - **`enum`** 声明一组封闭的具名值：`enum Color { red, green, blue }`。
 
 ```emo
-class User {
+struct User {
   def init(name String) {
     self.name = name
   }
@@ -199,10 +202,10 @@ receive {
 有两个大写名字内建于每个程序，不能声明：
 
 - **`R`**——内建的结果枚举，成员为 `ok` 与 `error`。
-- **`Exception`**——内建的异常类。
+- **`Exception`**——内建的异常 struct。
 
 与上面清单里的词不同，它们不是 lexer 关键字;checker 拒绝用其中任一
-名字声明的类、接口、枚举或函数组。
+名字声明的 struct、接口、枚举或函数组。
 
 内建函数的名字同样被保留：`println`、`printf`、`self_pid`、`halt`、`fence`、`expect_equal`、`expect_true`、`expect_false`、`expect_fail` 绑定于每个程序，程序里的函数不得用其中任何一个作名字——顶层 def、方法、组员、`foreign def`、接口的方法签名都不行，`const` 和 `var` 也不行，因为它们同样可以装着一个函数：
 
@@ -243,7 +246,7 @@ case pair {
 
 - **`foreign`** 只在顶层条目的开头选择 C FFI 形式，那里 `foreign def`
   声明一个到 C 符号的绑定。别处它是普通名字。
-- **`init`** 只在类内的 `def` 上命名构造器。类之外，`def init` 是错误;
+- **`init`** 只在 struct 内的 `def` 上命名构造器。struct 之外，`def init` 是错误;
   名为 `init` 的绑定没问题。
 - **`quote`** 只在操作数起始位置、且同一行后跟花括号时打开宏模板——
   在 `=`、`(`、`,`、`[`、`return`、`do` 或 `->` 之后，如
@@ -254,7 +257,7 @@ case pair {
 ## `to_string` 与 `length`
 
 `to_string` 与 `length` 处处都是普通标识符：绑定、字段、参数、顶层
-函数、函数组成员，以及类或接口的方法，都能不经特殊规则地使用这两个
+函数、函数组成员，以及 struct 或接口的方法，都能不经特殊规则地使用这两个
 名字。没有任何语言构造按它们分派——`to_string` 只应答显式调用。
 
 ## 指令命名空间

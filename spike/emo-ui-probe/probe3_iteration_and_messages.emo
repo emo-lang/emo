@@ -3,7 +3,7 @@
 
 enum Msg { increment, decrement, quit }
 
-class Node {
+struct Node {
   def init(kind String, text String, msg Msg, children Array[Node]) {
     self.kind = kind
     self.text = text

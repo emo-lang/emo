@@ -69,13 +69,13 @@ constructor helpers build them: `config.bool`, `config.int`,
 `config.float64`, `config.string`, `config.symbol`, `config.array`,
 `config.map`.
 
-A host value is an ordinary class implementing `Value`: `kind()` answers
+A host value is an ordinary struct implementing `Value`: `kind()` answers
 `config.Kind.k_host` and `show()` renders the value for diagnostics;
-typed accessors live on the class itself. Bind a value to a name
+typed accessors live on the struct itself. Bind a value to a name
 before narrowing with `is`:
 
 ```emo
-class VService {
+struct VService {
   def init(s Service) { self.s = s }
   def kind() config.Kind { return config.Kind.k_host }
   def show() String { return "service(${self.s.name()})" }
@@ -90,7 +90,7 @@ if item.is(VService) {
 
 ## Schemas
 
-A schema is ordinary Emo code: one class per callable config name,
+A schema is ordinary Emo code: one struct per callable config name,
 implementing
 
 ```emo

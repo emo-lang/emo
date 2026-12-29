@@ -2,7 +2,7 @@
 // system format with its user field) and renders a jobs file for the
 // config profile. The original line of every job stays as a comment.
 
-class ImportedJob {
+struct ImportedJob {
   def init(line Int64, name String, original String, use_cron Bool, expr String, run String, user String, env Array[(String, String)], comments Array[String]) {
     self.line_v = line
     self.name_v = name
@@ -26,7 +26,7 @@ class ImportedJob {
   def comments() Array[String] { return self.comments_v }
 }
 
-class Imported {
+struct Imported {
   def init(jobs Array[ImportedJob], trailing Array[String]) {
     self.jobs_v = jobs
     self.trailing_v = trailing

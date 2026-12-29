@@ -9,7 +9,7 @@ import "time"
 // DST rules: a wall-clock time inside a spring-forward gap does not run;
 // a time inside a fall-back fold runs once (the earlier UTC instant).
 
-class Zone {
+struct Zone {
   def init(name String, transitions Array[Int64], indices Array[Int64], type_offsets Array[Int64]) {
     self.name_v = name
     self.transitions_v = transitions
@@ -116,7 +116,7 @@ def load_file(path String, name String) (R, Zone) {
   return (R.error, "zone: unreachable")
 }
 
-class TzHeader {
+struct TzHeader {
   def init(isutcnt Int64, isstdcnt Int64, leapcnt Int64, timecnt Int64, typecnt Int64, charcnt Int64) {
     self.isutcnt_v = isutcnt
     self.isstdcnt_v = isstdcnt

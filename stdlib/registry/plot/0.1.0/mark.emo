@@ -18,7 +18,7 @@ interface Mark {
   def legend_sample(r internal.svg.Renderer, x Float64, y Float64) Void
 }
 
-class BarStyle {
+struct BarStyle {
   def init(color (Int64, Int64, Int64), width Float64, opacity Float64, label String) {
     self.color = color
     self.width = width
@@ -43,7 +43,7 @@ def bar_style() BarStyle {
   return BarStyle.new(color: (47, 111, 179), width: 0.8, opacity: 1.0, label: "")
 }
 
-class Bar {
+struct Bar {
   def init(labels Array[String], values Array[Float64], style BarStyle) {
     self.labels = labels
     self.values = values
@@ -174,7 +174,7 @@ def stamp_marker(r internal.svg.Renderer, cx Float64, cy Float64, m Marker, size
   }
 }
 
-class LineStyle {
+struct LineStyle {
   def init(color (Int64, Int64, Int64), width Float64, dash Dash, marker Marker, marker_size Float64, opacity Float64, label String) {
     self.color = color
     self.width = width
@@ -218,7 +218,7 @@ def line_style() LineStyle {
   return LineStyle.new(color: (192, 57, 43), width: 1.5, dash: Dash.solid, marker: Marker.none, marker_size: 6.0, opacity: 1.0, label: "")
 }
 
-class Line {
+struct Line {
   def init(x Array[Float64], y Array[Float64], style LineStyle) {
     self.x = x
     self.y = y
@@ -318,7 +318,7 @@ def line(x Array[Float64], y Array[Float64]) Line {
   return Line.new(x: x, y: y, style: line_style())
 }
 
-class ScatterStyle {
+struct ScatterStyle {
   def init(color (Int64, Int64, Int64), size Float64, marker Marker, opacity Float64, label String) {
     self.color = color
     self.size = size
@@ -356,7 +356,7 @@ def scatter_style() ScatterStyle {
 // colors and sizes the dataset charts read their `color` and `size`
 // channels through. A point past an override array's end draws the
 // style's value.
-class Scatter {
+struct Scatter {
   def init(x Array[Float64], y Array[Float64], style ScatterStyle, colors Array[(Int64, Int64, Int64)], sizes Array[Float64]) {
     self.x = x
     self.y = y
@@ -460,7 +460,7 @@ def scatter(x Array[Float64], y Array[Float64]) Scatter {
   return Scatter.new(x: x, y: y, style: scatter_style(), colors: [], sizes: [])
 }
 
-class AreaStyle {
+struct AreaStyle {
   def init(color (Int64, Int64, Int64), edge_color (Int64, Int64, Int64), edge_width Float64, opacity Float64, label String) {
     self.color = color
     self.edge_color = edge_color
@@ -494,7 +494,7 @@ def area_style() AreaStyle {
   return AreaStyle.new(color: (148, 103, 189), edge_color: (74, 51, 95), edge_width: 0.0, opacity: 1.0, label: "")
 }
 
-class Area {
+struct Area {
   def init(x Array[Float64], y Array[Float64], style AreaStyle) {
     self.x = x
     self.y = y
@@ -598,7 +598,7 @@ def area(x Array[Float64], y Array[Float64]) Area {
   return Area.new(x: x, y: y, style: area_style())
 }
 
-class HistStyle {
+struct HistStyle {
   def init(color (Int64, Int64, Int64), edge_color (Int64, Int64, Int64), edge_width Float64, opacity Float64, label String) {
     self.color = color
     self.edge_color = edge_color
@@ -635,7 +635,7 @@ def hist_style() HistStyle {
 // A histogram carries the counting, not the raw values: `counts` are the
 // bin heights over the tiled extent `lo` .. `lo + counts * width`, and
 // the bars sit on the zero baseline.
-class Hist {
+struct Hist {
   def init(counts Array[Float64], lo Float64, width Float64, style HistStyle) {
     self.counts = counts
     self.lo = lo
@@ -767,7 +767,7 @@ def hist(values Array[Float64], bins Int64) Hist {
   return Hist.new(counts: counts, lo: lo, width: span / bins.to_float64(), style: hist_style())
 }
 
-class BandStyle {
+struct BandStyle {
   def init(color (Int64, Int64, Int64), opacity Float64, label String) {
     self.color = color
     self.opacity = opacity
@@ -794,7 +794,7 @@ def band_style() BandStyle {
 // A filled band between a lower and an upper curve over one shared run
 // of xs — the regression chart's confidence band. One polygon: the
 // upper curve read forward, the lower one back.
-class Band {
+struct Band {
   def init(xs Array[Float64], lo Array[Float64], hi Array[Float64], style BandStyle) {
     self.xs = xs
     self.lo = lo
@@ -900,7 +900,7 @@ def band(xs Array[Float64], lo Array[Float64], hi Array[Float64]) Band {
   return Band.new(xs: xs, lo: lo, hi: hi, style: band_style())
 }
 
-class BoxStyle {
+struct BoxStyle {
   def init(color (Int64, Int64, Int64), edge_color (Int64, Int64, Int64), edge_width Float64, width Float64, opacity Float64, label String) {
     self.color = color
     self.edge_color = edge_color
@@ -939,7 +939,7 @@ def box_style() BoxStyle {
 // band center — the whiskers, the filled quartile box, the median line,
 // and the fliers stamped beyond the whiskers. The five statistics
 // arrays share the labels' length; the flier arrays share their own.
-class BoxPlot {
+struct BoxPlot {
   def init(labels Array[String], lows Array[Float64], q1s Array[Float64], medians Array[Float64], q3s Array[Float64], his Array[Float64], flier_xs Array[Float64], fliers Array[Float64], style BoxStyle) {
     self.labels = labels
     self.lows = lows
@@ -1073,7 +1073,7 @@ def box(labels Array[String], lows Array[Float64], q1s Array[Float64], medians A
   return BoxPlot.new(labels: labels, lows: lows, q1s: q1s, medians: medians, q3s: q3s, his: his, flier_xs: flier_xs, fliers: fliers, style: box_style())
 }
 
-class ViolinStyle {
+struct ViolinStyle {
   def init(color (Int64, Int64, Int64), width Float64, opacity Float64, label String) {
     self.color = color
     self.width = width
@@ -1103,7 +1103,7 @@ def violin_style() ViolinStyle {
 // many points per label — `points` each — and the densities are
 // fractions of the half width, 0.0 to 1.0, normalized across the whole
 // row so the violins compare.
-class Violin {
+struct Violin {
   def init(labels Array[String], points Int64, xs Array[Float64], density Array[Float64], style ViolinStyle) {
     self.labels = labels
     self.points = points
@@ -1206,7 +1206,7 @@ def violin(labels Array[String], points Int64, xs Array[Float64], density Array[
 // their bands' centers — a scatter that declares the bands, so the
 // axis labels its levels. The xs are band coordinates (0.5, 1.5, ...)
 // and the arrays share their length.
-class Strip {
+struct Strip {
   def init(labels Array[String], xs Array[Float64], ys Array[Float64], style ScatterStyle) {
     self.labels = labels
     self.xs = xs
@@ -1290,7 +1290,7 @@ def strip(labels Array[String], xs Array[Float64], ys Array[Float64]) Strip {
 // Means over the categorical face: one value per label at its band
 // center, connected in band order and stamped with the style's marker —
 // a line that declares the bands, so the axis labels its levels.
-class Point {
+struct Point {
   def init(labels Array[String], xs Array[Float64], ys Array[Float64], style LineStyle) {
     self.labels = labels
     self.xs = xs
@@ -1386,7 +1386,7 @@ def point_style() LineStyle {
 // layer through its colormap — the mark stays dumb about scales. The
 // column names ride the categorical x face and the row names the y
 // face, so both axes label the cells instead of ticking numbers.
-class Heatmap {
+struct Heatmap {
   def init(col_names Array[String], row_names Array[String], values Array[Float64], colors Array[(Int64, Int64, Int64)]) {
     const n = col_names.length() * row_names.length()
     if row_names.length() < 1 || col_names.length() < 1 {

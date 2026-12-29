@@ -16,7 +16,7 @@ interface Renderer {
   def finish() Bytes
 }
 
-class SvgRenderer {
+struct SvgRenderer {
   def init(width Float64, height Float64) {
     self.buf = internal.buffer.Buffer.new()
     self.buf.write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")

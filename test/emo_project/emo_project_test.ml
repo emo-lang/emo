@@ -292,7 +292,7 @@ let privacy_tests =
           with_project
             [
               ( "shop/internal/coupons.emo",
-                {|class Coupon {
+                {|struct Coupon {
   def init(id Int64) {
     self.id = id
   }
@@ -334,7 +334,7 @@ let privacy_tests =
           with_project
             [
               ( "shop/internal/coupons.emo",
-                {|class Coupon {
+                {|struct Coupon {
   def init(id Int64) {
     self.id = id
   }
@@ -360,7 +360,7 @@ let privacy_tests =
           with_project
             [
               ( "shop/internal/coupons.emo",
-                {|class Coupon {
+                {|struct Coupon {
   def init(id Int64) {
     self.id = id
   }
@@ -423,7 +423,7 @@ const once = 1|});
           discover
             [
               ( "a.emo",
-                {|class A {
+                {|struct A {
   def init() {
     self.mark = 0
   }
@@ -434,7 +434,7 @@ def entry(b other.b.B) Int64 {
 }|}
               );
               ( "other/b.emo",
-                {|class B {
+                {|struct B {
   def init() {
     self.mark = 0
   }
@@ -457,7 +457,7 @@ def tag(a a.A) Int64 {
           discover
             [
               ( "a.emo",
-                {|class A {
+                {|struct A {
   def init() {
     self.mark = 0
   }
@@ -5645,7 +5645,7 @@ let cross_module_tests =
   def kind() String
 }
 
-class VControl {
+struct VControl {
   def init() {
     self.kind = "control"
   }
@@ -5692,7 +5692,7 @@ println(v.kind())|}
           with_project
             [
               ( "a.emo",
-                {|class Widget {
+                {|struct Widget {
   def init() {
     self.w = 1
   }
@@ -5708,7 +5708,7 @@ def make() Widget {
 |}
               );
               ( "b.emo",
-                {|class Widget {
+                {|struct Widget {
   def init() {
     self.w = 2
   }
@@ -5755,14 +5755,14 @@ println(view().kind())|}
               | e -> Alcotest.fail (Printexc.to_string e))
         in
         Alcotest.(check string) "output" "control\n" output);
-    tc "another module's class constructs, its enum answers" (fun () ->
+    tc "another module's struct constructs, its enum answers" (fun () ->
         let entry =
           with_project
             [
               ( "geo.emo",
                 {|enum Color { red, green }
 
-class Point {
+struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -5773,7 +5773,7 @@ class Point {
   }
 }
 
-class Swatch {
+struct Swatch {
   def init(c Color) {
     self.c = c
   }
@@ -6363,7 +6363,7 @@ const m = syscall.sig_mask(0, "bad")
 let macro_boundary_tests =
   let derived =
     {|// @macro_tools.derive_eq
-class Point {
+struct Point {
   def init(x Int64) {
     self.x = x
   }

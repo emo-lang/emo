@@ -1,14 +1,14 @@
-// Type parameters: a class declares them after its name and uses them in
-// its signatures, and every use of the class is checked against the
+// Type parameters: a struct declares them after its name and uses them in
+// its signatures, and every use of the struct is checked against the
 // arguments it gets. A constructor's arguments settle them, a binding may
 // declare them, and a call on an open binding pins it — the ArrayBuilder's
-// rule, for a class.
+// rule, for a struct.
 
 interface Describer {
   def describe() String
 }
 
-class Cell[T] {
+struct Cell[T] {
   def init(value T) {
     self.value = value
   }
@@ -22,7 +22,7 @@ class Cell[T] {
   }
 }
 
-class Pair[K, V] {
+struct Pair[K, V] {
   def init(key K, value V) {
     self.key = key
     self.value = value
@@ -41,7 +41,7 @@ class Pair[K, V] {
   }
 }
 
-class Belt[T] {
+struct Belt[T] {
   def init() {
     self.items = ArrayBuilder.new()
   }

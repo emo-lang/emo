@@ -15,7 +15,7 @@ import "emo/ui"
 // zoom, the cursor and the count as one line, so a drag and a tick are
 // visible in a golden without pixels.
 
-class Candle {
+struct Candle {
   def init(open Float64, high Float64, low Float64, close Float64) {
     self.open = open
     self.high = high
@@ -40,7 +40,7 @@ class Candle {
   }
 }
 
-class Model {
+struct Model {
   def init(pan Float64, zoom Float64, cursor (R, (Float64, Float64)),
            live Bool, ticks Int64, candles Array[Candle]) {
     self.pan = pan
@@ -191,7 +191,7 @@ def scene_of(cs Array[Candle], w Float64, h Float64, cursor (R, (Float64,
 
 // The messages the chart takes: a pointer event through the canvas's
 // factory, a feed toggle from a button, and a tick from the clock.
-class Cursor {
+struct Cursor {
   def init(e ui.PointerEvent) {
     self.e = e
   }
@@ -201,15 +201,15 @@ class Cursor {
   }
 }
 
-class Toggle {
+struct Toggle {
 }
 
-class Tick {
+struct Tick {
 }
 
 // The messages the application also takes from a caller that is not a
-// backend — a test or a corpus — built here so the classes stay private to
-// the application and the corpus names a function, not a class.
+// backend — a test or a corpus — built here so the structs stay private to
+// the application and the corpus names a function, not a struct.
 def cursor_msg(e ui.PointerEvent) Any {
   return Cursor.new(e: e)
 }

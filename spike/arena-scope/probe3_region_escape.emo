@@ -19,7 +19,7 @@ interface VNode {
   def text() String
 }
 
-class VLeaf {
+struct VLeaf {
   def init(text String) {
     self.text = text
   }
@@ -29,7 +29,7 @@ class VLeaf {
   }
 }
 
-class VColumn {
+struct VColumn {
   def init(children Array[VNode]) {
     self.children = children
   }

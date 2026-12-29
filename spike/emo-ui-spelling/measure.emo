@@ -8,10 +8,10 @@
 //
 // The counters are `Box`es rather than `var`s because a recursive def
 // cannot mutate a local binding of its caller; a Box is the language's
-// per-process mutable cell, and a class holding Boxes keeps the counters
+// per-process mutable cell, and a struct holding Boxes keeps the counters
 // together without an eighth global.
 
-class Meter {
+struct Meter {
   def init() {
     self.appends_box = Box.new(0)
     self.copies_box = Box.new(0)

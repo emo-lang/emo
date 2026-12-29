@@ -4,15 +4,15 @@ import "float"
 // Emo over the shared runtimes — bytes and the float package's
 // exact-decimal conversion — so every target answers identically.
 //
-// A parsed statement is a `Stmt`: an interface over one class per
+// A parsed statement is a `Stmt`: an interface over one struct per
 // statement kind, discriminated by the `StmtKind` enum. Within a
-// statement, expressions are `Expr` nodes (one class per `ExprKind`)
-// and table references are `TableRef` nodes (one class per
+// statement, expressions are `Expr` nodes (one struct per `ExprKind`)
+// and table references are `TableRef` nodes (one struct per
 // `TableKind`). All three interfaces answer `to_string()`, the
 // canonical SQL rendering — uppercase keywords, explicit JOIN kinds,
 // `AS` on aliases — so a parsed tree can always be read back as text.
 // Node fields are public and frozen after construction; read the
-// concrete class behind an `Expr` through `is()` narrowing.
+// concrete struct behind an `Expr` through `is()` narrowing.
 //
 // Following the standard library's convention, malformed input is the
 // value `(R.error, reason)` from `parse` — the reason a String stating
@@ -63,7 +63,7 @@ enum IsKind { is_null, is_true, is_false }
 
 enum Tk { t_eof, t_ident, t_qident, t_string, t_number, t_param, t_comma, t_lparen, t_rparen, t_dot, t_semi, t_star, t_slash, t_percent, t_plus, t_minus, t_eq, t_ne, t_lt, t_le, t_gt, t_ge, t_concat }
 
-class Tok {
+struct Tok {
   def init(kind Tk, text String, pos Int64) {
     self.kind = kind
     self.text = text
@@ -83,7 +83,7 @@ interface Stmt {
 // expression when present and are empty otherwise — the same "empty
 // means absent" reading as the list clauses (`group_by`, `order_by`,
 // `from_t`).
-class Select {
+struct Select {
   def init(distinct Bool, columns Array[SelItem], from_t Array[TableRef], where_e Array[Expr], group_by Array[Expr], having_e Array[Expr], order_by Array[OrderItem], limit_e Array[Expr], offset_e Array[Expr]) {
     self.distinct = distinct
     self.columns = columns
@@ -135,7 +135,7 @@ class Select {
 
 // BEGIN starts a transaction; the session plane carries the state, the
 // parser only names the statement.
-class Begin {
+struct Begin {
   def init() {
   }
 
@@ -148,7 +148,7 @@ class Begin {
   }
 }
 
-class Commit {
+struct Commit {
   def init() {
   }
 
@@ -161,7 +161,7 @@ class Commit {
   }
 }
 
-class Rollback {
+struct Rollback {
   def init() {
   }
 
@@ -182,7 +182,7 @@ enum SqlType { integer, bigint, real, double, text, varchar, boolean, bytea }
 // and the two column-level constraints. The canonical rendering writes
 // the type first, then NOT NULL, then PRIMARY KEY, whatever order the
 // input used.
-class ColumnDef {
+struct ColumnDef {
   def init(name String, kind SqlType, varchar_len Int64, not_null Bool, primary Bool) {
     self.name = name
     self.kind = kind
@@ -221,7 +221,7 @@ class ColumnDef {
 // schema qualifier is meaningful.
 // A CREATE TABLE. `store` is the storage choice: `row` is the default
 // and renders nothing, `column` renders the `STORE = COLUMN` tail.
-class CreateTable {
+struct CreateTable {
   def init(parts Array[String], columns Array[ColumnDef], store StoreKind) {
     self.parts = parts
     self.columns = columns
@@ -244,7 +244,7 @@ class CreateTable {
 
 // INSERT INTO name [(columns)] VALUES (row), (row), ... — the column
 // list rides as an empty array when the statement named none.
-class Insert {
+struct Insert {
   def init(parts Array[String], columns Array[String], rows Array[Array[Expr]]) {
     self.parts = parts
     self.columns = columns
@@ -265,7 +265,7 @@ class Insert {
 }
 
 // One SET assignment in UPDATE.
-class Assignment {
+struct Assignment {
   def init(column String, value Expr) {
     self.column = column
     self.value = value
@@ -277,7 +277,7 @@ class Assignment {
 }
 
 // UPDATE name SET assignments [WHERE expression].
-class Update {
+struct Update {
   def init(parts Array[String], sets Array[Assignment], where_e Array[Expr]) {
     self.parts = parts
     self.sets = sets
@@ -299,7 +299,7 @@ class Update {
 }
 
 // DELETE FROM name [WHERE expression].
-class Delete {
+struct Delete {
   def init(parts Array[String], where_e Array[Expr]) {
     self.parts = parts
     self.where_e = where_e
@@ -327,7 +327,7 @@ interface SelItem {
 
 // A `*` in the select list: `parts` empty, or the qualifier before
 // the star (`t.*` is ["t"], `db.t.*` is ["db", "t"]).
-class SelStar {
+struct SelStar {
   def init(parts Array[String]) {
     self.parts = parts
   }
@@ -346,7 +346,7 @@ class SelStar {
 
 // One expression in the select list, with its optional alias riding
 // as a 0-or-1 array.
-class SelExpr {
+struct SelExpr {
   def init(value Expr, alias_e Array[String]) {
     self.value = value
     self.alias_e = alias_e
@@ -364,7 +364,7 @@ class SelExpr {
   }
 }
 
-class OrderItem {
+struct OrderItem {
   def init(expr Expr, dir SortDir) {
     self.expr = expr
     self.dir = dir
@@ -387,7 +387,7 @@ interface TableRef {
 
 // A named table, optionally schema-qualified (`["main", "users"]`),
 // with its optional alias as a 0-or-1 array.
-class TblNamed {
+struct TblNamed {
   def init(parts Array[String], alias_e Array[String]) {
     self.parts = parts
     self.alias_e = alias_e
@@ -408,7 +408,7 @@ class TblNamed {
 // A joined pair. `on_e` rides as a 0-or-1 array; `using` is the
 // USING column list, empty when the join has no USING clause. A
 // NATURAL join has neither; a CROSS join has neither.
-class TblJoin {
+struct TblJoin {
   def init(left TableRef, right TableRef, jtype JoinKind, natural Bool, on_e Array[Expr], using Array[String]) {
     self.left = left
     self.right = right
@@ -440,7 +440,7 @@ class TblJoin {
 
 // A parenthesized subquery in the FROM list, with its optional alias
 // as a 0-or-1 array.
-class TblSubquery {
+struct TblSubquery {
   def init(query Stmt, alias_e Array[String]) {
     self.query = query
     self.alias_e = alias_e
@@ -465,7 +465,7 @@ interface Expr {
   def to_string() String
 }
 
-class NullLit {
+struct NullLit {
   def init() {
   }
 
@@ -478,7 +478,7 @@ class NullLit {
   }
 }
 
-class BoolLit {
+struct BoolLit {
   def init(value Bool) {
     self.value = value
   }
@@ -495,7 +495,7 @@ class BoolLit {
   }
 }
 
-class IntLit {
+struct IntLit {
   def init(value Int64) {
     self.value = value
   }
@@ -509,7 +509,7 @@ class IntLit {
   }
 }
 
-class FloatLit {
+struct FloatLit {
   def init(value Float64) {
     self.value = value
   }
@@ -523,7 +523,7 @@ class FloatLit {
   }
 }
 
-class StrLit {
+struct StrLit {
   def init(value String) {
     self.value = value
   }
@@ -539,7 +539,7 @@ class StrLit {
 
 // A `?` parameter, or `?NNN` with its 1-based index (`index` 0 for a
 // bare `?`).
-class Param {
+struct Param {
   def init(index Int64) {
     self.index = index
   }
@@ -557,7 +557,7 @@ class Param {
 }
 
 // A column reference, qualified through `parts` (`["a"]`, `["t", "a"]`).
-class Column {
+struct Column {
   def init(parts Array[String]) {
     self.parts = parts
   }
@@ -571,7 +571,7 @@ class Column {
   }
 }
 
-class Unary {
+struct Unary {
   def init(op UnOp, operand Expr) {
     self.op = op
     self.operand = operand
@@ -597,7 +597,7 @@ class Unary {
   }
 }
 
-class Binary {
+struct Binary {
   def init(op BinOp, left Expr, right Expr) {
     self.op = op
     self.left = left
@@ -614,7 +614,7 @@ class Binary {
 }
 
 // `value [NOT] LIKE pattern`. (The ESCAPE clause is not supported.)
-class Like {
+struct Like {
   def init(value Expr, pattern Expr, negated Bool) {
     self.value = value
     self.pattern = pattern
@@ -634,7 +634,7 @@ class Like {
 }
 
 // `value [NOT] BETWEEN low AND high`.
-class Between {
+struct Between {
   def init(value Expr, low Expr, high Expr, negated Bool) {
     self.value = value
     self.low = low
@@ -656,7 +656,7 @@ class Between {
 
 // `value [NOT] IN (choices)`. An IN subquery is one `Subquery` choice —
 // `x IN (SELECT ...)` parses to choices [Subquery(...)].
-class InTest {
+struct InTest {
   def init(value Expr, choices Array[Expr], negated Bool) {
     self.value = value
     self.choices = choices
@@ -682,7 +682,7 @@ class InTest {
 }
 
 // `value IS [NOT] NULL|TRUE|FALSE`.
-class IsTest {
+struct IsTest {
   def init(value Expr, target IsKind, negated Bool) {
     self.value = value
     self.target = target
@@ -710,7 +710,7 @@ class IsTest {
 
 // A function call: `name(args)`, with `star` for a `*` argument
 // (`COUNT(*)`) and `distinct` for `COUNT(DISTINCT x)`.
-class FuncCall {
+struct FuncCall {
   def init(name String, star Bool, distinct Bool, args Array[Expr]) {
     self.name = name
     self.star = star
@@ -736,7 +736,7 @@ class FuncCall {
 
 // A CASE expression: `CASE [operand] WHEN cond THEN value ... [ELSE
 // e] END`. The optional operand and ELSE value ride as 0-or-1 arrays.
-class CaseExpr {
+struct CaseExpr {
   def init(operand_e Array[Expr], whens Array[(Expr, Expr)], else_e Array[Expr]) {
     self.operand_e = operand_e
     self.whens = whens
@@ -763,7 +763,7 @@ class CaseExpr {
 // CAST(value AS type_name); the type name keeps its source spelling
 // (`VARCHAR(255)`, `DOUBLE PRECISION` shape aside — one identifier
 // plus an optional parenthesized parameter list).
-class Cast {
+struct Cast {
   def init(value Expr, type_name String) {
     self.value = value
     self.type_name = type_name
@@ -779,7 +779,7 @@ class Cast {
 }
 
 // EXISTS (SELECT ...).
-class Exists {
+struct Exists {
   def init(query Stmt) {
     self.query = query
   }
@@ -794,7 +794,7 @@ class Exists {
 }
 
 // A scalar subquery in expression position.
-class Subquery {
+struct Subquery {
   def init(query Stmt) {
     self.query = query
   }
@@ -810,7 +810,7 @@ class Subquery {
 
 // Explicit parentheses from the source text, kept so the rendering
 // shows the grouping the writer wrote.
-class Paren {
+struct Paren {
   def init(inner Expr) {
     self.inner = inner
   }

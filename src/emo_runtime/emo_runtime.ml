@@ -351,12 +351,12 @@ let field obj name =
       | Some v -> v
       | None ->
           failwith
-            (Printf.sprintf "`%s` has no field `%s`" i.Emo_eval.iclass.cname
+            (Printf.sprintf "`%s` has no field `%s`" i.Emo_eval.istruct.cname
                name))
   | other -> failwith (type_error other "an instance")
 
 let exception_new (message : Emo_eval.value) : Emo_eval.value =
-  let exception_class =
+  let exception_struct =
     {
       Emo_eval.cname = "Exception";
       cinit = None;
@@ -366,7 +366,7 @@ let exception_new (message : Emo_eval.value) : Emo_eval.value =
   in
   Emo_eval.Instance
     {
-      iclass = exception_class;
+      istruct = exception_struct;
       ifields =
         [ ("message", message); ("data", Emo_eval.Map (Emo_eval.fresh_map ())) ];
     }
@@ -805,7 +805,7 @@ let method_call self name args =
       match self with
       | Emo_eval.Obj o -> (
           match Hashtbl.find_opt o.Emo_eval.omethods name with
-          (* Compiled class methods take [self] first; the table's arity
+          (* Compiled struct methods take [self] first; the table's arity
              counts the declared parameters only. *)
           | Some (_arity, f) -> f (self :: args)
           | None ->
@@ -817,7 +817,7 @@ let method_call self name args =
             (Printf.sprintf "NoMethodError: `%s` has no method `%s`"
                (Emo_eval.type_name self) name))
 
-(* First-class functions (compiled blocks and defs passed around). *)
+(* First-struct functions (compiled blocks and defs passed around). *)
 let apply_value f args =
   match f with
   | Emo_eval.CompiledFn c -> c.Emo_eval.fapply args

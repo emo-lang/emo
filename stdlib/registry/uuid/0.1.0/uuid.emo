@@ -112,7 +112,7 @@ def err_at(at Int64, what String) String {
   return "uuid: " + what + " at byte " + at.to_string()
 }
 
-class Uuid {
+struct Uuid {
   def init(data Bytes) {
     if data.length() != 16 {
       raise Exception.new(message: "uuid: a UUID is 16 bytes, got " + data.length().to_string())

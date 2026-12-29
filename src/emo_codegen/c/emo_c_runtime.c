@@ -1642,14 +1642,14 @@ int emo_is_instance(emo_value v) { return emo_cell_kind(v) == EMO_INSTANCE; }
 emo_value emo_instance_field(emo_value instance, int64_t i) {
   instance = emo_expect_kind(instance, EMO_INSTANCE);
   if (i < 0 || i >= (int64_t)((const emo_vtable *)*emo_payload(instance))->field_count)
-    emo_fatal("a field index is out of range for its class");
+    emo_fatal("a field index is out of range for its struct");
   return (emo_value)emo_payload(instance)[i + 1];
 }
 
 void emo_set_field(emo_value instance, int64_t i, emo_value v) {
   instance = emo_expect_kind(instance, EMO_INSTANCE);
   if (i < 0 || i >= (int64_t)((const emo_vtable *)*emo_payload(instance))->field_count)
-    emo_fatal("a field index is out of range for its class");
+    emo_fatal("a field index is out of range for its struct");
   /* the write barrier (CHECK.md): the instance owns its field, so the
      store retains the new value and releases the overwritten one */
   emo_retain(v);
@@ -1658,13 +1658,13 @@ void emo_set_field(emo_value instance, int64_t i, emo_value v) {
   emo_release((emo_value)old);
 }
 
-bool emo_is_class(emo_value instance, const emo_vtable *vt) {
+bool emo_is_struct(emo_value instance, const emo_vtable *vt) {
   if (emo_cell_kind(instance) != EMO_INSTANCE) return false;
   return (const emo_vtable *)*emo_payload(instance) == vt;
 }
 
 /* The name-to-slot map is immutable per vtable, and interpreted code
-   reads the same few fields of the same few classes over and over — a
+   reads the same few fields of the same few structs over and over — a
    direct-mapped memo answers the repeats without the strcmp scan; any
    miss falls back to it. */
 typedef struct {
@@ -1690,7 +1690,7 @@ emo_value emo_field_by_name(emo_value instance, const char *name) {
       return (emo_value)emo_payload(instance)[i + 1];
     }
   fprintf(stderr, "runtime error: no field `%s` on #%s\n", name,
-          vt->class_name);
+          vt->struct_name);
   exit(70);
 }
 
@@ -2551,7 +2551,7 @@ bool emo_eq_dyn(emo_value a, emo_value b) {
     return true;
   }
   case EMO_INSTANCE: {
-    /* Same class (vtable identity) and equal fields. */
+    /* Same struct (vtable identity) and equal fields. */
     if (*emo_payload(a) != *emo_payload(b)) return false;
     int64_t n = ((const emo_vtable *)*emo_payload(a))->field_count;
     for (int64_t i = 0; i < n; i++)
@@ -2655,9 +2655,9 @@ static void emo_debug_dyn(emo_value v, FILE *out);
 
 /* The entry module renders bare — the interpreter names the entry
    file's module nothing, so `main.Local` renders as `#Local(...)`; a
-   class in a `main/` subdirectory keeps its full path. */
-static const char *emo_class_display(const emo_vtable *vt) {
-  const char *n = vt->class_name;
+   struct in a `main/` subdirectory keeps its full path. */
+static const char *emo_struct_display(const emo_vtable *vt) {
+  const char *n = vt->struct_name;
   if (strncmp(n, "main.", 5) == 0 && strchr(n + 5, '.') == NULL) return n + 5;
   return n;
 }
@@ -2748,8 +2748,8 @@ static void emo_render_dyn(emo_value v, FILE *out) {
   case EMO_INSTANCE: {
     const emo_vtable *vt = (const emo_vtable *)*emo_payload(v);
     /* Structural rendering, byte-identical with the interpreter: a
-       class's own `to_string` answers only an explicit call. */
-    fprintf(out, "#%s(", emo_class_display(vt));
+       struct's own `to_string` answers only an explicit call. */
+    fprintf(out, "#%s(", emo_struct_display(vt));
     for (int64_t i = 0; i < vt->field_count; i++) {
       if (i > 0) fputs(", ", out);
       fprintf(out, "%s: ", vt->field_names[i]);
@@ -3399,7 +3399,7 @@ static emo_value emo_deep_copy(emo_value v) {
     return copy;
   }
   case EMO_INSTANCE: {
-    /* the class stays, the fields are copied (the interpreter's rule) */
+    /* the struct stays, the fields are copied (the interpreter's rule) */
     const emo_vtable *vt = (const emo_vtable *)*emo_payload(v);
     emo_value copy = emo_instance_new(vt, vt->field_count);
     for (int64_t i = 0; i < vt->field_count; i++)

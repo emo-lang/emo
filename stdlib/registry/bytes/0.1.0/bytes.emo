@@ -9,7 +9,7 @@
 // answers the accumulation without draining it.
 
 // Reads from a string held in memory.
-class Reader {
+struct Reader {
   def init(data String) {
     self.data = data
     self.pos = Box.new(0)
@@ -34,7 +34,7 @@ class Reader {
 // an exact-length buffer — linear — and leaves the deque intact by
 // rotating it (pop the front, push it back), so the call is not
 // draining.
-class Sink {
+struct Sink {
   def init() {
     const chunks List[String] = List.new([])
     self.chunks = chunks

@@ -91,7 +91,7 @@ def quantile(xs Array[Float64], p Float64) Float64 {
 
 // The summary the descriptive charts print: the count, the mean, the
 // sample standard deviation, and the five-number quantile summary.
-class Describe {
+struct Describe {
   def init(n Int64, mean Float64, std Float64, min Float64, q1 Float64, median Float64, q3 Float64, max Float64) {
     self.n = n
     self.mean = mean
@@ -134,7 +134,7 @@ def describe(xs Array[Float64]) Describe {
 // A histogram's binning: even widths across the values' own span. The
 // rule and the error are the `hist` mark's — `mark.bin_index` is the
 // one bin counter — so a column and a mark built from it always agree.
-class Bins {
+struct Bins {
   def init(lo Float64, width Float64, counts Array[Float64]) {
     self.lo = lo
     self.width = width
@@ -183,7 +183,7 @@ def histogram_bins(xs Array[Float64], bins Int64) Bins {
 
 // The ECDF as two parallel arrays: the ascending values and the
 // cumulative proportion i/n each one reaches.
-class Ecdf {
+struct Ecdf {
   def init(xs Array[Float64], ps Array[Float64]) {
     self.xs = xs
     self.ps = ps
@@ -208,7 +208,7 @@ def ecdf(xs Array[Float64]) Ecdf {
 // The box plot's numbers: the quartiles, the whiskers at the most
 // extreme values still inside 1.5·IQR of the quartiles, and the points
 // beyond them (the fliers).
-class BoxStats {
+struct BoxStats {
   def init(lo Float64, q1 Float64, median Float64, q3 Float64, hi Float64, mean Float64, fliers Array[Float64]) {
     self.lo = lo
     self.q1 = q1
@@ -366,7 +366,7 @@ def silverman(xs Array[Float64]) Float64 {
 // The OLS fit of y on x: the line, the residual spread, the standard
 // errors of both coefficients, and the share of variance the line
 // explains. The confidence band reads through `ols_band`.
-class Ols {
+struct Ols {
   def init(slope Float64, intercept Float64, n Int64, s Float64, se_slope Float64, se_intercept Float64, r2 Float64, x_mean Float64, sxx Float64) {
     self.slope = slope
     self.intercept = intercept
@@ -561,7 +561,7 @@ def exp(x Float64) Float64 {
 // The Gaussian KDE over a caller's grid: at each grid point, the
 // average of the kernels the observations seed, each scaled by the
 // bandwidth the caller chose (the chart layer's bandwidth rule).
-class Kde {
+struct Kde {
   def init(xs Array[Float64], density Array[Float64]) {
     self.xs = xs
     self.density = density

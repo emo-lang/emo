@@ -33,7 +33,7 @@ foreign def ui_autotest_arm() Void = "ui_autotest_arm"
 // The recursive type follows the xml package's shape: the interface
 // carries the uniform accessors (it cannot name itself, so children
 // live on the concrete container), and `is()` narrows to the concrete
-// class where the structure is read.
+// struct where the structure is read.
 interface VNode {
   def kind() String
   def text() String
@@ -41,7 +41,7 @@ interface VNode {
   def style() Map[String, Float64]
 }
 
-class VControl {
+struct VControl {
   def init(kind String, text String, tag Int64, style Map[String, Float64]) {
     self.kind = kind
     self.text = text
@@ -66,7 +66,7 @@ class VControl {
   }
 }
 
-class VColumn {
+struct VColumn {
   def init(style Map[String, Float64], children Array[VNode]) {
     self.style = style
     self.children = children
@@ -154,7 +154,7 @@ def style_num(style Map[String, Float64], key String,
 // ---- Layout: vertical column, positions computed here in Emo ----
 // Every backend places pixels from these commands; none of them lays
 // anything out.
-class Draw {
+struct Draw {
   def init(kind String, text String, tag Int64,
            x Float64, y Float64, w Float64, h Float64) {
     self.kind = kind
@@ -169,7 +169,7 @@ class Draw {
 
 // Layout's result: the commands so far plus the column's running
 // cursor, bundled because a def returns one value.
-class Laid {
+struct Laid {
   def init(cmds Array[Draw], cursor Float64) {
     self.cmds = cmds
     self.cursor = cursor

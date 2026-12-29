@@ -247,7 +247,7 @@ def out_f64(kind Int64, bits Int64) Int64 {
 }
 
 // bits from (sign, exp, mant) in the decompose units. exp < −1022 with
-// a full mantissa re-classes to the min-normal classes (the grid is
+// a full mantissa re-structs to the min-normal structs (the grid is
 // contiguous); exp below −1074 is mul/div's underflow, rounded onto
 // the subnormal grid once — [err_ratio] is the exact value's residue
 // in mantissa-ulp units (the two-product's low word, or the division's

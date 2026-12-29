@@ -2,7 +2,7 @@
 // the verb that starts a program the filesystem names. The image's
 // bytes are read from the volume through the filesystem service into a
 // scratch run, parsed the boot loader's way (user.emo's checks — the
-// magic, the class, the machine, the program-header table's shape),
+// magic, the struct, the machine, the program-header table's shape),
 // and its loadable segments are copied into a run of the allocator's
 // blocks: one contiguous run for the whole image, each segment at the
 // offset its link address names, mapped into the child's own table at

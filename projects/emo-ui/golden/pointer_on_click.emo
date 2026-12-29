@@ -6,7 +6,7 @@
 //
 //   emo run pointer_on_click.emo   -> exits 1 with E3010
 
-class Pm {
+struct Pm {
   def init(kind Int64) {
     self.kind = kind
   }

@@ -198,7 +198,7 @@ p[0].close()
 非缓冲：每次 `read` 和 `write` 都直接进内核。
 
 ```emo
-class File {
+struct File {
   def fd() Int64
   def read(n Int64) String
   def write(data String) Int64

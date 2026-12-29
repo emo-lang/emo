@@ -24,9 +24,9 @@ in the manifest's `deps` block.
 - **A moment is a `Time` of UTC epoch milliseconds.** `Int64` millis
   is the coarsest resolution every hosted target's wall clock honestly
   carries (Node's `Date.now` pins the floor), and it survives Int64
-  past any date that matters. A `Time` is an immutable class value:
+  past any date that matters. A `Time` is an immutable struct value:
   two instances with equal content are `==`, and one crosses a process
-  boundary as a snapshot copy like any class value.
+  boundary as a snapshot copy like any struct value.
 - **A duration is a plain `Int64` of milliseconds.** No wrapper type —
   the arithmetic the package wants is the arithmetic every target
   shares. The conversion family (`time.seconds(2)`, `time.days(3)`, …)

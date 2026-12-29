@@ -28,7 +28,7 @@ import "emo/ui_fb_win"
 // A surface that counts what the core hands it and keeps no pixels: the
 // metal's registry carries no canvas, and a probe needs the calls to
 // lower, not the words.
-class Tally {
+struct Tally {
   def init(width Int64, height Int64) {
     self.width = width
     self.height = height

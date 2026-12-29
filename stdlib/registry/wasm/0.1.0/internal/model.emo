@@ -20,7 +20,7 @@
 // way the spec's context is complete before any rule applies. Function
 // bodies and constant expressions type through reader.emo's validator.
 
-class FuncType {
+struct FuncType {
   def init(params Array[Int64], results Array[Int64]) {
     self.params = params
     self.results = results
@@ -694,7 +694,7 @@ def data_section(data Bytes, pos Int64, limit Int64, dc Int64) (Bool, String, In
 //   declared        the function indices outside the code and start
 //                   sections: ref.func may name only these
 
-class Mod {
+struct Mod {
   def init(tc internal.types.TypeCtx, funcs Array[Int64], n_imp_funcs Int64, globals Array[Int64], global_mut Array[Int64], n_imp_globals Int64, tables Array[Int64], imp_mems Array[Int64], n_mems Int64, exports Array[String], dc Int64, elems Array[Int64], declared Array[Int64]) {
     self.tc = tc
     self.funcs = funcs

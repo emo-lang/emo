@@ -19,7 +19,7 @@ import "float"
 // question before the caller builds the record. The level methods take
 // the message alone (`info(msg)` for a record with no attributes); the
 // `_with` form adds the attrs, the `http.request`/`request_with`
-// pairing — a class holds one def per name.
+// pairing — a struct holds one def per name.
 //
 // Attrs are a Map[String, Attr]: typed values (`slog.text`,
 // `slog.i64`, `slog.f64`, `slog.bool`) that both formats render by
@@ -48,7 +48,7 @@ enum AttrKind { text, i64, f64, bool }
 // value by its kind: JSON quotes text and leaves numbers and booleans
 // bare; logfmt renders text by its quoting rule and leaves numbers and
 // booleans bare.
-class Attr {
+struct Attr {
   def init(kind AttrKind, text String, i64 Int64, f64 Float64, flag Bool) {
     self.kind = kind
     self.text = text
@@ -76,7 +76,7 @@ def bool(v Bool) Attr {
 
 // ---- the logger ----
 
-class Logger {
+struct Logger {
   def init(name String, min Level, format Format) {
     check_name(name)
     self.name = name

@@ -3,7 +3,7 @@
 // hosted target. The same `PointerEvent` value and the same one-tag-per-
 // name factory are what every backend's painter delivers into.
 
-class P {
+struct P {
   def init(kind Int64, x Float64, y Float64, dx Float64, dy Float64,
            mods Int64) {
     self.kind = kind
@@ -39,7 +39,7 @@ class P {
   }
 }
 
-class Model {
+struct Model {
   def init(x Float64, y Float64) {
     self.x = x
     self.y = y

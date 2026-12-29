@@ -165,7 +165,7 @@ def slot_checks() {
   ], ui.style())
   const swapped = box.layout_of(ui.diff(controls(), plain), 200.0, 60.0)
   check(!swapped[0].slot().kept() && swapped[0].slot().was() == 0,
-    "a leaf whose class changed is not kept, and names the one it displaces")
+    "a leaf whose struct changed is not kept, and names the one it displaces")
 
   const blank = box.layout_of(ui.fresh(ui.column([
     ui.spacer(ui.style()),

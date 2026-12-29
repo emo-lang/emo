@@ -99,7 +99,7 @@ v.scard(key)                      // (R, Int64)
 
 ## 回复：`Reply` 树
 
-`v.command(args)` 与携带缺席的门回答一个 `Reply`——一个 interface，客户能收到的每种 RESP2 类型对应一个类。简单字符串与 bulk 字符串同为一类：线上画的那条区分线，调用者并不需要。
+`v.command(args)` 与携带缺席的门回答一个 `Reply`——一个 interface，客户能收到的每种 RESP2 类型对应一个 struct。简单字符串与 bulk 字符串同为一类：线上画的那条区分线，调用者并不需要。
 
 ```emo
 enum ReplyKind { rnull, rstring, rint, rarray }
@@ -113,7 +113,7 @@ interface Reply {
 }
 ```
 
-`kind()` 与 `is_null?()` 不靠猜地分辨;`as_*` 访问器是调用者的断言——`get(key).as_string()` 只有在该键确实存着字符串时才是正确的代码——断言失败就 raise,json 的规矩。容器经 `is()` 窄化进具体类(`valkey.ReplyArray`)，其上 `as_array()` 列出元素，字段随行。
+`kind()` 与 `is_null?()` 不靠猜地分辨;`as_*` 访问器是调用者的断言——`get(key).as_string()` 只有在该键确实存着字符串时才是正确的代码——断言失败就 raise,json 的规矩。容器经 `is()` 窄化进具体 struct (`valkey.ReplyArray`)，其上 `as_array()` 列出元素，字段随行。
 
 ```emo
 case v.command(["OBJECT", "ENCODING", "greeting"]) {

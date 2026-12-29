@@ -1,8 +1,8 @@
 // Directives stack. The lines closest to the declaration expand first,
 // and each macro receives the previous application's result — so the
-// three derivations below land on one class: `@keys` first, then
-// `@describe` sees the keys-enriched class, then `@eq` sees both. The
-// expansion reads like one hand-written class carrying all three methods
+// three derivations below land on one struct: `@keys` first, then
+// `@describe` sees the keys-enriched struct, then `@eq` sees both. The
+// expansion reads like one hand-written struct carrying all three methods
 // (see it yourself with `emo dump main.emo`).
 //
 // The spelling around applications is checked like any syntax: one macro
@@ -80,7 +80,7 @@ def keys(f Syntax) Syntax {
 // @describe
 // @eq
 // @keys
-class Order {
+struct Order {
   def init(id Int64, item String, qty Int64) {
     self.id = id
     self.item = item

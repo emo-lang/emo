@@ -77,16 +77,16 @@ package references beside this file.
   — pinned byte for byte on every hosted target, the way the tree itself
   is. *Identity is position and kind:* a child without a key continues
   the unkeyed child that held its position among its unkeyed siblings
-  when the two are of the same class, so an unkeyed list keeps its
+  when the two are of the same struct, so an unkeyed list keeps its
   widgets while nothing moves and a keyed sibling arriving or leaving
   leaves the unkeyed positions alone. A key overrides position:
   `ui.keyed(key, node)` names a child across a reorder, an arrival or a
-  leave. A slot whose class changed is replaced, not continued, whatever
+  leave. A slot whose struct changed is replaced, not continued, whatever
   its key; two children under one key raise rather than pick the first.
   *The key is the node's own:* a field on each of the core's eight node
-  classes, set through `ui.keyed`, which answers the node it is given
+  structs, set through `ui.keyed`, which answers the node it is given
   carrying the key — not a slot on `Style`, because identity is not a
-  layout property, and not a wrapper node class, because every backend's
+  layout property, and not a wrapper node struct, because every backend's
   `is()` walk (the framebuffer's included) would have had to learn to
   unwrap it. The backends that keep widgets — AppKit, GTK, the DOM —
   keep what the diff keeps; the terminal and the framebuffer repaint

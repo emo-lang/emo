@@ -16,7 +16,7 @@ import "emo/ui_fb"
 // declares `riscv64` and the canvas does not, and a hosted consumer
 // takes both.
 
-class Canvas {
+struct Canvas {
   def init(width Int64, height Int64) {
     self.width = width
     self.height = height

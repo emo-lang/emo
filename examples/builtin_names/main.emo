@@ -1,5 +1,5 @@
-// The static receiver: the class is named, the method is called
-// directly — a builtin-named method must still reach the class.
+// The static receiver: the struct is named, the method is called
+// directly — a builtin-named method must still reach the struct.
 const direct = internal.coll.make(3)
 println(direct.length())
 println(direct.get(1))
@@ -9,7 +9,7 @@ println(direct.to_string())
 println(direct.normal())
 
 // The run-time receiver: a Box read leaves the type open, so the
-// dispatch tests the classes carrying the name and falls to the
+// dispatch tests the structs carrying the name and falls to the
 // builtin only when none matches.
 const held = Box.new(internal.coll.make(7))
 println(held.read().length())

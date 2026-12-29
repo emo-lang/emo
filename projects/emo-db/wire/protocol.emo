@@ -35,7 +35,7 @@ const ssl_request = 80877103
 const gssenc_request = 80877104
 const cancel_request = 80877102
 
-class Startup {
+struct Startup {
   def init(code Int64, params Map[String, String]) {
     self.code = code
     self.params = params

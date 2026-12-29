@@ -30,7 +30,7 @@ interface VNode {
   def style() Map[String, Float64]
 }
 
-class VLeaf {
+struct VLeaf {
   def init(kind String, text String, style Map[String, Float64]) {
     self.kind = kind
     self.text = text
@@ -50,7 +50,7 @@ class VLeaf {
   }
 }
 
-class VColumn {
+struct VColumn {
   def init(style Map[String, Float64], children Array[VNode]) {
     self.style = style
     self.children = children
@@ -107,7 +107,7 @@ def view(nodes Int64) VNode {
 
 // ---- Layout: the depth-first walk, commands accumulated by append ----
 
-class Draw {
+struct Draw {
   def init(kind String, text String, y Float64) {
     self.kind = kind
     self.text = text
@@ -115,7 +115,7 @@ class Draw {
   }
 }
 
-class Laid {
+struct Laid {
   def init(cmds Array[Draw], cursor Float64) {
     self.cmds = cmds
     self.cursor = cursor
@@ -195,7 +195,7 @@ def on_event_scoped(nodes Int64, tag Int64, count Int64) Int64 {
 
 // ---- The measurement ----
 
-class Growth {
+struct Growth {
   def init(per Int64, ids Int64) {
     self.per = per
     self.ids = ids

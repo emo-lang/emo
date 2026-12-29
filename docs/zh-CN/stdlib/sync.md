@@ -26,7 +26,7 @@ import "sync"
 ## 接口面
 
 ```emo
-class WaitGroup {
+struct WaitGroup {
   def init(n Int64)
   def done() Void
   def wait() Void

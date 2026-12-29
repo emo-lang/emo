@@ -158,7 +158,7 @@ def paint(s ui_fb.Surface, f ui_fb.raster.Strike, title String, focused Bool,
 // window's reader (the keys reach it before any click), and no wire
 // yet tells it when the focus moves on — the dock's lit tile carries
 // the same gap (A12.2).
-class Chrome {
+struct Chrome {
   def init(inner ui_fb.Surface, f ui_fb.raster.Strike, title String) {
     self.inner = inner
     self.title = title
@@ -213,7 +213,7 @@ class Chrome {
   def store(x Int64, y Int64, word Int64) {
     // The forward this method owes the interface is withheld on the
     // wasm backend's account (emo-desktop M30, A30.1): the interface
-    // call to `store` in a program that carries this class emits an
+    // call to `store` in a program that carries this struct emits an
     // invalid module (the fallthru's extra element, the fourth
     // lowering bug of the family CHECK.md records). Nothing stores
     // into a chrome — the windows paint through fill, blend and ink —
@@ -227,7 +227,7 @@ class Chrome {
 }
 
 // The constructor, as a def: a riscv64 program names no other module's
-// class in value position (the emitter's type-reference rule), so a
+// struct in value position (the emitter's type-reference rule), so a
 // consumer takes the chrome from this — the window factory's own shape.
 def chrome(inner ui_fb.Surface, f ui_fb.raster.Strike,
            title String) Chrome {

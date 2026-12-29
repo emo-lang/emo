@@ -5,7 +5,7 @@ import "time"
 // style — a request reads like any other function call. Serving HTTP
 // is the httpd package's half of the wire.
 
-class HttpRequest {
+struct HttpRequest {
   def init(method String, path String, headers Array[(String, String)], body String) {
     self.method = method
     self.path = path
@@ -18,7 +18,7 @@ class HttpRequest {
   }
 }
 
-class HttpResponse {
+struct HttpResponse {
   def init(status Int64, headers Array[(String, String)], body String) {
     self.status = status
     self.headers = headers
@@ -30,7 +30,7 @@ class HttpResponse {
   }
 }
 
-// Constructors for the two message types: classes are constructed
+// Constructors for the two message types: structs are constructed
 // through lowercase factories, so callers never reach into `.new` from
 // another module.
 def response(status Int64, headers Array[(String, String)], body String) HttpResponse {
@@ -82,7 +82,7 @@ def delete(url String) (R, HttpResponse) {
 // `with_timeout`, or `with_header`. A bound client sends every request
 // through the proxy `with_proxy` stated; an unbound one takes
 // `request`'s route, direct. The calls are the package's own six.
-class Client {
+struct Client {
   def init(proxy String, timeout Float64, bound Bool, headers Array[(String, String)]) {
     self.proxy = proxy
     self.timeout = timeout

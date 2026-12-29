@@ -49,6 +49,7 @@ let keyword_spelling = function
   | Tok.Const -> "const"
   | Tok.Var -> "var"
   | Tok.Class -> "class"
+  | Tok.Struct -> "struct"
   | Tok.Emo -> "emo"
   | Tok.Interface -> "interface"
   | Tok.Enum -> "enum"
@@ -1839,20 +1840,20 @@ and validate_and_attach pending item =
             "`#macro` is declared twice on this declaration"
         else ();
         dup_check ()
-    | Ast.Item_class _ ->
+    | Ast.Item_struct _ ->
         (* the derive seat (docs/macros.md, step 3): applications
-           transform the class; the role side stays def-only — a macro is
+           transform the struct; the role side stays def-only — a macro is
            a def *)
         if roles <> [] then
           error "E2031" (List.hd roles).Ast.directive_span
-            "`#macro` declares a def a macro — a class takes applications only";
+            "`#macro` declares a def a macro — a struct takes applications only";
         dup_check ()
     | Ast.Item_stmt _ ->
         error "E2031" first.Ast.directive_span
           "a directive attaches to a declaration, not to a statement"
     | _ ->
         error "E2031" first.Ast.directive_span
-          "a directive attaches to a def or class");
+          "a directive attaches to a def or struct");
     { item with Ast.directives = pending }
 
 and parse_item st =
@@ -1882,7 +1883,7 @@ and parse_item_decl st =
       end_statement st;
       { Ast.item_span; item_desc = Ast.Item_import name; directives = [] }
   | Tok.Keyword Tok.Def ->
-      let d = parse_def st ~in_class:false in
+      let d = parse_def st ~in_struct:false in
       {
         Ast.item_span = d.Ast.def_span;
         item_desc = Ast.Item_def d;
@@ -1935,13 +1936,20 @@ and parse_item_decl st =
             };
         directives = [];
       }
-  | Tok.Keyword Tok.Class ->
-      let c = parse_class st in
+  | Tok.Keyword Tok.Struct ->
+      let c = parse_struct st in
       {
-        Ast.item_span = c.Ast.class_span;
-        item_desc = Ast.Item_class c;
+        Ast.item_span = c.Ast.struct_span;
+        item_desc = Ast.Item_struct c;
         directives = [];
       }
+  | Tok.Keyword Tok.Class ->
+      let span = item_span in
+      ignore (parse_struct st);
+      error "E2001" span
+        "`class` is reserved for mutable reference objects; use `struct` for \
+         an immutable value type"
+        ~hint:"a value type is declared `struct Name { ... }`"
   | Tok.Keyword Tok.Emo
     when (Emo_lexer.Stream.peek_ahead st.stream 1).Tok.kind <> Tok.Op Tok.Dot ->
       (* `emo Name { ... }` declares a group; `emo.file_read(...)` is an
@@ -2012,7 +2020,7 @@ and check_snake st tok what ~allow_question =
           (Printf.sprintf "only def names may end in `?`; a %s cannot" what)
   | _ -> ()
 
-and parse_def st ~in_class =
+and parse_def st ~in_struct =
   let def_tok = peek st in
   advance st |> ignore;
   let name, name_span =
@@ -2027,13 +2035,13 @@ and parse_def st ~in_class =
   in
   refuse_type_params st "a def";
   if name = "init" then (
-    if not in_class then
+    if not in_struct then
       error "E2010" name_span
-        "`init` is a constructor; it can only be defined in a class body";
+        "`init` is a constructor; it can only be defined in a struct body";
     let def_params = parse_params st in
     if (not (newline_before st)) && starts_type st then
       error "E2011" (span st) "`init` takes no return type declaration"
-        ~hint:"`init` returns the class it constructs";
+        ~hint:"`init` returns the struct it constructs";
     let saved_in_init = st.in_init in
     let saved_valued = st.in_valued_function in
     st.in_init <- true;
@@ -2076,8 +2084,8 @@ and parse_def_body st =
     error "E2001" (span st)
       "the def's body must open with `{` on the signature's line"
 
-(* The type parameter list after a class's name — `[T, U]`: type names the
-   class's own signatures may then use as types. Each is a type name
+(* The type parameter list after a struct's name — `[T, U]`: type names the
+   struct's own signatures may then use as types. Each is a type name
    (UpperCamel, the rule every type position follows), and each names one
    type: a repeat is refused. *)
 and parse_type_params st : string list =
@@ -2094,7 +2102,7 @@ and parse_type_params st : string list =
           if String.equal seen name then
             error "E2041" name_span
               (Printf.sprintf
-                 "the type parameter `%s` is declared twice in this class" name)
+                 "the type parameter `%s` is declared twice in this struct" name)
               ~hint:"each type parameter names one type")
         !names;
       names := name :: !names;
@@ -2109,59 +2117,59 @@ and parse_type_params st : string list =
     expect_op st Tok.RBracket "`]`" |> ignore;
     List.rev !names)
 
-(* Only a class declares type parameters. Anything else whose name is
+(* Only a struct declares type parameters. Anything else whose name is
    followed by the bracket list — an interface, an enum, a group, a def — is
    refused by name, before the body's `{` or the parameter list is reported
    missing. [what] is the noun phrase the diagnostic names it by. *)
 and refuse_type_params st what =
   if at_op st Tok.LBracket then
     error "E2042" (span st)
-      (Printf.sprintf "only a class declares type parameters; %s takes none"
+      (Printf.sprintf "only a struct declares type parameters; %s takes none"
          what)
-      ~hint:"a type parameter belongs to the class whose signatures use it"
+      ~hint:"a type parameter belongs to the struct whose signatures use it"
 
-and parse_class st =
-  let class_tok = peek st in
+and parse_struct st =
+  let struct_tok = peek st in
   advance st |> ignore;
-  let class_name, _ = parse_type_name st "class" in
-  let class_type_params = parse_type_params st in
+  let struct_name, _ = parse_type_name st "struct" in
+  let struct_type_params = parse_type_params st in
   if at_op st Tok.LBrace && newline_before st then
-    error "E2001" (span st) "the class body must open on the class's line";
+    error "E2001" (span st) "the struct body must open on the struct's line";
   expect_op st Tok.LBrace "`{`" |> ignore;
   let body = Emo_lexer.Stream.position st.stream in
   let defs =
     parse_members st body
       (function Tok.Keyword Tok.Def -> true | _ -> false)
-      "class members are separated by newlines"
+      "struct members are separated by newlines"
       (fun t ->
-        Printf.sprintf "expected a `def` in the class body, found %s"
+        Printf.sprintf "expected a `def` in the struct body, found %s"
           (describe_kind t))
-      (fun st -> parse_def st ~in_class:true)
+      (fun st -> parse_def st ~in_struct:true)
   in
-  let inits, class_methods =
+  let inits, struct_methods =
     List.partition (fun d -> d.Ast.def_name = "init") defs
   in
   if at_eof st then error "E2001" (span st) "expected `}`, found end of input";
   let close_span = span st in
   expect_op st Tok.RBrace "`}`" |> ignore;
-  let class_init =
+  let struct_init =
     match inits with
     | [ init ] -> Some init
     | [] -> None
     | _ :: duplicate :: _ ->
         error "E2014" duplicate.Ast.def_span
-          "a class can only declare one `init`"
+          "a struct can only declare one `init`"
           ~hint:"fields come into existence in `init`; merge the constructors"
   in
-  let class_span = merge_span class_tok.Tok.span close_span in
+  let struct_span = merge_span struct_tok.Tok.span close_span in
   {
-    Ast.class_span;
-    class_name;
-    class_type_params;
-    class_init;
-    class_methods;
-    class_fields =
-      (match class_init with
+    Ast.struct_span;
+    struct_name;
+    struct_type_params;
+    struct_init;
+    struct_methods;
+    struct_fields =
+      (match struct_init with
       | Some init -> collect_fields init.Ast.def_body
       | None -> []);
   }
@@ -2222,7 +2230,7 @@ and parse_emo_group st =
           (describe_kind t))
       (fun st ->
         match kind st with
-        | Tok.Keyword Tok.Def -> `Def (parse_def st ~in_class:false)
+        | Tok.Keyword Tok.Def -> `Def (parse_def st ~in_struct:false)
         | _ -> (
             let const_tok = span st in
             match parse_stmt st with
@@ -2795,8 +2803,8 @@ let parse_expr_source ~file ~source =
 let resync st =
   let is_item_start = function
     | Tok.Keyword
-        ( Tok.Def | Tok.Class | Tok.Interface | Tok.Enum | Tok.Emo | Tok.Const
-        | Tok.Var ) ->
+        ( Tok.Def | Tok.Struct | Tok.Class | Tok.Interface | Tok.Enum | Tok.Emo
+        | Tok.Const | Tok.Var ) ->
         true
     | _ -> false
   in
@@ -2810,13 +2818,14 @@ let resync st =
   loop true
 
 (* Whether the item at the cursor is a declaration that holds a body in
-   braces — a class, an interface, an enum, or an `emo` group — read past
+   braces — a struct, an interface, an enum, or an `emo` group — read past
    the directive lines attached above it. *)
 let holds_body st =
   let rec look i =
     match (Emo_lexer.Stream.peek_ahead st.stream i).Tok.kind with
     | Tok.Directive _ -> look (i + 1)
-    | Tok.Keyword (Tok.Class | Tok.Interface | Tok.Enum | Tok.Emo) -> true
+    | Tok.Keyword (Tok.Struct | Tok.Class | Tok.Interface | Tok.Enum | Tok.Emo) ->
+        true
     | _ -> false
   in
   look 0

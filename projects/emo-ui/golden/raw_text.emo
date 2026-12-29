@@ -5,7 +5,7 @@
 //
 //   emo run raw_text.emo   -> exits 1 with E3010
 
-class Model {
+struct Model {
   def init(count Int64) {
     self.count = count
   }

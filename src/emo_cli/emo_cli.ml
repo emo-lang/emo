@@ -3323,22 +3323,22 @@ let dump_item (it : Emo_ast.item) : string list =
             (" " ^ dump_type f.Emo_ast.foreign_return)
             f.Emo_ast.foreign_symbol;
         ]
-    | Emo_ast.Item_class c ->
+    | Emo_ast.Item_struct c ->
         let fields =
-          match c.Emo_ast.class_init with
+          match c.Emo_ast.struct_init with
           | Some init ->
               List.map
                 (fun f -> Printf.sprintf "field %s" f.Emo_ast.field_name)
-                c.Emo_ast.class_fields
+                c.Emo_ast.struct_fields
           | None -> []
         in
-        let methods = List.concat_map dump_def c.Emo_ast.class_methods in
+        let methods = List.concat_map dump_def c.Emo_ast.struct_methods in
         let init_line =
-          match c.Emo_ast.class_init with Some d -> dump_def d | None -> []
+          match c.Emo_ast.struct_init with Some d -> dump_def d | None -> []
         in
         [
-          Printf.sprintf "class %s%s {" c.Emo_ast.class_name
-            (match c.Emo_ast.class_type_params with
+          Printf.sprintf "struct %s%s {" c.Emo_ast.struct_name
+            (match c.Emo_ast.struct_type_params with
             | [] -> ""
             | ps -> Printf.sprintf "[%s]" (String.concat ", " ps));
         ]

@@ -34,7 +34,7 @@ import "os"
 // resolved, which expansion must never touch. A part that came from
 // double quotes is `quoted`: it expands, but its characters never
 // glob and never start a tilde — the user did not type them bare.
-class Part {
+struct Part {
   def init(text String, lit Bool, quoted Bool) {
     self.text = text
     self.lit = lit

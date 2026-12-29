@@ -74,7 +74,7 @@ def editor_save(rows Array[String]) Void {
 
 // The saver the corpus's update hands the buffer to (D14): the one
 // consumer of the seam that speaks the gate.
-class EditorSaver {
+struct EditorSaver {
   def save(rows Array[String]) Void {
     editor_save(rows)
   }
@@ -103,7 +103,7 @@ def scratch_str(at Int64, n Int64) String {
   return b.to_string()
 }
 
-class MetalClip {
+struct MetalClip {
   def copy(s String) Void {
     const n = poke_str(s, clip_buf)
     case syscall.clip_set(clip_buf, n) {

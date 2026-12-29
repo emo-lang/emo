@@ -42,19 +42,19 @@ type env = {
       (* callee name → its parameter C names/types, for the rebind;
          the self entry and every cluster sibling are here *)
   in_main : bool; (* the entry module's top level: no `return` *)
-  fclass : string option;
-      (* the mangled class name when emitting a
+  fstruct : string option;
+      (* the mangled struct name when emitting a
                              method or constructor: `self` resolves
                              fields against it *)
   funsigs : (string, (string * Emo_check.t) list * Emo_check.t) Hashtbl.t;
       (* every function's parameter types and result: call sites
          convert arguments and the result between the callee's
          declared regime and the use site's *)
-  classes : (string, Emo_ir.class_) Hashtbl.t; (* mangled class name → its IR *)
+  structs : (string, Emo_ir.struct_) Hashtbl.t; (* mangled struct name → its IR *)
   ifaces : (string, (string * int) list) Hashtbl.t;
       (* interface name → its method name/arity contract *)
   fields : (string, string list) Hashtbl.t;
-      (* mangled class name → field names, init-assignment order *)
+      (* mangled struct name → field names, init-assignment order *)
   closures : Buffer.t; (* closure function definitions, hoisted *)
   mutable closure_decls : string list; (* their forward declarations *)
   forfuncs : (string, Emo_ir.func) Hashtbl.t;
@@ -266,13 +266,13 @@ let c_type (t : Emo_check.t) : string option =
   | Emo_check.Unknown | Emo_check.AnyType | Emo_check.BlockType
   | Emo_check.TupleType _ | Emo_check.ArrayType _
   | Emo_check.MapType _ | Emo_check.BoxType _ | Emo_check.AtomicType _
-  | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.ClassType _
+  | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.StructType _
   | Emo_check.InterfaceType _ | Emo_check.EnumType _ | Emo_check.FuncType _
   | Emo_check.Bytes | Emo_check.Void
   (* a macro's Syntax never reaches a backend — expansion erases the defs
      before codegen; the arm keeps the match total *)
   | Emo_check.SyntaxType
-  (* a class's type parameter never does either — the IR reads it as
+  (* a struct's type parameter never does either — the IR reads it as
      Unknown — nor the GC heap's Ref, which the checker refuses off the
      interpreter (E4032) *)
   | Emo_check.TypeParam _ | Emo_check.Ref ->
@@ -286,7 +286,7 @@ let is_dyn (t : Emo_check.t) : bool =
   | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.AtomicType _ | Emo_check.ListType _ | Emo_check.BuilderType _
-  | Emo_check.ClassType _ | Emo_check.InterfaceType _ | Emo_check.EnumType _
+  | Emo_check.StructType _ | Emo_check.InterfaceType _ | Emo_check.EnumType _
   | Emo_check.FuncType _ | Emo_check.Bytes | Emo_check.Ref
   | Emo_check.Void ->
       true
@@ -313,7 +313,7 @@ let dummy_value (t : Emo_check.t) : string =
   | Emo_check.Unknown | Emo_check.AnyType | Emo_check.BlockType
   | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
-  | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.ClassType _
+  | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.StructType _
   | Emo_check.InterfaceType _ | Emo_check.EnumType _ | Emo_check.FuncType _ ->
       "(emo_value)0"
   | _ -> "0"
@@ -363,7 +363,7 @@ let cb_name env (iname : string) : string =
 
 (* ---- Struct shapes (CHECK.md, 2026-10-11) ----
 
-   A foreign parameter whose type is a tuple — or a carrier class —
+   A foreign parameter whose type is a tuple — or a carrier struct —
    crosses the C ABI as a struct by value: the emitter declares the
    same struct the C side sees and cc's ABI classifier owns the calling
    convention. Per shape the emitter also emits two static converters —
@@ -395,25 +395,25 @@ let shape_param_keys : string list ref = ref []
 let shape_result_keys : string list ref = ref []
 
 (* The canonical serialization of a shape's member tree: the dedup key.
-   A class's display name is its module-qualified path (`acme.Point`), so
-   two modules' same-named classes never share a key. *)
+   A struct's display name is its module-qualified path (`acme.Point`), so
+   two modules' same-named structs never share a key. *)
 let rec shape_key env (t : Emo_check.t) : string =
   match t with
   | Emo_check.TupleType ts ->
       "(" ^ String.concat "," (List.map (shape_key env) ts) ^ ")"
-  | Emo_check.ClassType (display, _) -> (
-      match Hashtbl.find_opt env.classes display with
+  | Emo_check.StructType (display, _) -> (
+      match Hashtbl.find_opt env.structs display with
       | Some c ->
           let fields =
             match c.Emo_ir.cinit with
             | Some init -> List.tl init.Emo_ir.fparams
             | None -> []
           in
-          "class " ^ display ^ "("
+          "struct " ^ display ^ "("
           ^ String.concat ","
               (List.map (fun (_, ty) -> shape_key env ty) fields)
           ^ ")"
-      | None -> refuse (Printf.sprintf "the carrier class `%s`" display))
+      | None -> refuse (Printf.sprintf "the carrier struct `%s`" display))
   | scalar -> Emo_check.to_string scalar
 
 let shape_name env (t : Emo_check.t) : string =
@@ -425,7 +425,7 @@ let shape_name env (t : Emo_check.t) : string =
 (* The converter that flattens the argument word into the struct: the
    carrier decides the accessor (tuple elements vs instance fields). *)
 let shape_build_name env (t : Emo_check.t) : string =
-  let carrier = match t with Emo_check.ClassType _ -> "cls" | _ -> "tup" in
+  let carrier = match t with Emo_check.StructType _ -> "cls" | _ -> "tup" in
   let k = shape_key env t ^ "/" ^ carrier in
   match Hashtbl.find_opt shape_build k with
   | Some n -> n
@@ -459,7 +459,7 @@ let may_own (t : Emo_check.t) : bool =
   | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.AtomicType _ | Emo_check.ListType _ | Emo_check.BuilderType _
-  | Emo_check.ClassType _ | Emo_check.InterfaceType _ | Emo_check.EnumType _
+  | Emo_check.StructType _ | Emo_check.InterfaceType _ | Emo_check.EnumType _
   | Emo_check.FuncType _ | Emo_check.Bytes | Emo_check.Void ->
       true
   | _ -> false
@@ -622,7 +622,7 @@ and emit_spawn_site env (func : string) (args : Emo_ir.expr list)
         wrap_owned use_ty (Printf.sprintf "emo_box_pid(%s)" pid_expr)
       else pid_expr
 
-(* A first-class block's spawn (`do blk(..)`): the closure value rides
+(* A first-struct block's spawn (`do blk(..)`): the closure value rides
    the spawn's arguments as word 0 — emo_spawn_process retains every
    word it hands the child — and the wrapper calls it with the rest.
    The block's answer is the child's own to discard. *)
@@ -887,7 +887,7 @@ and foreign_call env (use_ty : Emo_check.t) (f : Emo_ir.func)
                (* a borrowed view of the cell's inline bytes: {data, len},
                   valid for the call only (the shim must not retain it) *)
                [ Printf.sprintf "emo_bytes_view_build(%s)" (as_dyn env arg) ]
-           | Emo_check.TupleType _ | Emo_check.ClassType _ ->
+           | Emo_check.TupleType _ | Emo_check.StructType _ ->
                (* the struct, by value, flattened by the shape's build
                   converter — the argument expression stays one textual
                   occurrence *)
@@ -916,10 +916,10 @@ and foreign_call env (use_ty : Emo_check.t) (f : Emo_ir.func)
          ownership of a C buffer cannot cross here, so reads take an
          out-parameter *)
       refuse "a Bytes-typed foreign return (take an out-parameter)"
-  | Emo_check.ClassType _ ->
-      (* the checker refuses a class-shaped return; this is the
+  | Emo_check.StructType _ ->
+      (* the checker refuses a struct-shaped return; this is the
          emitter's own guard *)
-      refuse "a class-typed foreign return"
+      refuse "a struct-typed foreign return"
   | Emo_check.Void ->
       if is_dyn use_ty then
         Printf.sprintf "((void)(%s), emo_vvoid())" call
@@ -1125,7 +1125,7 @@ and emit_expr env (e : Emo_ir.expr) : string =
         (Printf.sprintf "emo_enum_new(%s, %s)" (c_string enum_name)
            (c_string member))
   | Type_ref name ->
-      (* A type reference in value position — a bound enum or class name,
+      (* A type reference in value position — a bound enum or struct name,
          a `const sym = pkg.Symbol` seed: its qualified name, the same word
          every other target answers and the interpreter's type value. *)
       wrap_owned e.Emo_ir.ety
@@ -1134,7 +1134,7 @@ and emit_expr env (e : Emo_ir.expr) : string =
       (* a field read through the instance's vtable, which carries the
          field names: the slot holds a dynamic word whatever the
          field's static type, so a native use unboxes it here — the
-         checker types the read from the class's `init` *)
+         checker types the read from the struct's `init` *)
       let v =
         Printf.sprintf "emo_field_by_name(%s, %s)" (as_dyn env obj)
           (c_string name)
@@ -1263,9 +1263,9 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
         when self_.Emo_ir.ety <> Emo_check.Unknown
              &&
              match self_.Emo_ir.ety with
-             | Emo_check.ClassType _ | Emo_check.InterfaceType _ -> false
+             | Emo_check.StructType _ | Emo_check.InterfaceType _ -> false
              | _ -> true ->
-          (* Instances keep out of the builtin conversion: the class's
+          (* Instances keep out of the builtin conversion: the struct's
              own `to_string` answers first (the interpreter's rule), the
              conversion only when no method carries the name. to_str
              self-regulates: its scalar builders pool their own births,
@@ -1582,11 +1582,11 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
                 Printf.sprintf "emo_is_builtin(%s, %s)" (as_dyn env self_)
                   (c_string target)
           else
-            (* a class target compares vtable identity; an interface target
+            (* a struct target compares vtable identity; an interface target
                matches the shape *)
-            match Hashtbl.find_opt env.classes target with
+            match Hashtbl.find_opt env.structs target with
             | Some c ->
-                Printf.sprintf "emo_is_class(%s, &vt_%s)" (as_dyn env self_)
+                Printf.sprintf "emo_is_struct(%s, &vt_%s)" (as_dyn env self_)
                   c.Emo_ir.cname
             | None -> (
                 match Hashtbl.find_opt env.ifaces target with
@@ -1688,7 +1688,7 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
              | _ -> false ->
           (* An Unknown receiver: the checker loses the static type at
              cross-module calls, so the value could be an instance of
-             any class, a String, a socket fd, or a List. The runtime
+             any struct, a String, a socket fd, or a List. The runtime
              dispatches once — an instance answers through its vtable
              (these names may be that very method), a non-instance
              through the builtin that owns the name — so the receiver
@@ -1705,11 +1705,11 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
             (Printf.sprintf "emo_dynamic_builtin(%s, %s, INT64_C(%d), %s)"
                recv_dyn (c_string name) (List.length args) dyn_args)
       | _ when is_dyn self_.Emo_ir.ety -> (
-          (* an instance method: direct on a class-typed receiver, through
+          (* an instance method: direct on a struct-typed receiver, through
          the vtable's thunk otherwise (interfaces, Unknown) *)
           match self_.Emo_ir.ety with
-          | Emo_check.ClassType (display, _) -> (
-              match Hashtbl.find_opt env.classes display with
+          | Emo_check.StructType (display, _) -> (
+              match Hashtbl.find_opt env.structs display with
               | Some c -> (
                   (* The IR carries the plain mangled name; the C
                      declaration and the call both go through `c_ident`,
@@ -1748,7 +1748,7 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
                         wrap_owned result_ty (box_code v m.Emo_ir.fresult)
                       else unbox_code (wrap_owned m.Emo_ir.fresult v) result_ty
                   | None when String.equal name "to_string" ->
-                      (* the builtin conversion answers when the class
+                      (* the builtin conversion answers when the struct
                          carries no method of the name *)
                       wrap_owned result_ty
                         (Printf.sprintf "emo_to_string_cell(%s)"
@@ -1756,7 +1756,7 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
                   | None ->
                       refuse
                         (Printf.sprintf "the method `%s` on `%s`" name display))
-              | None -> refuse (Printf.sprintf "the class `%s`" display))
+              | None -> refuse (Printf.sprintf "the struct `%s`" display))
           | _ ->
               (* the Renderer contract's line/text carry seven arguments *)
               if arity > 8 then
@@ -1771,22 +1771,22 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
               finish_claim v)
       | _ -> refuse "method calls")
 
-(* The class a field access resolves against: the receiver's static
-   type when it names a class, otherwise the method being emitted
+(* The struct a field access resolves against: the receiver's static
+   type when it names a struct, otherwise the method being emitted
    (`self` is Unknown inside method bodies). *)
-and field_class env (obj : Emo_ir.expr) : string =
+and field_struct env (obj : Emo_ir.expr) : string =
   match obj.Emo_ir.ety with
-  | Emo_check.ClassType (display, _) -> (
-      match Hashtbl.find_opt env.classes display with
+  | Emo_check.StructType (display, _) -> (
+      match Hashtbl.find_opt env.structs display with
       | Some c -> c.Emo_ir.cname
-      | None -> refuse (Printf.sprintf "the class `%s`" display))
+      | None -> refuse (Printf.sprintf "the struct `%s`" display))
   | _ -> (
-      match env.fclass with
+      match env.fstruct with
       | Some c -> c
-      | None -> refuse "field access outside a class")
+      | None -> refuse "field access outside a struct")
 
 and field_index env (obj : Emo_ir.expr) (name : string) : int =
-  let cname = field_class env obj in
+  let cname = field_struct env obj in
   let fields =
     match Hashtbl.find_opt env.fields cname with
     | Some fs -> fs
@@ -2084,7 +2084,7 @@ and emit_closure env (cparams : (string * Emo_check.t) list)
       fresh = 0;
       fname = name;
       fresult = Emo_check.Unknown;
-      fclass = None;
+      fstruct = None;
       tail_rebinds = [];
       in_main = false;
       owned = [];
@@ -3233,7 +3233,7 @@ let foreign_c_type (t : Emo_check.t) : string =
 
 (* Registers a struct shape (recursively — nested shapes first, so
    their typedefs precede ours in the buffer) and returns its typedef
-   name. Class-carried members keep their field names; tuple-carried
+   name. Struct-carried members keep their field names; tuple-carried
    members are positional. *)
 let rec register_shape env (typedefs : Buffer.t) (t : Emo_check.t) : string =
   let key = shape_key env t in
@@ -3244,8 +3244,8 @@ let rec register_shape env (typedefs : Buffer.t) (t : Emo_check.t) : string =
         match t with
         | Emo_check.TupleType ts ->
             ("tup", List.mapi (fun i ty -> (Printf.sprintf "__f%d" i, ty)) ts)
-        | Emo_check.ClassType (display, _) -> (
-            match Hashtbl.find_opt env.classes display with
+        | Emo_check.StructType (display, _) -> (
+            match Hashtbl.find_opt env.structs display with
             | Some c ->
                 let fields =
                   match c.Emo_ir.cinit with
@@ -3253,7 +3253,7 @@ let rec register_shape env (typedefs : Buffer.t) (t : Emo_check.t) : string =
                   | None -> []
                 in
                 ("cls", List.map (fun (pname, ty) -> (c_ident pname, ty)) fields)
-            | None -> refuse (Printf.sprintf "the carrier class `%s`" display))
+            | None -> refuse (Printf.sprintf "the carrier struct `%s`" display))
         | _ ->
             refuse
               (Printf.sprintf "`%s` as a struct shape" (Emo_check.to_string t))
@@ -3271,7 +3271,7 @@ let rec register_shape env (typedefs : Buffer.t) (t : Emo_check.t) : string =
         List.map
           (fun (mname, ty) ->
             match ty with
-            | Emo_check.TupleType _ | Emo_check.ClassType _ ->
+            | Emo_check.TupleType _ | Emo_check.StructType _ ->
                 ignore (register_shape env typedefs ty);
                 (mname, KNested (shape_key env ty))
             | scalar -> (mname, KScalar scalar))
@@ -3589,7 +3589,7 @@ let rec emit_const_thunk env0 (f : Emo_ir.func) : unit =
           fresh_prefix = "";
           fname = f.Emo_ir.fname;
           fresult = f.Emo_ir.fresult;
-          fclass = None;
+          fstruct = None;
           tail_rebinds = [];
           in_main = false;
           owned = [];
@@ -3622,17 +3622,17 @@ let rec emit_const_thunk env0 (f : Emo_ir.func) : unit =
       emit_single_body env0 f
 
 (* A standalone function: the head label carries the tail-call
-   rebind, and every exit releases the body's owned bindings. [fclass]
+   rebind, and every exit releases the body's owned bindings. [fstruct]
    makes `self` resolve fields when emitting a method. A const thunk
    (a zero-param def named in [pconsts]) memoizes instead. *)
-and emit_single env0 ?(fclass : string option = None) (f : Emo_ir.func) : unit =
+and emit_single env0 ?(fstruct : string option = None) (f : Emo_ir.func) : unit =
   if
-    fclass = None && f.Emo_ir.fparams = []
+    fstruct = None && f.Emo_ir.fparams = []
     && List.mem f.Emo_ir.fname !const_thunks
   then emit_const_thunk env0 f
-  else emit_single_body env0 ~fclass f
+  else emit_single_body env0 ~fstruct f
 
-and emit_single_body env0 ?(fclass : string option = None) (f : Emo_ir.func) :
+and emit_single_body env0 ?(fstruct : string option = None) (f : Emo_ir.func) :
     unit =
   let ret, params = signature f in
   let self_tail = List.mem f.Emo_ir.fname (tail_callees f.Emo_ir.fbody) in
@@ -3642,7 +3642,7 @@ and emit_single_body env0 ?(fclass : string option = None) (f : Emo_ir.func) :
       fresh = 0;
       fname = f.Emo_ir.fname;
       fresult = f.Emo_ir.fresult;
-      fclass;
+      fstruct;
       scope = List.map (fun (n, ty) -> (n, c_ident n, ty)) f.Emo_ir.fparams;
       tail_rebinds =
         [
@@ -3839,7 +3839,7 @@ let emit_cluster env0 (index : int) (members : Emo_ir.func list) : unit =
 
 (* A constructor: allocate the instance, run the init body with self
    bound, return it. *)
-let emit_ctor env0 (c : Emo_ir.class_) : unit =
+let emit_ctor env0 (c : Emo_ir.struct_) : unit =
   let ctor = c.Emo_ir.cname ^ "__new" in
   let fields =
     match Hashtbl.find_opt env0.fields c.Emo_ir.cname with
@@ -3859,7 +3859,7 @@ let emit_ctor env0 (c : Emo_ir.class_) : unit =
           fresh = 0;
           fname = ctor;
           fresult = Emo_check.Void;
-          fclass = Some c.Emo_ir.cname;
+          fstruct = Some c.Emo_ir.cname;
           tail_rebinds = [];
           in_main = false;
           owned = [];
@@ -3894,7 +3894,7 @@ let emit_ctor env0 (c : Emo_ir.class_) : unit =
 
 (* The dynamic-convention thunk for one method: convert the word
    arguments to the method's parameter types, the result back. *)
-let emit_thunk env0 (c : Emo_ir.class_) (m : Emo_ir.func) : unit =
+let emit_thunk env0 (c : Emo_ir.struct_) (m : Emo_ir.func) : unit =
   ignore c;
   let thunk = c_ident m.Emo_ir.fname ^ "__dyn" in
   put env0 "static emo_value %s(emo_value self, const emo_value *args) {\n"
@@ -3956,7 +3956,7 @@ let emit_def_thunk env0 (f : Emo_ir.func) : unit =
       fresh_prefix = "";
       fname = f.Emo_ir.fname;
       fresult = Emo_check.Unknown;
-      fclass = None;
+      fstruct = None;
       tail_rebinds = [];
       in_main = false;
       owned = [];
@@ -4082,21 +4082,21 @@ let globals_as_values (program : Emo_ir.program) : string list =
     (fun (f : Emo_ir.func) -> List.iter st f.Emo_ir.fbody)
     program.pfuncs;
   List.iter
-    (fun (c : Emo_ir.class_) ->
+    (fun (c : Emo_ir.struct_) ->
       Option.iter
         (fun (i : Emo_ir.func) -> List.iter st i.Emo_ir.fbody)
         c.Emo_ir.cinit;
       List.iter
         (fun (m : Emo_ir.func) -> List.iter st m.Emo_ir.fbody)
         c.Emo_ir.cmethods)
-    program.pclasses;
+    program.pstructs;
   List.rev !found
 
 (* ---- The program ---- *)
 
 (* Emit the program as (main.c, emo_defs.h). The defs header carries
    every externally linkable declaration — defs, foreign symbols,
-   tail-call clusters, class constructors and methods — so an FFI shim
+   tail-call clusters, struct constructors and methods — so an FFI shim
    can include it instead of hand-writing externs: a signature that
    drifts breaks at cc time in both directions instead of silently at
    run time. Static helpers (the __dyn thunks) stay TU-local. *)
@@ -4134,14 +4134,14 @@ let emit (program : Emo_ir.program) : string * string * bool =
       program.pfuncs;
     let all_methods =
       List.concat_map
-        (fun (c : Emo_ir.class_) ->
+        (fun (c : Emo_ir.struct_) ->
           (match c.Emo_ir.cinit with Some i -> [ i ] | None -> [])
           @ c.Emo_ir.cmethods)
-        program.pclasses
+        program.pstructs
     in
-    (* Class bodies live in [pclasses], not [pfuncs]: without them here a
+    (* Struct bodies live in [pstructs], not [pfuncs]: without them here a
        [mark_method] hit — or a constructor call — would find no function
-       to enqueue, and the walk would silently stop at the class boundary
+       to enqueue, and the walk would silently stop at the struct boundary
        (the TLS gate missed a TLS call one method deep, so the binary
        answered "not supported on this target" at run time). *)
     List.iter
@@ -4149,19 +4149,19 @@ let emit (program : Emo_ir.program) : string * string * bool =
         if not (Hashtbl.mem funcs_tbl m.Emo_ir.fname) then
           Hashtbl.replace funcs_tbl m.Emo_ir.fname m)
       all_methods;
-    (* A constructor call names the emitter's synthesized `<Class>__new`
-       wrapper, which inlines the IR's `<Class>__init` body; the walk has
+    (* A constructor call names the emitter's synthesized `<Struct>__new`
+       wrapper, which inlines the IR's `<Struct>__init` body; the walk has
        to arrive at that body through the call name or an init that
        touches TLS stays invisible. *)
     List.iter
-      (fun (c : Emo_ir.class_) ->
+      (fun (c : Emo_ir.struct_) ->
         match c.Emo_ir.cinit with
         | Some init ->
             let name = c.Emo_ir.cname ^ "__new" in
             if not (Hashtbl.mem funcs_tbl name) then
               Hashtbl.replace funcs_tbl name init
         | None -> ())
-      program.pclasses;
+      program.pstructs;
     let reached = Hashtbl.create 32 in
     let flag = ref false in
     let queue = Queue.create () in
@@ -4308,9 +4308,9 @@ let emit (program : Emo_ir.program) : string * string * bool =
   List.iter
     (fun (f : Emo_ir.func) -> Hashtbl.replace funcs_tbl f.Emo_ir.fname f)
     program.pfuncs;
-  (* Class metadata: field names in init-assignment order, and the
+  (* Struct metadata: field names in init-assignment order, and the
      interface contracts. *)
-  let fields_of (c : Emo_ir.class_) : string list =
+  let fields_of (c : Emo_ir.struct_) : string list =
     match c.Emo_ir.cinit with
     | None -> []
     | Some init ->
@@ -4321,14 +4321,14 @@ let emit (program : Emo_ir.program) : string * string * bool =
             | _ -> None)
           init.Emo_ir.fbody
   in
-  let classes_tbl = Hashtbl.create 8 in
+  let structs_tbl = Hashtbl.create 8 in
   let ifaces_tbl = Hashtbl.create 8 in
   let fields_tbl = Hashtbl.create 8 in
   List.iter
-    (fun (c : Emo_ir.class_) ->
-      Hashtbl.replace classes_tbl c.Emo_ir.cdisplay c;
+    (fun (c : Emo_ir.struct_) ->
+      Hashtbl.replace structs_tbl c.Emo_ir.cdisplay c;
       Hashtbl.replace fields_tbl c.Emo_ir.cname (fields_of c))
-    program.pclasses;
+    program.pstructs;
   List.iter
     (fun (name, sigs) -> Hashtbl.replace ifaces_tbl name sigs)
     program.pinterfaces;
@@ -4343,7 +4343,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
       Hashtbl.replace funsigs f.Emo_ir.fname (f.Emo_ir.fparams, f.Emo_ir.fresult))
     program.pfuncs;
   List.iter
-    (fun (c : Emo_ir.class_) ->
+    (fun (c : Emo_ir.struct_) ->
       let ctor = c.Emo_ir.cname ^ "__new" in
       let params =
         match c.Emo_ir.cinit with
@@ -4351,7 +4351,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
         | None -> []
       in
       Hashtbl.replace funsigs ctor (params, Emo_check.Unknown))
-    program.pclasses;
+    program.pstructs;
   let forfuncs = Hashtbl.create 8 in
   List.iter
     (fun (f : Emo_ir.func) ->
@@ -4367,11 +4367,11 @@ let emit (program : Emo_ir.program) : string * string * bool =
       scope = [];
       fname = "";
       fresult = Emo_check.Void;
-      fclass = None;
+      fstruct = None;
       tail_rebinds = [];
       in_main = true;
       funsigs;
-      classes = classes_tbl;
+      structs = structs_tbl;
       ifaces = ifaces_tbl;
       fields = fields_tbl;
       closures = Buffer.create (16 * 1024);
@@ -4409,7 +4409,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
         (Printf.sprintf "static emo_value %s;\n" (c_ident g)))
     program.Emo_ir.pglobals;
   (* Forward declarations: every function keeps its mangled name, each
-     cluster contributes its merged function, and every class
+     cluster contributes its merged function, and every struct
      contributes its constructor and methods. Each declaration also
      lands in emo_defs.h. *)
   List.iter
@@ -4444,7 +4444,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
       Buffer.add_string defs_h line)
     clusters;
   List.iter
-    (fun (c : Emo_ir.class_) ->
+    (fun (c : Emo_ir.struct_) ->
       let ret, params =
         match c.Emo_ir.cinit with
         | Some init ->
@@ -4477,11 +4477,11 @@ let emit (program : Emo_ir.program) : string * string * bool =
           put env0 "static emo_value %s__dyn(emo_value, const emo_value *);\n"
             (c_ident m.Emo_ir.fname))
         c.Emo_ir.cmethods)
-    program.pclasses;
+    program.pstructs;
   (* The forward declarations move ahead of the wrappers in the final
      assembly; the rest of the emission continues in the main buffer. *)
   env0.buf <- buf;
-  (* Struct shapes first: every tuple- or class-typed foreign parameter
+  (* Struct shapes first: every tuple- or struct-typed foreign parameter
      and result registers its layout, and the typedefs land in main.c
      and emo_defs.h ahead of the externs that reference them — a shim
      compiles against the real shapes. *)
@@ -4494,7 +4494,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
           List.iter
             (fun (_, t) ->
               match t with
-              | (Emo_check.TupleType _ | Emo_check.ClassType _) as shape ->
+              | (Emo_check.TupleType _ | Emo_check.StructType _) as shape ->
                   ignore (register_shape env0 typedefs shape);
                   let key = shape_key env0 shape in
                   if not (List.mem key !shape_param_keys) then
@@ -4502,7 +4502,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
               | _ -> ())
             f.Emo_ir.fparams;
           match f.Emo_ir.fresult with
-          | (Emo_check.TupleType _ | Emo_check.ClassType _) as shape ->
+          | (Emo_check.TupleType _ | Emo_check.StructType _) as shape ->
               ignore (register_shape env0 typedefs shape);
               let key = shape_key env0 shape in
               if not (List.mem key !shape_result_keys) then
@@ -4519,7 +4519,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
      type names a single-method interface expands to the callback
      pair: the function pointer (the method's parameters marshaled,
      plus the trailing void *userdata) and the userdata pointer,
-     adjacent and in that order. A tuple- or class-typed parameter
+     adjacent and in that order. A tuple- or struct-typed parameter
      crosses as its struct, by value. *)
   let foreign_c_params (pname : string) (t : Emo_check.t) : string list =
     match t with
@@ -4536,12 +4536,12 @@ let emit (program : Emo_ir.program) : string * string * bool =
             (String.concat ", " inner);
           Printf.sprintf "void *%s_data" (c_ident pname);
         ]
-    | Emo_check.TupleType _ | Emo_check.ClassType _ -> [ shape_name env0 t ]
+    | Emo_check.TupleType _ | Emo_check.StructType _ -> [ shape_name env0 t ]
     | t -> [ foreign_c_type t ]
   in
   let foreign_c_result (t : Emo_check.t) : string =
     match t with
-    | Emo_check.TupleType _ | Emo_check.ClassType _ -> shape_name env0 t
+    | Emo_check.TupleType _ | Emo_check.StructType _ -> shape_name env0 t
     | t -> foreign_c_type t
   in
   List.iter
@@ -4587,7 +4587,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
      body: build flattens the argument word into the struct, make
      rebuilds the tuple word from a returned struct. *)
   emit_shape_converters buf;
-  (* Interface contracts and class vtables. *)
+  (* Interface contracts and struct vtables. *)
   List.iter
     (fun (name, sigs) ->
       let table = Printf.sprintf "iface_%s_sigs" (c_ident name) in
@@ -4602,7 +4602,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
         (c_ident name) (c_string name) (List.length sigs) table)
     program.pinterfaces;
   List.iter
-    (fun (c : Emo_ir.class_) ->
+    (fun (c : Emo_ir.struct_) ->
       let methods =
         List.map
           (fun (m : Emo_ir.func) ->
@@ -4655,7 +4655,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
         (List.length fs)
         (if fs = [] then "NULL"
          else Printf.sprintf "vt_%s_fields" c.Emo_ir.cname))
-    program.pclasses;
+    program.pstructs;
   (* Definitions. *)
   List.iter
     (fun f ->
@@ -4665,14 +4665,14 @@ let emit (program : Emo_ir.program) : string * string * bool =
   List.iteri
     (fun i members -> emit_cluster env0 i (member_funcs members))
     clusters;
-  List.iter (emit_ctor env0) program.pclasses;
+  List.iter (emit_ctor env0) program.pstructs;
   List.iter
-    (fun (c : Emo_ir.class_) ->
+    (fun (c : Emo_ir.struct_) ->
       List.iter
-        (fun m -> emit_single env0 ~fclass:(Some c.Emo_ir.cname) m)
+        (fun m -> emit_single env0 ~fstruct:(Some c.Emo_ir.cname) m)
         c.Emo_ir.cmethods;
       List.iter (emit_thunk env0 c) c.Emo_ir.cmethods)
-    program.pclasses;
+    program.pstructs;
   List.iter
     (fun g ->
       match Hashtbl.find_opt funcs_tbl g with

@@ -22,7 +22,7 @@
 // never sees an unvalidated module; the loaded modules live in a
 // registry and the surface hands back an index.
 
-class Import {
+struct Import {
   def init(module String, field String, kind Int64, type_idx Int64, reftype Int64, min Int64, max Int64, has_max Bool, mut Bool) {
     self.module = module
     self.field = field
@@ -40,7 +40,7 @@ class Import {
 // vector and instruction stream (for `describe`), the decoded
 // instruction range the walker runs, its parameter/result counts and
 // the initial values of its declared locals (flat kind,bits pairs).
-class FuncDef {
+struct FuncDef {
   def init(type_idx Int64, locals_start Int64, locals_end Int64, body_start Int64, body_end Int64, ip_start Int64, ip_end Int64, nparams Int64, nresults Int64, defaults Array[Int64]) {
     self.type_idx = type_idx
     self.locals_start = locals_start
@@ -55,7 +55,7 @@ class FuncDef {
   }
 }
 
-class TableDef {
+struct TableDef {
   def init(reftype Int64, min Int64, max Int64, has_max Bool) {
     self.reftype = reftype
     self.min = min
@@ -64,7 +64,7 @@ class TableDef {
   }
 }
 
-class MemDef {
+struct MemDef {
   def init(min Int64, max Int64, has_max Bool) {
     self.min = min
     self.max = max
@@ -72,7 +72,7 @@ class MemDef {
   }
 }
 
-class GlobalDef {
+struct GlobalDef {
   def init(code Int64, mut Bool, init_start Int64, init_end Int64) {
     self.code = code
     self.mut = mut
@@ -81,7 +81,7 @@ class GlobalDef {
   }
 }
 
-class ExportDef {
+struct ExportDef {
   def init(name String, kind Int64, idx Int64) {
     self.name = name
     self.kind = kind
@@ -89,7 +89,7 @@ class ExportDef {
   }
 }
 
-class ElemDef {
+struct ElemDef {
   def init(flag Int64, table_idx Int64, offset_start Int64, offset_end Int64, reftype Int64, items Array[Int64]) {
     self.flag = flag
     self.table_idx = table_idx
@@ -100,7 +100,7 @@ class ElemDef {
   }
 }
 
-class DataDef {
+struct DataDef {
   def init(flag Int64, mem_idx Int64, offset_start Int64, offset_end Int64, bytes Bytes) {
     self.flag = flag
     self.mem_idx = mem_idx
@@ -110,7 +110,7 @@ class DataDef {
   }
 }
 
-class Module {
+struct Module {
   def init(tc internal.types.TypeCtx, types Array[internal.model.FuncType], imports Array[Import], funcs Array[FuncDef], tables Array[TableDef], mems Array[MemDef], globals Array[GlobalDef], exports Array[ExportDef], start Int64, elems Array[ElemDef], datas Array[DataDef], func_typeidxs Array[Int64], n_imp_funcs Int64, n_imp_globals Int64, data Bytes, dc Int64, code Bytes, code_labels Bytes) {
     self.tc = tc
     self.types = types
@@ -3632,7 +3632,7 @@ def arg_value(handle Int64, v (Int64, Int64)) (Int64, Int64) {
 // (kind, handle, index): kind 0 = a function of instance `handle`;
 // kinds 1 to 4 are the built-in hosts' own ids or slots — spectest
 // (T22.9), the explicit host table (T75), wasi (T77), emo (T107.5).
-class Instance {
+struct Instance {
   def init(module Module, mems Array[(Box[Bytes], Int64, Bool)], tables Array[(Box[Array[(Int64, Int64)]], Int64, Bool, Int64)], globals Array[(Box[(Int64, Int64)], Bool)], targets Array[(Int64, Int64, Int64)], start Int64, datalist Array[Bytes], elemlist Array[Array[(Int64, Int64)]]) {
     self.module = module
     self.mems = mems

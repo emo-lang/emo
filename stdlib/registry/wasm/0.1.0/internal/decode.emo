@@ -6,7 +6,7 @@
 // skips them for now, so only header/id/order/size families claim.
 //
 // The walk threads the cursor as (data, pos) primitives rather than a
-// Reader value: def signatures cannot spell another module's class
+// Reader value: def signatures cannot spell another module's struct
 // (qualified type declarations do not parse — step 21 pressure), so any
 // cross-def cursor travel goes through locals without type declarations.
 

@@ -2,7 +2,7 @@
 // resolves emits a native body on its own convention — the receiver a
 // word parameter, every Int64 raw in the integer bank, every Float64
 // raw in the float bank — and all three call paths cross it: the
-// class-typed direct call rides the callee's own convention, the
+// struct-typed direct call rides the callee's own convention, the
 // interface call the interface's declared one, and the by-name
 // dispatch (an Unknown receiver) a tag-adapting thunk on the method
 // table. The corpus is plain Emo and answers byte for byte on every
@@ -12,7 +12,7 @@
 //
 //   emo run main.emo
 
-class Gauge {
+struct Gauge {
   def init(base Int64) {
     self.base = base
   }

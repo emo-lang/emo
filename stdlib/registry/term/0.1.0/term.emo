@@ -52,7 +52,7 @@ enum EventKind {
 // and `y` the 0-based cell, `mods` the modifier bits. A paste event
 // carries its run in `text`; a resize event carries columns and rows in
 // `x` and `y`. A tick carries nothing.
-class Event {
+struct Event {
   def init(kind EventKind, key Key, code Int64, button Int64, x Int64,
            y Int64, mods Int64, text String) {
     self.kind = kind

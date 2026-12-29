@@ -80,7 +80,7 @@ def constant_time_compare(a Bytes, b Bytes) Bool
 ## `crypto.sha2`——SHA-2 家族
 
 ```emo
-class Digest {
+struct Digest {
   def write(data Bytes) Void
   def sum() Bytes
   def reset() Void
@@ -93,7 +93,7 @@ def new224() Digest
 def sha256(data Bytes) Bytes
 def sha224(data Bytes) Bytes
 
-class Wide {
+struct Wide {
   def write(data Bytes) Void
   def sum() Bytes
   def reset() Void
@@ -112,7 +112,7 @@ def sha512_256(data Bytes) Bytes
 ```
 
 一次式回答整段输入的摘要：SHA-256 为 32 字节，SHA-224 为 28，SHA-512
-为 64，SHA-384 为 48，SHA-512/224 为 28，SHA-512/256 为 32。两个类是
+为 64，SHA-384 为 48，SHA-512/224 为 28，SHA-512/256 为 32。两个 struct 是
 流式形状：`write` 吸收任意多段、任意大小的数据，`sum` 回答到目前为止
 写入的全部内容的摘要并**让状态保持原样**——继续写就继续这条流，没有
 写入就再 `sum` 一次回答同一个摘要——`reset` 把哈希器回到初始状态。

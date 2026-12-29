@@ -10,7 +10,7 @@ import "emo/ui"
 // framebuffer backends paint; this entry pins the one whose output is
 // text a golden can compare.
 
-class Candle {
+struct Candle {
   def init(open Float64, high Float64, low Float64, close Float64) {
     self.open = open
     self.high = high

@@ -211,7 +211,7 @@ over the tree:
   `^=`, `$=`, `*=`, `~=`, `|=`, values quoted or bare.
 - Combinators: descendant (whitespace), `>`, `+`, `~`; comma
   separates groups (`h1, h2`).
-- Pseudo-classes: `:first-child`, `:last-child`, `:only-child`,
+- Pseudo-structs: `:first-child`, `:last-child`, `:only-child`,
   `:nth-child(an+b)` (also `odd`, `even`, `2`, `-n+3`),
   `:nth-last-child(...)`, `:first-of-type`, `:last-of-type`,
   `:only-of-type`, `:nth-of-type(...)`, `:not(compound)`,

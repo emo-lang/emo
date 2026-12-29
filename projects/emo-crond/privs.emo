@@ -25,7 +25,7 @@ interface Privs {
   def restrict_socket(path String) (R, Int64)
 }
 
-class RealPrivs {
+struct RealPrivs {
   def init() { }
 
   def is_root?() Bool {

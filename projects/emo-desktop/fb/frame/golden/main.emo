@@ -23,7 +23,7 @@ import "emo/ui_fb_frame"
 // and `present` — the commit the backend makes after each paint — is
 // where the digest is read and said. The metal's carve says the same
 // line in its own `present`, off its own words.
-class Eye {
+struct Eye {
   def init(canvas ui_fb.Surface) {
     self.canvas = canvas
   }

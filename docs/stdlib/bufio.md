@@ -9,7 +9,7 @@ over the `io` shapes, and buffers the caller sizes explicitly.
 
 `bufio` wraps streams; it never makes one. A descriptor stream is
 `os.File`, an in-memory stream is `bytes.Reader` or `bytes.Sink`, and
-a caller's own class needs only a matching `read` or `write`. Nothing
+a caller's own struct needs only a matching `read` or `write`. Nothing
 here opens, closes, or owns what it wraps.
 
 The package is pure Emo, so it runs on the targets `os` runs on
@@ -42,7 +42,7 @@ interface Writer {
 
 `read(n)` returns up to `n` bytes — fewer only at end of stream — and
 the empty string once the stream is exhausted, exactly like
-`os.read`. `write(data)` takes every byte or raises. Any class with a
+`os.read`. `write(data)` takes every byte or raises. Any struct with a
 matching method satisfies the interface by shape — the buffered
 `Reader` itself is an `io.Reader`, so readers stack.
 
@@ -85,7 +85,7 @@ one, so a `Writer` is `flush`-ed before the stream closes, and a
 
 The in-memory pair is the wider rule made concrete: a stream is
 anything that answers `read(n) String` or `write(data) Int64`, so a
-caller's own class joins without a descriptor and without an adapter.
+caller's own struct joins without a descriptor and without an adapter.
 
 ## End of stream is a value
 

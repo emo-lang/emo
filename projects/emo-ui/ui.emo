@@ -49,7 +49,7 @@ enum GradientAxis { horizontal, vertical }
 // Four edge widths, the per-edge padding the uniform field cannot say.
 // Where a style carries insets they are the padding on all four edges
 // and the uniform field is not read; the two never mix.
-class Insets {
+struct Insets {
   def init(top Float64, right Float64, bottom Float64, left Float64) {
     self.top = top
     self.right = right
@@ -113,7 +113,7 @@ def no_insets() Insets {
 // A shadow behind the frame: its colour, its blur radius and its
 // offset from the frame. The offset may point either way; the radius
 // may not be negative.
-class Shadow {
+struct Shadow {
   def init(color Int64, radius Float64, dx Float64, dy Float64) {
     self.color = color
     self.radius = radius
@@ -159,7 +159,7 @@ def no_shadow() Shadow {
 // A two-stop linear ramp, the gradient ground a look carries instead of
 // its flat fill. Both colours are packed RGBA words, the same
 // `scene.Color.to_int` answers.
-class Gradient {
+struct Gradient {
   def init(from Int64, to Int64, axis GradientAxis) {
     self.from = from
     self.to = to
@@ -187,7 +187,7 @@ def no_gradient() Gradient {
   return Gradient.new(from: 0, to: 0, axis: GradientAxis.horizontal)
 }
 
-class Look {
+struct Look {
   def init(color (R, Int64), fill (R, Int64), gradient (R, Gradient),
            font String, size (R, Float64), weight Weight, italic Bool,
            border (R, Float64), border_color (R, Int64), role Role,
@@ -437,7 +437,7 @@ def plain_look() Look {
 // ambient state, and the tree the reader sees is the tree the backend
 // paints.
 
-class Theme {
+struct Theme {
   def init(ink Look, fill Look, muted Look, accent Look, danger Look) {
     self.ink = ink
     self.fill = fill
@@ -623,7 +623,7 @@ def with_theme(t Theme, n Node) Node {
 // value, so it rides `Style` beside `width`.
 enum Wrap { no_wrap, words, ellipsis }
 
-class Style {
+struct Style {
   def init(padding Float64, gap Float64, align Align, grow Bool,
            width (R, Float64), height (R, Float64), look Look,
            wrap Wrap, insets (R, Insets), min_width (R, Float64),
@@ -1094,17 +1094,17 @@ def text_width(body String, size Float64) Float64 {
   return n.to_float64() * size * 0.6
 }
 
-// The spine: an interface plus concrete classes with typed props, so
+// The spine: an interface plus concrete structs with typed props, so
 // `Array[Node]` holds anything and each prop is checked at construction.
 // It names itself in `children()`, which the checker accepts. A backend
-// narrows with `is()` — it knows the core classes and its own platform's,
+// narrows with `is()` — it knows the core structs and its own platform's,
 // and that union is its dispatch table.
 interface Node {
   def style() Style
   def children() Array[Node]
 }
 
-class Column {
+struct Column {
   def init(style Style, children Array[Node], key String) {
     self.style = style
     self.children = children
@@ -1124,7 +1124,7 @@ class Column {
   }
 }
 
-class Row {
+struct Row {
   def init(style Style, children Array[Node], key String) {
     self.style = style
     self.children = children
@@ -1147,7 +1147,7 @@ class Row {
 // `Overlay` stacks its children in one frame, in draw order: the last is on
 // top. A tooltip, a scrim, a dialog — where a column would stack, an overlay
 // shares the frame (step 101).
-class Overlay {
+struct Overlay {
   def init(style Style, children Array[Node], key String) {
     self.style = style
     self.children = children
@@ -1175,7 +1175,7 @@ enum SplitAxis { horizontal, vertical }
 // divider), `vertical` splits top/bottom. The drag is the pointer's: the
 // divider carries an event tag, and the application reads the drag to set a
 // new ratio (step 101).
-class Split {
+struct Split {
   def init(ratio Float64, axis SplitAxis, event Int64, style Style,
            children Array[Node], key String) {
     self.ratio = ratio
@@ -1214,7 +1214,7 @@ class Split {
 // A viewport: a vertical box whose content sits at an offset and is clipped
 // to the viewport's frame. The offset is a value — unset is the origin — so
 // the scroll position lives in the model, as focus does (step 101).
-class Scroll {
+struct Scroll {
   def init(style Style, children Array[Node], key String,
            offset (R, (Float64, Float64)), event Int64) {
     self.style = style
@@ -1248,7 +1248,7 @@ class Scroll {
   }
 }
 
-class Text {
+struct Text {
   def init(body String, style Style, mark Int64, key String) {
     self.body = body
     self.style = style
@@ -1287,7 +1287,7 @@ class Text {
 // the FFI (E4200), so `update` stays typed Emo-side while the backend
 // only ever sees the `Int64` the tag registry handed out
 // (docs/emo-ui.md, Layer 5).
-class Button {
+struct Button {
   def init(label String, event Int64, style Style, key String) {
     self.label = label
     self.event = event
@@ -1327,7 +1327,7 @@ class Button {
 // collapsed selection) — `-1` leaves the widget's own caret alone. Both
 // are values, so the diff keeps the widget and the backend applies the
 // change (step 98).
-class TextInput {
+struct TextInput {
   def init(value String, event Int64, style Style, key String,
            focused Bool, caret Int64) {
     self.value = value
@@ -1367,7 +1367,7 @@ class TextInput {
   }
 }
 
-class Image {
+struct Image {
   def init(src String, style Style, key String) {
     self.src = src
     self.style = style
@@ -1391,7 +1391,7 @@ class Image {
   }
 }
 
-class Spacer {
+struct Spacer {
   def init(style Style, key String) {
     self.style = style
     self.key = key
@@ -1415,7 +1415,7 @@ class Spacer {
 // The event tag is where a pointer event lands (step 97); -1 is no
 // event, the field's and the mark's convention. The node carries its
 // ops, so a backend with nothing to keep repaints it whole.
-class Canvas {
+struct Canvas {
   def init(ops Array[scene.Op], event Int64, style Style, key String) {
     self.ops = ops
     self.event = event
@@ -1592,13 +1592,13 @@ def canvas(ops Array[scene.Op], event Int64, style Style) Node {
 // Identity is position and kind. A child without a key continues the
 // unkeyed child that held its position among its unkeyed siblings — the
 // n-th unkeyed child of the old list — when the two are of the same
-// class; a key overrides position, continuing the old child with the
+// struct; a key overrides position, continuing the old child with the
 // same key wherever it moved. The key is the node's own, set with
 // `keyed`: identity is not a style, and a platform's own nodes carry no
 // key and are never the same kind as anything, so they are rebuilt every
 // frame — as every node was before the diff existed.
 
-// The node it is given, carrying a key. The core's classes are the ones
+// The node it is given, carrying a key. The core's structs are the ones
 // it knows, each by its own fields; the children are the same array the
 // node held.
 def keyed(key String, n Node) Node {
@@ -1640,12 +1640,12 @@ def keyed(key String, n Node) Node {
     return Split.new(ratio: n.ratio(), axis: n.axis(), event: n.event(),
       style: n.style(), children: n.children(), key: key)
   }
-  // A node class this walk does not know cannot be copied, and handing
+  // A node struct this walk does not know cannot be copied, and handing
   // it back unkeyed would be a silent fallback: the key would not exist.
-  raise Exception.new(message: "ui.keyed: this node class is not one of the core's")
+  raise Exception.new(message: "ui.keyed: this node struct is not one of the core's")
 }
 
-// The same core class, which is what a kept widget can show again.
+// The same core struct, which is what a kept widget can show again.
 def same_kind(a Node, b Node) Bool {
   if a.is(Text) {
     return b.is(Text)
@@ -1723,14 +1723,14 @@ def key_of(n Node) String {
 
 // One slot of a retained diff: a node of the new tree and where it came
 // from. `kept` says the widget a backend holds for `old` continues as
-// this node's — the same class at the same identity. A slot that is not
+// this node's — the same struct at the same identity. A slot that is not
 // kept is new, when `old` is an error, or replaced, when `old` is the
 // node it displaces. `was` is the old child's index among the old
 // children (-1 for a new one). `path` and `from` are the slot's address
 // in the new tree and in the old one — the root is "", a child appends
 // its index — so a backend that holds its widgets in a flat table has a
 // name to keep them under. `kids` is the new children, in order.
-class Patch {
+struct Patch {
   def init(node Node, old (R, Node), kept Bool, was Int64, path String,
            from String, kids Array[Patch]) {
     self.node = node
@@ -1860,7 +1860,7 @@ def diff_kids(olds Array[Node], kids Array[Node], plan Array[Int64],
 // children claim theirs first, by key; the unkeyed then take their
 // position among the unkeyed, which a keyed sibling's arrival or
 // departure leaves alone. Whether the child named continues — the same
-// class — is `diff_at`'s to say: a position whose class changed names
+// struct — is `diff_at`'s to say: a position whose struct changed names
 // the child it displaces.
 def plan_kids(olds Array[Node], kids Array[Node]) Array[Int64] {
   const out = ArrayBuilder.new()
@@ -2205,7 +2205,7 @@ def mod_meta() Int64 {
 // A model, a pure `update`, a pure `view`, and a backend that delivers
 // event tags. This is the only place the core holds mutable state — the
 // model, the tree it last rendered, and the tag table — and all three
-// live in `Box`es, because `init` is a class's only window for assigning
+// live in `Box`es, because `init` is a struct's only window for assigning
 // a field (docs/intro/syntax.md), so anything that changes afterwards is
 // a `Box`.
 //
@@ -2245,9 +2245,9 @@ interface Pointer {
 // The payload a pointer factory receives, one value: a dynamic call on
 // the `c` target carries at most four arguments, and a register that
 // called its factory with six would be a target limit leaking into the
-// language's surface. The class is the same shape every message with a
+// language's surface. The struct is the same shape every message with a
 // value already has.
-class PointerEvent {
+struct PointerEvent {
   def init(kind Int64, x Float64, y Float64, dx Float64, dy Float64,
            mods Int64) {
     self.kind = kind
@@ -2294,7 +2294,7 @@ class PointerEvent {
 
 enum SubKind { timer, once, frame, channel, resize }
 
-class Sub {
+struct Sub {
   def init(kind SubKind, tag Int64, ms Int64) {
     self.kind = kind
     self.tag = tag
@@ -2351,7 +2351,7 @@ interface Effects {
 }
 
 // The effects before an application sets one: it schedules nothing.
-class NullEffects {
+struct NullEffects {
   def schedule(subs Array[Sub], events Events) Void {
   }
 }
@@ -2361,7 +2361,7 @@ def null_effects() Effects {
 }
 
 // An `Events` that delivers to no one, for a clock before `schedule`.
-class NullEvents {
+struct NullEvents {
   def deliver(tag Int64, text String, key Int64) Void {
   }
 }
@@ -2378,7 +2378,7 @@ def null_events() Events {
 // backend, so `update` can reflow when a resize message arrives. Scale is
 // read, never stored in `Style`: a backend multiplies at paint.
 
-class Window {
+struct Window {
   def init(width Float64, height Float64, scale Float64) {
     self.width = width
     self.height = height
@@ -2405,7 +2405,7 @@ interface Screen {
 }
 
 // A screen a test or a corpus sets by hand: no toolkit, no wall time.
-class ManualScreen {
+struct ManualScreen {
   def init(width Float64, height Float64, scale Float64) {
     self.current = Box.new(Window.new(width: width, height: height,
       scale: scale))
@@ -2424,7 +2424,7 @@ class ManualScreen {
 // The manual effects: it records the set and delivers a tag when a test
 // or a corpus asks, so an effect is pinned without wall time. A real
 // backend's effects are the toolkit's own (step 99's backends).
-class ManualEffects {
+struct ManualEffects {
   def init() {
     const subs Array[Sub] = []
     self.subs = Box.new(subs)
@@ -2499,7 +2499,7 @@ def no_callback() Int64 {
 // module-level bindings). Owning it in the loop is also the shape that
 // matches the thing itself: the table belongs to one running loop, so two
 // loops in one process keep two tables instead of sharing one.
-class Registry {
+struct Registry {
   def init() {
     const table Array[Any] = []
     self.table = Box.new(table)
@@ -2651,7 +2651,7 @@ class Registry {
   }
 }
 
-class App {
+struct App {
   def init(view Block, update Block, model Any, backend Backend) {
     self.view_fn = Box.new(view)
     self.update_fn = Box.new(update)
@@ -2690,7 +2690,7 @@ class App {
   // retained backend diffs against, and what a full-rebuild one ignores.
   //
   // The view and the update sit in `Box`es rather than in plain fields
-  // because `self.view(...)` reads as a method call wherever a class has
+  // because `self.view(...)` reads as a method call wherever a struct has
   // no method of that name, and Emo cannot call a `Block` out of a field.
   def deliver(tag Int64, text String, key Int64) Void {
     const next = self.update_fn.read()(self.registry.message_for(tag, text,
@@ -2755,7 +2755,7 @@ def run_subs(view Block, update Block, subs Block, model Any,
 // lookup, and the event is the message. The view still receives a
 // registry (born empty, and an application ready for buttons fills it
 // as `run`'s does), so both loops share one application shape.
-class RawApp {
+struct RawApp {
   def init(view Block, update Block, model Any, backend Backend) {
     self.view_fn = Box.new(view)
     self.update_fn = Box.new(update)

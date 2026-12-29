@@ -113,9 +113,9 @@ def main() {
   change(col([t("u0"), t("u1")]), col([k("h", t("h")), t("u0"), t("u1")]))
   // The child no new one names is dropped.
   change(col([k("h", t("h")), t("u0"), t("u1")]), col([t("u0"), t("u1")]))
-  // A position whose class changed is replaced, not continued.
+  // A position whose struct changed is replaced, not continued.
   change(col([t("a"), b("b")]), col([t("a"), t("b")]))
-  // So is a key whose class changed.
+  // So is a key whose struct changed.
   change(col([k("k", t("old"))]), col([k("k", b("new"))]))
   // A replaced root is whole: nothing below it continues.
   change(col([t("a")]), ui.row([t("a")], ui.style()))

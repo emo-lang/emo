@@ -5,7 +5,7 @@ import "bytes"
 // targets), wrapped with the fluent `write_*` helpers the SVG backend
 // chains and the Bytes answer the renderer contract returns.
 
-class Buffer {
+struct Buffer {
   def init() {
     self.sink = bytes.sink()
   }

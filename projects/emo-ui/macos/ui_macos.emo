@@ -29,7 +29,7 @@ foreign def ui_autotest_arm(script String) Void = "ui_autotest_arm"
 
 // The canvas verbs (step 96). Colours cross as four channels, and the
 // anchor and weight as the scene enums' numbers, because neither an enum
-// nor a class is in the foreign tier. The bitmap is sized once, at
+// nor a struct is in the foreign tier. The bitmap is sized once, at
 // `ui_canvas_make`; a frame repaints into it and `ui_canvas_flush` hands
 // the view its image.
 foreign def ui_canvas_make(w Float64, h Float64) Int64 = "ui_canvas_make"
@@ -125,7 +125,7 @@ def weight_code(w ui.scene.Weight) Int64 {
   }
 }
 
-class CanvasPainter {
+struct CanvasPainter {
   def init(h Int64) {
     self.h = h
   }
@@ -230,7 +230,7 @@ def apply_look(handle Int64, s ui.Style) Void {
 // the application, and a `Box` is typed by what it is born holding, so
 // the cell starts as an `Events` that delivers to no one — never as a
 // number that could not later become one.
-class Unmounted {
+struct Unmounted {
   def deliver(tag Int64, text String, key Int64) Void {
   }
 }
@@ -239,7 +239,7 @@ def unmounted() ui.Events {
   return Unmounted.new()
 }
 
-class UnmountedPointer {
+struct UnmountedPointer {
   def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
             dy Float64) Void {
   }
@@ -274,7 +274,7 @@ def has(xs Array[Int64], x Int64, i Int64) Bool {
 // in the lists before it changes anything, so a continued leaf keeps its
 // widget — its focus with it — and only a slot that is new costs a
 // widget.
-class Mac {
+struct Mac {
   def init(title String, width Float64, height Float64, script String) {
     self.title = title
     self.width = width
@@ -489,7 +489,7 @@ def backend(title String, width Float64, height Float64, script String) ui.Backe
 // does, which is the DOM clock's arrangement: the clock translates the
 // set, and the toolkit's own loop calls the sink. The `events` argument
 // is the loop's, and the same object `ui_run` received.
-class UiClock {
+struct UiClock {
   def schedule(subs Array[ui.Sub], events ui.Events) Void {
     ui_clock_clear()
     ui_watch_resize(0 - 1)

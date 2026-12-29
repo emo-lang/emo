@@ -12,7 +12,7 @@ import "sql"
 
 ## 语法树
 
-`parse` 返回一个 `Stmt`：一个接口，每个语句种类一个类——`Select`、`CreateTable`、`Insert`、`Update`、`Delete`、`Begin`、`Commit`、`Rollback`——用 `StmtKind` 枚举判别。语句内部，表达式是 `Expr` 节点(每个 `ExprKind` 一个类)，表引用是 `TableRef` 节点(每个 `TableKind` 一个类)。三个接口都回答 `to_string()`：规范的 SQL 渲染——关键字大写、JOIN 种类写全、别名带 `AS`。节点的字段公开且在构造后冻结;`Expr` 背后的具体类用 `is()` 缩窄来读：
+`parse` 返回一个 `Stmt`：一个接口，每个语句种类一个 struct ——`Select`、`CreateTable`、`Insert`、`Update`、`Delete`、`Begin`、`Commit`、`Rollback`——用 `StmtKind` 枚举判别。语句内部，表达式是 `Expr` 节点(每个 `ExprKind` 一个 struct)，表引用是 `TableRef` 节点(每个 `TableKind` 一个 struct)。三个接口都回答 `to_string()`：规范的 SQL 渲染——关键字大写、JOIN 种类写全、别名带 `AS`。节点的字段公开且在构造后冻结;`Expr` 背后的具体 struct 用 `is()` 缩窄来读：
 
 ```emo
 const (R.ok, stmt) = sql.parse("SELECT name, count(*) AS n FROM users GROUP BY name")

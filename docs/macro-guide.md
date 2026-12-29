@@ -63,15 +63,15 @@ Reading it: the original def moves to a hidden name (`double__1`), and the visib
 
 ## The `Syntax` API
 
-Readers take a declaration apart; constructors build trees. A macro application must produce declarations (one def/class, or a flat sequence) — an expression fragment alone is an error.
+Readers take a declaration apart; constructors build trees. A macro application must produce declarations (one def/struct, or a flat sequence) — an expression fragment alone is an error.
 
 | Reader | Answers |
 | --- | --- |
-| `Syntax.name(f)` | the def's or class's name |
+| `Syntax.name(f)` | the def's or struct's name |
 | `Syntax.params(f)` | a def's parameter trees |
 | `Syntax.param_name(p)` | a parameter's name |
 | `Syntax.result(f)` | a def's result type tree |
-| `Syntax.fields(f)` | a class's field trees (names; no types — see limits) |
+| `Syntax.fields(f)` | a struct's field trees (names; no types — see limits) |
 | `Syntax.field_name(fd)` | a field's name |
 
 | Constructor | Builds |
@@ -79,7 +79,7 @@ Readers take a declaration apart; constructors build trees. A macro application 
 | `Syntax.rename(f, new_name)` | the def, renamed |
 | `Syntax.new_def(name, params, result, body)` | a def; `body` is an array of statement trees or one whole `quote` |
 | `Syntax.seq(a, b)` | a sequence (nesting flattens) |
-| `Syntax.with_methods(class, methods)` | the class with the def trees appended as methods |
+| `Syntax.with_methods(struct, methods)` | the struct with the def trees appended as methods |
 | `Syntax.ident(s)` / `Syntax.self_expr()` | a name / `self` |
 | `Syntax.lit_string(s)` / `lit_int(n)` / `lit_bool(b)` / `lit_float(f)` | literal expressions |
 | `Syntax.interp(parts)` | `"a${x}b"` from text and expression trees |
@@ -89,7 +89,7 @@ Readers take a declaration apart; constructors build trees. A macro application 
 | `Syntax.empty_map()` | `{}` — the generated-state constant |
 | `Syntax.const_item(name, e)` | a module-level `const` |
 | `Syntax.new_param(name, type_tree)` | a parameter |
-| `Syntax.named_type(s)` | a named type tree (`Bool`, the class's own name, …) |
+| `Syntax.named_type(s)` | a named type tree (`Bool`, the struct's own name, …) |
 | `Syntax.gensym(base)` | a fresh, collision-free name |
 
 ## The quote surface
@@ -135,9 +135,9 @@ if Syntax.params(f).length() > 1 {
 
 The raise surfaces as the expansion's compile error, carrying the message.
 
-## Class derivation
+## Struct derivation
 
-The application seat also takes classes: `// @derive_eq` above a `class` hands the class tree to the macro, which reads the field list and appends generated methods with `Syntax.with_methods` — they live inside the class like hand-written ones, checked with the module. The worked example is [`examples/derive_eq_macro_demo`](../examples/derive_eq_macro_demo/main.emo):
+The application seat also takes structs: `// @derive_eq` above a `struct` hands the struct tree to the macro, which reads the field list and appends generated methods with `Syntax.with_methods` — they live inside the struct like hand-written ones, checked with the module. The worked example is [`examples/derive_eq_macro_demo`](../examples/derive_eq_macro_demo/main.emo):
 
 ```emo
 // #macro
@@ -164,7 +164,7 @@ def derive_eq(f Syntax) Syntax {
 }
 
 // @derive_eq
-class Point {
+struct Point {
   def init(x Int64, y Int64) {
     self.x = x
     self.y = y
@@ -172,7 +172,7 @@ class Point {
 }
 ```
 
-The generated equality cannot forget a field the class declares — that is the drift this mechanism removes.
+The generated equality cannot forget a field the struct declares — that is the drift this mechanism removes.
 
 ## Sharing macros across modules
 
@@ -180,10 +180,10 @@ A macro module is an ordinary module whose `#macro` defs have no runtime presenc
 
 ```emo
 // @eq_macros.derive_eq
-class Point { ... }
+struct Point { ... }
 ```
 
-The pilot lives in [`examples/derive_shared_macro_demo`](../examples/derive_shared_macro_demo/main.emo) — one derivation in `eq_macros.emo`, two classes applying it in `main.emo`. A macro in another package applies only when the applying module's package declares that package in `deps` (E5008's visibility rule; even a transitive dependency's macro stays hidden).
+The pilot lives in [`examples/derive_shared_macro_demo`](../examples/derive_shared_macro_demo/main.emo) — one derivation in `eq_macros.emo`, two structs applying it in `main.emo`. A macro in another package applies only when the applying module's package declares that package in `deps` (E5008's visibility rule; even a transitive dependency's macro stays hidden).
 
 ## Rules and limits
 
@@ -213,4 +213,4 @@ The pilot lives in [`examples/derive_shared_macro_demo`](../examples/derive_shar
 
 ## The four runnable pilots
 
-[`examples/trace_macro_demo`](../examples/trace_macro_demo/main.emo) — the minimal wrap. [`examples/memoize_macro_demo`](../examples/memoize_macro_demo/main.emo) — an application argument, generated runtime state (a private `Map`), and a quote-laid-out wrapper. [`examples/derive_eq_macro_demo`](../examples/derive_eq_macro_demo/main.emo) — class derivation. [`examples/derive_shared_macro_demo`](../examples/derive_shared_macro_demo/main.emo) — the same derivation applied from a sibling module. Each runs byte-identically on the interpreter and the compiled targets.
+[`examples/trace_macro_demo`](../examples/trace_macro_demo/main.emo) — the minimal wrap. [`examples/memoize_macro_demo`](../examples/memoize_macro_demo/main.emo) — an application argument, generated runtime state (a private `Map`), and a quote-laid-out wrapper. [`examples/derive_eq_macro_demo`](../examples/derive_eq_macro_demo/main.emo) — struct derivation. [`examples/derive_shared_macro_demo`](../examples/derive_shared_macro_demo/main.emo) — the same derivation applied from a sibling module. Each runs byte-identically on the interpreter and the compiled targets.

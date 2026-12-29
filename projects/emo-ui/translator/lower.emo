@@ -26,7 +26,7 @@
 // `Array[Node]` parameter, so a component that takes children declares
 // that array last.
 
-class Lowerer {
+struct Lowerer {
   def init() {
     self.kids_n = Box.new(0)
     self.src_n = Box.new(0)

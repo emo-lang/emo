@@ -127,7 +127,7 @@ def save_state(state_dir String, pairs Array[(String, Int64)]) (R, Int64) {
 // `<state-dir>/logs/`. Names are parsed from the right because a job
 // name may itself carry hyphens.
 
-class RunLog {
+struct RunLog {
   def init(job_name String, started_ms Int64, seq Int64, path String) {
     self.job_name_v = job_name
     self.started_ms_v = started_ms

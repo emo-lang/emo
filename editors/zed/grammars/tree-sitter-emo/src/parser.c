@@ -26,7 +26,7 @@ enum ts_symbol_identifiers {
   anon_sym_foreign = 4,
   anon_sym_def = 5,
   anon_sym_EQ = 6,
-  anon_sym_class = 7,
+  anon_sym_struct = 7,
   anon_sym_LBRACE = 8,
   anon_sym_RBRACE = 9,
   anon_sym_emo = 10,
@@ -103,7 +103,7 @@ enum ts_symbol_identifiers {
   sym_import_declaration = 81,
   sym_foreign_def_declaration = 82,
   sym_def_declaration = 83,
-  sym_class_declaration = 84,
+  sym_struct_declaration = 84,
   sym_emo_declaration = 85,
   sym_interface_declaration = 86,
   sym_method_signature = 87,
@@ -171,7 +171,7 @@ enum ts_symbol_identifiers {
   sym_boolean = 149,
   sym_string = 150,
   aux_sym_source_file_repeat1 = 151,
-  aux_sym_class_declaration_repeat1 = 152,
+  aux_sym_struct_declaration_repeat1 = 152,
   aux_sym_emo_declaration_repeat1 = 153,
   aux_sym_interface_declaration_repeat1 = 154,
   aux_sym_enum_declaration_repeat1 = 155,
@@ -197,7 +197,7 @@ static const char * const ts_symbol_names[] = {
   [anon_sym_foreign] = "keyword",
   [anon_sym_def] = "def",
   [anon_sym_EQ] = "=",
-  [anon_sym_class] = "class",
+  [anon_sym_struct] = "struct",
   [anon_sym_LBRACE] = "{",
   [anon_sym_RBRACE] = "}",
   [anon_sym_emo] = "emo",
@@ -274,7 +274,7 @@ static const char * const ts_symbol_names[] = {
   [sym_import_declaration] = "import_declaration",
   [sym_foreign_def_declaration] = "foreign_def_declaration",
   [sym_def_declaration] = "def_declaration",
-  [sym_class_declaration] = "class_declaration",
+  [sym_struct_declaration] = "struct_declaration",
   [sym_emo_declaration] = "emo_declaration",
   [sym_interface_declaration] = "interface_declaration",
   [sym_method_signature] = "method_signature",
@@ -342,7 +342,7 @@ static const char * const ts_symbol_names[] = {
   [sym_boolean] = "boolean",
   [sym_string] = "string",
   [aux_sym_source_file_repeat1] = "source_file_repeat1",
-  [aux_sym_class_declaration_repeat1] = "class_declaration_repeat1",
+  [aux_sym_struct_declaration_repeat1] = "struct_declaration_repeat1",
   [aux_sym_emo_declaration_repeat1] = "emo_declaration_repeat1",
   [aux_sym_interface_declaration_repeat1] = "interface_declaration_repeat1",
   [aux_sym_enum_declaration_repeat1] = "enum_declaration_repeat1",
@@ -368,7 +368,7 @@ static const TSSymbol ts_symbol_map[] = {
   [anon_sym_foreign] = anon_sym_foreign,
   [anon_sym_def] = anon_sym_def,
   [anon_sym_EQ] = anon_sym_EQ,
-  [anon_sym_class] = anon_sym_class,
+  [anon_sym_struct] = anon_sym_struct,
   [anon_sym_LBRACE] = anon_sym_LBRACE,
   [anon_sym_RBRACE] = anon_sym_RBRACE,
   [anon_sym_emo] = anon_sym_emo,
@@ -445,7 +445,7 @@ static const TSSymbol ts_symbol_map[] = {
   [sym_import_declaration] = sym_import_declaration,
   [sym_foreign_def_declaration] = sym_foreign_def_declaration,
   [sym_def_declaration] = sym_def_declaration,
-  [sym_class_declaration] = sym_class_declaration,
+  [sym_struct_declaration] = sym_struct_declaration,
   [sym_emo_declaration] = sym_emo_declaration,
   [sym_interface_declaration] = sym_interface_declaration,
   [sym_method_signature] = sym_method_signature,
@@ -513,7 +513,7 @@ static const TSSymbol ts_symbol_map[] = {
   [sym_boolean] = sym_boolean,
   [sym_string] = sym_string,
   [aux_sym_source_file_repeat1] = aux_sym_source_file_repeat1,
-  [aux_sym_class_declaration_repeat1] = aux_sym_class_declaration_repeat1,
+  [aux_sym_struct_declaration_repeat1] = aux_sym_struct_declaration_repeat1,
   [aux_sym_emo_declaration_repeat1] = aux_sym_emo_declaration_repeat1,
   [aux_sym_interface_declaration_repeat1] = aux_sym_interface_declaration_repeat1,
   [aux_sym_enum_declaration_repeat1] = aux_sym_enum_declaration_repeat1,
@@ -560,7 +560,7 @@ static const TSSymbolMetadata ts_symbol_metadata[] = {
     .visible = true,
     .named = false,
   },
-  [anon_sym_class] = {
+  [anon_sym_struct] = {
     .visible = true,
     .named = false,
   },
@@ -868,7 +868,7 @@ static const TSSymbolMetadata ts_symbol_metadata[] = {
     .visible = true,
     .named = true,
   },
-  [sym_class_declaration] = {
+  [sym_struct_declaration] = {
     .visible = true,
     .named = true,
   },
@@ -1141,7 +1141,7 @@ static const TSSymbolMetadata ts_symbol_metadata[] = {
     .visible = false,
     .named = false,
   },
-  [aux_sym_class_declaration_repeat1] = {
+  [aux_sym_struct_declaration_repeat1] = {
     .visible = false,
     .named = false,
   },
@@ -2652,34 +2652,34 @@ static bool ts_lex_keywords(TSLexer *lexer, TSStateId state) {
     case 3:
       if (lookahead == 'a') ADVANCE(14);
       if (lookahead == 'h') ADVANCE(15);
-      if (lookahead == 'l') ADVANCE(16);
-      if (lookahead == 'o') ADVANCE(17);
+      if (lookahead == 'o') ADVANCE(16);
       END_STATE();
     case 4:
-      if (lookahead == 'e') ADVANCE(18);
-      if (lookahead == 'o') ADVANCE(19);
+      if (lookahead == 'e') ADVANCE(17);
+      if (lookahead == 'o') ADVANCE(18);
       END_STATE();
     case 5:
-      if (lookahead == 'l') ADVANCE(20);
-      if (lookahead == 'm') ADVANCE(21);
-      if (lookahead == 'n') ADVANCE(22);
+      if (lookahead == 'l') ADVANCE(19);
+      if (lookahead == 'm') ADVANCE(20);
+      if (lookahead == 'n') ADVANCE(21);
       END_STATE();
     case 6:
-      if (lookahead == 'a') ADVANCE(23);
-      if (lookahead == 'o') ADVANCE(24);
-      if (lookahead == 'r') ADVANCE(25);
+      if (lookahead == 'a') ADVANCE(22);
+      if (lookahead == 'o') ADVANCE(23);
+      if (lookahead == 'r') ADVANCE(24);
       END_STATE();
     case 7:
-      if (lookahead == 'f') ADVANCE(26);
-      if (lookahead == 'm') ADVANCE(27);
-      if (lookahead == 'n') ADVANCE(28);
+      if (lookahead == 'f') ADVANCE(25);
+      if (lookahead == 'm') ADVANCE(26);
+      if (lookahead == 'n') ADVANCE(27);
       END_STATE();
     case 8:
-      if (lookahead == 'a') ADVANCE(29);
-      if (lookahead == 'e') ADVANCE(30);
+      if (lookahead == 'a') ADVANCE(28);
+      if (lookahead == 'e') ADVANCE(29);
       END_STATE();
     case 9:
-      if (lookahead == 'e') ADVANCE(31);
+      if (lookahead == 'e') ADVANCE(30);
+      if (lookahead == 't') ADVANCE(31);
       END_STATE();
     case 10:
       if (lookahead == 'h') ADVANCE(32);
@@ -2701,54 +2701,54 @@ static bool ts_lex_keywords(TSLexer *lexer, TSStateId state) {
       if (lookahead == 'a') ADVANCE(38);
       END_STATE();
     case 16:
-      if (lookahead == 'a') ADVANCE(39);
+      if (lookahead == 'n') ADVANCE(39);
       END_STATE();
     case 17:
-      if (lookahead == 'n') ADVANCE(40);
+      if (lookahead == 'f') ADVANCE(40);
       END_STATE();
     case 18:
-      if (lookahead == 'f') ADVANCE(41);
-      END_STATE();
-    case 19:
       ACCEPT_TOKEN(anon_sym_do);
       END_STATE();
+    case 19:
+      if (lookahead == 's') ADVANCE(41);
+      END_STATE();
     case 20:
-      if (lookahead == 's') ADVANCE(42);
+      if (lookahead == 'o') ADVANCE(42);
       END_STATE();
     case 21:
-      if (lookahead == 'o') ADVANCE(43);
+      if (lookahead == 'u') ADVANCE(43);
       END_STATE();
     case 22:
-      if (lookahead == 'u') ADVANCE(44);
+      if (lookahead == 'l') ADVANCE(44);
       END_STATE();
     case 23:
-      if (lookahead == 'l') ADVANCE(45);
+      if (lookahead == 'r') ADVANCE(45);
       END_STATE();
     case 24:
-      if (lookahead == 'r') ADVANCE(46);
+      if (lookahead == 'o') ADVANCE(46);
       END_STATE();
     case 25:
-      if (lookahead == 'o') ADVANCE(47);
-      END_STATE();
-    case 26:
       ACCEPT_TOKEN(anon_sym_if);
       END_STATE();
+    case 26:
+      if (lookahead == 'p') ADVANCE(47);
+      END_STATE();
     case 27:
-      if (lookahead == 'p') ADVANCE(48);
+      ACCEPT_TOKEN(anon_sym_in);
+      if (lookahead == 't') ADVANCE(48);
       END_STATE();
     case 28:
-      ACCEPT_TOKEN(anon_sym_in);
-      if (lookahead == 't') ADVANCE(49);
+      if (lookahead == 'i') ADVANCE(49);
       END_STATE();
     case 29:
-      if (lookahead == 'i') ADVANCE(50);
+      if (lookahead == 'c') ADVANCE(50);
+      if (lookahead == 't') ADVANCE(51);
       END_STATE();
     case 30:
-      if (lookahead == 'c') ADVANCE(51);
-      if (lookahead == 't') ADVANCE(52);
+      if (lookahead == 'l') ADVANCE(52);
       END_STATE();
     case 31:
-      if (lookahead == 'l') ADVANCE(53);
+      if (lookahead == 'r') ADVANCE(53);
       END_STATE();
     case 32:
       if (lookahead == 'e') ADVANCE(54);
@@ -2774,50 +2774,50 @@ static bool ts_lex_keywords(TSLexer *lexer, TSStateId state) {
       END_STATE();
     case 39:
       if (lookahead == 's') ADVANCE(62);
+      if (lookahead == 't') ADVANCE(63);
       END_STATE();
     case 40:
-      if (lookahead == 's') ADVANCE(63);
-      if (lookahead == 't') ADVANCE(64);
-      END_STATE();
-    case 41:
       ACCEPT_TOKEN(anon_sym_def);
       END_STATE();
-    case 42:
-      if (lookahead == 'e') ADVANCE(65);
+    case 41:
+      if (lookahead == 'e') ADVANCE(64);
       END_STATE();
-    case 43:
+    case 42:
       ACCEPT_TOKEN(anon_sym_emo);
       END_STATE();
+    case 43:
+      if (lookahead == 'm') ADVANCE(65);
+      END_STATE();
     case 44:
-      if (lookahead == 'm') ADVANCE(66);
+      if (lookahead == 's') ADVANCE(66);
       END_STATE();
     case 45:
-      if (lookahead == 's') ADVANCE(67);
+      ACCEPT_TOKEN(anon_sym_for);
+      if (lookahead == 'e') ADVANCE(67);
       END_STATE();
     case 46:
-      ACCEPT_TOKEN(anon_sym_for);
-      if (lookahead == 'e') ADVANCE(68);
+      if (lookahead == 'm') ADVANCE(68);
       END_STATE();
     case 47:
-      if (lookahead == 'm') ADVANCE(69);
+      if (lookahead == 'o') ADVANCE(69);
       END_STATE();
     case 48:
-      if (lookahead == 'o') ADVANCE(70);
+      if (lookahead == 'e') ADVANCE(70);
       END_STATE();
     case 49:
-      if (lookahead == 'e') ADVANCE(71);
+      if (lookahead == 's') ADVANCE(71);
       END_STATE();
     case 50:
-      if (lookahead == 's') ADVANCE(72);
+      if (lookahead == 'e') ADVANCE(72);
       END_STATE();
     case 51:
-      if (lookahead == 'e') ADVANCE(73);
+      if (lookahead == 'u') ADVANCE(73);
       END_STATE();
     case 52:
-      if (lookahead == 'u') ADVANCE(74);
+      if (lookahead == 'f') ADVANCE(74);
       END_STATE();
     case 53:
-      if (lookahead == 'f') ADVANCE(75);
+      if (lookahead == 'u') ADVANCE(75);
       END_STATE();
     case 54:
       if (lookahead == 'n') ADVANCE(76);
@@ -2844,47 +2844,47 @@ static bool ts_lex_keywords(TSLexer *lexer, TSStateId state) {
       if (lookahead == 'n') ADVANCE(81);
       END_STATE();
     case 62:
-      if (lookahead == 's') ADVANCE(82);
+      if (lookahead == 't') ADVANCE(82);
       END_STATE();
     case 63:
-      if (lookahead == 't') ADVANCE(83);
+      if (lookahead == 'i') ADVANCE(83);
       END_STATE();
     case 64:
-      if (lookahead == 'i') ADVANCE(84);
-      END_STATE();
-    case 65:
       ACCEPT_TOKEN(anon_sym_else);
       END_STATE();
-    case 66:
+    case 65:
       ACCEPT_TOKEN(anon_sym_enum);
       END_STATE();
+    case 66:
+      if (lookahead == 'e') ADVANCE(84);
+      END_STATE();
     case 67:
-      if (lookahead == 'e') ADVANCE(85);
+      if (lookahead == 'a') ADVANCE(85);
+      if (lookahead == 'i') ADVANCE(86);
       END_STATE();
     case 68:
-      if (lookahead == 'a') ADVANCE(86);
-      if (lookahead == 'i') ADVANCE(87);
+      ACCEPT_TOKEN(anon_sym_from);
       END_STATE();
     case 69:
-      ACCEPT_TOKEN(anon_sym_from);
+      if (lookahead == 'r') ADVANCE(87);
       END_STATE();
     case 70:
       if (lookahead == 'r') ADVANCE(88);
       END_STATE();
     case 71:
-      if (lookahead == 'r') ADVANCE(89);
+      if (lookahead == 'e') ADVANCE(89);
       END_STATE();
     case 72:
-      if (lookahead == 'e') ADVANCE(90);
+      if (lookahead == 'i') ADVANCE(90);
       END_STATE();
     case 73:
-      if (lookahead == 'i') ADVANCE(91);
+      if (lookahead == 'r') ADVANCE(91);
       END_STATE();
     case 74:
-      if (lookahead == 'r') ADVANCE(92);
+      ACCEPT_TOKEN(sym_self_expression);
       END_STATE();
     case 75:
-      ACCEPT_TOKEN(sym_self_expression);
+      if (lookahead == 'c') ADVANCE(92);
       END_STATE();
     case 76:
       ACCEPT_TOKEN(anon_sym_then);
@@ -2905,84 +2905,87 @@ static bool ts_lex_keywords(TSLexer *lexer, TSStateId state) {
       ACCEPT_TOKEN(anon_sym_chain);
       END_STATE();
     case 82:
-      ACCEPT_TOKEN(anon_sym_class);
-      END_STATE();
-    case 83:
       ACCEPT_TOKEN(anon_sym_const);
       END_STATE();
-    case 84:
+    case 83:
       if (lookahead == 'n') ADVANCE(94);
       END_STATE();
-    case 85:
+    case 84:
       ACCEPT_TOKEN(anon_sym_false);
       END_STATE();
-    case 86:
+    case 85:
       if (lookahead == 'c') ADVANCE(95);
       END_STATE();
-    case 87:
+    case 86:
       if (lookahead == 'g') ADVANCE(96);
       END_STATE();
-    case 88:
+    case 87:
       if (lookahead == 't') ADVANCE(97);
       END_STATE();
-    case 89:
+    case 88:
       if (lookahead == 'f') ADVANCE(98);
       END_STATE();
-    case 90:
+    case 89:
       ACCEPT_TOKEN(anon_sym_raise);
       END_STATE();
-    case 91:
+    case 90:
       if (lookahead == 'v') ADVANCE(99);
       END_STATE();
-    case 92:
+    case 91:
       if (lookahead == 'n') ADVANCE(100);
+      END_STATE();
+    case 92:
+      if (lookahead == 't') ADVANCE(101);
       END_STATE();
     case 93:
       ACCEPT_TOKEN(anon_sym_while);
       END_STATE();
     case 94:
-      if (lookahead == 'u') ADVANCE(101);
+      if (lookahead == 'u') ADVANCE(102);
       END_STATE();
     case 95:
-      if (lookahead == 'h') ADVANCE(102);
+      if (lookahead == 'h') ADVANCE(103);
       END_STATE();
     case 96:
-      if (lookahead == 'n') ADVANCE(103);
+      if (lookahead == 'n') ADVANCE(104);
       END_STATE();
     case 97:
       ACCEPT_TOKEN(anon_sym_import);
       END_STATE();
     case 98:
-      if (lookahead == 'a') ADVANCE(104);
+      if (lookahead == 'a') ADVANCE(105);
       END_STATE();
     case 99:
-      if (lookahead == 'e') ADVANCE(105);
+      if (lookahead == 'e') ADVANCE(106);
       END_STATE();
     case 100:
       ACCEPT_TOKEN(anon_sym_return);
       END_STATE();
     case 101:
-      if (lookahead == 'e') ADVANCE(106);
+      ACCEPT_TOKEN(anon_sym_struct);
       END_STATE();
     case 102:
-      ACCEPT_TOKEN(anon_sym_foreach);
+      if (lookahead == 'e') ADVANCE(107);
       END_STATE();
     case 103:
-      ACCEPT_TOKEN(anon_sym_foreign);
+      ACCEPT_TOKEN(anon_sym_foreach);
       END_STATE();
     case 104:
-      if (lookahead == 'c') ADVANCE(107);
+      ACCEPT_TOKEN(anon_sym_foreign);
       END_STATE();
     case 105:
-      ACCEPT_TOKEN(anon_sym_receive);
+      if (lookahead == 'c') ADVANCE(108);
       END_STATE();
     case 106:
-      ACCEPT_TOKEN(sym_continue_statement);
+      ACCEPT_TOKEN(anon_sym_receive);
       END_STATE();
     case 107:
-      if (lookahead == 'e') ADVANCE(108);
+      ACCEPT_TOKEN(sym_continue_statement);
       END_STATE();
     case 108:
+      if (lookahead == 'e') ADVANCE(109);
+      END_STATE();
+    case 109:
       ACCEPT_TOKEN(anon_sym_interface);
       END_STATE();
     default:
@@ -3632,7 +3635,7 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [anon_sym_foreign] = ACTIONS(1),
     [anon_sym_def] = ACTIONS(1),
     [anon_sym_EQ] = ACTIONS(1),
-    [anon_sym_class] = ACTIONS(1),
+    [anon_sym_struct] = ACTIONS(1),
     [anon_sym_LBRACE] = ACTIONS(1),
     [anon_sym_RBRACE] = ACTIONS(1),
     [anon_sym_emo] = ACTIONS(1),
@@ -3709,7 +3712,7 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [sym_import_declaration] = STATE(3),
     [sym_foreign_def_declaration] = STATE(3),
     [sym_def_declaration] = STATE(3),
-    [sym_class_declaration] = STATE(3),
+    [sym_struct_declaration] = STATE(3),
     [sym_emo_declaration] = STATE(3),
     [sym_interface_declaration] = STATE(3),
     [sym_enum_declaration] = STATE(3),
@@ -3755,7 +3758,7 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [anon_sym_import] = ACTIONS(9),
     [anon_sym_foreign] = ACTIONS(11),
     [anon_sym_def] = ACTIONS(13),
-    [anon_sym_class] = ACTIONS(15),
+    [anon_sym_struct] = ACTIONS(15),
     [anon_sym_LBRACE] = ACTIONS(17),
     [anon_sym_emo] = ACTIONS(19),
     [anon_sym_interface] = ACTIONS(21),
@@ -3796,7 +3799,7 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [sym_import_declaration] = STATE(2),
     [sym_foreign_def_declaration] = STATE(2),
     [sym_def_declaration] = STATE(2),
-    [sym_class_declaration] = STATE(2),
+    [sym_struct_declaration] = STATE(2),
     [sym_emo_declaration] = STATE(2),
     [sym_interface_declaration] = STATE(2),
     [sym_enum_declaration] = STATE(2),
@@ -3842,7 +3845,7 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [anon_sym_import] = ACTIONS(72),
     [anon_sym_foreign] = ACTIONS(75),
     [anon_sym_def] = ACTIONS(78),
-    [anon_sym_class] = ACTIONS(81),
+    [anon_sym_struct] = ACTIONS(81),
     [anon_sym_LBRACE] = ACTIONS(84),
     [anon_sym_emo] = ACTIONS(87),
     [anon_sym_interface] = ACTIONS(90),
@@ -3883,7 +3886,7 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [sym_import_declaration] = STATE(2),
     [sym_foreign_def_declaration] = STATE(2),
     [sym_def_declaration] = STATE(2),
-    [sym_class_declaration] = STATE(2),
+    [sym_struct_declaration] = STATE(2),
     [sym_emo_declaration] = STATE(2),
     [sym_interface_declaration] = STATE(2),
     [sym_enum_declaration] = STATE(2),
@@ -3929,7 +3932,7 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [anon_sym_import] = ACTIONS(9),
     [anon_sym_foreign] = ACTIONS(11),
     [anon_sym_def] = ACTIONS(13),
-    [anon_sym_class] = ACTIONS(15),
+    [anon_sym_struct] = ACTIONS(15),
     [anon_sym_LBRACE] = ACTIONS(17),
     [anon_sym_emo] = ACTIONS(19),
     [anon_sym_interface] = ACTIONS(21),
@@ -5035,7 +5038,7 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [anon_sym_foreign] = ACTIONS(423),
     [anon_sym_def] = ACTIONS(423),
     [anon_sym_EQ] = ACTIONS(423),
-    [anon_sym_class] = ACTIONS(423),
+    [anon_sym_struct] = ACTIONS(423),
     [anon_sym_LBRACE] = ACTIONS(421),
     [anon_sym_emo] = ACTIONS(423),
     [anon_sym_interface] = ACTIONS(423),
@@ -5102,7 +5105,7 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [anon_sym_foreign] = ACTIONS(427),
     [anon_sym_def] = ACTIONS(427),
     [anon_sym_EQ] = ACTIONS(427),
-    [anon_sym_class] = ACTIONS(427),
+    [anon_sym_struct] = ACTIONS(427),
     [anon_sym_LBRACE] = ACTIONS(425),
     [anon_sym_emo] = ACTIONS(427),
     [anon_sym_interface] = ACTIONS(427),
@@ -5169,7 +5172,7 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [anon_sym_foreign] = ACTIONS(431),
     [anon_sym_def] = ACTIONS(431),
     [anon_sym_EQ] = ACTIONS(431),
-    [anon_sym_class] = ACTIONS(431),
+    [anon_sym_struct] = ACTIONS(431),
     [anon_sym_LBRACE] = ACTIONS(429),
     [anon_sym_emo] = ACTIONS(431),
     [anon_sym_interface] = ACTIONS(431),
@@ -5270,7 +5273,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -5338,7 +5341,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -5426,7 +5429,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -5731,7 +5734,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -6108,7 +6111,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -6184,7 +6187,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -6256,7 +6259,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -6345,7 +6348,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -6425,7 +6428,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -6504,7 +6507,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -6984,7 +6987,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7128,7 +7131,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7202,7 +7205,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7283,7 +7286,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7349,7 +7352,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7424,7 +7427,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7509,7 +7512,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7575,7 +7578,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7643,7 +7646,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7710,7 +7713,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7775,7 +7778,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7860,7 +7863,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7939,7 +7942,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -7998,7 +8001,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -8063,7 +8066,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -8128,7 +8131,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -8258,7 +8261,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -8603,7 +8606,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -8682,7 +8685,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -9131,7 +9134,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -9196,7 +9199,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -9261,7 +9264,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -9606,7 +9609,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -9665,7 +9668,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -9730,7 +9733,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -9815,7 +9818,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -9874,7 +9877,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -10396,7 +10399,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -10461,7 +10464,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -10526,7 +10529,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -10591,7 +10594,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -10657,7 +10660,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -10721,7 +10724,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -10788,7 +10791,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -10853,7 +10856,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -10918,7 +10921,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -10983,7 +10986,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11048,7 +11051,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11133,7 +11136,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11191,7 +11194,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11257,7 +11260,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11387,7 +11390,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11452,7 +11455,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11517,7 +11520,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11582,7 +11585,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_foreign,
       anon_sym_def,
       anon_sym_EQ,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11646,7 +11649,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11710,7 +11713,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11774,7 +11777,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11838,7 +11841,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11902,7 +11905,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -11966,7 +11969,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12030,7 +12033,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12094,7 +12097,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12158,7 +12161,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12222,7 +12225,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12286,7 +12289,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12350,7 +12353,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12414,7 +12417,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12478,7 +12481,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12542,7 +12545,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12606,7 +12609,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12670,7 +12673,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12749,7 +12752,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_interface,
       anon_sym_enum,
       anon_sym_while,
@@ -12816,7 +12819,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12880,7 +12883,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -12944,7 +12947,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -13008,7 +13011,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -13072,7 +13075,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -13136,7 +13139,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -13200,7 +13203,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -13264,7 +13267,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -13328,7 +13331,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -19781,7 +19784,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -20217,7 +20220,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -20262,7 +20265,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -21992,7 +21995,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -22224,7 +22227,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -23387,7 +23390,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24362,7 +24365,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24407,7 +24410,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24452,7 +24455,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24497,7 +24500,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24542,7 +24545,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24587,7 +24590,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24632,7 +24635,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24677,7 +24680,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24722,7 +24725,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24767,7 +24770,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24812,7 +24815,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24857,7 +24860,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24902,7 +24905,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24947,7 +24950,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -24992,7 +24995,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -25037,7 +25040,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -25082,7 +25085,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -25127,7 +25130,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -25172,7 +25175,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -25217,7 +25220,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -25262,7 +25265,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -25307,7 +25310,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -25352,7 +25355,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_import,
       anon_sym_foreign,
       anon_sym_def,
-      anon_sym_class,
+      anon_sym_struct,
       anon_sym_emo,
       anon_sym_interface,
       anon_sym_enum,
@@ -30260,7 +30263,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_RBRACE,
     STATE(500), 2,
       sym_def_declaration,
-      aux_sym_class_declaration_repeat1,
+      aux_sym_struct_declaration_repeat1,
   [29981] = 5,
     ACTIONS(3), 1,
       sym_comment,
@@ -30300,7 +30303,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_RBRACE,
     STATE(500), 2,
       sym_def_declaration,
-      aux_sym_class_declaration_repeat1,
+      aux_sym_struct_declaration_repeat1,
   [30037] = 4,
     ACTIONS(3), 1,
       sym_comment,
@@ -30370,7 +30373,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_RBRACE,
     STATE(496), 2,
       sym_def_declaration,
-      aux_sym_class_declaration_repeat1,
+      aux_sym_struct_declaration_repeat1,
   [30135] = 4,
     ACTIONS(3), 1,
       sym_comment,
@@ -32306,10 +32309,10 @@ static const TSParseActionEntry ts_parse_actions[] = {
   [982] = {.entry = {.count = 1, .reusable = false}}, REDUCE(sym_chain_sugar, 5, 0, 33),
   [984] = {.entry = {.count = 1, .reusable = true}}, REDUCE(sym_sugar_statement, 1, 0, 0),
   [986] = {.entry = {.count = 1, .reusable = false}}, REDUCE(sym_sugar_statement, 1, 0, 0),
-  [988] = {.entry = {.count = 1, .reusable = true}}, REDUCE(sym_class_declaration, 5, 0, 22),
-  [990] = {.entry = {.count = 1, .reusable = false}}, REDUCE(sym_class_declaration, 5, 0, 22),
-  [992] = {.entry = {.count = 1, .reusable = true}}, REDUCE(sym_class_declaration, 4, 0, 22),
-  [994] = {.entry = {.count = 1, .reusable = false}}, REDUCE(sym_class_declaration, 4, 0, 22),
+  [988] = {.entry = {.count = 1, .reusable = true}}, REDUCE(sym_struct_declaration, 5, 0, 22),
+  [990] = {.entry = {.count = 1, .reusable = false}}, REDUCE(sym_struct_declaration, 5, 0, 22),
+  [992] = {.entry = {.count = 1, .reusable = true}}, REDUCE(sym_struct_declaration, 4, 0, 22),
+  [994] = {.entry = {.count = 1, .reusable = false}}, REDUCE(sym_struct_declaration, 4, 0, 22),
   [996] = {.entry = {.count = 1, .reusable = true}}, REDUCE(sym_import_declaration, 2, 0, 1),
   [998] = {.entry = {.count = 1, .reusable = false}}, REDUCE(sym_import_declaration, 2, 0, 1),
   [1000] = {.entry = {.count = 1, .reusable = true}}, REDUCE(sym_receive_statement, 3, 0, 0),
@@ -32539,8 +32542,8 @@ static const TSParseActionEntry ts_parse_actions[] = {
   [1471] = {.entry = {.count = 1, .reusable = true}}, SHIFT(418),
   [1473] = {.entry = {.count = 1, .reusable = true}}, SHIFT(538),
   [1475] = {.entry = {.count = 1, .reusable = true}}, REDUCE(sym_parameter_list, 2, 0, 0),
-  [1477] = {.entry = {.count = 2, .reusable = true}}, REDUCE(aux_sym_class_declaration_repeat1, 2, 0, 0), SHIFT_REPEAT(616),
-  [1480] = {.entry = {.count = 1, .reusable = true}}, REDUCE(aux_sym_class_declaration_repeat1, 2, 0, 0),
+  [1477] = {.entry = {.count = 2, .reusable = true}}, REDUCE(aux_sym_struct_declaration_repeat1, 2, 0, 0), SHIFT_REPEAT(616),
+  [1480] = {.entry = {.count = 1, .reusable = true}}, REDUCE(aux_sym_struct_declaration_repeat1, 2, 0, 0),
   [1482] = {.entry = {.count = 1, .reusable = true}}, SHIFT(601),
   [1484] = {.entry = {.count = 1, .reusable = true}}, SHIFT(332),
   [1486] = {.entry = {.count = 2, .reusable = true}}, REDUCE(aux_sym_array_repeat1, 2, 0, 0), SHIFT_REPEAT(287),

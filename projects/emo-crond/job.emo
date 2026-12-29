@@ -7,7 +7,7 @@ enum Overlap { skip, allow, kill_previous }
 
 enum OnMissed { skip, run_once }
 
-class Job {
+struct Job {
   def init(name String, description String, sched schedule.Schedule, run String, timeout_ms Int64, overlap Overlap, on_missed OnMissed, cwd String, env Array[(String, String)], env_file String, user String) {
     self.name_v = name
     self.description_v = description
@@ -36,7 +36,7 @@ class Job {
   def user() String { return self.user_v }
 }
 
-class Jobs {
+struct Jobs {
   def init(timezone String, entries Array[Job]) {
     self.timezone_v = timezone
     self.entries_v = entries
@@ -46,7 +46,7 @@ class Jobs {
   def entries() Array[Job] { return self.entries_v }
 }
 
-class VSchedule {
+struct VSchedule {
   def init(s schedule.Schedule) {
     self.s = s
   }
@@ -58,7 +58,7 @@ class VSchedule {
   def schedule() schedule.Schedule { return self.s }
 }
 
-class VJob {
+struct VJob {
   def init(j Job) {
     self.j = j
   }
@@ -70,7 +70,7 @@ class VJob {
   def job() Job { return self.j }
 }
 
-class VJobs {
+struct VJobs {
   def init(j Jobs) {
     self.j = j
   }

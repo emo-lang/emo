@@ -3,7 +3,7 @@
 //
 // A control is a pure `(state) -> Node` the application calls in `view`;
 // its state is the model's, as focus (step 98) and a scroll offset (step
-// 101) are. None is a new node class: a checkbox is a row of a filled cell
+// 101) are. None is a new node struct: a checkbox is a row of a filled cell
 // and a label, a slider a track and a thumb, a tab a button that shows its
 // selection, a drop-down an overlay. The primitives already carry layout,
 // style and the diff, so a new node would duplicate them for no behavior
