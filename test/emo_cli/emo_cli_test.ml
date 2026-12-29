@@ -2,7 +2,7 @@ let tc name f = Alcotest.test_case name `Quick f
 let run_cmd = Emo_test_support.run_cmd
 
 (* erlc is the suite's slowest target, so beam builds are opt-in:
-   EMO_BEAM=1 (dune build @beam, just test-beam, just test-all)
+   EMO_BEAM=1 (dune build @beam, just test-beam, just test-full)
    enables them; a plain `dune test` leaves them out. *)
 let beam_enabled = Sys.getenv_opt "EMO_BEAM" = Some "1"
 let skip_unless_beam () = if not beam_enabled then Alcotest.skip ()

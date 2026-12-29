@@ -241,21 +241,21 @@ test-verbose:
 alias tv := test-verbose
 
 # Every example compiled and run against its golden (opt-in; outside
-# `dune test` and the fast test-full gate).
+# `dune test` and the `test-fast` gate).
 #
 # test-bootstrap: run the example bootstrap builds
 test-bootstrap:
     dune build --stop-on-first-error @bootstrap
 
 # Every example compiled and run on the typescript target (opt-in;
-# outside `dune test`; part of the fast test-full gate).
+# outside `dune test`; part of the `test-fast` gate).
 #
 # test-ts-golden: run the typescript example goldens
 test-ts:
     dune build --stop-on-first-error @ts_golden
 
 # The beam-compiling cases, which run erlc (opt-in; outside `dune test`
-# and the fast test-full gate).
+# and the `test-fast` gate).
 #
 # test-beam: run the beam-compiling cases
 test-beam:
@@ -263,7 +263,7 @@ test-beam:
 
 # The full wasm corpora: 3456 spec cases and the 25k-case run list
 # (opt-in; the smoke slices ride `dune test`; @wasm_spec is part of the
-# fast test-full gate).
+# `test-fast` gate).
 #
 # test-wasm: run the full wasm spec and run corpora
 test-wasm:
@@ -271,7 +271,7 @@ test-wasm:
 
 # The full metal suite: the GC gold, the parity leg, the wayland
 # examples, and the full EmoOS run.sh desktop smoke (about six minutes
-# under TCG, opt-in; the GC and parity legs are in the fast test-full
+# under TCG, opt-in; the GC and parity legs are in the `test-fast`
 # gate through @emo_os_fast).
 #
 # test-os: run the full metal suite, including the EmoOS smoke
@@ -284,17 +284,17 @@ test-os:
 # parity legs — one dune invocation, all of it sharing the machine's
 # cores. The minute-level opt-in gates (the beam-compiling cases, the
 # compiled-example bootstrap, the full wasm run corpus, and the full EmoOS
-# desktop smoke) are the `test-all` legs below.
+# desktop smoke) are the `test-full` legs below.
 #
-# test-full: run the fast regression gate (under a minute)
-test-full:
+# test-fast: run the fast regression gate (under a minute)
+test-fast:
     #!/bin/sh
     set -e
     start=$(date +%s)
-    echo "test-full: started at $(date +%H:%M:%S)"
+    echo "test-fast: started at $(date +%H:%M:%S)"
     dune build --stop-on-first-error @runtest @ts_golden @wasm_spec @emo_os_fast
     end=$(date +%s)
-    echo "test-full: green at $(date +%H:%M:%S) ($((end - start))s)"
+    echo "test-fast: green at $(date +%H:%M:%S) ($((end - start))s)"
 
 # Everything, in the five legs the release gate runs: the @runtest
 # suites, the beam-compiling cases, the opt-in example groups, the full
@@ -308,8 +308,8 @@ test-full:
 # for minutes, so each leg prints the time it starts and the time it
 # ends, elapsed time included.
 #
-# test-all: run every test suite, including every opt-in gate
-test-all:
+# test-full: run every test suite, including every opt-in gate
+test-full:
     #!/bin/sh
     set -e
     elapsed() { echo "$((($2 - $1) / 60))m $((($2 - $1) % 60))s"; }
@@ -317,13 +317,13 @@ test-all:
         name=$1
         shift
         start=$(date +%s)
-        echo "test-all: $name — started at $(date +%H:%M:%S)"
+        echo "test-full: $name — started at $(date +%H:%M:%S)"
         status=0
         "$@" || status=$?
         end=$(date +%s)
         verdict=finished
         [ "$status" -eq 0 ] || verdict=failed
-        echo "test-all: $name — $verdict at $(date +%H:%M:%S) ($(elapsed "$start" "$end"))"
+        echo "test-full: $name — $verdict at $(date +%H:%M:%S) ($(elapsed "$start" "$end"))"
         [ "$status" -eq 0 ] || exit "$status"
     }
     run_start=$(date +%s)
@@ -333,9 +333,9 @@ test-all:
     leg "leg 4/5 — @wasm_spec @wasm_runs" dune build --stop-on-first-error @wasm_spec @wasm_runs
     leg "leg 5/5 — @emo_os" dune build --stop-on-first-error @emo_os
     run_end=$(date +%s)
-    echo "test-all: all five legs green at $(date +%H:%M:%S) ($(elapsed "$run_start" "$run_end"))"
+    echo "test-full: all five legs green at $(date +%H:%M:%S) ($(elapsed "$run_start" "$run_end"))"
 
-# The same five legs as test-all, run inside the Linux builder VM —
+# The same five legs as test-full, run inside the Linux builder VM —
 # Ubuntu 22.04, the oldest supported glibc — by limactl shell. The VM
 # mounts the host home read-only, so the source is copied into a fresh
 # writable directory per run; the directory persists in the VM after
