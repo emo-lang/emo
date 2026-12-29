@@ -15,7 +15,7 @@ English version: [`README.md`](README.md).
 ## 命名——已定
 
 - 项目目录：**`projects/emo-desktop`**(不取 `emo-gui`——两个 ui 字头的顶层项目是慢性混淆;2026-10-31 定案)。
-- framebuffer backend 包：**`emo/ui_fb`**——EmoUI 的第六个 backend，加入解释器、TypeScript、wasm、BEAM、控制台家族。
+- framebuffer backend 包：**`emo/ui_fb`**——EmoUI 的第六个 backend，加入解释器、wasm、控制台家族。
 - 桌面 shell 包：**`emo_desktop`**——扁平系统名，`emo_os` 的先例。
 - 第一批应用的包：**`emo/ui_apps`**——一个家族包，三个应用为其子模块，各自守 `emo/ui_corpus` 的 corpus 纪律。
 - 目录命名项目，包名命名家族。

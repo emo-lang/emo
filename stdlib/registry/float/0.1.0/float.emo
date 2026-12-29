@@ -11,8 +11,8 @@
 // `finite_bits` says whether that pattern is a value at all. The
 // checked constructor `parse_decimal` refuses a non-finite result
 // before building it: every format package reads its literals through
-// it, so none can forget the check (a value that cannot exist on BEAM
-// must not be built there first). Encoding is the other way round: a
+// it, so none can forget the check (a value that cannot exist must not
+// be built first). Encoding is the other way round: a
 // non-finite value has no decimal text, so `to_text` raises.
 
 const dec = internal.decimal
@@ -28,7 +28,7 @@ def parse_exact(neg Bool, digits Bytes, n Int64, e10 Int64) Int64 {
 }
 
 // Whether a bit pattern is a finite binary64 value. An all-ones
-// exponent spells infinity or NaN, and BEAM has neither: its
+// exponent spells infinity or NaN, and Emo has neither: its
 // `from_bits` refuses such a pattern outright, so a caller asks the
 // bits before it builds the value it cannot hold.
 def finite_bits(bits Int64) Bool {

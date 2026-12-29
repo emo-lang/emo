@@ -22,13 +22,10 @@ import "slog"
 
 The standard library ships with the compiler, but its packages are
 versioned like any other: `import "slog"` needs `"slog" = "0.1.0"` in
-the manifest's `deps` block. The package declares all four hosted
-targets: `c`, `typescript`, `wasm`, and `beam`.
+the manifest's `deps` block. The package declares both hosted
+targets: `c` and `wasm`.
 
-The close-out's rule was to declare the targets that work today and
-widen when a gap closes. `Map` — attrs' type — reached the `wasm` and
-`beam` runtimes in step 52 (2026-10-19), and the manifest widened with
-it; the demo's golden rides the wasm and beam lists byte-for-byte.
+The package is pure Emo, so every declared target answers identically.
 
 ## The surface
 
@@ -141,4 +138,4 @@ The golden (`examples/slog_demo`) exercises both formats, level
 filtering, typed attrs (`text`, `i64`, `f64`, `bool`), attrs-free
 records, a child logger, quoting and escaping (quotes, `=`, empty
 values, UTF-8), and `enabled` — byte-identical on the interpreter,
-c, typescript, wasm, and beam.
+c and wasm.

@@ -45,7 +45,7 @@ type manifest = {
   deps : (string * Version.t) list; (* exact versions *)
 }
 
-let known_targets = [ "c"; "wasm"; "typescript"; "beam"; "riscv64" ]
+let known_targets = [ "c"; "wasm"; "riscv64" ]
 
 (* The manifest's shape:
      package {

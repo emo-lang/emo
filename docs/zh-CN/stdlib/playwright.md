@@ -23,7 +23,7 @@ page.screenshot()   // (R, Bytes) —— PNG,从驱动的 base64 里解出
 page.close()        // (R, Page)
 ```
 
-目标：`["c", "typescript"]`(构建在 `websocket`、`json`、`base64` 之上)。参考：[`docs/zh-CN/stdlib/playwright.md`](playwright.md) · 示例：`examples/playwright_demo`。
+目标：`["c"]`(构建在 `websocket`、`json`、`base64` 之上)。参考：[`docs/zh-CN/stdlib/playwright.md`](playwright.md) · 示例：`examples/playwright_demo`。
 
 ## 引入
 
@@ -52,7 +52,7 @@ npx playwright run-server --port 9933
 
 `goto` 应答这次导航赢得的响应——它的 `status()` 与 `url()`——或者导航什么也没赢得时的 null 响应(`about:blank`、data url);`is_null?()` 分开两种情形，json 的读法。`text_content` 应答一个 `Text`：选择器没匹配到元素不是错误，而是经 `is_null?()` 读取的 null 文本——valkey 的 null 回复，同一读法。`click`、`fill`、`press` 把 page 原样交还，门面可见地串联;调用方留空的 selector 或 key 是调用方的错，直接 raise。
 
-`screenshot()` 要一张 PNG，把驱动的 base64 应答解进 `Bytes`。`typescript` 上适用 base64 包自带的 String 载体规则：PNG 是任意字节，该目标上诚实的读法是从构造上就精确的字母表取道——base64 天然精确，`c` 上解码逐字节精确。
+`screenshot()` 要一张 PNG，把驱动的 base64 应答解进 `Bytes`;解码在 `c` 上逐字节精确。
 
 ## 错误
 
@@ -70,4 +70,3 @@ npx playwright run-server --port 9933
 - 驱动的协议是驱动自己的，不是公开标准;本包照驱动此刻的讲法跟线，并如实记录验证过的版本，而不是许诺一个永远的版本号。**对照 playwright 1.65.0(chromium 158.0.8127.18，macOS arm64)真机验证，整条阶梯在 `c` 目标上跑通。** 本文钉住的形状：run-server 的预 launch(`denyLaunch`)、`?browser=` 选择、根通道上的 initialize 握手、`new_page` 的先 context 后 page 两跳(browser 通道自己没有 page 门)、metadata 携带的每调用死线、以及上面的门面方法。
 - 驱动发出的事件(导航、加载、控制台)被吸收或跳过;v1 没有事件门面。`__create__` 与 `__dispose__` 有处理——对象表骑在它们身上。
 - 无 context、无 locator 语义、无 `evaluate`、无落盘截图、无下载、无 tracing。上面那些门就是全部面。
-- `typescript` 的那条注意随 `base64.decode` 自带的载体走。

@@ -256,8 +256,8 @@ let parse_decimal s =
   else Int64.of_string_opt s
 
 (* A float answer: the value a float operation hands back. A non-finite
-   answer refuses — an infinity or a NaN is not a value in Emo (the BEAM
-   cannot hold one), so no target may answer one; IEEE hardware would
+   answer refuses — an infinity or a NaN is not a value in Emo, so no
+   target may answer one; IEEE hardware would
    hand back an infinity where the arithmetic left the range. *)
 let float_answer span f =
   if Float.is_finite f then Float f else error span "E3015" "float overflow"
@@ -763,8 +763,8 @@ let gen_span_counter : int ref = ref 0
    every node a macro fabricates carries the macro body's span, and the
    span-keyed type tables (CHECK.md, cross-module types) would have two
    decorated classes overwrite each other's entries — found live when
-   derive_eq's generated `self.x` typed as the second class on wasm and
-   beam. Synthetic offsets live in a reserved range far past any real
+   derive_eq's generated `self.x` typed as the second class on wasm. Synthetic offsets live in a reserved
+   range far past any real
    file (a source file would have to reach a gigabyte); line and col
    stay the macro body's, so diagnostics still point at the constructor
    call. *)
@@ -1819,7 +1819,7 @@ let take_compiled proc matcher =
 let processes : (int, process) Hashtbl.t = Hashtbl.create 8
 
 (* pid 1 is the root — the metal kernel's own convention (EmoOS T3.3),
-   the one the c runtime and the typescript runtime already keep, so a
+   the one the c and wasm runtimes already keep, so a
    pid printed on one target reads the same on every other. *)
 let next_pid : int ref = ref 1
 

@@ -14,9 +14,8 @@
 # file's first lines — all of it where a frame is a line, the window
 # session's lines where a frame is a screen.
 #
-# The hosted entries must be byte-identical on all four hosted targets,
-# `c` included — the framebuffer's on three, and on `beam` for the page
-# session. The window entries (AppKit, GTK 4) run where they
+# The hosted entries must be byte-identical on both hosted targets,
+# `c` and `wasm`. The window entries (AppKit, GTK 4) run where they
 # are built for: the macOS window needs a Darwin host and a logged-in
 # session, the GTK window GTK 4 or the `emo-ui-gtk-build` container;
 # each says so and passes where its platform is missing.
@@ -79,11 +78,7 @@ build() {
 run_target() {
   case $1 in
     c)          "$2" >"$3" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$2.ts" >"$3" 2>&1 && rc=0 || rc=$? ;;
     wasm)       node "$RUNNER" "$2.wasm" >"$3" 2>&1 && rc=0 || rc=$? ;;
-    beam)       ( cd "$(dirname "$2")" && ERL_CRASH_DUMP=/dev/null timeout 120 \
-                    erl -noshell -pa . -eval 'out:main(), erlang:halt(0).' ) \
-                  >"$3" 2>&1 && rc=0 || rc=$? ;;
   esac
 }
 
@@ -203,42 +198,8 @@ expect 0 "the application lowers for riscv64" "$rc"
 
 # --- the hosted backends, the session stepped by the entry ----------------
 
-hosted debug main expected.txt "headless calculator" c typescript wasm beam
-# The framebuffer entry declares all four, but `beam` runs its own leg
-# below.
-hosted fb main fb/expected.txt "framebuffer calculator" \
-  c typescript wasm
-
-# --- the framebuffer's beam leg: the page session ------------------------
-#
-# A pixel store on `beam` writes one 256-byte chunk of the canvas's
-# `Bytes` instead of copying the whole buffer — measured 2026-12-25: the
-# same 46,080 stores take 0.21 s into a 368 KB canvas and 0.62 s into one
-# ten times its size (both including VM startup), against 2.0 s and 18.7 s
-# before. `page.emo` is the page session on the same canvas: seven frames,
-# whose bytes are the first of `expected.txt`'s, the interpreter's and the
-# target's alike.
-
-FP=$PWD/.emo-build/check/fb-page
-mkdir -p "$FP"
-head -n $((PAGE_LINES * 2)) fb/expected.txt >"$W/page-frames.txt"
-( cd fb && EMO_REGISTRY="$REG" "$EMO" run page.emo ) >"$FP/interp.txt" \
-  2>"$FP/interp.err" && rc=0 || rc=$?
-expect 0 "the framebuffer's page session runs on the interpreter" "$rc"
-expect_same_file "$W/page-frames.txt" "$FP/interp.txt" \
-  "and prints the framebuffer golden's first frames"
-: >"$FP/beam.txt"
-mkdir -p "$FP/beam"
-build fb page.emo beam "$FP/beam/out" && rc=0 || rc=$?
-expect 0 "the framebuffer's page session builds for beam" "$rc"
-if [ "$rc" = 0 ]; then
-  run_target beam "$FP/beam/out" "$FP/beam.txt"
-else
-  rc=99
-fi
-expect 0 "the framebuffer's page session exits 0 on beam" "$rc"
-expect_same_file "$W/page-frames.txt" "$FP/beam.txt" \
-  "and the framebuffer's bytes on beam are the interpreter's"
+hosted debug main expected.txt "headless calculator" c wasm
+hosted fb main fb/expected.txt "framebuffer calculator" c wasm
 
 # --- the shorter sessions are the hosted session's first lines ------------
 #

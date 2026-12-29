@@ -243,7 +243,7 @@ def paint_op(op Op, p Painter) Void {
 //
 // The scene's own textual form, one line per op, two spaces per level —
 // what `debug` puts under a canvas node and what a golden reads as a
-// diff. It is also a concrete `Painter`: the `wasm` and `beam` emitters
+// diff. It is also a concrete `Painter`: the `wasm` emitter
 // build an interface call's dispatch from the classes in the program
 // that define the method, so an interface with no implementor has no
 // dispatch to emit. A scene-only consumer (the golden) reaches `paint`

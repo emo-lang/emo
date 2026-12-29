@@ -4,8 +4,8 @@ Building HTTP servers with the `httpd` package — from a ten-line hello
 world to a JSON API with state, middleware, and a graceful shutdown.
 The guide is a ladder: every section is a working program, and each one
 adds one idea. Every program here ran byte-identically on the
-interpreter and the `c` and `typescript` targets before it was written
-down; the transcripts are real output.
+interpreter and the `c` target before it was written down; the
+transcripts are real output.
 
 For the concise reference, see [`docs/stdlib/httpd.md`](stdlib/httpd.md);
 for the wire the server rides, [`docs/stdlib/net.md`](stdlib/net.md);
@@ -45,7 +45,7 @@ program that opens its listener with `net.listen` pins `net` beside it:
 package {
   name = "hello"
   version = "0.1.0"
-  targets = ["c", "typescript"]
+  targets = ["c"]
 
   deps {
     "httpd" = "0.1.0"
@@ -54,7 +54,7 @@ package {
 }
 ```
 
-The two targets are the ones `net` itself declares — wasm, BEAM, and
+The package declares `c`, the target `net` itself declares — wasm and
 riscv64 builds refuse the package at resolution time. The standard
 library ships inside the compiler; the first build writes
 `package.lock` beside the manifest, which belongs in version control.
@@ -1152,7 +1152,7 @@ documented shape: `file` reads the whole file in one call, so this
 handler is for assets, not for videos — a streaming response writer is
 the named follow-up; and `file` declares `["c", "wasm"]`, so
 a project with this handler pins `targets` that intersect it (the
-`typescript` target refuses the `file` package at resolution).
+`riscv64` target refuses the `file` package at resolution).
 
 ## Tuning: limits and timeouts
 

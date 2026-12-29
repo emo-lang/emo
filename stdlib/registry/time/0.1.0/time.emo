@@ -41,7 +41,7 @@
 // receive-with-deadline, a mechanism the package deliberately does not
 // invent here.
 //
-// Targets: `["c", "typescript", "wasm", "beam"]`. On `wasm`
+// Targets: `["c", "wasm"]`. On `wasm`
 // the clock half runs (the two host imports answer) and the timing
 // half raises at the call naming the capability — the wasm driver runs
 // the whole program synchronously inside one host call, so there is no

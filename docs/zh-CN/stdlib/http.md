@@ -1,6 +1,6 @@
 # `http` 包
 
-标准库的 HTTP 客户端，用纯 Emo 写在 `net` 包之上。通篇直接风格：一次请求读起来就是普通函数调用，socket 忙碌时调度器在底层挂起进程。提供 HTTP 服务是 [`httpd`](httpd.md) 包的那半边。本包声明 `c` 与 `typescript` 两个目标(`targets = ["c", "typescript"]`);依赖解析在其他一切目标上拒绝它。`https://` 在两者之上都走 `net` 的 TLS——`typescript` 上是 `node:tls`，`c` 上是系统 OpenSSL/LibreSSL(覆盖面细节见 `net` 包文档)。
+标准库的 HTTP 客户端，用纯 Emo 写在 `net` 包之上。通篇直接风格：一次请求读起来就是普通函数调用，socket 忙碌时调度器在底层挂起进程。提供 HTTP 服务是 [`httpd`](httpd.md) 包的那半边。本包声明 `c` 目标(`targets = ["c"]`);依赖解析在其他一切目标上拒绝它。`https://` 走 `net` 的 TLS——`c` 上是系统 OpenSSL/LibreSSL(覆盖面细节见 `net` 包文档)。
 
 ## 引入
 
@@ -8,7 +8,7 @@
 import "http"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "http"` 需要在 manifest 的 `deps` 块里钉上 `"http" = "0.1.0"`;它依赖的 `net` 由 `http` 自己的 manifest 带入。本包声明 `c`、`typescript` 两个目标。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "http"` 需要在 manifest 的 `deps` 块里钉上 `"http" = "0.1.0"`;它依赖的 `net` 由 `http` 自己的 manifest 带入。本包声明 `c` 目标。
 
 ## 客户端
 
@@ -163,7 +163,7 @@ header 名按大小写不敏感匹配：同一个名字再次设置(用 `with_he
 
 ## 限制
 
-- **两个目标。** 包声明了 `targets = ["c", "typescript"]`;wasm、BEAM、riscv64 构建在解析期就会被拒绝。在 `c` 上 UDP 与 `net.resolve` 仍被拒绝(继承自 `net`)，名字只解析为 IPv4 地址;`https` 可用。
+- **单目标。** 包声明了 `targets = ["c"]`;wasm 与 riscv64 构建在解析期就会被拒绝。在 `c` 上 UDP 与 `net.resolve` 仍被拒绝(继承自 `net`)，名字只解析为 IPv4 地址;`https` 可用。
 - **无连接池。** 每个请求一条 TCP 连接，交换完即关。
 - **不跟随重定向。** 3xx 响应原样返回。
 - **正文定界。** 带 `Content-Length` 的正文按长度精确读取;`Transfer-Encoding: chunked` 的正文会解码其分帧;两者都没有时读到连接关闭为止。

@@ -1,6 +1,6 @@
 (* The child-process wait the test executables share.
 
-   A program under test can block: the `beam`, `wasm` and node-hosted
+   A program under test can block: the `wasm` and node-hosted
    targets have no deadlock detection, so where the `c` target and the
    interpreter print `deadlock` and exit 70, those simply never return.
    An unbounded wait on a pipe that never closes leaves the runner

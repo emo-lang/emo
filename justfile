@@ -247,20 +247,6 @@ alias tv := test-verbose
 test-bootstrap:
     dune build --stop-on-first-error @bootstrap
 
-# Every example compiled and run on the typescript target (opt-in;
-# outside `dune test`; part of the `test-fast` gate).
-#
-# test-ts-golden: run the typescript example goldens
-test-ts:
-    dune build --stop-on-first-error @ts_golden
-
-# The beam-compiling cases, which run erlc (opt-in; outside `dune test`
-# and the `test-fast` gate).
-#
-# test-beam: run the beam-compiling cases
-test-beam:
-    dune build --stop-on-first-error @beam
-
 # The full wasm corpora: 3456 spec cases and the 25k-case run list
 # (opt-in; the smoke slices ride `dune test`; @wasm_spec is part of the
 # `test-fast` gate).
@@ -279,12 +265,11 @@ test-os:
     dune build --stop-on-first-error @emo_os
 
 # The fast regression gate: the @runtest suites (the emo_cli suite
-# sharded, the other suites alongside), the typescript example goldens,
-# the wasm spec decode/validate corpus, and the metal gate's GC and
-# parity legs — one dune invocation, all of it sharing the machine's
-# cores. The minute-level opt-in gates (the beam-compiling cases, the
-# compiled-example bootstrap, the full wasm run corpus, and the full EmoOS
-# desktop smoke) are the `test-full` legs below.
+# sharded, the other suites alongside), the wasm spec decode/validate
+# corpus, and the metal gate's GC and parity legs — one dune invocation,
+# all of it sharing the machine's cores. The minute-level opt-in gates
+# (the compiled-example bootstrap, the full wasm run corpus, and the full
+# EmoOS desktop smoke) are the `test-full` legs below.
 #
 # test-fast: run the fast regression gate (under a minute)
 test-fast:
@@ -292,21 +277,16 @@ test-fast:
     set -e
     start=$(date +%s)
     echo "test-fast: started at $(date +%H:%M:%S)"
-    dune build --stop-on-first-error @runtest @ts_golden @wasm_spec @emo_os_fast
+    dune build --stop-on-first-error @runtest @wasm_spec @emo_os_fast
     end=$(date +%s)
     echo "test-fast: green at $(date +%H:%M:%S) ($((end - start))s)"
 
-# Everything, in the five legs the release gate runs: the @runtest
-# suites, the beam-compiling cases, the opt-in example groups, the full
-# wasm corpora, and the metal suite with its full EmoOS smoke. The beam
-# cases ride `@beam` instead of an EMO_BEAM=1 set on `dune test`: the
-# alias sets the variable inside the rule, so dune's key carries it and
-# a plain `dune test` that ran just before cannot leave them out as a
-# cache hit. `@beam` runs whole the groups holding a beam case, so their
-# plain cases run in both of the first two legs. Like `dune test`, a
-# leg reruns only what changed since its last green run. A leg can run
-# for minutes, so each leg prints the time it starts and the time it
-# ends, elapsed time included.
+# Everything, in the four legs the release gate runs: the @runtest
+# suites, the opt-in example group, the full wasm corpora, and the
+# metal suite with its full EmoOS smoke. Like `dune test`, a leg reruns
+# only what changed since its last green run. A leg can run for
+# minutes, so each leg prints the time it starts and the time it ends,
+# elapsed time included.
 #
 # test-full: run every test suite, including every opt-in gate
 test-full:
@@ -327,21 +307,20 @@ test-full:
         [ "$status" -eq 0 ] || exit "$status"
     }
     run_start=$(date +%s)
-    leg "leg 1/5 — dune test" dune test --stop-on-first-error
-    leg "leg 2/5 — @beam" dune build --stop-on-first-error @beam
-    leg "leg 3/5 — @bootstrap @ts_golden" dune build --stop-on-first-error @bootstrap @ts_golden
-    leg "leg 4/5 — @wasm_spec @wasm_runs" dune build --stop-on-first-error @wasm_spec @wasm_runs
-    leg "leg 5/5 — @emo_os" dune build --stop-on-first-error @emo_os
+    leg "leg 1/4 — dune test" dune test --stop-on-first-error
+    leg "leg 2/4 — @bootstrap" dune build --stop-on-first-error @bootstrap
+    leg "leg 3/4 — @wasm_spec @wasm_runs" dune build --stop-on-first-error @wasm_spec @wasm_runs
+    leg "leg 4/4 — @emo_os" dune build --stop-on-first-error @emo_os
     run_end=$(date +%s)
-    echo "test-full: all five legs green at $(date +%H:%M:%S) ($(elapsed "$run_start" "$run_end"))"
+    echo "test-full: all four legs green at $(date +%H:%M:%S) ($(elapsed "$run_start" "$run_end"))"
 
-# The same five legs as test-full, run inside the Linux builder VM —
+# The same four legs as test-full, run inside the Linux builder VM —
 # Ubuntu 22.04, the oldest supported glibc — by limactl shell. The VM
 # mounts the host home read-only, so the source is copied into a fresh
 # writable directory per run; the directory persists in the VM after
 # the run. Creates the VM through `release-image` when missing, and
 # brings it up to date through its provisioning script when the test
-# tools (erlc, qemu-system-riscv64, the riscv64 cross gcc, the switch)
+# tools (qemu-system-riscv64, the riscv64 cross gcc, the switch)
 # are not all present yet. arm64 runs natively under
 # Virtualization.framework; amd64 runs under QEMU emulation and takes
 # its time.
@@ -367,7 +346,7 @@ test-full-vm ARCH="arm64":
       # A VM provisioned before the full-test tools existed: provisioning
       # is idempotent and fills in whatever the check misses.
       if ! limactl shell --workdir=/ "$name" -- sh -c \
-        'command -v erlc >/dev/null && command -v qemu-system-riscv64 >/dev/null && command -v riscv64-unknown-elf-gcc >/dev/null && opam switch list --short | grep -qx 5.5.2'; then
+        'command -v qemu-system-riscv64 >/dev/null && command -v riscv64-unknown-elf-gcc >/dev/null && opam switch list --short | grep -qx 5.5.2'; then
         echo "test-full-vm: provisioning $name (tools missing)"
         limactl shell --workdir=/ "$name" -- cloud-init status --wait >/dev/null
         limactl shell --workdir=/ "$name" -- sh \
@@ -399,7 +378,7 @@ test-full-vm ARCH="arm64":
 # skipped, not failed: the compiled-only ones bind C libraries or
 # foreign definitions, and the freestanding ones need the riscv64 image
 # or the runtime's own arena notices. Those belong to the compiled
-# gates (@bootstrap, @ts_golden, @emo_os).
+# gates (@bootstrap, @emo_os).
 #
 # example: golden-test the examples byte for byte (FILTER, default all)
 example FILTER="" CURFEW="300":

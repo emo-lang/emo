@@ -1,8 +1,8 @@
 # 各 target 的运行方式
 
-本文用一个脚手架项目 `demo` 走遍所有编译 target，说明每个产物如何运行。解释器不是 target：`emo run` 直接把模块树交给求值器，而 `emo build` 为指定 target 产出文件——`c`、`typescript`、`wasm`、`beam`、`riscv64`。每次构建都必须点名 target：`-t`/`--target` 是必填项。
+本文用一个脚手架项目 `demo` 走遍所有编译 target，说明每个产物如何运行。解释器不是 target：`emo run` 直接把模块树交给求值器，而 `emo build` 为指定 target 产出文件——`c`、`wasm`、`riscv64`。每次构建都必须点名 target：`-t`/`--target` 是必填项。
 
-以下命令均在参考主机上端到端跑通（Node 26、OTP 29、QEMU 11.1、clang 21）。
+以下命令均在参考主机上端到端跑通（Node 26、QEMU 11.1、clang 21）。
 
 ## 脚手架
 
@@ -25,10 +25,10 @@ demo/
 包根下每个 `.emo` 文件都是位于其路径上的模块，所以 `src/lib.emo` 就是模块
 `src.lib`，`main.emo` 通过 `src.lib.greet` 调用它。
 
-`package.emo` 初始为 `targets = ["c"]`。这个字段有两个作用：该包作为**依赖**被别人使用时，目标不在列表里的构建会在发射前被解析门拒绝；`emo emoji build` 也只构建列表里的 target。直接对项目自己的入口执行 `emo build --target X <entry>` 不受它阻挡——下面五个 target 都能用默认脚手架直接构建。要让包在所有后端可构建，就声明全部：
+`package.emo` 初始为 `targets = ["c"]`。这个字段有两个作用：该包作为**依赖**被别人使用时，目标不在列表里的构建会在发射前被解析门拒绝；`emo emoji build` 也只构建列表里的 target。直接对项目自己的入口执行 `emo build --target X <entry>` 不受它阻挡——下面三个 target 都能用默认脚手架直接构建。要让包在所有后端可构建，就声明全部：
 
 ```emo
-targets = ["c", "typescript", "wasm", "beam", "riscv64"]
+targets = ["c", "wasm", "riscv64"]
 ```
 
 构建前先按 target 检查环境：
@@ -38,21 +38,17 @@ $ emo doctor
 emo v0.26.1018-alpha
 stdlib: embedded in the binary
 c:          ok (Apple clang version 21.0.0) — compiles and runs
-typescript: ok (v26.12.0)
-beam:       ok
 wasm:       ok v26.12.0 — `emo run --target wasm` runs it
 riscv64:    ok (QEMU emulator version 11.1.2)
 ```
 
-## 五个 target 一览
+## 三个 target 一览
 
 | Target | 构建 | 产物 | 运行 |
 | --- | --- | --- | --- |
 | 解释器（非 target） | 无 | — | `emo run main.emo` |
 | `c` | `emo build --target c main.emo` | 原生可执行文件 `main` | `./main` |
-| `typescript` | `emo build --target typescript main.emo -o demo-ts` | 单文件 `demo-ts.ts` | `node demo-ts.ts` |
 | `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` | 提供 `emo` imports 的 JS 宿主(`emo run --target wasm` 用随编译器走的宿主在 Node 下运行) |
-| `beam` | `emo build --target beam main.emo -o demo` | `demo.core` + `demo.beam` | `erl -noshell -pa . -eval 'demo:main(), ...'` 或 `emo run --target beam` |
 | `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv` | freestanding ELF | `qemu-system-riscv64 ... -kernel` 或 `emo run --target riscv64` |
 
 ## 解释器
@@ -65,7 +61,7 @@ ok test.greet.test_greet
 1 test, 1 passed
 ```
 
-`emo run` 直接对模块树求值，不产生产物。文件之后的词就是程序自己的 `os.argv`——`emo run main.emo x y` 回答 `["main.emo"; "x"; "y"]`，argv[0] 是文件名，与编译产物 argv[0] 是它被调用的路径同理(开头的 `--` 是选项分隔符，会被吃掉);`--target` 的产物拿不到参数。`emo build` 的 `--target` 不是运行方式；`emo run --target` 支持 `riscv64`、`wasm` 和 `beam`。
+`emo run` 直接对模块树求值，不产生产物。文件之后的词就是程序自己的 `os.argv`——`emo run main.emo x y` 回答 `["main.emo"; "x"; "y"]`，argv[0] 是文件名，与编译产物 argv[0] 是它被调用的路径同理(开头的 `--` 是选项分隔符，会被吃掉);`--target` 的产物拿不到参数。`emo build` 的 `--target` 不是运行方式；`emo run --target` 支持 `riscv64` 和 `wasm`。
 
 有一个标志属于解释器自己的运行：`emo run --curfew SECONDS` 给这次求值一个墙钟截止。程序经标准库的 `time` 包读时钟，但失控的程序不必配合——所以结束它的截止住在这里、住在工具链里：求值器每 65,536 步检查一次截止，过了截止，运行以退出码 124(与 `timeout(1)` 同一个数)结束，stderr 带着裁定。`--target` 的产物不使用 curfew，而 `--curfew` 与 `--target` 同时给出会被拒绝。这个标志为 playground([`projects/emo-playground`](../../projects/emo-playground))而存在——它的服务器给每次提交一个;其余场景不被要求使用它。
 
@@ -82,17 +78,6 @@ $ ./demo-c
 ```
 
 产物是独立原生二进制，不需要 OCaml runtime，唯一要求是系统 `cc`。生成的 `main.c`、`emo_c_runtime.c/.h` 和按内容哈希命名的缓存都在 `.emo-build/` 下；程序未变时复用 `cache-*` 并报告 `(cached)`。
-
-## `typescript`
-
-```console
-$ emo build --target typescript main.emo -o demo-ts
-built demo-ts.ts
-$ node demo-ts.ts
-Hello, world!
-```
-
-产物是一个自包含的 `.ts` 文件：TypeScript runtime 前导加程序本身。没有 `tsc` 步骤，也没有 `package.json`；由 Node 自带的类型剥离运行（Node 22.6 起可用 `--experimental-strip-types`，23.6 起默认开启）。运行时是 Node 宿主——进程、socket、HTTP 都可用。
 
 ## `wasm`
 
@@ -221,38 +206,6 @@ Hello, world!
 - `os` 的进程半边与 Node 宿主一致，调用即 raise。
 - 金测：`test/emo_cli/emo_cli_test.ml` 的 `wasi_examples`(67 个 demo 与 Node 金测逐字节一致)，`devtools/wasmtime-smoke.sh` 的第二个 rung 执行同一清单。
 
-## `beam`
-
-```console
-$ emo build --target beam main.emo -o demo
-built ./demo.beam
-$ ls demo.*
-demo.beam  demo.core
-```
-
-- 编译器发射 Core Erlang 文本（`demo.core`），再调用系统 `erlc` 汇编成 `demo.beam`。`erlc` 必须在 `PATH` 上。
-- BEAM 金测在 `PATH` 上的 `erl` 低于 OTP 25 时跳过：Ubuntu 22.04 的 Erlang/OTP 24 下编译出的程序会挂起（运行永不返回，由测试套件的 deadline 杀掉）。介于其间的 OTP 25..28 未验证；参考机为 OTP 29。
-- **模块名是输出文件的 stem**（`erlc` 要求 `.core` 的 stem 等于模块 atom），且必须是合法的 BEAM atom：小写字母开头，后接字母、数字、`_` 或 `@`。用 `-o demo`，不要用 `-o demo-beam`；后者会以 65 退出并解释这条规则。
-- 入口是导出的 `main/0`，这样运行：
-
-```console
-$ erl -noshell -pa . -eval 'demo:main(), erlang:halt(0).'
-Hello, world!
-```
-
-`-pa .` 把当前目录加入 code path（所以 `demo.beam` 要在那里），`-noshell` 不进入交互 shell，`erlang:halt(0)` 显式结束 VM——没有它 `erl` 会一直挂着。BEAM 金测用的就是这条命令。
-
-也可以一条命令构建并运行：
-
-```console
-$ emo run --target beam main.emo
-```
-
-它把模块写到 `.emo-build/emo_run.beam`（模块 atom 是 `emo_run`），然后执行上面的 `erl` 命令。
-
-- 产物就是标准 `.beam`，可以直接放进 release，或被其他 Erlang/Elixir 模块调用 `demo:main()`。CLI 不生成 escript 或 release。
-- Emo 的进程模型映射到 BEAM 原生进程（`do` → `spawn`、`<-` → `!`、`receive` → selective receive），所以这个 target 上的并发是真并发。`foreign def` 和 net/http 包目前会被拒绝；纯 Emo 的标准库包（包括 `slog`）都能跑。
-
 ## `riscv64`
 
 ```console
@@ -280,4 +233,4 @@ $ emo run --target riscv64 main.emo
 ## 两个容易踩的坑
 
 1. `.emo-build/` 是构建缓存目录。每次 `-o` 只是把缓存里的产物拷出来；如果改动没有生效，先删掉这个目录（脚手架已把它写进 `.gitignore`）。
-2. `emo build --target typescript|wasm|beam|riscv64` 不检查入口项目自己的 `targets` 列表，但会检查每个被 `import` 的**依赖**——没声明该 target 的包会在发射前以解析错误被拒绝。
+2. `emo build --target wasm|riscv64` 不检查入口项目自己的 `targets` 列表，但会检查每个被 `import` 的**依赖**——没声明该 target 的包会在发射前以解析错误被拒绝。

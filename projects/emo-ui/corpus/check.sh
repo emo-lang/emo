@@ -11,8 +11,8 @@
 # corpus application into a registry so the entry resolves the way an
 # application does.
 #
-# The debug entry must be byte-identical on all four hosted targets,
-# `c` included.
+# The debug entry must be byte-identical on both hosted targets,
+# `c` and `wasm`.
 #
 # Usage: ./check.sh
 
@@ -83,11 +83,8 @@ entry_build() {
 run_target() {
   case $1 in
     c)          "$2/c/out" >"$2/$1.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$2/typescript/out.ts" >"$2/$1.txt" 2>&1 && rc=0 || rc=$? ;;
     wasm)       node "$RUNNER" "$2/wasm/out.wasm" >"$2/$1.txt" \
                   2>&1 && rc=0 || rc=$? ;;
-    beam)       erl -noshell -pa "$2/beam" \
-                  -eval 'out:main(), erlang:halt(0).' >"$2/$1.txt" 2>&1 && rc=0 || rc=$? ;;
   esac
 }
 
@@ -119,6 +116,6 @@ check_entry() {
 }
 
 check_entry debug debug/expected.txt "$PWD/.emo-build/check/debug" \
-  "debug entry" c typescript wasm beam
+  "debug entry" c wasm
 
 exit $fail

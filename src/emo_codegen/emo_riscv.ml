@@ -302,7 +302,7 @@ let put env fmt =
   | Some f -> Printf.ksprintf (Buffer.add_string f.fbuf) fmt
   | None -> invalid_arg "riscv: no function frame"
 
-(* Emission-time refusal, the wasm/beam style: the checker admitted the
+(* Emission-time refusal, the wasm style: the checker admitted the
    program, this target cannot honor it yet, and the message names the
    construct. *)
 let refuse what =

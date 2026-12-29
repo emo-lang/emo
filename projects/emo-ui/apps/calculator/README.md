@@ -74,8 +74,8 @@ puts `Error` on the display, and no key but `AC` reaches it.
 ten-digit pocket calculator overflows too — and the bound is what keeps
 the arithmetic inside what every target can do. Emo's targets disagree
 about a float that leaves the finite: `x / 0.0` is a runtime error on the
-interpreter (E3005) and an infinity on `c`, `typescript` and
-`wasm`, and a float that overflows raises on `beam`. Emo has no catch, so
+interpreter (E3005), and a float that overflows raises on every target.
+Emo has no catch, so
 one unguarded `1 ÷ 0` would end the application instead of putting a word
 on its display. `number.emo` therefore checks each operation before the
 arithmetic that could raise and answers `(R.ok, value)` or `(R.error,
@@ -184,11 +184,10 @@ others replay its first keys:
 |---|---|---|
 | the hosted session | 164 | the headless entry |
 | the window session | the first 54 | the framebuffer and the two windows |
-| the page session | the first 6 | the framebuffer on `beam` |
+| the page session | the first 6 | the framebuffer (`page.emo`) |
 
 The window session is as long as a native shim takes — at most sixty-four
-tags, a click apart — and the page session is the framebuffer entry's
-`beam` leg. Every entry prints the display once a frame, as
+tags, a click apart. Every entry prints the display once a frame, as
 `display <what it shows>`, so the shorter sessions' bytes are the hosted
 session's first lines and `expected.txt` — the headless entry's output on
 the interpreter — is the one file every entry is pinned to.
@@ -201,8 +200,8 @@ The gate stages its own registry, then:
 
 - the application type-checks, its eighty-six assertions pass, and it lowers
   for `riscv64`, the metal's target;
-- the headless entry is byte-identical on all four hosted targets and the
-  framebuffer entry on three — on `beam` for the page session;
+- the headless entry and the framebuffer entry are byte-identical on both
+  hosted targets;
 - the framebuffer golden carries the trace beside its own frames, and
   what it carries of it is the head of `expected.txt`;
 - each window replays the window session under `EMO_GUI_AUTOTEST`, prints
@@ -269,12 +268,6 @@ them with the probes.
 - `riscv64` does not lower `String.chars()`, so an entry is walked by
   byte; `test.emo` keeps to the same set so the whole package lowers for
   the metal.
-- On `beam` a pixel store writes one 256-byte chunk of the canvas's
-  `Bytes`, not the whole buffer: the same 46,080 stores take 0.21 s into
-  a 368 KB canvas and 0.62 s into one ten times its size (both including
-  VM startup), against 2.0 s and 18.7 s before. The framebuffer entry
-  paints one of 256x208 — the size the calculator measures to — and its
-  `beam` leg is the page session's seven frames.
 
 ## What is not done
 

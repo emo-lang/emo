@@ -225,14 +225,13 @@ shape until T48.6, when its closures grew any arity: `Call_value`, `Closure`
 and a `Global`'s lifted function allocate a function/struct type pair per
 arity (`closure_type`), so a `Block` value is first-class however many
 parameters it takes. `probe/` keeps both shapes as a minimal pair —
-`def_shape/` is the landed spelling and now builds on all four targets,
+`def_shape/` is the landed spelling and now builds on both hosted targets,
 `handler_shape/` is the same loop with the application's two functions behind a
 `Handler` interface, and it prints what `emo run` prints on `c`
 (`CHECK.md`, the Elm loop's shape). The decision went to growing the target:
 def-as-value was a backend gap rather than new syntax, and it kept the landed
-`ui.run` spelling. On `beam` the loop built but did not run until T48.4: a bare
-def became a remote fun to a non-exported function, which `erlc` accepted and
-the loader left uncallable; that is fixed, and the golden is what proves it.
+`ui.run` spelling. The golden proves the loop builds and runs on both hosted
+targets.
 
 `debug.emo` is the headless backend (T48.3): `render(node)` turns a tree into
 stable text — one node per line, two spaces per level, the node's own props then
@@ -253,10 +252,9 @@ those bytes exactly, so a backend that renders a tree differently fails here
 rather than in a screenshot.
 
 The text form is narrower than it looks, and the targets are why: it
-interpolates only `String`, `Int64`, `Bool` and `Float64`, because interpolating
-an enum or a tuple does not produce the same bytes on every target — `typescript`
-qualifies the name and `beam` has no conversion for the kind at all — so the
-style summary destructures (`align_name`, `extent`) and spells the names it
+interpolates only `String`, `Int64`, `Bool` and `Float64`, because
+interpolating an enum or a tuple varies across targets (`CHECK.md`,
+cross-target printing), so the style summary destructures (`align_name`, `extent`) and spells the names it
 prints itself. That divergence is recorded, with a minimal pair, in `CHECK.md`
 (`probe/enum_print`). The golden also takes its event tags in statements before
 it builds a tree, never inside the argument list the tree is made of: `on` is a
@@ -341,8 +339,8 @@ list, and the three tags `view` registers. `update` prints each transition, so
 is pinned on every entry. Only the backend package and the entry module name
 the platform — `corpus/debug` under this package's `check.sh`, and
 `macos/corpus` and `gtk/corpus` under their backends' gates. The debug
-entry is byte-identical on all four hosted targets
-(`c`, `typescript`, `wasm` and `beam`). The shared entry also
+entry is byte-identical on both hosted targets
+(`c` and `wasm`). The shared entry also
 found a `wasm` codegen defect: a def named as a
 value is a `ref.func`, and only the hidden closures were in the declarative
 element segment, so the validator rejected the corpus until every defined

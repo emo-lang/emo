@@ -5,4 +5,4 @@ def greet(whom String) String {
 }
 
 println(greet("world"))
-println("Emo compiles to c, wasm, typescript, beam, and riscv64.")
+println("Emo compiles to c, wasm, and riscv64.")

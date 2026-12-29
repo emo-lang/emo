@@ -3,7 +3,7 @@
 // operands in; the rule is left to right, everywhere:
 //
 //   emo run main.emo           -> 12 = 3
-//   build --target c / typescript / beam / wasm   -> 12 = 3
+//   build --target c / wasm   -> 12 = 3
 //
 // This probe caught a codegen bug where a host language's argument order
 // reached Emo's: every target now runs the five operand positions — a

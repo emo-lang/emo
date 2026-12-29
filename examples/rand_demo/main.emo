@@ -7,7 +7,7 @@ import "rand"
 // the length, and that two draws differ — and intn's range
 // discipline: every draw in [0, n), n = 1 the constant zero, the
 // largest n non-negative. The hex is the example's own, over Bytes —
-// a String cannot carry these bytes on typescript.
+// a String cannot carry these bytes.
 
 def hex_fill(out Bytes, b Bytes, digits Bytes) Void {
   var i = 0

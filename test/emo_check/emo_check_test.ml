@@ -2626,7 +2626,7 @@ println(v + n + k + s + rv + total + roots.length() + blocks.length())|}
               (List.exists
                  (fun d -> d.Diagnostic.code = Some "E4032")
                  diagnostics))
-          [ "typescript"; "wasm"; "beam" ]);
+          [ "wasm" ]);
     tc "the interpreter admits the doors and types them" (fun () ->
         let clean = check_on "interpreter" every_door in
         Alcotest.(check int) "clean on the interpreter" 0 (List.length clean));
@@ -3852,8 +3852,8 @@ println(f(3))|}
           codes_of diags
         in
         Alcotest.(check (list string))
-          "peek64 on typescript" [ "E4023" ]
-          (check_on "typescript" "def peek64(addr Int64) Int64 { return addr }");
+          "peek64 on wasm" [ "E4023" ]
+          (check_on "wasm" "def peek64(addr Int64) Int64 { return addr }");
         Alcotest.(check (list string))
           "heap_new on wasm" [ "E4023" ]
           (check_on "wasm" "def heap_new() {}");
@@ -5225,8 +5225,8 @@ println(read(Cell.new("a")))|})
   ]
 
 (* A method is called on an instance. A call whose receiver is the type's
-   own name — `Id.of(1)` — has no instance under it, and only the wasm and
-   beam emitters happened to answer it; the checker refuses it everywhere. *)
+   own name — `Id.of(1)` — has no instance under it; the checker refuses it
+   everywhere. *)
 let type_level_call_tests =
   [
     tc "a method called on the class's own name is refused" (fun () ->

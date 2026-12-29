@@ -17,9 +17,9 @@
 import "slog"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "slog"` 需要在 manifest 的 `deps` 块里钉上 `"slog" = "0.1.0"`。本包声明全部四个宿主目标：`c`、`typescript`、`wasm`、`beam`。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "slog"` 需要在 manifest 的 `deps` 块里钉上 `"slog" = "0.1.0"`。本包声明两个宿主目标：`c`、`wasm`。
 
-收口时立下的规则是：声明今天可用的目标，缺口合上时加宽。`Map`——也就是 attrs 的类型——在 step 52(2026-10-19)到达 wasm 与 beam 运行时，清单随之加宽;示例的 golden 在 wasm 与 beam 两份名单上逐字节一致。
+本包是纯 Emo，每个声明目标上的答案一致。
 
 ## 接口
 
@@ -122,4 +122,4 @@ String)`、`slog.i64(v Int64)`、`slog.f64(v Float64)`、
 金测(`examples/slog_demo`)覆盖两种格式、级别过滤、类型化 attrs
 (`text`、`i64`、`f64`、`bool`)、无属性记录、子日志器、引号与转义
 (引号、`=`、空值、UTF-8)以及 `enabled`——解释器、c、
-typescript、wasm、beam 五路逐字节一致。
+c、wasm 上逐字节一致。

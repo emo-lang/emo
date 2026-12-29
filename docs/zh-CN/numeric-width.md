@@ -4,7 +4,7 @@
 
 数值类型的位宽是显式的。**`Int64`** 是默认整数类型：64 位二进制
 补码、回绕，在所有目标上如此——算术按模 2⁶⁴ 进行，溢出行为在
-原生、Wasm、BEAM、裸机上完全一致。**`Float64`** 是默认浮点类型：
+原生、Wasm、裸机上完全一致。**`Float64`** 是默认浮点类型：
 在每个目标上都是 IEEE 754 binary64（2026-10-05 定案）。
 
 不存在不带位宽的 `Int` 或 `Float` 拼写，将来也不会以别名形式加入；
@@ -36,21 +36,14 @@ runtime）；机械重命名单独落地。
 | 目标 | 表示 | 语义 |
 | --- | --- | --- |
 | Wasm | `i64` | 64 位回绕 —— 符合 |
-| BEAM | 掩码后的 Erlang 整数（step 18） | 64 位回绕 —— 符合 |
-| TypeScript | 按 64 位回绕的 `BigInt` | 64 位回绕 —— 符合 |
 | `c` | `uint64_t`（动态层是打标签字） | 64 位回绕 —— 符合 |
 | `riscv64` | 装箱的 64 位 cell | 64 位回绕 —— 符合 |
 
-BEAM 后端把 small integer 掩码到有符号 64 位，因为 Erlang 整数是
-任意精度，不掩码的加法会升级为大数而非回绕。
-
 ## Float64：IEEE binary64,只有有限值
 
-浮点在每个目标上都是 IEEE 754 binary64——OCaml `float`、Wasm
-`f64`、Erlang float、TypeScript 后端的 JS `number`——并共享一条
-各目标一致的规则(2026-12-19 定案,关闭 T-05 分歧):**浮点值处处
-有限。** 无穷与 NaN 在 Emo 里不是值;BEAM 装不下它们(Erlang float
-天生有限),所以任何目标都不会回答一个:
+浮点在每个目标上都是 IEEE 754 binary64——OCaml `float`、Wasm `f64`
+与 C `double`——并共享一条各目标一致的规则(2026-12-19 定案,关闭 T-05 分歧):**浮点值处处
+有限。** 无穷与 NaN 在 Emo 里不是值,所以任何目标都不会回答一个:
 
 - 除以零或对零取余(`-0.0` 也在内)在运行期拒绝,用求值器自己的
   句子(`division by zero`,E3005)。
@@ -58,7 +51,7 @@ BEAM 后端把 small integer 掩码到有符号 64 位，因为 Erlang 整数是
   `1.0e308 / 1.0e-308`)拒绝,报 `float overflow`(E3015)。
 - 负数的 `sqrt` 拒绝,报 `float overflow`(E3015)。
 - `Float64.from_bits` 拒绝非有限的位型(全 1 指数),报
-  `from_bits met a NaN payload`,与 BEAM 的拒绝一致。
+  `from_bits met a NaN payload`,与语言的值规则一致。
 - 超出 binary64 范围的字面量(`1.0e400`)在编译期拒绝(E1006),
   与字节、整数字面量的拒绝同一族。
 

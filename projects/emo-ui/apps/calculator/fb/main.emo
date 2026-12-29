@@ -7,9 +7,9 @@ import "emo/ui_calculator"
 // measures to, with the window session's tags in the input's seat. Every frame's digest
 // prints as the backend presents it, beside the state its display shows,
 // so the trace is `../expected.txt`'s first lines. The interpreter's
-// bytes are `expected.txt`, and the four targets this entry runs on
-// print the same; `beam` runs `page.emo`, the page session on the same
-// canvas. The metal's own pass — a window of its own, the seat's keys
+// bytes are `expected.txt`, and both hosted targets this entry runs on
+// print the same. The metal's own pass — a window of its own, the seat's
+// keys
 // and pointer — is the desktop's to wire.
 //
 //   emo run main.emo

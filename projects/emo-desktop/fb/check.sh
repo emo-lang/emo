@@ -158,14 +158,14 @@ expect 0 "the notification center type-checks" "$rc"
 
 # --- which targets compile the packages ---------------------------------
 #
-# Nothing in the four directories needs a capability a hosted runtime
+# Nothing in these directories needs a capability a hosted runtime
 # lacks, and the canvas directory — a `Surface` implementor beside its
-# test — builds on all four. The core, the frame and the windows carry
-# interfaces and no implementor of their own, and `beam` and `wasm` lower
-# an interface call only against the classes in the program that
-# implement it (`CHECK.md`), so a directory build of any refuses there
-# while every consumer that brings a surface compiles: their `beam` and
-# `wasm` claims are pinned by the goldens below, their other two here.
+# test — builds on both. The core, the frame and the windows carry
+# interfaces and no implementor of their own, and `wasm` lowers an
+# interface call only against the classes in the program that implement
+# it (`CHECK.md`), so a directory build of any refuses there while every
+# consumer that brings a surface compiles: their `wasm` claim is pinned by
+# the goldens below, their c claim here.
 # The core, the frame and the windows declare `riscv64` too, and the
 # probe after this is what pins that: a directory build cannot, because
 # the canvas each test drives is a `Bytes`, which the riscv64 emitter does
@@ -173,12 +173,12 @@ expect 0 "the notification center type-checks" "$rc"
 # registry never carries a test. The loop itself lowers for the metal
 # since A8.3 (its def values did not before), and the probe runs it.
 
-for t in c typescript wasm beam; do
+for t in c wasm; do
   build canvas ui_fb_canvas.emo "$t" && rc=0 || rc=$?
   if [ "$rc" -eq 0 ]; then got=builds; else got=fails; fi
   expect builds "canvas --target $t" "$got"
 done
-for t in c typescript; do
+for t in c; do
   build . ui_fb.emo "$t" && rc=0 || rc=$?
   if [ "$rc" -eq 0 ]; then got=builds; else got=fails; fi
   expect builds "core --target $t" "$got"
@@ -190,8 +190,8 @@ for t in c typescript; do
   expect builds "windows --target $t" "$got"
   # The notification center carries an interface and no `Surface`
   # implementor of its own — the core's own property — so its directory
-  # build is the three hosted targets, the wasm and beam claims the
-  # golden's (the consumer brings the canvas and the canned provider).
+  # build is the hosted targets, the wasm claim the golden's (the
+  # consumer brings the canvas and the canned provider).
   build notify emo_notify.emo "$t" && rc=0 || rc=$?
   if [ "$rc" -eq 0 ]; then got=builds; else got=fails; fi
   expect builds "notification center --target $t" "$got"
@@ -242,15 +242,15 @@ fi
 #
 # `golden/` is the 48x32 scripted screen, whose input is a script rather
 # than a device so the bytes are fixed; it writes its frame with
-# `printf`, which `wasm`'s runtime does not have, so it declares the
-# other four and the refusal is pinned. `frame/golden/` is the counter
+# `printf`, which `wasm`'s runtime does not have, so its refusal is pinned.
+# `frame/golden/` is the counter
 # through the Elm loop at the display's baseline mode (A8.3) — one
 # `frame <digest>` line per presented frame, the four lines `run.sh`
-# asserts on the metal, the first the first frame's — and runs on all
-# four. `win/golden/` is the window shell's two windows painted through
+# asserts on the metal, the first the first frame's — and runs on both
+# hosted targets. `win/golden/` is the window shell's two windows painted through
 # the session the metal's shell pass runs (A9.1) — one line per present,
 # the nine lines `run.sh` asserts and folds the display's windows to —
-# and runs on all four.
+# and runs on both hosted targets.
 
 golden_build() {
   mkdir -p "$3"
@@ -261,13 +261,7 @@ golden_build() {
 run_target() {
   case $1 in
     c)          "$2/c/out" >"$2/$1.txt" 2>&1 && rc=0 || rc=$? ;;
-    typescript) node "$2/typescript/out.ts" >"$2/$1.txt" 2>&1 && rc=0 || rc=$? ;;
     wasm)       node "$HOST" "$2/wasm/out.wasm" >"$2/$1.txt" 2>&1 && rc=0 || rc=$? ;;
-    # The beam leg's hang is the tree's own (the M25 frame-beam
-    # family): the timeout turns it into a visible red instead of a
-    # gate that never answers.
-    beam)       timeout 120 erl -noshell -pa "$2/beam" \
-                  -eval 'out:main(), erlang:halt(0).' >"$2/$1.txt" 2>&1 && rc=0 || rc=$? ;;
   esac
 }
 
@@ -297,7 +291,7 @@ check_golden() {
 }
 
 check_golden golden golden/expected.txt "$PWD/.emo-build/check/golden" "golden" \
-  c typescript beam
+  c
 golden_build golden wasm "$PWD/.emo-build/check/golden/wasm" && rc=0 || rc=$?
 got=$(grep -o -m1 "builtin \`printf\` is not available on the wasm target" \
   "$OUT.log" | head -1 || true)
@@ -305,10 +299,10 @@ expect "builtin \`printf\` is not available on the wasm target" \
   "the golden --target wasm says why" "$got"
 
 check_golden frame/golden frame/golden/expected.txt \
-  "$PWD/.emo-build/check/frame" "first frame" c typescript wasm beam
+  "$PWD/.emo-build/check/frame" "first frame" c wasm
 
 check_golden win/golden win/golden/expected.txt \
-  "$PWD/.emo-build/check/win" "window shell's twin" c typescript wasm beam
+  "$PWD/.emo-build/check/win" "window shell's twin" c wasm
 
 # The convergence corpus (emo-desktop A10.1): the shared application
 # the other backend families run, required whole from `emo/ui_corpus`
@@ -318,20 +312,20 @@ check_golden win/golden win/golden/expected.txt \
 # interleaved with the frames' digests. The sixth backend family runs
 # what the other five run, the loop unchanged.
 check_golden corpus corpus/expected.txt \
-  "$PWD/.emo-build/check/corpus" "convergence corpus's twin" c typescript wasm beam
+  "$PWD/.emo-build/check/corpus" "convergence corpus's twin" c wasm
 
 # The dock (emo-desktop A10.2): the desktop shell's strip in its three
 # states, the press policy's probes beside — the desk era's screendump
 # folds the strip's rectangle to these digests.
 check_golden desktop/golden desktop/golden/expected.txt \
-  "$PWD/.emo-build/check/desktop" "dock" c typescript wasm beam
+  "$PWD/.emo-build/check/desktop" "dock" c wasm
 
 # The notification center (emo-desktop M25): the toast's life cycle, the
 # do-not-disturb's suppression, the panel's rows newest first, the
 # ring's cap, the press targets' verdicts — the module the desk pass
 # paints live and the face's rect table routes.
 check_golden notify/golden notify/golden/expected.txt \
-  "$PWD/.emo-build/check/notify" "notification center" c typescript wasm beam
+  "$PWD/.emo-build/check/notify" "notification center" c wasm
 
 # The first apps (emo-desktop A10.3): the counter, the file browser and
 # the editor, each a corpus package under `emo/ui_apps`, run through the
@@ -341,7 +335,7 @@ check_golden notify/golden notify/golden/expected.txt \
 # lines `run.sh` asserts on the metal and folds the display's window
 # rectangles to.
 check_golden apps/golden apps/golden/expected.txt \
-  "$PWD/.emo-build/check/apps" "first apps" c typescript wasm beam
+  "$PWD/.emo-build/check/apps" "first apps" c wasm
 
 # The shapes (emo-desktop A14.1): one card painted stage by stage — the
 # rounded rectangle plain, graded, translucent and fading, the circles,
@@ -350,16 +344,16 @@ check_golden apps/golden apps/golden/expected.txt \
 # walks (`ui_fb_winbuf`) answer the same lines under QEMU (CHECK.md,
 # 2026-11-06); `run.sh` folds them where the desktop paints with them.
 check_golden shapes shapes/expected.txt \
-  "$PWD/.emo-build/check/shapes" "shapes' card" c typescript wasm beam
+  "$PWD/.emo-build/check/shapes" "shapes' card" c wasm
 
 # The type's parse facts (emo-desktop A17.2): the faces read whole and
 # the strikes at the grid's three pixel sizes — the metrics the grid
 # pinned, the parse slices, sample advances, and the digests that pin
 # the parse and the scaled advances whole. `ui_fb`'s clipping surface
-# carries a `Surface` implementor into every consumer, so all four
-# hosted targets build and print the interpreter's bytes.
+# carries a `Surface` implementor into every consumer, so both hosted
+# targets build and print the interpreter's bytes.
 check_golden type type/expected.txt \
   "$PWD/.emo-build/check/type" "type parse facts" \
-  c typescript wasm beam
+  c wasm
 
 exit $fail

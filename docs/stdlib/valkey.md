@@ -5,9 +5,9 @@ The standard library's Valkey client, written in pure Emo on top of the
 like any other function call, and the scheduler parks the process while
 the socket is busy. The wire is RESP2 — every request is the array of
 bulk strings the protocol names, every reply is one of the reply kinds
-the protocol answers with. The package declares the `c` and
-`typescript` targets (`targets = ["c", "typescript"]`);
-dependency resolution refuses it on every other target.
+the protocol answers with. The package declares the `c` target
+(`targets = ["c"]`); dependency resolution refuses it on every other
+target.
 
 One connection, one command, one reply. The client writes the request
 and reads the one reply the command names — no pipelining, no pooling,
@@ -23,8 +23,7 @@ import "valkey"
 The standard library ships with the compiler, but its packages are
 versioned like any other: `import "valkey"` needs `"valkey" = "0.1.0"`
 in the manifest's `deps` block; the `net` package it builds on comes
-through `valkey`'s own manifest. The package declares the `c`
-and `typescript` targets.
+through `valkey`'s own manifest. The package declares the `c` target.
 
 ## Connecting
 
@@ -222,10 +221,10 @@ case valkey.connect("127.0.0.1", listener.port(), 5.0) {
 
 ## Limitations
 
-- **Two targets.** The package declares `targets = ["c",
-  "typescript"]`; resolution refuses it for wasm, BEAM, and riscv64
-  builds. On `c`, UDP and `net.resolve` stay refused (inherited from
-  `net`), and names resolve to IPv4 addresses only.
+- **One target.** The package declares `targets = ["c"]`;
+  resolution refuses it for wasm and riscv64 builds. On `c`, UDP and
+  `net.resolve` stay refused (inherited from `net`), and names resolve
+  to IPv4 addresses only.
 - **RESP2.** The client speaks the protocol Valkey answers without a
   `HELLO` upgrade: no boolean, double, verbatim, map, set, or push
   replies arrive, and none of the doors would read them. RESP3's
@@ -241,12 +240,7 @@ case valkey.connect("127.0.0.1", listener.port(), 5.0) {
 - **Deep arrays recurse per nesting level**, the same shape the `http`
   package's header walk takes — a reply nested thousands of levels
   deep is hostile input no ordinary server sends.
-- **Replies ride as Strings.** On `c` a String is a byte
-  string, so bulk payloads of any bytes come through exactly. On
-  `typescript` a String is a JS string — the same carrier limitation
-  the crypto package documented before its Bytes migration — so a
-  bulk payload that is not valid UTF-8 decodes lossily there. Keys
-  and values a program holds as text are exact on both targets;
-  the request side's lengths are computed through `to_bytes()` (the
-  UTF-8 codec), so a multi-byte argument's bulk length is the wire's
-  own on every target.
+- **Replies ride as Strings.** On `c` a String is a byte string, so
+  bulk payloads of any bytes come through exactly. The request side's
+  lengths are computed through `to_bytes()` (the UTF-8 codec), so a
+  multi-byte argument's bulk length is the wire's own.

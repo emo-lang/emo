@@ -37,9 +37,9 @@ def even_sum(n Int64) Int64 {
 }
 
 // The other direction: a name an arm declares is that arm's alone, so
-// the sibling arm's own loop never reaches for it — the beam target
-// once threaded the first arm's `step` into the second arm's loop,
-// where nothing bound it.
+// the sibling arm's own loop never reaches for it — a compiler that
+// threaded the first arm's `step` into the second arm's loop would reach
+// for a name nothing bound.
 def arm_loops(n Int64, wide Bool) {
   if wide {
     const step = n * 2

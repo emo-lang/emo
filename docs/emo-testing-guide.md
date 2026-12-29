@@ -266,5 +266,5 @@ the tests must not observe each other.
   not lower the assertion builtins, and a compiled build leaves every module
   under `test/` out of the program — tests are not checked, lowered, or
   shipped. A product module that calls an assertion still reaches the
-  backend's refusal (wasm, beam, riscv64) or a runtime failure (`c`,
-  `typescript`), so keep assertions in `test/`.
+  backend's refusal (`wasm`, `riscv64`) or a runtime failure (`c`), so
+  keep assertions in `test/`.

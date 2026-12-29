@@ -1,6 +1,6 @@
 # `httpd` 包
 
-标准库的 HTTP 服务器，用纯 Emo 写在 `net` 包之上：每连接一进程，一个请求作为值进来、处理者用一个值应答。通篇直接风格——连接的机制(keep-alive、请求体、限额、超时、优雅关闭)是包自己的，不住进每个程序的 accept 循环。线的另一半(客户端)是 [`http`](http.md) 包。本包声明 `c` 与 `typescript` 两个目标(`targets = ["c", "typescript"]`);依赖解析在其他一切目标上拒绝它。HTTPS 在两者之上都走 `net` 的 TLS——scheme 由监听者决定。
+标准库的 HTTP 服务器，用纯 Emo 写在 `net` 包之上：每连接一进程，一个请求作为值进来、处理者用一个值应答。通篇直接风格——连接的机制(keep-alive、请求体、限额、超时、优雅关闭)是包自己的，不住进每个程序的 accept 循环。线的另一半(客户端)是 [`http`](http.md) 包。本包声明 `c` 目标(`targets = ["c"]`);依赖解析在其他一切目标上拒绝它。HTTPS 走 `net` 的 TLS——scheme 由监听者决定。
 
 ## 引入
 
@@ -8,7 +8,7 @@
 import "httpd"
 ```
 
-`import "httpd"` 需要在 manifest 的 `deps` 块里钉上 `"httpd" = "0.1.0"`。`httpd` 跑在运行时的 socket 类型上，自身什么都不钉，所以用 `net.listen` 打开监听者的程序要在旁边钉上 `"net" = "0.1.0"`。本包声明 `c`、`typescript` 两个目标。
+`import "httpd"` 需要在 manifest 的 `deps` 块里钉上 `"httpd" = "0.1.0"`。`httpd` 跑在运行时的 socket 类型上，自身什么都不钉，所以用 `net.listen` 打开监听者的程序要在旁边钉上 `"net" = "0.1.0"`。本包声明 `c` 目标。
 
 ## 服务
 
@@ -152,7 +152,7 @@ const server = httpd.serve_with(listener, handler, options())
 
 ## 限制
 
-- **两个目标。** 包声明了 `targets = ["c", "typescript"]`;wasm、BEAM、riscv64 构建在解析期被拒绝——与 `net` 声明的覆盖面一致。在 `c` 上 UDP 与 `net.resolve` 仍被拒绝(继承自 `net`)。
+- **单目标。** 包声明了 `targets = ["c"]`;wasm 与 riscv64 构建在解析期被拒绝——与 `net` 声明的覆盖面一致。在 `c` 上 UDP 与 `net.resolve` 仍被拒绝(继承自 `net`)。
 - **整体缓冲的响应。** 处理者以一个 `Response` 值应答，所以线上恒知长度;流式响应(SSE、大文件)是已点名的后续项，以独立的 writer 形态到来。
 - **仅 HTTP/1.1。** 无 HTTP/2、无 WebSocket、无响应 chunked、无压缩、无按主机名的模式——各自至多是已点名的后续项。
 - **不注入就没有 `Date`**——见 `with_date`;包保持无钟(`time` 的 UTC 时钟是那个读数)。

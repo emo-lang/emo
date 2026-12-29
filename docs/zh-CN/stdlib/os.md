@@ -277,4 +277,4 @@ main 普通 `return` 会把父进程的清理逻辑跑两遍。
 `getppid`、`_exit`、
 `isatty`、`argv`、环境变量与信号处置各自在被调用时点名能力
 (`os_fs_demo` 走 fd 与目录半边;含 fork 的 `os_demo` 仍是 c
-golden)。typescript 与 beam 目标拒绝这个包。
+golden)。riscv64 目标拒绝这个包。

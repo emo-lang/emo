@@ -12,7 +12,7 @@ Emo 是**简洁、显式、直观**的。它汲取了三十年开源编程语言
 
 - **高表达力的语法。** 代码应当读起来自然，说它所做的事。
 - **最小惊讶原则。** 语言规则应当符合程序员直觉；事物应当按你期望的方式工作。
-- **多编译目标。** Emo 编译为原生可执行文件、WebAssembly、其他语言（如 TypeScript）、BEAM 虚拟机，以及裸机(`riscv64` 目标——见 EmoOS)。解释器直接运行程序，无需产物;[`demo-targets.md`](demo-targets.md) 用一个项目走遍全部五个构建目标。
+- **多编译目标。** Emo 编译为原生可执行文件（`c` 目标）、WebAssembly，以及裸机（`riscv64` 目标——见 EmoOS）。解释器直接运行程序，无需产物;[`demo-targets.md`](demo-targets.md) 用一个项目走遍全部三个构建目标。
 
 ## 安装
 
@@ -65,7 +65,7 @@ def inbox(users Array[User]) ui.Node {
 - **带类型的样式。** `ui.Style` 是由 `ui.style()` 建起、经 `with_padding`、`with_gap`、`with_align`、`with_grow`、`with_width` 与 `with_height` 拷贝的带类型值——没有字符串 map，也没有默认参数。它的属性就是那套可移植的布局词汇，每个后端把它映射到平台自己的布局引擎。
 - **Elm 状态。** 一个应用是 model、纯 `update`、纯 `view` 加一个后端：`ui.run(view, update, model, backend)`。`view` 收到循环自己的 `Registry`，用 `reg.on(msg)` 登记每条带类型消息并拿回后端投递的 `Int64` tag——应用的类型从不跨过后端接缝。
 - **一条后端接缝。** 后端实现 `ui.Backend`——`mount(root, events)`、`patch(old, new)`、`run()`——它只知道一个整数代表一个事件。后端包是 `ui_macos` 与 `ui_gtk`，外加无头的 `ui.debug`。
-- **一个应用，每个后端。** `emo/ui_corpus` 是各关口在每个后端上原样运行的共享应用;它的 debug 入口在 `c`、`typescript`、`wasm`、`beam` 这四个托管目标上产出相同的字节。
+- **一个应用，每个后端。** `emo/ui_corpus` 是各关口在每个后端上原样运行的共享应用;它的 debug 入口在 `c` 与 `wasm` 这两个托管目标上产出相同的字节。
 
 EmoUI 是 [`projects/emo-ui/`](../../projects/emo-ui) 下的独立项目，不是标准库包——它的原生后端带着每平台 shim 与标准库用不到的 manifest 字段(`.m`、`frameworks`、`pkg_config`)。各包的参考文档就在那里：[`ui`](../../projects/emo-ui/docs/ui.md)、[`debug`](../../projects/emo-ui/docs/debug.md)、[`ui_macos`](../../projects/emo-ui/docs/ui_macos.md)、[`ui_gtk`](../../projects/emo-ui/docs/ui_gtk.md)、[`ui_corpus`](../../projects/emo-ui/docs/ui_corpus.md)。
 
@@ -148,7 +148,7 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
 
 - [`c-backend.md`](c-backend.md)——C 后端：发射 C、C 运行时与 C FFI。
 - [`demo-targets.md`](demo-targets.md)——用一个脚手架项目走遍全部目标，
-  包括 `beam` 与 `wasm` 产物如何执行。
+  包括 `wasm` 与 `riscv64` 产物如何执行。
 - [`runtime-and-freestanding.md`](runtime-and-freestanding.md)——"runtime" 与
   "freestanding" 各指什么，以及它们如何对应 Emo 的各目标。
 - [`toolchain.md`](toolchain.md)——构建与安装 `emo` CLI。

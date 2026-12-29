@@ -1,6 +1,6 @@
 # `plot` 指南
 
-如何用 `plot` 包画图——整个公开 API，按你要构建的东西分节组织。这个包是声明式的：一张图就是一个值，建一次，渲染多次。`Figure` 持有 `Axes`，每个 `Axes` 持有 mark，一次调用就把整张值图走成 SVG、终端文本或 PNG。全部是纯 Emo，所以四个托管目标逐字节相同。
+如何用 `plot` 包画图——整个公开 API，按你要构建的东西分节组织。这个包是声明式的：一张图就是一个值，建一次，渲染多次。`Figure` 持有 `Axes`，每个 `Axes` 持有 mark，一次调用就把整张值图走成 SVG、终端文本或 PNG。全部是纯 Emo，所以两个托管目标逐字节相同。
 
 一个 `import` 背后是三层：
 
@@ -118,7 +118,7 @@ def terminal(fig Figure) String  // 给终端看的盲文文本
 def png(fig Figure) Bytes        // 一个 PNG 文件
 ```
 
-`svg` 把文档当作 `String` 交回;写进文件是调用者的事。这个包跑在四个托管目标上，而文件 IO 属于仅原生的 `file` 与 `os` 包——在原生目标上，`file.write("chart.svg", plot.svg(fig))`。
+`svg` 把文档当作 `String` 交回;写进文件是调用者的事。这个包跑在两个托管目标上，而文件 IO 属于仅原生的 `file` 与 `os` 包——在原生目标上，`file.write("chart.svg", plot.svg(fig))`。
 
 `terminal` 交回一行行盲文单元与字符、每行换行结尾的文本，用 `println` 就能在 CI 日志或命令行里看到图。图的每 4 个像素宽成一列、每 8 个像素高成一行：默认 640 × 480 的图打印为 160 列 × 60 行，`with_size(320.0, 240.0)` 装得进 80 列的终端。每种颜色化为一种墨——按它对主题背景的亮度反差取 0 到 8 的档——所以填充 mark 按档位半调(热图读作深浅)，线条按同一档位画实、画稀疏点、或不画。
 
@@ -140,7 +140,7 @@ def table_missing(numbers Map[String, Array[Float64]], presence Map[String, Arra
 enum Presence { present, absent }
 ```
 
-数值列与类别列放在按列名作键的 map 里，每一列共享同一个行数。`table` 建全在的表;`table_missing` 接收调用者写好的 presence 列——缺失的数字在值数组里保留自己的槽位，由并行的 presence 条目指名该槽 `absent`。缺失值是 presence 标签，不是 `NaN`——beam 目标的 Erlang 浮点装不下它。
+数值列与类别列放在按列名作键的 map 里，每一列共享同一个行数。`table` 建全在的表;`table_missing` 接收调用者写好的 presence 列——缺失的数字在值数组里保留自己的槽位，由并行的 presence 条目指名该槽 `absent`。缺失值是 presence 标签，不是 `NaN`——Emo 的浮点装不下它。
 
 两个构造器都校验形状、违约即 raise，因为手写字面量写出的表就是程序员的意图：两列长度不一、一个名字被两种列同时占用、数值列缺 presence 列——或多出一条 stray、或长度与数值列不符——全是契约违约。
 

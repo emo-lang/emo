@@ -21,8 +21,7 @@ println(again.before?(now))
 println(again.unix_ms() >= now.unix_ms())
 
 // the monotonic clock: nondecreasing. The positivity pin stays off —
-// the BEAM's monotonic epoch is its own and reads negative on this
-// machine (erlang:monotonic_time carries no sign contract), so the
+// a monotonic epoch may read negative on some host, so the
 // never-goes-back property is the only cross-target fact.
 const start = time.mono()
 println(time.mono() >= start)

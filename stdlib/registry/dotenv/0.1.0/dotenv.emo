@@ -50,8 +50,8 @@
 // path overrides an earlier one.
 //
 // Targets: `c`, the host whose process environment can be written. The
-// interpreter runs the package too. On wasm, typescript, and beam the
-// manifest refuses the import before any code runs.
+// interpreter runs the package too. On wasm the manifest refuses the
+// import before any code runs.
 
 // ---- byte classes ----
 

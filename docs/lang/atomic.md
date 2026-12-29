@@ -185,7 +185,7 @@ The last row is the one refusal the check leaves to the run; the other three are
 
 ## Per-target behavior
 
-The surface is one contract, and each target lowers it its own way: `__atomic` builtins on `c`, AMOs and LR/SC on `riscv64`, the runtime's atomic array on the beam, and an exact no-op on the hosted targets whose processes share one thread. `docs/atomics.md` carries the matrix and the memory model.
+The surface is one contract, and each target lowers it its own way: `__atomic` builtins on `c`, AMOs and LR/SC on `riscv64`, and an exact no-op on `wasm`. `docs/atomics.md` carries the matrix and the memory model.
 
 ## See also
 

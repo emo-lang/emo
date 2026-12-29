@@ -7,8 +7,8 @@ import "emo/ui_fb"
 // sample advances, and the digests that pin the parse and the scaled
 // advances whole. The interpreter's bytes are `expected.txt` and every
 // hosted target prints the same; `ui_fb`'s clipping surface gives the
-// package's interface calls their static implementor, so wasm and beam
-// run it too.
+// package's interface calls their static implementor, so wasm
+// runs it too.
 //
 //   emo run main.emo
 

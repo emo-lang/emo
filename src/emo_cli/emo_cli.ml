@@ -202,8 +202,8 @@ let riscv_binutils_prefix () : string option =
 (* The build command: entry file → artifact at [-o] (default: the
    entry's stem in the current directory). The target picks the
    backend: c emits C compiled by the system cc into a standalone
-   binary; typescript emits one self-contained .ts file that runs on
-   Node. A
+   binary; wasm emits a WasmGC module; riscv64 emits a bare-metal image.
+   A
    `package.emo` is a manifest rather than a program, so it is refused
    like one (66) — `emo emoji build` is what builds a package. *)
 (* The cache key's compiler component: the running executable's own
@@ -298,31 +298,6 @@ let pkg_config_flags (modules : string list) :
              (String.concat ", " modules));
         None
 
-(* The BEAM module is named after the output's stem, and a stem that
-   names an OTP module loses the run before it starts — which way it
-   loses shifts with the OTP version: a preloaded name (`atomics`,
-   `erlang`) dies `undef` on `stem:main()`, a boot-called name (`lists`,
-   `maps`) breaks the boot's own calls (`lists:usort`), and a merely
-   boot-loaded name can even appear to work through `-pa` ordering luck.
-   No embedded list can stay honest across OTP releases, so the check
-   asks the OTP side itself: code:which with the working directory
-   scrubbed from the path, so the project's own earlier .beam cannot
-   claim the name. Where erl cannot answer, the check stays silent —
-   erlc will fail the build in its own words. *)
-let beam_stem_claims_otp_module (stem : string) : bool =
-  if not (tool_exists "erl") then false
-  else
-    let query =
-      Printf.sprintf
-        "code:set_path(lists:delete(\".\", code:get_path())), case \
-         code:which(list_to_atom(\"%s\")) of non_existing -> halt(0); _ -> \
-         halt(65) end."
-        stem
-    in
-    Emo_tool.run_status ~timeout:Emo_tool.probe_deadline
-      (Printf.sprintf "erl -noshell -eval %s" (Filename.quote query))
-    = 65
-
 (* The last step of a cached build: the artifact leaves the build
    directory for the name the caller asked for. The copy failing is the
    build failing — it used to warn, print `built`, and answer 0 with the
@@ -398,9 +373,6 @@ let write_file_atomic ~(path : string) (contents : string) : unit =
   with exn ->
     (try Sys.remove tmp with _ -> ());
     raise exn
-
-let write_cache_string ~(cache_file : string) (contents : string) : unit =
-  write_file_atomic ~path:cache_file contents
 
 (* Every build's generated C lives in its own scratch directory under
    [.emo-build] so concurrent builds in one working directory never
@@ -569,86 +541,6 @@ let build_file ~(entry : string) ~(output : string) ~(cclibs : string list)
                 close_out oc;
                 Printf.printf "built %s\n" out;
                 0
-            | "beam" ->
-                (* erlc requires the module atom to equal the .core file's
-               stem (plan/step-18-beam.md), so the module is named after
-               the requested output and both the file and the atom come
-               from that one name. A stem that is not an atom is refused
-               here, where the rule can still be explained. *)
-                let stem =
-                  Filename.remove_extension (Filename.basename output)
-                in
-                if not (Emo_codegen.Beam.valid_module_name stem) then begin
-                  prerr_endline
-                    (Printf.sprintf
-                       "emo build: `%s` is not a usable BEAM module name — the \
-                        module is named after the output file, and a BEAM \
-                        module name is a lower-case letter followed by \
-                        letters, digits, `_` or `@`"
-                       stem);
-                  65
-                end
-                else if beam_stem_claims_otp_module stem then begin
-                  prerr_endline
-                    (Printf.sprintf
-                       "emo build: `%s` is an OTP module name — the BEAM \
-                        module is named after the output file, and OTP's own \
-                        `%s` owns that name at run time, so the artifact can \
-                        never run; rename the output"
-                       stem stem);
-                  65
-                end
-                else
-                  let core = Emo_codegen.Beam.emit ~module_name:stem program in
-                  let out =
-                    Filename.concat (Filename.dirname output) (stem ^ ".core")
-                  in
-                  let oc = open_out_bin out in
-                  output_string oc core;
-                  close_out oc;
-                  let beam = Filename.remove_extension out ^ ".beam" in
-                  (* erlc writes beside the source only with -o; without it the
-                 .beam lands in the caller's working directory, wherever
-                 that is *)
-                  let rc =
-                    Emo_tool.run_status
-                      (Printf.sprintf "erlc -o %s %s"
-                         (Filename.quote (Filename.dirname out))
-                         (Filename.quote out))
-                  in
-                  if rc <> 0 then (
-                    prerr_endline
-                      (Printf.sprintf "emo build: erlc failed on %s" out);
-                    70)
-                  else (
-                    Printf.printf "built %s\n" beam;
-                    0)
-            | "typescript" ->
-                (* The prelude rides the compiler as generated data; the
-               arm never touches the filesystem for it (step 25). *)
-                let source = Emo_codegen.Ts.emit_ts program in
-                let digest =
-                  Digest.to_hex
-                    (Digest.string
-                       (Printf.sprintf "ts|%s|%s" source
-                          Emo_codegen.Ts.ts_prelude))
-                in
-                let cache_file = Filename.concat build_dir ("ts-" ^ digest) in
-                let out =
-                  if Filename.check_suffix output ".ts" then output
-                  else output ^ ".ts"
-                in
-                if Sys.file_exists cache_file then begin
-                  deliver ~output:out cache_file;
-                  Printf.printf "built %s (cached)\n" out;
-                  0
-                end
-                else begin
-                  write_cache_string ~cache_file source;
-                  deliver ~output:out cache_file;
-                  Printf.printf "built %s\n" out;
-                  0
-                end
             | "c" ->
                 (* Emit one main.c plus the Emo runtime sources, compile
                with the system cc: a standalone binary with no OCaml
@@ -1036,8 +928,7 @@ let build_file ~(entry : string) ~(output : string) ~(cclibs : string list)
             | other ->
                 prerr_endline
                   (Printf.sprintf
-                     "emo build: unknown target `%s` (c, typescript, wasm, \
-                      beam, riscv64)"
+                     "emo build: unknown target `%s` (c, wasm, riscv64)"
                      other);
                 65
           with
@@ -1100,8 +991,7 @@ let build =
       & opt (some string) None
       & info [ "t"; "target" ] ~docv:"TARGET"
           ~doc:
-            "The compilation target (required): c, typescript, wasm, beam, or \
-             riscv64.")
+            "The compilation target (required): c, wasm, or riscv64.")
   in
   let profile =
     Arg.(
@@ -1199,8 +1089,8 @@ let run =
       & info [ "t"; "target" ] ~docv:"TARGET"
           ~doc:
             "Compile first and run the artifact (riscv64: the ELF boots under \
-             qemu-system-riscv64; wasm: the module runs under Node with the \
-             bundled host; beam: the module runs under erl).")
+            qemu-system-riscv64; wasm: the module runs under Node with the \
+            bundled host).")
   in
   let curfew =
     Arg.(
@@ -1353,45 +1243,12 @@ let run =
                   (Filename.quote (Sys.getcwd ()))
                   (Filename.quote module_)))
         end
-    | Some "beam" ->
-        let build_dir = Filename.concat (Sys.getcwd ()) ".emo-build" in
-        if
-          (not (Sys.file_exists build_dir))
-          && Emo_tool.run_status
-               (Printf.sprintf "mkdir -p %s" (Filename.quote build_dir))
-             <> 0
-        then begin
-          prerr_endline (Printf.sprintf "emo run: cannot create %s" build_dir);
-          exit 70
-        end;
-        let out = Filename.concat build_dir "emo_run" in
-        let code =
-          build_file ~entry:file ~output:out ~cclibs:[]
-            ~native:Emo_project.no_native_inputs ~target:"beam"
-            ~profile:"kernel" ~wasi:false
-        in
-        if code <> 0 then exit code
-        else if not (tool_exists "erl") then begin
-          prerr_endline
-            "emo run: the beam target needs erl on PATH (the BEAM runtime)";
-          exit 69
-        end
-        else
-          (* The module is named after the output stem, `emo_run` — the
-             same name the artifact carries in `.emo-build`, so `-pa`
-             finds it. Like the qemu wait, how long the program runs is
-             the program's business. *)
-          exit
-            (Sys.command
-               (Printf.sprintf
-                  "erl -noshell -pa %s -eval 'emo_run:main(), erlang:halt(0).'"
-                  (Filename.quote build_dir)))
     | Some other ->
         prerr_endline
           (Printf.sprintf
              "emo run: unknown target `%s` for run — --target supports only \
-              riscv64, wasm, and beam (other targets: `emo build`, then run \
-              the artifact)"
+              riscv64 and wasm (other targets: `emo build`, then run the \
+              artifact)"
              other);
         exit 65
     | None -> (
@@ -2663,14 +2520,6 @@ let doctor ~(emit : string -> unit) : int =
       broken := true;
       line "c:" (broken_text ^ " — " ^ why);
       detail "the c target needs a C compiler");
-  if tool_exists "node" then line "typescript:" (ok_text ^ tool_version "node")
-  else (
-    line "typescript:" warn_text;
-    detail "node not found");
-  if tool_exists "erlc" then line "beam:" ok_text
-  else (
-    line "beam:" warn_text;
-    detail "erlc not found");
   if tool_exists "node" then (
     line "wasm:" (ok_text ^ tool_version "node");
     detail "`emo run --target wasm` runs it")
@@ -2803,7 +2652,7 @@ let scaffold ~(path : string) : int =
   // This package's own version: exact major.minor.patch.
   version = "0.1.0"
   // The backends this package runs and builds on. Known targets:
-  // "c", "wasm", "typescript", "beam", "riscv64".
+  // "c", "wasm", "riscv64".
   targets = ["c"]
   // Optional: system libraries the c target links, as bare names.
   // link = ["sqlite3"]
@@ -2963,7 +2812,7 @@ let scaffold_package ~(name : string) ~(path : string) : int =
   // existing version is rejected — bump it before re-publishing.
   version = "0.1.0"
   // The backends this package runs and builds on. Known targets:
-  // "c", "wasm", "typescript", "beam", "riscv64".
+  // "c", "wasm", "riscv64".
   targets = ["c"]
   // Optional: system libraries the c target links, as bare names.
   // link = ["sqlite3"]
@@ -3099,8 +2948,6 @@ let emoji_build ~(dir : string) : int =
         let results =
           List.map
             (fun target ->
-              (* The output's stem is what names the BEAM module, so it
-                 has to be an atom: `emoji_beam`, not `emoji-beam`. *)
               let output =
                 Filename.concat dir
                   (Filename.concat ".emo-build" ("emoji_" ^ target))

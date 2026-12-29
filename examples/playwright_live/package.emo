@@ -1,7 +1,7 @@
 package {
   name = "emo/playwright_live"
   version = "0.1.0"
-  targets = ["c", "typescript"]
+  targets = ["c"]
 
   deps {
     "httpd" = "0.1.0"

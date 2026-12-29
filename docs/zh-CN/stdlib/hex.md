@@ -48,4 +48,4 @@ def decode(text String) (R, Bytes)
 
 golden(`examples/hex_demo`)骑 RFC 4648 第 10 节的字符串编码再解码、
 一个小端字的四个字节、数字的两种大小写，外加多字节 UTF-8 载荷，在
-解释器、c、typescript、wasm、beam 上逐字节一致。
+解释器、c、wasm、riscv64 上逐字节一致。

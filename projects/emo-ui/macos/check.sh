@@ -106,7 +106,7 @@ expect 0 "the backend and the shim type-check" "$rc"
 # consumes the package, which is the corpus build below, so what the
 # targets below pin is the refusal, not a standalone binary.
 
-for t in typescript beam wasm; do
+for t in wasm; do
   why . ui_macos.emo "$t" \
     "foreign return must be Float64, String, or Bool on this target"
 done
@@ -176,10 +176,5 @@ fi
 expect 0 "the clock golden's window run exits 0" "$rc"
 expect_same_file "$K/expected.txt" "$KOUT/run.txt" \
   "and the NSTimer delivers its tag once"
-
-# The dependency's manifest is reached before any emitter, so the
-# corpus's refusal is `ui_macos`'s target list, not the FFI.
-why "$C" main.emo typescript "does not declare the \`typescript\` target" \
-  "the corpus --target typescript says why"
 
 exit $fail

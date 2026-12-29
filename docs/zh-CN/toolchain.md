@@ -72,7 +72,7 @@ PATH 条目解析到同一个文件，算作一个二进制;空的 PATH 条目�
 ## 每个 target 的 runtime 都随二进制携带
 
 自步骤 25(target independence)起，每个 target 的 runtime 都以
-生成数据的形式随 `emo` 二进制携带——C runtime、TypeScript prelude
+生成数据的形式随 `emo` 二进制携带——C runtime、wasm 宿主
 都是如此;不在二进制旁边、也不在宿主构建树
 里查找任何东西。因此各 target 在任何安装形态下都可用——包括孤立的
 release 二进制。所需的外部工具链缺席时，`emo build` 与

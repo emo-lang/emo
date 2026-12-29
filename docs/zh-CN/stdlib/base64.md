@@ -2,7 +2,7 @@
 
 标准库的 RFC 4648 base64 编解码器：字节进，带填充的 base64 文本出，
 再原样返回。纯 Emo 写在共享运行时之上，所以每个目标回答相同的字节
-——golden 首次骑上全部四张名单，这是第一个做到的标准库包。
+——golden 骑上两个托管名单，这是第一个做到的标准库包。
 
 ## 使用包
 
@@ -49,5 +49,5 @@ reason 是带包前缀和首个出错字节的 String：
 
 golden(`examples/base64_demo`)骑 RFC 4648 第 10 节的向量——
 `""`、`f`、`fo`、`foo`、`foob`、`fooba`、`foobar` 编码再解码——外加
-多字节 UTF-8 载荷，在解释器、c、typescript、wasm、beam 上
+多字节 UTF-8 载荷，在解释器、c、wasm 上
 逐字节一致。

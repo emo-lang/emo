@@ -19,7 +19,7 @@ parse → check → lower → specialize → emit C → cc → binary
 
 | Goal | Requirement today | Removed by |
 | --- | --- | --- |
-| Run the tool (`emo run`/`repl`, `wasm`/`beam`/`typescript` builds) | a self-contained `emo` executable | already met — `ocamlopt` links the OCaml runtime into a native executable |
+| Run the tool (`emo run`/`repl`, `wasm` builds) | a self-contained `emo` executable | already met — `ocamlopt` links the OCaml runtime into a native executable |
 | Build a native program with `emo build` | the target's own toolchain on PATH — `cc` for the `c` target (corrected 2026-10-07, see the step-25 update below) | only a direct machine-code backend would remove `cc` |
 | A self-contained output binary | the runtime already rides inside the output on every target | static linking of the remaining C dependencies (libc, OpenSSL), per platform |
 
@@ -34,8 +34,8 @@ a bigger binary buys nothing here. The `c` backend is what replaced
 - **The `c` backend is deferred to after 1.0.** Until it landed, the native
   build required the user's OCaml toolchain. This is documented, not hidden.
 - **Ship the tool now.** A native `emo` binary already carries the OCaml
-  runtime, so distribution for `emo run`/`repl` and the wasm/beam/typescript
-  targets needs no external toolchain today.
+  runtime, so distribution for `emo run`/`repl` and the wasm target needs no
+  external toolchain today.
 - **A check and a guide, not a downloader.** A toolchain check (`emo doctor`)
   detects the target toolchains and, when one is missing, prints the
   platform's install command — `cc`, Node, `erlc`, the GNU cross binutils
@@ -65,7 +65,7 @@ target** — and the cause is not OCaml alone, but what the runtime needs:
   (`src/emo_sched/dune`).
 
 One consequence worth stating plainly: even a prebuilt Windows `emo` could run
-the interpreter and the `wasm`/`beam`/`typescript` targets, but `emo build`
+the interpreter and the `wasm` target, but `emo build`
 would not work on Windows until the runtime is ported (see the update
 below). OCaml itself supports Windows, but it is the least-exercised
 configuration — the `Unix` module is a subset, the package ecosystem is

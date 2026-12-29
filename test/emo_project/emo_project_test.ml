@@ -615,25 +615,6 @@ let registry_dir =
   return n / 2
 }
 |};
-  let ts_dir =
-    Filename.concat dir
-      (Filename.concat "acme" (Filename.concat "ts_tools" "1.0.0"))
-  in
-  write_file
-    (Filename.concat ts_dir "package.emo")
-    {|package {
-  name = "acme/ts_tools"
-  version = "1.0.0"
-  targets = ["typescript"]
-  deps {}
-}
-|};
-  write_file
-    (Filename.concat ts_dir "ts_tools.emo")
-    {|def bump(n Int64) Int64 {
-  return n + 1
-}
-|};
   (* A package with a submodule and an internal subtree: its body references
      the internal relative to the package root, and a consumer addresses the
      submodule under the short-name prefix. *)
@@ -1695,81 +1676,6 @@ println(c_tools.halve(8))
         with_registry (fun () ->
             match
               Emo_project.compile_inputs ~entry_file:entry ~target:"c"
-                ~profile:"kernel"
-            with
-            | _ -> ()
-            | exception Emo_project.Static_errors ds ->
-                Alcotest.fail ("codes: " ^ codes_dump ds)));
-    tc "a typescript build refuses a package without a typescript build"
-      (fun () ->
-        let entry =
-          with_project
-            [
-              ( "package.emo",
-                {|package {
-  name = "local/app"
-  version = "0.1.0"
-  targets = ["typescript"]
-
-  deps {
-    "acme/json_tools" = "2.3.1"
-  }
-}
-|}
-              );
-              ( "main.emo",
-                {|import "acme/json_tools"
-println(json_tools.parse("hello"))
-|}
-              );
-            ]
-            "main.emo"
-        in
-        with_registry (fun () ->
-            match
-              Emo_project.compile_inputs ~entry_file:entry ~target:"typescript"
-                ~profile:"kernel"
-            with
-            | _ -> Alcotest.fail "expected the typescript gate to refuse"
-            | exception Emo_project.Static_errors ds -> (
-                match ds with
-                | [ d ] ->
-                    Alcotest.(check string)
-                      "code" "E5007"
-                      (match d.Diagnostic.code with Some c -> c | None -> "?");
-                    Alcotest.(check bool)
-                      "names the dep and the target" true
-                      (contains_substring d.Diagnostic.message "acme/json_tools"
-                      && contains_substring d.Diagnostic.message "`typescript`"
-                      )
-                | _ -> Alcotest.fail ("codes: " ^ codes_dump ds))));
-    tc "a typescript build accepts a package that declares the target"
-      (fun () ->
-        let entry =
-          with_project
-            [
-              ( "package.emo",
-                {|package {
-  name = "local/app"
-  version = "0.1.0"
-  targets = ["typescript"]
-
-  deps {
-    "acme/ts_tools" = "1.0.0"
-  }
-}
-|}
-              );
-              ( "main.emo",
-                {|import "acme/ts_tools"
-println(ts_tools.bump(41))
-|} );
-            ]
-            "main.emo"
-        in
-        with_registry (fun () ->
-            match
-              Emo_project.compile_inputs ~entry_file:entry ~target:"typescript"
                 ~profile:"kernel"
             with
             | _ -> ()
@@ -4087,7 +3993,7 @@ let stdlib_import_tests =
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["c", "typescript", "wasm", "beam"]
+  targets = ["c", "wasm"]
 
   deps {}
 }
@@ -4193,7 +4099,7 @@ println("ok")
                 {|package {
   name = "local/app"
   version = "0.1.0"
-  targets = ["c", "typescript", "wasm", "beam"]
+  targets = ["c", "wasm"]
 
   deps {
     "sync" = "0.1.0"
@@ -5359,10 +5265,10 @@ let run_interpreted entry =
                   ds)))
 
 (* One program, one expected output, two legs: the interpreter, and one
-   compiled leg — the c target's binary, or the typescript target
-   under Node. [artifact] names the compiled output. Both legs reach the
-   comparison unmasked, and [check] masks the ports exactly once: an
-   already-masked `127.0.0.1:PORT` masks again to `PORTPORT`. *)
+   compiled leg — the c target's binary. [artifact] names the compiled
+   output. Both legs reach the comparison unmasked, and [check] masks the
+   ports exactly once: an already-masked `127.0.0.1:PORT` masks again to
+   `PORTPORT`. *)
 let two_legs name ~target ~artifact ~package ~program ~expected =
   let project () =
     use_workspace_registry () |> ignore;
@@ -5371,9 +5277,7 @@ let two_legs name ~target ~artifact ~package ~program ~expected =
   let check output =
     Alcotest.(check string) "output" expected (mask_ports output)
   in
-  let compiled_leg =
-    if target = "typescript" then "typescript" else "the " ^ target ^ " target"
-  in
+  let compiled_leg = "the " ^ target ^ " target" in
   [
     tc (name ^ " on the interpreter") (fun () ->
         let entry = project () in
@@ -5384,30 +5288,14 @@ let two_legs name ~target ~artifact ~package ~program ~expected =
         let entry = project () in
         let dir = Filename.dirname entry in
         let output =
-          if target = "typescript" then (
-            let out = Filename.concat dir artifact in
-            let build =
-              Printf.sprintf
-                "exec 2>&1; %s build main.emo --target typescript -o %s"
-                (Filename.quote (emo_exe_path ()))
-                (Filename.quote out)
-            in
-            let build_out, _, _ = Emo_test_support.run_cmd build in
-            if not (Sys.file_exists (out ^ ".ts")) then
-              Alcotest.fail ("build failed: " ^ build_out);
-            let compiled, _, _ =
-              Emo_test_support.run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
-            in
-            compiled)
-          else
-            let status, build_out, bin =
-              build_example ~target dir "main.emo" artifact
-            in
-            (match status with
-            | Unix.WEXITED 0 -> ()
-            | _ -> Alcotest.fail ("build failed: " ^ build_out));
-            let compiled, _, _ = Emo_test_support.run_cmd bin in
-            compiled
+          let status, build_out, bin =
+            build_example ~target dir "main.emo" artifact
+          in
+          (match status with
+          | Unix.WEXITED 0 -> ()
+          | _ -> Alcotest.fail ("build failed: " ^ build_out));
+          let compiled, _, _ = Emo_test_support.run_cmd bin in
+          compiled
         in
         check output);
   ]
@@ -5459,66 +5347,6 @@ time.sleep(0.3)
    target: the receiver and the arguments are the spawner's, and the call
    runs in the new process. It lowered as a function-value spawn whose
    callee was read as a field. *)
-let method_spawn_program =
-  {|class Speaker {
-  def init(name String, owner Pid) {
-    self.name = name
-    self.owner = owner
-  }
-
-  def say(text String) Int64 {
-    self.owner <- (self_pid(), self.name + " says " + text)
-    return 0
-  }
-
-  def ask(other Speaker, text String) Int64 {
-    other.owner <- (self_pid(), self.name + " asks " + text)
-    return 0
-  }
-}
-
-def hear(child Pid) Int64 {
-  receive {
-    (from, text) then {
-      println(text)
-      println("ran in the spawned process: " + (from == child).to_string())
-      return 0
-    }
-  }
-}
-
-const me = self_pid()
-const ada = Speaker.new(name: "ada", owner: me)
-const grace = Speaker.new(name: "grace", owner: me)
-
-const first = do ada.say("hello")
-hear(first)
-
-const second = do ada.ask(grace, "a favor")
-hear(second)
-
-println("two distinct processes: " + ((first == second) == false).to_string())
-|}
-
-let method_spawn_package =
-  {|package {
-  name = "do_method_spawn"
-  version = "0.1.0"
-  targets = ["typescript"]
-}|}
-
-let method_spawn_expected =
-  "ada says hello\n\
-   ran in the spawned process: true\n\
-   ada asks a favor\n\
-   ran in the spawned process: true\n\
-   two distinct processes: true\n"
-
-let method_spawn_on_typescript =
-  two_legs "a spawn on a method call runs the method in the new process"
-    ~target:"typescript" ~artifact:"method-spawn" ~package:method_spawn_package
-    ~program:method_spawn_program ~expected:method_spawn_expected
-
 let bootstrap_tests =
   [
     tc "alias_demo compiles to a binary with the interpreter's output"
@@ -5811,214 +5639,6 @@ let bootstrap_tests =
           "builtin_names" "main.emo");
   ]
 
-(* ---- The TypeScript target (step 17) ----
-
-   Each core example builds with --target typescript and the emitted
-   program, run on Node, must match the example's golden output. *)
-
-(* A read that fails at a close takes its bytes with it: what had arrived
-   of the half line, or of the short count, is not left for the next read.
-   The native targets always did; the Node host kept the bytes buffered and
-   served them to the reads after the error. *)
-let close_read_tests =
-  two_legs "a read that fails at a close takes its bytes with it"
-    ~target:"typescript" ~artifact:"close-read"
-    ~package:
-      {|package {
-  name = "net_close_read"
-  version = "0.1.0"
-  targets = ["typescript"]
-
-  deps {
-    "net" = "0.1.0"
-    "time" = "0.1.0"
-  }
-}|}
-    ~program:
-      {|import "net"
-import "time"
-
-def show(label String, text String) Int64 {
-  println(label + " " + text)
-  return 0
-}
-
-def line(conn TcpConn, label String) Int64 {
-  case conn.read_line() {
-    (R.error, why) then { return show(label, "read_line error: " + why) }
-    (R.ok, text)   then { return show(label, "read_line ok [" + text + "]") }
-  }
-}
-
-def exact(conn TcpConn, count Int64, label String) Int64 {
-  case conn.read_exactly(count) {
-    (R.error, why) then { return show(label, "read_exactly(" + count.to_string() + ") error: " + why) }
-    (R.ok, text)   then { return show(label, "read_exactly(" + count.to_string() + ") ok [" + text + "]") }
-  }
-}
-
-def serve(listener TcpListener, which Int64) Int64 {
-  if which > 2 {
-    return 0
-  }
-  case listener.accept() {
-    (R.error, _) then { return 0 }
-    (R.ok, conn) then {
-      if which == 1 {
-        line(conn, "half line")
-        exact(conn, 1, "then a byte")
-        exact(conn, 1, "then a byte")
-        line(conn, "then a line")
-      } else {
-        exact(conn, 3, "short by one")
-        exact(conn, 2, "then a pair")
-        exact(conn, 1, "then a byte")
-        line(conn, "then a line")
-      }
-      conn.close()
-      return serve(listener, which + 1)
-    }
-  }
-}
-
-const (R.ok, listener) = net.listen("127.0.0.1", 0)
-do serve(listener, 1)
-
-const (R.ok, first) = net.connect("127.0.0.1", listener.port(), 5.0)
-first.write("hello")
-first.close()
-time.sleep(0.1)
-
-const (R.ok, second) = net.connect("127.0.0.1", listener.port(), 5.0)
-second.write("hi")
-second.close()
-time.sleep(0.3)
-|}
-    ~expected:
-      "half line read_line error: the connection to 127.0.0.1:PORT closed \
-       mid-line\n\
-       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
-       closed after 0 of 1 bytes\n\
-       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
-       closed after 0 of 1 bytes\n\
-       then a line read_line ok []\n\
-       short by one read_exactly(3) error: the connection to 127.0.0.1:PORT \
-       closed after 2 of 3 bytes\n\
-       then a pair read_exactly(2) error: the connection to 127.0.0.1:PORT \
-       closed after 0 of 2 bytes\n\
-       then a byte read_exactly(1) error: the connection to 127.0.0.1:PORT \
-       closed after 0 of 1 bytes\n\
-       then a line read_line ok []\n"
-
-let ts_golden_tests =
-  List.map
-    (fun (name, entry) ->
-      tc
-        (Printf.sprintf
-           "%s compiles to TypeScript with the interpreter's output" name)
-        (fun () ->
-          let dir = Filename.concat (examples_dir ()) name in
-          let golden =
-            Emo_project.read_file (Filename.concat dir "expected.txt")
-          in
-          (* a private copy of the example: the shards share one sandbox
-             tree and the build's .emo-build is fixed-name local state *)
-          let dir =
-            let copy = fresh_scratch () in
-            Emo_test_support.copy_tree ~src:dir ~dst:copy;
-            copy
-          in
-          Sys.chdir dir;
-          let emo_exe = emo_exe_path () in
-          (* The artifact goes to a scratch directory of this run's own,
-             never beside the example, and the build's exit is the success
-             test. Under dune's sandbox a tracked file is a read-only link
-             the build cannot replace; `emo build` used to warn, print
-             `built`, and exit 0 with the old file standing, so a test that
-             only asked whether the file existed ran whatever the tree
-             carried — `string_methods`'s tracked emission, from 2026-11-21
-             to 2026-12-06. The build fails on that copy now. *)
-          let scratch =
-            Filename.concat
-              (Filename.get_temp_dir_name ())
-              (Printf.sprintf "emo-ts-golden-%d" (Unix.getpid ()))
-          in
-          if not (Sys.file_exists scratch) then Unix.mkdir scratch 0o755;
-          let out = Filename.concat scratch name in
-          let build =
-            Printf.sprintf "exec 2>&1; %s build %s --target typescript -o %s"
-              (Filename.quote emo_exe) (Filename.quote entry)
-              (Filename.quote out)
-          in
-          let build_out, _, build_status = Emo_test_support.run_cmd build in
-          (match build_status with
-          | Unix.WEXITED 0 -> ()
-          | _ -> Alcotest.fail ("build failed: " ^ build_out));
-          if not (Sys.file_exists (out ^ ".ts")) then
-            Alcotest.fail ("build produced no artifact: " ^ build_out);
-          let compiled, _, _ =
-            Emo_test_support.run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
-          in
-          Alcotest.(check string)
-            (name ^ ": typescript matches golden")
-            golden compiled))
-    [
-      ("hello_world", "main.emo");
-      ("fib", "main.emo");
-      ("objects", "main.emo");
-      ("field_types", "main.emo");
-      ("length_method", "main.emo");
-      ("language_tour", "main.emo");
-      ("shop", "main.emo");
-      ("pipeline", "main.emo");
-      ("function_group", "main.emo");
-      ("showcase", "main.emo");
-      ("bit_ops", "main.emo");
-      ("fixed_width", "main.emo");
-      ("list", "main.emo");
-      ("array_builder", "main.emo");
-      ("map", "main.emo");
-      ("json_demo", "main.emo");
-      ("yaml_demo", "main.emo");
-      ("xml_demo", "main.emo");
-      ("csv_demo", "main.emo");
-      ("toml_demo", "main.emo");
-      ("template_demo", "main.emo");
-      ("config_demo", "main.emo");
-      ("template_edge", "main.emo");
-      ("sql_demo", "main.emo");
-      ("base64_demo", "main.emo");
-      ("hex_demo", "main.emo");
-      ("math_special", "main.emo");
-      ("math_elefunt", "main.emo");
-      ("slog_demo", "main.emo");
-      ("printf_demo", "main.emo");
-      ("sync_demo", "main.emo");
-      ("time_demo", "main.emo");
-      ("plot_demo", "main.emo");
-      ("string_methods", "main.emo");
-      ("array_methods", "main.emo");
-      ("png_demo", "main.emo");
-      ("loops", "main.emo");
-      ("tcp_echo", "main.emo");
-      ("http_roundtrip", "main.emo");
-      ("atomic_cell", "main.emo");
-      ("rand_demo", "main.emo");
-      ("uuid_demo", "main.emo");
-      ("crypto_hash", "main.emo");
-      ("crypto_aead", "main.emo");
-      ("crypto_sign", "main.emo");
-      ("crypto_ecdh", "main.emo");
-      (* builtin_names: the instance-first dispatch and the chained
-         lifetime — a class method in the sender position must leave the
-         chained builtin reading the one temporary it produced *)
-      ("builtin_names", "main.emo");
-    ]
-
-(* The cross-module type rule (CHECK.md, settled 2026-10-10): the
-   program's type tables pre-register before any module is checked, so
-   the ui/app split the GUI spikes proposed checks — the shape that
-   used to die on the E4005 ("unknown type `VNode`") / E4016 deadlock. *)
 let cross_module_tests =
   let ui_source =
     {|interface VNode {
@@ -6842,30 +6462,15 @@ let () =
       ("macro_boundary", macro_boundary_tests);
     ]
   in
-  (* The two example-driven groups compile and run a whole example per
-     case, the suite's long poles. They are opt-in: `dune build
-     @bootstrap` / `@ts_golden` (just test-bootstrap / test-ts-golden)
-     set the env var and run only that group; a plain `dune test`
-     leaves both out. The standalone runtime's and the Node host's own
-     probes lead the group that builds for them. *)
+  (* The example-driven group compiles and runs a whole example per case,
+     the suite's long pole. It is opt-in: `dune build @bootstrap` (just
+     test-bootstrap) sets the env var and runs only that group; a plain
+     `dune test` leaves it out. *)
   let groups =
-    match (Sys.getenv_opt "EMO_BOOTSTRAP", Sys.getenv_opt "EMO_TS_GOLDEN") with
-    | Some "1", Some "1" ->
-        use_workspace_registry () |> ignore;
-        [
-          ("bootstrap", close_under_reader_tests @ bootstrap_tests);
-          ( "ts_golden",
-            method_spawn_on_typescript @ close_read_tests @ ts_golden_tests );
-        ]
-    | Some "1", _ ->
+    match Sys.getenv_opt "EMO_BOOTSTRAP" with
+    | Some "1" ->
         use_workspace_registry () |> ignore;
         [ ("bootstrap", close_under_reader_tests @ bootstrap_tests) ]
-    | _, Some "1" ->
-        use_workspace_registry () |> ignore;
-        [
-          ( "ts_golden",
-            method_spawn_on_typescript @ close_read_tests @ ts_golden_tests );
-        ]
     | _ -> all_groups
   in
   Alcotest.run ~bail:true "emo_project" (Emo_test_support.sharded groups)

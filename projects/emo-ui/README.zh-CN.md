@@ -70,12 +70,12 @@ tag 登记表是循环自己持有的对象，而不是 `docs/emo-ui.md` Layer 5
 
 `ui.run_raw` 是同一个循环、去掉这张表：后端的 tag 本身就是消息，到达即交给 `update`。它服务于消息本身就是整数的应用——文本编辑器的按键，一个字节一条、一种编辑操作一条——那里若用一张上百条的表并在每次渲染时线性去重，在 metal 上会比画一帧还贵。`view` 依然收到一个 `Registry`，所以两种循环共用同一个应用签名。
 
-循环在全部四个托管 target 上都能编译并运行。裸 def 名是唯一能产出 `ui.run` 所收 `Block` 值的表达式，而 `c` 以前没有 def 当值(`Global`);T48.8 给它补上了——每个 def 一条动态 thunk，把 def 当作值时得到的是一层空捕获闭包——于是托管在 `c` 上的后端编译的是同一个循环。`wasm` 以前也拒绝同一个形状，直到 T48.6 让它的闭包长出任意参数个数：`Call_value`、`Closure` 与 `Global` 提上来的函数按参数个数分配一对函数/struct 类型(`closure_type`)，于是无论收几个参数，`Block` 值都是一等值。`probe/` 把两种写法做成一对最小对照——`def_shape/` 是已落地的写法，如今四个 target 全部可编译;`handler_shape/` 把应用那两个函数放到 `Handler` 接口后面，是同一个循环，四个 target 全部可编译，在 `c` 上打印出的结果与 `emo run` 一致(`CHECK.md`，Elm 循环的形状)。最终选了补 target:def-as-value 是后端的缺口而非新语法，而且保住了已落地的 `ui.run` 拼写。在 `beam` 上，循环以前只是能构建、不能运行：裸 def 会变成指向未导出函数的远程 fun，`erlc` 接受但加载器让它无法调用;那个缺陷已修好，金标就是证据。
+循环在两个托管 target 上都能编译并运行。裸 def 名是唯一能产出 `ui.run` 所收 `Block` 值的表达式，而 `c` 以前没有 def 当值(`Global`);T48.8 给它补上了——每个 def 一条动态 thunk，把 def 当作值时得到的是一层空捕获闭包——于是托管在 `c` 上的后端编译的是同一个循环。`wasm` 以前也拒绝同一个形状，直到 T48.6 让它的闭包长出任意参数个数：`Call_value`、`Closure` 与 `Global` 提上来的函数按参数个数分配一对函数/struct 类型(`closure_type`)，于是无论收几个参数，`Block` 值都是一等值。`probe/` 把两种写法做成一对最小对照——`def_shape/` 是已落地的写法，如今两个托管 target 全部可编译;`handler_shape/` 把应用那两个函数放到 `Handler` 接口后面，是同一个循环，两个托管 target 全部可编译，在 `c` 上打印出的结果与 `emo run` 一致(`CHECK.md`，Elm 循环的形状)。最终选了补 target:def-as-value 是后端的缺口而非新语法，而且保住了已落地的 `ui.run` 拼写。金标证明循环在两个托管 target 上都构建并运行。
 `debug.emo` 是无头后端(T48.3)：`render(node)` 把一棵树变成稳定文本——一个节点一行、每层两个空格，先节点自己的属性，再一份字段顺序固定的样式摘要——而 `Debug` 类就在这份文本之上实现 `Backend`，把循环交给它的每一棵树记进日志而不是打印出来，于是何时让文本到达 stdout 由调用方决定。它的 `run()` 什么也不驱动，因为无头就意味着没有输入源：事件由外部经 `deliver` 手工步进，投递到 `mount` 拿到的那个 sink 上。
 
 `golden/` 就是这份文本形式要服务的东西：核心与之后每个后端都要拿它来量的那套标尺。它是一个处在消费者位置上的包——`deps { "emo/ui" = "0.1.0" }` 加一条 `import`，经关口从被测源码现场搭出的 registry 抵达核心——里面装着唯一一块界面，涵盖每个原语、`w=`/`h=` 的两个分支、全部四个 `Align` 取值、一个空字符串属性以及嵌套容器。`expected.txt` 是解释器自己的输出;`./check.sh` 在每个 target 上构建并运行这块界面，要求逐字节相同——所以一个把树渲染得不一样的后端会在这里失败，而不是在截图里。
 
-这份文本形式比看上去要窄，原因在 target：它只插值 `String`、`Int64`、`Bool` 与 `Float64`，因为插值枚举或元组在每个 target 上产出的字节并不相同——`typescript` 会带上限定名，`beam` 干脆没有这个类别的转换——所以那份样式摘要改用解构(`align_name`、`extent`)并自己拼出要打印的名字;这处分歧连同最小对照记在 `CHECK.md` 里(`probe/enum_print`)。金标也先在建树之前用独立语句取好事件 tag，绝不写在构成树的实参表里：`on` 是副作用，独立语句让注册顺序在调用处一眼可见。操作数顺序本身不再是跨 target 的变量——语言已写明从左到右，每个 target 都遵守——`probe/eval_order` 钉住的正是这条规则。
+这份文本形式比看上去要窄，原因在 target：它只插值 `String`、`Int64`、`Bool` 与 `Float64`，因为插值枚举或元组会随 target 而变（`CHECK.md`，跨 target 打印），所以那份样式摘要改用解构(`align_name`、`extent`)并自己拼出要打印的名字;这处分歧连同最小对照记在 `CHECK.md` 里(`probe/enum_print`)。金标也先在建树之前用独立语句取好事件 tag，绝不写在构成树的实参表里：`on` 是副作用，独立语句让注册顺序在调用处一眼可见。操作数顺序本身不再是跨 target 的变量——语言已写明从左到右，每个 target 都遵守——`probe/eval_order` 钉住的正是这条规则。
 
 `./check.sh` 是它的关口：包能通过类型检查、循环的四十一条断言会跑，每个 target 的构建结果——以及每一次拒绝——都在里面钉死，金标的字节——先是屏幕，再是各段 diff——也在全部四个托管 target 上逐一比对(`wasm` 产物跑在 `wasm-runner.mjs` 的宿主边界下，而后者经导出的 import 对象复用编译器自己的 `wasm_host.mjs`)。diff 的两个拒绝——重复的 key、给核心不认识的节点设 key——在解释器与 `c` 上以退出码和报错信息钉住。最后接着跑 `macos/check.sh`、`gtk/check.sh`、`corpus/check.sh` 与 `apps/calculator/check.sh`，让整个项目只留一个入口。
 
@@ -85,11 +85,11 @@ tag 登记表是循环自己持有的对象，而不是 `docs/emo-ui.md` Layer 5
 
 `gtk/` 是 GTK 4 后端(T48.9)，是一个自己的包——`emo/ui_gtk`，对 `emo/ui` 取版本，声明 `c` target 与 `gtk4` 这个 pkg-config 模块。形状与 macOS 包相同：`box.emo` 带 point 盒模型，`ui_gtk.emo` 是同样的十个 foreign 动词与 `Gtk` 类，`shim.c` 是 C 一侧。GTK 本来就是 C，所以 shim 更薄——Emo 命名不了的只有信号处理函数与自驱动脚本——而 `place` 原样施加 x 与 y，因为 GtkFixed 的原点本来就在左上角。保留下来的一帧与 macOS 上一样留下它的控件：`place` 会移动已在画布上的控件，按钮的处理器只连接一次，在点击落下时读取它的 tag。循环的 sink 以同一对 `ui.Events` 跨过 FFI。`corpus/` 是 GTK 4 进入收敛语料的入口——与 macOS 同一个共享应用，同样是 `0,0,1,2` 脚本与 `expected.txt`。`gtk/check.sh` 是这个包的关口：`pkg-config gtk4` 能回答时就在本机构建并运行，否则在 `emo-ui-gtk-build` 容器(GTK 4 加 Xvfb)里编译并运行同一份生成的 C——macOS 宿主就是这样检查它的;两者都没有时它明说并直接通过。
 
-`corpus/` 就是收敛语料本身(T48.12)，包名 `emo/ui_corpus`。它是每个后端都跑的那一个应用：状态是计数器，表单是显示计数的一个输入框与一个提交按钮，列表是可滚动列表，另有 `view` 注册的三个 tag。`update` 打印每次状态转移，所以 `expected.txt` 是循环的字节而不是某次渲染，同一份文件钉在每个入口上。只有后端包与入口模块提到平台——`corpus/debug` 在本包的 `check.sh` 下，`macos/corpus` 与 `gtk/corpus` 在各自后端的关口下。debug 入口在全部四个托管 target(`c`、`typescript`、`wasm`、`beam`)上逐字节相同。共享入口还找出了一个 `wasm` codegen 缺陷：以值的形式出现的 def 是一个 `ref.func`，而声明式 element 段里只有隐藏闭包，所以校验器一直拒绝这份语料，直到把所有已定义的函数都声明进去(`CHECK.md`)。
+`corpus/` 就是收敛语料本身(T48.12)，包名 `emo/ui_corpus`。它是每个后端都跑的那一个应用：状态是计数器，表单是显示计数的一个输入框与一个提交按钮，列表是可滚动列表，另有 `view` 注册的三个 tag。`update` 打印每次状态转移，所以 `expected.txt` 是循环的字节而不是某次渲染，同一份文件钉在每个入口上。只有后端包与入口模块提到平台——`corpus/debug` 在本包的 `check.sh` 下，`macos/corpus` 与 `gtk/corpus` 在各自后端的关口下。debug 入口在两个托管 target(`c`、`wasm`)上逐字节相同。共享入口还找出了一个 `wasm` codegen 缺陷：以值的形式出现的 def 是一个 `ref.func`，而声明式 element 段里只有隐藏闭包，所以校验器一直拒绝这份语料，直到把所有已定义的函数都声明进去(`CHECK.md`)。
 
 `apps/` 是应用住的地方。每个应用都是一个独立的项目——一个独立的应用，写一次，跑在每个后端上——从这里开始，它们就是 EmoUI 设计往前走的方式：一个应用说不出的东西，就是核心的下一个问题。第一个是 [`apps/calculator`](apps/calculator/README.zh-CN.md)(2026-11-24)：一台二十个键的四则计算器，一个应用包，每个平台一个入口，它的门禁在无头、帧缓冲、AppKit 与 GTK 4 这些后端上钉住每次按键之后同样的显示。它需要的只有每个后端都递交的那一种事件——一次点击;当时它需要而 EmoUI 还没有对应的词的东西——带单位的长度、节点的均分、按码点的标签、叶子自己的高度、颜色、键盘——记在它的 README 里，并在包参考中定案([`docs/ui.md`](docs/ui.md)，Q4，2026-12-28)。
 
-第二个是本里程碑的验收，[`apps/chart`](apps/chart/main.emo)(2026-11-29)：一张 K 线图，拖拽平移、滚轮缩放、从指针读十字光标、在 clock 上推进一根实时 K 线——整块 EmoUI 表面浓缩在一屏里。它的 model、`update`、`view` 与 `subs` 都可移植，每个后端一个两行入口，语料(`chart_app_corpus/`)把 debug 形式在解释器与全部四个编译 target 上固定。
+第二个是本里程碑的验收，[`apps/chart`](apps/chart/main.emo)(2026-11-29)：一张 K 线图，拖拽平移、滚轮缩放、从指针读十字光标、在 clock 上推进一根实时 K 线——整块 EmoUI 表面浓缩在一屏里。它的 model、`update`、`view` 与 `subs` 都可移植，每个后端一个两行入口，语料(`chart_app_corpus/`)把 debug 形式在解释器与两个托管 target 上固定。
 
 各包的参考文档在 [`docs/`](docs/README.zh-CN.md)，每个包一页。设计与证据：
 

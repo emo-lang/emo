@@ -2,8 +2,7 @@
 // the chunk frames, and the file itself, every byte computed here — no
 // host image library. Two stores, each shaped by a target wall: the
 // bytes a figure hands over live in `Pack` (chunked, constant-time
-// reads — a flat `Bytes` set copies its backing binary on beam, an
-// `Array` index walks a list), while the bytes the compressor hands
+// reads; an `Array` index walks a list), while the bytes the compressor hands
 // back are `Array[Int64]` — an element read stays a static Int64, and
 // the checksums need bitwise work that the dynamic world refuses.
 // Mixed arithmetic and bitwise expressions carry their parentheses —
@@ -11,8 +10,7 @@
 
 // The chain tables behind the LZ77 matcher: a Map of 256-slot chunks,
 // three little-endian bytes a slot. A write rebinds one 768-byte chunk,
-// where one flat Bytes would rebuild the whole table — the beam target's
-// `Bytes` set copies its backing binary every time, and a flat
+// where one flat table would rebuild the whole table — a flat
 // 300-thousand-slot table under a PNG-sized stream is minutes.
 class Chain {
   def init(slots Int64) {
@@ -43,8 +41,8 @@ class Chain {
 
 // The stream a figure is compressed from: 4096-byte chunks in a Map,
 // written once front to back and read at random. `Bytes` alone would
-// have the beam target's set copy its whole backing binary per write,
-// and an `Array` would have it walk to every index — a list underneath
+// copy its whole backing binary per write, and an `Array` would have it
+// walk to every index — a list underneath
 // — so the deflater reads through this instead, and every read answers
 // in constant time on every target.
 class Pack {
@@ -463,8 +461,8 @@ def dash_on(pattern Array[Float64], travelled Float64) Bool {
 //
 // The grid stores one color index a sample, one `Bytes` row a sample
 // row in a Map: a write rebinds that one row, where a single flat
-// `Bytes` would have the beam target's set copy its whole backing
-// binary every time — a PNG-sized grid under it is minutes. The index
+// `Bytes` would copy its whole backing binary every time — a PNG-sized
+// grid under it is minutes. The index
 // runs the renderer's own color table: every drawn color is checked,
 // then keyed to the next slot, so a row byte is the lookup, not the
 // triple.

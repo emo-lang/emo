@@ -10,8 +10,8 @@
 // reason alone carries the status the server answers with. A
 // programmer's mistake raises. Reasons begin `httpd:`.
 //
-// A String cannot carry raw bytes on every target (typescript's
-// strings are UTF-8 text), so percent-decoding is honest about that
+// A String cannot carry raw bytes on every target (a String is UTF-8
+// text), so percent-decoding is honest about that
 // boundary: an escape decoding into printable ASCII becomes text, and
 // an escape decoding anywhere else is refused with the byte named —
 // text that silently mojibakes is the failure this refuses to be.

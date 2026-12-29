@@ -3,9 +3,8 @@ import "emo/ui_fb"
 import "emo/ui_calculator"
 
 // The framebuffer entry's short leg: the same surface, the same type and
-// the same view, with the page session's tags in the input's seat. It is
-// the gate's `beam` leg — a pixel store there writes one chunk of the
-// canvas's `Bytes` — and seven frames say what fifty would: the same bytes
+// the same view, with the page session's tags in the input's seat. Seven
+// frames say what fifty would: the same bytes
 // the interpreter prints. They are the first lines of `expected.txt`,
 // because the page session is the window session's first keys.
 //

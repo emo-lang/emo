@@ -6,8 +6,8 @@
 // transcendental pieces come from `internal.trig`, the overflow-safe
 // magnitudes from `internal.real`.
 //
-// A divisor of zero raises rather than answering an infinity: the beam
-// target's floats cannot hold one, and the package's contract turns
+// A divisor of zero raises rather than answering an infinity: Emo's
+// floats cannot hold one, and the package's contract turns
 // arithmetic breakdowns into exceptions.
 
 // The pair both modules start from: real.hypot carries the rescale, so

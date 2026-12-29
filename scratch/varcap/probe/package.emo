@@ -1,5 +1,5 @@
 package {
   name = "emo/varcap_probe"
   version = "0.1.0"
-  targets = ["c", "typescript", "wasm", "beam"]
+  targets = ["c", "wasm"]
 }

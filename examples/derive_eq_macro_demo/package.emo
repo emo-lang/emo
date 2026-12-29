@@ -1,7 +1,7 @@
 package {
   name = "emo/derive_eq_macro_demo"
   version = "0.1.0"
-  targets = ["c", "typescript", "wasm", "beam", "riscv64"]
+  targets = ["c", "wasm", "riscv64"]
 
   deps {}
 }

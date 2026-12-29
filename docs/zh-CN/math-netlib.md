@@ -56,9 +56,9 @@ netlib 是数值计算社区的参考软件库，自上世纪 80 年代汇编至
    `develop`)。纯 Emo：标量(`abs`、`min`、`max`、`clamp`、
    `sqrt`);`exp`、`log`、`log10`、`pow` 用固定阶级数加 range
    reduction，建在 `Float64.to_bits` / `Float64.from_bits` 位级对
-   之上——同样的运算按同样的顺序在四个宿主目标上产出同样的位，
+   之上——同样的运算按同样的顺序在两个宿主目标上产出同样的位，
    plot 的 SVG 金样正依赖于此。违反定义域抛 `Exception`，因为
-   beam 目标的浮点根本装不下 NaN 与无穷。
+   Emo 的浮点根本装不下 NaN 与无穷。
 2. **原生快速通道的形状已定型**：opt-in 的 `exp_native` /
    `log_native` / `log10_native` / `pow_native`，以 `foreign` 定义
    钉在 `c` 目标。其余目标上这些定义是惰性的——
@@ -67,8 +67,7 @@ netlib 是数值计算社区的参考软件库，自上世纪 80 年代汇编至
 3. **FFI 在任何位置都不放行数组。** 标量参数为
    `Float64`/`String`/`Bool`(外加 c 上的 `Int64` 与 `Void`
    返回);struct 形状与单方法接口回调走同一批标量。`Array[T]`
-   出现在参数、字段或回调签名里一律 E4200——而且在 typescript、
-   wasm、beam、riscv64 目标上，连标量调用都在 lowering 阶段被拒。
+   出现在参数、字段或回调签名里一律 E4200——而且在 wasm、riscv64 目标上，连标量调用都在 lowering 阶段被拒。
 4. **数组是装箱且值语义的。** C 运行时里数组是 tagged word 向量，
    每个元素装箱;索引带界检查;不存在 unboxed 的扁平浮点数组
    (`Bytes` 即 u8，是唯一的 unboxed 存储)。LAPACK 式的原地更新，

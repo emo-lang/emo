@@ -2,7 +2,7 @@
 
 The standard library's RFC 4648 base64 codec: bytes in, padded base64
 text out, and back. Pure Emo over the shared runtimes, so every target
-answers with the same bytes — the golden rides all five lists, the
+answers with the same bytes — the golden rides both hosted lists, the
 first standard-library package that does.
 
 ## Using the package
@@ -55,4 +55,4 @@ quantum runs out.
 The golden (`examples/base64_demo`) rides the RFC 4648 section 10
 vectors — `""`, `f`, `fo`, `foo`, `foob`, `fooba`, `foobar` encoded
 and decoded back — plus a multi-byte UTF-8 payload, byte-identical on
-the interpreter, c, typescript, wasm, and beam.
+the interpreter, c, and wasm.

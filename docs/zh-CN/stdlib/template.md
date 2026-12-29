@@ -1,7 +1,7 @@
 # `template` 包
 
 纯 Emo 写的文本模板引擎：文本加洞，从 `Map` 上下文渲染——形状是 Go
-`text/template` 的机制、Emo 自己的表面，四个托管目标逐字节给出相同答
+`text/template` 的机制、Emo 自己的表面，两个托管目标逐字节给出相同答
 案。服务端页面(`httpd`)、邮件、报表、生成的配置都从这里渲染。引擎里
 没有任何运行时 `eval`，checker 也看不见模板里的表达式——模板的表达
 式是上下文上的数据路径，从来不是 Emo 代码。
@@ -201,7 +201,7 @@ const (R.ok, set) = s3.with("footer", "total: {{ rows | length }} rows\n")
 
 ## 边界
 
-- **目标：** 全部四个——`c`、`typescript`、`wasm`、`beam`
+- **目标：** 两个——`c`、`wasm`
   (纯 Emo，骑在字符串、数组和 json 树上)。
 - **模板住在字符串里** ——文件的文本由 `file.read` 送进同一个 `with`
   调用;包自己不碰文件系统。

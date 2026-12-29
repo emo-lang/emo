@@ -4728,9 +4728,8 @@ and check_method_call ctx env span recv mname args : t =
       | (ClassType _ | InterfaceType _), _ when receiver_names_type recv ->
           (* A method runs on an instance, and the receiver here is the
              type's own name — `Id.of(1)`, `shapes.Circle.area(1)` — with
-             no instance under it. Only the wasm and beam emitters happened
-             to answer such a call; the interpreter, the c and
-             typescript legs fail it at run time, and an interface has no
+             no instance under it. The wasm emitter used to answer such a call;
+             the interpreter and c fail it at run time, and an interface has no
              dispatch to find on any of them. A def that needs no state is
              declared in an `emo` group, never on a class. *)
           let kind, name =
@@ -7008,7 +7007,7 @@ and always_returns ctx (s : Ast.stmt) : bool =
   | Ast.Case { branches; _ } | Ast.Receive branches ->
       (* Both shapes are no-fall-through: a case that matches nothing is
          the loud no-match death every target ends the process with
-         (E3006, `emo_no_match`, the wasm trap, the BEAM error) — the
+         (E3006, `emo_no_match`, the wasm trap) — the
          same divergence `raise` already counts — and a receive that
          matches nothing parks and keeps waiting. So a case whose
          branches all return is a return point wherever it is the tail,

@@ -1,7 +1,7 @@
 package {
   name = "emo/xml_edge"
   version = "0.1.0"
-  targets = ["c", "typescript", "wasm", "beam"]
+  targets = ["c", "wasm"]
 
   deps {
     "xml" = "0.1.0"

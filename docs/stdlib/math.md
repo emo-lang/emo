@@ -6,14 +6,14 @@ transcendentals, the error function and its complement, the gamma pair,
 the complex arithmetic, the radix-2 FFT, the BLAS1 kernels, and the
 dense solver.
 
-The plain functions are pure Emo over the scalar operations all five
-hosted targets share, so each answers byte-for-byte: the
+The plain functions are pure Emo over the scalar operations both hosted
+targets share, so each answers byte-for-byte: the
 transcendentals use fixed-order series and range reduction with their
 coefficients written into the source as literals, and the same
 operations in the same order produce the same bits everywhere — the
 property the plotting goldens rely on. The host's faster tier is the
 separate `fastmath` package, pinned to `c`; everything in
-this package stays byte-identical on all four targets.
+this package stays byte-identical on both hosted targets.
 
 ## Using the package
 
@@ -336,15 +336,15 @@ returning a special value.
   right-hand side of the wrong length, `fft` on a length that is not a
   power of two, and the BLAS1 kernels on mismatched lengths.
 
-Returning NaN or infinity is not an option here: the beam target's
-Erlang floats cannot represent either one at all, so a package that
-answers byte-for-byte on every target cannot produce them. The caller
+Returning NaN or infinity is not an option here: Emo's floats cannot
+represent either one at all, so a package that answers byte-for-byte on
+every target cannot produce them. The caller
 filters its data before the call — a log scale drops non-positive
 values, and a kernel density estimate keeps its exponent in range.
 
 ## Targets and performance
 
-Targets: all four (`c`, `typescript`, `wasm`, `beam`). The
+Targets: both (`c`, `wasm`). The
 whole package is pure, so importing it costs nothing anywhere and every
 answer is byte-identical.
 

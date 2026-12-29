@@ -36,8 +36,6 @@ def drbg_sha256(seed Bytes, length Int64) Bytes
 |---|---|
 | 解释器(`emo run`) | `/dev/urandom`，读满计数 |
 | `c` | `getentropy`，每次 256 字节 |
-| `typescript` | Node 的 `crypto.randomBytes` |
-| `beam` | `crypto:strong_rand_bytes` |
 | `wasm` | 经规范宿主的 `rand_bytes` import 走 Node 的 `crypto.randomBytes`(step 56 的 syscall 家族)——不实现该 import 的手写宿主跑不了取熵的程序，正如跳过 `file_read` 的宿主读不了文件 |
 
 一把密钥就是一次抽取，不需要别的：
@@ -107,11 +105,10 @@ const key = rand.drbg_sha256("fixture: tcp echo".to_bytes(), 32)
 (前缀性质)、另一个 seed、零长度——每一行冻结前都对着 Python 里独立写
 出的公式核过，并对来源做冒烟：回答 32 字节、两次抽取不同、零计数回答零
 字节、`intn(6)` 的每次抽取都在区间内、`intn(1)` 恒为零、最大的 `n` 回答
-非负值。在解释器、`c`、`typescript`、`beam`、`wasm` 上逐字节
-一致。
+非负值。在解释器、`c`、`wasm` 上逐字节一致。
 
 ## Target
 
-`c`、`typescript`、`beam`、`wasm`，加解释器。`wasm` 上来源是
+`c`、`wasm`，加解释器。`wasm` 上来源是
 规范宿主的 `rand_bytes` import(Node 的 CSPRNG 在其后);不实现该 import
 的手写宿主跑不了取熵的程序，正如跳过 `file_read` 的宿主读不了文件。

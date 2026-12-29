@@ -2268,7 +2268,7 @@ def parse_opt_alias(toks Array[Tok], i Int64) (R, (Array[String], Int64)) {
   return (R.ok, ([], i))
 }
 
-// Folded here rather than with `String.lower`, which the wasm and beam
+// Folded here rather than with `String.lower`, which the wasm
 // method surface does not carry; SQL folds ASCII only.
 def ascii_lower(s String) String {
   const src = s.to_bytes()

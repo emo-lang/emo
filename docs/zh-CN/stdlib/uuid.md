@@ -131,5 +131,4 @@ golden(`examples/uuid_demo`)骑 RFC 自己的向量：图 1 的例子被解析�
 `2ed6657d-e927-568b-95e1-2665a8aea6a2`;表 3 的四个 namespace ID;
 Nil 与 Max UUID;附录 A.6 的时间戳从一次 v7 抽取里读回;以及严格的
 拒绝。随机的门只打印 RFC 对它们钉死的东西——version、variant、时间
-戳、顺序，以及两次抽取不同——所以 golden 在解释器、`c`、
-`typescript`、`wasm`、`beam` 上逐字节一致。
+戳、顺序，以及两次抽取不同——所以 golden 在解释器、`c`、`wasm` 上逐字节一致。

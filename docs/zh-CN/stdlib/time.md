@@ -59,9 +59,7 @@ run_the_thing()
 println(time.mono() - start)   // 流逝的纳秒
 ```
 
-单位是纳秒;分辨率是目标自己的(原生目标是 `clock_gettime`，Node
-是 `hrtime`，wasm 是 `performance.now()`，BEAM 是
-`monotonic_time`)。
+单位是纳秒;分辨率是目标自己的(`c` 上是 `clock_gettime`，`wasm` 上是 `performance.now()`)。
 
 ## `Time`
 
@@ -223,7 +221,7 @@ receive {
 
 ## 目标
 
-`["c", "typescript", "wasm", "beam"]`。时钟半在包声明的每
+`["c", "wasm"]`。时钟半在包声明的每
 个目标上运行——在 `wasm` 上经由两个宿主导入(`time_now_ms`、
 `time_mono_ns`)，在 WASI 0.3 组件(`--wasi`)上经由 `wasi:clocks`——
 system clock 的 `instant` 记录合成为毫秒，monotonic clock 的 mark
@@ -239,7 +237,6 @@ system clock 的 `instant` 记录合成为毫秒，monotonic clock 的 mark
   也一样。
 - 演示：`examples/time_demo`——从字段构造的固定时刻、每个格式记
   号、日历字段、between 家族、转换、一次睡眠前后的 `mono`、以
-  `halt` 收尾的三次 tick、一次 `after`——在解释器、c、
-  typescript、beam 上逐字节相同。
+  `halt` 收尾的三次 tick、一次 `after`——在解释器与 `c` 上逐字节相同。
 - 定案记录：`CHECK.md`(`time` 条目)与
   `plan/step-81-stdlib-time.md`。

@@ -10,7 +10,7 @@
  (description
    "Emo is a general-purpose programming language: a clean, explicit,
 intuitive surface compiled to native executables (C), WebAssembly,
-TypeScript, the BEAM, and bare-metal RISC-V. This package is the
+and bare-metal RISC-V. This package is the
 toolchain — emo run, check, build, install, doctor, publish — with the
 standard library carried inside the binary.")
  (depends

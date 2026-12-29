@@ -1,7 +1,7 @@
 package {
   name = "smoke/png_demo"
   version = "0.1.0"
-  targets = ["c", "typescript", "wasm", "beam"]
+  targets = ["c", "wasm"]
 
   deps {
     "plot" = "0.1.0"

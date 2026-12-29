@@ -39,8 +39,7 @@ so a program is a standalone native binary with no OCaml runtime and no
 interpreter beside it:
 
 - **Native code when you ask for it.** `emo build -t c` targets `c`;
-  `typescript`, `wasm`, `beam`, and a freestanding
-  `riscv64` image are the other targets.
+  `wasm` and a freestanding `riscv64` image are the other targets.
 - **Guaranteed tail calls.** Loops and tail recursion keep the native
   stack flat; the trampoline is part of the target, not a hint.
 - **A direct C ABI.** `foreign def` calls a C symbol through the C ABI
@@ -52,8 +51,8 @@ interpreter beside it:
 The numbers live in [`benchmarks/results.md`](../benchmarks/results.md);
 the recorded run (2026-11-09) has `fib(30)` at 26 ms on the `c` target
 against 980 ms on the interpreter, and a 10-million-iteration tail loop
-at 37 ms against 6.2 s. The same sources still build for WebAssembly,
-TypeScript, and the BEAM.
+at 37 ms against 6.2 s. The same sources still build for WebAssembly and
+bare-metal `riscv64`.
 
 ## Ruby's elegance
 

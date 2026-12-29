@@ -103,7 +103,7 @@ lane has no consumer on the roadmap and is not built speculatively.
 | Target | `peek8`/`poke8`/`peek32`/`poke32`/`peek64`/`poke64` |
 | --- | --- |
 | `riscv64` | admits — the volatile access helpers in the generated image |
-| interpreter, `c`, `ts`, `wasm`, `beam` | refuse by name at check time (E4028) |
+| interpreter, `c`, `wasm` | refuse by name at check time (E4028) |
 
 The principle behind the rows: **a target admits `peek`/`poke` iff the
 program owns the address space.** On a hosted target the runtime's heap

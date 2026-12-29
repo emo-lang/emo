@@ -1,7 +1,7 @@
 package {
   name = "emo/time_demo"
   version = "0.1.0"
-  targets = ["c", "typescript", "beam"]
+  targets = ["c"]
 
   deps {
     "time" = "0.1.0"

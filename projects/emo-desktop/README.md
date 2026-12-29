@@ -15,7 +15,7 @@ Chinese translation: [`README.zh-CN.md`](README.zh-CN.md).
 ## Naming — decided
 
 - The project directory: **`projects/emo-desktop`** (not `emo-gui` — two `ui`-headed top-level projects would be a chronic confusion; decided 2026-10-31).
-- The framebuffer backend package: **`emo/ui_fb`** — EmoUI's sixth backend, joining the interpreter, TypeScript, wasm, BEAM, and console families.
+- The framebuffer backend package: **`emo/ui_fb`** — EmoUI's sixth backend, joining the interpreter, wasm, and console families.
 - The desktop shell package: **`emo_desktop`** — a flat system name, the `emo_os` precedent.
 - The first apps' package: **`emo/ui_apps`** — one family package, the three apps its submodules, each a corpus package in `emo/ui_corpus`'s discipline.
 - The directory names the project; the package names name the family.

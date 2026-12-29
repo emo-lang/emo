@@ -17,7 +17,7 @@ parse → check → lower → emit C → cc → binary
 
 | 目标 | 今天的要求 | 由什么消除 |
 | --- | --- | --- |
-| 运行工具（`emo run`/`repl`、`wasm`/`beam`/`typescript` 构建） | 一个自包含的 `emo` 可执行文件 | 已满足 —— `ocamlopt` 会把 OCaml runtime 链进 native 可执行文件 |
+| 运行工具（`emo run`/`repl`、`wasm` 构建） | 一个自包含的 `emo` 可执行文件 | 已满足 —— `ocamlopt` 会把 OCaml runtime 链进 native 可执行文件 |
 | 用 `emo build` 构建 native 程序 | 目标自己的工具链在 PATH 上——`c` 目标的 `cc` | 只有直接的机器码后端能去掉 `cc` |
 | 产物自包含 | 产物里已经带上 C runtime，只依赖系统 C 库与 OpenSSL | 把剩下的 C 依赖（libc、OpenSSL）静态链接，且要按平台处理 |
 
@@ -28,8 +28,7 @@ parse → check → lower → emit C → cc → binary
 
 - **`c` 后端承担 native 构建。** `emo build` 发射 C 再由系统 `cc` 编译，用户机不需要任何 OCaml 工具链。这一点要**写进文档，而不是藏起来**。
 - **现在就把工具发出去。** native `emo` 二进制本来就带构建编译器自身所需的 OCaml runtime，所以
-  对 `emo run`/`repl` 以及 wasm/beam/typescript 目标的分发今天就不需要外部
-  工具链。
+  对 `emo run`/`repl` 以及 wasm 目标的分发今天就不需要外部工具链。
 - **是"检测 + 引导"，不是下载器。** 一个工具链检查（`emo doctor`）负责：检
   测各目标需要的外部工具；在缺失或不匹配时，打印当前平台的安装命令 —— 例如
   `brew install ocaml opam && opam install ocamlfind`、`apt install ocaml ocaml-findlib`
@@ -49,7 +48,7 @@ OCaml，而是运行时链接了什么：
 - 编译器自身的宿主调度器是 Eio 上的 OCaml 5 effects（`src/emo_sched/dune`）。
 
 有一点值得直说：即使有一个 Windows 版 `emo`，它能跑解释器和
-`wasm`/`beam`/`typescript` 目标，但 native 的 `c` 构建在 Windows 上还
+`wasm` 目标，但 native 的 `c` 构建在 Windows 上还
 不通 —— 因为它脚下的运行时是 POSIX 形态，要等原生 Windows 移植。OCaml 本身支持 Windows，但这是最少被压测的
 配置：`Unix` 是子集、包生态偏 POSIX、OCaml 5 的 effects/multicore 运行时在
 Windows 上最少被验证。

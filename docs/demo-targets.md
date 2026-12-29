@@ -1,8 +1,8 @@
 # Running Every Target
 
-This guide walks one scaffolded project, `demo`, through every compilation target and shows how each artifact is run. The interpreter is not a target: `emo run` evaluates the module tree directly, while `emo build` produces an artifact for a named target — `c`, `typescript`, `wasm`, `beam`, or `riscv64`. Every build names its target: `-t`/`--target` is required.
+This guide walks one scaffolded project, `demo`, through every compilation target and shows how each artifact is run. The interpreter is not a target: `emo run` evaluates the module tree directly, while `emo build` produces an artifact for a named target — `c`, `wasm`, or `riscv64`. Every build names its target: `-t`/`--target` is required.
 
-Every command below was run end to end on the reference host (Node 26, OTP 29, QEMU 11.1, clang 21).
+Every command below was run end to end on the reference host (Node 26, QEMU 11.1, clang 21).
 
 ## The scaffold
 
@@ -26,10 +26,10 @@ Every `.emo` file under the package root is a module at its path, so
 `src/lib.emo` is the module `src.lib` and `main.emo` reaches it as
 `src.lib.greet`.
 
-`package.emo` starts with `targets = ["c"]`. That field has two jobs. When the package is consumed as a **dependency**, a build whose target is not in the list is refused by the resolution gate before any emission. `emo emoji build` also builds exactly the declared list. A direct `emo build --target X <entry>` on the project's own entry file is not blocked by it — all five targets below build from the default scaffold. A package meant to build everywhere declares all of them:
+`package.emo` starts with `targets = ["c"]`. That field has two jobs. When the package is consumed as a **dependency**, a build whose target is not in the list is refused by the resolution gate before any emission. `emo emoji build` also builds exactly the declared list. A direct `emo build --target X <entry>` on the project's own entry file is not blocked by it — all three targets below build from the default scaffold. A package meant to build everywhere declares all of them:
 
 ```emo
-targets = ["c", "typescript", "wasm", "beam", "riscv64"]
+targets = ["c", "wasm", "riscv64"]
 ```
 
 Check the environment per target before building:
@@ -39,21 +39,17 @@ $ emo doctor
 emo v0.26.1018-alpha
 stdlib: embedded in the binary
 c:          ok (Apple clang version 21.0.0) — compiles and runs
-typescript: ok (v26.12.0)
-beam:       ok
 wasm:       ok v26.12.0 — `emo run --target wasm` runs it
 riscv64:    ok (QEMU emulator version 11.1.2)
 ```
 
-## The five targets at a glance
+## The three targets at a glance
 
 | Target | Build | Artifact | Run |
 | --- | --- | --- | --- |
 | interpreter (not a target) | none | — | `emo run main.emo` |
 | `c` | `emo build --target c main.emo` | native executable `main` | `./main` |
-| `typescript` | `emo build --target typescript main.emo -o demo-ts` | one `demo-ts.ts` | `node demo-ts.ts` |
 | `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` | a JS host providing the `emo` imports (`emo run --target wasm` runs one under Node with the bundled host) |
-| `beam` | `emo build --target beam main.emo -o demo` | `demo.core` + `demo.beam` | `erl -noshell -pa . -eval 'demo:main(), ...'` or `emo run --target beam` |
 | `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv` | freestanding ELF | `qemu-system-riscv64 ... -kernel` or `emo run --target riscv64` |
 
 ## Interpreter
@@ -66,7 +62,7 @@ ok test.greet.test_greet
 1 test, 1 passed
 ```
 
-`emo run` evaluates the module tree directly and produces no artifact. The words after the file are the program's own `os.argv` — `emo run main.emo x y` answers `["main.emo"; "x"; "y"]`, argv[0] the file's name the way a compiled binary's is the path it was invoked by (a leading `--` is the option marker, dropped); a `--target` artifact gets none. `emo build` does not accept `--target` as a way to run; `emo run --target` supports `riscv64`, `wasm`, and `beam`.
+`emo run` evaluates the module tree directly and produces no artifact. The words after the file are the program's own `os.argv` — `emo run main.emo x y` answers `["main.emo"; "x"; "y"]`, argv[0] the file's name the way a compiled binary's is the path it was invoked by (a leading `--` is the option marker, dropped); a `--target` artifact gets none. `emo build` does not accept `--target` as a way to run; `emo run --target` supports `riscv64` and `wasm`.
 
 One flag belongs to the interpreter's own run: `emo run --curfew SECONDS` hands the evaluation a wall-clock deadline. A program reads the clock through the standard library's `time` package, but a runaway program need not cooperate — so the deadline that ends it lives here, in the toolchain: the evaluator checks the deadline every 65,536 steps, and past it the run ends with exit 124 (the number `timeout(1)` answers) and the verdict on stderr. A `--target` artifact does not consult the curfew, and `--curfew` together with `--target` is refused. The flag exists for the playground ([`projects/emo-playground`](../projects/emo-playground)), whose server gives every submission one; nothing else is asked to use it.
 
@@ -83,17 +79,6 @@ $ ./demo-c
 ```
 
 The artifact is a standalone native binary that needs no OCaml runtime; the only requirement is the system `cc`. The emitted `main.c`, `emo_c_runtime.c/.h`, and content-hashed cache binaries live under `.emo-build/`; an unchanged program reuses `cache-*` and reports `(cached)`.
-
-## `typescript`
-
-```console
-$ emo build --target typescript main.emo -o demo-ts
-built demo-ts.ts
-$ node demo-ts.ts
-Hello, world!
-```
-
-The artifact is one self-contained `.ts` file: the TypeScript runtime prelude plus the program. There is no `tsc` step and no `package.json`; Node's own type stripping runs it (available behind `--experimental-strip-types` from Node 22.6, on by default from 23.6). The runtime is the Node host — processes, sockets, and HTTP work.
 
 ## `wasm`
 
@@ -226,38 +211,6 @@ Points to keep in mind:
 - `os`'s process half raises at the call exactly like the Node host.
 - The goldens: `wasi_examples` in `test/emo_cli/emo_cli_test.ml` (67 demos byte-identical with the Node goldens), and `devtools/wasmtime-smoke.sh`'s second rung executes the same list.
 
-## `beam`
-
-```console
-$ emo build --target beam main.emo -o demo
-built ./demo.beam
-$ ls demo.*
-demo.beam  demo.core
-```
-
-- The compiler emits Core Erlang text (`demo.core`) and invokes the system `erlc` to assemble `demo.beam`. `erlc` must be on `PATH`.
-- The BEAM goldens skip when the `erl` on PATH reports older than OTP 25: under Ubuntu 22.04's Erlang/OTP 24 the compiled programs hang (the run never returns, and the test suite's deadline kills it). OTP 25..28 in between is untested; the reference host runs OTP 29.
-- **The module name is the output file's stem** (`erlc` requires the `.core` stem to equal the module atom), and it must be a valid BEAM atom: a lower-case letter followed by letters, digits, `_`, or `@`. Build with `-o demo`, not `-o demo-beam`; the latter exits 65 and explains the rule.
-- The entry is the exported `main/0`. Run it with:
-
-```console
-$ erl -noshell -pa . -eval 'demo:main(), erlang:halt(0).'
-Hello, world!
-```
-
-`-pa .` adds the current directory to the code path (so `demo.beam` must be there), `-noshell` skips the interactive shell, and `erlang:halt(0)` ends the VM explicitly — without it `erl` keeps running. This is the command the BEAM golden tests use.
-
-Or build and run in one command:
-
-```console
-$ emo run --target beam main.emo
-```
-
-It writes the module to `.emo-build/emo_run.beam` (the module atom is `emo_run`) and runs the `erl` command above.
-
-- The artifact is an ordinary `.beam`, ready for a release or for another Erlang/Elixir module to call `demo:main()`. The CLI does not generate an escript or a release.
-- Emo processes map onto native BEAM processes (`do` to `spawn`, `<-` to `!`, `receive` to selective receive), so concurrency is real on this target. `foreign def` and the net/http packages are refused for now; the pure standard-library packages — `slog` among them — run.
-
 ## `riscv64`
 
 ```console
@@ -285,4 +238,4 @@ It writes the ELF to `.emo-build/emo_run.elf` and runs the QEMU command above.
 ## Two things that trip people up
 
 1. `.emo-build/` is the build cache. Every `-o` merely copies the cached artifact out; if a change does not appear, remove that directory first (the scaffold already ignores it in `.gitignore`).
-2. `emo build --target typescript|wasm|beam|riscv64` does not check the entry project's own `targets` list, but it does check every `import`ed **dependency** — a package that does not declare the target is refused before emission, as a resolution error.
+2. `emo build --target wasm|riscv64` does not check the entry project's own `targets` list, but it does check every `import`ed **dependency** — a package that does not declare the target is refused before emission, as a resolution error.

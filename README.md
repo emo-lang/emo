@@ -10,7 +10,7 @@ Emo is **clean, explicit, and intuitive**. It draws on three decades of open-sou
 
 - **Highly expressive syntax.** Code should read naturally and say what it means.
 - **Principle of least surprise.** The language rules should match programmer intuition; things should work the way you expect them to.
-- **Multiple compilation targets.** Emo compiles to native executables, to WebAssembly, to other languages such as TypeScript, to the BEAM virtual machine, and to bare metal (the `riscv64` target — see EmoOS). The interpreter runs a program directly, no artifact needed; [`docs/demo-targets.md`](docs/demo-targets.md) walks one project through all five build targets.
+- **Multiple compilation targets.** Emo compiles to native executables (the `c` target), to WebAssembly, and to bare metal (the `riscv64` target — see EmoOS). The interpreter runs a program directly, no artifact needed; [`docs/demo-targets.md`](docs/demo-targets.md) walks one project through all three build targets.
 
 ## Install
 
@@ -63,7 +63,7 @@ The framework is settled design:
 - **Typed styles.** `ui.Style` is a typed value built by `ui.style()` and copied with `with_padding`, `with_gap`, `with_align`, `with_grow`, `with_width` and `with_height` — no stringly map and no default parameters. Its properties are the portable layout vocabulary each backend maps onto its platform's own layout engine.
 - **Elm state.** An application is a model, a pure `update`, a pure `view`, and a backend: `ui.run(view, update, model, backend)`. `view` receives the loop's `Registry`, registers each typed message with `reg.on(msg)` — or a field's factory with `reg.on_input(name, make)`, one stable tag per field for its text and its keys — and gets back the tag the backend delivers; the application's types never cross the backend seam.
 - **One backend seam.** A backend implements `ui.Backend` — `mount(root, events)`, `patch(old, new)`, `run()` — and knows an event as `deliver(tag, text, key)`: a click is `("", 0)`, a field's typed text rides as the text, a key the toolkit does not consume rides as the key on the focused field's tag, and a backend that owns the widget keeps a person's keystrokes across renders. The backend packages are `ui_macos` and `ui_gtk`, plus the headless `ui.debug`.
-- **One app, every backend.** `emo/ui_corpus` is a shared application the gates run unchanged on every backend — its form takes typed text, and one typed step runs on every entry; its debug entry produces identical bytes on the four hosted targets `c`, `typescript`, `wasm`, and `beam`.
+- **One app, every backend.** `emo/ui_corpus` is a shared application the gates run unchanged on every backend — its form takes typed text, and one typed step runs on every entry; its debug entry produces identical bytes on both hosted targets `c` and `wasm`.
 
 EmoUI is a project of its own under [`projects/emo-ui/`](projects/emo-ui), not a standard-library package, because its native backends carry per-platform shims and manifest fields (`.m`, `frameworks`, `pkg_config`) the standard library does not use. The package references live there: [`ui`](projects/emo-ui/docs/ui.md), [`debug`](projects/emo-ui/docs/debug.md), [`ui_macos`](projects/emo-ui/docs/ui_macos.md), [`ui_gtk`](projects/emo-ui/docs/ui_gtk.md), [`ui_corpus`](projects/emo-ui/docs/ui_corpus.md).
 
@@ -128,7 +128,7 @@ Documentation lives under `docs/`, and this section is its complete map — desi
 ### Compilation targets and the toolchain
 
 - [`docs/c-backend.md`](docs/c-backend.md) — the C backend: emitted C, the C runtime, and the C FFI.
-- [`docs/demo-targets.md`](docs/demo-targets.md) — running one scaffolded project on every target, including how `beam` and `wasm` artifacts are executed.
+- [`docs/demo-targets.md`](docs/demo-targets.md) — running one scaffolded project on every target, including how `wasm` and `riscv64` artifacts are executed.
 - [`docs/runtime-and-freestanding.md`](docs/runtime-and-freestanding.md) — what "runtime" and "freestanding" mean, and how they map to Emo's targets.
 - [`docs/toolchain.md`](docs/toolchain.md) — building and installing the `emo` CLI.
 - [`docs/toolchain-distribution.md`](docs/toolchain-distribution.md) — how the toolchain is distributed: the install channels, `emo doctor`, and signing.

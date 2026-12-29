@@ -41,34 +41,6 @@
     ../../stdlib/registry
     (run %{sharded} 16 %{exe:emo_cli_test.exe})))))
 
-; The beam-compiling cases run erlc, the suite's slowest target, so they
-; are opt-in: `dune build @beam` sets EMO_BEAM and runs those groups
-; alone, sharded like the default suite. A plain `dune test` leaves
-; them out.
-
-(rule
- (alias beam)
- (deps
-  (source_tree ../../examples)
-  (source_tree ../../stdlib)
-  (source_tree ../../test/emo_sched/fixtures)
-  (file ../../VERSION)
-  (:sharded %{workspace_root}/devtools/sharded-test.sh)
-  emo_cli_test.exe)
- (action
-  (setenv
-   EMO_BEAM
-   1
-   (setenv
-    EMO_REGISTRY
-    ../../stdlib/registry
-    (run
-     %{sharded}
-     16
-     %{exe:emo_cli_test.exe}
-     test
-     "^(beam_|root_end|cross_target|hosted_bindings|atomic_surface)")))))
-
 ; The wayland examples' seat rides @emo_os with the projects/ trees:
 ; the three socket goldens run there directly, instead of the whole
 ; suite a second time (the default shards run them too, since their

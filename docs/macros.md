@@ -278,7 +278,7 @@ The pilot is [`examples/derive_eq_macro_demo`](../examples/derive_eq_macro_demo/
 `@derive_eq` generates an `eq?` method comparing every field pairwise —
 the generated equality cannot forget a field the class declares, which is
 the drift this mechanism exists to remove — byte-identical across the
-interpreter, the c binary, and the TypeScript output.
+interpreter, the c binary, and the wasm output.
 
 **The precheck narrowed with it.** Step 58's expansion prechecked the
 whole raw module; derive breaks that, because a call site naming a
@@ -324,7 +324,7 @@ with only its parameters, `Syntax`, and the builtins in scope.
 The pilot is [`examples/derive_shared_macro_demo`](../examples/derive_shared_macro_demo/main.emo):
 `derive_eq` lives once in `eq_macros.emo`, two classes in `main.emo`
 apply it qualified, and the output is byte-identical across the
-interpreter, the c binary, and the TypeScript output — code written once
+interpreter, the c binary, and the wasm output — code written once
 and shared, with nothing shipped but the classes and their equality.
 
 Package visibility follows E5008's deps discipline: a macro in another
@@ -348,8 +348,7 @@ with the metal-target verification: every node a macro fabricates gets
 a synthetic unique span (a reserved offset range; line/col stay at the
 constructor call), because the span-keyed type tables would otherwise
 let two decorated classes overwrite each other's entries — found live
-when derive_eq typed its generated `self.x` as the second class on wasm
-and beam.
+when derive_eq typed its generated `self.x` as the second class on wasm.
 
 ## Pipeline mapping
 
@@ -363,8 +362,8 @@ between parsing and checking, per module:
 3. For each application, run the macro body on the decorated tree in the
    restricted interpreter, splice the result in place, and erase the macro
    defs.
-4. Check the expanded module; everything downstream (all four targets) is
-   untouched by construction.
+4. Check the expanded module; everything downstream (both hosted targets
+   and the metal) is untouched by construction.
 
 Step 1 scopes macros to **the module that declares them**. Cross-module
 macro resolution rides the same preregistration tables the checker already

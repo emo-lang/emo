@@ -153,8 +153,7 @@ dotenv.load_files([".env", ".env.local", ".env.staging"])
 
 `["c"]` — the target whose host carries a writable process
 environment. The interpreter runs the package as well. A build for
-`typescript`, `wasm`, or `beam` refuses the dependency at
-resolution time.
+`wasm` refuses the dependency at resolution time.
 
 ## The golden
 

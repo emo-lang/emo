@@ -4,7 +4,7 @@ The declarative 2D charting package. A figure is a value — a `Figure`
 holding `Axes`, each holding marks — and one call renders it to SVG, to
 a block of braille text for a terminal, or to a PNG file, through the
 same value graph. Everything is pure Emo over the shared runtimes, so
-the four hosted targets the package declares answer byte-for-byte.
+both hosted targets the package declares answer byte-for-byte.
 
 ## Using the package
 
@@ -87,8 +87,8 @@ light solid line at width 1.0, refined through `Theme.with_grid`.
 
 ## Missing numbers
 
-A missing number is a presence tag, not `NaN` — the beam target's
-Erlang floats cannot carry one. A numeric column keeps its slot in the
+A missing number is a presence tag, not `NaN` — Emo's floats cannot
+carry one. A numeric column keeps its slot in the
 values array, and a parallel presence array names the empty slots:
 
 ```emo
@@ -598,7 +598,7 @@ through `terminal`.
 ## Output
 
 `svg` hands back the document; writing it to a file is the caller's step.
-The package runs on the four hosted targets it declares, while file IO
+The package runs on both hosted targets it declares, while file IO
 belongs to the native-only `file` and `os` packages — on a native
 target, `file.write("chart.svg", plot.svg(chart))`.
 
@@ -635,17 +635,16 @@ stroke font (the 95 printable ASCII glyphs; a code outside the
 printable band falls to the space), scaled so the cap height is 0.7 of
 the size and laid out from each label's anchor. The answer is `Bytes`
 rather than a `String` because a PNG is binary and a `String` cannot
-carry it on `typescript` — write it with `file.write` on a native
-target. The output is byte-identical on every target, like the SVG and
+carry it as text — write it with `file.write` on a native target. The output is byte-identical on every target, like the SVG and
 the terminal.
 
 ## Targets and what is landed
 
-Targets: the four hosted targets the package declares — `c`,
-`typescript`, `wasm`, `beam`. That list is the package's, not the
-language's: the interpreter evaluates a program without an artifact, and
-the full build-target set adds the freestanding
-`riscv64`, which stays outside this list because it refuses `Map`. The
+Targets: both hosted targets the package declares — `c` and `wasm`.
+That list is the package's, not the language's: the interpreter
+evaluates a program without an artifact, and the full build-target set
+adds the freestanding `riscv64`, which stays outside this list because
+it refuses `Map`. The
 whole story, target by target, is
 [`docs/demo-targets.md`](../demo-targets.md).
 

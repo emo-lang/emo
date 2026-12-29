@@ -45,8 +45,6 @@ honestly serve it:
 |---|---|
 | interpreter (`emo run`) | `/dev/urandom`, read to the count |
 | `c` | `getentropy`, in 256-byte calls |
-| `typescript` | Node's `crypto.randomBytes` |
-| `beam` | `crypto:strong_rand_bytes` |
 | `wasm` | Node's `crypto.randomBytes` through the canonical host's `rand_bytes` import (step 56's syscalls) — a hand-rolled host that does not implement the import cannot run a program that draws, the way one that skips `file_read` cannot read a file |
 
 A key is the draw, and nothing more is needed:
@@ -126,13 +124,11 @@ independently in Python before freezing, and smoke-tests the source:
 32 bytes answered, two draws differing, a zero count answering zero
 bytes, every draw of `intn(6)` inside the range, `intn(1)` the
 constant zero, and the largest `n` answered non-negative.
-Byte-identical on the interpreter, `c`, `typescript`,
-`beam`, and `wasm`.
+Byte-identical on the interpreter, `c`, and `wasm`.
 
 ## Targets
 
-`c`, `typescript`, `beam`, `wasm`, and the interpreter. On
-`wasm` the source is the canonical host's `rand_bytes` import (Node's
+`c`, `wasm`, and the interpreter. On `wasm` the source is the canonical host's `rand_bytes` import (Node's
 CSPRNG behind it); a hand-rolled host that does not implement the
 import cannot run a program that draws, the way one that skips
 `file_read` cannot read a file.

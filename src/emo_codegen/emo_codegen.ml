@@ -1,9 +1,7 @@
 (* The other backends, re-exported: a wrapped library exposes only its
    eponymous module. *)
-module Ts = Emo_ts
 module Wasm = Emo_wasm
 module Component = Emo_component
-module Beam = Emo_beam
 module C = Emo_c
 module Riscv = Emo_riscv
 

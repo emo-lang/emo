@@ -1634,8 +1634,8 @@ let rec expr env (x : Emo_ir.expr) : unit =
   | Field_read { obj; name } -> (
       (* a module reference: the alias's runtime value is never used —
          qualified calls resolve statically — so the qualified path as
-         a string stands in, matching the TypeScript target's inert
-         module value *)
+         a string stands in, matching the other targets' inert module
+         value *)
       match obj.Emo_ir.desc with
       | Emo_ir.Type_ref m -> string_const env (m ^ "__" ^ name)
       | _ -> (
@@ -5845,8 +5845,8 @@ let rt_init (pool : string list) ~(pool_base : int) ~(g : driver_globals) :
           (fun i _ -> W.Global_set (pool_base + (List.length pool - 1 - i)))
           pool
       @ [
-          (* the root's pid is 1, the interpreter's and the beam's own
-             numbering — the spawn counter starts above it (the next
+          (* the root's pid is 1, the interpreter's and c's own numbering —
+             the spawn counter starts above it (the next
              field is the state: runnable) *)
           W.I32_const 1;
           W.I32_const 1;

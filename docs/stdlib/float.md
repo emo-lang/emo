@@ -5,7 +5,7 @@ text, with no host formatting primitive in the way: a decimal literal
 becomes the bits nearest to it, and a `Float64` becomes the shortest
 decimal text that reads back to exactly it. Both directions are plain
 `Int64` arithmetic — ASCII digit buffers one way, base-256 limbs the
-other — in the package's `internal` subtree, so all four hosted targets
+other — in the package's `internal` subtree, so both hosted targets
 answer byte-for-byte. No `strtod`, no `printf`.
 
 The format packages are its callers: `json`, `sql` and `yaml` read and
@@ -60,8 +60,8 @@ runs and its decimal exponent, so it hands them over:
 `ii`, skips the `.`, reads `fl` fraction digits, and answers the
 nearest binary64 of `(-1)^neg * 0.<digits> * 10^(il + e10)`. It refuses
 — `(R.error, …)` — when the result is not finite, before building it.
-The check comes first for a reason on BEAM: a value that cannot exist
-there cannot be built and then discarded. This is the constructor
+The check comes first: a value that cannot exist cannot be built and
+then discarded. This is the constructor
 `json`, `sql` and `yaml` all end at, so a literal parses to the same
 bits whichever format carries it and no format can forget the check;
 `yaml`'s `.inf`/`.nan` refuse for the same reason, as input the value
@@ -84,7 +84,7 @@ non-finite value has no decimal text at all, so `to_text` raises.
 
 ## Targets and performance
 
-Targets: all four (`c`, `typescript`, `wasm`, `beam`).
+Targets: both (`c`, `wasm`).
 
 Nothing here calls a host float formatter, so no target's behavior can
 leak into the answer. Every helper is a pure tail recursion — no

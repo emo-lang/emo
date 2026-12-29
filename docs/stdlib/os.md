@@ -321,4 +321,4 @@ mount unless the runner's `::GUEST` redirects — and a path no mount
 covers refuses `(R.error, "os: … <path>: not granted")`. `chdir` is
 confined to the mounts, `getcwd` answers the module's own (guest)
 spelling, and with no grant at all the module sees no file system.
-The typescript and beam targets refuse the package.
+The riscv64 target refuses the package.

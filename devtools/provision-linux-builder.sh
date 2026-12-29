@@ -1,13 +1,13 @@
 #!/bin/sh
 # Provisions the release builder VM: the C toolchain the archive is
-# built with, Node for the goldens, and the OCaml 5.5 switch with the
+# built with, Node for the wasm goldens, and the OCaml 5.5 switch with the
 # toolchain's opam dependencies. Also carries the tools the full test
 # suite needs beyond a release build — `just test-full-vm` runs here:
-# erlc for the beam legs, qemu-system-riscv64 and the riscv64 cross gcc
-# for the metal legs. Run by `just release-image` over SSH after the VM
-# boots — not as a Lima provision script, because building the switch
-# under QEMU outlasts Lima's 10-minute cloud-init wait. Idempotent:
-# rerunning it brings an existing VM up to date.
+# qemu-system-riscv64 and the riscv64 cross gcc for the metal legs. Run by
+# `just release-image` over SSH after the VM boots — not as a Lima
+# provision script, because building the switch under QEMU outlasts Lima's
+# 10-minute cloud-init wait. Idempotent: rerunning it brings an existing
+# VM up to date.
 set -e
 
 echo "provision: apt packages"
@@ -27,49 +27,12 @@ sudo -n apt-get install -y --no-install-recommends python3-tomli 2>/dev/null || 
   python3 -m pip install --user tomli
 }
 
-# The TypeScript and wasm goldens run their output on Node. The
-# TypeScript target emits .ts files, which Node only executes natively
-# since 23.6 (type stripping) — Ubuntu 22.04's own nodejs is 12, and
-# even 20 refuses the extension.
+# The wasm goldens run their output on Node.
 echo "provision: node"
 curl -fsSL https://deb.nodesource.com/setup_24.x |
   sudo -n env DEBIAN_FRONTEND=noninteractive bash -
 sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y \
   --no-install-recommends nodejs
-
-# Erlang/OTP from the hex.pm bob precompiled builds. Ubuntu 22.04's own
-# Erlang is 24, and the beam goldens hang under it — the compiled
-# programs never return — where OTP 29 runs them green, so the builder
-# carries the 29.x line the reference host runs. The archive installs
-# beside the dist packages and its bin links shadow apt's erl on PATH.
-# The latest 29.x build is read off bob's index with its sha256 on every
-# run, so a rerun picks up the newest patch release.
-echo "provision: erlang otp 29"
-case "$(uname -m)" in
-aarch64) otparch=arm64 ;;
-x86_64) otparch=amd64 ;;
-*)
-  echo "provision-linux-builder.sh: unsupported arch: $(uname -m)" >&2
-  exit 1
-  ;;
-esac
-line=$(curl -fsSL "https://builds.hex.pm/builds/otp/$otparch/ubuntu-22.04/builds.txt" |
-  grep "^OTP-29" | tail -1)
-otp=$(echo "$line" | cut -d " " -f1)
-sha=$(echo "$line" | cut -d " " -f4)
-if [ -z "$otp" ] || [ -z "$sha" ]; then
-  echo "provision-linux-builder.sh: no OTP-29 build on bob's index" >&2
-  exit 1
-fi
-curl -fsSL "https://builds.hex.pm/builds/otp/$otparch/ubuntu-22.04/$otp.tar.gz" \
-  -o /tmp/otp.tar.gz
-echo "$sha  /tmp/otp.tar.gz" | sha256sum -c - >/dev/null
-sudo -n mkdir -p /usr/local/lib/erlang
-sudo -n tar -xzf /tmp/otp.tar.gz -C /usr/local/lib/erlang --strip-components=1
-sudo -n /usr/local/lib/erlang/Install -minimal /usr/local/lib/erlang >/dev/null
-for b in erl erlc escript; do
-  sudo -n ln -sf "/usr/local/lib/erlang/bin/$b" "/usr/local/bin/$b"
-done
 
 # QEMU from source. Ubuntu 22.04 ships 6.2, whose riscv virt drops the
 # flattened device tree at RAM base + 0x07000000 — exactly the page

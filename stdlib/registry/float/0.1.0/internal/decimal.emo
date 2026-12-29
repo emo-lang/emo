@@ -328,7 +328,7 @@ def shape_number(out Bytes, w0 Int64, buf Bytes, n Int64, e10 Int64) {
 // ---- encode ----
 
 // The same question asked of a bit pattern, before it becomes a Float64.
-// An all-ones exponent spells infinity or NaN, and BEAM has neither: its
+// An all-ones exponent spells infinity or NaN, and Emo has neither: its
 // `from_bits` refuses such a pattern outright, so the decoder must look
 // at the bits rather than at the value it cannot build.
 def finite_bits(bits Int64) Bool {

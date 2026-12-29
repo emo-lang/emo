@@ -7,9 +7,9 @@
 # Every line states its expectation first and is compared against it, so a
 # compiler change that breaks one of these shows up as a FAIL here rather
 # than as a silently stale paragraph in the README. The three failures this
-# file once pinned are fixed — the two codegen defects and the wasm/beam
-# Map refusal — and the fixtures that isolated the codegen defects stay
-# behind as the regression that keeps them fixed.
+# file once pinned are fixed — the two codegen defects and the Map refusal
+# — and the fixtures that isolated the codegen defects stay behind as the
+# regression that keeps them fixed.
 #
 # Usage: ./check.sh
 
@@ -69,13 +69,9 @@ expect 1 "the same mistake beside a real node is diagnosed too" "$n"
 # --- which targets can compile the core -----------------------------------
 #
 # The core is the whole spike root: both spellings, the debug backend, and
-# measure.emo — the one file that uses a Map. Every hosted target builds
-# it: the c field-table collision that used to fail here was fixed in
-# codegen/, and wasm and beam gained Map in M19 (Step 52, 2026-10-19),
-# which retired the refusal `the wasm/beam target does not support Map
-# yet`.
+# measure.emo — the one file that uses a Map. Every target builds it.
 
-for t in c typescript wasm beam; do
+for t in c wasm; do
   build . "$t" && rc=0 || rc=$?
   expect 0 "core --target $t" "$rc"
 done
@@ -88,7 +84,7 @@ done
 # `emo run` gives.
 
 defect() {
-  for t in c typescript wasm beam; do
+  for t in c wasm; do
     build "$1" "$t" && rc=0 || rc=$?
     expect 0 "$1 --target $t builds" "$rc"
   done

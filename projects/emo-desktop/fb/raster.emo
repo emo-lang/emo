@@ -157,8 +157,7 @@ class Face {
 
 // One UTF-8 character at byte index `i`, in two scalar doors so a
 // label's walk computes the code point and the step without a tuple
-// destructure inside a loop (the beam target refuses a `case` branch
-// that jumps out of a loop): `utf8_len` is its byte count and
+// destructure inside a loop: `utf8_len` is its byte count and
 // `utf8_cp` its code point. A malformed sequence answers U+FFFD and a
 // one-byte step, so a label walk always moves. (Code points through
 // four bytes, RFC 3629's ranges; no overlong form decodes.)

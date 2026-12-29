@@ -77,11 +77,8 @@ runtime 是面下面的机器。
 派发辅助)与 `src/emo_sched`(进程调度器)。**目标**的 runtime 是
 另一回事：runtime 独立性原则(2026-10-07)要求它用目标语言书写、
 以生成数据的形式随编译器携带、并由目标自己的工具链编译——`c` 携带
-`src/emo_codegen/c/emo_c_runtime.c`，`typescript` 携带
-`src/emo_codegen/ts/ts_core.ts` 再加一个 host 文件
-(`ts_node.ts`，拼接在 core 之后)，而
-`wasm`/`beam` 的 runtime 就在
-发射出的模块里。
+`src/emo_codegen/c/emo_c_runtime.c`，而 `wasm` 的 runtime 与随编译器
+携带的宿主一同在发射出的模块里。
 这正是 README 说的"随二进制一起发布"：编译产物
 自带运行时，既没有解释器也没有运行时下载。freestanding 目标
 **没有 host runtime**——它自带，含自己的分配器(step-19 的 bump
@@ -100,7 +97,7 @@ runtime 而非代码生成上的原因。
 
 | | 借用 host runtime | 自持 runtime |
 | --- | --- | --- |
-| **Hosted(宿主环境)** | ——(没有目标借用宿主语言运行时) | `c` 后端(发射 C，自持 runtime;步骤 23) |
+| **Hosted(宿主环境)** | ——(没有目标借用宿主语言运行时) | `c` 后端(发射 C，自持 runtime;步骤 23)与 `wasm` 后端 |
 | **Freestanding(独立环境)** | ——(无意义的组合) | `riscv64` 目标(`plan/step-19-riscv64.md`) |
 
 这样读来，"freestanding 目标"与"自持 runtime"说的是两个不同的维度：

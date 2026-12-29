@@ -172,7 +172,7 @@ case config.eval_source(source, env(), config.default_budget) {
 
 ## Targets
 
-`["c", "typescript", "wasm", "beam"]` — pure Emo, so every
+`["c", "wasm"]` — pure Emo, so every
 hosted target answers identically. Guide:
 [`docs/intro/configuration.md`](../intro/configuration.md) · Demo:
 `examples/config_demo`. The compiler's own restricted runner

@@ -10,7 +10,7 @@ answered with their own payload, unsolicited pongs are skipped, a
 close frame is answered and ends the message stream, and a message the
 peer fragmented across frames is joined before `recv_message` answers.
 
-Targets: `["c", "typescript"]` (it builds on `net`, `base64`,
+Targets: `["c"]` (it builds on `net`, `base64`,
 `crypto` for the handshake's SHA-1, and `rand` for the frame masks).
 Reference: [`docs/stdlib/websocket.md`](websocket.md) · Demo:
 `examples/websocket_demo`.
@@ -96,9 +96,7 @@ case websocket.connect("127.0.0.1", listener.port(), "/", 5.0) {
 
 ## Limitations
 
-- Three targets: the same gate `net` rides (WASI preview1 has no
-  sockets). On `typescript` the sockets are Node's; the frame paths
-  are the same Emo code on every target, byte for byte.
+- One target: `c`, the same gate `net` rides.
 - Text frames only. A binary frame is refused by name.
 - No extensions, no permessage-deflate, no subprotocols.
 - A peer that fragments a message into more than 4096 pieces is

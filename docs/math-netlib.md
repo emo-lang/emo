@@ -69,9 +69,9 @@ Six facts shape the whole assessment (repository state, 2026-10-22):
    `develop`). Pure Emo: scalars (`abs`, `min`, `max`, `clamp`,
    `sqrt`); `exp`, `log`, `log10`, `pow` as fixed-order series with
    range reduction over the `Float64.to_bits` / `Float64.from_bits`
-   pair — the same operations in the same order on all four hosted
+   pair — the same operations in the same order on both hosted
    targets produce the same bits, which the plot SVG goldens rely on.
-   Domain violations raise `Exception`, because the beam target's
+   Domain violations raise `Exception`, because Emo's
    floats cannot hold NaN or infinity at all.
 2. **The native fast path has a settled shape**: opt-in
    `exp_native` / `log_native` / `log10_native` / `pow_native` as
@@ -83,7 +83,7 @@ Six facts shape the whole assessment (repository state, 2026-10-22):
    `Float64`/`String`/`Bool` (plus `Int64` and `Void` returns on c);
    struct shapes and single-method-interface callbacks work over the
    same scalars. An `Array[T]` parameter, field, or callback argument
-   is E4200 — and on the typescript, wasm, beam, and riscv64 targets
+   is E4200 — and on the wasm and riscv64 targets
    even a scalar call is refused at lowering.
 4. **Arrays are boxed and value-semantic.** In the C runtime an array
    is a vector of tagged words with each element boxed; indexing is

@@ -64,6 +64,5 @@ memory; buffering is `bufio`'s.
 
 ## Targets
 
-All four hosted targets — `c`, `typescript`, `wasm`, and
-`beam`. The package is pure Emo with no runtime call, so every target
+Both hosted targets — `c` and `wasm`. The package is pure Emo with no runtime call, so every target
 answers the same.

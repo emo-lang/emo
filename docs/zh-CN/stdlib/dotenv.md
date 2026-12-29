@@ -131,8 +131,7 @@ dotenv.load_files([".env", ".env.local", ".env.staging"])
 ## 目标
 
 `["c"]`——宿主拥有可写进程环境的那个目标。解释器同样可以运行
-本包。构建到 `typescript`、`wasm` 或 `beam` 时，依赖在解析
-阶段就被拒绝。
+本包。构建到 `wasm` 时，依赖在解析阶段就被拒绝。
 
 ## 金测
 

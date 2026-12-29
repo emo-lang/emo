@@ -96,6 +96,6 @@ csv: invalid UTF-8 sequence at byte 0
 
 ## 目标
 
-全部四个——`c`、`typescript`、`wasm`、`beam`——各自逐字节
+两个——`c`、`wasm`——各自逐字节
 一致。golden(`examples/csv_demo`)骑在每一张目标名单上;边界矩阵
 (`examples/csv_edge`)骑在解释器和本机二进制名单上。

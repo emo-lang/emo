@@ -32,8 +32,7 @@ Emo 不从 Go 借的是外表：语法、关键字、工具命名都是自己的
 二进制——旁边没有 OCaml 运行时，也没有解释器：
 
 - **原生代码，一次点名即可。** `emo build -t c` 目标为 `c`;另外还有
-  `typescript`、`wasm`、`beam`，以及 freestanding 的
-  `riscv64` 镜像。
+  `wasm`，以及 freestanding 的 `riscv64` 镜像。
 - **保证的尾调用。** 循环与尾递归保持原生栈平坦;trampoline 是目标本身
   的一部分，不是提示。
 - **直接的 C ABI。** `foreign def` 在 `c` 上经 C ABI 直接调用 C 符号，
@@ -44,7 +43,7 @@ Emo 不从 Go 借的是外表：语法、关键字、工具命名都是自己的
 数字在 [`benchmarks/results.md`](../../benchmarks/results.md);2026-11-09
 的记录里，`fib(30)` 在 `c` 目标上是 26 ms，解释器上是 980 ms;
 一千万次尾循环是 37 ms 对 6.2 s。同样的源码仍然可以构建到
-WebAssembly、TypeScript 与 BEAM。
+WebAssembly 与裸机 `riscv64`。
 
 ## Ruby 的优雅
 

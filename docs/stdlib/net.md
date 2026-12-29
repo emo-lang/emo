@@ -4,13 +4,11 @@ The standard library's socket package: TCP, UDP, Unix-domain sockets, DNS,
 and TLS. It is a thin, readable layer of Emo source over the runtime's
 network implementation — every function here is one call into the
 runtime, and the semantics (timeouts, EOF, errors) are the runtime's.
-The package declares the `c` and `typescript` targets (`targets
-= ["c", "typescript"]`); dependency resolution refuses it on
-every other target.
-Coverage differs by target: `typescript` implements the whole
-surface, while `c` implements TCP, TLS, and Unix-domain sockets — UDP and
-`net.resolve` are refused at runtime there, and the names `connect` and
-`listen` accept resolve to IPv4 addresses only. The `c` target's TLS
+The package declares the `c` target (`targets = ["c"]`); dependency
+resolution refuses it on every other target. The `c` target implements
+TCP, TLS, and Unix-domain sockets — UDP and `net.resolve` are refused at
+runtime, and the names `connect` and `listen` accept resolve to IPv4
+addresses only. Its TLS
 rides the machine's own OpenSSL/LibreSSL through hand-declared
 prototypes (no headers, no extra packages): Linux links the distro
 OpenSSL through its development package, macOS takes Homebrew's
@@ -35,8 +33,7 @@ import "net"
 
 The standard library ships with the compiler, but its packages are
 versioned like any other: `import "net"` needs `"net" = "0.1.0"` in
-the manifest's `deps` block. The package declares the `c` and
-`typescript` targets.
+the manifest's `deps` block. The package declares the `c` target.
 
 ## Functions
 
@@ -302,19 +299,14 @@ port, cert_path, key_path, options)` with `net.tls_server_options()
 
 ## Limitations
 
-- **Two targets** — `targets = ["c", "typescript"]`; wasm, BEAM,
-  and riscv64 builds are refused at resolution time. The `c` target
-  implements TCP, TLS, and Unix-domain sockets; UDP and `net.resolve`
-  are refused at runtime there.
-  On `wasm` the refusal is the host's: Node's preview1 WASI has no
-  usable socket API, and the working socket surface — preview2's
-  `wasi:sockets` — is component-model-shaped, out of reach for the core
-  module the backend emits (`plan/step-16-wasm.md`, T16.5).
-- **DNS is forward-only.** On `c` it runs inline in the scheduler
-  loop — `getaddrinfo` blocks the loop for its duration; on `typescript`
-  Node's resolver runs on the event loop. There is no reverse lookup.
-- **The TLS reason text is the library's** — OpenSSL's on `c`, Node's on
-  `typescript`; verification itself is on by default on both.
+- **One target.** `targets = ["c"]`; wasm and riscv64 builds are
+  refused at resolution time. The `c` target implements TCP, TLS, and
+  Unix-domain sockets; UDP and `net.resolve` are refused at runtime.
+- **DNS is forward-only.** It runs inline in the scheduler loop —
+  `getaddrinfo` blocks the loop for its duration. There is no reverse
+  lookup.
+- **The TLS reason text is the library's** — OpenSSL's; verification
+  itself is on by default.
 - **UDP is unconnected send/receive only** — no `connect`ed datagrams, no
   multicast, no broadcast helpers.
 - **No raw sockets, no socket options** beyond what the operations above

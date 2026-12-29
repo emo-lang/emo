@@ -112,8 +112,8 @@ let map_new (pairs : Emo_eval.value list) : Emo_eval.value =
 (* ---- Operators (tag-checked, mirroring the evaluator) ---- *)
 
 (* The float answers: every float operation hands back a finite binary64
-   or the program refuses — an infinity or a NaN is not a value in Emo
-   (the BEAM cannot hold one). A zero divisor refuses with the
+   or the program refuses — an infinity or a NaN is not a value in Emo. A zero divisor refuses
+   with the
    evaluator's own sentence (E3005); arithmetic that leaves the range
    refuses with E3015. -0.0 compares equal to 0.0, the evaluator's own
    test. *)

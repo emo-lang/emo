@@ -82,7 +82,8 @@ the machine behind it.
    implementation borrows. An implementation that emitted OCaml and
    linked the **OCaml runtime** would carry OCaml's collector and value
    model; that is a host runtime. None of Emo's targets borrow one
-   today: `c`, `typescript`, `wasm`, and `beam` each carry their own.
+   today: `c` and `wasm` each carry their own, and `riscv64` is
+   freestanding.
 3. **Cloud / execution runtime** — a "Lambda runtime", a "JVM runtime":
    the environment a program is run in, not the language's own machinery.
 4. **Runtime versus compile time** — runtime errors versus compile-time
@@ -96,11 +97,8 @@ implementations, dispatch helpers), and
 different thing: the runtime-independence principle (2026-10-07) writes
 it in the target's language, carries it as generated data inside the
 compiler, and compiles it with the target's own toolchain — `c` carries
-`src/emo_codegen/c/emo_c_runtime.c`, `typescript` carries
-`src/emo_codegen/ts/ts_core.ts` plus its host file (`ts_node.ts`,
-concatenated after the core), and
-`wasm`/`beam` carry theirs inside
-the emitted module. That is the README's "ships inside the binary": a
+`src/emo_codegen/c/emo_c_runtime.c`, and `wasm` carries its runtime
+inside the emitted module alongside the bundled host. That is the README's "ships inside the binary": a
 compiled program carries its runtime with it, with no interpreter and no
 runtime download. A freestanding target has **no host runtime** — it
 carries its own, with its own allocator (step 19's bump allocator)
@@ -122,7 +120,7 @@ Crossing the two axes names the targets precisely:
 
 | | Borrowed host runtime | Own runtime |
 | --- | --- | --- |
-| **Hosted** | — (no hosted target borrows one now) | the `c` backend (emits C, its own runtime; step 23), and the `typescript`, `wasm`, and `beam` backends |
+| **Hosted** | — (no hosted target borrows one now) | the `c` backend (emits C, its own runtime; step 23), and the `wasm` backend |
 | **Freestanding** | — (not a useful combination) | the `riscv64` target (`plan/step-19-riscv64.md`) |
 
 Read that way, "a freestanding target" and "a self-contained runtime" are

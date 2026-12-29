@@ -1,6 +1,6 @@
 # `valkey` 包
 
-标准库的 Valkey 客户端，用纯 Emo 写在 [`net`](net.md) 包之上。通篇直接风格：一条命令读起来就是普通函数调用，socket 忙碌时调度器在底层挂起进程。线上协议是 RESP2——每个请求就是协议所说的 bulk 字符串数组，每个回复就是协议应答的回复类型之一。本包声明 `c` 与 `typescript` 两个目标(`targets = ["c", "typescript"]`);依赖解析在其他一切目标上拒绝它。
+标准库的 Valkey 客户端，用纯 Emo 写在 [`net`](net.md) 包之上。通篇直接风格：一条命令读起来就是普通函数调用，socket 忙碌时调度器在底层挂起进程。线上协议是 RESP2——每个请求就是协议所说的 bulk 字符串数组，每个回复就是协议应答的回复类型之一。本包声明 `c` 目标(`targets = ["c"]`);依赖解析在其他一切目标上拒绝它。
 
 一条连接、一条命令、一个回复。客户端写完请求、读走该命令点名的那一个回复——没有流水线，没有连接池，没有把掉线藏起来的自动重连。服务器说的话以值返回，线上断掉的部分同样以值返回。
 
@@ -10,7 +10,7 @@
 import "valkey"
 ```
 
-标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "valkey"` 需要在 manifest 的 `deps` 块里钉上 `"valkey" = "0.1.0"`;它依赖的 `net` 由 `valkey` 自己的 manifest 带入。本包声明 `c`、`typescript` 两个目标。
+标准库随编译器一起发布，但它的包和其他依赖一样带版本：`import "valkey"` 需要在 manifest 的 `deps` 块里钉上 `"valkey" = "0.1.0"`;它依赖的 `net` 由 `valkey` 自己的 manifest 带入。本包声明 `c` 目标。
 
 ## 连接
 
@@ -169,9 +169,9 @@ case valkey.connect("127.0.0.1", listener.port(), 5.0) {
 
 ## 限制
 
-- **两个目标。** 包声明了 `targets = ["c", "typescript"]`;wasm、BEAM、riscv64 构建在解析期就会被拒绝。在 `c` 上 UDP 与 `net.resolve` 仍被拒绝(继承自 `net`)，名字只解析为 IPv4 地址。
+- **单目标。** 包声明了 `targets = ["c"]`;wasm 与 riscv64 构建在解析期就会被拒绝。在 `c` 上 UDP 与 `net.resolve` 仍被拒绝(继承自 `net`)，名字只解析为 IPv4 地址。
 - **只讲 RESP2。** 客户端说的是 Valkey 不经 `HELLO` 升级就应答的那套协议：不会收到 boolean、double、verbatim、map、set、push 回复，各扇门也不会去读它们。RESP3 的多出来的部分，等有需要它的门再说。
 - **一条命令一个回复。** 无流水线，无事务(`MULTI`/`EXEC` 经 `command` 一条一条发)，pub/sub 与阻塞命令不做类型化门——`command(args)` 什么都能发，但等不来的回复会在截止时间到时报错误元组。
 - **无重连、无连接池。** 一个句柄一条连接，`close()` 说关才关;掉线就是错误元组，重连是调用者显式、可见的动作。
 - **深层回复按嵌套层级递归**，与 `http` 包的 header 走读同一形状——嵌几千层的回复是敌意输入，正常服务器不会发。
-- **回复以 String 承载。** 在 `c` 上 String 就是字节串，任意字节的 bulk 载荷原样精确到达。在 `typescript` 上 String 是 JS 字符串——与 crypto 包在 Bytes 迁移之前记录的承载限制相同——非合法 UTF-8 的 bulk 载荷在此处有损解码。程序以文本持有的键和值在两个目标上都精确;请求侧的长度经 `to_bytes()`(UTF-8 编解码器)计算，所以多字节参数的 bulk 长度在所有目标上都是线上的真实字节数。
+- **回复以 String 承载。** 在 `c` 上 String 就是字节串，任意字节的 bulk 载荷原样精确到达。请求侧的长度经 `to_bytes()`(UTF-8 编解码器)计算，所以多字节参数的 bulk 长度就是线上的真实字节数。

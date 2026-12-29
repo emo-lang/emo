@@ -4,12 +4,10 @@ The standard library's HTTP client, written in pure Emo on top of the
 `net` package. Direct style throughout: a request reads like any other
 function call, and the scheduler parks the process underneath while the
 socket is busy. Serving HTTP is the [`httpd`](httpd.md) package's
-half of the wire. The package declares the `c` and
-`typescript` targets (`targets = ["c", "typescript"]`);
-dependency resolution refuses it on every other target. `https://` rides
-`net`'s TLS on every one of them — `node:tls` on
-`typescript`, the system OpenSSL/LibreSSL on `c` (see the `net`
-package's coverage notes).
+half of the wire. The package declares the `c` target
+(`targets = ["c"]`); dependency resolution refuses it on every other
+target. `https://` rides `net`'s TLS — the system OpenSSL/LibreSSL on
+`c` (see the `net` package's coverage notes).
 
 ## Using the package
 
@@ -20,8 +18,7 @@ import "http"
 The standard library ships with the compiler, but its packages are
 versioned like any other: `import "http"` needs `"http" = "0.1.0"` in
 the manifest's `deps` block; the `net` package it builds on comes
-through `http`'s own manifest. The package declares the `c`
-and `typescript` targets.
+through `http`'s own manifest. The package declares the `c` target.
 
 ## Client
 
@@ -239,10 +236,10 @@ client is separate from the built-in `Host`, `Content-Length`, and
 
 ## Limitations
 
-- **Two targets.** The package declares `targets = ["c", "typescript"]`;
-  resolution refuses it for wasm, BEAM, and riscv64 builds. On `c`, UDP
-  and `net.resolve` stay refused (inherited from `net`), and names
-  resolve to IPv4 addresses only; `https` works.
+- **One target.** The package declares `targets = ["c"]`;
+  resolution refuses it for wasm and riscv64 builds. On `c`, UDP and
+  `net.resolve` stay refused (inherited from `net`), and names resolve
+  to IPv4 addresses only; `https` works.
 - **No connection pooling.** One TCP connection per request, closed after
   the exchange.
 - **No redirect following.** 3xx responses are returned as-is.

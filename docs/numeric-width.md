@@ -5,8 +5,7 @@
 Numeric types are width-explicit. **`Int64`** is the default integer
 type: 64-bit two's complement with wrap-around on every target —
 arithmetic is performed modulo 2⁶⁴, and overflow behaves identically
-whether a program runs natively, on Wasm, on the BEAM, or on bare
-metal. **`Float64`** is the default float type: IEEE 754 binary64 on
+whether a program runs natively, on Wasm, or on bare metal. **`Float64`** is the default float type: IEEE 754 binary64 on
 every target (decided 2026-10-05).
 
 There are no width-less `Int` or `Float` spellings and none will be
@@ -42,20 +41,14 @@ Each target reaches it with the representation it already had:
 | Target | Representation | Semantics |
 | --- | --- | --- |
 | Wasm | `i64` | 64-bit wrap — conforms |
-| BEAM | masked Erlang integer (step 18) | 64-bit wrap — conforms |
-| TypeScript | `BigInt` wrapping at 64 bits | 64-bit wrap — conforms |
 | `c` | `uint64_t` (the tagged word in the dynamic layer) | 64-bit wrap — conforms |
 | `riscv64` | boxed 64-bit cell | 64-bit wrap — conforms |
-
-The BEAM backend masks small integers to signed 64 bits, because
-Erlang's integers are arbitrary-precision and an unmasked add would
-upgrade to a bignum instead of wrapping.
 
 ## The 63-bit mapping (history)
 
 An earlier mapping put the integer on a 63-bit word — one machine-word bit
 is the runtime's immediate/pointer tag — and `(2^62) * 2` therefore landed
-on different values there than on Wasm and BEAM. The `Int64` rename and
+on different values there than on Wasm. The `Int64` rename and
 the boxed-`Int64` route removed that deviation: the host `int` was an
 implementation candidate, not the definition.
 
@@ -66,13 +59,10 @@ since step 24) is where specialized numeric performance lives.
 
 ## Float64: IEEE binary64, finite only
 
-The float is IEEE 754 binary64 on every target — Wasm
-`f64`, Erlang floats, C `double`, and JS `number` in the TypeScript
-backend — with
-one rule the targets answer alike (settled 2026-12-19, closing the
+The float is IEEE 754 binary64 on every target — Wasm `f64` and C
+`double` — with one rule the targets answer alike (settled 2026-12-19, closing the
 T-05 divergence): **a float value is finite, everywhere.** An infinity
-and a NaN are not values in Emo; the BEAM cannot hold one (an Erlang
-float is finite by construction), so no target answers one:
+and a NaN are not values in Emo, so no target answers one:
 
 - A division or a remainder by zero — `-0.0` included — refuses at
   runtime with the evaluator's own sentence (`division by zero`,
@@ -81,7 +71,7 @@ float is finite by construction), so no target answers one:
   `1.0e308 / 1.0e-308` — refuses with `float overflow` (E3015).
 - `sqrt` of a negative value refuses with `float overflow` (E3015).
 - `Float64.from_bits` refuses a non-finite bit pattern — an all-ones
-  exponent — with `from_bits met a NaN payload`, like the BEAM refusal.
+  exponent — with `from_bits met a NaN payload`, like the language's value rule.
 - A literal past binary64's range (`1.0e400`) refuses at compile time
   (E1006), like the byte and integer literal refusals.
 

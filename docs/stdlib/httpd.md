@@ -6,10 +6,9 @@ and the handler answering with one. Direct style throughout — the
 connection's machinery (keep-alive, bodies, limits, timeouts, graceful
 shutdown) is the package's own, not every program's accept loop. The
 client half of the wire is the [`http`](http.md) package. The
-package declares the `c` and `typescript` targets
-(`targets = ["c", "typescript"]`); dependency resolution
-refuses it on every other target. HTTPS rides `net`'s TLS on every one
-of them — the listener decides the scheme.
+package declares the `c` target (`targets = ["c"]`); dependency
+resolution refuses it on every other target. HTTPS rides `net`'s TLS —
+the listener decides the scheme.
 
 ## Using the package
 
@@ -20,8 +19,7 @@ import "httpd"
 `import "httpd"` needs `"httpd" = "0.1.0"` in the manifest's `deps`
 block. `httpd` runs on the runtime's socket types and pins nothing
 itself, so the program that opens its listener with `net.listen` pins
-`"net" = "0.1.0"` beside it. The package declares the `c` and
-`typescript` targets.
+`"net" = "0.1.0"` beside it. The package declares the `c` target.
 
 ## Serving
 
@@ -224,10 +222,10 @@ split.
 
 ## Limitations
 
-- **Two targets.** The package declares `targets = ["c", "typescript"]`;
-  resolution refuses it for wasm, BEAM, and riscv64 builds — the same
-  coverage `net` declares. On `c`, UDP and `net.resolve` stay refused
-  (inherited from `net`).
+- **One target.** The package declares `targets = ["c"]`;
+  resolution refuses it for wasm and riscv64 builds — the same coverage
+  `net` declares. On `c`, UDP and `net.resolve` stay refused (inherited
+  from `net`).
 - **Whole-buffered responses.** A handler answers with one `Response`
   value, so the wire always knows the length; streaming responses
   (SSE, large files) are the named follow-up, arriving as a separate

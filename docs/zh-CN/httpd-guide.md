@@ -1,6 +1,6 @@
 # Web 服务器指南
 
-用 `httpd` 包构建 HTTP 服务器——从十行代码的 hello world，到带状态、中间件与优雅关闭的 JSON API。本指南是一架梯子：每一节都是一个能跑的程序，每一节只添一个新想法。这里的每个程序都先在解释器与 `c`、`typescript` 三个目标上逐字节一致地跑过，才落成文字;贴出的会话都是真实输出。
+用 `httpd` 包构建 HTTP 服务器——从十行代码的 hello world，到带状态、中间件与优雅关闭的 JSON API。本指南是一架梯子：每一节都是一个能跑的程序，每一节只添一个新想法。这里的每个程序都先在解释器与 `c` 两个目标上逐字节一致地跑过，才落成文字;贴出的会话都是真实输出。
 
 简明参考见 [`docs/zh-CN/stdlib/httpd.md`](stdlib/httpd.md);服务器所骑的线见 [`docs/zh-CN/stdlib/net.md`](stdlib/net.md);客户端那一半见 [`docs/zh-CN/stdlib/http.md`](stdlib/http.md)。可运行的示例在编译器旁边：`examples/httpd_routes`、`examples/httpd_serve`、`examples/httpd_wire`、`examples/https_roundtrip`。
 
@@ -21,7 +21,7 @@
 package {
   name = "hello"
   version = "0.1.0"
-  targets = ["c", "typescript"]
+  targets = ["c"]
 
   deps {
     "httpd" = "0.1.0"
@@ -30,7 +30,7 @@ package {
 }
 ```
 
-两个目标就是 `net` 自己声明的那两个——wasm、BEAM、riscv64 构建在解析期拒绝这个包。标准库随编译器内嵌;第一次构建会在 manifest 旁边写 `package.lock`，它应当进版本控制。
+这个包声明 `c`，就是 `net` 自己声明的那个目标——wasm、riscv64 构建在解析期拒绝这个包。标准库随编译器内嵌;第一次构建会在 manifest 旁边写 `package.lock`，它应当进版本控制。
 
 ## 最小的服务器
 
@@ -994,7 +994,7 @@ $ curl -s -i --path-as-is http://127.0.0.1:8080/static/.hidden | head -1
 HTTP/1.1 404 Not Found
 ```
 
-PNG 按字节照走(`curl -o` 与原件逐字节一致)。两个限制要诚实点出，都是包里已写明的形状：`file` 一次读入整个文件，所以这个 handler 服务的是资产，不是视频——流式响应的 writer 是已点名的后续项;`file` 声明 `["c", "wasm"]`，带这个 handler 的项目钉的 `targets` 要与它相交(`typescript` 目标在解析期拒绝 `file` 包)。
+PNG 按字节照走(`curl -o` 与原件逐字节一致)。两个限制要诚实点出，都是包里已写明的形状：`file` 一次读入整个文件，所以这个 handler 服务的是资产，不是视频——流式响应的 writer 是已点名的后续项;`file` 声明 `["c", "wasm"]`，带这个 handler 的项目钉的 `targets` 要与它相交(`riscv64` 目标在解析期拒绝 `file` 包)。
 
 ## 调参：限额与超时
 

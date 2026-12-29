@@ -4,12 +4,11 @@ import "crypto"
 // uniform integer under a bound drawn from it, and a deterministic
 // stream for everything that must be reproducible. The byte answers
 // are Bytes — bytes are what entropy is, and a String cannot carry
-// them on every target (typescript's strings are UTF-8 text).
+// them on every target (a String is UTF-8 text).
 // `rand` declares the targets that can honestly serve the source:
-// getentropy on the byte target (`c`), Node's CSPRNG on
-// `typescript` and on `wasm` (the canonical host carries it), and
-// crypto:strong_rand_bytes on `beam`. The deterministic stream is pure
-// Emo over crypto's byte doors and runs wherever the package does.
+// getentropy on the byte target (`c`), and the canonical host's CSPRNG
+// on `wasm`. The deterministic stream is pure Emo over crypto's byte
+// doors and runs wherever the package does.
 
 // n bytes from the operating system's entropy source. A refused
 // source is the value (R.error, reason) under the `rand:` prefix; a

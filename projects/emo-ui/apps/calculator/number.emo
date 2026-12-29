@@ -12,9 +12,9 @@
 
 // The calculator's range. A result outside it is the error a ten-digit
 // pocket calculator makes of an overflow, and the bound is what keeps
-// the operations from reaching for a number no target can hold: `beam`
-// raises on a float that overflows (`badarith`) and Emo has no catch,
-// so an unguarded `1e200 * 1e200` would end the application instead of
+// the operations from reaching for a number no target can hold: Emo
+// has no catch, so an unguarded `1e200 * 1e200` would end the
+// application instead of
 // putting a word on its display. Every value the model holds is inside
 // the range — an entry is fifteen digits at most, and every operation
 // checks its answer — so no operation below can overflow on the way

@@ -8,8 +8,8 @@
 //
 // Bytes are the carrier: keys, digests, tags, and every input the
 // algorithms read come in as Bytes and go out as Bytes, because a
-// String cannot carry raw bytes on every target (typescript's strings
-// are UTF-8 text). A caller hashing text hands over
+// String cannot carry raw bytes on every target (a String is UTF-8
+// text). A caller hashing text hands over
 // `text.to_bytes()` — exact on every target. The one text form a
 // digest takes, the lowercase hex rendering, lives in the hex
 // package: `hex.encode` renders it, `hex.decode` reads it back.

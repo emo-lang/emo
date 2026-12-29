@@ -1,7 +1,7 @@
 // plot.png: the same figure values the SVG and terminal renderers
 // answer, framed as a PNG file by the package's own byte level — no
 // host image library. The file comes back as Bytes (a String cannot
-// carry a PNG on typescript), and the demo prints what pins it on
+// carry a PNG as text), and the demo prints what pins it on
 // every target: the terminal rendering of the figure, then the PNG's
 // byte length and its 33-byte head — signature, dimensions, bit depth.
 //

@@ -79,17 +79,6 @@ the two scalars' vocabulary and stays off the buffer:
 | `exchange(v)` | `Bytes` | replaces the buffer, returns the previous one |
 | `compare_exchange(expected, new)` | `(Bool, Bytes)` | the same pair contract over buffers |
 
-One honest caveat, retired: the `beam` cell is an Erlang `atomics` array —
-integers only — so the Bytes cell is a holder process on that target. Every
-operation is a tagged synchronous call the holder answers in its own mailbox
-order: one process, one queue, the cell's whole operation history serialized,
-which is the sequential-consistency promise by construction. The holder's pid
-crosses a process boundary as the handle to the same cell, the payload rides
-the messages as the raw buffer (each process wraps the answer into its own
-`Bytes` value), and the holder rides the program's child table — the cell
-lives exactly as long as the program does. It is the one shape on `beam` that
-carries byte content across process boundaries.
-
 The rules the tables sit on:
 
 - **Every read-modify-write returns the value the cell held before the
@@ -136,10 +125,8 @@ The rules the tables sit on:
   the same cell.** The precedent is a `Pid` — copying a pid does not copy the
   process. The shared handle is safe because every operation on the cell is
   atomic; sharing it is what the type is for.
-- Why not snapshot-on-copy: on the BEAM a shared cell cannot be un-shared —
-  the runtime's atomic array is reached through a reference, and a reference
-  copied is a cell shared. A snapshot rule for `Atomic` would be a rule one
-  target silently breaks. One rule every target can keep: the handle is
+- Why not snapshot-on-copy: a snapshot rule for `Atomic` would be a rule
+  some target silently breaks. One rule every target can keep: the handle is
   copied, the cell is shared, every access is synchronized.
 - This is what makes the construct earn its place on every target, not only
   metal: a service and its clients incrementing one cell, a flag a parent
@@ -152,30 +139,17 @@ The rules the tables sit on:
 | Target | Cell mechanism | Op coverage | `fence()` |
 | --- | --- | --- | --- |
 | interpreter | exact no-ops | full set | no-op |
-| `ts` | exact no-ops | full set | no-op |
 | `wasm` | exact no-ops | full set | no-op |
 | `c` | `__atomic` builtins, sequential-consistency order | full set | `__atomic_thread_fence` |
-| `beam` | scalars: the runtime's `atomics` array; `Bytes`: a holder process owning the raw buffer, every op a tagged synchronous call | full set; bitwise `fetch_*` as compare-exchange loops | no-op |
 | `riscv64` | AMOs, LR/SC, `fence` — runtime helpers in the generated image | full set | the `fence` instruction |
 
 The honesty notes behind the rows:
 
 - **The hosted no-ops are exact, not approximations.** Every Emo process on
-  those targets cooperates on one OS thread and switches only at defined
+  `wasm` cooperates on one OS thread and switches only at defined
   points, so sequential consistency holds vacuously and a no-op is a correct
   lowering. The operations still exist and still check — payload scope and
   refusals are check-time everywhere.
-- **`beam` supersedes the one-line choice recorded before this note** (the
-  EmoOS README's per-target honesty, 2026-10-25, named `counters` with CAS
-  and the bitwise ops refusing). `counters` cannot serve the surface
-  honestly: its read-modify-write (`add`/`sub`) reports only `ok` and returns
-  no previous value. The runtime's `atomics` array can: sequential
-  consistency is its documented behavior, the cells are signed 64-bit
-  wrapping at 2⁶⁴ (the `Int64` rule), `exchange` and `compare_exchange`
-  return exactly what the pair contract needs, and `add_get`/`sub_get`
-  recover the previous value exactly under the wrap rule — `previous = new −
-  v` wraps back to the truth. Only the bitwise family lowers to
-  compare-exchange loops. An `Atomic[Bool]` maps to 0/1 in the cell.
 - **`riscv64` is the real one.** `amoswap.d.aqrl` for `store` and
   `exchange`, the fence-bracketed load (`fence rw,rw; ld; fence r,rw`) for
   `load`, LR/SC (`lr.d.aqrl`/`sc.d.rl`) for `compare_exchange` — and, while

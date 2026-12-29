@@ -127,7 +127,7 @@ manifest and its tree, so consumers pass no flags at all:
 
 A target that cannot honor a `foreign def` refuses it at check time
 rather than compiling a broken call: today the `c` backend is the one
-that can, while `wasm`, `typescript`, `beam`, and the freestanding
-`riscv64` (until C interop lands) refuse. Per-target availability is also
+that can, while `wasm` and the freestanding `riscv64` (until C interop
+lands) refuse. Per-target availability is also
 declared through the manifest's `targets` mechanism, so a package is
 rejected at resolution.

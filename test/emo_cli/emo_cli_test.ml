@@ -1,12 +1,6 @@
 let tc name f = Alcotest.test_case name `Quick f
 let run_cmd = Emo_test_support.run_cmd
 
-(* erlc is the suite's slowest target, so beam builds are opt-in:
-   EMO_BEAM=1 (dune build @beam, just test-beam, just test-full)
-   enables them; a plain `dune test` leaves them out. *)
-let beam_enabled = Sys.getenv_opt "EMO_BEAM" = Some "1"
-let skip_unless_beam () = if not beam_enabled then Alcotest.skip ()
-
 let contains hay needle =
   let n = String.length needle in
   let rec go i =
@@ -787,139 +781,6 @@ let wasm_goldens =
 
 let node_available = lazy (Sys.command "node --version >/dev/null 2>&1" = 0)
 
-(* The BEAM goldens: Core Erlang text assembled by the pinned erlc,
-   run under `erl -noshell`. Skips when Erlang is absent or below the
-   OTP floor (beam_ready). *)
-let beam_goldens =
-  [
-    "hello_world";
-    "if_expr";
-    "fib";
-    "objects";
-    "field_types";
-    "length_method";
-    "language_tour";
-    "shop";
-    "pipeline";
-    "function_group";
-    "showcase";
-    "bit_ops";
-    "fixed_width";
-    "list";
-    "array_builder";
-    "map";
-    "base64_demo";
-    "hex_demo";
-    "csv_demo";
-    "json_demo";
-    "yaml_demo";
-    "toml_demo";
-    "xml_demo";
-    "dom_demo";
-    "dom_edge";
-    "dom_relaxed";
-    "template_demo";
-    "template_edge";
-    "config_demo";
-    "slog_demo";
-    "sync_demo";
-    "time_demo";
-    "printf_demo";
-    "loops";
-    "error_matching";
-    "float_methods";
-    "string_methods";
-    "array_methods";
-    "math_demo";
-    "math_trig";
-    "math_inverse_trig";
-    "math_hyperbolic";
-    "math_complex";
-    "math_fft";
-    "math_blas1";
-    "math_solve";
-    "math_special";
-    "math_elefunt";
-    "branch_var";
-    "builtin_names";
-    "to_string_render";
-    "typed_calls";
-    "typed_sigs";
-    "typed_methods";
-    "plot_demo";
-    "png_demo";
-    "sql_demo";
-    "sql_edge";
-    "atomic_cell";
-    (* rand_demo: the deterministic stream pinned, the OS source and
-       intn smoke-tested — crypto:strong_rand_bytes is the beam's leg *)
-    "rand_demo";
-    (* uuid_demo: the RFC 9562 vectors pinned, the random doors
-       structure-only — crypto:strong_rand_bytes is the beam's leg *)
-    "uuid_demo";
-    "crypto_hash";
-    "crypto_aead";
-    "crypto_sign";
-    "crypto_ecdh";
-    (* M24: the macro pilots — Core Erlang assembles from the expanded
-       declarations, so the wrappers read like hand-written code *)
-    "trace_macro_demo";
-    "memoize_macro_demo";
-    "derive_eq_macro_demo";
-    "derive_shared_macro_demo";
-    (* processes: the last two lines print a dead process's pid, so the
-       golden carries the Pid render — `<pid 7>`, the emo number the
-       spawner takes, counted the way the interpreter counts *)
-    "processes";
-  ]
-
-let erl_available =
-  lazy (Sys.command "erl -noshell -eval 'halt().' >/dev/null 2>&1" = 0)
-
-(* The build path needs the compiler, not just the runtime: `emo build
-   --target beam` assembles its Core Erlang with `erlc`, so a test that
-   builds for beam has to skip where `erlc` is absent rather than fail. *)
-let erlc_available = lazy (Sys.command "erlc -v >/dev/null 2>&1" = 0)
-
-(* The OTP release the `erl` on PATH reports, major segment only ("24",
-   "29"); None when erl is absent or answers anything unparseable — a
-   runtime that will not name its release is not one the goldens run
-   on. *)
-let otp_release =
-  lazy
-    (let out, _, status =
-       run_cmd
-         "erl -noshell -eval 'io:format(\"~s\", \
-          [erlang:system_info(otp_release)])' -s init stop"
-     in
-     match status with
-     | Unix.WEXITED 0 -> (
-         match String.split_on_char '.' (String.trim out) with
-         | major :: _ -> int_of_string_opt major
-         | _ -> None)
-     | _ -> None)
-
-(* Running Emo's beam output has an OTP floor: under Ubuntu 22.04's
-   Erlang/OTP 24 the compiled programs hang — `fib:main()` never
-   returns and the run_cmd deadline kills it — where the same goldens
-   run green on OTP 29. The cases skip below the floor exactly where
-   they skip without erl at all. 25 is the minimal floor the evidence
-   supports: 24 hangs, 29 runs; the first run on 25..28 settles the
-   band between. *)
-let beam_ready =
-  lazy
-    (Lazy.force erl_available
-    &&
-    match Lazy.force otp_release with
-    | Some release when release >= 25 -> true
-    | _ -> false)
-
-(* An example builds and runs from its own directory: that directory is
-   its project root, so the entry is `main.emo` there and the manifest
-   the build reads is the example's own. Its `.emo-build` is fixed-name
-   local state: the shards share one sandbox tree, so each call gets a
-   private copy under the per-process scratch. The golden and fixtures
-   are still read from the original example directory. *)
 let example_copy_counter = ref 0
 
 let in_example name f =
@@ -932,35 +793,6 @@ let in_example name f =
   Emo_test_support.copy_tree ~src ~dst;
   in_dir dst f
 
-let beam_examples_tests =
-  List.map
-    (fun name ->
-      tc (Printf.sprintf "%s compiles to beam and runs on erl" name) (fun () ->
-          if not (Lazy.force beam_ready) then Alcotest.skip ();
-          let dir = Filename.concat examples_dir name in
-          let expected = read_file (Filename.concat dir "expected.txt") in
-          (* The output asks for the module, and the file stem has to be
-             the module atom, so each example builds under its own name. *)
-          let out = Filename.concat scratch name in
-          Emo_test_support.check_build ~label:(name ^ " beam build") (fun () ->
-              in_example name (fun () ->
-                  Emo_cli.build_file ~entry:"main.emo" ~output:out ~cclibs:[]
-                    ~native:Emo_project.no_native_inputs ~target:"beam"
-                    ~profile:"kernel" ~wasi:false));
-          let cmd =
-            Printf.sprintf
-              "erl -noshell -pa %s -eval '%s:main(), erlang:halt(0).'"
-              (Filename.quote (Filename.dirname out))
-              name
-          in
-          Emo_test_support.check_run name (run_cmd cmd) expected))
-    beam_goldens
-
-(* The host boundary: the canonical host rides the compiler as
-   generated data (src/emo_codegen/wasm/wasm_host.mjs) — println
-   forwards to stdout, abort exits nonzero with the message, float_str
-   renders into the scratch area at 60000, and the file-system
-   syscalls answer through the fetch protocol. *)
 let wasm_runner_source = Emo_codegen.wasm_host_mjs
 
 let wasm_runner_path =
@@ -1404,13 +1236,9 @@ let tls_cclibs =
    it dispatches a process a send made runnable: the c runtime wakes
    it while the root still runs, so the child has to be busy work
    instead (and a child parked across a send would print before the
-   root ends there), while wasm and typescript only dispatch from
-   their driver, where a parked child woken by a send is the case that
-   used to run past the root. Beam is genuinely concurrent — a spawned
-   process may print before or after the root — so it asserts the
-   language-level guarantee itself instead: after 'main'/0 returns,
-   nothing it spawned is alive. That needs a child that never prints,
-   so its child parks in receive and is never sent to. *)
+   root ends there), while wasm only dispatches from its driver, where
+   a parked child woken by a send is the case that used to run past the
+   root. *)
 let root_end_runnable =
   {|def work(n Int64) Int64 {
   for var i = 0; i < n; i = i + 1 { println(i) }
@@ -1831,879 +1659,6 @@ println("unreachable")
               wasm target"));
   ]
 
-(* `-o` names the artifact on every target, and on beam it names the
-   module too: erlc loads a .beam only when the file stem equals the
-   module atom, so the two are decided together. *)
-let beam_naming_tests =
-  [
-    tc "the beam module is named after -o" (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let entry = scratch_entry "beam-naming" "println(\"hello\")\n" in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        let exists name = Sys.file_exists (Filename.concat dir name) in
-        Alcotest.(check bool) "app.core" true (exists "app.core");
-        Alcotest.(check bool) "app.beam" true (exists "app.beam");
-        Alcotest.(check bool)
-          "no artifact named after the old fixed module" false
-          (exists "emo_main.beam");
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "hello\n");
-    tc "a module name that is not a BEAM atom is refused" (fun () ->
-        let entry = scratch_entry "beam-bad-name" "println(\"hello\")\n" in
-        let dir = Filename.dirname entry in
-        (* The stem would be `my-app`, which erlc can never load. *)
-        check_build_result "build exit" 65
-          (build_entry ~target:"beam" entry (Filename.concat dir "my-app"));
-        Alcotest.(check bool)
-          "nothing was written" false
-          (Sys.file_exists (Filename.concat dir "my-app.core")));
-    tc "an OTP module name is refused as the stem" (fun () ->
-        (* The atomic goldens' corpus was first named `atomics`: OTP's own
-           module owns the name at run time, and which way the artifact
-           dies shifts with the OTP version — the build refuses the name
-           outright, asking the OTP side itself (so the pin needs erl). *)
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let entry = scratch_entry "beam-otp-name" "println(\"hello\")\n" in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 65
-          (build_entry ~target:"beam" entry (Filename.concat dir "atomics"));
-        Alcotest.(check bool)
-          "nothing was written" false
-          (Sys.file_exists (Filename.concat dir "atomics.core")));
-  ]
-
-(* A bare def is a value, and until this regression a `fun 'mod':'name'/a`
-   literal named a function the module does not export, so the emitted
-   module loaded with `main/0` uncallable. The fun has to be local. *)
-let beam_block_tests =
-  [
-    tc "a bare def crosses as a Block and runs on erl" (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let source =
-          {|
-def apply2(f Block, a Int64, b Int64) Int64 {
-  return f(a, b)
-}
-
-def add(a Int64, b Int64) Int64 {
-  return a + b
-}
-
-def main() {
-  const r = apply2(add, 20, 22)
-  println(r)
-}
-main()
-|}
-        in
-        let entry = scratch_entry "beam-block" source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "42\n");
-  ]
-
-(* A `var` set inside a `case` that sits inside a loop body has to
-   thread back out of the loop: without it a `while` never sees the
-   exit its branch sets, and a loop's accumulation is dropped. A
-   `receive` branch is the same threading across its hoisted gate — the
-   names it rebinds, and the break or continue it holds. *)
-let beam_var_tests =
-  [
-    tc "a var set in a case inside a loop leaves the loop" (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let source =
-          {|
-def stops_at_three() Int64 {
-  var i = 0
-  var more = true
-  while more {
-    i = i + 1
-    case i {
-      3 then { more = false }
-      default then { }
-    }
-  }
-  return i
-}
-
-def weighted(n Int64) Int64 {
-  var acc = 0
-  for var i = 0; i < n; i = i + 1 {
-    case i {
-      2 then { acc = acc + 100 }
-      default then { acc = acc + i }
-    }
-  }
-  return acc
-}
-
-def main() {
-  println(stops_at_three())
-  println(weighted(4))
-}
-main()
-|}
-        in
-        let entry = scratch_entry "beam-var" source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "3\n104\n");
-    (* The receive's branches each start from the receive's own scope:
-       the first branch's pattern and its `const` were once threaded
-       into the second branch's loop, where nothing bound them (the
-       `if` arm's twin is examples/branch_var's `arm_loops`). *)
-    tc "a name one receive branch binds stays out of the next one's loop"
-      (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let source =
-          {|
-def drain() {
-  receive {
-    (tag, n) then {
-      const step = n * 2
-      for var i = 0; i < 2; i = i + 1 {
-        println(tag + i * step)
-      }
-    }
-    "done" then {
-      for var i = 0; i < 2; i = i + 1 {
-        println(i)
-      }
-    }
-  }
-}
-
-def main() {
-  const me = self_pid()
-  me <- (100, 5)
-  me <- "done"
-  drain()
-  drain()
-}
-main()
-|}
-        in
-        let entry = scratch_entry "beam-receive-scope" source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "100\n110\n0\n1\n");
-    (* A receive's branch runs inside a hoisted gate function whose
-       parameters are in-only, so a binding the branch rebinds never
-       reached the site: a loop counting into a `var` inside its receive
-       never saw the counter move and ran into the E3012 once the sender
-       fell silent. The gate now answers the moved names' final values
-       and the site rebinds from them, so the loop's test, the statements
-       after the receive, and a counted value riding the thread all see
-       the rebind. *)
-    tc "a var a receive branch rebinds reaches its loop and what follows it"
-      (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let source =
-          {|def sender(boss Pid) {
-  boss <- 3
-  boss <- 1
-  boss <- 2
-  boss <- 8
-  boss <- 5
-}
-
-def counts(boss Pid) Int64 {
-  var got = 0
-  var total = 0
-  while got < 3 {
-    receive {
-      n then {
-        total = total + n
-        got = got + 1
-      }
-    }
-    println("after " + got.to_string())
-  }
-  return total
-}
-
-def as_int(n Any) Int64 {
-  if n.is(Int64) {
-    return n
-  }
-  return 0
-}
-
-def takes(boss Pid) Array[Int64] {
-  var acc Array[Int64] = []
-  receive {
-    n then { acc = acc.append(as_int(n)) }
-  }
-  return acc
-}
-
-def main() {
-  const me = self_pid()
-  do sender(me)
-  println(counts(me))
-  println(takes(me).sort())
-}
-
-main()
-|}
-        in
-        let entry = scratch_entry "beam-receive-rebind" source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "after 1\nafter 2\nafter 3\n6\n[8]\n");
-    (* A jump written in a receive branch used to call the loop's function
-       from inside the gate, and the loop's exit value landed back at the
-       receive's site as if the receive had answered: the branch's break
-       or continue was swallowed and the loop ran on into the E3012. The
-       jump now answers a marker the site turns into the call from the
-       loop's own activation — a break after a rebind under a binding
-       pattern, a `for` loop's continue with its post clause riding the
-       marker, and a break out of a nested receive handed on through the
-       outer gate. *)
-    tc "a break or a continue inside a receive branch leaves its loop"
-      (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let source =
-          {|def sender(boss Pid) {
-  boss <- (1, 10)
-  boss <- (2, 20)
-  boss <- 4
-  boss <- 3
-  boss <- 6
-}
-
-def ints(boss Pid) {
-  boss <- 5
-  boss <- 7
-  boss <- 9
-}
-
-def stops(boss Pid) Int64 {
-  var got = 0
-  while true {
-    receive {
-      (a, b) then {
-        got = got + a
-        if a == 2 {
-          break
-        }
-      }
-    }
-  }
-  return got
-}
-
-def skips(boss Pid) Int64 {
-  var last = 0
-  for var i = 0; i < 6; i = i + 2 {
-    receive {
-      n when n % 2 == 0 then {
-        continue
-      }
-      n then {
-        last = n
-      }
-    }
-  }
-  return last
-}
-
-def through(boss Pid) Int64 {
-  var got = 0
-  while true {
-    receive {
-      n then {
-        receive {
-          m then {
-            got = got + n + m
-            break
-          }
-        }
-      }
-    }
-  }
-  return got
-}
-
-def main() {
-  const me = self_pid()
-  do sender(me)
-  println(stops(me))
-  println(skips(me))
-  do ints(me)
-  println(through(me))
-}
-
-main()
-|}
-        in
-        let entry = scratch_entry "beam-receive-jump" source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "3\n3\n12\n");
-    (* A self-assignment append over an unshared array reuses its rows;
-       an alias (rc > 1), a claim-less case-pattern borrow or a plain
-       `xs.append` keeps the copy, so the receiver stays untouched. *)
-    tc "a self-append loop reuses an unshared array and an alias copies"
-      (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let source =
-          {|
-def build(n Int64) Array[Int64] {
-  var acc = []
-  var i = 0
-  while i < n {
-    acc = acc.append(i)
-    i = i + 1
-  }
-  return acc
-}
-
-def alias() Int64 {
-  var a = [1, 2]
-  var b = a
-  b = b.append(3)
-  return a.length() * 10 + b.length()
-}
-
-def borrowed() Int64 {
-  var x = [1, 2]
-  var out = 0
-  case x {
-    y then {
-      x = x.append(3)
-      out = x.length() * 10 + y.length()
-    }
-  }
-  return out
-}
-
-def main() {
-  const xs = build(20000)
-  println(xs.length())
-  println(xs[0])
-  println(xs[19999])
-  println(alias())
-  println(borrowed())
-}
-
-main()
-|}
-        in
-        let entry = scratch_entry "beam-append-reuse" source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        let started = Unix.gettimeofday () in
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "20000\n0\n19999\n23\n32\n";
-        let elapsed = Unix.gettimeofday () -. started in
-        if elapsed > 10.0 then
-          Alcotest.failf
-            "a 20,000-append self-assignment loop took %.1fs — it copied every \
-             step"
-            elapsed);
-    (* A Bytes store on beam writes one 256-byte chunk, never the whole
-       canvas; a 3.6 MB fill is linear in its area, and a word written
-       across a chunk edge reads back exact. *)
-    tc "a canvas fill writes chunks instead of the whole buffer" (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let source =
-          {|
-def fill(n Int64) Int64 {
-  const buf = Bytes.new(n)
-  var i = 0
-  while i < n {
-    buf.set_u32_le(i, i & 0xFFFFFFFF)
-    i = i + 8
-  }
-  var sum = 0
-  i = 0
-  while i < n {
-    sum = sum + buf.get_u16_le(i)
-    i = i + 8
-  }
-  return sum
-}
-
-def edges() {
-  const b = Bytes.new(300)
-  println(b.set_u32_le(255, 0x11223344))
-  println(b.get_u32_le(255))
-  println(b.set_u64_le(253, 0x0102030405060708))
-  println(b.get_u64_le(253))
-  println(b.set_u16_le(255, 0xBEEF))
-  println(b.get_u16_le(255))
-}
-
-def main() {
-  println(fill(3686400))
-  edges()
-}
-
-main()
-|}
-        in
-        let entry = scratch_entry "beam-bytes-chunks" source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        let started = Unix.gettimeofday () in
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "15047319552\n\
-           287454020\n\
-           287454020\n\
-           72623859790382856\n\
-           72623859790382856\n\
-           48879\n\
-           48879\n";
-        let elapsed = Unix.gettimeofday () -. started in
-        if elapsed > 10.0 then
-          Alcotest.failf
-            "a 3.6 MB canvas fill took %.1fs — the store copied the whole \
-             buffer"
-            elapsed);
-    (* T-37: a loop's threaded values all carry a claim into and out of
-       the loop — the site takes every exit-tuple claim back — so a counted
-       `for` header and a binding rebound inside the loop release at the
-       frame's end. *)
-    tc "a loop's threaded claims all leave with its exit tuple" (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let source =
-          {|
-def counted_header() Int64 {
-  var n = 0
-  for var xs = [1]; n < 1; xs = [xs.length(), 2] {
-    n = n + xs.length()
-  }
-  return n
-}
-
-def zero_header() Int64 {
-  var n = 0
-  for var xs = [1, 2]; n > 1; xs = [xs.length()] {
-    n = n + xs.length()
-  }
-  return n
-}
-
-def rebound() Int64 {
-  var data = [1, 2, 3]
-  var i = 0
-  while i < 3 {
-    i = i + 1
-    data = [data.length(), i]
-  }
-  return data.length()
-}
-
-def main() {
-  println(counted_header())
-  println(zero_header())
-  println(rebound())
-}
-
-main()
-|}
-        in
-        let entry = scratch_entry "beam-loop-claims" source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), \
-                 io:format(\"rows=~p~n\", [ets:info(emo_cells, size)]), \
-                 erlang:halt(0).'"
-                (Filename.quote dir)))
-          "1\n0\n2\nrows=0\n");
-    (* A last-statement `if` in a loop body wove both arms from one
-       `saved_owned` snapshot, but the then arm's tail leaf emptied it,
-       so the else arm started from an empty list: the value its rebind
-       replaced was released on the then path and kept on the else path,
-       and a threaded `receive` in the else arm saw false ownership flags.
-       Each arm now starts from the snapshot, and the table is empty
-       after main returns. *)
-    tc "a last if in a loop releases what each arm's rebind replaced"
-      (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let source =
-          {|
-def alternates() Int64 {
-  var turns = 0
-  var acc Array[Int64] = []
-  while acc.length() < 400 {
-    if turns % 2 == 0 {
-      acc = acc.append(1)
-      turns = turns + 1
-    } else {
-      acc = acc.append(2)
-      turns = turns + 1
-    }
-  }
-  return acc.length()
-}
-
-def received() Int64 {
-  const me = self_pid()
-  var sent = 0
-  while sent < 100 {
-    me <- 1
-    sent = sent + 1
-  }
-  var turns = 0
-  var acc Array[Int64] = []
-  while acc.length() < 200 {
-    if turns % 2 == 0 {
-      acc = acc.append(1)
-      turns = turns + 1
-    } else {
-      receive {
-        _ then {
-          acc = acc.append(2)
-          turns = turns + 1
-        }
-      }
-    }
-  }
-  return acc.length()
-}
-
-def main() {
-  println(alternates())
-  println(received())
-}
-
-main()
-|}
-        in
-        let entry = scratch_entry "beam-loop-if-owned" source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), \
-                 io:format(\"rows=~p~n\", [ets:info(emo_cells, size)]), \
-                 erlang:halt(0).'"
-                (Filename.quote dir)))
-          "400\n200\nrows=0\n");
-    (* T-37: a `return` inside a loop, a continuation, a nested loop or a
-       receive gate (plain, moved, nested, or around a loop) releases every
-       claim the enclosing frames held, including shadowed ones — the
-       table is empty after main returns. *)
-    tc "a return through a helper releases every enclosing claim" (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let source =
-          {|
-def loop_shadow() Int64 {
-  var data = [1, 2, 3]
-  data = [4, 5]
-  var i = 0
-  while i < 3 {
-    i = i + 1
-    if i == 2 {
-      return 7
-    }
-  }
-  return data.length()
-}
-
-def cont_return() Int64 {
-  var data = [1, 2, 3]
-  data = [4, 5]
-  var i = 0
-  while i < 3 {
-    i = i + 1
-    if i > 0 {
-      var q = i
-    }
-    var z = i
-    if i == 2 {
-      return 8
-    }
-  }
-  return data.length()
-}
-
-def nested_loop() Int64 {
-  var data = [1, 2, 3]
-  data = [4, 5]
-  var i = 0
-  while i < 3 {
-    i = i + 1
-    var j = 0
-    while j < 3 {
-      j = j + 1
-      if j == 2 {
-        return 9
-      }
-    }
-  }
-  return data.length()
-}
-
-def recv_plain() Int64 {
-  const data = [1, 2, 3, 4]
-  self_pid() <- "go"
-  receive {
-    "go" then {
-      return 10
-    }
-  }
-  return data.length()
-}
-
-def recv_move() Int64 {
-  const other = [1, 2, 3, 4, 5]
-  var data = [6, 7, 8]
-  self_pid() <- "go"
-  receive {
-    "go" then {
-      data = [9, 10]
-      return 11
-    }
-  }
-  return data.length() + other.length()
-}
-
-def recv_nested() Int64 {
-  const other = [1, 2, 3, 4, 5, 6]
-  self_pid() <- "go"
-  receive {
-    "go" then {
-      self_pid() <- "go2"
-      receive {
-        "go2" then {
-          return 12
-        }
-      }
-      println("no")
-    }
-  }
-  return other.length()
-}
-
-def recv_loop() Int64 {
-  const data = [1, 2, 3, 4, 5, 6, 7]
-  self_pid() <- "go"
-  receive {
-    "go" then {
-      var i = 0
-      while i < 3 {
-        i = i + 1
-        return 13
-      }
-      return 0
-    }
-  }
-  return data.length()
-}
-
-def loop_recv() Int64 {
-  var data = [1, 2, 3]
-  data = [4, 5]
-  const other = [6, 7, 8, 9]
-  var i = 0
-  while i < 3 {
-    i = i + 1
-    self_pid() <- "go"
-    receive {
-      "go" then {
-        return 14
-      }
-    }
-  }
-  return data.length() + other.length()
-}
-
-def main() {
-  println(loop_shadow())
-  println(cont_return())
-  println(nested_loop())
-  println(recv_plain())
-  println(recv_move())
-  println(recv_nested())
-  println(recv_loop())
-  println(loop_recv())
-}
-
-main()
-|}
-        in
-        let entry = scratch_entry "beam-return-unwind" source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), \
-                 io:format(\"rows=~p~n\", [ets:info(emo_cells, size)]), \
-                 erlang:halt(0).'"
-                (Filename.quote dir)))
-          "7\n8\n9\n10\n11\n12\n13\n14\nrows=0\n");
-    (* An arrow block is bound by a `let`; the block's own variable was
-       once put in the local map before its initializer was emitted, so
-       a loop or receive inside the block threaded `_f<v>` as a live
-       parameter and the Core Erlang `let` (not recursive) left it
-       unbound. The initializer now sees only the enclosing scope. *)
-    tc "a loop or receive in an arrow block captures an outer binding"
-      (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let source =
-          {|
-def main() {
-  var limit = 3
-  var count = 0
-  const writer = -> {
-    while count < limit {
-      count = count + 1
-    }
-  }
-  writer()
-  println(count)
-  const tailer = -> {
-    var i = 0
-    while i < limit {
-      i = i + 1
-    }
-  }
-  tailer()
-  const for_looper = -> {
-    var total = 0
-    for var j = 0; j < limit; j = j + 1 {
-      total = total + 1
-    }
-    println(total)
-  }
-  for_looper()
-  self_pid() <- limit
-  const receiver = -> {
-    receive {
-      m then { println(m + limit) }
-    }
-  }
-  receiver()
-  const param_loop = -> (n Int64) {
-    var i = 0
-    while i < n {
-      i = i + 1
-    }
-    println(i)
-  }
-  param_loop(4)
-}
-main()
-|}
-        in
-        let entry = scratch_entry "beam-closure-loop-capture" source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "3\n3\n6\n4\n");
-  ]
-
-let typescript_deadlock_tests =
-  let refuses expected sentence (out, err, status) =
-    Alcotest.(check string) "output stops at the park" expected out;
-    Alcotest.(check bool)
-      "the scheduler's sentence in the envelope" true
-      (contains err ("error[E3010]: uncaught exception: " ^ sentence));
-    match status with
-    | Unix.WEXITED 70 -> ()
-    | Unix.WEXITED n -> Alcotest.fail (Printf.sprintf "exit %d: %s" n err)
-    | Unix.WSIGNALED n -> Alcotest.fail (Printf.sprintf "died on signal %d" n)
-    | Unix.WSTOPPED n -> Alcotest.fail (Printf.sprintf "stopped on signal %d" n)
-  in
-  let case dir name source check =
-    tc (Printf.sprintf "%s on typescript" name) (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        let entry = scratch_entry ("deadlock-ts-" ^ dir) source in
-        let out = Filename.concat (Filename.dirname entry) "app" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out);
-        check (run_cmd ("node " ^ Filename.quote (out ^ ".ts"))))
-  in
-  [
-    case "root" "an all-blocked program refuses with the scheduler's sentence"
-      {|
-println("before")
-receive {
-  1 then { println("got") }
-}
-|}
-      (refuses "before\n"
-         "all 1 waiting processes are blocked; no message will ever arrive");
-    case "three" "the refusal counts every waiting process"
-      {|
-def waiter(name String) {
-  receive {
-    1 then { println(name + " got") }
-  }
-}
-const a = do waiter("a")
-const b = do waiter("b")
-println("spawned")
-receive {
-  1 then { println("root got") }
-}
-|}
-      (refuses "spawned\n"
-         "all 3 waiting processes are blocked; no message will ever arrive");
-  ]
-
 let root_end_tests =
   [
     tc "the c root ending drops a runnable process" (fun () ->
@@ -2727,18 +1682,6 @@ let root_end_tests =
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote out_wasm)))
           "");
-    tc "the typescript root ending drops a fresh spawn at the entry's end"
-      (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        let entry =
-          scratch_entry "root-end-ts-spawn-at-end" root_end_spawn_at_end
-        in
-        let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out_ts);
-        check_run "typescript"
-          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
-          "");
     tc "the wasm root ending drops a runnable process" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry = scratch_entry "root-end-wasm-runnable" root_end_runnable in
@@ -2750,15 +1693,6 @@ let root_end_tests =
              (Printf.sprintf "node %s %s"
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote out_wasm)))
-          "root done\n");
-    tc "the typescript root ending drops a runnable process" (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        let entry = scratch_entry "root-end-ts-runnable" root_end_runnable in
-        let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out_ts);
-        check_run "typescript"
-          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
           "root done\n");
     tc "the wasm root ending drops a woken process" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
@@ -2791,50 +1725,8 @@ let root_end_tests =
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote out_wasm)))
           "root got\nroot done\n");
-    tc "the typescript root ending drops a woken process" (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        let entry = scratch_entry "root-end-ts" root_end_woken in
-        let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out_ts);
-        check_run "typescript"
-          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
-          "root done\n");
-    tc "the typescript root ending after a resume drops a woken process"
-      (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        let entry = scratch_entry "root-end-ts-resumed" root_end_resumed in
-        let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out_ts);
-        check_run "typescript"
-          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
-          "root got\nroot done\n");
-    tc "the beam root ending leaves nothing it spawned alive" (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        skip_unless_beam ();
-        let entry = scratch_entry "root-end-beam" root_end_parked in
-        let out_core =
-          Filename.concat (Filename.dirname entry) "emo_main.core"
-        in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry out_core);
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'emo_main:main(), L = \
-                 ets:tab2list(emo_procs), io:format(\"~p~n\", \
-                 [[erlang:is_process_alive(element(1, X)) || X <- L]]), \
-                 erlang:halt(0).'"
-                (Filename.quote (Filename.dirname out_core))))
-          "root done\n[false]\n");
   ]
 
-(* A bare def named as a value is a `ref.func`, and the validator
-   requires every `ref.func` target to appear in the declarative element
-   segment. Only the hidden closures were declared, so a program def
-   handed over as a `Block` — the shape `ui.run` takes, here across a
-   module boundary — failed to compile. *)
 let wasm_block_tests =
   [
     tc "a bare def crosses as a Block and runs on Node" (fun () ->
@@ -6244,10 +5136,6 @@ let foreign_tests =
                 Alcotest.fail (target ^ ": unexpected refusal: " ^ message))
           [
             ("wasm", fun p -> ignore (Emo_codegen.Wasm.assemble ~wasi:false p));
-            ( "beam",
-              fun p -> ignore (Emo_codegen.Beam.emit ~module_name:"emo_main" p)
-            );
-            ("typescript", fun p -> ignore (Emo_codegen.Ts.emit_ts p));
             ( "riscv64",
               fun p -> ignore (Emo_codegen.Riscv.emit ~profile:"kernel" p) );
           ]);
@@ -6271,10 +5159,6 @@ let foreign_tests =
                   && contains message "host_floor"))
           [
             ("wasm", fun p -> ignore (Emo_codegen.Wasm.assemble ~wasi:false p));
-            ( "beam",
-              fun p -> ignore (Emo_codegen.Beam.emit ~module_name:"emo_main" p)
-            );
-            ("typescript", fun p -> ignore (Emo_codegen.Ts.emit_ts p));
             ( "riscv64",
               fun p -> ignore (Emo_codegen.Riscv.emit ~profile:"kernel" p) );
           ]);
@@ -6284,7 +5168,7 @@ let foreign_tests =
           (fun target ->
             check_build_result (target ^ " build exit") 65
               (build foreign_value_source target "main-value"))
-          [ "wasm"; "beam"; "typescript"; "riscv64" ]);
+          [ "wasm"; "riscv64" ]);
     tc "the c target really calls through" (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry = scratch_entry "foreign-call-c" foreign_call_source in
@@ -6980,12 +5864,6 @@ let emoji_tests =
               "exit" 65
               (Emo_cli.emoji_build ~dir:(Sys.getcwd ()))));
     tc "emoji build honors every target the manifest declares" (fun () ->
-        (* The engine picks the output's stem, and the stem names the BEAM
-           module — so the gate has to build under a name a module can
-           carry, on all four targets, not the one the scaffold declares.
-           The beam half of that needs `erlc`, which the scaffold's target
-           never did. *)
-        if not (Lazy.force erlc_available) then Alcotest.skip ();
         let dir = Filename.concat scratch "emojitargets" in
         if Sys.file_exists dir then Emo_project.remove_tree dir;
         Unix.mkdir dir 0o755;
@@ -6998,7 +5876,7 @@ let emoji_tests =
           {|package {
   name = "acme/emojitargets"
   version = "0.1.0"
-  targets = ["c", "typescript", "wasm", "beam"]
+  targets = ["c", "wasm"]
 
   deps {}
 }
@@ -7184,7 +6062,7 @@ let doctor_tests =
         List.iter
           (fun name ->
             Alcotest.(check bool) ("reports " ^ name) true (contains text name))
-          [ "c:"; "typescript:"; "beam:"; "wasm:" ];
+          [ "c:"; "wasm:" ];
         Alcotest.(check bool)
           "the wasm line names the run path or the no-tools story" true
           (contains text "emo run --target wasm"
@@ -7696,32 +6574,33 @@ let manifest_entry_tests =
 (* A built artifact reaches the caller through one copy out of the build
    directory. When that copy fails — the output exists and is read-only —
    the build fails and names the file: it used to print `built` and answer
-   0 with the old file standing, and `@ts_golden` ran a stale emission
-   that way under dune's sandbox (2026-12-06). *)
+   0 with the old file standing (2026-12-06). *)
 let build_delivery_tests =
   [
     tc "a copy that cannot reach its output fails the build" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry = scratch_entry "build-readonly-output" {|println("hi")|} in
-        let out = Filename.concat (Filename.dirname entry) "out.ts" in
-        (try Unix.chmod out 0o644 with Unix.Unix_error _ -> ());
-        write_file out "stale\n";
+        let dir = Filename.dirname entry in
+        let out = Filename.concat dir "out-bin" in
+        check_build_result "first build" 0 (build_entry ~target:"c" entry out);
+        let saved = read_file out in
         Unix.chmod out 0o444;
         let exit_code, err =
           Fun.protect
             ~finally:(fun () -> Unix.chmod out 0o644)
             (fun () ->
               capture_stderr (fun () ->
-                  in_dir (Filename.dirname entry) (fun () ->
-                      Emo_cli.build_file ~entry:"main.emo" ~output:"out.ts"
+                  in_dir dir (fun () ->
+                      Emo_cli.build_file ~entry:"main.emo" ~output:"out-bin"
                         ~cclibs:[] ~native:Emo_project.no_native_inputs
-                        ~target:"typescript" ~profile:"kernel" ~wasi:false)))
+                        ~target:"c" ~profile:"kernel" ~wasi:false)))
         in
         Alcotest.(check int) "exit" 70 exit_code;
         Alcotest.(check bool)
           "the message names the output" true
-          (contains err "emo build: could not write `out.ts`");
+          (contains err "emo build: could not deliver");
         Alcotest.(check string)
-          "the old file is left as it was" "stale\n" (read_file out));
+          "the old file is left as it was" saved (read_file out));
     tc "concurrent delivery over a running executable stays whole" (fun () ->
         let dir = Filename.concat scratch "atomic-deliver" in
         if not (Sys.file_exists dir) then Unix.mkdir dir 0o755;
@@ -7857,26 +6736,13 @@ let build_delivery_tests =
           (List.exists (fun n -> contains n ".tmp-") build_entries));
   ]
 
-(* The defects CHECK.md recorded and their fixes: a message sent on
-   typescript arrives as a snapshot, an Int64 pattern literal compares as
-   a big integer, a String on typescript is counted in UTF-8 bytes, a
-   `for` loop in a class `init` keeps its value on beam, and a module-level
-   `var` counts and reads on the compiled targets. *)
+(* The defects CHECK.md recorded and their fixes: a message sent on wasm
+   arrives as a snapshot, and a module-level `var` counts and reads on the
+   compiled targets. *)
 let cross_target_tests =
   [
-    tc "a message on typescript arrives as a snapshot" (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        let entry = scratch_entry "cross-ts-send" c_send_snapshot_source in
-        let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out_ts);
-        check_run "typescript"
-          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
-          "1\n99\n");
     tc "a message on wasm arrives as a snapshot" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
-        (* the wasm twin of the send above: the receive parks the entry,
-           so it trails the body and the sender's side prints first *)
         let entry =
           scratch_entry "cross-wasm-send"
             {|
@@ -7963,162 +6829,6 @@ receive {
            2\n\
            {\"m\": {\"a\": 1, \"b\": 2, \"c\": 3}, \"l\": List[10, 20], \"b\": \
            ArrayBuilder[30], \"bytes\": Bytes[3]}\n");
-    tc "typescript compares Int64 case patterns as big integers" (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        let entry =
-          scratch_entry "cross-ts-int64-case"
-            {|def bucket(n Int64) Int64 {
-  var out = 0
-  for var i = 0; i < n; i = i + 1 {
-    case i {
-      0 then { out = out + 10 }
-      1 then { out = out + 20 }
-      default then { out = out + 30 }
-    }
-  }
-  return out
-}
-
-def main() {
-  println(bucket(3))
-}
-main()
-|}
-        in
-        let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out_ts);
-        check_run "typescript"
-          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
-          "60\n");
-    tc "typescript counts a String in UTF-8 bytes" (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        (* the interpreter's answers: é and × are two bytes each, the
-           braille cell three, the emoji four — `length`, `substring`,
-           and `index_of` all index the encoding, never JS code units *)
-        let entry =
-          scratch_entry "cross-ts-utf8-string"
-            {|const s = "é×a⣿"
-println(s.length())
-println(s.substring(0, 2))
-println(s.substring(2, 2))
-println(s.substring(5, 3))
-println(s.index_of("×a"))
-println(s.index_of("⣿"))
-println(s.index_of("z"))
-println("日本語テキスト".length())
-println("日本語テキスト".substring(3, 6))
-println("a😀b".index_of("b"))
-println("abc".substring(1, 2))
-|}
-        in
-        let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out_ts);
-        check_run "typescript"
-          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
-          "8\né\n×\n⣿\n2\n5\n-1\n21\n本語\n5\nbc\n");
-    tc "a direct builtin net call resolves on typescript" (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        let entry =
-          scratch_entry "cross-ts-net-builtin"
-            {|def serve(listener TcpListener) Void {
-  case listener.accept() {
-    (R.error, why) then { println("accept failed: ${why}") }
-    (R.ok, conn)   then {
-      case conn.read_line() {
-        (R.error, why) then { println("read failed: ${why}") }
-        (R.ok, line)   then {
-          conn.write("echo: " + line + "\n")
-          conn.close()
-        }
-      }
-    }
-  }
-}
-
-const (R.ok, listener) = emo.net_listen("127.0.0.1", 0)
-do serve(listener)
-case emo.net_connect("127.0.0.1", listener.port(), 5.0) {
-  (R.error, why) then { println("connect failed: ${why}") }
-  (R.ok, conn)   then {
-    conn.write("hello\n")
-    case conn.read_line() {
-      (R.error, why) then { println("read failed: ${why}") }
-      (R.ok, line)   then { println(line) }
-    }
-    conn.close()
-    println("done")
-  }
-}
-|}
-        in
-        let out_ts = Filename.concat (Filename.dirname entry) "main" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out_ts);
-        check_run "typescript"
-          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
-          "echo: hello\ndone\n");
-    tc "a for loop in a class init keeps its value on beam" (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        skip_unless_beam ();
-        let entry =
-          scratch_entry "beam-init-loop"
-            {|class Grid {
-  def init(n Int64) {
-    self.n = n
-    const out = ArrayBuilder.new()
-    for var y = 0; y < n; y = y + 1 {
-      out.push(y)
-    }
-    self.rows = Box.new(out.to_array())
-  }
-}
-
-def main() {
-  const g = Grid.new(3)
-  println(g.rows.read())
-}
-main()
-|}
-        in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "[0, 1, 2]\n");
-    tc "a compiled build leaves the test/ tree out" (fun () ->
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        skip_unless_beam ();
-        let entry =
-          scratch_entry "beam-excludes-tests"
-            {|def main() {
-  println("built")
-}
-main()
-|}
-        in
-        let dir = Filename.dirname entry in
-        let test_dir = Filename.concat dir "test" in
-        if not (Sys.file_exists test_dir) then Unix.mkdir test_dir 0o755;
-        write_file
-          (Filename.concat test_dir "arithmetic.emo")
-          {|def test_add() {
-  expect_equal(2, 1 + 1)
-}
-|};
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "built\n");
     tc "a module-level var counts and reads on the compiled targets" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry =
@@ -8158,12 +6868,6 @@ def bump() Int64 {
         Alcotest.(check int) "interpreter exit" 0 run_exit;
         Alcotest.(check string)
           "interpreter output" expected (Buffer.contents out);
-        let out_ts = Filename.concat dir "main" in
-        check_build_result "typescript build exit" 0
-          (build_entry ~target:"typescript" entry out_ts);
-        check_run "typescript"
-          (run_cmd ("node " ^ Filename.quote (out_ts ^ ".ts")))
-          expected;
         let out_wasm = Filename.concat dir "mainwasm.wasm" in
         check_build_result "wasm build exit" 0
           (build_entry ~target:"wasm" entry out_wasm);
@@ -8172,24 +6876,9 @@ def bump() Int64 {
              (Printf.sprintf "node %s %s"
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote out_wasm)))
-          expected;
-        if beam_enabled && Lazy.force beam_ready then (
-          let out_beam = Filename.concat dir "mainapp" in
-          check_build_result "beam build exit" 0
-            (build_entry ~target:"beam" entry out_beam);
-          check_run "beam"
-            (run_cmd
-               (Printf.sprintf
-                  "erl -noshell -pa %s -eval 'mainapp:main(), erlang:halt(0).'"
-                  (Filename.quote dir)))
-            expected));
+          expected);
   ]
 
-(* The term package (T48.5): line input and key decoding need no
-   terminal to be checked — a pipe carries the bytes and the program
-   reads them exactly as it would read a keyboard. Raw mode itself is
-   the one terminal-only path; this group pins its refusal off a tty,
-   and the mode was exercised over a pty while the package was built. *)
 let term_manifest =
   {|package {
   name = "local/term_probe"
@@ -8507,36 +7196,23 @@ let check_hosted ?(files = []) name source expected =
   if Lazy.force cc_available then
     target "c" "app-c" (fun () ->
         run_cmd (Filename.quote (Filename.concat dir "app-c")));
-  if Lazy.force node_available then begin
-    target "typescript" "app-ts" (fun () ->
-        run_cmd ("node " ^ Filename.quote (Filename.concat dir "app-ts.ts")));
+  if Lazy.force node_available then
     target "wasm" "app.wasm" (fun () ->
         run_cmd
           (Printf.sprintf "node %s %s"
              (Filename.quote (Lazy.force wasm_runner_path))
              (Filename.quote (Filename.concat dir "app.wasm"))))
-  end;
-  if beam_enabled && Lazy.force beam_ready then
-    target "beam" "app" (fun () ->
-        run_cmd
-          (Printf.sprintf
-             "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-             (Filename.quote dir)))
 
 (* The mixed-kind refusal is one sentence on every target (the width
    rule's text half, closed 2026-11-25). Each kind arrives as a mailbox
    binding, so the checker cannot refuse the pair and the runtime must —
    and it answers the interpreter's own words: the operator, the rule,
-   both kinds. Each target keeps its envelope: c and beam print `runtime
-   error: …` and exit 70, typescript `error[E3010]: uncaught exception:
-   …` and exit 70 (it printed the sentence and exited 0 before), wasm
-   `ABORT: …` and exit 1, the metal `emo runtime: …` and exit 70 — the
-   image used to power QEMU off with the refusal and the emulator
-   reported a clean 0; the refusal is the run's outcome now. Three rows:
-   the addition the ledger named; `>`, compared as a swapped `<` on c and
-   the metal, which read the operator and the order backwards; and a
-   unary `-`, which met a JS TypeError on typescript and answered a bare
-   -1 on the metal. *)
+   both kinds. Each target keeps its envelope: c prints `runtime error: …`
+   and exits 70, wasm `ABORT: …` and exit 1, the metal `emo runtime: …`
+   and exit 70. Three rows: the addition the ledger named; `>`, compared
+   as a swapped `<` on c and the metal, which read the operator and the
+   order backwards; and a unary `-`, which answered a bare -1 on the
+   metal. *)
 let mixed_kind_rows =
   [
     ( "add",
@@ -8575,20 +7251,10 @@ let mixed_kind_targets =
       "runtime error: ",
       70,
       fun () -> if not (Lazy.force cc_available) then Alcotest.skip () );
-    ( "typescript",
-      "error[E3010]: uncaught exception: ",
-      70,
-      fun () -> if not (Lazy.force node_available) then Alcotest.skip () );
     ( "wasm",
       "ABORT: ",
       1,
       fun () -> if not (Lazy.force node_available) then Alcotest.skip () );
-    ( "beam",
-      "runtime error: ",
-      70,
-      fun () ->
-        skip_unless_beam ();
-        if not (Lazy.force beam_ready) then Alcotest.skip () );
     ( "riscv64",
       "emo runtime: ",
       70,
@@ -8616,26 +7282,12 @@ let cross_target_refusal_tests =
                 | "c" ->
                     let _, err, status = run_cmd (Filename.quote out) in
                     (err, status)
-                | "typescript" ->
-                    let _, err, status =
-                      run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
-                    in
-                    (err, status)
                 | "wasm" ->
                     let _, err, status =
                       run_cmd
                         (Printf.sprintf "node %s %s"
                            (Filename.quote (Lazy.force wasm_runner_path))
                            (Filename.quote (out ^ ".wasm")))
-                    in
-                    (err, status)
-                | "beam" ->
-                    let _, err, status =
-                      run_cmd
-                        (Printf.sprintf
-                           "erl -noshell -pa %s -eval 'app:main(), \
-                            erlang:halt(0).'"
-                           (Filename.quote dir))
                     in
                     (err, status)
                 | "riscv64" ->
@@ -8663,13 +7315,10 @@ let cross_target_refusal_tests =
 
 (* The gradual paths the shape tests never learned (2026-11-25): an
    instance that arrives through a mailbox binding has no static class,
-   and its field read refused the build with an internal error on wasm
-   and the beam; a Map arriving the same way had two doors on wasm and
-   refused the other four. Both lower through the runtime now — one
-   ref.test on wasm, one pattern on the beam, per class — and a read no
-   class can answer refuses with the interpreter's own words: on wasm
-   the target's `ABORT: …` and exit 1, on the beam `runtime error: …`
-   and exit 70. The interpreter and every other target answered already. *)
+   and its field read refused the build with an internal error; a Map
+   arriving the same way had two doors. Both lower through the runtime
+   now, and a read no class can answer refuses with the interpreter's
+   own words: on wasm the target's `ABORT: …` and exit 1. *)
 let gradual_field_source =
   {|class Point {
   def init(x Int64, y Int64) {
@@ -8755,7 +7404,6 @@ receive {
 (* Builds a scratch entry for [target] and runs the artifact the way the
    goldens do; the answer is (stdout, stderr, status). *)
 let gradual_run ~target ~entry ~out () =
-  let dir = Filename.dirname entry in
   check_build_result "build exit" 0 (build_entry ~target entry out);
   match target with
   | "wasm" ->
@@ -8763,11 +7411,6 @@ let gradual_run ~target ~entry ~out () =
         (Printf.sprintf "node %s %s"
            (Filename.quote (Lazy.force wasm_runner_path))
            (Filename.quote (out ^ ".wasm")))
-  | "beam" ->
-      run_cmd
-        (Printf.sprintf
-           "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-           (Filename.quote dir))
   | _ -> assert false
 
 let cross_target_gradual_tests =
@@ -8777,14 +7420,6 @@ let cross_target_gradual_tests =
         let entry = scratch_entry ("gradual-wasm-" ^ name) source in
         let out = Filename.concat (Filename.dirname entry) "app" in
         check (gradual_run ~target:"wasm" ~entry ~out ()))
-  in
-  let beam_case name source check =
-    tc (Printf.sprintf "%s on the beam" name) (fun () ->
-        skip_unless_beam ();
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let entry = scratch_entry ("gradual-beam-" ^ name) source in
-        let out = Filename.concat (Filename.dirname entry) "app" in
-        check (gradual_run ~target:"beam" ~entry ~out ()))
   in
   let answers expected (out, err, status) =
     check_run "run" (out, err, status) expected
@@ -8801,26 +7436,12 @@ let cross_target_gradual_tests =
   [
     wasm_case "a sent instance's field reads" gradual_field_source
       (answers "3\n4\n");
-    beam_case "a sent instance's field reads" gradual_field_source
-      (answers "3\n4\n");
     wasm_case "the gradual Map's whole surface answers" gradual_map_source
-      (answers gradual_map_out);
-    beam_case "the gradual Map's whole surface answers" gradual_map_source
       (answers gradual_map_out);
     wasm_case "a field no class carries refuses in words" gradual_lack_source
       (refuses "ABORT: " "`Point` has no field `z`" 1);
-    beam_case "a field no class carries refuses in words" gradual_lack_source
-      (refuses "runtime error: " "`Point` has no field `z`" 70);
   ]
 
-(* The deadlock gate (the scheduler's E3012) on wasm. Every live process
-   parked in receive with nothing left to send used to end the program
-   in silence — the driver found nobody runnable and returned. It now
-   counts the live processes (all of them parked receivers with no
-   matching message at that point) and refuses with
-   the sentence the interpreter, c, and beam answer, in the
-   target's own envelope. The gate stays silent where the program moves
-   on for another reason: a sender still able to wake it. *)
 let wasm_deadlock_tests =
   let wasm_case dir name source check =
     tc (Printf.sprintf "%s on wasm" name) (fun () ->
@@ -8988,223 +7609,6 @@ main()
       "5 2 1\n";
   ]
 
-(* Receive-branch control flow on typescript (BUG-10): a return inside a
-   branch returns from the enclosing def (or ends the top-level run), and
-   a break/continue crosses the dispatch callback to the enclosing loop. *)
-let typescript_receive_tests =
-  let ts_case name source expected =
-    tc (Printf.sprintf "%s on typescript" name) (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        let entry = scratch_entry ("ts-receive-" ^ name) source in
-        let out = Filename.concat (Filename.dirname entry) "app" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out);
-        check_run "typescript"
-          (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
-          expected)
-  in
-  [
-    ts_case "a bare top-level return ends the run"
-      {|
-def sender(boss Pid) {
-  boss <- 1
-}
-const me = self_pid()
-do sender(me)
-receive {
-  n then {
-    println("got ${n}")
-    return
-  }
-}
-println("not reached")
-|}
-      "got 1\n";
-    ts_case "a valued return from a branch inside a loop answers the def"
-      {|
-def sender(boss Pid) {
-  boss <- 7
-}
-def ask(boss Pid) Int64 {
-  var i = 0
-  while i < 5 {
-    receive {
-      n then {
-        return n + 1
-      }
-    }
-    i = i + 1
-  }
-  return 0
-}
-def main() {
-  const me = self_pid()
-  do sender(me)
-  println("answer " + ask(me).to_string())
-}
-main()
-|}
-      "answer 8\n";
-    ts_case "a break or a continue inside a branch leaves its loop"
-      {|
-def sender(boss Pid) {
-  boss <- (1, 10)
-  boss <- (2, 20)
-  boss <- 4
-  boss <- 3
-  boss <- 6
-}
-
-def ints(boss Pid) {
-  boss <- 5
-  boss <- 7
-  boss <- 9
-}
-
-def stops(boss Pid) Int64 {
-  var got = 0
-  while true {
-    receive {
-      (a, b) then {
-        got = got + a
-        if a == 2 {
-          break
-        }
-      }
-    }
-  }
-  return got
-}
-
-def skips(boss Pid) Int64 {
-  var last = 0
-  for var i = 0; i < 6; i = i + 2 {
-    receive {
-      n when n % 2 == 0 then {
-        continue
-      }
-      n then {
-        last = n
-      }
-    }
-  }
-  return last
-}
-
-def through(boss Pid) Int64 {
-  var got = 0
-  while true {
-    receive {
-      n then {
-        receive {
-          m then {
-            got = got + n + m
-            break
-          }
-        }
-      }
-    }
-  }
-  return got
-}
-
-def main() {
-  const me = self_pid()
-  do sender(me)
-  println(stops(me))
-  println(skips(me))
-  do ints(me)
-  println(through(me))
-}
-
-main()
-|}
-      "3\n3\n12\n";
-    ts_case "nested loops and continue inside branches stay in scope"
-      {|
-def sender(boss Pid) {
-  boss <- 1
-  boss <- 2
-  boss <- 3
-}
-
-def nested(boss Pid) Int64 {
-  var outer = 0
-  var innerhits = 0
-  for var i = 0; i < 3; i = i + 1 {
-    outer = outer + 1
-    var j = 0
-    while j < 3 {
-      j = j + 1
-      receive {
-        n then {
-          innerhits = innerhits + n
-          break
-        }
-      }
-    }
-  }
-  return outer * 100 + innerhits
-}
-
-def concount(boss Pid) Int64 {
-  var n = 0
-  while n < 6 {
-    n = n + 1
-    receive {
-      x when x % 2 == 0 then {
-        continue
-      }
-      x then {
-        n = n + x
-      }
-    }
-    n = n + 10
-  }
-  return n
-}
-
-def main() {
-  const me = self_pid()
-  do sender(me)
-  println(nested(me))
-  do sender(me)
-  println(concount(me))
-}
-main()
-|}
-      "306\n12\n";
-    ts_case "a closure catches its own branch return"
-      {|
-def main() {
-  const me = self_pid()
-  const f = -> () {
-    receive {
-      n then {
-        return n + 1
-      }
-    }
-  }
-  me <- 7
-  println(f())
-}
-main()
-|}
-      "8\n";
-  ]
-
-(* The metal's memory model after the Bytes wall's close (2026-11-25):
-   a Bytes is a counted kind, and the three shapes below are the ones
-   the counting exposed. The element write's index used to ride a temp
-   register across the value's evaluation — a call, a nested read, a
-   box — so the bounds check read whatever the callee left behind and
-   the metal answered `index out of bounds` (or wrote the wrong slot);
-   a `const` bound in one block stayed on the emitter's bound list past
-   its scope, so a sibling block's same-named binding took the write
-   barrier over a dead slot and the block entered the freelist twice;
-   and the bump arena never gave a byte back, so a loop of 2000
-   64-KiB buffers exhausted the image heap. Each row answers what the
-   interpreter answers. *)
 let metal_element_write_source =
   {|def five() Int64 { return 5 }
 
@@ -9795,35 +8199,16 @@ println(served)
         Alcotest.(check int) "interpreter exit" 0 run_exit;
         Alcotest.(check string)
           "interpreter output" expected (Buffer.contents out);
-        (* Three compiled targets pin the same bytes — the availability
+        (* Two compiled targets pin the same bytes — the availability
            gates mirror check_hosted's. The wasm leg runs program B
            below: the receive-handler lowering cannot see a module const
            yet (the pre-existing gap CHECK.md records), so program A's
-           cross-process sharing pins on these three. *)
+           cross-process sharing pins on these two. *)
         if Lazy.force cc_available then begin
           check_build_result "c build" 0
             (build_entry ~target:"c" entry (Filename.concat dir "app-c"));
           check_run "c"
             (run_cmd (Filename.quote (Filename.concat dir "app-c")))
-            expected
-        end;
-        if Lazy.force node_available then begin
-          check_build_result "typescript build" 0
-            (build_entry ~target:"typescript" entry
-               (Filename.concat dir "app-ts"));
-          check_run "typescript"
-            (run_cmd
-               ("node " ^ Filename.quote (Filename.concat dir "app-ts.ts")))
-            expected
-        end;
-        if beam_enabled && Lazy.force beam_ready then begin
-          check_build_result "beam build" 0
-            (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-          check_run "beam"
-            (run_cmd
-               (Printf.sprintf
-                  "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                  (Filename.quote dir)))
             expected
         end);
   ]
@@ -10087,9 +8472,8 @@ const n = Atomic.new(-> (x Int64) { return x })
    payload since T83.3 — the constructor rule types `Bytes.new` as `Bytes`
    and the payload scope carries it — so the clean form joins the
    constructor golden as the zero-diagnostics pin below, not the refusal
-   list. The pin is check-time here and run-time beside it: the beam's
-   Bytes cell is the holder process (CHECK.md, fixed 2026-11-16), so the
-   run pin below drives the whole value-generic family on `beam` and `c`. *)
+   list. The pin is check-time here and run-time beside it: the run pin
+   below drives the whole value-generic family on `c`. *)
 let atomic_constructor_clean_source =
   {|
 const buf = Atomic.new(Bytes.new(4))
@@ -10141,8 +8525,6 @@ let atomic_bytes_run_tests =
       tc
         (Printf.sprintf "%s: the Bytes cell's family runs, shared cell included"
            target) (fun () ->
-          if (not (Lazy.force beam_ready)) || not (Lazy.force erlc_available)
-          then Alcotest.skip ();
           let dir = Filename.concat scratch "atomic-bytes-run" in
           if not (Sys.file_exists dir) then Unix.mkdir dir 0o755;
           write_file
@@ -10150,7 +8532,7 @@ let atomic_bytes_run_tests =
             {|package {
   name = "local/atomic-bytes-run"
   version = "0.1.0"
-  targets = ["c", "beam"]
+  targets = ["c"]
 
   deps {
     "time" = "0.1.0"
@@ -10161,20 +8543,13 @@ let atomic_bytes_run_tests =
           write_file entry atomic_bytes_run_source;
           let out = Filename.concat dir "main" in
           check_build_result "build exit" 0 (build_entry ~target entry out);
-          let cmd =
-            match target with
-            | "beam" ->
-                Printf.sprintf
-                  "erl -noshell -pa %s -eval 'main:main(), erlang:halt(0).'"
-                  (Filename.quote dir)
-            | _ -> Filename.quote out
-          in
+          let cmd = Filename.quote out in
           let out_run, err, proc_status = run_cmd cmd in
           check_run
             (Printf.sprintf "%s run" target)
             (out_run, err, proc_status)
             atomic_bytes_run_expected))
-    [ "beam"; "c" ]
+    [ "c" ]
 
 let atomic_bytes_render_source =
   {|const a = Atomic.new("abcd".to_bytes())
@@ -10237,11 +8612,8 @@ let atomic_bytes_render_tests =
             (fun () ->
               (match target with
               | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
-              | "typescript" | "wasm" ->
+              | "wasm" ->
                   if not (Lazy.force node_available) then Alcotest.skip ()
-              | "beam" ->
-                  skip_unless_beam ();
-                  if not (Lazy.force beam_ready) then Alcotest.skip ()
               | "riscv64" ->
                   if not (Lazy.force riscv64_available) then Alcotest.skip ()
               | _ -> ());
@@ -10256,19 +8628,11 @@ let atomic_bytes_render_tests =
               let out_s, err, status =
                 match target with
                 | "c" -> run_cmd (Filename.quote out)
-                | "typescript" ->
-                    run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
                 | "wasm" ->
                     run_cmd
                       (Printf.sprintf "node %s %s"
                          (Filename.quote (Lazy.force wasm_runner_path))
                          (Filename.quote (out ^ ".wasm")))
-                | "beam" ->
-                    run_cmd
-                      (Printf.sprintf
-                         "erl -noshell -pa %s -eval 'app:main(), \
-                          erlang:halt(0).'"
-                         (Filename.quote dir))
                 | "riscv64" ->
                     let serial, err, status =
                       run_cmd
@@ -10282,7 +8646,7 @@ let atomic_bytes_render_tests =
               in
               check_run target (out_s, err, status)
                 atomic_bytes_render_expected))
-        [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
+        [ "c"; "wasm"; "riscv64" ]
     in
     interpreter :: compiled
   in
@@ -10295,33 +8659,7 @@ let atomic_bytes_render_tests =
           "interpreter sentence" true
           (contains err "operator `+` expects two numbers or two strings, got Atomic and Int64"))
   in
-  let name_beam =
-    tc "beam: a Bytes Atomic names itself Atomic in a runtime mismatch"
-      (fun () ->
-        skip_unless_beam ();
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let entry = scratch_entry "atomic-bytes-name-beam" atomic_bytes_name_source in
-        let dir = Filename.dirname entry in
-        let out = Filename.concat dir "app" in
-        check_build_result "build exit" 0 (build_entry ~target:"beam" entry out);
-        let out_s, err, status =
-          run_cmd
-            (Printf.sprintf
-               "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-               (Filename.quote dir))
-        in
-        Alcotest.(check bool)
-          "sentence" true
-          (contains (out_s ^ err)
-             "operator `+` expects two numbers or two strings, got Atomic and Int64");
-        match status with
-        | Unix.WEXITED 70 -> ()
-        | Unix.WEXITED n ->
-            Alcotest.failf "beam exited %d" n
-        | Unix.WSIGNALED n -> Alcotest.failf "beam died on signal %d" n
-        | Unix.WSTOPPED n -> Alcotest.failf "beam stopped on signal %d" n)
-  in
-  display_tests @ [ name_interp; name_beam ]
+  display_tests @ [ name_interp ]
 
 let atomic_refusal_new_expected =
   List.map
@@ -10369,7 +8707,7 @@ let atomic_refusal_ops_expected =
 
 let atomic_refusal_tests =
   (* the five compiled targets; `emo check` and `emo run` check as `c` *)
-  let every_target = [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ] in
+  let every_target = [ "c"; "wasm"; "riscv64" ] in
   (* The checker's answer for one program on one target: (code, message)
      per diagnostic, in source order. *)
   let diagnostics target source =
@@ -10504,7 +8842,7 @@ let peek_refusal_expected target =
    process with — so the gradual-step chain and the gradual tail case
    check clean, and the arm without its return still refuses. *)
 let strictness_refusal_tests =
-  let every_target = [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ] in
+  let every_target = [ "c"; "wasm"; "riscv64" ] in
   let diagnostics target source =
     let items, parse_diags =
       Emo_parser.parse_program_with_diagnostics ~file:"main.emo" ~source
@@ -10768,7 +9106,7 @@ let peek_refusal_tests =
               (target ^ ": every refusal is E4028")
               (List.map (fun _ -> "E4028") expected)
               (List.map fst got))
-          [ "c"; "typescript"; "wasm"; "beam" ]);
+          [ "c"; "wasm" ]);
     tc "riscv64 admits the lanes and checks them" (fun () ->
         Alcotest.(check (list (pair string string)))
           "riscv64: the lanes check clean" []
@@ -10880,7 +9218,7 @@ let gc_refusal_tests =
               (target ^ ": every refusal is E4032")
               (List.map (fun _ -> "E4032") expected)
               (List.map fst got))
-          [ "typescript"; "wasm"; "beam" ]);
+          [ "wasm" ]);
     tc "the admitting seats check clean" (fun () ->
         List.iter
           (fun target ->
@@ -11259,13 +9597,11 @@ let value_cap_tests =
            cap done\n");
   ]
 
-(* The rest of the Pid family, off the beam (2026-11-25): a Pid equals by
-   its number (typescript's E.self built a fresh EPid per call and the
-   equality answered `a === b` — always false across calls), and
-   `pid.to_string()` answers `<pid N>` (the NoMethodError the generic
-   dispatch raised). The wasm's value model gains the $vpid shape — a
-   lone mutable i32 is $vchar's exact shape, and the engine's canonical
-   maps would let the char arm claim a Pid. The root numbers itself 1 and
+(* The rest of the Pid family (2026-11-25): a Pid equals by its number and
+   `pid.to_string()` answers `<pid N>`. The wasm's value model gains the
+   $vpid shape — a lone mutable i32 is $vchar's exact shape, and the
+   engine's canonical maps would let the char arm claim a Pid. The root
+   numbers itself 1 and
    the first spawn 2, the interpreter's count. A guard naming a pattern
    binding (`who == me`) lowers on the c target — the scan peeks the
    candidate's projections before the guard — and `do blk(..)` spawns the
@@ -11305,15 +9641,6 @@ let pid_guard_out = "5 7\n"
 
 let pid_spawn_tests =
   [
-    tc "typescript: a Pid equals by its number and renders" (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        let entry = scratch_entry "ts-pid-identity" pid_identity_source in
-        let out = Filename.concat (Filename.dirname entry) "app" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out);
-        check_run "typescript"
-          (run_cmd (Printf.sprintf "node %s" (Filename.quote (out ^ ".ts"))))
-          pid_identity_out);
     tc "riscv64: a Pid equals by its number and renders" (fun () ->
         (* a Pid read out of a mailbox is a dynamic receiver: the
            by-name dispatch meets the Pid's own tag *)
@@ -11393,32 +9720,6 @@ println(second(4, self_pid()))
         check_run "c run" (run_cmd (Filename.quote out)) "7\n5\n");
   ]
 
-(* The same family on the beam, where a Pid is the emo number beside the
-   BEAM's own pid: the root answers `<pid 1>` through all four doors. A
-   Pid there used to be the bare BEAM pid, which no arm of emo_to_str
-   rendered — `examples/processes` died on its `println(gone)`. *)
-let beam_pid_tests =
-  [
-    tc "the Pid render family answers the root's pid" (fun () ->
-        skip_unless_beam ();
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        let entry = scratch_entry "beam-pid-render" pid_render_source in
-        let dir = Filename.dirname entry in
-        check_build_result "build exit" 0
-          (build_entry ~target:"beam" entry (Filename.concat dir "app"));
-        check_run "beam"
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
-          "<pid 1>\n<pid 1>\n<pid 1>\ntrue\n");
-  ]
-
-(* TOFIX T-18: `v.is(K)` for a builtin kind K compiles on every target and
-   answers by the receiver's kind. A kind a target cannot hold at all
-   (List on riscv64, Ref on wasm/beam/typescript, the socket handles
-   on wasm/beam/riscv64) answers false after running the receiver once,
-   instead of failing that target's build. *)
 let is_kind_matrix_source =
   {|
 const m = { "k": 1, "s": "x", "b": true }
@@ -11500,11 +9801,6 @@ let cross_target_is_kinds =
         if not (Lazy.force cc_available) then Alcotest.skip ();
         check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
         check_golden (run_cmd (Filename.quote out))
-    | "typescript" ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out);
-        check_golden (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
     | "wasm" ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         check_build_result "build exit" 0 (build_entry ~target:"wasm" entry out);
@@ -11513,15 +9809,6 @@ let cross_target_is_kinds =
              (Printf.sprintf "node %s %s"
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote (out ^ ".wasm"))))
-    | "beam" ->
-        skip_unless_beam ();
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        check_build_result "build exit" 0 (build_entry ~target:"beam" entry out);
-        check_golden
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
     | "riscv64" ->
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
         let elf = out ^ ".elf" in
@@ -11554,7 +9841,7 @@ let cross_target_is_kinds =
         Alcotest.(check string)
           "interpreter output" is_kind_matrix_out (interp_out entry));
   ]
-  @ List.map matrix_target [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
+  @ List.map matrix_target [ "c"; "wasm"; "riscv64" ]
   @ [
       tc "`is(Void)` answers on a Map-held Void and never on `()`" (fun () ->
           let entry = scratch_entry "is-void-gradual" is_void_gradual_source in
@@ -11569,7 +9856,7 @@ let cross_target_is_kinds =
               ("is-void-gradual-" ^ target)
               is_void_gradual_source
               (check_out target is_void_gradual_out)))
-      [ "typescript"; "wasm"; "beam"; "riscv64" ]
+      [ "wasm"; "riscv64" ]
   @ [
       tc "`is(Ref)` on a Ref answers true on the interpreter" (fun () ->
           let entry = scratch_entry "is-ref-interp" is_ref_metal_source in
@@ -11814,11 +10101,6 @@ let cross_target_void_bodies =
         if not (Lazy.force cc_available) then Alcotest.skip ();
         check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
         check (run_cmd (Filename.quote out))
-    | "typescript" ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out);
-        check (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
     | "wasm" ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         check_build_result "build exit" 0 (build_entry ~target:"wasm" entry out);
@@ -11827,15 +10109,6 @@ let cross_target_void_bodies =
              (Printf.sprintf "node %s %s"
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote (out ^ ".wasm"))))
-    | "beam" ->
-        skip_unless_beam ();
-        if not (Lazy.force beam_ready) then Alcotest.skip ();
-        check_build_result "build exit" 0 (build_entry ~target:"beam" entry out);
-        check
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
     | "riscv64" ->
         if not (Lazy.force riscv64_available) then Alcotest.skip ();
         let elf = out ^ ".elf" in
@@ -11850,8 +10123,8 @@ let cross_target_void_bodies =
         check (riscv64_payload serial, err, status)
     | _ -> invalid_arg target
   in
-  let all_targets = [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ] in
-  let hosted = [ "c"; "typescript"; "wasm"; "beam" ] in
+  let all_targets = [ "c"; "wasm"; "riscv64" ] in
+  let hosted = [ "c"; "wasm" ] in
   [
     tc "a Void body answers the interpreter's value on the interpreter"
       (fun () ->
@@ -12059,23 +10332,12 @@ let cross_target_arg_bind =
     let dir, out = build target name arg_bind_ok_source in
     match target with
     | "c" -> check_run target (run_cmd (Filename.quote out)) arg_bind_ok_out
-    | "typescript" ->
-        check_run target
-          (run_cmd ("node " ^ Filename.quote (out ^ ".ts")))
-          arg_bind_ok_out
     | "wasm" ->
         check_run target
           (run_cmd
              (Printf.sprintf "node %s %s"
                 (Filename.quote (Lazy.force wasm_runner_path))
                 (Filename.quote (out ^ ".wasm"))))
-          arg_bind_ok_out
-    | "beam" ->
-        check_run target
-          (run_cmd
-             (Printf.sprintf
-                "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-                (Filename.quote dir)))
           arg_bind_ok_out
     | "riscv64" ->
         let serial, err, status =
@@ -12093,20 +10355,10 @@ let cross_target_arg_bind =
         "runtime error: ",
         70,
         fun () -> if not (Lazy.force cc_available) then Alcotest.skip () );
-      ( "typescript",
-        "error[E3010]: uncaught exception: ",
-        70,
-        fun () -> if not (Lazy.force node_available) then Alcotest.skip () );
       ( "wasm",
         "ABORT: ",
         1,
         fun () -> if not (Lazy.force node_available) then Alcotest.skip () );
-      ( "beam",
-        "runtime error: ",
-        70,
-        fun () ->
-          skip_unless_beam ();
-          if not (Lazy.force beam_ready) then Alcotest.skip () );
       ( "riscv64",
         "emo runtime: ",
         70,
@@ -12149,26 +10401,12 @@ let cross_target_arg_bind =
                   | "c" ->
                       let _, err, s = run_cmd (Filename.quote out) in
                       (err, s)
-                  | "typescript" ->
-                      let _, err, s =
-                        run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
-                      in
-                      (err, s)
                   | "wasm" ->
                       let _, err, s =
                         run_cmd
                           (Printf.sprintf "node %s %s"
                              (Filename.quote (Lazy.force wasm_runner_path))
                              (Filename.quote (out ^ ".wasm")))
-                      in
-                      (err, s)
-                  | "beam" ->
-                      let _, err, s =
-                        run_cmd
-                          (Printf.sprintf
-                             "erl -noshell -pa %s -eval 'app:main(), \
-                              erlang:halt(0).'"
-                             (Filename.quote dir))
                       in
                       (err, s)
                   | "riscv64" ->
@@ -12327,17 +10565,11 @@ let cross_target_debug_quote =
   let run_built ~target dir out =
     match target with
     | "c" -> run_cmd (Filename.quote out)
-    | "typescript" -> run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
     | "wasm" ->
         run_cmd
           (Printf.sprintf "node %s %s"
              (Filename.quote (Lazy.force wasm_runner_path))
              (Filename.quote (out ^ ".wasm")))
-    | "beam" ->
-        run_cmd
-          (Printf.sprintf
-             "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-             (Filename.quote dir))
     | "riscv64" ->
         let serial, err, status =
           run_cmd
@@ -12351,11 +10583,8 @@ let cross_target_debug_quote =
   let availability target =
     match target with
     | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
-    | "typescript" | "wasm" ->
+    | "wasm" ->
         if not (Lazy.force node_available) then Alcotest.skip ()
-    | "beam" ->
-        skip_unless_beam ();
-        if not (Lazy.force beam_ready) then Alcotest.skip ()
     | "riscv64" -> if not (Lazy.force riscv64_available) then Alcotest.skip ()
     | _ -> ()
   in
@@ -12382,36 +10611,32 @@ let cross_target_debug_quote =
   let map_tests =
     golden_case ~row:"debug map strings" debug_quote_map_source
       debug_quote_map_out
-      [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
+      [ "c"; "wasm"; "riscv64" ]
   in
   let nested_map_tests =
     golden_case ~row:"debug nested map strings"
       debug_quote_nested_map_source debug_quote_nested_map_out
-      [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
+      [ "c"; "wasm"; "riscv64" ]
   in
   let nested_list_tests =
     golden_case ~row:"debug nested list strings"
       debug_quote_nested_list_source debug_quote_nested_list_out
-      [ "c"; "typescript"; "wasm"; "beam" ]
+      [ "c"; "wasm" ]
   in
   let inst_tests =
     golden_case ~row:"debug instance fields" debug_quote_inst_source
       debug_quote_inst_out
-      [ "c"; "typescript"; "wasm"; "beam" ]
+      [ "c"; "wasm" ]
   in
   let nested_inst_tests =
     golden_case ~row:"debug nested instance fields"
       debug_quote_nested_inst_source debug_quote_nested_inst_out
-      [ "c"; "typescript"; "wasm"; "beam" ]
+      [ "c"; "wasm" ]
   in
   let miss_targets =
     [
       ("c", "runtime error: " ^ debug_quote_miss_sentence, 70);
-      ( "typescript",
-        "error[E3010]: uncaught exception: " ^ debug_quote_miss_sentence,
-        70 );
       ("wasm", "ABORT: " ^ debug_quote_miss_sentence, 1);
-      ("beam", "runtime error: " ^ debug_quote_miss_sentence, 70);
     ]
   in
   let miss_interp =
@@ -12487,32 +10712,7 @@ println(body)
         | Unix.WSTOPPED n ->
             Alcotest.fail (Printf.sprintf "stopped on signal %d" n))
   in
-  let ts_case =
-    tc
-      "typescript: a destructured binding mismatch names the call and the value"
-      (fun () ->
-        if not (Lazy.force node_available) then Alcotest.skip ();
-        let entry = scratch_entry "binding-mismatch-ts" source in
-        let dir = Filename.dirname entry in
-        let out = Filename.concat dir "app" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"typescript" entry out);
-        let out_s, err, status =
-          run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
-        in
-        Alcotest.(check string) "stdout" "" out_s;
-        Alcotest.(check bool)
-          "sentence" true
-          (contains err
-             ("error[E3010]: uncaught exception: " ^ sentence));
-        match status with
-        | Unix.WEXITED n -> Alcotest.(check int) "exit" 70 n
-        | Unix.WSIGNALED n ->
-            Alcotest.fail (Printf.sprintf "died on signal %d" n)
-        | Unix.WSTOPPED n ->
-            Alcotest.fail (Printf.sprintf "stopped on signal %d" n))
-  in
-  [ c_case; ts_case ]
+  [ c_case ]
 
 let cross_target_uncaught =
   let data_source =
@@ -12542,17 +10742,11 @@ f()
   let run_built ~target dir out =
     match target with
     | "c" -> run_cmd (Filename.quote out)
-    | "typescript" -> run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
     | "wasm" ->
         run_cmd
           (Printf.sprintf "node %s %s"
              (Filename.quote (Lazy.force wasm_runner_path))
              (Filename.quote (out ^ ".wasm")))
-    | "beam" ->
-        run_cmd
-          (Printf.sprintf
-             "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-             (Filename.quote dir))
     | "riscv64" ->
         let serial, err, status =
           run_cmd
@@ -12566,11 +10760,8 @@ f()
   let availability target =
     match target with
     | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
-    | "typescript" | "wasm" ->
+    | "wasm" ->
         if not (Lazy.force node_available) then Alcotest.skip ()
-    | "beam" ->
-        skip_unless_beam ();
-        if not (Lazy.force beam_ready) then Alcotest.skip ()
     | "riscv64" -> if not (Lazy.force riscv64_available) then Alcotest.skip ()
     | _ -> ()
   in
@@ -12620,9 +10811,7 @@ f()
       ~rows:
         [
           ("c", "uncaught exception: " ^ data_body, 1);
-          ("typescript", "error[E3010]: uncaught exception: " ^ data_body, 70);
           ("wasm", "ABORT: " ^ data_body, 1);
-          ("beam", "uncaught exception: " ^ data_body, 1);
           ("riscv64", "emo runtime: " ^ data_body, 70);
         ]
       ~interp_text:("error[E3010]: uncaught exception: " ^ data_body)
@@ -12633,9 +10822,7 @@ f()
       ~rows:
         [
           ("c", "uncaught exception: bare", 1);
-          ("typescript", "error[E3010]: uncaught exception: bare", 70);
           ("wasm", "ABORT: bare", 1);
-          ("beam", "uncaught exception: bare", 1);
           ("riscv64", "emo runtime: bare", 70);
         ]
       ~interp_text:"error[E3010]: uncaught exception: bare"
@@ -12674,17 +10861,11 @@ let cross_target_finite_float =
   let run_built ~target dir out =
     match target with
     | "c" -> run_cmd (Filename.quote out)
-    | "typescript" -> run_cmd ("node " ^ Filename.quote (out ^ ".ts"))
     | "wasm" ->
         run_cmd
           (Printf.sprintf "node %s %s"
              (Filename.quote (Lazy.force wasm_runner_path))
              (Filename.quote (out ^ ".wasm")))
-    | "beam" ->
-        run_cmd
-          (Printf.sprintf
-             "erl -noshell -pa %s -eval 'app:main(), erlang:halt(0).'"
-             (Filename.quote dir))
     | "riscv64" ->
         let serial, err, status =
           run_cmd
@@ -12698,11 +10879,8 @@ let cross_target_finite_float =
   let availability target =
     match target with
     | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
-    | "typescript" | "wasm" ->
+    | "wasm" ->
         if not (Lazy.force node_available) then Alcotest.skip ()
-    | "beam" ->
-        skip_unless_beam ();
-        if not (Lazy.force beam_ready) then Alcotest.skip ()
     | "riscv64" -> if not (Lazy.force riscv64_available) then Alcotest.skip ()
     | _ -> ()
   in
@@ -12754,27 +10932,21 @@ let cross_target_finite_float =
               check_exit "target exit" 0 status;
               Alcotest.(check string) "target output" expected
                 (out_s ^ err)))
-        [ "c"; "typescript"; "wasm"; "beam"; "riscv64" ]
+        [ "c"; "wasm"; "riscv64" ]
     in
     interp :: compiled
   in
   let sqrt_rows =
     [
       ("c", "runtime error: float overflow", 70);
-      ("typescript", "error[E3010]: uncaught exception: float overflow", 70);
       ("wasm", "ABORT: float overflow", 1);
-      ("beam", "runtime error: float overflow", 70);
       ("riscv64", "emo runtime: float overflow", 70);
     ]
   in
   let bits_rows =
     [
       ("c", "runtime error: from_bits met a NaN payload", 70);
-      ( "typescript",
-        "error[E3010]: uncaught exception: from_bits met a NaN payload",
-        70 );
       ("wasm", "ABORT: from_bits met a NaN payload", 1);
-      ("beam", "runtime error: from_bits met a NaN payload", 70);
       ("riscv64", "emo runtime: from_bits met a NaN payload", 70);
     ]
   in
@@ -13005,11 +11177,6 @@ let () =
           ]
         @ wasm_process_group_refusal_tests @ wasm_deadlock_tests );
       ("wasi_examples", wasi_examples_tests);
-      ("beam_examples", beam_examples_tests);
-      ("beam_naming", beam_naming_tests);
-      ("beam_block", beam_block_tests);
-      ("beam_var", beam_var_tests);
-      ("beam_pid", beam_pid_tests);
       ("pid_render", pid_render_tests);
       ("metal_render", metal_render_tests);
       ("pid_spawn", pid_spawn_tests);
@@ -13018,8 +11185,6 @@ let () =
       ("c_examples", c_examples_tests);
       ("c_tls", c_tls_tests);
       ("root_end", root_end_tests);
-      ("typescript_deadlock", typescript_deadlock_tests);
-      ("typescript_receive", typescript_receive_tests);
       ("wasm_block", wasm_block_tests);
       ("wasm_receive", wasm_receive_tests);
       ("wasm_gc_corpus", wasm_gc_corpus_tests);
@@ -13075,12 +11240,5 @@ let () =
       ("path_guard", guard_tests);
       ("man", man_tests);
     ]
-  in
-  let beam_groups =
-    [ "beam_examples"; "beam_naming"; "beam_block"; "beam_var"; "beam_pid" ]
-  in
-  let suite =
-    if beam_enabled then suite
-    else List.filter (fun (name, _) -> not (List.mem name beam_groups)) suite
   in
   Alcotest.run ~bail:true "emo_cli" (Emo_test_support.sharded suite)

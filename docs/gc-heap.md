@@ -173,7 +173,7 @@ manage.
 | interpreter run | admits — the doors are the run's object model |
 | `c` | admits — the runtime keeps the arena and the binding over real `malloc`'d words (T90.4) |
 | `riscv64` | admits — the image grants the collector a region; the doors are the image's runtime helpers (step 91) |
-| `typescript`, `wasm`, `beam` | refuse by name at check time (E4032) |
+| `wasm` | refuse by name at check time (E4032) |
 
 The interpreter run checks as the target `interpreter` (`emo run`'s
 checking passes it); the `c` target admits in its own checking, and

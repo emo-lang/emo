@@ -121,10 +121,9 @@ examples/*/.emo-build.wat
 examples/*/emo-file-demo.txt
 examples/*/emo-os-demo.d/
 
-# dune's compile_commands export and the BEAM tooling's crash dump /
-# intermediate core, left by smoke runs and the beam goldens
+# dune's compile_commands export and intermediate core dumps left by
+# smoke runs
 compile_commands.json
-erl_crash.dump
 *.core
 
 # the wallpaper's art (emo-desktop M31): generated, the build embeds it

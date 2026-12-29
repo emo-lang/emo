@@ -30,7 +30,7 @@ page.screenshot()   // (R, Bytes) — a PNG, decoded out of the driver's base64
 page.close()        // (R, Page)
 ```
 
-Targets: `["c", "typescript"]` (it builds on `websocket`,
+Targets: `["c"]` (it builds on `websocket`,
 `json`, and `base64`). Reference:
 [`docs/stdlib/playwright.md`](playwright.md) · Demo:
 `examples/playwright_demo`.
@@ -85,11 +85,7 @@ visibly; a selector or key the caller left empty is a caller's
 mistake and raises.
 
 `screenshot()` asks for a PNG and decodes the driver's base64 answer
-into `Bytes`. On `typescript` the base64 package's own String carrier
-applies to the decoded form: a PNG is arbitrary bytes, so the honest
-read of a screenshot on that target is through `Bytes` from an exact
-alphabet — base64 is exact by construction, and the decode is byte
-exact on `c`.
+into `Bytes`; the decode is byte exact on `c`.
 
 ## Errors
 
@@ -135,4 +131,3 @@ runs by hand; the driver it was verified against is recorded in
 - No contexts, no locator semantics, no `evaluate`, no
   screenshots-as-files, no downloads, no tracing. The doors above
   are the whole surface.
-- The typescript caveat above rides `base64.decode`'s own carrier.

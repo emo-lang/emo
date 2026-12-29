@@ -41,11 +41,11 @@ phrase means its opposite — the division of labor is:
 ## Every target runtime rides inside the binary
 
 Since step 25 (target independence), every target runtime rides inside
-the `emo` binary as generated data — the C runtime and the TypeScript
-prelude alike — so nothing is looked up beside the binary or in the host
+the `emo` binary as generated data — the C runtime and the wasm host
+alike — so nothing is looked up beside the binary or in the host
 build tree. A target therefore works on any installation shape — a lone
 release-layout binary included — wherever its own toolchain is on PATH:
-`cc` for the `c` target, Node for `typescript`, `erlc` for `beam`, and
+`cc` for the `c` target, Node for the `wasm` run path, and
 the GNU cross binutils and QEMU for `riscv64`. Without it, `emo build`
 and `emo doctor` name the toolchain; there is no source-install
 conditional and no version matching against shipped libraries, because

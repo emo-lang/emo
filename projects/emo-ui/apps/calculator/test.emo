@@ -113,7 +113,7 @@ def operation_checks() {
   check(failed(number.add(number.limit(), 1.0)),
     "a sum past the range is a failure")
   check(failed(number.mul(number.limit(), 10.0)),
-    "a product past the range is a failure, where beam would raise")
+    "a product past the range is a failure")
   check(failed(number.div(1.0, 1.0e-200)),
     "a quotient past the range is refused before it is taken")
   check(failed(number.div(1.0e-200, 1.0e-200)) == false,
