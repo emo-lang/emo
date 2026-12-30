@@ -172,15 +172,15 @@ def common_prefix(cands Array[String]) String {
 // walk suspends — plus the completion's live sources (the session's
 // function names, refreshed by the driver before every read, so the
 // module stays out of the session's own dependency lane).
-struct Editor {
+class Editor {
   def init() {
-    self.buf = Box.new("")
-    self.pos = Box.new(0)
-    self.hidx = Box.new(0 - 1)
-    self.stash = Box.new("")
-    self.last_tab = Box.new(false)
-    self.prompt = Box.new("")
-    self.funcs = Box.new(ArrayBuilder.new().to_array())
+    self.buf = ""
+    self.pos = 0
+    self.hidx = 0 - 1
+    self.stash = ""
+    self.last_tab = false
+    self.prompt = ""
+    self.funcs Array[String] = []
   }
 
   // One line: render the prompt, decode keys until Enter. The answer
@@ -189,11 +189,11 @@ struct Editor {
   // answer is the read's own reason, the driver's cue that the input
   // is gone.
   def read_line(fd Int64, prompt String, history Array[String]) (R, (String, Int64)) {
-    self.buf.replace("")
-    self.pos.replace(0)
-    self.hidx.replace(0 - 1)
-    self.last_tab.replace(false)
-    self.prompt.replace(prompt)
+    self.buf = ""
+    self.pos = 0
+    self.hidx = 0 - 1
+    self.last_tab = false
+    self.prompt = prompt
     os.write(2, prompt)
     self.render()
     var done = false
@@ -223,7 +223,7 @@ struct Editor {
       // next prompt's erase)
       os.write(2, "\r\n")
     }
-    return (R.ok, (self.buf.read(), outcome))
+    return (R.ok, (self.buf, outcome))
   }
 
   // One decoded key: 0 keeps reading, 1 the line is accepted, 2 end
@@ -237,15 +237,15 @@ struct Editor {
     if b == 3 {
       // ctrl-c: the line abandoned — the typed text stays on its row
       // (bash's ^C row), the prompt asks again on the next one
-      self.buf.replace("")
-      self.pos.replace(0)
+      self.buf = ""
+      self.pos = 0
       os.write(2, "\r\n")
       return 3
     }
     if b == 4 {
       // ctrl-d on an empty line is end of input; on text it does
       // nothing (the characters are not going anywhere)
-      if self.buf.read() == "" {
+      if self.buf == "" {
         return 2
       }
       return 0
@@ -262,25 +262,25 @@ struct Editor {
       return 0
     }
     if b == 1 {
-      self.pos.replace(0)
+      self.pos = 0
       self.render()
       return 0
     }
     if b == 5 {
-      self.pos.replace(self.buf.read().length())
+      self.pos = self.buf.length()
       self.render()
       return 0
     }
     if b == 11 {
       // ctrl-k: the tail dies
-      self.buf.replace(self.buf.read().substring(0, self.pos.read()))
+      self.buf = self.buf.substring(0, self.pos)
       self.render()
       return 0
     }
     if b == 21 {
       // ctrl-u: the whole line dies
-      self.buf.replace("")
-      self.pos.replace(0)
+      self.buf = ""
+      self.pos = 0
       self.render()
       return 0
     }
@@ -316,45 +316,45 @@ struct Editor {
         }
       }
     }
-    const buf = self.buf.read()
-    const pos = self.pos.read()
-    self.buf.replace(buf.substring(0, pos) + text + buf.substring(pos, buf.length() - pos))
-    self.pos.replace(pos + text.length())
+    const buf = self.buf
+    const pos = self.pos
+    self.buf = buf.substring(0, pos) + text + buf.substring(pos, buf.length() - pos)
+    self.pos = pos + text.length()
     self.render()
   }
 
   def backspace() Void {
-    const pos = self.pos.read()
+    const pos = self.pos
     if pos > 0 {
-      const buf = self.buf.read()
+      const buf = self.buf
       const start = prev_boundary(buf, pos)
-      self.buf.replace(buf.substring(0, start) + buf.substring(pos, buf.length() - pos))
-      self.pos.replace(start)
+      self.buf = buf.substring(0, start) + buf.substring(pos, buf.length() - pos)
+      self.pos = start
       self.render()
     }
   }
 
   def delete_at() Void {
-    const buf = self.buf.read()
-    const pos = self.pos.read()
+    const buf = self.buf
+    const pos = self.pos
     if pos < buf.length() {
       const nxt = pos + char_len(buf, pos)
-      self.buf.replace(buf.substring(0, pos) + buf.substring(nxt, buf.length() - nxt))
+      self.buf = buf.substring(0, pos) + buf.substring(nxt, buf.length() - nxt)
       self.render()
     }
   }
 
   def kill_word() Void {
-    const buf = self.buf.read()
-    var start = self.pos.read()
+    const buf = self.buf
+    var start = self.pos
     while start > 0 && byte_of(buf, start - 1) == 32 {
       start = start - 1
     }
     while start > 0 && byte_of(buf, start - 1) != 32 {
       start = start - 1
     }
-    self.buf.replace(buf.substring(0, start) + buf.substring(self.pos.read(), buf.length() - self.pos.read()))
-    self.pos.replace(start)
+    self.buf = buf.substring(0, start) + buf.substring(self.pos, buf.length() - self.pos)
+    self.pos = start
     self.render()
   }
 
@@ -385,11 +385,11 @@ struct Editor {
                       self.left()
                     } else {
                       if k == 72 {
-                        self.pos.replace(0)
+                        self.pos = 0
                         self.render()
                       } else {
                         if k == 70 {
-                          self.pos.replace(self.buf.read().length())
+                          self.pos = self.buf.length()
                           self.render()
                         } else {
                           if k >= 48 && k <= 57 {
@@ -403,11 +403,11 @@ struct Editor {
                                     self.delete_at()
                                   } else {
                                     if k == 49 || k == 55 {
-                                      self.pos.replace(0)
+                                      self.pos = 0
                                       self.render()
                                     } else {
                                       if k == 52 || k == 56 {
-                                        self.pos.replace(self.buf.read().length())
+                                        self.pos = self.buf.length()
                                         self.render()
                                       }
                                     }
@@ -431,28 +431,28 @@ struct Editor {
   }
 
   def left() Void {
-    const pos = self.pos.read()
+    const pos = self.pos
     if pos > 0 {
-      self.pos.replace(prev_boundary(self.buf.read(), pos))
+      self.pos = prev_boundary(self.buf, pos)
       self.render()
     }
   }
 
   def right() Void {
-    const buf = self.buf.read()
-    const pos = self.pos.read()
+    const buf = self.buf
+    const pos = self.pos
     if pos < buf.length() {
-      self.pos.replace(pos + char_len(buf, pos))
+      self.pos = pos + char_len(buf, pos)
       self.render()
     }
   }
 
   def history_up(history Array[String]) Void {
-    var idx = self.hidx.read()
+    var idx = self.hidx
     var going = true
     if idx == 0 - 1 {
       if history.length() > 0 {
-        self.stash.replace(self.buf.read())
+        self.stash = self.buf
         idx = history.length() - 1
       } else {
         going = false
@@ -465,24 +465,24 @@ struct Editor {
       }
     }
     if going {
-      self.hidx.replace(idx)
-      self.buf.replace(history[idx])
-      self.pos.replace(self.buf.read().length())
+      self.hidx = idx
+      self.buf = history[idx]
+      self.pos = self.buf.length()
       self.render()
     }
   }
 
   def history_down(history Array[String]) Void {
-    const idx = self.hidx.read()
+    const idx = self.hidx
     if idx != 0 - 1 {
       if idx + 1 >= history.length() {
-        self.hidx.replace(0 - 1)
-        self.buf.replace(self.stash.read())
+        self.hidx = 0 - 1
+        self.buf = self.stash
       } else {
-        self.hidx.replace(idx + 1)
-        self.buf.replace(history[idx + 1])
+        self.hidx = idx + 1
+        self.buf = history[idx + 1]
       }
-      self.pos.replace(self.buf.read().length())
+      self.pos = self.buf.length()
       self.render()
     }
   }
@@ -491,9 +491,9 @@ struct Editor {
   // fresh, the cursor walked back left to its own column — the
   // columns the text after the cursor occupies.
   def render() Void {
-    const buf = self.buf.read()
-    os.write(2, ctrl("[2K") + "\r" + self.prompt.read() + buf)
-    const after = display_width(buf.substring(self.pos.read(), buf.length() - self.pos.read()))
+    const buf = self.buf
+    os.write(2, ctrl("[2K") + "\r" + self.prompt + buf)
+    const after = display_width(buf.substring(self.pos, buf.length() - self.pos))
     if after > 0 {
       os.write(2, ctrl("[" + after.to_string() + "D"))
     }
@@ -506,8 +506,8 @@ struct Editor {
   // space or a semicolon; the first word of the line completes as a
   // command, any later word as a file of the working directory.
   def complete(fd Int64) Void {
-    const buf = self.buf.read()
-    const pos = self.pos.read()
+    const buf = self.buf
+    const pos = self.pos
     var start = pos
     while start > 0 && byte_of(buf, start - 1) != 32 && byte_of(buf, start - 1) != 59 {
       start = start - 1
@@ -517,11 +517,11 @@ struct Editor {
     const shared = common_prefix(cands)
     var acted = false
     if cands.length() > 0 && shared.length() > prefix.length() {
-      self.buf.replace(buf.substring(0, start) + shared + buf.substring(pos, buf.length() - pos))
-      self.pos.replace(start + shared.length())
+      self.buf = buf.substring(0, start) + shared + buf.substring(pos, buf.length() - pos)
+      self.pos = start + shared.length()
       acted = true
     }
-    if !acted && cands.length() > 1 && self.last_tab.read() {
+    if !acted && cands.length() > 1 && self.last_tab {
       var row = ""
       for var k = 0; k < cands.length(); k = k + 1 {
         row = row + cands[k] + "  "
@@ -531,15 +531,15 @@ struct Editor {
       acted = true
     }
     if cands.length() == 0 || (acted && shared.length() == prefix.length() && cands.length() == 1) {
-      self.last_tab.replace(false)
+      self.last_tab = false
     } else {
-      self.last_tab.replace(!acted)
+      self.last_tab = !acted
     }
   }
 
   // The candidates a prefix names: a first word rides the command
   // vocabulary — the builtins, the session's own functions (the
-  // driver refreshes the box before every read), then every command
+  // driver refreshes the list before every read), then every command
   // the PATH serves; a later word rides the working directory's
   // names. Order is each source's own; a duplicate is one candidate
   // twice, harmless in a prefix walk.
@@ -552,7 +552,7 @@ struct Editor {
           out.push(roster[k])
         }
       }
-      const funcs = self.funcs.read()
+      const funcs = self.funcs
       for var k = 0; k < funcs.length(); k = k + 1 {
         if funcs[k].starts_with(prefix) {
           out.push(funcs[k])
