@@ -75,7 +75,7 @@ def show_values(values Array[record.Value]) String {
 // ---- the session ----
 
 def session(store record.Store, manager_pid Pid, id Int64) {
-  const eng = engine.Engine.new(store, [engine.locks.RemoteLocks.new(manager_pid, id)], [], Map.new())
+  const eng = engine.Engine.new(store, [engine.locks.RemoteLocks.new(manager_pid, id)], Map.new())
   session_loop(eng)
 }
 
@@ -154,7 +154,7 @@ case rocksdb.destroy_db(path) {
 case record.open(path) {
   (R.error, why) then { raise Exception.new(message: why) }
   (R.ok, store) then {
-    const seeder = engine.Engine.new(store, [], [], Map.new())
+    const seeder = engine.Engine.new(store, [], Map.new())
     run_or_die(seeder, "CREATE TABLE users (id BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL, score DOUBLE PRECISION)")
     run_or_die(seeder, "CREATE TABLE orders (id BIGINT NOT NULL PRIMARY KEY, total DOUBLE PRECISION)")
     run_or_die(seeder, "INSERT INTO users (id, name, score) VALUES (1, 'Ada', 95.5), (2, 'Grace', 88.0)")

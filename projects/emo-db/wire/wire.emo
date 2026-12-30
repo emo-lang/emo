@@ -97,7 +97,7 @@ def drain(pending Int64) Int64 {
 // open; end_session aborts an open transaction and releases the locks
 // the session held.
 def session(conn TcpConn, store record.Store, manager Pid, id Int64, opts Options, server Pid) Int64 {
-  const eng = engine.Engine.new(store, [engine.locks.RemoteLocks.new(manager, id)], [], Map.new())
+  const eng = engine.Engine.new(store, [engine.locks.RemoteLocks.new(manager, id)], Map.new())
   const rc = serve_session(conn, eng, opts)
   eng.end_session()
   case conn.close() {

@@ -32,7 +32,7 @@ def run_or_die(eng engine.Engine, sql String) {
 }
 
 def seed(store record.Store) {
-  const eng = engine.Engine.new(store, [], [], Map.new())
+  const eng = engine.Engine.new(store, [], Map.new())
   run_or_die(eng, "CREATE TABLE items (id BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL, price DOUBLE PRECISION)")
   run_or_die(eng, "INSERT INTO items (id, name, price) VALUES (1, 'Ada', 9.5), (2, 'Grace', 3.25), (3, 'Linus', NULL)")
   run_or_die(eng, "CREATE TABLE cold_items (id BIGINT, name TEXT, score DOUBLE PRECISION) STORE = COLUMN")
