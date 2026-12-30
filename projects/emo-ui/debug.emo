@@ -401,48 +401,48 @@ def unmounted_pointer() ui.Pointer {
 // `deliver_key` for a key on the focused field — the loop hands its
 // sink to `mount` and `ui.run` does not hand the loop back, so this is
 // the only way to step one event at a time from outside.
-struct Debug {
+class Debug {
   def init() {
     const trees Array[String] = []
-    self.trees = Box.new(trees)
-    self.sink = Box.new(unmounted())
-    self.pointer = Box.new(unmounted_pointer())
+    self.trees = trees
+    self.sink = unmounted()
+    self.pointer = unmounted_pointer()
     // The headless window (step 104): a fixed frame a caller sets by
     // hand, so a corpus reflows without a toolkit or wall time.
-    self.screen = Box.new(ui.ManualScreen.new(800.0, 600.0, 1.0))
+    self.screen = ui.ManualScreen.new(800.0, 600.0, 1.0)
   }
 
   def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
-    self.sink.replace(events)
-    self.pointer.replace(pointer)
-    self.trees.replace(self.trees.read().append(render(root)))
+    self.sink = events
+    self.pointer = pointer
+    self.trees = self.trees.append(render(root))
   }
 
   def window() ui.Window {
-    return self.screen.read().window()
+    return self.screen.window()
   }
 
   def resize(width Float64, height Float64, scale Float64) {
-    self.screen.read().resize(width, height, scale)
+    self.screen.resize(width, height, scale)
   }
 
   def patch(old ui.Node, next ui.Node) {
-    self.trees.replace(self.trees.read().append(render(next)))
+    self.trees = self.trees.append(render(next))
   }
 
   def run() {
   }
 
   def deliver(tag Int64) {
-    self.sink.read().deliver(tag, "", 0)
+    self.sink.deliver(tag, "", 0)
   }
 
   def deliver_text(tag Int64, text String) {
-    self.sink.read().deliver(tag, text, 0)
+    self.sink.deliver(tag, text, 0)
   }
 
   def deliver_key(tag Int64, key Int64) {
-    self.sink.read().deliver(tag, "", key)
+    self.sink.deliver(tag, "", key)
   }
 
   // A pointer event, stepped by hand: the kind, the canvas-local point,
@@ -450,10 +450,10 @@ struct Debug {
   // them.
   def point(tag Int64, kind Int64, x Float64, y Float64, dx Float64,
             dy Float64, mods Int64) {
-    self.pointer.read().point(tag, ui.pointer_code(kind, mods), x, y, dx, dy)
+    self.pointer.point(tag, ui.pointer_code(kind, mods), x, y, dx, dy)
   }
 
   def log() Array[String] {
-    return self.trees.read()
+    return self.trees
   }
 }

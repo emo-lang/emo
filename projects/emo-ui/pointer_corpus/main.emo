@@ -3,7 +3,7 @@
 // hosted target. The same `PointerEvent` value and the same one-tag-per-
 // name factory are what every backend's painter delivers into.
 
-struct P {
+struct PMsg {
   def init(kind Int64, x Float64, y Float64, dx Float64, dy Float64,
            mods Int64) {
     self.kind = kind
@@ -54,14 +54,14 @@ struct Model {
   }
 }
 
-def update(msg P, m Model) Model {
+def update(msg PMsg, m Model) Model {
   println("point ${msg.kind()} ${msg.x()} ${msg.y()} ${msg.dx()} ${msg.dy()} ${msg.mods()}")
   return Model.new(x: msg.x(), y: msg.y())
 }
 
 def view(reg ui.Registry, m Model) ui.Node {
   const tag = reg.on_pointer("chart", -> (e ui.PointerEvent) {
-    return P.new(kind: e.kind(), x: e.x(), y: e.y(), dx: e.dx(),
+    return PMsg.new(kind: e.kind(), x: e.x(), y: e.y(), dx: e.dx(),
       dy: e.dy(), mods: e.mods())
   })
   return ui.column([

@@ -280,10 +280,10 @@ def color_text(c Color) String {
   return "#" + c.to_int().to_string()
 }
 
-struct TextPainter {
+class TextPainter {
   def init(depth Int64) {
     self.depth = depth
-    self.lines = Box.new("")
+    self.lines = ""
   }
 
   def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Void {
@@ -306,11 +306,11 @@ struct TextPainter {
   }
 
   def add(s String) Void {
-    self.lines.replace(self.lines.read() + indent(self.depth) + s + "\n")
+    self.lines = self.lines + indent(self.depth) + s + "\n"
   }
 
   def text_of() String {
-    return self.lines.read()
+    return self.lines
   }
 }
 

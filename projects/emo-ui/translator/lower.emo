@@ -26,11 +26,11 @@
 // `Array[Node]` parameter, so a component that takes children declares
 // that array last.
 
-struct Lowerer {
+class Lowerer {
   def init() {
-    self.kids_n = Box.new(0)
-    self.src_n = Box.new(0)
-    self.idx_n = Box.new(0)
+    self.kids_n = 0
+    self.src_n = 0
+    self.idx_n = 0
   }
 
   // ---- entry ----
@@ -54,9 +54,9 @@ struct Lowerer {
   }
 
   def emit_def(v tree.ViewDef) String {
-    self.kids_n.replace(0)
-    self.src_n.replace(0)
-    self.idx_n.replace(0)
+    self.kids_n = 0
+    self.src_n = 0
+    self.idx_n = 0
     const out = v.header() + " {\n"
     const body = v.body()
     if body.is(tree.Container) {
@@ -304,18 +304,18 @@ struct Lowerer {
   // ---- counters and small helpers ----
 
   def fresh_kids() String {
-    self.kids_n.replace(self.kids_n.read() + 1)
-    return "__kids_" + self.kids_n.read().to_string()
+    self.kids_n = self.kids_n + 1
+    return "__kids_" + self.kids_n.to_string()
   }
 
   def fresh_src() String {
-    self.src_n.replace(self.src_n.read() + 1)
-    return "__src_" + self.src_n.read().to_string()
+    self.src_n = self.src_n + 1
+    return "__src_" + self.src_n.to_string()
   }
 
   def fresh_idx() String {
-    self.idx_n.replace(self.idx_n.read() + 1)
-    return "__i_" + self.idx_n.read().to_string()
+    self.idx_n = self.idx_n + 1
+    return "__i_" + self.idx_n.to_string()
   }
 
   def refuse(path String, what String) {
