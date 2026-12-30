@@ -61,16 +61,16 @@ const grace_ms = 5000
 const no_runs Array[Run] = []
 const no_states Array[JobState] = []
 
-struct Run {
+class Run {
   def init(pid Int64, job_name String, started_mono Int64, timeout_ms Int64, log_path String) {
     self.pid_v = pid
     self.job_name_v = job_name
     self.started_mono_v = started_mono
     self.timeout_ms_v = timeout_ms
     self.log_path_v = log_path
-    self.term_sent_v = Box.new(false)
-    self.kill_at_v = Box.new(0 - 1)
-    self.kill_sent_v = Box.new(false)
+    self.term_sent_v = false
+    self.kill_at_v = 0 - 1
+    self.kill_sent_v = false
   }
 
   def pid() Int64 { return self.pid_v }
@@ -78,36 +78,36 @@ struct Run {
   def started_mono() Int64 { return self.started_mono_v }
   def timeout_ms() Int64 { return self.timeout_ms_v }
   def log_path() String { return self.log_path_v }
-  def term_sent?() Bool { return self.term_sent_v.read() }
-  def kill_at() Int64 { return self.kill_at_v.read() }
-  def kill_sent?() Bool { return self.kill_sent_v.read() }
+  def term_sent?() Bool { return self.term_sent_v }
+  def kill_at() Int64 { return self.kill_at_v }
+  def kill_sent?() Bool { return self.kill_sent_v }
 
   def sent_term(kill_at_ms Int64) Void {
-    self.term_sent_v.replace(true)
-    self.kill_at_v.replace(kill_at_ms)
+    self.term_sent_v = true
+    self.kill_at_v = kill_at_ms
   }
 
   def sent_kill() Void {
-    self.kill_sent_v.replace(true)
-    self.kill_at_v.replace(0 - 1)
+    self.kill_sent_v = true
+    self.kill_at_v = 0 - 1
   }
 }
 
-struct JobState {
+class JobState {
   def init(job job.Job, next_ms Int64, boot_pending Bool, runs Array[Run]) {
     self.job_v = job
-    self.next_ms_v = Box.new(next_ms)
-    self.boot_pending_v = Box.new(boot_pending)
-    self.runs_v = Box.new(runs)
+    self.next_ms_v = next_ms
+    self.boot_pending_v = boot_pending
+    self.runs_v = runs
   }
 
   def job() job.Job { return self.job_v }
-  def next_ms() Int64 { return self.next_ms_v.read() }
-  def set_next_ms(ms Int64) Void { self.next_ms_v.replace(ms) }
-  def boot_pending?() Bool { return self.boot_pending_v.read() }
-  def set_boot_pending(b Bool) Void { self.boot_pending_v.replace(b) }
-  def runs() Array[Run] { return self.runs_v.read() }
-  def set_runs(rs Array[Run]) Void { self.runs_v.replace(rs) }
+  def next_ms() Int64 { return self.next_ms_v }
+  def set_next_ms(ms Int64) Void { self.next_ms_v = ms }
+  def boot_pending?() Bool { return self.boot_pending_v }
+  def set_boot_pending(b Bool) Void { self.boot_pending_v = b }
+  def runs() Array[Run] { return self.runs_v }
+  def set_runs(rs Array[Run]) Void { self.runs_v = rs }
 }
 
 def fresh_next(j job.Job, z zone.Zone, now_ms Int64) (R, Int64) {
@@ -264,35 +264,35 @@ def create(cfg job.Jobs, source String, clock Clock, log Log, tz zone.Zone, perm
   return (R.error, "emo-crond: unreachable")
 }
 
-struct Daemon {
+class Daemon {
   def init(states Array[JobState], clock Clock, log Log, tz zone.Zone, perm privs.Privs, state_dir String, jobs_path String, reload_ms Int64, source String, server control.Server) {
-    self.states_v = Box.new(states)
+    self.states_v = states
     self.clock_v = clock
     self.log_v = log
-    self.tz_v = Box.new(tz)
+    self.tz_v = tz
     self.perm_v = perm
     self.state_dir_v = state_dir
     self.jobs_path_v = jobs_path
     self.reload_ms_v = reload_ms
-    self.last_source_v = Box.new(source)
-    self.last_reload_v = Box.new(clock.mono_ms())
-    self.dirty_v = Box.new(false)
-    self.seq_v = Box.new(0)
-    self.stop_requested_v = Box.new(false)
+    self.last_source_v = source
+    self.last_reload_v = clock.mono_ms()
+    self.dirty_v = false
+    self.seq_v = 0
+    self.stop_requested_v = false
     self.server_v = server
   }
 
   def stop_requested?() Bool {
-    return self.stop_requested_v.read()
+    return self.stop_requested_v
   }
 
   def states() Array[JobState] {
-    return self.states_v.read()
+    return self.states_v
   }
 
   def job_names() Array[String] {
     const out ArrayBuilder[String] = ArrayBuilder.new()
-    const states = self.states_v.read()
+    const states = self.states_v
     for var i = 0; i < states.length(); i = i + 1 {
       out.push(states[i].job().name())
     }
@@ -301,7 +301,7 @@ struct Daemon {
 
   def active_pids() Array[Int64] {
     const out ArrayBuilder[Int64] = ArrayBuilder.new()
-    const states = self.states_v.read()
+    const states = self.states_v
     for var i = 0; i < states.length(); i = i + 1 {
       const runs = states[i].runs()
       for var r = 0; r < runs.length(); r = r + 1 {
@@ -322,7 +322,7 @@ struct Daemon {
   }
 
   def run_forever() Void {
-    self.log_v.info("daemon started", { "jobs": self.states_v.read().length().to_string(), "control": self.server_v.path() })
+    self.log_v.info("daemon started", { "jobs": self.states_v.length().to_string(), "control": self.server_v.path() })
     while !self.stop_requested?() {
       self.tick()
       if !self.stop_requested?() {
@@ -330,7 +330,7 @@ struct Daemon {
       }
     }
     self.server_v.close()
-    self.log_v.info("daemon stopped", { "jobs": self.states_v.read().length().to_string() })
+    self.log_v.info("daemon stopped", { "jobs": self.states_v.length().to_string() })
   }
 
   // Waits for a control connection with the next scheduling deadline as
@@ -375,7 +375,7 @@ struct Daemon {
   def next_wait_ms() Int64 {
     const now = self.clock_v.now_ms()
     var wait = 1000
-    const states = self.states_v.read()
+    const states = self.states_v
     for var i = 0; i < states.length(); i = i + 1 {
       const st = states[i]
       if st.boot_pending?() {
@@ -401,19 +401,19 @@ struct Daemon {
     if self.jobs_path_v.length() == 0 || self.reload_ms_v <= 0 {
       return
     }
-    if mono_ms - self.last_reload_v.read() < self.reload_ms_v {
+    if mono_ms - self.last_reload_v < self.reload_ms_v {
       return
     }
-    self.last_reload_v.replace(mono_ms)
+    self.last_reload_v = mono_ms
     case file.read(self.jobs_path_v) {
       (R.error, why) then {
         self.log_v.warn("reload read failed", { "error": why })
       }
       (R.ok, source) then {
-        if source == self.last_source_v.read() {
+        if source == self.last_source_v {
           return
         }
-        self.last_source_v.replace(source)
+        self.last_source_v = source
         case schema.load_source(source) {
           (R.error, why) then {
             self.log_v.error("reload failed", { "error": why })
@@ -432,7 +432,7 @@ struct Daemon {
   }
 
   def apply_reload(cfg job.Jobs, now_ms Int64) (R, String) {
-    var z = self.tz_v.read()
+    var z = self.tz_v
     if cfg.timezone() != z.name() {
       case zone.load(cfg.timezone()) {
         (R.error, why) then {
@@ -448,9 +448,9 @@ struct Daemon {
         return (R.error, why)
       }
       (R.ok, next_states) then {
-        self.tz_v.replace(z)
-        self.states_v.replace(next_states)
-        self.dirty_v.replace(true)
+        self.tz_v = z
+        self.states_v = next_states
+        self.dirty_v = true
         self.log_v.info("reloaded", { "entries": cfg.entries().length().to_string() })
         return (R.ok, "reloaded ${cfg.entries().length()} entries")
       }
@@ -459,7 +459,7 @@ struct Daemon {
   }
 
   def rebuild_states(cfg job.Jobs, now_ms Int64, z zone.Zone) (R, Array[JobState]) {
-    const old_states = self.states_v.read()
+    const old_states = self.states_v
     const out ArrayBuilder[JobState] = ArrayBuilder.new()
     var names Array[String] = []
     const entries = cfg.entries()
@@ -506,7 +506,7 @@ struct Daemon {
   }
 
   def reap(mono_ms Int64) Void {
-    const states = self.states_v.read()
+    const states = self.states_v
     for var i = 0; i < states.length(); i = i + 1 {
       const st = states[i]
       const runs = st.runs()
@@ -544,7 +544,7 @@ struct Daemon {
   }
 
   def check_timeouts(mono_ms Int64) Void {
-    const states = self.states_v.read()
+    const states = self.states_v
     for var i = 0; i < states.length(); i = i + 1 {
       const runs = states[i].runs()
       for var r = 0; r < runs.length(); r = r + 1 {
@@ -569,26 +569,26 @@ struct Daemon {
   }
 
   def fire_due(now_ms Int64, mono_ms Int64) Void {
-    const states = self.states_v.read()
+    const states = self.states_v
     for var i = 0; i < states.length(); i = i + 1 {
       const st = states[i]
       const j = st.job()
       if st.boot_pending?() {
         st.set_boot_pending(false)
         const _ = self.start_job(st, now_ms, mono_ms)
-        self.dirty_v.replace(true)
+        self.dirty_v = true
       } else {
         const due = st.next_ms()
         if due >= 0 && due <= now_ms {
           const _ = self.start_job(st, now_ms, mono_ms)
-          case zone.next_utc(j.schedule(), self.tz_v.read(), now_ms) {
+          case zone.next_utc(j.schedule(), self.tz_v, now_ms) {
             (R.ok, t) then { st.set_next_ms(t) }
             (R.error, why) then {
               st.set_next_ms(0 - 1)
               self.log_v.error("no next run", { "job": j.name(), "error": why })
             }
           }
-          self.dirty_v.replace(true)
+          self.dirty_v = true
         }
       }
     }
@@ -610,8 +610,8 @@ struct Daemon {
         }
       }
     }
-    const seq = self.seq_v.read() + 1
-    self.seq_v.replace(seq)
+    const seq = self.seq_v + 1
+    self.seq_v = seq
     const user = j.user()
     var cwd = j.cwd()
     var uid = 0
@@ -677,7 +677,7 @@ struct Daemon {
   }
 
   def run_now(name String) (R, String) {
-    const states = self.states_v.read()
+    const states = self.states_v
     const idx = find_state_index(states, name)
     if idx < 0 {
       return (R.error, "emo-crond: job `${name}` not found")
@@ -692,7 +692,7 @@ struct Daemon {
     case file.read(self.jobs_path_v) {
       (R.error, why) then { return (R.error, why) }
       (R.ok, source) then {
-        self.last_source_v.replace(source)
+        self.last_source_v = source
         case schema.load_source(source) {
           (R.error, why) then { return (R.error, why) }
           (R.ok, cfg) then {
@@ -705,10 +705,10 @@ struct Daemon {
   }
 
   def build_status() String {
-    const tz = self.tz_v.read()
+    const tz = self.tz_v
     var out = "pid: ${os.getpid()}\n"
     out = out + "timezone: ${tz.name()}\n"
-    const states = self.states_v.read()
+    const states = self.states_v
     out = out + "jobs: ${states.length()}\n"
     for var i = 0; i < states.length(); i = i + 1 {
       const st = states[i]
@@ -737,7 +737,7 @@ struct Daemon {
       return (true, self.build_status())
     }
     if cmd == "stop" {
-      self.stop_requested_v.replace(true)
+      self.stop_requested_v = true
       return (true, "stopping\n")
     }
     if cmd == "reload" {
@@ -760,12 +760,12 @@ struct Daemon {
   }
 
   def persist_if_dirty() Void {
-    if !self.dirty_v.read() {
+    if !self.dirty_v {
       return
     }
-    self.dirty_v.replace(false)
+    self.dirty_v = false
     const pairs ArrayBuilder[(String, Int64)] = ArrayBuilder.new()
-    const states = self.states_v.read()
+    const states = self.states_v
     for var i = 0; i < states.length(); i = i + 1 {
       const st = states[i]
       if !st.job().schedule().is_boot() && st.next_ms() >= 0 {
