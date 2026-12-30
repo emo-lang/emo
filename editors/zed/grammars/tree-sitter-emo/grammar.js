@@ -36,6 +36,7 @@ module.exports = grammar({
       $.foreign_def_declaration,
       $.def_declaration,
       $.struct_declaration,
+      $.class_declaration,
       $.emo_declaration,
       $.interface_declaration,
       $.enum_declaration,
@@ -64,6 +65,14 @@ module.exports = grammar({
 
     struct_declaration: $ => seq(
       'struct',
+      field('name', $.type_identifier),
+      '{',
+      repeat($.def_declaration),
+      '}',
+    ),
+
+    class_declaration: $ => seq(
+      'class',
       field('name', $.type_identifier),
       '{',
       repeat($.def_declaration),
@@ -108,10 +117,13 @@ module.exports = grammar({
       field('type', $.type),
     ),
 
-    type: $ => choice(
-      $._named_type_path,
-      $.applied_type,
-      $.tuple_type,
+    type: $ => seq(
+      choice(
+        $._named_type_path,
+        $.applied_type,
+        $.tuple_type,
+      ),
+      optional('?'),
     ),
 
     _named_type_path: $ => choice(

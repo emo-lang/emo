@@ -32,6 +32,7 @@ C 后端直接经 C ABI 调用该符号——没有包装器生成器。能力�
 - **参数**可以是 `Float64`、`String`、`Bool`、`Int64`(指针长度，承载不透明句柄)、单方法 interface(回调)，或 struct shape。
 - **返回**可以是 `Float64`、`String`、`Bool`、`Int64`、`Void`——"只管发不管回"调用的形状——或由可编组类型组成的 tuple。
 - **Struct shape** 按值跨越。tuple 参数就是一个 C `struct`，成员按顺序是各元素类型，嵌套 tuple 在 struct 里再嵌一个 struct;carrier struct 是同一个形状换成 struct 来写——每个字段按顺序赋值给同名的 init 参数，且每个字段都留在该档位内。复合**返回**以 tuple 跨回; struct 类型的返回被拒绝("name the tuple")，因为 C 值无法携带对象身份。相同布局共用一个 `typedef`。
+- **class 引用不能跨越 C ABI。** `class` 是可变身份对象，作为参数或返回值都会在检查期被拒绝（E4200）；带 class 字段的 struct 同样被拒绝。跨界时请使用显式句柄、id 或 `Bytes`。
 - **回调**：interface 类型的参数展开为两个相邻的 C 参数，函数指针与不透明 `void *userdata`。回调的 C 签名是该方法编组后的参数后接末尾的 `void *userdata`，生成的 trampoline 经 `emo_send` 派发。interface 保持单方法且留在编组档位内。
 
 程序导出的每一份外部可达声明——def、foreign 符号、尾调用簇、struct 构造器与方法，以及 struct typedef——还会写入 `.emo-build/emo_defs.h`，FFI shim 以此对着编译器自己的声明编译：任何一侧漂移的签名都会在 cc 时报错，而不是在运行时静默出错。

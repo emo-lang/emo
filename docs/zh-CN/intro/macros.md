@@ -50,16 +50,16 @@ def double(n Int64) Int64 {
 
 ## struct 应用
 
-应用的座位扩到 struct：`// @derive_eq` 写在 `struct` 上方，把 struct 树交给宏;宏读取字段列表(`Syntax.fields`、`Syntax.field_name`——名字;AST 不携带字段类型)，返回变换后的 struct ——`Syntax.with_methods(struct, methods)` 把生成的 def 追加为普通方法，随模块一起检查。`Syntax.name` 应答 struct 名;`Syntax.new_param`、`Syntax.named_type`、`Syntax.self_expr`、`Syntax.bin_eq`、`Syntax.bin_and`、`Syntax.member` 构造生成体。角色侧仍是 def 专属——`// #macro` 写在 struct 上是错误，应用写在其他 item 上也是错误。
+应用的座位扩到 `struct` 与 `class` 声明：`// @eq` 写在任一者上方，把声明树交给宏;宏读取字段列表(`Syntax.fields`、`Syntax.field_name`——名字;AST 不携带字段类型)，返回变换后的声明 ——`Syntax.with_methods(struct, methods)` 把生成的 def 追加为普通方法，随模块一起检查。`Syntax.name` 应答声明名;`Syntax.new_param`、`Syntax.named_type`、`Syntax.self_expr`、`Syntax.bin_eq`、`Syntax.bin_and`、`Syntax.member` 构造生成体。角色侧仍是 def 专属——`// #macro` 写在 struct 或 class 上是错误，应用写在其他 item 上也是错误。
 
-完整实例在 [`examples/derive_eq_macro_demo`](../../../examples/derive_eq_macro_demo/main.emo)：`@derive_eq` 生成把每个字段成对比较的 `eq?` 方法——生成的判等不可能遗漏 struct 声明的任何字段，这正是此机制要消除的漂移。
+完整实例在 [`examples/eq_macro_demo`](../../../examples/eq_macro_demo/main.emo)：`@eq` 生成把每个字段成对比较的 `eq?` 方法——生成的判等不可能遗漏 struct 声明的任何字段，这正是此机制要消除的漂移。
 
-宏体是自足的：只引用自己的参数、`Syntax` 命名空间与内置。编译器在任何宏体运行之前检查宏域(`#macro` def 与应用的编译期参数)，展开之后检查整个模块——调用点引用了派生不产出的方法，就在那里失败。
+宏体是自足的：只引用自己的参数、`Syntax` 命名空间与内置。编译器在任何宏体运行之前检查宏域(`#macro` def 与应用的编译期参数)，展开之后检查整个模块——调用点引用了宏不产出的方法，就在那里失败。
 
 ## 跨模块宏
 
-宏模块是普通模块，其 `#macro` def 没有运行期存在：应用通过程序的宏表解析，拼写是限定的，与值引用同一路径形状——一个模块里的 `// @eq_macros.derive_eq` 应用兄弟模块 `eq_macros.emo` 里声明的宏。裸名 `@macro` 只在声明模块内解析，同名的本地宏遮蔽外部宏。编译期参数检查跨模块成立(个数与类型对外部宏的已声明参数)，自足规则对一切宏体成立。跨包宏遵循 E5008 的可见性规则：另一个包里的宏只有在应用方所在包于 `deps` 里声明了那个包时才可用（根项目可见自己的模块与直接依赖;传递依赖的宏保持隐藏），越过未声明边界会以 E5008 拒绝。完整实例在 [`examples/derive_shared_macro_demo`](../../../examples/derive_shared_macro_demo/main.emo)：一次编写，另一个模块里的两个 struct 应用。
+宏模块是普通模块，其 `#macro` def 没有运行期存在：应用通过程序的宏表解析，拼写是限定的，与值引用同一路径形状——一个模块里的 `// @eq_macros.eq` 应用兄弟模块 `eq_macros.emo` 里声明的宏。裸名 `@macro` 只在声明模块内解析，同名的本地宏遮蔽外部宏。编译期参数检查跨模块成立(个数与类型对外部宏的已声明参数)，自足规则对一切宏体成立。跨包宏遵循 E5008 的可见性规则：另一个包里的宏只有在应用方所在包于 `deps` 里声明了那个包时才可用（根项目可见自己的模块与直接依赖;传递依赖的宏保持隐藏），越过未声明边界会以 E5008 拒绝。完整实例在 [`examples/shared_eq_macro_demo`](../../../examples/shared_eq_macro_demo/main.emo)：一次编写，另一个模块里的两个 struct 应用。
 
 ## 宏不是什么
 
-运行期代码生成——`eval`、开放 struct、`method_missing`——被拒绝作为语言机制：检查时刻不存在的生成代码无法被检查，每个运行时背一个解释器会拖垮 freestanding target，运行期结构会废掉类型反馈的性能故事。Emo 的运行期扩展单元已经存在：def 是一等值(`Block`)，分发表是 `Map`，操作系统级扩展单元是进程。宏补上的是编译期那一半——派生、编译期检查的 DSL，以及按签名手写 wrapper 的漂移样板。
+运行期代码生成——`eval`、开放 struct、`method_missing`——被拒绝作为语言机制：检查时刻不存在的生成代码无法被检查，每个运行时背一个解释器会拖垮 freestanding target，运行期结构会废掉类型反馈的性能故事。Emo 的运行期扩展单元已经存在：def 是一等值(`Block`)，分发表是 `Map`，操作系统级扩展单元是进程。宏补上的是编译期那一半——编译期生成、检查的 DSL，以及按签名手写 wrapper 的漂移样板。

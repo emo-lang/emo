@@ -69,6 +69,10 @@ widest tier:
   back as a tuple; a struct-typed return refuses ("name the tuple"),
   because a C value cannot carry an object identity. Identical layouts
   share one `typedef`.
+- **Class references cannot cross the C ABI.** A `class` is a mutable
+  identity object; it is refused as a parameter or return at check time
+  (E4200), as are structs with class-typed fields. Pass an explicit handle,
+  id, or `Bytes` across the boundary instead.
 - **Callbacks**: an interface-typed parameter expands to two adjacent C
   parameters, the function pointer and an opaque `void *userdata`. The
   callback's C signature is the method's marshaled parameters followed by

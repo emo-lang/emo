@@ -18,7 +18,7 @@ Reserved words are lowercase and case-sensitive. Their capitalized spellings
 | --- | --- |
 | `break` | Leaves the nearest enclosing loop. |
 | `case` | Pattern-matching statement. |
-| `class` | Reserved for mutable reference-type declarations (not implemented yet). |
+| `class` | Mutable reference-object declaration. |
 | `struct` | Immutable value type declaration. |
 | `const` | Immutable binding. |
 | `continue` | Skips to the next loop iteration. |
@@ -35,7 +35,7 @@ Reserved words are lowercase and case-sensitive. Their capitalized spellings
 | `raise` | Raises an `Exception`. |
 | `receive` | Selective receive from the process mailbox. |
 | `return` | Returns from a function. |
-| `self` | The current instance inside a struct method. |
+| `self` | The current instance inside a struct or class method. |
 | `then` | Introduces the body of a `case` or `receive` branch. |
 | `var` | Mutable block-scoped binding. |
 | `when` | Guard on a `case` or `receive` branch. |
@@ -48,9 +48,9 @@ Reserved words are lowercase and case-sensitive. Their capitalized spellings
   in `?` for a predicate; no other name may (see below).
 - **`struct`** declares an immutable value type. All fields come into existence
   through `self.x = ...` inside `init`, and structs have no inheritance.
-- **`class`** is reserved for mutable reference objects. Its semantics are not
-  implemented yet, and a `class` declaration is refused — use `struct` for an
-  immutable value type.
+- **`class`** declares a mutable reference object: identity, shared aliases,
+  writable fields after `init`, identity `==`, and optional references via
+  `Node?` / `P.none`. Classes have no inheritance either.
 - **`emo`** declares a function group — a named, stateless set of functions and
   constants: no instances, no fields, no `init`. Followed by a dot, `emo` heads
   the compiler's runtime namespace instead: `emo.file_read(path)` reaches the
@@ -210,13 +210,15 @@ literal tokens, so they are unavailable as names just like the keywords above.
 
 ## Names the compiler holds back
 
-Two uppercase names are built into every program and cannot be declared:
+Three uppercase names are built into every program and cannot be declared:
 
 - **`R`** — the built-in result enum, with members `ok` and `error`.
+- **`P`** — the built-in presence enum, with the single member `none` (`P.none` is the absence value for optional class references `Node?`; a bare `none` is still an ordinary identifier).
 - **`Exception`** — the built-in exception struct.
 
 Unlike the words in the list above, these are not lexer keywords; the checker
-refuses a struct, interface, enum, or function group declared with either name.
+refuses a struct, class, interface, enum, or function group declared with any of
+these names.
 
 The built-in functions hold their names the same way: `println`, `printf`,
 `self_pid`, `halt`, `fence`, `expect_equal`, `expect_true`, `expect_false`,

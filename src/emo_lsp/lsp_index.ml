@@ -31,6 +31,7 @@ module Kind = struct
   let variable = 13
   let constant = 14
   let struct_ = 23
+  let class_ = 5
   let enum_member = 22
   let type_parameter = 26
 end
@@ -55,6 +56,7 @@ let rec type_decl_to_string (t : Ast.type_decl) : string =
       n ^ "[" ^ String.concat ", " (List.map type_decl_to_string args) ^ "]"
   | Ast.Tuple_type ts ->
       "(" ^ String.concat ", " (List.map type_decl_to_string ts) ^ ")"
+  | Ast.Optional_type t -> type_decl_to_string t ^ "?"
 
 let params_to_string (ps : Ast.param list) : string =
   String.concat ", "
@@ -87,6 +89,13 @@ let struct_signature (c : Ast.struct_def) : string =
   "struct " ^ c.Ast.struct_name
   ^
   match c.Ast.struct_type_params with
+  | [] -> ""
+  | params -> "[" ^ String.concat ", " params ^ "]"
+
+let class_signature (c : Ast.class_def) : string =
+  "class " ^ c.Ast.class_name
+  ^
+  match c.Ast.class_type_params with
   | [] -> ""
   | params -> "[" ^ String.concat ", " params ^ "]"
 
@@ -169,6 +178,35 @@ let collect_items ~(file : string) ~(module_path : string list)
                    ~file ~span:f.Ast.field_span
                    ~container:(Some c.Ast.struct_name) ~module_path ~local:false))
             (struct_fields c)
+      | Ast.Item_class c ->
+          add
+            (mk ~name:c.Ast.class_name ~kind:Kind.class_
+               ~detail:(class_signature c) ~file ~span:c.Ast.class_span
+               ~container:None ~module_path ~local:false);
+          Option.iter
+            (fun init ->
+              add
+                (mk ~name:"init" ~kind:Kind.constructor
+                   ~detail:
+                     ("def init(" ^ params_to_string init.Ast.def_params ^ ")")
+                   ~file ~span:init.Ast.def_span
+                   ~container:(Some c.Ast.class_name) ~module_path ~local:false))
+            c.Ast.class_init;
+          List.iter
+            (fun m ->
+              add
+                (mk ~name:m.Ast.def_name ~kind:Kind.method_
+                   ~detail:(def_signature m) ~file ~span:m.Ast.def_span
+                   ~container:(Some c.Ast.class_name) ~module_path ~local:false))
+            c.Ast.class_methods;
+          List.iter
+            (fun (f : Ast.field) ->
+              add
+                (mk ~name:f.Ast.field_name ~kind:Kind.field
+                   ~detail:("field " ^ f.Ast.field_name)
+                   ~file ~span:f.Ast.field_span
+                   ~container:(Some c.Ast.class_name) ~module_path ~local:false))
+            c.Ast.class_fields
       | Ast.Item_interface i ->
           add
             (mk ~name:i.Ast.interface_name ~kind:Kind.interface
@@ -340,6 +378,11 @@ let collect_locals ~(file : string) ~(module_path : string list)
             (fun i -> walk_def ~container:c.Ast.struct_name i)
             c.Ast.struct_init;
           List.iter (walk_def ~container:c.Ast.struct_name) c.Ast.struct_methods
+      | Ast.Item_class c ->
+          Option.iter
+            (fun i -> walk_def ~container:c.Ast.class_name i)
+            c.Ast.class_init;
+          List.iter (walk_def ~container:c.Ast.class_name) c.Ast.class_methods
       | Ast.Item_emo_group g ->
           List.iter (walk_def ~container:g.Ast.group_name) g.Ast.group_defs
       | _ -> ())

@@ -28,6 +28,9 @@ type t =
      struct's type arguments when it declares type parameters: one entry per
      parameter, [Unknown] where a use has not settled it, and none for a
      struct that declares none (docs/intro/type-system.md) *)
+  | ClassType of string * t list
+  | OptionalType of t
+  | PNone
   | InterfaceType of string
   | EnumType of string
   | ArrayType of t
@@ -84,6 +87,13 @@ let rec type_text home = function
       named home c ^ "["
       ^ String.concat ", " (List.map (type_text home) args)
       ^ "]"
+  | ClassType (c, []) -> named home c
+  | ClassType (c, args) ->
+      named home c ^ "["
+      ^ String.concat ", " (List.map (type_text home) args)
+      ^ "]"
+  | OptionalType t -> type_text home t ^ "?"
+  | PNone -> "P.none"
   | InterfaceType i -> named home i
   | EnumType e -> named home e
   | ArrayType e -> "Array[" ^ type_text home e ^ "]"
@@ -123,6 +133,7 @@ type struct_info = {
 type ctx = {
   file : string;
   structs : (string, struct_info) Hashtbl.t;
+  classes : (string, struct_info) Hashtbl.t;
   interfaces : (string, (string * (string * t) list * t) list) Hashtbl.t;
   enums : (string, string list) Hashtbl.t;
   groups :
@@ -464,6 +475,24 @@ let struct_instance_type ctx (q : string) : t =
 let struct_at_own_params (c : Ast.struct_def) (q : string) : t =
   StructType (q, List.map (fun p -> TypeParam p) c.Ast.struct_type_params)
 
+let class_arity ctx (q : string) : int =
+  match Hashtbl.find_opt ctx.classes q with
+  | Some info -> List.length info.ctype_params
+  | None -> 0
+
+let class_instance_type ctx (q : string) : t =
+  ClassType (q, List.init (class_arity ctx q) (fun _ -> Unknown))
+
+let class_at_own_params (c : Ast.class_def) (q : string) : t =
+  ClassType (q, List.map (fun p -> TypeParam p) c.Ast.class_type_params)
+
+let with_class_type_params ctx (c : Ast.class_def) (body : unit -> 'a) : 'a =
+  let was = !(ctx.type_params) in
+  ctx.type_params := c.Ast.class_type_params;
+  let result = body () in
+  ctx.type_params := was;
+  result
+
 (* Reads [body] with struct [c]'s own type parameters in scope — its
    signatures and its bodies, where a local annotation may name them. *)
 let with_type_params ctx (c : Ast.struct_def) (body : unit -> 'a) : 'a =
@@ -502,6 +531,7 @@ let builtin_type_name (name : string) : bool =
       "List";
       "ArrayBuilder";
       "R";
+      "P";
       "Exception";
     ]
 
@@ -532,6 +562,7 @@ let resolve_type_ref ctx span (ref_ : string) : t option =
         check_internal_type_path ctx span owner;
         let q = qualify_path owner name in
         if Hashtbl.mem ctx.structs q then Some (struct_instance_type ctx q)
+        else if Hashtbl.mem ctx.classes q then Some (class_instance_type ctx q)
         else if Hashtbl.mem ctx.interfaces q then Some (InterfaceType q)
         else if Hashtbl.mem ctx.enums q then Some (EnumType q)
         else None
@@ -665,6 +696,20 @@ let rec decl_to_type ?(lenient = false) ctx
                  got);
             bare)
           else StructType (q, List.map (decl_to_type ~lenient ctx) args)
+      | Some (ClassType (q, _) as bare) ->
+          let arity = class_arity ctx q in
+          let got = List.length args in
+          if arity = 0 then (
+            report ctx span "E4034"
+              (Printf.sprintf "class `%s` takes no type arguments" name);
+            bare)
+          else if got <> arity then (
+            report ctx span "E4034"
+              (Printf.sprintf "`%s` takes %d type argument%s, got %d" name arity
+                 (if arity = 1 then "" else "s")
+                 got);
+            bare)
+          else ClassType (q, List.map (decl_to_type ~lenient ctx) args)
       | Some ((InterfaceType _ | EnumType _) as other) ->
           report ctx span "E4034"
             (Printf.sprintf "`%s` takes no type arguments" name);
@@ -674,6 +719,17 @@ let rec decl_to_type ?(lenient = false) ctx
           report ctx span "E4005" (Printf.sprintf "unknown type `%s`" name);
           Unknown)
   | Ast.Tuple_type ts -> TupleType (List.map (decl_to_type ~lenient ctx) ts)
+  | Ast.Optional_type inner -> (
+      match decl_to_type ~lenient ctx inner with
+      | ClassType (q, args) -> OptionalType (ClassType (q, args))
+      | Unknown when lenient -> OptionalType Unknown
+      | Unknown -> Unknown
+      | other ->
+          report ctx span "E4004"
+            (Printf.sprintf
+               "optional `?` applies only to class references, got %s"
+               (type_text ctx.current other));
+          Unknown)
 
 (* ---- Type parameters (docs/intro/type-system.md) ----
 
@@ -707,6 +763,10 @@ let rec infer_type_args (params : string list) (declared : t) (actual : t) :
   | StructType (c, ds), StructType (c', as_)
     when String.equal c c' && List.length ds = List.length as_ ->
       List.concat (List.map2 (infer_type_args params) ds as_)
+  | ClassType (c, ds), ClassType (c', as_)
+    when String.equal c c' && List.length ds = List.length as_ ->
+      List.concat (List.map2 (infer_type_args params) ds as_)
+  | OptionalType d, OptionalType a -> infer_type_args params d a
   | FuncType (dps, dr), FuncType (aps, ar)
     when List.length dps = List.length aps ->
       List.concat
@@ -726,6 +786,8 @@ let subst_type_params (params : string list) (args : t list) (t : t) : t =
       | TypeParam p as tp -> (
           match List.assoc_opt p binding with Some a -> a | None -> tp)
       | StructType (c, ds) -> StructType (c, List.map sub ds)
+      | ClassType (c, ds) -> ClassType (c, List.map sub ds)
+      | OptionalType t -> OptionalType (sub t)
       | ArrayType e -> ArrayType (sub e)
       | MapType (k, v) -> MapType (sub k, sub v)
       | TupleType ts -> TupleType (List.map sub ts)
@@ -821,6 +883,58 @@ let struct_info_of ctx (c : Ast.struct_def) : struct_info =
     cfields = List.map (fun f -> f.Ast.field_name) c.Ast.struct_fields;
   }
 
+let class_info_of ctx (c : Ast.class_def) : struct_info =
+  List.iter
+    (fun p ->
+      if builtin_type_name p then
+        report ctx c.Ast.class_span "E4035"
+          (Printf.sprintf
+             "the type parameter `%s` names a built-in type; a type parameter \
+              needs a name of its own"
+             p))
+    c.Ast.class_type_params;
+  let methods, cinit_params =
+    with_class_type_params ctx c (fun () ->
+        let methods =
+          List.map
+            (fun d ->
+              let mret =
+                match d.Ast.def_return with
+                | Some r -> decl_to_type ctx r
+                | None ->
+                    if String.equal d.Ast.def_name "init" then Unknown
+                    else Void
+              in
+              ( d.Ast.def_name,
+                {
+                  mparams =
+                    List.map
+                      (fun p ->
+                        (p.Ast.param_name, decl_to_type ctx p.Ast.param_type))
+                      d.Ast.def_params;
+                  mret;
+                  mdef = d;
+                } ))
+            c.Ast.class_methods
+        in
+        let cinit_params =
+          Option.map
+            (fun init ->
+              List.map
+                (fun p -> (p.Ast.param_name, decl_to_type ctx p.Ast.param_type))
+                init.Ast.def_params)
+            c.Ast.class_init
+        in
+        (methods, cinit_params))
+  in
+  {
+    cname = qualify_path ctx.current c.Ast.class_name;
+    ctype_params = c.Ast.class_type_params;
+    cinit_params;
+    cmethods = methods;
+    cfields = List.map (fun f -> f.Ast.field_name) c.Ast.class_fields;
+  }
+
 (* One suggestion for a misspelled member: the closest declared name
    within two edits — `to_str` for `to_string`, `lenght` for `length`. *)
 let near_miss (name : string) (declared : string list) : string option =
@@ -867,12 +981,11 @@ let interface_sigs_of ctx (i : Ast.interface_def) :
         ret ))
     i.Ast.interface_methods
 
-(* Pass one: gather every declaration the checker reasons about. *)
-(* The built-in `R` enum's members: whichever table a check answers
-   declaration lookups from carries them, whether or not any module
-   declares an enum. *)
+(* The built-in enums: whichever table a check answers declaration lookups
+   from carries them, whether or not any module declares an enum. *)
 let seed_r_enum (enums : (string, string list) Hashtbl.t) =
-  Hashtbl.replace enums "R" [ "ok"; "error" ]
+  Hashtbl.replace enums "R" [ "ok"; "error" ];
+  Hashtbl.replace enums "P" [ "none" ]
 
 (* The functions every program sees built in, the same on every target:
    name, parameters, result. The base environment binds them, and no def
@@ -903,6 +1016,7 @@ let report_reserved ctx span kind name what =
 let reserved_name ctx span kind name =
   match name with
   | "R" -> report_reserved ctx span kind name "the built-in `R` enum"
+  | "P" -> report_reserved ctx span kind name "the built-in `P` enum"
   | "Exception" ->
       report_reserved ctx span kind name "the built-in `Exception` struct"
   | _ -> ()
@@ -1063,6 +1177,15 @@ let collect ctx (items : Ast.item list) : unit =
           Hashtbl.replace ctx.structs
             (qualify_path ctx.current c.Ast.struct_name)
             (struct_info_of ctx c)
+      | Ast.Item_class c ->
+          reserved_name ctx c.Ast.class_span "class" c.Ast.class_name;
+          List.iter
+            (fun m ->
+              reserved_function_name ctx m.Ast.def_span "method" m.Ast.def_name)
+            c.Ast.class_methods;
+          Hashtbl.replace ctx.classes
+            (qualify_path ctx.current c.Ast.class_name)
+            (class_info_of ctx c)
       | Ast.Item_interface i ->
           reserved_name ctx i.Ast.interface_span "interface"
             i.Ast.interface_name;
@@ -1247,14 +1370,22 @@ let collect ctx (items : Ast.item list) : unit =
                     else
                       List.iter
                         (fun (pname, pty) ->
-                          if not (ffi_field_ty_ok pty) then
-                            report ctx span "E4200"
-                              (Printf.sprintf
-                                 "field `%s` of `%s` marshals only Float64, \
-                                  String, Bool, or Int64 (nested tuples \
-                                  included), not %s"
-                                 pname name
-                                 (type_text ctx.current pty)))
+                          match pty with
+                          | ClassType _ | OptionalType _ ->
+                              report ctx span "E4200"
+                                (Printf.sprintf
+                                   "field `%s` of `%s` is a class reference \
+                                    and cannot cross the C ABI"
+                                   pname name)
+                          | _ ->
+                              if not (ffi_field_ty_ok pty) then
+                                report ctx span "E4200"
+                                  (Printf.sprintf
+                                     "field `%s` of `%s` marshals only Float64, \
+                                      String, Bool, or Int64 (nested tuples \
+                                      included), not %s"
+                                     pname name
+                                     (type_text ctx.current pty)))
                         params)
             | None -> ()
           in
@@ -1277,6 +1408,12 @@ let collect ctx (items : Ast.item list) : unit =
                   match resolve_type_ref ctx span name with
                   | Some (InterfaceType q) -> callback_ok span q
                   | Some (StructType (q, _)) -> struct_shape_ok span q
+                  | Some (ClassType (q, _)) ->
+                      report ctx span "E4200"
+                        (Printf.sprintf
+                           "class `%s` is a reference object and cannot cross \
+                            the C ABI; pass a struct, tuple, or handle instead"
+                           (named ctx.current q))
                   | _ ->
                       if not (ffi_ok (Ast.Named_type name)) then
                         report ctx span "E4200"
@@ -1300,15 +1437,28 @@ let collect ctx (items : Ast.item list) : unit =
                 "a Bytes foreign return is refused — take an out-parameter (a \
                  Bytes the C side writes into) instead"
           | Ast.Tuple_type _ as desc when native -> struct_tuple_ok rspan desc
-          | Ast.Named_type name
-            when native
-                 && (Hashtbl.mem ctx.interfaces name
-                    || Hashtbl.mem ctx.structs name) ->
+          | Ast.Named_type name when native -> (
+              match resolve_type_ref ctx rspan name with
+              | Some (ClassType (q, _)) ->
+                  report ctx rspan "E4200"
+                    (Printf.sprintf
+                       "class `%s` is a reference object and cannot be a C ABI \
+                        return; return a tuple or struct shape instead"
+                       (named ctx.current q))
+              | Some ((StructType _ | InterfaceType _) as t) when t <> Unknown ->
+                  report ctx rspan "E4200"
+                    (Printf.sprintf
+                       "a compound foreign return crosses as a tuple type — name \
+                        the tuple, not `%s`"
+                       name)
+              | _ ->
+                  if not (ffi_return_ok (Ast.Named_type name)) then
+                    report ctx rspan "E4200"
+                      (Printf.sprintf "foreign return must be %s on this target"
+                         allowed_return))
+          | Ast.Optional_type _ when native ->
               report ctx rspan "E4200"
-                (Printf.sprintf
-                   "a compound foreign return crosses as a tuple type — name \
-                    the tuple, not `%s`"
-                   name)
+                "an optional class reference cannot be a C ABI return"
           | desc ->
               if not (ffi_return_ok desc) then
                 report ctx rspan "E4200"
@@ -1334,6 +1484,7 @@ let analyze ~file ~(source : string) : ctx * Ast.item list =
     {
       file;
       structs = Hashtbl.create 8;
+      classes = Hashtbl.create 8;
       interfaces = Hashtbl.create 8;
       groups = Hashtbl.create 8;
       enums = Hashtbl.create 8;
@@ -2605,9 +2756,12 @@ let child_scope env =
    `Cell[Int64]` conforms where its `get()` answers an Int64 and a
    `Cell[String]` does not. *)
 let rec structurally_conforms ctx cname (targs : t list) iname =
-  match
-    (Hashtbl.find_opt ctx.structs cname, Hashtbl.find_opt ctx.interfaces iname)
-  with
+  let info =
+    match Hashtbl.find_opt ctx.classes cname with
+    | Some info -> Some info
+    | None -> Hashtbl.find_opt ctx.structs cname
+  in
+  match (info, Hashtbl.find_opt ctx.interfaces iname) with
   | Some cls, Some sigs ->
       List.for_all
         (fun (m, iptypes, iret) ->
@@ -2649,6 +2803,16 @@ and conforms ctx actual expected =
       String.equal a b
       && (List.length as_ <> List.length bs
          || List.for_all2 (conforms ctx) as_ bs)
+  | ClassType (a, as_), ClassType (b, bs) ->
+      String.equal a b
+      && (List.length as_ <> List.length bs
+         || List.for_all2 (conforms ctx) as_ bs)
+  | ClassType (a, as_), OptionalType (ClassType (b, bs)) ->
+      String.equal a b
+      && (List.length as_ <> List.length bs
+         || List.for_all2 (conforms ctx) as_ bs)
+  | OptionalType a, OptionalType b -> conforms ctx a b
+  | PNone, OptionalType _ -> true
   | EnumType a, EnumType b -> String.equal a b
   | ArrayType a, ArrayType b -> conforms ctx a b
   | MapType (ka, va), MapType (kb, vb) ->
@@ -2664,6 +2828,7 @@ and conforms ctx actual expected =
       && List.for_all2 (fun (_, b) (_, a) -> conforms ctx a b) pb pa
       && conforms ctx ra rb
   | StructType (c, targs), InterfaceType i -> structurally_conforms ctx c targs i
+  | ClassType (c, targs), InterfaceType i -> structurally_conforms ctx c targs i
   | InterfaceType a, InterfaceType b -> String.equal a b
   | _, InterfaceType _ -> false
   | InterfaceType _, _ -> false
@@ -2830,9 +2995,24 @@ let provably_excluded ctx rt target =
   | StructType (c, targs), InterfaceType i ->
       (not (List.exists is_type_param targs))
       && not (structurally_conforms ctx c targs i)
+  | ClassType (a, _), ClassType (b, _) -> not (String.equal a b)
+  | ClassType (c, targs), InterfaceType i ->
+      (not (List.exists is_type_param targs))
+      && not (structurally_conforms ctx c targs i)
   | InterfaceType i, StructType (c, targs) ->
       (not (List.exists is_type_param targs))
       && not (structurally_conforms ctx c targs i)
+  | InterfaceType i, ClassType (c, targs) ->
+      (not (List.exists is_type_param targs))
+      && not (structurally_conforms ctx c targs i)
+  | OptionalType (ClassType (c, targs)), ClassType (d, _) ->
+      not (String.equal c d)
+      && (not (List.exists is_type_param targs))
+      && not (structurally_conforms ctx c targs d)
+  | OptionalType (ClassType (c, targs)), InterfaceType i ->
+      (not (List.exists is_type_param targs))
+      && not (structurally_conforms ctx c targs i)
+  | PNone, _ -> true
   | StructType _, EnumType _ -> true
   | EnumType a, EnumType b -> not (String.equal a b)
   | EnumType _, _ -> true
@@ -2886,6 +3066,15 @@ let rec types_clash ctx (a : t) (b : t) : bool =
                 || structurally_conforms ctx c cargs iname
                    && structurally_conforms ctx d dargs iname)
               ctx.interfaces false)
+  | ClassType (c, cargs), ClassType (d, dargs) ->
+      c <> d && Hashtbl.mem ctx.classes c && Hashtbl.mem ctx.classes d
+      && not
+           (Hashtbl.fold
+              (fun iname _ shared ->
+                shared
+                || structurally_conforms ctx c cargs iname
+                   && structurally_conforms ctx d dargs iname)
+              ctx.interfaces false)
   | ( (ArrayType a' | ListType a' | BoxType a' | AtomicType a' | BuilderType a'),
       (ArrayType b' | ListType b' | BoxType b' | AtomicType b' | BuilderType b')
     ) ->
@@ -2902,7 +3091,9 @@ let rec contains_any = function
       contains_any e
   | MapType (k, v) -> contains_any k || contains_any v
   | TupleType ts -> List.exists contains_any ts
-  | StructType (_, args) -> List.exists contains_any args
+  | StructType (_, args) | ClassType (_, args) ->
+      List.exists contains_any args
+  | OptionalType t -> contains_any t
   | FuncType (ps, r) ->
       List.exists (fun (_, t) -> contains_any t) ps || contains_any r
   | _ -> false
@@ -2915,7 +3106,9 @@ let rec contains_block = function
       contains_block e
   | MapType (k, v) -> contains_block k || contains_block v
   | TupleType ts -> List.exists contains_block ts
-  | StructType (_, args) -> List.exists contains_block args
+  | StructType (_, args) | ClassType (_, args) ->
+      List.exists contains_block args
+  | OptionalType t -> contains_block t
   | FuncType (ps, r) ->
       List.exists (fun (_, t) -> contains_block t) ps || contains_block r
   | _ -> false
@@ -3578,7 +3771,24 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
           report ctx span "E4003" "`self` is not defined here";
           Unknown)
   | Ast.Member (recv, name) -> (
-      if emo_receiver env recv then (
+      if
+        (match recv.Ast.desc with Ast.Type_ident "P" -> true | _ -> false)
+        && String.equal name "none"
+      then (
+        match expected with
+        | Some (OptionalType _ as t) -> t
+        | Some other ->
+            report ctx span "E4004"
+              (Printf.sprintf
+                 "`P.none` needs an optional class type, got %s"
+                 (type_text ctx.current other));
+            PNone
+        | None ->
+            report ctx span "E4004"
+              "`P.none` needs an optional class type — annotate it, like \
+               `const x Node? = P.none`";
+            PNone)
+      else if emo_receiver env recv then (
         match runtime_impl_type name with
         | Some t -> t
         | None ->
@@ -3695,6 +3905,30 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
                                      (named ctx.current c) name);
                                 Unknown
                             | None -> Unknown)
+                        | ClassType (c, targs) -> (
+                            match Hashtbl.find_opt ctx.classes c with
+                            | Some info when List.mem name info.cfields -> (
+                                match
+                                  Hashtbl.find_opt ctx.field_types (c, name)
+                                with
+                                | Some t ->
+                                    subst_type_params info.ctype_params targs t
+                                | None -> Unknown)
+                            | Some info ->
+                                report ctx span "E4001"
+                                  (Printf.sprintf "`%s` has no field `%s`"
+                                     (named ctx.current c) name);
+                                Unknown
+                            | None -> Unknown)
+                        | OptionalType _ ->
+                            report ctx span "E4001"
+                              ~hint:
+                                "narrow the optional value with `is` before \
+                                 reading a field"
+                              (Printf.sprintf
+                                 "an optional class reference has no field `%s`"
+                                 name);
+                            Unknown
                         | EnumType e -> (
                             match Hashtbl.find_opt ctx.enums e with
                             | Some members when List.mem name members ->
@@ -3788,7 +4022,9 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
         | Some (TupleType ts)
           when List.length ts = List.length es
                && List.exists
-                    (fun t -> contains_any t || contains_block t)
+                    (fun t ->
+                      contains_any t || contains_block t
+                      || match t with OptionalType _ -> true | _ -> false)
                     ts ->
             Some ts
         | _ -> None
@@ -3804,7 +4040,8 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
       let expected_elem =
         match expected with
         | Some (ArrayType elem)
-          when contains_any elem || contains_block elem ->
+          when contains_any elem || contains_block elem
+               || (match elem with OptionalType _ -> true | _ -> false) ->
             Some elem
         | _ -> None
       in
@@ -3824,7 +4061,9 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
         match expected with
         | Some (MapType (k, v))
           when contains_any k || contains_any v || contains_block k
-               || contains_block v ->
+               || contains_block v
+               || (match k with OptionalType _ -> true | _ -> false)
+               || (match v with OptionalType _ -> true | _ -> false) ->
             Some (k, v)
         | _ -> None
       in
@@ -4147,6 +4386,10 @@ and check_apply ctx env span what ft args : t =
   | StructType (c, _) ->
       report ctx span "E4009"
         (Printf.sprintf "a struct is not callable; use `%s.new`" c);
+      Unknown
+  | ClassType (c, _) ->
+      report ctx span "E4009"
+        (Printf.sprintf "a class is not callable; use `%s.new`" c);
       Unknown
   | AnyType ->
       report ctx span "E4009"
@@ -4725,16 +4968,42 @@ and check_method_call ctx env span recv mname args : t =
                   StructType (c, targs))
           | None -> Unknown)
       | StructType _, "is" -> one_expected Bool
-      | (StructType _ | InterfaceType _), _ when receiver_names_type recv ->
+      | ClassType (c, targs), "new" -> (
+          match Hashtbl.find_opt ctx.classes c with
+          | Some info -> (
+              match info.cinit_params with
+              | Some params ->
+                  let targs = learn_type_args info targs params arg_values in
+                  check_apply ctx env span (c ^ ".new")
+                    (FuncType
+                       ( List.map
+                           (fun (n, pt) ->
+                             (n, subst_type_params info.ctype_params targs pt))
+                           params,
+                         ClassType (c, targs) ))
+                    args
+              | None ->
+                  if List.length args > 0 then
+                    report ctx span "E4009"
+                      (Printf.sprintf
+                         "class `%s` declares no `init`; `new` takes no \
+                          arguments"
+                         (named ctx.current c));
+                  ClassType (c, targs))
+          | None -> Unknown)
+      | ClassType _, "is" -> one_expected Bool
+      | (StructType _ | ClassType _ | InterfaceType _), _
+        when receiver_names_type recv ->
           (* A method runs on an instance, and the receiver here is the
              type's own name — `Id.of(1)`, `shapes.Circle.area(1)` — with
              no instance under it. The wasm emitter used to answer such a call;
              the interpreter and c fail it at run time, and an interface has no
              dispatch to find on any of them. A def that needs no state is
-             declared in an `emo` group, never on a struct. *)
+             declared in an `emo` group, never on a struct or class. *)
           let kind, name =
             match base with
             | StructType (c, _) -> ("struct", c)
+            | ClassType (c, _) -> ("class", c)
             | InterfaceType i -> ("interface", i)
             | _ -> ("type", "")
           in
@@ -4751,6 +5020,30 @@ and check_method_call ctx env span recv mname args : t =
           Unknown
       | StructType (c, targs), _ -> (
           match Hashtbl.find_opt ctx.structs c with
+          | Some info -> (
+              match List.assoc_opt mname info.cmethods with
+              | Some mi ->
+                  let targs =
+                    learn_type_args info targs mi.mparams arg_values
+                  in
+                  note_type_args ctx env recv span c targs;
+                  check_apply ctx env span
+                    (c ^ "." ^ mname)
+                    (instance_method_type info targs mi)
+                    args
+              | None when String.equal mname "to_string" -> builtin0 String
+              | None ->
+                  report ctx span "E4001"
+                    ?hint:
+                      (Option.map
+                         (fun d -> Printf.sprintf "did you mean `%s`?" d)
+                         (near_miss mname (List.map fst info.cmethods)))
+                    (Printf.sprintf "NoMethodError: `%s` has no method `%s`"
+                       (named ctx.current c) mname);
+                  Unknown)
+          | None -> Unknown)
+      | ClassType (c, targs), _ -> (
+          match Hashtbl.find_opt ctx.classes c with
           | Some info -> (
               match List.assoc_opt mname info.cmethods with
               | Some mi ->
@@ -5548,8 +5841,31 @@ and check_part ctx env = function
   | Ast.Part_expr e -> ignore (check_expr ctx env e)
 
 and check_binary ctx env span op l r =
-  let lt = check_expr ctx env l in
-  let rt = check_expr ctx env r in
+  let is_pnone e =
+    match e.Ast.desc with
+    | Ast.Member ({ Ast.desc = Ast.Type_ident "P"; _ }, "none") -> true
+    | _ -> false
+  in
+  let lt, rt =
+    if is_pnone l then
+      let rt = check_expr ctx env r in
+      let lt =
+        match rt with
+        | OptionalType _ -> check_expr ~expected:rt ctx env l
+        | _ -> check_expr ctx env l
+      in
+      (lt, rt)
+    else
+      let lt = check_expr ctx env l in
+      let rt =
+        if is_pnone r then
+          match lt with
+          | OptionalType _ -> check_expr ~expected:lt ctx env r
+          | _ -> check_expr ctx env r
+        else check_expr ctx env r
+      in
+      (lt, rt)
+  in
   let numeric_pair_ok () =
     let is_num = function Int64 | Float64 | Unknown -> true | _ -> false in
     is_num lt && is_num rt
@@ -5749,6 +6065,17 @@ and narrowed_then_env ctx env cond =
         in
         let rt = check_expr ctx env recv in
         (match rt with
+        | OptionalType (ClassType (c, _))
+          when (match target_type with
+               | ClassType (c', _) -> String.equal c c'
+               | _ -> false) ->
+            ()
+        | OptionalType _ ->
+            if provably_excluded ctx rt target_type then
+              report ctx recv.Ast.span "E4011"
+                (Printf.sprintf "`%s` can never narrow to %s"
+                   (type_text ctx.current rt)
+                   (type_text ctx.current target_type))
         | StructType _ | InterfaceType _ | EnumType _ | Int64 | Byte | Float64
         | Bool | Char | String | Bytes | Pid | Ref | TcpConn | TcpListener
         | UdpSocket | Void | ArrayType _ | MapType _ | ListType _
@@ -5761,9 +6088,13 @@ and narrowed_then_env ctx env cond =
         | _ -> ());
         let narrows =
           match (rt, target_type) with
-          | (Unknown | AnyType), (StructType _ | InterfaceType _) ->
+          | (Unknown | AnyType), (StructType _ | ClassType _ | InterfaceType _) ->
               Some target_type
           | InterfaceType _, StructType _ -> Some target_type
+          | InterfaceType _, ClassType _ -> Some target_type
+          | OptionalType (ClassType (c, _)), ClassType (c', _)
+            when String.equal c c' ->
+              Some target_type
           | ( (Unknown | AnyType),
               ( Int64 | Byte | Float64 | Bool | Char | String | Bytes | Pid
               | Ref | TcpConn | TcpListener | UdpSocket | Void | ArrayType _
@@ -5837,7 +6168,7 @@ and note_type_args ctx env (recv : Ast.expr) (span : Emo_support.Span.t)
   match recv.Ast.desc with
   | Ast.Ident name -> (
       match lookup_env env name with
-      | Some { vtype = StructType (c', before); is_var = false; _ }
+      | Some { vtype = (StructType (c', before) | ClassType (c', before)); is_var = false; _ }
         when String.equal c c'
              && List.length before = List.length targs
              && List.exists2
@@ -5873,10 +6204,17 @@ and pin_type_args env (e : Ast.expr)
         | None -> None
       in
       match (lookup_env env name, taught) with
-      | ( Some ({ vtype = StructType (c, before); is_var = false; _ } as info),
+      | ( Some
+            (({ vtype = StructType (c, before); is_var = false; _ }
+             | { vtype = ClassType (c, before); is_var = false; _ }) as info),
           Some (_, _, targs) )
         when List.length before = List.length targs ->
-          bind env name { info with vtype = StructType (c, targs) }
+          let ty =
+            match info.vtype with
+            | ClassType _ -> ClassType (c, targs)
+            | _ -> StructType (c, targs)
+          in
+          bind env name { info with vtype = ty }
       | _ -> env)
   | None -> env
 
@@ -5965,6 +6303,14 @@ and joined_pin ctx span name (before : t) (from_then : t) (from_else : t) :
           | _ -> args
         in
         ( (fun args -> StructType (c, args)),
+          args,
+          List.combine (args_of from_then) (args_of from_else) )
+    | ClassType (c, args) when List.mem Unknown args ->
+        let args_of = function
+          | ClassType (c', args') when String.equal c c' -> args'
+          | _ -> args
+        in
+        ( (fun args -> ClassType (c, args)),
           args,
           List.combine (args_of from_then) (args_of from_else) )
     | _ -> ((fun _ -> before), [], [])
@@ -6081,6 +6427,7 @@ and type_decl_text (decl : Ast.type_decl) : string =
       name ^ "[" ^ String.concat ", " (List.map type_decl_text args) ^ "]"
   | Ast.Tuple_type ts ->
       "(" ^ String.concat ", " (List.map type_decl_text ts) ^ ")"
+  | Ast.Optional_type t -> type_decl_text t ^ "?"
 
 (* The type a binding takes: its annotation's when it carries one, the
    initializer's otherwise. The annotation is a claim the initializer
@@ -6372,28 +6719,21 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
              | None -> ())
          | _ -> ());
       env_after
-  | Ast.Assign { target; value } -> (
-      let expected =
-        match target.Ast.desc with
-        | Ast.Ident name -> (
+  | Ast.Assign { target; annotation; value } -> (
+      let ann_type = Option.map (decl_to_type ctx) annotation in
+      match target.Ast.desc with
+      | Ast.Ident name ->
+          let expected =
             match lookup_env env name with
             | Some info when info.is_var -> Some info.vtype
-            | _ -> None)
-        | Ast.Member ({ Ast.desc = Ast.Self; _ }, field) -> (
-            match lookup_env env "self" with
-            | Some { vtype = StructType (q, _); _ } ->
-                Hashtbl.find_opt ctx.field_types (q, field)
-            | _ -> None)
-        | _ -> None
-      in
-      let vt =
-        match expected with
-        | Some t -> check_expr ~expected:t ctx env value
-        | None -> check_expr ctx env value
-      in
-      match target.Ast.desc with
-      | Ast.Ident name -> (
-          match lookup_env env name with
+            | _ -> None
+          in
+          let vt =
+            match expected with
+            | Some t -> check_expr ~expected:t ctx env value
+            | None -> check_expr ctx env value
+          in
+          (match lookup_env env name with
           | Some info when script_binding ctx name info ->
               refuse_script_binding ctx span name;
               env
@@ -6419,43 +6759,163 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
               report ctx span "E4003"
                 (Printf.sprintf "`%s` is not defined" name);
               env)
-      | Ast.Member ({ Ast.desc = Ast.Self; _ }, field) ->
-          (* A field assignment (constructor-only, parser-checked). The
-             field is born with the type of its first assignment; a
-             later assignment on another path must store the same type,
-             so every struct-typed read — `self.width`, another module's
-             `ctx.plot_w` — answers one type. A native-typed field is
-             exact: its reads unbox the stored word by kind, and only a
-             value boxed as that kind reads back (an Int64 widened to
-             Float64 would store an Int64 word a Float64 read cannot
-             unbox). A dynamic-typed field takes any conforming value. *)
-          (match lookup_env env "self" with
-          | Some { vtype = StructType (q, _); _ } -> (
-              match Hashtbl.find_opt ctx.field_types (q, field) with
-              | None -> Hashtbl.replace ctx.field_types (q, field) vt
-              | Some declared ->
-                  check_open_literal ctx declared value;
-                  let stores =
-                    match declared with
-                    | Int64 | Float64 | Bool | Char | Byte | Pid | TcpConn
-                    | TcpListener | UdpSocket ->
-                        vt = declared
-                    | _ -> conforms ctx vt declared
+      | Ast.Member (recv, field) -> (
+          let field_store q targs =
+            let field_type declared =
+              subst_type_params
+                (match Hashtbl.find_opt ctx.classes q with
+                | Some info -> info.ctype_params
+                | None -> [])
+                targs declared
+            in
+            match Hashtbl.find_opt ctx.classes q with
+            | None -> ()
+            | Some info ->
+                if not (List.mem field info.cfields) then (
+                  report ctx span "E4001"
+                    (Printf.sprintf "`%s` has no field `%s`"
+                       (named ctx.current q) field);
+                  ignore (check_expr ctx env value))
+                else
+                  let is_self =
+                    match recv.Ast.desc with Ast.Self -> true | _ -> false
                   in
-                  if not stores then
+                  let in_init = is_self && env.in_init in
+                  let existing = Hashtbl.find_opt ctx.field_types (q, field) in
+                  let existing = Option.map field_type existing in
+                  let expected, declared =
+                    match ann_type with
+                    | Some ann ->
+                        if not in_init then
+                          report ctx span "E4004"
+                            "a class field type annotation is allowed only on \
+                             its first assignment in `init`";
+                        let declared =
+                          match existing with
+                          | Some old when not (conforms ctx ann old) ->
+                              report ctx span "E4004"
+                                (Printf.sprintf
+                                   "the field `%s` is already %s; its first \
+                                    assignment cannot redeclare it as %s"
+                                   field (type_text ctx.current old)
+                                   (type_text ctx.current ann));
+                              old
+                          | Some old -> old
+                          | None -> ann
+                        in
+                        (Some ann, declared)
+                    | None -> (existing, Option.value existing ~default:Unknown)
+                  in
+                  let vt =
+                    match expected with
+                    | Some t -> check_expr ~expected:t ctx env value
+                    | None -> check_expr ctx env value
+                  in
+                  check_open_literal ctx declared value;
+                  (match expected with
+                  | Some want ->
+                      if not (conforms ctx vt want) then
+                        report ctx span "E4004"
+                          (Printf.sprintf
+                             "cannot assign %s to the field `%s` of type %s"
+                             (type_text ctx.current vt) field
+                             (type_text ctx.current want))
+                  | None ->
+                      if vt <> PNone then
+                        Hashtbl.replace ctx.field_types (q, field) vt
+                      else Hashtbl.replace ctx.field_types (q, field) Unknown);
+                  if existing = None && in_init && ann_type <> None then
+                    match ann_type with
+                    | Some ann -> Hashtbl.replace ctx.field_types (q, field) ann
+                    | None -> ()
+          in
+          (match recv.Ast.desc with
+          | Ast.Self -> (
+              match lookup_env env "self" with
+              | Some { vtype = StructType (q, targs); _ } ->
+                  if not env.in_init then
+                    report ctx span "E2016"
+                      "struct fields are assigned only inside `init`";
+                  if annotation <> None then
                     report ctx span "E4004"
-                      (Printf.sprintf
-                         "cannot assign %s to the field `%s`, which `init` \
-                          first assigns %s"
-                         (type_text ctx.current vt) field
-                         (type_text ctx.current declared)))
-          | _ -> ());
-          env
+                      "a struct field takes its type from its initializer; \
+                       declare the type on a class field instead";
+                  let expected =
+                    Hashtbl.find_opt ctx.field_types (q, field)
+                    |> Option.map (subst_type_params
+                         (match Hashtbl.find_opt ctx.structs q with
+                         | Some info -> info.ctype_params
+                         | None -> [])
+                         targs)
+                  in
+                  let vt =
+                    match expected with
+                    | Some t -> check_expr ~expected:t ctx env value
+                    | None -> check_expr ctx env value
+                  in
+                  (match expected with
+                  | None -> Hashtbl.replace ctx.field_types (q, field) vt
+                  | Some declared ->
+                      check_open_literal ctx declared value;
+                      let stores =
+                        match declared with
+                        | Int64 | Float64 | Bool | Char | Byte | Pid | TcpConn
+                        | TcpListener | UdpSocket ->
+                            vt = declared
+                        | _ -> conforms ctx vt declared
+                      in
+                      if not stores then
+                        report ctx span "E4004"
+                          (Printf.sprintf
+                             "cannot assign %s to the field `%s`, which `init` \
+                              first assigns %s"
+                             (type_text ctx.current vt) field
+                             (type_text ctx.current declared)))
+              | Some { vtype = ClassType (q, targs); _ } ->
+                  field_store q targs
+              | Some { vtype = OptionalType _; _ } ->
+                  report ctx span "E4004"
+                    "narrow the optional class reference with `is` before \
+                     assigning a field";
+                  ignore (check_expr ctx env value)
+              | Some { vtype = Unknown; _ } | None ->
+                  ignore (check_expr ctx env value)
+              | Some { vtype = other; _ } ->
+                  report ctx span "E4001"
+                    (Printf.sprintf "%s has no field `%s`"
+                       (type_text ctx.current other) field);
+                  ignore (check_expr ctx env value))
+          | _ -> (
+              let rt = check_expr ctx env recv in
+              match rt with
+              | ClassType (q, targs) -> field_store q targs
+              | StructType (q, _) ->
+                  report ctx span "E2016"
+                    "struct fields are assigned only inside `init`";
+                  ignore (check_expr ctx env value)
+              | OptionalType _ ->
+                  report ctx span "E4004"
+                    "narrow the optional class reference with `is` before \
+                     assigning a field";
+                  ignore (check_expr ctx env value)
+              | Unknown -> ignore (check_expr ctx env value)
+              | AnyType ->
+                  report ctx span "E4001"
+                    "narrow the `Any` receiver with `is` before assigning a \
+                     field";
+                  ignore (check_expr ctx env value)
+              | other ->
+                  report ctx span "E4001"
+                    (Printf.sprintf "%s has no field `%s`"
+                       (type_text ctx.current other) field);
+                  ignore (check_expr ctx env value)));
+          env)
       | Ast.Index (base, idx) ->
           (* `arr[i] = v` mutates the array the base names; the binding
              never rebinds, so a `const`-bound array's elements stay
              assignable — the Map.set rule. The base must be an Array:
              a tuple is immutable, and nothing else indexes. *)
+          let vt = check_expr ctx env value in
           let bt = check_expr ctx env base in
           let it = check_expr ctx env idx in
           (match bt with
@@ -7177,6 +7637,37 @@ let check_struct ctx env (c : Ast.struct_def) : unit =
         (fun m -> check_fun_def ctx env ~self ~prebound m)
         c.Ast.struct_methods)
 
+let check_class ctx env (c : Ast.class_def) : unit =
+  let q = qualify_path ctx.current c.Ast.class_name in
+  let info = Hashtbl.find ctx.classes q in
+  let self = ("self", class_at_own_params c q) in
+  let prebound =
+    List.map (fun (n, mi) -> (n, FuncType (mi.mparams, mi.mret))) info.cmethods
+  in
+  let seen = Hashtbl.create 8 in
+  List.iter
+    (fun m ->
+      match Hashtbl.find_opt seen m.Ast.def_name with
+      | Some first ->
+          report ctx m.Ast.def_span "E4039"
+            (Printf.sprintf
+               "the method `%s` is defined twice on class `%s` — the def at %s \
+                came first"
+               m.Ast.def_name c.Ast.class_name
+               (Emo_support.Span.to_string first))
+            ~hint:
+              "a class holds one def per name; give the second its own name, \
+               or delete it"
+      | None -> Hashtbl.replace seen m.Ast.def_name m.Ast.def_span)
+    c.Ast.class_methods;
+  with_class_type_params ctx c (fun () ->
+      Option.iter
+        (fun init -> check_fun_def ctx env ~self ~prebound init)
+        c.Ast.class_init;
+      List.iter
+        (fun m -> check_fun_def ctx env ~self ~prebound m)
+        c.Ast.class_methods)
+
 (* Checks the statement items of a program; declarations register into the
    environment in source order. *)
 (* A macro application's compile-time arguments: arity against the macro's
@@ -7421,6 +7912,11 @@ let check_items ctx (items : Ast.item list) : unit =
              check_struct ctx env c;
              ctx.in_def := false;
              env
+         | Ast.Item_class c ->
+             ctx.in_def := true;
+             check_class ctx env c;
+             ctx.in_def := false;
+             env
          | Ast.Item_emo_group g ->
              (* register the members, then check the bodies with the
                 members visible bare inside the group (Java's statics
@@ -7512,6 +8008,7 @@ let sort_diagnostics diagnostics =
    apart. *)
 type program_types = {
   pstructs : (string, struct_info) Hashtbl.t;
+  pclasses : (string, struct_info) Hashtbl.t;
   pinterfaces : (string, (string * (string * t) list * t) list) Hashtbl.t;
   penums : (string, string list) Hashtbl.t;
   pdefs : (string list * string, t) Hashtbl.t;
@@ -7539,6 +8036,7 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
   {
     file = "<program>";
     structs = tables.pstructs;
+    classes = tables.pclasses;
     interfaces = tables.pinterfaces;
     groups = tables.pgroups;
     enums = tables.penums;
@@ -7592,6 +8090,7 @@ let preregister_types ~(packages : string list list)
   let tables =
     {
       pstructs = Hashtbl.create 16;
+      pclasses = Hashtbl.create 16;
       pinterfaces = Hashtbl.create 16;
       penums = Hashtbl.create 16;
       pdefs = Hashtbl.create 16;
@@ -7628,6 +8127,16 @@ let preregister_types ~(packages : string list list)
                   cmethods = [];
                   cfields = [];
                 }
+          | Ast.Item_class c ->
+              let q = qualify_path path c.Ast.class_name in
+              Hashtbl.replace tables.pclasses q
+                {
+                  cname = q;
+                  ctype_params = c.Ast.class_type_params;
+                  cinit_params = None;
+                  cmethods = [];
+                  cfields = [];
+                }
           | Ast.Item_interface i ->
               Hashtbl.replace tables.pinterfaces
                 (qualify_path path i.Ast.interface_name)
@@ -7652,6 +8161,10 @@ let preregister_types ~(packages : string list list)
               Hashtbl.replace tables.pstructs
                 (qualify_path path c.Ast.struct_name)
                 (struct_info_of ctx c)
+          | Ast.Item_class c ->
+              Hashtbl.replace tables.pclasses
+                (qualify_path path c.Ast.class_name)
+                (class_info_of ctx c)
           | Ast.Item_interface i ->
               Hashtbl.replace tables.pinterfaces
                 (qualify_path path i.Ast.interface_name)
@@ -7823,6 +8336,25 @@ let preregister_types ~(packages : string list list)
                            ~prebound:prebound_methods init)
                  | None -> ());
                  env
+             | Ast.Item_class c ->
+                 (match c.Ast.class_init with
+                 | Some init ->
+                     let q = qualify_path ctx.current c.Ast.class_name in
+                     let prebound_methods =
+                       match Hashtbl.find_opt ctx.classes q with
+                       | Some info ->
+                           List.map
+                             (fun (n, mi) ->
+                               (n, FuncType (mi.mparams, mi.mret)))
+                             info.cmethods
+                       | None -> []
+                     in
+                     with_class_type_params ctx c (fun () ->
+                         check_fun_def ctx env
+                           ~self:("self", class_at_own_params c q)
+                           ~prebound:prebound_methods init)
+                 | None -> ());
+                 env
              | _ -> env)
            prebound items))
     units;
@@ -7852,6 +8384,10 @@ let check_module_typed ~(modules : string list list)
       structs =
         (match program with
         | Some p -> Hashtbl.copy p.pstructs
+        | None -> Hashtbl.create 8);
+      classes =
+        (match program with
+        | Some p -> Hashtbl.copy p.pclasses
         | None -> Hashtbl.create 8);
       interfaces =
         (match program with
@@ -7980,6 +8516,19 @@ let check_macro_domain ~(modules : string list list)
                   Ast.struct_init = None;
                   Ast.struct_methods = [];
                   Ast.struct_fields = [];
+                };
+          }
+    | Ast.Item_class c ->
+        Some
+          {
+            item with
+            Ast.item_desc =
+              Ast.Item_class
+                {
+                  c with
+                  Ast.class_init = None;
+                  Ast.class_methods = [];
+                  Ast.class_fields = [];
                 };
           }
     | _ -> None

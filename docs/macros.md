@@ -102,7 +102,7 @@ an error (E4300), so the two namespaces never blur.
   to the declaration applies first** (bottom-up), matching the reading
   order of wrapping.
 - Directives attach to top-level declarations only (`def` in step 1;
-  `struct` arrives with the derive step). A directive above a top-level
+  `struct` arrives with the struct application step). A directive above a top-level
   statement, inside a body, or trailing a file is an error (E2031).
 - A declaration may carry at most one `@` application per macro name —
   duplicates are an error (E2032).
@@ -259,12 +259,12 @@ the body's statements). `Syntax.seq` flattens: nesting sequences is
 concatenation, and a macro's splice result is the flat list of
 declarations it produces.
 
-## Struct application and derivation (step 3)
+## Struct application and field equality (step 3)
 
-The application seat widens to structs: `// @derive_eq` above a `struct`
+The application seat widens to structs: `// @eq` above a `struct`
 hands the struct tree to the macro, which reads the field list and returns
 the transformed struct — `Syntax.fields` / `Syntax.field_name` read the
-fields (names only; the AST does not carry field types, so a derivation
+fields (names only; the AST does not carry field types, so a macro
 needing them waits on the checker's table, recorded below), and
 `Syntax.with_methods(struct, methods)` appends generated defs as ordinary
 methods, checked with the module like any other. `Syntax.name` answers a
@@ -274,14 +274,14 @@ struct's name. The supporting constructors: `Syntax.new_param`,
 is E2031, applications above any other item stay E2031, and the duplicate
 rules (E2032) apply to structs like defs.
 
-The pilot is [`examples/derive_eq_macro_demo`](../examples/derive_eq_macro_demo/main.emo):
-`@derive_eq` generates an `eq?` method comparing every field pairwise —
+The pilot is [`examples/eq_macro_demo`](../examples/eq_macro_demo/main.emo):
+`@eq` generates an `eq?` method comparing every field pairwise —
 the generated equality cannot forget a field the struct declares, which is
 the drift this mechanism exists to remove — byte-identical across the
 interpreter, the c binary, and the wasm output.
 
 **The precheck narrowed with it.** Step 58's expansion prechecked the
-whole raw module; derive breaks that, because a call site naming a
+whole raw module; a generated method breaks that, because a call site naming a
 generated method would fail against the raw struct before the macro ever
 ran. The gate is now `check_macro_domain`: the `#macro` defs' shape and
 bodies (quote holes included) plus every application's compile-time
@@ -289,7 +289,7 @@ arguments against the macro's declared parameters — application carriers
 ride as hollow shells (signatures and directives intact, bodies emptied,
 return type dropped to Void so a hollow Int64 shell cannot trip the
 must-return rule). The module's full checking belongs to the expanded
-module, which is where a call site naming a method the derivation does
+module, which is where a call site naming a method the macro does
 not produce dies. One rule lands with the narrowing, stated as a
 constraint: **a macro body is self-contained** — it names only its
 parameters, the `Syntax` namespace, and the builtins; a helper def it
@@ -303,7 +303,7 @@ presence: the application resolves through the **program's macro table**,
 which the project layer builds by one raw scan over every registered file
 (no expansion — the scan cannot recurse through the parse cache) and
 memoizes on the project. The application spelling is qualified, the same
-path shape a value reference takes: `// @eq_macros.derive_eq` above a
+path shape a value reference takes: `// @eq_macros.eq` above a
 declaration in `main.emo` resolves the macro declared in the sibling
 `eq_macros.emo` — any path depth (`@a.b.macro`) — and the compiler runs
 that body during *this* module's expansion, splices the result here, and
@@ -321,8 +321,8 @@ without that macro refuses with E4300 naming the module. The self-
 contained constraint applies to macro bodies everywhere: the body runs
 with only its parameters, `Syntax`, and the builtins in scope.
 
-The pilot is [`examples/derive_shared_macro_demo`](../examples/derive_shared_macro_demo/main.emo):
-`derive_eq` lives once in `eq_macros.emo`, two structs in `main.emo`
+The pilot is [`examples/shared_eq_macro_demo`](../examples/shared_eq_macro_demo/main.emo):
+`eq` lives once in `eq_macros.emo`, two structs in `main.emo`
 apply it qualified, and the output is byte-identical across the
 interpreter, the c binary, and the wasm output — code written once
 and shared, with nothing shipped but the structs and their equality.
@@ -348,7 +348,7 @@ with the metal-target verification: every node a macro fabricates gets
 a synthetic unique span (a reserved offset range; line/col stay at the
 constructor call), because the span-keyed type tables would otherwise
 let two decorated structs overwrite each other's entries — found live
-when derive_eq typed its generated `self.x` as the second struct on wasm.
+when eq typed its generated `self.x` as the second struct on wasm.
 
 ## Pipeline mapping
 
@@ -367,8 +367,7 @@ between parsing and checking, per module:
 
 Step 1 scopes macros to **the module that declares them**. Cross-module
 macro resolution rides the same preregistration tables the checker already
-carries (`pdefs`/`pvalues`/`program_types`) and is scheduled with the
-derive step, where cross-package derivation is the actual use.
+carries (`pdefs`/`pvalues`/`program_types`) and is scheduled with the struct application step, where cross-package macro use is the actual use.
 
 ## The ladder
 
@@ -385,15 +384,15 @@ derive step, where cross-package derivation is the actual use.
    limit), and the `quote` surface — `examples/memoize_macro_demo` shows a hit
    skipping the computation and the eviction recomputing, byte-identical
    across targets.
-3. **Step 3 — `@derive` on structs** (landed, step 60): application onto
+3. **Step 3 — `@eq` on structs** (landed, step 60): application onto
    `struct` declarations, the struct reader/constructor API, and
-   `examples/derive_eq_macro_demo` — one macro generating the equality method
+   `examples/eq_macro_demo` — one macro generating the equality method
    from the field list. The expansion precheck narrowed to the macro
    domain (macro bodies + application arguments), because a generated
    method's call site must not be checked against the raw struct. 4. **Step 4 — cross-module macros** (landed, step 61): the program's
    macro table, qualified applications `@mod.macro`, shadowing, and
-   cross-module argument checks — `examples/derive_shared_macro_demo` shows a
-   derivation written once in a sibling module applying to two structs
+   cross-module argument checks — `examples/shared_eq_macro_demo` shows an
+   equality macro written once in a sibling module applying to two structs
    in another. Package-boundary macros landed with E5008's visibility
    rule: a declared deps entry is required across packages, and an
    undeclared boundary refuses with E5008. The items named below stay
@@ -428,12 +427,12 @@ assignment time). Codes are finalized as the diagnostics land.
 
 - Declaration-structure holes in the quote surface (`def ${name}(${params})
   ${ret}`) and holes inside struct bodies — the constructors cover them
-  today; the ergonomic surface waits for a derivation that actually needs
+  today; the ergonomic surface waits for a macro that actually needs
   it (JSON, with field types).
 - Field types on the struct tree — the AST carries field names only; a
-  type-aware derivation (JSON) rides on the checker's field-type table or
+  type-aware macro (JSON) rides on the checker's field-type table or
   a richer field tree.
 - Package-boundary macros — a require-scoped library macro, with the
   deps visibility rule to decide.
-- JSON/string derivations beyond `eq?` — same shape, waits on the two
+- JSON/string macros beyond `eq?` — same shape, waits on the two
   items above (holes and field types).

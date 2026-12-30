@@ -43,6 +43,7 @@ let op_spelling = function
   | Tok.GtGt -> ">>"
   | Tok.Tilde -> "~"
   | Tok.Not -> "!"
+  | Tok.Question -> "?"
 
 let keyword_spelling = function
   | Tok.Def -> "def"
@@ -96,6 +97,7 @@ type parser = {
       (* the text the stream was lexed from: a diagnostic that quotes what the
          reader wrote reads it here *)
   mutable in_init : bool; (* inside an init body, where self.x = ... is legal *)
+  mutable in_class : bool; (* inside a class body: self fields stay writable *)
   mutable brace_opens_body : bool;
       (* while parsing an if/case/for header, the `{` on the header's line
          opens the construct's body instead of standing where `->` belongs *)
@@ -323,7 +325,7 @@ and stmt_idents acc (s : Ast.stmt) : string list =
   | Ast.Expr_stmt e -> expr_idents acc e
   | Ast.Binding { pattern; init; _ } ->
       expr_idents (pattern_idents acc pattern) init
-  | Ast.Assign { target; value } -> expr_idents (expr_idents acc target) value
+  | Ast.Assign { target; value; _ } -> expr_idents (expr_idents acc target) value
   | Ast.Return None -> acc
   | Ast.Return (Some e) | Ast.Raise e -> expr_idents acc e
   | Ast.If { cond; then_body; else_body } -> (
@@ -1083,7 +1085,17 @@ and parse_stmt st =
             check_assign_target st ~allow_string:st.manifest e;
             let value = parse_expr st in
             end_statement st;
-            Ast.Assign { target = e; value }
+            Ast.Assign { target = e; annotation = None; value }
+        | _ when
+            (not (newline_before st))
+            && starts_type st
+            && (match e.Ast.desc with Ast.Member _ -> true | _ -> false) ->
+            let annotation = parse_type_decl st in
+            expect_op st Tok.Assign "`=`" |> ignore;
+            check_assign_target st ~allow_string:st.manifest e;
+            let value = parse_expr st in
+            end_statement st;
+            Ast.Assign { target = e; annotation = Some annotation; value }
         | _ ->
             end_statement st;
             Ast.Expr_stmt e
@@ -1474,6 +1486,7 @@ and parse_foreach st colon_tok =
                (Ast.Assign
                   {
                     target = i_ident;
+                    annotation = None;
                     value = expr (Ast.Binary (Ast.Add, i_ident, int64_lit 1L));
                   });
            body = element_binding @ body;
@@ -1648,7 +1661,7 @@ and parse_for_post st =
       advance st |> ignore;
       check_assign_target st e;
       let value = parse_expr st in
-      stmt start_span (Ast.Assign { target = e; value })
+      stmt start_span (Ast.Assign { target = e; annotation = None; value })
   | _ ->
       error "E2026" (span st)
         "the `for` header's last clause is an assignment (`i = i + 1`)"
@@ -1678,9 +1691,23 @@ and check_assign_target st ?(allow_string = false) target =
         "a dependency's name is a plain string, not interpolation"
         ~hint:{|write "acme/json_tools" = "2.3.1"|}
   | Ast.Member ({ Ast.desc = Ast.Self; _ }, _) ->
-      if not st.in_init then
+      if (not st.in_init) && not st.in_class then
         error "E2016" target.Ast.span "fields are assigned only inside `init`"
           ~hint:"`init` is the only window where `self.x = ...` may appear"
+  | Ast.Member (base, _) ->
+      let rec ok_base b =
+        match b.Ast.desc with
+        | Ast.Ident _ -> true
+        | Ast.Self -> true
+        | Ast.Member (inner, _) -> ok_base inner
+        | Ast.Index (inner, _) -> ok_base inner
+        | _ -> false
+      in
+      if not (ok_base base) then
+        error "E2015" target.Ast.span "invalid assignment target"
+          ~hint:
+            "a field assignment's receiver is a name or a field chain, like \
+             `node.left = x`"
   | Ast.Index (base, _) ->
       (* `arr[i] = v` — the element mutates in place. The base is the
          array's home, so it must be an lvalue-shaped expression: a
@@ -1840,20 +1867,21 @@ and validate_and_attach pending item =
             "`#macro` is declared twice on this declaration"
         else ();
         dup_check ()
-    | Ast.Item_struct _ ->
-        (* the derive seat (docs/macros.md, step 3): applications
-           transform the struct; the role side stays def-only — a macro is
-           a def *)
+    | Ast.Item_struct _ | Ast.Item_class _ ->
+        (* the struct/class application seat (docs/macros.md, step 3):
+           applications transform the declaration; the role side stays
+           def-only — a macro is a def *)
         if roles <> [] then
           error "E2031" (List.hd roles).Ast.directive_span
-            "`#macro` declares a def a macro — a struct takes applications only";
+            "`#macro` declares a def a macro — a struct or class takes \
+             applications only";
         dup_check ()
     | Ast.Item_stmt _ ->
         error "E2031" first.Ast.directive_span
           "a directive attaches to a declaration, not to a statement"
     | _ ->
         error "E2031" first.Ast.directive_span
-          "a directive attaches to a def or struct");
+          "a directive attaches to a def, struct, or class");
     { item with Ast.directives = pending }
 
 and parse_item st =
@@ -1944,12 +1972,12 @@ and parse_item_decl st =
         directives = [];
       }
   | Tok.Keyword Tok.Class ->
-      let span = item_span in
-      ignore (parse_struct st);
-      error "E2001" span
-        "`class` is reserved for mutable reference objects; use `struct` for \
-         an immutable value type"
-        ~hint:"a value type is declared `struct Name { ... }`"
+      let c = parse_class st in
+      {
+        Ast.item_span = c.Ast.class_span;
+        item_desc = Ast.Item_class c;
+        directives = [];
+      }
   | Tok.Keyword Tok.Emo
     when (Emo_lexer.Stream.peek_ahead st.stream 1).Tok.kind <> Tok.Op Tok.Dot ->
       (* `emo Name { ... }` declares a group; `emo.file_read(...)` is an
@@ -2037,11 +2065,12 @@ and parse_def st ~in_struct =
   if name = "init" then (
     if not in_struct then
       error "E2010" name_span
-        "`init` is a constructor; it can only be defined in a struct body";
+        "`init` is a constructor; it can only be defined in a struct or class \
+         body";
     let def_params = parse_params st in
     if (not (newline_before st)) && starts_type st then
       error "E2011" (span st) "`init` takes no return type declaration"
-        ~hint:"`init` returns the struct it constructs";
+        ~hint:"`init` returns the instance it constructs";
     let saved_in_init = st.in_init in
     let saved_valued = st.in_valued_function in
     st.in_init <- true;
@@ -2084,11 +2113,11 @@ and parse_def_body st =
     error "E2001" (span st)
       "the def's body must open with `{` on the signature's line"
 
-(* The type parameter list after a struct's name — `[T, U]`: type names the
-   struct's own signatures may then use as types. Each is a type name
-   (UpperCamel, the rule every type position follows), and each names one
-   type: a repeat is refused. *)
-and parse_type_params st : string list =
+(* The type parameter list after a struct or class name — `[T, U]`: type
+   names the declaration's own signatures may then use as types. Each is a
+   type name (UpperCamel, the rule every type position follows), and each
+   names one type: a repeat is refused. *)
+and parse_type_params st owner : string list =
   if not (at_op st Tok.LBracket) then []
   else (
     advance st |> ignore;
@@ -2102,7 +2131,8 @@ and parse_type_params st : string list =
           if String.equal seen name then
             error "E2041" name_span
               (Printf.sprintf
-                 "the type parameter `%s` is declared twice in this struct" name)
+                 "the type parameter `%s` is declared twice in this %s" name
+                 owner)
               ~hint:"each type parameter names one type")
         !names;
       names := name :: !names;
@@ -2117,61 +2147,85 @@ and parse_type_params st : string list =
     expect_op st Tok.RBracket "`]`" |> ignore;
     List.rev !names)
 
-(* Only a struct declares type parameters. Anything else whose name is
-   followed by the bracket list — an interface, an enum, a group, a def — is
-   refused by name, before the body's `{` or the parameter list is reported
-   missing. [what] is the noun phrase the diagnostic names it by. *)
+(* Only a struct or class declares type parameters. Anything else whose name
+   is followed by the bracket list — an interface, an enum, a group, a def —
+   is refused by name, before the body's `{` or the parameter list is
+   reported missing. [what] is the noun phrase the diagnostic names it by. *)
 and refuse_type_params st what =
   if at_op st Tok.LBracket then
     error "E2042" (span st)
-      (Printf.sprintf "only a struct declares type parameters; %s takes none"
-         what)
-      ~hint:"a type parameter belongs to the struct whose signatures use it"
+      (Printf.sprintf
+         "only a struct or class declares type parameters; %s takes none" what)
+      ~hint:"a type parameter belongs to the struct or class whose signatures \
+              use it"
 
-and parse_struct st =
-  let struct_tok = peek st in
+and parse_type_body st ~word ~(is_class : bool) =
+  let kw_tok = peek st in
   advance st |> ignore;
-  let struct_name, _ = parse_type_name st "struct" in
-  let struct_type_params = parse_type_params st in
+  let name, _ = parse_type_name st word in
+  let type_params = parse_type_params st word in
   if at_op st Tok.LBrace && newline_before st then
-    error "E2001" (span st) "the struct body must open on the struct's line";
+    error "E2001" (span st)
+      (Printf.sprintf "the %s body must open on the %s's line" word word);
   expect_op st Tok.LBrace "`{`" |> ignore;
   let body = Emo_lexer.Stream.position st.stream in
+  let saved_in_class = st.in_class in
+  st.in_class <- is_class;
   let defs =
     parse_members st body
       (function Tok.Keyword Tok.Def -> true | _ -> false)
-      "struct members are separated by newlines"
+      (Printf.sprintf "%s members are separated by newlines" word)
       (fun t ->
-        Printf.sprintf "expected a `def` in the struct body, found %s"
+        Printf.sprintf "expected a `def` in the %s body, found %s" word
           (describe_kind t))
       (fun st -> parse_def st ~in_struct:true)
   in
-  let inits, struct_methods =
+  st.in_class <- saved_in_class;
+  let inits, methods =
     List.partition (fun d -> d.Ast.def_name = "init") defs
   in
   if at_eof st then error "E2001" (span st) "expected `}`, found end of input";
   let close_span = span st in
   expect_op st Tok.RBrace "`}`" |> ignore;
-  let struct_init =
+  let init =
     match inits with
     | [ init ] -> Some init
     | [] -> None
     | _ :: duplicate :: _ ->
         error "E2014" duplicate.Ast.def_span
-          "a struct can only declare one `init`"
+          (Printf.sprintf "a %s can only declare one `init`" word)
           ~hint:"fields come into existence in `init`; merge the constructors"
   in
-  let struct_span = merge_span struct_tok.Tok.span close_span in
+  let span = merge_span kw_tok.Tok.span close_span in
+  let fields =
+    match init with Some init -> collect_fields init.Ast.def_body | None -> []
+  in
+  (span, name, type_params, init, methods, fields)
+
+and parse_struct st =
+  let span, struct_name, struct_type_params, struct_init, struct_methods, struct_fields =
+    parse_type_body st ~word:"struct" ~is_class:false
+  in
   {
-    Ast.struct_span;
+    Ast.struct_span = span;
     struct_name;
     struct_type_params;
     struct_init;
     struct_methods;
-    struct_fields =
-      (match struct_init with
-      | Some init -> collect_fields init.Ast.def_body
-      | None -> []);
+    struct_fields;
+  }
+
+and parse_class st =
+  let span, class_name, class_type_params, class_init, class_methods, class_fields =
+    parse_type_body st ~word:"class" ~is_class:true
+  in
+  {
+    Ast.class_span = span;
+    class_name;
+    class_type_params;
+    class_init;
+    class_methods;
+    class_fields;
   }
 
 (* The field set is whatever init assigns via self.x = ..., in first-assignment
@@ -2484,55 +2538,63 @@ and parse_type_ref_name st : string * Emo_support.Span.t =
 
 and parse_type_decl st =
   let tok = peek st in
-  match tok.Tok.kind with
-  | Tok.Upper_ident _ | Tok.Lower_ident _ ->
-      let name, name_span = parse_type_ref_name st in
-      if at_op st Tok.LBracket then (
+  let base_span, base_desc =
+    match tok.Tok.kind with
+    | Tok.Upper_ident _ | Tok.Lower_ident _ ->
+        let name, name_span = parse_type_ref_name st in
+        if at_op st Tok.LBracket then (
+          advance st |> ignore;
+          if at_op st Tok.RBracket then
+            error "E2001" (span st) "a type application needs type arguments";
+          let args = ref [] in
+          let rec loop () =
+            args := parse_type_decl st :: !args;
+            if at_op st Tok.Comma then (
+              advance st |> ignore;
+              if at_op st Tok.RBracket then
+                error "E2001" (span st)
+                  "type applications do not take a trailing comma");
+            if not (at_op st Tok.RBracket) then loop ()
+          in
+          loop ();
+          let close_span = span st in
+          expect_op st Tok.RBracket "`]`" |> ignore;
+          (merge_span name_span close_span, Ast.Applied_type (name, List.rev !args)))
+        else (name_span, Ast.Named_type name)
+    | Tok.Op Tok.LParen ->
         advance st |> ignore;
-        if at_op st Tok.RBracket then
-          error "E2001" (span st) "a type application needs type arguments";
-        let args = ref [] in
+        let types = ref [] in
         let rec loop () =
-          args := parse_type_decl st :: !args;
-          if at_op st Tok.Comma then (
-            advance st |> ignore;
-            if at_op st Tok.RBracket then
-              error "E2001" (span st)
-                "type applications do not take a trailing comma");
-          if not (at_op st Tok.RBracket) then loop ()
+          if at_op st Tok.RParen then ()
+          else (
+            types := parse_type_decl st :: !types;
+            if at_op st Tok.Comma then (
+              advance st |> ignore;
+              if at_op st Tok.RParen then
+                error "E2004" (span st)
+                  "type tuples do not take a trailing comma");
+            loop ())
         in
         loop ();
         let close_span = span st in
-        expect_op st Tok.RBracket "`]`" |> ignore;
-        {
-          Ast.type_span = merge_span name_span close_span;
-          type_desc = Ast.Applied_type (name, List.rev !args);
-        })
-      else { Ast.type_span = name_span; type_desc = Ast.Named_type name }
-  | Tok.Op Tok.LParen ->
-      advance st |> ignore;
-      let types = ref [] in
-      let rec loop () =
-        if at_op st Tok.RParen then ()
-        else (
-          types := parse_type_decl st :: !types;
-          if at_op st Tok.Comma then (
-            advance st |> ignore;
-            if at_op st Tok.RParen then
-              error "E2004" (span st) "type tuples do not take a trailing comma");
-          loop ())
-      in
-      loop ();
-      let close_span = span st in
-      expect_op st Tok.RParen "`)`" |> ignore;
-      {
-        Ast.type_span = merge_span tok.Tok.span close_span;
-        type_desc = Ast.Tuple_type (List.rev !types);
-      }
-  | t ->
-      error "E2001" (span st)
-        (Printf.sprintf "expected a type declaration, found %s"
-           (describe_kind t))
+        expect_op st Tok.RParen "`)`" |> ignore;
+        (merge_span tok.Tok.span close_span, Ast.Tuple_type (List.rev !types))
+    | t ->
+        error "E2001" (span st)
+          (Printf.sprintf "expected a type declaration, found %s"
+             (describe_kind t))
+  in
+  if kind st = Tok.Op Tok.Question && not (newline_before st) then (
+    let q = advance st in
+    if q.Tok.span.Emo_support.Span.start <> base_span.Emo_support.Span.stop then
+      error "E2001" q.Tok.span "the optional `?` must touch its type"
+        ~hint:"write `Node?`, not `Node ?`";
+    let base = { Ast.type_span = base_span; type_desc = base_desc } in
+    {
+      Ast.type_span = merge_span base_span q.Tok.span;
+      type_desc = Ast.Optional_type base;
+    })
+  else { Ast.type_span = base_span; type_desc = base_desc }
 
 and parse_string st =
   let start_span = span st in
@@ -2783,6 +2845,7 @@ let parse_expr_source ~file ~source =
       file;
       source;
       in_init = false;
+      in_class = false;
       brace_opens_body = false;
       prev_kind = None;
       manifest = false;
@@ -2885,6 +2948,7 @@ let parse_program_with_diagnostics_in ~manifest ~file ~source =
       file;
       source;
       in_init = false;
+      in_class = false;
       brace_opens_body = false;
       prev_kind = None;
       manifest;
@@ -2912,6 +2976,7 @@ let parse_program_with_diagnostics_in ~manifest ~file ~source =
           (* the next item stands at the top level, whatever mode the
              broken one was in when it failed *)
           st.in_init <- false;
+          st.in_class <- false;
           st.brace_opens_body <- false;
           st.in_valued_function <- false;
           if bodied then resync_body st start else resync st;

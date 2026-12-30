@@ -22,7 +22,7 @@ def double(n Int64) Int64 {
 - **`// @name`** applies the macro. After expansion, the decorated declaration is replaced by whatever the macro returned, and the macro def itself is **erased** — it has no runtime presence.
 - An unknown `#name` or `@name` is a compile error, so a typo (`// #macor`) can never silently become a comment.
 - Directives stack: several lines above one declaration apply nearest-first (the line closest to the declaration goes first).
-- `@name` with a dotted path (`// @eq_macros.derive_eq`) applies a macro from a sibling module; a bare name is local, and a same-name local macro shadows the outside one.
+- `@name` with a dotted path (`// @eq_macros.eq`) applies a macro from a sibling module; a bare name is local, and a same-name local macro shadows the outside one.
 
 After expansion the module reads like hand-written code — see for yourself:
 
@@ -135,13 +135,13 @@ if Syntax.params(f).length() > 1 {
 
 The raise surfaces as the expansion's compile error, carrying the message.
 
-## Struct derivation
+## Struct equality macro
 
-The application seat also takes structs: `// @derive_eq` above a `struct` hands the struct tree to the macro, which reads the field list and appends generated methods with `Syntax.with_methods` — they live inside the struct like hand-written ones, checked with the module. The worked example is [`examples/derive_eq_macro_demo`](../examples/derive_eq_macro_demo/main.emo):
+The application seat also takes structs: `// @eq` above a `struct` hands the struct tree to the macro, which reads the field list and appends generated methods with `Syntax.with_methods` — they live inside the struct like hand-written ones, checked with the module. The worked example is [`examples/eq_macro_demo`](../examples/eq_macro_demo/main.emo):
 
 ```emo
 // #macro
-def derive_eq(f Syntax) Syntax {
+def eq(f Syntax) Syntax {
   const name = Syntax.name(f)
   const fields = Syntax.fields(f)
   const po = Syntax.new_param("other", Syntax.named_type(name))
@@ -163,7 +163,7 @@ def derive_eq(f Syntax) Syntax {
   return Syntax.with_methods(f, [eq])
 }
 
-// @derive_eq
+// @eq
 struct Point {
   def init(x Int64, y Int64) {
     self.x = x
@@ -179,11 +179,11 @@ The generated equality cannot forget a field the struct declares — that is the
 A macro module is an ordinary module whose `#macro` defs have no runtime presence. Apply from another module with the qualified spelling, the same path shape a value reference takes:
 
 ```emo
-// @eq_macros.derive_eq
+// @eq_macros.eq
 struct Point { ... }
 ```
 
-The pilot lives in [`examples/derive_shared_macro_demo`](../examples/derive_shared_macro_demo/main.emo) — one derivation in `eq_macros.emo`, two structs applying it in `main.emo`. A macro in another package applies only when the applying module's package declares that package in `deps` (E5008's visibility rule; even a transitive dependency's macro stays hidden).
+The pilot lives in [`examples/shared_eq_macro_demo`](../examples/shared_eq_macro_demo/main.emo) — one equality macro in `eq_macros.emo`, two structs applying it in `main.emo`. A macro in another package applies only when the applying module's package declares that package in `deps` (E5008's visibility rule; even a transitive dependency's macro stays hidden).
 
 ## Rules and limits
 
@@ -191,7 +191,7 @@ The pilot lives in [`examples/derive_shared_macro_demo`](../examples/derive_shar
 - **Determinism is by construction**: the compile-time profile refuses every effect and every host-touching builtin (`emo.rand_bytes`, the `emo.os_*` family), and printing. A step budget bounds the run.
 - **Splices are checked**: generated code fails the build like hand-written code — a wrong-arity forwarder dies with the ordinary checker errors.
 - **Recursion in a decorated def refers to the final, decorated binding** — the generated wrapper is what exists, so it is what the body sees (this differs from Python on purpose).
-- **Declaration structure is constructor-owned**: holes splice expression trees; a def's name, parameters, and result are built with the API. Field trees carry names, not types, so a type-aware derivation (JSON) waits on that gap.
+- **Declaration structure is constructor-owned**: holes splice expression trees; a def's name, parameters, and result are built with the API. Field trees carry names, not types, so a type-aware macro (JSON) waits on that gap.
 - **Package boundaries**: a dependency's macro needs a deps entry in the applying module's package (mirroring E5008); a sibling module in the same package needs none.
 
 ## Error codes
@@ -213,4 +213,4 @@ The pilot lives in [`examples/derive_shared_macro_demo`](../examples/derive_shar
 
 ## The four runnable pilots
 
-[`examples/trace_macro_demo`](../examples/trace_macro_demo/main.emo) — the minimal wrap. [`examples/memoize_macro_demo`](../examples/memoize_macro_demo/main.emo) — an application argument, generated runtime state (a private `Map`), and a quote-laid-out wrapper. [`examples/derive_eq_macro_demo`](../examples/derive_eq_macro_demo/main.emo) — struct derivation. [`examples/derive_shared_macro_demo`](../examples/derive_shared_macro_demo/main.emo) — the same derivation applied from a sibling module. Each runs byte-identically on the interpreter and the compiled targets.
+[`examples/trace_macro_demo`](../examples/trace_macro_demo/main.emo) — the minimal wrap. [`examples/memoize_macro_demo`](../examples/memoize_macro_demo/main.emo) — an application argument, generated runtime state (a private `Map`), and a quote-laid-out wrapper. [`examples/eq_macro_demo`](../examples/eq_macro_demo/main.emo) — struct equality macro. [`examples/shared_eq_macro_demo`](../examples/shared_eq_macro_demo/main.emo) — the same macro applied from a sibling module. Each runs byte-identically on the interpreter and the compiled targets.

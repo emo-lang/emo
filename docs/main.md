@@ -9,9 +9,10 @@ Emo borrows Go's *mechanisms* and keeps its own *surface*. The
 mechanics that make a language small and predictable are here:
 
 - **One way to declare things.** `def` for functions and methods,
-  `struct` for value types, `interface` for contracts, `enum` for closed sets,
-  and `emo` for stateless function groups. Every call has parentheses.
-- **Structural interfaces, no inheritance.** A struct satisfies an
+  `struct` for immutable value types, `class` for mutable reference objects,
+  `interface` for contracts, `enum` for closed sets, and `emo` for stateless
+  function groups. Every call has parentheses.
+- **Structural interfaces, no inheritance.** A struct or class satisfies an
   interface by having the methods; there is no `implements` clause, no
   superclass, and no method promotion. Reuse comes from composition and
   duck-typed functions.
@@ -63,8 +64,10 @@ Expressiveness is a design axis, not decoration:
   behind callbacks, iteration, and UI trees.
 - **Predicates read as predicates.** A method whose name ends in `?`
   answers a `Bool`: `user.is_older?()`, `ticket.available?()`.
-- **Value types are values.** Instances are immutable; a method that
-  "changes" one returns a new instance, and equality is structural.
+- **Value types are values; classes are objects.** Struct instances are
+  immutable; a method that "changes" one returns a new instance, and equality
+  is structural. Class instances have identity, writable fields, identity
+  `==`, and optional references via `P.none`.
 - **`case` is a pattern language.** Enum members (`.red` or `Color.red`),
   literals, and tuples match by shape, `default` catches what is left, with
   `when` guards; the sugar forms (`:chain`, `:foreach`, `:when`, `:raise`)

@@ -1694,6 +1694,19 @@ emo_value emo_field_by_name(emo_value instance, const char *name) {
   exit(70);
 }
 
+void emo_set_field_by_name(emo_value instance, const char *name, emo_value v) {
+  const emo_vtable *vt = emo_vtable_of(instance);
+  for (int64_t i = 0; i < vt->field_count; i++) {
+    if (strcmp(vt->field_names[i], name) == 0) {
+      emo_set_field(instance, i, v);
+      return;
+    }
+  }
+  fprintf(stderr, "runtime error: no field `%s` on #%s\n", name,
+          vt->struct_name);
+  exit(70);
+}
+
 bool emo_is_iface(emo_value instance, const emo_iface *ifc) {
   if (emo_cell_kind(instance) != EMO_INSTANCE) return false;
   const emo_vtable *vt = (const emo_vtable *)*emo_payload(instance);
@@ -2551,8 +2564,10 @@ bool emo_eq_dyn(emo_value a, emo_value b) {
     return true;
   }
   case EMO_INSTANCE: {
-    /* Same struct (vtable identity) and equal fields. */
+    /* Same struct (vtable identity) and equal fields; class references
+       compare by identity (a != b was settled above). */
     if (*emo_payload(a) != *emo_payload(b)) return false;
+    if (((const emo_vtable *)*emo_payload(a))->is_class) return false;
     int64_t n = ((const emo_vtable *)*emo_payload(a))->field_count;
     for (int64_t i = 0; i < n; i++)
       if (!emo_eq_dyn((emo_value)emo_payload(a)[i + 1],
@@ -2663,6 +2678,8 @@ static const char *emo_struct_display(const emo_vtable *vt) {
 }
 
 static void emo_render_dyn(emo_value v, FILE *out) {
+  static emo_value render_cycle[256];
+  static int render_depth = 0;
   if ((v & 7) == 0b001) {
     fputs((v >> 3) ? "true" : "false", out);
     return;
@@ -2747,15 +2764,25 @@ static void emo_render_dyn(emo_value v, FILE *out) {
   }
   case EMO_INSTANCE: {
     const emo_vtable *vt = (const emo_vtable *)*emo_payload(v);
+    for (int i = 0; i < render_depth; i++) {
+      if (render_cycle[i] == v) {
+        fputs("<cycle>", out);
+        return;
+      }
+    }
+    if (render_depth < 256) render_cycle[render_depth] = v;
+    render_depth++;
     /* Structural rendering, byte-identical with the interpreter: a
-       struct's own `to_string` answers only an explicit call. */
-    fprintf(out, "#%s(", emo_struct_display(vt));
+       class renders bare `Name(...)`; a struct keeps its `#Name(...)`;
+       the class or struct's own `to_string` answers only an explicit call. */
+    fprintf(out, vt->is_class ? "%s(" : "#%s(", emo_struct_display(vt));
     for (int64_t i = 0; i < vt->field_count; i++) {
       if (i > 0) fputs(", ", out);
       fprintf(out, "%s: ", vt->field_names[i]);
       emo_debug_dyn((emo_value)emo_payload(v)[i + 1], out);
     }
     fputc(')', out);
+    render_depth--;
     return;
   }
   case EMO_CLOSURE:
@@ -3313,11 +3340,21 @@ void emo_raise(emo_value v) {
    once the child is stored; a cell built here directly needs no such
    step, the child's claim simply becomes the cell's. */
 
-static emo_value emo_deep_copy(emo_value v) {
+typedef struct emo_copy_memo {
+  emo_value orig;
+  emo_value copy;
+  struct emo_copy_memo *next;
+} emo_copy_memo;
+
+static emo_value emo_deep_copy_rec(emo_value v, emo_copy_memo **memo) {
   if (v == 0) return v; /* the absent word, which every helper lets by */
+  if (emo_cell_kind(v) == EMO_INSTANCE) {
+    for (emo_copy_memo *m = *memo; m != NULL; m = m->next)
+      if (m->orig == v) return emo_retain(m->copy);
+  }
   switch (emo_cell_kind(v)) {
   case EMO_BOX: {
-    emo_value inner = emo_deep_copy((emo_value)*emo_payload(v));
+    emo_value inner = emo_deep_copy_rec((emo_value)*emo_payload(v), memo);
     emo_value copy = emo_box_new(inner);
     emo_release(inner);
     return copy;
@@ -3341,7 +3378,7 @@ static emo_value emo_deep_copy(emo_value v) {
     uintptr_t *q = emo_payload(copy);
     q[0] = (uintptr_t)arity;
     for (int64_t i = 0; i < arity; i++)
-      q[i + 1] = emo_deep_copy((emo_value)p[i + 1]);
+      q[i + 1] = emo_deep_copy_rec((emo_value)p[i + 1], memo);
     return copy;
   }
   case EMO_ARRAY: {
@@ -3352,7 +3389,7 @@ static emo_value emo_deep_copy(emo_value v) {
     uintptr_t *q = emo_payload(copy);
     q[0] = (uintptr_t)len;
     for (int64_t i = 0; i < len; i++)
-      q[i + 1] = emo_deep_copy((emo_value)p[i + 1]);
+      q[i + 1] = emo_deep_copy_rec((emo_value)p[i + 1], memo);
     return copy;
   }
   case EMO_LIST: {
@@ -3363,7 +3400,7 @@ static emo_value emo_deep_copy(emo_value v) {
     l->size = 0;
     for (emo_list_node *n = src->head; n != NULL; n = n->next) {
       emo_list_node *node = emo_owned_alloc(sizeof(emo_list_node));
-      node->v = emo_deep_copy(n->v); /* the node holds the copy's claim */
+      node->v = emo_deep_copy_rec(n->v, memo); /* the node holds the copy's claim */
       node->prev = l->tail;
       node->next = NULL;
       if (l->tail != NULL)
@@ -3380,7 +3417,7 @@ static emo_value emo_deep_copy(emo_value v) {
     uintptr_t *p = emo_builder_words(v);
     for (int64_t i = 0; i < (int64_t)p[0]; i++) {
       /* the store takes the copy's own claim */
-      emo_builder_store(copy, emo_deep_copy(((emo_value *)p[2])[i]));
+      emo_builder_store(copy, emo_deep_copy_rec(((emo_value *)p[2])[i], memo));
     }
     return copy;
   }
@@ -3392,20 +3429,28 @@ static emo_value emo_deep_copy(emo_value v) {
     emo_map_entry *entries = (emo_map_entry *)p[2];
     for (int64_t i = 0; i < (int64_t)p[1]; i++) {
       if (entries[i].key == 0) continue; /* a removed entry */
-      emo_value value = emo_deep_copy(entries[i].value);
+      emo_value value = emo_deep_copy_rec(entries[i].value, memo);
       emo_map_insert(copy, entries[i].key, value);
       emo_release(value);
     }
     return copy;
   }
   case EMO_INSTANCE: {
-    /* the struct stays, the fields are copied (the interpreter's rule) */
+    /* the struct or class is rebuilt, the fields are copied; the memo
+       keeps class identity sharing and closes cycles (the interpreter's
+       snapshot rule) */
     const emo_vtable *vt = (const emo_vtable *)*emo_payload(v);
     emo_value copy = emo_instance_new(vt, vt->field_count);
+    emo_copy_memo *entry = (emo_copy_memo *)malloc(sizeof *entry);
+    entry->orig = v;
+    entry->copy = copy;
+    entry->next = *memo;
+    *memo = entry;
     for (int64_t i = 0; i < vt->field_count; i++)
       /* a fresh instance cell is zeroed, so its fields read as 0 and the
          store takes the child's own claim without a barrier */
-      emo_payload(copy)[i + 1] = emo_deep_copy((emo_value)emo_payload(v)[i + 1]);
+      emo_payload(copy)[i + 1] =
+          emo_deep_copy_rec((emo_value)emo_payload(v)[i + 1], memo);
     return copy;
   }
   default:
@@ -3418,6 +3463,17 @@ static emo_value emo_deep_copy(emo_value v) {
        statement drains. */
     return emo_retain(v);
   }
+}
+
+static emo_value emo_deep_copy(emo_value v) {
+  emo_copy_memo *memo = NULL;
+  emo_value copy = emo_deep_copy_rec(v, &memo);
+  while (memo != NULL) {
+    emo_copy_memo *next = memo->next;
+    free(memo);
+    memo = next;
+  }
+  return copy;
 }
 
 void emo_process_send(int64_t pid, emo_value message) {

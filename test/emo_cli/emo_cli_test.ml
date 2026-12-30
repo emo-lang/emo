@@ -775,8 +775,8 @@ let wasm_goldens =
        generated declarations compile to wasm like hand-written ones *)
     "trace_macro_demo";
     "memoize_macro_demo";
-    "derive_eq_macro_demo";
-    "derive_shared_macro_demo";
+    "eq_macro_demo";
+    "shared_eq_macro_demo";
   ]
 
 let node_available = lazy (Sys.command "node --version >/dev/null 2>&1" = 0)
@@ -886,8 +886,8 @@ let wasi_goldens =
     "crypto_ecdh";
     "trace_macro_demo";
     "memoize_macro_demo";
-    "derive_eq_macro_demo";
-    "derive_shared_macro_demo";
+    "eq_macro_demo";
+    "shared_eq_macro_demo";
     "rand_demo";
     "uuid_demo";
     (* the clocks rung: the time doors lower onto wasi:clocks@0.3.0
@@ -4697,8 +4697,8 @@ let riscv64_examples_tests =
          so the generated wrappers lower like hand-written ones;
          memoize_macro_demo waits on Map for riscv64 (the refusal is live) *)
       "trace_macro_demo";
-      "derive_eq_macro_demo";
-      "derive_shared_macro_demo";
+      "eq_macro_demo";
+      "shared_eq_macro_demo";
     ]
 
 (* T19.4's honest refusals: a program the checker admits but the

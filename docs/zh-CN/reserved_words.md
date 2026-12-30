@@ -17,7 +17,7 @@ expected a def name, found `if` (a reserved word)
 | --- | --- |
 | `break` | 离开最近的外层循环。 |
 | `case` | 模式匹配语句。 |
-| `class` | 为可变引用类型声明保留（尚未实现）。 |
+| `class` | 可变引用对象声明。 |
 | `struct` | 不可变值类型声明。 |
 | `const` | 不可变绑定。 |
 | `continue` | 跳到下一次循环迭代。 |
@@ -34,7 +34,7 @@ expected a def name, found `if` (a reserved word)
 | `raise` | 抛出一个 `Exception`。 |
 | `receive` | 从进程邮箱选择性接收。 |
 | `return` | 从函数返回。 |
-| `self` | struct 方法内的当前实例。 |
+| `self` | struct 或 class 方法内的当前实例。 |
 | `then` | 引入 `case` 或 `receive` 分支的体。 |
 | `var` | 可变的块作用域绑定。 |
 | `when` | `case` 或 `receive` 分支上的守卫。 |
@@ -47,8 +47,8 @@ expected a def name, found `if` (a reserved word)
   谓词;其他名字不行(见下文)。
 - **`struct`** 声明不可变值类型。所有字段都在 `init` 里通过 `self.x = ...`
   产生，struct 没有继承。
-- **`class`** 为可变引用对象保留，语义尚未实现；`class` 声明会被拒绝——
-  不可变值类型请使用 `struct`。
+- **`class`** 声明可变引用对象：拥有身份、共享别名，`init` 之后字段可写，
+  `==` 按身份比较，可选引用用 `Node?` / `P.none` 表示。class 同样没有继承。
 - **`emo`** 声明函数组——一组有名字、无状态的函数与常量：没有实例、
   没有字段、没有 `init`。后面跟一个点时，`emo` 引导编译器的运行时
   命名空间：`emo.file_read(path)` 到达标准库 `file.read` 所包装的
@@ -199,13 +199,14 @@ receive {
 
 ## 编译器保留的名字
 
-有两个大写名字内建于每个程序，不能声明：
+有三个大写名字内建于每个程序，不能声明：
 
 - **`R`**——内建的结果枚举，成员为 `ok` 与 `error`。
+- **`P`**——内建的 presence 枚举，唯一成员为 `none`（`P.none` 是可选 class 引用 `Node?` 的缺席值；裸 `none` 仍是普通标识符）。
 - **`Exception`**——内建的异常 struct。
 
 与上面清单里的词不同，它们不是 lexer 关键字;checker 拒绝用其中任一
-名字声明的 struct、接口、枚举或函数组。
+名字声明的 struct、class、接口、枚举或函数组。
 
 内建函数的名字同样被保留：`println`、`printf`、`self_pid`、`halt`、`fence`、`expect_equal`、`expect_true`、`expect_false`、`expect_fail` 绑定于每个程序，程序里的函数不得用其中任何一个作名字——顶层 def、方法、组员、`foreign def`、接口的方法签名都不行，`const` 和 `var` 也不行，因为它们同样可以装着一个函数：
 

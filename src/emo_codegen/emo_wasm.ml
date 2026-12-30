@@ -654,6 +654,7 @@ type env = {
   mutable string_pool : string list;
   mutable iface_structs : (string * string list) list;
   mutable structs : Emo_ir.struct_ list;
+  mutable class_names : string list;
   mutable hidden : (int * W.func_type) list;
   mutable depth : int;
       (* control frames currently open (blocks, loops, ifs): a br's
@@ -823,6 +824,7 @@ let string_pool_global env (s : string) : int =
         1
         + (2 * List.length env.consts)
         + List.length env.gvars
+        + 6
         + List.length env.string_pool
       in
       env.strings <- (s, g) :: env.strings;
@@ -1641,7 +1643,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
       | _ -> (
           let known_struct =
             match obj.Emo_ir.ety with
-            | Emo_check.StructType (c, _) ->
+            | Emo_check.StructType (c, _) | Emo_check.ClassType (c, _) ->
                 (* The checker's StructType carries the display name; the
                    field tables key on the mangled cname. *)
                 Some
@@ -2990,7 +2992,7 @@ and method_call env self_ name args =
   in
   let recv_struct =
     match self_.Emo_ir.ety with
-    | Emo_check.StructType (c, _) -> (
+    | Emo_check.StructType (c, _) | Emo_check.ClassType (c, _) -> (
         match
           List.find_opt
             (fun (cl : Emo_ir.struct_) -> String.equal cl.Emo_ir.cdisplay c)
@@ -3002,7 +3004,8 @@ and method_call env self_ name args =
   in
   let open_receiver =
     match self_.Emo_ir.ety with
-    | Emo_check.Unknown | Emo_check.StructType _ | Emo_check.InterfaceType _ ->
+    | Emo_check.Unknown | Emo_check.StructType _ | Emo_check.ClassType _
+    | Emo_check.InterfaceType _ ->
         true
     | _ -> false
   in
@@ -3830,7 +3833,7 @@ and builtin_method_call env self_ name args =
         (* The checker's StructType carries the display name; the
            function table keys on the mangled one. *)
         match self_.Emo_ir.ety with
-        | Emo_check.StructType (c, _) -> (
+        | Emo_check.StructType (c, _) | Emo_check.ClassType (c, _) -> (
             match
               List.find_opt
                 (fun (cl : Emo_ir.struct_) -> String.equal cl.Emo_ir.cdisplay c)
@@ -4180,7 +4183,14 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : W.instr list =
   | Emo_ir.Set_field { self_; name; value } -> (
       let struct_name =
         match self_.Emo_ir.ety with
-        | Emo_check.StructType (c, _) -> c
+        | Emo_check.StructType (c, _) | Emo_check.ClassType (c, _) -> (
+            match
+              List.find_opt
+                (fun (cl : Emo_ir.struct_) -> String.equal cl.Emo_ir.cdisplay c)
+                env.structs
+            with
+            | Some cl -> cl.Emo_ir.cname
+            | None -> c)
         | _ -> (
             match env.current_struct with
             | Some c -> c
@@ -5435,10 +5445,111 @@ let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
      the inlined fallthrough body owns locals 1-5 (local 1 is its
      packed stream handle) *)
   let acc = if !wasi_mode then 6 else 1 in
+  let cycle_array_global =
+    1 + (2 * List.length env.consts) + List.length env.gvars
+  in
+  let cycle_depth_global = cycle_array_global + 1 in
+  let i_local = if !wasi_mode then 7 else 2 in
+  let found_local = i_local + 1 in
+  let result_local = i_local + 2 in
   let cat str =
     (* [str] onto the accumulator, as $bytes for strcat *)
     capturing env (fun () -> string_const env str)
     @ [ W.Ref_cast t_vstring; W.Struct_get (t_vstring, 0) ]
+  in
+  let guarded (tidx : int) (render : W.instr list) : W.instr list =
+    let render_result =
+      [
+        W.Global_get cycle_array_global;
+        W.Ref_cast t_anyarray;
+        W.Global_get cycle_depth_global;
+        W.Local_get 0;
+        W.Array_set t_anyarray;
+        W.Global_get cycle_depth_global;
+        W.I32_const 1;
+        W.I32_add;
+        W.Global_set cycle_depth_global;
+      ]
+      @ render
+      @ [
+          W.Local_set result_local;
+          W.Global_get cycle_depth_global;
+          W.I32_const 1;
+          W.I32_sub;
+          W.Global_set cycle_depth_global;
+          W.Local_get result_local;
+        ]
+    in
+    [
+      W.Global_get cycle_array_global;
+      W.Ref_is_null;
+      W.If
+        ( W.Void,
+          [
+            W.I32_const 1024;
+            W.Array_new_default t_anyarray;
+            W.Global_set cycle_array_global;
+          ],
+          [] );
+      W.I32_const 0;
+      W.Local_set i_local;
+      W.I32_const 0;
+      W.Local_set found_local;
+      W.Block
+        ( W.Void,
+          [
+            W.Loop
+              ( W.Void,
+                [
+                  W.Local_get i_local;
+                  W.Global_get cycle_depth_global;
+                  W.I32_ge;
+                  W.Br_if 1;
+                  W.Global_get cycle_array_global;
+                  W.Ref_cast t_anyarray;
+                  W.Local_get i_local;
+                  W.Array_get t_anyarray;
+                  W.Ref_is_null;
+                  W.If
+                    ( W.Void,
+                      [],
+                      [
+                        W.Global_get cycle_array_global;
+                        W.Ref_cast t_anyarray;
+                        W.Local_get i_local;
+                        W.Array_get t_anyarray;
+                        W.Ref_test tidx;
+                        W.If
+                          ( W.Void,
+                            [
+                              W.Global_get cycle_array_global;
+                              W.Ref_cast t_anyarray;
+                              W.Local_get i_local;
+                              W.Array_get t_anyarray;
+                              W.Ref_cast tidx;
+                              W.Local_get 0;
+                              W.Ref_cast tidx;
+                              W.Ref_eq;
+                              W.If
+                                ( W.Void,
+                                  [ W.I32_const 1; W.Local_set found_local ],
+                                  [] );
+                            ],
+                            [] );
+                      ] );
+                  W.Local_get i_local;
+                  W.I32_const 1;
+                  W.I32_add;
+                  W.Local_set i_local;
+                  W.Br 0;
+                ] );
+          ] );
+      W.If_else
+        ( W.Result W.Anyref,
+          [ W.Local_get found_local ],
+          string_const_code env "<cycle>",
+          render_result );
+    ]
   in
   let arms =
     List.filter_map
@@ -5456,7 +5567,11 @@ let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
               | Some fs -> fs
               | None -> []
             in
-            let open_ = cat ("#" ^ entry_bare c.Emo_ir.cdisplay ^ "(") in
+            let open_ =
+              cat
+                ((if List.mem c.Emo_ir.cname env.class_names then "" else "#")
+                ^ entry_bare c.Emo_ir.cdisplay ^ "(")
+            in
             let body =
               List.concat_map
                 (fun (i, (fname, fidx)) ->
@@ -5485,8 +5600,11 @@ let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
               (W.Local_get acc :: cat ")")
               @ [ W.Call (rt "strcat"); W.Struct_new t_vstring ]
             in
-            Some (tidx, open_ @ [ W.Local_set acc ] @ body @ close))
-      program.Emo_ir.pstructs
+            Some
+              ( tidx,
+                guarded tidx
+                  (open_ @ [ W.Local_set acc ] @ body @ close) ))
+      (program.Emo_ir.pstructs @ program.Emo_ir.pclasses)
   in
   let rec chain = function
     | [] -> (rt_instance_str ()).W.fbody
@@ -5504,16 +5622,17 @@ let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
     (* the fallthrough inlines rt_instance_str's body, whose wasi
        cycle rides locals 1-5 — the declaration has to cover it *)
     flocals =
-      (if !wasi_mode then
-         [
-           (1, W.I64);
-           (3, W.I32);
-           (1, W.RefNull t_bytes);
-           (* the inlined fallthrough body rides 1-5; the dispatch
-              arms' accumulator moves to 6 *)
-           (1, W.RefNull t_bytes);
-         ]
-       else [ (1, W.RefNull t_bytes) ]);
+      ((if !wasi_mode then
+          [
+            (1, W.I64);
+            (3, W.I32);
+            (1, W.RefNull t_bytes);
+            (* the inlined fallthrough body rides 1-5; the dispatch
+               arms' accumulator moves to 6 *)
+            (1, W.RefNull t_bytes);
+          ]
+        else [ (1, W.RefNull t_bytes) ])
+      @ [ (1, W.I32); (1, W.I32); (1, W.Anyref) ]);
     fbody = chain arms;
   }
 
@@ -7564,20 +7683,30 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
       (fun (cname, tidx) ->
         match List.assoc_opt cname env.struct_field with
         | Some fields ->
+            let is_class = List.mem cname env.class_names in
             let produce =
-              fold_and
-                (List.map
-                   (fun (_, fidx) ->
-                     [
-                       W.Local_get 0;
-                       W.Ref_cast tidx;
-                       W.Struct_get (tidx, fidx);
-                       W.Local_get 1;
-                       W.Ref_cast tidx;
-                       W.Struct_get (tidx, fidx);
-                       W.Call (rt "deep_eq");
-                     ])
-                   fields)
+              if is_class then
+                [
+                  W.Local_get 0;
+                  W.Ref_cast tidx;
+                  W.Local_get 1;
+                  W.Ref_cast tidx;
+                  W.Ref_eq;
+                ]
+              else
+                fold_and
+                  (List.map
+                     (fun (_, fidx) ->
+                       [
+                         W.Local_get 0;
+                         W.Ref_cast tidx;
+                         W.Struct_get (tidx, fidx);
+                         W.Local_get 1;
+                         W.Ref_cast tidx;
+                         W.Struct_get (tidx, fidx);
+                         W.Call (rt "deep_eq");
+                       ])
+                     fields)
             in
             Some (both tidx 0 1, produce)
         | None -> None)
@@ -7996,6 +8125,12 @@ let rt_equality_funcs (env : env) : W.func_type * W.func_type * W.func_type =
    11 instance. *)
 let rt_deep_copy_func (env : env) : W.func_type =
   let passes t = [ W.Local_get 0; W.Ref_test t ] in
+  let copy_orig_global =
+    1 + (2 * List.length env.consts) + List.length env.gvars + 2
+  in
+  let copy_new_global = copy_orig_global + 1 in
+  let copy_count_global = copy_orig_global + 2 in
+  let copy_active_global = copy_orig_global + 3 in
   let struct_arms =
     List.filter_map
       (fun (cname, tidx) ->
@@ -8006,21 +8141,101 @@ let rt_deep_copy_func (env : env) : W.func_type =
                them — and the real fields store one by one. The scratch
                is an anyref, so each store casts it back to the struct —
                struct.set wants the narrow reference *)
-            let produce =
-              [ W.Struct_new_default tidx; W.Local_set 11 ]
-              @ List.concat_map
-                  (fun (_, fidx) ->
-                    [
-                      W.Local_get 11;
-                      W.Ref_cast tidx;
-                      W.Local_get 0;
-                      W.Ref_cast tidx;
-                      W.Struct_get (tidx, fidx);
-                      W.Call (rt "deep_copy");
-                      W.Struct_set (tidx, fidx);
-                    ])
-                  fields
+            let copy_fields =
+              List.concat_map
+                (fun (_, fidx) ->
+                  [
+                    W.Local_get 11;
+                    W.Ref_cast tidx;
+                    W.Local_get 0;
+                    W.Ref_cast tidx;
+                    W.Struct_get (tidx, fidx);
+                    W.Call (rt "deep_copy");
+                    W.Struct_set (tidx, fidx);
+                  ])
+                fields
               @ [ W.Local_get 11 ]
+            in
+            let produce =
+              if not (List.mem cname env.class_names) then
+                [ W.Struct_new_default tidx; W.Local_set 11 ] @ copy_fields
+              else
+                [
+                  W.I32_const 0;
+                  W.Local_set 14;
+                  W.I32_const 0;
+                  W.Local_set 15;
+                  W.Block
+                    ( W.Void,
+                      [
+                        W.Loop
+                          ( W.Void,
+                            [
+                              W.Local_get 14;
+                              W.Global_get copy_count_global;
+                              W.I32_ge;
+                              W.Br_if 1;
+                              W.Global_get copy_orig_global;
+                              W.Ref_cast t_anyarray;
+                              W.Local_get 14;
+                              W.Array_get t_anyarray;
+                              W.Ref_test tidx;
+                              W.If
+                                ( W.Void,
+                                  [
+                                    W.Global_get copy_orig_global;
+                                    W.Ref_cast t_anyarray;
+                                    W.Local_get 14;
+                                    W.Array_get t_anyarray;
+                                    W.Ref_cast tidx;
+                                    W.Local_get 0;
+                                    W.Ref_cast tidx;
+                                    W.Ref_eq;
+                                    W.If
+                                      ( W.Void,
+                                        [
+                                          W.Global_get copy_new_global;
+                                          W.Ref_cast t_anyarray;
+                                          W.Local_get 14;
+                                          W.Array_get t_anyarray;
+                                          W.Local_set 13;
+                                          W.I32_const 1;
+                                          W.Local_set 15;
+                                        ],
+                                        [] );
+                                  ],
+                                  [] );
+                              W.Local_get 14;
+                              W.I32_const 1;
+                              W.I32_add;
+                              W.Local_set 14;
+                              W.Br 0;
+                            ] );
+                      ] );
+                  W.If_else
+                    ( W.Result W.Anyref,
+                      [ W.Local_get 15 ],
+                      [ W.Local_get 13 ],
+                      [ W.Struct_new_default tidx; W.Local_set 11 ]
+                      @ [ W.Local_get 11; W.Local_set 13 ]
+                      @ [
+                          W.Global_get copy_orig_global;
+                          W.Ref_cast t_anyarray;
+                          W.Global_get copy_count_global;
+                          W.Local_get 0;
+                          W.Array_set t_anyarray;
+                          W.Global_get copy_new_global;
+                          W.Ref_cast t_anyarray;
+                          W.Global_get copy_count_global;
+                          W.Local_get 11;
+                          W.Array_set t_anyarray;
+                          W.Global_get copy_count_global;
+                          W.I32_const 1;
+                          W.I32_add;
+                          W.Global_set copy_count_global;
+                        ]
+                      @ copy_fields );
+                ]
             in
             Some (passes tidx, produce)
         | None -> None)
@@ -8283,6 +8498,56 @@ let rt_deep_copy_func (env : env) : W.func_type =
     | (test, produce) :: rest ->
         [ W.If_else (W.Result W.Anyref, test, produce, chain rest) ]
   in
+  let wrapper =
+    [
+      W.I32_const 0;
+      W.Local_set 12;
+      W.Global_get copy_active_global;
+      W.I32_eqz;
+      W.If
+        ( W.Void,
+          [
+            W.I32_const 1;
+            W.Local_set 12;
+            W.I32_const 0;
+            W.Global_set copy_count_global;
+            W.I32_const 1;
+            W.Global_set copy_active_global;
+            W.Global_get copy_orig_global;
+            W.Ref_is_null;
+            W.If
+              ( W.Void,
+                [
+                  W.I32_const 1024;
+                  W.Array_new_default t_anyarray;
+                  W.Global_set copy_orig_global;
+                ],
+                [] );
+            W.Global_get copy_new_global;
+            W.Ref_is_null;
+            W.If
+              ( W.Void,
+                [
+                  W.I32_const 1024;
+                  W.Array_new_default t_anyarray;
+                  W.Global_set copy_new_global;
+                ],
+                [] );
+          ],
+          [] );
+    ]
+  in
+  let finish =
+    [
+      W.Local_set 13;
+      W.Local_get 12;
+      W.If
+        ( W.Void,
+          [ W.I32_const 0; W.Global_set copy_active_global ],
+          [] );
+      W.Local_get 13;
+    ]
+  in
   {
     W.ftype_idx = t_sig1;
     flocals =
@@ -8296,8 +8561,12 @@ let rt_deep_copy_func (env : env) : W.func_type =
         (2, W.RefNull t_bytes);
         (1, W.I32);
         (1, W.Anyref);
+        (1, W.I32);
+        (1, W.Anyref);
+        (1, W.I32);
+        (1, W.I32);
       ];
-    fbody = chain arms;
+    fbody = wrapper @ chain arms @ finish;
   }
 
 (* append(xs, v) -> a new array: every element copied, v at the end.
@@ -14590,6 +14859,9 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       loops = [];
       iface_structs = [];
       structs = [];
+      class_names =
+        List.map (fun (c : Emo_ir.struct_) -> c.Emo_ir.cname)
+          program.Emo_ir.pclasses;
       hidden = [];
       consts = program.Emo_ir.pconsts;
       gvars = List.map fst program.Emo_ir.pglobals;
@@ -14641,11 +14913,11 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
                   meths
               in
               if conforms then Some c.Emo_ir.cname else None)
-            program.Emo_ir.pstructs ))
+            (program.Emo_ir.pstructs @ program.Emo_ir.pclasses) ))
       program.Emo_ir.pinterfaces
   in
   env.iface_structs <- iface_map;
-  env.structs <- program.Emo_ir.pstructs;
+  env.structs <- (program.Emo_ir.pstructs @ program.Emo_ir.pclasses);
   (* Struct methods and ctor factories take the next indices, before
      any closure can (bodies lower after this). *)
   List.iter
@@ -14665,7 +14937,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         | None -> 0
       in
       register (c.Emo_ir.cname ^ "__new") ctor_arity)
-    program.Emo_ir.pstructs;
+    (program.Emo_ir.pstructs @ program.Emo_ir.pclasses);
   (* Struct types and field maps must exist before any body lowers. *)
   (* Distinct shapes per struct: pad encodes the struct ordinal in a
      base wide enough that (ordinal, real-field-count) pairs cannot
@@ -14673,11 +14945,11 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
   let max_fields =
     List.fold_left
       (fun acc c -> max acc (List.length (struct_fields c)))
-      0 program.Emo_ir.pstructs
+      0 (program.Emo_ir.pstructs @ program.Emo_ir.pclasses)
   in
   List.iteri
     (fun i c -> emit_struct_decls env c ~pad:(struct_pad max_fields i c))
-    program.Emo_ir.pstructs;
+    (program.Emo_ir.pstructs @ program.Emo_ir.pclasses);
   let lowered =
     List.filter_map
       (fun (f : Emo_ir.func) ->
@@ -14702,7 +14974,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
           (idx, emit_ctor_factory env c ~pad:(struct_pad max_fields ordinal c))
         in
         meths @ [ factory ])
-      (List.mapi (fun i c -> (i, c)) program.Emo_ir.pstructs)
+      (List.mapi (fun i c -> (i, c)) (program.Emo_ir.pstructs @ program.Emo_ir.pclasses))
   in
   (* Types: the fixed runtime head first, then the program's appended
      types (env.types accumulates in reverse). *)
@@ -14733,7 +15005,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       (* the program's own instance rendering — its struct dispatches
          and dumps fill this slot; the abort body answers when no struct
          claims the value *)
-      (if program.Emo_ir.pstructs = [] then rt_instance_str ()
+      (if (program.Emo_ir.pstructs @ program.Emo_ir.pclasses) = [] then rt_instance_str ()
        else generated_instance_str env program);
       rt_write_bytes ();
       rt_bytes_from_mem ();
@@ -14792,7 +15064,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
     let base =
       1
       + (2 * List.length env.consts)
-      + List.length env.gvars + List.length string_pool
+      + List.length env.gvars + 6 + List.length string_pool
     in
     {
       g_cur = base;
@@ -14863,7 +15135,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
   in
   let init_func =
     rt_init string_pool
-      ~pool_base:(1 + (2 * List.length env.consts) + List.length env.gvars)
+      ~pool_base:(1 + (2 * List.length env.consts) + List.length env.gvars + 6)
       ~g
   in
   (* Hidden functions are numbered when they are allocated. A closure's
@@ -15134,6 +15406,14 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
            (fun _ -> [ (W.I32, true); (W.Anyref, true) ])
            env.consts
       @ List.map (fun _ -> (W.Anyref, true)) env.gvars
+      @ [
+          (W.RefNull t_anyarray, true);
+          (W.I32, true);
+          (W.RefNull t_anyarray, true);
+          (W.RefNull t_anyarray, true);
+          (W.I32, true);
+          (W.I32, true);
+        ]
       @ List.map (fun _ -> (W.RefNull t_vstring, true)) string_pool
       @ [
           (W.I32, true);

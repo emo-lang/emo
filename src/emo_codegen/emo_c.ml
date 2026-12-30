@@ -267,6 +267,7 @@ let c_type (t : Emo_check.t) : string option =
   | Emo_check.TupleType _ | Emo_check.ArrayType _
   | Emo_check.MapType _ | Emo_check.BoxType _ | Emo_check.AtomicType _
   | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.StructType _
+  | Emo_check.ClassType _ | Emo_check.OptionalType _ | Emo_check.PNone
   | Emo_check.InterfaceType _ | Emo_check.EnumType _ | Emo_check.FuncType _
   | Emo_check.Bytes | Emo_check.Void
   (* a macro's Syntax never reaches a backend — expansion erases the defs
@@ -286,9 +287,9 @@ let is_dyn (t : Emo_check.t) : bool =
   | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.AtomicType _ | Emo_check.ListType _ | Emo_check.BuilderType _
-  | Emo_check.StructType _ | Emo_check.InterfaceType _ | Emo_check.EnumType _
-  | Emo_check.FuncType _ | Emo_check.Bytes | Emo_check.Ref
-  | Emo_check.Void ->
+  | Emo_check.StructType _ | Emo_check.ClassType _ | Emo_check.OptionalType _
+  | Emo_check.PNone | Emo_check.InterfaceType _ | Emo_check.EnumType _
+  | Emo_check.FuncType _ | Emo_check.Bytes | Emo_check.Ref | Emo_check.Void ->
       true
   | _ -> false
 
@@ -314,6 +315,7 @@ let dummy_value (t : Emo_check.t) : string =
   | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.StructType _
+  | Emo_check.ClassType _ | Emo_check.OptionalType _ | Emo_check.PNone
   | Emo_check.InterfaceType _ | Emo_check.EnumType _ | Emo_check.FuncType _ ->
       "(emo_value)0"
   | _ -> "0"
@@ -1708,7 +1710,8 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
           (* an instance method: direct on a struct-typed receiver, through
          the vtable's thunk otherwise (interfaces, Unknown) *)
           match self_.Emo_ir.ety with
-          | Emo_check.StructType (display, _) -> (
+          | Emo_check.StructType (display, _)
+          | Emo_check.ClassType (display, _) -> (
               match Hashtbl.find_opt env.structs display with
               | Some c -> (
                   (* The IR carries the plain mangled name; the C
@@ -1776,7 +1779,7 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
    (`self` is Unknown inside method bodies). *)
 and field_struct env (obj : Emo_ir.expr) : string =
   match obj.Emo_ir.ety with
-  | Emo_check.StructType (display, _) -> (
+  | Emo_check.StructType (display, _) | Emo_check.ClassType (display, _) -> (
       match Hashtbl.find_opt env.structs display with
       | Some c -> c.Emo_ir.cname
       | None -> refuse (Printf.sprintf "the struct `%s`" display))
@@ -1784,6 +1787,23 @@ and field_struct env (obj : Emo_ir.expr) : string =
       match env.fstruct with
       | Some c -> c
       | None -> refuse "field access outside a struct")
+
+and field_index_opt env (obj : Emo_ir.expr) (name : string) : int option =
+  let cname_opt =
+    match obj.Emo_ir.ety with
+    | Emo_check.StructType (display, _) | Emo_check.ClassType (display, _) -> (
+        match Hashtbl.find_opt env.structs display with
+        | Some c -> Some c.Emo_ir.cname
+        | None -> None)
+    | _ -> env.fstruct
+  in
+  match cname_opt with
+  | None -> None
+  | Some cname -> (
+      match Hashtbl.find_opt env.fields cname with
+      | None -> None
+      | Some fields ->
+          List.find_index (fun f -> String.equal f name) fields)
 
 and field_index env (obj : Emo_ir.expr) (name : string) : int =
   let cname = field_struct env obj in
@@ -2848,10 +2868,14 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
       let tmp = fresh_c env "__assign" in
       put env "  {\n    emo_value %s = emo_retain(%s);\n" tmp v;
       put env "    emo_release(%s);\n    %s = %s;\n  }\n" g g tmp
-  | Set_field { self_; name; value } ->
-      let idx = field_index env self_ name in
-      put env "  emo_set_field(%s, INT64_C(%d), %s);\n" (as_dyn env self_) idx
-        (as_dyn env value)
+  | Set_field { self_; name; value } -> (
+      match field_index_opt env self_ name with
+      | Some idx ->
+          put env "  emo_set_field(%s, INT64_C(%d), %s);\n" (as_dyn env self_)
+            idx (as_dyn env value)
+      | None ->
+          put env "  emo_set_field_by_name(%s, %s, %s);\n" (as_dyn env self_)
+            (c_string name) (as_dyn env value))
   | Assign_index { target; index; value } ->
       (* the array mutates in place: the store keeps the old word's
          release and the new word's retain inside the runtime helper
@@ -4089,7 +4113,7 @@ let globals_as_values (program : Emo_ir.program) : string list =
       List.iter
         (fun (m : Emo_ir.func) -> List.iter st m.Emo_ir.fbody)
         c.Emo_ir.cmethods)
-    program.pstructs;
+    (program.pstructs @ program.pclasses);
   List.rev !found
 
 (* ---- The program ---- *)
@@ -4137,7 +4161,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
         (fun (c : Emo_ir.struct_) ->
           (match c.Emo_ir.cinit with Some i -> [ i ] | None -> [])
           @ c.Emo_ir.cmethods)
-        program.pstructs
+        (program.pstructs @ program.pclasses)
     in
     (* Struct bodies live in [pstructs], not [pfuncs]: without them here a
        [mark_method] hit — or a constructor call — would find no function
@@ -4161,7 +4185,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
             if not (Hashtbl.mem funcs_tbl name) then
               Hashtbl.replace funcs_tbl name init
         | None -> ())
-      program.pstructs;
+      (program.pstructs @ program.pclasses);
     let reached = Hashtbl.create 32 in
     let flag = ref false in
     let queue = Queue.create () in
@@ -4328,7 +4352,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
     (fun (c : Emo_ir.struct_) ->
       Hashtbl.replace structs_tbl c.Emo_ir.cdisplay c;
       Hashtbl.replace fields_tbl c.Emo_ir.cname (fields_of c))
-    program.pstructs;
+    (program.pstructs @ program.pclasses);
   List.iter
     (fun (name, sigs) -> Hashtbl.replace ifaces_tbl name sigs)
     program.pinterfaces;
@@ -4351,7 +4375,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
         | None -> []
       in
       Hashtbl.replace funsigs ctor (params, Emo_check.Unknown))
-    program.pstructs;
+    (program.pstructs @ program.pclasses);
   let forfuncs = Hashtbl.create 8 in
   List.iter
     (fun (f : Emo_ir.func) ->
@@ -4477,7 +4501,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
           put env0 "static emo_value %s__dyn(emo_value, const emo_value *);\n"
             (c_ident m.Emo_ir.fname))
         c.Emo_ir.cmethods)
-    program.pstructs;
+    (program.pstructs @ program.pclasses);
   (* The forward declarations move ahead of the wrappers in the final
      assembly; the rest of the emission continues in the main buffer. *)
   env0.buf <- buf;
@@ -4601,61 +4625,55 @@ let emit (program : Emo_ir.program) : string * string * bool =
         "EMO_META_UNUSED static const emo_iface iface_%s = { %s, %d, %s };\n\n"
         (c_ident name) (c_string name) (List.length sigs) table)
     program.pinterfaces;
-  List.iter
-    (fun (c : Emo_ir.struct_) ->
-      let methods =
-        List.map
-          (fun (m : Emo_ir.func) ->
-            let n = String.length c.Emo_ir.cname + 2 in
-            let stripped =
-              if
-                String.starts_with ~prefix:(c.Emo_ir.cname ^ "__")
-                  m.Emo_ir.fname
-              then String.sub m.Emo_ir.fname n (String.length m.Emo_ir.fname - n)
-              else m.Emo_ir.fname
-            in
-            (* The IR spells a predicate's `?` as `_q` for symbol safety;
-               the vtable's method name is the source spelling that the
-               dynamic dispatch and the interface contracts compare. *)
-            let n = String.length stripped in
-            let display =
-              if n >= 2 && String.sub stripped (n - 2) 2 = "_q" then
-                String.sub stripped 0 (n - 2) ^ "?"
-              else stripped
-            in
-            (display, List.length m.Emo_ir.fparams - 1, m))
-          c.Emo_ir.cmethods
-      in
-      let fs = fields_of c in
-      (* The metadata statics are named `vt_<cname>[_<table>]`, never
-         `<cname>__<table>`: a method's symbol is `<cname>__<method>`,
-         so a member named `fields` would land in the same identifier
-         namespace as the field table and redefine it. The single
-         underscore keeps the tables out of that namespace — the
-         convention `iface_<name>` already follows. *)
-      if methods <> [] then
-        put env0 "static const emo_method_sig vt_%s_methods[] = {%s};\n"
-          c.Emo_ir.cname
-          (String.concat ", "
-             (List.map
-                (fun (n, a, m) ->
-                  Printf.sprintf "{ %s, %d, &%s__dyn }" (c_string n) a
-                    (c_ident m.Emo_ir.fname))
-                methods));
-      if fs <> [] then
-        put env0 "static const char *const vt_%s_fields[] = {%s};\n"
-          c.Emo_ir.cname
-          (String.concat ", " (List.map c_string fs));
-      put env0 "static const emo_vtable vt_%s = { %s, %d, %s, %d, %s };\n\n"
+  let emit_vtable (is_class : bool) (c : Emo_ir.struct_) : unit =
+    let methods =
+      List.map
+        (fun (m : Emo_ir.func) ->
+          let n = String.length c.Emo_ir.cname + 2 in
+          let stripped =
+            if
+              String.starts_with ~prefix:(c.Emo_ir.cname ^ "__")
+                m.Emo_ir.fname
+            then String.sub m.Emo_ir.fname n (String.length m.Emo_ir.fname - n)
+            else m.Emo_ir.fname
+          in
+          let n = String.length stripped in
+          let display =
+            if n >= 2 && String.sub stripped (n - 2) 2 = "_q" then
+              String.sub stripped 0 (n - 2) ^ "?"
+            else stripped
+          in
+          (display, List.length m.Emo_ir.fparams - 1, m))
+        c.Emo_ir.cmethods
+    in
+    let fs = fields_of c in
+    if methods <> [] then
+      put env0 "static const emo_method_sig vt_%s_methods[] = {%s};\n"
         c.Emo_ir.cname
-        (c_string c.Emo_ir.cdisplay)
-        (List.length methods)
-        (if methods = [] then "NULL"
-         else Printf.sprintf "vt_%s_methods" c.Emo_ir.cname)
-        (List.length fs)
-        (if fs = [] then "NULL"
-         else Printf.sprintf "vt_%s_fields" c.Emo_ir.cname))
-    program.pstructs;
+        (String.concat ", "
+           (List.map
+              (fun (n, a, m) ->
+                Printf.sprintf "{ %s, %d, &%s__dyn }" (c_string n) a
+                  (c_ident m.Emo_ir.fname))
+              methods));
+    if fs <> [] then
+      put env0 "static const char *const vt_%s_fields[] = {%s};\n"
+        c.Emo_ir.cname
+        (String.concat ", " (List.map c_string fs));
+    put env0
+      "static const emo_vtable vt_%s = { %s, %d, %s, %d, %s, %s };\n\n"
+      c.Emo_ir.cname
+      (c_string c.Emo_ir.cdisplay)
+      (List.length methods)
+      (if methods = [] then "NULL"
+       else Printf.sprintf "vt_%s_methods" c.Emo_ir.cname)
+      (List.length fs)
+      (if fs = [] then "NULL"
+       else Printf.sprintf "vt_%s_fields" c.Emo_ir.cname)
+      (if is_class then "true" else "false")
+  in
+  List.iter (emit_vtable false) program.pstructs;
+  List.iter (emit_vtable true) program.pclasses;
   (* Definitions. *)
   List.iter
     (fun f ->
@@ -4665,14 +4683,14 @@ let emit (program : Emo_ir.program) : string * string * bool =
   List.iteri
     (fun i members -> emit_cluster env0 i (member_funcs members))
     clusters;
-  List.iter (emit_ctor env0) program.pstructs;
+  List.iter (emit_ctor env0) (program.pstructs @ program.pclasses);
   List.iter
     (fun (c : Emo_ir.struct_) ->
       List.iter
         (fun m -> emit_single env0 ~fstruct:(Some c.Emo_ir.cname) m)
         c.Emo_ir.cmethods;
       List.iter (emit_thunk env0 c) c.Emo_ir.cmethods)
-    program.pstructs;
+    (program.pstructs @ program.pclasses);
   List.iter
     (fun g ->
       match Hashtbl.find_opt funcs_tbl g with

@@ -39,5 +39,5 @@ built myapp
   stretch(((1.0, 2.0), 3.0))   # a struct of a struct and a scalar, by value
   ```
 
-  The `c` target declares the same `typedef struct` the C side sees — in `emo_defs.h`, so a shim compiles against the real layouts — and the by-value calling convention is the C compiler's job. Shape fields stay in the marshaling tier; a struct-typed return refuses (name the tuple), and so does every target without the mechanism.
+  The `c` target declares the same `typedef struct` the C side sees — in `emo_defs.h`, so a shim compiles against the real layouts — and the by-value calling convention is the C compiler's job. Shape fields stay in the marshaling tier; a struct-typed return refuses (name the tuple), and so does every target without the mechanism. A `class` reference is an identity object, not a struct shape: it cannot cross the C ABI as a parameter or return (E4200), and a struct with a class-typed field is refused too. Cross the boundary with an explicit handle, id, or `Bytes`.
 - **A `c` build needs only a C compiler.** The `c` target invokes the system `cc`.

@@ -39,5 +39,5 @@ built myapp
   stretch(((1.0, 2.0), 3.0))   # 结构体内嵌结构体加标量,按值传递
   ```
 
-  `c` 目标声明与 C 侧相同的 `typedef struct`——落在 `emo_defs.h`，shim 对着真实布局编译——按值的调用约定交给 C 编译器。形状字段留在封送层; struct 类型返回会拒绝(请写 tuple)，没有该机制的目标同样拒绝。
+  `c` 目标声明与 C 侧相同的 `typedef struct`——落在 `emo_defs.h`，shim 对着真实布局编译——按值的调用约定交给 C 编译器。形状字段留在封送层; struct 类型返回会拒绝(请写 tuple)，没有该机制的目标同样拒绝。`class` 引用是身份对象而不是 struct 形状：它不能作为 `foreign def` 的参数或返回值穿越 C ABI（E4200），带 class 字段的 struct 同样被拒绝。跨界时改用显式 handle、id 或 `Bytes`。
 - **`c` 构建只需要一个 C 编译器。** `c` 目标调用系统 `cc`。

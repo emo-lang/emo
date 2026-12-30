@@ -109,7 +109,9 @@ uses:
 - tuples, arrays, `List`s, and `ArrayBuilder`s compare element by element;
 - `Bytes` compare by content, `Box` by the value it holds, and `Map`s by their
   entries regardless of insertion order;
-- struct instances compare by struct and field values.
+- struct instances compare by struct and field values; class references
+  compare by identity (two separately constructed objects are not equal even
+  when their fields match).
 
 Both arguments are untyped at the checker (`Unknown`), so any two values can
 be compared. On failure the assertion renders both sides with their normal

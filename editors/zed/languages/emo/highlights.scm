@@ -12,6 +12,7 @@
   "const"
   "var"
   "struct"
+  "class"
   "interface"
   "enum"
   "emo"

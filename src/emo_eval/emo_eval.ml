@@ -68,7 +68,9 @@ type value =
   | ForeignFn of string
     (* a `foreign def` binding: inert at load time, E3009 when called *)
   | StructDef of struct_def_value
+  | ClassDef of struct_def_value
   | Instance of instance_value
+  | ClassInstance of class_instance
   | EnumType of enum_type_value
   | EnumMember of string * string (* type name, member name *)
   | TypeValue of string
@@ -85,7 +87,7 @@ and syntax_tree =
   | Sx_stmt of Ast.stmt
   | Sx_param of Ast.param
   | Sx_type of Ast.type_decl
-  | Sx_field of Ast.field (* a struct field tree: the derive reader's unit *)
+  | Sx_field of Ast.field (* a struct field tree: the field reader's unit *)
   | Sx_seq of syntax_tree list
 (* several declarations in order — what a macro application splices *)
 
@@ -100,6 +102,11 @@ and instance_value = {
   istruct : struct_def_value;
   mutable ifields : (string * value) list;
       (* appended/replaced only by `self.x = ...` inside init; frozen after *)
+}
+
+and class_instance = {
+  cdef : struct_def_value;
+  mutable cfields : (string * value) list;
 }
 
 and enum_type_value = { ename : string; emembers : (string * value) list }
@@ -290,7 +297,9 @@ let type_name = function
   | RuntimeImplFn _ -> "a runtime implementation"
   | ForeignFn _ -> "a foreign definition"
   | StructDef _ -> "a struct"
+  | ClassDef _ -> "a class"
   | Instance _ -> "an instance"
+  | ClassInstance _ -> "an instance"
   | EnumType _ -> "an enum"
   | EnumMember _ -> "an enum member"
   | TypeValue _ -> "a type"
@@ -417,6 +426,8 @@ let rec equal_value a b =
       String.equal t t' && String.equal m m'
   | EnumType x, EnumType y -> String.equal x.ename y.ename
   | StructDef x, StructDef y -> x == y (* a declaration is an identity *)
+  | ClassDef x, ClassDef y -> x == y
+  | ClassInstance x, ClassInstance y -> x == y (* identity equality *)
   | Module x, Module y -> x == y (* a module is a namespace identity *)
   | TypeValue x, TypeValue y -> String.equal x y
   | Instance x, Instance y ->
@@ -606,6 +617,16 @@ let global_env () =
           };
       mutable_ = false;
     };
+  Frame_tbl.replace env.frame "P"
+    {
+      bound =
+        EnumType
+          {
+            ename = "P";
+            emembers = [ ("none", EnumMember ("P", "none")) ];
+          };
+      mutable_ = false;
+    };
   (* The runtime's implementations of the standard library's packages: the
      doors under the compiler's `emo` namespace (`emo.file_read`), never a
      bare name and never a surface. The namespace is one module handle
@@ -763,7 +784,7 @@ let gen_span_counter : int ref = ref 0
    every node a macro fabricates carries the macro body's span, and the
    span-keyed type tables (CHECK.md, cross-module types) would have two
    decorated structs overwrite each other's entries — found live when
-   derive_eq's generated `self.x` typed as the second struct on wasm. Synthetic offsets live in a reserved
+   eq's generated `self.x` typed as the second struct on wasm. Synthetic offsets live in a reserved
    range far past any real
    file (a source file would have to reach a gigabyte); line and col
    stay the macro body's, so diagnostics still point at the constructor
@@ -921,7 +942,7 @@ let builder_to_array (b : emo_builder) : value =
    REPL's `= value` echo renders the debug form instead, where strings
    stay quoted. An instance renders as its structure dump; a struct's own
    `to_string` method answers only an explicit call. *)
-let rec to_string v =
+let rec to_string_seen seen v =
   match v with
   | Int64 n -> Int64.to_string n
   | Byte n -> string_of_int n
@@ -932,22 +953,31 @@ let rec to_string v =
   | Void -> "void"
   | Char c -> Emo_support.Utf8.encode c
   | String s -> s
-  | Tuple vs -> "(" ^ String.concat ", " (List.map to_string vs) ^ ")"
+  | Tuple vs ->
+      "(" ^ String.concat ", " (List.map (to_string_seen seen) vs) ^ ")"
   | Array vs ->
-      "[" ^ String.concat ", " (List.map to_string (Array.to_list vs)) ^ "]"
+      "["
+      ^ String.concat ", "
+          (List.map (to_string_seen seen) (Array.to_list vs))
+      ^ "]"
   | List l ->
-      "List[" ^ String.concat ", " (List.map to_string (list_values l)) ^ "]"
+      "List["
+      ^ String.concat ", " (List.map (to_string_seen seen) (list_values l))
+      ^ "]"
   | Builder b ->
       "ArrayBuilder["
       ^ String.concat ", "
-          (List.map to_string (Array.to_list (Array.sub b.bitems 0 b.bsize)))
+          (List.map
+             (to_string_seen seen)
+             (Array.to_list (Array.sub b.bitems 0 b.bsize)))
       ^ "]"
   | Map m ->
       "{"
       ^ String.concat ", "
           (List.map
              (fun k ->
-               debug_value k ^ ": " ^ debug_value (Hashtbl.find m.entries k))
+               debug_value_seen seen k ^ ": "
+               ^ debug_value_seen seen (Hashtbl.find m.entries k))
              (map_keys m))
       ^ "}"
   | Box _ -> "<box>"
@@ -961,7 +991,9 @@ let rec to_string v =
   | Obj o ->
       let fields =
         String.concat ", "
-          (List.map (fun (n, fv) -> n ^ ": " ^ debug_value fv) o.ofields)
+          (List.map
+             (fun (n, fv) -> n ^ ": " ^ debug_value_seen seen fv)
+             o.ofields)
       in
       "#" ^ o.ocname ^ "(" ^ fields ^ ")"
   | CompiledFn f -> Printf.sprintf "<block %s>" f.fdesc
@@ -970,20 +1002,33 @@ let rec to_string v =
   | RuntimeImplFn name -> Printf.sprintf "<runtime implementation %s>" name
   | ForeignFn name -> Printf.sprintf "<foreign %s>" name
   | StructDef c -> c.cname
+  | ClassDef c -> c.cname
   | Instance i ->
       if
         (* Provisional default format, per the step-06 spec. *)
         i.istruct.builtin_exception
       then
         match List.assoc_opt "message" i.ifields with
-        | Some message -> to_string message
+        | Some message -> to_string_seen seen message
         | None -> "#Exception()"
       else
         let fields =
           String.concat ", "
-            (List.map (fun (n, fv) -> n ^ ": " ^ debug_value fv) i.ifields)
+            (List.map
+               (fun (n, fv) -> n ^ ": " ^ debug_value_seen seen fv)
+               i.ifields)
         in
         "#" ^ i.istruct.cname ^ "(" ^ fields ^ ")"
+  | ClassInstance c ->
+      if List.exists (fun seen_c -> seen_c == c) seen then "<cycle>"
+      else
+        let fields =
+          String.concat ", "
+            (List.map
+               (fun (n, fv) -> n ^ ": " ^ debug_value_seen (c :: seen) fv)
+               c.cfields)
+        in
+        c.cdef.cname ^ "(" ^ fields ^ ")"
   | EnumType e -> e.ename
   | EnumMember (_, m) -> m
   | TypeValue t -> t
@@ -993,21 +1038,36 @@ let rec to_string v =
 
 (* Inside an instance's default rendering, strings show quoted, the
    debug form Utf8.str_quote spells. *)
-and debug_value v =
+and debug_value_seen seen v =
   match v with
   | String s -> Emo_support.Utf8.str_quote s
-  | Tuple vs -> "(" ^ String.concat ", " (List.map debug_value vs) ^ ")"
+  | Tuple vs ->
+      "(" ^ String.concat ", " (List.map (debug_value_seen seen) vs) ^ ")"
   | Array vs ->
-      "[" ^ String.concat ", " (List.map debug_value (Array.to_list vs)) ^ "]"
+      "["
+      ^ String.concat ", "
+          (List.map (debug_value_seen seen) (Array.to_list vs))
+      ^ "]"
   | List l ->
-      "List[" ^ String.concat ", " (List.map debug_value (list_values l)) ^ "]"
+      "List["
+      ^ String.concat ", "
+          (List.map (debug_value_seen seen) (list_values l))
+      ^ "]"
   | Builder b ->
       "ArrayBuilder["
       ^ String.concat ", "
-          (List.map debug_value (Array.to_list (Array.sub b.bitems 0 b.bsize)))
+          (List.map
+             (debug_value_seen seen)
+             (Array.to_list (Array.sub b.bitems 0 b.bsize)))
       ^ "]"
-  | Map _ as v -> to_string v
-  | v -> to_string v
+  | Map _ as v -> to_string_seen seen v
+  | ClassInstance _ as v -> to_string_seen seen v
+  | Instance _ as v -> to_string_seen seen v
+  | Obj _ as v -> to_string_seen seen v
+  | v -> to_string_seen seen v
+
+let to_string v = to_string_seen [] v
+let debug_value v = debug_value_seen [] v
 
 (* A bounded rendering for diagnostics: a String past 40 bytes is cut,
    and a container past four elements collapses to its size, so a
@@ -1476,6 +1536,17 @@ let runtime_is span v t =
             sigs
       | None -> String.equal o.ocname tname)
   | Instance i, StructDef c -> String.equal i.istruct.cname c.cname
+  | ClassInstance i, ClassDef c -> String.equal i.cdef.cname c.cname
+  | ClassInstance i, TypeValue tname -> (
+      match Hashtbl.find_opt interface_registry tname with
+      | Some sigs ->
+          List.for_all
+            (fun (m, arity) ->
+              match Frame_tbl.find_opt i.cdef.cmethods m with
+              | Some closure -> List.length closure.params = arity
+              | None -> false)
+            sigs
+      | None -> String.equal i.cdef.cname tname)
   | EnumMember (et, _), EnumType e -> String.equal et e.ename
   | Instance i, TypeValue tname -> (
       match Hashtbl.find_opt interface_registry tname with
@@ -1853,53 +1924,115 @@ let find_process span pid =
    process boundary — mutations on either side stay unobservable to the
    other. Everything else is immutable data or identity and passes
    as-is. *)
-let rec snapshot (v : value) : value =
-  match v with
-  | Box r -> Box (ref (snapshot !r))
-  (* The one declared exception (CHECK.md, the atomic memory model): an
-     Atomic copies as the handle to the same cell — every operation on
-     the cell is synchronized, so the sharing is safe by construction. *)
-  | Atomic _ -> v
-  | Ref _ ->
-      v
-      (* A root crosses as the same cell: the registry is the interpreter's
-       own, both processes share it, and the collector sees one root
-       either way (docs/gc-heap.md). *)
-  | Bytes b -> Bytes (Bytes.copy b)
-  | Tuple vs -> Tuple (List.map snapshot vs)
-  | Array xs -> Array (Array.map snapshot xs)
-  | List l ->
-      let copy = fresh_list () in
-      List.iter (fun v -> list_push_back copy (snapshot v)) (list_values l);
-      List copy
-  | Builder b ->
-      let copy = fresh_builder () in
-      for i = 0 to b.bsize - 1 do
-        builder_push copy (snapshot b.bitems.(i))
-      done;
-      Builder copy
-  | Map m ->
-      let copy = fresh_map () in
-      List.iter
-        (fun k ->
-          Hashtbl.replace copy.entries k (snapshot (Hashtbl.find m.entries k));
-          copy.order <- k :: copy.order)
-        (map_keys m);
-      Map copy
-  | Instance i ->
-      Instance
-        {
-          istruct = i.istruct;
-          ifields = List.map (fun (n, f) -> (n, snapshot f)) i.ifields;
-        }
-  | Obj o ->
-      Obj
-        {
-          ocname = o.ocname;
-          ofields = List.map (fun (n, f) -> (n, snapshot f)) o.ofields;
-          omethods = o.omethods;
-        }
-  | v -> v
+let snapshot (v : value) : value =
+  let memo : (value * value) list ref = ref [] in
+  let same_identity a b =
+    match (a, b) with
+    | Box r1, Box r2 -> r1 == r2
+    | Array a1, Array a2 -> a1 == a2
+    | List l1, List l2 -> l1 == l2
+    | Builder b1, Builder b2 -> b1 == b2
+    | Map m1, Map m2 -> m1 == m2
+    | Instance i1, Instance i2 -> i1 == i2
+    | ClassInstance c1, ClassInstance c2 -> c1 == c2
+    | Obj o1, Obj o2 -> o1 == o2
+    | _ -> a == b
+  in
+  let find v =
+    List.find_map
+      (fun (orig, copy) -> if same_identity orig v then Some copy else None)
+      !memo
+  in
+  let register orig copy =
+    memo := (orig, copy) :: !memo;
+    copy
+  in
+  let rec snap v =
+    match v with
+    | Box r -> (
+        match find v with
+        | Some copy -> copy
+        | None ->
+            let copy_r = ref Void in
+            let copy = register v (Box copy_r) in
+            copy_r := snap !r;
+            copy)
+    | Atomic _ -> v
+    | Ref _ -> v
+    | Bytes b -> Bytes (Bytes.copy b)
+    | Tuple vs -> Tuple (List.map snap vs)
+    | Array xs -> (
+        match find v with
+        | Some copy -> copy
+        | None ->
+            let copy = Array.make (Array.length xs) Void in
+            let value = register v (Array copy) in
+            Array.iteri (fun i x -> copy.(i) <- snap x) xs;
+            value)
+    | List l -> (
+        match find v with
+        | Some copy -> copy
+        | None ->
+            let copy = fresh_list () in
+            let value = register v (List copy) in
+            List.iter (fun x -> list_push_back copy (snap x)) (list_values l);
+            value)
+    | Builder b -> (
+        match find v with
+        | Some copy -> copy
+        | None ->
+            let copy = fresh_builder () in
+            let value = register v (Builder copy) in
+            for i = 0 to b.bsize - 1 do
+              builder_push copy (snap b.bitems.(i))
+            done;
+            value)
+    | Map m -> (
+        match find v with
+        | Some copy -> copy
+        | None ->
+            let copy = fresh_map () in
+            let value = register v (Map copy) in
+            List.iter
+              (fun k ->
+                Hashtbl.replace copy.entries k
+                  (snap (Hashtbl.find m.entries k));
+                copy.order <- k :: copy.order)
+              (map_keys m);
+            value)
+    | Instance i -> (
+        match find v with
+        | Some copy -> copy
+        | None ->
+            let copy = { istruct = i.istruct; ifields = [] } in
+            let value = register v (Instance copy) in
+            copy.ifields <- List.map (fun (n, f) -> (n, snap f)) i.ifields;
+            value)
+    | ClassInstance c -> (
+        match find v with
+        | Some copy -> copy
+        | None ->
+            let copy = { cdef = c.cdef; cfields = [] } in
+            let value = register v (ClassInstance copy) in
+            copy.cfields <- List.map (fun (n, f) -> (n, snap f)) c.cfields;
+            value)
+    | Obj o -> (
+        match find v with
+        | Some copy -> copy
+        | None ->
+            let copy =
+              {
+                ocname = o.ocname;
+                ofields = [];
+                omethods = o.omethods;
+              }
+            in
+            let value = register v (Obj copy) in
+            copy.ofields <- List.map (fun (n, f) -> (n, snap f)) o.ofields;
+            value)
+    | v -> v
+  in
+  snap v
 
 (* Delivers a message to a mailbox. Sends to a process that has already
    exited are dropped, like any actor system's send to a dead pid. *)
@@ -2179,6 +2312,7 @@ let item_binders (item : Ast.item) : scope =
   match item.Ast.item_desc with
   | Ast.Item_def d -> [ (d.Ast.def_name, 0) ]
   | Ast.Item_struct c -> [ (c.Ast.struct_name, 0) ]
+  | Ast.Item_class c -> [ (c.Ast.class_name, 0) ]
   | Ast.Item_interface i -> [ (i.Ast.interface_name, 0) ]
   | Ast.Item_enum e -> [ (e.Ast.enum_name, 0) ]
   | Ast.Item_emo_group g ->
@@ -2542,7 +2676,9 @@ and call_method_value env span base mname args =
   let base =
     match (base, mname) with
     | TypeValue t, "new" -> (
-        match !type_owner_of t with Some (StructDef _ as v) -> v | _ -> base)
+        match !type_owner_of t with
+        | Some (StructDef _ as v) | Some (ClassDef _ as v) -> v
+        | _ -> base)
     | _ -> base
   in
   match (base, mname) with
@@ -2581,6 +2717,30 @@ and call_method_value env span base mname args =
       let frame = bind_params closure span args in
       define frame "self" ~mutable_:false (Instance i);
       eval_frame closure frame span
+  | ClassInstance i, mname when Frame_tbl.mem i.cdef.cmethods mname ->
+      let closure = Frame_tbl.find i.cdef.cmethods mname in
+      let args = eval_args_named () in
+      let frame = bind_params closure span args in
+      define frame "self" ~mutable_:false (ClassInstance i);
+      eval_frame closure frame span
+  | ClassDef c, "new" -> (
+      let args = eval_args_named () in
+      match c.cinit with
+      | Some init ->
+          let instance = ClassInstance { cdef = c; cfields = [] } in
+          let frame = bind_params init span args in
+          define frame "self" ~mutable_:false instance;
+          (try List.iter (eval_stmt frame) init.body with
+          | Return_signal _ -> ()
+          | Tail_call _ -> ());
+          instance
+      | None ->
+          if List.length args > 0 then
+            error span "E3007"
+              (Printf.sprintf
+                 "class `%s` declares no `init`; `new` takes no arguments"
+                 c.cname);
+          ClassInstance { cdef = c; cfields = [] })
   | StructDef c, "new" -> (
       let args = eval_args_named () in
       match c.cinit with
@@ -2628,6 +2788,9 @@ and call_method_value env span base mname args =
   | StructDef c, m ->
       error span "E3007"
         (Printf.sprintf "struct `%s` has no member `%s`" c.cname m)
+  | ClassDef c, m ->
+      error span "E3007"
+        (Printf.sprintf "class `%s` has no member `%s`" c.cname m)
   | TypeValue "Box", "new" -> (
       let args = eval_args () in
       match args with
@@ -3357,6 +3520,13 @@ and call_method_value env span base mname args =
       | _ ->
           error span "E3007"
             (Printf.sprintf "`is` expects 1 argument, got %d" argc))
+  | ClassInstance i, "is" -> (
+      let args = eval_args () in
+      match args with
+      | [ t ] -> Bool (runtime_is span (ClassInstance i) t)
+      | _ ->
+          error span "E3007"
+            (Printf.sprintf "`is` expects 1 argument, got %d" argc))
   | (EnumMember _ as v), "is" -> (
       let args = eval_args () in
       match args with
@@ -3367,6 +3537,10 @@ and call_method_value env span base mname args =
   | Instance i, mname ->
       error span "E3007"
         (Printf.sprintf "NoMethodError: `%s` has no method `%s`" i.istruct.cname
+           mname)
+  | ClassInstance i, mname ->
+      error span "E3007"
+        (Printf.sprintf "NoMethodError: `%s` has no method `%s`" i.cdef.cname
            mname)
   | Obj o, "is" -> (
       let args = eval_args () in
@@ -4016,12 +4190,16 @@ and subst_stmt holes (s : Ast.stmt) : Ast.stmt =
           Ast.Binding
             { mutable_; pattern; annotation; init = subst_expr holes init };
       }
-  | Ast.Assign { target; value } ->
+  | Ast.Assign { target; annotation; value } ->
       {
         s with
         Ast.stmt_desc =
           Ast.Assign
-            { target = subst_expr holes target; value = subst_expr holes value };
+            {
+              target = subst_expr holes target;
+              annotation;
+              value = subst_expr holes value;
+            };
       }
   | Ast.Return r ->
       { s with Ast.stmt_desc = Ast.Return (Option.map (subst_expr holes) r) }
@@ -4216,8 +4394,11 @@ and apply_builtin span name args =
     | ( "syntax_name",
         [ SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_struct c; _ }) ] ) ->
         String c.Ast.struct_name
+    | ( "syntax_name",
+        [ SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_class c; _ }) ] ) ->
+        String c.Ast.class_name
     | "syntax_name", [ _ ] ->
-        error span "E3001" "`Syntax.name` expects a def or struct tree"
+        error span "E3001" "`Syntax.name` expects a def, struct, or class tree"
     | ( "syntax_params",
         [ SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_def d; _ }) ] ) ->
         Array
@@ -4470,15 +4651,20 @@ and apply_builtin span name args =
         SyntaxTree (Sx_expr { Ast.span = gen_span span; desc = Ast.Float f })
     | "syntax_lit_float", [ _ ] ->
         error span "E3001" "`Syntax.lit_float` expects a Float64"
-    (* ---- the struct surface (docs/macros.md, step 3): the derive
-       reader and the constructors a derivation builds from ---- *)
+    (* ---- the struct surface (docs/macros.md, step 3): the field
+       reader and the constructors a generated method builds from ---- *)
     | ( "syntax_fields",
         [ SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_struct c; _ }) ] ) ->
         Array
           (Array.of_list
              (List.map (fun f -> SyntaxTree (Sx_field f)) c.Ast.struct_fields))
+    | ( "syntax_fields",
+        [ SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_class c; _ }) ] ) ->
+        Array
+          (Array.of_list
+             (List.map (fun f -> SyntaxTree (Sx_field f)) c.Ast.class_fields))
     | "syntax_fields", [ _ ] ->
-        error span "E3001" "`Syntax.fields` expects a struct tree"
+        error span "E3001" "`Syntax.fields` expects a struct or class tree"
     | "syntax_field_name", [ SyntaxTree (Sx_field f) ] ->
         String f.Ast.field_name
     | "syntax_field_name", [ _ ] ->
@@ -4486,13 +4672,9 @@ and apply_builtin span name args =
     | "syntax_with_methods", [ SyntaxTree (Sx_item it); Array ms ] -> (
         match it.Ast.item_desc with
         | Ast.Item_struct c ->
-            let methods =
-              Array.to_list ms
-              |> List.map (function
-                | SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_def d; _ }) ->
-                    d
-                | _ ->
-                    error span "E3001" "`Syntax.with_methods` expects def trees")
+            let methods = Array.to_list ms |> List.map (function
+              | SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_def d; _ }) -> d
+              | _ -> error span "E3001" "`Syntax.with_methods` expects def trees")
             in
             SyntaxTree
               (Sx_item
@@ -4505,10 +4687,28 @@ and apply_builtin span name args =
                          Ast.struct_methods = c.Ast.struct_methods @ methods;
                        };
                  })
-        | _ -> error span "E3001" "`Syntax.with_methods` expects a struct tree")
+        | Ast.Item_class c ->
+            let methods = Array.to_list ms |> List.map (function
+              | SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_def d; _ }) -> d
+              | _ -> error span "E3001" "`Syntax.with_methods` expects def trees")
+            in
+            SyntaxTree
+              (Sx_item
+                 {
+                   it with
+                   Ast.item_desc =
+                     Ast.Item_class
+                       {
+                         c with
+                         Ast.class_methods = c.Ast.class_methods @ methods;
+                       };
+                 })
+        | _ ->
+            error span "E3001"
+              "`Syntax.with_methods` expects a struct or class tree")
     | "syntax_with_methods", [ _; _ ] ->
         error span "E3001"
-          "`Syntax.with_methods` expects (struct tree, methods Array)"
+          "`Syntax.with_methods` expects (struct or class tree, methods Array)"
     | "syntax_new_param", [ String name; SyntaxTree (Sx_type t) ] ->
         SyntaxTree
           (Sx_param
@@ -5798,32 +5998,23 @@ and compile_stmt d scope ~tail s : scode =
             if not (match_pattern env span pattern v) then
               error span ~hint:(binding_mismatch_hint v) "E3006"
                 (Ast.binding_mismatch_message init))
-  | Ast.Assign { target; value } -> (
+  | Ast.Assign { target; annotation = _; value } -> (
       let cvalue = compile_expr d scope value in
       match target.Ast.desc with
       | Ast.Ident name ->
           fun env ->
             count_step ();
             assign env span name (cvalue env)
-      | Ast.Member ({ Ast.desc = Ast.Self; _ }, name) -> (
+      | Ast.Member (base, name) ->
+          let crecv =
+            match base.Ast.desc with
+            | Ast.Self -> fun env -> lookup env span "self"
+            | _ -> compile_expr d scope base
+          in
           fun env ->
             count_step ();
             let v = cvalue env in
-            match lookup env span "self" with
-            | Instance i ->
-                if List.mem_assoc name i.ifields then
-                  i.ifields <-
-                    List.map
-                      (fun (n, old) ->
-                        if String.equal n name then (n, v) else (n, old))
-                      i.ifields
-                else i.ifields <- i.ifields @ [ (name, v) ]
-            | v ->
-                error span "E3003"
-                  (Printf.sprintf
-                     "`self.x = ...` needs an instance under construction, got \
-                      %s"
-                     (type_name v)))
+            member_set span (crecv env) name v
       | Ast.Index (base, idx) -> (
           let cbase = compile_expr d scope base in
           let cindex = compile_expr d scope idx in
@@ -6259,30 +6450,17 @@ and eval_stmt ?(tail = false) env s =
           if not (match_pattern env span pattern v) then
             error span ~hint:(binding_mismatch_hint v) "E3006"
               (Ast.binding_mismatch_message init))
-  | Ast.Assign { target; value } -> (
+  | Ast.Assign { target; annotation = _; value } -> (
       let v = eval_expr env value in
       match target.Ast.desc with
       | Ast.Ident name -> assign env span name v
-      | Ast.Member ({ Ast.desc = Ast.Self; _ }, name) -> (
-          (* Only init bodies contain `self.x = ...` — the parser enforces
-             the window; here `self` must be the instance under
-             construction. *)
-          match lookup env span "self" with
-          | Instance i ->
-              (* Replace in place, or append the field in first-assignment
-                 order — the list freezes in that order after init. *)
-              if List.mem_assoc name i.ifields then
-                i.ifields <-
-                  List.map
-                    (fun (n, old) ->
-                      if String.equal n name then (n, v) else (n, old))
-                    i.ifields
-              else i.ifields <- i.ifields @ [ (name, v) ]
-          | v ->
-              error span "E3003"
-                (Printf.sprintf
-                   "`self.x = ...` needs an instance under construction, got %s"
-                   (type_name v)))
+      | Ast.Member (base, name) ->
+          let recv =
+            match base.Ast.desc with
+            | Ast.Self -> lookup env span "self"
+            | _ -> eval_expr env base
+          in
+          member_set span recv name v
       | Ast.Index (base, idx) -> (
           (* `arr[i] = v` mutates the array in place — the binding never
              rebinds, and an alias sees the write. The bounds rule is
@@ -6522,6 +6700,12 @@ and member_read env span name base =
       | None ->
           error span "E3007"
             (Printf.sprintf "`%s` has no field `%s`" i.istruct.cname name))
+  | ClassInstance i -> (
+      match List.assoc_opt name i.cfields with
+      | Some v -> v
+      | None ->
+          error span "E3007"
+            (Printf.sprintf "`%s` has no field `%s`" i.cdef.cname name))
   | Obj o -> (
       match List.assoc_opt name o.ofields with
       | Some v -> v
@@ -6555,6 +6739,23 @@ and member_read env span name base =
       | _ ->
           error span "E3007" "a member access must be a call, like `x.read()`")
   | _ -> error span "E3007" "a member access must be a call, like `x.read()`"
+
+and member_set span base name v =
+  let put fields =
+    if List.mem_assoc name fields then
+      List.map
+        (fun (n, old) -> if String.equal n name then (n, v) else (n, old))
+        fields
+    else fields @ [ (name, v) ]
+  in
+  match base with
+  | Instance i -> i.ifields <- put i.ifields
+  | ClassInstance i -> i.cfields <- put i.cfields
+  | Obj o -> o.ofields <- put o.ofields
+  | other ->
+      error span "E3003"
+        (Printf.sprintf "field assignment needs a class instance, got %s"
+           (type_name other))
 
 and eval_expr env e =
   count_step ();
@@ -6777,6 +6978,26 @@ let eval_item ?(module_path = []) env item =
                     Frame_tbl.replace tbl d.Ast.def_name
                       (method_closure c.Ast.struct_name env d))
                   c.Ast.struct_methods;
+                tbl);
+             builtin_exception = false;
+           })
+  | Ast.Item_class c ->
+      let cname = qualify_ename module_path c.Ast.class_name in
+      define env c.Ast.class_name ~mutable_:false
+        (ClassDef
+           {
+             cname;
+             cinit =
+               Option.map
+                 (fun d -> method_closure c.Ast.class_name env d)
+                 c.Ast.class_init;
+             cmethods =
+               (let tbl = Frame_tbl.create 8 in
+                List.iter
+                  (fun d ->
+                    Frame_tbl.replace tbl d.Ast.def_name
+                      (method_closure c.Ast.class_name env d))
+                  c.Ast.class_methods;
                 tbl);
              builtin_exception = false;
            })

@@ -499,7 +499,7 @@ let struct_of env display =
 let field_index env obj_ety name =
   let display =
     match obj_ety with
-    | Emo_check.StructType (d, _) -> d
+    | Emo_check.StructType (d, _) | Emo_check.ClassType (d, _) -> d
     | _ -> (
         match env.fstruct with
         | Some d -> d
@@ -597,7 +597,9 @@ let sp_store env reg (off : int) : unit =
    sites skip the pool there. *)
 let may_own (t : Emo_check.t) : bool =
   match t with
-  | Emo_check.Unknown | Emo_check.StructType _ | Emo_check.InterfaceType _
+  | Emo_check.Unknown | Emo_check.StructType _ | Emo_check.ClassType _
+  | Emo_check.OptionalType _ | Emo_check.PNone
+  | Emo_check.InterfaceType _
   | Emo_check.BoxType _ | Emo_check.FuncType _ | Emo_check.Ref
   | Emo_check.MapType _ | Emo_check.Bytes | Emo_check.ArrayType _
   | Emo_check.BuilderType _ | Emo_check.TupleType _ | Emo_check.String
@@ -1986,7 +1988,7 @@ let rec emit_expr env d (e : Emo_ir.expr) : unit =
       end
   | Field_read { obj; name } -> (
       match obj.Emo_ir.ety with
-      | Emo_check.StructType _ ->
+      | Emo_check.StructType _ | Emo_check.ClassType _ ->
           emit_expr env d obj;
           put env "    andi a0, a0, -32\n";
           let idx = field_index env obj.Emo_ir.ety name in
@@ -4290,7 +4292,7 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               emit_expr env d self_;
               call_runtime env "emo_bytes_to_hex"
           | _ -> refuse (Printf.sprintf "the Bytes method `%s`" name))
-      | Emo_check.StructType (display, _) -> (
+      | Emo_check.StructType (display, _) | Emo_check.ClassType (display, _) -> (
           let c = struct_of env display in
           match List.assoc_opt (Emo_ir.sanitize_ident name) c.cls_methods with
           | Some mangled -> (
@@ -5231,7 +5233,7 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
         put env "    sd a5, 0(a3)\n"
       in
       match self_.Emo_ir.ety with
-      | Emo_check.StructType _ ->
+      | Emo_check.StructType _ | Emo_check.ClassType _ ->
           let idx = field_index env self_.Emo_ir.ety name in
           put env "    ld a0, %d(sp)\n" (temp_offset env 1);
           put env "    ld t0, %d(sp)\n" self_slot;
@@ -8122,6 +8124,36 @@ emo_alloc_string:
     addi sp, sp, 16
     ret
 
+# emo_str_from_bytes: a0 = byte pointer, a1 = length; a0 = a claimed
+# String copy of those bytes.
+    .globl emo_str_from_bytes
+emo_str_from_bytes:
+    addi sp, sp, -32
+    sd ra, 0(sp)
+    sd s0, 8(sp)
+    sd s1, 16(sp)
+    mv s0, a0
+    mv s1, a1
+    mv a0, s1
+    call emo_alloc_string
+    andi t0, a0, -32
+    addi t0, t0, 16
+    mv t1, s0
+.Lsfb_copy:
+    beqz s1, .Lsfb_done
+    lbu t2, 0(t1)
+    sb t2, 0(t0)
+    addi t1, t1, 1
+    addi t0, t0, 1
+    addi s1, s1, -1
+    j .Lsfb_copy
+.Lsfb_done:
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    addi sp, sp, 32
+    ret
+
 # emo_char_to_string: a0 = a code point; a0 = a one-code-point String.
 # The UTF-8 encoding, 1 to 4 bytes, at the block's byte area.
     .globl emo_char_to_string
@@ -9836,6 +9868,9 @@ emo_eq_deep:
     ld t0, 8(s0)
     ld t1, 8(s1)
     bne t0, t1, .Leq_no
+    la t2, emo_class_first
+    ld t2, 0(t2)
+    bge t0, t2, .Leq_no      # class references compare by identity
     ld s4, 0(s0)
     slli s4, s4, 32
     srli s4, s4, 32         # the count: an identity's header carries
@@ -11717,6 +11752,8 @@ emo_to_string:
     beq t0, t1, .Lts_builder
     li t1, 26
     beq t0, t1, .Lts_map
+    li t1, 14
+    beq t0, t1, .Lts_instance
     la a0, msg_kind
     la a1, msg_kind_end
     call emo_fail
@@ -11997,12 +12034,171 @@ emo_to_string:
     ld s5, 48(sp)
     addi sp, sp, 80
     j .Lts_done
+.Lts_instance:
+    addi sp, sp, -96
+    sd ra, 0(sp)
+    sd s0, 8(sp)
+    sd s1, 16(sp)
+    sd s2, 24(sp)
+    sd s3, 32(sp)
+    sd s4, 40(sp)
+    sd s5, 48(sp)
+    sd s6, 56(sp)
+    sd s7, 64(sp)
+    andi s0, a0, -32
+    ld s2, 8(s0)
+    la t0, emo_rdepth
+    ld s7, 0(t0)
+    la t1, emo_rstack
+    li t2, 0
+.Lri_cyc:
+    bge t2, s7, .Lri_push
+    slli t3, t2, 3
+    add t4, t1, t3
+    ld t5, 0(t4)
+    beq t5, s0, .Lri_cycle
+    addi t2, t2, 1
+    j .Lri_cyc
+.Lri_cycle:
+    la a0, emo_s_cycle
+    ori a0, a0, 4
+    j .Lri_out
+.Lri_push:
+    slli t3, s7, 3
+    add t4, t1, t3
+    sd s0, 0(t4)
+    addi t0, s7, 1
+    la t1, emo_rdepth
+    sd t0, 0(t1)
+    ld t0, 0(s0)
+    slli t0, t0, 32
+    srli t0, t0, 32
+    addi s1, t0, -1
+    la t0, emo_field_tables
+    slli t1, s2, 3
+    add t0, t0, t1
+    ld s3, 0(t0)
+    addi a0, s1, 1
+    call emo_alloc
+    mv s5, a0
+    la t0, emo_struct_names
+    slli t1, s2, 4
+    add t0, t0, t1
+    ld a0, 0(t0)
+    ld a1, 8(t0)
+    call emo_str_from_bytes
+    mv s7, a0
+    la t0, emo_class_first
+    ld t0, 0(t0)
+    blt s2, t0, .Lri_struct_open
+    mv a0, s7
+    la a1, emo_s_lparen
+    ori a1, a1, 4
+    call emo_string_concat
+    mv s4, a0
+    mv a0, s7
+    call emo_release
+    j .Lri_open_done
+.Lri_struct_open:
+    la a0, emo_s_hash
+    ori a0, a0, 4
+    mv a1, s7
+    call emo_string_concat
+    sd a0, 72(sp)
+    mv a0, s7
+    call emo_release
+    ld a0, 72(sp)
+    la a1, emo_s_lparen
+    ori a1, a1, 4
+    call emo_string_concat
+    mv s4, a0
+    ld a0, 72(sp)
+    call emo_release
+.Lri_open_done:
+    li s6, 0
+.Lri_fields:
+    bge s6, s1, .Lri_join
+    slli t0, s6, 4
+    addi t1, s3, 16
+    add t1, t1, t0
+    ld a0, 0(t1)
+    ld a1, 8(t1)
+    call emo_str_from_bytes
+    sd a0, 72(sp)
+    la a1, emo_s_colon_sp
+    ori a1, a1, 4
+    ld a0, 72(sp)
+    call emo_string_concat
+    sd a0, 80(sp)
+    ld a0, 72(sp)
+    call emo_release
+    slli t0, s6, 3
+    addi t1, s0, 16
+    add t1, t1, t0
+    ld a0, 0(t1)
+    call emo_kv_string
+    sd a0, 72(sp)
+    mv a1, a0
+    ld a0, 80(sp)
+    call emo_string_concat
+    slli t0, s6, 3
+    addi t1, s5, 16
+    add t1, t1, t0
+    sd a0, 0(t1)
+    ld a0, 80(sp)
+    call emo_release
+    ld a0, 72(sp)
+    call emo_release
+    addi s6, s6, 1
+    j .Lri_fields
+.Lri_join:
+    mv a0, s4
+    addi a1, s5, 16
+    mv a2, s1
+    la a3, emo_s_rparen
+    ori a3, a3, 4
+    call emo_join_string
+    sd a0, 72(sp)
+    li s6, 0
+.Lri_free:
+    bge s6, s1, .Lri_freed
+    slli t0, s6, 3
+    addi t1, s5, 16
+    add t1, t1, t0
+    ld a0, 0(t1)
+    call emo_release
+    addi s6, s6, 1
+    j .Lri_free
+.Lri_freed:
+    mv a0, s5
+    call emo_free_raw
+    mv a0, s4
+    call emo_release
+    la t0, emo_rdepth
+    ld t1, 0(t0)
+    addi t1, t1, -1
+    sd t1, 0(t0)
+    ld a0, 72(sp)
+.Lri_out:
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    ld s3, 32(sp)
+    ld s4, 40(sp)
+    ld s5, 48(sp)
+    ld s6, 56(sp)
+    ld s7, 64(sp)
+    addi sp, sp, 96
+    j .Lts_done
 .Lts_imm:
     srli t1, a0, 1
     andi t1, t1, 7
     beqz t1, .Lts_bool
     li t2, 1
     beq t1, t2, .Lts_char
+    li t2, 2
+    beq t1, t2, .Lts_enum
     li t2, 3
     beq t1, t2, .Lts_byte
     li t2, 4
@@ -12010,6 +12206,15 @@ emo_to_string:
     la a0, msg_kind
     la a1, msg_kind_end
     call emo_fail
+.Lts_enum:
+    srli t0, a0, 4
+    la t1, emo_enum_names
+    slli t0, t0, 4
+    add t1, t1, t0
+    ld a0, 0(t1)
+    ld a1, 8(t1)
+    call emo_str_from_bytes
+    j .Lts_done
 .Lts_void:
     la a0, emo_s_void
     ori a0, a0, 4
@@ -12824,6 +13029,16 @@ emo_s_neg_zero:
     .quad 0x7ffffff000000002
     .quad 4
     .ascii "-0.0"
+    .balign 32
+emo_s_cycle:
+    .quad 0x7ffffff000000002
+    .quad 7
+    .ascii "<cycle>"
+    .balign 32
+emo_s_hash:
+    .quad 0x7ffffff000000002
+    .quad 1
+    .ascii "#"
     .balign 32
 msg_poke32_range:
     .ascii "`poke32` needs a value in 0-4294967295"
@@ -14552,6 +14767,131 @@ emo_self_pid:
     addi sp, sp, 16
     ret
 
+# ---- Copy memo ----
+#
+# The copy-on-send snapshot keeps a memo of instances already cloned so
+# shared references and cycles stay one block in the copy. The table's
+# state rides the first four words of the existing render stack
+# (pointer, capacity, count, active). Up to 510 entries live inline
+# after that state; a larger copy spills to a heap table that grows by
+# doubling and is handed back at the copy's end.
+
+emo_memo_lookup:
+    la t0, emo_rstack
+    ld t1, 16(t0)           # count
+    ld t2, 0(t0)            # heap table pointer, 0 for the inline table
+    bnez t2, .Lml_base
+    addi t2, t0, 32
+.Lml_base:
+    li t3, 0
+.Lml_loop:
+    bgeu t3, t1, .Lml_miss
+    slli t4, t3, 4
+    add t5, t2, t4
+    ld t6, 0(t5)
+    beq t6, a0, .Lml_hit
+    addi t3, t3, 1
+    j .Lml_loop
+.Lml_hit:
+    ld a0, 8(t5)
+    ret
+.Lml_miss:
+    li a0, 0
+    ret
+
+emo_memo_add:
+    addi sp, sp, -80
+    sd ra, 0(sp)
+    sd s0, 8(sp)
+    sd s1, 16(sp)
+    sd s2, 24(sp)
+    sd s3, 32(sp)
+    sd s4, 40(sp)
+    sd s5, 48(sp)
+    mv s0, a0
+    mv s1, a1
+    la s2, emo_rstack
+    ld t0, 16(s2)
+    ld t1, 0(s2)
+    bnez t1, .Lma_heap
+    li t2, 510
+    bltu t0, t2, .Lma_inline_put
+    li s4, 1020
+    addi s5, s2, 32
+    sd zero, 56(sp)
+    j .Lma_grow
+.Lma_heap:
+    ld t2, 8(s2)
+    bltu t0, t2, .Lma_put
+    slli s4, t2, 1
+    mv s5, t1
+    li t2, 1
+    sd t2, 56(sp)
+.Lma_grow:
+    slli a0, s4, 1
+    call emo_alloc
+    mv s3, a0
+    ld t0, 16(s2)
+    slli t0, t0, 1
+    li t1, 0
+.Lma_copy:
+    bgeu t1, t0, .Lma_copied
+    slli t3, t1, 3
+    add t4, s5, t3
+    ld t5, 0(t4)
+    add t4, s3, t3
+    sd t5, 0(t4)
+    addi t1, t1, 1
+    j .Lma_copy
+.Lma_copied:
+    ld t2, 56(sp)
+    beqz t2, .Lma_install
+    mv a0, s5
+    call emo_free_raw
+.Lma_install:
+    sd s3, 0(s2)
+    sd s4, 8(s2)
+    j .Lma_put
+.Lma_inline_put:
+    addi t1, s2, 32
+    slli t3, t0, 4
+    add t1, t1, t3
+    sd s0, 0(t1)
+    sd s1, 8(t1)
+    addi t0, t0, 1
+    sd t0, 16(s2)
+    j .Lma_done
+.Lma_put:
+    ld t0, 16(s2)
+    ld t1, 0(s2)
+    slli t3, t0, 4
+    add t1, t1, t3
+    sd s0, 0(t1)
+    sd s1, 8(t1)
+    addi t0, t0, 1
+    sd t0, 16(s2)
+.Lma_done:
+    ld ra, 0(sp)
+    ld s0, 8(sp)
+    ld s1, 16(sp)
+    ld s2, 24(sp)
+    ld s3, 32(sp)
+    ld s4, 40(sp)
+    ld s5, 48(sp)
+    addi sp, sp, 80
+    ret
+
+emo_memo_free:
+    la t0, emo_rstack
+    ld a0, 0(t0)
+    sd zero, 0(t0)
+    sd zero, 8(t0)
+    sd zero, 16(t0)
+    sd zero, 24(t0)
+    beqz a0, 1f
+    j emo_free_raw
+1:  ret
+
 # emo_copy_deep: a0 = a dynamic value; a0 = the deep copy. The
 # copy-on-send boundary: a Box, a Tuple, an Array, or an instance
 # arrives as a fresh block with every nested value copied; an Atomic
@@ -14560,9 +14900,20 @@ emo_self_pid:
 # identity, exactly the hosted snapshot's rule.
     .globl emo_copy_deep
 emo_copy_deep:
-    addi sp, sp, -64
+    addi sp, sp, -96
     sd ra, 0(sp)                # 0 ra
     sd a0, 8(sp)                # 8 the word
+    sd zero, 64(sp)             # 64 top-level flag
+    la t0, emo_rstack
+    ld t1, 24(t0)
+    bnez t1, .Lcd_top_done
+    li t1, 1
+    sd t1, 24(t0)
+    sd t1, 64(sp)
+    sd zero, 0(t0)
+    sd zero, 8(t0)
+    sd zero, 16(t0)
+.Lcd_top_done:
     andi t0, a0, 1
     bnez t0, .Lcd_asis
     andi t0, a0, 31
@@ -14594,6 +14945,8 @@ emo_copy_deep:
     ld t3, 0(t2)              #   riding along (the generic walk's bound
     bltz t3, .Lcd_rawarr      #   reads the header and would run away)
 5:
+    li t1, 14
+    beq t0, t1, .Lcd_instance
     # 6 Tuple, 8 Array, 14 instance: a fresh block, verbatim header and
     # length/struct word, every element or field copied. The clone's
     # header carries no refcount — the claims are the containers', taken
@@ -14629,6 +14982,36 @@ emo_copy_deep:
     ld t3, 32(sp)
     addi t3, t3, 1              # the word walk's bound: one past the
     sd t3, 56(sp)               #   last element (indices 2..count)
+    j .Lcd_loop_go
+.Lcd_instance:
+    ld a0, 8(sp)
+    call emo_memo_lookup
+    bnez a0, .Lcd_out
+    ld a0, 8(sp)
+    andi t2, a0, -32
+    sd t2, 24(sp)
+    ld t3, 0(t2)
+    slli t3, t3, 32
+    srli t3, t3, 32
+    sd t3, 32(sp)
+    mv a0, t3
+    call emo_alloc
+    sd a0, 16(sp)
+    ld t2, 24(sp)
+    andi t4, a0, -32
+    ld t5, 0(t2)
+    slli t5, t5, 32
+    srli t5, t5, 32
+    sd t5, 0(t4)
+    ld t5, 8(t2)
+    sd t5, 8(t4)
+    ld a0, 8(sp)
+    ld a1, 16(sp)
+    ori a1, a1, 14
+    call emo_memo_add
+    ld t3, 32(sp)
+    addi t3, t3, 1
+    sd t3, 56(sp)
     j .Lcd_loop_go
 .Lcd_count0:
     ld a0, 8(sp)
@@ -14820,8 +15203,14 @@ emo_copy_deep:
                              #   releases
 .Lcd_asis:
 .Lcd_out:
+    ld t0, 64(sp)
+    beqz t0, .Lcd_out_done
+    sd a0, 72(sp)
+    call emo_memo_free
+    ld a0, 72(sp)
+.Lcd_out_done:
     ld ra, 0(sp)
-    addi sp, sp, 64
+    addi sp, sp, 96
     ret
 
 # emo_copy_out: a0 = a dynamic value; a0 = the forced deep copy — the
@@ -14835,9 +15224,20 @@ emo_copy_deep:
 # forever rather than dangling under it.
     .globl emo_copy_out
 emo_copy_out:
-    addi sp, sp, -64
+    addi sp, sp, -96
     sd ra, 0(sp)                # 0 ra
     sd a0, 8(sp)                # 8 the word
+    sd zero, 64(sp)             # 64 top-level flag
+    la t0, emo_rstack
+    ld t1, 24(t0)
+    bnez t1, .Lco_top_done
+    li t1, 1
+    sd t1, 24(t0)
+    sd t1, 64(sp)
+    sd zero, 0(t0)
+    sd zero, 8(t0)
+    sd zero, 16(t0)
+.Lco_top_done:
     andi t0, a0, 1
     bnez t0, .Lco_asis          # a Bool immediate
     andi t0, a0, 31
@@ -14865,6 +15265,9 @@ emo_copy_out:
     ld t3, 0(t2)             #   the header and would run away)
     bltz t3, .Lco_rawarr
 .Lco_tagged:
+    ld t0, 48(sp)
+    li t1, 14
+    beq t0, t1, .Lco_instance
     # 0, 2, 6, 8, 12, 14, 18: the block clone — verbatim header and
     # first word, every further word recursed (an Int64 cell, a Float64
     # cell, and a Pid all carry header 1, so the clone is the fresh
@@ -14895,6 +15298,36 @@ emo_copy_out:
 3:  sd t5, 0(t4)                # the header, count verbatim, height zero
     ld t5, 8(t2)
     sd t5, 8(t4)                # the first word (length, code, struct)
+    j .Lco_loop_go
+.Lco_instance:
+    ld a0, 8(sp)
+    call emo_memo_lookup
+    bnez a0, .Lco_ret
+    ld a0, 8(sp)
+    andi t2, a0, -32
+    sd t2, 24(sp)
+    ld t3, 0(t2)
+    slli t3, t3, 32
+    srli t3, t3, 32
+    sd t3, 32(sp)
+    mv a0, t3
+    call emo_alloc
+    sd a0, 16(sp)
+    ld t2, 24(sp)
+    andi t4, a0, -32
+    ld t5, 0(t2)
+    slli t5, t5, 32
+    srli t5, t5, 32
+    sd t5, 0(t4)
+    ld t5, 8(t2)
+    sd t5, 8(t4)
+    ld a0, 8(sp)
+    ld a1, 16(sp)
+    ori a1, a1, 14
+    call emo_memo_add
+    ld t3, 32(sp)
+    addi t3, t3, 1
+    sd t3, 56(sp)
     j .Lco_loop_go
 .Lco_count0:
     ld a0, 8(sp)
@@ -15095,8 +15528,14 @@ emo_copy_out:
     j .Lco_ret
 .Lco_asis:
 .Lco_ret:
+    ld t0, 64(sp)
+    beqz t0, .Lco_ret_done
+    sd a0, 72(sp)
+    call emo_memo_free
+    ld a0, 72(sp)
+.Lco_ret_done:
     ld ra, 0(sp)
-    addi sp, sp, 64
+    addi sp, sp, 96
     ret
 
 # emo_copy_out_at: a0 = the staged message word, a1 = its scan index
@@ -18132,7 +18571,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
             cls_fields = fields;
             cls_methods = methods;
           } ))
-      program.pstructs
+      (program.pstructs @ program.pclasses)
   in
   let env =
     {
@@ -18170,7 +18609,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
                   | Some conv -> Some (m.Emo_ir.fname, conv)
                   | None -> None)
                 c.Emo_ir.cmethods)
-            program.pstructs;
+            (program.pstructs @ program.pclasses);
       mfuncs =
         (if !Clargs.no_native_methods then []
          else
@@ -18179,7 +18618,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
                List.map
                  (fun (m : Emo_ir.func) -> (m.Emo_ir.fname, m))
                  c.Emo_ir.cmethods)
-             program.pstructs);
+             (program.pstructs @ program.pclasses));
       iface_sigs = program.piface_sigs;
       native = false;
       region = profile = "user" || profile = "app";
@@ -18200,7 +18639,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
     (fun (c : Emo_ir.struct_) ->
       Option.iter (fun i -> walk_stmts_enum env i.Emo_ir.fbody) c.Emo_ir.cinit;
       List.iter (fun m -> walk_stmts_enum env m.Emo_ir.fbody) c.Emo_ir.cmethods)
-    program.pstructs;
+    (program.pstructs @ program.pclasses);
   walk_stmts_enum env program.pinit;
   gput env "%s" arch_directive;
   if boot_stub then gput env "%s\n" profile_stub;
@@ -18273,7 +18712,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
             ~body:(Emo_ir.check_params_stmt m.Emo_ir.fchecks m.Emo_ir.fbody);
           env.fstruct <- None)
         c.Emo_ir.cmethods)
-    program.pstructs;
+    (program.pstructs @ program.pclasses);
   (* The entry the boot stub calls — the compiler's or a package's
      (EmoOS T3.1) — global so a stub in its own object reaches it. *)
   gput env "\n    .section .text\n    .globl emo_program\n";
@@ -18324,7 +18763,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
                   if String.equal m.fname fname then
                     found := Some (List.map fst m.fparams))
                 c.cmethods)
-            program.pstructs;
+            (program.pstructs @ program.pclasses);
           Option.value !found ~default:[]
     in
     let check_a0 pname kind =
@@ -18608,7 +19047,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
                 ()
           | None -> ())
         c.Emo_ir.cmethods)
-    program.pstructs;
+    (program.pstructs @ program.pclasses);
   (* the vtable's rows: the implementation itself when its convention
      is the interface's, an adapter when it is not — the decision made
      here, one row per struct in `pstructs` order (the struct id's own
@@ -18695,7 +19134,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
                             label)
                     | None -> "0")
                   dsigs)
-            program.pstructs ))
+            (program.pstructs @ program.pclasses) ))
       env.iface_sigs
   in
   (* Dispatch tables in .data: per-interface vtables (one slot per
@@ -18743,9 +19182,14 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
      empty. *)
   gput env "\n# ---- Dynamic field and method tables ----\n\n";
   gput env "    .section .data\n    .align 3\n";
-  if program.pstructs = [] then
+  gput env
+    "    .globl emo_class_first\nemo_class_first:\n    .dword %d\n"
+    (List.length program.pstructs);
+  if (program.pstructs @ program.pclasses) = [] then
     gput env
-      "    .globl emo_field_tables\n\
+      "    .globl emo_struct_names\n\
+       emo_struct_names:\n\
+      \    .globl emo_field_tables\n\
        emo_field_tables:\n\
       \    .globl emo_mtbls\n\
        emo_mtbls:\n"
@@ -18762,7 +19206,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
               info.cls_fields
           in
           (info, names))
-        program.pstructs
+        (program.pstructs @ program.pclasses)
     in
     let method_rows =
       List.map
@@ -18785,7 +19229,7 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
               info.cls_methods
           in
           (info, rows))
-        program.pstructs
+        (program.pstructs @ program.pclasses)
     in
     List.iteri
       (fun i (info, names) ->
@@ -18819,8 +19263,37 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
       (fun i (info, _) ->
         if info.cls_methods = [] then gput env "    .dword 0\n"
         else gput env "    .dword emo_mts_%d\n" i)
-      method_rows
+      method_rows;
+    gput env "    .globl emo_struct_names\nemo_struct_names:\n";
+    List.iter
+      (fun (info, _) ->
+        let display =
+          let s = info.cls_display in
+          if
+            String.starts_with ~prefix:"main." s
+            && not (String.contains (String.sub s 5 (String.length s - 5)) '.')
+          then String.sub s 5 (String.length s - 5)
+          else s
+        in
+        let label = string_label env display in
+        gput env "    .dword %s\n    .dword %d\n" label (String.length display))
+      field_rows
   end;
+  gput env
+    "    .align 3\n\
+     emo_rstack:\n\
+    \    .space 8192\n\
+     emo_rdepth:\n\
+    \    .quad 0\n";
+  gput env "    .globl emo_enum_names\nemo_enum_names:\n";
+  let enum_rows =
+    List.sort (fun (_, a) (_, b) -> compare a b) env.enums
+  in
+  List.iter
+    (fun ((_, member), _) ->
+      let label = string_label env member in
+      gput env "    .dword %s\n    .dword %d\n" label (String.length member))
+    enum_rows;
   if env.fresh > 0 then begin
     gput env "\n# ---- String literals ----\n\n    .section .rodata\n";
     List.iter
