@@ -233,4 +233,5 @@ take()
 
 - `emo man Atomic`——带同步的那一个
 - `emo man List`、`emo man Map`——另外的可变容器
+- [`docs/box-and-class.md`](../box-and-class.md)——在 `Box`、`class` 与 `struct` 之间做选择
 - `docs/intro/syntax.md` 的「类（Classes）」与「可变性」两节

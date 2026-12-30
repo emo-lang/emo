@@ -116,6 +116,7 @@ Documentation lives under `docs/`, and this section is its complete map — desi
 ### Guides
 
 - [`docs/intro/tour.md`](docs/intro/tour.md) — the language tour: a quick start and ten chapters, every runnable Emo block compiled to Wasm and run when the docs are checked.
+- [`docs/box-and-class.md`](docs/box-and-class.md) — where mutable state belongs: choosing between `var`, `struct`, `class`, `Box`, and `Atomic`, with runnable examples.
 - [`docs/emo-ui/intro.md`](docs/emo-ui/intro.md) — getting started with EmoUI: a Hello, World window and a counter, both with complete code.
 - [`docs/httpd-guide.md`](docs/httpd-guide.md) — the web-server guide: from a ten-line `httpd.serve` to a JSON API with process-owned state, middleware, and graceful shutdown.
 - [`docs/emosh-guide.md`](docs/emosh-guide.md) — `emosh`, the command interpreter written in Emo: pipelines, redirections, expansion, and the builtins.

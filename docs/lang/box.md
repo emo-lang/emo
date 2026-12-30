@@ -232,4 +232,5 @@ The first message is the value at the first send; the `replace` that followed st
 
 - `emo man Atomic` — the synchronized sibling
 - `emo man List` and `emo man Map` — the other mutable containers
+- [`docs/box-and-class.md`](../box-and-class.md) — choosing between a `Box`, a `class`, and a `struct`
 - `docs/intro/syntax.md`, the Classes and Mutability sections
