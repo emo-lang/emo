@@ -630,8 +630,7 @@ receive {
 ```
 
 Messages queue in the order they arrive, and each `receive` takes the first
-message its branches match. On Wasm a `receive` must be the last statement
-of its body, so a second take is its own function:
+message its branches match:
 
 ```emo run id=processes-queue
 def first(boss Pid) {

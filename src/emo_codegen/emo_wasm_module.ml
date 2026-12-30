@@ -117,6 +117,7 @@ type instr =
   | Ref_eq
   | Call of int
   | Return_call of int
+  | Return_call_ref of int
   | If of blocktype * instr list * instr list
   | If_else of blocktype * instr list * instr list * instr list
   | Block of blocktype * instr list
@@ -375,6 +376,9 @@ let rec encode_instr buf (i : instr) =
   | Return_call f ->
       Buffer.add_char buf '\x12';
       leb_u buf f
+  | Return_call_ref t ->
+      Buffer.add_char buf '\x15';
+      leb_u buf t
   | If_else (bt, cond, then_, else_) ->
       Buffer.add_char buf '\x02';
       Buffer.add_char buf '\x7f';
