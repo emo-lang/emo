@@ -44,7 +44,7 @@ import "emo/ui"
 // row, paste asks it for the clipboard's text. Without a selection
 // (A3's, still ahead) the acts are the caret's row whole: copy takes
 // it, cut takes and clears it, paste inserts at the caret. The hosted
-// golden's clipper is the quiet one (a `Box` behind the seam, so the
+// golden's clipper is the quiet one (a class behind the seam, so the
 // session's copy and paste still agree); the metal's speaks the gate's
 // two verbs.
 
@@ -83,26 +83,26 @@ def quiet() Quiet {
 
 // The clipboard's two acts as the corpus sees them: copy hands the
 // row over, paste asks for the text. The store is the provider's —
-// a page in the kernel on the metal, a `Box` in the hosted golden —
-// and the app never learns which.
+// a page in the kernel on the metal, a class field in the hosted
+// golden — and the app never learns which.
 interface Clipper {
   def copy(s String) Void
   def paste() String
 }
 
 // The quiet clipper: the hosted golden's feeder — the text kept in a
-// `Box`, so the session's paste returns what its copy handed over.
-struct QuietClip {
+// field, so the session's paste returns what its copy handed over.
+class QuietClip {
   def init() {
-    self.text = Box.new("")
+    self.text = ""
   }
 
   def copy(s String) Void {
-    self.text.replace(s)
+    self.text = s
   }
 
   def paste() String {
-    return self.text.read()
+    return self.text
   }
 }
 

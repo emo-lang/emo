@@ -312,7 +312,7 @@ struct Ev {
   }
 }
 
-struct LiveInput {
+class LiveInput {
   // The ids array: seat, pointer, keyboard, surface, xdg surface,
   // toplevel, wm base — the desktop's own objects. `xdg_ids` and
   // `toplevel_ids` are every window the process has stood up, the
@@ -324,15 +324,15 @@ struct LiveInput {
   def init(c wayland.Conn, ids Array[Int64]) {
     self.c = c
     self.ids = ids
-    self.xdg_ids = Box.new([ids[4]])
-    self.xdg_surfaces = Box.new([ids[3]])
-    self.toplevel_ids = Box.new([ids[5]])
-    self.keymap = Box.new(wayland.empty_keymap())
-    self.shift = Box.new(false)
-    self.px = Box.new(0)
-    self.py = Box.new(0)
-    self.focus = Box.new(ids[3])
-    self.psurface = Box.new(ids[3])
+    self.xdg_ids = [ids[4]]
+    self.xdg_surfaces = [ids[3]]
+    self.toplevel_ids = [ids[5]]
+    self.keymap = wayland.empty_keymap()
+    self.shift = false
+    self.px = 0
+    self.py = 0
+    self.focus = ids[3]
+    self.psurface = ids[3]
   }
 
   def seat_id() Int64 {
@@ -366,15 +366,15 @@ struct LiveInput {
   // A window the process stood up: its configure events join the
   // tolerated set from now on.
   def track_window(xdg_id Int64, surface_id Int64, toplevel_id Int64) {
-    self.xdg_ids.replace(self.xdg_ids.read().append(xdg_id))
-    self.xdg_surfaces.replace(self.xdg_surfaces.read().append(surface_id))
-    self.toplevel_ids.replace(self.toplevel_ids.read().append(toplevel_id))
+    self.xdg_ids = self.xdg_ids.append(xdg_id)
+    self.xdg_surfaces = self.xdg_surfaces.append(surface_id)
+    self.toplevel_ids = self.toplevel_ids.append(toplevel_id)
   }
 
   def known_xdg(id Int64) Bool {
     var i = 0
-    while i < self.xdg_ids.read().length() {
-      if self.xdg_ids.read()[i] == id {
+    while i < self.xdg_ids.length() {
+      if self.xdg_ids[i] == id {
         return true
       }
       i = i + 1
@@ -385,9 +385,9 @@ struct LiveInput {
   // The surface an xdg surface wraps, by the tolerance order.
   def surface_of_xdg(id Int64) Int64 {
     var i = 0
-    while i < self.xdg_ids.read().length() {
-      if self.xdg_ids.read()[i] == id {
-        return self.xdg_surfaces.read()[i]
+    while i < self.xdg_ids.length() {
+      if self.xdg_ids[i] == id {
+        return self.xdg_surfaces[i]
       }
       i = i + 1
     }
@@ -396,8 +396,8 @@ struct LiveInput {
 
   def known_toplevel(id Int64) Bool {
     var i = 0
-    while i < self.toplevel_ids.read().length() {
-      if self.toplevel_ids.read()[i] == id {
+    while i < self.toplevel_ids.length() {
+      if self.toplevel_ids[i] == id {
         return true
       }
       i = i + 1
@@ -424,7 +424,7 @@ struct LiveInput {
           ev.args.u32()
           ev.args.u32()
           ev.args.u32()
-          self.shift.replace((depressed & 3) != 0)
+          self.shift = (depressed & 3) != 0
           return self.next()
         }
         if ev.oid == self.keyboard_id() && ev.opcode == 3 {
@@ -438,10 +438,10 @@ struct LiveInput {
             // dance every Wayland client does. The name rides to the
             // caller with the surface the keyboard entered; whether
             // it is anyone's tag is routing, not decoding.
-            const name = self.keymap.read().name_of(key + 8, self.shift.read())
+            const name = self.keymap.name_of(key + 8, self.shift)
             if name.length() > 0 {
-              println("face: key " + name + " arrives for surface " + self.focus.read().to_string())
-              return (R.ok, Ev.new(kind: 0, surface: self.focus.read(), x: 0, y: 0, name: name,
+              println("face: key " + name + " arrives for surface " + self.focus.to_string())
+              return (R.ok, Ev.new(kind: 0, surface: self.focus, x: 0, y: 0, name: name,
               dx: 0.0, dy: 0.0))
             }
           }
@@ -461,7 +461,7 @@ struct LiveInput {
               case wayland.parse_keymap(body) {
                 (R.error, why) then { println("face: keymap parse " + why) }
                 (R.ok, km) then {
-                  self.keymap.replace(km)
+                  self.keymap = km
                   println("face: keymap parsed")
                 }
               }
@@ -473,7 +473,7 @@ struct LiveInput {
           ev.args.u32()
           const surface = ev.args.u32()
           ev.args.array()
-          self.focus.replace(surface)
+          self.focus = surface
           println("face: focus surface " + surface.to_string())
           return self.next()
         }
@@ -492,9 +492,9 @@ struct LiveInput {
         if ev.oid == self.pointer_id() && ev.opcode == 0 {
           ev.args.u32()
           const surface = ev.args.u32()
-          self.px.replace(ev.args.fixed())
-          self.py.replace(ev.args.fixed())
-          self.psurface.replace(surface)
+          self.px = ev.args.fixed()
+          self.py = ev.args.fixed()
+          self.psurface = surface
           return self.next()
         }
         if ev.oid == self.pointer_id() && ev.opcode == 1 {
@@ -504,8 +504,8 @@ struct LiveInput {
         }
         if ev.oid == self.pointer_id() && ev.opcode == 2 {
           ev.args.u32()
-          self.px.replace(ev.args.fixed())
-          self.py.replace(ev.args.fixed())
+          self.px = ev.args.fixed()
+          self.py = ev.args.fixed()
           return self.next()
         }
         if ev.oid == self.pointer_id() && ev.opcode == 3 {
@@ -514,9 +514,9 @@ struct LiveInput {
           const button = ev.args.u32()
           const state = ev.args.u32()
           if state == 1 && button == 272 {
-            println("face: click at " + self.px.read().to_string() + " " + self.py.read().to_string() + " on surface " + self.psurface.read().to_string())
-            return (R.ok, Ev.new(kind: 1, surface: self.psurface.read(),
-              x: self.px.read(), y: self.py.read(), name: "", dx: 0.0,
+            println("face: click at " + self.px.to_string() + " " + self.py.to_string() + " on surface " + self.psurface.to_string())
+            return (R.ok, Ev.new(kind: 1, surface: self.psurface,
+              x: self.px, y: self.py, name: "", dx: 0.0,
               dy: 0.0))
           }
           return self.next()
@@ -535,8 +535,8 @@ struct LiveInput {
           } else {
             dx = amount
           }
-          return (R.ok, Ev.new(kind: 2, surface: self.psurface.read(),
-            x: self.px.read(), y: self.py.read(), name: "", dx: dx,
+          return (R.ok, Ev.new(kind: 2, surface: self.psurface,
+            x: self.px, y: self.py, name: "", dx: dx,
             dy: dy))
         }
         if ev.oid == self.pointer_id() && (ev.opcode == 5 || ev.opcode == 6 || ev.opcode == 8) {
@@ -690,7 +690,7 @@ def paint_desktop(eye LiveEye, f ui_fb.raster.Strike, w Int64, h Int64,
 // ---- Win: an application window the process stood up — its ids,
 // its presenting eye, and the rect table the tree it last painted
 // exported. ----
-struct Win {
+class Win {
   def init(surface_id Int64, xdg_id Int64, toplevel_id Int64,
            eye LiveEye) {
     self.surface_id = surface_id
@@ -698,9 +698,9 @@ struct Win {
     self.toplevel_id = toplevel_id
     self.eye = eye
     const rects Array[(Int64, Int64, Int64, Int64, Int64)] = []
-    self.rects = Box.new(rects)
+    self.rects = rects
     const viewports Array[(Int64, Int64, Int64, Int64, Int64)] = []
-    self.viewports = Box.new(viewports)
+    self.viewports = viewports
   }
 
   def surface_id() Int64 {
@@ -720,21 +720,21 @@ struct Win {
   }
 
   def set_rects(table Array[(Int64, Int64, Int64, Int64, Int64)]) {
-    self.rects.replace(table)
+    self.rects = table
   }
 
   def rect_table() Array[(Int64, Int64, Int64, Int64, Int64)] {
-    return self.rects.read()
+    return self.rects
   }
 
   def set_viewports(table Array[(Int64, Int64, Int64, Int64, Int64)]) {
-    self.viewports.replace(table)
+    self.viewports = table
   }
 
   // The viewport under a window point and the point local to it; tag -1
   // when none is there (step 104).
   def viewport_hit(x Int64, y Int64, i Int64) (Int64, Int64, Int64) {
-    const ts = self.viewports.read()
+    const ts = self.viewports
     if i >= ts.length() {
       return (0 - 1, 0, 0)
     }
@@ -969,22 +969,22 @@ struct Opened {
 }
 
 // The windows the process has stood up so far.
-struct Windows {
+class Windows {
   def init() {
     const list Array[Opened] = []
-    self.list = Box.new(list)
+    self.list = list
   }
 
   def open(slot Slot, win Win) {
-    self.list.replace(self.list.read().append(Opened.new(slot: slot, win: win)))
+    self.list = self.list.append(Opened.new(slot: slot, win: win))
   }
 
   def count() Int64 {
-    return self.list.read().length()
+    return self.list.length()
   }
 
   def at(i Int64) Opened {
-    return self.list.read()[i]
+    return self.list[i]
   }
 
   // The window a surface belongs to, by index, or −1: the desktop's

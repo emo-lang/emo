@@ -71,13 +71,13 @@ const end_marker = [10, 91, 115, 101, 115, 115, 105, 111, 110, 32, 101,
 // the completed line written whole to the child's stdin — and the pump
 // the watched pipe's burst on the event's wake; without one, the
 // corpus's line in place, its paper the ring this image drains.
-struct MetalSession {
+class MetalSession {
   def init(in_fd Int64, out_fd Int64, child Bool) {
     self.in_fd = in_fd
     self.out_fd = out_fd
     self.child = child
-    self.alive = Box.new(1)
-    self.echo = Box.new(ArrayBuilder.new())
+    self.alive = 1
+    self.echo = ArrayBuilder.new()
     if child {
       poke64(line_len, 0)
       poke64(line_caret, 0)
@@ -116,7 +116,7 @@ struct MetalSession {
   def line_redraw(prev_len Int64, prev_col Int64) Void {
     const n = peek64(line_len)
     const c = peek64(line_caret)
-    const e = self.echo.read()
+    const e = self.echo
     var i = 0
     while i < prev_col {
       e.push(8)
@@ -147,7 +147,7 @@ struct MetalSession {
   def line_move(b Int64) Void {
     const n = peek64(line_len)
     const c = peek64(line_caret)
-    const e = self.echo.read()
+    const e = self.echo
     if b == ui.key_left() {
       if c > 0 {
         poke64(line_caret, c - 1)
@@ -187,15 +187,15 @@ struct MetalSession {
 
   def key(b Int64) Void {
     if self.child {
-      if self.alive.read() == 1 {
+      if self.alive == 1 {
         if b == 10 || b == 13 {
-          self.echo.read().push(10)
+          self.echo.push(10)
           self.send_line()
         } else {
           if b == 8 || b == 127 {
             const n = peek64(line_len)
             const c = peek64(line_caret)
-            const e = self.echo.read()
+            const e = self.echo
             var erase = false
             if b == 8 {
               if c > 0 {
@@ -234,7 +234,7 @@ struct MetalSession {
                   poke8(line_buf + n, b.to_byte())
                   poke64(line_len, n + 1)
                   poke64(line_caret, n + 1)
-                  self.echo.read().push(b)
+                  self.echo.push(b)
                 } else {
                   self.line_insert(c, b)
                   self.line_redraw(n, c)
@@ -285,12 +285,12 @@ struct MetalSession {
     while off < total {
       case syscall.pipe_write(self.in_fd, line_buf + off, total - off) {
         (R.error, _) then {
-          self.alive.replace(0)
+          self.alive = 0
           off = total
         }
         (R.ok, n) then {
           if n <= 0 {
-            self.alive.replace(0)
+            self.alive = 0
             off = total
           } else {
             off = off + n
@@ -305,20 +305,20 @@ struct MetalSession {
   def pump(wake Bool) Array[Int64] {
     if self.child {
       const out = ArrayBuilder.new()
-      const e = self.echo.read()
+      const e = self.echo
       var i = 0
       while i < e.length() {
         out.push(e.get(i))
         i = i + 1
       }
-      self.echo.replace(ArrayBuilder.new())
-      if wake && self.alive.read() == 1 {
+      self.echo = ArrayBuilder.new()
+      if wake && self.alive == 1 {
         case syscall.pipe_read(self.out_fd, read_buf, 768) {
           (R.ok, n) then {
             if n == 0 {
               // the child's ends are gone: the last drain, then the
               // session's own line — the glass says the end
-              self.alive.replace(0)
+              self.alive = 0
               var m = 0
               while m < end_marker.length() {
                 out.push(end_marker[m])
@@ -332,7 +332,7 @@ struct MetalSession {
               }
             }
           }
-          (R.error, _) then { self.alive.replace(0) }
+          (R.error, _) then { self.alive = 0 }
         }
       }
       return out.to_array()

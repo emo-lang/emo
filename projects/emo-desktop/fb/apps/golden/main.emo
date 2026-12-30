@@ -105,19 +105,19 @@ struct Eye {
   const f = holder.get(0)
 
 // The hosted clipper (emo-desktop M34): the quiet one's own store —
-// the session's copy and paste must agree, so the text rides a `Box`
-// behind the corpus's seam, the quiet saver's twin.
-struct GoldClip {
+// the session's copy and paste must agree, so the text lives in a class
+// field behind the corpus's seam, the quiet saver's twin.
+class GoldClip {
   def init() {
-    self.text = Box.new("")
+    self.text = ""
   }
 
   def copy(s String) Void {
-    self.text.replace(s)
+    self.text = s
   }
 
   def paste() String {
-    return self.text.read()
+    return self.text
   }
 }
 

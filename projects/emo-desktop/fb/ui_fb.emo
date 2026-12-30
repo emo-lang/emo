@@ -84,28 +84,28 @@ struct Rect {
 // click is not a point — and because the walk already threads this
 // value through every container, and one more parameter would put the
 // metal's eight-argument call limit in the way.
-struct Rects {
+class Rects {
   def init() {
     const table Array[(Int64, Int64, Int64, Int64, Int64)] = []
-    self.table = Box.new(table)
+    self.table = table
     const canvases Array[(Int64, Int64, Int64, Int64, Int64)] = []
-    self.canvases = Box.new(canvases)
+    self.canvases = canvases
     const viewports Array[(Int64, Int64, Int64, Int64, Int64)] = []
-    self.viewports = Box.new(viewports)
+    self.viewports = viewports
   }
 
   def add_viewport(x Int64, y Int64, w Int64, h Int64, tag Int64) {
-    self.viewports.replace(self.viewports.read().append((x, y, w, h, tag)))
+    self.viewports = self.viewports.append((x, y, w, h, tag))
   }
 
   def viewport_table() Array[(Int64, Int64, Int64, Int64, Int64)] {
-    return self.viewports.read()
+    return self.viewports
   }
 
   // The viewport under the point, and the point local to it; tag -1 when
   // none is there (step 104).
   def viewport_hit(x Int64, y Int64, i Int64) (Int64, Int64, Int64) {
-    const ts = self.viewports.read()
+    const ts = self.viewports
     if i >= ts.length() {
       return (0 - 1, 0, 0)
     }
@@ -117,21 +117,21 @@ struct Rects {
   }
 
   def add(x Int64, y Int64, w Int64, h Int64, tag Int64) {
-    self.table.replace(self.table.read().append((x, y, w, h, tag)))
+    self.table = self.table.append((x, y, w, h, tag))
   }
 
   def add_canvas(x Int64, y Int64, w Int64, h Int64, tag Int64) {
-    self.canvases.replace(self.canvases.read().append((x, y, w, h, tag)))
+    self.canvases = self.canvases.append((x, y, w, h, tag))
   }
 
   def table() Array[(Int64, Int64, Int64, Int64, Int64)] {
-    return self.table.read()
+    return self.table
   }
 
   // The canvas under the point, and the point local to it; tag -1 when
   // none is there.
   def canvas_hit(x Int64, y Int64, i Int64) (Int64, Int64, Int64) {
-    const ts = self.canvases.read()
+    const ts = self.canvases
     if i >= ts.length() {
       return (0 - 1, 0, 0)
     }
@@ -143,9 +143,9 @@ struct Rects {
   }
 
   def clear() {
-    self.table.replace([])
-    self.canvases.replace([])
-    self.viewports.replace([])
+    self.table = []
+    self.canvases = []
+    self.viewports = []
   }
 }
 
@@ -1485,18 +1485,18 @@ interface Input {
 }
 
 // A fixed list of tags, consumed once, then `(R.error, _)` forever.
-struct Script {
+class Script {
   def init(tags Array[Int64]) {
     self.tags = tags
-    self.pos = Box.new(0)
+    self.pos = 0
   }
 
   def next() (R, Int64) {
-    if self.pos.read() >= self.tags.length() {
+    if self.pos >= self.tags.length() {
       return (R.error, 0)
     }
-    const tag = self.tags[self.pos.read()]
-    self.pos.replace(self.pos.read() + 1)
+    const tag = self.tags[self.pos]
+    self.pos = self.pos + 1
     return (R.ok, tag)
   }
 }
@@ -1506,8 +1506,8 @@ def script(tags Array[Int64]) Input {
 }
 
 // The sink before `mount`. A backend is built before the loop hands it
-// the application, and a `Box` is typed by what it is born holding, so
-// the cell starts as an `Events` that delivers to no one — never as a
+// the application, and a field is typed by what it is born holding, so
+// the field starts as an `Events` that delivers to no one — never as a
 // number that could not later become one.
 struct Unmounted {
   def deliver(tag Int64, text String, key Int64) Void {
@@ -1540,19 +1540,19 @@ def unmounted_pointer() ui.Pointer {
 // surface is the caller's: the hosted canvas, or the carve a full-screen
 // pass was authorized (A7.2). The backend allocates no screen, and
 // whoever owns the surface reads the frame back.
-struct Fb {
+class Fb {
   def init(surface Surface, input Input, strike raster.Strike) {
     self.surface = surface
     self.input = input
     self.strike = strike
     self.rects = Rects.new()
-    self.sink = Box.new(unmounted())
-    self.pointer_sink = Box.new(unmounted_pointer())
+    self.sink = unmounted()
+    self.pointer_sink = unmounted_pointer()
   }
 
   def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
-    self.sink.replace(events)
-    self.pointer_sink.replace(pointer)
+    self.sink = events
+    self.pointer_sink = pointer
     self.rects.clear()
     paint_rects(root, self.surface, self.strike, self.rects)
     self.surface.present()
@@ -1564,7 +1564,7 @@ struct Fb {
   // the canvas-local point.
   def point(tag Int64, kind Int64, x Float64, y Float64, dx Float64,
             dy Float64, mods Int64) {
-    self.pointer_sink.read().point(tag, ui.pointer_code(kind, mods), x, y,
+    self.pointer_sink.point(tag, ui.pointer_code(kind, mods), x, y,
       dx, dy)
   }
 
@@ -1575,7 +1575,7 @@ struct Fb {
                mods Int64) {
     const hit = self.rects.canvas_hit(x, y, 0)
     if hit[0] >= 0 {
-      self.pointer_sink.read().point(hit[0], ui.pointer_code(kind, mods),
+      self.pointer_sink.point(hit[0], ui.pointer_code(kind, mods),
         hit[1].to_float64(), hit[2].to_float64(), dx, dy)
     }
   }
@@ -1586,7 +1586,7 @@ struct Fb {
   def scroll_at(x Int64, y Int64, dx Float64, dy Float64, mods Int64) {
     const hit = self.rects.viewport_hit(x, y, 0)
     if hit[0] >= 0 {
-      self.pointer_sink.read().point(hit[0],
+      self.pointer_sink.point(hit[0],
         ui.pointer_code(ui.pointer_wheel(), mods), hit[1].to_float64(),
         hit[2].to_float64(), dx, dy)
     }
@@ -1602,7 +1602,7 @@ struct Fb {
     var more = true
     while more {
       case self.input.next() {
-        (R.ok, tag) then { self.sink.read().deliver(tag, "", 0) }
+        (R.ok, tag) then { self.sink.deliver(tag, "", 0) }
         (R.error, _) then { more = false }
       }
     }

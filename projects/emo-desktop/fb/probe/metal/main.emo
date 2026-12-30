@@ -28,13 +28,13 @@ import "emo/ui_fb_win"
 // A surface that counts what the core hands it and keeps no pixels: the
 // metal's registry carries no canvas, and a probe needs the calls to
 // lower, not the words.
-struct Tally {
+class Tally {
   def init(width Int64, height Int64) {
     self.width = width
     self.height = height
-    self.fills = Box.new(0)
-    self.glyphs = Box.new(0)
-    self.presents = Box.new(0)
+    self.fills = 0
+    self.glyphs = 0
+    self.presents = 0
   }
 
   def width() Int64 {
@@ -50,7 +50,7 @@ struct Tally {
   }
 
   def fill(x Int64, y Int64, w Int64, h Int64, color Int64) {
-    self.fills.replace(self.fills.read() + 1)
+    self.fills = self.fills + 1
   }
 
   def blend(x Int64, y Int64, w Int64, h Int64, color Int64) {
@@ -58,7 +58,7 @@ struct Tally {
 
   def ink(x Int64, y Int64, f ui_fb.raster.Strike, glyph Int64,
           color Int64) {
-    self.glyphs.replace(self.glyphs.read() + 1)
+    self.glyphs = self.glyphs + 1
   }
 
   def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes,
@@ -81,19 +81,19 @@ struct Tally {
   }
 
   def present() {
-    self.presents.replace(self.presents.read() + 1)
+    self.presents = self.presents + 1
   }
 
   def fills() Int64 {
-    return self.fills.read()
+    return self.fills
   }
 
   def glyphs() Int64 {
-    return self.glyphs.read()
+    return self.glyphs
   }
 
   def presents() Int64 {
-    return self.presents.read()
+    return self.presents
   }
 }
 

@@ -68,18 +68,18 @@ interface Provider {
 // The canned provider: the fixtures in their order, one take each, the
 // dry end `(R.error, "empty")` after the last — the same shape the
 // metal provider's no-pending answer wears.
-struct Canned {
+class Canned {
   def init(items Array[Notif]) {
     self.items = items
-    self.at = Box.new(0)
+    self.at = 0
   }
 
   def take() (R, Notif) {
-    const i = self.at.read()
+    const i = self.at
     if i >= self.items.length() {
       return (R.error, "empty")
     }
-    self.at.replace(i + 1)
+    self.at = i + 1
     return (R.ok, self.items[i])
   }
 }
@@ -197,15 +197,15 @@ def row_line() Int64 {
 // history's record) and the panel's open. The fields are the struct's;
 // the module's painters and the face read through the methods.
 
-struct Center {
+class Center {
   def init(p Provider) {
     self.provider = p
     const history Array[Notif] = []
-    self.history = Box.new(history)
-    self.live = Box.new(notif(0, "", ""))
-    self.age = Box.new(0)
-    self.dnd = Box.new(false)
-    self.open = Box.new(false)
+    self.history = history
+    self.live = notif(0, "", "")
+    self.age = 0
+    self.dnd = false
+    self.open = false
   }
 
   // One poll of the provider: a delivery joins the history always and
@@ -217,9 +217,9 @@ struct Center {
       (R.error, _) then {}
       (R.ok, n) then {
         self.remember(n)
-        if self.dnd.read() == false {
-          self.live.replace(n)
-          self.age.replace(0)
+        if !self.dnd {
+          self.live = n
+          self.age = 0
         }
       }
     }
@@ -228,50 +228,50 @@ struct Center {
   // The tick's other half: the live toast ages, and the residence's
   // end is the display's end — the history keeps what the toast was.
   def beat() Void {
-    if self.live.read().id() != 0 {
-      const a = self.age.read() + 1
-      self.age.replace(a)
+    if self.live.id() != 0 {
+      const a = self.age + 1
+      self.age = a
       if a >= residence() {
-        self.live.replace(notif(0, "", ""))
-        self.age.replace(0)
+        self.live = notif(0, "", "")
+        self.age = 0
       }
     }
   }
 
   def remember(n Notif) Void {
-    self.history.replace(history_with(self.history.read(), n))
+    self.history = history_with(self.history, n)
   }
 
   def toggle_dnd() Void {
-    self.dnd.replace(self.dnd.read() == false)
+    self.dnd = !self.dnd
   }
 
   def toggle_open() Void {
-    self.open.replace(self.open.read() == false)
+    self.open = !self.open
   }
 
   // The history, newest first — the panel paints in this order, and
   // the probes read it this way.
   def entries() Array[Notif] {
-    return self.history.read()
+    return self.history
   }
 
   def dnd_on() Bool {
-    return self.dnd.read()
+    return self.dnd
   }
 
   def panel_open() Bool {
-    return self.open.read()
+    return self.open
   }
 
   def live_id() Int64 {
-    return self.live.read().id()
+    return self.live.id()
   }
 
   // The live notification whole: the card's title and body are the
   // face's to paint, and the id-0 sentinel is the empty seat.
   def live_notif() Notif {
-    return self.live.read()
+    return self.live
   }
 
   // The toast card, when one is live: the shadow and the rounded card
@@ -281,7 +281,7 @@ struct Center {
   // names.
   def paint_toast(s ui_fb.Surface, f ui_fb.raster.Strike, w Int64,
                   top Int64) Void {
-    const n = self.live.read()
+    const n = self.live
     if n.id() != 0 {
       paint_card(s, f, w - toast_w() - toast_pad(), top, n)
     }
@@ -295,7 +295,7 @@ struct Center {
   // face's own formulas name).
   def paint_center(s ui_fb.Surface, f ui_fb.raster.Strike, w Int64,
                    top Int64, bottom Int64) Void {
-    if self.open.read() != false {
+    if self.open {
       paint_panel(s, f, panel_x(w), top, panel_w(), bottom - top, self)
     }
   }

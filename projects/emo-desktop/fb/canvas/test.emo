@@ -389,18 +389,18 @@ def scene_checks() {
 // The backend's walk fills a canvas hit table beside the buttons'; a
 // surface point finds the canvas under it and is delivered local to it.
 
-struct PRec {
+class PRec {
   def init() {
-    self.got = Box.new("")
+    self.got = ""
   }
 
   def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
             dy Float64) Void {
-    self.got.replace("${tag} ${ui.pointer_kind(code)} ${x} ${y} ${dx} ${dy} ${ui.pointer_mods(code)}")
+    self.got = "${tag} ${ui.pointer_kind(code)} ${x} ${y} ${dx} ${dy} ${ui.pointer_mods(code)}"
   }
 
   def got() String {
-    return self.got.read()
+    return self.got
   }
 }
 
