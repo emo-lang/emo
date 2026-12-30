@@ -603,8 +603,7 @@ receive {
 42
 ```
 
-消息按到达顺序排队，每个 `receive` 取走其分支匹配的第一条消息。在 Wasm 上
-`receive` 必须是它所在体的最后一条语句，所以第二次取用要写成一个独立函数：
+消息按到达顺序排队，每个 `receive` 取走其分支匹配的第一条消息：
 
 ```emo run id=processes-queue
 def first(boss Pid) {

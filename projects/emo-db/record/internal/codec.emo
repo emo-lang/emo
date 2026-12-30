@@ -12,16 +12,16 @@
 
 const initial_capacity = 64
 
-struct Buf {
+class Buf {
   def init() {
-    self.buf = Box.new(Bytes.new(initial_capacity))
-    self.len = Box.new(0)
+    self.buf = Bytes.new(initial_capacity)
+    self.len = 0
   }
 
   def ensure(n Int64) {
-    const need = self.len.read() + n
-    if need > self.buf.read().length() {
-      var cap = self.buf.read().length()
+    const need = self.len + n
+    if need > self.buf.length() {
+      var cap = self.buf.length()
       if cap == 0 {
         cap = initial_capacity
       }
@@ -29,13 +29,13 @@ struct Buf {
         cap = cap * 2
       }
       const next = Bytes.new(cap)
-      const old = self.buf.read()
+      const old = self.buf
       var i = 0
-      while i < self.len.read() {
+      while i < self.len {
         next.set(i, old.get(i))
         i = i + 1
       }
-      self.buf.replace(next)
+      self.buf = next
     }
   }
 
@@ -44,9 +44,9 @@ struct Buf {
       raise Exception.new(message: "record: byte value ${v} is outside 0-255")
     }
     self.ensure(1)
-    const p = self.len.read()
-    self.buf.read().set(p, v)
-    self.len.replace(p + 1)
+    const p = self.len
+    self.buf.set(p, v)
+    self.len = p + 1
   }
 
   def u32be(v Int64) {
@@ -78,30 +78,30 @@ struct Buf {
   def bytes(b Bytes) {
     self.u32be(b.length())
     self.ensure(b.length())
-    var p = self.len.read()
+    var p = self.len
     var i = 0
-    const dst = self.buf.read()
+    const dst = self.buf
     while i < b.length() {
       dst.set(p, b.get(i))
       p = p + 1
       i = i + 1
     }
-    self.len.replace(p)
+    self.len = p
   }
 
   // The payload with no length prefix — the index entry appends its
   // rowid to an already-encoded prefix.
   def raw(b Bytes) {
     self.ensure(b.length())
-    var p = self.len.read()
+    var p = self.len
     var i = 0
-    const dst = self.buf.read()
+    const dst = self.buf
     while i < b.length() {
       dst.set(p, b.get(i))
       p = p + 1
       i = i + 1
     }
-    self.len.replace(p)
+    self.len = p
   }
 
   def string(s String) {
@@ -109,9 +109,9 @@ struct Buf {
   }
 
   def finish() Bytes {
-    const n = self.len.read()
+    const n = self.len
     const out = Bytes.new(n)
-    const src = self.buf.read()
+    const src = self.buf
     var i = 0
     while i < n {
       out.set(i, src.get(i))
@@ -121,23 +121,23 @@ struct Buf {
   }
 }
 
-struct Reader {
+class Reader {
   def init(data Bytes) {
     self.data = data
-    self.pos = Box.new(0)
+    self.pos = 0
   }
 
   def need(n Int64) {
-    if n < 0 || self.pos.read() + n > self.data.length() {
-      raise Exception.new(message: "record: truncated bytes at ${self.pos.read()}")
+    if n < 0 || self.pos + n > self.data.length() {
+      raise Exception.new(message: "record: truncated bytes at ${self.pos}")
     }
   }
 
   def u8() Int64 {
     self.need(1)
-    const p = self.pos.read()
+    const p = self.pos
     const v = self.data.get(p)
-    self.pos.replace(p + 1)
+    self.pos = p + 1
     return v
   }
 
@@ -189,14 +189,14 @@ struct Reader {
     const n = self.u32be()
     self.need(n)
     const out = Bytes.new(n)
-    var p = self.pos.read()
+    var p = self.pos
     var i = 0
     while i < n {
       out.set(i, self.data.get(p))
       p = p + 1
       i = i + 1
     }
-    self.pos.replace(p)
+    self.pos = p
     return out
   }
 
@@ -205,9 +205,9 @@ struct Reader {
   }
 
   def finish() {
-    if self.pos.read() != self.data.length() {
+    if self.pos != self.data.length() {
       raise Exception.new(
-        message: "record: ${self.data.length() - self.pos.read()} trailing bytes")
+        message: "record: ${self.data.length() - self.pos} trailing bytes")
     }
   }
 }

@@ -272,27 +272,27 @@ def has(xs Array[Int64], x Int64, i Int64) Bool {
 // in the lists before it changes anything, so a continued leaf keeps its
 // widget — its focus with it — and only a slot that is new costs a
 // widget.
-struct Gtk {
+class Gtk {
   def init(title String, width Float64, height Float64, script String) {
     self.title = title
     self.width = width
     self.height = height
     self.script = script
-    self.sink = Box.new(unmounted())
-    self.pointer_sink = Box.new(unmounted_pointer())
+    self.sink = unmounted()
+    self.pointer_sink = unmounted_pointer()
     const slots Array[String] = []
-    self.slots = Box.new(slots)
+    self.slots = slots
     const widgets Array[Int64] = []
-    self.widgets = Box.new(widgets)
+    self.widgets = widgets
     // The viewport regions the last frame laid out: the scroll sink's
     // hit table (step 104).
     const regions Array[box.Draw] = []
-    self.regions = Box.new(regions)
+    self.regions = regions
   }
 
   def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
-    self.sink.replace(events)
-    self.pointer_sink.replace(pointer)
+    self.sink = events
+    self.pointer_sink = pointer
     ui_window_make(self.title, self.width, self.height)
     self.paint(ui.fresh(root))
   }
@@ -323,10 +323,10 @@ struct Gtk {
         frames_b.push(f)
       }
     }
-    self.regions.replace(regions_b.to_array())
+    self.regions = regions_b.to_array()
     const frames = frames_b.to_array()
-    const slots = self.slots.read()
-    const widgets = self.widgets.read()
+    const slots = self.slots
+    const widgets = self.widgets
     const found = ArrayBuilder.new()
     for var i = 0; i < frames.length(); i = i + 1 {
       found.push(self.widget_at(slots, widgets, frames[i], 0))
@@ -409,8 +409,8 @@ struct Gtk {
       next_slots.push(f.slot().path())
       next_widgets.push(handle)
     }
-    self.slots.replace(next_slots.to_array())
-    self.widgets.replace(next_widgets.to_array())
+    self.slots = next_slots.to_array()
+    self.widgets = next_widgets.to_array()
   }
 
   // The widget a frame's slot already has, by the slot it came from; -1
@@ -450,12 +450,12 @@ struct Gtk {
   // contains the point gets a pointer event on its tag, in its own
   // coordinates.
   def scroll(x Float64, y Float64, dx Float64, dy Float64) {
-    const rs = self.regions.read()
+    const rs = self.regions
     var i = rs.length() - 1
     while i >= 0 {
       const r = rs[i]
       if x >= r.x() && x < r.x() + r.w() && y >= r.y() && y < r.y() + r.h() {
-        self.pointer_sink.read().point(r.event(),
+        self.pointer_sink.point(r.event(),
           ui.pointer_code(ui.pointer_wheel(), 0), x - r.x(), y - r.y(), dx, dy)
         break
       }
@@ -466,7 +466,7 @@ struct Gtk {
   def run() {
     ui_autotest_arm(self.script)
     ui_watch_scroll(self)
-    ui_run(self.sink.read(), self.pointer_sink.read())
+    ui_run(self.sink, self.pointer_sink)
   }
 }
 

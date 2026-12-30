@@ -514,30 +514,30 @@ struct Program {
 
 // ---- the parser ----
 
-struct Parser {
+class Parser {
   def init(source String) {
     self.src = source
     self.raw = source.to_bytes()
     self.n = source.length()
-    self.pos_v = Box.new(0)
-    self.line_v = Box.new(1)
-    self.col_v = Box.new(1)
-    self.tok_line_v = Box.new(1)
+    self.pos = 0
+    self.line = 1
+    self.col = 1
+    self.tok_line = 1
   }
 
   def at_end?() Bool {
-    return self.pos_v.read() >= self.n
+    return self.pos >= self.n
   }
 
   def peek() Int64 {
-    if self.pos_v.read() >= self.n {
+    if self.pos >= self.n {
       return -1
     }
-    return self.raw.get(self.pos_v.read())
+    return self.raw.get(self.pos)
   }
 
   def peek_at(offset Int64) Int64 {
-    const i = self.pos_v.read() + offset
+    const i = self.pos + offset
     if i < 0 || i >= self.n {
       return -1
     }
@@ -545,7 +545,7 @@ struct Parser {
   }
 
   def here() Pos {
-    return Pos.new(self.pos_v.read(), self.line_v.read(), self.col_v.read())
+    return Pos.new(self.pos, self.line, self.col)
   }
 
   def error(msg String) String {
@@ -557,16 +557,16 @@ struct Parser {
     if b < 0 {
       return
     }
-    const was_line = self.line_v.read()
-    self.pos_v.replace(self.pos_v.read() + 1)
+    const was_line = self.line
+    self.pos = self.pos + 1
     if b == b_nl {
-      self.line_v.replace(was_line + 1)
-      self.col_v.replace(1)
+      self.line = was_line + 1
+      self.col = 1
     } else {
-      self.col_v.replace(self.col_v.read() + 1)
+      self.col = self.col + 1
     }
     if b != b_space && b != b_tab && b != b_cr && b != b_nl {
-      self.tok_line_v.replace(was_line)
+      self.tok_line = was_line
     }
   }
 
@@ -579,9 +579,9 @@ struct Parser {
   }
 
   def restore(p Int64, l Int64, c Int64) Void {
-    self.pos_v.replace(p)
-    self.line_v.replace(l)
-    self.col_v.replace(c)
+    self.pos = p
+    self.line = l
+    self.col = c
   }
 
   def skip_ws() Void {
@@ -606,7 +606,7 @@ struct Parser {
   }
 
   def peek_keyword(word String) Bool {
-    const i = self.pos_v.read()
+    const i = self.pos
     const wb = word.to_bytes()
     const wl = wb.length()
     if i + wl > self.n {
@@ -624,11 +624,11 @@ struct Parser {
   }
 
   def parse_ident_text() String {
-    const start = self.pos_v.read()
+    const start = self.pos
     while !self.at_end?() && is_ident_cont(self.peek()) {
       self.advance()
     }
-    return self.src.substring(start, self.pos_v.read() - start)
+    return self.src.substring(start, self.pos - start)
   }
 
   def parse_program() (R, Program) {
@@ -672,7 +672,7 @@ struct Parser {
             }
             (R.ok, b_value) then {
               self.skip_ws()
-              if !self.at_end?() && self.line_v.read() == self.tok_line_v.read() {
+              if !self.at_end?() && self.line == self.tok_line {
                 return (R.error, self.error("expected a new line after the const binding"))
               }
               bindings.push(Binding.new(b_name, b_value, b_at))
@@ -1061,11 +1061,11 @@ struct Parser {
 
   def parse_number() (R, Expr) {
     const at = self.here()
-    const start = self.pos_v.read()
+    const start = self.pos
     while !self.at_end?() && is_digit_byte(self.peek()) {
       self.advance()
     }
-    const int_end = self.pos_v.read()
+    const int_end = self.pos
     if self.raw.get(start) == b_zero && int_end - start > 1 {
       return (R.error, at_pos(at, "leading zero in number"))
     }
@@ -1077,11 +1077,11 @@ struct Parser {
       }
       is_float = true
       self.advance()
-      const frac_start = self.pos_v.read()
+      const frac_start = self.pos
       while !self.at_end?() && is_digit_byte(self.peek()) {
         self.advance()
       }
-      frac_len = self.pos_v.read() - frac_start
+      frac_len = self.pos - frac_start
     }
     var exp_val = 0
     if !self.at_end?() && (self.peek() == b_lower_e || self.peek() == b_upper_e) {
@@ -1132,13 +1132,13 @@ struct Parser {
     const texts ArrayBuilder[String] = ArrayBuilder.new()
     const exprs ArrayBuilder[Expr] = ArrayBuilder.new()
     var cur = ""
-    var span = self.pos_v.read()
+    var span = self.pos
     var closed = false
     while !self.at_end?() && !closed {
       const b = self.peek()
       if b == b_dquote {
-        if self.pos_v.read() > span {
-          cur = cur + self.src.substring(span, self.pos_v.read() - span)
+        if self.pos > span {
+          cur = cur + self.src.substring(span, self.pos - span)
         }
         self.advance()
         closed = true
@@ -1147,8 +1147,8 @@ struct Parser {
           return (R.error, at_pos(s_at, "unterminated string literal"))
         } else {
           if b == b_backslash {
-            if self.pos_v.read() > span {
-              cur = cur + self.src.substring(span, self.pos_v.read() - span)
+            if self.pos > span {
+              cur = cur + self.src.substring(span, self.pos - span)
             }
             self.advance()
             if self.at_end?() {
@@ -1182,11 +1182,11 @@ struct Parser {
                 }
               }
             }
-            span = self.pos_v.read()
+            span = self.pos
           } else {
             if b == b_dollar && self.peek_at(1) == b_lbrace {
-              if self.pos_v.read() > span {
-                cur = cur + self.src.substring(span, self.pos_v.read() - span)
+              if self.pos > span {
+                cur = cur + self.src.substring(span, self.pos - span)
               }
               self.advance_n(2)
               texts.push(cur)
@@ -1202,7 +1202,7 @@ struct Parser {
                   exprs.push(inner)
                 }
               }
-              span = self.pos_v.read()
+              span = self.pos
             } else {
               self.advance()
             }
@@ -1340,9 +1340,9 @@ struct Parser {
       var is_named = false
       var arg_name = ""
       if !self.at_end?() && is_ident_start(self.peek()) {
-        const saved_p = self.pos_v.read()
-        const saved_l = self.line_v.read()
-        const saved_c = self.col_v.read()
+        const saved_p = self.pos
+        const saved_l = self.line
+        const saved_c = self.col
         const maybe_name = self.parse_ident_text()
         self.skip_ws()
         if !self.at_end?() && self.peek() == b_colon {
@@ -1814,24 +1814,24 @@ def interp_value(v Value, at Pos) (R, String) {
   return (R.error, at_pos(at, "cannot interpolate a ${kind_name(v.kind())}"))
 }
 
-struct Ev {
+class Ev {
   def init(environment Env, budget Int64) {
     self.environment = environment
-    self.budget_v = budget
-    self.steps_v = Box.new(0)
+    self.budget = budget
+    self.steps = 0
   }
 
   def tick() Bool {
-    const next = self.steps_v.read() + 1
-    if next > self.budget_v {
+    const next = self.steps + 1
+    if next > self.budget {
       return false
     }
-    self.steps_v.replace(next)
+    self.steps = next
     return true
   }
 
   def budget_error() String {
-    return "config: step budget exceeded (${self.budget_v})"
+    return "config: step budget exceeded (${self.budget})"
   }
 
   def run(program Program) (R, Value) {

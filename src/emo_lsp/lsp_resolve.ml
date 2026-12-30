@@ -8,8 +8,8 @@ module Ast = Emo_ast
 module Ix = Lsp_index
 
 let is_container_kind k =
-  k = Ix.Kind.struct_ || k = Ix.Kind.namespace || k = Ix.Kind.enum
-  || k = Ix.Kind.interface
+  k = Ix.Kind.struct_ || k = Ix.Kind.class_ || k = Ix.Kind.namespace
+  || k = Ix.Kind.enum || k = Ix.Kind.interface
 
 let span_contains (s : Emo_support.Span.t) (offset : int) : bool =
   s.Emo_support.Span.start <= offset && offset <= s.Emo_support.Span.stop
@@ -27,6 +27,7 @@ let enclosing_struct (items : Ast.item list) (offset : int) : string option =
     (fun (item : Ast.item) ->
       match item.Ast.item_desc with
       | Ast.Item_struct c -> consider c.Ast.struct_name c.Ast.struct_span
+      | Ast.Item_class c -> consider c.Ast.class_name c.Ast.class_span
       | _ -> ())
     items;
   Option.map fst !best
@@ -64,6 +65,9 @@ let rec find_binding (items : Ast.item list) (name : string) : Ast.expr option =
         | Ast.Item_struct c ->
             Option.iter (fun i -> stmts i.Ast.def_body) c.Ast.struct_init;
             List.iter (fun m -> stmts m.Ast.def_body) c.Ast.struct_methods
+        | Ast.Item_class c ->
+            Option.iter (fun i -> stmts i.Ast.def_body) c.Ast.class_init;
+            List.iter (fun m -> stmts m.Ast.def_body) c.Ast.class_methods
         | Ast.Item_emo_group g ->
             List.iter (fun d -> stmts d.Ast.def_body) g.Ast.group_defs
         | Ast.Item_stmt s -> stmts [ s ]
@@ -100,17 +104,21 @@ let find_param_type (items : Ast.item list) (name : string) :
         | Ast.Item_struct c ->
             Option.iter (fun i -> params i.Ast.def_params) c.Ast.struct_init;
             List.iter (fun m -> params m.Ast.def_params) c.Ast.struct_methods
+        | Ast.Item_class c ->
+            Option.iter (fun i -> params i.Ast.def_params) c.Ast.class_init;
+            List.iter (fun m -> params m.Ast.def_params) c.Ast.class_methods
         | Ast.Item_emo_group g ->
             List.iter (fun d -> params d.Ast.def_params) g.Ast.group_defs
         | _ -> ())
     items;
   !found
 
-let base_type_name (t : Ast.type_decl) : string option =
+let rec base_type_name (t : Ast.type_decl) : string option =
   match t.Ast.type_desc with
   | Ast.Named_type n -> Some n
   | Ast.Applied_type (n, _) -> Some n
   | Ast.Tuple_type _ -> None
+  | Ast.Optional_type t -> base_type_name t
 
 let return_type_of_def (items : Ast.item list) (fname : string) : string option
     =
@@ -502,6 +510,9 @@ let rec collect_exprs (items : Ast.item list) : Ast.expr list =
     | Ast.Item_struct c ->
         Option.iter def c.Ast.struct_init;
         List.iter def c.Ast.struct_methods
+    | Ast.Item_class c ->
+        Option.iter def c.Ast.class_init;
+        List.iter def c.Ast.class_methods
     | Ast.Item_emo_group g ->
         List.iter def g.Ast.group_defs;
         List.iter (fun (_, _, _, init) -> expr init) g.Ast.group_consts
@@ -519,6 +530,8 @@ let all_fun_defs (items : Ast.item list) : Ast.fun_def list =
       | Ast.Item_def d -> [ d ]
       | Ast.Item_struct c ->
           Option.to_list c.Ast.struct_init @ c.Ast.struct_methods
+      | Ast.Item_class c ->
+          Option.to_list c.Ast.class_init @ c.Ast.class_methods
       | Ast.Item_emo_group g -> g.Ast.group_defs
       | _ -> [])
     items
@@ -567,6 +580,9 @@ let find_binding_pattern (items : Ast.item list) (name : string) :
         | Ast.Item_struct c ->
             Option.iter (fun i -> stmts i.Ast.def_body) c.Ast.struct_init;
             List.iter (fun m -> stmts m.Ast.def_body) c.Ast.struct_methods
+        | Ast.Item_class c ->
+            Option.iter (fun i -> stmts i.Ast.def_body) c.Ast.class_init;
+            List.iter (fun m -> stmts m.Ast.def_body) c.Ast.class_methods
         | Ast.Item_emo_group g ->
             List.iter (fun d -> stmts d.Ast.def_body) g.Ast.group_defs
         | Ast.Item_stmt s -> stmts [ s ]
@@ -1040,6 +1056,7 @@ and field_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int) (m : Ix.symbol) :
           (fun (it : Ast.item) ->
             match it.Ast.item_desc with
             | Ast.Item_struct c when c.Ast.struct_name = cname -> c.Ast.struct_init
+            | Ast.Item_class c when c.Ast.class_name = cname -> c.Ast.class_init
             | _ -> None)
           mctx.ctx_items
       with

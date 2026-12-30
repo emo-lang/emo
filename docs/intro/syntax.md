@@ -75,7 +75,7 @@ Emo's syntax favors explicitness: everything is visibly what it is — a call lo
 - **Maps are `{ "key": value }`** — the mutable, insertion-ordered hash table. `{}` is the empty map, keys and values are arbitrary expressions whose types unify across the entries exactly like array elements, and keys must be hashable primitives — `String`, `Int64`, `Byte`, `Bool`, `Char`, `Float64` — with a provably unhashable key a compile error. `Map.new(("a", 1), ("b", 2))` builds from `(key, value)` pairs; a later pair overwrites an earlier one. The method surface: `get` (a missing key is a runtime error), `set` (inserts or replaces and returns the map, so `m.set("a", 1).set("b", 2)` chains; a replacement keeps the key's position), `has`, `remove` (a no-op when absent, returns the map), `length`, `keys`, and `values` — the last two as arrays in insertion order. `==` compares entries regardless of order, a map sent to another process arrives as a snapshot copy, and `m[k]` indexing is a compile error — `get` is the reading form.
 - **Naming follows a strict case convention, enforced by the compiler.** All types start with an uppercase letter — built-in ones (`String`, `Int64`, `Bool`, `Float64`, `Char`) and user-defined ones alike (`struct Foo`, `interface Bar`). Everything else — variables, keywords, function names — is lowercase, and function names use snake_case only; camelCase is not allowed.
 - **Strings are double-quoted or backtick-quoted, with a single interpolation form.** `"hello, ${name}"` — the braces hold any expression in either form. A backtick string keeps double quotes literal — `` `"foo": ${bar}` `` — with the same `${}` interpolation. Escapes are the minimal set `\n \r \t \\ \' \"`, plus `` \` `` inside a backtick string. Single quotes denote the `Char` type, and a `Char` is one Unicode scalar value — a code point, never a byte — so `'a'`, `'世'`, and `'😀'` are each one `Char`, while `"a"` is a String of length one; `Char.to_int64()` answers the code point as an `Int64`. A String is a UTF-8 byte sequence: `length()` counts bytes and `substring(start, length)` cuts at byte offsets, while `chars()` answers an `Array[Char]` holding one element per code point in order — the way to walk characters rather than bytes. `chars()` refuses malformed UTF-8 with the byte offset; nothing is silently repaired. The ordering operators (`<`, `<=`, `>`, `>=`) compare two strings byte-wise — code point order, the compare `sort` answers, uppercase before lowercase, a shorter string that is a prefix first — and a string against a number is a compile error; `==` and `!=` compare content on both.
-- **`println(value)` writes one line of output** — the value's ordinary rendering plus a newline: a String prints bare, with no surrounding quotes or escaping, matching C's `printf` on stdout. Every primitive implements `.to_string()`; an instance renders as its structure dump (`#Point(x: 1, y: 2)`, strings quoted inside), byte-identical on every target. Interpolation and container elements use the same rendering; the REPL's own `= value` echo is the debug form, where strings are quoted and escaped. `to_string` is an ordinary method — a struct's own definition answers only an explicit call, never a rendered value.
+- **`println(value)` writes one line of output** — the value's ordinary rendering plus a newline: a String prints bare, with no surrounding quotes or escaping, matching C's `printf` on stdout. Every primitive implements `.to_string()`; a struct instance renders as its structure dump (`#Point(x: 1, y: 2)`, strings quoted inside), a class instance as bare `Node(value: 1, next: ...)` with `<cycle>` on a repeated path object, byte-identical on every target. Interpolation and container elements use the same rendering; the REPL's own `= value` echo is the debug form, where strings are quoted and escaped. `to_string` is an ordinary method — a struct's or class's own definition answers only an explicit call, never a rendered value.
 - **`printf(format, data)` renders C-style formatting.** `printf("hello: %s\n", ("world"))` — the format is a `String` and the arguments ride in one tuple, consumed left to right; `printf("100%% done\n", ())` renders no data, and `printf("%s has %d items", ("cart", 3))` reads the tuple's elements in order. The conversions are C's: `%d %i %u %o %x %X` over `Int64` (the unsigned and base-16 forms read the 64-bit pattern), `%c` over `Char` (its UTF-8 bytes — one code point), `Byte`, or `Int64` (one byte, C's unsigned-char conversion), `%s` over `String`, `%f %F %e %E %g %G` over `Float64`, and `%%` for a literal percent. Flags (`-`, `+`, space, `#`, `0`), width, and precision follow C17 §7.21.6.1 — `%*d` takes the width from the tuple, and a negative `*` width left-aligns. Rendering is byte-identical on every target: halfway float cases round to even, and `%g` switches style on the rounded exponent. What has no Emo reading is an error, not a guess — `%n`, `%p`, hex-float `%a`, and the length modifiers (`ll`, `h`, `z`, …) are all rejected. The data argument must be a tuple: an array or scalar is refused at the check. When the format and the data are literals (or the tuple's element types are known), the checker reads them statically: wrong conversion types, wrong counts, and malformed conversions are compile errors; a dynamic format or tuple is checked at runtime, where a mismatch is a runtime error.
 - **Comments are `//` to end of line; there are no block comments.** One exception carries meaning: a comment whose first token is `#` or `@` is a directive, not a comment — `// #macro` declares the def below a compile-time macro and `// @name` applies one, each on its own line directly above the declaration (see [Macros](macros.md)).
 
@@ -128,9 +128,66 @@ struct User {
 
   A use of the struct may spell the arguments, one per parameter and no more — `Pair[Int64, String]` in an annotation (E4034 otherwise) — or leave them to the checker: a constructor's arguments settle them, so `Pair.new(1, "a")` is a `Pair[Int64, String]`, and the bare name leaves them open (see [Type System](type-system.md)).
 
+  A `class` may declare type parameters the same way (`class Holder[T] { ... }`), with the same scope and checking rules; `?` is reserved for concrete class references and does not apply to a bare parameter `T`.
+
+## Classes
+
+`class` declares a mutable reference object: a value with identity. Assigning it
+or passing it as an argument shares the same object; fields are writable after
+`init`, both in methods and through an external receiver (`node.left = next`).
+
+```emo
+class Node {
+  def init(key Int64) {
+    self.key = key
+    self.left Node? = P.none
+    self.right Node? = P.none
+  }
+
+  def insert(k Int64) {
+    if self.left == P.none {
+      self.left = Node.new(k)
+    }
+  }
+}
+```
+
+- **Fields are born in `init`.** `self.x = ...` inside `init` creates a field;
+  after construction existing fields stay writable, and no new field name can
+  be introduced outside `init`. `const node` freezes the binding, not the
+  object. Without a later assignment declaration, a field's type comes from
+  its first assignment; an optional or otherwise contextual initializer can
+  declare it there: `self.left Node? = P.none`.
+- **Identity equality.** `==` and `!=` compare class references by identity;
+  two different instances holding equal fields are not `==`. A user `eq?`
+  method (for example generated by `@eq`) answers only an explicit call.
+  `Box`, `List`, and `Array` keep structural equality; a class element inside
+  them compares by identity.
+- **Optional references.** `T?` is "`T` or `P.none`" for a concrete class type
+  — in fields, parameters, returns, and containers such as `Array[Node?]`.
+  `P` is the built-in presence enum with the single member `P.none`; a bare
+  `none` stays an ordinary identifier. A class value conforms to its optional
+  type without wrapping; `P.none` needs an optional type context. Test absence
+  with `child == P.none`, and narrow presence with
+  `if child.is(Node) { ... }`; `case` patterns do not yet match optional
+  types.
+- **Cycles are not reclaimed.** Class instances live in the existing
+  reference-counted object model; a cycle lives for the process lifetime.
+  There is no tracing GC and no ownership/borrowing. Sending a class to another
+  process delivers a snapshot deep copy that preserves aliases and cycles
+  inside the message; the processes never share the object.
+- **Rendering.** A class prints as its structure dump without an address or
+  `#` prefix (`Node(key: 1, left: <cycle>)`); a repeated object on the current
+  path prints `<cycle>`, deterministically on every target. Structs keep
+  `#Point(...)`; a class's own `to_string` method answers only an explicit
+  call.
+- **Interfaces and generics.** A class satisfies an interface by method shape
+  exactly like a struct; `is(Interface)` and `is(Node)` narrow it; type
+  parameters work as on structs. There is no inheritance.
+
 ## Interfaces
 
-Polymorphism is structural: an `interface` declares a set of method signatures, and any struct whose shape matches satisfies it — with no `implements` declaration.
+Polymorphism is structural: an `interface` declares a set of method signatures, and any struct or class whose shape matches satisfies it — with no `implements` declaration.
 
 ```emo
 interface Greeter {
@@ -176,7 +233,7 @@ Math.tau          // 6
 
 - **A group is not a struct.** There is nothing to instantiate and nothing to pass around — it is a namespace of functions. A group's own keyword appears only at the declaration and disappears at its use sites: `Math.abs(7)` never mentions it.
 - **Members are referenced through the group** — `Math.abs(7)`, `Config.version` — and inside the group they are visible bare, the way static methods read in their own struct.
-- **Groups are stateless by design**: no `var`, no fields, no `init`. State wants a struct and a `Box`.
+- **Groups are stateless by design**: no `var`, no fields, no `init`. State lives outside a group — in a `struct` or `class` instance, or in a `Box` for a single shared cell.
 - **`emo.` is the runtime namespace, not a group.** Followed by a dot, the keyword heads the compiler's own doors — `emo.file_read(path)`, the implementation `file.read` wraps. It is built in: no `import`, no dependency entry.
 
 ## Enums
@@ -223,21 +280,22 @@ The `:raise` sugar writes these two shapes without the constructor ceremony (see
 
 ## Mutability
 
-Mutability is layered, and every layer is explicit. The mutable surface is a
-closed set of seven things — `var`, `Box`, `Bytes`, `List`, `Map`,
-`ArrayBuilder`, and an Array's element slots — each an independent value type
-of its own; none is built out of another, and nothing else mutates in place.
-Mutation is alias-visible on all seven — a change made through one binding is
-seen through every other — while `==` stays structural everywhere: a `Box`
-compares by contents, a `List` or an `Array` element-wise, an `ArrayBuilder`
-element-wise, a `Map` by entries, `Bytes` by bytes.
+Mutability is layered, and every layer is explicit. The mutable surface is the
+seven built-in forms — `var`, `Box`, `Bytes`, `List`, `Map`, `ArrayBuilder`,
+and an Array's element slots — plus `class` reference objects, each an
+independent value type of its own; none is built out of another, and nothing
+else mutates in place. Mutation is alias-visible on all of them — a change
+made through one binding is seen through every other — while `==` stays
+structural for `Box`, `List`, `Array`, `ArrayBuilder`, `Map`, and `Bytes`
+(content, element-wise, entries, or bytes), and compares `class` references
+by identity instead. Structs remain immutable value types.
 
 - `const` bindings never change; `var` bindings are mutable within their block and cannot escape it.
 - Arrays are fixed-length values whose element slots mutate in place: `a[i] = v` writes the slot — every holder of the array sees the write — and an out-of-bounds index is a runtime error on a read and a write alike. The length never changes: operations that transform an array (`append`, `sort`, `map`, `select`) answer a new array, and indexing is an Array-only form — `a[i] = v` on a tuple (or anything else) is a compile error. `==` compares element-wise, and sending an array to another process delivers a snapshot copy, so mutation never crosses a process boundary. `sort` answers a new array in ascending order, the receiver untouched: the element type must be one of the comparable scalars — `String`, `Int64`, `Float64`, `Byte`, `Char`, `Bool` — with anything else (or an unannotated empty array) a compile error. Strings compare byte-wise, which is code point order, and a `Float64` NaN sorts after every number, two NaNs equal. `map(f)` answers a new array of the block's return values (its element type is the block's return type), `select(f)` a new array of the elements whose block call answers `true`, and `reduce(initial, f)` folds left to right from `initial` with `f(acc, element)`, answering `initial` on an empty array.
 - A `Bytes` is a fixed-length mutable byte buffer: `Bytes.new(n)` allocates `n` bytes, `get` and `set` address them one by one (little-endian multi-byte accessors sit beside them), `to_hex` renders them as lowercase hex, and `==` compares by content. The length never changes — `set` replaces bytes, it does not grow the buffer.
 - Maps are the mutable keyed collection: `Map.new(("foo", "bar"), ("hello", 123))` takes each pair only as an initialization source — keys and values are read once into a fresh map and the returned value is that map itself; later pairs overwrite earlier values, and the key keeps its first-insertion position. `set` and `remove` change the map in place (each returns the map), keys keep their insertion position across updates, and `==` compares entries rather than order. Keys must be primitive types — a non-primitive key is an error. A map sent to another process arrives as a snapshot copy, so map mutation never crosses a process boundary either.
-- Struct fields are assigned only inside `init` and freeze afterwards.
-- Long-lived mutable state — per process — lives in a `Box`: `Box.new(0)` constructs, `box.read()` reads, `box.replace(v)` replaces — deliberately nothing else. Sending a Box to another process delivers a snapshot copy, so mutability never crosses a process boundary.
+- Struct fields are assigned only inside `init` and freeze afterwards; class fields stay writable after `init` and are shared through the object's identity.
+- A `Box` is a single mutable cell shared by reference: `Box.new(0)` constructs, `box.read()` reads, `box.replace(v)` replaces — deliberately nothing else. It suits long-lived per-process state held by a closure (such as a counter) or one value shared without declaring a class; mutable state with several fields, identity, or links to other objects belongs in a `class`. Sending a Box to another process delivers a snapshot copy, so mutability never crosses a process boundary.
 - A `List` is the deque beside the Box: a double-ended queue that mutates in place where a Box holds one cell. `List.new([1, 2, 3])` takes the array only as an initialization source — the elements are copied into a fresh deque and the returned value is that deque itself; the array is not kept, so the two never see each other's changes. A list holds one known element type, like an array: a list born from an empty array declares its type or is pinned by its first push on a `const` binding, and a bare `List` is refused. `list.push_front(x)` and `list.push_back(x)` insert at either end and return the list; `list.to_array()` copies the elements front to back into a fresh array, leaving the list intact; `list.pop_front()` and `list.pop_back()` remove and yield the element; `list.length()` measures. Popping an empty List is a runtime error, like an out-of-bounds index, and `==` compares element-wise. Sending a List to another process delivers a snapshot copy — mutability never crosses a process boundary.
 - An `ArrayBuilder` grows an array one element at a time. `ArrayBuilder.new()` takes nothing — a builder is born empty, and it is the one place an array is built without knowing its length up front. `b.push(v)` appends and answers the builder itself, so pushes chain; `b.length()` measures; `b.get(i)` reads back by index; `b.to_array()` returns a **fresh** `Array[T]` holding the elements pushed so far. The builder keeps its own elements, so growing it after `to_array` leaves the array it already returned untouched — the opposite of `List.new`, which copies on the way *in*. Reading outside the pushed prefix is a runtime error, and `==` compares element-wise. Sending an ArrayBuilder to another process delivers a snapshot copy.
 

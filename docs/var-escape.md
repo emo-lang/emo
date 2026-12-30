@@ -51,11 +51,13 @@ The rule as implemented is therefore narrower than the README's
 worst-case reading: it rejects exactly the captures where the `var`'s
 block provably encloses the arrow block's definition — the shape where
 the closure outlives the variable by construction. Everything else is
-left to runtime discipline (`Box` is the intended carrier for
-long-lived mutable state).
+left to runtime discipline (a `const` bound to a `Box` or a `class`
+instance is the intended way to hold long-lived mutable state).
 
-## Why `Box` is unaffected
+## Why `Box` and `class` are unaffected
 
-`Box` values are immutable references; capturing a `const` bound to a
-`Box` in any closure is always sound, which is why the README points
-at `Box` as the way for closures to hold long-lived mutable state.
+`Box` values and `class` instances are both reached through immutable
+reference bindings; capturing a `const` bound to either in any closure
+is always sound. A `Box` suits one shared slot such as a closure's
+counter; a `class` carries mutable state spread across several fields
+or linked to other objects.

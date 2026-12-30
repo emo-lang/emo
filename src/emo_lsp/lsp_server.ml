@@ -301,7 +301,7 @@ let compute_diagnostics (state : state) (file : string) (text : string) :
             let current = module_path_of_file root file in
             (* Macro applications expand first, the way the build's parse
                cache expands them: every consumer — the checker included —
-               sees the declarations the applications generate (`@derive_eq`'s
+               sees the declarations the applications generate (`@eq`'s
                `eq?`, a memoize's wrapper) instead of the applications.
                A gate refusal answers for this module alone; the editor
                session of the file that owns a broken macro body reports
@@ -326,7 +326,7 @@ let compute_diagnostics (state : state) (file : string) (text : string) :
                      keys on them, so a reference into a package resolves
                      the way a build resolves it. The type tables come
                      from the expanded units — a declaration a macro
-                     generates in another module (`eq?` on a derived
+                     generates in another module (`eq?` on a generated
                      struct) resolves here the way the build resolves it. *)
                   let units =
                     (current, expanded)
@@ -446,6 +446,7 @@ let token_type_of ~(ix : Ix.t) ~(file : string)
       match declared name with
       | Some s when s.Ix.kind = Ix.Kind.enum -> Some (3, mods)
       | Some s when s.Ix.kind = Ix.Kind.interface -> Some (4, mods)
+      | Some s when s.Ix.kind = Ix.Kind.class_ -> Some (2, mods)
       | Some s when s.Ix.kind = Ix.Kind.struct_ -> Some (5, mods)
       | _ -> Some (1, mods))
   | Lower_ident name -> (
@@ -589,6 +590,35 @@ let document_symbols_of_items (text : string) (starts : int array)
           Some
             (node ~name:c.Ast.struct_name ~detail:(Ix.struct_signature c)
                ~kind:Ix.Kind.struct_ ~span:c.Ast.struct_span ~children)
+      | Ast.Item_class c ->
+          let method_node (m : Ast.fun_def) =
+            node ~name:m.Ast.def_name ~detail:(Ix.def_signature m)
+              ~kind:Ix.Kind.method_ ~span:m.Ast.def_span ~children:[]
+          in
+          let field_node (f : Ast.field) =
+            node ~name:f.Ast.field_name
+              ~detail:("field " ^ f.Ast.field_name)
+              ~kind:Ix.Kind.field ~span:f.Ast.field_span ~children:[]
+          in
+          let init_node =
+            match c.Ast.class_init with
+            | Some i ->
+                [
+                  node ~name:"init"
+                    ~detail:
+                      ("def init(" ^ Ix.params_to_string i.Ast.def_params ^ ")")
+                    ~kind:Ix.Kind.constructor ~span:i.Ast.def_span ~children:[];
+                ]
+            | None -> []
+          in
+          let children =
+            init_node
+            @ List.map method_node c.Ast.class_methods
+            @ List.map field_node c.Ast.class_fields
+          in
+          Some
+            (node ~name:c.Ast.class_name ~detail:(Ix.class_signature c)
+               ~kind:Ix.Kind.class_ ~span:c.Ast.class_span ~children)
       | Ast.Item_interface i ->
           let children =
             List.map

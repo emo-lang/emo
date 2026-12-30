@@ -118,11 +118,12 @@ interface Node {
 }
 ```
 
-`Element`, `TextNode`, `CommentNode`, and `DoctypeNode` implement
-the face; non-elements refuse the element accessors, the xml rule.
-`id()` is the parser's document-order serial — the identity two
-nodes compare by, stable across every selection. `parent()` answers
-`(R.error, reason)` on a document root. `text()` on an element is
+`Element`, `TextNode`, `CommentNode`, and `DoctypeNode` are `class`
+objects and implement the face; non-elements refuse the element
+accessors, the xml rule. A node binding shares the node rather than
+copying it, and `==` compares node identity. `id()` is the parser's
+document-order serial, stable across every selection. `parent()`
+answers `(R.error, reason)` on a document root. `text()` on an element is
 its descendant text; on a text or comment node, its own; a doctype's
 is the text between `<!` and `>`.
 

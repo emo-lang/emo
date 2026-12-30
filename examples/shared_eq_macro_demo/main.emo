@@ -1,6 +1,6 @@
-// The cross-module macro demo (docs/macros.md, step 61): `derive_eq`
+// The cross-module macro demo (docs/macros.md, step 61): `eq`
 // lives in the sibling module `eq_macros.emo` and is applied here with
-// the qualified spelling — `// @eq_macros.derive_eq` — resolving through
+// the qualified spelling — `// @eq_macros.eq` — resolving through
 // the program's macro table the way a value reference resolves through
 // the module tree. The compiler runs the macro body from the other file
 // during this module's expansion, splices the generated `eq?` methods,
@@ -9,7 +9,7 @@
 //
 //   emo run main.emo
 
-// @eq_macros.derive_eq
+// @eq_macros.eq
 struct Point {
   def init(x Int64, y Int64) {
     self.x = x
@@ -17,7 +17,7 @@ struct Point {
   }
 }
 
-// @eq_macros.derive_eq
+// @eq_macros.eq
 struct Label {
   def init(text String) {
     self.text = text

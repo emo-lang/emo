@@ -82,6 +82,7 @@ let pp_kind fmt (k : Token.kind) =
         | LtLt -> "<<"
         | GtGt -> ">>"
         | Tilde -> "~"
+        | Question -> "?"
         | Not -> "!")
     | Token.Directive d ->
         "Directive " ^ String.make 1 d.Token.d_sigil ^ d.Token.d_name

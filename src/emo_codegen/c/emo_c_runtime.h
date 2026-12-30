@@ -90,6 +90,7 @@ typedef struct {
   const emo_method_sig *methods;
   int64_t field_count;
   const char *const *field_names; /* init-assignment order */
+  bool is_class; /* class references compare by identity and render bare */
 } emo_vtable;
 
 /* An interface's compile-time contract: the shape `is(Interface)`
@@ -286,6 +287,7 @@ emo_value emo_instance_field(emo_value instance, int64_t i);
 void emo_set_field(emo_value instance, int64_t i, emo_value v);
 bool emo_is_struct(emo_value instance, const emo_vtable *vt);
 emo_value emo_field_by_name(emo_value instance, const char *name);
+void emo_set_field_by_name(emo_value instance, const char *name, emo_value v);
 bool emo_is_iface(emo_value instance, const emo_iface *ifc);
 int emo_is_instance(emo_value v);
 /* `x.is(Name)` over the builtin kind names: the value's own kind

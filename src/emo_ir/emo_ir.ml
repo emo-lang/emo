@@ -179,6 +179,7 @@ type struct_ = {
 type program = {
   pfuncs : func list;
   pstructs : struct_ list;
+  pclasses : struct_ list;
   pinterfaces : (string * (string * int) list) list;
       (* interface name → method name/arity, for the runtime's is() *)
   piface_sigs :
@@ -241,6 +242,7 @@ type module_input = {
 type symbol =
   | S_func of { mangled : string; params : string list }
   | S_struct of { mangled : string; params : string list } (* init's params *)
+  | S_class of { mangled : string; params : string list } (* init's params *)
   | S_interface (* a declared interface, a type reference *)
   | S_global of { gname : string } (* a module-level `var` *)
   | S_enum
@@ -317,6 +319,8 @@ let rec erase_type (t : Emo_check.t) : Emo_check.t =
   match t with
   | Emo_check.AnyType | Emo_check.BlockType -> Emo_check.Unknown
   | Emo_check.StructType (c, _) -> Emo_check.StructType (c, [])
+  | Emo_check.ClassType (c, _) -> Emo_check.ClassType (c, [])
+  | Emo_check.OptionalType _ | Emo_check.PNone -> Emo_check.Unknown
   | Emo_check.TypeParam _ -> Emo_check.Unknown
   | Emo_check.ArrayType e -> Emo_check.ArrayType (erase_type e)
   | Emo_check.MapType (k, v) -> Emo_check.MapType (erase_type k, erase_type v)
@@ -396,6 +400,7 @@ and resolve_type_ref env (ref_ : string) :
   in
   match Hashtbl.find_opt env.symbols (abs, name) with
   | Some (S_struct _ as s) -> Some (abs, qualify_name abs name, s)
+  | Some (S_class _ as s) -> Some (abs, qualify_name abs name, s)
   | Some (S_enum as s) -> Some (abs, qualify_name abs name, s)
   | Some (S_interface as s) -> Some (abs, qualify_name abs name, s)
   | _ -> (
@@ -421,7 +426,9 @@ and resolve_struct env (recv : Ast.expr) : (string * string list) option =
       match resolve_type_ref env (String.concat "." chain) with
       | Some (abs, _, _) -> (
           match Hashtbl.find_opt env.symbols (abs, name) with
-          | Some (S_struct { mangled; params }) -> Some (mangled, params)
+          | Some (S_struct { mangled; params })
+          | Some (S_class { mangled; params }) ->
+              Some (mangled, params)
           | _ -> None)
       | None -> None)
   | None -> None
@@ -534,7 +541,8 @@ and lower_expr env (e : Ast.expr) : expr =
                and a field read off a const (or a read inside another
                const's initializer) needs it to know the struct. *)
             expr (Call { func = mangled; args = [] })
-        | Some (S_func { mangled; _ }) | Some (S_struct { mangled; _ }) ->
+        | Some (S_func { mangled; _ }) | Some (S_struct { mangled; _ })
+        | Some (S_class { mangled; _ }) ->
             expr (Global mangled)
         | Some (S_global { gname }) -> expr (Global_var gname)
         | Some S_interface ->
@@ -589,8 +597,8 @@ and lower_expr env (e : Ast.expr) : expr =
                      interpreter's rule) instead of the inert module value
                      the fallback Field_read produced. *)
                   expr (Global_var gname)
-              | Some (S_struct _) ->
-                  (* A struct in value position — an `is()` target. *)
+              | Some (S_struct _) | Some (S_class _) ->
+                  (* A struct or class in value position — an `is()` target. *)
                   expr (Type_ref (qualify_name path member))
               | Some S_interface ->
                   (* An interface in value position — the shape test's
@@ -935,7 +943,8 @@ and lower_dispatch env span callee args =
                   in
                   let found =
                     match self_.ety with
-                    | Emo_check.StructType (display, _) ->
+                    | Emo_check.StructType (display, _)
+                    | Emo_check.ClassType (display, _) ->
                         Hashtbl.find_opt env.method_checks (display, name)
                     | Emo_check.InterfaceType iname ->
                         Hashtbl.find_opt env.iface_checks (iname, name)
@@ -1008,7 +1017,9 @@ and resolve_callee env (callee : Ast.expr) : (string * string list) option =
       let module_path = relativize env (substitute_alias env module_path) in
       match Hashtbl.find_opt env.symbols (module_path, name) with
       | Some (S_func { mangled; params }) -> Some (mangled, params)
-      | Some (S_struct { mangled; params }) -> Some (mangled, params)
+      | Some (S_struct { mangled; params })
+      | Some (S_class { mangled; params }) ->
+          Some (mangled, params)
       | Some S_enum
       | Some S_interface
       | Some (S_global _)
@@ -1390,7 +1401,7 @@ and lower_stmt env (s : Ast.stmt) : stmt =
               env.locals <- name :: env.locals;
               Let { mutable_; name; init = lower_expr env init })
       | _ -> raise (Lower_error "a destructured binding has no lowering yet"))
-  | Ast.Assign { target; value } -> (
+  | Ast.Assign { target; annotation = _; value } -> (
       match target.Ast.desc with
       | Ast.Ident name -> (
           if
@@ -1404,10 +1415,16 @@ and lower_stmt env (s : Ast.stmt) : stmt =
             | Some (S_global { gname }) ->
                 Set_global_var { name = gname; value = lower_expr env value }
             | _ -> Assign_var { name; value = lower_expr env value })
-      | Ast.Member ({ Ast.desc = Ast.Self; _ }, field) ->
+      | Ast.Member (base, field) ->
+          let self_ =
+            match base.Ast.desc with
+            | Ast.Self ->
+                { ety = Emo_check.Unknown; desc = Var "self" }
+            | _ -> lower_expr env base
+          in
           Set_field
             {
-              self_ = { ety = Emo_check.Unknown; desc = Var "self" };
+              self_;
               name = field;
               value = lower_expr env value;
             }
@@ -1592,7 +1609,8 @@ and void_tails env (stmts : stmt list) : stmt list =
         acc
         ||
         match sym with
-        | S_struct { mangled; _ } -> String.equal mangled func
+        | S_struct { mangled; _ } | S_class { mangled; _ } ->
+            String.equal mangled func
         | _ -> false)
       env.symbols false
   in
@@ -1601,7 +1619,9 @@ and void_tails env (stmts : stmt list) : stmt list =
     | { desc = Call { func; _ }; _ } -> not (is_struct_ctor func)
     | { desc = Method { self_; _ }; _ } -> (
         match self_.ety with
-        | Emo_check.StructType _ | Emo_check.InterfaceType _ -> true
+        | Emo_check.StructType _ | Emo_check.ClassType _
+        | Emo_check.InterfaceType _ ->
+            true
         | _ -> false)
     | _ -> false
   in
@@ -1673,6 +1693,7 @@ and decl_type env (a : Ast.type_decl) : Emo_check.t =
       match resolve_type_ref env name with
       | Some (_, q, S_interface) -> Emo_check.InterfaceType q
       | Some (_, q, S_struct _) -> Emo_check.StructType (q, [])
+      | Some (_, q, S_class _) -> Emo_check.ClassType (q, [])
       | Some (_, q, S_enum) -> Emo_check.EnumType q
       | _ -> Emo_check.Unknown)
   (* A struct's type parameter resolves to nothing here, so it reads as
@@ -1693,8 +1714,10 @@ and decl_type env (a : Ast.type_decl) : Emo_check.t =
          erased like every instance's *)
       match resolve_type_ref env name with
       | Some (_, q, S_struct _) -> Emo_check.StructType (q, [])
+      | Some (_, q, S_class _) -> Emo_check.ClassType (q, [])
       | _ -> Emo_check.Unknown)
   | Ast.Tuple_type ts -> Emo_check.TupleType (List.map (decl_type env) ts)
+  | Ast.Optional_type _ -> Emo_check.Unknown
 
 (* ---- Stage B completeness ----
 
@@ -1879,7 +1902,7 @@ and mentioned_stmt (s : Ast.stmt) acc =
   match s.Ast.stmt_desc with
   | Ast.Expr_stmt e -> mentioned_expr e acc
   | Ast.Binding { init; _ } -> mentioned_expr init acc
-  | Ast.Assign { target; value } ->
+  | Ast.Assign { target; annotation = _; value } ->
       mentioned_expr value (mentioned_expr target acc)
   | Ast.Return (Some e) -> mentioned_expr e acc
   | Ast.Return None | Ast.Break | Ast.Continue -> acc
@@ -1912,6 +1935,7 @@ let lower (input : input) : program =
      seeded — `R.ok` / `R.error` lower as the enum constructions they
      are, on every target. *)
   Hashtbl.replace symbols ([], "R") S_enum;
+  Hashtbl.replace symbols ([], "P") S_enum;
   (* The names the entry module binds that a const thunk — a function
      of its own — cannot read: a destructuring's names (no symbol), a
      `var` (a statement-scope cell), and — transitively — every const
@@ -2013,6 +2037,20 @@ let lower (input : input) : program =
                 (S_struct
                    {
                      mangled = mangle m.mpath (c.Ast.struct_name ^ "__new");
+                     params = init_params;
+                   })
+          | Ast.Item_class c ->
+              let init_params =
+                match c.Ast.class_init with
+                | Some init ->
+                    List.map (fun p -> p.Ast.param_name) init.Ast.def_params
+                | None -> []
+              in
+              Hashtbl.replace symbols
+                (m.mpath, c.Ast.class_name)
+                (S_class
+                   {
+                     mangled = mangle m.mpath (c.Ast.class_name ^ "__new");
                      params = init_params;
                    })
           | Ast.Item_enum e ->
@@ -2141,6 +2179,7 @@ let lower (input : input) : program =
   let lifted = ref [] in
   let consts = ref [] in
   let structs = ref [] in
+  let classes = ref [] in
   let interfaces = ref [] in
   let iface_sigs = ref [] in
   let globals = ref [] in
@@ -2200,6 +2239,20 @@ let lower (input : input) : program =
               | Some d ->
                   Hashtbl.replace def_checks
                     (mangle m.mpath (c.Ast.struct_name ^ "__new"))
+                    (List.map param_check_of_param d.Ast.def_params)
+              | None -> ())
+          | Ast.Item_class c -> (
+              let cdisplay = qualify_name m.mpath c.Ast.class_name in
+              List.iter
+                (fun d ->
+                  Hashtbl.replace method_checks (cdisplay, d.Ast.def_name)
+                    ( List.map (fun p -> p.Ast.param_name) d.Ast.def_params,
+                      List.map param_check_of_param d.Ast.def_params ))
+                c.Ast.class_methods;
+              match c.Ast.class_init with
+              | Some d ->
+                  Hashtbl.replace def_checks
+                    (mangle m.mpath (c.Ast.class_name ^ "__new"))
                     (List.map param_check_of_param d.Ast.def_params)
               | None -> ())
           | Ast.Item_interface i ->
@@ -2363,6 +2416,37 @@ let lower (input : input) : program =
                   cmethods = methods;
                 }
                 :: !structs
+          | Ast.Item_class c ->
+              let display = c.Ast.class_name in
+              let self_type =
+                Some (Emo_check.ClassType (qualify_name m.mpath display, []))
+              in
+              let init =
+                Option.map
+                  (fun d ->
+                    lower_func env ~module_path:m.mpath
+                      ~mangled:(mangle m.mpath (display ^ "__init"))
+                      ~self:self_type ~ctor:true d)
+                  c.Ast.class_init
+              in
+              let methods =
+                List.map
+                  (fun d ->
+                    lower_func env ~module_path:m.mpath ~ctor:false
+                      ~mangled:
+                        (mangle m.mpath
+                           (display ^ "__" ^ sanitize_ident d.Ast.def_name))
+                      ~self:self_type d)
+                  c.Ast.class_methods
+              in
+              classes :=
+                {
+                  cname = mangle m.mpath display;
+                  cdisplay = qualify_name m.mpath display;
+                  cinit = init;
+                  cmethods = methods;
+                }
+                :: !classes
           | Ast.Item_emo_group g ->
               (* the group's defs and const thunks lower like any other
                  function; symbols were registered in pass 1 *)
@@ -2655,6 +2739,7 @@ let lower (input : input) : program =
   {
     pfuncs;
     pstructs = !structs;
+    pclasses = !classes;
     pinterfaces = !interfaces;
     piface_sigs = !iface_sigs;
     pinit;

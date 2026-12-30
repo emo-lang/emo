@@ -282,10 +282,23 @@ def scrub(text String, dir String) String {
   return out
 }
 
+// A binary path carrying a directory part is anchored to the caller's
+// working directory before the child chdirs into the run directory:
+// execvp takes a name containing `/` as-is rather than searching PATH,
+// so a relative path would be resolved from inside the run directory.
+// A bare name such as `emo` keeps execvp's PATH lookup.
+def abs_command(cmd String) String {
+  if cmd.starts_with("/") || cmd.index_of("/") < 0 {
+    return cmd
+  }
+  return os.getcwd() + "/" + cmd
+}
+
 // Runs one submission. The code becomes main.emo in a fresh directory
 // under runs_dir; the child runs `emo run main.emo --curfew N` there;
 // the answer is the collected streams and the decoded verdict.
 def run_code(emo_bin String, curfew_seconds Float64, runs_dir String, code String) RunResult {
+  const bin = abs_command(emo_bin)
   const name = fresh_name()
   // The absolute spelling: the child's chdir needs no assumption about
   // the server's working directory, and the scrub's prefix must match
@@ -433,8 +446,8 @@ def run_code(emo_bin String, curfew_seconds Float64, runs_dir String, code Strin
               }
               (R.ok, _) then {}
             }
-            const tick_argv = [emo_bin, "run", "tick.emo", "--curfew", (curfew_seconds + tick_margin).to_string()]
-            os.execvp(emo_bin, tick_argv)
+            const tick_argv = [bin, "run", "tick.emo", "--curfew", (curfew_seconds + tick_margin).to_string()]
+            os.execvp(bin, tick_argv)
             os._exit(127)
           }
           (R.ok, _) then {}
@@ -448,8 +461,8 @@ def run_code(emo_bin String, curfew_seconds Float64, runs_dir String, code Strin
         }
         const _ = os.unsetenv("EMO_RUN_GROUP")
         os.chdir(dir)
-        const argv = [emo_bin, "run", "main.emo", "--curfew", curfew_seconds.to_string()]
-        os.execvp(emo_bin, argv)
+        const argv = [bin, "run", "main.emo", "--curfew", curfew_seconds.to_string()]
+        os.execvp(bin, argv)
         os._exit(127)
       }
 

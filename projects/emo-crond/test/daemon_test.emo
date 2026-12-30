@@ -2,18 +2,18 @@ import "file"
 import "os"
 import "time"
 
-struct FakeClock {
+class FakeClock {
   def init(start_ms Int64) {
-    self.wall_v = Box.new(start_ms)
-    self.mono_v = Box.new(start_ms)
+    self.wall_v = start_ms
+    self.mono_v = start_ms
   }
 
-  def now_ms() Int64 { return self.wall_v.read() }
-  def mono_ms() Int64 { return self.mono_v.read() }
+  def now_ms() Int64 { return self.wall_v }
+  def mono_ms() Int64 { return self.mono_v }
 
   def advance(ms Int64) Void {
-    self.wall_v.replace(self.wall_v.read() + ms)
-    self.mono_v.replace(self.mono_v.read() + ms)
+    self.wall_v = self.wall_v + ms
+    self.mono_v = self.mono_v + ms
   }
 }
 
@@ -59,14 +59,14 @@ struct FakePrivs {
   }
 }
 
-struct MemLog {
+class MemLog {
   def init() {
     const empty Array[String] = []
-    self.lines = Box.new(empty)
+    self.lines = empty
   }
 
   def push(line String) Void {
-    self.lines.replace(self.lines.read().append(line))
+    self.lines = self.lines.append(line)
   }
 
   def info(msg String, attrs Map[String, String]) Void {
@@ -83,7 +83,7 @@ struct MemLog {
 
   def count(needle String) Int64 {
     var n = 0
-    const ls = self.lines.read()
+    const ls = self.lines
     for var i = 0; i < ls.length(); i = i + 1 {
       if ls[i].index_of(needle) >= 0 {
         n = n + 1
@@ -97,7 +97,7 @@ struct MemLog {
   }
 
   def text() String {
-    return util.join(self.lines.read(), "\n")
+    return util.join(self.lines, "\n")
   }
 }
 

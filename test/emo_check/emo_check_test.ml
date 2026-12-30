@@ -1365,7 +1365,7 @@ println("after")|})
     tc "a bare `return` in an `init` is E4018" (fun () ->
         let diagnostics =
           check
-            {|struct P {
+            {|struct Point {
   def init(n Int64) {
     if n < 0 {
       return
@@ -1378,7 +1378,7 @@ println("after")|})
     tc "a valued `return` in an `init` is E4038" (fun () ->
         let diagnostics =
           check
-            {|struct P {
+            {|struct Point {
   def init(n Int64) {
     if n < 0 {
       return 5
@@ -1393,7 +1393,7 @@ println("after")|})
         if
           List.length
             (check
-               {|struct P {
+               {|struct Point {
   def init(n Int64) {
     const clamp = -> (v Int64) {
       if v < 0 {
@@ -3714,7 +3714,7 @@ let builtin_function_tests =
             (message_of diagnostics "E4023")
         in
         refused "method"
-          {|struct P {
+          {|struct Point {
   def init() {}
 
   def println(v Any) {
@@ -3734,7 +3734,7 @@ let builtin_function_tests =
           "the def name `println` is reserved for the built-in `println` \
            function; rename the def";
         refused "interface signature"
-          {|interface P {
+          {|interface Shape {
   def println(v Any) Void
 }|} "test.emo:2:3"
           "the method name `println` is reserved for the built-in `println` \
@@ -3805,7 +3805,7 @@ printf("%s %d\n", ("a", 1))|}
 
 def println_all(v Any) {}
 
-struct P {
+struct Point {
   def init() {}
   def print(v Any) {}
 }
@@ -5564,6 +5564,102 @@ println(apply(7, 1))|}
         Alcotest.(check bool) "E4004" true (has_code bad "E4004"));
   ]
 
+let class_tests =
+  [
+    tc "class fields are writable after init and externally" (fun () ->
+        let diagnostics =
+          check
+            {|class Node {
+  def init(v Int64) {
+    self.v = v
+  }
+}
+
+const a = Node.new(1)
+a.v = 2
+const b = Node.new(3)
+b.v = a.v|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "P.none needs an optional class context" (fun () ->
+        let no_context = check "const x = P.none" in
+        Alcotest.(check bool) "E4004" true (has_code no_context "E4004");
+        let value_type = check "const x Int64? = P.none" in
+        Alcotest.(check bool) "E4004" true (has_code value_type "E4004"));
+    tc "a struct field stays unwritable outside init" (fun () ->
+        let diagnostics =
+          check
+            {|struct Point {
+  def init() {
+    self.x = 1
+  }
+}
+
+const p = Point.new()
+p.x = 2|}
+        in
+        Alcotest.(check bool) "E2016" true (has_code diagnostics "E2016"));
+    tc "P is reserved and bare none is ordinary" (fun () ->
+        let reserved = check "class P {\n  def init() {}\n}" in
+        Alcotest.(check bool) "E4023" true (has_code reserved "E4023");
+        let ok =
+          check
+            {|def f() Int64 {
+  const none = 1
+  return none
+}|}
+        in
+        Alcotest.(check int) "count" 0 (List.length ok));
+    tc "optional class references narrow with is(Node)" (fun () ->
+        let diagnostics =
+          check
+            {|class Node {
+  def init() {
+    self.v = 1
+  }
+}
+
+def read(c Node?) Int64 {
+  if c.is(Node) {
+    return c.v
+  }
+  return 0
+}|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a class satisfies an interface and is refused across the C ABI" (fun () ->
+        let ok =
+          check
+            {|class Node {
+  def init() {}
+  def get() Int64 {
+    return 1
+  }
+}
+
+interface Get {
+  def get() Int64
+}
+
+def read(n Node) Int64 {
+  if n.is(Get) {
+    println(n.get())
+  }
+  return 0
+}|}
+        in
+        Alcotest.(check int) "interface count" 0 (List.length ok);
+        let refused =
+          check
+            {|class Node {
+  def init() {}
+}
+
+foreign def use_node(n Node) Int64 = "use_node"|}
+        in
+        Alcotest.(check bool) "E4200" true (has_code refused "E4200"));
+  ]
+
 let () =
   Alcotest.run ~bail:true "emo_check"
     [
@@ -5603,4 +5699,5 @@ let () =
       ("type_level_call", type_level_call_tests);
       ("any", any_tests);
       ("block", block_tests);
+      ("class", class_tests);
     ]

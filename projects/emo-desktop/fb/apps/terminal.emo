@@ -77,28 +77,28 @@ def no_bytes() Array[Int64] {
 }
 
 // The quiet session: the hosted golden's feeder — the script rides a
-// `Box`, the golden's hand `script`s it fuller, one `pump` the whole
+// field, the golden's hand `script`s it fuller, one `pump` the whole
 // burst (the metal's ring read its own way).
-struct Quiet {
+class Quiet {
   def init() {
-    self.q = Box.new(ArrayBuilder.new())
-    self.typed = Box.new(ArrayBuilder.new())
+    self.q = ArrayBuilder.new()
+    self.typed = ArrayBuilder.new()
   }
 
   def script(b Int64) Void {
-    self.q.read().push(b)
+    self.q.push(b)
   }
 
   def key(b Int64) Void {
-    self.typed.read().push(b)
+    self.typed.push(b)
   }
 
   def pump(wake Bool) Array[Int64] {
-    const src = self.q.read()
+    const src = self.q
     if src.length() == 0 {
       return no_bytes()
     }
-    self.q.replace(ArrayBuilder.new())
+    self.q = ArrayBuilder.new()
     const out = ArrayBuilder.new()
     var j = 0
     while j < src.length() {

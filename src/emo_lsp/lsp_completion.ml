@@ -36,6 +36,7 @@ let keyword_items : item list =
     kw "const" "immutable binding";
     kw "var" "mutable, block-scoped binding";
     kw "struct" "declare a struct";
+    kw "class" "declare a mutable reference object";
     kw "interface" "declare a structural interface";
     kw "enum" "declare an enum";
     kw "emo" "declare a function group";
@@ -95,6 +96,7 @@ let builtin_type_items : item list =
     ty "UdpSocket" "a UDP socket";
     ty "Exception" "the base exception struct";
     ty "R" "the built-in result enum — (R.ok, value) beside (R.error, reason)";
+    ty "P" "the built-in presence enum — P.none for an optional class reference";
     ty "Syntax" syntax_type_detail;
   ]
 
@@ -145,7 +147,8 @@ let syntax_member_items : item list =
     m "params" "params(f) -> Array[Syntax] — the parameter trees";
     m "param_name" "param_name(p) -> String — a parameter's name";
     m "result" "result(f) -> Syntax — the result type tree";
-    m "fields" "fields(cls) -> Array[Syntax] — the struct's field trees";
+    m "fields"
+      "fields(cls) -> Array[Syntax] — the struct or class's field trees";
     m "field_name" "field_name(fld) -> String — a field's name";
     m "rename" "rename(f, new_name) -> Syntax — the def tree, renamed";
     m "new_def" "new_def(name, params, result, body) -> Syntax — a new def";
@@ -169,7 +172,7 @@ let syntax_member_items : item list =
     m "self_expr" "self_expr() -> Syntax — the self expression";
     m "member" "member(obj, name) -> Syntax — a member read";
     m "with_methods"
-      "with_methods(cls, methods) -> Syntax — the struct tree, methods attached";
+      "with_methods(cls, methods) -> Syntax — the struct or class tree, methods attached";
     m "bin_and" "bin_and(a, b) -> Syntax — a && expression";
     m "bin_eq" "bin_eq(a, b) -> Syntax — an == expression";
   ]
@@ -458,6 +461,11 @@ let type_param_hover_at ~(items : Emo_ast.item list) ~(text : string)
             span.Emo_support.Span.start <= offset
             && offset <= span.Emo_support.Span.stop
             && List.mem word c.Emo_ast.struct_type_params
+        | Emo_ast.Item_class c ->
+            let span = c.Emo_ast.class_span in
+            span.Emo_support.Span.start <= offset
+            && offset <= span.Emo_support.Span.stop
+            && List.mem word c.Emo_ast.class_type_params
         | _ -> false
       in
       match List.find_opt declares items with
@@ -472,6 +480,15 @@ let type_param_hover_at ~(items : Emo_ast.item list) ~(text : string)
                     `%s` is a type parameter of `%s`: the type an instance \
                     names, usable in this struct's signatures and bodies"
                    (Ix.struct_signature c) word c.Emo_ast.struct_name)
+          | Emo_ast.Item_class c ->
+              Some
+                (Printf.sprintf
+                   "```emo\n\
+                    %s\n\
+                    ```\n\n\
+                    `%s` is a type parameter of `%s`: the type an instance \
+                    names, usable in this class's signatures and bodies"
+                   (Ix.class_signature c) word c.Emo_ast.class_name)
           | _ -> None)
       | None -> None)
 
@@ -719,7 +736,8 @@ let member_items (ix : Ix.t) (items : Emo_ast.item list) (text : string)
     let container = Resolve.resolve_container ix items ~file offset segments in
     let new_item =
       match container with
-      | Some s when s.Ix.kind = Ix.Kind.struct_ ->
+      | Some s
+        when s.Ix.kind = Ix.Kind.struct_ || s.Ix.kind = Ix.Kind.class_ ->
           [
             make ~label:"new" ~kind:Ix.Kind.constructor
               ~detail:("new " ^ s.Ix.name) ~insert_text:"new()"
@@ -757,7 +775,8 @@ let resolution_items (ix : Ix.t) (file : string)
     (r : Resolve.receiver_resolution) : item list =
   let new_item =
     match r with
-    | Resolve.Container_members (_, Some s) when s.Ix.kind = Ix.Kind.struct_ ->
+    | Resolve.Container_members (_, Some s)
+      when s.Ix.kind = Ix.Kind.struct_ || s.Ix.kind = Ix.Kind.class_ ->
         [
           make ~label:"new" ~kind:Ix.Kind.constructor
             ~detail:("new " ^ s.Ix.name) ~insert_text:"new()" ~sort_text:"0new"

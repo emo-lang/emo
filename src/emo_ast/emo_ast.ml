@@ -53,6 +53,7 @@ and type_decl_desc =
   | Named_type of string (* Int64, User *)
   | Applied_type of string * type_decl list (* Array[User], Box[Int64] *)
   | Tuple_type of type_decl list (* (Int64, String) *)
+  | Optional_type of type_decl (* Node? *)
 
 and unop = Not | Neg | Bit_not
 
@@ -89,7 +90,8 @@ and stmt_desc =
       init : expr;
     }
   | Assign of {
-      target : expr; (* a variable, or a self field inside init *)
+      target : expr; (* a variable, a class field, or a self field in init *)
+      annotation : type_decl option; (* optional first-assignment field type *)
       value : expr;
     }
   | Return of expr option
@@ -173,6 +175,7 @@ and item_desc =
   | Item_def of fun_def
   | Item_foreign of foreign_def
   | Item_struct of struct_def
+  | Item_class of class_def
   | Item_interface of interface_def
   | Item_enum of enum_def
   | Item_emo_group of emo_group
@@ -220,6 +223,17 @@ and struct_def = {
 (** A `struct`: at most one [struct_init] (a duplicate is an error), any number of
     methods, and the fields [struct_init] assigns. *)
 
+and class_def = {
+  class_span : Emo_support.Span.t;
+  class_name : string;
+  class_type_params : string list;
+  class_init : fun_def option;
+  class_methods : fun_def list;
+  class_fields : field list;
+}
+(** A `class`: the mutable reference-object counterpart of a struct, with its
+    fields created by [class_init] and writable afterwards. *)
+
 and field = { field_name : string; field_span : Emo_support.Span.t }
 
 and interface_def = {
@@ -242,6 +256,7 @@ let rec type_spelling (t : type_decl) : string =
   | Applied_type (n, ts) ->
       n ^ "[" ^ String.concat ", " (List.map type_spelling ts) ^ "]"
   | Tuple_type ts -> "(" ^ String.concat ", " (List.map type_spelling ts) ^ ")"
+  | Optional_type t -> type_spelling t ^ "?"
 
 (* A destructured binding is a one-arm match, not a `case` on the source:
    when it misses, the diagnostic names the initializer's call and shows

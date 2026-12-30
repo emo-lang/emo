@@ -59,6 +59,7 @@ module Token = struct
     | GtGt
     | Tilde
     | Not
+    | Question
 
   type kind =
     | Int64 of int64
@@ -516,6 +517,7 @@ let lex ~file ~source =
             else single (Token.Op Token.Pipe)
         | '^' -> single (Token.Op Token.Caret)
         | '~' -> single (Token.Op Token.Tilde)
+        | '?' -> single (Token.Op Token.Question)
         | '+' -> single (Token.Op Token.Plus)
         | '*' -> single (Token.Op Token.Star)
         | '/' -> single (Token.Op Token.Slash)

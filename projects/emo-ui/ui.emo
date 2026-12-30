@@ -2405,48 +2405,48 @@ interface Screen {
 }
 
 // A screen a test or a corpus sets by hand: no toolkit, no wall time.
-struct ManualScreen {
+class ManualScreen {
   def init(width Float64, height Float64, scale Float64) {
-    self.current = Box.new(Window.new(width: width, height: height,
-      scale: scale))
+    self.current = Window.new(width: width, height: height,
+      scale: scale)
   }
 
   def window() Window {
-    return self.current.read()
+    return self.current
   }
 
   def resize(width Float64, height Float64, scale Float64) {
-    self.current.replace(Window.new(width: width, height: height,
-      scale: scale))
+    self.current = Window.new(width: width, height: height,
+      scale: scale)
   }
 }
 
 // The manual effects: it records the set and delivers a tag when a test
 // or a corpus asks, so an effect is pinned without wall time. A real
 // backend's effects are the toolkit's own (step 99's backends).
-struct ManualEffects {
+class ManualEffects {
   def init() {
     const subs Array[Sub] = []
-    self.subs = Box.new(subs)
-    self.events = Box.new(null_events())
+    self.subs = subs
+    self.events = null_events()
   }
 
   def schedule(subs Array[Sub], events Events) Void {
-    self.subs.replace(subs)
-    self.events.replace(events)
+    self.subs = subs
+    self.events = events
   }
 
   def fire(tag Int64) Void {
-    self.events.read().deliver(tag, "", 0)
+    self.events.deliver(tag, "", 0)
   }
 
   def count() Int64 {
-    return self.subs.read().length()
+    return self.subs.length()
   }
 
   def tags() Array[Int64] {
     const out = ArrayBuilder.new()
-    const ss = self.subs.read()
+    const ss = self.subs
     for var i = 0; i < ss.length(); i = i + 1 {
       out.push(ss[i].tag())
     }
@@ -2499,31 +2499,31 @@ def no_callback() Int64 {
 // module-level bindings). Owning it in the loop is also the shape that
 // matches the thing itself: the table belongs to one running loop, so two
 // loops in one process keep two tables instead of sharing one.
-struct Registry {
+class Registry {
   def init() {
     const table Array[Any] = []
-    self.table = Box.new(table)
+    self.table = table
     // The message factories live in their own slot array, one slot per tag
     // like `table`: a factory is a callback while a message is a value. A
     // slot either array does not use for its kind carries a placeholder.
     const factories Array[(Block)] = []
-    self.factories = Box.new(factories)
+    self.factories = factories
     // One mark per tag — 0 a message, 1 a field's factory, 2 a canvas's
     // pointer factory — and the name it dedups on. The arrays grow in step;
     // the tag indexes all of them.
     const kinds Array[Int64] = []
-    self.kinds = Box.new(kinds)
+    self.kinds = kinds
     const names Array[String] = []
-    self.names = Box.new(names)
+    self.names = names
   }
 
   def index_of(msg Any, i Int64) Int64 {
-    const marks = self.kinds.read()
+    const marks = self.kinds
     if i >= marks.length() {
       return -1
     }
     if marks[i] == 0 {
-      const reg = self.table.read()
+      const reg = self.table
       if reg[i] == msg {
         return i
       }
@@ -2535,12 +2535,12 @@ struct Registry {
   // there is none. A field's name and a canvas's name are separate
   // namespaces: one carries text, the other a point.
   def named_slot(name String, kind Int64, i Int64) Int64 {
-    const marks = self.names.read()
+    const marks = self.names
     if i >= marks.length() {
       return -1
     }
     if marks[i] == name {
-      if self.kinds.read()[i] == kind {
+      if self.kinds[i] == kind {
         return i
       }
     }
@@ -2552,12 +2552,12 @@ struct Registry {
     if known >= 0 {
       return known
     }
-    const reg = self.table.read()
-    self.table.replace(reg.append(msg))
-    const facs = self.factories.read()
-    self.factories.replace(facs.append((no_callback)))
-    self.kinds.replace(self.kinds.read().append(0))
-    self.names.replace(self.names.read().append(""))
+    const reg = self.table
+    self.table = reg.append(msg)
+    const facs = self.factories
+    self.factories = facs.append((no_callback))
+    self.kinds = self.kinds.append(0)
+    self.names = self.names.append("")
     return reg.length()
   }
 
@@ -2569,12 +2569,12 @@ struct Registry {
     if known >= 0 {
       return known
     }
-    const reg = self.table.read()
-    self.table.replace(reg.append(()))
-    const facs = self.factories.read()
-    self.factories.replace(facs.append((make)))
-    self.kinds.replace(self.kinds.read().append(1))
-    self.names.replace(self.names.read().append(name))
+    const reg = self.table
+    self.table = reg.append(())
+    const facs = self.factories
+    self.factories = facs.append((make))
+    self.kinds = self.kinds.append(1)
+    self.names = self.names.append(name)
     return reg.length()
   }
 
@@ -2591,12 +2591,12 @@ struct Registry {
     if known >= 0 {
       return known
     }
-    const reg = self.table.read()
-    self.table.replace(reg.append(()))
-    const facs = self.factories.read()
-    self.factories.replace(facs.append((make)))
-    self.kinds.replace(self.kinds.read().append(2))
-    self.names.replace(self.names.read().append(name))
+    const reg = self.table
+    self.table = reg.append(())
+    const facs = self.factories
+    self.factories = facs.append((make))
+    self.kinds = self.kinds.append(2)
+    self.names = self.names.append(name)
     return reg.length()
   }
 
@@ -2606,7 +2606,7 @@ struct Registry {
   // payload on a click tag is a backend bug, refused here where it is
   // made.
   def message_for(tag Int64, text String, key Int64) Any {
-    const kind = self.kinds.read()[tag]
+    const kind = self.kinds[tag]
     if kind == 2 {
       raise Exception.new(message:
         "ui: the event at tag ${tag} is a canvas's pointer tag, and a delivery is not a pointer")
@@ -2620,14 +2620,14 @@ struct Registry {
         raise Exception.new(message:
           "ui: the event at tag ${tag} carries nothing")
       }
-      const make = self.factories.read()[tag][0]
+      const make = self.factories[tag][0]
       return make(text, key)
     }
     if text != "" || key != 0 {
       raise Exception.new(message:
         "ui: the event at tag ${tag} carries a payload, and no field registered it")
     }
-    return self.table.read()[tag]
+    return self.table[tag]
   }
 
   // The message a pointer event becomes: its canvas's factory, called
@@ -2635,11 +2635,11 @@ struct Registry {
   // no canvas registered is a backend bug, refused where it is made.
   def message_for_pointer(tag Int64, code Int64, x Float64, y Float64,
                           dx Float64, dy Float64) Any {
-    if self.kinds.read()[tag] != 2 {
+    if self.kinds[tag] != 2 {
       raise Exception.new(message:
         "ui: the pointer at tag ${tag} names no canvas")
     }
-    const make = self.factories.read()[tag][0]
+    const make = self.factories[tag][0]
     return make(PointerEvent.new(kind: pointer_kind(code), x: x, y: y,
       dx: dx, dy: dy, mods: pointer_mods(code)))
   }
@@ -2647,30 +2647,30 @@ struct Registry {
   // An unregistered tag is a backend bug, not data: indexing the table
   // raises, which is the language's answer for a broken contract.
   def dispatch(tag Int64) Any {
-    return self.table.read()[tag]
+    return self.table[tag]
   }
 }
 
-struct App {
+class App {
   def init(view Block, update Block, model Any, backend Backend) {
-    self.view_fn = Box.new(view)
-    self.update_fn = Box.new(update)
-    self.model = Box.new(model)
+    self.view_fn = view
+    self.update_fn = update
+    self.model = model
     self.backend = backend
     self.registry = Registry.new()
-    self.current = Box.new(view(self.registry, model))
+    self.current = view(self.registry, model)
     // Effects (step 99): a plain `run` schedules nothing; `run_subs`
     // sets both before the loop runs.
     const none Block = no_subs
-    self.subs_fn = Box.new(none)
-    self.clock = Box.new(null_effects())
+    self.subs_fn = none
+    self.clock = null_effects()
   }
 
   // Give the loop its subscriptions and its clock, and schedule the
   // current model's set. Called once by `run_subs` after the mount.
   def effects(subs Block, clock Effects) Void {
-    self.subs_fn.replace(subs)
-    self.clock.replace(clock)
+    self.subs_fn = subs
+    self.clock = clock
     self.reschedule()
   }
 
@@ -2678,8 +2678,8 @@ struct App {
   // every delivery: the set is replaced whole, so a subscription the
   // model no longer names stops.
   def reschedule() Void {
-    self.clock.read().schedule(self.subs_fn.read()(self.registry,
-      self.model.read()), self)
+    const sf = self.subs_fn
+    self.clock.schedule(sf(self.registry, self.model), self)
   }
 
   // One event, start to finish: the delivery becomes its message — a
@@ -2689,16 +2689,18 @@ struct App {
   // trees. `patch` is handed the tree the backend last saw — what a
   // retained backend diffs against, and what a full-rebuild one ignores.
   //
-  // The view and the update sit in `Box`es rather than in plain fields
-  // because `self.view(...)` reads as a method call wherever a struct has
-  // no method of that name, and Emo cannot call a `Block` out of a field.
+  // A `Block` field is read into a local before it is called: spelling
+  // `self.view_fn(...)` would read as a method call rather than invoking
+  // the block the field holds.
   def deliver(tag Int64, text String, key Int64) Void {
-    const next = self.update_fn.read()(self.registry.message_for(tag, text,
-      key), self.model.read())
-    self.model.replace(next)
-    const tree = self.view_fn.read()(self.registry, next)
-    self.backend.patch(self.current.read(), tree)
-    self.current.replace(tree)
+    const uf = self.update_fn
+    const next = uf(self.registry.message_for(tag, text,
+      key), self.model)
+    self.model = next
+    const vf = self.view_fn
+    const tree = vf(self.registry, next)
+    self.backend.patch(self.current, tree)
+    self.current = tree
     self.reschedule()
   }
 
@@ -2707,17 +2709,19 @@ struct App {
   // model a tree, and the backend patches.
   def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
             dy Float64) Void {
-    const next = self.update_fn.read()(self.registry.message_for_pointer(
-      tag, code, x, y, dx, dy), self.model.read())
-    self.model.replace(next)
-    const tree = self.view_fn.read()(self.registry, next)
-    self.backend.patch(self.current.read(), tree)
-    self.current.replace(tree)
+    const uf = self.update_fn
+    const next = uf(self.registry.message_for_pointer(
+      tag, code, x, y, dx, dy), self.model)
+    self.model = next
+    const vf = self.view_fn
+    const tree = vf(self.registry, next)
+    self.backend.patch(self.current, tree)
+    self.current = tree
     self.reschedule()
   }
 
   def root() Node {
-    return self.current.read()
+    return self.current
   }
 }
 
@@ -2755,28 +2759,28 @@ def run_subs(view Block, update Block, subs Block, model Any,
 // lookup, and the event is the message. The view still receives a
 // registry (born empty, and an application ready for buttons fills it
 // as `run`'s does), so both loops share one application shape.
-struct RawApp {
+class RawApp {
   def init(view Block, update Block, model Any, backend Backend) {
-    self.view_fn = Box.new(view)
-    self.update_fn = Box.new(update)
-    self.model = Box.new(model)
+    self.view_fn = view
+    self.update_fn = update
+    self.model = model
     self.backend = backend
     self.registry = Registry.new()
-    self.current = Box.new(view(self.registry, model))
+    self.current = view(self.registry, model)
     const none Block = no_subs
-    self.subs_fn = Box.new(none)
-    self.clock = Box.new(null_effects())
+    self.subs_fn = none
+    self.clock = null_effects()
   }
 
   def effects(subs Block, clock Effects) Void {
-    self.subs_fn.replace(subs)
-    self.clock.replace(clock)
+    self.subs_fn = subs
+    self.clock = clock
     self.reschedule()
   }
 
   def reschedule() Void {
-    self.clock.read().schedule(self.subs_fn.read()(self.registry,
-      self.model.read()), self)
+    const sf = self.subs_fn
+    self.clock.schedule(sf(self.registry, self.model), self)
   }
 
   def deliver(tag Int64, text String, key Int64) Void {
@@ -2788,11 +2792,13 @@ struct RawApp {
       raise Exception.new(message:
         "ui.run_raw: the event at tag ${tag} carries a payload, and the raw loop's messages are the tags themselves")
     }
-    const next = self.update_fn.read()(tag, self.model.read())
-    self.model.replace(next)
-    const tree = self.view_fn.read()(self.registry, next)
-    self.backend.patch(self.current.read(), tree)
-    self.current.replace(tree)
+    const uf = self.update_fn
+    const next = uf(tag, self.model)
+    self.model = next
+    const vf = self.view_fn
+    const tree = vf(self.registry, next)
+    self.backend.patch(self.current, tree)
+    self.current = tree
     self.reschedule()
   }
 
@@ -2807,7 +2813,7 @@ struct RawApp {
   }
 
   def root() Node {
-    return self.current.read()
+    return self.current
   }
 }
 

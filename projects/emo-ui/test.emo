@@ -133,61 +133,61 @@ def script() Array[String] {
   return ["+", "+", "-"]
 }
 
-def click_all(e ui.Events, tree Box, labels Array[String], i Int64) {
+def click_all(e ui.Events, tree ui.Node, labels Array[String], i Int64) {
   if i < labels.length() {
-    e.deliver(tag_of(tree.read(), labels[i]), "", 0)
+    e.deliver(tag_of(tree, labels[i]), "", 0)
     click_all(e, tree, labels, i + 1)
   }
 }
 
-struct Recorder {
+class Recorder {
   def init() {
-    self.mounts = Box.new(0)
+    self.mounts = 0
     const patches Array[(ui.Node, ui.Node)] = []
-    self.patches = Box.new(patches)
-    self.events = Box.new(debug.unmounted())
-    self.tree = Box.new(ui.text("", ui.style()))
+    self.patches = patches
+    self.events = debug.unmounted()
+    self.tree = ui.text("", ui.style())
   }
 
   def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
-    self.mounts.replace(self.mounts.read() + 1)
-    self.events.replace(events)
-    self.tree.replace(root)
+    self.mounts = self.mounts + 1
+    self.events = events
+    self.tree = root
   }
 
   def patch(old ui.Node, next ui.Node) {
-    self.patches.replace(self.patches.read().append((old, next)))
-    self.tree.replace(next)
+    self.patches = self.patches.append((old, next))
+    self.tree = next
   }
 
   def run() {
-    click_all(self.events.read(), self.tree, script(), 0)
+    click_all(self.events, self.tree, script(), 0)
   }
 }
 
-struct Rebuild {
+class Rebuild {
   def init() {
-    self.mounts = Box.new(0)
+    self.mounts = 0
     const painted Array[String] = []
-    self.painted = Box.new(painted)
-    self.events = Box.new(debug.unmounted())
-    self.tree = Box.new(ui.text("", ui.style()))
+    self.painted = painted
+    self.events = debug.unmounted()
+    self.tree = ui.text("", ui.style())
   }
 
   def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
-    self.mounts.replace(self.mounts.read() + 1)
-    self.events.replace(events)
-    self.tree.replace(root)
-    self.painted.replace(self.painted.read().append(label(root)))
+    self.mounts = self.mounts + 1
+    self.events = events
+    self.tree = root
+    self.painted = self.painted.append(label(root))
   }
 
   def patch(old ui.Node, next ui.Node) {
-    self.tree.replace(next)
-    self.painted.replace(self.painted.read().append(label(next)))
+    self.tree = next
+    self.painted = self.painted.append(label(next))
   }
 
   def run() {
-    click_all(self.events.read(), self.tree, script(), 0)
+    click_all(self.events, self.tree, script(), 0)
   }
 }
 
@@ -222,8 +222,8 @@ def retained_checks() {
   const retained = Recorder.new()
   ui.run(view, update, Model.new(0), retained)
 
-  check(retained.mounts.read() == 1, "the loop mounts once")
-  const ps = retained.patches.read()
+  check(retained.mounts == 1, "the loop mounts once")
+  const ps = retained.patches
   check(ps.length() == 3, "one delivered tag is one patch")
 
   const olds = [label(ps[0][0]), label(ps[1][0]), label(ps[2][0])]
@@ -243,8 +243,8 @@ def rebuild_checks() {
   const rebuilt = Rebuild.new()
   ui.run(view, update, Model.new(0), rebuilt)
 
-  check(rebuilt.mounts.read() == 1, "a rebuilding backend mounts once too")
-  check(rebuilt.painted.read() == ["count 0", "count 1", "count 2", "count 1"],
+  check(rebuilt.mounts == 1, "a rebuilding backend mounts once too")
+  check(rebuilt.painted == ["count 0", "count 1", "count 2", "count 1"],
     "both backends show the same trees, so `old` is an offer, not a duty")
 }
 
@@ -530,34 +530,34 @@ def payload_checks() {
 // op's props are asserted as text. The backend painters are this same
 // interface over bytes or foreign calls; this one is the reference.
 
-struct DrawLog {
+class DrawLog {
   def init() {
     const calls Array[String] = []
-    self.calls = Box.new(calls)
+    self.calls = calls
   }
 
   def rect(x Float64, y Float64, w Float64, h Float64,
            fill scene.Color) Void {
-    self.calls.replace(self.calls.read().append("rect " + x.to_string()
+    self.calls = self.calls.append("rect " + x.to_string()
       + " " + y.to_string() + " " + w.to_string() + " " + h.to_string()
-      + " " + fill.to_int().to_string()))
+      + " " + fill.to_int().to_string())
   }
 
   def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
            stroke scene.Color) Void {
-    self.calls.replace(self.calls.read().append("line " + x1.to_string()
+    self.calls = self.calls.append("line " + x1.to_string()
       + " " + y1.to_string() + " " + x2.to_string() + " " + y2.to_string()
-      + " " + width.to_string() + " " + stroke.to_int().to_string()))
+      + " " + width.to_string() + " " + stroke.to_int().to_string())
   }
 
   def text(x Float64, y Float64, body String, size Float64,
            anchor scene.Anchor, weight scene.Weight,
            fill scene.Color) Void {
-    self.calls.replace(self.calls.read().append("text " + body))
+    self.calls = self.calls.append("text " + body)
   }
 
   def calls() Array[String] {
-    return self.calls.read()
+    return self.calls
   }
 }
 
@@ -656,18 +656,18 @@ def key_checks() {
 // A subscription is a value; the manual clock records the set and
 // delivers a tag on demand.
 
-struct EventLog {
+class EventLog {
   def init() {
     const got Array[Int64] = []
-    self.got = Box.new(got)
+    self.got = got
   }
 
   def deliver(tag Int64, text String, key Int64) Void {
-    self.got.replace(self.got.read().append(tag))
+    self.got = self.got.append(tag)
   }
 
   def tags() Array[Int64] {
-    return self.got.read()
+    return self.got
   }
 }
 

@@ -1,0 +1,7 @@
+12
+true
+false
+true
+left-empty
+15
+Node(key: 12, left: Node(key: 5, left: none, right: none), right: Node(key: 15, left: none, right: <cycle>))

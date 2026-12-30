@@ -843,21 +843,21 @@ def open(path String) (R, Store) {
 // One open store: the database, the table set, and the oid counters.
 // close() it when done; every Table made from it must not be used
 // afterwards.
-struct Store {
+class Store {
   def init(db rocksdb.Db, catalog rocksdb.Cf, data rocksdb.Cf, table_list Array[Table], next_table_oid Int64, next_index_oid Int64) {
     self.db = db
     self.catalog = catalog
     self.data = data
-    self.table_list = Box.new(table_list)
-    self.next_table_oid = Box.new(next_table_oid)
-    self.next_index_oid = Box.new(next_index_oid)
-    self.closed = Box.new(false)
+    self.table_list = table_list
+    self.next_table_oid = next_table_oid
+    self.next_index_oid = next_index_oid
+    self.closed = false
   }
 
   // The table named `name`, or (R.error, ...) when it does not exist.
   def table(name String) (R, Table) {
     self.live()
-    const all = self.table_list.read()
+    const all = self.table_list
     var i = 0
     while i < all.length() {
       if all[i].name == name {
@@ -871,7 +871,7 @@ struct Store {
   // Every table, in creation order.
   def tables() Array[Table] {
     self.live()
-    return self.table_list.read()
+    return self.table_list
   }
 
   // Creates a table, its catalog record, and one column family per
@@ -893,8 +893,8 @@ struct Store {
     if store == Storage.column && indexes.length() > 0 {
       return (R.error, "record: create_table: a column-store table carries no indexes")
     }
-    const table_oid = self.next_table_oid.read()
-    var next_index_oid = self.next_index_oid.read()
+    const table_oid = self.next_table_oid
+    var next_index_oid = self.next_index_oid
     var seen_names = []
     var cols = []
     var i = 0
@@ -953,7 +953,7 @@ struct Store {
       next_index_oid = next_index_oid + 1
       j = j + 1
     }
-    const existing = self.table_list.read()
+    const existing = self.table_list
     var t = 0
     while t < existing.length() {
       if existing[t].name == name {
@@ -1024,9 +1024,9 @@ struct Store {
     }
     const created = Table.new(self.db, self.catalog, self.data, meta, index_cfs,
                               column_cfs)
-    self.table_list.replace(self.table_list.read().append(created))
-    self.next_table_oid.replace(table_oid + 1)
-    self.next_index_oid.replace(next_index_oid)
+    self.table_list = self.table_list.append(created)
+    self.next_table_oid = table_oid + 1
+    self.next_index_oid = next_index_oid
     return (R.ok, created)
   }
 
@@ -1040,15 +1040,15 @@ struct Store {
   }
 
   def close() {
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "record: close: the store is already closed")
     }
     self.db.close()
-    self.closed.replace(true)
+    self.closed = true
   }
 
   def live() {
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "record: the store is closed")
     }
     self.db.live()
@@ -1092,7 +1092,7 @@ def column_position(columns Array[Column], oid Int64) Int64 {
 // One table: its columns, its indexes with their column families, and
 // its rowid counter. The Table is bound to its Store's database; every
 // operation checks that the database is still open.
-struct Table {
+class Table {
   def init(db rocksdb.Db, catalog rocksdb.Cf, data rocksdb.Cf, meta TableMeta, index_cfs Array[rocksdb.Cf], column_cfs Array[rocksdb.Cf]) {
     self.db = db
     self.catalog = catalog
@@ -1104,7 +1104,7 @@ struct Table {
     self.index_cfs = index_cfs
     self.column_cfs = column_cfs
     self.store = meta.store
-    self.next_rowid = Box.new(meta.next_rowid)
+    self.next_rowid = meta.next_rowid
   }
 
   // The row path's guard: a column-store table's rows live in blocks,
@@ -1167,7 +1167,7 @@ struct Table {
       }
       i = i + 1
     }
-    const rowid = self.next_rowid.read()
+    const rowid = self.next_rowid
     const next = rowid + 1
     const row = encode_row(self.columns, values)
     const key = row_key(self.oid, rowid)
@@ -1213,7 +1213,7 @@ struct Table {
         batch.close()
       }
     }
-    self.next_rowid.replace(next)
+    self.next_rowid = next
     return (R.ok, rowid)
   }
 
@@ -1995,15 +1995,15 @@ struct Pending {
 // it publishes only on commit. The engine's session owns the
 // transaction and its locks; the record layer owns the encoding and
 // the pending overlay.
-struct Txn {
+class Txn {
   def init(db rocksdb.Db, batch rocksdb.Batch, snapshots Array[rocksdb.Snapshot], pending Map[String, Pending], rowids Map[String, Int64], touched Map[String, Table]) {
     self.db = db
     self.batch = batch
-    self.snapshots = Box.new(snapshots)
+    self.snapshots = snapshots
     self.pending = pending
     self.rowids = rowids
     self.touched = touched
-    self.closed = Box.new(false)
+    self.closed = false
   }
 
   // Read committed: every statement reads the database at its own
@@ -2011,14 +2011,14 @@ struct Txn {
   // overlay first.
   def begin_statement() (R, Bool) {
     self.live()
-    const old = self.snapshots.read()
+    const old = self.snapshots
     if old.length() == 1 {
       old[0].close()
     }
     case self.db.snapshot() {
       (R.error, why) then { return (R.error, why) }
       (R.ok, snap) then {
-        self.snapshots.replace([snap])
+        self.snapshots = [snap]
         return (R.ok, true)
       }
     }
@@ -2056,7 +2056,7 @@ struct Txn {
       }
       return (R.ok, [entry.value])
     }
-    const snaps = self.snapshots.read()
+    const snaps = self.snapshots
     if snaps.length() == 1 {
       return cf.get_at(key, snaps[0])
     }
@@ -2064,7 +2064,7 @@ struct Txn {
   }
 
   def iter_at(cf rocksdb.Cf) (R, rocksdb.Iter) {
-    const snaps = self.snapshots.read()
+    const snaps = self.snapshots
     if snaps.length() == 1 {
       return cf.iter_at(snaps[0])
     }
@@ -2147,7 +2147,7 @@ struct Txn {
 
   def touch(table Table) {
     if !self.rowids.has(table.name) {
-      self.rowids.set(table.name, table.next_rowid.read())
+      self.rowids.set(table.name, table.next_rowid)
       self.touched.set(table.name, table)
     }
   }
@@ -2171,7 +2171,7 @@ struct Txn {
         var i = 0
         while i < names.length() {
           const table = self.touched.get(names[i])
-          table.next_rowid.replace(self.rowids.get(names[i]))
+          table.next_rowid = self.rowids.get(names[i])
           i = i + 1
         }
         self.close_resources()
@@ -2187,17 +2187,17 @@ struct Txn {
   }
 
   def close_resources() {
-    const snaps = self.snapshots.read()
+    const snaps = self.snapshots
     if snaps.length() == 1 {
       snaps[0].close()
     }
-    self.snapshots.replace([])
+    self.snapshots = []
     self.batch.close()
-    self.closed.replace(true)
+    self.closed = true
   }
 
   def live() {
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "record: the transaction is closed")
     }
   }

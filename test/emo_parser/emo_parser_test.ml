@@ -103,6 +103,7 @@ and pp_type_ann fmt { Emo_ast.type_desc; _ } =
       Format.fprintf fmt "%s[%a]" s (pp_list pp_type_ann) args
   | Emo_ast.Tuple_type ts ->
       Format.fprintf fmt "(tuple_type @[<hov>%a@])" (pp_list pp_type_ann) ts
+  | Emo_ast.Optional_type t -> Format.fprintf fmt "%a?" pp_type_ann t
 
 and pp_stmt fmt (s : Emo_ast.stmt) =
   match s.Emo_ast.stmt_desc with
@@ -116,7 +117,7 @@ and pp_stmt fmt (s : Emo_ast.stmt) =
       Format.fprintf fmt "(%s %a%a %a)"
         (if mutable_ then "var" else "const")
         pp_pattern pattern declared () pp_expr init
-  | Emo_ast.Assign { target; value } ->
+  | Emo_ast.Assign { target; value; _ } ->
       Format.fprintf fmt "(= %a %a)" pp_expr target pp_expr value
   | Emo_ast.Return None -> Format.pp_print_string fmt "return"
   | Emo_ast.Return (Some e) -> Format.fprintf fmt "(return %a)" pp_expr e
@@ -176,6 +177,7 @@ and pp_item fmt (i : Emo_ast.item) =
   | Emo_ast.Item_foreign _ -> ignore fmt
   | Emo_ast.Item_def d -> pp_fun_def fmt d
   | Emo_ast.Item_struct c -> pp_struct_def fmt c
+  | Emo_ast.Item_class c -> Format.fprintf fmt "(class %s)" c.Emo_ast.class_name
   | Emo_ast.Item_interface i -> pp_interface_def fmt i
   | Emo_ast.Item_enum e -> pp_enum_def fmt e
   | Emo_ast.Item_emo_group g ->
@@ -1336,6 +1338,64 @@ let struct_tests =
         | items ->
             Alcotest.fail
               (Printf.sprintf "expected 1 item, got %d" (List.length items)));
+    tc "a class declaration parses with its fields and methods" (fun () ->
+        match
+          parse_program
+            {|class Node {
+  def init(v Int64) {
+    self.v = v
+  }
+
+  def bump() {
+    self.v = self.v + 1
+  }
+}|}
+        with
+        | [ item ] -> (
+            match item.Emo_ast.item_desc with
+            | Emo_ast.Item_class c ->
+                Alcotest.(check string) "name" "Node" c.Emo_ast.class_name;
+                Alcotest.(check string)
+                  "fields" "(field v)"
+                  (render (pp_list pp_field) c.Emo_ast.class_fields);
+                Alcotest.(check int)
+                  "methods" 1
+                  (List.length c.Emo_ast.class_methods)
+            | _ -> Alcotest.fail "expected a class")
+        | items ->
+            Alcotest.fail
+              (Printf.sprintf "expected 1 item, got %d" (List.length items)));
+    tc "an optional type annotation parses after the binding name" (fun () ->
+        match parse_program "const x Node? = P.none" with
+        | [ item ] -> (
+            match item.Emo_ast.item_desc with
+            | Emo_ast.Item_stmt
+                {
+                  stmt_desc =
+                    Emo_ast.Binding
+                      { annotation = Some { type_desc = Emo_ast.Optional_type _; _ }; _ };
+                  _;
+                } ->
+                ()
+            | _ -> Alcotest.fail "expected an optional type annotation")
+        | items ->
+            Alcotest.fail
+              (Printf.sprintf "expected 1 item, got %d" (List.length items)));
+    tc "a member field chain is an assignment target" (fun () ->
+        match parse_program "a.b = 1" with
+        | [ item ] -> (
+            match item.Emo_ast.item_desc with
+            | Emo_ast.Item_stmt
+                {
+                  stmt_desc =
+                    Emo_ast.Assign { target = { desc = Emo_ast.Member _; _ }; _ };
+                  _;
+                } ->
+                ()
+            | _ -> Alcotest.fail "expected a member assignment")
+        | items ->
+            Alcotest.fail
+              (Printf.sprintf "expected 1 item, got %d" (List.length items)));
     tc "fields are collected in first-assignment order and deduped" (fun () ->
         match
           parse_program
@@ -1437,7 +1497,7 @@ let struct_tests =
             Alcotest.fail
               (Printf.sprintf "expected 2 items, got %d" (List.length items)));
     tc "only variables and self fields are assignment targets" (fun () ->
-        let diagnostic = program_err "a.b = 1" in
+        let diagnostic = program_err "f() = 1" in
         Alcotest.(check string) "code" "E2015" (code_of diagnostic);
         let diagnostic = program_err "1 = 2" in
         Alcotest.(check string) "code" "E2015" (code_of diagnostic));
@@ -2294,13 +2354,13 @@ let type_param_tests =
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
           "message"
-          "only a struct declares type parameters; an interface takes none"
+          "only a struct or class declares type parameters; an interface takes none"
           diagnostic.Diagnostic.message);
     tc "an enum takes no type parameters" (fun () ->
         let diagnostic = program_err "enum Color[T] { red }" in
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
-          "message" "only a struct declares type parameters; an enum takes none"
+          "message" "only a struct or class declares type parameters; an enum takes none"
           diagnostic.Diagnostic.message);
     tc "an `emo` group takes no type parameters" (fun () ->
         let diagnostic =
@@ -2310,7 +2370,7 @@ let type_param_tests =
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
           "message"
-          "only a struct declares type parameters; an `emo` group takes none"
+          "only a struct or class declares type parameters; an `emo` group takes none"
           diagnostic.Diagnostic.message);
     tc "a def takes no type parameters" (fun () ->
         let diagnostic =
@@ -2318,7 +2378,7 @@ let type_param_tests =
         in
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
-          "message" "only a struct declares type parameters; a def takes none"
+          "message" "only a struct or class declares type parameters; a def takes none"
           diagnostic.Diagnostic.message);
     tc "a method signature takes no type parameters" (fun () ->
         let diagnostic =
@@ -2327,7 +2387,7 @@ let type_param_tests =
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
           "message"
-          "only a struct declares type parameters; a method signature takes none"
+          "only a struct or class declares type parameters; a method signature takes none"
           diagnostic.Diagnostic.message);
   ]
 

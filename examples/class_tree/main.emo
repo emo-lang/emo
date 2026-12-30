@@ -1,0 +1,34 @@
+class Node {
+  def init(key Int64) {
+    self.key = key
+    self.left Node? = P.none
+    self.right Node? = P.none
+  }
+}
+
+def main() {
+  const root = Node.new(10)
+  const left = Node.new(5)
+  const right = Node.new(15)
+  root.left = left
+  root.right = right
+  root.key = 12
+  println(root.key)
+  println(root == root)
+  println(root == left)
+  const slot = root.left
+  if slot.is(Node) {
+    println(slot == left)
+  }
+  if left.left == P.none {
+    println("left-empty")
+  }
+  const maybe = root.right
+  if maybe.is(Node) {
+    println(maybe.key)
+  }
+  right.right = root
+  println(root)
+}
+
+main()

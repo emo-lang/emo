@@ -102,7 +102,7 @@ ok test.arithmetic.test_negative
 - 元组、数组、`List` 与 `ArrayBuilder` 逐元素比较;
 - `Bytes` 按内容比较，`Box` 按它持有的值比较，`Map` 按条目比较，与
   插入顺序无关;
-- struct 实例按 struct 与字段值比较。
+- struct 实例按 struct 与字段值比较；class 引用按身份比较（两个分别构造的对象即使字段相同也不相等）。
 
 两个参数在 checker 里都是无类型(`Unknown`)，所以任意两个值都可以
 比较。失败时，断言用双方正常的 `to_string()` 形式渲染。

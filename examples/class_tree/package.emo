@@ -1,5 +1,5 @@
 package {
-  name = "emo/derive_shared_macro_demo"
+  name = "emo/class_tree"
   version = "0.1.0"
   targets = ["c", "wasm", "riscv64"]
 

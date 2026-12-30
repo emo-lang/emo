@@ -968,7 +968,7 @@ emo_start:
   write_file
     (Filename.concat macro_dir "macro_tools.emo")
     {|// #macro
-def derive_eq(f Syntax) Syntax {
+def eq(f Syntax) Syntax {
   const name = Syntax.name(f)
   const fields = Syntax.fields(f)
   const po = Syntax.new_param("other", Syntax.named_type(name))
@@ -5377,11 +5377,11 @@ let bootstrap_tests =
           (Filename.concat (examples_dir ()) "shop")
           "shop" "main.emo");
     tc
-      "derive_shared_macro_demo compiles to a binary with the interpreter's \
+      "shared_eq_macro_demo compiles to a binary with the interpreter's \
        output" (fun () ->
         bootstrap_example
-          (Filename.concat (examples_dir ()) "derive_shared_macro_demo")
-          "derive_shared_macro_demo" "main.emo");
+          (Filename.concat (examples_dir ()) "shared_eq_macro_demo")
+          "shared_eq_macro_demo" "main.emo");
     tc "pipeline compiles to a binary with the interpreter's output" (fun () ->
         bootstrap_example
           (Filename.concat (examples_dir ()) "pipeline")
@@ -6361,8 +6361,8 @@ const m = syscall.sig_mask(0, "bad")
   ]
 
 let macro_boundary_tests =
-  let derived =
-    {|// @macro_tools.derive_eq
+  let equality_source =
+    {|// @macro_tools.eq
 struct Point {
   def init(x Int64) {
     self.x = x
@@ -6394,7 +6394,7 @@ println(p1.eq?(p3))
           with_project
             [
               ("package.emo", manifest " \"acme/macro_tools\" = \"1.0.0\" ");
-              ("main.emo", derived);
+              ("main.emo", equality_source);
             ]
             "main.emo"
         in
@@ -6407,14 +6407,14 @@ println(p1.eq?(p3))
                   with Emo_project.Static_errors ds ->
                     Alcotest.fail ("codes: " ^ codes_dump ds))
             in
-            Alcotest.(check string) "derived equality" "true\nfalse\n" output));
+            Alcotest.(check string) "generated equality" "true\nfalse\n" output));
     tc "an undeclared transitive package's macro is refused with E5008"
       (fun () ->
         let entry =
           with_project
             [
               ("package.emo", manifest " \"acme/macro_host\" = \"1.0.0\" ");
-              ("main.emo", derived);
+              ("main.emo", equality_source);
             ]
             "main.emo"
         in

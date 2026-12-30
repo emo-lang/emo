@@ -775,8 +775,8 @@ let wasm_goldens =
        generated declarations compile to wasm like hand-written ones *)
     "trace_macro_demo";
     "memoize_macro_demo";
-    "derive_eq_macro_demo";
-    "derive_shared_macro_demo";
+    "eq_macro_demo";
+    "shared_eq_macro_demo";
   ]
 
 let node_available = lazy (Sys.command "node --version >/dev/null 2>&1" = 0)
@@ -886,8 +886,8 @@ let wasi_goldens =
     "crypto_ecdh";
     "trace_macro_demo";
     "memoize_macro_demo";
-    "derive_eq_macro_demo";
-    "derive_shared_macro_demo";
+    "eq_macro_demo";
+    "shared_eq_macro_demo";
     "rand_demo";
     "uuid_demo";
     (* the clocks rung: the time doors lower onto wasi:clocks@0.3.0
@@ -4697,8 +4697,8 @@ let riscv64_examples_tests =
          so the generated wrappers lower like hand-written ones;
          memoize_macro_demo waits on Map for riscv64 (the refusal is live) *)
       "trace_macro_demo";
-      "derive_eq_macro_demo";
-      "derive_shared_macro_demo";
+      "eq_macro_demo";
+      "shared_eq_macro_demo";
     ]
 
 (* T19.4's honest refusals: a program the checker admits but the
@@ -6201,7 +6201,7 @@ let man_tests =
                 (contains found.markdown opening)
         in
         opens "tour" "# A tour of Emo";
-        opens "Box" "# Box\n\n`Box` is the language's one mutable cell");
+        opens "Box" "# Box\n\n`Box` is the plain mutable cell");
     tc "the listing carries each structure's opening sentence" (fun () ->
         let page = Emo_cli.Man.list_page () in
         Alcotest.(check bool)
@@ -7607,6 +7607,98 @@ def main() {
 main()
 |}
       "5 2 1\n";
+    (* Parking inside a helper function used to drop the caller's remaining
+       statements: `park` returned Void to `take`, which returned to its
+       caller, and the driver treated the resumed branch body as the whole
+       rest of the process. IR CPS continuations keep the caller's rest. *)
+    wasm_case "a parked helper receive resumes its caller for a second take"
+      {|
+def sender(boss Pid, cell Box) {
+  boss <- cell
+  cell.replace(99)
+  boss <- cell
+}
+
+def take() {
+  receive {
+    box then { println(box.read()) }
+  }
+}
+
+const me = self_pid()
+do sender(me, Box.new(1))
+take()
+take()
+|}
+      "1\n99\n";
+    wasm_case "a parked helper receive finishes before the caller continues"
+      {|
+def worker(boss Pid, served Atomic) {
+  served.fetch_add(10)
+  boss <- "done"
+}
+
+def take() {
+  receive {
+    msg then { println(msg) }
+  }
+}
+
+const me = self_pid()
+const served Atomic[Int64] = Atomic.new(0)
+do worker(me, served)
+take()
+println(served.load())
+|}
+      "done\n10\n";
+    wasm_case "a parking receive inside a loop finishes each iteration"
+      {|
+def take_three() {
+  var i = 0
+  while i < 3 {
+    receive {
+      n then { println(n) }
+    }
+    i = i + 1
+  }
+}
+
+def feed(boss Pid) {
+  boss <- 1
+  boss <- 2
+  boss <- 3
+}
+
+do feed(self_pid())
+take_three()
+println("took three")
+|}
+      "1\n2\n3\ntook three\n";
+    wasm_case "a branch closure captures pattern bindings"
+      {|
+def take_pair(boss Pid) {
+  receive {
+    (a, b) then {
+      const f = -> () {
+        println("closure pair ${a} ${b}")
+      }
+      f()
+      boss <- "ok"
+    }
+  }
+}
+
+def main() {
+  const me = self_pid()
+  const w = do take_pair(me)
+  w <- (3, 4)
+  receive {
+    m then { println("got ${m}") }
+  }
+}
+main()
+|}
+      "closure pair 3 4\ngot ok\n";
   ]
 
 let metal_element_write_source =

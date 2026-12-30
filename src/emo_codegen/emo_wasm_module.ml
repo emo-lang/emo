@@ -114,8 +114,10 @@ type instr =
   | Ref_null_any
   | Ref_null of int (* ref.null $t — a typed null *)
   | Ref_is_null
+  | Ref_eq
   | Call of int
   | Return_call of int
+  | Return_call_ref of int
   | If of blocktype * instr list * instr list
   | If_else of blocktype * instr list * instr list * instr list
   | Block of blocktype * instr list
@@ -370,9 +372,13 @@ let rec encode_instr buf (i : instr) =
       Buffer.add_char buf '\xd0';
       heaptype buf t
   | Ref_is_null -> Buffer.add_char buf '\xd1'
+  | Ref_eq -> Buffer.add_string buf "\xd3"
   | Return_call f ->
       Buffer.add_char buf '\x12';
       leb_u buf f
+  | Return_call_ref t ->
+      Buffer.add_char buf '\x15';
+      leb_u buf t
   | If_else (bt, cond, then_, else_) ->
       Buffer.add_char buf '\x02';
       Buffer.add_char buf '\x7f';

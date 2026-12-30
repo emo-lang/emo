@@ -85,11 +85,11 @@ def list_families(path String) (R, Array[String]) {
 
 // One open database. close() it when done; every Batch, Snapshot, and
 // Iter made from it must be closed first.
-struct Db {
+class Db {
   def init(handle Int64) {
     self.handle = handle
-    self.closed = Box.new(false)
-    self.open_handles = Box.new(0)
+    self.closed = false
+    self.open_handles = 0
   }
 
   // The column family named `name`; (R.error, ...) when the database
@@ -158,31 +158,31 @@ struct Db {
   }
 
   def close() {
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "rocksdb: close: the database is already closed")
     }
-    const open = self.open_handles.read()
+    const open = self.open_handles
     if open != 0 {
       raise Exception.new(
         message: "rocksdb: close: ${open} open handles must be closed first")
     }
     internal.ffi.close(self.handle)
-    self.closed.replace(true)
+    self.closed = true
   }
 
   // The guards the package's own structs walk through.
   def live() {
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "rocksdb: the database is closed")
     }
   }
 
   def attach() {
-    self.open_handles.replace(self.open_handles.read() + 1)
+    self.open_handles = self.open_handles + 1
   }
 
   def detach() {
-    self.open_handles.replace(self.open_handles.read() - 1)
+    self.open_handles = self.open_handles - 1
   }
 }
 
@@ -276,11 +276,11 @@ struct Cf {
 
 // A write batch: puts and deletes buffer here and land in one atomic
 // RocksDB write at write().
-struct Batch {
+class Batch {
   def init(db Db, handle Int64) {
     self.db = db
     self.handle = handle
-    self.closed = Box.new(false)
+    self.closed = false
   }
 
   def put(cf Cf, key Bytes, value Bytes) (R, Batch) {
@@ -323,17 +323,17 @@ struct Batch {
   }
 
   def close() {
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "rocksdb: batch: close: already closed")
     }
     internal.ffi.batch_close(self.handle)
-    self.closed.replace(true)
+    self.closed = true
     self.db.detach()
   }
 
   def live() {
     self.db.live()
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "rocksdb: the batch is closed")
     }
   }
@@ -348,39 +348,39 @@ struct Batch {
 
 // A read snapshot. Reads at it keep the state it was made in; the
 // iterator count is the lifecycle guard behind close().
-struct Snapshot {
+class Snapshot {
   def init(db Db, handle Int64) {
     self.db = db
     self.handle = handle
-    self.closed = Box.new(false)
-    self.iters = Box.new(0)
+    self.closed = false
+    self.iters = 0
   }
 
   def attach_iter() {
-    self.iters.replace(self.iters.read() + 1)
+    self.iters = self.iters + 1
   }
 
   def detach_iter() {
-    self.iters.replace(self.iters.read() - 1)
+    self.iters = self.iters - 1
   }
 
   def close() {
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "rocksdb: snapshot: close: already closed")
     }
-    const running = self.iters.read()
+    const running = self.iters
     if running != 0 {
       raise Exception.new(
         message: "rocksdb: snapshot: ${running} iterators must be closed first")
     }
     internal.ffi.snapshot_close(self.db.handle, self.handle)
-    self.closed.replace(true)
+    self.closed = true
     self.db.detach()
   }
 
   def live() {
     self.db.live()
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "rocksdb: the snapshot is closed")
     }
   }
@@ -397,12 +397,12 @@ struct Snapshot {
 // An iterator over one column family. seek() positions it; valid()
 // says whether it points at a row; next() moves forward. key() and
 // value() answer the current row's bytes.
-struct Iter {
+class Iter {
   def init(db Db, handle Int64, snapshots Array[Snapshot]) {
     self.db = db
     self.handle = handle
     self.snapshots = snapshots
-    self.closed = Box.new(false)
+    self.closed = false
   }
 
   // Positions at the first key at or after `key` — the prefix scan's
@@ -461,11 +461,11 @@ struct Iter {
   }
 
   def close() {
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "rocksdb: iter: close: already closed")
     }
     internal.ffi.iter_close(self.handle)
-    self.closed.replace(true)
+    self.closed = true
     self.db.detach()
     if self.snapshots.length() == 1 {
       self.snapshots[0].detach_iter()
@@ -474,7 +474,7 @@ struct Iter {
 
   def live() {
     self.db.live()
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "rocksdb: the iterator is closed")
     }
   }

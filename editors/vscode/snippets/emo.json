@@ -14,6 +14,11 @@
     "body": ["struct ${1:Name} {", "\tdef init(${2:arg} ${3:Type}) {", "\t\tself.${4:field} = ${2:arg}", "\t}", "", "\tdef ${5:method}() ${6:Ret} {", "\t\treturn ${0}", "\t}", "}"],
     "description": "A value type with a constructor"
   },
+  "Class": {
+    "prefix": "class",
+    "body": ["class ${1:Name} {", "\tdef init(${2:arg} ${3:Type}) {", "\t\tself.${4:field} = ${2:arg}", "\t}", "", "\tdef ${5:method}() ${6:Ret} {", "\t\treturn ${0}", "\t}", "}"],
+    "description": "A mutable reference object with a constructor"
+  },
   "Interface": {
     "prefix": "interface",
     "body": ["interface ${1:Name} {", "\tdef ${2:method}() ${3:Ret}", "}"],

@@ -186,7 +186,7 @@ def main_entry() Int64 {
 // goldens drive it.
 def read_prompted(sh shell.Shell, ed edit.Editor, prompt String) (R, (String, Int64)) {
   if sh.interactive || sh.assume_tty {
-    ed.funcs.replace(sh.func_names())
+    ed.funcs = sh.func_names()
     if sh.assume_tty {
       return ed.read_line(0, prompt, sh.history_lines())
     }
@@ -454,7 +454,7 @@ def run_compound_background(sh shell.Shell, c parse.Compound, source String) Int
 // One compound command walked: the branch the condition picks, the
 // loop the header drives, or the function binding itself in. The
 // walker's signals — break, continue, return — ride the session's
-// box, the loops and the call consuming what belongs to them.
+// state, the loops and the call consuming what belongs to them.
 def run_compound(sh shell.Shell, c parse.Compound, source String) Int64 {
   if c.kind == "if" {
     if c.cond_tok.length() > 0 {
@@ -701,7 +701,7 @@ def decl_value(sh shell.Shell, value_tok Array[lex.Tok]) (R, String) {
         parts_all.push(value_tok[k].parts[q])
       }
     }
-    return (R.ok, expand.word(parts_all.to_array(), sh.status(), sh.name, sh.current_args(), sh.pid, sh.last_bg.read(), sh.vars_list()))
+    return (R.ok, expand.word(parts_all.to_array(), sh.status(), sh.name, sh.current_args(), sh.pid, sh.last_bg, sh.vars_list()))
   }
   case eval_expr(value_tok, sh, 0) {
     (R.error, why) then { return (R.error, why) }
@@ -999,7 +999,7 @@ def eval_factor(toks Array[lex.Tok], sh shell.Shell, pos Int64) (R, (Int64, Int6
       }
       if text.substring(0, 1) == "$" {
         // a $-form read for its numeric value: $i, ${i}, $1, $#
-        const value = expand.word(tok.parts, sh.status(), sh.name, sh.current_args(), sh.pid, sh.last_bg.read(), sh.vars_list())
+        const value = expand.word(tok.parts, sh.status(), sh.name, sh.current_args(), sh.pid, sh.last_bg, sh.vars_list())
         case signed_int(value) {
           (R.error, _) then { return (R.error, text + ": is not a number") }
           (R.ok, num) then { return (R.ok, (num, pos + 1)) }
@@ -1044,7 +1044,7 @@ def run_expr_item(sh shell.Shell, item parse.Item, source String) Int64 {
   if stage.words.length() == 0 {
     return run_pipeline(sh, item.pipeline, source)
   }
-  const head = expand.word(stage.words[0], sh.status(), sh.name, sh.current_args(), sh.pid, sh.last_bg.read(), sh.vars_list())
+  const head = expand.word(stage.words[0], sh.status(), sh.name, sh.current_args(), sh.pid, sh.last_bg, sh.vars_list())
   var command = false
   if builtin.is_builtin(head) {
     command = true
@@ -1258,7 +1258,7 @@ def expand_words(sh shell.Shell, words Array[Array[expand.Part]]) (R, Array[Stri
         out.push(all[a])
       }
     } else {
-      const text = expand.word(words[k], sh.status(), sh.name, sh.current_args(), sh.pid, sh.last_bg.read(), sh.vars_list())
+      const text = expand.word(words[k], sh.status(), sh.name, sh.current_args(), sh.pid, sh.last_bg, sh.vars_list())
       if glob.patterned(words[k]) {
         const found = glob.matches(text)
         if found.length() == 0 {
@@ -1440,7 +1440,7 @@ def apply_redirs(sh shell.Shell, redirs Array[parse.Redir]) Int64 {
       // a redirection's file name never carries an unexpanded $? the
       // user did not mean; expand it like a word — and a target is
       // one name, it does not glob
-      const path = expand.word(redir.word, sh.status(), sh.name, sh.current_args(), sh.pid, sh.last_bg.read(), sh.vars_list())
+      const path = expand.word(redir.word, sh.status(), sh.name, sh.current_args(), sh.pid, sh.last_bg, sh.vars_list())
       if redir.op == lex.op_lt() {
         case os.open_read(path) {
           (R.error, why) then {

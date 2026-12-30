@@ -9,9 +9,10 @@ Emo borrows Go's *mechanisms* and keeps its own *surface*. The
 mechanics that make a language small and predictable are here:
 
 - **One way to declare things.** `def` for functions and methods,
-  `struct` for value types, `interface` for contracts, `enum` for closed sets,
-  and `emo` for stateless function groups. Every call has parentheses.
-- **Structural interfaces, no inheritance.** A struct satisfies an
+  `struct` for immutable value types, `class` for mutable reference objects,
+  `interface` for contracts, `enum` for closed sets, and `emo` for stateless
+  function groups. Every call has parentheses.
+- **Structural interfaces, no inheritance.** A struct or class satisfies an
   interface by having the methods; there is no `implements` clause, no
   superclass, and no method promotion. Reuse comes from composition and
   duck-typed functions.
@@ -63,8 +64,10 @@ Expressiveness is a design axis, not decoration:
   behind callbacks, iteration, and UI trees.
 - **Predicates read as predicates.** A method whose name ends in `?`
   answers a `Bool`: `user.is_older?()`, `ticket.available?()`.
-- **Value types are values.** Instances are immutable; a method that
-  "changes" one returns a new instance, and equality is structural.
+- **Value types are values; classes are objects.** Struct instances are
+  immutable; a method that "changes" one returns a new instance, and equality
+  is structural. Class instances have identity, writable fields, identity
+  `==`, and optional references via `P.none`.
 - **`case` is a pattern language.** Enum members (`.red` or `Color.red`),
   literals, and tuples match by shape, `default` catches what is left, with
   `when` guards; the sugar forms (`:chain`, `:foreach`, `:when`, `:raise`)
@@ -91,7 +94,7 @@ in the compiler binary.
 | [`docs/intro/`](intro/) | the language: syntax, types, modules, packages, concurrency, networking, configuration, testing, native builds, macros, and the tour; `emo man` serves these pages |
 | [`docs/lang/`](lang/) | the language's core structures, one page each — `Array`, `ArrayBuilder`, `Atomic`, `Box`, `Bytes`, `List`, `Map`, `String`, `Tuple`: the surface, what refuses, and the behavior across processes; `emo man` serves these pages |
 | [`docs/stdlib.md`](stdlib.md), [`docs/stdlib/`](stdlib/) | the standard library: the tour of every package, then one API reference per package; `emo man` serves these pages |
-| `docs/*-guide.md` | task-oriented guides: [`httpd-guide`](httpd-guide.md), [`emosh-guide`](emosh-guide.md), [`plot-guide`](plot-guide.md), [`playwright-guide`](playwright-guide.md), [`macro-guide`](macro-guide.md), [`emo-testing-guide`](emo-testing-guide.md) |
+| `docs/*-guide.md` and [`docs/box-and-class.md`](box-and-class.md) | task-oriented guides: [`httpd-guide`](httpd-guide.md), [`emosh-guide`](emosh-guide.md), [`plot-guide`](plot-guide.md), [`playwright-guide`](playwright-guide.md), [`macro-guide`](macro-guide.md), [`emo-testing-guide`](emo-testing-guide.md), [`box-and-class`](box-and-class.md) |
 | [`docs/emo-ui/intro.md`](emo-ui/intro.md) | the EmoUI getting-started guide |
 | [`docs/c-backend.md`](c-backend.md), [`demo-targets.md`](demo-targets.md), [`runtime-and-freestanding.md`](runtime-and-freestanding.md), [`toolchain.md`](toolchain.md), [`toolchain-distribution.md`](toolchain-distribution.md), [`lsp.md`](lsp.md), [`gc-heap.md`](gc-heap.md) | targets, runtime, toolchain, editor support, and the GC heap |
 | [`docs/reserved_words.md`](reserved_words.md), [`numeric-width.md`](numeric-width.md), [`var-escape.md`](var-escape.md), [`raw-memory.md`](raw-memory.md), [`atomics.md`](atomics.md) | the language's reference footnotes |
@@ -169,6 +172,7 @@ Read it at [`docs/emo-ui/intro.md`](emo-ui/intro.md) or on the web at
 | If you want to… | Read |
 | --- | --- |
 | get started with the language | [`docs/intro/tour.md`](intro/tour.md), then [`docs/intro/syntax.md`](intro/syntax.md) |
+| choose between `Box`, `class`, and `struct` | [`docs/box-and-class.md`](box-and-class.md), [`docs/lang/box.md`](lang/box.md) |
 | build a user interface | [`docs/emo-ui/intro.md`](emo-ui/intro.md), then the calculator, then [`projects/emo-ui/docs/ui.md`](../projects/emo-ui/docs/ui.md) |
 | use the standard library | [`docs/stdlib.md`](stdlib.md) and `emo man <package>` |
 | work on targets and systems | [`docs/c-backend.md`](c-backend.md), [`docs/runtime-and-freestanding.md`](runtime-and-freestanding.md), [`docs/demo-targets.md`](demo-targets.md), and the EmoOS project |

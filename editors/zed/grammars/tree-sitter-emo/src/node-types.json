@@ -823,6 +823,32 @@
     }
   },
   {
+    "type": "class_declaration",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "def_declaration",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "condition_binary",
     "named": true,
     "fields": {
@@ -2740,6 +2766,10 @@
           "named": true
         },
         {
+          "type": "class_declaration",
+          "named": true
+        },
+        {
           "type": "continue_statement",
           "named": true
         },
@@ -3338,6 +3368,10 @@
     "named": false
   },
   {
+    "type": "?",
+    "named": false
+  },
+  {
     "type": "[",
     "named": false
   },
@@ -3376,6 +3410,10 @@
   {
     "type": "char_literal",
     "named": true
+  },
+  {
+    "type": "class",
+    "named": false
   },
   {
     "type": "comment",

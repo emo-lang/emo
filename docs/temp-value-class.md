@@ -1,9 +1,9 @@
-# Value types and mutable classes — a direction record
+# Value types and mutable classes
 
-Written 2026-12-29. A temporary working record of a design discussion, not
-settled reference documentation: the settled direction is followed by the
-questions still open. No Chinese translation; like
-[`temp-check-bugs.md`](temp-check-bugs.md), it is a working document.
+Written 2026-12-29; settled 2026-12-30. A working record of the design
+direction that split Emo's user-defined types into immutable value types
+(`struct`) and mutable reference objects (`class`). No Chinese translation;
+like [`temp-check-bugs.md`](temp-check-bugs.md), it is a working document.
 
 ## The problem
 
@@ -25,31 +25,63 @@ Adding `var` fields to the old `class` was considered and rejected: the
 resulting syntax read as Java (field lists in the class body, defaults of
 `null`, mutable slots on a value record).
 
-## Settled direction
+## Settled split
 
-**`struct` is Emo's immutable value type, and it reuses the old `class`
-mechanism unchanged:**
+**`struct` is Emo's immutable value type**, reusing the old class mechanism
+unchanged:
 
 - fields are created through `self.x = ...` inside `init` and freeze
   afterwards;
-- immutable value semantics: no identity, assignment copies (copy-on-write
-  under the hood), structural `==`;
+- immutable value semantics: no identity, assignment copies, structural `==`;
 - methods, `init`, type parameters, structural interface satisfaction, and
-  `is` type tests all stay as they are.
+  `is` type tests stay as they are.
 
-Implementation-wise, the existing value-type declaration was renamed from
-`class` to `struct` across the compiler, standard library, projects, examples,
-tests, and documentation; the old declarations were migrated in one pass.
+**`class` is Emo's mutable reference object** — the mainstream meaning:
 
-**`class` is reserved for Emo's future mutable reference object.** It takes
-the mainstream meaning when implemented: instances have identity; assignment
-and argument passing share the object; fields can be assigned after `init`.
-Inheritance stays out (Emo has no inheritance), and structural interfaces
-stay. Until that semantics is designed and implemented, a `class` declaration
-is refused with a clear migration diagnostic; it does not silently mean
-`struct`.
+- **Identity and sharing.** A class instance has identity. Assignment and
+  argument passing share the object; `a == b` compares identity for class
+  values. A class and a struct with equal fields are still distinct types.
+- **Fields.** Fields are born in `init` through `self.x = ...`, exactly as in
+  a struct: there is no class-body field list and no implicit default `null`.
+  After construction every existing field is writable, both inside methods
+  and through an external receiver (`node.left = next`). No new field name
+  can be introduced outside `init`. There are no visibility keywords and no
+  per-field `const`; `const node` freezes the binding, not the object. A
+  field's type is inferred from its first assignment, or declared explicitly
+  there (`self.left Node? = P.none`) when the initializer needs context.
+- **No inheritance.** Classes use composition, interfaces, and structural
+  method shapes exactly like structs.
+- **Optional references.** `T?` means "a `T` or `P.none`", where `T` is a
+  concrete class type (`Node?`, `Array[Node?]`, parameters and returns). `P`
+  is the built-in presence enum with the single member `P.none`; a bare
+  `none` remains an ordinary identifier. A class value conforms to its
+  optional type without wrapping, and `P.none` conforms to any optional class
+  type but needs type context (`const x Node? = P.none`,
+  `self.left Node? = P.none`, a typed parameter, return, or element type).
+  Test absence with `child == P.none`; narrow presence with
+  `if child.is(Node) { ... }`. `case` patterns do not yet match optional
+  types.
+- **Cycles and reclamation.** Classes are reference-counted identities in the
+  existing object model. Cycles do not reclaim automatically; there is no
+  tracing GC and no Rust-style ownership. The `gc` package does not take over
+  class allocation. Programs that create cycles accept that they live for the
+  process lifetime.
+- **Cross-process send.** A message carries a snapshot deep copy with a memo
+  table preserving aliases and cycles within the message graph; sender and
+  receiver never share class objects.
+- **Rendering.** `println(node)` uses the structure dump `Node(value: 1,
+  next: ...)` without an address or `#` prefix (structs keep `#Point(...)`).
+  On the current path a repeated class prints `<cycle>`, deterministic and
+  byte-identical across targets. A user `to_string` method answers only an
+  explicit call.
+- **Interfaces and generics.** A class satisfies an interface by its method
+  shape; `is(Interface)` and `is(Node)` narrow as for structs. Type parameters
+  work the same way as on structs.
+- **C FFI.** `foreign def` still accepts only struct shapes and marshaling
+  scalars. A class reference cannot cross the C ABI as a parameter or return
+  (refused at check time); cross FFI with explicit handles, ids, or `Bytes`.
 
-Sketch of the intended split:
+## Sketch
 
 ```emo
 struct Point {
@@ -62,105 +94,42 @@ struct Point {
 class Node {
   def init(key Int64) {
     self.key = key
+    self.left Node? = P.none
+    self.right Node? = P.none
   }
 
   def insert(k Int64) {
-    self.left = Node.new(k)   // fields mutable after init
+    self.left = Node.new(k)
   }
 }
+
+const a = Node.new(1)
+const b = Node.new(1)
+println(a == b)              // false: identity
+println(a == a)              // true
+const alias = a
+println(alias.key == 1)      // true: the same object
+if a.left == P.none {
+  println("no left child")
+}
 ```
-
-`struct` is the common word for value types in the C-family languages and
-Go/Rust, and it directly says what the declaration is; pairing it with
-`class` keeps the value/reference split visible. `emo` was considered for
-the value type but rejected: it says "Emo's", not "value".
-
-## Function groups and the `emo.` runtime namespace stay
-
-The old `emo Name { ... }` function groups are untouched: they do not
-conflict with `struct`, and the directory-tree module system is unchanged.
-
-`emo` followed by a dot keeps reaching the compiler's runtime doors:
-`emo.file_read(path)`, `emo.os_open_write(...)`, `emo.net_connect(...)`, and
-the rest. `emo Point { ... }` is no longer a declaration — value types are
-`struct Point { ... }`.
 
 ## Alternatives considered and rejected
 
 - **`var` fields on the old class.** Value-record semantics with mutable
-  field slots; the syntax required class-body field declarations with
-  defaults such as `var left Node? = null` — Java's object model on a value
-  class, and rejected as un-Emo.
+  field slots; Java's object model on a value class, and rejected as un-Emo.
 - **`struct` + raw pointers.** The mutable-object side is `class` itself;
   raw typed pointers would reintroduce validity/provenance questions and
   cannot exist on hosted targets.
-- **Keyword candidates.** `emo` (brand name; not descriptive — rejected after
-  reconsideration), `val` (Kotlin/Scala flavour; conflicts with `const`;
-  already an identifier in `dom`/`http`/`wasm` sources), `value` (too
-  ordinary; common identifier, 1705 occurrences in 214 files), `immutable`
-  (too long to type), `frozen`/`vinyl`/`const` (short or culturally
-  attractive but less precise), `atom` (collides with the existing `Atomic`
-  cell type and with Clojure's mutable `atom`), `record` (conflicts with the
-  `emo/record` package and Java/C# record reference identity),
-  `data`/`datum`/`form`/`shape`/`plain`/`pure`/`solid` (ordinary, ambiguous,
-  or already used by Emo concepts such as structural interface shape and FFI
-  struct shape), `final`/`static`/`sealed`/`readonly` (wrong established
-  meanings). `struct` wins: it directly names a value type, has no real
-  identifier collisions in Emo sources, and pairs naturally with `class`.
-
-## Open questions
-
-1. **Mutable `class` fields and declarations.** Keep fields created in
-   `init` as today (no Java field lists, no default `null`), with assignment
-   allowed after `init`? Only existing fields writable, or can new names be
-   introduced outside `init`? Are there per-field immutable/const fields?
-   How are field types declared/inferred, especially for nullable initial
-   values? Are fields writable from outside the class as well as in methods?
-   `const` bindings should freeze the binding, not the object's fields.
-2. **Equality.** Does `==` on a `class` compare identity (Java/Python/Ruby
-   default, avoids cycles) or content (Emo's "structural everywhere")? The
-   current docs say mutation is alias-visible while `==` stays structural for
-   all mutable containers (`Box`, `List`, `Map`, `ArrayBuilder`, `Bytes`);
-   identity equality for classes would be a new rule and needs a deliberate
-   decision.
-3. **Absence / nullable references.** Trees need "no child". Options include
-   a strict optional type (`Node?` plus `null`/`none`, narrowed before use)
-   or an `Empty` variant behind an interface; Java-style default `null`
-   fields are not acceptable. Does `T?` apply only to reference types, or
-   also value types and container elements (`Array[Node?]`)?
-4. **Cycles and reclamation.** Mutable reference objects make cycles
-   (parent pointers, mutual links) ordinary. The `c` target's reference
-   counting does not reclaim cycles (documented), while Java/Python/Ruby
-   rely on tracing GC; Rust's ownership/borrowing is excluded. Emo's
-   no-GC positioning (latency, stable addresses, bare metal) and
-   `industrial-software.md`'s note that immutable-value semantics make
-   cycles rare both push against mutable reference graphs. Options: accept
-   and document the leaks, add a cycle collector/tracing GC (conflicts with
-   the no-GC positioning), or provide weak references/ownership (Swift ARC
-   model). The separate `gc` package exists but is not transparent to
-   class allocation.
-5. **Cross-process send.** Messages copy on every target. Sending a mutable
-   class object should be a snapshot copy; preserving sharing and cycles
-   within the graph, or refusing cyclic graphs, has to be defined for every
-   target.
-6. **Rendering and debugging.** A class instance's `println` form cannot
-   print an address (Emo's rendering is byte-identical across targets).
-   Structural rendering needs a cycle guard and a deterministic repeated-node
-   marker, or another explicit identity rendering.
-7. **Target implementations.** The surviving compilation targets are `c`,
-   `wasm`, and `riscv64`; the interpreter runs alongside them. Mutable
-   class objects need identity and field-write lowering on each, plus
-   equality, writing rules, rendering, sending, and specialization changes.
-   Both object models (`struct` values and mutable `class` objects) must work
-   on every target.
-8. **C FFI.** The by-value "struct shape" carrier is now spelled with a
-   `struct`; it belongs to the value type. Reference `class` objects cannot
-   cross the C ABI by value; handle/callback rules need restating in
-   [`c-backend.md`](c-backend.md).
-9. **Generic type parameters.** `T` inside a struct cannot be ordered (`<`,
-   arithmetic), so a generic BST still needs a concrete key type or a
-   comparator `Block`; unchanged by this discussion but relevant to the
-   tree authoring experience.
-10. **Future migration.** All existing value-type declarations now use
-    `struct`. When mutable `class` semantics land, new reference objects will
-    use `class`; nothing in the current tree should be migrated back.
+- **Keyword candidates.** `emo` (brand name), `val` (Kotlin/Scala flavour;
+  conflicts with `const`), `value` (too ordinary), `immutable`, `frozen`,
+  `atom` (collides with `Atomic`), `record`, `data`/`shape`/`plain`,
+  `final`/`static`/`sealed`/`readonly` (wrong established meanings).
+  `struct` wins: it directly names a value type and pairs naturally with
+  `class`.
+- **Nullable spellings.** `none` alone (collides with ordinary identifiers),
+  `O.absent` (looks like `0`), `T.none` (`T` is the generic type-parameter
+  name), `Opt`/`N` (Rust associations or opaque meaning), `None` (breaks the
+  lowercase-value convention), `P.true`/`P.false` (`true`/`false` are keyword
+  tokens and mislead as Bool). `P` (Presence) with `P.none` matches the
+  single-letter `R` result enum and keeps `none` lowercase.

@@ -3147,6 +3147,7 @@ let rec dump_type (t : Emo_ast.type_decl) : string =
       Printf.sprintf "%s[%s]" s (String.concat ", " (List.map dump_type args))
   | Emo_ast.Tuple_type ts ->
       Printf.sprintf "(%s)" (String.concat ", " (List.map dump_type ts))
+  | Emo_ast.Optional_type t -> dump_type t ^ "?"
 
 let dump_params (ps : Emo_ast.param list) : string =
   String.concat ", "
@@ -3339,6 +3340,27 @@ let dump_item (it : Emo_ast.item) : string list =
         [
           Printf.sprintf "struct %s%s {" c.Emo_ast.struct_name
             (match c.Emo_ast.struct_type_params with
+            | [] -> ""
+            | ps -> Printf.sprintf "[%s]" (String.concat ", " ps));
+        ]
+        @ List.map (fun l -> "  " ^ l) (init_line @ fields @ methods)
+        @ [ "}" ]
+    | Emo_ast.Item_class c ->
+        let fields =
+          match c.Emo_ast.class_init with
+          | Some init ->
+              List.map
+                (fun f -> Printf.sprintf "field %s" f.Emo_ast.field_name)
+                c.Emo_ast.class_fields
+          | None -> []
+        in
+        let methods = List.concat_map dump_def c.Emo_ast.class_methods in
+        let init_line =
+          match c.Emo_ast.class_init with Some d -> dump_def d | None -> []
+        in
+        [
+          Printf.sprintf "class %s%s {" c.Emo_ast.class_name
+            (match c.Emo_ast.class_type_params with
             | [] -> ""
             | ps -> Printf.sprintf "[%s]" (String.concat ", " ps));
         ]

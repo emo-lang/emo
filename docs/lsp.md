@@ -35,7 +35,7 @@ Because it reuses the compiler's passes, the diagnostics the editor shows are
 the diagnostics `emo check` produces — there is no second, editor-only
 analyzer to drift out of sync. Macro applications expand before a file is
 checked, exactly as the build's parse cache expands them, so a declaration a
-macro generates (`@derive_eq`'s `eq?`, a memoize's wrapper) is visible to the
+macro generates (`@eq`'s `eq?`, a memoize's wrapper) is visible to the
 editor's diagnostics and a call site naming it is not a false error.
 
 ## The VS Code extension
@@ -121,8 +121,8 @@ the options table.
 - **Syntax highlighting.** A TextMate grammar (VS Code) or a Vim syntax file
   (Neovim) covers keywords, declarations, string interpolation, `predicate?`
   names, and the language's case conventions. The server additionally emits
-  semantic tokens so user-defined structs, enums, interfaces, functions, and
-  parameters are coloured consistently.
+  semantic tokens so user-defined structs, classes, enums, interfaces,
+  functions, and parameters are coloured consistently.
 - **Completion.** Keywords, built-in types and functions, declarations from
   the open buffer — saved or not — and the project, the words the open buffer
   already spells (so `gr` under a `src.lib.greet(...)` line reaches `greet`),
@@ -132,7 +132,7 @@ the options table.
   import), the next segment of a module path under a dot (`src.` reaches
   `lib` where `src/lib.emo` lives; a segment opening an `internal` subtree
   answers only from inside the subtree that owns it, E5001), members after
-  `.` (struct fields and methods, function-group members, module members —
+  `.` (struct and class fields and methods, function-group members, module members —
   a module file that is also a module directory lists its declarations
   beside its child modules at the same dot, child modules sorted before
   declarations and `new` first), and package names inside `import "..."`.

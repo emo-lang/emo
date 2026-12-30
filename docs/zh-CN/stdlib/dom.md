@@ -73,7 +73,7 @@ interface Node {
 }
 ```
 
-`Element`、`TextNode`、`CommentNode`、`DoctypeNode` 实现这一整张脸;非元素对元素访问器拒绝，xml 的规则。`id()` 是解析器给的文档序号——两个节点比较身份就比它，在任何 Selection 操作中保持稳定。`parent()` 在文档根上回答 `(R.error, reason)`。元素上的 `text()` 是后代文本;文本和注释节点上是自身;doctype 是 `<!` 与 `>` 之间的文本。
+`Element`、`TextNode`、`CommentNode`、`DoctypeNode` 是 `class` 对象，实现这一整张脸;非元素对元素访问器拒绝，xml 的规则。节点绑定共享同一个节点而不是拷贝，`==` 比较节点的身份。`id()` 是解析器给的文档序号，在任何 Selection 操作中保持稳定。`parent()` 在文档根上回答 `(R.error, reason)`。元素上的 `text()` 是后代文本;文本和注释节点上是自身;doctype 是 `<!` 与 `>` 之间的文本。
 
 `Document` 另有：
 

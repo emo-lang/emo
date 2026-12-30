@@ -22,7 +22,7 @@ def double(n Int64) Int64 {
 - **`// @name`** 应用宏。展开后，被装饰声明被宏的返回物替换，宏 def 自身被**抹除**——没有运行期存在。
 - 未知的 `#name` 或 `@name` 是编译错误，所以 `// #macor` 这样的错拼永远不可能静默变成注释。
 - 指令可叠加：同一声明上方多行，离声明最近的先生效。
-- `@name` 带点分路径(`// @eq_macros.derive_eq`)应用兄弟模块的宏;裸名是本地的，同名的本地宏遮蔽外部宏。
+- `@name` 带点分路径(`// @eq_macros.eq`)应用兄弟模块的宏;裸名是本地的，同名的本地宏遮蔽外部宏。
 
 展开后模块读起来就像手写代码——自己看：
 
@@ -135,13 +135,13 @@ if Syntax.params(f).length() > 1 {
 
 raise 以展开期编译错误浮出，携带消息。
 
-## struct 派生
+## struct 判等宏
 
-应用的座位也收 struct：`// @derive_eq` 写在 `struct` 上方，把 struct 树交给宏;宏读字段列表，用 `Syntax.with_methods` 追加生成的方法——它们像手写的一样住在 struct 里，随模块检查。完整实例在 [`examples/derive_eq_macro_demo`](../../examples/derive_eq_macro_demo/main.emo)：
+应用的座位也收 struct：`// @eq` 写在 `struct` 上方，把 struct 树交给宏;宏读字段列表，用 `Syntax.with_methods` 追加生成的方法——它们像手写的一样住在 struct 里，随模块检查。完整实例在 [`examples/eq_macro_demo`](../../examples/eq_macro_demo/main.emo)：
 
 ```emo
 // #macro
-def derive_eq(f Syntax) Syntax {
+def eq(f Syntax) Syntax {
   const name = Syntax.name(f)
   const fields = Syntax.fields(f)
   const po = Syntax.new_param("other", Syntax.named_type(name))
@@ -163,7 +163,7 @@ def derive_eq(f Syntax) Syntax {
   return Syntax.with_methods(f, [eq])
 }
 
-// @derive_eq
+// @eq
 struct Point {
   def init(x Int64, y Int64) {
     self.x = x
@@ -179,11 +179,11 @@ struct Point {
 宏模块是普通模块，其 `#macro` def 没有运行期存在。从另一个模块用限定拼写应用，与值引用同一路径形状：
 
 ```emo
-// @eq_macros.derive_eq
+// @eq_macros.eq
 struct Point { ... }
 ```
 
-完整实例在 [`examples/derive_shared_macro_demo`](../../examples/derive_shared_macro_demo/main.emo)——`eq_macros.emo` 里一次派生，`main.emo` 里两个 struct 应用。另一个包里的宏只有在应用方所在包于 `deps` 里声明了那个包时才可用（E5008 可见性规则;传递依赖的宏仍然隐藏）。
+完整实例在 [`examples/shared_eq_macro_demo`](../../examples/shared_eq_macro_demo/main.emo)——`eq_macros.emo` 里写一次，`main.emo` 里两个 struct 应用。另一个包里的宏只有在应用方所在包于 `deps` 里声明了那个包时才可用（E5008 可见性规则;传递依赖的宏仍然隐藏）。
 
 ## 规则与限制
 
@@ -191,7 +191,7 @@ struct Point { ... }
 - **按构造确定**：编译期 profile 拒绝一切 effect 与一切触及宿主的内置(`emo.rand_bytes`、`emo.os_*` 族)与打印。步数预算约束运行。
 - **拼接被检查**：生成代码像手写代码一样让构建失败——转发个数错的 wrapper 死于普通检查器错误。
 - **被装饰 def 的递归指向最终的、装饰后的绑定**——生成的 wrapper 才是存在的东西，体看到的就是它(刻意区别于 Python)。
-- **声明结构归构造器**：洞拼接表达式树;def 的名字、参数、结果用 API 构造。字段树带名不带类型，所以类型感知派生(JSON)等那个缺口。
+- **声明结构归构造器**：洞拼接表达式树;def 的名字、参数、结果用 API 构造。字段树带名不带类型，所以类型感知宏(JSON)等那个缺口。
 - **包边界**：应用方所在包必须在 `deps` 里声明依赖包才能用它的宏（与 E5008 一致）;同一包内的兄弟模块不需要。
 
 ## 错误码
@@ -213,4 +213,4 @@ struct Point { ... }
 
 ## 四个可跑试点
 
-[`examples/trace_macro_demo`](../../examples/trace_macro_demo/main.emo)——最小包装。[`examples/memoize_macro_demo`](../../examples/memoize_macro_demo/main.emo)——应用参数、生成运行期状态(私有 `Map`)、quote 铺开的 wrapper。[`examples/derive_eq_macro_demo`](../../examples/derive_eq_macro_demo/main.emo)—— struct 派生。[`examples/derive_shared_macro_demo`](../../examples/derive_shared_macro_demo/main.emo)——同一派生从兄弟模块应用。每个都在解释器与编译 target 上逐字节一致。
+[`examples/trace_macro_demo`](../../examples/trace_macro_demo/main.emo)——最小包装。[`examples/memoize_macro_demo`](../../examples/memoize_macro_demo/main.emo)——应用参数、生成运行期状态(私有 `Map`)、quote 铺开的 wrapper。[`examples/eq_macro_demo`](../../examples/eq_macro_demo/main.emo)—— struct 判等宏。[`examples/shared_eq_macro_demo`](../../examples/shared_eq_macro_demo/main.emo)——同一个判等宏从兄弟模块应用。每个都在解释器与编译 target 上逐字节一致。

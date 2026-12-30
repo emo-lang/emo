@@ -132,6 +132,7 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
 ### 指南
 
 - [`intro/tour.md`](intro/tour.md)——语言导览：快速开始加十章，每个可运行的 Emo 块在检查文档时编译成 Wasm 并运行。
+- [`box-and-class.md`](box-and-class.md)——可变状态放在哪里：在 `var`、`struct`、`class`、`Box` 与 `Atomic` 之间做选择，附可运行示例。
 - [`emo-ui/intro.md`](emo-ui/intro.md)——EmoUI 入门：Hello, World 窗口与计数器，含完整代码。
 - [`httpd-guide.md`](httpd-guide.md)——Web 服务器指南：从十行的
   `httpd.serve` 到带进程自有状态、中间件与优雅关闭的 JSON API。

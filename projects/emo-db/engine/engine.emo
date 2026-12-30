@@ -1342,7 +1342,7 @@ def join_strings(xs Array[String], i Int64, acc String) String {
 def open(path String) (R, Engine) {
   case record.open(path) {
     (R.error, why) then { return (R.error, "XX000: " + "open: " + why) }
-    (R.ok, store) then { return (R.ok, Engine.new(store, [], [], Map.new())) }
+    (R.ok, store) then { return (R.ok, Engine.new(store, [], Map.new())) }
   }
 }
 
@@ -1351,7 +1351,7 @@ def open(path String) (R, Engine) {
 def open_locked(path String, locks LockClient) (R, Engine) {
   case record.open(path) {
     (R.error, why) then { return (R.error, "XX000: " + "open: " + why) }
-    (R.ok, store) then { return (R.ok, Engine.new(store, [locks], [], Map.new())) }
+    (R.ok, store) then { return (R.ok, Engine.new(store, [locks], Map.new())) }
   }
 }
 
@@ -1365,13 +1365,13 @@ interface LockClient {
   def release(table String) Void
 }
 
-struct Engine {
-  def init(store record.Store, locks Array[LockClient], txn Array[record.Txn], held Map[String, Bool]) {
+class Engine {
+  def init(store record.Store, locks Array[LockClient], held Map[String, Bool]) {
     self.store = store
     self.locks = locks
-    self.txn = Box.new(txn)
+    self.txn record.Txn? = P.none
     self.held = held
-    self.closed = Box.new(false)
+    self.closed = false
   }
 
   // Parses and dispatches one statement. BEGIN/COMMIT/ROLLBACK move the
@@ -1480,7 +1480,7 @@ struct Engine {
     case self.store.begin() {
       (R.error, why) then { return (R.error, record_error(why)) }
       (R.ok, txn) then {
-        self.txn.replace([txn])
+        self.txn = txn
         return (R.ok, Result.new("BEGIN", [], [], [], ""))
       }
     }
@@ -1497,7 +1497,7 @@ struct Engine {
         return (R.error, record_error(why))
       }
       (R.ok, _) then {
-        self.txn.replace([])
+        self.txn = P.none
         self.release_locks()
         return (R.ok, Result.new("COMMIT", [], [], [], ""))
       }
@@ -1519,17 +1519,21 @@ struct Engine {
         (R.error, _) then {}
         (R.ok, _) then {}
       }
-      self.txn.replace([])
+      self.txn = P.none
     }
     self.release_locks()
   }
 
   def in_tx() Bool {
-    return self.txn.read().length() == 1
+    return !(self.txn == P.none)
   }
 
   def current_txn() record.Txn {
-    return self.txn.read()[0]
+    const txn = self.txn
+    if txn.is(record.Txn) {
+      return txn
+    }
+    raise Exception.new(message: "engine: no transaction in progress")
   }
 
   def acquire(table String) (R, Bool) {
@@ -2127,18 +2131,18 @@ struct Engine {
   }
 
   def close() {
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "engine: close: already closed")
     }
     if self.in_tx() {
       self.abort_tx()
     }
     self.store.close()
-    self.closed.replace(true)
+    self.closed = true
   }
 
   def live() {
-    if self.closed.read() {
+    if self.closed {
       raise Exception.new(message: "engine: the engine is closed")
     }
   }
@@ -2450,22 +2454,22 @@ def resolve_aggregate_call(call sql.FuncCall, display_in String, table record.Ta
 // real and double in a Float64); min and max keep the extreme value.
 // A sum, avg, min, or max over no rows answers NULL, PostgreSQL's
 // rule; count answers 0.
-struct AggState {
+class AggState {
   def init(name String, star Bool, arg TExpr, t ValType) {
     self.name = name
     self.star = star
     self.arg = arg
     self.t = t
-    self.rows = Box.new(0)
-    self.sum_i = Box.new(0)
-    self.sum_f = Box.new(0.0)
-    self.seen = Box.new(false)
-    self.best = Box.new(null_value_of(t))
+    self.rows = 0
+    self.sum_i = 0
+    self.sum_f = 0.0
+    self.seen = false
+    self.best = null_value_of(t)
   }
 
   def step(row Array[record.Value]) (R, Bool) {
     if self.star {
-      self.rows.replace(self.rows.read() + 1)
+      self.rows = self.rows + 1
       return (R.ok, true)
     }
     case self.arg.eval(row) {
@@ -2475,33 +2479,33 @@ struct AggState {
           return (R.ok, true)
         }
         if self.name == "count" {
-          self.rows.replace(self.rows.read() + 1)
+          self.rows = self.rows + 1
           return (R.ok, true)
         }
         if self.name == "sum" || self.name == "avg" {
-          self.seen.replace(true)
+          self.seen = true
           if self.t == ValType.bigint {
-            self.sum_i.replace(self.sum_i.read() + v.as_i64())
+            self.sum_i = self.sum_i + v.as_i64()
           } else {
-            self.sum_f.replace(self.sum_f.read() + v.as_f64())
+            self.sum_f = self.sum_f + v.as_f64()
           }
           if self.name == "avg" {
-            self.rows.replace(self.rows.read() + 1)
+            self.rows = self.rows + 1
           }
           return (R.ok, true)
         }
         // min and max
-        if !self.seen.read() {
-          self.seen.replace(true)
-          self.best.replace(v)
+        if !self.seen {
+          self.seen = true
+          self.best = v
           return (R.ok, true)
         }
-        case compare_values(v, self.best.read(), self.t) {
+        case compare_values(v, self.best, self.t) {
           (R.error, why) then { return (R.error, why) }
           (R.ok, order) then {
             if (self.name == "min" && order < 0) ||
                (self.name == "max" && order > 0) {
-              self.best.replace(v)
+              self.best = v
             }
             return (R.ok, true)
           }
@@ -2512,24 +2516,24 @@ struct AggState {
 
   def result() (R, record.Value) {
     if self.name == "count" {
-      return (R.ok, record.bigint(self.rows.read()))
+      return (R.ok, record.bigint(self.rows))
     }
     if self.name == "sum" || self.name == "avg" {
-      if !self.seen.read() {
+      if !self.seen {
         return (R.ok, null_value_of(self.t))
       }
       if self.name == "avg" {
-        return (R.ok, record.double(self.sum_f.read() / self.rows.read().to_float64()))
+        return (R.ok, record.double(self.sum_f / self.rows.to_float64()))
       }
       if self.t == ValType.bigint {
-        return (R.ok, record.bigint(self.sum_i.read()))
+        return (R.ok, record.bigint(self.sum_i))
       }
-      return (R.ok, record.double(self.sum_f.read()))
+      return (R.ok, record.double(self.sum_f))
     }
-    if !self.seen.read() {
+    if !self.seen {
       return (R.ok, null_value_of(self.t))
     }
-    return (R.ok, self.best.read())
+    return (R.ok, self.best)
   }
 }
 

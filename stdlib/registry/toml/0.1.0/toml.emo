@@ -495,7 +495,7 @@ def table(entries Array[(String, Toml)]) Toml {
 def decode(text String) (R, Toml) {
   const data = text.to_bytes()
   const root = new_table_node(TOrigin.theader)
-  root.declared.replace(true)
+  root.declared = true
   case parse_doc(data, 0, root, root, 0) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, _) then { return (R.ok, to_toml(root)) }
@@ -829,16 +829,16 @@ def define_std_header(root TTbl, keys Array[String], at Int64) (R, TTbl) {
       const k = keys[keys.length() - 1]
       if parent.children.has(k) == false {
         const child = new_table_node(TOrigin.theader)
-        child.declared.replace(true)
+        child.declared = true
         parent.children.set(k, child)
         return (R.ok, child)
       }
       const child = parent.children.get(k)
       if child.origin == TOrigin.theader {
-        if child.declared.read() {
+        if child.declared {
           return (R.error, err(at, "table `" + key_text(keys, 0) + "` is defined twice"))
         }
-        child.declared.replace(true)
+        child.declared = true
         return (R.ok, child)
       }
       if child.origin == TOrigin.tarray {
@@ -891,10 +891,10 @@ def define_array_header(root TTbl, keys Array[String], at Int64) (R, TTbl) {
 // order, so the decoded tree reads back in document order.
 enum TOrigin { tvalue, theader, tdotted, tarray }
 
-struct TTbl {
+class TTbl {
   def init(origin TOrigin, value Toml) {
     self.origin = origin
-    self.declared = Box.new(false)
+    self.declared = false
     self.children = empty_children()
     self.elements = empty_elements()
     self.value = value
@@ -2229,7 +2229,7 @@ def parse_more_items(data Bytes, pos Int64, depth Int64, acc Array[Toml]) (R, (A
 // allowed. Nothing outside the braces ever reaches in.
 def parse_inline_table(data Bytes, pos Int64, depth Int64) (R, (Toml, Int64)) {
   const root = new_table_node(TOrigin.theader)
-  root.declared.replace(true)
+  root.declared = true
   case parse_inline_entries(data, pos + 1, depth + 1, root) {
     (R.error, why) then { return (R.error, why) }
     (R.ok, ir) then { return (R.ok, (to_toml(ir[0]), ir[1])) }

@@ -8,11 +8,11 @@ Ruby 的优雅**。
 Emo 借的是 Go 的**机制**，保留的是自己的**外表**。让一门语言小而可预测
 的那些机制都在这里：
 
-- **声明只有一种写法。** 函数和方法用 `def`，值类型用 `struct`，契约用
-  `interface`，封闭集合用 `enum`，无状态函数组用 `emo`。每个调用都有
-  括号。
-- **结构化接口，没有继承。** 一个 struct 只要方法对得上就满足接口;没有
-  `implements` 子句，没有父 struct，也没有方法提升。复用来自组合与鸭子类型
+- **声明只有一种写法。** 函数和方法用 `def`，不可变值类型用 `struct`，可变引用
+  对象用 `class`，契约用 `interface`，封闭集合用 `enum`，无状态函数组用 `emo`。
+  每个调用都有括号。
+- **结构化接口，没有继承。** 一个 struct 或 class 只要方法对得上就满足接口;没有
+  `implements` 子句，没有父类型，也没有方法提升。复用来自组合与鸭子类型
   的函数。
 - **一套模块系统。** 目录树就是模块树;包是模块前缀;`internal/` 是唯一
   的隐私规则。没有 import 列表，没有 export 列表，也没有可见性关键字。
@@ -53,8 +53,8 @@ WebAssembly 与裸机 `riscv64`。
   作为最后一个实参——回调、迭代与 UI 树背后的唯一记法。
 - **谓词读起来就是谓词。** 名字以 `?` 结尾的方法回答 `Bool`：
   `user.is_older?()`、`ticket.available?()`。
-- **值类型就是值。** 实例不可变;"修改"一个值的方法返回新实例，相等是
-  结构相等。
+- **值类型就是值，class 就是对象。** struct 实例不可变;"修改"一个值的方法返回新实例，
+  相等是结构相等。class 实例拥有身份、可写字段，`==` 按身份比较，可选引用用 `P.none`。
 - **`case` 是一门模式语言。** 枚举成员（`.red` 或 `Color.red`）、字面量与
   元组按形状匹配，`default` 兜底剩下的值，并带 `when` 守卫;糖形式(`:chain`、`:foreach`、`:when`、`:raise`)
   缩短普通代码已经能写出的形状。
@@ -78,7 +78,7 @@ Markdown;其中三套同时嵌入编译器二进制。
 | [`docs/intro/`](intro/) | 语言：语法、类型、模块、包、并发、网络、配置、测试、原生构建、宏，以及语言导览;`emo man` 输出这些页面 |
 | [`docs/lang/`](lang/) | 语言的核心结构，一种一页——`Array`、`ArrayBuilder`、`Atomic`、`Box`、`Bytes`、`List`、`Map`、`String`、`Tuple`：接口、什么会被拒绝，以及跨进程时的行为;`emo man` 输出这些页面 |
 | [`docs/stdlib.md`](stdlib.md)、[`docs/stdlib/`](stdlib/) | 标准库：每个包的导览，然后一包一页 API 参考;`emo man` 输出这些页面 |
-| `docs/*-guide.md` | 面向任务的指南：[`httpd-guide`](httpd-guide.md)、[`emosh-guide`](emosh-guide.md)、[`plot-guide`](plot-guide.md)、[`playwright-guide`](playwright-guide.md)、[`macro-guide`](macro-guide.md)、[`emo-testing-guide`](emo-testing-guide.md) |
+| `docs/*-guide.md` 与 [`docs/box-and-class.md`](box-and-class.md) | 面向任务的指南：[`httpd-guide`](httpd-guide.md)、[`emosh-guide`](emosh-guide.md)、[`plot-guide`](plot-guide.md)、[`playwright-guide`](playwright-guide.md)、[`macro-guide`](macro-guide.md)、[`emo-testing-guide`](emo-testing-guide.md)、[`box-and-class`](box-and-class.md) |
 | [`docs/emo-ui/intro.md`](emo-ui/intro.md) | EmoUI 入门指南 |
 | [`docs/c-backend.md`](c-backend.md)、[`demo-targets.md`](demo-targets.md)、[`runtime-and-freestanding.md`](runtime-and-freestanding.md)、[`toolchain.md`](toolchain.md)、[`toolchain-distribution.md`](toolchain-distribution.md)、[`lsp.md`](lsp.md)、[`gc-heap.md`](gc-heap.md) | 目标、运行时、工具链、编辑器支持与 GC 堆 |
 | [`docs/reserved_words.md`](reserved_words.md)、[`numeric-width.md`](numeric-width.md)、[`var-escape.md`](var-escape.md)、[`raw-memory.md`](raw-memory.md)、[`atomics.md`](atomics.md) | 语言的参考脚注 |
@@ -146,6 +146,7 @@ Wasm，并由 `just tour` 逐字节比较输出，所以正文不会和语言脱
 | 如果你想…… | 读 |
 | --- | --- |
 | 开始学这门语言 | [`docs/intro/tour.md`](intro/tour.md)，然后 [`docs/intro/syntax.md`](intro/syntax.md) |
+| 在 `Box`、`class` 与 `struct` 之间做选择 | [`docs/box-and-class.md`](box-and-class.md)、[`docs/lang/box.md`](lang/box.md) |
 | 做一个用户界面 | [`docs/emo-ui/intro.md`](emo-ui/intro.md)，然后是 calculator，再是 [`projects/emo-ui/docs/ui.md`](../../projects/emo-ui/docs/ui.md) |
 | 使用标准库 | [`docs/stdlib.md`](stdlib.md) 与 `emo man <package>` |
 | 研究目标与系统 | [`docs/c-backend.md`](c-backend.md)、[`docs/runtime-and-freestanding.md`](runtime-and-freestanding.md)、[`docs/demo-targets.md`](demo-targets.md)，以及 EmoOS 项目 |
