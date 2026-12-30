@@ -1,6 +1,6 @@
 # Box
 
-`Box` is the language's one mutable cell: a value that holds a single element, read and replaced in place. A `const` never changes and a `var` cannot leave its block; a `Box` is a `const` binding whose *content* changes, which is how state lives longer than one block, and how a closure keeps a counter.
+`Box` is the plain mutable cell: a reference holding a single element, read and replaced in place. A `const` never changes and a `var` cannot leave its block; a `Box` is a `const` binding whose *content* changes, which is how state lives longer than one block, and how a closure keeps a counter. Mutable state with several fields or an identity of its own belongs in a `class` with ordinary writable fields instead.
 
 ## The surface
 
@@ -90,16 +90,15 @@ println(bump(cell))
 println(cell.read())
 ```
 
-## Reclamation
-
-The cell a `Box` owns is reclaimed when nothing reaches it. A `replace` releases the value that just left the cell, so a loop that keeps replacing the payload runs in constant memory: at every instant exactly one payload is alive, and the array that left the cell is gone as soon as no binding holds it. When the last holder of the `Box` itself goes away, the cell and its current payload go with it.
-
-
 ```output
 2
 3
 3
 ```
+
+## Reclamation
+
+The cell a `Box` owns is reclaimed when nothing reaches it. A `replace` releases the value that just left the cell, so a loop that keeps replacing the payload runs in constant memory: at every instant exactly one payload is alive, and the array that left the cell is gone as soon as no binding holds it. When the last holder of the `Box` itself goes away, the cell and its current payload go with it.
 
 ## State behind a struct field
 
@@ -124,6 +123,8 @@ println(c.hit())
 ```output
 2
 ```
+
+The struct stays a value type: assignment copies it and `==` compares fields structurally (`Box` compares by content), while the cell inside is shared. When the state itself should be a shared identity-bearing object, declare a `class` and write its mutable fields directly instead of boxing each field.
 
 ## What a box may hold
 
@@ -222,7 +223,8 @@ The first message is the value at the first send; the `replace` that followed st
 
 ## When a box is the right cell
 
-- One value that several functions or branches must change: `Box`.
+- One value that several functions, branches, or closures must change, without declaring a named type: `Box` — a counter a closure keeps, or a single slot shared across helpers.
+- Mutable state with several fields, object identity, or references between objects — tree or linked-list nodes, a stateful stream reader or writer: use a `class` and assign its fields directly (`self.field = value`), with `T?` and `P.none` for optional links. Boxing each field separately is unnecessary once fields are writable.
 - A first-in-first-out run of values: `List`. Values by key: `Map`.
 - A cell reached from contexts that can run *simultaneously* — an interrupt body against the code it interrupted: `Atomic`, whose operations are individually atomic. Sharing a plain `Box` that way is undefined.
 
@@ -230,4 +232,4 @@ The first message is the value at the first send; the `replace` that followed st
 
 - `emo man Atomic` — the synchronized sibling
 - `emo man List` and `emo man Map` — the other mutable containers
-- `docs/intro/syntax.md`, the Mutability section
+- `docs/intro/syntax.md`, the Classes and Mutability sections
