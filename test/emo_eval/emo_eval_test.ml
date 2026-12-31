@@ -969,6 +969,54 @@ mid(1)|}
         Alcotest.(check bool)
           "frames carry spans" true
           (contains_substring hint "test.emo:6:10"));
+    tc "tail calls reuse one trace slot and frames print one per line" (fun () ->
+        let source =
+          {|def descend(n Int64) Int64 {
+  if n == 0 {
+    raise Exception.new(message: "bottom")
+  }
+  return descend(n - 1)
+}
+
+def top() Int64 {
+  return descend(20) + 0
+}
+top()
+|}
+        in
+        let diagnostic = program_err source in
+        Alcotest.(check string) "code" "E3010" (code_of diagnostic);
+        let hint =
+          match diagnostic.Diagnostic.hint with Some h -> h | None -> ""
+        in
+        let lines = String.split_on_char '\n' hint in
+        Alcotest.(check bool)
+          "one frame per line" true
+          (List.for_all
+             (fun l -> contains_substring l "called from `")
+             lines);
+        let descend_frames =
+          List.filter (fun l -> contains_substring l "called from `descend`") lines
+        in
+        Alcotest.(check int) "one descend frame despite 20 tail calls" 1
+          (List.length descend_frames);
+        Alcotest.(check int) "top frame present once" 1
+          (List.length
+             (List.filter (fun l -> contains_substring l "called from `top`") lines));
+        let rendered =
+          Emo_support.Render.render ~hint_limit:20 ~source:""
+            diagnostic
+        in
+        let rlines = String.split_on_char '\n' rendered in
+        if
+          not
+            (List.for_all
+               (fun l ->
+                 if contains_substring l "^" then
+                   not (contains_substring l "called from")
+                 else true)
+               rlines)
+        then Alcotest.fail ("rendered:\n" ^ rendered));
     tc "method frames appear in the chain" (fun () ->
         let diagnostic =
           program_err

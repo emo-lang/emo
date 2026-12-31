@@ -415,7 +415,7 @@ def kind() JsonKind
 def is_null?() Bool
 ```
 
-`JsonArray` 返回 `items()`(`Array[Json]`);`JsonObject` 返回 `entries()`(`Array[(String, Json)]`)和 `get(key)`——重复键后写者胜，缺键抛出。值用工厂构造，键和元素以显式数组给出：
+`JsonArray` 返回 `items()`(`Array[Json]`);`JsonObject` 返回 `entries()`(`Array[(String, Json)]`)和 `get(key)`——重复键后写者胜，缺键抛出。对象上的 `doc["key"]` 与数组上的 `doc[i]` 也可直接索引读取（内部调用 `at(key Any) Json`）；`has(key)` 无异常探测键是否存在（缺键或非对象返回 `false`）。值用工厂构造，键和元素以显式数组给出：
 
 ```emo
 def null() Json

@@ -1646,8 +1646,12 @@ exception Break_signal
 exception Continue_signal
 
 exception
-  Tail_call of closure * (string option * value) list * (string * value) list
-(* callee, arguments, pre-bound extras (a method's `self`) *)
+  Tail_call of
+    closure
+    * (string option * value) list
+    * (string * value) list
+    * Emo_support.Span.t
+(* callee, arguments, pre-bound extras (a method's `self`), call-site span *)
 
 (* `raise <value>` unwinds as an exception; the driver turns an uncaught one
    into an E3010 diagnostic. *)
@@ -1669,11 +1673,10 @@ let exception_data (v : value) : string option =
       | _ -> None)
   | _ -> None
 
-(* Formats an uncaught raise: the value's to_string plus the call chain.
-   [trace_lines] renders one frame per line instead of one comma-separated
-   hint — the test runner reads a failure's stack that way. How many
-   frames show is the renderer's decision ([Render.render ~hint_limit]). *)
-let uncaught_diagnostic ?(trace_lines = false) (v, span, trace) =
+(* Formats an uncaught raise: the value's to_string plus the call chain,
+   one frame per line. Render prints a multi-line hint under the excerpt
+   and caps how many frames show via [Render.render ~hint_limit]. *)
+let uncaught_diagnostic (v, span, trace) =
   let hint =
     match trace with
     | [] -> None
@@ -1685,9 +1688,7 @@ let uncaught_diagnostic ?(trace_lines = false) (v, span, trace) =
                 (Emo_support.Span.to_string s))
             trace
         in
-        Some
-          (if trace_lines then String.concat "\n" frames
-           else String.concat ", " frames)
+        Some (String.concat "\n" frames)
   in
   let message =
     match exception_data v with
@@ -2548,6 +2549,13 @@ and index_value env span b i =
   | Tuple xs, _ ->
       let xs = Array.of_list xs in
       xs.(at (Array.length xs))
+  | Instance obj as v, _ when Frame_tbl.mem obj.istruct.cmethods "at" ->
+      call_method_value env span v "at"
+        {
+          ma_count = 1;
+          ma_named = (fun _ -> [ (None, i) ]);
+          ma_positional = (fun _ -> [ i ]);
+        }
   | v, _ ->
       error span "E3001"
         (Printf.sprintf "%s does not support indexing" (type_name v))
@@ -5933,7 +5941,7 @@ and compile_stmt d scope ~tail s : scode =
                     | Some closure ->
                         let vals = args.ma_named env in
                         raise
-                          (Tail_call (closure, vals, [ ("self", Instance i) ]))
+                          (Tail_call (closure, vals, [ ("self", Instance i) ], span))
                     | None ->
                         ignore (call_method_value env span base mname args))
                 | _ -> ignore (call_method_value env span base mname args)))
@@ -5947,7 +5955,7 @@ and compile_stmt d scope ~tail s : scode =
             match ccallee env with
             | ArrowBlock closure ->
                 let vals = args.ma_named env in
-                raise (Tail_call (closure, vals, []))
+                raise (Tail_call (closure, vals, [], span))
             | not_a_closure ->
                 ignore (apply not_a_closure span (args.ma_named env)))
       | _ ->
@@ -6064,7 +6072,7 @@ and compile_stmt d scope ~tail s : scode =
                     | Some closure ->
                         let vals = args.ma_named env in
                         raise
-                          (Tail_call (closure, vals, [ ("self", Instance i) ]))
+                          (Tail_call (closure, vals, [ ("self", Instance i) ], span))
                     | None ->
                         raise
                           (Return_signal
@@ -6083,7 +6091,7 @@ and compile_stmt d scope ~tail s : scode =
             match ccallee env with
             | ArrowBlock closure ->
                 let vals = args.ma_named env in
-                raise (Tail_call (closure, vals, []))
+                raise (Tail_call (closure, vals, [], span))
             | not_a_closure ->
                 raise
                   (Return_signal (apply not_a_closure span (args.ma_named env)))
@@ -6318,48 +6326,50 @@ and run_code closure span frame (code : scode array) : value =
 and eval_body closure span args =
   eval_frame closure (bind_params closure span args) span
 
-(* The hand unrolled [Fun.protect]: the finally pop rides the two
-   handlers instead of [protect]'s per-call [Left/Right] wrapper and
-   closure pair, so a call allocates nothing but its [call_trace] cons —
-   the per-call tax the interpreter's every function call used to pay.
-   The body replays from its staged array ([body_code] stages on first
-   call, keyed on the body itself); a [Tail_call] rebinds callee,
-   arguments, and any extras (a method's `self`), and iterates in place —
-   the OCaml stack stays flat however long the Emo-level recursion runs. *)
+(* One [call_trace] entry per live Emo frame: pushed once here and
+   popped once on normal return or escape. A [Tail_call] replaces the
+   frame's head entry (with the new callee and call-site span) instead of
+   consing another one, while the loop itself stays an OCaml tail call —
+   flat OCaml stack and an exact Emo stack trace alike. The body replays
+   from its staged array ([body_code] stages on first call, keyed on the
+   body itself). *)
 and eval_frame closure frame span =
-  let rec loop closure frame =
-    call_trace := (closure.def_name, span) :: !call_trace;
-    let v =
+  call_trace := (closure.def_name, span) :: !call_trace;
+  let rec loop closure frame span =
+    call_trace := (closure.def_name, span) :: List.tl !call_trace;
+    let outcome =
       try
-        try
-          let code =
-            match closure.code with
-            | Some c -> c
-            | None ->
-                let c = body_code closure in
-                closure.code <- Some c;
-                c
-          in
-          run_code closure span frame code
-        with
-        | Return_signal v -> v
-        | Break_signal | Continue_signal ->
-            (* The checker refuses `break` outside a loop and across a
-               closure; this is the boundary for anything unchecked. *)
-            error span "E3014"
-              "`break` and `continue` leave a loop; none encloses this call"
-        | Tail_call (c, args, extras) ->
-            let frame = bind_params c span args in
-            List.iter (fun (k, v) -> define frame k ~mutable_:false v) extras;
-            loop c frame
-      with e ->
-        call_trace := List.tl !call_trace;
-        raise e
+        let code =
+          match closure.code with
+          | Some c -> c
+          | None ->
+              let c = body_code closure in
+              closure.code <- Some c;
+              c
+        in
+        `Done (run_code closure span frame code)
+      with
+      | Return_signal v -> `Done v
+      | Break_signal | Continue_signal ->
+          (* The checker refuses `break` outside a loop and across a
+             closure; this is the boundary for anything unchecked. *)
+          error span "E3014"
+            "`break` and `continue` leave a loop; none encloses this call"
+      | Tail_call (c, args, extras, cspan) -> `Next (c, args, extras, cspan)
     in
-    call_trace := List.tl !call_trace;
-    v
+    match outcome with
+    | `Done v ->
+        call_trace := List.tl !call_trace;
+        v
+    | `Next (c, args, extras, cspan) ->
+        let frame = bind_params c cspan args in
+        List.iter (fun (k, v) -> define frame k ~mutable_:false v) extras;
+        loop c frame cspan
   in
-  loop closure frame
+  try loop closure frame span
+  with e ->
+    call_trace := List.tl !call_trace;
+    raise e
 
 and eval_stmt ?(tail = false) env s =
   count_step ();
@@ -6388,7 +6398,7 @@ and eval_stmt ?(tail = false) env s =
                         (arg_name, eval_expr env arg_value))
                       arg_exprs
                   in
-                  raise (Tail_call (closure, args, [ ("self", Instance i) ]))
+                  raise (Tail_call (closure, args, [ ("self", Instance i) ], span))
               | None ->
                   ignore
                     (call_method_value env span base mname
@@ -6406,7 +6416,7 @@ and eval_stmt ?(tail = false) env s =
                     (arg_name, eval_expr env arg_value))
                   arg_exprs
               in
-              raise (Tail_call (closure, args, []))
+              raise (Tail_call (closure, args, [], span))
           | not_a_closure ->
               let args =
                 List.map
@@ -6499,7 +6509,7 @@ and eval_stmt ?(tail = false) env s =
                         (arg_name, eval_expr env arg_value))
                       arg_exprs
                   in
-                  raise (Tail_call (closure, args, [ ("self", Instance i) ]))
+                  raise (Tail_call (closure, args, [ ("self", Instance i) ], span))
               | None ->
                   raise
                     (Return_signal
@@ -6520,7 +6530,7 @@ and eval_stmt ?(tail = false) env s =
                     (arg_name, eval_expr env arg_value))
                   arg_exprs
               in
-              raise (Tail_call (closure, args, []))
+              raise (Tail_call (closure, args, [], span))
           | not_a_closure ->
               raise
                 (Return_signal

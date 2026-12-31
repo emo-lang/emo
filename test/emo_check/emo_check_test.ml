@@ -194,6 +194,60 @@ println(v.to_string())|}
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics);
         Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a struct or interface with an at method supports indexing" (fun () ->
+        let ok =
+          check
+            {|interface Reader {
+  def at(key String) String
+}
+
+struct Dict {
+  def init(v String) {
+    self.v = v
+  }
+  def at(key String) String {
+    return self.v + key
+  }
+}
+
+def read(r Reader) String {
+  return r["a"]
+}
+
+const d = Dict.new("v")
+const s String = d["k"]
+println(read(d))
+|}
+        in
+        if List.length ok <> 0 then
+          Alcotest.fail ("codes: " ^ codes_dump ok);
+        let ret_bad =
+          check
+            "struct D {\n  def at(k String) String { return k }\n}\nconst n Int64 = D.new()[\"x\"]"
+        in
+        Alcotest.(check bool) "return type checked" true (has_code ret_bad "E4004"));
+    tc "at-method indexing refuses bad keys and non-indexables" (fun () ->
+        let bad_key =
+          check
+            "struct D {\n  def at(k String) String { return k }\n}\nprintln(D.new()[0])"
+        in
+        Alcotest.(check bool) "bad key type" true (has_code bad_key "E4004");
+        let no_at =
+          check "struct Plain {}\nprintln(Plain.new()[0])"
+        in
+        Alcotest.(check bool) "no at method" true (has_code no_at "E4004");
+        let map_idx = check "const m = { \"a\": 1 }\nprintln(m[\"a\"])" in
+        Alcotest.(check string)
+          "map keeps its own error"
+          "a Map does not support indexing; use `get`"
+          (match map_idx with
+          | d :: _ -> d.Diagnostic.message
+          | [] -> "");
+        let assign_bad =
+          check
+            "struct D {\n  def at(k Int64) String { return \"x\" }\n}\nvar d = D.new()\nd[0] = \"y\""
+        in
+        Alcotest.(check bool) "index assign refused" true (has_code assign_bad "E4004"));
     tc "indexing a function asks for the call" (fun () ->
         let diagnostics =
           check {|def f() Array[String] {
@@ -2649,6 +2703,48 @@ ref_new()|}
 
 let cross_module_tests =
   [
+    tc "a dotted arrow parameter type must exist in its module" (fun () ->
+        let check_ws lib_src ws_src =
+          let u_lib =
+            ( [ "lib" ],
+              Emo_parser.parse_program ~file:"lib.emo" ~source:lib_src )
+          in
+          let u_ws =
+            ( [ "ws" ], Emo_parser.parse_program ~file:"ws.emo" ~source:ws_src )
+          in
+          let program, _ =
+            Emo_check.preregister_types ~packages:[] ~package_deps:[] ~aliases:[]
+              ~units:[ u_lib; u_ws ]
+          in
+          Emo_check.check_module ~modules:[ [ "lib" ]; [ "ws" ] ]
+            ~current:[ "ws" ] ~program (snd u_ws)
+        in
+        let lib_int = "enum Num { one }\ndef helper() Int64 { return 1 }\n" in
+        let bad_diags, bad_refs, _ =
+          check_ws lib_int
+            "struct Boxer {\n  def f() Int64 {\n    return [1].map() -> (item lib.Coin) { return 1 }.length()\n  }\n}"
+        in
+        if not (has_code bad_diags "E4005") then
+          Alcotest.fail ("expected E4005, got: " ^ codes_dump bad_diags);
+        Alcotest.(check string) "names bad type" "unknown type `lib.Coin`"
+          (message_of bad_diags "E4005");
+        Alcotest.(check int) "no phantom dependency edge" 0
+          (List.length (List.filter (fun r -> r = [ "lib" ]) bad_refs));
+        let bare_diags, _, _ =
+          check_ws lib_int
+            "struct Boxer {\n  def f() Int64 {\n    return [1].map() -> (item ExternalCb) { return 1 }.length()\n  }\n}"
+        in
+        Alcotest.(check int) "bare external callback type stays lenient" 0
+          (List.length bare_diags);
+        let good_diags, good_refs, _ =
+          check_ws lib_int
+            "struct Boxer {\n  def f() Int64 {\n    return [lib.Num.one].map() -> (item lib.Num) { return 1 }.length()\n  }\n}"
+        in
+        if good_diags <> [] then
+          Alcotest.fail
+            ("expected clean qualified arrow type, got: " ^ codes_dump good_diags);
+        Alcotest.(check bool) "real type reference records module edge" true
+          (List.exists (fun r -> r = [ "lib" ]) good_refs));
     tc "a type declaration names another module's type" (fun () ->
         let diagnostics =
           check_program

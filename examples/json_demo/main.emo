@@ -86,3 +86,18 @@ plain.set("mixed", List.new(mixed_items))
 println(json.encode(open_map(plain)))
 println(json.encode(plain.get("inner")))
 println(json.encode_pretty(open_map(plain)))
+
+// ---- a Json value reads with [key] or [index] directly ----
+println(doc["name"].as_string())
+println(doc["tags"][0].as_string())
+println(doc["city"]["name"].as_string())
+println(json.array([json.int64(5)])[0].as_int64())
+const tag_array Array[json.Json] = doc["tags"].items()
+println(tag_array.length())
+println(tag_array[1].as_string())
+
+// ---- probing a key with has never raises ----
+println(doc.has("name"))
+println(doc.has("missing"))
+println(doc.get("tags").has("name"))
+println(doc.get("note").has("name"))

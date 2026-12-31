@@ -2095,7 +2095,7 @@ let run_tests ?(fail_fast = false) ?(on_warning = print_warning) () :
            with
            | Emo_eval.Emo_raise (v, s, trace) ->
                Error
-                 (Emo_eval.uncaught_diagnostic ~trace_lines:true (v, s, trace))
+                 (Emo_eval.uncaught_diagnostic (v, s, trace))
            | Emo_eval.Error d -> Error d
          in
          match loaded with
@@ -2158,7 +2158,7 @@ let run_tests ?(fail_fast = false) ?(on_warning = print_warning) () :
                            with
                            | Emo_eval.Emo_raise (v, s, trace) ->
                                Failed
-                                 (Emo_eval.uncaught_diagnostic ~trace_lines:true
+                                 (Emo_eval.uncaught_diagnostic
                                     (v, s, trace))
                            | Emo_eval.Error d -> Errored d)
                      in

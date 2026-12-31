@@ -56,7 +56,7 @@ let locked_guard ~(locked : bool) : int option =
               Some 66))
 
 let render_diagnostic source diagnostic =
-  prerr_endline (Emo_support.Render.render ~source diagnostic)
+  prerr_endline (Emo_support.Render.render ~hint_limit:20 ~source diagnostic)
 
 (* Runs one file through the lex → parse → evaluate pipeline and prints every
    stage's diagnostics. Exit codes: 0 success, 1 uncaught exception,
@@ -76,8 +76,8 @@ let render_errors ~(color : bool) ~(error_limit : int)
   | _ ->
       let source = Sys.getcwd () in
       prerr_endline
-        (Emo_support.Render.render_all ~color ~limit:(Some error_limit) ~source
-           diagnostics)
+        (Emo_support.Render.render_all ~color ~hint_limit:20 ~limit:(Some error_limit)
+           ~source diagnostics)
 
 (* Renders one warning: the checker's verdict that refuses nothing, on
    stderr while the command goes on. *)
@@ -1348,7 +1348,7 @@ let repl_loop ~(prompt : bool) ~(input : string -> answer)
   Emo_project.install_hooks session;
   let env = Emo_eval.global_env () in
   let evaluate source =
-    let render d = output (Emo_support.Render.render ~source d ^ "\n") in
+    let render d = output (Emo_support.Render.render ~hint_limit:20 ~source d ^ "\n") in
     match Emo_parser.parse_program_with_diagnostics ~file:"<repl>" ~source with
     | exception Emo_lexer.Error diagnostic -> render diagnostic
     | _, first :: rest ->

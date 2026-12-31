@@ -19,10 +19,11 @@ enum JsonKind { jnull, jbool, jint, jfloat, jstring, jarray, jobject }
 
 // The accessors live on the interface, so a payload is one call away
 // without asking what it is: `get` reads an object's value (every kind
-// answers — the non-objects raise), and the scalar `as_*` accessors
-// answer with the payload or raise on a kind mismatch. Container
-// traversal beyond `get` — `items`, `entries` — stays on the concrete
-// structs behind `is()` narrowing.
+// answers — the non-objects raise), `at` backs `x[k]` indexing, and the
+// scalar `as_*` accessors answer with the payload or raise on a kind
+// mismatch. `items` and `entries` return the underlying system
+// `Array[Json]` and `Array[(String, Json)]` directly, raising on the
+// wrong kind — no narrowing to `JsonArray` or `JsonObject` needed.
 interface Json {
   def kind() JsonKind
   def is_null?() Bool
@@ -33,6 +34,10 @@ interface Json {
   def as_float64() Float64
   def as_string() String
   def get(key String) Json
+  def at(key Any) Json
+  def has(key String) Bool
+  def items() Array[Json]
+  def entries() Array[(String, Json)]
 }
 
 struct JsonNull {
@@ -78,6 +83,14 @@ struct JsonNull {
 
   def get(key String) Json {
     :raise "json: expected an object, got null"
+  }
+
+  def has(key String) Bool {
+    return false
+  }
+
+  def at(key Any) Json {
+    :raise "json: expected an object or an array, got null"
   }
 }
 
@@ -132,6 +145,14 @@ struct JsonBool {
   def get(key String) Json {
     :raise "json: expected an object, got true or false"
   }
+
+  def has(key String) Bool {
+    return false
+  }
+
+  def at(key Any) Json {
+    :raise "json: expected an object or an array, got true or false"
+  }
 }
 
 struct JsonInt {
@@ -178,6 +199,14 @@ struct JsonInt {
   def get(key String) Json {
     :raise "json: expected an object, got an integer"
   }
+
+  def has(key String) Bool {
+    return false
+  }
+
+  def at(key Any) Json {
+    :raise "json: expected an object or an array, got an integer"
+  }
 }
 
 struct JsonFloat {
@@ -223,6 +252,14 @@ struct JsonFloat {
   }
   def get(key String) Json {
     :raise "json: expected an object, got a number"
+  }
+
+  def has(key String) Bool {
+    return false
+  }
+
+  def at(key Any) Json {
+    :raise "json: expected an object or an array, got a number"
   }
 }
 
@@ -273,6 +310,14 @@ struct JsonString {
   }
   def get(key String) Json {
     :raise "json: expected an object, got a string"
+  }
+
+  def has(key String) Bool {
+    return false
+  }
+
+  def at(key Any) Json {
+    :raise "json: expected an object or an array, got a string"
   }
 }
 
@@ -329,6 +374,17 @@ struct JsonArray {
 
   def get(key String) Json {
     :raise "json: expected an object, got an array"
+  }
+
+  def has(key String) Bool {
+    return false
+  }
+
+  def at(key Any) Json {
+    if key.is(Int64) {
+      return self.items[key]
+    }
+    :raise "json: an array index must be an Int64"
   }
 }
 
@@ -387,6 +443,18 @@ struct JsonObject {
   // A missing key is a mistake and raises.
   def get(key String) Json {
     return lookup(self.entries, key, self.entries.length() - 1)
+  }
+
+  // Whether the object carries `key` — never raises on a missing key.
+  def has(key String) Bool {
+    return has_key(self.entries, key, self.entries.length() - 1)
+  }
+
+  def at(key Any) Json {
+    if key.is(String) {
+      return self.get(key)
+    }
+    :raise "json: an object key must be a String"
   }
 }
 
@@ -610,6 +678,17 @@ def parse_more_entries(data Bytes, pos Int64, depth Int64, acc Array[(String, Js
     return (R.ok, (acc, gp + 1))
   }
   return (R.error, err(gp, "expected `,` or `}`"))
+}
+
+def has_key(entries Array[(String, Json)], key String, i Int64) Bool {
+  if i < 0 {
+    return false
+  }
+  const pair = entries[i]
+  if pair[0] == key {
+    return true
+  }
+  return has_key(entries, key, i - 1)
 }
 
 def lookup(entries Array[(String, Json)], key String, i Int64) Json {

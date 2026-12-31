@@ -618,8 +618,13 @@ and lower_expr env (e : Ast.expr) : expr =
                         ety = type_of env e.Ast.span;
                         desc = Field_read { obj = lower_expr env inner; name };
                       }))))
-  | Ast.Index (base, index) ->
-      expr (Index (lower_expr env base, lower_expr env index))
+  | Ast.Index (base, index) -> (
+      match type_of env base.Ast.span with
+      | Emo_check.InterfaceType _ | Emo_check.StructType _ ->
+          let self_ir = lower_expr env base in
+          let arg_irs = [ lower_expr env index ] in
+          expr (Method { self_ = self_ir; name = "at"; args = arg_irs })
+      | _ -> expr (Index (lower_expr env base, lower_expr env index)))
   | Ast.Call (callee, args) -> lower_call env e.Ast.span callee args
   | Ast.Arrow_block (params, body) ->
       {

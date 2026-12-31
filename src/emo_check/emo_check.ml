@@ -560,27 +560,33 @@ let resolve_type_ref ctx span (ref_ : string) : t option =
     match owner with
     | None -> None
     | Some owner ->
-        (* A qualified type reference loads the owning module like a value
-           reference does, so it rides the same graph (CHECK.md, E5003): a
-           type annotation that records no edge leaves a package one value
-           reference away from a cycle it cannot see. The current module
-           resolving to itself is not an edge — a self-loop is not a
-           cycle. *)
-        if owner <> ctx.current then ctx.refs := owner :: !(ctx.refs);
         check_internal_type_path ctx span owner;
         let q = qualify_path owner name in
-        if Hashtbl.mem ctx.structs q then Some (struct_instance_type ctx q)
-        else if Hashtbl.mem ctx.classes q then Some (class_instance_type ctx q)
-        else if Hashtbl.mem ctx.interfaces q then Some (InterfaceType q)
-        else if Hashtbl.mem ctx.enums q then Some (EnumType q)
-        else None
+        let found =
+          if Hashtbl.mem ctx.structs q then Some (struct_instance_type ctx q)
+          else if Hashtbl.mem ctx.classes q then Some (class_instance_type ctx q)
+          else if Hashtbl.mem ctx.interfaces q then Some (InterfaceType q)
+          else if Hashtbl.mem ctx.enums q then Some (EnumType q)
+          else None
+        in
+        (* A qualified type reference loads the owning module like a value
+           reference does, so it rides the same graph (CHECK.md, E5003) — but
+           only when the type exists there. A phantom type must not draw a
+           module edge that can manufacture an E5003 cycle on top of the
+           E4005 it already reports. A self-reference is not an edge. *)
+        (match found with
+        | Some _ when owner <> ctx.current -> ctx.refs := owner :: !(ctx.refs)
+        | _ -> ());
+        found
 
 (* Type declarations resolve names through the collected declarations; an
    unknown name is a certain error (the declaration can never hold). *)
-(* [lenient] marks block-parameter positions: a name unknown in this
-   module may name a type from the library consuming the block, and
-   cross-module types stay unchecked this step — so it narrows to Unknown
-   instead of reporting E4005. Definitions stay strict. *)
+(* [lenient] marks block-parameter positions: a bare name unknown in this
+   module may name a type from the library consuming the block, so a bare
+   unknown name narrows to Unknown instead of reporting E4005. A dotted
+   `module.Type` path explicitly names its owner module and must resolve
+   to a declared type there — never silently [Unknown]. Definitions and
+   non-block types are strict on bare names too. *)
 (* The atomic payload scope (CHECK.md, the atomic memory model): the two
    scalars the op set covers, plus `Bytes` — the cell's load, store,
    exchange, and compare_exchange are value-generic, and `Bytes.new`'s
@@ -643,7 +649,7 @@ let rec decl_to_type ?(lenient = false) ctx
         match resolve_type_ref ctx span name with
         | Some t -> t
         | None ->
-            if lenient then Unknown
+            if lenient && fst (split_type_ref name) = [] then Unknown
             else (
               report ctx span "E4005" (Printf.sprintf "unknown type `%s`" name);
               Unknown))
@@ -4045,6 +4051,42 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
                 (Printf.sprintf "the index must be an Int64, got %s"
                    (type_text ctx.current other));
               Unknown)
+      | InterfaceType i -> (
+          let found =
+            match Hashtbl.find_opt ctx.interfaces i with
+            | Some sigs ->
+                List.find_opt (fun (n, _, _) -> String.equal n "at") sigs
+            | None -> None
+          in
+          match found with
+          | Some (_, iptypes, iret) ->
+              check_apply ctx env span (i ^ ".at")
+                (FuncType (iptypes, iret))
+                [ { Ast.arg_name = None; arg_value = index } ]
+          | None ->
+              report ctx span "E4004"
+                (Printf.sprintf "%s does not support indexing"
+                   (type_text ctx.current bt));
+              Unknown)
+      | StructType (c, targs) -> (
+          let found =
+            match Hashtbl.find_opt ctx.structs c with
+            | Some info -> (
+                match List.assoc_opt "at" info.cmethods with
+                | Some mi -> Some (info, mi)
+                | None -> None)
+            | None -> None
+          in
+          match found with
+          | Some (info, mi) ->
+              check_apply ctx env span (c ^ ".at")
+                (instance_method_type info targs mi)
+                [ { Ast.arg_name = None; arg_value = index } ]
+          | None ->
+              report ctx span "E4004"
+                (Printf.sprintf "%s does not support indexing"
+                   (type_text ctx.current bt));
+              Unknown)
       | Unknown -> Unknown
       | MapType _ ->
           report ctx span "E4004" "a Map does not support indexing; use `get`";
@@ -4157,11 +4199,11 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
           params
       in
       let inner =
-        List.fold_left
-          (fun env p ->
+        List.fold_left2
+          (fun env p (_, vtype) ->
             bind env p.Ast.param_name
               {
-                vtype = decl_to_type ~lenient:true ctx p.Ast.param_type;
+                vtype;
                 is_var = false;
                 depth = env.depth;
                 span = p.Ast.param_type.Ast.type_span;
@@ -4176,7 +4218,7 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
             in_function = true;
             loop_depth = 0;
           }
-          params
+          params param_types
       in
       let sink = ref [] in
       let saved = ctx.ret_sink in

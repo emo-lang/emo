@@ -28,23 +28,43 @@ def as_bool() Bool
 def as_int64() Int64
 def as_float64() Float64
 def as_string() String
+def has(key String) Bool
 ```
 
-Arrays and objects carry their containers on the concrete structs,
-read through `is()` into the struct:
+Arrays and objects read straight into system `Array` values through
+`items()` and `entries()` on the `Json` interface — no `is()` narrowing
+to a wrapper struct needed (or call the wrong kind and raise):
 
 ```emo
 const (R.ok, doc) = json.decode(text)
-if doc.is(json.JsonObject) {
-  println(doc.get("name").as_string())
-  println(doc.get("tags").items().length())
+println(doc.get("name").as_string())
+const tags Array[Json] = doc["tags"].items()   // a plain system Array[Json]
+println(tags.length())
+for var i = 0; i < tags.length(); i = i + 1 {
+  println(tags[i].as_string())
 }
 ```
 
-- `JsonArray` holds `items Array[Json]` and answers `items()`.
-- `JsonObject` holds `entries Array[(String, Json)]` and answers
-  `entries()`; `get(key)` returns the value under `key` — when a key
-  repeats, the last one wins — and raises on a missing key.
+- `Json` itself answers `items() Array[Json]` on arrays, `entries()
+  Array[(String, Json)]` and `get(key)` on objects (duplicate keys
+  last-win, a missing key raises; the wrong kind raises throughout).
+  `JsonArray` and `JsonObject` remain the concrete structs behind
+  those two kinds for callers who narrow with `is()`, but nothing
+  requires naming them.
+- `has(key)` probes a key without raising: it answers `true` only on
+  an object carrying `key`, and `false` on a missing key or on any
+  non-object value (an array, a scalar, `null`). Dynamic documents
+  whose shape varies — e.g. an OKX subscription ack with `event` vs a
+  data push without it — test `if doc.has("event")` first, then call
+  `get(key)` or `doc[key]` inside the branch. `get` and `[key]` keep
+  their strict raise-on-missing behavior.
+- Every `Json` indexes directly: `doc["name"]` on an object reads like
+  `get` (last duplicate wins, a missing key raises), and `doc[0]` on an
+  array returns the element at that `Int64` (out of bounds raises).
+  Both answer a `Json`, so `doc["tags"][0]` or `doc["city"]["name"]`
+  chains without `is()` narrowing. Indexing a scalar, using a
+  non-`Int64` key on an array, or a non-`String` key on an object
+  raises. (`[k]` calls the interface's `at(key Any) Json` method.)
 - Every accessor raises an ordinary Emo exception stating what was
   expected and what was found; `is_null?()` and `kind()` discriminate
   without guessing.

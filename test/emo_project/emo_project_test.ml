@@ -4633,6 +4633,107 @@ println("ok")
                   (contains_substring
                      d.Emo_support.Diagnostic.message fragment))
           cases);
+    tc "json values support string and integer indexing" (fun () ->
+        use_workspace_registry () |> ignore;
+        let manifest =
+          {|package {
+  name = "local/json_index"
+  version = "0.1.0"
+  targets = ["c"]
+
+  deps {
+    "json" = "0.1.0"
+  }
+}
+|}
+        in
+        let entry_for src =
+          with_project
+            [
+              ("package.emo", manifest);
+              ("main.emo", "import \"json\"\n" ^ src);
+            ]
+            "main.emo"
+        in
+        let positive_entry =
+          entry_for
+            "const (R.ok, doc) = json.decode(\"{\\\"name\\\":\\\"okx\\\",\\\"tags\\\":[\\\"a\\\",\\\"b\\\"]}\")\nprintln(doc[\"name\"].as_string())\nprintln(doc[\"tags\"][1].as_string())"
+        in
+        let positive =
+          capture_output (fun () ->
+              Emo_project.run_entry ~entry_file:positive_entry ~check:true
+                ~sched:Emo_project.Own ())
+        in
+        Alcotest.(check string) "indexed output" "okx\nb\n" positive;
+        let cases =
+          [
+            ("const (R.ok, d) = json.decode(\"{\\\"a\\\":1}\")\nprintln(d[\"b\"])", "json: no key `b` in object");
+            ("const (R.ok, d) = json.decode(\"[1]\")\nprintln(d[5])", "index 5 is out of bounds");
+            ("const (R.ok, d) = json.decode(\"[1]\")\nprintln(d[\"x\"])", "json: an array index must be an Int64");
+            ("const (R.ok, d) = json.decode(\"{\\\"a\\\":1}\")\nprintln(d[0])", "json: an object key must be a String");
+            ("const (R.ok, d) = json.decode(\"1\")\nprintln(d[0])", "json: expected an object or an array, got an integer");
+          ]
+        in
+        List.iter
+          (fun (src, fragment) ->
+            let entry = entry_for src in
+            let hit = ref false in
+            (try
+               ignore
+                 (Emo_project.run_entry ~entry_file:entry ~check:true
+                    ~sched:Emo_project.Own ())
+             with
+            | Emo_project.Static_errors ds ->
+                hit :=
+                  List.exists
+                    (fun (d : Emo_support.Diagnostic.t) ->
+                      contains_substring d.message fragment)
+                    ds
+            | Emo_eval.Error d ->
+                hit :=
+                  contains_substring d.Emo_support.Diagnostic.message fragment);
+            Alcotest.(check bool) fragment true !hit)
+          cases);
+    tc "json has probes object keys without raising" (fun () ->
+        use_workspace_registry () |> ignore;
+        let manifest =
+          {|package {
+  name = "local/json_has"
+  version = "0.1.0"
+  targets = ["c"]
+
+  deps {
+    "json" = "0.1.0"
+  }
+}
+|}
+        in
+        let source =
+          {|import "json"
+const (R.ok, ack) = json.decode("{\"event\":\"subscribe\",\"arg\":{\"channel\":\"tickers\"}}")
+const (R.ok, push) = json.decode("{\"arg\":{\"channel\":\"tickers\"},\"data\":[{\"last\":\"41\"}]}")
+println(ack.has("event"))
+println(push.has("event"))
+if push.has("data") {
+  println(push.get("data").at(0).get("last").as_string())
+}
+println(push.get("arg").has("missing"))
+println(push.get("data").has("event"))
+|}
+        in
+        let entry =
+          with_project
+            [ ("package.emo", manifest); ("main.emo", source) ] "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              Emo_project.run_entry ~entry_file:entry ~check:true
+                ~sched:Emo_project.Own ())
+        in
+        Alcotest.(check string)
+          "output"
+          "true\nfalse\n41\nfalse\nfalse\n"
+          output);
   ]
 
 let ffi_tests =
@@ -4858,10 +4959,12 @@ def test_b_pass() {
 
 def level1() {
   level2()
+  expect_equal(1, 1)
 }
 
 def test_stack() {
   level1()
+  expect_equal(1, 1)
 }
 |}
               );

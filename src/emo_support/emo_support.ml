@@ -187,27 +187,32 @@ module Render = struct
     let span_len = max 1 (d.span.stop - d.span.start) in
     let caret_count = max 1 (min span_len (line_len - caret_column)) in
     let carets = styled color color_code (String.make caret_count '^') in
-    (* A one-line hint trails the caret; a multi-line one (the test
-       runner's stack frames) prints under the excerpt, one per line, with
-       [hint_limit] capping how many lines show. *)
+    (* A one-line hint trails the caret; stack frames — even a lone one
+       from an uncaught raise — and any other multi-line hint print under
+       the excerpt, one per line, with [hint_limit] capping how many show. *)
     let caret_tail, hint_lines =
       match d.hint with
       | None -> ("", [])
-      | Some h -> (
-          match String.split_on_char '\n' h with
-          | [ single ] -> (" " ^ single, [])
-          | lines ->
-              let lines =
-                match hint_limit with
-                | Some n when List.length lines > n ->
-                    take n lines
-                    @ [
-                        Printf.sprintf "... %d more frame(s) hidden"
-                          (List.length lines - n);
-                      ]
-                | _ -> lines
-              in
-              ("", List.map (fun line -> blank_gutter ^ " " ^ line) lines))
+      | Some h ->
+          let lines = String.split_on_char '\n' h in
+          let stack_like =
+            match lines with
+            | first :: _ -> String.starts_with ~prefix:"called from `" first
+            | [] -> false
+          in
+          if List.length lines = 1 && not stack_like then (" " ^ h, [])
+          else
+            let lines =
+              match hint_limit with
+              | Some n when List.length lines > n ->
+                  take n lines
+                  @ [
+                      Printf.sprintf "... %d more frame(s) hidden"
+                        (List.length lines - n);
+                    ]
+              | _ -> lines
+            in
+            ("", List.map (fun line -> blank_gutter ^ " " ^ line) lines)
     in
     String.concat "\n"
       ([
@@ -221,7 +226,7 @@ module Render = struct
 
   (* Every recoverable error from one stage, sorted by position and capped at
      [limit] (None renders all). A suppressed remainder is noted at the end. *)
-  let render_all ?(color = false) ~(limit : int option) ~source
+  let render_all ?(color = false) ?hint_limit ~(limit : int option) ~source
       (diagnostics : Diagnostic.t list) : string =
     let sorted =
       List.sort
@@ -236,7 +241,7 @@ module Render = struct
         diagnostics
     in
     let shown = match limit with Some n -> take n sorted | None -> sorted in
-    let rendered = List.map (render ~color ~source) shown in
+    let rendered = List.map (render ~color ?hint_limit ~source) shown in
     match limit with
     | Some n when List.length sorted > n ->
         String.concat "\n"

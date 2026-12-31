@@ -149,6 +149,24 @@ let renderer_tests =
         Alcotest.(check bool)
           "the note" true
           (contains_substring text "... 2 more frame(s) hidden"));
+    tc "a lone called-from hint prints under the excerpt" (fun () ->
+        let d =
+          diagnostic
+            ~hint:"called from `f` (test.emo:2:3)" Severity.Error "boom"
+        in
+        let text = Render.render ~hint_limit:10 ~source d in
+        let lines = String.split_on_char '\n' text in
+        Alcotest.(check bool)
+          "no frames on caret line" true
+          (List.for_all
+             (fun l ->
+               if contains_substring l "^" then
+                 not (contains_substring l "called from")
+               else true)
+             lines);
+        Alcotest.(check bool)
+          "frame line present" true
+          (contains_substring text "| called from `f` (test.emo:2:3)"));
     tc "render_all sorts by position" (fun () ->
         let early =
           Diagnostic.

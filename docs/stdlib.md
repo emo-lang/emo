@@ -628,7 +628,10 @@ def is_null?() Bool
 
 `JsonArray` answers `items()` (`Array[Json]`); `JsonObject` answers
 `entries()` (`Array[(String, Json)]`) and `get(key)` — duplicate keys
-last-win, a missing key raises. Values are built with the factories,
+last-win, a missing key raises. `doc["key"]` on an object and `doc[i]`
+on an array also read directly by indexing (`at(key Any) Json`),
+and `has(key)` tests key presence without raising (false on a
+missing key or non-object). Values are built with the factories,
 keys and items as explicit arrays:
 
 ```emo

@@ -24,22 +24,24 @@ def as_bool() Bool
 def as_int64() Int64
 def as_float64() Float64
 def as_string() String
+def has(key String) Bool
 ```
 
-数组与对象的容器挂在具体 struct 上，通过 `is()` 收窄到 struct 之后读取：
+数组与对象通过 `Json` 接口上的 `items()` 和 `entries()` 直接返回系统 `Array` 值——不需要 `is()` 收窄到包装 struct（用错种类则抛出）：
 
 ```emo
 const (R.ok, doc) = json.decode(text)
-if doc.is(json.JsonObject) {
-  println(doc.get("name").as_string())
-  println(doc.get("tags").items().length())
+println(doc.get("name").as_string())
+const tags Array[Json] = doc["tags"].items()   // 普通的系统 Array[Json]
+println(tags.length())
+for var i = 0; i < tags.length(); i = i + 1 {
+  println(tags[i].as_string())
 }
 ```
 
-- `JsonArray` 持有 `items Array[Json]`，应答 `items()`。
-- `JsonObject` 持有 `entries Array[(String, Json)]`，应答
-  `entries()`;`get(key)` 返回 `key` 下的值——键重复时取最后一个——
-  键缺失则抛出。
+- `Json` 接口本身在数组上应答 `items() Array[Json]`，在对象上应答 `entries() Array[(String, Json)]` 和 `get(key)`（重复键取最后、缺键抛出；用错种类一律抛出）。`JsonArray` 和 `JsonObject` 仍是这两种值背后的具体 struct，供需要 `is()` 收窄的调用方使用，但通常代码完全不必写出它们的名字。
+- `has(key)` 探测键是否存在且绝不抛异常：只有对象包含 `key` 时返回 `true`，缺键或值不是对象（数组、标量、`null`）时返回 `false`。形状不固定的动态消息（例如带 `event` 的 OKX 订阅确认帧与不带它的数据推送帧）可以先 `if doc.has("event")` 判断，再在分支里调用 `get(key)` 或 `doc[key]`。`get` 和 `[key]` 保持缺键严格抛出的行为。
+- 每个 `Json` 都能直接索引：对象上的 `doc["name"]` 与 `get` 相同（重复键取最后、缺键抛出），数组上的 `doc[0]` 返回该 `Int64` 下标的元素（越界抛出）。两者都返回 `Json`，所以 `doc["tags"][0]` 或 `doc["city"]["name"]` 可以直接链式读取，无需 `is()` 收窄。对标量索引、对数组用非 `Int64` 键、或对对象用非 `String` 键都会抛出。（`[k]` 调用接口的 `at(key Any) Json` 方法。）
 - 每个访问器都抛出普通的 Emo 异常，写明期望什么、实际是什么;
   `is_null?()` 与 `kind()` 用于不加猜测地判别。
 
