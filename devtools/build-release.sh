@@ -15,6 +15,11 @@
 #   just release-image arm64
 #   just release-image amd64
 #
+# A rerun skips any leg whose archive already sits in dist beside a
+# matching .sha256 (macOS .zip.sha256 is written at packaging; a Linux
+# .tar.gz.sha256 is written once its clean-VM verify has passed). A Linux
+# archive without a matching .sha256 rebuilds and writes one.
+#
 # EMO_OCAML_SWITCH overrides the host opam switch (default 5.5.2).
 set -e
 
@@ -40,29 +45,69 @@ fi
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 mkdir -p "$dist"
 dist=$(CDPATH= cd -- "$dist" && pwd)
+archive_verified() {
+  name=$1
+  [ -f "$dist/$name" ] && [ -f "$dist/$name.sha256" ] || return 1
+  (
+    cd "$dist" &&
+      if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum -c "$name.sha256" >/dev/null 2>&1
+      else
+        shasum -a 256 -c "$name.sha256" >/dev/null 2>&1
+      fi
+  )
+}
+
+mac_zip=emo-"$tag"-macos-arm64.zip
+mac_done=false
+if archive_verified "$mac_zip"; then
+  mac_done=true
+elif [ -e "$dist/$mac_zip.sha256" ]; then
+  echo "build-release.sh: $dist/$mac_zip does not match $mac_zip.sha256 — clear it and rerun" >&2
+  exit 65
+elif [ -e "$dist/$mac_zip" ]; then
+  echo "build-release.sh: $dist/$mac_zip exists without $mac_zip.sha256 — clear it and rerun" >&2
+  exit 65
+fi
+
 for f in "$dist"/emo-"$tag"-*; do
   [ -e "$f" ] || continue
-  echo "build-release.sh: $f already exists — clear it or use a fresh dist dir" >&2
-  exit 65
+  case ${f##*/} in
+  "$mac_zip" | "$mac_zip.sha256" | emo-"$tag"-linux-*.tar.gz | \
+    emo-"$tag"-linux-*.tar.gz.sha256) ;;
+  *)
+    echo "build-release.sh: $f already exists — clear it or use a fresh dist dir" >&2
+    exit 65
+    ;;
+  esac
 done
 
-echo "build: macOS arm64 (native)"
-opam exec --switch "$switch" -- dune build --profile release src/emo_cli/emo.exe
-# A hard ceiling: a hung suite must fail the release, not stall it.
-perl -e 'alarm shift; exec @ARGV' 2700 \
-  opam exec --switch "$switch" -- dune test --profile release
-"$root/devtools/package-release.sh" _build/default/src/emo_cli/emo.exe \
-  "$tag" macos arm64 "$dist"
+if [ "$mac_done" = true ]; then
+  echo "build: macOS arm64 ($mac_zip and matching .sha256 present) — skipping"
+else
+  echo "build: macOS arm64 (native)"
+  opam exec --switch "$switch" -- dune build --profile release src/emo_cli/emo.exe
+  # A hard ceiling: a hung suite must fail the release, not stall it.
+  perl -e 'alarm shift; exec @ARGV' 2700 \
+    opam exec --switch "$switch" -- dune test --profile release
+  "$root/devtools/package-release.sh" _build/default/src/emo_cli/emo.exe \
+    "$tag" macos arm64 "$dist"
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/emo-release-verify.XXXXXX")
-trap 'rm -rf "$work"' EXIT
-unzip -q "$dist/emo-$tag-macos-arm64.zip" -d "$work"
-EMO_RELEASE_TAG="$tag" sh "$root/devtools/smoke-verify.sh" \
-  "$work/emo-$tag-macos-arm64"
-echo "build: macOS arm64 verified"
+  work=$(mktemp -d "${TMPDIR:-/tmp}/emo-release-verify.XXXXXX")
+  trap 'rm -rf "$work"' EXIT
+  unzip -q "$dist/emo-$tag-macos-arm64.zip" -d "$work"
+  EMO_RELEASE_TAG="$tag" sh "$root/devtools/smoke-verify.sh" \
+    "$work/emo-$tag-macos-arm64"
+  echo "build: macOS arm64 verified"
+fi
 
 build_linux() {
   arch=$1
+  archive=emo-"$tag"-linux-$arch.tar.gz
+  if archive_verified "$archive"; then
+    echo "build: linux $arch ($archive and matching .sha256 present) — skipping"
+    return 0
+  fi
   # Archive names follow the Linux convention (aarch64); Lima and the
   # builder VMs follow their own (arm64, x86_64).
   case $arch in
@@ -98,7 +143,7 @@ build_linux() {
     EMO_RELEASE_SRC="$root" EMO_RELEASE_OUT="$guest" \
     sh "$root/devtools/build-linux-release.sh" "$arch"
   limactl copy --backend=scp \
-    "$vm:$guest/emo-$tag-linux-$arch.tar.gz" "$dist/"
+    "$vm:$guest/$archive" "$dist/"
   limactl stop "$vm" >/dev/null
 
   # A fresh Ubuntu with no mounts and no toolchain: the proof that the
@@ -117,14 +162,24 @@ build_linux() {
     "$verify:$vguest/clean-verify.sh"
   limactl copy --backend=scp "$root/devtools/smoke-verify.sh" \
     "$verify:$vguest/smoke-verify.sh"
-  limactl copy --backend=scp "$dist/emo-$tag-linux-$arch.tar.gz" \
+  limactl copy --backend=scp "$dist/$archive" \
     "$verify:$vguest/"
   limactl shell --workdir=/ "$verify" -- env EMO_RELEASE_TAG="$tag" \
     EMO_RELEASE_ARCH="$arch" \
-    EMO_RELEASE_ARCHIVE="$vguest/emo-$tag-linux-$arch.tar.gz" \
+    EMO_RELEASE_ARCHIVE="$vguest/$archive" \
     EMO_RELEASE_SMOKE="$vguest/smoke-verify.sh" \
     sh "$vguest/clean-verify.sh"
   limactl stop "$verify" >/dev/null
+  # Written only after clean-verify passed: a matching .sha256 on a rerun
+  # marks the whole leg, build and verification alike, as done.
+  (
+    cd "$dist" &&
+      if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$archive" >"$archive.sha256"
+      else
+        shasum -a 256 "$archive" >"$archive.sha256"
+      fi
+  )
   echo "build: linux $arch verified"
 }
 
