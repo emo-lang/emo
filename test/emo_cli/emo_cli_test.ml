@@ -10839,6 +10839,107 @@ println(body)
   in
   [ c_case; c_long_case ]
 
+let cross_target_typed_block =
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 256 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let source =
+    {|enum Coin { btc, eth }
+
+def price_of(c Coin) Float64 {
+  return 10.5
+}
+
+def sum_with(coins Array[Coin], fn Block[(Coin), Float64]) Float64 {
+  var total = 0.0
+  for var i = 0; i < coins.length(); i = i + 1 {
+    total = total + fn(coins[i])
+  }
+  return total
+}
+
+println(sum_with([Coin.btc, Coin.eth], -> (c Coin) {
+  return 21.25
+}))
+println(sum_with([Coin.btc], price_of))
+
+const tag Block[(Int64, String), String] = -> (n Int64, s String) {
+  return s + n.to_string()
+}
+println(tag(7, "id="))
+const fmt_block Block[(Int64), String] = -> (n Int64) {
+  return "n=" + n.to_string()
+}
+println(fmt_block(5))
+println([1, 2].map(fmt_block).length())
+const greet Block[(), String] = -> { return "ok" }
+println(greet())
+|}
+  in
+  let expected = "42.5\n10.5\nid=7\nn=5\n2\nok\n" in
+  let interp =
+    tc "typed Block callbacks run on the interpreter" (fun () ->
+        let entry = scratch_entry "typed-block-interp" source in
+        Alcotest.(check string) "interpreter output" expected
+          (interp_out entry))
+  in
+  let compiled =
+    List.map
+      (fun target ->
+        tc (Printf.sprintf "typed Block callbacks run on %s" target) (fun () ->
+            (match target with
+            | "c" ->
+                if not (Lazy.force cc_available) then Alcotest.skip ()
+            | "wasm" ->
+                if not (Lazy.force node_available) then Alcotest.skip ()
+            | "riscv64" ->
+                if not (Lazy.force riscv64_available) then Alcotest.skip ()
+            | _ -> ());
+            let entry = scratch_entry ("typed-block-" ^ target) source in
+            let dir = Filename.dirname entry in
+            let out = Filename.concat dir "app" in
+            check_build_result "build exit" 0 (build_entry ~target entry out);
+            let out_s, err, status =
+              match target with
+              | "c" -> run_cmd (Filename.quote out)
+              | "wasm" ->
+                  run_cmd
+                    (Printf.sprintf "node %s %s"
+                       (Filename.quote (Lazy.force wasm_runner_path))
+                       (Filename.quote (out ^ ".wasm")))
+              | "riscv64" ->
+                  let serial, rerr, st =
+                    run_cmd
+                      (Printf.sprintf
+                         "qemu-system-riscv64 -machine virt -nographic \
+                          -kernel %s"
+                         (Filename.quote (out ^ ".elf")))
+                  in
+                  (riscv64_payload serial, rerr, st)
+              | _ -> invalid_arg target
+            in
+            (match status with
+            | Unix.WEXITED n -> Alcotest.(check int) "exit" 0 n
+            | Unix.WSIGNALED n ->
+                Alcotest.fail (Printf.sprintf "died on signal %d" n)
+            | Unix.WSTOPPED n ->
+                Alcotest.fail (Printf.sprintf "stopped on signal %d" n));
+            Alcotest.(check string) "target output" expected (out_s ^ err)))
+      [ "c"; "wasm"; "riscv64" ]
+  in
+  interp :: compiled
+
 let cross_target_uncaught =
   let data_source =
     {|def f() {
@@ -11320,6 +11421,7 @@ let () =
       ("cross_target_arg_bind", cross_target_arg_bind);
       ("cross_target_debug_quote", cross_target_debug_quote);
       ("cross_target_binding_mismatch", cross_target_binding_mismatch);
+      ("cross_target_typed_block", cross_target_typed_block);
       ("cross_target_uncaught", cross_target_uncaught);
       ("cross_target_finite_float", cross_target_finite_float);
       ("cross_target_refusal", cross_target_refusal_tests);

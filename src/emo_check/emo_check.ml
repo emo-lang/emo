@@ -10,6 +10,7 @@ type t =
   | Unknown
   | AnyType
   | BlockType
+  | TypedBlockType of t list * t
   | Void
   | Int64
   | Byte
@@ -64,10 +65,17 @@ let split_type_ref (ref_ : string) : string list * string =
    sides — and one of another module by its qualified path, `shapes.Circle`,
    which is how the use site reaches it. [to_string] is the fully qualified
    spelling, for everywhere a name is a key rather than a message. *)
+let is_callback_type (t : t) : bool =
+  match t with BlockType | TypedBlockType _ -> true | _ -> false
+
 let rec type_text home = function
   | Unknown -> "Unknown"
   | AnyType -> "Any"
   | BlockType -> "Block"
+  | TypedBlockType (ps, r) ->
+      "Block[("
+      ^ String.concat ", " (List.map (type_text home) ps)
+      ^ "), " ^ type_text home r ^ "]"
   | Void -> "Void"
   | Int64 -> "Int64"
   | Byte -> "Byte"
@@ -639,6 +647,20 @@ let rec decl_to_type ?(lenient = false) ctx
             else (
               report ctx span "E4005" (Printf.sprintf "unknown type `%s`" name);
               Unknown))
+  | Ast.Applied_type ("Block", args) -> (
+      match args with
+      | [ { Ast.type_desc = Ast.Tuple_type params; _ }; ret_decl ] ->
+          TypedBlockType
+            ( List.map (decl_to_type ~lenient ctx) params,
+              decl_to_type ~lenient ctx ret_decl )
+      | [ _; ret_decl ] ->
+          report ctx span "E4005"
+            "`Block` with a signature takes `(params), return` — wrap the              parameter types in a tuple, with `()` for none";
+          TypedBlockType ([], decl_to_type ~lenient ctx ret_decl)
+      | _ ->
+          report ctx span "E4005"
+            "`Block` with a signature takes two type arguments:              `Block[(params), return]`";
+          BlockType)
   | Ast.Applied_type ("Array", [ elem ]) ->
       let et = decl_to_type ~lenient ctx elem in
       if et = Unknown then (
@@ -772,6 +794,21 @@ let rec infer_type_args (params : string list) (declared : t) (actual : t) :
       List.concat
         (List.map2 (fun (_, d) (_, a) -> infer_type_args params d a) dps aps)
       @ infer_type_args params dr ar
+  | TypedBlockType (dps, dr), FuncType (aps, ar)
+    when List.length dps = List.length aps ->
+      List.concat
+        (List.map2 (fun d (_, a) -> infer_type_args params d a) dps aps)
+      @ infer_type_args params dr ar
+  | FuncType (dps, dr), TypedBlockType (aps, ar)
+    when List.length dps = List.length aps ->
+      List.concat
+        (List.map2 (fun (_, d) a -> infer_type_args params d a) dps aps)
+      @ infer_type_args params dr ar
+  | TypedBlockType (dps, dr), TypedBlockType (aps, ar)
+    when List.length dps = List.length aps ->
+      List.concat
+        (List.map2 (fun d a -> infer_type_args params d a) dps aps)
+      @ infer_type_args params dr ar
   | _ -> []
 
 (* The parameters replaced by one instance's arguments, throughout a
@@ -797,6 +834,7 @@ let subst_type_params (params : string list) (args : t list) (t : t) : t =
       | BuilderType e -> BuilderType (sub e)
       | FuncType (ps, r) ->
           FuncType (List.map (fun (n, pt) -> (n, sub pt)) ps, sub r)
+      | TypedBlockType (ps, r) -> TypedBlockType (List.map sub ps, sub r)
       | other -> other
     in
     sub t
@@ -2793,6 +2831,7 @@ and conforms ctx actual expected =
   (* A callback value — a block literal or a def name — conforms to `Block`;
      no other value does, and a `Block` value conforms to no concrete type. *)
   | FuncType _, BlockType -> true
+  | TypedBlockType _, BlockType -> true
   | TypeParam a, TypeParam b -> String.equal a b
   (* A value of a type parameter is strict with everything else: inside the
      struct it may be stored, passed, returned, and compared with `==`, and
@@ -2826,6 +2865,18 @@ and conforms ctx actual expected =
   | FuncType (pa, ra), FuncType (pb, rb) ->
       List.length pa = List.length pb
       && List.for_all2 (fun (_, b) (_, a) -> conforms ctx a b) pb pa
+      && conforms ctx ra rb
+  | FuncType (pa, ra), TypedBlockType (pb, rb) ->
+      List.length pa = List.length pb
+      && List.for_all2 (fun (_, a) b -> conforms ctx a b) pa pb
+      && conforms ctx ra rb
+  | TypedBlockType (pa, ra), FuncType (pb, rb) ->
+      List.length pa = List.length pb
+      && List.for_all2 (fun a (_, b) -> conforms ctx a b) pa pb
+      && conforms ctx ra rb
+  | TypedBlockType (pa, ra), TypedBlockType (pb, rb) ->
+      List.length pa = List.length pb
+      && List.for_all2 (fun a b -> conforms ctx a b) pa pb
       && conforms ctx ra rb
   | StructType (c, targs), InterfaceType i -> structurally_conforms ctx c targs i
   | ClassType (c, targs), InterfaceType i -> structurally_conforms ctx c targs i
@@ -2964,7 +3015,7 @@ let provably_excluded ctx rt target =
   match (rt, target) with
   | Unknown, _ | _, Unknown -> false
   | AnyType, _ -> false
-  | BlockType, _ -> true
+  | BlockType, _ | TypedBlockType _, _ -> true
   (* A kind name matches its own kind: the same-builtin check is the true
      one, never an exclusion. *)
   | Int64, Int64
@@ -3102,6 +3153,7 @@ let rec contains_any = function
    settle on a declared element type that names it, and only callbacks do. *)
 let rec contains_block = function
   | BlockType -> true
+  | TypedBlockType _ -> true
   | ArrayType e | BoxType e | AtomicType e | ListType e | BuilderType e ->
       contains_block e
   | MapType (k, v) -> contains_block k || contains_block v
@@ -3951,7 +4003,7 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
                                  field"
                               (Printf.sprintf "`Any` has no field `%s`" name);
                             Unknown
-                        | BlockType ->
+                        | (BlockType | TypedBlockType _) ->
                             report ctx span "E4001"
                               ~hint:
                                 "a Block is a callback — call it, pass it, or \
@@ -4382,6 +4434,32 @@ and check_apply ctx env span what ft args : t =
         (List.combine args (arg_slots (Array.to_list params) arg_values));
       ret
   | Unknown -> Unknown
+  | TypedBlockType (ps, ret) ->
+      List.iter
+        (fun a ->
+          match a.Ast.arg_name with
+          | Some name ->
+              report ctx span "E4009"
+                (Printf.sprintf
+                   "this callback takes positional arguments only, not `%s`"
+                   name)
+          | None -> ())
+        args;
+      if List.length args <> List.length ps then
+        report ctx span "E4009"
+          (Printf.sprintf "%s expects %d argument(s), got %d" what
+             (List.length ps) (List.length args))
+      else
+        List.iter
+          (fun (pt, a) ->
+            let vt = check_expr ctx env a.Ast.arg_value in
+            check_open_literal ctx pt a.Ast.arg_value;
+            if not (conforms ctx vt pt) then
+              report ctx span "E4004"
+                (Printf.sprintf "callback argument expects %s, got %s"
+                   (type_text ctx.current pt) (type_text ctx.current vt)))
+          (List.combine ps args);
+      ret
   | BlockType -> Unknown
   | StructType (c, _) ->
       report ctx span "E4009"
@@ -4870,7 +4948,7 @@ and check_method_call ctx env span recv mname args : t =
     then (
       let recv_t = check_expr ctx env recv in
       (match recv_t with
-      | BlockType ->
+      | (BlockType | TypedBlockType _) ->
           report ctx span "E4001"
             ~hint:"a Block is a callback — call it, pass it, or store it"
             "NoMethodError: `Block` has no method `is`"
@@ -4935,7 +5013,7 @@ and check_method_call ctx env span recv mname args : t =
           result)
       in
       match (base, mname) with
-      | BlockType, m ->
+      | (BlockType | TypedBlockType _), m ->
           report ctx span "E4001"
             ~hint:"a Block is a callback — call it, pass it, or store it"
             (Printf.sprintf "NoMethodError: `Block` has no method `%s`" m);
@@ -5353,6 +5431,12 @@ and check_method_call ctx env span recv mname args : t =
             if mname = "select" then ArrayType elem else ArrayType Unknown
           in
           let block_return ft =
+            let ft =
+              match ft with
+              | TypedBlockType (ps, r) ->
+                  FuncType (List.map (fun t -> ("_", t)) ps, r)
+              | other -> other
+            in
             match ft with
             | FuncType (params, ret) ->
                 (match params with
@@ -5406,6 +5490,12 @@ and check_method_call ctx env span recv mname args : t =
               fallback ())
       | ArrayType elem, "reduce" -> (
           let block_return init_t ft =
+            let ft =
+              match ft with
+              | TypedBlockType (ps, r) ->
+                  FuncType (List.map (fun t -> ("_", t)) ps, r)
+              | other -> other
+            in
             match ft with
             | FuncType (params, ret) ->
                 (match params with
@@ -5878,7 +5968,7 @@ and check_binary ctx env span op l r =
   let mismatch expects =
     report ctx span "E4004"
       ?hint:
-        (if lt = BlockType || rt = BlockType then
+        (if is_callback_type lt || is_callback_type rt then
            Some "a Block is a callback — call it, pass it, or store it"
          else if lt = AnyType || rt = AnyType then
            Some "narrow the value with `is` before using it in an operator"
@@ -6010,7 +6100,7 @@ and check_binary ctx env span op l r =
       then mismatch "two strings or two numbers";
       Bool
   | Ast.Eq | Ast.Ne ->
-      if lt = BlockType || rt = BlockType then
+      if is_callback_type lt || is_callback_type rt then
         report ctx span "E4004"
           ~hint:
             "a Block is a callback — call it or pass it on; it has no \

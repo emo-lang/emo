@@ -317,7 +317,8 @@ let is_runtime_impl = function
    follows the same rule inside its container. *)
 let rec erase_type (t : Emo_check.t) : Emo_check.t =
   match t with
-  | Emo_check.AnyType | Emo_check.BlockType -> Emo_check.Unknown
+  | Emo_check.AnyType | Emo_check.BlockType | Emo_check.TypedBlockType _ ->
+      Emo_check.Unknown
   | Emo_check.StructType (c, _) -> Emo_check.StructType (c, [])
   | Emo_check.ClassType (c, _) -> Emo_check.ClassType (c, [])
   | Emo_check.OptionalType _ | Emo_check.PNone -> Emo_check.Unknown
@@ -1709,6 +1710,7 @@ and decl_type env (a : Ast.type_decl) : Emo_check.t =
       Emo_check.BuilderType (decl_type env elem)
   | Ast.Applied_type ("Map", [ key; value ]) ->
       Emo_check.MapType (decl_type env key, decl_type env value)
+  | Ast.Applied_type ("Block", _) -> Emo_check.Unknown
   | Ast.Applied_type (name, _) -> (
       (* a struct written with its type arguments: the struct, its arguments
          erased like every instance's *)

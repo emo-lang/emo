@@ -5561,7 +5561,117 @@ println(apply(7, 1))|}
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
     tc "a Block annotation holds a callback only" (fun () ->
         let bad = check "const g Block = 1" in
-        Alcotest.(check bool) "E4004" true (has_code bad "E4004"));
+        Alcotest.(check bool) "E4004" true (has_code bad "E4004"));    tc "a typed Block signature checks callbacks and call results" (fun () ->
+        let ok =
+          check
+            {|enum Coin { btc }
+
+def apply_price(f Block[(Coin), Float64]) Float64 {
+  return f(Coin.btc)
+}
+
+def price_of(c Coin) Float64 {
+  return 42.5
+}
+
+def take_any(b Block) Void {}
+
+const p = apply_price(-> (c Coin) { return 1.25 })
+const p2 Float64 = apply_price(price_of)
+const idf Block[(Int64), Int64] = -> (n Int64) { return n + 1 }
+const arr Array[Int64] = [1, 2].map(idf)
+const cb Block[(Int64, String), String] = -> (n Int64, s String) {
+  return s + n.to_string()
+}
+take_any(cb)
+const noop Block[(), Int64] = -> { return 7 }
+const z Int64 = noop()
+const cbs Array[Block[(Int64), Int64]] = [idf]
+const from_arr Int64 = cbs[0](4)
+|}
+        in
+        if List.length ok <> 0 then
+          Alcotest.fail ("expected clean typed Block, got: " ^ codes_dump ok));
+    tc "a typed Block refuses mismatched callbacks at the boundary" (fun () ->
+        let arity_bad =
+          check
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\ntake(-> (a Int64, b Int64) { return a })"
+        in
+        Alcotest.(check (list string))
+          "arity codes" [ "E4004" ] (codes_of arity_bad);
+        Alcotest.(check string)
+          "arity message"
+          "argument `fn` expects Block[(Int64), Int64], got (a: Int64, b: Int64) -> Int64"
+          (message_of arity_bad "E4004");
+        let param_bad =
+          check
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\ntake(-> (s String) { return 1 })"
+        in
+        Alcotest.(check bool) "param code" true (has_code param_bad "E4004");
+        let ret_bad =
+          check
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\ntake(-> (n Int64) { return \"s\" })"
+        in
+        Alcotest.(check bool) "return code" true (has_code ret_bad "E4004");
+        let bare_in =
+          check
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\ndef f(b Block) { take(b) }"
+        in
+        Alcotest.(check bool) "bare Block refused" true (has_code bare_in "E4004"));
+    tc "a typed Block parameter checks its calls strictly inside" (fun () ->
+        let arg_bad =
+          check
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn(\"s\") }"
+        in
+        Alcotest.(check string)
+          "arg message" "callback argument expects Int64, got String"
+          (message_of arg_bad "E4004");
+        let count_bad =
+          check "def take(fn Block[(Int64), Int64]) Int64 { return fn() }"
+        in
+        Alcotest.(check bool) "arity inside" true (has_code count_bad "E4009");
+        let named_bad =
+          check
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn(x: 1) }"
+        in
+        Alcotest.(check bool) "named refused" true (has_code named_bad "E4009");
+        let ret_bad =
+          check
+            "def take(fn Block[(Int64), Float64]) String {\n  const s String = fn(1)\n  return s\n}"
+        in
+        Alcotest.(check bool) "return type not Unknown" true
+          (has_code ret_bad "E4004");
+        let ops_bad =
+          check
+            "def f(g Block[(Int64), Int64]) Bool {\n  return g == g\n}"
+        in
+        Alcotest.(check bool) "no equality" true (has_code ops_bad "E4004"));
+    tc "a typed Block type application validates its arguments" (fun () ->
+        let not_tuple =
+          check "const f Block[Int64, Int64] = -> (n Int64) { return n }"
+        in
+        Alcotest.(check bool) "first arg tuple required" true
+          (has_code not_tuple "E4005");
+        let one_arg =
+          check "const f Block[Int64] = -> (n Int64) { return n }"
+        in
+        Alcotest.(check bool) "two type args required" true
+          (has_code one_arg "E4005"));
+    tc "a generic struct method can hold a typed Block over T" (fun () ->
+        let ok =
+          check
+            {|struct Runner[T] {
+  def run(v T, fn Block[(T), T]) T {
+    return fn(v)
+  }
+}
+
+def run_it(r Runner[Int64]) Int64 {
+  return r.run(5, -> (x Int64) { return x + 1 })
+}
+|}
+        in
+        Alcotest.(check int) "count" 0 (List.length ok));
   ]
 
 let class_tests =

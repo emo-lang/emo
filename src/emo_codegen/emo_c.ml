@@ -264,6 +264,7 @@ let c_type (t : Emo_check.t) : string option =
       Some "int64_t"
   | Emo_check.String -> Some "emo_value"
   | Emo_check.Unknown | Emo_check.AnyType | Emo_check.BlockType
+  | Emo_check.TypedBlockType _
   | Emo_check.TupleType _ | Emo_check.ArrayType _
   | Emo_check.MapType _ | Emo_check.BoxType _ | Emo_check.AtomicType _
   | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.StructType _
@@ -284,6 +285,7 @@ let c_type (t : Emo_check.t) : string option =
 let is_dyn (t : Emo_check.t) : bool =
   match t with
   | Emo_check.Unknown | Emo_check.AnyType | Emo_check.BlockType
+  | Emo_check.TypedBlockType _
   | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.AtomicType _ | Emo_check.ListType _ | Emo_check.BuilderType _
@@ -312,6 +314,7 @@ let dummy_value (t : Emo_check.t) : string =
   | Emo_check.Bool -> "false"
   | Emo_check.Void -> "emo_vvoid()"
   | Emo_check.Unknown | Emo_check.AnyType | Emo_check.BlockType
+  | Emo_check.TypedBlockType _
   | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.StructType _
@@ -458,6 +461,7 @@ let shape_make_name env (t : Emo_check.t) : string =
 let may_own (t : Emo_check.t) : bool =
   match t with
   | Emo_check.Unknown | Emo_check.AnyType | Emo_check.BlockType
+  | Emo_check.TypedBlockType _
   | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.AtomicType _ | Emo_check.ListType _ | Emo_check.BuilderType _
