@@ -65,3 +65,24 @@ const (R.ok, once) = json.decode(json.encode(doc))
 if once.is(json.JsonObject) {
   println(once.get("name").encode())
 }
+
+// ---- an ordinary open Map encodes without the Json factories ----
+def open_map(m Map) Map {
+  return m
+}
+
+var plain = Map.new()
+plain.set("name", "okx \"ws\"")
+plain.set("count", 3)
+plain.set("ratio", 1.0)
+plain.set("ok", true)
+plain.set("tags", ["a", "b"])
+const inner_map = Map.new()
+inner_map.set("quote", "a \"b\"")
+plain.set("inner", inner_map)
+plain.set("j", json.int64(9))
+const mixed_items Array[Any] = ["x", 3, false]
+plain.set("mixed", List.new(mixed_items))
+println(json.encode(open_map(plain)))
+println(json.encode(plain.get("inner")))
+println(json.encode_pretty(open_map(plain)))

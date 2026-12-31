@@ -1126,6 +1126,7 @@ let c_goldens =
        websocket frames — fragmented messages, a ping answered, the
        eight-byte length form, both error shapes *)
     "websocket_demo";
+    "wss_roundtrip";
     "playwright_demo";
   ]
 
@@ -1202,13 +1203,18 @@ let postgres_available =
        resolves_now && links && server_ok)
 
 (* The goldens whose reachable code genuinely reaches the TLS builtins
-   (http_roundtrip's https branch; https_roundtrip's whole wire) need
+   (http_roundtrip's https branch; https_roundtrip's whole wire;
+   websocket_demo's connect_url and wss_roundtrip's wss dial) need
    the TLS libraries linked: the CLI's gate flips on them, and the
    build runs the pre-flight probe. This probe mirrors the fix message
    the CLI prints — bare -lssl first, the Linux dev-package shape,
    then the Homebrew kegs. None means the machine has neither, and
    those goldens skip like sqlite3_demo does. *)
-let tls_goldens = [ "http_roundtrip"; "https_roundtrip"; "httpd_serve" ]
+let tls_goldens =
+  [
+    "http_roundtrip"; "https_roundtrip"; "httpd_serve"; "websocket_demo";
+    "wss_roundtrip";
+  ]
 
 let tls_cclibs =
   lazy
@@ -10804,7 +10810,34 @@ println(body)
         | Unix.WSTOPPED n ->
             Alcotest.fail (Printf.sprintf "stopped on signal %d" n))
   in
-  [ c_case ]
+  let long_reason =
+    "the TLS handshake with ws.okx.com:8443 failed: connection reset by peer \
+     连接被重置 — full detail at byte 120 and beyond, never cut short"
+  in
+  let long_source =
+    "def load() (R, String) {\n  return (R.error, \"" ^ long_reason
+    ^ "\")\n}\nconst (R.ok, body) = load()\nprintln(body)\n"
+  in
+  let c_long_case =
+    tc "c: a long R.error binding mismatch prints the whole reason" (fun () ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        let entry = scratch_entry "binding-mismatch-long-c" long_source in
+        let dir = Filename.dirname entry in
+        let out = Filename.concat dir "app" in
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
+        let out_s, err, status = run_cmd (Filename.quote out) in
+        Alcotest.(check string) "stdout" "" out_s;
+        Alcotest.(check bool)
+          "full reason in stderr" true
+          (contains err ("the value is (R.error, \"" ^ long_reason ^ "\")"));
+        match status with
+        | Unix.WEXITED n -> Alcotest.(check int) "exit" 70 n
+        | Unix.WSIGNALED n ->
+            Alcotest.fail (Printf.sprintf "died on signal %d" n)
+        | Unix.WSTOPPED n ->
+            Alcotest.fail (Printf.sprintf "stopped on signal %d" n))
+  in
+  [ c_case; c_long_case ]
 
 let cross_target_uncaught =
   let data_source =

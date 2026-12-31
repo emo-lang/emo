@@ -501,7 +501,10 @@ and parse_postfix st =
   let continue = ref true in
   while !continue do
     match kind st with
-    | Tok.Op Tok.Dot when not (newline_before st) -> (
+    | Tok.Op Tok.Dot -> (
+        (* A `.` on a later line continues the chain, so long method
+           chains can align their dots. `(` and `[` stay on the same
+           line so a fresh statement never fuses into the one above. *)
         advance st |> ignore;
         match kind st with
         | Tok.Lower_ident name ->

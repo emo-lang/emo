@@ -2,3 +2,11 @@ hello 回环
 70000
 last one
 closed
+url with path and query
+url default path
+websocket: the url must start with `ws://` or `wss://`
+websocket: the url names no host
+websocket: invalid port `99999` in the url
+websocket: invalid port `abc` in the url
+websocket: a websocket url must not carry a fragment
+okx shape parsed: websocket: timeout must not be negative

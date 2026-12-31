@@ -69,9 +69,29 @@ the same answer `strtod` gives.
 ## Encode
 
 ```emo
-def encode(v Json) String
-def encode_pretty(v Json) String
+def encode(v Any) String
+def encode_pretty(v Any) String
 ```
+
+`encode` and `encode_pretty` accept `Any`, so a `Map` — including an
+open one typed `Map[Unknown, Unknown]` (a bare `Map` parameter or
+annotation) — and an `Array` or `List` encode directly without the
+`Json` factories:
+
+```emo
+var m Map = Map.new()
+m.set("name", "BTC-USDT")
+m.set("count", 3)
+m.set("tags", ["a", "b"])
+println(json.encode(m))   // {"name":"BTC-USDT","count":3,"tags":["a","b"]}
+```
+
+A `Json` value still writes itself unchanged. Ordinary scalars map by
+kind (`String`, `Int64`, `Float64`, `Bool`); containers convert
+recursively and may mix `Json` values and plain values. A map's keys
+must be `String`s, and a value with no JSON shape (such as `Bytes` or a
+struct), a nesting past 64 levels (a cycle, say), or a non-finite float
+raises — encoding never guesses or drops a value silently.
 
 `encode` is compact; `encode_pretty` uses two-space indentation.
 Strings escape `"`, `\`, and control characters (short forms for

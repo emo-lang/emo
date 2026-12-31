@@ -1,0 +1,66 @@
+// `websocket.connect_url` on `wss://` end to end on loopback: the
+// server terminates TLS and the WebSocket upgrade with `accept`, the
+// client dials a full `wss://` URL (DNS name `localhost`, explicit
+// port, path and query string) verified against the fixtures CA via
+// SSL_CERT_FILE. A second dial to the same listener by its IP literal
+// is refused by certificate verification before any WebSocket frame
+// moves.
+
+import "net"
+import "websocket"
+
+def echo_session(conn TcpConn) {
+  case websocket.accept(conn) {
+    (R.error, why) then { }
+    (R.ok, ws)     then { echo_loop(ws) }
+  }
+}
+
+def echo_loop(ws websocket.Websocket) {
+  case ws.recv_message() {
+    (R.error, why) then { }
+    (R.ok, text)   then {
+      case ws.send_text(text) {
+        (R.error, why) then { }
+        (R.ok, _)      then { echo_loop(ws) }
+      }
+    }
+  }
+}
+
+def serve_wss(listener TcpListener) {
+  while true {
+    case listener.accept() {
+      (R.error, why) then { }
+      (R.ok, conn)   then { echo_session(conn) }
+    }
+  }
+}
+
+const (R.ok, listener) = emo.net_listen_tls("127.0.0.1", 0, "fixtures/tls-server-cert.pem", "fixtures/tls-server-key.pem")
+do serve_wss(listener)
+
+const port = listener.port()
+case websocket.connect_url("wss://localhost:" + port.to_string() + "/ws/v5/public?instType=SPOT", 5.0) {
+  (R.error, why) then { println("wss connect failed: ${why}") }
+  (R.ok, ws)     then {
+    case ws.send_text("wss url over tls") {
+      (R.error, why) then { println("wss send failed: ${why}") }
+      (R.ok, _)      then {
+        case ws.recv_message() {
+          (R.error, why) then { println("wss recv failed: ${why}") }
+          (R.ok, back)   then { println(back) }
+        }
+        ws.close()
+      }
+    }
+  }
+}
+
+case websocket.connect_url("wss://127.0.0.1:" + port.to_string() + "/", 5.0) {
+  (R.error, why) then { println("wss verify refused the IP literal") }
+  (R.ok, ws)     then {
+    println("wss verify let the IP literal through")
+    ws.close()
+  }
+}

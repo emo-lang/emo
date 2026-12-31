@@ -1069,9 +1069,10 @@ and debug_value_seen seen v =
 let to_string v = to_string_seen [] v
 let debug_value v = debug_value_seen [] v
 
-(* A bounded rendering for diagnostics: a String past 40 bytes is cut,
-   and a container past four elements collapses to its size, so a
-   mismatch report never dumps a whole Array. *)
+(* A rendering for diagnostics: Strings print in full so an error
+   reason is never cut short, while a container past four elements
+   collapses to its size so a mismatch report never dumps a whole
+   Array. *)
 let rec brief_value (v : value) : string =
   let container what wrap xs =
     if List.length xs > 4 then
@@ -1086,16 +1087,7 @@ let rec brief_value (v : value) : string =
       container "ArrayBuilder"
         (fun s -> "ArrayBuilder[" ^ s ^ "]")
         (Array.to_list (Array.sub b.bitems 0 b.bsize))
-  | String s ->
-      if String.length s <= 40 then Emo_support.Utf8.str_quote s
-      else
-        (* The cut backs off to a scalar boundary: a byte cut of
-           multi-byte UTF-8 would print half a character raw. *)
-        let cut = ref 40 in
-        while !cut > 0 && Char.code s.[!cut - 1] land 0xC0 = 0x80 do
-          cut := !cut - 1
-        done;
-        Emo_support.Utf8.str_quote (String.sub s 0 !cut) ^ "..."
+  | String s -> Emo_support.Utf8.str_quote s
   | EnumMember (t, m) -> t ^ "." ^ m
   | Int64 _ | Byte _ | Float _ | Bool _ | Void | Char _ -> debug_value v
   | other -> type_name other

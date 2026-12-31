@@ -559,6 +559,8 @@ fragmented message joined before `recv_message` answers it.
 
 ```emo
 websocket.connect(host, port, path, timeout)  // (R, Websocket)
+websocket.connect_url(url, timeout)           // (R, Websocket) — ws:// and wss:// URLs
+websocket.with_proxy(host, port).connect_url(url, timeout)  // (R, Websocket) — via HTTP CONNECT
 websocket.accept(conn)                        // (R, Websocket)
 ws.send_text(data)    // (R, Websocket)
 ws.recv_message()     // (R, String) — fragments joined, control frames handled
@@ -604,9 +606,13 @@ discriminated by the `JsonKind` enum.
 
 ```emo
 def decode(text String) Json
-def encode(v Json) String
-def encode_pretty(v Json) String   // two-space indentation
+def encode(v Any) String           // Json values and plain Map/Array/List/scalars alike
+def encode_pretty(v Any) String   // two-space indentation
 ```
+
+`encode` and `encode_pretty` also take a plain `Map` (typed or open
+`Map[Unknown, Unknown]`), `Array`, `List`, or scalar directly — map
+keys must be `String`s, and unsupported values raise.
 
 The scalar accessors live on the interface — the wrong kind raises;
 arrays and objects are read through `is()` into the concrete struct:

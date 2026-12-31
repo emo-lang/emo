@@ -318,6 +318,62 @@ let expression_tests =
         Alcotest.(check string)
           "shape" "(((a.b)[0]).c)"
           (render pp_expr (parse_expr "a.b[0].c")));
+    tc "member and method dots continue a chain across newlines" (fun () ->
+        Alcotest.check expr "aligned chain"
+          (parse_expr "client.with_proxy(\"127.0.0.1\", 7892).connect_url(u, 5.0).close()")
+          (parse_expr
+             "client\n    .with_proxy(\"127.0.0.1\", 7892)\n        .connect_url(u, \
+              5.0)\n .close()");
+        Alcotest.check expr "field across a newline"
+          (parse_expr "a.b") (parse_expr "a\n  .b"));
+    tc "a binding initializer chains dots on aligned following lines"
+      (fun () ->
+        let items =
+          Emo_parser.parse_program ~file:"test.emo"
+            ~source:
+              "def f() (R, Websocket) {\n  return websocket\n              \
+               .with_proxy(\"127.0.0.1\", 7892)\n                       \
+               .connect_url(\"wss://example.com/ws\", 5.0)\n}"
+        in
+        match items with
+        | [ { Emo_ast.item_desc = Emo_ast.Item_def d; _ } ] -> (
+            match d.Emo_ast.def_body with
+            | [ { Emo_ast.stmt_desc = Emo_ast.Return (Some e); _ } ] ->
+                Alcotest.check expr "chain shape"
+                  (parse_expr
+                     "websocket.with_proxy(\"127.0.0.1\", \
+                      7892).connect_url(\"wss://example.com/ws\", 5.0)")
+                  e
+            | _ -> Alcotest.fail "expected one return statement")
+        | _ -> Alcotest.fail "expected one def");
+    tc "a newline before ( or [ does not fuse statements" (fun () ->
+        let count_stmts body_src =
+          match
+            Emo_parser.parse_program ~file:"test.emo"
+              ~source:("def f() {\n" ^ body_src ^ "\n}")
+          with
+          | [ { Emo_ast.item_desc = Emo_ast.Item_def d; _ } ] ->
+              List.length d.Emo_ast.def_body
+          | _ -> Alcotest.fail "expected one def"
+        in
+        Alcotest.(check int) "parens on next line" 2 (count_stmts "  a\n  (b)");
+        Alcotest.(check int) "bracket on next line" 2 (count_stmts "  a\n  [0]");
+        let binding_err =
+          match
+            Emo_parser.parse_program ~file:"test.emo"
+              ~source:
+                "def f() {\n  const x =\n    foo.bar()\n  println(x)\n}"
+          with
+          | _ -> Alcotest.fail "expected an error for initializer on next line"
+          | exception Emo_parser.Error d -> d
+        in
+        Alcotest.(check string) "initializer code" "E2002" (code_of binding_err);
+        let if_err =
+          match parse_expr "if x { a\n  .b() } else { c }" with
+          | _ -> Alcotest.fail "an if expression stayed multi-line"
+          | exception Emo_parser.Error d -> d
+        in
+        Alcotest.(check string) "if expression code" "E2024" (code_of if_err));
     tc "single operator-free parens make one-element tuples" (fun () ->
         Alcotest.(check string)
           "shape" "(tuple a)"

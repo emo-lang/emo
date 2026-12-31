@@ -1001,12 +1001,73 @@ def parse_number(data Bytes, pos Int64) (R, (Json, Int64)) {
 }
 // ---- encode ----
 
-def encode(v Json) String {
-  return v.encode()
+// `encode` and `encode_pretty` take `Any`: a `Json` value writes itself
+// unchanged, and an ordinary value — a `Map` (typed or open, such as
+// `Map[Unknown, Unknown]`), an `Array` or `List`, or a scalar — is
+// converted into the `Json` tree first, so every target writes one
+// encoding. Map keys must be Strings; a value with no JSON shape or
+// nesting past the cap raises, as does a non-finite float.
+const encode_depth_cap = 64
+
+def encode(v Any) String {
+  return encode_value_json(v, 0).encode()
 }
 
-def encode_pretty(v Json) String {
-  return v.pretty(0)
+def encode_pretty(v Any) String {
+  return encode_value_json(v, 0).pretty(0)
+}
+
+def encode_value_json(v Any, depth Int64) Json {
+  if depth > encode_depth_cap {
+    raise Exception.new(message: "json: a value nests past " + encode_depth_cap.to_string() + " levels to encode")
+  }
+  if v.is(Json) {
+    return v
+  }
+  if v.is(String) {
+    return string(v)
+  }
+  if v.is(Int64) {
+    return int64(v)
+  }
+  if v.is(Float64) {
+    return float64(v)
+  }
+  if v.is(Bool) {
+    return bool(v)
+  }
+  if v.is(Map) {
+    return encode_map_json(v, depth + 1)
+  }
+  if v.is(Array) {
+    return encode_array_json(v, 0, [], depth + 1)
+  }
+  if v.is(List) {
+    return encode_array_json(v.to_array(), 0, [], depth + 1)
+  }
+  raise Exception.new(message: "json: this value cannot be encoded — a JSON value is a String, Int64, Float64, Bool, Map, Array, List, or Json")
+}
+
+def encode_map_json(m Map[String, Any], depth Int64) Json {
+  return encode_map_entries(m, m.keys(), 0, [], depth)
+}
+
+def encode_map_entries(m Map[String, Any], ks Array[Any], i Int64, acc Array[(String, Json)], depth Int64) Json {
+  if i >= ks.length() {
+    return object(acc)
+  }
+  const k = ks[i]
+  if k.is(String) {
+    return encode_map_entries(m, ks, i + 1, acc.append((k, encode_value_json(m.get(k), depth))), depth)
+  }
+  raise Exception.new(message: "json: a map key must be a String to encode")
+}
+
+def encode_array_json(items Array[Any], i Int64, acc Array[Json], depth Int64) Json {
+  if i >= items.length() {
+    return array(acc)
+  }
+  return encode_array_json(items, i + 1, acc.append(encode_value_json(items[i], depth)), depth)
 }
 
 def encode_items(items Array[Json], i Int64, acc String) String {

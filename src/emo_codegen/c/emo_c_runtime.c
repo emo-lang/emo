@@ -2896,16 +2896,8 @@ static void emo_debug_dyn(emo_value v, FILE *out) {
    past four elements collapses to its size, and an enum member shows its
    qualified `Enum.member` spelling. */
 static void emo_brief_string(emo_str s, FILE *out) {
-  int64_t limit = s.len;
-  bool cut = false;
-  if (limit > 40) {
-    limit = 40;
-    while (limit > 0 && ((unsigned char)s.bytes[limit - 1] & 0xC0) == 0x80)
-      limit--;
-    cut = true;
-  }
   fputc('"', out);
-  for (int64_t i = 0; i < limit; i++) {
+  for (int64_t i = 0; i < s.len; i++) {
     unsigned char c = (unsigned char)s.bytes[i];
     if (c == '"' || c == '\\') fprintf(out, "\\%c", c);
     else if (c == '\n') fputs("\\n", out);
@@ -2915,7 +2907,6 @@ static void emo_brief_string(emo_str s, FILE *out) {
     else fputc((char)c, out);
   }
   fputc('"', out);
-  if (cut) fputs("...", out);
 }
 
 static void emo_brief_dyn(emo_value v, FILE *out) {

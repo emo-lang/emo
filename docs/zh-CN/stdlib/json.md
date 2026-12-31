@@ -60,9 +60,21 @@ byte 3`。能装进 `Int64` 的整数解码为 `JsonInt`;带小数或指数的�
 ## 编码
 
 ```emo
-def encode(v Json) String
-def encode_pretty(v Json) String
+def encode(v Any) String
+def encode_pretty(v Any) String
 ```
+
+`encode` 和 `encode_pretty` 接收 `Any`，因此 `Map`——包括类型为 `Map[Unknown, Unknown]` 的开放映射（裸 `Map` 参数或注解）——以及 `Array` 和 `List` 都能直接编码，不必先用 `Json` 工厂搭树：
+
+```emo
+var m Map = Map.new()
+m.set("name", "BTC-USDT")
+m.set("count", 3)
+m.set("tags", ["a", "b"])
+println(json.encode(m))   // {"name":"BTC-USDT","count":3,"tags":["a","b"]}
+```
+
+`Json` 值仍由自己原样写出。普通标量按类型映射（`String`、`Int64`、`Float64`、`Bool`）；容器递归转换，里面可以混放 `Json` 值和普通值。Map 的键必须是 `String`；没有 JSON 形状的值（如 `Bytes` 或 struct）、嵌套超过 64 层（例如循环引用）或非有限浮点都会直接抛出——编码从不猜测，也不静默丢弃值。
 
 `encode` 是紧凑形式;`encode_pretty` 用两空格缩进。字符串转义
 `"`、`\` 与控制字符(`\b \f \n \r \t` 用短形式，其余用 `\u00xx`);

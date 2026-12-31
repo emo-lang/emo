@@ -29,3 +29,24 @@ true
   ]
 }
 "王晓明"
+{"name":"okx \"ws\"","count":3,"ratio":1.0,"ok":true,"tags":["a","b"],"inner":{"quote":"a \"b\""},"j":9,"mixed":["x",3,false]}
+{"quote":"a \"b\""}
+{
+  "name": "okx \"ws\"",
+  "count": 3,
+  "ratio": 1.0,
+  "ok": true,
+  "tags": [
+    "a",
+    "b"
+  ],
+  "inner": {
+    "quote": "a \"b\""
+  },
+  "j": 9,
+  "mixed": [
+    "x",
+    3,
+    false
+  ]
+}

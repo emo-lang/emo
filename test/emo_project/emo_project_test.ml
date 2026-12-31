@@ -2822,6 +2822,463 @@ case http.with_proxy("socks5://127.0.0.1:1").get("http://127.0.0.1:1/hello", {})
            request failed: http: only http:// proxies are supported, got \
            `socks5://127.0.0.1:1`\n"
           output);
+    tc "websocket connect_url through with_proxy tunnels ws over CONNECT"
+      (fun () ->
+        use_workspace_registry () |> ignore;
+        let ws_origins =
+          {|def ws_echo_loop(ws websocket.Websocket) {
+  case ws.recv_message() {
+    (R.error, _) then { }
+    (R.ok, text) then {
+      case ws.send_text("echo: " + text) {
+        (R.error, _) then { }
+        (R.ok, _) then { ws_echo_loop(ws) }
+      }
+    }
+  }
+}
+
+def ws_origin_conn(conn TcpConn) {
+  case websocket.accept(conn) {
+    (R.error, _) then { }
+    (R.ok, ws) then { ws_echo_loop(ws) }
+  }
+}
+
+def ws_origin_loop(listener TcpListener) {
+  while true {
+    case listener.accept() {
+      (R.error, _) then { }
+      (R.ok, conn) then { ws_origin_conn(conn) }
+    }
+  }
+}
+
+def ws_read_head(conn TcpConn, acc Array[String]) Array[String] {
+  const (R.ok, line) = conn.read_line()
+  if line == "" {
+    return acc
+  }
+  return ws_read_head(conn, acc.append(line))
+}
+
+def ws_relay(from TcpConn, to TcpConn) Int64 {
+  case from.read_exactly(1) {
+    (R.error, _) then {
+      from.close()
+      return 0
+    }
+    (R.ok, byte) then {
+      case to.write(byte) {
+        (R.error, _) then {
+          from.close()
+          return 0
+        }
+        (R.ok, _) then { return ws_relay(from, to) }
+      }
+    }
+  }
+}
+
+def ws_proxy_conn(client TcpConn) Int64 {
+  const lines = ws_read_head(client, [])
+  if lines.length() == 0 {
+    client.close()
+    return 0
+  }
+  const parts = lines[0].split(" ")
+  if parts.length() < 2 || parts[0] != "CONNECT" {
+    client.write("HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n")
+    client.close()
+    return 0
+  }
+  const authority = parts[1]
+  const colon = authority.index_of(":")
+  const host = authority.substring(0, colon)
+  const port = authority.substring(colon + 1, authority.length() - colon - 1).to_int64()
+  case net.connect(host, port, 5.0) {
+    (R.error, _) then {
+      client.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+      client.close()
+      return 0
+    }
+    (R.ok, target) then {
+      println("proxy saw CONNECT")
+      client.write("HTTP/1.1 200 Connection established\r\n\r\n")
+      do ws_relay(client, target)
+      return ws_relay(target, client)
+    }
+  }
+}
+
+def ws_proxy_loop(listener TcpListener) Int64 {
+  case listener.accept() {
+    (R.error, _) then { return 0 }
+    (R.ok, client) then {
+      do ws_proxy_conn(client)
+      return ws_proxy_loop(listener)
+    }
+  }
+}
+|}
+        in
+        let manifest =
+          {|package {
+  name = "ws_proxied_ws"
+  version = "0.1.0"
+  targets = ["c"]
+
+  deps {
+    "net" = "0.1.0"
+    "websocket" = "0.1.0"
+  }
+}|}
+        in
+        let source =
+          "import \"net\"\nimport \"websocket\"\n\n" ^ ws_origins
+          ^ {|
+const (R.ok, origin) = net.listen("127.0.0.1", 0)
+do ws_origin_loop(origin)
+const (R.ok, proxy_listener) = net.listen("127.0.0.1", 0)
+do ws_proxy_loop(proxy_listener)
+
+const proxy_client = websocket.with_proxy("127.0.0.1", proxy_listener.port())
+case proxy_client.connect_url("ws://127.0.0.1:" + origin.port().to_string() + "/ws/v5/public?x=1", 5.0) {
+  (R.error, why) then { println("ws url failed: ${why}") }
+  (R.ok, ws) then {
+    case ws.send_text("url over proxy") {
+      (R.error, why) then { println("send failed: ${why}") }
+      (R.ok, _) then {
+        case ws.recv_message() {
+          (R.error, why) then { println("recv failed: ${why}") }
+          (R.ok, back) then { println(back) }
+        }
+      }
+    }
+    ws.close()
+  }
+}
+
+case proxy_client.connect("127.0.0.1", origin.port(), "/direct", 5.0) {
+  (R.error, why) then { println("host connect failed: ${why}") }
+  (R.ok, ws) then {
+    case ws.send_text("connect over proxy") {
+      (R.error, why) then { println("send failed: ${why}") }
+      (R.ok, _) then {
+        case ws.recv_message() {
+          (R.error, why) then { println("recv failed: ${why}") }
+          (R.ok, back) then { println(back) }
+        }
+      }
+    }
+    ws.close()
+  }
+}
+|}
+        in
+        let entry =
+          with_project
+            [ ("package.emo", manifest); ("main.emo", source) ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "proxy saw CONNECT\necho: url over proxy\nproxy saw CONNECT\necho: connect over proxy\n"
+          output);
+    tc "websocket connect_url through with_proxy tunnels wss inside TLS"
+      (fun () ->
+        use_workspace_registry () |> ignore;
+        let fixtures = from_original_cwd "../../test/emo_sched/fixtures" in
+        let fixture name = Filename.concat fixtures name in
+        let ws_origins =
+          {|def ws_echo_loop(ws websocket.Websocket) {
+  case ws.recv_message() {
+    (R.error, _) then { }
+    (R.ok, text) then {
+      case ws.send_text("echo: " + text) {
+        (R.error, _) then { }
+        (R.ok, _) then { ws_echo_loop(ws) }
+      }
+    }
+  }
+}
+
+def ws_origin_conn(conn TcpConn) {
+  case websocket.accept(conn) {
+    (R.error, _) then { }
+    (R.ok, ws) then { ws_echo_loop(ws) }
+  }
+}
+
+def ws_origin_loop(listener TcpListener) {
+  while true {
+    case listener.accept() {
+      (R.error, _) then { }
+      (R.ok, conn) then { ws_origin_conn(conn) }
+    }
+  }
+}
+
+def ws_read_head(conn TcpConn, acc Array[String]) Array[String] {
+  const (R.ok, line) = conn.read_line()
+  if line == "" {
+    return acc
+  }
+  return ws_read_head(conn, acc.append(line))
+}
+
+def ws_relay(from TcpConn, to TcpConn) Int64 {
+  case from.read_exactly(1) {
+    (R.error, _) then {
+      from.close()
+      return 0
+    }
+    (R.ok, byte) then {
+      case to.write(byte) {
+        (R.error, _) then {
+          from.close()
+          return 0
+        }
+        (R.ok, _) then { return ws_relay(from, to) }
+      }
+    }
+  }
+}
+
+def ws_proxy_conn(client TcpConn) Int64 {
+  const lines = ws_read_head(client, [])
+  if lines.length() == 0 {
+    client.close()
+    return 0
+  }
+  const parts = lines[0].split(" ")
+  const authority = parts[1]
+  const colon = authority.index_of(":")
+  const host = authority.substring(0, colon)
+  const port = authority.substring(colon + 1, authority.length() - colon - 1).to_int64()
+  case net.connect(host, port, 5.0) {
+    (R.error, _) then {
+      client.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+      client.close()
+      return 0
+    }
+    (R.ok, target) then {
+      println("proxy saw CONNECT")
+      client.write("HTTP/1.1 200 Connection established\r\n\r\n")
+      do ws_relay(client, target)
+      return ws_relay(target, client)
+    }
+  }
+}
+
+def ws_proxy_loop(listener TcpListener) Int64 {
+  case listener.accept() {
+    (R.error, _) then { return 0 }
+    (R.ok, client) then {
+      do ws_proxy_conn(client)
+      return ws_proxy_loop(listener)
+    }
+  }
+}
+|}
+        in
+        let manifest =
+          {|package {
+  name = "ws_proxied_wss"
+  version = "0.1.0"
+  targets = ["c"]
+
+  deps {
+    "net" = "0.1.0"
+    "websocket" = "0.1.0"
+  }
+}|}
+        in
+        let source =
+          Printf.sprintf
+            "import \"net\"\nimport \"websocket\"\n\n%s\n\
+             const (R.ok, origin) = net.listen_tls(\"127.0.0.1\", 0, \"%s\", \"%s\")\n\
+             do ws_origin_loop(origin)\n\
+             const (R.ok, proxy_listener) = net.listen(\"127.0.0.1\", 0)\n\
+             do ws_proxy_loop(proxy_listener)\n\
+             case websocket.with_proxy(\"127.0.0.1\", proxy_listener.port()).connect_url(\"wss://localhost:\" + origin.port().to_string() + \"/ws/v5/public\", 5.0) {\n\
+             (R.error, why) then { println(\"wss failed: ${why}\") }\n\
+             (R.ok, ws) then {\n\
+             case ws.send_text(\"wss tunneled\") {\n\
+             (R.error, why) then { println(\"send failed: ${why}\") }\n\
+             (R.ok, _) then {\n\
+             case ws.recv_message() {\n\
+             (R.error, why) then { println(\"recv failed: ${why}\") }\n\
+             (R.ok, back) then { println(back) }\n\
+             }\n\
+             }\n\
+             }\n\
+             ws.close()\n\
+             }\n\
+             }\n"
+            ws_origins (fixture "tls-server-cert.pem")
+            (fixture "tls-server-key.pem")
+        in
+        let entry =
+          with_project
+            [ ("package.emo", manifest); ("main.emo", source) ]
+            "main.emo"
+        in
+        let previous_ca = Sys.getenv_opt "SSL_CERT_FILE" in
+        Unix.putenv "SSL_CERT_FILE" (fixture "tls-ca.pem");
+        let output =
+          Fun.protect
+            ~finally:(fun () ->
+              match previous_ca with
+              | Some v -> Unix.putenv "SSL_CERT_FILE" v
+              | None -> (
+                  try Unix.putenv "SSL_CERT_FILE" "" with _ -> ()))
+            (fun () ->
+              capture_output (fun () ->
+                  match
+                    Emo_project.run_entry ~entry_file:entry ~check:true
+                      ~sched:Emo_project.Own ()
+                  with
+                  | _project -> ()
+                  | exception Emo_project.Static_errors ds ->
+                      Alcotest.fail
+                        (String.concat "\n"
+                           (List.map
+                              (fun d ->
+                                Printf.sprintf "%s at %s: %s"
+                                  (match d.Emo_support.Diagnostic.code with
+                                  | Some c -> c
+                                  | None -> "?")
+                                  (Emo_support.Span.to_string
+                                     d.Emo_support.Diagnostic.span)
+                                  d.Emo_support.Diagnostic.message)
+                              ds))))
+        in
+        Alcotest.(check string) "output"
+          "proxy saw CONNECT\necho: wss tunneled\n" output);
+    tc "websocket with_proxy validates its route and CONNECT refusals"
+      (fun () ->
+        use_workspace_registry () |> ignore;
+        let source =
+          {|import "net"
+import "websocket"
+
+def refuse_conn(client TcpConn) {
+  case client.read_line() {
+    (R.error, _) then { client.close() }
+    (R.ok, _) then {
+      while true {
+        case client.read_line() {
+          (R.error, _) then { break }
+          (R.ok, line) then {
+            if line == "" {
+              break
+            }
+          }
+        }
+      }
+      client.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+      client.close()
+    }
+  }
+}
+
+def refuse_loop(listener TcpListener) {
+  while true {
+    case listener.accept() {
+      (R.error, _) then { }
+      (R.ok, client) then { refuse_conn(client) }
+    }
+  }
+}
+
+const (R.ok, refuse_listener) = net.listen("127.0.0.1", 0)
+do refuse_loop(refuse_listener)
+
+const bad_calls = [
+  websocket.with_proxy("", 7892),
+  websocket.with_proxy("127.0.0.1", 0),
+  websocket.with_proxy("http://127.0.0.1", 7892)
+]
+for var i = 0; i < bad_calls.length(); i = i + 1 {
+  case bad_calls[i].connect_url("wss://example.com/ws", 1.0) {
+    (R.error, why) then { println(why) }
+    (R.ok, ws) then { println("unexpected connect") }
+  }
+}
+
+case websocket.with_proxy("127.0.0.1", refuse_listener.port()).connect_url("ws://127.0.0.1:1/ws", 2.0) {
+  (R.error, why) then { println(why) }
+  (R.ok, ws) then { println("unexpected connect") }
+}
+|}
+        in
+        let manifest =
+          {|package {
+  name = "ws_proxy_refusals"
+  version = "0.1.0"
+  targets = ["c"]
+
+  deps {
+    "net" = "0.1.0"
+    "websocket" = "0.1.0"
+  }
+}|}
+        in
+        let entry =
+          with_project
+            [ ("package.emo", manifest); ("main.emo", source) ]
+            "main.emo"
+        in
+        let output =
+          capture_output (fun () ->
+              match
+                Emo_project.run_entry ~entry_file:entry ~check:true
+                  ~sched:Emo_project.Own ()
+              with
+              | _project -> ()
+              | exception Emo_project.Static_errors ds ->
+                  Alcotest.fail
+                    (String.concat "\n"
+                       (List.map
+                          (fun d ->
+                            Printf.sprintf "%s at %s: %s"
+                              (match d.Emo_support.Diagnostic.code with
+                              | Some c -> c
+                              | None -> "?")
+                              (Emo_support.Span.to_string
+                                 d.Emo_support.Diagnostic.span)
+                              d.Emo_support.Diagnostic.message)
+                          ds)))
+        in
+        Alcotest.(check string)
+          "output"
+          "websocket: with_proxy needs a proxy host\n\
+           websocket: invalid proxy port 0\n\
+           websocket: with_proxy takes a bare proxy host without a scheme\n\
+           websocket: the proxy refused CONNECT to 127.0.0.1:1 (status 403)\n"
+          output);
     tc "a client from with_timeout gives up on its four short calls" (fun () ->
         use_workspace_registry () |> ignore;
         let entry =
@@ -4126,6 +4583,56 @@ println("ok")
                    ~sched:Emo_project.Own ()))
         in
         Alcotest.(check string) "output" "ok\n" output);
+    tc "json.encode refuses non-string keys, bad shapes, and cycles" (fun () ->
+        ignore (use_workspace_registry ());
+        let manifest =
+          {|package {
+  name = "local/json_bad_encode"
+  version = "0.1.0"
+  targets = ["c"]
+
+  deps {
+    "json" = "0.1.0"
+  }
+}
+|}
+        in
+        let cases =
+          [
+            ( "const m = Map.new()\nm.set(1, \"a\")\njson.encode(m)",
+              "json: a map key must be a String to encode" );
+            ( "json.encode(Bytes.new(2))",
+              "json: this value cannot be encoded" );
+            ( "var m Map = Map.new()\nm.set(\"self\", m)\njson.encode(m)",
+              "json: a value nests past 64 levels to encode" );
+          ]
+        in
+        List.iter
+          (fun (body, fragment) ->
+            let entry =
+              with_project
+                [
+                  ("package.emo", manifest);
+                  ("main.emo", "import \"json\"\n" ^ body);
+                ]
+                "main.emo"
+            in
+            match
+              Emo_project.run_entry ~entry_file:entry ~check:true
+                ~sched:Emo_project.Own ()
+            with
+            | _ -> Alcotest.fail ("expected raise for " ^ fragment)
+            | exception Emo_project.Static_errors ds ->
+                Alcotest.(check bool) fragment true
+                  (List.exists
+                     (fun (d : Emo_support.Diagnostic.t) ->
+                       contains_substring d.message fragment)
+                     ds)
+            | exception Emo_eval.Error d ->
+                Alcotest.(check bool) fragment true
+                  (contains_substring
+                     d.Emo_support.Diagnostic.message fragment))
+          cases);
   ]
 
 let ffi_tests =

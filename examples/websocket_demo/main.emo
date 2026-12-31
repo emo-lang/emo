@@ -60,9 +60,11 @@ def make_big(acc String, i Int64) String {
 // ---- the server half ----
 
 def echo_serve(listener TcpListener) {
-  case listener.accept() {
-    (R.error, why) then { }
-    (R.ok, conn)   then { echo_session(conn) }
+  while true {
+    case listener.accept() {
+      (R.error, why) then { }
+      (R.ok, conn)   then { echo_session(conn) }
+    }
   }
 }
 
@@ -95,3 +97,60 @@ case websocket.connect("127.0.0.1", listener.port(), "/", 5.0) {
   (R.error, why) then { println("connect failed: ${why}") }
   (R.ok, ws)     then { run_client(ws) }
 }
+
+def url_client(port Int64) {
+  const base = "ws://127.0.0.1:" + port.to_string()
+  case websocket.connect_url(base + "/ws/v5/public?channel=public", 5.0) {
+    (R.error, why) then { println("url connect failed: ${why}") }
+    (R.ok, ws)     then {
+      case ws.send_text("url with path and query") {
+        (R.error, why) then { println("url send failed: ${why}") }
+        (R.ok, _)      then {
+          case ws.recv_message() {
+            (R.error, why) then { println("url recv failed: ${why}") }
+            (R.ok, back)   then { println(back) }
+          }
+          ws.close()
+        }
+      }
+    }
+  }
+  case websocket.connect_url(base, 5.0) {
+    (R.error, why) then { println("bare url connect failed: ${why}") }
+    (R.ok, ws)     then {
+      case ws.send_text("url default path") {
+        (R.error, why) then { println("bare url send failed: ${why}") }
+        (R.ok, _)      then {
+          case ws.recv_message() {
+            (R.error, why) then { println("bare url recv failed: ${why}") }
+            (R.ok, back)   then { println(back) }
+          }
+          ws.close()
+        }
+      }
+    }
+  }
+}
+
+def url_error_shapes() {
+  const cases = [
+    "http://127.0.0.1/ws",
+    "ws://:8080/x",
+    "ws://host:99999/x",
+    "ws://host:abc/x",
+    "ws://host/x#frag"
+  ]
+  for var i = 0; i < cases.length(); i = i + 1 {
+    case websocket.connect_url(cases[i], 1.0) {
+      (R.error, why) then { println(why) }
+      (R.ok, _)      then { println("unexpectedly connected") }
+    }
+  }
+  case websocket.connect_url("wss://ws.okx.com:8443/ws/v5/public", -1.0) {
+    (R.error, why) then { println("okx shape parsed: " + why) }
+    (R.ok, _)      then { println("unexpectedly connected") }
+  }
+}
+
+url_client(listener.port())
+url_error_shapes()

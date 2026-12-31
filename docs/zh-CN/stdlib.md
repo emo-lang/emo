@@ -364,6 +364,8 @@ v.command(args)             // (R, Reply) — 任意命令,原始回复
 
 ```emo
 websocket.connect(host, port, path, timeout)  // (R, Websocket)
+websocket.connect_url(url, timeout)           // (R, Websocket) —— ws:// 与 wss:// URL
+websocket.with_proxy(host, port).connect_url(url, timeout)  // (R, Websocket) —— 经 HTTP CONNECT 代理
 websocket.accept(conn)                        // (R, Websocket)
 ws.send_text(data)    // (R, Websocket)
 ws.recv_message()     // (R, String) —— 分片已拼回,控制帧已处理
@@ -396,9 +398,11 @@ JSON 读写器：严格、字节级的 RFC 8259 解码进 `Json` 值树，再编
 
 ```emo
 def decode(text String) (R, Json)
-def encode(v Json) String
-def encode_pretty(v Json) String   // 两空格缩进
+def encode(v Any) String           // Json 值与普通 Map/Array/List/标量均可
+def encode_pretty(v Any) String   // 两空格缩进
 ```
+
+`encode` 和 `encode_pretty` 也能直接接收普通 `Map`（含开放 `Map[Unknown, Unknown]`）、`Array`、`List` 或标量——Map 键必须是 `String`，不支持的值直接抛出。
 
 标量访问器在接口上——类型不对就抛出;数组和对象通过 `is()` 读进具体 struct：
 

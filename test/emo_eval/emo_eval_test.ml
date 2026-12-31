@@ -749,6 +749,20 @@ println(body)|}
         Alcotest.(check (option string))
           "hint" (Some "the value is (R.error, \"why\")")
           diagnostic.Diagnostic.hint);
+    tc "a binding mismatch prints a long R.error reason in full" (fun () ->
+        let reason =
+          "the TLS handshake with ws.okx.com:8443 failed: connection reset by \
+           peer 连接被重置 — full detail at byte 120 and beyond, never cut short"
+        in
+        let diagnostic =
+          program_err
+            ("const (R.ok, body) = (R.error, \"" ^ reason ^ "\")\nprintln(body)")
+        in
+        Alcotest.(check string) "code" "E3006" (code_of diagnostic);
+        Alcotest.(check (option string))
+          "hint"
+          (Some ("the value is (R.error, \"" ^ reason ^ "\")"))
+          diagnostic.Diagnostic.hint);
     tc "a destructured binding names the call that answered" (fun () ->
         let diagnostic =
           program_err
